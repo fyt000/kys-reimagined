@@ -30,7 +30,7 @@ Ensure-PathExists -Path (Join-Path $DepsDir 'lib') -Message "Dependencies not fo
 $gameTarget = $GameDir
 if ([string]::IsNullOrWhiteSpace($gameTarget))
 {
-    $gameTarget = Join-Path $paths.ProjectDir 'work\game-dev'
+    $gameTarget = Join-Path $paths.ProjectDir 'build\content\game'
 }
 Initialize-WasmGameAssets `
     -ProjectDir $paths.ProjectDir `

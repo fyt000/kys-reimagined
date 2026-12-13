@@ -20,7 +20,7 @@ Install-WasmDependencies -Paths $paths
 $gameTarget = $GameDir
 if ([string]::IsNullOrWhiteSpace($gameTarget))
 {
-  $gameTarget = Join-Path $paths.ProjectDir 'work\game-dev'
+  $gameTarget = Join-Path $paths.ProjectDir 'build\content\game'
 }
 Ensure-PathExists -Path $gameTarget -Message "Game assets not found at $gameTarget"
 Initialize-WasmGameAssets `

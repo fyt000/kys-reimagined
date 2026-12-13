@@ -15,7 +15,7 @@ $buildDir = $paths.BuildDir
 $gameDir = $GameDir
 if ([string]::IsNullOrWhiteSpace($gameDir))
 {
-    $gameDir = Join-Path $paths.ProjectDir 'work\game-dev'
+    $gameDir = Join-Path $paths.ProjectDir 'build\content\game'
 }
 $distDir = Join-Path $paths.WasmDir 'dist'
 if ([string]::IsNullOrWhiteSpace($ZipPath))

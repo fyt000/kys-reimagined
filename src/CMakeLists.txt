@@ -218,9 +218,9 @@ endif()
 
 if(TARGET kys)
     add_custom_command(TARGET kys POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${KYS_ROOT}/work/game-dev/config"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${KYS_ROOT}/config" "${KYS_ROOT}/work/game-dev/config"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${KYS_ROOT}/work/game-dev/config/changelog.md"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${KYS_ROOT}/build/content/game/config"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${KYS_ROOT}/config" "${KYS_ROOT}/build/content/game/config"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${KYS_ROOT}/build/content/game/config/changelog.md"
     )
 endif()
 

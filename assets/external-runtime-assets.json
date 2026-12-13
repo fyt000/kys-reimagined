@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "repository": "fyt000/kys-reimagined",
+  "releaseTag": "runtime-assets-v1",
+  "packages": [
+    {
+      "id": "core-maps",
+      "profiles": [
+        "headless",
+        "full",
+        "release"
+      ],
+      "description": "Binary battlefield maps, submap archives, and legacy map data.",
+      "file": "kys-runtime-core-maps-v1.zip",
+      "size": 4217461,
+      "sha256": "c38f89e2b58137c08927f76f0dbcf3a12e0a20d9c54b7acc2d51c76ccb2c0234",
+      "fileCount": 14
+    },
+    {
+      "id": "audio",
+      "profiles": [
+        "full",
+        "release"
+      ],
+      "description": "MIDI music, source SoundFont (mid.sf2), and sound effects.",
+      "file": "kys-runtime-audio-v1.zip",
+      "size": 4918498,
+      "sha256": "fa7663cbf46f80e032a5ddec4873c673cbe8305836a815e40e0ff2b4c660a09c",
+      "fileCount": 204
+    },
+    {
+      "id": "fonts",
+      "profiles": [
+        "full",
+        "release"
+      ],
+      "description": "Source TrueType fonts (chinese.ttf, english.ttf).",
+      "file": "kys-runtime-fonts-v1.zip",
+      "size": 7174335,
+      "sha256": "5b7b77e936b0b7618cb598edae7d882d144ac4e1dfb0188d7b6c0893472b9565",
+      "fileCount": 2
+    },
+    {
+      "id": "legacy-sprites",
+      "profiles": [
+        "full",
+        "release"
+      ],
+      "description": "Inherited legacy fighter archives (non-HD), portraits, items, clouds, and title artwork.",
+      "file": "kys-runtime-legacy-sprites-v1.zip",
+      "size": 42362258,
+      "sha256": "898afc6b39aa149f7bbe342cedefcc848fac673f0e470c05334d2abb16d473e2",
+      "fileCount": 851
+    }
+  ]
+}

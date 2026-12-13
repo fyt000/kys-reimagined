@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($GameDir))
 {
-    $GameDir = Join-Path $PSScriptRoot 'work\game-dev'
+    $GameDir = Join-Path $PSScriptRoot 'build\content\game'
 }
 
 . (Join-Path $PSScriptRoot 'tools\ReleasePackagingCommon.ps1')

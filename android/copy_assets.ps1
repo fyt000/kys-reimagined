@@ -1,5 +1,5 @@
 param(
-    [string]$GameDir = (Join-Path $PSScriptRoot "..\work\game-dev"),
+    [string]$GameDir = (Join-Path $PSScriptRoot "..\build\content\game"),
     [string]$Version
 )
 

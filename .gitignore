@@ -2,16 +2,7 @@
 *.db
 Debug/*
 Release/*
-work/*
-!/work/game-dev/
-/work/game-dev/*
-!/work/game-dev/resource/
-/work/game-dev/resource/*
-!/work/game-dev/resource/sky/
-/work/game-dev/resource/sky/*
-!/work/game-dev/resource/sky/paper-sky/
-/work/game-dev/resource/sky/paper-sky/*
-!/work/game-dev/resource/sky/paper-sky/0.webp
+/work/
 *.tlog
 *.idb
 *.iobj
@@ -19,6 +10,7 @@ work/*
 x86/
 .vs/
 *.zip
+!/assets/**/*.zip
 src/CMakeFiles/*
 src/x64/
 *.aps
@@ -29,8 +21,8 @@ common
 include/*
 bass24-linux
 bassmidi24-linux
-build
-game
+/build/
+/game/
 hades
 kys-c++
 .vscode
@@ -47,16 +39,12 @@ wasm/CMakeFiles
 wasm/node_modules
 wasm/.wrangler
 
-.github/
-/.agents/skills/
+**/__pycache__/
+*.pyc
 
-**/__pycache__
+/output/
+/tmp/
 
-output/
-
-tmp/
-
-AGENTS.md
 CLAUDE.md
 
 .playwright-mcp/
