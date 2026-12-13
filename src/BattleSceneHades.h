@@ -22,7 +22,7 @@
 #include "BattleStatusVfx.h"
 #include "BattleVfxRenderer.h"
 #include "ChessSessionTypes.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "UiFlow.h"
 #include "battle/BattleRuntimeSession.h"
 #include <cstddef>
@@ -72,7 +72,7 @@ private:
     static constexpr int TILE_W = 36;
     static constexpr int TILE_H = 18;
     static constexpr int COORD_COUNT = BATTLEMAP_COORD_COUNT;
-    RandomDouble rand_;
+    VisualRandom rand_;
     int result_ = -1;
     int battle_id_{ };
     int previous_music_{ };

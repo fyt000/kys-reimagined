@@ -4,7 +4,6 @@
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
-#include "INIReader.h"
 #include "Menu.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
@@ -89,18 +88,17 @@ UiTask<int> Application::showSystemExit(UiFlow& ui, bool inGame)
 
 void Application::config()
 {
-    auto game = GameUtil::getInstance();
+    const auto& cfg = GameUtil::getInstance()->runtimeConfig();
     SystemSettings::getInstance()->load();
-    Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
-    TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));
+    Font::getInstance()->setStatMessage(cfg.statFont);
+    TextureManager::getInstance()->setLoadFromPath(cfg.pngFromPath);
     setBattleVfxMetadataReader([](std::string_view groupPath) -> BattleVfxMetadata {
         auto* group = TextureManager::getInstance()->getTextureGroup(std::string(groupPath));
         return {group->getFileContent("vfx.json"), group->getTextureCount()};
     });
-    Scene::setKeyWalkDelay(game->getInt("game", "walk_speed", 20));
-    driver_.setRenderStats(game->getInt("game", "render_message", 0) != 0);
+    Scene::setKeyWalkDelay(cfg.walkSpeed);
+    driver_.setRenderStats(cfg.renderMessage);
 
-    renderer_ = game->getString("game", "renderer", "");
-    title_ = game->getString("game", "title", "All Heroes in Kam Yung Stories");
-
+    renderer_ = cfg.renderer;
+    title_ = cfg.title;
 }

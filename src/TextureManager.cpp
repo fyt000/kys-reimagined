@@ -2,9 +2,9 @@
 #include "BattleSceneRenderMath.h"
 #include "BattleWugongVfx.h"
 #include "BiomeKit.h"
+#include "FileUtil.h"
 #include "GameUtil.h"
-#include "filefunc.h"
-#include "strfunc.h"
+#include "StringUtil.h"
 #include <filesystem>
 
 #ifdef __EMSCRIPTEN__
@@ -23,8 +23,8 @@ namespace
 {
 std::string normalizeGroupFilename(const std::string& filename)
 {
-    auto normalized = strfunc::toLowerCase(filename);
-    strfunc::replaceAllSubStringRef(normalized, "\\", "/");
+    auto normalized = StringUtil::toLowerCase(filename);
+    StringUtil::replaceAllInPlace(normalized, "\\", "/");
     return normalized;
 }
 
@@ -35,7 +35,7 @@ bool isRootGroupFile(const std::string& filename)
 
 bool isSupportedTextureFile(const std::string& filename)
 {
-    const auto ext = filefunc::getFileExt(filename);
+    const auto ext = FileUtil::getFileExt(filename);
     return ext == "png" || ext == "webp";
 }
 
@@ -64,8 +64,8 @@ std::vector<bool> textureIndices(const std::vector<std::string>& files)
             continue;
         }
 
-        auto name = filefunc::getFileMainNameWithoutPath(normalized);
-        auto numbers = strfunc::findNumbers<int>(name);
+        auto name = FileUtil::getFileMainNameWithoutPath(normalized);
+        auto numbers = StringUtil::findNumbers<int>(name);
         if (!numbers.empty() && numbers.front() >= 0)
         {
             const auto index = static_cast<std::size_t>(numbers.front());
@@ -90,7 +90,7 @@ std::string readRootTextFile(const GroupInfo& info, const std::string& filename)
             return content;
         }
     }
-    return filefunc::readFileToString(info.path + "/" + filename);
+    return FileUtil::readFileToString(info.path + "/" + filename);
 }
 
 std::vector<short> readRootIndexKa(const GroupInfo& info)
@@ -115,7 +115,7 @@ std::vector<short> readRootIndexKa(const GroupInfo& info)
         }
     }
 
-    filefunc::readFileToVector((info.path + "/index.ka").c_str(), offset);
+    FileUtil::readFileToVector(info.path + "/index.ka", offset);
     return offset;
 }
 
@@ -130,10 +130,10 @@ std::vector<TextOffsetEntry> parseIndexTxt(const std::string& content, int& max_
 {
     std::vector<TextOffsetEntry> entries;
     max_index = -1;
-    for (auto line : strfunc::splitString(content, "\n", false))
+    for (auto line : StringUtil::split(content, "\n", false))
     {
-        strfunc::replaceAllSubStringRef(line, "\r", "");
-        auto numbers = strfunc::findNumbers<int>(line);
+        StringUtil::replaceAllInPlace(line, "\r", "");
+        auto numbers = StringUtil::findNumbers<int>(line);
         if (numbers.size() < 3)
         {
             continue;
@@ -264,7 +264,7 @@ static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::
         for (const char* ext : {".webp", ".png"})
         {
             std::string filename = group.path + "/" + base + ext;
-            if (filefunc::fileExist(filename))
+            if (FileUtil::fileExist(filename))
             {
                 source.candidates.push_back({{}, std::move(filename)});
             }
@@ -691,9 +691,9 @@ std::string TextureGroup::getFileContent(const std::string& filename)
     }
     else
     {
-        return filefunc::readFileToString(info_.path + "/" + filename);
+        return FileUtil::readFileToString(info_.path + "/" + filename);
     }
-    return filefunc::readFileToString(info_.path + "/" + filename);
+    return FileUtil::readFileToString(info_.path + "/" + filename);
 }
 
 static void syncArchiveEntries(GroupInfo& info)

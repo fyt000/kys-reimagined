@@ -10,7 +10,7 @@
 #include "Save.h"
 #include "TextBox.h"
 #include "TextureManager.h"
-#include "strfunc.h"
+#include "StringUtil.h"
 #include "yaml-cpp/yaml.h"
 #include <algorithm>
 #include <chrono>
@@ -151,8 +151,8 @@ UiTask<void> Console::run(UiFlow& ui)
         }
         code = std::move(*text);
     }
-    code = strfunc::trim(code);
-    auto splits = strfunc::splitString(code, " ");
+    code = StringUtil::trim(code);
+    auto splits = StringUtil::split(code, " ");
     if (splits.empty())
     {
         splits.push_back("");

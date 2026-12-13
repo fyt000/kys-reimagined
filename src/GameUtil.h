@@ -1,12 +1,12 @@
 ﻿#ifndef KYS_SRC_GAME_UTIL_H
 #define KYS_SRC_GAME_UTIL_H
 
-#include "INIReader.h"
-#include "filefunc.h"
-#include "runtime_format.h"    // Runtime std::format helper until C++26.
+#include "FileUtil.h"
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <print>
+#include <string>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -21,7 +21,18 @@
 // Generally all static functions.
 enum class AssetReadiness { Failed = -1, Loading, Ready, Absent };
 
-class GameUtil : public INIReaderNormal
+// Typed runtime defaults (replacing legacy kysmod.ini INIReader inheritance).
+struct GameRuntimeConfig
+{
+    std::string title = "Heroes Drift";
+    int walkSpeed = 1;
+    std::string renderer;
+    bool renderMessage = false;
+    int statFont = 0;
+    int pngFromPath = 0;
+};
+
+class GameUtil
 {
 public:
     static AssetReadiness prepareAssetFile(const std::string& path, bool retry);
@@ -30,6 +41,8 @@ public:
         static GameUtil gu;
         return &gu;
     }
+
+    const GameRuntimeConfig& runtimeConfig() const { return runtimeConfig_; }
 
     static const std::string& VERSION()
     {
@@ -184,6 +197,9 @@ public:
 
 private:
     GameUtil();
+    void loadRuntimeConfig();
+
+    GameRuntimeConfig runtimeConfig_;
 
     static std::string& versionStorage()
     {

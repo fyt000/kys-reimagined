@@ -5,7 +5,7 @@
 #include "BattleVfxRenderer.h"
 #include "Font.h"
 #include "SystemSettings.h"
-#include "strfunc.h"
+#include "StringUtil.h"
 
 #include <algorithm>
 #include <cassert>
@@ -432,8 +432,7 @@ std::array<int, 5> BattleSceneRenderCommon::readBattleFightFramesForGroup(Textur
     std::array<int, 5> fightFrames{};
     if (!group) return fightFrames;
     const auto frameText = group->getFileContent("fightframe.txt");
-    std::vector<int> frames;
-    strfunc::findNumbers(frameText, &frames);
+    const auto frames = StringUtil::findNumbers<int>(frameText);
     for (int index = 0; index < static_cast<int>(frames.size()) / 2; ++index)
     {
         fightFrames[frames[index * 2]] = frames[index * 2 + 1];

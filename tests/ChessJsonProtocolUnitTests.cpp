@@ -1610,7 +1610,11 @@ TEST_CASE("JSON protocol exports and imports a portable save without activation"
 
 TEST_CASE("JSON protocol exports and imports portable save files natively", "[chess][protocol][save][file]")
 {
-    const auto path = std::filesystem::temp_directory_path() / u8"kys-chess-protocol-存檔-test.json";
+    const auto uniqueTag = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto path = std::filesystem::temp_directory_path()
+        / (std::u8string(u8"kys-chess-protocol-存檔-test-")
+            + std::u8string(uniqueTag.begin(), uniqueTag.end())
+            + std::u8string(u8".json"));
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
     ChessJsonProtocol protocol(managementContent());

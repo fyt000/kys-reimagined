@@ -216,8 +216,6 @@ public class KysActivity extends SDLActivity {
             throw new IOException("Failed to create directory: " + saveDir);
         }
 
-        copyAssetFile(am, "game/save/game.db", new File(saveDir, "game.db"));
-
         String[] saveEntries = am.list("game/save");
         if (saveEntries == null) {
             return;

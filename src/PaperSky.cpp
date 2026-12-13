@@ -1,7 +1,7 @@
 #include "PaperSky.h"
 
 #include "Engine.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "TextureManager.h"
 
 #include <algorithm>
@@ -174,7 +174,7 @@ void PaperSky::generateClouds()
         return;
     }
 
-    RandomDouble random;
+    VisualRandom random;
     auto randomFloat = [&](float minValue, float maxValue)
     {
         return minValue + static_cast<float>(random.rand()) * (maxValue - minValue);

@@ -1,62 +1,102 @@
 #include "SubMapData.h"
 
+#include "ChessContentLoader.h"
 #include "GrpIdxFile.h"
-#include "SQLite3Wrapper.h"
 #include "Utf8Path.h"
+#include "yaml-cpp/yaml.h"
 
 #include <cstring>
 
+namespace
+{
+
+std::filesystem::path resolveSubMapConfigPath(const std::filesystem::path& dataRoot)
+{
+    const auto roots = KysChess::chessContentRootsForDataRoot(dataRoot);
+    const auto fromConfigRoot = roots.configRoot / "chess_submaps.yaml";
+    if (std::filesystem::is_regular_file(fromConfigRoot))
+    {
+        return fromConfigRoot;
+    }
+    return dataRoot / "config" / "chess_submaps.yaml";
+}
+
+}
+
 std::expected<std::vector<SubMapInfo>, std::string> loadSubMapData(const std::filesystem::path& dataRoot)
 {
-    const auto databasePath = dataRoot / "save" / "game.db";
-    if (!std::filesystem::is_regular_file(databasePath))
+    const auto configPath = resolveSubMapConfigPath(dataRoot);
+    if (!std::filesystem::is_regular_file(configPath))
     {
-        return std::unexpected("找不到場景資料庫");
-    }
-    SQLite3Wrapper database;
-    if (!database.open(KysChess::pathToUtf8(databasePath)))
-    {
-        return std::unexpected(database.getErrorMessage());
-    }
-    auto records = database.query("select * from submap order by 1");
-    if (!records.isValid() || records.getColumnCount() != 22)
-    {
-        return std::unexpected("場景資料表格式無效");
+        return std::unexpected("找不到場景設定檔");
     }
 
     std::vector<SubMapInfo> maps;
-    while (records.step())
+    try
     {
-        auto& map = maps.emplace_back();
-        map.ID = records.getColumnInt(0);
-        if (map.ID != static_cast<int>(maps.size()) - 1)
+        const auto root = YAML::LoadFile(KysChess::pathToUtf8(configPath));
+        const auto entries = root["場景列表"];
+        if (!entries || !entries.IsSequence())
         {
-            return std::unexpected("場景編號必須由零開始連續排列");
+            return std::unexpected("場景設定檔格式無效");
         }
-        map.Name = records.getColumnText(1);
-        map.ExitMusic = records.getColumnInt(2);
-        map.EntranceMusic = records.getColumnInt(3);
-        map.JumpSubMap = records.getColumnInt(4);
-        map.EntranceCondition = records.getColumnInt(5);
-        map.MainEntranceX1 = records.getColumnInt(6);
-        map.MainEntranceY1 = records.getColumnInt(7);
-        map.MainEntranceX2 = records.getColumnInt(8);
-        map.MainEntranceY2 = records.getColumnInt(9);
-        map.EntranceX = records.getColumnInt(10);
-        map.EntranceY = records.getColumnInt(11);
-        for (int index = 0; index < 3; ++index)
+        maps.reserve(entries.size());
+        for (const auto& entry : entries)
         {
-            map.ExitX[index] = records.getColumnInt(12 + index);
-            map.ExitY[index] = records.getColumnInt(15 + index);
+            if (!entry.IsMap())
+            {
+                return std::unexpected("場景資料項格式無效");
+            }
+            const auto mainEntrance = entry["外景入口"];
+            const auto entrance = entry["入口"];
+            const auto exitX = entry["出口X"];
+            const auto exitY = entry["出口Y"];
+            const auto jump = entry["跳轉"];
+            const auto jumpReturn = entry["跳轉返還"];
+            if (!mainEntrance || mainEntrance.size() != 4
+                || !entrance || entrance.size() != 2
+                || !exitX || exitX.size() != 3
+                || !exitY || exitY.size() != 3
+                || !jump || jump.size() != 2
+                || !jumpReturn || jumpReturn.size() != 2)
+            {
+                return std::unexpected("場景座標格式無效");
+            }
+            auto& map = maps.emplace_back();
+            map.ID = entry["場景ID"].as<int>();
+            if (map.ID != static_cast<int>(maps.size()) - 1)
+            {
+                return std::unexpected("場景編號必須由零開始連續排列");
+            }
+            map.Name = entry["名稱"].as<std::string>();
+            map.ExitMusic = entry["出門音樂"].as<int>();
+            map.EntranceMusic = entry["進門音樂"].as<int>();
+            map.JumpSubMap = entry["跳轉場景"].as<int>();
+            map.EntranceCondition = entry["進入條件"].as<int>();
+            map.MainEntranceX1 = mainEntrance[0].as<int>();
+            map.MainEntranceY1 = mainEntrance[1].as<int>();
+            map.MainEntranceX2 = mainEntrance[2].as<int>();
+            map.MainEntranceY2 = mainEntrance[3].as<int>();
+            map.EntranceX = entrance[0].as<int>();
+            map.EntranceY = entrance[1].as<int>();
+            for (int index = 0; index < 3; ++index)
+            {
+                map.ExitX[index] = exitX[index].as<int>();
+                map.ExitY[index] = exitY[index].as<int>();
+            }
+            map.JumpX = jump[0].as<int>();
+            map.JumpY = jump[1].as<int>();
+            map.JumpReturnX = jumpReturn[0].as<int>();
+            map.JumpReturnY = jumpReturn[1].as<int>();
         }
-        map.JumpX = records.getColumnInt(18);
-        map.JumpY = records.getColumnInt(19);
-        map.JumpReturnX = records.getColumnInt(20);
-        map.JumpReturnY = records.getColumnInt(21);
+    }
+    catch (const YAML::Exception& ex)
+    {
+        return std::unexpected(std::string("讀取場景設定檔失敗：") + ex.what());
     }
     if (maps.empty())
     {
-        return std::unexpected("場景資料表沒有記錄");
+        return std::unexpected("場景設定檔沒有記錄");
     }
 
     static_assert(sizeof(SubMapEvent) == 11 * sizeof(MAP_INT));

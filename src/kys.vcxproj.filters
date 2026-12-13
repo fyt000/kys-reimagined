@@ -146,9 +146,6 @@
     <ClCompile Include="UIRenderer.cpp">
       <Filter>ui</Filter>
     </ClCompile>
-    <ClCompile Include="..\mlcc\strfunc.cpp">
-      <Filter>mlcc</Filter>
-    </ClCompile>
     <ClCompile Include="Engine.cpp">
       <Filter>engine</Filter>
     </ClCompile>
@@ -179,9 +176,6 @@
     <ClCompile Include="kys.cpp" />
     <ClCompile Include="Camera.cpp">
       <Filter>camera</Filter>
-    </ClCompile>
-    <ClCompile Include="..\mlcc\ZipFile.cpp">
-      <Filter>mlcc</Filter>
     </ClCompile>
     <ClCompile Include="ChessUiCommon.cpp" />
     <ClCompile Include="ChessGlossaryUi.cpp" />
@@ -364,18 +358,6 @@
     <ClInclude Include="Widget.h">
       <Filter>runnode</Filter>
     </ClInclude>
-    <ClInclude Include="..\mlcc\fmt1.h">
-      <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="..\mlcc\filefunc.h">
-      <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="..\mlcc\INIReader.h">
-      <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="..\mlcc\strfunc.h">
-      <Filter>mlcc</Filter>
-    </ClInclude>
     <ClInclude Include="Engine.h">
       <Filter>engine</Filter>
     </ClInclude>
@@ -393,15 +375,6 @@
     </ClInclude>
     <ClInclude Include="Camera.h">
       <Filter>camera</Filter>
-    </ClInclude>
-    <ClInclude Include="..\mlcc\SimpleCC.h">
-      <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="..\mlcc\ZipFile.h">
-      <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="..\mlcc\SQLite3Wrapper.h">
-      <Filter>mlcc</Filter>
     </ClInclude>
     <ClInclude Include="ChessContextMenu.h">
       <Filter>ui</Filter>

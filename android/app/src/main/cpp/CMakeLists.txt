@@ -22,10 +22,6 @@ find_package(SDL3_ttf CONFIG REQUIRED)
 find_package(Boost REQUIRED COMPONENTS cobalt)
 find_package(unordered_dense CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
-find_package(unofficial-sqlite3 CONFIG QUIET)
-if(NOT unofficial-sqlite3_FOUND)
-    find_package(SQLite3 REQUIRED)
-endif()
 
 # Project root (kys-cpp/)
 set(KYS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../..")
@@ -39,7 +35,6 @@ add_library(main SHARED ${KYS_SRC})
 target_include_directories(main PRIVATE
     "${KYS_ROOT}/src"
     "${KYS_ROOT}/include"
-    "${KYS_ROOT}/mlcc"
     "${KYS_ROOT}/others"
 )
 
@@ -57,12 +52,6 @@ target_link_libraries(main
     unordered_dense::unordered_dense
     yaml-cpp::yaml-cpp
 )
-
-if(unofficial-sqlite3_FOUND)
-    target_link_libraries(main unofficial::sqlite3::sqlite3)
-else()
-    target_link_libraries(main SQLite3::SQLite3)
-endif()
 
 # Additional static libs from vcpkg
 target_link_libraries(main

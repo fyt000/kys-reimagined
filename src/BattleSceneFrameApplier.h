@@ -7,7 +7,7 @@
 #include "BattleSceneRenderMath.h"
 #include "BattleSceneUnitStore.h"
 #include "Point.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "battle/BattlePresentation.h"
 
 #include <algorithm>
@@ -41,7 +41,7 @@ public:
         std::deque<BattleTextEffect>& textEffects;
         BattleAreaEffectSnapshot& areaEffects;
         std::unordered_map<int, int>& hurtFlashTimers;
-        RandomDouble& random;
+        VisualRandom& random;
         Pointf& cameraPosition;
         int& battleResult;
         BattlePlaybackPacing& playbackPacing;

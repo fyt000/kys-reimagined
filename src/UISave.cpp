@@ -10,7 +10,7 @@
 #include "Save.h"
 #include "UiControls.h"
 #include "UiFlow.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 
 #include <format>
 
@@ -67,7 +67,7 @@ void UISave::refreshDisplay()
     for (int i = 1; i <= lastSlot; ++i)
     {
         auto filename = Save::getInstance()->getFilename(i);
-        SlotDisplay display{ .timestamp = filefunc::getFileTime(filename) };
+        SlotDisplay display{ .timestamp = FileUtil::getFileTime(filename) };
         display.status = display.timestamp.empty() ? "空檔" : "已儲存";
         if (const auto slot = KysChess::readChessSaveSlotFile(filename))
         {

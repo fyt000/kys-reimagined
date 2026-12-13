@@ -15,10 +15,11 @@ from __future__ import annotations
 import argparse
 import array
 import re
-import sqlite3
 import struct
 import sys
 import tempfile
+
+from chess_yaml_data import load_submaps
 import zipfile
 from pathlib import Path
 
@@ -64,13 +65,8 @@ def read_int16_array(payload: bytes) -> array.array:
     return values
 
 
-def count_sqlite_rows(db_path: Path, table_name: str) -> int:
-    with sqlite3.connect(db_path) as connection:
-        cursor = connection.execute(f"select count(*) from {table_name}")
-        row = cursor.fetchone()
-        if row is None:
-            raise RuntimeError(f"Failed to count rows in {table_name} from {db_path}")
-        return int(row[0])
+def count_submaps(config_dir: Path | None = None) -> int:
+    return len(load_submaps(config_dir))
 
 
 def parse_curated_battle_ids(catalog_path: Path) -> list[int]:
@@ -150,10 +146,12 @@ def read_cumulative_offsets(idx_path: Path) -> list[int]:
 
 def collect_ids_from_submap(work_root: Path, submap_id: int) -> set[int]:
     save_root = work_root / "save"
-    db_path = save_root / "game.db"
-    submap_count = count_sqlite_rows(db_path, "submap")
+    config_dir = work_root / "config"
+    if not (config_dir / "chess_submaps.yaml").is_file():
+        config_dir = Path(__file__).resolve().parents[1] / "config"
+    submap_count = count_submaps(config_dir)
     if submap_id < 0 or submap_id >= submap_count:
-        raise RuntimeError(f"Submap {submap_id} is out of range for {db_path} (count={submap_count})")
+        raise RuntimeError(f"Submap {submap_id} is out of range for {config_dir / 'chess_submaps.yaml'} (count={submap_count})")
 
     sdata = read_packaged_bytes(save_root / "allsin.grp")
     ddata = read_packaged_bytes(save_root / "alldef.grp")

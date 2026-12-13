@@ -165,7 +165,8 @@ function Copy-ReleaseGameAssets
     Ensure-PathExists -Path $SourceGameDir -Message "Game directory not found: $SourceGameDir"
 
     $sourceSaveDir = Join-Path $SourceGameDir 'save'
-    Ensure-PathExists -Path (Join-Path $sourceSaveDir 'game.db') -Message "Required save data missing: $(Join-Path $sourceSaveDir 'game.db')"
+    Ensure-PathExists -Path (Join-Path $sourceSaveDir 'allsin.grp.zip') -Message "Required map archive missing: $(Join-Path $sourceSaveDir 'allsin.grp.zip')"
+    Ensure-PathExists -Path (Join-Path $sourceSaveDir 'alldef.grp.zip') -Message "Required map archive missing: $(Join-Path $sourceSaveDir 'alldef.grp.zip')"
 
     Invoke-RobocopyMirror -Source $SourceGameDir -Destination $DestinationGameDir `
         -ExcludeDirectories @('save', (Join-Path $SourceGameDir 'font\wasm')) `
@@ -194,8 +195,6 @@ function Copy-ReleaseGameAssets
         Remove-Item -Recurse -Force $destSaveDir
     }
     New-Item -ItemType Directory -Force -Path $destSaveDir | Out-Null
-
-    Copy-Item (Join-Path $sourceSaveDir 'game.db') $destSaveDir -Force
 
     foreach ($archive in Get-ChildItem -Path $sourceSaveDir -Filter '*.grp.zip' -File -ErrorAction SilentlyContinue)
     {

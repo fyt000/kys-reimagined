@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from chess_yaml_data import load_magics, load_roles
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +16,7 @@ except Exception:
 
 ROOT = Path(__file__).resolve().parents[1]
 CHESS_POOL = ROOT / "config" / "chess_pool.yaml"
-WORK_DB = ROOT / "work" / "game-dev" / "save" / "0.db"
+CONFIG_DIR = ROOT / "work" / "game-dev" / "save" / "0.db"
 WORK_FIGHT_DIR = ROOT / "work" / "game-dev" / "resource" / "fight"
 WORK_HEAD_DIR = ROOT / "work" / "game-dev" / "resource" / "head"
 OLD_MOD_DIR = Path(r"D:\games\金书群侠传1.07V25")
@@ -51,14 +51,8 @@ def parse_pool_ids(path: Path) -> list[tuple[int, str]]:
     return result
 
 
-def load_role_rows(db_path: Path) -> dict[int, dict[str, Any]]:
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute("select * from Role").fetchall()
-        return {int(row[0]): dict(row) for row in rows}
-    finally:
-        conn.close()
+def load_role_rows(config_dir: Path) -> dict[int, dict[str, Any]]:
+    return load_roles(config_dir)
 
 
 def normalize_int(value: Any) -> int | None:
@@ -71,24 +65,12 @@ def normalize_int(value: Any) -> int | None:
 
 
 def collect_magic_types(row: dict[str, Any]) -> list[int]:
-    magic_ids: list[int] = []
-    for key, value in row.items():
-        if "武功" in key and "威力" not in key:
-            ivalue = normalize_int(value)
-            if ivalue and ivalue > 0:
-                magic_ids.append(ivalue)
+    slots = row.get("武功", [])
+    magic_ids = {int(pair[0]) for pair in slots if pair and int(pair[0]) > 0}
     if not magic_ids:
         return []
-
-    conn = sqlite3.connect(WORK_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        placeholder = ",".join("?" for _ in magic_ids)
-        query = f"select 编号, 武功类型 from Magic where 编号 in ({placeholder})"
-        rows = conn.execute(query, magic_ids).fetchall()
-        return sorted({int(r[1]) for r in rows if normalize_int(r[1]) is not None})
-    finally:
-        conn.close()
+    magics = load_magics(CONFIG_DIR)
+    return sorted({int(magics[mid]["武功類型"]) for mid in magic_ids if mid in magics})
 
 
 def read_fightframe(fight_dir: Path, head_id: int | None) -> tuple[bool, dict[int, int]]:
@@ -131,12 +113,12 @@ def hash_distance(lhs: list[int] | None, rhs: list[int] | None) -> int | None:
 
 def audit_roles() -> dict[str, Any]:
     pool_roles = parse_pool_ids(CHESS_POOL)
-    work_roles = load_role_rows(WORK_DB)
+    work_roles = load_role_rows(CONFIG_DIR)
     old_roles = load_role_rows(OLD_MOD_DB) if OLD_MOD_DB.exists() else {}
 
     all_head_hashes: dict[int, list[int] | None] = {}
     for row in work_roles.values():
-        head_id = normalize_int(row.get("头像"))
+        head_id = normalize_int(row.get("頭像ID"))
         if head_id is None or head_id in all_head_hashes:
             continue
         all_head_hashes[head_id] = average_hash(WORK_HEAD_DIR / f"{head_id}.png")
@@ -146,14 +128,14 @@ def audit_roles() -> dict[str, Any]:
 
     for role_id, pool_name in pool_roles:
         row = work_roles.get(role_id, {})
-        head_id = normalize_int(row.get("头像"))
+        head_id = normalize_int(row.get("頭像ID"))
         magic_types = collect_magic_types(row) if row else []
         fight_zip_exists, fightframe = read_fightframe(WORK_FIGHT_DIR, head_id)
         missing_styles = [style for style in range(5) if fightframe.get(style, 0) <= 0]
         audit = RoleAudit(
             role_id=role_id,
             pool_name=pool_name,
-            db_name=str(row.get("名字")) if row else None,
+            db_name=str(row.get("名稱")) if row else None,
             head_id=head_id,
             sexual=normalize_int(row.get("性别")) if row else None,
             cost=normalize_int(row.get("费用")) if row else None,
@@ -170,22 +152,22 @@ def audit_roles() -> dict[str, Any]:
     old_role_index = {}
     for role_id, row in old_roles.items():
         old_role_index[role_id] = {
-            "name": row.get("名字"),
-            "head_id": normalize_int(row.get("头像")),
+            "name": row.get("名稱"),
+            "head_id": normalize_int(row.get("頭像ID")),
             "sexual": normalize_int(row.get("性别")),
             "cost": normalize_int(row.get("费用")),
         }
 
     candidate_rows: list[dict[str, Any]] = []
     for row in work_roles.values():
-        head_id = normalize_int(row.get("头像"))
+        head_id = normalize_int(row.get("頭像ID"))
         if head_id is None:
             continue
         fight_zip_exists, fightframe = read_fightframe(WORK_FIGHT_DIR, head_id)
         candidate_rows.append(
             {
                 "role_id": normalize_int(row.get("编号")),
-                "name": row.get("名字"),
+                "name": row.get("名稱"),
                 "head_id": head_id,
                 "sexual": normalize_int(row.get("性别")),
                 "fight_zip_exists": fight_zip_exists,

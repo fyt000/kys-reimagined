@@ -4,7 +4,7 @@
 #include "GameSave.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "Save.h"
 #include "SubScene.h"
 #include "TextureManager.h"
@@ -318,7 +318,7 @@ Widget::PointerResult MainScene::onPointerEvent(const PointerEvent& event)
             }
             if (!candidates.empty())
             {
-                RandomDouble random;
+                VisualRandom random;
                 const auto& destination = candidates[random.rand_int(static_cast<int>(candidates.size()))];
                 FindWay(x, y, destination.x, destination.y);
                 setMouseEventPoint(p.x, p.y);

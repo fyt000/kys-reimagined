@@ -4,7 +4,7 @@
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 
 #include <format>
 #include <glaze/json.hpp>
@@ -16,12 +16,12 @@ constexpr auto kSystemSettingsWriteOptions = glz::opts{.prettify = true};
 constexpr auto kSystemSettingsReadOptions = glz::opts{.error_on_unknown_keys = false};
 bool readSettingsJson(const std::string& path, SystemSettingsData& data)
 {
-    if (!filefunc::fileExist(path))
+    if (!FileUtil::fileExist(path))
     {
         return false;
     }
 
-    auto payload = filefunc::readFileToString(path);
+    auto payload = FileUtil::readFileToString(path);
     if (payload.empty())
     {
         return false;
@@ -38,8 +38,8 @@ bool writeSettingsJson(const std::string& path, const SystemSettingsData& data)
         return false;
     }
 
-    filefunc::makePath(filefunc::getParentPath(path));
-    return filefunc::writeStringToFile(payload, path) > 0;
+    FileUtil::makePath(FileUtil::getParentPath(path));
+    return FileUtil::writeStringToFile(payload, path) > 0;
 }
 
 }
@@ -93,7 +93,7 @@ void SystemSettings::load()
     data_ = {};
 
     std::string path = filename();
-    filefunc::makePath(filefunc::getParentPath(path));
+    FileUtil::makePath(FileUtil::getParentPath(path));
 
     readSettingsJson(path, data_);
 
@@ -104,7 +104,7 @@ void SystemSettings::load()
 void SystemSettings::save() const
 {
     std::string path = filename();
-    filefunc::makePath(filefunc::getParentPath(path));
+    FileUtil::makePath(FileUtil::getParentPath(path));
 
     if (!writeSettingsJson(path, data_))
     {

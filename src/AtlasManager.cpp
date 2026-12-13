@@ -1,7 +1,7 @@
 #include "AtlasManager.h"
 
-#include "filefunc.h"
-#include "strfunc.h"
+#include "FileUtil.h"
+#include "StringUtil.h"
 
 #include <glaze/json.hpp>
 
@@ -45,8 +45,8 @@ namespace
 {
 std::string normalizeAtlasPath(const std::string& filename)
 {
-    auto normalized = strfunc::toLowerCase(filename);
-    strfunc::replaceAllSubStringRef(normalized, "\\", "/");
+    auto normalized = StringUtil::toLowerCase(filename);
+    StringUtil::replaceAllInPlace(normalized, "\\", "/");
     return normalized;
 }
 }    // namespace
@@ -262,12 +262,12 @@ bool AtlasManager::openRead(const std::string& base_path)
 
     const auto manifest_path = base_path + AtlasManifestFormat::kAtlasManifestExtension;
     const auto blob_path = base_path + AtlasManifestFormat::kAtlasBlobExtension;
-    if (!filefunc::fileExist(manifest_path) || !filefunc::fileExist(blob_path))
+    if (!FileUtil::fileExist(manifest_path) || !FileUtil::fileExist(blob_path))
     {
         return false;
     }
 
-    auto manifest = filefunc::readFileToString(manifest_path);
+    auto manifest = FileUtil::readFileToString(manifest_path);
     if (manifest.empty())
     {
         return false;

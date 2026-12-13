@@ -63,7 +63,7 @@ const std::string& Font::localize(const std::string& str)
     auto& cached = t2s_buffer_[str];
     if (cached.empty())
     {
-        cached = cct2s_.conv(str);
+        cached = cct2s_.convert(str);
     }
     return cached;
 }

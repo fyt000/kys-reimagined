@@ -1,9 +1,7 @@
 """Verify text discovery, dictionary coverage and the actual subset font files."""
-from contextlib import closing
 import gzip
 import json
 from pathlib import Path
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -57,11 +55,7 @@ def game_fixture(root):
     (project / 'config/chess_fixture.yaml').write_text('label: 乙\n# 龘', encoding='utf-8')
     (game / 'config/changelog.md').write_text('丙', encoding='utf-8')
     (game / 'list/leave.txt').write_text('己', encoding='utf-8')
-    with closing(sqlite3.connect(game / 'save/game.db')) as database, database:
-        database.execute('CREATE TABLE role (name TEXT, description TEXT)')
-        database.execute("INSERT INTO role VALUES ('丁', '戊')")
-        database.execute('CREATE TABLE chess_game_data_store (payload TEXT)')
-        database.execute("INSERT INTO chess_game_data_store VALUES ('龘')")
+    (project / 'config/chess_roles.yaml').write_text('角色列表:\n  - 名稱: "丁"\n    稱號: "戊"\n', encoding='utf-8')
     for direction in ('ST', 'TS'):
         for suffix in ('Phrases', 'Characters'):
             (game / 'cc' / f'{direction}{suffix}.txt').write_text('', encoding='utf-8')
@@ -132,8 +126,7 @@ class WasmFontTests(unittest.TestCase):
             self.assertEqual(timestamps, {p: p.stat().st_mtime_ns for p in timestamps})
             (project / 'src/ui.cpp').write_text('draw("甲庚");', encoding='utf-8')
             (project / 'config/chess_fixture.yaml').write_text('label: 乙辛', encoding='utf-8')
-            with closing(sqlite3.connect(game / 'save/game.db')) as database, database:
-                database.execute("UPDATE role SET name = '丁壬'")
+            (project / 'config/chess_roles.yaml').write_text('角色列表:\n  - 名稱: "丁壬"\n    稱號: "戊"\n', encoding='utf-8')
             (game / 'cc/TSCharacters.txt').write_text('辛\t癸\n', encoding='utf-8', newline='\n')
             prepare_fonts(project, game)
             with TTFont(game / 'font/wasm/chinese.ttf') as font:

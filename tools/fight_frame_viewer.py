@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import argparse
 import re
-import sqlite3
-from contextlib import closing
+from chess_yaml_data import load_roles
 from dataclasses import dataclass
 from pathlib import Path
 import tkinter as tk
@@ -17,7 +16,7 @@ from eft_viewer import ArchiveAccessor, load_image_variants, load_offsets
 APP_TITLE = "KYS Fight Frame Viewer"
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIGHT_ROOT = ROOT / "work" / "game-dev" / "resource" / "fight"
-DEFAULT_DB_PATH = ROOT / "work" / "game-dev" / "save" / "game.db"
+DEFAULT_CONFIG_DIR = ROOT / "config"
 FIGHT_STYLE_COUNT = 5
 FIGHT_DIRECTION_COUNT = 4
 DEFAULT_FIGHT_ID = 605
@@ -149,34 +148,24 @@ def parse_fightframe_text(text: str) -> list[int]:
     return frame_counts
 
 
-def load_role_metadata(db_path: Path = DEFAULT_DB_PATH) -> list[RoleMetadata]:
-    if not db_path.exists():
+def load_role_metadata(config_dir: Path = DEFAULT_CONFIG_DIR) -> list[RoleMetadata]:
+    if not (config_dir / "chess_roles.yaml").exists():
         return []
-
-    with closing(sqlite3.connect(db_path)) as con:
-        con.row_factory = sqlite3.Row
-        rows = con.execute(
-            f"""
-            SELECT "{ROLE_ID_COLUMN}", "{ROLE_FIGHT_COLUMN}", "{ROLE_NAME_COLUMN}"
-            FROM role
-            ORDER BY "{ROLE_ID_COLUMN}"
-            """
-        ).fetchall()
-
+    roles = load_roles(config_dir)
     return [
         RoleMetadata(
-            role_id=int(row[ROLE_ID_COLUMN]),
-            fight_id=int(row[ROLE_FIGHT_COLUMN]),
-            name=str(row[ROLE_NAME_COLUMN]),
+            role_id=role_id,
+            fight_id=int(entry["頭像ID"]),
+            name=str(entry["名稱"]),
         )
-        for row in rows
+        for role_id, entry in sorted(roles.items())
     ]
 
 
-def discover_role_options(db_path: Path = DEFAULT_DB_PATH, fight_root: Path = DEFAULT_FIGHT_ROOT) -> list[RoleOption]:
+def discover_role_options(config_dir: Path = DEFAULT_CONFIG_DIR, fight_root: Path = DEFAULT_FIGHT_ROOT) -> list[RoleOption]:
     options: list[RoleOption] = []
     seen_fight_ids: set[int] = set()
-    for metadata in load_role_metadata(db_path):
+    for metadata in load_role_metadata(config_dir):
         try:
             path = resolve_fight_path(str(metadata.fight_id), fight_root)
         except FileNotFoundError:
@@ -775,14 +764,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Preview KYS fight animation frames with offsets.")
     parser.add_argument("fight", nargs="?", help="Fight id, fight zip, or extracted fight directory. Defaults to 605.")
     parser.add_argument("--fight-root", default=str(DEFAULT_FIGHT_ROOT), help="Directory used when resolving numeric fight ids.")
-    parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="game.db path used for role names and fight ids.")
+    parser.add_argument("--config-dir", default=str(DEFAULT_CONFIG_DIR), help="config directory containing chess_roles.yaml.")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     fight_root = Path(args.fight_root)
-    role_options = discover_role_options(Path(args.db), fight_root)
+    role_options = discover_role_options(Path(args.config_dir), fight_root)
     source = resolve_fight_path(args.fight, fight_root)
     root = tk.Tk()
     FightFrameViewerApp(root, source, role_options=role_options)

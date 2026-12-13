@@ -25,7 +25,6 @@ kys_collect_all_game_sources(SRC_LIST "${KYS_ROOT}")
 include_directories(
     ../src
     ../include
-    ../mlcc
     ../others
     ${WASM_DEPS_DIR}/include
 )
@@ -67,7 +66,6 @@ target_link_libraries(kyschess
     yaml-cpp
     zip
     bz2
-    sqlite3
     marisa
     SDL3
     z

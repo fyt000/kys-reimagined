@@ -3,30 +3,14 @@ from __future__ import annotations
 
 import argparse
 import csv
-import sqlite3
 import sys
-from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
 from chess_pool_io import PoolEntry as PoolRow
 from chess_pool_io import load_synergy_members
 from chess_pool_io import parse_pool_entries
-
-
-ROLE_ID_COLUMN = "\u7f16\u53f7"
-ROLE_NAME_COLUMN = "\u540d\u5b57"
-MAGIC_ID_COLUMN = "\u7f16\u53f7"
-MAGIC_NAME_COLUMN = "\u540d\u7a31"
-ROLE_MAGIC_COLUMNS = (
-    ("\u4e00\u661f\u6b66\u529f1", "\u4e00\u661f\u5a01\u529b1"),
-    ("\u4e00\u661f\u6b66\u529f2", "\u4e00\u661f\u5a01\u529b2"),
-    ("\u4e8c\u661f\u6b66\u529f1", "\u4e8c\u661f\u5a01\u529b1"),
-    ("\u4e8c\u661f\u6b66\u529f2", "\u4e8c\u661f\u5a01\u529b2"),
-    ("\u4e09\u661f\u6b66\u529f1", "\u4e09\u661f\u5a01\u529b1"),
-    ("\u4e09\u661f\u6b66\u529f2", "\u4e09\u661f\u5a01\u529b2"),
-)
-
+from chess_yaml_data import load_magics, load_roles
 
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -47,13 +31,14 @@ def parse_pool_rows(pool_path: Path) -> list[PoolRow]:
     return parse_pool_entries(pool_path)
 
 
-def ordered_role_magics(row: sqlite3.Row, magic_names: dict[int, str]) -> tuple[MagicExportData, ...]:
+def ordered_role_magics(role_entry: dict, magic_names: dict[int, str]) -> tuple[MagicExportData, ...]:
     by_id: dict[int, MagicExportData] = {}
-    for slot_order, (magic_column, power_column) in enumerate(ROLE_MAGIC_COLUMNS):
-        magic_id = int(row[magic_column] or 0)
+    slots = role_entry.get("武功", [[0, 0]] * 6)
+    for slot_order, pair in enumerate(slots):
+        magic_id = int(pair[0] or 0)
         if magic_id <= 0:
             continue
-        power = int(row[power_column] or 0)
+        power = int(pair[1] or 0)
         existing = by_id.get(magic_id)
         if existing is None or power > existing.power:
             by_id[magic_id] = MagicExportData(magic_id, magic_names[magic_id], power, slot_order)
@@ -61,35 +46,22 @@ def ordered_role_magics(row: sqlite3.Row, magic_names: dict[int, str]) -> tuple[
     return tuple(sorted(by_id.values(), key=lambda magic: (-magic.power, magic.slot_order))[:2])
 
 
-def load_magic_names(cursor: sqlite3.Cursor) -> dict[int, str]:
-    rows = cursor.execute(f'SELECT "{MAGIC_ID_COLUMN}", "{MAGIC_NAME_COLUMN}" FROM magic').fetchall()
-    return {int(magic_id): str(name).strip() for magic_id, name in rows}
-
-
-def load_role_export_data(db_path: Path) -> dict[int, RoleExportData]:
-    selected_columns = [ROLE_ID_COLUMN, ROLE_NAME_COLUMN]
-    for magic_column, power_column in ROLE_MAGIC_COLUMNS:
-        selected_columns.extend([magic_column, power_column])
-
-    quoted_columns = ", ".join(f'"{column}"' for column in selected_columns)
-    with closing(sqlite3.connect(db_path)) as connection:
-        connection.row_factory = sqlite3.Row
-        cursor = connection.cursor()
-        magic_names = load_magic_names(cursor)
-        rows = cursor.execute(f"SELECT {quoted_columns} FROM role").fetchall()
+def load_role_export_data(config_dir: Path) -> dict[int, RoleExportData]:
+    magics = load_magics(config_dir)
+    magic_names = {magic_id: str(entry["名稱"]).strip() for magic_id, entry in magics.items()}
+    roles = load_roles(config_dir)
 
     result: dict[int, RoleExportData] = {}
-    for row in rows:
-        role_id = int(row[ROLE_ID_COLUMN])
+    for role_id, entry in roles.items():
         result[role_id] = RoleExportData(
-            str(row[ROLE_NAME_COLUMN]).strip(),
-            ordered_role_magics(row, magic_names),
+            str(entry["名稱"]).strip(),
+            ordered_role_magics(entry, magic_names),
         )
     return result
 
 
-def load_role_names(db_path: Path) -> dict[int, str]:
-    return {role_id: role.name for role_id, role in load_role_export_data(db_path).items()}
+def load_role_names(config_dir: Path) -> dict[int, str]:
+    return {role_id: role.name for role_id, role in load_role_export_data(config_dir).items()}
 
 
 def write_csv(
@@ -132,10 +104,10 @@ def parse_args() -> argparse.Namespace:
         help="Pool YAML to export. Defaults to config/chess_pool.yaml.",
     )
     parser.add_argument(
-        "--db",
+        "--config-dir",
         type=Path,
-        default=repo_root / "work" / "game-dev" / "save" / "game.db",
-        help="SQLite game DB used for canonical role names.",
+        default=repo_root / "config",
+        help="Config directory containing chess_roles.yaml and chess_magics.yaml.",
     )
     parser.add_argument(
         "--output",
@@ -152,7 +124,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--allow-comment-names",
         action="store_true",
-        help="Use YAML comment names when the database is missing or lacks a role.",
+        help="Use YAML comment names when role YAML is missing or lacks a role.",
     )
     return parser.parse_args()
 
@@ -167,10 +139,10 @@ def main() -> int:
         return 1
 
     role_data: dict[int, RoleExportData] = {}
-    if args.db.exists():
-        role_data = load_role_export_data(args.db)
+    if (args.config_dir / "chess_roles.yaml").exists():
+        role_data = load_role_export_data(args.config_dir)
     elif not args.allow_comment_names:
-        print(f"Database not found: {args.db}", file=sys.stderr)
+        print(f"Role config not found in: {args.config_dir}", file=sys.stderr)
         return 1
 
     missing_names = [row.role_id for row in rows if row.role_id not in role_data and not row.comment_name]

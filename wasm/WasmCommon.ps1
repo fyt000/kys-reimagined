@@ -356,7 +356,10 @@ function Get-WasmDeploymentArtifactNames
     'kys/game/font/wasm/chinese.ttf.gz'
     'kys/game/font/wasm/english.ttf'
     'kys/game/font/wasm/english.ttf.gz'
-    'kys/game/save/game.db'
+    'kys/game/config/chess_roles.yaml'
+    'kys/game/config/chess_magics.yaml'
+    'kys/game/config/chess_items.yaml'
+    'kys/game/config/chess_submaps.yaml'
     Get-WasmRequiredGameAssetNames | ForEach-Object { "kys/game/$_" }
 }
 

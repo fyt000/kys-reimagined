@@ -1,7 +1,7 @@
 #include "Audio.h"
 #include "Engine.h"
 #include "GameUtil.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 
 #include <fluidsynth.h>
 
@@ -169,7 +169,7 @@ void Audio::playVoice(int voice_id, int volume)
     if (voice_.find(voice_id) == voice_.end())
     {
         auto filename = std::format("{}voice/{}.mp3", GameUtil::PATH(), voice_id);
-        if (!filefunc::fileExist(filename))
+        if (!FileUtil::fileExist(filename))
         {
             filename = std::format("{}voice/{}.wav", GameUtil::PATH(), voice_id);
         }

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import array
 import io
-import sqlite3
+from chess_yaml_data import load_submaps
 import struct
 import sys
 import zipfile
@@ -270,9 +270,9 @@ def parse_args() -> argparse.Namespace:
         help="Path to smap.zip or an extracted smap directory. Defaults to work/game-dev/resource/smap.zip.",
     )
     parser.add_argument(
-        "--game-db",
+        "--config-dir",
         type=Path,
-        help="Path to save/game.db. Defaults to work/game-dev/save/game.db.",
+        help="Path to config/ containing chess_submaps.yaml.",
     )
     parser.add_argument(
         "--sdata",
@@ -375,24 +375,16 @@ def read_zip_entry_by_basename(zip_path: Path, basename: str) -> bytes:
     raise FileNotFoundError(f"{zip_path}: missing entry named {basename}")
 
 
-def load_submap_rows(game_db: Path) -> list[SubMapRow]:
-    conn = sqlite3.connect(game_db)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute("select rowid, 编号, 名称 from submap order by rowid").fetchall()
-    finally:
-        conn.close()
-
-    out: list[SubMapRow] = []
-    for chunk_index, row in enumerate(rows):
-        out.append(
-            SubMapRow(
-                chunk_index=chunk_index,
-                submap_id=int(row["编号"]),
-                name=str(row["名称"] or ""),
-            )
+def load_submap_rows(config_dir: Path) -> list[SubMapRow]:
+    rows = load_submaps(config_dir)
+    return [
+        SubMapRow(
+            chunk_index=chunk_index,
+            submap_id=int(row["場景ID"]),
+            name=str(row.get("名稱", "") or ""),
         )
-    return out
+        for chunk_index, row in enumerate(rows)
+    ]
 
 
 def decode_battle_name(raw_name: bytes) -> str:
@@ -674,7 +666,7 @@ def main() -> int:
             work_root / "resource" / "smap.zip",
             work_root / "resource" / "smap",
         )
-        game_db = resolve_resource_path(args.game_db, work_root / "save" / "game.db")
+        config_dir = args.config_dir or (work_root / "config" if (work_root / "config" / "chess_submaps.yaml").is_file() else Path(__file__).resolve().parents[1] / "config")
         sdata_path = resolve_resource_path(args.sdata, work_root / "save" / "allsin.grp", work_root / "save" / "allsin.grp.zip")
         ddata_path = resolve_resource_path(args.ddata, work_root / "save" / "alldef.grp", work_root / "save" / "alldef.grp.zip")
         war_sta_path = resolve_resource_path(args.war_sta, work_root / "resource" / "war.sta")
@@ -691,7 +683,7 @@ def main() -> int:
             summary_parts: list[str] = []
 
             if args.mode in {"subscene", "both"}:
-                rows = load_submap_rows(game_db)
+                rows = load_submap_rows(config_dir)
                 sdata = read_binary_with_zip_fallback(sdata_path)
                 ddata = read_binary_with_zip_fallback(ddata_path)
                 validate_data_lengths(rows, sdata, ddata)

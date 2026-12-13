@@ -9,7 +9,7 @@ Usage:
 #>
 
 param(
-    [string]$Solution = 'd:\projects\kys-cpp\kys-cpp\kys.sln',
+    [string]$Solution = (Join-Path (Split-Path -Parent $PSScriptRoot) 'kys.sln'),
     [string]$Configuration = 'Debug',
     [string]$Platform = 'x64',
     [string[]]$Target = @('kys', 'kys_tests', 'kys_chess_cli'),

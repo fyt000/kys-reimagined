@@ -7,12 +7,11 @@
 #include "ChessCombo.h"
 #include "ChessEquipment.h"
 #include "ChessNeigong.h"
+#include "ChineseConverter.h"
+#include "FileUtil.h"
 #include "GameVersion.h"
 #include "GrpIdxFile.h"
-#include "SQLite3Wrapper.h"
-#include "SimpleCC.h"
 #include "Utf8Path.h"
-#include "filefunc.h"
 #include "yaml-cpp/yaml.h"
 
 #include <algorithm>
@@ -35,146 +34,264 @@ namespace
 
 bool isChessDataRoot(const std::filesystem::path& path)
 {
-    return std::filesystem::is_regular_file(path / "save" / "game.db")
-        && std::filesystem::is_regular_file(path / "cc" / "STPhrases.txt");
+    if (!std::filesystem::is_regular_file(path / "cc" / "STPhrases.txt"))
+    {
+        return false;
+    }
+    const auto roots = chessContentRootsForDataRoot(path);
+    return std::filesystem::is_regular_file(roots.configRoot / "chess_roles.yaml")
+        && std::filesystem::is_regular_file(roots.configRoot / "chess_magics.yaml")
+        && std::filesystem::is_regular_file(roots.configRoot / "chess_items.yaml");
 }
 
-bool loadDatabaseRecords(
-    const std::filesystem::path& databasePath,
+bool loadStaticRoles(
+    const std::filesystem::path& rolesPath,
     ChessGameContentData& data,
     const ChessDiagnosticSink& diagnostics)
 {
-    SQLite3Wrapper database;
-    if (!database.open(pathToUtf8(databasePath)))
+    try
+    {
+        const auto root = YAML::LoadFile(pathToUtf8(rolesPath));
+        const auto entries = root["角色列表"];
+        if (!entries || !entries.IsSequence())
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "角色設定檔缺少「角色列表」");
+            return false;
+        }
+        const auto optionalInt = [](const YAML::Node& node, const char* key, int fallback = 0) {
+            const auto field = node[key];
+            return field ? field.as<int>() : fallback;
+        };
+        for (const auto& entry : entries)
+        {
+            ChessRoleDefinition definition;
+            definition.ID = entry["角色ID"].as<int>();
+            definition.HeadID = entry["頭像ID"].as<int>();
+            definition.Name = entry["名稱"].as<std::string>();
+            if (const auto nick = entry["稱號"])
+            {
+                definition.Nick = nick.as<std::string>();
+            }
+            definition.Cost = entry["費用"].as<int>();
+            definition.Sexual = optionalInt(entry, "性別");
+            definition.MaxHP = entry["生命"].as<int>();
+            definition.MPType = optionalInt(entry, "內力性質");
+            definition.MaxMP = entry["內力"].as<int>();
+            definition.Attack = entry["攻擊"].as<int>();
+            definition.Speed = entry["輕功"].as<int>();
+            definition.Defence = entry["防禦"].as<int>();
+            definition.Medicine = optionalInt(entry, "醫療");
+            definition.UsePoison = optionalInt(entry, "用毒");
+            definition.Detoxification = optionalInt(entry, "解毒");
+            definition.AntiPoison = optionalInt(entry, "抗毒");
+            definition.Fist = optionalInt(entry, "拳掌");
+            definition.Sword = optionalInt(entry, "御劍");
+            definition.Knife = optionalInt(entry, "耍刀");
+            definition.Unusual = optionalInt(entry, "特殊");
+            definition.HiddenWeapon = optionalInt(entry, "暗器");
+            definition.Knowledge = optionalInt(entry, "武學常識");
+            definition.Morality = optionalInt(entry, "品德");
+            definition.AttackWithPoison = optionalInt(entry, "攻擊帶毒");
+            definition.AttackTwice = optionalInt(entry, "左右互搏");
+            definition.Fame = optionalInt(entry, "聲望");
+            definition.IQ = optionalInt(entry, "資質");
+            if (const auto magics = entry["武功"])
+            {
+                if (!magics.IsSequence() || magics.size() != ROLE_MAGIC_COUNT)
+                {
+                    emitChessDiagnostic(
+                        diagnostics,
+                        ChessDiagnosticSeverity::Error,
+                        "遊戲資料",
+                        std::format("角色 {} 武功欄位格式無效", definition.ID));
+                    return false;
+                }
+                for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
+                {
+                    const auto pair = magics[slot];
+                    if (!pair.IsSequence() || pair.size() != 2)
+                    {
+                        emitChessDiagnostic(
+                            diagnostics,
+                            ChessDiagnosticSeverity::Error,
+                            "遊戲資料",
+                            std::format("角色 {} 武功槽位 {} 格式無效", definition.ID, slot));
+                        return false;
+                    }
+                    definition.MagicID[slot] = pair[0].as<int>();
+                    definition.MagicPower[slot] = pair[1].as<int>();
+                }
+            }
+            if (!data.roles.emplace(definition.ID, std::move(definition)).second)
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("角色 ID {} 重複", definition.ID));
+                return false;
+            }
+        }
+    }
+    catch (const YAML::Exception& ex)
     {
         emitChessDiagnostic(
             diagnostics,
             ChessDiagnosticSeverity::Error,
             "遊戲資料",
-            std::format("無法開啟資料庫 {}", pathToUtf8(databasePath)));
+            std::format("無法讀取角色設定檔 {}: {}", pathToUtf8(rolesPath), ex.what()));
         return false;
     }
-    const auto text = [](SQLite3Stmt& statement, int column) {
-        const auto* value = statement.getColumnText(column);
-        return value ? std::string(reinterpret_cast<const char*>(value)) : std::string{};
-    };
-    auto roles = database.query("select * from role");
-    if (!roles.isValid())
-    {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "角色資料表無效");
-        return false;
-    }
-    while (roles.step())
-    {
-        ChessRoleDefinition definition;
-        definition.ID = roles.getColumnInt(0);
-        definition.HeadID = roles.getColumnInt(1);
-        definition.Name = text(roles, 2);
-        definition.Nick = text(roles, 3);
-        definition.Cost = roles.getColumnInt(4);
-        definition.Sexual = roles.getColumnInt(5);
-        definition.MaxHP = roles.getColumnInt(6);
-        definition.MPType = roles.getColumnInt(7);
-        definition.MaxMP = roles.getColumnInt(8);
-        definition.Attack = roles.getColumnInt(9);
-        definition.Speed = roles.getColumnInt(10);
-        definition.Defence = roles.getColumnInt(11);
-        definition.Medicine = roles.getColumnInt(12);
-        definition.UsePoison = roles.getColumnInt(13);
-        definition.Detoxification = roles.getColumnInt(14);
-        definition.AntiPoison = roles.getColumnInt(15);
-        definition.Fist = roles.getColumnInt(16);
-        definition.Sword = roles.getColumnInt(17);
-        definition.Knife = roles.getColumnInt(18);
-        definition.Unusual = roles.getColumnInt(19);
-        definition.HiddenWeapon = roles.getColumnInt(20);
-        definition.Knowledge = roles.getColumnInt(21);
-        definition.Morality = roles.getColumnInt(22);
-        definition.AttackWithPoison = roles.getColumnInt(23);
-        definition.AttackTwice = roles.getColumnInt(24);
-        definition.Fame = roles.getColumnInt(25);
-        definition.IQ = roles.getColumnInt(26);
-        for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
-        {
-            definition.MagicID[slot] = roles.getColumnInt(27 + slot * 2);
-            definition.MagicPower[slot] = roles.getColumnInt(28 + slot * 2);
-        }
-        data.roles.emplace(definition.ID, std::move(definition));
-    }
-
-    auto magics = database.query(
-        "select 编号, 名稱, 武功類型, 傷害類型, 射程, 攻擊形態, 彈速, 特效, 出招音效, 命中音效 from magic");
-    if (!magics.isValid())
-    {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學資料表無效");
-        return false;
-    }
-    while (magics.step())
-    {
-        ChessMagicDefinition definition;
-        definition.ID = magics.getColumnInt(0);
-        definition.Name = text(magics, 1);
-        definition.MagicType = magics.getColumnInt(2);
-        definition.HurtType = magics.getColumnInt(3);
-        definition.SelectDistance = magics.getColumnInt(4);
-        const int attackForm = magics.getColumnInt(5);
-        if (attackForm < 0 || attackForm > static_cast<int>(Battle::BattleAttackForm::Melee)
-            || attackForm == static_cast<int>(Battle::BattleAttackForm::Fan))
-        {
-            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 攻擊形態無效：{}", definition.ID, attackForm));
-            return false;
-        }
-        definition.AttackForm = static_cast<Battle::BattleAttackForm>(attackForm);
-        definition.BattleProjectileSpeedPct = magics.getColumnInt(6);
-        definition.BattleVisualEffectID = magics.getColumnInt(7);
-        definition.AttackSoundID = magics.getColumnInt(8);
-        definition.HitSoundID = magics.getColumnInt(9);
-        if (!definition.Name.empty() && definition.BattleVisualEffectID < 0)
-        {
-            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 缺少特效", definition.ID));
-            return false;
-        }
-        if (!definition.Name.empty() && definition.AttackSoundID < 0)
-        {
-            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 缺少出招音效", definition.ID));
-            return false;
-        }
-        if (!definition.Name.empty() && definition.HitSoundID < 0)
-        {
-            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 缺少命中音效", definition.ID));
-            return false;
-        }
-        data.magics.emplace(definition.ID, std::move(definition));
-    }
-
-    auto items = database.query("select * from item");
-    if (!items.isValid())
-    {
-        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "物品資料表無效");
-        return false;
-    }
-    while (items.step())
-    {
-        ChessItemDefinition definition;
-        definition.id = items.getColumnInt(0);
-        definition.name = text(items, 1);
-        definition.magicId = items.getColumnInt(3);
-        definition.equipType = items.getColumnInt(6);
-        definition.itemType = items.getColumnInt(8);
-        data.items.emplace(definition.id, std::move(definition));
-    }
-    database.close();
     return true;
+}
+
+bool loadStaticMagics(
+    const std::filesystem::path& magicsPath,
+    ChessGameContentData& data,
+    const ChessDiagnosticSink& diagnostics)
+{
+    try
+    {
+        const auto root = YAML::LoadFile(pathToUtf8(magicsPath));
+        const auto entries = root["武功列表"];
+        if (!entries || !entries.IsSequence())
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學設定檔缺少「武功列表」");
+            return false;
+        }
+        for (const auto& entry : entries)
+        {
+            ChessMagicDefinition definition;
+            definition.ID = entry["武功ID"].as<int>();
+            definition.Name = entry["名稱"].as<std::string>();
+            definition.MagicType = entry["武功類型"].as<int>();
+            definition.HurtType = entry["傷害類型"].as<int>();
+            definition.SelectDistance = entry["射程"].as<int>();
+            const int attackForm = entry["攻擊形態"].as<int>();
+            if (attackForm < 0 || attackForm > static_cast<int>(Battle::BattleAttackForm::Melee)
+                || attackForm == static_cast<int>(Battle::BattleAttackForm::Fan))
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("武功 {} 攻擊形態無效：{}", definition.ID, attackForm));
+                return false;
+            }
+            definition.AttackForm = static_cast<Battle::BattleAttackForm>(attackForm);
+            definition.BattleProjectileSpeedPct = entry["彈速"].as<int>();
+            definition.BattleVisualEffectID = entry["特效ID"].as<int>();
+            definition.AttackSoundID = entry["出招音效"].as<int>();
+            definition.HitSoundID = entry["命中音效"].as<int>();
+            if (!definition.Name.empty() && definition.BattleVisualEffectID < 0)
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("武功 {} 缺少特效", definition.ID));
+                return false;
+            }
+            if (!definition.Name.empty() && definition.AttackSoundID < 0)
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("武功 {} 缺少出招音效", definition.ID));
+                return false;
+            }
+            if (!definition.Name.empty() && definition.HitSoundID < 0)
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("武功 {} 缺少命中音效", definition.ID));
+                return false;
+            }
+            if (!data.magics.emplace(definition.ID, std::move(definition)).second)
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("武功 ID {} 重複", definition.ID));
+                return false;
+            }
+        }
+    }
+    catch (const YAML::Exception& ex)
+    {
+        emitChessDiagnostic(
+            diagnostics,
+            ChessDiagnosticSeverity::Error,
+            "遊戲資料",
+            std::format("無法讀取武學設定檔 {}: {}", pathToUtf8(magicsPath), ex.what()));
+        return false;
+    }
+    return true;
+}
+
+bool loadStaticItems(
+    const std::filesystem::path& itemsPath,
+    ChessGameContentData& data,
+    const ChessDiagnosticSink& diagnostics)
+{
+    try
+    {
+        const auto root = YAML::LoadFile(pathToUtf8(itemsPath));
+        const auto entries = root["物品列表"];
+        if (!entries || !entries.IsSequence())
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "物品設定檔缺少「物品列表」");
+            return false;
+        }
+        for (const auto& entry : entries)
+        {
+            ChessItemDefinition definition;
+            definition.id = entry["物品ID"].as<int>();
+            definition.name = entry["名稱"].as<std::string>();
+            definition.magicId = entry["練出武功ID"].as<int>();
+            definition.equipType = entry["裝備類型"].as<int>();
+            definition.itemType = entry["物品類型"].as<int>();
+            if (!data.items.emplace(definition.id, std::move(definition)).second)
+            {
+                emitChessDiagnostic(
+                    diagnostics,
+                    ChessDiagnosticSeverity::Error,
+                    "遊戲資料",
+                    std::format("物品 ID {} 重複", definition.id));
+                return false;
+            }
+        }
+    }
+    catch (const YAML::Exception& ex)
+    {
+        emitChessDiagnostic(
+            diagnostics,
+            ChessDiagnosticSeverity::Error,
+            "遊戲資料",
+            std::format("無法讀取物品設定檔 {}: {}", pathToUtf8(itemsPath), ex.what()));
+        return false;
+    }
+    return true;
+}
+
+bool loadStaticYamlRecords(
+    const std::filesystem::path& configRoot,
+    ChessGameContentData& data,
+    const ChessDiagnosticSink& diagnostics)
+{
+    return loadStaticRoles(configRoot / "chess_roles.yaml", data, diagnostics)
+        && loadStaticMagics(configRoot / "chess_magics.yaml", data, diagnostics)
+        && loadStaticItems(configRoot / "chess_items.yaml", data, diagnostics);
 }
 
 void loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& data)
 {
     std::vector<BattleInfo> records;
-    filefunc::readFileToVector(pathToUtf8(root / "resource" / "war.sta"), records);
+    FileUtil::readFileToVector(pathToUtf8(root / "resource" / "war.sta"), records);
     for (const auto& record : records)
     {
         ChessBattleMapDefinition definition;
@@ -292,6 +409,7 @@ ChessContentRoots discoverChessContentRoots(const std::filesystem::path& executa
         const std::array candidates{
             ancestor,
             ancestor / "game",
+            ancestor / "build" / "content" / "game",
             ancestor / "game-dev",
             ancestor / "work" / "game-dev",
         };
@@ -302,7 +420,9 @@ ChessContentRoots discoverChessContentRoots(const std::filesystem::path& executa
                 return chessContentRootsForDataRoot(candidate);
             }
         }
-        if (ancestor == ancestor.root_path())
+        // Stop at repository checkout boundary so a fresh checkout or worktree
+        // never silently climbs into an unrelated parent checkout.
+        if (std::filesystem::exists(ancestor / ".git") || ancestor == ancestor.root_path())
         {
             break;
         }
@@ -495,28 +615,27 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
 std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadOptions& options)
 {
     const auto root = std::filesystem::weakly_canonical(options.dataRoot);
-    SimpleCC converter;
-    if (converter.init({
+    ChineseConverter converter;
+    if (!converter.init({
             pathToUtf8(root / "cc" / "STPhrases.txt"),
-            pathToUtf8(root / "cc" / "STCharacters.txt")}) != 0)
+            pathToUtf8(root / "cc" / "STCharacters.txt")}))
     {
         emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Error, "文字轉換", "無法載入簡繁轉換資料");
         return std::nullopt;
     }
     const ChessTextConverter toTraditional = [&converter](std::string_view text) {
-        return converter.conv(std::string(text));
+        return converter.convert(text);
     };
 
     ChessGameContentData data;
     data.difficulty = options.difficulty;
-    if (!loadDatabaseRecords(root / "save" / "game.db", data, options.diagnostics))
-    {
-        return std::nullopt;
-    }
-
     const auto configRoot = options.configRoot.empty()
         ? root / "config"
         : std::filesystem::weakly_canonical(options.configRoot);
+    if (!loadStaticYamlRecords(configRoot, data, options.diagnostics))
+    {
+        return std::nullopt;
+    }
     const auto attackTags = loadChessAttackTags(configRoot / "chess_attack_tags.yaml", options.diagnostics);
     if (!attackTags) return std::nullopt;
     data.attackTags = *attackTags;

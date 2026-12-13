@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
+from chess_yaml_data import load_magics, load_roles
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -132,30 +132,32 @@ def parse_pool_roles(path: Path) -> dict[int, PoolRole]:
     return roles
 
 
-def fetch_magic_names(cur: sqlite3.Cursor) -> dict[int, str]:
-    return {
-        int(row[0]): str(row[1])
-        for row in cur.execute("SELECT 编号, 名稱 FROM magic")
-    }
+def fetch_magic_names(config_dir: Path) -> dict[int, str]:
+    return {mid: str(entry["名稱"]) for mid, entry in load_magics(config_dir).items()}
 
 
-def fetch_pool_role_rows(cur: sqlite3.Cursor, pool_roles: dict[int, PoolRole]) -> list[sqlite3.Row]:
+def fetch_pool_role_rows(config_dir: Path, pool_roles: dict[int, PoolRole]) -> list[dict]:
     if not pool_roles:
         return []
-    columns = ["编号", "名字"]
-    for _, skill1, power1, skill2, power2 in STAR_SPECS:
-        columns.extend((skill1, power1, skill2, power2))
-    placeholders = ",".join("?" for _ in pool_roles)
-    sql = (
-        "SELECT "
-        + ", ".join(f'"{column}"' for column in columns)
-        + f" FROM role WHERE 编号 IN ({placeholders}) ORDER BY 编号"
-    )
-    return list(cur.execute(sql, tuple(sorted(pool_roles))))
+    roles = load_roles(config_dir)
+    out = []
+    for rid in sorted(pool_roles):
+        entry = roles.get(rid)
+        if not entry:
+            continue
+        slots = entry.get("武功", [[0, 0]] * 6)
+        row = {"编号": rid, "名字": str(entry["名稱"])}
+        for idx, (_, skill1, power1, skill2, power2) in enumerate(STAR_SPECS):
+            row[skill1] = int(slots[idx * 2][0])
+            row[power1] = int(slots[idx * 2][1])
+            row[skill2] = int(slots[idx * 2 + 1][0])
+            row[power2] = int(slots[idx * 2 + 1][1])
+        out.append(row)
+    return out
 
 
 def make_use(
-    row: sqlite3.Row,
+    row: dict,
     pool_role: PoolRole,
     star: str,
     selected: dict[str, int],
@@ -193,13 +195,9 @@ def build_report(
     }
     pool_roles = parse_pool_roles(pool_path)
 
-    con = sqlite3.connect(db_path)
-    try:
-        con.row_factory = sqlite3.Row
-        cur = con.cursor()
-        magic_names = fetch_magic_names(cur)
-
-        for row in fetch_pool_role_rows(cur, pool_roles):
+    magic_names = fetch_magic_names(db_path)
+    if True:
+        for row in fetch_pool_role_rows(db_path, pool_roles):
             pool_role = pool_roles[int(row["编号"])]
             for star, skill1, power1, skill2, power2 in STAR_SPECS:
                 slots = [
@@ -252,8 +250,7 @@ def build_report(
                         other_for(ultimate),
                         magic_names,
                         pool_label))
-    finally:
-        con.close()
+
 
     return [
         report
@@ -430,8 +427,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--db",
         type=Path,
-        default=repo_root / "work" / "game-dev" / "save" / "game.db",
-        help="Source SQLite game database.",
+        default=repo_root / "config",
+        help="Source config directory containing chess_roles.yaml and chess_magics.yaml.",
     )
     parser.add_argument(
         "--include-unused",

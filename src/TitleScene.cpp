@@ -14,11 +14,10 @@
 #include "Font.h"
 #include "GameSave.h"
 #include "GameUtil.h"
-#include "INIReader.h"
 #include "InputBox.h"
 #include "MainScene.h"
 #include "Menu.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "Save.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
@@ -26,7 +25,7 @@
 #include "UIRenderer.h"
 #include "UISave.h"
 #include "UiFlow.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 
 #include <algorithm>
 #include <array>
@@ -155,11 +154,11 @@ ChangelogData loadChangelogData()
 
     for (const auto& path : candidates)
     {
-        if (!filefunc::fileExist(path))
+        if (!FileUtil::fileExist(path))
         {
             continue;
         }
-        if (auto content = filefunc::readFileToString(path); !content.empty())
+        if (auto content = FileUtil::readFileToString(path); !content.empty())
         {
             return parseChangelog(Font::getInstance()->S2T(content));
         }

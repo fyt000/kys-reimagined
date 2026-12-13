@@ -1,8 +1,8 @@
 ﻿#ifndef KYS_SRC_FONT_H
 #define KYS_SRC_FONT_H
 
+#include "ChineseConverter.h"
 #include "Engine.h"
-#include "SimpleCC.h"
 #include "UiTypes.h"
 #include <cstdint>
 #include <string>
@@ -41,9 +41,9 @@ public:
 
     void setSimplified(int s) { simplified_ = s; }
 
-    std::string T2S(const std::string& str) { return cct2s_.conv(str); }
+    std::string T2S(const std::string& str) { return cct2s_.convert(str); }
 
-    std::string S2T(const std::string& str) { return ccs2t_.conv(str); }
+    std::string S2T(const std::string& str) { return ccs2t_.convert(str); }
 
 private:
     struct AtlasPage
@@ -81,8 +81,8 @@ private:
 
     std::unordered_map<std::string, std::string> t2s_buffer_;    // Cache Traditional-to-Simplified conversions
 
-    SimpleCC cct2s_;
-    SimpleCC ccs2t_;
+    ChineseConverter cct2s_;
+    ChineseConverter ccs2t_;
 };
 
 #endif // KYS_SRC_FONT_H

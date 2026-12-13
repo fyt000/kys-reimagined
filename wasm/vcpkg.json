@@ -7,7 +7,6 @@
     "sdl3",
     "glaze",
     "picosha2",
-    "sqlite3",
     "unordered-dense",
     "yaml-cpp",
     {

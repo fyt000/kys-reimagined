@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace KysChess
 {
@@ -16,7 +17,7 @@ inline std::string pathToUtf8(const std::filesystem::path& path)
     };
 }
 
-inline std::filesystem::path pathFromUtf8(const std::string& text)
+inline std::filesystem::path pathFromUtf8(std::string_view text)
 {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }

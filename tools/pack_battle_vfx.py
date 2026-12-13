@@ -12,9 +12,10 @@ import json
 import math
 import os
 from pathlib import Path
-import sqlite3
 from struct import iter_unpack
 import zipfile
+
+from chess_yaml_data import load_magics
 
 from PIL import Image, ImageChops, ImageDraw
 import yaml
@@ -305,10 +306,11 @@ def build_common_package(target, clips_by_name):
     return write_vfx_zip(target, ordered, metadata)
 
 
-def database_forms(database):
-    with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as db:
-        return {skill: (eft, form) for skill, eft, form in db.execute(
-            'SELECT 编号, 特效, 攻擊形態 FROM magic')}
+def database_forms(config_dir):
+    return {
+        skill: (int(entry['特效ID']), int(entry['攻擊形態']))
+        for skill, entry in load_magics(config_dir).items()
+    }
 
 
 def configured_independent_vfx_ids(config_dir):
@@ -911,8 +913,7 @@ def update_common_from_sources(source, destination, *, area_fire_only=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=ROOT.parent / 'asset-sources/battle-vfx-inventory')
-    parser.add_argument('--destination', type=Path, default=ROOT / 'work/game-dev/resource/battle_vfx')
-    parser.add_argument('--database', type=Path, default=ROOT / 'work/game-dev/save/game.db')
+    parser.add_argument('--destination', type=Path, default=ROOT / 'assets/resource/battle_vfx')
     parser.add_argument('--config-dir', type=Path, default=ROOT / 'config')
     parser.add_argument('--allow-partial', action='store_true')
     parser.add_argument('--impact-only', action='store_true', help='Repack only the impact phase of the selected VFX')
@@ -934,7 +935,7 @@ def main():
         print(json.dumps(entry, indent=2))
         return
 
-    skills = database_forms(args.database)
+    skills = database_forms(args.config_dir)
     forms_by_flight = {}
     for eft, form in skills.values():
         if eft >= 240 or eft in SIGNATURE_IDS:

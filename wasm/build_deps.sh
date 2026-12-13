@@ -5,7 +5,7 @@
 #   cd $VCPKG_ROOT
 #   vcpkg install --overlay-triplets=<project>/wasm/triplets \
 #                 --overlay-ports=<project>/wasm/ports \
-#     sqlite3:wasm32-emscripten unordered-dense:wasm32-emscripten \
+#     unordered-dense:wasm32-emscripten \
 #     yaml-cpp:wasm32-emscripten \
 #     libzip[bzip2]:wasm32-emscripten marisa-trie:wasm32-emscripten \
 #     sdl3-image[png,webp]:wasm32-emscripten sdl3-ttf[svg]:wasm32-emscripten \
@@ -33,34 +33,7 @@ fi
 echo "Using emcc: $(which emcc)"
 
 # ============================================================
-# 1. sqlite3 (amalgamation - single file)
-# ============================================================
-echo "--- Building sqlite3 ---"
-SQLITE_DIR="${DEPS_DIR}/sqlite"
-if [ ! -f "${INSTALL_DIR}/lib/libsqlite3.a" ]; then
-    mkdir -p "${SQLITE_DIR}"
-    if [ ! -f "${SQLITE_DIR}/sqlite3.c" ]; then
-        cd "${SQLITE_DIR}"
-        curl -L -o sqlite.zip \
-            "https://www.sqlite.org/2024/sqlite-amalgamation-3450000.zip"
-        unzip -o sqlite.zip
-        mv sqlite-amalgamation-*/sqlite3.c \
-           sqlite-amalgamation-*/sqlite3.h .
-        rm -rf sqlite-amalgamation-* sqlite.zip
-    fi
-    cd "${SQLITE_DIR}"
-    emcc -O2 -DSQLITE_OMIT_LOAD_EXTENSION \
-        -c sqlite3.c -o sqlite3.o
-    emar rcs libsqlite3.a sqlite3.o
-    cp libsqlite3.a "${INSTALL_DIR}/lib/"
-    cp sqlite3.h "${INSTALL_DIR}/include/"
-    echo "sqlite3 done."
-else
-    echo "sqlite3 already built, skipping."
-fi
-
-# ============================================================
-# 2. yaml-cpp
+# 1. yaml-cpp
 # ============================================================
 echo "--- Building yaml-cpp ---"
 YAMLCPP_DIR="${DEPS_DIR}/yaml-cpp"

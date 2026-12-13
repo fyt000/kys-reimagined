@@ -1,30 +1,22 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
 import argparse
-import sqlite3
 import sys
 from pathlib import Path
 
 from chess_pool_io import parse_pool_entries
+from chess_yaml_data import load_roles, repo_root
 
-sys.stdout.reconfigure(encoding='utf-8')
+sys.stdout.reconfigure(encoding="utf-8")
 
 
 def parse_args() -> argparse.Namespace:
-    repo_root = Path(__file__).resolve().parents[1]
-    parser = argparse.ArgumentParser(description='Validate a chess pool YAML against the role DB.')
-    parser.add_argument(
-        '--pool',
-        type=Path,
-        default=repo_root / 'config' / 'chess_pool.yaml',
-        help='Pool YAML to validate.')
-    parser.add_argument(
-        '--db',
-        type=Path,
-        default=repo_root / 'work' / 'game-dev' / 'save' / '0.db',
-        help='SQLite database to validate against.')
-    parser.add_argument(
-        '--strict-names',
-        action='store_true',
-        help='Treat comment/DB name mismatches as errors instead of warnings.')
+    root = repo_root()
+    parser = argparse.ArgumentParser(description="Validate a chess pool YAML against config/chess_roles.yaml.")
+    parser.add_argument("--pool", type=Path, default=root / "config" / "chess_pool.yaml")
+    parser.add_argument("--config-dir", type=Path, default=root / "config")
+    parser.add_argument("--strict-names", action="store_true")
     return parser.parse_args()
 
 
@@ -32,13 +24,12 @@ def parse_pool(pool_path: Path) -> dict[int, list[tuple[int, str]]]:
     pool: dict[int, list[tuple[int, str]]] = {}
     for entry in parse_pool_entries(pool_path):
         pool.setdefault(entry.star, []).append((entry.role_id, entry.comment_name))
-
     return pool
 
 
-def validate_pool(pool: dict[int, list[tuple[int, str]]], db_path: Path, strict_names: bool) -> int:
+def validate_pool(pool: dict[int, list[tuple[int, str]]], config_dir: Path, strict_names: bool) -> int:
     if not pool:
-        print('ERROR: No tier entries were parsed from the pool YAML.')
+        print("ERROR: No tier entries were parsed from the pool YAML.")
         return 1
 
     seen_ids: set[int] = set()
@@ -50,50 +41,40 @@ def validate_pool(pool: dict[int, list[tuple[int, str]]], db_path: Path, strict_
             seen_ids.add(role_id)
 
     if duplicate_ids:
-        print('ERROR: Duplicate role IDs in pool:', ', '.join(str(role_id) for role_id in sorted(duplicate_ids)))
+        print("ERROR: Duplicate role IDs in pool:", ", ".join(str(role_id) for role_id in sorted(duplicate_ids)))
         return len(duplicate_ids)
 
-    conn = sqlite3.connect(str(db_path))
-    cur = conn.cursor()
-
+    roles = load_roles(config_dir)
     errors = 0
     for tier in sorted(pool):
-        print(f'\n=== Tier {tier} ({len(pool[tier])} roles) ===')
+        print(f"\n=== Tier {tier} ({len(pool[tier])} roles) ===")
         for role_id, expected_name in pool[tier]:
-            cur.execute('SELECT 名字 FROM role WHERE 编号 = ?', (role_id,))
-            row = cur.fetchone()
-            if row is None:
-                print(f"  ERROR: ID {role_id} not found in DB (expected: {expected_name})")
+            role = roles.get(role_id)
+            if role is None:
+                print(f"  ERROR: ID {role_id} not found in chess_roles.yaml (expected: {expected_name})")
                 errors += 1
                 continue
-
-            actual_name = row[0].strip()
+            actual_name = str(role["名稱"]).strip()
             if actual_name == expected_name:
-                print(f'  OK: {role_id} = {actual_name}')
+                print(f"  OK: {role_id} = {actual_name}")
             else:
-                level = 'MISMATCH' if strict_names else 'WARNING'
-                print(f'  {level}: ID {role_id} comment name differs from DB value')
+                level = "MISMATCH" if strict_names else "WARNING"
+                print(f"  {level}: ID {role_id} comment name differs from chess_roles.yaml value")
                 if strict_names:
                     errors += 1
-
-    conn.close()
     return errors
 
 
 def main() -> int:
     args = parse_args()
     if not args.pool.exists():
-        print(f'ERROR: Pool YAML not found: {args.pool}')
+        print(f"ERROR: Pool YAML not found: {args.pool}")
         return 1
-    if not args.db.exists():
-        print(f'ERROR: SQLite DB not found: {args.db}')
-        return 1
-
     pool = parse_pool(args.pool)
-    errors = validate_pool(pool, args.db, args.strict_names)
+    errors = validate_pool(pool, args.config_dir, args.strict_names)
     print(f"\n{'ALL GOOD' if errors == 0 else f'{errors} ERRORS FOUND'}!")
     return 0 if errors == 0 else 1
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     raise SystemExit(main())

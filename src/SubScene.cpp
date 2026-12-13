@@ -9,7 +9,7 @@
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
 #include "MainScene.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "ScenePreloader.h"
 #include "TextureManager.h"
 #include "UiFlow.h"

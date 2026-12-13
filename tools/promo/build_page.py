@@ -6,7 +6,7 @@
 - %%ICON%%          → assets/app_icon.png 的遊戲圖示
 - %%ICON_URI%%      → 共用圖示的 WebP data URI（頁籤圖示）
 - %%HEAD:id%%       → <game-dir>/resource/head/id.webp 角色頭像（壓縮至 120px webp）
-- %%TIP:id%%        → game.db 角色四圍/武功 + chess_combos.yaml 羈絆的 hover 懸浮卡片
+- %%TIP:id%%        → config/chess_roles.yaml 與 chess_magics.yaml 角色四圍/武功 + chess_combos.yaml 羈絆的 hover 懸浮卡片
 - %%Y:eb|nb|hb:路徑%% → config/chess_balance_{easy,normal,hard}.yaml 中的純量
 - %%Y:ng:路徑%%      → config/chess_neigong.yaml 中的純量
 - %%Y:talents:路徑%% → config/chess_talents.yaml 中的純量
@@ -25,7 +25,6 @@ import base64
 import io
 import json
 import re
-import sqlite3
 import subprocess
 import sys
 from html import escape as html_escape
@@ -102,22 +101,21 @@ def render_head(role_id: str, heads_dir: Path, convert_ui_text) -> str:
     )
 
 
-def load_role_table(game_db: Path):
-    """讀取 UTF-8 game.db：武功 id → 名稱，角色 id → 四圍與武功 id 列表。"""
-    con = sqlite3.connect(game_db)
-    cur = con.cursor()
-    magics = dict(cur.execute("SELECT 编号, 名稱 FROM magic"))
+def load_role_table(config_dir: Path):
+    """從 config/chess_roles.yaml 與 config/chess_magics.yaml 讀取武功名稱與角色四圍/武功。"""
+    magics_doc = load_yaml(config_dir, "chess_magics.yaml")
+    magics = {entry["武功ID"]: entry["名稱"] for entry in magics_doc["武功列表"]}
+    roles_doc = load_yaml(config_dir, "chess_roles.yaml")
     roles = {}
-    rows = cur.execute(
-        "SELECT 编号,生命最大值,攻击力,防御力,轻功,"
-        "一星武功1,一星武功2,二星武功1,二星武功2,三星武功1,三星武功2 FROM role"
-    )
-    for row in rows:
-        roles[row[0]] = {
-            "hp": row[1], "atk": row[2], "def": row[3], "spd": row[4],
-            "skills": [row[5], row[6], row[7], row[8], row[9], row[10]],
+    for entry in roles_doc["角色列表"]:
+        slots = entry.get("武功", [[0, 0]] * 6)
+        roles[entry["角色ID"]] = {
+            "hp": entry["生命"],
+            "atk": entry["攻擊"],
+            "def": entry["防禦"],
+            "spd": entry["輕功"],
+            "skills": [pair[0] for pair in slots],
         }
-    con.close()
     return roles, magics
 
 
@@ -376,18 +374,20 @@ def convert_preserving_placeholders(text: str, converter) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="建構《金群自走棋》宣傳與玩法指南頁面")
-    parser.add_argument("--game-dir", type=Path, default=ROOT / "work/game-dev")
+    parser.add_argument("--game-dir", type=Path, default=ROOT / "build/content/game")
     parser.add_argument("--config-dir", type=Path, default=ROOT / "config")
-    parser.add_argument("--cli", type=Path, default=ROOT / "x64/Debug/kys_chess_cli.exe")
+    parser.add_argument("--cli", type=Path, required=True, help="Explicit path to kys_chess_cli executable")
     parser.add_argument("--output", type=Path, default=ROOT / "金群自走棋.html")
     parser.add_argument("--play-url", default="https://tiexuedanxin.net/kys/kyschess.html")
     args = parser.parse_args()
 
     game_dir = args.game_dir.resolve()
     config_dir = args.config_dir.resolve()
+    cli_path = args.cli.resolve()
+    if not cli_path.is_file():
+        raise FileNotFoundError(f"CLI executable not found: {cli_path}")
     output = args.output.resolve()
     heads_dir = game_dir / "resource/head"
-    game_db = game_dir / "save/game.db"
 
     balances = {k: load_yaml(config_dir, v) for k, v in BALANCE_FILES.items()}
     neigong = load_yaml(config_dir, "chess_neigong.yaml")
@@ -427,7 +427,7 @@ def main() -> None:
     ]
 
     html = TEMPLATE.read_text(encoding="utf-8")
-    roles, magics = load_role_table(game_db)
+    roles, magics = load_role_table(config_dir)
     icon_uri = render_icon_uri()
     html = html.replace("%%ICON_URI%%", icon_uri)
     simplified = OpenCC("t2s")

@@ -1,5 +1,5 @@
 #include "InMemZipReader.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 #include "zip.h"
 
 void InMemZipReader::ZipDeleter::operator()(zip_t* z) const
@@ -17,7 +17,7 @@ bool InMemZipReader::openRead(const std::string& zip_filename)
     zip_.reset();
     data_.clear();
 
-    data_ = filefunc::readFile(zip_filename);
+    data_ = FileUtil::readFile(zip_filename);
     if (data_.empty())
     {
         return false;

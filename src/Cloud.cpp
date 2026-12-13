@@ -1,11 +1,11 @@
 #include "Cloud.h"
-#include "Random.h"
+#include "VisualRandom.h"
 #include "Scene.h"
 #include "TextureManager.h"
 
 void Cloud::initRand()
 {
-    RandomDouble r;
+    VisualRandom r;
     position_.x = r.rand_int(max_X_);
     position_.y = r.rand_int(max_Y_);
     speed_x_ = 1 + r.rand_int(3);

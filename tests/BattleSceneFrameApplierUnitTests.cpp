@@ -25,7 +25,7 @@ struct ApplierFixture
     std::deque<BattleTextEffect> textEffects;
     BattleAreaEffectSnapshot areaEffects;
     std::unordered_map<int, int> hurtFlashTimers;
-    RandomDouble random;
+    VisualRandom random;
     BattleSceneCamera camera;
     BattleSceneCameraBounds cameraBounds{ 6400.0f, 6400.0f, 320.0f, 240.0f };
     bool manualCameraEnabled = false;

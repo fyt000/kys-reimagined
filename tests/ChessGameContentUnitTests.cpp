@@ -520,9 +520,11 @@ TEST_CASE("game version loader uses development version when release configurati
 TEST_CASE("content roots discover repository and packaged layouts from the executable", "[chess][content][path]")
 {
     TemporaryConfigDirectory files;
-    files.write("repository/work/game-dev/save/game.db", "");
     files.write("repository/work/game-dev/cc/STPhrases.txt", "");
     files.write("repository/config/chess_challenge.yaml", "");
+    files.write("repository/config/chess_roles.yaml", "角色列表: []\n");
+    files.write("repository/config/chess_magics.yaml", "武功列表: []\n");
+    files.write("repository/config/chess_items.yaml", "物品列表: []\n");
     const auto repositoryExecutable = files.write("repository/x64/Release/kys_chess_cli.exe", "");
 
     const auto repositoryRoots = discoverChessContentRoots(repositoryExecutable);
@@ -531,9 +533,11 @@ TEST_CASE("content roots discover repository and packaged layouts from the execu
     CHECK(repositoryRoots.configRoot == std::filesystem::weakly_canonical(
         files.path() / "repository/config"));
 
-    files.write("package/game/save/game.db", "");
     files.write("package/game/cc/STPhrases.txt", "");
     files.write("package/game/config/chess_challenge.yaml", "");
+    files.write("package/game/config/chess_roles.yaml", "角色列表: []\n");
+    files.write("package/game/config/chess_magics.yaml", "武功列表: []\n");
+    files.write("package/game/config/chess_items.yaml", "物品列表: []\n");
     files.write("config/chess_challenge.yaml", "");
     const auto packagedExecutable = files.write("package/bin/kys_chess_cli.exe", "");
 
@@ -542,6 +546,12 @@ TEST_CASE("content roots discover repository and packaged layouts from the execu
         files.path() / "package/game"));
     CHECK(packagedRoots.configRoot == std::filesystem::weakly_canonical(
         files.path() / "package/game/config"));
+
+    // Verify checkout .git boundary stops ancestor search from climbing into a parent repo.
+    files.write("repository/nested/.git", "gitdir: ../fake\n");
+    const auto nestedExecutable = files.write("repository/nested/x64/Release/kys_chess_cli.exe", "");
+    const auto nestedRoots = discoverChessContentRoots(nestedExecutable);
+    CHECK(nestedRoots.dataRoot != repositoryRoots.dataRoot);
 }
 
 TEST_CASE("battle map catalog exposes usable formation capacities", "[chess][content][map]")

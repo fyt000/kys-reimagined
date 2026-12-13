@@ -12,7 +12,6 @@ link_directories("${KYS_ROOT}/local/lib/x64")
 
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(libzip CONFIG REQUIRED)
-find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
 
 set(KYS_BUILD_GRAPHICAL_COMPONENTS OFF)
@@ -36,7 +35,6 @@ endif()
 set(KYS_COMMON_INCLUDES
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${KYS_ROOT}/include"
-    "${KYS_ROOT}/mlcc"
     "${KYS_ROOT}/mod"
     "${KYS_ROOT}/others"
     "${KYS_ROOT}/local/include"
@@ -61,7 +59,6 @@ target_include_directories(kys_chess_core PUBLIC ${KYS_COMMON_INCLUDES})
 target_compile_definitions(kys_chess_core PRIVATE KYS_HEADLESS_CORE NOMINMAX)
 target_link_libraries(kys_chess_core PUBLIC
     kys_battle_core
-    unofficial::sqlite3::sqlite3
     yaml-cpp::yaml-cpp
     libzip::zip
 )
@@ -123,11 +120,6 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
     kys_collect_top_level_sources(KYS_GAME_LIB_SOURCES "${KYS_ROOT}")
     kys_collect_chess_core_sources(KYS_CHESS_CORE_SOURCES "${KYS_ROOT}")
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES ${KYS_CHESS_CORE_SOURCES})
-    list(REMOVE_ITEM KYS_GAME_SUPPORT_SOURCES
-        "${KYS_ROOT}/mlcc/filefunc.cpp"
-        "${KYS_ROOT}/mlcc/SimpleCC.cpp"
-        "${KYS_ROOT}/mlcc/SQLite3Wrapper.cpp"
-    )
     get_filename_component(KYS_ENTRY_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kys.cpp" REALPATH)
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES "${KYS_ENTRY_SOURCE}")
 
@@ -144,7 +136,6 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
         SDL3_ttf::SDL3_ttf
         PNG::PNG
         WebP::webp
-        unofficial::sqlite3::sqlite3
         yaml-cpp::yaml-cpp
         libzip::zip
         FluidSynth::libfluidsynth

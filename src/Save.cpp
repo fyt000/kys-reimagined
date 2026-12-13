@@ -3,7 +3,7 @@
 #include "ChessSaveFile.h"
 #include "ChessSessionCheckpoint.h"
 #include "GameUtil.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 #include "SubMapData.h"
 
 #include <utility>
@@ -64,7 +64,7 @@ void applySceneState(const SceneStateData& scene, Save& save)
 std::string slotJsonLoadFilename(int slot)
 {
     auto persistedPath = slotJsonFilename(slot);
-    if (filefunc::fileExist(persistedPath))
+    if (FileUtil::fileExist(persistedPath))
     {
         return persistedPath;
     }

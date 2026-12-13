@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Subset WASM fonts from game text and the game's own Chinese dictionaries."""
 import argparse
-from contextlib import closing
 import gzip
 import io
 from pathlib import Path
 import re
-import sqlite3
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -14,7 +12,6 @@ import yaml
 
 
 SOURCE_SUFFIXES = {'.c', '.cc', '.cpp', '.h', '.hpp', '.inc'}
-STATIC_TABLES = {'base', 'bag', 'role', 'magic', 'item', 'submap', 'shop'}
 ASCII = set(map(chr, range(32, 127)))
 # FreeType measures these reference glyphs even when drawing other characters.
 # Keep them so subsetting does not change CJK auto-hinting at small UI sizes.
@@ -94,25 +91,21 @@ def yaml_text(value):
             yield from yaml_text(child)
 
 
-def database_text(path):
-    # Only static content is relevant. Legacy chess_* tables contain player saves.
-    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as database:
-        tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        for table in sorted(tables & STATIC_TABLES):
-            for row in database.execute(f'SELECT * FROM "{table}"'):
-                yield from (value for value in row if isinstance(value, str))
-
-
 def collect_characters(project_dir, game_dir):
     characters = ASCII.copy()  # Numbers, timestamps, keys and generated filenames.
-    for directory in ('src', 'mlcc', 'others'):
-        for path in sorted((project_dir / directory).rglob('*')):
+    for directory in ('src', 'others'):
+        directory_path = project_dir / directory
+        if not directory_path.is_dir():
+            continue
+        for path in sorted(directory_path.rglob('*')):
             if path.suffix in SOURCE_SUFFIXES and 'unit_test' not in path.parts:
                 for text in cpp_text(path.read_text(encoding='utf-8-sig')):
                     characters.update(text)
 
-    # Canonical configuration plus staged/generated config and the changelog.
+    # Canonical configuration (including chess_roles/magics/items/submaps) plus staged config and changelog.
     for directory in (project_dir / 'config', game_dir / 'config'):
+        if not directory.is_dir():
+            continue
         for path in sorted(directory.rglob('*')):
             if path.suffix in {'.yaml', '.yml'}:
                 for text in yaml_text(yaml.safe_load(path.read_text(encoding='utf-8-sig'))):
@@ -120,8 +113,6 @@ def collect_characters(project_dir, game_dir):
             elif path.suffix in {'.md', '.txt', '.ini'}:
                 characters.update(path.read_text(encoding='utf-8-sig'))
 
-    for text in database_text(game_dir / 'save/game.db'):
-        characters.update(text)
     for path in [*sorted((game_dir / 'list').glob('*.txt')), game_dir / 'resource/talkutf8.txt']:
         if path.is_file():
             characters.update(path.read_text(encoding='utf-8-sig'))

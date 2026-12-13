@@ -3,12 +3,8 @@
 
 #include "AtlasManager.h"
 #include "Engine.h"
-#include "TextureUpload.h"
-#ifdef __EMSCRIPTEN__
 #include "InMemZipReader.h"
-#else
-#include "ZipFile.h"
-#endif
+#include "TextureUpload.h"
 #include <map>
 #include <optional>
 #include <unordered_set>
@@ -20,11 +16,7 @@
 
 struct GroupInfo
 {
-#ifdef __EMSCRIPTEN__
     InMemZipReader zip;
-#else
-    ZipFile zip;
-#endif
     AtlasManager atlas;
     std::string path;
     int pixelsPerUnit = 1;

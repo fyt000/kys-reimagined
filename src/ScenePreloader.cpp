@@ -17,7 +17,7 @@
 #include "Widget.h"
 #include "Save.h"
 #include "TextureManager.h"
-#include "filefunc.h"
+#include "FileUtil.h"
 
 #include <algorithm>
 #include <chrono>
@@ -68,7 +68,7 @@ bool groupPassesSchemaValidation(const std::string& groupName, const TextureGrou
     }
     else
     {
-        schema = filefunc::readFileToString(group.info_.path + "/" + filename);
+        schema = FileUtil::readFileToString(group.info_.path + "/" + filename);
     }
     if (!KysChess::validateBiomeKitSchemaContent(schema))
     {

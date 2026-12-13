@@ -1,5 +1,4 @@
 #include "SubMapData.h"
-#include "SQLite3Wrapper.h"
 #include "Utf8Path.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -19,30 +18,36 @@ public:
               "kys-submap-test-{}", std::chrono::steady_clock::now().time_since_epoch().count()))
     {
         std::filesystem::create_directories(root / "save");
+        std::filesystem::create_directories(root / "config");
     }
 
     ~SceneFiles() { std::filesystem::remove_all(root); }
 
-    void database(int mapCount = 2)
+    void submapsYaml(int mapCount = 2, bool nonContiguous = false)
     {
-        SQLite3Wrapper db;
-        REQUIRE(db.open(KysChess::pathToUtf8(root / "save/game.db")));
-        std::string columns;
-        for (int index = 0; index < 22; ++index)
+        std::ofstream out(root / "config" / "chess_submaps.yaml", std::ios::binary | std::ios::trunc);
+        REQUIRE(out.good());
+        out << "場景列表:\n";
+        for (int id = 0; id < mapCount; ++id)
         {
-            columns += std::format("{}c{} {}", index ? "," : "", index, index == 1 ? "text" : "integer");
+            const int writtenId = (nonContiguous && id == 1) ? 3 : id;
+            out << std::format("  - 場景ID: {}\n", writtenId);
+            out << std::format("    名稱: \"場景{}\"\n", id);
+            out << std::format("    出門音樂: {}\n", id * 100 + 2);
+            out << std::format("    進門音樂: {}\n", id * 100 + 3);
+            out << std::format("    跳轉場景: {}\n", id * 100 + 4);
+            out << std::format("    進入條件: {}\n", id * 100 + 5);
+            out << std::format("    外景入口: [{}, {}, {}, {}]\n",
+                id * 100 + 6, id * 100 + 7, id * 100 + 8, id * 100 + 9);
+            out << std::format("    入口: [{}, {}]\n", id * 100 + 10, id * 100 + 11);
+            out << std::format("    出口X: [{}, {}, {}]\n",
+                id * 100 + 12, id * 100 + 13, id * 100 + 14);
+            out << std::format("    出口Y: [{}, {}, {}]\n",
+                id * 100 + 15, id * 100 + 16, id * 100 + 17);
+            out << std::format("    跳轉: [{}, {}]\n", id * 100 + 18, id * 100 + 19);
+            out << std::format("    跳轉返還: [{}, {}]\n", id * 100 + 20, id * 100 + 21);
         }
-        REQUIRE(db.execute("create table submap(" + columns + ")"));
-        // 反向寫入，驗證讀取順序依場景編號排列。
-        for (int id = mapCount - 1; id >= 0; --id)
-        {
-            std::string values = std::format("{},'場景{}'", id, id);
-            for (int index = 2; index < 22; ++index)
-            {
-                values += std::format(",{}", id * 100 + index);
-            }
-            REQUIRE(db.execute("insert into submap values(" + values + ")"));
-        }
+        REQUIRE(out.good());
     }
 
     void archive(const std::string& name, const std::vector<MAP_INT>& data, bool zipped)
@@ -93,10 +98,10 @@ public:
 };
 }
 
-TEST_CASE("scene reader preserves database fields and binary archive offsets", "[scene][data]")
+TEST_CASE("scene reader preserves YAML fields and binary archive offsets", "[scene][data]")
 {
     SceneFiles files;
-    files.database();
+    files.submapsYaml();
     bool zipped{};
     SECTION("raw archives") { zipped = false; }
     SECTION("ZIP archives") { zipped = true; }
@@ -145,33 +150,31 @@ TEST_CASE("scene reader preserves database fields and binary archive offsets", "
 TEST_CASE("scene reader rejects missing and incomplete data", "[scene][data]")
 {
     SceneFiles files;
-    SECTION("missing database")
+    SECTION("missing config")
     {
         CHECK_FALSE(loadSubMapData(files.root));
-        CHECK_FALSE(std::filesystem::exists(files.root / "save/game.db"));
     }
-    SECTION("empty scene table")
+    SECTION("empty scene list")
     {
-        files.database(0);
+        files.submapsYaml(0);
         CHECK_FALSE(loadSubMapData(files.root));
     }
     SECTION("missing archives")
     {
-        files.database();
+        files.submapsYaml();
         CHECK_FALSE(loadSubMapData(files.root));
     }
     SECTION("truncated archive")
     {
-        files.database();
+        files.submapsYaml();
         files.archives(true);
         files.archive("alldef.grp", {1, 2, 3}, true);
         CHECK_FALSE(loadSubMapData(files.root));
     }
     SECTION("noncontiguous scene IDs")
     {
-        files.database();
-        SQLite3Wrapper db(KysChess::pathToUtf8(files.root / "save/game.db"));
-        REQUIRE(db.execute("update submap set c0 = 3 where c0 = 1"));
+        files.submapsYaml(2, true);
+        files.archives(true);
         CHECK_FALSE(loadSubMapData(files.root));
     }
 }

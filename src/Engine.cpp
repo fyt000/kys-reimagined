@@ -2,7 +2,7 @@
 #include "GameUtil.h"
 #include "SystemSettings.h"
 #include "TextureUpload.h"
-#include "strfunc.h"
+#include "StringUtil.h"
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
@@ -57,10 +57,10 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     std::string renderer_turn = "direct3d11,opengl,direct3d12,vulkan,direct3d,opengles2,opengles,metal,gpu,software";
     if (!str.empty())
     {
-        auto str1 = strfunc::toLowerCase(str);
-        for (auto s : strfunc::splitString(renderer_turn, ","))
+        auto str1 = StringUtil::toLowerCase(str);
+        for (auto s : StringUtil::split(renderer_turn, ","))
         {
-            s = strfunc::trim(s);
+            s = StringUtil::trim(s);
             if (s == str1)
             {
                 renderer_turn = str1;

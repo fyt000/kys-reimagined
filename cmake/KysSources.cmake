@@ -22,11 +22,6 @@ endfunction()
 function(kys_collect_support_sources out_var kys_root)
     kys_normalize_root(kys_root_abs "${kys_root}")
     set(sources
-        "${kys_root_abs}/mlcc/strfunc.cpp"
-        "${kys_root_abs}/mlcc/filefunc.cpp"
-        "${kys_root_abs}/mlcc/ZipFile.cpp"
-        "${kys_root_abs}/mlcc/SQLite3Wrapper.cpp"
-        "${kys_root_abs}/mlcc/SimpleCC.cpp"
         "${kys_root_abs}/others/Hanz2Piny.cpp"
     )
     set(${out_var} ${sources} PARENT_SCOPE)
@@ -95,9 +90,8 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/GrpIdxFile.cpp"
         "${kys_root_abs}/src/BiomeKit.cpp"
         "${kys_root_abs}/src/InMemZipReader.cpp"
-        "${kys_root_abs}/mlcc/filefunc.cpp"
-        "${kys_root_abs}/mlcc/SimpleCC.cpp"
-        "${kys_root_abs}/mlcc/SQLite3Wrapper.cpp"
+        "${kys_root_abs}/src/FileUtil.cpp"
+        "${kys_root_abs}/src/ChineseConverter.cpp"
     )
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()
