@@ -72,6 +72,7 @@ Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir $distGameDir -OutputP
 
 # Copy-Item -Force (Join-Path $paths.WasmDir 'edgeone.json') $distDir
 
+Write-ReleaseNotices -DestinationDir $distDir -ManifestDir $PSScriptRoot -TripletDir $paths.VcpkgWasm
 Assert-WasmDeploymentDirectory -DistDir $distDir
 New-ZipFromDirectory -SourceDir $distDir -ZipPath $ZipPath
 Assert-WasmDeploymentArchive -PackagePath $ZipPath

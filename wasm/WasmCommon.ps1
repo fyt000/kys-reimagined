@@ -268,7 +268,11 @@ function Initialize-WasmGameAssets
     )
     foreach ($assetName in Get-WasmExcludedGameAssetNames)
     {
-        Remove-Item -LiteralPath (Join-Path $DestinationGameDir $assetName)
+        # Fresh bootstrap already omits the retired battle files.
+        $assetPath = Join-Path $DestinationGameDir $assetName
+        if (Test-Path -LiteralPath $assetPath -PathType Leaf) {
+            Remove-Item -LiteralPath $assetPath
+        }
     }
 
     Write-Host '=== Generating manifest ==='
@@ -317,6 +321,7 @@ function Get-WasmRequiredGameAssetNames
 function Get-WasmDeploymentArtifactNames
 {
     'index.html'
+    'LICENSES.txt'
     Get-WasmBuildArtifactNames | ForEach-Object {
         if ($_ -eq 'kyschess.wasm') { "$_.gz" } else { $_ }
     }

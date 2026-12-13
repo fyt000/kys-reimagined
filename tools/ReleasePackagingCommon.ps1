@@ -9,6 +9,49 @@ $script:utf8NoBomEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $script:utf8NoBomEncoding
 $OutputEncoding = $script:utf8NoBomEncoding
 
+function Write-ReleaseNotices
+{
+    param(
+        [Parameter(Mandatory)][string]$DestinationDir,
+        [Parameter(Mandatory)][string]$TripletDir,
+        [Parameter(Mandatory)][string]$ManifestDir
+    )
+
+    $root = Split-Path $PSScriptRoot
+    $share = Join-Path $TripletDir 'share'
+    $notices = [ordered]@{ 'KYS Reimagined' = Join-Path $root 'LICENSE' }
+    foreach ($name in 'Upstream', 'Cocos2dx', 'OpenCC-Apache-2.0', 'Apache-2.0', 'LXGW-ZhenKai-OFL', 'CascadiaMono-OFL', 'FluidR3-MIT', 'stb_vorbis', 'RuntimeAssets') {
+        $notices[$name] = Join-Path $root "licenses/$name.txt"
+    }
+
+    # Include transitive dependencies from the target installation.
+    foreach ($file in Get-ChildItem -LiteralPath $share -Recurse -File -Filter copyright | Sort-Object FullName) {
+        $notices["vcpkg / $($file.Directory.Name)"] = $file.FullName
+    }
+    foreach ($metadata in Get-ChildItem -LiteralPath $share -Recurse -File -Filter vcpkg.spdx.json) {
+        $port = $metadata.Directory.Name
+        # boost-uninstall contains only vcpkg bookkeeping.
+        if ($port -ne 'boost-uninstall' -and !$notices.Contains("vcpkg / $port")) {
+            throw "Missing $port copyright in $share"
+        }
+    }
+    $manifest = Get-Content -LiteralPath (Join-Path $ManifestDir 'vcpkg.json') -Raw | ConvertFrom-Json
+    foreach ($dependency in $manifest.dependencies) {
+        $port = if ($dependency -is [string]) { $dependency } else { $dependency.name }
+        if (!$notices.Contains("vcpkg / $port")) {
+            throw "Missing $port copyright in $share"
+        }
+    }
+
+    $sections = foreach ($entry in $notices.GetEnumerator()) {
+        $body = [IO.File]::ReadAllText($entry.Value).TrimEnd()
+        if (!$body) { throw "Empty license notice: $($entry.Value)" }
+        "=== $($entry.Key) ===`n`n$body`n"
+    }
+    $outputPath = Join-Path (Resolve-Path -LiteralPath $DestinationDir).Path 'LICENSES.txt'
+    [IO.File]::WriteAllText($outputPath, ($sections -join "`n"), $script:utf8NoBomEncoding)
+}
+
 function Ensure-PathExists
 {
     param(

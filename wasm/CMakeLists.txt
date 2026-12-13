@@ -86,7 +86,7 @@ set(EM_LINK_FLAGS
     "-fexceptions"
     "-sEXCEPTION_STACK_TRACES=1"
     "--profiling-funcs"
-    "--shell-file ${CMAKE_SOURCE_DIR}/shell.html"
+    "--shell-file \"${CMAKE_SOURCE_DIR}/shell.html\""
     "-sEXPORTED_RUNTIME_METHODS=['ccall']"
 )
 

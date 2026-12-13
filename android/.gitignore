@@ -3,6 +3,7 @@ local.properties
 build/
 app/build/
 app/src/main/assets/game/
+app/src/main/assets/LICENSES.txt
 app/src/main/java/org/libsdl/
 vcpkg_installed/
 *.apk

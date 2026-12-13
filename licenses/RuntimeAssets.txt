@@ -1,0 +1,14 @@
+The BSD license for the code does not cover third-party game assets.
+font/english.ttf — Cascadia Mono Regular v2407.24, © 2021 Microsoft Corporation.
+Web ASCII subset renamed KYS Mono. See CascadiaMono-OFL.
+music/mid.sf2 and mid.sf3 — adapted from FluidR3 GM 3.1 (range extensions and percussion remap). See FluidR3-MIT.
+The SoundFont license does not grant rights in the MIDI compositions.
+
+Portions of this software are copyright © 1996–2024 The FreeType Project
+(www.freetype.org). All rights reserved. FreeType is used under the FTL.
+
+This game uses FluidSynth 2.5.2, copyright © 2000–2025 Peter Hanappe and
+others, under the GNU Lesser General Public License version 2.1 or later.
+Web builds also use libsndfile 1.2.2, copyright © 1999–2016 Erik de Castro
+Lopo and contributors, under the same license. See the corresponding
+vcpkg sections for the license text.

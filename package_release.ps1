@@ -147,6 +147,8 @@ if ($changelog) {
     Copy-Item $changelog.FullName "$PkgDir\" -Force
 }
 
+Write-ReleaseNotices -DestinationDir $PkgDir -ManifestDir $PSScriptRoot -TripletDir $vcpkgTripletDir
+
 $launcherPath = Join-Path $PSScriptRoot 'x64\Release\kys_launcher.exe'
 Ensure-PathExists -Path $launcherPath -Message "Release launcher not found: $launcherPath"
 Copy-Item -LiteralPath $launcherPath -Destination (Join-Path $PkgDir '金群自走棋.exe') -Force

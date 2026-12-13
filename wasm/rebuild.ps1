@@ -34,6 +34,7 @@ Invoke-WasmConfigureBuild -WasmDir $paths.WasmDir -BuildDir $paths.BuildDir -Dep
 
 Copy-Item -Force (Join-Path $paths.WasmDir 'serve.py') (Join-Path $paths.BuildDir 'serve.py')
 
+Write-ReleaseNotices -DestinationDir $paths.BuildDir -ManifestDir $PSScriptRoot -TripletDir $paths.VcpkgWasm
 $indexPath = Join-Path $paths.BuildDir 'index.html'
 Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir (Join-Path $paths.BuildDir 'kys\game') -OutputPath $indexPath
 
