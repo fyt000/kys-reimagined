@@ -33,11 +33,11 @@
         "full",
         "release"
       ],
-      "description": "Source TrueType fonts (chinese.ttf, english.ttf).",
-      "file": "kys-runtime-fonts-v1.zip",
-      "size": 7174335,
-      "sha256": "5b7b77e936b0b7618cb598edae7d882d144ac4e1dfb0188d7b6c0893472b9565",
-      "fileCount": 2
+      "description": "LXGW ZhenKai and Cascadia Mono Regular (chinese.ttf, english.ttf).",
+      "file": "kys-runtime-fonts-v2.zip",
+      "size": 7488220,
+      "sha256": "33dfc057b7b5f7e409c731eb4c14f7948965f32556bb572f272aca8e9b994dc8",
+      "fileCount": 4
     },
     {
       "id": "legacy-sprites",

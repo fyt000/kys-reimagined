@@ -178,6 +178,12 @@ def subset_font(source, output, characters):
         subsetter = subset.Subsetter(options=options)
         subsetter.populate(unicodes=wanted)
         subsetter.subset(font)
+        if source.name == 'english.ttf':
+            # Give the derivative its own family and PostScript names under the OFL.
+            for record in font['name'].names:
+                if record.nameID in (1, 3, 4, 6, 16):
+                    name = 'KYSMono-Regular' if record.nameID == 6 else 'KYS Mono'
+                    record.string = name.encode(record.getEncoding())
         assert wanted <= set(font.getBestCmap())
         stream = io.BytesIO()
         font.save(stream)

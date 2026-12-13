@@ -7,7 +7,7 @@
       1. Tracked canonical configuration under config/
       2. Tracked approved custom assets under assets/
       3. Versioned external runtime asset packages declared in assets/external-runtime-assets.json,
-         downloaded from the private GitHub Release via authenticated `gh` (or copied from -LocalArchiveDir)
+         downloaded from the GitHub Release via authenticated `gh` (or copied from -LocalArchiveDir)
          into a reusable SHA256-verified local cache.
 
     Optionally synchronizes work/game-dev for local Debug/Release IDE launches while strictly
@@ -82,7 +82,7 @@ if (-not $SkipDependencyCheck) {
     Test-ToolDependency -Name 'python' -Hint 'Install Python 3.11+ and run: python -m pip install -r requirements-test.txt' -Required | Out-Null
     Test-ToolDependency -Name 'git' -Hint 'Install Git for Windows.' -Required | Out-Null
     if ($Profile -ne 'headless' -and -not $Offline -and [string]::IsNullOrWhiteSpace($LocalArchiveDir)) {
-        Test-ToolDependency -Name 'gh' -Hint 'Install GitHub CLI and authenticate with `gh auth login` to download private runtime assets, or pass -LocalArchiveDir.' | Out-Null
+        Test-ToolDependency -Name 'gh' -Hint 'Install GitHub CLI and authenticate with `gh auth login` to download runtime assets, or pass -LocalArchiveDir.' | Out-Null
     }
 }
 
@@ -204,6 +204,8 @@ foreach ($pkg in $selectedPackages) {
             # Older core-maps archives also contain superseded battle data.
             $relative = $entry.FullName.Replace('\', '/')
             if ($relative -in 'resource/war.sta', 'resource/warfld.idx', 'resource/warfld.grp') { continue }
+            # Standalone archives carry notices. Releases bundle them in LICENSES.txt.
+            if ($relative -like 'licenses/*.txt') { continue }
             $destPath = Get-StagingPath $relative
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
         }

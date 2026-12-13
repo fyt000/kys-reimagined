@@ -38,6 +38,7 @@ def font_fixture(path):
     builder.setupHorizontalMetrics({name: (600, 100) for name in names})
     builder.setupHorizontalHeader(ascent=800, descent=-200)
     builder.setupNameTable({'familyName': 'Fixture', 'styleName': 'Regular',
+                            'fullName': 'Fixture Regular', 'psName': 'Fixture-Regular',
                             'copyright': 'Fixture copyright', 'licenseDescription': 'Fixture license'})
     builder.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200)
     builder.setupPost()
@@ -113,6 +114,11 @@ class WasmFontTests(unittest.TestCase):
                 self.assertEqual(font['name'].getDebugName(13), 'Fixture license')
             with TTFont(game / 'font/wasm/english.ttf') as font:
                 self.assertEqual(set(font.getBestCmap()), set(map(ord, ASCII)))
+                self.assertEqual(font['name'].getDebugName(1), 'KYS Mono')
+                self.assertEqual(font['name'].getDebugName(4), 'KYS Mono')
+                self.assertEqual(font['name'].getDebugName(6), 'KYSMono-Regular')
+                self.assertEqual(font['name'].getDebugName(0), 'Fixture copyright')
+                self.assertEqual(font['name'].getDebugName(13), 'Fixture license')
             for name, content in originals.items():
                 self.assertEqual((game / 'font' / name).read_bytes(), content)
                 generated = game / 'font/wasm' / name
