@@ -147,6 +147,17 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
         return bank;
     }
 
+    // Start the grace period only when other battle assets have finished.
+    // Abandon this speculative request on timeout, without touching current music.
+    function waitingForPrefetch(id, now) {
+        if (speculative?.id !== id || speculative.bank) return false;
+        speculative.deadline ??= now + 5000;
+        if (now < speculative.deadline) return true;
+        speculative = undefined;
+        console.warn('Music ' + id + ' timed out during battle preparation');
+        return false;
+    }
+
     function takePrefetched(id) {
         if (speculative?.id !== id || !speculative.bank) return null;
         const bank = speculative.bank;
@@ -154,5 +165,5 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
         return bank;
     }
 
-    return {request, take, takePrefetched};
+    return {request, take, waitingForPrefetch, takePrefetched};
 }

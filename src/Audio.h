@@ -26,7 +26,8 @@ public:
 #ifdef __EMSCRIPTEN__
     void updateMusic();
     void prefetchMusic(int id);
-    void prepareBattleMusic(int id);
+    bool advanceBattleMusic(int id);
+    void playPreparedBattleMusic(int id);
 #endif
     void playASound(int num, int volume = -1);
     void playESound(int num, int volume = -1);

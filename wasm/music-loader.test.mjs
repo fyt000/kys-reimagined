@@ -104,17 +104,48 @@ test('standby consumes only the selected prefetch and leaves foreground music in
     assert.equal(new TextDecoder().decode(await until(loader.take)), '13401!');
 });
 
-test('a missed loading window preserves the pending song for battle start', async () => {
+test('battle loading waits for the selected song, then consumes it once', async () => {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     const {loader, requests} = fixture({block: () => gate});
     loader.request(2, true);
-    assert.equal(loader.takePrefetched(2), null);
-    loader.request(2);
+    assert.equal(loader.waitingForPrefetch(1, 0), false);
+    assert.equal(loader.waitingForPrefetch(2, 10000), true);
+    assert.equal(loader.waitingForPrefetch(2, 14999), true);
     release();
-    assert.equal(new TextDecoder().decode(await until(loader.take)), '23401!');
+    await until(() => !loader.waitingForPrefetch(2, 14999));
+    assert.equal(new TextDecoder().decode(loader.takePrefetched(2)), '23401!');
     assert.equal(requests.filter(k => k === '2').length, 1);
     assert.equal(loader.takePrefetched(2), null);
+    assert.equal(loader.take(), null);
+});
+
+test('a timeout abandons the battle song without replacing foreground music', async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const {loader, errors} = fixture({block: key => key === '2' ? gate : null});
+    loader.request(1);
+    loader.request(2, true);
+    assert.equal(loader.waitingForPrefetch(2, 10), true);
+    assert.equal(loader.waitingForPrefetch(2, 5010), false);
+    assert.equal(errors.length, 1);
+    release();
+    assert.equal(new TextDecoder().decode(await until(loader.take)), '13401!');
+    assert.equal(loader.takePrefetched(2), null);
+    assert.equal(loader.waitingForPrefetch(2, 5020), false);
+    loader.request(2, true);
+    assert.ok(await until(() => loader.takePrefetched(2)));
+});
+
+test('failed or muted music releases the loading gate immediately', async () => {
+    const {loader, errors} = fixture({fail: key => key === '2'});
+    loader.request(2, true);
+    await until(() => errors.length);
+    assert.equal(loader.waitingForPrefetch(2, 10), false);
+    loader.request(1, true);
+    assert.equal(loader.waitingForPrefetch(1, 10), true);
+    loader.request(-1);
+    assert.equal(loader.waitingForPrefetch(1, 11), false);
 });
 
 test('superseded standby requests cannot be consumed after stop or mute', async () => {

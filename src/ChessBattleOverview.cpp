@@ -461,6 +461,12 @@ private:
             audioLoad("攻擊音效", BattleAudio::Attack, id);
         for (const int id : analysis_.presentationAssets.impactSoundIds)
             audioLoad("武學音效", BattleAudio::Effect, id);
+#ifdef __EMSCRIPTEN__
+        loads_.add("戰場音樂", [id = battleMusicId_](bool) {
+            if (!Audio::getInstance()->advanceBattleMusic(id)) return LoadProgress{.state = LoadState::Waiting};
+            return LoadProgress{1, 1};
+        });
+#endif
     }
 
     void textureLoad(
@@ -873,11 +879,6 @@ UiTask<void> BattleOverview::load(UiFlow ui)
         ScenePreloader::advanceForFrame(loads_, retryRequested_);
         if (!loads_.complete()) co_await ui.nextAnimationTick();
     }
-#ifdef __EMSCRIPTEN__
-    // One opportunity while the loading screen is still displayed. A late
-    // download stays asynchronous and is promoted when combat requests it.
-    Audio::getInstance()->prepareBattleMusic(battleMusicId_);
-#endif
     while (!startRequested_ || !ui.ownsInput(*this) || actionRunning())
         co_await ui.nextAnimationTick();
     co_await complete(0);

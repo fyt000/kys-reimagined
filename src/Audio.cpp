@@ -125,11 +125,24 @@ void Audio::discardStandby()
     prepared_music_ = -1;
 }
 
-void Audio::prepareBattleMusic(int id)
+bool Audio::advanceBattleMusic(int id)
 {
-    if (id < 0 || !volume_ || music_paused_ || id == playing_music_ || id == prepared_music_) return;
+    if (id < 0 || !volume_ || id == playing_music_ || id == prepared_music_) return true;
+    if (EM_ASM_INT({ return Module.kysMusic.waitingForPrefetch($0, performance.now()); }, id)) return false;
     discardStandby();
     if (bindMusic(id, true)) prepared_music_ = id;
+    return true;
+}
+
+void Audio::playPreparedBattleMusic(int id)
+{
+    // Never start a new download or bind a synth in combat after a failed preload.
+    if (volume_ && id != playing_music_ && id != prepared_music_)
+    {
+        stopMusic();
+        return;
+    }
+    playMusic(id);
 }
 
 bool Audio::bindMusic(int id, bool prefetch)
@@ -181,8 +194,8 @@ void Audio::updateMusic()
         else
         {
             std::swap(track_music_, standby_);
-            discardStandby();
-            EM_ASM({ Module.kysMusic.request($0); }, current_music_index_);
+            stopMusic();
+            return;
         }
     }
     if (ok) playing_music_ = current_music_index_;
