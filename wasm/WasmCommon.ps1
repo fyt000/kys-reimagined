@@ -132,40 +132,6 @@ function Set-EmscriptenEnvironment
     Add-PathEntry -PathEntry $Paths.NinjaDir
 }
 
-function Invoke-ProjectPython
-{
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ProjectDir,
-
-        [Parameter(Mandatory = $true)]
-        [string[]]$ArgumentList
-    )
-
-    $venvPython = Join-Path $ProjectDir '.venv\Scripts\python.exe'
-    if (Test-Path $venvPython)
-    {
-        Invoke-NativeCommand -FilePath $venvPython -ArgumentList $ArgumentList
-        return
-    }
-
-    $python = Get-Command python -ErrorAction SilentlyContinue
-    if ($null -ne $python)
-    {
-        Invoke-NativeCommand -FilePath $python.Source -ArgumentList $ArgumentList
-        return
-    }
-
-    $py = Get-Command py -ErrorAction SilentlyContinue
-    if ($null -ne $py)
-    {
-        Invoke-NativeCommand -FilePath $py.Source -ArgumentList (@('-3') + $ArgumentList)
-        return
-    }
-
-    throw 'Python was not found. Install Python or create .venv before running this script.'
-}
-
 function Build-WasmPromoPage
 {
     param(
@@ -180,8 +146,12 @@ function Build-WasmPromoPage
     )
 
     Write-Host '=== Building promo page ==='
+    $cli = Join-Path $ProjectDir 'x64\Release\kys_chess_cli.exe'
+    if (-not (Test-Path -LiteralPath $cli)) { $cli = Join-Path $ProjectDir 'x64\Debug\kys_chess_cli.exe' }
+    Ensure-PathExists -Path $cli -Message 'Build kys_chess_cli in this checkout before building the WASM guide.'
     Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
         (Join-Path $ProjectDir 'tools\promo\build_page.py'),
+        '--cli', $cli,
         '--game-dir',
         $GameDir,
         '--config-dir',

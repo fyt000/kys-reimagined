@@ -38,6 +38,15 @@ No credentials are committed to the repository. Archives are downloaded using au
 
 Use a separate checkout or worktree per agent. Share the archive cache and vcpkg binary cache. Keep build outputs, installed dependencies, saves and MCP autosave paths local to each checkout.
 
+```powershell
+# From the new worktree after headless or full bootstrap
+.\.github\build-command.ps1 -Target kys_chess_cli
+.\x64\Debug\kys_chess_cli.exe validate-content
+.\x64\Debug\kys_chess_cli.exe --mcp --autosave-file "$PWD\build\agent-save.json"
+```
+
+For the Windows and WASM guides, install `tools/promo/requirements.txt` and build this checkout’s native CLI. WASM uses the Release CLI when available, then Debug. Android Debug builds use the standard per-user debug certificate if `android/debug.keystore` is absent. Release builds still require the project keystore. Keep it out of Git.
+
 ## Optional fighter sources
 
 The private [fighter-sources-v1 release](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1) preserves lossless body and effect layers for 98 fighters, accepted source sheets, alignment and playback metadata, additional references and individual checksums. Cloning, bootstrap and packaging never fetch it. To edit fighters, run this in an authoring directory outside the checkout.

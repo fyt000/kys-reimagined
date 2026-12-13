@@ -18,7 +18,7 @@
 
 繁體正文為來源，簡體版本由 OpenCC t2s 自動轉換；兩個版本同頁內嵌、前端切換。
 先以 .github/build-command.ps1 建構 kys_chess_cli，再執行本工具。
-用法：.venv/Scripts/python.exe tools/promo/build_page.py [--game-dir 路徑] [--config-dir 路徑] [--cli 路徑] [--output 路徑] [--play-url 網址]
+用法：python tools/promo/build_page.py --cli x64/Debug/kys_chess_cli.exe [--game-dir 路徑] [--config-dir 路徑] [--output 路徑] [--play-url 網址]
 """
 import argparse
 import base64

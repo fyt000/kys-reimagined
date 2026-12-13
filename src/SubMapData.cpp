@@ -7,25 +7,9 @@
 
 #include <cstring>
 
-namespace
-{
-
-std::filesystem::path resolveSubMapConfigPath(const std::filesystem::path& dataRoot)
-{
-    const auto roots = KysChess::chessContentRootsForDataRoot(dataRoot);
-    const auto fromConfigRoot = roots.configRoot / "chess_submaps.yaml";
-    if (std::filesystem::is_regular_file(fromConfigRoot))
-    {
-        return fromConfigRoot;
-    }
-    return dataRoot / "config" / "chess_submaps.yaml";
-}
-
-}
-
 std::expected<std::vector<SubMapInfo>, std::string> loadSubMapData(const std::filesystem::path& dataRoot)
 {
-    const auto configPath = resolveSubMapConfigPath(dataRoot);
+    const auto configPath = KysChess::chessContentRootsForDataRoot(dataRoot).configRoot / "chess_submaps.yaml";
     if (!std::filesystem::is_regular_file(configPath))
     {
         return std::unexpected("找不到場景設定檔");

@@ -9,7 +9,7 @@ from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 ATLAS = ROOT / "tmp/asset-sources/status-icons/atlas.png"
-ARCHIVE = ROOT / "work/game-dev/resource/chess-status.zip"
+ARCHIVE = ROOT / "assets/resource/chess-status.zip"
 PREVIEW = ROOT / "output/status-icons/preview.png"
 # 順序與 BattleEffectIcon 相同；不要依名稱排序。
 NAMES = (

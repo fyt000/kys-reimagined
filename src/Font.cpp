@@ -7,13 +7,18 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 
 Font::Font()
 {
     fontnamec_ = GameUtil::fontPath() + "chinese.ttf";
     fontnamee_ = GameUtil::fontPath() + "english.ttf";
-    cct2s_.init({ GameUtil::PATH() + "cc/TSPhrases.txt", GameUtil::PATH() + "cc/TSCharacters.txt" });
-    ccs2t_.init({ GameUtil::PATH() + "cc/STPhrases.txt", GameUtil::PATH() + "cc/STCharacters.txt" });
+    const auto cc = GameUtil::PATH() + "cc/";
+    if (!cct2s_.init({cc + "TSPhrases.txt", cc + "TSCharacters.txt"})
+        || !ccs2t_.init({cc + "STPhrases.txt", cc + "STCharacters.txt"}))
+    {
+        throw std::runtime_error("無法載入簡繁轉換資料：" + cc);
+    }
 }
 
 UiRect Font::getBoxSize(int textLen, int size, int x, int y)

@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$PkgDir = "release_package",
+    [string]$PkgDir = (Join-Path $PSScriptRoot 'release_package'),
     [string]$GameDir,
     [string]$Version,
     [string]$ZipPath
@@ -48,7 +48,7 @@ if (-not $dumpbin) {
 }
 
 $buildProperties = @('/p:Configuration=Release', '/p:Platform=x64')
-& $msbuild kys.sln @buildProperties /m "/t:kys;kys_chess_cli"
+& $msbuild (Join-Path $PSScriptRoot 'kys.sln') @buildProperties /m "/t:kys;kys_chess_cli"
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Build failed!"
     exit 1
@@ -64,8 +64,11 @@ Ensure-PathExists -Path $vcpkgBin -Message "Release vcpkg dependencies not found
 
 # Step 2: Create package structure
 Write-Host "[2/5] Creating package structure..."
-if (Test-Path $PkgDir) {
-    Remove-Item -Recurse -Force $PkgDir
+if (Test-Path -LiteralPath $PkgDir) {
+    if (-not (Test-Path -LiteralPath (Join-Path $PkgDir 'bin\kys.exe'))) {
+        throw "Refusing to replace an unrecognized package directory: $PkgDir"
+    }
+    Remove-Item -Recurse -LiteralPath $PkgDir
 }
 New-Item -ItemType Directory -Path "$PkgDir\bin" -Force | Out-Null
 
@@ -126,12 +129,11 @@ Copy-ReleaseGameAssets -SourceGameDir $GameDir -DestinationGameDir "$PkgDir\game
 
 # Step 5: Copy changelog and create portable launcher
 Write-Host "[5/5] Finalizing package..."
-$promoPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $promoBuilder = Join-Path $PSScriptRoot 'tools\promo\build_page.py'
-Ensure-PathExists -Path $promoPython -Message "Promo page Python environment not found: $promoPython"
 Ensure-PathExists -Path $promoBuilder -Message "Promo page builder not found: $promoBuilder"
-Invoke-NativeCommand -FilePath $promoPython -ArgumentList @(
+Invoke-ProjectPython -ProjectDir $PSScriptRoot -ArgumentList @(
     $promoBuilder,
+    '--cli', (Join-Path $PSScriptRoot 'x64\Release\kys_chess_cli.exe'),
     '--game-dir',
     $GameDir,
     '--config-dir',
@@ -140,7 +142,7 @@ Invoke-NativeCommand -FilePath $promoPython -ArgumentList @(
     (Join-Path $PkgDir '金群自走棋说明.html')
 )
 
-$changelog = Get-ChildItem "docs\*.md" | Where-Object { $_.Name -match '\u66f4\u65b0\u65e5\u5fd7' } | Select-Object -First 1
+$changelog = Get-ChildItem (Join-Path $PSScriptRoot 'docs\*.md') | Where-Object { $_.Name -match '\u66f4\u65b0\u65e5\u5fd7' } | Select-Object -First 1
 if ($changelog) {
     Copy-Item $changelog.FullName "$PkgDir\" -Force
 }

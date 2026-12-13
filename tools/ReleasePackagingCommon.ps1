@@ -41,6 +41,40 @@ function Invoke-NativeCommand
     }
 }
 
+function Invoke-ProjectPython
+{
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectDir,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$ArgumentList
+    )
+
+    $venvPython = Join-Path $ProjectDir '.venv\Scripts\python.exe'
+    if (Test-Path $venvPython)
+    {
+        Invoke-NativeCommand -FilePath $venvPython -ArgumentList $ArgumentList
+        return
+    }
+
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -ne $python)
+    {
+        Invoke-NativeCommand -FilePath $python.Source -ArgumentList $ArgumentList
+        return
+    }
+
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($null -ne $py)
+    {
+        Invoke-NativeCommand -FilePath $py.Source -ArgumentList (@('-3') + $ArgumentList)
+        return
+    }
+
+    throw 'Python was not found. Install Python or create .venv before running this script.'
+}
+
 function Invoke-RobocopyMirror
 {
     param(
@@ -163,6 +197,27 @@ function Copy-ReleaseGameAssets
     )
 
     Ensure-PathExists -Path $SourceGameDir -Message "Game directory not found: $SourceGameDir"
+    $stampPath = Join-Path $SourceGameDir '.bootstrap-stamp.json'
+    if (Test-Path -LiteralPath $stampPath)
+    {
+        $stamp = Get-Content -Raw -Encoding UTF8 -LiteralPath $stampPath | ConvertFrom-Json
+        if ($stamp.profile -notin @('full', 'release') -or !$stamp.PSObject.Properties['files'])
+        {
+            throw 'Run bootstrap.ps1 -Profile release before packaging.'
+        }
+        $expected = [Collections.Generic.HashSet[string]]::new([string[]]$stamp.files, [StringComparer]::OrdinalIgnoreCase)
+        $prefix = (Get-Item -LiteralPath $SourceGameDir).FullName.TrimEnd('\', '/')
+        foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse)
+        {
+            $relative = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
+            if (!$expected.Remove($relative) -and $relative -notlike 'save/*' -and
+                $relative -notin @('.bootstrap-stamp.json', 'config/release.ini'))
+            {
+                throw "Unexpected file in staged game: $relative. Bootstrap to an empty -ContentDir."
+            }
+        }
+        if ($expected.Count) { throw "Missing staged assets: $($expected -join ', ')" }
+    }
 
     $sourceSaveDir = Join-Path $SourceGameDir 'save'
     Ensure-PathExists -Path (Join-Path $sourceSaveDir 'allsin.grp.zip') -Message "Required map archive missing: $(Join-Path $sourceSaveDir 'allsin.grp.zip')"
@@ -170,7 +225,7 @@ function Copy-ReleaseGameAssets
 
     Invoke-RobocopyMirror -Source $SourceGameDir -Destination $DestinationGameDir `
         -ExcludeDirectories @('save', (Join-Path $SourceGameDir 'font\wasm')) `
-        -ExcludeFiles @((Join-Path $SourceGameDir 'music\mid.sf3'), '*.gz', '*.br')
+        -ExcludeFiles @((Join-Path $SourceGameDir 'music\mid.sf3'), '*.gz', '*.br', '.bootstrap-stamp.json', 'release.ini')
 
     # Robocopy leaves excluded destination entries in place, including old WASM outputs.
     $wasmFontDir = Join-Path ([IO.Path]::GetFullPath($DestinationGameDir)) 'font\wasm'
@@ -192,7 +247,7 @@ function Copy-ReleaseGameAssets
     $destSaveDir = Join-Path $DestinationGameDir 'save'
     if (Test-Path $destSaveDir)
     {
-        Remove-Item -Recurse -Force $destSaveDir
+        Remove-Item -Recurse -LiteralPath $destSaveDir
     }
     New-Item -ItemType Directory -Force -Path $destSaveDir | Out-Null
 
@@ -224,7 +279,7 @@ function New-ZipFromDirectory
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ZipPath) | Out-Null
     if (Test-Path $ZipPath)
     {
-        Remove-Item -Force $ZipPath
+        Remove-Item -LiteralPath $ZipPath
     }
 
     [System.IO.Compression.ZipFile]::CreateFromDirectory($SourceDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)

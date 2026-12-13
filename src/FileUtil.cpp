@@ -1,7 +1,7 @@
 #include "FileUtil.h"
 
-#include <chrono>
-#include <format>
+#include <ctime>
+#include <sys/stat.h>
 
 namespace FileUtil
 {
@@ -92,15 +92,20 @@ std::string getFileMainNameWithoutPath(std::string_view path)
 
 std::string getFileTime(std::string_view path)
 {
-    std::error_code ec;
-    const auto ftime = std::filesystem::last_write_time(KysChess::pathFromUtf8(path), ec);
-    if (ec)
+    std::tm local{};
+#ifdef _WIN32
+    struct _stat64 info{};
+    if (_wstat64(KysChess::pathFromUtf8(path).c_str(), &info) != 0 || _localtime64_s(&local, &info.st_mtime) != 0)
+#else
+    struct stat info{};
+    if (stat(KysChess::pathFromUtf8(path).c_str(), &info) != 0 || !localtime_r(&info.st_mtime, &local))
+#endif
     {
         return {};
     }
-    const auto sctp = std::chrono::clock_cast<std::chrono::system_clock>(ftime);
-    const auto localTime = std::chrono::floor<std::chrono::seconds>(sctp);
-    return std::format("{:%Y-%m-%d %H:%M:%S}", localTime);
+    char result[20]{};
+    std::strftime(result, sizeof(result), "%Y-%m-%d %H:%M:%S", &local);
+    return result;
 }
 
 }    // namespace FileUtil

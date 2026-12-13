@@ -1,11 +1,16 @@
 ﻿#include "GrpIdxFile.h"
 #include "InMemZipReader.h"
 #include "FileUtil.h"
+#include <algorithm>
 
 std::string GrpIdxFile::getIdxContent(const std::string& filename_idx, const std::string& filename_grp, std::vector<int>* offset, std::vector<int>* length)
 {
     std::vector<int> Ridx;
     FileUtil::readFileToVector(filename_idx, Ridx);
+    if (Ridx.empty() || Ridx.front() < 0 || !std::is_sorted(Ridx.begin(), Ridx.end()))
+    {
+        return {};
+    }
 
     offset->resize(Ridx.size() + 1);
     length->resize(Ridx.size());
@@ -15,11 +20,11 @@ std::string GrpIdxFile::getIdxContent(const std::string& filename_idx, const std
         (*offset)[i + 1] = Ridx[i];
         (*length)[i] = (*offset)[i + 1] - (*offset)[i];
     }
-    int total_length = offset->back();
-
-    std::string Rgrp;
-    Rgrp.resize(total_length);
-    readFile(filename_grp, (void*)Rgrp.data(), total_length);
+    auto Rgrp = FileUtil::readFileToString(filename_grp);
+    if (Rgrp.size() != static_cast<std::size_t>(offset->back()))
+    {
+        return {};
+    }
     return Rgrp;
 }
 

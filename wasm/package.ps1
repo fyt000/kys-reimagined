@@ -39,7 +39,7 @@ if ($LASTEXITCODE -ne 0)
 Write-Host '=== Packaging into dist/ ==='
 if (Test-Path $distDir)
 {
-    Remove-Item -Recurse -Force $distDir
+    Remove-Item -Recurse -LiteralPath $distDir
 }
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null

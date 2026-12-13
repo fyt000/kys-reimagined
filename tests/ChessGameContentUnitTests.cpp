@@ -1,5 +1,7 @@
 #include "ChessDiagnostics.h"
 #include "ChessContentLoader.h"
+#include "ChineseConverter.h"
+#include "Utf8Path.h"
 #include "ChessBattleMapCatalog.h"
 #include "ChessGameContent.h"
 #include "ChessNeigong.h"
@@ -515,6 +517,20 @@ TEST_CASE("game version loader uses development version when release configurati
 {
     TemporaryConfigDirectory files;
     CHECK(loadGameVersion(files.path()) == "dev");
+}
+
+TEST_CASE("Chinese conversion requires every dictionary and chooses the longest match", "[chess][content]")
+{
+    TemporaryConfigDirectory files;
+    const auto phrases = pathToUtf8(files.write("phrases.txt", "头发\t頭髮\r\n"));
+    const auto characters = pathToUtf8(files.write("chars.txt", "头\t頭\n发\t發 髮\n"));
+    const auto invalid = pathToUtf8(files.write("empty.txt", "# no translations\n"));
+    ChineseConverter converter;
+    CHECK_FALSE(converter.init({phrases, invalid}));
+    CHECK_FALSE(converter.init({characters, pathToUtf8(files.path() / "missing.txt")}));
+    CHECK(converter.convert("头发") == "头发");
+    REQUIRE(converter.init({phrases, characters}));
+    CHECK(converter.convert("头发发") == "頭髮發");
 }
 
 TEST_CASE("content roots discover repository and packaged layouts from the executable", "[chess][content][path]")

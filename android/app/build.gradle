@@ -22,7 +22,7 @@ android {
     ndkVersion '30.0.14904198'
 
     signingConfigs {
-        debug {
+        projectKey {
             storeFile file("${project.rootDir}/debug.keystore")
             storePassword 'android'
             keyAlias 'debug'
@@ -51,11 +51,14 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.projectKey
         }
         debug {
             jniDebuggable true
-            signingConfig signingConfigs.debug
+            // A new worktree can use Android's normal per-user debug certificate.
+            if (signingConfigs.projectKey.storeFile.isFile()) {
+                signingConfig signingConfigs.projectKey
+            }
         }
     }
 

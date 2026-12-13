@@ -1,4 +1,4 @@
-"""Pack wuxia stage strip banners into work/game-dev/resource/chess-stage-strips.zip (WebP Q80)."""
+"""Pack wuxia stage strip banners into assets/resource/chess-stage-strips.zip (WebP Q80)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_DIR = REPO_ROOT.parent / "asset-sources" / "stage-strips"
 TMP_ZIP = REPO_ROOT / "tmp" / "chess-stage-strips.zip.tmp"
-OUTPUT_ZIP = REPO_ROOT / "work" / "game-dev" / "resource" / "chess-stage-strips.zip"
+OUTPUT_ZIP = REPO_ROOT / "assets/resource/chess-stage-strips.zip"
 
 STRIPS = [
     (0, "strip_0_leigu_spring.jpg"),

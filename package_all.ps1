@@ -47,13 +47,9 @@ Write-Host "Output:  $outputDir"
 Write-Host "========================================"
 
 Write-Host '[1/5] Preparing shared game assets...'
-if (Test-Path $preparedGameDir)
-{
-    Remove-Item -Recurse -Force $preparedGameDir
-}
 if (Test-Path $stageDir)
 {
-    Remove-Item -Recurse -Force $stageDir
+    Remove-Item -Recurse -LiteralPath $stageDir
 }
 Copy-ReleaseGameAssets -SourceGameDir $GameDir -DestinationGameDir $preparedGameDir -Version $Version
 
@@ -94,11 +90,11 @@ Copy-Item $apkSourcePath $apkOutputPath -Force
 Write-Host '[5/5] Finalizing output...'
 if (Test-Path $windowsPackageDir)
 {
-    Remove-Item -Recurse -Force $windowsPackageDir
+    Remove-Item -Recurse -LiteralPath $windowsPackageDir
 }
 if (Test-Path $preparedGameDir)
 {
-    Remove-Item -Recurse -Force $preparedGameDir
+    Remove-Item -Recurse -LiteralPath $preparedGameDir
 }
 
 $windowsZipInfo = Get-Item $windowsZipPath

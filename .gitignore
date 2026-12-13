@@ -26,6 +26,8 @@ bassmidi24-linux
 hades
 kys-c++
 .vscode
+/.venv/
+/release_package/
 schemas/chess_effects/
 .claude
 .zcode

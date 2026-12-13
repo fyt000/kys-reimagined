@@ -441,7 +441,7 @@ def analyze_battle_map(info: BattleInfo, field: BattleFieldData) -> dict:
 
 
 def main():
-    base_path = r"D:\projects\kys-cpp\kys-cpp\work\game-dev\resource"
+    base_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "content", "game", "resource")
     war_sta = os.path.join(base_path, "war.sta")
     warfld_idx = os.path.join(base_path, "warfld.idx")
     warfld_grp = os.path.join(base_path, "warfld.grp")

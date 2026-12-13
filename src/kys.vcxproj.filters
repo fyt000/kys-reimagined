@@ -458,9 +458,6 @@
     <Filter Include="runnode">
       <UniqueIdentifier>{766ecc17-3c46-4d31-9b42-c4deb6299f25}</UniqueIdentifier>
     </Filter>
-    <Filter Include="mlcc">
-      <UniqueIdentifier>{52c8cf7c-440e-4bd0-ad8e-5f6f1a23576a}</UniqueIdentifier>
-    </Filter>
     <Filter Include="point">
       <UniqueIdentifier>{b22155ca-ee9e-42e3-8eef-d2d74109b5c4}</UniqueIdentifier>
     </Filter>

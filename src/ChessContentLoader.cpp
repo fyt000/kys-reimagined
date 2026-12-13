@@ -288,10 +288,14 @@ bool loadStaticYamlRecords(
         && loadStaticItems(configRoot / "chess_items.yaml", data, diagnostics);
 }
 
-void loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& data)
+bool loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& data)
 {
     std::vector<BattleInfo> records;
     FileUtil::readFileToVector(pathToUtf8(root / "resource" / "war.sta"), records);
+    if (records.empty())
+    {
+        return false;
+    }
     for (const auto& record : records)
     {
         ChessBattleMapDefinition definition;
@@ -320,6 +324,10 @@ void loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& dat
         pathToUtf8(root / "resource" / "warfld.grp"),
         &offsets,
         &lengths);
+    if (bytes.empty())
+    {
+        return false;
+    }
     for (std::size_t index = 0; index < lengths.size(); ++index)
     {
         ChessBattlefieldDefinition definition;
@@ -333,6 +341,7 @@ void loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& dat
         }
     }
     ChessRiversideMap::addTo(data);
+    return true;
 }
 
 bool loadPoolRoleIds(
@@ -620,7 +629,8 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
             pathToUtf8(root / "cc" / "STPhrases.txt"),
             pathToUtf8(root / "cc" / "STCharacters.txt")}))
     {
-        emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Error, "文字轉換", "無法載入簡繁轉換資料");
+        emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Error, "文字轉換",
+            std::format("無法載入 {} 的 STPhrases.txt 或 STCharacters.txt", pathToUtf8(root / "cc")));
         return std::nullopt;
     }
     const ChessTextConverter toTraditional = [&converter](std::string_view text) {
@@ -704,7 +714,12 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
     {
         return std::nullopt;
     }
-    loadBattleMaps(root, data);
+    if (!loadBattleMaps(root, data))
+    {
+        emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Error, "戰場資料",
+            std::format("無法載入 {} 的 war.sta、warfld.idx 或 warfld.grp", pathToUtf8(root / "resource")));
+        return std::nullopt;
+    }
     ChessGameContent content(std::move(data), loadGameVersion(root));
     if (!validateChessBackboneConversions(content, options.diagnostics)
         || !validateChessPoolAttackForms(content, options.diagnostics))

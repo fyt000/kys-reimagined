@@ -100,6 +100,23 @@ function Ensure-VerifiedExternalPackage {
         [bool]$IsOffline
     )
 
+    # Different checkouts may populate a cold cache at the same time.
+    $mutex = [Threading.Mutex]::new($false, "kys-asset-$($Package.sha256)")
+    try {
+        try { $mutex.WaitOne() | Out-Null }
+        catch [Threading.AbandonedMutexException] { } # This process now owns the lock.
+        try {
+            return Install-VerifiedExternalPackage @PSBoundParameters
+        } finally {
+            $mutex.ReleaseMutex()
+        }
+    } finally {
+        $mutex.Dispose()
+    }
+}
+
+function Install-VerifiedExternalPackage {
+    param($Manifest, $Package, $CacheRoot, $LocalDir, $IsOffline)
     $tagDir = Join-Path $CacheRoot $Manifest.releaseTag
     New-Item -ItemType Directory -Path $tagDir -Force | Out-Null
     $cachedZip = Join-Path $tagDir $Package.file
@@ -115,39 +132,22 @@ function Ensure-VerifiedExternalPackage {
         Remove-Item -LiteralPath $cachedZip
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($LocalDir)) {
-        $localCandidate = Join-Path $LocalDir $Package.file
-        if (-not (Test-Path -LiteralPath $localCandidate)) {
-            throw "External asset archive '$($Package.file)' not found in LocalArchiveDir: $LocalDir"
-        }
-        $localHash = Get-FileSha256Lower -Path $localCandidate
-        if ($localHash -ne $expectedHash) {
-            throw "SHA256 mismatch for $localCandidate (got $localHash, expected $expectedHash)"
-        }
-        Copy-Item -LiteralPath $localCandidate -Destination $cachedZip
-        Write-Host "[local] Cached and verified $($Package.file)"
-        return $cachedZip
-    }
-
-    if ($IsOffline) {
-        throw "Offline mode: required external asset archive '$($Package.file)' (sha256=$expectedHash) is not present in cache: $tagDir"
-    }
-
-    $gh = Get-Command 'gh' -ErrorAction SilentlyContinue
-    if (-not $gh) {
-        throw "Cannot download private release asset '$($Package.file)': GitHub CLI ('gh') not found. Install gh and run 'gh auth login', or supply -LocalArchiveDir."
-    }
-
-    Write-Host "[download] Fetching $($Package.file) from $($Manifest.repository)@$($Manifest.releaseTag)..."
-    $tempZip = "$cachedZip.download.$PID"
+    $tempZip = "$cachedZip.$([guid]::NewGuid()).tmp"
     try {
-        & $gh.Source release download $Manifest.releaseTag --repo $Manifest.repository --pattern $Package.file --output $tempZip --clobber
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tempZip)) {
-            throw "gh release download failed for $($Package.file) (exit code $LASTEXITCODE). Ensure 'gh auth status' has access to $($Manifest.repository)."
+        if (-not [string]::IsNullOrWhiteSpace($LocalDir)) {
+            Copy-Item -LiteralPath (Join-Path $LocalDir $Package.file) -Destination $tempZip
+        } elseif ($IsOffline) {
+            throw "Offline mode: required archive '$($Package.file)' is missing from $tagDir"
+        } else {
+            Write-Host "[download] Fetching $($Package.file) from $($Manifest.repository)@$($Manifest.releaseTag)..."
+            & gh release download $Manifest.releaseTag --repo $Manifest.repository --pattern $Package.file --output $tempZip
+            if ($LASTEXITCODE -ne 0) {
+                throw "Download failed for $($Package.file). Check gh auth status and access to $($Manifest.repository)."
+            }
         }
         $downloadedHash = Get-FileSha256Lower -Path $tempZip
         if ($downloadedHash -ne $expectedHash) {
-            throw "SHA256 mismatch for downloaded $($Package.file) (got $downloadedHash, expected $expectedHash)"
+            throw "SHA256 mismatch for $($Package.file) (got $downloadedHash, expected $expectedHash)"
         }
         Move-Item -LiteralPath $tempZip -Destination $cachedZip
     } finally {
@@ -155,29 +155,28 @@ function Ensure-VerifiedExternalPackage {
             Remove-Item -LiteralPath $tempZip
         }
     }
-    Write-Host "[download] Verified $($Package.file) ($($expectedHash.Substring(0, 12))...)"
+    Write-Host "[cache] Verified $($Package.file) ($($expectedHash.Substring(0, 12))...)"
     return $cachedZip
 }
 
-function Copy-TreePreserveDestination {
-    param(
-        [string]$SourceDir,
-        [string]$DestDir,
-        [string[]]$SkipRelativePaths = @()
-    )
-    if (-not (Test-Path -LiteralPath $SourceDir)) { return }
-    $sourceRoot = [IO.Path]::GetFullPath($SourceDir).TrimEnd('\', '/')
-    New-Item -ItemType Directory -Path $DestDir -Force | Out-Null
+function Get-StagingPath {
+    param([string]$RelativePath)
+    $rel = $RelativePath.Replace('\', '/')
+    if ($rel -match '(^/|:|(^|/)\.\.?(/|$))' -or $rel -eq 'config/release.ini' -or
+        ($rel -like 'save/*' -and $rel -notmatch '^save/[^/]+\.grp\.zip$')) {
+        throw "Unexpected runtime asset path: $rel"
+    }
+    $stagedFiles.Add($rel) | Out-Null
+    $target = Join-Path $ContentDir $rel
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+    return $target
+}
 
-    foreach ($file in Get-ChildItem -LiteralPath $sourceRoot -Recurse -File) {
-        $rel = $file.FullName.Substring($sourceRoot.Length + 1).Replace('\', '/')
-        if ($SkipRelativePaths -contains $rel) { continue }
-        $target = Join-Path $DestDir $rel
-        $targetParent = Split-Path -Parent $target
-        if (-not (Test-Path -LiteralPath $targetParent)) {
-            New-Item -ItemType Directory -Path $targetParent -Force | Out-Null
-        }
-        Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+function Copy-TrackedAssets {
+    param([string]$Folder)
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $assetsRoot $Folder) -Recurse -File) {
+        $rel = $file.FullName.Substring($assetsRoot.Length + 1)
+        [IO.File]::Copy($file.FullName, (Get-StagingPath $rel), $true)
     }
 }
 
@@ -191,6 +190,7 @@ Write-Host "CacheDir   : $CacheDir"
 Write-Host "Packages   : $(($selectedPackages | ForEach-Object { $_.id }) -join ', ')"
 
 New-Item -ItemType Directory -Path $ContentDir -Force | Out-Null
+$stagedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 
 # 1. Extract verified external runtime packages first (so tracked custom assets in assets/ always take precedence)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -201,11 +201,7 @@ foreach ($pkg in $selectedPackages) {
     try {
         foreach ($entry in $archive.Entries) {
             if ([string]::IsNullOrEmpty($entry.Name)) { continue }
-            $destPath = Join-Path $ContentDir $entry.FullName
-            $destParent = Split-Path -Parent $destPath
-            if (-not (Test-Path -LiteralPath $destParent)) {
-                New-Item -ItemType Directory -Path $destParent -Force | Out-Null
-            }
+            $destPath = Get-StagingPath $entry.FullName
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
         }
     } finally {
@@ -216,20 +212,18 @@ foreach ($pkg in $selectedPackages) {
 
 # 2. Overlay tracked canonical assets (always authoritative over legacy packages)
 $assetsRoot = Join-Path $RepoRoot 'assets'
-Copy-TreePreserveDestination -SourceDir (Join-Path $assetsRoot 'cc') -DestDir (Join-Path $ContentDir 'cc')
+Copy-TrackedAssets 'cc'
 if ($Profile -ne 'headless') {
-    Copy-TreePreserveDestination -SourceDir (Join-Path $assetsRoot 'resource') -DestDir (Join-Path $ContentDir 'resource')
+    Copy-TrackedAssets 'resource'
 }
 
 # 3. Sync canonical YAML configuration + changelog
-$destConfigDir = Join-Path $ContentDir 'config'
-New-Item -ItemType Directory -Path $destConfigDir -Force | Out-Null
 foreach ($yaml in Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'config') -Filter 'chess_*.yaml' -File) {
-    Copy-Item -LiteralPath $yaml.FullName -Destination (Join-Path $destConfigDir $yaml.Name) -Force
+    [IO.File]::Copy($yaml.FullName, (Get-StagingPath "config/$($yaml.Name)"), $true)
 }
 $changelogSrc = Join-Path $RepoRoot 'docs\更新日志.md'
 if (Test-Path -LiteralPath $changelogSrc) {
-    Copy-Item -LiteralPath $changelogSrc -Destination (Join-Path $destConfigDir 'changelog.md') -Force
+    [IO.File]::Copy($changelogSrc, (Get-StagingPath 'config/changelog.md'), $true)
 }
 
 # 4. Write bootstrap stamp for diagnostics
@@ -238,6 +232,7 @@ $stamp = @{
     releaseTag = $manifest.releaseTag
     repository = $manifest.repository
     packages = $verifiedSummary
+    files = @($stagedFiles | Sort-Object)
     timestampUtc = [DateTime]::UtcNow.ToString('o')
 }
 [IO.File]::WriteAllText(
@@ -250,7 +245,12 @@ $stamp = @{
 if ($shouldSyncGameDev) {
     $gameDevDir = Join-Path $RepoRoot 'work\game-dev'
     Write-Host "[sync] Updating $gameDevDir (preserving user saves, setting.json, and release.ini)..."
-    Copy-TreePreserveDestination -SourceDir $ContentDir -DestDir $gameDevDir -SkipRelativePaths @('.bootstrap-stamp.json', 'config/release.ini', 'save/setting.json')
+    # Never propagate player files or leftovers from an earlier bootstrap.
+    foreach ($rel in $stagedFiles) {
+        $target = Join-Path $gameDevDir $rel
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+        [IO.File]::Copy((Join-Path $ContentDir $rel), $target, $true)
+    }
 }
 
 Write-Host "Bootstrap complete ($Profile): $ContentDir"

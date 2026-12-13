@@ -154,9 +154,6 @@ void printUsage(std::ostream& output)
 ArgumentParseResult parseArguments(int argc, char** argv)
 {
     ArgumentParseResult result;
-    const auto defaults = KysChess::discoverChessContentRoots(KysChess::currentExecutablePath());
-    result.arguments.dataRoot = defaults.dataRoot;
-    result.arguments.configRoot = defaults.configRoot;
 
     std::vector<std::filesystem::path> positionals;
     std::set<std::string> seenOptions;
@@ -417,6 +414,15 @@ ArgumentParseResult parseArguments(int argc, char** argv)
     if (result.help)
     {
         return result;
+    }
+
+    const auto roots = seenOptions.contains("--data-root")
+        ? KysChess::chessContentRootsForDataRoot(result.arguments.dataRoot)
+        : KysChess::discoverChessContentRoots(KysChess::currentExecutablePath());
+    result.arguments.dataRoot = roots.dataRoot;
+    if (!seenOptions.contains("--config-root"))
+    {
+        result.arguments.configRoot = roots.configRoot;
     }
 
     const auto& command = result.arguments.command;

@@ -3,7 +3,7 @@
 #include "Utf8Path.h"
 
 #include <fstream>
-#include <sstream>
+#include <algorithm>
 
 std::size_t ChineseConverter::utf8CharLength(unsigned char leadByte)
 {
@@ -29,17 +29,15 @@ void ChineseConverter::insert(std::string_view key, std::string_view value)
 
 bool ChineseConverter::init(const std::vector<std::string>& files)
 {
-    root_.children.clear();
-    root_.value.clear();
-    bool loadedAny = false;
+    ChineseConverter parsed;
     for (const auto& file : files)
     {
         std::ifstream input(KysChess::pathFromUtf8(file), std::ios::binary);
         if (!input)
         {
-            continue;
+            return false;
         }
-        loadedAny = true;
+        bool hasEntries = false;
         std::string line;
         while (std::getline(input, line))
         {
@@ -60,11 +58,17 @@ bool ChineseConverter::init(const std::vector<std::string>& files)
             }
             if (!value.empty())
             {
-                insert(key, value);
+                parsed.insert(key, value);
+                hasEntries = true;
             }
         }
+        if (!hasEntries || input.bad())
+        {
+            return false;
+        }
     }
-    return loadedAny;
+    root_ = std::move(parsed.root_);
+    return !files.empty();
 }
 
 std::string ChineseConverter::convert(std::string_view src) const

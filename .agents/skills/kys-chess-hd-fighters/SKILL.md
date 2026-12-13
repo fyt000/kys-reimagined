@@ -5,6 +5,8 @@ description: Restore KYS Chess fight sprites at 2×, recolor existing sheets wit
 
 # HD fight sprites
 
+For a fresh checkout, see [the asset guide](../../../assets/README.md) for the optional lossless fighter source pack. It contains the accepted artwork and metadata. The generation scripts below belong to the separate local authoring workspace. Copy reviewed Q80 archives to `assets/resource/fight/`, then run `./bootstrap.ps1 -Profile full`. Native portrait sources live in `assets/avatar-masters/` and their runtime exports in `assets/resource/head/`.
+
 Use `../asset-sources/hd-chess-pool/` for the local pipeline, prompts and artwork. Run the Python commands below there. Match pool role IDs to fight IDs using `roster.json` and `tools/fight_frame_viewer.py` in the checkout. Preserve each `fightNNN/original.zip`. The installed pack may already be HD.
 
 ## Restore or revise

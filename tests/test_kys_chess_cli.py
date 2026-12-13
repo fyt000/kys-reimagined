@@ -126,7 +126,7 @@ class ChessCliTests(unittest.TestCase):
                 "new",
                 "--json",
                 "--data-root",
-                str(ROOT / "work" / "game-dev"),
+                str(ROOT / "build/content/game"),
                 "--config-root",
                 str(ROOT / "config"),
             ]
@@ -255,7 +255,7 @@ class ChessCliTests(unittest.TestCase):
                 cwd=directory,
                 extra_args=[
                     "--data-root",
-                    str(ROOT / "work" / "game-dev"),
+                    str(ROOT / "build/content/game"),
                     "--config-root",
                     str(ROOT / "config"),
                 ],
@@ -269,6 +269,16 @@ class ChessCliTests(unittest.TestCase):
             default_response["result"]["game_state"]["state_hash"],
             explicit_response["result"]["game_state"]["state_hash"],
         )
+
+    def test_explicit_data_root_never_borrows_config_from_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cc = Path(directory) / "cc"
+            cc.mkdir()
+            for name in ("STCharacters.txt", "STPhrases.txt"):
+                (cc / name).write_text("a\tb\n", encoding="utf-8")
+            result = run_cli(["validate-content", "--data-root", directory])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("chess_roles.yaml", result.stderr)
 
     def test_malformed_config_diagnostics_stay_off_stdout(self):
         with tempfile.TemporaryDirectory() as directory:
