@@ -90,3 +90,45 @@ test('failed chunks can be retried and eviction does not disrupt active assembly
     }
     assert.equal(requests.filter(k => k === hash).length, 3);
 });
+
+test('standby consumes only the selected prefetch and leaves foreground music intact', async () => {
+    const {loader} = fixture();
+    loader.request(1);
+    loader.request(2, true);
+    const bank = await until(() => {
+        assert.equal(loader.takePrefetched(1), null);
+        return loader.takePrefetched(2);
+    });
+    assert.equal(new TextDecoder().decode(bank), '23401!');
+    assert.equal(loader.takePrefetched(2), null);
+    assert.equal(new TextDecoder().decode(await until(loader.take)), '13401!');
+});
+
+test('a missed loading window preserves the pending song for battle start', async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const {loader, requests} = fixture({block: () => gate});
+    loader.request(2, true);
+    assert.equal(loader.takePrefetched(2), null);
+    loader.request(2);
+    release();
+    assert.equal(new TextDecoder().decode(await until(loader.take)), '23401!');
+    assert.equal(requests.filter(k => k === '2').length, 1);
+    assert.equal(loader.takePrefetched(2), null);
+});
+
+test('superseded standby requests cannot be consumed after stop or mute', async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const {loader, requests} = fixture({block: () => gate});
+    loader.request(1, true);
+    loader.request(2, true);
+    await until(() => requests.includes('2'));
+    loader.request(-1);
+    release();
+    await delay(30);
+    assert.equal(loader.takePrefetched(1), null);
+    assert.equal(loader.takePrefetched(2), null);
+    assert.equal(loader.take(), null);
+    assert.ok(!requests.includes(hash));
+});

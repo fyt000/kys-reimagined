@@ -80,6 +80,13 @@ void Audio::playMusic(int num)
         playing_music_ = -1;
     }
     current_music_index_ = num;
+    if (prepared_music_ == num)
+    {
+        // Cancel any older foreground download. Only updateMusic starts playback.
+        EM_ASM({ Module.kysMusic.request(-1); });
+        return;
+    }
+    discardStandby();
     if (volume_ && playing_music_ != num)
     {
         EM_ASM({ Module.kysMusic.request($0); }, num);
@@ -96,7 +103,7 @@ void Audio::playMusic(int num)
         return;
     }
     stopMusic();
-    playMusic(music_[num]);
+    if (!track_music_ || !MIX_SetTrackAudio(track_music_, music_[num]) || !startMusic()) return;
     current_music_ = music_[num];
     current_music_index_ = num;
 #endif
@@ -105,35 +112,82 @@ void Audio::playMusic(int num)
 #ifdef __EMSCRIPTEN__
 void Audio::prefetchMusic(int id)
 {
-    if (id >= 0 && volume_ && id != playing_music_)
+    if (id >= 0 && volume_ && id != playing_music_ && id != prepared_music_)
     {
         EM_ASM({ Module.kysMusic.request($0, true); }, id);
     }
 }
 
-void Audio::updateMusic()
+void Audio::discardStandby()
 {
-    if (music_paused_ || !volume_ || current_music_index_ < 0 || playing_music_ == current_music_index_) return;
+    if (standby_) MIX_DestroyTrack(standby_);
+    standby_ = nullptr;
+    prepared_music_ = -1;
+}
+
+void Audio::prepareBattleMusic(int id)
+{
+    if (id < 0 || !volume_ || music_paused_ || id == playing_music_ || id == prepared_music_) return;
+    discardStandby();
+    if (bindMusic(id, true)) prepared_music_ = id;
+}
+
+bool Audio::bindMusic(int id, bool prefetch)
+{
     const bool ready = EM_ASM_INT({
-        const bank = Module.kysMusic.take();
+        const bank = $1 ? Module.kysMusic.takePrefetched($0) : Module.kysMusic.take();
         if (!bank) return 0;
         FS.writeFile('/tmp/current.sf3', bank, {canOwn: true});
         return 1;
-    });
-    if (!ready) return;
+    }, id, int(prefetch));
+    if (!ready) return false;
 
-    // SDL_mixer 3.2.6 copies the bank in FLUIDSYNTH_init_audio. The track
-    // retains the audio after MIX_SetTrackAudio, including during loops.
+    // SDL_mixer copies the SF3 on load. Binding initializes FluidSynth and
+    // retains the audio, but the mixer won't advance the song until PlayTrack.
     const double started = emscripten_get_now();
-    auto audio = loadMusic(std::format("{}music/{}.mid", GameUtil::PATH(), current_music_index_));
+    auto audio = loadMusic(std::format("{}music/{}.mid", GameUtil::PATH(), id));
     EM_ASM({ FS.unlink('/tmp/current.sf3'); });
-    if (!audio) return;
+    if (!audio) return false;
     const double loaded = emscripten_get_now();
-    playMusic(audio);
+    if (prefetch) standby_ = MIX_CreateTrack(mixer_);
+    auto* track = prefetch ? standby_ : track_music_;
+    const bool bound = track && MIX_SetTrackAudio(track, audio);
+    if (!bound) LOG("Music {}: bind failed: {}\n", id, SDL_GetError());
     MIX_DestroyAudio(audio);
-    LOG("Music {}: load {:.1f} ms, start {:.1f} ms\n", current_music_index_, loaded - started,
-        emscripten_get_now() - loaded);
-    if (MIX_TrackPlaying(track_music_)) playing_music_ = current_music_index_;
+    LOG("Music {}: {} load {:.1f} ms, bind {:.1f} ms\n", id, prefetch ? "standby" : "foreground",
+        loaded - started, emscripten_get_now() - loaded);
+    if (!bound && prefetch) discardStandby();
+    return bound;
+}
+
+void Audio::updateMusic()
+{
+    if (music_paused_) return;
+    // After a swap the old track occupies the standby slot until its fade ends.
+    if (standby_ && prepared_music_ < 0 && !MIX_TrackPlaying(standby_)) discardStandby();
+    if (!volume_ || current_music_index_ < 0 || playing_music_ == current_music_index_) return;
+    const bool prepared = prepared_music_ == current_music_index_;
+    if (prepared) std::swap(track_music_, standby_);
+    else if (!bindMusic(current_music_index_, false)) return;
+
+    const double started = emscripten_get_now();
+    const bool ok = startMusic();
+    if (prepared)
+    {
+        if (ok)
+        {
+            prepared_music_ = -1;
+        }
+        else
+        {
+            std::swap(track_music_, standby_);
+            discardStandby();
+            EM_ASM({ Module.kysMusic.request($0); }, current_music_index_);
+        }
+    }
+    if (ok) playing_music_ = current_music_index_;
+    LOG("Music {}: {} start {:.1f} ms\n", current_music_index_, prepared ? "prepared" : "foreground",
+        emscripten_get_now() - started);
 }
 #endif
 
@@ -189,6 +243,7 @@ void Audio::pauseMusic()
 {
 #ifdef __EMSCRIPTEN__
     music_paused_ = true;
+    if (standby_ && prepared_music_ < 0) MIX_PauseTrack(standby_);
 #endif
     MIX_PauseTrack(track_music_);
 }
@@ -197,6 +252,7 @@ void Audio::resumeMusic()
 {
 #ifdef __EMSCRIPTEN__
     music_paused_ = false;
+    if (standby_ && prepared_music_ < 0) MIX_ResumeTrack(standby_);
 #endif
     MIX_ResumeTrack(track_music_);
 }
@@ -205,6 +261,7 @@ void Audio::stopMusic()
 {
 #ifdef __EMSCRIPTEN__
     EM_ASM({ Module.kysMusic.request(-1); });
+    discardStandby();
     playing_music_ = current_music_index_ = -1;
 #endif
     MIX_StopTrack(track_music_, 22050);  // ~1 second fade at 22050 Hz (param is sample frames, not ms)
@@ -236,7 +293,12 @@ void Audio::setVolume(int v)
 #ifdef __EMSCRIPTEN__
     if (!volume_)
     {
+        discardStandby();
         EM_ASM({ Module.kysMusic.request(-1); });
+    }
+    else if (standby_ && prepared_music_ < 0)
+    {
+        MIX_SetTrackGain(standby_, volumePercentToGain(volume_));
     }
     else if (wasMuted && current_music_index_ >= 0)
     {
@@ -297,16 +359,9 @@ WAV Audio::loadWav(const std::string& file)
     return MIX_LoadAudio(nullptr, file.c_str(), false);
 }
 
-void Audio::playMusic(MUSIC m)
+bool Audio::startMusic()
 {
-    if (!track_music_)
-    {
-        return;
-    }
-
-    LOG("playMusic: m={}, volume={}, track={}\n", (void*)m, volume_, (void*)track_music_);
     MIX_SetTrackGain(track_music_, volumePercentToGain(volume_));
-    MIX_SetTrackAudio(track_music_, m);
     Prop pro;
     pro.set(MIX_PROP_PLAY_FADE_IN_MILLISECONDS_NUMBER, 500);
     pro.set(MIX_PROP_PLAY_LOOPS_NUMBER, -1);
@@ -315,6 +370,7 @@ void Audio::playMusic(MUSIC m)
     {
         LOG("playMusic: MIX_PlayTrack failed: {}\n", SDL_GetError());
     }
+    return ok;
 }
 
 void Audio::playWav(WAV w, int volume, int track_num)

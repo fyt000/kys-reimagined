@@ -147,5 +147,12 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
         return bank;
     }
 
-    return {request, take};
+    function takePrefetched(id) {
+        if (speculative?.id !== id || !speculative.bank) return null;
+        const bank = speculative.bank;
+        speculative = undefined;
+        return bank;
+    }
+
+    return {request, take, takePrefetched};
 }

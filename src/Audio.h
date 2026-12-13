@@ -26,6 +26,7 @@ public:
 #ifdef __EMSCRIPTEN__
     void updateMusic();
     void prefetchMusic(int id);
+    void prepareBattleMusic(int id);
 #endif
     void playASound(int num, int volume = -1);
     void playESound(int num, int volume = -1);
@@ -51,6 +52,10 @@ private:
 #ifdef __EMSCRIPTEN__
     bool music_paused_ = false;
     int playing_music_ = -1;
+    int prepared_music_ = -1;
+    MIX_Track* standby_{};
+    void discardStandby();
+    bool bindMusic(int id, bool prefetch);
 #else
     std::unordered_map<int, MUSIC> music_;
 #endif
@@ -69,7 +74,7 @@ private:
 
     MUSIC loadMusic(const std::string& file);
     static WAV loadWav(const std::string& file);
-    void playMusic(MUSIC m);
+    bool startMusic();
     void playWav(WAV w, int volume, int track_num = -1);
 };
 

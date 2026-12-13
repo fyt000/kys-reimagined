@@ -452,7 +452,11 @@ private:
         battleMusicId_ = session_.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
             ? map->second.musicId
             : getRandomBattleMusic();
+#ifdef __EMSCRIPTEN__
+        Audio::getInstance()->prefetchMusic(battleMusicId_);
+#else
         audioLoad("戰場音樂", BattleAudio::Music, battleMusicId_);
+#endif
         for (const int id : analysis_.presentationAssets.attackSoundIds)
             audioLoad("攻擊音效", BattleAudio::Attack, id);
         for (const int id : analysis_.presentationAssets.impactSoundIds)
@@ -869,6 +873,11 @@ UiTask<void> BattleOverview::load(UiFlow ui)
         ScenePreloader::advanceForFrame(loads_, retryRequested_);
         if (!loads_.complete()) co_await ui.nextAnimationTick();
     }
+#ifdef __EMSCRIPTEN__
+    // One opportunity while the loading screen is still displayed. A late
+    // download stays asynchronous and is promoted when combat requests it.
+    Audio::getInstance()->prepareBattleMusic(battleMusicId_);
+#endif
     while (!startRequested_ || !ui.ownsInput(*this) || actionRunning())
         co_await ui.nextAnimationTick();
     co_await complete(0);
