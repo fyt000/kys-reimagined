@@ -46,8 +46,7 @@ A refresh removes obsolete previously staged assets from the chosen content dire
 
 ### Choosing a profile
 
-The first full download is about 55 MiB. Cached boots verify the archives locally. Full setup writes about 323 MiB across the staged and development game directories, excluding the checkout and compiler outputs. Headless setup uses only tracked files and works offline. Switching profiles removes obsolete managed files from the stage.
-
+Full setup downloads missing archives and verifies cached copies locally. Headless setup uses only tracked files and works offline. Switching profiles removes obsolete managed files from the stage.
 
 ```powershell
 # Headless CLI / CI / MCP only (no external packages)
@@ -80,9 +79,11 @@ The commands below use the current checkout. Use separate autosave filenames for
 
 For the Windows and WASM guides, install `tools/promo/requirements.txt` and build this checkout’s native CLI. WASM uses the Release CLI when available, then Debug. Android Debug builds use the standard per-user debug certificate if `android/debug.keystore` is absent. Release builds still require the project keystore. Keep it out of Git.
 
-## Optional fighter sources
+## Optional artwork sources
 
-The [fighter-sources-v1 release](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1) preserves lossless body and effect layers for 98 fighters, accepted source sheets, alignment and playback metadata, additional references and individual checksums. Cloning, bootstrap and packaging never fetch it. To edit fighters, run this in an authoring directory outside the checkout.
+For art edits, download the original [fighter](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1), [battle VFX](https://github.com/fyt000/kys-reimagined/releases/tag/battle-vfx-sources-v1), [biome](https://github.com/fyt000/kys-reimagined/releases/tag/biome-sources-v1) or [UI](https://github.com/fyt000/kys-reimagined/releases/tag/ui-sources-v1) artwork from GitHub Releases.
+
+The fighter archive includes lossless body and effect layers for 98 fighters, accepted source sheets, alignment and playback metadata, additional references and individual checksums. To edit fighters, run this in an authoring directory outside the checkout.
 
 ```powershell
 gh release download fighter-sources-v1 --repo fyt000/kys-reimagined --pattern kys-hd-fighter-sources-v1.zip
