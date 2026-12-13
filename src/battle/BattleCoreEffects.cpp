@@ -547,11 +547,9 @@ void reduceEffectCommandImpl(
     BattleEffectCommandReduction* reductionReceipt)
 {
     const auto& context = command.execution;
-    auto reduction = BattleEffectCommandSystem().reduce(
+    auto entry = BattleEffectCommandSystem().reduceSingle(
         state,
         command);
-    assert(reduction.entries.size() == 1);
-    const auto& entry = reduction.entries.front();
     std::visit(Overloaded{
         [&](const BattleSkippedEffectResult&) {},
         [&](const BattleRoutedEffectCommand<ModifyDamageEffectCommand>&) {},
@@ -812,7 +810,7 @@ void reduceEffectCommandImpl(
     }, entry.value);
     if (reductionReceipt)
     {
-        reductionReceipt->entries.push_back(std::move(reduction.entries.front()));
+        reductionReceipt->entries.push_back(std::move(entry));
     }
 }
 
@@ -1530,18 +1528,45 @@ void advanceRuntimeUnits(BattleRuntimeState& state)
 EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCast(
     const BattleRuntimeState& state)
 {
-    std::vector<EffectUnitResourceBeforeCast> result;
-    result.reserve(state.units.size());
+    const auto count = state.units.size();
+    if (count == 0)
+    {
+        return {};
+    }
+    auto owned = std::make_shared<EffectUnitResourceBeforeCast[]>(count);
+    std::size_t index = 0;
     for (const auto& record : state.units.all())
     {
-        result.push_back({
+        owned[index++] = {
+            .unitId = record.id(),
+            .mp = record.core.vitals.mp,
+            .maxMp = record.core.vitals.maxMp,
+        };
+    }
+    std::ranges::sort(
+        owned.get(),
+        owned.get() + count,
+        {},
+        &EffectUnitResourceBeforeCast::unitId);
+    return EffectResourcesBeforeCastSnapshot(std::move(owned), count);
+}
+
+EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCastBorrowed(
+    const BattleRuntimeState& state,
+    std::pmr::vector<EffectUnitResourceBeforeCast>& storage)
+{
+    storage.clear();
+    storage.reserve(state.units.size());
+    for (const auto& record : state.units.all())
+    {
+        storage.push_back({
             .unitId = record.id(),
             .mp = record.core.vitals.mp,
             .maxMp = record.core.vitals.maxMp,
         });
     }
-    std::ranges::sort(result, {}, &EffectUnitResourceBeforeCast::unitId);
-    return EffectResourcesBeforeCastSnapshot(std::move(result));
+    std::ranges::sort(storage, {}, &EffectUnitResourceBeforeCast::unitId);
+    return EffectResourcesBeforeCastSnapshot::borrowed(storage);
 }
 
 BattleEffectEventHeaderInput nextEffectEventHeader(

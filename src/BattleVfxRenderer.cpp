@@ -250,7 +250,8 @@ void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
 
 void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar& lighting,
     std::span<const Pointf> world, std::span<const FPoint> destination,
-    std::span<const FPoint> source, std::span<const int> indices, bool ground, std::uint8_t alpha)
+    std::span<const FPoint> source, std::span<const int> indices, bool ground, std::uint8_t alpha,
+    const std::function<void()>& beforeDraw)
 {
     if (alpha == 0 || world.empty() || !lighting.hasLights()) return;
     Pointf minimum = world.front(), maximum = world.front();
@@ -274,6 +275,7 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
         if (BattleSceneRenderMath::hasLightColor(color)) anyDiffuse = true;
     }
     if (!anyDiffuse) return;
+    if (beforeDraw) beforeDraw();
     drawAdditiveTextureMesh(texture, destination, source, diffuse_, indices, lit_indices_);
 }
 
@@ -518,18 +520,23 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
     if (alpha <= 0.0f || scale <= 0.0f || durationFrames <= 0) return;
     const float t = std::clamp(static_cast<float>(frame) / static_cast<float>(std::max(1, durationFrames - 1)), 0.0f, 1.0f);
 
-    std::vector<SDL_Vertex> vertices;
-    std::vector<int> indices;
-    vertices.reserve(32);
-    indices.reserve(48);
+    std::array<SDL_Vertex, 32> vertices{};
+    std::array<int, 48> indices{};
+    std::size_t vertexCount = 0;
+    std::size_t indexCount = 0;
 
     auto pushQuad = [&](float x0, float y0, float x1, float y1, SDL_FColor c0, SDL_FColor c1) {
-        const int base = static_cast<int>(vertices.size());
-        vertices.push_back({{x0, y0}, c0, {}});
-        vertices.push_back({{x1, y0}, c0, {}});
-        vertices.push_back({{x1, y1}, c1, {}});
-        vertices.push_back({{x0, y1}, c1, {}});
-        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        const int base = static_cast<int>(vertexCount);
+        vertices[vertexCount++] = {{x0, y0}, c0, {}};
+        vertices[vertexCount++] = {{x1, y0}, c0, {}};
+        vertices[vertexCount++] = {{x1, y1}, c1, {}};
+        vertices[vertexCount++] = {{x0, y1}, c1, {}};
+        indices[indexCount++] = base;
+        indices[indexCount++] = base + 1;
+        indices[indexCount++] = base + 2;
+        indices[indexCount++] = base;
+        indices[indexCount++] = base + 2;
+        indices[indexCount++] = base + 3;
     };
 
     // Let the authored swirl carry the motion. Two offset crosses stay legible
@@ -572,9 +579,10 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
         pushQuad(cx - thick * 0.5f, cy - arm, cx + thick * 0.5f, cy + arm, core, core);
     }
 
-    if (!indices.empty())
+    if (indexCount > 0)
     {
-        Engine::getInstance()->renderColoredMesh(vertices, indices);
+        Engine::getInstance()->renderColoredMesh(
+            std::span(vertices).first(vertexCount), std::span(indices).first(indexCount));
     }
 }
 

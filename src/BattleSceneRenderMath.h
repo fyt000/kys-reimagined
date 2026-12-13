@@ -22,7 +22,7 @@
 namespace BattleSceneRenderMath
 {
 inline constexpr int ClassicActorLightCellSize = 16;
-inline constexpr int PaperActorLightCellSize = 8;
+inline constexpr int PaperActorLightCellSize = 16;
 
 // Use the same frame-local bounds for billboard grounding and shadow projection.
 // Kit props have a Classic pivot offset and a faint painted oval below the solid base.

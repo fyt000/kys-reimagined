@@ -362,6 +362,11 @@ public:
         BattleRuntimeState& state,
         const EffectCommand& command) const;
 
+    BattleEffectReductionEntry reduceSingle(
+        BattleRuntimeState& state,
+        const EffectCommand& command,
+        std::size_t inputOrder = 0) const;
+
     static int queryAttribute(
         const BattleRuntimeState& state,
         const BattleAttributeQuery& query);

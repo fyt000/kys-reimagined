@@ -81,15 +81,16 @@ SpriteAtlas::~SpriteAtlas()
     clear();
 }
 
-bool SpriteAtlas::canPack(int w, int h) const
+bool SpriteAtlas::canPack(int w, int h, int pageSizeOverride) const
 {
+    const int pageSize = pageSizeOverride > 0 ? pageSizeOverride : preferred_page_size_;
     return w > 0 && h > 0 && w <= max_sprite_size_ && h <= max_sprite_size_
-        && w + Padding * 2 <= preferred_page_size_ && h + Padding * 2 <= preferred_page_size_;
+        && w + Padding * 2 <= pageSize && h + Padding * 2 <= pageSize;
 }
 
-int SpriteAtlas::effectivePageSize(SDL_Renderer* renderer) const
+int SpriteAtlas::effectivePageSize(SDL_Renderer* renderer, int pageSizeOverride) const
 {
-    int limit = preferred_page_size_;
+    int limit = pageSizeOverride > 0 ? pageSizeOverride : preferred_page_size_;
     if (auto props = SDL_GetRendererProperties(renderer))
     {
         const int maxSize = static_cast<int>(SDL_GetNumberProperty(props, SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0));
@@ -98,9 +99,10 @@ int SpriteAtlas::effectivePageSize(SDL_Renderer* renderer) const
     return limit;
 }
 
-SpriteAtlas::Page* SpriteAtlas::createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, SDL_ScaleMode scaleMode)
+SpriteAtlas::Page* SpriteAtlas::createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask,
+    SDL_ScaleMode scaleMode, std::uint8_t groupTag, int pageSizeOverride)
 {
-    const int size = effectivePageSize(renderer);
+    const int size = effectivePageSize(renderer, pageSizeOverride);
     if (size <= 0) return nullptr;
 
     SDL_Texture* texture{};
@@ -132,23 +134,24 @@ SpriteAtlas::Page* SpriteAtlas::createPage(SDL_Renderer* renderer, std::vector<P
 
     const char* rendererName = SDL_GetRendererName(renderer);
     const bool tightPackBandUpload = rendererName && std::string_view(rendererName) == "opengles2";
-    pages.push_back(Page{texture, size, size, indexedMask ? 1 : 4, 0, {}, -1, 0, 0, {}, {}, {}, tightPackBandUpload, false, scaleMode});
+    pages.push_back(Page{texture, size, size, indexedMask ? 1 : 4, 0, {}, -1, 0, 0, {}, {}, {}, tightPackBandUpload, false, scaleMode, groupTag});
     return &pages.back();
 }
 
 SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<Page>& pages,
-    bool indexedMask, int w, int h, SDL_ScaleMode scaleMode)
+    bool indexedMask, int w, int h, SDL_ScaleMode scaleMode, std::uint8_t groupTag, int pageSizeOverride)
 {
     const int allocW = w + Padding * 2;
     const int allocH = h + Padding * 2;
-    const int pageLimit = effectivePageSize(renderer);
+    const int pageLimit = effectivePageSize(renderer, pageSizeOverride);
     if (pageLimit <= 0 || allocW > pageLimit || allocH > pageLimit)
     {
         return {};
     }
     for (auto it = pages.rbegin(); it != pages.rend(); ++it)
     {
-        if (it->uploadedRows || it->scaleMode != scaleMode) continue;
+        if (it->uploadedRows || it->scaleMode != scaleMode || it->groupTag != groupTag
+            || it->width != pageLimit || it->height != pageLimit) continue;
         // Never interleave an unbatched upload into a page with an unflushed band from a paused batch.
         if (batch_depth_ == 0 && it->dirty) continue;
         int shelfIndex = -1;
@@ -158,7 +161,7 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
             return {&*it, shelfIndex, cell, {cell.x + Padding, cell.y + Padding, w, h}};
         }
     }
-    if (auto* page = createPage(renderer, pages, indexedMask, scaleMode))
+    if (auto* page = createPage(renderer, pages, indexedMask, scaleMode, groupTag, pageSizeOverride))
     {
         int shelfIndex = -1;
         SDL_Rect cell{};
@@ -477,12 +480,14 @@ void SpriteAtlas::releaseStagingMemory()
 
 SpriteAtlasRegion SpriteAtlas::packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface,
     std::function<void(const SpriteAtlasRegion&)> onUploaded,
-    std::function<void()> onDiscarded, bool optional, SDL_ScaleMode scaleMode)
+    std::function<void()> onDiscarded, bool optional, SDL_ScaleMode scaleMode,
+    std::uint8_t groupTag, int pageSizeOverride)
 {
     if (!renderer || rgbaSurface.format != SDL_PIXELFORMAT_RGBA32 || SDL_MUSTLOCK(&rgbaSurface)) return {};
-    if (!canPack(rgbaSurface.w, rgbaSurface.h)) return {};
+    if (!canPack(rgbaSurface.w, rgbaSurface.h, pageSizeOverride)) return {};
 
-    const auto slot = allocateSlot(renderer, color_pages_, false, rgbaSurface.w, rgbaSurface.h, scaleMode);
+    const auto slot = allocateSlot(renderer, color_pages_, false, rgbaSurface.w, rgbaSurface.h,
+        scaleMode, groupTag, pageSizeOverride);
     if (!slot.page) return {};
     const SpriteAtlasRegion region{slot.page->texture, slot.rect, true};
     if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, region,

@@ -631,8 +631,46 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
+namespace
+{
+std::optional<int> findMissingFilteredSprite(
+    const std::vector<TextureWarpper*>& group, const std::optional<std::set<int>>& spriteFilter)
+{
+    if (!spriteFilter) return std::nullopt;
+    for (const int id : *spriteFilter)
+    {
+        if (id < 0 || static_cast<std::size_t>(id) >= group.size())
+        {
+            return id;
+        }
+        const auto* tex = group[static_cast<std::size_t>(id)];
+        if (!tex || !tex->hasImage)
+        {
+            return id;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<TextureWarpper*> filterGroupTextures(
+    const std::vector<TextureWarpper*>& group, const std::optional<std::set<int>>& spriteFilter)
+{
+    if (!spriteFilter) return group;
+    std::vector<TextureWarpper*> filtered;
+    filtered.reserve(spriteFilter->size());
+    for (const int id : *spriteFilter)
+    {
+        if (id >= 0 && static_cast<std::size_t>(id) < group.size())
+        {
+            filtered.push_back(group[static_cast<std::size_t>(id)]);
+        }
+    }
+    return filtered;
+}
+}
+
 void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy,
-    std::set<int> whiteMasks)
+    std::set<int> whiteMasks, std::optional<std::set<int>> spriteFilter)
 {
     attachAtlasUploadHooks(*this);
     std::optional<TextureLoadBatch> batch;
@@ -640,20 +678,23 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
     bool forcePrepareInvalidateInit = false;
     if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group))
     {
-        if (policy != LoadPolicy::Required || groupPassesSchemaValidation(group, *cached))
+        if (policy != LoadPolicy::Required
+            || (groupPassesSchemaValidation(group, *cached)
+                && !findMissingFilteredSprite(cached->group_, spriteFilter).has_value()))
         {
-            batch.emplace(cached->group_, whiteMasks);
+            batch.emplace(filterGroupTextures(cached->group_, spriteFilter), whiteMasks);
         }
         else
         {
-            // A previously cached Required group failed validation (e.g. stale ZIP schema);
+            // A previously cached Required group failed validation or lacked an explicitly requested sprite;
             // force a fresh archive reopen/refetch if the user cancels and later re-enters.
             needsReconcileInit = true;
             forcePrepareInvalidateInit = true;
         }
     }
     const auto progress = batch ? batch->progress() : LoadProgress{};
-    add(label, [group, policy, whiteMasks = std::move(whiteMasks), batch = std::move(batch), needsReconcile = needsReconcileInit,
+    add(label, [group, policy, whiteMasks = std::move(whiteMasks), spriteFilter = std::move(spriteFilter),
+        batch = std::move(batch), needsReconcile = needsReconcileInit,
         forcePrepareInvalidate = forcePrepareInvalidateInit](bool retry) mutable {
         auto* textures = TextureManager::getInstance();
         if (retry && policy != LoadPolicy::Optional)
@@ -680,9 +721,16 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                         ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
                         : LoadProgress{1, 1};
                 }
+                if (policy == LoadPolicy::Required)
+                {
+                    if (const auto missingId = findMissingFilteredSprite(texGroup->group_, spriteFilter))
+                    {
+                        return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}#{}", group, *missingId)};
+                    }
+                }
                 // Rebuild pending work from the refreshed group while retaining already-uploaded GPU textures,
                 // and commit the reconciled baseline progress before starting the next decode.
-                batch.emplace(texGroup->group_, whiteMasks);
+                batch.emplace(filterGroupTextures(texGroup->group_, spriteFilter), whiteMasks);
                 needsReconcile = false;
                 auto reconciled = batch->progress();
                 reconciled.resetProgress = true;
@@ -695,7 +743,14 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                     ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
                     : LoadProgress{1, 1};
             }
-            batch.emplace(texGroup->group_, whiteMasks);
+            if (policy == LoadPolicy::Required)
+            {
+                if (const auto missingId = findMissingFilteredSprite(texGroup->group_, spriteFilter))
+                {
+                    return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}#{}", group, *missingId)};
+                }
+            }
+            batch.emplace(filterGroupTextures(texGroup->group_, spriteFilter), whiteMasks);
             return batch->progress();
         }
         return batch->advance(retry, policy);

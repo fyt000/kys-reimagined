@@ -68,6 +68,8 @@ void BattleFogOfWar::reset(int cells, float cellSize, std::vector<std::uint8_t> 
     sight_allies_.clear();
     sight_radius_ = 0;
     lights_.clear();
+    has_ground_lights_ = false;
+    has_actor_lights_ = false;
     light_bucket_width_ = 1 + static_cast<int>(extent() / LightBucketSize);
     light_buckets_.clear();
     light_buckets_.resize(light_bucket_width_ * light_bucket_width_);
@@ -194,7 +196,26 @@ void BattleFogOfWar::setLights(std::span<const BattleFogLight> lights)
 {
     lights_.clear();
     lights_.reserve(lights.size());
+    has_ground_lights_ = false;
+    has_actor_lights_ = false;
     for (auto& bucket : light_buckets_) bucket.clear();
+    auto expandEnvelope = [](bool& has, Pointf& envMin, Pointf& envMax, Pointf pos, float radius) {
+        const Pointf lo{pos.x - radius, pos.y - radius, pos.z - radius};
+        const Pointf hi{pos.x + radius, pos.y + radius, pos.z + radius};
+        if (!has)
+        {
+            has = true;
+            envMin = lo;
+            envMax = hi;
+            return;
+        }
+        envMin.x = std::min(envMin.x, lo.x);
+        envMin.y = std::min(envMin.y, lo.y);
+        envMin.z = std::min(envMin.z, lo.z);
+        envMax.x = std::max(envMax.x, hi.x);
+        envMax.y = std::max(envMax.y, hi.y);
+        envMax.z = std::max(envMax.z, hi.z);
+    };
     for (const auto& light : lights)
     {
         assert(light.radius > 0 && light.strength >= 0 && light.actorStrength >= 0);
@@ -203,6 +224,8 @@ void BattleFogOfWar::setLights(std::span<const BattleFogLight> lights)
         lights_.push_back({light, light.radius * light.radius, 1.0f / light.radius,
             static_cast<int>(std::round(light.position.x / cellSize_)),
             static_cast<int>(std::round(light.position.y / cellSize_))});
+        if (light.strength > 0) expandEnvelope(has_ground_lights_, ground_light_min_, ground_light_max_, light.position, light.radius);
+        if (light.actorStrength > 0) expandEnvelope(has_actor_lights_, actor_light_min_, actor_light_max_, light.position, light.radius);
         // Axis-aligned bounds are only a broad-phase filter; sampling still checks exact distance and wall occlusion.
         const int x0 = lightBucketCoordinate(light.position.x - light.radius);
         const int x1 = lightBucketCoordinate(light.position.x + light.radius);
@@ -257,6 +280,16 @@ Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevea
 
 bool BattleFogOfWar::hasLightInBounds(Pointf minimum, Pointf maximum, bool ground) const
 {
+    const bool hasAny = ground ? has_ground_lights_ : has_actor_lights_;
+    if (!hasAny) return false;
+    const auto& envMin = ground ? ground_light_min_ : actor_light_min_;
+    const auto& envMax = ground ? ground_light_max_ : actor_light_max_;
+    if (maximum.x < envMin.x || minimum.x > envMax.x
+        || maximum.y < envMin.y || minimum.y > envMax.y
+        || maximum.z < envMin.z || minimum.z > envMax.z)
+    {
+        return false;
+    }
     return std::ranges::any_of(lights_, [&](const PreparedLight& prepared) {
         const auto& light = prepared.light;
         if ((ground ? light.strength : light.actorStrength) == 0) return false;
@@ -269,7 +302,16 @@ bool BattleFogOfWar::hasLightInBounds(Pointf minimum, Pointf maximum, bool groun
 
 BattleSurfaceLight BattleFogOfWar::surfaceLight(Pointf position, bool ground) const
 {
-    if (lights_.empty()) return {};
+    const bool hasAny = ground ? has_ground_lights_ : has_actor_lights_;
+    if (!hasAny) return {};
+    const auto& envMin = ground ? ground_light_min_ : actor_light_min_;
+    const auto& envMax = ground ? ground_light_max_ : actor_light_max_;
+    if (position.x < envMin.x || position.x > envMax.x
+        || position.y < envMin.y || position.y > envMax.y
+        || position.z < envMin.z || position.z > envMax.z)
+    {
+        return {};
+    }
     const auto& bucket = light_buckets_[lightBucketCoordinate(position.y) * light_bucket_width_
         + lightBucketCoordinate(position.x)];
     if (bucket.empty()) return {};

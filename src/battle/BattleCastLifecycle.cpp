@@ -544,7 +544,7 @@ BattleCastLifecycleSnapshot BattleCastLifecycle::snapshot() const
             record.continuationWindowOpen,
         });
     }
-    result.retiredCasts = retiredCasts_;
+    result.retiredCasts.assign(retiredCasts_.begin(), retiredCasts_.end());
     std::ranges::sort(
         result.retiredCasts,
         {},

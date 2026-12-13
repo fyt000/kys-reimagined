@@ -903,7 +903,8 @@ void BattleAtmosphere::buildCastShadows(
     std::vector<BattleCastShadow>& outShadows,
     std::span<const std::int16_t> buildingHeights,
     int heightPixelScale,
-    BattleShadowLayout layout)
+    BattleShadowLayout layout,
+    CastShadowScratch* scratch)
 {
     outShadows.clear();
     auto inBounds = [](int x, int y) { return x >= 0 && x < kGrid && y >= 0 && y < kGrid; };
@@ -923,13 +924,7 @@ void BattleAtmosphere::buildCastShadows(
         return ref.pack != BiomeKitPack::MountainCave
             && classifyShadowCaster(ref) == ShadowCasterKind::TallWall;
     };
-    struct BlockerRect
-    {
-        float x0{};
-        float y0{};
-        float x1{};
-        float y1{};
-    };
+    using BlockerRect = CastShadowScratch::BlockerRect;
     auto wallFootprint = [&](int x, int y, bool tall) {
         const bool cave = isCaveRockAt(x, y);
         const bool cross = layout == BattleShadowLayout::ClassicIsometric && !cave;
@@ -945,8 +940,10 @@ void BattleAtmosphere::buildCastShadows(
     // Exact Minkowski slab test: returns the maximum uniform fraction s in [0..1] such that sweeping
     // axis-aligned segment [segX0..segX1] x [segY0..segY1] by t * (dx, dy) for t in [0..s] stays strictly
     // outside the open interior of every tall blocker rectangle in the reachable neighborhood.
-    std::vector<BlockerRect> nearbyBlockers;
-    nearbyBlockers.reserve(24);
+    CastShadowScratch localScratch;
+    auto& activeScratch = scratch ? *scratch : localScratch;
+    auto& nearbyBlockers = activeScratch.nearbyBlockers;
+    if (nearbyBlockers.capacity() < 24) nearbyBlockers.reserve(24);
     auto collectNearbyBlockers = [&](int originX, int originY, SDL_FPoint ray) {
         nearbyBlockers.clear();
         // A cell footprint can reach one tile past its origin (Paper walls).
@@ -1024,9 +1021,8 @@ void BattleAtmosphere::buildCastShadows(
     // Parameterize a shoulder by its transverse coordinate u and distance t along the ray.
     // Inside a blocker's normal slab, first contact is either its near face (constant t)
     // or its side face (linear in u). Split at the projected intersections of these faces.
-    struct ShoulderSlab { double enter, exit, lo, hi; };
-    std::vector<ShoulderSlab> shoulderSlabs;
-    std::vector<double> cuts;
+    auto& shoulderSlabs = activeScratch.shoulderSlabs;
+    auto& cuts = activeScratch.cuts;
     auto emitShoulder = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint ray, float elevation, std::uint8_t alpha) {
         const bool vertical = a.x == b.x;
         const double face = vertical ? a.x : a.y;
@@ -1048,7 +1044,9 @@ void BattleAtmosphere::buildCastShadows(
                 shoulderSlabs.push_back({ enter, exit, sideLo, sideHi });
         }
 
-        cuts = { lo, hi };
+        cuts.clear();
+        cuts.push_back(lo);
+        cuts.push_back(hi);
         for (const auto& slab : shoulderSlabs)
         {
             // Include crossings between different blockers where their nearest faces exchange order.
@@ -1997,12 +1995,15 @@ void BattleAtmosphere::buildCaveDetails(const BiomeKitScenePlan& plan, BattleSha
 
 void BattleAtmosphere::buildStageLights(std::span<const BattleCastShadow> casters,
     const BattleAtmosphereProfile& profile, double timeSeconds,
-    std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts)
+    std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts,
+    std::optional<float> precomputedSunlight)
 {
     pools.clear();
     shafts.clear();
     const auto propOffset = profile.sun.gridShadow(kPropShadowHeight);
-    const auto daylight = evaluateDynamicState(profile, timeSeconds).sunlightFactor;
+    const float daylight = precomputedSunlight
+        ? *precomputedSunlight
+        : evaluateDynamicState(profile, timeSeconds).sunlightFactor;
     for (const auto& s : casters)
     {
         if (s.light == StageLight::None) continue;
@@ -2105,23 +2106,46 @@ BattleAmbientLayer BattleAtmosphere::ambientLayer(const BattleAtmosphereProfile&
 
 SDL_FColor BattleAmbientLayer::sample(std::span<const std::uint8_t> rgba, Pointf world, float opacity) const
 {
-    if (rgba.empty() || opacity <= 0) return {1, 1, 1, 1};
+    if (rgba.empty() || opacity <= 0.0f) return {1.0f, 1.0f, 1.0f, 1.0f};
     constexpr int size = BattleAtmosphere::kAmbientTextureSize;
+    constexpr int mask = size - 1;
+    constexpr float scaleX = float(size) / width;
+    constexpr float scaleY = float(size) / height;
     // Match the texel centers of the linearly filtered Classic texture.
-    auto texel = [&](float coord) {
-        return repeat ? coord : std::clamp(coord, 0.f, float(size - 1));
+    float x = (world.x - scroll.x) * scaleX - 0.5f;
+    float y = (world.y * 0.5f - scroll.y) * scaleY - 0.5f;
+    if (!repeat)
+    {
+        x = std::clamp(x, 0.0f, float(mask));
+        y = std::clamp(y, 0.0f, float(mask));
+    }
+    const int ix = int(std::floor(x));
+    const int iy = int(std::floor(y));
+    const float fx = x - float(ix);
+    const float fy = y - float(iy);
+    const int u0 = ix & mask;
+    const int u1 = (ix + 1) & mask;
+    const int v0 = (iy & mask) * size;
+    const int v1 = ((iy + 1) & mask) * size;
+    const std::uint8_t* p00 = rgba.data() + (v0 + u0) * 4;
+    const std::uint8_t* p10 = rgba.data() + (v0 + u1) * 4;
+    const std::uint8_t* p01 = rgba.data() + (v1 + u0) * 4;
+    const std::uint8_t* p11 = rgba.data() + (v1 + u1) * 4;
+    const float w00 = (1.0f - fx) * (1.0f - fy);
+    const float w10 = fx * (1.0f - fy);
+    const float w01 = (1.0f - fx) * fy;
+    const float w11 = fx * fy;
+    const float oneMinusOp = 1.0f - opacity;
+    const float opScale = opacity * (1.0f / 255.0f);
+    const float r = w00 * p00[0] + w10 * p10[0] + w01 * p01[0] + w11 * p11[0];
+    const float g = w00 * p00[1] + w10 * p10[1] + w01 * p01[1] + w11 * p11[1];
+    const float b = w00 * p00[2] + w10 * p10[2] + w01 * p01[2] + w11 * p11[2];
+    return {
+        oneMinusOp + (tint.r * opScale) * r,
+        oneMinusOp + (tint.g * opScale) * g,
+        oneMinusOp + (tint.b * opScale) * b,
+        1.0f,
     };
-    const float x = texel((world.x - scroll.x) * (size / width) - 0.5f);
-    const float y = texel((world.y * 0.5f - scroll.y) * (size / height) - 0.5f);
-    const int ix = int(std::floor(x)), iy = int(std::floor(y));
-    auto offset = [](int u, int v) { return ((v & (size - 1)) * size + (u & (size - 1))) * 4; };
-    const int a = offset(ix, iy), b = offset(ix + 1, iy), c = offset(ix, iy + 1), d = offset(ix + 1, iy + 1);
-    auto channel = [&](int k, float light) {
-        const float top = std::lerp(float(rgba[a + k]), float(rgba[b + k]), x - ix);
-        const float bottom = std::lerp(float(rgba[c + k]), float(rgba[d + k]), x - ix);
-        return std::lerp(1.0f, light * std::lerp(top, bottom, y - iy) / 255.0f, opacity);
-    };
-    return {channel(0, tint.r), channel(1, tint.g), channel(2, tint.b), 1};
 }
 
 void BattleAtmosphere::appendAmbientGeometry(

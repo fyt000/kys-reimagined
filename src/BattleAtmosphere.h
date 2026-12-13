@@ -541,6 +541,15 @@ public:
     static Color springReflection(Color base, Pointf world, std::span<const Point> pools, double timeSeconds);
     static BattleAmbientLayer ambientLayer(const BattleAtmosphereProfile& profile, double timeSeconds, float cover);
 
+    struct CastShadowScratch
+    {
+        struct BlockerRect { float x0{}, y0{}, x1{}, y1{}; };
+        struct ShoulderSlab { double enter, exit, lo, hi; };
+        std::vector<BlockerRect> nearbyBlockers;
+        std::vector<ShoulderSlab> shoulderSlabs;
+        std::vector<double> cuts;
+    };
+
     // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
     static void buildCastShadows(
         const BiomeKitScenePlan& plan,
@@ -551,7 +560,8 @@ public:
         std::vector<BattleCastShadow>& outShadows,
         std::span<const std::int16_t> buildingHeights = {},
         int heightPixelScale = 0,
-        BattleShadowLayout layout = BattleShadowLayout::ClassicIsometric);
+        BattleShadowLayout layout = BattleShadowLayout::ClassicIsometric,
+        CastShadowScratch* scratch = nullptr);
 
     // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
     // When maskMode is true, emits pure black coverage alpha for non-stacking offscreen shadow-buffer compositing.
@@ -622,7 +632,8 @@ public:
         const BattleAtmosphereProfile& profile, double timeSeconds, Pointf viewRight, std::vector<BattleGroundQuad>& details);
 
     static void buildStageLights(std::span<const BattleCastShadow> casters, const BattleAtmosphereProfile& profile,
-        double timeSeconds, std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);
+        double timeSeconds, std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts,
+        std::optional<float> precomputedSunlight = std::nullopt);
 
     static void appendClassicGroundQuads(
         std::span<const BattleGroundQuad> quads,
@@ -654,6 +665,13 @@ public:
         }
         const float clipDepth = nearPlane + 1e-3f;
         const int baseSubdiv = std::clamp(subdivisions, 1, 8);
+        if (!quads.empty())
+        {
+            const std::size_t estVerts = static_cast<std::size_t>(baseSubdiv + 1) * (baseSubdiv + 1);
+            const std::size_t estIndices = static_cast<std::size_t>(baseSubdiv) * baseSubdiv * 6;
+            vertices.reserve(vertices.size() + quads.size() * estVerts);
+            indices.reserve(indices.size() + quads.size() * estIndices);
+        }
         for (const auto& q : quads)
         {
             std::array<Pointf, 4> corners{};
@@ -717,17 +735,47 @@ public:
             std::array<PaperClipVertex, 81> grid;
             std::array<SDL_FPoint, 81> projected;
             const int stride = gridN + 1;
+            const bool allInFront = minDepth >= clipDepth;
             for (int row = 0; row <= gridN; ++row)
                 for (int col = 0; col <= gridN; ++col)
                 {
                     const int i = row * stride + col;
                     grid[i] = evalGridPoint(col, row);
-                    if (grid[i].depth >= clipDepth)
+                    if (allInFront || grid[i].depth >= clipDepth)
                     {
                         const auto p = projectPoint(grid[i].world);
                         projected[i] = {p.x, p.y};
                     }
                 }
+            if (allInFront)
+            {
+                // Share grid vertices across adjacent sub-cells instead of emitting 4 duplicate vertices per cell.
+                const int gridBase = static_cast<int>(vertices.size());
+                const int vertCount = stride * stride;
+                for (int i = 0; i < vertCount; ++i)
+                {
+                    auto color = q.color;
+                    color.a *= grid[i].alphaScale;
+                    vertices.push_back({ projected[i], color, { grid[i].u, grid[i].v } });
+                }
+                for (int row = 0; row < gridN; ++row)
+                {
+                    for (int col = 0; col < gridN; ++col)
+                    {
+                        const int a = gridBase + row * stride + col;
+                        const int b = a + 1;
+                        const int c = b + stride;
+                        const int d = a + stride;
+                        indices.push_back(a);
+                        indices.push_back(b);
+                        indices.push_back(c);
+                        indices.push_back(a);
+                        indices.push_back(c);
+                        indices.push_back(d);
+                    }
+                }
+                continue;
+            }
             std::array<SDL_FPoint, 6> screen{};
             for (int row = 0; row < gridN; ++row)
             {

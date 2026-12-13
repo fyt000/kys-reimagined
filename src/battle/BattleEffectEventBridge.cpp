@@ -172,13 +172,11 @@ void BattleEffectDispatchPrediction::reduceRuleCommands(std::span<const EffectCo
         bool startsDamageContinuation = false;
         for (std::size_t index = actionBegin; index < actionEnd; ++index)
         {
-            auto reduced = BattleEffectCommandSystem().reduce(
+            const auto reduced = BattleEffectCommandSystem().reduceSingle(
                 *runtime_,
                 commands[index]);
-            assert(reduced.entries.size() == 1);
             startsDamageContinuation = startsDamageContinuation
-                || livenessReductionStartsDamageContinuation(
-                    reduced.entries.front().value);
+                || livenessReductionStartsDamageContinuation(reduced.value);
         }
         if (startsDamageContinuation) return;
         actionBegin = actionEnd;

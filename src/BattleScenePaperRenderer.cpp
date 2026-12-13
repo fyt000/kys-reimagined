@@ -29,9 +29,9 @@ constexpr float PAPER_CAMERA_MAX_HEIGHT = 520.0f;
 constexpr float PAPER_AUTO_CENTER_DEAD_ZONE = 18.0f;
 constexpr float PAPER_AUTO_CENTER_MAX_STEP = 16.0f;
 constexpr float PAPER_GROUND_MESH_CENTER_RATIO = 0.64f;
-constexpr int PAPER_GROUND_MESH_TARGET_DIVISIONS = 112;
-constexpr int PAPER_GROUND_MESH_EXTENSION_DIVISIONS_PER_SIDE = 8;
-constexpr int PAPER_GROUND_MESH_ORIGINAL_EDGE_DIVISIONS_PER_SIDE = 12;
+constexpr int PAPER_GROUND_MESH_TARGET_DIVISIONS = 72;
+constexpr int PAPER_GROUND_MESH_EXTENSION_DIVISIONS_PER_SIDE = 6;
+constexpr int PAPER_GROUND_MESH_ORIGINAL_EDGE_DIVISIONS_PER_SIDE = 8;
 constexpr float PAPER_GROUND_EDGE_FADE_TILE_COUNT = 16.0f;
 constexpr float PAPER_GROUND_HORIZON_FADE_START_RATIO = 0.72f;
 constexpr float PAPER_GROUND_HORIZON_FADE_END_RATIO = 1.35f;
@@ -259,6 +259,9 @@ void BattleScenePaperRenderer::invalidateGroundCache()
     paper_fog_alpha_.clear();
     paper_fog_stride_ = 0;
     wall_projection_.reset();
+    static_sort_forward_.reset();
+    static_ambient_generation_ = 0;
+    paper_static_lit_colors_.clear();
     paper_ground_projection_.reset();
     paper_ground_layer_ready_ = false;
 }
@@ -685,6 +688,7 @@ void BattleScenePaperRenderer::renderPaperGroundMesh(const Camera& camera, Textu
     auto& vertices = paper_mesh_batch_.vertices;
     vertices.clear();
     grid.receivers.clear();
+    ++paper_ground_receivers_generation_;
     projectVisibleGroundTiles(camera, grid.positions, grid.stride, paper_mesh_destination_, grid.indices,
         [&](int index, float depth) {
             const float fade = smoothStep(grid.horizonFadeStart, grid.horizonFadeEnd, depth);
@@ -902,9 +906,9 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
         }
         if (anyEmitted && needsSurfaceLight)
         {
-            flushPaperMeshBatch();
             lightingRenderer.drawSurface(texture, *lighting, paper_plane_world_,
-                paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a);
+                paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a,
+                [this] { flushPaperMeshBatch(); });
         }
         return anyEmitted;
     }
@@ -915,17 +919,27 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
     {
         if (columns == 1 && rows == 1)
         {
-            batch.vertices.push_back({cornerProj[0], fcolor, {source[0].x * invTexW, source[0].y * invTexH}});
-            batch.vertices.push_back({cornerProj[1], fcolor, {source[1].x * invTexW, source[1].y * invTexH}});
-            batch.vertices.push_back({cornerProj[2], fcolor, {source[2].x * invTexW, source[2].y * invTexH}});
-            batch.vertices.push_back({cornerProj[3], fcolor, {source[3].x * invTexW, source[3].y * invTexH}});
-            batch.indices.insert(batch.indices.end(), {
-                baseVertex, baseVertex + 1, baseVertex + 2,
-                baseVertex + 2, baseVertex + 3, baseVertex,
-            });
+            batch.vertices.resize(static_cast<std::size_t>(baseVertex) + 4);
+            auto* vDst = batch.vertices.data() + baseVertex;
+            vDst[0] = {cornerProj[0], fcolor, {source[0].x * invTexW, source[0].y * invTexH}};
+            vDst[1] = {cornerProj[1], fcolor, {source[1].x * invTexW, source[1].y * invTexH}};
+            vDst[2] = {cornerProj[2], fcolor, {source[2].x * invTexW, source[2].y * invTexH}};
+            vDst[3] = {cornerProj[3], fcolor, {source[3].x * invTexW, source[3].y * invTexH}};
+            const auto baseIdx = batch.indices.size();
+            batch.indices.resize(baseIdx + 6);
+            auto* iDst = batch.indices.data() + baseIdx;
+            iDst[0] = baseVertex;
+            iDst[1] = baseVertex + 1;
+            iDst[2] = baseVertex + 2;
+            iDst[3] = baseVertex + 2;
+            iDst[4] = baseVertex + 3;
+            iDst[5] = baseVertex;
             return true;
         }
 
+        const std::size_t vertCount = static_cast<std::size_t>(columns + 1) * static_cast<std::size_t>(rows + 1);
+        batch.vertices.resize(static_cast<std::size_t>(baseVertex) + vertCount);
+        auto* vDst = batch.vertices.data() + baseVertex;
         const float invCols = 1.0f / columns;
         const float invRows = 1.0f / rows;
         for (int row = 0; row <= rows; ++row)
@@ -946,27 +960,129 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
             for (int column = 0; column <= columns; ++column)
             {
                 const auto projected = camera.project(bend(rowLeft + rowStep * static_cast<float>(column), column * invCols, v));
-                batch.vertices.push_back({
+                *vDst++ = {
                     {projected.x, projected.y},
                     fcolor,
                     {(srcLeft.x + srcStep.x * column) * invTexW, (srcLeft.y + srcStep.y * column) * invTexH},
-                });
+                };
             }
         }
+        const std::size_t baseIdx = batch.indices.size();
+        batch.indices.resize(baseIdx + static_cast<std::size_t>(rows) * static_cast<std::size_t>(columns) * 6);
+        auto* iDst = batch.indices.data() + baseIdx;
         const int stride = columns + 1;
         for (int row = 0; row < rows; ++row)
         {
+            const int rowBase = baseVertex + row * stride;
             for (int column = 0; column < columns; ++column)
             {
-                const int topLeft = baseVertex + row * stride + column;
+                const int topLeft = rowBase + column;
                 const int topRight = topLeft + 1;
                 const int bottomLeft = topLeft + stride;
                 const int bottomRight = bottomLeft + 1;
-                batch.indices.insert(batch.indices.end(), {
-                    topLeft, topRight, bottomRight,
-                    bottomRight, bottomLeft, topLeft,
-                });
+                *iDst++ = topLeft;
+                *iDst++ = topRight;
+                *iDst++ = bottomRight;
+                *iDst++ = bottomRight;
+                *iDst++ = bottomLeft;
+                *iDst++ = topLeft;
             }
+        }
+        return true;
+    }
+
+    if (needsSurfaceLight && !capturePlaneForOverlay)
+    {
+        // Fold diffuse surface lighting directly into the base vertex color whenever no channel
+        // exceeds 255: T*(base+diff)*a + D*(1-a) == (T*base*a + D*(1-a)) + T*diff*a is exact
+        // even for partially transparent texels, avoiding a batch flush and additive pass.
+        const std::size_t vertexCount = static_cast<std::size_t>(columns + 1) * static_cast<std::size_t>(rows + 1);
+        batch.vertices.resize(static_cast<std::size_t>(baseVertex) + vertexCount);
+        auto* vDst = batch.vertices.data() + baseVertex;
+        paper_plane_world_.resize(vertexCount);
+        paper_plane_destination_.resize(vertexCount);
+        paper_plane_source_.resize(vertexCount);
+
+        const float invCols = 1.0f / columns;
+        const float invRows = 1.0f / rows;
+        constexpr float Inv255 = 1.0f / 255.0f;
+        std::size_t next = 0;
+        bool hasOverflow = false;
+        for (int row = 0; row <= rows; ++row)
+        {
+            const float v = row * invRows;
+            const Pointf rowLeft = world[0] + (world[3] - world[0]) * v;
+            const Pointf rowRight = world[1] + (world[2] - world[1]) * v;
+            const Pointf rowStep = (rowRight - rowLeft) * invCols;
+            const FPoint srcLeft{
+                source[0].x + (source[3].x - source[0].x) * v,
+                source[0].y + (source[3].y - source[0].y) * v,
+            };
+            const FPoint srcRight{
+                source[1].x + (source[2].x - source[1].x) * v,
+                source[1].y + (source[2].y - source[1].y) * v,
+            };
+            const FPoint srcStep{ (srcRight.x - srcLeft.x) * invCols, (srcRight.y - srcLeft.y) * invCols };
+            for (int column = 0; column <= columns; ++column)
+            {
+                const Pointf position = bend(rowLeft + rowStep * static_cast<float>(column), column * invCols, v);
+                const auto projected = camera.project(position);
+                const FPoint dst{ projected.x, projected.y };
+                const FPoint uv{ srcLeft.x + srcStep.x * column, srcLeft.y + srcStep.y * column };
+                const Color diff = lighting->surfaceLight(position, false).diffuse;
+                const int r = static_cast<int>(color.r) + static_cast<int>(diff.r);
+                const int g = static_cast<int>(color.g) + static_cast<int>(diff.g);
+                const int b = static_cast<int>(color.b) + static_cast<int>(diff.b);
+                if (r > 255 || g > 255 || b > 255) hasOverflow = true;
+                paper_plane_world_[next] = position;
+                paper_plane_destination_[next] = dst;
+                paper_plane_source_[next] = uv;
+                vDst[next] = {
+                    dst,
+                    {std::min(r, 255) * Inv255, std::min(g, 255) * Inv255, std::min(b, 255) * Inv255, fcolor.a},
+                    {uv.x * invTexW, uv.y * invTexH},
+                };
+                ++next;
+            }
+        }
+        const std::size_t baseIdx = batch.indices.size();
+        batch.indices.resize(baseIdx + static_cast<std::size_t>(rows) * static_cast<std::size_t>(columns) * 6);
+        auto* iDst = batch.indices.data() + baseIdx;
+        const int stride = columns + 1;
+        for (int row = 0; row < rows; ++row)
+        {
+            const int rowBase = baseVertex + row * stride;
+            for (int column = 0; column < columns; ++column)
+            {
+                const int topLeft = rowBase + column;
+                const int topRight = topLeft + 1;
+                const int bottomLeft = topLeft + stride;
+                const int bottomRight = bottomLeft + 1;
+                *iDst++ = topLeft;
+                *iDst++ = topRight;
+                *iDst++ = bottomRight;
+                *iDst++ = bottomRight;
+                *iDst++ = bottomLeft;
+                *iDst++ = topLeft;
+            }
+        }
+        if (hasOverflow)
+        {
+            // Restore unlit base vertex colors and let the additive pass handle HDR excess cleanly.
+            for (std::size_t i = 0; i < vertexCount; ++i)
+            {
+                vDst[i].color = fcolor;
+            }
+            const std::array gridSize{columns, rows};
+            if (paper_plane_grid_size_ != gridSize)
+            {
+                paper_plane_indices_.resize(static_cast<std::size_t>(columns) * rows * 6);
+                BattleSceneRenderMath::writeGridIndices(columns, rows, paper_plane_indices_);
+                paper_plane_grid_size_ = gridSize;
+            }
+            lightingRenderer.drawSurface(texture, *lighting, paper_plane_world_,
+                paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a,
+                [this] { flushPaperMeshBatch(); });
         }
         return true;
     }
@@ -1022,9 +1138,9 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
 
     if (needsSurfaceLight)
     {
-        flushPaperMeshBatch();
         lightingRenderer.drawSurface(texture, *lighting, paper_plane_world_,
-            paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a);
+            paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a,
+            [this] { flushPaperMeshBatch(); });
     }
     return true;
 }
@@ -1041,6 +1157,9 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
     paper_building_center_ = cameraCell;
     paper_building_sun_key_ = sunKey;
     wall_projection_.reset();
+    static_sort_forward_.reset();
+    static_ambient_generation_ = 0;
+    paper_static_lit_colors_.clear();
     paper_static_sprites_.clear();
 
     const auto& kitPlan = ctx.battleMap.biomeKitPlan();
@@ -1315,6 +1434,30 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             paper_static_sprites_.push_back(lamp);
         }
     }
+    for (auto& sprite : paper_static_sprites_)
+    {
+        if (!sprite.hasQuad) continue;
+        Pointf minW = sprite.world[0], maxW = sprite.world[0];
+        for (std::size_t i = 1; i < 4; ++i)
+        {
+            minW.x = std::min(minW.x, sprite.world[i].x);
+            minW.y = std::min(minW.y, sprite.world[i].y);
+            minW.z = std::min(minW.z, sprite.world[i].z);
+            maxW.x = std::max(maxW.x, sprite.world[i].x);
+            maxW.y = std::max(maxW.y, sprite.world[i].y);
+            maxW.z = std::max(maxW.z, sprite.world[i].z);
+        }
+        if (sprite.curve.curved)
+        {
+            const float pad = BattleSceneRenderMath::CaveCurve::maxShift;
+            minW.x -= pad;
+            minW.y -= pad;
+            maxW.x += pad;
+            maxW.y += pad;
+        }
+        sprite.worldMin = minW;
+        sprite.worldMax = maxW;
+    }
     if (anyWallLoading)
     {
         // Re-evaluate wall textures on a later frame once transient Loading completes.
@@ -1457,7 +1600,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         {}, 0, KysChess::BattleShadowLayout::Paper25D);
     ctx.atmosphere.drawPaperGroundLighting(
         engine, camera, sceneW, sceneH, atmosphereTimeSec,
-        paper_ground_grid_.receivers, paper_ground_grid_.indices, paper_shadow_casters_);
+        paper_ground_grid_.receivers, paper_ground_receivers_generation_,
+        paper_ground_grid_.indices, paper_shadow_casters_);
 
     for (const auto& area : ctx.areaEffects.areas)
     {
@@ -1500,8 +1644,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         },
         frameMemory);
 
-    auto& sprites = paper_sprites_;
-    sprites = paper_static_sprites_;
+    auto& dynamicSprites = paper_dynamic_sprites_;
+    dynamicSprites.clear();
     using RuntimeUnit = KysChess::Battle::BattleRuntimeUnit;
     struct PaperRoleBarAnchor
     {
@@ -1532,7 +1676,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             sprite.rot = actor.faceTowards >= 2 ? 90 : 270;
             sprite.turn = 0;
         }
-        sprites.push_back(sprite);
+        dynamicSprites.push_back(sprite);
     }
 
     for (const auto& echo : ctx.roleEchoEffects)
@@ -1559,7 +1703,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.sortAnchor = render->position;
         sprite.alpha = static_cast<uint8_t>(std::clamp(battleRoleEchoRenderAlpha(echo), 0, 255));
         sprite.color = battleRoleEchoTint();
-        sprites.push_back(sprite);
+        dynamicSprites.push_back(sprite);
     }
 
     for (const auto& effect : ctx.attackEffects)
@@ -1583,60 +1727,92 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             sprite.faceCamera = true;
             sprite.color = effect.Tint;
             sprite.alpha = sample.alpha;
-            sprites.push_back(sprite);
+            dynamicSprites.push_back(sprite);
         }
     }
 
-    for (auto& sprite : sprites)
-        sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
-    paper_sprite_order_.resize(sprites.size());
-    std::iota(paper_sprite_order_.begin(), paper_sprite_order_.end(), std::size_t{0});
-    std::ranges::sort(paper_sprite_order_, [&](std::size_t a, std::size_t b) {
-        const auto& lhs = sprites[a];
-        const auto& rhs = sprites[b];
-        if (lhs.sortDepth != rhs.sortDepth) return lhs.sortDepth > rhs.sortDepth;
-        if (lhs.turn != rhs.turn) return lhs.turn < rhs.turn;
-        return a < b;
-    });
+    const auto sortKeyLess = [](const PaperSortKey& a, const PaperSortKey& b) {
+        if (a.depth != b.depth) return a.depth > b.depth;
+        if (a.turn != b.turn) return a.turn < b.turn;
+        return a.index < b.index;
+    };
+    const std::size_t staticCount = paper_static_sprites_.size();
+    const Pointf sortForward = camera.forward();
+    auto sortDepth = [&](const Pointf& p) {
+        return p.x * sortForward.x + p.y * sortForward.y + p.z * sortForward.z;
+    };
+    if (!static_sort_forward_
+        || static_sort_forward_->x != sortForward.x
+        || static_sort_forward_->y != sortForward.y
+        || static_sort_forward_->z != sortForward.z)
+    {
+        paper_static_sort_keys_.resize(staticCount);
+        for (std::size_t i = 0; i < staticCount; ++i)
+        {
+            const auto& s = paper_static_sprites_[i];
+            paper_static_sort_keys_[i] = {sortDepth(s.sortAnchor), static_cast<std::uint8_t>(s.turn), static_cast<std::uint32_t>(i)};
+        }
+        std::sort(paper_static_sort_keys_.begin(), paper_static_sort_keys_.end(), sortKeyLess);
+        static_sort_forward_ = sortForward;
+    }
+    paper_dynamic_sort_keys_.resize(dynamicSprites.size());
+    for (std::size_t i = 0; i < dynamicSprites.size(); ++i)
+    {
+        const auto& s = dynamicSprites[i];
+        paper_dynamic_sort_keys_[i] = {sortDepth(s.sortAnchor), static_cast<std::uint8_t>(s.turn), static_cast<std::uint32_t>(staticCount + i)};
+    }
+    std::sort(paper_dynamic_sort_keys_.begin(), paper_dynamic_sort_keys_.end(), sortKeyLess);
+    paper_sort_keys_.resize(paper_static_sort_keys_.size() + paper_dynamic_sort_keys_.size());
+    std::merge(
+        paper_static_sort_keys_.begin(), paper_static_sort_keys_.end(),
+        paper_dynamic_sort_keys_.begin(), paper_dynamic_sort_keys_.end(),
+        paper_sort_keys_.begin(), sortKeyLess);
 
     const auto& fog = ctx.common.fog();
-    const bool cacheWalls = !fog.hasLights() && wall_projection_ && camera.sameProjection(*wall_projection_);
+    const bool hasCombatLights = fog.hasLights();
+    const bool cacheWalls = wall_projection_ && camera.sameProjection(*wall_projection_);
     if (!cacheWalls)
     {
         wall_planes_.clear();
         wall_vertices_.clear();
         wall_indices_.clear();
-        if (fog.hasLights()) wall_projection_.reset();
-        else wall_projection_ = camera;
+        wall_projection_ = camera;
     }
     else
-        wall_planes_.resize(paper_static_sprites_.size());
+    {
+        wall_planes_.resize(staticCount);
+    }
 
-    auto renderPaperTexture = [&](const PaperSprite& sprite, std::size_t index)
+    auto renderPaperTexture = [&](const PaperSprite& sprite, std::size_t index, Color drawColor)
     {
         if (sprite.texture && sprite.hasQuad)
         {
             const int divisions = sprite.usePerspectiveMesh ? 2 : 1;
-            auto drawPlane = [&] {
-                const bool receivesLight = sprite.usePerspectiveMesh && sprite.receivesLocalLight();
-                renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
-                    divisions, divisions, sprite.color, receivesLight ? &fog : nullptr, false,
-                    sprite.curve.curved ? &sprite.curve : nullptr);
-            };
-            if (!cacheWalls || index >= wall_planes_.size())
+            const bool canCache = cacheWalls && index < wall_planes_.size();
+            if (canCache && wall_planes_[index].ready && wall_planes_[index].indexBegin == wall_planes_[index].indexEnd)
             {
-                drawPlane();
+                return;
+            }
+            const bool receivesLight = sprite.usePerspectiveMesh && sprite.receivesLocalLight();
+            const bool litByCombat = receivesLight && hasCombatLights
+                && fog.hasLightInBounds(sprite.worldMin, sprite.worldMax, false);
+            if (!canCache || litByCombat)
+            {
+                renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
+                    divisions, divisions, drawColor, litByCombat ? &fog : nullptr, false,
+                    sprite.curve.curved ? &sprite.curve : nullptr);
                 return;
             }
             auto& plane = wall_planes_[index];
             auto& batch = paper_mesh_batch_;
-            if (plane.ready && plane.indexBegin == plane.indexEnd) return;
             bindPaperMeshTexture(sprite.texture);
             const int base = static_cast<int>(batch.vertices.size());
             if (!plane.ready)
             {
                 const auto firstIndex = batch.indices.size();
-                drawPlane();
+                renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
+                    divisions, divisions, drawColor, nullptr, false,
+                    sprite.curve.curved ? &sprite.curve : nullptr);
                 plane.vertexBegin = static_cast<int>(wall_vertices_.size());
                 wall_vertices_.insert(wall_vertices_.end(), batch.vertices.begin() + base, batch.vertices.end());
                 plane.vertexEnd = static_cast<int>(wall_vertices_.size());
@@ -1650,9 +1826,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             batch.vertices.insert(batch.vertices.end(), wall_vertices_.begin() + plane.vertexBegin,
                 wall_vertices_.begin() + plane.vertexEnd);
             // Sight can change while the camera is stationary.
-            const auto c = sprite.color;
+            const SDL_FColor fcolor{drawColor.r / 255.f, drawColor.g / 255.f, drawColor.b / 255.f, drawColor.a / 255.f};
             for (auto i = base; i < static_cast<int>(batch.vertices.size()); ++i)
-                batch.vertices[i].color = {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
+                batch.vertices[i].color = fcolor;
             for (int i = plane.indexBegin; i < plane.indexEnd; ++i)
                 batch.indices.push_back(base + wall_indices_[i]);
             return;
@@ -1705,15 +1881,38 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             return std::array<FPoint, 4>{FPoint{l, t}, FPoint{r, t}, FPoint{r, b}, FPoint{l, b}};
         };
         const auto source = sourceCorners(sprite.tex->sourceRect(frameIdx));
-        Color color = sprite.color;
+        Color color = drawColor;
         color.a = sprite.alpha;
         if (sprite.isRoleSprite || sprite.usePerspectiveMesh)
         {
-            constexpr int maxCellSize = 64;
-            const int columnCount = std::clamp((sprite.tex->w + maxCellSize - 1) / maxCellSize, 1, 16);
-            const int rowCount = std::clamp((sprite.tex->h + maxCellSize - 1) / maxCellSize, 1, 16);
-            const BattleFogOfWar* surfaceLighting = (!sprite.faceCamera && !sprite.isRoleSprite && sprite.rot == 0)
-                ? &fog : nullptr;
+            const bool checkSurfaceLight = hasCombatLights && !sprite.faceCamera
+                && !sprite.isRoleSprite && sprite.rot == 0 && sprite.receivesLocalLight();
+            bool propLit = false;
+            if (checkSurfaceLight)
+            {
+                Pointf minW = world[0], maxW = world[0];
+                for (std::size_t k = 1; k < 4; ++k)
+                {
+                    minW.x = std::min(minW.x, world[k].x);
+                    minW.y = std::min(minW.y, world[k].y);
+                    minW.z = std::min(minW.z, world[k].z);
+                    maxW.x = std::max(maxW.x, world[k].x);
+                    maxW.y = std::max(maxW.y, world[k].y);
+                    maxW.z = std::max(maxW.z, world[k].z);
+                }
+                propLit = fog.hasLightInBounds(minW, maxW, false);
+            }
+            // Logical world dimensions govern subdivision density; keep topology independent of combat
+            // lights to prevent pixel shift when lights enter/leave bounds, and match rotated corpse axes.
+            constexpr float maxCellSize = 64.0f;
+            const bool rotated = sprite.rot == 90 || sprite.rot == 270;
+            const int columnCount = sprite.faceCamera
+                ? 1
+                : std::clamp(static_cast<int>(std::ceil(scaledW / maxCellSize)), 1, 8);
+            const int rowCount = (sprite.faceCamera || rotated)
+                ? 1
+                : std::clamp(static_cast<int>(std::ceil(scaledH / maxCellSize)), 1, 8);
+            const BattleFogOfWar* surfaceLighting = propLit ? &fog : nullptr;
             const bool needsWhiteMask = sprite.white > 0;
             const bool rendered = renderPaperProjectedPlane(ctx.lightingRenderer, camera, texture, world, source,
                 columnCount, rowCount, color, surfaceLighting, needsWhiteMask);
@@ -1741,7 +1940,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                           (bounds->maxX - bounds->minX) * scaleX, (bounds->maxY - bounds->minY) * scaleY } });
                 }
             }
-            if (sprite.unitId >= 0 && sprite.white == 0 && fog.hasLights())
+            if (sprite.unitId >= 0 && sprite.white == 0 && hasCombatLights)
             {
                 // Flush the Paper batch only when the actor is actually lit and about to draw an additive layer.
                 ctx.lightingRenderer.drawPaperActor(
@@ -1788,12 +1987,39 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     };
 
     const bool fogActive = ctx.common.fogOfWarActive();
-    for (const auto index : paper_sprite_order_)
+    const bool springCave = ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring;
+    const auto& caveChambers = ctx.battleMap.biomeKitPlan().caveChambers;
+    const bool useStaticAmbientCache = !fogActive && !ctx.atmosphere.ambientRepeats();
+    if (useStaticAmbientCache
+        && (paper_static_lit_colors_.size() != staticCount
+            || static_ambient_generation_ != ctx.atmosphere.ambientGeneration()))
     {
-        auto& sprite = sprites[index];
+        paper_static_lit_colors_.resize(staticCount);
+        for (std::size_t i = 0; i < staticCount; ++i)
+        {
+            const auto& s = paper_static_sprites_[i];
+            if (!s.faceCamera && !s.white && !s.selfLit && !s.caveRock && !s.wallLight)
+            {
+                paper_static_lit_colors_[i] = ctx.atmosphere.spriteLight(
+                    s.hasQuad ? s.sortAnchor : s.anchor, s.color, false);
+            }
+            else
+            {
+                paper_static_lit_colors_[i] = s.color;
+            }
+        }
+        static_ambient_generation_ = ctx.atmosphere.ambientGeneration();
+    }
+    for (const auto& key : paper_sort_keys_)
+    {
+        const std::size_t index = key.index;
+        const auto& sprite = index < staticCount
+            ? paper_static_sprites_[index]
+            : dynamicSprites[index - staticCount];
         // A rear-facing cliff is hidden by its opaque cap, including its fixtures.
         if (sprite.caveRock && sprite.curve.side
             && !BattleSceneRenderMath::wallFacesCamera(sprite.world, cameraPosition)) continue;
+        Color drawColor = sprite.color;
         if (sprite.wallLight)
         {
             if (!sprite.wallLight->ornament)
@@ -1801,19 +2027,28 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 // Flicker changes brightness without making the hardware translucent.
                 const auto value = std::uint8_t(255 * KysChess::BattleAtmosphere::lampFlicker(
                     ctx.atmosphere.caveStyle(), sprite.wallLight->mount, atmosphereTimeSec));
-                sprite.color = {value, value, value, sprite.color.a};
+                drawColor = {value, value, value, drawColor.a};
             }
         }
-        else if (ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring && sprite.caveRock && sprite.curve.side)
-            sprite.color = KysChess::BattleAtmosphere::springReflection(sprite.color, sprite.sortAnchor,
-                ctx.battleMap.biomeKitPlan().caveChambers, atmosphereTimeSec);
+        else if (springCave && sprite.caveRock && sprite.curve.side)
+            drawColor = KysChess::BattleAtmosphere::springReflection(drawColor, sprite.sortAnchor,
+                caveChambers, atmosphereTimeSec);
         if (fogActive && !sprite.isRoleSprite && sprite.unitId < 0 && !sprite.faceCamera
             && sprite.receivesLocalLight())
-            sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
+            drawColor = fog.spriteLight(sprite.sortAnchor, drawColor);
         if (!sprite.faceCamera && !sprite.white && !sprite.selfLit && !sprite.caveRock)
-            sprite.color = ctx.atmosphere.spriteLight(sprite.hasQuad ? sprite.sortAnchor : sprite.anchor,
-                sprite.color, sprite.isRoleSprite);
-        renderPaperTexture(sprite, index);
+        {
+            if (useStaticAmbientCache && index < staticCount && !sprite.wallLight)
+            {
+                drawColor = paper_static_lit_colors_[index];
+            }
+            else
+            {
+                drawColor = ctx.atmosphere.spriteLight(sprite.hasQuad ? sprite.sortAnchor : sprite.anchor,
+                    drawColor, sprite.isRoleSprite);
+            }
+        }
+        renderPaperTexture(sprite, index, drawColor);
     }
     flushPaperMeshBatch();
 

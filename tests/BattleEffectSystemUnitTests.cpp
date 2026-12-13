@@ -181,6 +181,32 @@ TEST_CASE("EffectResourcesBeforeCastSnapshot copies share immutable storage",
 
     REQUIRE(original.size() == 2);
     CHECK(copy.values().data() == original.values().data());
+
+    EffectResourcesBeforeCastSnapshot movable = original;
+    const auto* dataPtr = movable.values().data();
+    EffectResourcesBeforeCastSnapshot moved = std::move(movable);
+    CHECK(moved.size() == 2);
+    CHECK(moved.values().data() == dataPtr);
+    CHECK(movable.empty());
+
+    EffectResourcesBeforeCastSnapshot assigned;
+    assigned = std::move(moved);
+    CHECK(assigned.size() == 2);
+    CHECK(assigned.values().data() == dataPtr);
+    CHECK(moved.empty());
+
+    std::array<EffectUnitResourceBeforeCast, 1> backing{ EffectUnitResourceBeforeCast{ 3, 50, 100 } };
+    auto borrowed = EffectResourcesBeforeCastSnapshot::borrowed(backing);
+    auto movedBorrowed = std::move(borrowed);
+    CHECK(movedBorrowed.size() == 1);
+    CHECK(movedBorrowed.values().data() == backing.data());
+    CHECK(borrowed.empty());
+
+    EffectResourcesBeforeCastSnapshot assignedBorrowed;
+    assignedBorrowed = std::move(movedBorrowed);
+    CHECK(assignedBorrowed.size() == 1);
+    CHECK(assignedBorrowed.values().data() == backing.data());
+    CHECK(movedBorrowed.empty());
 }
 
 TEST_CASE("BattleEffectSystem interval rules count eligible frame events and reset", "[battle][effect][interval]")

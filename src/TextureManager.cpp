@@ -187,20 +187,24 @@ static bool trimIconGroup(const std::string& path)
     return path.ends_with("chess-preparation") || path.ends_with("chess-synergies");
 }
 
+static bool isBiomeKitPath(const std::string& path)
+{
+    return path.contains("/kit-") || path.contains("\\kit-");
+}
+
 static bool allowSpriteAtlasGroup(const std::string& path)
 {
     // Biome ground frames use a separate linear-filtered atlas page at upload.
     return !path.ends_with("/cloud")
         && !path.contains("/sky/")
-        && !path.contains("/kit-");
+        && !isBiomeKitPath(path);
 }
 
 static bool needsShadowFootprintGroup(const std::string& path)
 {
     return path.contains("/fight/")
         || path.contains("\\fight\\")
-        || path.contains("/kit-")
-        || path.contains("\\kit-")
+        || isBiomeKitPath(path)
         || path.ends_with("/smap")
         || path.ends_with("\\smap");
 }
@@ -353,12 +357,14 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     auto& atlas = engine->spriteAtlas();
     const bool batching = atlas.isBatching();
     const auto& rgba = *decoded.rgba;
-    const bool biomeKit = wrapper.group_info_->path.contains("/kit-");
+    const bool biomeKit = isBiomeKitPath(wrapper.group_info_->path);
     const auto scaleMode = biomeKit || wrapper.pixelsPerUnit > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
-    // Only the 2x isometric ground footprint is submitted to the ground batcher.
-    const bool biomeTile = biomeKit && rgba.w == 144 && rgba.h == 72;
+    // Pack eligible 2x HiDPI biome kit sprites into dedicated linear-filtered pages so walls,
+    // caps, overlays, props, and beacons stay together on one texture instead of splitting across fighter pages.
+    const std::uint8_t atlasGroupTag = biomeKit ? 1 : 0;
+    const int atlasPageSizeOverride = biomeKit ? SpriteAtlas::BiomeKitPageSize : 0;
     bool colorPlaced = false;
-    if (allowAtlas || biomeTile)
+    if (allowAtlas || biomeKit)
     {
         if (batching)
         {
@@ -377,7 +383,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
                     if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
                     if (wrapper.pendingUploads == 0) wrapper.loaded = true;
                 },
-                optional, scaleMode);
+                optional, scaleMode, atlasGroupTag, atlasPageSizeOverride);
             if (region.packed)
             {
                 ++wrapper.pendingUploads;
@@ -387,7 +393,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
         }
         else
         {
-            const auto region = atlas.packRgba(renderer, rgba, {}, {}, false, scaleMode);
+            const auto region = atlas.packRgba(renderer, rgba, {}, {}, false, scaleMode, atlasGroupTag, atlasPageSizeOverride);
             if (region.packed)
             {
                 wrapper.tex[slot] = region.texture;

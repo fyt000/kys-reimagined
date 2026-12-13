@@ -20,7 +20,12 @@ class SpriteAtlas
 {
 public:
     static constexpr int DefaultPageSize = 2048;
-    static constexpr int MaxSpriteSize = 512;
+#ifdef __EMSCRIPTEN__
+    static constexpr int BiomeKitPageSize = 2048;
+#else
+    static constexpr int BiomeKitPageSize = 4096;
+#endif
+    static constexpr int MaxSpriteSize = 640;
     static constexpr int Padding = 1;
     static constexpr std::size_t MaxReusableBandBytes = 4 * 1024 * 1024;
 
@@ -52,11 +57,12 @@ public:
     SpriteAtlas(const SpriteAtlas&) = delete;
     SpriteAtlas& operator=(const SpriteAtlas&) = delete;
 
-    bool canPack(int w, int h) const;
+    bool canPack(int w, int h, int pageSizeOverride = 0) const;
     SpriteAtlasRegion packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface,
         std::function<void(const SpriteAtlasRegion&)> onUploaded = {},
         std::function<void()> onDiscarded = {}, bool optional = false,
-        SDL_ScaleMode scaleMode = SDL_SCALEMODE_PIXELART);
+        SDL_ScaleMode scaleMode = SDL_SCALEMODE_PIXELART,
+        std::uint8_t groupTag = 0, int pageSizeOverride = 0);
     SpriteAtlasRegion packWhiteMask(SDL_Renderer* renderer, int w, int h, const Uint8* alphaData, int alphaPitch,
         std::function<void(const SpriteAtlasRegion&)> onUploaded = {},
         std::function<void()> onDiscarded = {}, bool optional = false);
@@ -127,6 +133,7 @@ private:
         bool tightPackBandUpload{};
         bool dirty{};
         SDL_ScaleMode scaleMode{};
+        std::uint8_t groupTag{};
         int uploadedRows{};
     };
 
@@ -138,10 +145,11 @@ private:
         SDL_Rect rect{};
     };
 
-    int effectivePageSize(SDL_Renderer* renderer) const;
+    int effectivePageSize(SDL_Renderer* renderer, int pageSizeOverride = 0) const;
     Slot allocateSlot(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, int w, int h,
-        SDL_ScaleMode scaleMode = SDL_SCALEMODE_PIXELART);
-    Page* createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, SDL_ScaleMode scaleMode);
+        SDL_ScaleMode scaleMode = SDL_SCALEMODE_PIXELART, std::uint8_t groupTag = 0, int pageSizeOverride = 0);
+    Page* createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask,
+        SDL_ScaleMode scaleMode, std::uint8_t groupTag, int pageSizeOverride);
     bool uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell, const SpriteAtlasRegion& region,
         const Uint8* srcPixels, int srcPitch, int srcW, int srcH, int bpp,
         std::function<void(const SpriteAtlasRegion&)> onUploaded,

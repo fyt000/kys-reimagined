@@ -1785,24 +1785,31 @@ BattleRuntimeState BattleEffectCommandSystem::copyDispatchState(
     return state;
 }
 
+BattleEffectReductionEntry BattleEffectCommandSystem::reduceSingle(
+    BattleRuntimeState& state,
+    const EffectCommand& command,
+    std::size_t inputOrder) const
+{
+    const auto& context = command.execution;
+    assert(context.frame >= 0);
+    removeExpiredAttributeModifiers(state, context.frame);
+    removeExpiredDamageModifiers(state, context.frame);
+    return {
+        .inputOrder = inputOrder,
+        .metadata = command.metadata,
+        .value = reduceCommand(state, command, context),
+    };
+}
+
 BattleEffectCommandReduction BattleEffectCommandSystem::reduce(
     BattleRuntimeState& state,
     std::span<const EffectCommand> commands) const
 {
-
     BattleEffectCommandReduction result;
     result.entries.reserve(commands.size());
     for (std::size_t i = 0; i < commands.size(); ++i)
     {
-        const auto& context = commands[i].execution;
-        assert(context.frame >= 0);
-        removeExpiredAttributeModifiers(state, context.frame);
-        removeExpiredDamageModifiers(state, context.frame);
-        result.entries.push_back({
-            .inputOrder = i,
-            .metadata = commands[i].metadata,
-            .value = reduceCommand(state, commands[i], context),
-        });
+        result.entries.push_back(reduceSingle(state, commands[i], i));
     }
     return result;
 }

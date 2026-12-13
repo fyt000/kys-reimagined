@@ -115,26 +115,77 @@ public:
     EffectResourcesBeforeCastSnapshot() = default;
 
     explicit EffectResourcesBeforeCastSnapshot(
-        std::vector<EffectUnitResourceBeforeCast> resources) : resources_(std::make_shared<const std::vector<EffectUnitResourceBeforeCast>>(std::move(resources)))
+        std::span<const EffectUnitResourceBeforeCast> resources)
+    {
+        if (resources.empty())
+        {
+            return;
+        }
+        auto owned = std::make_shared<EffectUnitResourceBeforeCast[]>(resources.size());
+        for (std::size_t i = 0; i < resources.size(); ++i)
+        {
+            owned[i] = resources[i];
+        }
+        view_ = { owned.get(), resources.size() };
+        owner_ = std::move(owned);
+    }
+
+    EffectResourcesBeforeCastSnapshot(
+        std::shared_ptr<const EffectUnitResourceBeforeCast[]> owner,
+        std::size_t count) :
+        owner_(std::move(owner)),
+        view_(owner_ ? std::span<const EffectUnitResourceBeforeCast>(owner_.get(), count)
+                     : std::span<const EffectUnitResourceBeforeCast>{ })
     {
     }
 
     EffectResourcesBeforeCastSnapshot(
-        std::initializer_list<EffectUnitResourceBeforeCast> resources) : EffectResourcesBeforeCastSnapshot(std::vector<EffectUnitResourceBeforeCast>(resources))
+        std::initializer_list<EffectUnitResourceBeforeCast> resources) :
+        EffectResourcesBeforeCastSnapshot(std::span<const EffectUnitResourceBeforeCast>(resources.begin(), resources.size()))
     {
+    }
+
+    EffectResourcesBeforeCastSnapshot(const EffectResourcesBeforeCastSnapshot&) = default;
+    EffectResourcesBeforeCastSnapshot& operator=(const EffectResourcesBeforeCastSnapshot&) = default;
+
+    EffectResourcesBeforeCastSnapshot(EffectResourcesBeforeCastSnapshot&& other) noexcept :
+        owner_(std::move(other.owner_)),
+        view_(std::exchange(other.view_, {}))
+    {
+    }
+
+    EffectResourcesBeforeCastSnapshot& operator=(EffectResourcesBeforeCastSnapshot&& other) noexcept
+    {
+        if (this != &other)
+        {
+            owner_ = std::move(other.owner_);
+            view_ = std::exchange(other.view_, {});
+        }
+        return *this;
+    }
+
+    // Borrows caller-owned storage (for example a stack PMR buffer) without heap allocation;
+    // the storage must outlive this snapshot and any copies made from it.
+    static EffectResourcesBeforeCastSnapshot borrowed(
+        std::span<const EffectUnitResourceBeforeCast> resources)
+    {
+        EffectResourcesBeforeCastSnapshot snapshot;
+        snapshot.view_ = resources;
+        return snapshot;
     }
 
     std::span<const EffectUnitResourceBeforeCast> values() const
     {
-        return resources_ ? std::span<const EffectUnitResourceBeforeCast>(*resources_) : std::span<const EffectUnitResourceBeforeCast>{ };
+        return view_;
     }
 
-    std::size_t size() const { return values().size(); }
+    std::size_t size() const { return view_.size(); }
 
-    bool empty() const { return values().empty(); }
+    bool empty() const { return view_.empty(); }
 
 private:
-    std::shared_ptr<const std::vector<EffectUnitResourceBeforeCast>> resources_;
+    std::shared_ptr<const EffectUnitResourceBeforeCast[]> owner_;
+    std::span<const EffectUnitResourceBeforeCast> view_;
 };
 
 struct EffectFormulaInputs

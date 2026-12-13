@@ -41,7 +41,8 @@ public:
     void drawSurface(Texture* texture, const BattleFogOfWar& lighting,
         std::span<const Pointf> world, std::span<const FPoint> destination,
         std::span<const FPoint> source, std::span<const int> indices,
-        bool ground = false, std::uint8_t alpha = 255);
+        bool ground = false, std::uint8_t alpha = 255,
+        const std::function<void()>& beforeDraw = {});
 
     void drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
         Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale = 1.0f, int frameIndex = 0);

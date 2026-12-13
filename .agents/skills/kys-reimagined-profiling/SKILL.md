@@ -20,6 +20,14 @@ The replay script calls `tools/dev/summarize_cpu_stacks.py`. When using a separa
   - **Preloading**: measure total preload duration and `maxTick` against the per-frame budget in `src/ScenePreloader.cpp`.
   - **Memory**: track process `PrivateUsage` RAM before/after preloading and across steady-state frames.
 
+## Live battle rendering benchmarks
+
+When benchmarking battle rendering, drive a **live battle** through `BattleSceneHades` + `UiSession` (so flying projectiles, wugong/status VFX, dynamic combat lights, air tearing, ground slams, floating text, HUD, and live simulation all execute together) instead of relying only on static unit snapshots:
+
+- **Run pre-battle loading first**: before timing combat frames, execute the full `ChessBattleOverview` `ScenePreloader::LoadQueue` (portraits, fighter sheets, `battle_vfx/*` groups + profiles, floating-text glyphs via `BattleSceneRenderCommon::queueFloatingTextGlyphs`, biome kit packs + `whiteMasks`, `PaperSky::PanoramaGroup`, and `Audio::preloadBattleAudio` for music, attack, and impact sounds). Record preload `totalMs` and `maxTickMs` separately so mid-battle lazy archive/audio loads are never mistaken for steady-state combat spikes.
+- **Match `UiSdlDriver::present()`**: any custom `UiSession::Driver::present` hook must call `engine->renderMainTextureToWindow()`, `UIRenderer::getInstance()->execute()`, `engine->renderPresent()`, and `engine->setRenderMainTexture()` so HUD commands flush every frame instead of leaking into `UIRenderer`'s command buffer.
+- **Verify active combat**: log `simF` and live projectile counts (`runtime.attacks.attacks.size()`) alongside `CPU ms` (`avg/p50/p95/p99/max`), `Present ms` (`p50/p95/p99/max`), draw calls, and per-frame allocations across `direct3d11`, `opengl`, and `direct3d12`.
+
 ## Rendering & multi-backend comparison
 
 Debug links incrementally by default. For MSVC `/PROFILE`, run `.\.github\build-command.ps1 -Target kys -Profile`. Add `-Configuration Release` for an optimized build.

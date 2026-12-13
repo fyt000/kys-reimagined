@@ -433,11 +433,15 @@ private:
         for (const auto& cell : kit.cells)
             for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
                 if (ref.valid()) whiteMasks[ref.pack].insert(ref.spriteId);
+        // Upload only the biome sprites referenced by this battlefield so shared biome atlas pages stay unsplit.
+        auto referencedSprites = kit.collectReferencedSprites();
         for (const auto pack : kit.requiredPacks)
         {
             const std::string group(biomeKitTextureGroup(pack));
             prefetch.texture(group);
-            loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required, std::move(whiteMasks[pack]));
+            const auto it = referencedSprites.find(pack);
+            loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required,
+                std::move(whiteMasks[pack]), it != referencedSprites.end() ? std::move(it->second) : std::set<int>{});
         }
         if (fullMapEarthSupported && SystemSettings::getInstance()->data().paperBattleView)
         {

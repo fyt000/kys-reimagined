@@ -287,6 +287,8 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
             : BattleAtmosphere::generateCloudShadowRgba(profile_);
         ambient_tex_ = createRgbaTexture(engine, BattleAtmosphere::kAmbientTextureSize,
             BattleAtmosphere::kAmbientTextureSize, ambient_rgba_, BLENDMODE_MOD);
+        ++ambient_generation_;
+        paper_ambient_key_.reset();
     }
     shadow_buffer_active_ = false;
     const auto dyn = KysChess::BattleAtmosphere::evaluateDynamicState(profile_, timeSeconds);
@@ -300,9 +302,22 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     {
         auto drawGroundShadows = [&](bool maskMode) {
             if (!soft_shadow_tex_ || !hasWallsOrFallback) return;
-            KysChess::BattleAtmosphere::buildCastShadowQuads(
-                cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor, maskMode, maskMode);
-            appendQuads(0.75f, 2);
+            if (maskMode)
+            {
+                if (!mask_shadow_quads_valid_)
+                {
+                    KysChess::BattleAtmosphere::buildCastShadowQuads(
+                        cast_shadows_, profile_, mask_shadow_quads_, 1.0f, true, true);
+                    mask_shadow_quads_valid_ = true;
+                }
+                appendQuads(mask_shadow_quads_, 0.75f, 2);
+            }
+            else
+            {
+                KysChess::BattleAtmosphere::buildCastShadowQuads(
+                    cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor, false, false);
+                appendQuads(ground_quads_, 0.75f, 2);
+            }
             if (indices_.empty()) return;
             if (maskMode) SDL_SetTextureBlendMode(soft_shadow_tex_.get(), KysChess::BattleAtmosphere::shadowMaskAccumBlend());
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
@@ -348,20 +363,20 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     drawAmbient();
     if (soft_shadow_tex_)
     {
-        KysChess::BattleAtmosphere::buildStageLights(cast_shadows_, profile_, timeSeconds, ground_quads_, stage_shafts_);
+        KysChess::BattleAtmosphere::buildStageLights(
+            cast_shadows_, profile_, timeSeconds, ground_quads_, stage_shafts_, dyn.sunlightFactor);
         KysChess::BattleAtmosphere::appendSceneLights(plan, shadow_key_->layout, profile_, timeSeconds,
             ground_quads_, stage_shafts_);
         if (!ground_quads_.empty())
         {
-            appendQuads(.9f, 4);
+            appendQuads(ground_quads_, .9f, 4);
             SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
             SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
         }
         if (sun_shaft_tex_ && !stage_shafts_.empty())
         {
-            ground_quads_.swap(stage_shafts_);
-            appendQuads(.9f, 4);
+            appendQuads(stage_shafts_, .9f, 4);
             engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
         }
     }
@@ -371,7 +386,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         KysChess::BattleAtmosphere::buildCaveDetails(plan, shadow_key_->layout, profile_, timeSeconds, viewRight, ground_quads_);
         if (!ground_quads_.empty())
         {
-            appendQuads(1.f, 4);
+            appendQuads(ground_quads_, 1.f, 4);
             engine->renderTexturedGeometry(cave_atlas_.get(), vertices_, indices_);
         }
     }
@@ -389,7 +404,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         }
         if (!ground_quads_.empty())
         {
-            appendQuads(0.85f, 2);
+            appendQuads(ground_quads_, 0.85f, 2);
             if (!indices_.empty())
             {
                 SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
@@ -423,11 +438,11 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
         {1, 0, 0},
         !silhouetteCasters.empty(),
         {},
-        [&](float, int) {
+        [&](std::span<const KysChess::BattleGroundQuad> quads, float, int) {
             vertices_.clear();
             indices_.clear();
             KysChess::BattleAtmosphere::appendClassicGroundQuads(
-                ground_quads_, baseX, baseY, dstX, dstY, fw, fh, vertices_, indices_);
+                quads, baseX, baseY, dstX, dstY, fw, fh, vertices_, indices_);
         },
         [&](SDL_BlendMode accumBlend) {
             // Batch consecutive sprite silhouettes sharing an SDL_Texture* (e.g. sprite atlas pages).
@@ -525,6 +540,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
     int viewH,
     double timeSeconds,
     std::span<const GroundReceiver> receivers,
+    std::uint64_t receiversGeneration,
     std::span<const int> groundIndices,
     std::span<const KysChess::BattlePaperSilhouetteCaster> silhouetteCasters)
 {
@@ -542,11 +558,11 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         camera.right(),
         !silhouetteCasters.empty(),
         silhouetteCasters,
-        [&](float zOffset, int subdivisions) {
+        [&](std::span<const KysChess::BattleGroundQuad> quads, float zOffset, int subdivisions) {
             vertices_.clear();
             indices_.clear();
             KysChess::BattleAtmosphere::appendPaperGroundQuads(
-                ground_quads_, zOffset, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_, subdivisions);
+                quads, zOffset, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_, subdivisions);
         },
         [&](SDL_BlendMode accumBlend) {
             SDL_Texture* batchTex = nullptr;
@@ -573,10 +589,22 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                 }
                 ground_quads_.clear();
             };
+            // Shadow accumulation uses commutative SDL_BLENDOPERATION_MAXIMUM, so grouping non-radial
+            // casters by texture is pixel-identical while minimizing atlas/texture batch flushes.
+            shadow_caster_order_.resize(silhouetteCasters.size());
+            for (std::size_t i = 0; i < silhouetteCasters.size(); ++i)
+            {
+                shadow_caster_order_[i] = i;
+            }
+            std::ranges::sort(shadow_caster_order_, [&](std::size_t a, std::size_t b) {
+                return std::less<SDL_Texture*>{}(silhouetteCasters[a].texture, silhouetteCasters[b].texture);
+            });
             for (bool radial : { false, true })
             {
-                for (const auto& caster : silhouetteCasters)
+                const auto count = silhouetteCasters.size();
+                for (std::size_t i = 0; i < count; ++i)
                 {
+                    const auto& caster = silhouetteCasters[radial ? i : shadow_caster_order_[i]];
                     if (!caster.texture) continue;
                     auto* texture = radial ? soft_shadow_tex_.get() : caster.texture;
                     if (!texture) continue;
@@ -615,10 +643,31 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         },
         [&] {
             // Reuse the terrain projection and horizon fade, never tint the sky or cached mesh.
-            if (groundIndices.empty()) return;
-            vertices_.clear();
-            for (const auto& p : receivers)
-                vertices_.push_back({p.screen, ambient_.sample(ambient_rgba_, p.world, p.opacity), {}});
+            if (groundIndices.empty() || receivers.empty()) return;
+            if (!ambient_.repeat)
+            {
+                // Indoor/cave exposure is static in world space; reuse vertex colors while both
+                // the ambient field and the projected ground receivers remain unchanged.
+                const PaperAmbientCacheKey key{ ambient_generation_, receiversGeneration };
+                if (paper_ambient_key_ != key)
+                {
+                    paper_ambient_vertices_.resize(receivers.size());
+                    for (std::size_t i = 0; i < receivers.size(); ++i)
+                    {
+                        const auto& p = receivers[i];
+                        paper_ambient_vertices_[i] = {p.screen, ambient_.sample(ambient_rgba_, p.world, p.opacity), {}};
+                    }
+                    paper_ambient_key_ = key;
+                }
+                engine->renderColoredMesh(paper_ambient_vertices_, groundIndices, BLENDMODE_MOD);
+                return;
+            }
+            vertices_.resize(receivers.size());
+            for (std::size_t i = 0; i < receivers.size(); ++i)
+            {
+                const auto& p = receivers[i];
+                vertices_[i] = {p.screen, ambient_.sample(ambient_rgba_, p.world, p.opacity), {}};
+            }
             engine->renderColoredMesh(vertices_, groundIndices, BLENDMODE_MOD);
         });
 }

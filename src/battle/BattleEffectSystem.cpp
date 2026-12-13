@@ -3171,6 +3171,15 @@ bool sumsSameEventPoisonDamage(const ApplyStatusEffectCommand& command)
 
 void aggregateEventPoisonDamagePercent(std::vector<EffectCommand>& commands)
 {
+    if (commands.empty()
+        || std::ranges::none_of(commands, [](const EffectCommand& command)
+        {
+            const auto* status = std::get_if<ApplyStatusEffectCommand>(&command.value);
+            return status && sumsSameEventPoisonDamage(*status);
+        }))
+    {
+        return;
+    }
     std::ranges::stable_sort(commands, [](const auto& lhs, const auto& rhs)
     {
         return effectExecutionOrderKey(lhs.metadata)
@@ -4031,9 +4040,47 @@ bool BattleEffectSystem::rulesNeedStatusPrediction(
             return conditionsSatisfied(bound.rule().conditions, ruleContext, *target, true);
         });
     };
+    std::optional<EffectExecutionOrderKey> maxBehaviorOrder;
+    for (const auto& behavior : behaviors)
+    {
+        if (!behavior.behavior || behavior.quantity <= 0) continue;
+        if (context.event == EffectEvent::FrameAdvanced)
+        {
+            const auto* holder = context.header.battle.findUnit(behavior.holderUnitId);
+            if (!holder || !holder->alive) continue;
+        }
+        assert(behavior.runtime);
+        assert(behavior.runtime->size() == behavior.behavior->rules.size());
+        for (std::uint32_t index = 0; index < behavior.behavior->rules.size(); ++index)
+        {
+            const auto& rule = behavior.behavior->rules[index];
+            if (rule.event != context.event || context.event == EffectEvent::StatusPersistent) continue;
+            const auto order = statusBehaviorExecutionOrderKey(
+                behavior.binding,
+                behavior.producerRuleOrder,
+                behavior.producerActionOrder,
+                index,
+                behavior.holderUnitId,
+                behavior.appliedSequence,
+                0);
+            if (!maxBehaviorOrder || *maxBehaviorOrder < order)
+            {
+                maxBehaviorOrder = order;
+            }
+        }
+    }
+    // Only rules executing strictly before the last live status behavior can alter a later behavior's liveness.
+    if (!maxBehaviorOrder) return false;
+
     for (const auto index : store.ruleIndicesByEvent_[static_cast<std::size_t>(context.event)])
     {
         const auto& bound = store.rules_[index];
+        const EffectExecutionOrderKey ruleOrder{
+            .sourcePrecedence = effectSourcePrecedence(bound.binding.kind),
+            .producerRuleOrder = bound.order,
+            .lane = EffectExecutionLane::Configured,
+        };
+        if (!(ruleOrder < *maxBehaviorOrder)) continue;
         if (!couldEmit(bound.rule(), bound.runtime)) continue;
         auto ruleContext = context;
         if (includeAllFrameOwners)
@@ -4047,11 +4094,25 @@ bool BattleEffectSystem::rulesNeedStatusPrediction(
     for (const auto& behavior : behaviors)
     {
         if (!behavior.behavior || behavior.quantity <= 0) continue;
+        if (context.event == EffectEvent::FrameAdvanced)
+        {
+            const auto* holder = context.header.battle.findUnit(behavior.holderUnitId);
+            if (!holder || !holder->alive) continue;
+        }
         assert(behavior.runtime);
         assert(behavior.runtime->size() == behavior.behavior->rules.size());
         for (std::uint32_t index = 0; index < behavior.behavior->rules.size(); ++index)
         {
             const auto& rule = behavior.behavior->rules[index];
+            const auto order = statusBehaviorExecutionOrderKey(
+                behavior.binding,
+                behavior.producerRuleOrder,
+                behavior.producerActionOrder,
+                index,
+                behavior.holderUnitId,
+                behavior.appliedSequence,
+                0);
+            if (!(order < *maxBehaviorOrder)) continue;
             if (!couldEmit(rule, (*behavior.runtime)[index])) continue;
             auto statusContext = context;
             statusContext.scope.statusContribution = EffectStatusContributionContext{
@@ -4231,34 +4292,49 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
     };
 
     BattleEffectDispatchResult result;
+    std::uint64_t nextCommandOrdinal{};
     std::size_t nextPendingRule{};
     while (nextPendingRule < pendingRules.size())
     {
         auto pending = std::move(pendingRules[nextPendingRule++]);
-        BattleEffectDispatchResult dispatched;
+        const std::size_t firstCommand = result.commands.size();
         if (pending.precomputed)
         {
-            dispatched = std::move(*pending.precomputed);
+            appendDispatchResult(result, std::move(*pending.precomputed));
+            for (const auto& command : std::span(result.commands).subspan(firstCommand))
+            {
+                assert(command.metadata.commandOrdinal
+                    < std::numeric_limits<std::uint64_t>::max());
+                nextCommandOrdinal = std::max(
+                    nextCommandOrdinal,
+                    command.metadata.commandOrdinal + 1);
+            }
         }
         else if (pending.configuredRuleIndex)
         {
-            const std::array ruleIndices{ *pending.configuredRuleIndex };
+            if (!eventPayloadMatches(context))
+            {
+                throw std::invalid_argument("EffectEvent 與 typed payload 不相符");
+            }
+            const auto ruleIndex = *pending.configuredRuleIndex;
+            if (ruleIndex >= store.rules_.size())
+            {
+                throw std::out_of_range("效果規則索引超出範圍");
+            }
             auto configuredContext = context;
+            auto& bound = store.rules_[ruleIndex];
             if (context.event == EffectEvent::FrameAdvanced
                 && includeAllFrameOwners)
             {
-                const auto& bound = store.rules_[*pending.configuredRuleIndex];
                 const auto* owner = context.header.battle.findUnit(
                     bound.binding.ownerUnitId);
                 assert(owner && owner->alive);
                 configuredContext.scope.owner = owner;
             }
-            dispatched = dispatchRuleIndices(
-                store,
-                configuredContext,
-                random,
-                ruleIndices,
-                false);
+            evaluateOrdinaryRule(
+                { store.stateValues_ }, store.rules_, bound,
+                bound.runtime,
+                configuredContext, random, result, nextCommandOrdinal);
         }
         else
         {
@@ -4284,11 +4360,10 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
                 .producerActionOrder = behavior.producerActionOrder,
                 .behaviorRuleOrder = ruleOrder,
             };
-            std::uint64_t nextCommandOrdinal{};
             evaluateOrdinaryRule(
                 { statusStateValues }, {},
                 { behavior.binding, rule, behavior.producerRuleOrder },
-                statusRuntime, statusContext, random, dispatched, nextCommandOrdinal);
+                statusRuntime, statusContext, random, result, nextCommandOrdinal);
             if (context.event == EffectEvent::CastSettled)
             {
                 const auto* cast = effectCastProvenance(context);
@@ -4300,8 +4375,9 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
             }
         }
 
+        const auto emittedCommands = std::span(result.commands).subspan(firstCommand);
         const bool resolvesInterceptor = std::ranges::any_of(
-            dispatched.commands,
+            emittedCommands,
             [](const EffectCommand& command)
             {
                 return std::holds_alternative<SuppressCurrentCastContactsEffectCommand>(
@@ -4309,13 +4385,13 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
                     || std::holds_alternative<MakeIncomingAttackMissEffectCommand>(
                         command.value);
             });
-        if (reducerLiveness)
+        if (reducerLiveness && !emittedCommands.empty())
         {
-            reducerLiveness->reduceRuleCommands(dispatched.commands);
+            reducerLiveness->reduceRuleCommands(emittedCommands);
         }
 
         std::pmr::vector<std::size_t> addedRuleIndices(&memory);
-        for (const auto& command : dispatched.commands)
+        for (const auto& command : emittedCommands)
         {
             const auto* stateMachine = std::get_if<StateMachineEffectCommand>(
                 &command.value);
@@ -4339,7 +4415,6 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
                 added.begin(),
                 added.end());
         }
-        appendDispatchResult(result, std::move(dispatched));
         if ((filter == StatusBehaviorDispatchFilter::AttackInterceptorsOnly
                 || filter == StatusBehaviorDispatchFilter::IncomingAttackMissOnly)
             && resolvesInterceptor)

@@ -5,7 +5,9 @@
 #include "Point.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -377,6 +379,7 @@ struct BiomeKitScenePlan
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);
     BiomeKitSpriteRef extendedGround(int x, int y) const;
+    std::map<BiomeKitPack, std::set<int>> collectReferencedSprites() const;
 };
 
 // Battlefields rendered via 2x HiDPI modular biome kits instead of classic smap sprites.

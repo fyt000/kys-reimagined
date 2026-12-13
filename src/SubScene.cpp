@@ -227,7 +227,7 @@ void SubScene::drawBackground()
         {
             return nullptr;
         }
-        const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
+        const auto& group = KysChess::biomeKitTextureGroup(ref.pack);
         if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready)
         {
             return nullptr;
@@ -265,7 +265,50 @@ void SubScene::drawBackground()
     auto earth_texture = Engine::getInstance()->getTexture("searth");
     if (biome_kit_plan_)
     {
+        auto* engine = Engine::getInstance();
         const TextureManager::RenderInfo groundInfo{};
+        Texture* groundPage{};
+        auto flushGround = [&] {
+            if (ground_indices_.empty()) return;
+            engine->setColor(groundPage, {255, 255, 255, 255});
+            engine->renderTexturedGeometry(groundPage, ground_vertices_, ground_indices_);
+            ground_vertices_.clear();
+            ground_indices_.clear();
+        };
+        auto drawGroundSprite = [&](TextureWarpper* tex, int sx, int sy, Color tint = {255, 255, 255, 255}) {
+            if (!tex) return;
+            if (tex->count > 1)
+            {
+                flushGround();
+                TextureManager::RenderInfo info = groundInfo;
+                info.c = tint;
+                renderKitSprite(tex, sx, sy, info);
+                return;
+            }
+            const int left = sx - tex->dx, top = sy - tex->dy;
+            const int tileW = int(tex->w * KysChess::kBiomeKitSpriteScale);
+            const int tileH = int(tex->h * KysChess::kBiomeKitSpriteScale);
+            if (left >= sceneW || top >= sceneH || left + tileW <= 0 || top + tileH <= 0) return;
+            if (tex->getTexture() != groundPage)
+            {
+                flushGround();
+                groundPage = tex->getTexture();
+            }
+            const auto src = tex->sourceRect();
+            const float x0 = static_cast<float>(left), y0 = static_cast<float>(top);
+            const float x1 = x0 + tileW, y1 = y0 + tileH;
+            const float invW = 1.0f / static_cast<float>(groundPage->w);
+            const float invH = 1.0f / static_cast<float>(groundPage->h);
+            const float u0 = src.x * invW, v0 = src.y * invH;
+            const float u1 = (src.x + src.w) * invW, v1 = (src.y + src.h) * invH;
+            const SDL_FColor fc{tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, tint.a / 255.f};
+            const int base = static_cast<int>(ground_vertices_.size());
+            ground_vertices_.insert(ground_vertices_.end(), {
+                {{x0, y0}, fc, {u0, v0}}, {{x1, y0}, fc, {u1, v0}},
+                {{x1, y1}, fc, {u1, v1}}, {{x0, y1}, fc, {u0, v1}}
+            });
+            ground_indices_.insert(ground_indices_.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        };
         const int rate = TILE_W / 18;
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 20; sum++)
         {
@@ -278,8 +321,7 @@ void SubScene::drawBackground()
                 p.y += y_;
                 if (isOutLine(ix, iy))
                 {
-                    if (auto* tile = resolveKitTexture(biome_kit_plan_->extendedGround(ix, iy)))
-                        renderKitSprite(tile, p.x, p.y, groundInfo);
+                    drawGroundSprite(resolveKitTexture(biome_kit_plan_->extendedGround(ix, iy)), p.x, p.y);
                     continue;
                 }
                 const int bh = submap_info_ ? submap_info_->BuildingHeight(ix, iy) * rate : 0;
@@ -291,28 +333,17 @@ void SubScene::drawBackground()
                     {
                         // Fill the grass skirt and extrude a dark 3D vertical platform riser beneath elevated cabin decks.
                         const int periodic = (ix % 4) + (iy % 4) * 4;
-                        if (auto* baseGrass = resolveKitTexture({ KysChess::BiomeKitPack::SharedNature, KysChess::NatureKitSprite::kGroundGrassBase + periodic }))
-                        {
-                            renderKitSprite(baseGrass, p.x, p.y, groundInfo);
-                        }
-                        TextureManager::RenderInfo riserInfo = groundInfo;
-                        riserInfo.c = { 56, 48, 42, 255 };
-                        renderKitSprite(gTex, p.x, p.y - 2, riserInfo);
-                        riserInfo.c = { 76, 66, 58, 255 };
-                        renderKitSprite(gTex, p.x, p.y - (bh / 2) - 1, riserInfo);
+                        drawGroundSprite(resolveKitTexture({ KysChess::BiomeKitPack::SharedNature, KysChess::NatureKitSprite::kGroundGrassBase + periodic }), p.x, p.y);
+                        drawGroundSprite(gTex, p.x, p.y - 2, { 56, 48, 42, 255 });
+                        drawGroundSprite(gTex, p.x, p.y - (bh / 2) - 1, { 76, 66, 58, 255 });
                     }
-                    renderKitSprite(gTex, p.x, groundY, groundInfo);
-                    if (auto* ovTex = resolveKitTexture(cell.groundOverlay))
-                    {
-                        renderKitSprite(ovTex, p.x, groundY, groundInfo);
-                    }
-                    if (auto* ov2Tex = resolveKitTexture(cell.groundSecondaryOverlay))
-                    {
-                        renderKitSprite(ov2Tex, p.x, groundY, groundInfo);
-                    }
+                    drawGroundSprite(gTex, p.x, groundY);
+                    drawGroundSprite(resolveKitTexture(cell.groundOverlay), p.x, groundY);
+                    drawGroundSprite(resolveKitTexture(cell.groundSecondaryOverlay), p.x, groundY);
                 }
             }
         }
+        flushGround();
         shadow_casters_.clear();
         auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, std::optional<int> phase,
             float opacity, bool actor) {

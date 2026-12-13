@@ -21,10 +21,12 @@ constexpr double CORPSE_BODY_SCALE_X = 0.5;
 constexpr double CORPSE_BODY_SCALE_Y = 1.0;
 constexpr int ROLE_STATUS_BAR_Y = -120;
 
-void drawCliffMesh(Engine& engine, BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
+template <typename PushBatchFn, typename FlushBatchFn>
+void drawCliffMesh(BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
     TextureWarpper& tex, Pointf center, Point anchor, Color sideTint, Color capTint,
     const BattleSceneRenderMath::CaveCurve& cap, int mask, const BattleAtmosphereRenderer::CaveWallLight& light,
-    float intensity, TextureWarpper* basalt, Point cell, const std::array<Color, 2>& basaltTints)
+    float intensity, TextureWarpper* basalt, Point cell, const std::array<Color, 2>& basaltTints,
+    PushBatchFn&& pushBatch, FlushBatchFn&& flushBatch)
 {
     // Sample the existing isometric tile at its unbent positions. The two visible
     // sides and the cap share vertices along their rim, including at tile joins.
@@ -88,12 +90,26 @@ void drawCliffMesh(Engine& engine, BattleLightingRenderer& lighting, const Battl
         return FPoint{TILE_W * (u - v), top + TILE_H * (u + v - 1)};
     });
     if (split)
-        engine.renderTexturedGeometry(sideTexture, std::span(vertices).first(sideVertices), std::span(indices).first(sideIndices));
-    engine.renderTexturedGeometry(texture, std::span(vertices).first(vertexCount).subspan(split ? sideVertices : 0),
+        pushBatch(sideTexture, std::span(vertices).first(sideVertices), std::span(indices).first(sideIndices));
+    pushBatch(texture, std::span(vertices).first(vertexCount).subspan(split ? sideVertices : 0),
         std::span(indices).first(indexCount).subspan(split ? sideIndices : 0));
     if (fog.hasLights() && sideVertices)
-        lighting.drawSurface(sideTexture, fog, std::span(world).first(sideVertices), std::span(screen).first(sideVertices),
-            std::span(uv).first(sideVertices), std::span(indices).first(sideIndices));
+    {
+        auto sideWorld = std::span(world).first(sideVertices);
+        Pointf minW = sideWorld.front(), maxW = sideWorld.front();
+        for (const auto& pt : sideWorld)
+        {
+            minW.x = std::min(minW.x, pt.x); maxW.x = std::max(maxW.x, pt.x);
+            minW.y = std::min(minW.y, pt.y); maxW.y = std::max(maxW.y, pt.y);
+            minW.z = std::min(minW.z, pt.z); maxW.z = std::max(maxW.z, pt.z);
+        }
+        if (fog.hasLightInBounds(minW, maxW, false))
+        {
+            flushBatch();
+            lighting.drawSurface(sideTexture, fog, sideWorld, std::span(screen).first(sideVertices),
+                std::span(uv).first(sideVertices), std::span(indices).first(sideIndices));
+        }
+    }
     if (light.texture)
     {
         // Reuse the lit wall's projected vertices, including its isometric shear and curved ends.
@@ -108,7 +124,7 @@ void drawCliffMesh(Engine& engine, BattleLightingRenderer& lighting, const Battl
                 vertex.tex_coord = {(src.x + src.w * float(i) / n) / atlas->w, float(src.y + src.h * j) / atlas->h};
             }
         BattleSceneRenderMath::writeGridIndices(n, 1, std::span(indices).first(6 * n));
-        engine.renderTexturedGeometry(atlas, face, std::span(indices).first(6 * n));
+        pushBatch(atlas, face, std::span(indices).first(6 * n));
         if (light.ornament)
         {
             // The crescent is inset in the wall. A hanging lantern stays upright.
@@ -125,7 +141,7 @@ void drawCliffMesh(Engine& engine, BattleLightingRenderer& lighting, const Battl
                     vertices[j * 2 + i] = {{left + width * i, y + extent * j + shear * width * (i - .5f)}, {1, 1, 1, 1},
                         {float(crop.x + crop.w * i) / light.ornament->w, float(crop.y + crop.h * j) / light.ornament->h}};
             BattleSceneRenderMath::writeGridIndices(1, 1, std::span(indices).first(6));
-            engine.renderTexturedGeometry(light.ornament, std::span(vertices).first(4), std::span(indices).first(6));
+            pushBatch(light.ornament, std::span(vertices).first(4), std::span(indices).first(6));
         }
     }
 }
@@ -752,6 +768,27 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             basaltTints[edge - 1] = BattleSceneRenderMath::paperWallFaceTint(
                 corners[edge], corners[edge + 1], ctx.atmosphere.sunLight().direction());
     }
+    Texture* spriteBatchTex{};
+    auto flushSpriteBatch = [&] {
+        if (ground_indices_.empty()) return;
+        engine->setColor(spriteBatchTex, {255, 255, 255, 255});
+        engine->renderTexturedGeometry(spriteBatchTex, ground_vertices_, ground_indices_);
+        ground_vertices_.clear();
+        ground_indices_.clear();
+        spriteBatchTex = nullptr;
+    };
+    auto pushSpriteBatch = [&](Texture* tex, std::span<const SDL_Vertex> verts, std::span<const int> idx) {
+        if (!tex || verts.empty() || idx.empty()) return;
+        if (tex != spriteBatchTex)
+        {
+            flushSpriteBatch();
+            spriteBatchTex = tex;
+        }
+        const int base = static_cast<int>(ground_vertices_.size());
+        ground_vertices_.insert(ground_vertices_.end(), verts.begin(), verts.end());
+        for (const int i : idx) ground_indices_.push_back(base + i);
+    };
+    const bool hasCombatLights = fog.hasLights();
     for (auto& d : draw_infos)
     {
         d.tex->load();
@@ -795,10 +832,57 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             const float intensity = d.wallLight.texture ? KysChess::BattleAtmosphere::lampFlicker(
                 ctx.atmosphere.caveStyle(), d.wallLight.mount, atmosphereTimeSec) : 1.f;
-            drawCliffMesh(*engine, ctx.lightingRenderer, fog, *d.tex, d.p, renderPosition, d.color, capTint,
-                d.curve, d.caveMask, d.wallLight, intensity, d.basalt, d.caveCell, basaltTints);
+            drawCliffMesh(ctx.lightingRenderer, fog, *d.tex, d.p, renderPosition, d.color, capTint,
+                d.curve, d.caveMask, d.wallLight, intensity, d.basalt, d.caveCell, basaltTints,
+                pushSpriteBatch, flushSpriteBatch);
             continue;
         }
+        const bool canBatchSprite = d.rot == 0 && d.white == 0
+            && (d.tex->count == 1 || d.animationPhase.has_value());
+        if (canBatchSprite)
+        {
+            const int frameIdx = d.animationPhase
+                ? TextureManager::cyclicFrameIndex(*d.tex, animTimeSec, *d.animationPhase)
+                : 0;
+            Texture* rawTex = d.tex->getTexture(frameIdx);
+            if (!rawTex) rawTex = d.tex->getTexture(0);
+            const Rect src = d.tex->sourceRect(frameIdx);
+            const float left = static_cast<float>(renderPosition.x - d.tex->dx);
+            const float top = static_cast<float>(renderPosition.y - d.tex->dy);
+            const float right = left + static_cast<float>(int(d.tex->w * scalex));
+            const float bottom = top + static_cast<float>(int(d.tex->h * zoomY));
+            const float invW = 1.0f / static_cast<float>(rawTex->w);
+            const float invH = 1.0f / static_cast<float>(rawTex->h);
+            const float u0 = static_cast<float>(src.x) * invW;
+            const float v0 = static_cast<float>(src.y) * invH;
+            const float u1 = static_cast<float>(src.x + src.w) * invW;
+            const float v1 = static_cast<float>(src.y + src.h) * invH;
+            const Color tint = rock ? capTint : d.color;
+            const SDL_FColor fc{tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, d.alpha / 255.f};
+            const std::array<SDL_Vertex, 4> quad{{
+                {{left, top}, fc, {u0, v0}},
+                {{right, top}, fc, {u1, v0}},
+                {{right, bottom}, fc, {u1, v1}},
+                {{left, bottom}, fc, {u0, v1}},
+            }};
+            constexpr std::array<int, 6> quadIdx{0, 1, 2, 0, 2, 3};
+            pushSpriteBatch(rawTex, quad, quadIdx);
+            if (hasCombatLights && !rock && !d.emissive && !d.corpse)
+            {
+                const float logicalW = float(d.tex->w) * d.scale;
+                const float logicalH = float(d.tex->h) * d.scale;
+                const Pointf minW{d.p.x - float(d.tex->dx), d.p.y, d.p.z + float(d.tex->dy) - logicalH};
+                const Pointf maxW{d.p.x + logicalW - float(d.tex->dx), d.p.y, d.p.z + float(d.tex->dy)};
+                if (fog.hasLightInBounds(minW, maxW, false))
+                {
+                    flushSpriteBatch();
+                    ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,
+                        {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, frameIdx);
+                }
+            }
+            continue;
+        }
+        flushSpriteBatch();
         TextureManager::getInstance()->renderTexture(d.tex,
             renderPosition.x,
             renderPosition.y,
@@ -811,7 +895,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 .white = d.white,
                 .animationPhase = d.animationPhase,
             });
-        if (!rock && !d.emissive && !d.corpse && d.white == 0)
+        if (hasCombatLights && !rock && !d.emissive && !d.corpse && d.white == 0)
         {
             const int litFrame = d.animationPhase
                 ? TextureManager::cyclicFrameIndex(*d.tex, animTimeSec, *d.animationPhase)
@@ -820,6 +904,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, litFrame);
         }
     }
+    flushSpriteBatch();
 
     ctx.atmosphere.drawSceneOverlay(
         engine,

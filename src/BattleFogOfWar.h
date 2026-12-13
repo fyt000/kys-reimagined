@@ -87,6 +87,12 @@ private:
     std::vector<Pointf> sight_allies_;
     float sight_radius_{};
     std::vector<PreparedLight> lights_;
+    bool has_ground_lights_{};
+    bool has_actor_lights_{};
+    Pointf ground_light_min_{};
+    Pointf ground_light_max_{};
+    Pointf actor_light_min_{};
+    Pointf actor_light_max_{};
     int light_bucket_width_{};
     std::vector<std::vector<std::size_t>> light_buckets_;
 };

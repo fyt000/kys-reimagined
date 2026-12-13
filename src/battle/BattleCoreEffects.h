@@ -16,6 +16,10 @@ void advanceRuntimeUnits(BattleRuntimeState& state);
 EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCast(
     const BattleRuntimeState& state);
 
+EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCastBorrowed(
+    const BattleRuntimeState& state,
+    std::pmr::vector<EffectUnitResourceBeforeCast>& storage);
+
 BattleEffectEventHeaderInput nextEffectEventHeader(
     BattleRuntimeState& state,
     int ownerUnitId,

@@ -832,16 +832,19 @@ TEST_CASE("Paper ground subdivision shares grid samples and culls before tessell
     CHECK(depthCalls == 4);
     depthCalls = 0;
     draw(0);
-    REQUIRE(vertices.size() == 64);
+    REQUIRE(vertices.size() == 25);
     REQUIRE(indices.size() == 96);
     CHECK(depthCalls <= 4 + 25);
     for (int cell = 0; cell < 16; ++cell)
     {
         const int x = cell % 4, y = cell / 4;
-        constexpr int dx[]{0, 1, 1, 0}, dy[]{0, 0, 1, 1};
-        for (int k = 0; k < 4; ++k)
+        constexpr int dx[]{0, 1, 1, 0, 1, 0}, dy[]{0, 0, 1, 0, 1, 1};
+        for (int k = 0; k < 6; ++k)
         {
-            const auto& v = vertices[cell * 4 + k];
+            const int idx = indices[cell * 6 + k];
+            REQUIRE(idx >= 0);
+            REQUIRE(static_cast<std::size_t>(idx) < vertices.size());
+            const auto& v = vertices[static_cast<std::size_t>(idx)];
             CHECK(v.position.x == (x + dx[k]) * 16);
             CHECK(v.position.y == (y + dy[k]) * 16);
             CHECK(v.tex_coord.x == v.position.x / 64);

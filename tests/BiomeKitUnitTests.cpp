@@ -1037,3 +1037,42 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK_FALSE(shaolinPlan->at(37, 40).paperWallEastOverlay.valid());
     }
 }
+
+TEST_CASE("BiomeKitScenePlan::collectReferencedSprites covers all extendedGround periodic remaps", "[chess][biome_kit]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(BiomeKitScenePlan::kCellCount);
+    // Standard 4x4 periodic ground, Riverside summer/winter north/south/interior blended cells, and 8-phase Chess Hubs riverbank.
+    plan.at(0, 0).ground = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kGroundCourtyardBase + 5 };
+    plan.at(26, 0).ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 26 };
+    plan.at(28, 63).ground = { BiomeKitPack::Riverside, RiversideKitSprite::kSnowBlendBase + 63 * 64 + 28 };
+    plan.at(20, 23).ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 23 * 64 + 20 };
+    plan.at(12, 63).ground = { BiomeKitPack::ChessHubs, ChessHubKitSprite::kRiverbankBlendBase + 2 };
+
+    const auto collected = plan.collectReferencedSprites();
+    auto contains = [&](BiomeKitSpriteRef ref) {
+        const auto it = collected.find(ref.pack);
+        return it != collected.end() && it->second.contains(ref.spriteId);
+    };
+
+    for (int y = -8; y < 72; ++y)
+    {
+        for (int x : { -8, -1, 0, 1, 2, 3, 4, 5, 6, 7, 12, 20, 26, 28, 63, 64, 71 })
+        {
+            const auto ref = plan.extendedGround(x, y);
+            if (!ref.valid()) continue;
+            CAPTURE(x, y, static_cast<int>(ref.pack), ref.spriteId);
+            CHECK(contains(ref));
+        }
+    }
+    CHECK(collected.at(BiomeKitPack::PalaceEstate).size() == 16);
+    CHECK(collected.at(BiomeKitPack::ChessHubs).size() == static_cast<std::size_t>(ChessHubKitSprite::kRiverbankBlendCols));
+    // North summer edge (26, 0..3) = 4, south winter edge (28, 60..63) = 4, interior (20, 23) = 1 -> 9 total.
+    CHECK(collected.at(BiomeKitPack::Riverside).size() == 9);
+    // Interior blended cell (20, 23) must not synthesize nonexistent outer-row sprites in sparse Riverside packs.
+    CHECK_FALSE(contains({ BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 20 }));
+    CHECK_FALSE(contains({ BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 63 * 64 + 20 }));
+    // Northern cell (26, 0) must not synthesize southern edge variants, and vice versa.
+    CHECK_FALSE(contains({ BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 63 * 64 + 26 }));
+    CHECK_FALSE(contains({ BiomeKitPack::Riverside, RiversideKitSprite::kSnowBlendBase + 28 }));
+}

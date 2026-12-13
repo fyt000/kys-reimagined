@@ -64,7 +64,11 @@ public:
     {
         shadow_key_.reset();
         cast_shadows_.clear();
+        mask_shadow_quads_.clear();
+        mask_shadow_quads_valid_ = false;
         ambient_rgba_.clear();
+        ++ambient_generation_;
+        paper_ambient_key_.reset();
     }
 
     // Returns true when the cached geometry is rebuilt.
@@ -81,13 +85,22 @@ public:
         const ShadowKey key{ &plan, cameraCell.x, cameraCell.y, viewWidthRegion, viewSumRegion, layout,
                              { ray.x, ray.y } };
         if (shadow_key_ == key) return false;
-        if (shadow_key_ && shadow_key_->plan != &plan) ambient_rgba_.clear();
+        if (shadow_key_ && shadow_key_->plan != &plan)
+        {
+            ambient_rgba_.clear();
+            ++ambient_generation_;
+            paper_ambient_key_.reset();
+        }
         KysChess::BattleAtmosphere::buildCastShadows(plan, profile_, cameraCell, viewWidthRegion,
-            viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale, layout);
+            viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale, layout, &cast_shadow_scratch_);
+        mask_shadow_quads_valid_ = false;
         shade_.rebuild(cast_shadows_, profile_);
         shadow_key_ = key;
         return true;
     }
+
+    std::uint64_t ambientGeneration() const { return ambient_generation_; }
+    bool ambientRepeats() const { return ambient_.repeat; }
 
     // Draws non-stacking multiplicative ground shadows (walls + real sprite silhouettes),
     // canopy light and fixture pools before fog of war.
@@ -108,6 +121,7 @@ public:
         int viewH,
         double timeSeconds,
         std::span<const GroundReceiver> receivers,
+        std::uint64_t receiversGeneration,
         std::span<const int> groundIndices,
         std::span<const KysChess::BattlePaperSilhouetteCaster> silhouetteCasters = {});
 
@@ -160,12 +174,25 @@ private:
     KysChess::BattleShadeField shade_;
     KysChess::BattleAmbientLayer ambient_;
     std::vector<std::uint8_t> ambient_rgba_;
+    std::uint64_t ambient_generation_{};
     SDL_Color shadow_tint_{};
+    KysChess::BattleAtmosphere::CastShadowScratch cast_shadow_scratch_;
     std::vector<KysChess::BattleCastShadow> cast_shadows_;
+    std::vector<KysChess::BattleGroundQuad> mask_shadow_quads_;
+    bool mask_shadow_quads_valid_{};
     std::vector<KysChess::BattleGroundQuad> ground_quads_;
     std::vector<KysChess::BattleGroundQuad> stage_shafts_;
     std::vector<SDL_Vertex> vertices_;
     std::vector<int> indices_;
+    std::vector<std::size_t> shadow_caster_order_;
+    struct PaperAmbientCacheKey
+    {
+        std::uint64_t ambientGeneration{};
+        std::uint64_t receiversGeneration{};
+        bool operator==(const PaperAmbientCacheKey&) const = default;
+    };
+    std::optional<PaperAmbientCacheKey> paper_ambient_key_;
+    std::vector<SDL_Vertex> paper_ambient_vertices_;
 
     TexturePtr soft_shadow_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr shadow_buffer_tex_{ nullptr, SDL_DestroyTexture };

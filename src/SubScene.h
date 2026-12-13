@@ -58,6 +58,8 @@ private:
     std::optional<KysChess::BiomeKitScenePlan> biome_kit_plan_;
     BattleAtmosphereRenderer atmosphere_;
     std::vector<KysChess::BattleSilhouetteCaster> shadow_casters_;
+    std::vector<SDL_Vertex> ground_vertices_;
+    std::vector<int> ground_indices_;
     CloudGroup* cloud_group_{ };
     UiRect preparation_button_{ 1032, 20, 216, 60 };
     std::optional<Point> walk_target_;

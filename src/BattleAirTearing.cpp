@@ -10,9 +10,9 @@
 namespace
 {
 constexpr float AirTearingIntensity = 0.50f;
-constexpr int Columns = 160;
-constexpr int Rows = 90;
-constexpr int TileCells = 8;
+constexpr int Columns = 80;
+constexpr int Rows = 45;
+constexpr int TileCells = 4;
 constexpr int BandCutoff = 3;
 constexpr int BandSamplesPerUnit = 64;
 constexpr int BandLastSample = 2 * BandCutoff * BandSamplesPerUnit;

@@ -517,6 +517,126 @@ BiomeKitSpriteRef BiomeKitScenePlan::extendedGround(int x, int y) const
     return remapPeriodicBiomeKitGround(edge.ground, x, y);
 }
 
+namespace
+{
+void collectPeriodicGroundRemaps(BiomeKitSpriteRef ref, const auto& record)
+{
+    auto recordRange16 = [&](int base) -> bool {
+        if (ref.spriteId >= base && ref.spriteId < base + 16)
+        {
+            for (int i = 0; i < 16; ++i) record(BiomeKitSpriteRef{ ref.pack, base + i });
+            return true;
+        }
+        return false;
+    };
+    switch (ref.pack)
+    {
+    case BiomeKitPack::SharedNature:
+        if (recordRange16(NatureKitSprite::kGroundGrassBase)) return;
+        if (recordRange16(NatureKitSprite::kGroundDirtBase)) return;
+        break;
+    case BiomeKitPack::PalaceEstate:
+        if (recordRange16(PalaceKitSprite::kGroundCourtyardBase)) return;
+        if (recordRange16(PalaceKitSprite::kGroundTerraceBase)) return;
+        if (recordRange16(PalaceKitSprite::kGroundCarpetBase)) return;
+        break;
+    case BiomeKitPack::MountainSect:
+        if (recordRange16(SectKitSprite::kGroundLoamBase)) return;
+        if (recordRange16(SectKitSprite::kGroundWoodPlankBase)) return;
+        if (recordRange16(SectKitSprite::kGroundBluestoneBase)) return;
+        if (recordRange16(SectKitSprite::kGroundTempleStoneBase)) return;
+        if (recordRange16(SectKitSprite::kGroundGraniteRidgeBase)) return;
+        break;
+    case BiomeKitPack::SnowMountain:
+        if (recordRange16(SnowKitSprite::kGroundSnowBase)) return;
+        break;
+    case BiomeKitPack::MountainCave:
+        if (recordRange16(CaveKitSprite::kGroundCaveFloorBase)) return;
+        break;
+    case BiomeKitPack::Riverside:
+        if (recordRange16(RiversideKitSprite::kGroundRiverBase)) return;
+        if (recordRange16(RiversideKitSprite::kGroundFordBase)) return;
+        if (recordRange16(RiversideKitSprite::kSnowFieldBase)) return;
+        if (recordRange16(RiversideKitSprite::kSnowTrackBase)) return;
+        for (int blendBase : {
+                 RiversideKitSprite::kGroundBlendBase,
+                 RiversideKitSprite::kSnowBlendBase,
+             })
+        {
+            if (ref.spriteId >= blendBase && ref.spriteId < blendBase + kCells)
+            {
+                const int cell = ref.spriteId - blendBase;
+                const int x = cell % kGrid;
+                const int y = cell / kGrid;
+                // Only boundary-row cells can be extended past the north (ty < 0) or south (ty >= kGrid) edge;
+                // interior columns in the sparse Riverside archive may have uniform terrain on the outer rows.
+                if (y == 0 || y == kGrid - 1)
+                {
+                    const int firstRow = y == 0 ? 0 : kGrid - 4;
+                    for (int offset = 0; offset < 4; ++offset)
+                    {
+                        record({ ref.pack, blendBase + idx(x, firstRow + offset) });
+                    }
+                }
+                return;
+            }
+        }
+        break;
+    case BiomeKitPack::ChessHubs:
+        if (recordRange16(ChessHubKitSprite::kPeachPaving)) return;
+        if (recordRange16(ChessHubKitSprite::kStarPaving)) return;
+        if (ref.spriteId >= ChessHubKitSprite::kRiverbankBlendBase
+            && ref.spriteId < ChessHubKitSprite::kRiverbankBlendBase
+                + ChessHubKitSprite::kRiverbankBlendRows * ChessHubKitSprite::kRiverbankBlendCols)
+        {
+            const int row = (ref.spriteId - ChessHubKitSprite::kRiverbankBlendBase)
+                / ChessHubKitSprite::kRiverbankBlendCols;
+            for (int col = 0; col < ChessHubKitSprite::kRiverbankBlendCols; ++col)
+            {
+                record({ ref.pack, ChessHubKitSprite::kRiverbankBlendBase
+                    + row * ChessHubKitSprite::kRiverbankBlendCols + col });
+            }
+            return;
+        }
+        break;
+    case BiomeKitPack::None:
+        break;
+    }
+}
+}    // namespace
+
+std::map<BiomeKitPack, std::set<int>> BiomeKitScenePlan::collectReferencedSprites() const
+{
+    std::map<BiomeKitPack, std::set<int>> sprites;
+    auto record = [&](BiomeKitSpriteRef ref) {
+        if (ref.valid()) sprites[ref.pack].insert(ref.spriteId);
+    };
+    for (const auto& cell : cells)
+    {
+        if (cell.ground.valid())
+        {
+            record(cell.ground);
+            // Extended Paper ground remaps periodic ground families across all phase offsets.
+            collectPeriodicGroundRemaps(cell.ground, record);
+        }
+        record(cell.groundOverlay);
+        record(cell.groundSecondaryOverlay);
+        record(cell.foregroundPrimary);
+        record(cell.foregroundSecondary);
+        record(cell.paperRail);
+        record(cell.paperWallSide);
+        record(cell.paperWallCap);
+        record(cell.paperWallCapProp);
+        record(cell.paperWallEastOverlay);
+        record(cell.decoration);
+    }
+    for (const auto& anim : groundAnimations)
+        record(anim.sprite);
+    if (!mountedLights.empty())
+        record(mountedLightSprite);
+    return sprites;
+}
+
 bool hasBiomeKitBattlefield(int battlefieldId)
 {
     switch (battlefieldId)

@@ -279,7 +279,12 @@ RuntimeCastPolicies runtimeCastPoliciesForSkill(
     {
         return {};
     }
-    const auto resources = CoreDetail::snapshotEffectResourcesBeforeCast(state);
+    std::array<std::byte, 4096> buffer;
+    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
+    std::pmr::vector<EffectUnitResourceBeforeCast> resourceStorage(&memory);
+    const auto resources = CoreDetail::snapshotEffectResourcesBeforeCastBorrowed(
+        state,
+        resourceStorage);
     auto payload = CoreDetail::makeCastPlanEventData(
         unit.id,
         magicId,
@@ -291,8 +296,6 @@ RuntimeCastPolicies runtimeCastPoliciesForSkill(
         false,
         resources,
         provenance);
-    std::array<std::byte, 4096> buffer;
-    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
     return runtimeCastPolicies(queryExactRuntimeRules(
         state,
         random,
@@ -593,7 +596,10 @@ void refreshRuntimeCastSkillBonuses(
     {
         std::array<std::byte, 4096> buffer;
         std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-        const auto resources = CoreDetail::snapshotEffectResourcesBeforeCast(state);
+        std::pmr::vector<EffectUnitResourceBeforeCast> resourceStorage(&memory);
+        const auto resources = CoreDetail::snapshotEffectResourcesBeforeCastBorrowed(
+            state,
+            resourceStorage);
         const auto matches = queryExactRuntimeRules(
             state,
             input.unit.id,

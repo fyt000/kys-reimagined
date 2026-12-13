@@ -106,7 +106,8 @@ private:
         float spriteScale = 1.0f;
         Pointf anchor;
         Pointf sortAnchor;
-        float sortDepth{};
+        Pointf worldMin;
+        Pointf worldMax;
         std::array<Pointf, 4> world{};
         std::array<FPoint, 4> source{};
         bool hasQuad{};
@@ -139,6 +140,13 @@ private:
         float invTexH{};
         std::vector<SDL_Vertex> vertices;
         std::vector<int> indices;
+    };
+
+    struct PaperSortKey
+    {
+        float depth{};
+        std::uint8_t turn{};
+        std::uint32_t index{};
     };
 
     struct CachedPlane
@@ -183,6 +191,7 @@ private:
     Uint64 last_control_ticks_{};
     PaperSky paper_sky_;
     PaperGroundGrid paper_ground_grid_;
+    std::uint64_t paper_ground_receivers_generation_{};
     std::optional<Camera> paper_ground_projection_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> paper_ground_layer_{nullptr, SDL_DestroyTexture};
     bool paper_ground_layer_ready_{};
@@ -197,8 +206,13 @@ private:
     std::optional<Point> paper_building_center_;
     std::array<int, 3> paper_building_sun_key_{};
     std::vector<PaperSprite> paper_static_sprites_;
-    std::vector<PaperSprite> paper_sprites_;
-    std::vector<std::size_t> paper_sprite_order_;
+    std::vector<PaperSprite> paper_dynamic_sprites_;
+    std::optional<Pointf> static_sort_forward_;
+    std::vector<PaperSortKey> paper_static_sort_keys_;
+    std::vector<PaperSortKey> paper_dynamic_sort_keys_;
+    std::vector<PaperSortKey> paper_sort_keys_;
+    std::uint64_t static_ambient_generation_{};
+    std::vector<Color> paper_static_lit_colors_;
     std::optional<Camera> wall_projection_;
     std::vector<CachedPlane> wall_planes_;
     std::vector<SDL_Vertex> wall_vertices_;

@@ -5,6 +5,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory_resource>
 #include <optional>
@@ -400,7 +401,7 @@ private:
     void retireCast(BattleCastId castId);
 
     BattleCastExecutionState execution_;
-    std::vector<BattleCastRuntime> retiredCasts_;
+    std::deque<BattleCastRuntime> retiredCasts_;
 };
 
 }    // namespace KysChess::Battle

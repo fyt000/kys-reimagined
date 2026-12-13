@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -48,7 +49,7 @@ class LoadQueue
 public:
     void addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy = LoadPolicy::AllowMissing);
     void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing,
-        std::set<int> whiteMasks = {});
+        std::set<int> whiteMasks = {}, std::optional<std::set<int>> spriteFilter = std::nullopt);
 
     void add(std::string label, std::function<LoadProgress(bool)> advance, LoadProgress progress = { })
     {
