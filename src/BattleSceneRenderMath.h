@@ -246,7 +246,7 @@ struct DirectionalSpriteMesh
 };
 
 inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint size,
-    FPoint anchor, FPoint scale, float radians, float reveal)
+    FPoint anchor, FPoint scale, float radians, float reveal, FPoint atlasOrigin, int pixelsPerUnit)
 {
     assert(reveal >= 0 && reveal <= 1);
     DirectionalSpriteMesh mesh;
@@ -259,7 +259,8 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
         for (int row = 0; row < 2; ++row)
         {
             const int i = col * 2 + row;
-            mesh.source[i] = {columns[col], row * size.y};
+            mesh.source[i] = {atlasOrigin.x + columns[col] * pixelsPerUnit,
+                atlasOrigin.y + row * size.y * pixelsPerUnit};
             const FPoint local{(columns[col] - anchor.x) * scale.x,
                 (row * size.y - anchor.y) * scale.y};
             mesh.positions[i] = {position.x + local.x * cos - local.y * sin,

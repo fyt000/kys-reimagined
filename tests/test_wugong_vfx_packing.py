@@ -12,6 +12,7 @@ from tools.art.pack_battle_vfx import (
     CHAIN,
     COMMON_CLIPS,
     FAN,
+    HiDpiFrames,
     PHASES,
     build_common_package,
     build_wugong_package,
@@ -28,6 +29,38 @@ from tools.art.pack_battle_vfx import (
 
 
 class WugongPackingTests(unittest.TestCase):
+    def test_repack_rejects_inconsistent_density_within_a_clip(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / '241.zip'
+            image = Image.new('RGBA', (12, 10), 'red')
+            clips = {phase: encode_clip([image], (6, 5)) for phase in PHASES}
+            clips['flight'] = encode_clip([image, image], (6, 5))
+            for marker in ('1', '2'):
+                with self.subTest(marker=marker):
+                    build_wugong_package(path, 241, clips)
+                    with ZipFile(path, 'a') as archive:
+                        archive.writestr('sprites@2x', marker)
+                    with self.assertRaisesRegex(ValueError, 'flight.*mixed'):
+                        read_packaged_clips(path)
+
+    def test_mixed_density_survives_partial_repacking_with_logical_anchors(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / '241.zip'
+            small = Image.new('RGBA', (12, 10), 'red')
+            large = Image.new('RGBA', (24, 20), 'blue')
+            clips = {phase: encode_clip([small], (6, 5)) for phase in PHASES}
+            clips['flight'] = encode_clip([large, large], (11, 5), density=2)
+            build_wugong_package(path, 241, clips)
+            meta, loaded = read_packaged_clips(path)
+            self.assertEqual(meta['bodyLength'], 11)
+            self.assertIsInstance(loaded['flight'][0], HiDpiFrames)
+            self.assertNotIsInstance(loaded['impact'][0], HiDpiFrames)
+            loaded['cast'] = encode_clip([small, small], (6, 5))
+            build_wugong_package(path, 241, loaded)
+            with ZipFile(path) as archive:
+                self.assertEqual(archive.read('sprites@2x').split(), [b'2', b'3'])
+            self.assertEqual(read_packaged_clips(path)[1]['flight'], clips['flight'])
+
     def test_painted_clips_keep_unrelated_frames_and_anchors(self):
         with TemporaryDirectory() as temp:
             directory = Path(temp)
@@ -203,10 +236,12 @@ class WugongPackingTests(unittest.TestCase):
             clips = painted_clips(source, 226, required=True)
             frames, anchors = clips['flight']
             self.assertEqual(anchors, [(180, 44)] * 8)
+            self.assertIsInstance(frames, HiDpiFrames)
             for frame in frames:
                 mask = Image.open(BytesIO(frame)).getchannel('A')
-                self.assertGreater(mask.getpixel((95, 44)), 200)
-                self.assertLess(mask.getbbox()[3] - mask.getbbox()[1], 20)
+                self.assertEqual(mask.size, (378, 176))
+                self.assertGreater(mask.getpixel((190, 88)), 200)
+                self.assertLess(mask.getbbox()[3] - mask.getbbox()[1], 40)
             bursts, centers = clips['impact']
             self.assertEqual(centers[0], (29, 29))
             for frame in bursts[:2]:
@@ -303,6 +338,33 @@ class WugongPackingTests(unittest.TestCase):
             metadata, updated_clips = read_packaged_clips(target)
             self.assertEqual(metadata, original_metadata)
             self.assertEqual(updated_clips, clips | {'area_fire': ([encode(master)], [(3, -7)])})
+
+    def test_legacy_common_source_does_not_replace_hd_fire_cue(self):
+        with TemporaryDirectory() as temp:
+            source = Path(temp)
+            (source / 'common').mkdir()
+            old = encode_clip([Image.new('RGBA', (38, 38), 'red')], (19, 19))
+            target = source / 'common.zip'
+            build_common_package(target, dict.fromkeys(COMMON_CLIPS, old))
+            with ZipFile(source / 'common/cue_fire.zip', 'w') as archive:
+                archive.writestr('0.webp', old[0][0])
+                archive.writestr('index.txt', '0: 19, 19\n')
+            sheet = source / 'cue-fire.png'
+            atlas = Image.new('RGBA', (304, 228))
+            for row in range(3):
+                for col in range(4):
+                    atlas.putpixel((col * 76 + 38, row * 76 + 38), (255, 128, 0, 255))
+            atlas.save(sheet)
+            update_common_from_sources(source, source)
+            frames, anchors = read_packaged_clips(target)[1]['cue_fire']
+            self.assertIsInstance(frames, HiDpiFrames)
+            self.assertEqual(anchors, [(19, 19)] * 12)
+            self.assertEqual(Image.open(BytesIO(frames[0])).size, (76, 76))
+            sheet.unlink()
+            update_common_from_sources(source, source)
+            repacked = read_packaged_clips(target)[1]['cue_fire']
+            self.assertIsInstance(repacked[0], HiDpiFrames)
+            self.assertEqual(repacked, (frames, anchors))
 
     def test_common_builds_from_named_sources_and_preserves_death_blast(self):
         with TemporaryDirectory() as temp:

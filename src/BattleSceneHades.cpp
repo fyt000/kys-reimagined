@@ -966,7 +966,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
     view.focus_.setAutoCenter(!SystemSettings::getInstance()->data().manualCamera);
     view.paper_renderer_.resetSky();
 
-    Engine::getInstance()->getAssistTextureSize("scene", view.render_center_x_, view.render_center_y_);
+    Engine::getInstance()->getUISize(view.render_center_x_, view.render_center_y_);
     view.render_center_x_ /= 2;
     view.render_center_y_ /= 2;
     view.view_width_region_ = view.render_center_x_ / TILE_W / 2 + 3;

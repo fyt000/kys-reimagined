@@ -2,6 +2,7 @@
 #include "GameUtil.h"
 #include "SystemSettings.h"
 #include "TextureUpload.h"
+#include "WorldRenderSize.h"
 #include "StringUtil.h"
 #define _USE_MATH_DEFINES
 #include <cmath>
@@ -194,13 +195,15 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
 
     std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
 
-    createMainTexture(ui_w_, ui_h_);
+    max_texture_size_ = getMaxTextureSize();
     if (supportsDesktopFullscreen())
     {
         auto* settings = SystemSettings::getInstance();
         settings->setBorderlessFullscreen(settings->data().borderlessFullscreen, false);
     }
-    return 0;
+    setPresentPosition();
+    commitCurrentPresentPosition();
+    return beginWorldFrame() ? 0 : -1;
 }
 
 int Engine::getWindowWidth() const
@@ -264,7 +267,7 @@ void Engine::setWindowSize(int w, int h)
     }
 
     SDL_SetWindowSize(window_, win_w_, win_h_);
-    setPresentPosition(tex_);
+    setPresentPosition();
 
     SDL_ShowWindow(window_);
     SDL_RaiseWindow(window_);
@@ -289,16 +292,70 @@ void Engine::setWindowPosition(int x, int y) const
     SDL_SetWindowPosition(window_, x, y);
 }
 
-void Engine::createMainTexture(int w, int h)
+bool Engine::createWorldTargets(int steps)
 {
-    if (tex_)
+    const int w = ui_w_ * steps / WorldRender::StepsPerUnit;
+    const int h = ui_h_ * steps / WorldRender::StepsPerUnit;
+    if (tex_ && tex_->w == w && tex_->h == h) return true;
+
+    // SDL stores scale per target. Leave the window and unrelated caches at 1:1.
+    auto makeTarget = [&]() -> Texture* {
+        auto* target = createRenderedTexture(w, h);
+        if (!target) return nullptr;
+        if (!WorldRender::initializeTarget(renderer_, target, ui_w_, ui_h_))
+        {
+            resetRenderTarget();
+            destroyTexture(target);
+            return nullptr;
+        }
+        return target;
+    };
+
+    // Replace the pair together, retaining the previous frame and weather tint.
+    auto* nextMain = makeTarget();
+    if (!nextMain) return false;
+    auto* nextScene = makeTarget();
+    if (!nextScene)
     {
-        color_cache_.erase(tex_);
-        SDL_DestroyTexture(tex_);
+        resetRenderTarget();
+        destroyTexture(nextMain);
+        return false;
     }
-    tex_ = createRenderedTexture(w, h);
-    setPresentPosition(tex_);
-    commitCurrentPresentPosition(tex_);
+    auto& scene = tex_map_["scene"];
+    if (scene)
+    {
+        if (!SDL_SetRenderTarget(renderer_, nextMain) || !SDL_RenderTexture(renderer_, tex_, nullptr, nullptr))
+        {
+            resetRenderTarget();
+            destroyTexture(nextScene);
+            destroyTexture(nextMain);
+            return false;
+        }
+        if (auto it = color_cache_.find(scene); it != color_cache_.end())
+            setColor(nextScene, it->second);
+        destroyTexture(scene);
+        destroyTexture(tex_);
+    }
+    tex_ = nextMain;
+    scene = nextScene;
+    return true;
+}
+
+bool Engine::beginWorldFrame()
+{
+    const int steps = WorldRender::scaleSteps(ui_w_, ui_h_, rect_, max_texture_size_, software_renderer_);
+    if (steps != requested_world_steps_)
+    {
+        requested_world_steps_ = steps;
+        if (!createWorldTargets(steps))
+        {
+            LOG("Cannot allocate world targets at {}/8 scale: {}\n", steps, SDL_GetError());
+            if (!tex_ && (steps == WorldRender::StepsPerUnit || !createWorldTargets(WorldRender::StepsPerUnit)))
+                return false;
+        }
+    }
+    setRenderMainTexture();
+    return true;
 }
 
 // Create a dedicated render target for drawing scenes before upscaling.
@@ -347,41 +404,26 @@ Texture* Engine::cloneTexture(Texture* source) const
     return clone;
 }
 
-std::optional<PresentLayoutInput> Engine::makePresentLayoutInput(Texture* tex) const
+PresentLayoutInput Engine::makePresentLayoutInput() const
 {
-    if (!tex)
-    {
-        return std::nullopt;
-    }
     PresentLayoutInput input;
-    getTextureSize(tex, input.textureWidth, input.textureHeight);
-    input.uiWidth = ui_w_;
-    input.uiHeight = ui_h_;
+    input.textureWidth = input.uiWidth = ui_w_;
+    input.textureHeight = input.uiHeight = ui_h_;
     input.keepRatio = keep_ratio_;
     input.rotation = rotation_;
     input.ratioX = ratio_x_;
     input.ratioY = ratio_y_;
-    if (input.textureWidth <= 0 || input.textureHeight <= 0
-        || input.uiWidth <= 0 || input.uiHeight <= 0)
-    {
-        return std::nullopt;
-    }
     return input;
 }
 
-void Engine::setPresentPosition(Texture* tex)
+void Engine::setPresentPosition()
 {
-    auto input = makePresentLayoutInput(tex);
-    if (!input)
-    {
-        return;
-    }
-    getWindowSize(input->windowWidth, input->windowHeight);
-    if (input->windowWidth <= 0 || input->windowHeight <= 0)
-    {
-        return;
-    }
-    rect_ = computePresentLayout(*input, 0).presentRect;
+    if (!renderer_) return;
+    auto input = makePresentLayoutInput();
+    // The backbuffer is in pixels. Window events and input stay in window units.
+    if (SDL_GetRenderOutputSize(renderer_, &input.windowWidth, &input.windowHeight)
+        && input.windowWidth > 0 && input.windowHeight > 0)
+        rect_ = computePresentLayout(input, 0).presentRect;
 }
 
 void Engine::commitPresentLayout(PresentLayoutInput input)
@@ -408,25 +450,18 @@ void Engine::commitPresentLayout(PresentLayoutInput input)
     PointerInput::instance().commitPresentGeometry(geometry);
 }
 
-void Engine::commitCurrentPresentPosition(Texture* tex)
+void Engine::commitCurrentPresentPosition()
 {
-    auto input = makePresentLayoutInput(tex);
-    if (!input)
-    {
-        return;
-    }
-    getWindowSize(input->windowWidth, input->windowHeight);
-    commitPresentLayout(*input);
+    if (!window_) return;
+    auto input = makePresentLayoutInput();
+    getWindowSize(input.windowWidth, input.windowHeight);
+    commitPresentLayout(input);
 }
 
-void Engine::commitPresentPosition(Texture* tex, const EngineEvent& event)
+void Engine::commitPresentPosition(const EngineEvent& event)
 {
-    auto input = makePresentLayoutInput(tex);
-    if (!input || !applyWindowResizeToPresentLayout(*input, event))
-    {
-        return;
-    }
-    commitPresentLayout(*input);
+    auto input = makePresentLayoutInput();
+    if (applyWindowResizeToPresentLayout(input, event)) commitPresentLayout(input);
 }
 
 Texture* Engine::createTexture(PixelFormat pix_fmt, TextureAccess a, int w, int h) const
@@ -913,7 +948,7 @@ bool Engine::setFullscreen(bool enabled)
         return false;
     }
 
-    setPresentPosition(tex_);
+    setPresentPosition();
     renderClear();
     return true;
 }
@@ -991,24 +1026,25 @@ Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, b
 bool Engine::setKeepRatio(bool b)
 {
     keep_ratio_ = b;
-    setPresentPosition(tex_);
-    commitCurrentPresentPosition(tex_);
+    setPresentPosition();
+    commitCurrentPresentPosition();
     return keep_ratio_;
 }
 
 void Engine::setUISize(int w, int h)
 {
+    requested_world_steps_ = 0;
     ui_w_ = w;
     ui_h_ = h;
-    setPresentPosition(tex_);
-    commitCurrentPresentPosition(tex_);
+    setPresentPosition();
+    commitCurrentPresentPosition();
 }
 
 double Engine::setRotation(double r)
 {
     rotation_ = r;
-    setPresentPosition(tex_);
-    commitCurrentPresentPosition(tex_);
+    setPresentPosition();
+    commitCurrentPresentPosition();
     return rotation_;
 }
 
@@ -1016,8 +1052,8 @@ void Engine::setRatio(double x, double y)
 {
     ratio_x_ = x;
     ratio_y_ = y;
-    setPresentPosition(tex_);
-    commitCurrentPresentPosition(tex_);
+    setPresentPosition();
+    commitCurrentPresentPosition();
 }
 
 Texture* Engine::transRGBABitmapToTexture(const uint8_t* src, uint32_t color, int w, int h, int stride) const
@@ -1087,7 +1123,10 @@ void Engine::fillColor(Color color, int x, int y, int w, int h, BlendMode blend)
 {
     if (w < 0 || h < 0)
     {
-        getWindowSize(w, h);
+        Rect viewport;
+        SDL_GetRenderViewport(renderer_, &viewport);
+        w = viewport.w;
+        h = viewport.h;
     }
     Rect r{ x, y, w, h };
     SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);
@@ -1349,7 +1388,7 @@ void Engine::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, in
 void Engine::renderMainTextureToWindow()
 {
     resetRenderTarget();
-    setPresentPosition(tex_);
+    setPresentPosition();
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
     renderTexture(tex_);
@@ -1747,7 +1786,7 @@ void resize_to_viewport(int w, int h, int css_w, int css_h)
         c.style.width = $0 + 'px';
         c.style.height = $1 + 'px';
     }, css_w, css_h);
-    eng->setPresentPosition(eng->getMainTexture());
+    eng->setPresentPosition();
 }
 }
 #endif

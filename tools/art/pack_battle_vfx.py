@@ -196,18 +196,37 @@ def read_clip_source(path):
 
 
 
+class HiDpiFrames(list[bytes]):
+    """Frames stored at two pixels per logical unit. Anchors stay logical."""
+
+
+def density_for(source_size, logical_size):
+    return 2 if all(s >= 2 * n for s, n in zip(source_size, logical_size)) else 1
+
+
+def scaled(size, density):
+    return tuple(n * density for n in size)
+
+
 def read_packaged_clips(zip_path):
     """Read existing clips (raw WebP bytes + anchors) and vfx.json from a battle_vfx zip."""
     with zipfile.ZipFile(zip_path) as archive:
         meta = json.loads(archive.read('vfx.json').decode('utf-8'))
         names = archive.namelist()
+        hd = set(map(int, archive.read('sprites@2x').split())) if 'sprites@2x' in names else set()
         frame_count = sum(1 for n in names if n.endswith('.webp') and '/' not in n and n[:-5].isdigit())
         anchors = parse_index_txt(archive.read('index.txt').decode('utf-8'), frame_count) if 'index.txt' in names else [(0, 0)] * frame_count
         section = meta.get('phases') or meta.get('clips') or {}
         clips = {}
         for clip_name, info in section.items():
             start, count = info['start'], info['count']
-            clip_frames = [archive.read(f'{start + i}.webp') for i in range(count)]
+            frame_ids = range(start, start + count)
+            hd_count = sum(i in hd for i in frame_ids)
+            if 0 < hd_count < count:
+                raise ValueError(f'{zip_path}: {clip_name} has mixed 1x and 2x frames')
+            clip_frames = [archive.read(f'{i}.webp') for i in frame_ids]
+            if hd_count:
+                clip_frames = HiDpiFrames(clip_frames)
             clip_anchors = anchors[start:start + count]
             clips[clip_name] = (clip_frames, clip_anchors)
         return meta, clips
@@ -217,9 +236,12 @@ def write_vfx_zip(target, clip_data, metadata):
     """Write a self-contained VFX zip with contiguous 0..N.webp, index.txt, and vfx.json."""
     index_lines = []
     frame_blobs = []
+    hd = []
     cursor = 0
     for clip_name, (frames, anchors) in clip_data:
         assert len(frames) == len(anchors)
+        if isinstance(frames, HiDpiFrames):
+            hd.extend(range(cursor, cursor + len(frames)))
         for i, (blob, (dx, dy)) in enumerate(zip(frames, anchors)):
             index_lines.append(f'{cursor + i}: {dx}, {dy}\n')
             frame_blobs.append(blob)
@@ -230,6 +252,8 @@ def write_vfx_zip(target, clip_data, metadata):
         with zipfile.ZipFile(tmp_path, 'w', zipfile.ZIP_STORED) as archive:
             archive.writestr('vfx.json', json.dumps(metadata, ensure_ascii=False, indent=2) + '\n')
             archive.writestr('index.txt', ''.join(index_lines))
+            if hd:
+                archive.writestr('sprites@2x', ' '.join(map(str, hd)))
             for i, blob in enumerate(frame_blobs):
                 archive.writestr(f'{i}.webp', blob)
         os.replace(tmp_path, target)
@@ -362,8 +386,10 @@ def encode(image):
     return output.getvalue()
 
 
-def encode_clip(frames, anchor):
-    return [encode(frame) for frame in frames], [anchor] * len(frames)
+def encode_clip(frames, anchor, density=1):
+    blobs = HiDpiFrames() if density == 2 else []
+    blobs.extend(encode(frame) for frame in frames)
+    return blobs, [anchor] * len(frames)
 
 
 def sequence(keys, duration, loop=False):
@@ -523,15 +549,17 @@ def load_paint(path):
 def chain_clips(sheet, trail, head):
     def cut(box, size):
         bounds = tuple(round(v * sheet.size[i % 2] / 1254) for i, v in enumerate(box))
-        return sheet.crop(bounds).resize(size, Image.Resampling.LANCZOS)
+        sprite = sheet.crop(bounds)
+        density = density_for(sprite.size, size)
+        return sprite.resize(scaled(size, density), Image.Resampling.LANCZOS), density
 
     # The moving tip stays round even when a short hop compresses the trail.
-    bolt = cut(trail, (256, 48))
+    bolt, bolt_density = cut(trail, (256, 48))
     height = 36
     width = min(60, round(height * (head[2] - head[0]) / (head[3] - head[1])))
-    spark = cut(head, (width, height))
-    return {'link': encode_clip([bolt], (255, 24)),
-            'spark': encode_clip([spark], (width // 2, height // 2))}
+    spark, spark_density = cut(head, (width, height))
+    return {'link': encode_clip([bolt], (255, 24), bolt_density),
+            'spark': encode_clip([spark], (width // 2, height // 2), spark_density)}
 
 
 def painted_key(sprite, size):
@@ -551,14 +579,16 @@ def mask_columns(sprite, opacity):
 
 def melee_clip(sheet, index):
     row, col = divmod(index, 3)
-    key = painted_key(cell(sheet, col, row, 3, 6), (76, 76))
+    sprite = cell(sheet, col, row, 3, 6)
+    density = density_for(sprite.size, (76, 76))
+    key = painted_key(sprite, scaled((76, 76), density))
     # Lead with the knuckles even on an immediate hit. Reveal towards the
     # wrist, hold the silhouette, then shed the wake as the renderer fades it.
     frames = []
     for i in range(10):
         trailing = max(.61 - i * .23, (i - 5) * .22)
         frames.append(mask_columns(key, lambda x: max(0, min(1, 1 + (x - trailing) * 4))))
-    return encode_clip(frames, (48, 36))
+    return encode_clip(frames, (48, 36), density)
 
 
 def flight_clip(sheet, page, index, flight):
@@ -573,8 +603,10 @@ def flight_clip(sheet, page, index, flight):
     if flight == 569:
         tip_y = .24
     width = 172 if flight == 221 else 174
-    key = painted_key(cell(sheet, col, row, 3, rows), (width, 96))
-    anchor = (round(width * tip_x), round(key.height * tip_y))
+    sprite = cell(sheet, col, row, 3, rows)
+    density = density_for(sprite.size, (width, 96))
+    key = painted_key(sprite, scaled((width, 96), density))
+    anchor = (round(width * tip_x), round(96 * tip_y))
     # A traveling pulse through the ink tail. Keep the leading third solid
     # so frame skipping never makes the collision point wink out.
     frames = []
@@ -583,19 +615,20 @@ def flight_clip(sheet, page, index, flight):
             wave = .5 + .5 * math.cos(math.tau * (x * 1.5 - frame / 8))
             return 1 - .54 * max(0, 1 - 1.5 * x) * wave
         frames.append(mask_columns(key, opacity))
-    return encode_clip(frames, anchor)
+    return encode_clip(frames, anchor, density)
 
 
 def meridian_clip(sheet):
     # Each ray is its own projectile. A common glint registration keeps the
     # main shot and the five flanks aligned through the entire cycle.
     keys = []
+    half = round(96 * sheet.height / 1254)
+    density = density_for((sheet.width, 2 * half), (189, 88))
     for center in (198, 508, 816, 1100):
         y = round(center * sheet.height / 1254)
-        half = round(96 * sheet.height / 1254)
         brush = sheet.crop((0, y - half, sheet.width, y + half))
-        keys.append(painted_key(brush, (189, 88)).convert('RGBa'))
-    return encode_clip([f.convert('RGBA') for f in sequence(keys, 8, True)], (180, 44))
+        keys.append(painted_key(brush, scaled((189, 88), density)).convert('RGBa'))
+    return encode_clip([f.convert('RGBA') for f in sequence(keys, 8, True)], (180, 44), density)
 
 
 def wave_clip(sheet, index):
@@ -622,18 +655,19 @@ def contact_clip(path, row, size, immediate, _modified_ns):
     # Many families use the same material on contact. Only encode it once
     # per batch, keeping the archives self-contained at runtime.
     sheet = load_paint(path)
+    density = density_for((sheet.width // 4, sheet.height // 6), (size, size))
     keys = []
     for column in range(4):
         sprite = cell(sheet, column, row, 4, 6)
         if path.name == 'contact-forms-b.png' and row == 2 and column == 2:
             # An isolated petal in the spray cell belongs to the row above.
             sprite.paste((0, 0, 0, 0), tuple(round(v * sprite.width / 256) for v in (69, 23, 136, 94)))
-        keys.append(painted_key(sprite, (size, size)).convert('RGBa'))
+        keys.append(painted_key(sprite, scaled((size, size), density)).convert('RGBa'))
     # A piercing head moves on after the contact tick. Its brightest frame
     # must coincide with the tip, even if the first display sample is odd.
     frames = ([keys[1]] + sequence(keys[1:], 11) if immediate
               else sequence(keys[:2], 3)[:-1] + sequence(keys[1:], 10))
-    return encode_clip([frame.convert('RGBA') for frame in frames], (size // 2, size // 2))
+    return encode_clip([frame.convert('RGBA') for frame in frames], (size // 2, size // 2), density)
 
 
 def painted_clips(source, flight, *, impact_only=False, required=False):
@@ -681,12 +715,13 @@ def painted_clips(source, flight, *, impact_only=False, required=False):
 
 
 def painted_sequence(sheet, rows, row, phase, size, anchor, *, inset=0):
+    density = density_for((sheet.width // 4 - 2 * inset, sheet.height // rows - 2 * inset), size)
     keys = []
     for column in range(4):
         sprite = cell(sheet, column, row, 4, rows, inset)
-        keys.append(painted_key(sprite, size).convert('RGBa'))
+        keys.append(painted_key(sprite, scaled(size, density)).convert('RGBa'))
     frames = sequence(keys, 10 if phase == 'strike' else 16, phase == 'flight')
-    return encode_clip([frame.convert('RGBA') for frame in frames], anchor)
+    return encode_clip([frame.convert('RGBA') for frame in frames], anchor, density)
 
 
 def martial(source, destination, flight, forms, impact_only=False, *, brushes_only=False):
@@ -750,7 +785,8 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
         if compact_chain:
             size = ((96, 96), (104, 64), (112, 112), (80, 80))[phase_idx]
         anchor = (round(size[0] * .88) if phase_idx == 1 and not compact_chain else size[0] // 2, size[1] // 2)
-        keys = [sprite.resize(size, Image.Resampling.LANCZOS) for sprite in sprites]
+        density = min(density_for(sprite.size, size) for sprite in sprites)
+        keys = [sprite.resize(scaled(size, density), Image.Resampling.LANCZOS) for sprite in sprites]
         duration = (10, 16, 16, 10)[phase_idx]
         if full_flight:
             frames = keys
@@ -762,7 +798,7 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
             for i, frame in enumerate(frames):
                 fade = min(1, (duration - 1 - i) / 3)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-        phase_clips[phase] = encode_clip(frames, anchor)
+        phase_clips[phase] = encode_clip(frames, anchor, density)
 
     preserved_styles = {}
     signature = False
@@ -823,9 +859,22 @@ def update_common_from_sources(source, destination, *, area_fire_only=False):
         _, clips = read_packaged_clips(target)
     if not area_fire_only:
         for name in COMMON_CLIPS:
+            # Legacy clip ZIPs contain only 1x frames. Keep an existing HD
+            # clip unless a replacement sheet below supplies the artwork.
+            if name in clips and isinstance(clips[name][0], HiDpiFrames):
+                continue
             master = source / 'common' / f'{name}.zip'
             if master.exists():
                 clips[name] = read_clip_source(master)
+
+    fire_cue = source / 'cue-fire.png'
+    if not area_fire_only and fire_cue.exists():
+        sheet = load_paint(fire_cue)
+        if density_for((sheet.width // 4, sheet.height // 3), (38, 38)) != 2:
+            raise ValueError('cue-fire.png needs a 4x3 sheet with at least 76x76 pixels per cell')
+        frames = [cell(sheet, col, row, 4, 3).resize((76, 76), Image.Resampling.LANCZOS)
+                  for row in range(3) for col in range(4)]
+        clips['cue_fire'] = encode_clip(frames, (19, 19), 2)
 
     fire_source = source / 'area-fire-lossless.zip'
     if not fire_source.exists():
@@ -864,47 +913,43 @@ def update_common_from_sources(source, destination, *, area_fire_only=False):
         if not path.exists():
             continue
         atlas = Image.open(path).convert('RGBA')
+        density = density_for((atlas.width // 4, atlas.height // 4), (96, 96))
         for row, clip_name, duration, anchor in rows:
-            keys = [cell(atlas, col, row).resize((96, 96), Image.Resampling.LANCZOS) for col in range(4)]
+            keys = [cell(atlas, col, row).resize(scaled((96, 96), density), Image.Resampling.LANCZOS) for col in range(4)]
             frames = sequence(keys, duration)
             fade_tail = 3 if duration <= 12 else 5
             for i, frame in enumerate(frames):
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * min(1, (duration - 1 - i) / fade_tail))))
-            clips[clip_name] = encode_clip(frames, anchor)
+            clips[clip_name] = encode_clip(frames, anchor, density)
 
-    heal_path = source / 'cue-heal.png'
-    if heal_path.exists():
-        atlas = Image.open(heal_path).convert('RGBA')
-        frames = [cell(atlas, col, row).resize((128, 128), Image.Resampling.LANCZOS)
+    for filename, name, anchor in (('cue-heal.png', 'cue_heal', (64, 90)),
+                                    ('poison-spread.png', 'poison_spread', (64, 80))):
+        path = source / filename
+        if not path.exists():
+            continue
+        atlas = Image.open(path).convert('RGBA')
+        density = density_for((atlas.width // 4, atlas.height // 4), (128, 128))
+        frames = [cell(atlas, col, row).resize(scaled((128, 128), density), Image.Resampling.LANCZOS)
                   for row in range(4) for col in range(4)]
         for i, frame in enumerate(frames):
             fade = min(1, (15 - i) / 3)
             frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-        clips['cue_heal'] = encode_clip(frames, (64, 90))
-
-    poison_path = source / 'poison-spread.png'
-    if poison_path.exists():
-        atlas = Image.open(poison_path).convert('RGBA')
-        frames = [cell(atlas, col, row).resize((128, 128), Image.Resampling.LANCZOS)
-                  for row in range(4) for col in range(4)]
-        for i, frame in enumerate(frames):
-            fade = min(1, (15 - i) / 3)
-            frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-        clips['poison_spread'] = encode_clip(frames, (64, 80))
+        clips[name] = encode_clip(frames, anchor, density)
 
     ground_path = source / 'melee-qi-ground.png'
     if ground_path.exists():
         atlas = Image.open(ground_path).convert('RGBA')
+        density = density_for((atlas.width // 4, atlas.height // 4), (192, 128))
         for row, duration, opacity, clip_name in (
             (0, 12, .55, 'melee_contact'),
             (1, 20, .68, 'ground_slam'),
         ):
-            keys = [cell(atlas, col, row).resize((192, 128), Image.Resampling.LANCZOS) for col in range(4)]
+            keys = [cell(atlas, col, row).resize(scaled((192, 128), density), Image.Resampling.LANCZOS) for col in range(4)]
             frames = sequence(keys, duration)
             for i, frame in enumerate(frames):
                 fade = opacity * min(1, (i + 1) / 2, (duration - 1 - i) / 4)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-            clips[clip_name] = encode_clip(frames, (96, 100))
+            clips[clip_name] = encode_clip(frames, (96, 100), density)
 
     return build_common_package(target, clips)
 

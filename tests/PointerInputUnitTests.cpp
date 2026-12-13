@@ -2,6 +2,7 @@
 #include "PointerInput.h"
 #include "UiControls.h"
 #include "UiRegion.h"
+#include "WorldRenderSize.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -133,6 +134,37 @@ TEST_CASE("PointerInput rejects residual synthesized touch and pen streams", "[p
 
     touch.tfinger.touchID = 42;
     CHECK_FALSE(isResidualSyntheticPointerEvent(touch));
+}
+
+TEST_CASE("World targets follow the fitted pixel area and respect texture limits", "[pointer_input]")
+{
+    auto steps = [](int w, int h, int limit = 0, bool software = false) {
+        const auto layout = computePresentLayout({w, h, 1280, 720, 1280, 720}, 1);
+        return WorldRender::scaleSteps(1280, 720, layout.presentRect, limit, software);
+    };
+    CHECK(steps(640, 360) == 8);
+    CHECK(steps(1280, 720) == 8);
+    CHECK(steps(1920, 1080) == 12);
+    CHECK(steps(3440, 1080) == 12);
+    CHECK(steps(1920, 1440) == 12);
+    CHECK(steps(2560, 1440) == 16);
+    CHECK(steps(3840, 2160) == 16);
+    CHECK(steps(3840, 2160, 2048) == 12);
+    CHECK(steps(3840, 2160, 16384, true) == 8);
+}
+
+TEST_CASE("World zoom crops use texels without changing pointer geometry", "[pointer_input]")
+{
+    const auto rect = WorldRender::pixelRect({101, 25, 950, 511}, 1920, 1080, 1280, 720);
+    CHECK(rect.x == 152);
+    CHECK(rect.y == 38);
+    CHECK(rect.x + rect.w == 1577);
+    CHECK(rect.y + rect.h == 804);
+    const auto window = computePresentLayout({1920, 1200, 1280, 720, 1280, 720}, 1);
+    const auto output = computePresentLayout({3840, 2400, 1280, 720, 1280, 720}, 1);
+    CHECK(window.toUiPosition({960, 600}) == UiPoint{640, 360});
+    CHECK(output.toUiPosition({1920, 1200}) == window.toUiPosition({960, 600}));
+    CHECK_FALSE(window.insidePresent({960, 59}));
 }
 
 TEST_CASE("computePresentLayout uses one stable formula for rendering and pointer conversion", "[pointer_input]")

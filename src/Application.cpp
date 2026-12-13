@@ -11,6 +11,7 @@
 #include "Scene.h"
 #include "UiFlow.h"
 #include "UiLoop.h"
+#include <stdexcept>
 
 namespace
 {
@@ -28,16 +29,14 @@ void Application::start()
 
     auto engine = Engine::getInstance();
     engine->setUISize(1280, 720);
-    engine->init(nullptr, 0, 0, renderer_);
+    if (engine->init(nullptr, 0, 0, renderer_) != 0)
+        throw std::runtime_error(SDL_GetError());
     engine->setWindowTitle(title_);
     SDL_SetRenderVSync(engine->getRenderer(), 1);
 #ifdef __EMSCRIPTEN__
     // SDL's main loop already yields to the browser via requestAnimationFrame; no need to suspend on present.
     SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
 #endif
-
-    // Textures can only be created after engine initialization.
-    engine->createAssistTexture("scene", 1280, 720);
 
     session_.start(runTitle(session_), serveSystemRequests());
 }

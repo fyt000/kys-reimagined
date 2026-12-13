@@ -1,6 +1,7 @@
 #include "SpriteAtlas.h"
 #include "TextureManager.h"
 #include "TextureUpload.h"
+#include "WorldRenderSize.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
@@ -153,6 +154,77 @@ void checkUpload(UploadFixture& fixture, SDL_Surface* surface)
         }
     }
 }
+}
+
+TEST_CASE("New world targets clear to opaque black and preserve the renderer draw color", "[render][texture]")
+{
+    UploadFixture fixture;
+    auto* renderer = fixture.renderer.get();
+    TexturePtr target{SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_TARGET, 12, 6), SDL_DestroyTexture};
+    REQUIRE(target);
+    REQUIRE(SDL_SetRenderTarget(renderer, target.get()));
+    REQUIRE(SDL_SetRenderDrawColor(renderer, 255, 0, 255, 127));
+    REQUIRE(SDL_RenderClear(renderer));
+    REQUIRE(SDL_SetRenderTarget(renderer, nullptr));
+    REQUIRE(WorldRender::initializeTarget(renderer, target.get(), 8, 4));
+    float sx{}, sy{};
+    REQUIRE(SDL_GetRenderScale(renderer, &sx, &sy));
+    CHECK(sx == 1.5f);
+    CHECK(sy == 1.5f);
+    Uint8 r{}, g{}, b{}, a{};
+    REQUIRE(SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a));
+    CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 255, 127}));
+    SurfacePtr pixels{SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface};
+    REQUIRE(pixels);
+    for (const SDL_Point point : {SDL_Point{0, 0}, SDL_Point{11, 5}})
+    {
+        REQUIRE(SDL_ReadSurfacePixel(pixels.get(), point.x, point.y, &r, &g, &b, &a));
+        CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{0, 0, 0, 255}));
+    }
+    REQUIRE(SDL_SetRenderTarget(renderer, nullptr));
+}
+
+TEST_CASE("Mixed VFX density preserves untrimmed canvases and logical anchors across retries", "[render][texture][vfx]")
+{
+    TextureWarpper low, high, pending;
+    const std::array frames{&low, &high, &pending};
+    const std::vector<bool> indices{true, true, true};
+    TextureGroup::initializeFrames(frames, indices, 1, "1\n2");
+    CHECK(low.pixelsPerUnit == 1);
+    CHECK(high.pixelsPerUnit == 2);
+    CHECK(pending.pixelsPerUnit == 2);
+
+    for (auto* frame : frames)
+    {
+        frame->setFrameAnchor(7, -3);
+        const int density = frame->pixelsPerUnit;
+        SurfacePtr surface{SDL_CreateSurface(12 * density, 10 * density, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        REQUIRE(surface);
+        REQUIRE(SDL_WriteSurfacePixel(surface.get(), 6 * density, 5 * density, 255, 128, 0, 255));
+        std::array<char, 4096> bytes{};
+        auto* stream = SDL_IOFromMem(bytes.data(), bytes.size());
+        REQUIRE(stream);
+        REQUIRE(SDL_SavePNG_IO(surface.get(), stream, false));
+        const auto size = SDL_TellIO(stream);
+        REQUIRE(SDL_CloseIO(stream));
+        SpriteRawSource source;
+        source.candidates.push_back({std::string(bytes.data(), size), {}});
+        const auto decoded = decodeSpriteCandidates(source);
+        REQUIRE(decoded.rgba);
+        frame->setFrameGeometry(decoded);
+        CHECK(frame->w == 12);
+        CHECK(frame->h == 10);
+        CHECK(frame->dx == 7);
+        CHECK(frame->dy == -3);
+        CHECK(decoded.whiteAlpha.empty());
+    }
+    pending.pendingUploads = 1;
+    TextureGroup::initializeFrames(frames, indices, 1, "0");
+    CHECK(low.pixelsPerUnit == 2);
+    CHECK(high.pixelsPerUnit == 1);
+    CHECK(pending.pixelsPerUnit == 2);
+    CHECK(pending.dx == 7);
 }
 
 TEST_CASE("texture normalization preserves pixels and effective upload state", "[render][texture]")

@@ -202,6 +202,9 @@ def load_animations(eft_id: int, source_path: Path) -> list[EftAnimation]:
     accessor = ArchiveAccessor(source_path)
     try:
         offsets = load_offsets(accessor)
+        for index in map(int, (accessor.read_bytes("sprites@2x") or b"").split()):
+            x, y = offsets[index]
+            offsets[index] = (x * 2, y * 2)
         vfx_meta_bytes = accessor.read_bytes("vfx.json")
         if vfx_meta_bytes is not None:
             meta = json.loads(vfx_meta_bytes.decode("utf-8"))

@@ -8,7 +8,7 @@ The game uses the tracked `cc/` and `resource/` directories. Authoring files sta
 - `assets/resource/fight/` — 98 HD chess-pool fighter archives (2x WebP Q80)
 - `assets/resource/head/<headId>.webp` — 98 canonical portraits from `chess-avatars-ready.zip` (256×256 Q80, original bytes)
 - `assets/avatar-masters/<headId>.png` — matching native 340×340 RGBA masters. Edit these and export to the same head ID. Only the WebPs ship.
-- `assets/resource/battle_vfx/` — custom battle VFX archives
+- `assets/resource/battle_vfx/` — Q80 battle effects. Each clip uses one density. The optional `sprites@2x` entry lists whitespace-separated frame IDs stored at twice their logical width and height. All other frames are 1×. Keep `index.txt` anchors and `vfx.json` measurements in logical units.
 - `assets/resource/kit-*.zip` — custom biome kit archives
 - `assets/biome-materials/` — Q80 ice and shoal textures for [worktree riverside builds](../tools/biome_kit/README.md). These inputs stay out of the runtime directories.
 - `assets/resource/chess-*.zip`, `chess-magic-icons/`, `chess_ui/` — custom chess UI, stage strips, and icons

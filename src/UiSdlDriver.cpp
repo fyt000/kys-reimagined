@@ -76,7 +76,7 @@ void UiSdlDriver::present()
     engine->renderMainTextureToWindow();
     UIRenderer::getInstance()->execute();
     engine->renderPresent();
-    engine->setRenderMainTexture();
+    engine->beginWorldFrame();
 }
 
 bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
@@ -95,7 +95,7 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
         PointerInput::instance().clearMouseHover();
         return true;
     case EVENT_WINDOW_RESIZED:
-        Engine::getInstance()->commitPresentPosition(Engine::getInstance()->getMainTexture(), event);
+        Engine::getInstance()->commitPresentPosition(event);
         [[fallthrough]];
     case EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case EVENT_WINDOW_MAXIMIZED:

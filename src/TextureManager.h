@@ -4,9 +4,13 @@
 #include "AtlasManager.h"
 #include "Engine.h"
 #include "InMemZipReader.h"
+#include "StringUtil.h"
 #include "TextureUpload.h"
+#include <cassert>
 #include <map>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -58,6 +62,14 @@ struct TextureWarpper
         authoredAnchor_ = {x, y};
         dx = x;
         dy = y;
+    }
+    void setFrameGeometry(const DecodedSpriteSurface& decoded)
+    {
+        assert(decoded.rgba->w % pixelsPerUnit == 0 && decoded.rgba->h % pixelsPerUnit == 0);
+        w = decoded.rgba->w / pixelsPerUnit;
+        h = decoded.rgba->h / pixelsPerUnit;
+        dx = authoredAnchor_.x - decoded.cropOrigin.x;
+        dy = authoredAnchor_.y - decoded.cropOrigin.y;
     }
     bool loaded = false;
     bool hasImage{};
@@ -137,6 +149,28 @@ public:
     std::string getFileContent(const std::string& filename);
 
     int getTextureCount() const { return static_cast<int>(group_.size()); }
+
+    // A retry can replace metadata while older frames remain on the GPU.
+    // Keep those frames paired with their original density and anchor.
+    static void initializeFrames(std::span<TextureWarpper* const> frames, const std::vector<bool>& indices,
+        int groupDensity, std::string_view hdFrameIds)
+    {
+        for (std::size_t i = 0; i < frames.size(); ++i)
+        {
+            auto* frame = frames[i];
+            if (frame->tex[0] || frame->isUploadPending()) continue;
+            frame->setFrameAnchor(0, 0);
+            frame->pixelsPerUnit = groupDensity;
+            frame->hasImage = i < indices.size() && indices[i];
+            frame->loaded = false;
+        }
+        for (int id : StringUtil::findNumbers<int>(hdFrameIds))
+        {
+            if (id < 0 || static_cast<std::size_t>(id) >= frames.size()) continue;
+            auto* frame = frames[id];
+            if (!frame->tex[0] && !frame->isUploadPending()) frame->pixelsPerUnit = 2;
+        }
+    }
 
 protected:
     void init(const std::string& path, int load_from_path);

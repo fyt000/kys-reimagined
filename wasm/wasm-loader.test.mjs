@@ -146,6 +146,27 @@ test('portraits stay pending without blocking and share a request with a file op
     assert.equal(assets.prepareTextureFallback(path, 7), 1);
 });
 
+test('loose battle effects load clip metadata and density before use and on retry', async () => {
+    const path = '/game/resource/battle_vfx/common';
+    const files = [path + '/index.txt', path + '/sprites@2x', path + '/vfx.json', path + '/7.webp'];
+    const {assets, nodes} = lazyAssets(files, async () => new Response('data'));
+    for (const retry of [false, true]) {
+        if (retry) assets.invalidateTexture(path, -1, true);
+        assert.equal(assets.prepareTextureFallback(path, -1, retry, true), 0);
+        for (const file of files.slice(0, 3)) {
+            assert.ok(nodes.get(file)._loadPromise, file);
+            await assets.load(nodes.get(file));
+        }
+        assert.equal(assets.prepareTextureFallback(path, -1, false, true), 1);
+        assert.equal(nodes.get(files[3])._loaded, undefined);
+    }
+    assets.invalidateTexture(path, 7, true);
+    assert.equal(assets.prepareTextureFallback(path, 7, true, true), 0);
+    assert.ok(nodes.get(path + '/sprites@2x')._loadPromise);
+    await Promise.all([...nodes.values()].map(node => assets.load(node)));
+    assert.equal(assets.prepareTextureFallback(path, 7, false, true), 1);
+});
+
 test('ready portraits and their indices are reused without further fetches', async () => {
     let requests = 0;
     const {assets, nodes} = lazyAssets(['/head/index.txt', '/head/2.png'], async () => {

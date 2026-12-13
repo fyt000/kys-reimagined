@@ -48,7 +48,8 @@ void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& 
     if (path.head <= path.tail) return;
     const float width = (effect.UltimateCast ? 28.f : 23.f) * clip.scale.y * (1 - .45f * path.tail);
     BattleSceneRenderMath::ConductionMesh mesh;
-    if (!mesh.build(path, project, texture->sourceOrigin(), {float(texture->w), float(texture->h)},
+    const auto src = texture->sourceRect();
+    if (!mesh.build(path, project, texture->sourceOrigin(), {float(src.w), float(src.h)},
         width, alpha * std::clamp(clip.alpha, 0.f, 1.f))) return;
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), mesh.destination, mesh.source,
         mesh.colors, mesh.indices);
@@ -102,7 +103,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
             directions[row] = battleWaveFrontDirection(BattleAttackForm::Ring, {}, float(row) / RingRows, 0);
         return directions;
     }();
-    const auto atlasOrigin = texture->sourceOrigin();
+    const auto src = texture->sourceRect();
     std::array<float, Columns + 1> radii, sourceX;
     for (int column = 0; column <= Columns; ++column)
     {
@@ -110,7 +111,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
         radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * battleFormVfxScale(effect.AttackForm));
         // Give the painted crest more pixels while keeping its center on the collision radius.
         const float sample = column == 1 ? .36f : column == 3 ? .64f : u;
-        sourceX[column] = atlasOrigin.x + sample * texture->w;
+        sourceX[column] = src.x + sample * src.w;
     }
     const int vertexCount = (rows + 1) * (Columns + 1);
     destination_.resize(vertexCount);
@@ -121,7 +122,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
         const float v = float(row) / rows;
         const auto direction = ring ? ringDirections[row]
             : battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v, effect.FanSlope);
-        const float sourceY = atlasOrigin.y + v * texture->h;
+        const float sourceY = src.y + v * src.h;
         for (int column = 0; column <= Columns; ++column)
         {
             const float radial = radii[column];
@@ -473,19 +474,10 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float
     texture->load();
     if (!texture->getTexture()) return;
     alpha *= clipAlpha;
-    auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
+    const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
         {anchor.x, anchor.y}, {float(texture->w), float(texture->h)},
         {float(texture->dx), float(texture->dy)},
-        {scale * clipScale.x, scale * clipScale.y}, angle, reveal);
-    const auto atlasOrigin = texture->sourceOrigin();
-    if (atlasOrigin.x != 0.0f || atlasOrigin.y != 0.0f)
-    {
-        for (auto& uv : mesh.source)
-        {
-            uv.x += atlasOrigin.x;
-            uv.y += atlasOrigin.y;
-        }
-    }
+        {scale * clipScale.x, scale * clipScale.y}, angle, reveal, texture->sourceOrigin(), texture->pixelsPerUnit);
     constexpr std::array indices{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4};
     std::array<Color, 6> colors;
     const float opacityScale = 255 * std::clamp(alpha, 0.0f, 1.0f);

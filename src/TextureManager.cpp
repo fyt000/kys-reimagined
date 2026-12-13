@@ -465,11 +465,7 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
 {
     shadow_footprints_[slot] = decoded.shadowFootprint;
     if (slot != 0) return;
-    assert(decoded.rgba->w % pixelsPerUnit == 0 && decoded.rgba->h % pixelsPerUnit == 0);
-    w = decoded.rgba->w / pixelsPerUnit;
-    h = decoded.rgba->h / pixelsPerUnit;
-    dx = authoredAnchor_.x - decoded.cropOrigin.x;
-    dy = authoredAnchor_.y - decoded.cropOrigin.y;
+    setFrameGeometry(decoded);
     if (group_info_->path.contains("/fight/")) alpha_bounds_ = logicalBounds(decoded.alphaBounds);
 }
 
@@ -812,17 +808,10 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             group_[i]->num_ = static_cast<int>(i);
         }
     }
-    for (std::size_t i = 0; i < group_.size(); ++i)
-    {
-        if (group_[i]->tex[0] || group_[i]->isUploadPending())
-        {
-            continue;
-        }
-        group_[i]->setFrameAnchor(0, 0);
-        group_[i]->pixelsPerUnit = info_.pixelsPerUnit;
-        group_[i]->hasImage = i < indices.size() && indices[i];
-        group_[i]->loaded = false;
-    }
+    // Only fighters use group-wide density and sprite trimming.
+    const auto hdFrameIds = info_.path.contains("/battle_vfx/") && hasRootFile(files, "sprites@2x")
+        ? readRootTextFile(info_, "sprites@2x") : std::string{};
+    initializeFrames(group_, indices, info_.pixelsPerUnit, hdFrameIds);
 
     if (has_index_txt)
     {

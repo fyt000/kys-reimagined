@@ -65,9 +65,18 @@ TEST_CASE("Launching sprites reveal full sized artwork without moving the tip or
         {
             CAPTURE(angle, reveal, thickness);
             const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
-                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, reveal);
+                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, reveal, {}, 1);
             const auto complete = BattleSceneRenderMath::revealedDirectionalSprite(
-                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, 1);
+                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, 1, {}, 1);
+            const auto hd = BattleSceneRenderMath::revealedDirectionalSprite(
+                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, reveal, {37, 83}, 2);
+            for (std::size_t i = 0; i < mesh.source.size(); ++i)
+            {
+                CHECK(hd.source[i].x == Catch::Approx(37 + mesh.source[i].x * 2));
+                CHECK(hd.source[i].y == Catch::Approx(83 + mesh.source[i].y * 2));
+                CHECK(hd.positions[i].x == mesh.positions[i].x);
+                CHECK(hd.positions[i].y == mesh.positions[i].y);
+            }
             CHECK(mesh.positions[4].x == Catch::Approx(complete.positions[4].x));
             CHECK(mesh.positions[4].y == Catch::Approx(complete.positions[4].y));
             // 裁線位於手部平面；貼圖距離與畫面距離保持固定比例，含任意旋轉。

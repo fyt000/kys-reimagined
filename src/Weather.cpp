@@ -15,7 +15,7 @@ void Weather::draw()
 
 void Weather::setWeather(bool north, int rain_count)
 {
-    particle_.setPosition(Engine::getInstance()->getWindowWidth() / 2, 0);
+    particle_.setPosition(Engine::getInstance()->getUIWidth() / 2, 0);
     if (north)
     {
         particle_.setStyle(ParticleExample::SNOW);

@@ -234,7 +234,9 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
             }
             add(normPath + '/index.txt');
             add(normPath + '/index.ka');
+            add(normPath + '/sprites@2x');
             if (id < 0) {
+                add(normPath + '/vfx.json');
                 add(normPath + '/fightframe.txt');
                 add(normPath + '/kit_schema.txt');
             }

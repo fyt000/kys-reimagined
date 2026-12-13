@@ -218,7 +218,7 @@ void SubScene::drawBackground()
 
     Engine::getInstance()->setRenderTarget("scene");
     int sceneW{}, sceneH{};
-    Engine::getInstance()->getAssistTextureSize("scene", sceneW, sceneH);
+    Engine::getInstance()->getUISize(sceneW, sceneH);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, sceneW, sceneH);
 
     auto* textures = TextureManager::getInstance();

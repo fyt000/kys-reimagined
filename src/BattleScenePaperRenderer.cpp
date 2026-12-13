@@ -513,6 +513,12 @@ void BattleScenePaperRenderer::drawPaperGround(const Context& ctx, const Camera&
     auto* renderer = Engine::getInstance()->getRenderer();
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
     Engine::setColor(texture, {255, 255, 255, 255});
+    auto* target = SDL_GetRenderTarget(renderer);
+    if (paper_ground_layer_ && (paper_ground_layer_->w != target->w || paper_ground_layer_->h != target->h))
+    {
+        paper_ground_layer_.reset();
+        paper_ground_layer_ready_ = false;
+    }
     if (!paper_ground_projection_ || !camera.sameProjection(*paper_ground_projection_))
     {
         // Draw only the current frame's mesh while the camera moves; build the ground cache once the view settles.
@@ -526,7 +532,7 @@ void BattleScenePaperRenderer::drawPaperGround(const Context& ctx, const Camera&
         if (!paper_ground_layer_)
         {
             paper_ground_layer_.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
-                SDL_TEXTUREACCESS_TARGET, ctx.renderCenterX * 2, ctx.renderCenterY * 2));
+                SDL_TEXTUREACCESS_TARGET, target->w, target->h));
             if (!paper_ground_layer_ || !SDL_SetTextureBlendMode(paper_ground_layer_.get(), SDL_BLENDMODE_BLEND)
                 || !SDL_SetTextureScaleMode(paper_ground_layer_.get(), SDL_SCALEMODE_NEAREST))
             {
@@ -535,9 +541,11 @@ void BattleScenePaperRenderer::drawPaperGround(const Context& ctx, const Camera&
                 return;
             }
         }
-        auto* target = SDL_GetRenderTarget(renderer);
-        if (!SDL_SetRenderTarget(renderer, paper_ground_layer_.get()))
+        if (!SDL_SetRenderTarget(renderer, paper_ground_layer_.get())
+            || !SDL_SetRenderScale(renderer, float(target->w) / (ctx.renderCenterX * 2),
+                float(target->h) / (ctx.renderCenterY * 2)))
         {
+            SDL_SetRenderTarget(renderer, target);
             renderPaperGroundMesh(camera, texture);
             return;
         }
@@ -1483,7 +1491,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     Uint8 red, green, blue, alpha;
     SDL_GetTextureColorMod(scene, &red, &green, &blue);
     SDL_GetTextureAlphaMod(scene, &alpha);
-    const bool direct = main->w == sceneW && main->h == sceneH
+    const bool direct = main->w == scene->w && main->h == scene->h
         && red == 255 && green == 255 && blue == 255 && alpha == 255
         && std::ranges::none_of(ctx.airTearing.waves(), [](const auto& wave) { return wave.ageFrames > 0; });
     engine->setRenderTarget(direct ? main : scene);
@@ -1619,12 +1627,13 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             Pointf{ area.center.x + radius, area.center.y + radius, GroundOffset },
             Pointf{ area.center.x - radius, area.center.y + radius, GroundOffset },
         };
+        const auto src = texture->sourceRect();
         const auto origin = texture->sourceOrigin();
         const std::array<FPoint, 4> source{
             FPoint{ origin.x, origin.y },
-            FPoint{ origin.x + static_cast<float>(texture->w), origin.y },
-            FPoint{ origin.x + static_cast<float>(texture->w), origin.y + static_cast<float>(texture->h) },
-            FPoint{ origin.x, origin.y + static_cast<float>(texture->h) },
+            FPoint{ origin.x + src.w, origin.y },
+            FPoint{ origin.x + src.w, origin.y + src.h },
+            FPoint{ origin.x, origin.y + src.h },
         };
         renderPaperProjectedPlane(ctx.lightingRenderer, camera, rawTexture, world, source, 4, 4,
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, ctx.areaEffects.frame)});

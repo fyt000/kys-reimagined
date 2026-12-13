@@ -126,7 +126,7 @@ void MainScene::drawBackground()
         int earth_x = pe.x - earth_size / 2;
         int earth_y = pe.y - 17;
         int view_w, view_h;
-        Engine::getInstance()->getAssistTextureSize("scene", view_w, view_h);
+        Engine::getInstance()->getUISize(view_w, view_h);
         Engine::getInstance()->createAssistTexture("temp", view_w, view_h);
         Engine::getInstance()->setRenderTarget("temp");
         for (int i = 0; i < 8; i++)
@@ -155,6 +155,15 @@ void MainScene::drawBackground()
         Engine::getInstance()->renderTextureLight(temp_texture, nullptr, &r, color_v, brightness_v);
     }
 
+    // The original mmap sprites and their anchors use 36x18 diamonds.
+    auto drawLegacy = [](TextureWarpper* tex, Point p, TextureManager::RenderInfo info = {}) {
+        if (!tex) return;
+        constexpr int scale = TILE_W / 18;
+        info.zoom_x = info.zoom_y = scale;
+        TextureManager::getInstance()->renderTexture(tex,
+            p.x - (scale - 1) * tex->dx, p.y - (scale - 1) * tex->dy, info);
+    };
+
     // Extra +15 margin covers tall sprites below the viewport (same in other scenes).
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
     {
@@ -174,11 +183,11 @@ void MainScene::drawBackground()
                     // Previously skipped ground in debug mode due to high CPU cost (disabled).
                     if (earth_layer_.data(ix, iy).getTexture())
                     {
-                        TextureManager::getInstance()->renderTexture(earth_layer_.data(ix, iy).getTexture(), p.x, p.y);
+                        drawLegacy(earth_layer_.data(ix, iy).getTexture(), p);
                     }
                     if (surface_layer_.data(ix, iy).getTexture())
                     {
-                        TextureManager::getInstance()->renderTexture(surface_layer_.data(ix, iy).getTexture(), p.x, p.y);
+                        drawLegacy(surface_layer_.data(ix, iy).getTexture(), p);
                     }
                 }
                 if (building_layer_.data(ix, iy).getTexture())
@@ -231,12 +240,12 @@ void MainScene::drawBackground()
         std::vector<float> brightness_v(4, 0);
         brightness_v[0] = 1.0f;
         brightness_v[2] = 0.0f;
-        TextureManager::getInstance()->renderTexture(d.tex, d.p.x, d.p.y,
+        drawLegacy(d.tex, d.p,
             TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, {}, brightness_v });
     }
 
     auto p = getPositionOnRender(cursor_x_, cursor_y_, man_x_, man_y_);
-    TextureManager::getInstance()->renderTexture("mmap", 1, p.x, p.y, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 128 });
+    drawLegacy(TextureManager::getInstance()->getTexture("mmap", 1), p, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 128 });
     //LOG("%d buildings in %g s.\n", building_count, t1.getElapsedTime());
     //Engine::getInstance()->setColor(Engine::getInstance()->getTexture(), { 227, 207, 87, 255 });
     Engine::getInstance()->renderTextureToMain("scene");

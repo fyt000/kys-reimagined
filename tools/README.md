@@ -40,6 +40,8 @@ python -m tools pack-vfx --help
 
 After changing approved runtime assets, review `git diff --stat` and refresh `./bootstrap.ps1 -Profile full`. Keep large originals outside the checkout except for [tracked avatar masters](../assets/README.md).
 
+`pack-vfx` keeps [2× clips](../assets/README.md) at double resolution when the source provides enough pixels in both dimensions. For the shared fire ring, place a transparent `cue-fire.png` in the source directory with four columns and three rows in playback order, at least 76×76 pixels per cell. Without this sheet, a common repack retains an existing 2× ring. A clean build with only `common/cue_fire.zip` uses the legacy ring.
+
 ## Battle maps
 
 Edit [chess_battle_maps.yaml](../config/chess_battle_maps.yaml) to move fighters. Each `[x, y]` pair uses zero-based grid coordinates. List order determines the formation slot, and length determines capacity. Keep slot order stable when adjusting a position. Set `輪替: true` to include a layout in campaign selection. Unfilled enemy slots are used for clones before the extra `敵方分身` slots.

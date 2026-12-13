@@ -6,6 +6,7 @@
 #include "Font.h"
 #include "SystemSettings.h"
 #include "StringUtil.h"
+#include "WorldRenderSize.h"
 
 #include <algorithm>
 #include <cassert>
@@ -270,6 +271,8 @@ void BattleSceneRenderCommon::renderRefractedBattleScene(
 {
     auto* engine = Engine::getInstance();
     auto* scene = engine->getTexture("scene");
+    if (sceneSource)
+        sceneSource = WorldRender::pixelRect(*sceneSource, scene->w, scene->h, engine->getUIWidth(), engine->getUIHeight());
     const auto blitSceneToMain = [&] {
         if (!sceneSource)
         {

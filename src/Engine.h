@@ -317,11 +317,11 @@ public:
     Renderer* getRenderer() const { return renderer_; }
     SpriteAtlas& spriteAtlas() { return sprite_atlas_; }
 
-    void createMainTexture(int w, int h);
+    bool beginWorldFrame();
     void createAssistTexture(const std::string& name, int w, int h);
     Texture* cloneTexture(Texture* source) const;
-    void setPresentPosition(Texture* tex);    // Set presentation position for texture
-    void commitPresentPosition(Texture* tex, const EngineEvent& event);
+    void setPresentPosition();
+    void commitPresentPosition(const EngineEvent& event);
 
     //void getPresentSize(int& w, int& h) { w = rect_.w; h = rect_.h; }
     int getPresentWidth() const { return rect_.w; }
@@ -347,7 +347,6 @@ public:
 
     Texture* getMainTexture() const { return tex_; }
 
-    void getAssistTextureSize(const std::string& name, int& w, int& h) { getTextureSize(tex_map_[name], w, h); }
 
     static void destroyTexture(Texture* t);
 
@@ -587,8 +586,8 @@ private:
     Window* window_ = nullptr;
     Renderer* renderer_ = nullptr;
     Texture* tex_ = nullptr;
-    //Texture* tex2_ = nullptr;
-    //Texture* logo_ = nullptr;
+    int requested_world_steps_{};
+    int max_texture_size_{};
     Rect rect_;
     uint64_t present_geometry_revision_{ };
     PresentGeometrySnapshot committed_present_geometry_{ };
@@ -621,8 +620,9 @@ private:
     static std::unordered_map<Texture*, Color> color_cache_;
 
 
-    std::optional<PresentLayoutInput> makePresentLayoutInput(Texture* tex) const;
-    void commitCurrentPresentPosition(Texture* tex);
+    PresentLayoutInput makePresentLayoutInput() const;
+    void commitCurrentPresentPosition();
+    bool createWorldTargets(int steps);
     void commitPresentLayout(PresentLayoutInput input);
     void ensureQuadIndices(std::size_t quads) const;
 
