@@ -2,6 +2,9 @@
     "folders": [
         { "name": "KYS", "path": "." }
     ],
+    "settings": {
+        "cmake.configureOnOpen": false
+    },
     "extensions": {
         "recommendations": ["ms-vscode.cpptools"]
     },
@@ -17,6 +20,7 @@
                     "-File", ".github/build-command.ps1", "-Target", "kys"
                 ],
                 "options": { "cwd": "${workspaceFolder:KYS}" },
+                "presentation": { "reveal": "silent", "revealProblems": "onProblem" },
                 "problemMatcher": "$msCompile"
             }
         ]

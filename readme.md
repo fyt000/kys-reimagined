@@ -21,7 +21,9 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 1. 依照[開發環境設定](assets/README.md#fresh-checkout-or-worktree)安裝 PowerShell 7、Visual Studio C++ 工具組（v145）、Windows SDK 並啟用 vcpkg 的 MSBuild 整合。
 2. 首次執行上方的 `full` 初始化命令，需要有權下載資源的 GitHub 帳號或本機資源封存檔。修改美術資源後請重新執行。
 3. 在 VS Code 選擇「從檔案開啟工作區」，開啟 [kys-reimagined.code-workspace](kys-reimagined.code-workspace)。安裝 Microsoft C/C++ 擴充套件。偵錯功能需要工作區信任。
-4. 選擇 `KYS Debug (x64)` 並按 F5。VS Code 會自動建置遊戲，從目前工作區的 `work/game-dev` 載入資源，無須先建置測試。
+4. 按 F5。工作區的 `KYS Debug (x64)` 會用 MSBuild 建置缺少或有變動的檔案，再啟動 `x64/Debug/kys.exe`，從 `work/game-dev` 載入資源。無須選擇 CMake 目標或先建置測試。
+
+若使用 CMake Tools，請選擇建置預設集 `windows-msvc-x64-debug-kys`（目標 `kys`）來單獨建置遊戲。完整的 `windows-msvc-x64-debug` 預設集也會建置 `kys_tests`。CMake 的遊戲執行檔位於 `build/windows-msvc-x64-debug/src/Debug/kys.exe`，與上述 F5 設定使用的執行檔分開。
 
 ### 相關文件
 

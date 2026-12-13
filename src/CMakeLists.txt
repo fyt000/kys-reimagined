@@ -341,6 +341,8 @@ if(BUILD_TESTING)
     target_link_libraries(kys_tests PRIVATE kys_game_lib Catch2::Catch2)
 
     if(MSVC)
+        # Match kys_tests.vcxproj for this template-heavy test translation unit.
+        set_property(SOURCE "${KYS_ROOT}/tests/ChessJsonProtocolUnitTests.cpp" APPEND PROPERTY COMPILE_OPTIONS /bigobj)
         target_compile_options(kys_tests PRIVATE /MP /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
     endif()
 

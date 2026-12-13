@@ -18,6 +18,12 @@ param(
     [switch]$Profile
 )
 
+# VS Code can pass both PATH and Path. MSBuild's CL task rejects duplicate
+# environment keys. Keep the effective Windows search path as a single entry.
+$searchPath = $env:Path
+Remove-Item Env:Path
+$env:Path = $searchPath
+
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 
 Write-Host "[build-command.ps1] Solution: $Solution"
