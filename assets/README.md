@@ -18,7 +18,33 @@ Audio, SoundFont, TrueType fonts, maps and legacy sprites live in the private [r
 
 No credentials are committed to the repository. Archives are downloaded using authenticated `gh` into a reusable local cache (`%LOCALAPPDATA%\kys-reimagined\asset-cache`, overridable via `KYS_ASSET_CACHE` or `-CacheDir`) and verified against `assets/external-runtime-assets.json` before extraction.
 
-## Bootstrapping a Fresh Checkout or Worktree
+## Fresh checkout or worktree
+
+Use Git, PowerShell 7 and Python 3.11 or newer. On the first download, `gh auth status` must show access to the private repository or you can supply local archives. Native Windows builds use Visual Studio with the C++ workload, the v145 toolset, Windows SDK and vcpkg MSBuild integration. Install test dependencies with `python -m pip install -r requirements-test.txt`. There are no submodules or Git LFS steps.
+
+### Parallel work
+
+Use one branch and worktree for each independently edited task. In T3, select **Worktree** as the project default and enable the following command on worktree creation. This local project setting is separate from Git. It prepares assets without compiling the game.
+
+```powershell
+pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
+```
+
+When T3 has already created a worktree, use it directly. Otherwise, a manual example from an existing clone is
+
+```powershell
+git fetch origin
+git worktree add -b agent/example ../kys-example origin/main
+Set-Location ../kys-example
+pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
+```
+
+Pick a unique directory and branch for each task. Use the appropriate local base for dependent work. Check `git status -sb` and `git remote get-url origin` before editing. New worktrees share Git history and the verified archive cache. Give each its own installed dependencies, builds, saves and local ports.
+
+### Choosing a profile
+
+The first full download is about 55 MiB. Cached boots verify the archives locally. Full setup writes about 323 MiB across the staged and development game directories, excluding the checkout and compiler outputs. Headless setup requires about 4 MiB of downloads and 9 MiB of staged files. Changing profiles in place does not delete older files.
+
 
 ```powershell
 # Headless CLI / CI / MCP only (fetches only core-maps ~4 MiB)
@@ -28,7 +54,7 @@ No credentials are committed to the repository. Archives are downloaded using au
 # while preserving local save/*.json, save/setting.json, and config/release.ini)
 .\bootstrap.ps1 -Profile full
 
-# Clean release staging (stages build/content/game without touching work/game-dev)
+# Stage for packaging without syncing work/game-dev
 .\bootstrap.ps1 -Profile release
 
 # Offline build from cached or local archives
@@ -36,7 +62,11 @@ No credentials are committed to the repository. Archives are downloaded using au
 .\bootstrap.ps1 -Profile full -LocalArchiveDir C:\path\to\release-assets
 ```
 
-Use a separate checkout or worktree per agent. Share the archive cache and vcpkg binary cache. Keep build outputs, installed dependencies, saves and MCP autosave paths local to each checkout.
+Inspect `build/content/game/.bootstrap-stamp.json` for the profile, release tag and managed files. Re-run bootstrap after changing tracked assets, external package versions or configuration. Use a fresh `-ContentDir` and pass it as `-GameDir` to packaging when a pristine tree is needed. Keep local releases and player files out of staged content.
+
+### CLI and MCP
+
+The commands below use the current checkout. Use separate autosave filenames for simultaneous native MCP processes. The installed MCP bridge has its own deployment and shared save location.
 
 ```powershell
 # From the new worktree after headless or full bootstrap
@@ -59,4 +89,4 @@ Expand-Archive -LiteralPath $zip -DestinationPath .
 ```
 
 ## Origin & License Notices
-Derived from `scarsty/kys-cpp` (`upstream`, fetch-only). Applicable third-party and upstream license notices are preserved in `licenses/` and the repository root `LICENSE`.
+The private repository uses `fyt000/kys-reimagined` as `origin`. The historical `scarsty/kys-cpp` remote is optional. The main development checkout names it `scarsty` and disables pushing to it. Fresh clones only need `origin`. Applicable third-party and upstream license notices are preserved in `licenses/` and the repository root `LICENSE`.

@@ -122,7 +122,7 @@ def backbone_fixtures(cli, data_root, output, shell, asset_base, combos, pool_ro
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, default=ROOT / "x64/Debug/kys_chess_cli.exe")
-    parser.add_argument("--data-root", type=Path, default=ROOT / "work/game-dev")
+    parser.add_argument("--data-root", type=Path, default=ROOT / "build/content/game")
     parser.add_argument("--output", type=Path, default=ROOT / "tmp/chess-ui-fixtures")
     args = parser.parse_args()
     output = args.output.resolve()

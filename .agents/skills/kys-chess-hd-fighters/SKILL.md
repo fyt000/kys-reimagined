@@ -7,7 +7,9 @@ description: Restore KYS Chess fight sprites at 2×, recolor existing sheets wit
 
 For a fresh checkout, see [the asset guide](../../../assets/README.md) for the optional lossless fighter source pack. It contains the accepted artwork and metadata. The generation scripts below belong to the separate local authoring workspace. Copy reviewed Q80 archives to `assets/resource/fight/`, then run `./bootstrap.ps1 -Profile full`. Native portrait sources live in `assets/avatar-masters/` and their runtime exports in `assets/resource/head/`.
 
-Use `../asset-sources/hd-chess-pool/` for the local pipeline, prompts and artwork. Run the Python commands below there. Match pool role IDs to fight IDs using `roster.json` and `tools/fight_frame_viewer.py` in the checkout. Preserve each `fightNNN/original.zip`. The installed pack may already be HD.
+Resolve `角色ID` to `頭像ID` via `config/chess_roles.yaml`. Match the numeric suffix of the tracked `fightNNN.zip`. Check the current pool and archive names before editing. Start from lossless layers for active frames. Preserve original bytes for unchanged or inactive frames.
+
+The legacy authoring workspace usually has a directory named `hd-chess-pool/`. It is external and optional. Use its scripts below only when available. Inspect their output paths before running them, since they may still target a historical checkout. Keep separate working copies of the sheets and layers per agent.
 
 ## Restore or revise
 
@@ -19,6 +21,6 @@ Use `../asset-sources/hd-chess-pool/` for the local pipeline, prompts and artwor
 
 1. Run `python -X utf8 pack.py --rebuild 593` with the intended fight IDs. Check alpha, cell separation and clipping. Keep body and effects separate until compositing. Encode WebP Q80 at twice the canvas dimensions with root marker `sprites@2x`. Keep pivots in game units and preserve frame numbers and counts.
 2. Run `python -X utf8 motion_check.py --play 593` and inspect the candidate `play-*.webp` alongside the original. Check all four facings, feet, held poses, turns and effect alignment. Compare mirrored motion before correcting a pivot. Keep intentional jumps and lunges.
-3. Install only reviewed IDs with `python -X utf8 pack.py --install 593`. Respect hash mismatches. Run `gallery.py`, `verify.py`, then `package.py` in order. Check `index.html` offline at 1× and 2×.
+3. Review generated packs and verify IDs and hashes before copying just the approved archives into the active worktree. Use `python tools/audit_chess_fight_frames.py` for a roster audit and inspect the result at 1× and 2× in the game.
 
-Keep generated sources outside Git. Never stage `work/game-dev/resource/fight/` or `work/game-dev/resource/eft/`.
+Keep the lossless fighter source archive outside Git. Commit the approved runtime packs under `assets/resource/fight/`.

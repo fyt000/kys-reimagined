@@ -1,12 +1,25 @@
+# KYS Reimagined
+
+## Worktrees and concurrent agents
+
+- Use the assigned checkout. Confirm `git rev-parse --show-toplevel`, `git status -sb` and `git remote get-url origin` before editing. The primary remote is `fyt000/kys-reimagined`. Keep historical checkouts and other agents’ branches untouched.
+- Independent changes belong on separate branches in separate worktrees. T3 can create and bootstrap one for each new conversation. Reuse an assigned worktree. For manual creation, prefer sibling directories. Leave other agents on their own branches.
+- Run tools from the current checkout root. Use its own `build/`, `work/`, `vcpkg_installed/`, binaries, saves and temporary files. Only share immutable archive and dependency caches. Use unique ports for simultaneous local servers.
+- For local MCP testing, use this worktree’s CLI with a distinct `--autosave-file` under `build/`. The installed MCP uses a shared active version and save. Deploy to it only when requested.
+- Check the diff before committing. Include only this task’s files. Keep unrelated work intact.
+
 ## Building & Testing
-- After non-trivial changes, build and run all unit tests.
-  - VS Code agents: run Debug build and tests via the VS Code test adapter.
-  - Other agents: build with `.github/build-command.ps1`.
-  - A final link failure while the game is running counts as a successful build.
-- Match `.vscode/launch.json` when launching: Debug (`cwd=work/game-dev`, arg `.`); Release (`cwd=work`, arg `game-dev`).
+
+- See [setup and asset profiles](assets/README.md). Check `build/content/game/.bootstrap-stamp.json` before repeating setup. On a fresh checkout run `pwsh -NoProfile -File ./bootstrap.ps1 -Profile full`. For CLI-only work, `headless` is sufficient. Refresh after changing assets or YAML. Use `full` for an existing full checkout.
+- After non-trivial changes, build and run all unit tests. For a documentation-only edit, check links and examples. During review alone, assume existing builds and tests passed unless asked to investigate failures.
+  - VS Code agents use the Debug build and test adapter when configured.
+  - Other agents use `.\.github\build-command.ps1`, `.\x64\Debug\kys_tests.exe` and `python -m unittest discover -s tests -p 'test_*.py'`. Use `-Target kys_chess_cli` for a CLI-only build.
+  - A final link blocked by a running game counts as a successful build for this workflow. Disclose the locked executable and any unverified tests. Leave other agents’ processes running.
+- Launch Debug `x64/Debug/kys.exe` with working directory `work/game-dev` and argument `.`. Launch Release `x64/Release/kys.exe` from `work` with argument `game-dev`.
 - Call `configureConsoleErrorReporting()` in Windows test programs to report crashes without dialogs.
 
 ## Coding
+
 - Pair every non-test, non-entry-point `.cpp` with a same-named `.h`; keep class implementations with their owning header (never split across neighboring `.cpp` files).
 - Refactor to eliminate duplicate code. Drop backwards compatibility and migrate callers instead.
 - Write comments in English; use Traditional Chinese (not Simplified) for player-facing string literals.
@@ -15,16 +28,14 @@
 - Do not write unit tests that depend on live config values.
 - Do not edit `docs/更新日志.md`.
 
-## Review
-- Assume code is already built and tested; skip building/testing during review unless asked to fix tests.
-
 ## Config, UI & Assets
-- Edit only top-level `config/chess_*.yaml` (including `chess_roles.yaml`, `chess_magics.yaml`, `chess_items.yaml`, `chess_submaps.yaml`; ignore per-build copies such as `android/`). Keep `.vscode` gitignored.
-- Authoritative custom game artwork lives under `assets/` (mirroring runtime layout). Encode WebP assets at quality 80 (Q80).
-- Run `.\bootstrap.ps1 -Profile <headless|full|release>` to stage `build/content/game/` (and sync `work/game-dev/` without touching local user saves) from tracked `assets/`, `config/`, and verified external runtime asset releases.
-- For chess UI changes, follow [`.agents/skills/kys-chess-ui/SKILL.md`](.agents/skills/kys-chess-ui/SKILL.md), reuse shared styles/interactions, and prefer validating in the WASM build with Browser Use.
-- Never stage or commit `work/`, `build/`, `output/`, `work/game-dev/resource/eft/`, or `work/game-dev/resource/fight/`.
+
+- Edit top-level `config/chess_*.yaml` only for chess content. Roles, martial arts, items and submaps use the corresponding `chess_roles`, `chess_magics`, `chess_items` and `chess_submaps` files. Preserve stable IDs, Traditional Chinese names and deterministic behavior. Saves remain JSON.
+- Commit custom runtime art under `assets/resource/`. Encode WebP assets at quality 80 (Q80). Track native portraits under `assets/avatar-masters/` and export matching Q80 WebPs to `assets/resource/head/` by head ID. Keep fighter authoring packs outside the checkout. See [asset ownership](assets/README.md) for release-managed files.
+- Follow the [UI skill](.agents/skills/kys-chess-ui/SKILL.md) for chess UI changes. Reuse shared styles and interactions. Prefer the WASM build for visual checks.
+- Keep `.vscode/`, `work/`, `build/`, `output/`, `tmp/`, platform staging and dependency installs out of Git. This includes all generated fight and effect resources under `work/game-dev/`.
 
 ## Temporary Files
+
 - Put temp files in `tmp/` (never `work/`) so they can be removed with one delete; clean up one-off files and avoid over-documenting.
 - Never use `-Force` with delete commands or combine `Get-ChildItem -Force` with deletion.

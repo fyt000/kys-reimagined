@@ -1,6 +1,20 @@
 # KYS Reimagined
 
-這是保留 kys-cpp 歷史的獨立專案。新建工作目錄後，請先依照[資源與初始化說明](assets/README.md)執行 `.\bootstrap.ps1 -Profile full`，再執行 `.\.github\build-command.ps1`。只需命令列工具時可使用 `-Profile headless` 搭配 `-Target kys_chess_cli`。
+這是保留 kys-cpp 歷史的獨立專案，目前以自走棋為主要玩法。程式碼、繁體中文 YAML 與自製美術素材由 Git 管理。音樂、字型與舊版資源由私有 GitHub Releases 提供。
+
+## 開始開發
+
+在目前的工作目錄根目錄執行下列命令。已由 T3 自動完成初始化時，可直接建置。
+
+```powershell
+pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
+.\.github\build-command.ps1
+.\x64\Debug\kys_tests.exe
+```
+
+- [資源、相依套件與工作目錄設定](assets/README.md)說明首次下載、離線快取、命令列模式與可選的無損原稿。
+- [協作指引](AGENTS.md)說明如何讓多個代理程式各自在獨立的 Git worktree 開發。
+- 棋局資料以頂層 `config/chess_*.yaml` 為準。自製素材放在 `assets/`，執行時使用的副本由初始化腳本產生。
 
 ## 上游專案說明
 
@@ -13,8 +27,6 @@
 github：https://github.com/scarsty/kys-cpp
 
 码云（不定期同步）：https://gitee.com/scarsty/kys-cpp
-
-资源文件：<http://pan.baidu.com/s/1sl2X9wD>
 
 这是一个以SDL为基础实现的2D游戏框架，同时相当于提供了一个使用该框架制作DOS游戏《金庸群侠传》移植版的范例。
 

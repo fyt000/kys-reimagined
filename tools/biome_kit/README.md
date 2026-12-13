@@ -1,6 +1,6 @@
 # Biome kit builder
 
-Run from the repository root with Python 3.10 or newer.
+The game uses prebuilt, tracked `assets/resource/kit-*.zip` archives. The raw sheets are only needed for art changes. Run the builder from the current worktree root with Python 3.11 or newer.
 
 ```sh
 python -m pip install -r tools/biome_kit/requirements.txt
@@ -12,6 +12,10 @@ Tests generate small synthetic sheets under `tmp/`. Actual builds use the master
 listed in `tools/biome_kit_manifest.json`, normally under `../asset-sources/biome-kits/`.
 Omit `--pack` to build all seven packs. Use `--manifest PATH` to select a different
 manifest. Relative paths inside it resolve from the repository root.
+
+If a worktree has no adjacent authoring directory, copy the manifest to `tmp/biome-local.json`. Set only its `sources` entries to the absolute locations of your sheets, leave `layout` and `output_zip` relative to this worktree, and run `python tools/build_biome_kit.py --manifest tmp/biome-local.json --pack kit-chess-hubs`. Keep machine paths out of the tracked manifest.
+
+Review the resulting `assets/resource/kit-*.zip` diff and run `.\bootstrap.ps1 -Profile full` before launching or rebuilding WASM. Commit the intended ZIP and any recipe changes together.
 
 ## Changing a pack
 

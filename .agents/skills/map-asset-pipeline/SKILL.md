@@ -5,14 +5,14 @@ description: Generate, process, package, and verify modular 2x HiDPI map and bio
 
 # Map asset generation & packaging
 
-Use this skill for the KYS C++ checkout that contains it. Source paths and commands are relative to that checkout. Follow `AGENTS.md` for builds, tests, WebP Q80 encoding, and keeping temporary files in `tmp/`.
+Use this skill in the assigned KYS Reimagined checkout. Source paths and commands are relative to that checkout. Follow `AGENTS.md` for builds, tests, WebP Q80 encoding, and keeping temporary files in `tmp/`.
 
 ## File structure
 
 - `../asset-sources/biome-kits/<biome>/` — Untracked raw generated master sheets (seamless ground textures, flat wall/fence elevations, and magenta-backed prop sheets). Keep outside the git repo.
 - `tools/biome_kit_manifest.json` — Declarative pack registry mapping each `kit-*.zip` to its source paths, output path, HiDPI scale (`2`), and WebP quality (`80`).
 - `tools/build_biome_kit.py` — Deterministic asset packer: synthesizes 4×4 periodic grounds, C0-continuous soil transition overlays, 3D 4-bit autotiled walls/fences/balustrades, chroma-keyed props, logical 1× `index.txt`, and `kit_schema.txt`.
-- `work/game-dev/resource/kit-*.zip` — Runtime 2× HiDPI WebP Q80 archives (gitignored; synced into WASM by `wasm/rebuild.ps1`).
+- `assets/resource/kit-*.zip` — Tracked 2× HiDPI WebP Q80 archives. Bootstrap stages the selected worktree’s content for native and WASM builds.
 - `src/BiomeKit.{h,cpp}` — Sprite ID contracts, schema tag validation, and deterministic map-to-kit resolution shared by Classic 2D, Paper 2.5D, and battle simulation occupancy.
 - `src/BattleAtmosphere.{h,cpp}` & `src/BattleAtmosphereRenderer.{h,cpp}` — Procedural ground shadows, cloud modulation, sunbeams, and weather particles.
 - `tmp/` — One-off contact sheets and full-scene preview renders for visual verification.
@@ -30,15 +30,15 @@ Use this skill for the KYS C++ checkout that contains it. Source paths and comma
 
 ## Packaging workflow
 
-1. Save raw master art under `../asset-sources/biome-kits/<biome>/` and register it in `tools/biome_kit_manifest.json`.
-2. Add or update the pack builder in `tools/build_biome_kit.py` and matching sprite IDs/resolver rules in `src/BiomeKit.{h,cpp}`.
-3. If existing sprite IDs are reassigned or removed incompatibly, bump the `kit_schema.txt` tag in `tools/build_biome_kit.py` and `kBiomeKitExpectedSchemaTag` in `src/BiomeKit.h`, and repack all affected packs.
+1. Check the source paths in `tools/biome_kit_manifest.json`. If raw art is elsewhere, use the [local manifest procedure](../../../tools/biome_kit/README.md). Runtime builds already have the seven packs in Git.
+2. Add or update the pack builder under `tools/biome_kit/packs/`, register it in `tools/biome_kit/cli.py` and update matching sprite IDs/resolver rules in `src/BiomeKit.{h,cpp}`.
+3. If existing sprite IDs are reassigned or removed incompatibly, bump the `kit_schema.txt` tag in `tools/biome_kit/archive.py` and `kBiomeKitExpectedSchemaTag` in `src/BiomeKit.h`, and repack all affected packs.
 4. Build packs:
    ```powershell
    python tools/build_biome_kit.py                 # all packs
    python tools/build_biome_kit.py --pack <name>   # single pack
    ```
-5. Rebuild WASM (`.\wasm\rebuild.ps1`) whenever `kit-*.zip` files change so `wasm/build/kys_manifest.js` stays synchronized.
+5. Review the changed ZIPs, then run `.\bootstrap.ps1 -Profile full`. For WASM, rebuild from this staged content to refresh `wasm/build/kys_manifest.js`.
 
 ## Verification checklist
 

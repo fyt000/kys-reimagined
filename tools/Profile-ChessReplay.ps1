@@ -22,7 +22,7 @@ $cliFile = (Resolve-Path -LiteralPath (Resolve-RepoPath $CliPath)).Path
 $replayFile = (Resolve-Path -LiteralPath (Resolve-RepoPath $Replay)).Path
 $prefix = Resolve-RepoPath $OutputPrefix
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $prefix) | Out-Null
-$cliArguments = @('verify', $replayFile, '--data-root', "$repoRoot\work\game-dev", '--config-root', "$repoRoot\config")
+$cliArguments = @('verify', $replayFile, '--data-root', "$repoRoot\build\content\game", '--config-root', "$repoRoot\config")
 
 function Invoke-ReplayValidation {
     $info = [Diagnostics.ProcessStartInfo]::new()
@@ -85,7 +85,7 @@ $sessionId = [Guid]::NewGuid().ToString()
 $scratch = "$prefix-scratch"
 $sessionFile = "$prefix.diagsession"
 New-Item -ItemType Directory -Path $scratch | Out-Null
-$launchArguments = 'verify "{0}" --data-root "{1}\work\game-dev" --config-root "{1}\config"' -f $replayFile, $repoRoot
+$launchArguments = 'verify "{0}" --data-root "{1}\build\content\game" --config-root "{1}\config"' -f $replayFile, $repoRoot
 $launchedAfter = Get-Date
 & $collector start $sessionId "/launch:$cliFile" "/launchArgs:$launchArguments" "/loadConfig:$config" "/scratchLocation:$scratch"
 if ($LASTEXITCODE -ne 0) { throw "VSDiagnostics start failed: $LASTEXITCODE" }

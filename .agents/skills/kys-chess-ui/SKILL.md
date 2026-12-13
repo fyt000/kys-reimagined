@@ -5,7 +5,7 @@ description: Design, implement, or verify KYS Chess screens or the companion pro
 
 # KYS Chess UI
 
-Use this skill for the KYS C++ checkout that contains it. Source paths and commands are relative to that checkout. Follow the repository's `AGENTS.md` for builds and tests.
+Work from the assigned KYS Reimagined checkout. Follow `AGENTS.md` for builds and tests. Use full bootstrap for visual work. Edit `assets/resource/` and refresh staging with `./bootstrap.ps1 -Profile full` after changing tracked art. The [asset guide](../../../assets/README.md) covers portrait masters and runtime exports.
 
 ## Native game UI
 

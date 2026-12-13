@@ -5,7 +5,7 @@ description: Profile, benchmark, and optimize KYS Chess simulation, rendering, a
 
 # Chess performance profiling
 
-Use this skill for the KYS C++ checkout that contains it. Source paths and commands are relative to that checkout. Follow the repository's `AGENTS.md` for builds, tests, and placing temporary files under `tmp/`.
+Run from the assigned KYS Reimagined checkout. Use `headless` or `full` bootstrap for replay work and `full` for rendering. Follow the repository's `AGENTS.md` for builds, tests, and placing temporary files under `tmp/`.
 
 ## Measurement discipline
 
@@ -24,7 +24,7 @@ Debug links incrementally by default. For MSVC `/PROFILE`, run `.\.github\build-
 
 Compare rendering and texture/upload changes across SDL3 backends rather than assuming one driver represents all targets:
 
-- **Windows backends**: test `direct3d11`, `opengl`, and `direct3d12` (selectable via `[game] renderer` in `work/game-dev/config/kysmod.ini`, applied in `Engine::init`). Launch Release builds per `AGENTS.md` (working directory `work`, argument `game-dev`).
+- **Windows backends**: test `direct3d11`, `opengl`, and `direct3d12` (selectable via `renderer=<driver>` in `work/game-dev/config/kysmod.ini`, applied in `Engine::init`). Launch Release builds per `AGENTS.md` (working directory `work`, argument `game-dev`).
 - **WASM backend**: verify WebGL/GLES2 behavior in the browser build (`wasm/rebuild.ps1`).
 - **Backend differences to watch**: driver staging buffers, texture upload pitch/repack costs, native `SDL_PIXELFORMAT_INDEX8` support vs. RGBA32 fallback, and VSync/frame-pacing behavior in `Present`.
 
@@ -43,7 +43,7 @@ When a campaign replay is available to profile simulation, content loading, or b
 pwsh -NoProfile -File .\tools\Profile-ChessReplay.ps1 -Replay $replayPath
 ```
 
-The script runs `kys_chess_cli.exe verify` with `--data-root work/game-dev` and `--config-root config`, executes 1 warm-up + 7 unprofiled runs (each must exit 0 and end with `重播驗證成功`), then captures a separate CPU sampling run with `VSDiagnostics.exe` (`CpuUsageHigh.json`) and exports stacks via `xperf.exe`.
+The script runs `kys_chess_cli.exe verify` with `--data-root build/content/game` and `--config-root config`, executes 1 warm-up + 7 unprofiled runs (each must exit 0 and end with `重播驗證成功`), then captures a separate CPU sampling run with `VSDiagnostics.exe` (`CpuUsageHigh.json`) and exports stacks via `xperf.exe`.
 
 - Options: `-Runs <N>`, `-CliPath <exe>` (keep matching `.pdb` beside the executable), `-XperfPath <xperf.exe>`, `-OutputPrefix <fresh-prefix>` (capture/extract directories cannot be reused).
 - Outputs under `output/profiles/` (gitignored): `*-benchmark.json`, `*.diagsession`, `*-stacks.md`, `*-stacks.json`, and `*-stacks.html`.
