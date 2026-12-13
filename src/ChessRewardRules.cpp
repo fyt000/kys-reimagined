@@ -536,24 +536,33 @@ void ChessRewardRules::enqueueBackboneOpeningChoice(
     exposeRewardBoundary(state, events);
 }
 
-void ChessRewardRules::enqueueTalentComboChoice(
-    ChessSessionState& state,
-    const ChessGameContent& content,
-    std::vector<ChessSemanticEvent>& events)
+bool ChessRewardRules::eligibleTalentCombo(const ChessGameContent& content, const ComboDef& combo)
+{
+    return !combo.isNpcOnly && !combo.isAntiCombo && !combo.thresholds.empty()
+        && std::ranges::any_of(combo.memberRoleIds, [&](int roleId) {
+            return std::ranges::contains(content.poolRoleIds(), roleId);
+        });
+}
+
+ChessPendingReward ChessRewardRules::talentComboChoice(const ChessGameContent& content)
 {
     ChessPendingReward pending;
     pending.id = "opening_talent_synergy";
     pending.kind = ChessRewardKind::Synergy;
     for (const auto& combo : content.combos())
     {
-        if (!combo.isNpcOnly && !combo.isAntiCombo && !combo.thresholds.empty()
-            && std::ranges::any_of(combo.memberRoleIds, [&](int roleId) {
-                return std::ranges::contains(content.poolRoleIds(), roleId);
-            }))
+        if (eligibleTalentCombo(content, combo))
         {
             pending.options.push_back({std::format("synergy:{}", combo.id), ChessRewardKind::Synergy, combo.id});
         }
     }
+    return pending;
+}
+
+void ChessRewardRules::enqueueTalentComboChoice(
+    ChessSessionState& state, const ChessGameContent& content, std::vector<ChessSemanticEvent>& events)
+{
+    auto pending = talentComboChoice(content);
     if (!pending.options.empty())
     {
         state.pendingRewards.push_back(std::move(pending));
@@ -579,6 +588,8 @@ ChessRuleErrorCode ChessRewardRules::validate(
     {
         return ChessRuleErrorCode::UnsupportedAction;
     }
+    if (pending.kind == ChessRewardKind::Synergy && action.rewardId == deferSynergy)
+        return ChessRuleErrorCode::None;
     const auto selected = std::ranges::find(pending.options, action.rewardId, &ChessRewardOption::id);
     if (selected == pending.options.end())
     {
@@ -598,6 +609,11 @@ void ChessRewardRules::apply(
 {
     assert(validate(state, content, action) == ChessRuleErrorCode::None);
     auto& pending = state.pendingRewards.front();
+    if (pending.kind == ChessRewardKind::Synergy && action.rewardId == deferSynergy)
+    {
+        popReward(state, events);
+        return;
+    }
     const auto selected = *std::ranges::find(pending.options, action.rewardId, &ChessRewardOption::id);
     state.money -= selected.goldCost;
     const auto pendingKind = pending.kind;

@@ -199,7 +199,60 @@ int eventCount(const std::vector<ChessSemanticEvent>& events, ChessSemanticEvent
 }
 }
 
-TEST_CASE("alliance opening choice is mandatory free and survives checkpoint replay", "[chess][talent][alliance][replay]")
+TEST_CASE("talent header follows shop unlock and late bloomer breakthrough", "[chess][talent]")
+{
+    const auto content = talentContent();
+    ChessSessionState state;
+    state.talent = ChessTalentId::DivineArms;
+    state.fight = 4;
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
+    state.fight = 5;
+    CHECK(chessTalentNeedsAttention(state, *content));
+    state.talent = ChessTalentId::LateBloomer;
+    auto& piece = state.roster[1];
+    piece.star = 3;
+    piece.fightsWon = 29;
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
+    piece.fightsWon = 30;
+    CHECK(chessTalentNeedsAttention(state, *content));
+    state.lateBloomerSelectionUsed = true;
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
+    piece.lateBloomerChosen = true;
+    piece.star = 4;
+    CHECK(chessTalentNeedsAttention(state, *content));
+}
+
+TEST_CASE("alliance can defer through shopping and a checkpoint", "[chess][talent][alliance]")
+{
+    const auto content = talentContent();
+    ChessGameSession session(content, 51, {.talent = ChessTalentId::Alliance});
+    const ChessAction defer{.type = ChessActionType::ChooseReward, .rewardId = ChessRewardRules::deferSynergy};
+    const auto choices = [](const ChessGameSession& game) {
+        const auto legal = game.legalActions();
+        const auto choice = std::ranges::find(legal, ChessActionType::ChooseReward, &ChessLegalActionDescriptor::type);
+        REQUIRE(choice != legal.end());
+        const auto dto = ProtocolDetail::legalActionDto(game, *choice);
+        REQUIRE(dto.candidates_by_field.size() == 1);
+        return dto.candidates_by_field.front().candidates.size();
+    };
+    CHECK(choices(session) == 3);
+    REQUIRE(session.submitAndDrain(defer).accepted);
+    CHECK(chessTalentNeedsAttention(session.state(), *content));
+    CHECK(session.state().selectedTalentComboId == -1);
+    REQUIRE(session.submitAndDrain(Test::buySlot(0)).accepted);
+    ChessGameSession restored(content, 52);
+    REQUIRE(ChessSessionCheckpoint::capture(session, 1).restore(restored) == ChessCheckpointError::None);
+    CHECK(choices(restored) == 2);
+    CHECK_FALSE(restored.submitAndDrain(defer).accepted);
+    CHECK_FALSE(restored.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = "synergy:2"}).accepted);
+    const ChessAction choose{.type = ChessActionType::ChooseReward, .rewardId = "synergy:0"};
+    REQUIRE(restored.submitAndDrain(choose).accepted);
+    CHECK(restored.state().selectedTalentComboId == 0);
+    CHECK_FALSE(chessTalentNeedsAttention(restored.state(), *content));
+    CHECK_FALSE(restored.submitAndDrain(choose).accepted);
+}
+
+TEST_CASE("alliance opening choice is free and survives checkpoint replay", "[chess][talent][alliance][replay]")
 {
     const auto content = talentContent();
     ChessGameSession session(content, 51, {.talent = ChessTalentId::Alliance});

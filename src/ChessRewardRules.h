@@ -22,6 +22,9 @@ public:
         ChessSessionState& state,
         const ChessGameContent& content,
         std::vector<ChessSemanticEvent>& events);
+    static constexpr const char* deferSynergy = "defer_synergy";
+    static bool eligibleTalentCombo(const ChessGameContent& content, const ComboDef& combo);
+    static ChessPendingReward talentComboChoice(const ChessGameContent& content);
     static void enqueueTalentComboChoice(
         ChessSessionState& state,
         const ChessGameContent& content,

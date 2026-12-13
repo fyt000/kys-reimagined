@@ -65,7 +65,7 @@ private:
     [[nodiscard]] UiTask<void> showGameGuide(UiFlow& ui);
     [[nodiscard]] UiTask<void> showSystemSettings(UiFlow& ui);
     [[nodiscard]] UiTask<void> chooseChallenge(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
-    [[nodiscard]] UiTask<void> chooseReward(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
+    [[nodiscard]] UiTask<void> chooseReward(UiFlow& ui);
     [[nodiscard]] UiTask<void> chooseMap(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
     [[nodiscard]] UiTask<void> drainPreparedBattle(UiFlow& ui);
     [[nodiscard]] UiTask<void> drainRewards(UiFlow& ui, bool stopBeforeForcedBan = false);

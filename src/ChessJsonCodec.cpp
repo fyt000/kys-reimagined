@@ -1480,6 +1480,8 @@ LegalActionDto legalActionDto(
         candidate.value = std::to_string(id);
         primaryCandidates.push_back(std::move(candidate));
     }
+    const auto deferredChoice = descriptor.type == ChessActionType::ChooseReward && state.pendingRewards.empty()
+        ? ChessRewardRules::talentComboChoice(content) : ChessPendingReward{};
     for (const auto& value : descriptor.candidateStableIds)
     {
         LegalActionDto::Candidate candidate;
@@ -1487,15 +1489,22 @@ LegalActionDto legalActionDto(
         candidate.label = value;
         if (descriptor.type == ChessActionType::ChooseReward)
         {
-            assert(!state.pendingRewards.empty());
-            const auto option = std::ranges::find(state.pendingRewards.front().options, value, &ChessRewardOption::id);
-            assert(option != state.pendingRewards.front().options.end());
+            if (value == ChessRewardRules::deferSynergy)
+            {
+                candidate.label = "稍後選擇羈絆";
+                candidate.description = "整備期間仍可選擇合縱加點羈絆";
+                primaryCandidates.push_back(std::move(candidate));
+                continue;
+            }
+            const auto& pending = state.pendingRewards.empty() ? deferredChoice : state.pendingRewards.front();
+            const auto option = std::ranges::find(pending.options, value, &ChessRewardOption::id);
+            assert(option != pending.options.end());
             const int starUpgradeRoleId = option->kind == ChessRewardKind::StarUpgrade
                 ? state.roster.at(option->value).roleId
                 : -1;
             const auto reward = rewardOptionDto(
                 content,
-                state.pendingRewards.front(),
+                pending,
                 *option,
                 state.backboneConvertedRoleId,
                 starUpgradeRoleId);
