@@ -6,6 +6,7 @@ import gzip
 import io
 from pathlib import Path
 import struct
+import zlib
 
 import numpy as np
 import soundfile as sf
@@ -30,6 +31,27 @@ def chunks(data):
 
 def chunk(tag, data, *, pad=True):
     return tag + struct.pack('<I', len(data)) + data + (b'\0' if pad and len(data) % 2 else b'')
+
+
+# Ogg uses the non-reflected CRC-32 polynomial with no initial or final XOR.
+_REVERSE = bytes(int(f'{i:08b}'[::-1], 2) for i in range(256))
+
+
+def stable_ogg(data, serial):
+    # libsndfile chooses random serials. Rewrite every page, including its CRC.
+    result = bytearray()
+    while len(result) < len(data):
+        pos = len(result)
+        if data[pos:pos + 4] != b'OggS':
+            raise ValueError('Invalid Ogg page')
+        end = pos + 27 + data[pos + 26]
+        page = bytearray(data[pos:end + sum(data[pos + 27:end])])
+        struct.pack_into('<I', page, 14, serial)
+        page[22:26] = bytes(4)
+        crc = zlib.crc32(page.translate(_REVERSE), 0xffffffff) ^ 0xffffffff
+        page[22:26] = crc.to_bytes(4, 'big').translate(_REVERSE)
+        result.extend(page)
+    return bytes(result)
 
 
 def convert_sf2(original):
@@ -60,7 +82,7 @@ def convert_sf2(original):
                           format='OGG', subtype='VORBIS',
                           compression_level=1.0 - VORBIS_QUALITY / 10) as encoder:
             encoder.write(samples)
-        return stream.getvalue()
+        return stable_ogg(stream.getvalue(), start + 1)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         streams = list(pool.map(encode, headers))

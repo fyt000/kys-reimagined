@@ -23,6 +23,7 @@ GROUPS = {
         "pack-strips": ("art.build_stage_strips", "Build the stage banner archive"),
         "convert-index": ("art.convert_index_ka_to_txt", "Convert binary offsets in place"),
         "scale-index": ("art.scale_index_ka", "Scale archive or loose offsets in place"),
+        "pack-runtime": ("art.pack_runtime", "Rebuild verified audio and font archives"),
         "midi": ("art.fix_midi_noteoffs", "Inspect MIDI notes, optionally repair files"),
     },
     "Maps": {

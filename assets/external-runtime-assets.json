@@ -21,11 +21,11 @@
         "full",
         "release"
       ],
-      "description": "MIDI music, source SoundFont (mid.sf2), and sound effects.",
-      "file": "kys-runtime-audio-v1.zip",
-      "size": 4918498,
-      "sha256": "fa7663cbf46f80e032a5ddec4873c673cbe8305836a815e40e0ff2b4c660a09c",
-      "fileCount": 204
+      "description": "MIDI music, FluidR3 GM subset (mid.sf2), and sound effects.",
+      "file": "kys-runtime-audio-v3.zip",
+      "size": 63454830,
+      "sha256": "06ee1b5d457e293cf0e2c78f349264b3cf51bdc48fe1bbd30947d5f404306a93",
+      "fileCount": 205
     },
     {
       "id": "fonts",
