@@ -110,21 +110,21 @@ The static Regular font is unchanged (SHA-256 `06520d032ec274fa5040b22c6f4a1d829
 
 Based on installed vcpkg SPDX metadata, the Windows release DLLs, Android arm64 link inputs and WASM link response. Unless marked otherwise, libraries are DLLs on Windows and static on Android and WASM. The notice bundle includes installed build and test dependencies too. “Included” describes notice coverage only.
 
-| Component and resolved version | License | Platform and form | Obligation and status |
+| Component | License | Platform and form | Obligation and status |
 |---|---|---|---|
-| SDL 3.4.22, Image 3.4.10, TTF 3.2.2, Mixer 3.2.6 | Zlib plus SDL bundled Apache-2.0, BSD-3-Clause and MIT, Image also MIT | All, Android SDL Java 3.4.22 packaged as bytecode | Notices included. Mixer uses WAV, AIFF, AU, VOC, raw, sine, FluidSynth and stb_vorbis 1.22 (MIT option) |
+| SDL, Image, TTF, Mixer | Zlib plus SDL bundled Apache-2.0, BSD-3-Clause and MIT, Image also MIT | All, Android SDL Java packaged as bytecode | Notices included. Mixer uses WAV, AIFF, AU, VOC, raw, sine, FluidSynth and stb_vorbis (MIT option) |
 | mpg123, LAME, dr_mp3 | Absent | None | Mixer port feature `mpg123` enables MP3 and MPG123, DRMP3 is off. WASM libsndfile explicitly omits MPEG |
-| FluidSynth 2.5.2 (#1 native, #7 web overlay) | LGPL-2.1-or-later | All | Outstanding source and replacement or relinking obligations |
-| libsndfile 1.2.2 | LGPL-2.1-or-later | WASM static, SF3 | Outstanding source and relinking obligations |
-| FLAC 1.5.0, Vorbis 1.3.7, Ogg 1.3.6, Opus 1.5.2 | BSD-3-Clause per ports | WASM static | Retain bundled notices, review codec subcomponents |
-| FreeType 2.13.3, PlutoSVG 0.0.7, PlutoVG 1.3.2 | FTL OR GPL-2.0-or-later (use FTL), MIT for Pluto | FreeType all, Pluto WASM static | Notices included. Retain FreeType attribution |
-| PNG 1.6.55, WebP 1.6.0 incl. SharpYUV | libpng-2.0, BSD-3-Clause | All | Notices included |
-| libzip 1.11.4, zlib 1.3.1, bzip2 1.0.8, Brotli 1.2.0 | BSD-3-Clause, Zlib, bzip2-1.0.6, MIT respectively | All | Notices included |
-| OpenSSL 3.6.1 | Apache-2.0 | Android static link inputs | License included, check upstream NOTICE |
-| Boost 1.90.0 incl. Cobalt, yaml-cpp 0.9.0 | BSL-1.0, MIT | All, Boost also headers | Notices included |
-| Glaze 6.5.1, PicoSHA2 1.0.1, unordered-dense 4.8.1, GCEM 1.18.0 | MIT, GCEM Apache-2.0 | All headers | Notices included |
-| Catch2 3.13.0, vcpkg CMake helpers, Mido 1.3.3 | BSL-1.0, MIT, MIT | Windows tests, build and authoring only | No runtime linkage |
-| Cocos2d-x particle port, vendored SDL_mixer header 3.1.0, Hanz2Piny | MIT, Zlib, unknown respectively | All source | Cocos notice included. Review header drift and Hanz2Piny origin |
-| Cascadia Mono 2407.24, LXGW ZhenKai, FluidR3 GM 3.1, OpenCC tables | OFL-1.1, OFL-1.1, MIT, Apache-2.0 | All assets | Notices included. [FluidR3 provenance](../licenses/FluidR3-MIT.txt) covers contributor recordings and public-domain material collectively. LXGW and OpenCC upstream revisions need confirmation |
+| FluidSynth | LGPL-2.1-or-later | All, WASM uses a port overlay | Outstanding source and replacement or relinking obligations |
+| libsndfile | LGPL-2.1-or-later | WASM static, SF3 | Outstanding source and relinking obligations |
+| FLAC, Vorbis, Ogg, Opus | BSD-3-Clause per ports | WASM static | Retain bundled notices, review codec subcomponents |
+| FreeType, PlutoSVG, PlutoVG | FTL OR GPL-2.0-or-later (use FTL), MIT for Pluto | FreeType all, Pluto WASM static | Notices included. Retain FreeType attribution |
+| PNG, WebP incl. SharpYUV | libpng-2.0, BSD-3-Clause | All | Notices included |
+| libzip, zlib, bzip2, Brotli | BSD-3-Clause, Zlib, bzip2-1.0.6, MIT respectively | All | Notices included |
+| OpenSSL | Apache-2.0 | Android static link inputs | License included, check upstream NOTICE |
+| Boost incl. Cobalt, yaml-cpp | BSL-1.0, MIT | All, Boost also headers | Notices included |
+| Glaze, PicoSHA2, unordered-dense, GCEM | MIT, GCEM Apache-2.0 | All headers | Notices included |
+| Catch2, vcpkg CMake helpers, Mido | BSL-1.0, MIT, MIT | Windows tests, build and authoring only | No runtime linkage |
+| Cocos2d-x particle port, vendored SDL_mixer header, Hanz2Piny | MIT, Zlib, unknown respectively | All source | Cocos notice included. Review header drift and Hanz2Piny origin |
+| Cascadia Mono, LXGW ZhenKai, FluidR3 GM, OpenCC tables | OFL-1.1, OFL-1.1, MIT, Apache-2.0 | All assets | Notices included. [FluidR3 provenance](../licenses/FluidR3-MIT.txt) covers contributor recordings and public-domain material collectively. LXGW and OpenCC upstream revisions need confirmation |
 
 Before distribution review [upstream restrictions](../licenses/Upstream.txt), including the profit restriction. For [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) components retain corresponding source, patches, build scripts and notices, and establish a replacement or relinking path for each platform, including object files where needed. Review toolchain runtimes and Android Java dependencies separately. MIDI rights remain unresolved, including copyright records in `28.mid`, `60.mid`, `62.mid` and `79.mid`. Legacy artwork, maps, sound effects and characters also need clearance.
