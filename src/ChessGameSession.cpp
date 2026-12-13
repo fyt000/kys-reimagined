@@ -379,6 +379,8 @@ std::vector<ChessLegalActionDescriptor> ChessGameSession::legalActions() const
                 choose.candidateStableIds.push_back(option.id);
             }
         }
+        if (pending.kind == ChessRewardKind::Synergy)
+            choose.candidateStableIds.push_back(ChessRewardRules::deferSynergy);
         return {std::move(choose)};
     }
     if (state_.phase != ChessSessionPhase::Management)
@@ -386,6 +388,13 @@ std::vector<ChessLegalActionDescriptor> ChessGameSession::legalActions() const
         return {};
     }
     std::vector<ChessLegalActionDescriptor> result;
+    if (state_.talent == ChessTalentId::Alliance && state_.selectedTalentComboId < 0)
+    {
+        auto choose = selectionAction(ChessActionType::ChooseReward, 1, 1);
+        for (const auto& option : ChessRewardRules::talentComboChoice(*content_).options)
+            choose.candidateStableIds.push_back(option.id);
+        if (!choose.candidateStableIds.empty()) result.push_back(std::move(choose));
+    }
     ChessAction action;
     action.type = ChessActionType::RefreshShop;
     if (validateAction(action) == ChessRuleErrorCode::None)
@@ -611,6 +620,10 @@ ChessRuleErrorCode ChessGameSession::validateAction(const ChessAction& action) c
                 ? ChessRuleErrorCode::None
                 : ChessRuleErrorCode::CampaignNotComplete;
         }
+        if (action.type == ChessActionType::ChooseReward && state_.talent == ChessTalentId::Alliance
+            && state_.selectedTalentComboId < 0)
+            return std::ranges::contains(ChessRewardRules::talentComboChoice(*content_).options,
+                action.rewardId, &ChessRewardOption::id) ? ChessRuleErrorCode::None : ChessRuleErrorCode::InvalidReward;
         return ChessManagementRules::validate(state_, *content_, action);
     }
     if (state_.phase == ChessSessionPhase::BattlePreparation)
@@ -683,6 +696,12 @@ void ChessGameSession::applyAction(
 {
     if (state_.phase == ChessSessionPhase::Management)
     {
+        if (action.type == ChessActionType::ChooseReward)
+        {
+            ChessRewardRules::enqueueTalentComboChoice(state_, *content_, events);
+            ChessRewardRules::apply(state_, *content_, random_, action, events);
+            return;
+        }
         if (action.type == ChessActionType::PrepareBattle)
         {
             state_.preparedBattle = ChessBattlePlanner::prepareCampaign(state_, *content_, random_);

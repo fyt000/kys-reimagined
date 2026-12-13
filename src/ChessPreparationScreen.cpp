@@ -535,11 +535,14 @@ void ChessPreparationScreen::header()
     const auto bansFrame = UiGeometry::takeRight(remaining, 128, 16);
     const auto neigongsFrame = UiGeometry::takeRight(remaining, 80, 16);
     const auto talentFrame = UiGeometry::takeRight(remaining, 128);
-    button("talent", talentFrame, observation_.talentName, [this]
+    auto& talent = button("talent", talentFrame, observation_.talentName, [this]
         {
             navigate(View::Information, -1, "talent");
         },
         { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark, .iconSize = 28 });
+
+    if (chessTalentNeedsAttention(session_.state(), session_.content()))
+        talent.attention = chessShopRowOutlineStyle(ChessShopRowEmphasis::Owned).color;
 
     button("neigongs", neigongsFrame, std::to_string(observation_.obtainedNeigongIds.size()), [this]
         {
@@ -1449,13 +1452,14 @@ void ChessPreparationScreen::informationInspector()
         text("天賦 · " + observation_.talentName, x, y + 8, 22, gold, width - 88, 2);
         const auto presentation = buildChessTalentPresentation(cfg, observation_.talent);
         const bool shopUnlocked = ChessManagementRules::legendaryShopUnlocked(session_.state(), session_.content());
-        const int shopSpace = shopUnlocked ? 64 : 0;
-        const int height = inspector_.h - 150 - shopSpace;
+        const bool canChoose = chessAllianceChoiceAvailable(session_.state(), session_.content());
+        const int actionSpace = shopUnlocked || canChoose ? 64 : 0;
+        const int height = inspector_.h - 150 - actionSpace;
         const auto pages = paginateChessTalentFacts(presentation, width, height, 18);
         textPage_ = std::clamp(textPage_, 0, static_cast<int>(pages.size()) - 1);
         const auto& page = pages[textPage_];
         drawChessTalentFactTable(page, x, y + 64, measureChessTalentFactTable(page, width, 18));
-        const int bottom = inspector_.y + inspector_.h - 60 - shopSpace;
+        const int bottom = inspector_.y + inspector_.h - 60 - actionSpace;
         button("talent-prev", { x, bottom, 44, 44 }, "", [this]
             {
                 --textPage_;
@@ -1469,6 +1473,12 @@ void ChessPreparationScreen::informationInspector()
                 rebuild();
             },
             { .enabled = textPage_ + 1 < static_cast<int>(pages.size()), .icon = Icon::Down });
+        if (canChoose)
+            button("talent-combo", { x, inspector_.y + inspector_.h - 64, width, 52 }, "選擇加點羈絆", [this](UiFlow ui)
+                {
+                    return openMenu(ui, ChessContextMenuAction::ChooseTalentCombo);
+                },
+                { .tooltip = "選定後永久生效，無法更換", .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark });
         if (shopUnlocked)
             button("talent-shop", { x, inspector_.y + inspector_.h - 64, width, 52 }, "進入神兵商店", [this](UiFlow ui)
                 {

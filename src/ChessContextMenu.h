@@ -26,6 +26,7 @@ enum class ChessContextMenuAction
     ViewEffects,
     ShowGameGuide,
     ShowEquipmentInventory,
+    ChooseTalentCombo,
     BuyLegendaryEquipment,
     ReturnToTitle,
 };

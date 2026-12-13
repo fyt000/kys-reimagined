@@ -4,6 +4,7 @@
 #include "ChessBattleTerms.h"
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
+#include "ChessRewardRules.h"
 #include "UiGestures.h"
 #include "UiTypes.h"
 
@@ -14,6 +15,26 @@
 
 namespace KysChess
 {
+
+inline bool chessAllianceChoiceAvailable(const ChessSessionState& state, const ChessGameContent& content)
+{
+    return state.talent == ChessTalentId::Alliance && state.selectedTalentComboId < 0
+        && std::ranges::any_of(content.combos(), [&](const ComboDef& combo) {
+            return ChessRewardRules::eligibleTalentCombo(content, combo);
+        });
+}
+
+inline bool chessTalentNeedsAttention(const ChessSessionState& state, const ChessGameContent& content)
+{
+    if (state.talent == ChessTalentId::Alliance) return chessAllianceChoiceAvailable(state, content);
+    if (state.talent != ChessTalentId::LateBloomer) return ChessManagementRules::legendaryShopUnlocked(state, content);
+    const int wins = content.balance().talent(state.talent).evolutionWins;
+    return std::ranges::any_of(state.roster, [&](const auto& entry) {
+        const auto& piece = entry.second;
+        return (piece.lateBloomerChosen && piece.star == 4)
+            || (!state.lateBloomerSelectionUsed && piece.star == 3 && piece.fightsWon >= wins);
+    });
+}
 
 inline std::string chessLateBloomerSelectionDescription(const ChessGameContent& content, const ChessSessionPiece& piece)
 {

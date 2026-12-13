@@ -15,6 +15,7 @@
 #include "ChessBattleOverview.h"
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
+#include "ChessRewardRules.h"
 #include "ChessContextMenu.h"
 #include "ChessEffectDescription.h"
 #include "ChessEftIds.h"
@@ -2324,13 +2325,13 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
     }
 }
 
-UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalActionDescriptor& descriptor)
+UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui)
 {
-    (void)descriptor;
+    const bool reopening = session_.state().phase == ChessSessionPhase::Management;
+    const auto pending = reopening ? ChessRewardRules::talentComboChoice(session_.content())
+                                   : session_.state().pendingRewards.front();
     for (;;)
     {
-        assert(!session_.state().pendingRewards.empty());
-        const auto pending = session_.state().pendingRewards.front();
         std::vector<ChessRewardOption> availableOptions;
         std::ranges::copy_if(
             pending.options,
@@ -2458,10 +2459,19 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
         else if (backboneOpening) title = "中堅開局轉換";
         else if (pending.kind == ChessRewardKind::StarUpgrade)
             title = chessStarUpgradeRewardTitle(session_.state(), pending);
-        const int choice = co_await runSelection(ui, title, data, { }, false);
+        const bool synergy = pending.kind == ChessRewardKind::Synergy;
+        if (synergy) data.headerNote = "可返回整備，稍後點選上方「合縱」再選擇";
+        const int choice = co_await runSelection(ui, title, data, { }, synergy);
         if (choice < 0)
         {
-            continue;
+            if (!synergy) continue;
+            if (!reopening)
+            {
+                const auto result = submitGuiAction(ui, {.type = ChessActionType::ChooseReward,
+                    .rewardId = ChessRewardRules::deferSynergy});
+                assert(result.accepted);
+            }
+            co_return;
         }
         const auto selected = availableOptions[choice];
         ChessAction action;
@@ -2684,7 +2694,7 @@ UiTask<void> ChessGuiSessionAdapter::drainRewards(UiFlow& ui, bool stopBeforeFor
         const auto choose = std::ranges::find(legal, ChessActionType::ChooseReward, &ChessLegalActionDescriptor::type);
         if (choose != legal.end())
         {
-            co_await chooseReward(ui, *choose);
+            co_await chooseReward(ui);
         }
         else
         {
@@ -2714,6 +2724,9 @@ UiTask<bool> ChessGuiSessionAdapter::openPreparationCommand(UiFlow& ui, ChessCon
         break;
     case ChessContextMenuAction::RerollBattleSeed:
         co_await showEnemyReroll(ui);
+        break;
+    case ChessContextMenuAction::ChooseTalentCombo:
+        co_await chooseReward(ui);
         break;
     case ChessContextMenuAction::BuyLegendaryEquipment:
     {
