@@ -15,7 +15,8 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from wasm.prepare_soundfont import SAMPLE_HEADER, chunk, convert_sf2, prepare_soundfont
+from wasm.prepare_soundfont import SAMPLE_HEADER, chunk, convert_sf2, prepare_soundfont, encode_samples
+from wasm.music_banks import pack, template, verify
 
 
 def fixture():
@@ -37,6 +38,33 @@ def fixture():
 
 
 class WasmSoundFontTests(unittest.TestCase):
+    def test_shared_bank_roundtrip_and_corruption(self):
+        source, _ = fixture()
+        streams = encode_samples(source)
+        bank = convert_sf2(source, streams)
+        tracks = {'16': [0, 1], '3': [0, 1]}
+        chunks, ranges = pack(streams, tracks, 65536)
+        self.assertEqual((chunks, ranges), pack(streams, dict(reversed(tracks.items())), 65536))
+        self.assertEqual(len(chunks), 1)
+        (ROOT / 'tmp').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            music = Path(directory)
+            for song, ids in tracks.items():
+                (music / f'{song}.mid').touch()
+                (music / f'{song}.bin').write_bytes(template(bank, ids, ranges))
+            for digest, data in chunks.items():
+                path = music / f'{digest}.bin'
+                path.write_bytes(data)
+            verify(music, music)
+            path.write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                verify(music, music)
+
+    def test_title_chunks_exclude_unrelated_samples(self):
+        _, ranges = pack([b'a', b'b', b'c'], {'16': [0, 1], '3': [1, 2]}, 65536)
+        self.assertEqual(ranges[0][0], ranges[1][0])
+        self.assertNotEqual(ranges[1][0], ranges[2][0])
+
     def test_samples_decode_and_preserve_loops_links_and_metadata(self):
         original, wave = fixture()
         result = convert_sf2(original)
@@ -70,7 +98,7 @@ class WasmSoundFontTests(unittest.TestCase):
             prepare_soundfont(source, output)
             self.assertEqual(gzip.decompress(compressed.read_bytes()), output.read_bytes())
 
-    def test_manifest_selects_sf3_and_excludes_native_bank_and_http_sidecars(self):
+    def test_manifest_excludes_monolithic_banks_and_http_sidecars(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             music = root / 'game/music'
@@ -82,7 +110,7 @@ class WasmSoundFontTests(unittest.TestCase):
                             str(music.parent), str(manifest)], check=True, capture_output=True)
             manifest_text = manifest.read_text(encoding='utf-8')
             files, _ = json.JSONDecoder().raw_decode(manifest_text.split('\n  files: ', 1)[1])
-            self.assertEqual(files, ['/game/music/16.mid', '/game/music/mid.sf3'])
+            self.assertEqual(files, ['/game/music/16.mid'])
 
 
 if __name__ == '__main__':

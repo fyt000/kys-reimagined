@@ -54,7 +54,7 @@ def stable_ogg(data, serial):
     return bytes(result)
 
 
-def convert_sf2(original):
+def parse_sf2(original):
     if original[:4] != b'RIFF' or original[8:12] != b'sfbk':
         raise ValueError('Input must be an SF2 SoundFont')
     top = list(chunks(original[12:]))
@@ -64,11 +64,17 @@ def convert_sf2(original):
     sample_chunks = dict(lists[b'sdta'])
     if b'sm24' in sample_chunks:
         raise ValueError('24-bit SF2 samples are not supported by this converter')
-    pcm = sample_chunks[b'smpl']
     shdr = dict(lists[b'pdta'])[b'shdr']
     if len(shdr) < SAMPLE_HEADER.size or len(shdr) % SAMPLE_HEADER.size:
         raise ValueError('Invalid SF2 sample header table')
     headers = [list(values) for values in SAMPLE_HEADER.iter_unpack(shdr[:-SAMPLE_HEADER.size])]
+
+    return top, lists, headers
+
+
+def encode_samples(original):
+    _, lists, headers = parse_sf2(original)
+    pcm = dict(lists[b'sdta'])[b'smpl']
 
     def encode(header):
         if header[9] & (0x8000 | 0x10):
@@ -85,7 +91,15 @@ def convert_sf2(original):
         return stable_ogg(stream.getvalue(), start + 1)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        streams = list(pool.map(encode, headers))
+        return list(pool.map(encode, headers))
+
+
+def convert_sf2(original, streams=None):
+    top, lists, headers = parse_sf2(original)
+    shdr = dict(lists[b'pdta'])[b'shdr']
+    if streams is None:
+        streams = encode_samples(original)
+    assert len(streams) == len(headers)
     encoded_headers = []
     position = 0
     for header, stream in zip(headers, streams):

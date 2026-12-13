@@ -23,6 +23,10 @@ public:
 
     void init();
     void playMusic(int num);
+#ifdef __EMSCRIPTEN__
+    void updateMusic();
+    void prefetchMusic(int id);
+#endif
     void playASound(int num, int volume = -1);
     void playESound(int num, int volume = -1);
     void pauseMusic();
@@ -44,7 +48,12 @@ private:
     Audio();
     virtual ~Audio();
 
+#ifdef __EMSCRIPTEN__
+    bool music_paused_ = false;
+    int playing_music_ = -1;
+#else
     std::unordered_map<int, MUSIC> music_;
+#endif
     std::unordered_map<int, WAV> asound_, esound_;
     std::unordered_map<int, WAV> voice_;
     MUSIC current_music_{ };

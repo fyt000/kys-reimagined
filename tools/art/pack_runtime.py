@@ -19,7 +19,7 @@ def checked(path, digest):
     return data
 
 
-def usage(files):
+def usage(files, *, report=True):
     notes = defaultdict(set)
     channels = set()
     bends = 0
@@ -54,7 +54,8 @@ def usage(files):
                 banks = {128} if c == 9 else {0, msb, lsb, msb * 128 + lsb}
                 for bank in banks:
                     notes[bank, program].add((event.note, event.velocity))
-    print(f'{len(files)} MIDI files, channels {sorted(channels)}, {bends} pitch bends')
+    if report:
+        print(f'{len(files)} MIDI files, channels {sorted(channels)}, {bends} pitch bends')
     return notes
 
 
@@ -152,7 +153,7 @@ def extend_ranges(name, group):
     return result
 
 
-def optimize(source, notes):
+def subset_bank(source, notes, *, repair=False):
     lists = {body[:4]: dict(chunks(body[4:])) for tag, body in chunks(source[12:]) if tag == b'LIST'}
     pdta = lists[b'pdta']
     pcm = lists[b'sdta'][b'smpl']
@@ -169,11 +170,13 @@ def optimize(source, notes):
             fallback.add(key)
             key = (128, 0) if bank == 128 else (0, program)
         requests[lookup[key]].update(pairs)
-    print('Bank requests resolved via GM fallback:', sorted(fallback))
+    if repair:
+        print('Bank requests resolved via GM fallback:', sorted(fallback))
     pg, inst = reachable(zones(pdta, b'p', presets, 3, 41), requests)
     groups = zones(pdta, b'i', instruments, 1, 53)
-    for idx in inst:
-        groups[idx] = extend_ranges(instruments[idx][0].rstrip(bytes(1)), groups[idx])
+    if repair:
+        for idx in inst:
+            groups[idx] = extend_ranges(instruments[idx][0].rstrip(bytes(1)), groups[idx])
     ig, used = reachable(groups, inst)
     # A layered preset may distribute a single key across several instruments.
     for idx, pairs in requests.items():
@@ -206,10 +209,15 @@ def optimize(source, notes):
     result = chunk(b'RIFF', b'sfbk' + b''.join(
         chunk(b'LIST', name + b''.join(chunk(k, v) for k, v in entries.items()))
         for name, entries in lists.items()))
-    print(f'{len(source):,} -> {len(result):,} bytes, {len(pg)} presets, {len(ig)} instruments, {len(ids)} samples')
-    print('Presets (bank, program):', sorted((presets[i][2], presets[i][1]) for i in pg))
-    print('Instruments:', ', '.join(instruments[i][0].rstrip(b'\0').decode('latin1') for i in ig))
-    return result
+    if repair:
+        print(f'{len(source):,} -> {len(result):,} bytes, {len(pg)} presets, {len(ig)} instruments, {len(ids)} samples')
+        print('Presets (bank, program):', sorted((presets[i][2], presets[i][1]) for i in pg))
+        print('Instruments:', ', '.join(instruments[i][0].rstrip(b'\0').decode('latin1') for i in ig))
+    return result, list(mapping)
+
+
+def optimize(source, notes):
+    return subset_bank(source, notes, repair=True)[0]
 
 
 def package(path, files):

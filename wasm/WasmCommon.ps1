@@ -261,11 +261,13 @@ function Initialize-WasmGameAssets
         '--game-dir',
         $DestinationGameDir
     )
-    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
-        (Join-Path $WasmDir 'prepare_soundfont.py'),
-        (Join-Path $DestinationGameDir 'music\mid.sf2'),
-        (Join-Path $DestinationGameDir 'music\mid.sf3')
-    )
+    $musicDir = (Resolve-Path -LiteralPath (Join-Path $DestinationGameDir 'music')).Path
+    Push-Location $ProjectDir
+    try {
+        Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @('-m', 'wasm.music_banks', $musicDir)
+    } finally {
+        Pop-Location
+    }
     foreach ($assetName in Get-WasmExcludedGameAssetNames)
     {
         # Fresh bootstrap already omits the retired battle files.
@@ -297,6 +299,7 @@ function Get-WasmSiteAssetNames
 {
     @(
         'wasm-loader.js'
+        'music-loader.js'
         'favicon.png'
         'apple-touch-icon.png'
         'icon-192.png'
@@ -326,8 +329,7 @@ function Get-WasmDeploymentArtifactNames
         if ($_ -eq 'kyschess.wasm') { "$_.gz" } else { $_ }
     }
     Get-WasmSiteAssetNames
-    'kys/game/music/mid.sf3'
-    'kys/game/music/mid.sf3.gz'
+    'kys/game/music/banks/16.bin'
     'kys/game/font/wasm/chinese.ttf'
     'kys/game/font/wasm/chinese.ttf.gz'
     'kys/game/font/wasm/english.ttf'
@@ -356,6 +358,8 @@ function Get-WasmExcludedGameAssetNames
     'resource/warfld.idx'
     'resource/warfld.grp'
     'music/mid.sf2'
+    'music/mid.sf3'
+    'music/mid.sf3.gz'
     'font/chinese.ttf'
     'font/english.ttf'
 }
@@ -513,6 +517,18 @@ function Assert-WasmManifestContent
     foreach ($requiredAsset in Get-WasmRequiredManifestGameAssetNames)
     {
         & $validateEntry "/game/$requiredAsset" $true $null
+    }
+
+    foreach ($path in $fileSizes.Keys)
+    {
+        if ($path -cmatch '^/game/music/([0-9]+)\.mid$')
+        {
+            & $validateEntry "/game/music/banks/$($Matches[1]).bin" $true $null
+        }
+        if ($path.StartsWith('/game/music/banks/') -and $fileSizes[$path] -le 0)
+        {
+            throw "Empty music asset '$path': $Source"
+        }
     }
 
     if ($null -ne $ExpectedGameFileSizes)

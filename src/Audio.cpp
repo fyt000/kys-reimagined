@@ -73,6 +73,18 @@ void Audio::playMusic(int num)
     {
         return;
     }
+#ifdef __EMSCRIPTEN__
+    if (current_music_index_ != num && playing_music_ >= 0)
+    {
+        MIX_StopTrack(track_music_, 22050);
+        playing_music_ = -1;
+    }
+    current_music_index_ = num;
+    if (volume_ && playing_music_ != num)
+    {
+        EM_ASM({ Module.kysMusic.request($0); }, num);
+    }
+#else
     // Lazy load on first access
     if (music_.find(num) == music_.end())
     {
@@ -87,7 +99,43 @@ void Audio::playMusic(int num)
     playMusic(music_[num]);
     current_music_ = music_[num];
     current_music_index_ = num;
+#endif
 }
+
+#ifdef __EMSCRIPTEN__
+void Audio::prefetchMusic(int id)
+{
+    if (id >= 0 && volume_ && id != playing_music_)
+    {
+        EM_ASM({ Module.kysMusic.request($0, true); }, id);
+    }
+}
+
+void Audio::updateMusic()
+{
+    if (music_paused_ || !volume_ || current_music_index_ < 0 || playing_music_ == current_music_index_) return;
+    const bool ready = EM_ASM_INT({
+        const bank = Module.kysMusic.take();
+        if (!bank) return 0;
+        FS.writeFile('/tmp/current.sf3', bank, {canOwn: true});
+        return 1;
+    });
+    if (!ready) return;
+
+    // SDL_mixer 3.2.6 copies the bank in FLUIDSYNTH_init_audio. The track
+    // retains the audio after MIX_SetTrackAudio, including during loops.
+    const double started = emscripten_get_now();
+    auto audio = loadMusic(std::format("{}music/{}.mid", GameUtil::PATH(), current_music_index_));
+    EM_ASM({ FS.unlink('/tmp/current.sf3'); });
+    if (!audio) return;
+    const double loaded = emscripten_get_now();
+    playMusic(audio);
+    MIX_DestroyAudio(audio);
+    LOG("Music {}: load {:.1f} ms, start {:.1f} ms\n", current_music_index_, loaded - started,
+        emscripten_get_now() - loaded);
+    if (MIX_TrackPlaying(track_music_)) playing_music_ = current_music_index_;
+}
+#endif
 
 void Audio::playASound(int num, int volume)
 {
@@ -139,16 +187,26 @@ void Audio::playESound(int num, int volume)
 
 void Audio::pauseMusic()
 {
+#ifdef __EMSCRIPTEN__
+    music_paused_ = true;
+#endif
     MIX_PauseTrack(track_music_);
 }
 
 void Audio::resumeMusic()
 {
+#ifdef __EMSCRIPTEN__
+    music_paused_ = false;
+#endif
     MIX_ResumeTrack(track_music_);
 }
 
 void Audio::stopMusic()
 {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ Module.kysMusic.request(-1); });
+    playing_music_ = current_music_index_ = -1;
+#endif
     MIX_StopTrack(track_music_, 22050);  // ~1 second fade at 22050 Hz (param is sample frames, not ms)
 }
 
@@ -171,7 +229,20 @@ void Audio::playVoice(int voice_id, int volume)
 
 void Audio::setVolume(int v)
 {
+#ifdef __EMSCRIPTEN__
+    const bool wasMuted = !volume_;
+#endif
     volume_ = GameUtil::limit(v, 0, 100);
+#ifdef __EMSCRIPTEN__
+    if (!volume_)
+    {
+        EM_ASM({ Module.kysMusic.request(-1); });
+    }
+    else if (wasMuted && current_music_index_ >= 0)
+    {
+        playMusic(current_music_index_);
+    }
+#endif
     if (track_music_)
     {
         MIX_SetTrackGain(track_music_, volumePercentToGain(volume_));
@@ -198,7 +269,7 @@ MUSIC Audio::loadMusic(const std::string& file)
         pro.set(MIX_PROP_AUDIO_LOAD_IOSTREAM_POINTER, io);
         pro.set(MIX_PROP_AUDIO_DECODER_STRING, "fluidsynth");
 #ifdef __EMSCRIPTEN__
-        pro.set("SDL_mixer.decoder.fluidsynth.soundfont_path", (GameUtil::PATH() + "music/mid.sf3").c_str());
+        pro.set("SDL_mixer.decoder.fluidsynth.soundfont_path", "/tmp/current.sf3");
         Prop synthProps;
         synthProps.set("synth.lock-memory", 0);
         pro.set("SDL_mixer.decoder.fluidsynth.props", static_cast<int64_t>(synthProps.id()));
@@ -277,7 +348,16 @@ AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
 {
     using enum AssetReadiness;
     if (id < 0) return Absent;
+#ifdef __EMSCRIPTEN__
+    if (kind == BattleAudio::Music)
+    {
+        prefetchMusic(id);
+        return Ready;
+    }
+    auto& cache = kind == BattleAudio::Attack ? asound_ : esound_;
+#else
     auto& cache = kind == BattleAudio::Music ? music_ : kind == BattleAudio::Attack ? asound_ : esound_;
+#endif
     if (auto found = cache.find(id); found != cache.end() && found->second) return Ready;
 
     const auto& root = GameUtil::PATH();
@@ -286,13 +366,6 @@ AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
         : std::format("{}sound/{}{:02}.wav", root, kind == BattleAudio::Attack ? "atk" : "e", id);
     const auto status = GameUtil::prepareAssetFile(path, retry);
     if (status != Ready) return status;
-#ifdef __EMSCRIPTEN__
-    if (music)
-    {
-        const auto soundfont = GameUtil::prepareAssetFile(root + "music/mid.sf3", retry);
-        if (soundfont == Loading || soundfont == Failed) return soundfont;
-    }
-#endif
     auto audio = music ? loadMusic(path) : loadWav(path);
     if (!audio) return Failed;
     cache[id] = audio;

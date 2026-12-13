@@ -59,6 +59,9 @@ void UiSdlDriver::setRenderStats(bool enabled)
 
 void UiSdlDriver::present()
 {
+#ifdef __EMSCRIPTEN__
+    Audio::getInstance()->updateMusic();
+#endif
     auto* engine = Engine::getInstance();
     if (renderStats_)
     {

@@ -114,6 +114,7 @@
         <button id="fs-btn" aria-label="Expand viewport">⛶</button>
     </div>
     <script src="wasm-loader.js"></script>
+    <script src="music-loader.js"></script>
     <script>
         var statusEl = document.getElementById('status');
         var startupProgress = document.getElementById('startup-progress');
@@ -285,6 +286,7 @@
                 var files = 0;
                 for (var i = 0; i < m.files.length; i++) {
                     var path = m.files[i];
+                    if (path.startsWith('/game/music/banks/')) continue;
                     var parts = path.split('/');
                     var name = parts.pop();
                     var parent = parts.join('/') || '/';
@@ -319,6 +321,7 @@
                         },
                     };
                 });
+                Module.kysMusic = createMusicLoader(lazyAssets);
                 var origOpen = FS.open;
                 FS.open = function(path, flags, mode) {
                     var node = lazyAssets.find(path);

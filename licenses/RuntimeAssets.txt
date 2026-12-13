@@ -1,7 +1,7 @@
 The BSD license for the code does not cover third-party game assets.
 font/english.ttf — Cascadia Mono Regular v2407.24, © 2021 Microsoft Corporation.
 Web ASCII subset renamed KYS Mono. See CascadiaMono-OFL.
-music/mid.sf2 and mid.sf3 — adapted from FluidR3 GM 3.1 (range extensions and percussion remap). See FluidR3-MIT.
+music/mid.sf2 and web music/banks/ — adapted from FluidR3 GM 3.1 (range extensions and percussion remap). See FluidR3-MIT.
 The SoundFont license does not grant rights in the MIDI compositions.
 
 Portions of this software are copyright © 1996–2024 The FreeType Project
