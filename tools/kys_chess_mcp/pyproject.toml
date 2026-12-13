@@ -7,7 +7,7 @@ name = "kys-chess-mcp"
 version = "0.1.0"
 description = "Thin MCP transport for the deterministic KYS auto-chess CLI"
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.0"]
+dependencies = ["anyio>=4", "mcp>=1.0,<2"]
 
 [project.scripts]
 kys-chess-mcp = "kys_chess_mcp.server:main"

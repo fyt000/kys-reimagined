@@ -1,31 +1,15 @@
 from __future__ import annotations
 
 import csv
-import importlib.util
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT_PATH = REPO_ROOT / "tools" / "export_chess_pool_csv.py"
-
-
-def load_export_module():
-    tools_path = str(SCRIPT_PATH.parent)
-    if tools_path not in sys.path:
-        sys.path.insert(0, tools_path)
-    spec = importlib.util.spec_from_file_location("export_chess_pool_csv", SCRIPT_PATH)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    return module
+from tools.content import export_chess_pool_csv as module
 
 
 class ExportChessPoolCsvTests(unittest.TestCase):
     def test_parse_pool_rows_keeps_yaml_order_and_star_from_tier_comments(self) -> None:
-        module = load_export_module()
         with tempfile.TemporaryDirectory() as tmp:
             pool_path = Path(tmp) / "chess_pool.yaml"
             pool_path.write_text(
@@ -54,7 +38,6 @@ class ExportChessPoolCsvTests(unittest.TestCase):
         )
 
     def test_write_csv_orders_magic_by_power_and_appends_synergy_columns(self) -> None:
-        module = load_export_module()
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             config_dir = tmp_path / "config"

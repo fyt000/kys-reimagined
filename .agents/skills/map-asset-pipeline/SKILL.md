@@ -11,7 +11,7 @@ Use this skill in the assigned KYS Reimagined checkout. Source paths and command
 
 - `../asset-sources/biome-kits/<biome>/` — Untracked raw generated master sheets (seamless ground textures, flat wall/fence elevations, and magenta-backed prop sheets). Keep outside the git repo.
 - `tools/biome_kit_manifest.json` — Declarative pack registry mapping each `kit-*.zip` to its source paths, output path, HiDPI scale (`2`), and WebP quality (`80`).
-- `tools/build_biome_kit.py` — Deterministic asset packer: synthesizes 4×4 periodic grounds, C0-continuous soil transition overlays, 3D 4-bit autotiled walls/fences/balustrades, chroma-keyed props, logical 1× `index.txt`, and `kit_schema.txt`.
+- `python -m tools pack-biome` — Deterministic asset packer: synthesizes 4×4 periodic grounds, C0-continuous soil transition overlays, 3D 4-bit autotiled walls/fences/balustrades, chroma-keyed props, logical 1× `index.txt`, and `kit_schema.txt`.
 - `assets/resource/kit-*.zip` — Tracked 2× HiDPI WebP Q80 archives. Bootstrap stages the selected worktree’s content for native and WASM builds.
 - `src/BiomeKit.{h,cpp}` — Sprite ID contracts, schema tag validation, and deterministic map-to-kit resolution shared by Classic 2D, Paper 2.5D, and battle simulation occupancy.
 - `src/BattleAtmosphere.{h,cpp}` & `src/BattleAtmosphereRenderer.{h,cpp}` — Procedural ground shadows, cloud modulation, sunbeams, and weather particles.
@@ -35,8 +35,8 @@ Use this skill in the assigned KYS Reimagined checkout. Source paths and command
 3. If existing sprite IDs are reassigned or removed incompatibly, bump the `kit_schema.txt` tag in `tools/biome_kit/archive.py` and `kBiomeKitExpectedSchemaTag` in `src/BiomeKit.h`, and repack all affected packs.
 4. Build packs:
    ```powershell
-   python tools/build_biome_kit.py                 # all packs
-   python tools/build_biome_kit.py --pack <name>   # single pack
+   python -m tools pack-biome                 # all packs
+   python -m tools pack-biome --pack <name>   # single pack
    ```
 5. Review the changed ZIPs, then run `.\bootstrap.ps1 -Profile full`. For WASM, rebuild from this staged content to refresh `wasm/build/kys_manifest.js`.
 

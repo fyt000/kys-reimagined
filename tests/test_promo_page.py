@@ -1,14 +1,10 @@
 import json
-from pathlib import Path
 import subprocess
-import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools" / "promo"))
-import build_page as promo
+from tools.promo import build_page as promo
 
 
 def identity(text):

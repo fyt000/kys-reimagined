@@ -10,7 +10,7 @@ Verify the requested behavior on the 1280×720 logical canvas. The game scales t
 
 ## Preparation fixtures
 
-1. After full bootstrap, build the current Debug CLI and WASM game. From the checkout root run `python tools/generate_chess_ui_fixtures.py`. The generator uses `build/content/game/` with top-level `config/`.
+1. After full bootstrap, build the current Debug CLI and WASM game. From the checkout root run `python -m tools ui-fixtures`. The generator uses `build/content/game/` with top-level `config/`.
 2. Serve the checkout with `python -m http.server 8083 --bind 127.0.0.1` using an available port for this worktree. Open the relevant page under `/tmp/chess-ui-fixtures/`. The pages inject synthetic checkpoints into an isolated in-memory save store.
 3. Choose Continue to enter preparation. Press Q to reopen it if collapsed.
 

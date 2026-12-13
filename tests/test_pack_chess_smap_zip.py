@@ -1,27 +1,15 @@
 from __future__ import annotations
 
-import importlib.util
 import struct
-import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
+from PIL import Image
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT_PATH = REPO_ROOT / "tools" / "pack_chess_smap_zip.py"
-
-
-def load_packer_module():
-    tools_path = str(SCRIPT_PATH.parent)
-    if tools_path not in sys.path:
-        sys.path.insert(0, tools_path)
-    spec = importlib.util.spec_from_file_location("pack_chess_smap_zip", SCRIPT_PATH)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    return module
+from tools.maps import pack_chess_smap_zip as module
+from tools.maps.render_subscenes import SmapArchive
 
 
 def battle_info_record(module, battle_id: int, battlefield_id: int) -> bytes:
@@ -37,8 +25,29 @@ def battle_info_record(module, battle_id: int, battlefield_id: int) -> bytes:
 
 
 class PackChessSmapZipTests(unittest.TestCase):
+    def test_round_trip_webp_tiles_with_sparse_text_offsets_and_binary_offsets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            texture = root / "7_0.webp"
+            Image.new("RGBA", (2, 2), "red").save(texture, lossless=True)
+            for name, data in (
+                ("index.txt", b"7: 1, 2\n"),
+                ("index.ka", bytes(28) + struct.pack("<hh", 1, 2)),
+            ):
+                with self.subTest(index=name):
+                    index = root / name
+                    index.write_bytes(data)
+                    packed = root / "smap.zip"
+                    module.write_zip(packed, index, [texture])
+                    sprites = SmapArchive(packed)
+                    try:
+                        canvas = Image.new("RGBA", (4, 4))
+                        self.assertTrue(sprites.draw(canvas, 7, 2, 3, 0))
+                        self.assertEqual(canvas.getbbox(), (1, 1, 3, 3))
+                    finally:
+                        sprites.close()
+
     def test_resolves_curated_catalog_ids_from_packaged_war_sta(self) -> None:
-        module = load_packer_module()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             catalog_path = root / "ChessBattleMapCatalog.cpp"
@@ -85,7 +94,6 @@ const std::vector<ChessBattleMapCatalogEntry>& ChessBattleMapCatalog::entries()
         self.assertEqual(resolved, [(13, 4), (6, 16)])
 
     def test_reports_catalog_ids_missing_from_war_sta(self) -> None:
-        module = load_packer_module()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             catalog_path = root / "ChessBattleMapCatalog.cpp"

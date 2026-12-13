@@ -8,6 +8,12 @@
 - For local MCP testing, use this worktree’s CLI with a distinct `--autosave-file` under `build/`. The installed MCP uses a shared active version and save. Deploy to it only when requested.
 - Check the diff before committing. Include only this task’s files. Keep unrelated work intact.
 
+## Developer tools
+
+- Follow the [tools guide](tools/README.md) and [KYS tools skill](.agents/skills/kys-tools/SKILL.md) for this checkout. Use `python -m tools --help` for commands and `python -m tools COMMAND --help` for options. These commands replace individual scripts from older personal skills.
+- Keep `.venv/` local to each checkout. Run `uv sync --locked --extra test` to prepare it, then activate it with `.\.venv\Scripts\Activate.ps1`. With pip, install `requirements-test.txt` into a local Python 3.11+ environment. Bootstrap stages game data separately.
+- Use [KYS Reimagined profiling](.agents/skills/kys-reimagined-profiling/SKILL.md) for the current renderer and replay tooling.
+
 ## Building & Testing
 
 - See [setup and asset profiles](assets/README.md). Check `build/content/game/.bootstrap-stamp.json` before repeating setup. On a fresh checkout run `pwsh -NoProfile -File ./bootstrap.ps1 -Profile full`. For CLI-only work, `headless` is sufficient. Refresh after changing assets or YAML. Use `full` for an existing full checkout.

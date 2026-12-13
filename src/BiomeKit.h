@@ -67,7 +67,7 @@ constexpr CaveStyle caveStyleForTheme(BiomeThemeOverride theme)
 
 const std::string& biomeKitTextureGroup(BiomeKitPack pack);
 
-// Deterministic sprite ID contract matching tools/build_biome_kit.py.
+// Deterministic sprite ID contract matching tools/biome_kit/packs/.
 namespace PalaceKitSprite
 {
 inline constexpr int kGroundCourtyardBase = 0;    // 0..15 (4x4 periodic: tx + ty * 4)

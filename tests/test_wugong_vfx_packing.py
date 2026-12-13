@@ -1,16 +1,16 @@
-from io import BytesIO
 import json
+import unittest
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from zipfile import ZipFile
 
 from PIL import Image
 
-from tools.eft_viewer import discover_groups, load_animations, resolve_eft_root
-from tools.pack_battle_vfx import (
-    COMMON_CLIPS,
+from tools.art.eft_viewer import discover_groups, load_animations, resolve_eft_root
+from tools.art.pack_battle_vfx import (
     CHAIN,
+    COMMON_CLIPS,
     FAN,
     PHASES,
     build_common_package,

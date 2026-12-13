@@ -33,7 +33,11 @@ from pathlib import Path
 import yaml
 from opencc import OpenCC
 from PIL import Image
-from traditional_text import PROMO_TRADITIONAL_REPLACEMENTS, to_traditional
+
+if __package__:
+    from .traditional_text import PROMO_TRADITIONAL_REPLACEMENTS, to_traditional
+else:  # The Windows and WASM packaging scripts run this file directly.
+    from traditional_text import PROMO_TRADITIONAL_REPLACEMENTS, to_traditional
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "tools/promo/page_template.html"
@@ -372,14 +376,14 @@ def convert_preserving_placeholders(text: str, converter) -> str:
     return "".join(part if part.startswith("%%") else converter(part) for part in parts)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="建構《金群自走棋》宣傳與玩法指南頁面")
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(prog="kys-tools promo", description="建構《金群自走棋》宣傳與玩法指南頁面")
     parser.add_argument("--game-dir", type=Path, default=ROOT / "build/content/game")
     parser.add_argument("--config-dir", type=Path, default=ROOT / "config")
     parser.add_argument("--cli", type=Path, required=True, help="Explicit path to kys_chess_cli executable")
     parser.add_argument("--output", type=Path, default=ROOT / "金群自走棋.html")
     parser.add_argument("--play-url", default="https://tiexuedanxin.net/kys/kyschess.html")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     game_dir = args.game_dir.resolve()
     config_dir = args.config_dir.resolve()

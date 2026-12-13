@@ -31,7 +31,7 @@ BUILDERS: dict[str, Callable[[PackSpec], SpriteMap]] = {
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compile 2x HiDPI modular biome kit WebP Q80 archives.")
+    parser = argparse.ArgumentParser(prog="kys-tools pack-biome", description="Compile 2x HiDPI modular biome kit WebP Q80 archives.")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--pack", default="all", choices=["all", *BUILDERS])
     args = parser.parse_args(argv)

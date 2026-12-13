@@ -13,6 +13,7 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 ```
 
 - [資源、相依套件與工作目錄設定](assets/README.md)說明首次下載、離線快取、命令列模式與可選的無損原稿。
+- [開發工具指南](tools/README.md)涵蓋 Python 環境、資料檢查、圖像封裝及效能分析。執行 `python -m tools --help` 即可列出指令。
 - [協作指引](AGENTS.md)說明如何讓多個代理程式各自在獨立的 Git worktree 開發。
 - 棋局資料以頂層 `config/chess_*.yaml` 為準。自製素材放在 `assets/`，執行時使用的副本由初始化腳本產生。
 

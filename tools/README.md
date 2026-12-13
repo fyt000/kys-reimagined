@@ -1,0 +1,52 @@
+# KYS Reimagined tools
+
+From your checkout root, run `python -m tools --help` to list the commands. That works with the standard library alone. Each command has its own `--help`. The installed `kys-tools` command runs the same code and rejects a mismatched working directory so an agent cannot accidentally write to another checkout.
+
+## Setup
+
+Use Python 3.11 or newer. With uv, install from the lockfile and activate this worktree’s environment so MSBuild and the tests use the same Python.
+
+```powershell
+uv sync --locked --extra test
+.\.venv\Scripts\Activate.ps1
+kys-tools --help
+```
+
+With pip, create a local environment using `python -m venv .venv`, activate as above and run `python -m pip install -r requirements-test.txt`. To install only tool dependencies, use `uv sync --locked` or `python -m pip install -e .`. Use an editable install in the checkout. Both GUI viewers require Python with Tk support.
+
+[Bootstrap](../assets/README.md) prepares game data separately. Run the full profile and build the native Debug CLI before running integration tests with `python -m unittest discover -s tests -p 'test_*.py'`. Releases and asset generation can also require external originals.
+
+## Common tasks
+
+```powershell
+python -m tools check-pool --strict-names
+python -m tools check-pool --pool config/chess_pool_easy.yaml --check-synergies
+python -m tools check-equipment
+python -m tools export-pool
+python -m tools audit-fighters --game-dir assets
+python -m tools render-map --mode subscene --submap-id 53
+python -m tools pack-vfx --help
+```
+
+| Area | Commands | Inputs and effects |
+| --- | --- | --- |
+| [Game data](content/) | `check-pool`, `check-equipment`, `export-pool`, `export-synergies` | Read top-level YAML. CSVs go under `output/`. Pass `--config-dir` for a fixture. Use the native CLI’s `validate-content` for complete game rules. |
+| [Fighters and effects](art/) | `audit-fighters`, `view-fighter`, `view-vfx` | Audit JSON reports the selected directory. Full stages include legacy substitute candidates. `--game-dir assets` reads the tracked roster directly. The viewers open a Tk window. |
+| [Art packing](art/) | `pack-vfx`, `pack-status`, `pack-utility`, `pack-strips` | These can replace tracked ZIPs. Provide original art with `--source` or `--atlas`. Defaults look under `tmp/asset-sources/`. For review use `--destination` for VFX or `--output` for the others. |
+| [Archive maintenance](art/) | `convert-index`, `scale-index`, `midi` | Use scratch copies. Offset commands update files in place. MIDI is read-only until `--fix`. Keep private audio outside Git. |
+| [Maps](maps/) | `analyze-maps`, `render-map`, `pack-smap`, `pack-atlas` | Use staged map data and separate original tiles for repacking. Previews and candidate archives go under `output/`. |
+| [Biome kits](biome_kit/README.md) | `pack-biome` | Reads the [manifest](biome_kit_manifest.json) and writes tracked ZIPs. Use `--pack` for one kit and a local manifest for alternate sources. |
+| [UI and profiling](dev/) | `ui-fixtures`, `cpu-stacks`, `promo` | UI fixtures need the Debug CLI and a WASM build. Stack reports come from [the profiler](Profile-ChessReplay.ps1). The [guide generator](promo/) takes `--cli x64/Debug/kys_chess_cli.exe` and accepts `--output`. |
+
+After changing approved runtime assets, review `git diff --stat` and refresh `./bootstrap.ps1 -Profile full`. Keep large originals outside the checkout except for [tracked avatar masters](../assets/README.md).
+
+## Other tools
+
+- [Build](../.github/build-command.ps1), [release packaging](ReleasePackagingCommon.ps1), [CMake presets](Invoke-CMakePresetBuild.ps1) and [app icons](GenerateAppIcons.ps1) use PowerShell. The [Windows launcher](windows_launcher/) and [effect schema generator](kys_effect_schema_codegen/) are native projects.
+- The [MCP adapter](kys_chess_mcp/pyproject.toml) remains independently deployable. Its transport uses the 1.x SDK. Tests leave the installed service unchanged. Use this checkout’s CLI and its own autosave for local sessions.
+- [Tournament reports](tournament/) use Node. Run `node --test tools/tournament/usage-analysis.test.mjs` for the analysis suite.
+- Packaging can run [build_page.py](promo/build_page.py) directly. The [promo](promo/requirements.txt) and [WASM](../wasm/requirements.txt) dependency lists support those standalone steps.
+
+## Adding a command
+
+Put the module in its area, use package imports, accept `main(argv=None)` and register its name in [cli.py](cli.py). Parse arguments before reading sources, writing outputs or launching a GUI. Add fixtures under [tests](../tests/) and run `python -m unittest discover -s tests -p 'test_tools.py'`. Update the relevant [repository skill](../.agents/skills/) when a workflow changes.

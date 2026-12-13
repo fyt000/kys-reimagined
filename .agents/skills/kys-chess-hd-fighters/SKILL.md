@@ -21,6 +21,6 @@ The legacy authoring workspace usually has a directory named `hd-chess-pool/`. I
 
 1. Run `python -X utf8 pack.py --rebuild 593` with the intended fight IDs. Check alpha, cell separation and clipping. Keep body and effects separate until compositing. Encode WebP Q80 at twice the canvas dimensions with root marker `sprites@2x`. Keep pivots in game units and preserve frame numbers and counts.
 2. Run `python -X utf8 motion_check.py --play 593` and inspect the candidate `play-*.webp` alongside the original. Check all four facings, feet, held poses, turns and effect alignment. Compare mirrored motion before correcting a pivot. Keep intentional jumps and lunges.
-3. Review generated packs and verify IDs and hashes before copying just the approved archives into the active worktree. Use `python tools/audit_chess_fight_frames.py` for a roster audit and inspect the result at 1× and 2× in the game.
+3. Review generated packs and verify IDs and hashes before copying just the approved archives into the active worktree. Use `python -m tools audit-fighters --game-dir assets` for a tracked roster audit. For legacy substitute candidates refresh the full stage, run `python -m tools audit-fighters` and inspect the result at 1× and 2× in the game.
 
 Keep the lossless fighter source archive outside Git. Commit the approved runtime packs under `assets/resource/fight/`.

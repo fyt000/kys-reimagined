@@ -1177,7 +1177,7 @@ void BattleAtmosphere::buildCastShadows(
             }
 
             // Classic KYS smap / BiomeKit ground diamonds and wall bases sit 16 logical pixels above (x, y)'s
-            // world anchor (classic_center_offset_y = LOGICAL_TILE_H - 2 = 16 in build_biome_kit.py), whereas
+            // world anchor (classic_center_offset_y = LOGICAL_TILE_H - 2 = 16 in the biome kit builder), whereas
             // Paper 2.5D meshes sit directly on pos45To90 at z = 0.
             const float gx = static_cast<float>(x);
             const float gy = static_cast<float>(y);

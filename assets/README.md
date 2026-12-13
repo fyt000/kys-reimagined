@@ -20,7 +20,7 @@ No credentials are committed to the repository. Archives are downloaded using au
 
 ## Fresh checkout or worktree
 
-Use Git, PowerShell 7 and Python 3.11 or newer. On the first download, `gh auth status` must show access to the private repository or you can supply local archives. Native Windows builds use Visual Studio with the C++ workload, the v145 toolset, Windows SDK and vcpkg MSBuild integration. Install test dependencies with `python -m pip install -r requirements-test.txt`. There are no submodules or Git LFS steps.
+Use Git, PowerShell 7 and Python 3.11 or newer. On the first download, `gh auth status` must show access to the private repository or you can supply local archives. Native Windows builds use Visual Studio with the C++ workload, the v145 toolset, Windows SDK and vcpkg MSBuild integration. See the [tools guide](../tools/README.md) to install Python dependencies in this worktree with uv or pip. There are no submodules or Git LFS steps.
 
 ### Parallel work
 
@@ -40,6 +40,8 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 ```
 
 Pick a unique directory and branch for each task. Use the appropriate local base for dependent work. Check `git status -sb` and `git remote get-url origin` before editing. New worktrees share Git history and the verified archive cache. Give each its own installed dependencies, builds, saves and local ports.
+
+A refresh removes obsolete previously staged assets from the chosen content directory. It preserves unrelated files and player data. Release validation rejects unrecognized files. Use a dedicated `-ContentDir` for experiments. The local CLI reads top-level `config/` for the standard development stage in a Git checkout. Refresh bootstrap after asset edits and before packaging so staged copies match.
 
 ### Choosing a profile
 
@@ -89,4 +91,4 @@ Expand-Archive -LiteralPath $zip -DestinationPath .
 ```
 
 ## Origin & License Notices
-The private repository uses `fyt000/kys-reimagined` as `origin`. The historical `scarsty/kys-cpp` remote is optional. The main development checkout names it `scarsty` and disables pushing to it. Fresh clones only need `origin`. Applicable third-party and upstream license notices are preserved in `licenses/` and the repository root `LICENSE`.
+The private repository uses `fyt000/kys-reimagined` as `origin`. This standalone checkout only needs `origin`. No upstream remote is configured. Applicable third-party and upstream license notices are preserved in `licenses/` and the repository root `LICENSE`.

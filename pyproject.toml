@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kys-reimagined-tools"
+version = "0.1.0"
+description = "Checkout-local development tools for KYS Reimagined"
+readme = "tools/README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "opencc-python-reimplemented>=0.1.7",
+    "Pillow>=10.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+test = [
+    "fonttools==4.66.1",
+    "jsonschema>=4.18",
+    "anyio>=4",
+    "mcp>=1.0,<2",
+    "soundfile==0.14.0",
+]
+
+[project.scripts]
+kys-tools = "tools.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tools"]
+only-include = ["tools"]
+exclude = [
+    "tools/kys_chess_mcp",
+    "tools/kys_effect_schema_codegen",
+    "tools/tournament",
+    "tools/windows_launcher",
+    "tools/promo/shots",
+    "*.ps1",
+    "*.sh",
+]
