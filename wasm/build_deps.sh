@@ -7,7 +7,7 @@
 #                 --overlay-ports=<project>/wasm/ports \
 #     unordered-dense:wasm32-emscripten \
 #     yaml-cpp:wasm32-emscripten \
-#     libzip[bzip2]:wasm32-emscripten marisa-trie:wasm32-emscripten \
+#     libzip[bzip2]:wasm32-emscripten \
 #     sdl3-image[png,webp]:wasm32-emscripten sdl3-ttf[svg]:wasm32-emscripten \
 #     sdl3-mixer[fluidsynth]:wasm32-emscripten fluidsynth[sndfile]:wasm32-emscripten
 #
@@ -279,42 +279,6 @@ if [ ! -f "${INSTALL_DIR}/lib/libSDL3_mixer.a" ]; then
     echo "SDL3_mixer done."
 else
     echo "SDL3_mixer already built, skipping."
-fi
-
-# ============================================================
-# 9. marisa-trie (used by Hanz2Piny)
-# ============================================================
-echo "--- Building marisa ---"
-MARISA_DIR="${DEPS_DIR}/marisa-trie"
-if [ ! -f "${INSTALL_DIR}/lib/libmarisa.a" ]; then
-    if [ ! -d "${MARISA_DIR}" ]; then
-        cd "${DEPS_DIR}"
-        git clone --depth 1 https://github.com/s-yata/marisa-trie.git
-    fi
-    # marisa-trie doesn't have a CMake build — compile manually
-    cd "${MARISA_DIR}"
-    MARISA_SRCS="lib/marisa/grimoire/io/mapper.cc
-lib/marisa/grimoire/io/reader.cc
-lib/marisa/grimoire/io/writer.cc
-lib/marisa/grimoire/trie/louds-trie.cc
-lib/marisa/grimoire/trie/tail.cc
-lib/marisa/grimoire/vector/bit-vector.cc
-lib/marisa/agent.cc
-lib/marisa/keyset.cc
-lib/marisa/trie.cc"
-    OBJS=""
-    for src in $MARISA_SRCS; do
-        obj="$(basename "${src}" .cc).o"
-        em++ -O2 -I lib -c "$src" -o "$obj"
-        OBJS="$OBJS $obj"
-    done
-    emar rcs libmarisa.a $OBJS
-    cp libmarisa.a "${INSTALL_DIR}/lib/"
-    cp -r lib/marisa "${INSTALL_DIR}/include/"
-    rm -f $OBJS
-    echo "marisa done."
-else
-    echo "marisa already built, skipping."
 fi
 
 echo ""

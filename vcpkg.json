@@ -6,9 +6,7 @@
     "boost-cobalt",
     "catch2",
     "glaze",
-    "libiconv",
     "libzip",
-    "opencv",
     "picosha2",
     "sdl3",
     {

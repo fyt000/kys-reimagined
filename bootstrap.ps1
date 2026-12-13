@@ -226,6 +226,26 @@ if (Test-Path -LiteralPath $changelogSrc) {
     [IO.File]::Copy($changelogSrc, (Get-StagingPath 'config/changelog.md'), $true)
 }
 
+# Retire only files this checkout previously staged. Enumerate actual files so a
+# malformed stamp cannot supply a deletion path outside the selected directory.
+$stampPath = Join-Path $ContentDir '.bootstrap-stamp.json'
+if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
+    $previous = Get-Content -LiteralPath $stampPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($previous.PSObject.Properties['files'] -and $previous.repository -eq $manifest.repository) {
+        $obsolete = [Collections.Generic.HashSet[string]]::new([string[]]$previous.files, [StringComparer]::OrdinalIgnoreCase)
+        $obsolete.ExceptWith($stagedFiles)
+        if ($obsolete.Count) {
+            $prefix = (Get-Item -LiteralPath $ContentDir).FullName.TrimEnd('\', '/')
+            foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
+                $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
+                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|changelog\.md)$') {
+                    Remove-Item -LiteralPath $file.FullName
+                }
+            }
+        }
+    }
+}
+
 # 4. Write bootstrap stamp for diagnostics
 $stamp = @{
     profile = $Profile
@@ -236,7 +256,7 @@ $stamp = @{
     timestampUtc = [DateTime]::UtcNow.ToString('o')
 }
 [IO.File]::WriteAllText(
-    (Join-Path $ContentDir '.bootstrap-stamp.json'),
+    $stampPath,
     ($stamp | ConvertTo-Json -Depth 4) + "`n",
     [Text.UTF8Encoding]::new($false)
 )

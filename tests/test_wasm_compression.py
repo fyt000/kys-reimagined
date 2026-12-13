@@ -11,6 +11,10 @@ from wasm.compress_wasm import compress_wasm
 
 
 class WasmCompressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        (ROOT / 'tmp').mkdir(exist_ok=True)
+
     def test_gzip_is_reproducible_and_preserves_the_executable(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
             source = Path(directory) / 'game.wasm'

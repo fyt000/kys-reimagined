@@ -310,6 +310,7 @@ function Get-WasmRequiredGameAssetNames
         'resource/kit-snow-mountain.zip'
         'resource/kit-mountain-cave.zip'
         'resource/kit-riverside.zip'
+        'resource/kit-chess-hubs.zip'
     )
 }
 

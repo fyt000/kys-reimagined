@@ -1,5 +1,5 @@
 <#
-PowerShell build script for kys-cpp
+PowerShell build script for KYS Reimagined
 Locates MSBuild using vswhere and invokes it on the solution with sensible defaults.
 Usage:
   powershell -ExecutionPolicy Bypass -File .\.github\build-command.ps1

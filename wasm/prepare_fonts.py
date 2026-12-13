@@ -42,7 +42,6 @@ CPP_TOKENS = re.compile(
 )
 CPP_ESCAPES = re.compile(r'\\(x[0-9a-fA-F]+|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|[\s\S])')
 SIMPLE_ESCAPES = dict(zip("abfnrtv\\\"'?", "\a\b\f\n\r\t\v\\\"'?"))
-DICTIONARY_NEWLINE = re.compile(r'[\r\n]')
 
 
 def decode_cpp_literal(text):
@@ -122,19 +121,15 @@ def collect_characters(project_dir, game_dir):
 def conversion_rules(game_dir):
     for direction in ('ST', 'TS'):
         mappings = {}
-        # SimpleCC::init loads phrases first, characters second, and uses only
+        # ChineseConverter::init loads phrases first, characters second, and uses only
         # the first space-separated candidate. Later duplicate keys overwrite.
         for suffix in ('Phrases', 'Characters'):
             path = game_dir / 'cc' / f'{direction}{suffix}.txt'
-            text = path.read_bytes().decode('utf-8')
-            position = 0
-            while (tab := text.find('\t', position)) != -1:
-                end = DICTIONARY_NEWLINE.search(text, tab + 1)
-                if end is None:
-                    break  # SimpleCC ignores an unterminated final entry.
-                end = end.start()
-                mappings[text[position:tab]] = text[tab + 1:end].split(' ', 1)[0]
-                position = end + 1
+            for line in path.read_text(encoding='utf-8').splitlines():
+                key, _, translations = line.partition('\t')
+                first = translations.partition(' ')[0]
+                if key and first:
+                    mappings[key] = first
         yield from mappings.items()
 
 

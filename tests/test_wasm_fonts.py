@@ -94,7 +94,8 @@ class WasmFontTests(unittest.TestCase):
             (game / 'cc/STCharacters.txt').write_text('甲\t丁\n甲\t龘', encoding='utf-8', newline='\n')
             (game / 'cc/TSCharacters.txt').write_text('丙\t戊\n戊\t己\n龘\t庚\n', encoding='utf-8', newline='\n')
             result = include_translations(set('甲乙'), conversion_rules(game))
-            self.assertEqual(result, set('甲乙丙丁戊己'))
+            # The last unterminated entry overrides 丁, just as in ChineseConverter.
+            self.assertEqual(result, set('甲乙丙龘戊己庚'))
 
     def test_fonts_keep_required_glyphs_components_metrics_and_license_without_changing_native_fonts(self):
         with tempfile.TemporaryDirectory() as directory:

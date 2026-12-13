@@ -16,7 +16,6 @@
         "bzip2"
       ]
     },
-    "marisa-trie",
     {
       "name": "sdl3-image",
       "features": [

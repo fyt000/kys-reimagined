@@ -71,7 +71,7 @@ std::vector<T> findNumbers(std::string_view input)
     std::size_t i = 0;
     while (i < input.size())
     {
-        const bool isSign = (input[i] == '-' || input[i] == '+')
+        const bool isSign = input[i] == '-'
             && (i + 1 < input.size())
             && std::isdigit(static_cast<unsigned char>(input[i + 1]));
         if (std::isdigit(static_cast<unsigned char>(input[i])) || isSign)

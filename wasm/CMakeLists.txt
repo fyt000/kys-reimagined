@@ -66,7 +66,6 @@ target_link_libraries(kyschess
     yaml-cpp
     zip
     bz2
-    marisa
     SDL3
     z
 )

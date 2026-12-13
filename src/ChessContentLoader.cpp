@@ -387,6 +387,15 @@ bool loadPoolRoleIds(
 ChessContentRoots chessContentRootsForDataRoot(const std::filesystem::path& dataRoot)
 {
     const auto canonicalDataRoot = std::filesystem::weakly_canonical(dataRoot);
+    // A development stage belongs to its checkout. Packages keep their own config.
+    const auto content = canonicalDataRoot.parent_path();
+    const auto build = content.parent_path();
+    const auto checkout = build.parent_path();
+    if (canonicalDataRoot.filename() == "game" && content.filename() == "content"
+        && build.filename() == "build" && std::filesystem::exists(checkout / ".git"))
+    {
+        return {canonicalDataRoot, std::filesystem::weakly_canonical(checkout / "config")};
+    }
     if (canonicalDataRoot.filename() == "game-dev")
     {
         const auto parent = canonicalDataRoot.parent_path();
@@ -686,7 +695,7 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
         return std::nullopt;
     }
 
-    // Named chess equipment gets its item definition from config without requiring extra records in the external database.
+    // Named chess equipment overrides or extends the base item definitions.
     for (const auto& equipment : data.equipment)
     {
         if (equipment.name.empty()) continue;

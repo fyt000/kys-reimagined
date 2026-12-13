@@ -549,6 +549,17 @@ TEST_CASE("content roots discover repository and packaged layouts from the execu
     CHECK(repositoryRoots.configRoot == std::filesystem::weakly_canonical(
         files.path() / "repository/config"));
 
+    files.write("repository/.git", "gitdir: ../fake\n");
+    files.write("repository/build/content/game/cc/STPhrases.txt", "");
+    files.write("repository/build/content/game/config/chess_challenge.yaml", "stale");
+    const auto stagedRoots = discoverChessContentRoots(repositoryExecutable);
+    CHECK(stagedRoots.dataRoot == std::filesystem::weakly_canonical(
+        files.path() / "repository/build/content/game"));
+    CHECK(stagedRoots.configRoot == repositoryRoots.configRoot);
+
+    files.write("package/build/content/game/config/chess_challenge.yaml", "");
+    const auto isolated = chessContentRootsForDataRoot(files.path() / "package/build/content/game");
+    CHECK(isolated.configRoot == isolated.dataRoot / "config");
     files.write("package/game/cc/STPhrases.txt", "");
     files.write("package/game/config/chess_challenge.yaml", "");
     files.write("package/game/config/chess_roles.yaml", "角色列表: []\n");
@@ -568,6 +579,7 @@ TEST_CASE("content roots discover repository and packaged layouts from the execu
     const auto nestedExecutable = files.write("repository/nested/x64/Release/kys_chess_cli.exe", "");
     const auto nestedRoots = discoverChessContentRoots(nestedExecutable);
     CHECK(nestedRoots.dataRoot != repositoryRoots.dataRoot);
+    CHECK(nestedRoots.dataRoot != stagedRoots.dataRoot);
 }
 
 TEST_CASE("battle map catalog exposes usable formation capacities", "[chess][content][map]")

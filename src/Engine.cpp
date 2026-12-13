@@ -34,7 +34,6 @@ std::unordered_map<Texture*, Color> Engine::color_cache_;
 #pragma comment(lib, "user32.lib")
 #endif
 
-//#include "opencv4/opencv2/opencv.hpp"
 
 Engine::Engine()
 {
