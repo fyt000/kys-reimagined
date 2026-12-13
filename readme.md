@@ -1,4 +1,8 @@
-# kys-cpp
+# KYS Reimagined
+
+這是保留 kys-cpp 歷史的獨立專案。新建工作目錄後，請先依照[資源與初始化說明](assets/README.md)執行 `.\bootstrap.ps1 -Profile full`，再執行 `.\.github\build-command.ps1`。只需命令列工具時可使用 `-Profile headless` 搭配 `-Target kys_chess_cli`。
+
+## 上游專案說明
 
 金庸群侠传复刻版，为区别于其他语言的复刻版，添加后缀cpp。
 

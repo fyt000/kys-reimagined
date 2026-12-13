@@ -1,18 +1,20 @@
-# KYS Chess Assets & Bootstrap
+# KYS Reimagined assets and setup
 
 ## Tracked Custom Assets (`assets/`)
-The `assets/` directory mirrors the runtime game layout and is the authoritative source for project-authored assets:
+The game uses the tracked `cc/` and `resource/` directories. Authoring files stay outside those paths.
 
 - `assets/app_icon.png` — application icon source
 - `assets/cc/` — OpenCC Chinese conversion tables (Apache-2.0, see `licenses/OpenCC-Apache-2.0.txt`)
 - `assets/resource/fight/` — 98 HD chess-pool fighter archives (2x WebP Q80)
+- `assets/resource/head/<headId>.webp` — 98 canonical portraits from `chess-avatars-ready.zip` (256×256 Q80, original bytes)
+- `assets/avatar-masters/<headId>.png` — matching native 340×340 RGBA masters. Edit these and export to the same head ID. Only the WebPs ship.
 - `assets/resource/battle_vfx/` — custom battle VFX archives
 - `assets/resource/kit-*.zip` — custom biome kit archives
 - `assets/resource/chess-*.zip`, `chess-magic-icons/`, `chess_ui/` — custom chess UI, stage strips, and icons
 - `assets/resource/sky/paper-sky/0.webp`, `assets/resource/title/337.webp` — custom background/title artwork
 
 ## Externalized Runtime Assets (`assets/external-runtime-assets.json`)
-Audio, SoundFont, TrueType fonts, and inherited legacy resources (maps, non-HD legacy fighters, portraits, item icons, clouds, legacy title frames) are stored as versioned, SHA256-verified archives in private GitHub Release `runtime-assets-v1` on `fyt000/kys-reimagined`.
+Audio, SoundFont, TrueType fonts, maps and legacy sprites live in the private [runtime-assets-v2 release](https://github.com/fyt000/kys-reimagined/releases/tag/runtime-assets-v2). Its legacy sprite archive contains only portraits outside the chess pool. Earlier revisions still use v1.
 
 No credentials are committed to the repository. Archives are downloaded using authenticated `gh` into a reusable local cache (`%LOCALAPPDATA%\kys-reimagined\asset-cache`, overridable via `KYS_ASSET_CACHE` or `-CacheDir`) and verified against `assets/external-runtime-assets.json` before extraction.
 
@@ -32,6 +34,19 @@ No credentials are committed to the repository. Archives are downloaded using au
 # Offline build from cached or local archives
 .\bootstrap.ps1 -Profile full -Offline
 .\bootstrap.ps1 -Profile full -LocalArchiveDir C:\path\to\release-assets
+```
+
+Use a separate checkout or worktree per agent. Share the archive cache and vcpkg binary cache. Keep build outputs, installed dependencies, saves and MCP autosave paths local to each checkout.
+
+## Optional fighter sources
+
+The private [fighter-sources-v1 release](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1) preserves lossless body and effect layers for 98 fighters, accepted source sheets, alignment and playback metadata, additional references and individual checksums. Cloning, bootstrap and packaging never fetch it. To edit fighters, run this in an authoring directory outside the checkout.
+
+```powershell
+gh release download fighter-sources-v1 --repo fyt000/kys-reimagined --pattern kys-hd-fighter-sources-v1.zip
+$zip = 'kys-hd-fighter-sources-v1.zip'
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'b8c16aff879bb46e08eb7340752da5a27c28e188f9d1a8d3555efb0fef17292e') { throw 'Unexpected fighter source archive' }
+Expand-Archive -LiteralPath $zip -DestinationPath .
 ```
 
 ## Origin & License Notices

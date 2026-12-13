@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "fyt000/kys-reimagined",
-  "releaseTag": "runtime-assets-v1",
+  "releaseTag": "runtime-assets-v2",
   "packages": [
     {
       "id": "core-maps",
@@ -46,11 +46,11 @@
         "full",
         "release"
       ],
-      "description": "Inherited legacy fighter archives (non-HD), portraits, items, clouds, and title artwork.",
-      "file": "kys-runtime-legacy-sprites-v1.zip",
-      "size": 42362258,
-      "sha256": "898afc6b39aa149f7bbe342cedefcc848fac673f0e470c05334d2abb16d473e2",
-      "fileCount": 851
+      "description": "Legacy fighter packs, non-pool portraits, item icons, clouds and title frames.",
+      "file": "kys-runtime-legacy-sprites-v2.zip",
+      "size": 41661942,
+      "sha256": "14888396d8a8c031ee8c5801b62e737949434bf698b85a13eefa3321c2a84fe2",
+      "fileCount": 753
     }
   ]
 }

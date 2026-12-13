@@ -1,0 +1,4 @@
+assets/cc/*.txt text eol=lf
+assets/**/*.png binary
+assets/**/*.webp binary
+assets/**/*.zip binary
