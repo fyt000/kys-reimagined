@@ -10,6 +10,7 @@ The game uses the tracked `cc/` and `resource/` directories. Authoring files sta
 - `assets/avatar-masters/<headId>.png` — matching native 340×340 RGBA masters. Edit these and export to the same head ID. Only the WebPs ship.
 - `assets/resource/battle_vfx/` — custom battle VFX archives
 - `assets/resource/kit-*.zip` — custom biome kit archives
+- `assets/biome-materials/` — Q80 ice and shoal textures for [worktree riverside builds](../tools/biome_kit/README.md). These inputs stay out of the runtime directories.
 - `assets/resource/chess-*.zip`, `chess-magic-icons/`, `chess_ui/` — custom chess UI, stage strips, and icons
 - `assets/resource/sky/paper-sky/0.webp`, `assets/resource/title/337.webp` — custom background/title artwork
 

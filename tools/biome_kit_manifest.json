@@ -67,12 +67,15 @@
       "layout": "src/ChessRiversideTerrain.inc",
       "sources": {
         "water": "../asset-sources/biome-kits/riverside/river_water.png",
-        "ford_stone": "../asset-sources/biome-kits/mountain_sect/ground_granite_ridge.jpg",
+        "ice_water": "assets/biome-materials/river-ice.webp",
+        "ford_cobbles": "assets/biome-materials/river-shoal.webp",
         "bridge_wood": "../asset-sources/biome-kits/mountain_sect/ground_wood_plank.jpg",
         "bridge_rail": "../asset-sources/biome-kits/mountain_sect/sect_props_fence_2x2.jpg",
         "shore_props": "../asset-sources/biome-kits/riverside/shore_props.png",
+        "water_plants": "../asset-sources/biome-kits/riverside/water_plants.png",
         "bank_earth": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
-        "bank_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg"
+        "bank_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg",
+        "bank_snow": "../asset-sources/biome-kits/snow_mountain/snow_ground.jpg"
       }
     },
     "kit-chess-hubs": {

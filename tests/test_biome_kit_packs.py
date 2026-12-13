@@ -399,6 +399,49 @@ class PackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "kit-riverside"):
                 riverside.read_layout(layout)
 
+    def test_riverside_build_emits_natural_and_winter_ice_blends_plus_water_plants(self) -> None:
+        layout = self.root / "river.inc"
+        row = "G" * 28 + "DDWWWWDD" + "G" * 28
+        rows = [row] * 64
+        rows[34:40] = [row.replace("W", "F")] * 6
+        layout.write_text('R"(' + "\n".join(rows) + ')"')
+        rail = self.root / "rail.png"
+        Image.new("RGB", (512, 512), (140, 90, 50)).save(rail)
+        sources = {
+            "water": self.ground,
+            "ice_water": self.ground,
+            "ford_cobbles": self.ground,
+            "bridge_wood": self.ground,
+            "bridge_rail": rail,
+            "shore_props": self.sheet,
+            "water_plants": self.sheet,
+            "bank_earth": self.ground,
+            "bank_grass": self.ground,
+            "bank_snow": self.ground,
+        }
+        sprites = riverside.build(PackSpec("kit-riverside", sources, self.output, 2, 80, layout))
+        for base in (16, riverside.SNOW_FIELD_BASE, riverside.SNOW_TRACK_BASE):
+            self.assertIn(base, sprites)
+            self.assertIn(base + 15, sprites)
+        for base in (riverside.NATURAL_BLEND_BASE, riverside.SNOW_BLEND_BASE):
+            self.assertIn(base + 27, sprites)
+            self.assertIn(base + 29, sprites)
+
+            def channel(y: int) -> Image.Image:
+                return sprites[base + 31 + 64 * y][0]
+
+            # Interior tiles at equal 4x4 phases must no longer stamp the same material.
+            self.assertNotEqual(channel(16), channel(20))
+            self.assertNotEqual(channel(35), channel(39))
+            self.assertEqual(channel(0).size, (144, 72))
+        for sid in range(riverside.SHORE_CLUSTER_BASE, riverside.SHORE_CLUSTER_BASE + 4):
+            image, (x, y) = sprites[sid]
+            self.assertTrue(0 < x < image.width and 0 < y < image.height)
+        self.assertIn(4130, sprites)
+        self.assertIn(4144, sprites)
+        for sid in range(riverside.WATER_PLANT_BASE, riverside.WATER_PLANT_BASE + 4):
+            self.assertIn(sid, sprites)
+
 
 if __name__ == "__main__":
     unittest.main()

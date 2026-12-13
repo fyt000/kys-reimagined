@@ -50,7 +50,7 @@ def _publish(pending: Path, output: Path) -> None:
     pending.replace(output)
 
 
-def write_kit_zip(spec: PackSpec, sprites: SpriteMap) -> int:
+def write_kit_zip(spec: PackSpec, sprites: SpriteMap, *, reuse_ids: set[int] | None = None) -> int:
     """Publish only after every frame is encoded and the archive is closed. Return the WebP count."""
     images: dict[str, Image.Image] = {}
     index = []
@@ -66,13 +66,19 @@ def write_kit_zip(spec: PackSpec, sprites: SpriteMap) -> int:
 
     out = spec.output_zip
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Avoid a new lossy generation for untouched sprites borrowed from the destination pack.
+    original = {}
+    if reuse_ids:
+        with ZipFile(out) as source:
+            original = {f"{sid}.webp": source.read(f"{sid}.webp") for sid in reuse_ids}
+
     scratch = ROOT / "tmp"
     scratch.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=scratch) as directory:
         pending = Path(directory) / "pack.tmp"
         with ZipFile(pending, "w") as zf, ThreadPoolExecutor() as pool:
             names = sorted(images)
-            encoded = pool.map(lambda key: encode_webp(images[key], spec.quality), names)
+            encoded = pool.map(lambda key: original.get(key) or encode_webp(images[key], spec.quality), names)
             for name, payload in zip(names, encoded, strict=True):
                 _write(zf, name, payload)
             _write(zf, "index.txt", "".join(index).encode())

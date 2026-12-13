@@ -262,14 +262,19 @@ inline constexpr int kSanctumBasalt = 50;        // Four adjacent faces shared b
 
 namespace RiversideKitSprite
 {
-inline constexpr int kGroundRiverBase = 0;    // 0..15 (4x4 periodic deep water)
-inline constexpr int kGroundFordBase = 16;    // 16..31 (4x4 periodic submerged gravel)
-inline constexpr int kGroundBlendBase = 32;   // Add the row-major battlefield cell index.
-inline constexpr int kPaperRailBase = 4128;   // Add the NESW connection mask (2, 8, or 10).
+inline constexpr int kGroundRiverBase = 0;       // 0..15 (4x4 periodic deep water)
+inline constexpr int kGroundFordBase = 16;       // 16..31 (4x4 periodic gravel material)
+inline constexpr int kGroundBlendBase = 32;      // Add the row-major cell index for banks, river and ford.
+inline constexpr int kPaperRailBase = 4128;      // Add the NESW connection mask (2, 8, or 10).
 inline constexpr float kPaperRailHeight = 52.0f;
-inline constexpr int kShorePropBase = 4144;   // Cattails, driftwood, mooring stake, and seed grass.
-inline constexpr int kWaterMotionBase = 4160; // Add 16 * wet-corner mask (NW/NE/SE/SW) + periodic phase.
+inline constexpr int kShorePropBase = 4144;      // Cattails, smooth river stones, mooring stake, and seed grass.
+inline constexpr int kWaterPlantBase = 4148;     // 4148..4151 (lily pads, trailing water-grass, mossy shoal tuft, drifting weed).
+inline constexpr int kShoreClusterBase = 4152;   // Cattails, rocky reeds, mixed sedge, winter sedge.
+inline constexpr int kWaterMotionBase = 4160;    // Add 16 * wet-corner mask (NW/NE/SE/SW) + periodic phase.
 inline constexpr int kWaterMotionEnd = kWaterMotionBase + 16 * 16;
+inline constexpr int kSnowBlendBase = 4448;      // Same cell indices for the frozen channel and snow banks.
+inline constexpr int kSnowFieldBase = 8544;      // 4x4 windblown snow.
+inline constexpr int kSnowTrackBase = 8560;      // 4x4 compacted road snow.
 }    // namespace RiversideKitSprite
 
 namespace ChessHubKitSprite

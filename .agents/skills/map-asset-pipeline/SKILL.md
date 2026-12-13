@@ -37,6 +37,7 @@ Use this skill in the assigned KYS Reimagined checkout. Source paths and command
    ```powershell
    python -m tools pack-biome                 # all packs
    python -m tools pack-biome --pack <name>   # single pack
+   python -m tools pack-biome --pack kit-riverside --from-packs  # rebuild from tracked kits and materials
    ```
 5. Review the changed ZIPs, then run `.\bootstrap.ps1 -Profile full`. For WASM, rebuild from this staged content to refresh `wasm/build/kys_manifest.js`.
 

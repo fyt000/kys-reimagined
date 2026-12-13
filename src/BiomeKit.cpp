@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <utility>
 
 namespace KysChess
 {
@@ -462,13 +463,20 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
     case BiomeKitPack::Riverside:
         if (auto r = remapRange(RiversideKitSprite::kGroundRiverBase)) return *r;
         if (auto r = remapRange(RiversideKitSprite::kGroundFordBase)) return *r;
-        if (ref.spriteId >= RiversideKitSprite::kGroundBlendBase
-            && ref.spriteId < RiversideKitSprite::kPaperRailBase && (ty < 0 || ty >= kGrid))
+        if (auto r = remapRange(RiversideKitSprite::kSnowFieldBase)) return *r;
+        if (auto r = remapRange(RiversideKitSprite::kSnowTrackBase)) return *r;
+        for (int blendBase : {
+                 RiversideKitSprite::kGroundBlendBase,
+                 RiversideKitSprite::kSnowBlendBase,
+             })
         {
-            // The outer four rows repeat the same bank profile for Paper ground extension.
-            const int x = (ref.spriteId - RiversideKitSprite::kGroundBlendBase) % kGrid;
-            const int edgeY = (ty < 0 ? 0 : kGrid - 4) + periodic / 4;
-            return { ref.pack, RiversideKitSprite::kGroundBlendBase + idx(x, edgeY) };
+            if (ref.spriteId >= blendBase && ref.spriteId < blendBase + kCells && (ty < 0 || ty >= kGrid))
+            {
+                // The outer four rows repeat the same bank profile for Paper ground extension.
+                const int x = (ref.spriteId - blendBase) % kGrid;
+                const int edgeY = (ty < 0 ? 0 : kGrid - 4) + periodic / 4;
+                return { ref.pack, blendBase + idx(x, edgeY) };
+            }
         }
         break;
     case BiomeKitPack::ChessHubs:
@@ -851,9 +859,15 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
         return groundKind[idx(std::clamp(x, 0, kGrid - 1), std::clamp(y, 0, kGrid - 1))] == GroundKind::RiverWater;
     };
     const std::array<Point, 4> waterCorners{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
-    auto hasMixedRiversideGround = [&](int x, int y)
+    const bool riversideFrozen = riverside && theme == BiomeThemeOverride::SnowPeak;
+    const int riversideBlendBase = riversideFrozen
+        ? RiversideKitSprite::kSnowBlendBase
+        : RiversideKitSprite::kGroundBlendBase;
+    auto needsRiversideTile = [&](int x, int y)
     {
+        // Match the packer. The ice and shoal continue through the interior of the channel.
         const auto kind = groundKind[idx(x, y)];
+        if (kind == GroundKind::RiverWater || kind == GroundKind::RiverFord) return true;
         if (kind == GroundKind::WoodPlank)
         {
             const auto isDryBank = [&](int tx, int ty) {
@@ -881,7 +895,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
         {
             const int cell = idx(x, y);
             const int periodic = (x % 4) + (y % 4) * 4;
-            if (groundKind[cell] == GroundKind::RiverWater)
+            if (groundKind[cell] == GroundKind::RiverWater && !riversideFrozen)
             {
                 // Each edge shares corner weights with its neighbors. The shimmer vanishes at the shore.
                 int mask = 0;
@@ -897,9 +911,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 plan.groundAnimations.push_back({{x, y}, {BiomeKitPack::Riverside,
                     RiversideKitSprite::kWaterMotionBase + 16 * mask + periodic}});
             }
-            if (riverside && hasMixedRiversideGround(x, y))
+            if (riverside && needsRiversideTile(x, y))
             {
-                plan.cells[cell].ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + cell };
+                plan.cells[cell].ground = { BiomeKitPack::Riverside, riversideBlendBase + cell };
                 continue;
             }
             switch (groundKind[cell])
@@ -913,11 +927,8 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 plan.cells[cell].ground = { BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase + periodic };
                 break;
             case GroundKind::RiverWater:
-                plan.cells[cell].ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundRiverBase + periodic };
-                break;
             case GroundKind::RiverFord:
-                plan.cells[cell].ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundFordBase + periodic };
-                break;
+                std::unreachable(); // Resolved by needsRiversideTile above.
             case GroundKind::Grass:
             {
                 plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
@@ -1464,7 +1475,12 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
             BiomeKitSpriteRef ref;
             if (riverside && b >= ChessRiversideMap::ShorePropTileBase && b < ChessRiversideMap::ShorePropTileBase + 4)
             {
-                ref = { BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + b - ChessRiversideMap::ShorePropTileBase };
+                using namespace RiversideKitSprite;
+                const int prop = b - ChessRiversideMap::ShorePropTileBase;
+                // Leave smaller tufts on the open bank and taller clumps around the inner bend.
+                constexpr int clusters[] = {kShoreClusterBase, kShoreClusterBase + 1, kShorePropBase + 2, kShoreClusterBase + 2};
+                const bool sheltered = (x < 30 && y >= 26 && y <= 32) || (x >= 30 && y >= 32);
+                ref = {BiomeKitPack::Riverside, sheltered ? clusters[prop] : kShorePropBase + prop};
             }
             else if (snowMountain)
             {
@@ -1728,6 +1744,33 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
             plan.requiredPacks.push_back(pack);
         }
     };
+    if (riverside && !riversideFrozen)
+    {
+        // Pads collect in the lee of the point. Keep both the current and the shoal clear.
+        struct Plant { int x, y, variant; };
+        constexpr Plant beds[] = {
+            {27, 18, 0}, {28, 18, 3}, {27, 19, 2},
+            {35, 26, 1}, {34, 27, 0}, {33, 27, 3},
+            {28, 30, 2}, {28, 31, 0}, {29, 31, 3}, {28, 32, 1},
+            {32, 33, 2}, {31, 33, 1},
+            {28, 40, 1}, {28, 41, 0}, {29, 41, 3},
+            {32, 44, 2}, {32, 45, 1},
+        };
+        for (const auto& [x, y, variant] : beds)
+        {
+            assert(isDeepWater(x, y));
+            plan.at(x, y).groundOverlay = {BiomeKitPack::Riverside, RiversideKitSprite::kWaterPlantBase + variant};
+        }
+        // Scatter small gravel onto the track at the two landings.
+        for (Point p : {Point{26, 35}, {26, 38}, {34, 36}, {35, 39}, {25, 24}, {37, 21}})
+        {
+            plan.at(p.x, p.y).groundSecondaryOverlay = {BiomeKitPack::SharedNature, NatureKitSprite::kDecalPebbles};
+        }
+        // Tie up the ferry on the water side of the stake, clear of the bridge.
+        addPack(BiomeKitPack::ChessHubs);
+        assert(isDeepWater(34, 18));
+        plan.at(34, 18).foregroundPrimary = {BiomeKitPack::ChessHubs, ChessHubKitSprite::kRiversideBoat};
+    }
     // Wayfinding lights in poor visibility; ceremonial lights at dusk. Do not
     // dress sunny courtyards or replace wilderness props with arbitrary lamps.
     const bool night = observatory || theme == BiomeThemeOverride::SanctumGauntlet;
@@ -1813,6 +1856,21 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
             {
                 addPack(BiomeKitPack::SnowMountain);
                 return {BiomeKitPack::SnowMountain, (x + y) % 2 == 0 ? SnowKitSprite::kBoulderLarge : SnowKitSprite::kBoulderMedium};
+            }
+            if (riversideFrozen)
+            {
+                if (ref == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kShoreClusterBase + 1}
+                    || ref == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + 1})
+                {
+                    addPack(BiomeKitPack::SnowMountain);
+                    return {BiomeKitPack::SnowMountain, x < 32 ? SnowKitSprite::kBoulderMedium : SnowKitSprite::kBoulderSmall};
+                }
+                if (ref.pack == BiomeKitPack::SharedNature && ref.spriteId >= NatureKitSprite::kTallGrass
+                    && ref.spriteId <= NatureKitSprite::kWildflowersFlip)
+                {
+                    return {BiomeKitPack::Riverside, (x + y) % 2 == 0 ? RiversideKitSprite::kShoreClusterBase + 3
+                                                                      : RiversideKitSprite::kShorePropBase + 3};
+                }
             }
             if (garden || observatory)
             {
@@ -1906,7 +1964,21 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 // Pure-visual floor reskinning: never alter water, bridges, carpets, cave rock, or cell.occupied.
                 const bool isOutdoorNatural = (gk == GroundKind::Grass || gk == GroundKind::Dirt || gk == GroundKind::Loam || gk == GroundKind::Snow);
                 const bool isStoneFloor = (gk == GroundKind::Courtyard || gk == GroundKind::Bluestone || gk == GroundKind::TempleStone || gk == GroundKind::GraniteRidge);
-                if (!mountainCave && !riverside)
+                const bool isRiversideBlend = riverside && cell.ground.pack == BiomeKitPack::Riverside;
+                auto applyAutumnLeaves = [&]()
+                {
+                    if ((isOutdoorNatural || isStoneFloor) && !cell.occupied && !cell.groundSecondaryOverlay.valid())
+                    {
+                        // Leaves collect along the lee of trees and walls, not in a grid across the field.
+                        if (((x > 0 && plan.at(x - 1, y).occupied) || (y > 0 && plan.at(x, y - 1).occupied))
+                            && (x * 19 + y * 37) % 7 < 3)
+                        {
+                            addPack(BiomeKitPack::SharedNature);
+                            cell.groundSecondaryOverlay = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
+                        }
+                    }
+                };
+                if (!mountainCave && !isRiversideBlend)
                 {
                     // Keep the ridge's original silhouette, not white snow under a summer canopy.
                     if (gk == GroundKind::Snow && !observatory && theme != BiomeThemeOverride::SnowPeak
@@ -1948,16 +2020,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                         }
                         break;
                     case BiomeThemeOverride::SongshanAutumn:
-                        if ((isOutdoorNatural || isStoneFloor) && !cell.occupied && !cell.groundSecondaryOverlay.valid())
-                        {
-                            // Leaves collect along the lee of trees and walls, not in a grid across the field.
-                            if (((x > 0 && plan.at(x - 1, y).occupied) || (y > 0 && plan.at(x, y - 1).occupied))
-                                && (x * 19 + y * 37) % 7 < 3)
-                            {
-                                addPack(BiomeKitPack::SharedNature);
-                                cell.groundSecondaryOverlay = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
-                            }
-                        }
+                        applyAutumnLeaves();
                         if ((gk == GroundKind::Bluestone && authoredId != 21) || gk == GroundKind::Courtyard)
                         {
                             addPack(BiomeKitPack::MountainSect);
@@ -1967,8 +2030,17 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     case BiomeThemeOverride::SnowPeak:
                         if (isOutdoorNatural)
                         {
-                            addPack(BiomeKitPack::SnowMountain);
-                            cell.ground = { BiomeKitPack::SnowMountain, SnowKitSprite::kGroundSnowBase + periodic };
+                            if (riversideFrozen)
+                            {
+                                const int base = gk == GroundKind::Dirt ? RiversideKitSprite::kSnowTrackBase
+                                                                       : RiversideKitSprite::kSnowFieldBase;
+                                cell.ground = {BiomeKitPack::Riverside, base + periodic};
+                            }
+                            else
+                            {
+                                addPack(BiomeKitPack::SnowMountain);
+                                cell.ground = {BiomeKitPack::SnowMountain, SnowKitSprite::kGroundSnowBase + periodic};
+                            }
                             if (isSoilTransitionOverlay(cell.groundOverlay)) cell.groundOverlay = {};
                             if (isSoilTransitionOverlay(cell.groundSecondaryOverlay)) cell.groundSecondaryOverlay = {};
                         }
@@ -1983,7 +2055,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                         }
                         break;
                     case BiomeThemeOverride::SanctumGauntlet:
-                        if (isOutdoorNatural || isStoneFloor)
+                        if (!riverside && (isOutdoorNatural || isStoneFloor))
                         {
                             addPack(BiomeKitPack::MountainCave);
                             cell.ground = { BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase + periodic };
@@ -1995,6 +2067,10 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     case BiomeThemeOverride::None:
                         break;
                     }
+                }
+                else if (riverside && theme == BiomeThemeOverride::SongshanAutumn)
+                {
+                    applyAutumnLeaves();
                 }
 
                 // Pure-visual tree & boulder reskinning (including Riverside banks!).

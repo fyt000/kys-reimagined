@@ -13,9 +13,9 @@ namespace
 {
 
 const std::array<Point, 15> kRiversideEnemyPositions{{
-    {26, 27}, {24, 37}, {26, 29}, {24, 39},
-    {24, 26}, {22, 36}, {24, 29}, {22, 39},
-    {23, 31}, {23, 33}, {23, 35}, {22, 26}, {22, 29}, {20, 35}, {20, 38},
+    {24, 22}, {25, 35}, {24, 23}, {25, 38},
+    {22, 22}, {23, 34}, {22, 24}, {23, 37},
+    {20, 26}, {20, 29}, {21, 39}, {20, 21}, {20, 24}, {21, 35}, {20, 38},
 }};
 
 }
@@ -54,23 +54,31 @@ void ChessRiversideMap::addTo(ChessGameContentData& data)
         }
     }
 
-    // Keep the crossings, their approaches, and the reserve routes free of scenery.
+    // Keep the crossings, diverging roads, and spawn approaches free of scenery.
     struct Prop { Point cell; int tile; };
     constexpr int tree = 1400;
     constexpr int ginkgo = 1404;
     constexpr int reeds = 1143;
     constexpr int cattails = ShorePropTileBase;
-    constexpr int driftwood = ShorePropTileBase + 1;
+    constexpr int riverStones = ShorePropTileBase + 1;
     constexpr int mooringStake = ShorePropTileBase + 2;
     constexpr int seedGrass = ShorePropTileBase + 3;
     static const std::array props{
-        Prop{{24, 21}, tree}, Prop{{22, 23}, ginkgo}, Prop{{26, 22}, reeds}, Prop{{27, 24}, mooringStake},
-        Prop{{39, 22}, ginkgo}, Prop{{42, 24}, tree}, Prop{{36, 23}, reeds}, Prop{{37, 24}, seedGrass},
-        Prop{{27, 32}, reeds}, Prop{{26, 34}, driftwood}, Prop{{35, 32}, reeds}, Prop{{36, 34}, cattails},
-        Prop{{25, 41}, seedGrass}, Prop{{26, 40}, reeds}, Prop{{21, 42}, tree}, Prop{{23, 44}, ginkgo},
-        Prop{{35, 41}, reeds}, Prop{{37, 41}, driftwood}, Prop{{44, 42}, ginkgo}, Prop{{46, 45}, tree},
-        Prop{{25, 15}, tree}, Prop{{22, 17}, tree}, Prop{{39, 17}, tree}, Prop{{37, 19}, reeds},
-        Prop{{22, 48}, tree}, Prop{{21, 50}, ginkgo}, Prop{{34, 45}, reeds}, Prop{{36, 47}, tree},
+        // Upstream bank accents
+        Prop{{25, 19}, reeds}, Prop{{37, 19}, mooringStake}, Prop{{25, 20}, seedGrass},
+        // Mid-bend reedbeds and smooth water-worn stones framing the tapering river between bridge and shoal
+        Prop{{25, 26}, reeds}, Prop{{26, 29}, riverStones}, Prop{{27, 32}, cattails}, Prop{{25, 31}, seedGrass},
+        Prop{{36, 26}, cattails}, Prop{{35, 29}, reeds}, Prop{{34, 32}, seedGrass}, Prop{{36, 31}, riverStones},
+        // Downstream shoal shore accents
+        Prop{{26, 41}, cattails}, Prop{{25, 43}, reeds},
+        Prop{{34, 41}, seedGrass}, Prop{{34, 43}, reeds},
+        // Perimeter tree framing kept clear of all spawn silhouettes
+        Prop{{22, 16}, ginkgo}, Prop{{18, 17}, tree}, Prop{{24, 12}, tree}, Prop{{19, 13}, ginkgo},
+        Prop{{40, 17}, ginkgo}, Prop{{43, 19}, tree}, Prop{{38, 14}, tree}, Prop{{46, 20}, ginkgo},
+        Prop{{14, 34}, ginkgo}, Prop{{16, 43}, tree},
+        Prop{{22, 46}, ginkgo}, Prop{{24, 49}, tree},
+        Prop{{38, 46}, tree}, Prop{{42, 48}, ginkgo},
+        Prop{{49, 31}, ginkgo}, Prop{{51, 35}, tree}, Prop{{48, 45}, tree},
     };
     for (const auto& prop : props)
     {
@@ -193,12 +201,12 @@ const std::vector<ChessBattleMapCatalogEntry>& ChessBattleMapCatalog::entries()
         {
             ChessRiversideMap::BattleId,
             static_cast<int>(kRiversideEnemyPositions.size()),
-            // Alternate the bridge and ford approach slots before filling the central reserve.
-            {{37, 27}, {36, 37}, {37, 29}, {37, 39}, {39, 26}, {39, 36},
-             {39, 29}, {39, 39}, {40, 30}, {40, 33}, {41, 35}},
-            {{40, 27}, {42, 32}, {41, 38}},
+            // Alternate the long bridge and wide shoal approaches before filling the road-fork reserve.
+            {{37, 22}, {35, 35}, {37, 23}, {35, 38}, {39, 22}, {37, 34},
+             {39, 24}, {37, 37}, {41, 26}, {41, 30}, {39, 39}},
+            {{40, 23}, {42, 29}, {40, 36}},
             "蘆灣雙渡",
-            {{21, 27}, {21, 33}, {20, 40}},
+            {{18, 23}, {19, 31}, {19, 37}},
         },
     };
     return maps;

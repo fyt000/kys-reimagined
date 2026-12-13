@@ -248,41 +248,42 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     CHECK(isBiomeKitTextureGroup(biomeKitTextureGroup(river.pack)));
     CHECK(remapPeriodicBiomeKitGround(river, 29, -1)
         == BiomeKitSpriteRef{river.pack, RiversideKitSprite::kGroundRiverBase + 13});
-    const auto blendedGround = [](int x, int y) {
-        return BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + x + y * kGrid};
+    const auto blendedGround = [](int x, int y, int base = RiversideKitSprite::kGroundBlendBase) {
+        return BiomeKitSpriteRef{BiomeKitPack::Riverside, base + x + y * kGrid};
     };
-    CHECK(plan->at(28, 33).ground == blendedGround(28, 33));
-    CHECK(plan->at(29, 33).ground == blendedGround(29, 33));
-    CHECK(plan->at(31, 35).ground == blendedGround(31, 35));
-    CHECK(plan->at(31, 36).ground == blendedGround(31, 36));
+    // Mid-bend shoreline and water/ford transitions blend cleanly across the tapering S-curve.
+    CHECK(plan->at(27, 32).ground == blendedGround(27, 32));
+    CHECK(plan->at(28, 32).ground == blendedGround(28, 32));
+    CHECK(plan->at(30, 33).ground == blendedGround(30, 33));
+    CHECK(plan->at(30, 34).ground == blendedGround(30, 34));
     CHECK(plan->extendedGround(26, -1) == blendedGround(26, 3));
     CHECK(plan->extendedGround(26, 64) == blendedGround(26, 60));
-    CHECK(plan->at(31, 33).ground.pack == BiomeKitPack::Riverside);
-    CHECK(terrain.isWater(31, 33));
-    CHECK_FALSE(terrain.canWalk(31, 33));
+    CHECK(plan->at(31, 29).ground.pack == BiomeKitPack::Riverside);
+    CHECK(terrain.isWater(31, 29));
+    CHECK_FALSE(terrain.canWalk(31, 29));
     const auto animatedTile = [&](int x, int y) {
         return std::ranges::find_if(plan->groundAnimations, [&](const auto& tile) {
             return tile.cell.x == x && tile.cell.y == y;
         });
     };
-    const auto midstream = animatedTile(31, 33);
-    const auto shoreline = animatedTile(29, 33);
+    const auto midstream = animatedTile(31, 29);
+    const auto shoreline = animatedTile(28, 29);
     REQUIRE(midstream != plan->groundAnimations.end());
     REQUIRE(shoreline != plan->groundAnimations.end());
     CHECK(midstream->sprite == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kWaterMotionBase + 15 * 16 + 7});
-    CHECK(shoreline->sprite == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kWaterMotionBase + 6 * 16 + 5});
-    CHECK(animatedTile(31, 30) == plan->groundAnimations.end());
-    CHECK(animatedTile(31, 37) == plan->groundAnimations.end());
+    CHECK(shoreline->sprite == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kWaterMotionBase + 6 * 16 + 4});
+    CHECK(animatedTile(31, 22) == plan->groundAnimations.end());
+    CHECK(animatedTile(30, 36) == plan->groundAnimations.end());
     CHECK(std::ranges::all_of(plan->groundAnimations, [&](const auto& tile) {
         return terrain.isWater(tile.cell.x, tile.cell.y) && !terrain.canWalk(tile.cell.x, tile.cell.y);
     }));
-    CHECK(plan->at(27, 24).foregroundPrimary
+    CHECK(plan->at(37, 19).foregroundPrimary
         == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + 2});
-    CHECK(plan->at(31, 25).occupied);
-    CHECK_FALSE(terrain.canWalk(31, 25));
-    CHECK(plan->at(31, 25).paperRail
+    CHECK(plan->at(31, 21).occupied);
+    CHECK_FALSE(terrain.canWalk(31, 21));
+    CHECK(plan->at(31, 21).paperRail
         == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + 10});
-    CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(31, 25)) == 0.0f);
+    CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(31, 21)) == 0.0f);
     CHECK(plan->mountedLights.empty());
     using enum BiomeThemeOverride;
     for (auto theme : {SpringBamboo, PeachValley, SongshanAutumn, PalaceFinale})
@@ -294,38 +295,97 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
         CHECK(std::ranges::contains(dim->requiredPacks, kMountedBeacon.pack));
         for (const auto& [p, spill] : dim->mountedLights)
         {
-            CHECK((p.x == 27 || p.x == 36));
-            CHECK((p.y == 25 || p.y == 30));
+            CHECK((p.x == 26 || p.x == 36));
+            CHECK((p.y == 21 || p.y == 24));
             CHECK(dim->at(p.x, p.y).paperRail.valid());
             CHECK(dim->at(p.x, p.y).occupied);
             CHECK_FALSE(dim->at(p.x + spill.x, p.y + spill.y).occupied);
-            CHECK(spill.y == (p.y == 25 ? 1 : -1));
+            CHECK(spill.y == (p.y == 21 ? 1 : -1));
         }
         CHECK(std::ranges::none_of(dim->cells, [](const auto& cell) { return isLuminousKitProp(cell.foregroundPrimary); }));
     }
-    CHECK(plan->at(26, 27).ground == blendedGround(26, 27));
-    CHECK(plan->at(27, 27).ground == blendedGround(27, 27));
-    CHECK(plan->at(36, 27).ground == blendedGround(36, 27));
-    CHECK(plan->at(37, 27).ground == blendedGround(37, 27));
-    for (int railY : {25, 30})
+
+    // Cross-theme riverside reskinning: SnowPeak freezes the river into cracked ice, dusts the
+    // cobble crossing with frost, suppresses liquid water shimmer, and keeps dry winter sedge;
+    // non-winter themes add aquatic water-grass along the ford/banks, and SongshanAutumn adds leaves.
     {
-        CHECK(plan->at(28, railY).ground == blendedGround(28, railY));
-        CHECK(plan->at(35, railY).ground == blendedGround(35, railY));
-        for (int waterX : {29, 31, 34})
+        CHECK(std::ranges::contains(plan->requiredPacks, BiomeKitPack::ChessHubs));
+        CHECK(plan->at(34, 18).foregroundPrimary == BiomeKitSpriteRef{BiomeKitPack::ChessHubs, ChessHubKitSprite::kRiversideBoat});
+        CHECK(terrain.isWater(34, 18));
+        CHECK(plan->at(28, 31).groundOverlay.valid());
+        for (int y = 0; y < kGrid; ++y)
+            for (int x = 0; x < kGrid; ++x)
+            {
+                const auto overlay = plan->at(x, y).groundOverlay;
+                if (overlay.pack != BiomeKitPack::Riverside) continue;
+                CHECK(terrain.isWater(x, y));
+                CHECK(overlay.spriteId >= RiversideKitSprite::kWaterPlantBase);
+                CHECK(overlay.spriteId < RiversideKitSprite::kWaterPlantBase + 4);
+            }
+    }
+    {
+        const auto snow = resolveBattlefieldBiomeKit(field, SnowPeak);
+        REQUIRE(snow);
+        CHECK(std::ranges::contains(snow->requiredPacks, BiomeKitPack::SnowMountain));
+        CHECK(snow->groundAnimations.empty());
+        CHECK_FALSE(snow->at(34, 18).foregroundPrimary.valid());
+        CHECK(snow->at(10, 10).ground == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kSnowFieldBase + 10});
+        CHECK(snow->at(22, 22).ground == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kSnowTrackBase + 10});
+        CHECK(snow->at(31, 29).ground == blendedGround(31, 29, RiversideKitSprite::kSnowBlendBase));
+        CHECK(snow->at(30, 36).ground == blendedGround(30, 36, RiversideKitSprite::kSnowBlendBase));
+        CHECK(snow->extendedGround(30, -1) == blendedGround(30, 3, RiversideKitSprite::kSnowBlendBase));
+        CHECK(snow->extendedGround(30, 64) == blendedGround(30, 60, RiversideKitSprite::kSnowBlendBase));
+        for (size_t i = 0; i < plan->cells.size(); ++i)
+            REQUIRE(snow->cells[i].occupied == plan->cells[i].occupied);
+        CHECK(snow->at(28, 32).ground == blendedGround(28, 32, RiversideKitSprite::kSnowBlendBase));
+        CHECK(snow->at(26, 22).ground == blendedGround(26, 22, RiversideKitSprite::kSnowBlendBase));
+        CHECK(snow->extendedGround(26, -1) == blendedGround(26, 3, RiversideKitSprite::kSnowBlendBase));
+        CHECK(snow->at(25, 19).foregroundPrimary == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kShoreClusterBase + 3});
+        CHECK(std::ranges::none_of(snow->cells, [](const auto& cell) {
+            return cell.groundOverlay.pack == BiomeKitPack::Riverside;
+        }));
+    }
+    {
+        const auto sanctum = resolveBattlefieldBiomeKit(field, SanctumGauntlet);
+        REQUIRE(sanctum);
+        // SanctumGorge is moonlit open air; keep natural banks under riverside trees instead of dungeon pavers.
+        CHECK(sanctum->at(10, 10).ground.pack == BiomeKitPack::SharedNature);
+        CHECK(sanctum->at(28, 32).ground == blendedGround(28, 32));
+    }
+    {
+        const auto autumn = resolveBattlefieldBiomeKit(field, SongshanAutumn);
+        REQUIRE(autumn);
+        const bool hasFallenLeaves = std::ranges::any_of(autumn->cells, [](const auto& cell) {
+            return cell.groundSecondaryOverlay == BiomeKitSpriteRef{BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves};
+        });
+        CHECK(hasFallenLeaves);
+    }
+
+    // Long slender bridge: abutment blends on dry ends, pure wood planks spanning open water.
+    CHECK(plan->at(25, 22).ground == blendedGround(25, 22));
+    CHECK(plan->at(26, 22).ground == blendedGround(26, 22));
+    CHECK(plan->at(36, 22).ground == blendedGround(36, 22));
+    CHECK(plan->at(37, 22).ground == blendedGround(37, 22));
+    for (int railY : {21, 24})
+    {
+        CHECK(plan->at(26, railY).ground == blendedGround(26, railY));
+        CHECK(plan->at(36, railY).ground == blendedGround(36, railY));
+        for (int waterX : {27, 31, 35})
         {
             CHECK(plan->at(waterX, railY).ground.pack == BiomeKitPack::MountainSect);
         }
     }
-    for (int y = 26; y <= 29; ++y)
+    for (int y = 22; y <= 23; ++y)
     {
         CHECK(terrain.canWalk(31, y));
         CHECK(plan->at(31, y).ground.pack == BiomeKitPack::MountainSect);
     }
-    for (int y = 36; y <= 38; ++y)
+    // Short wide shoal ford: 6 full walkable lanes across the narrower channel.
+    for (int y = 34; y <= 39; ++y)
     {
-        CHECK(terrain.canWalk(31, y));
-        CHECK(plan->at(31, y).ground.spriteId >= RiversideKitSprite::kGroundFordBase);
-        CHECK(plan->at(31, y).ground.pack == BiomeKitPack::Riverside);
+        CHECK(terrain.canWalk(30, y));
+        CHECK(plan->at(30, y).ground == blendedGround(30, y));
+        CHECK_FALSE(plan->at(30, y).groundOverlay.valid());
     }
 
     std::set<std::pair<int, int>> spawns;
