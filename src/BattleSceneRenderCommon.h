@@ -103,6 +103,7 @@ public:
         std::pmr::memory_resource* frameMemory) const;
 
     static void renderRefractedBattleScene(
+        Texture* scene,
         std::span<const BattleAirTearingRing> rings,
         BattleAirTearingMesh& mesh,
         std::pmr::memory_resource* frameMemory,

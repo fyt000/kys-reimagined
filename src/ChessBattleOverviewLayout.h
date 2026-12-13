@@ -7,6 +7,7 @@
 namespace KysChess::ChessBattleOverviewLayout
 {
 inline constexpr int maximumUnits = 13;
+inline constexpr int abilityPreviewHeight = 228;
 inline constexpr int rowHeight = 26;
 inline constexpr int rowsTop = 136;
 inline constexpr int synergiesPerRow = 8;
@@ -26,7 +27,7 @@ inline int synergyTopFor(int rowCount)
 
 inline UiRect team(int side, int rowCount, int synergyRows)
 {
-    assert(synergyRows >= 1 && synergyRows <= 2);
+    assert(synergyRows >= 0 && synergyRows <= 2);
     return { 16 + side * 632, 80, 616, synergyTopFor(rowCount) - 80 + 8 + synergyRows * synergyRowHeight };
 }
 
@@ -55,7 +56,7 @@ inline UiRect abilityCard(UiRect body, int index)
 
 inline UiRect detailPageButton(UiRect identity, int index)
 {
-    return { identity.x + 96 + index * 76, identity.y + 46, 32, 30 };
+    return { identity.x + index * 76, identity.y + 46, 32, 30 };
 }
 
 inline UiRect row(int side, int index)

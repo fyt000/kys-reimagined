@@ -292,29 +292,39 @@ void Engine::setWindowPosition(int x, int y) const
     SDL_SetWindowPosition(window_, x, y);
 }
 
+Texture* Engine::createWorldTarget(int w, int h)
+{
+    auto* target = createRenderedTexture(w, h);
+    if (!target) return nullptr;
+    if (WorldRender::initializeTarget(renderer_, target, ui_w_, ui_h_)) return target;
+    resetRenderTarget();
+    destroyTexture(target);
+    return nullptr;
+}
+
+Texture* Engine::closeUpTarget()
+{
+    auto* scene = getTexture("scene");
+    if (scene->w >= ui_w_ * 2 || software_renderer_ ||
+        (max_texture_size_ > 0 && max_texture_size_ < std::max(ui_w_, ui_h_) * 2))
+        return scene;
+
+    // Preserve both pixels per world unit until the camera crop, even in a small window.
+    auto& closeUp = tex_map_["sceneCloseUp"];
+    if (!closeUp) closeUp = createWorldTarget(ui_w_ * 2, ui_h_ * 2);
+    return closeUp ? closeUp : scene;
+}
+
 bool Engine::createWorldTargets(int steps)
 {
     const int w = ui_w_ * steps / WorldRender::StepsPerUnit;
     const int h = ui_h_ * steps / WorldRender::StepsPerUnit;
     if (tex_ && tex_->w == w && tex_->h == h) return true;
 
-    // SDL stores scale per target. Leave the window and unrelated caches at 1:1.
-    auto makeTarget = [&]() -> Texture* {
-        auto* target = createRenderedTexture(w, h);
-        if (!target) return nullptr;
-        if (!WorldRender::initializeTarget(renderer_, target, ui_w_, ui_h_))
-        {
-            resetRenderTarget();
-            destroyTexture(target);
-            return nullptr;
-        }
-        return target;
-    };
-
     // Replace the pair together, retaining the previous frame and weather tint.
-    auto* nextMain = makeTarget();
+    auto* nextMain = createWorldTarget(w, h);
     if (!nextMain) return false;
-    auto* nextScene = makeTarget();
+    auto* nextScene = createWorldTarget(w, h);
     if (!nextScene)
     {
         resetRenderTarget();

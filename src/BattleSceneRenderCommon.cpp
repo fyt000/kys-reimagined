@@ -264,24 +264,18 @@ void BattleSceneRenderCommon::drawWugongEffects(
 }
 
 void BattleSceneRenderCommon::renderRefractedBattleScene(
+    Texture* scene,
     std::span<const BattleAirTearingRing> rings,
     BattleAirTearingMesh& mesh,
     std::pmr::memory_resource* frameMemory,
     std::optional<Rect> sceneSource)
 {
     auto* engine = Engine::getInstance();
-    auto* scene = engine->getTexture("scene");
     if (sceneSource)
         sceneSource = WorldRender::pixelRect(*sceneSource, scene->w, scene->h, engine->getUIWidth(), engine->getUIHeight());
     const auto blitSceneToMain = [&] {
-        if (!sceneSource)
-        {
-            engine->renderTextureToMain("scene");
-            return;
-        }
         engine->setRenderMainTexture();
-        Rect src = *sceneSource;
-        engine->renderTexture(scene, &src, nullptr);
+        engine->renderTexture(scene, sceneSource ? &*sceneSource : nullptr, nullptr);
     };
     if (rings.empty())
     {

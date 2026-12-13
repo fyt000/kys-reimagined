@@ -2255,7 +2255,8 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
             {
                 groundKind[cell] = GroundKind::Dirt;
             }
-            else if (e > 0)
+            // Empty tiles outside the cottage path still need a visible ground layer.
+            else
             {
                 groundKind[cell] = GroundKind::Grass;
             }

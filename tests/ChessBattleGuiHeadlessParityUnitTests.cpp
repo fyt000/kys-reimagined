@@ -113,6 +113,7 @@ TEST_CASE("prebattle overview fits 13 pieces per side without overlapping synerg
     CHECK(details.y + details.h <= Layout::proceed.y);
     CHECK(Layout::proceed.y + Layout::proceed.h <= 720);
     CHECK(Layout::detailsFor(13, 1).h == details.h + Layout::synergyRowHeight);
+    CHECK(Layout::detailsFor(2, 0).h == Layout::detailsFor(2, 1).h + Layout::synergyRowHeight);
     CHECK(Layout::detailsFor(12, 1).h == 148);
     CHECK(Layout::detailsFor(12, 2).h == 122);
     const auto compactTeam = Layout::team(0, 6, 1);

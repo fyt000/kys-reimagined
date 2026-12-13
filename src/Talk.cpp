@@ -15,7 +15,7 @@ void Talk::draw()
         int x_text = x_ + 25;
         if (head_id_ >= 0)
         {
-            UIRenderer::getInstance()->drawTexture("head", head_id_, x_ - 200, y_ + 50);
+            UIRenderer::getInstance()->drawAsset("head", head_id_, { x_ - 166, y_ + 65, 150, 150 }, true, {});
         }
         UIRenderer::getInstance()->fillColor({ 0, 0, 0, 160 }, x_, y_ + 65, 530, 150);
         int end_line = current_line_ + height_;

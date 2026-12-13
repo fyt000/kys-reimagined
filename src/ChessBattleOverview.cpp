@@ -5,6 +5,7 @@
 
 #include "Audio.h"
 #include "ChessBattleOverviewLayout.h"
+#include "ChessCharacterUi.h"
 #include "ChessEftIds.h"
 #include "BattleWugongVfx.h"
 #include "BattleSceneRenderCommon.h"
@@ -88,8 +89,8 @@ public:
         for (const auto& unit : analysis_.units) teams_[unit.team].push_back(&unit);
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         rowCount_ = std::max(1, static_cast<int>(std::max(teams_[0].size(), teams_[1].size())));
-        synergyRows_ = std::max(synergies(0).size(), synergies(1).size()) > Layout::synergiesPerRow ? 2 : 1;
-        detailsFrame_ = Layout::detailsFor(rowCount_, synergyRows_);
+        const auto count = std::max(synergies(0).size(), synergies(1).size());
+        synergyRows_ = count == 0 ? 0 : count > Layout::synergiesPerRow ? 2 : 1;
         prepareLoads(prefetch);
         if (!teams_[0].empty())
         {
@@ -112,7 +113,6 @@ public:
                     closeAbility();
                     return;
                 }
-                pinned_.reset();
                 select({ });
             });
     }
@@ -236,34 +236,7 @@ private:
         if (usesKeyboardFocus() || pointer.hasMouseHover())
         {
             const auto* target = hoverTarget(pointer.logicalPointerUiPosition());
-            if (drawChessTermPreview(detailTargets_, target)) return;
-            // When another target is pinned, hovering a synergy chip still shows its active bonus tooltip.
-            if (pinned_ && pointer.hasMouseHover())
-            {
-                const auto pos = pointer.logicalPointerUiPosition();
-                for (int side = 0; side < 2; ++side)
-                {
-                    const auto& combos = synergies(side);
-                    const int start = synergyPage_[side] * Layout::synergiesPerPage;
-                    for (int i = 0; i < Layout::synergiesPerPage && start + i < static_cast<int>(combos.size()); ++i)
-                    {
-                        const auto rect = Layout::synergy(side, i, rowCount_);
-                        if (!rect.contains(pos)) continue;
-                        const auto& combo = combos[start + i];
-                        const auto& threshold = combo.thresholds[combo.activeThresholdIndex];
-                        const auto& definition = comboDefinition(combo.comboId).thresholds[combo.activeThresholdIndex];
-                        auto rows = effectRows(describeGameplayEffectsAndManagementRules(
-                            definition.effects, definition.managementRules, EffectDescriptionStyle::Compact));
-                        rows.insert(rows.begin(), {
-                            .text = std::format("{} · {}點 · {}（點擊查看）",
-                                side == 0 ? "我方" : "敵方", threshold.requiredCount, threshold.name),
-                            .spacingAfter = 4, .tone = PanelTextTone::Heading,
-                        });
-                        drawChessInfoPreview(ChessInfoCardContent{ .title = combo.name, .rows = std::move(rows) }, rect);
-                        return;
-                    }
-                }
-            }
+            drawChessTermPreview(detailTargets_, target);
         }
     }
 
@@ -311,14 +284,12 @@ private:
     bool layoutDirty_ = true;
     UiRegion* proceed_{ };
     std::optional<Target> selected_;
-    std::optional<Target> pinned_;
     std::optional<int> abilityIndex_;
     std::optional<UiRect> detailFocusFrame_;
     int detailPage_{};
     std::string detailTitle_;
     std::string detailContext_;
     std::vector<std::vector<PanelTextPhysicalLine>> detailPages_;
-    UiRegion* pinControl_{};
     UiRegion* abilityBack_{};
     std::array<UiRegion*, 2> abilityControls_{};
     std::array<UiRegion*, 2> pageControls_{};
@@ -354,13 +325,7 @@ private:
             {
                 return activateTarget(std::move(ui), target);
             });
-        region.onHover([this, target]
-            {
-                if (!pinned_)
-                {
-                    select(target);
-                }
-            });
+        region.onHover([this, target] { select(target); });
     }
 
     bool tapAnywhereEnabled() const { return SystemSettings::getInstance()->data().preBattleTapAnywhere; }
@@ -554,7 +519,6 @@ private:
         }
         const auto& combos = synergies(side);
         const int start = synergyPage_[side] * Layout::synergiesPerPage;
-        const int synergyTop = Layout::synergyTopFor(rowCount_);
         for (int i = 0; i < Layout::synergiesPerPage && start + i < static_cast<int>(combos.size()); ++i)
         {
             const auto& combo = combos[start + i];
@@ -571,7 +535,6 @@ private:
             label(std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount), 15,
                 rect.x + 28, rect.y + 4, synHovered || synSelected ? gold : positive, 40);
         }
-        if (combos.empty()) label("尚無羈絆啟動", 16, x, synergyTop + 7, muted, 300);
         if (combos.size() > Layout::synergiesPerPage)
         {
             const auto next = Layout::synergyPager(side, rowCount_);
@@ -579,25 +542,18 @@ private:
         }
     }
 
-    void pin(Target target)
-    {
-        if (pinned_ != target)
-        {
-            pinned_ = target;
-            layoutDirty_ = true;
-        }
-        select(target);
-    }
     void select(std::optional<Target> target)
     {
         if (selected_ == target) return;
         invalidateDetailControls();
         selected_ = target;
+        detailsFrame_ = Layout::detailsFor(rowCount_, synergyRows_);
         abilityIndex_.reset();
         detailFocusFrame_.reset();
         detailPage_ = 0;
         detailPages_.clear();
         if (!target) return;
+        if (target->kind == Kind::Unit) detailsFrame_.h = std::min(detailsFrame_.h, Layout::abilityPreviewHeight);
         detailContext_ = target->side == 0 ? "我方" : "敵方";
         std::vector<PanelTextSourceRow> rows;
         if (target->kind == Kind::Combo)
@@ -639,7 +595,7 @@ private:
 
     static std::vector<PanelTextSourceRow> effectRows(const RenderedEffectDescription& effects)
     {
-        auto rows = panelTextRowsForEffectDescription(effects);
+        auto rows = panelTextRowsForEffectDescription(effects, 0, 6);
         for (auto& row : rows) row.tone = PanelTextTone::Effect;
         return rows;
     }
@@ -671,8 +627,8 @@ private:
     void openAbility(int index)
     {
         invalidateDetailControls();
-        pin(*selected_);
         abilityIndex_ = index;
+        detailsFrame_ = Layout::detailsFor(rowCount_, synergyRows_);
         detailPage_ = 0;
         detailFocusFrame_ = abilityBackFrame();
         const auto& ability = selectedUnit().abilities[index];
@@ -687,6 +643,7 @@ private:
     void closeAbility()
     {
         invalidateDetailControls();
+        detailsFrame_.h = std::min(detailsFrame_.h, Layout::abilityPreviewHeight);
         detailFocusFrame_ = Layout::abilityCard(Layout::detailBody(detailsFrame_), *abilityIndex_);
         abilityIndex_.reset();
         detailPage_ = 0;
@@ -698,7 +655,6 @@ private:
         if (detailPages_.size() <= 1) return;
         const int next = std::clamp(detailPage_ + delta, 0, static_cast<int>(detailPages_.size()) - 1);
         if (next == detailPage_) return;
-        pinned_ = selected_;
         detailPage_ = next;
         layoutDirty_ = true;
     }
@@ -719,14 +675,22 @@ private:
 
     void recordAbilityCard(const ChessAbilityMetadata& ability, UiRect frame)
     {
-        auto content = UiGeometry::inset(frame, 12, 8);
-        auto heading = UiGeometry::takeTop(content, 20, 3);
-        label(abilityStats(ability), Type::metadata, content.x, content.y, muted, content.w);
-        UiGeometry::takeTop(content, 21);
+        auto content = UiGeometry::inset(frame, 12, 6);
+        auto heading = UiGeometry::takeTop(content, 52, 6);
+        const auto more = UiGeometry::takeRight(heading, 84, 8);
+        drawChessCharacterEntry({
+            .title = std::string(ability.ultimate ? "絕招  " : "普攻  ") + ability.name,
+            .value = std::format("威力 {}", ability.powerByStar.front().power),
+            .ultimate = ability.ultimate, .attackForm = ability.form
+        }, heading, Type::body, true, 156);
+        label(std::format("{:.2f} 次／秒", ability.attackSpeed), Type::metadata,
+            heading.x + 208, heading.y + 30, context, 140);
 
         const auto* definition = ability.ultimate ? session_.content().magicEffect(ability.magicId) : nullptr;
-        const auto preview = definition ? layoutPanelText(effectRows(describeGameplayEffects(
-            definition->effects, EffectDescriptionStyle::Compact)), content.w, Type::metadata, false) : PanelTextLayout{};
+        std::vector<PanelTextSourceRow> rows;
+        if (definition) rows = effectRows(describeGameplayEffects(definition->effects, EffectDescriptionStyle::Compact));
+        rows.insert(rows.begin(), {.text = ability.geometry.text, .spacingAfter = 8});
+        const auto preview = layoutPanelText(rows, content.w, Type::metadata, false);
         std::size_t end = preview.lines.size();
         while (end > 0)
         {
@@ -737,8 +701,6 @@ private:
         }
         const std::string detail = end < preview.lines.size() ? "更多效果 ›" : "詳情 ›";
         const int detailW = displayTextAdvance(detail, Type::metadata);
-        const auto more = UiGeometry::takeRight(heading, detailW, 8);
-        drawAbilityHeading(ability, heading);
         Font::getInstance()->draw(detail, Type::metadata, more.x, more.y + 2, context);
         drawClickableUnderline(more.x, more.y + 2 + Type::metadata, detailW, context);
         for (const auto& line : std::span(preview.lines).first(end))
@@ -751,22 +713,12 @@ private:
         detailControls_.clear();
         detailTargets_.clear();
         detailDrawing_ = {};
-        pinControl_ = nullptr;
         abilityBack_ = nullptr;
         abilityControls_.fill(nullptr);
         pageControls_.fill(nullptr);
         if (!selected_) return;
 
         const auto identity = Layout::detailIdentity(detailsFrame_);
-        if (selected_->kind != Kind::Combo || pinned_)
-        {
-            pinControl_ = addDetailControl({ identity.x, identity.y + 46, 88, 30 }, [this]
-                {
-                    if (pinned_) pinned_.reset();
-                    else pinned_ = selected_;
-                    layoutDirty_ = true;
-                });
-        }
         if (detailPages_.size() > 1)
         {
             pageControls_[0] = addDetailControl(Layout::detailPageButton(identity, 0), [this] { changeDetailPage(-1); });
@@ -813,22 +765,20 @@ private:
 
     void drawDetails()
     {
+        if (!selected_) return;
         const auto frame = detailsFrame_;
         panel(frame.x, frame.y, frame.w, frame.h);
-        if (!selected_)
-        {
-            return;
-        }
         const auto identity = Layout::detailIdentity(frame);
-        label(detailTitle_, 20, identity.x, identity.y, gold, identity.w);
-        label(detailContext_, Type::metadata, identity.x, identity.y + 26, muted, identity.w);
-        if (pinControl_)
+        const bool unit = selected_->kind == Kind::Unit;
+        auto title = identity;
+        if (unit)
         {
-            const auto button = pinControl_->bounds();
-            UIRenderer::getInstance()->drawRoundedRect(line, button.x, button.y, button.w, button.h, Spacing::controlCorner);
-            controlButton(button, pinned_ ? "已固定" : "固定", 14, detailControlState(*pinControl_),
-                pinned_ ? Icon::BookmarkFilled : Icon::Bookmark, pinned_ ? gold : muted, 16, pinned_ ? gold : muted);
+            loadedAsset("head", selectedUnit().headId, {identity.x, identity.y, 42, 42});
+            title.x += 50;
+            title.w -= 50;
         }
+        label(detailTitle_, 20, title.x, title.y, unit ? chessPieceTierColor(selectedUnit().tier) : gold, title.w);
+        label(detailContext_, Type::metadata, title.x, title.y + 26, muted, title.w);
         for (const auto* card : abilityControls_)
         {
             if (!card) continue;
@@ -856,13 +806,7 @@ private:
     {
         if (target.kind == Kind::Combo)
             co_await showCombo(ui, target.side, synergies(target.side).at(target.index).comboId);
-        else if (pinned_ == target)
-        {
-            pinned_.reset();
-            layoutDirty_ = true;
-        }
-        else
-            pin(target);
+        else select(target);
     }
 };
 

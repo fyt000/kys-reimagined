@@ -358,7 +358,8 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     const bool batching = atlas.isBatching();
     const auto& rgba = *decoded.rgba;
     const bool biomeKit = isBiomeKitPath(wrapper.group_info_->path);
-    const auto scaleMode = biomeKit || wrapper.pixelsPerUnit > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
+    const bool smooth = biomeKit || wrapper.pixelsPerUnit > 1 || wrapper.group_info_->path.ends_with("/head");
+    const auto scaleMode = smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
     // Pack eligible 2x HiDPI biome kit sprites into dedicated linear-filtered pages so walls,
     // caps, overlays, props, and beacons stay together on one texture instead of splitting across fighter pages.
     const std::uint8_t atlasGroupTag = biomeKit ? 1 : 0;

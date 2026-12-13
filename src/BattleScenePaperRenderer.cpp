@@ -2084,7 +2084,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             const float worldToScreen = std::hypot((p1.x - p0.x) * scale.x, (p1.y - p0.y) * scale.y) / 24.0f;
             rings.push_back(BattleAirTearing::project(wave, {p0.x * scale.x, p0.y * scale.y}, worldToScreen));
         }
-        BattleSceneRenderCommon::renderRefractedBattleScene(rings, ctx.airTearingMesh, frameMemory);
+        BattleSceneRenderCommon::renderRefractedBattleScene(scene, rings, ctx.airTearingMesh, frameMemory);
     }
 
     const Pointf uiScale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};

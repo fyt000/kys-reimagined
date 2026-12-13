@@ -903,6 +903,8 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
 
         const auto plan53 = resolveSubMapBiomeKit(53, earth, bldg, deco);
         REQUIRE(plan53.has_value());
+        CHECK(plan53->at(1, 2).ground == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + 9 });
+        CHECK(plan53->extendedGround(-1, 2) == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + 11 });
         CHECK(plan53->at(20, 20).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + (20 % 4) + (20 % 4) * 4 });
         CHECK(plan53->at(20, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundWoodPlankBase + (20 % 4) + (25 % 4) * 4 });
         CHECK(plan53->at(20, 15).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 2 });

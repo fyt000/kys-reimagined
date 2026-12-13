@@ -348,8 +348,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     const int w = ctx.renderCenterX * 2;
     const int h = ctx.renderCenterY * 2;
 
-    // Render directly into the scene target at 1:1 world offset, avoiding the 4608x2304 intermediate target.
-    engine->setRenderTarget("scene");
+    auto* scene = ctx.closeUpActive ? engine->closeUpTarget() : engine->getTexture("scene");
+    engine->setRenderTarget(scene);
     engine->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h, BLENDMODE_NONE);
 
     const Point cameraCell = ctx.battleMap.pos90To45(ctx.cameraPos.x, ctx.cameraPos.y);
@@ -954,7 +954,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         const auto center = overlay.worldToUi(wave.position.x, BattleSceneRenderCommon::renderGroundY(wave.position));
         rings.push_back(BattleAirTearing::project(wave, {center.x, center.y}, sizeScale));
     }
-    BattleSceneRenderCommon::renderRefractedBattleScene(rings, ctx.airTearingMesh, frameMemory, zoomSource);
+    BattleSceneRenderCommon::renderRefractedBattleScene(scene, rings, ctx.airTearingMesh, frameMemory, zoomSource);
 
     const auto projectUiPoint = [&](Pointf position) -> Pointf
     {

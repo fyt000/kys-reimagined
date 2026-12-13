@@ -598,7 +598,7 @@ void SubScene::drawBackground()
     Engine::getInstance()->renderTextureToMain("scene");
     Weather::getInstance()->draw();
 
-    if (hub && isInputOwner())
+    if (hub && isInputOwner() && !walkingToEvent())
     {
         using namespace KysChess::ChessUiStyle;
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();
@@ -658,6 +658,7 @@ void SubScene::updateHoverCursor(UiPoint uiPosition)
 
 Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
 {
+    if (walkingToEvent()) return PointerResult::Handled;
     if (event.phase == PointerPhase::Motion)
     {
         if (event.insidePresent && (!last_motion_pointer_ || *last_motion_pointer_ != event.uiPosition))
@@ -750,6 +751,7 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
 
 UiTask<void> SubScene::openQuickChessMenu(UiFlow& ui)
 {
+    if (walkingToEvent()) co_return;
     // Preparation is an overlay layer; preserve character, camera, and scene animations when reopening.
     way_que_.clear();
     walk_target_.reset();
@@ -1005,11 +1007,13 @@ void SubScene::reDrawEarthTexture()
 
 UiTask<void> SubScene::interact(UiFlow ui)
 {
+    if (walkingToEvent()) co_return;
     co_await checkEvent(ui, man_x_, man_y_, towards_);
 }
 
 UiTask<void> SubScene::openSystemMenu(UiFlow ui)
 {
+    if (walkingToEvent()) co_return;
     if (KysChess::isChessHubSubMap(submap_id_))
         co_await openQuickChessMenu(ui);
     else
@@ -1033,7 +1037,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
     if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
     {
         view.pre_pressed_ticks_ = engine->getTicks();
-        const auto pressed = view.readMovementKey();
+        const auto pressed = view.walkingToEvent() ? 0 : view.readMovementKey();
 
         if (pressed)
         {

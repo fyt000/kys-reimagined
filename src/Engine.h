@@ -318,6 +318,7 @@ public:
     SpriteAtlas& spriteAtlas() { return sprite_atlas_; }
 
     bool beginWorldFrame();
+    Texture* closeUpTarget();
     void createAssistTexture(const std::string& name, int w, int h);
     Texture* cloneTexture(Texture* source) const;
     void setPresentPosition();
@@ -631,6 +632,7 @@ private:
     static void updateYUVTexture(Texture* t, uint8_t* data0, int size0, uint8_t* data1, int size1, uint8_t* data2, int size2);
     Texture* createTexture(int w, int h);
     Texture* createRenderedTexture(int w, int h) const;
+    Texture* createWorldTarget(int w, int h);
     static void updateTexture(Texture* t, uint8_t* buffer, int pitch);
     static int lockTexture(Texture* t, Rect* r, void** pixel, int* pitch);
     static void unlockTexture(Texture* t);
