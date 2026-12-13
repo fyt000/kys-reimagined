@@ -1,8 +1,12 @@
 # KYS Reimagined
 
-這是保留 kys-cpp 歷史的獨立專案，目前以自走棋為主要玩法。程式碼、繁體中文 YAML 與自製美術素材由 Git 管理。音樂、字型與舊版資源由私有 GitHub Releases 提供。
+KYS Reimagined 從《金庸群俠傳》復刻版 [scarsty/kys-cpp](https://github.com/scarsty/kys-cpp) 分支而來，現為獨立開發的武俠自走棋。玩家挑選俠客、搭配武功、戰前佈陣，再由俠客自動交戰。
+
+遊戲以 C++ 與 SDL 開發，透過繁體中文 YAML 設定角色、武功與戰鬥效果。
 
 ## 開始開發
+
+程式碼、YAML 與自製美術素材由 Git 管理。音樂、字型與舊版資源由私有 GitHub Releases 提供。
 
 在目前的工作目錄根目錄執行下列命令。已由 T3 自動完成初始化時，可直接建置。
 
@@ -19,13 +23,11 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 
 ## 上游專案說明
 
+本分支保留上游的主地圖、子場景與即時戰鬥場景，已移除舊版 RPG 事件指令、Lua 腳本及影片播放功能。
+
 金庸群侠传复刻版，为区别于其他语言的复刻版，添加后缀cpp。
 
 <img src='https://raw.githubusercontent.com/scarsty/kys-cpp/master/pic/title.jpg' />
-
-目前以 KYS 自走棋為主要玩法，使用原生 C++ 棋局流程與 YAML 戰鬥效果設定。保留主地圖、子場景與即時戰鬥場景；舊版 RPG 事件指令、Lua 腳本及影片播放已移除。
-
-github：https://github.com/scarsty/kys-cpp
 
 码云（不定期同步）：https://gitee.com/scarsty/kys-cpp
 
