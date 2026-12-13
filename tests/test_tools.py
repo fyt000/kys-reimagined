@@ -1,12 +1,14 @@
 """Exercise the public developer commands without project data or authoring inputs."""
 
 import csv
+import hashlib
 import io
 import json
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -101,3 +103,39 @@ class ToolTests(unittest.TestCase):
         for name in ("save/setting.json", "save/1.json", "config/release.ini", "resource/local.txt"):
             self.assertEqual((stage / name).read_text(), "keep")
         self.assertTrue((stage / "cc/sample.txt").is_file())
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_bootstrap_selects_music_and_retires_unmodified_copies(self):
+        script = self.folder / "bootstrap.ps1"
+        shutil.copyfile(ROOT / "bootstrap.ps1", script)
+        self.write("tools/ChessMusic.ps1", (ROOT / "tools/ChessMusic.ps1").read_text())
+        self.write("assets/cc/sample.txt", "cc")
+        self.write("assets/resource/kit.zip", "art")
+        self.write("config/chess_sample.yaml", "{}")
+        self.write("src/ChessMusic.inc", "16, 20, 24")
+        self.write("src/BattleMusic.inc", "17, 55")
+        archive = self.write("cache/test/audio.zip", "")
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for track in (16, 17, 20, 24, 28, 55):
+                bundle.writestr(f"music/{track}.mid", str(track))
+            bundle.writestr("music/mid.sf2", "bank")
+        self.write("assets/external-runtime-assets.json", json.dumps({
+            "repository": "test/fixture", "releaseTag": "test",
+            "packages": [{"id": "audio", "profiles": ["full"], "file": archive.name,
+                          "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}],
+        }))
+        command = ["pwsh", "-NoProfile", "-File", str(script), "-Offline",
+                   "-CacheDir", str(self.folder / "cache")]
+        subprocess.run(command, check=True, capture_output=True)
+        self.write("work/game-dev/music/55.mid", "custom")
+        self.write("src/ChessMusic.inc", "16, 20")
+        self.write("src/BattleMusic.inc", "17")
+        subprocess.run(command, check=True, capture_output=True)
+        stage = self.folder / "build/content/game/music"
+        self.assertEqual({p.name for p in stage.iterdir()}, {"16.mid", "17.mid", "20.mid", "mid.sf2"})
+        self.assertFalse((self.folder / "work/game-dev/music/24.mid").exists())
+        self.assertEqual((self.folder / "work/game-dev/music/55.mid").read_text(), "custom")
+        self.write("src/BattleMusic.inc", "17, 99")
+        result = subprocess.run(command, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"99.mid", result.stderr)

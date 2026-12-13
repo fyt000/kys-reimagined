@@ -195,6 +195,10 @@ $stagedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordi
 # 1. Extract verified external runtime packages first (so tracked custom assets in assets/ always take precedence)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $verifiedSummary = @()
+if (($selectedPackages | ForEach-Object { $_.id }) -contains 'audio') {
+    . (Join-Path $RepoRoot 'tools/ChessMusic.ps1')
+    $musicFiles = @(Get-ChessMusicFiles)
+}
 foreach ($pkg in $selectedPackages) {
     $zipPath = Ensure-VerifiedExternalPackage -Manifest $manifest -Package $pkg -CacheRoot $CacheDir -LocalDir $LocalArchiveDir -IsOffline $Offline.IsPresent
     $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
@@ -206,11 +210,17 @@ foreach ($pkg in $selectedPackages) {
             if ($relative -in 'resource/war.sta', 'resource/warfld.idx', 'resource/warfld.grp') { continue }
             # Standalone archives carry notices. Releases bundle them in LICENSES.txt.
             if ($relative -like 'licenses/*.txt') { continue }
+            if ($pkg.id -eq 'audio' -and $relative -like 'music/*.mid' -and $relative -notin $musicFiles) { continue }
             $destPath = Get-StagingPath $relative
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
         }
     } finally {
         $archive.Dispose()
+    }
+    if ($pkg.id -eq 'audio') {
+        foreach ($track in $musicFiles) {
+            if (!$stagedFiles.Contains($track)) { throw "Missing chess music in audio archive: $track" }
+        }
     }
     $verifiedSummary += @{ id = $pkg.id; file = $pkg.file; sha256 = $pkg.sha256 }
 }
@@ -244,6 +254,13 @@ if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
             foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
                 $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
                 if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|changelog\.md)$') {
+                    if ($shouldSyncGameDev -and $Profile -eq 'full' -and $rel -match '^music/[0-9]+\.mid$') {
+                        $local = Join-Path $RepoRoot "work/game-dev/$rel"
+                        if ((Test-Path -LiteralPath $local -PathType Leaf) -and
+                            (Get-FileHash -LiteralPath $local).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                            Remove-Item -LiteralPath $local
+                        }
+                    }
                     Remove-Item -LiteralPath $file.FullName
                 }
             }

@@ -276,6 +276,18 @@ function Copy-ReleaseGameAssets
     {
         Remove-Item -LiteralPath $wasmFontDir -Recurse
     }
+    # Cached pre-playlist stages may still contain the complete legacy collection.
+    . (Join-Path $PSScriptRoot 'ChessMusic.ps1')
+    $musicFiles = @(Get-ChessMusicFiles)
+    $musicDir = Join-Path $DestinationGameDir 'music'
+    if (Test-Path -LiteralPath $musicDir) {
+        foreach ($file in Get-ChildItem -LiteralPath $musicDir -File -Filter '*.mid') {
+            if ("music/$($file.Name)" -notin $musicFiles) { Remove-Item -LiteralPath $file.FullName }
+        }
+        foreach ($track in $musicFiles) {
+            Ensure-PathExists -Path (Join-Path $DestinationGameDir $track) -Message "Missing chess music: $track"
+        }
+    }
     $wasmSoundFont = Join-Path $DestinationGameDir 'music\mid.sf3'
     if (Test-Path -LiteralPath $wasmSoundFont)
     {

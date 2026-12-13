@@ -98,6 +98,8 @@ Windows and web packages include `LICENSES.txt` beside the HTML guide. Android p
 
 ### Rebuilding audio and fonts
 
+Bootstrap and release packaging select MIDI files from the [preparation](../src/ChessMusic.inc) and [battle](../src/BattleMusic.inc) playlists. Keep title and map music IDs in these lists. The source audio archive retains the original collection, including identical copies 24/20 and 55/17. Only 20 and 17 are staged. Refresh bootstrap after playlist changes.
+
 Use the locked test environment. Download [CascadiaCode-2407.24.zip](https://github.com/microsoft/cascadia-code/releases/tag/v2407.24) and extract `usr/share/sounds/sf2/FluidR3_GM.sf2` from [Debian fluid-soundfont-gm 3.1-5.3](https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb) (deb SHA-256 `6f531493ac4e4d9772fd96b2488ea1790af81c196135fbdd25997da0781fc60e`). [pack-runtime](../tools/art/pack_runtime.py) checks the source archive, bank and both v1 inputs by SHA-256. Use a new output directory.
 
 ```powershell
@@ -127,4 +129,4 @@ Based on installed vcpkg SPDX metadata, the Windows release DLLs, Android arm64 
 | Cocos2d-x particle port, vendored SDL_mixer header, Hanz2Piny | MIT, Zlib, unknown respectively | All source | Cocos notice included. Review header drift and Hanz2Piny origin |
 | Cascadia Mono, LXGW ZhenKai, FluidR3 GM, OpenCC tables | OFL-1.1, OFL-1.1, MIT, Apache-2.0 | All assets | Notices included. [FluidR3 provenance](../licenses/FluidR3-MIT.txt) covers contributor recordings and public-domain material collectively. LXGW and OpenCC upstream revisions need confirmation |
 
-Before distribution review [upstream restrictions](../licenses/Upstream.txt), including the profit restriction. For [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) components retain corresponding source, patches, build scripts and notices, and establish a replacement or relinking path for each platform, including object files where needed. Review toolchain runtimes and Android Java dependencies separately. MIDI rights remain unresolved, including copyright records in `28.mid`, `60.mid`, `62.mid` and `79.mid`. Legacy artwork, maps, sound effects and characters also need clearance.
+Before distribution review [upstream restrictions](../licenses/Upstream.txt), including the profit restriction. For [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) components retain corresponding source, patches, build scripts and notices, and establish a replacement or relinking path for each platform, including object files where needed. Review toolchain runtimes and Android Java dependencies separately. MIDI rights remain unresolved, including copyright records in `60.mid`, `62.mid` and `79.mid` and the archived-only `28.mid`. Legacy artwork, maps, sound effects and characters also need clearance.

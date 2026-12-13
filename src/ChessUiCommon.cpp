@@ -21,8 +21,12 @@ namespace KysChess
 namespace
 {
 
-constexpr std::array<int, 20> kChessMusicIds = {0, 1, 2, 8, 9, 13, 14, 16, 18, 19, 20, 21, 23, 24, 25, 31, 59, 60, 61, 62};
-constexpr std::array<int, 17> kBattleMusicIds = {3, 4, 5, 6, 7, 10, 17, 48, 53, 55, 70, 75, 79, 80, 84, 88, 90};
+constexpr std::array kChessMusicIds = {
+#include "ChessMusic.inc"
+};
+constexpr std::array kBattleMusicIds = {
+#include "BattleMusic.inc"
+};
 
 template <size_t N>
 int pickRandomMusic(const std::array<int, N>& musicIds)
