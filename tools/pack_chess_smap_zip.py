@@ -19,7 +19,10 @@ import struct
 import sys
 import tempfile
 
-from chess_yaml_data import load_submaps
+try:
+    from chess_yaml_data import load_submaps
+except ImportError:
+    from tools.chess_yaml_data import load_submaps
 import zipfile
 from pathlib import Path
 

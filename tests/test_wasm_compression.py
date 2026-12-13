@@ -39,7 +39,7 @@ foreach ($name in Get-WasmDeploymentArtifactNames) {
 }
 $manifestPath = Join-Path $dist (Get-WasmManifestFileName)
 $fixtureBytes = [System.Text.Encoding]::UTF8.GetByteCount('fixture kyschess.html')
-$manifestDirs = @('/game', '/game/font', '/game/font/wasm', '/game/music', '/game/resource', '/game/save')
+$manifestDirs = @('/game', '/game/config', '/game/font', '/game/font/wasm', '/game/music', '/game/resource', '/game/save')
 $manifestFiles = @(Get-WasmRequiredManifestGameAssetNames | ForEach-Object { "/game/$_" })
 $manifestSizes = @(1..$manifestFiles.Count | ForEach-Object { $fixtureBytes })
 $validManifest = "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n"
@@ -65,7 +65,7 @@ Check-Package $false
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game/resource`", `"/game`", `"/game/font`", `"/game/font/wasm`", `"/game/music`", `"/game/save`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game/resource`", `"/game`", `"/game/config`", `"/game/font`", `"/game/font/wasm`", `"/game/music`", `"/game/save`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
@@ -208,7 +208,7 @@ foreach ($name in Get-WasmDeploymentArtifactNames) {
 }
 $manifestPath = Join-Path $dist (Get-WasmManifestFileName)
 $fixtureBytes = [System.Text.Encoding]::UTF8.GetByteCount('fixture kyschess.html')
-$manifestDirs = @('/game', '/game/font', '/game/font/wasm', '/game/music', '/game/resource', '/game/save')
+$manifestDirs = @('/game', '/game/config', '/game/font', '/game/font/wasm', '/game/music', '/game/resource', '/game/save')
 $manifestFiles = @(Get-WasmRequiredManifestGameAssetNames | ForEach-Object { "/game/$_" })
 $manifestSizes = @(1..$manifestFiles.Count | ForEach-Object { $fixtureBytes })
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")

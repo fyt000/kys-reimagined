@@ -15,7 +15,10 @@ from pathlib import Path
 from struct import iter_unpack
 import zipfile
 
-from chess_yaml_data import load_magics
+try:
+    from chess_yaml_data import load_magics
+except ImportError:
+    from tools.chess_yaml_data import load_magics
 
 from PIL import Image, ImageChops, ImageDraw
 import yaml
