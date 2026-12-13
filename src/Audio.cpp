@@ -1,7 +1,6 @@
 #include "Audio.h"
 #include "Engine.h"
 #include "GameUtil.h"
-#include "FileUtil.h"
 
 #include <fluidsynth.h>
 
@@ -79,11 +78,6 @@ void Audio::playMusic(int num)
     {
         auto path = std::format("{}music/{}.mid", GameUtil::PATH(), num);
         music_[num] = loadMusic(path);
-        if (music_[num] == 0)
-        {
-            path = std::format("{}music/{}.mp3", GameUtil::PATH(), num);
-            music_[num] = loadMusic(path);
-        }
     }
     if (music_[num] == 0)
     {
@@ -168,11 +162,7 @@ void Audio::playVoice(int voice_id, int volume)
     stopWav();
     if (voice_.find(voice_id) == voice_.end())
     {
-        auto filename = std::format("{}voice/{}.mp3", GameUtil::PATH(), voice_id);
-        if (!FileUtil::fileExist(filename))
-        {
-            filename = std::format("{}voice/{}.wav", GameUtil::PATH(), voice_id);
-        }
+        const auto filename = std::format("{}voice/{}.wav", GameUtil::PATH(), voice_id);
         voice_[voice_id] = loadWav(filename);
     }
     playWav(voice_[voice_id], volume, 0);
@@ -291,33 +281,19 @@ AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
     if (auto found = cache.find(id); found != cache.end() && found->second) return Ready;
 
     const auto& root = GameUtil::PATH();
-    AssetReadiness midi = Absent;
-    if (kind == BattleAudio::Music)
-    {
-        const auto path = std::format("{}music/{}.mid", root, id);
-        midi = GameUtil::prepareAssetFile(path, retry);
-        if (midi == Loading || midi == Failed) return midi;
-        if (midi == Ready)
-        {
-#ifdef __EMSCRIPTEN__
-            const auto soundfont = GameUtil::prepareAssetFile(root + "music/mid.sf3", retry);
-            if (soundfont == Loading || soundfont == Failed) return soundfont;
-#endif
-            if (auto audio = loadMusic(path))
-            {
-                cache[id] = audio;
-                return Ready;
-            }
-        }
-    }
-    const auto path = kind == BattleAudio::Music ? std::format("{}music/{}.mp3", root, id)
+    const bool music = kind == BattleAudio::Music;
+    const auto path = music ? std::format("{}music/{}.mid", root, id)
         : std::format("{}sound/{}{:02}.wav", root, kind == BattleAudio::Attack ? "atk" : "e", id);
     const auto status = GameUtil::prepareAssetFile(path, retry);
-    if (status == Loading || status == Failed) return status;
-    if (status == Absent && midi == Ready) return Failed;
-    if (status == Absent) return Absent;
-
-    auto audio = kind == BattleAudio::Music ? loadMusic(path) : loadWav(path);
+    if (status != Ready) return status;
+#ifdef __EMSCRIPTEN__
+    if (music)
+    {
+        const auto soundfont = GameUtil::prepareAssetFile(root + "music/mid.sf3", retry);
+        if (soundfont == Loading || soundfont == Failed) return soundfont;
+    }
+#endif
+    auto audio = music ? loadMusic(path) : loadWav(path);
     if (!audio) return Failed;
     cache[id] = audio;
     return Ready;

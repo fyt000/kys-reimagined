@@ -30,6 +30,11 @@
       ]
     },
     {
+      "name": "libsndfile",
+      "default-features": false,
+      "features": ["external-libs"]
+    },
+    {
       "name": "fluidsynth",
       "default-features": false,
       "features": [

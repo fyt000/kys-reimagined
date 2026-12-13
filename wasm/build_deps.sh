@@ -2,14 +2,8 @@
 # Build WASM dependencies for kys-cpp (LEGACY - prefer vcpkg approach below)
 #
 # PREFERRED: Install all deps via vcpkg with wasm32-emscripten triplet:
-#   cd $VCPKG_ROOT
-#   vcpkg install --overlay-triplets=<project>/wasm/triplets \
-#                 --overlay-ports=<project>/wasm/ports \
-#     unordered-dense:wasm32-emscripten \
-#     yaml-cpp:wasm32-emscripten \
-#     libzip[bzip2]:wasm32-emscripten \
-#     sdl3-image[png,webp]:wasm32-emscripten sdl3-ttf[svg]:wasm32-emscripten \
-#     sdl3-mixer[fluidsynth]:wasm32-emscripten fluidsynth[sndfile]:wasm32-emscripten
+#   vcpkg install --x-manifest-root=<project>/wasm --triplet=wasm32-emscripten \
+#       --overlay-triplets=<project>/wasm/triplets
 #
 # FALLBACK: This script builds from source. Requires emsdk activated.
 # Usage: ./build_deps.sh [install_prefix]
@@ -257,9 +251,7 @@ if [ ! -f "${INSTALL_DIR}/lib/libSDL3_mixer.a" ]; then
         -DSDLMIXER_SAMPLES=OFF \
         -DSDLMIXER_TESTS=OFF \
         -DSDLMIXER_WAVE=ON \
-        -DSDLMIXER_MP3=ON \
-        -DSDLMIXER_MP3_DRMP3=ON \
-        -DSDLMIXER_MP3_MPG123=OFF \
+        -DSDLMIXER_MP3=OFF \
         -DSDLMIXER_MIDI=ON \
         -DSDLMIXER_MIDI_TIMIDITY=OFF \
         -DSDLMIXER_MIDI_FLUIDSYNTH=ON \

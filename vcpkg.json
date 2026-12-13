@@ -19,8 +19,7 @@
     {
       "name": "sdl3-mixer",
       "features": [
-        "fluidsynth",
-        "mpg123"
+        "fluidsynth"
       ]
     },
     "sdl3-ttf",
