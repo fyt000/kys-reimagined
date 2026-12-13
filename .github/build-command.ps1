@@ -6,16 +6,27 @@ Usage:
   or from PowerShell: .\.github\build-command.ps1 -Configuration Release -Platform x64
   defaults to building kys, kys_tests, and kys_chess_cli; pass -Target kys to build only one target
   pass -Target kys -Profile to enable the MSVC profiler linker option for the game
+  pass -CMakeDebugGame to run the VS Code F5 build
 #>
 
+[CmdletBinding(DefaultParameterSetName = 'Solution')]
 param(
+    [Parameter(ParameterSetName = 'Solution')]
     [string]$Solution = (Join-Path (Split-Path -Parent $PSScriptRoot) 'kys.sln'),
+    [Parameter(ParameterSetName = 'Solution')]
     [string]$Configuration = 'Debug',
+    [Parameter(ParameterSetName = 'Solution')]
     [string]$Platform = 'x64',
+    [Parameter(ParameterSetName = 'Solution')]
     [string[]]$Target = @('kys', 'kys_tests', 'kys_chess_cli'),
+    [Parameter(ParameterSetName = 'Solution')]
     [string]$Verbosity = 'minimal',
+    [Parameter(ParameterSetName = 'Solution')]
     [switch]$NoLogo,
-    [switch]$Profile
+    [Parameter(ParameterSetName = 'Solution')]
+    [switch]$Profile,
+    [Parameter(ParameterSetName = 'CMake', Mandatory)]
+    [switch]$CMakeDebugGame
 )
 
 # VS Code can pass both PATH and Path. MSBuild's CL task rejects duplicate
@@ -23,6 +34,24 @@ param(
 $searchPath = $env:Path
 Remove-Item Env:Path
 $env:Path = $searchPath
+
+if ($CMakeDebugGame) {
+    $ErrorActionPreference = 'Stop'
+    Push-Location (Split-Path -Parent $PSScriptRoot)
+    try {
+        # F5 must also work before CMake Tools has selected a preset.
+        $preset = 'windows-msvc-x64-debug'
+        $stamp = Get-Item "build/$preset/src/CMakeFiles/generate.stamp" -ErrorAction SilentlyContinue
+        if (-not $stamp -or (Get-Item CMakePresets.json).LastWriteTimeUtc -gt $stamp.LastWriteTimeUtc) {
+            cmake --preset $preset
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
+        cmake --build --preset "$preset-kys"
+        exit $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+}
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 

@@ -8,22 +8,31 @@ KYS Reimagined 從《金庸群俠傳》復刻版 [scarsty/kys-cpp](https://githu
 
 程式碼、YAML 與自製美術素材由 Git 管理。音樂、字型與舊版資源由 GitHub Releases 提供。
 
-在目前的工作目錄根目錄執行下列命令。已由 T3 自動完成初始化時，可直接建置。
+在專案根目錄初始化遊戲資源。已由 T3 完成 `full` 初始化時可跳過這一步。
 
 ```powershell
 pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
-.\.github\build-command.ps1
-.\x64\Debug\kys_tests.exe
 ```
 
 ### 在 Windows 用 VS Code 按 F5 啟動
 
-1. 依照[開發環境設定](assets/README.md#fresh-checkout-or-worktree)安裝 PowerShell 7、Visual Studio C++ 工具組（v145）、Windows SDK 並啟用 vcpkg 的 MSBuild 整合。
-2. 首次執行上方的 `full` 初始化命令，需要有權下載資源的 GitHub 帳號或本機資源封存檔。修改美術資源後請重新執行。
-3. 在 VS Code 選擇「從檔案開啟工作區」，開啟 [kys-reimagined.code-workspace](kys-reimagined.code-workspace)。安裝 Microsoft C/C++ 擴充套件。偵錯功能需要工作區信任。
-4. 按 F5。工作區的 `KYS Debug (x64)` 會用 MSBuild 建置缺少或有變動的檔案，再啟動 `x64/Debug/kys.exe`，從 `work/game-dev` 載入資源。無須選擇 CMake 目標或先建置測試。
+1. 依照[開發環境設定](assets/README.md#fresh-checkout-or-worktree)安裝相依工具。確認 `cmake` 版本為 4.2 以上，環境變數 `VCPKG_ROOT` 指向 vcpkg 安裝目錄。
+2. 用 VS Code 開啟 [kys-reimagined.code-workspace](kys-reimagined.code-workspace)，安裝建議的 Microsoft C/C++ 和 CMake Tools 擴充套件。偵錯功能需要工作區信任。
+3. 按 **F5**。工作區會自動以 CMake 建置 Debug x64 遊戲，啟動 `build/windows-msvc-x64-debug/src/Debug/kys.exe`，並從 `work/game-dev` 載入資源。之後只會重新編譯有變動的檔案。按 **Ctrl+Shift+B** 可單獨建置遊戲。
 
-若使用 CMake Tools，請選擇建置預設集 `windows-msvc-x64-debug-kys`（目標 `kys`）來單獨建置遊戲。完整的 `windows-msvc-x64-debug` 預設集也會建置 `kys_tests`。CMake 的遊戲執行檔位於 `build/windows-msvc-x64-debug/src/Debug/kys.exe`，與上述 F5 設定使用的執行檔分開。
+若 CMake Tools 詢問設定預設集，選擇 `windows-msvc-x64-debug` 供 IntelliSense 和測試總管使用。F5 固定使用 `windows-msvc-x64-debug-kys`，無須另選目標。修改 YAML 後按 F5 即可同步設定，更新美術資源後請重新執行 `full` 初始化。
+
+### 建置與測試
+
+在命令列執行完整的 CMake 建置與測試，或在建置後從 VS Code 測試總管執行個別測試。
+
+```powershell
+cmake --preset windows-msvc-x64-debug
+cmake --build --preset windows-msvc-x64-debug
+ctest --preset windows-msvc-x64-debug
+```
+
+原有的 Visual Studio 方案仍可透過 `.\.github\build-command.ps1` 建置，測試執行檔為 `.\x64\Debug\kys_tests.exe`。
 
 ### 相關文件
 

@@ -7,7 +7,7 @@
 using namespace KysChess;
 using namespace KysChess::Test;
 
-TEST_CASE("高速遠程攻擊 uses an explicit positive range", "[chess][effects][named][ranged]")
+TEST_CASE("High-speed ranged attack uses an explicit positive range", "[chess][effects][named][ranged]")
 {
     std::vector<GameplayEffect> effects;
     std::vector<EffectRule> rules;

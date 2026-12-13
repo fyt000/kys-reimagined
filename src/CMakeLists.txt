@@ -218,11 +218,17 @@ endif()
 
 if(TARGET kys)
     file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
-    add_custom_command(TARGET kys POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${KYS_ROOT}/build/content/game/config"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${KYS_ROOT}/build/content/game/config"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${KYS_ROOT}/build/content/game/config/changelog.md"
-    )
+    # A YAML-only edit must reach the game even when the linker has no work.
+    add_custom_target(kys_game_config)
+    foreach(config_dir IN ITEMS "${KYS_ROOT}/build/content/game/config" "${KYS_ROOT}/work/game-dev/config")
+        add_custom_command(TARGET kys_game_config POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${config_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${config_dir}/changelog.md"
+            VERBATIM
+        )
+    endforeach()
+    add_dependencies(kys kys_game_config)
 endif()
 
 if(BUILD_TESTING)
@@ -281,6 +287,8 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/ChessSystemSettingsMenuUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessJsonCodecUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessJsonProtocolUnitTests.cpp"
+    "${KYS_ROOT}/tests/ChessPreparationUnitTests.cpp"
+    "${KYS_ROOT}/tests/ChessSelectionLayoutUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessMenuFormattingUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessCliControllerUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessReplayVerifierUnitTests.cpp"

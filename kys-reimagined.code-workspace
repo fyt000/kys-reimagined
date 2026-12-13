@@ -3,10 +3,13 @@
         { "name": "KYS", "path": "." }
     ],
     "settings": {
-        "cmake.configureOnOpen": false
+        "cmake.configureOnOpen": true,
+        "cmake.useCMakePresets": "always",
+        "cmake.ctest.testExplorerIntegrationEnabled": true,
+        "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools"
     },
     "extensions": {
-        "recommendations": ["ms-vscode.cpptools"]
+        "recommendations": ["ms-vscode.cpptools", "ms-vscode.cmake-tools"]
     },
     "tasks": {
         "version": "2.0.0",
@@ -17,8 +20,9 @@
                 "command": "pwsh",
                 "args": [
                     "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", ".github/build-command.ps1", "-Target", "kys"
+                    "-File", ".github/build-command.ps1", "-CMakeDebugGame"
                 ],
+                "group": { "kind": "build", "isDefault": true },
                 "options": { "cwd": "${workspaceFolder:KYS}" },
                 "presentation": { "reveal": "silent", "revealProblems": "onProblem" },
                 "problemMatcher": "$msCompile"
@@ -33,7 +37,7 @@
                 "type": "cppvsdbg",
                 "request": "launch",
                 "preLaunchTask": "KYS: Build Debug x64",
-                "program": "${workspaceFolder:KYS}/x64/Debug/kys.exe",
+                "program": "${workspaceFolder:KYS}/build/windows-msvc-x64-debug/src/Debug/kys.exe",
                 "cwd": "${workspaceFolder:KYS}/work/game-dev",
                 "args": ["."]
             }
