@@ -4,8 +4,8 @@
       <KysRuntimeBinDir>$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\</KysRuntimeBinDir>
     </PropertyGroup>
     <ItemGroup>
-      <KysRuntimeLibrary Include="$(KysRuntimeBinDir)boost_cobalt*.dll;$(KysRuntimeBinDir)SDL3*.dll" Condition="'$(TargetName)' == 'kys'" />
-      <KysRuntimeLibrary Include="$(KysRuntimeBinDir)*.dll" Condition="'$(TargetName)' == 'kys_tests'" />
+      <!-- SDL's image, font and audio libraries also need their transitive DLLs. -->
+      <KysRuntimeLibrary Include="$(KysRuntimeBinDir)*.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(KysRuntimeLibrary)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>

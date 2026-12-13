@@ -1,0 +1,38 @@
+{
+    "folders": [
+        { "name": "KYS", "path": "." }
+    ],
+    "extensions": {
+        "recommendations": ["ms-vscode.cpptools"]
+    },
+    "tasks": {
+        "version": "2.0.0",
+        "tasks": [
+            {
+                "label": "KYS: Build Debug x64",
+                "type": "process",
+                "command": "pwsh",
+                "args": [
+                    "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", ".github/build-command.ps1", "-Target", "kys"
+                ],
+                "options": { "cwd": "${workspaceFolder:KYS}" },
+                "problemMatcher": "$msCompile"
+            }
+        ]
+    },
+    "launch": {
+        "version": "0.2.0",
+        "configurations": [
+            {
+                "name": "KYS Debug (x64)",
+                "type": "cppvsdbg",
+                "request": "launch",
+                "preLaunchTask": "KYS: Build Debug x64",
+                "program": "${workspaceFolder:KYS}/x64/Debug/kys.exe",
+                "cwd": "${workspaceFolder:KYS}/work/game-dev",
+                "args": ["."]
+            }
+        ]
+    }
+}

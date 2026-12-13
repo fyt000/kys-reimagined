@@ -25,7 +25,10 @@ bassmidi24-linux
 /game/
 hades
 kys-c++
-.vscode
+# Keep personal VS Code settings local and share the project's F5 workspace.
+.vscode/
+*.code-workspace
+!/kys-reimagined.code-workspace
 /.venv/
 /release_package/
 schemas/chess_effects/

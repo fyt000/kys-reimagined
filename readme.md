@@ -16,6 +16,15 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 .\x64\Debug\kys_tests.exe
 ```
 
+### 在 Windows 用 VS Code 按 F5 啟動
+
+1. 依照[開發環境設定](assets/README.md#fresh-checkout-or-worktree)安裝 PowerShell 7、Visual Studio C++ 工具組（v145）、Windows SDK 並啟用 vcpkg 的 MSBuild 整合。
+2. 首次執行上方的 `full` 初始化命令，需要有權下載私有資源的 GitHub 帳號或本機資源封存檔。修改美術資源後請重新執行。
+3. 在 VS Code 選擇「從檔案開啟工作區」，開啟 [kys-reimagined.code-workspace](kys-reimagined.code-workspace)。安裝 Microsoft C/C++ 擴充套件。偵錯功能需要工作區信任。
+4. 選擇 `KYS Debug (x64)` 並按 F5。VS Code 會自動建置遊戲，從目前工作區的 `work/game-dev` 載入資源，無須先建置測試。
+
+### 相關文件
+
 - [資源、相依套件與工作目錄設定](assets/README.md)說明首次下載、離線快取、命令列模式與可選的無損原稿。
 - [開發工具指南](tools/README.md)涵蓋 Python 環境、資料檢查、圖像封裝及效能分析。執行 `python -m tools --help` 即可列出指令。
 - [協作指引](AGENTS.md)說明如何讓多個代理程式各自在獨立的 Git worktree 開發。

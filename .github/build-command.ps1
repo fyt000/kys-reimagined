@@ -18,7 +18,7 @@ param(
     [switch]$Profile
 )
 
-$vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 
 Write-Host "[build-command.ps1] Solution: $Solution"
 Write-Host "[build-command.ps1] Configuration: $Configuration | Platform: $Platform | Target(s): $($Target -join ', ')"
@@ -27,7 +27,7 @@ $msbuild = $null
 if (Test-Path $vswhere) {
     Write-Host "Locating MSBuild via vswhere..."
     try {
-        $instancesJson = & "$vswhere" -all -products * -requires Microsoft.Component.MSBuild -format json
+        $instancesJson = & "$vswhere" -products * -requires Microsoft.Component.MSBuild Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json
         $instances = $instancesJson | ConvertFrom-Json
         $instance = $instances | Sort-Object { [version]$_.installationVersion } -Descending | Select-Object -First 1
         if ($instance) {
@@ -88,17 +88,20 @@ foreach ($targetName in $Target) {
 }
 
 if ($exitCode -eq 0 -and $Target -contains 'kys_tests') {
-    $python = Get-Command python -ErrorAction SilentlyContinue
+    $repositoryRoot = Split-Path -Parent $PSScriptRoot
+    $python = Join-Path $repositoryRoot '.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+        $python = (Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    }
     if (-not $python) {
         Write-Error "Python not found. Install Python and dependencies from requirements-test.txt."
         $exitCode = 3
     } else {
-        $repositoryRoot = Split-Path -Parent $PSScriptRoot
         Push-Location $repositoryRoot
         try {
             foreach ($pattern in 'test_chess_effect_schemas.py', 'test_biome_kit*.py') {
                 Write-Host "Running Python tests matching $pattern..."
-                & $python.Source -m unittest discover -s tests -p $pattern -v
+                & $python -m unittest discover -s tests -p $pattern -v
                 if ($LASTEXITCODE -ne 0) {
                     $exitCode = $LASTEXITCODE
                     Write-Error "Tests matching $pattern failed with code $exitCode. Install dependencies with: python -m pip install -r requirements-test.txt"
