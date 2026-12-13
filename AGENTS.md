@@ -7,6 +7,7 @@
 - Run tools from the current checkout root. Use its own `build/`, `work/`, `vcpkg_installed/`, binaries, saves and temporary files. Only share immutable archive and dependency caches. Use unique ports for simultaneous local servers.
 - For local MCP testing, use this worktree’s CLI with a distinct `--autosave-file` under `build/`. The installed MCP uses a shared active version and save. Deploy to it only when requested.
 - Check the diff before committing. Include only this task’s files. Keep unrelated work intact.
+- Keep `main` linear. Rebase onto the latest `origin/main` or cherry-pick commits as needed. Only push fast-forward updates to `main`. Never create merge commits.
 
 ## Developer tools
 
