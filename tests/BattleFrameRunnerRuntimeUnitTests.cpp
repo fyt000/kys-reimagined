@@ -1256,6 +1256,43 @@ TEST_CASE("BattleFrameRunner_ForceMoveBlockedResultChoosesPartialOrCancelledMove
         == Catch::Approx(TargetX + 18.0f));
 }
 
+TEST_CASE("Knockback interrupts a movement dash and uses the force move collision and friction rules",
+    "[battle][frame_runner][runtime][force_move]")
+{
+    auto state = forceMoveRuntimeState(18.0);
+    auto& target = state.units.require(1);
+    const auto origin = target.core.motion.position;
+    target.movement.physics.movementDashFrames = 5;
+    target.movement.physics.movementDashCooldown = 18;
+    target.core.motion.velocity = {0, 10, 0};
+    KysChess::ForceMoveAction action{
+        .direction = KysChess::ForceMoveDirection::AwayFromSource,
+        .distancePixels = 18,
+        .lockFrames = 1,
+        .collision = KysChess::ForceMoveCollision::StopBeforeOccupied,
+        .blocked = KysChess::ForceMoveBlockedResult::Shorten,
+    };
+    SECTION("the body in the way shortens the push")
+    {
+        queueForceMoveEffect(state, action);
+        runBattleFrame(state);
+        CHECK(target.core.motion.position.x == Catch::Approx(origin.x + 9.0f));
+    }
+    SECTION("a push through units travels the specified distance over three frames")
+    {
+        action.collision = KysChess::ForceMoveCollision::StopBeforeBlocked;
+        action.distancePixels = 36;
+        action.lockFrames = 3;
+        queueForceMoveEffect(state, action);
+        for (int frame = 0; frame < 3; ++frame)
+            runBattleFrame(state);
+        CHECK(target.core.motion.position.x == Catch::Approx(origin.x + 36.0f));
+    }
+    CHECK(target.core.motion.position.y == Catch::Approx(origin.y));
+    CHECK(target.movement.physics.movementDashFrames == 0);
+    CHECK(target.movement.physics.movementDashCooldown > 0);
+}
+
 TEST_CASE("BattleFrameRunner_ForceMoveLockFramesControlsMovementDuration",
     "[battle][frame_runner][runtime][force_move]")
 {
@@ -1609,6 +1646,7 @@ TEST_CASE("BattleRuntimeSession_RunFrame_RetreatThenApproachDoesNotFlipFacing", 
     physics.position = attacker.motion.position;
     physics.velocity = {};
     physics.movementDashCooldown = 18;
+    bool movementDash = false;
     SECTION("Post-attack retreat")
     {
         physics.postDashRetreatVelocity = { -4, 0, 0 };
@@ -1616,6 +1654,7 @@ TEST_CASE("BattleRuntimeSession_RunFrame_RetreatThenApproachDoesNotFlipFacing", 
     }
     SECTION("Movement retreat dash")
     {
+        movementDash = true;
         attacker.motion.velocity = { -4, 0, 0 };
         physics.movementDashFrames = 2;
     }
@@ -1628,7 +1667,15 @@ TEST_CASE("BattleRuntimeSession_RunFrame_RetreatThenApproachDoesNotFlipFacing", 
     CHECK(retreated.motion.velocity.x < 0.0f);
     CHECK(retreated.motion.facing.x == Catch::Approx(1.0f));
     CHECK(retreated.motion.facing.y == Catch::Approx(0.0f));
-    const float retreatX = retreated.motion.position.x;
+    float retreatX = retreated.motion.position.x;
+    if (movementDash)
+    {
+        session.runFrame();
+        const auto& landed = session.runtime().units.requireCore(0);
+        CHECK(landed.motion.position.x < retreatX);
+        CHECK(landed.motion.velocity.x == 0.0f);
+        retreatX = landed.motion.position.x;
+    }
 
     session.runFrame();
 

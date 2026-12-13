@@ -198,7 +198,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
             .color = color,
             .white = static_cast<std::uint8_t>(unit.feignedDeathFrames > 0 ? 255 : 0),
             .faceTowards = faceTowards,
-            .roleInfoAnchorZ = presentation.roleInfoAnchorZ,
+            .roleInfoAnchorZ = isPaper ? presentation.paperRoleInfoAnchorZ : presentation.classicRoleInfoAnchorZ,
             .castsShadow = unit.alive || unit.feignedDeathFrames > 0,
         });
     }

@@ -331,6 +331,8 @@ function Get-WasmDeploymentArtifactNames
     'kys/game/config/chess_magics.yaml'
     'kys/game/config/chess_items.yaml'
     'kys/game/config/chess_submaps.yaml'
+    'kys/game/config/chess_battle_maps.yaml'
+    'kys/game/config/chess_battlefields.yaml'
     Get-WasmRequiredGameAssetNames | ForEach-Object { "kys/game/$_" }
 }
 
@@ -345,6 +347,9 @@ function Get-WasmRequiredManifestGameAssetNames
 
 function Get-WasmExcludedGameAssetNames
 {
+    'resource/war.sta'
+    'resource/warfld.idx'
+    'resource/warfld.grp'
     'music/mid.sf2'
     'font/chinese.ttf'
     'font/english.ttf'

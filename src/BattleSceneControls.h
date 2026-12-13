@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_SCENE_CONTROLS_H
 
 #include "PointerInput.h"
+#include "Point.h"
 
 #include <array>
 #include <optional>
@@ -69,6 +70,40 @@ struct BattleInspectorLayout
 
 BattleInspectorLayout makeBattleInspectorLayout(std::span<const int> cardHeights, int page);
 void addBattleInspectorControls(BattleControlLayout& controls, const BattleInspectorLayout& inspector);
+
+struct BattleScenePieceHitTarget
+{
+    int unitId{};
+    UiFloatRect frame{};
+};
+
+int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> bodies, UiPoint point,
+    std::span<const BattleScenePieceHitTarget> bars = {});
+
+class BattleSceneUnitStore;
+
+// A fighter click temporarily overrides the camera mode. Pinning an inspector
+// to read a tooltip should not start following the fighter.
+class BattleViewFocus
+{
+public:
+    int unitId() const { return unitId_; }
+    bool pinned() const { return mode_ != Mode::Hover; }
+    bool following() const { return mode_ == Mode::Follow; }
+    bool autoCenter() const { return following() || autoCenter_; }
+    std::optional<Pointf> followPosition(const BattleSceneUnitStore& units) const;
+
+    void hover(int unitId);
+    void select(int unitId);
+    void pinInspector();
+    void setAutoCenter(bool enabled);
+
+private:
+    enum class Mode { Hover, Inspect, Follow };
+    int unitId_ = -1;
+    Mode mode_ = Mode::Hover;
+    bool autoCenter_{};
+};
 
 class BattleControlCapture
 {

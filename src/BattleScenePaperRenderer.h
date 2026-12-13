@@ -66,13 +66,15 @@ public:
         bool battlePaused{};
         bool isFormationPreview{};
         bool battleEnded{};
+        int inspectedUnitId = -1;
         std::vector<BattleScenePieceHitTarget>& pieceHitTargets;
+        std::vector<BattleScenePieceHitTarget>& barHitTargets;
         std::vector<Engine::SquareTextureDraw>& statusBarDraws;
     };
 
     struct TouchCallbacks
     {
-        std::function<void(UiPoint)> onTap;
+        std::function<void()> onTap;
         std::function<void(BattleControlId, UiPoint, UiPoint)> onControlActivated;
     };
 
@@ -83,7 +85,7 @@ public:
 
     static Pointf clampCameraCenter(Pointf center);
     void updateAutoCenter(Pointf& cameraPos, const BattleSceneUnitStore& units, bool snap) const;
-    void handleKeyboardControls(Pointf& cameraPos, bool& cameraAutoCenter);
+    void handleKeyboardControls(Pointf& cameraPos, BattleViewFocus& focus);
     void handleOrbitDrag(float deltaX, float deltaY, int uiW, int uiH);
     void handleMouseWheel(float wheelY);
     void handleTouchSample(
@@ -92,7 +94,7 @@ public:
         int uiW,
         int uiH,
         Pointf& cameraPos,
-        bool& cameraAutoCenter,
+        BattleViewFocus& focus,
         const TouchCallbacks& callbacks);
 
     void draw(const Context& ctx, std::pmr::memory_resource* frameMemory);

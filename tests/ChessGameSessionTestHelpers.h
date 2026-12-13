@@ -27,11 +27,12 @@ inline void addCampaignTestMaps(ChessGameContentData& data)
         ChessBattleMapDefinition map;
         map.id = id;
         map.battlefieldId = id == 6 ? 4 : 8;
-        for (int i = 0; i < 20; ++i)
-        {
-            map.enemyX.push_back(40 - i);
-            map.enemyY.push_back(40);
-        }
+        map.inRotation = true;
+        for (int i = 0; i < 11; ++i) map.teammatePositions.push_back({20 + i, 20});
+        const int enemyCapacity = id == 6 ? 10 : 13;
+        for (int i = 0; i < enemyCapacity; ++i) map.enemyPositions.push_back({40 - i, 40});
+        map.allyClonePositions = {{20, 21}, {21, 21}, {22, 21}};
+        map.enemyClonePositions = {{40, 39}, {39, 39}, {38, 39}};
         data.battleMaps.emplace(id, std::move(map));
         ChessBattlefieldDefinition field;
         field.id = id == 6 ? 4 : 8;
@@ -152,29 +153,7 @@ inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
         {CountsAsComboRule{"配置選圖羈絆"}},
     });
 
-    for (const int mapId : {6, 17})
-    {
-        ChessBattleMapDefinition map;
-        map.id = mapId;
-        map.battlefieldId = mapId == 6 ? 4 : 8;
-        map.teammateRoleIds = std::vector<int>(10, -1);
-        map.enemyRoleIds = std::vector<int>(20, -1);
-        for (int index = 0; index < 10; ++index)
-        {
-            map.teammateX.push_back(20 + index);
-            map.teammateY.push_back(20);
-        }
-        for (int index = 0; index < 20; ++index)
-        {
-            map.enemyX.push_back(40 - index);
-            map.enemyY.push_back(40);
-        }
-        data.battleMaps.emplace(map.id, std::move(map));
-        ChessBattlefieldDefinition field;
-        field.id = mapId == 6 ? 4 : 8;
-        field.layers.assign(2 * 64 * 64, 0);
-        data.battlefields.emplace(field.id, std::move(field));
-    }
+    addCampaignTestMaps(data);
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
 

@@ -1,6 +1,5 @@
 #include "ChessContentLoader.h"
 
-#include "BattleMap.h"
 #include "ChessBattleEffectParser.h"
 #include "ChessBattleMapCatalog.h"
 #include "ChessCatalogQueries.h"
@@ -8,16 +7,13 @@
 #include "ChessEquipment.h"
 #include "ChessNeigong.h"
 #include "ChineseConverter.h"
-#include "FileUtil.h"
 #include "GameVersion.h"
-#include "GrpIdxFile.h"
 #include "Utf8Path.h"
 #include "yaml-cpp/yaml.h"
 
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cstring>
 #include <format>
 #include <map>
 #include <set>
@@ -286,62 +282,6 @@ bool loadStaticYamlRecords(
     return loadStaticRoles(configRoot / "chess_roles.yaml", data, diagnostics)
         && loadStaticMagics(configRoot / "chess_magics.yaml", data, diagnostics)
         && loadStaticItems(configRoot / "chess_items.yaml", data, diagnostics);
-}
-
-bool loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& data)
-{
-    std::vector<BattleInfo> records;
-    FileUtil::readFileToVector(pathToUtf8(root / "resource" / "war.sta"), records);
-    if (records.empty())
-    {
-        return false;
-    }
-    for (const auto& record : records)
-    {
-        ChessBattleMapDefinition definition;
-        definition.id = record.ID;
-        definition.battlefieldId = record.BattleFieldID;
-        definition.musicId = record.Music;
-        for (int index = 0; index < TEAMMATE_COUNT; ++index)
-        {
-            definition.teammateRoleIds.push_back(record.TeamMate[index]);
-            definition.teammateX.push_back(record.TeamMateX[index]);
-            definition.teammateY.push_back(record.TeamMateY[index]);
-        }
-        for (int index = 0; index < BATTLE_ENEMY_COUNT; ++index)
-        {
-            definition.enemyRoleIds.push_back(record.Enemy[index]);
-            definition.enemyX.push_back(record.EnemyX[index]);
-            definition.enemyY.push_back(record.EnemyY[index]);
-        }
-        data.battleMaps.emplace(definition.id, std::move(definition));
-    }
-
-    std::vector<int> offsets;
-    std::vector<int> lengths;
-    const auto bytes = GrpIdxFile::getIdxContent(
-        pathToUtf8(root / "resource" / "warfld.idx"),
-        pathToUtf8(root / "resource" / "warfld.grp"),
-        &offsets,
-        &lengths);
-    if (bytes.empty())
-    {
-        return false;
-    }
-    for (std::size_t index = 0; index < lengths.size(); ++index)
-    {
-        ChessBattlefieldDefinition definition;
-        definition.id = static_cast<int>(index);
-        definition.layers.resize(BATTLEMAP_SAVE_LAYER_COUNT * BATTLEMAP_COORD_COUNT * BATTLEMAP_COORD_COUNT);
-        const std::size_t requestedBytes = definition.layers.size() * sizeof(std::int16_t);
-        if (static_cast<std::size_t>(lengths[index]) >= requestedBytes)
-        {
-            std::memcpy(definition.layers.data(), bytes.data() + offsets[index], requestedBytes);
-            data.battlefields.emplace(definition.id, std::move(definition));
-        }
-    }
-    ChessRiversideMap::addTo(data);
-    return true;
 }
 
 bool loadPoolRoleIds(
@@ -723,10 +663,8 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
     {
         return std::nullopt;
     }
-    if (!loadBattleMaps(root, data))
+    if (!ChessBattleMapCatalog::load(configRoot, data, options.diagnostics))
     {
-        emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Error, "戰場資料",
-            std::format("無法載入 {} 的 war.sta、warfld.idx 或 warfld.grp", pathToUtf8(root / "resource")));
         return std::nullopt;
     }
     ChessGameContent content(std::move(data), loadGameVersion(root));

@@ -1,7 +1,11 @@
 #include "BattleSceneControls.h"
+#include "BattleSceneUnitStore.h"
 
 #include <cassert>
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <ranges>
 
 namespace
 {
@@ -82,6 +86,60 @@ void addBattleInspectorControls(BattleControlLayout& controls, const BattleInspe
         controls.set(BattleControlId::InspectorPrevious, BattleInspectorLayout::previous);
         controls.set(BattleControlId::InspectorNext, BattleInspectorLayout::next);
     }
+}
+
+int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> bodies, UiPoint point,
+    std::span<const BattleScenePieceHitTarget> bars)
+{
+    // Bars are drawn above bodies. Pick the visible row when two bars overlap.
+    for (const auto& bar : bars | std::views::reverse)
+        if (bar.frame.contains(point)) return bar.unitId;
+
+    int selected = -1;
+    float nearest = std::numeric_limits<float>::max();
+    for (const auto& target : bodies)
+    {
+        const auto& rect = target.frame;
+        if (!rect.contains(point)) continue;
+        const float distance = std::hypot(point.x - rect.x - rect.w / 2, point.y - rect.y - rect.h / 2);
+        if (distance < nearest)
+        {
+            selected = target.unitId;
+            nearest = distance;
+        }
+    }
+    return selected;
+}
+
+std::optional<Pointf> BattleViewFocus::followPosition(const BattleSceneUnitStore& units) const
+{
+    if (!following()) return std::nullopt;
+    const auto& unit = units.requireRuntimeUnit(unitId_);
+    // Stay at the last living position while the player inspects a fallen fighter.
+    if (!unit.alive && unit.feignedDeathFrames == 0) return std::nullopt;
+    return units.presentationPosition(unitId_);
+}
+
+void BattleViewFocus::hover(int unitId)
+{
+    if (!pinned()) unitId_ = unitId;
+}
+
+void BattleViewFocus::select(int unitId)
+{
+    unitId_ = unitId;
+    mode_ = unitId < 0 ? Mode::Hover : Mode::Follow;
+}
+
+void BattleViewFocus::pinInspector()
+{
+    if (unitId_ >= 0 && !pinned()) mode_ = Mode::Inspect;
+}
+
+void BattleViewFocus::setAutoCenter(bool enabled)
+{
+    autoCenter_ = enabled;
+    if (following()) mode_ = Mode::Inspect;
 }
 
 BattleControlId BattleControlCapture::onDown(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout)

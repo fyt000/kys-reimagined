@@ -6,7 +6,6 @@
     {
       "id": "core-maps",
       "profiles": [
-        "headless",
         "full",
         "release"
       ],

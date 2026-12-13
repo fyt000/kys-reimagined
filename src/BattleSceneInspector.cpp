@@ -8,9 +8,6 @@
 #include "battle/BattleCastSystem.h"
 #include "battle/BattleCoreActions.h"
 
-#include <cmath>
-#include <limits>
-
 namespace
 {
 namespace Ui = KysChess::ChessUiStyle;
@@ -51,28 +48,6 @@ struct EffectCard
 };
 }
 
-int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> targets, UiPoint point)
-{
-    // In crowded clusters, pick the unit center closest to the cursor instead of breaking ties by unit ID.
-    int selected = -1;
-    float nearest = std::numeric_limits<float>::max();
-    for (const auto& target : targets)
-    {
-        const auto& rect = target.frame;
-        if (!rect.contains(point))
-        {
-            continue;
-        }
-        const float distance = std::hypot(point.x - rect.x - rect.w / 2, point.y - rect.y - rect.h / 2);
-        if (distance < nearest)
-        {
-            selected = target.unitId;
-            nearest = distance;
-        }
-    }
-    return selected;
-}
-
 void drawBattleScenePieceOutline(UiFloatRect frame, Color color)
 {
     UIRenderer::getInstance()->drawRoundedRect(color, int(frame.x), int(frame.y), int(frame.w), int(frame.h), 6);
@@ -95,7 +70,7 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         if (showIdleHint)
         {
             Ui::panel(440, 660, 400, 44);
-            Ui::controlLabel({440, 660, 400, 44}, "點選棋子查看屬性與狀態", 18, Ui::muted, Ui::Icon::Eye);
+            Ui::controlLabel({440, 660, 400, 44}, "點選棋子鎖定跟隨，點選空地解除", 18, Ui::muted, Ui::Icon::Eye);
         }
         return {};
     }

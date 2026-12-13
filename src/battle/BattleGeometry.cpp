@@ -31,9 +31,10 @@ BattleMovementConfig deriveMovementConfig(const BattleMovementGeometry& geometry
     config.bodyRadius = geometry.tileWidth * 1.5;
     config.engagementDeadband = geometry.tileWidth / 2.0;
     config.engagementArriveDistance = geometry.tileWidth - config.engagementDeadband / 2.0;
-    double meleeAttackSafetyMargin = geometry.meleeAttackHitRadius - config.engagementArriveDistance;
-    config.meleeAttackReach = geometry.meleeAttackEffectOffset + geometry.meleeAttackHitRadius - meleeAttackSafetyMargin;
-    config.meleeLocalTargetRadius = config.meleeAttackReach + geometry.meleeAttackEffectOffset;
+    // Keep half the hit radius beyond cast range for movement during the windup.
+    config.meleeAttackReach = geometry.meleeAttackEffectOffset + geometry.meleeAttackHitRadius / 2.0;
+    config.meleeLocalTargetRadius = geometry.meleeAttackEffectOffset + geometry.meleeAttackHitRadius
+        + config.engagementArriveDistance;
     config.maxDashDistance = config.meleeLocalTargetRadius;
     config.maxRangedReach = geometry.maxRangedReach;
     config.movementDashDistanceMultiplier = geometry.meleeAttackEffectOffset / geometry.tileWidth;

@@ -239,8 +239,7 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     ChessRiversideMap::addTo(data);
     const auto& field = data.battlefields.at(ChessRiversideMap::BattlefieldId);
     const auto& map = data.battleMaps.at(ChessRiversideMap::BattleId);
-    const auto* catalog = ChessBattleMapCatalog::find(map.id);
-    REQUIRE(catalog);
+    REQUIRE(map.inRotation);
     const BattlefieldData terrain(&field);
     const auto plan = resolveBattlefieldBiomeKit(field);
     REQUIRE(plan);
@@ -389,25 +388,23 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     }
 
     std::set<std::pair<int, int>> spawns;
-    const auto checkSpawn = [&](Point p) {
+    const auto checkSpawn = [&](ChessBattleMapPosition p) {
         CAPTURE(p.x, p.y);
         CHECK(terrain.canWalk(p.x, p.y));
         CHECK(spawns.emplace(p.x, p.y).second);
     };
-    REQUIRE(catalog->teammatePositions.size() == 11);
-    for (const auto* group : {&catalog->teammatePositions, &catalog->allyClonePositions, &catalog->enemyClonePositions})
+    REQUIRE(map.teammatePositions.size() == 11);
+    REQUIRE(map.enemyPositions.size() == 15);
+    for (const auto* group : {&map.teammatePositions, &map.enemyPositions, &map.allyClonePositions, &map.enemyClonePositions})
     {
-        for (Point p : *group) checkSpawn(p);
+        for (auto p : *group) checkSpawn(p);
     }
-    REQUIRE(map.enemyX.size() == catalog->enemyCapacity);
-    REQUIRE(map.enemyX.size() == map.enemyY.size());
-    for (std::size_t i = 0; i < map.enemyX.size(); ++i) checkSpawn({map.enemyX[i], map.enemyY[i]});
 
     const auto countReachableSpawns = [&](bool openBridge, bool openFord) {
         std::array<bool, kCells> visited{};
         std::queue<Point> pending;
-        const Point start = catalog->teammatePositions.back();
-        pending.push(start);
+        const auto start = map.teammatePositions.back();
+        pending.emplace(start.x, start.y);
         visited[start.x + start.y * kGrid] = true;
         const std::array<Point, 4> neighbors{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
         while (!pending.empty())
@@ -432,7 +429,7 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     };
     CHECK(countReachableSpawns(true, false) == spawns.size());
     CHECK(countReachableSpawns(false, true) == spawns.size());
-    CHECK(countReachableSpawns(false, false) == catalog->teammatePositions.size() + catalog->allyClonePositions.size());
+    CHECK(countReachableSpawns(false, false) == map.teammatePositions.size() + map.allyClonePositions.size());
 }
 
 TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autotiled walls",
@@ -638,7 +635,7 @@ TEST_CASE("ChessGameContent fingerprint includes effective BiomeKit occupancy fo
     "[chess][biome_kit]")
 {
     auto rawV2Digest = [](const ChessGameContentData& data) {
-        constexpr int kCombatRulesVersion = 2;
+        constexpr int kCombatRulesVersion = 3;
         const std::vector<std::pair<int, int>> emptyPairVec;
         const std::vector<std::tuple<int>> emptyTupleVec;
         return chessBeveSha256(

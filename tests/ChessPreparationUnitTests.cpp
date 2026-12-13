@@ -269,8 +269,8 @@ TEST_CASE("no fitting campaign map rejects preparation without consuming state o
     data.balance.enemyTable = {std::vector<BalanceConfig::EnemySlot>(12, {1, 1})};
     auto raw = data.battleMaps.at(6);
     raw.id = 701;
-    raw.teammateX.resize(11);
-    raw.teammateY.resize(11);
+    raw.inRotation = false;
+    raw.enemyPositions.resize(12);
     data.battleMaps.emplace(raw.id, raw);
     const auto content = std::make_shared<const ChessGameContent>(std::move(data));
     ChessGameSession session(content, 70);

@@ -87,7 +87,7 @@ private:
     void drawPieceInspector();
     const KysChess::ChessTermMark* inspectorDurationAt(UiPoint position) const;
     BattleControlLayout battleControlLayout() const;
-    void selectPieceAtPoint(UiPoint point);
+    void selectPiece(int unitId);
     void dismissPieceInspector();
     bool canToggleBattlePause() const;
     void toggleBattlePause();
@@ -146,7 +146,7 @@ private:
     bool pause_on_death_{};
     bool battle_paused_ = false;
     bool active_paper_battle_view_ = false;
-    bool camera_auto_center_{ };
+    BattleViewFocus focus_;
     BattleSceneCamera camera_;
     BattleSceneFrameApplier frame_applier_;
     BattleControlCapture battle_control_capture_;
@@ -154,14 +154,14 @@ private:
 
     std::vector<BattleScenePieceHitTarget> piece_hit_targets_;
     std::vector<Engine::SquareTextureDraw> status_bar_draws_;
-    int inspected_unit_id_ = -1;
-    bool inspector_pinned_{ };
+    std::vector<BattleScenePieceHitTarget> bar_hit_targets_;
     bool inspector_hint_seen_ = false;
     BattleInspectorLayout inspector_layout_{ };
     std::vector<KysChess::ChessTermMark> inspector_durations_;
     std::optional<PointerIdentity> piece_pointer_;
     UiPoint piece_press_position_{ };
     int pressed_unit_id_ = -1;
+    int touch_unit_id_ = -1;
 };
 
 #endif // KYS_SRC_BATTLE_SCENE_HADES_H

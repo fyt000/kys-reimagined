@@ -1,8 +1,91 @@
 #include "BattleSceneControls.h"
+#include "BattleSceneTestRuntimeFixture.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+
+TEST_CASE("Clicking a fighter locks inspection and follow until a different battlefield click", "[battle_controls][battle_inspector]")
+{
+    for (const bool teamCamera : {false, true})
+    {
+        BattleViewFocus focus;
+        focus.setAutoCenter(teamCamera);
+        focus.hover(7);
+        CHECK(focus.unitId() == 7);
+        CHECK_FALSE(focus.pinned());
+        CHECK_FALSE(focus.following());
+        CHECK(focus.autoCenter() == teamCamera);
+        focus.select(7);
+        focus.hover(-1);
+        focus.hover(2);
+        focus.pinInspector();
+        CHECK(focus.unitId() == 7);
+        CHECK(focus.pinned());
+        CHECK(focus.following());
+        CHECK(focus.autoCenter());
+        focus.select(2);
+        CHECK(focus.unitId() == 2);
+        CHECK(focus.following());
+        focus.select(-1);
+        CHECK(focus.unitId() == -1);
+        CHECK_FALSE(focus.pinned());
+        CHECK_FALSE(focus.following());
+        CHECK(focus.autoCenter() == teamCamera);
+    }
+}
+
+TEST_CASE("The camera follows the clicked identity through movement without following hit shake", "[battle_controls]")
+{
+    using namespace BattleSceneTest;
+    StoreFixture fixture({makeSetupUnit(0, 0, 1, 2, {1000, 1200}),
+        makeSetupUnit(1, 1, 3, 4, {1600, 1700})});
+    BattleViewFocus focus;
+    focus.hover(1);
+    CHECK_FALSE(focus.followPosition(fixture.store).has_value());
+    focus.select(1);
+    const auto initial = focus.followPosition(fixture.store);
+    REQUIRE(initial.has_value());
+    CHECK(initial->x == 1600);
+    fixture.session.swapSetupUnitPositions(0, 1);
+    fixture.store.setUnitShake(1, 4);
+    focus.hover(0);
+    const auto center = focus.followPosition(fixture.store);
+    REQUIRE(center.has_value());
+    CHECK(center->x == 1000);
+    CHECK(center->y == 1200);
+    focus.select(-1);
+    CHECK_FALSE(focus.followPosition(fixture.store).has_value());
+}
+
+TEST_CASE("Inspector and manual camera controls do not silently start following", "[battle_controls][battle_inspector]")
+{
+    BattleViewFocus focus;
+    focus.hover(1);
+    focus.pinInspector();
+    focus.hover(2);
+    CHECK(focus.unitId() == 1);
+    CHECK_FALSE(focus.following());
+    focus.select(3);
+    focus.setAutoCenter(false);
+    CHECK_FALSE(focus.autoCenter());
+    CHECK_FALSE(focus.following());
+    CHECK(focus.pinned());
+    CHECK(focus.unitId() == 3);
+}
+
+TEST_CASE("Overlapping rows pick the last drawn bar before the closest body", "[battle_controls][battle_inspector]")
+{
+    const std::array bodies{BattleScenePieceHitTarget{3, {100, 100, 60, 100}},
+        BattleScenePieceHitTarget{4, {140, 100, 60, 100}}};
+    const std::array bars{BattleScenePieceHitTarget{5, {100, 125, 50, 8}},
+        BattleScenePieceHitTarget{6, {120, 128, 50, 8}}};
+    CHECK(battleScenePieceAtPoint(bodies, {130, 130}, bars) == 6);
+    CHECK(battleScenePieceAtPoint(bodies, {110, 130}, bars) == 5);
+    CHECK(battleScenePieceAtPoint(bodies, {130, 130}) == 3);
+    CHECK(battleScenePieceAtPoint(bodies, {158, 160}, bars) == 4);
+    CHECK(battleScenePieceAtPoint(bodies, {300, 300}, bars) == -1);
+}
 
 TEST_CASE("BattleSceneControls keeps a stable two-row top-right layout", "[battle_controls]")
 {

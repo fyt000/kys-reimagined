@@ -17,9 +17,6 @@
   <ItemGroup>
     <CliMcpContent Include="$(KysContentRoot)\cc\STPhrases.txt"><TargetPath>game\cc\STPhrases.txt</TargetPath></CliMcpContent>
     <CliMcpContent Include="$(KysContentRoot)\cc\STCharacters.txt"><TargetPath>game\cc\STCharacters.txt</TargetPath></CliMcpContent>
-    <CliMcpContent Include="$(KysContentRoot)\resource\war.sta"><TargetPath>game\resource\war.sta</TargetPath></CliMcpContent>
-    <CliMcpContent Include="$(KysContentRoot)\resource\warfld.idx"><TargetPath>game\resource\warfld.idx</TargetPath></CliMcpContent>
-    <CliMcpContent Include="$(KysContentRoot)\resource\warfld.grp"><TargetPath>game\resource\warfld.grp</TargetPath></CliMcpContent>
     <CliMcpContent Include="$(SolutionDir)config\chess_*.yaml"><TargetPath>game\config\%(Filename)%(Extension)</TargetPath></CliMcpContent>
   </ItemGroup>
   <ItemGroup><ClCompile Include="..\cli\ChessCliMain.cpp" /></ItemGroup>
@@ -37,7 +34,7 @@
   <Target Name="StageCliMcpRuntime" AfterTargets="CopyCliRuntimeDependencies" Condition="Exists('$(KysContentRoot)\cc\STPhrases.txt')">
     <PropertyGroup><CliMcpPublishDir>$(OutDir)kys_chess_cli.publish\</CliMcpPublishDir></PropertyGroup>
     <RemoveDir Directories="$(CliMcpPublishDir)" />
-    <MakeDir Directories="$(CliMcpPublishDir)bin;$(CliMcpPublishDir)game\cc;$(CliMcpPublishDir)game\resource;$(CliMcpPublishDir)game\config" />
+    <MakeDir Directories="$(CliMcpPublishDir)bin;$(CliMcpPublishDir)game\cc;$(CliMcpPublishDir)game\config" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(CliMcpPublishDir)bin" />
     <Copy SourceFiles="@(CliRuntimeDll)" DestinationFolder="$(CliMcpPublishDir)bin" />
     <Copy SourceFiles="@(CliMcpContent)" DestinationFiles="@(CliMcpContent->'$(CliMcpPublishDir)%(TargetPath)')" />

@@ -2,9 +2,10 @@
 #define KYS_SRC_CHESS_BATTLE_MAP_CATALOG_H
 
 #include "ChessGameContent.h"
-#include "Point.h"
+#include "ChessDiagnostics.h"
 
-#include <string_view>
+#include <filesystem>
+#include <vector>
 
 namespace KysChess
 {
@@ -21,26 +22,15 @@ struct ChessRiversideMap
     static void addTo(ChessGameContentData& data);
 };
 
-struct ChessBattleMapCatalogEntry
-{
-    int battleId{};
-    int enemyCapacity{};
-    std::vector<Point> teammatePositions;
-    std::vector<Point> allyClonePositions;
-    std::string_view name;
-    std::vector<Point> enemyClonePositions;
-};
-
 class ChessBattleMapCatalog
 {
 public:
-    static const std::vector<ChessBattleMapCatalogEntry>& entries();
-    static const ChessBattleMapCatalogEntry* find(int battleId);
+    static bool load(const std::filesystem::path& configRoot, ChessGameContentData& data,
+        const ChessDiagnosticSink& diagnostics = {});
     static std::vector<int> fittingMapIds(
         const ChessGameContent& content,
         int allyCount,
         int enemyCount);
-    static std::string_view displayName(int battleId);
 };
 
 }

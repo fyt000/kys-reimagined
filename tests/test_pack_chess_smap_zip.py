@@ -9,19 +9,39 @@ from pathlib import Path
 from PIL import Image
 
 from tools.maps import pack_chess_smap_zip as module
-from tools.maps.render_subscenes import SmapArchive
+from tools.maps.analyze_battle_maps import close_pairs, projected_distance_squared, suggest_positions
+from tools.maps.battle_maps import load_battle_maps
+from tools.maps.render_subscenes import SmapArchive, select_battle_targets
 
 
-def battle_info_record(module, battle_id: int, battlefield_id: int) -> bytes:
-    record = bytearray(module.BATTLE_INFO_RECORD_SIZE)
-    struct.pack_into("<h", record, module.BATTLE_INFO_ID_OFFSET, battle_id)
-    struct.pack_into(
-        "<h",
-        record,
-        module.BATTLE_INFO_BATTLEFIELD_ID_OFFSET,
-        battlefield_id,
+def write_battle_yaml(root: Path) -> None:
+    ground = "      " + " ".join(["35"] * 64) + "\n"
+    empty = "      " + " ".join(["0"] * 64) + "\n"
+    wall = "      " + " ".join(["0", "0", "701"] + ["0"] * 61) + "\n"
+    (root / "chess_battlefields.yaml").write_text(
+        "地形列表:\n  - 地形ID: 80\n    地面: |\n" + ground * 64
+        + "    建築: |\n" + empty * 6 + wall + empty * 57
+        + "  - 地形ID: 3\n    地面: |\n" + ground.replace("35", "40") * 64
+        + "    建築: |\n" + empty * 64, encoding="utf-8",
     )
-    return bytes(record)
+    (root / "chess_battle_maps.yaml").write_text(
+        """戰場列表:
+  - 戰場ID: 19
+    名稱: 雙線
+    輪替: true
+    地形ID: 80
+    音樂ID: 5
+    我方站位: [[10, 4], [9, 5]]
+    敵方站位: [[4, 6]]
+    我方分身: [[7, 4]]
+  - 戰場ID: 8
+    名稱: 側翼
+    地形ID: 3
+    音樂ID: 7
+    我方站位: [[1, 3]]
+    敵方站位: [[7, 4]]
+""", encoding="utf-8",
+    )
 
 
 class PackChessSmapZipTests(unittest.TestCase):
@@ -47,76 +67,46 @@ class PackChessSmapZipTests(unittest.TestCase):
                     finally:
                         sprites.close()
 
-    def test_resolves_curated_catalog_ids_from_packaged_war_sta(self) -> None:
+    def test_rotation_uses_only_referenced_tiles_and_preserves_slot_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            catalog_path = root / "ChessBattleMapCatalog.cpp"
-            catalog_path.write_text(
-                """
-const std::vector<ChessBattleMapCatalogEntry>& ChessBattleMapCatalog::entries()
-{
-    static const std::vector<ChessBattleMapCatalogEntry> maps{
-        {
-            13,
-            20,
-            {{25, 27}},
-            {{26, 25}},
-            "十面埋伏",
-        },
-        {
-            6,
-            10,
-            {{30, 39}},
-            {{31, 39}},
-            "迷洞巷戰",
-        },
-    };
-    return maps;
-}
-""".strip(),
-                encoding="utf-8",
-            )
+            write_battle_yaml(root)
+            self.assertEqual(module.rotation_tiles(root), ({35, 701}, 1, 1))
+            battles, fields = load_battle_maps(root)
+            self.assertEqual(fields[80].building(2, 6), 701)
+            self.assertEqual(fields[80].building(6, 2), 0)
+            self.assertEqual(battles[0].allies, ((10, 4), (9, 5)))
+            self.assertEqual(close_pairs(battles[0]), 0)
+            self.assertLess(projected_distance_squared((1, 1), (2, 2)), projected_distance_squared((1, 1), (1, 2)))
+            self.assertEqual(select_battle_targets(battles, {8}, {80}, set(fields)), ([battles[1]], [80]))
+            with self.assertRaisesRegex(ValueError, "unknown battlefield IDs"):
+                select_battle_targets(battles, set(), {1}, set(fields))
+            suggestions = suggest_positions(fields[80], battles[0])
+            self.assertEqual(len(set(suggestions)), 8)
+            self.assertNotIn((7, 4), suggestions)
 
-            war_sta_path = root / "war.sta"
-            payload = b"".join(
-                [
-                    battle_info_record(module, 6, 16),
-                    battle_info_record(module, 13, 4),
-                    battle_info_record(module, 99, 7),
-                    battle_info_record(module, 6, 99),
-                ]
-            )
-            with zipfile.ZipFile(root / "war.sta.zip", "w") as archive:
-                archive.writestr("war.sta", payload)
-
-            resolved = module.resolve_curated_battlefields(catalog_path, war_sta_path)
-
-        self.assertEqual(resolved, [(13, 4), (6, 16)])
-
-    def test_reports_catalog_ids_missing_from_war_sta(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            catalog_path = root / "ChessBattleMapCatalog.cpp"
-            catalog_path.write_text(
-                """
-static const std::vector<ChessBattleMapCatalogEntry> maps{
-    {
-        21,
-        10,
-        {{33, 27}},
-        {{36, 26}},
-        "庭院圍戰",
-    },
-};
-return maps;
-""".strip(),
-                encoding="utf-8",
-            )
-            war_sta_path = root / "war.sta"
-            war_sta_path.write_bytes(battle_info_record(module, 6, 16))
-
-            with self.assertRaisesRegex(RuntimeError, r"missing from .*war\.sta: 21"):
-                module.resolve_curated_battlefields(catalog_path, war_sta_path)
+    def test_rejects_invalid_battle_catalogs(self):
+        for file, before, after, error in (
+            ("maps", "地形ID: 3", "地形ID: 7", "missing battlefield 7"),
+            ("maps", "地形ID: 3", "地形ID: true", "invalid battlefield ID"),
+            ("maps", "戰場ID: 8", "戰場ID: 19", "duplicate battle ID 19"),
+            ("maps", "戰場ID: 8", "戰場ID: true", "Invalid or duplicate battle ID"),
+            ("maps", "戰場ID: 8", "戰場ID: 140", "Invalid or duplicate battle ID"),
+            ("maps", "名稱: 側翼", "名稱: 42", "名稱"),
+            ("maps", "音樂ID: 7", "", "音樂ID"),
+            ("maps", "音樂ID: 7", "音樂ID: false", "音樂ID"),
+            ("fields", "地形ID: 3", "地形ID: false", "Invalid or duplicate battlefield ID"),
+            ("fields", "地形ID: 3", "地形ID: 140", "Invalid or duplicate battlefield ID"),
+            ("fields", "地形列表:", "地形列表: []\nunused:", "Empty battlefield catalog"),
+            ("fields", "35 35", "35", "expected 64 tile IDs"),
+        ):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_battle_yaml(root)
+                path = root / ("chess_battle_maps.yaml" if file == "maps" else "chess_battlefields.yaml")
+                path.write_text(path.read_text(encoding="utf-8").replace(before, after, 1), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    load_battle_maps(root)
 
 
 if __name__ == "__main__":

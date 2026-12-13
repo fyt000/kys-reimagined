@@ -27,7 +27,8 @@ struct BattleSceneUnitPresentationState
     int shake = 0;
     std::array<int, 5> fightFrames{ };
     TextureGroup* fightGroup{};
-    float roleInfoAnchorZ{};
+    float classicRoleInfoAnchorZ{};
+    float paperRoleInfoAnchorZ{};
     mutable PaperFacingState paperFacing;
     int combatRevealFrames{ };
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;

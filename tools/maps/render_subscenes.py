@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import array
-import struct
 import sys
 import zipfile
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from PIL import Image
 
 from tools.art.sprite_archive import ArchiveAccessor, load_image_variants, load_offsets
 from tools.content.chess_yaml_data import load_submaps
+from tools.maps.battle_maps import CONFIG_DIR, BattleMap, Battlefield, load_battle_maps
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WORK_ROOT = ROOT / "build/content/game"
@@ -20,7 +20,6 @@ DEFAULT_OUTPUT_DIR = ROOT / "output" / "subscenes"
 
 COORD_COUNT = 64
 LAYER_COUNT = 6
-BATTLEMAP_SAVE_LAYER_COUNT = 2
 EVENT_COUNT = 200
 EVENT_FIELD_COUNT = 11
 CELL_COUNT = COORD_COUNT * COORD_COUNT
@@ -32,8 +31,6 @@ CANVAS_HEIGHT = COORD_COUNT * TILE_H * 2
 
 SDATA_LENGTH = CELL_COUNT * LAYER_COUNT * 2
 DDATA_LENGTH = EVENT_COUNT * EVENT_FIELD_COUNT * 2
-BATTLE_FIELD_BLOCK_LENGTH = CELL_COUNT * BATTLEMAP_SAVE_LAYER_COUNT * 2
-BATTLE_INFO_RECORD_SIZE = 186
 
 SUBSCENE_DRAW_LAYERS = ("earth", "building", "event", "decoration")
 BATTLE_DRAW_LAYERS = ("earth", "building")
@@ -53,13 +50,6 @@ LAYER_ALIASES = {
 class SubMapRow:
     chunk_index: int
     submap_id: int
-    name: str
-
-
-@dataclass(frozen=True)
-class BattleInfoRow:
-    battle_id: int
-    battlefield_id: int
     name: str
 
 
@@ -104,21 +94,6 @@ class SubMapSnapshot:
 
     def event_pic_at(self, x: int, y: int) -> int:
         return self.event_current_pic(self.event_index(x, y))
-
-
-@dataclass
-class BattleFieldSnapshot:
-    battlefield_id: int
-    layer_values: array.array
-
-    def layer_value(self, layer: int, x: int, y: int) -> int:
-        return int(self.layer_values[layer * CELL_COUNT + x + y * COORD_COUNT])
-
-    def earth(self, x: int, y: int) -> int:
-        return self.layer_value(0, x, y)
-
-    def building(self, x: int, y: int) -> int:
-        return self.layer_value(1, x, y)
 
 
 class SmapArchive:
@@ -223,7 +198,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument(
         "--config-dir",
         type=Path,
-        help="Path to config/ containing chess_submaps.yaml.",
+        default=CONFIG_DIR,
+        help="Directory containing submap and battle YAML (default: config/).",
     )
     parser.add_argument(
         "--sdata",
@@ -234,21 +210,6 @@ def parse_args(argv=None) -> argparse.Namespace:
         "--ddata",
         type=Path,
         help="Path to alldef.grp or alldef.grp.zip. Defaults to build/content/game/save/alldef.grp(.zip).",
-    )
-    parser.add_argument(
-        "--war-sta",
-        type=Path,
-        help="Path to resource/war.sta. Defaults to build/content/game/resource/war.sta.",
-    )
-    parser.add_argument(
-        "--warfld-idx",
-        type=Path,
-        help="Path to resource/warfld.idx. Defaults to build/content/game/resource/warfld.idx.",
-    )
-    parser.add_argument(
-        "--warfld-grp",
-        type=Path,
-        help="Path to resource/warfld.grp or warfld.grp.zip. Defaults to build/content/game/resource/warfld.grp.",
     )
     parser.add_argument(
         "--variant-frame",
@@ -333,61 +294,6 @@ def load_submap_rows(config_dir: Path) -> list[SubMapRow]:
     ]
 
 
-def decode_battle_name(raw_name: bytes) -> str:
-    return raw_name.split(b"\x00", 1)[0].decode("cp950", errors="ignore")
-
-
-def load_battle_info_rows(war_sta_path: Path) -> list[BattleInfoRow]:
-    payload = war_sta_path.read_bytes()
-    if len(payload) % BATTLE_INFO_RECORD_SIZE != 0:
-        raise ValueError(
-            f"{war_sta_path}: unexpected war.sta size {len(payload)} for record size {BATTLE_INFO_RECORD_SIZE}"
-        )
-
-    rows: list[BattleInfoRow] = []
-    for offset in range(0, len(payload), BATTLE_INFO_RECORD_SIZE):
-        chunk = payload[offset:offset + BATTLE_INFO_RECORD_SIZE]
-        battle_id = struct.unpack_from("<h", chunk, 0)[0]
-        battlefield_id = struct.unpack_from("<h", chunk, 12)[0]
-        rows.append(
-            BattleInfoRow(
-                battle_id=battle_id,
-                battlefield_id=battlefield_id,
-                name=decode_battle_name(chunk[2:12]),
-            )
-        )
-    return rows
-
-
-def read_int32_array(payload: bytes) -> array.array:
-    if len(payload) % 4 != 0:
-        raise ValueError(f"unexpected int32 payload size {len(payload)}")
-    values = array.array("i")
-    values.frombytes(payload)
-    if sys.byteorder != "little":
-        values.byteswap()
-    return values
-
-
-def load_battle_field_blocks(warfld_idx_path: Path, warfld_grp_path: Path) -> list[bytes]:
-    offsets = read_int32_array(warfld_idx_path.read_bytes())
-    grp_bytes = read_binary_with_zip_fallback(warfld_grp_path)
-    chunks: list[bytes] = []
-    previous = 0
-    for end_offset in offsets:
-        end = int(end_offset)
-        if end < previous or end > len(grp_bytes):
-            raise ValueError(f"{warfld_idx_path}: invalid offset {end} for warfld.grp size {len(grp_bytes)}")
-        chunk = grp_bytes[previous:end]
-        if len(chunk) < BATTLE_FIELD_BLOCK_LENGTH:
-            raise ValueError(
-                f"battlefield chunk {len(chunks)} too short: expected at least {BATTLE_FIELD_BLOCK_LENGTH}, got {len(chunk)}"
-            )
-        chunks.append(chunk[:BATTLE_FIELD_BLOCK_LENGTH])
-        previous = end
-    return chunks
-
-
 def bytes_to_int16_array(payload: bytes) -> array.array:
     values = array.array("h")
     values.frombytes(payload)
@@ -409,15 +315,6 @@ def load_snapshot(row: SubMapRow, sdata: bytes, ddata: bytes) -> SubMapSnapshot:
         row=row,
         layer_values=bytes_to_int16_array(layer_block),
         event_values=bytes_to_int16_array(event_block),
-    )
-
-
-def load_battlefield_snapshot(battlefield_id: int, field_blocks: list[bytes]) -> BattleFieldSnapshot:
-    if battlefield_id < 0 or battlefield_id >= len(field_blocks):
-        raise ValueError(f"unknown battlefield ID: {battlefield_id}")
-    return BattleFieldSnapshot(
-        battlefield_id=battlefield_id,
-        layer_values=bytes_to_int16_array(field_blocks[battlefield_id]),
     )
 
 
@@ -512,7 +409,7 @@ def render_submap(
 
 
 def render_battlefield(
-    snapshot: BattleFieldSnapshot,
+    snapshot: Battlefield,
     smap: SmapArchive,
     layers: tuple[str, ...],
     variant_frame: int,
@@ -525,7 +422,7 @@ def render_battlefield(
     if "earth" in enabled:
         for x in range(COORD_COUNT):
             for y in range(COORD_COUNT):
-                earth = cxx_div2(snapshot.earth(x, y))
+                earth = snapshot.earth(x, y)
                 if earth <= 0:
                     continue
                 anchor_x, anchor_y = whole_earth_position(x, y)
@@ -533,7 +430,7 @@ def render_battlefield(
 
     if "building" in enabled:
         for x, y in DIAGONAL_TILES:
-            building = cxx_div2(snapshot.building(x, y))
+            building = snapshot.building(x, y)
             if building <= 0:
                 continue
             anchor_x, anchor_y = whole_earth_position(x, y)
@@ -568,12 +465,12 @@ def select_submap_rows(rows: list[SubMapRow], requested_ids: set[int]) -> list[S
 
 
 def select_battle_targets(
-    battle_rows: list[BattleInfoRow],
+    battle_rows: list[BattleMap],
     battle_ids: set[int],
     battlefield_ids: set[int],
-    available_field_count: int,
-) -> tuple[list[BattleInfoRow], list[int]]:
-    selected_battles: list[BattleInfoRow] = []
+    available_fields: set[int],
+) -> tuple[list[BattleMap], list[int]]:
+    selected_battles: list[BattleMap] = []
     if battle_ids:
         selected_battles = [row for row in battle_rows if row.battle_id in battle_ids]
         found_battle_ids = {row.battle_id for row in selected_battles}
@@ -582,11 +479,7 @@ def select_battle_targets(
             raise ValueError(f"unknown battle IDs: {', '.join(str(value) for value in missing_battle_ids)}")
 
     if battlefield_ids:
-        invalid_field_ids = sorted(
-            battlefield_id
-            for battlefield_id in battlefield_ids
-            if battlefield_id < 0 or battlefield_id >= available_field_count
-        )
+        invalid_field_ids = sorted(battlefield_ids - available_fields)
         if invalid_field_ids:
             raise ValueError(f"unknown battlefield IDs: {', '.join(str(value) for value in invalid_field_ids)}")
         selected_fields = sorted(battlefield_ids)
@@ -612,24 +505,15 @@ def main(argv=None) -> int:
             work_root / "resource" / "smap.zip",
             work_root / "resource" / "smap",
         )
-        config_dir = args.config_dir or (work_root / "config" if (work_root / "config" / "chess_submaps.yaml").is_file() else Path(__file__).resolve().parents[2] / "config")
-        sdata_path = resolve_resource_path(args.sdata, work_root / "save" / "allsin.grp", work_root / "save" / "allsin.grp.zip")
-        ddata_path = resolve_resource_path(args.ddata, work_root / "save" / "alldef.grp", work_root / "save" / "alldef.grp.zip")
-        war_sta_path = resolve_resource_path(args.war_sta, work_root / "resource" / "war.sta")
-        warfld_idx_path = resolve_resource_path(args.warfld_idx, work_root / "resource" / "warfld.idx")
-        warfld_grp_path = resolve_resource_path(
-            args.warfld_grp,
-            work_root / "resource" / "warfld.grp",
-            work_root / "resource" / "warfld.grp.zip",
-        )
-
         smap = SmapArchive(smap_source)
         try:
             written_files: list[Path] = []
             summary_parts: list[str] = []
 
             if args.mode in {"subscene", "both"}:
-                rows = load_submap_rows(config_dir)
+                rows = load_submap_rows(args.config_dir)
+                sdata_path = resolve_resource_path(args.sdata, work_root / "save" / "allsin.grp", work_root / "save" / "allsin.grp.zip")
+                ddata_path = resolve_resource_path(args.ddata, work_root / "save" / "alldef.grp", work_root / "save" / "alldef.grp.zip")
                 sdata = read_binary_with_zip_fallback(sdata_path)
                 ddata = read_binary_with_zip_fallback(ddata_path)
                 validate_data_lengths(rows, sdata, ddata)
@@ -646,33 +530,29 @@ def main(argv=None) -> int:
                 summary_parts.append(f"{len(selected_rows)} submap PNG(s) layers={suffix}")
 
             if args.mode in {"battle", "both"}:
-                battle_rows = load_battle_info_rows(war_sta_path)
-                field_blocks = load_battle_field_blocks(warfld_idx_path, warfld_grp_path)
+                battle_rows, fields = load_battle_maps(args.config_dir)
                 selected_battles, selected_fields = select_battle_targets(
                     battle_rows,
                     set(args.battle_ids or []),
                     set(args.battlefield_ids or []),
-                    len(field_blocks),
+                    set(fields),
                 )
 
                 suffix = layer_suffix(battle_layers)
-                rendered_field_ids: set[int] = set()
 
                 for row in selected_battles:
-                    snapshot = load_battlefield_snapshot(row.battlefield_id, field_blocks)
+                    snapshot = fields[row.battlefield_id]
                     image = render_battlefield(snapshot, smap, battle_layers, args.variant_frame, args.opaque_background)
                     output_path = output_dir / f"battle_{row.battle_id:03d}_field_{row.battlefield_id:03d}_{suffix}.png"
                     image.save(output_path)
                     written_files.append(output_path)
-                    rendered_field_ids.add(row.battlefield_id)
 
                 for battlefield_id in selected_fields:
-                    snapshot = load_battlefield_snapshot(battlefield_id, field_blocks)
+                    snapshot = fields[battlefield_id]
                     image = render_battlefield(snapshot, smap, battle_layers, args.variant_frame, args.opaque_background)
                     output_path = output_dir / f"battlefield_{battlefield_id:03d}_{suffix}.png"
                     image.save(output_path)
                     written_files.append(output_path)
-                    rendered_field_ids.add(battlefield_id)
 
                 summary_parts.append(
                     f"{len(selected_battles)} battle PNG(s) + {len(selected_fields)} battlefield PNG(s) layers={suffix}"

@@ -123,31 +123,14 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
         }
         data.combos.push_back(std::move(combo));
     }
-    ChessBattleMapDefinition map;
-    map.id = 6;
-    map.battlefieldId = 4;
-    map.teammateRoleIds = std::vector<int>(10, -1);
-    map.enemyRoleIds = std::vector<int>(20, -1);
-    for (int index = 0; index < 10; ++index)
-    {
-        map.teammateX.push_back(20 + index);
-        map.teammateY.push_back(20);
-    }
-    for (int index = 0; index < 20; ++index)
-    {
-        map.enemyX.push_back(40 - index);
-        map.enemyY.push_back(40);
-    }
-    ChessBattlefieldDefinition field{.id = map.battlefieldId, .layers = std::vector<std::int16_t>(2 * 64 * 64)};
-    data.battlefields.emplace(field.id, std::move(field));
-    data.battleMaps.emplace(map.id, std::move(map));
+    Test::addCampaignTestMaps(data);
+    if (!conversionFixture) data.battleMaps.erase(17);
     if (conversionFixture)
     {
         data.poolRoleIds = {100, 101, 300, 400, 500};
         data.balance.minBattleSize = 3;
         data.balance.enemyTable = {{{5, 1}}};
         for (auto& weights : data.balance.shopWeights) weights = {1, 0, 40, 2, 40};
-        Test::addCampaignTestMaps(data);
         data.battleMaps.emplace(ChessPvpMapLayout::BattleId, ChessBattleMapDefinition{
             .id = ChessPvpMapLayout::BattleId, .battlefieldId = ChessPvpMapLayout::BattlefieldId});
         ChessBattlefieldDefinition arena;

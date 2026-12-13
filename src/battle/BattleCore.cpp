@@ -124,6 +124,9 @@ BattleMovementPlanInput makeFrameMovementPlanInput(
         {
             movementUnit.position = postPhysics->state.position;
             movementUnit.velocity = postPhysics->state.velocity;
+            movementUnit.physicsStep = record.movement.physics.movementDashFrames > 0
+                ? MovementPhysicsStep::MovementDash
+                : MovementPhysicsStep::Advanced;
         }
         movementUnit.canAttack = runtimeUnit.animation.cooldown == 0;
         movementUnit.canRepositionDuringCooldown = runtimeUnit.animation.cooldown > 0
@@ -243,11 +246,9 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
         physicsInput.actionDashActive = actionDashActive;
         physicsInput.unitAlive = unit.alive;
         physicsInput.ignoreUnitCollision = !unit.alive
-            || battleMovementTaXueUnstable(
-                CoreDetail::runtimeDashAttackEnabled(state, unit.id),
-                result.state)
             || (result.state.knockbackFrames > 0
-                && result.state.knockbackIgnoresUnitCollision);
+                ? result.state.knockbackIgnoresUnitCollision
+                : battleMovementTaXueUnstable(CoreDetail::runtimeDashAttackEnabled(state, unit.id), result.state));
 
         const bool cancelForcedMoveWhenBlocked = result.state.knockbackFrames > 0
             && result.state.knockbackCancelsWhenBlocked;

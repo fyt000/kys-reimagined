@@ -2,6 +2,8 @@
 
 #include "BattleSceneControls.h"
 #include "BattleScenePauseControl.h"
+#include "BattleSceneRenderMath.h"
+#include "BattleSceneUnitStore.h"
 #include "ChessBattleTerms.h"
 #include "ChessUiStyle.h"
 #include "Font.h"
@@ -18,11 +20,9 @@
 
 namespace
 {
-constexpr int ROLE_STATUS_BAR_WIDTH = 48;
-constexpr int ROLE_STATUS_BAR_HEIGHT = 6;
-constexpr int ROLE_STATUS_BAR_Y = -120;
-constexpr int ROLE_STATUS_BAR_MP_Y = ROLE_STATUS_BAR_Y + 8;
-constexpr int ROLE_STATUS_BAR_FROZEN_Y = ROLE_STATUS_BAR_Y + 16;
+using BattleSceneRenderMath::StatusBarHeight;
+using BattleSceneRenderMath::BarLayer;
+using BattleSceneRenderMath::StatusBarWidth;
 
 struct RuntimeFrozenStatus
 {
@@ -44,27 +44,17 @@ RuntimeFrozenStatus runtimeFrozenStatusForUnit(
         record.status.effects.maximumFrames(KysChess::BattleStatusKind::Stun),
     };
 }
-}    // namespace
 
-namespace BattleSceneHud
-{
-void collectRoleStatusBars(
-    const KysChess::Battle::BattleRuntimeUnit& unit,
-    double x,
-    double statusBarY,
-    const KysChess::Battle::BattleRuntimeSession* session,
+void appendStatusBar(
+    const KysChess::Battle::BattleRuntimeUnit& unit, UiRect hp, BarLayer layer, bool inspected,
+    const KysChess::Battle::BattleRuntimeSession* session, Rect source, UiSize canvas,
+    std::vector<BattleScenePieceHitTarget>& hits,
     std::vector<Engine::SquareTextureDraw>& draws)
 {
-    if (!unit.alive && unit.feignedDeathFrames == 0)
-    {
-        return;
-    }
-
-    Color outline_color = { 0, 0, 0, 128 };
-    const int barLeft = int(std::round(x - ROLE_STATUS_BAR_WIDTH / 2.0));
-    const int hpBarY = static_cast<int>(std::round(statusBarY));
-    const int mpBarY = hpBarY + (ROLE_STATUS_BAR_MP_Y - ROLE_STATUS_BAR_Y);
-    const int extraBarY = hpBarY + (ROLE_STATUS_BAR_FROZEN_Y - ROLE_STATUS_BAR_Y);
+    using namespace BattleSceneRenderMath;
+    const int barLeft = hp.x;
+    const int hpBarY = hp.y;
+    const int extraBarY = hpBarY + ActionOffset;
 
     const auto addRectangle = [&](Rect rect, Color color, std::uint8_t alpha)
     {
@@ -80,36 +70,48 @@ void collectRoleStatusBars(
         addRectangle({bar_x + width, bar_y, 1, height}, color, alpha);
     };
 
-    auto renderBar = [&](int bar_y, int cur, int max, Color background_color, Color shadow_color,
-        int height = ROLE_STATUS_BAR_HEIGHT, std::uint8_t fillAlpha = 192)
+    const auto renderBar = [&](int y, int height, int value, int maximum, Color fill)
     {
-        if (max <= 0)
-        {
-            return;
-        }
-
-        const double fraction = std::clamp(static_cast<double>(cur) / max, 0.0, 1.0);
-        addRectangle({barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, height}, shadow_color, 128);
-        addRectangle({barLeft, bar_y, int(fraction * ROLE_STATUS_BAR_WIDTH), height}, background_color, fillAlpha);
-        if (height > 2) addOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, height, outline_color, 128);
+        if (maximum <= 0) return 0;
+        const int filled = statusBarFillWidth(value, maximum);
+        addRectangle({barLeft - 1, y - 1, StatusBarWidth + 2, height + 2}, KysChess::ChessUiStyle::panelFill, 245);
+        addRectangle({barLeft, y, filled, height}, fill, 255);
+        hits.push_back({unit.id, barHitBounds({barLeft, y, StatusBarWidth, height}, source, canvas)});
+        return filled;
     };
 
     if (unit.feignedDeathFrames > 0)
     {
+        if (layer != BarLayer::Action) return;
         assert(session);
         const auto& recovery = session->runtime().units.require(unit.id).damage.feignedDeath;
         assert(recovery && recovery->config.delayFrames > 0);
-        renderBar(extraBarY, unit.feignedDeathFrames, recovery->config.delayFrames,
-            KysChess::ChessUiStyle::ink, KysChess::ChessUiStyle::panelFill);
+        renderBar(extraBarY, StunBarHeight, unit.feignedDeathFrames, recovery->config.delayFrames,
+            KysChess::ChessUiStyle::ink);
         return;
     }
 
-    Color background_color = KysChess::ChessUiStyle::allyHealth;
-    Color shadow_color = KysChess::ChessUiStyle::panelFill;
-    if (unit.team == 1)
+    if (layer == BarLayer::Action)
     {
-        background_color = KysChess::ChessUiStyle::enemyHealth;
+        const auto frozen = runtimeFrozenStatusForUnit(session, unit.id);
+        if (frozen.frames > 0 && frozen.maxFrames > 0)
+        {
+            renderBar(extraBarY, StunBarHeight, frozen.frames, frozen.maxFrames, {200, 220, 255, 255});
+        }
+        else if (unit.animation.cooldown > 0 && unit.animation.cooldownMax > 0)
+        {
+            renderBar(extraBarY, CooldownBarHeight, unit.animation.cooldownMax - unit.animation.cooldown,
+                unit.animation.cooldownMax, {228, 179, 103, 255});
+        }
+        return;
     }
+    if (layer == BarLayer::Mana)
+    {
+        renderBar(hpBarY + ManaOffset, ManaBarHeight, unit.vitals.mp, unit.vitals.maxMp, KysChess::ChessUiStyle::mana);
+        return;
+    }
+
+    const Color teamColor = unit.team == 1 ? KysChess::ChessUiStyle::enemyHealth : KysChess::ChessUiStyle::allyHealth;
 
     if (session && unit.vitals.hp > 0)
     {
@@ -122,7 +124,7 @@ void collectRoleStatusBars(
             const int count = effects.runtime(bound.binding, bound.rule().id).eligibleEventCount
                 % bound.rule().everyNthEvent;
             if (count == 0) break;
-            const int spacing = ROLE_STATUS_BAR_WIDTH / bound.rule().everyNthEvent;
+            const int spacing = StatusBarWidth / bound.rule().everyNthEvent;
             for (int star = 0; star < bound.rule().everyNthEvent; ++star)
             {
                 addRectangle({barLeft + star * spacing, hpBarY - 3, 3, 2},
@@ -132,26 +134,17 @@ void collectRoleStatusBars(
         }
     }
 
-    renderBar(hpBarY, unit.vitals.hp, unit.vitals.maxHp, background_color, shadow_color,
-        ROLE_STATUS_BAR_HEIGHT, 255);
-
-    if (unit.vitals.maxHp > 0 && unit.vitals.hp > 0)
+    const int hpFillWidth = renderBar(hpBarY, StatusBarHeight, unit.vitals.hp, unit.vitals.maxHp, teamColor);
+    if (inspected)
+        addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, KysChess::ChessUiStyle::ink, 255);
+    if (hpFillWidth > 0)
     {
-        int bar_y = hpBarY;
-        int hpFillWidth = std::clamp(
-            static_cast<int>(std::round(ROLE_STATUS_BAR_WIDTH * (static_cast<double>(unit.vitals.hp) / unit.vitals.maxHp))),
-            0,
-            ROLE_STATUS_BAR_WIDTH);
-
         if (unit.shield > 0)
         {
-            int shieldWidth = std::clamp(
-                static_cast<int>(std::round(ROLE_STATUS_BAR_WIDTH * (static_cast<double>(unit.shield) / unit.vitals.maxHp))),
-                1,
-                ROLE_STATUS_BAR_WIDTH);
-            int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
+            const int shieldWidth = BattleSceneRenderMath::statusBarFillWidth(unit.shield, unit.vitals.maxHp);
+            const int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
             // Translucent gold overlay spans the health bar while keeping the underlying team color recognizable.
-            addRectangle({barLeft, bar_y, visibleShieldWidth, ROLE_STATUS_BAR_HEIGHT}, {250, 200, 0, 255}, 136);
+            addRectangle({barLeft, hpBarY, visibleShieldWidth, StatusBarHeight}, {250, 200, 0, 255}, 136);
         }
 
         const bool hasDamageBlocks = [&]()
@@ -173,26 +166,35 @@ void collectRoleStatusBars(
             Color protectionColor = hasDamageBlocks
                 ? Color{ 135, 215, 255, 255 }
                 : Color{ 255, 170, 95, 255 };
-            addOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, ROLE_STATUS_BAR_HEIGHT, protectionColor, 220);
+            addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, protectionColor, 255);
+            if (inspected)
+            {
+                // Keep the protection outline intact, with ivory end caps for the selected fighter.
+                for (int x : {barLeft - 3, barLeft + StatusBarWidth + 1})
+                    addRectangle({x, hpBarY - 1, 2, StatusBarHeight + 2}, KysChess::ChessUiStyle::ink, 255);
+            }
         }
     }
+}
+}    // namespace
 
-    renderBar(mpBarY, unit.vitals.mp, unit.vitals.maxMp,
-        KysChess::ChessUiStyle::mana, shadow_color, ROLE_STATUS_BAR_HEIGHT, 255);
-
-    // Crowd control takes priority, otherwise show action readiness progress; reuse the shared size and anchor.
-    const auto frozen = runtimeFrozenStatusForUnit(session, unit.id);
-    if (frozen.frames > 0 && frozen.maxFrames > 0)
-    {
-        renderBar(extraBarY, frozen.frames, frozen.maxFrames, {200, 220, 255, 255}, shadow_color);
-    }
-    else if (unit.animation.cooldown > 0 && unit.animation.cooldownMax > 0)
-    {
-        const int progress = std::clamp(
-            unit.animation.cooldownMax - unit.animation.cooldown, 0, unit.animation.cooldownMax);
-        renderBar(extraBarY, progress, unit.animation.cooldownMax,
-            {255, 210, 140, 255}, shadow_color);
-    }
+namespace BattleSceneHud
+{
+void collectRoleStatusBars(
+    std::span<BattleSceneRenderMath::RoleBarAnchor> anchors,
+    const BattleSceneUnitStore& units,
+    const KysChess::Battle::BattleRuntimeSession* session,
+    int inspectedUnitId, Rect sceneSource, UiSize canvas,
+    std::vector<BattleScenePieceHitTarget>& hits,
+    std::vector<Engine::SquareTextureDraw>& draws)
+{
+    BattleSceneRenderMath::forEachRoleBar(anchors, inspectedUnitId,
+        [&](const auto& anchor, BarLayer layer, bool inspected)
+        {
+            const auto hp = BattleSceneRenderMath::roleHealthBar(anchor.head, sceneSource.y);
+            appendStatusBar(units.requireRuntimeUnit(anchor.unitId), hp, layer, inspected,
+                session, sceneSource, canvas, hits, draws);
+        });
 }
 
 void drawBattleClockPanel(int battleFrame, double presentedFps)
@@ -224,7 +226,7 @@ void drawBattleControls(const BattleSceneHudControlState& state)
     const auto layout = makeBattleControlLayout(uiW);
     const std::string speedText(battleSpeedDisplayText(state.playbackSpeed));
     const std::string paperViewText(battlePaperViewDisplayText(state.paperView));
-    const std::string cameraModeText(battleCameraModeDisplayText(state.cameraAutoCenter));
+    const std::string cameraModeText(state.followingUnit ? "鎖定" : battleCameraModeDisplayText(state.cameraAutoCenter));
 
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
     using namespace KysChess::ChessUiStyle;

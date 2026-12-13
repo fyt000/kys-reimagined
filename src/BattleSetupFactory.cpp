@@ -1,5 +1,4 @@
 #include "BattleSetupFactory.h"
-#include "ChessBattleMapCatalog.h"
 #include "BiomeKit.h"
 #include "ChessGameplayEffect.h"
 #include "ChessPvp.h"
@@ -82,7 +81,6 @@ void assignFormation(
     const ChessBattleMapDefinition* map,
     PreparedChessBattleLayout layout)
 {
-    const auto* catalogMap = map ? ChessBattleMapCatalog::find(map->id) : nullptr;
     int allyIndex = 0;
     int enemyIndex = 0;
     for (auto& unit : units)
@@ -100,20 +98,10 @@ void assignFormation(
         }
         else if (map)
         {
-            if (unit.team == 0 && catalogMap)
-            {
-                assert(positionIndex < static_cast<int>(catalogMap->teammatePositions.size()));
-                unit.x = catalogMap->teammatePositions[positionIndex].x;
-                unit.y = catalogMap->teammatePositions[positionIndex].y;
-            }
-            else
-            {
-                const auto& xs = unit.team == 0 ? map->teammateX : map->enemyX;
-                const auto& ys = unit.team == 0 ? map->teammateY : map->enemyY;
-                assert(positionIndex < static_cast<int>(xs.size()));
-                unit.x = xs[positionIndex];
-                unit.y = ys[positionIndex];
-            }
+            const auto& positions = unit.team == 0 ? map->teammatePositions : map->enemyPositions;
+            assert(positionIndex < static_cast<int>(positions.size()));
+            unit.x = positions[positionIndex].x;
+            unit.y = positions[positionIndex].y;
         }
         else
         {
@@ -197,14 +185,8 @@ bool BattleSetupFactory::mapCanFit(const ChessGameContent& content, int mapId,
     const auto& map = found->second;
     const auto field = content.battlefields().find(map.battlefieldId);
     if (field == content.battlefields().end() || !hasBiomeKitBattlefield(field->second)) return false;
-    int allyCapacity = static_cast<int>(std::min(map.teammateX.size(), map.teammateY.size()));
-    int enemyCapacity = static_cast<int>(std::min(map.enemyX.size(), map.enemyY.size()));
-    if (const auto* catalog = ChessBattleMapCatalog::find(mapId))
-    {
-        allyCapacity = static_cast<int>(catalog->teammatePositions.size());
-        enemyCapacity = std::min(enemyCapacity, catalog->enemyCapacity);
-    }
-    return allyRequiredSlots <= allyCapacity && enemyRequiredSlots <= enemyCapacity;
+    return allyRequiredSlots <= static_cast<int>(map.teammatePositions.size())
+        && enemyRequiredSlots <= static_cast<int>(map.enemyPositions.size());
 }
 
 int BattleSetupFactory::requiredFormationSlots(
@@ -414,11 +396,12 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
                     && unit.gridX == position.x
                     && unit.gridY == position.y;
             });
+            if (occupied) continue;
             input.setup.cloneCells.push_back({
                 position.x,
                 position.y,
                 true,
-                occupied,
+                false,
                 team,
             });
         }
@@ -430,28 +413,10 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
     }
     else if (map)
     {
-        const auto* catalogMap = ChessBattleMapCatalog::find(map->id);
-        if (catalogMap)
-        {
-            appendCloneCells(catalogMap->allyClonePositions, 0);
-
-            const int enemyCount = static_cast<int>(std::ranges::count_if(input.units, [](const auto& unit) {
-                return unit.team == 1;
-            }));
-            std::vector<Point> enemyClonePositions;
-            const int enemyEnd = std::min({
-                catalogMap->enemyCapacity,
-                static_cast<int>(map->enemyX.size()),
-                static_cast<int>(map->enemyY.size()),
-            });
-            for (int index = enemyCount; index < enemyEnd; ++index)
-            {
-                enemyClonePositions.push_back({map->enemyX[index], map->enemyY[index]});
-            }
-            enemyClonePositions.insert(enemyClonePositions.end(),
-                catalogMap->enemyClonePositions.begin(), catalogMap->enemyClonePositions.end());
-            appendCloneCells(enemyClonePositions, 1);
-        }
+        appendCloneCells(map->allyClonePositions, 0);
+        // Unfilled enemy ranks are preferred over supplemental clone slots.
+        appendCloneCells(map->enemyPositions, 1);
+        appendCloneCells(map->enemyClonePositions, 1);
     }
 
     for (int x = 0; x < BattlefieldData::CoordinateCount; ++x)

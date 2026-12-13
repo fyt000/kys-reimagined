@@ -81,7 +81,7 @@ function Test-ToolDependency {
 if (-not $SkipDependencyCheck) {
     Test-ToolDependency -Name 'python' -Hint 'Install Python 3.11+ and run: python -m pip install -r requirements-test.txt' -Required | Out-Null
     Test-ToolDependency -Name 'git' -Hint 'Install Git for Windows.' -Required | Out-Null
-    if (-not $Offline -and [string]::IsNullOrWhiteSpace($LocalArchiveDir)) {
+    if ($Profile -ne 'headless' -and -not $Offline -and [string]::IsNullOrWhiteSpace($LocalArchiveDir)) {
         Test-ToolDependency -Name 'gh' -Hint 'Install GitHub CLI and authenticate with `gh auth login` to download private runtime assets, or pass -LocalArchiveDir.' | Out-Null
     }
 }
@@ -201,7 +201,10 @@ foreach ($pkg in $selectedPackages) {
     try {
         foreach ($entry in $archive.Entries) {
             if ([string]::IsNullOrEmpty($entry.Name)) { continue }
-            $destPath = Get-StagingPath $entry.FullName
+            # Older core-maps archives also contain superseded battle data.
+            $relative = $entry.FullName.Replace('\', '/')
+            if ($relative -in 'resource/war.sta', 'resource/warfld.idx', 'resource/warfld.grp') { continue }
+            $destPath = Get-StagingPath $relative
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
         }
     } finally {

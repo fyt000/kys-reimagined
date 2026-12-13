@@ -55,7 +55,9 @@ public:
         bool closeUpActive{};
         bool isFormationPreview{};
         bool battleEnded{};
+        int inspectedUnitId = -1;
         std::vector<BattleScenePieceHitTarget>& pieceHitTargets;
+        std::vector<BattleScenePieceHitTarget>& barHitTargets;
         std::vector<Engine::SquareTextureDraw>& statusBarDraws;
     };
 

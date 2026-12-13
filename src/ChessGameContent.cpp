@@ -749,7 +749,7 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
     const auto neigong = neigongContentViews(data.neigong);
     const auto magicEffects = magicEffectContentViews(data.magicEffects);
     // Combat rules version protects replay determinism whenever compiled combat mechanics change.
-    constexpr int kCombatRulesVersion = 2;
+    constexpr int kCombatRulesVersion = 3;
     const auto fingerprint = chessBeveSha256(
         "KYS_CHESS_CONTENT_V2",
         kCombatRulesVersion,

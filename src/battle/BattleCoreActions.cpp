@@ -1685,7 +1685,7 @@ bool applyKnockbackImpulse(
     auto remainingDistance = direction;
     remainingDistance.normTo(static_cast<float>(knockback.distance));
 
-    auto& physics = state.units.require(knockback.targetUnitId).movement.physics;
+    auto& physics = record.movement.physics;
     if (physics.knockbackFrames <= 0)
     {
         physics.knockbackOrigin = unit.motion.position;
@@ -1709,6 +1709,8 @@ bool applyKnockbackImpulse(
         knockback.collision == ForceMoveCollision::StopBeforeBlocked;
     physics.knockbackCancelsWhenBlocked =
         knockback.blocked == ForceMoveBlockedResult::Stop;
+    state.movement.movementReservations.erase(unit.id);
+    physics.movementDashFrames = 0;
     physics.actionDashFrames = 0;
     physics.actionDashVelocity = {};
     physics.postDashRetreatFrames = 0;

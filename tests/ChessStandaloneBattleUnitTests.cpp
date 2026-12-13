@@ -101,18 +101,8 @@ std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4)
     map.id = 7;
     map.battlefieldId = battlefieldId;
     map.musicId = 12;
-    for (int index = 0; index < 10; ++index)
-    {
-        map.teammateRoleIds.push_back(-1);
-        map.teammateX.push_back(20 + index);
-        map.teammateY.push_back(20);
-    }
-    for (int index = 0; index < 20; ++index)
-    {
-        map.enemyRoleIds.push_back(-1);
-        map.enemyX.push_back(40 - index);
-        map.enemyY.push_back(40);
-    }
+    for (int index = 0; index < 10; ++index) map.teammatePositions.push_back({20 + index, 20});
+    for (int index = 0; index < 20; ++index) map.enemyPositions.push_back({40 - index, 40});
     data.battleMaps.emplace(map.id, std::move(map));
     ChessBattlefieldDefinition battlefield;
     battlefield.id = battlefieldId;

@@ -12,7 +12,6 @@
 #include "BattlefieldData.h"
 #include "Button.h"
 #include "ChessBattleAnalysis.h"
-#include "ChessBattleMapCatalog.h"
 #include "ChessBattleOverview.h"
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
@@ -228,46 +227,25 @@ std::function<void(int, UiRect)> makeBattleMapPreviewPanel(
         const auto battlefield = session.content().battlefields().find(map->second.battlefieldId);
         const BattlefieldData terrain(
             battlefield == session.content().battlefields().end() ? nullptr : &battlefield->second);
-        const auto* catalog = ChessBattleMapCatalog::find(mapId);
+        const auto& allyPositions = map->second.teammatePositions;
+        const auto& enemyPositions = map->second.enemyPositions;
 
         PanelTextCursor cursor{Font::getInstance(), panelFrame.x + 12, panelFrame.y + 10};
         cursor.line(chessBattleMapDisplayName(session.content(), mapId), 25, ChessUiStyle::gold, 4);
         cursor.line(
             std::format(
                 "我方上限{}　敵軍上限{}",
-                catalog ? catalog->teammatePositions.size() : map->second.teammateX.size(),
-                catalog ? catalog->enemyCapacity : map->second.enemyX.size()),
+                allyPositions.size(), enemyPositions.size()),
             18,
             ChessUiStyle::ink,
             6);
 
-        std::vector<Point> allyPositions;
-        if (catalog)
-        {
-            allyPositions = catalog->teammatePositions;
-        }
-        else
-        {
-            for (std::size_t index = 0;
-                 index < std::min(map->second.teammateX.size(), map->second.teammateY.size());
-                 ++index)
-            {
-                allyPositions.push_back({map->second.teammateX[index], map->second.teammateY[index]});
-            }
-        }
-        std::vector<Point> enemyPositions;
-        for (std::size_t index = 0;
-             index < std::min(map->second.enemyX.size(), map->second.enemyY.size());
-             ++index)
-        {
-            enemyPositions.push_back({map->second.enemyX[index], map->second.enemyY[index]});
-        }
         assert(!allyPositions.empty() || !enemyPositions.empty());
         int minimumX = BattlefieldData::CoordinateCount - 1;
         int maximumX = 0;
         int minimumY = BattlefieldData::CoordinateCount - 1;
         int maximumY = 0;
-        const auto include = [&](const Point& point) {
+        const auto include = [&](const ChessBattleMapPosition& point) {
             minimumX = std::min(minimumX, point.x);
             maximumX = std::max(maximumX, point.x);
             minimumY = std::min(minimumY, point.y);
@@ -293,10 +271,8 @@ std::function<void(int, UiRect)> makeBattleMapPreviewPanel(
         const int originY = cursor.y + halfHeight + std::max(
             0,
             (availableHeight - (columns + rows) * halfHeight) / 2);
-        const auto contains = [](const std::vector<Point>& positions, int x, int y) {
-            return std::ranges::any_of(positions, [&](const Point& point) {
-                return point.x == x && point.y == y;
-            });
+        const auto contains = [](const auto& positions, int x, int y) {
+            return std::ranges::contains(positions, ChessBattleMapPosition{x, y});
         };
         const auto drawDiamond = [](int centerX, int centerY, int halfW, int halfH, Color color) {
             for (int offsetY = -halfH; offsetY <= halfH; ++offsetY)
@@ -2560,11 +2536,11 @@ UiTask<void> ChessGuiSessionAdapter::chooseMap(UiFlow& ui, const ChessLegalActio
     data.actionLabel = "前往戰場";
     for (const int mapId : descriptor.candidateIds)
     {
-        const auto* map = ChessBattleMapCatalog::find(mapId);
+        const auto& map = session_.content().battleMaps().at(mapId);
         data.cards.push_back({.title = chessBattleMapDisplayName(session_.content(), mapId),
             .image = chessSelectionIcon(ChessUiStyle::Icon::Mountain),
-            .facts = map ? std::vector<std::pair<std::string, std::string>>{{"我方上限", std::to_string(map->teammatePositions.size())},
-                {"敵方上限", std::to_string(map->enemyCapacity)}} : std::vector<std::pair<std::string, std::string>>{}});
+            .facts = {{"我方上限", std::to_string(map.teammatePositions.size())},
+                {"敵方上限", std::to_string(map.enemyPositions.size())}}});
     }
     const int choice = co_await runSelection(ui, "選擇戰場", data, makeBattleMapPreviewPanel(session_, descriptor.candidateIds), false);
     if (choice >= 0)

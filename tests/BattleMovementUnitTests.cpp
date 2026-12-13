@@ -24,7 +24,7 @@ TEST_CASE("BattleMovement_MovementConfig_DerivesSharedGeometry", "[battle][core]
     auto config = testConfig();
     CHECK(config.engagementDeadband == 18.0);
     CHECK(config.engagementArriveDistance == 27.0);
-    CHECK(config.meleeAttackReach == 99.0);
+    CHECK(config.meleeAttackReach == 108.0);
     CHECK(config.meleeLocalTargetRadius == 171.0);
     CHECK(config.bodyRadius == 54.0);
     CHECK(config.movementDashDistanceMultiplier == 2.0);
@@ -66,6 +66,35 @@ TEST_CASE("BattleMovement_AttackReady_HoldsWhenAlreadyInRange", "[battle][core]"
     CHECK(decision.action == MovementAction::AttackReady);
     CHECK(world.units[0].position.x == 100.0f);
     CHECK(world.units[0].velocity.norm() == 0.0f);
+}
+
+TEST_CASE("Melee retargeting forgets the old opponent's detour side", "[battle][movement]")
+{
+    auto world = worldWith({
+        unit(1, 0, {100, 100}),
+        unit(2, 0, {160, 100}),
+        unit(3, 1, {460, 100}),
+        unit(4, 1, {260, 100}),
+    });
+    world.units[0].targetId = 3;
+    for (auto& other : world.units)
+        if (other.id != 1) other.speed = 0;
+
+    const auto fresh = BattleMovementPlanner(world).tick().decisions.at(1);
+    REQUIRE(fresh.targetId == 4);
+    REQUIRE(fresh.action == MovementAction::Move);
+    REQUIRE(fresh.velocity.y != 0);
+    for (int side : {-1, 1})
+    {
+        world.detourRequests[1] = {.targetId = 3, .side = side, .expiresFrame = 8};
+        const auto tick = BattleMovementPlanner(world).tick();
+        const auto& step = tick.decisions.at(1);
+        CHECK(step.targetId == 4);
+        CHECK(step.destination.x == fresh.destination.x);
+        CHECK(step.destination.y == fresh.destination.y);
+        if (tick.detourRequests.contains(1))
+            CHECK(tick.detourRequests.at(1).targetId == 4);
+    }
 }
 
 TEST_CASE("BattleMovement_Skirmish_OnlyStepsInSingletonTeamFights", "[battle][core][skirmish]")
@@ -224,24 +253,22 @@ TEST_CASE("BattleMovement_MovementStats_CountsDashStartsOnly", "[battle][core]")
     CHECK(run.stats.at(1).lastDashDistance == 50.0);
 }
 
-TEST_CASE("BattleMovement_PlannedDash_IgnoresUnitsButRespectsTerrainSegment", "[battle][core]")
+TEST_CASE("BattleMovement_PlannedDash_CrossesUnitsButNeedsClearLandingAndTerrain", "[battle][core]")
 {
     auto world = worldWith({
         unit(1, 0, { 100, 100, 0 }),
-        unit(2, 0, { 130, 100, 0 }),
+        unit(2, 0, { 160, 100, 0 }),
         unit(3, 1, { 600, 100, 0 }),
     });
     world.units[1].speed = 0.0;
 
+    auto occupied = BattleMovementPlanner(world).tick();
+    CHECK(occupied.decisions.at(1).action == MovementAction::Move);
+    world.units[0].speed = 12.0;
     auto openResult = BattleMovementPlanner(world).tick();
     CHECK(openResult.decisions.at(1).action == MovementAction::Dash);
 
-    auto blockedWorld = worldWith({
-        unit(1, 0, { 100, 100, 0 }),
-        unit(2, 0, { 130, 100, 0 }),
-        unit(3, 1, { 600, 100, 0 }),
-    });
-    blockedWorld.units[1].speed = 0.0;
+    auto blockedWorld = world;
     blockedWorld.terrain.cells = {
         { { 100, 100, 0 }, true },
         { { 125, 100, 0 }, false },
@@ -294,6 +321,40 @@ TEST_CASE("BattleMovement_MeleeOutsideReach_MovesInsteadOfReportingReady", "[bat
 
     auto result = BattleMovementPlanner(world).tick();
     CHECK(result.decisions.at(1).action == MovementAction::Move);
+}
+
+TEST_CASE("Ranged pursuit steps sideways past an ally or reports the ally in a tight passage", "[battle][movement]")
+{
+    auto world = worldWith({
+        unit(1, 0, {100, 100}, CombatStyle::Ranged),
+        unit(2, 0, {154, 100}),
+        unit(3, 1, {540, 100}),
+    });
+    world.units[0].dashCooldownRemaining = 50;
+    world.units[1].knockbackControlFramesRemaining = 1;
+    world.units[2].speed = 0;
+
+    SECTION("there is room to flank")
+    {
+        const auto result = BattleMovementPlanner(world).tick();
+        const auto& step = result.decisions.at(1);
+        REQUIRE(step.action == MovementAction::Move);
+        CHECK(std::abs(step.velocity.y) > 4.9f);
+        CHECK(result.yieldRequests.at(2).requesterUnitId == 1);
+    }
+    SECTION("the last sidestep hits a wall")
+    {
+        world.terrain.cells = {
+            {{100, 100}, true}, {{100, 94}, false}, {{100, 106}, false},
+            {{130, 100}, true}, {{160, 100}, true},
+        };
+        const auto result = BattleMovementPlanner(world).tick();
+        const auto& step = result.decisions.at(1);
+        CHECK(step.action == MovementAction::Hold);
+        CHECK(step.blockReason == MoveBlockReason::Ally);
+        CHECK(step.blockerId == 2);
+        CHECK(step.slotSwitchCooldownRemaining > 0);
+    }
 }
 
 TEST_CASE("BattleMovement_SlotSwitchCooldown_BoundsRepeatedReplans", "[battle][core]")

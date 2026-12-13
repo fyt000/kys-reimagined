@@ -95,6 +95,8 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     assert(input.unitId >= 0);
 
     auto state = input.state;
+    // A forced move cancels the dash and takes over its velocity and collision rules.
+    assert(state.knockbackFrames == 0 || state.movementDashFrames == 0);
     auto canMove = [&](Pointf position, int separationDistance)
     {
         return canMoveInPhysicsSnapshot(
@@ -103,7 +105,8 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
             state.position,
             position,
             separationDistance,
-            input.ignoreUnitCollision);
+            // Movement dashes may cross a body between launch and the reserved landing.
+            input.ignoreUnitCollision || state.movementDashFrames > 1);
     };
 
     const auto startPosition = state.position;
@@ -230,7 +233,7 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     {
         state.position.z = 0;
     }
-    if (state.position.z == 0 && state.velocity.norm() != 0)
+    if (state.position.z == 0 && state.velocity.norm() != 0 && state.movementDashFrames == 0)
     {
         auto friction = -state.velocity;
         friction.normTo(input.config.friction);

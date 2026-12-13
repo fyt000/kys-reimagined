@@ -2,7 +2,7 @@
 
 #include "BattleStarStats.h"
 #include "BattlefieldData.h"
-#include "ChessBattleMapCatalog.h"
+#include "ChessPvp.h"
 #include "ChessBattleTerms.h"
 #include "ChessEffectDescription.h"
 #include "ChessRewardRules.h"
@@ -374,10 +374,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
 
 std::string chessBattleMapDisplayName(const ChessGameContent& content, int mapId)
 {
-    if (const auto curated = ChessBattleMapCatalog::displayName(mapId); !curated.empty())
-    {
-        return std::string(curated);
-    }
+    if (mapId == ChessPvpMapLayout::BattleId) return std::string(ChessPvpMapLayout::DisplayName);
     const auto found = content.battleMaps().find(mapId);
     return found != content.battleMaps().end() && !found->second.name.empty()
         ? found->second.name

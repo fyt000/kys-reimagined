@@ -5,6 +5,7 @@
 #include "BattleMath.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -19,24 +20,15 @@ namespace KysChess::Battle
 namespace
 {
 
-constexpr double AirborneTerrainClearanceTileFactor = 3.0;
 constexpr int CooperativeYieldRequestFrames = 4;
-constexpr int LocalPocketDetourFrames = 12;
-constexpr int LocalPocketLeftDetourMarker = -2;
-constexpr int LocalPocketRightDetourMarker = -3;
-constexpr std::size_t CandidateDirectionCapacity = 12;
+constexpr int DetourCommitFrames = 8;
+constexpr int SteeringDirections = 24;
+constexpr double IsometricDepthScale = 0.5;
 constexpr int SkirmishCycleFrames = 72;
 constexpr int SkirmishStepFrames = 10;
 
 using FrameMovementReservationMap = std::pmr::map<int, Pointf>;
 using FrameMovementYieldRequestMap = std::pmr::map<int, BattleMovementYieldRequest>;
-using FrameMovementDetourRequestMap = std::pmr::map<int, BattleMovementDetourRequest>;
-
-bool isLocalPocketDetour(const BattleMovementDetourRequest& request)
-{
-    return request.blockerUnitId == LocalPocketLeftDetourMarker
-        || request.blockerUnitId == LocalPocketRightDetourMarker;
-}
 
 double distance2dSquared(Pointf a, Pointf b)
 {
@@ -63,21 +55,6 @@ double dot2d(Pointf lhs, Pointf rhs)
     return lhs.x * rhs.x + lhs.y * rhs.y;
 }
 
-Pointf blendUnitDirections(Pointf primary, Pointf secondary, double secondaryWeight)
-{
-    primary = unitVector(primary);
-    secondary = unitVector(secondary);
-    if (primary.norm() <= 0.01f)
-    {
-        return secondary;
-    }
-    if (secondary.norm() <= 0.01f || dot2d(primary, secondary) <= 0.0)
-    {
-        return primary;
-    }
-    return unitVector(primary + secondary * secondaryWeight);
-}
-
 int deterministicSide(int unitId, int slot)
 {
     return ((unitId * 37 + slot * 17) & 1) == 0 ? 1 : -1;
@@ -92,6 +69,13 @@ double combatSlotAngle(int slot)
     return BattlePi / 4.0 * std::abs(slot) * (slot > 0 ? 1.0 : -1.0);
 }
 
+double movementReach(const BattleMovementConfig& config, const BattleUnitState& unit)
+{
+    if (unit.style == CombatStyle::Ranged)
+        return unit.reach;
+    return unit.reach > 0.0 ? std::min(unit.reach, config.meleeAttackReach) : config.meleeAttackReach;
+}
+
 struct NearestEnemyResult
 {
     const BattleUnitState* unit{};
@@ -102,6 +86,7 @@ struct NearestEnemyResult
 NearestEnemyResult nearestEnemy(const BattleMovementPlanInput& world, const BattleUnitState& unit)
 {
     const BattleUnitState* best = nullptr;
+    const BattleUnitState* current = nullptr;
     double bestDistanceSquared = std::numeric_limits<double>::max();
     for (const auto& other : world.units)
     {
@@ -109,6 +94,8 @@ NearestEnemyResult nearestEnemy(const BattleMovementPlanInput& world, const Batt
         {
             continue;
         }
+        if (other.id == unit.targetId)
+            current = &other;
         const double candidateDistanceSquared = distance2dSquared(unit.position, other.position);
         if (!best
             || candidateDistanceSquared < bestDistanceSquared
@@ -118,6 +105,14 @@ NearestEnemyResult nearestEnemy(const BattleMovementPlanInput& world, const Batt
             best = &other;
         }
     }
+    // Hold course across near ties, but always take an enemy already in melee range.
+    const double reach = movementReach(world.config, unit);
+    if (current && best != current && unit.style == CombatStyle::Melee && bestDistanceSquared > reach * reach)
+    {
+        const double currentDistance = battleDistance2d(unit.position, current->position);
+        if (currentDistance <= std::sqrt(bestDistanceSquared) + world.config.engagementDeadband)
+            return { current, currentDistance, currentDistance * currentDistance };
+    }
     return {
         best,
         best ? std::sqrt(bestDistanceSquared) : std::numeric_limits<double>::max(),
@@ -125,7 +120,16 @@ NearestEnemyResult nearestEnemy(const BattleMovementPlanInput& world, const Batt
     };
 }
 
-double comfortableMeleeSpacing(const BattleMovementConfig& config)
+// The classic isometric view compresses ground depth by half. Use this fixed
+// projection for spacing preferences only, independent of camera mode or zoom.
+double projectedSpacingSquared(Pointf a, Pointf b)
+{
+    const double dx = a.x - b.x;
+    const double dy = (a.y - b.y) * IsometricDepthScale;
+    return dx * dx + dy * dy;
+}
+
+double comfortableSpacing(const BattleMovementConfig& config)
 {
     return config.bodyRadius + config.engagementDeadband;
 }
@@ -147,9 +151,10 @@ std::pmr::vector<int> movementOrder(const BattleMovementPlanInput& world)
         {
             const auto nearest = nearestEnemy(world, unit);
             const auto* target = nearest.unit;
+            const double reach = movementReach(world.config, unit);
             entries.push_back({
                 unit.id,
-                target && unit.canAttack && nearest.distanceSquared <= unit.reach * unit.reach,
+                target && unit.canAttack && nearest.distanceSquared <= reach * reach,
                 nearest.distanceSquared,
             });
         }
@@ -177,29 +182,15 @@ std::pmr::vector<int> movementOrder(const BattleMovementPlanInput& world)
     return ids;
 }
 
-std::pmr::vector<Pointf> candidateDirections(const BattleMovementPlanInput& world,
-                                             const BattleUnitState& unit,
-                                             const BattleUnitState& target,
-    Pointf desired)
+void appendApproachDirections(std::pmr::vector<Pointf>& directions, Pointf direct, int side)
 {
-    std::pmr::vector<Pointf> result(world.frameMemoryResource);
-    result.reserve(CandidateDirectionCapacity);
-    auto direct = desired - unit.position;
-    if (direct.norm() <= 0.01f)
+    directions.push_back(direct);
+    for (int turn = 1; turn <= 3; ++turn)
     {
-        direct = target.position - unit.position;
+        const double angle = turn * side * BattlePi / 6.0;
+        directions.push_back(rotateBattlePoint(direct, angle));
+        directions.push_back(rotateBattlePoint(direct, -angle));
     }
-    direct = unitVector(direct);
-    result.push_back(direct);
-
-    int side = deterministicSide(unit.id, unit.assignedSlot);
-    double smallTurn = BattlePi / 6.0;
-    double largeTurn = BattlePi / 3.0;
-    result.push_back(rotateBattlePoint(direct, smallTurn * side));
-    result.push_back(rotateBattlePoint(direct, -smallTurn * side));
-    result.push_back(rotateBattlePoint(direct, largeTurn * side));
-    result.push_back(rotateBattlePoint(direct, -largeTurn * side));
-    return result;
 }
 
 int terrainGridCoordCount(const BattleTerrainGrid& terrain)
@@ -402,7 +393,6 @@ struct BattleMovementTerrainLookup
     BattleMovementTerrainLayoutType type = BattleMovementTerrainLayoutType::Scan;
     Pointf cartesianOrigin;
 
-private:
     std::optional<Point> cellCoordsFor(Pointf position) const
     {
         Point coords;
@@ -425,6 +415,7 @@ private:
         return coords;
     }
 
+private:
     bool scanAllows(Pointf position) const
     {
         const BattleTerrainCell* nearest = nullptr;
@@ -448,9 +439,15 @@ private:
     }
 };
 
-std::optional<int> nearestWalkableTerrainCell(const BattleMovementPlanInput& world, Pointf position)
+std::optional<int> nearestWalkableTerrainCell(const BattleMovementTerrainLookup& terrain, Pointf position)
 {
-    const auto& terrainCells = world.resolvedTerrain().cells;
+    // On a regular grid the containing cell is already nearest. A desired
+    // combat slot can be inside a wall, in which case search for open ground.
+    const auto& grid = terrain.terrainGrid;
+    if (const auto cell = terrain.cellCoordsFor(position); cell && grid.isWalkable(cell->x, cell->y))
+        return static_cast<int>(grid.index(cell->x, cell->y));
+
+    const auto& terrainCells = grid.cells;
     std::optional<int> best;
     double bestSquaredDistance = std::numeric_limits<double>::max();
     for (int i = 0; i < static_cast<int>(terrainCells.size()); ++i)
@@ -480,29 +477,6 @@ std::uint64_t terrainPathCacheKey(int start, int goal)
         | static_cast<std::uint32_t>(goal);
 }
 
-std::optional<Pointf> cachedTerrainPathWaypoint(
-    const BattleMovementPlanInput& world,
-    const std::vector<BattleTerrainCell>& terrainCells,
-    Pointf from,
-    int start,
-    int goal,
-    int next)
-{
-    if (next < 0)
-    {
-        return std::nullopt;
-    }
-
-    auto pathSegment = terrainCells[static_cast<std::size_t>(next)].position
-        - terrainCells[static_cast<std::size_t>(start)].position;
-    pathSegment.z = 0;
-    if (pathSegment.norm() > 0.01f)
-    {
-        return from + unitVector(pathSegment) * static_cast<float>(std::max(1.0, world.config.tileWidth));
-    }
-    return terrainCells[static_cast<std::size_t>(goal)].position;
-}
-
 std::optional<Pointf> nextTerrainPathWaypoint(BattleMovementPlanInput& world,
                                               const BattleMovementTerrainLookup& terrain,
                                               Pointf from,
@@ -516,8 +490,8 @@ std::optional<Pointf> nextTerrainPathWaypoint(BattleMovementPlanInput& world,
         return std::nullopt;
     }
 
-    const auto start = nearestWalkableTerrainCell(world, from);
-    const auto goal = nearestWalkableTerrainCell(world, to);
+    const auto start = nearestWalkableTerrainCell(terrain, from);
+    const auto goal = nearestWalkableTerrainCell(terrain, to);
     if (!start || !goal || *start == *goal)
     {
         return std::nullopt;
@@ -525,11 +499,24 @@ std::optional<Pointf> nextTerrainPathWaypoint(BattleMovementPlanInput& world,
 
     assert(world.pathState);
     auto& pathState = *world.pathState;
-    const auto cacheKey = terrainPathCacheKey(*start, *goal);
-    if (const auto cached = pathState.nextCellByEndpoints.find(cacheKey);
-        cached != pathState.nextCellByEndpoints.end())
+    // A sidestep can change the first grid edge without changing the route.
+    // Look past that edge, but only cut a corner if it is clear from the unit's actual position.
+    const auto visibleWaypoint = [&](const BattleMovementPathState::FirstCells& cells) -> std::optional<Pointf>
     {
-        return cachedTerrainPathWaypoint(world, terrainCells, from, *start, *goal, cached->second);
+        for (const int cell : cells | std::views::reverse)
+        {
+            if (cell < 0) continue;
+            const auto position = terrainCells[cell].position;
+            if (cell == cells.front() || terrain.segmentClear(from, position))
+                return position;
+        }
+        return std::nullopt;
+    };
+    const auto cacheKey = terrainPathCacheKey(*start, *goal);
+    if (const auto cached = pathState.firstCellsByEndpoints.find(cacheKey);
+        cached != pathState.firstCellsByEndpoints.end())
+    {
+        return visibleWaypoint(cached->second);
     }
 
     const int cellCount = coordCount * coordCount;
@@ -597,20 +584,16 @@ std::optional<Pointf> nextTerrainPathWaypoint(BattleMovementPlanInput& world,
         }
     }
 
-    if (previous[static_cast<std::size_t>(*goal)] < 0)
+    auto& cells = pathState.firstCellsByEndpoints[cacheKey];
+    cells.fill(-1);
+    if (previous[*goal] < 0) return std::nullopt;
+    for (int cell = *goal; cell != *start; cell = previous[cell])
     {
-        pathState.nextCellByEndpoints.emplace(cacheKey, -1);
-        return std::nullopt;
+        const int step = cost[cell];
+        if (step <= static_cast<int>(cells.size()))
+            cells[step - 1] = cell;
     }
-
-    int next = *goal;
-    while (previous[static_cast<std::size_t>(next)] != *start)
-    {
-        next = previous[static_cast<std::size_t>(next)];
-        assert(next >= 0);
-    }
-    pathState.nextCellByEndpoints.emplace(cacheKey, next);
-    return cachedTerrainPathWaypoint(world, terrainCells, from, *start, *goal, next);
+    return visibleWaypoint(cells);
 }
 
 std::optional<Pointf> terrainPathDirection(BattleMovementPlanInput& world,
@@ -650,124 +633,50 @@ Pointf combatSlotPosition(const BattleMovementPlanInput& world,
     return target.position + rotateBattlePoint(away, combatSlotAngle(slot)) * radius;
 }
 
-struct MeleeApproachSlotEntry
-{
-    int unitId = -1;
-    double signedLateral = 0.0;
-    double targetDistance = 0.0;
-};
-
-int slotForApproachIndex(int index, int count)
-{
-    assert(index >= 0);
-    assert(index < count);
-    if (count == 1)
-    {
-        return 0;
-    }
-
-    int slot = count / 2 - index;
-    if (count % 2 == 0 && slot <= 0)
-    {
-        --slot;
-    }
-    return std::clamp(slot, -4, 4);
-}
-
-int defaultMeleeApproachSlot(const BattleMovementPlanInput& world,
+// Claim a point on the edge of cast range. Closer fighters plan first, so reinforcements
+// see both the occupied front line and the spaces that other arrivals are heading for.
+Pointf meleeApproachPosition(const BattleMovementPlanInput& world,
+                             const BattleMovementTerrainLookup& terrain,
                              const BattleUnitState& unit,
-                             const BattleUnitState& target)
+                             const BattleUnitState& target,
+                             std::pmr::vector<Pointf>& claims)
 {
-    Pointf approachCentroid;
-    std::pmr::vector<const BattleUnitState*> contenders(world.frameMemoryResource);
-    contenders.reserve(world.units.size());
-    for (const auto& other : world.units)
+    const auto outward = unitVector(unit.position - target.position);
+    const double radius = movementReach(world.config, unit) - std::min(unit.speed, world.config.engagementDeadband / 2);
+    const double spacing = comfortableSpacing(world.config);
+    const auto previous = world.detourRequests.find(unit.id);
+    int side = deterministicSide(unit.id, target.id);
+    if (previous != world.detourRequests.end())
     {
-        if (!other.alive
-            || other.team != unit.team
-            || other.style != CombatStyle::Melee
-            || other.speed <= 0.0
-            || battleMovementTaXueUnstable(other))
+        side = previous->second.side;
+    }
+
+    Pointf best = target.position;
+    double bestClearance = 0.0;
+    // The far side would send the unit through the target. Re-evaluate as it rounds the flank.
+    for (int i = 0; i <= 8; ++i)
+    {
+        const int offset = (i % 2 ? 1 : -1) * ((i + 1) / 2) * side;
+        const auto position = target.position + rotateBattlePoint(outward, offset * BattlePi / 8) * radius;
+        double clearance = spacing * spacing;
+        for (const auto& other : world.units)
         {
-            continue;
+            if (other.alive && other.id != unit.id)
+                clearance = std::min(clearance, projectedSpacingSquared(position, other.position));
         }
-
-        const auto* otherTarget = nearestEnemy(world, other).unit;
-        if (!otherTarget || otherTarget->id != target.id)
-        {
+        for (const auto& claim : claims)
+            clearance = std::min(clearance, projectedSpacingSquared(position, claim));
+        if (clearance <= bestClearance || !terrain.segmentClear(unit.position, position))
             continue;
-        }
 
-        approachCentroid += other.position;
-        contenders.push_back(&other);
+        best = position;
+        bestClearance = clearance;
+        if (clearance >= spacing * spacing)
+            break;
     }
-
-    const int approachCount = static_cast<int>(contenders.size());
-    assert(approachCount > 0);
-    approachCentroid.x /= static_cast<float>(approachCount);
-    approachCentroid.y /= static_cast<float>(approachCount);
-    approachCentroid.z /= static_cast<float>(approachCount);
-
-    auto approach = target.position - approachCentroid;
-    approach.z = 0;
-    if (approach.norm() <= 0.01f)
-    {
-        approach = target.position - unit.position;
-        approach.z = 0;
-    }
-    if (approach.norm() <= 0.01f)
-    {
-        approach = { 1.0f, 0.0f, 0.0f };
-    }
-    approach = unitVector(approach);
-    const Pointf lateral{ -approach.y, approach.x, 0.0f };
-
-    std::pmr::vector<MeleeApproachSlotEntry> entries(world.frameMemoryResource);
-    entries.reserve(static_cast<std::size_t>(approachCount));
-    for (const auto* other : contenders)
-    {
-        entries.push_back({
-            other->id,
-            dot2d(other->position - target.position, lateral),
-            distance2dSquared(other->position, target.position),
-        });
-    }
-
-    std::ranges::sort(entries, [](const MeleeApproachSlotEntry& lhs, const MeleeApproachSlotEntry& rhs)
-        {
-            if (lhs.signedLateral != rhs.signedLateral)
-            {
-                return lhs.signedLateral < rhs.signedLateral;
-            }
-            if (lhs.targetDistance != rhs.targetDistance)
-            {
-                return lhs.targetDistance < rhs.targetDistance;
-            }
-            return lhs.unitId < rhs.unitId;
-        });
-
-    const auto entry = std::ranges::find(entries, unit.id, &MeleeApproachSlotEntry::unitId);
-    assert(entry != entries.end());
-    return slotForApproachIndex(static_cast<int>(std::distance(entries.begin(), entry)), static_cast<int>(entries.size()));
-}
-
-int meleeApproachSlot(const BattleMovementPlanInput& world,
-                      const BattleUnitState& unit,
-                      const BattleUnitState& target)
-{
-    if (unit.speed <= 0.0)
-    {
-        return unit.assignedSlot;
-    }
-    if (battleMovementTaXueUnstable(unit))
-    {
-        return unit.assignedSlot;
-    }
-    if (unit.assignedSlot != 0)
-    {
-        return unit.assignedSlot;
-    }
-    return defaultMeleeApproachSlot(world, unit, target);
+    if (bestClearance > 0.0)
+        claims.push_back(best);
+    return best;
 }
 
 bool reservationConflicts(const BattleMovementPlanInput& world,
@@ -868,108 +777,26 @@ std::optional<Pointf> bodySeparationDirection(const BattleMovementPlanInput& wor
     return unitVector(direction);
 }
 
-bool sharesFrontlineTarget(const BattleMovementPlanInput& world,
-                           const BattleUnitState& unit,
-                           const BattleUnitState& other,
-                           const BattleUnitState& target)
+double crowdingCost(const BattleMovementPlanInput& world, int unitId, Pointf position)
 {
-    if (!other.alive
-        || other.id == unit.id
-        || other.team != unit.team
-        || other.style != CombatStyle::Melee
-        || battleMovementTaXueUnstable(other))
-    {
-        return false;
-    }
-
-    const auto* otherTarget = nearestEnemy(world, other).unit;
-    if (!otherTarget || otherTarget->id != target.id)
-    {
-        return false;
-    }
-
-    const double frontlineBand = world.config.meleeAttackReach + world.config.engagementDeadband;
-    return battleDistance2d(other.position, target.position) <= frontlineBand;
-}
-
-double nearestFrontlineAllyDistance(const BattleMovementPlanInput& world,
-                                    const BattleUnitState& unit,
-                                    const BattleUnitState& target,
-                                    Pointf position)
-{
-    double nearest = std::numeric_limits<double>::max();
+    // Standing sprites and bars are taller than they are wide. Penalize their
+    // projected overlap, including foes and allies fighting different targets.
+    const double spacing = comfortableSpacing(world.config);
+    const double height = spacing * 1.75;
+    double cost = 0.0;
     for (const auto& other : world.units)
     {
-        if (!sharesFrontlineTarget(world, unit, other, target))
-        {
+        if (!other.alive || other.id == unitId || battleMovementTaXueUnstable(other))
             continue;
-        }
-        nearest = std::min(nearest, battleDistance2d(position, other.position));
-    }
-    return nearest;
-}
-
-std::optional<Pointf> frontlineSoftSpreadDirection(const BattleMovementPlanInput& world,
-                                                   const BattleUnitState& unit,
-                                                   const BattleUnitState& target)
-{
-    if (unit.style != CombatStyle::Melee || battleMovementTaXueUnstable(unit))
-    {
-        return std::nullopt;
-    }
-
-    const double frontlineBand = world.config.meleeAttackReach + world.config.engagementDeadband;
-    if (battleDistance2d(unit.position, target.position) > frontlineBand)
-    {
-        return std::nullopt;
-    }
-
-    auto awayFromTarget = unit.position - target.position;
-    awayFromTarget.z = 0;
-    if (awayFromTarget.norm() <= 0.01f)
-    {
-        const double angle = (unit.id * 37 + target.id * 53) * BattlePi / 180.0;
-        awayFromTarget = battleDirection(angle);
-    }
-    awayFromTarget = unitVector(awayFromTarget);
-
-    Pointf direction;
-    const double comfortableSpacing = comfortableMeleeSpacing(world.config);
-    for (const auto& other : world.units)
-    {
-        if (!sharesFrontlineTarget(world, unit, other, target))
+        const double overlapX = spacing - std::abs(position.x - other.position.x);
+        const double overlapY = height - std::abs(position.y - other.position.y) * IsometricDepthScale;
+        if (overlapX > 0 && overlapY > 0)
         {
-            continue;
+            const double overlap = overlapX * overlapY / spacing;
+            cost += overlap * overlap;
         }
-
-        const double distance = battleDistance2d(unit.position, other.position);
-        if (distance >= comfortableSpacing)
-        {
-            continue;
-        }
-
-        auto awayFromOther = unit.position - other.position;
-        awayFromOther.z = 0;
-        if (awayFromOther.norm() <= 0.01f)
-        {
-            const double angle = (unit.id * 37 + other.id * 53) * BattlePi / 180.0;
-            awayFromOther = battleDirection(angle);
-        }
-        awayFromOther = unitVector(awayFromOther);
-
-        Pointf side{ -awayFromTarget.y, awayFromTarget.x, 0 };
-        if (dot2d(side, awayFromOther) < 0.0)
-        {
-            side = -side;
-        }
-        direction += unitVector(side) * static_cast<float>(comfortableSpacing - distance);
     }
-
-    if (direction.norm() <= 0.01f)
-    {
-        return std::nullopt;
-    }
-    return unitVector(direction);
+    return cost;
 }
 
 MoveProbe probeMoveInWorld(const BattleMovementPlanInput& world,
@@ -1043,80 +870,46 @@ std::optional<MovementDecision> trySkirmishStep(
     return std::nullopt;
 }
 
-std::optional<MovementDecision> tryFrontlineSoftSpread(const BattleMovementPlanInput& world,
-                                                       const BattleMovementTerrainLookup& terrain,
-                                                       const BattleUnitState& unit,
-                                                       const BattleUnitState& target,
-                                                       const FrameMovementReservationMap& reservations)
+std::optional<MovementDecision> trySpacingStep(const BattleMovementPlanInput& world,
+                                               const BattleMovementTerrainLookup& terrain,
+                                               const BattleUnitState& unit,
+                                               const BattleUnitState& target,
+                                               const FrameMovementReservationMap& reservations)
 {
-    const auto direction = frontlineSoftSpreadDirection(world, unit, target);
-    if (!direction)
-    {
+    const double reach = movementReach(world.config, unit);
+    if (!unit.canRepositionDuringCooldown || unit.speed <= 0 || unit.position.z > 0
+        || battleMovementTaXueUnstable(unit))
         return std::nullopt;
-    }
 
-    const auto next = unit.position + *direction * unit.speed;
-    const double frontlineBand = world.config.meleeAttackReach + world.config.engagementDeadband;
-    if (battleDistance2d(next, target.position) > frontlineBand)
-    {
+    // Only move when the whole group benefits. A small threshold lets a dense
+    // formation settle instead of exchanging tiny improvements every frame.
+    double bestCost = crowdingCost(world, unit.id, unit.position) - unit.speed * unit.speed;
+    if (bestCost <= 0)
         return std::nullopt;
-    }
 
-    const double currentClearance = nearestFrontlineAllyDistance(world, unit, target, unit.position);
-    const double nextClearance = nearestFrontlineAllyDistance(world, unit, target, next);
-    if (nextClearance <= currentClearance + 0.1)
+    static const auto directions = []
     {
-        return std::nullopt;
-    }
+        std::array<Pointf, 16> result;
+        for (int i = 0; i < static_cast<int>(result.size()); ++i)
+            result[i] = battleDirection(i * BattlePi / 8);
+        return result;
+    }();
 
-    auto probe = probeMoveInWorld(world, terrain, unit, next, false, reservations, false, false);
-    if (!probe.canMove)
+    std::optional<MovementDecision> best;
+    for (const auto direction : directions)
     {
-        return std::nullopt;
-    }
+        const auto next = unit.position + direction * unit.speed;
+        if (distance2dSquared(next, target.position) > reach * reach)
+            continue;
+        const double cost = crowdingCost(world, unit.id, next);
+        if (cost >= bestCost || !terrain.segmentClear(unit.position, next)
+            || !probeMoveInWorld(world, terrain, unit, next, false, reservations, false, false).canMove)
+            continue;
 
-    return moveDecision(unit, target, *direction, next);
-}
-
-std::vector<Pointf> blockerDetourDirections(const BattleUnitState& unit,
-                                            const BattleUnitState& blocker,
-                                            Pointf desired)
-{
-    auto toBlocker = blocker.position - unit.position;
-    toBlocker.z = 0;
-    if (toBlocker.norm() <= 0.01f)
-    {
-        const double angle = (unit.id * 37 + blocker.id * 53) * BattlePi / 180.0;
-        toBlocker = battleDirection(angle);
+        bestCost = cost;
+        best = moveDecision(unit, target, direction, next);
     }
-    toBlocker = unitVector(toBlocker);
-
-    Pointf side{ -toBlocker.y, toBlocker.x, 0 };
-    auto desiredDirection = desired - unit.position;
-    desiredDirection.z = 0;
-    if (desiredDirection.norm() > 0.01f)
-    {
-        desiredDirection = unitVector(desiredDirection);
-        const double sideProgress = dot2d(side, desiredDirection);
-        const double oppositeProgress = dot2d(-side, desiredDirection);
-        if (sideProgress < oppositeProgress
-            || (sideProgress == oppositeProgress && deterministicSide(unit.id, blocker.id) < 0))
-        {
-            side = -side;
-        }
-    }
-    else if (deterministicSide(unit.id, unit.assignedSlot) < 0)
-    {
-        side = -side;
-    }
-
-    const auto away = -toBlocker;
-    return {
-        side,
-        unitVector(side + away * 0.5f),
-        -side,
-        unitVector(-side + away * 0.5f),
-    };
+    return best;
 }
 
 std::vector<Pointf> cooperativeYieldDirections(const BattleUnitState& unit,
@@ -1183,14 +976,8 @@ void pruneMovementDetourRequests(BattleMovementPlanInput& world)
     for (auto it = world.detourRequests.begin(); it != world.detourRequests.end();)
     {
         const auto* unit = tryFindById(world.units, it->first);
-        const bool localPocketDetour = isLocalPocketDetour(it->second);
-        const auto* blocker = !localPocketDetour && it->second.blockerUnitId >= 0
-            ? tryFindById(world.units, it->second.blockerUnitId)
-            : nullptr;
-        if (!unit
-            || !unit->alive
-            || (!localPocketDetour && (!blocker || !blocker->alive))
-            || it->second.expiresFrame <= world.frame)
+        const auto* target = tryFindById(world.units, it->second.targetId);
+        if (!unit || !unit->alive || !target || !target->alive || it->second.expiresFrame <= world.frame)
         {
             it = world.detourRequests.erase(it);
             continue;
@@ -1240,29 +1027,8 @@ void requestMovementYield(FrameMovementYieldRequestMap& requests,
                           const BattleUnitState& blocker,
                           Pointf desired)
 {
-    if (!blocker.alive
-        || blocker.team != requester.team
-        || requester.style != CombatStyle::Melee
-        || blocker.style != CombatStyle::Melee
-        || battleMovementTaXueUnstable(blocker))
-    {
+    if (blocker.team != requester.team || blocker.style != CombatStyle::Melee)
         return;
-    }
-
-    auto requesterToBlocker = blocker.position - requester.position;
-    requesterToBlocker.z = 0;
-    auto requesterToDesired = desired - requester.position;
-    requesterToDesired.z = 0;
-    if (requesterToBlocker.norm() <= 0.01f || requesterToDesired.norm() <= 0.01f)
-    {
-        return;
-    }
-    requesterToBlocker = unitVector(requesterToBlocker);
-    requesterToDesired = unitVector(requesterToDesired);
-    if (dot2d(requesterToBlocker, requesterToDesired) <= 0.0)
-    {
-        return;
-    }
 
     requests[blocker.id] = BattleMovementYieldRequest{
         blocker.id,
@@ -1273,232 +1039,141 @@ void requestMovementYield(FrameMovementYieldRequestMap& requests,
     };
 }
 
-void requestMovementYield(FrameMovementYieldRequestMap& requests,
-                          const BattleMovementPlanInput& world,
-                          const BattleUnitState& requester,
-                          int blockerId,
-                          Pointf desired)
+// Check for room to pass at the blocker, not just at the next step. Otherwise
+// a fighter can commit to the narrow pocket between an ally and a wall.
+int routeFlankSide(const BattleMovementPlanInput& world,
+                   const BattleMovementTerrainLookup& terrain,
+                   const BattleUnitState& unit,
+                   Pointf forward,
+                   FrameMovementYieldRequestMap& requests)
 {
-    const auto* blocker = tryFindById(world.units, blockerId);
-    if (!blocker)
-    {
-        return;
-    }
-    requestMovementYield(requests, world, requester, *blocker, desired);
-}
-
-void requestMovementDetour(FrameMovementDetourRequestMap& requests,
-                           const BattleMovementPlanInput& world,
-                           const BattleMovementTerrainLookup& terrain,
-                           const BattleUnitState& requester,
-                           int blockerId,
-                           Pointf desired)
-{
-    if (requests.contains(requester.id))
-    {
-        return;
-    }
-    const auto active = world.detourRequests.find(requester.id);
-    if (active != world.detourRequests.end() && isLocalPocketDetour(active->second))
-    {
-        return;
-    }
-
-    const auto* blocker = tryFindById(world.units, blockerId);
-    if (!blocker
-        || !blocker->alive
-        || blocker->team != requester.team
-        || requester.style != CombatStyle::Melee
-        || battleMovementTaXueUnstable(requester))
-    {
-        return;
-    }
-
-    if (!terrain.segmentClear(requester.position, desired))
-    {
-        return;
-    }
-    if (terrain.blockedCellNear(requester.position, world.config.bodyRadius * 3.0))
-    {
-        return;
-    }
-
-    const auto directions = blockerDetourDirections(requester, *blocker, desired);
-    if (directions.empty())
-    {
-        return;
-    }
-
-    Pointf bestDirection = directions.front();
-    double bestClearance = -1.0;
-    for (auto direction : directions)
-    {
-        direction = unitVector(direction);
-        auto next = requester.position + direction * requester.speed;
-        if (!terrain.allows(next))
-        {
-            continue;
-        }
-        double clearance = std::numeric_limits<double>::max();
-        for (const auto& other : world.units)
-        {
-            if (!other.alive || other.id == requester.id || other.team != requester.team)
-            {
-                continue;
-            }
-            clearance = std::min(clearance, battleDistance2d(next, other.position));
-        }
-        if (clearance > bestClearance)
-        {
-            bestClearance = clearance;
-            bestDirection = direction;
-        }
-    }
-    if (bestClearance < 0.0)
-    {
-        return;
-    }
-    if (active != world.detourRequests.end()
-        && active->second.direction.norm() > 0.01f)
-    {
-        bestDirection = blendUnitDirections(active->second.direction, bestDirection, 0.25);
-    }
-
-    requests[requester.id] = BattleMovementDetourRequest{
-        requester.id,
-        blocker->id,
-        unitVector(bestDirection),
-        world.frame + 8,
-    };
-}
-
-void requestCooperativeMovement(FrameMovementYieldRequestMap& yieldRequests,
-                                FrameMovementDetourRequestMap& detourRequests,
-                                const BattleMovementPlanInput& world,
-                                const BattleMovementTerrainLookup& terrain,
-                                const BattleUnitState& requester,
-                                const MoveProbe& probe,
-                                Pointf desired)
-{
-    if (probe.reason != MoveBlockReason::Ally)
-    {
-        return;
-    }
-
-    requestMovementYield(yieldRequests, world, requester, probe.blockerId, desired);
-    requestMovementDetour(detourRequests, world, terrain, requester, probe.blockerId, desired);
-}
-
-struct ApproachCorridorBlocker
-{
-    const BattleUnitState* unit{};
-    double projection{};
-};
-
-double approachCorridorLookahead(const BattleMovementPlanInput& world, const BattleUnitState& requester)
-{
-    return std::max(world.config.bodyRadius * 2.0, world.config.bodyRadius + requester.speed * 6.0);
-}
-
-std::optional<ApproachCorridorBlocker> approachCorridorBlocker(const BattleMovementPlanInput& world,
-                                                               const BattleUnitState& requester,
-                                                               Pointf desired)
-{
-    if (requester.style != CombatStyle::Melee)
-    {
-        return std::nullopt;
-    }
-
-    auto approach = desired - requester.position;
-    approach.z = 0;
-    if (approach.norm() <= 0.01f)
-    {
-        return std::nullopt;
-    }
-    approach = unitVector(approach);
-
-    const BattleUnitState* blocker = nullptr;
-    double bestProjection = std::numeric_limits<double>::max();
-    const double maximumProjection = approachCorridorLookahead(world, requester);
-    const double maximumLateral = world.config.bodyRadius * 0.65;
+    const auto next = unit.position + forward * unit.speed;
+    const int tie = deterministicSide(unit.id, unit.assignedSlot);
+    const Pointf lateral{-forward.y, forward.x, 0};
     for (const auto& other : world.units)
     {
-        if (!other.alive
-            || other.id == requester.id
-            || other.team != requester.team
-            || other.style != CombatStyle::Melee
-            || battleMovementTaXueUnstable(other))
-        {
+        if (!other.alive || other.id == unit.id || battleMovementTaXueUnstable(other)
+            || distance2dSquared(next, other.position) >= world.config.bodyRadius * world.config.bodyRadius)
             continue;
-        }
-
-        auto otherPosition = other.position;
-        const auto reservation = world.movementReservations.find(other.id);
-        if (reservation != world.movementReservations.end())
-        {
-            otherPosition = reservation->second.position;
-        }
-        auto toOther = otherPosition - requester.position;
-        toOther.z = 0;
-        const double projection = dot2d(toOther, approach);
-        if (projection <= 0.0 || projection > maximumProjection)
-        {
-            continue;
-        }
-
-        auto lateral = toOther - approach * projection;
-        lateral.z = 0;
-        if (lateral.norm() > maximumLateral)
-        {
-            continue;
-        }
-
-        if (projection < bestProjection)
-        {
-            bestProjection = projection;
-            blocker = &other;
-        }
+        requestMovementYield(requests, world, unit, other, next);
+        const double offset = dot2d(unit.position - other.position, lateral);
+        const int side = std::abs(offset) > 0.01 ? (offset > 0 ? 1 : -1) : tie;
+        const auto clearance = lateral * (side * world.config.bodyRadius);
+        if (!terrain.segmentClear(unit.position, other.position + clearance)
+            && terrain.segmentClear(unit.position, other.position - clearance))
+            return -side;
+        return side;
     }
-    if (!blocker)
-    {
-        return std::nullopt;
-    }
-    return ApproachCorridorBlocker{ blocker, bestProjection };
+    return tie;
 }
 
-std::vector<Pointf> proactiveApproachDetourDirections(const BattleMovementPlanInput& world,
-                                                       const BattleUnitState& requester,
-                                                       Pointf desired,
-                                                       const std::optional<ApproachCorridorBlocker>& blocker)
+// In a body-width gap none of the sampled headings may fit. Center on the
+// bisector of the two bodies and keep moving across it until clear.
+std::optional<Pointf> gapDirection(std::span<const Pointf> neighbors, Pointf forward,
+                                   double speed, const BattleMovementConfig& config)
 {
-    if (battleMovementTaXueUnstable(requester) || !blocker)
+    const double width = config.bodyRadius * 2;
+    for (std::size_t i = 0; i < neighbors.size(); ++i)
     {
-        return {};
+        for (std::size_t j = i + 1; j < neighbors.size(); ++j)
+        {
+            const auto span = neighbors[j] - neighbors[i];
+            const double spanLength = span.norm();
+            if (spanLength < width || spanLength > width + config.engagementDeadband)
+                continue;
+            const auto across = unitVector(span);
+            const auto middle = (neighbors[i] + neighbors[j]) * 0.5;
+            const double shift = dot2d(middle, across) / speed;
+            if (std::abs(shift) >= 1 || middle.norm() > config.bodyRadius)
+                continue;
+            Pointf through{ -across.y, across.x, 0 };
+            if (dot2d(through, forward) < 0)
+                through = -through;
+            if (dot2d(through, forward) > 0.25)
+                return through * std::sqrt(1 - shift * shift) + across * shift;
+        }
     }
-
-    auto approach = unitVector(desired - requester.position);
-    const double lookahead = approachCorridorLookahead(world, requester);
-    const double urgency = std::clamp((lookahead - blocker->projection) / lookahead, 0.0, 1.0);
-    const double sideWeight = 0.35 + urgency * 0.65;
-    const auto around = blockerDetourDirections(requester, *blocker->unit, desired);
-    return {
-        unitVector(approach + around[0] * sideWeight),
-        unitVector(approach + around[2] * sideWeight),
-    };
+    return std::nullopt;
 }
 
-void requestApproachCorridorYield(FrameMovementYieldRequestMap& yieldRequests,
-                                  const BattleMovementPlanInput& world,
-                                  const BattleUnitState& requester,
-                                  Pointf desired,
-                                  const std::optional<ApproachCorridorBlocker>& blocker)
+// Score a short fan of steps before we touch another fighter. Hard collision checks
+// still run for the chosen step. The extra clearance is only a preference in tight gaps.
+void steerMeleeApproach(const BattleMovementPlanInput& world,
+                        const BattleMovementTerrainLookup& terrain,
+                        const BattleUnitState& unit,
+                        const BattleUnitState& target,
+                        Pointf desired,
+                        std::pmr::vector<Pointf>& directions,
+                        FrameMovementYieldRequestMap& yieldRequests)
 {
-    if (!blocker)
+    const auto forward = unitVector(target.position - unit.position);
+    const auto aim = unitVector(desired - unit.position);
+    const bool nearWall = terrain.blockedCellNear(unit.position, world.config.bodyRadius);
+    const double spacing = nearWall ? world.config.bodyRadius : comfortableSpacing(world.config);
+    const double lookahead = std::max(unit.speed, world.config.bodyRadius);
+    std::pmr::vector<Pointf> neighbors(world.frameMemoryResource);
+    for (const auto& other : world.units)
     {
+        if (!other.alive || other.id == unit.id || other.id == target.id || battleMovementTaXueUnstable(other))
+            continue;
+        const auto delta = other.position - unit.position;
+        if (dot2d(delta, delta) > (spacing + lookahead) * (spacing + lookahead))
+            continue;
+        neighbors.push_back(delta);
+        if (delta.norm() < world.config.bodyRadius + unit.speed * 2.0
+            && battleDistance2d(other.position, target.position) <= world.config.meleeAttackReach + world.config.engagementDeadband
+            && dot2d(delta, forward) > 0
+            && std::abs(delta.x * forward.y - delta.y * forward.x) < world.config.bodyRadius * 0.65)
+        {
+            requestMovementYield(yieldRequests, world, unit, other, target.position);
+        }
+    }
+    if (neighbors.empty())
         return;
-    }
 
-    requestMovementYield(yieldRequests, world, requester, *blocker->unit, desired);
+    const auto prior = world.detourRequests.find(unit.id);
+    const bool committed = prior != world.detourRequests.end();
+    const bool blocked = std::ranges::any_of(neighbors, [&](Pointf delta)
+    {
+        const double along = dot2d(delta, forward);
+        return along > 0 && (delta - forward * std::min(along, lookahead)).norm() < world.config.bodyRadius;
+    });
+    const Pointf tangent{ forward.y, -forward.x, 0 };
+    const int side = committed ? prior->second.side
+        : std::abs(dot2d(aim, tangent)) > 0.01 ? (dot2d(aim, tangent) > 0 ? 1 : -1)
+        : deterministicSide(unit.id, target.id);
+
+    struct Step
+    {
+        Pointf direction;
+        double score;
+        int order;
+    };
+    std::array<Step, SteeringDirections> steps;
+    for (int i = 0; i < static_cast<int>(steps.size()); ++i)
+    {
+        const auto direction = rotateBattlePoint(forward, i * BattlePi / (SteeringDirections / 2));
+        double cost = 0;
+        for (const auto delta : neighbors)
+        {
+            const double along = std::clamp(dot2d(delta, direction), unit.speed, lookahead);
+            const double clearance = (delta - direction * along).norm();
+            const double deficit = std::max(0.0, spacing - clearance) / world.config.engagementDeadband;
+            const double weight = delta.norm() < world.config.bodyRadius + unit.speed ? 2.0 : 1.0;
+            cost = std::max(cost, deficit * deficit * weight);
+        }
+        const double lateral = dot2d(direction, tangent) * side;
+        const double score = dot2d(direction, aim) + (committed && blocked ? 1.4 : 0.05) * lateral - cost;
+        steps[i] = { direction, score, i };
+    }
+    std::ranges::sort(steps, [](const Step& a, const Step& b)
+    {
+        return a.score == b.score ? a.order < b.order : a.score > b.score;
+    });
+    if (const auto gap = gapDirection(neighbors, forward, unit.speed, world.config))
+        directions.push_back(*gap);
+    for (const auto& step : steps)
+        directions.push_back(step.direction);
 }
 
 void recordMovementDecision(BattleTickResult& result, const BattleUnitState& unit, MovementDecision decision)
@@ -1571,196 +1246,6 @@ MoveProbe probeMoveInWorld(const BattleMovementPlanInput& world,
     return { true, MoveBlockReason::None, -1 };
 }
 
-template <typename Visitor>
-void visitMovementOccupants(const BattleMovementPlanInput& world,
-                            const BattleUnitState& unit,
-                            const BattleUnitState& target,
-                            const FrameMovementReservationMap& reservations,
-                            Visitor&& visitor)
-{
-    const auto visit = [&](int occupiedBy, Pointf occupiedPosition)
-    {
-        if (occupiedBy != unit.id && occupiedBy != target.id)
-        {
-            visitor(occupiedPosition);
-        }
-    };
-
-    for (const auto& other : world.units)
-    {
-        if (other.alive)
-        {
-            visit(other.id, other.position);
-        }
-    }
-    for (const auto& [reservedBy, reservedPosition] : reservations)
-    {
-        visit(reservedBy, reservedPosition);
-    }
-    for (const auto& [reservedBy, reservation] : world.movementReservations)
-    {
-        visit(reservedBy, reservation.position);
-    }
-}
-
-double localBodyClearance(const BattleMovementPlanInput& world,
-                          const BattleUnitState& unit,
-                          const BattleUnitState& target,
-                          Pointf position,
-                          const FrameMovementReservationMap& reservations)
-{
-    double clearance = std::numeric_limits<double>::max();
-    visitMovementOccupants(world, unit, target, reservations, [&](Pointf occupiedPosition)
-        {
-            clearance = std::min(clearance, battleDistance2d(position, occupiedPosition));
-        });
-    return clearance;
-}
-
-bool localPocketBlocksApproach(const BattleMovementPlanInput& world,
-                               const BattleUnitState& unit,
-                               const BattleUnitState& target,
-                               const FrameMovementReservationMap& reservations)
-{
-    auto targetDirection = target.position - unit.position;
-    targetDirection.z = 0;
-    if (targetDirection.norm() <= 0.01f)
-    {
-        return false;
-    }
-    targetDirection = unitVector(targetDirection);
-
-    bool blocked = false;
-    const double lookahead = std::max(world.config.bodyRadius * 3.0, unit.speed * LocalPocketDetourFrames);
-    visitMovementOccupants(world, unit, target, reservations, [&](Pointf occupiedPosition)
-        {
-            auto toOccupant = occupiedPosition - unit.position;
-            toOccupant.z = 0;
-            const double projection = dot2d(toOccupant, targetDirection);
-            if (projection <= 0.0 || projection > lookahead)
-            {
-                return;
-            }
-            const auto lateral = toOccupant - targetDirection * projection;
-            if (lateral.norm() < world.config.bodyRadius)
-            {
-                blocked = true;
-            }
-        });
-    return blocked;
-}
-
-Pointf localPocketDetourDirection(const BattleMovementPlanInput& world,
-                                  const BattleUnitState& unit,
-                                  const BattleUnitState& target,
-                                  const BattleMovementDetourRequest& request,
-                                  const FrameMovementReservationMap& reservations)
-{
-    auto targetDirection = unitVector(target.position - unit.position);
-    const auto sideDirection = rotateBattlePoint(
-        targetDirection,
-        request.blockerUnitId == LocalPocketLeftDetourMarker ? BattlePi / 2.0 : -BattlePi / 2.0);
-
-    Pointf repulsion;
-    const double influenceRadius = comfortableMeleeSpacing(world.config) * 1.5;
-    visitMovementOccupants(world, unit, target, reservations, [&](Pointf occupiedPosition)
-        {
-            auto away = unit.position - occupiedPosition;
-            away.z = 0;
-            const double distance = away.norm();
-            if (distance <= 0.01 || distance >= influenceRadius)
-            {
-                return;
-            }
-            repulsion += unitVector(away) * static_cast<float>((influenceRadius - distance) / influenceRadius);
-        });
-    if (repulsion.norm() > 0.01f)
-    {
-        repulsion = unitVector(repulsion);
-    }
-
-    return unitVector(
-        targetDirection * 0.35f
-        + sideDirection * 0.65f
-        + repulsion);
-}
-
-std::optional<MovementDecision> tryLocalPocketEscape(const BattleMovementPlanInput& world,
-                                                     const BattleMovementTerrainLookup& terrain,
-                                                     const BattleUnitState& unit,
-                                                     const BattleUnitState& target,
-                                                     const FrameMovementReservationMap& reservations)
-{
-    if (unit.style != CombatStyle::Melee
-        || unit.speed <= 0.0
-        || battleMovementTaXueUnstable(unit)
-        || terrain.blockedCellNear(unit.position, world.config.bodyRadius * 3.0))
-    {
-        return std::nullopt;
-    }
-
-    auto targetDirection = target.position - unit.position;
-    targetDirection.z = 0;
-    if (targetDirection.norm() <= 0.01f)
-    {
-        return std::nullopt;
-    }
-    targetDirection = unitVector(targetDirection);
-
-    const double currentClearance = localBodyClearance(world, unit, target, unit.position, reservations);
-    if (currentClearance > comfortableMeleeSpacing(world.config))
-    {
-        return std::nullopt;
-    }
-    const int side = deterministicSide(unit.id, unit.assignedSlot);
-    const double candidateAngles[] = {
-        BattlePi / 2.0 * side,
-        -BattlePi / 2.0 * side,
-        BattlePi * 3.0 / 4.0 * side,
-        -BattlePi * 3.0 / 4.0 * side,
-        BattlePi,
-    };
-
-    std::optional<MovementDecision> best;
-    double bestLateral = -1.0;
-    double bestClearance = currentClearance;
-    double bestTargetDistance = std::numeric_limits<double>::max();
-    for (const double angle : candidateAngles)
-    {
-        const auto direction = rotateBattlePoint(targetDirection, angle);
-        const auto next = unit.position + direction * unit.speed;
-        if (!terrain.segmentClear(unit.position, next))
-        {
-            continue;
-        }
-        const auto probe = probeMoveInWorld(world, terrain, unit, next, false, reservations, false, false);
-        if (!probe.canMove)
-        {
-            continue;
-        }
-
-        const double clearance = localBodyClearance(world, unit, target, next, reservations);
-        const double lateral = std::abs(targetDirection.x * direction.y - targetDirection.y * direction.x);
-        const double targetDistance = battleDistance2d(next, target.position);
-        if (clearance <= currentClearance + 0.1)
-        {
-            continue;
-        }
-        if (!best
-            || lateral > bestLateral + 0.01
-            || (std::abs(lateral - bestLateral) <= 0.01
-                && (clearance > bestClearance + 0.01
-                    || (std::abs(clearance - bestClearance) <= 0.01 && targetDistance < bestTargetDistance))))
-        {
-            best = moveDecision(unit, target, direction, next);
-            bestLateral = lateral;
-            bestClearance = clearance;
-            bestTargetDistance = targetDistance;
-        }
-    }
-    return best;
-}
-
 std::optional<MovementDecision> tryCooperativeYield(const BattleMovementPlanInput& world,
                                                      const BattleMovementTerrainLookup& terrain,
                                                      const BattleUnitState& unit,
@@ -1769,9 +1254,10 @@ std::optional<MovementDecision> tryCooperativeYield(const BattleMovementPlanInpu
                                                      const FrameMovementReservationMap& reservations)
 {
     const auto request = world.yieldRequests.find(unit.id);
-    if (request == world.yieldRequests.end()
-        || unit.style != CombatStyle::Melee
-        || canCastFromHere)
+    const double reach = movementReach(world.config, unit);
+    const bool inRange = battleDistance2d(unit.position, target.position) <= reach;
+    if (request == world.yieldRequests.end() || unit.style != CombatStyle::Melee || unit.speed <= 0.0
+        || canCastFromHere || (inRange && !unit.canRepositionDuringCooldown))
     {
         return std::nullopt;
     }
@@ -1779,6 +1265,8 @@ std::optional<MovementDecision> tryCooperativeYield(const BattleMovementPlanInpu
     for (auto direction : cooperativeYieldDirections(unit, request->second))
     {
         auto next = unit.position + direction * unit.speed;
+        if (inRange && battleDistance2d(next, target.position) > reach)
+            continue;
         auto probe = probeMoveInWorld(world, terrain, unit, next, false, reservations, false, false);
         if (!probe.canMove)
         {
@@ -1836,7 +1324,7 @@ std::optional<MovementDecision> chooseDashByDistance(const BattleMovementPlanInp
             terrain,
             unit,
             landing,
-            true,
+            unit.taXue,
             reservations,
             ignoreReservations,
             allowSoftReservations);
@@ -1888,10 +1376,8 @@ std::optional<MovementDecision> chooseDash(const BattleMovementPlanInput& world,
                                            bool allowSoftReservations)
 {
 
-    double targetDistance = battleDistance2d(unit.position, target.position);
-    double usefulGap = unit.style == CombatStyle::Melee
-        ? targetDistance - world.config.meleeAttackReach + world.config.engagementDeadband
-        : targetDistance - unit.reach + world.config.engagementDeadband;
+    const double targetDistance = battleDistance2d(unit.position, target.position);
+    const double usefulGap = targetDistance - movementReach(world.config, unit) + world.config.engagementDeadband;
     double minDistance = minimumDashDistanceFor(world, unit);
     double allowedDashDistance = allowedDashDistanceFor(world, unit);
     double maxDistance = std::min(allowedDashDistance, usefulGap);
@@ -2141,7 +1627,8 @@ BattleTickResult BattleMovementPlanner::tick()
     const BattleMovementTerrainLookup terrain(world_);
     FrameMovementReservationMap reservations(world_.frameMemoryResource);
     FrameMovementYieldRequestMap pendingYieldRequests(world_.frameMemoryResource);
-    FrameMovementDetourRequestMap pendingDetourRequests(world_.frameMemoryResource);
+    std::pmr::vector<Pointf> approachClaims(world_.frameMemoryResource);
+    approachClaims.reserve(world_.units.size());
 
     std::pmr::map<int, int> livingTeamSizes(world_.frameMemoryResource);
     for (const auto& unit : world_.units)
@@ -2188,6 +1675,22 @@ BattleTickResult BattleMovementPlanner::tick()
             unit->slotSwitchCooldownRemaining--;
         }
 
+        if (unit->physicsStep == MovementPhysicsStep::Pending && unit->dashCooldownRemaining > 0)
+            --unit->dashCooldownRemaining;
+
+        // The runtime already integrated this dash, including its final step.
+        // Standalone plans integrate below when there is no physics snapshot.
+        if (unit->physicsStep == MovementPhysicsStep::MovementDash)
+        {
+            decision.action = MovementAction::Dash;
+            decision.destination = unit->position;
+            if (unit->dashFramesRemaining > 0)
+                decision.velocity = unit->velocity;
+            else
+                recordEvent(result.events, BattleEventType::DashEnd, *unit, decision);
+            recordMovementDecision(result, *unit, decision);
+            continue;
+        }
         if (unit->dashFramesRemaining > 0)
         {
             auto next = unit->position + unit->velocity;
@@ -2196,15 +1699,11 @@ BattleTickResult BattleMovementPlanner::tick()
                 : MoveProbe{ false, MoveBlockReason::Wall, -1 };
             if (probe.canMove)
             {
-                unit->position = next;
                 decision.action = MovementAction::Dash;
                 decision.velocity = unit->velocity;
-                decision.destination = unit->position;
+                decision.destination = next;
                 recordEvent(result.events, BattleEventType::Movement, *unit, decision);
-            }
-            clearMovementReservation(world_, unit->id);
-            if (probe.canMove)
-            {
+                unit->position = next;
                 unit->dashFramesRemaining--;
             }
             else
@@ -2220,15 +1719,11 @@ BattleTickResult BattleMovementPlanner::tick()
             }
             if (probe.canMove && unit->dashFramesRemaining <= 0)
             {
+                decision.velocity = {};
                 recordEvent(result.events, BattleEventType::DashEnd, *unit, decision);
             }
             recordMovementDecision(result, *unit, decision);
             continue;
-        }
-
-        if (unit->dashCooldownRemaining > 0)
-        {
-            unit->dashCooldownRemaining--;
         }
 
         const auto nearest = nearestEnemy(world_, *unit);
@@ -2242,6 +1737,8 @@ BattleTickResult BattleMovementPlanner::tick()
 
         if (unit->targetId != target->id)
         {
+            // The committed flank is relative to the previous opponent.
+            world_.detourRequests.erase(unit->id);
             unit->targetId = target->id;
         }
         decision.targetId = target->id;
@@ -2264,6 +1761,8 @@ BattleTickResult BattleMovementPlanner::tick()
             reserveSameFrameDestination(*unit, decision.destination, reservations);
             reserveMovementDestination(world_, *unit, decision.destination);
             recordEvent(result.events, BattleEventType::DashStart, *unit, decision);
+            // The landing is reserved now. Velocity covers the distance over the next dashFrames ticks.
+            decision.destination = unit->position;
         };
 
         if (unit->taXue
@@ -2309,86 +1808,59 @@ BattleTickResult BattleMovementPlanner::tick()
             }
         }
 
-        const double meleeCastReach = unit->reach > 0.0 && unit->speed > 0.0
-            ? std::min(unit->reach, world_.config.meleeAttackReach)
-            : unit->reach > 0.0
-                ? unit->reach
-                : world_.config.meleeAttackReach;
-        bool canCastFromHere = unit->canAttack && targetDistance <= unit->reach;
-        if (unit->style == CombatStyle::Melee)
-        {
-            canCastFromHere = unit->canAttack && targetDistance <= meleeCastReach;
-        }
-        bool rangedCanHold = unit->style == CombatStyle::Ranged && targetDistance <= unit->reach;
-        bool meleeReady = unit->style == CombatStyle::Melee && targetDistance <= world_.config.meleeAttackReach;
+        const bool inRange = targetDistance <= movementReach(world_.config, *unit);
+        const bool canCastFromHere = unit->canAttack && inRange;
         if (meleeChaosActive)
         {
             --unit->postDashChaosFramesRemaining;
         }
         if (!meleeChaosActive && !bodyConflict)
         {
-            auto cooperativeYield = tryCooperativeYield(
-                world_,
-                terrain,
-                *unit,
-                *target,
-                canCastFromHere,
-                reservations);
-            if (cooperativeYield)
-            {
-                applyPlannedMove(world_, result, *unit, reservations, *cooperativeYield, decision);
-                recordMovementDecision(result, *unit, decision);
-                continue;
-            }
-        }
-        if (!meleeChaosActive && !bodyConflict && !canCastFromHere)
-        {
-            auto frontlineSpread = tryFrontlineSoftSpread(
-                world_,
-                terrain,
-                *unit,
-                *target,
-                reservations);
-            if (frontlineSpread)
-            {
-                applyPlannedMove(world_, result, *unit, reservations, *frontlineSpread, decision);
-                recordMovementDecision(result, *unit, decision);
-                continue;
-            }
-        }
-        if (skirmish && !meleeChaosActive && !bodyConflict)
-        {
-            if (auto step = trySkirmishStep(world_, terrain, *unit, *target, reservations))
+            auto step = tryCooperativeYield(world_, terrain, *unit, *target, canCastFromHere, reservations);
+            if (!step && !canCastFromHere && inRange)
+                step = trySpacingStep(world_, terrain, *unit, *target, reservations);
+            if (!step && skirmish)
+                step = trySkirmishStep(world_, terrain, *unit, *target, reservations);
+            if (step)
             {
                 applyPlannedMove(world_, result, *unit, reservations, *step, decision);
                 recordMovementDecision(result, *unit, decision);
                 continue;
             }
-        }
-        if (!meleeChaosActive && !bodyConflict && (canCastFromHere || rangedCanHold || meleeReady))
-        {
-            decision.action = MovementAction::AttackReady;
-            decision.destination = unit->position;
-            unit->velocity = { 0, 0, 0 };
-            clearMovementReservation(world_, unit->id);
-            recordEvent(result.events, BattleEventType::AttackReady, *unit, decision);
-            recordMovementDecision(result, *unit, decision);
-            continue;
+            if (inRange)
+            {
+                decision.action = MovementAction::AttackReady;
+                decision.destination = unit->position;
+                unit->velocity = {};
+                clearMovementReservation(world_, unit->id);
+                recordEvent(result.events, BattleEventType::AttackReady, *unit, decision);
+                recordMovementDecision(result, *unit, decision);
+                continue;
+            }
         }
 
-        Pointf desired = combatSlotPosition(world_, *unit, *target, unit->assignedSlot);
+        const bool unstable = battleMovementTaXueUnstable(*unit);
+        const bool approaching = unit->speed > 0 && !meleeChaosActive && !bodyConflict && !unstable && !inRange;
+        Pointf desired = target->position;
         if (meleeChaosActive)
-        {
             desired = meleeChaosDesiredPosition(world_, *unit, *target);
-        }
-        else if (unit->style == CombatStyle::Melee && targetDistance > world_.config.meleeAttackReach)
+        else if (unit->style == CombatStyle::Ranged || bodyConflict)
+            desired = combatSlotPosition(world_, *unit, *target, unit->assignedSlot);
+
+        const bool directRoute = terrain.segmentClear(unit->position, desired);
+        const bool meleeApproach = approaching && unit->style == CombatStyle::Melee && directRoute;
+        if (meleeApproach)
+            desired = meleeApproachPosition(world_, terrain, *unit, *target, approachClaims);
+
+        // Center sidesteps and any dash on the route through walkable terrain.
+        auto approach = desired - unit->position;
+        if (!directRoute)
         {
-            desired = terrain.segmentClear(unit->position, target->position)
-                ? combatSlotPosition(world_, *unit, *target, meleeApproachSlot(world_, *unit, *target))
-                : target->position;
+            if (auto pathDirection = terrainPathDirection(world_, terrain, *unit, desired))
+                approach = *pathDirection;
         }
 
-        bool shouldPlanDash = unit->dashCooldownRemaining <= 0
+        const bool shouldPlanDash = unit->dashCooldownRemaining <= 0
             && !meleeChaosActive
             && (unit->taXue
                 ? targetDistance > world_.config.meleeAttackReach * 1.1
@@ -2397,15 +1869,14 @@ BattleTickResult BattleMovementPlanner::tick()
                     : unit->reach + world_.config.tileWidth * 2.0));
         if (shouldPlanDash)
         {
-            auto dashDirection = desired - unit->position;
             auto dash = chooseDashWithSoftFallback(
                 world_,
                 terrain,
                 *unit,
                 *target,
-                dashDirection,
+                approach,
                 reservations,
-                unit->taXue || battleMovementTaXueUnstable(*unit));
+                unit->taXue);
             if (dash)
             {
                 commitPlannedDash(
@@ -2418,46 +1889,19 @@ BattleTickResult BattleMovementPlanner::tick()
             }
         }
 
-        bool moved = false;
-        MoveProbe lastProbe;
-        const auto corridorBlocker = approachCorridorBlocker(world_, *unit, desired);
-        requestApproachCorridorYield(pendingYieldRequests, world_, *unit, desired, corridorBlocker);
-        auto directions = candidateDirections(world_, *unit, *target, desired);
-        const auto proactiveDetours = proactiveApproachDetourDirections(world_, *unit, desired, corridorBlocker);
-        directions.insert(directions.begin(), proactiveDetours.begin(), proactiveDetours.end());
-        std::optional<Pointf> activePocketDirection;
-        auto detourRequest = world_.detourRequests.find(unit->id);
-        if (detourRequest != world_.detourRequests.end()
-            && isLocalPocketDetour(detourRequest->second))
+        std::pmr::vector<Pointf> directions(world_.frameMemoryResource);
+        directions.reserve(SteeringDirections + 1);
+        if (meleeApproach)
         {
-            if (localPocketBlocksApproach(world_, *unit, *target, reservations))
-            {
-                detourRequest->second.expiresFrame = world_.frame + LocalPocketDetourFrames;
-                activePocketDirection = blendUnitDirections(
-                    localPocketDetourDirection(world_, *unit, *target, detourRequest->second, reservations),
-                    unit->velocity,
-                    0.25);
-            }
-            else
-            {
-                world_.detourRequests.erase(detourRequest);
-                detourRequest = world_.detourRequests.end();
-            }
+            steerMeleeApproach(world_, terrain, *unit, *target, desired, directions, pendingYieldRequests);
         }
-        if (detourRequest != world_.detourRequests.end()
-            && !isLocalPocketDetour(detourRequest->second)
-            && detourRequest->second.blockerUnitId >= 0
-            && detourRequest->second.direction.norm() > 0.01f)
+        if (directions.empty())
         {
-            const auto detourDirection = blendUnitDirections(
-                detourRequest->second.direction,
-                unit->velocity,
-                0.35);
-            directions.insert(directions.begin(), detourDirection);
-            if (unit->velocity.norm() > 0.01f)
-            {
-                directions.insert(directions.begin(), unitVector(unit->velocity));
-            }
+            const auto forward = unitVector(approach.norm() > 0.01f ? approach : target->position - unit->position);
+            const int side = approaching && !meleeApproach
+                ? routeFlankSide(world_, terrain, *unit, forward, pendingYieldRequests)
+                : deterministicSide(unit->id, unit->assignedSlot);
+            appendApproachDirections(directions, forward, side);
         }
         if (bodyConflict)
         {
@@ -2466,39 +1910,27 @@ BattleTickResult BattleMovementPlanner::tick()
                 directions.insert(directions.begin(), *separationDirection);
             }
         }
-        if (!terrain.segmentClear(unit->position, desired))
+        MoveProbe primaryProbe;
+        const auto tryProbeDirections = [&](bool allowSoftReservations)
         {
-            if (auto pathDirection = terrainPathDirection(world_, terrain, *unit, desired))
+            for (std::size_t i = 0; i < directions.size(); ++i)
             {
-                directions.insert(directions.begin(), *pathDirection);
-            }
-        }
-        if (activePocketDirection)
-        {
-            directions.insert(directions.begin(), *activePocketDirection);
-        }
-        const auto tryProbeDirections = [&](std::span<const Pointf> candidateDirs,
-                                            bool ignoreUnits,
-                                            bool ignoreReservations,
-                                            bool soft)
-        {
-            for (auto direction : candidateDirs)
-            {
+                const auto direction = directions[i];
                 auto next = unit->position + direction * unit->speed;
                 auto probe = probeMoveInWorld(
                     world_,
                     terrain,
                     *unit,
                     next,
-                    ignoreUnits,
+                    unstable,
                     reservations,
-                    ignoreReservations,
-                    soft);
-                lastProbe = probe;
+                    unstable,
+                    allowSoftReservations);
+                // The last sidestep might hit a wall unrelated to the actual obstruction.
+                if (i == 0)
+                    primaryProbe = probe;
                 if (!probe.canMove)
                 {
-                    requestCooperativeMovement(
-                        pendingYieldRequests, pendingDetourRequests, world_, terrain, *unit, probe, desired);
                     continue;
                 }
                 applyPlannedMove(
@@ -2513,51 +1945,28 @@ BattleTickResult BattleMovementPlanner::tick()
             return false;
         };
 
-        const bool unstable = battleMovementTaXueUnstable(*unit);
-        moved = tryProbeDirections(directions, unstable, unstable, false);
-        if (!moved && !unstable)
-        {
-            moved = tryProbeDirections(directions, false, false, true);
-        }
+        bool moved = tryProbeDirections(false) || (!unstable && tryProbeDirections(true));
 
-        if (!moved)
+        if (moved && meleeApproach)
         {
-            auto pocketEscape = tryLocalPocketEscape(world_, terrain, *unit, *target, reservations);
-            if (pocketEscape)
+            const auto outward = unitVector(unit->position - target->position);
+            const auto direction = unitVector(decision.velocity);
+            const double turn = outward.x * direction.y - outward.y * direction.x;
+            if (std::abs(turn) > 0.7)
             {
-                applyPlannedMove(world_, result, *unit, reservations, *pocketEscape, decision);
-                const auto targetDirection = unitVector(target->position - unit->position);
-                const double selectedSide = targetDirection.x * decision.velocity.y - targetDirection.y * decision.velocity.x;
-                pendingDetourRequests[unit->id] = BattleMovementDetourRequest{
-                    unit->id,
-                    selectedSide >= 0.0 ? LocalPocketLeftDetourMarker : LocalPocketRightDetourMarker,
-                    unitVector(decision.velocity),
-                    world_.frame + LocalPocketDetourFrames,
-                };
-                moved = true;
-            }
-        }
-
-        if (!moved && (lastProbe.reason == MoveBlockReason::Ally || lastProbe.reason == MoveBlockReason::Reservation))
-        {
-            const auto* blocker = lastProbe.blockerId >= 0
-                ? tryFindById(world_.units, lastProbe.blockerId)
-                : nullptr;
-            if (blocker)
-            {
-                moved = tryProbeDirections(
-                    blockerDetourDirections(*unit, *blocker, desired),
-                    false,
-                    false,
-                    true);
+                auto& detour = world_.detourRequests[unit->id];
+                if (detour.side == 0)
+                    detour.side = turn > 0 ? 1 : -1;
+                detour.targetId = target->id;
+                detour.expiresFrame = world_.frame + DetourCommitFrames;
             }
         }
 
         if (!moved)
         {
-            decision.blockReason = lastProbe.reason;
-            decision.blockerId = lastProbe.blockerId;
-            if (lastProbe.reason == MoveBlockReason::Ally || lastProbe.reason == MoveBlockReason::Reservation)
+            decision.blockReason = primaryProbe.reason;
+            decision.blockerId = primaryProbe.blockerId;
+            if (primaryProbe.reason == MoveBlockReason::Ally || primaryProbe.reason == MoveBlockReason::Reservation)
             {
                 if (unit->slotSwitchCooldownRemaining <= 0)
                 {
@@ -2572,15 +1981,14 @@ BattleTickResult BattleMovementPlanner::tick()
                     }
                 }
 
-                auto dashDirection = desired - unit->position;
                 auto dash = chooseDashWithSoftFallback(
                     world_,
                     terrain,
                     *unit,
                     *target,
-                    dashDirection,
+                    approach,
                     reservations,
-                    unit->taXue || battleMovementTaXueUnstable(*unit));
+                    unit->taXue);
                 if (dash)
                 {
                     commitPlannedDash(*dash, world_.config.dashCooldownFrames);
@@ -2591,7 +1999,7 @@ BattleTickResult BattleMovementPlanner::tick()
                     recordEvent(result.events, BattleEventType::BlockedByAlly, *unit, decision);
                 }
             }
-            else if (lastProbe.reason == MoveBlockReason::Wall)
+            else if (primaryProbe.reason == MoveBlockReason::Wall)
             {
                 recordEvent(result.events, BattleEventType::BlockedByWall, *unit, decision);
             }
@@ -2608,10 +2016,6 @@ BattleTickResult BattleMovementPlanner::tick()
     for (const auto& [unitId, request] : pendingYieldRequests)
     {
         world_.yieldRequests[unitId] = request;
-    }
-    for (const auto& [unitId, request] : pendingDetourRequests)
-    {
-        world_.detourRequests[unitId] = request;
     }
 
     world_.frame++;

@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <string>
@@ -668,6 +669,7 @@ TEST_CASE("MeleeCooperation_FrontlinerYieldsNextFrameWhenNotAttackReady", "[batt
         { 116, 1, { 300, 100, 0 } },
     });
     world.units[0].canAttack = false;
+    world.units[0].canRepositionDuringCooldown = true;
     world.units[2].speed = 0.0;
 
     auto first = BattleMovementPlanner(world).tick();
@@ -787,6 +789,8 @@ TEST_CASE("MeleeCooperation_FrontlineSoftSpreadOpensStableGap", "[battle][moveme
     });
     world.units[0].canAttack = false;
     world.units[1].canAttack = false;
+    world.units[0].canRepositionDuringCooldown = true;
+    world.units[1].canRepositionDuringCooldown = true;
     world.units[2].speed = 0.0;
 
     const double startingGap = pointDistance(world.units[0].position, world.units[1].position);
@@ -811,6 +815,92 @@ TEST_CASE("MeleeCooperation_FrontlineSoftSpreadOpensStableGap", "[battle][moveme
     auto settled = BattleMovementPlanner(run.world).tick();
     CHECK(settled.decisions.at(1).action == MovementAction::AttackReady);
     CHECK(settled.decisions.at(2).action == MovementAction::AttackReady);
+}
+
+TEST_CASE("BattleMovement_MeleeKeepsApproachAcrossNearTiesUntilAnEnemyIsInReach", "[battle][movement]")
+{
+    auto world = worldWith({
+        unit(0, 0, { 100, 100 }), unit(1, 1, { 260, 100 }), unit(2, 1, { 100, 265 }),
+    });
+    world.units[0].targetId = 2;
+    world.units[1].speed = world.units[2].speed = 0;
+    CHECK(BattleMovementPlanner(world).tick().decisions.at(0).targetId == 2);
+    world.units[1].position.x = 205;
+    world.units[2].position.y = 212;
+    const auto decision = BattleMovementPlanner(world).tick().decisions.at(0);
+    CHECK(decision.targetId == 1);
+    CHECK(decision.action == MovementAction::AttackReady);
+}
+
+TEST_CASE("BattleMovement_CooldownOpensSpaceInProjectionWithoutLeavingReach", "[battle][movement]")
+{
+    auto world = worldWith({
+        unit(0, 0, { 100, 100 }), unit(1, 0, { 100, 172 }),
+        unit(2, 1, { 190, 100 }), unit(3, 1, { 190, 172 }),
+    });
+    for (auto& fighter : world.units)
+    {
+        fighter.canAttack = false;
+        fighter.canRepositionDuringCooldown = true;
+    }
+    for (int frame = 0; frame < 30; ++frame)
+    {
+        const auto tick = BattleMovementPlanner(world).tick();
+        applyMovementTickToPlanWorld(world, tick);
+        for (const auto& fighter : world.units)
+        {
+            const auto& target = world.units[fighter.targetId];
+            CHECK(pointDistance(fighter.position, target.position) <= world.config.meleeAttackReach);
+        }
+    }
+    for (const auto& fighter : world.units)
+    {
+        for (const auto& other : world.units)
+        {
+            if (fighter.id >= other.id) continue;
+            auto gap = fighter.position - other.position;
+            gap.y *= 0.5f;
+            CHECK(gap.norm() >= world.config.bodyRadius);
+        }
+    }
+}
+
+TEST_CASE("BattleMovement_TwoRanksEngageAndSettleWithReadableSpacing", "[battle][movement]")
+{
+    auto world = worldWith({});
+    for (int i = 0; i < 12; ++i)
+    {
+        const bool enemy = i >= 6;
+        const float depth = float((i % 6) / 3 * 72);
+        auto fighter = unit(i, enemy ? 1 : 0, { enemy ? 500 + depth : 160 - depth, float(248 + i % 3 * 72) });
+        fighter.reach = world.config.meleeAttackReach;
+        fighter.speed = 4;
+        world.units.push_back(fighter);
+    }
+    std::array<bool, 12> reached{};
+    int crowdedPairs = 0;
+    for (int frame = 1; frame <= 200; ++frame)
+    {
+        const auto tick = BattleMovementPlanner(world).tick();
+        applyMovementTickToPlanWorld(world, tick);
+        for (auto& fighter : world.units)
+        {
+            if (tick.decisions.at(fighter.id).action == MovementAction::AttackReady)
+                reached[fighter.id] = true;
+            fighter.canRepositionDuringCooldown = reached[fighter.id] && frame % 60 >= 40;
+            fighter.canAttack = !fighter.canRepositionDuringCooldown;
+            if (frame <= 160) continue;
+            for (const auto& other : world.units)
+            {
+                if (fighter.id >= other.id) continue;
+                auto gap = fighter.position - other.position;
+                gap.y *= 0.5f;
+                if (gap.norm() < world.config.bodyRadius) ++crowdedPairs;
+            }
+        }
+    }
+    CHECK(std::ranges::all_of(reached, [](bool ready) { return ready; }));
+    CHECK(crowdedPairs <= 40); // At most one close pair per frame on average.
 }
 
 TEST_CASE("ReservationHorizon_AvoidsSoftReservedStepWhenAlternativeExists", "[battle][movement]")
@@ -1016,6 +1106,58 @@ TEST_CASE("CorneredRanged_NoWallBumpLoop", "[battle][movement]")
     CHECK(run.stats.at(1).attackReadyFrames > 30);
 }
 
+TEST_CASE("Melee pathing flanks a stationary ally along the wall route", "[battle][movement][terrain]")
+{
+    BattleMovementPathState paths;
+    auto world = makeWorld({
+        {116, 0, {161, 144}},
+        {97, 0, {161, 198}},
+        {4, 1, {324, 144}},
+    }, terrainGridWithVerticalWallGap(12, 5, 9));
+    world.pathState = &paths;
+    world.units[0].dashCooldownRemaining = 999;
+    world.units[1].speed = 0;
+    world.units[2].speed = 0;
+    const auto result = BattleMovementPlanner(world).tick();
+    const auto& step = result.decisions.at(1);
+    REQUIRE(step.action == MovementAction::Move);
+    CHECK(step.velocity.x < 0);
+    CHECK(result.yieldRequests.at(2).requesterUnitId == 1);
+    const auto run = runMovementPlanForFrames(world, 180);
+    CHECK(run.world.units[0].position.x > 5 * SceneTileWidth);
+    CHECK(run.stats.at(1).attackReadyFrames > 0);
+}
+
+TEST_CASE("Melee pursuit can pass a blocker on either side of an isometric wall", "[battle][movement][terrain]")
+{
+    constexpr int size = 14;
+    for (int side : {-1, 1})
+    {
+        CAPTURE(side);
+        auto grid = isometricTerrainGrid(size);
+        const int gap = 6 + 4 * side;
+        for (int y = 0; y < size; ++y)
+            grid.cell(6, y).walkable = y == gap;
+        const auto start = isometricGridPosition(size, 5, 6);
+        const auto blocker = start + Pointf{-39.0f, 39.0f} * side;
+        BattleMovementPathState paths;
+        auto world = makeWorld({
+            {116, 0, start},
+            {97, 0, blocker},
+            {4, 1, isometricGridPosition(size, 10, 6)},
+        }, std::move(grid));
+        world.pathState = &paths;
+        world.units[0].dashCooldownRemaining = 999;
+        world.units[1].speed = 0;
+        world.units[2].speed = 0;
+        const auto run = runMovementPlanForFrames(world, 240);
+        const auto end = battleIsometricGridPosition(run.world.units[0].position, size, SceneTileWidth);
+        CHECK(end.x > 6);
+        CHECK(run.stats.at(1).attackReadyFrames > 0);
+        CHECK(run.stats.at(1).directionReversalCount < 10);
+    }
+}
+
 TEST_CASE("MeleePathing_RoutesAroundWallGapInsteadOfHolding", "[battle][movement]")
 {
     auto world = makeWorld({
@@ -1060,6 +1202,7 @@ TEST_CASE("NarrowDefenseRescuePocket_RoutesAlongObstacle", "[battle][movement]")
 
     CHECK(rescued.position.x < fixture.rescuedPosition.x - SceneTileWidth * 2.0);
     CHECK(rescued.position.y > fixture.rescuedPosition.y);
+    CHECK(run.stats.at(1).attackReadyFrames > 0);
     CHECK(run.stats.at(1).consecutiveWallBlockedFrames < 30);
     CHECK(run.stats.at(1).consecutiveAllyBlockedFrames < 30);
     CHECK(run.stats.at(1).consecutiveNoProgressFrames < 70);

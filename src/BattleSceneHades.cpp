@@ -153,7 +153,7 @@ void BattleSceneHades::setID(int id)
 bool BattleSceneHades::isManualCameraEnabled() const
 {
     return battle_paused_
-        || !camera_auto_center_
+        || !focus_.autoCenter()
         || active_paper_battle_view_;
 }
 
@@ -177,10 +177,9 @@ Pointf BattleSceneHades::clampCameraCenterForActiveView(Pointf center) const
 void BattleSceneHades::initializeSceneRuntime(
     const KysChess::Battle::BattleRuntimeSession& runtime)
 {
-    inspected_unit_id_ = -1;
-    inspector_pinned_ = false;
-    inspector_layout_.page = 0;
+    dismissPieceInspector();
     piece_hit_targets_.clear();
+    bar_hit_targets_.clear();
     initializeScenePresentationUnits(scene_units_.initialize(runtime));
     render_common_.resetFogOfWar(battle_map_, COORD_COUNT, TILE_W);
     air_tearing_mesh_.reserve();
@@ -222,8 +221,11 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
             if (auto* idle = BattleSceneRenderCommon::fightGroupTexture(group, pic))
             {
                 idle->load();
-                presentation.roleInfoAnchorZ = std::max(presentation.roleInfoAnchorZ,
-                    BattleSceneRenderMath::paperRoleInfoAnchorZ(idle->dy, idle->alphaBounds()));
+                const auto bounds = idle->alphaBounds();
+                presentation.classicRoleInfoAnchorZ = std::max(presentation.classicRoleInfoAnchorZ,
+                    BattleSceneRenderMath::classicRoleInfoAnchorZ(idle->dy, bounds));
+                presentation.paperRoleInfoAnchorZ = std::max(presentation.paperRoleInfoAnchorZ,
+                    BattleSceneRenderMath::paperRoleInfoAnchorZ(idle->dy, bounds));
             }
         }
     }
@@ -260,18 +262,33 @@ void BattleSceneHades::initializeSessionBattleRuntime()
     if (!frame.logEvents.empty() || !frame.visualEvents.empty())
     {
         BattleSceneRuntimeFrameEffects effects;
-        frame_applier_.apply(frame, effects, makeCameraBounds(), isManualCameraEnabled());
+        frame_applier_.apply(frame, effects, makeCameraBounds(), isManualCameraEnabled() || focus_.following());
     }
 
 }
 
 void BattleSceneHades::drawBackground()
 {
+    // The fighter can move out from under a stationary mouse between input events.
+    if (focus_.unitId() >= 0 && !focus_.pinned() && !piece_pointer_ && isInputOwner())
+    {
+        const auto& pointer = PointerInput::instance();
+        const auto point = pointer.logicalPointerUiPosition();
+        if (!pointer.hasMouseHover() || (battleControlLayout().hitTest(point) == BattleControlId::None
+            && battleScenePieceAtPoint(piece_hit_targets_, point, bar_hit_targets_) != focus_.unitId()))
+            dismissPieceInspector();
+    }
     piece_hit_targets_.clear();
+    bar_hit_targets_.clear();
     status_bar_draws_.clear();
     const bool isFormationPreview = formation_preview_runtime_.has_value();
     render_common_.updateFogOfWar(
         scene_units_, attack_effects_, ground_slams_, area_effects_, isFormationPreview);
+    if (focus_.unitId() >= 0 && !render_common_.unitVisibleInFog(scene_units_, focus_.unitId(), isFormationPreview))
+        dismissPieceInspector();
+    if (const auto position = focus_.followPosition(scene_units_))
+        pos_ = clampCameraCenterForActiveView(*position);
+
     // Persistent 128 KiB per-frame monotonic arena to avoid upstream heap spills during heavy VFX frames.
     constexpr std::size_t FrameMemoryBytes = 128 * 1024;
     if (frame_memory_storage_.size() < FrameMemoryBytes)
@@ -306,11 +323,13 @@ void BattleSceneHades::drawBackground()
                 .viewWidthRegion = view_width_region_,
                 .viewSumRegion = view_sum_region_,
                 .cameraShakeUpdatesRemaining = camera_shake_updates_remaining_,
-                .cameraAutoCenter = camera_auto_center_,
+                .cameraAutoCenter = focus_.autoCenter() && !focus_.following(),
                 .battlePaused = battle_paused_,
                 .isFormationPreview = isFormationPreview,
                 .battleEnded = result_ >= 0,
+                .inspectedUnitId = focus_.unitId(),
                 .pieceHitTargets = piece_hit_targets_,
+                .barHitTargets = bar_hit_targets_,
                 .statusBarDraws = status_bar_draws_,
             },
             &frameMemory);
@@ -344,7 +363,9 @@ void BattleSceneHades::drawBackground()
                 .closeUpActive = camera_.closeUpActive(),
                 .isFormationPreview = isFormationPreview,
                 .battleEnded = result_ >= 0,
+                .inspectedUnitId = focus_.unitId(),
                 .pieceHitTargets = piece_hit_targets_,
+                .barHitTargets = bar_hit_targets_,
                 .statusBarDraws = status_bar_draws_,
             },
             &frameMemory);
@@ -365,7 +386,8 @@ void BattleSceneHades::draw()
         .playbackSpeed = playback_speed_override_.value_or(SystemSettings::getInstance()->data().battleSpeed),
         .paperView = active_paper_battle_view_,
         .canPaperView = supportsPaperBattleView(),
-        .cameraAutoCenter = camera_auto_center_,
+        .cameraAutoCenter = focus_.autoCenter(),
+        .followingUnit = focus_.following(),
         .paused = battle_paused_,
         .canPause = canToggleBattlePause(),
         .battleEnded = result_ >= 0,
@@ -460,15 +482,13 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
                        event.uiPosition.y - piece_press_position_.y)
                     <= 10.0f)
             {
-                inspected_unit_id_ = pressed_unit_id_;
-                inspector_pinned_ = true;
-                inspector_layout_.page = 0;
+                selectPiece(pressed_unit_id_);
             }
             piece_pointer_.reset();
         }
         return PointerResult::Handled;
     }
-    if (event.phase == PointerPhase::Wheel && inspected_unit_id_ >= 0
+    if (event.phase == PointerPhase::Wheel && focus_.unitId() >= 0
         && (controls.hitTest(event.uiPosition) == BattleControlId::InspectorEffects
             || controls.hitTest(event.uiPosition) == BattleControlId::InspectorPrevious
             || controls.hitTest(event.uiPosition) == BattleControlId::InspectorNext))
@@ -477,17 +497,17 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
             0, std::max(0, int(inspector_layout_.pages.size()) - 1));
         return PointerResult::Handled;
     }
-    if (event.phase == PointerPhase::Motion && !inspector_pinned_ && !camera_.manualDragging()
+    if (event.phase == PointerPhase::Motion && !focus_.pinned() && !camera_.manualDragging()
         && !Engine::checkMouseButtonPress(SDL_BUTTON_RIGHT)
         && controls.hitTest(event.uiPosition) == BattleControlId::None)
     {
-        const int hovered = event.insidePresent ? battleScenePieceAtPoint(piece_hit_targets_, event.uiPosition) : -1;
-        if (hovered != inspected_unit_id_) inspector_layout_.page = 0;
-        inspected_unit_id_ = hovered;
+        const int hovered = event.insidePresent ? battleScenePieceAtPoint(piece_hit_targets_, event.uiPosition, bar_hit_targets_) : -1;
+        if (hovered != focus_.unitId()) inspector_layout_.page = 0;
+        focus_.hover(hovered);
     }
     if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT && event.insidePresent)
     {
-        pressed_unit_id_ = battleScenePieceAtPoint(piece_hit_targets_, event.uiPosition);
+        pressed_unit_id_ = battleScenePieceAtPoint(piece_hit_targets_, event.uiPosition, bar_hit_targets_);
         if (pressed_unit_id_ >= 0)
         {
             piece_pointer_ = pointer;
@@ -557,15 +577,18 @@ void BattleSceneHades::onTouchSample(const TouchSample& sample)
     int uiH = 0;
     Engine::getInstance()->getUISize(uiW, uiH);
     const auto controls = battleControlLayout();
+    // Resolve at press time, as with a mouse. A dash can move the unit before touch-up.
+    if (sample.phase == TouchPhase::Down)
+        touch_unit_id_ = battleScenePieceAtPoint(piece_hit_targets_, sample.uiPosition, bar_hit_targets_);
     paper_renderer_.handleTouchSample(
         sample,
         controls,
         uiW,
         uiH,
         pos_,
-        camera_auto_center_,
+        focus_,
         {
-            .onTap = [this](UiPoint point) { selectPieceAtPoint(point); },
+            .onTap = [this] { selectPiece(touch_unit_id_); },
             .onControlActivated = [this](BattleControlId control, UiPoint press, UiPoint release) {
                 activate([this, control, press, release](UiFlow ui) {
                     return activateBattleControl(std::move(ui), control, press, release);
@@ -673,13 +696,13 @@ UiTask<void> BattleSceneHades::openBattleLog(UiFlow ui)
 
 void BattleSceneHades::toggleCameraMode()
 {
-    camera_auto_center_ = !camera_auto_center_;
+    focus_.setAutoCenter(!focus_.autoCenter());
     camera_.reset(pos_);
-    if (camera_auto_center_ && active_paper_battle_view_)
+    if (focus_.autoCenter() && active_paper_battle_view_)
     {
         paper_renderer_.updateAutoCenter(pos_, scene_units_, true);
     }
-    else if (camera_auto_center_)
+    else if (focus_.autoCenter())
     {
         pos_ = camera_.updateAuto(pos_, scene_units_, makeCameraBounds());
     }
@@ -697,7 +720,7 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
         break;
     case BattleControlId::InspectorBody:
     case BattleControlId::InspectorEffects:
-        inspector_pinned_ = true;
+        focus_.pinInspector();
         if (const auto* mark = inspectorDurationAt(release); mark && mark->frame.contains(press))
             co_await KysChess::chessGlossaryAction(*this, mark->frame, mark->topic)(ui);
         break;
@@ -775,7 +798,7 @@ UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui, bool extraPlaybackS
         co_return;
     }
     camera_.decreaseCloseUp();
-    if (!camera_.closeUpActive())
+    if (!focus_.following() && !camera_.closeUpActive())
     {
         if (isManualCameraEnabled())
         {
@@ -838,7 +861,7 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
         status_vfx_.synchronize(frame.frame, status_vfx_units_, frame.logEvents, frame.visualEvents);
     }
     BattleSceneRuntimeFrameEffects effects;
-    frame_applier_.apply(frame, effects, makeCameraBounds(), isManualCameraEnabled());
+    frame_applier_.apply(frame, effects, makeCameraBounds(), isManualCameraEnabled() || focus_.following());
     if (result_ >= 0) status_vfx_.clear();
     if (pause_at_frame_ && frame.frame >= *pause_at_frame_)
     {
@@ -923,7 +946,7 @@ void BattleSceneHades::updateCameraControls()
 {
     if (active_paper_battle_view_)
     {
-        paper_renderer_.handleKeyboardControls(pos_, camera_auto_center_);
+        paper_renderer_.handleKeyboardControls(pos_, focus_);
     }
 }
 
@@ -940,7 +963,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
     view.active_paper_battle_view_ = battleSceneInitialPaperView(
         SystemSettings::getInstance()->data().paperBattleView,
         view.session_transition_source_->state().options.positionSwapEnabled);
-    view.camera_auto_center_ = !SystemSettings::getInstance()->data().manualCamera;
+    view.focus_.setAutoCenter(!SystemSettings::getInstance()->data().manualCamera);
     view.paper_renderer_.resetSky();
 
     Engine::getInstance()->getAssistTextureSize("scene", view.render_center_x_, view.render_center_y_);
@@ -993,7 +1016,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
     if (view.active_paper_battle_view_)
     {
         // Preserve the classic-view center selected during runtime initialization.
-        view.camera_auto_center_ = battlePaperCameraAutoCenterAfterEntry();
+        view.focus_.setAutoCenter(battlePaperCameraAutoCenterAfterEntry());
     }
     if (battleMusicId)
     {
@@ -1049,35 +1072,26 @@ UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
 BattleControlLayout BattleSceneHades::battleControlLayout() const
 {
     auto layout = makeBattleControlLayout(Engine::getInstance()->getUIWidth());
-    if (inspected_unit_id_ >= 0 && !formation_preview_runtime_)
+    if (focus_.unitId() >= 0 && !formation_preview_runtime_)
         addBattleInspectorControls(layout, inspector_layout_);
     return layout;
 }
 
-void BattleSceneHades::selectPieceAtPoint(UiPoint point)
+void BattleSceneHades::selectPiece(int unitId)
 {
-    const int selected = battleScenePieceAtPoint(piece_hit_targets_, point);
-    if (selected < 0) { dismissPieceInspector(); return; }
-    inspected_unit_id_ = selected;
-    inspector_pinned_ = true;
-    inspector_layout_.page = 0;
+    if (unitId != focus_.unitId()) inspector_layout_.page = 0;
+    focus_.select(unitId);
+    if (focus_.following()) camera_.reset(pos_);
 }
 
 void BattleSceneHades::dismissPieceInspector()
 {
-    inspected_unit_id_ = -1;
-    inspector_pinned_ = false;
-    inspector_layout_.page = 0;
+    selectPiece(-1);
 }
 
 void BattleSceneHades::drawPieceInspector()
 {
-    if (inspected_unit_id_ >= 0)
-    {
-        inspector_hint_seen_ = true;
-        const auto& unit = scene_units_.requireRuntimeUnit(inspected_unit_id_);
-        if (!render_common_.unitVisibleInFog(scene_units_, unit.id, formation_preview_runtime_.has_value())) dismissPieceInspector();
-    }
+    if (focus_.unitId() >= 0) inspector_hint_seen_ = true;
     const auto* session = activeRuntimeSession();
     if (!session || formation_preview_runtime_)
     {
@@ -1085,7 +1099,7 @@ void BattleSceneHades::drawPieceInspector()
         return;
     }
     inspector_durations_ = drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
-        getBattleReport(), piece_hit_targets_, inspected_unit_id_, inspector_layout_,
+        getBattleReport(), piece_hit_targets_, focus_.unitId(), inspector_layout_,
         Engine::getInstance()->getUIWidth(), !inspector_hint_seen_);
 }
 

@@ -2,8 +2,10 @@
 #define KYS_SRC_BATTLE_SCENE_HUD_H
 
 #include "Engine.h"
+#include "UiTypes.h"
 #include "battle/BattleRuntimeSession.h"
 
+#include <span>
 #include <vector>
 
 struct BattleSceneHudControlState
@@ -13,18 +15,24 @@ struct BattleSceneHudControlState
     bool paperView = false;
     bool canPaperView = false;
     bool cameraAutoCenter = false;
+    bool followingUnit{};
     bool paused = false;
     bool canPause = false;
     bool battleEnded = false;
 };
 
+class BattleSceneUnitStore;
+struct BattleScenePieceHitTarget;
+namespace BattleSceneRenderMath { struct RoleBarAnchor; }
+
 namespace BattleSceneHud
 {
 void collectRoleStatusBars(
-    const KysChess::Battle::BattleRuntimeUnit& unit,
-    double x,
-    double statusBarY,
+    std::span<BattleSceneRenderMath::RoleBarAnchor> anchors,
+    const BattleSceneUnitStore& units,
     const KysChess::Battle::BattleRuntimeSession* session,
+    int inspectedUnitId, Rect sceneSource, UiSize canvas,
+    std::vector<BattleScenePieceHitTarget>& hits,
     std::vector<Engine::SquareTextureDraw>& draws);
 
 void drawBattleClockPanel(int battleFrame, double presentedFps);

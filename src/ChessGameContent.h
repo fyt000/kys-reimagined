@@ -70,18 +70,25 @@ struct ChessBattlefieldDefinition
     auto operator<=>(const ChessBattlefieldDefinition&) const = default;
 };
 
+struct ChessBattleMapPosition
+{
+    int x{};
+    int y{};
+
+    auto operator<=>(const ChessBattleMapPosition&) const = default;
+};
+
 struct ChessBattleMapDefinition
 {
     int id = -1;
     int battlefieldId = -1;
     int musicId = -1;
     std::string name;
-    std::vector<int> teammateRoleIds;
-    std::vector<int> teammateX;
-    std::vector<int> teammateY;
-    std::vector<int> enemyRoleIds;
-    std::vector<int> enemyX;
-    std::vector<int> enemyY;
+    bool inRotation{};
+    std::vector<ChessBattleMapPosition> teammatePositions;
+    std::vector<ChessBattleMapPosition> enemyPositions;
+    std::vector<ChessBattleMapPosition> allyClonePositions;
+    std::vector<ChessBattleMapPosition> enemyClonePositions;
 
     auto operator<=>(const ChessBattleMapDefinition&) const = default;
 };

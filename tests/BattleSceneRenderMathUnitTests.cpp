@@ -194,11 +194,77 @@ TEST_CASE("BattleSceneRenderMath_ClampsPaperCameraWithoutClassicHalfY", "[battle
     CHECK(clamped.z == 0.0f);
 }
 
-TEST_CASE("BattleSceneRenderMath_AnchorsPaperRoleInfoAboveSpriteTop", "[battle][scene_render_math]")
+TEST_CASE("Role info uses the visible standing height in both cameras", "[battle][scene_render_math]")
 {
     CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(120, std::nullopt) == 120.0f);
     CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(-12, std::nullopt) == 0.0f);
     CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(300, Rect{0, 15, 50, 68}) == 68.0f);
+    CHECK(BattleSceneRenderMath::classicRoleInfoAnchorZ(120, std::nullopt) == 120.0f);
+    CHECK(BattleSceneRenderMath::classicRoleInfoAnchorZ(120, Rect{0, 15, 50, 95}) == 105.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(120, Rect{0, 15, 50, 95}) == 95.0f);
+}
+
+TEST_CASE("Status bars distinguish critical, empty, damaged and full health", "[battle][scene_render_math]")
+{
+    using BattleSceneRenderMath::statusBarFillWidth;
+    CHECK(statusBarFillWidth(0, 1000) == 0);
+    CHECK(statusBarFillWidth(1, 1000) == 1);
+    CHECK(statusBarFillWidth(500, 1000) == 24);
+    CHECK(statusBarFillWidth(999, 1000) == 47);
+    CHECK(statusBarFillWidth(1000, 1000) == 48);
+    CHECK(statusBarFillWidth(2000, 1000) == 48);
+}
+
+TEST_CASE("Compact health bars stay centered across the former collision threshold", "[battle][scene_render_math]")
+{
+    using namespace BattleSceneRenderMath;
+    CHECK(ManaOffset == 7);
+    CHECK(ManaBarHeight == 3);
+    CHECK(ActionOffset == 11);
+    CHECK(CooldownBarHeight == 2);
+    CHECK(StunBarHeight == 4);
+    for (int gap : {0, 39, 40, 52})
+    {
+        const auto first = roleHealthBar({100, 200}, 0);
+        const auto second = roleHealthBar({float(100 + gap), 200}, 0);
+        CHECK((first == UiRect{76, 182, 48, 6}));
+        CHECK(second.x - first.x == gap);
+        CHECK(second.y == first.y);
+    }
+}
+
+TEST_CASE("Health bars and their hit regions respect the visible camera crop", "[battle][scene_render_math]")
+{
+    using namespace BattleSceneRenderMath;
+    const auto bar = roleHealthBar({640, 190}, 180);
+    CHECK((bar == UiRect{616, 183, 48, 6}));
+    const auto hit = barHitBounds(bar, {320, 180, 640, 360}, {1280, 720});
+    CHECK((hit == UiFloatRect{590, 4, 100, 16}));
+    CHECK(roleHealthBar({640, 100}, 180).y < 180);
+}
+
+TEST_CASE("HP paints above resources and the inspected fighter paints last in each row", "[battle][scene_render_math]")
+{
+    using namespace BattleSceneRenderMath;
+    std::array anchors{RoleBarAnchor{2, {100, 200}}, RoleBarAnchor{4, {100, 200}},
+        RoleBarAnchor{7, {100, 190}}};
+    std::vector<int> order;
+    forEachRoleBar(anchors, 2, [&](const RoleBarAnchor& anchor, BarLayer layer, bool inspected)
+    {
+        CHECK(inspected == (anchor.unitId == 2));
+        order.push_back(anchor.unitId);
+        if (order.size() <= 3) CHECK(layer == BarLayer::Action);
+        else if (order.size() <= 6) CHECK(layer == BarLayer::Mana);
+        else CHECK(layer == BarLayer::Health);
+    });
+    CHECK((order == std::vector{7, 4, 2, 7, 4, 2, 7, 4, 2}));
+    order.clear();
+    forEachRoleBar(anchors, -1, [&](const RoleBarAnchor& anchor, BarLayer layer, bool inspected)
+    {
+        CHECK_FALSE(inspected);
+        if (layer == BarLayer::Health) order.push_back(anchor.unitId);
+    });
+    CHECK((order == std::vector{7, 2, 4}));
 }
 
 TEST_CASE("BattleSceneRenderMath_UsesStablePaperFloatingTextHeight", "[battle][scene_render_math]")

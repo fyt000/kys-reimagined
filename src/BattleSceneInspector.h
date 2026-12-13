@@ -18,13 +18,6 @@ struct BattleRuntimeState;
 }
 }
 
-struct BattleScenePieceHitTarget
-{
-    int unitId{ };
-    UiFloatRect frame{ };
-};
-
-int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> targets, UiPoint point);
 void drawBattleScenePieceOutline(UiFloatRect frame, Color color);
 
 std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(

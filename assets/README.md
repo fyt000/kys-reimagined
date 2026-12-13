@@ -15,7 +15,7 @@ The game uses the tracked `cc/` and `resource/` directories. Authoring files sta
 - `assets/resource/sky/paper-sky/0.webp`, `assets/resource/title/337.webp` — custom background/title artwork
 
 ## Externalized Runtime Assets (`assets/external-runtime-assets.json`)
-Audio, SoundFont, TrueType fonts, maps and legacy sprites live in the private [runtime-assets-v2 release](https://github.com/fyt000/kys-reimagined/releases/tag/runtime-assets-v2). Its legacy sprite archive contains only portraits outside the chess pool. Earlier revisions still use v1.
+Audio, SoundFont, TrueType fonts, world and subscene assets, and legacy sprites live in the private [runtime-assets-v2 release](https://github.com/fyt000/kys-reimagined/releases/tag/runtime-assets-v2). Its legacy sprite archive contains only portraits outside the chess pool. Bootstrap skips the retired battle files in the core maps archive. [Battle layouts and terrain](../tools/README.md#battle-maps) live in this checkout.
 
 No credentials are committed to the repository. Archives are downloaded using authenticated `gh` into a reusable local cache (`%LOCALAPPDATA%\kys-reimagined\asset-cache`, overridable via `KYS_ASSET_CACHE` or `-CacheDir`) and verified against `assets/external-runtime-assets.json` before extraction.
 
@@ -46,11 +46,11 @@ A refresh removes obsolete previously staged assets from the chosen content dire
 
 ### Choosing a profile
 
-The first full download is about 55 MiB. Cached boots verify the archives locally. Full setup writes about 323 MiB across the staged and development game directories, excluding the checkout and compiler outputs. Headless setup requires about 4 MiB of downloads and 9 MiB of staged files. Changing profiles in place does not delete older files.
+The first full download is about 55 MiB. Cached boots verify the archives locally. Full setup writes about 323 MiB across the staged and development game directories, excluding the checkout and compiler outputs. Headless setup uses only tracked files and works offline. Switching profiles removes obsolete managed files from the stage.
 
 
 ```powershell
-# Headless CLI / CI / MCP only (fetches only core-maps ~4 MiB)
+# Headless CLI / CI / MCP only (no external packages)
 .\bootstrap.ps1 -Profile headless
 
 # Full local development (stages build/content/game and safely syncs work/game-dev

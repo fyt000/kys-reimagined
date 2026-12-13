@@ -448,18 +448,20 @@ TEST_CASE("deployment selling and merging maintain persistent formation", "[ches
         CHECK(std::ranges::count(session.state().formationSlots, upgradedId) == 1);
     }
 }
-TEST_CASE("PvP battle 133 stays excluded when random map selection uses raw content fallback", "[chess][pvp][map]")
+TEST_CASE("A playable PvP arena outside rotation is never offered as a campaign fallback", "[chess][pvp][map]")
 {
     ChessGameContentData data;
     ChessBattleMapDefinition pvp;
     pvp.id = ChessPvpMapLayout::BattleId;
-    pvp.teammateX = {1};
-    pvp.teammateY = {1};
-    pvp.enemyX = {2};
-    pvp.enemyY = {2};
+    pvp.battlefieldId = ChessPvpMapLayout::BattlefieldId;
+    pvp.teammatePositions = {{1, 1}};
+    pvp.enemyPositions = {{2, 2}};
+    data.battlefields.emplace(pvp.battlefieldId, ChessBattlefieldDefinition{
+        .id = pvp.battlefieldId, .layers = std::vector<std::int16_t>(2 * 64 * 64)});
     data.battleMaps.emplace(pvp.id, std::move(pvp));
     const ChessGameContent content(std::move(data));
 
+    REQUIRE(BattleSetupFactory::mapCanFit(content, ChessPvpMapLayout::BattleId, 1, 1));
     CHECK(ChessBattleMapCatalog::fittingMapIds(content, 1, 1).empty());
 }
 

@@ -34,11 +34,19 @@ python -m tools pack-vfx --help
 | [Fighters and effects](art/) | `audit-fighters`, `view-fighter`, `view-vfx` | Audit JSON reports the selected directory. Full stages include legacy substitute candidates. `--game-dir assets` reads the tracked roster directly. The viewers open a Tk window. |
 | [Art packing](art/) | `pack-vfx`, `pack-status`, `pack-utility`, `pack-strips` | These can replace tracked ZIPs. Provide original art with `--source` or `--atlas`. Defaults look under `tmp/asset-sources/`. For review use `--destination` for VFX or `--output` for the others. |
 | [Archive maintenance](art/) | `convert-index`, `scale-index`, `midi` | Use scratch copies. Offset commands update files in place. MIDI is read-only until `--fix`. Keep private audio outside Git. |
-| [Maps](maps/) | `analyze-maps`, `render-map`, `pack-smap`, `pack-atlas` | Use staged map data and separate original tiles for repacking. Previews and candidate archives go under `output/`. |
+| [Maps](maps/) | `analyze-maps`, `render-map`, `pack-smap`, `pack-atlas` | Read battle YAML from `config/`. Rendering uses staged tiles and repacking needs the original tiles. Previews and candidate archives go under `output/`. |
 | [Biome kits](biome_kit/README.md) | `pack-biome` | Reads the [manifest](biome_kit_manifest.json) and writes tracked ZIPs. Use `--pack` for one kit and a local manifest for alternate sources. |
 | [UI and profiling](dev/) | `ui-fixtures`, `cpu-stacks`, `promo` | UI fixtures need the Debug CLI and a WASM build. Stack reports come from [the profiler](Profile-ChessReplay.ps1). The [guide generator](promo/) takes `--cli x64/Debug/kys_chess_cli.exe` and accepts `--output`. |
 
 After changing approved runtime assets, review `git diff --stat` and refresh `./bootstrap.ps1 -Profile full`. Keep large originals outside the checkout except for [tracked avatar masters](../assets/README.md).
+
+## Battle maps
+
+Edit [chess_battle_maps.yaml](../config/chess_battle_maps.yaml) to move fighters. Each `[x, y]` pair uses zero-based grid coordinates. List order determines the formation slot, and length determines capacity. Keep slot order stable when adjusting a position. Set `輪替: true` to include a layout in campaign selection. Unfilled enemy slots are used for clones before the extra `敵方分身` slots.
+
+`地形ID` links to [chess_battlefields.yaml](../config/chess_battlefields.yaml). Each terrain has two 64×64 layers. Rows run along x and advance in y. Use tile IDs directly, with zero for an empty building. Changing terrain affects all battles that share it. The custom riverside battle uses its own [material grid](../src/ChessRiversideTerrain.inc) and [generator](../src/ChessBattleMapCatalog.cpp). PvP uses [mirrored positions](../src/ChessPvp.cpp).
+
+Run `python -m tools analyze-maps --battle-id 17` for a text grid and a count of pairs within one projected grid step, excluding clones. Use `python -m tools render-map --mode battle --battle-id 17 --battle-layers all` for a terrain PNG. Both tools and `pack-smap` accept `--config-dir`. Run `.\x64\Debug\kys_chess_cli.exe validate-content` to check slot uniqueness and reachability with the actual biome collision data.
 
 ## Other tools
 

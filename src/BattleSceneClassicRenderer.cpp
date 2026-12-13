@@ -19,7 +19,6 @@ constexpr float CAMERA_DEATH_ZOOM_SCALE = 0.5f;
 constexpr double CORPSE_SHADOW_Y_OFFSET_RATIO = 0.1;
 constexpr double CORPSE_BODY_SCALE_X = 0.5;
 constexpr double CORPSE_BODY_SCALE_Y = 1.0;
-constexpr int ROLE_STATUS_BAR_Y = -120;
 
 template <typename PushBatchFn, typename FlushBatchFn>
 void drawCliffMesh(BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
@@ -915,27 +914,29 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         atmosphereTimeSec,
         Rect{ rect1.x, rect1.y, baseRect0.w, baseRect0.h });
 
+    std::pmr::vector<BattleSceneRenderMath::RoleBarAnchor> anchors(frameMemory);
+    anchors.reserve(preparedActors.size());
     for (const auto& unit : ctx.sceneUnits.runtimeUnits())
     {
-        if (ctx.common.unitVisibleInFog(ctx.sceneUnits, unit.id, ctx.isFormationPreview)
-            && is_visible_world(unit.motion.position.x, unit.motion.position.y / 2.0))
-        {
-            BattleSceneHud::collectRoleStatusBars(
-                unit,
-                renderWorldX(unit.motion.position.x),
-                renderWorldY(unit.motion.position.y / 2.0) + ROLE_STATUS_BAR_Y,
-                ctx.activeRuntimeSession,
-                ctx.statusBarDraws);
-        }
+        const auto position = ctx.sceneUnits.presentationPosition(unit.id);
+        if ((!unit.alive && unit.feignedDeathFrames == 0)
+            || !ctx.common.unitVisibleInFog(ctx.sceneUnits, unit.id, ctx.isFormationPreview)
+            || !is_visible_world(position.x, position.y / 2.0))
+            continue;
+        const auto& presentation = ctx.sceneUnits.requirePresentation(unit.id);
+        const float height = presentation.classicRoleInfoAnchorZ > 0 ? presentation.classicRoleInfoAnchorZ : 94.0f;
+        anchors.push_back({unit.id, {float(renderWorldX(position.x)),
+            float(renderWorldY(BattleSceneRenderCommon::renderGroundY(position))) - height}});
     }
-    engine->renderSquareTextures(ctx.statusBarDraws);
-
     const int ui_w = engine->getUIWidth();
     const int ui_h = engine->getUIHeight();
     const std::optional<Rect> zoomSource = ctx.closeUpActive
         ? std::optional{BattleSceneRenderMath::classicZoomSourceRect(baseRect0, rect0, rect1, w, h)}
         : std::nullopt;
     const Rect activeSceneSource = zoomSource.value_or(Rect{0, 0, w, h});
+    BattleSceneHud::collectRoleStatusBars(anchors, ctx.sceneUnits, ctx.activeRuntimeSession,
+        ctx.inspectedUnitId, activeSceneSource, {ui_w, ui_h}, ctx.barHitTargets, ctx.statusBarDraws);
+    engine->renderSquareTextures(ctx.statusBarDraws);
     const auto overlay = BattleSceneRenderMath::makeClassicOverlayTransform(
         baseRect0, rect1, activeSceneSource, ui_w, ui_h);
     const float sizeScale = overlay.scale.x;

@@ -311,7 +311,7 @@ void BattleScenePaperRenderer::updateAutoCenter(Pointf& cameraPos, const BattleS
     cameraPos = clampCameraCenter(cameraPos + delta);
 }
 
-void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, bool& cameraAutoCenter)
+void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, BattleViewFocus& focus)
 {
     auto* engine = Engine::getInstance();
     const auto now = SDL_GetTicks();
@@ -343,7 +343,7 @@ void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, bool& c
         engine->checkKeyPress(K_D));
     if (cameraPan.norm() != 0)
     {
-        cameraAutoCenter = false;
+        focus.setAutoCenter(false);
         cameraPan.normTo(PAPER_FREE_CAMERA_PAN_SPEED * dt);
         cameraPos = clampCameraCenter(cameraPos + cameraPan);
     }
@@ -381,7 +381,7 @@ void BattleScenePaperRenderer::handleTouchSample(
     int uiW,
     int uiH,
     Pointf& cameraPos,
-    bool& cameraAutoCenter,
+    BattleViewFocus& focus,
     const TouchCallbacks& callbacks)
 {
     for (const auto& action : paper_camera_touch_.process(sample, controls))
@@ -389,13 +389,13 @@ void BattleScenePaperRenderer::handleTouchSample(
         switch (action.type)
         {
         case PaperCameraTouchActionType::Tap:
-            callbacks.onTap(action.delta);
+            callbacks.onTap();
             break;
         case PaperCameraTouchActionType::ControlActivated:
             callbacks.onControlActivated(action.control, action.pressPosition, sample.uiPosition);
             break;
         case PaperCameraTouchActionType::PanActivated:
-            cameraAutoCenter = false;
+            focus.setAutoCenter(false);
             break;
         case PaperCameraTouchActionType::Pan:
             cameraPos = clampCameraCenter(cameraPos + paperTouchPanDelta(
@@ -1646,13 +1646,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     auto& dynamicSprites = paper_dynamic_sprites_;
     dynamicSprites.clear();
-    using RuntimeUnit = KysChess::Battle::BattleRuntimeUnit;
-    struct PaperRoleBarAnchor
-    {
-        const RuntimeUnit* unit{};
-        Pointf head;
-    };
-    std::pmr::vector<PaperRoleBarAnchor> roleBarAnchors(frameMemory);
+    std::pmr::vector<BattleSceneRenderMath::RoleBarAnchor> roleBarAnchors(frameMemory);
     roleBarAnchors.reserve(preparedActors.size());
 
     for (const auto& actor : preparedActors)
@@ -1669,7 +1663,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.white = actor.white;
         if (actor.castsShadow)
         {
-            roleBarAnchors.push_back({&unit, actor.position + Pointf{0, 0, actor.roleInfoAnchorZ}});
+            const auto head = camera.project(actor.sortPosition + Pointf{0, 0, actor.roleInfoAnchorZ});
+            if (head.z > camera.getNearPlane())
+                roleBarAnchors.push_back({unit.id, {head.x, head.y}});
         }
         else
         {
@@ -2055,23 +2051,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     ctx.atmosphere.drawSceneOverlay(
         engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec);
 
-    for (const auto& entry : roleBarAnchors)
-    {
-        const auto projected = camera.project(entry.head);
-        if (projected.z <= camera.getNearPlane()) continue;
-        const auto first = ctx.statusBarDraws.size();
-        BattleSceneHud::collectRoleStatusBars(
-            *entry.unit, projected.x, 0, ctx.activeRuntimeSession, ctx.statusBarDraws);
-        int bottom{};
-        for (auto i = first; i < ctx.statusBarDraws.size(); ++i)
-        {
-            const auto& rect = ctx.statusBarDraws[i].rectangle;
-            bottom = std::max(bottom, rect.y + rect.h);
-        }
-        const int offset = static_cast<int>(std::round(projected.y)) - bottom - 3;
-        for (auto i = first; i < ctx.statusBarDraws.size(); ++i)
-            ctx.statusBarDraws[i].rectangle.y += offset;
-    }
+    BattleSceneHud::collectRoleStatusBars(roleBarAnchors, ctx.sceneUnits, ctx.activeRuntimeSession,
+        ctx.inspectedUnitId, {0, 0, sceneW, sceneH}, {engine->getUIWidth(), engine->getUIHeight()},
+        ctx.barHitTargets, ctx.statusBarDraws);
     engine->renderSquareTextures(ctx.statusBarDraws);
 
     if (!direct)

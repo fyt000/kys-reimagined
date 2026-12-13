@@ -25,9 +25,9 @@ inline constexpr Color disabledFill{ 69, 62, 49, 190 };
 inline constexpr Color positive{ 184, 204, 164, 255 };
 inline constexpr Color negative{ 218, 159, 146, 255 };
 // Battlefield health bars also distinguish teams, so keep more vivid green/red than general UI cues.
-inline constexpr Color allyHealth{ 0, 255, 0, 255 };
-inline constexpr Color enemyHealth{ 255, 0, 0, 255 };
-inline constexpr Color mana{ 55, 125, 255, 255 };
+inline constexpr Color allyHealth{ 56, 230, 103, 255 };
+inline constexpr Color enemyHealth{ 253, 66, 56, 255 };
+inline constexpr Color mana{ 54, 132, 232, 255 };
 inline constexpr Color destructiveFill{ 112, 48, 39, 230 };
 inline constexpr Color context{ 158, 201, 213, 255 };
 inline constexpr Color exclusive{ 210, 182, 229, 255 };

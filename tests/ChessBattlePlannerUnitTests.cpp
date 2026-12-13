@@ -11,12 +11,20 @@
 #include <cmath>
 #include <format>
 #include <set>
-#include <tuple>
 
 using namespace KysChess;
 
 namespace
 {
+
+void addPlannerMap(ChessGameContentData& data)
+{
+    Test::addCampaignTestMaps(data);
+    data.battleMaps.erase(17);
+    auto& map = data.battleMaps.at(6);
+    for (int i = 0; i < static_cast<int>(map.enemyPositions.size()); ++i)
+        map.enemyPositions[i] = {50 - i, 59};
+}
 
 std::shared_ptr<const ChessGameContent> battleContent()
 {
@@ -38,26 +46,7 @@ std::shared_ptr<const ChessGameContent> battleContent()
     data.roles.emplace(enemy.ID, enemy);
     data.poolRoleIds = {20};
 
-    ChessBattleMapDefinition map;
-    map.id = 6;
-    map.battlefieldId = 4;
-    map.teammateRoleIds = std::vector<int>(10, 0);
-    map.enemyRoleIds = std::vector<int>(20, 0);
-    for (int index = 0; index < 10; ++index)
-    {
-        map.teammateX.push_back(20 + index);
-        map.teammateY.push_back(20);
-    }
-    for (int index = 0; index < 20; ++index)
-    {
-        map.enemyX.push_back(50 - index);
-        map.enemyY.push_back(59);
-    }
-    data.battleMaps.emplace(map.id, map);
-    ChessBattlefieldDefinition field;
-    field.id = 4;
-    field.layers.assign(2 * 64 * 64, 0);
-    data.battlefields.emplace(field.id, std::move(field));
+    addPlannerMap(data);
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
 
@@ -84,30 +73,6 @@ void addPlannerRole(ChessGameContentData& data, int roleId, int tier, std::strin
     role.Attack = 10;
     role.Defence = 5;
     data.roles.emplace(role.ID, std::move(role));
-}
-
-void addPlannerMap(ChessGameContentData& data)
-{
-    ChessBattleMapDefinition map;
-    map.id = 6;
-    map.battlefieldId = 4;
-    map.teammateRoleIds = std::vector<int>(10, -1);
-    map.enemyRoleIds = std::vector<int>(20, -1);
-    for (int index = 0; index < 10; ++index)
-    {
-        map.teammateX.push_back(20 + index);
-        map.teammateY.push_back(20);
-    }
-    for (int index = 0; index < 20; ++index)
-    {
-        map.enemyX.push_back(50 - index);
-        map.enemyY.push_back(59);
-    }
-    data.battleMaps.emplace(map.id, std::move(map));
-    ChessBattlefieldDefinition field;
-    field.id = 4;
-    field.layers.assign(2 * 64 * 64, 0);
-    data.battlefields.emplace(field.id, std::move(field));
 }
 
 std::shared_ptr<const ChessGameContent> enemySynergyContent(
@@ -215,8 +180,8 @@ TEST_CASE("battle planning captures the complete pre-draw checkpoint", "[chess][
     REQUIRE(prepared.units.size() == 2);
     CHECK(prepared.units[0].unitId == 1);
     CHECK(prepared.units[1].unitId == 2);
-    CHECK(prepared.units[0].x == ChessBattleMapCatalog::find(6)->teammatePositions[0].x);
-    CHECK(prepared.units[0].y == ChessBattleMapCatalog::find(6)->teammatePositions[prepared.units[0].formationSlot].y);
+    CHECK(prepared.units[0].x == content->battleMaps().at(6).teammatePositions[0].x);
+    CHECK(prepared.units[0].y == content->battleMaps().at(6).teammatePositions[prepared.units[0].formationSlot].y);
     CHECK(prepared.units[1].x == 50);
     CHECK(prepared.units[1].y == 59);
     CHECK(prepared.mapCandidates == std::vector<int>{6});
@@ -238,8 +203,8 @@ TEST_CASE("campaign battle planning preserves persistent empty formation slots",
 
     REQUIRE(prepared.units.size() == 2);
     CHECK(prepared.units[0].formationSlot == 9);
-    CHECK(prepared.units[0].x == ChessBattleMapCatalog::find(6)->teammatePositions[9].x);
-    CHECK(prepared.units[0].y == ChessBattleMapCatalog::find(6)->teammatePositions[prepared.units[0].formationSlot].y);
+    CHECK(prepared.units[0].x == content->battleMaps().at(6).teammatePositions[9].x);
+    CHECK(prepared.units[0].y == content->battleMaps().at(6).teammatePositions[prepared.units[0].formationSlot].y);
 }
 
 TEST_CASE("configured map choice effect controls whether preparation requires a decision", "[chess][planner][map][config]")
@@ -447,31 +412,29 @@ TEST_CASE("setup factory applies formation before runtime initialization", "[che
     CHECK(firstResult.digest == secondResult.digest);
     CHECK(firstResult.summary.outcome == Battle::BattleOutcome::Timeout);
 }
-TEST_CASE("normal map selection never falls back to raw map data", "[chess][planner][battle][map]")
-{
-    ChessGameContentData data;
-    for (const auto [id, allyCapacity, enemyCapacity] : std::vector<std::tuple<int, int, int>>{
-             {701, 2, 3},
-             {702, 4, 5},
-             {703, 3, 4},
-         })
-    {
-        ChessBattleMapDefinition map;
-        map.id = id;
-        map.teammateX.resize(allyCapacity);
-        map.teammateY.resize(allyCapacity);
-        map.enemyX.resize(enemyCapacity);
-        map.enemyY.resize(enemyCapacity);
-        data.battleMaps.emplace(id, std::move(map));
-    }
-    const ChessGameContent content(std::move(data));
 
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 8, 8).empty());
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 1, 1).empty());
-}TEST_CASE("eleven piece maps retain existing clone candidates before authored supplemental cells", "[chess][planner][map][clone]")
+TEST_CASE("campaign selection skips fitting standalone maps sharing a rotation battlefield", "[chess][planner][battle][map]")
 {
     ChessGameContentData data;
     Test::addCampaignTestMaps(data);
+    auto standalone = data.battleMaps.at(17);
+    standalone.id = 701;
+    standalone.inRotation = false;
+    standalone.enemyPositions.push_back({27, 40});
+    data.battleMaps.emplace(standalone.id, std::move(standalone));
+    const ChessGameContent content(std::move(data));
+
+    REQUIRE(BattleSetupFactory::mapCanFit(content, 701, 11, 14));
+    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 14).empty());
+    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 13) == std::vector<int>{17});
+    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 10) == std::vector<int>{6, 17});
+}
+
+TEST_CASE("eleven piece maps retain existing clone candidates before authored supplemental cells", "[chess][planner][map][clone]")
+{
+    ChessGameContentData data;
+    Test::addCampaignTestMaps(data);
+    data.battleMaps.at(17).inRotation = false;
     ChessBattleMapDefinition pvp;
     pvp.id = ChessPvpMapLayout::BattleId;
     pvp.battlefieldId = ChessPvpMapLayout::BattlefieldId;
@@ -508,7 +471,7 @@ TEST_CASE("normal map selection never falls back to raw map data", "[chess][plan
         auto input = BattleSetupFactory::build(battle, content, 1);
         if (!arena)
         {
-            const auto& supplemental = ChessBattleMapCatalog::find(6)->enemyClonePositions;
+            const auto& supplemental = content.battleMaps().at(6).enemyClonePositions;
             std::vector<std::pair<int, int>> enemyCells;
             for (const auto& cell : input.setup.cloneCells)
                 if (cell.team == 1) enemyCells.emplace_back(cell.x, cell.y);
@@ -527,6 +490,22 @@ TEST_CASE("normal map selection never falls back to raw map data", "[chess][plan
     const auto input = BattleSetupFactory::build(fewerEnemies, content, 1);
     const auto firstEnemyCell = std::ranges::find(input.setup.cloneCells, 1, [](const auto& cell) { return cell.team; });
     REQUIRE(firstEnemyCell != input.setup.cloneCells.end());
-    CHECK(firstEnemyCell->x == content.battleMaps().at(6).enemyX[1]);
-    CHECK(firstEnemyCell->y == content.battleMaps().at(6).enemyY[1]);
+    CHECK(firstEnemyCell->x == content.battleMaps().at(6).enemyPositions[1].x);
+    CHECK(firstEnemyCell->y == content.battleMaps().at(6).enemyPositions[1].y);
+
+    SECTION("standalone layouts fill gaps in sparse enemy formations before supplemental cells")
+    {
+        fewerEnemies.chosenMapId = 17;
+        fewerEnemies.units.back().formationSlot = 2;
+        const auto standalone = BattleSetupFactory::build(fewerEnemies, content, 1);
+        const auto& map = content.battleMaps().at(17);
+        std::vector<std::pair<int, int>> enemyCells;
+        for (const auto& cell : standalone.setup.cloneCells)
+            if (cell.team == 1) enemyCells.emplace_back(cell.x, cell.y);
+        REQUIRE(enemyCells.size() == map.enemyPositions.size() - 1 + map.enemyClonePositions.size());
+        CHECK(enemyCells.front() == std::pair{map.enemyPositions[0].x, map.enemyPositions[0].y});
+        CHECK(enemyCells[2] == std::pair{map.enemyPositions[3].x, map.enemyPositions[3].y});
+        CHECK(enemyCells.back() == std::pair{map.enemyClonePositions.back().x, map.enemyClonePositions.back().y});
+        CHECK(standalone.setup.cloneCells.size() == enemyCells.size() + map.allyClonePositions.size());
+    }
 }

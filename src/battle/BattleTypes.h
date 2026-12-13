@@ -3,6 +3,7 @@
 
 #include "../Point.h"
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <map>
@@ -78,6 +79,13 @@ struct BattleMovementGeometry
     double meleeAttackHitRadius{};
 };
 
+enum class MovementPhysicsStep
+{
+    Pending,
+    Advanced,
+    MovementDash,
+};
+
 struct BattleUnitState
 {
     int id = -1;
@@ -91,6 +99,7 @@ struct BattleUnitState
     bool taXue = false;
     bool canAttack = true;
     bool canRepositionDuringCooldown{};
+    MovementPhysicsStep physicsStep = MovementPhysicsStep::Pending;
     int targetId = -1;
     int assignedSlot = 0;
     int slotSwitchCooldownRemaining = 0;
@@ -227,9 +236,8 @@ struct BattleMovementYieldRequest
 
 struct BattleMovementDetourRequest
 {
-    int unitId = -1;
-    int blockerUnitId = -1;
-    Pointf direction;
+    int targetId = -1;
+    int side{};
     int expiresFrame = 0;
 };
 
@@ -265,10 +273,11 @@ struct BattleMovementAgentState
 
 struct BattleMovementPathState
 {
+    using FirstCells = std::array<int, 4>;
     std::vector<int> costs;
     std::vector<int> previous;
     std::vector<std::pair<int, int>> frontier;
-    std::unordered_map<std::uint64_t, int> nextCellByEndpoints;
+    std::unordered_map<std::uint64_t, FirstCells> firstCellsByEndpoints;
 };
 
 struct BattleTickResult

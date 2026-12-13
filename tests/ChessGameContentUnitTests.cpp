@@ -582,12 +582,80 @@ TEST_CASE("content roots discover repository and packaged layouts from the execu
     CHECK(nestedRoots.dataRoot != stagedRoots.dataRoot);
 }
 
-TEST_CASE("battle map catalog exposes usable formation capacities", "[chess][content][map]")
+TEST_CASE("battle YAML binds ordered formation slots to validated terrain", "[chess][content][map]")
 {
-    REQUIRE_FALSE(ChessBattleMapCatalog::entries().empty());
-    CHECK(ChessBattleMapCatalog::entries().front().enemyCapacity > 0);
-    CHECK_FALSE(ChessBattleMapCatalog::entries().front().teammatePositions.empty());
-    CHECK_FALSE(ChessBattleMapCatalog::entries().front().allyClonePositions.empty());
+    TemporaryConfigDirectory files;
+    std::string ground;
+    std::string buildings;
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            ground += x == 5 && y == 8 ? "179 " : "35 ";
+            buildings += x == 3 && y == 7 ? "1430 " : "0 ";
+        }
+        ground += '\n';
+        buildings += '\n';
+    }
+    auto maps = YAML::Load(R"(
+戰場列表:
+  - 戰場ID: 700
+    名稱: 測試陣形
+    地形ID: 4
+    音樂ID: 7
+    輪替: true
+    我方站位: [[32, 21], [30, 23]]
+    敵方站位: [[21, 30]]
+    我方分身: [[34, 21]]
+)");
+    auto map = maps["戰場列表"][0];
+    bool valid = false;
+    SECTION("tile IDs use row-major order and slot counts determine capacity") { valid = true; }
+    SECTION("missing row") { ground.erase(0, ground.find('\n') + 1); }
+    SECTION("short row") { buildings.erase(0, 2); }
+    SECTION("long row") { ground.insert(0, "1 "); }
+    SECTION("invalid tile ID") { ground.replace(0, 2, "16384"); }
+    SECTION("unknown terrain") { map["地形ID"] = 90; }
+    SECTION("duplicate map") { maps["戰場列表"].push_back(YAML::Clone(map)); }
+    SECTION("invalid rotation flag") { map["輪替"] = "typo"; }
+    SECTION("outside terrain") { map["我方站位"][0][0] = 64; }
+    SECTION("clone on fighter") { map["敵方分身"] = YAML::Load("[[30, 23]]"); }
+    SECTION("clone in water") { map["我方分身"] = YAML::Load("[[5, 8]]"); }
+    SECTION("standalone enemy isolated beyond a water barrier")
+    {
+        map["輪替"] = false;
+        std::string river;
+        for (int x = 0; x < 64; ++x) river += "179 ";
+        std::size_t row = 0;
+        for (int y = 0; y < 25; ++y) row = ground.find('\n', row) + 1;
+        ground.replace(row, ground.find('\n', row) - row, river);
+    }
+    YAML::Node fields;
+    auto field = fields["地形列表"][0];
+    field["地形ID"] = 4;
+    field["地面"] = ground;
+    field["建築"] = buildings;
+    files.write("chess_battlefields.yaml", YAML::Dump(fields));
+    files.write("chess_battle_maps.yaml", YAML::Dump(maps));
+    ChessDiagnosticCollector diagnostics;
+    ChessGameContentData data;
+    REQUIRE(ChessBattleMapCatalog::load(files.path(), data, diagnostics.sink()) == valid);
+    if (!valid)
+    {
+        REQUIRE_FALSE(diagnostics.diagnostics().empty());
+        CHECK(diagnostics.diagnostics().front().message.contains("chess_battle"));
+        return;
+    }
+    const auto& layers = data.battlefields.at(4).layers;
+    CHECK(layers[8 * 64 + 5] == 179 * 2);
+    CHECK(layers[64 * 64 + 7 * 64 + 3] == 1430 * 2);
+    const auto& loaded = data.battleMaps.at(700);
+    CHECK(loaded.teammatePositions == std::vector<ChessBattleMapPosition>{{32, 21}, {30, 23}});
+    CHECK(loaded.enemyClonePositions.empty());
+    const ChessGameContent content(std::move(data));
+    CHECK(BattleSetupFactory::mapCanFit(content, 700, 2, 1));
+    CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 3, 1));
+    CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 2, 2));
 }
 
 TEST_CASE("challenge configuration rejects duplicate challenge names", "[chess][content][config]")

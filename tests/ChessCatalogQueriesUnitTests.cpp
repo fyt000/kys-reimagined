@@ -610,7 +610,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         const auto effectRows = effectDescriptionTextRows(compact.back().effects);
         REQUIRE_FALSE(effectRows.empty());
         CHECK(character.abilities[1].details.front().text == effectRows.front());
-        const int reach = style == Melee ? 99 : 306;
+        const int reach = style == Melee ? 108 : 306;
         for (const auto& ability : character.abilities)
         {
             CHECK(ability.attackReachPixels == reach);

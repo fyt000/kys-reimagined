@@ -7,6 +7,7 @@
 #include "Point.h"
 #include "TextureUpload.h"
 #include "Types.h"
+#include "UiTypes.h"
 #include "battle/BattleFacing.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -445,10 +447,73 @@ inline Pointf clampPaperCameraCenter(Pointf center, float groundWidth, float gro
     return center;
 }
 
+// Classic uses the texture pivot as-is. Paper grounds the visible bottom at the feet.
+inline float classicRoleInfoAnchorZ(int textureDy, const std::optional<Rect>& bounds)
+{
+    return static_cast<float>(std::max(0, textureDy - (bounds ? bounds->y : 0)));
+}
+
 inline float paperRoleInfoAnchorZ(int textureDy, const std::optional<Rect>& bounds)
 {
     const float top = groundedSilhouetteTop(static_cast<float>(textureDy), 1.0f, bounds);
     return std::max(0.0f, top - (bounds ? bounds->y : 0));
+}
+
+inline constexpr int StatusBarWidth = 48;
+inline constexpr int StatusBarHeight = 6;
+inline constexpr int ManaBarHeight = 3;
+inline constexpr int CooldownBarHeight = 2;
+inline constexpr int StunBarHeight = 4;
+inline constexpr int ManaOffset = StatusBarHeight + 1;
+inline constexpr int ActionOffset = ManaOffset + ManaBarHeight + 1;
+inline constexpr int StatusBarStackHeight = ActionOffset + StunBarHeight;
+
+inline int statusBarFillWidth(int value, int maximum)
+{
+    assert(maximum > 0);
+    if (value <= 0) return 0;
+    if (value >= maximum) return StatusBarWidth;
+    // The first and last pixels distinguish critical health from zero, and damage from full health.
+    return std::clamp(int(std::round(double(value) * StatusBarWidth / maximum)), 1, StatusBarWidth - 1);
+}
+
+struct RoleBarAnchor
+{
+    int unitId{};
+    UiPoint head;
+};
+
+enum class BarLayer { Action, Mana, Health };
+
+inline UiRect roleHealthBar(UiPoint head, int viewportTop)
+{
+    // Reserve the tall stun row even when idle. Only the viewport edge can move HP.
+    const int top = int(std::round(head.y)) - StatusBarStackHeight - 3;
+    return {int(std::round(head.x)) - StatusBarWidth / 2,
+        head.y >= viewportTop ? std::max(top, viewportTop + 3) : top, StatusBarWidth, StatusBarHeight};
+}
+
+inline UiFloatRect barHitBounds(UiRect bar, Rect source, UiSize canvas)
+{
+    const float sx = float(canvas.w) / source.w;
+    const float sy = float(canvas.h) / source.h;
+    return {(bar.x - 1 - source.x) * sx, (bar.y - 1 - source.y) * sy, (bar.w + 2) * sx, (bar.h + 2) * sy};
+}
+
+template<class Draw>
+void forEachRoleBar(std::span<RoleBarAnchor> anchors, int inspectedUnitId, Draw draw)
+{
+    // Paint back to front in each layer. A nearby cooldown must never cover HP.
+    std::ranges::sort(anchors, [inspectedUnitId](const auto& a, const auto& b)
+    {
+        if ((a.unitId == inspectedUnitId) != (b.unitId == inspectedUnitId)) return b.unitId == inspectedUnitId;
+        if (a.head.y != b.head.y) return a.head.y < b.head.y;
+        return a.unitId < b.unitId;
+    });
+    constexpr std::array layers{BarLayer::Action, BarLayer::Mana, BarLayer::Health};
+    for (const auto layer : layers)
+        for (const auto& anchor : anchors)
+            draw(anchor, layer, anchor.unitId == inspectedUnitId);
 }
 
 inline float paperFloatingTextAnchorZ()

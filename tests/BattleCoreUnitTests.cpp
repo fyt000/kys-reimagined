@@ -93,6 +93,38 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     }
 }
 
+TEST_CASE("BattleFrameRunner_MovementDashReservesItsLandingAndAdvancesOncePerFrame", "[battle][movement]")
+{
+    BattleRuntimeState state;
+    auto world = worldWith({ unit(0, 0, { 2160, 1800 }), unit(1, 1, { 2660, 1800 }),
+        unit(2, 0, { 2220, 1800 }) }); // Cross the stationary ally on step two.
+    world.terrain.resize(BattleCoordCount);
+    for (int x = 0; x < BattleCoordCount; ++x)
+        for (int y = 0; y < BattleCoordCount; ++y)
+            world.terrain.setCell(x, y, { float((x - y + BattleCoordCount) * SceneTileWidth),
+                float((x + y) * SceneTileWidth) }, true);
+    configureRuntimeMovement(state, std::move(world));
+    state.attacks = attackWorld();
+    state.movementPhysics.terrain = { SceneTileWidth, state.movement.config.bodyRadius };
+    state.units.requireCore(0).stats.speed = 330;
+    state.units.requireCore(1).stats.speed = 0;
+    state.units.requireCore(2).stats.speed = 0;
+
+    runBattleFrame(state);
+    const auto& mover = state.units.requireCore(0);
+    const auto& physics = state.units.require(0).movement.physics;
+    REQUIRE(state.movement.movementReservations.at(0).position.x == 2310);
+    REQUIRE(mover.motion.position.x == 2160);
+    for (int step = 1; step <= state.movement.config.dashFrames; ++step)
+    {
+        runBattleFrame(state);
+        CHECK(mover.motion.position.x == 2160 + step * 30);
+        CHECK(state.units.requireCore(2).motion.position.x == 2220);
+        CHECK(physics.movementDashFrames == state.movement.config.dashFrames - step);
+        CHECK(physics.movementDashCooldown == state.movement.config.dashCooldownFrames - step);
+    }
+}
+
 TEST_CASE("BattleFrameRunner_RoutesMovementPhysicsThroughRuntimeUnits", "[battle][core][runtime]")
 {
     BattleRuntimeState state;
@@ -116,7 +148,7 @@ TEST_CASE("BattleFrameRunner_RoutesMovementPhysicsThroughRuntimeUnits", "[battle
 
     const auto& unit = state.units.requireCore(0);
     CHECK(unit.motion.position.x == 105.0f);
-    CHECK(unit.motion.velocity.x == 5.0f);
+    CHECK(unit.motion.velocity.x == 0.0f);
     CHECK(unit.motion.acceleration.x == 0.0f);
     CHECK(state.units.require(0).movement.physics.movementDashFrames == 0);
     CHECK(state.units.require(0).movement.physics.movementDashSpreadFrames == 6);
