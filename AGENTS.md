@@ -2,26 +2,21 @@
 
 ## Worktrees and concurrent agents
 
-- Use the assigned checkout. Confirm `git rev-parse --show-toplevel`, `git status -sb` and `git remote get-url origin` before editing. The primary remote is `fyt000/kys-reimagined`. Keep historical checkouts and other agents’ branches untouched.
+- Use the assigned checkout. Keep historical checkouts and other agents’ branches untouched.
 - Independent changes belong on separate branches in separate worktrees. T3 can create and bootstrap one for each new conversation. Reuse an assigned worktree. For manual creation, prefer sibling directories. Leave other agents on their own branches.
-- Run tools from the current checkout root. Use its own `build/`, `work/`, `vcpkg_installed/`, binaries, saves and temporary files. Only share immutable archive and dependency caches. Use unique ports for simultaneous local servers.
 - For local MCP testing, use this worktree’s CLI with a distinct `--autosave-file` under `build/`. The installed MCP uses a shared active version and save. Deploy to it only when requested.
-- Check the diff before committing. Include only this task’s files. Keep unrelated work intact.
-- Keep `main` linear. Rebase onto the latest `origin/main` or cherry-pick commits as needed. Only push fast-forward updates to `main`. Never create merge commits.
+- Keep `main` linear.
 
 ## Developer tools
 
-- Follow the [tools guide](tools/README.md) and [KYS tools skill](.agents/skills/kys-tools/SKILL.md) for this checkout. Use `python -m tools --help` for commands and `python -m tools COMMAND --help` for options. These commands replace individual scripts from older personal skills.
+- Follow the [tools guide](tools/README.md) and [KYS tools skill](.agents/skills/kys-tools/SKILL.md) for this checkout. Use `python -m tools --help` for commands and `python -m tools COMMAND --help` for options.
 - Keep `.venv/` local to each checkout. Run `uv sync --locked --extra test` to prepare it, then activate it with `.\.venv\Scripts\Activate.ps1`. With pip, install `requirements-test.txt` into a local Python 3.11+ environment. Bootstrap stages game data separately.
 - Use [KYS Reimagined profiling](.agents/skills/kys-reimagined-profiling/SKILL.md) for the current renderer and replay tooling.
 
 ## Building & Testing
 
-- See [setup and asset profiles](assets/README.md). Check `build/content/game/.bootstrap-stamp.json` before repeating setup. On a fresh checkout run `pwsh -NoProfile -File ./bootstrap.ps1 -Profile full`. For CLI-only work, `headless` is sufficient. Refresh after changing assets or YAML. Use `full` for an existing full checkout.
 - After non-trivial changes, build and run all unit tests. For a documentation-only edit, check links and examples. During review alone, assume existing builds and tests passed unless asked to investigate failures.
-  - VS Code agents use the Debug build and test adapter when configured.
-  - Other agents use `.\.github\build-command.ps1`, `.\x64\Debug\kys_tests.exe` and `python -m unittest discover -s tests -p 'test_*.py'`. Use `-Target kys_chess_cli` for a CLI-only build.
-  - A final link blocked by a running game counts as a successful build for this workflow. Disclose the locked executable and any unverified tests. Leave other agents’ processes running.
+- Use `.\.github\build-command.ps1`, `.\x64\Debug\kys_tests.exe` and `python -m unittest discover -s tests -p 'test_*.py'`. Use `-Target kys_chess_cli` for a CLI-only build.
 - Launch Debug `x64/Debug/kys.exe` with working directory `work/game-dev` and argument `.`. Launch Release `x64/Release/kys.exe` from `work` with argument `game-dev`.
 - Call `configureConsoleErrorReporting()` in Windows test programs to report crashes without dialogs.
 
@@ -45,4 +40,3 @@
 ## Temporary Files
 
 - Put temp files in `tmp/` (never `work/`) so they can be removed with one delete; clean up one-off files and avoid over-documenting.
-- Never use `-Force` with delete commands or combine `Get-ChildItem -Force` with deletion.
