@@ -21,7 +21,7 @@ public:
 private:
 #ifdef __EMSCRIPTEN__
     int id_{};
-    std::optional<DecodedSpriteSurface> syncResult_;
+    SpriteRawSource source_; // Retained until completion in case the worker becomes unavailable.
 #else
     std::future<DecodedSpriteSurface> future_;
 #endif

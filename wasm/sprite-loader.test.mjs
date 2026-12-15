@@ -196,7 +196,12 @@ test('sprite-worker pre-js queues until ready, transfers result, and reports abo
     assert.deepEqual({...posted[2].data}, {id: 3, result: null});
     assert.deepEqual(freed, [16, 16]);
 
+    ctx._decode_sprite = () => { throw new Error('decode trap'); };
+    await self.onmessage({data: {id: 4, payload: Uint8Array.of(1).buffer}});
+    assert.deepEqual(freed, [16, 16, 16]);
+    assert.match(posted[3].data.fatal, /decode trap/);
+
     Module.onAbort('Out of memory');
-    assert.equal(posted.length, 4);
-    assert.deepEqual({...posted[3].data}, {fatal: 'Out of memory'});
+    assert.equal(posted.length, 5);
+    assert.deepEqual({...posted[4].data}, {fatal: 'Out of memory'});
 });

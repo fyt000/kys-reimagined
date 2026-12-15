@@ -1,15 +1,14 @@
 // Lazily launches one dedicated sprite-decode Worker and queues transferable
 // decode jobs without blocking the main WASM thread.
 function createSpriteLoader(createWorker) {
-    const spawn = createWorker || (typeof Worker !== 'undefined' ? () => new Worker('sprite-worker.js') : null);
+    let spawn = createWorker || (typeof Worker !== 'undefined' ? () => new Worker('sprite-worker.js') : null);
     let worker = null;
-    let unavailable = !spawn;
     let nextId = 1;
-    const inflight = new Set();
-    const completed = new Map();
+    // A pending job holds undefined. A reply replaces it with an ArrayBuffer or null.
+    const jobs = new Map();
 
     function failWorker(error) {
-        unavailable = true;
+        spawn = null;
         if (worker) {
             worker.onmessage = null;
             worker.onerror = null;
@@ -17,15 +16,14 @@ function createSpriteLoader(createWorker) {
             worker.terminate();
             worker = null;
         }
-        for (const id of inflight) {
-            completed.set(id, null);
+        for (const [id, result] of jobs) {
+            if (result === undefined) jobs.set(id, null);
         }
-        inflight.clear();
         if (error) console.warn('Sprite worker unavailable, falling back to sync decode', error);
     }
 
     function ensureWorker() {
-        if (unavailable) return null;
+        if (!spawn) return null;
         if (worker) return worker;
         try {
             worker = spawn();
@@ -36,8 +34,7 @@ function createSpriteLoader(createWorker) {
                     return;
                 }
                 const {id, result} = data;
-                if (!inflight.delete(id)) return;
-                completed.set(id, result || null);
+                if (jobs.has(id)) jobs.set(id, result ?? null);
             };
             worker.onerror = event => {
                 failWorker(event?.message || event || 'Worker error');
@@ -53,7 +50,7 @@ function createSpriteLoader(createWorker) {
     }
 
     function available() {
-        return !unavailable;
+        return !!spawn;
     }
 
     function submit(heap, ptr, size) {
@@ -62,11 +59,11 @@ function createSpriteLoader(createWorker) {
         const id = nextId;
         nextId = nextId >= 0x7fffffff ? 1 : nextId + 1;
         const copy = heap.slice(ptr, ptr + size);
-        inflight.add(id);
+        jobs.set(id, undefined);
         try {
             w.postMessage({id, payload: copy.buffer}, [copy.buffer]);
         } catch (error) {
-            inflight.delete(id);
+            jobs.delete(id);
             failWorker(error);
             return 0;
         }
@@ -74,24 +71,21 @@ function createSpriteLoader(createWorker) {
     }
 
     function pollSize(id) {
-        if (!completed.has(id)) {
-            return inflight.has(id) ? -1 : 0;
-        }
-        const buf = completed.get(id);
-        return buf ? buf.byteLength : 0;
+        const result = jobs.get(id);
+        if (result === undefined && jobs.has(id)) return -1;
+        return result?.byteLength ?? 0;
     }
 
     function take(id, heap, ptr) {
-        const buf = completed.get(id);
-        completed.delete(id);
+        const buf = jobs.get(id);
+        jobs.delete(id);
         if (!buf) return 0;
         heap.set(new Uint8Array(buf), ptr);
         return buf.byteLength;
     }
 
     function cancel(id) {
-        inflight.delete(id);
-        completed.delete(id);
+        jobs.delete(id);
     }
 
     return {available, submit, pollSize, take, cancel};

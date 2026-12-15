@@ -1,4 +1,5 @@
 #include "SpriteAtlas.h"
+#include "SpriteDecodeJob.h"
 #include "TextureManager.h"
 #include "TextureUpload.h"
 #include "WorldRenderSize.h"
@@ -6,7 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cstdlib>
-#include <future>
+#include <chrono>
 #include <memory>
 #include <vector>
 
@@ -851,16 +852,16 @@ TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource an
     CHECK(foreground.whiteAlpha == std::vector<Uint8>{255});
     CHECK(foreground.alphaBounds.w == 0);
 
-    std::vector<std::future<DecodedSpriteSurface>> futures;
-    for (int i = 0; i < 16; ++i)
+    fallbackSource.fightSprite = true;
+    std::vector<SpriteDecodeJob> jobs;
+    for (int i = 0; i < 16; ++i) jobs.emplace_back(fallbackSource);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    for (auto& job : jobs)
     {
-        futures.push_back(std::async(std::launch::async, [&]() {
-            return decodeSpriteFromMemory(validPngBytes, false, true, true);
-        }));
-    }
-    for (auto& f : futures)
-    {
-        const auto decoded = f.get();
+        auto result = job.poll();
+        while (!result && std::chrono::steady_clock::now() < deadline) result = job.poll();
+        REQUIRE(result);
+        const auto& decoded = *result;
         REQUIRE(decoded.rgba);
         CHECK(decoded.rgba->w == 1);
         CHECK(decoded.rgba->h == 1);
