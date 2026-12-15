@@ -57,6 +57,7 @@ struct BattlePreparedActorSprite
 class BattleSceneRenderCommon
 {
 public:
+    static std::pmr::vector<Pointf> fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors);
     void resetFogOfWar(BattleSceneMapState& map, int coordCount, int tileW);
     void updateFogOfWar(
         const BattleSceneUnitStore& units,

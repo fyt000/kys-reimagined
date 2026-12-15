@@ -20,6 +20,40 @@ constexpr double CORPSE_SHADOW_Y_OFFSET_RATIO = 0.1;
 constexpr double CORPSE_BODY_SCALE_X = 0.5;
 constexpr double CORPSE_BODY_SCALE_Y = 1.0;
 
+using BattleSceneRenderMath::ClassicWallContact;
+
+template<int rows>
+void drawShadedWall(const std::array<SDL_Vertex, 4>& quad, std::span<const ClassicWallContact> contacts,
+    float anchorX, float leftShade, float rightShade, auto&& submit)
+{
+    constexpr int cols = 6, stride = cols + 1;
+    static constexpr auto indices = [] {
+        std::array<int, cols * rows * 6> result{};
+        BattleSceneRenderMath::writeGridIndices(cols, rows, result);
+        return result;
+    }();
+    std::array<SDL_Vertex, stride * (rows + 1)> mesh;
+    const auto& a = quad[0];
+    const auto& b = quad[2];
+    for (int x = 0; x <= cols; ++x)
+    {
+        const float u = float(x) / cols;
+        const float px = std::lerp(a.position.x, b.position.x, u);
+        const float shade = BattleSceneRenderMath::classicWallShade(px - anchorX, TILE_W, leftShade, rightShade);
+        for (int y = 0; y <= rows; ++y)
+        {
+            const float v = float(y) / rows;
+            auto& vertex = mesh[y * stride + x];
+            vertex.position = {px, std::lerp(a.position.y, b.position.y, v)};
+            vertex.tex_coord = {std::lerp(a.tex_coord.x, b.tex_coord.x, u), std::lerp(a.tex_coord.y, b.tex_coord.y, v)};
+            vertex.color = {a.color.r * shade, a.color.g * shade, a.color.b * shade, a.color.a};
+            for (const auto& contact : contacts)
+                vertex.color.a = std::min(vertex.color.a, contact.sample(vertex.position));
+        }
+    }
+    submit(mesh, indices);
+}
+
 template <typename PushBatchFn, typename FlushBatchFn>
 void drawCliffMesh(BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
     TextureWarpper& tex, Pointf center, Point anchor, Color sideTint, Color capTint,
@@ -297,6 +331,15 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                         .animationPhase = animPhase,
                         .silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(ref),
                     });
+                    auto& building = classic_buildings_.back();
+                    if (building.structuralWall && !BattleSceneRenderMath::isBiomeKitCaveRock(cell))
+                    {
+                        auto wallAt = [&](int u, int v) {
+                            return !ctx.battleMap.isOutLine(u, v) && BattleSceneRenderMath::isStructuralWall(kitPlan.at(u, v));
+                        };
+                        building.leftWallStep = wallAt(x, y + 1) ? 1 : wallAt(x - 1, y) ? -1 : 0;
+                        building.rightWallStep = wallAt(x + 1, y) ? 1 : wallAt(x, y - 1) ? -1 : 0;
+                    }
                     if (BattleSceneRenderMath::isBiomeKitCaveRock(cell) && ref.pack == KysChess::BiomeKitPack::MountainCave)
                     {
                         auto& rock = classic_buildings_.back();
@@ -608,6 +651,24 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             continue;
         draw_infos.push_back(building);
     }
+    // Find the strongest contact once per fighter, then share it across tile boundaries.
+    const auto feet = BattleSceneRenderCommon::fighterFeet(preparedActors);
+    std::pmr::vector<ClassicWallContact> contacts(frameMemory), nearby(frameMemory);
+    for (const auto& foot : feet)
+    {
+        float opacity = 1.f;
+        const auto cell = ctx.battleMap.pos90To45(foot.x, foot.y);
+        for (int y = std::max(0, cell.y - 1); y <= std::min(COORD_COUNT - 1, cell.y + 1); ++y)
+            for (int x = std::max(0, cell.x - 1); x <= std::min(COORD_COUNT - 1, cell.x + 1); ++x)
+            {
+                const auto& tile = kitPlan.at(x, y);
+                if (!BattleSceneRenderMath::isStructuralWall(tile) || BattleSceneRenderMath::isBiomeKitCaveRock(tile)) continue;
+                const auto center = ctx.battleMap.pos45To90(x, y);
+                opacity = std::min(opacity, BattleSceneRenderMath::wallContactOpacity(foot, center, TILE_W));
+            }
+        if (opacity < 1.f)
+            contacts.push_back({{float(renderWorldX(foot.x)), float(renderWorldY(foot.y / 2))}, opacity});
+    }
     for (const auto& actor : preparedActors)
     {
         const auto& unit = *actor.unit;
@@ -801,7 +862,19 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         if (d.basalt) d.color = {255, 255, 255, 255};
         if (rock && ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring)
             d.color = KysChess::BattleAtmosphere::springReflection(d.color, d.p, kitPlan.caveChambers, atmosphereTimeSec);
-        if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
+        float leftShade = 1.f, rightShade = 1.f;
+        if (fogActive && d.structuralWall && !rock)
+        {
+            // Both sides of a join use the mean of the same two visibility samples.
+            const auto shade = [&](Pointf p) { return fog.spriteLight(p, {255, 255, 255, 255}).r / 255.f; };
+            const float center = shade(d.p);
+            auto edgeShade = [&](float dx, int step) {
+                return step ? .5f * (center + shade(d.p + Pointf{dx, float(step * TILE_W)})) : center;
+            };
+            leftShade = edgeShade(-TILE_W, d.leftWallStep);
+            rightShade = edgeShade(TILE_W, d.rightWallStep);
+        }
+        else if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog.spriteLight(d.p, d.color);
         if (!d.emissive && !d.white && !d.selfLit)
             d.color = ctx.atmosphere.spriteLight(d.p, d.color,
@@ -836,11 +909,17 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             if (torso.x < w && torso.x + r.w > 0 && torso.y < h && torso.y + r.h > 0)
                 torsos.add(torso);
         }
-        else if (d.structuralWall && !torsos.empty())
+        else if (d.structuralWall)
         {
             const SDL_FRect wall{float(renderPosition.x - d.tex->dx), float(renderPosition.y - d.tex->dy),
                 std::floor(d.tex->w * d.scale), std::floor(d.tex->h * d.scale)};
-            const float opacity = BattleSceneRenderMath::classicWallOpacity(torsos, wall, d.tex->kitSolidRows());
+            float opacity = rock ? BattleSceneRenderMath::wallBaseOpacity(feet, d.p, TILE_W) : 1.f;
+            nearby.clear();
+            if (!rock)
+                for (const auto& contact : contacts)
+                    if (contact.intersects(wall)) nearby.push_back(contact);
+            if (!torsos.empty())
+                opacity = std::min(opacity, BattleSceneRenderMath::classicWallOpacity(torsos, wall, d.tex->kitSolidRows()));
             d.alpha = d.color.a = capTint.a = static_cast<uint8_t>(255 * opacity);
         }
         if (rock && (d.curve.curved || (d.caveMask & 6) != 6))
@@ -874,7 +953,9 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             const float u1 = static_cast<float>(src.x + src.w) * invW;
             const float v1 = static_cast<float>(src.y + src.h) * invH;
             const Color tint = rock ? capTint : d.color;
-            const SDL_FColor fc{tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, d.alpha / 255.f};
+            const bool softContact = d.structuralWall && !nearby.empty();
+            const float shade = softContact || leftShade != rightShade ? 1.f : leftShade;
+            const SDL_FColor fc{tint.r * shade / 255.f, tint.g * shade / 255.f, tint.b * shade / 255.f, d.alpha / 255.f};
             const std::array<SDL_Vertex, 4> quad{{
                 {{left, top}, fc, {u0, v0}},
                 {{right, top}, fc, {u1, v0}},
@@ -882,7 +963,13 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 {{left, bottom}, fc, {u0, v1}},
             }};
             constexpr std::array<int, 6> quadIdx{0, 1, 2, 0, 2, 3};
-            pushSpriteBatch(rawTex, quad, quadIdx);
+            auto submit = [&](const auto& vertices, const auto& indices) { pushSpriteBatch(rawTex, vertices, indices); };
+            if (softContact)
+                drawShadedWall<10>(quad, nearby, float(renderPosition.x), leftShade, rightShade, submit);
+            else if (leftShade != rightShade)
+                drawShadedWall<1>(quad, {}, float(renderPosition.x), leftShade, rightShade, submit);
+            else
+                pushSpriteBatch(rawTex, quad, quadIdx);
             if (hasCombatLights && !rock && !d.emissive && !d.corpse)
             {
                 ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,

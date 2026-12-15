@@ -114,7 +114,7 @@ private:
         std::array<FPoint, 4> source{};
         bool hasQuad{};
         bool caveRock{};
-        bool structuralWall{};
+        std::optional<Pointf> wallCenter;
         bool meadowPlant{};
         struct WallLight
         {
@@ -191,7 +191,8 @@ private:
         const BattleFogOfWar* lighting = nullptr,
         bool capturePlaneForOverlay = false,
         const BattleSceneRenderMath::CaveCurve* curve = nullptr,
-        const BattleSceneRenderMath::VisibleTorsos* torsos = nullptr, CachedPlane* cache = nullptr);
+        const BattleSceneRenderMath::VisibleTorsos* torsos = nullptr, CachedPlane* cache = nullptr,
+        float baseOpacity = 1.f);
     void updatePaperBuildings(const Context& ctx, Point cameraCell);
 
     Uint64 last_control_ticks_{};

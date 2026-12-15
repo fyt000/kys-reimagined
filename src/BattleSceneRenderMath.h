@@ -98,6 +98,61 @@ private:
     float left_{}, top_{}, right_{}, bottom_{};
 };
 
+inline float wallFadeOpacity(float t)
+{
+    return 1.f - .46f * t * t * (3.f - 2.f * t);
+}
+
+// A fighter can be sorted in front of a wall while straddling its base.
+// Measure distance to the diamond in world coordinates, allowing half a stance
+// beyond its edge so the fade eases out as the fighter steps clear.
+inline float wallContactOpacity(Pointf foot, Pointf center, float tileWidth)
+{
+    constexpr float stance = 14.f;
+    const float distance = std::abs(foot.x - center.x) + std::abs(foot.y - center.y);
+    return wallFadeOpacity(1.f - std::clamp((distance - tileWidth) / stance, 0.f, 1.f));
+}
+
+inline float wallBaseOpacity(std::span<const Pointf> feet, Pointf center, float tileWidth)
+{
+    float opacity = 1.f;
+    for (const auto& p : feet)
+        opacity = std::min(opacity, wallContactOpacity(p, center, tileWidth));
+    return opacity;
+}
+
+// Wall art extends past the half-tile join. Hold the shared shade across
+// that overlap and interpolate only along the middle of the wall face.
+inline float classicWallShade(float offset, float tileWidth, float left, float right)
+{
+    return std::lerp(left, right, std::clamp(.5f + offset * 2.f / tileWidth, 0.f, 1.f));
+}
+
+// Adjacent wall sprites sample the same soft ellipse in screen space.
+struct ClassicWallContact
+{
+    FPoint foot;
+    float opacity;
+    static constexpr float radiusX = 36.f;
+    static constexpr float radiusY = 68.f;
+    static constexpr float centerHeight = 52.f;
+
+    bool intersects(SDL_FRect wall) const
+    {
+        const float cy = foot.y - centerHeight;
+        return wall.x < foot.x + radiusX && wall.x + wall.w > foot.x - radiusX
+            && wall.y < cy + radiusY && wall.y + wall.h > cy - radiusY;
+    }
+
+    float sample(FPoint p) const
+    {
+        const float x = (p.x - foot.x) / radiusX;
+        const float y = (p.y - foot.y + centerHeight) / radiusY;
+        const float t = std::min(1.f, x * x + y * y);
+        return std::lerp(opacity, 1.f, t * t * (3.f - 2.f * t));
+    }
+};
+
 // Only torsos already submitted in painter's order participate. Measure the covered
 // fraction of the torso, so a nearby wall or a grazing sleeve does not trigger a fade.
 inline float wallOpacity(const VisibleTorsos& torsos, SDL_FRect wall, auto coveredArea)
@@ -118,7 +173,7 @@ inline float wallOpacity(const VisibleTorsos& torsos, SDL_FRect wall, auto cover
         if (coverage >= .80f) break;
     }
     const float t = std::clamp((coverage - .30f) * 2.f, 0.f, 1.f);
-    return 1.f - .46f * t * t * (3.f - 2.f * t);
+    return wallFadeOpacity(t);
 }
 
 inline float classicWallOpacity(const VisibleTorsos& torsos, SDL_FRect wall,

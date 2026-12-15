@@ -82,6 +82,7 @@ private:
         bool selfLit{};
         bool meadowPlant{};
         bool structuralWall{};
+        std::int8_t leftWallStep{}, rightWallStep{};
         std::optional<int> animationPhase;
         float silhouetteOpacity{};
         BattleSceneRenderMath::CaveCurve curve;

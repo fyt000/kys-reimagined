@@ -1095,6 +1095,48 @@ TEST_CASE("Boot contacts follow trimmed HD soles in both views and fade independ
     CHECK(BattleAtmosphere::fighterContact(fp, .5f, 28, 90).strength == 0);
 }
 
+TEST_CASE("A fighter standing in a wall fades it before the torso is drawn", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    const Pointf center{100, 100};
+    CHECK(wallBaseOpacity({}, center, 36) == 1.f);
+    std::array<Pointf, 2> feet{Pointf{136, 136}, Pointf{120, 120}};
+    const float partial = wallBaseOpacity(feet, center, 36);
+    CHECK(partial < 1.f);
+    CHECK(partial > wallFadeOpacity(1.f));
+    feet[1] = {120, 116};
+    CHECK(wallBaseOpacity(feet, center, 36) == wallFadeOpacity(1.f));
+    feet[1] = center;
+    CHECK(wallBaseOpacity(feet, center, 36) == wallFadeOpacity(1.f));
+    feet[1] = {130, 130};
+    CHECK(wallBaseOpacity(feet, center, 36) == 1.f);
+}
+
+TEST_CASE("Classic wall brightness agrees throughout the overlap of adjacent wall sprites", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    for (float x : {10.f, 18.f, 26.f})
+        CHECK(classicWallShade(x, 36, 1.f, .8f) == classicWallShade(x - 36, 36, .8f, .6f));
+    CHECK(classicWallShade(0, 36, 1.f, .8f) > .8f);
+    CHECK(classicWallShade(0, 36, 1.f, .8f) < 1.f);
+}
+
+TEST_CASE("Classic wall contact fades across a tile join and ends before the next tile", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    const ClassicWallContact contact{{100, 152}, wallFadeOpacity(1.f)};
+    CHECK(contact.intersects({64, 40, 36, 120}));
+    CHECK(contact.intersects({100, 40, 36, 120}));
+    CHECK_FALSE(contact.intersects({136, 40, 36, 120}));
+    CHECK_FALSE(contact.intersects({64, 168, 72, 120}));
+    CHECK(contact.sample({100, 100}) == contact.opacity);
+    CHECK(contact.sample({82, 100}) == contact.sample({118, 100}));
+    CHECK(contact.sample({82, 100}) > contact.opacity);
+    CHECK(contact.sample({82, 100}) < 1.f);
+    CHECK(contact.sample({136, 100}) == 1.f);
+    CHECK(contact.sample({100, 32}) == 1.f);
+}
+
 TEST_CASE("Only substantial wall coverage fades a previously drawn torso", "[chess][atmosphere]")
 {
     using namespace BattleSceneRenderMath;

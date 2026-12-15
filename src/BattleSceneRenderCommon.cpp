@@ -136,6 +136,15 @@ void BattleSceneRenderCommon::updateFogOfWar(
     }
 }
 
+std::pmr::vector<Pointf> BattleSceneRenderCommon::fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors)
+{
+    std::pmr::vector<Pointf> feet(actors.get_allocator().resource());
+    feet.reserve(actors.size());
+    for (const auto& actor : actors)
+        if (actor.unit->alive && !actor.white) feet.push_back(actor.sortPosition);
+    return feet;
+}
+
 void BattleSceneRenderCommon::prepareActorSprites(
     std::pmr::vector<BattlePreparedActorSprite>& out,
     const BattleSceneUnitStore& units,
