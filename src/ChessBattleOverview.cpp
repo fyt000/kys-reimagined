@@ -5,12 +5,11 @@
 
 #include "Audio.h"
 #include "ChessBattleOverviewLayout.h"
-#include "ChessCharacterUi.h"
+#include "ChessSelectionScreen.h"
 #include "ChessEftIds.h"
 #include "BattleWugongVfx.h"
 #include "BattleSceneRenderCommon.h"
 #include "ChessGameSession.h"
-#include "ChessGlossaryUi.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessPresentationHelpers.h"
@@ -64,18 +63,8 @@ void rightLabel(const std::string& text, int size, UiRect cell, Color color)
     Font::getInstance()->draw(text, size, cell.x + cell.w - 8 - displayTextAdvance(text, size), cell.y, color);
 }
 
-ControlState detailControlState(const UiRegion& control)
-{
-    auto state = control.interaction();
-    state.selected = control.getState() == Widget::NodePress;
-    return state;
-}
-
 class BattleOverview : public UiScreen<int>
 {
-private:
-    UiTask<void> showCombo(UiFlow ui, int side, int comboId);
-
 public:
     UiTask<void> load(UiFlow ui);
     int battleMusicId() const { return battleMusicId_; }
@@ -89,31 +78,23 @@ public:
         for (const auto& unit : analysis_.units) teams_[unit.team].push_back(&unit);
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         rowCount_ = std::max(1, static_cast<int>(std::max(teams_[0].size(), teams_[1].size())));
-        const auto count = std::max(synergies(0).size(), synergies(1).size());
-        synergyRows_ = count == 0 ? 0 : count > Layout::synergiesPerRow ? 2 : 1;
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto& learned = session.state().preparedBattle->obtainedNeigongIdsByTeam[side];
+            for (const auto& skill : session.content().neigong())
+            {
+                if (!learned.contains(skill.magicId)) continue;
+                neigongs_[side].push_back(&skill);
+                if (!neigongNames_[side].empty()) neigongNames_[side] += "、";
+                neigongNames_[side] += skill.name;
+            }
+        }
         prepareLoads(prefetch);
-        if (!teams_[0].empty())
-        {
-            select(Target{ Kind::Unit, 0, 0 });
-        }
-        else if (!teams_[1].empty())
-        {
-            select(Target{ Kind::Unit, 1, 0 });
-        }
         onClick([this]
             {
                 const auto* focused = focusedChild();
                 if (usesKeyboardFocus() && focused && !focused->enabled()) return;
                 if (tapAnywhereEnabled() && loads_.failedAsset().empty()) startRequested_ = true;
-            });
-        onBack([this]
-            {
-                if (abilityIndex_)
-                {
-                    closeAbility();
-                    return;
-                }
-                select({ });
             });
     }
 
@@ -127,7 +108,6 @@ private:
         label("開戰數值", Type::metadata, 1184, 34, context, 64);
         drawTeam(0);
         drawTeam(1);
-        drawDetails();
         panel(16, 652, 1248, 60);
         // Reserve the bottom-left corner for web and mobile platform buttons.
         constexpr int statusX = 96;
@@ -148,9 +128,13 @@ private:
             UIRenderer::getInstance()->fillColor(context, statusX, 705,
                 static_cast<int>(statusWidth * loads_.fraction()), 3);
         }
-        else if (tapAnywhereEnabled())
-            label("點擊空白處繼續", 17, statusX, 675, muted, statusWidth);
-        auto proceedState = proceed_ ? proceed_->interaction() : ControlState{ };
+        else
+        {
+            std::string hint = "點選棋子、裝備、羈絆或內功查看詳情";
+            if (tapAnywhereEnabled()) hint += " · 點擊空白處繼續";
+            label(hint, Type::body, statusX, 674, muted, statusWidth);
+        }
+        auto proceedState = proceed_->interaction();
         proceedState.primary = true;
         controlSurface(Layout::proceed, proceedState);
         const char* labelText = failed ? "重試載入"
@@ -166,110 +150,66 @@ private:
 
     void layout() override
     {
-        if (!layoutDirty_)
-        {
-            return;
-        }
-        const auto focusFrame = focusedChild() ? std::optional{ focusedChild()->bounds() } : std::nullopt;
-        layoutDirty_ = false;
-        clearChilds();
-        proceed_ = nullptr;
+        if (proceed_) return;
         for (int side = 0; side < 2; ++side)
         {
+            if (!neigongs_[side].empty())
+            {
+                neigongControls_[side] = &addControl(Layout::neigong(side), [this, side](UiFlow ui)
+                    {
+                        return showNeigong(ui, side);
+                    });
+            }
             for (int row = 0; row < teams_[side].size(); ++row)
             {
-                addTarget(Layout::row(side, row), { Kind::Unit, side, row });
+                const auto frame = Layout::row(side, row, rowCount_);
+                addControl(frame, [this, side, row](UiFlow ui) { return showUnit(ui, side, row); });
+                const auto& unit = *teams_[side][row];
                 for (int slot = 0; slot < 2; ++slot)
                 {
-                    const auto& unit = *teams_[side][row];
-                    if ((slot == 0 ? unit.weaponItemId : unit.armorItemId) >= 0)
-                        addTarget(Layout::equipment(side, row, slot), { Kind::Equipment, side, row, slot });
+                    if ((slot == 0 ? unit.weaponItemId : unit.armorItemId) < 0) continue;
+                    addControl(Layout::equipment(frame, slot), [this, side, row, slot](UiFlow ui)
+                        {
+                            return showUnit(ui, side, row, slot);
+                        });
                 }
             }
             const auto& combos = synergies(side);
-            const int start = synergyPage_[side] * Layout::synergiesPerPage;
-            for (int i = 0; i < Layout::synergiesPerPage && start + i < combos.size(); ++i)
-                addTarget(Layout::synergy(side, i, rowCount_), { Kind::Combo, side, start + i });
+            for (int i = 0; i < Layout::synergiesPerPage && i < combos.size(); ++i)
+            {
+                auto& control = addControl(Layout::synergy(side, i, rowCount_), [this, side, i](UiFlow ui) -> UiTask<void>
+                    {
+                        const auto source = comboSource(side);
+                        const int index = synergyPage_[side] * Layout::synergiesPerPage + i;
+                        co_await showChessComboOverview(ui, source, source.combos[index].comboId);
+                    });
+                synergyControls_[side].push_back(&control);
+            }
             if (combos.size() > Layout::synergiesPerPage)
             {
-                addControl(Layout::synergyPager(side, rowCount_),
+                pagers_[side] = &addControl(Layout::synergyPager(side, rowCount_),
                     [this, side, count = combos.size()]
                     {
                         synergyPage_[side] = (synergyPage_[side] + 1)
                             % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
-                        layoutDirty_ = true;
+                        const int start = synergyPage_[side] * Layout::synergiesPerPage;
+                        for (int i = 0; i < synergyControls_[side].size(); ++i)
+                            synergyControls_[side][i]->setVisible(start + i < count);
                     });
             }
         }
-        layoutDetails();
         proceed_ = &addControl(Layout::proceed, [this] {
             if (loads_.failedAsset().empty()) startRequested_ = true;
             else retryRequested_ = true;
         });
-        const auto restoreFocus = std::exchange(detailFocusFrame_, std::nullopt).or_else([&] { return focusFrame; });
-        if (restoreFocus)
-        {
-            for (const auto& child : getChilds())
-            {
-                if (child->enabled() && child->bounds() == *restoreFocus)
-                {
-                    child->focus();
-                    break;
-                }
-            }
-        }
-        if (!focusedChild())
-        {
-            const auto next = std::ranges::find_if(pageControls_, [](const auto* control) { return control && control->enabled(); });
-            if (focusFrame && next != pageControls_.end()
-                && (*focusFrame == Layout::detailPageButton(Layout::detailIdentity(detailsFrame_), 0)
-                    || *focusFrame == Layout::detailPageButton(Layout::detailIdentity(detailsFrame_), 1)))
-                (*next)->focus();
-            else
-                proceed_->focus();
-        }
-    }
-    void drawTopmostOverlay() override
-    {
-        if (!isInputOwner()) return;
-        auto& pointer = PointerInput::instance();
-        if (usesKeyboardFocus() || pointer.hasMouseHover())
-        {
-            const auto* target = hoverTarget(pointer.logicalPointerUiPosition());
-            drawChessTermPreview(detailTargets_, target);
-        }
+        proceed_->focus();
     }
 
     bool onNavigate(UiNavigation navigation) override
     {
-        if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
-        {
-            changeDetailPage(navigation.step());
-            return true;
-        }
         return navigateFocus(navigation);
     }
 
-    PointerResult onPointerEvent(const PointerEvent& event) override
-    {
-        if (event.phase == PointerPhase::Wheel && detailsFrame_.contains(event.uiPosition)
-            && detailPages_.size() > 1 && event.wheel.y != 0)
-        {
-            changeDetailPage(event.wheel.y > 0 ? -1 : 1);
-            return PointerResult::Handled;
-        }
-        return PointerResult::Ignored;
-    }
-
-    enum class Kind { Unit, Equipment, Combo };
-    struct Target
-    {
-        Kind kind{};
-        int side{};
-        int index{};
-        int slot{};
-        bool operator==(const Target&) const = default;
-    };
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
     int battleMusicId_ = -1;
@@ -277,25 +217,14 @@ private:
     bool retryRequested_{};
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
     int rowCount_{};
-    int synergyRows_{};
-    UiRect detailsFrame_{};
+    std::array<std::vector<const NeigongDef*>, 2> neigongs_;
+    std::array<std::string, 2> neigongNames_;
+    std::array<UiRegion*, 2> neigongControls_{};
     std::array<int, 2> synergyPage_{};
+    std::array<std::vector<UiRegion*>, 2> synergyControls_;
+    std::array<UiRegion*, 2> pagers_{};
     ScenePreloader::LoadQueue loads_;
-    bool layoutDirty_ = true;
-    UiRegion* proceed_{ };
-    std::optional<Target> selected_;
-    std::optional<int> abilityIndex_;
-    std::optional<UiRect> detailFocusFrame_;
-    int detailPage_{};
-    std::string detailTitle_;
-    std::string detailContext_;
-    std::vector<std::vector<PanelTextPhysicalLine>> detailPages_;
-    UiRegion* abilityBack_{};
-    std::array<UiRegion*, 2> abilityControls_{};
-    std::array<UiRegion*, 2> pageControls_{};
-    std::vector<UiRegion*> detailControls_;
-    std::vector<ChessTermTarget> detailTargets_;
-    UIRenderer::Drawing detailDrawing_;
+    UiRegion* proceed_{};
 
     UiRegion& addControl(UiRect frame, UiAction action)
     {
@@ -303,29 +232,6 @@ private:
         region.setFrame(frame);
         region.onClick(std::move(action));
         return region;
-    }
-
-    UiRegion* addDetailControl(UiRect frame, UiAction action)
-    {
-        auto* control = &addControl(frame, std::move(action));
-        detailControls_.push_back(control);
-        return control;
-    }
-
-    void invalidateDetailControls()
-    {
-        // Input can dispatch again before layout replaces the inspector's controls.
-        for (auto* control : detailControls_) control->setEnabled(false);
-        layoutDirty_ = true;
-    }
-
-    void addTarget(UiRect frame, Target target)
-    {
-        auto& region = addControl(frame, [this, target](UiFlow ui)
-            {
-                return activateTarget(std::move(ui), target);
-            });
-        region.onHover([this, target] { select(target); });
     }
 
     bool tapAnywhereEnabled() const { return SystemSettings::getInstance()->data().preBattleTapAnywhere; }
@@ -355,8 +261,11 @@ private:
             groups.insert(fightTextureGroup(unit.headId));
         }
         for (int side = 0; side < 2; ++side)
+        {
+            for (const auto* skill : neigongs_[side]) portraits.emplace("item", skill->itemId);
             for (const auto& combo : synergies(side))
                 portraits.emplace("chess-synergies", comboDefinition(combo.comboId).iconId);
+        }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
         textureGroupLoad("介面圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
         textureGroupLoad("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
@@ -462,59 +371,66 @@ private:
 
     void drawTeam(int side)
     {
-        const auto frame = Layout::team(side, rowCount_, synergyRows_);
+        const auto frame = Layout::team(side);
         const int x = frame.x + 12;
         panel(frame.x, frame.y, frame.w, frame.h);
-        label(std::format("{} · {} 名", side == 0 ? "我方" : "敵方", teams_[side].size()), 20, x, 88, side == 0 ? positive : negative, 220);
+        label(std::format("{} · {} 名", side == 0 ? "我方" : "敵方", teams_[side].size()),
+            Type::sectionTitle, x, frame.y + 14, side == 0 ? positive : negative, 140);
+        if (const auto* button = neigongControls_[side])
+        {
+            const auto area = button->bounds();
+            controlSurface(area, button->interaction());
+            asset("chess-preparation", iconId(Icon::Book), { area.x + 8, area.y + 6, 22, 22 }, false, gold);
+            label("內功", Type::metadata, area.x + 36, area.y + 9, gold, 36);
+            label(neigongNames_[side], Type::metadata, area.x + 80, area.y + 9, ink, area.w - 112);
+            asset("chess-preparation", iconId(Icon::Right), { area.x + area.w - 24, area.y + 9, 16, 16 }, false, muted);
+        }
         const std::array headers{ "棋子", "星", "生命", "攻擊", "防禦", "輕功", "裝備" };
         for (int column = 0; column < headers.size(); ++column)
         {
             const int tableColumn = column == headers.size() - 1 ? Layout::equipmentColumn : column + 1;
-            const auto cell = Layout::columns.cell({ x, 115, 592, 20 }, tableColumn);
+            const auto cell = Layout::columns.cell({ x, Layout::rowsTop - 24, 592, 20 }, tableColumn);
             if (tableColumn >= Layout::statColumnStart && tableColumn < Layout::statColumnEnd)
                 rightLabel(headers[column], Type::metadata, cell, muted);
             else
                 label(headers[column], Type::metadata, cell.x, cell.y, muted, cell.w);
         }
-        const auto pointer = PointerInput::instance().logicalPointerUiPosition();
+        auto& pointer = PointerInput::instance();
+        const auto hovered = [&](UiRect area)
+        {
+            return isInputOwner() && !usesKeyboardFocus() && pointer.hasMouseHover()
+                && area.contains(pointer.logicalPointerUiPosition());
+        };
         for (int i = 0; i < static_cast<int>(teams_[side].size()); ++i)
         {
             const auto& unit = *teams_[side][i];
             const auto& stats = *unit.initializedCombatStats;
-            const auto row = Layout::row(side, i);
-            const bool selected = selected_ && selected_->kind != Kind::Combo && selected_->side == side && selected_->index == i;
-            if (selected || row.contains(pointer))
-            {
-                panel(row.x, row.y, row.w, row.h, activeFill);
-            }
+            const auto row = Layout::row(side, i, rowCount_);
+            if (hovered(row)) panel(row.x, row.y, row.w, row.h, activeFill);
             else if (i % 2 == 0) panel(row.x, row.y, row.w, row.h, quietFill);
-            loadedAsset("head", unit.headId, {x, row.y + 1, 24, 24});
+            const int portrait = std::min(42, row.h - 4);
+            loadedAsset("head", unit.headId, { x, row.y + (row.h - portrait) / 2, portrait, portrait });
+            const int textY = row.y + (row.h - Type::body) / 2;
             const auto name = Layout::columns.cell(row, 1);
             const auto star = Layout::columns.cell(row, 2);
-            label(unit.name, 18, name.x, name.y + 3, chessPieceTierColor(unit.tier), name.w - 6);
-            label(std::format("★{}", unit.star), 17, star.x, star.y + 4, gold, star.w - 4);
+            label(unit.name, Type::body, name.x, textY, chessPieceTierColor(unit.tier), name.w - 6);
+            label(std::format("★{}", unit.star), Type::body, star.x, textY, gold, star.w - 4);
             const std::array values{ stats.maxHp, stats.attack, stats.defence, stats.speed };
             const std::array colors{ positive, ink, ink, context };
             for (int column = 0; column < values.size(); ++column)
             {
                 auto cell = Layout::columns.cell(row, column + Layout::statColumnStart);
-                cell.y += 3;
+                cell.y = textY;
                 rightLabel(std::to_string(values[column]), Type::body, cell, colors[column]);
             }
             for (int slot = 0; slot < 2; ++slot)
             {
                 const int item = slot == 0 ? unit.weaponItemId : unit.armorItemId;
-                const auto rect = Layout::equipment(side, i, slot);
-                if (item >= 0)
-                {
-                    const bool eqSelected = selected_ && selected_->kind == Kind::Equipment
-                        && selected_->side == side && selected_->index == i && selected_->slot == slot;
-                    if (eqSelected || rect.contains(pointer))
-                    {
-                        controlSurface(rect, { .hovered = rect.contains(pointer), .selected = eqSelected });
-                    }
-                    if (!loadedAsset("item", item, rect)) label("◇", 16, rect.x + 4, rect.y + 2, gold, 24);
-                }
+                if (item < 0) continue;
+                const auto rect = Layout::equipment(row, slot);
+                if (hovered(rect)) controlSurface(rect, { .hovered = true });
+                if (!loadedAsset("item", item, rect))
+                    asset("chess-preparation", iconId(slot == 0 ? Icon::Sword : Icon::Armor), rect, false, muted);
             }
         }
         const auto& combos = synergies(side);
@@ -523,290 +439,45 @@ private:
         {
             const auto& combo = combos[start + i];
             const auto rect = Layout::synergy(side, i, rowCount_);
-            const bool synSelected = selected_ && selected_->kind == Kind::Combo
-                && selected_->side == side && selected_->index == start + i;
-            const bool synHovered = rect.contains(pointer);
-            if (synSelected || synHovered)
-            {
-                controlSurface(rect, { .hovered = synHovered, .selected = synSelected });
-            }
-            loadedAsset("chess-synergies", comboDefinition(combo.comboId).iconId, {rect.x + 2, rect.y, 24, 24});
+            const bool synHovered = hovered(rect);
+            if (synHovered) controlSurface(rect, { .hovered = true });
+            loadedAsset("chess-synergies", comboDefinition(combo.comboId).iconId, {rect.x + 2, rect.y + 3, 24, 24});
             const int threshold = combo.nextThresholdIndex >= 0 ? combo.nextThresholdIndex : static_cast<int>(combo.thresholds.size()) - 1;
             label(std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount), 15,
-                rect.x + 28, rect.y + 4, synHovered || synSelected ? gold : positive, 40);
+                rect.x + 28, rect.y + 7, synHovered ? gold : positive, 40);
         }
-        if (combos.size() > Layout::synergiesPerPage)
-        {
-            const auto next = Layout::synergyPager(side, rowCount_);
-            label("›", 22, next.x + 5, next.y + 12, gold, 24);
-        }
+        if (const auto* pager = pagers_[side])
+            controlButton(pager->bounds(), {}, Type::body, pager->interaction(), Icon::Right, ink, 18);
     }
 
-    void select(std::optional<Target> target)
+    ChessComboBrowseData comboSource(int side) const
     {
-        if (selected_ == target) return;
-        invalidateDetailControls();
-        selected_ = target;
-        detailsFrame_ = Layout::detailsFor(rowCount_, synergyRows_);
-        abilityIndex_.reset();
-        detailFocusFrame_.reset();
-        detailPage_ = 0;
-        detailPages_.clear();
-        if (!target) return;
-        if (target->kind == Kind::Unit) detailsFrame_.h = std::min(detailsFrame_.h, Layout::abilityPreviewHeight);
-        detailContext_ = target->side == 0 ? "我方" : "敵方";
-        std::vector<PanelTextSourceRow> rows;
-        if (target->kind == Kind::Combo)
-        {
-            const auto& combo = synergies(target->side)[target->index];
-            detailTitle_ = combo.name;
-            const auto& threshold = combo.thresholds[combo.activeThresholdIndex];
-            const auto& definition = comboDefinition(combo.comboId).thresholds[combo.activeThresholdIndex];
-            rows = effectRows(describeGameplayEffectsAndManagementRules(
-                definition.effects, definition.managementRules, EffectDescriptionStyle::Compact));
-            rows.insert(rows.begin(), {.text = std::format("{}點 · {} · 已啟動", threshold.requiredCount, threshold.name),
-                .fontSizeDelta = 2, .spacingAfter = 4, .tone = PanelTextTone::Heading});
-            detailContext_ += " · 點擊羈絆查看";
-        }
-        else
-        {
-            const auto& unit = selectedUnit();
-            if (target->kind == Kind::Equipment)
-            {
-                const int id = target->slot == 0 ? unit.weaponItemId : unit.armorItemId;
-                const auto* item = session_.content().item(id);
-                detailTitle_ = item->name;
-                detailContext_ += " · " + unit.name;
-                rows = panelTextRowsForEquipment(chessEquipmentMetadata(session_.content(), id), unit.roleId);
-            }
-            else
-            {
-                detailTitle_ = unit.name;
-                detailContext_ += std::format(" · ★{}", unit.star);
-            }
-        }
-        if (!rows.empty()) setDetailPages(std::move(rows));
+        return {
+            .content = &session_.content(),
+            .combos = synergies(side),
+            .units = analysis_.units,
+            .team = side,
+            .title = side == 0 ? "我方羈絆" : "敵方羈絆",
+        };
     }
 
-    const ChessPreparedBattleUnitAnalysis& selectedUnit() const
+    UiTask<void> showUnit(UiFlow ui, int side, int row, std::optional<int> equipmentSlot = std::nullopt)
     {
-        return *teams_[selected_->side][selected_->index];
+        std::vector<ChessSelectionItem> items(1);
+        items.front().character = buildChessBattleCharacterPresentation(session_.content(), *teams_[side][row], synergies(side));
+        items.front().comboSource = [this, side] { return comboSource(side); };
+        ChessSelectionScreen dialog("角色詳情", std::move(items));
+        dialog.setCharacterDialog(usesKeyboardFocus(), equipmentSlot);
+        co_await ui.run(dialog);
     }
 
-    static std::vector<PanelTextSourceRow> effectRows(const RenderedEffectDescription& effects)
+    UiTask<void> showNeigong(UiFlow ui, int side)
     {
-        auto rows = panelTextRowsForEffectDescription(effects, 0, 6);
-        for (auto& row : rows) row.tone = PanelTextTone::Effect;
-        return rows;
-    }
-
-    void setDetailPages(std::vector<PanelTextSourceRow> rows)
-    {
-        for (auto& row : rows)
-        {
-            row.glossary = {};
-            std::erase_if(row.terms, [](const ChessTermSpan& span) { return std::holds_alternative<ChessTerm>(span.topic); });
-        }
-        const auto body = detailTextFrame();
-        detailPages_ = paginatePanelText(layoutPanelText(rows, body.w, Type::metadata, true), body.h);
-    }
-
-    UiRect detailTextFrame() const
-    {
-        auto frame = Layout::detailBody(detailsFrame_);
-        if (abilityIndex_) UiGeometry::takeTop(frame, 32);
-        return frame;
-    }
-
-    UiRect abilityBackFrame() const
-    {
-        const auto frame = Layout::detailBody(detailsFrame_);
-        return { frame.x + frame.w - 104, frame.y, 104, 28 };
-    }
-
-    void openAbility(int index)
-    {
-        invalidateDetailControls();
-        abilityIndex_ = index;
-        detailsFrame_ = Layout::detailsFor(rowCount_, synergyRows_);
-        detailPage_ = 0;
-        detailFocusFrame_ = abilityBackFrame();
-        const auto& ability = selectedUnit().abilities[index];
-        auto rows = effectRows(ability.effects);
-        rows.insert(rows.begin(), {
-            {.text = std::format("{} · 出招距離 {:.0f} 像素", chessMagicTypeLabel(ability.magicType), ability.attackReachPixels)},
-            {.text = ability.geometry.text, .spacingAfter = 5, .terms = ability.geometry.terms},
-        });
-        setDetailPages(std::move(rows));
-    }
-
-    void closeAbility()
-    {
-        invalidateDetailControls();
-        detailsFrame_.h = std::min(detailsFrame_.h, Layout::abilityPreviewHeight);
-        detailFocusFrame_ = Layout::abilityCard(Layout::detailBody(detailsFrame_), *abilityIndex_);
-        abilityIndex_.reset();
-        detailPage_ = 0;
-        detailPages_.clear();
-    }
-
-    void changeDetailPage(int delta)
-    {
-        if (detailPages_.size() <= 1) return;
-        const int next = std::clamp(detailPage_ + delta, 0, static_cast<int>(detailPages_.size()) - 1);
-        if (next == detailPage_) return;
-        detailPage_ = next;
-        layoutDirty_ = true;
-    }
-
-    void drawAbilityHeading(const ChessAbilityMetadata& ability, UiRect frame)
-    {
-        label(ability.ultimate ? "絕招" : "普攻", Type::metadata, frame.x, frame.y + 2, muted, 36);
-        label(ability.name, Type::body, frame.x + 44, frame.y, gold, frame.w - 44);
-    }
-
-    std::string abilityStats(const ChessAbilityMetadata& ability)
-    {
-        auto stats = std::format("{} · 威力 {} · {:.2f}攻擊/s", chessAttackFormLabel(ability.form),
-            ability.powerByStar.front().power, ability.attackSpeed);
-        if (ability.dashAttackSpeed) stats += std::format(" · 衝刺 {:.2f}攻擊/s", *ability.dashAttackSpeed);
-        return stats;
-    }
-
-    void recordAbilityCard(const ChessAbilityMetadata& ability, UiRect frame)
-    {
-        auto content = UiGeometry::inset(frame, 12, 6);
-        auto heading = UiGeometry::takeTop(content, 52, 6);
-        const auto more = UiGeometry::takeRight(heading, 84, 8);
-        drawChessCharacterEntry({
-            .title = std::string(ability.ultimate ? "絕招  " : "普攻  ") + ability.name,
-            .value = std::format("威力 {}", ability.powerByStar.front().power),
-            .ultimate = ability.ultimate, .attackForm = ability.form
-        }, heading, Type::body, true, 156);
-        label(std::format("{:.2f} 次／秒", ability.attackSpeed), Type::metadata,
-            heading.x + 208, heading.y + 30, context, 140);
-
-        const auto* definition = ability.ultimate ? session_.content().magicEffect(ability.magicId) : nullptr;
-        std::vector<PanelTextSourceRow> rows;
-        if (definition) rows = effectRows(describeGameplayEffects(definition->effects, EffectDescriptionStyle::Compact));
-        rows.insert(rows.begin(), {.text = ability.geometry.text, .spacingAfter = 8});
-        const auto preview = layoutPanelText(rows, content.w, Type::metadata, false);
-        std::size_t end = preview.lines.size();
-        while (end > 0)
-        {
-            const auto& last = preview.lines[end - 1];
-            if (last.y + last.fontSize <= content.h) break;
-            const auto row = last.sourceRow;
-            while (end > 0 && preview.lines[end - 1].sourceRow == row) --end;
-        }
-        const std::string detail = end < preview.lines.size() ? "更多效果 ›" : "詳情 ›";
-        const int detailW = displayTextAdvance(detail, Type::metadata);
-        Font::getInstance()->draw(detail, Type::metadata, more.x, more.y + 2, context);
-        drawClickableUnderline(more.x, more.y + 2 + Type::metadata, detailW, context);
-        for (const auto& line : std::span(preview.lines).first(end))
-            Font::getInstance()->draw(line.text, line.fontSize, content.x + line.indentPixels,
-                content.y + line.y, panelTextColor(line.tone));
-    }
-
-    void layoutDetails()
-    {
-        detailControls_.clear();
-        detailTargets_.clear();
-        detailDrawing_ = {};
-        abilityBack_ = nullptr;
-        abilityControls_.fill(nullptr);
-        pageControls_.fill(nullptr);
-        if (!selected_) return;
-
-        const auto identity = Layout::detailIdentity(detailsFrame_);
-        if (detailPages_.size() > 1)
-        {
-            pageControls_[0] = addDetailControl(Layout::detailPageButton(identity, 0), [this] { changeDetailPage(-1); });
-            pageControls_[1] = addDetailControl(Layout::detailPageButton(identity, 1), [this] { changeDetailPage(1); });
-            pageControls_[0]->setEnabled(detailPage_ > 0);
-            pageControls_[1]->setEnabled(detailPage_ + 1 < static_cast<int>(detailPages_.size()));
-        }
-
-        auto text = UIRenderer::getInstance()->record(detailDrawing_);
-        const auto body = Layout::detailBody(detailsFrame_);
-        if (abilityIndex_)
-        {
-            const auto& ability = selectedUnit().abilities[*abilityIndex_];
-            const auto back = abilityBackFrame();
-            const std::string statsText = abilityStats(ability);
-            const int statsW = std::min(displayTextAdvance(statsText, Type::metadata) + 4, std::max(120, (back.x - body.x) / 2));
-            const int headingW = std::max(140, back.x - body.x - statsW - 20);
-            drawAbilityHeading(ability, {body.x, body.y + 4, headingW, 24});
-            label(statsText, Type::metadata, body.x + headingW + 12, body.y + 6, muted, statsW);
-            abilityBack_ = addDetailControl(back, [this] { closeAbility(); });
-        }
-        else if (selected_->kind == Kind::Unit)
-        {
-            const auto& abilities = selectedUnit().abilities;
-            assert(abilities.size() <= abilityControls_.size());
-            for (int i = 0; i < static_cast<int>(abilities.size()); ++i)
-            {
-                const auto card = Layout::abilityCard(body, i);
-                abilityControls_[i] = addDetailControl(card, [this, i] { openAbility(i); });
-                recordAbilityCard(abilities[i], card);
-            }
-        }
-        if (detailPages_.empty()) return;
-        const auto frame = detailTextFrame();
-        for (const auto& line : detailPages_[detailPage_])
-        {
-            for (const auto& mark : drawChessTermLine(line, frame.x + line.indentPixels, frame.y + line.y, panelTextColor(line.tone)))
-            {
-                auto* control = addDetailControl(mark.frame, chessGlossaryAction(*this, mark.frame, mark.topic));
-                detailTargets_.push_back({mark.topic, control});
-            }
-        }
-    }
-
-    void drawDetails()
-    {
-        if (!selected_) return;
-        const auto frame = detailsFrame_;
-        panel(frame.x, frame.y, frame.w, frame.h);
-        const auto identity = Layout::detailIdentity(frame);
-        const bool unit = selected_->kind == Kind::Unit;
-        auto title = identity;
-        if (unit)
-        {
-            loadedAsset("head", selectedUnit().headId, {identity.x, identity.y, 42, 42});
-            title.x += 50;
-            title.w -= 50;
-        }
-        label(detailTitle_, 20, title.x, title.y, unit ? chessPieceTierColor(selectedUnit().tier) : gold, title.w);
-        label(detailContext_, Type::metadata, title.x, title.y + 26, muted, title.w);
-        for (const auto* card : abilityControls_)
-        {
-            if (!card) continue;
-            const auto bounds = card->bounds();
-            controlSurface(bounds, detailControlState(*card));
-            UIRenderer::getInstance()->drawRoundedRect(line, bounds.x, bounds.y, bounds.w, bounds.h, Spacing::controlCorner);
-        }
-        if (abilityBack_)
-            controlButton(abilityBack_->bounds(), "武學總覽", 15, detailControlState(*abilityBack_), Icon::Left, ink, 16);
-        UIRenderer::getInstance()->draw(detailDrawing_);
-        if (pageControls_[0])
-        {
-            const auto previous = pageControls_[0]->bounds();
-            const auto next = pageControls_[1]->bounds();
-            controlButton(previous, "", 14, detailControlState(*pageControls_[0]), Icon::Left, ink, 18);
-            controlButton(next, "", 14, detailControlState(*pageControls_[1]), Icon::Right, ink, 18);
-            const auto count = std::format("{}/{}", detailPage_ + 1, detailPages_.size());
-            const int gap = next.x - previous.x - previous.w;
-            label(count, 14, previous.x + previous.w + (gap - displayTextAdvance(count, 14)) / 2,
-                previous.y + (previous.h - 14) / 2, muted, gap);
-        }
-    }
-
-    UiTask<void> activateTarget(UiFlow ui, Target target)
-    {
-        if (target.kind == Kind::Combo)
-            co_await showCombo(ui, target.side, synergies(target.side).at(target.index).comboId);
-        else select(target);
+        std::vector<ChessSelectionItem> items;
+        for (const auto* skill : neigongs_[side]) items.push_back(chessNeigongCard(*skill, true));
+        ChessSelectionScreen list(side == 0 ? "我方內功" : "敵方內功", std::move(items));
+        list.setBrowseOnly(true);
+        co_await ui.run(list);
     }
 };
 
@@ -828,17 +499,6 @@ UiTask<void> BattleOverview::load(UiFlow ui)
     co_await complete(0);
 }
 
-UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)
-{
-    const ChessComboBrowseData source{
-        .content = &session_.content(),
-        .combos = synergies(side),
-        .units = analysis_.units,
-        .team = side,
-        .title = side == 0 ? "我方羈絆" : "敵方羈絆",
-    };
-    co_await showChessComboOverview(ui, source, comboId);
-}
 }
 
 BattleAssetPrefetch::BattleAssetPrefetch(const ChessGameSession& session)
@@ -853,6 +513,9 @@ BattleAssetPrefetch::BattleAssetPrefetch(const ChessGameSession& session)
         if (unit.weaponItemId >= 0) texture("item", unit.weaponItemId);
         if (unit.armorItemId >= 0) texture("item", unit.armorItemId);
     }
+    for (const auto& learned : session.state().preparedBattle->obtainedNeigongIdsByTeam)
+        for (const auto& skill : session.content().neigong())
+            if (learned.contains(skill.magicId)) texture("item", skill.itemId);
     for (const auto& unit : roster)
     {
         const auto& role = *session.content().role(unit.roleId);

@@ -77,52 +77,46 @@ TEST_CASE("initial battle camera converts the integer allied grid average to wor
     CHECK(center.world.y != averagedWorld.y);
 }
 
-TEST_CASE("prebattle overview fits 13 pieces per side without overlapping synergies or inspector",
+TEST_CASE("prebattle overview keeps both teams, equipment, neigong and synergy pages clear of the action bar",
           "[chess][battle][gui][preview][layout]")
 {
     namespace Layout = ChessBattleOverviewLayout;
-    const auto details = Layout::detailsFor(Layout::maximumUnits, 2);
-    for (int side = 0; side < 2; ++side)
+    CHECK(Layout::rowHeight(6) > Layout::rowHeight(Layout::maximumUnits));
+    CHECK(Layout::rowHeight(Layout::maximumUnits) >= 30);
+    CHECK_FALSE(UiGeometry::intersection(Layout::team(0), Layout::team(1)));
+    CHECK(Layout::proceed.y + Layout::proceed.h <= 720);
+    for (int count = 1; count <= Layout::maximumUnits; ++count)
     {
-        const auto team = Layout::team(side, Layout::maximumUnits, 2);
-        for (int row = 0; row < 13; ++row)
+        for (int side = 0; side < 2; ++side)
         {
-            const auto frame = Layout::row(side, row);
-            CHECK(frame.x >= team.x);
-            CHECK(frame.x + frame.w <= team.x + team.w);
-            CHECK(frame.y + frame.h <= Layout::synergyTopFor(Layout::maximumUnits));
-            if (row < 12) CHECK(frame.y + frame.h <= Layout::row(side, row + 1).y);
-            for (int slot = 0; slot < 2; ++slot)
+            CAPTURE(count, side);
+            const auto team = Layout::team(side);
+            const auto skills = Layout::neigong(side);
+            CHECK(team.y + team.h < Layout::proceed.y);
+            CHECK(UiGeometry::intersection(team, skills) == skills);
+            CHECK(skills.y + skills.h <= Layout::rowsTop - 24);
+            for (int index = 0; index < count; ++index)
             {
-                const auto equipment = Layout::equipment(side, row, slot);
-                CHECK(equipment.x >= frame.x);
-                CHECK(equipment.x + equipment.w <= frame.x + frame.w);
-                CHECK(equipment.y + equipment.h <= frame.y + frame.h);
+                const auto row = Layout::row(side, index, count);
+                CHECK(UiGeometry::intersection(team, row) == row);
+                CHECK(row.y + row.h <= Layout::synergyTopFor(count));
+                if (index > 0) CHECK_FALSE(UiGeometry::intersection(Layout::row(side, index - 1, count), row));
+                const auto weapon = Layout::equipment(row, 0);
+                const auto armor = Layout::equipment(row, 1);
+                CHECK(UiGeometry::intersection(row, weapon) == weapon);
+                CHECK(UiGeometry::intersection(row, armor) == armor);
+                CHECK_FALSE(UiGeometry::intersection(weapon, armor));
+            }
+            const auto pager = Layout::synergyPager(side, count);
+            CHECK(UiGeometry::intersection(team, pager) == pager);
+            for (int i = 0; i < Layout::synergiesPerPage; ++i)
+            {
+                const auto slot = Layout::synergy(side, i, count);
+                CHECK(UiGeometry::intersection(team, slot) == slot);
+                CHECK_FALSE(UiGeometry::intersection(slot, pager));
             }
         }
-        const auto last = Layout::synergy(side, Layout::synergiesPerPage - 1, Layout::maximumUnits);
-        const auto pager = Layout::synergyPager(side, Layout::maximumUnits);
-        CHECK(last.y + last.h <= team.y + team.h);
-        CHECK(last.x + last.w <= pager.x);
-        CHECK(pager.x + pager.w <= team.x + team.w);
-        CHECK(pager.y == Layout::synergyTopFor(Layout::maximumUnits));
-        CHECK(pager.y + pager.h > last.y);
-        CHECK(pager.y + pager.h <= team.y + team.h);
-        CHECK(team.y + team.h < details.y);
     }
-    CHECK(details.y + details.h <= Layout::proceed.y);
-    CHECK(Layout::proceed.y + Layout::proceed.h <= 720);
-    CHECK(Layout::detailsFor(13, 1).h == details.h + Layout::synergyRowHeight);
-    CHECK(Layout::detailsFor(2, 0).h == Layout::detailsFor(2, 1).h + Layout::synergyRowHeight);
-    CHECK(Layout::detailsFor(12, 1).h == 148);
-    CHECK(Layout::detailsFor(12, 2).h == 122);
-    const auto compactTeam = Layout::team(0, 6, 1);
-    const auto compact = Layout::detailsFor(6, 1);
-    const auto body = Layout::detailBody(compact);
-    CHECK(compact.y == compactTeam.y + compactTeam.h + 8);
-    CHECK(compact.y + compact.h == details.y + details.h);
-    CHECK(Layout::abilityCard(body, 0).h == body.h);
-    CHECK(Layout::abilityCard(body, 1).h == body.h);
 }
 
 TEST_CASE("prebattle loading credits cached assets ahead of pending work and skips their loaders",

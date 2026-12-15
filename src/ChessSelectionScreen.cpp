@@ -1,6 +1,7 @@
 #include "ChessSelectionScreen.h"
 #include "Button.h"
 #include "ChessCharacterUi.h"
+#include "ChessRewardRules.h"
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
 #include "DisplayText.h"
@@ -30,6 +31,22 @@ void image(const ChessSelectionImage& image, UiRect frame)
     asset(image.group, image.id, frame);
 }
 
+}
+
+ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained)
+{
+    ChessSelectionItem card{
+        .title = neigong.name,
+        .subtitle = obtained ? "已獲得" : "",
+        .badge = chessRewardTierLabel(neigong.tier),
+        .image = {"item", neigong.itemId},
+        .accent = chessRewardTierColor(neigong.tier),
+        .category = chessRewardTierLabel(neigong.tier),
+        .summary = joinEffectDescriptionRows(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · "),
+    };
+    card.effectRows = panelTextRowsForEffectDescription(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Full));
+    for (auto& row : card.effectRows) row.tone = PanelTextTone::Effect;
+    return card;
 }
 
 ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items)
@@ -63,6 +80,23 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
         {
             return dismissSelection(std::move(ui));
         });
+}
+
+void ChessSelectionScreen::setCharacterDialog(bool keyboard, std::optional<int> equipmentSlot)
+{
+    assert(items_.size() == 1 && items_.front().character);
+    layout_ = ChessSelectionLayout::CharacterDialog;
+    browseOnly_ = true;
+    setBackgroundPolicy(UiBackground::PreviousScreen);
+    setDimBackground(true);
+    setKeyboardFocusMode(keyboard);
+    onBack(resultAction(-1));
+    onClick({});
+    if (equipmentSlot)
+    {
+        expanded_ = true;
+        characterInspector_.showSection(2, *equipmentSlot);
+    }
 }
 
 ChessSelectionPosition ChessSelectionScreen::position() const
@@ -680,6 +714,18 @@ void ChessSelectionScreen::draw()
 
 void ChessSelectionScreen::compose()
 {
+    if (layout_ == ChessSelectionLayout::CharacterDialog)
+    {
+        constexpr UiRect dialog{ 304, 38, 672, 644 };
+        modalShell(dialog, title_, true);
+        auto& close = button({ ControlKey::Back }, { dialog.x + dialog.w - 60, dialog.y + 14, 44, 44 },
+            {}, resultAction(-1), { .icon = Icon::Close });
+        if (!focusedChild()) close.focus();
+        auto body = UiGeometry::inset(dialog, 12);
+        UiGeometry::takeTop(body, 52);
+        characterInspector(*items_[selected_].character, body);
+        return;
+    }
     // Share the scene backdrop and a single translucent surface with management to avoid double-dimming.
     if (layout_ == ChessSelectionLayout::Dialog)
     {
@@ -1448,6 +1494,11 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
             }
             return PointerResult::Handled;
         }
+        if (layout_ == ChessSelectionLayout::CharacterDialog)
+        {
+            if (expanded_ && event.wheel.y != 0) characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
+            return PointerResult::Handled;
+        }
         if (items_[selected_].character && expanded_ && event.uiPosition.x >= 904)
         {
             characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
@@ -1501,6 +1552,7 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
         characterInspector_.page += navigation.step();
         return true;
     }
+    if (layout_ == ChessSelectionLayout::CharacterDialog) return navigateControls(navigation);
     if (scrollKey && details_->getVisible() && details_->maximum().y > 0)
     {
         return details_->scroll(navigation);

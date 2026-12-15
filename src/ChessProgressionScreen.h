@@ -30,22 +30,22 @@ inline ChessProgressionTagVisual progressionRewardTagVisual(ChessProgressionRewa
     switch (kind)
     {
     case ChessProgressionRewardKind::Equipment:
-        return { Icon::TagEquipment, { 226, 218, 200, 255 }, "裝備獎勵", "過關後可自選一件裝備" };
+        return { Icon::Bag, ink, "裝備獎勵", "過關後可自選一件裝備" };
     case ChessProgressionRewardKind::TalentEquipment:
-        return { Icon::TagTalentEquipment, gold, "天賦裝備", "觸發天賦專屬的額外裝備獎勵" };
+        return { Icon::Spark, gold, "天賦裝備", "觸發天賦專屬的額外裝備獎勵" };
     case ChessProgressionRewardKind::Neigong:
-        return { Icon::Book, { 196, 210, 184, 255 }, "內功獎勵", "過關後可習得一門內功心法" };
+        return { Icon::Book, positive, "內功獎勵", "過關後可習得一門內功心法" };
     case ChessProgressionRewardKind::ForcedBan:
-        return { Icon::Ban, { 200, 186, 206, 255 }, "強制封禁", "本關將額外封禁棋池中的角色" };
+        return { Icon::Ban, exclusive, "封禁解鎖", "過關後增加可封禁的名額" };
     case ChessProgressionRewardKind::DivineWeaponShop:
-        return { Icon::TagDivineShop, gold, "神兵坊開啟", "本關起開放傳說神兵選購" };
+        return { Icon::Sword, gold, "神兵商店", "過關後開放傳說裝備選購" };
     }
-    return { Icon::TagEquipment, ink, "關卡獎勵", "本關附帶特殊獎勵" };
+    std::unreachable();
 }
 
 inline ChessProgressionTagVisual progressionEnemyArmedTagVisual()
 {
-    return { ChessUiStyle::Icon::TagEnemyArmed, { 216, 172, 156, 255 }, "敵方持械", "本關敵方棋子攜帶裝備出戰" };
+    return { ChessUiStyle::Icon::Armor, ChessUiStyle::negative, "敵方持械", "本關敵方棋子攜帶裝備出戰" };
 }
 
 std::string progressionEnemyArmedDetail(const ChessProgressionNode& node);

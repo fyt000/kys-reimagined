@@ -46,11 +46,6 @@ Color themeAccentColor(ChessStageThemeId theme, std::uint8_t alpha = 255)
     return { info.accentR, info.accentG, info.accentB, alpha };
 }
 
-Color rewardKindColor(ChessProgressionRewardKind kind)
-{
-    return progressionRewardTagVisual(kind).tint;
-}
-
 class ChessProgressionScreen final : public UiScreen<int>
 {
 public:
@@ -60,7 +55,7 @@ public:
         , selectedNodeId_(initialNodeId >= 0 && roadmap_.node(initialNodeId) ? initialNodeId : roadmap_.currentNodeId)
     {
         controls_ = addChild<UiFocusGroup>();
-        onDismiss(resultAction(0));
+        onBack(resultAction(0));
         rebuild();
     }
 
@@ -86,15 +81,11 @@ private:
             }
             const auto frame = bounds();
             const auto state = interaction();
-            const bool completed = !screen.roadmap_.campaignComplete
-                ? node->id < screen.roadmap_.currentNodeId
-                : true;
+            const bool completed = screen.roadmap_.campaignComplete || node->id < screen.roadmap_.currentNodeId;
             const bool current = !screen.roadmap_.campaignComplete && node->id == screen.roadmap_.currentNodeId;
-            const bool selected = node->id == screen.inspectedNodeId();
-            const bool hovered = state.hovered || getState() == NodePress;
-
+            const bool selected = node->id == screen.selectedNodeId_;
             Color bg = quietFill;
-            if (selected || hovered)
+            if (selected || getState() == NodePress)
             {
                 bg = activeFill;
             }
@@ -149,20 +140,20 @@ private:
         }
     };
 
-    struct CloseButton final : UiRegion
+    struct BackButton final : UiRegion
     {
         void draw() override
         {
-            const auto frame = bounds();
-            controlSurface(frame, interaction());
-            asset("chess-preparation", iconId(Icon::Close),
-                { frame.x + (frame.w - 20) / 2, frame.y + (frame.h - 20) / 2, 20, 20 }, false, ink);
+            controlButton(bounds(), "返回", Type::body, interaction(), Icon::Left);
         }
     };
 
-    int inspectedNodeId() const
+    void selectNode(int id)
     {
-        return hoveredNodeId_ >= 0 ? hoveredNodeId_ : selectedNodeId_;
+        if (selectedNodeId_ == id) return;
+        selectedNodeId_ = id;
+        nodeControls_[id]->focus();
+        rebuildInspector();
     }
 
     void rebuild()
@@ -177,14 +168,14 @@ private:
         w_ = Engine::getInstance()->getUIWidth();
         h_ = Engine::getInstance()->getUIHeight();
 
-        const UiRect headerRect{ 16, 12, w_ - 32, 56 };
-        const UiRect bodyRect{ 16, 76, w_ - 32, h_ - 92 };
+        const UiRect headerRect{ 16, 16, w_ - 32, 52 };
+        const UiRect bodyRect{ 16, 80, w_ - 32, h_ - 96 };
         inspectorRect_ = { bodyRect.x + bodyRect.w - 344, bodyRect.y, 344, bodyRect.h };
         graphRect_ = { bodyRect.x, bodyRect.y, bodyRect.w - inspectorRect_.w - 12, bodyRect.h };
 
-        auto* closeBtn = controls_->addChild<CloseButton>();
-        closeBtn->setFrame({ headerRect.x + headerRect.w - 48, headerRect.y + 6, 44, 44 });
-        closeBtn->onClick(resultAction(0));
+        auto* back = controls_->addChild<BackButton>();
+        back->setFrame({ 1080, 20, 168, 44 });
+        back->onClick(resultAction(0));
 
         const int actCount = std::max(1, static_cast<int>(roadmap_.acts.size()));
         const UiRect rowsArea = UiGeometry::inset(graphRect_, 12, 10);
@@ -231,11 +222,9 @@ private:
 
                 auto* ctrl = controls_->addChild<NodeControl>(*this, nodeId);
                 ctrl->setFrame(frame);
-                ctrl->onClick([this, nodeId]
-                {
-                    selectedNodeId_ = nodeId;
-                    rebuildInspector();
-                });
+                const auto select = [this, nodeId] { selectNode(nodeId); };
+                ctrl->onHover(select);
+                ctrl->onClick(select);
                 recordNodeDrawing(*ctrl, *node, frame);
                 nodeControls_.push_back(ctrl);
             }
@@ -244,24 +233,16 @@ private:
         {
             auto recording = UIRenderer::getInstance()->record(staticContent_);
             fillRect({ 0, 0, w_, h_ }, { 10, 9, 8, 175 });
-            fillRect(headerRect, panelFill, Spacing::panelCorner);
-            outlineRect(headerRect, line, Spacing::panelCorner);
+            const int titleRight = page("江湖賽程圖");
             fillRect(graphRect_, panelFill, Spacing::panelCorner);
             outlineRect(graphRect_, line, Spacing::panelCorner);
             fillRect(inspectorRect_, panelFill, Spacing::panelCorner);
             outlineRect(inspectorRect_, line, Spacing::panelCorner);
 
-            // Header title and summary.
-            Font::getInstance()->draw("江湖賽程圖", Type::pageTitle, headerRect.x + 18, headerRect.y + 15, gold);
-            const auto* activeAct = roadmap_.currentAct();
-            const std::string progressText = roadmap_.campaignComplete
-                ? std::format("已通關 · {}", chessDifficultyDisplayName(session_.content().difficulty()))
-                : std::format("第 {}/{} 關 · {} · {}",
-                    roadmap_.currentNodeId + 1,
-                    static_cast<int>(roadmap_.nodes.size()),
-                    chessDifficultyDisplayName(session_.content().difficulty()),
-                    activeAct ? activeAct->title : "");
-            Font::getInstance()->draw(progressText, Type::metadata, headerRect.x + 156, headerRect.y + 20, ink);
+            const auto difficulty = chessDifficultyDisplayName(session_.content().difficulty());
+            const auto progress = roadmap_.campaignComplete ? std::format("{} · 已通關", difficulty)
+                : std::format("{} · 第 {}/{} 關", difficulty, roadmap_.currentNodeId + 1, roadmap_.nodes.size());
+            label(progress, Type::metadata, titleRight + 24, 34, ink, 300);
 
             // Compact restrained icon legend on the right of the header (hoverable for full descriptions).
             struct LegendItem
@@ -269,19 +250,20 @@ private:
                 const char* label;
                 ChessProgressionTagVisual visual;
             };
-            const std::array<LegendItem, 5> kLegend{{
+            const std::array<LegendItem, 6> kLegend{{
                 { "裝備", progressionRewardTagVisual(ChessProgressionRewardKind::Equipment) },
+                { "天賦裝", progressionRewardTagVisual(ChessProgressionRewardKind::TalentEquipment) },
                 { "內功", progressionRewardTagVisual(ChessProgressionRewardKind::Neigong) },
                 { "封禁", progressionRewardTagVisual(ChessProgressionRewardKind::ForcedBan) },
                 { "神兵", progressionRewardTagVisual(ChessProgressionRewardKind::DivineWeaponShop) },
                 { "敵械", progressionEnemyArmedTagVisual() },
             }};
-            int lx = headerRect.x + headerRect.w - 64;
+            int lx = back->bounds().x - 12;
             for (auto it = kLegend.rbegin(); it != kLegend.rend(); ++it)
             {
                 const int lw = 16 + 6 + Font::getTextDrawSize(it->label) * 7 + 12;
                 lx -= lw + 6;
-                const UiRect pill{ lx, headerRect.y + 16, lw, 24 };
+                const UiRect pill{ lx, headerRect.y + 14, lw, 24 };
                 fillRect(pill, { 28, 26, 24, 220 }, 4);
                 outlineRect(pill, { 148, 138, 124, 120 }, 4);
                 asset("chess-preparation", iconId(it->visual.icon), { pill.x + 5, pill.y + 4, 16, 16 }, false, it->visual.tint);
@@ -289,7 +271,6 @@ private:
                 tagBadges_.push_back({
                     .frame = pill,
                     .icon = it->visual.icon,
-                    .tint = it->visual.tint,
                     .badgeText = it->label,
                     .legendStyle = true,
                     .infoCard = ChessInfoCardContent{
@@ -395,35 +376,10 @@ private:
         const std::string title = std::format("第 {} 關", node.fightNumber);
         Font::getInstance()->draw(title, 16, frame.x + 10, frame.y + 6, titleColor);
 
-        // Status / milestone pill at top-right.
-        std::string badge;
-        Color badgeColor = muted;
-        if (current)
+        if (node.isMilestone || node.isFinal)
         {
-            badge = "目前";
-            badgeColor = gold;
-        }
-        else if (node.isFinal)
-        {
-            badge = "決戰";
-            badgeColor = negative;
-        }
-        else if (node.isMilestone)
-        {
-            badge = "關隘";
-            badgeColor = gold;
-        }
-        else if (completed)
-        {
-            badge = "已破";
-            badgeColor = positive;
-        }
-        if (!badge.empty())
-        {
-            const int bw = Font::getTextDrawSize(badge) * 7 + 8;
-            const int bx = frame.x + frame.w - bw - 6;
-            fillRect({ bx, frame.y + 5, bw, 18 }, { 20, 18, 16, 200 }, 3);
-            Font::getInstance()->draw(badge, 13, bx + 4, frame.y + 7, badgeColor);
+            label(node.isFinal ? "決戰" : "關隘", 14, frame.x + frame.w - 36, frame.y + 7,
+                node.isFinal ? negative : gold, 30);
         }
 
         // Bottom row: restrained icon badges with per-icon hover tooltips.
@@ -432,11 +388,10 @@ private:
         int px = frame.x + 10;
         const int py = frame.y + frame.h - 25;
         const int maxX = frame.x + frame.w - 6;
-        auto drawIconBadge = [&](const ChessProgressionTagVisual& vis, const std::string& countText, const std::string& detailText)
+        auto drawIconBadge = [&](const ChessProgressionTagVisual& vis, const std::string& detailText)
         {
             const int iconSz = 16;
-            const int countW = countText.empty() ? 0 : displayTextAdvance(countText, 12) + 2;
-            const int pw = iconSz + 6 + countW;
+            const int pw = iconSz + 6;
             if (px + pw > maxX)
             {
                 return;
@@ -445,15 +400,9 @@ private:
             fillRect(badge, tagBg, 3);
             outlineRect(badge, tagBorder, 3);
             asset("chess-preparation", iconId(vis.icon), { badge.x + 3, badge.y + 3, iconSz, iconSz }, false, vis.tint);
-            if (!countText.empty())
-            {
-                Font::getInstance()->draw(countText, 12, badge.x + 3 + iconSz + 1, badge.y + 5, vis.tint);
-            }
             tagBadges_.push_back({
                 .frame = badge,
                 .icon = vis.icon,
-                .tint = vis.tint,
-                .badgeText = countText,
                 .legendStyle = false,
                 .infoCard = ChessInfoCardContent{
                     .title = vis.title,
@@ -466,42 +415,20 @@ private:
 
         for (const auto& reward : node.rewards)
         {
-            drawIconBadge(progressionRewardTagVisual(reward.kind), {}, reward.detail);
+            drawIconBadge(progressionRewardTagVisual(reward.kind), reward.detail);
         }
         if (node.enemyEquipmentCount > 0)
         {
-            drawIconBadge(progressionEnemyArmedTagVisual(), std::to_string(node.enemyEquipmentCount),
-                progressionEnemyArmedDetail(node));
-        }
-        else if (node.noEnemySynergy)
-        {
-            const int pw = Font::getTextDrawSize("無羈絆") * 6 + 8;
-            if (px + pw <= maxX)
-            {
-                fillRect({ px, py + 2, pw, 18 }, tagBg, 3);
-                outlineRect({ px, py + 2, pw, 18 }, { 120, 114, 106, 110 }, 3);
-                Font::getInstance()->draw("無羈絆", 12, px + 4, py + 5, muted);
-            }
-        }
-        else if (node.rewards.empty())
-        {
-            Font::getInstance()->draw(std::format("{}敵 · +{}金", node.enemyCount, node.baseGold),
-                13, px, py + 4, muted);
+            drawIconBadge(progressionEnemyArmedTagVisual(), progressionEnemyArmedDetail(node));
         }
     }
 
     void rebuildInspector()
     {
         inspectorContent_ = {};
-        renderedInspectorNodeId_ = inspectedNodeId();
-        const auto* node = roadmap_.node(renderedInspectorNodeId_);
-        if (!node)
-        {
-            return;
-        }
-        const auto& theme = chessStageThemeInfo(node->theme);
+        const auto* node = roadmap_.node(selectedNodeId_);
+        assert(node);
         const auto& act = roadmap_.acts[static_cast<std::size_t>(node->actIndex)];
-        const bool completed = roadmap_.campaignComplete || node->id < roadmap_.currentNodeId;
         const bool current = !roadmap_.campaignComplete && node->id == roadmap_.currentNodeId;
 
         auto recording = UIRenderer::getInstance()->record(inspectorContent_);
@@ -519,163 +446,68 @@ private:
             node->isFinal ? negative : node->isMilestone ? gold : ink);
         y += 30;
 
-        const std::string statusLine = current ? "狀態：目前挑戰關卡"
-            : completed ? "狀態：已通關"
-            : std::format("狀態：尚餘 {} 場到達", node->id - roadmap_.currentNodeId);
-        Font::getInstance()->draw(statusLine, Type::metadata, x, y, current ? gold : completed ? positive : muted);
-        y += 28;
-
-        // Venue / Act card with painted stage strip backdrop.
-        const UiRect venueCard{ x, y, innerW, 84 };
-        UIRenderer::getInstance()->pushClip(venueCard);
+        const UiRect venueCard{ x, y, innerW, 64 };
         asset("chess-stage-strips", static_cast<int>(node->theme), venueCard, false);
-        UIRenderer::getInstance()->popClip();
         fillRect(venueCard, { 24, 21, 18, 135 }, 4);
-        outlineRect(venueCard, { theme.accentR, theme.accentG, theme.accentB, 110 }, 4);
-        fillRect({ venueCard.x + 2, venueCard.y + 6, 4, venueCard.h - 12 }, themeAccentColor(node->theme), 2);
-        label(act.title, 16, venueCard.x + 14, venueCard.y + 10, themeAccentColor(node->theme), innerW - 22);
-        label(std::format("場景：{}", theme.venueName), 15, venueCard.x + 14, venueCard.y + 34, ink, innerW - 22);
-        label(std::string(theme.summary), 14, venueCard.x + 14, venueCard.y + 56, muted, innerW - 22);
-        y += venueCard.h + 16;
+        label(act.title, Type::body, x + 14, y + 9, themeAccentColor(node->theme), innerW - 28);
+        label(act.venueName, Type::metadata, x + 14, y + 35, ink, innerW - 28);
+        y += venueCard.h + 20;
 
-        // Enemy preview section.
-        Font::getInstance()->draw("敵軍預告", Type::body, x, y, gold);
-        y += 26;
-        fillRect({ x, y, innerW, 1 }, line);
-        y += 10;
-
-        Font::getInstance()->draw(std::format("敵方人數：{} 名", node->enemyCount), 16, x, y, ink);
-        y += 24;
-        if (node->enemyCount > 0)
+        auto section = [&](const std::string& title)
         {
-            const std::string starText = node->enemyMinStar == node->enemyMaxStar
-                ? std::format("{}★", node->enemyMinStar)
-                : std::format("{}★ – {}★", node->enemyMinStar, node->enemyMaxStar);
-            const std::string tierText = node->enemyMinTier == node->enemyMaxTier
-                ? std::format("{}費", node->enemyMinTier)
-                : std::format("{}–{}費", node->enemyMinTier, node->enemyMaxTier);
-            Font::getInstance()->draw(std::format("星級 / 費用：{}  ·  {}", starText, tierText), 16, x, y, ink);
-            y += 24;
-        }
+            label(title, Type::body, x, y, gold, innerW);
+            fillRect({ x, y + 26, innerW, 1 }, line);
+            y += 38;
+        };
+        auto entry = [&](Icon icon, Color tint, const std::string& text)
+        {
+            constexpr int size = 22;
+            constexpr int indent = size + 10;
+            asset("chess-preparation", iconId(icon), { x, y, size, size }, false, tint);
+            label(text, Type::metadata, x + indent, y + 3, ink, innerW - indent, 2);
+            y += displayTextAdvance(text, Type::metadata) > innerW - indent ? 48 : 34;
+        };
+        section("敵軍預告");
+        const auto range = [](int low, int high)
+        {
+            return low == high ? std::to_string(low) : std::format("{}–{}", low, high);
+        };
+        entry(Icon::Character, negative, std::format("{} 名 · {} 星 · {} 費", node->enemyCount,
+            range(node->enemyMinStar, node->enemyMaxStar), range(node->enemyMinTier, node->enemyMaxTier)));
         if (node->noEnemySynergy)
-        {
-            const bool isEasy = session_.content().difficulty() == Difficulty::Easy;
-            Font::getInstance()->draw(
-                isEasy ? "敵方陣容：獨立抽角（開局緩衝）" : "敵方陣容：優先低羈絆（開局緩衝）",
-                15, x, y, positive);
-            y += 24;
-        }
+            entry(Icon::Link, positive, session_.content().difficulty() == Difficulty::Easy
+                ? "獨立抽取棋子" : "優先選擇低羈絆陣容");
         if (node->enemyEquipmentCount > 0)
         {
-            Font::getInstance()->draw(progressionEnemyArmedDetail(*node), 15, x, y, negative);
-            y += 24;
-        }
-        else
-        {
-            Font::getInstance()->draw("敵方裝備：無", 15, x, y, muted);
-            y += 24;
+            const auto visual = progressionEnemyArmedTagVisual();
+            entry(visual.icon, visual.tint, progressionEnemyArmedDetail(*node));
         }
 
         y += 10;
-        // Victory rewards section.
-        Font::getInstance()->draw("通關收益與事件", Type::body, x, y, gold);
-        y += 26;
-        fillRect({ x, y, innerW, 1 }, line);
-        y += 10;
-
-        const std::string goldText = node->isMilestone
-            ? std::format("基礎賞金：+{} 金（含關隘加成）", node->baseGold)
-            : std::format("基礎賞金：+{} 金", node->baseGold);
-        Font::getInstance()->draw(goldText, 16, x, y, gold);
-        y += 24;
+        section("通關收益與事件");
+        auto bounty = std::format("賞金 +{} 金", node->baseGold);
         if (current)
+            bounty += std::format(" · 預估利息 +{} 金", ChessProgressionRules::interestGold(session_.state(), session_.content()));
+        entry(Icon::Coin, gold, bounty);
+        entry(Icon::Cultivation, positive, std::format("經驗 +{}", node->experience));
+        for (const auto& reward : node->rewards)
         {
-            const int interest = ChessProgressionRules::interestGold(session_.state(), session_.content());
-            Font::getInstance()->draw(std::format("目前預估利息：+{} 金（合計 +{} 金）",
-                interest, node->baseGold + interest), 15, x, y, context);
-            y += 24;
+            const auto visual = progressionRewardTagVisual(reward.kind);
+            entry(visual.icon, visual.tint, reward.detail);
         }
-        Font::getInstance()->draw(std::format("戰鬥經驗：+{} 經驗", node->experience), 16, x, y, positive);
-        y += 28;
-
-        if (node->rewards.empty())
-        {
-            Font::getInstance()->draw("無額外階段獎勵", 15, x, y, muted);
-            y += 24;
-        }
-        else
-        {
-            for (const auto& reward : node->rewards)
-            {
-                const Color c = rewardKindColor(reward.kind);
-                fillRect({ x, y + 3, 4, 16 }, c, 2);
-                label(reward.detail, 15, x + 12, y + 1, ink, innerW - 12, 2);
-                y += 30;
-            }
-        }
-
-        // Footer route topology hint (prepares UI for future Hard branching).
-        const int footerY = inspectorRect_.y + inspectorRect_.h - 58;
-        fillRect({ x, footerY, innerW, 1 }, line);
-        if (node->nextNodeIds.empty())
-        {
-            Font::getInstance()->draw("終局關卡 · 通關後可繼續挑戰遠征", 14, x, footerY + 12, gold);
-        }
-        else if (node->nextNodeIds.size() == 1)
-        {
-            Font::getInstance()->draw(std::format("下一關：第 {} 關", node->nextNodeIds.front() + 1),
-                14, x, footerY + 12, muted);
-        }
-        else
-        {
-            Font::getInstance()->draw(std::format("分岔路線：{} 條可選路徑", node->nextNodeIds.size()),
-                14, x, footerY + 12, context);
-        }
-        Font::getInstance()->draw("點擊或移動游標查看各關詳情 · Esc 返回整備", 13, x, footerY + 34, muted);
+        if (node->isFinal)
+            entry(Icon::Expedition, context, "通關後可繼續挑戰遠征");
     }
 
     void draw() override
     {
-        const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-        const bool pointerMoved = !hasLastPointer_ || pointer.x != lastPointer_.x || pointer.y != lastPointer_.y;
-        lastPointer_ = pointer;
-        hasLastPointer_ = true;
-
-        int nextHovered = hoveredNodeId_;
-        if (pointerMoved)
-        {
-            nextHovered = -1;
-            for (const auto* ctrl : nodeControls_)
-            {
-                if (ctrl->interaction().hovered)
-                {
-                    nextHovered = ctrl->nodeId;
-                    break;
-                }
-            }
-        }
-        for (const auto* ctrl : nodeControls_)
-        {
-            if (ctrl->interaction().focused && selectedNodeId_ != ctrl->nodeId)
-            {
-                selectedNodeId_ = ctrl->nodeId;
-                // Keyboard/gamepad focus takes priority over a stationary pointer.
-                nextHovered = -1;
-            }
-        }
-        hoveredNodeId_ = nextHovered;
-        const int targetInspected = inspectedNodeId();
-        if (targetInspected != renderedInspectorNodeId_)
-        {
-            rebuildInspector();
-        }
         UIRenderer::getInstance()->draw(staticContent_);
         UIRenderer::getInstance()->draw(inspectorContent_);
     }
 
     void drawTopmostOverlay() override
     {
-        if (!isInputOwner()) return;
+        if (!isInputOwner() || usesKeyboardFocus()) return;
         auto& pointer = PointerInput::instance();
         if (!pointer.hasMouseHover()) return;
         const auto pos = pointer.logicalPointerUiPosition();
@@ -693,10 +525,6 @@ private:
             else
             {
                 asset("chess-preparation", iconId(tag.icon), { tag.frame.x + 3, tag.frame.y + 3, 16, 16 }, false, gold);
-                if (!tag.badgeText.empty())
-                {
-                    Font::getInstance()->draw(tag.badgeText, 12, tag.frame.x + 20, tag.frame.y + 5, gold);
-                }
             }
             drawChessInfoPreview(tag.infoCard, tag.frame);
             return;
@@ -707,7 +535,6 @@ private:
     {
         UiRect frame;
         Icon icon;
-        Color tint;
         std::string badgeText;
         bool legendStyle{};
         ChessInfoCardContent infoCard;
@@ -724,10 +551,6 @@ private:
     UIRenderer::Drawing staticContent_;
     UIRenderer::Drawing inspectorContent_;
     int selectedNodeId_{};
-    int hoveredNodeId_ = -1;
-    int renderedInspectorNodeId_ = -1;
-    UiPoint lastPointer_{};
-    bool hasLastPointer_{};
 };
 
 }    // namespace

@@ -77,6 +77,8 @@ struct ChessSelectionItem
     bool allowFavorite{};
 };
 
+ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained);
+
 struct ChessSelectionControlKey
 {
     enum Kind
@@ -156,6 +158,8 @@ public:
             layout_ = ChessSelectionLayout::Dialog;
         }
     }
+
+    void setCharacterDialog(bool keyboard, std::optional<int> equipmentSlot = std::nullopt);
 
     void setShortChoiceMode() { layout_ = ChessSelectionLayout::ShortChoice; }
 

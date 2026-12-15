@@ -363,22 +363,6 @@ ChessSelectionItem equipmentCard(const ChessGameSession& session, const Equipmen
     return card;
 }
 
-ChessSelectionItem neigongCard(const ChessGameSession& session, const NeigongDef& neigong)
-{
-    ChessSelectionItem card{
-        .title = neigong.name,
-        .subtitle = session.state().obtainedNeigongIds.contains(neigong.magicId) ? "已獲得" : "",
-        .badge = chessRewardTierLabel(neigong.tier),
-        .image = {"item", neigong.itemId},
-        .accent = chessRewardTierColor(neigong.tier),
-        .category = chessRewardTierLabel(neigong.tier),
-        .summary = joinEffectDescriptionRows(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · "),
-    };
-    card.effectRows = panelTextRowsForEffectDescription(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Full));
-    for (auto& row : card.effectRows) row.tone = PanelTextTone::Effect;
-    return card;
-}
-
 ChessSelectionItem comboCard(const ChessGameSession& session, const ComboDef& combo)
 {
     const auto progress = evaluateChessComboProgress(session.state(), session.content(), combo);
@@ -2147,7 +2131,7 @@ UiTask<void> ChessGuiSessionAdapter::viewNeigong(UiFlow& ui,
     data.selectedHeaderTab = selectedHeaderTab;
     for (const auto& neigong : session_.content().neigong())
     {
-        data.cards.push_back(neigongCard(session_, neigong));
+        data.cards.push_back(chessNeigongCard(neigong, session_.state().obtainedNeigongIds.contains(neigong.magicId)));
     }
     co_await runSelection(ui, data.headerTabs.empty() ? "內功一覽" : "圖鑑", data);
 }
@@ -2377,7 +2361,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui)
             {
                 const auto found = std::ranges::find(session_.content().neigong(), option.value, &NeigongDef::magicId);
                 assert(found != session_.content().neigong().end());
-                data.cards.push_back(neigongCard(session_, *found));
+                data.cards.push_back(chessNeigongCard(*found, session_.state().obtainedNeigongIds.contains(found->magicId)));
             }
             else if (option.kind == ChessRewardKind::Piece)
             {
