@@ -7,6 +7,22 @@
 #include "UiScreen.h"
 #include "UiTypes.h"
 
+class SceneWalkTimer
+{
+public:
+    bool takeStep(double nowMs, int intervalMs)
+    {
+        if (nowMs < nextStepMs_) return false;
+        // Keep fractional ticks during a walk, but discard overdue steps after a pause.
+        if (nowMs >= nextStepMs_ + intervalMs) nextStepMs_ = nowMs;
+        nextStepMs_ += intervalMs;
+        return true;
+    }
+
+private:
+    double nextStepMs_{};
+};
+
 // Isometric exploration, movement and scene coordinate conversion.
 class Scene : public UiScreen<int>
 {
@@ -33,13 +49,11 @@ public:
 
     static int calTowards(int x1, int y1, int x2, int y2);
 
-    static void setKeyWalkDelay(double delay) { key_walk_delay_ = delay; }
-
 protected:
     int render_center_x_{ }, render_center_y_{ };
     int view_width_region_{ }, view_sum_region_{ };
-    int total_step_{ };
-    double pre_pressed_ticks_{ };
+    int heldWalkTicks_{};
+    SceneWalkTimer walkTimer_;
     int man_x_{ }, man_y_{ };
     int mouse_event_x_ = -1, mouse_event_y_ = -1;
     int cursor_x_{ }, cursor_y_{ };
@@ -48,7 +62,6 @@ protected:
     int rest_time_{ };
     int COORD_COUNT{ };
     std::vector<Point> way_que_;
-    static inline double key_walk_delay_ = 20;
     static constexpr int first_step_delay_ = 5;
 
     void calViewRegion();

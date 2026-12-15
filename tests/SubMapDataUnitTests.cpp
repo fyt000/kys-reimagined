@@ -1,6 +1,7 @@
 #include "SubMapData.h"
 #include "ChessSessionCheckpoint.h"
 #include "ChessSubSceneCatalog.h"
+#include "Scene.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -51,6 +52,18 @@ public:
 
     std::filesystem::path root;
 };
+}
+
+TEST_CASE("Walking preserves fractional ticks and drops time spent paused", "[scene][walk]")
+{
+    SceneWalkTimer timer;
+    int steps = 0;
+    for (int tick = 0; tick < 60; ++tick)
+        steps += timer.takeStep(tick * 1000.0 / 60, 21);
+    CHECK(steps == 47);
+    CHECK(timer.takeStep(5000, 21));
+    CHECK_FALSE(timer.takeStep(5017, 21));
+    CHECK(timer.takeStep(5021, 21));
 }
 
 TEST_CASE("Leigu loads tile IDs, heights and sparse events directly from YAML", "[scene][data]")

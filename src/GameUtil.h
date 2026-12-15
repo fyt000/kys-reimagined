@@ -25,7 +25,7 @@ enum class AssetReadiness { Failed = -1, Loading, Ready, Absent };
 struct GameRuntimeConfig
 {
     std::string title = "Heroes Drift";
-    int walkSpeed = 1;
+    int walkIntervalMs = 21;
     std::string renderer;
     bool renderMessage = false;
     int statFont = 0;

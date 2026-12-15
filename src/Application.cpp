@@ -8,7 +8,6 @@
 #include "SystemSettings.h"
 #include "TextureManager.h"
 #include "TitleScene.h"
-#include "Scene.h"
 #include "UiFlow.h"
 #include "UiLoop.h"
 #ifdef __EMSCRIPTEN__
@@ -101,7 +100,6 @@ void Application::config()
         auto* group = TextureManager::getInstance()->getTextureGroup(std::string(groupPath));
         return {group->getFileContent("vfx.json"), group->getTextureCount()};
     });
-    Scene::setKeyWalkDelay(cfg.walkSpeed);
     driver_.setRenderStats(cfg.renderMessage);
 
     renderer_ = cfg.renderer;

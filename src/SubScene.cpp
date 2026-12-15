@@ -59,7 +59,8 @@ void SubScene::restoreFromSave()
     way_que_.clear();
     walk_target_.reset();
     setMouseEventPoint(-1, -1);
-    step_ = total_step_ = 0;
+    step_ = heldWalkTicks_ = 0;
+    walkTimer_ = {};
     applied_hub_fight_ = -1;
     Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
     syncChessHubScene();
@@ -739,37 +740,34 @@ UiTask<void> SubScene::interact(UiFlow ui)
 UiTask<void> SubScene::advance(UiFlow ui)
 {
     auto& view = *this;
-    auto engine = Engine::getInstance();
     int x = view.man_x_, y = view.man_y_;
 
     co_await view.checkEvent(ui, x, y);
-    // Keyboard movement: check the 4 directional keys.
-    if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
+    const auto pressed = view.walkingToEvent() ? 0 : view.readMovementKey();
+    const auto stepDue = [&view] {
+        return view.walkTimer_.takeStep(Engine::getTicks(), GameUtil::getInstance()->runtimeConfig().walkIntervalMs);
+    };
+    if (pressed)
     {
-        view.pre_pressed_ticks_ = engine->getTicks();
-        const auto pressed = view.walkingToEvent() ? 0 : view.readMovementKey();
-
-        if (pressed)
+        view.way_que_.clear();
+        view.walk_target_.reset();
+        view.setMouseEventPoint(-1, -1);
+        if (view.heldWalkTicks_ > 0 && view.heldWalkTicks_ < view.first_step_delay_)
         {
-            view.way_que_.clear();
-            view.walk_target_.reset();
-            view.setMouseEventPoint(-1, -1);
-            if (view.total_step_ < 1 || view.total_step_ >= view.first_step_delay_)
-            {
-                view.changeTowardsByKey(pressed);
-                view.getTowardsPosition(view.man_x_, view.man_y_, view.towards_, &x, &y);
-                view.tryWalk(x, y);
-            }
-            view.total_step_++;
+            ++view.heldWalkTicks_;
         }
-        else
+        else if (stepDue())
         {
-            if (view.rest_time_ > 2)
-            {
-                view.total_step_ = 0;
-            }
+            view.changeTowardsByKey(pressed);
+            view.getTowardsPosition(view.man_x_, view.man_y_, view.towards_, &x, &y);
+            view.tryWalk(x, y);
+            if (view.heldWalkTicks_ == 0) view.heldWalkTicks_ = 1;
         }
-        if (!view.way_que_.empty())
+    }
+    else
+    {
+        if (view.rest_time_ > 2) view.heldWalkTicks_ = 0;
+        if (!view.way_que_.empty() && stepDue())
         {
             Point p = view.way_que_.back();
             x = p.x;

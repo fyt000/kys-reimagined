@@ -29,7 +29,7 @@ GameUtil::GameUtil()
 
 void GameUtil::loadRuntimeConfig()
 {
-    // Keep typed defaults ("Heroes Drift", walk delay 1, etc.) and honor optional user overrides if present.
+    // Honor optional user overrides of the typed defaults.
     std::ifstream input(KysChess::pathFromUtf8(GameUtil::PATH() + "config/kysmod.ini"), std::ios::binary);
     if (!input)
     {
@@ -56,7 +56,7 @@ void GameUtil::loadRuntimeConfig()
         const auto key = StringUtil::toLowerCase(StringUtil::trim(std::string_view(trimmed).substr(0, eq)));
         const auto val = StringUtil::trim(std::string_view(trimmed).substr(eq + 1));
         if (key == "title" && !val.empty()) runtimeConfig_.title = val;
-        else if (key == "walk_speed") runtimeConfig_.walkSpeed = parseInt(val, runtimeConfig_.walkSpeed);
+        else if (key == "walk_speed") runtimeConfig_.walkIntervalMs = parseInt(val, runtimeConfig_.walkIntervalMs);
         else if (key == "renderer") runtimeConfig_.renderer = val;
         else if (key == "render_message") runtimeConfig_.renderMessage = parseInt(val, 0) != 0;
         else if (key == "stat_font") runtimeConfig_.statFont = parseInt(val, 0);
