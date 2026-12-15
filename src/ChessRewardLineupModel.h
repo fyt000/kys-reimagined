@@ -39,6 +39,7 @@ struct ChessRewardLineupSynergy
     std::string name;
     std::string count;
     bool active = false;
+    std::string members;
 };
 
 struct ChessRewardLineupContext
@@ -120,12 +121,19 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
     for (const auto& entry : chessPreparationCombos(state, content))
     {
         if (entry.progress.effectiveCount <= 0 && !entry.progress.active) continue;
+        std::string members;
+        for (const int roleId : entry.progress.memberRoleIds)
+        {
+            if (!members.empty()) members += "、";
+            members += content.role(roleId)->Name;
+        }
         context.synergies.push_back({
             .comboId = entry.definition->id,
             .iconId = entry.definition->iconId,
             .name = entry.definition->name,
             .count = chessCompactComboCount(entry.progress),
             .active = entry.progress.active,
+            .members = std::move(members),
         });
     }
     return context;

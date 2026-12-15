@@ -31,6 +31,15 @@ inline ChessSelectionImage chessSelectionIcon(ChessUiStyle::Icon icon)
     return { "chess-preparation", ChessUiStyle::iconId(icon) };
 }
 
+struct ChessOverviewCells
+{
+    ChessSelectionImage image;
+    std::string detail;
+    std::string value;
+    Color valueColor = ChessUiStyle::muted;
+    int comboId = -1;
+};
+
 struct ChessOverviewRow
 {
     std::string text;
@@ -41,6 +50,7 @@ struct ChessOverviewRow
     std::optional<std::pair<std::string, Color>> prefix;
     std::vector<ChessTermSpan> terms;
     ChessAnnotatedText glossary;
+    std::optional<ChessOverviewCells> cells;
 };
 
 struct ChessOverviewColumn

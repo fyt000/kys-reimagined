@@ -450,166 +450,108 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
 
     std::vector<ChessSelectionItem> tabs;
 
-    // Tab 0: Deployed & Bench (clickable rows open read-only character inspector on the right).
+    using namespace ChessUiStyle;
+    constexpr int columnWidth = 606;
+    const auto section = [](std::string title, std::string detail, std::string value, Color color = gold)
     {
-        ChessSelectionItem tab{
-            .title = includeBench ? "出戰與候補" : "出戰",
-            .comboSource = comboSource,
-            .key = "lineup:roster",
-        };
-        ChessOverviewColumn unitsCol{ .width = 540 };
-        unitsCol.rows.push_back({ .text = std::format("出戰 {}/{}", summary.deployedCount, summary.deployedLimit),
-            .color = ChessUiStyle::gold, .heading = true });
-        const auto addUnitRow = [&](const ChessRewardLineupUnit& unit)
+        return ChessOverviewRow{.text = std::move(title), .color = color, .heading = true,
+            .cells = ChessOverviewCells{.detail = std::move(detail), .value = std::move(value)}};
+    };
+    const auto emptyRow = [] { return ChessOverviewRow{.text = "無", .color = muted}; };
+
+    ChessSelectionItem roster{.title = includeBench ? "出戰與候補" : "出戰", .comboSource = comboSource, .key = "lineup:roster"};
+    const auto addRoster = [&](std::string title, const std::vector<ChessRewardLineupUnit>& units)
+    {
+        ChessOverviewColumn column{.width = columnWidth};
+        column.rows.push_back(section(std::move(title), "裝備", "星級"));
+        for (const auto& unit : units)
         {
-            std::string gear;
-            if (!unit.weaponName.empty()) gear += unit.weaponName;
-            if (!unit.armorName.empty())
-            {
-                if (!gear.empty()) gear += " / ";
-                gear += unit.armorName;
-            }
-            const std::string line = gear.empty()
-                ? std::format(" · {}★", unit.star)
-                : std::format(" · {}★ · {}", unit.star, gear);
-            unitsCol.rows.push_back({
-                .text = line,
-                .color = ChessUiStyle::muted,
-                .inspect = [&session, id = unit.instanceId]
-                {
-                    return inspectRewardLineupUnit(session, id);
-                },
-                .prefix = std::pair{unit.name, chessPieceTierColor(unit.cost)},
+            std::string gear = unit.weaponName;
+            if (!unit.armorName.empty()) gear += gear.empty() ? unit.armorName : "、" + unit.armorName;
+            column.rows.push_back({
+                .text = unit.name, .color = chessPieceTierColor(unit.cost),
+                .inspect = [&session, id = unit.instanceId] { return inspectRewardLineupUnit(session, id); },
+                .cells = ChessOverviewCells{.image = {"head", unit.headId}, .detail = gear.empty() ? "—" : gear,
+                    .value = std::format("{}★", unit.star), .valueColor = gold},
             });
-        };
-        if (summary.deployed.empty())
-            unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
-        for (const auto& unit : summary.deployed) addUnitRow(unit);
-
-        if (includeBench)
-        {
-            unitsCol.rows.push_back({ .text = std::format("候補 {}", summary.bench.size()),
-                .color = ChessUiStyle::gold, .heading = true });
-            if (summary.bench.empty())
-                unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
-            for (const auto& unit : summary.bench) addUnitRow(unit);
         }
+        if (units.empty()) column.rows.push_back(emptyRow());
+        roster.overview.push_back(std::move(column));
+    };
+    addRoster(std::format("出戰  {}/{}", summary.deployedCount, summary.deployedLimit), summary.deployed);
+    if (includeBench) addRoster(std::format("候補  {}", summary.bench.size()), summary.bench);
+    tabs.push_back(std::move(roster));
 
-        tab.overview.push_back(std::move(unitsCol));
-        tabs.push_back(std::move(tab));
-    }
-
-    // Tab 1: Synergies overview.
+    ChessSelectionItem combos{.title = "羈絆", .comboSource = comboSource, .key = "lineup:combos"};
+    for (const bool active : {true, false})
     {
-        ChessSelectionItem tab{
-            .title = "羈絆",
-            .comboSource = comboSource,
-            .key = "lineup:combos",
-        };
-        for (bool active : {true, false})
+        ChessOverviewColumn column{.width = columnWidth};
+        const auto count = std::ranges::count(summary.synergies, active, &ChessRewardLineupSynergy::active);
+        column.rows.push_back(section(std::format("{}  {}", active ? "已啟動" : "未啟動", count),
+            "出戰成員", "計點", active ? gold : muted));
+        for (const auto& synergy : summary.synergies)
         {
-            ChessOverviewColumn column{.width = 580};
-            const std::string label = active ? "已啟動" : "未啟動";
-            std::vector<ChessCharacterEntry> entries;
-            for (const auto& synergy : summary.synergies)
-            {
-                if (synergy.active != active) continue;
-                entries.push_back({.id = synergy.comboId, .value = synergy.count, .imageGroup = "chess-synergies",
-                    .imageId = synergy.iconId, .active = active, .tooltip = synergy.name + " · " + synergy.count});
-            }
-            if (entries.empty())
-            {
-                column.rows.push_back({.text = label, .color = ChessUiStyle::gold, .heading = true});
-                column.rows.push_back({.text = "無", .color = ChessUiStyle::muted});
-            }
-            else
-            {
-                column.rows.push_back({.text = label, .color = ChessUiStyle::gold,
-                    .synergies = [entries = std::move(entries)] { return entries; }});
-            }
-            tab.overview.push_back(std::move(column));
+            if (synergy.active != active) continue;
+            column.rows.push_back({
+                .text = synergy.name, .color = active ? gold : ink,
+                .cells = ChessOverviewCells{.image = {"chess-synergies", synergy.iconId},
+                    .detail = synergy.members.empty() ? "—" : synergy.members,
+                    .value = synergy.count, .valueColor = active ? positive : muted, .comboId = synergy.comboId},
+            });
         }
-        tabs.push_back(std::move(tab));
+        if (!count) column.rows.push_back(emptyRow());
+        combos.overview.push_back(std::move(column));
     }
+    tabs.push_back(std::move(combos));
 
-    // Tab 2: Obtained Neigongs & Equipment inventory.
+    ChessSelectionItem build{.title = "內功與裝備", .key = "lineup:build"};
+    ChessOverviewColumn neigongs{.width = columnWidth};
+    neigongs.rows.push_back(section(std::format("內功  {}", summary.obtainedNeigongCount), "效果", "品階"));
+    for (const auto& neigong : content.neigong())
     {
-        ChessSelectionItem tab{
-            .title = "內功與裝備",
-            .comboSource = comboSource,
-            .key = "lineup:build",
-        };
-        ChessOverviewColumn neigongCol{ .width = 560 };
-        neigongCol.rows.push_back({ .text = std::format("內功 {}", summary.obtainedNeigongCount),
-            .color = ChessUiStyle::gold, .heading = true });
-        if (state.obtainedNeigongIds.empty())
-        {
-            neigongCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
-        }
-        else
-        {
-            for (const auto& neigong : content.neigong())
-            {
-                if (!state.obtainedNeigongIds.contains(neigong.magicId)) continue;
-                neigongCol.rows.push_back({
-                    .text = std::format("{}（{}）", neigong.name, chessRewardTierLabel(neigong.tier)),
-                    .color = chessRewardTierColor(neigong.tier),
-                    .heading = true,
-                });
-                const auto desc = joinEffectDescriptionRows(
-                    describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · ");
-                if (!desc.empty())
-                    neigongCol.rows.push_back({ .text = desc, .color = ChessUiStyle::ink });
-            }
-        }
+        if (!state.obtainedNeigongIds.contains(neigong.magicId)) continue;
+        const auto color = chessRewardTierColor(neigong.tier);
+        neigongs.rows.push_back({
+            .text = neigong.name, .color = color,
+            .cells = ChessOverviewCells{.image = {"item", neigong.itemId},
+                .detail = joinEffectDescriptionRows(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · "),
+                .value = chessRewardTierLabel(neigong.tier), .valueColor = color},
+        });
+    }
+    if (state.obtainedNeigongIds.empty()) neigongs.rows.push_back(emptyRow());
 
-        ChessOverviewColumn equipCol{ .width = 600 };
-        equipCol.rows.push_back({ .text = "已裝備", .color = ChessUiStyle::gold, .heading = true });
-        bool anyEquipped = false;
+    ChessOverviewColumn equipment{.width = columnWidth};
+    for (const bool equipped : {true, false})
+    {
+        if (!equipped && !includeBench) break;
+        const auto start = equipment.rows.size();
+        equipment.rows.push_back(section(equipped ? "已裝備" : "行囊", equipped ? "持有者" : "品階", "類型"));
         for (const auto& [instanceId, eq] : state.equipmentInventory)
         {
-            if (eq.assignedChessInstanceId < 0) continue;
+            if ((eq.assignedChessInstanceId >= 0) != equipped) continue;
             const auto* def = equipmentDefinition(content, eq.itemId);
-            const auto* holder = rosterPiece(state, eq.assignedChessInstanceId);
-            const auto* role = holder ? content.role(holder->roleId) : nullptr;
-            if (!def || !role || (!includeBench && !holder->deployed)) continue;
-            anyEquipped = true;
-            const int tier = content.effectiveTier(holder->roleId, state.backboneConvertedRoleId);
-            equipCol.rows.push_back({
-                .text = std::format(" {}★ · {}（{}）", holder->star, chessItemDisplayName(content, eq.itemId),
-                    chessEquipmentTypeName(def->equipType)),
-                .color = ChessUiStyle::ink,
-                .prefix = std::pair{role->Name, chessPieceTierColor(tier)},
+            if (!def) continue;
+            std::string detail = chessRewardTierLabel(def->tier);
+            if (equipped)
+            {
+                const auto* holder = rosterPiece(state, eq.assignedChessInstanceId);
+                const auto* role = holder ? content.role(holder->roleId) : nullptr;
+                if (!role || (!includeBench && !holder->deployed)) continue;
+                detail = std::format("{}  {}★", role->Name, holder->star);
+            }
+            equipment.rows.push_back({
+                .text = chessItemDisplayName(content, eq.itemId), .color = chessRewardTierColor(def->tier),
+                .cells = ChessOverviewCells{.image = {"item", eq.itemId}, .detail = std::move(detail),
+                    .value = chessEquipmentTypeName(def->equipType)},
             });
         }
-        if (!anyEquipped)
-            equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
-
-        if (includeBench)
-        {
-            equipCol.rows.push_back({ .text = std::format("行囊 {}", summary.unequippedEquipmentCount),
-                .color = ChessUiStyle::gold, .heading = true });
-            bool anyBag = false;
-            for (const auto& [instanceId, eq] : state.equipmentInventory)
-            {
-                if (eq.assignedChessInstanceId >= 0) continue;
-                const auto* def = equipmentDefinition(content, eq.itemId);
-                if (!def) continue;
-                anyBag = true;
-                equipCol.rows.push_back({
-                    .text = std::format("{} · {} · {}", chessItemDisplayName(content, eq.itemId),
-                        chessRewardTierLabel(def->tier), chessEquipmentTypeName(def->equipType)),
-                    .color = chessRewardTierColor(def->tier),
-                });
-            }
-            if (!anyBag)
-                equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
-        }
-
-        tab.overview.push_back(std::move(neigongCol));
-        tab.overview.push_back(std::move(equipCol));
-        tabs.push_back(std::move(tab));
+        const auto count = equipment.rows.size() - start - 1;
+        equipment.rows[start].text += std::format("  {}", count);
+        if (!count) equipment.rows.push_back(emptyRow());
     }
+    build.overview.push_back(std::move(neigongs));
+    build.overview.push_back(std::move(equipment));
+    tabs.push_back(std::move(build));
 
     ChessSelectionScreen drawer("目前陣容", std::move(tabs));
     drawer.setTabbedMode();

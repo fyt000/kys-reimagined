@@ -31,6 +31,47 @@ void image(const ChessSelectionImage& image, UiRect frame)
     asset(image.group, image.id, frame);
 }
 
+UiGeometry::TableColumns<4> overviewCells(int width)
+{
+    return {{ 10, 202, width - 98, width - 36 }};
+}
+
+void drawOverviewCells(const ChessOverviewRow& row, UiRect area, const std::vector<std::string>& lines)
+{
+    const auto& cells = *row.cells;
+    const auto columns = overviewCells(area.w);
+    const auto name = columns.cell(area, 0);
+    const auto detail = columns.cell(area, 1);
+    const auto value = columns.cell(area, 2);
+    const int center = area.y + area.h / 2;
+    const int size = row.heading ? Type::metadata : Type::body;
+    if (row.heading)
+    {
+        label(row.text, Type::sectionTitle, name.x, center - Type::sectionTitle / 2, row.color, name.w);
+        UIRenderer::getInstance()->fillColor(line, area.x, area.y + area.h - 1, area.w, 1);
+    }
+    else
+    {
+        const bool combo = cells.comboId >= 0;
+        if (!combo && !row.inspect)
+            UIRenderer::getInstance()->fillRoundedRect(quietFill, area.x, area.y, area.w, area.h, Spacing::controlCorner);
+        asset(cells.image.group, cells.image.id, {name.x, center - 18, 36, 36}, false,
+            combo ? std::optional{row.color} : std::nullopt);
+        label(row.text, Type::body, name.x + 46, center - Type::body / 2, row.color, name.w - 54);
+        if (combo || row.inspect)
+            asset("chess-preparation", iconId(Icon::Right), {area.x + area.w - 24, center - 8, 16, 16}, false, muted);
+    }
+    const int advance = size + 4;
+    int y = center - (static_cast<int>(lines.size()) * advance - 4) / 2;
+    for (const auto& lineText : lines)
+    {
+        label(lineText, size, detail.x, y, row.heading ? muted : ink, detail.w - 8);
+        y += advance;
+    }
+    const int valueWidth = Font::getTextDrawSize(cells.value) * size / 2;
+    label(cells.value, size, value.x + value.w - valueWidth, center - size / 2, cells.valueColor, value.w);
+}
+
 }
 
 ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained)
@@ -1053,6 +1094,10 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     int contentHeight{ };
     std::vector<ChessTermMark> glossaryMarks;
     std::vector<ChessTerm> linkedTerms;
+    const auto tableWidth = [&](const ChessOverviewColumn& column)
+    {
+        return std::min(column.width - Spacing::padding, frame.w - Spacing::gap);
+    };
     for (const auto& column : item.overview)
     {
         std::vector<Row> rows;
@@ -1065,7 +1110,14 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 y += 8;
             }
             Row content{ .source = &row, .index = index, .y = y };
-            if (row.synergies)
+            if (row.cells)
+            {
+                const auto cells = overviewCells(tableWidth(column));
+                const int size = row.heading ? Type::metadata : Type::body;
+                content.lines = wrapLines(row.cells->detail, (cells.width(1) - 8) * 2 / size, DisplayTextWrapping::Prose);
+                content.height = row.heading ? 34 : std::max(50, static_cast<int>(content.lines.size()) * (size + 4) + 8);
+            }
+            else if (row.synergies)
             {
                 content.entries = row.synergies();
                 const int perLine = (column.width - 80) / 90;
@@ -1104,12 +1156,10 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         contentHeight = std::max(contentHeight, y);
         columns.push_back(std::move(rows));
     }
-    // Dim only the right column when inspecting a unit; full content height preserves the previous scroll position.
-    if (inspection_)
+    // The tabbed drawer already supplies the narrower viewport when inspecting a unit.
+    if (inspection_ && layout_ != ChessSelectionLayout::Tabbed)
     {
-        frame.w = layout_ == ChessSelectionLayout::Tabbed
-            ? 520
-            : item.overview.front().width - (browseOnly_ ? 20 : 32);
+        frame.w = item.overview.front().width - (browseOnly_ ? 20 : 32);
     }
     if (layout_ == ChessSelectionLayout::Overview && !browseOnly_)
     {
@@ -1125,15 +1175,22 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         {
             break;
         }
-        if (inspection_ && layout_ == ChessSelectionLayout::Tabbed && i > 0)
+        if (inspection_ && layout_ == ChessSelectionLayout::Tabbed && i != inspectedRow_->first)
         {
-            break;
+            continue;
         }
         const int width = item.overview[i].width;
         for (const auto& content : columns[i])
         {
             const auto& row = *content.source;
             const int y = frame.y + content.y - int(details_->offset().y);
+            const auto synergyControl = [&](int id, UiRect area) -> Control&
+            {
+                auto& target = detailControl({ ControlKey::Synergy, item.key, { i, content.index, id } },
+                    area, [this, index = selected_, id](UiFlow ui) { return showCombo(std::move(ui), index, id); });
+                controlSurface(area, target.interaction());
+                return target;
+            };
             if (row.synergies)
             {
                 label(row.text, fontSize, x, y, row.color, 60);
@@ -1142,20 +1199,15 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 {
                     const auto& entry = content.entries[n];
                     const UiRect area{ x + 64 + n % perLine * 90, y - 3 + n / perLine * 40, 88, 38 };
-                    auto& target = detailControl({ ControlKey::Synergy, item.key, { i, content.index, entry.id } },
-                        area, [this, index = selected_, id = entry.id](UiFlow ui)
-                        {
-                            return showCombo(std::move(ui), index, id);
-                        });
-                    target.tooltip = entry.tooltip;
-                    controlSurface(area, target.interaction());
+                    synergyControl(entry.id, area).tooltip = entry.tooltip;
                     drawChessCharacterSynergyIcon(entry, area);
                 }
                 continue;
             }
+            const UiRect area = row.cells ? UiRect{x, y, tableWidth(item.overview[i]), content.height}
+                                          : UiRect{x, y - 3, width - 20, content.height + 6};
             if (row.inspect)
             {
-                const UiRect area{ x, y - 3, width - 20, content.height + 6 };
                 const auto rowKey = std::pair{ i, content.index };
                 auto state = detailControl({ ControlKey::InspectRow, item.key, { i, content.index } }, area,
                     [this, rowKey, inspect = row.inspect]
@@ -1166,7 +1218,13 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                     }).interaction();
                 state.selected = inspectedRow_ == rowKey;
                 controlSurface(area, state);
-                label("›", fontSize, area.x + area.w - 20, y, context, 20);
+                if (!row.cells) label("›", fontSize, area.x + area.w - 20, y, context, 20);
+            }
+            if (row.cells)
+            {
+                if (row.cells->comboId >= 0) synergyControl(row.cells->comboId, area);
+                drawOverviewCells(row, area, content.lines);
+                continue;
             }
             for (const auto& line : content.termLines)
             {

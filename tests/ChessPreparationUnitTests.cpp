@@ -749,4 +749,5 @@ TEST_CASE("reward lineup model summarizes formation order, equipment names, and 
     CHECK(lineup.synergies[0].comboId == 10);
     CHECK(lineup.synergies[0].active);
     CHECK(lineup.synergies[0].count == "2/3");
+    CHECK(lineup.synergies[0].members == "容量測試1、容量測試2");
 }
