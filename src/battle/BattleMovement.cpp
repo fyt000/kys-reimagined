@@ -140,18 +140,18 @@ double comfortableSpacing(const BattleMovementConfig& config)
     return config.bodyRadius + config.engagementDeadband;
 }
 
-std::pmr::vector<int> movementOrder(const BattleMovementPlanInput& world)
+auto movementOrder(BattleMovementPlanInput& world)
 {
     struct MovementOrderEntry
     {
-        int id = -1;
+        BattleUnitState* unit{};
         bool attackReady = false;
         double distanceSquared = std::numeric_limits<double>::max();
     };
 
     std::pmr::vector<MovementOrderEntry> entries(world.frameMemoryResource);
     entries.reserve(world.units.size());
-    for (const auto& unit : world.units)
+    for (auto& unit : world.units)
     {
         if (unit.alive)
         {
@@ -159,7 +159,7 @@ std::pmr::vector<int> movementOrder(const BattleMovementPlanInput& world)
             const auto* target = nearest.unit;
             const double reach = movementReach(world.config, unit);
             entries.push_back({
-                unit.id,
+                &unit,
                 target && unit.canAttack && nearest.distanceSquared <= reach * reach,
                 nearest.distanceSquared,
             });
@@ -176,16 +176,10 @@ std::pmr::vector<int> movementOrder(const BattleMovementPlanInput& world)
             {
                 return lhs.distanceSquared < rhs.distanceSquared;
             }
-            return lhs.id < rhs.id;
+            return lhs.unit->id < rhs.unit->id;
         });
 
-    std::pmr::vector<int> ids(world.frameMemoryResource);
-    ids.reserve(entries.size());
-    for (const auto& entry : entries)
-    {
-        ids.push_back(entry.id);
-    }
-    return ids;
+    return entries;
 }
 
 void appendApproachDirections(std::pmr::vector<Pointf>& directions, Pointf direct, int side)
@@ -922,31 +916,6 @@ std::optional<MovementDecision> trySpacingStep(const BattleMovementPlanInput& wo
     return best;
 }
 
-std::vector<Pointf> cooperativeYieldDirections(const BattleUnitState& unit,
-                                               const BattleMovementYieldRequest& request)
-{
-    auto awayFromRequester = unit.position - request.requesterPosition;
-    awayFromRequester.z = 0;
-    if (awayFromRequester.norm() <= 0.01f)
-    {
-        return {};
-    }
-    awayFromRequester = unitVector(awayFromRequester);
-
-    Pointf side{ -awayFromRequester.y, awayFromRequester.x, 0 };
-    if (deterministicSide(unit.id, request.requesterUnitId) < 0)
-    {
-        side = -side;
-    }
-
-    return {
-        side,
-        -side,
-        unitVector(side + awayFromRequester * 0.35f),
-        unitVector(-side + awayFromRequester * 0.35f),
-    };
-}
-
 double horizontalSpeed(Pointf velocity)
 {
     return EuclidDis(velocity.x, velocity.y);
@@ -1263,16 +1232,22 @@ std::optional<MovementDecision> tryCooperativeYield(const BattleMovementPlanInpu
                                                      bool canCastFromHere,
                                                      const FrameMovementReservationMap& reservations)
 {
+    if (world.yieldRequests.empty() || unit.style != CombatStyle::Melee || unit.speed <= 0.0 || canCastFromHere)
+        return std::nullopt;
     const auto request = world.yieldRequests.find(unit.id);
+    if (request == world.yieldRequests.end()) return std::nullopt;
     const double reach = movementReach(world.config, unit);
     const bool inRange = battleDistance2d(unit.position, target.position) <= reach;
-    if (request == world.yieldRequests.end() || unit.style != CombatStyle::Melee || unit.speed <= 0.0
-        || canCastFromHere || (inRange && !unit.canRepositionDuringCooldown))
-    {
-        return std::nullopt;
-    }
+    if (inRange && !unit.canRepositionDuringCooldown) return std::nullopt;
 
-    for (auto direction : cooperativeYieldDirections(unit, request->second))
+    auto away = unit.position - request->second.requesterPosition;
+    away.z = 0;
+    if (away.norm() <= 0.01f) return std::nullopt;
+    away = unitVector(away);
+    Pointf side{-away.y, away.x, 0};
+    if (deterministicSide(unit.id, request->second.requesterUnitId) < 0) side = -side;
+    const std::array directions{side, -side, unitVector(side + away * .35f), unitVector(-side + away * .35f)};
+    for (const auto direction : directions)
     {
         auto next = unit.position + direction * unit.speed;
         if (inRange && battleDistance2d(next, target.position) > reach)
@@ -1651,15 +1626,11 @@ BattleTickResult BattleMovementPlanner::tick()
     const bool skirmish = livingTeamSizes.size() == 2
         && std::ranges::any_of(livingTeamSizes, [](const auto& entry) { return entry.second == 1; });
 
-    for (int unitId : movementOrder(world_))
+    // Movement updates positions in place. The roster remains stable for the entire tick.
+    std::pmr::vector<Pointf> directions(world_.frameMemoryResource);
+    for (const auto& entry : movementOrder(world_))
     {
-        auto* unit = &requireById(world_.units, unitId);
-        if (!unit->alive)
-        {
-            clearMovementReservation(world_, unit->id);
-            continue;
-        }
-
+        auto* unit = entry.unit;
         MovementDecision decision;
         decision.unitId = unit->id;
         decision.slot = unit->assignedSlot;
@@ -1899,7 +1870,7 @@ BattleTickResult BattleMovementPlanner::tick()
             }
         }
 
-        std::pmr::vector<Pointf> directions(world_.frameMemoryResource);
+        directions.clear();
         directions.reserve(SteeringDirections + 1);
         if (meleeApproach)
         {

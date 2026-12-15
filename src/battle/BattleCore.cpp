@@ -1,5 +1,4 @@
 #include "BattleCore.h"
-#include "../Find.h"
 #include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectEventBridge.h"
@@ -39,21 +38,6 @@ void prepareMovementAgents(BattleRuntimeState& state)
         auto& agent = record.movement;
         agent.active = unit.feignedDeathFrames == 0
             && (unit.alive || needsCorpsePhysics(unit.alive, unit.motion.position, unit.motion.velocity));
-        if (!unit.alive)
-        {
-            state.movement.movementReservations.erase(unit.id);
-        }
-    }
-
-    for (auto it = state.movement.movementReservations.begin(); it != state.movement.movementReservations.end();)
-    {
-        const auto& unit = state.units.requireCore(it->first);
-        if (!unit.alive)
-        {
-            it = state.movement.movementReservations.erase(it);
-            continue;
-        }
-        ++it;
     }
 }
 
@@ -136,7 +120,9 @@ BattleMovementPlanInput makeFrameMovementPlanInput(
         {
             movementUnit.speed = runtimeUnit.stats.speed;
         }
-        movementUnit.taXue = CoreDetail::runtimeDashAttackEnabled(state, runtimeUnit.id);
+        movementUnit.taXue = postPhysics && postPhysics->stableDashAttack.has_value()
+            ? *postPhysics->stableDashAttack
+            : CoreDetail::runtimeDashAttackEnabled(state, runtimeUnit.id);
         const auto& agent = record.movement;
         const auto& physics = postPhysics ? postPhysics->state : agent.physics;
         movementUnit.targetId = agent.targetId;
@@ -205,9 +191,13 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
     auto collision = makeMovementPhysicsCollisionWorld(state, frameMemoryResource);
     physicsResults.reserve(state.units.size());
 
-    for (auto& record : state.units.all())
+    // The collision snapshot includes all records in store order, including inactive ones.
+    auto records = state.units.all();
+    for (std::size_t i = 0; i < records.size(); ++i)
     {
+        auto& record = records[i];
         auto& unit = record.core;
+        assert(collision.units[i].id == unit.id);
         assert(unit.id >= 0);
         auto& agent = record.movement;
         if (!agent.active)
@@ -246,10 +236,16 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
         physicsInput.currentPosition = unit.motion.position;
         physicsInput.actionDashActive = actionDashActive;
         physicsInput.unitAlive = unit.alive;
-        physicsInput.ignoreUnitCollision = !unit.alive
-            || (result.state.knockbackFrames > 0
-                ? result.state.knockbackIgnoresUnitCollision
-                : battleMovementTaXueUnstable(CoreDetail::runtimeDashAttackEnabled(state, unit.id), result.state));
+        physicsInput.ignoreUnitCollision = !unit.alive || result.state.knockbackIgnoresUnitCollision;
+        if (unit.alive && result.state.knockbackFrames == 0)
+        {
+            // The planner reads the same pre-commit snapshot. Repeat random selectors in their
+            // original order, but avoid rebuilding an identical deterministic cast query.
+            const auto before = state.random.rawDrawCount();
+            const bool dash = CoreDetail::runtimeDashAttackEnabled(state, unit.id);
+            if (before == state.random.rawDrawCount()) result.stableDashAttack = dash;
+            physicsInput.ignoreUnitCollision = battleMovementTaXueUnstable(dash, result.state);
+        }
 
         const bool cancelForcedMoveWhenBlocked = result.state.knockbackFrames > 0
             && result.state.knockbackCancelsWhenBlocked;
@@ -263,10 +259,7 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
             result.state.position = result.state.knockbackOrigin;
         }
 
-        if (auto* collisionUnit = tryFindById(collision.units, result.unitId))
-        {
-            collisionUnit->position = result.state.position;
-        }
+        collision.units[i].position = result.state.position;
         physicsResults.push_back(std::move(result));
     }
     return physicsResults;

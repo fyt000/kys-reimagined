@@ -1582,6 +1582,35 @@ TEST_CASE("BattleRuntimeSession_RunFrame_StacksRegularAndProcKnockbackVelocity",
     CHECK(session.runtime().units.require(1).frozenFrames() == 1);
 }
 
+TEST_CASE("Movement preserves each random cast selector while sharing deterministic dash policies", "[battle][runtime_session][movement]")
+{
+    auto runtime = ownedRuntimeState();
+    for (auto& record : runtime.units.all())
+    {
+        record.core.stats.speed = 0;
+        record.core.animation.cooldown = 60;
+    }
+    BattleActionPlanSeed plan;
+    plan.normalSkill.id = 101;
+    runtime.units.require(0).setActionPlan(std::move(plan));
+    ModifyCastAction dash;
+    dash.mobility = CastMobilityPolicy::DashAttack;
+    EffectRule rule;
+    rule.id = EffectRuleId{1};
+    rule.event = EffectEvent::CastPlanned;
+    rule.selector.kind = EffectSelectorKind::AllLivingUnits;
+    rule.selector.count = 1;
+    const bool random = GENERATE(false, true);
+    if (random) rule.selector.tieBreak = EffectTieBreak::BattleRandom;
+    rule.actions = { { EffectActionValue{dash} } };
+    appendOwnerEffectRule(runtime, 0, 9002, std::move(rule));
+
+    const auto before = runtime.random.rawDrawCount();
+    runBattleFrame(runtime);
+    // With two candidates, profile refresh, physics and planning each break one tie.
+    CHECK(runtime.random.rawDrawCount() - before == (random ? 3 : 0));
+}
+
 TEST_CASE("BattleRuntimeSession_RunFrame_TaXueIgnoresKnockback", "[battle][runtime_session][ownership]")
 {
     auto runtime = ownedRuntimeState();

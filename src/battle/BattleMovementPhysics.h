@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
+#include <optional>
 #include <vector>
 
 namespace KysChess::Battle
@@ -73,6 +74,7 @@ struct BattleFrameMovementPhysicsUnitResult
     int frozenFrames{};
     bool physicsAdvanced = false;
     bool actionDashActive = false;
+    std::optional<bool> stableDashAttack;
     BattleMovementPhysicsState state;
 };
 
