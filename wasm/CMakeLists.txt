@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(kys-wasm)
 
-get_filename_component(KYS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+get_filename_component(KYS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." REALPATH)
 include("${KYS_ROOT}/cmake/KysSources.cmake")
 include("${KYS_ROOT}/cmake/KysDeterministicFloatingPoint.cmake")
 

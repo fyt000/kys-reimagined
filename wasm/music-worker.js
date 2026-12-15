@@ -19,6 +19,7 @@ self.onmessage = async ({data}) => {
         }
         const {bank, midi, rate} = data;
         const ptr = _malloc(bank.length + midi.length);
+        if (!ptr) throw new Error('Not enough memory for the music bank');
         HEAPU8.set(bank, ptr);
         HEAPU8.set(midi, ptr + bank.length);
         const size = _prepare(ptr, bank.length, ptr + bank.length, midi.length, rate);

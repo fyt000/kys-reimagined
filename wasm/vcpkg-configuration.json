@@ -1,7 +1,4 @@
 {
-  "overlay-ports": [
-    "ports"
-  ],
   "registries": [
     {
       "kind": "git",
