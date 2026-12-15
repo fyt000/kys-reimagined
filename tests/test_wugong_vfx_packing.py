@@ -3,6 +3,7 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from PIL import Image
@@ -60,6 +61,13 @@ class WugongPackingTests(unittest.TestCase):
             with ZipFile(path) as archive:
                 self.assertEqual(archive.read('sprites@2x').split(), [b'2', b'3'])
             self.assertEqual(read_packaged_clips(path)[1]['flight'], clips['flight'])
+
+
+class WugongSheetTests(unittest.TestCase):
+    def setUp(self):
+        # Keep Q80 and real WebP round trips. Skip the exhaustive compression
+        # search for multi-frame sheets. The small archive tests use production settings.
+        self.enterContext(patch('tools.art.pack_battle_vfx.WEBP_METHOD', 4))
 
     def test_painted_clips_keep_unrelated_frames_and_anchors(self):
         with TemporaryDirectory() as temp:
@@ -288,6 +296,32 @@ class WugongPackingTests(unittest.TestCase):
             self.assertEqual(clips_before['wave'], clips_after['wave'])
             self.assertNotEqual(clips_before['impact'], clips_after['impact'])
 
+    def test_partial_phase_style_is_preserved(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+
+            # A vfx.json with only custom alpha on flight must preserve that alpha on --impact-only.
+            sheet = Image.new('RGBA', (128, 128))
+            sheet.paste((50, 200, 80, 255), (8, 8, 120, 120))
+            sheet.save(directory / 'eft461.png')
+            martial(directory, directory, 461, set())
+            pkg_path = directory / '461.zip'
+            with ZipFile(pkg_path, 'r') as zf:
+                meta = json.loads(zf.read('vfx.json').decode('utf-8'))
+                raw_entries = {name: zf.read(name) for name in zf.namelist()}
+            del meta['phases']['flight']['scale']
+            meta['phases']['flight']['alpha'] = 0.42
+            raw_entries['vfx.json'] = json.dumps(meta).encode('utf-8')
+            with ZipFile(pkg_path, 'w') as zf:
+                for name, data in raw_entries.items():
+                    zf.writestr(name, data)
+
+            martial(directory, directory, 461, set(), impact_only=True)
+            meta_after, _ = read_packaged_clips(pkg_path)
+            self.assertAlmostEqual(meta_after['phases']['flight']['alpha'], 0.42)
+
+
+class CommonClipTests(unittest.TestCase):
     def test_common_package_bundles_all_named_non_wugong_clips(self):
         with TemporaryDirectory() as temp:
             directory = Path(temp)
@@ -383,32 +417,9 @@ class WugongPackingTests(unittest.TestCase):
             self.assertEqual(clips['death_blast'], ([blob, blob], [(-8, 36), (4, 33)]))
             self.assertEqual(clips['death_blast'], read_clip_source(source / 'common/death_blast.zip'))
 
-    def test_partial_phase_style_is_preserved(self):
+    def test_independent_ids_ignore_commented_references(self):
         with TemporaryDirectory() as temp:
-            directory = Path(temp)
-
-            # A vfx.json with only custom alpha on flight must preserve that alpha on --impact-only.
-            sheet = Image.new('RGBA', (128, 128))
-            sheet.paste((50, 200, 80, 255), (8, 8, 120, 120))
-            sheet.save(directory / 'eft461.png')
-            martial(directory, directory, 461, set())
-            pkg_path = directory / '461.zip'
-            with ZipFile(pkg_path, 'r') as zf:
-                meta = json.loads(zf.read('vfx.json').decode('utf-8'))
-                raw_entries = {name: zf.read(name) for name in zf.namelist()}
-            del meta['phases']['flight']['scale']
-            meta['phases']['flight']['alpha'] = 0.42
-            raw_entries['vfx.json'] = json.dumps(meta).encode('utf-8')
-            with ZipFile(pkg_path, 'w') as zf:
-                for name, data in raw_entries.items():
-                    zf.writestr(name, data)
-
-            martial(directory, directory, 461, set(), impact_only=True)
-            meta_after, _ = read_packaged_clips(pkg_path)
-            self.assertAlmostEqual(meta_after['phases']['flight']['alpha'], 0.42)
-
-            cfg = directory / 'config'
-            cfg.mkdir()
+            cfg = Path(temp)
             (cfg / 'chess_combos.yaml').write_text('"特效編號": "317" # comment\n# 特效編號: 999\n', encoding='utf-8')
             (cfg / 'chess_magic_effects.yaml').write_text('絕招: []\n', encoding='utf-8')
             self.assertEqual(configured_independent_vfx_ids(cfg), {317})

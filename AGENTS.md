@@ -10,8 +10,9 @@
 ## Building & Testing
 
 - Use PowerShell 7 (`pwsh`) for all shell work, including delegated tasks and worktree bootstrap. Run scripts directly in pwsh or use `pwsh -File <script.ps1>`. Never invoke `powershell.exe` (Windows PowerShell 5.1).
-- After non-trivial changes, build and run all unit tests. For a documentation-only edit, check links and examples. During review alone, assume existing builds and tests passed unless asked to investigate failures.
-- Finish `.\.github\build-command.ps1` before running `.\x64\Debug\kys_tests.exe` and `python -m unittest discover -s tests -p 'test_*.py'`. See [Python setup](tools/README.md#setup) for missing dependencies. Use `-Target kys_chess_cli` for a CLI-only build.
+- Match verification to the change using the [test selection guide](tools/README.md#choosing-tests). Check links and examples for docs or skill edits. During review alone, assume existing builds and tests passed unless asked to investigate failures or timing.
+- For an isolated Python tool, run its fixture tests without a game build. For local C++ changes, build the affected targets and run the relevant Catch2 tags or cases. Include affected Python consumers for CLI, protocol or schema changes. For content or art alone, validate the changed data or assets and check the affected runtime behavior.
+- Run both full suites for broad changes to shared rules, formats, build or test infrastructure, or when impact is unclear. Finish `.\.github\build-command.ps1` before running `.\x64\Debug\kys_tests.exe` and `python -m unittest discover -s tests -p 'test_*.py'`. Report which checks ran.
 - Launch Debug `x64/Debug/kys.exe` with working directory `work/game-dev` and argument `.`. Launch Release `x64/Release/kys.exe` from `work` with argument `game-dev`.
 - Call `configureConsoleErrorReporting()` in Windows test programs to report crashes without dialogs.
 

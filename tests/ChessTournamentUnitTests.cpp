@@ -31,7 +31,8 @@ ChessTournamentSubmission submission(
         .tier = content.role(roleId)->Cost,
     });
     result.composition.formationSlots.assign(kChessFormationSlotCount, -1);
-    result.composition.formationSlots.front() = chessInstanceId;
+    // Start close to the center so the mirrored teams spend fewer frames walking.
+    result.composition.formationSlots[1] = chessInstanceId;
     return result;
 }
 
@@ -70,8 +71,8 @@ TEST_CASE("tournament scoring applies the player-one timeout and simultaneous-wi
         == ChessTournamentBattleOutcome::TeamOneVictory);
 }
 
-TEST_CASE("round robin shares every seed and mirrors both sides for every pair",
-    "[chess][tournament][round_robin]")
+TEST_CASE("round robin mirrors every pair and preserves battles and progress across worker counts",
+    "[chess][tournament][round_robin][parallel]")
 {
     const auto content = Test::syntheticContent(Difficulty::Hard);
     REQUIRE(content);
@@ -128,17 +129,37 @@ TEST_CASE("round robin shares every seed and mirrors both sides for every pair",
         }
     }
 
-    const auto repeated = ChessTournamentRunner::run(
-        content,
-        std::move(submissions),
-        options,
-        error);
-    REQUIRE(repeated);
-    CHECK(repeated->roundRobin.battles == roundRobin.battles);
     const auto json = serializeChessTournamentResultJson(*result);
     CHECK(json.find('\n') != std::string::npos);
     CHECK(json.find("\"entrant_order\": \"utf8_filename_ascending\"") != std::string::npos);
     CHECK(json.find("\"side_assignment\": \"leg_0_first_entrant_is_team_zero; leg_1_swaps_sides\"") != std::string::npos);
+
+    // Use the same three pairings and two seeds as the serial reference.
+    for (const int workers : { 2, 4, 100 })
+    {
+        options.workerCount = workers;
+        std::size_t completed{};
+        bool progressValid = true;
+        std::set<std::size_t> seen;
+        const auto parallel = ChessTournamentRunner::run(
+            content, submissions, options, error,
+            [&](std::size_t count, const ChessTournamentBattleRecord& battle)
+            {
+                const auto index = battle.pairingIndex * options.battleSeedCount * 2
+                    + battle.seedSequenceIndex * 2 + battle.leg;
+                progressValid = progressValid && count == ++completed
+                    && seen.insert(index).second
+                    && battle == roundRobin.battles.at(index);
+            });
+        INFO(error);
+        REQUIRE(parallel);
+        CHECK(progressValid);
+        CHECK(completed == roundRobin.battles.size());
+        CHECK(parallel->roundRobin == roundRobin);
+        CHECK(parallel->standings == result->standings);
+        CHECK(parallel->championEntrantIndices == result->championEntrantIndices);
+        CHECK(serializeChessTournamentResultJson(*parallel) == json);
+    }
 }
 
 TEST_CASE("tied leaders are co-champions without additional battles",
@@ -173,51 +194,6 @@ TEST_CASE("tied leaders are co-champions without additional battles",
     CHECK(result->championEntrantIndices == std::vector{0, 1});
 }
 
-TEST_CASE("parallel tournament preserves every battle and serializes completed progress",
-    "[chess][tournament][parallel]")
-{
-    const auto content = Test::syntheticContent(Difficulty::Hard);
-    std::vector<ChessTournamentSubmission> submissions;
-    for (const auto& [roleId, role] : content->roles())
-    {
-        submissions.push_back(submission(*content, role.Name, roleId, 1000 + roleId));
-        if (submissions.size() == 4) break;
-    }
-    REQUIRE(submissions.size() >= 3);
-    ChessTournamentOptions options;
-    options.seed = 987654321;
-    options.battleSeedCount = 3;
-    std::string error;
-    const auto serial = ChessTournamentRunner::run(content, submissions, options, error);
-    REQUIRE(serial);
-    for (const int workers : { 2, 4, 100 })
-    {
-        options.workerCount = workers;
-        std::size_t completed{};
-        bool progressValid = true;
-        std::set<std::size_t> seen;
-        const auto parallel = ChessTournamentRunner::run(
-            content, submissions, options, error,
-            [&](std::size_t count, const ChessTournamentBattleRecord& battle)
-            {
-                const auto index = battle.pairingIndex * options.battleSeedCount * 2
-                    + battle.seedSequenceIndex * 2 + battle.leg;
-                progressValid = progressValid && count == ++completed
-                    && seen.insert(index).second
-                    && battle == serial->roundRobin.battles[index];
-            });
-        INFO(error);
-        REQUIRE(parallel);
-        CHECK(progressValid);
-        CHECK(completed == serial->roundRobin.battles.size());
-        CHECK(parallel->roundRobin == serial->roundRobin);
-        CHECK(parallel->standings == serial->standings);
-        CHECK(parallel->championEntrantIndices == serial->championEntrantIndices);
-        CHECK(serializeChessTournamentResultJson(*parallel)
-            == serializeChessTournamentResultJson(*serial));
-    }
-}
-
 TEST_CASE("parallel tournament propagates preparation failures and callback exceptions",
     "[chess][tournament][parallel]")
 {
@@ -229,6 +205,7 @@ TEST_CASE("parallel tournament propagates preparation failures and callback exce
         submission(*content, "丙", roleId, 3001),
     };
     ChessTournamentOptions options;
+    options.battleSeedCount = 1;
     options.workerCount = 4;
     std::string error;
     SECTION("invalid worker count")

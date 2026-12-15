@@ -23,6 +23,7 @@ from tools.content.chess_yaml_data import load_magics
 ROOT = Path(__file__).resolve().parents[2]
 PHASES = ('cast', 'flight', 'impact', 'dissipate')
 QUALITY = 80
+WEBP_METHOD = 6
 FAN, CHAIN, RING = 1, 2, 3  # magic.攻擊形態
 
 DEFAULT_PHASE_STYLE = {
@@ -382,7 +383,7 @@ def cell(image, column, row, columns=4, rows=4, inset=0):
 
 def encode(image):
     output = BytesIO()
-    image.save(output, 'WEBP', lossless=False, quality=QUALITY, method=6, exact=True)
+    image.save(output, 'WEBP', lossless=False, quality=QUALITY, method=WEBP_METHOD, exact=True)
     return output.getvalue()
 
 

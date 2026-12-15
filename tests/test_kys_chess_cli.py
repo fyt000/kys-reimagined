@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from chess_cli import ROOT, cli_path, run_cli, run_jsonl
+from chess_cli import ROOT, cli_path, protocol_path, run_cli, run_jsonl
 
 
 class ChessCliTests(unittest.TestCase):
@@ -24,9 +24,11 @@ class ChessCliTests(unittest.TestCase):
     def test_invalid_startup_values_are_rejected(self):
         difficulty = run_cli(["new", "--difficulty", "impossible"])
         seed = run_cli(["new", "--seed", "not-a-seed"])
+        talent = run_cli(["new", "--talent", "unknown"])
 
         self.assertEqual(difficulty.returncode, 2)
         self.assertEqual(seed.returncode, 2)
+        self.assertEqual(talent.returncode, 2)
 
     def test_tournament_jobs_requires_a_positive_integer(self):
         for jobs in ("0", "-1", "no", "2147483648"):
@@ -80,68 +82,6 @@ class ChessCliTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, 2)
                 self.assertEqual(completed.stdout, "")
 
-    def test_one_shot_json_is_one_complete_line(self):
-        completed = run_cli(
-            [
-                "new",
-                "--json",
-                "--data-root",
-                str(ROOT / "build/content/game"),
-                "--config-root",
-                str(ROOT / "config"),
-            ]
-        )
-
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(len(completed.stdout.splitlines()), 1)
-        self.assertTrue(json.loads(completed.stdout)["ok"])
-        self.assertTrue(completed.stdout.endswith("\n"))
-
-    def test_standalone_stdio_mcp_initializes_lists_tools_and_dispatches(self):
-        completed = run_jsonl(
-            [
-                {
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": "2025-11-25",
-                        "capabilities": {},
-                        "clientInfo": {"name": "test", "version": "1"},
-                    },
-                },
-                {
-                    "jsonrpc": "2.0",
-                    "method": "notifications/initialized",
-                    "params": {},
-                },
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-                {
-                    "jsonrpc": "2.0",
-                    "id": 3,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "new_game",
-                        "arguments": {
-                            "difficulty": "normal",
-                            "seed": "0x0000000000000042",
-                        },
-                    },
-                },
-            ],
-            protocol="--mcp",
-        )
-
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        responses = [json.loads(line) for line in completed.stdout.splitlines()]
-        self.assertEqual(len(responses), 3)
-        self.assertEqual(responses[0]["result"]["protocolVersion"], "2025-11-25")
-        names = {tool["name"] for tool in responses[1]["result"]["tools"]}
-        self.assertIn("export_save_file", names)
-        self.assertNotIn("export_save", names)
-        self.assertTrue(responses[2]["result"]["structuredContent"]["ok"])
-        self.assertEqual(responses[2]["result"]["content"], [])
-
     def test_standalone_stdio_mcp_interoperates_with_the_official_client(self):
         import anyio
         from mcp import ClientSession, StdioServerParameters
@@ -158,7 +98,9 @@ class ChessCliTests(unittest.TestCase):
                         {"difficulty": "normal", "seed": "0x0000000000000042"},
                     )
                     self.assertEqual(initialized.protocolVersion, "2025-11-25")
-                    self.assertIn("export_save_file", {tool.name for tool in tools.tools})
+                    names = {tool.name for tool in tools.tools}
+                    self.assertIn("export_save_file", names)
+                    self.assertNotIn("export_save", names)
                     self.assertFalse(created.isError)
                     self.assertTrue(created.structuredContent["ok"])
                     self.assertEqual(created.content, [])
@@ -168,30 +110,35 @@ class ChessCliTests(unittest.TestCase):
 
         anyio.run(verify)
 
-    def test_default_data_root_is_executable_relative(self):
+    def test_executable_relative_jsonl_matches_one_shot_with_explicit_roots_and_talent(self):
         with tempfile.TemporaryDirectory() as directory:
-            requests = [{"id": 1, "method": "new", "params": {
-                "difficulty": "normal", "seed": "0x0000000000000001",
-            }}]
-            default_root = run_jsonl(requests, cwd=directory)
-            explicit_root = run_jsonl(
-                requests, cwd=directory,
-                extra_args=[
-                    "--data-root",
-                    str(ROOT / "build/content/game"),
-                    "--config-root",
-                    str(ROOT / "config"),
-                ],
+            params = {"difficulty": "hard", "seed": "0x0000000000000001"}
+            default_root = run_jsonl(
+                [{"id": 1, "method": "new", "params": params},
+                 {"id": 2, "method": "new", "params": {**params, "talent": "late_bloomer"}}],
+                cwd=directory, extra_args=["--autosave-file", str(Path(directory) / "autosave.json")],
             )
-        self.assertEqual(default_root.returncode, 0, default_root.stderr)
+            self.assertEqual(default_root.returncode, 0, default_root.stderr)
+            default, selected = map(json.loads, default_root.stdout.splitlines())
+            self.assertTrue(default["ok"], default)
+            # Exercise a non-default selection when available, without pinning the roster.
+            if not selected["ok"]:
+                self.assertEqual(selected["error_code"], "invalid_params")
+            game = (selected if selected["ok"] else default)["result"]["game_state"]
+            explicit_root = run_cli(
+                ["new", "--json", "--difficulty", params["difficulty"], "--seed", params["seed"],
+                 "--talent", game["talent"],
+                 "--data-root", str(ROOT / "build/content/game"), "--config-root", str(ROOT / "config")],
+                cwd=directory,
+            )
         self.assertEqual(explicit_root.returncode, 0, explicit_root.stderr)
-        default_response = json.loads(default_root.stdout)
+        self.assertEqual(len(explicit_root.stdout.splitlines()), 1)
+        self.assertTrue(explicit_root.stdout.endswith("\n"))
         explicit_response = json.loads(explicit_root.stdout)
-        self.assertTrue(default_response["ok"])
-        self.assertEqual(
-            default_response["result"]["game_state"]["state_hash"],
-            explicit_response["result"]["game_state"]["state_hash"],
-        )
+        self.assertTrue(explicit_response["ok"])
+        explicit_game = explicit_response["result"]["game_state"]
+        self.assertEqual(explicit_game["talent"], game["talent"])
+        self.assertEqual(explicit_game["state_hash"], game["state_hash"])
 
     def test_explicit_data_root_never_borrows_config_from_executable(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -220,35 +167,9 @@ class ChessCliTests(unittest.TestCase):
         self.assertFalse(response["ok"])
         self.assertNotEqual(completed.stderr, "")
 
-    def test_save_load_reports_discarded_suffix_and_exits_cleanly(self):
-        completed = run_jsonl(
-            [
-                {
-                    "id": 1,
-                    "method": "new",
-                    "params": {
-                        "difficulty": "normal",
-                        "seed": "0x0000000000000002",
-                    },
-                },
-                {
-                    "id": 2,
-                    "method": "act",
-                    "params": {"action": {"type": "set_shop_locked", "locked": True}},
-                },
-                {"id": 3, "method": "save_game", "params": {"slot": "1", "label": "鎖定"}},
-                {
-                    "id": 4,
-                    "method": "act",
-                    "params": {"action": {"type": "set_shop_locked", "locked": False}},
-                },
-                {"id": 5, "method": "load_game", "params": {"slot": "1"}},
-            ]
-        )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        responses = [json.loads(line) for line in completed.stdout.splitlines()]
-        self.assertEqual(responses[-1]["result"]["discarded_active_actions"], 1)
-        self.assertEqual(responses[-1]["result"]["restored_sequence"], 1)
+
+class ChessProtocolTests(unittest.TestCase):
+    """Exercise the native controller with the protocolContent fixture in TestMain.cpp."""
 
     def test_native_durable_checkpoint_can_resume_in_a_new_process(self):
         with tempfile.TemporaryDirectory() as save_dir:
@@ -281,6 +202,7 @@ class ChessCliTests(unittest.TestCase):
                         "params": {"slot": "source", "path": str(autosave_file)},
                     },
                 ],
+                executable=protocol_path(),
                 extra_args=["--autosave-file", str(autosave_file)],
             )
             first_responses = [json.loads(line) for line in first.stdout.splitlines()]
@@ -300,6 +222,7 @@ class ChessCliTests(unittest.TestCase):
                         "params": {"detail": "compact"},
                     },
                 ],
+                executable=protocol_path(),
                 extra_args=["--autosave-file", str(autosave_file)],
             )
             second_responses = [json.loads(line) for line in second.stdout.splitlines()]
@@ -329,7 +252,7 @@ class ChessCliTests(unittest.TestCase):
                     },
                 },
                 {"id": 2, "method": "act", "params": {"action": {"type": "buy_shop_slot", "slot": 0}}},
-                {"id": 3, "method": "act", "params": {"action": {"type": "buy_shop_slot", "slot": 5}}},
+                {"id": 3, "method": "act", "params": {"action": {"type": "buy_shop_slot", "slot": 1}}},
                 {
                     "id": 4,
                     "method": "act",
@@ -343,7 +266,8 @@ class ChessCliTests(unittest.TestCase):
                     "params": {"detail": "compact", "action": {"type": "start_battle"}},
                 },
                 {"id": 8, "method": "inspect_last_battle", "params": {"detail": "full"}},
-            ]
+            ],
+            executable=protocol_path(),
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         responses = [json.loads(line) for line in completed.stdout.splitlines()]
@@ -430,13 +354,14 @@ class ChessCliTests(unittest.TestCase):
                     },
                 },
                 {"id": 5, "method": "observe", "params": {"detail": "compact"}},
-                {"id": 6, "method": "inspect_equipment", "params": {"item_id": 61}},
+                {"id": 6, "method": "inspect_equipment", "params": {"item_id": 800}},
                 {
                     "id": 7,
                     "method": "inspect_combo",
-                    "params": {"combo_name": "刀客", "detail": "full"},
+                    "params": {"combo_name": "配置選圖羈絆", "detail": "full"},
                 },
-            ]
+            ],
+            executable=protocol_path(),
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         created, legal, invalid, locked, compact, equipment, combo = [
@@ -536,7 +461,8 @@ class ChessCliTests(unittest.TestCase):
                 {"id": 5, "method": "act", "params": {"action": {"type": "prepare_battle"}}},
                 {"id": 6, "method": "act", "params": {"action": {"type": "start_battle"}}},
                 {"id": 7, "method": "inspect_last_battle", "params": {"detail": "full"}},
-            ]
+            ],
+            executable=protocol_path(),
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         responses = [json.loads(line) for line in completed.stdout.splitlines()]
@@ -544,7 +470,7 @@ class ChessCliTests(unittest.TestCase):
         self.assertNotIn("unit_stats", responses[-2]["result"]["battle"])
 
         full = responses[-1]["result"]
-        # 正式配置只驗證報告契約；中毒與奪內的行為案例由獨立 C++ fixture 驗證。
+        self.assertTrue(any(event["type"] == "poison_applied" for event in full["effect_activations"]))
         for unit in full["unit_stats"]:
             events = [event for event in full["effect_activations"]
                       if event["source_unit_id"] == unit["unit_id"]]

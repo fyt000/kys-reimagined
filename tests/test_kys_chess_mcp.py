@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from chess_cli import ROOT, cli_path
+from chess_cli import ROOT, protocol_path
 
 PACKAGE_ROOT = ROOT / "tools" / "kys_chess_mcp"
 sys.path.insert(0, str(PACKAGE_ROOT))
@@ -36,7 +36,7 @@ def write_deployment_manifest(
 class DirectJsonl:
     def __init__(self, autosave_file: Path):
         self.process = subprocess.Popen(
-            [str(cli_path()), "--jsonl", "--autosave-file", str(autosave_file)],
+            [str(protocol_path()), "--jsonl", "--autosave-file", str(autosave_file)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -64,7 +64,7 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             direct = DirectJsonl(root / "direct-autosave.json")
-            adapter = CliSession(cli_path(), save_dir=root / "adapter")
+            adapter = CliSession(protocol_path(), save_dir=root / "adapter")
             try:
                 def request_pair(method, params=None):
                     adapter_response = adapter.request(method, params)
@@ -111,7 +111,9 @@ class McpAdapterTests(unittest.TestCase):
                     "act",
                     {"action": {"type": "set_shop_locked", "locked": False}},
                 )
-                request_pair("load_game", {"slot": "1"})
+                loaded = request_pair("load_game", {"slot": "1"})
+                self.assertEqual(loaded["result"]["discarded_active_actions"], 1)
+                self.assertEqual(loaded["result"]["restored_sequence"], 2)
                 request_pair("export_replay")
             finally:
                 adapter.close()
@@ -120,7 +122,7 @@ class McpAdapterTests(unittest.TestCase):
 
     def test_mcp_tool_surface_matches_the_protocol_contract(self):
         with tempfile.TemporaryDirectory() as save_dir, CliSession(
-            cli_path(),
+            protocol_path(),
             save_dir=save_dir,
         ) as adapter:
             definitions = {tool["name"]: tool for tool in adapter.tool_catalog()}
@@ -222,11 +224,11 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "current.json"
-            write_deployment_manifest(manifest, "test", cli_path())
+            write_deployment_manifest(manifest, "test", protocol_path())
             anyio.run(verify, manifest, root / "saves")
 
     def test_adapter_surfaces_diagnostics_and_recovers_after_cli_exit(self):
-        with tempfile.TemporaryDirectory() as save_dir, CliSession(cli_path(), save_dir=save_dir) as adapter:
+        with tempfile.TemporaryDirectory() as save_dir, CliSession(protocol_path(), save_dir=save_dir) as adapter:
             self.assertTrue(adapter.request(
                 "new",
                 {"difficulty": "normal", "seed": "0x0000000000000044"},
@@ -249,7 +251,7 @@ class McpAdapterTests(unittest.TestCase):
             root = Path(directory)
             manifest = root / "current.json"
             save_dir = root / "saves"
-            write_deployment_manifest(manifest, "version-1", cli_path())
+            write_deployment_manifest(manifest, "version-1", protocol_path())
             with CliSession(
                 deployment_manifest=manifest,
                 save_dir=save_dir,
@@ -265,7 +267,7 @@ class McpAdapterTests(unittest.TestCase):
                 expected = adapter.request("observe", {"detail": "compact"})["result"]["game_state"]
                 previous_pid = adapter._process.pid
 
-                write_deployment_manifest(manifest, "version-2", cli_path())
+                write_deployment_manifest(manifest, "version-2", protocol_path())
                 restored = adapter.request("observe", {"detail": "compact"})
 
                 self.assertTrue(restored["ok"])
@@ -281,11 +283,11 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "current.json"
-            write_deployment_manifest(manifest, "same-package", cli_path(), "activation-1")
+            write_deployment_manifest(manifest, "same-package", protocol_path(), "activation-1")
             with CliSession(deployment_manifest=manifest, save_dir=root / "saves") as adapter:
                 previous_pid = adapter._process.pid
 
-                write_deployment_manifest(manifest, "same-package", cli_path(), "activation-2")
+                write_deployment_manifest(manifest, "same-package", protocol_path(), "activation-2")
                 reloaded = adapter.request("list_saves")
 
                 self.assertTrue(reloaded["ok"])
@@ -298,10 +300,10 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "current.json"
-            write_deployment_manifest(manifest, "old-rules", cli_path())
+            write_deployment_manifest(manifest, "old-rules", protocol_path())
             with CliSession(deployment_manifest=manifest, save_dir=root / "saves") as adapter:
                 self.assertTrue(adapter.request("new", {"seed": "0x0000000000000049"})["ok"])
-                write_deployment_manifest(manifest, "new-rules", cli_path())
+                write_deployment_manifest(manifest, "new-rules", protocol_path())
                 restore = adapter._restore_reload_checkpoint
 
                 def restore_compatible_checkpoint():
@@ -326,7 +328,7 @@ class McpAdapterTests(unittest.TestCase):
             root = Path(directory)
             manifest = root / "current.json"
             save_dir = root / "saves"
-            write_deployment_manifest(manifest, "working", cli_path())
+            write_deployment_manifest(manifest, "working", protocol_path())
             with CliSession(deployment_manifest=manifest, save_dir=save_dir) as adapter:
                 self.assertTrue(adapter.request(
                     "new",
@@ -353,7 +355,7 @@ class McpAdapterTests(unittest.TestCase):
 
     def test_management_actions_and_named_saves_are_process_local(self):
         with tempfile.TemporaryDirectory() as save_dir:
-            with CliSession(cli_path(), save_dir=save_dir) as first:
+            with CliSession(protocol_path(), save_dir=save_dir) as first:
                 self.assertTrue(first.request(
                     "new",
                     {"difficulty": "normal", "seed": "0x0000000000000047"},
@@ -380,7 +382,7 @@ class McpAdapterTests(unittest.TestCase):
                 listed = first.request("list_saves")
                 self.assertIn("暫存", [slot["slot"] for slot in listed["result"]])
 
-            with CliSession(cli_path(), save_dir=save_dir) as second:
+            with CliSession(protocol_path(), save_dir=save_dir) as second:
                 discovered = second.request("list_saves")
                 self.assertTrue(discovered["ok"])
                 self.assertEqual(discovered["result"], [])

@@ -8,12 +8,36 @@ Use PowerShell 7 (`pwsh`) and Python 3.11+. If the dependencies are already inst
 
 ```powershell
 uv run --frozen python -m tools check-equipment
-uv run --frozen --extra test python -m unittest discover -s tests -p 'test_*.py'
+uv run --frozen --extra test python -m unittest discover -s tests -p 'test_tools.py' -k ToolTests
 ```
 
 For pip, run `python -m pip install -r requirements-test.txt` once in a local virtual environment. GUI viewers require Tk.
 
-Before full discovery, run `.\bootstrap.ps1 -Profile full` and let `.\.github\build-command.ps1` finish. This generates the effect schemas and Debug CLI. Python runs the CLI and its DLLs from a private copy under `tmp/`. Narrow the pattern to a single file such as `test_tools.py` for independent tool checks.
+## Choosing tests
+
+Run from the checkout root. For isolated changes, choose the affected checks below. Combine rows when a change crosses a boundary. For docs or skills alone, check links and examples.
+
+| Change | Local verification |
+| --- | --- |
+| One Python tool | Run `python -m unittest discover -s tests -p 'test_promo_page.py'`, substituting the relevant file, e.g. `test_wugong_vfx_packing.py` or `test_biome_kit_packs.py`. These use fixtures and need no game build. Audio tests build their own [host extension](soundfont/CMakeLists.txt) on first use. |
+| Developer command dispatch or content checks | Use the setup example above. The `-k ToolTests` filter skips PowerShell staging. Include `test_export_chess_pool_csv.py` for pool export changes. |
+| Bootstrap or map staging | Run `test_tools.py` with `-k BootstrapTests` and `test_battle_map_catalog.py` with no filter. These use temporary directories and PowerShell 7. |
+| Local C++ behavior | Build affected targets. For tests alone use `.\.github\build-command.ps1 -Target kys_tests`, then e.g. `.\x64\Debug\kys_tests.exe '[tournament]'`. Use `--list-tags` to find other groups. Include the game build and a visual check for UI changes. |
+| Python MCP adapter or JSONL controller | With a current `kys_tests`, run `python -m unittest discover -s tests -p 'test_kys_chess_*.py' -k ChessProtocolTests -k McpAdapterTests`. The test executable hosts the native controller with synthetic data. |
+| CLI startup, protocol or schemas | Build the affected native targets first. Run `test_kys_chess_*.py` without filters for the CLI and adapter, `test_chess_talents.py` for talents, or `test_chess_effect_schemas.py` for generated schemas. Use `-Target kys_chess_cli` for a CLI-only build. |
+| Game data or art only | Validate YAML with a current `.\x64\Debug\kys_chess_cli.exe validate-content` and the relevant content checks. Refresh changed assets and inspect them in the affected screen or scene. |
+
+The CLI startup tests use staged content to check executable-relative paths and native MCP startup. Protocol, adapter and talent identity tests use synthetic content from [TestMain.cpp](../tests/TestMain.cpp). Python copies each required executable and its DLLs under `tmp/`. Set `KYS_CHESS_CLI` to use a different build with `kys_tests` alongside the CLI. MCP tests use private saves and manifests.
+
+For broad changes to shared rules, formats, build or test infrastructure, or when impact is unclear, run both suites. Start with a [full bootstrap](../assets/README.md#fresh-checkout-or-worktree) if the checkout is unstaged. Let the build finish before running tests.
+
+```powershell
+.\.github\build-command.ps1
+.\x64\Debug\kys_tests.exe
+python -m unittest discover -s tests -p 'test_*.py'
+```
+
+To find slow cases, add `--min-duration 0.1` to the Catch2 command or `--durations 10` to Python discovery on Python 3.12+. Compare warm runs separately from the first audio build.
 
 ## Common tasks
 

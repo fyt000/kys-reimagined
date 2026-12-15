@@ -457,10 +457,17 @@ TEST_CASE("BattleRuntimeScenario_EffectExecutionIsDeterministicForTheSameSeed", 
     {
         CAPTURE(definition.magicId);
         auto input = singleUltimateInput(definition, 3, 1, { 220, 100, 0 });
-        input.rules.maximumFrames = 600;
+        // Compare the opening ultimate and its aftermath, including random draws.
+        constexpr int frames = 120;
+        input.rules.maximumFrames = frames;
         const auto first = KysChess::HeadlessBattleRunner::run(input);
         const auto second = KysChess::HeadlessBattleRunner::run(std::move(input));
-        CHECK(first.summary.endFrame == 600);
+        CHECK(first.summary.endFrame == frames);
+        CHECK(std::ranges::any_of(first.digestEvents, [&](const auto& event)
+        {
+            return event.type == BattleGameplayEventType::CastStarted
+                && event.sourceUnitId == 0 && event.skillId == definition.magicId;
+        }));
         CHECK(second.summary.endFrame == first.summary.endFrame);
         CHECK(first.digest == second.digest);
         CHECK(first.finalRuntime.random.rawDrawCount() > 0);

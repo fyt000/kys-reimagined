@@ -8,11 +8,11 @@
 #include "ChessPvp.h"
 
 #include <yaml-cpp/yaml.h>
-#include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,7 +99,7 @@ inline std::shared_ptr<const ChessGameContent> managementContent(
         std::move(gameVersion));
 }
 
-inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
+inline ChessGameContentData configuredMapChoiceData(
     std::vector<EffectRule> equipmentRules = {})
 {
     ChessGameContentData data;
@@ -154,7 +154,13 @@ inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
     });
 
     addCampaignTestMaps(data);
-    return std::make_shared<const ChessGameContent>(std::move(data));
+    return data;
+}
+
+inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
+    std::vector<EffectRule> equipmentRules = {})
+{
+    return std::make_shared<const ChessGameContent>(configuredMapChoiceData(std::move(equipmentRules)));
 }
 
 inline std::shared_ptr<const ChessGameContent> singlePieceChallengeContent(int totalFights = 28)
@@ -207,14 +213,17 @@ inline void appendEffectDefinition(
     std::vector<GameplayEffect> effects;
     std::uint64_t id{};
     ChessDiagnosticCollector diagnostics;
-    REQUIRE(parseGameplayEffects(
+    const bool parsed = parseGameplayEffects(
         YAML::Load(std::string(effectsYaml)),
         effects,
         definition.rules,
         id,
         "合成內容效果",
-        diagnostics.sink()));
-    REQUIRE_FALSE(diagnostics.hasErrors());
+        diagnostics.sink());
+    if (!parsed || diagnostics.hasErrors())
+    {
+        throw std::runtime_error(std::format("Invalid test effects for magic {}", magicId));
+    }
     definition.effects = std::move(effects);
     data.magicEffects.push_back(std::move(definition));
 }

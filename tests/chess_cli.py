@@ -1,4 +1,4 @@
-"""Run native integration tests from one private snapshot per Python process."""
+"""Keep private snapshots of the real CLI and the synthetic JSONL test host."""
 
 import atexit
 from contextlib import contextmanager
@@ -38,9 +38,21 @@ def native_outputs():
         yield
 
 
-@cache
+def _cli_source():
+    return Path(os.environ.get("KYS_CHESS_CLI", ROOT / "x64/Debug/kys_chess_cli.exe"))
+
+
 def cli_path():
-    source = Path(os.environ.get("KYS_CHESS_CLI", ROOT / "x64/Debug/kys_chess_cli.exe"))
+    return _snapshot(_cli_source())
+
+
+def protocol_path():
+    source = _cli_source()
+    return _snapshot(source.with_name("kys_tests" + source.suffix))
+
+
+@cache
+def _snapshot(source):
     scratch = ROOT / "tmp"
     scratch.mkdir(exist_ok=True)
     # Keep the executable inside the checkout for automatic content discovery.
@@ -54,13 +66,13 @@ def cli_path():
     return target
 
 
-def run_cli(args, input_text="", cwd=None):
+def run_cli(args, input_text="", cwd=None, *, executable=None):
     return subprocess.run(
-        [str(cli_path()), *args], input=input_text, text=True, encoding="utf-8",
+        [str(executable or cli_path()), *args], input=input_text, text=True, encoding="utf-8",
         capture_output=True, cwd=cwd,
     )
 
 
-def run_jsonl(requests, cwd=None, extra_args=(), *, protocol="--jsonl"):
+def run_jsonl(requests, cwd=None, extra_args=(), *, protocol="--jsonl", executable=None):
     payload = "".join(json.dumps(request, ensure_ascii=False) + "\n" for request in requests)
-    return run_cli([protocol, *extra_args], payload, cwd)
+    return run_cli([protocol, *extra_args], payload, cwd, executable=executable)

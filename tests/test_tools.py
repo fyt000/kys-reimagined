@@ -18,7 +18,7 @@ from tools import cli
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class ToolTests(unittest.TestCase):
+class FileFixture(unittest.TestCase):
     def setUp(self):
         scratch = ROOT / "tmp"
         scratch.mkdir(exist_ok=True)
@@ -30,6 +30,8 @@ class ToolTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+
+class ToolTests(FileFixture):
     def test_all_commands_have_help_before_accessing_sources_or_launching_gui(self):
         names = [name for entries in cli.GROUPS.values() for name in entries]
         self.assertEqual(len(names), len(set(names)))
@@ -76,20 +78,25 @@ class ToolTests(unittest.TestCase):
         with (self.folder / "synergy_per_character_easy.csv").open(encoding="utf-8") as stream:
             self.assertEqual(list(csv.reader(stream))[1], ["4", "阿九", "1", "盟友"])
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
-    def test_bootstrap_retires_only_owned_assets_after_profile_change(self):
-        script = self.folder / "bootstrap.ps1"
-        shutil.copyfile(ROOT / "bootstrap.ps1", script)
+
+@unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+class BootstrapTests(FileFixture):
+    def setUp(self):
+        super().setUp()
+        self.script = self.folder / "bootstrap.ps1"
+        shutil.copyfile(ROOT / "bootstrap.ps1", self.script)
         self.write("assets/external-runtime-assets.json", json.dumps({
             "repository": "test/fixture", "releaseTag": "test", "packages": [],
         }))
         self.write("assets/cc/sample.txt", "cc")
+
+    def test_bootstrap_retires_only_owned_assets_after_profile_change(self):
         self.write("assets/resource/kit.zip", "art")
         self.write("config/chess_foo.yaml", "{}")
         self.write("config/other.yaml", "{}")
 
         def run(profile):
-            subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-Offline",
+            subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), "-Offline",
                             "-NoSyncGameDev", "-Profile", profile], check=True, capture_output=True)
 
         run("full")
@@ -104,33 +111,19 @@ class ToolTests(unittest.TestCase):
             self.assertEqual((stage / name).read_text(), "keep")
         self.assertTrue((stage / "cc/sample.txt").is_file())
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_bootstrap_stages_one_walk_density_under_the_runtime_name(self):
-        script = self.folder / "bootstrap.ps1"
-        shutil.copyfile(ROOT / "bootstrap.ps1", script)
-        self.write("assets/external-runtime-assets.json", json.dumps({
-            "repository": "test/fixture", "releaseTag": "test", "packages": [],
-        }))
-        self.write("assets/cc/sample.txt", "cc")
         self.write("assets/resource/chess-walk.zip", "2x")
         self.write("assets/resource/chess-walk@1x.zip", "1x")
         self.write("config/chess_submaps.yaml", "{}")
         for options, expected in [(["-WalkDensity", "1"], "1x"), ([], "2x")]:
-            subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-Offline", "-Profile", "full", *options],
+            subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), "-Offline", "-Profile", "full", *options],
                            check=True, capture_output=True)
             for root in ("build/content/game", "work/game-dev"):
                 resources = self.folder / root / "resource"
                 self.assertEqual((resources / "chess-walk.zip").read_text(), expected)
                 self.assertFalse((resources / "chess-walk@1x.zip").exists())
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_desktop_build_refreshes_both_asset_copies_only_when_stale(self):
-        script = self.folder / "bootstrap.ps1"
-        shutil.copyfile(ROOT / "bootstrap.ps1", script)
-        self.write("assets/external-runtime-assets.json", json.dumps({
-            "repository": "test/fixture", "releaseTag": "test", "packages": [],
-        }))
-        self.write("assets/cc/sample.txt", "cc")
         self.write("assets/resource/chess-walk.zip", "2x")
         self.write("assets/resource/chess-walk@1x.zip", "1x")
         kit = "resource/kit-shared-nature.zip"
@@ -142,7 +135,7 @@ class ToolTests(unittest.TestCase):
         stamp = stage / ".bootstrap-stamp.json"
 
         def run(*args):
-            return subprocess.run(["pwsh", "-NoProfile", "-File", str(script), *args],
+            return subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), *args],
                                   check=True, capture_output=True).stdout
 
         run("-Offline", "-Profile", "full", "-WalkDensity", "1")
@@ -171,14 +164,7 @@ class ToolTests(unittest.TestCase):
         run("-RefreshDesktop")
         self.assertFalse((stage / "resource/chess-walk.zip").exists())
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_bootstrap_retires_stamped_map_files_but_preserves_saves_and_local_edits(self):
-        script = self.folder / "bootstrap.ps1"
-        shutil.copyfile(ROOT / "bootstrap.ps1", script)
-        self.write("assets/external-runtime-assets.json", json.dumps({
-            "repository": "test/fixture", "releaseTag": "test", "packages": [],
-        }))
-        self.write("assets/cc/sample.txt", "cc")
         self.write("assets/resource/chess-walk.zip", "walk")
         self.write("config/chess_submaps.yaml", "{}")
         retired = ["save/allsin.grp.zip", "save/alldef.grp.zip", "resource/smap.zip", "resource/earth.002"]
@@ -192,7 +178,7 @@ class ToolTests(unittest.TestCase):
         self.write(stage + ".bootstrap-stamp.json", json.dumps({
             "repository": "test/fixture", "profile": "full", "files": retired + keep,
         }))
-        subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-Offline", "-Profile", "full"],
+        subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), "-Offline", "-Profile", "full"],
                        check=True, capture_output=True)
         for prefix in (stage, local):
             self.assertEqual((self.folder / prefix / "resource/chess-walk.zip").read_text(), "walk")
@@ -204,12 +190,8 @@ class ToolTests(unittest.TestCase):
                 else:
                     self.assertFalse((self.folder / prefix / name).exists())
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_bootstrap_selects_music_and_retires_unmodified_copies(self):
-        script = self.folder / "bootstrap.ps1"
-        shutil.copyfile(ROOT / "bootstrap.ps1", script)
         self.write("tools/ChessMusic.ps1", (ROOT / "tools/ChessMusic.ps1").read_text())
-        self.write("assets/cc/sample.txt", "cc")
         self.write("assets/resource/kit.zip", "art")
         self.write("config/chess_sample.yaml", "{}")
         self.write("src/ChessMusic.inc", "16, 20, 24")
@@ -224,7 +206,7 @@ class ToolTests(unittest.TestCase):
             "packages": [{"id": "audio", "profiles": ["full"], "file": archive.name,
                           "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}],
         }))
-        command = ["pwsh", "-NoProfile", "-File", str(script), "-Offline",
+        command = ["pwsh", "-NoProfile", "-File", str(self.script), "-Offline",
                    "-CacheDir", str(self.folder / "cache")]
         subprocess.run(command, check=True, capture_output=True)
         self.write("work/game-dev/music/55.mid", "custom")

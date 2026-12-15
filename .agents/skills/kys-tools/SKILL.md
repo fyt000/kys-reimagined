@@ -8,3 +8,7 @@ description: Find, run or extend KYS Reimagined developer commands for game data
 Run `python -m tools --help` from the checkout root to find a command. Use
 `python -m tools COMMAND --help` for its options. Check the
 [tools guide](../../../tools/README.md) for dependencies, output paths and how to add commands.
+
+Use the [test selection guide](../../../tools/README.md#choosing-tests) to run just the affected fixtures for an isolated tool edit. For command dispatch, run
+`python -m unittest discover -s tests -p 'test_tools.py' -k ToolTests`.
+Keep fixtures independent of current game balance, installed services and player saves.

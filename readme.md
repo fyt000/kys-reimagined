@@ -34,6 +34,8 @@ ctest --preset windows-msvc-x64-debug
 
 原有的 Visual Studio 方案仍可透過 `.\.github\build-command.ps1` 建置，測試執行檔為 `.\x64\Debug\kys_tests.exe`。
 
+可依[變更範圍選擇測試](tools/README.md#choosing-tests)。只修改單一 Python 工具時，可直接執行對應的測試，無須建置遊戲。局部修改 C++ 時，建置受影響的目標並執行相關的 Catch2 測試。若改動涉及多個系統或影響範圍不明，請執行完整的 C++ 與 Python 測試。
+
 ### 相關文件
 
 - [資源、相依套件與工作目錄設定](assets/README.md)說明首次下載、離線快取、命令列模式與可選的無損原稿。
