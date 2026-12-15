@@ -39,6 +39,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const groupNodes = new Map();
     const foreground = new Map();
     const prefetchQueue = new Set();
+    const currentTargets = new Set();
     const reservations = new Map();
     const maxPrefetchBytes = 8 * 1024 * 1024;
     let confirmed = false;
@@ -151,6 +152,26 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         return pending;
     }
 
+    // An earlier screen can leave the whole allowance occupied by files the
+    // player never opened. Reclaim only completed, unused speculative data.
+    // A foreground read releases its reservation before accessing the bytes.
+    function reserveSpace(bytes) {
+        let needed = prefetchBytes + bytes - maxPrefetchBytes;
+        if (needed <= 0) return true;
+        if (!confirmed) return false;
+        const unused = [];
+        for (const [node, size] of reservations) {
+            if (!node._loaded || currentTargets.has(node)) continue;
+            unused.push(node);
+            needed -= size;
+            if (needed <= 0) {
+                for (const old of unused) invalidateNode(old);
+                return true;
+            }
+        }
+        return false;
+    }
+
     function schedulePrefetch() {
         if (prefetchScheduled || prefetchQueue.size === 0) return;
         prefetchScheduled = true;
@@ -167,7 +188,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
                     prefetchQueue.delete(node);
                     continue;
                 }
-                if (bytes > maxPrefetchBytes - prefetchBytes) continue;
+                if (!reserveSpace(bytes)) continue;
                 prefetchQueue.delete(node);
                 reservations.set(node, bytes);
                 prefetchBytes += bytes;
@@ -183,6 +204,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
 
     function beginPrefetch() {
         prefetchQueue.clear();
+        currentTargets.clear();
         confirmed = false;
         activePrefetchId = ++nextPrefetchId;
         return activePrefetchId;
@@ -197,6 +219,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     function endPrefetch(id) {
         if (id !== activePrefetchId) return;
         prefetchQueue.clear();
+        currentTargets.clear();
         confirmed = false;
         activePrefetchId = 0;
     }
@@ -263,7 +286,9 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     }
 
     function queueNode(node) {
-        if (node?._lazyUrl && !node._loaded && !node._loadPromise) prefetchQueue.add(node);
+        if (!node?._lazyUrl) return;
+        currentTargets.add(node);
+        if (!node._loaded && !node._loadPromise) prefetchQueue.add(node);
     }
 
     function prefetchFile(prefetchId, path) {

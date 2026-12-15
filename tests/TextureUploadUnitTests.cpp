@@ -600,6 +600,42 @@ TEST_CASE("SpriteAtlas publishes each sprite after its final row strip and retri
     CHECK(committed == std::vector<int>{1, 2});
 }
 
+TEST_CASE("cancelled preloads finish at most one strip per idle frame and leave failed uploads for retry",
+    "[render][texture]")
+{
+    UploadFixture fixture;
+    SpriteAtlas atlas(512, 510);
+    SurfacePtr sprite{SDL_CreateSurface(510, 300, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(sprite);
+    int committed{};
+    const auto stage = [&] {
+        atlas.beginBatch();
+        REQUIRE(atlas.packRgba(fixture.renderer.get(), *sprite, [&](const auto&) { ++committed; }).packed);
+        atlas.finishPreloadFrame(false);
+        atlas.flushIdleFrame();
+    };
+
+    stage();
+    // At a 512 pixel pitch this sprite needs three strips, all after cancellation.
+    atlas.flushIdleFrame();
+    atlas.flushIdleFrame();
+    CHECK(committed == 0);
+    atlas.flushIdleFrame();
+    CHECK(committed == 1);
+    CHECK_FALSE(atlas.hasPendingUploads());
+    CHECK(atlas.reusableBandCapacityForTesting() == 0);
+
+    stage();
+    atlas.setUploadFnForTesting([](SDL_Texture*, const SDL_Rect*, const void*, int) { return false; });
+    atlas.flushIdleFrame();
+    atlas.setUploadFnForTesting(nullptr);
+    for (int i = 0; i < 4; ++i) atlas.flushIdleFrame();
+    CHECK(committed == 1);
+    REQUIRE(atlas.hasPendingUploads());
+    REQUIRE(atlas.flushAll());
+    CHECK(committed == 2);
+}
+
 TEST_CASE("SpriteAtlas retains failed band and backfill uploads until retry succeeds", "[render][texture]")
 {
     UploadFixture fixture;

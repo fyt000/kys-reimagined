@@ -71,6 +71,8 @@ public:
     void beginBatch();
     void endBatch();
     void endBatchWithoutFlush();
+    void finishPreloadFrame(bool uploadFailed);
+    void flushIdleFrame();
     bool hasPendingUploads() const;
     std::size_t pendingUploadBytes() const;
     FlushStatus flushOneStep();
@@ -160,6 +162,8 @@ private:
     int preferred_page_size_{};
     int max_sprite_size_{};
     int batch_depth_{};
+    enum class DeferredUpload { None, Preloading, Idle };
+    DeferredUpload deferred_upload_ = DeferredUpload::None;
     UploadFn upload_fn_ = SDL_UpdateTexture;
     std::vector<Page> color_pages_;
     std::vector<Page> mask_pages_;

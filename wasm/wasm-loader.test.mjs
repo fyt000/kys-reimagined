@@ -356,6 +356,68 @@ test('prefetch counts retained compressed bytes across encounters until ordinary
     assert.equal(requests.at(-1), 'kys/next.zip');
 });
 
+test('confirmed loading can reclaim old speculation but keeps reused and opened files', async () => {
+    const requests = [];
+    const sizes = new Map([['/used', 1], ['/reused.zip', 3], ['/sold.zip', 5], ['/terrain.zip', 5]]);
+    const {assets, nodes} = lazyAssets([...sizes.keys()], async url => {
+        requests.push(url);
+        return new Response(new Uint8Array(nodes.get(url.slice(3))._lazySize));
+    });
+    for (const [path, mb] of sizes) nodes.get(path)._lazySize = mb * 1024 * 1024;
+    const old = assets.beginPrefetch();
+    assets.prefetchFile(old, '/used');
+    assets.prefetchTexture(old, '/reused', -1);
+    await waitForRequests(requests, 2);
+    await Promise.all(requests.map(url => nodes.get(url.slice(3))._loadPromise));
+    assert.equal(assets.prepareFile('/used'), 1);
+    assets.prefetchTexture(old, '/sold', -1);
+    await waitForRequests(requests, 3);
+    const sold = nodes.get('/sold.zip');
+    await sold._loadPromise;
+    assets.endPrefetch(old);
+
+    const next = assets.beginPrefetch();
+    assets.prefetchTexture(next, '/reused', -1);
+    assets.prefetchTexture(next, '/terrain', -1);
+    assets.confirmPrefetch(next);
+    await waitForRequests(requests, 4);
+    await nodes.get('/terrain.zip')._loadPromise;
+    assert.deepEqual(requests, ['kys/used', 'kys/reused.zip', 'kys/sold.zip', 'kys/terrain.zip']);
+    assert.equal(assets.prepareFile('/used'), 1);
+    assert.equal(assets.prepareFile('/reused.zip'), 1);
+    assert.equal(sold.usedBytes, 0);
+    assert.equal(sold.contents.byteLength, 0);
+    assert.equal(assets.prepareFile('/sold.zip'), 0);
+    await sold._loadPromise;
+    assert.equal(assets.prepareFile('/sold.zip'), 1);
+    assert.equal(requests.length, 5);
+});
+
+test('a confirmed scope waits for obsolete in-flight bytes before reclaiming them', async () => {
+    const requests = [];
+    let finish;
+    const {assets, nodes} = lazyAssets(['/old', '/needed'], url => {
+        requests.push(url);
+        if (url === 'kys/old') return new Promise(resolve => { finish = resolve; });
+        return Promise.resolve(new Response('ok'));
+    });
+    const old = nodes.get('/old');
+    old._lazySize = 8 * 1024 * 1024;
+    nodes.get('/needed')._lazySize = 2;
+    assets.prefetchFile(assets.beginPrefetch(), '/old');
+    await waitForRequests(requests, 1);
+    const current = assets.beginPrefetch();
+    assets.confirmPrefetch(current);
+    assets.prefetchFile(current, '/needed');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(requests, ['kys/old']);
+    finish(new Response(new Uint8Array(old._lazySize)));
+    await waitForRequests(requests, 2);
+    await nodes.get('/needed')._loadPromise;
+    assert.equal(old.usedBytes, 0);
+    assert.equal(assets.prepareFile('/needed'), 1);
+});
+
 test('an overestimated pack releases its unused reservation and retains only the received bytes', async () => {
     const requests = [];
     const {assets, nodes} = lazyAssets(['/small.zip', '/next.zip'], async url => {

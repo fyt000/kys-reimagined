@@ -19,6 +19,26 @@ struct TextureWarpper;
 namespace ScenePreloader
 {
 
+// A newer screen supersedes earlier download hints. Actual loads still own
+// readiness, retry and publication of each asset.
+class AssetPrefetch
+{
+public:
+    AssetPrefetch();
+    ~AssetPrefetch();
+    AssetPrefetch(const AssetPrefetch&) = delete;
+    AssetPrefetch& operator=(const AssetPrefetch&) = delete;
+
+    void file(const std::string& fullPath) const;
+    void texture(const std::string& group, int id = -1) const;
+    void confirm() const;
+
+private:
+#ifdef __EMSCRIPTEN__
+    int id_{};
+#endif
+};
+
 enum class LoadState { Advanced, Waiting, Failed };
 
 enum class LoadPolicy

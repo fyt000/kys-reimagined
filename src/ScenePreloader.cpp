@@ -16,7 +16,14 @@
 #include <deque>
 #include <optional>
 #include <utility>
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+EM_JS(int, begin_asset_prefetch, (), { return Module.kysLazyAssets.beginPrefetch(); });
+EM_JS(void, confirm_asset_prefetch, (int id), { Module.kysLazyAssets.confirmPrefetch(id); });
+EM_JS(void, prefetch_asset_file, (int id, const char* path), {
+    Module.kysLazyAssets.prefetchFile(id, UTF8ToString(path));
+});
+EM_JS(void, end_asset_prefetch, (int id), { Module.kysLazyAssets.endPrefetch(id); });
+#else
 #include <condition_variable>
 #include <future>
 #include <mutex>
@@ -225,6 +232,41 @@ private:
 
 namespace ScenePreloader
 {
+
+AssetPrefetch::AssetPrefetch()
+{
+#ifdef __EMSCRIPTEN__
+    id_ = begin_asset_prefetch();
+#endif
+}
+
+AssetPrefetch::~AssetPrefetch()
+{
+#ifdef __EMSCRIPTEN__
+    end_asset_prefetch(id_);
+#endif
+}
+
+void AssetPrefetch::file(const std::string& fullPath) const
+{
+#ifdef __EMSCRIPTEN__
+    prefetch_asset_file(id_, fullPath.c_str());
+#endif
+}
+
+void AssetPrefetch::texture(const std::string& group, int id) const
+{
+#ifdef __EMSCRIPTEN__
+    TextureManager::getInstance()->prefetchTexture(id_, group, id);
+#endif
+}
+
+void AssetPrefetch::confirm() const
+{
+#ifdef __EMSCRIPTEN__
+    confirm_asset_prefetch(id_);
+#endif
+}
 
 PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads, std::function<void()> onRetry)
     : message_(std::move(message)), loads_(loads), onRetry_(std::move(onRetry))
@@ -545,16 +587,13 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested)
 
     // Enable batched staging without flushing on scope exit so every upload stays under input and budget checks.
     atlas.beginBatch();
-    struct BatchGuard
-    {
-        SpriteAtlas& atlas;
-        ~BatchGuard() { atlas.endBatchWithoutFlush(); }
-    } guard{atlas};
+    UiScopeExit guard([&] { atlas.finishPreloadFrame(loads.failedAsset() == "sprite-atlas"); });
 
     bool retry = std::exchange(retryRequested, false);
     do
     {
-        const auto state = loads.advanceFrameStep(retry, atlas.pendingUploadBytes() >= FlushThresholdBytes);
+        const auto state = loads.advanceFrameStep(retry, loads.hasPendingAtlasUploads()
+            && atlas.pendingUploadBytes() >= FlushThresholdBytes);
         if (state == LoadState::Failed) break;
 #ifdef __EMSCRIPTEN__
         if (state == LoadState::Waiting)

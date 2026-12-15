@@ -73,6 +73,7 @@ void UiSdlDriver::present()
     engine->renderMainTextureToWindow();
     UIRenderer::getInstance()->execute();
     engine->renderPresent();
+    engine->spriteAtlas().flushIdleFrame();
     engine->beginWorldFrame();
 }
 

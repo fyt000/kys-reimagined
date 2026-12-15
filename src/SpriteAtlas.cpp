@@ -399,6 +399,35 @@ void SpriteAtlas::endBatchWithoutFlush()
     --batch_depth_;
 }
 
+void SpriteAtlas::finishPreloadFrame(bool uploadFailed)
+{
+    endBatchWithoutFlush();
+    deferred_upload_ = !uploadFailed && hasPendingUploads()
+        ? DeferredUpload::Preloading : DeferredUpload::None;
+}
+
+void SpriteAtlas::flushIdleFrame()
+{
+    // A menu can cancel its loader between frames. Keep the already staged
+    // sprites usable, without spending a second upload budget on active frames.
+    if (deferred_upload_ == DeferredUpload::None) return;
+    if (deferred_upload_ == DeferredUpload::Preloading)
+    {
+        deferred_upload_ = DeferredUpload::Idle;
+        return;
+    }
+    if (flushOneStep() == FlushStatus::Failed)
+    {
+        // The next load queue owns the retry for required pixels.
+        deferred_upload_ = DeferredUpload::None;
+    }
+    else if (!hasPendingUploads())
+    {
+        deferred_upload_ = DeferredUpload::None;
+        releaseStagingMemory();
+    }
+}
+
 bool SpriteAtlas::hasPendingUploads() const
 {
     auto anyDirty = [](const std::vector<Page>& pages) {
@@ -549,4 +578,5 @@ void SpriteAtlas::clear()
     mask_pages_.clear();
     releaseStagingMemory();
     batch_depth_ = 0;
+    deferred_upload_ = DeferredUpload::None;
 }
