@@ -738,6 +738,10 @@ UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
     if (loads.complete()) co_return;
     bool retry{};
+    // A warm transition often needs only a small atlas flush. Avoid presenting
+    // a one-frame modal when the remaining work fits into this frame.
+    if (loads.failedAsset().empty()) advanceForFrame(loads, retry);
+    if (loads.complete()) co_return;
     PreloadPrompt prompt(std::move(message), &loads, [&retry] { retry = true; });
     auto loading = ui.open(prompt);
     co_await loading.presented();

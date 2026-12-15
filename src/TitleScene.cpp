@@ -373,10 +373,8 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     Audio::getInstance()->playMusic(16);
 
     ScenePreloader::LoadQueue uiLoads;
+    // The roadmap, synergy and status views request their own art on first use.
     uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
-    uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", ScenePreloader::LoadPolicy::Optional);
-    uiLoads.addTextureGroup("狀態圖示", "chess-status", ScenePreloader::LoadPolicy::Optional);
-    uiLoads.addTextureGroup("賽程橫幅", "chess-stage-strips", ScenePreloader::LoadPolicy::Optional);
     const auto warmInterface = [&ui, &uiLoads]() -> UiTask<void>
     {
         bool retry{};
