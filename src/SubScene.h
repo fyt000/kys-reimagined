@@ -4,10 +4,13 @@
 #include "BattleAtmosphereRenderer.h"
 #include "BiomeKit.h"
 #include "ChessProgressionPlan.h"
+#include "ScenePreloader.h"
 #include "SubMapData.h"
 #include "Scene.h"
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace KysChess
@@ -38,6 +41,27 @@ public:
     }
 
     void tryWalk(int x, int y);
+
+    static constexpr int kIntroPortraitHeadId = 115;
+
+    static std::map<KysChess::BiomeKitPack, std::set<int>> collectSceneSprites(
+        const KysChess::BiomeKitScenePlan& plan,
+        const SubMapInfo* submapInfo);
+    static std::set<int> walkFrameIds();
+    static std::optional<KysChess::BiomeKitScenePlan> buildOpeningCourtyardPlan(const SubMapInfo& leiguMap);
+    static void enqueueScenePreload(
+        ScenePreloader::LoadQueue& loads,
+        const KysChess::BiomeKitScenePlan& plan,
+        const SubMapInfo* submapInfo,
+        ScenePreloader::LoadPolicy policy = ScenePreloader::LoadPolicy::Required,
+        bool includeIntroPortrait = false);
+    static void enqueueOpeningCourtyardPreload(
+        ScenePreloader::LoadQueue& loads,
+        const SubMapInfo& leiguMap,
+        ScenePreloader::LoadPolicy policy = ScenePreloader::LoadPolicy::Optional);
+    static void prefetchOpeningCourtyardAssets(
+        const ScenePreloader::AssetPrefetch& prefetch,
+        const SubMapInfo& leiguMap);
 
     void restoreFromSave();
     [[nodiscard]] UiTask<void> preloadAssets(UiFlow& ui);

@@ -127,3 +127,29 @@ TEST_CASE("Hub saves retain valid positions and recover obsolete world locations
     CHECK(malformed.subMapY == findChessHubScene(1001)->spawnPos.y);
     CHECK(malformed.faceTowards == Towards_RightDown);
 }
+
+TEST_CASE("Opening courtyard plan collects terrain and event sprites directly from SubMapInfo", "[scene][data]")
+{
+    SceneFiles files;
+    files.write();
+    const auto map = loadSubMapData(files.root);
+    REQUIRE(map);
+
+    const auto plan = KysChess::resolveSubMapBiomeKit(
+        map->id, map->ground, map->buildings, map->decorations);
+    REQUIRE(plan);
+
+    auto sprites = plan->collectReferencedSprites();
+    for (const auto& [position, event] : map->events)
+    {
+        if (event.sprite.valid())
+        {
+            sprites[event.sprite.pack].insert(event.sprite.spriteId);
+        }
+    }
+    CHECK_FALSE(sprites.empty());
+    const auto expectedEvent = KysChess::resolveSubMapEventBiomeKitSprite(53, 1233);
+    REQUIRE(expectedEvent.valid());
+    REQUIRE(sprites.contains(expectedEvent.pack));
+    CHECK(sprites.at(expectedEvent.pack).contains(expectedEvent.spriteId));
+}

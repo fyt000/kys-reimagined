@@ -9,6 +9,7 @@
 namespace KysChess
 {
 
+struct BalanceConfig;
 class ChessGameSession;
 class ChessGameContent;
 struct ChessSessionCheckpoint;
@@ -21,6 +22,8 @@ public:
     static ChessApplicationSessionHost& instance();
     ChessGameSession& session();
     void reset(Difficulty difficulty, std::optional<ChessTalentId> talent = std::nullopt);
+    bool hasContentFor(Difficulty difficulty) const;
+    std::shared_ptr<const BalanceConfig> balanceFor(Difficulty difficulty);
     std::shared_ptr<const ChessGameContent> contentFor(Difficulty difficulty);
     ChessCheckpointError prepareRestore(
         const ChessSessionCheckpoint& checkpoint,
@@ -35,6 +38,7 @@ private:
     ChessApplicationSessionHost& operator=(const ChessApplicationSessionHost&) = delete;
 
     ChessGameSession* session_ = nullptr;
+    std::array<std::shared_ptr<const BalanceConfig>, 3> balanceByDifficulty_;
     std::array<std::shared_ptr<const ChessGameContent>, 3> contentByDifficulty_;
 };
 

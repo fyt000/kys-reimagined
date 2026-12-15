@@ -77,7 +77,12 @@ bool Save::prepareChessMode()
         LOG("讀取場景資料失敗：{}\n", loaded.error());
         return false;
     }
-    leiguMap_ = std::move(*loaded);
+    return prepareChessMode(std::move(*loaded));
+}
+
+bool Save::prepareChessMode(SubMapInfo preloadedLeiguMap)
+{
+    leiguMap_ = std::move(preloadedLeiguMap);
     scene = KysChess::initialChessHubState();
     return true;
 }

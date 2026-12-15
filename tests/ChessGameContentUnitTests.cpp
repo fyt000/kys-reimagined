@@ -1344,3 +1344,100 @@ TEST_CASE("Content fingerprint includes initialIntervalFrames and scheduledMpBar
     CHECK(fpScheduled != fpBase);
     CHECK(fpScheduled != fpInitial);
 }
+
+TEST_CASE("ChessContentLoader::loadBalance parses early choice config without full catalog", "[chess][content][balance]")
+{
+    TemporaryConfigDirectory files;
+    files.write("chess_talents.yaml", talentsFixtureText);
+    files.write("chess_challenge.yaml", "遠征挑戰: []\n");
+    files.write(
+        "chess_balance_easy.yaml",
+        "棋手天賦:\n"
+        "  預設: 神兵\n"
+        "  可選: [神兵]\n"
+        "玩家裝備獎勵:\n"
+        "  基本: []\n"
+        "  天賦額外: {}\n");
+    files.write(
+        "chess_balance_normal.yaml",
+        "棋手天賦:\n"
+        "  預設: 晚成\n"
+        "  可選: [神兵, 晚成, 賭徒]\n"
+        "玩家裝備獎勵:\n"
+        "  基本: []\n"
+        "  天賦額外: {}\n");
+
+    ChessDiagnosticCollector diagnostics;
+    ChessContentLoadOptions easyOptions;
+    easyOptions.dataRoot = files.path();
+    easyOptions.configRoot = files.path();
+    easyOptions.difficulty = Difficulty::Easy;
+    easyOptions.diagnostics = diagnostics.sink();
+
+    const auto easyBalance = ChessContentLoader::loadBalance(easyOptions);
+    REQUIRE(easyBalance);
+    CHECK(easyBalance->defaultTalent == ChessTalentId::DivineArms);
+    CHECK(easyBalance->availableTalents == std::vector{ ChessTalentId::DivineArms });
+
+    ChessContentLoadOptions normalOptions = easyOptions;
+    normalOptions.difficulty = Difficulty::Normal;
+    const auto normalBalance = ChessContentLoader::loadBalance(normalOptions);
+    REQUIRE(normalBalance);
+    CHECK(normalBalance->defaultTalent == ChessTalentId::LateBloomer);
+    CHECK(normalBalance->availableTalents == std::vector{
+        ChessTalentId::DivineArms,
+        ChessTalentId::LateBloomer,
+        ChessTalentId::Gambler,
+    });
+
+    ChessContentLoadOptions missingHardOptions = easyOptions;
+    missingHardOptions.difficulty = Difficulty::Hard;
+    CHECK_FALSE(ChessContentLoader::loadBalance(missingHardOptions));
+}
+
+TEST_CASE("ChessContentLoader file lists separate early choice files from full catalog and use chess_maps.bin",
+          "[chess][content][prefetch]")
+{
+    const ChessContentRoots roots{
+        .dataRoot = std::filesystem::path("/game"),
+        .configRoot = std::filesystem::path("/game/config"),
+    };
+    const auto hasSuffix = [](const std::vector<std::string>& paths, std::string_view suffix) {
+        return std::ranges::any_of(paths, [&](const std::string& p) {
+            return p.ends_with(suffix);
+        });
+    };
+
+    const auto easyBalanceFiles = ChessContentLoader::balanceConfigFiles(roots, Difficulty::Easy);
+    CHECK(easyBalanceFiles.size() == 3);
+    CHECK(hasSuffix(easyBalanceFiles, "chess_balance_easy.yaml"));
+    CHECK(hasSuffix(easyBalanceFiles, "chess_talents.yaml"));
+    CHECK(hasSuffix(easyBalanceFiles, "chess_challenge.yaml"));
+    CHECK_FALSE(hasSuffix(easyBalanceFiles, "chess_roles.yaml"));
+    CHECK_FALSE(hasSuffix(easyBalanceFiles, "chess_maps.bin"));
+
+    const auto commonFiles = ChessContentLoader::commonPrefetchFiles(roots);
+    CHECK(hasSuffix(commonFiles, "chess_submaps.yaml"));
+    CHECK(hasSuffix(commonFiles, "chess_maps.bin"));
+    CHECK(hasSuffix(commonFiles, "STPhrases.txt"));
+    CHECK(hasSuffix(commonFiles, "STCharacters.txt"));
+    CHECK(hasSuffix(commonFiles, "chess_roles.yaml"));
+    CHECK_FALSE(hasSuffix(commonFiles, "chess_battle_maps.yaml"));
+    CHECK_FALSE(hasSuffix(commonFiles, "chess_battlefields.yaml"));
+
+    const auto easyContentFiles = ChessContentLoader::contentFiles(roots, Difficulty::Easy);
+    CHECK(hasSuffix(easyContentFiles, "chess_pool_easy.yaml"));
+    CHECK(hasSuffix(easyContentFiles, "chess_balance_easy.yaml"));
+    CHECK(hasSuffix(easyContentFiles, "chess_maps.bin"));
+    CHECK_FALSE(hasSuffix(easyContentFiles, "chess_pool.yaml"));
+
+    const auto hardContentFiles = ChessContentLoader::contentFiles(roots, Difficulty::Hard);
+    CHECK(hasSuffix(hardContentFiles, "chess_pool.yaml"));
+    CHECK(hasSuffix(hardContentFiles, "chess_balance_hard.yaml"));
+    CHECK(hasSuffix(hardContentFiles, "chess_maps.bin"));
+    CHECK_FALSE(hasSuffix(hardContentFiles, "chess_pool_easy.yaml"));
+
+    CHECK(ChessContentLoader::difficultyPoolFile(roots, Difficulty::Easy).ends_with("chess_pool_easy.yaml"));
+    CHECK(ChessContentLoader::difficultyPoolFile(roots, Difficulty::Normal).ends_with("chess_pool.yaml"));
+    CHECK(ChessContentLoader::subMapFile(roots).ends_with("chess_submaps.yaml"));
+}

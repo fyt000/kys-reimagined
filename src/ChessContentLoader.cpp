@@ -570,6 +570,101 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
     }
 }
 
+std::optional<BalanceConfig> ChessContentLoader::loadBalance(const ChessContentLoadOptions& options)
+{
+    const auto root = std::filesystem::weakly_canonical(options.dataRoot);
+    const auto configRoot = options.configRoot.empty()
+        ? root / "config"
+        : std::filesystem::weakly_canonical(options.configRoot);
+    const auto balancePath = configRoot /
+        std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(options.difficulty));
+    BalanceConfig balance;
+    if (!loadBalanceConfig(
+            pathToUtf8(balancePath),
+            pathToUtf8(configRoot / "chess_challenge.yaml"),
+            {},
+            options.diagnostics,
+            balance))
+    {
+        return std::nullopt;
+    }
+    return balance;
+}
+
+std::vector<std::string> ChessContentLoader::balanceConfigFiles(
+    const ChessContentRoots& roots,
+    Difficulty difficulty)
+{
+    return {
+        pathToUtf8(roots.configRoot /
+            std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(difficulty))),
+        pathToUtf8(roots.configRoot / "chess_talents.yaml"),
+        pathToUtf8(roots.configRoot / "chess_challenge.yaml"),
+    };
+}
+
+std::string ChessContentLoader::difficultyPoolFile(
+    const ChessContentRoots& roots,
+    Difficulty difficulty)
+{
+    return pathToUtf8(roots.configRoot /
+        (difficulty == Difficulty::Easy ? "chess_pool_easy.yaml" : "chess_pool.yaml"));
+}
+
+std::string ChessContentLoader::subMapFile(const ChessContentRoots& roots)
+{
+    return pathToUtf8(roots.configRoot / "chess_submaps.yaml");
+}
+
+std::vector<std::string> ChessContentLoader::commonPrefetchFiles(const ChessContentRoots& roots)
+{
+    return {
+        pathToUtf8(roots.configRoot / "chess_talents.yaml"),
+        pathToUtf8(roots.configRoot / "chess_challenge.yaml"),
+        pathToUtf8(roots.configRoot / "chess_balance_easy.yaml"),
+        pathToUtf8(roots.configRoot / "chess_balance_normal.yaml"),
+        pathToUtf8(roots.configRoot / "chess_balance_hard.yaml"),
+        subMapFile(roots),
+        pathToUtf8(roots.dataRoot / "cc" / "STPhrases.txt"),
+        pathToUtf8(roots.dataRoot / "cc" / "STCharacters.txt"),
+        pathToUtf8(roots.configRoot / "chess_roles.yaml"),
+        pathToUtf8(roots.configRoot / "chess_magics.yaml"),
+        pathToUtf8(roots.configRoot / "chess_items.yaml"),
+        pathToUtf8(roots.configRoot / "chess_attack_tags.yaml"),
+        pathToUtf8(roots.configRoot / "chess_combos.yaml"),
+        pathToUtf8(roots.configRoot / "chess_equipment.yaml"),
+        pathToUtf8(roots.configRoot / "chess_neigong.yaml"),
+        pathToUtf8(roots.configRoot / "chess_magic_effects.yaml"),
+        pathToUtf8(roots.configRoot / "chess_maps.bin"),
+        pathToUtf8(roots.dataRoot / "config" / "release.ini"),
+    };
+}
+
+std::vector<std::string> ChessContentLoader::contentFiles(
+    const ChessContentRoots& roots,
+    Difficulty difficulty)
+{
+    return {
+        pathToUtf8(roots.dataRoot / "cc" / "STPhrases.txt"),
+        pathToUtf8(roots.dataRoot / "cc" / "STCharacters.txt"),
+        pathToUtf8(roots.configRoot / "chess_roles.yaml"),
+        pathToUtf8(roots.configRoot / "chess_magics.yaml"),
+        pathToUtf8(roots.configRoot / "chess_items.yaml"),
+        pathToUtf8(roots.configRoot / "chess_attack_tags.yaml"),
+        difficultyPoolFile(roots, difficulty),
+        pathToUtf8(roots.configRoot / "chess_challenge.yaml"),
+        pathToUtf8(roots.configRoot /
+            std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(difficulty))),
+        pathToUtf8(roots.configRoot / "chess_talents.yaml"),
+        pathToUtf8(roots.configRoot / "chess_combos.yaml"),
+        pathToUtf8(roots.configRoot / "chess_equipment.yaml"),
+        pathToUtf8(roots.configRoot / "chess_neigong.yaml"),
+        pathToUtf8(roots.configRoot / "chess_magic_effects.yaml"),
+        pathToUtf8(roots.configRoot / "chess_maps.bin"),
+        pathToUtf8(roots.dataRoot / "config" / "release.ini"),
+    };
+}
+
 std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadOptions& options)
 {
     const auto root = std::filesystem::weakly_canonical(options.dataRoot);
@@ -608,16 +703,23 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
     {
         return std::nullopt;
     }
-    const auto balancePath = configRoot /
-        std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(options.difficulty));
-    if (!loadBalanceConfig(
-            pathToUtf8(balancePath),
-            pathToUtf8(configRoot / "chess_challenge.yaml"),
-            toTraditional,
-            options.diagnostics,
-            data.balance))
+    if (options.preloadedBalance)
     {
-        return std::nullopt;
+        data.balance = *options.preloadedBalance;
+    }
+    else
+    {
+        const auto balancePath = configRoot /
+            std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(options.difficulty));
+        if (!loadBalanceConfig(
+                pathToUtf8(balancePath),
+                pathToUtf8(configRoot / "chess_challenge.yaml"),
+                toTraditional,
+                options.diagnostics,
+                data.balance))
+        {
+            return std::nullopt;
+        }
     }
 
     data.combos = loadChessCombos(pathToUtf8(configRoot / "chess_combos.yaml"), toTraditional, options.diagnostics);

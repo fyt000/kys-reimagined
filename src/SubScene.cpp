@@ -121,21 +121,102 @@ UiTask<void> SubScene::advanceChessHub(UiFlow& ui)
     if (submap_id_ != previous) co_await preloadAssets(ui);
 }
 
+std::map<KysChess::BiomeKitPack, std::set<int>> SubScene::collectSceneSprites(
+    const KysChess::BiomeKitScenePlan& plan,
+    const SubMapInfo* submapInfo)
+{
+    auto sprites = plan.collectReferencedSprites();
+    if (submapInfo)
+    {
+        for (const auto& [position, event] : submapInfo->events)
+        {
+            if (event.sprite.valid())
+            {
+                sprites[event.sprite.pack].insert(event.sprite.spriteId);
+            }
+        }
+    }
+    return sprites;
+}
+
+std::set<int> SubScene::walkFrameIds()
+{
+    std::set<int> frames;
+    for (int id = 0; id < Towards_None * MAN_PIC_COUNT; ++id)
+    {
+        frames.insert(id);
+    }
+    return frames;
+}
+
+std::optional<KysChess::BiomeKitScenePlan> SubScene::buildOpeningCourtyardPlan(const SubMapInfo& leiguMap)
+{
+    return KysChess::resolveSubMapBiomeKit(
+        leiguMap.id, leiguMap.ground, leiguMap.buildings, leiguMap.decorations);
+}
+
+void SubScene::enqueueScenePreload(
+    ScenePreloader::LoadQueue& loads,
+    const KysChess::BiomeKitScenePlan& plan,
+    const SubMapInfo* submapInfo,
+    ScenePreloader::LoadPolicy policy,
+    bool includeIntroPortrait)
+{
+    auto sprites = collectSceneSprites(plan, submapInfo);
+    for (auto& [pack, ids] : sprites)
+    {
+        loads.addTextureGroup("場景模組", KysChess::biomeKitTextureGroup(pack),
+            policy, {}, std::move(ids));
+    }
+    loads.addTextureGroup("人物行走", walkGroup, policy, {}, walkFrameIds());
+    if (includeIntroPortrait)
+    {
+        loads.addTexture("對話頭像", "head", kIntroPortraitHeadId, ScenePreloader::LoadPolicy::Optional);
+    }
+}
+
+void SubScene::enqueueOpeningCourtyardPreload(
+    ScenePreloader::LoadQueue& loads,
+    const SubMapInfo& leiguMap,
+    ScenePreloader::LoadPolicy policy)
+{
+    const auto plan = buildOpeningCourtyardPlan(leiguMap);
+    if (!plan)
+    {
+        return;
+    }
+    enqueueScenePreload(loads, *plan, &leiguMap, policy, true);
+}
+
+void SubScene::prefetchOpeningCourtyardAssets(
+    const ScenePreloader::AssetPrefetch& prefetch,
+    const SubMapInfo& leiguMap)
+{
+    const auto plan = buildOpeningCourtyardPlan(leiguMap);
+    if (plan)
+    {
+        const auto sprites = collectSceneSprites(*plan, &leiguMap);
+        for (const auto& [pack, ids] : sprites)
+        {
+            if (!ids.empty())
+            {
+                prefetch.texture(KysChess::biomeKitTextureGroup(pack));
+            }
+        }
+    }
+    prefetch.texture(walkGroup);
+    prefetch.texture("head", kIntroPortraitHeadId);
+}
+
 UiTask<void> SubScene::preloadAssets(UiFlow& ui)
 {
     ScenePreloader::LoadQueue loads;
-    auto sprites = biome_kit_plan_.collectReferencedSprites();
-    if (submap_info_)
-    {
-        for (const auto& [position, event] : submap_info_->events)
-            if (event.sprite.valid()) sprites[event.sprite.pack].insert(event.sprite.spriteId);
-    }
-    for (auto& [pack, ids] : sprites)
-        loads.addTextureGroup("場景模組", KysChess::biomeKitTextureGroup(pack),
-            ScenePreloader::LoadPolicy::Required, {}, std::move(ids));
-    std::set<int> frames;
-    for (int id = 0; id < Towards_None * MAN_PIC_COUNT; ++id) frames.insert(id);
-    loads.addTextureGroup("人物行走", walkGroup, ScenePreloader::LoadPolicy::Required, {}, std::move(frames));
+    enqueueScenePreload(
+        loads,
+        biome_kit_plan_,
+        submap_info_,
+        ScenePreloader::LoadPolicy::Required,
+        submap_id_ == KysChess::initialChessHubState().inSubMap);
     co_await ScenePreloader::finishLoading(ui, loads, "正在載入場景…");
 }
 

@@ -37,13 +37,34 @@ std::size_t difficultyIndex(Difficulty difficulty)
     throw std::invalid_argument("難度識別碼無效");
 }
 
-std::shared_ptr<const ChessGameContent> loadApplicationContent(Difficulty difficulty)
+std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficulty)
 {
     const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
     ChessContentLoadOptions options;
     options.dataRoot = roots.dataRoot;
     options.configRoot = roots.configRoot;
     options.difficulty = difficulty;
+    options.diagnostics = [](const ChessDiagnostic& diagnostic) {
+        LOG("[{}] {}\n", diagnostic.source, diagnostic.message);
+    };
+    auto balance = ChessContentLoader::loadBalance(options);
+    if (!balance)
+    {
+        return nullptr;
+    }
+    return std::make_shared<const BalanceConfig>(std::move(*balance));
+}
+
+std::shared_ptr<const ChessGameContent> loadApplicationContent(
+    Difficulty difficulty,
+    std::shared_ptr<const BalanceConfig> preloadedBalance)
+{
+    const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
+    ChessContentLoadOptions options;
+    options.dataRoot = roots.dataRoot;
+    options.configRoot = roots.configRoot;
+    options.difficulty = difficulty;
+    options.preloadedBalance = std::move(preloadedBalance);
     options.diagnostics = [](const ChessDiagnostic& diagnostic) {
         LOG("[{}] {}\n", diagnostic.source, diagnostic.message);
     };
@@ -125,13 +146,35 @@ void ChessApplicationSessionHost::commitRestore(
     }
 }
 
+bool ChessApplicationSessionHost::hasContentFor(Difficulty difficulty) const
+{
+    return contentByDifficulty_[difficultyIndex(difficulty)] != nullptr;
+}
+
+std::shared_ptr<const BalanceConfig> ChessApplicationSessionHost::balanceFor(Difficulty difficulty)
+{
+    const auto index = difficultyIndex(difficulty);
+    if (const auto& content = contentByDifficulty_[index])
+    {
+        return std::shared_ptr<const BalanceConfig>(content, &content->balance());
+    }
+    auto& balance = balanceByDifficulty_[index];
+    if (!balance)
+    {
+        balance = loadApplicationBalance(difficulty);
+    }
+    return balance;
+}
+
 std::shared_ptr<const ChessGameContent> ChessApplicationSessionHost::contentFor(
     Difficulty difficulty)
 {
-    auto& content = contentByDifficulty_[difficultyIndex(difficulty)];
+    const auto index = difficultyIndex(difficulty);
+    auto& content = contentByDifficulty_[index];
     if (!content)
     {
-        content = loadApplicationContent(difficulty);
+        content = loadApplicationContent(difficulty, balanceByDifficulty_[index]);
+        balanceByDifficulty_[index].reset();
     }
     return content;
 }

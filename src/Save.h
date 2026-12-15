@@ -18,6 +18,7 @@ public:
     bool exportSlotJson(int num, std::string& payload);
     bool importSlotJson(int num, const std::string& payload);
     bool prepareChessMode();
+    bool prepareChessMode(SubMapInfo preloadedLeiguMap);
 
     const std::set<int>& chessFavorites() const
     {

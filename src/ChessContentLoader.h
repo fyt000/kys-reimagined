@@ -5,7 +5,9 @@
 #include "ChessGameContent.h"
 
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace KysChess
@@ -17,6 +19,7 @@ struct ChessContentLoadOptions
     std::filesystem::path configRoot;
     Difficulty difficulty = Difficulty::Easy;
     ChessDiagnosticSink diagnostics;
+    std::shared_ptr<const BalanceConfig> preloadedBalance;
 };
 
 struct ChessContentRoots
@@ -28,7 +31,14 @@ struct ChessContentRoots
 class ChessContentLoader
 {
 public:
+    static std::optional<BalanceConfig> loadBalance(const ChessContentLoadOptions& options);
     static std::optional<ChessGameContent> load(const ChessContentLoadOptions& options);
+
+    static std::vector<std::string> balanceConfigFiles(const ChessContentRoots& roots, Difficulty difficulty);
+    static std::vector<std::string> commonPrefetchFiles(const ChessContentRoots& roots);
+    static std::vector<std::string> contentFiles(const ChessContentRoots& roots, Difficulty difficulty);
+    static std::string difficultyPoolFile(const ChessContentRoots& roots, Difficulty difficulty);
+    static std::string subMapFile(const ChessContentRoots& roots);
 };
 
 bool loadChessPoolRoleIds(
