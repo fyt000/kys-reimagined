@@ -2,7 +2,7 @@
 #define KYS_SRC_SCENE_PRELOADER_H
 
 #include "UiFlow.h"
-#include "Widget.h"
+#include "UiScreen.h"
 
 #include <cassert>
 #include <cstddef>
@@ -238,7 +238,7 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested);
 
 [[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message);
 
-class PreloadPrompt : public Widget
+class PreloadPrompt : public UiScreen<bool>
 {
 public:
     explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr, std::function<void()> onRetry = { });

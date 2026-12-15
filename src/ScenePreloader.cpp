@@ -771,14 +771,19 @@ UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
     if (loads.failedAsset().empty()) advanceForFrame(loads, retry);
     if (loads.complete()) co_return;
     PreloadPrompt prompt(std::move(message), &loads, [&retry] { retry = true; });
-    auto loading = ui.open(prompt);
-    co_await loading.presented();
-    while (!loads.complete())
+    const auto pump = [&]() -> UiTask<void>
     {
-        if (loads.failedAsset().empty() || retry)
-            advanceForFrame(loads, retry);
-        if (!loads.complete()) co_await ui.nextAnimationTick();
-    }
+        co_await ui.nextDisplayFrame();
+        while (!loads.complete())
+        {
+            if (loads.failedAsset().empty() || retry)
+                advanceForFrame(loads, retry);
+            if (!loads.complete()) co_await ui.nextAnimationTick();
+        }
+        co_await prompt.complete(true);
+    };
+    // Retry needs the action scope installed by run() for both pointer and key input.
+    co_await ui.run(prompt, pump());
 }
 
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))
