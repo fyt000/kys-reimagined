@@ -1927,6 +1927,7 @@ BattleTickResult BattleMovementPlanner::tick()
         };
 
         bool moved = tryProbeDirections(false) || (!unstable && tryProbeDirections(true));
+        decision.approachingTarget = moved && approaching;
 
         if (moved && meleeApproach)
         {

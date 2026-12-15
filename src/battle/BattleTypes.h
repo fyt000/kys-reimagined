@@ -138,6 +138,7 @@ struct MovementDecision
     MoveBlockReason blockReason = MoveBlockReason::None;
     int blockerId = -1;
     double dashDistance = 0.0;
+    bool approachingTarget = false;
 };
 
 struct BattleEvent

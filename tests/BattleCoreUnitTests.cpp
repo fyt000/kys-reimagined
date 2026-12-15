@@ -87,8 +87,8 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     {
         CHECK(position.x < 100);
         CHECK(position.y != 100);
-        CHECK(mover.spriteFacing().x == position.x - 100);
-        CHECK(mover.spriteFacing().y == position.y - 100);
+        CHECK(mover.spriteFacing().x == 1);
+        CHECK(mover.spriteFacing().y == 0);
         CHECK(mover.motion.facing.x == 1);
         mover.animation.actType = 0;
         CHECK(mover.spriteFacing().x == 1);
@@ -101,7 +101,51 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     }
 }
 
-TEST_CASE("BattleFrameRunner_MovementDashReservesItsLandingAndAdvancesOncePerFrame", "[battle][movement]")
+TEST_CASE("Walking facing ignores corrections and follows sustained turns", "[battle][movement]")
+{
+    BattleRuntimeUnit mover;
+    mover.animation.actType = -1;
+    mover.motion.facing = {-1, 0};
+    for (int i = 0; i < 8; ++i)
+    {
+        mover.stride.advance({0, 5}, SceneTileWidth);
+        mover.stride.advance({0, -5}, SceneTileWidth);
+        CHECK(mover.spriteFacing().x == -1);
+    }
+    mover.stride.advance({10, 1}, SceneTileWidth);
+    CHECK(mover.spriteFacing().x == -1);
+    mover.stride.advance({10, 1}, SceneTileWidth);
+    CHECK(mover.spriteFacing().x > 0);
+    mover.stride.advance({20, -2}, SceneTileWidth);
+    CHECK(mover.spriteFacing().y > 0);
+    mover.stride.advance({0, -20}, SceneTileWidth);
+    CHECK(mover.spriteFacing().y < 0);
+    mover.animation.actType = 0;
+    CHECK(mover.spriteFacing().x == -1);
+}
+
+TEST_CASE("Walking facing bridges brief interruptions but expires on a stop", "[battle][movement]")
+{
+    BattleStride stride;
+    stride.advance({10, 0}, SceneTileWidth);
+    stride.pause();
+    stride.advance({10, 0}, SceneTileWidth);
+    CHECK(stride.direction.x == 0);
+    stride.advance({10, 0}, SceneTileWidth);
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        stride.pause();
+        CHECK(stride.direction.x > 0);
+    }
+    stride.advance({5, 0}, SceneTileWidth);
+    stride.pause();
+    CHECK(stride.direction.x > 0);
+    for (int frame = 0; frame < 3; ++frame) stride.pause();
+    CHECK(stride.direction.x == 0);
+    CHECK(stride.displacement.x == 0);
+}
+
+TEST_CASE("BattleFrameRunner_FacesSustainedApproachesAndMovementDashes", "[battle][movement]")
 {
     BattleRuntimeState state;
     auto world = worldWith({ unit(0, 0, { 2160, 1800 }), unit(1, 1, { 2660, 1800 }),
@@ -120,20 +164,35 @@ TEST_CASE("BattleFrameRunner_MovementDashReservesItsLandingAndAdvancesOncePerFra
     state.units.requireCore(1).stats.speed = 0;
     state.units.requireCore(2).stats.speed = 0;
 
-    runBattleFrame(state);
-    const auto& mover = state.units.requireCore(0);
-    const auto& physics = state.units.require(0).movement.physics;
-    REQUIRE(state.movement.movementReservations.at(0).position.x == 2310);
-    REQUIRE(mover.motion.position.x == 2160);
-    for (int step = 1; step <= state.movement.config.dashFrames; ++step)
+    SECTION("Walking toward a distant target turns the sprite without changing aim")
     {
+        state.units.requireCore(2).motion.position = {2160, 2100};
+        state.units.require(0).movement.physics.movementDashCooldown = 60;
+        for (int i = 0; i < 6; ++i) runBattleFrame(state);
+        const auto& walker = state.units.requireCore(0);
+        CHECK(walker.motion.position.x > 2160);
+        CHECK(walker.spriteFacing().x > 0);
+        CHECK(walker.motion.facing.x == -1);
+    }
+    SECTION("Movement dash reserves its landing and advances once per frame")
+    {
+        state.units.requireCore(0).stride.direction = {0, 1};
         runBattleFrame(state);
-        CHECK(mover.motion.position.x == 2160 + step * 30);
-        CHECK(mover.spriteFacing().x > 0);
-        CHECK(mover.motion.facing.x == -1);
-        CHECK(state.units.requireCore(2).motion.position.x == 2220);
-        CHECK(physics.movementDashFrames == state.movement.config.dashFrames - step);
-        CHECK(physics.movementDashCooldown == state.movement.config.dashCooldownFrames - step);
+        const auto& mover = state.units.requireCore(0);
+        const auto& physics = state.units.require(0).movement.physics;
+        REQUIRE(state.movement.movementReservations.at(0).position.x == 2310);
+        REQUIRE(mover.motion.position.x == 2160);
+        CHECK(mover.spriteFacing().y == 1);
+        for (int step = 1; step <= state.movement.config.dashFrames; ++step)
+        {
+            runBattleFrame(state);
+            CHECK(mover.motion.position.x == 2160 + step * 30);
+            CHECK(mover.spriteFacing().x > 0);
+            CHECK(mover.motion.facing.x == -1);
+            CHECK(state.units.requireCore(2).motion.position.x == 2220);
+            CHECK(physics.movementDashFrames == state.movement.config.dashFrames - step);
+            CHECK(physics.movementDashCooldown == state.movement.config.dashCooldownFrames - step);
+        }
     }
 }
 
@@ -147,7 +206,7 @@ TEST_CASE("Forced knockback clears the previous stride without turning the sprit
     auto& mover = state.units.requireCore(0);
     mover.motion.facing = {1, 0};
     mover.animation.actType = -1;
-    mover.locomotionDirection = {0, 1};
+    mover.stride.direction = {0, 1};
     mover.motion.velocity = {-5, 0};
     state.units.require(0).movement.physics.knockbackFrames = 2;
     runBattleFrame(state);

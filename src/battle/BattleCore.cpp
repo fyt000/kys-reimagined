@@ -33,7 +33,6 @@ void prepareMovementAgents(BattleRuntimeState& state)
 {
     for (auto& record : state.units.all())
     {
-        record.core.locomotionDirection = {};
         const auto& unit = record.core;
         auto& agent = record.movement;
         agent.active = unit.feignedDeathFrames == 0
@@ -275,19 +274,28 @@ BattleTickResult commitFrameMovement(
     state.movement.movementReservations = std::move(movement.movementReservations);
     state.movement.yieldRequests = std::move(movement.yieldRequests);
     state.movement.detourRequests = std::move(movement.detourRequests);
+    for (auto& record : state.units.all())
+        if (!movement.decisions.contains(record.core.id)) record.core.stride = {};
     for (const auto& [unitId, decision] : movement.decisions)
     {
         auto& record = state.units.require(unitId);
         auto& agent = record.movement;
         // Capture displacement before physics commits the final dash step and clears its velocity.
         const auto& physics = agent.physics;
-        if ((decision.action == MovementAction::Move || decision.action == MovementAction::Dash)
-            && !physics.knockbackFrames && !physics.knockbackControlFrames && !physics.actionDashFrames)
+        auto& unit = record.core;
+        auto step = decision.destination - unit.motion.position;
+        step.z = 0;
+        if (physics.knockbackFrames || physics.knockbackControlFrames || physics.actionDashFrames
+            || !unit.alive || unit.haveAction || unit.animation.actType >= 0)
         {
-            auto step = decision.destination - record.core.motion.position;
-            step.z = 0;
-            record.core.locomotionDirection = step;
+            unit.stride = {};
         }
+        else if (decision.action == MovementAction::Dash && step.norm() > 0.01f)
+            unit.stride = {step};
+        else if (decision.approachingTarget)
+            unit.stride.advance(step, state.movement.config.tileWidth);
+        else
+            unit.stride.pause();
         agent.targetId = decision.targetId;
         agent.assignedSlot = decision.slot;
         agent.slotSwitchCooldownRemaining = decision.slotSwitchCooldownRemaining;

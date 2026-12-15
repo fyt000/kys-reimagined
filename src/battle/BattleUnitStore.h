@@ -24,6 +24,36 @@ struct BattleGridTransform
     Point toGrid(Pointf position) const;
 };
 
+struct BattleStride
+{
+    Pointf direction;
+    Pointf displacement;
+    int pausedFrames{};
+
+    void pause()
+    {
+        // Only carry an established heading across a brief stop, never a partial step.
+        constexpr int maxFrames = 3;
+        displacement = {};
+        if (direction.norm() > 0.01f && ++pausedFrames > maxFrames)
+            *this = {};
+    }
+
+    void advance(Pointf step, double tileWidth)
+    {
+        pausedFrames = 0;
+        // Opposing corrections cancel. Keep the previous heading through small steering changes.
+        displacement += step;
+        const auto distance = displacement.norm();
+        if (distance < tileWidth * 0.5) return;
+        constexpr double cos45 = 0.7071067811865476;
+        const auto dot = direction.x * displacement.x + direction.y * displacement.y;
+        if (dot <= cos45 * direction.norm() * distance)
+            direction = displacement;
+        displacement = {};
+    }
+};
+
 struct BattleRuntimeUnit
 {
     int id = -1;
@@ -58,12 +88,12 @@ struct BattleRuntimeUnit
     int chessInstanceId = -1;
 
     // Combat facing also determines hit shaping and cast aim. Only the sprite turns while walking.
-    Pointf locomotionDirection;
+    BattleStride stride;
 
     Pointf spriteFacing() const
     {
-        if (alive && !haveAction && animation.actType < 0 && locomotionDirection.norm() > 0.01f)
-            return locomotionDirection;
+        if (alive && !haveAction && animation.actType < 0 && stride.direction.norm() > 0.01f)
+            return stride.direction;
         return motion.facing;
     }
 
