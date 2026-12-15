@@ -374,7 +374,7 @@ private:
         const auto frame = Layout::team(side);
         const int x = frame.x + 12;
         panel(frame.x, frame.y, frame.w, frame.h);
-        label(std::format("{} · {} 名", side == 0 ? "我方" : "敵方", teams_[side].size()),
+        label(std::format("{}　{}名", side == 0 ? "我方" : "敵方", teams_[side].size()),
             Type::sectionTitle, x, frame.y + 14, side == 0 ? positive : negative, 140);
         if (const auto* button = neigongControls_[side])
         {
