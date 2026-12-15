@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const loaderCode = fs.readFileSync(new URL('./sprite-loader.js', import.meta.url), 'utf8');
+const workerCode = fs.readFileSync(new URL('./sprite-worker.js', import.meta.url), 'utf8');
+
+function createLoaderFixture({createWorker, withGlobalWorker = false} = {}) {
+    const warnings = [];
+    const context = {
+        console: {warn: (...args) => warnings.push(args)}
+    };
+    if (withGlobalWorker) {
+        context.Worker = function FakeGlobalWorker() {
+            return createWorker();
+        };
+    }
+    const factory = vm.runInNewContext(loaderCode + '\ncreateSpriteLoader;', context);
+    const loader = createWorker && !withGlobalWorker ? factory(createWorker) : factory();
+    return {loader, warnings};
+}
+
+function makeFakeWorker() {
+    const posted = [];
+    return {
+        posted,
+        terminated: false,
+        terminate() { this.terminated = true; },
+        postMessage(data, transfer) {
+            posted.push({data, transfer});
+        },
+        reply(data) {
+            this.onmessage?.({data});
+        },
+        fail(message = 'boom') {
+            this.onerror?.({message});
+        },
+        messageError() {
+            this.onmessageerror?.({});
+        }
+    };
+}
+
+test('lazily launches one worker, transfers copied buffers, and returns decoded bytes', () => {
+    const workers = [];
+    const {loader} = createLoaderFixture({
+        createWorker: () => {
+            const worker = makeFakeWorker();
+            workers.push(worker);
+            return worker;
+        }
+    });
+
+    assert.equal(loader.available(), true);
+    assert.equal(workers.length, 0);
+
+    const heap = new Uint8Array(64);
+    heap.set([10, 20, 30, 40], 8);
+    const id1 = loader.submit(heap, 8, 4);
+    const id2 = loader.submit(heap, 8, 2);
+
+    assert.equal(workers.length, 1);
+    assert.ok(id1 > 0 && id2 > 0 && id1 !== id2);
+    assert.equal(loader.pollSize(id1), -1);
+    assert.equal(loader.pollSize(id2), -1);
+
+    const [{data: msg1, transfer: tr1}] = workers[0].posted;
+    assert.equal(msg1.id, id1);
+    assert.notEqual(msg1.payload, heap.buffer);
+    assert.deepEqual(Array.from(new Uint8Array(msg1.payload)), [10, 20, 30, 40]);
+    assert.equal(tr1.length, 1);
+    assert.equal(tr1[0], msg1.payload);
+
+    const out = Uint8Array.from([1, 2, 3, 4, 5]).buffer;
+    workers[0].reply({id: id1, result: out});
+    assert.equal(loader.pollSize(id1), 5);
+    assert.equal(loader.pollSize(id2), -1);
+
+    const dst = new Uint8Array(16);
+    assert.equal(loader.take(id1, dst, 4), 5);
+    assert.deepEqual(Array.from(dst.subarray(4, 9)), [1, 2, 3, 4, 5]);
+    assert.equal(loader.pollSize(id1), 0);
+
+    workers[0].reply({id: id2, result: null});
+    assert.equal(loader.pollSize(id2), 0);
+    assert.equal(loader.take(id2, dst, 0), 0);
+});
+
+test('cancel discards late results and clears unread completed results', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    const heap = Uint8Array.from([1, 2, 3]);
+
+    const id1 = loader.submit(heap, 0, 3);
+    const id2 = loader.submit(heap, 0, 3);
+
+    loader.cancel(id1);
+    worker.reply({id: id1, result: Uint8Array.from([9, 9]).buffer});
+    assert.equal(loader.pollSize(id1), 0);
+
+    worker.reply({id: id2, result: Uint8Array.from([7, 8]).buffer});
+    assert.equal(loader.pollSize(id2), 2);
+    loader.cancel(id2);
+    assert.equal(loader.pollSize(id2), 0);
+});
+
+test('unavailable when Worker is unsupported or constructor throws', () => {
+    const {loader: unsupported} = createLoaderFixture();
+    assert.equal(unsupported.available(), false);
+    assert.equal(unsupported.submit(new Uint8Array(4), 0, 4), 0);
+
+    const {loader: throwing, warnings} = createLoaderFixture({
+        createWorker: () => { throw new Error('CSP blocked'); }
+    });
+    assert.equal(throwing.available(), true);
+    assert.equal(throwing.submit(new Uint8Array(4), 0, 4), 0);
+    assert.equal(throwing.available(), false);
+    assert.equal(warnings.length, 1);
+});
+
+test('worker crash unblocks all inflight jobs and disables worker for future submits', () => {
+    const worker = makeFakeWorker();
+    const {loader, warnings} = createLoaderFixture({createWorker: () => worker});
+    const heap = Uint8Array.from([1, 2, 3, 4]);
+
+    const id1 = loader.submit(heap, 0, 4);
+    const id2 = loader.submit(heap, 0, 4);
+    assert.equal(loader.pollSize(id1), -1);
+    assert.equal(loader.pollSize(id2), -1);
+
+    worker.fail('Script load failed');
+    assert.equal(worker.terminated, true);
+    assert.equal(loader.available(), false);
+    assert.equal(loader.pollSize(id1), 0);
+    assert.equal(loader.pollSize(id2), 0);
+    assert.equal(loader.submit(heap, 0, 4), 0);
+    assert.equal(warnings.length, 1);
+});
+
+test('fatal worker message and messageerror fail cleanly without hanging', () => {
+    const worker1 = makeFakeWorker();
+    const {loader: l1} = createLoaderFixture({createWorker: () => worker1});
+    const id1 = l1.submit(new Uint8Array([5]), 0, 1);
+    worker1.reply({fatal: 'WASM OOM'});
+    assert.equal(worker1.terminated, true);
+    assert.equal(l1.available(), false);
+    assert.equal(l1.pollSize(id1), 0);
+
+    const worker2 = makeFakeWorker();
+    const {loader: l2} = createLoaderFixture({createWorker: () => worker2});
+    const id2 = l2.submit(new Uint8Array([5]), 0, 1);
+    worker2.messageError();
+    assert.equal(worker2.terminated, true);
+    assert.equal(l2.available(), false);
+    assert.equal(l2.pollSize(id2), 0);
+});
+
+test('sprite-worker pre-js queues until ready, transfers result, and reports abort as fatal', async () => {
+    const heap = new Uint8Array(256);
+    const posted = [];
+    const freed = [];
+    const Module = {};
+    const self = {};
+
+    const ctx = {
+        Module,
+        self,
+        HEAPU8: heap,
+        postMessage(data, transfer) { posted.push({data, transfer}); },
+        _malloc(size) { return size > 100 ? 0 : 16; },
+        _free(ptr) { freed.push(ptr); },
+        _decode_sprite(ptr, size) {
+            if (heap[ptr] === 0xff) return 0;
+            heap.set([42, 43, 44], 128);
+            return 3;
+        },
+        _decode_sprite_result() { return 128; }
+    };
+    vm.runInNewContext(workerCode, ctx);
+
+    const p1 = self.onmessage({data: {id: 1, payload: Uint8Array.from([1, 2]).buffer}});
+    const p2 = self.onmessage({data: {id: 2, payload: Uint8Array.from([0xff]).buffer}});
+    const p3 = self.onmessage({data: {id: 3, payload: new Uint8Array(120).buffer}});
+    assert.equal(posted.length, 0);
+
+    Module.onRuntimeInitialized();
+    await Promise.all([p1, p2, p3]);
+
+    assert.equal(posted.length, 3);
+    assert.equal(posted[0].data.id, 1);
+    assert.deepEqual(Array.from(new Uint8Array(posted[0].data.result)), [42, 43, 44]);
+    assert.equal(posted[0].transfer.length, 1);
+    assert.equal(posted[0].transfer[0], posted[0].data.result);
+    assert.deepEqual({...posted[1].data}, {id: 2, result: null});
+    assert.deepEqual({...posted[2].data}, {id: 3, result: null});
+    assert.deepEqual(freed, [16, 16]);
+
+    Module.onAbort('Out of memory');
+    assert.equal(posted.length, 4);
+    assert.deepEqual({...posted[3].data}, {fatal: 'Out of memory'});
+});

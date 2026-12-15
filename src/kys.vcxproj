@@ -205,6 +205,7 @@
     <ClCompile Include="ScenePreloader.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="TextureManager.cpp" />
+    <ClCompile Include="SpriteDecodeJob.cpp" />
     <ClCompile Include="UISave.cpp" />
     <ClCompile Include="Weather.cpp" />
   </ItemGroup>
@@ -378,6 +379,7 @@
     <ClInclude Include="Scene.h" />
     <ClInclude Include="SubScene.h" />
     <ClInclude Include="TextureManager.h" />
+    <ClInclude Include="SpriteDecodeJob.h" />
     <ClInclude Include="Types.h" />
     <ClInclude Include="UISave.h" />
     <ClInclude Include="Weather.h" />

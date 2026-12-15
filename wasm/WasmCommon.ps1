@@ -285,6 +285,7 @@ function Get-WasmBuildArtifactNames
         (Get-WasmMainHtmlFileName)
         'kyschess.js'
         'music-worker.js'
+        'sprite-worker.js'
         (Get-WasmManifestFileName)
         'kyschess.wasm'
     )
@@ -295,6 +296,7 @@ function Get-WasmSiteAssetNames
     @(
         'wasm-loader.js'
         'music-loader.js'
+        'sprite-loader.js'
         'favicon.png'
         'apple-touch-icon.png'
         'icon-192.png'

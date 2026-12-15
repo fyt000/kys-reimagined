@@ -51,8 +51,28 @@ target_link_options(music-worker PRIVATE
     --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/music-worker.js")
 set_target_properties(music-worker PROPERTIES LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/music-worker.js")
 
+# A dedicated, self-contained Worker keeps sprite decoding off the Asyncify game
+# stack without pthreads or cross-origin isolation.
+add_executable(sprite-worker sprite-worker.cpp "${KYS_ROOT}/src/TextureUpload.cpp")
+target_link_libraries(sprite-worker
+    SDL3_image
+    webpdemux
+    webpmux
+    webp
+    sharpyuv
+    png
+    SDL3
+    z
+)
+target_link_options(sprite-worker PRIVATE
+    --no-entry -O3 -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
+    -sEXPORTED_FUNCTIONS=_malloc,_free
+    -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sFILESYSTEM=0
+    --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/sprite-worker.js")
+set_target_properties(sprite-worker PROPERTIES LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sprite-worker.js")
+
 add_executable(kyschess ${SRC_LIST})
-add_dependencies(kyschess music-worker)
+add_dependencies(kyschess music-worker sprite-worker)
 target_compile_definitions(kyschess PRIVATE BOOST_ASIO_DISABLE_THREADS)
 kys_enable_deterministic_floating_point(kyschess)
 
@@ -109,4 +129,5 @@ set_target_properties(kyschess PROPERTIES LINK_DEPENDS "${CMAKE_SOURCE_DIR}/shel
 set_target_properties(kyschess PROPERTIES SUFFIX ".html")
 
 configure_file(music-loader.js music-loader.js COPYONLY)
+configure_file(sprite-loader.js sprite-loader.js COPYONLY)
 configure_file(wasm-loader.js wasm-loader.js COPYONLY)

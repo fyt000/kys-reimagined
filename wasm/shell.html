@@ -115,6 +115,7 @@
     </div>
     <script src="wasm-loader.js"></script>
     <script src="music-loader.js"></script>
+    <script src="sprite-loader.js"></script>
     <script>
         var statusEl = document.getElementById('status');
         var startupProgress = document.getElementById('startup-progress');
@@ -322,6 +323,7 @@
                     };
                 });
                 Module.kysMusic = createMusicLoader(lazyAssets);
+                Module.kysSpriteDecoder = createSpriteLoader();
                 var origOpen = FS.open;
                 FS.open = function(path, flags, mode) {
                     var node = lazyAssets.find(path);

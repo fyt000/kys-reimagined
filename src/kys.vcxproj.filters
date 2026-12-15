@@ -161,6 +161,9 @@
     <ClCompile Include="TextureManager.cpp">
       <Filter>texture</Filter>
     </ClCompile>
+    <ClCompile Include="SpriteDecodeJob.cpp">
+      <Filter>texture</Filter>
+    </ClCompile>
     <ClCompile Include="Audio.cpp">
       <Filter>audio</Filter>
     </ClCompile>
@@ -353,6 +356,9 @@
       <Filter>point</Filter>
     </ClInclude>
     <ClInclude Include="TextureManager.h">
+      <Filter>texture</Filter>
+    </ClInclude>
+    <ClInclude Include="SpriteDecodeJob.h">
       <Filter>texture</Filter>
     </ClInclude>
     <ClInclude Include="Audio.h">
