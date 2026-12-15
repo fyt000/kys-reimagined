@@ -599,7 +599,7 @@ ChessRuleErrorCode ChessGameSession::validateAction(const ChessAction& action) c
             }
             const auto readiness = ChessManagementRules::deploymentReadiness(state_, *content_);
             if (readiness != ChessRuleErrorCode::None) return readiness;
-            return ChessBattlePlanner::fittingMaps(state_, *content_).empty()
+            return content_->battleMapRotation().empty()
                 ? ChessRuleErrorCode::InvalidMap : ChessRuleErrorCode::None;
         }
         if (action.type == ChessActionType::StartChallenge)
@@ -611,7 +611,7 @@ ChessRuleErrorCode ChessGameSession::validateAction(const ChessAction& action) c
                 action.challengeName,
                 &BalanceConfig::ChallengeDef::name);
             if (challenge == content_->balance().challenges.end()) return ChessRuleErrorCode::UnknownChallenge;
-            return ChessBattlePlanner::fittingMaps(state_, *content_, &*challenge).empty()
+            return content_->battleMapRotation().empty()
                 ? ChessRuleErrorCode::InvalidMap : ChessRuleErrorCode::None;
         }
         if (action.type == ChessActionType::FinishRun)

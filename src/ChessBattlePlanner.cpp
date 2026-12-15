@@ -1,7 +1,6 @@
 #include "ChessBattlePlanner.h"
 
 #include "BattleSetupFactory.h"
-#include "ChessBattleMapCatalog.h"
 #include "ChessPvp.h"
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
@@ -617,19 +616,13 @@ void finishPreparation(
 {
     const auto talentSeed = chessBeveSha256("KYS_TALENT_BATTLE", random.rootSeed(), state.fight, battle.stableBattleId);
     for (int i = 0; i < 4; ++i) battle.talentBattleSeed |= static_cast<std::uint32_t>(talentSeed[i]) << (8 * i);
-    const int allyRequiredSlots = BattleSetupFactory::requiredFormationSlots(battle, 0);
-    const int enemyRequiredSlots = BattleSetupFactory::requiredFormationSlots(battle, 1);
-    battle.mapCandidates = ChessBattleMapCatalog::fittingMapIds(
-        content,
-        allyRequiredSlots,
-        enemyRequiredSlots);
+    battle.mapCandidates = content.battleMapRotation();
     assert(!battle.mapCandidates.empty());
     const bool canChooseMap = chessRosterHasActiveManagementRule(
         state,
         content,
         ChessNonBattleRuleKind::BattleMapChoice);
-    if (!battle.mapCandidates.empty()
-        && (!canChooseMap || battle.mapCandidates.size() == 1))
+    if (!canChooseMap || battle.mapCandidates.size() == 1)
     {
         battle.chosenMapId = battle.mapCandidates[random.nextInt(
             ChessRngStream::MapSelection,
@@ -645,34 +638,20 @@ void finishPreparation(
 
 }
 
-std::vector<int> ChessBattlePlanner::fittingMaps(const ChessSessionState& state,
-    const ChessGameContent& content, const BalanceConfig::ChallengeDef* challenge)
-{
-    const auto allies = prepareRosterPreview(state, content);
-    const int enemyCount = challenge ? static_cast<int>(challenge->enemies.size())
-        : static_cast<int>(campaignSlots(state, content).size());
-    return ChessBattleMapCatalog::fittingMapIds(content,
-        BattleSetupFactory::requiredFormationSlots(allies, 0), enemyCount);
-}
-
 bool ChessBattlePlanner::chosenMapFits(const PreparedChessBattle& battle, const ChessGameContent& content)
 {
-    if (battle.kind == PreparedChessBattleKind::Standalone)
+    if (battle.kind != PreparedChessBattleKind::Standalone
+        && !std::ranges::contains(content.battleMapRotation(), battle.chosenMapId)) return false;
+    if (battle.layout == PreparedChessBattleLayout::PvpArena)
     {
-        if (battle.layout == PreparedChessBattleLayout::PvpArena)
-        {
-            std::string error;
-            return battle.chosenMapId == ChessPvpMapLayout::BattleId
-                && BattleSetupFactory::requiredFormationSlots(battle, 0) <= kChessFormationSlotCount
-                && BattleSetupFactory::requiredFormationSlots(battle, 1) <= kChessFormationSlotCount
-                && ChessPvpMapLayout::validate(content, error);
-        }
-        return BattleSetupFactory::mapCanFit(content, battle.chosenMapId,
-            BattleSetupFactory::requiredFormationSlots(battle, 0), BattleSetupFactory::requiredFormationSlots(battle, 1));
+        std::string error;
+        return battle.kind == PreparedChessBattleKind::Standalone && battle.chosenMapId == ChessPvpMapLayout::BattleId
+            && BattleSetupFactory::requiredFormationSlots(battle, 0) <= kChessFormationSlotCount
+            && BattleSetupFactory::requiredFormationSlots(battle, 1) <= kChessFormationSlotCount
+            && ChessPvpMapLayout::validate(content, error);
     }
-    const auto fitting = ChessBattleMapCatalog::fittingMapIds(content,
+    return BattleSetupFactory::mapCanFit(content, battle.chosenMapId,
         BattleSetupFactory::requiredFormationSlots(battle, 0), BattleSetupFactory::requiredFormationSlots(battle, 1));
-    return std::ranges::contains(fitting, battle.chosenMapId);
 }
 
 bool ChessBattlePlanner::preparedRosterIsReady(const ChessSessionState& state, const ChessGameContent& content)
@@ -697,8 +676,7 @@ bool ChessBattlePlanner::preparedRosterIsReady(const ChessSessionState& state, c
         }
     }
     if (frozen != expected.units || battle.comboModifiersByTeam[0] != expected.comboModifiersByTeam[0]) return false;
-    const auto maps = ChessBattleMapCatalog::fittingMapIds(content,
-        BattleSetupFactory::requiredFormationSlots(battle, 0), BattleSetupFactory::requiredFormationSlots(battle, 1));
+    const auto& maps = content.battleMapRotation();
     if (battle.mapCandidates.empty() || !std::ranges::all_of(battle.mapCandidates,
         [&](int id) { return std::ranges::contains(maps, id); })) return false;
     return battle.chosenMapId < 0 || std::ranges::contains(battle.mapCandidates, battle.chosenMapId);

@@ -5,7 +5,6 @@
 #include "ChessDiagnostics.h"
 
 #include <filesystem>
-#include <vector>
 
 namespace KysChess
 {
@@ -27,10 +26,6 @@ class ChessBattleMapCatalog
 public:
     static bool load(const std::filesystem::path& configRoot, ChessGameContentData& data,
         const ChessDiagnosticSink& diagnostics = {});
-    static std::vector<int> fittingMapIds(
-        const ChessGameContent& content,
-        int allyCount,
-        int enemyCount);
 };
 
 }

@@ -158,6 +158,7 @@ public:
     const std::vector<ChessMagicEffectDefinition>& magicEffects() const { return data_->magicEffects; }
 
     const std::map<int, ChessBattleMapDefinition>& battleMaps() const { return data_->battleMaps; }
+    const std::vector<int>& battleMapRotation() const { return battleMapRotation_; }
 
     const std::map<int, ChessBattlefieldDefinition>& battlefields() const { return data_->battlefields; }
 
@@ -189,6 +190,7 @@ private:
     std::shared_ptr<const BackboneConversions> backboneConversions_;
     ChessSha256 contentFingerprint_{ };
     std::string gameVersion_;
+    std::vector<int> battleMapRotation_;
 };
 
 std::vector<std::pair<const ChessMagicDefinition*, int>> chessRoleMagicsForStar(

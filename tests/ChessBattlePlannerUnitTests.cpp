@@ -1,6 +1,5 @@
 #include "BattleSetupFactory.h"
 #include "BattleSceneUnitStore.h"
-#include "ChessBattleMapCatalog.h"
 #include "ChessBattlePlanner.h"
 #include "ChessCombo.h"
 #include "ChessGameSessionTestHelpers.h"
@@ -425,9 +424,7 @@ TEST_CASE("campaign selection skips fitting standalone maps sharing a rotation b
     const ChessGameContent content(std::move(data));
 
     REQUIRE(BattleSetupFactory::mapCanFit(content, 701, 11, 14));
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 14).empty());
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 13) == std::vector<int>{17});
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 10) == std::vector<int>{6, 17});
+    CHECK(content.battleMapRotation() == std::vector<int>{6, 17});
 }
 
 TEST_CASE("eleven piece maps retain existing clone candidates before authored supplemental cells", "[chess][planner][map][clone]")

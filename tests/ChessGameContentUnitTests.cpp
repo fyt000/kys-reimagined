@@ -670,8 +670,7 @@ TEST_CASE("battle YAML binds ordered formation slots to validated terrain", "[ch
     CHECK(BattleSetupFactory::mapCanFit(content, 700, 11, 12));
     CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 12, 12));
     CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 11, 13));
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 12)
-        == ChessBattleMapCatalog::fittingMapIds(content, 1, 1));
+    CHECK(std::ranges::contains(content.battleMapRotation(), 700));
 }
 
 TEST_CASE("challenge configuration rejects duplicate challenge names", "[chess][content][config]")

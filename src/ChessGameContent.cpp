@@ -823,6 +823,9 @@ ChessGameContent::ChessGameContent(ChessGameContentData data, std::string gameVe
       contentFingerprint_(chessContentFingerprint(*data_)),
       gameVersion_(std::move(gameVersion))
 {
+    // The catalog validates every playable layout against the largest supported formation.
+    for (const auto& [id, map] : data_->battleMaps)
+        if (map.inRotation) battleMapRotation_.push_back(id);
 }
 
 std::shared_ptr<const ChessGameContent> ChessGameContent::withGameVersion(

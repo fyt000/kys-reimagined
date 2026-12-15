@@ -1,7 +1,6 @@
 #include "ChessStandaloneBattle.h"
 
 #include "BattleSetupFactory.h"
-#include "ChessBattleMapCatalog.h"
 #include "ChessPvp.h"
 
 #include <algorithm>
@@ -111,7 +110,7 @@ bool validateTeamFormation(
     {
         if (limitSequentialFormation && team.pieces.size() > kChessFormationSlotCount)
         {
-            error = std::format("{}陣容超過十名棋子", name);
+            error = std::format("{}陣容超過十一名棋子", name);
             return false;
         }
         return true;
@@ -274,8 +273,12 @@ std::optional<ChessStandaloneBattleBuild> ChessStandaloneBattle::prepare(
     }
     else
     {
-        prepared.mapCandidates = ChessBattleMapCatalog::fittingMapIds(
-            *content, allyRequiredSlots, enemyRequiredSlots);
+        prepared.mapCandidates = content->battleMapRotation();
+        // Custom CLI battles can request more enemies than a normal formation.
+        if (enemyRequiredSlots > kChessFormationSlotCount)
+            std::erase_if(prepared.mapCandidates, [&](int id) {
+                return !BattleSetupFactory::mapCanFit(*content, id, allyRequiredSlots, enemyRequiredSlots);
+            });
         if (prepared.mapCandidates.empty())
         {
             error = "沒有可容納目前陣容的戰場";

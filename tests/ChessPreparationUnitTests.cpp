@@ -262,16 +262,11 @@ TEST_CASE("bench purchases cannot leave a merge on the lineup or overflow the be
     CHECK_FALSE(std::ranges::contains(state.formationSlots, merged->primaryId));
 }
 
-TEST_CASE("no fitting campaign map rejects preparation without consuming state or random", "[chess][preparation][map]")
+TEST_CASE("empty campaign rotation rejects preparation without consuming state or random", "[chess][preparation][map]")
 {
     auto data = capacityTestData();
     data.battleMaps.erase(17);
-    data.balance.enemyTable = {std::vector<BalanceConfig::EnemySlot>(12, {1, 1})};
-    auto raw = data.battleMaps.at(6);
-    raw.id = 701;
-    raw.inRotation = false;
-    raw.enemyPositions.resize(12);
-    data.battleMaps.emplace(raw.id, raw);
+    data.battleMaps.at(6).inRotation = false;
     const auto content = std::make_shared<const ChessGameContent>(std::move(data));
     ChessGameSession session(content, 70);
     auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
@@ -284,7 +279,7 @@ TEST_CASE("no fitting campaign map rejects preparation without consuming state o
     CHECK(session.submitAndDrain({ChessActionType::PrepareBattle}).error == ChessRuleErrorCode::InvalidMap);
     CHECK(session.state() == before);
     CHECK(session.random().state() == random);
-    CHECK(ChessBattlePlanner::fittingMaps(session.state(), *content).empty());
+    CHECK(content->battleMapRotation().empty());
     CHECK(BattleSetupFactory::requiredFormationSlots(ChessBattlePlanner::prepareRosterPreview(session.state(), *content), 0) == 11);
 }
 

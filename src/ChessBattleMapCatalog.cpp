@@ -1,5 +1,4 @@
 #include "ChessBattleMapCatalog.h"
-#include "BattleSetupFactory.h"
 #include "BiomeKit.h"
 #include "ChessSessionTypes.h"
 #include "Utf8Path.h"
@@ -295,20 +294,5 @@ void ChessRiversideMap::addTo(ChessGameContentData& data)
     data.battleMaps.emplace(map.id, std::move(map));
     data.battlefields.emplace(field.id, std::move(field));
 }
-
-std::vector<int> ChessBattleMapCatalog::fittingMapIds(
-    const ChessGameContent& content,
-    int allyCount,
-    int enemyCount)
-{
-    std::vector<int> result;
-    for (const auto& [id, map] : content.battleMaps())
-    {
-        if (map.inRotation && BattleSetupFactory::mapCanFit(content, id, allyCount, enemyCount))
-            result.push_back(id);
-    }
-    return result;
-}
-
 
 }  // namespace KysChess

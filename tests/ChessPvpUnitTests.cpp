@@ -1,5 +1,4 @@
 #include "BattleSetupFactory.h"
-#include "ChessBattleMapCatalog.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessPvp.h"
 #include "ChessReplayJournal.h"
@@ -462,7 +461,7 @@ TEST_CASE("A playable PvP arena outside rotation is never offered as a campaign 
     const ChessGameContent content(std::move(data));
 
     REQUIRE(BattleSetupFactory::mapCanFit(content, ChessPvpMapLayout::BattleId, 1, 1));
-    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 1, 1).empty());
+    CHECK(content.battleMapRotation().empty());
 }
 
 TEST_CASE("PvP standalone build uses explicit formation and isolated campaign state", "[chess][pvp][battle]")
