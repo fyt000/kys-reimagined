@@ -39,7 +39,7 @@ struct SevenStarVolley final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext) const override
     {
-        return std::format("羈絆成員合計每出招{}次，各向同一目標發出一道威力{}的追蹤劍氣，物理傷害按各自攻擊與目標防禦計算", 出招次數, 武功威力);
+        return std::format("羈絆成員合計每出招{}次，各向同一目標發出一道威力{}的追蹤劍氣，打擊傷害按各自攻擊與目標防禦計算", 出招次數, 武功威力);
     }
 };
 
@@ -399,7 +399,7 @@ struct AdaptToAttacker final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext) const override
     {
-        return std::format("每次受擊，自身受到該敵人的攻擊傷害{:+}%，每名敵人最多{}層",
+        return std::format("每次受擊，自身受到該敵人的打擊傷害{:+}%，每名敵人最多{}層",
             每層承傷百分比, 層數上限);
     }
 };

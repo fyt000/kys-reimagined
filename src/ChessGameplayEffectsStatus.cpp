@@ -137,7 +137,7 @@ struct SwordAlliesGuard final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招時，友方御劍角色獲得一層劍意護身，持續{}；下一次受到的直接攻擊傷害降低{}%並消耗；最多一層；中毒、流血及其他非攻擊傷害不會觸發；重複施加刷新持續時間",
+                "出招時，友方御劍角色獲得一層劍意護身，持續{}。下次遭直接攻擊命中時消耗，使該擊傷害降低{}%。中毒與流血不會觸發。重複施加只刷新時間。",
                 style.duration(持續幀數),
                 減傷百分比);
         }
@@ -715,13 +715,13 @@ struct CastStackDamageAndReduction final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("每次出招增加{}層，最多{}層；每層攻擊傷害{:+}%、承受傷害{:+}%；此來源獨立累積層數",
+            return std::format("每次出招增加{}層，最多{}層；每層武功傷害{:+}%、承受傷害{:+}%；此來源獨立累積層數",
                                每次層數,
                                層數上限,
                                每層增傷百分比,
                                每層承傷百分比);
         }
-        return std::format("出招：疊{}層，上限{}層；每層攻擊傷害{:+}%、承傷{:+}%",
+        return std::format("出招：疊{}層，上限{}層；每層武功傷害{:+}%、承傷{:+}%",
                            每次層數,
                            層數上限,
                            每層增傷百分比,

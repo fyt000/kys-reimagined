@@ -252,7 +252,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         case DamageModifierOperation::CapSingleHitAtValue: amount = std::format("單次上限 {}", modifier.amount); break;
         case DamageModifierOperation::ExecuteBelowMaxHpPercent: amount = std::format("斬殺線 {}%", modifier.amount); break;
         }
-        const auto channel = modifier.channel == DamageChannel::Skill ? "武功" : modifier.channel == DamageChannel::Dot ? "持續" :
+        const auto channel = modifier.channel == DamageChannel::Skill ? "打擊" : modifier.channel == DamageChannel::Dot ? "持續" :
             modifier.channel == DamageChannel::Effect                                                                   ? "效果" :
                                                                                                                           "全部";
         const auto stage = modifier.stage == DamageModifierStage::BeforeDefense ? "防禦前" : modifier.stage == DamageModifierStage::AfterDefense ? "防禦後" :

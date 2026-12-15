@@ -759,7 +759,7 @@ struct EveryNthHitDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext) const override
     {
-        return std::format("每命中{}次，該次攻擊傷害為原本的{}%", 命中次數, 傷害百分比);
+        return std::format("每命中{}次，該次傷害為原本的{}%", 命中次數, 傷害百分比);
     }
 };
 
@@ -900,7 +900,7 @@ struct MissingHealthAttackDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext) const override
     {
-        return std::format("依失血比例增加攻擊傷害，最高追加攻擊的{}%", 攻擊百分比);
+        return std::format("依失血比例增加打擊傷害，最高追加攻擊的{}%", 攻擊百分比);
     }
 };
 
@@ -1060,7 +1060,7 @@ struct MpRatioDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext style) const override
     {
-        return std::format("攻擊傷害隨內力比例提高，最多+{}%", 滿內增傷百分比);
+        return std::format("打擊傷害隨內力比例提高，最多+{}%", 滿內增傷百分比);
     }
 };
 
@@ -1140,7 +1140,7 @@ struct DeathExplosionTracking final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext context) const override
     {
-        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的物理傷害，無視防禦並眩暈{}",
+        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的打擊傷害，無視防禦並眩暈{}",
             範圍格數, 目標數, 生命傷害百分比, context.duration(眩暈幀數));
     }
 };
@@ -1174,7 +1174,7 @@ struct FiveWheelVolley final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext) const override
     {
-        return std::format("每自主出招{}次，向最近的{}名敵人各發一輪，每輪按自身攻擊與目標防禦計算物理傷害，倍率{}%", 出招次數, 目標數, 傷害百分比);
+        return std::format("每自主出招{}次，向最近的{}名敵人各發一輪，每輪按自身攻擊與目標防禦計算打擊傷害，倍率{}%", 出招次數, 目標數, 傷害百分比);
     }
 };
 

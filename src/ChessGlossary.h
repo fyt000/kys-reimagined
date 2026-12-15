@@ -34,7 +34,7 @@ struct ChessTermDefinition
 };
 
 inline const std::string meleeGuardDescription =
-    "主擊扣除目標生命後，短時間內受到其他敵人的物理傷害降低。每招限一次，再次觸發更新目標與時間。";
+    "主擊扣除目標生命後，短時間內受到其他敵人的打擊傷害降低。每招限一次，再次觸發更新目標與時間。";
 
 inline const std::string dodgeDescription = std::format(
     "讓來襲攻擊落空，避免該擊的傷害與命中效果。單次判定的閃避率上限為{}%。",
@@ -45,10 +45,10 @@ inline const std::string blockDescription = std::format(
     Battle::kBattleBlockChanceCapPct);
 
 inline const std::array chessGlossary{
-    ChessTermDefinition{"武功傷害返還", "按來襲武功傷害的比例，對攻擊者造成物理傷害。"},
+    ChessTermDefinition{"武功傷害返還", "受到普攻或絕招時，按武功傷害的一定比例反傷。返還的傷害屬於打擊傷害。"},
     ChessTermDefinition{"彈道回擊", "受符合條件的彈道命中時，向攻擊者發出回擊彈道。來襲命中照常結算。", "回擊彈道"},
     ChessTermDefinition{"格擋反擊", "有機率格擋可格擋的攻擊，並嘗試施放絕招反擊。", "格擋並嘗試施放絕招反擊"},
-    ChessTermDefinition{"武功傷害", "武功直接打擊造成的物理傷害。"},
+    ChessTermDefinition{"武功傷害", "普攻與絕招直接命中的傷害。武功增傷不會提高返還傷害、中毒或流血傷害。"},
     ChessTermDefinition{"必中", "略過閃避與格擋判定。無敵與護盾仍可保護目標。"},
     ChessTermDefinition{"純粹傷害", "略過固定防禦扣減的效果傷害，仍受百分比減傷與護盾影響。"},
     ChessTermDefinition{"護盾", "優先吸收傷害，剩餘傷害由生命承受。"},
@@ -58,7 +58,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"貫穿", "命中後繼續飛行，可擊中後方敵人。"},
     ChessTermDefinition{"清除彈道", "移除招式範圍內符合條件的敵方彈道。", "清除敵方彈道"},
     ChessTermDefinition{"處決傷害", "觸發時扣盡目標剩餘生命，略過護盾、傷害抵擋與無敵。", "處決"},
-    ChessTermDefinition{"物理傷害", "攻擊直接打擊造成的傷害，五種出招形態都可造成。"},
+    ChessTermDefinition{"打擊傷害", "包含普攻、絕招、劍氣追擊與返還傷害。中毒、流血與火區傷害另計。"},
     ChessTermDefinition{"中毒傷害", "中毒後定期發作的傷害。威力與次數依施毒效果而定。"},
     ChessTermDefinition{"流血傷害", "流血的持續傷害，略過防禦。"},
     ChessTermDefinition{"效果傷害", "由附加效果另行結算，例如火焰刀法留下的火區。"},

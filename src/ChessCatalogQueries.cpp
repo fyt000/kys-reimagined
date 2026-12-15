@@ -363,7 +363,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
     {
         result.geometry.text += "。主擊扣血後獲";
         appendChessDuration(result.geometry, tags.melee.guardFrames);
-        result.geometry.text += std::format("近戰護身，其他敵人造成的物理傷害降低{}%",
+        result.geometry.text += std::format("近戰護身，其他敵人造成的打擊傷害降低{}%",
             tags.melee.guardReductionPct);
     }
     annotateChessGlossaryTerms(result.geometry);

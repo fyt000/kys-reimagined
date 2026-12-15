@@ -257,7 +257,7 @@ TEST_CASE("御劍護身 grants sword allies one refreshing direct-hit guard", "[
     CHECK(reduction.operation == DamageModifierOperation::PercentAdd);
     CHECK(std::holds_alternative<ConsumeThisStatusAction>(guard.actions.back().value));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("40%"));
-    CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("非攻擊傷害不會觸發"));
+    CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("中毒與流血不會觸發"));
 }
 
 TEST_CASE("Magic loader rejects duplicate identities and invalid source attachments", "[chess][effects][named][magic]")

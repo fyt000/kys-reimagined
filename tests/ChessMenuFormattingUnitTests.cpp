@@ -113,7 +113,7 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
 {
     using enum BattleDamageKind;
     for (const auto& [kind, label] : std::array<std::pair<BattleDamageKind, std::string_view>, 7>{{
-        {Physical, "物理傷害"}, {Skill, "物理傷害"}, {Poison, "中毒傷害"}, {Bleed, "流血傷害"},
+        {Physical, "打擊傷害"}, {Skill, "打擊傷害"}, {Poison, "中毒傷害"}, {Bleed, "流血傷害"},
         {Effect, "效果傷害"}, {Pure, "純粹傷害"}, {Execute, "處決傷害"}}})
     {
         const auto term = chessDamageTerm(kind);

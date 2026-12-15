@@ -44,7 +44,7 @@ TEST_CASE("BattleLogPresenter_BuildsRowsAndFormattedEntries", "[battle][log_pres
     CHECK(model.enemies[0].damageTaken == 20);
     REQUIRE(model.entries.size() == 2);
     CHECK(model.entries[0].category == BattleLogEntryCategory::Damage);
-    CHECK(model.entries[0].plainText() == "[ 0.20秒 / 12幀] 段譽 施放 六脈神劍 命中 岳不群，造成 20 點物理傷害（連擊增傷 +20%）");
+    CHECK(model.entries[0].plainText() == "[ 0.20秒 / 12幀] 段譽 施放 六脈神劍 命中 岳不群，造成 20 點打擊傷害（連擊增傷 +20%）");
 }
 
 TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[battle][log_presenter][logging]")
@@ -270,5 +270,5 @@ TEST_CASE("BattleLogPresenter_OmitsDamageDetailParensWhenSegmentsHaveNoVisibleTe
     auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries[0].plainText() == "[ 4.20秒 / 252幀] 郭襄 施放 滅劍絕劍 命中 玄慈，造成 205 點物理傷害");
+    CHECK(model.entries[0].plainText() == "[ 4.20秒 / 252幀] 郭襄 施放 滅劍絕劍 命中 玄慈，造成 205 點打擊傷害");
 }

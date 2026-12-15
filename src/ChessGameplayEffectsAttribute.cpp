@@ -509,7 +509,7 @@ struct HitStackDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionContext context) const override
     {
-        return std::format("每次命中使攻擊傷害{:+}%，持續{}，最多{}層", 每層增傷百分比, context.duration(持續幀數), 層數上限);
+        return std::format("每次命中使打擊傷害{:+}%，持續{}，最多{}層", 每層增傷百分比, context.duration(持續幀數), 層數上限);
     }
 };
 
@@ -889,7 +889,7 @@ struct MissingHealthFlatReduction final : GameplayEffectDefinition
     std::string describe(EffectDescriptionContext) const override
     {
         const auto magnitude = 點數 < 0 ? -點數 : 點數;
-        return std::format("依失血比例{}受到的攻擊傷害，最多{}點", 點數 < 0 ? "減少" : "增加", magnitude);
+        return std::format("依失血比例{}受到的打擊傷害，最多{}點", 點數 < 0 ? "減少" : "增加", magnitude);
     }
 };
 
@@ -915,7 +915,7 @@ struct MissingHealthPercentReduction final : GameplayEffectDefinition
     std::string describe(EffectDescriptionContext) const override
     {
         const auto magnitude = 百分比 < 0 ? -百分比 : 百分比;
-        return std::format("依失血比例{}受到的攻擊傷害，最多{}%", 百分比 < 0 ? "減少" : "增加", magnitude);
+        return std::format("依失血比例{}受到的打擊傷害，最多{}%", 百分比 < 0 ? "減少" : "增加", magnitude);
     }
 };
 

@@ -225,7 +225,7 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     CHECK(ultimate.ultimate);
     CHECK(ultimate.powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
     CHECK(ultimate.shape == "piercing");
-    CHECK(ultimate.geometry.text.starts_with("物理傷害，直線貫穿"));
+    CHECK(ultimate.geometry.text.starts_with("打擊傷害，直線貫穿"));
     CHECK(ultimate.geometry.text.contains("追加3擊，每擊35%威力"));
     CHECK(ultimate.effectNote.empty());
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("攻擊+4"));
@@ -543,7 +543,7 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     CHECK(converted.form == Ranged);
     CHECK(converted.shape == "piercing");
     CHECK(converted.selectDistance == Battle::DefaultForcedRangedSelectDistance);
-    CHECK(converted.geometry.text.starts_with("物理傷害，直線貫穿"));
+    CHECK(converted.geometry.text.starts_with("打擊傷害，直線貫穿"));
     const auto fullConverted = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(fullConverted.geometry.text == converted.geometry.text);
 }
@@ -623,7 +623,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
             if (style == Melee)
             {
                 CHECK(geometry.text.contains("獲0.52秒近戰護身"));
-                CHECK(geometry.text.contains("物理傷害降低17%"));
+                CHECK(geometry.text.contains("打擊傷害降低17%"));
                 CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
                 CHECK(std::ranges::any_of(layout.lines, [](const PanelTextPhysicalLine& line)
                 {
@@ -728,7 +728,7 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
     const auto ultimate = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(ultimate.form == Battle::BattleAttackForm::Ranged);
     CHECK(ultimate.shape == "piercing");
-    CHECK(ultimate.geometry.text == "物理傷害，向前展開180度齊射，彈道可貫穿");
+    CHECK(ultimate.geometry.text == "打擊傷害，向前展開180度齊射，彈道可貫穿");
     CHECK_FALSE(ultimate.geometry.text.contains("追加3擊，每擊35%威力"));
 }
 

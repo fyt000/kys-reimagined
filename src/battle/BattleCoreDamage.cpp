@@ -1808,7 +1808,7 @@ void applyDamageAndLifecycle(
         if (!source.core.alive || source.core.feignedDeathFrames > 0) continue;
         source.meleeGuard = {opponentId, state.movement.frame + 1 + melee.guardFrames};
         appendStatusEventLog(frame.logEvents, sourceId, sourceId,
-            std::format("近戰護身：與{}交手，接下來{}受到其他敵人的物理傷害降低{}%",
+            std::format("近戰護身：與{}交手，接下來{}受到其他敵人的打擊傷害降低{}%",
                 state.units.requireCore(opponentId).name, BattleTerms::formatBattleSeconds(melee.guardFrames), melee.guardReductionPct));
         frame.logEvents.back().skillName = "近戰護身";
     }
