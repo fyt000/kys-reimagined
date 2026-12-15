@@ -105,6 +105,25 @@ class ToolTests(unittest.TestCase):
         self.assertTrue((stage / "cc/sample.txt").is_file())
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_bootstrap_stages_one_walk_density_under_the_runtime_name(self):
+        script = self.folder / "bootstrap.ps1"
+        shutil.copyfile(ROOT / "bootstrap.ps1", script)
+        self.write("assets/external-runtime-assets.json", json.dumps({
+            "repository": "test/fixture", "releaseTag": "test", "packages": [],
+        }))
+        self.write("assets/cc/sample.txt", "cc")
+        self.write("assets/resource/chess-walk.zip", "2x")
+        self.write("assets/resource/chess-walk@1x.zip", "1x")
+        self.write("config/chess_submaps.yaml", "{}")
+        for options, expected in [(["-WalkDensity", "1"], "1x"), ([], "2x")]:
+            subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-Offline", "-Profile", "full", *options],
+                           check=True, capture_output=True)
+            for root in ("build/content/game", "work/game-dev"):
+                resources = self.folder / root / "resource"
+                self.assertEqual((resources / "chess-walk.zip").read_text(), expected)
+                self.assertFalse((resources / "chess-walk@1x.zip").exists())
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_bootstrap_retires_stamped_map_files_but_preserves_saves_and_local_edits(self):
         script = self.folder / "bootstrap.ps1"
         shutil.copyfile(ROOT / "bootstrap.ps1", script)

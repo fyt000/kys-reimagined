@@ -9,7 +9,7 @@ The game uses the tracked `cc/` and `resource/` directories. Authoring files sta
 - `assets/resource/head/<headId>.webp` — 98 canonical portraits from `chess-avatars-ready.zip` and 122 non-pool portraits (256×256 Q80)
 - `assets/avatar-masters/<headId>.png` — matching native 340×340 RGBA masters. Edit these and export to the same head ID. Only the WebPs ship.
 - `assets/resource/battle_vfx/` — Q80 battle effects. Each clip uses one density. The optional `sprites@2x` entry lists whitespace-separated frame IDs stored at twice their logical width and height. All other frames are 1×. Keep `index.txt` anchors and `vfx.json` measurements in logical units.
-- `assets/resource/chess-walk.zip` — four directions with seven frames each (idle, then six steps). The empty `sprites@2x` marker applies to all 28 frames. Keep `index.txt` pivots in logical units.
+- `assets/resource/chess-walk.zip` (default 2×) and `assets/resource/chess-walk@1x.zip` (native 1×) — four directions with seven frames each (idle, then six steps). Both use identical logical pivots in `index.txt`. Only the 2× pack includes the empty `sprites@2x` marker. Bootstrap stages the selected pack as `resource/chess-walk.zip`.
 - `assets/resource/kit-*.zip` — custom biome kit archives
 - `assets/biome-materials/` — Q80 ice and shoal textures for [worktree riverside builds](../tools/biome_kit/README.md). These inputs stay out of the runtime directories.
 - `assets/resource/chess-*.zip`, `chess-magic-icons/`, `chess_ui/` — custom chess UI, stage strips, and icons
@@ -58,6 +58,9 @@ Full setup downloads missing archives and verifies cached copies locally. Headle
 # Full local development (stages build/content/game and safely syncs work/game-dev
 # while preserving local save/*.json, save/setting.json, and config/release.ini)
 .\bootstrap.ps1 -Profile full
+
+# Use native 1× walking frames. Omit -WalkDensity to restore the 2× default.
+.\bootstrap.ps1 -Profile full -WalkDensity 1
 
 # Stage for packaging without syncing work/game-dev
 .\bootstrap.ps1 -Profile release

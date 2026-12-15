@@ -35,7 +35,10 @@ param(
 
     [switch]$Offline,
 
-    [switch]$SkipDependencyCheck
+    [switch]$SkipDependencyCheck,
+
+    [ValidateSet(1, 2)]
+    [int]$WalkDensity = 2
 )
 
 Set-StrictMode -Version Latest
@@ -174,8 +177,14 @@ function Get-StagingPath {
 function Copy-TrackedAssets {
     param([string]$Folder)
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $assetsRoot $Folder) -Recurse -File) {
-        $rel = $file.FullName.Substring($assetsRoot.Length + 1)
-        [IO.File]::Copy($file.FullName, (Get-StagingPath $rel), $true)
+        $rel = $file.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
+        # The renderer reads one walk archive and takes its density from the archive marker.
+        if ($rel -eq 'resource/chess-walk@1x.zip') { continue }
+        $source = $file.FullName
+        if ($rel -eq 'resource/chess-walk.zip' -and $WalkDensity -eq 1) {
+            $source = Join-Path $file.DirectoryName 'chess-walk@1x.zip'
+        }
+        [IO.File]::Copy($source, (Get-StagingPath $rel), $true)
     }
 }
 
