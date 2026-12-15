@@ -93,15 +93,17 @@ void appendStatusBar(
 
     if (layer == BarLayer::Action)
     {
+        // The runtime clears cooldownMax when ready, including before the first attack.
+        const int maximum = std::max(1, unit.animation.cooldownMax);
+        renderBar(extraBarY, CooldownBarHeight, maximum - unit.animation.cooldown,
+            maximum, {228, 179, 103, 255});
+
         const auto frozen = runtimeFrozenStatusForUnit(session, unit.id);
         if (frozen.frames > 0 && frozen.maxFrames > 0)
         {
-            renderBar(extraBarY, StunBarHeight, frozen.frames, frozen.maxFrames, {200, 220, 255, 255});
-        }
-        else if (unit.animation.cooldown > 0 && unit.animation.cooldownMax > 0)
-        {
-            renderBar(extraBarY, CooldownBarHeight, unit.animation.cooldownMax - unit.animation.cooldown,
-                unit.animation.cooldownMax, {228, 179, 103, 255});
+            // Leave one dark pixel between attack progress and the stun countdown.
+            renderBar(extraBarY + CooldownBarHeight + 1, StunBarHeight - CooldownBarHeight - 1,
+                frozen.frames, frozen.maxFrames, KysChess::ChessUiStyle::context);
         }
         return;
     }
@@ -143,8 +145,8 @@ void appendStatusBar(
         {
             const int shieldWidth = BattleSceneRenderMath::statusBarFillWidth(unit.shield, unit.vitals.maxHp);
             const int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
-            // Translucent gold overlay spans the health bar while keeping the underlying team color recognizable.
-            addRectangle({barLeft, hpBarY, visibleShieldWidth, StatusBarHeight}, {250, 200, 0, 255}, 136);
+            // Keep the team color visible below the opaque shield stripe.
+            addRectangle({barLeft, hpBarY, visibleShieldWidth, 2}, {250, 200, 0, 255}, 255);
         }
 
         const bool hasDamageBlocks = [&]()
