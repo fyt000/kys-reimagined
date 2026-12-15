@@ -86,7 +86,7 @@
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach ($d in @('$(ProjectDir)..\build\content\game\config', '$(ProjectDir)..\work\game-dev\config')) { if (Test-Path -LiteralPath (Split-Path -Parent $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item '$(ProjectDir)..\config\chess_*.yaml' $d -Force; Copy-Item -LiteralPath '$(ProjectDir)..\docs\更新日志.md' (Join-Path $d 'changelog.md') -Force } }"</Command>
+      <Command>pwsh -NoProfile -ExecutionPolicy Bypass -Command "foreach ($d in @('$(ProjectDir)..\build\content\game\config', '$(ProjectDir)..\work\game-dev\config')) { if (Test-Path -LiteralPath (Split-Path -Parent $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item '$(ProjectDir)..\config\chess_*.yaml' $d -Force; Copy-Item -LiteralPath '$(ProjectDir)..\docs\更新日志.md' (Join-Path $d 'changelog.md') -Force } }"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -119,7 +119,7 @@
       </Command>
     </PreBuildEvent>
     <PostBuildEvent>
-      <Command>powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach ($d in @('$(ProjectDir)..\build\content\game\config', '$(ProjectDir)..\work\game-dev\config')) { if (Test-Path -LiteralPath (Split-Path -Parent $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item '$(ProjectDir)..\config\chess_*.yaml' $d -Force; Copy-Item -LiteralPath '$(ProjectDir)..\docs\更新日志.md' (Join-Path $d 'changelog.md') -Force } }"</Command>
+      <Command>pwsh -NoProfile -ExecutionPolicy Bypass -Command "foreach ($d in @('$(ProjectDir)..\build\content\game\config', '$(ProjectDir)..\work\game-dev\config')) { if (Test-Path -LiteralPath (Split-Path -Parent $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item '$(ProjectDir)..\config\chess_*.yaml' $d -Force; Copy-Item -LiteralPath '$(ProjectDir)..\docs\更新日志.md' (Join-Path $d 'changelog.md') -Force } }"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(KysProfile)'=='true'">

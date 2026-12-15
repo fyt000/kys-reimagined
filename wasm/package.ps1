@@ -30,7 +30,7 @@ foreach ($file in Get-WasmBuildArtifactPaths -BuildDir $buildDir)
 
 Ensure-PathExists -Path $gameDir -Message "Game assets not found at $gameDir"
 
-& powershell -ExecutionPolicy Bypass -File (Join-Path $paths.ProjectDir 'tools\GenerateAppIcons.ps1') -Target Wasm
+& pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $paths.ProjectDir 'tools\GenerateAppIcons.ps1') -Target Wasm
 if ($LASTEXITCODE -ne 0)
 {
     throw 'WASM icon generation failed.'

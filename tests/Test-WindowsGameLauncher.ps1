@@ -110,8 +110,13 @@ public class LauncherProbe
 }
 '@
     Add-Type -TypeDefinition $probeSource
-    Add-Type -TypeDefinition ($probeSource.Replace('LauncherProbe', 'GameProbe')) `
-        -OutputAssembly (Join-Path $original 'bin\kys.exe') -OutputType ConsoleApplication
+    # PowerShell 7's Add-Type only emits libraries. The probe needs the console subsystem.
+    $probePath = Join-Path $testRoot 'LauncherProbe.cs'
+    $probeExe = Join-Path $original 'bin\kys.exe'
+    [System.IO.File]::WriteAllText($probePath, $probeSource)
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    & $csc /nologo /target:exe "/out:$probeExe" $probePath
+    if ($LASTEXITCODE -ne 0) { throw "Launcher probe compilation failed ($LASTEXITCODE)" }
 
     $LauncherPath = [System.IO.Path]::GetFullPath($LauncherPath)
     $GameExecutablePath = [System.IO.Path]::GetFullPath($GameExecutablePath)

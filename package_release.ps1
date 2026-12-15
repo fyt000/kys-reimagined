@@ -23,7 +23,7 @@ Write-Host "========================================"
 # Step 1: Build MSVC Release
 Write-Host "[1/5] Building MSVC Release..."
 $iconGenerator = Join-Path $PSScriptRoot 'tools\GenerateAppIcons.ps1'
-& powershell -ExecutionPolicy Bypass -File $iconGenerator -Target Windows
+& pwsh -NoProfile -ExecutionPolicy Bypass -File $iconGenerator -Target Windows
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Icon generation failed!"
     exit 1

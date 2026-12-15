@@ -4,7 +4,7 @@ From the checkout root, `python -m tools --help` lists commands using only the s
 
 ## Setup
 
-Use Python 3.11+. If the dependencies are already installed, run the commands directly. Otherwise prefix a command with `uv run --frozen` to reuse the checked-in lockfile and this worktree’s environment. Include `--extra test` for tests and audio packaging.
+Use PowerShell 7 (`pwsh`) and Python 3.11+. If the dependencies are already installed, run the commands directly. Otherwise prefix a command with `uv run --frozen` to reuse the checked-in lockfile and this worktree’s environment. Include `--extra test` for tests and audio packaging.
 
 ```powershell
 uv run --frozen python -m tools check-equipment

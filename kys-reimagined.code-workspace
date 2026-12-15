@@ -3,6 +3,10 @@
         { "name": "KYS", "path": "." }
     ],
     "settings": {
+        "terminal.integrated.profiles.windows": {
+            "PowerShell 7": { "path": "pwsh.exe" }
+        },
+        "terminal.integrated.defaultProfile.windows": "PowerShell 7",
         "cmake.configureOnOpen": true,
         "cmake.useCMakePresets": "always",
         "cmake.ctest.testExplorerIntegrationEnabled": true,

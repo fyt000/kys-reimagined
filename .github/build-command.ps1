@@ -2,8 +2,8 @@
 PowerShell build script for KYS Reimagined
 Locates MSBuild using vswhere and invokes it on the solution with sensible defaults.
 Usage:
-  powershell -ExecutionPolicy Bypass -File .\.github\build-command.ps1
-  or from PowerShell: .\.github\build-command.ps1 -Configuration Release -Platform x64
+  pwsh -File .\.github\build-command.ps1
+  or from PowerShell 7: .\.github\build-command.ps1 -Configuration Release -Platform x64
   defaults to building kys, kys_tests, and kys_chess_cli; pass -Target kys to build only one target
   pass -Target kys -Profile to enable the MSVC profiler linker option for the game
   pass -CMakeDebugGame to run the VS Code F5 build

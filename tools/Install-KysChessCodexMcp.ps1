@@ -166,7 +166,7 @@ if (-not $DeployOnly) {
                 throw "無法移除既有 MCP 設定 $McpName，exit=$LASTEXITCODE"
             }
         }
-        & $codexCommand.Source mcp add $McpName -- powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcher
+        & $codexCommand.Source mcp add $McpName -- pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcher
         if ($LASTEXITCODE -ne 0) {
             throw "無法註冊 Codex MCP $McpName，exit=$LASTEXITCODE"
         }

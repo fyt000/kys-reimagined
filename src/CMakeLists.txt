@@ -145,17 +145,15 @@ endif()
 if(KYS_BUILD_GAME)
     set(KYS_PLATFORM_SOURCES)
     if(WIN32)
-        find_program(KYS_POWERSHELL powershell)
-        if(KYS_POWERSHELL)
-            add_custom_command(
-                OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/kys.ico"
-                COMMAND "${KYS_POWERSHELL}" -ExecutionPolicy Bypass -File "${KYS_ROOT}/tools/GenerateAppIcons.ps1" -Target Windows
-                DEPENDS "${KYS_ROOT}/assets/app_icon.png" "${KYS_ROOT}/tools/GenerateAppIcons.ps1"
-                COMMENT "Generating Windows app icon"
-                VERBATIM
-            )
-            add_custom_target(kys_app_icon DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/kys.ico")
-        endif()
+        find_program(KYS_PWSH pwsh REQUIRED)
+        add_custom_command(
+            OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/kys.ico"
+            COMMAND "${KYS_PWSH}" -NoProfile -ExecutionPolicy Bypass -File "${KYS_ROOT}/tools/GenerateAppIcons.ps1" -Target Windows
+            DEPENDS "${KYS_ROOT}/assets/app_icon.png" "${KYS_ROOT}/tools/GenerateAppIcons.ps1"
+            COMMENT "Generating Windows app icon"
+            VERBATIM
+        )
+        add_custom_target(kys_app_icon DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/kys.ico")
         list(APPEND KYS_PLATFORM_SOURCES kys.rc kys_utf8.manifest)
 
         add_executable(kys_launcher WIN32 "${KYS_ROOT}/tools/windows_launcher/main.cpp" ${KYS_PLATFORM_SOURCES})
@@ -166,12 +164,10 @@ if(KYS_BUILD_GAME)
             set_property(TARGET kys_launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
             target_compile_options(kys_launcher PRIVATE /utf-8 /W4)
         endif()
-        if(TARGET kys_app_icon)
-            add_dependencies(kys_launcher kys_app_icon)
-        endif()
+        add_dependencies(kys_launcher kys_app_icon)
         if(BUILD_TESTING)
             add_test(NAME windows_game_launcher
-                COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${KYS_ROOT}/tests/Test-WindowsGameLauncher.ps1"
+                COMMAND "${KYS_PWSH}" -NoProfile -ExecutionPolicy Bypass -File "${KYS_ROOT}/tests/Test-WindowsGameLauncher.ps1"
                     -LauncherPath "$<TARGET_FILE:kys_launcher>" -GameExecutablePath "$<TARGET_FILE:kys>")
         endif()
     endif()

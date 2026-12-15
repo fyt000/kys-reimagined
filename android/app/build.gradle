@@ -87,7 +87,7 @@ android {
 // Task: copy game assets before build
 tasks.register('copyGameAssets', Exec) {
     workingDir project.projectDir.parentFile  // android/
-    def command = ['powershell', '-ExecutionPolicy', 'Bypass', '-File', 'copy_assets.ps1']
+    def command = ['pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'copy_assets.ps1']
     if (releaseGameDir != null && !releaseGameDir.isBlank()) {
         command += ['-GameDir', releaseGameDir]
     }
@@ -96,7 +96,7 @@ tasks.register('copyGameAssets', Exec) {
 
 tasks.register('generateLauncherIcons', Exec) {
     workingDir project.rootDir.parentFile
-    commandLine 'powershell', '-ExecutionPolicy', 'Bypass', '-File', 'tools/GenerateAppIcons.ps1', '-Target', 'Android'
+    commandLine 'pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools/GenerateAppIcons.ps1', '-Target', 'Android'
     inputs.file(launcherIconSource)
     inputs.file(launcherIconScript)
     outputs.files(launcherIconOutputs)
