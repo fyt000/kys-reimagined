@@ -1,5 +1,9 @@
 #include "SpriteAtlas.h"
 #include "SpriteDecodeJob.h"
+#include "UiLoop.h"
+#include "UiTestDriver.h"
+#include <boost/cobalt/race.hpp>
+#include <thread>
 #include "TextureManager.h"
 #include "TextureUpload.h"
 #include "WorldRenderSize.h"
@@ -853,26 +857,51 @@ TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource an
     CHECK(foreground.alphaBounds.w == 0);
 
     fallbackSource.fightSprite = true;
-    std::vector<SpriteDecodeJob> jobs;
-    for (int i = 0; i < 16; ++i) jobs.emplace_back(fallbackSource);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    for (auto& job : jobs)
-    {
-        auto result = job.poll();
-        while (!result && std::chrono::steady_clock::now() < deadline) result = job.poll();
-        REQUIRE(result);
-        const auto& decoded = *result;
-        REQUIRE(decoded.rgba);
-        CHECK(decoded.rgba->w == 1);
-        CHECK(decoded.rgba->h == 1);
-        CHECK(decoded.alphaBounds.w == 1);
-        CHECK(decoded.alphaBounds.h == 1);
-        REQUIRE(decoded.whiteAlpha.size() == 1);
-        CHECK(decoded.whiteAlpha[0] == 255);
-        Uint8 r{}, g{}, b{}, a{};
-        REQUIRE(SDL_ReadSurfacePixel(decoded.rgba.get(), 0, 0, &r, &g, &b, &a));
-        CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 0, 255}));
-    }
+    UiLoop loop([] {});
+    const auto mainThread = std::this_thread::get_id();
+    auto decode = [&]() -> UiTask<void> {
+        std::vector<SpriteDecodeJob> jobs;
+        for (int i = 0; i < 16; ++i) jobs.emplace_back(fallbackSource);
+        for (auto& job : jobs)
+        {
+            auto decoded = co_await job.take();
+            CHECK(std::this_thread::get_id() == mainThread);
+            REQUIRE(decoded.rgba);
+            CHECK(decoded.rgba->w == 1);
+            CHECK(decoded.rgba->h == 1);
+            CHECK(decoded.alphaBounds.w == 1);
+            CHECK(decoded.alphaBounds.h == 1);
+            REQUIRE(decoded.whiteAlpha.size() == 1);
+            CHECK(decoded.whiteAlpha[0] == 255);
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(decoded.rgba.get(), 0, 0, &r, &g, &b, &a));
+            CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 0, 255}));
+        }
+    };
+    auto run = [&]() -> UiTask<void> {
+        const auto finished = co_await boost::cobalt::left_race(decode(), loop.delay(std::chrono::seconds(10)));
+        REQUIRE(finished == 0);
+    };
+    runUi(loop, run());
+}
+
+TEST_CASE("Cancelled sprite batches cannot resume a later waiter or outlive the UI executor", "[render][texture][coroutine]")
+{
+    UiLoop loop([] {});
+    auto abandon = [&]() -> UiTask<void> {
+        std::vector<SpriteDecodeJob> batch;
+        for (int i = 0; i < 24; ++i) batch.emplace_back(SpriteRawSource{});
+        co_await batch.back().take();
+    };
+    auto cancel = []() -> UiTask<void> { co_return; };
+    auto run = [&]() -> UiTask<void> {
+        const auto winner = co_await boost::cobalt::left_race(abandon(), cancel());
+        CHECK(winner == 1);
+        SpriteDecodeJob invalid(SpriteRawSource{});
+        CHECK_FALSE((co_await invalid.take()).rgba);
+        SpriteDecodeJob discarded(SpriteRawSource{});
+    };
+    runUi(loop, run());
 }
 
 TEST_CASE("Fight decode preserves authored alpha in the texture, bounds and white mask", "[render][texture]")

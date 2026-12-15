@@ -8,6 +8,23 @@
 #include <boost/cobalt/race.hpp>
 #include <boost/cobalt/this_coro.hpp>
 #include <cassert>
+#ifndef __EMSCRIPTEN__
+#include <boost/asio/thread_pool.hpp>
+#include <thread>
+
+struct UiLoop::Workers
+{
+    boost::asio::thread_pool pool{std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u)};
+};
+
+boost::asio::any_io_executor UiLoop::workerExecutor()
+{
+    if (!workers_) workers_ = std::make_unique<Workers>();
+    return workers_->pool.get_executor();
+}
+#endif
+
+UiLoop::~UiLoop() = default;
 
 UiLoop* UiLoop::active_{ };
 
@@ -29,7 +46,7 @@ void UiLoop::start(UiTask<void> task)
     assert(!active_ && "UI event loops cannot nest; use co_await");
     active_ = this;
     context_.restart();
-    nextAnimationTick_ = std::chrono::steady_clock::now();
+    frameStart_ = nextAnimationTick_ = std::chrono::steady_clock::now();
     running_.emplace(supervise(std::move(task), boost::asio::executor_arg, executor()));
 }
 
@@ -103,7 +120,7 @@ UiTask<void> UiLoop::pump()
     {
         co_await frameRequested_.wait();
         frame_();
-        const auto now = std::chrono::steady_clock::now();
+        const auto now = frameStart_ = std::chrono::steady_clock::now();
         if (now >= nextAnimationTick_)
         {
             // Rendering follows SDL; game animation keeps its fixed cadence regardless of display refresh rate.

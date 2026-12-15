@@ -6,6 +6,8 @@
 #include <optional>
 #include <string>
 
+class BattleSceneHades;
+
 namespace KysChess
 {
 class ChessGameSession;
@@ -31,19 +33,19 @@ public:
     double combatFraction() const { return loads_.fraction(formation_, loads_.end()); }
     int battleMusicId() const { return battleMusicId_; }
 
-    void pumpFrame() { ScenePreloader::advanceForFrame(loads_); }
-    [[nodiscard]] UiTask<void> pumpDuringFormation(UiFlow& ui);
+    [[nodiscard]] UiTask<void> run(UiFlow& ui, const ChessGameSession& session, BattleSceneHades& battle);
+    [[nodiscard]] UiTask<void> waitForOverview(bool allowSwap) { return loads_.waitFor(allowSwap ? formation_ : loads_.end()); }
+    [[nodiscard]] UiTask<void> waitForFailure();
     [[nodiscard]] UiTask<void> finishCombatLoading(UiFlow& ui);
 
 private:
     std::optional<ScenePreloader::AssetPrefetch> prefetch_;
     ScenePreloader::LoadQueue loads_;
+    UiSignal failure_;
     ScenePreloader::LoadQueue::Milestone formation_{};
     int battleMusicId_ = -1;
 };
 
-[[nodiscard]] UiTask<void> showChessBattleOverview(
-    UiFlow& ui, const ChessGameSession& session, BattleAssetPreparation& preparation);
 }
 
 #endif // KYS_SRC_CHESS_BATTLE_OVERVIEW_H

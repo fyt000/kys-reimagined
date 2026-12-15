@@ -353,9 +353,13 @@ void BattleSceneRenderCommon::queueFloatingTextGlyphs(ScenePreloader::LoadQueue&
     {
         std::string text = "0123456789+-%!./×x()暴擊閃避格擋治療回復中毒流血灼燒眩暈護盾挪移處決！";
         if (size == floatingTextSize(36)) text += skillNames;
-        loads.add("戰鬥文字", [size, text = Font::getInstance()->localize(text), offset = std::size_t{}]() mutable {
-            offset = Font::getInstance()->warmNextGlyph(text, offset, size);
-            return ScenePreloader::LoadProgress{offset, text.size()};
+        loads.add("戰鬥文字", [size, text = Font::getInstance()->localize(text)](ScenePreloader::LoadQueue& queue) -> UiTask<void> {
+            for (std::size_t offset{}; offset < text.size();)
+            {
+                co_await queue.checkpoint();
+                offset = Font::getInstance()->warmNextGlyph(text, offset, size);
+                queue.report(offset, text.size());
+            }
         });
     }
 }

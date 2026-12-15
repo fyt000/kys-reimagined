@@ -1268,14 +1268,14 @@ void ChessSelectionScreen::drawTalent()
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
         controlSurface(frame, state);
-        image(item.image, {frame.x + 12, frame.y + 12, 72, 72});
+        loadedAsset(item.image.group, item.image.id, {frame.x + 12, frame.y + 12, 72, 72});
         label(item.title, 28, frame.x + 104, frame.y + 30, selected_ == index ? gold : ink, 148);
     }
 
     const auto& item = items_[selected_];
     assert(item.talent);
     panel(316, 80, 948, 624);
-    image(item.image, {336, 100, 144, 144});
+    loadedAsset(item.image.group, item.image.id, {336, 100, 144, 144});
     label(item.title, 32, 504, 104, gold, 720);
     label(item.talent->description, 21, 504, 154, ink, 736, 4, 6);
     if (!item.talent->facts.empty())

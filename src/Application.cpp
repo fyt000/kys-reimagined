@@ -11,6 +11,9 @@
 #include "Scene.h"
 #include "UiFlow.h"
 #include "UiLoop.h"
+#ifdef __EMSCRIPTEN__
+#include "SpriteDecodeJob.h"
+#endif
 #include <stdexcept>
 
 namespace
@@ -43,6 +46,9 @@ void Application::start()
 
 bool Application::iterate()
 {
+#ifdef __EMSCRIPTEN__
+    SpriteDecodeJob::deliverCompletions();
+#endif
     return session_.iterate();
 }
 

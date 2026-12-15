@@ -1,92 +1,77 @@
-// Lazily launches one dedicated sprite-decode Worker and queues transferable
-// decode jobs without blocking the main WASM thread.
+// No worker callback may re-enter the game's Asyncify stack. The SDL loop drains
+// completed IDs and only copies pixels when the ordered batch consumes them.
 function createSpriteLoader(createWorker) {
     let spawn = createWorker || (typeof Worker !== 'undefined' ? () => new Worker('sprite-worker.js') : null);
-    let worker = null;
-    let nextId = 1;
-    // A pending job holds undefined. A reply replaces it with an ArrayBuffer or null.
+    let worker;
     const jobs = new Map();
+    const ready = new Set();
+    let nextId = 1;
+
+    function complete(id, result) {
+        const job = jobs.get(id);
+        if (!job) return;
+        job.result = result;
+        ready.add(id);
+    }
 
     function failWorker(error) {
         spawn = null;
         if (worker) {
-            worker.onmessage = null;
-            worker.onerror = null;
-            worker.onmessageerror = null;
+            worker.onmessage = worker.onerror = worker.onmessageerror = null;
             worker.terminate();
-            worker = null;
         }
-        for (const [id, result] of jobs) {
-            if (result === undefined) jobs.set(id, null);
+        for (const [id, job] of jobs) {
+            if (!('result' in job)) complete(id, undefined);
         }
-        if (error) console.warn('Sprite worker unavailable, falling back to sync decode', error);
-    }
-
-    function ensureWorker() {
-        if (!spawn) return null;
-        if (worker) return worker;
-        try {
-            worker = spawn();
-            worker.onmessage = ({data}) => {
-                if (!data) return;
-                if (data.fatal) {
-                    failWorker(data.fatal);
-                    return;
-                }
-                const {id, result} = data;
-                if (jobs.has(id)) jobs.set(id, result ?? null);
-            };
-            worker.onerror = event => {
-                failWorker(event?.message || event || 'Worker error');
-            };
-            worker.onmessageerror = event => {
-                failWorker(event || 'Worker message error');
-            };
-            return worker;
-        } catch (error) {
-            failWorker(error);
-            return null;
-        }
-    }
-
-    function available() {
-        return !!spawn;
+        console.warn('Sprite worker failed', error);
     }
 
     function submit(heap, ptr, size) {
-        const w = ensureWorker();
-        if (!w) return 0;
+        if (!spawn) return 0;
         const id = nextId;
         nextId = nextId >= 0x7fffffff ? 1 : nextId + 1;
-        const copy = heap.slice(ptr, ptr + size);
-        jobs.set(id, undefined);
+        jobs.set(id, {});
+        const payload = heap.slice(ptr, ptr + size).buffer;
         try {
-            w.postMessage({id, payload: copy.buffer}, [copy.buffer]);
+            if (!worker) {
+                worker = spawn();
+                worker.onmessage = ({data}) => {
+                    if (data?.fatal) return failWorker(data.fatal);
+                    complete(data.id, data.result);
+                };
+                worker.onerror = worker.onmessageerror = event => failWorker(event?.message || event);
+            }
+            worker.postMessage({id, payload}, [payload]);
         } catch (error) {
-            jobs.delete(id);
             failWorker(error);
-            return 0;
         }
         return id;
     }
 
-    function pollSize(id) {
-        const result = jobs.get(id);
-        if (result === undefined && jobs.has(id)) return -1;
-        return result?.byteLength ?? 0;
+    function nextReady() {
+        const id = ready.values().next().value;
+        if (id === undefined) return 0;
+        ready.delete(id);
+        return id;
+    }
+
+    // Negative means the worker failed. A decoder rejecting a file returns zero.
+    function resultSize(id) {
+        const {result} = jobs.get(id);
+        return result === undefined ? -1 : result?.byteLength ?? 0;
     }
 
     function take(id, heap, ptr) {
-        const buf = jobs.get(id);
-        jobs.delete(id);
-        if (!buf) return 0;
-        heap.set(new Uint8Array(buf), ptr);
-        return buf.byteLength;
+        const {result} = jobs.get(id);
+        cancel(id);
+        heap.set(new Uint8Array(result), ptr);
+        return result.byteLength;
     }
 
     function cancel(id) {
+        ready.delete(id);
         jobs.delete(id);
     }
 
-    return {available, submit, pollSize, take, cancel};
+    return {available: () => !!spawn, submit, nextReady, resultSize, take, cancel};
 }

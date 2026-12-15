@@ -201,17 +201,14 @@ void enqueueAssetFiles(
         {
             continue;
         }
-        loads.add(label, [path]() -> ScenePreloader::LoadProgress {
-            const auto readiness = GameUtil::prepareAssetFile(path);
-            if (readiness == AssetReadiness::Loading)
+        loads.add(label, [path](ScenePreloader::LoadQueue& queue) -> UiTask<void> {
+            auto state = GameUtil::prepareAssetFile(path);
+            while (state == AssetReadiness::Loading)
             {
-                return { .state = ScenePreloader::LoadState::Waiting };
+                co_await UiLoop::current().nextAnimationTick();
+                state = GameUtil::prepareAssetFile(path);
             }
-            if (readiness == AssetReadiness::Failed)
-            {
-                return { .state = ScenePreloader::LoadState::Failed, .failedAsset = path };
-            }
-            return { 1, 1 };
+            if (state == AssetReadiness::Failed) queue.fail(path);
         });
     }
 }
@@ -223,6 +220,13 @@ struct NewGameWarmup
     std::string subMapPath;
     std::optional<SubMapInfo> leiguMap;
     ScenePreloader::LoadQueue courtyardLoads;
+    UiSignal dismissed;
+
+    struct Selection
+    {
+        KysChess::Difficulty difficulty;
+        KysChess::ChessTalentId talent;
+    };
 
     NewGameWarmup()
         : roots(KysChess::chessContentRootsForDataRoot(GameUtil::PATH()))
@@ -232,31 +236,32 @@ struct NewGameWarmup
         {
             prefetch.file(path);
         }
+        // Confirmation can beat the map download. Keep discovery in the
+        // same queue as the sprites so an early waiter sees pending work.
+        courtyardLoads.add("場景資料", [this](ScenePreloader::LoadQueue& loads) {
+            return discoverCourtyard(loads);
+        });
     }
 
-    [[nodiscard]] UiTask<void> warmCourtyard(UiFlow& ui)
+    [[nodiscard]] UiTask<void> discoverCourtyard(ScenePreloader::LoadQueue& loads)
     {
+        auto& ui = UiLoop::current();
         co_await ui.nextDisplayFrame();
-        if (!leiguMap)
+        auto readiness = GameUtil::prepareAssetFile(subMapPath);
+        while (readiness == AssetReadiness::Loading)
         {
-            auto readiness = GameUtil::prepareAssetFile(subMapPath);
-            while (readiness == AssetReadiness::Loading)
-            {
-                co_await ui.nextAnimationTick();
-                readiness = GameUtil::prepareAssetFile(subMapPath);
-            }
-            if (readiness != AssetReadiness::Ready) co_return;
-            auto loaded = loadSubMapData(GameUtil::PATH());
-            if (!loaded) co_return;
-            leiguMap = std::move(*loaded);
-            SubScene::enqueueOpeningCourtyardPreload(courtyardLoads, prefetch, *leiguMap);
-            courtyardLoads.flushAtlas();
+            co_await ui.nextAnimationTick();
+            readiness = GameUtil::prepareAssetFile(subMapPath);
         }
-        co_await ScenePreloader::warmUp(ui, courtyardLoads);
+        if (readiness != AssetReadiness::Ready) co_return;
+        auto loaded = loadSubMapData(GameUtil::PATH());
+        if (!loaded) co_return;
+        leiguMap = std::move(*loaded);
+        SubScene::enqueueOpeningCourtyardPreload(loads, prefetch, *leiguMap);
+        loads.flushAtlas();
     }
 
-    [[nodiscard]] UiTask<void> warmTalentAndCourtyard(
-        UiFlow& ui,
+    [[nodiscard]] UiTask<void> warmTalents(
         const std::vector<KysChess::ChessTalentId>& availableTalents)
     {
         std::set<int> talentIds;
@@ -268,8 +273,116 @@ struct NewGameWarmup
         talentLoads.addTextureGroup("天賦圖示", "chess-talents",
             ScenePreloader::LoadPolicy::Optional, {}, std::move(talentIds));
         talentLoads.flushAtlas();
-        co_await ScenePreloader::warmUp(ui, talentLoads);
-        co_await warmCourtyard(ui);
+        co_await talentLoads.run();
+    }
+
+    UiTask<std::optional<Selection>> choose(UiFlow& ui)
+    {
+        KysChess::ChessSelectionScreen diffMenu(
+            "選擇難度",
+            std::vector<KysChess::ChessSelectionItem>{
+                { .title = "簡單",
+                  .subtitle = "初入江湖",
+                  .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
+                  .accent = KysChess::ChessUiStyle::positive,
+                  .summary = "固定棋池，熟悉招募與羈絆" },
+                { .title = "標準",
+                  .subtitle = "行走江湖",
+                  .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation),
+                  .summary = "透過禁棋調整棋池，打造自己的陣容" },
+                { .title = "困難",
+                  .subtitle = "問鼎武林",
+                  .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain),
+                  .accent = KysChess::ChessUiStyle::negative,
+                  .summary = "更長的征途，更緊湊的金幣預算" },
+            });
+        diffMenu.setActionLabel("下一步");
+        diffMenu.setShortChoiceMode();
+        KysChess::Difficulty difficulty{ };
+        KysChess::ChessTalentId talent{ };
+        for (;;)
+        {
+            const int diff = co_await ui.run(diffMenu);
+            if (diff < 0)
+            {
+                dismissed.notify();
+                co_return std::nullopt;
+            }
+            difficulty = static_cast<KysChess::Difficulty>(diff);
+            prefetch.file(KysChess::ChessContentLoader::difficultyPoolFile(roots, difficulty));
+            {
+                ScenePreloader::LoadQueue balanceLoads;
+                enqueueAssetFiles(
+                    balanceLoads,
+                    "棋手天賦配置",
+                    KysChess::ChessContentLoader::balanceConfigFiles(roots, difficulty));
+                co_await ScenePreloader::finishLoading(ui, balanceLoads, "正在載入棋手天賦…");
+            }
+            const auto balance = KysChess::ChessApplicationSessionHost::instance().balanceFor(difficulty);
+            if (!balance)
+            {
+                co_await showMessageBox(ui, "錯誤", "初始化棋局資料失敗");
+                dismissed.notify();
+                co_return std::nullopt;
+            }
+            talent = balance->defaultTalent;
+            if (balance->availableTalents.size() == 1)
+            {
+                break;
+            }
+            std::vector<KysChess::ChessSelectionItem> talents;
+            for (const auto id : balance->availableTalents)
+            {
+                const auto presentation = KysChess::buildChessTalentPresentation(*balance, id);
+                KysChess::ChessSelectionItem card{
+                    .title = KysChess::chessTalentName(id),
+                    .image = { "chess-talents", static_cast<int>(id) },
+                    .talent = presentation,
+                };
+                talents.push_back(std::move(card));
+            }
+            KysChess::ChessSelectionScreen talentMenu("選擇棋手天賦", std::move(talents));
+            talentMenu.setActionLabel("開始棋局");
+            talentMenu.setTalentMode();
+            talentMenu.setSelectedItem(static_cast<int>(std::ranges::find(balance->availableTalents, talent)
+                                                        - balance->availableTalents.begin()));
+            const int selected = co_await ui.run(
+                talentMenu,
+                warmTalents(balance->availableTalents));
+            if (selected < 0)
+            {
+                continue;
+            }
+            talent = balance->availableTalents[selected];
+            break;
+        }
+
+        prefetch.confirm();
+        Engine::getInstance()->gameControllerRumble(50, 50, 500);
+        {
+            ScenePreloader::LoadQueue confirmLoads;
+            if (!KysChess::ChessApplicationSessionHost::instance().hasContentFor(difficulty))
+            {
+                enqueueAssetFiles(
+                    confirmLoads,
+                    "棋局資料",
+                    KysChess::ChessContentLoader::contentFiles(roots, difficulty));
+            }
+            if (!leiguMap)
+            {
+                enqueueAssetFiles(confirmLoads, "場景資料", { subMapPath });
+            }
+            co_await ScenePreloader::finishLoading(ui, confirmLoads, "正在建立棋局…");
+        }
+        co_await ScenePreloader::waitForLoading(ui, courtyardLoads, "正在載入場景…");
+        co_return Selection{difficulty, talent};
+    }
+
+    UiTask<std::optional<Selection>> run(UiFlow& ui)
+    {
+        auto [background, selection] = co_await boost::cobalt::join(
+            boost::cobalt::left_race(dismissed.wait(), courtyardLoads.run()), choose(ui));
+        co_return selection;
     }
 };
 
@@ -338,100 +451,9 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
         bool prepared{ };
         {
             NewGameWarmup warmup;
-            KysChess::ChessSelectionScreen diffMenu(
-                "選擇難度",
-                std::vector<KysChess::ChessSelectionItem>{
-                    { .title = "簡單",
-                      .subtitle = "初入江湖",
-                      .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
-                      .accent = KysChess::ChessUiStyle::positive,
-                      .summary = "固定棋池，熟悉招募與羈絆" },
-                    { .title = "標準",
-                      .subtitle = "行走江湖",
-                      .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation),
-                      .summary = "透過禁棋調整棋池，打造自己的陣容" },
-                    { .title = "困難",
-                      .subtitle = "問鼎武林",
-                      .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain),
-                      .accent = KysChess::ChessUiStyle::negative,
-                      .summary = "更長的征途，更緊湊的金幣預算" },
-                });
-            diffMenu.setActionLabel("下一步");
-            diffMenu.setShortChoiceMode();
-            KysChess::Difficulty difficulty{ };
-            KysChess::ChessTalentId talent{ };
-            for (;;)
-            {
-                const int diff = co_await ui.run(diffMenu, warmup.warmCourtyard(ui));
-                if (diff < 0)
-                {
-                    co_return;
-                }
-                difficulty = static_cast<KysChess::Difficulty>(diff);
-                warmup.prefetch.file(KysChess::ChessContentLoader::difficultyPoolFile(warmup.roots, difficulty));
-                {
-                    ScenePreloader::LoadQueue balanceLoads;
-                    enqueueAssetFiles(
-                        balanceLoads,
-                        "棋手天賦配置",
-                        KysChess::ChessContentLoader::balanceConfigFiles(warmup.roots, difficulty));
-                    co_await ScenePreloader::finishLoading(ui, balanceLoads, "正在載入棋手天賦…");
-                }
-                const auto balance = KysChess::ChessApplicationSessionHost::instance().balanceFor(difficulty);
-                if (!balance)
-                {
-                    co_await showMessageBox(ui, "錯誤", "初始化棋局資料失敗");
-                    co_return;
-                }
-                talent = balance->defaultTalent;
-                if (balance->availableTalents.size() == 1)
-                {
-                    break;
-                }
-                std::vector<KysChess::ChessSelectionItem> talents;
-                for (const auto id : balance->availableTalents)
-                {
-                    const auto presentation = KysChess::buildChessTalentPresentation(*balance, id);
-                    KysChess::ChessSelectionItem card{
-                        .title = KysChess::chessTalentName(id),
-                        .image = { "chess-talents", static_cast<int>(id) },
-                        .talent = presentation,
-                    };
-                    talents.push_back(std::move(card));
-                }
-                KysChess::ChessSelectionScreen talentMenu("選擇棋手天賦", std::move(talents));
-                talentMenu.setActionLabel("開始棋局");
-                talentMenu.setTalentMode();
-                talentMenu.setSelectedItem(static_cast<int>(std::ranges::find(balance->availableTalents, talent)
-                                                            - balance->availableTalents.begin()));
-                const int selected = co_await ui.run(
-                    talentMenu,
-                    warmup.warmTalentAndCourtyard(ui, balance->availableTalents));
-                if (selected < 0)
-                {
-                    continue;
-                }
-                talent = balance->availableTalents[selected];
-                break;
-            }
-
-            warmup.prefetch.confirm();
-            Engine::getInstance()->gameControllerRumble(50, 50, 500);
-            {
-                ScenePreloader::LoadQueue confirmLoads;
-                if (!KysChess::ChessApplicationSessionHost::instance().hasContentFor(difficulty))
-                {
-                    enqueueAssetFiles(
-                        confirmLoads,
-                        "棋局資料",
-                        KysChess::ChessContentLoader::contentFiles(warmup.roots, difficulty));
-                }
-                if (!warmup.leiguMap)
-                {
-                    enqueueAssetFiles(confirmLoads, "場景資料", { warmup.subMapPath });
-                }
-                co_await ScenePreloader::finishLoading(ui, confirmLoads, "正在建立棋局…");
-            }
+            const auto selection = co_await warmup.run(ui);
+            if (!selection) co_return;
+            const auto [difficulty, talent] = *selection;
             {
                 ScenePreloader::Loading loading(ui, "正在建立棋局…");
                 co_await loading.presented();
@@ -493,6 +515,11 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     // The roadmap, synergy and status views request their own art on first use.
     uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
     uiLoads.flushAtlas();
+    co_await boost::cobalt::join(runMenu(ui, uiLoads), uiLoads.run());
+}
+
+UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
+{
     std::optional<Action> focusedAction;
     for (;;)
     {
@@ -553,13 +580,15 @@ UiTask<void> TitleScene::run(UiFlow& ui)
             }
         }
 
-        const int choice = co_await ui.run(menu, ScenePreloader::warmUp(ui, uiLoads));
+        const int choice = co_await ui.run(menu);
         if (choice >= 0 && choice < static_cast<int>(actions.size()))
         {
             focusedAction = actions[choice];
             if (*focusedAction != Action::Quit && *focusedAction != Action::Changelog)
-                co_await ScenePreloader::finishLoading(ui, uiLoads, "正在載入介面…");
-            co_await view.act(ui, actions[choice]);
+            {
+                co_await ScenePreloader::waitForLoading(ui, uiLoads, "正在載入介面…");
+            }
+            co_await act(ui, actions[choice]);
         }
     }
 }

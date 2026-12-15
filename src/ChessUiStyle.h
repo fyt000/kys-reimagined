@@ -310,6 +310,15 @@ inline void asset(std::string_view group, int id, UiRect frame, bool bottomAlign
     UIRenderer::getInstance()->drawAsset(group, id, frame, bottomAligned, tintOverride);
 }
 
+// Let the scene's preload task finish decoding before the renderer requests the asset.
+inline bool loadedAsset(const std::string& group, int id, UiRect frame)
+{
+    const auto* texture = TextureManager::getInstance()->findTexture(group, id);
+    if (!texture || !texture->loaded || !texture->tex[0]) return false;
+    asset(group, id, frame);
+    return true;
+}
+
 inline void controlLabel(UiRect frame, const std::string& text, int size, Color color,
     std::optional<Icon> symbol = std::nullopt, Color iconColor = gold, int iconSize = 0)
 {

@@ -1,5 +1,8 @@
 #include "SpriteDecodeJob.h"
 
+#include "UiInput.h"
+#include "UiLoop.h"
+#include <optional>
 #include <utility>
 
 #ifdef __EMSCRIPTEN__
@@ -8,6 +11,7 @@
 #include "FileUtil.h"
 #include <emscripten.h>
 #include <cstring>
+#include <unordered_map>
 
 namespace
 {
@@ -19,8 +23,12 @@ EM_JS(int, sprite_worker_submit, (const std::uint8_t* ptr, int size), {
     return Module.kysSpriteDecoder ? Module.kysSpriteDecoder.submit(HEAPU8, ptr >>> 0, size) : 0;
 });
 
-EM_JS(int, sprite_worker_poll_size, (int id), {
-    return Module.kysSpriteDecoder ? Module.kysSpriteDecoder.pollSize(id) : 0;
+EM_JS(int, sprite_worker_next_ready, (), {
+    return Module.kysSpriteDecoder.nextReady();
+});
+
+EM_JS(int, sprite_worker_result_size, (int id), {
+    return Module.kysSpriteDecoder.resultSize(id);
 });
 
 EM_JS(int, sprite_worker_take, (int id, std::uint8_t* ptr), {
@@ -106,82 +114,102 @@ DecodedSpriteSurface unpackDecodedSurface(const std::vector<std::uint8_t>& packe
 }
 }
 
-SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : source_(std::move(source))
+struct SpriteDecodeJob::State
 {
+    static inline std::unordered_map<int, State*> pending;
+    UiInput<bool> ready;
+    SpriteRawSource source;
+    int id{};
+    std::optional<int> size;
+
+    ~State()
+    {
+        if (!id) return;
+        pending.erase(id);
+        sprite_worker_cancel(id);
+    }
+};
+
+SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shared<State>())
+{
+    state_->source = std::move(source);
     if (!sprite_worker_available()) return;
-    const auto packed = packRequest(source_);
-    id_ = sprite_worker_submit(packed.data(), static_cast<int>(packed.size()));
+    const auto packed = packRequest(state_->source);
+    state_->id = sprite_worker_submit(packed.data(), static_cast<int>(packed.size()));
+    if (state_->id) State::pending.emplace(state_->id, state_.get());
 }
 
-SpriteDecodeJob::~SpriteDecodeJob()
+void SpriteDecodeJob::deliverCompletions()
 {
-    if (id_ > 0) sprite_worker_cancel(id_);
-}
-
-SpriteDecodeJob::SpriteDecodeJob(SpriteDecodeJob&& other) noexcept
-    : id_(std::exchange(other.id_, 0))
-    , source_(std::move(other.source_))
-{
-}
-
-SpriteDecodeJob& SpriteDecodeJob::operator=(SpriteDecodeJob&& other) noexcept
-{
-    if (this != &other)
+    // Called at SDL frame entry. A cancelled job has already withdrawn its JS notification.
+    while (!State::pending.empty())
     {
-        if (id_ > 0) sprite_worker_cancel(id_);
-        id_ = std::exchange(other.id_, 0);
-        source_ = std::move(other.source_);
+        const int id = sprite_worker_next_ready();
+        if (!id) break;
+        auto* job = State::pending.at(id);
+        State::pending.erase(id);
+        job->size = sprite_worker_result_size(id);
+        job->ready.offer(true);
     }
-    return *this;
 }
 
-std::optional<DecodedSpriteSurface> SpriteDecodeJob::poll()
+UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
 {
-    if (!id_) return decodeSpriteCandidates(source_);
-    const int size = sprite_worker_poll_size(id_);
-    if (size < 0) return std::nullopt;
-    if (size == 0)
-    {
-        sprite_worker_cancel(std::exchange(id_, 0));
-        if (!sprite_worker_available()) return decodeSpriteCandidates(source_);
-        return DecodedSpriteSurface{};
-    }
-    std::vector<std::uint8_t> packed(static_cast<std::size_t>(size));
-    sprite_worker_take(id_, packed.data());
-    id_ = 0;
-    return unpackDecodedSurface(packed);
+    auto job = std::move(state_);
+    if (job->id && !job->size) co_await job->ready.wait();
+    if (!job->id || *job->size < 0) co_return decodeSpriteCandidates(job->source);
+    if (!*job->size) co_return DecodedSpriteSurface{};
+    std::vector<std::uint8_t> packed(static_cast<std::size_t>(*job->size));
+    sprite_worker_take(std::exchange(job->id, 0), packed.data());
+    co_return unpackDecodedSurface(packed);
 }
 
 #else
 
 #include <boost/asio/post.hpp>
-#include <boost/asio/thread_pool.hpp>
+#include <exception>
 
-#include <algorithm>
-#include <chrono>
-#include <thread>
-
-SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source)
+struct SpriteDecodeJob::State
 {
-    static boost::asio::thread_pool pool(std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u));
-    std::packaged_task<DecodedSpriteSurface()> decode([source = std::move(source)] {
-        return decodeSpriteCandidates(source);
-    });
-    future_ = decode.get_future();
-    boost::asio::post(pool, std::move(decode));
+    UiInput<bool> ready;
+    std::optional<DecodedSpriteSurface> result;
+    std::exception_ptr error;
+};
+
+SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shared<State>())
+{
+    auto& loop = UiLoop::current();
+    boost::asio::post(loop.workerExecutor(),
+        [target = std::weak_ptr(state_), ui = loop.executor(), source = std::move(source)] {
+            if (target.expired()) return;
+            DecodedSpriteSurface result;
+            std::exception_ptr error;
+            try
+            {
+                result = decodeSpriteCandidates(source);
+            }
+            catch (...)
+            {
+                error = std::current_exception();
+            }
+            // The worker never owns the waiter or touches a cancellation slot.
+            boost::asio::post(ui, [target, result = std::move(result), error]() mutable {
+                if (auto job = target.lock())
+                {
+                    job->result.emplace(std::move(result));
+                    job->error = error;
+                    job->ready.offer(true);
+                }
+            });
+        });
 }
 
-SpriteDecodeJob::~SpriteDecodeJob() = default;
-SpriteDecodeJob::SpriteDecodeJob(SpriteDecodeJob&&) noexcept = default;
-SpriteDecodeJob& SpriteDecodeJob::operator=(SpriteDecodeJob&&) noexcept = default;
-
-std::optional<DecodedSpriteSurface> SpriteDecodeJob::poll()
+UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
 {
-    if (future_.wait_for(std::chrono::microseconds(200)) != std::future_status::ready)
-    {
-        return std::nullopt;
-    }
-    return future_.get();
+    auto job = std::move(state_);
+    if (!job->result) co_await job->ready.wait();
+    if (job->error) std::rethrow_exception(job->error);
+    co_return std::move(*job->result);
 }
 
 #endif

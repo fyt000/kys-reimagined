@@ -8,6 +8,7 @@
 #include <boost/cobalt/promise.hpp>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 
 // All UI flows share the main thread; only the application entry point may drive the event loop.
@@ -18,6 +19,7 @@ public:
 
     explicit UiLoop(std::function<void()> frame,
         std::chrono::steady_clock::duration animationInterval = AnimationInterval);
+    ~UiLoop();
     UiLoop(const UiLoop&) = delete;
     UiLoop& operator=(const UiLoop&) = delete;
 
@@ -25,11 +27,15 @@ public:
     [[nodiscard]] UiTask<void> nextAnimationTick();
     [[nodiscard]] UiTask<void> nextDisplayFrame();
     [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
+    auto frameStart() const { return frameStart_; }
 
     boost::asio::any_io_executor executor()
     {
         return context_.get_executor();
     }
+#ifndef __EMSCRIPTEN__
+    boost::asio::any_io_executor workerExecutor();
+#endif
 
     void start(UiTask<void> task);
     bool iterate();
@@ -38,11 +44,17 @@ public:
 private:
     static UiLoop* active_;
     boost::asio::io_context context_{ 1 };
+#ifndef __EMSCRIPTEN__
+    // Join background work before destroying the context that receives its results.
+    struct Workers;
+    std::unique_ptr<Workers> workers_;
+#endif
     UiSignal animationTick_;
     UiSignal displayFrame_;
     std::function<void()> frame_;
     std::chrono::steady_clock::duration animationInterval_;
     std::chrono::steady_clock::time_point nextAnimationTick_;
+    std::chrono::steady_clock::time_point frameStart_;
     UiInput<bool> frameRequested_;
     std::optional<boost::cobalt::promise<void>> running_;
 

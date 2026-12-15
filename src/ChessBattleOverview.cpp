@@ -9,6 +9,7 @@
 #include "ChessEftIds.h"
 #include "BattleWugongVfx.h"
 #include "BattleSceneRenderCommon.h"
+#include "BattleSceneHades.h"
 #include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPreparedBattleAnalysis.h"
@@ -39,8 +40,7 @@ namespace
 using namespace ChessUiStyle;
 namespace Layout = ChessBattleOverviewLayout;
 
-using ScenePreloader::LoadProgress;
-using ScenePreloader::LoadState;
+using ScenePreloader::LoadQueue;
 using Stage = BattleAssetPreparation::Stage;
 
 std::string fightTextureGroup(int headId)
@@ -50,46 +50,27 @@ std::string fightTextureGroup(int headId)
 
 void addFightIdleFrames(ScenePreloader::LoadQueue& queue, const std::string& group)
 {
-    queue.add("棋子待機動作", [group, batch = std::optional<ScenePreloader::TextureLoadBatch>{}]() mutable -> LoadProgress
-    {
-        if (batch) return batch->advance(ScenePreloader::LoadPolicy::Required);
-        auto* textures = TextureManager::getInstance();
-        const auto readiness = textures->prepareTexture(group, -1);
-        if (readiness == TextureManager::Availability::Loading) return {.state = LoadState::Waiting};
-        if (readiness == TextureManager::Availability::Failed) return {.state = LoadState::Failed, .failedAsset = group};
-        auto* texGroup = textures->getTextureGroup(group);
-        const auto fightFrames = BattleSceneRenderCommon::readBattleFightFramesForGroup(texGroup);
-        std::vector<TextureWarpper*> idleTextures;
-        for (const int pic : battleFightIdleFrameIndices(fightFrames))
-        {
-            auto* tex = BattleSceneRenderCommon::fightGroupTexture(texGroup, pic);
-            if (!tex || !tex->hasImage)
-                return {.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, pic)};
-            idleTextures.push_back(tex);
-        }
-        batch.emplace(std::move(idleTextures));
-        return batch->progress();
-    });
+    queue.addTextureGroup("棋子待機動作", group, ScenePreloader::LoadPolicy::Required, {}, std::nullopt,
+        [](TextureGroup* metadata) {
+            const auto frames = BattleSceneRenderCommon::readBattleFightFramesForGroup(metadata);
+            const auto poses = battleFightIdleFrameIndices(frames);
+            return std::set<int>(poses.begin(), poses.end());
+        });
 }
 
 void addAudioLoad(ScenePreloader::LoadQueue& queue, const std::string& title, BattleAudio kind, int id)
 {
     if (id < 0) return;
-    queue.add(title, [kind, id, title]() {
-        const auto readiness = Audio::getInstance()->preloadBattleAudio(kind, id);
-        if (readiness == AssetReadiness::Loading) return LoadProgress{.state = LoadState::Waiting};
-        if (readiness == AssetReadiness::Failed)
-            return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{} {}", title, id)};
-        return LoadProgress{1, 1};
+    queue.add(title, [kind, id, title](LoadQueue& loads) -> UiTask<void> {
+        auto* audio = Audio::getInstance();
+        auto state = audio->preloadBattleAudio(kind, id);
+        while (state == AssetReadiness::Loading)
+        {
+            co_await UiLoop::current().nextAnimationTick();
+            state = audio->preloadBattleAudio(kind, id);
+        }
+        if (state == AssetReadiness::Failed) loads.fail(std::format("{} {}", title, id));
     });
-}
-
-bool loadedAsset(const std::string& group, int id, UiRect frame)
-{
-    const auto* texture = TextureManager::getInstance()->findTexture(group, id);
-    if (!texture || !texture->loaded || !texture->tex[0]) return false;
-    asset(group, id, frame);
-    return true;
 }
 
 void rightLabel(const std::string& text, int size, UiRect cell, Color color)
@@ -100,7 +81,7 @@ void rightLabel(const std::string& text, int size, UiRect cell, Color color)
 class BattleOverview : public UiScreen<int>
 {
 public:
-    UiTask<void> load(UiFlow ui);
+    UiTask<void> waitForStart(UiFlow ui);
     BattleOverview(const ChessGameSession& session, BattleAssetPreparation& preparation)
         : session_(session), analysis_(analyzePreparedChessBattle(*session.state().preparedBattle,
               session.content(), session.state().options.battleFrameLimit, EffectDescriptionStyle::Full)),
@@ -127,7 +108,7 @@ public:
             {
                 const auto* focused = focusedChild();
                 if (usesKeyboardFocus() && focused && !focused->enabled()) return;
-                if (tapAnywhereEnabled()) startRequested_ = true;
+                if (tapAnywhereEnabled()) requestStart();
             });
     }
 
@@ -240,7 +221,7 @@ private:
                     });
             }
         }
-        proceed_ = &addControl(Layout::proceed, [this] { startRequested_ = true; });
+        proceed_ = &addControl(Layout::proceed, [this] { requestStart(); });
         proceed_->focus();
     }
 
@@ -252,6 +233,12 @@ private:
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
     BattleAssetPreparation& preparation_;
+    void requestStart()
+    {
+        startRequested_ = true;
+        start_.notify();
+    }
+    UiSignal start_;
     bool startRequested_{};
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
     int rowCount_{};
@@ -398,17 +385,13 @@ private:
     }
 };
 
-UiTask<void> BattleOverview::load(UiFlow ui)
+UiTask<void> BattleOverview::waitForStart(UiFlow ui)
 {
-    co_await ui.nextDisplayFrame();
-    for (;;)
-    {
-        preparation_.pumpFrame();
-        if (ui.ownsInput(*this) && !actionRunning()
-            && (preparation_.stage() == Stage::Failed || (startRequested_ && readyToProceed())))
-            break;
-        co_await ui.nextAnimationTick();
-    }
+    co_await preparation_.waitForOverview(positionSwapEnabled());
+    if (!startRequested_ && preparation_.stage() != Stage::Failed)
+        co_await boost::cobalt::left_race(start_.wait(), preparation_.waitForFailure());
+    // Keep nested inspectors open even if the request arrived before loading finished.
+    while (!ui.ownsInput(*this) || actionRunning()) co_await ui.nextAnimationTick();
     co_await complete(0);
 }
 
@@ -540,16 +523,16 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         loads_.addTextureGroup("棋子動作", path);
     for (const auto& path : vfxGroups)
         loads_.addTextureGroup("武學特效", path);
-    loads_.add("通用特效資料", []() {
+    loads_.add("通用特效資料", [](LoadQueue&) -> UiTask<void> {
         battleCommonVfxClip(BattleCommonVfx::Block);
-        return LoadProgress{1, 1};
+        co_return;
     });
     for (int id : effects)
     {
         if (battleVfxPackageId(id) < 0) continue;
-        loads_.add("武學特效資料", [id]() {
+        loads_.add("武學特效資料", [id](LoadQueue&) -> UiTask<void> {
             battleWugongVfxProfile(id);
-            return LoadProgress{1, 1};
+            co_return;
         });
     }
     loads_.addTextureGroup("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
@@ -567,28 +550,31 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     loads_.flushAtlas();
 }
 
-UiTask<void> BattleAssetPreparation::pumpDuringFormation(UiFlow& ui)
+UiTask<void> BattleAssetPreparation::waitForFailure()
 {
-    // Only a failure may interrupt the player. A completed queue waits for Start.
-    while (stage() != Stage::Failed)
-    {
-        co_await ui.nextAnimationTick();
-        pumpFrame();
-    }
+    if (stage() != Stage::Failed) co_await failure_.wait();
 }
 
 UiTask<void> BattleAssetPreparation::finishCombatLoading(UiFlow& ui)
 {
-    co_await ScenePreloader::finishLoading(ui, loads_, "正在載入戰鬥資源");
+    co_await ScenePreloader::waitForLoading(ui, loads_, "正在載入戰鬥資源");
     prefetch_.reset();
 }
 
-[[nodiscard]] UiTask<void> showChessBattleOverview(
-    UiFlow& ui, const ChessGameSession& session, BattleAssetPreparation& preparation)
+UiTask<void> BattleAssetPreparation::run(UiFlow& ui, const ChessGameSession& session, BattleSceneHades& battle)
 {
-    BattleOverview view(session, preparation);
-    co_await ui.run(view, view.load(ui));
-    if (preparation.stage() == BattleAssetPreparation::Stage::Failed)
-        co_await ScenePreloader::showLoadFailure(ui, preparation.failedAsset());
+    auto view = std::make_unique<BattleOverview>(session, *this);
+    auto load = [&]() -> UiTask<void> {
+        co_await ui.nextDisplayFrame();
+        co_await loads_.run();
+        if (stage() == Stage::Failed) failure_.notify();
+    };
+    auto play = [&]() -> UiTask<void> {
+        co_await ui.run(*view, view->waitForStart(ui));
+        view.reset();
+        if (stage() == Stage::Failed) co_await ScenePreloader::showLoadFailure(ui, failedAsset());
+        co_await battle.run(ui, *this);
+    };
+    co_await boost::cobalt::join(load(), play());
 }
 }

@@ -994,7 +994,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& 
                     });
                     assert(result.accepted);
                     view.formation_preview_runtime_->swapSetupUnitPositions(firstUnitId, secondUnitId);
-                }), preparation.pumpDuringFormation(ui));
+                }), preparation.waitForFailure());
             co_await preparation.finishCombatLoading(ui);
         }
 

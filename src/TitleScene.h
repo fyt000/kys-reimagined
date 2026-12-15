@@ -5,6 +5,8 @@
 #include "Widget.h"
 #include "UiFlow.h"
 
+namespace ScenePreloader { class LoadQueue; }
+
 class TitleScene : public Widget
 {
 public:
@@ -23,6 +25,7 @@ private:
     };
 
     [[nodiscard]] UiTask<void> act(UiFlow& ui, Action action);
+    [[nodiscard]] UiTask<void> runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads);
 
     virtual void drawBackground() override;
 

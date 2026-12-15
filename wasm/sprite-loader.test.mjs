@@ -6,9 +6,11 @@ import vm from 'node:vm';
 const loaderCode = fs.readFileSync(new URL('./sprite-loader.js', import.meta.url), 'utf8');
 const workerCode = fs.readFileSync(new URL('./sprite-worker.js', import.meta.url), 'utf8');
 
-function createLoaderFixture({createWorker, withGlobalWorker = false} = {}) {
+function createLoaderFixture({createWorker, withGlobalWorker = false, cores = 2, globals = {}} = {}) {
     const warnings = [];
     const context = {
+        ...globals,
+        navigator: {hardwareConcurrency: cores},
         console: {warn: (...args) => warnings.push(args)}
     };
     if (withGlobalWorker) {
@@ -62,8 +64,7 @@ test('lazily launches one worker, transfers copied buffers, and returns decoded 
 
     assert.equal(workers.length, 1);
     assert.ok(id1 > 0 && id2 > 0 && id1 !== id2);
-    assert.equal(loader.pollSize(id1), -1);
-    assert.equal(loader.pollSize(id2), -1);
+    assert.equal(loader.nextReady(), 0);
 
     const [{data: msg1, transfer: tr1}] = workers[0].posted;
     assert.equal(msg1.id, id1);
@@ -74,17 +75,18 @@ test('lazily launches one worker, transfers copied buffers, and returns decoded 
 
     const out = Uint8Array.from([1, 2, 3, 4, 5]).buffer;
     workers[0].reply({id: id1, result: out});
-    assert.equal(loader.pollSize(id1), 5);
-    assert.equal(loader.pollSize(id2), -1);
+    assert.equal(loader.nextReady(), id1);
+    assert.equal(loader.resultSize(id1), 5);
 
     const dst = new Uint8Array(16);
     assert.equal(loader.take(id1, dst, 4), 5);
     assert.deepEqual(Array.from(dst.subarray(4, 9)), [1, 2, 3, 4, 5]);
-    assert.equal(loader.pollSize(id1), 0);
+    assert.equal(loader.nextReady(), 0);
 
     workers[0].reply({id: id2, result: null});
-    assert.equal(loader.pollSize(id2), 0);
-    assert.equal(loader.take(id2, dst, 0), 0);
+    assert.equal(loader.nextReady(), id2);
+    assert.equal(loader.resultSize(id2), 0);
+    loader.cancel(id2);
 });
 
 test('cancel discards late results and clears unread completed results', () => {
@@ -97,12 +99,12 @@ test('cancel discards late results and clears unread completed results', () => {
 
     loader.cancel(id1);
     worker.reply({id: id1, result: Uint8Array.from([9, 9]).buffer});
-    assert.equal(loader.pollSize(id1), 0);
+    assert.equal(loader.nextReady(), 0);
 
     worker.reply({id: id2, result: Uint8Array.from([7, 8]).buffer});
-    assert.equal(loader.pollSize(id2), 2);
+    assert.equal(loader.resultSize(id2), 2);
     loader.cancel(id2);
-    assert.equal(loader.pollSize(id2), 0);
+    assert.equal(loader.nextReady(), 0);
 });
 
 test('unavailable when Worker is unsupported or constructor throws', () => {
@@ -114,7 +116,9 @@ test('unavailable when Worker is unsupported or constructor throws', () => {
         createWorker: () => { throw new Error('CSP blocked'); }
     });
     assert.equal(throwing.available(), true);
-    assert.equal(throwing.submit(new Uint8Array(4), 0, 4), 0);
+    const failed = throwing.submit(new Uint8Array(4), 0, 4);
+    assert.equal(throwing.nextReady(), failed);
+    assert.equal(throwing.resultSize(failed), -1);
     assert.equal(throwing.available(), false);
     assert.equal(warnings.length, 1);
 });
@@ -126,14 +130,15 @@ test('worker crash unblocks all inflight jobs and disables worker for future sub
 
     const id1 = loader.submit(heap, 0, 4);
     const id2 = loader.submit(heap, 0, 4);
-    assert.equal(loader.pollSize(id1), -1);
-    assert.equal(loader.pollSize(id2), -1);
+    assert.equal(loader.nextReady(), 0);
 
     worker.fail('Script load failed');
     assert.equal(worker.terminated, true);
     assert.equal(loader.available(), false);
-    assert.equal(loader.pollSize(id1), 0);
-    assert.equal(loader.pollSize(id2), 0);
+    assert.equal(loader.nextReady(), id1);
+    assert.equal(loader.nextReady(), id2);
+    assert.equal(loader.resultSize(id1), -1);
+    assert.equal(loader.resultSize(id2), -1);
     assert.equal(loader.submit(heap, 0, 4), 0);
     assert.equal(warnings.length, 1);
 });
@@ -145,7 +150,8 @@ test('fatal worker message and messageerror fail cleanly without hanging', () =>
     worker1.reply({fatal: 'WASM OOM'});
     assert.equal(worker1.terminated, true);
     assert.equal(l1.available(), false);
-    assert.equal(l1.pollSize(id1), 0);
+    assert.equal(l1.nextReady(), id1);
+    assert.equal(l1.resultSize(id1), -1);
 
     const worker2 = makeFakeWorker();
     const {loader: l2} = createLoaderFixture({createWorker: () => worker2});
@@ -153,7 +159,8 @@ test('fatal worker message and messageerror fail cleanly without hanging', () =>
     worker2.messageError();
     assert.equal(worker2.terminated, true);
     assert.equal(l2.available(), false);
-    assert.equal(l2.pollSize(id2), 0);
+    assert.equal(l2.nextReady(), id2);
+    assert.equal(l2.resultSize(id2), -1);
 });
 
 test('sprite-worker pre-js queues until ready, transfers result, and reports abort as fatal', async () => {

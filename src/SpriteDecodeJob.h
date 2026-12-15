@@ -2,29 +2,27 @@
 #define KYS_SRC_SPRITE_DECODE_JOB_H
 
 #include "TextureUpload.h"
+#include "UiTask.h"
 
-#include <optional>
-#ifndef __EMSCRIPTEN__
-#include <future>
-#endif
+#include <memory>
 
+// Construction submits immediately. The batch awaits and consumes each result once.
 class SpriteDecodeJob
 {
 public:
     explicit SpriteDecodeJob(SpriteRawSource source);
-    ~SpriteDecodeJob();
-    SpriteDecodeJob(SpriteDecodeJob&&) noexcept;
-    SpriteDecodeJob& operator=(SpriteDecodeJob&&) noexcept;
+    SpriteDecodeJob(SpriteDecodeJob&&) noexcept = default;
+    SpriteDecodeJob& operator=(SpriteDecodeJob&&) noexcept = default;
 
-    std::optional<DecodedSpriteSurface> poll();
+    [[nodiscard]] UiTask<DecodedSpriteSurface> take();
+
+#ifdef __EMSCRIPTEN__
+    static void deliverCompletions();
+#endif
 
 private:
-#ifdef __EMSCRIPTEN__
-    int id_{};
-    SpriteRawSource source_; // Retained until completion in case the worker becomes unavailable.
-#else
-    std::future<DecodedSpriteSurface> future_;
-#endif
+    struct State;
+    std::shared_ptr<State> state_;
 };
 
 #endif // KYS_SRC_SPRITE_DECODE_JOB_H

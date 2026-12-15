@@ -10,6 +10,7 @@
 #include "ChessPreparedBattleAnalysis.h"
 #include "HeadlessBattleRunner.h"
 #include "ScenePreloader.h"
+#include "UiTestDriver.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -119,93 +120,144 @@ TEST_CASE("prebattle overview keeps both teams, equipment, neigong and synergy p
     }
 }
 
-TEST_CASE("prebattle loading credits cached assets ahead of pending work and skips their loaders",
-          "[chess][battle][gui][preview][loading]")
+TEST_CASE("prebattle loading credits cached steps and skips their work", "[chess][loading]")
 {
-    ScenePreloader::LoadQueue queue;
+    using namespace ScenePreloader;
+    UiLoop loop([] {});
+    LoadQueue queue;
     std::vector<int> loaded;
     const auto load = [&](int id) {
-        return [&, id]() { loaded.push_back(id); return ScenePreloader::LoadProgress{1, 1}; };
+        return [&, id](LoadQueue&) -> UiTask<void> {
+            loaded.push_back(id);
+            co_return;
+        };
     };
-    queue.add("cached portrait", load(1), {1, 1});
+    queue.add("cached portrait", load(1), 1.0);
     queue.add("missing equipment", load(2));
-    queue.add("cached synergy", load(3), {1, 1});
+    queue.add("cached synergy", load(3), 1.0);
     queue.add("missing animation", load(4));
-    queue.add("cached audio", load(5), {1, 1});
+    queue.add("cached audio", load(5), 1.0);
 
     CHECK(loaded.empty());
     CHECK(queue.fraction() == Catch::Approx(3.0 / 5));
     CHECK(queue.currentLabel() == "missing equipment");
-    queue.advance();
+    runUi(loop, queue.runNext());
     CHECK(loaded == std::vector<int>{2});
     CHECK(queue.fraction() == Catch::Approx(4.0 / 5));
     CHECK(queue.currentLabel() == "missing animation");
-    queue.advance();
+    runUi(loop, queue.runNext());
     CHECK(loaded == std::vector<int>{2, 4});
     CHECK(queue.complete());
     CHECK(queue.fraction() == 1.0);
 }
 
-TEST_CASE("prebattle loading advances within partially cached animation groups",
-          "[chess][battle][gui][preview][loading]")
-{
-    ScenePreloader::LoadQueue queue;
-    std::size_t frame = 2;
-    queue.add("animation", [&]() { return ScenePreloader::LoadProgress{++frame, 4}; }, {frame, 4});
-    queue.add("cached portrait", []() { FAIL("Cached portrait must not be loaded again"); return ScenePreloader::LoadProgress{}; }, {1, 1});
-
-    CHECK(queue.fraction() == Catch::Approx(0.75));
-    queue.advance();
-    CHECK_FALSE(queue.complete());
-    CHECK(queue.fraction() == Catch::Approx(0.875));
-    queue.advance();
-    CHECK(queue.complete());
-    CHECK(queue.fraction() == 1.0);
-}
-
-TEST_CASE("prebattle loading discovers uncached groups incrementally without reducing progress",
-          "[chess][battle][gui][preview][loading]")
-{
-    ScenePreloader::LoadQueue queue;
-    std::size_t calls{};
-    queue.add("cached icon", []() { return ScenePreloader::LoadProgress{1, 1}; }, {1, 1});
-    queue.add("undiscovered group", [&]() { return ScenePreloader::LoadProgress{calls++, 3}; });
-    queue.add("empty group", []() { return ScenePreloader::LoadProgress{0, 0}; });
-
-    CHECK(queue.fraction() == Catch::Approx(1.0 / 3));
-    queue.advance();
-    CHECK(queue.fraction() == Catch::Approx(1.0 / 3));
-    for (int frame = 1; frame <= 3; ++frame)
-    {
-        queue.advance();
-        CHECK(queue.fraction() == Catch::Approx((1.0 + frame / 3.0) / 3));
-    }
-    CHECK(queue.currentLabel() == "empty group");
-    queue.advance();
-    CHECK(queue.complete());
-    CHECK(queue.fraction() == 1.0);
-}
-
-TEST_CASE("a failed required asset stops the queue without replaying completed work", "[chess][loading]")
+TEST_CASE("partially cached and empty groups report progress without advancing the publication milestone",
+          "[chess][loading]")
 {
     using namespace ScenePreloader;
+    UiLoop loop([] {});
+    LoadQueue queue;
+    queue.add("animation", [](LoadQueue& loads) -> UiTask<void> {
+        CHECK(loads.fraction() == Catch::Approx(0.75));
+        loads.report(3, 4);
+        co_await UiLoop::current().nextDisplayFrame();
+        CHECK(loads.fraction() == Catch::Approx(0.875));
+        CHECK_FALSE(loads.complete());
+    }, 0.5);
+    queue.add("cached portrait", [](LoadQueue&) -> UiTask<void> {
+        FAIL("Cached portrait must not be loaded again");
+        co_return;
+    }, 1.0);
+    runUi(loop, queue.runNext());
+    CHECK(queue.complete());
+    CHECK(queue.fraction() == 1.0);
+
+    LoadQueue discovered;
+    discovered.add("cached icon", {}, 1.0);
+    discovered.add("undiscovered group", [](LoadQueue& loads) -> UiTask<void> {
+        for (std::size_t frame = 0; frame <= 3; ++frame)
+        {
+            loads.report(frame, 3);
+            CHECK(loads.fraction() == Catch::Approx((1.0 + frame / 3.0) / 3));
+        }
+        co_return;
+    });
+    discovered.add("empty group", [](LoadQueue& loads) -> UiTask<void> {
+        loads.report(0, 0);
+        co_return;
+    });
+    CHECK(discovered.fraction() == Catch::Approx(1.0 / 3));
+    runUi(loop, discovered.runNext());
+    CHECK(discovered.currentLabel() == "empty group");
+    runUi(loop, discovered.runNext());
+    CHECK(discovered.complete());
+    CHECK(discovered.fraction() == 1.0);
+}
+
+TEST_CASE("early courtyard confirmation waits for sprites discovered after the map download", "[chess][loading]")
+{
+    using namespace ScenePreloader;
+    UiLoop loop([] {});
+    LoadQueue queue;
+    bool failUpload{};
+    SECTION("successful publication") {}
+    SECTION("publication fails") { failUpload = true; }
+    queue.add("map", [&, label = std::string("courtyard atlas")](LoadQueue& loads) -> UiTask<void> {
+        co_await loop.nextDisplayFrame();
+        for (int i = 0; i < 64; ++i) loads.add("resident sprite", {}, 1.0);
+        co_await loop.nextDisplayFrame();
+        loads.add(label, [&](LoadQueue& atlas) -> UiTask<void> {
+            co_await loop.nextDisplayFrame();
+            if (failUpload) atlas.fail("sprite-atlas");
+        });
+    });
+    auto confirm = [&]() -> UiTask<void> {
+        REQUIRE(queue.running());
+        REQUIRE(queue.end() == 1);
+        co_await queue.waitFor();
+        CHECK(queue.end() == 66);
+        CHECK(queue.complete() == !failUpload);
+        if (failUpload)
+        {
+            CHECK(queue.currentLabel() == "courtyard atlas");
+            CHECK(queue.failedAsset() == "sprite-atlas");
+        }
+    };
+    auto load = [&]() -> UiTask<void> {
+        while (queue.running()) co_await queue.runNext();
+    };
+    auto run = [&]() -> UiTask<void> {
+        co_await boost::cobalt::join(confirm(), load());
+    };
+    runUi(loop, run());
+}
+
+TEST_CASE("a failed required asset wakes early waiters without replaying completed work", "[chess][loading]")
+{
+    using namespace ScenePreloader;
+    UiLoop loop([] {});
     LoadQueue queue;
     int attempts{};
-    queue.add("loaded", [] { return LoadProgress{1, 1}; });
-    queue.add("battle effect", [&] {
-        if (++attempts == 1) return LoadProgress{.state = LoadState::Waiting};
-        return LoadProgress{.state = LoadState::Failed, .failedAsset = "effect.zip"};
+    queue.add("loaded", {}, 1.0);
+    queue.add("battle effect", [&](LoadQueue& loads) -> UiTask<void> {
+        ++attempts;
+        co_await UiLoop::current().nextDisplayFrame();
+        CHECK(loads.running());
+        CHECK(loads.fraction() == 0.5);
+        loads.fail("effect.zip");
     });
-    REQUIRE(queue.advance() == LoadState::Advanced);
-    CHECK(queue.advance() == LoadState::Waiting);
-    CHECK(queue.running());
-    CHECK(queue.fraction() == 0.5);
-    CHECK(queue.advance() == LoadState::Failed);
-    CHECK_FALSE(queue.running());
-    CHECK_FALSE(queue.complete());
-    CHECK(queue.advance() == LoadState::Failed);
-    CHECK(attempts == 2);
-    CHECK(queue.failedAsset() == "effect.zip");
+    auto wait = [&]() -> UiTask<void> {
+        co_await queue.waitFor(queue.end());
+        CHECK_FALSE(queue.running());
+        CHECK_FALSE(queue.complete());
+        CHECK(queue.failedAsset() == "effect.zip");
+    };
+    auto run = [&]() -> UiTask<void> {
+        co_await boost::cobalt::join(wait(), queue.runNext());
+        co_await wait();
+    };
+    runUi(loop, run());
+    CHECK(attempts == 1);
     CHECK(queue.fraction() == 0.5);
 }
 
@@ -531,43 +583,50 @@ TEST_CASE("dynamic battle fight idle frame indices derive all four facings from 
 TEST_CASE("formation opens only after publication and later combat uploads cannot reopen it", "[chess][loading]")
 {
     using namespace ScenePreloader;
+    UiLoop loop([] {});
     LoadQueue queue;
-    std::size_t strips{};
-    queue.add("idle poses", [] { return LoadProgress{1, 1}; });
-    queue.add("formation atlas", [&] { return LoadProgress{++strips, 2}; });
-    const auto formation = queue.end();
-    queue.add("combat frames", [] { return LoadProgress{1, 1}; });
-    queue.add("combat atlas", [] { return LoadProgress{1, 1}; });
-
-    queue.advance();
-    queue.advance();
-    CHECK_FALSE(queue.reached(formation));
-    CHECK(queue.fraction(0, formation) == 0.75);
-    queue.advance();
-    CHECK(queue.reached(formation));
-    CHECK_FALSE(queue.complete());
-    CHECK(queue.fraction(formation, queue.end()) == 0);
-    CHECK(queue.fraction() == 0.5);
-
-    SECTION("published formation stays ready while combat uploads finish")
-    {
-        queue.advance();
+    UiSignal enteredFormation;
+    queue.add("idle poses", {}, 1.0);
+    const auto formation = queue.end() + 1;
+    queue.add("formation atlas", [&](LoadQueue& loads) -> UiTask<void> {
+        loads.report(1, 2);
+        CHECK_FALSE(loads.reached(formation));
+        CHECK(loads.fraction(0, formation) == 0.75);
+        co_await loop.nextDisplayFrame();
+    });
+    queue.add("combat frames", [&](LoadQueue&) -> UiTask<void> {
+        co_await enteredFormation.wait();
+    });
+    bool uploadFailure{};
+    SECTION("published formation stays ready while combat uploads finish") {}
+    SECTION("a failed intermediate upload blocks combat") { uploadFailure = true; }
+    queue.add("combat atlas", [&](LoadQueue& loads) -> UiTask<void> {
+        CHECK(loads.reached(formation));
+        CHECK(loads.fraction(formation, loads.end()) == 0.5);
+        if (uploadFailure) loads.fail("sprite-atlas");
+        co_return;
+    });
+    auto play = [&]() -> UiTask<void> {
+        co_await queue.waitFor(formation);
+        CHECK(queue.reached(formation));
+        CHECK_FALSE(queue.complete());
+        CHECK(queue.fraction(formation, queue.end()) == 0);
+        CHECK(queue.fraction() == 0.5);
+        enteredFormation.notify();
+        co_await queue.waitFor(queue.end());
         CHECK(queue.reached(formation));
         CHECK(queue.fraction(0, formation) == 1);
-        CHECK(queue.fraction(formation, queue.end()) == 0.5);
-        CHECK_FALSE(queue.complete());
-        queue.advance();
-        CHECK(queue.complete());
-        CHECK(queue.fraction() == 1);
-    }
-    SECTION("a failed intermediate upload blocks combat")
-    {
-        queue.fail("sprite-atlas");
-        CHECK(queue.reached(formation));
-        CHECK_FALSE(queue.running());
-        CHECK_FALSE(queue.complete());
-        CHECK(queue.failedAsset() == "sprite-atlas");
-    }
+    };
+    auto load = [&]() -> UiTask<void> {
+        while (queue.running()) co_await queue.runNext();
+    };
+    auto run = [&]() -> UiTask<void> {
+        co_await boost::cobalt::join(play(), load());
+    };
+    runUi(loop, run());
+    CHECK(queue.complete() == !uploadFailure);
+    if (uploadFailure) CHECK(queue.failedAsset() == "sprite-atlas");
+    else CHECK(queue.fraction() == 1);
 }
 
 TEST_CASE("management fighter prefetch selects bounded deployed fighters only and yields outside management",
