@@ -12,6 +12,7 @@
 #include <cassert>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace KysChess
@@ -30,6 +31,13 @@ struct ChessRewardLineupUnit
     int armorItemId = -1;
     std::string weaponName;
     std::string armorName;
+
+    std::string equipmentNames() const
+    {
+        if (weaponName.empty()) return armorName;
+        if (armorName.empty()) return weaponName;
+        return weaponName + " · " + armorName;
+    }
 };
 
 struct ChessRewardLineupSynergy

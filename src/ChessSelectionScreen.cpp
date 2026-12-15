@@ -1090,7 +1090,15 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         std::vector<ChessCharacterEntry> entries;
     };
 
-    std::vector<std::vector<Row>> columns;
+    struct Column
+    {
+        std::vector<Row> rows;
+        int height{};
+    };
+    std::vector<Column> columns;
+    constexpr int headingHeight = 34;
+    constexpr int rowGap = 8;
+    int headingSpace{};
     int contentHeight{ };
     std::vector<ChessTermMark> glossaryMarks;
     std::vector<ChessTerm> linkedTerms;
@@ -1105,17 +1113,15 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         for (int index = 0; index < static_cast<int>(column.rows.size()); ++index)
         {
             const auto& row = column.rows[index];
-            if (row.heading && index > 0)
-            {
-                y += 8;
-            }
+            if (row.heading && index > 0) y += rowGap;
             Row content{ .source = &row, .index = index, .y = y };
             if (row.cells)
             {
                 const auto cells = overviewCells(tableWidth(column));
                 const int size = row.heading ? Type::metadata : Type::body;
                 content.lines = wrapLines(row.cells->detail, (cells.width(1) - 8) * 2 / size, DisplayTextWrapping::Prose);
-                content.height = row.heading ? 34 : std::max(50, static_cast<int>(content.lines.size()) * (size + 4) + 8);
+                content.height = row.heading ? headingHeight : std::max(52, static_cast<int>(content.lines.size()) * (size + 4) + 8);
+                if (row.heading && index == 0) headingSpace = y + headingHeight + rowGap;
             }
             else if (row.synergies)
             {
@@ -1150,11 +1156,12 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                     content.height = static_cast<int>(content.lines.size()) * lineHeight;
                 }
             }
-            y += content.height + 8;
+            y += content.height + rowGap;
             rows.push_back(std::move(content));
         }
+        if (headingSpace) y -= rowGap;
         contentHeight = std::max(contentHeight, y);
-        columns.push_back(std::move(rows));
+        columns.push_back({std::move(rows), y});
     }
     // The tabbed drawer already supplies the narrower viewport when inspecting a unit.
     if (inspection_ && layout_ != ChessSelectionLayout::Tabbed)
@@ -1165,9 +1172,10 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     {
         frame.h = 448;
     }
-    layoutDetails(frame, contentHeight);
+    auto viewport = frame;
+    UiGeometry::takeTop(viewport, headingSpace);
+    layoutDetails(viewport, contentHeight - headingSpace);
     auto* renderer = UIRenderer::getInstance();
-    renderer->pushClip(frame);
     int x = frame.x;
     for (int i = 0; i < static_cast<int>(columns.size()); ++i)
     {
@@ -1180,10 +1188,20 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             continue;
         }
         const int width = item.overview[i].width;
-        for (const auto& content : columns[i])
+        // Keep short lineup lists visible while the longer column scrolls.
+        const int offset = headingSpace ? std::min(int(details_->offset().y), std::max(0, columns[i].height - frame.h))
+                                        : int(details_->offset().y);
+        const Row* heading{};
+        renderer->pushClip(viewport);
+        for (const auto& content : columns[i].rows)
         {
             const auto& row = *content.source;
-            const int y = frame.y + content.y - int(details_->offset().y);
+            const int y = frame.y + content.y - offset;
+            if (row.cells && row.heading && y < viewport.y)
+            {
+                heading = &content;
+                continue;
+            }
             const auto synergyControl = [&](int id, UiRect area) -> Control&
             {
                 auto& target = detailControl({ ControlKey::Synergy, item.key, { i, content.index, id } },
@@ -1255,9 +1273,12 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 label(text, fontSize, textX, y + index * lineHeight, row.color, textWidth);
             }
         }
+        renderer->popClip();
+        if (heading)
+            drawOverviewCells(*heading->source, {x, viewport.y - rowGap - headingHeight, tableWidth(item.overview[i]), headingHeight},
+                heading->lines);
         x += width;
     }
-    renderer->popClip();
     details_->drawScrollbars();
     addGlossary(glossaryMarks, true);
 }
@@ -1458,10 +1479,7 @@ void ChessSelectionScreen::drawLineupStrip()
                     characterInspector_ = {};
                 }
             }, panelData.inspectUnit != nullptr, *this);
-        std::string gear = unit.weaponName;
-        if (!unit.armorName.empty())
-            gear += gear.empty() ? unit.armorName : " · " + unit.armorName;
-        unitControl.infoCard = ChessInfoCardContent{.title = unit.name, .description = std::move(gear),
+        unitControl.infoCard = ChessInfoCardContent{.title = unit.name, .description = unit.equipmentNames(),
             .titleColor = chessPieceTierColor(unit.cost)};
 
         auto state = unitControl.interaction();

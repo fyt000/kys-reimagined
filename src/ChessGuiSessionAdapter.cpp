@@ -466,8 +466,7 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
         column.rows.push_back(section(std::move(title), "裝備", "星級"));
         for (const auto& unit : units)
         {
-            std::string gear = unit.weaponName;
-            if (!unit.armorName.empty()) gear += gear.empty() ? unit.armorName : "、" + unit.armorName;
+            const auto gear = unit.equipmentNames();
             column.rows.push_back({
                 .text = unit.name, .color = chessPieceTierColor(unit.cost),
                 .inspect = [&session, id = unit.instanceId] { return inspectRewardLineupUnit(session, id); },
