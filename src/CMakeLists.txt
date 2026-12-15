@@ -12,7 +12,9 @@ link_directories("${KYS_ROOT}/local/lib/x64")
 
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(libzip CONFIG REQUIRED)
+find_package(ZLIB REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 set(KYS_BUILD_GRAPHICAL_COMPONENTS OFF)
 if(KYS_BUILD_GAME OR BUILD_TESTING)
@@ -27,7 +29,6 @@ endif()
 
 if(BUILD_TESTING)
     find_package(Catch2 CONFIG REQUIRED)
-    find_package(Python3 COMPONENTS Interpreter REQUIRED)
     include(Catch)
 endif()
 
@@ -60,8 +61,27 @@ target_link_libraries(kys_chess_core PUBLIC
     kys_battle_core
     yaml-cpp::yaml-cpp
     libzip::zip
+    ZLIB::ZLIB
 )
 kys_enable_deterministic_floating_point(kys_chess_core)
+
+set(KYS_BATTLE_MAPS_OUTPUT "${KYS_ROOT}/config/chess_maps.bin")
+add_custom_command(
+    OUTPUT "${KYS_BATTLE_MAPS_OUTPUT}"
+    COMMAND "${Python3_EXECUTABLE}"
+        "${KYS_ROOT}/tools/maps/compile_battle_maps.py"
+        --config-dir "${KYS_ROOT}/config"
+        --output "${KYS_BATTLE_MAPS_OUTPUT}"
+    DEPENDS
+        "${KYS_ROOT}/config/chess_battlefields.yaml"
+        "${KYS_ROOT}/config/chess_battle_maps.yaml"
+        "${KYS_ROOT}/tools/maps/battle_maps.py"
+        "${KYS_ROOT}/tools/maps/compile_battle_maps.py"
+    COMMENT "Compiling compact battle map catalog (chess_maps.bin)"
+    VERBATIM
+)
+add_custom_target(kys_battle_maps_catalog DEPENDS "${KYS_BATTLE_MAPS_OUTPUT}")
+add_dependencies(kys_chess_core kys_battle_maps_catalog)
 
 if(NOT EMSCRIPTEN)
     find_package(Boost REQUIRED COMPONENTS asio)
@@ -212,12 +232,18 @@ endif()
 
 if(TARGET kys)
     file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
+    list(REMOVE_ITEM KYS_CONTENT_YAML
+        "${KYS_ROOT}/config/chess_battlefields.yaml"
+        "${KYS_ROOT}/config/chess_battle_maps.yaml"
+    )
     # A YAML-only edit must reach the game even when the linker has no work.
-    add_custom_target(kys_game_config)
+    add_custom_target(kys_game_config DEPENDS kys_battle_maps_catalog)
     foreach(config_dir IN ITEMS "${KYS_ROOT}/build/content/game/config" "${KYS_ROOT}/work/game-dev/config")
         add_custom_command(TARGET kys_game_config POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${config_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_BATTLE_MAPS_OUTPUT}" "${config_dir}/chess_maps.bin"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${config_dir}/chess_battlefields.yaml" "${config_dir}/chess_battle_maps.yaml"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${config_dir}/changelog.md"
             VERBATIM
         )

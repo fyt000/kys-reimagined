@@ -27,6 +27,7 @@ GROUPS = {
         "midi": ("art.fix_midi_noteoffs", "Inspect MIDI notes, optionally repair files"),
     },
     "Maps": {
+        "compile-maps": ("maps.compile_battle_maps", "Compile battle map YAML into chess_maps.bin"),
         "analyze-maps": ("maps.analyze_battle_maps", "Report battlefield placement and walkability"),
         "render-map": ("maps.render_subscenes", "Preview map YAML with optional historical tiles"),
         "pack-smap": ("maps.pack_chess_smap_zip", "Pack optional historical tiles for map previews"),

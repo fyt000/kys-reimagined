@@ -22,6 +22,7 @@ class BattleMap:
     enemies: tuple[Position, ...]
     ally_clones: tuple[Position, ...]
     enemy_clones: tuple[Position, ...]
+    music_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,7 @@ def load_battle_maps(config_dir: Path = CONFIG_DIR) -> tuple[list[BattleMap], di
             battle_id, field_id, entry["名稱"], rotation,
             _positions(entry, "我方站位"), _positions(entry, "敵方站位"),
             _positions(entry, "我方分身", True), _positions(entry, "敵方分身", True),
+            entry["音樂ID"],
         ))
     if not battles:
         raise ValueError("Empty battle catalog")

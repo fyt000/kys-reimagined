@@ -11,6 +11,8 @@
 #include "GameVersion.h"
 #include "yaml-cpp/yaml.h"
 
+#include <zlib.h>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -671,6 +673,320 @@ TEST_CASE("battle YAML binds ordered formation slots to validated terrain", "[ch
     CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 12, 12));
     CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 11, 13));
     CHECK(std::ranges::contains(content.battleMapRotation(), 700));
+}
+
+namespace
+{
+
+void appendLe16(std::vector<std::uint8_t>& out, std::uint16_t value)
+{
+    out.push_back(static_cast<std::uint8_t>(value & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFFu));
+}
+
+void appendLe32(std::vector<std::uint8_t>& out, std::uint32_t value)
+{
+    out.push_back(static_cast<std::uint8_t>(value & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((value >> 16) & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((value >> 24) & 0xFFu));
+}
+
+std::vector<std::uint8_t> compressKmapPayload(
+    const std::vector<std::uint8_t>& payload,
+    std::uint32_t version = 1)
+{
+    uLongf bound = compressBound(static_cast<uLong>(payload.size()));
+    std::vector<std::uint8_t> compressed(bound);
+    const int status = compress2(
+        compressed.data(),
+        &bound,
+        payload.data(),
+        static_cast<uLong>(payload.size()),
+        Z_BEST_COMPRESSION);
+    REQUIRE(status == Z_OK);
+    compressed.resize(bound);
+
+    std::vector<std::uint8_t> blob;
+    blob.insert(blob.end(), {'K', 'M', 'A', 'P'});
+    appendLe32(blob, version);
+    appendLe32(blob, static_cast<std::uint32_t>(payload.size()));
+    appendLe32(blob, static_cast<std::uint32_t>(compressed.size()));
+    blob.insert(blob.end(), compressed.begin(), compressed.end());
+    return blob;
+}
+
+std::vector<std::uint8_t> buildSyntheticBattleMapPayload(
+    std::uint16_t gridSize = 64,
+    std::int32_t fieldId = 4,
+    std::int32_t battleId = 700,
+    std::int32_t musicId = 7,
+    std::uint8_t flags = 1,
+    std::string_view name = "測試陣形",
+    std::int16_t overrideFirstTile = 35 * 2)
+{
+    std::vector<std::uint8_t> payload;
+    appendLe16(payload, gridSize);
+    appendLe32(payload, 1);
+    appendLe32(payload, 1);
+
+    appendLe32(payload, static_cast<std::uint32_t>(fieldId));
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            std::int16_t tile = (x == 5 && y == 8) ? static_cast<std::int16_t>(179 * 2)
+                : static_cast<std::int16_t>(35 * 2);
+            if (x == 0 && y == 0) tile = overrideFirstTile;
+            appendLe16(payload, static_cast<std::uint16_t>(tile));
+        }
+    }
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            const std::int16_t tile = (x == 3 && y == 7) ? static_cast<std::int16_t>(1430 * 2) : 0;
+            appendLe16(payload, static_cast<std::uint16_t>(tile));
+        }
+    }
+
+    appendLe32(payload, static_cast<std::uint32_t>(battleId));
+    appendLe32(payload, static_cast<std::uint32_t>(fieldId));
+    appendLe32(payload, static_cast<std::uint32_t>(musicId));
+    payload.push_back(flags);
+    appendLe16(payload, static_cast<std::uint16_t>(name.size()));
+    payload.insert(payload.end(), name.begin(), name.end());
+
+    const auto appendPositions = [&](std::initializer_list<ChessBattleMapPosition> positions) {
+        appendLe16(payload, static_cast<std::uint16_t>(positions.size()));
+        for (const auto& pos : positions)
+        {
+            payload.push_back(static_cast<std::uint8_t>(pos.x));
+            payload.push_back(static_cast<std::uint8_t>(pos.y));
+        }
+    };
+    appendPositions({{32, 21}, {30, 23}, {28, 21}, {26, 21}, {24, 21}, {22, 21}, {20, 21}, {18, 21}, {16, 21}, {14, 21}, {12, 21}});
+    appendPositions({{21, 30}, {23, 30}, {25, 30}, {27, 30}, {29, 30}, {31, 30}, {33, 30}, {35, 30}, {37, 30}, {39, 30}, {41, 30}, {43, 30}});
+    appendPositions({{34, 21}});
+    appendPositions({});
+    return payload;
+}
+
+void writeBinaryFile(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes)
+{
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream output(path, std::ios::binary);
+    output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+}
+
+TEST_CASE("compact binary battle map catalog matches YAML parity and content fingerprint", "[chess][content][map]")
+{
+    TemporaryConfigDirectory yamlDir;
+    TemporaryConfigDirectory binDir;
+    std::string ground;
+    std::string buildings;
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            ground += x == 5 && y == 8 ? "179 " : "35 ";
+            buildings += x == 3 && y == 7 ? "1430 " : "0 ";
+        }
+        ground += '\n';
+        buildings += '\n';
+    }
+    YAML::Node fields;
+    auto field = fields["地形列表"][0];
+    field["地形ID"] = 4;
+    field["地面"] = ground;
+    field["建築"] = buildings;
+    yamlDir.write("chess_battlefields.yaml", YAML::Dump(fields));
+    yamlDir.write("chess_battle_maps.yaml", R"(
+戰場列表:
+  - 戰場ID: 700
+    名稱: 測試陣形
+    地形ID: 4
+    音樂ID: 7
+    輪替: true
+    我方站位: [[32, 21], [30, 23], [28, 21], [26, 21], [24, 21], [22, 21], [20, 21], [18, 21], [16, 21], [14, 21], [12, 21]]
+    敵方站位: [[21, 30], [23, 30], [25, 30], [27, 30], [29, 30], [31, 30], [33, 30], [35, 30], [37, 30], [39, 30], [41, 30], [43, 30]]
+    我方分身: [[34, 21]]
+)");
+
+    writeBinaryFile(binDir.path() / "chess_maps.bin", compressKmapPayload(buildSyntheticBattleMapPayload()));
+
+    auto yamlData = syntheticContentData(Difficulty::Normal);
+    auto binData = syntheticContentData(Difficulty::Normal);
+    yamlData.balance.challenges.emplace_back().enemies.resize(12);
+    binData.balance.challenges.emplace_back().enemies.resize(12);
+
+    ChessDiagnosticCollector yamlDiagnostics;
+    ChessDiagnosticCollector binDiagnostics;
+    REQUIRE(ChessBattleMapCatalog::load(yamlDir.path(), yamlData, yamlDiagnostics.sink()));
+    REQUIRE(ChessBattleMapCatalog::load(binDir.path(), binData, binDiagnostics.sink()));
+    CHECK_FALSE(yamlDiagnostics.hasErrors());
+    CHECK_FALSE(binDiagnostics.hasErrors());
+
+    REQUIRE(binData.battlefields.size() == yamlData.battlefields.size());
+    for (const auto& [id, yamlField] : yamlData.battlefields)
+    {
+        REQUIRE(binData.battlefields.contains(id));
+        CHECK(binData.battlefields.at(id).layers == yamlField.layers);
+    }
+    REQUIRE(binData.battleMaps.size() == yamlData.battleMaps.size());
+    for (const auto& [id, yamlMap] : yamlData.battleMaps)
+    {
+        REQUIRE(binData.battleMaps.contains(id));
+        const auto& binMap = binData.battleMaps.at(id);
+        CHECK(binMap.battlefieldId == yamlMap.battlefieldId);
+        CHECK(binMap.musicId == yamlMap.musicId);
+        CHECK(binMap.name == yamlMap.name);
+        CHECK(binMap.inRotation == yamlMap.inRotation);
+        CHECK(binMap.teammatePositions == yamlMap.teammatePositions);
+        CHECK(binMap.enemyPositions == yamlMap.enemyPositions);
+        CHECK(binMap.allyClonePositions == yamlMap.allyClonePositions);
+        CHECK(binMap.enemyClonePositions == yamlMap.enemyClonePositions);
+    }
+
+    const ChessGameContent yamlContent(std::move(yamlData));
+    const ChessGameContent binContent(std::move(binData));
+    CHECK(binContent.contentFingerprint() == yamlContent.contentFingerprint());
+    CHECK(binContent.battleMapRotation() == yamlContent.battleMapRotation());
+}
+
+TEST_CASE("compact binary battle map catalog rejects malformed inputs without silent fallback", "[chess][content][map]")
+{
+    TemporaryConfigDirectory files;
+    ChessGameContentData data;
+    data.balance.challenges.emplace_back().enemies.resize(12);
+    ChessDiagnosticCollector diagnostics;
+
+    const auto binPath = files.path() / "chess_maps.bin";
+    SECTION("missing catalog") {}
+    SECTION("truncated header") { writeBinaryFile(binPath, {'K', 'M', 'A', 'P', 1}); }
+    SECTION("bad magic")
+    {
+        auto blob = compressKmapPayload(buildSyntheticBattleMapPayload());
+        blob[0] = 'X';
+        writeBinaryFile(binPath, blob);
+    }
+    SECTION("unsupported version")
+    {
+        writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(), 2));
+    }
+    SECTION("trailing compressed bytes")
+    {
+        auto blob = compressKmapPayload(buildSyntheticBattleMapPayload());
+        blob.push_back(0);
+        writeBinaryFile(binPath, blob);
+    }
+    SECTION("corrupt compressed stream")
+    {
+        auto blob = compressKmapPayload(buildSyntheticBattleMapPayload());
+        blob.back() ^= 0xFFu;
+        writeBinaryFile(binPath, blob);
+    }
+    SECTION("wrong grid size")
+    {
+        writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(32)));
+    }
+    SECTION("invalid odd tile value")
+    {
+        writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(64, 4, 700, 7, 1, "測試", 3)));
+    }
+    SECTION("reserved riverside battlefield id")
+    {
+        writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(64, ChessRiversideMap::BattlefieldId)));
+    }
+    SECTION("unknown flag bits")
+    {
+        writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(64, 4, 700, 7, 0x02)));
+    }
+    SECTION("trailing uncompressed payload bytes")
+    {
+        auto payload = buildSyntheticBattleMapPayload();
+        payload.push_back(0x42);
+        writeBinaryFile(binPath, compressKmapPayload(payload));
+    }
+
+    CHECK_FALSE(ChessBattleMapCatalog::load(files.path(), data, diagnostics.sink()));
+    REQUIRE_FALSE(diagnostics.diagnostics().empty());
+    CHECK(diagnostics.diagnostics().front().message.contains("chess_maps.bin"));
+}
+
+TEST_CASE("compact binary battle map catalog avoids stale data when YAML sources are newer", "[chess][content][map]")
+{
+    TemporaryConfigDirectory files;
+    std::string ground;
+    std::string buildings;
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            ground += "35 ";
+            buildings += "0 ";
+        }
+        ground += '\n';
+        buildings += '\n';
+    }
+    YAML::Node fields;
+    auto field = fields["地形列表"][0];
+    field["地形ID"] = 4;
+    field["地面"] = ground;
+    field["建築"] = buildings;
+    const auto fieldsPath = files.write("chess_battlefields.yaml", YAML::Dump(fields));
+    const auto mapsPath = files.write("chess_battle_maps.yaml", R"(
+戰場列表:
+  - 戰場ID: 700
+    名稱: 來源新版
+    地形ID: 4
+    音樂ID: 19
+    輪替: true
+    我方站位: [[32, 21], [30, 23], [28, 21], [26, 21], [24, 21], [22, 21], [20, 21], [18, 21], [16, 21], [14, 21], [12, 21]]
+    敵方站位: [[21, 30], [23, 30], [25, 30], [27, 30], [29, 30], [31, 30], [33, 30], [35, 30], [37, 30], [39, 30], [41, 30], [43, 30]]
+)");
+    const auto binPath = files.path() / "chess_maps.bin";
+    writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(64, 4, 700, 7, 1, "編譯快取")));
+
+    const auto baseTime = std::filesystem::last_write_time(mapsPath);
+    std::filesystem::last_write_time(fieldsPath, baseTime);
+    std::filesystem::last_write_time(binPath, baseTime + std::chrono::seconds(10));
+
+    {
+        ChessGameContentData data;
+        data.balance.challenges.emplace_back().enemies.resize(12);
+        ChessDiagnosticCollector diagnostics;
+        REQUIRE(ChessBattleMapCatalog::load(files.path(), data, diagnostics.sink()));
+        CHECK(data.battleMaps.at(700).name == "編譯快取");
+        CHECK(data.battleMaps.at(700).musicId == 7);
+    }
+
+    // Corrupting an up-to-date binary must fail rather than falling back to YAML.
+    {
+        writeBinaryFile(binPath, {'B', 'A', 'D', '!'});
+        std::filesystem::last_write_time(binPath, baseTime + std::chrono::seconds(10));
+        ChessGameContentData data;
+        data.balance.challenges.emplace_back().enemies.resize(12);
+        ChessDiagnosticCollector diagnostics;
+        CHECK_FALSE(ChessBattleMapCatalog::load(files.path(), data, diagnostics.sink()));
+        REQUIRE_FALSE(diagnostics.diagnostics().empty());
+        CHECK(diagnostics.diagnostics().front().message.contains("chess_maps.bin"));
+    }
+
+    // Editing YAML after the binary was generated must bypass the stale binary.
+    {
+        writeBinaryFile(binPath, compressKmapPayload(buildSyntheticBattleMapPayload(64, 4, 700, 7, 1, "編譯快取")));
+        std::filesystem::last_write_time(binPath, baseTime);
+        std::filesystem::last_write_time(mapsPath, baseTime + std::chrono::seconds(20));
+        ChessGameContentData data;
+        data.balance.challenges.emplace_back().enemies.resize(12);
+        ChessDiagnosticCollector diagnostics;
+        REQUIRE(ChessBattleMapCatalog::load(files.path(), data, diagnostics.sink()));
+        CHECK(data.battleMaps.at(700).name == "來源新版");
+        CHECK(data.battleMaps.at(700).musicId == 19);
+    }
 }
 
 TEST_CASE("challenge configuration rejects duplicate challenge names", "[chess][content][config]")

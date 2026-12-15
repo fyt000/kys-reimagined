@@ -229,9 +229,17 @@ if ($Profile -ne 'headless') {
     Copy-TrackedAssets 'resource'
 }
 
-# 3. Sync canonical YAML configuration + changelog
-foreach ($yaml in Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'config') -Filter 'chess_*.yaml' -File) {
+# 3. Sync canonical YAML configuration, compiled battle maps, and changelog
+$sourceConfigDir = Join-Path $RepoRoot 'config'
+$battleMapYamls = @('chess_battlefields.yaml', 'chess_battle_maps.yaml')
+foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter 'chess_*.yaml' -File) {
+    if ($yaml.Name -in $battleMapYamls) { continue }
     [IO.File]::Copy($yaml.FullName, (Get-StagingPath "config/$($yaml.Name)"), $true)
+}
+if ((Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battlefields.yaml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battle_maps.yaml') -PathType Leaf)) {
+    . (Join-Path $RepoRoot 'tools\GameConfigCommon.ps1')
+    Invoke-CompileBattleMaps -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir -OutputPath (Get-StagingPath 'config/chess_maps.bin') -IfStale
 }
 $changelogSrc = Join-Path $RepoRoot 'docs\更新日志.md'
 if (Test-Path -LiteralPath $changelogSrc) {
@@ -250,7 +258,7 @@ if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
             $prefix = (Get-Item -LiteralPath $ContentDir).FullName.TrimEnd('\', '/')
             foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
                 $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
-                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
+                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|chess_maps\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
                     # Retire local copies only when they still match the previous stage byte for byte.
                     if ($shouldSyncGameDev -and $Profile -eq 'full') {
                         $local = Join-Path $RepoRoot "work/game-dev/$rel"

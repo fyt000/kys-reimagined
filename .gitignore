@@ -32,6 +32,7 @@ kys-c++
 /.venv/
 /release_package/
 schemas/chess_effects/
+config/chess_maps.bin
 .claude
 .zcode
 vcpkg_installed/

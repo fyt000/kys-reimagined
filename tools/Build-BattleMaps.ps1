@@ -1,0 +1,24 @@
+[CmdletBinding()]
+param(
+    [string]$ProjectDir = (Split-Path -Parent $PSScriptRoot),
+    [string]$ConfigDir,
+    [string]$Output,
+    [switch]$IfStale,
+    [string[]]$SyncConfigDirs = @()
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'GameConfigCommon.ps1')
+
+if ($SyncConfigDirs.Count -gt 0)
+{
+    Sync-StagedRuntimeConfig -ProjectDir $ProjectDir -ConfigDirs $SyncConfigDirs
+    exit 0
+}
+
+$resolvedConfigDir = if ([string]::IsNullOrWhiteSpace($ConfigDir)) { Join-Path $ProjectDir 'config' } else { $ConfigDir }
+$resolvedOutput = if ([string]::IsNullOrWhiteSpace($Output)) { Join-Path $resolvedConfigDir 'chess_maps.bin' } else { $Output }
+
+Invoke-CompileBattleMaps -ProjectDir $ProjectDir -ConfigDir $resolvedConfigDir -OutputPath $resolvedOutput -IfStale:$IfStale
