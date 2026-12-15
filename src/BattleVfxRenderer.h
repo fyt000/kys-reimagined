@@ -27,7 +27,7 @@ private:
 };
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
-    const BattleVfxProjector& project, std::pmr::memory_resource* frameMemory);
+    const BattleVfxProjector& project);
 
 void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
     const std::function<std::optional<Pointf>(Pointf)>& project);

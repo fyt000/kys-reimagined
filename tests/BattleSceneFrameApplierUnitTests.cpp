@@ -437,6 +437,62 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
     }
 }
 
+TEST_CASE("Melee hands, strokes and contacts share the incoming direction", "[battle][scene_frame_applier][vfx]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.attackForm = BattleAttackForm::Melee;
+    hit.effectId = 42;
+    hit.visualEffectId = 338;
+    hit.sourceUnitId = 0;
+    hit.targetUnitId = 1;
+    hit.durationFrames = 10;
+    hit.position = {-80, 0};
+    hit.travelOrigin = {-80, 50};
+    hit.travelTarget = hit.position;
+    Pointf expected;
+    SECTION("velocity wins over chord") { hit.velocity = {-5, 0}; expected = {-1, 0}; }
+    SECTION("vertical velocity falls back to travel chord") { hit.velocity = {0, 0, 5}; expected = {0, -1}; }
+    SECTION("stationary hitbox uses hand to contact")
+    {
+        hit.travelOrigin = hit.position;
+        expected = {-1, 0};
+    }
+    SECTION("zero reach uses combat facing")
+    {
+        hit.travelOrigin = hit.travelTarget = hit.position = {};
+        expected = {1, 1};
+        expected.normXYTo(1);
+    }
+    BattlePresentationFrame frame;
+    frame.visualEvents = {hit};
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    for (const auto& effect : fixture.attackEffects)
+    {
+        CHECK(effect.RenderDirection.x == expected.x);
+        CHECK(effect.RenderDirection.y == expected.y);
+    }
+    const auto& strike = fixture.attackEffects.front();
+    CHECK(strike.LaunchMuzzle.x == expected.x * BattleQiHandReach);
+    CHECK(strike.LaunchMuzzle.y == expected.y * BattleQiHandReach);
+    const auto contact = hit.position;
+    hit.type = BattleVisualEventType::ProjectileMoved;
+    hit.position = {90, 20};
+    hit.velocity = {5, 0};
+    frame.visualEvents = {hit};
+    for (int step = 0; step < BattleMeleeStrikeFrames - 1; ++step)
+    {
+        advanceBattlePresentationEffects(fixture.attackEffects, true);
+        fixture.applyFrame(frame);
+        REQUIRE(fixture.attackEffects.front().Frame == step + 1);
+        const auto& landed = fixture.attackEffects.front();
+        CHECK(landed.RenderDirection.x == expected.x);
+        CHECK(battleStrikePosition(landed, landed.Pos).x == contact.x);
+    }
+}
+
 TEST_CASE("A chain carries its own final contact and never lights a cancelled hop", "[battle][scene_frame_applier][vfx]")
 {
     ApplierFixture fixture;

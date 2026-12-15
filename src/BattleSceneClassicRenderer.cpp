@@ -678,7 +678,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             continue;
         }
-        for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos, frameMemory))
+        for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos))
         {
             if (!ctx.common.effectVisibleInFog(ctx.sceneUnits, ae, sample.position, ctx.isFormationPreview)) continue;
             ClassicDrawInfo info;

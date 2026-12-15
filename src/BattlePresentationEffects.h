@@ -11,11 +11,12 @@
 #include "battle/BattleWaveGeometry.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <deque>
 #include <format>
-#include <memory_resource>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -41,7 +42,9 @@ inline constexpr int BattleTextLifetimeFrames = 30;
 inline constexpr int BattleDamageMergeFrames = 10;
 inline constexpr float BattleQiHeight = 78.0f;
 inline constexpr float BattleQiHandReach = 40.0f;
-inline constexpr int BattleMeleeStrikeFrames = 10;
+inline constexpr int BattleMeleeStrikeFrames = 14;
+inline constexpr int BattleMeleeFadeFrames = 6;
+inline constexpr int BattleMaxTrailSamples = 2;
 inline constexpr int BattleConductionFadeFrames = 6;
 inline constexpr float BattleQiBodyLength = 150.0f;
 
@@ -120,7 +123,7 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
     assert(effect.TotalFrame > 0);
     if (effect.WugongPhase == BattleVfxPhase::Strike)
         return static_cast<std::uint8_t>(effect.Tint.a
-            * std::clamp((BattleMeleeStrikeFrames - effect.Frame) / 4.0f, 0.0f, 1.0f));
+            * std::clamp(float(BattleMeleeStrikeFrames - effect.Frame) / BattleMeleeFadeFrames, 0.0f, 1.0f));
     // Ranged impacts play through the martial art's own frames before fading at the end; Six-Meridian keeps its original fade cadence.
     const bool rangedContact = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
         && effect.WugongPhase == BattleVfxPhase::Impact
@@ -175,7 +178,7 @@ inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf po
     {
         const auto head = effect.Pos;
         effect.Trail.push_front({head, {}, effect.RenderDirection, battleProjectileReveal(effect, head)});
-        if (effect.Trail.size() > 2) effect.Trail.pop_back();
+        if (effect.Trail.size() > BattleMaxTrailSamples) effect.Trail.pop_back();
     }
 }
 
@@ -186,6 +189,7 @@ struct BattleAttackSpriteSample
     bool trail{ };
     Pointf direction;
     float reveal = 1.0f;
+    int frameLag{};
 };
 
 inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
@@ -331,28 +335,44 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         directional ? .95f * intensity * release : .25f * intensity});
 }
 
-// Both views share actual-position trails rather than extrapolating by velocity, preventing tails from clipping through walls after a bounce.
-inline std::pmr::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
-    const BattleAttackEffect& effect, Pointf position,
-    std::pmr::memory_resource* memory = std::pmr::get_default_resource())
+inline auto battleAttackSpriteSamples(const BattleAttackEffect& effect, Pointf position)
 {
     const bool fadeIn = effect.HasLaunchPose && !usesOrdinaryRangedArt(effect);
     const auto alpha = static_cast<std::uint8_t>(battleAttackRenderAlpha(effect)
         * (fadeIn ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f));
-    std::pmr::vector<BattleAttackSpriteSample> samples(memory);
-    samples.reserve(effect.WugongVfx ? 1 : effect.Trail.size() + 1);
-    for (const auto& trail : effect.Trail)
-    {
-        if (effect.WugongVfx) continue;
-        samples.push_back({trail.position, static_cast<std::uint8_t>(alpha
-            * (battleAttackUsesDirectionalSprite(effect) ? 0.045f : 0.22f)
-            * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal});
-    }
+    std::array<BattleAttackSpriteSample, BattleMaxTrailSamples + 1> samples;
+    int count{};
     const auto head = battleStrikePosition(effect, position);
-    samples.push_back({head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)});
+    if (effect.WugongPhase == BattleVfxPhase::Strike)
+    {
+        // Immediate contacts have no flight history. Leave one earlier pose between the hand and the tip.
+        constexpr int lag = 2;
+        constexpr int trailEnd = 10;
+        if (effect.SourceUnitId >= 0 && effect.Frame >= lag && effect.Frame < trailEnd)
+        {
+            auto axis = effect.RenderDirection;
+            axis.normXYTo(1);
+            const auto reach = head - effect.LaunchMuzzle;
+            const float offset = std::min(22.f, .5f * (reach.x * axis.x + reach.y * axis.y));
+            if (offset > 1.f)
+                samples[count++] = {head - axis * offset,
+                    static_cast<std::uint8_t>(alpha * .36f * (trailEnd - effect.Frame) / (trailEnd - lag)),
+                    true, axis, 1.f, lag};
+        }
+    }
+    else if (!effect.WugongVfx)
+    {
+        // Use actual positions so a bouncing projectile never trails through a wall.
+        assert(effect.Trail.size() <= BattleMaxTrailSamples);
+        for (const auto& trail : effect.Trail)
+            samples[count++] = {trail.position, static_cast<std::uint8_t>(alpha
+                * (battleAttackUsesDirectionalSprite(effect) ? 0.045f : 0.22f)
+                * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal};
+    }
+    samples[count++] = {head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)};
     if (battleAttackUsesDirectionalSprite(effect))
-        for (auto& sample : samples) sample.position.z += BattleQiHeight;
-    return samples;
+        for (int i = 0; i < count; ++i) samples[i].position.z += BattleQiHeight;
+    return std::views::take(std::move(samples), count);
 }
 
 inline std::uint8_t battleTextRenderAlpha(const BattleTextEffect& effect)
@@ -403,8 +423,10 @@ inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& eff
     for (auto& effect : effects)
     {
         // Keep the landed melee silhouette readable when two combat steps share a display tick.
-        const bool holdStrike = effect.WugongPhase == BattleVfxPhase::Strike && effect.Frame >= 4 && effect.Frame < 8;
-        if (!extraPlaybackStep || !holdStrike) ++effect.Frame;
+        const bool holdStrike = effect.WugongPhase == BattleVfxPhase::Strike && effect.Frame >= 4
+            && effect.Frame < BattleMeleeStrikeFrames - BattleMeleeFadeFrames;
+        if (extraPlaybackStep && holdStrike) continue;
+        ++effect.Frame;
         // At 2x the first step's hit can be followed by another move before
         // either is drawn. Show the tip at the burst for that display tick.
         effect.HoldPiercingContact = extraPlaybackStep && effect.ImpactFrames == BattleImpactLightFrames

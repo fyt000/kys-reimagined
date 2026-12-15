@@ -139,7 +139,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
-    const BattleVfxProjector& project, std::pmr::memory_resource* frameMemory)
+    const BattleVfxProjector& project)
 {
     using KysChess::Battle::BattleAttackForm;
     if (isBattleConductionLink(effect))
@@ -156,7 +156,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         else if (effect.AttackForm == BattleAttackForm::Melee) spriteScale *= effect.UltimateCast ? .90f : .67f;
         else if (effect.UltimateCast) spriteScale *= 1.20f;
     }
-    for (const auto& sample : battleAttackSpriteSamples(effect, position, frameMemory))
+    for (const auto& sample : battleAttackSpriteSamples(effect, position))
     {
         if (!sample.alpha || sample.reveal <= 0) continue;
         auto direction = sample.direction;
@@ -167,7 +167,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         {
             const auto phase = effect.WugongPhase;
             const auto draw = [&](int frame, float angle, float scale, float opacity) {
-                drawBattleWugongSprite(*effect.WugongVfx, phase, frame, effect.TotalFrame,
+                drawBattleWugongSprite(*effect.WugongVfx, phase, frame - sample.frameLag, effect.TotalFrame,
                     point->anchor, point->scale * spriteScale * scale, angle, sample.reveal,
                     sample.alpha / 255.0f * opacity, effect.Through != 0);
             };

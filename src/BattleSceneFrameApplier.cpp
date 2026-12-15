@@ -5,8 +5,27 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <ranges>
 #include <utility>
+
+namespace
+{
+Pointf strikeDirection(const KysChess::Battle::BattleVisualEvent& event, const KysChess::Battle::BattleUnitMotion& source)
+{
+    const auto chord = event.travelTarget - event.travelOrigin;
+    for (auto direction : {event.velocity, chord, event.position - source.position, source.facing})
+    {
+        direction.z = 0;
+        if (direction.norm() > .01f)
+        {
+            direction.normXYTo(1);
+            return direction;
+        }
+    }
+    return {1, 0};
+}
+}
 
 BattleSceneFrameApplier::BattleSceneFrameApplier(Bindings bindings)
     : bindings_(bindings)
@@ -369,7 +388,7 @@ void BattleSceneFrameApplier::impactProjectile(
     applyProjectilePayload(effect, event);
     effect.ImpactPosition = BattleSceneFrameApplierDetail::impactPosition(event, bindings_.units);
     if (!isBattleConductionLink(effect) || !effect.Through)
-        effect.ImpactFrames = BattleImpactLightFrames;
+        effect.ImpactFrames = effect.WugongPhase == BattleVfxPhase::Strike ? BattleMeleeStrikeFrames : BattleImpactLightFrames;
     if (event.jointCasterId >= 0)
         effect.CrossCutDirection = effect.ImpactPosition - bindings_.units.requireRuntimeUnit(event.jointCasterId).motion.position;
     if (!effect.Through)
@@ -477,6 +496,12 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     BattleAttackEffect& effect,
     const KysChess::Battle::BattleVisualEvent& event) const
 {
+    // Spent melee hitboxes can keep moving until expiry. Keep the landed brush at contact.
+    if (effect.WugongPhase == BattleVfxPhase::Strike && effect.ImpactFrames && !effect.Through)
+    {
+        effect.TotalFrame = std::max(BattleMeleeStrikeFrames, event.durationFrames);
+        return;
+    }
     effect.SourceUnitId = event.sourceUnitId;
     effect.TargetUnitId = event.targetUnitId;
     effect.Tint = { 255, 255, 255, 255 };
@@ -490,7 +515,15 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     effect.Pos = effect.HoldPiercingContact && event.type == KysChess::Battle::BattleVisualEventType::ProjectileMoved
         ? effect.ImpactPosition : event.position;
     effect.Velocity = event.velocity;
-    if (event.velocity.norm() > 0.01f) effect.RenderDirection = event.velocity;
+    if (event.attackForm == KysChess::Battle::BattleAttackForm::Melee)
+    {
+        if (std::hypot(event.velocity.x, event.velocity.y) > .01f)
+        {
+            effect.RenderDirection = {event.velocity.x, event.velocity.y};
+            effect.RenderDirection.normXYTo(1);
+        }
+    }
+    else if (event.velocity.norm() > 0.01f) effect.RenderDirection = event.velocity;
     else if (event.skillId >= 0 && effect.RenderDirection.norm() == 0.0f)
         effect.RenderDirection = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
     effect.TotalFrame = std::max(1, event.durationFrames);
@@ -512,6 +545,7 @@ void BattleSceneFrameApplier::applyProjectilePayload(
         effect.VisualEffectId = effect.WugongVfx->id;
         if (event.attackForm == KysChess::Battle::BattleAttackForm::Melee)
         {
+            effect.TotalFrame = std::max(effect.TotalFrame, BattleMeleeStrikeFrames);
             effect.HasLaunchPose = false;
             effect.Trail.clear();
         }
@@ -591,9 +625,11 @@ BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
     if (event.sourceUnitId >= 0)
     {
         const auto& source = bindings_.units.requireRuntimeUnit(event.sourceUnitId);
-        auto direction = source.motion.facing;
-        direction.normXYTo(1.0f);
-        effect.HasLaunchPose = !event.bounceSpawn && event.velocity.norm() > 0.01f;
+        const bool melee = event.attackForm == KysChess::Battle::BattleAttackForm::Melee;
+        auto direction = melee ? strikeDirection(event, source.motion) : source.motion.facing;
+        if (melee) effect.RenderDirection = direction;
+        else direction.normXYTo(1.0f);
+        effect.HasLaunchPose = !melee && !event.bounceSpawn && event.velocity.norm() > 0.01f;
         effect.LaunchMuzzle = source.motion.position + direction * BattleQiHandReach;
     }
     bindings_.attackEffects.push_back(std::move(effect));

@@ -259,7 +259,7 @@ void BattleSceneRenderCommon::drawWugongEffects(
         if (effect.FollowUnitId >= 0)
             position += units.requireRuntimeUnit(effect.FollowUnitId).motion.position;
         if (effectVisibleInFog(units, effect, position, isFormationPreview))
-            drawBattleAttackEffect(effect, position, project, frameMemory);
+            drawBattleAttackEffect(effect, position, project);
     }
 }
 

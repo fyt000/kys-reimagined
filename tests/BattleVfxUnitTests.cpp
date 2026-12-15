@@ -361,12 +361,18 @@ TEST_CASE("Double speed preserves landed strokes on either spawn step without sl
         strike.WugongPhase = BattleVfxPhase::Strike;
         strike.AttackForm = BattleAttackForm::Melee;
         strike.TotalFrame = BattleMeleeStrikeFrames;
+        strike.SourceUnitId = 0;
+        strike.RenderDirection = {-1, 0};
+        strike.ImpactPosition = {-72, 0};
+        strike.ImpactFrames = BattleMeleeStrikeFrames;
+        strike.WugongVfx.emplace();
         BattleAttackEffect flight;
         flight.TotalFrame = 24;
         std::deque effects{link, strike, flight};
         if (!secondStepSpawn) advanceBattlePresentationEffects(effects, true, true);
-        int links{}, strikes{}, completeLinks{};
-        for (int tick = 0; tick < 9; ++tick)
+        int links{}, strikes{}, completeLinks{}, trails{};
+        int lastTrailAlpha = 255;
+        for (int tick = 0; tick < 11; ++tick)
         {
             const int age = tick * 2 + !secondStepSpawn;
             CHECK(effects.back().Frame == age);
@@ -383,6 +389,25 @@ TEST_CASE("Double speed preserves landed strokes on either spawn step without sl
                 {
                     ++strikes;
                     if (age <= 4) CHECK(e.Frame == age);
+                    const auto samples = battleAttackSpriteSamples(e, e.Pos);
+                    CHECK(samples.back().position.x == -72);
+                    CHECK(samples.back().alpha > 0);
+                    CHECK(samples.back().frameLag == 0);
+                    REQUIRE(samples.size() <= 2);
+                    if (samples.size() == 2)
+                    {
+                        const auto& trail = samples.front();
+                        ++trails;
+                        CHECK(trail.trail);
+                        CHECK(trail.position.x > -72);
+                        CHECK(trail.position.x < 0);
+                        CHECK(trail.direction.x == -1);
+                        CHECK(trail.frameLag == 2);
+                        CHECK(e.Frame >= trail.frameLag);
+                        CHECK(trail.alpha < lastTrailAlpha);
+                        CHECK(trail.alpha < samples.back().alpha);
+                        lastTrailAlpha = trail.alpha;
+                    }
                 }
             }
             advanceBattlePresentationEffects(effects, true);
@@ -390,7 +415,8 @@ TEST_CASE("Double speed preserves landed strokes on either spawn step without sl
         }
         CHECK(completeLinks == 1);
         CHECK(links == BattleConductionFadeFrames / 2);
-        CHECK(strikes == 7);
+        CHECK(strikes == 9);
+        CHECK(trails == 6);
         CHECK(effects.size() == 1);
     }
 }
