@@ -32,6 +32,10 @@
 
 #ifdef __EMSCRIPTEN__
 EM_JS(int, begin_battle_prefetch, (), { return Module.kysLazyAssets.beginPrefetch(); });
+EM_JS(void, confirm_battle_prefetch, (int encounter), { Module.kysLazyAssets.confirmPrefetch(encounter); });
+EM_JS(void, prefetch_battle_file, (int encounter, const char* path), {
+    Module.kysLazyAssets.prefetchFile(encounter, UTF8ToString(path));
+});
 EM_JS(void, end_battle_prefetch, (int encounter), { Module.kysLazyAssets.endPrefetch(encounter); });
 #endif
 
@@ -251,6 +255,7 @@ private:
 
     void prepareLoads(const BattleAssetPrefetch& prefetch)
     {
+        prefetch.confirm(analysis_.presentationAssets);
         std::set<std::pair<std::string, int>> portraits;
         std::set<std::string> groups;
         for (const auto& unit : analysis_.units)
@@ -275,8 +280,9 @@ private:
         effects.insert(analysis_.presentationAssets.visualEffectIds.begin(), analysis_.presentationAssets.visualEffectIds.end());
         for (const int id : effects) collectBattleVfxGroups(vfxGroups, id);
         prefetch.groups(vfxGroups);
-        groups.insert(vfxGroups.begin(), vfxGroups.end());
-        for (const auto& path : groups) textureGroupLoad(path.starts_with("fight/") ? "棋子動作" : "武學特效", path);
+        // Consume the same order as the bounded browser queue to release reservations promptly.
+        for (const auto& path : groups) textureGroupLoad("棋子動作", path);
+        for (const auto& path : vfxGroups) textureGroupLoad("武學特效", path);
         loads_.add("通用特效資料", [](bool) {
             battleCommonVfxClip(BattleCommonVfx::Block);
             return LoadProgress{1, 1};
@@ -506,11 +512,14 @@ BattleAssetPrefetch::BattleAssetPrefetch(const ChessGameSession& session)
     for (const auto& learned : session.state().preparedBattle->obtainedNeigongIdsByTeam)
         for (const auto& skill : session.content().neigong())
             if (learned.contains(skill.magicId)) texture("item", skill.itemId);
+    texture("cloud");
+    std::set<std::string> fighters;
     for (const auto& unit : roster)
     {
         const auto& role = *session.content().role(unit.roleId);
-        if (role.HeadID >= 0) texture(fightTextureGroup(role.HeadID));
+        if (role.HeadID >= 0) fighters.insert(fightTextureGroup(role.HeadID));
     }
+    groups(fighters);
 #endif
 }
 
@@ -525,6 +534,21 @@ void BattleAssetPrefetch::texture(const std::string& group, int id) const
 {
 #ifdef __EMSCRIPTEN__
     TextureManager::getInstance()->prefetchTexture(encounter_, group, id);
+#endif
+}
+
+void BattleAssetPrefetch::confirm(const ChessPreparedBattleAssetIds& assets) const
+{
+#ifdef __EMSCRIPTEN__
+    confirm_battle_prefetch(encounter_);
+    // Transfer short clips while fighter sheets decode. The load queue still
+    // owns sound decoding, failures and explicit retries.
+    const auto sounds = [this](BattleAudio kind, const std::vector<int>& ids) {
+        for (const int id : ids)
+            if (id >= 0) prefetch_battle_file(encounter_, Audio::battleSoundPath(kind, id).c_str());
+    };
+    sounds(BattleAudio::Attack, assets.attackSoundIds);
+    sounds(BattleAudio::Effect, assets.impactSoundIds);
 #endif
 }
 

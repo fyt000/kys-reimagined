@@ -8,6 +8,7 @@
 namespace KysChess
 {
 class ChessGameSession;
+struct ChessPreparedBattleAssetIds;
 
 class BattleAssetPrefetch
 {
@@ -19,6 +20,7 @@ public:
 
     void texture(const std::string& group, int id = -1) const;
     void groups(const std::set<std::string>& groupPaths) const;
+    void confirm(const ChessPreparedBattleAssetIds& assets) const;
 
 private:
 #ifdef __EMSCRIPTEN__

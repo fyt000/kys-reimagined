@@ -68,7 +68,9 @@ test('propagates a network failure', async () => {
 
 function lazyAssets(paths, fetchAsset, progressForAsset) {
     const nodes = new Map(paths.map(path => [path, {_lazyUrl: 'kys' + path}]));
-    const FS = {lookupPath(path) {
+    const FS = {readdir(dir) {
+        return ['.', '..', ...paths.filter(path => path.startsWith(dir + '/')).map(path => path.slice(dir.length + 1))];
+    }, lookupPath(path) {
         const node = nodes.get(path);
         if (!node) throw new Error('ENOENT');
         return {node};
@@ -289,6 +291,41 @@ test('roster prefetch yields to foreground demand, shares in-flight packs, and d
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(requests.length, 3);
     assert.equal(nodes.get('/c.zip')._loadPromise, undefined);
+});
+
+test('confirmed battle overlaps loose clouds and sound downloads with a required pack', async () => {
+    const paths = ['/cloud', '/cloud/index.txt', '/cloud/0.webp', '/cloud/1_1.png', '/cloud/extra.json',
+        '/sound/e01.wav', '/sound/e02.wav', '/sound/e03.wav', '/sound/e04.wav', '/map.zip'];
+    const requests = [];
+    const replies = new Map();
+    const {assets, nodes} = lazyAssets(paths, url => {
+        requests.push(url);
+        return new Promise(resolve => replies.set(url, resolve));
+    });
+    for (const node of nodes.values()) node._lazySize = 2;
+    const current = assets.beginPrefetch();
+    const pack = assets.load(nodes.get('/map.zip'));
+    assets.prefetchTexture(current, '/cloud', -1);
+    for (const path of ['/sound/e01.wav', '/sound/e01.wav', '/sound/missing.wav',
+                       '/sound/e02.wav', '/sound/e03.wav', '/sound/e04.wav'])
+        assets.prefetchFile(current, path);
+    assets.confirmPrefetch(current);
+    await waitForRequests(requests, 7);
+    assert.deepEqual(requests, ['kys/map.zip', 'kys/cloud/index.txt', 'kys/cloud/0.webp',
+        'kys/cloud/1_1.png', 'kys/sound/e01.wav', 'kys/sound/e02.wav', 'kys/sound/e03.wav']);
+    const clip = nodes.get('/sound/e01.wav');
+    const pending = clip._loadPromise;
+    assert.equal(assets.prepareFile('/sound/e01.wav'), 0);
+    assert.equal(clip._loadPromise, pending);
+    replies.get('kys/sound/e01.wav')(new Response('ok'));
+    await pending;
+    await waitForRequests(requests, 8);
+    assert.equal(requests.at(-1), 'kys/sound/e04.wav');
+    assert.equal(assets.prepareFile('/sound/e01.wav'), 1);
+    for (const [url, send] of replies) if (url !== 'kys/sound/e01.wav') send(new Response('ok'));
+    await Promise.all([pack, ...Array.from(nodes.values(), node => node._loadPromise)]);
+    assert.equal(assets.prepareFile('/sound/e02.wav'), 1);
+    assets.endPrefetch(current);
 });
 
 test('prefetch counts retained compressed bytes across encounters until ordinary loading uses them', async () => {

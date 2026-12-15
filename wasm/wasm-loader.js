@@ -41,7 +41,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const prefetchQueue = new Set();
     const reservations = new Map();
     const maxPrefetchBytes = 8 * 1024 * 1024;
-    const maxPrefetchRequests = 2;
+    let confirmed = false;
     let prefetchBytes = 0;
     let prefetchRequests = 0;
     let prefetchScheduled = false;
@@ -156,9 +156,12 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         prefetchScheduled = true;
         setTimeout(() => {
             prefetchScheduled = false;
-            if (foreground.size !== 0) return;
+            // Before map selection, speculative traffic yields to the UI. Once the
+            // encounter is confirmed, keep the required queue moving during a miss.
+            if (!confirmed && foreground.size !== 0) return;
+            const limit = confirmed ? 6 : 2;
             for (const node of prefetchQueue) {
-                if (prefetchRequests >= maxPrefetchRequests) break;
+                if (prefetchRequests >= limit) break;
                 const bytes = node._lazySize;
                 if (node._loaded || node._loadPromise || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > maxPrefetchBytes) {
                     prefetchQueue.delete(node);
@@ -180,13 +183,21 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
 
     function beginPrefetch() {
         prefetchQueue.clear();
+        confirmed = false;
         activePrefetchId = ++nextPrefetchId;
         return activePrefetchId;
+    }
+
+    function confirmPrefetch(id) {
+        if (!id || id !== activePrefetchId) return;
+        confirmed = true;
+        schedulePrefetch();
     }
 
     function endPrefetch(id) {
         if (id !== activePrefetchId) return;
         prefetchQueue.clear();
+        confirmed = false;
         activePrefetchId = 0;
     }
 
@@ -251,13 +262,31 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         return nodes;
     }
 
+    function queueNode(node) {
+        if (node?._lazyUrl && !node._loaded && !node._loadPromise) prefetchQueue.add(node);
+    }
+
+    function prefetchFile(prefetchId, path) {
+        if (!prefetchId || prefetchId !== activePrefetchId) return;
+        queueNode(find(path));
+        schedulePrefetch();
+    }
+
     function prefetchTexture(prefetchId, path, id, looseOnly) {
-        if (prefetchId !== activePrefetchId) return;
+        if (!prefetchId || prefetchId !== activePrefetchId) return;
         const normPath = normalizePath(path);
         const zip = !looseOnly && find(normPath + '.zip');
-        const nodes = zip ? [zip] : fallbackTextureNodes(normPath, id, looseOnly);
-        for (const node of nodes)
-            if (node._lazyUrl && !node._loaded && !node._loadPromise) prefetchQueue.add(node);
+        if (zip) {
+            queueNode(zip);
+        } else {
+            for (const node of fallbackTextureNodes(normPath, id, looseOnly)) queueNode(node);
+            // A whole loose group, such as clouds, needs its images as well as the index.
+            if (id < 0 && find(normPath)) {
+                for (const name of FS.readdir(normPath)) {
+                    if (/^\d+(?:_\d+)?\.(?:webp|png)$/.test(name)) queueNode(find(normPath + '/' + name));
+                }
+            }
+        }
         schedulePrefetch();
     }
 
@@ -309,6 +338,6 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     return {
         find, load, prepareFile, prepareTextureFallback,
         invalidateFile, invalidateTexture,
-        beginPrefetch, prefetchTexture, endPrefetch, releaseReservation,
+        beginPrefetch, confirmPrefetch, prefetchFile, prefetchTexture, endPrefetch, releaseReservation,
     };
 }

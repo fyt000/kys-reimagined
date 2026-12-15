@@ -226,7 +226,7 @@ void Audio::playASound(int num, int volume)
     // Lazy load on first access
     if (asound_.find(num) == asound_.end())
     {
-        auto path = std::format("{}sound/atk{:02}.wav", GameUtil::PATH(), num);
+        const auto path = battleSoundPath(BattleAudio::Attack, num);
         asound_[num] = loadWav(path);
     }
     if (asound_[num] == 0)
@@ -250,7 +250,7 @@ void Audio::playESound(int num, int volume)
     // Lazy load on first access
     if (esound_.find(num) == esound_.end())
     {
-        auto path = std::format("{}sound/e{:02}.wav", GameUtil::PATH(), num);
+        const auto path = battleSoundPath(BattleAudio::Effect, num);
         esound_[num] = loadWav(path);
     }
     if (esound_[num] == 0)
@@ -358,6 +358,11 @@ void Audio::playWav(WAV w, int volume, int track_num)
     }
 }
 
+std::string Audio::battleSoundPath(BattleAudio kind, int id)
+{
+    return std::format("{}sound/{}{:02}.wav", GameUtil::PATH(), kind == BattleAudio::Attack ? "atk" : "e", id);
+}
+
 AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
 {
     using enum AssetReadiness;
@@ -365,8 +370,7 @@ AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
     auto& cache = kind == BattleAudio::Attack ? asound_ : esound_;
     if (auto found = cache.find(id); found != cache.end() && found->second) return Ready;
 
-    const auto& root = GameUtil::PATH();
-    const auto path = std::format("{}sound/{}{:02}.wav", root, kind == BattleAudio::Attack ? "atk" : "e", id);
+    const auto path = battleSoundPath(kind, id);
     const auto status = GameUtil::prepareAssetFile(path, retry);
     if (status != Ready) return status;
     auto audio = loadWav(path);

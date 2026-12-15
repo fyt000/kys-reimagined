@@ -43,6 +43,7 @@ public:
 
     int getCurrentMusic() const { return current_music_index_; }
 
+    static std::string battleSoundPath(BattleAudio kind, int id);
     AssetReadiness preloadBattleAudio(BattleAudio kind, int id, bool retry);
 
 private:
