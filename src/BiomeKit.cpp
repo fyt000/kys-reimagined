@@ -307,6 +307,33 @@ int structureMask(const std::array<StructureKind, kCells>& structKind, int x, in
     return bm;
 }
 
+unsigned plantingSeed(int x, int y)
+{
+    return (x * 73856093u) ^ (y * 19349663u);
+}
+
+bool isBushTile(int tile)
+{
+    return tile >= 1143 && tile <= 1166;
+}
+
+int bushNeighbors(int x, int y, const auto& tile)
+{
+    auto bush = [&](int tx, int ty) {
+        return isBushTile(tile(std::clamp(tx, 0, kGrid - 1), std::clamp(ty, 0, kGrid - 1)));
+    };
+    return bush(x - 1, y) + bush(x + 1, y) + bush(x, y - 1) + bush(x, y + 1);
+}
+
+BiomeKitSpriteRef bambooUnderstory(unsigned seed)
+{
+    // Break up long diagonal rows with occasional rocks and shafts of light.
+    const auto roll = seed % 23;
+    const int plant = roll < 10 ? 0 : roll < 18 ? 1 : roll == 18 ? 2 : 3;
+    const int shade = (seed >> 8) % 5 < 3 ? 4 : 0;
+    return {BiomeKitPack::SharedNature, NatureKitSprite::kUnderstoryBase + plant + shade};
+}
+
 BiomeKitSpriteRef naturalGroundDecal(int x, int y, int mapId, GroundKind ground)
 {
     // Reserve full stepping stones for authored paths. Scatter only low details
@@ -323,12 +350,13 @@ BiomeKitSpriteRef naturalGroundDecal(int x, int y, int mapId, GroundKind ground)
 
 template <typename Pred>
 BiomeKitSpriteRef soilBlobSprite(
-    BiomeKitPack pack, int blobBase, int altBase, int x, int y, int selfVal, Pred&& isSoil, bool oobVal = false)
+    BiomeKitPack pack, int blobBase, int altBase, int x, int y, int selfVal, Pred&& isSoil, bool extendSouth = false)
 {
     auto s = [&](int tx, int ty) -> int {
+        if (extendSouth && ty == kGrid) ty = kGrid - 1;
         if (tx < 0 || tx >= kGrid || ty < 0 || ty >= kGrid)
         {
-            return oobVal ? 1 : 0;
+            return 0;
         }
         return isSoil(tx, ty) ? 1 : 0;
     };
@@ -449,6 +477,16 @@ BiomeKitSpriteRef meadowGround(int x, int y)
     return {BiomeKitPack::SharedNature, base + (x & 3) + (y & 3) * 4};
 }
 
+BiomeKitSpriteRef bambooGround(int x, int y)
+{
+    return {BiomeKitPack::SharedNature, NatureKitSprite::kBambooMossBase + (x & 7) + (y & 7) * 8};
+}
+
+static bool isBambooGround(int id)
+{
+    return id >= NatureKitSprite::kBambooMossBase && id < NatureKitSprite::kBambooMossBase + 64;
+}
+
 static bool isMeadowGround(int id)
 {
     using namespace NatureKitSprite;
@@ -470,6 +508,7 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
     {
     case BiomeKitPack::SharedNature:
         if (isMeadowGround(ref.spriteId)) return meadowGround(tx, ty);
+        if (isBambooGround(ref.spriteId)) return bambooGround(tx, ty);
         if (auto r = remapRange(NatureKitSprite::kGroundDirtBase)) return *r;
         break;
     case BiomeKitPack::PalaceEstate:
@@ -543,9 +582,31 @@ BiomeKitCellLayers& BiomeKitScenePlan::at(int x, int y)
 
 BiomeKitSpriteRef BiomeKitScenePlan::extendedGround(int x, int y) const
 {
-    // Continue only the repeating ground pattern outside the playable diamond, never props or decals.
+    // Continue the repeating ground pattern without decals.
     const auto& edge = at(std::clamp(x, 0, kGridSize - 1), std::clamp(y, 0, kGridSize - 1));
     return remapPeriodicBiomeKitGround(edge.ground, x, y);
+}
+
+BiomeKitSpriteRef BiomeKitScenePlan::extendedTrail(int x, int y) const
+{
+    if (y < kGrid || x < 0 || x >= kGrid) return {};
+    const auto& edge = at(x, kGrid - 1);
+    const auto overlay = edge.groundOverlay;
+    if (edge.ground.pack == BiomeKitPack::SharedNature && isBambooGround(edge.ground.spriteId)
+        && overlay.pack == BiomeKitPack::SharedNature && overlay.spriteId >= NatureKitSprite::kDirtOnGrassBlobBase
+        && overlay.spriteId < NatureKitSprite::kDecalSteppingStones)
+        return overlay;
+    return {};
+}
+
+BiomeKitSpriteRef BiomeKitScenePlan::extendedUnderstory(int x, int y) const
+{
+    // Carry planted banks beyond the south edge without repeating trees or closing the path.
+    if (y < kGrid || x < 0 || x >= kGrid) return {};
+    const auto edge = at(x, kGrid - 1).foregroundPrimary;
+    if (!isBambooUnderstory(edge)) return {};
+    const auto plant = at(x, kGrid - 4 + (y & 3)).foregroundPrimary;
+    return isBambooUnderstory(plant) ? plant : edge;
 }
 
 namespace
@@ -563,10 +624,10 @@ void collectPeriodicGroundRemaps(BiomeKitSpriteRef ref, const auto& record)
     switch (ref.pack)
     {
     case BiomeKitPack::SharedNature:
-        if (isMeadowGround(ref.spriteId))
+        if (isMeadowGround(ref.spriteId) || isBambooGround(ref.spriteId))
         {
             for (int y = 0; y < 8; ++y)
-                for (int x = 0; x < 8; ++x) record(meadowGround(x, y));
+                for (int x = 0; x < 8; ++x) record(remapPeriodicBiomeKitGround(ref, x, y));
             return;
         }
         if (recordRange16(NatureKitSprite::kGroundDirtBase)) return;
@@ -1676,28 +1737,40 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     ref = kForestTreeSprites[(x * 5 + y * 7) % 4];
                 }
             }
-            else if (b >= 1143 && b <= 1153)
+            else if (isBushTile(b))
             {
-                const int h = (x * 17 + y * 31) % 11;
-                if (h == 0)
+                // The old maps fill entire inaccessible gardens with bush tiles. Keep a low
+                // continuous border by the playable floor and plant islands behind it.
+                const unsigned seed = plantingSeed(x, y);
+                const int neighbors = bushNeighbors(x, y, bldgTile);
+                if (neighbors == 4)
                 {
-                    ref = { BiomeKitPack::SharedNature, NatureKitSprite::kWildflowers };
+                    // Offset the planting beds within each patch so rows never line up.
+                    const unsigned patch = plantingSeed(x / 5, y / 5);
+                    const int dx = x % 5 - int(1 + patch % 3);
+                    const int dy = y % 5 - int(1 + (patch >> 8) % 3);
+                    if (dx * dx + dy * dy > 1 + int((seed >> 10) % 3) || patch % 7 == 0) continue;
+                    if (dx == 0 && dy == 0)
+                    {
+                        if (hall && patch % 2 && x >= 3 && y >= 3
+                            && isBushTile(bldgTile(x - 2, y - 2)) && isBushTile(bldgTile(x - 3, y - 3)))
+                            ref = {BiomeKitPack::PalaceEstate, PalaceKitSprite::kPineDwarf};
+                        else if (patch % 5 == 0)
+                            ref = {BiomeKitPack::SharedNature, NatureKitSprite::kTaihuRock};
+                        else if (patch % 3 == 0)
+                            ref = {BiomeKitPack::SharedNature, NatureKitSprite::kBoulderGrey};
+                    }
                 }
-                else if (h % 2 == 0)
+                if (!ref.valid())
                 {
-                    ref = { BiomeKitPack::SharedNature, NatureKitSprite::kTallGrass };
+                    if (neighbors >= 2 && seed % 4 != 0)
+                        ref = bambooUnderstory(seed);
+                    else
+                    {
+                        const int base = b >= 1154 || seed % 11 == 0 ? NatureKitSprite::kWildflowers : NatureKitSprite::kTallGrass;
+                        ref = {BiomeKitPack::SharedNature, base + int((seed >> 8) & 1)};
+                    }
                 }
-                else
-                {
-                    ref = { BiomeKitPack::SharedNature, NatureKitSprite::kTallGrassFlip };
-                }
-            }
-            else if (b >= 1154 && b <= 1166)
-            {
-                ref = {
-                    BiomeKitPack::SharedNature,
-                    ((x + y) % 2 == 0) ? NatureKitSprite::kWildflowers : NatureKitSprite::kWildflowersFlip,
-                };
             }
             else if (b == 1487 || b == 1488)
             {
@@ -2297,7 +2370,7 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
         }
     }
 
-    // 2. Ground tiles & organic grass/dirt blob blending.
+    // 2. Lay the earthen trail over a continuous moss floor.
     auto isDirtGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Dirt; };
     for (int y = 0; y < kGrid; ++y)
     {
@@ -2315,17 +2388,12 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                 break;
             case GroundKind::Grass:
             {
-                plan.cells[cell].ground = meadowGround(x, y);
-                BiomeKitSpriteRef ov = soilBlobSprite(
+                plan.cells[cell].ground = bambooGround(x, y);
+                plan.cells[cell].groundOverlay = soilBlobSprite(
                     BiomeKitPack::SharedNature,
                     NatureKitSprite::kDirtOnGrassBlobBase,
                     NatureKitSprite::kDirtOnGrassStraightAltBase,
-                    x, y, 0, isDirtGround);
-                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
-                {
-                    ov = naturalGroundDecal(x, y, submapId, GroundKind::Grass);
-                }
-                plan.cells[cell].groundOverlay = ov;
+                    x, y, 0, isDirtGround, true);
                 break;
             }
             case GroundKind::Dirt:
@@ -2335,8 +2403,8 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                     BiomeKitPack::SharedNature,
                     NatureKitSprite::kGrassOnEarthBlobBase,
                     NatureKitSprite::kGrassOnEarthStraightAltBase,
-                    x, y, 1, isDirtGround);
-                if (ov.valid()) plan.cells[cell].ground = meadowGround(x, y);
+                    x, y, 1, isDirtGround, true);
+                if (ov.valid()) plan.cells[cell].ground = bambooGround(x, y);
                 else if (!plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
                     ov = naturalGroundDecal(x, y, submapId, GroundKind::Dirt);
@@ -2381,6 +2449,17 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                 const int bm = structureMask(structKind, x, y, [&](StructureKind k) {
                     return k == StructureKind::WoodFence || isBambooStructural(k);
                 });
+                // A freestanding two-post rail is one painted panel. Keep both cells occupied
+                // and face the carved post toward the opening between the two panels.
+                if (bm == 8 && plan.at(x - 1, y).foregroundPrimary ==
+                    BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + 2})
+                {
+                    plan.at(x - 1, y).foregroundPrimary = {};
+                    const bool opensRight = x + 1 < kGrid && !plan.at(x + 1, y).occupied;
+                    plan.cells[cell].foregroundPrimary = {BiomeKitPack::SharedNature,
+                        opensRight ? NatureKitSprite::kBambooGateLeft : NatureKitSprite::kBambooGateRight};
+                    break;
+                }
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + bm };
                 break;
             }
@@ -2472,21 +2551,12 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                 const std::size_t pick = static_cast<std::size_t>((x * 11 + y * 23 + (b - 1813) * 3) % kSubMapBamboo.size());
                 ref = { BiomeKitPack::SharedNature, kSubMapBamboo[pick] };
             }
-            else if (b >= 1143 && b <= 1153)
+            else if (isBushTile(b))
             {
-                const int h = (x * 17 + y * 31) % 11;
-                ref = {
-                    BiomeKitPack::SharedNature,
-                    h == 0 ? NatureKitSprite::kWildflowers
-                           : (h % 2 == 0 ? NatureKitSprite::kTallGrass : NatureKitSprite::kTallGrassFlip),
-                };
-            }
-            else if (b >= 1154 && b <= 1160)
-            {
-                ref = {
-                    BiomeKitPack::SharedNature,
-                    ((x + y) % 2 == 0) ? NatureKitSprite::kWildflowers : NatureKitSprite::kWildflowersFlip,
-                };
+                const unsigned seed = plantingSeed(x, y);
+                // Leave small windows of moss inside the grove, keeping the trail lined.
+                if (y != kGrid - 1 && seed % 5 < 2 && bushNeighbors(x, y, bldgTile) == 4) continue;
+                ref = bambooUnderstory(seed);
             }
             else
             {

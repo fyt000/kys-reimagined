@@ -11,6 +11,8 @@ from .meadow import meadow_grass
 from .model import Anchor, GroundTiles, PackSpec, Sprite
 from .sampling import diamond_coordinates, load_pixels, make_seamless_wrap, sample_bilinear_wrap
 
+EARTH_BRIGHTNESS = 1.09
+
 
 def grade_ground_rgb(arr: np.ndarray, brightness: float = 1.0, contrast: float = 1.0) -> np.ndarray:
     out = arr * brightness
@@ -98,7 +100,7 @@ def bank_materials(spec: PackSpec) -> tuple[GroundTiles, GroundTiles, GroundTile
     """Use identical water, dirt and grass phases in the river battlefield and ferry hub."""
     river = make_seamless_ground_tiles(spec.source("water"), *spec.tile_size)
     dirt = make_seamless_ground_tiles(
-        spec.source("bank_earth"), *spec.tile_size, brightness=0.96, contrast=1.06
+        spec.source("bank_earth"), *spec.tile_size, brightness=EARTH_BRIGHTNESS, contrast=1.06
     )
     grass = grass_tiles(*spec.tile_size)
     return river, dirt, grass

@@ -41,6 +41,32 @@ void setBldg(ChessBattlefieldDefinition& def, int x, int y, int tile)
 
 }    // namespace
 
+TEST_CASE("Dense gardens retain a planted boundary and their whole collision footprint", "[chess][biome_kit]")
+{
+    auto hall = makeEmptyBattlefield(20);
+    for (int y = 20; y < 40; ++y)
+        for (int x = 20; x < 40; ++x)
+        {
+            setEarth(hall, x, y, 35);
+            setBldg(hall, x, y, 1143);
+        }
+    const auto plan = resolveBattlefieldBiomeKit(hall);
+    REQUIRE(plan);
+    int gaps = 0;
+    for (int y = 20; y < 40; ++y)
+        for (int x = 20; x < 40; ++x)
+        {
+            const auto& cell = plan->at(x, y);
+            CHECK(cell.occupied);
+            if (x == 20 || x == 39 || y == 20 || y == 39)
+                CHECK(isMeadowPlant(cell.foregroundPrimary));
+            if (!cell.foregroundPrimary.valid()) ++gaps;
+        }
+    CHECK(gaps > 0);
+    CHECK(gaps < 18 * 18);
+    CHECK_FALSE(plan->at(19, 20).occupied);
+}
+
 TEST_CASE("Hall seating follows the backing wall and keeps the aisle clear", "[chess][biome_kit]")
 {
     auto hall = makeEmptyBattlefield(20);
@@ -935,10 +961,40 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         setB(16, 28, 1774);   // Suppressed right half of Go table under Su Xinghe
         setD(22, 16, 2441);   // Celadon bamboo vase decoration
 
+        setB(18, 63, 1143);
+        for (int x : {12, 13, 16, 17}) setB(x, 49, 1429);
+        setB(18, 49, 1143);
+        setB(18, 60, 1813);
+        setE(22, 42, 32);
+        setE(22, 43, 32);
+        for (int y : {62, 63})
+            for (int x : {20, 21}) setE(x, y, 32);
         const auto plan53 = resolveSubMapBiomeKit(53, earth, bldg, deco);
         REQUIRE(plan53.has_value());
-        CHECK(plan53->at(1, 2).ground == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + 9 });
-        CHECK(plan53->extendedGround(-1, 2) == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGrassQuadrants + 11 });
+        CHECK(plan53->at(1, 2).ground == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kBambooMossBase + 17 });
+        CHECK(plan53->extendedGround(-1, 2) == bambooGround(7, 2));
+        CHECK(plan53->at(22, 42).ground == bambooGround(22, 42));
+        CHECK(plan53->at(22, 42).groundOverlay.valid());
+        CHECK(plan53->at(18, 63).occupied);
+        CHECK(isBambooUnderstory(plan53->at(18, 63).foregroundPrimary));
+        for (int x : {12, 16})
+        {
+            CHECK(plan53->at(x, 49).occupied);
+            CHECK(plan53->at(x + 1, 49).occupied);
+            CHECK_FALSE(plan53->at(x, 49).foregroundPrimary.valid());
+        }
+        CHECK(plan53->at(13, 49).foregroundPrimary.spriteId == NatureKitSprite::kBambooGateLeft);
+        CHECK(plan53->at(17, 49).foregroundPrimary.spriteId == NatureKitSprite::kBambooGateRight);
+        CHECK_FALSE(plan53->at(14, 49).occupied);
+        CHECK_FALSE(plan53->at(15, 49).occupied);
+        CHECK(plan53->extendedUnderstory(18, 64) == plan53->at(18, 63).foregroundPrimary);
+        CHECK_FALSE(plan53->extendedUnderstory(19, 64).valid());
+        CHECK_FALSE(plan53->extendedUnderstory(-1, 64).valid());
+        CHECK(plan53->extendedTrail(20, 64).valid());
+        CHECK(plan53->extendedTrail(20, 64) == plan53->at(20, 63).groundOverlay);
+        CHECK_FALSE(plan53->extendedTrail(18, 64).valid());
+        const auto sprites = plan53->collectReferencedSprites();
+        CHECK_FALSE(sprites.at(BiomeKitPack::SharedNature).contains(NatureKitSprite::kGroundGrassBase));
         CHECK(plan53->at(20, 20).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + (20 % 4) + (20 % 4) * 4 });
         CHECK(plan53->at(20, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundWoodPlankBase + (20 % 4) + (25 % 4) * 4 });
         CHECK(plan53->at(20, 15).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 2 });

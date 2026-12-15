@@ -61,6 +61,8 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         }
         return ShadowCasterKind::None;
     case BiomeKitPack::SharedNature:
+        if (ref.spriteId == NatureKitSprite::kBambooGateLeft || ref.spriteId == NatureKitSprite::kBambooGateRight)
+            return ShadowCasterKind::Prop;
         if ((ref.spriteId >= NatureKitSprite::kTreePine && ref.spriteId <= NatureKitSprite::kTreeBamboo)
             || (ref.spriteId >= NatureKitSprite::kTreeBambooArch && ref.spriteId <= NatureKitSprite::kTreeBambooBushFlip))
         {

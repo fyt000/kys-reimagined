@@ -273,6 +273,7 @@ void SubScene::drawBackground()
                 if (isOutLine(ix, iy))
                 {
                     drawGroundSprite(resolveKitTexture(biome_kit_plan_.extendedGround(ix, iy)), p.x, p.y);
+                    drawGroundSprite(resolveKitTexture(biome_kit_plan_.extendedTrail(ix, iy)), p.x, p.y);
                     continue;
                 }
                 const int bh = submap_info_ ? submap_info_->buildingHeight(ix, iy) * rate : 0;
@@ -282,8 +283,8 @@ void SubScene::drawBackground()
                 {
                     if (bh > 2)
                     {
-                        // Fill the grass skirt and extrude a dark 3D vertical platform riser beneath elevated cabin decks.
-                        drawGroundSprite(resolveKitTexture(KysChess::meadowGround(ix, iy)), p.x, p.y);
+                        // Continue the forest floor beneath the elevated cabin deck.
+                        drawGroundSprite(resolveKitTexture(KysChess::bambooGround(ix, iy)), p.x, p.y);
                         drawGroundSprite(gTex, p.x, p.y - 2, { 56, 48, 42, 255 });
                         drawGroundSprite(gTex, p.x, p.y - (bh / 2) - 1, { 76, 66, 58, 255 });
                     }
@@ -380,11 +381,13 @@ void SubScene::drawBackground()
             auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
             p.x += x_;
             p.y += y_;
-            if (!isOutLine(ix, iy))
+            const bool outside = isOutLine(ix, iy);
+            const auto fringe = outside ? biome_kit_plan_.extendedUnderstory(ix, iy) : KysChess::BiomeKitSpriteRef{};
+            if (!outside || fringe.valid())
             {
                 int rate = TILE_W / 18;
-                int bh = submap_info_ ? submap_info_->buildingHeight(ix, iy) * rate : 0;
-                if (ix == cursor_x_ && iy == cursor_y_)
+                int bh = submap_info_ && !outside ? submap_info_->buildingHeight(ix, iy) * rate : 0;
+                if (!outside && ix == cursor_x_ && iy == cursor_y_)
                 {
                     renderMouseCursorFloor(p.x, p.y - bh);
                 }
@@ -409,6 +412,12 @@ void SubScene::drawBackground()
                     return info;
                 };
 
+                if (outside)
+                {
+                    if (auto* texture = resolveKitTexture(fringe))
+                        renderKitSprite(texture, p.x, p.y, litInfo(p.y, fringe));
+                    continue;
+                }
                 const auto eventKitRef = eventSprite(ix, iy);
                 if (!replacesBuilding(eventKitRef, ix, iy))
                 {

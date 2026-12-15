@@ -8,17 +8,18 @@ from PIL import Image
 from ..meadow import daisies, grass_id
 from ..model import PackSpec, Sprite, SpriteMap
 from ..props import basin_frames, chroma_key_magenta, crop_scale_shadow, flip_prop, sheet_cell, visible_crop
-from ..sampling import load_pixels
-from ..terrain import grass_tiles, ground_sprites
+from ..sampling import load_pixels, make_seamless_wrap
+from ..terrain import EARTH_BRIGHTNESS, grass_tiles, ground_sprites, material_tiles
 from ..transitions import soil_sprites
 
 
 def build(spec: PackSpec) -> SpriteMap:
     sprites = {grass_id(*phase): sprite for phase, sprite in grass_tiles(*spec.tile_size).items()}
-    sprites.update(ground_sprites(16, spec, "ground_dirt", brightness=0.96, contrast=1.06))
-    sprites.update(soil_sprites(80, spec, "ground_dirt", brightness=0.96))
+    sprites.update(ground_sprites(16, spec, "ground_dirt", brightness=EARTH_BRIGHTNESS, contrast=1.06))
+    sprites.update(soil_sprites(80, spec, "ground_dirt", brightness=EARTH_BRIGHTNESS))
     _decals(spec, sprites)
     _trees(spec, sprites)
+    _bamboo_floor(spec, sprites)
     _understory(spec, sprites)
     return {**sprites, 73: basin_frames(sprites[73])}
 
@@ -77,9 +78,7 @@ def _trees(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
     # Rich emerald-jade color grade & anti-halo defringe on fine pointed leaves (eliminates pale magenta/grey edge fringe).
     b_rgb = b_grn[:, :, :3]
     b_a = b_grn[:, :, 3]
-    b_rgb[:, :, 0] *= 0.86
-    b_rgb[:, :, 1] *= 1.05
-    b_rgb[:, :, 2] *= 0.82
+    b_rgb *= (0.80, 0.90, 1.04)
     edge_m = (b_a > 0.0) & (b_a < 235.0)
     if np.any(edge_m):
         b_rgb[edge_m, 0] *= 0.65
@@ -87,13 +86,44 @@ def _trees(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
         b_rgb[edge_m, 2] *= 0.60
     b_grn[:, :, :3] = np.clip(b_rgb, 0.0, 255.0)
     b_grn = np.round(b_grn).astype(np.uint8)
-    for index, (sid, height) in enumerate(((67, 274), (256, 260), (257, 282), (258, 254))):
+    # Anchor the leaning crowns at the foot of the canes.
+    canes = ((67, 274, 0.53), (256, 260, 0.79), (257, 282, 0.5), (258, 254, 0.34))
+    for index, (sid, height, foot) in enumerate(canes):
         sprites[sid] = crop_scale_shadow(
-            sheet_cell(b_grn, index), height * scale, 0.94, 28 * scale, 14 * scale, scale
+            sheet_cell(b_grn, index), height * scale, 0.98, 28 * scale, 14 * scale, scale, foot
         )
     sprites[259] = flip_prop(sprites[256])
     sprites[260] = flip_prop(sprites[257])
     sprites[261] = flip_prop(sprites[258])
+
+
+def _bamboo_floor(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
+    # Cool the moss in shade while keeping the fallen leaves and patches of sunlight warm.
+    moss = make_seamless_wrap(load_pixels(spec.source("ground_bamboo_moss")))
+    shade = np.clip((180 - moss[:, :, 1:2]) / 95, 0, 1)
+    moss += shade * np.array([-34, -9, 17], dtype=np.float32)
+    tiles = material_tiles(moss, *spec.tile_size, period=8)
+    sprites.update({320 + x + y * 8: sprite for (x, y), sprite in tiles.items()})
+
+    scale = spec.scale
+    plants = chroma_key_magenta(load_pixels(spec.source("bamboo_understory_2x2")), foliage_mode="green")
+    # Dwarf bamboo, ferns, mossy rocks and young canes, with smaller shaded clumps between them.
+    for index, height in enumerate((47, 51, 54, 63)):
+        cell = sheet_cell(plants, index)
+        cell[:, :, :3] = cell[:, :, :3] * (0.77, 0.85, 0.93)
+        sprites[384 + index] = crop_scale_shadow(cell, height * scale, 0.79, 38 * scale, 17 * scale, scale)
+        shaded = cell.copy()
+        shaded[:, :, :3] = cell[:, :, :3] * (0.62, 0.78, 0.88)
+        sprites[388 + index] = crop_scale_shadow(
+            shaded, round(height * 0.78 * scale), 0.79, 30 * scale, 14 * scale, scale
+        )
+
+    # Each entrance panel spans two cells. Anchor the near post, keeping the moss at its feet.
+    gate = chroma_key_magenta(load_pixels(spec.source("bamboo_gate_2x1")), foliage_mode="green")
+    gate[:, :, :3] = gate[:, :, :3] * (0.81, 0.84, 0.88)
+    left, right = np.hsplit(gate, 2)
+    sprites[392] = crop_scale_shadow(left, 78 * scale, 0.90, 21 * scale, 10 * scale, scale, 0.84)
+    sprites[393] = crop_scale_shadow(right, 74 * scale, 0.89, 21 * scale, 10 * scale, scale, 0.69)
 
 
 def _understory(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
@@ -101,11 +131,11 @@ def _understory(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
     # 68..73: Tall meadow grass, wildflowers & mossy boulders
     raw_n = load_pixels(spec.source("props_nature_2x2"))
     rn_g = chroma_key_magenta(raw_n, lo=10.0, hi=55.0, foliage_mode="green")
-    rn_f = chroma_key_magenta(raw_n, lo=14.0, hi=72.0, foliage_mode="autumn")
-    sprites[68] = crop_scale_shadow(sheet_cell(rn_g, 0), 64 * scale, 0.84, 28 * scale, 14 * scale, scale)
-    sprites[69] = flip_prop(sprites[68])
-    sprites[70] = crop_scale_shadow(sheet_cell(rn_f, 1), 66 * scale, 0.84, 28 * scale, 14 * scale, scale)
-    sprites[71] = flip_prop(sprites[70])
+    meadow = chroma_key_magenta(load_pixels(spec.source("meadow_clumps_2x1")), foliage_mode="green")
+    meadow[:, :, :3] = meadow[:, :, :3] * (0.69, 0.78, 0.89)
+    for sid, tuft in zip((68, 70), np.hsplit(meadow, 2)):
+        sprites[sid] = crop_scale_shadow(tuft, 42 * scale, 0.77, 31 * scale, 15 * scale, scale)
+        sprites[sid + 1] = flip_prop(sprites[sid])
     sprites[72] = crop_scale_shadow(sheet_cell(rn_g, 2), 66 * scale, 0.82, 32 * scale, 16 * scale, scale)
     sprites[73] = crop_scale_shadow(sheet_cell(rn_g, 3), 64 * scale, 0.82, 32 * scale, 16 * scale, scale)
 

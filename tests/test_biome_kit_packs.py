@@ -430,13 +430,28 @@ class PackTests(unittest.TestCase):
         self.assertGreater(sprites[47][1][1], enclosed.height)
 
     def test_nature_has_both_soil_directions_and_four_alternates_each(self) -> None:
+        pair = self.root / "pair.png"
+        panels = Image.new("RGB", (256, 128), "magenta")
+        for x in (0, 128):
+            ImageDraw.Draw(panels).rectangle((x + 8, 12, x + 119, 115), fill=(78, 110, 42))
+        panels.save(pair)
         sources = dict.fromkeys(
             ("ground_decals_2x2", "trees_2x2", "bamboo_grove_2x2", "props_nature_2x2", "props_ext_3x3"),
             self.sheet,
         )
-        sources.update(ground_dirt=self.sheet)
+        sources.update(
+            ground_dirt=self.sheet, ground_bamboo_moss=self.sheet, bamboo_understory_2x2=self.sheet,
+            bamboo_gate_2x1=pair, meadow_clumps_2x1=pair,
+        )
         pack = shared_nature.build(PackSpec("kit-shared-nature", sources, self.output, 2, 80))
-        self.assertEqual(len(pack), 243)
+        self.assertEqual(len(pack), 317)
+        for sid in (392, 393):
+            self.assertGreater(pack[sid][1][0], pack[sid][0].width / 2)
+        for sid in range(320, 384):
+            self.assertEqual(pack[sid][0].size, (144, 72))
+            self.assertEqual(pack[sid][1], (72, 36))
+        for sid in range(384, 388):
+            self.assertGreater(pack[sid][0].height, pack[sid + 4][0].height)
         self.assertNotEqual(pack[251][0], pack[253][0])
         sprites = {sid: sprite for sid, sprite in pack.items() if 80 <= sid < 248}
         self.assertEqual(len(sprites), 140)

@@ -142,6 +142,10 @@ namespace NatureKitSprite
 {
 inline constexpr int kGroundGrassBase = 0;               // 0..15 (first 4x4 quadrant)
 inline constexpr int kGrassQuadrants = 272;              // 272..319 (other three quadrants)
+inline constexpr int kBambooMossBase = 320;              // 320..383 (8x8 forest floor)
+inline constexpr int kUnderstoryBase = 384;              // Bamboo, fern, rock, shoots, then shaded variants.
+inline constexpr int kBambooGateLeft = 392;
+inline constexpr int kBambooGateRight = 393;
 inline constexpr int kGroundDirtBase = 16;               // 16..31 (4x4 periodic packed earth)
 
 inline constexpr int kTreePine = 64;
@@ -319,10 +323,16 @@ struct BiomeKitSpriteRef
 
 inline constexpr BiomeKitSpriteRef kMountedBeacon{BiomeKitPack::ChessHubs, ChessHubKitSprite::kBeacon};
 
+inline bool isBambooUnderstory(BiomeKitSpriteRef ref)
+{
+    return ref.pack == BiomeKitPack::SharedNature && ref.spriteId >= NatureKitSprite::kUnderstoryBase
+        && ref.spriteId < NatureKitSprite::kUnderstoryBase + 8;
+}
+
 inline bool isMeadowPlant(BiomeKitSpriteRef ref)
 {
-    return ref.pack == BiomeKitPack::SharedNature && ref.spriteId >= NatureKitSprite::kTallGrass
-        && ref.spriteId <= NatureKitSprite::kWildflowersFlip;
+    return isBambooUnderstory(ref) || (ref.pack == BiomeKitPack::SharedNature
+        && ref.spriteId >= NatureKitSprite::kTallGrass && ref.spriteId <= NatureKitSprite::kWildflowersFlip);
 }
 
 inline bool isPalaceLamp(BiomeKitSpriteRef ref)
@@ -339,6 +349,7 @@ inline bool isLuminousKitProp(BiomeKitSpriteRef ref)
 }
 
 BiomeKitSpriteRef meadowGround(int x, int y);
+BiomeKitSpriteRef bambooGround(int x, int y);
 BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int ty);
 
 struct BiomeKitCellLayers
@@ -388,6 +399,8 @@ struct BiomeKitScenePlan
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);
     BiomeKitSpriteRef extendedGround(int x, int y) const;
+    BiomeKitSpriteRef extendedTrail(int x, int y) const;
+    BiomeKitSpriteRef extendedUnderstory(int x, int y) const;
     std::map<BiomeKitPack, std::set<int>> collectReferencedSprites() const;
 };
 
