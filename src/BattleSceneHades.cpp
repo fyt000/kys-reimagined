@@ -1020,11 +1020,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
     }
     if (battleMusicId)
     {
-#ifdef __EMSCRIPTEN__
-        Audio::getInstance()->playPreparedBattleMusic(*battleMusicId);
-#else
         Audio::getInstance()->playMusic(*battleMusicId);
-#endif
     }
     else
     {

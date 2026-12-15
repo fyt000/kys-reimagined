@@ -70,11 +70,19 @@ public:
                 active_ = block.request;
                 level_ = 0;
             }
-            const float step = stale ? (song(wanted) < 0 ? -1.0f : -40.0f) / rate_ : 2.0f / rate_;
+            // Finish a stop within the remaining queued PCM even during an underrun.
+            const int available = static_cast<int>(end - read) * frames - offset_;
+            const float step = !stale ? 2.0f / rate_ :
+                -std::max(level_ / available, (song(wanted) < 0 ? 1.0f : 40.0f) / rate_);
             const int n = std::min(count, frames - offset_);
             for (int i = 0; i < n; ++i)
             {
                 level_ = std::clamp(level_ + step, 0.0f, 1.0f);
+                if (stale && level_ == 0)
+                {
+                    offset_ = frames;
+                    break;
+                }
                 auto samples = block.pcm.data() + 2 * offset_++;
                 const float scale = level_ * volume;
                 if (channels == 1) out[0] += (samples[0] + samples[1]) * (0.5f * scale);
@@ -84,8 +92,8 @@ public:
                     out[1] += samples[1] * scale;
                 }
                 out += channels;
+                --count;
             }
-            count -= n;
             if (offset_ == frames)
             {
                 offset_ = 0;

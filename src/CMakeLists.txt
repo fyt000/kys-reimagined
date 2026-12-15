@@ -228,6 +228,7 @@ endif()
 if(BUILD_TESTING)
     set(KYS_TEST_SOURCES
     "${KYS_ROOT}/tests/TestMain.cpp"
+    "${KYS_ROOT}/tests/MusicUnitTests.cpp"
     "${KYS_ROOT}/tests/SubMapDataUnitTests.cpp"
     "${KYS_ROOT}/tests/UiLoopUnitTests.cpp"
     "${KYS_ROOT}/tests/UiSessionUnitTests.cpp"

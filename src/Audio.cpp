@@ -44,8 +44,10 @@ Audio::Audio()
     {
         LOG("MIX_CreateMixerDevice error: {}\n", SDL_GetError());
     }
-    if (mixer_ && MIX_GetMixerFormat(mixer_, &spec))
+    else
     {
+        // Post-mix runs at the requested input rate. MIX_GetMixerFormat returns
+        // the hardware side of SDL's resampler, which can be a different rate.
         music_ = std::make_unique<Music::Queue>(spec.freq);
         music_->gain(volumePercentToGain(volume_));
         if (!MIX_SetPostMixCallback(mixer_, mixMusic, music_.get()))
@@ -97,17 +99,18 @@ void Audio::produce(std::stop_token stop, const std::string& path, int rate)
     {
         const auto request = music_->request();
         const int id = Music::Queue::song(request);
-        try
+        if (id >= 0 && request != failed_.load())
         {
-            if (id >= 0 && request != playing)
+            try
             {
-                auto events = id == prepared ? std::move(standby) : load(id);
-                prepared = -1;
-                synth->start(std::move(events));
-                playing = request;
-            }
-            if (id >= 0 && request == playing)
-            {
+                if (request != playing)
+                {
+                    auto events = id == prepared ? std::move(standby) : load(id);
+                    prepared = -1;
+                    if (music_->request() != request) continue;
+                    synth->start(std::move(events));
+                    playing = request;
+                }
                 if (auto* block = music_->reserve())
                 {
                     synth->render(block->data(), Music::Queue::frames);
@@ -115,19 +118,24 @@ void Audio::produce(std::stop_token stop, const std::string& path, int rate)
                     continue;
                 }
             }
-            const int pending = prefetch_.exchange(-1);
-            if (pending >= 0 && pending != id && pending != prepared)
+            catch (const std::exception& error)
+            {
+                SDL_Log("Music %d: %s", id, error.what());
+                failed_.store(request);
+            }
+        }
+        const int pending = prefetch_.exchange(-1);
+        if (pending >= 0 && pending != id && pending != prepared)
+        {
+            try
             {
                 standby = load(pending);
                 prepared = pending;
             }
-        }
-        catch (const std::exception& error)
-        {
-            SDL_Log("Music: %s", error.what());
-            // A failed score must not spin or resume the previous song.
-            while (!stop.stop_requested() && music_->request() == request && playing != request)
-                std::this_thread::sleep_for(10ms);
+            catch (const std::exception& error)
+            {
+                SDL_Log("Music prefetch %d: %s", pending, error.what());
+            }
         }
         std::this_thread::sleep_for(10ms);
     }
@@ -140,35 +148,25 @@ void Audio::playMusic(int num)
     current_music_index_ = num;
     if (!volume_) return;
 #ifdef __EMSCRIPTEN__
-    if (!EM_ASM_INT({ return Module.kysMusic.request($0); }, num)) return;
+    EM_ASM({ Module.kysMusic.request($0); }, num);
+#else
+    prefetch_.store(-1);
+    const auto request = music_->request();
+    if (Music::Queue::song(request) != num || failed_.load() == request) music_->select(num);
 #endif
-    music_->select(num);
+}
+
+void Audio::prefetchMusic(int id)
+{
+    if (!music_ || id < 0 || !volume_ || id == current_music_index_) return;
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ Module.kysMusic.request($0, true); }, id);
+#else
+    prefetch_.store(id);
+#endif
 }
 
 #ifdef __EMSCRIPTEN__
-void Audio::prefetchMusic(int id)
-{
-    if (music_ && id >= 0 && volume_ && id != current_music_index_)
-        EM_ASM({ Module.kysMusic.request($0, true); }, id);
-}
-
-bool Audio::advanceBattleMusic(int id)
-{
-    return !music_ || !volume_ || !EM_ASM_INT({
-        return Module.kysMusic.waitingForPrefetch($0, performance.now());
-    }, id);
-}
-
-void Audio::playPreparedBattleMusic(int id)
-{
-    if (volume_ && !EM_ASM_INT({ return Module.kysMusic.available($0); }, id))
-    {
-        stopMusic();
-        return;
-    }
-    playMusic(id);
-}
-
 void Audio::updateMusic()
 {
     if (!music_ || !volume_ || current_music_index_ < 0) return;
@@ -176,7 +174,10 @@ void Audio::updateMusic()
     for (int i = 0; i < 4; ++i)
     {
         auto* block = music_->reserve();
-        if (!block || !EM_ASM_INT({ return Module.kysMusic.read(HEAPF32, $0 >>> 2); }, block->data())) break;
+        if (!block) break;
+        const int id = EM_ASM_INT({ return Module.kysMusic.read(HEAPF32, $0 >>> 2); }, block->data());
+        if (id < 0) break;
+        if (Music::Queue::song(music_->request()) != id) music_->select(id);
         music_->publish(music_->request());
     }
 }
@@ -323,15 +324,6 @@ AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
 {
     using enum AssetReadiness;
     if (id < 0) return Absent;
-    if (kind == BattleAudio::Music)
-    {
-#ifdef __EMSCRIPTEN__
-        prefetchMusic(id);
-#else
-        if (volume_ && music_) prefetch_.store(id);
-#endif
-        return Ready;
-    }
     auto& cache = kind == BattleAudio::Attack ? asound_ : esound_;
     if (auto found = cache.find(id); found != cache.end() && found->second) return Ready;
 

@@ -14,7 +14,7 @@
 
 using WAV = MIX_Audio*;
 enum class AssetReadiness;
-enum class BattleAudio { Music, Attack, Effect };
+enum class BattleAudio { Attack, Effect };
 
 class Audio
 {
@@ -26,11 +26,9 @@ public:
     }
 
     void playMusic(int num);
+    void prefetchMusic(int id);
 #ifdef __EMSCRIPTEN__
     void updateMusic();
-    void prefetchMusic(int id);
-    bool advanceBattleMusic(int id);
-    void playPreparedBattleMusic(int id);
 #endif
     void playASound(int num, int volume = -1);
     void playESound(int num, int volume = -1);
@@ -56,6 +54,7 @@ private:
     std::unique_ptr<Music::Queue> music_;
 #ifndef __EMSCRIPTEN__
     std::atomic<int> prefetch_{-1};
+    std::atomic<uint32_t> failed_{};
     std::jthread producer_;
     void produce(std::stop_token stop, const std::string& path, int rate);
 #endif

@@ -115,24 +115,38 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
         if (speculative === job) speculative = undefined;
     }
 
+    function promote() {
+        cancel(current);
+        current = speculative;
+        speculative = undefined;
+    }
+
     function request(id, prefetch = false) {
         if (id < 0) {
             cancel(current);
             cancel(speculative);
             return false;
         }
-        if (current?.id === id) return false;
-        if (!prefetch) cancel(current);
+        if (current?.id === id) {
+            if (!prefetch) cancel(speculative);
+            return false;
+        }
         if (speculative?.id === id) {
-            if (prefetch) return false;
-            current = speculative;
-            speculative = undefined;
+            if (prefetch || speculative.selected) return false;
+            speculative.selected = true;
+            if (speculative.blocks.length || !current?.started) promote();
             return true;
         }
+        if (prefetch && speculative?.selected) return false;
         cancel(speculative);
-        const job = {id, blocks: []};
-        if (prefetch) speculative = job;
-        else current = job;
+        const job = {id, blocks: [], selected: !prefetch};
+        // Keep an audible song playing until its replacement has PCM. Returning
+        // to the menu during a download then simply cancels the pending job.
+        if (prefetch || current?.started) speculative = job;
+        else {
+            cancel(current);
+            current = job;
+        }
         const wanted = () => current === job || speculative === job;
         function failed(error) {
             if (!wanted()) return;
@@ -153,6 +167,7 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
                     if (!wanted()) return;
                     if (data.error) return failed(data.error);
                     job.blocks.push(data);
+                    if (job === speculative && job.selected) promote();
                 };
                 worker.postMessage({bank, midi: bytes, rate}, [bank.buffer, bytes.buffer]);
             }).catch(failed);
@@ -160,26 +175,13 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
     }
 
     function read(heap, offset) {
-        if (!current?.blocks.length) return false;
+        if (!current?.blocks.length) return -1;
+        current.started = true;
         const block = current.blocks.shift();
         heap.set(new Float32Array(block), offset);
         current.worker.postMessage(block, [block]);
-        return true;
+        return current.id;
     }
 
-    // The first PCM block, not just a downloaded SF3, makes a battle song ready.
-    function waitingForPrefetch(id, now) {
-        if (speculative?.id !== id || speculative.blocks.length) return false;
-        speculative.deadline ??= now + 5000;
-        if (now < speculative.deadline) return true;
-        cancel(speculative);
-        console.warn('Music ' + id + ' timed out during battle preparation');
-        return false;
-    }
-
-    function available(id) {
-        return current?.id === id || (speculative?.id === id && speculative.blocks.length > 0);
-    }
-
-    return {request, read, waitingForPrefetch, available, setRate(value) { rate = value; }};
+    return {request, read, setRate(value) { rate = value; }};
 }

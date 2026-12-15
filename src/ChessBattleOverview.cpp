@@ -326,21 +326,11 @@ private:
         battleMusicId_ = session_.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
             ? map->second.musicId
             : getRandomBattleMusic();
-#ifdef __EMSCRIPTEN__
         Audio::getInstance()->prefetchMusic(battleMusicId_);
-#else
-        audioLoad("戰場音樂", BattleAudio::Music, battleMusicId_);
-#endif
         for (const int id : analysis_.presentationAssets.attackSoundIds)
             audioLoad("攻擊音效", BattleAudio::Attack, id);
         for (const int id : analysis_.presentationAssets.impactSoundIds)
             audioLoad("武學音效", BattleAudio::Effect, id);
-#ifdef __EMSCRIPTEN__
-        loads_.add("戰場音樂", [id = battleMusicId_](bool) {
-            if (!Audio::getInstance()->advanceBattleMusic(id)) return LoadProgress{.state = LoadState::Waiting};
-            return LoadProgress{1, 1};
-        });
-#endif
     }
 
     void textureLoad(

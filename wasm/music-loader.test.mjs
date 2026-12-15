@@ -54,7 +54,10 @@ function fixture({block, fail, budget, holdWorker = false} = {}) {
     loader.setRate(44100);
     function take() {
         const heap = new Float32Array(6);
-        return loader.read(heap, 0) ? Uint8Array.from(heap) : null;
+        const song = loader.read(heap, 0);
+        if (song < 0) return null;
+        assert.equal(song, heap[0] - 48);
+        return Uint8Array.from(heap);
     }
     return {loader, requests, errors, workers, take};
 }
@@ -119,7 +122,7 @@ test('standby decodes without consuming foreground PCM and promotes without relo
     const {loader, take, workers} = fixture();
     loader.request(1);
     loader.request(2, true);
-    await until(() => loader.available(2));
+    await until(() => workers.length === 2);
     assert.equal(new TextDecoder().decode(await until(take)), '13401!');
     assert.equal(workers.filter(w => w.recycled).length, 1);
     assert.equal(loader.request(2), true);
@@ -129,48 +132,40 @@ test('standby decodes without consuming foreground PCM and promotes without relo
     assert.equal(take(), null);
 });
 
-test('battle loading waits for the selected song, then consumes it once', async () => {
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    const {loader, take, requests} = fixture({block: () => gate});
-    loader.request(2, true);
-    assert.equal(loader.waitingForPrefetch(1, 0), false);
-    assert.equal(loader.waitingForPrefetch(2, 10000), true);
-    assert.equal(loader.waitingForPrefetch(2, 14999), true);
-    release();
-    await until(() => !loader.waitingForPrefetch(2, 14999));
-    assert.equal(loader.request(2), true);
-    assert.equal(new TextDecoder().decode(take()), '23401!');
-    assert.equal(requests.filter(k => k === '2').length, 1);
-    assert.equal(take(), null);
-});
-
-test('a timeout abandons the battle song without replacing foreground music', async () => {
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    const {loader, take, errors} = fixture({block: key => key === '2' ? gate : null});
+test('promotion during worker startup leaves foreground playing until the first new block', async () => {
+    const {loader, take, workers} = fixture({holdWorker: true});
     loader.request(1);
+    await until(() => workers.length);
+    workers[0].send();
+    assert.ok(take());
     loader.request(2, true);
-    assert.equal(loader.waitingForPrefetch(2, 10), true);
-    assert.equal(loader.waitingForPrefetch(2, 5010), false);
-    assert.equal(errors.length, 1);
-    release();
-    assert.equal(new TextDecoder().decode(await until(take)), '13401!');
-    assert.equal(!!loader.available(2), false);
-    assert.equal(loader.waitingForPrefetch(2, 5020), false);
-    loader.request(2, true);
-    assert.ok(await until(() => loader.available(2)));
+    await until(() => workers.length === 2);
+    assert.equal(loader.request(2), true);
+    assert.equal(loader.request(2), false);
+    workers[0].send();
+    assert.equal(new TextDecoder().decode(take()), '13401!');
+    workers[1].send();
+    assert.ok(workers[0].stopped);
+    assert.equal(new TextDecoder().decode(take()), '23401!');
 });
 
-test('failed or muted music releases the loading gate immediately', async () => {
-    const {loader, take, errors} = fixture({fail: key => key === '2'});
+test('quick menu return cancels pending promotion and ignores late PCM', async () => {
+    const {loader, workers, take} = fixture({holdWorker: true});
+    loader.request(1);
+    await until(() => workers.length);
+    workers[0].send();
+    assert.ok(take());
     loader.request(2, true);
-    await until(() => errors.length);
-    assert.equal(loader.waitingForPrefetch(2, 10), false);
-    loader.request(1, true);
-    assert.equal(loader.waitingForPrefetch(1, 10), true);
+    loader.request(2);
+    await until(() => workers.length === 2);
+    assert.equal(loader.request(1), false);
+    assert.ok(workers[1].stopped);
+    workers[1].send();
+    assert.equal(take(), null);
+    workers[0].send();
+    assert.ok(take());
     loader.request(-1);
-    assert.equal(loader.waitingForPrefetch(1, 11), false);
+    assert.ok(workers[0].stopped);
 });
 
 test('superseded standby requests cannot be consumed after stop or mute', async () => {
@@ -183,37 +178,25 @@ test('superseded standby requests cannot be consumed after stop or mute', async 
     loader.request(-1);
     release();
     await delay(30);
-    assert.equal(!!loader.available(1), false);
-    assert.equal(!!loader.available(2), false);
     assert.equal(take(), null);
     assert.ok(!requests.includes(hash));
 });
 
-test('battle gating includes worker preparation and ignores stale worker replies', async () => {
-    const {loader, workers, take} = fixture({holdWorker: true});
-    loader.request(1, true);
+test('failed promotion leaves the current song intact and can be retried', async () => {
+    const {loader, workers, errors, take} = fixture({holdWorker: true});
+    loader.request(1);
     await until(() => workers.length);
-    assert.equal(loader.waitingForPrefetch(1, 50), true);
-    assert.equal(loader.waitingForPrefetch(1, 5050), false);
-    assert.ok(workers[0].stopped);
+    workers[0].send();
+    assert.ok(take());
     loader.request(2);
     await until(() => workers.length === 2);
-    workers[0].send();
-    assert.equal(take(), null);
-    workers[1].send();
-    assert.ok(take());
-    loader.request(-1);
+    workers[1].onmessage({data: {error: 'bad bank'}});
     assert.ok(workers[1].stopped);
-});
-
-test('worker errors release the loading gate and the song can be retried', async () => {
-    const {loader, workers, errors} = fixture({holdWorker: true});
-    loader.request(2, true);
-    await until(() => workers.length);
-    workers[0].onmessage({data: {error: 'bad bank'}});
-    assert.ok(workers[0].stopped);
     assert.equal(errors.length, 1);
-    assert.equal(loader.waitingForPrefetch(2, 0), false);
+    workers[0].send();
+    assert.ok(take());
     assert.equal(loader.request(2), true);
-    await until(() => workers.length === 2);
+    await until(() => workers.length === 3);
+    workers[2].send();
+    assert.ok(take());
 });
