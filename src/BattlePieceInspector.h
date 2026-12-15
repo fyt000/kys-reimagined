@@ -3,6 +3,7 @@
 
 #include "ChessBattleEffectSemantics.h"
 #include "ChessBattleTerms.h"
+#include "ChessGlossary.h"
 #include "battle/BattleRuntimeEffects.h"
 #include "battle/BattleRuntimeSession.h"
 
@@ -252,14 +253,11 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         case DamageModifierOperation::CapSingleHitAtValue: amount = std::format("單次上限 {}", modifier.amount); break;
         case DamageModifierOperation::ExecuteBelowMaxHpPercent: amount = std::format("斬殺線 {}%", modifier.amount); break;
         }
-        const auto channel = modifier.channel == DamageChannel::Skill ? "打擊" : modifier.channel == DamageChannel::Dot ? "持續" :
-            modifier.channel == DamageChannel::Effect                                                                   ? "效果" :
-                                                                                                                          "全部";
         const auto stage = modifier.stage == DamageModifierStage::BeforeDefense ? "防禦前" : modifier.stage == DamageModifierStage::AfterDefense ? "防禦後" :
                                                                                                                                                    "最終";
-        rows.push_back({ .name = std::format("{}{}傷害",
+        rows.push_back({ .name = std::format("{}{}",
                              modifier.perspective == DamageModifierPerspective::Outgoing ? "造成" : "承受",
-                             channel),
+                             chessDamageChannelLabel(modifier.channel)),
             .value = amount,
             .quantity = modifier.stackCount > 1 ? std::format("{}層", modifier.stackCount) : std::string{},
             .remainingFrames = remaining(modifier),

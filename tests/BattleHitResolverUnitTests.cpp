@@ -371,8 +371,8 @@ TEST_CASE("BattleHitResolver returns dash hitstun as an accepted-hit command", "
 
     const auto* command = firstAcceptedHitCommand(result);
     REQUIRE(command);
-    CHECK(command->sourceUnitId == 1);
-    CHECK(command->targetUnitId == 2);
+    CHECK(command->damage.attackerUnitId == 1);
+    CHECK(command->damage.defenderUnitId == 2);
     CHECK(command->damage.acceptedHit);
     CHECK(command->damage.hitstunFrames == 5);
 }
@@ -795,7 +795,10 @@ TEST_CASE("BattleHitResolver emits MP damage for non-HP skills", "[battle][hit_r
     REQUIRE(command != result.commands.end());
     CHECK(result.finalHpDamage == 0);
     CHECK(result.finalMpDamage == 50);
-    CHECK(std::get<BattleMpDamageCommand>(*command).damage.mpOnHit == 40);
+    const auto& request = std::get<BattleMpDamageCommand>(*command).damage;
+    CHECK(request.attackerUnitId == input.attacker.id);
+    CHECK(request.defenderUnitId == input.defender.id);
+    CHECK(request.mpOnHit == 40);
 }
 
 TEST_CASE("BattleHitResolver suppresses MP recovery for afterimage attacks",
@@ -848,13 +851,16 @@ TEST_CASE("BattleHitResolver keeps scripted status and damage payloads", "[battl
 
     const auto* accepted = firstAcceptedHitCommand(result);
     REQUIRE(accepted);
+    CHECK(accepted->damage.attackerUnitId == input.attacker.id);
+    CHECK(accepted->damage.defenderUnitId == input.defender.id);
+    CHECK(accepted->damage.acceptedHit);
     CHECK(accepted->damage.stunFrames == 7);
     CHECK(accepted->damage.bleedStacks == 2);
     CHECK(accepted->damage.bleedMaxStacks == 5);
     const auto* damage = firstHpDamageCommand(result);
     REQUIRE(damage);
     CHECK(damage->damage == 24);
-    CHECK_FALSE(damage->preResolvedDamage);
+    CHECK(damage->modifierPass == KysChess::DamageModifierPass::Full);
     CHECK(damage->triggersDefenseEffects);
     CHECK(result.finalHpDamage == 24);
     CHECK_FALSE(result.reflection);

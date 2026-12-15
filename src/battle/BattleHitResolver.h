@@ -86,7 +86,7 @@ struct BattleHpDamageCommand
     int frozenFrames{};
     std::string skillName;
     std::vector<BattleLogTextSegment> segments;
-    bool preResolvedDamage = true;
+    DamageModifierPass modifierPass = DamageModifierPass::None;
     bool triggersDefenseEffects = true;
     int criticalMultiplier{};
     int skillId = -1;
@@ -101,8 +101,6 @@ struct BattleHpDamageCommand
 
 struct BattleMpDamageCommand
 {
-    int sourceUnitId{};
-    int targetUnitId{};
     BattleDamageRequest damage;
     bool canTriggerDefenderBlock{};
     BattleAttackProvenance provenance;
@@ -110,8 +108,6 @@ struct BattleMpDamageCommand
 
 struct BattleAcceptedHitSideEffectCommand
 {
-    int sourceUnitId{};
-    int targetUnitId{};
     BattleDamageRequest damage;
     BattleAttackProvenance provenance;
 };

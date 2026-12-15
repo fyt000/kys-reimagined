@@ -182,11 +182,6 @@ int effectAndAreaAdjustedSpeed(const BattleRuntimeState& state, int unitId, int 
         statusAdjusted);
 }
 
-bool areaDamageChannelMatches(BattleDamageKind kind, DamageChannel channel)
-{
-    return channel == DamageChannel::All || channel == battleDamageChannel(kind);
-}
-
 int areaOutgoingDamagePctDelta(
     const BattleRuntimeState& state,
     int sourceUnitId,
@@ -206,7 +201,7 @@ int areaOutgoingDamagePctDelta(
     int delta{};
     for (const auto& applied : modifiers.modifiers)
     {
-        if (areaDamageChannelMatches(damageKind, applied.modifier.damageChannel))
+        if (matchesDamageChannel(applied.modifier.damageChannel, battleDamageChannel(damageKind)))
         {
             delta += applied.modifier.percent;
         }

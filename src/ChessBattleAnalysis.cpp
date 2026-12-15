@@ -91,7 +91,7 @@ void addDamageCategory(
     }
     aggregate.nonSkillDamageSources[text] += event.value;
     ++aggregate.nonSkillDamageSourceCounts[text];
-    if (event.damageKind == BattleDamageKind::Poison || event.damageKind == BattleDamageKind::Bleed)
+    if (isDamageOverTime(event.damageKind))
     {
         aggregate.damage.status += event.value;
         return;

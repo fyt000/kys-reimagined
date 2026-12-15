@@ -172,17 +172,15 @@ BattleAttackSpawnRequest makeAreaFollowUpSpawn(
 }
 
 BattleAcceptedHitSideEffectCommand acceptedHitCommand(
-                                                      BattleAttackProvenance provenance,
-                                                      int sourceUnitId,
-                                                      int targetUnitId,
-                                                      BattleDamageRequest request)
+    BattleAttackProvenance provenance,
+    int sourceUnitId,
+    int targetUnitId,
+    BattleDamageRequest request)
 {
     request.attackerUnitId = sourceUnitId;
     request.defenderUnitId = targetUnitId;
     request.acceptedHit = true;
     return {
-        .sourceUnitId = sourceUnitId,
-        .targetUnitId = targetUnitId,
         .damage = std::move(request),
         .provenance = std::move(provenance),
     };
@@ -277,14 +275,35 @@ BattleFixed addIntegerSaturated(BattleFixed value, std::int64_t amount)
         maximumRaw));
 }
 
-BattleFixed applyMultiplyModifier(
-    BattleFixed damage,
-    const BattleHitDamageModifier& modifier,
+void applyMultipliers(
+    BattleFixed& damage,
+    std::span<const BattleHitDamageModifier> modifiers,
     int& remainingDamageBasisPoints)
 {
-    applyBattleDamageMultiplier(
-        damage, {modifier.amount, modifier.stackCount}, remainingDamageBasisPoints);
-    return damage;
+    for (const auto& modifier : modifiers)
+    {
+        if (modifier.operation == DamageModifierOperation::Multiply)
+            applyBattleDamageMultiplier(damage, {modifier.amount, modifier.stackCount}, remainingDamageBasisPoints);
+    }
+}
+
+struct HitModifierTotals
+{
+    std::int64_t percent{};
+    std::int64_t flat{};
+};
+
+HitModifierTotals additiveTotals(std::span<const BattleHitDamageModifier> modifiers)
+{
+    HitModifierTotals total;
+    for (const auto& modifier : modifiers)
+    {
+        if (modifier.operation == DamageModifierOperation::PercentAdd)
+            accumulateModifierAmount(total.percent, modifier);
+        else if (modifier.operation == DamageModifierOperation::FlatAdd)
+            accumulateModifierAmount(total.flat, modifier);
+    }
+    return total;
 }
 
 BattleFixed applyOutgoingBeforeCriticalModifiers(
@@ -292,27 +311,8 @@ BattleFixed applyOutgoingBeforeCriticalModifiers(
     std::span<const BattleHitDamageModifier> modifiers,
     int& remainingDamageBasisPoints)
 {
-    for (const auto& modifier : modifiers)
-    {
-        if (modifier.operation == DamageModifierOperation::Multiply)
-        {
-            damage = applyMultiplyModifier(damage, modifier, remainingDamageBasisPoints);
-        }
-    }
-
-    std::int64_t percent{};
-    std::int64_t flat{};
-    for (const auto& modifier : modifiers)
-    {
-        if (modifier.operation == DamageModifierOperation::PercentAdd)
-        {
-            accumulateModifierAmount(percent, modifier);
-        }
-        else if (modifier.operation == DamageModifierOperation::FlatAdd)
-        {
-            accumulateModifierAmount(flat, modifier);
-        }
-    }
+    const auto [percent, flat] = additiveTotals(modifiers);
+    applyMultipliers(damage, modifiers, remainingDamageBasisPoints);
     applyBattleDamagePercentDelta(damage, percent, remainingDamageBasisPoints);
     damage = addIntegerSaturated(damage, flat);
     return damage;
@@ -323,14 +323,7 @@ BattleFixed applyOutgoingAfterCriticalModifiers(
     std::span<const BattleHitDamageModifier> modifiers,
     int& remainingDamageBasisPoints)
 {
-    for (const auto& modifier : modifiers)
-    {
-        if (modifier.operation != DamageModifierOperation::Multiply)
-        {
-            continue;
-        }
-        damage = applyMultiplyModifier(damage, modifier, remainingDamageBasisPoints);
-    }
+    applyMultipliers(damage, modifiers, remainingDamageBasisPoints);
     for (const auto& modifier : modifiers)
     {
         if (modifier.operation == DamageModifierOperation::PercentAdd)
@@ -353,32 +346,14 @@ BattleFixed applyIncomingBaseModifiers(
     std::span<const BattleHitDamageModifier> modifiers,
     int& remainingDamageBasisPoints)
 {
-    std::int64_t flat{};
-    std::int64_t percent{};
-    for (const auto& modifier : modifiers)
-    {
-        if (modifier.operation == DamageModifierOperation::FlatAdd)
-        {
-            accumulateModifierAmount(flat, modifier);
-        }
-        else if (modifier.operation == DamageModifierOperation::PercentAdd)
-        {
-            accumulateModifierAmount(percent, modifier);
-        }
-    }
+    const auto [percent, flat] = additiveTotals(modifiers);
     damage = addIntegerSaturated(damage, flat);
     applyBattleDamagePercentDelta(damage, percent, remainingDamageBasisPoints);
-    for (const auto& modifier : modifiers)
-    {
-        if (modifier.operation == DamageModifierOperation::Multiply)
-        {
-            damage = applyMultiplyModifier(damage, modifier, remainingDamageBasisPoints);
-        }
-    }
+    applyMultipliers(damage, modifiers, remainingDamageBasisPoints);
     return damage;
 }
 
-BattleFixed applyIncomingAfterBaseModifiers(
+BattleFixed applyOrderedModifiers(
     BattleFixed damage,
     std::span<const BattleHitDamageModifier> modifiers,
     int& remainingDamageBasisPoints)
@@ -395,7 +370,7 @@ BattleFixed applyIncomingAfterBaseModifiers(
             applyBattleDamagePercentDelta(damage, amount, remainingDamageBasisPoints);
             break;
         case DamageModifierOperation::Multiply:
-            damage = applyMultiplyModifier(damage, modifier, remainingDamageBasisPoints);
+            applyBattleDamageMultiplier(damage, {modifier.amount, modifier.stackCount}, remainingDamageBasisPoints);
             break;
         case DamageModifierOperation::IgnoreDefensePercent:
         case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
@@ -407,31 +382,8 @@ BattleFixed applyIncomingAfterBaseModifiers(
     return damage;
 }
 
-struct BattleHitFinalDamageResult
+int singleHitCapPct(std::span<const BattleHitDamageModifier> modifiers)
 {
-    BattleFixed damage;
-    bool maxHitCapped{};
-    int maxHitPct{};
-};
-
-BattleHitFinalDamageResult applyFinalDamageModifiers(
-    BattleFixed damage,
-    std::span<const BattleHitDamageModifier> modifiers,
-    int maxHp,
-    int& remainingDamageBasisPoints,
-    bool applySingleHitCap)
-{
-    damage = applyIncomingAfterBaseModifiers(
-        damage,
-        modifiers,
-        remainingDamageBasisPoints);
-
-    BattleHitFinalDamageResult result{ .damage = damage };
-    if (!applySingleHitCap || damage <= BattleFixed{})
-    {
-        return result;
-    }
-
     int capPct{};
     for (const auto& modifier : modifiers)
     {
@@ -442,23 +394,7 @@ BattleHitFinalDamageResult applyFinalDamageModifiers(
         }
         capPct = capPct == 0 ? modifier.amount : std::min(capPct, modifier.amount);
     }
-    if (capPct <= 0)
-    {
-        return result;
-    }
-
-    const auto scaledMaximumDamage = static_cast<std::int64_t>(maxHp) * capPct / 100;
-    const int maximumDamage = static_cast<int>(std::clamp<std::int64_t>(
-        scaledMaximumDamage,
-        1,
-        std::numeric_limits<int>::max()));
-    if (result.damage > BattleFixed::fromInteger(maximumDamage))
-    {
-        result.damage = BattleFixed::fromInteger(maximumDamage);
-        result.maxHitCapped = true;
-        result.maxHitPct = capPct;
-    }
-    return result;
+    return capPct;
 }
 
 int executeThresholdPct(std::span<const BattleHitDamageModifier> modifiers)
@@ -679,7 +615,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .targetUnitId = input.defender.id,
                 .damage = payload.scriptedDamage,
                 .skillName = payload.skillName,
-                .preResolvedDamage = !payload.scriptedDamageAppliesModifiers,
+                .modifierPass = payload.scriptedDamageAppliesModifiers ? DamageModifierPass::Full : DamageModifierPass::None,
                 .triggersDefenseEffects = payload.scriptedDamageTriggersDefenseEffects,
             };
             command.damageSource = payload.scriptedDamageSource;
@@ -797,7 +733,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         shapedDamage,
         input.damageModifiers.incomingBase,
         remainingDamageBasisPoints);
-    shapedDamage = applyIncomingAfterBaseModifiers(
+    shapedDamage = applyOrderedModifiers(
         shapedDamage,
         input.damageModifiers.incomingAfterBase,
         remainingDamageBasisPoints);
@@ -806,29 +742,22 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         shapedDamage += BattleFixed::fromInteger(input.randomDamageVariance);
         shapedDamage = std::max(BattleFixed{}, shapedDamage);
     }
-    shapedDamage = applyFinalDamageModifiers(
-        shapedDamage,
-        input.damageModifiers.outgoingFinal,
-        input.defender.vitals.maxHp,
-        remainingDamageBasisPoints,
-        false).damage;
-    auto finalDamage = applyFinalDamageModifiers(
-        shapedDamage,
-        input.damageModifiers.incomingFinal,
-        input.defender.vitals.maxHp,
-        remainingDamageBasisPoints,
-        true);
-    shapedDamage = finalDamage.damage;
+    shapedDamage = applyOrderedModifiers(
+        shapedDamage, input.damageModifiers.outgoingFinal, remainingDamageBasisPoints);
+    shapedDamage = applyOrderedModifiers(
+        shapedDamage, input.damageModifiers.incomingFinal, remainingDamageBasisPoints);
+    const int capPct = singleHitCapPct(input.damageModifiers.incomingFinal);
+    const bool capped = applyBattleMaxHitCap(shapedDamage, input.defender.vitals.maxHp, capPct);
     // Chain bounce decay applies after standard damage calculation and shares the same 80% total reduction budget.
     applyBattleDamageReduction(shapedDamage,
         input.attackEvent.payload.bounceDamageReductionPct, remainingDamageBasisPoints);
     result.shapedHpDamage = shapedDamage.toDouble();
-    if (finalDamage.maxHitCapped)
+    if (capped)
     {
         result.logEvents.push_back(statusEvent(
             input.defender.id,
             input.attacker.id,
-            std::format("單次承傷封頂{}%最大生命", finalDamage.maxHitPct)));
+            std::format("單次承傷封頂{}%最大生命", capPct)));
     }
 
     tryCommitProjectileReflection();
@@ -930,6 +859,8 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         if (damage > 0)
         {
             BattleDamageRequest request;
+            request.attackerUnitId = input.attacker.id;
+            request.defenderUnitId = input.defender.id;
             request.mpDamage = damage;
             request.mpOnHit = input.attackEvent.provenance.origin
                     == BattleAttackOriginKind::Echo
@@ -937,9 +868,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 : damage * 80 / 100;
             request.hitstunFrames = impactFrozenFrames;
             result.commands.push_back(BattleMpDamageCommand{
-                input.attacker.id,
-                input.defender.id,
-                request,
+                std::move(request),
                 canTriggerDefenderBlock,
                 input.attackEvent.provenance,
             });

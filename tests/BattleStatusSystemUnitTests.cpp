@@ -1073,7 +1073,7 @@ TEST_CASE("BattleStatusSystem rounds a bound persistent expression after layer s
     ModifyDamageAction outgoing;
     outgoing.perspective = DamageModifierPerspective::Outgoing;
     outgoing.stage = DamageModifierStage::BeforeDefense;
-    outgoing.channel = DamageChannel::Skill;
+    outgoing.channel = DamageChannel::Strike;
     outgoing.operation = DamageModifierOperation::PercentAdd;
     outgoing.amount = {
         .base = EffectNumberBase::BoundRatio,
@@ -1268,7 +1268,7 @@ TEST_CASE("Persistent status aggregates saturate across independent producers",
     ModifyDamageAction outgoing;
     outgoing.perspective = DamageModifierPerspective::Outgoing;
     outgoing.stage = DamageModifierStage::BeforeDefense;
-    outgoing.channel = DamageChannel::Skill;
+    outgoing.channel = DamageChannel::Strike;
     outgoing.operation = DamageModifierOperation::PercentAdd;
     outgoing.amount.flat = std::numeric_limits<int>::max();
 

@@ -1127,7 +1127,7 @@ TEST_CASE("BattleEffectEventBridge converts completed attack damage without gues
     damage.request.defenderUnitId = 2;
     damage.request.baseDamage = 75;
     damage.request.acceptedHit = true;
-    damage.request.preResolvedDamage = true;
+    damage.request.modifierPass = DamageModifierPass::None;
     damage.request.damageKind = BattleDamageKind::Skill;
     damage.attacker = runtime.units.require(1).damageState(0);
     damage.defender = runtime.units.require(2).damageState(0);
@@ -1211,7 +1211,7 @@ TEST_CASE("BattleEffectEventBridge preserves explicit attackerless damage origin
     damage.request.defenderUnitId = 2;
     damage.request.baseDamage = 13;
     damage.request.acceptedHit = true;
-    damage.request.preResolvedDamage = true;
+    damage.request.modifierPass = DamageModifierPass::None;
     damage.attacker.id = OptionalDamageAttackerUnitId;
     damage.defender = runtime.units.require(2).damageState(0);
     damage.defenderStatus = runtime.units.require(2).statusDamageState();
@@ -2174,7 +2174,7 @@ TEST_CASE("Poison settlement prediction defers later status mutations only for s
     {
         const auto& prepared = std::get<BattleEffectDamageRequestOutput>(reduction.entries.front().value);
         CHECK(prepared.request.baseDamage == 9);
-        CHECK(prepared.request.preResolvedModifierPolicy == BattlePreResolvedModifierPolicy::DefenderTypedStatuses);
+        CHECK(prepared.request.modifierPass == DamageModifierPass::DefenderStatuses);
     }
     else
     {

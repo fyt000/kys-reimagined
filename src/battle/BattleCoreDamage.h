@@ -19,7 +19,6 @@ BattlePendingDamageIntent& appendFramePendingDamage(
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     BattleDamageRequest request,
     std::optional<BattleDamagePresentationInput> presentation = std::nullopt,
-    int executeThresholdPct = 0,
     bool canTriggerDefenderBlock = false,
     BattleAttackProvenance provenance = { },
     std::optional<EffectDamageOrigin> effectOrigin = std::nullopt,

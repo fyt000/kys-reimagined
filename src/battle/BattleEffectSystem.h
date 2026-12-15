@@ -632,10 +632,8 @@ struct DealDamageEffectCommand
     int amount{ };
     int transactionCount = 1;
     BattleDamageKind kind{ };
-    bool appliesDamageModifiers = true;
+    DamageModifierPass modifierPass = DamageModifierPass::Full;
     bool triggersHurtInvincibility = true;
-    bool canExecute{ };
-    bool applyDefenderTypedStatuses{ };
     EffectDamageDelivery delivery;
 };
 

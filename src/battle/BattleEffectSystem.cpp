@@ -734,29 +734,6 @@ void randomizeTieGroups(std::span<const EffectUnitSnapshot*> candidates,
     }
 }
 
-bool matchesDamageKindLabel(BattleDamageKind kind, std::string_view label)
-{
-    if (label == "物理" || label == "Physical")
-        return isPhysicalDamage(kind);
-    if (label == "效果" || label == "Effect") return battleDamageChannel(kind) == DamageChannel::Effect;
-    if (label == "持續" || label == "Dot") return battleDamageChannel(kind) == DamageChannel::Dot;
-    if (label == "全部" || label == "All")
-    {
-        return true;
-    }
-    switch (kind)
-    {
-    case BattleDamageKind::Physical: return label == "一般打擊";
-    case BattleDamageKind::Skill: return label == "招式" || label == "技能" || label == "Skill";
-    case BattleDamageKind::Pure: return label == "純粹" || label == "Pure";
-    case BattleDamageKind::Poison: return label == "中毒" || label == "Poison";
-    case BattleDamageKind::Bleed: return label == "流血" || label == "Bleed";
-    case BattleDamageKind::Effect: return false;
-    case BattleDamageKind::Execute: return label == "處決" || label == "Execute";
-    }
-    return false;
-}
-
 bool matchesHealKindLabel(BattleHealKind kind, std::string_view label)
 {
     assert(kind != BattleHealKind::Count);
@@ -940,10 +917,7 @@ bool conditionSatisfied(const EffectCondition& condition,
         [&](const DamageKindInCondition& value)
         {
             const auto kind = damageKind(context);
-            return kind && std::ranges::any_of(value.kinds, [&](const std::string& label)
-            {
-                return matchesDamageKindLabel(*kind, label);
-            });
+            return kind && std::ranges::contains(value.kinds, *kind);
         },
         [&](const TargetMpWasFullBeforeCastCondition&)
         {
@@ -1426,22 +1400,6 @@ std::uint64_t stateScopeId(EffectStateSlot slot, const EffectEventContext& conte
         throw std::logic_error("本次施放狀態槽需要 cast provenance");
     }
     return cast->castId.value();
-}
-
-DamageChannel currentDamageChannel(const EffectEventContext& context)
-{
-    const auto kind = damageKind(context);
-    if (!kind)
-    {
-        return DamageChannel::All;
-    }
-    const DamageChannel channel = battleDamageChannel(*kind);
-    return channel == DamageChannel::Skill && !isAttackDamageOrigin(context) ? DamageChannel::Effect : channel;
-}
-
-bool channelMatches(DamageChannel expected, DamageChannel actual)
-{
-    return expected == DamageChannel::All || expected == actual;
 }
 
 bool requiresExactRuntimePhaseQuery(const EffectRule& rule)
@@ -2023,8 +1981,9 @@ struct CommandEmitter
                     [&](const RecordMaximumDamageAction& value)
                     {
                         const auto scope = stateScopeId(value.slot, context);
-                        const auto observed = channelMatches(value.channel, currentDamageChannel(context))
-                            ? finalHpDamage(context).value_or(0) : 0;
+                        const auto& damage = std::get<DamageResultEventData>(context.payload);
+                        const auto observed = matchesDamageChannel(value.channel, battleDamageChannel(damage.damageKind))
+                            ? damage.finalHpDamage : 0;
                         const auto after = std::max(state.stateValue(bound.binding, value.slot, scope),
                             static_cast<std::int64_t>(observed));
                         state.setStateValue(bound.binding, value.slot, after, scope);
@@ -3355,9 +3314,8 @@ DealDamageEffectCommand prepareDealDamage(
         .amount = amount,
         .transactionCount = transactionCount,
         .kind = action.kind,
-        .appliesDamageModifiers = action.appliesDamageModifiers,
+        .modifierPass = action.appliesDamageModifiers ? DamageModifierPass::Full : DamageModifierPass::None,
         .triggersHurtInvincibility = action.triggersHurtInvincibility,
-        .canExecute = action.kind == BattleDamageKind::Execute,
         .delivery = std::move(delivery),
     };
 }

@@ -1515,7 +1515,7 @@ BattleStatusPersistentModifiers BattleStatusSystem::persistentModifiers(
                 if (modifier.perspective == DamageModifierPerspective::Outgoing)
                 {
                     assert(modifier.stage == DamageModifierStage::BeforeDefense);
-                    assert(modifier.channel == DamageChannel::Skill);
+                    assert(modifier.channel == DamageChannel::Strike);
                     result.skillDamagePct = saturatedAdd(result.skillDamagePct, amount);
                 }
                 else if (modifier.stage == DamageModifierStage::BeforeDefense)

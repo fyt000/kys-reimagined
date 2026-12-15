@@ -170,7 +170,7 @@ inline std::shared_ptr<const StatusBehaviorDefinition> sevenStarStatusBehavior()
 {
     ModifyDamageAction ignoreDefense;
     ignoreDefense.stage = DamageModifierStage::BeforeDefense;
-    ignoreDefense.channel = DamageChannel::Skill;
+    ignoreDefense.channel = DamageChannel::Strike;
     ignoreDefense.amount.flat = 50;
     ignoreDefense.operation = DamageModifierOperation::IgnoreDefensePercent;
 
@@ -276,7 +276,7 @@ inline std::shared_ptr<const StatusBehaviorDefinition> battleSpiritStatusBehavio
     ModifyDamageAction outgoing;
     outgoing.perspective = DamageModifierPerspective::Outgoing;
     outgoing.stage = DamageModifierStage::BeforeDefense;
-    outgoing.channel = DamageChannel::Skill;
+    outgoing.channel = DamageChannel::Strike;
     outgoing.amount.flat = skillDamagePercentPerLayer;
     outgoing.amount.statusScale = StatusNumberScale::PerContributionLayer;
     outgoing.operation = DamageModifierOperation::PercentAdd;
@@ -1140,7 +1140,7 @@ inline BattleDamageTransactionInput preResolvedDamageInput(int attackerUnitId, i
     input.request.attackerUnitId = attackerUnitId;
     input.request.defenderUnitId = defenderUnitId;
     input.request.baseDamage = damage;
-    input.request.preResolvedDamage = true;
+    input.request.modifierPass = DamageModifierPass::None;
     input.attacker.id = attackerUnitId;
     input.attacker.alive = true;
     input.attacker.vitals = { 100, 100, 0, 0 };

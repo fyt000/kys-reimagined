@@ -206,7 +206,7 @@ TEST_CASE("Melee guard starts after simultaneous hits settle regardless of unit 
         strike.state.position = state.units.requireCore(target).motion.position;
         appendTrackedAttack(state, std::move(strike));
         const BattleDamageRequest incoming{.attackerUnitId = 2, .defenderUnitId = fighter,
-            .baseDamage = 10, .preResolvedDamage = true};
+            .baseDamage = 10, .modifierPass = DamageModifierPass::None};
         const int before = state.units.requireCore(fighter).vitals.hp;
         state.nextFrame.queueDamage({.request = incoming});
         runBattleFrame(state);
@@ -223,10 +223,10 @@ TEST_CASE("Melee guard reduces only physical damage from other enemies during it
     auto state = attackSuppressionFrameState();
     state.units.require(0).meleeGuard = {1, 50};
     state.movement.frame = 48;
-    BattleDamageRequest hit{.attackerUnitId = 2, .defenderUnitId = 0, .baseDamage = 50, .preResolvedDamage = true};
+    BattleDamageRequest hit{.attackerUnitId = 2, .defenderUnitId = 0, .baseDamage = 50, .modifierPass = DamageModifierPass::None};
     int expected = 50;
     SECTION("other opponent on the final protected frame") { expected = 40; }
-    SECTION("skill impact also belongs to physical damage") { hit.usingSkill = true; expected = 40; }
+    SECTION("skill impact also belongs to physical damage") { hit.damageKind = BattleDamageKind::Skill; expected = 40; }
     SECTION("marked opponent") { hit.attackerUnitId = 1; }
     SECTION("expiry is exclusive") { ++state.movement.frame; }
     SECTION("the guardian taking transferred damage receives its own protection") { hit.redirected = true; expected = 40; }
@@ -274,7 +274,7 @@ TEST_CASE("Sword guard reduces and consumes only on the next direct attack",
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 10,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         }});
 
         runBattleFrame(guarded.state);
@@ -389,7 +389,7 @@ TEST_CASE("Stacking pure damage producer queues exact status origin and preserve
     statusLineage.selector.kind = EffectSelectorKind::Self;
     statusLineage.conditions = {
         IsUltimateCondition{},
-        DamageKindInCondition{ { "純粹" } },
+        DamageKindInCondition{ { BattleDamageKind::Pure } },
     };
     statusLineage.actions = { EffectAction{ lineageShield } };
     state.effectRules.append({

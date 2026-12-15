@@ -141,7 +141,7 @@ TEST_CASE("Independent ground fire keeps damaging after caster death until each 
     request.durationFrames = 25;
     BattleAreaEffectSystem::create(state.areas, request);
     state.nextFrame.queueDamage({.request = {
-        .attackerUnitId = 2, .defenderUnitId = 0, .baseDamage = 1000, .preResolvedDamage = true}});
+        .attackerUnitId = 2, .defenderUnitId = 0, .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
     runBattleFrame(state);
     CHECK_FALSE(state.units.requireCore(0).alive);
     REQUIRE(state.areas.areas.size() == 2);
@@ -203,7 +203,7 @@ TEST_CASE("A guardian does not inherit a projectile's direction on lethal transf
     BattleAreaEffectSystem::create(state.areas, auraRequest({.kind = AreaModifierKind::DamageRedirect,
         .relation = EffectTeamFilter::Ally, .percent = 40}));
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 2, .defenderUnitId = 1,
-        .baseDamage = 3000, .preResolvedDamage = true}, .projectileImpactDirection = {0, 5}});
+        .baseDamage = 3000, .modifierPass = DamageModifierPass::None}, .projectileImpactDirection = {0, 5}});
     runBattleFrame(state);
     const auto& guardian = state.units.requireCore(0);
     REQUIRE_FALSE(guardian.alive);
@@ -227,7 +227,7 @@ TEST_CASE("BattleFrameRunner_GuardianReducesTransferredDamageWithoutRecursion", 
     damage.attackerUnitId = 2;
     damage.defenderUnitId = 1;
     damage.baseDamage = 100;
-    damage.preResolvedDamage = true;
+    damage.modifierPass = DamageModifierPass::None;
     int expectedLoss = 60;
     SECTION("the guardian takes the reduced damage") {}
     SECTION("only the recipient's melee guard applies to transferred damage")
@@ -262,7 +262,7 @@ TEST_CASE("BattleFrameRunner_GuardianTransferSharesThePercentageReductionCap", "
             damage.attackerUnitId = 2;
             damage.defenderUnitId = 1;
             damage.baseDamage = (10'000 - priorReductionBasisPoints) / 100;
-            damage.preResolvedDamage = true;
+            damage.modifierPass = DamageModifierPass::None;
             damage.preResolvedDamageReductionBasisPoints = priorReductionBasisPoints;
             state.nextFrame.queueDamage({.request = damage});
 
@@ -837,7 +837,7 @@ TEST_CASE("The last unit entering feigned death ends battle in the same frame", 
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 99,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;
@@ -888,7 +888,7 @@ TEST_CASE("A team loses when its last living ally dies during feigned death", "[
         state.units.require(2).damage.feignedDeath = BattleFeignedDeath{.config = {30, 40, 4, 50}};
     }
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 0, .defenderUnitId = 1,
-        .baseDamage = 1000, .preResolvedDamage = true}});
+        .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
 
     const auto entered = runBattleFrame(state);
     REQUIRE_FALSE(state.units.requireCore(1).alive);
@@ -898,7 +898,7 @@ TEST_CASE("A team loses when its last living ally dies during feigned death", "[
     CHECK(gameplayEventsFor(entered, BattleGameplayEventType::BattleEnded).empty());
 
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 0, .defenderUnitId = 2,
-        .baseDamage = 1000, .preResolvedDamage = true}});
+        .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
     const auto defeated = runBattleFrame(state);
 
     CHECK_FALSE(state.units.requireCore(1).alive);
@@ -943,7 +943,7 @@ TEST_CASE("賭運 can reroll from the first frame and after a lethal save is spe
     CHECK(state.random.rawDrawCount() == 3);
 
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 0, .defenderUnitId = 1,
-        .baseDamage = 1000, .preResolvedDamage = true}});
+        .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
     runBattleFrame(state);
     REQUIRE(owner.core.alive);
     REQUIRE(owner.damage.lethalRecovery->used);
@@ -982,7 +982,7 @@ TEST_CASE("Immediate lethal saves precede feigned death and remain spent after r
     const auto lethalHit = [&]()
     {
         state.nextFrame.queueDamage({.request = {.attackerUnitId = 0, .defenderUnitId = 1,
-            .baseDamage = 1000, .preResolvedDamage = true}});
+            .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
         return runBattleFrame(state);
     };
 
@@ -1046,7 +1046,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_FeignedDeathUsedRuntimeDoesNotTriggerA
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 99,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;
@@ -1084,7 +1084,7 @@ TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns 
         .binding = {.kind = EffectSourceKind::Combo, .sourceId = 9001, .ownerUnitId = 0}, .ruleId = {9001}};
     state.units.require(5).status.effects.controlImmunityFrames = 300;
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 1, .defenderUnitId = 0,
-        .baseDamage = 100, .preResolvedDamage = true}});
+        .baseDamage = 100, .modifierPass = DamageModifierPass::None}});
 
     const auto entered = runBattleFrame(state);
     REQUIRE(defender.core.feignedDeathFrames == 100);
@@ -1097,7 +1097,7 @@ TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns 
     CHECK(findNearestEnemyUnitId(state.units, 1) == 4);
 
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 1, .defenderUnitId = 0,
-        .baseDamage = 1000, .preResolvedDamage = true}});
+        .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
     for (int i = 0; i < 99; ++i) runBattleFrame(state);
     CHECK(defender.core.feignedDeathFrames == 1);
     CHECK_FALSE(defender.core.alive);
@@ -1119,7 +1119,7 @@ TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns 
     CHECK_FALSE(std::ranges::any_of(revived.visualEvents, [](const auto& event) { return event.text == "復甦"; }));
 
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 2, .defenderUnitId = 0,
-        .baseDamage = 1000, .preResolvedDamage = true}});
+        .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
     const auto finalDeath = runBattleFrame(state);
     CHECK_FALSE(defender.core.alive);
     CHECK(defender.core.feignedDeathFrames == 0);
@@ -1172,7 +1172,7 @@ TEST_CASE("Feigned death revival refreshes Shendiao and Mizong battle activation
     const auto lethalHit = [&]()
     {
         state.nextFrame.queueDamage({.request = {.attackerUnitId = 2, .defenderUnitId = 0,
-            .baseDamage = 10000, .preResolvedDamage = true}});
+            .baseDamage = 10000, .modifierPass = DamageModifierPass::None}});
         return runBattleFrame(state);
     };
 
@@ -1250,7 +1250,7 @@ TEST_CASE("Simultaneous feigned death revivals stun both teams while their allie
             .binding = {.kind = EffectSourceKind::Combo, .sourceId = 9001,
                 .ownerUnitId = record.id(), .sourceTeam = record.core.team}, .ruleId = {9001}};
         state.nextFrame.queueDamage({.request = {.attackerUnitId = 1 - record.id(),
-            .defenderUnitId = record.id(), .baseDamage = 1000, .preResolvedDamage = true}});
+            .defenderUnitId = record.id(), .baseDamage = 1000, .modifierPass = DamageModifierPass::None}});
     }
     runBattleFrame(state);
     CHECK_FALSE(state.units.requireCore(0).alive);
@@ -1692,7 +1692,7 @@ TEST_CASE("BattleFrameRunner_SourceDeathSettlesAccumulatedAndCurrentAbsorptionEx
             .attackerUnitId = 1,
             .defenderUnitId = 0,
             .baseDamage = 200,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
 
@@ -1848,7 +1848,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePreviewUsesResolvedPendingDamag
     pending.request.attackerUnitId = 0;
     pending.request.defenderUnitId = 1;
     pending.request.baseDamage = 40;
-    pending.request.preResolvedDamage = false;
+    pending.request.modifierPass = DamageModifierPass::Full;
     pending.attacker = makeBattleDamageUnitState(
         state.units.requireCore(0),
         &state.units.require(0).damage);
@@ -1917,6 +1917,38 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecuteUsesCommittedPendingDamage", "[
 }
 
 
+TEST_CASE("A late reduction can cancel execution without leaving an execution log or floating text",
+          "[battle][damage][core][execute]")
+{
+    auto state = auraBattleState();
+    state.damage.presentationStylesByDefender[2].executeTextSize = 44;
+    std::vector<BattlePendingDamageIntent> pending;
+    REQUIRE(CoreDetail::tryAppendFrameDamageTransaction(state, pending, BattleHpDamageCommand{
+        .sourceUnitId = 0,
+        .targetUnitId = 2,
+        .damage = 600,
+        .executeThresholdPct = 50,
+        .canTriggerDefenderBlock = true,
+        .damageKind = BattleDamageKind::Skill,
+        .finalDamageReductionPct = 50,
+    }));
+    state.nextFrame.queueDamage(std::move(pending.front()));
+
+    const auto result = runBattleFrame(state);
+
+    CHECK(state.units.requireCore(2).vitals.hp == 700);
+    CHECK(damageLogAmountsFor(result, 2) == std::vector<int>{300});
+    CHECK(std::ranges::none_of(result.logEvents, [](const auto& event)
+    {
+        return event.statusId == BattleStatusSemanticId::ExecuteTriggered
+            || BattleLogTest::textOf(event).contains("處決");
+    }));
+    CHECK(std::ranges::none_of(result.visualEvents, [](const auto& event)
+    {
+        return event.text == "處決！";
+    }));
+}
+
 TEST_CASE("BattleFrameRunner_AdvanceFrame_TypedExecuteDamageShowsExecutionPresentationAndLogs", "[battle][core][execute]")
 {
     auto state = auraBattleState();
@@ -1926,7 +1958,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_TypedExecuteDamageShowsExecutionPresen
 
     auto execute = preResolvedDamageInput(0, 2, 40, 100);
     execute.request.damageKind = BattleDamageKind::Execute;
-    execute.request.canExecute = true;
     execute.request.executeThresholdPct = 100;
     queuePendingDamage(
         state,
@@ -2159,7 +2190,7 @@ TEST_CASE("Poison conversion shares a rolling healing budget across victims and 
         request.defenderUnitId = target;
         request.baseDamage = damage;
         request.damageKind = BattleDamageKind::Poison;
-        request.preResolvedDamage = true;
+        request.modifierPass = DamageModifierPass::None;
         request.triggersDefenseEffects = false;
         state.nextFrame.queueDamage({.request = request});
         const int before = state.units.requireCore(0).vitals.hp;
@@ -2296,7 +2327,7 @@ TEST_CASE("Revolving guard affects direct attacks but not poison and regenerates
     request.defenderUnitId = 2;
     request.baseDamage = 100;
     request.damageKind = BattleDamageKind::Poison;
-    request.preResolvedDamage = true;
+    request.modifierPass = DamageModifierPass::None;
     request.triggersDefenseEffects = false;
     state.nextFrame.queueDamage({.request = request});
     runBattleFrame(state);
@@ -2390,7 +2421,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathPreventionKeepsRuntimeUnitAlive",
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 99,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;
@@ -2424,7 +2455,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathPreventionUsedRuntimeDoesNotTrigg
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 99,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;

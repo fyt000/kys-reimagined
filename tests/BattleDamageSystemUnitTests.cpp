@@ -41,7 +41,7 @@ TEST_CASE("Scripted conduction decay follows normal modifiers and shares protect
     SECTION("pre-resolved reduction and defensive strengthening share the cap")
     {
         input.request.baseDamage = 120;
-        input.request.preResolvedDamage = true;
+        input.request.modifierPass = DamageModifierPass::None;
         input.request.preResolvedDamageReductionBasisPoints = 7000;
         input.defender.strengthening = {0, 1, 50};
         const auto result = BattleDamageSystem().resolveTransaction(input);
@@ -176,7 +176,7 @@ TEST_CASE("strengthening consumes charges only for damage that reaches protectio
     }
     SECTION("redirected damage does not reuse an offensive charge")
     {
-        input.request.preResolvedDamage = true;
+        input.request.modifierPass = DamageModifierPass::None;
         input.request.redirected = true;
         const auto result = BattleDamageSystem().resolveTransaction(input);
         CHECK(result.finalHpDamage == 50);
@@ -201,7 +201,6 @@ TEST_CASE("strengthening consumes charges only for damage that reaches protectio
     }
     SECTION("execution bypasses defensive strengthening")
     {
-        input.request.canExecute = true;
         input.request.executeThresholdPct = 90;
         const auto result = BattleDamageSystem().resolveTransaction(input);
         CHECK(result.executed);
@@ -216,7 +215,7 @@ TEST_CASE("BattleDamageSystem_RedirectsOnlyHpDamageAfterProtection", "[battle][d
     input.request.attackerUnitId = 0;
     input.request.defenderUnitId = 1;
     input.request.baseDamage = 100;
-    input.request.preResolvedDamage = true;
+    input.request.modifierPass = DamageModifierPass::None;
     input.attacker.id = 0;
     input.attacker.alive = true;
     input.attacker.vitals = {100, 100, 0, 0};
@@ -361,79 +360,78 @@ TEST_CASE("BattleDamageSystem_UsesGroupedVitalsForDamageState", "[battle][damage
 
 }  // namespace
 
-TEST_CASE("BattleDamageSystem_Modifiers_ApplyPerUnitAttackerAndDefenderRules", "[battle][damage][unit]")
+TEST_CASE("Damage kind controls skill bonuses and flat defense independently of the strike channel",
+          "[battle][damage][unit]")
 {
-    BattleDamageModifierInput input;
-    input.damage = 100;
-    input.usingSkill = true;
-    input.attacker.skillDamagePct = 25;
-    input.attacker.flatDamageIncrease = 10;
-    input.attacker.poisonDamageAmpPct = 50;
-    input.defender.flatDamageReduction = 5;
-    input.defender.damageReductionPct = 10;
-    input.defender.poisoned = true;
-    input.defenderUnit = unit();
-
-    auto result = BattleDamageSystem().applyModifiers(input);
-
-    CHECK(result.damage.toInt() == 175);
-    CHECK_FALSE(result.maxHitCapped);
+    using enum BattleDamageKind;
+    for (const auto [kind, expected] : std::array{
+             std::pair{Skill, 117}, std::pair{Physical, 94}, std::pair{Pure, 99},
+             std::pair{Poison, 94}, std::pair{Bleed, 94}, std::pair{Effect, 94}})
+    {
+        CAPTURE(kind);
+        auto input = preResolvedDamageInput(0, 1, 100, 100);
+        input.request.modifierPass = DamageModifierPass::Full;
+        input.request.damageKind = kind;
+        input.attackerModifiers.skillDamagePct = 25;
+        input.attackerModifiers.flatDamageIncrease = 10;
+        input.defenderModifiers.flatDamageReduction = 5;
+        input.defenderModifiers.damageReductionPct = 10;
+        const auto result = BattleDamageSystem().resolveTransaction(input);
+        CHECK(result.resolvedDamageBeforeDefense == expected);
+        CHECK(result.damageKind == kind);
+    }
 }
 
 TEST_CASE("BattleDamageSystem_Modifiers_ApplySignedPersistentPercentagesAtTheSameSlots",
           "[battle][damage][unit][status][signed]")
 {
-    BattleDamageModifierInput input;
-    input.damage = 100;
-    input.usingSkill = true;
-    input.attacker.skillDamagePct = -20;
-    input.defender.damageTakenIncreasePct = -25;
-    input.defenderUnit = unit();
+    auto input = preResolvedDamageInput(0, 1, 100, 100);
+    input.request.modifierPass = DamageModifierPass::Full;
+    input.request.damageKind = BattleDamageKind::Skill;
+    input.attackerModifiers.skillDamagePct = -20;
+    input.defenderModifiers.damageTakenIncreasePct = -25;
 
-    const auto result = BattleDamageSystem().applyModifiers(input);
+    const auto result = BattleDamageSystem().resolveTransaction(input);
 
-    CHECK(result.damage.toInt() == 60);
-    CHECK_FALSE(result.maxHitCapped);
+    CHECK(result.resolvedDamageBeforeDefense == 60);
 }
 
 TEST_CASE("BattleDamageSystem_Modifiers_SharePercentageCapAndKeepFlatDeductionsSeparate", "[battle][damage][reduction][unit]")
 {
-    BattleDamageModifierInput input;
-    input.damage = 100;
-    input.defender.damageReductionPct = 50;
-    input.defender.damageTakenIncreasePct = -90;
-    input.defenderUnit = unit();
+    auto input = preResolvedDamageInput(0, 1, 100, 100);
+    input.request.modifierPass = DamageModifierPass::Full;
+    input.defenderModifiers.damageReductionPct = 50;
+    input.defenderModifiers.damageTakenIncreasePct = -90;
     int expectedDamage = 20;
     SECTION("percentage reductions share one cap")
     {
     }
     SECTION("fixed deductions do not use the percentage budget")
     {
-        input.defender.flatDamageReduction = 90;
+        input.defenderModifiers.flatDamageReduction = 90;
         expectedDamage = 2;
     }
     SECTION("stacked multipliers use the same budget")
     {
-        input.defender.damageTakenIncreasePct = 0;
-        input.defender.percentageMultipliers = {{50, 3}};
+        input.defenderModifiers.damageTakenIncreasePct = 0;
+        input.defenderModifiers.percentageMultipliers = {{50, 3}};
     }
 
-    const auto result = BattleDamageSystem().applyModifiers(input);
+    const auto result = BattleDamageSystem().resolveTransaction(input);
 
-    CHECK(result.damage.toInt() == expectedDamage);
+    CHECK(result.resolvedDamageBeforeDefense == expectedDamage);
     CHECK(result.combinedDamageReductionBasisPoints == 8000);
 }
 
 TEST_CASE("BattleDamageSystem_PercentageReductionHandlesMaximumDamageWithoutOverflow", "[battle][damage][reduction][boundary][unit]")
 {
-    BattleDamageModifierInput input;
-    input.damage = std::numeric_limits<int>::max();
-    input.defender.damageReductionPct = 1;
-    input.defenderUnit = unit();
+    auto input = preResolvedDamageInput(0, 1, 100, std::numeric_limits<int>::max());
+    input.request.modifierPass = DamageModifierPass::Full;
+    input.defenderModifiers.damageReductionPct = 1;
 
-    const auto result = BattleDamageSystem().applyModifiers(input);
+    const auto result = BattleDamageSystem().resolveTransaction(input);
 
-    CHECK(result.damage.toInt() == static_cast<int>(
+    CHECK(result.resolvedDamageBeforeDefense == static_cast<int>(
         static_cast<std::int64_t>(std::numeric_limits<int>::max()) * 99 / 100));
     CHECK(result.combinedDamageReductionBasisPoints == 100);
 }
@@ -587,26 +585,6 @@ TEST_CASE("Travel decay preserves large fixed-point damage values", "[battle][da
     CHECK(BattleDamageSystem().shapeHitDamage(input).damage.raw() == 2'134'598'745'118'000LL);
 }
 
-TEST_CASE("BattleDamageSystem_ScriptedHitRequestCarriesAcceptedStatusPayloads", "[battle][damage][unit]")
-{
-    BattleScriptedHitRequestInput input;
-    input.attackerUnitId = 11;
-    input.defenderUnitId = 22;
-    input.stunFrames = 7;
-    input.bleedStacks = 3;
-    input.bleedMaxStacks = 9;
-    input.bleedProducer = bleedProducer(11, 91);
-
-    auto request = BattleDamageSystem().makeScriptedHitRequest(input);
-
-    CHECK(request.attackerUnitId == 11);
-    CHECK(request.defenderUnitId == 22);
-    CHECK(request.acceptedHit);
-    CHECK(request.stunFrames == 7);
-    CHECK(request.bleedStacks == 3);
-    CHECK(request.bleedMaxStacks == 9);
-}
-
 TEST_CASE("Flat damage reduction cannot produce negative resolved damage", "[battle][damage][regression]")
 {
     for (const auto kind : { BattleDamageKind::Physical, BattleDamageKind::Poison, BattleDamageKind::Bleed })
@@ -615,7 +593,7 @@ TEST_CASE("Flat damage reduction cannot produce negative resolved damage", "[bat
         {
             CAPTURE(kind, reduction);
             auto input = preResolvedDamageInput(0, 1, 100, 15);
-            input.request.preResolvedDamage = false;
+            input.request.modifierPass = DamageModifierPass::Full;
             input.request.damageKind = kind;
             input.defenderModifiers.flatDamageReduction = reduction;
             input.defenderModifiers.damageTakenIncreasePct = 100;
@@ -628,50 +606,30 @@ TEST_CASE("Flat damage reduction cannot produce negative resolved damage", "[bat
     }
 }
 
-TEST_CASE("BattleDamageSystem_Modifiers_RespectIgnoreDefenseAndMaxHitCap", "[battle][damage][unit]")
+TEST_CASE("Pure damage skips flat defense and retains percentage reduction and hit caps",
+          "[battle][damage][unit]")
 {
-    BattleDamageModifierInput input;
-    input.damage = 300;
-    input.ignoreDefense = true;
-    input.defender.flatDamageReduction = 999;
-    input.defender.damageReductionPct = 90;
-    input.defender.maxHitPctMaxHp = 25;
-    input.defenderUnit = unit();
-
-    auto result = BattleDamageSystem().applyModifiers(input);
-
-    CHECK(result.damage == BattleFixed::fromInteger(50));
-    CHECK(result.maxHitCapped);
-    CHECK(result.maxHitPct == 25);
-}
-
-TEST_CASE("BattleDamageSystem_Modifiers_DefenseBypassStillAppliesDamageReduction", "[battle][damage][unit]")
-{
-    BattleDamageModifierInput input;
-    input.damage = 200;
-    input.defender.flatDamageReduction = 75;
-    input.defender.damageReductionPct = 25;
-    input.defenderUnit = unit();
-
-    SECTION("explicit defense bypass")
+    auto input = preResolvedDamageInput(0, 1, 100, 200);
+    input.request.modifierPass = DamageModifierPass::Full;
+    input.request.damageKind = BattleDamageKind::Pure;
+    input.defenderModifiers.flatDamageReduction = 999;
+    input.defenderModifiers.damageReductionPct = 25;
+    input.defender.vitals.maxHp = 200;
+    int expected = 150;
+    SECTION("percentage only") {}
+    SECTION("single hit cap")
     {
-        input.ignoreDefense = true;
-
-        const auto result = BattleDamageSystem().applyModifiers(input);
-
-        CHECK(result.damage == BattleFixed::fromInteger(150));
-        CHECK(result.combinedDamageReductionBasisPoints == 2500);
+        input.defenderModifiers.maxHitPctMaxHp = 25;
+        expected = 50;
     }
-
-    SECTION("pure damage")
+    SECTION("large max HP does not overflow the percentage cap")
     {
-        input.damageKind = KysChess::BattleDamageKind::Pure;
-
-        const auto result = BattleDamageSystem().applyModifiers(input);
-
-        CHECK(result.damage == BattleFixed::fromInteger(150));
-        CHECK(result.combinedDamageReductionBasisPoints == 2500);
+        input.defender.vitals.maxHp = 2'000'000'000;
+        input.defenderModifiers.maxHitPctMaxHp = 25;
     }
+    const auto result = BattleDamageSystem().resolveTransaction(input);
+    CHECK(result.resolvedDamageBeforeDefense == expected);
+    CHECK(result.combinedDamageReductionBasisPoints == 2500);
 }
 
 TEST_CASE("BattleDamageSystem_Defense_InvincibleAttackBlocksAndShieldAreSeparateLayers", "[battle][damage][unit]")
@@ -825,20 +783,13 @@ TEST_CASE("BattleDamageSystem_DamageTaken_GrantsHurtInvincOrFeignedDeath", "[bat
 
 TEST_CASE("BattleDamageSystem_ExecuteThreshold_UsesProjectedHpAfterPendingDamage", "[battle][damage][unit]")
 {
-    BattleExecuteInput input;
-    input.projectedHpBeforeDamage = 60;
-    input.maxHp = 200;
-    input.pendingDamage = 25;
-    input.appliesHpDamage = true;
-    input.thresholdPct = 20;
-
-    CHECK(BattleDamageSystem().shouldExecute(input));
-
-    input.pendingDamage = 19;
-    CHECK_FALSE(BattleDamageSystem().shouldExecute(input));
-
-    input.appliesHpDamage = false;
-    CHECK_FALSE(BattleDamageSystem().shouldExecute(input));
+    BattleDamageRequest request{.executeThresholdPct = 20};
+    const BattleUnitVitals defender{60, 200};
+    CHECK(request.wouldExecute(defender, 21));
+    CHECK_FALSE(request.wouldExecute(defender, 20));
+    CHECK_FALSE(request.wouldExecute(defender, 0));
+    CHECK_FALSE(request.wouldExecute({2'000'000'000, 2'000'000'000}, 1'600'000'000));
+    CHECK(request.wouldExecute({2'000'000'000, 2'000'000'000}, 1'600'000'001));
 }
 
 TEST_CASE("BattleDamageSystem_OnHitResources_ApplyPerUnitMpHpAndDrain", "[battle][damage][unit]")
@@ -1190,7 +1141,7 @@ TEST_CASE("BattleDamageSystem_TransactionPhysicalDamageAppliesAttackerDefenderMo
     input.request.attackerUnitId = 1;
     input.request.defenderUnitId = 2;
     input.request.baseDamage = 100;
-    input.request.usingSkill = true;
+    input.request.damageKind = BattleDamageKind::Skill;
     input.attacker = unit();
     input.attacker.id = 1;
     input.defender = unit();
@@ -1425,7 +1376,6 @@ TEST_CASE("BattleDamageSystem invincibility dual-wield and execute do not consum
         input.request.attackerUnitId = 1;
         input.request.defenderUnitId = 2;
         input.request.baseDamage = 80;
-        input.request.canExecute = execute;
         input.request.executeThresholdPct = execute ? 100 : 0;
         input.attacker = unit();
         input.attacker.id = 1;
@@ -1488,7 +1438,6 @@ TEST_CASE("BattleDamageSystem_TransactionInvincibilityBlocksNormalDamageButNotEx
 
     auto executedInput = blockedInput;
     executedInput.defender.vitals.hp = 35;
-    executedInput.request.canExecute = true;
     executedInput.request.executeThresholdPct = 20;
 
     auto executed = BattleDamageSystem().resolveTransaction(executedInput);
@@ -1509,8 +1458,7 @@ TEST_CASE("BattleDamageSystem_PreResolvedExecuteRequest_UsesCurrentHpThreshold",
     input.request.attackerUnitId = 1;
     input.request.defenderUnitId = 2;
     input.request.baseDamage = 12;
-    input.request.preResolvedDamage = true;
-    input.request.canExecute = true;
+    input.request.modifierPass = DamageModifierPass::None;
     input.request.executeThresholdPct = 50;
     input.attacker = unit();
     input.attacker.id = 1;
@@ -1734,7 +1682,7 @@ TEST_CASE("BattleDamageSystem_TransactionPreResolvedDamageStillAppliesInstantDef
     input.request.attackerUnitId = 1;
     input.request.defenderUnitId = 2;
     input.request.baseDamage = 40;
-    input.request.preResolvedDamage = true;
+    input.request.modifierPass = DamageModifierPass::None;
     input.attacker = unit();
     input.attacker.id = 1;
     input.attacker.vitals.hp = 120;
@@ -1778,14 +1726,13 @@ TEST_CASE("BattleDamageSystem_TransactionTypedDamageTakenRespectsPreResolvedBoun
     CHECK(resolvedHere.finalHpDamage == 82);
 
     input.request.baseDamage = 82;
-    input.request.preResolvedDamage = true;
+    input.request.modifierPass = DamageModifierPass::None;
     const auto resolvedEarlier = BattleDamageSystem().resolveTransaction(input);
     CHECK(resolvedEarlier.finalHpDamage == 82);
 
     input.request.baseDamage = 66;
-    input.request.preResolvedModifierPolicy =
-        BattlePreResolvedModifierPolicy::DefenderTypedStatuses;
-    input.request.usingSkill = true;
+    input.request.modifierPass = DamageModifierPass::DefenderStatuses;
+    input.request.damageKind = BattleDamageKind::Skill;
     input.attackerModifiers.skillDamagePct = 100;
     input.attackerModifiers.flatDamageIncrease = 100;
     input.defenderModifiers.flatDamageReduction = 50;
@@ -1811,9 +1758,7 @@ TEST_CASE("BattleDamageSystem_PreResolvedTypedReductionSharesCapWithAbsorptionAn
     input.request.attackerUnitId = 1;
     input.request.defenderUnitId = 2;
     input.request.baseDamage = 100;
-    input.request.preResolvedDamage = true;
-    input.request.preResolvedModifierPolicy =
-        BattlePreResolvedModifierPolicy::DefenderTypedStatuses;
+    input.request.modifierPass = DamageModifierPass::DefenderStatuses;
     input.attacker = unit();
     input.attacker.id = 1;
     input.defender = unit();
@@ -1842,31 +1787,28 @@ TEST_CASE("Persistent status damage modifiers preserve the established accumulat
     struct Scenario
     {
         int baseDamage{};
-        bool usingSkill{};
-        bool ignoreDefense{};
+        BattleDamageKind kind{};
         int shield{};
         int maxHitPct{};
     };
     const std::array scenarios{
-        Scenario{ 67, true, false, 0, 0 },
-        Scenario{ 203, true, true, 17, 20 },
-        Scenario{ 67, false, false, 9, 0 },
+        Scenario{ 67, BattleDamageKind::Skill, 0, 0 },
+        Scenario{ 203, BattleDamageKind::Pure, 17, 20 },
+        Scenario{ 67, BattleDamageKind::Physical, 9, 0 },
     };
 
     for (const auto& scenario : scenarios)
     {
         CAPTURE(
             scenario.baseDamage,
-            scenario.usingSkill,
-            scenario.ignoreDefense,
+            scenario.kind,
             scenario.shield,
             scenario.maxHitPct);
         BattleDamageTransactionInput statusInput;
         statusInput.request.attackerUnitId = 1;
         statusInput.request.defenderUnitId = 2;
         statusInput.request.baseDamage = scenario.baseDamage;
-        statusInput.request.usingSkill = scenario.usingSkill;
-        statusInput.request.ignoreDefense = scenario.ignoreDefense;
+        statusInput.request.damageKind = scenario.kind;
         statusInput.attacker = unit();
         statusInput.attacker.id = 1;
         statusInput.attacker.vitals = { 1000, 1000, 0, 0 };
@@ -1942,9 +1884,7 @@ TEST_CASE("BattleDamageSystem_PreservesTypedPoisonAndBleedKinds", "[battle][dama
         input.request.defenderUnitId = 2;
         input.request.baseDamage = 10;
         input.request.damageKind = kind;
-        input.request.preResolvedDamage = true;
-        input.request.preResolvedModifierPolicy =
-            BattlePreResolvedModifierPolicy::DefenderTypedStatuses;
+        input.request.modifierPass = DamageModifierPass::DefenderStatuses;
         input.attacker = unit();
         input.attacker.id = 1;
         input.defender = unit();

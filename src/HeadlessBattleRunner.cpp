@@ -473,7 +473,6 @@ auto queueStateDigest(const Battle::BattleRuntimeState& state)
         {
             return std::tuple(
                 pending.request,
-                pending.executeThresholdPct,
                 pending.canTriggerDefenderBlock,
                 attackProvenanceDigest(pending.provenance),
                 workTokenDigest(pending.delayedCastWork),

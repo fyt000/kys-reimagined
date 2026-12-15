@@ -127,7 +127,7 @@ inline BattlePendingDamageIntent scenarioPreResolvedDamage(int attackerUnitId, i
     intent.request.attackerUnitId = attackerUnitId;
     intent.request.defenderUnitId = defenderUnitId;
     intent.request.baseDamage = damage;
-    intent.request.preResolvedDamage = true;
+    intent.request.modifierPass = DamageModifierPass::None;
     intent.presentation.enabled = true;
     intent.presentation.normalDamageTextSize = 30;
     intent.presentation.emphasizedDamageTextSize = 44;

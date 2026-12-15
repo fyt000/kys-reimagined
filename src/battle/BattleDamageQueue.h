@@ -19,7 +19,6 @@ struct BattleDamagePresentationInput
     bool critical = false;
     int criticalMultiplier = 0;
     bool ultimate = false;
-    bool executed = false;
     std::optional<EffectSourceBinding> damageSource;
     std::string skillName;
     int skillId = -1;
@@ -46,7 +45,6 @@ struct BattlePendingDamageIntent
 {
     BattleDamageRequest request;
     BattleDamagePresentationInput presentation;
-    int executeThresholdPct{};
     bool canTriggerDefenderBlock = false;
     BattleAttackProvenance provenance;
     CastWorkToken delayedCastWork;

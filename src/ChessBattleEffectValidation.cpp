@@ -561,7 +561,7 @@ bool validatePersistentStatusAction(const EffectAction& action, std::string& err
                 if (typed.perspective == DamageModifierPerspective::Outgoing)
                 {
                     if (typed.stage == DamageModifierStage::BeforeDefense
-                        && typed.channel == DamageChannel::Skill) return true;
+                        && typed.channel == DamageChannel::Strike) return true;
                     return reject("狀態持續效果的造成傷害修正只支援防禦前招式傷害");
                 }
                 if (typed.stage == DamageModifierStage::BeforeDefense)
@@ -738,7 +738,7 @@ bool validateMinimumStatusBehaviorProfile(
                     if (!damage
                         || damage->perspective != DamageModifierPerspective::Outgoing
                         || damage->stage != DamageModifierStage::BeforeDefense
-                        || damage->channel != DamageChannel::Skill
+                        || damage->channel != DamageChannel::Strike
                         || damage->operation != DamageModifierOperation::IgnoreDefensePercent
                         || !isPositiveNumber(damage->amount)
                         || !consume
@@ -838,7 +838,7 @@ bool validateMinimumStatusBehaviorProfile(
                     const auto* modifier = std::get_if<ModifyDamageAction>(&action.value);
                     return modifier
                         && modifier->perspective == DamageModifierPerspective::Outgoing
-                        && modifier->channel == DamageChannel::Skill
+                        && modifier->channel == DamageChannel::Strike
                         && modifier->operation == DamageModifierOperation::PercentAdd
                         && scaled(modifier->amount)
                         && isPositiveNumber(modifier->amount);

@@ -3336,12 +3336,13 @@ TEST_CASE("BattleEffectSystem transfers persistent damage memory into one cast",
 
     RecordMaximumDamageAction record;
     record.slot = EffectStateSlot::MaximumSkillHpDamage;
-    record.channel = DamageChannel::Skill;
+    record.channel = DamageChannel::Strike;
     const auto recordRule = makeRule(
         1,
         EffectEvent::DamageResolved,
         selfSelector(),
-        { stateAction(record) });
+        { stateAction(record) },
+        { DamageOriginIsAttackCondition{} });
 
     TransferStateValueAction transfer;
     transfer.sourceSlot = EffectStateSlot::MaximumSkillHpDamage;
@@ -3382,6 +3383,13 @@ TEST_CASE("BattleEffectSystem transfers persistent damage memory into one cast",
             .finalHpDamage = 420,
             .damageKind = BattleDamageKind::Skill,
         });
+    auto returnedDamage = damageContext;
+    auto& returned = std::get<DamageResultEventData>(returnedDamage.payload);
+    returned.origin = EffectRuleDamageOrigin{};
+    returned.damageKind = BattleDamageKind::Physical;
+    CHECK(system.dispatch(store, returnedDamage, random).commands.empty());
+    CHECK(store.stateValue(binding, EffectStateSlot::MaximumSkillHpDamage) == 0);
+
     const auto recorded = system.dispatch(store, damageContext, random);
     REQUIRE(recorded.commands.size() == 1);
     CHECK(store.stateValue(binding, EffectStateSlot::MaximumSkillHpDamage) == 420);
@@ -3510,7 +3518,7 @@ TEST_CASE("BattleEffectSystem shares marked-hit observation and permanent cast p
 
     ModifyDamageAction ignoreDefense;
     ignoreDefense.stage = DamageModifierStage::BeforeDefense;
-    ignoreDefense.channel = DamageChannel::Skill;
+    ignoreDefense.channel = DamageChannel::Strike;
     ignoreDefense.operation = DamageModifierOperation::IgnoreDefensePercent;
     ignoreDefense.amount.flat = 50;
     ConsumeStatusAction consume;

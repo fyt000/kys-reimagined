@@ -494,7 +494,7 @@ TEST_CASE("BattleFrameRunner_LogsAreaCreationRefreshAndRemovalWithItsSource", "[
     {
         state.nextFrame.queueDamage({ .request = {
             .attackerUnitId = 1, .defenderUnitId = 0,
-            .baseDamage = 10000, .preResolvedDamage = true,
+            .baseDamage = 10000, .modifierPass = DamageModifierPass::None,
         } });
         const auto removed = effectLogs(runBattleFrame(state), BattleStatusSemanticId::AreaRemoved);
         REQUIRE(removed.size() == 1);
@@ -671,7 +671,7 @@ TEST_CASE("BattleFrameRunner_LogsDamageBlockAndHitCapConsumption", "[battle][log
             const int beforeHp = state.units.requireCore(1).vitals.hp;
             state.nextFrame.queueDamage({ .request = {
                 .attackerUnitId = 0, .defenderUnitId = 1,
-                .baseDamage = damage, .preResolvedDamage = true,
+                .baseDamage = damage, .modifierPass = DamageModifierPass::None,
             } });
             const auto logs = effectLogs(runBattleFrame(state), BattleStatusSemanticId::StatusConsumed);
             REQUIRE(logs.size() == 1);
@@ -2681,7 +2681,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ConvertsBleedTickToDamageTransaction",
     fabricatedCastLineage.selector.kind = EffectSelectorKind::Self;
     fabricatedCastLineage.conditions = {
         IsUltimateCondition{},
-        DamageKindInCondition{ { "流血" } },
+        DamageKindInCondition{ { BattleDamageKind::Bleed } },
     };
     fabricatedCastLineage.actions = { EffectAction{ shield } };
     appendOwnerEffectRule(state, 0, 8002, fabricatedCastLineage);
@@ -2690,7 +2690,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ConvertsBleedTickToDamageTransaction",
     fabricatedAttackLineage.id = EffectRuleId{ 8003 };
     fabricatedAttackLineage.conditions = {
         DamageOriginIsAttackCondition{},
-        DamageKindInCondition{ { "流血" } },
+        DamageKindInCondition{ { BattleDamageKind::Bleed } },
     };
     std::get<ChangeResourceAction>(
         fabricatedAttackLineage.actions.front().value).amount.flat = 17;

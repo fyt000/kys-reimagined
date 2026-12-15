@@ -123,6 +123,14 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
         CHECK(spans.front().topic == ChessGlossaryTopic{term});
         CHECK(spans.front().end == label.size());
     }
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Skill)) == "打擊傷害");
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Physical)) == "打擊傷害");
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Poison)) == "持續傷害");
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Bleed)) == "持續傷害");
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Effect)) == "效果傷害");
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Pure)) == "效果傷害");
+    CHECK(chessDamageChannelLabel(battleDamageChannel(Execute)) == "效果傷害");
+    CHECK(chessDamageChannelLabel(DamageChannel::All) == "全部傷害");
     const auto dot = chessEffectTerms("持續傷害");
     REQUIRE(dot.size() == 1);
     CHECK(dot.front().topic == ChessGlossaryTopic{ChessTerm::DamageOverTime});

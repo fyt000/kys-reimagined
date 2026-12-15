@@ -273,7 +273,7 @@ std::shared_ptr<const StatusBehaviorDefinition> makeCatalogOwnedStatusBehavior(
         ModifyDamageAction damage;
         damage.perspective = DamageModifierPerspective::Outgoing;
         damage.stage = DamageModifierStage::BeforeDefense;
-        damage.channel = DamageChannel::Skill;
+        damage.channel = DamageChannel::Strike;
         damage.amount.flat = 50;
         damage.operation = DamageModifierOperation::IgnoreDefensePercent;
         append(std::move(damage));

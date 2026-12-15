@@ -2041,7 +2041,7 @@ TEST_CASE("BattleFrameRunner_UnitKilledMidDashClearsDashMomentumAndFollowsDeathK
     lethalIntent.request.defenderUnitId = 0;
     lethalIntent.request.baseDamage = 500;
     lethalIntent.request.damageKind = KysChess::BattleDamageKind::Pure;
-    lethalIntent.request.preResolvedDamage = true;
+    lethalIntent.request.modifierPass = KysChess::DamageModifierPass::None;
     state.nextFrame.queueDamage(std::move(lethalIntent));
     runner.runFrame(state);
     REQUIRE_FALSE(state.units.requireCore(0).alive);

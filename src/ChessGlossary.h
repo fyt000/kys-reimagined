@@ -60,7 +60,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"處決傷害", "觸發時扣盡目標剩餘生命，略過護盾、傷害抵擋與無敵。", "處決"},
     ChessTermDefinition{"打擊傷害", "包含普攻、絕招、劍氣追擊與返還傷害。中毒、流血與火區傷害另計。"},
     ChessTermDefinition{"中毒傷害", "中毒後定期發作的傷害。威力與次數依施毒效果而定。"},
-    ChessTermDefinition{"流血傷害", "流血的持續傷害，略過防禦。"},
+    ChessTermDefinition{"流血傷害", "流血時定期扣血，仍受減傷與護盾影響。"},
     ChessTermDefinition{"效果傷害", "由附加效果另行結算，例如火焰刀法留下的火區。"},
     ChessTermDefinition{"近戰護身", meleeGuardDescription},
     ChessTermDefinition{"持續傷害", "中毒傷害與流血傷害的統稱。通常按固定間隔結算，也有招式能使中毒提前發作。"},
@@ -90,6 +90,18 @@ inline constexpr ChessTerm chessDamageTerm(BattleDamageKind kind)
     case BattleDamageKind::Bleed: return ChessTerm::BleedDamage;
     case BattleDamageKind::Effect: return ChessTerm::EffectDamage;
     case BattleDamageKind::Execute: return ChessTerm::ExecuteDamage;
+    }
+    std::unreachable();
+}
+
+inline std::string_view chessDamageChannelLabel(DamageChannel channel)
+{
+    switch (channel)
+    {
+    case DamageChannel::Strike: return chessTermDefinition(ChessTerm::PhysicalDamage).label;
+    case DamageChannel::Dot: return chessTermDefinition(ChessTerm::DamageOverTime).label;
+    case DamageChannel::Effect: return chessTermDefinition(ChessTerm::EffectDamage).label;
+    case DamageChannel::All: return "全部傷害";
     }
     std::unreachable();
 }

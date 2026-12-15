@@ -1096,7 +1096,7 @@ void appendAreaDamagePulses(BattleRuntimeState& state, BattleFrameContext& frame
                 damage.damageKind = BattleDamageKind::Effect;
                 damage.triggersDefenseEffects = false;
                 appendFramePendingDamage(state, frame.currentFrameDamage(), damage,
-                    std::nullopt, 0, false, {}, makeEffectDamageOrigin(area.source,
+                    std::nullopt, false, {}, makeEffectDamageOrigin(area.source,
                         area.mergeKey.ruleId, 0, std::nullopt, std::nullopt, std::nullopt));
             }
         }

@@ -36,7 +36,6 @@ int effectAndAreaAdjustedRateAttribute(
     BattleAttribute attribute,
     int baseValue);
 int effectAndAreaAdjustedSpeed(const BattleRuntimeState& state, int unitId, int baseSpeed);
-bool areaDamageChannelMatches(BattleDamageKind kind, DamageChannel channel);
 int areaOutgoingDamagePctDelta(
     const BattleRuntimeState& state,
     int sourceUnitId,

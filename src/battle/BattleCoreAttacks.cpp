@@ -562,8 +562,7 @@ int currentHitIgnoreDefensePct(
             || damage->stack != EffectStackPolicy::Independent
             || damage->perspective != DamageModifierPerspective::Outgoing
             || damage->stage != DamageModifierStage::BeforeDefense
-            || (damage->channel != DamageChannel::All
-                && damage->channel != battleDamageChannel(event.payload.damageKind))
+            || !matchesDamageChannel(damage->channel, battleDamageChannel(event.payload.damageKind))
             || damage->operation != DamageModifierOperation::IgnoreDefensePercent)
         {
             continue;
@@ -644,8 +643,7 @@ void collectHitDamageModifiers(
         if (!modifier
             || modifier->durationFrames != 0
             || modifier->stack != EffectStackPolicy::Independent
-            || (modifier->channel != DamageChannel::All
-                && modifier->channel != channel))
+            || !matchesDamageChannel(modifier->channel, channel))
         {
             continue;
         }
@@ -1057,7 +1055,7 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
                 splash.damage.mpDamage = share(mp->damage.mpDamage, i);
                 splash.damage.mpOnHit = share(mp->damage.mpOnHit, i);
                 if (splash.damage.mpDamage <= 0) continue;
-                splash.targetUnitId = targets[i];
+                splash.damage.defenderUnitId = targets[i];
                 splash.damage.hitstunFrames = 0;
                 splash.provenance.mainProjectile = false;
                 splash.provenance.hitPotencyBasisPoints = splashPotency;

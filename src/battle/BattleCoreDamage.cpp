@@ -375,7 +375,8 @@ void appendAreaProjectileDamageOutput(
         followUp.damage = output.request.baseDamage;
         followUp.damagePct = output.delivery.projectileSourceMaxHpPercent;
         followUp.damageKind = output.request.damageKind;
-        followUp.appliesDamageModifiers = !output.request.preResolvedDamage;
+        assert(output.request.modifierPass != DamageModifierPass::DefenderStatuses);
+        followUp.appliesDamageModifiers = output.request.modifierPass == DamageModifierPass::Full;
         followUp.triggersDefenseEffects = output.request.triggersDefenseEffects;
         followUp.stunFrames = delivery.stunFrames;
         followUp.damageSource = output.source;
@@ -426,13 +427,6 @@ void appendProjectileFollowUpsToFrame(
         std::make_move_iterator(followUps.logEvents.end()));
 }
 
-void applyLiveStatusToDamageModifier(
-    const BattleStatusEffectState& effects,
-    BattleDamageModifierState& modifier)
-{
-    modifier.poisoned = effects.has(BattleStatusKind::Poison);
-}
-
 BattleDamageModifierState runtimeDamageModifierState(
     const BattleRuntimeState& state,
     int unitId,
@@ -441,7 +435,8 @@ BattleDamageModifierState runtimeDamageModifierState(
     const BattleDamageRequest& request)
 {
     BattleDamageModifierState result;
-    if (perspective == DamageModifierPerspective::Outgoing && request.usingSkill)
+    if (request.baseDamage == 0 || request.modifierPass != DamageModifierPass::Full) return result;
+    if (perspective == DamageModifierPerspective::Outgoing && request.damageKind == BattleDamageKind::Skill)
     {
         result.skillDamagePct = effectAdjustedAttribute(
             state,
@@ -637,7 +632,6 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
         BattleAttribute::StaggerResistance,
         0,
         request.attackerUnitId);
-    applyLiveStatusToDamageModifier(defender.statusEffects(), transaction.defenderModifiers);
 
     if (request.attackerUnitId != OptionalDamageAttackerUnitId)
     {
@@ -656,14 +650,8 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
             request.defenderUnitId,
             DamageModifierPerspective::Outgoing,
             request);
-        transaction.attackerStatus = attacker.statusDamageState();
-        transaction.attackerStatus.effects.freezeReductionPct = effectAdjustedAttribute(
-            state,
-            attacker.id(),
-            BattleAttribute::StaggerResistance,
-            0,
-            request.defenderUnitId);
-        applyLiveStatusToDamageModifier(attacker.statusEffects(), transaction.attackerModifiers);
+        if (request.modifierPass == DamageModifierPass::Full && request.damageKind == BattleDamageKind::Skill)
+            transaction.attackerStatus = attacker.statusDamageState();
         transaction.attackerHealModifiers = CoreDetail::statusHealModifiers(
             attacker,
             BattleHealKind::OnHit);
@@ -676,7 +664,7 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
     transaction.liveOutgoingDamagePctDelta = areaOutgoingDamagePctDelta(
         state,
         request.attackerUnitId,
-        request.resolvedKind());
+        request.damageKind);
     transaction.absorptionLayers = BattleEffectCommandSystem::queryDamageAbsorptions(
         state,
         request.defenderUnitId,
@@ -709,19 +697,6 @@ void applyFrameDamageTakenMpGain(BattleDamageTransactionResult& transaction)
     transaction.defenderDelta.mpDelta += transaction.defender.vitals.mp - before;
 }
 
-int committedHpDamage(const BattleDamageTransactionResult& transaction)
-{
-    int damage = 0;
-    for (const auto& event : transaction.events)
-    {
-        if (event.type == BattleDamageEventType::DamageApplied)
-        {
-            damage += event.value;
-        }
-    }
-    return damage;
-}
-
 BattlePresentationColor selectDamageColor(const BattleDamagePresentationInput& presentation)
 {
     return (presentation.critical || presentation.ultimate)
@@ -743,13 +718,13 @@ void appendFrameDamageOutputEvents(
     const BattleDamageTransactionResult& transaction,
     const EffectDamageOrigin& origin)
 {
-    const int hpDamage = committedHpDamage(transaction);
+    const int hpDamage = transaction.finalHpDamage;
     if (hpDamage <= 0)
     {
         return;
     }
 
-    if (presentation.enabled && presentation.executed)
+    if (presentation.enabled && transaction.executed)
     {
         BattleVisualEvent executedText;
         executedText.type = BattleVisualEventType::FloatingText;
@@ -776,7 +751,7 @@ void appendFrameDamageOutputEvents(
     {
         damageLog = CoreDetail::makeEffectLogEvent(state, binding, transaction.defender.id, state.movement.frame);
         damageLog.skillName = damageLog.semanticSourceName;
-        if (binding.kind == EffectSourceKind::Magic && battleDamageChannel(transaction.damageKind) != DamageChannel::Dot)
+        if (binding.kind == EffectSourceKind::Magic && !isDamageOverTime(transaction.damageKind))
             damageLog.skillId = binding.sourceId;
     };
     if (presentation.damageSource)
@@ -1032,41 +1007,6 @@ void appendDamagePresentationDetail(BattleDamagePresentationInput& presentation,
     presentation.segments.push_back({ std::move(text), BattleLogTextTone::SkillName });
 }
 
-bool applyFrameExecuteReaction(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame,
-    const BattlePendingDamageIntent& intent,
-    BattleDamageRequest& request,
-    BattleDamagePresentationInput& presentation)
-{
-    assert(request.attackerUnitId >= 0);
-    assert(request.defenderUnitId >= 0);
-    assert(intent.executeThresholdPct > 0);
-
-    const auto& defender = state.units.requireCore(request.defenderUnitId);
-    if (!BattleDamageSystem().shouldExecute({
-            defender.vitals.hp,
-            defender.vitals.maxHp,
-            request.baseDamage,
-            true,
-            intent.executeThresholdPct,
-        }))
-    {
-        return false;
-    }
-
-    request.canExecute = true;
-    request.executeThresholdPct = intent.executeThresholdPct;
-    presentation.executed = true;
-    appendDamagePresentationDetail(presentation, "處決");
-    CoreDetail::appendExecuteStatusLog(
-        frame,
-        request.attackerUnitId,
-        request.defenderUnitId,
-        intent.executeThresholdPct);
-    return true;
-}
-
 bool applyFrameDefenderBlockCommands(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
@@ -1125,24 +1065,23 @@ bool applyFrameDefenderBlockCommands(
     return true;
 }
 
-bool applyFramePendingHitReactions(
+bool blockedBeforeDamage(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
     const BattlePendingDamageIntent& intent,
-    BattleDamageRequest& request,
-    BattleDamagePresentationInput& presentation)
+    BattleDamageRequest& request)
 {
-    const bool executed = intent.executeThresholdPct > 0
-        && applyFrameExecuteReaction(state, frame, intent, request, presentation);
-    if (!executed
-        && intent.canTriggerDefenderBlock
+    // A qualifying hit skips the block roll. Live reductions can still prevent execution at settlement.
+    if (request.executeThresholdPct > 0)
+    {
+        if (request.wouldExecute(state.units.requireCore(request.defenderUnitId).vitals, request.baseDamage))
+            return false;
+        request.executeThresholdPct = 0;
+    }
+    return intent.canTriggerDefenderBlock
         && (request.attackerUnitId == OptionalDamageAttackerUnitId
             || effectAdjustedAttribute(state, request.attackerUnitId, BattleAttribute::GuaranteedHit, 0, request.defenderUnitId) <= 0)
-        && applyFrameDefenderBlockCommands(state, frame, request))
-    {
-        return false;
-    }
-    return true;
+        && applyFrameDefenderBlockCommands(state, frame, request);
 }
 
 void queueDamageResolvedEffectCommands(
@@ -1392,7 +1331,6 @@ BattlePendingDamageIntent& appendFramePendingDamage(
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     BattleDamageRequest request,
     std::optional<BattleDamagePresentationInput> presentation,
-    int executeThresholdPct,
     bool canTriggerDefenderBlock,
     BattleAttackProvenance provenance,
     std::optional<EffectDamageOrigin> effectOrigin,
@@ -1413,7 +1351,6 @@ BattlePendingDamageIntent& appendFramePendingDamage(
     {
         intent.presentation = std::move(*presentation);
     }
-    intent.executeThresholdPct = executeThresholdPct;
     intent.canTriggerDefenderBlock = canTriggerDefenderBlock;
     intent.provenance = std::move(provenance);
     intent.delayedCastWork = delayedCastWork;
@@ -1585,7 +1522,7 @@ void applyDamageAndLifecycle(
 
         auto request = intent.request;
         auto presentation = intent.presentation;
-        if (!applyFramePendingHitReactions(state, frame, intent, request, presentation))
+        if (blockedBeforeDamage(state, frame, intent, request))
         {
             completeIntentDescendantWork();
             continue;
@@ -1613,8 +1550,7 @@ void applyDamageAndLifecycle(
         {
             if (guard->second.charges > 0
                 && std::holds_alternative<EffectAttackDamageOrigin>(intent.effectOrigin)
-                && request.damageKind != BattleDamageKind::Poison
-                && request.damageKind != BattleDamageKind::Bleed)
+                && !isDamageOverTime(request.damageKind))
                 transactionInput.guardReductionPct = guard->second.config.reductionPct;
         }
         auto conversion = state.effectCommands.poisonConversions.find(request.attackerUnitId);
@@ -1684,16 +1620,15 @@ void applyDamageAndLifecycle(
             frame.logEvents.back().skillName = "輪轉護身";
             frame.logEvents.back().amount = transaction.guardPreventedDamage;
         }
-        if (transaction.executed && !presentation.executed)
+        if (transaction.executed)
         {
-            presentation.executed = true;
             appendDamagePresentationDetail(presentation, "處決");
             applyFrameDamagePresentationStyle(state, transaction.defender.id, presentation);
             CoreDetail::appendExecuteStatusLog(
                 frame,
                 transaction.attacker.id,
                 transaction.defender.id,
-                0);
+                request.damageKind == BattleDamageKind::Execute ? 0 : request.executeThresholdPct);
         }
         if (transaction.redirectedHpDamage > 0)
         {
@@ -1709,11 +1644,11 @@ void applyDamageAndLifecycle(
             redirected.preResolvedDamageReductionBasisPoints =
                 10'000 - remainingDamageBasisPoints;
             redirected.damageKind = request.damageKind;
-            redirected.preResolvedDamage = true;
+            redirected.modifierPass = DamageModifierPass::None;
             redirected.redirected = true;
             // Redirected damage keeps attacker attribution but is not a separate attack and does not re-trigger on-hit rules.
             appendFramePendingDamage(state, pendingDamage, redirected, presentation,
-                0, false, {}, EffectEnvironmentDamageOrigin{});
+                false, {}, EffectEnvironmentDamageOrigin{});
             auto guardCue = roleEffectEvent(redirect->guardianUnitId, KysChess::EFT_CUE_GUARDIAN, 12);
             guardCue.roleEffectType = BattleRoleEffectType::GuardianCue;
             frame.visualEvents.push_back(std::move(guardCue));
@@ -1875,7 +1810,8 @@ bool tryAppendFrameDamageTransaction(
     request.defenderUnitId = command.targetUnitId;
     request.baseDamage = command.damage;
     request.damageKind = command.damageKind;
-    request.preResolvedDamage = command.preResolvedDamage;
+    request.modifierPass = command.modifierPass;
+    request.executeThresholdPct = command.executeThresholdPct;
     request.preResolvedDamageReductionBasisPoints =
         command.combinedDamageReductionBasisPoints;
     request.finalDamageReductionPct = command.finalDamageReductionPct;
@@ -1891,7 +1827,6 @@ bool tryAppendFrameDamageTransaction(
         pendingDamage,
         std::move(request),
         makeFrameDamagePresentation(state, command),
-        command.executeThresholdPct,
         command.canTriggerDefenderBlock,
         command.provenance);
     intent.projectileImpactDirection = command.projectileImpactDirection;
@@ -1903,16 +1838,11 @@ bool tryAppendFrameDamageTransaction(
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     const BattleMpDamageCommand& command)
 {
-    auto request = command.damage;
-    request.attackerUnitId = command.sourceUnitId;
-    request.defenderUnitId = command.targetUnitId;
-
     appendFramePendingDamage(
         state,
         pendingDamage,
-        std::move(request),
+        command.damage,
         std::nullopt,
-        false,
         command.canTriggerDefenderBlock,
         command.provenance);
     return true;
@@ -1923,19 +1853,13 @@ bool tryAppendFrameDamageTransaction(
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     const BattleAcceptedHitSideEffectCommand& command)
 {
-    auto request = command.damage;
-    request.attackerUnitId = command.sourceUnitId;
-    request.defenderUnitId = command.targetUnitId;
-    request.acceptedHit = true;
-
     // On-hit retaliation can target the original attacker; preserve trigger provenance without counting non-damage side effects as hit damage.
-    assert(request.baseDamage == 0 && request.mpDamage == 0);
+    assert(command.damage.acceptedHit && command.damage.baseDamage == 0 && command.damage.mpDamage == 0);
     appendFramePendingDamage(
         state,
         pendingDamage,
-        std::move(request),
+        command.damage,
         std::nullopt,
-        false,
         false,
         {},
         EffectAttackDamageOrigin{ command.provenance });
@@ -1985,8 +1909,7 @@ void appendEffectDamageOutput(
             auto damageOrigin = BattleEffectCommandSystem::damageOrigin(output);
             if (output.statusContribution && output.delivery.statusTickPresentation)
             {
-                if (output.request.damageKind == BattleDamageKind::Poison
-                    || output.request.damageKind == BattleDamageKind::Bleed)
+                if (isDamageOverTime(output.request.damageKind))
                 {
                     BattleDamagePresentationInput statusPresentation;
                     statusPresentation.segments = battleLogText(
@@ -2007,7 +1930,6 @@ void appendEffectDamageOutput(
                 pendingDamage,
                 std::move(request),
                 std::move(presentation),
-                false,
                 false,
                 provenance,
                 std::move(damageOrigin),

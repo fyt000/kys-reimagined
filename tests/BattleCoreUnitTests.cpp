@@ -677,7 +677,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesDeathKickVelocity", "[battle][c
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 30,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;
@@ -729,7 +729,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesFallbackDeathKickForAttackerles
             .attackerUnitId = OptionalDamageAttackerUnitId,
             .defenderUnitId = 1,
             .baseDamage = 30,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;
@@ -767,7 +767,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ClampsDeathKickVelocity", "[battle][co
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 1000,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 500;
@@ -810,7 +810,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_SeedsDeathKickForNextFramePhysics", "[
             .attackerUnitId = 0,
             .defenderUnitId = 1,
             .baseDamage = 30,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.nextFrame.queueDamage({
@@ -818,7 +818,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_SeedsDeathKickForNextFramePhysics", "[
             .attackerUnitId = 2,
             .defenderUnitId = 1,
             .baseDamage = 30,
-            .preResolvedDamage = true,
+            .modifierPass = DamageModifierPass::None,
         },
     });
     state.units.requireCore(1).vitals.hp = 20;

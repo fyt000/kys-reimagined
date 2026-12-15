@@ -353,9 +353,20 @@ struct DamagePerspectiveCondition
     DamagePerspective perspective{ };
 };
 
+enum class BattleDamageKind
+{
+    Physical,
+    Skill,
+    Pure,
+    Poison,
+    Bleed,
+    Effect,
+    Execute,
+};
+
 struct DamageKindInCondition
 {
-    std::vector<std::string> kinds;
+    std::vector<BattleDamageKind> kinds;
 };
 
 struct TargetMpWasFullBeforeCastCondition
@@ -479,10 +490,52 @@ enum class DamageModifierStage
 
 enum class DamageChannel
 {
-    Skill,
+    Strike,
     Dot,
     Effect,
     All,
+};
+
+inline constexpr DamageChannel battleDamageChannel(BattleDamageKind kind)
+{
+    switch (kind)
+    {
+    case BattleDamageKind::Physical:
+    case BattleDamageKind::Skill:
+        return DamageChannel::Strike;
+    case BattleDamageKind::Poison:
+    case BattleDamageKind::Bleed:
+        return DamageChannel::Dot;
+    case BattleDamageKind::Pure:
+    case BattleDamageKind::Effect:
+    case BattleDamageKind::Execute:
+        return DamageChannel::Effect;
+    }
+    assert(false);
+    return DamageChannel::All;
+}
+
+inline constexpr bool matchesDamageChannel(DamageChannel filter, DamageChannel channel)
+{
+    return filter == DamageChannel::All || filter == channel;
+}
+
+inline constexpr bool isStrikeDamage(BattleDamageKind kind)
+{
+    return battleDamageChannel(kind) == DamageChannel::Strike;
+}
+
+inline constexpr bool isDamageOverTime(BattleDamageKind kind)
+{
+    return battleDamageChannel(kind) == DamageChannel::Dot;
+}
+
+// Modifiers still due at settlement. All paths share live area effects and protection layers.
+enum class DamageModifierPass
+{
+    Full,
+    DefenderStatuses,
+    None,
 };
 
 enum class DamageModifierOperation
@@ -726,42 +779,6 @@ struct ConsumeThisStatusAction
 
     bool operator==(const ConsumeThisStatusAction&) const = default;
 };
-
-enum class BattleDamageKind
-{
-    Physical,
-    Skill,
-    Pure,
-    Poison,
-    Bleed,
-    Effect,
-    Execute,
-};
-
-inline constexpr DamageChannel battleDamageChannel(BattleDamageKind kind)
-{
-    switch (kind)
-    {
-    case BattleDamageKind::Physical:
-    case BattleDamageKind::Skill:
-        return DamageChannel::Skill;
-    case BattleDamageKind::Poison:
-    case BattleDamageKind::Bleed:
-        return DamageChannel::Dot;
-    case BattleDamageKind::Pure:
-    case BattleDamageKind::Effect:
-    case BattleDamageKind::Execute:
-        return DamageChannel::Effect;
-    }
-    assert(false);
-    return DamageChannel::All;
-}
-
-// Physical covers both basic attacks and martial-art hits, regardless of melee, ranged, or other delivery form.
-inline constexpr bool isPhysicalDamage(BattleDamageKind kind)
-{
-    return battleDamageChannel(kind) == DamageChannel::Skill;
-}
 
 enum class DamageAreaKind
 {
@@ -1076,7 +1093,7 @@ struct TransferStateValueAction
 struct RecordMaximumDamageAction
 {
     EffectStateSlot slot{ };
-    DamageChannel channel = DamageChannel::Skill;
+    DamageChannel channel = DamageChannel::Strike;
 };
 
 enum class StateValueDestination

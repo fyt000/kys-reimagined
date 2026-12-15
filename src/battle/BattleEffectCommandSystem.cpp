@@ -1658,8 +1658,7 @@ BattleEffectReductionValue reduceCommand(
                 assert(poison->status == BattleStatusKind::Poison);
                 damage.amount = remainingPoisonDamage(state, effectCommand.metadata.targetUnitId);
                 damage.kind = BattleDamageKind::Poison;
-                damage.appliesDamageModifiers = false;
-                damage.applyDefenderTypedStatuses = true;
+                damage.modifierPass = DamageModifierPass::DefenderStatuses;
             }
             else
             {
@@ -1684,15 +1683,10 @@ BattleEffectDamageRequestOutput BattleEffectCommandSystem::prepareDamageOutput(
     request.defenderUnitId = metadata.targetUnitId;
     request.baseDamage = command.amount;
     request.damageKind = command.kind;
-    request.preResolvedDamage = !command.appliesDamageModifiers;
+    request.modifierPass = command.modifierPass;
     request.triggersDefenseEffects = command.triggersHurtInvincibility;
     // The Execute action itself means an immediate kill; rule conditions like HP thresholds are already filtered before command emission.
-    request.canExecute = command.canExecute;
-    request.executeThresholdPct = request.canExecute ? 100 : 0;
-    request.preResolvedModifierPolicy = command.applyDefenderTypedStatuses
-        ? BattlePreResolvedModifierPolicy::DefenderTypedStatuses
-        : BattlePreResolvedModifierPolicy::None;
-    request.acceptedHit = false;
+    request.executeThresholdPct = command.kind == BattleDamageKind::Execute ? 100 : 0;
 
     return {
         .request = request,
@@ -2302,8 +2296,7 @@ BattleEffectCommandSystem::queryDamageModifiers(
             || (modifier.eventSourceUnitId >= 0
                 && modifier.eventSourceUnitId != query.eventSourceUnitId)
             || modifier.stage != query.stage
-            || (modifier.channel != DamageChannel::All
-                && modifier.channel != query.channel)
+            || !matchesDamageChannel(modifier.channel, query.channel)
             || !modifierActive(modifier, query.frame))
         {
             continue;

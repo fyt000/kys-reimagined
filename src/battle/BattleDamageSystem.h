@@ -90,33 +90,12 @@ struct BattleDamageModifierState
 {
     int flatDamageIncrease = 0;
     int skillDamagePct = 0;
-    int poisonDamageAmpPct = 0;
 
     int flatDamageReduction = 0;
     int damageReductionPct = 0;
     int damageTakenIncreasePct = 0;
-    bool poisoned = false;
     int maxHitPctMaxHp = 0;
     std::vector<BattleDamageMultiplier> percentageMultipliers;
-};
-
-struct BattleDamageModifierInput
-{
-    BattleFixed damage;
-    bool usingSkill = false;
-    bool ignoreDefense = false;
-    BattleDamageModifierState attacker;
-    BattleDamageModifierState defender;
-    BattleDamageUnitState defenderUnit;
-    BattleDamageKind damageKind = BattleDamageKind::Physical;
-};
-
-struct BattleDamageModifierResult
-{
-    BattleFixed damage;
-    bool maxHitCapped = false;
-    int maxHitPct = 0;
-    int combinedDamageReductionBasisPoints = 0;
 };
 
 struct BattleMagicBaseDamageInput
@@ -163,16 +142,6 @@ struct BattleHitShapeResult
     int frozenFrames = 0;
     double knockbackStrength = 0.0;
     double knockbackVelocityCap = 0.0;
-};
-
-struct BattleScriptedHitRequestInput
-{
-    int attackerUnitId = -1;
-    int defenderUnitId = -1;
-    int stunFrames = 0;
-    int bleedStacks = 0;
-    int bleedMaxStacks = 0;
-    std::optional<BattleStatusProducerProvenance> bleedProducer;
 };
 
 struct BattleDamageAbsorptionLayer
@@ -227,15 +196,6 @@ struct BattleDamageTakenResult
     int invincibilityGranted = 0;
 };
 
-struct BattleExecuteInput
-{
-    int projectedHpBeforeDamage = 0;
-    int maxHp = 0;
-    int pendingDamage = 0;
-    bool appliesHpDamage = true;
-    int thresholdPct = 0;
-};
-
 struct BattleOnHitResourceInput
 {
     int mpOnHit = 0;
@@ -281,12 +241,6 @@ enum class BattleDamageStatusType
     MpBlocked = 6,
 };
 
-enum class BattlePreResolvedModifierPolicy
-{
-    None,
-    DefenderTypedStatuses,
-};
-
 struct BattleDamageEvent
 {
     BattleDamageEventType type{ };
@@ -306,13 +260,9 @@ struct BattleDamageRequest
     int mpDamage = 0;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     bool acceptedHit = false;
-    bool preResolvedDamage = false;
+    DamageModifierPass modifierPass = DamageModifierPass::Full;
     int preResolvedDamageReductionBasisPoints = 0;
     int finalDamageReductionPct{};
-    BattlePreResolvedModifierPolicy preResolvedModifierPolicy{ };
-    bool usingSkill = false;
-    bool ignoreDefense = false;
-    bool canExecute = false;
     int executeThresholdPct = 0;
 
     int mpOnHit = 0;
@@ -330,10 +280,7 @@ struct BattleDamageRequest
     bool redirected = false;
     bool grantsMeleeGuardOnHpDamage{};
 
-    BattleDamageKind resolvedKind() const
-    {
-        return damageKind == BattleDamageKind::Physical && usingSkill ? BattleDamageKind::Skill : damageKind;
-    }
+    bool wouldExecute(const BattleUnitVitals& defender, int pendingDamage) const;
 };
 
 struct BattleUnitDelta
@@ -408,10 +355,8 @@ class BattleDamageSystem
 {
 public:
     BattleDamageTransactionResult resolveTransaction(const BattleDamageTransactionInput& input, BattleRuntimeRandom* recoveryRandom = nullptr) const;
-    BattleDamageModifierResult applyModifiers(const BattleDamageModifierInput& input) const;
     BattleDamageDefenseResult resolveDefense(BattleDamageUnitState& defender, const BattleDamageDefenseInput& input) const;
     BattleDamageTakenResult applyDamageTaken(BattleDamageUnitState& defender, int damage, bool triggersDefenseEffects = true, BattleRuntimeRandom* recoveryRandom = nullptr) const;
-    bool shouldExecute(const BattleExecuteInput& input) const;
     BattleOnHitResourceResult applyOnHitResources(BattleDamageUnitState& attacker, BattleDamageUnitState& target, const BattleOnHitResourceInput& input) const;
     BattleStatusApplyResult applyBleed(
         BattleStatusUnitState& target,
@@ -427,10 +372,10 @@ public:
         BattleFixed defenderDefense,
         int randomVariance) const;
     BattleHitShapeResult shapeHitDamage(const BattleHitShapeInput& input) const;
-    BattleDamageRequest makeScriptedHitRequest(const BattleScriptedHitRequestInput& input) const;
 };
 
 int combineBattleBlockChancePct(int baseChancePct, int liveAreaChancePct);
+bool applyBattleMaxHitCap(BattleFixed& damage, int maxHp, int capPct);
 int cappedBattleDamageRemainingBasisPoints(int remainingDamageBasisPoints, int reductionPct);
 void applyBattleDamageReduction(BattleFixed& damage, int reductionPct, int& remainingDamageBasisPoints);
 void applyBattleDamagePercentDelta(BattleFixed& damage, std::int64_t percentDelta, int& remainingDamageBasisPoints);

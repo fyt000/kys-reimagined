@@ -663,7 +663,7 @@ EffectCommand damageModifierCommand(
     int durationFrames,
     EffectStackPolicy stack = EffectStackPolicy::Independent,
     std::uint32_t actionOrder = 0,
-    DamageChannel channel = DamageChannel::Skill,
+    DamageChannel channel = DamageChannel::Strike,
     DamageModifierStage stage = DamageModifierStage::BeforeDefense,
     std::optional<int> stackLimit = std::nullopt)
 {
@@ -1882,8 +1882,7 @@ TEST_CASE("BattleEffectCommandSystem emits an explicit damage queue request", "[
     CHECK(output.request.baseDamage == 125);
     CHECK(output.request.damageKind == BattleDamageKind::Pure);
     CHECK_FALSE(output.request.acceptedHit);
-    CHECK_FALSE(output.request.ignoreDefense);
-    CHECK_FALSE(output.request.preResolvedDamage);
+    CHECK(output.request.modifierPass == DamageModifierPass::Full);
     CHECK(output.request.triggersDefenseEffects);
     CHECK(state.units.requireCore(3).vitals.hp == 1000);
 }
@@ -1906,7 +1905,7 @@ TEST_CASE("BattleEffectCommandSystem preserves pre-resolved damage without hurt 
     REQUIRE(reduced.entries.size() == 1);
     const auto& output = std::get<BattleEffectDamageRequestOutput>(
         reduced.entries.front().value);
-    CHECK(output.request.preResolvedDamage);
+    CHECK(output.request.modifierPass == DamageModifierPass::None);
     CHECK_FALSE(output.request.triggersDefenseEffects);
 }
 
@@ -1930,7 +1929,6 @@ TEST_CASE("BattleEffectCommandSystem carries typed execute damage through the da
     REQUIRE(reduced.entries.size() == 1);
     const auto& output = std::get<BattleEffectDamageRequestOutput>(reduced.entries[0].value);
     CHECK(output.request.damageKind == BattleDamageKind::Execute);
-    CHECK(output.request.canExecute);
     CHECK(output.request.executeThresholdPct == 100);
 
     BattleDamageTransactionInput transaction;
@@ -2072,7 +2070,7 @@ TEST_CASE("BattleEffectCommandSystem stores and queries persistent damage modifi
             90,
             EffectStackPolicy::Independent,
             i,
-            i % 2 == 0 ? DamageChannel::All : DamageChannel::Skill,
+            i % 2 == 0 ? DamageChannel::All : DamageChannel::Strike,
             DamageModifierStage::Final));
     }
 
@@ -2092,7 +2090,7 @@ TEST_CASE("BattleEffectCommandSystem stores and queries persistent damage modifi
 
     const auto skill = BattleEffectCommandSystem::queryDamageModifiers(state, {
         .unitId = 3,
-        .channel = DamageChannel::Skill,
+        .channel = DamageChannel::Strike,
         .stage = DamageModifierStage::Final,
         .frame = 99,
     });
@@ -2115,13 +2113,13 @@ TEST_CASE("BattleEffectCommandSystem stores and queries persistent damage modifi
 
     CHECK(BattleEffectCommandSystem::queryDamageModifiers(state, {
         .unitId = 3,
-        .channel = DamageChannel::Skill,
+        .channel = DamageChannel::Strike,
         .stage = DamageModifierStage::Final,
         .frame = 100,
     }).empty());
     CHECK(BattleEffectCommandSystem::queryDamageModifiers(state, {
         .unitId = 1,
-        .channel = DamageChannel::Skill,
+        .channel = DamageChannel::Strike,
         .stage = DamageModifierStage::Final,
         .frame = 99,
     }).empty());
@@ -2706,7 +2704,7 @@ TEST_CASE("Prepared state damage preserves selected target order and skips empty
     CHECK(damage[0].request.baseDamage == 37);
     CHECK(damage[1].request.baseDamage == 37);
     CHECK(damage[0].request.damageKind == BattleDamageKind::Pure);
-    CHECK_FALSE(damage[0].request.preResolvedDamage);
+    CHECK(damage[0].request.modifierPass == DamageModifierPass::Full);
     CHECK(damage[0].request.triggersDefenseEffects);
     CHECK(state.units.requireCore(3).vitals.hp == 1000);
     auto& settlement = std::get<StateDamageEffectCommand>(
