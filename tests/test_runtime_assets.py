@@ -6,10 +6,9 @@ import unittest
 
 import mido
 import numpy as np
-import soundfile
 
 from tools.art.pack_runtime import extend_ranges, layers, package, reachable, usage, optimize, zones
-from wasm.prepare_soundfont import SAMPLE_HEADER, chunk, chunks, convert_sf2
+from wasm.prepare_soundfont import SAMPLE_HEADER, chunk, chunks, convert_sf2, soundfont_codec
 
 
 def fixture():
@@ -92,10 +91,13 @@ class RuntimeAssetTests(unittest.TestCase):
         self.assertEqual(len(tables[b'smpl']), 2 * (1024 + 46) * 2)
         sf3 = convert_sf2(data)
         self.assertEqual(sf3, convert_sf2(data))
-        start = sf3.index(b'OggS')
-        decoded, rate = soundfile.read(io.BytesIO(sf3[start:sf3.index(b'LIST', start)]))
-        self.assertEqual(rate, 22050)
-        self.assertGreaterEqual(len(decoded), 1024)
+        start = sf3.index(b'smpl') + 8
+        headers = sf3.index(b'shdr') + 8
+        for i in range(2):
+            header = SAMPLE_HEADER.unpack_from(sf3, headers + i * SAMPLE_HEADER.size)
+            decoded, rate = soundfont_codec().decode(sf3[start + header[1]:start + header[2]])
+            self.assertEqual(rate, 22050)
+            self.assertEqual(len(decoded), 1024)
 
     def test_archive_order_is_stable_and_overwrite_rejected(self):
         Path('tmp').mkdir(exist_ok=True)

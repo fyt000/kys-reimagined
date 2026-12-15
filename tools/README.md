@@ -57,7 +57,7 @@ Run `python -m tools analyze-maps --battle-id 17` for a text grid and a count of
 - The [MCP adapter](kys_chess_mcp/pyproject.toml) remains independently deployable. Its transport uses the 1.x SDK. Tests leave the installed service unchanged. Use this checkout’s CLI and its own autosave for local sessions.
 - [Tournament reports](tournament/) use Node. Run `node --test tools/tournament/usage-analysis.test.mjs` for the analysis suite.
 - Packaging can run [build_page.py](promo/build_page.py) directly. The [promo](promo/requirements.txt) and [WASM](../wasm/requirements.txt) dependency lists support those standalone steps.
-- WASM rebuild and packaging generate [shared music banks](../wasm/music_banks.py) from the staged SF2 and MIDI collection. Run `python -m wasm.music_banks build/content/game/music --benchmark` to compare chunk sizes without writing files. Run `node --test wasm/music-loader.test.mjs wasm/wasm-loader.test.mjs` to exercise asynchronous loading and cache behavior.
+- WASM rebuild and packaging generate [shared music banks](../wasm/music_banks.py) from the staged SF2 and MIDI collection. The first conversion or audio test builds the [host Python extension](soundfont/CMakeLists.txt) in `build/soundfont/` with CMake and the checkout's usual vcpkg toolchain (`VCPKG_ROOT`). Its separate manifest supplies Xiph Vorbis and Ogg for encoding and the same stb decoder used by WASM. Run `python -m wasm.music_banks build/content/game/music --benchmark` to compare chunk sizes without writing banks. Run `node --test wasm/music-loader.test.mjs wasm/wasm-loader.test.mjs` to exercise asynchronous loading and cache behavior.
 
 ## Adding a command
 

@@ -1,6 +1,5 @@
 """Verify generated SF3 audio, metadata, packaging sidecars and asset selection."""
 import gzip
-import io
 import json
 import os
 from pathlib import Path
@@ -11,11 +10,11 @@ import tempfile
 import unittest
 
 import numpy as np
-import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from wasm.prepare_soundfont import SAMPLE_HEADER, chunk, convert_sf2, prepare_soundfont, encode_samples
+from wasm.prepare_soundfont import (SAMPLE_HEADER, chunk, convert_sf2, encode_samples,
+                                    prepare_soundfont, soundfont_codec)
 from wasm.music_banks import pack, template, verify
 
 
@@ -38,6 +37,14 @@ def fixture():
 
 
 class WasmSoundFontTests(unittest.TestCase):
+    def test_vorbis_preserves_partial_final_block(self):
+        codec = soundfont_codec()
+        pcm = (np.sin(np.arange(44117) * 2 * np.pi * 440 / 44100) * 12000).astype('<i2')
+        stream = codec.encode(pcm, 44100, 1, 0.4)
+        decoded, rate = codec.decode(stream)
+        self.assertEqual((rate, len(decoded)), (44100, len(pcm)))
+        self.assertGreater(np.corrcoef(pcm, decoded)[0, 1], 0.99)
+
     def test_shared_bank_roundtrip_and_corruption(self):
         source, _ = fixture()
         streams = encode_samples(source)
@@ -76,7 +83,9 @@ class WasmSoundFontTests(unittest.TestCase):
         sample_at = result.index(b'smpl') + 8
         for i in range(2):
             header = SAMPLE_HEADER.unpack_from(result, header_at + 8 + i * SAMPLE_HEADER.size)
-            decoded, rate = sf.read(io.BytesIO(result[sample_at + header[1]:sample_at + header[2]]))
+            stream = result[sample_at + header[1]:sample_at + header[2]]
+            self.assertEqual(struct.unpack_from('<I', stream, 14)[0], i * (len(wave) + 46) + 1)
+            decoded, rate = soundfont_codec().decode(stream)
             self.assertEqual(rate, 22050)
             self.assertEqual(len(decoded), len(wave))
             self.assertGreater(np.corrcoef(wave, decoded)[0, 1], 0.99)

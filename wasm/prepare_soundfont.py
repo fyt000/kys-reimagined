@@ -2,18 +2,60 @@
 """Generate the WASM SoundFont at Vorbis quality 4 and its HTTP gzip sidecar."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 import gzip
-import io
+import importlib.util
+import os
 from pathlib import Path
 import struct
-import zlib
+import subprocess
+import sys
+import sysconfig
 
 import numpy as np
-import soundfile as sf
 
 
 VORBIS_QUALITY = 4
 SAMPLE_HEADER = struct.Struct('<20sIIIIIBbHH')
+ROOT = Path(__file__).resolve().parents[1]
+CODEC_DIR = ROOT / 'tools/soundfont'
+CODEC_INPUTS = [CODEC_DIR / name for name in ('soundfont.cpp', 'CMakeLists.txt', 'vcpkg.json')]
+
+
+def host_cmake():
+    # The WASM environment prepends an older CMake that may predate the host VS.
+    if sys.platform == 'win32':
+        vswhere = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+        if vswhere.exists():
+            paths = subprocess.check_output([
+                vswhere, '-latest', '-products', '*', '-utf8', '-find',
+                r'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe',
+            ], encoding='utf-8').splitlines()
+            if paths:
+                return paths[0]
+    return 'cmake'
+
+
+@cache
+def soundfont_codec():
+    """Build the host-only extension once per Python ABI and load it in process."""
+    abi = sysconfig.get_config_var('SOABI') or sys.implementation.cache_tag
+    build = ROOT / 'build/soundfont' / abi
+    module = build / 'Release' / ('_soundfont' + sysconfig.get_config_var('EXT_SUFFIX'))
+    if not module.exists() or module.stat().st_mtime_ns < max(p.stat().st_mtime_ns for p in CODEC_INPUTS):
+        import pybind11
+
+        cmake = host_cmake()
+        vcpkg = Path(os.environ.get('VCPKG_ROOT', 'D:/projects/vcpkg'))
+        subprocess.run([cmake, '-S', CODEC_DIR, '-B', build, '-DCMAKE_BUILD_TYPE=Release',
+                        f'-DCMAKE_TOOLCHAIN_FILE={vcpkg}/scripts/buildsystems/vcpkg.cmake',
+                        f'-DPython_EXECUTABLE={sys.executable}', f'-Dpybind11_DIR={pybind11.get_cmake_dir()}'],
+                       check=True)
+        subprocess.run([cmake, '--build', build, '--config', 'Release'], check=True)
+    spec = importlib.util.spec_from_file_location('_soundfont', module)
+    codec = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(codec)
+    return codec
 
 
 def chunks(data):
@@ -31,27 +73,6 @@ def chunks(data):
 
 def chunk(tag, data, *, pad=True):
     return tag + struct.pack('<I', len(data)) + data + (b'\0' if pad and len(data) % 2 else b'')
-
-
-# Ogg uses the non-reflected CRC-32 polynomial with no initial or final XOR.
-_REVERSE = bytes(int(f'{i:08b}'[::-1], 2) for i in range(256))
-
-
-def stable_ogg(data, serial):
-    # libsndfile chooses random serials. Rewrite every page, including its CRC.
-    result = bytearray()
-    while len(result) < len(data):
-        pos = len(result)
-        if data[pos:pos + 4] != b'OggS':
-            raise ValueError('Invalid Ogg page')
-        end = pos + 27 + data[pos + 26]
-        page = bytearray(data[pos:end + sum(data[pos + 27:end])])
-        struct.pack_into('<I', page, 14, serial)
-        page[22:26] = bytes(4)
-        crc = zlib.crc32(page.translate(_REVERSE), 0xffffffff) ^ 0xffffffff
-        page[22:26] = crc.to_bytes(4, 'big').translate(_REVERSE)
-        result.extend(page)
-    return bytes(result)
 
 
 def parse_sf2(original):
@@ -74,21 +95,17 @@ def parse_sf2(original):
 
 def encode_samples(original):
     _, lists, headers = parse_sf2(original)
-    pcm = dict(lists[b'sdta'])[b'smpl']
+    pcm = np.frombuffer(dict(lists[b'sdta'])[b'smpl'], dtype='<i2')
+    codec = soundfont_codec()
 
     def encode(header):
         if header[9] & (0x8000 | 0x10):
             raise ValueError('ROM or already compressed samples are not supported')
         start, end = header[1:3]
-        if not 0 <= start < end <= len(pcm) // 2:
+        if not 0 <= start < end <= len(pcm):
             raise ValueError(f'Invalid SF2 sample range: {header[0]!r}')
-        samples = np.frombuffer(pcm[start * 2:end * 2], dtype='<i2').astype(np.int16, copy=False)
-        stream = io.BytesIO()
-        with sf.SoundFile(stream, 'w', samplerate=header[5], channels=1,
-                          format='OGG', subtype='VORBIS',
-                          compression_level=1.0 - VORBIS_QUALITY / 10) as encoder:
-            encoder.write(samples)
-        return stable_ogg(stream.getvalue(), start + 1)
+        # The SF2 offset supplies a deterministic Ogg stream serial.
+        return codec.encode(pcm[start:end], header[5], start + 1, VORBIS_QUALITY / 10)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         return list(pool.map(encode, headers))
@@ -137,7 +154,7 @@ def write_atomic(path, data):
 
 def prepare_soundfont(source, output):
     output.parent.mkdir(parents=True, exist_ok=True)
-    newest_input = max(source.stat().st_mtime_ns, Path(__file__).stat().st_mtime_ns)
+    newest_input = max(path.stat().st_mtime_ns for path in (source, Path(__file__), *CODEC_INPUTS))
     if not output.exists() or output.stat().st_mtime_ns < newest_input:
         write_atomic(output, convert_sf2(source.read_bytes()))
     compressed = output.with_name(output.name + '.gz')
