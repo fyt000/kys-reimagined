@@ -117,7 +117,7 @@ This inventory uses the vcpkg SPDX metadata, Windows DLL imports, Android build 
 | Component | License | Platform and form | Obligation and status |
 |---|---|---|---|
 | SDL, Image, TTF, Mixer | Zlib plus SDL bundled Apache-2.0, BSD-3-Clause and MIT, Image also MIT | All, Android SDL Java packaged as bytecode | Notices included. Mixer plays sound effects and mixes synthesized music into the output |
-| TinySoundFont | MIT | Native game and standalone WASM music worker | [Pinned source](../others/tsf.h) and [notice](../licenses/TinySoundFont.txt) included |
+| TinySoundFont | MIT | Native game and standalone WASM music worker | [Pinned source](../others/tsf.h) with local reverb and chorus send support. [Notice](../licenses/TinySoundFont.txt) included |
 | stb_vorbis | MIT option | WASM worker decodes SF3 samples, also used by Mixer | [Notice](../licenses/stb_vorbis.txt) included |
 | Xiph libvorbis and libogg, pybind11 | BSD-3-Clause | [Host-only SoundFont tool](../tools/soundfont/CMakeLists.txt) | No game or worker linkage. Retain notices if redistributing build tools |
 | FluidSynth, libsndfile, mpg123, LAME, dr_mp3 | Absent from current audio path | None | The Python packer no longer uses soundfile. Exclude obsolete DLLs from reused staging directories |

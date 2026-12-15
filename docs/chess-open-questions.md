@@ -8,7 +8,11 @@ The old title gate requested four interface archives, the full biome packs for h
 
 - The first title frame now appears before that work. The menu accepts input while the control icons warm up. WASM music loads independently. The roadmap, status and synergy views request their own art.
 - Hub entry queues the destination's referenced sprites. It skips resident frames and only shows a loading panel if the queue still needs work after a budgeted pass. Required assets support retry. The archive still travels as a whole when a sprite inside it is needed.
-- The pre-battle overview is visible while portraits, gear, manuals, fighter poses, effects, glyphs, terrain and music are prepared. Opening a detail view holds a pending request to continue.
+- The pre-battle overview is visible while portraits, gear, manuals, fighter poses, effects, glyphs and terrain are prepared. Music can start independently. Opening a detail view holds a pending request to continue.
+
+The [browser loader](../wasm/wasm-loader.js) allows two speculative fetches before map selection and yields to foreground requests. Once the encounter is confirmed, it can prefetch six files at a time alongside a foreground request. It keeps the same 8 MiB limit on retained prefetch data. The [overview](../src/ChessBattleOverview.cpp) queues the required attack and impact clips while fighter sheets are loading. The normal load steps still decode those clips, report failures and allow retries.
+
+In the local 1280×720 courtyard test, the 36 WAV files totaled about 410 KiB. Serial requests occupied the last 5.8–6.4 seconds of the original loads. With six prefetches, the final WAV arrived 4.1–4.2 seconds after preparation began, ahead of the remaining art. Full preparation took 6.81–7.06 seconds in seven runs. The original single runs took 18.04 seconds in Classic and 21.37 seconds in Paper. The difference includes artwork scheduling and depends on the server, cache and connection.
 
 [The frame scheduler](../src/ScenePreloader.cpp) allows **12 ms native or 11 ms WASM** when idle and **5 ms** with pointer motion. It reserves 2 ms before starting another step, yields after the current step on a discrete input and prioritizes atlas flushing at 2 MiB staged. Native decoding uses 2–6 workers. WASM yields on pending downloads. These are soft limits. One decode, archive read or GPU upload can run long. Configuration parsing and restoring a save still include synchronous work. No end-to-end browser time is inferred from these budgets.
 
@@ -38,6 +42,17 @@ Classic reuses terrain lookups per frame, skips offscreen quads and waits for re
 
 The optimized preload took 1.14–1.27 seconds with warmed files. The slowest loading step reached 12.14 ms. Private memory rose from about 296 MiB to 1,752–1,777 MiB at readiness and ended around 1,813–1,827 MiB in Classic and 2,164–2,187 MiB in Paper. These totals include the instrument bank and driver allocations.
 
+### Browser frame costs
+
+A separate local WASM run used an isolated stage 23 save, 11 allies against 7 opponents, seed 777, Chromium WebGL 1 via ANGLE D3D11 on an RTX 3080 and a 120 Hz display. The table pools presentations during simulation frames 11–190 at 1280×720, including holds. CPU time covers scene drawing through UI submission. Intervals measure the time between successive calls to present. GPU completion is outside these measurements.
+
+| Camera | Runs | Presentations | Render median | Render p95 | Render p99 | Interval p99 | Longest interval |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Classic | 4 | 2,717 | 1.5 ms | 2.1 ms | 2.4 ms | 9.2 ms | 13.8 ms |
+| Paper | 3 | 2,037 | 1.8 ms | 2.5 ms | 2.9 ms | 11.3 ms | 16.0 ms |
+
+One 1920×1080 Paper run measured 2.0 ms median and 2.9 ms p99 CPU rendering. Main WASM heap capacity stayed at 256 MiB, excluding workers, JS and GPU storage. The longest observed preload step took 20.5 ms. Loading can still exceed the frame budget.
+
 ## 3, 9 · Reading the health and action bars
 
 Yellow covers the protected portion at the full height of the HP bar. A small cyan pause symbol marks stun. The existing action progress pauses with the cooldown and resumes from the same point. Neither status adds a bar.
@@ -50,9 +65,13 @@ Yellow covers the protected portion at the full height of the HP bar. A small cy
 - Web builds fetch, check and assemble each song's compressed SF3 asynchronously. A [worker](../wasm/music-worker.js) decodes samples and renders audio. The previous song can play until its replacement is ready. Battle entry never waits for music. The page recycles four transferable buffers per worker and pumps at most 64 KiB every 40 ms. A live test caught a dropout on a static title screen when refills depended on drawing. The timer now runs independently of animation frames. Long main-thread stalls or browser throttling can still exhaust the queue.
 - The game’s mix callback only consumes a preallocated single-producer, single-consumer queue and applies gain and transitions. The queue holds 16 blocks of 2,048 stereo frames. Its atomics are checked for lock-free operation. SDL, device scheduling and the producer are outside that guarantee.
 
-On the native test machine, a 92.88 ms block took 0.0104 ms median and 0.0114 ms p99 for the queue mix, and 0.376 ms median and 1.464 ms p99 to synthesize. The first bank load took 56 ms off the main thread. These are component timings, excluding the device. A live browser run covered the title, Leigu, preparation, a victory in 雙線迎擊 and the return to preparation. Captured stereo output had no sustained gaps during the sampled music or battle transitions. A second run with the rebuilt Xiph banks covered 山門死戰 in Classic, 迷洞巷戰 in Paper and the stage-three reward inspector. The longest exact silence in the sampled output was 2.9 ms. A nine-second excerpt of track 62 on the reward screen retained audible piano attacks and sustain.
+The local TinySoundFont patch exposes chorus and reverb amounts from each instrument region. The [synth](../src/MusicSynth.cpp) combines them with MIDI controllers 93 and 91 respectively, renders each voice once and preserves its stereo pan. The [ambience processor](../src/MusicAmbience.h) uses modulated stereo delays and eight damped reverb lines with a nominal 1.75-second decay. Reflections carry over a loop and clear on a song change. All delay storage belongs to the producer. General SoundFont modulators and channel pressure remain unsupported.
 
-All 56,500 note starts in the 35 scores matched bank regions, including 13,023 percussion events. The [sequencer](../src/MidiSequence.cpp) preserves the 7,348 pitch bends and handles malformed data bytes in tracks 0, 7, 19, 23 and 53 without modifying the originals. Repeated sustained keys release older layers to limit voice exhaustion. TinySoundFont omits SoundFont modulators and the old reverb and chorus sends. Pressure and ambience can sound different.
+In a native sweep of all 35 scores through their loop points, a 92.88 ms block took 0.387 ms median and 1.492 ms p99 to synthesize dry, or 0.534 ms median and 1.801 ms p99 with ambience. Peak sample magnitude reached 0.847. In a separate measurement the unchanged queue mix took 0.0104 ms median and 0.0114 ms p99. The first bank load took 56 ms off the main thread. These component timings exclude device scheduling.
+
+The compiled web worker produced finite, nonzero output for the first 150 blocks of all 35 compressed banks. A 33-second browser capture covered preparation, courtyard loading, combat and victory. After playback began, the longest exact silence was one sample at 44.1 kHz. Earlier runs covered the title, Leigu, 雙線迎擊, 山門死戰, 迷洞巷戰 and the stage-three reward inspector.
+
+All 56,500 note starts in the 35 scores matched bank regions, including 13,023 percussion events. The [sequencer](../src/MidiSequence.cpp) preserves the 7,348 pitch bends and handles malformed data bytes in tracks 0, 7, 19, 23 and 53 without modifying the originals. Repeated sustained keys release older layers to limit voice exhaustion.
 
 The [packer](../wasm/music_banks.py) uses a [host-only Xiph encoder](../tools/soundfont/CMakeLists.txt). The title needs one sample object plus its template, 829,411 compressed bytes. The 149 shared chunks and 35 templates total 7,965,627 bytes. Median sample and template transfer is 1,430,726 bytes cold or 605,027 additional bytes after the title. These figures exclude MIDI and network latency. The smaller TimGM6mb trial remains outside the build.
 
@@ -86,7 +105,9 @@ The courtyard uses full windows on straight wall sections and blank corners. Cha
 
 Riverside water already uses animated overlays in the hub and in combat. Bronze braziers and stone basins now use the same phased six-frame animation path as other props. Their extra decoded frames total about 852 KiB when both are resident. Grass uses an 8×8 repeat with sunlit patches, cooler shadows and daisies. The ferry clearing now has uninterrupted packed earth. Random isolated stepping stones are gone, authored paths remain, and the summit uses cut paving.
 
-In the stage 23 courtyard test, the SnowMountain theme gave window light a cool tint. Light rectangles on the carpet are additive window projections. The wall art also has a cool shaded face. The software renderer in SDL 3.4.22 rejected maximum-alpha accumulation, so overlapping fallback shadows mixed blue into red cloth. D3D11 and D3D12 passed the blend probe and multiply the ground once using maximum coverage. The tested native OpenGL renderer also used the fallback. Foreground grasses and flowers used to cover that ground projection. Both views and the hub now sample the existing shade field at the plant roots, without darkening the wall itself.
+In the stage 23 courtyard test, the SnowMountain theme gave window light a cool tint. Light rectangles on the carpet are additive window projections. The wall art also has a cool shaded face. Foreground grasses and flowers used to cover the ground projection. Both views and the hub now sample the existing shade field at the plant roots, without darkening the wall itself.
+
+The [shadow renderer](../src/BattleAtmosphereRenderer.cpp) measures the actual blend result once per renderer. Matching color and alpha MAX equations let desktop OpenGL use the same non-stacking mask as D3D. A transparent white mask needs one tint pass before multiplying the ground. The WebGL 1 test with `EXT_blend_minmax` returned 178 for a 50% caster followed by a 25% caster, confirming the stronger shadow wins. With the extension hidden, source-over coverage returned 158. That fallback still multiplies the ground once, though overlaps can darken. SDL 3.4.22 software rendering rejects the required custom blends and keeps direct alpha, which can mix blue into red cloth.
 
 ## 13, 23, 28 · Which art changed?
 

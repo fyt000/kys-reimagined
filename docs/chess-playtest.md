@@ -13,7 +13,7 @@ Use a fresh run for the map and campaign checks. See the [investigation notes](c
 | 7 | 江湖賽程圖 | Sweep across stages and gaps. The last preview should stay put. Test arrow keys, 返回, right-click and Esc. |
 | 8 | 戰前總覽 | Hover, then click both teams’ rows, gear and 內功. Press continue while loading and confirm an open inspector keeps the overview visible. |
 | 9 | Stun | Stun someone mid-cooldown. The gold fill should hold its position beside a small cyan pause icon, then resume as the icon disappears. |
-| 10 | Web music | Start cold, allow audio, then leave the title still for ten seconds. Enter a fight quickly, mute and resume, and return to 整備. Listen for gaps, doubled songs, wrong pitch or sustained notes. |
+| 10 | Web music and effects | Start cold, allow audio, then leave the title still for ten seconds. Listen for gentle reflections between notes. Enter a fight quickly and check that the first hits have sound. Mute, resume and return to 整備. Listen for gaps, doubled songs, wrong pitch or reflections from the previous song. |
 | 11 | Damage | Read a 武功傷害 bonus and a poison hit in the log. The initial hit should say 打擊傷害 and the poison tick 中毒傷害. |
 | 12 | Hub walking | Watch the intro, walk all four directions, use the table and Q, then save and reload. Check foot placement and the direction of the restored pose. |
 | 13 | 李文秀 | Watch both rear-facing dismounts and remounts at 1×. Her head and the side she climbs onto should stay consistent. |

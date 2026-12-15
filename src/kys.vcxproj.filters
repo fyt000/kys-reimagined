@@ -364,6 +364,9 @@
     <ClInclude Include="MidiSequence.h">
       <Filter>audio</Filter>
     </ClInclude>
+    <ClInclude Include="MusicAmbience.h">
+      <Filter>audio</Filter>
+    </ClInclude>
     <ClInclude Include="MusicQueue.h">
       <Filter>audio</Filter>
     </ClInclude>

@@ -1,4 +1,5 @@
 #include "MidiSequence.h"
+#include "MusicAmbience.h"
 #include "MusicQueue.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -70,6 +71,60 @@ TEST_CASE("Truncated or zero duration MIDI cannot spin the renderer", "[music]")
         {0}, {0,0x90,60}, {0,60,70}, {0x80,0x80,0x80,0x80}, {0,0x90,60,70, 0,0xff,47,0}})
     {
         CHECK_THROWS_AS(Music::sequence(midi({track}), 22050), std::runtime_error);
+    }
+}
+
+TEST_CASE("SoundFont sends combine zone and channel amounts without leaking between parts", "[music]")
+{
+    Music::Ambience room(22050);
+    room.control(2, 91, 127);
+    room.control(5, 93, 127);
+    const auto strings = room.sends(2, 130, 25);
+    const auto winds = room.sends(5, 0, 850);
+    CHECK(std::abs(strings.reverb - 0.33f) < 1e-6f);
+    CHECK(std::abs(strings.chorus - 0.025f) < 1e-6f);
+    CHECK(winds.reverb == 0);
+    CHECK(winds.chorus == 1);
+    room.control(2, 91, 0);
+    CHECK(room.sends(2, 0, 0).reverb == 0);
+    room.resetChannels();
+    CHECK(room.sends(5, 0, 0).chorus == 0);
+}
+
+TEST_CASE("Music reflections survive loop boundaries and stop on a song switch", "[music]")
+{
+    Music::Ambience room(22050);
+    std::array<Music::Ambience::Sends, 512> send{};
+    std::array<float, 1024> stereo{};
+    send.front().reverb = 1;
+    room.mix(send, stereo);
+    CHECK(std::ranges::all_of(stereo, [](float x) { return x == 0; }));
+    room.resetChannels();
+    send.front() = {};
+    room.mix(send, stereo);
+    CHECK(std::ranges::any_of(stereo, [](float x) { return std::abs(x) > 1e-4f; }));
+    room.start();
+    stereo.fill(0.25f);
+    for (int i = 0; i < 6; ++i) room.mix(send, stereo);
+    CHECK(std::ranges::all_of(stereo, [](float x) { return x == 0.25f; }));
+}
+
+TEST_CASE("Chorus taps use the synth rate and survive splitting a render block", "[music]")
+{
+    for (int rate : {22050, 44100})
+    {
+        Music::Ambience whole(rate), split(rate);
+        std::array<Music::Ambience::Sends, 2048> send{};
+        std::array<float, 4096> reference{}, result{};
+        send.front().chorus = 1;
+        whole.mix(send, reference);
+        split.mix(std::span(send).first(97), std::span(result).first(194));
+        split.mix(std::span(send).subspan(97), std::span(result).subspan(194));
+        CHECK(result == reference);
+        const auto first = std::ranges::find_if(result, [](float x) { return x != 0; });
+        const double seconds = (first - result.begin()) / (2.0 * rate);
+        CHECK(seconds > 0.010);
+        CHECK(seconds < 0.016);
     }
 }
 

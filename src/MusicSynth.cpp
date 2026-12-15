@@ -1,4 +1,5 @@
 #include "MusicSynth.h"
+#include "MusicQueue.h"
 
 #include <algorithm>
 #include <cassert>
@@ -43,11 +44,12 @@ Synth::Synth(std::span<const uint8_t> sf3, int rate) :
     Synth(tsf_load_memory(sf3.data(), static_cast<int>(sf3.size())), rate) {}
 #endif
 
-Synth::Synth(tsf* bank, int rate) : bank_(bank)
+Synth::Synth(tsf* bank, int rate) : bank_(bank), ambience_(rate)
 {
     if (!bank_) throw std::runtime_error("Cannot open music bank");
     if (!tsf_set_max_voices(bank, 256)) throw std::bad_alloc();
-    tsf_set_output(bank, TSF_STEREO_INTERLEAVED, rate, -15.0f);
+    // Render each voice once before panning so its two sends remain independent.
+    tsf_set_output(bank, TSF_MONO, rate, -15.0f);
 }
 
 void Synth::Close::operator()(tsf* bank) const noexcept
@@ -59,6 +61,9 @@ void Synth::start(std::vector<Event> events)
 {
     events_ = std::move(events);
     frame_ = next_ = 0;
+    // A song switch must also discard the previous score's release voices.
+    for (auto& voice : std::span(bank_->voices, bank_->voiceNum)) tsf_voice_kill(&voice);
+    ambience_.start();
     reset();
 }
 
@@ -66,6 +71,7 @@ void Synth::reset()
 {
     // Reset also releases dangling voices and clears sustain, bend, RPN and bank state.
     tsf_reset(bank_.get());
+    ambience_.resetChannels();
     if (!tsf_channel_set_bank(bank_.get(), 15, 0)) throw std::bad_alloc();
     for (int channel = 0; channel < 16; ++channel)
         tsf_channel_set_presetnumber(bank_.get(), channel, 0, channel == 9);
@@ -96,6 +102,7 @@ void Synth::dispatch(Event e)
         tsf_channel_note_on(bank, channel, e.first, e.second / 127.0f);
         break;
     case 0xb0:
+        ambience_.control(channel, e.first, e.second);
         tsf_channel_midi_control(bank, channel, e.first, e.second);
         if (e.first == 121) // TSF leaves pedal and pitch wheel untouched on Reset All Controllers.
         {
@@ -107,6 +114,31 @@ void Synth::dispatch(Event e)
     case 0xe0: tsf_channel_set_pitchwheel(bank, channel, e.first | (e.second << 7)); break;
     case 0xf0: reset(); break;
     }
+}
+
+// TSF's channel setup computes stereo pan factors even for its mono output.
+// Use the same factors for the dry mix and route the pre-pan signal to the room.
+static void renderVoices(tsf* bank, Ambience& ambience, std::span<float> stereo)
+{
+    const auto count = static_cast<int>(stereo.size() / 2);
+    std::array<float, Queue::frames> mono;
+    std::array<Ambience::Sends, Queue::frames> input;
+    std::ranges::fill(stereo, 0.0f);
+    for (auto& voice : std::span(bank->voices, bank->voiceNum))
+    {
+        if (voice.playingPreset < 0) continue;
+        const auto sends = ambience.sends(voice.playingChannel, voice.region->reverbSend, voice.region->chorusSend);
+        std::fill_n(mono.data(), count, 0.0f);
+        tsf_voice_render(bank, &voice, mono.data(), count);
+        for (int i = 0; i < count; ++i)
+        {
+            stereo[2 * i] += mono[i] * voice.panFactorLeft;
+            stereo[2 * i + 1] += mono[i] * voice.panFactorRight;
+            input[i].reverb += mono[i] * sends.reverb;
+            input[i].chorus += mono[i] * sends.chorus;
+        }
+    }
+    ambience.mix(std::span(input).first(count), stereo);
 }
 
 void Synth::render(std::span<float> stereo)
@@ -129,8 +161,8 @@ void Synth::render(std::span<float> stereo)
             }
             continue;
         }
-        const auto count = static_cast<int>(std::min<uint64_t>(stereo.size() / 2, e.frame - frame_));
-        tsf_render_float(bank_.get(), stereo.data(), count, 0);
+        const auto count = std::min<uint64_t>({stereo.size() / 2, e.frame - frame_, Queue::frames});
+        renderVoices(bank_.get(), ambience_, stereo.first(2 * count));
         frame_ += count;
         stereo = stereo.subspan(2 * count);
     }

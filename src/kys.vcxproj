@@ -303,6 +303,7 @@
     <ClInclude Include="Audio.h" />
     <ClInclude Include="MidiSequence.h" />
     <ClInclude Include="MusicSynth.h" />
+    <ClInclude Include="MusicAmbience.h" />
     <ClInclude Include="MusicQueue.h" />
     <ClInclude Include="BattleMap.h" />
     <ClInclude Include="battle\BattleAttackSystem.h" />

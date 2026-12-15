@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiSequence.h"
+#include "MusicAmbience.h"
 #include <memory>
 
 struct tsf;
@@ -29,6 +30,7 @@ private:
         void operator()(tsf* bank) const noexcept;
     };
     std::unique_ptr<tsf, Close> bank_;
+    Ambience ambience_;
     std::vector<Event> events_;
     size_t next_{};
     uint64_t frame_{};
