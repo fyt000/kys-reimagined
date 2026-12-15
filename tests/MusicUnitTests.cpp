@@ -45,7 +45,7 @@ void chunk(Bytes& parent, std::string_view tag, const Bytes& body)
 
 // One looping sawtooth, one instrument with global and local zones, one preset.
 // The real loader and voice renderer run without any installed bank or audio device.
-Bytes soundFont(int vibrato = 0, int resonance = 0, Bytes global = {}, Bytes local = {})
+Bytes soundFont(int vibrato = 0, int resonance = 0, Bytes global = {}, Bytes local = {}, int filterLfo = 0)
 {
     Bytes samples;
     for (int i = 0; i < 64; ++i)
@@ -70,10 +70,10 @@ Bytes soundFont(int vibrato = 0, int resonance = 0, Bytes global = {}, Bytes loc
     chunk(pdta, "inst", instruments);
     const int globals = int(global.size() / 10);
     global.insert(global.end(), local.begin(), local.end());
-    chunk(pdta, "ibag", words({0,0, 3,globals, 5,int(global.size() / 10)}));
+    chunk(pdta, "ibag", words({0,0, 4,globals, 6,int(global.size() / 10)}));
     global.resize(global.size() + 10);
     chunk(pdta, "imod", global);
-    chunk(pdta, "igen", words({6,vibrato, 8,9700, 9,resonance, 54,1, 53,0, 0,0}));
+    chunk(pdta, "igen", words({6,vibrato, 8,9700, 9,resonance, 10,filterLfo, 54,1, 53,0, 0,0}));
     chunk(pdta, "shdr", headers);
 
     Bytes body{'s','f','b','k'}, result;
@@ -197,6 +197,15 @@ TEST_CASE("Instrument velocity filters inherit, override and clamp independently
     CHECK(play(gated, {soft}) == play(plain, {soft}));
     CHECK(play(gated, {edge}) == play(resonant, {edge}));
     CHECK(play(gated, {soft}) != play(resonant, {soft}));
+
+    SECTION("A moving cutoff retains the per-voice velocity offset")
+    {
+        Music::Synth moving(soundFont(0, 0, {}, {}, 1200), 22050);
+        Music::Synth layered(soundFont(0, 0, cutoff, {}, 1200), 22050);
+        CHECK(play(layered, {soft}) != quiet);
+        CHECK(play(layered, {soft}) != play(moving, {soft}));
+        CHECK(play(layered, {loud}) == play(moving, {loud}));
+    }
 }
 
 TEST_CASE("SoundFont sends combine zone and channel amounts without leaking between parts", "[music]")
