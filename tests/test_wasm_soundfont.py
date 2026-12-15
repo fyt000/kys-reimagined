@@ -60,8 +60,8 @@ class WasmSoundFontTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 verify(music, music)
 
-    def test_title_chunks_exclude_unrelated_samples(self):
-        _, ranges = pack([b'a', b'b', b'c'], {'16': [0, 1], '3': [1, 2]}, 65536)
+    def test_title_uses_one_chunk_even_over_target_and_excludes_unrelated_samples(self):
+        _, ranges = pack([b'a', b'b', b'c'], {'16': [0, 1], '3': [1, 2]}, 1)
         self.assertEqual(ranges[0][0], ranges[1][0])
         self.assertNotEqual(ranges[1][0], ranges[2][0])
 

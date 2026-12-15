@@ -13,12 +13,17 @@ from wasm.prepare_soundfont import convert_sf2, encode_samples, write_atomic
 
 
 def cluster(streams, tracks, target):
-    """Keep title data isolated. Greedily minimize bytes fetched by unrelated songs."""
+    """Fetch the title once. Minimize extra bytes when switching to later songs."""
     users = defaultdict(set)
     for song, ids in tracks.items():
         for i in ids:
             users[i].add(song)
-    remaining = set(users)
+    # The menu always requests song 16 first. Its samples are reused from the
+    # loader cache by later songs, so splitting them only adds startup requests.
+    title = set(tracks.get('16', ()))
+    if title:
+        yield sorted(title)
+    remaining = set(users) - title
     while remaining:
         first = min(remaining, key=lambda i: (-len(users[i]), i))
         group = [first]
@@ -26,8 +31,7 @@ def cluster(streams, tracks, target):
         songs = users[first].copy()
         size = len(streams[first])
         while size < target:
-            candidates = [i for i in remaining if len(streams[i]) + size <= target
-                          and ('16' in users[i]) == ('16' in songs)]
+            candidates = [i for i in remaining if len(streams[i]) + size <= target]
             if not candidates:
                 break
 
@@ -107,7 +111,7 @@ def generate(music, output, *, benchmark=False):
         def size(song, cached=()):
             return len(templates[song]) + sum(len(chunks[k]) for k in needs[song] if k not in cached)
         print(f'{kib} KiB: {len(chunks)} chunks, total {sum(map(len, chunks.values())) + sum(map(len, templates.values())):,}, '
-              f'title {size("16"):,}, median {statistics.median(size(s) for s in tracks):,}, '
+              f'title {size("16"):,} ({len(needs["16"])} sample requests), median {statistics.median(size(s) for s in tracks):,}, '
               f'after title {statistics.median(size(s, needs["16"]) for s in tracks):,}, '
               f'median requests {statistics.median(map(len, needs.values()))}')
         if benchmark:
