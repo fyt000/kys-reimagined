@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from ..archive import CENTER_OFFSET_Y
+from ..meadow import grass_id
 from ..model import LOGICAL_TILE_W, Animation, GroundTiles, PackSpec, Sprite, SpriteMap
 from ..props import chroma_key_magenta, crop_scale_shadow, sheet_cell, visible_crop
 from ..sampling import diamond_coordinates, load_pixels, make_seamless_wrap, sample_bilinear_wrap, smoothstep
@@ -29,8 +30,8 @@ def read_layout(layout_path: Path) -> np.ndarray:
     rows = layout_path.read_text(encoding="utf-8").strip().removeprefix('R"(').removesuffix(')"').splitlines()
     if len(rows) != GRID or any(len(row) != GRID or set(row) - set("GDWFBR") for row in rows):
         raise ValueError(f"[kit-riverside] Invalid {GRID}x{GRID} material grid in {layout_path}")
-    if len(set(rows[:5])) != 1 or len(set(rows[-5:])) != 1:
-        raise ValueError(f"[kit-riverside] The outer five rows at each river end must match in {layout_path}")
+    if len(set(rows[:9])) != 1 or len(set(rows[-9:])) != 1:
+        raise ValueError(f"[kit-riverside] The outer nine rows at each river end must match in {layout_path}")
     return np.pad(np.array([list(row.replace("R", "B")) for row in rows]), 1, mode="edge")
 
 
@@ -216,7 +217,9 @@ def build_from_packs(
         return {(tx, ty): loaded[base + tx + ty * 4] for ty in range(4) for tx in range(4)}
 
     river = read_periodic("kit-riverside.zip", 0)
-    grass = read_periodic("kit-shared-nature.zip", 0)
+    meadow = {(x, y): grass_id(x, y) for y in range(8) for x in range(8)}
+    loaded = read_zip_sprites("kit-shared-nature.zip", list(meadow.values()))
+    grass = {phase: loaded[sid] for phase, sid in meadow.items()}
     dirt = read_periodic("kit-shared-nature.zip", 16)
     wood = read_periodic("kit-mountain-sect.zip", 288)
     snow = read_periodic("kit-snow-mountain.zip", 0)
@@ -299,11 +302,16 @@ def _build_blends(
     shoal: np.ndarray,
     ice: np.ndarray,
 ) -> dict[int, Sprite]:
-    # Reuse the 16 material phases at every bank and bridge joint.
-    palette = {
-        phase: {kind: np.asarray(tiles[phase][0], dtype=np.float32)[..., :3] for kind, tiles in materials.items()}
-        for phase in materials["W"]
+    # The meadow wraps after eight tiles, the winter bank and other materials after four.
+    pixels = {
+        kind: {phase: np.asarray(sprite[0], dtype=np.float32)[..., :3] for phase, sprite in tiles.items()}
+        for kind, tiles in materials.items()
     }
+    palette = {
+        (x, y): {kind: tiles[x, y] if kind == "G" else tiles[x % 4, y % 4] for kind, tiles in pixels.items()}
+        for x, y in pixels["G"]
+    }
+    period = 4 if blend_base == SNOW_BLEND_BASE else 8
     tau = 2.0 * np.pi
     sprites: dict[int, Sprite] = {}
     for y in range(GRID):
@@ -311,9 +319,9 @@ def _build_blends(
             neighbors = layout[y : y + 3, x : x + 3]
             if neighbors[1, 1] not in ("W", "F") and np.all(neighbors == neighbors[1, 1]):
                 continue
-            phase = (x % 4, y % 4)
-            u = tau * (phase[0] + fx) / 4
-            v = tau * (phase[1] + fy) / 4
+            phase = (x % period, y % period)
+            u = tau * (x % 4 + fx) / 4
+            v = tau * (y % 4 + fy) / 4
             if neighbors[1, 1] == "B":
                 rgb = _bridge_wear(neighbors, palette[phase], fx, fy, u, v)
                 if rgb is None:
@@ -374,8 +382,9 @@ def _shore(
 ) -> np.ndarray:
     nearby_materials = np.unique(neighbors)
     # World-space warping and interpolation give both sides of every shore seam the same weights.
-    # The outer four rows repeat in Paper. Fade the large-scale variation out before that join.
-    interior = smoothstep((np.minimum(y, GRID - 1 - y) - 3.6) / 4)
+    # Paper repeats whole material periods beyond the bank. Fade the warp out before that join.
+    edge = 3.6 if frozen else 7.6
+    interior = smoothstep((np.minimum(y, GRID - 1 - y) - edge) / 4)
     ripple = np.sin(5.3 * x + 3.2 * y) + 0.55 * np.sin(13.4 * y - 9.1 * x)
     sx = fx + 0.12 * np.sin(v + 0.3) + 0.06 * np.sin(2.0 * u + 3.0 * v)
     sy = fy + 0.12 * np.sin(u - 0.5) + 0.05 * np.cos(3.0 * u - 2.0 * v)

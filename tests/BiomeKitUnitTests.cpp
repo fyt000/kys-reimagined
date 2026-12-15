@@ -286,8 +286,8 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     CHECK(plan->at(28, 32).ground == blendedGround(28, 32));
     CHECK(plan->at(30, 33).ground == blendedGround(30, 33));
     CHECK(plan->at(30, 34).ground == blendedGround(30, 34));
-    CHECK(plan->extendedGround(26, -1) == blendedGround(26, 3));
-    CHECK(plan->extendedGround(26, 64) == blendedGround(26, 60));
+    CHECK(plan->extendedGround(26, -1) == blendedGround(26, 7));
+    CHECK(plan->extendedGround(26, 64) == blendedGround(26, 56));
     CHECK(plan->at(31, 29).ground.pack == BiomeKitPack::Riverside);
     CHECK(terrain.isWater(31, 29));
     CHECK_FALSE(terrain.canWalk(31, 29));
@@ -530,6 +530,7 @@ TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autoti
     CHECK(grassEdge.groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kDirtOnGrassStraightAltBase + 1 });
     // Matching dirt cell (21,20) sees grass on its straight W edge (q=(1,0,0,1), code=28; shared parity (21+20)&1 == 1 -> alt W).
     CHECK(plan->at(21, 20).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGrassOnEarthStraightAltBase + 3 });
+    CHECK(plan->at(21, 20).ground == meadowGround(21, 20));
     // Isolated 1-tile dirt cell (25,25) gets full-surround grass encroachment (q=(2,2,2,2), code=80).
     CHECK(plan->at(25, 25).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGrassOnEarthBlobBase + (80 - 1) });
 
@@ -814,7 +815,7 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         auto shaolin = makeEmptyBattlefield(8);
         // Inside Shaolin courtyard rectangle x=[14..43], y=[15..44] (excluding outer gate lawn x>37 && y>36) -> TempleStone.
         setEarth(shaolin, 25, 25, 10);
-        // Outside courtyard rectangle (y=46..48) -> grass/loam transitions still resolve cleanly.
+        // Outside the courtyard, only the edge of the loam patch needs a meadow underlay.
         setEarth(shaolin, 20, 46, 76);
         setEarth(shaolin, 19, 47, 50);
         setEarth(shaolin, 20, 47, 50);
@@ -822,6 +823,7 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         setEarth(shaolin, 19, 48, 50);
         setEarth(shaolin, 20, 48, 50);
         setEarth(shaolin, 21, 48, 50);
+        for (int x = 19; x <= 21; ++x) setEarth(shaolin, x, 49, 50);
         setBldg(shaolin, 37, 40, 2187);
         setBldg(shaolin, 37, 41, 2186);
         setBldg(shaolin, 37, 42, 2185);
@@ -830,10 +832,11 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         const auto plan = resolveBattlefieldBiomeKit(shaolin);
         REQUIRE(plan.has_value());
         CHECK(plan->at(25, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase + (25 % 4) + (25 % 4) * 4 });
-        CHECK(plan->at(20, 47).ground.pack == BiomeKitPack::MountainSect);
+        CHECK(plan->at(20, 48).ground == BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase});
         // Straight S loam border on grass (20,46): q=(0,0,1,1), code=36, shared parity (20+46+1)&1 == 1 -> alt S.
         CHECK(plan->at(20, 46).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kLoamOnGrassStraightAltBase + 2 });
         CHECK(plan->at(20, 47).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGrassOnLoamStraightAltBase + 0 });
+        CHECK(plan->at(20, 47).ground == meadowGround(20, 47));
         CHECK(plan->at(37, 41).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + 5 });
         CHECK(plan->at(37, 41).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque });
         CHECK_FALSE(plan->at(37, 40).foregroundSecondary.valid());
@@ -935,7 +938,7 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         const auto plan53 = resolveSubMapBiomeKit(53, earth, bldg, deco);
         REQUIRE(plan53.has_value());
         CHECK(plan53->at(1, 2).ground == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + 9 });
-        CHECK(plan53->extendedGround(-1, 2) == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + 11 });
+        CHECK(plan53->extendedGround(-1, 2) == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGrassQuadrants + 11 });
         CHECK(plan53->at(20, 20).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + (20 % 4) + (20 % 4) * 4 });
         CHECK(plan53->at(20, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundWoodPlankBase + (20 % 4) + (25 % 4) * 4 });
         CHECK(plan53->at(20, 15).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 2 });
@@ -1074,6 +1077,7 @@ TEST_CASE("BiomeKitScenePlan::collectReferencedSprites covers all extendedGround
     plan.cells.resize(BiomeKitScenePlan::kCellCount);
     // Standard 4x4 periodic ground, Riverside summer/winter north/south/interior blended cells, and 8-phase Chess Hubs riverbank.
     plan.at(0, 0).ground = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kGroundCourtyardBase + 5 };
+    plan.at(63, 63).ground = meadowGround(63, 63);
     plan.at(26, 0).ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 26 };
     plan.at(28, 63).ground = { BiomeKitPack::Riverside, RiversideKitSprite::kSnowBlendBase + 63 * 64 + 28 };
     plan.at(20, 23).ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 23 * 64 + 20 };
@@ -1096,9 +1100,14 @@ TEST_CASE("BiomeKitScenePlan::collectReferencedSprites covers all extendedGround
         }
     }
     CHECK(collected.at(BiomeKitPack::PalaceEstate).size() == 16);
+    CHECK(collected.at(BiomeKitPack::SharedNature).size() == 64);
+    CHECK(meadowGround(0, 0) != meadowGround(4, 0));
+    CHECK(meadowGround(0, 0) != meadowGround(0, 4));
+    CHECK(plan.extendedGround(64, 64) == meadowGround(0, 0));
+    CHECK(plan.extendedGround(71, 71) == meadowGround(-1, -1));
     CHECK(collected.at(BiomeKitPack::ChessHubs).size() == static_cast<std::size_t>(ChessHubKitSprite::kRiverbankBlendCols));
-    // North summer edge (26, 0..3) = 4, south winter edge (28, 60..63) = 4, interior (20, 23) = 1 -> 9 total.
-    CHECK(collected.at(BiomeKitPack::Riverside).size() == 9);
+    // Eight summer phases, four winter phases and one interior cell.
+    CHECK(collected.at(BiomeKitPack::Riverside).size() == 13);
     // Interior blended cell (20, 23) must not synthesize nonexistent outer-row sprites in sparse Riverside packs.
     CHECK_FALSE(contains({ BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 20 }));
     CHECK_FALSE(contains({ BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + 63 * 64 + 20 }));

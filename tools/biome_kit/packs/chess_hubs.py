@@ -129,7 +129,7 @@ def _riverbank(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
             phase = (tx, ty)
             rgb_w = np.asarray(river[phase][0], dtype=np.float32)[..., :3]
             rgb_d = np.asarray(dirt[phase][0], dtype=np.float32)[..., :3]
-            rgb_g = np.asarray(grass[phase][0], dtype=np.float32)[..., :3]
+            rgb_g = np.asarray(grass[col, tile_y % 8][0], dtype=np.float32)[..., :3]
 
             # Continuous C-infinity meandering waterline across the 8-tile repeating span.
             shore = (

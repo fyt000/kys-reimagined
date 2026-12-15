@@ -20,6 +20,7 @@ if __name__ == "__main__" and not __package__:
 
 from tools.biome_kit import archive, cli
 from tools.biome_kit.manifest import load_packs
+from tools.biome_kit.meadow import grass_id
 from tools.biome_kit.model import PackSpec
 from tools.biome_kit.packs import chess_hubs, mountain_cave, mountain_sect, riverside, shared_nature
 from tools.biome_kit.props import (
@@ -32,12 +33,27 @@ from tools.biome_kit.props import (
     visible_crop,
 )
 from tools.biome_kit.sampling import diamond_coordinates, sample_bilinear_clamp, sample_bilinear_wrap
+from tools.biome_kit.terrain import grass_tiles
 from tools.biome_kit.walls.geometry import arm_boxes, crop_wall
 from tools.biome_kit.walls.railings import build_balustrade_tile, build_wood_fence_tile
 from tools.biome_kit.walls.roofs import build_masonry_wall
 
 
 class SpriteTests(unittest.TestCase):
+    def test_meadow_diamonds_match_across_quadrants_and_wrapped_edges(self) -> None:
+        tiles = grass_tiles(72, 36)
+        self.assertEqual({grass_id(*phase) for phase in tiles}, {*range(16), *range(272, 320)})
+        self.assertEqual(len({sprite.tobytes() for sprite, _ in tiles.values()}), 64)
+        for (x, y), (image, anchor) in tiles.items():
+            self.assertEqual(anchor, (72, 36))
+            for dx, dy, start, other in ((1, 0, 72, 0), (0, 1, 0, 72)):
+                neighbor = tiles[(x + dx) % 8, (y + dy) % 8][0]
+                a = np.asarray(image)[36:, start : start + 72]
+                b = np.asarray(neighbor)[:36, other : other + 72]
+                overlap = (a[..., 3] > 0) & (b[..., 3] > 0)
+                self.assertTrue(overlap.any())
+                np.testing.assert_array_equal(a[overlap], b[overlap])
+
     def test_bilinear_sampling_wraps_ground_and_clamps_elevations(self) -> None:
         pixels = np.array([[[0], [20]], [[80], [100]]], dtype=np.uint8)
         u = np.array([-0.25, 0.25, 0.50, 0.75, 1.25])
@@ -376,7 +392,7 @@ class PackTests(unittest.TestCase):
         inlay = self.root / "inlay.png"
         Image.new("RGBA", (32, 32)).save(inlay)
         sources = dict.fromkeys(
-            ("water", "bank_earth", "bank_grass", "peach_paving", "star_paving"), self.ground
+            ("water", "bank_earth", "peach_paving", "star_paving"), self.ground
         )
         sources.update(
             dict.fromkeys(
@@ -418,9 +434,10 @@ class PackTests(unittest.TestCase):
             ("ground_decals_2x2", "trees_2x2", "bamboo_grove_2x2", "props_nature_2x2", "props_ext_3x3"),
             self.sheet,
         )
-        sources.update(ground_dirt=self.sheet, ground_grass=self.ground)
+        sources.update(ground_dirt=self.sheet)
         pack = shared_nature.build(PackSpec("kit-shared-nature", sources, self.output, 2, 80))
-        self.assertEqual(len(pack), 194)
+        self.assertEqual(len(pack), 243)
+        self.assertNotEqual(pack[251][0], pack[253][0])
         sprites = {sid: sprite for sid, sprite in pack.items() if 80 <= sid < 248}
         self.assertEqual(len(sprites), 140)
         self.assertEqual({i for i in sprites if i < 164}, {i - 84 for i in sprites if i >= 164})
@@ -461,7 +478,6 @@ class PackTests(unittest.TestCase):
             "shore_props": self.sheet,
             "water_plants": self.sheet,
             "bank_earth": self.ground,
-            "bank_grass": self.ground,
             "bank_snow": self.ground,
         }
         sprites = riverside.build(PackSpec("kit-riverside", sources, self.output, 2, 80, layout))

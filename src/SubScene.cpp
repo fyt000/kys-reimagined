@@ -265,8 +265,7 @@ void SubScene::drawBackground()
                     if (bh > 2)
                     {
                         // Fill the grass skirt and extrude a dark 3D vertical platform riser beneath elevated cabin decks.
-                        const int periodic = (ix % 4) + (iy % 4) * 4;
-                        drawGroundSprite(resolveKitTexture({ KysChess::BiomeKitPack::SharedNature, KysChess::NatureKitSprite::kGroundGrassBase + periodic }), p.x, p.y);
+                        drawGroundSprite(resolveKitTexture(KysChess::meadowGround(ix, iy)), p.x, p.y);
                         drawGroundSprite(gTex, p.x, p.y - 2, { 56, 48, 42, 255 });
                         drawGroundSprite(gTex, p.x, p.y - (bh / 2) - 1, { 76, 66, 58, 255 });
                     }

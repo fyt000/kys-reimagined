@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
+from .meadow import meadow_grass
 from .model import Anchor, GroundTiles, PackSpec, Sprite
 from .sampling import diamond_coordinates, load_pixels, make_seamless_wrap, sample_bilinear_wrap
 
@@ -19,21 +20,19 @@ def grade_ground_rgb(arr: np.ndarray, brightness: float = 1.0, contrast: float =
     return np.clip(out, 0.0, 255.0)
 
 
-def meadow_grass(path: Path) -> np.ndarray:
-    # Prefilter blade noise before projecting the full sheet onto four diamonds.
-    # Emphasize patches of growth and vary their hue with the local light.
-    with Image.open(path) as source:
-        grass = source.convert("RGB").resize((384, 384), Image.Resampling.LANCZOS)
-    blades = np.asarray(grass, dtype=np.float32)
-    clumps = np.asarray(grass.filter(ImageFilter.GaussianBlur(3)), dtype=np.float32)
-    broad = np.asarray(grass.filter(ImageFilter.GaussianBlur(19)), dtype=np.float32)
-    light = (clumps - broad).mean(axis=2, keepdims=True)
-    color = 0.55 * blades + 0.45 * clumps + light * np.array([1.9, 1.7, 0.5], dtype=np.float32)
-    return np.clip(color + [-12, 3, 4], 0, 255).astype(np.float32)
-
-
-def grass_tiles(spec: PackSpec, source: str) -> GroundTiles:
-    return material_tiles(make_seamless_wrap(meadow_grass(spec.source(source))), *spec.tile_size)
+def grass_tiles(tile_w: int, tile_h: int, period: int = 8) -> GroundTiles:
+    grass = meadow_grass(tile_w, tile_h, period)
+    h, w = grass.shape[:2]
+    _, _, inside = diamond_coordinates(tile_w, tile_h)
+    y, x = np.indices(inside.shape)
+    tiles = {}
+    for ty in range(period):
+        for tx in range(period):
+            px = (tx - ty - 1) * tile_w + x
+            py = (tx + ty) * tile_h + y
+            rgb = grass[py % h, (px + (py // h) * (w // 2)) % w]
+            tiles[tx, ty] = ground_sprite(rgb, inside, (tile_w, tile_h))
+    return tiles
 
 
 def make_seamless_ground_tiles(
@@ -76,7 +75,7 @@ def ground_sprite(rgb: np.ndarray, inside: np.ndarray, anchor: Anchor) -> Sprite
 
 
 def periodic_sprites(first: int, tiles: GroundTiles) -> dict[int, Sprite]:
-    """Runtime periodic materials always occupy a row-major 4x4 block."""
+    """Pack a row-major 4x4 material block."""
     return {first + x + 4 * y: item for (x, y), item in tiles.items()}
 
 
@@ -101,7 +100,7 @@ def bank_materials(spec: PackSpec) -> tuple[GroundTiles, GroundTiles, GroundTile
     dirt = make_seamless_ground_tiles(
         spec.source("bank_earth"), *spec.tile_size, brightness=0.96, contrast=1.06
     )
-    grass = grass_tiles(spec, "bank_grass")
+    grass = grass_tiles(*spec.tile_size)
     return river, dirt, grass
 
 

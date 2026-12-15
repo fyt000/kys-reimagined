@@ -5,15 +5,16 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
+from ..meadow import daisies, grass_id
 from ..model import PackSpec, Sprite, SpriteMap
 from ..props import basin_frames, chroma_key_magenta, crop_scale_shadow, flip_prop, sheet_cell, visible_crop
 from ..sampling import load_pixels
-from ..terrain import grass_tiles, ground_sprites, periodic_sprites
+from ..terrain import grass_tiles, ground_sprites
 from ..transitions import soil_sprites
 
 
 def build(spec: PackSpec) -> SpriteMap:
-    sprites = periodic_sprites(0, grass_tiles(spec, "ground_grass"))
+    sprites = {grass_id(*phase): sprite for phase, sprite in grass_tiles(*spec.tile_size).items()}
     sprites.update(ground_sprites(16, spec, "ground_dirt", brightness=0.96, contrast=1.06))
     sprites.update(soil_sprites(80, spec, "ground_dirt", brightness=0.96))
     _decals(spec, sprites)
@@ -24,11 +25,10 @@ def build(spec: PackSpec) -> SpriteMap:
 
 def _decals(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
     scale = spec.scale
-    # 248..251: Subtle flat non-blocking ground accent decals (stepping stones, fallen leaves, pebbles, low clover tuft)
+    # 248..253: Flat non-blocking ground accents.
     raw_dec = load_pixels(spec.source("ground_decals_2x2"))
     dec_std = chroma_key_magenta(raw_dec, lo=16.0, hi=85.0, foliage_mode="none")
     dec_aut = chroma_key_magenta(raw_dec, lo=14.0, hi=75.0, foliage_mode="autumn")
-    dec_grn = chroma_key_magenta(raw_dec, lo=12.0, hi=68.0, foliage_mode="green")
 
     def make_flat_decal(
         cell_rgba: np.ndarray,
@@ -54,10 +54,9 @@ def _decals(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
     sprites[250] = make_flat_decal(
         sheet_cell(dec_std, 2), 48, 0.82, (0.94, 0.91, 0.86)
     )  # courtyard gravel & pebbles
-    sprites[251] = make_flat_decal(
-        sheet_cell(dec_grn, 3), 46, 0.80, (0.90, 0.92, 0.84)
-    )  # low natural clover & grass tuft
+    sprites[251] = daisies(scale)
     sprites[252] = flip_prop(sprites[248])  # flipped stepping flagstones
+    sprites[253] = daisies(scale, small=True)
 
 
 def _trees(spec: PackSpec, sprites: dict[int, Sprite]) -> None:

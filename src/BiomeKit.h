@@ -140,7 +140,8 @@ inline constexpr int kPaperPillarFinial = 246;
 
 namespace NatureKitSprite
 {
-inline constexpr int kGroundGrassBase = 0;               // 0..15 (4x4 periodic)
+inline constexpr int kGroundGrassBase = 0;               // 0..15 (first 4x4 quadrant)
+inline constexpr int kGrassQuadrants = 272;              // 272..319 (other three quadrants)
 inline constexpr int kGroundDirtBase = 16;               // 16..31 (4x4 periodic packed earth)
 
 inline constexpr int kTreePine = 64;
@@ -163,8 +164,9 @@ inline constexpr int kGrassOnEarthStraightAltBase = 244; // 244..247 (parity-1 N
 inline constexpr int kDecalSteppingStones = 248;
 inline constexpr int kDecalFallenLeaves = 249;
 inline constexpr int kDecalPebbles = 250;
-inline constexpr int kDecalCloverTuft = 251;
+inline constexpr int kDecalDaisies = 251;
 inline constexpr int kDecalSteppingStonesFlip = 252;
+inline constexpr int kDecalSmallDaisies = 253;
 
 // High-contrast 2x2 bamboo grove variants (interlocking clumps + flipped silhouettes).
 inline constexpr int kTreeBambooArch = 256;
@@ -330,6 +332,7 @@ inline bool isLuminousKitProp(BiomeKitSpriteRef ref)
         || ref.spriteId == kArmillary || ref.spriteId == kStarPillar || ref.spriteId == kBeacon);
 }
 
+BiomeKitSpriteRef meadowGround(int x, int y);
 BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int ty);
 
 struct BiomeKitCellLayers

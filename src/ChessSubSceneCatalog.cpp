@@ -72,8 +72,7 @@ void fillRectGround(
     {
         for (int x = std::max(0, x0); x <= std::min(kGrid - 1, x1); ++x)
         {
-            const int periodic = (x & 3) + (y & 3) * 4;
-            plan.at(x, y).ground = { pack, baseSprite + periodic };
+            plan.at(x, y).ground = remapPeriodicBiomeKitGround({pack, baseSprite}, x, y);
         }
     }
 }
@@ -366,6 +365,7 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
                 {
                     plan.at(x, y).groundOverlay = soilBlob(
                         NatureKitSprite::kGrassOnEarthBlobBase, NatureKitSprite::kGrassOnEarthStraightAltBase, x, y, 1);
+                    if (plan.at(x, y).groundOverlay.valid()) plan.at(x, y).ground = meadowGround(x, y);
                 }
                 else
                 {

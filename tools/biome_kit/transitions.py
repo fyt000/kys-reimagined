@@ -6,8 +6,8 @@ import numpy as np
 from PIL import Image
 
 from .model import PackSpec, Sprite
-from .sampling import diamond_coordinates, load_pixels, make_seamless_wrap, sample_bilinear_wrap
-from .terrain import grade_ground_rgb, meadow_grass
+from .sampling import diamond_coordinates, load_pixels, make_seamless_wrap, sample_bilinear_wrap, smoothstep
+from .terrain import grade_ground_rgb, grass_tiles
 
 
 def _corner(a: int, b: int, diagonal: int) -> int:
@@ -43,13 +43,14 @@ def _tile_texture(full: np.ndarray) -> np.ndarray:
 
 
 def soil_sprites(first: int, spec: PackSpec, earth: str, *, brightness: float) -> dict[int, Sprite]:
-    """Build both overlay directions. Each reserves 80 corner codes and four straight alternates."""
+    """Build the grass-side and soil-side masks. Both paint earth over the continuous meadow."""
     tile_w, tile_h = spec.tile_size
     w_img, h_img = tile_w * 2, tile_h * 2
     fx, fy, inside = diamond_coordinates(tile_w, tile_h)
     soil = grade_ground_rgb(load_pixels(spec.source(earth)).astype(np.float32), brightness, 1.06)
     earth_rgb = sample_bilinear_wrap(_tile_texture(soil), fx, fy)
-    grass_rgb = sample_bilinear_wrap(_tile_texture(meadow_grass(spec.source("ground_grass"))), fx, fy)
+    edge, _ = grass_tiles(tile_w, tile_h, period=1)[0, 0]
+    grass_rgb = np.asarray(edge, dtype=np.float32)[..., :3]
 
     # High-pass local micro-detail height maps so organic blade edges never bias visible transition pixels brighter than base tiles.
     def local_highpass(field_2d: np.ndarray, radius: int = 4) -> np.ndarray:
@@ -89,18 +90,18 @@ def soil_sprites(first: int, spec: PackSpec, earth: str, *, brightness: float) -
     straight_codes = {4: 0, 12: 1, 36: 2, 28: 3}
 
     def render_state(
-        q: tuple[int, int, int, int], straight_dir: int | None, phase_sign: float, *, overlay_is_earth: bool
+        q: tuple[int, int, int, int], straight_dir: int | None, phase_sign: float, *, grass_side: bool
     ) -> Sprite:
         # Apply center bubble ONLY on isolated 1-tile blobs / narrow tips (sum(q) >= 6) so normal curves sweep smoothly without scalloping.
         q_sum = sum(q)
         bubble_w = 0.30 if q_sum >= 7 else (0.16 if q_sum == 6 else 0.0)
-        c_nw, c_ne, c_se, c_sw = ((v + 1 if overlay_is_earth else 3 - v) * 0.25 for v in q)
+        c_nw, c_ne, c_se, c_sw = ((v + 1 if grass_side else 3 - v) * 0.25 for v in q)
         b_field = (
             (1.0 - fx) * (1.0 - fy) * c_nw
             + fx * (1.0 - fy) * c_ne
             + fx * fy * c_se
             + (1.0 - fx) * fy * c_sw
-            + (-bubble_w if overlay_is_earth else bubble_w) * bubble
+            + (-bubble_w if grass_side else bubble_w) * bubble
         )
 
         if straight_dir is not None:
@@ -119,27 +120,20 @@ def soil_sprites(first: int, spec: PackSpec, earth: str, *, brightness: float) -
                 b_field = b_field + amp * np.sin(np.pi * v_c) * (4.0 * u_c * (1.0 - u_c) * (1.0 - u_c))
 
         # Crisp blade-driven transition using identical symmetric blend on both sides so shared edges match cleanly.
-        field = b_field + n_per + 0.065 * (h_earth - h_grass)
-        width = 0.105
-        t_earth = np.clip((field - (0.50 - width)) / (2.0 * width), 0.0, 1.0)
-        a_earth = t_earth * t_earth * (3.0 - 2.0 * t_earth)
-        if overlay_is_earth:
-            a = a_earth
-            col = earth_rgb
-        else:
-            a = 1.0 - a_earth
-            col = grass_rgb
-
+        # Keep the warp off edges next to unblended ground (corner weights 0.25 and 0.75).
+        warp = smoothstep((0.25 - np.abs(b_field - 0.50)) / 0.14)
+        field = b_field + warp * (n_per + 0.024 * h_earth - 0.08 * h_grass)
+        a_earth = smoothstep((field - 0.415) / 0.17)
         rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
-        rgba[:, :, :3] = np.clip(np.round(col), 0, 255).astype(np.uint8)
-        rgba[:, :, 3] = np.where(inside, np.clip(np.round(a * 255.0), 0, 255), 0).astype(np.uint8)
+        rgba[:, :, :3] = np.clip(np.round(earth_rgb), 0, 255).astype(np.uint8)
+        rgba[:, :, 3] = np.where(inside, np.round(a_earth * 255.0), 0).astype(np.uint8)
         return Image.fromarray(rgba), (tile_w, tile_h)
 
     sprites: dict[int, Sprite] = {}
     for code, q in _reachable_corner_codes():
         direction = straight_codes.get(code)
-        for base, overlay in ((first, True), (first + 84, False)):
-            sprites[base + code - 1] = render_state(q, direction, +1.0, overlay_is_earth=overlay)
+        for base, grass_side in ((first, True), (first + 84, False)):
+            sprites[base + code - 1] = render_state(q, direction, +1.0, grass_side=grass_side)
             if direction is not None:
-                sprites[base + 80 + direction] = render_state(q, direction, -1.0, overlay_is_earth=overlay)
+                sprites[base + 80 + direction] = render_state(q, direction, -1.0, grass_side=grass_side)
     return sprites

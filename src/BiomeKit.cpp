@@ -315,8 +315,9 @@ BiomeKitSpriteRef naturalGroundDecal(int x, int y, int mapId, GroundKind ground)
     const bool grass = ground == GroundKind::Grass;
     const int roll = (x * 97 + y * 131 + mapId * 17) % 23;
     if (roll == 11) return {BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves};
-    if (roll == 5 || (grass && roll == 0))
-        return {BiomeKitPack::SharedNature, grass ? NatureKitSprite::kDecalCloverTuft : NatureKitSprite::kDecalPebbles};
+    if (grass && roll == 0) return {BiomeKitPack::SharedNature, NatureKitSprite::kDecalSmallDaisies};
+    if (roll == 5)
+        return {BiomeKitPack::SharedNature, grass ? NatureKitSprite::kDecalDaisies : NatureKitSprite::kDecalPebbles};
     return {};
 }
 
@@ -439,6 +440,22 @@ bool validateBiomeKitSchemaContent(std::string_view content)
     return content == kBiomeKitExpectedSchemaTag;
 }
 
+BiomeKitSpriteRef meadowGround(int x, int y)
+{
+    // Keep the first 4x4 block in place and address all four quadrants as one meadow.
+    const int quadrant = (x & 7) / 4 + (y & 7) / 4 * 2;
+    const int base = quadrant == 0 ? NatureKitSprite::kGroundGrassBase
+                                   : NatureKitSprite::kGrassQuadrants + (quadrant - 1) * 16;
+    return {BiomeKitPack::SharedNature, base + (x & 3) + (y & 3) * 4};
+}
+
+static bool isMeadowGround(int id)
+{
+    using namespace NatureKitSprite;
+    return (id >= kGroundGrassBase && id < kGroundGrassBase + 16)
+        || (id >= kGrassQuadrants && id < kGrassQuadrants + 48);
+}
+
 BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int ty)
 {
     const int periodic = ((tx % 4) + 4) % 4 + (((ty % 4) + 4) % 4) * 4;
@@ -452,7 +469,7 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
     switch (ref.pack)
     {
     case BiomeKitPack::SharedNature:
-        if (auto r = remapRange(NatureKitSprite::kGroundGrassBase)) return *r;
+        if (isMeadowGround(ref.spriteId)) return meadowGround(tx, ty);
         if (auto r = remapRange(NatureKitSprite::kGroundDirtBase)) return *r;
         break;
     case BiomeKitPack::PalaceEstate:
@@ -485,9 +502,10 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
         {
             if (ref.spriteId >= blendBase && ref.spriteId < blendBase + kCells && (ty < 0 || ty >= kGrid))
             {
-                // The outer four rows repeat the same bank profile for Paper ground extension.
+                // Include the full meadow period at both ends of the bank.
                 const int x = (ref.spriteId - blendBase) % kGrid;
-                const int edgeY = (ty < 0 ? 0 : kGrid - 4) + periodic / 4;
+                const int period = blendBase == RiversideKitSprite::kGroundBlendBase ? 8 : 4;
+                const int edgeY = (ty < 0 ? 0 : kGrid - period) + (ty & (period - 1));
                 return { ref.pack, blendBase + idx(x, edgeY) };
             }
         }
@@ -545,7 +563,12 @@ void collectPeriodicGroundRemaps(BiomeKitSpriteRef ref, const auto& record)
     switch (ref.pack)
     {
     case BiomeKitPack::SharedNature:
-        if (recordRange16(NatureKitSprite::kGroundGrassBase)) return;
+        if (isMeadowGround(ref.spriteId))
+        {
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 8; ++x) record(meadowGround(x, y));
+            return;
+        }
         if (recordRange16(NatureKitSprite::kGroundDirtBase)) return;
         break;
     case BiomeKitPack::PalaceEstate:
@@ -585,8 +608,9 @@ void collectPeriodicGroundRemaps(BiomeKitSpriteRef ref, const auto& record)
                 // interior columns in the sparse Riverside archive may have uniform terrain on the outer rows.
                 if (y == 0 || y == kGrid - 1)
                 {
-                    const int firstRow = y == 0 ? 0 : kGrid - 4;
-                    for (int offset = 0; offset < 4; ++offset)
+                    const int period = blendBase == RiversideKitSprite::kGroundBlendBase ? 8 : 4;
+                    const int firstRow = y == 0 ? 0 : kGrid - period;
+                    for (int offset = 0; offset < period; ++offset)
                     {
                         record({ ref.pack, blendBase + idx(x, firstRow + offset) });
                     }
@@ -626,10 +650,9 @@ std::map<BiomeKitPack, std::set<int>> BiomeKitScenePlan::collectReferencedSprite
     };
     for (const auto& cell : cells)
     {
-        if (cell.ground.valid())
+        // One traversal per ground family covers every phase used by Paper's extended terrain.
+        if (cell.ground.valid() && sprites[cell.ground.pack].insert(cell.ground.spriteId).second)
         {
-            record(cell.ground);
-            // Extended Paper ground remaps periodic ground families across all phase offsets.
             collectPeriodicGroundRemaps(cell.ground, record);
         }
         record(cell.groundOverlay);
@@ -1064,7 +1087,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 std::unreachable(); // Resolved by needsRiversideTile above.
             case GroundKind::Grass:
             {
-                plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
+                plan.cells[cell].ground = meadowGround(x, y);
                 BiomeKitSpriteRef ov;
                 if (authoredId == 8)
                 {
@@ -1097,7 +1120,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     NatureKitSprite::kGrassOnEarthBlobBase,
                     NatureKitSprite::kGrassOnEarthStraightAltBase,
                     x, y, 1, isDirtGround);
-                if (!grassOv.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
+                // Both sides of the path draw soil over the same continuous meadow.
+                if (grassOv.valid()) plan.cells[cell].ground = meadowGround(x, y);
+                else if (!plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
                     grassOv = naturalGroundDecal(x, y, battlefield.id, GroundKind::Dirt);
                 }
@@ -1117,6 +1142,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     SectKitSprite::kGrassOnLoamBlobBase,
                     SectKitSprite::kGrassOnLoamStraightAltBase,
                     x, y, 1, isLoamOrPaved);
+                if (plan.cells[cell].groundOverlay.valid()) plan.cells[cell].ground = meadowGround(x, y);
                 break;
             }
             case GroundKind::Bluestone:
@@ -1931,7 +1957,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
             if (ref.pack == BiomeKitPack::SharedNature)
             {
                 return ref.spriteId >= NatureKitSprite::kDirtOnGrassBlobBase
-                    && ref.spriteId <= NatureKitSprite::kDecalSteppingStonesFlip;
+                    && ref.spriteId <= NatureKitSprite::kDecalSmallDaisies;
             }
             if (ref.pack == BiomeKitPack::MountainSect)
             {
@@ -2083,7 +2109,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     {
                         cell.ground = theme == BiomeThemeOverride::SongshanAutumn
                             ? BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase + periodic}
-                            : BiomeKitSpriteRef{BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic};
+                            : meadowGround(x, y);
                         addPack(cell.ground.pack);
                     }
                     switch (theme)
@@ -2092,7 +2118,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     case BiomeThemeOverride::StarTerrace:
                         if (garden && gk == GroundKind::Loam)
                         {
-                            cell.ground = {BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic};
+                            cell.ground = meadowGround(x, y);
                             cell.groundOverlay = {};
                             addPack(cell.ground.pack);
                         }
@@ -2112,7 +2138,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                         if (gk == GroundKind::Loam)
                         {
                             addPack(BiomeKitPack::SharedNature);
-                            cell.ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
+                            cell.ground = meadowGround(x, y);
                             if (isSoilTransitionOverlay(cell.groundOverlay)) cell.groundOverlay = {};
                         }
                         break;
@@ -2290,7 +2316,7 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                 break;
             case GroundKind::Grass:
             {
-                plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
+                plan.cells[cell].ground = meadowGround(x, y);
                 BiomeKitSpriteRef ov = soilBlobSprite(
                     BiomeKitPack::SharedNature,
                     NatureKitSprite::kDirtOnGrassBlobBase,
@@ -2311,7 +2337,8 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                     NatureKitSprite::kGrassOnEarthBlobBase,
                     NatureKitSprite::kGrassOnEarthStraightAltBase,
                     x, y, 1, isDirtGround);
-                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
+                if (ov.valid()) plan.cells[cell].ground = meadowGround(x, y);
+                else if (!plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
                     ov = naturalGroundDecal(x, y, submapId, GroundKind::Dirt);
                 }
