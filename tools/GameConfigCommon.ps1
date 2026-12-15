@@ -1,26 +1,48 @@
-﻿function Resolve-KysPythonCommand
+﻿function Invoke-NativeCommand
 {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$ProjectDir
+        [string]$FilePath,
+
+        [string[]]$ArgumentList = @()
+    )
+
+    & $FilePath @ArgumentList
+    if ($LASTEXITCODE -ne 0)
+    {
+        throw "Command failed with exit code ${LASTEXITCODE}: $FilePath $($ArgumentList -join ' ')"
+    }
+}
+
+function Invoke-ProjectPython
+{
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ProjectDir,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$ArgumentList
     )
 
     $venvPython = Join-Path $ProjectDir '.venv\Scripts\python.exe'
-    if (Test-Path -LiteralPath $venvPython)
+    if (Test-Path $venvPython)
     {
-        return @($venvPython)
+        Invoke-NativeCommand -FilePath $venvPython -ArgumentList $ArgumentList
+        return
     }
 
     $python = Get-Command python -ErrorAction SilentlyContinue
     if ($null -ne $python)
     {
-        return @($python.Source)
+        Invoke-NativeCommand -FilePath $python.Source -ArgumentList $ArgumentList
+        return
     }
 
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($null -ne $py)
     {
-        return @($py.Source, '-3')
+        Invoke-NativeCommand -FilePath $py.Source -ArgumentList (@('-3') + $ArgumentList)
+        return
     }
 
     throw 'Python was not found. Install Python or create .venv before running this script.'
@@ -31,87 +53,17 @@ function Invoke-CompileBattleMaps
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectDir,
-
         [string]$ConfigDir = (Join-Path $ProjectDir 'config'),
-
-        [string]$OutputPath = (Join-Path $ProjectDir 'config\chess_maps.bin'),
-
+        [string]$OutputPath = (Join-Path $ConfigDir 'chess_maps.bin'),
         [switch]$IfStale
     )
-
-    $compiler = Join-Path $ProjectDir 'tools\maps\compile_battle_maps.py'
-    if (-not (Test-Path -LiteralPath $compiler))
-    {
-        throw "Battle map compiler not found at $compiler"
-    }
-
-    $pythonCmd = @(Resolve-KysPythonCommand -ProjectDir $ProjectDir)
-    $arguments = @()
-    if ($pythonCmd.Count -gt 1)
-    {
-        $arguments += $pythonCmd[1..($pythonCmd.Count - 1)]
-    }
-    $arguments += @(
-        $compiler,
+    $arguments = @(
+        (Join-Path $ProjectDir 'tools/maps/compile_battle_maps.py'),
         '--config-dir', $ConfigDir,
         '--output', $OutputPath
     )
-    if ($IfStale)
-    {
-        $arguments += '--if-stale'
-    }
-
-    & $pythonCmd[0] @arguments
-    if ($LASTEXITCODE -ne 0)
-    {
-        throw "Battle map compilation failed with exit code $LASTEXITCODE"
-    }
-}
-
-function Sync-StagedRuntimeConfig
-{
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ProjectDir,
-
-        [Parameter(Mandatory = $true)]
-        [string[]]$ConfigDirs
-    )
-
-    $sourceConfigDir = Join-Path $ProjectDir 'config'
-    $compiledMapsPath = Join-Path $sourceConfigDir 'chess_maps.bin'
-    Invoke-CompileBattleMaps -ProjectDir $ProjectDir -ConfigDir $sourceConfigDir -OutputPath $compiledMapsPath -IfStale
-
-    $excluded = @('chess_battlefields.yaml', 'chess_battle_maps.yaml')
-    $changelog = Join-Path $ProjectDir 'docs\更新日志.md'
-
-    foreach ($configDir in $ConfigDirs)
-    {
-        $parent = Split-Path -Parent $configDir
-        if (-not (Test-Path -LiteralPath $parent))
-        {
-            continue
-        }
-        New-Item -ItemType Directory -Force -Path $configDir | Out-Null
-        foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter 'chess_*.yaml' -File)
-        {
-            if ($yaml.Name -in $excluded) { continue }
-            Copy-Item -LiteralPath $yaml.FullName -Destination (Join-Path $configDir $yaml.Name) -Force
-        }
-        Copy-Item -LiteralPath $compiledMapsPath -Destination (Join-Path $configDir 'chess_maps.bin') -Force
-        foreach ($retired in $excluded)
-        {
-            $retiredPath = Join-Path $configDir $retired
-            if (Test-Path -LiteralPath $retiredPath -PathType Leaf)
-            {
-                Remove-Item -LiteralPath $retiredPath -Force
-            }
-        }
-        if (Test-Path -LiteralPath $changelog)
-        {
-            Copy-Item -LiteralPath $changelog -Destination (Join-Path $configDir 'changelog.md') -Force
-        }
-    }
+    if ($IfStale) { $arguments += '--if-stale' }
+    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList $arguments
 }
 
 function Sync-GameConfig
@@ -119,46 +71,35 @@ function Sync-GameConfig
     param(
         [Parameter(Mandatory = $true)]
         [string]$ProjectDir,
-
         [Parameter(Mandatory = $true)]
-        [string]$GameDir
+        [string]$GameDir,
+        [switch]$Development
     )
 
-    $sourceConfigDir = Join-Path $ProjectDir 'config'
-    $destinationConfigDir = Join-Path $GameDir 'config'
-    Ensure-PathExists -Path $sourceConfigDir -Message "Canonical config directory not found at $sourceConfigDir"
+    $source = Join-Path $ProjectDir 'config'
+    $destination = Join-Path $GameDir 'config'
+    Invoke-CompileBattleMaps -ProjectDir $ProjectDir -IfStale
+    [void][IO.Directory]::CreateDirectory($destination)
 
-    Write-Host '=== Synchronizing game config ==='
-    New-Item -ItemType Directory -Force -Path $destinationConfigDir | Out-Null
-
-    $excluded = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_maps.bin')
-    foreach ($item in Get-ChildItem -LiteralPath $sourceConfigDir)
+    $mapSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml')
+    foreach ($item in Get-ChildItem -LiteralPath $source)
     {
-        if (-not $item.PSIsContainer -and $item.Name -in $excluded)
-        {
-            continue
-        }
-        Copy-Item -LiteralPath $item.FullName -Destination $destinationConfigDir -Recurse -Force
+        if ($Development -and $item.Name -notlike 'chess_*.yaml' -and $item.Name -ne 'chess_maps.bin') { continue }
+        if ($item.Name -in $mapSources) { continue }
+        Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
     }
-
-    Invoke-CompileBattleMaps `
-        -ProjectDir $ProjectDir `
-        -ConfigDir $sourceConfigDir `
-        -OutputPath (Join-Path $destinationConfigDir 'chess_maps.bin') `
-        -IfStale
-
-    foreach ($retired in @('chess_battlefields.yaml', 'chess_battle_maps.yaml'))
+    # Bootstrap owns retirement of old development copies, preserving local edits.
+    if (!$Development)
     {
-        $retiredPath = Join-Path $destinationConfigDir $retired
-        if (Test-Path -LiteralPath $retiredPath -PathType Leaf)
+        foreach ($name in $mapSources)
         {
-            Remove-Item -LiteralPath $retiredPath -Force
+            $retired = Join-Path $destination $name
+            if (Test-Path -LiteralPath $retired -PathType Leaf) { Remove-Item -LiteralPath $retired }
         }
     }
-
-    $changelog = Join-Path $ProjectDir 'docs\更新日志.md'
-    if (Test-Path $changelog)
+    $changelog = Join-Path $ProjectDir 'docs/更新日志.md'
+    if (Test-Path -LiteralPath $changelog)
     {
-        Copy-Item -Force $changelog (Join-Path $destinationConfigDir 'changelog.md')
+        Copy-Item -LiteralPath $changelog -Destination (Join-Path $destination 'changelog.md') -Force
     }
 }

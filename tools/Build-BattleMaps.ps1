@@ -4,7 +4,7 @@ param(
     [string]$ConfigDir,
     [string]$Output,
     [switch]$IfStale,
-    [string[]]$SyncConfigDirs = @()
+    [switch]$SyncGameDirs
 )
 
 Set-StrictMode -Version Latest
@@ -12,9 +12,16 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'GameConfigCommon.ps1')
 
-if ($SyncConfigDirs.Count -gt 0)
+if ($SyncGameDirs)
 {
-    Sync-StagedRuntimeConfig -ProjectDir $ProjectDir -ConfigDirs $SyncConfigDirs
+    foreach ($name in 'build/content/game', 'work/game-dev')
+    {
+        $dir = Join-Path $ProjectDir $name
+        if (Test-Path -LiteralPath $dir -PathType Container)
+        {
+            Sync-GameConfig -ProjectDir $ProjectDir -GameDir $dir -Development
+        }
+    }
     exit 0
 }
 

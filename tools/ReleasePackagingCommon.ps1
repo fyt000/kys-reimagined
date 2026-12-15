@@ -68,55 +68,6 @@ function Ensure-PathExists
     }
 }
 
-function Invoke-NativeCommand
-{
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$FilePath,
-
-        [string[]]$ArgumentList = @()
-    )
-
-    & $FilePath @ArgumentList
-    if ($LASTEXITCODE -ne 0)
-    {
-        throw "Command failed with exit code ${LASTEXITCODE}: $FilePath $($ArgumentList -join ' ')"
-    }
-}
-
-function Invoke-ProjectPython
-{
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ProjectDir,
-
-        [Parameter(Mandatory = $true)]
-        [string[]]$ArgumentList
-    )
-
-    $venvPython = Join-Path $ProjectDir '.venv\Scripts\python.exe'
-    if (Test-Path $venvPython)
-    {
-        Invoke-NativeCommand -FilePath $venvPython -ArgumentList $ArgumentList
-        return
-    }
-
-    $python = Get-Command python -ErrorAction SilentlyContinue
-    if ($null -ne $python)
-    {
-        Invoke-NativeCommand -FilePath $python.Source -ArgumentList $ArgumentList
-        return
-    }
-
-    $py = Get-Command py -ErrorAction SilentlyContinue
-    if ($null -ne $py)
-    {
-        Invoke-NativeCommand -FilePath $py.Source -ArgumentList (@('-3') + $ArgumentList)
-        return
-    }
-
-    throw 'Python was not found. Install Python or create .venv before running this script.'
-}
 
 function Invoke-RobocopyMirror
 {
@@ -249,6 +200,18 @@ function Copy-ReleaseGameAssets
             throw 'Run bootstrap.ps1 -Profile release before packaging.'
         }
         $expected = [Collections.Generic.HashSet[string]]::new([string[]]$stamp.files, [StringComparer]::OrdinalIgnoreCase)
+        # A native build can add a catalog to an older bootstrap stage.
+        # Packaging refreshes it from the current sources below.
+        $mapSources = @('config/chess_battlefields.yaml', 'config/chess_battle_maps.yaml')
+        if ($expected.IsSupersetOf([string[]]$mapSources) -and
+            (Test-Path -LiteralPath (Join-Path $SourceGameDir 'config/chess_maps.bin') -PathType Leaf))
+        {
+            [void]$expected.Add('config/chess_maps.bin')
+            foreach ($source in $mapSources)
+            {
+                if (!(Test-Path -LiteralPath (Join-Path $SourceGameDir $source))) { [void]$expected.Remove($source) }
+            }
+        }
         $prefix = (Get-Item -LiteralPath $SourceGameDir).FullName.TrimEnd('\', '/')
         foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse)
         {

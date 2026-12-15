@@ -412,7 +412,7 @@
     </ProjectReference>
   </ItemGroup>
   <Target Name="SyncKysGameConfig" AfterTargets="Build">
-    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\tools\Build-BattleMaps.ps1&quot; -SyncConfigDirs &quot;$(ProjectDir)..\build\content\game\config&quot;,&quot;$(ProjectDir)..\work\game-dev\config&quot;" />
+    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\tools\Build-BattleMaps.ps1&quot; -SyncGameDirs" />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

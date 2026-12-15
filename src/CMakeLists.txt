@@ -75,6 +75,7 @@ add_custom_command(
     DEPENDS
         "${KYS_ROOT}/config/chess_battlefields.yaml"
         "${KYS_ROOT}/config/chess_battle_maps.yaml"
+        "${KYS_ROOT}/tools/content/chess_yaml_data.py"
         "${KYS_ROOT}/tools/maps/battle_maps.py"
         "${KYS_ROOT}/tools/maps/compile_battle_maps.py"
     COMMENT "Compiling compact battle map catalog (chess_maps.bin)"
@@ -243,7 +244,6 @@ if(TARGET kys)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${config_dir}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_BATTLE_MAPS_OUTPUT}" "${config_dir}/chess_maps.bin"
-            COMMAND "${CMAKE_COMMAND}" -E rm -f "${config_dir}/chess_battlefields.yaml" "${config_dir}/chess_battle_maps.yaml"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${config_dir}/changelog.md"
             VERBATIM
         )

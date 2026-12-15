@@ -12,6 +12,7 @@ import zlib
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from tools.content import chess_yaml_data
 from tools.maps import battle_maps
 from tools.maps.battle_maps import CONFIG_DIR, RIVERSIDE_ID, SIZE, BattleMap, Battlefield, load_battle_maps
 
@@ -104,6 +105,7 @@ def compiler_input_paths(config_dir: Path) -> tuple[Path, ...]:
     return (
         config_dir / "chess_battlefields.yaml",
         config_dir / "chess_battle_maps.yaml",
+        Path(chess_yaml_data.__file__).resolve(),
         Path(battle_maps.__file__).resolve(),
         Path(__file__).resolve(),
     )
