@@ -111,7 +111,7 @@ def generate(music, output, *, benchmark=False):
         def size(song, cached=()):
             return len(templates[song]) + sum(len(chunks[k]) for k in needs[song] if k not in cached)
         print(f'{kib} KiB: {len(chunks)} chunks, total {sum(map(len, chunks.values())) + sum(map(len, templates.values())):,}, '
-              f'title {size("16"):,} ({len(needs["16"])} sample requests), median {statistics.median(size(s) for s in tracks):,}, '
+              f'title {size("16"):,} (sample requests {len(needs["16"])}), median {statistics.median(size(s) for s in tracks):,}, '
               f'after title {statistics.median(size(s, needs["16"]) for s in tracks):,}, '
               f'median requests {statistics.median(map(len, needs.values()))}')
         if benchmark:

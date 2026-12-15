@@ -42,14 +42,16 @@ class RuntimeAssetTests(unittest.TestCase):
     def test_range_repairs_preserve_stereo_and_pitch(self):
         for name, lo, hi, key in [(b'Violin', 95, 96, 94), (b'Violin', 97, 101, 102),
                                   (b'Palm Muted Guitar', 66, 84, 96), (b'Orchestral Harp', 102, 108, 112),
-                                  (b'Misc. Percussion', 28, 28, 26)]:
-            group = [(i, [(43, lo | hi << 8), (58, lo), (53, i)], b'') for i in (1, 2)]
+                                  (b'Harp LP', 94, 108, 112), (b'Misc. Percussion', 28, 28, 26),
+                                  (b'Power0', 28, 28, 26)]:
+            root = 40 if name == b'Power0' else lo
+            group = [(i, [(43, lo | hi << 8), (58, root), (53, i)], b'') for i in (1, 2)]
             repaired = extend_ranges(name, group)
             for note in (key, lo):
                 hits = list(layers(repaired, {(note, 100)}))
                 self.assertEqual([t for t, *_ in hits], [1, 2])
                 for _, ops, _, _ in hits:
-                    self.assertEqual(dict(ops)[58], 26 if note == 26 else lo)
+                    self.assertEqual(dict(ops)[58], root - 2 if note == 26 else root)
         self.assertFalse(list(layers(repaired, {(27, 100)})))
 
     def test_banks_channels_and_velocity_zero(self):

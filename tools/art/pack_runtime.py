@@ -130,21 +130,24 @@ def rebuild(pdta, prefix, headers, index, fmt, groups, remap):
 
 
 def extend_ranges(name, group):
-    # FluidR3 GM 3.1 has gaps at the top of these instruments. Keep both
+    # FluidR3 GM 3.1 and TimGM6mb have gaps at the top of these instruments. Keep both
     # stereo layers and the source root key so melodic notes transpose normally.
     extensions = {
         b'Violin': {(95, 96): (94, 96), (97, 101): (97, 102)},
         b'Palm Muted Guitar': {(66, 84): (66, 96)},
         b'Orchestral Harp': {(102, 108): (102, 112)},
+        b'Harp LP': {(94, 108): (94, 112)},
     }
     result = []
     for target, ops, mods in group:
         keys = dict(ops).get(43, 0x7f00)
         bounds = keys & 255, keys >> 8
-        if name == b'Misc. Percussion' and bounds == (28, 28):
+        if name in (b'Misc. Percussion', b'Power0') and bounds == (28, 28):
             # 90.mid plays non-GM key 26 over a kick. Reuse the kit's short
             # slap at its original pitch, leaving keys 27 and 28 untouched.
-            clone = [(op, {43: 0x1a1a, 58: 26}.get(op, value)) for op, value in ops]
+            # Power0 has a tuned root. Move it with the key to preserve the offset.
+            clone = [(op, {43: 0x1a1a, 58: value - 2 if name == b'Power0' else 26}.get(op, value))
+                     for op, value in ops]
             result.append((target, clone, mods))
         if bounds in extensions.get(name, {}):
             lo, hi = extensions[name][bounds]

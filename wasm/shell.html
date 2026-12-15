@@ -232,7 +232,7 @@
                 return isMobileDevice ? 1 : 0;
             },
             _onFirstCanvasFrame: function() {
-                // Yield to the browser after SDL presents the in-game loading panel.
+                // Yield to the browser after SDL presents the title screen.
                 requestAnimationFrame(function() {
                     if (prerequisiteFailed) return;
                     overlay.classList.add('hidden');
