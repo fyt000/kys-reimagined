@@ -6,7 +6,7 @@ Use a fresh run for the map and campaign checks. See the [investigation notes](c
 | --- | --- | --- |
 | 1 | Cold start and resume | Click before the menu icons finish loading. Resume a later hub, then reload it warm. Check for an unnecessary wait or a flashing loading panel. |
 | 2 | Melee | At 1× and 2× watch a close slash and a diagonal lunge. Look for a readable fading stroke, correct aim and smooth motion in a crowd. |
-| 3 | Shields | Shield both teams. The same yellow stripe (#FAC800) should sit above green and red HP. |
+| 3 | Shields | Shield both teams. Yellow (#FAC800) should cover the protected part of HP at full height, then recede as the shield breaks. |
 | 4 | Feet | Compare a wide robe, a mounted unit and a jumper in both views. Contact should stay under the feet and soften in the air. |
 | 5 | Wall contact | Push a fighter behind a wall, rotate Paper and pass a low fence. Only obstructing wall faces should fade, with depth still visible. |
 | 6 | 庭院圍戰 · 21 | Look around the throne and corners for half windows. Check the Go table and three chairs at (44–46, 32). Compare 長廊夾擊 · 54. |

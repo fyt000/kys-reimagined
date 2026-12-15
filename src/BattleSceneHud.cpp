@@ -125,8 +125,7 @@ void appendStatusBar(
         {
             const int shieldWidth = BattleSceneRenderMath::statusBarFillWidth(unit.shield, unit.vitals.maxHp);
             const int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
-            // Keep the team color visible below the opaque shield stripe.
-            addRectangle({barLeft, hpBarY, visibleShieldWidth, 2}, {250, 200, 0, 255}, 255);
+            addRectangle({barLeft, hpBarY, visibleShieldWidth, StatusBarHeight}, {250, 200, 0, 255}, 255);
         }
 
         const bool hasDamageBlocks = [&]()
