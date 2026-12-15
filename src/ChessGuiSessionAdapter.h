@@ -7,6 +7,7 @@
 #include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPreparationScreen.h"
+#include "ScenePreloader.h"
 
 namespace KysChess
 {
@@ -69,10 +70,15 @@ private:
     [[nodiscard]] UiTask<void> chooseMap(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
     [[nodiscard]] UiTask<void> drainPreparedBattle(UiFlow& ui);
     [[nodiscard]] UiTask<void> drainRewards(UiFlow& ui, bool stopBeforeForcedBan = false);
+    void syncManagementFighterPrefetch();
+    void clearManagementFighterPrefetch();
 
     ChessGameSession& session_;
     std::array<std::optional<ChessTalentId>, 2> teamTalents_;
     std::unique_ptr<ChessPreparationScreen> preparation_;
+    std::optional<ScenePreloader::AssetPrefetch> managementPrefetch_;
+    std::vector<int> managementPrefetchedHeadIds_;
+    bool battleEncounterActive_{};
 };
 
 }    //namespace KysChess

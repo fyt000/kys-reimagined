@@ -535,3 +535,182 @@ TEST_CASE("incremental GUI drain and headless runner consume identical shared in
     CHECK(HeadlessBattleRunner::digest(gui) == headless.digest);
     CHECK(HeadlessBattleRunner::run(input).digest == headless.digest);
 }
+
+TEST_CASE("dynamic battle fight idle frame indices derive all four facings from fightframe counts",
+          "[chess][battle][gui][preload][idle]")
+{
+    CHECK(battleFightIdleFrameIndices({0, 7, 5, 0, 0}) == std::vector<int>{0, 7, 14, 21});
+    CHECK(battleFightIdleFrameIndices({4, 0, 6, 0, 0}) == std::vector<int>{0, 4, 8, 12});
+    CHECK(battleFightIdleFrameIndices({0, 0, 0, 0, 9}) == std::vector<int>{0, 9, 18, 27});
+    CHECK(battleFightIdleFrameIndices({0, 0, 0, 0, 0}) == std::vector<int>{0, 1, 2, 3});
+
+    const std::array<int, BattleSceneRenderMath::FightStyleCount> mixed{0, 0, 6, 8, 0};
+    const auto indices = battleFightIdleFrameIndices(mixed);
+    REQUIRE(indices.size() == 4);
+    for (int facing = 0; facing < 4; ++facing)
+    {
+        CHECK(indices[facing] == BattleSceneRenderMath::calRenderUnitPic(
+            mixed, BattleSceneRenderMath::realTowardsFromFaceTowards(facing), -1, 0));
+    }
+}
+
+TEST_CASE("two-stage battle prep gates formation and StartBattle on queue completion, atlas flush and retry",
+          "[chess][battle][gui][preload][stages]")
+{
+    using ScenePreloader::LoadProgress;
+    using ScenePreloader::LoadQueue;
+    using ScenePreloader::LoadState;
+
+    LoadQueue formation;
+    LoadQueue combat;
+
+    int formationAtlasPending = 0;
+    bool failFormationAtlasOnce = true;
+    formation.setPendingUploadHooks(
+        [&]() { return formationAtlasPending > 0; },
+        [&](std::string& failed) {
+            if (failFormationAtlasOnce)
+            {
+                failFormationAtlasOnce = false;
+                failed = "sprite-atlas";
+                return LoadState::Failed;
+            }
+            --formationAtlasPending;
+            return LoadState::Advanced;
+        });
+
+    bool failTerrainOnce = true;
+    formation.add("場景模組", [&](bool retry) -> LoadProgress {
+        if (failTerrainOnce && !retry)
+        {
+            failTerrainOnce = false;
+            return {.state = LoadState::Failed, .failedAsset = "biome/test"};
+        }
+        formationAtlasPending = 1;
+        return {1, 1};
+    });
+    formation.add("棋子待機動作", [](bool) -> LoadProgress { return {1, 1}; });
+
+    int& combatAtlasPending = formationAtlasPending; // Both queues share the renderer atlas.
+    combat.setPendingUploadHooks(
+        [&]() { return combatAtlasPending > 0; },
+        [&](std::string&) {
+            --combatAtlasPending;
+            return LoadState::Advanced;
+        });
+
+    bool failVfxOnce = true;
+    combat.add("武學特效", [&](bool retry) -> LoadProgress {
+        if (failVfxOnce && !retry)
+        {
+            failVfxOnce = false;
+            return {.state = LoadState::Failed, .failedAsset = "eft/vfx"};
+        }
+        combatAtlasPending = 1;
+        return {1, 1};
+    });
+    combat.add("攻擊音效", [](bool) -> LoadProgress { return {1, 1}; });
+
+    double lastFullFraction = chessBattleOverviewDisplayFraction(
+        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete());
+    CHECK(lastFullFraction == Catch::Approx(0.0));
+    CHECK_FALSE(chessBattleOverviewReadyToProceed(true, formation.complete(), combat.complete()));
+    CHECK_FALSE(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
+
+    // First formation step fails and recovers on retry.
+    bool retry = false;
+    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Failed);
+    CHECK(formation.failedAsset() == "biome/test");
+    retry = true;
+    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Advanced);
+    CHECK(formation.failedAsset().empty());
+    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Advanced);
+    REQUIRE(formation.tasksComplete());
+    // Pending atlas upload still gates formation readiness.
+    CHECK_FALSE(formation.complete());
+    CHECK_FALSE(chessBattleOverviewReadyToProceed(true, formation.complete(), combat.complete()));
+    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Failed);
+    CHECK(formation.failedAsset() == "sprite-atlas");
+    CHECK_FALSE(formation.complete());
+    retry = true;
+    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Advanced);
+    REQUIRE(formation.complete());
+    formation.retireIfComplete();
+
+    // Formation is now ready while combat is still pending.
+    CHECK(chessBattleOverviewReadyToProceed(true, formation.complete(), combat.complete()));
+    CHECK_FALSE(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
+    CHECK(chessBattleOverviewDisplayFraction(
+        true, formation.fraction(), formation.complete(), combat.fraction(), combat.complete()) == Catch::Approx(1.0));
+    const double midFraction = chessBattleOverviewDisplayFraction(
+        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete());
+    CHECK(midFraction >= lastFullFraction);
+    CHECK(midFraction < 1.0);
+    lastFullFraction = midFraction;
+
+    // Combat stage fails, retries, and gates full readiness on its atlas flush.
+    retry = false;
+    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Failed);
+    CHECK(combat.failedAsset() == "eft/vfx");
+    retry = true;
+    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Advanced);
+    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Advanced);
+    REQUIRE(combat.tasksComplete());
+    CHECK(formation.complete());
+    CHECK(formation.fraction() == 1.0);
+    CHECK_FALSE(combat.complete());
+    CHECK_FALSE(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
+    const double preFlushFraction = chessBattleOverviewDisplayFraction(
+        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete());
+    CHECK(preFlushFraction >= lastFullFraction);
+    CHECK(preFlushFraction <= 0.99);
+
+    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Advanced);
+    REQUIRE(combat.complete());
+    CHECK(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
+    CHECK(chessBattleOverviewDisplayFraction(
+        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete()) == Catch::Approx(1.0));
+}
+
+TEST_CASE("management fighter prefetch selects bounded deployed fighters only and yields outside management",
+          "[chess][battle][gui][preload][management]")
+{
+    ChessGameContentData data;
+    const auto addRole = [&](int roleId, int headId) {
+        ChessRoleDefinition role;
+        role.ID = roleId;
+        role.HeadID = headId;
+        role.Name = std::to_string(roleId);
+        role.Cost = 1;
+        role.MaxHP = 100;
+        data.roles.emplace(roleId, role);
+    };
+    addRole(1, 101);
+    addRole(2, 102);
+    addRole(3, 101); // duplicate headId
+    addRole(4, 104);
+    addRole(5, -1);  // invalid headId
+    addRole(6, 106); // bench
+    addRole(7, 107); // shop candidate
+    const ChessGameContent content(std::move(data));
+
+    ChessSessionState state;
+    state.phase = ChessSessionPhase::Management;
+    state.roster.emplace(10, ChessSessionPiece{.instanceId = 10, .roleId = 1, .deployed = true});
+    state.roster.emplace(20, ChessSessionPiece{.instanceId = 20, .roleId = 2, .deployed = true});
+    state.roster.emplace(30, ChessSessionPiece{.instanceId = 30, .roleId = 3, .deployed = true});
+    state.roster.emplace(40, ChessSessionPiece{.instanceId = 40, .roleId = 4, .deployed = true});
+    state.roster.emplace(50, ChessSessionPiece{.instanceId = 50, .roleId = 5, .deployed = true});
+    state.roster.emplace(60, ChessSessionPiece{.instanceId = 60, .roleId = 6, .deployed = false});
+    state.formationSlots = {40, -1, 10, 30, 50, 20};
+    state.shop.push_back({.roleId = 7});
+
+    CHECK(chessBattleManagementPrefetchHeadIds(state, content) == std::vector<int>{104, 101, 102});
+    CHECK(chessBattleManagementPrefetchHeadIds(state, content, 2) == std::vector<int>{104, 101});
+
+    state.phase = ChessSessionPhase::BattlePreparation;
+    CHECK(chessBattleManagementPrefetchHeadIds(state, content).empty());
+
+    state.phase = ChessSessionPhase::RewardChoice;
+    CHECK(chessBattleManagementPrefetchHeadIds(state, content).empty());
+}

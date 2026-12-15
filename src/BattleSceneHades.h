@@ -33,6 +33,7 @@
 
 namespace KysChess
 {
+class BattleAssetPreparation;
 class ChessGameSession;
 }
 
@@ -46,7 +47,7 @@ public:
         std::optional<int> pauseAtFrame = {}, bool pauseOnDeath = false);
     ~BattleSceneHades() override;
 
-    [[nodiscard]] UiTask<int> run(UiFlow& ui, std::optional<int> battleMusicId = std::nullopt);
+    [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 

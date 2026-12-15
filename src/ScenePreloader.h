@@ -24,18 +24,23 @@ namespace ScenePreloader
 class AssetPrefetch
 {
 public:
-    AssetPrefetch();
-    ~AssetPrefetch();
     AssetPrefetch(const AssetPrefetch&) = delete;
     AssetPrefetch& operator=(const AssetPrefetch&) = delete;
 
+#ifdef __EMSCRIPTEN__
+    AssetPrefetch();
+    ~AssetPrefetch();
     void file(const std::string& fullPath) const;
     void texture(const std::string& group, int id = -1) const;
     void confirm() const;
 
 private:
-#ifdef __EMSCRIPTEN__
     int id_{};
+#else
+    AssetPrefetch() = default;
+    void file(const std::string&) const {}
+    void texture(const std::string&, int = -1) const {}
+    void confirm() const {}
 #endif
 };
 
@@ -150,6 +155,16 @@ public:
     bool complete() const
     {
         return tasksComplete() && !hasPendingAtlasUploads();
+    }
+
+    // Once a stage has published all its textures, subsequent atlas writes
+    // belong to the next stage and must not reopen the completed one.
+    void retireIfComplete()
+    {
+        if (!complete()) return;
+        setPendingUploadHooks({}, {});
+        steps_.clear();
+        index_ = 0;
     }
 
     const std::string& currentLabel() const

@@ -233,40 +233,29 @@ private:
 namespace ScenePreloader
 {
 
-AssetPrefetch::AssetPrefetch()
-{
 #ifdef __EMSCRIPTEN__
-    id_ = begin_asset_prefetch();
-#endif
-}
+AssetPrefetch::AssetPrefetch() : id_(begin_asset_prefetch()) {}
 
 AssetPrefetch::~AssetPrefetch()
 {
-#ifdef __EMSCRIPTEN__
     end_asset_prefetch(id_);
-#endif
 }
 
 void AssetPrefetch::file(const std::string& fullPath) const
 {
-#ifdef __EMSCRIPTEN__
     prefetch_asset_file(id_, fullPath.c_str());
-#endif
 }
 
 void AssetPrefetch::texture(const std::string& group, int id) const
 {
-#ifdef __EMSCRIPTEN__
     TextureManager::getInstance()->prefetchTexture(id_, group, id);
-#endif
 }
 
 void AssetPrefetch::confirm() const
 {
-#ifdef __EMSCRIPTEN__
     confirm_asset_prefetch(id_);
-#endif
 }
+#endif
 
 PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads, std::function<void()> onRetry)
     : message_(std::move(message)), loads_(loads), onRetry_(std::move(onRetry))

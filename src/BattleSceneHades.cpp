@@ -5,6 +5,7 @@
 #include "BattleLogPresenter.h"
 #include "BattleLogView.h"
 #include "BattlePositionSwap.h"
+#include "ChessBattleOverview.h"
 #include "BattleSceneHud.h"
 #include "BattleScenePauseControl.h"
 #include "BattleSetupFactory.h"
@@ -19,6 +20,7 @@
 #include "Weather.h"
 #include "battle/BattlePresentationVisuals.h"
 
+#include <boost/cobalt/race.hpp>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -214,10 +216,8 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
         auto& presentation = scene_units_.requirePresentation(unitId);
         presentation.fightGroup = group;
         scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightFramesForGroup(group));
-        for (int facing = 0; facing < 4; ++facing)
+        for (const int pic : KysChess::battleFightIdleFrameIndices(presentation.fightFrames))
         {
-            const int pic = BattleSceneRenderMath::calRenderUnitPic(presentation.fightFrames,
-                BattleSceneRenderMath::realTowardsFromFaceTowards(facing), -1, 0);
             if (auto* idle = BattleSceneRenderCommon::fightGroupTexture(group, pic))
             {
                 idle->load();
@@ -950,7 +950,7 @@ void BattleSceneHades::updateCameraControls()
     }
 }
 
-UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
+UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation)
 {
     auto& view = *this;
     UiScopeExit cleanup([&]
@@ -964,7 +964,6 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
         SystemSettings::getInstance()->data().paperBattleView,
         view.session_transition_source_->state().options.positionSwapEnabled);
     view.focus_.setAutoCenter(!SystemSettings::getInstance()->data().manualCamera);
-    view.paper_renderer_.resetSky();
 
     Engine::getInstance()->getUISize(view.render_center_x_, view.render_center_y_);
     view.render_center_x_ /= 2;
@@ -982,7 +981,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
         view.initializeFormationPreviewRuntime();
         {
             auto formation = ui.openWithoutInput(view);
-            co_await BattlePositionSwap::runIfEnabled(
+            co_await boost::cobalt::left_race(BattlePositionSwap::runIfEnabled(
                 ui,
                 *view.session_transition_source_,
                 view.scene_units_,
@@ -995,7 +994,8 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
                     });
                     assert(result.accepted);
                     view.formation_preview_runtime_->swapSetupUnitPositions(firstUnitId, secondUnitId);
-                });
+                }), preparation.pumpDuringFormation(ui));
+            co_await preparation.finishCombatLoading(ui);
         }
 
         KysChess::ChessAction start;
@@ -1005,6 +1005,8 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
     }
     view.initializeSessionBattleRuntime();
     view.formation_preview_runtime_.reset();
+    // Cloud assets finish loading with combat preparation, so defer sky setup until combat begins.
+    view.paper_renderer_.resetSky();
     if (SystemSettings::getInstance()->data().paperBattleView && !view.active_paper_battle_view_)
     {
         view.switchBattleViewMode(true);
@@ -1018,24 +1020,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
         // Preserve the classic-view center selected during runtime initialization.
         view.focus_.setAutoCenter(battlePaperCameraAutoCenterAfterEntry());
     }
-    if (battleMusicId)
-    {
-        Audio::getInstance()->playMusic(*battleMusicId);
-    }
-    else
-    {
-        const auto& prepared = *view.session_transition_source_->lastBattlePrepared();
-        if (prepared.kind == KysChess::PreparedChessBattleKind::Standalone)
-        {
-            const auto map = view.session_transition_source_->content().battleMaps().find(view.battle_id_);
-            assert(map != view.session_transition_source_->content().battleMaps().end());
-            Audio::getInstance()->playMusic(map->second.musicId);
-        }
-        else
-        {
-            Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
-        }
-    }
+    Audio::getInstance()->playMusic(preparation.battleMusicId());
     co_return co_await ui.run(view, playback(ui));
 }
 

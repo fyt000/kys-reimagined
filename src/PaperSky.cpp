@@ -167,6 +167,10 @@ void PaperSky::generateClouds()
     clouds_.clear();
 
     auto textureManager = TextureManager::getInstance();
+    if (textureManager->prepareTexture("cloud", -1, false) != TextureManager::Availability::Ready)
+    {
+        return;
+    }
     auto cloudGroup = textureManager->getTextureGroup("cloud");
     const int cloudTextureCount = cloudGroup ? cloudGroup->getTextureCount() : 0;
     if (cloudTextureCount <= 0)

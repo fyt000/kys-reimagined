@@ -1536,8 +1536,42 @@ ChessActionResult ChessGuiSessionAdapter::submitGuiAction(UiFlow& ui, const Ches
     if (result.accepted)
     {
         autoSavePostBattleGuiState(ui, session_, previousPhase);
+        syncManagementFighterPrefetch();
     }
     return result;
+}
+
+void ChessGuiSessionAdapter::clearManagementFighterPrefetch()
+{
+    managementPrefetch_.reset();
+    managementPrefetchedHeadIds_.clear();
+}
+
+void ChessGuiSessionAdapter::syncManagementFighterPrefetch()
+{
+#ifdef __EMSCRIPTEN__
+    if (battleEncounterActive_ || session_.state().phase != ChessSessionPhase::Management)
+    {
+        clearManagementFighterPrefetch();
+        return;
+    }
+    auto headIds = chessBattleManagementPrefetchHeadIds(session_.state(), session_.content());
+    if (headIds.empty())
+    {
+        clearManagementFighterPrefetch();
+        return;
+    }
+    if (managementPrefetch_ && headIds == managementPrefetchedHeadIds_)
+    {
+        return;
+    }
+    managementPrefetchedHeadIds_ = std::move(headIds);
+    managementPrefetch_.emplace();
+    for (const int headId : managementPrefetchedHeadIds_)
+    {
+        managementPrefetch_->texture(std::format("fight/fight{:03}", headId));
+    }
+#endif
 }
 
 UiTask<void> ChessGuiSessionAdapter::showBanManagement(UiFlow& ui)
@@ -1953,7 +1987,16 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
             const auto campaignRandom = session_.random().state();
             const auto campaignReplaySize = session_.journal().decisions().size();
             auto battleSession = std::move(*build).createSession();
-            co_await ChessGuiSessionAdapter(*battleSession, { local.talent, opponent->talent }).runPreparedBattle(ui);
+            {
+                battleEncounterActive_ = true;
+                clearManagementFighterPrefetch();
+                UiScopeExit restoreManagementPrefetch([this]
+                {
+                    battleEncounterActive_ = false;
+                    syncManagementFighterPrefetch();
+                });
+                co_await ChessGuiSessionAdapter(*battleSession, { local.talent, opponent->talent }).runPreparedBattle(ui);
+            }
             assert(session_.state() == campaignState);
             assert(session_.random().state() == campaignRandom);
             assert(session_.journal().decisions().size() == campaignReplaySize);
@@ -2519,18 +2562,24 @@ UiTask<void> ChessGuiSessionAdapter::chooseMap(UiFlow& ui, const ChessLegalActio
 
 UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
 {
-    std::optional<BattleAssetPrefetch> prefetch;
+    battleEncounterActive_ = true;
+    clearManagementFighterPrefetch();
+    UiScopeExit restoreManagementPrefetch([this]
+    {
+        battleEncounterActive_ = false;
+        syncManagementFighterPrefetch();
+    });
+    std::optional<BattleAssetPreparation> preparation;
     while (session_.state().phase == ChessSessionPhase::BattlePreparation)
     {
-        if (!prefetch) prefetch.emplace(session_);
+        if (!preparation) preparation.emplace(session_);
         const auto legal = session_.legalActions();
         if (const auto map = std::ranges::find(legal, ChessActionType::ChooseMap, &ChessLegalActionDescriptor::type); map != legal.end())
         {
             co_await chooseMap(ui, *map);
             continue;
         }
-        const int battleMusicId = co_await showChessBattleOverview(ui, session_, false, &*prefetch);
-        prefetch.reset();
+        co_await showChessBattleOverview(ui, session_, *preparation);
         assert(session_.state().preparedBattle);
         const auto prepared = *session_.state().preparedBattle;
         const bool repeatedChallenge = prepared.kind == PreparedChessBattleKind::Challenge
@@ -2540,7 +2589,8 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         ChessActionResult actionResult{ };
         {
             BattleSceneHades battle(session_);
-            co_await battle.run(ui, battleMusicId);
+            co_await battle.run(ui, *preparation);
+            preparation.reset();
             assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
             assert(!session_.transitionPending());
             auto talents = teamTalents_;
@@ -2752,6 +2802,7 @@ UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
     {
         preparation_ = std::make_unique<ChessPreparationScreen>(session_, *this);
     }
+    syncManagementFighterPrefetch();
     auto& view = *preparation_;
     co_await ui.run(view);
 }
