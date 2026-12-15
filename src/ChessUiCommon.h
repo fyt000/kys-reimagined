@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -108,6 +109,13 @@ inline Color panelTextColor(PanelTextTone tone)
     }
 }
 
+struct PanelPieceName
+{
+    int tier;
+    std::size_t start;
+    std::size_t end;
+};
+
 struct PanelTextSourceRow
 {
     std::string text;
@@ -119,6 +127,14 @@ struct PanelTextSourceRow
     PanelTextTone tone{ };
     std::vector<ChessTermSpan> terms;
     ChessAnnotatedText glossary;
+    std::vector<PanelPieceName> pieces;
+
+    void appendPiece(std::string_view name, int tier)
+    {
+        const auto start = text.size();
+        text += name;
+        pieces.push_back({tier, start, text.size()});
+    }
 };
 
 struct PanelTextPhysicalLine
@@ -131,6 +147,7 @@ struct PanelTextPhysicalLine
     PanelTextTone tone{ };
     std::vector<ChessTermSpan> terms;
     std::size_t sourceOffset{};
+    std::vector<PanelPieceName> pieces;
 };
 
 struct PanelTextLayout
@@ -204,8 +221,21 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
     return result;
 }
 
+inline PanelTextSourceRow chessPieceNames(
+    const ChessGameContent& content, std::span<const int> roleIds, int convertedRoleId)
+{
+    PanelTextSourceRow row;
+    for (int id : roleIds)
+    {
+        if (!row.text.empty()) row.text += "、";
+        row.appendPiece(content.role(id)->Name, content.effectiveTier(id, convertedRoleId));
+    }
+    return row;
+}
+
 inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
-    const ChessEquipmentMetadata& equipment, std::optional<int> recipientRoleId = std::nullopt)
+    const ChessGameContent& content, const ChessEquipmentMetadata& equipment,
+    std::optional<int> recipientRoleId = std::nullopt, int convertedRoleId = -1)
 {
     std::vector<PanelTextSourceRow> rows;
     const auto appendText = [&](std::string text, PanelTextTone tone, bool heading = false)
@@ -245,23 +275,16 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
     appendCombos(equipment.countsAsCombos, PanelTextTone::Combo);
     for (const auto& bonus : equipment.characterBonuses)
     {
-        std::string heading;
-        for (const auto& role : bonus.roles)
-        {
-            if (!heading.empty())
-            {
-                heading += "、";
-            }
-            heading += role;
-        }
-        heading += "專屬";
+        auto heading = chessPieceNames(content, bonus.roleIds, convertedRoleId);
+        heading.text += "專屬";
         const bool applicable = !recipientRoleId || std::ranges::contains(bonus.roleIds, *recipientRoleId);
         if (recipientRoleId)
         {
-            heading += applicable ? "（適用）" : "（不適用）";
+            heading.text += applicable ? "（適用）" : "（不適用）";
         }
         const auto tone = applicable ? PanelTextTone::Exclusive : PanelTextTone::Inactive;
-        appendText(heading + "：", tone, true);
+        appendText(heading.text + "：", tone, true);
+        rows.back().pieces = std::move(heading.pieces);
         appendCombos(bonus.countsAsCombos, applicable ? PanelTextTone::Combo : tone, 2);
         appendEffects(bonus.effects, tone, 2);
     }
@@ -337,6 +360,8 @@ inline PanelTextLayout layoutPanelText(
                 unbreakable.push_back({term.start, term.end});
             }
         }
+        if (!useGlossaryText)
+            for (const auto& piece : row.pieces) unbreakable.push_back({piece.start, piece.end});
         const auto lineCount = result.lines.size();
         for (std::size_t paragraph = source.find_first_not_of('\n'); paragraph < source.size();)
         {
@@ -369,6 +394,15 @@ inline PanelTextLayout layoutPanelText(
                 {
                     if (occurrence.start >= start && occurrence.end <= end)
                         result.lines.back().terms.push_back({occurrence.topic, occurrence.start - start, occurrence.end - start});
+                }
+                if (!useGlossaryText)
+                {
+                    for (const auto& piece : row.pieces)
+                    {
+                        if (piece.start < end && piece.end > start)
+                            result.lines.back().pieces.push_back({piece.tier,
+                                std::max(piece.start, start) - start, std::min(piece.end, end) - start});
+                    }
                 }
                 start = source.find_first_not_of(' ', end);
                 result.height += fontSize;

@@ -1,5 +1,6 @@
 #include "ChessGlossaryUi.h"
 
+#include "ChessPresentationHelpers.h"
 #include "UiControls.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
@@ -210,7 +211,7 @@ private:
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color)
 {
     auto* font = Font::getInstance();
-    if (line.terms.empty())
+    if (line.terms.empty() && line.pieces.empty())
     {
         font->draw(line.text, line.fontSize, x, y, color);
         return {};
@@ -228,9 +229,22 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
             left += displayTextAdvance(run, line.fontSize);
         }
     };
+    auto piece = line.pieces.begin();
+    const auto drawUntil = [&](std::size_t end)
+    {
+        while (piece != line.pieces.end() && piece->start < end)
+        {
+            assert(cursor <= piece->start && piece->end <= end);
+            drawRun(text.substr(cursor, piece->start - cursor), color);
+            drawRun(text.substr(piece->start, piece->end - piece->start), chessPieceTierColor(piece->tier));
+            cursor = piece->end;
+            ++piece;
+        }
+        drawRun(text.substr(cursor, end - cursor), color);
+    };
     for (const auto& term : line.terms)
     {
-        drawRun(text.substr(cursor, term.start - cursor), color);
+        drawUntil(term.start);
         const int start = left;
         const auto accent = topicColor(term.topic);
         drawRun(text.substr(term.start, term.end - term.start), accent);
@@ -240,7 +254,7 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
             static_cast<int>(line.sourceRow), static_cast<int>(line.sourceOffset + term.start)});
         cursor = term.end;
     }
-    drawRun(text.substr(cursor), color);
+    drawUntil(text.size());
     return marks;
 }
 

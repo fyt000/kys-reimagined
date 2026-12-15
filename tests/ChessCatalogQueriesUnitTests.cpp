@@ -289,7 +289,7 @@ TEST_CASE("equipment panel excludes SQLite bonuses and retains compact configure
           "[chess][catalog][effects][panel-text]")
 {
     const auto content = catalogContent();
-    const auto rows = panelTextRowsForEquipment(chessEquipmentMetadata(content, 500, EffectDescriptionStyle::Compact));
+    const auto rows = panelTextRowsForEquipment(content, chessEquipmentMetadata(content, 500, EffectDescriptionStyle::Compact));
     std::string text;
     for (const auto& row : rows) text += row.text + "\n";
     CHECK_FALSE(text.contains("基礎屬性"));
@@ -310,7 +310,7 @@ TEST_CASE("equipment hover uses configured effects and marks recipient-only bonu
     const auto metadata = chessEquipmentMetadata(content, 500);
     for (const auto recipient : {std::optional<int>{}, std::optional{10}, std::optional{20}})
     {
-        const auto rows = panelTextRowsForEquipment(metadata, recipient);
+        const auto rows = panelTextRowsForEquipment(content, metadata, recipient);
         REQUIRE(rows.size() == 6);
         CHECK(rows[0].tone == PanelTextTone::Heading);
         CHECK(rows[1].text == "防禦+7");
@@ -318,6 +318,9 @@ TEST_CASE("equipment hover uses configured effects and marks recipient-only bonu
         CHECK(rows[2].tone == PanelTextTone::Combo);
         const bool applicable = recipient != 20;
         CHECK(rows[3].tone == (applicable ? PanelTextTone::Exclusive : PanelTextTone::Inactive));
+        REQUIRE(rows[3].pieces.size() == 1);
+        CHECK(rows[3].pieces[0].tier == content.role(10)->Cost);
+        CHECK(rows[3].text.substr(0, rows[3].pieces[0].end) == "共用查詢棋子");
         CHECK(rows[4].tone == (applicable ? PanelTextTone::Combo : PanelTextTone::Inactive));
         CHECK(rows[5].tone == (applicable ? PanelTextTone::Exclusive : PanelTextTone::Inactive));
         CHECK(rows[3].text.contains("（適用）") == (recipient == 10));

@@ -93,7 +93,8 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         context = recipient && recipient != wearer ? owner + " → " + screen.session_.content().role(recipient->roleId)->Name : wearer ? owner + " · 已裝備" :
                                                                                                                                         "未裝備";
         constexpr int width = 500;
-        text = layoutPanelText(panelTextRowsForEquipment(metadata, recipient ? std::optional{ recipient->roleId } : std::nullopt),
+        text = layoutPanelText(panelTextRowsForEquipment(screen.session_.content(), metadata,
+                recipient ? std::optional{recipient->roleId} : std::nullopt, screen.session_.state().backboneConvertedRoleId),
             width - 60, 17, pinned);
         const int height = std::min(screen.bounds().h - 144, std::max(200, text.height + 154));
         const auto frame = UiGeometry::placeNear(screen.inspector_, { width, height },

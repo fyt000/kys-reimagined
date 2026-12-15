@@ -145,6 +145,33 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
     CHECK(stagger[2].topic == ChessGlossaryTopic{ChessTerm::Stagger});
 }
 
+TEST_CASE("Piece tiers follow complete names across wrapped panel lines", "[chess][ui][reward]")
+{
+    PanelTextSourceRow row{.wrapping = DisplayTextWrapping::Prose};
+    row.appendPiece("甲乙", 2);
+    row.text += "、";
+    row.appendPiece("丙丁戊", 5);
+    row.text += "  2★";
+    const auto rows = std::span(&row, 1);
+    const auto wide = layoutPanelText(rows, 300, 18);
+    REQUIRE(wide.lines.size() == 1);
+    REQUIRE(wide.lines[0].pieces.size() == 2);
+    CHECK(wide.lines[0].pieces[0].end == std::string_view("甲乙").size());
+    CHECK(wide.lines[0].pieces[1].start == std::string_view("甲乙、").size());
+
+    const auto wrapped = layoutPanelText(rows, 99, 18, true);
+    REQUIRE(wrapped.lines.size() == 2);
+    CHECK(wrapped.lines[0].text == "甲乙、");
+    CHECK(wrapped.lines[1].text == "丙丁戊  2★");
+    REQUIRE(wrapped.lines[0].pieces.size() == 1);
+    REQUIRE(wrapped.lines[1].pieces.size() == 1);
+    CHECK(wrapped.lines[0].pieces.front().tier == 2);
+    CHECK(wrapped.lines[1].pieces.front().tier == 5);
+    CHECK(wrapped.lines[1].pieces.front().start == 0);
+    CHECK(wrapped.lines[1].pieces.front().end == std::string_view("丙丁戊").size());
+    CHECK(wrapped.terms.empty());
+}
+
 TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][glossary]")
 {
     const std::string text = "受遠程彈道命中時，發出回擊彈道的機率+15%";

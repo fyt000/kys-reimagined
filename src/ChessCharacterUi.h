@@ -23,7 +23,7 @@ inline void drawChessCharacterIdentity(const ChessCharacterPresentation& charact
     const int x = frame.x + portrait + 12;
     const int width = frame.w - portrait - 12 - (character.growthSummary ? 68 : 0);
     label(character.name, size, x, frame.y + 2,
-        character.showTierNameColor ? chessPieceTierColor(character.cost) : ink, width - titleReserve);
+        character.showCost ? chessPieceTierColor(character.cost) : ink, width - titleReserve);
     const bool showContext = character.context != "商店預覽" && character.context != "圖鑑預覽";
     label((character.showCost ? std::format("{} · {}星", chessPieceCostLabel(character.printedCost, character.cost), character.star) : std::format("{}星", character.star))
             + (frame.h < 78 && showContext ? " · " + character.context : ""),

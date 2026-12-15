@@ -80,7 +80,6 @@ struct ChessCharacterPresentation
     int printedCost{ };
     int star{ };
     bool showCost = true;
-    bool showTierNameColor{ };
     bool equipmentEditable{ };
     bool banned{ };
     std::string name;
@@ -161,7 +160,7 @@ inline std::vector<PanelTextSourceRow> chessAbilityAttackSpeedDetails(
 
 inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameContent& content,
     int roleId, int star, const std::array<int, 2>& equipmentItemIds,
-    std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats)
+    std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats, int convertedRoleId = -1)
 {
     const auto* role = content.role(roleId);
     assert(role);
@@ -208,7 +207,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         entry.imageGroup = "item";
         entry.imageId = item->id;
         const auto metadata = chessEquipmentMetadata(content, item->id);
-        const auto effects = panelTextRowsForEquipment(metadata, roleId);
+        const auto effects = panelTextRowsForEquipment(content, metadata, roleId, convertedRoleId);
         entry.details.insert(entry.details.end(), effects.begin(), effects.end());
     }
     return result;
@@ -275,7 +274,8 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     }
     loadout.stats = stats;
     const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout, tier);
-    auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities, stats);
+    auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities, stats,
+        context == ChessCharacterContext::BackboneOpening ? roleId : state.backboneConvertedRoleId);
     result.cost = tier;
     result.synergies = std::move(synergies);
     result.equipmentEditable = piece && context == ChessCharacterContext::Owned;

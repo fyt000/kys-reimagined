@@ -36,7 +36,7 @@ UiGeometry::TableColumns<4> overviewCells(int width)
     return {{ 10, 202, width - 98, width - 36 }};
 }
 
-void drawOverviewCells(const ChessOverviewRow& row, UiRect area, const std::vector<std::string>& lines)
+void drawOverviewCells(const ChessOverviewRow& row, UiRect area, const PanelTextLayout& detailText)
 {
     const auto& cells = *row.cells;
     const auto columns = overviewCells(area.w);
@@ -61,13 +61,9 @@ void drawOverviewCells(const ChessOverviewRow& row, UiRect area, const std::vect
         if (combo || row.inspect)
             asset("chess-preparation", iconId(Icon::Right), {area.x + area.w - 24, center - 8, 16, 16}, false, muted);
     }
-    const int advance = size + 4;
-    int y = center - (static_cast<int>(lines.size()) * advance - 4) / 2;
-    for (const auto& lineText : lines)
-    {
-        label(lineText, size, detail.x, y, row.heading ? muted : ink, detail.w - 8);
-        y += advance;
-    }
+    const int top = center - detailText.height / 2;
+    for (const auto& line : detailText.lines)
+        drawChessTermLine(line, detail.x, top + line.y, row.heading ? muted : ink);
     const int valueWidth = Font::getTextDrawSize(cells.value) * size / 2;
     label(cells.value, size, value.x + value.w - valueWidth, center - size / 2, cells.valueColor, value.w);
 }
@@ -637,7 +633,11 @@ void ChessSelectionScreen::inspector(UiRect frame)
             }
             if (!item.summary.empty())
                 drawScrollableText(item.summary, {x, body.y + 8, width, body.h - 16});
-            if (hasDetails)
+            if (item.comboId >= 0)
+                button({ ControlKey::ExpandDetails, item.key }, action, "詳細資料",
+                    [this, index = selected_, id = item.comboId](UiFlow ui) { return showCombo(std::move(ui), index, id); },
+                    { .icon = Icon::Right });
+            else if (hasDetails)
             {
                 button({ ControlKey::ExpandDetails, item.key }, action, "詳細資料", [this]
                     {
@@ -949,7 +949,7 @@ void ChessSelectionScreen::compose()
         if (item.allowFavorite && item.character && Save::getInstance()->chessFavorites().contains(item.character->roleId))
             asset("chess-preparation", iconId(Icon::BookmarkFilled), {frame.x + frame.w - 32, frame.y + 8, 24, 24});
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
-        label(item.title, 19, frame.x + 12, frame.y + 80, ink, frame.w - 24);
+        label(item.title, 19, frame.x + 12, frame.y + 80, item.character ? item.accent : ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
             banned ? negative : shopMode_ ? gold :
                                             muted,
@@ -1085,8 +1085,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         int index;
         int y;
         int height{ };
-        std::vector<std::string> lines;
-        std::vector<PanelTextPhysicalLine> termLines;
+        PanelTextLayout text;
         std::vector<ChessCharacterEntry> entries;
     };
 
@@ -1115,46 +1114,37 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             const auto& row = column.rows[index];
             if (row.heading && index > 0) y += rowGap;
             Row content{ .source = &row, .index = index, .y = y };
-            if (row.cells)
-            {
-                const auto cells = overviewCells(tableWidth(column));
-                const int size = row.heading ? Type::metadata : Type::body;
-                content.lines = wrapLines(row.cells->detail, (cells.width(1) - 8) * 2 / size, DisplayTextWrapping::Prose);
-                content.height = row.heading ? headingHeight : std::max(52, static_cast<int>(content.lines.size()) * (size + 4) + 8);
-                if (row.heading && index == 0) headingSpace = y + headingHeight + rowGap;
-            }
-            else if (row.synergies)
+            if (row.synergies)
             {
                 content.entries = row.synergies();
                 const int perLine = (column.width - 80) / 90;
                 content.height = content.entries.empty() ? 32 :
-                                                           (static_cast<int>(content.entries.size()) + perLine - 1) / perLine * 40;
+                    (static_cast<int>(content.entries.size()) + perLine - 1) / perLine * 40;
             }
             else
             {
-                const int width = column.width - (row.inspect ? 48 : 16);
-                if ((!row.terms.empty() || !row.glossary.text.empty()) && !inspection_)
+                auto detail = row.detail;
+                if (!row.cells && detail.text.empty()) detail.text = row.text;
+                detail.wrapping = DisplayTextWrapping::Prose;
+                detail.spacingAfter = row.cells ? 4 : 6;
+                const bool linkTerms = !row.cells && !inspection_;
+                if (linkTerms)
                 {
-                    const bool useShortText = !row.glossary.text.empty();
-                    PanelTextSourceRow annotated{.text = useShortText ? row.glossary.text : row.text,
-                        .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose};
-                    for (const auto& term : useShortText ? row.glossary.terms : row.terms)
-                    {
+                    auto& terms = detail.glossary.text.empty() ? detail.terms : detail.glossary.terms;
+                    std::erase_if(terms, [&](const ChessTermSpan& term) {
                         const auto* conceptTerm = std::get_if<ChessTerm>(&term.topic);
-                        if (!conceptTerm || !std::ranges::contains(linkedTerms, *conceptTerm))
-                            annotated.terms.push_back(term);
-                    }
-                    auto laidOut = layoutPanelText(std::span(&annotated, 1), width, fontSize, true);
-                    linkedTerms.insert(linkedTerms.end(), laidOut.terms.begin(), laidOut.terms.end());
-                    content.termLines = std::move(laidOut.lines);
-                    content.height = static_cast<int>(content.termLines.size()) * lineHeight;
+                        return conceptTerm && std::ranges::contains(linkedTerms, *conceptTerm);
+                    });
                 }
-                else
-                {
-                    content.lines = wrapDisplayText((row.prefix ? row.prefix->first : "") + row.text,
-                        width * 2 / fontSize, true, DisplayTextWrapping::Prose);
-                    content.height = static_cast<int>(content.lines.size()) * lineHeight;
-                }
+                const int width = row.cells ? overviewCells(tableWidth(column)).width(1) - 8
+                                            : column.width - (row.inspect ? 48 : 16);
+                const int size = row.cells ? (row.heading ? Type::metadata : Type::body) : fontSize;
+                if (!detail.text.empty())
+                    content.text = layoutPanelText(std::span(&detail, 1), width, size, linkTerms);
+                linkedTerms.insert(linkedTerms.end(), content.text.terms.begin(), content.text.terms.end());
+                content.height = row.cells ? (row.heading ? headingHeight : std::max(52, content.text.height + 12))
+                                           : static_cast<int>(content.text.lines.size()) * lineHeight;
+                if (row.cells && row.heading && index == 0) headingSpace = y + headingHeight + rowGap;
             }
             y += content.height + rowGap;
             rows.push_back(std::move(content));
@@ -1241,14 +1231,14 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             if (row.cells)
             {
                 if (row.cells->comboId >= 0) synergyControl(row.cells->comboId, area);
-                drawOverviewCells(row, area, content.lines);
+                drawOverviewCells(row, area, content.text);
                 continue;
             }
-            for (const auto& line : content.termLines)
+            for (const auto& line : content.text.lines)
             {
                 const int lineY = y + line.y;
                 if (lineY >= frame.y + frame.h || lineY + line.fontSize <= frame.y) continue;
-                auto marks = drawChessTermLine(line, x, lineY, row.color);
+                auto marks = drawChessTermLine(line, x + (row.inspect ? 6 : 0), lineY, row.color);
                 for (auto& mark : marks)
                 {
                     mark.sourceColumn = i;
@@ -1256,27 +1246,11 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 }
                 glossaryMarks.insert(glossaryMarks.end(), marks.begin(), marks.end());
             }
-            for (int index = 0; index < static_cast<int>(content.lines.size()); ++index)
-            {
-                int textX = x + (row.inspect ? 6 : 0);
-                int textWidth = width - (row.inspect ? 48 : 16);
-                auto text = content.lines[index];
-                if (row.prefix && text.starts_with(row.prefix->first))
-                {
-                    const auto& [prefix, color] = *row.prefix;
-                    const int prefixWidth = Font::getTextDrawSize(prefix) * fontSize / 2;
-                    label(prefix, fontSize, textX, y + index * lineHeight, color, prefixWidth);
-                    text.erase(0, prefix.size());
-                    textX += prefixWidth;
-                    textWidth -= prefixWidth;
-                }
-                label(text, fontSize, textX, y + index * lineHeight, row.color, textWidth);
-            }
         }
         renderer->popClip();
         if (heading)
             drawOverviewCells(*heading->source, {x, viewport.y - rowGap - headingHeight, tableWidth(item.overview[i]), headingHeight},
-                heading->lines);
+                heading->text);
         x += width;
     }
     details_->drawScrollbars();

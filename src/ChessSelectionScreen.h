@@ -34,7 +34,6 @@ inline ChessSelectionImage chessSelectionIcon(ChessUiStyle::Icon icon)
 struct ChessOverviewCells
 {
     ChessSelectionImage image;
-    std::string detail;
     std::string value;
     Color valueColor = ChessUiStyle::muted;
     int comboId = -1;
@@ -47,9 +46,7 @@ struct ChessOverviewRow
     bool heading{ };
     std::function<ChessCharacterPresentation()> inspect;
     std::function<std::vector<ChessCharacterEntry>()> synergies;
-    std::optional<std::pair<std::string, Color>> prefix;
-    std::vector<ChessTermSpan> terms;
-    ChessAnnotatedText glossary;
+    PanelTextSourceRow detail;
     std::optional<ChessOverviewCells> cells;
 };
 
@@ -81,6 +78,7 @@ struct ChessSelectionItem
     std::function<ChessComboBrowseData()> comboSource;
     std::vector<PanelTextSourceRow> effectRows;
     bool expandEffectRows{};
+    int comboId = -1;
     bool actionEnabled = true;
     std::string actionLabel;
     std::string key;
