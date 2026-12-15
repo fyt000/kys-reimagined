@@ -126,6 +126,53 @@ def split_prop(sprite: Sprite, tile_w: int, tile_h: int, *, axis: Literal["x", "
     )
 
 
+def brazier_frames(sprite: Sprite, scale: int) -> Animation:
+    """Bake curling flames above the coals, keeping the front lip and feet fixed."""
+    image, (ax, ay) = sprite
+    pad = 16 * scale
+    base = Image.new("RGBA", (image.width, image.height + pad))
+    base.paste(image, (0, pad))
+    yy, xx = np.mgrid[: base.height, : base.width].astype(np.float32)
+    x = (xx + 0.5 - ax) / scale
+    z = 18 - (yy + 0.5 - pad) / scale
+    lip = np.clip(z - 0.019 * x**2, 0, 1)
+    frames = []
+    for phase in np.arange(6) * (np.pi / 3):
+        heat = np.zeros_like(x)
+        for offset, height, width, shift in ((-7, 16, 5, 2), (0, 26, 7, 0), (7, 14, 5, 4)):
+            t = phase + shift
+            h = z / (height + 3 * np.sin(t))
+            curve = 3 * np.sin(6 * h - t) * h + 1.6 * np.sin(10 * h - 2 * t)
+            distance = np.abs(x - offset - curve)
+            heat = np.maximum(heat, 1 - h - distance / width)
+        glow = np.exp(-(x / 13) ** 2 - ((z - 6) / 14) ** 2) * (0.45 + 0.08 * np.sin(phase))
+        fire = np.clip(heat * 4, 0, 1)
+        layer = np.empty((base.height, base.width, 4), dtype=np.uint8)
+        layer[..., 0] = 255
+        layer[..., 1] = np.clip(65 + 265 * heat, 60, 248)
+        layer[..., 2] = np.clip(15 + 300 * (heat - 0.45), 8, 162)
+        layer[..., 3] = 255 * lip * np.maximum(fire, glow)
+        frames.append(Image.alpha_composite(base, Image.fromarray(layer)))
+    return frames, (ax, ay + pad)
+
+
+def basin_frames(sprite: Sprite) -> Animation:
+    """Confine moving sky reflections to the ellipse inside the carved rim."""
+    image, anchor = sprite
+    yy, xx = np.mgrid[: image.height, : image.width].astype(np.float32)
+    u = (xx / image.width - 0.665) / 0.125
+    v = (yy / image.height - 0.507) / 0.073
+    fade = np.clip(4 * (1 - u**2 - v**2), 0, 1)
+    frames = []
+    for phase in np.arange(6) * (np.pi / 3):
+        wave = np.sin(8 * v + 3 * u**2 - phase) + 0.55 * np.cos(5 * u + phase)
+        glint = fade * (0.12 * wave + np.maximum(wave - 0.65, 0) ** 2)
+        pixels = np.array(image)
+        pixels[..., :3] = np.clip(pixels[..., :3] + glint[..., None] * [41, 59, 64], 0, 255)
+        frames.append(Image.fromarray(pixels))
+    return frames, anchor
+
+
 def make_waving_banner_frames(
     sprite: Sprite,
     scale: int,

@@ -307,6 +307,19 @@ int structureMask(const std::array<StructureKind, kCells>& structKind, int x, in
     return bm;
 }
 
+BiomeKitSpriteRef naturalGroundDecal(int x, int y, int mapId, GroundKind ground)
+{
+    // Reserve full stepping stones for authored paths. Scatter only low details
+    // on open terrain so an isolated decal never looks like a blocked tile.
+    if (x % 2 || y % 2) return {};
+    const bool grass = ground == GroundKind::Grass;
+    const int roll = (x * 97 + y * 131 + mapId * 17) % 23;
+    if (roll == 11) return {BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves};
+    if (roll == 5 || (grass && roll == 0))
+        return {BiomeKitPack::SharedNature, grass ? NatureKitSprite::kDecalCloverTuft : NatureKitSprite::kDecalPebbles};
+    return {};
+}
+
 template <typename Pred>
 BiomeKitSpriteRef soilBlobSprite(
     BiomeKitPack pack, int blobBase, int altBase, int x, int y, int selfVal, Pred&& isSoil, bool oobVal = false)
@@ -1069,18 +1082,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                         NatureKitSprite::kDirtOnGrassStraightAltBase,
                         x, y, 0, isDirtGround);
                 }
-                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
-                    && (x % 2 == 0) && (y % 2 == 0))
+                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
-                    const int hDec = (x * 73 + y * 151 + battlefield.id * 29) % 29;
-                    if (hDec == 0)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
-                    }
-                    else if (hDec == 7)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalCloverTuft };
-                    }
+                    ov = naturalGroundDecal(x, y, battlefield.id, GroundKind::Grass);
                 }
                 plan.cells[cell].groundOverlay = ov;
                 break;
@@ -1093,25 +1097,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     NatureKitSprite::kGrassOnEarthBlobBase,
                     NatureKitSprite::kGrassOnEarthStraightAltBase,
                     x, y, 1, isDirtGround);
-                if (!grassOv.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
-                    && (x % 2 == 0) && (y % 2 == 0))
+                if (!grassOv.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
-                    const int hDec = (x * 97 + y * 131 + battlefield.id * 17) % 23;
-                    if (hDec == 0)
-                    {
-                        grassOv = {
-                            BiomeKitPack::SharedNature,
-                            ((x + y) % 4 == 0) ? NatureKitSprite::kDecalSteppingStones : NatureKitSprite::kDecalSteppingStonesFlip,
-                        };
-                    }
-                    else if (hDec == 5)
-                    {
-                        grassOv = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalPebbles };
-                    }
-                    else if (hDec == 11)
-                    {
-                        grassOv = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
-                    }
+                    grassOv = naturalGroundDecal(x, y, battlefield.id, GroundKind::Dirt);
                 }
                 plan.cells[cell].groundOverlay = grassOv;
                 break;
@@ -1511,21 +1499,6 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
-                case 1329:
-                case 1330:
-                case 1331:
-                case 1332:
-                case 1335:
-                case 1336:
-                {
-                    const BiomeKitSpriteRef ref{
-                        BiomeKitPack::PalaceEstate,
-                        (b % 2 == 0) ? PalaceKitSprite::kArmchairSe : PalaceKitSprite::kArmchairSw,
-                    };
-                    plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
-                    break;
-                }
                 case 1805:    // Stone Paifang gate archway pair along y (1805 above 1804), or standalone gate column
                     if (y + 1 < kGrid && bldgTile(x, y + 1) == 1804 && !claimed[cell] && !claimed[idx(x, y + 1)])
                     {
@@ -1773,21 +1746,25 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                 case 1222:
                     ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kScreenSe };
                     break;
-                case 1454:
-                    ref = {
-                        BiomeKitPack::PalaceEstate,
-                        (y > 0 && isHallStructural(structKind[idx(x, y - 1)]))
-                            ? PalaceKitSprite::kArmchairSw
-                            : PalaceKitSprite::kArmchairSe,
-                    };
-                    break;
+                case 1329:
+                case 1330:
+                case 1331:
+                case 1332:
+                case 1335:
+                case 1336:
                 case 1339:
-                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSe };
-                    break;
+                case 1454:
                 case 1455:
                 case 1300:
-                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSw };
+                {
+                    // Keep the rear row together at inside corners. A chair backed by
+                    // the west wall faces +X, one backed by the north wall faces +Y.
+                    const bool north = y > 0 && isHallStructural(structKind[idx(x, y - 1)]);
+                    const bool west = x > 0 && isHallStructural(structKind[idx(x - 1, y)]);
+                    const bool faceSw = north || (!west && (b == 1335 || b == 1455 || b == 1300));
+                    ref = { BiomeKitPack::PalaceEstate, faceSw ? PalaceKitSprite::kArmchairSw : PalaceKitSprite::kArmchairSe };
                     break;
+                }
                 case 1299:
                 case 1338:
                     ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kStool };
@@ -2319,18 +2296,9 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                     NatureKitSprite::kDirtOnGrassBlobBase,
                     NatureKitSprite::kDirtOnGrassStraightAltBase,
                     x, y, 0, isDirtGround);
-                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
-                    && (x % 2 == 0) && (y % 2 == 0))
+                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
-                    const int hDec = (x * 73 + y * 151 + submapId * 29) % 29;
-                    if (hDec == 0)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
-                    }
-                    else if (hDec == 7)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalCloverTuft };
-                    }
+                    ov = naturalGroundDecal(x, y, submapId, GroundKind::Grass);
                 }
                 plan.cells[cell].groundOverlay = ov;
                 break;
@@ -2343,21 +2311,9 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                     NatureKitSprite::kGrassOnEarthBlobBase,
                     NatureKitSprite::kGrassOnEarthStraightAltBase,
                     x, y, 1, isDirtGround);
-                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
-                    && (x % 2 == 0) && (y % 2 == 0))
+                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None)
                 {
-                    const int hDec = (x * 97 + y * 131 + submapId * 17) % 23;
-                    if (hDec == 0)
-                    {
-                        ov = {
-                            BiomeKitPack::SharedNature,
-                            ((x + y) % 4 == 0) ? NatureKitSprite::kDecalSteppingStones : NatureKitSprite::kDecalSteppingStonesFlip,
-                        };
-                    }
-                    else if (hDec == 5)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalPebbles };
-                    }
+                    ov = naturalGroundDecal(x, y, submapId, GroundKind::Dirt);
                 }
                 plan.cells[cell].groundOverlay = ov;
                 break;

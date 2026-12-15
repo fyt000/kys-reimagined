@@ -5,21 +5,21 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from ..model import PackSpec, Sprite
-from ..props import chroma_key_magenta, crop_scale_shadow, flip_prop, sheet_cell, visible_crop
+from ..model import PackSpec, Sprite, SpriteMap
+from ..props import basin_frames, chroma_key_magenta, crop_scale_shadow, flip_prop, sheet_cell, visible_crop
 from ..sampling import load_pixels
-from ..terrain import ground_sprites
+from ..terrain import grass_tiles, ground_sprites, periodic_sprites
 from ..transitions import soil_sprites
 
 
-def build(spec: PackSpec) -> dict[int, Sprite]:
-    sprites = ground_sprites(0, spec, "ground_grass")
+def build(spec: PackSpec) -> SpriteMap:
+    sprites = periodic_sprites(0, grass_tiles(spec, "ground_grass"))
     sprites.update(ground_sprites(16, spec, "ground_dirt", brightness=0.96, contrast=1.06))
     sprites.update(soil_sprites(80, spec, "ground_dirt", brightness=0.96))
     _decals(spec, sprites)
     _trees(spec, sprites)
     _understory(spec, sprites)
-    return sprites
+    return {**sprites, 73: basin_frames(sprites[73])}
 
 
 def _decals(spec: PackSpec, sprites: dict[int, Sprite]) -> None:

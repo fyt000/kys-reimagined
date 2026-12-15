@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from ..model import PackSpec, Sprite
-from ..props import chroma_key_magenta, crop_scale_shadow, flip_prop, sheet_cell, split_prop, visible_crop
+from ..model import PackSpec, Sprite, SpriteMap
+from ..props import brazier_frames, chroma_key_magenta, crop_scale_shadow, flip_prop, sheet_cell, split_prop, visible_crop
 from ..sampling import load_pixels
 from ..terrain import (
     ground_sprites,
@@ -21,7 +21,7 @@ from ..walls.roofs import build_ext_palace_wall_tile
 from ..walls.timber import build_int_timber_wall_tile
 
 
-def build(spec: PackSpec) -> dict[int, Sprite]:
+def build(spec: PackSpec) -> SpriteMap:
     tile_w, tile_h = spec.tile_size
 
     sprites = ground_sprites(0, spec, "ground_courtyard")
@@ -43,7 +43,7 @@ def build(spec: PackSpec) -> dict[int, Sprite]:
     _exterior(spec, sprites)
     _interior(spec, sprites)
     _furniture(spec, sprites)
-    return sprites
+    return {**sprites, 192: brazier_frames(sprites[192], spec.scale)}
 
 
 def _walls(spec: PackSpec, sprites: dict[int, Sprite]) -> None:

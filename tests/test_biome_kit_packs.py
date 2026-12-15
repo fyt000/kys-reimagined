@@ -23,6 +23,8 @@ from tools.biome_kit.manifest import load_packs
 from tools.biome_kit.model import PackSpec
 from tools.biome_kit.packs import chess_hubs, mountain_cave, mountain_sect, riverside, shared_nature
 from tools.biome_kit.props import (
+    basin_frames,
+    brazier_frames,
     chroma_key_magenta,
     flip_prop,
     make_waving_banner_frames,
@@ -101,6 +103,43 @@ class SpriteTests(unittest.TestCase):
         image, anchor = crop_wall(canvas, (9, 11))
         self.assertEqual(image.size, (14, 6))
         self.assertEqual(anchor, (5, 10))
+        aligned, pivot = crop_wall(canvas, (9, 11), scale=2)
+        self.assertEqual(pivot, (6, 10))
+        self.assertEqual(aligned.crop(aligned.getbbox()), image)
+
+    def test_stone_hall_has_one_complete_lattice_per_straight_bay(self) -> None:
+        sheet = np.zeros((1024, 1024, 3), dtype=np.float32)
+        for x in (512, 685, 850, 1024):
+            sheet[650:728, x - 40 : x + 40, 0] = 200
+        plain = mountain_sect._hall_bay(sheet, window=False)
+        self.assertFalse(plain.any())
+        bay = mountain_sect._hall_bay(sheet, window=True)
+        for mask in (5, 10):
+            image, (ax, ay) = build_masonry_wall(
+                bay[:88], bay[94:406], bay[412:], 72, 36, 192, mask, flat_cap_rgb=(0, 0, 0)
+            )
+            self.assertEqual((ax % 2, ay % 2), (0, 0))
+            # Inspect just the long face. The neighboring bay hides the end face.
+            left = ax - round(72 * (0.28 if mask == 5 else 0.72))
+            columns = np.any(np.asarray(image)[:, left : left + 72, 0] > 80, axis=0)
+            self.assertEqual(np.count_nonzero(np.diff(columns)), 2)
+            self.assertGreater(columns.sum(), 30)
+
+    def test_fire_and_reflections_loop_without_moving_their_supports(self) -> None:
+        for animate, size, anchor in (
+            (lambda sprite: brazier_frames(sprite, 2), (88, 140), (44, 116)),
+            (basin_frames, (208, 135), (104, 104)),
+        ):
+            image = Image.new("RGBA", size, (80, 90, 70, 255))
+            frames, (ax, ay) = animate((image, anchor))
+            self.assertEqual(len(frames), 6)
+            self.assertEqual(len({frame.tobytes() for frame in frames}), 6)
+            self.assertEqual(ax, anchor[0])
+            for frame in frames:
+                self.assertEqual(frame.size, frames[0].size)
+                self.assertEqual(frame.height - ay, image.height - anchor[1])
+                self.assertEqual(frame.crop((0, ay - 20, frame.width, frame.height)),
+                                 image.crop((0, anchor[1] - 20, image.width, image.height)))
 
     def test_pitched_and_flat_roofs_share_the_same_ground_contact(self) -> None:
         band = np.full((24, 40, 3), 120, dtype=np.float32)

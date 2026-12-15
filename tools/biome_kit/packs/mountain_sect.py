@@ -15,8 +15,8 @@ from ..props import (
     split_prop,
     visible_crop,
 )
-from ..sampling import load_pixels, sample_bilinear_clamp
-from ..terrain import ground_sprites
+from ..sampling import load_pixels, make_seamless_wrap, sample_bilinear_clamp
+from ..terrain import ground_sprites, material_tiles, periodic_sprites
 from ..transitions import soil_sprites
 from ..walls.paper import make_paper_wall_cap, make_paper_wall_face
 from ..walls.railings import build_wood_fence_tile
@@ -31,9 +31,14 @@ def build(spec: PackSpec) -> SpriteMap:
         (288, "ground_wood_plank"),
         (304, "ground_bluestone"),
         (320, "ground_temple_stone"),
-        (336, "ground_granite_ridge"),
     ):
         sprites.update(ground_sprites(first, spec, name))
+    # Dress the summit in cut slabs. Keep the granite's silver tone, but avoid
+    # repeating a network of dark fissures across the entire fighting floor.
+    silver = load_pixels(spec.source("ground_granite_ridge")).mean(axis=(0, 1))
+    slabs = np.rot90(load_pixels(spec.source("ground_bluestone"))).astype(np.float32)
+    slabs = silver + 0.78 * (slabs - slabs.mean(axis=(0, 1)))
+    sprites.update(periodic_sprites(336, material_tiles(make_seamless_wrap(slabs), *spec.tile_size)))
     _cottage(spec, sprites)
     _go_camp(spec, sprites)
     _architecture(spec, sprites)
@@ -218,6 +223,19 @@ def _landmarks(spec: PackSpec) -> SpriteMap:
     return sprites
 
 
+def _hall_bay(walls: np.ndarray, *, window: bool) -> np.ndarray:
+    # One full lattice between the two mortar joints. The sheet starts and ends
+    # halfway through a window, so repeating a half-sheet clips every other one.
+    bay = walls[522:1014, 600:768].copy()
+    # The brackets are staggered relative to the windows in the elevation.
+    bay[:94] = walls[522:616, 684:852]
+    if not window:
+        # Short returns and intersections have no room for a complete opening.
+        # Continue the same courses of ashlar from below the sill.
+        bay[94:211] = bay[244:361]
+    return bay
+
+
 def _architecture(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
     scale = spec.scale
     tile_w, tile_h = spec.tile_size
@@ -261,10 +279,11 @@ def _architecture(spec: PackSpec, sprites: dict[int, Sprite]) -> None:
         )
     # 80..95: Ashlar limestone temple hall wall matching InteriorWall height (96px) & mahogany cornice flush at every joint
     for bm in range(16):
+        bay = _hall_bay(walls_rgb, window=bm in (5, 10))
         sprites[80 + bm] = build_masonry_wall(
-            walls_rgb[522:610, 520:1016],
-            walls_rgb[616:928, 520:1016],
-            walls_rgb[934:1014, 520:1016],
+            bay[:88],
+            bay[94:406],
+            bay[412:],
             tile_w,
             tile_h,
             96 * scale,
@@ -293,7 +312,7 @@ def _paper_walls(walls_rgb: np.ndarray, pf_std: np.ndarray, sprites: dict[int, S
     sprites[403] = make_paper_wall_cap(walls_rgb[40:124, 578:940], size=64, bevel_strength=0.10)
     sprites[404] = make_paper_wall_face(walls_rgb[554:1014, 100:400], 128, 200, bottom_ao=0.12)
     sprites[405] = make_paper_wall_cap(walls_rgb[554:626, 100:400], size=64, bevel_strength=0.10)
-    sprites[406] = make_paper_wall_face(walls_rgb[522:1014, 594:916], 128, 200, bottom_ao=0.12)
+    sprites[406] = make_paper_wall_face(_hall_bay(walls_rgb, window=True), 128, 200, bottom_ao=0.12)
     sprites[407] = make_paper_wall_cap(walls_rgb[524:544, 594:916], size=64, tint_rgb=(108.0, 74.0, 52.0))
     sprites[408] = make_paper_wall_face(
         pf_std[200:358, 42:468, :],

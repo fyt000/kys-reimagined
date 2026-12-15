@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 from PIL import Image
 
 from .model import PackSpec, Sprite
 from .sampling import diamond_coordinates, load_pixels, make_seamless_wrap, sample_bilinear_wrap
-from .terrain import grade_ground_rgb
+from .terrain import grade_ground_rgb, meadow_grass
 
 
 def _corner(a: int, b: int, diagonal: int) -> int:
@@ -36,9 +34,8 @@ def _reachable_corner_codes() -> list[tuple[int, tuple[int, int, int, int]]]:
     return sorted(seen.items())
 
 
-def _tile_texture(path: Path, brightness: float, contrast: float) -> np.ndarray:
+def _tile_texture(full: np.ndarray) -> np.ndarray:
     """Wrap one tile of detail and match the mean tone of the full 4x4 ground."""
-    full = grade_ground_rgb(load_pixels(path).astype(np.float32), brightness, contrast)
     h, w = full.shape[:2]
     cropped = make_seamless_wrap(full[: h // 4 + 32, : w // 4 + 32])
     offset = make_seamless_wrap(full).mean(axis=(0, 1)) - cropped.mean(axis=(0, 1))
@@ -50,8 +47,9 @@ def soil_sprites(first: int, spec: PackSpec, earth: str, *, brightness: float) -
     tile_w, tile_h = spec.tile_size
     w_img, h_img = tile_w * 2, tile_h * 2
     fx, fy, inside = diamond_coordinates(tile_w, tile_h)
-    earth_rgb = sample_bilinear_wrap(_tile_texture(spec.source(earth), brightness, 1.06), fx, fy)
-    grass_rgb = sample_bilinear_wrap(_tile_texture(spec.source("ground_grass"), 1.0, 1.0), fx, fy)
+    soil = grade_ground_rgb(load_pixels(spec.source(earth)).astype(np.float32), brightness, 1.06)
+    earth_rgb = sample_bilinear_wrap(_tile_texture(soil), fx, fy)
+    grass_rgb = sample_bilinear_wrap(_tile_texture(meadow_grass(spec.source("ground_grass"))), fx, fy)
 
     # High-pass local micro-detail height maps so organic blade edges never bias visible transition pixels brighter than base tiles.
     def local_highpass(field_2d: np.ndarray, radius: int = 4) -> np.ndarray:
@@ -121,7 +119,7 @@ def soil_sprites(first: int, spec: PackSpec, earth: str, *, brightness: float) -
                 b_field = b_field + amp * np.sin(np.pi * v_c) * (4.0 * u_c * (1.0 - u_c) * (1.0 - u_c))
 
         # Crisp blade-driven transition using identical symmetric blend on both sides so shared edges match cleanly.
-        field = b_field + n_per + 0.115 * (h_earth - h_grass)
+        field = b_field + n_per + 0.065 * (h_earth - h_grass)
         width = 0.105
         t_earth = np.clip((field - (0.50 - width)) / (2.0 * width), 0.0, 1.0)
         a_earth = t_earth * t_earth * (3.0 - 2.0 * t_earth)

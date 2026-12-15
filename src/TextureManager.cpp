@@ -208,13 +208,14 @@ struct FrameSourceLookup
 
 static int requiredMultiFrameCount(const GroupInfo& group, int num)
 {
-    if ((group.path.ends_with("/kit-mountain-sect") || group.path.ends_with("\\kit-mountain-sect"))
-        && (num == KysChess::SectKitSprite::kWarBanner || num == KysChess::SectKitSprite::kWarBannerFlip))
-    {
-        return 6;
-    }
-    if ((group.path.ends_with("/kit-riverside") || group.path.ends_with("\\kit-riverside"))
-        && num >= KysChess::RiversideKitSprite::kWaterMotionBase && num < KysChess::RiversideKitSprite::kWaterMotionEnd)
+    const std::string_view path = group.path;
+    const auto name = path.substr(path.find_last_of("/\\") + 1);
+    if ((name == "kit-palace-estate" && num == KysChess::PalaceKitSprite::kBrazier)
+        || (name == "kit-shared-nature" && num == KysChess::NatureKitSprite::kBoulderBasin)
+        || (name == "kit-mountain-sect"
+            && (num == KysChess::SectKitSprite::kWarBanner || num == KysChess::SectKitSprite::kWarBannerFlip))
+        || (name == "kit-riverside"
+            && num >= KysChess::RiversideKitSprite::kWaterMotionBase && num < KysChess::RiversideKitSprite::kWaterMotionEnd))
     {
         return 6;
     }

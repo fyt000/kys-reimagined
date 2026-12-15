@@ -84,7 +84,10 @@ def build_masonry_wall(
             return
         along, zw = p[win], z[win]
         v = 1.0 - np.clip((zw - z0) / (z1 - z0), 0.0, 1.0)
-        u = (along + float(trim.bay_parity)) * 0.25 if trim else along * 0.5
+        if trim:
+            u = (along + float(trim.bay_parity)) * 0.25
+        else:
+            u = along if flat_cap_rgb is not None else along * 0.5
         col = sample_bilinear_clamp(tex, u, v) * shade
         if body:
             if trim and bitmask not in (5, 10):

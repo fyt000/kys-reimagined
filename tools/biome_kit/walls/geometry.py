@@ -7,7 +7,7 @@ from typing import TypeAlias
 import numpy as np
 from PIL import Image
 
-from ..model import Anchor, Sprite
+from ..model import LOGICAL_TILE_W, Anchor, Sprite
 
 Box: TypeAlias = tuple[float, float, float, float]
 
@@ -28,11 +28,15 @@ def arm_boxes(mask: int, half_width: float) -> list[Box]:
     return boxes
 
 
-def crop_wall(canvas: np.ndarray, anchor: Anchor) -> Sprite:
+def crop_wall(canvas: np.ndarray, anchor: Anchor, scale: int = 1) -> Sprite:
     """Trim the transparent border while preserving the projected world anchor."""
     rgba = np.clip(canvas.round(), 0, 255).astype(np.uint8)
     ys, xs = np.nonzero(rgba[..., 3])
     x0, y0 = int(xs.min()), int(ys.min())
+    # index.txt stores logical pixels. Keep the extra transparent texel where
+    # rounding a cropped 2x pivot would offset the next bay or corner.
+    x0 -= (x0 - anchor[0]) % scale
+    y0 -= (y0 - anchor[1]) % scale
     return Image.fromarray(rgba[y0 : ys.max() + 1, x0 : xs.max() + 1]), (anchor[0] - x0, anchor[1] - y0)
 
 
@@ -83,7 +87,7 @@ class WallRaster:
         self.canvas[..., 3] = ao * 255.0
 
     def sprite(self) -> Sprite:
-        return crop_wall(self.canvas, self.anchor)
+        return crop_wall(self.canvas, self.anchor, max(1, self.tile_w // LOGICAL_TILE_W))
 
     def side(
         self,
@@ -126,12 +130,17 @@ class WallRaster:
         dy = (self.py + z * float(self.height)) / float(self.tile_h)
         u, v = 0.5 * (dx + dy), 0.5 * (dy - dx)
         depth = u + v + bias
+        # Back the next tile's antialiased edge with one pixel of cap. The
+        # nearer bay draws last, so this never extends a free end or corner.
+        end_u = u1 + (1 / self.tile_h if u1 == 1 else 0)
+        end_v = v1 + (1 / self.tile_h if v1 == 1 else 0)
         visible = (
-            (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (depth > self.depth)
+            (u >= u0 - 1e-4) & (u <= end_u + 1e-4) & (v >= v0 - 1e-4) & (v <= end_v + 1e-4) & (depth > self.depth)
         )
         if rim_rgb is not None:
-            du = np.minimum(u[visible] - u0, u1 - u[visible])
-            dv = np.minimum(v[visible] - v0, v1 - v[visible])
+            # A connected arm ends at the tile boundary, not at an exposed edge.
+            du = np.minimum(u[visible] - u0 if u0 > 0 else 1, u1 - u[visible] if u1 < 1 else 1)
+            dv = np.minimum(v[visible] - v0 if v0 > 0 else 1, v1 - v[visible] if v1 < 1 else 1)
             rim = np.minimum(du, dv) < rim_width
             rgb = np.where(rim[:, None], rim_rgb, rgb)
         self.paint(visible, depth, rgb)

@@ -41,6 +41,37 @@ void setBldg(ChessBattlefieldDefinition& def, int x, int y, int tile)
 
 }    // namespace
 
+TEST_CASE("Hall seating follows the backing wall and keeps the aisle clear", "[chess][biome_kit]")
+{
+    auto hall = makeEmptyBattlefield(20);
+    const int row[] = {1329, 1330, 1331, 1336};
+    for (int i = 0; i < 4; ++i)
+    {
+        setBldg(hall, 15 + i, 16, 2125);
+        setBldg(hall, 15 + i, 17, row[i]);
+    }
+    for (int y = 17; y <= 20; ++y)
+        setBldg(hall, 14, y, 2121);
+    setBldg(hall, 15, 18, 1332);
+    setBldg(hall, 15, 19, 1300);
+    setBldg(hall, 15, 20, 1455);
+    setBldg(hall, 18, 18, 1335);
+    const auto plan = resolveBattlefieldBiomeKit(hall);
+    REQUIRE(plan);
+    for (int x = 15; x <= 18; ++x)
+    {
+        CHECK(plan->at(x, 17).foregroundPrimary.spriteId == PalaceKitSprite::kArmchairSw);
+        CHECK(plan->at(x, 17).occupied);
+    }
+    for (int y = 18; y <= 20; ++y)
+    {
+        CHECK(plan->at(15, y).foregroundPrimary.spriteId == PalaceKitSprite::kArmchairSe);
+        CHECK(plan->at(15, y).occupied);
+        CHECK_FALSE(plan->at(16, y).occupied);
+    }
+    CHECK(plan->at(18, 18).foregroundPrimary.spriteId == PalaceKitSprite::kArmchairSw);
+}
+
 TEST_CASE("Observatory caves fit a complete star chart without changing collision", "[chess][biome_kit]")
 {
     using namespace ChessHubKitSprite;
