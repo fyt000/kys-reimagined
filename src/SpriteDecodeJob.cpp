@@ -154,91 +154,21 @@ std::optional<DecodedSpriteSurface> SpriteDecodeJob::poll()
 
 #else
 
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
+
 #include <algorithm>
 #include <chrono>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
 #include <thread>
-#include <vector>
-
-namespace
-{
-class SpriteDecodePool
-{
-public:
-    static SpriteDecodePool& instance()
-    {
-        static SpriteDecodePool pool;
-        return pool;
-    }
-
-    std::future<DecodedSpriteSurface> enqueue(SpriteRawSource source)
-    {
-        std::packaged_task<DecodedSpriteSurface()> task([src = std::move(source)]() {
-            return decodeSpriteCandidates(src);
-        });
-        auto future = task.get_future();
-        {
-            std::lock_guard lock(mutex_);
-            tasks_.push_back(std::move(task));
-        }
-        cv_.notify_one();
-        return future;
-    }
-
-private:
-    SpriteDecodePool()
-    {
-        const unsigned hw = std::thread::hardware_concurrency();
-        const unsigned count = std::clamp(hw / 2, 2u, 6u);
-        workers_.reserve(count);
-        for (unsigned i = 0; i < count; ++i)
-        {
-            workers_.emplace_back([this]() { run(); });
-        }
-    }
-
-    ~SpriteDecodePool()
-    {
-        {
-            std::lock_guard lock(mutex_);
-            stopping_ = true;
-        }
-        cv_.notify_all();
-        for (auto& worker : workers_)
-        {
-            if (worker.joinable()) worker.join();
-        }
-    }
-
-    void run()
-    {
-        for (;;)
-        {
-            std::packaged_task<DecodedSpriteSurface()> task;
-            {
-                std::unique_lock lock(mutex_);
-                cv_.wait(lock, [this]() { return stopping_ || !tasks_.empty(); });
-                if (stopping_ && tasks_.empty()) return;
-                task = std::move(tasks_.front());
-                tasks_.pop_front();
-            }
-            task();
-        }
-    }
-
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::deque<std::packaged_task<DecodedSpriteSurface()>> tasks_;
-    std::vector<std::thread> workers_;
-    bool stopping_{};
-};
-}
 
 SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source)
-    : future_(SpriteDecodePool::instance().enqueue(std::move(source)))
 {
+    static boost::asio::thread_pool pool(std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u));
+    std::packaged_task<DecodedSpriteSurface()> decode([source = std::move(source)] {
+        return decodeSpriteCandidates(source);
+    });
+    future_ = decode.get_future();
+    boost::asio::post(pool, std::move(decode));
 }
 
 SpriteDecodeJob::~SpriteDecodeJob() = default;
