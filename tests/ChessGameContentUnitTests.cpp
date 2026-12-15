@@ -604,13 +604,25 @@ TEST_CASE("battle YAML binds ordered formation slots to validated terrain", "[ch
     地形ID: 4
     音樂ID: 7
     輪替: true
-    我方站位: [[32, 21], [30, 23]]
-    敵方站位: [[21, 30]]
+    我方站位: [[32, 21], [30, 23], [28, 21], [26, 21], [24, 21], [22, 21], [20, 21], [18, 21], [16, 21], [14, 21], [12, 21]]
+    敵方站位: [[21, 30], [23, 30], [25, 30], [27, 30], [29, 30], [31, 30], [33, 30], [35, 30], [37, 30], [39, 30], [41, 30], [43, 30]]
     我方分身: [[34, 21]]
 )");
     auto map = maps["戰場列表"][0];
+    ChessGameContentData data;
+    data.balance.challenges.emplace_back().enemies.resize(12);
     bool valid = false;
     SECTION("tile IDs use row-major order and slot counts determine capacity") { valid = true; }
+    SECTION("missing final ally slot") { map["我方站位"].remove(10); }
+    SECTION("standalone map too small for a full formation")
+    {
+        map["輪替"] = false;
+        data.balance.challenges.clear();
+        map["敵方站位"].remove(11);
+        map["敵方站位"].remove(10);
+    }
+    SECTION("missing challenge reserve") { map["敵方站位"].remove(11); }
+    SECTION("campaign requires more enemies than challenges") { data.balance.enemyTable.emplace_back().resize(13); }
     SECTION("missing row") { ground.erase(0, ground.find('\n') + 1); }
     SECTION("short row") { buildings.erase(0, 2); }
     SECTION("long row") { ground.insert(0, "1 "); }
@@ -638,7 +650,6 @@ TEST_CASE("battle YAML binds ordered formation slots to validated terrain", "[ch
     files.write("chess_battlefields.yaml", YAML::Dump(fields));
     files.write("chess_battle_maps.yaml", YAML::Dump(maps));
     ChessDiagnosticCollector diagnostics;
-    ChessGameContentData data;
     REQUIRE(ChessBattleMapCatalog::load(files.path(), data, diagnostics.sink()) == valid);
     if (!valid)
     {
@@ -650,12 +661,17 @@ TEST_CASE("battle YAML binds ordered formation slots to validated terrain", "[ch
     CHECK(layers[8 * 64 + 5] == 179 * 2);
     CHECK(layers[64 * 64 + 7 * 64 + 3] == 1430 * 2);
     const auto& loaded = data.battleMaps.at(700);
-    CHECK(loaded.teammatePositions == std::vector<ChessBattleMapPosition>{{32, 21}, {30, 23}});
+    REQUIRE(loaded.teammatePositions.size() == kChessFormationSlotCount);
+    CHECK(loaded.teammatePositions[0] == ChessBattleMapPosition{32, 21});
+    CHECK(loaded.teammatePositions[1] == ChessBattleMapPosition{30, 23});
+    CHECK(loaded.teammatePositions.back() == ChessBattleMapPosition{12, 21});
     CHECK(loaded.enemyClonePositions.empty());
     const ChessGameContent content(std::move(data));
-    CHECK(BattleSetupFactory::mapCanFit(content, 700, 2, 1));
-    CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 3, 1));
-    CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 2, 2));
+    CHECK(BattleSetupFactory::mapCanFit(content, 700, 11, 12));
+    CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 12, 12));
+    CHECK_FALSE(BattleSetupFactory::mapCanFit(content, 700, 11, 13));
+    CHECK(ChessBattleMapCatalog::fittingMapIds(content, 11, 12)
+        == ChessBattleMapCatalog::fittingMapIds(content, 1, 1));
 }
 
 TEST_CASE("challenge configuration rejects duplicate challenge names", "[chess][content][config]")

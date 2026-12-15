@@ -1,6 +1,7 @@
 #include "ChessBattleMapCatalog.h"
 #include "BattleSetupFactory.h"
 #include "BiomeKit.h"
+#include "ChessSessionTypes.h"
 #include "Utf8Path.h"
 #include "yaml-cpp/yaml.h"
 
@@ -113,8 +114,20 @@ Regions walkableRegions(const ChessBattlefieldDefinition& field)
     return regions;
 }
 
-void validateFormation(const ChessBattleMapDefinition& map, const Regions& regions, const YAML::Mark& mark)
+std::size_t requiredEnemySlots(const BalanceConfig& balance)
 {
+    std::size_t slots = kChessFormationSlotCount;
+    for (const auto& enemies : balance.enemyTable) slots = std::max(slots, enemies.size());
+    for (const auto& challenge : balance.challenges) slots = std::max(slots, challenge.enemies.size());
+    return slots;
+}
+
+void validateFormation(const ChessBattleMapDefinition& map, const Regions& regions,
+    std::size_t enemySlots, const YAML::Mark& mark)
+{
+    if (map.teammatePositions.size() < kChessFormationSlotCount || map.enemyPositions.size() < enemySlots)
+        throw YAML::Exception(mark, std::format("戰場 {} 站位不足，我方至少需要 {} 格，敵方至少需要 {} 格",
+            map.id, kChessFormationSlotCount, enemySlots));
     const auto first = map.teammatePositions.front();
     const int start = regions[first.y * gridSize + first.x];
     std::set<ChessBattleMapPosition> used;
@@ -159,6 +172,7 @@ bool ChessBattleMapCatalog::load(const std::filesystem::path& configRoot, ChessG
         }
 
         std::map<int, Regions> regions;
+        const auto enemySlots = requiredEnemySlots(data.balance);
         path = configRoot / "chess_battle_maps.yaml";
         for (const auto& entry : loadList(path, "戰場列表"))
         {
@@ -179,7 +193,7 @@ bool ChessBattleMapCatalog::load(const std::filesystem::path& configRoot, ChessG
             {
                 auto [area, inserted] = regions.try_emplace(map.battlefieldId);
                 if (inserted) area->second = walkableRegions(field->second);
-                validateFormation(map, area->second, entry.Mark());
+                validateFormation(map, area->second, enemySlots, entry.Mark());
             }
             else if (map.inRotation)
                 throw YAML::Exception(entry.Mark(), std::format("輪替戰場 {} 缺少場景模組", map.id));
@@ -188,6 +202,8 @@ bool ChessBattleMapCatalog::load(const std::filesystem::path& configRoot, ChessG
                 throw YAML::Exception(entry.Mark(), std::format("戰場 ID {} 無效或重複", map.id));
         }
         ChessRiversideMap::addTo(data);
+        validateFormation(data.battleMaps.at(ChessRiversideMap::BattleId),
+            walkableRegions(data.battlefields.at(ChessRiversideMap::BattlefieldId)), enemySlots, YAML::Mark::null_mark());
         return true;
     }
     catch (const YAML::Exception& error)

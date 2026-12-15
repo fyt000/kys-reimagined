@@ -48,9 +48,7 @@ std::vector<int> neigongTiersForMilestone(const ChessGameContent& content, int b
     return { 1 };
 }
 
-}    // namespace
-
-const ChessStageThemeInfo& chessStageThemeInfo(ChessStageThemeId theme)
+const auto& stageThemes()
 {
     static constexpr std::array<ChessStageThemeInfo, 8> kThemes{{
         {
@@ -142,9 +140,16 @@ const ChessStageThemeInfo& chessStageThemeInfo(ChessStageThemeId theme)
             .accentB = 230,
         },
     }};
+    return kThemes;
+}
+
+}    // namespace
+
+const ChessStageThemeInfo& chessStageThemeInfo(ChessStageThemeId theme)
+{
     const auto index = static_cast<std::size_t>(theme);
-    assert(index < kThemes.size());
-    return kThemes[index];
+    assert(index < stageThemes().size());
+    return stageThemes()[index];
 }
 
 ChessStageThemeId chessStageThemeForAct(int actIndex, int totalActs)
@@ -184,9 +189,17 @@ ChessBattleVisualTheme chessBattleThemeForSession(
     const ChessSessionState& state,
     const ChessGameContent& content)
 {
-    if (!state.preparedBattle || state.preparedBattle->kind != PreparedChessBattleKind::Campaign)
+    if (!state.preparedBattle || state.preparedBattle->kind == PreparedChessBattleKind::Standalone)
     {
         return {};
+    }
+    const auto& battle = *state.preparedBattle;
+    if (battle.kind == PreparedChessBattleKind::Challenge)
+    {
+        // Use only saved battle identity so previews and reloads never advance a gameplay stream.
+        const auto hash = chessBeveSha256("KYS_CHALLENGE_THEME", battle.stableBattleId, battle.battleSeed);
+        const auto& themes = stageThemes();
+        return {.biomeTheme = themes[hash.front() % themes.size()].battleBiomeTheme};
     }
     const auto& balance = content.balance();
     const int fightNumber = state.fight + 1;

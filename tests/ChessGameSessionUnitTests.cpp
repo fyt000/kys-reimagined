@@ -1,5 +1,6 @@
 #include "ChessGameSession.h"
 #include "ChessGameSessionTestHelpers.h"
+#include "ChessProgressionPlan.h"
 #include "ChessReplayJson.h"
 #include "ChessReplayVerifier.h"
 #include "ChessReplayVerifier.h"
@@ -485,7 +486,24 @@ TEST_CASE("one deployed piece can prepare campaign and challenge battles", "[che
     ChessAction startChallenge;
     startChallenge.type = ChessActionType::StartChallenge;
     startChallenge.challengeName = "單騎遠征";
-    CHECK(expedition.submitAndDrain(startChallenge).accepted);
+    REQUIRE(expedition.submitAndDrain(startChallenge).accepted);
+
+    const auto random = expedition.random().state();
+    const auto preview = chessBattleThemeForSession(expedition.state(), *content);
+    REQUIRE(preview.biomeTheme != BiomeThemeOverride::None);
+    CHECK_FALSE(preview.milestone);
+    const auto json = ChessSessionCheckpoint::capture(expedition, 1).serializeJson();
+    ChessCheckpointError error{};
+    const auto checkpoint = ChessSessionCheckpoint::parseJson(json, error);
+    REQUIRE(checkpoint);
+    REQUIRE(checkpoint->restore(expedition) == ChessCheckpointError::None);
+    CHECK(chessBattleThemeForSession(expedition.state(), *content).biomeTheme == preview.biomeTheme);
+    CHECK(expedition.random().state() == random);
+
+    ChessAction start;
+    start.type = ChessActionType::StartBattle;
+    REQUIRE(expedition.beginAction(start).transitionPending);
+    CHECK(chessBattleThemeForSession(expedition.state(), *content).biomeTheme == preview.biomeTheme);
 }
 
 TEST_CASE("post-clear management keeps challenges legal until finish run", "[chess][session][challenge][complete]")

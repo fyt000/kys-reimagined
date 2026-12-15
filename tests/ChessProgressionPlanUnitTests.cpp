@@ -186,6 +186,37 @@ TEST_CASE("The garden and observatory replace repeated acts without changing the
     }
 }
 
+TEST_CASE("challenge themes vary by prepared seed independently of map choice and campaign progress", "[chess][challenge][theme]")
+{
+    const auto content = syntheticProgressionContent(28);
+    ChessSessionState state;
+    CHECK(chessBattleThemeForSession(state, content).biomeTheme == BiomeThemeOverride::None);
+    auto& battle = state.preparedBattle.emplace();
+    battle.kind = PreparedChessBattleKind::Challenge;
+    battle.stableBattleId = "遠征";
+    std::set<BiomeThemeOverride> seen;
+    for (std::uint32_t seed = 0; seed < 128; ++seed)
+    {
+        battle.battleSeed = seed;
+        battle.chosenMapId = -1;
+        state.fight = 0;
+        const auto preview = chessBattleThemeForSession(state, content);
+        CHECK(preview.biomeTheme != BiomeThemeOverride::None);
+        seen.insert(preview.biomeTheme);
+        battle.chosenMapId = 17;
+        state.fight = 3;
+        const auto chosen = chessBattleThemeForSession(state, content);
+        CHECK(chosen.biomeTheme == preview.biomeTheme);
+        CHECK_FALSE(chosen.milestone);
+    }
+    CHECK(seen.size() == 8);
+    battle.kind = PreparedChessBattleKind::Campaign;
+    CHECK(chessBattleThemeForSession(state, content).biomeTheme == BiomeThemeOverride::SpringBamboo);
+    CHECK(chessBattleThemeForSession(state, content).milestone);
+    battle.kind = PreparedChessBattleKind::Standalone;
+    CHECK(chessBattleThemeForSession(state, content).biomeTheme == BiomeThemeOverride::None);
+}
+
 TEST_CASE("battlefield biome theme overrides preserve occupancy while reskinning ground and trees", "[chess][biome][theme]")
 {
     const auto field = syntheticOutdoorBattlefield();
