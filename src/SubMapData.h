@@ -6,6 +6,7 @@
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,6 +38,9 @@ struct SubMapInfo
         return it == events.end() ? nullptr : &it->second;
     }
 };
+
+std::map<KysChess::BiomeKitPack, std::set<int>> collectSubMapSprites(
+    const KysChess::BiomeKitScenePlan& plan, const SubMapInfo* map);
 
 std::expected<SubMapInfo, std::string> loadSubMapData(const std::filesystem::path& dataRoot);
 

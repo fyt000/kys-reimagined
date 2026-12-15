@@ -42,32 +42,17 @@ public:
 
     void tryWalk(int x, int y);
 
-    static constexpr int kIntroPortraitHeadId = 115;
-
-    static std::map<KysChess::BiomeKitPack, std::set<int>> collectSceneSprites(
-        const KysChess::BiomeKitScenePlan& plan,
-        const SubMapInfo* submapInfo);
-    static std::set<int> walkFrameIds();
-    static std::optional<KysChess::BiomeKitScenePlan> buildOpeningCourtyardPlan(const SubMapInfo& leiguMap);
-    static void enqueueScenePreload(
-        ScenePreloader::LoadQueue& loads,
-        const KysChess::BiomeKitScenePlan& plan,
-        const SubMapInfo* submapInfo,
-        ScenePreloader::LoadPolicy policy = ScenePreloader::LoadPolicy::Required,
-        bool includeIntroPortrait = false);
-    static void enqueueOpeningCourtyardPreload(
-        ScenePreloader::LoadQueue& loads,
-        const SubMapInfo& leiguMap,
-        ScenePreloader::LoadPolicy policy = ScenePreloader::LoadPolicy::Optional);
-    static void prefetchOpeningCourtyardAssets(
-        const ScenePreloader::AssetPrefetch& prefetch,
-        const SubMapInfo& leiguMap);
+    static void enqueueOpeningCourtyardPreload(ScenePreloader::LoadQueue& loads,
+        const ScenePreloader::AssetPrefetch& prefetch, const SubMapInfo& leiguMap);
 
     void restoreFromSave();
     [[nodiscard]] UiTask<void> preloadAssets(UiFlow& ui);
     [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui);
 
 private:
+    static void enqueueScenePreload(ScenePreloader::LoadQueue& loads, const KysChess::BiomeKitScenePlan& plan,
+        const SubMapInfo* map, const ScenePreloader::AssetPrefetch* prefetch = nullptr);
+
     int view_x_{ }, view_y_{ };
     static constexpr auto walkGroup = "chess-walk";
     static constexpr int MAN_PIC_COUNT = 7;

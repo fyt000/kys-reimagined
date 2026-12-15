@@ -139,14 +139,7 @@ TEST_CASE("Opening courtyard plan collects terrain and event sprites directly fr
         map->id, map->ground, map->buildings, map->decorations);
     REQUIRE(plan);
 
-    auto sprites = plan->collectReferencedSprites();
-    for (const auto& [position, event] : map->events)
-    {
-        if (event.sprite.valid())
-        {
-            sprites[event.sprite.pack].insert(event.sprite.spriteId);
-        }
-    }
+    const auto sprites = collectSubMapSprites(*plan, &*map);
     CHECK_FALSE(sprites.empty());
     const auto expectedEvent = KysChess::resolveSubMapEventBiomeKitSprite(53, 1233);
     REQUIRE(expectedEvent.valid());

@@ -37,7 +37,7 @@ std::size_t difficultyIndex(Difficulty difficulty)
     throw std::invalid_argument("難度識別碼無效");
 }
 
-std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficulty)
+ChessContentLoadOptions applicationLoadOptions(Difficulty difficulty)
 {
     const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
     ChessContentLoadOptions options;
@@ -47,7 +47,12 @@ std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficult
     options.diagnostics = [](const ChessDiagnostic& diagnostic) {
         LOG("[{}] {}\n", diagnostic.source, diagnostic.message);
     };
-    auto balance = ChessContentLoader::loadBalance(options);
+    return options;
+}
+
+std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficulty)
+{
+    auto balance = ChessContentLoader::loadBalance(applicationLoadOptions(difficulty));
     if (!balance)
     {
         return nullptr;
@@ -59,15 +64,8 @@ std::shared_ptr<const ChessGameContent> loadApplicationContent(
     Difficulty difficulty,
     std::shared_ptr<const BalanceConfig> preloadedBalance)
 {
-    const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
-    ChessContentLoadOptions options;
-    options.dataRoot = roots.dataRoot;
-    options.configRoot = roots.configRoot;
-    options.difficulty = difficulty;
+    auto options = applicationLoadOptions(difficulty);
     options.preloadedBalance = std::move(preloadedBalance);
-    options.diagnostics = [](const ChessDiagnostic& diagnostic) {
-        LOG("[{}] {}\n", diagnostic.source, diagnostic.message);
-    };
     auto content = ChessContentLoader::load(options);
     if (!content)
     {

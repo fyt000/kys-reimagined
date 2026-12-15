@@ -27,12 +27,13 @@
 #include "FileUtil.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <format>
 #include <initializer_list>
 #include <numbers>
+#include <optional>
+#include <stdexcept>
 #include <set>
 #include <vector>
 
@@ -223,9 +224,7 @@ struct NewGameWarmup
     std::optional<SubMapInfo> leiguMap;
     bool leiguLoadFailed{};
     ScenePreloader::LoadQueue courtyardLoads;
-    bool courtyardQueued{};
     bool courtyardRetry{};
-    std::array<bool, 3> poolPrefetched{};
 
     NewGameWarmup()
         : roots(KysChess::chessContentRootsForDataRoot(GameUtil::PATH()))
@@ -235,23 +234,11 @@ struct NewGameWarmup
         {
             prefetch.file(path);
         }
-        prefetch.texture("chess-walk");
-        prefetch.texture("head", SubScene::kIntroPortraitHeadId);
-    }
-
-    void prefetchDifficultyPool(KysChess::Difficulty difficulty)
-    {
-        const auto index = static_cast<std::size_t>(difficulty);
-        if (index < poolPrefetched.size() && !poolPrefetched[index])
-        {
-            poolPrefetched[index] = true;
-            prefetch.file(KysChess::ChessContentLoader::difficultyPoolFile(roots, difficulty));
-        }
     }
 
     bool tryInitializeCourtyard()
     {
-        if (courtyardQueued || leiguLoadFailed)
+        if (leiguMap || leiguLoadFailed)
         {
             return true;
         }
@@ -272,9 +259,7 @@ struct NewGameWarmup
             return true;
         }
         leiguMap = std::move(*loaded);
-        SubScene::prefetchOpeningCourtyardAssets(prefetch, *leiguMap);
-        SubScene::enqueueOpeningCourtyardPreload(courtyardLoads, *leiguMap, ScenePreloader::LoadPolicy::Optional);
-        courtyardQueued = true;
+        SubScene::enqueueOpeningCourtyardPreload(courtyardLoads, prefetch, *leiguMap);
         return true;
     }
 
@@ -288,7 +273,7 @@ struct NewGameWarmup
                 co_await ui.nextAnimationTick();
                 continue;
             }
-            if (courtyardQueued && !courtyardLoads.complete() && courtyardLoads.failedAsset().empty())
+            if (leiguMap && !courtyardLoads.complete() && courtyardLoads.failedAsset().empty())
             {
                 ScenePreloader::advanceForFrame(courtyardLoads, courtyardRetry);
                 if (!courtyardLoads.complete())
@@ -423,7 +408,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
                     co_return;
                 }
                 difficulty = static_cast<KysChess::Difficulty>(diff);
-                warmup.prefetchDifficultyPool(difficulty);
+                warmup.prefetch.file(KysChess::ChessContentLoader::difficultyPoolFile(warmup.roots, difficulty));
                 {
                     ScenePreloader::LoadQueue balanceLoads;
                     enqueueAssetFiles(
@@ -490,12 +475,18 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
             {
                 ScenePreloader::Loading loading(ui, "正在建立棋局…");
                 co_await loading.presented();
-                prepared = warmup.leiguMap
-                    ? Save::getInstance()->prepareChessMode(std::move(*warmup.leiguMap))
-                    : Save::getInstance()->prepareChessMode();
-                if (prepared)
+                try
                 {
-                    KysChess::ChessModHook::startNewGame(difficulty, talent);
+                    // Validate the complete rules before replacing any current scene state.
+                    KysChess::ChessApplicationSessionHost::instance().contentFor(difficulty);
+                    prepared = warmup.leiguMap
+                        ? Save::getInstance()->prepareChessMode(std::move(*warmup.leiguMap))
+                        : Save::getInstance()->prepareChessMode();
+                    if (prepared) KysChess::ChessModHook::startNewGame(difficulty, talent);
+                }
+                catch (const std::runtime_error& error)
+                {
+                    LOG("初始化棋局資料失敗：{}\n", error.what());
                 }
             }
         }

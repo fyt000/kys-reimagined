@@ -616,15 +616,11 @@ std::string ChessContentLoader::subMapFile(const ChessContentRoots& roots)
     return pathToUtf8(roots.configRoot / "chess_submaps.yaml");
 }
 
-std::vector<std::string> ChessContentLoader::commonPrefetchFiles(const ChessContentRoots& roots)
+namespace
+{
+std::vector<std::string> sharedContentFiles(const ChessContentRoots& roots)
 {
     return {
-        pathToUtf8(roots.configRoot / "chess_talents.yaml"),
-        pathToUtf8(roots.configRoot / "chess_challenge.yaml"),
-        pathToUtf8(roots.configRoot / "chess_balance_easy.yaml"),
-        pathToUtf8(roots.configRoot / "chess_balance_normal.yaml"),
-        pathToUtf8(roots.configRoot / "chess_balance_hard.yaml"),
-        subMapFile(roots),
         pathToUtf8(roots.dataRoot / "cc" / "STPhrases.txt"),
         pathToUtf8(roots.dataRoot / "cc" / "STCharacters.txt"),
         pathToUtf8(roots.configRoot / "chess_roles.yaml"),
@@ -639,30 +635,31 @@ std::vector<std::string> ChessContentLoader::commonPrefetchFiles(const ChessCont
         pathToUtf8(roots.dataRoot / "config" / "release.ini"),
     };
 }
+}
+
+std::vector<std::string> ChessContentLoader::commonPrefetchFiles(const ChessContentRoots& roots)
+{
+    std::vector<std::string> paths{
+        pathToUtf8(roots.configRoot / "chess_talents.yaml"),
+        pathToUtf8(roots.configRoot / "chess_challenge.yaml"),
+        subMapFile(roots),
+    };
+    for (const auto difficulty : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard})
+        paths.push_back(pathToUtf8(roots.configRoot /
+            std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(difficulty))));
+    const auto common = sharedContentFiles(roots);
+    paths.insert(paths.end(), common.begin(), common.end());
+    return paths;
+}
 
 std::vector<std::string> ChessContentLoader::contentFiles(
-    const ChessContentRoots& roots,
-    Difficulty difficulty)
+    const ChessContentRoots& roots, Difficulty difficulty)
 {
-    return {
-        pathToUtf8(roots.dataRoot / "cc" / "STPhrases.txt"),
-        pathToUtf8(roots.dataRoot / "cc" / "STCharacters.txt"),
-        pathToUtf8(roots.configRoot / "chess_roles.yaml"),
-        pathToUtf8(roots.configRoot / "chess_magics.yaml"),
-        pathToUtf8(roots.configRoot / "chess_items.yaml"),
-        pathToUtf8(roots.configRoot / "chess_attack_tags.yaml"),
-        difficultyPoolFile(roots, difficulty),
-        pathToUtf8(roots.configRoot / "chess_challenge.yaml"),
-        pathToUtf8(roots.configRoot /
-            std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(difficulty))),
-        pathToUtf8(roots.configRoot / "chess_talents.yaml"),
-        pathToUtf8(roots.configRoot / "chess_combos.yaml"),
-        pathToUtf8(roots.configRoot / "chess_equipment.yaml"),
-        pathToUtf8(roots.configRoot / "chess_neigong.yaml"),
-        pathToUtf8(roots.configRoot / "chess_magic_effects.yaml"),
-        pathToUtf8(roots.configRoot / "chess_maps.bin"),
-        pathToUtf8(roots.dataRoot / "config" / "release.ini"),
-    };
+    auto paths = sharedContentFiles(roots);
+    paths.push_back(difficultyPoolFile(roots, difficulty));
+    const auto balance = balanceConfigFiles(roots, difficulty);
+    paths.insert(paths.end(), balance.begin(), balance.end());
+    return paths;
 }
 
 std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadOptions& options)
@@ -709,17 +706,9 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
     }
     else
     {
-        const auto balancePath = configRoot /
-            std::format("chess_balance_{}.yaml", ChessBalance::difficultyConfigSuffix(options.difficulty));
-        if (!loadBalanceConfig(
-                pathToUtf8(balancePath),
-                pathToUtf8(configRoot / "chess_challenge.yaml"),
-                toTraditional,
-                options.diagnostics,
-                data.balance))
-        {
-            return std::nullopt;
-        }
+        auto balance = loadBalance(options);
+        if (!balance) return std::nullopt;
+        data.balance = std::move(*balance);
     }
 
     data.combos = loadChessCombos(pathToUtf8(configRoot / "chess_combos.yaml"), toTraditional, options.diagnostics);

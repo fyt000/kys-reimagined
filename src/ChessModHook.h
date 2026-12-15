@@ -12,6 +12,7 @@ class Save;
 
 namespace KysChess
 {
+inline constexpr int kIntroPortraitHeadId = 115;
 
 class ChessGameSession;
 class ChessGuiSessionAdapter;

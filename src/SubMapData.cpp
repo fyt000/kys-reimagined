@@ -25,6 +25,18 @@ std::pair<int, int> position(const YAML::Node& entry)
 }
 }    // namespace
 
+std::map<KysChess::BiomeKitPack, std::set<int>> collectSubMapSprites(
+    const KysChess::BiomeKitScenePlan& plan, const SubMapInfo* map)
+{
+    auto sprites = plan.collectReferencedSprites();
+    if (map)
+    {
+        for (const auto& [position, event] : map->events)
+            if (event.sprite.valid()) sprites[event.sprite.pack].insert(event.sprite.spriteId);
+    }
+    return sprites;
+}
+
 std::expected<SubMapInfo, std::string> loadSubMapData(const std::filesystem::path& dataRoot)
 {
     const auto configPath = KysChess::chessContentRootsForDataRoot(dataRoot).configRoot / "chess_submaps.yaml";

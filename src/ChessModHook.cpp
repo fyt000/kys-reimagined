@@ -88,7 +88,7 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
             "這珍瓏棋局，非尋常棋局。棋盤之上，江湖群俠化為棋子，各展所長，自行廝殺。"
             "弈者不執棋，而在於選將、佈陣、運籌帷幄。"
             "你若有意一試，便來與老夫說話罷。",
-            115);
+            kIntroPortraitHeadId);
         co_await ui.run(talk);
 
         // Difficulty was already chosen at the title screen; show explanation if non-Easy.
@@ -104,7 +104,7 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
                             "境界愈高，可斷去的岔路愈多，方能在大江湖中收束成局。此局共{}關，且看少俠能走到哪一步。",
                             chessDifficultyDisplayName(difficulty), cfg.shopSlotCount, cfg.banBaseCount,
                             cfg.banCountPerLevel, cfg.totalFights),
-                115);
+                kIntroPortraitHeadId);
             co_await ui.run(advancedModeTalk);
         }
         co_return true;
