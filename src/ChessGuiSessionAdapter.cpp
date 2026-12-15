@@ -2588,7 +2588,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         ChessActionResult actionResult{ };
         {
             BattleSceneHades battle(session_);
-            co_await preparation->run(ui, session_, battle);
+            co_await battle.run(ui, *preparation);
             preparation.reset();
             assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
             assert(!session_.transitionPending());

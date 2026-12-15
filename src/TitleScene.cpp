@@ -189,30 +189,6 @@ struct ScopedTitleArtHide
     co_await KysChess::showChessMessage(ui, title + "\n\n" + message);
 }
 
-void enqueueAssetFiles(
-    ScenePreloader::LoadQueue& loads,
-    const std::string& label,
-    const std::vector<std::string>& files)
-{
-    for (const auto& path : files)
-    {
-        const auto initial = GameUtil::prepareAssetFile(path);
-        if (initial == AssetReadiness::Ready || initial == AssetReadiness::Absent)
-        {
-            continue;
-        }
-        loads.add(label, [path](ScenePreloader::LoadQueue& queue) -> UiTask<void> {
-            auto state = GameUtil::prepareAssetFile(path);
-            while (state == AssetReadiness::Loading)
-            {
-                co_await UiLoop::current().nextAnimationTick();
-                state = GameUtil::prepareAssetFile(path);
-            }
-            if (state == AssetReadiness::Failed) queue.fail(path);
-        });
-    }
-}
-
 struct NewGameWarmup
 {
     KysChess::ChessContentRoots roots;
@@ -276,34 +252,7 @@ struct NewGameWarmup
         co_await talentLoads.run();
     }
 
-    static UiTask<void> prepareRules(KysChess::Difficulty difficulty, ScenePreloader::LoadQueue& loads)
-    {
-        auto& host = KysChess::ChessApplicationSessionHost::instance();
-        co_await UiLoop::current().nextDisplayFrame();
-        try
-        {
-            auto preparation = host.prepareContent(difficulty);
-            std::size_t completed{};
-            for (const auto& step : preparation.steps())
-            {
-                co_await ScenePreloader::LoadQueue::checkpoint();
-                if (!step()) co_return;
-                loads.report(++completed, preparation.steps().size() + 1);
-            }
-            co_await ScenePreloader::LoadQueue::checkpoint();
-            if (auto content = preparation.finish()) host.cacheContent(std::move(*content));
-        }
-        catch (const boost::system::system_error&)
-        {
-            throw; // Preserve coroutine cancellation.
-        }
-        catch (const std::runtime_error& error)
-        {
-            LOG("初始化棋局資料失敗：{}\n", error.what());
-        }
-    }
-
-    UiTask<int> selectTalent(UiFlow& ui, const KysChess::BalanceConfig& balance)
+    static std::vector<KysChess::ChessSelectionItem> talentCards(const KysChess::BalanceConfig& balance)
     {
         std::vector<KysChess::ChessSelectionItem> talents;
         for (const auto id : balance.availableTalents)
@@ -316,14 +265,21 @@ struct NewGameWarmup
             };
             talents.push_back(std::move(card));
         }
-        KysChess::ChessSelectionScreen talentMenu("選擇棋手天賦", std::move(talents));
-        talentMenu.setActionLabel("開始棋局");
-        talentMenu.setTalentMode();
-        talentMenu.setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, balance.defaultTalent)
-                                                    - balance.availableTalents.begin()));
-        co_return co_await ui.run(
-            talentMenu,
-            warmTalents(balance.availableTalents));
+        return talents;
+    }
+
+    UiTask<void> finishPreparation(UiFlow& ui, ScenePreloader::LoadQueue& rules)
+    {
+        prefetch.confirm();
+        Engine::getInstance()->gameControllerRumble(50, 50, 500);
+        co_await ScenePreloader::waitForLoading(ui, rules, "正在建立棋局…");
+        if (!leiguMap)
+        {
+            ScenePreloader::LoadQueue map;
+            map.addFiles("場景資料", {subMapPath});
+            co_await ScenePreloader::finishLoading(ui, map, "正在載入場景…");
+        }
+        co_await ScenePreloader::waitForLoading(ui, courtyardLoads, "正在載入場景…");
     }
 
     UiTask<std::optional<Selection>> choose(UiFlow& ui)
@@ -349,7 +305,6 @@ struct NewGameWarmup
         diffMenu.setActionLabel("下一步");
         diffMenu.setShortChoiceMode();
         KysChess::Difficulty difficulty{ };
-        KysChess::ChessTalentId talent{ };
         for (;;)
         {
             const int diff = co_await ui.run(diffMenu);
@@ -361,9 +316,9 @@ struct NewGameWarmup
             difficulty = static_cast<KysChess::Difficulty>(diff);
             prefetch.file(KysChess::ChessContentLoader::difficultyPoolFile(roots, difficulty));
             {
+                auto preview = ui.openWithoutInput(diffMenu);
                 ScenePreloader::LoadQueue balanceLoads;
-                enqueueAssetFiles(
-                    balanceLoads,
+                balanceLoads.addFiles(
                     "棋手天賦配置",
                     KysChess::ChessContentLoader::balanceConfigFiles(roots, difficulty));
                 co_await ScenePreloader::finishLoading(ui, balanceLoads, "正在載入棋手天賦…");
@@ -376,28 +331,30 @@ struct NewGameWarmup
                 co_return std::nullopt;
             }
             ScenePreloader::LoadQueue rules;
-            if (!KysChess::ChessApplicationSessionHost::instance().hasContentFor(difficulty))
-            {
-                enqueueAssetFiles(rules, "棋局資料", KysChess::ChessContentLoader::contentFiles(roots, difficulty));
-                rules.add("棋局規則", [difficulty](ScenePreloader::LoadQueue& loads) {
-                    return prepareRules(difficulty, loads);
-                });
-            }
+            enqueueGameRules(rules, roots, difficulty);
 
             // Confirmation waits for this same producer. Only going back cancels it.
             UiSignal back;
             auto decide = [&]() -> UiTask<int> {
-                int selected{};
-                if (balance->availableTalents.size() > 1)
-                    selected = co_await selectTalent(ui, *balance);
+                if (balance->availableTalents.size() == 1)
+                {
+                    auto preview = ui.openWithoutInput(diffMenu);
+                    co_await finishPreparation(ui, rules);
+                    co_return 0;
+                }
+                KysChess::ChessSelectionScreen menu("選擇棋手天賦", talentCards(*balance));
+                menu.setActionLabel("開始棋局");
+                menu.setTalentMode();
+                menu.setSelectedItem(static_cast<int>(std::ranges::find(balance->availableTalents, balance->defaultTalent)
+                                                        - balance->availableTalents.begin()));
+                const int selected = co_await ui.run(menu, warmTalents(balance->availableTalents));
                 if (selected < 0)
                 {
                     back.notify();
                     co_return selected;
                 }
-                prefetch.confirm();
-                Engine::getInstance()->gameControllerRumble(50, 50, 500);
-                co_await ScenePreloader::waitForLoading(ui, rules, "正在建立棋局…");
+                auto preview = ui.openWithoutInput(menu);
+                co_await finishPreparation(ui, rules);
                 co_return selected;
             };
             auto [background, selected] = co_await boost::cobalt::join(
@@ -409,18 +366,8 @@ struct NewGameWarmup
                 dismissed.notify();
                 co_return std::nullopt;
             }
-            talent = balance->availableTalents[selected];
-            break;
+            co_return Selection{difficulty, balance->availableTalents[selected]};
         }
-
-        if (!leiguMap)
-        {
-            ScenePreloader::LoadQueue map;
-            enqueueAssetFiles(map, "場景資料", {subMapPath});
-            co_await ScenePreloader::finishLoading(ui, map, "正在載入場景…");
-        }
-        co_await ScenePreloader::waitForLoading(ui, courtyardLoads, "正在載入場景…");
-        co_return Selection{difficulty, talent};
     }
 
     UiTask<std::optional<Selection>> run(UiFlow& ui)
@@ -492,9 +439,9 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
     if (action == Action::NewGame)
     {
         // Difficulty selection before entering the game
-        ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
         bool prepared{ };
         {
+            ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
             NewGameWarmup warmup;
             const auto selection = co_await warmup.run(ui);
             if (!selection) co_return;
@@ -524,12 +471,12 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
     }
     if (action == Action::LoadSave)
     {
-        ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
-        UISave loadMenu(UISave::Mode::Load);
-        if (co_await ui.run(loadMenu) >= 0)
         {
-            co_await playGame(ui);
+            ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
+            UISave loadMenu(UISave::Mode::Load);
+            if (co_await ui.run(loadMenu) < 0) co_return;
         }
+        co_await playGame(ui);
     }
     if (action == Action::Changelog)
     {
@@ -629,6 +576,7 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
             focusedAction = actions[choice];
             if (*focusedAction != Action::Quit && *focusedAction != Action::Changelog)
             {
+                auto preview = ui.openWithoutInput(menu);
                 co_await ScenePreloader::waitForLoading(ui, uiLoads, "正在載入介面…");
 #ifdef __EMSCRIPTEN__
                 EM_ASM({ Module.kysSpriteDecoder?.enableParallelism(); });

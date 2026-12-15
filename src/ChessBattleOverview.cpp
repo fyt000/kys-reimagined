@@ -27,7 +27,7 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
+#include <utility>
 #include <format>
 #include <map>
 #include <set>
@@ -41,7 +41,7 @@ using namespace ChessUiStyle;
 namespace Layout = ChessBattleOverviewLayout;
 
 using ScenePreloader::LoadQueue;
-using Stage = BattleAssetPreparation::Stage;
+using Choice = BattleOverviewAction;
 
 std::string fightTextureGroup(int headId)
 {
@@ -78,10 +78,11 @@ void rightLabel(const std::string& text, int size, UiRect cell, Color color)
     Font::getInstance()->draw(text, size, cell.x + cell.w - 8 - displayTextAdvance(text, size), cell.y, color);
 }
 
-class BattleOverview : public UiScreen<int>
+class BattleOverview : public UiScreen<Choice>
 {
 public:
-    UiTask<void> waitForStart(UiFlow ui);
+    UiTask<void> waitForChoice(UiFlow ui);
+    const ChessPreparedBattleAnalysis& analysis() const { return analysis_; }
     BattleOverview(const ChessGameSession& session, BattleAssetPreparation& preparation)
         : session_(session), analysis_(analyzePreparedChessBattle(*session.state().preparedBattle,
               session.content(), session.state().options.battleFrameLimit, EffectDescriptionStyle::Full)),
@@ -103,22 +104,24 @@ public:
                 neigongNames_[side] += skill.name;
             }
         }
-        preparation_.prepare(session_, analysis_);
         onClick([this]
             {
                 const auto* focused = focusedChild();
                 if (usesKeyboardFocus() && focused && !focused->enabled()) return;
-                if (tapAnywhereEnabled()) requestStart();
+                if (tapAnywhereEnabled()) request(Choice::Start);
             });
     }
 
 private:
     bool positionSwapEnabled() const { return session_.state().options.positionSwapEnabled; }
 
-    bool readyToProceed() const
+    void drawAction(UiRegion& button, Choice choice, const char* caption, Icon icon)
     {
-        const auto stage = preparation_.stage();
-        return stage == Stage::Ready || (positionSwapEnabled() && stage == Stage::Combat);
+        auto state = button.interaction();
+        state.primary = choice == Choice::Start;
+        state.selected = requested_ == choice;
+        controlButton(button.bounds(), caption, Type::sectionTitle, state, icon,
+            state.primary ? darkLabel : ink, 22);
     }
 
     void draw() override
@@ -133,38 +136,32 @@ private:
         panel(16, 652, 1248, 60);
         // Reserve the bottom-left corner for web and mobile platform buttons.
         constexpr int statusX = 96;
-        constexpr int statusWidth = 876;
-        const bool ready = readyToProceed();
-        if (!ready)
+        const int statusWidth = (positionSwapEnabled() ? Layout::mapFormation.x : Layout::proceed.x) - statusX - 20;
+        if (preparation_.loading() && frames_++ >= ScenePreloader::LoadingGraceFrames)
         {
-            const double progress = preparation_.overviewFraction(positionSwapEnabled());
-            label(startRequested_ ? "資源就緒後將自動繼續" : "正在載入戰鬥", Type::pageTitle, statusX, 657, context, statusWidth);
-            label(std::format("{} · 載入進度 {}%", preparation_.activeLabel(),
-                    static_cast<int>(progress * 100)),
-                Type::metadata, statusX, 685, ink, statusWidth);
-            UIRenderer::getInstance()->fillColor(activeFill, statusX, 705, statusWidth, 3);
-            UIRenderer::getInstance()->fillColor(context, statusX, 705,
-                static_cast<int>(statusWidth * progress), 3);
+            const auto progress = preparation_.fraction();
+            const auto hint = !requested_ ? "正在準備戰鬥" : *requested_ == Choice::Start ?
+                "就緒後自動開戰" : *requested_ == Choice::Map ? "就緒後進入地圖佈陣" : "就緒後進入列表佈陣";
+            label(std::format("{} · {}", hint, preparation_.activeLabel()), Type::body,
+                statusX, 665, context, statusWidth - 72);
+            rightLabel(std::format("{}%", static_cast<int>(progress * 100)), Type::body,
+                {statusX + statusWidth - 68, 665, 76, 24}, ink);
+            UIRenderer::getInstance()->fillColor(activeFill, statusX, 694, statusWidth, 4);
+            UIRenderer::getInstance()->fillColor(context, statusX, 694, static_cast<int>(statusWidth * progress), 4);
         }
         else
         {
             std::string hint = "點選棋子、裝備、羈絆或內功查看詳情";
-            if (tapAnywhereEnabled()) hint += " · 點擊空白處繼續";
+            if (tapAnywhereEnabled()) hint += " · 點擊空白處開戰";
             label(hint, Type::body, statusX, 674, muted, statusWidth);
-            if (preparation_.stage() == Stage::Combat)
-            {
-                UIRenderer::getInstance()->fillColor(activeFill, statusX, 705, statusWidth, 3);
-                UIRenderer::getInstance()->fillColor(context, statusX, 705,
-                    static_cast<int>(statusWidth * preparation_.combatFraction()), 3);
-            }
         }
-        auto proceedState = proceed_->interaction();
-        proceedState.primary = true;
-        controlSurface(Layout::proceed, proceedState);
-        const char* labelText = startRequested_ && !ready ? "等候資源就緒"
-            : positionSwapEnabled() ? "進入佈陣" : "開始戰鬥";
-        controlLabel(Layout::proceed, labelText, Type::sectionTitle, darkLabel);
-        if (auto* focused = focusedChild(); focused && focused != proceed_ && focused->hasKeyboardFocus())
+        if (positionSwapEnabled())
+        {
+            drawAction(*map_, Choice::Map, "地圖佈陣", Icon::Map);
+            drawAction(*list_, Choice::List, "列表佈陣", Icon::List);
+        }
+        drawAction(*proceed_, Choice::Start, "開始戰鬥", Icon::Play);
+        if (auto* focused = focusedChild(); focused && focused != proceed_ && focused != map_ && focused != list_ && focused->hasKeyboardFocus())
         {
             const auto frame = focused->bounds();
             UIRenderer::getInstance()->drawRoundedRect(focusLine, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
@@ -221,7 +218,12 @@ private:
                     });
             }
         }
-        proceed_ = &addControl(Layout::proceed, [this] { requestStart(); });
+        if (positionSwapEnabled())
+        {
+            map_ = &addControl(Layout::mapFormation, [this] { request(Choice::Map); });
+            list_ = &addControl(Layout::listFormation, [this] { request(Choice::List); });
+        }
+        proceed_ = &addControl(Layout::proceed, [this] { request(Choice::Start); });
         proceed_->focus();
     }
 
@@ -233,13 +235,16 @@ private:
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
     BattleAssetPreparation& preparation_;
-    void requestStart()
+    void request(Choice choice)
     {
-        startRequested_ = true;
-        start_.notify();
+        requested_ = choice;
+        changed_.notify();
     }
-    UiSignal start_;
-    bool startRequested_{};
+    UiSignal changed_;
+    std::optional<Choice> requested_;
+    int frames_{};
+    UiRegion* map_{};
+    UiRegion* list_{};
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
     int rowCount_{};
     std::array<std::vector<const NeigongDef*>, 2> neigongs_;
@@ -385,14 +390,28 @@ private:
     }
 };
 
-UiTask<void> BattleOverview::waitForStart(UiFlow ui)
+UiTask<void> BattleOverview::waitForChoice(UiFlow ui)
 {
-    co_await preparation_.waitForOverview(positionSwapEnabled());
-    if (!startRequested_ && preparation_.stage() != Stage::Failed)
-        co_await boost::cobalt::left_race(start_.wait(), preparation_.waitForFailure());
-    // Keep nested inspectors open even if the request arrived before loading finished.
-    while (!ui.ownsInput(*this) || actionRunning()) co_await ui.nextAnimationTick();
-    co_await complete(0);
+    for (;;)
+    {
+        if (!requested_) co_await changed_.wait();
+        if (!preparation_.ready(*requested_))
+        {
+            // The player may choose to edit while a previously requested start is pending.
+            co_await boost::cobalt::left_race(changed_.wait(), preparation_.waitFor(*requested_));
+            if (!preparation_.ready(*requested_))
+            {
+                if (!preparation_.loading()) co_return; // The failure screen takes over.
+                continue;
+            }
+        }
+        if (ui.ownsInput(*this) && !actionRunning())
+        {
+            co_await complete(*std::exchange(requested_, std::nullopt));
+            co_return;
+        }
+        co_await ui.nextAnimationTick();
+    }
 }
 
 }
@@ -423,7 +442,8 @@ BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session)
 #endif
 }
 
-void BattleAssetPreparation::prepare(const ChessGameSession& session, const ChessPreparedBattleAnalysis& analysis)
+void BattleAssetPreparation::prepare(const ChessGameSession& session, const ChessPreparedBattleAnalysis& analysis,
+    BattleSceneHades& battle)
 {
     assert(loads_.end() == 0);
     // Reorder any queued hints after map selection. In-flight and completed
@@ -432,13 +452,13 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     prefetch_->confirm();
 
     std::set<std::pair<std::string, int>> portraits;
-    std::set<std::string> fighterGroups;
+    std::set<int> fighterHeads;
     for (const auto& unit : analysis.units)
     {
         portraits.emplace("head", unit.headId);
         if (unit.weaponItemId >= 0) portraits.emplace("item", unit.weaponItemId);
         if (unit.armorItemId >= 0) portraits.emplace("item", unit.armorItemId);
-        fighterGroups.insert(fightTextureGroup(unit.headId));
+        fighterHeads.insert(unit.headId);
     }
     const auto comboIconId = [&](int id) {
         const auto& definitions = session.content().combos();
@@ -478,7 +498,10 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         prefetch_->texture(std::string(biomeKitTextureGroup(pack)));
     prefetch_->texture("chess-preparation");
     for (const auto& [group, id] : portraits) prefetch_->texture(group, id);
-    for (const auto& path : fighterGroups) prefetch_->texture(path);
+    for (const int head : fighterHeads) prefetch_->texture(fightTextureGroup(head));
+
+    const bool loadPaperSky = fullMapEarthSupported && SystemSettings::getInstance()->data().paperBattleView;
+    if (loadPaperSky) prefetch_->texture(PaperSky::PanoramaGroup, 0);
 
     // UI, portraits, selected terrain, and all four idle facings per fighter.
     for (const auto& [group, id] : portraits)
@@ -491,9 +514,28 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required,
             std::move(whiteMasks[pack]), it != referencedSprites.end() ? std::move(it->second) : std::set<int>{});
     }
-    for (const auto& path : fighterGroups)
-        addFightIdleFrames(loads_, path);
-    formation_ = loads_.flushAtlas();
+    if (loadPaperSky && !session.state().options.positionSwapEnabled)
+        loads_.addTexture("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
+    loads_.flushAtlas();
+    loads_.add("戰場地形", [&battle](LoadQueue&) -> UiTask<void> {
+        battle.beginPreview();
+        co_return;
+    });
+    // Publish a few fighters at a time. A renderer must never force a pending
+    // atlas page to upload or synchronously open the next fighter archive.
+    constexpr int batchSize = 4;
+    for (auto first = fighterHeads.begin(); first != fighterHeads.end();)
+    {
+        const auto last = std::ranges::next(first, batchSize, fighterHeads.end());
+        for (auto it = first; it != last; ++it) addFightIdleFrames(loads_, fightTextureGroup(*it));
+        loads_.flushAtlas();
+        loads_.add("棋子入場", [&battle, heads = std::vector<int>(first, last)](LoadQueue&) -> UiTask<void> {
+            battle.revealFighters(heads);
+            co_return;
+        });
+        first = last;
+    }
+    formation_ = loads_.end();
 
     // Prefetch combat-only assets after formation assets so the bounded browser queue stays aligned.
     std::set<std::string> vfxGroups;
@@ -503,12 +545,6 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     for (const int id : effects) collectBattleVfxGroups(vfxGroups, id);
     for (const auto& path : vfxGroups) prefetch_->texture(path);
     prefetch_->texture("cloud");
-    const bool loadPaperSky = fullMapEarthSupported && SystemSettings::getInstance()->data().paperBattleView;
-    if (loadPaperSky)
-    {
-        // Paper sky has a built-in gradient fallback if unavailable.
-        prefetch_->texture(PaperSky::PanoramaGroup, 0);
-    }
     battleMusicId_ = session.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
         ? map->second.musicId
         : getRandomBattleMusic();
@@ -519,8 +555,8 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         if (id >= 0) prefetch_->file(Audio::battleSoundPath(BattleAudio::Effect, id));
 
     // remaining fighter frames, VFX + metadata, sky/cloud, glyphs, and sounds.
-    for (const auto& path : fighterGroups)
-        loads_.addTextureGroup("棋子動作", path);
+    for (const int head : fighterHeads)
+        loads_.addTextureGroup("棋子動作", fightTextureGroup(head));
     for (const auto& path : vfxGroups)
         loads_.addTextureGroup("武學特效", path);
     loads_.add("通用特效資料", [](LoadQueue&) -> UiTask<void> {
@@ -536,10 +572,8 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         });
     }
     loads_.addTextureGroup("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
-    if (loadPaperSky)
-    {
+    if (loadPaperSky && session.state().options.positionSwapEnabled)
         loads_.addTexture("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
-    }
     std::string skillNames;
     for (const auto& unit : analysis.units) skillNames += unit.skillNames;
     BattleSceneRenderCommon::queueFloatingTextGlyphs(loads_, skillNames);
@@ -550,31 +584,26 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     loads_.flushAtlas();
 }
 
-UiTask<void> BattleAssetPreparation::waitForFailure()
-{
-    if (stage() != Stage::Failed) co_await failure_.wait();
-}
-
-UiTask<void> BattleAssetPreparation::finishCombatLoading(UiFlow& ui)
-{
-    co_await ScenePreloader::waitForLoading(ui, loads_, "正在載入戰鬥資源");
-    prefetch_.reset();
-}
-
 UiTask<void> BattleAssetPreparation::run(UiFlow& ui, const ChessGameSession& session, BattleSceneHades& battle)
 {
-    auto view = std::make_unique<BattleOverview>(session, *this);
+    BattleOverview view(session, *this);
+    prepare(session, view.analysis(), battle);
+    UiSignal failure;
     auto load = [&]() -> UiTask<void> {
         co_await ui.nextDisplayFrame();
         co_await loads_.run();
-        if (stage() == Stage::Failed) failure_.notify();
+        if (!loads_.failedAsset().empty()) failure.notify();
     };
-    auto play = [&]() -> UiTask<void> {
-        co_await ui.run(*view, view->waitForStart(ui));
-        view.reset();
-        if (stage() == Stage::Failed) co_await ScenePreloader::showLoadFailure(ui, failedAsset());
-        co_await battle.run(ui, *this);
+    auto choose = [&]() -> UiTask<void> {
+        for (;;)
+        {
+            const auto choice = co_await ui.run(view, view.waitForChoice(ui));
+            if (choice == Choice::Start) co_return;
+            co_await battle.editFormation(ui, choice);
+        }
     };
-    co_await boost::cobalt::join(load(), play());
+    co_await boost::cobalt::join(load(), boost::cobalt::left_race(failure.wait(), choose()));
+    if (!loads_.failedAsset().empty()) co_await ScenePreloader::showLoadFailure(ui, loads_.failedAsset());
+    prefetch_.reset();
 }
 }

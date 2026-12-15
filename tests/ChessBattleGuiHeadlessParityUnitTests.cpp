@@ -86,6 +86,11 @@ TEST_CASE("prebattle overview keeps both teams, equipment, neigong and synergy p
     CHECK(Layout::rowHeight(Layout::maximumUnits) >= 30);
     CHECK_FALSE(UiGeometry::intersection(Layout::team(0), Layout::team(1)));
     CHECK(Layout::proceed.y + Layout::proceed.h <= 720);
+    CHECK(Layout::proceed.x + Layout::proceed.w <= 1280);
+    CHECK(Layout::mapFormation.x + Layout::mapFormation.w < Layout::listFormation.x);
+    CHECK(Layout::listFormation.x + Layout::listFormation.w < Layout::proceed.x);
+    CHECK(Layout::mapFormation.y == Layout::proceed.y);
+    CHECK(Layout::listFormation.y == Layout::proceed.y);
     for (int count = 1; count <= Layout::maximumUnits; ++count)
     {
         for (int side = 0; side < 2; ++side)
@@ -578,6 +583,15 @@ TEST_CASE("dynamic battle fight idle frame indices derive all four facings from 
         CHECK(indices[facing] == BattleSceneRenderMath::calRenderUnitPic(
             mixed, BattleSceneRenderMath::realTowardsFromFaceTowards(facing), -1, 0));
     }
+}
+
+TEST_CASE("the overview allows formation editors before direct battle start", "[chess][loading]")
+{
+    constexpr std::size_t formation = 3;
+    constexpr std::size_t combat = 9;
+    CHECK(battleOverviewGoal(BattleOverviewAction::Map, formation, combat) == formation);
+    CHECK(battleOverviewGoal(BattleOverviewAction::List, formation, combat) == formation);
+    CHECK(battleOverviewGoal(BattleOverviewAction::Start, formation, combat) == combat);
 }
 
 TEST_CASE("formation opens only after publication and later combat uploads cannot reopen it", "[chess][loading]")

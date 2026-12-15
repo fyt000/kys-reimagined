@@ -7,6 +7,7 @@
 #include "FileUtil.h"
 #include "SubMapData.h"
 
+#include <cassert>
 #include <utility>
 
 namespace SavePersistence
@@ -87,13 +88,13 @@ bool Save::prepareChessMode(SubMapInfo preloadedLeiguMap)
     return true;
 }
 
-bool Save::load(int num)
+std::optional<KysChess::ParsedChessSavePayload> Save::readSlot(int num)
 {
     auto jsonPath = SavePersistence::slotJsonLoadFilename(num);
     if (jsonPath.empty())
     {
         LOG("[存檔讀取] 槽位 {} 失敗（步驟 1/2：尋找存檔）：找不到存檔檔案\n", num);
-        return false;
+        return std::nullopt;
     }
 
     auto loadedSlot = KysChess::readChessSaveSlotFile(jsonPath);
@@ -104,7 +105,7 @@ bool Save::load(int num)
             num,
             loadedSlot.error(),
             jsonPath);
-        return false;
+        return std::nullopt;
     }
     auto slotData = std::move(*loadedSlot);
 
@@ -117,17 +118,16 @@ bool Save::load(int num)
             num,
             error,
             jsonPath);
-        return false;
+        return std::nullopt;
     }
-    if (!KysChess::ChessModHook::importCheckpoint(*checkpoint, *this))
-    {
-        LOG(
-            "[存檔讀取] 槽位 {} 失敗（步驟 2/2：驗證並還原自走棋資料）；檔案 '{}'\n",
-            num,
-            jsonPath);
-        return false;
-    }
-    scene = std::move(slotData.scene);
+    return KysChess::ParsedChessSavePayload{std::move(*checkpoint), std::move(slotData.scene)};
+}
+
+bool Save::restoreSlot(KysChess::ParsedChessSavePayload&& slot)
+{
+    assert(slot.scene);
+    if (!KysChess::ChessModHook::importCheckpoint(slot.checkpoint, *this)) return false;
+    scene = std::move(*slot.scene);
     KysChess::normalizeChessHubState(scene);
 
     return true;

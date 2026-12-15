@@ -28,6 +28,7 @@ public:
     bool hasContentFor(Difficulty difficulty) const;
     std::shared_ptr<const BalanceConfig> balanceFor(Difficulty difficulty);
     std::shared_ptr<const ChessGameContent> contentFor(Difficulty difficulty);
+    static std::optional<Difficulty> checkpointDifficulty(const ChessSessionCheckpoint& checkpoint);
     ChessCheckpointError prepareRestore(
         const ChessSessionCheckpoint& checkpoint,
         std::unique_ptr<ChessGameSession>& replacement);

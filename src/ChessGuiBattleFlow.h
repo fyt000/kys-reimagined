@@ -18,6 +18,14 @@
 namespace KysChess
 {
 
+enum class BattleOverviewAction { Start, Map, List };
+
+inline constexpr std::size_t battleOverviewGoal(BattleOverviewAction action,
+    std::size_t formation, std::size_t combat)
+{
+    return action == BattleOverviewAction::Start ? combat : formation;
+}
+
 struct ChessGuiInitialBattleCameraCenter
 {
     Point grid;

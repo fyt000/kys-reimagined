@@ -20,6 +20,8 @@ struct TextureGroup;
 namespace ScenePreloader
 {
 
+inline constexpr int LoadingGraceFrames = 5;
+
 // A newer screen supersedes earlier download hints. Actual loads still own
 // readiness and publication of each asset.
 class AssetPrefetch
@@ -67,6 +69,7 @@ public:
         if (wasComplete) skipCached();
     }
 
+    void addFiles(const std::string& label, const std::vector<std::string>& files);
     void addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy = LoadPolicy::AllowMissing);
     void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing,
         std::set<int> whiteMasks = {}, std::optional<std::set<int>> spriteFilter = std::nullopt,
@@ -162,37 +165,6 @@ private:
 [[nodiscard]] UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset);
 [[nodiscard]] UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message);
 [[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message);
-
-class PreloadPrompt : public UiScreen<bool>
-{
-public:
-    explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr);
-    ~PreloadPrompt() override;
-    void draw() override;
-
-private:
-    std::string message_;
-    const LoadQueue* loads_{ };
-    std::string background_;
-};
-
-// The loading prompt lifetime is owned by a caller local variable; data operations run sequentially.
-class Loading
-{
-public:
-    Loading(UiFlow& ui, std::string message);
-    Loading(const Loading&) = delete;
-    Loading& operator=(const Loading&) = delete;
-
-    UiTask<void> presented()
-    {
-        return presentation_.presented();
-    }
-
-private:
-    PreloadPrompt prompt_;
-    UiPresentation presentation_;
-};
 
 }    //namespace ScenePreloader
 

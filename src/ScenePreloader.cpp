@@ -153,29 +153,47 @@ void AssetPrefetch::confirm() const
 }
 #endif
 
-PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads)
-    : message_(std::move(message)), loads_(loads)
+void LoadQueue::addFiles(const std::string& label,
+    const std::vector<std::string>& files)
 {
-    setBackgroundPolicy(UiBackground::None);
-    // Freeze the previous screen so drawing the prompt never opens more assets.
-    auto* engine = Engine::getInstance();
-    auto* target = engine->getRenderTarget();
-    int width{ }, height{ };
-    engine->getTextureSize(engine->getMainTexture(), width, height);
-    background_ = std::format("scene-preload-{}", static_cast<void*>(this));
-    engine->createRenderedTexture(background_, width, height);
-    engine->setRenderTarget(background_);
-    engine->renderTexture(engine->getMainTexture(), 0, 0, width, height);
-    engine->setRenderTarget(target);
-}
-
-PreloadPrompt::~PreloadPrompt()
-{
-    Engine::getInstance()->destroyTexture(background_);
+    for (const auto& path : files)
+    {
+        const auto initial = GameUtil::prepareAssetFile(path);
+        if (initial == AssetReadiness::Ready || initial == AssetReadiness::Absent)
+        {
+            continue;
+        }
+        add(label, [path](ScenePreloader::LoadQueue& queue) -> UiTask<void> {
+            auto state = GameUtil::prepareAssetFile(path);
+            while (state == AssetReadiness::Loading)
+            {
+                co_await UiLoop::current().nextAnimationTick();
+                state = GameUtil::prepareAssetFile(path);
+            }
+            if (state == AssetReadiness::Failed) queue.fail(path);
+        });
+    }
 }
 
 namespace
 {
+class PreloadPrompt : public UiScreen<bool>
+{
+public:
+    PreloadPrompt(std::string message, const LoadQueue& loads)
+        : message_(std::move(message)), loads_(loads)
+    {
+        setBackgroundPolicy(UiBackground::PreviousScreen);
+    }
+
+    void draw() override;
+
+private:
+    std::string message_;
+    const LoadQueue& loads_;
+    int frames_{};
+};
+
 class LoadFailure : public UiScreen<bool>
 {
 public:
@@ -232,24 +250,21 @@ UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset)
 void PreloadPrompt::draw()
 {
     using namespace KysChess::ChessUiStyle;
-    auto* engine = Engine::getInstance();
-    engine->renderTexture(engine->getTexture(background_), 0, 0, engine->getUIWidth(), engine->getUIHeight());
-    UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
-    panel(360, 264, 560, 192);
-    // The prompt uses only text and primitives, without depending on icons that have not been downloaded yet.
-    label(message_, Type::pageTitle, 384, 288, context, 512);
-    if (loads_)
-    {
-        label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
-        label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
-        UIRenderer::getInstance()->fillColor(activeFill, 384, 366, 512, 4);
-        UIRenderer::getInstance()->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
-    }
-    else
-    {
-        label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
-    }
-    label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
+    if (!loads_.running() || frames_++ < LoadingGraceFrames) return;
+
+    // Leave the scene unobscured and animate even when a single file takes a while.
+    constexpr int width = 512;
+    const int x = (1280 - width) / 2;
+    panel(x - 20, 640, width + 40, 60, {25, 23, 22, 238});
+    const auto phase = static_cast<int>(SDL_GetTicks() / 160 % 3);
+    for (int i = 0; i < 3; ++i)
+        UIRenderer::getInstance()->fillColor(i == phase ? gold : muted, x + 8 * i, 663, 5, 5);
+    label(message_, Type::body, x + 32, 656, ink, 190);
+    const double fraction = loads_.fraction();
+    label(loads_.currentLabel(), Type::metadata, x + 232, 658, context, 206);
+    label(std::format("{}%", static_cast<int>(fraction * 100)), Type::metadata, x + width - 52, 658, gold, 52);
+    UIRenderer::getInstance()->fillColor(activeFill, x, 684, width, 4);
+    UIRenderer::getInstance()->fillColor(context, x, 684, static_cast<int>(width * fraction), 4);
 }
 
 namespace
@@ -571,9 +586,9 @@ UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
     if (loads.running())
     {
-        PreloadPrompt prompt(std::move(message), &loads);
+        PreloadPrompt prompt(std::move(message), loads);
+        if (ui.location()) prompt.setBackgroundPolicy(UiBackground::SceneOnly);
         auto display = ui.open(prompt);
-        co_await display.presented();
         co_await loads.waitFor();
     }
     if (!loads.failedAsset().empty()) co_await showLoadFailure(ui, loads.failedAsset());
@@ -582,9 +597,5 @@ UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
     co_await boost::cobalt::join(loads.run(), waitForLoading(ui, loads, std::move(message)));
-}
-
-Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))
-{
 }
 }

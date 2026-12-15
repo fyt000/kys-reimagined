@@ -156,23 +156,27 @@ UiTask<void> SubScene::preloadAssets(UiFlow& ui)
     ScenePreloader::LoadQueue loads;
     enqueueScenePreload(loads, biome_kit_plan_, submap_info_);
     loads.flushAtlas();
+    // Retain the underlying scene until the new ground can be drawn.
+    setBackgroundPolicy(UiBackground::SceneOnly);
+    UiScopeExit restore([this] { setBackgroundPolicy(UiBackground::None); });
     co_await ScenePreloader::finishLoading(ui, loads, "正在載入場景…");
 }
 
 void SubScene::drawBackground()
 {
-    Engine::getInstance()->setRenderTarget("scene");
-    int sceneW{}, sceneH{};
-    Engine::getInstance()->getUISize(sceneW, sceneH);
-    Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, sceneW, sceneH);
-
     auto* textures = TextureManager::getInstance();
+    const bool preview = backgroundPolicy() == UiBackground::SceneOnly;
+    auto published = [textures](const std::string& group, int id) -> TextureWarpper* {
+        auto* texture = textures->findTexture(group, id);
+        return texture && texture->getTexture() && !texture->isUploadPending() ? texture : nullptr;
+    };
     auto resolveKitTexture = [&](const KysChess::BiomeKitSpriteRef& ref) -> TextureWarpper* {
         if (!ref.valid())
         {
             return nullptr;
         }
         const auto& group = KysChess::biomeKitTextureGroup(ref.pack);
+        if (preview) return published(group, ref.spriteId);
         if (textures->prepareTexture(group, ref.spriteId) != TextureManager::Availability::Ready)
         {
             return nullptr;
@@ -186,6 +190,12 @@ void SubScene::drawBackground()
         tex->load();
         return tex->getTexture() ? tex : nullptr;
     };
+    if (preview && !resolveKitTexture(biome_kit_plan_.at(view_x_, view_y_).ground)) return;
+    Engine::getInstance()->setRenderTarget("scene");
+    int sceneW{}, sceneH{};
+    Engine::getInstance()->getUISize(sceneW, sceneH);
+    Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, sceneW, sceneH);
+
     auto renderKitSprite = [&](TextureWarpper* tex, int sx, int sy, const TextureManager::RenderInfo& baseInfo) {
         TextureManager::RenderInfo info = baseInfo;
         info.zoom_x *= KysChess::kBiomeKitSpriteScale;
@@ -216,7 +226,7 @@ void SubScene::drawBackground()
         const int tile = submap_info_->buildings[SubMapInfo::index(x, y)] / 2;
         return tile == 1233 || tile == 1234;
     };
-    auto* walkTexture = textures->getTexture(walkGroup, calManPic());
+    auto* walkTexture = preview ? published(walkGroup, calManPic()) : textures->getTexture(walkGroup, calManPic());
     {
         auto* engine = Engine::getInstance();
         const TextureManager::RenderInfo groundInfo{};
@@ -430,7 +440,7 @@ void SubScene::drawBackground()
                             renderKitSprite(texture, p.x, p.y - bh, litInfo(p.y - bh, ref));
                     }
                 }
-                if (ix == man_x_ && iy == man_y_)
+                if (walkTexture && ix == man_x_ && iy == man_y_)
                 {
                     textures->renderTexture(walkTexture, p.x, p.y - bh, litInfo(p.y - bh));
                 }
@@ -815,13 +825,16 @@ UiTask<void> SubScene::advance(UiFlow ui)
 
 UiTask<int> SubScene::run(UiFlow& ui)
 {
-    co_await preloadAssets(ui);
+    calViewRegion();
+    {
+        auto preview = ui.openWithoutInput(*this);
+        co_await preloadAssets(ui);
+    }
     co_return co_await ui.run(*this, runScene(ui, animate(ui)));
 }
 
 UiTask<void> SubScene::initialize(UiFlow ui)
 {
-    calViewRegion();
     const bool newChessGame = co_await chess_mod_->onSubSceneEntrance(ui, submap_id_);
     syncChessHubScene();
     if (newChessGame)

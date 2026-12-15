@@ -11,10 +11,7 @@
 
 namespace KysChess
 {
-namespace
-{
-
-std::optional<Difficulty> checkpointDifficulty(const ChessSessionCheckpoint& checkpoint)
+std::optional<Difficulty> ChessApplicationSessionHost::checkpointDifficulty(const ChessSessionCheckpoint& checkpoint)
 {
     switch (checkpoint.state.difficulty)
     {
@@ -26,6 +23,8 @@ std::optional<Difficulty> checkpointDifficulty(const ChessSessionCheckpoint& che
     return std::nullopt;
 }
 
+namespace
+{
 std::size_t difficultyIndex(Difficulty difficulty)
 {
     switch (difficulty)

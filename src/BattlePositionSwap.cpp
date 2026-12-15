@@ -31,7 +31,7 @@ public:
         namespace Ui = KysChess::ChessUiStyle;
         setBackgroundPolicy(UiBackground::PreviousScreen);
         auto* back = addChild<Button>();
-        back->setText("返回佈陣選單")
+        back->setText("返回戰前總覽")
             .setFontSize(Ui::Type::body)
             .setFlatStyle(208, 48)
             .setFlatIcon(Ui::Icon::Left)
@@ -238,46 +238,22 @@ UiTask<void> runListBasedSwap(
 
 namespace BattlePositionSwap
 {
-UiTask<void> runIfEnabled(
-    UiFlow& ui,
+UiTask<void> edit(
+    UiFlow& ui, KysChess::BattleOverviewAction action,
     const KysChess::ChessGameSession& session,
     const BattleSceneUnitStore& units,
     const HitTargetsProvider& hitTargets,
     const SwapHandler& onSwap)
 {
-    if (!session.state().options.positionSwapEnabled)
-    {
-        co_return;
-    }
-
+    assert(session.state().options.positionSwapEnabled);
     using namespace KysChess;
     const auto legalActions = session.legalActions();
     const auto swap = std::ranges::find(legalActions, ChessActionType::SwapPositions, &ChessLegalActionDescriptor::type);
     assert(swap != legalActions.end());
-    using ChessUiStyle::Icon;
-    ChessSelectionScreen menu("戰前佈陣",
-                              std::vector<ChessSelectionItem>{
-                                  { .title = "地圖佈陣", .image = chessSelectionIcon(Icon::Map) },
-                                  { .title = "列表佈陣", .image = chessSelectionIcon(Icon::List) },
-                                  { .title = "開始戰鬥", .image = chessSelectionIcon(Icon::Play) },
-                              });
-    menu.setCommandMode(true);
-    menu.setExitable(false);
-    for (;;)
-    {
-        const int choice = co_await ui.run(menu);
-        if (choice == 2)
-        {
-            co_return;
-        }
-        if (choice == 0)
-        {
-            co_await runMapBasedSwap(ui, units, swap->candidateIds, hitTargets, onSwap);
-        }
-        else if (choice == 1)
-        {
-            co_await runListBasedSwap(ui, units, swap->candidateIds, onSwap);
-        }
-    }
+    assert(action != BattleOverviewAction::Start);
+    if (action == BattleOverviewAction::Map)
+        co_await runMapBasedSwap(ui, units, swap->candidateIds, hitTargets, onSwap);
+    else
+        co_await runListBasedSwap(ui, units, swap->candidateIds, onSwap);
 }
 }    // namespace BattlePositionSwap

@@ -934,6 +934,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             || !is_visible_world(position.x, position.y / 2.0))
             continue;
         const auto& presentation = ctx.sceneUnits.requirePresentation(unit.id);
+        if (ctx.isFormationPreview && !presentation.fightGroup) continue;
         const float height = presentation.classicRoleInfoAnchorZ > 0 ? presentation.classicRoleInfoAnchorZ : 94.0f;
         anchors.push_back({unit.id, {float(renderWorldX(position.x)),
             float(renderWorldY(BattleSceneRenderCommon::renderGroundY(position))) - height}});

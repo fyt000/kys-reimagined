@@ -34,6 +34,7 @@
 namespace KysChess
 {
 class BattleAssetPreparation;
+enum class BattleOverviewAction;
 class ChessGameSession;
 }
 
@@ -48,6 +49,10 @@ public:
     ~BattleSceneHades() override;
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
+
+    void beginPreview();
+    void revealFighters(const std::vector<int>& heads);
+    UiTask<void> editFormation(UiFlow& ui, KysChess::BattleOverviewAction choice);
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 
@@ -102,7 +107,7 @@ private:
     void togglePaperBattleView();
     void toggleCameraMode();
 
-    void initializeSceneRuntime(const KysChess::Battle::BattleRuntimeSession& runtime);
+    std::vector<int> initializeSceneRuntime(const KysChess::Battle::BattleRuntimeSession& runtime);
     void initializeScenePresentationUnits(const std::vector<int>& unitIds);
     void initializeFormationPreviewRuntime();
     void initializeSessionBattleRuntime();

@@ -176,13 +176,13 @@ Pointf BattleSceneHades::clampCameraCenterForActiveView(Pointf center) const
         : BattleSceneCamera::clampCenter(center, makeCameraBounds());
 }
 
-void BattleSceneHades::initializeSceneRuntime(
+std::vector<int> BattleSceneHades::initializeSceneRuntime(
     const KysChess::Battle::BattleRuntimeSession& runtime)
 {
     dismissPieceInspector();
     piece_hit_targets_.clear();
     bar_hit_targets_.clear();
-    initializeScenePresentationUnits(scene_units_.initialize(runtime));
+    auto added = scene_units_.initialize(runtime);
     render_common_.resetFogOfWar(battle_map_, COORD_COUNT, TILE_W);
     air_tearing_mesh_.reserve();
     air_tearing_.clear();
@@ -204,6 +204,7 @@ void BattleSceneHades::initializeSceneRuntime(
     battle_paused_ = false;
     camera_.reset(pos_);
     pos_ = clampCameraCenterForActiveView(pos_);
+    return added;
 }
 
 void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& unitIds)
@@ -252,7 +253,7 @@ void BattleSceneHades::initializeSessionBattleRuntime()
     const auto* initialization = session_transition_source_->pendingBattleInitialization();
     assert(runtime);
     assert(initialization);
-    initializeSceneRuntime(*runtime);
+    initializeScenePresentationUnits(initializeSceneRuntime(*runtime));
     battle_report_.consumeInitialization(*initialization, *runtime);
 
     KysChess::Battle::BattlePresentationFrame frame;
@@ -950,6 +951,53 @@ void BattleSceneHades::updateCameraControls()
     }
 }
 
+void BattleSceneHades::beginPreview()
+{
+    battle_paused_ = false;
+    active_paper_battle_view_ = battleSceneInitialPaperView(
+        SystemSettings::getInstance()->data().paperBattleView,
+        session_transition_source_->state().options.positionSwapEnabled);
+    focus_.setAutoCenter(!SystemSettings::getInstance()->data().manualCamera);
+
+    Engine::getInstance()->getUISize(render_center_x_, render_center_y_);
+    render_center_x_ /= 2;
+    render_center_y_ /= 2;
+    view_width_region_ = render_center_x_ / TILE_W / 2 + 3;
+    view_sum_region_ = render_center_y_ / TILE_H + 2;
+    battle_map_.makeEarthTexture(render_center_x_, render_center_y_, active_paper_battle_view_);
+    if (active_paper_battle_view_ && !Engine::getInstance()->getTexture("earth_base"))
+    {
+        active_paper_battle_view_ = false;
+    }
+
+    initializeFormationPreviewRuntime();
+    setBackgroundPolicy(UiBackground::None);
+    setVisible(true);
+}
+
+void BattleSceneHades::revealFighters(const std::vector<int>& heads)
+{
+    std::vector<int> ids;
+    for (const auto& unit : scene_units_.runtimeUnits())
+        if (std::ranges::find(heads, unit.headId) != heads.end()) ids.push_back(unit.id);
+    initializeScenePresentationUnits(ids);
+}
+
+UiTask<void> BattleSceneHades::editFormation(UiFlow& ui, KysChess::BattleOverviewAction choice)
+{
+    co_await BattlePositionSwap::edit(ui, choice, *session_transition_source_, scene_units_,
+        [this]() -> std::span<const BattleScenePieceHitTarget> { return piece_hit_targets_; },
+        [this](int first, int second) {
+            const auto result = session_transition_source_->beginAction({
+                .type = KysChess::ChessActionType::SwapPositions,
+                .chessInstanceId = first,
+                .targetChessInstanceId = second,
+            });
+            assert(result.accepted);
+            formation_preview_runtime_->swapSetupUnitPositions(first, second);
+        });
+}
+
 UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation)
 {
     auto& view = *this;
@@ -959,50 +1007,16 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& 
         });
 
     assert(view.session_transition_source_);
-    view.battle_paused_ = false;
-    view.active_paper_battle_view_ = battleSceneInitialPaperView(
-        SystemSettings::getInstance()->data().paperBattleView,
-        view.session_transition_source_->state().options.positionSwapEnabled);
-    view.focus_.setAutoCenter(!SystemSettings::getInstance()->data().manualCamera);
-
-    Engine::getInstance()->getUISize(view.render_center_x_, view.render_center_y_);
-    view.render_center_x_ /= 2;
-    view.render_center_y_ /= 2;
-    view.view_width_region_ = view.render_center_x_ / TILE_W / 2 + 3;
-    view.view_sum_region_ = view.render_center_y_ / TILE_H + 2;
-    view.battle_map_.makeEarthTexture(view.render_center_x_, view.render_center_y_, view.active_paper_battle_view_);
-    if (view.active_paper_battle_view_ && !Engine::getInstance()->getTexture("earth_base"))
     {
-        view.active_paper_battle_view_ = false;
+        // Keep the live hub behind the summary until the battlefield can draw.
+        view.setBackgroundPolicy(UiBackground::SceneOnly);
+        auto preview = ui.openWithoutInput(view);
+        view.setVisible(false);
+        co_await preparation.run(ui, *view.session_transition_source_, view);
     }
 
-    if (view.session_transition_source_->state().phase == KysChess::ChessSessionPhase::BattlePreparation)
-    {
-        view.initializeFormationPreviewRuntime();
-        {
-            auto formation = ui.openWithoutInput(view);
-            co_await boost::cobalt::left_race(BattlePositionSwap::runIfEnabled(
-                ui,
-                *view.session_transition_source_,
-                view.scene_units_,
-                [&view]() -> std::span<const BattleScenePieceHitTarget> { return view.piece_hit_targets_; },
-                [&view](int firstUnitId, int secondUnitId) {
-                    const auto result = view.session_transition_source_->beginAction({
-                        .type = KysChess::ChessActionType::SwapPositions,
-                        .chessInstanceId = firstUnitId,
-                        .targetChessInstanceId = secondUnitId,
-                    });
-                    assert(result.accepted);
-                    view.formation_preview_runtime_->swapSetupUnitPositions(firstUnitId, secondUnitId);
-                }), preparation.waitForFailure());
-            co_await preparation.finishCombatLoading(ui);
-        }
-
-        KysChess::ChessAction start;
-        start.type = KysChess::ChessActionType::StartBattle;
-        const auto started = view.session_transition_source_->beginAction(start);
-        assert(started.accepted && started.transitionPending);
-    }
+    const auto started = view.session_transition_source_->beginAction({.type = KysChess::ChessActionType::StartBattle});
+    assert(started.accepted && started.transitionPending);
     view.initializeSessionBattleRuntime();
     view.formation_preview_runtime_.reset();
     // Cloud assets finish loading with combat preparation, so defer sky setup until combat begins.

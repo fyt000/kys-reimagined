@@ -3,7 +3,18 @@
 
 #include "UiTask.h"
 
+#include <cstdint>
+
 class UiFlow;
+namespace ScenePreloader { class LoadQueue; }
+namespace KysChess
+{
+enum class Difficulty : std::uint8_t;
+struct ChessContentRoots;
+}
+
+void enqueueGameRules(ScenePreloader::LoadQueue& loads, const KysChess::ChessContentRoots& roots,
+    KysChess::Difficulty difficulty);
 
 [[nodiscard]] UiTask<bool> loadGame(UiFlow& ui, int slot);
 void saveGame(UiFlow& ui, int slot);

@@ -13,7 +13,8 @@ public:
 
     KysChess::ChessSaveSceneState scene;
 
-    bool load(int num);
+    static std::optional<KysChess::ParsedChessSavePayload> readSlot(int num);
+    bool restoreSlot(KysChess::ParsedChessSavePayload&& slot);
     bool save(int num);
     bool exportSlotJson(int num, std::string& payload);
     bool importSlotJson(int num, const std::string& payload);

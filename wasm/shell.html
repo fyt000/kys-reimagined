@@ -41,25 +41,55 @@
             position: fixed; top: 0; right: 0; bottom: 0; left: 0;
             display: flex; flex-direction: column;
             justify-content: center; align-items: center;
-            background: #000;
-            color: #ccc;
+            --unit: min(0.078125vw, 0.138889vh);
+            background: #121110;
+            color: #ece8d6;
             font-family: system-ui, sans-serif;
             z-index: 10;
             transition: opacity 0.4s;
         }
         #overlay.hidden { opacity: 0; pointer-events: none; }
-        #title { font-size: 1.5rem; margin-bottom: 1.25rem; }
+        /* Match the first canvas frame even before the WASM runtime is available. */
+        #crest {
+            width: calc(360 * var(--unit));
+            position: absolute;
+            top: calc(50% - 268 * var(--unit));
+            color: #dfbd78;
+        }
+        @keyframes orbit { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: no-preference) {
+            #crest .aura { animation: orbit 18s linear infinite; }
+            #crest .outer { animation-direction: reverse; }
+        }
+        #title {
+            position: absolute;
+            top: calc(50% + 26 * var(--unit));
+            font-size: calc(48 * var(--unit));
+            line-height: 1.2;
+            color: #dfbd78;
+        }
+        #startup-details {
+            position: absolute;
+            top: calc(50% + 154 * var(--unit));
+            text-align: center;
+            width: 100%;
+        }
+        #overlay:not(.waiting) #startup-details { visibility: hidden; }
+        @media (max-height: 420px) {
+            #startup-details { top: auto; bottom: 3px; }
+            #overlay:has(#reload-game:not([hidden])) #title { visibility: hidden; }
+        }
         #status { font-size: 0.9rem; }
         #startup-progress {
             width: min(16rem, 85vw);
-            height: 0.75rem;
+            height: 0.4rem;
             margin-top: 0.55rem;
-            accent-color: #4a9eff;
+            accent-color: #dfbd78;
             color-scheme: dark;
         }
         #startup-bytes {
             min-height: 1.25rem;
-            margin-top: 0.4rem;
+            margin: 0.4rem auto 0;
             max-width: 85vw;
             text-align: center;
             overflow-wrap: anywhere;
@@ -112,11 +142,27 @@
 <body>
     <div id="mobile-indicator"></div>
     <div id="overlay">
+        <svg id="crest" aria-hidden="true" viewBox="-180 -140 360 280" fill="none" stroke="currentColor" stroke-linejoin="round">
+            <circle r="128" opacity=".32"/>
+            <g opacity=".65">
+                <path class="aura" d="M122 0 A122 122 0 0 1 -65 103"/>
+                <path class="aura outer" d="M-136 0 A136 136 0 0 1 -9 -135"/>
+            </g>
+            <path d="M-178 0h28M150 0h28" opacity=".35"/>
+            <g stroke-width="2">
+                <path d="M0-112L-9-88 -7-55H7L9-88Z M-26-62L-20-54H20L26-62 M-5-53V-38H5V-53 M-18-37H18L23-28H-23Z"/>
+                <path d="M-23-28C-45-17-28-2-22 12S-32 57-45 72H45C32 57 18 34 22 12S45-17 23-28 M-22 10H22M-22 17H22"/>
+                <path d="M-45 72L-49 81H49L45 72M-43 81L-55 94V102H55V94L43 81"/>
+            </g>
+            <path d="M0-96V-61 M0-13L-6-4 0 5 6-4Z M-46 94H46 M20-54C45-48 34-24 51-12M20-54C40-40 29-19 46-5"/>
+        </svg>
         <div id="title">金群自走棋</div>
-        <div id="status" role="status">正在啟動…</div>
-        <progress id="startup-progress" aria-labelledby="status" aria-describedby="startup-bytes"></progress>
-        <div id="startup-bytes"></div>
-        <button id="reload-game" hidden onclick="location.reload()">重新載入遊戲</button>
+        <div id="startup-details">
+            <div id="status" role="status">正在啟動…</div>
+            <progress id="startup-progress" aria-labelledby="status" aria-describedby="startup-bytes"></progress>
+            <div id="startup-bytes"></div>
+            <button id="reload-game" hidden onclick="location.reload()">重新載入遊戲</button>
+        </div>
     </div>
     <div id="wrap">
         <canvas id="canvas" width="1280" height="720" oncontextmenu="event.preventDefault()" tabindex="0"
@@ -132,6 +178,11 @@
         var startupProgress = document.getElementById('startup-progress');
         var startupBytes = document.getElementById('startup-bytes');
         var overlay = document.getElementById('overlay');
+        let graceFrames = 5;
+        requestAnimationFrame(function revealProgress() {
+            if (--graceFrames > 0) requestAnimationFrame(revealProgress);
+            else overlay.classList.add('waiting');
+        });
         var runtimeReady = false;
         var prerequisiteFailed = false;
 
@@ -256,6 +307,7 @@
             onAbort: function(what) {
                 prerequisiteFailed = true;
                 startupProgress.hidden = true;
+                overlay.classList.add('waiting');
                 overlay.classList.remove('hidden');
                 overlay.style.display = '';
                 statusEl.textContent = '遊戲發生錯誤';
