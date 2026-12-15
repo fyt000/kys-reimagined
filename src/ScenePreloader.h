@@ -201,7 +201,7 @@ private:
 // Advance the preload queue within the per-frame budget, yielding immediately when user input arrives.
 void advanceForFrame(LoadQueue& loads, bool& retryRequested);
 
-void preloadSubSceneAssets(int submapId);
+[[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message);
 
 class PreloadPrompt : public Widget
 {

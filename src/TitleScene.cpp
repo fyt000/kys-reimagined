@@ -1,4 +1,3 @@
-#include "BiomeKit.h"
 #include "TitleScene.h"
 #include "Audio.h"
 #include "Button.h"
@@ -324,7 +323,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
         Engine::getInstance()->gameControllerRumble(50, 50, 500);
         bool prepared{ };
         {
-            ScenePreloader::Loading loading(ui, "正在建立棋局與載入場景…");
+            ScenePreloader::Loading loading(ui, "正在建立棋局…");
             co_await loading.presented();
             prepared = Save::getInstance()->prepareChessMode();
             if (prepared)
@@ -332,7 +331,6 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
                 MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
                 MainScene::getInstance()->setTowards(1);
                 MainScene::getInstance()->requestSubScene(KysChess::ChessModHook::startNewGame(difficulty, talent));
-                ScenePreloader::preloadSubSceneAssets(53);
             }
         }
         if (!prepared)
@@ -368,42 +366,26 @@ UiTask<void> TitleScene::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.open(view);
-    {
-        ScenePreloader::LoadQueue uiLoads;
-        uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
-        uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", ScenePreloader::LoadPolicy::Optional);
-        uiLoads.addTextureGroup("狀態圖示", "chess-status", ScenePreloader::LoadPolicy::Optional);
-        uiLoads.addTextureGroup("賽程橫幅", "chess-stage-strips", ScenePreloader::LoadPolicy::Optional);
-        for (const auto pack : KysChess::requiredBiomeKitPacksForSubMap(53))
-        {
-            uiLoads.addTextureGroup("場景模組", std::string(KysChess::biomeKitTextureGroup(pack)), ScenePreloader::LoadPolicy::Required);
-        }
-        uiLoads.add("開頭音樂", [](bool retry) {
-            const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
-            if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};
-            return ScenePreloader::LoadProgress{1, 1};
-        });
-        bool retry{};
-        ScenePreloader::PreloadPrompt prompt("正在載入介面…", &uiLoads, [&retry]() { retry = true; });
-        auto loading = ui.open(prompt);
-        co_await loading.presented();
-
+    co_await presentation.presented();
 #ifdef __EMSCRIPTEN__
-        EM_ASM({ Module._onFirstCanvasFrame?.(); });
+    EM_ASM({ Module._onFirstCanvasFrame?.(); });
 #endif
-        while (!uiLoads.complete())
-        {
-            if (!uiLoads.failedAsset().empty() && !retry)
-            {
-                co_await ui.nextAnimationTick();
-                continue;
-            }
-            ScenePreloader::advanceForFrame(uiLoads, retry);
-            co_await ui.nextAnimationTick();
-        }
-    }
-
     Audio::getInstance()->playMusic(16);
+
+    ScenePreloader::LoadQueue uiLoads;
+    uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
+    uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", ScenePreloader::LoadPolicy::Optional);
+    uiLoads.addTextureGroup("狀態圖示", "chess-status", ScenePreloader::LoadPolicy::Optional);
+    uiLoads.addTextureGroup("賽程橫幅", "chess-stage-strips", ScenePreloader::LoadPolicy::Optional);
+    const auto warmInterface = [&ui, &uiLoads]() -> UiTask<void>
+    {
+        bool retry{};
+        while (!uiLoads.complete() && uiLoads.failedAsset().empty())
+        {
+            co_await ui.nextAnimationTick();
+            ScenePreloader::advanceForFrame(uiLoads, retry);
+        }
+    };
 
     std::optional<Action> focusedAction;
     for (;;)
@@ -465,10 +447,12 @@ UiTask<void> TitleScene::run(UiFlow& ui)
             }
         }
 
-        const int choice = co_await ui.run(menu);
+        const int choice = co_await ui.run(menu, warmInterface());
         if (choice >= 0 && choice < static_cast<int>(actions.size()))
         {
             focusedAction = actions[choice];
+            if (*focusedAction != Action::Quit && *focusedAction != Action::Changelog)
+                co_await ScenePreloader::finishLoading(ui, uiLoads, "正在載入介面…");
             co_await view.act(ui, actions[choice]);
         }
     }

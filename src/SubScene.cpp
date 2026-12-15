@@ -15,6 +15,8 @@
 #include "UiFlow.h"
 #include "Weather.h"
 #include <algorithm>
+#include <map>
+#include <set>
 #include <vector>
 
 SubScene::SubScene(SceneEntry entry)
@@ -88,48 +90,19 @@ void SubScene::setID(int id)
     submap_id_ = id;
     applied_hub_fight_ = -1;
     Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
-    if (KysChess::isCustomChessHubSubMap(submap_id_))
+    if (KysChess::isChessHubSubMap(submap_id_))
     {
-        submap_info_ = nullptr;
-        exit_music_ = -1;
-        biome_kit_plan_ = KysChess::buildCustomChessHubPlan(submap_id_);
         syncChessHubScene(false);
-        const auto* hub = KysChess::findChessHubScene(submap_id_);
-        LOG("Sub Scene {}, {}\n", submap_id_, hub ? hub->name : "ChessHub");
+        LOG("Sub Scene {}, {}\n", submap_id_, KysChess::findChessHubScene(submap_id_)->name);
         return;
     }
 
     submap_info_ = Save::getInstance()->getSubMapInfo(submap_id_);
     assert(submap_info_);
-    //submap_info_->ID = submap_id_;    // Workaround for potential ID mismatch in save data
     exit_music_ = submap_info_->ExitMusic;
-    constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
-    biome_kit_plan_ = KysChess::resolveSubMapBiomeKit(
-        submap_id_,
-        { &submap_info_->LayerData(0, 0, 0), kLayerCells },
-        { &submap_info_->LayerData(1, 0, 0), kLayerCells },
-        { &submap_info_->LayerData(2, 0, 0), kLayerCells });
-    if (KysChess::isChessHubSubMap(submap_id_))
-    {
-        syncChessHubScene(false);
-    }
-    else if (biome_kit_plan_)
-    {
-        atmosphere_.configureSubMap(submap_id_);
-    }
-    if (cloud_group_)
-    {
-        cloud_group_->setVisible(!biome_kit_plan_.has_value());
-    }
-    if (submap_info_)
-    {
-        LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
-    }
-    else
-    {
-        const auto* hub = KysChess::findChessHubScene(submap_id_);
-        LOG("Sub Scene {}, {}\n", submap_id_, hub ? hub->name : "ChessHub");
-    }
+    biome_kit_plan_.reset();
+    cloud_group_->setVisible(true);
+    LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
 }
 
 void SubScene::syncChessHubScene(bool allowReposition)
@@ -181,10 +154,6 @@ void SubScene::syncChessHubScene(bool allowReposition)
     if (biome_kit_plan_)
     {
         KysChess::applyChessHubOverlays(*biome_kit_plan_, submap_id_, nextNode, roadmap.campaignComplete);
-        if (switchedHub)
-        {
-            ScenePreloader::preloadSubSceneAssets(submap_id_);
-        }
         const bool milestone = nextNode && (nextNode->isMilestone || nextNode->isFinal) && !roadmap.campaignComplete;
         atmosphere_.configureSubMap(submap_id_, themeInfo.battleBiomeTheme, milestone);
     }
@@ -204,6 +173,48 @@ void SubScene::syncChessHubScene(bool allowReposition)
             setMouseEventPoint(-1, -1);
         }
     }
+}
+
+UiTask<void> SubScene::advanceChessHub(UiFlow& ui)
+{
+    const int previous = submap_id_;
+    syncChessHubScene(true);
+    if (submap_id_ != previous) co_await preloadAssets(ui);
+}
+
+UiTask<void> SubScene::preloadAssets(UiFlow& ui)
+{
+    ScenePreloader::LoadQueue loads;
+    std::map<KysChess::BiomeKitPack, std::set<int>> sprites;
+    if (biome_kit_plan_) sprites = biome_kit_plan_->collectReferencedSprites();
+    std::set<int> legacy;
+    for (int pic = MAN_PIC_0; pic < MAN_PIC_0 + 4 * MAN_PIC_COUNT; ++pic)
+        legacy.insert(pic);
+    if (submap_info_)
+    {
+        for (int y = 0; y < SUBMAP_COORD_COUNT; ++y)
+        {
+            for (int x = 0; x < SUBMAP_COORD_COUNT; ++x)
+            {
+                if (!biome_kit_plan_)
+                {
+                    for (int tile : {submap_info_->Earth(x, y), submap_info_->Building(x, y), submap_info_->Decoration(x, y)})
+                        if (tile > 1) legacy.insert(tile / 2);
+                }
+                const auto* event = submap_info_->Event(x, y);
+                if (!event || event->CurrentPic <= 1) continue;
+                const int id = event->CurrentPic / 2;
+                const auto ref = KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, id);
+                if (ref.valid()) sprites[ref.pack].insert(ref.spriteId);
+                else legacy.insert(id);
+            }
+        }
+    }
+    for (auto& [pack, ids] : sprites)
+        loads.addTextureGroup("場景模組", KysChess::biomeKitTextureGroup(pack),
+            ScenePreloader::LoadPolicy::Required, {}, std::move(ids));
+    loads.addTextureGroup("人物與事件", "smap", ScenePreloader::LoadPolicy::AllowMissing, {}, std::move(legacy));
+    co_await ScenePreloader::finishLoading(ui, loads, "正在載入場景…");
 }
 
 void SubScene::drawBackground()
@@ -1112,6 +1123,7 @@ UiTask<int> SubScene::run(UiFlow& ui)
     completed_ = false;
     auto& view = *this;
     UiFlow::LocationScope location(ui, view);
+    co_await preloadAssets(ui);
     UiScopeExit cleanup([&]
                         {
                             Audio::getInstance()->playMusic(view.exit_music_);

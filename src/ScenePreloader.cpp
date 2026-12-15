@@ -3,19 +3,11 @@
 #include "UiFlow.h"
 
 #include "BiomeKit.h"
-#include "BattleMap.h"
-#include "BattleSceneRenderMath.h"
-#include "ChessApplicationSessionHost.h"
-#include "ChessGameSession.h"
-#include "ChessProgressionPlan.h"
-#include "ChessSubSceneCatalog.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
-#include "GameUtil.h"
 #include "PointerInput.h"
 #include "Widget.h"
-#include "Save.h"
 #include "TextureManager.h"
 #include "FileUtil.h"
 
@@ -23,7 +15,6 @@
 #include <chrono>
 #include <deque>
 #include <optional>
-#include <unordered_set>
 #include <utility>
 #ifndef __EMSCRIPTEN__
 #include <condition_variable>
@@ -128,20 +119,6 @@ LoadProgress loadPreparedTexture(TextureWarpper* texture, const std::string& ass
     }
     if (optionalUpload) return {1, 1};
     return {.state = LoadState::Failed, .failedAsset = assetName};
-}
-
-void preloadTexture(const std::string& group, int id)
-{
-    if (id < 0)
-    {
-        return;
-    }
-
-    auto* texture = TextureManager::getInstance()->getTexture(group, id);
-    if (texture)
-    {
-        texture->load();
-    }
 }
 
 enum class PendingInput
@@ -757,94 +734,19 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
     }, progress);
 }
 
-void preloadSubSceneAssets(int submapId)
+UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
-    auto* textureManager = TextureManager::getInstance();
-
-    int resolvedSubmapId = submapId;
-    if (KysChess::isChessHubSubMap(submapId))
+    if (loads.complete()) co_return;
+    bool retry{};
+    PreloadPrompt prompt(std::move(message), &loads, [&retry] { retry = true; });
+    auto loading = ui.open(prompt);
+    co_await loading.presented();
+    while (!loads.complete())
     {
-        const auto& session = KysChess::applicationChessSession();
-        const auto roadmap = KysChess::buildChessProgressionRoadmap(session.state(), session.content());
-        if (const auto* node = roadmap.currentNode())
-        {
-            resolvedSubmapId = KysChess::chessStageThemeInfo(node->theme).hubSubMapId;
-        }
+        if (loads.failedAsset().empty() || retry)
+            advanceForFrame(loads, retry);
+        if (!loads.complete()) co_await ui.nextAnimationTick();
     }
-
-    auto preloadKitPacks = [&](const std::vector<KysChess::BiomeKitPack>& packs)
-    {
-        for (const auto pack : packs)
-        {
-            const std::string groupName(KysChess::biomeKitTextureGroup(pack));
-            if (textureManager->prepareTexture(groupName, -1, false) == Readiness::Ready)
-            {
-                auto* group = textureManager->getTextureGroup(groupName);
-                for (int id = 0; id < group->getTextureCount(); ++id)
-                {
-                    if (auto* tex = group->group_[id]; tex && tex->hasImage
-                        && textureManager->prepareTexture(*tex, false) == Readiness::Ready)
-                    {
-                        tex->load();
-                    }
-                }
-            }
-        }
-    };
-
-    if (KysChess::isCustomChessHubSubMap(resolvedSubmapId))
-    {
-        for (int pic = 2501; pic < 2501 + 28; ++pic)
-        {
-            preloadTexture("smap", pic);
-        }
-        preloadKitPacks(KysChess::buildCustomChessHubPlan(resolvedSubmapId).requiredPacks);
-        return;
-    }
-
-    auto* submap = Save::getInstance()->getSubMapInfo(resolvedSubmapId);
-    if (!submap)
-    {
-        return;
-    }
-
-    const bool kitMap = KysChess::hasBiomeKitSubMap(resolvedSubmapId);
-
-    std::unordered_set<int> smapIds;
-    smapIds.reserve(SUBMAP_COORD_COUNT * 3);
-    for (int pic = 2501; pic < 2501 + 28; ++pic)
-    {
-        smapIds.insert(pic);
-    }
-
-    for (int y = 0; y < SUBMAP_COORD_COUNT; ++y)
-    {
-        for (int x = 0; x < SUBMAP_COORD_COUNT; ++x)
-        {
-            if (!kitMap)
-            {
-                for (const int tile : {submap->Earth(x, y), submap->Building(x, y), submap->Decoration(x, y)})
-                    if (tile / 2 > 0) smapIds.insert(tile / 2);
-            }
-
-            auto* event = submap->Event(x, y);
-            if (event)
-            {
-                int eventPic = event->CurrentPic / 2;
-                if (eventPic > 0 && !KysChess::resolveSubMapEventBiomeKitSprite(resolvedSubmapId, eventPic).valid())
-                {
-                    smapIds.insert(eventPic);
-                }
-            }
-        }
-    }
-
-    for (int id : smapIds)
-    {
-        preloadTexture("smap", id);
-    }
-
-    preloadKitPacks(KysChess::requiredBiomeKitPacksForSubMap(resolvedSubmapId));
 }
 
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))

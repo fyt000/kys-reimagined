@@ -43,7 +43,8 @@ public:
 
     void forceExit();
     void forceJumpSubScene(int mapId, int x, int y);
-    void syncChessHubScene(bool allowReposition = true);
+    [[nodiscard]] UiTask<void> preloadAssets(UiFlow& ui);
+    [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui);
 
 private:
     int view_x_{ }, view_y_{ };
@@ -71,6 +72,7 @@ private:
     void updateHoverCursor(UiPoint uiPosition);
     void approachGoTable(const KysChess::ChessHubSceneLayout& hub);
     bool walkingToEvent() const { return !way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0; }
+    void syncChessHubScene(bool allowReposition);
     void drawBackground() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     UiTask<bool> checkEvent(UiFlow& ui, int x, int y, int facing = Towards_None);

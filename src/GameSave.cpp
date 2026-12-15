@@ -16,14 +16,6 @@ UiTask<bool> loadGame(UiFlow& ui, int slot)
         ScenePreloader::Loading loading(ui, "讀取中...");
         co_await loading.presented();
         loadSucceeded = save->load(slot);
-        if (loadSucceeded)
-        {
-            ScenePreloader::preloadSubSceneAssets(53);
-            if (save->InSubMap >= 0 && save->InSubMap != 53)
-            {
-                ScenePreloader::preloadSubSceneAssets(save->InSubMap);
-            }
-        }
     }
     if (loadSucceeded)
     {
@@ -34,6 +26,7 @@ UiTask<bool> loadGame(UiFlow& ui, int slot)
             if (sub_scene)
             {
                 sub_scene->forceJumpSubScene(save->InSubMap, save->SubMapX, save->SubMapY);
+                co_await sub_scene->preloadAssets(ui);
                 if (sub_scene->getMapId() == save->InSubMap)
                 {
                     sub_scene->setTowards(save->FaceTowards);

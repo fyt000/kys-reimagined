@@ -2621,7 +2621,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         // Preparation stays mounted across battles. Refresh the scene before
         // rewards and autosaving so the next act also saves its new spawn.
         if (session_.state().fight != battleFight && ui.inGame() && ui.game().location)
-            ui.game().location->syncChessHubScene();
+            co_await ui.game().location->advanceChessHub(ui);
         autoSavePostBattleGuiState(ui, session_, ChessSessionPhase::BattlePreparation);
         if (prepared.kind == PreparedChessBattleKind::Standalone)
         {
