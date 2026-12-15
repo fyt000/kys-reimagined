@@ -483,6 +483,19 @@ void ChessSelectionScreen::inspector(UiRect frame)
             label(item.subtitle, 17, x, subtitle.y, muted, width, 2);
         }
         const bool hasDetails = detailRenderer_ || !item.description.empty() || !item.effectRows.empty();
+        const auto drawScrollableText = [&](const std::string& value, UiRect viewport)
+        {
+            constexpr int fontSize = 18, rowHeight = fontSize + 6;
+            viewport.w -= 20;
+            const auto rows = wrapLines(value, viewport.w * 2 / fontSize);
+            layoutDetails(viewport, static_cast<int>(rows.size()) * rowHeight);
+            auto* renderer = UIRenderer::getInstance();
+            renderer->pushClip(viewport);
+            for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+                Font::getInstance()->draw(rows[i], fontSize, viewport.x, viewport.y + i * rowHeight - int(details_->offset().y), ink);
+            renderer->popClip();
+            details_->drawScrollbars();
+        };
         const auto collapseButton = [&](UiRect action)
         {
             button({ ControlKey::CollapseDetails, item.key }, { action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
@@ -523,19 +536,7 @@ void ChessSelectionScreen::inspector(UiRect frame)
             }
             else
             {
-                const int fontSize = 18, rowHeight = fontSize + 6;
-                auto viewport = body;
-                viewport.w -= 20;
-                const auto rows = wrapLines(item.description, viewport.w * 2 / fontSize);
-                layoutDetails(viewport, static_cast<int>(rows.size()) * rowHeight);
-                auto* renderer = UIRenderer::getInstance();
-                renderer->pushClip(viewport);
-                for (int i = 0; i < static_cast<int>(rows.size()); ++i)
-                {
-                    label(rows[i], fontSize, x, viewport.y + i * rowHeight - int(details_->offset().y), ink, viewport.w);
-                }
-                renderer->popClip();
-                details_->drawScrollbars();
+                drawScrollableText(item.description, body);
             }
             collapseButton(action);
         }
@@ -559,8 +560,8 @@ void ChessSelectionScreen::inspector(UiRect frame)
                     image(item.related[i], { x + i * width / 6, related.y + 24, width / 6 - 8, 48 });
                 }
             }
-            label(item.summary, 18, x, body.y + 8, ink, width,
-                std::max(1, (body.h - 16) / 24));
+            if (!item.summary.empty())
+                drawScrollableText(item.summary, {x, body.y + 8, width, body.h - 16});
             if (hasDetails)
             {
                 button({ ControlKey::ExpandDetails, item.key }, action, "詳細資料", [this]

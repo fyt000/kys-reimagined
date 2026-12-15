@@ -41,6 +41,7 @@
 #include "InputBox.h"
 #include "Menu.h"
 #include "ScenePreloader.h"
+#include "SubScene.h"
 #include "SystemSettings.h"
 #include "Talk.h"
 #include "TextBox.h"
@@ -2617,6 +2618,10 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
             co_await ui.run(stats);
             actionResult = *battle.completedActionResult();
         }
+        // Preparation stays mounted across battles. Refresh the scene before
+        // rewards and autosaving so the next act also saves its new spawn.
+        if (session_.state().fight != battleFight && ui.inGame() && ui.game().location)
+            ui.game().location->syncChessHubScene();
         autoSavePostBattleGuiState(ui, session_, ChessSessionPhase::BattlePreparation);
         if (prepared.kind == PreparedChessBattleKind::Standalone)
         {

@@ -200,6 +200,7 @@ void SubScene::syncChessHubScene(bool allowReposition)
             setManViewPosition(hub->spawnPos.x, hub->spawnPos.y);
             setTowards(Towards_RightUp);
             way_que_.clear();
+            walk_target_.reset();
             setMouseEventPoint(-1, -1);
         }
     }

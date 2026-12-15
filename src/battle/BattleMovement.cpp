@@ -843,6 +843,14 @@ std::optional<MovementDecision> trySkirmishStep(
     {
         return std::nullopt;
     }
+    // Hold for alternate ranged skirmish windows. Keep the decision for the
+    // entire step and alternate sides on windows that still produce movement.
+    auto cycle = static_cast<int>(phase / SkirmishCycleFrames);
+    if (unit.style == CombatStyle::Ranged)
+    {
+        if ((cycle + unit.id) % 2 != 0) return std::nullopt;
+        cycle /= 2;
+    }
     const double distanceLimit = unit.style == CombatStyle::Melee
         ? std::min(unit.reach, world.config.meleeAttackReach) + world.config.tileWidth * 0.75
         : unit.reach;
@@ -854,7 +862,7 @@ std::optional<MovementDecision> trySkirmishStep(
     auto away = unit.position - target.position;
     away.z = 0;
     away = unitVector(away);
-    const int side = deterministicSide(unit.id, static_cast<int>(phase / SkirmishCycleFrames));
+    const int side = deterministicSide(unit.id, cycle);
     for (const double angle : { BattlePi / 4.0, BattlePi / 2.0, -BattlePi / 2.0 })
     {
         const auto direction = rotateBattlePoint(away, angle * side);

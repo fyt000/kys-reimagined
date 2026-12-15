@@ -874,9 +874,11 @@ struct SlidingAttack final : GameplayEffectDefinition
                            .actions
                            = {EffectAction{.value = ModifyCastAction{.mobility = CastMobilityPolicy::DashAttack}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
-        return "近戰滑步接敵，沿途攻擊並追加一招。遠程遇敵逼近時滑步拉開距離";
+        if (style == EffectDescriptionStyle::Compact)
+            return "近戰滑步追擊並追加一招，遠程遇近敵滑步後撤";
+        return "近戰滑步接敵，沿途攻擊並追加一招。遠程出招前，若敵人進入射程的65%以內且滑步已就緒，會先滑步拉開距離";
     }
 };
 

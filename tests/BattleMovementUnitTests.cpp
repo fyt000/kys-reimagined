@@ -211,6 +211,22 @@ TEST_CASE("BattleMovement_Skirmish_ProducesBoundedPursuitWithPauses", "[battle][
     CHECK(BattleMovementPlanner(world).tick().decisions.at(0).action == MovementAction::AttackReady);
 }
 
+TEST_CASE("BattleMovement_Skirmish_RangedHoldsEveryOtherWindow", "[battle][core][skirmish]")
+{
+    auto world = worldWith({
+        unit(0, 0, { 200, 200, 0 }, CombatStyle::Ranged),
+        unit(1, 1, { 410, 200, 0 }),
+    });
+    world.units[0].canAttack = false;
+    world.units[0].canRepositionDuringCooldown = true;
+    for (int frame : {0, 9, 72, 81, 144, 153, 216, 225})
+    {
+        world.frame = frame;
+        const auto step = BattleMovementPlanner(world).tick().decisions.at(0);
+        CHECK(step.action == ((frame / 72) % 2 == 0 ? MovementAction::Move : MovementAction::AttackReady));
+    }
+}
+
 TEST_CASE("BattleMovement_Skirmish_RangedStepStaysWithinAttackRange", "[battle][core][skirmish]")
 {
     auto world = worldWith({
