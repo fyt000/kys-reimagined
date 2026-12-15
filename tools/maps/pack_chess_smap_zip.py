@@ -1,97 +1,28 @@
 #!/usr/bin/env python3
-"""Pack only the SMAP assets needed for chess battle into a zip archive.
-
-The packer derives its input set from the live game data used by chess battle:
-- rotation and terrain IDs from ``config/chess_battle_maps.yaml``
-- ground and building tiles from ``config/chess_battlefields.yaml``
-- main scene submap 53 from ``build/content/game/save/allsin.grp`` + ``alldef.grp``
-
-The output zip keeps the original file names so the runtime can use it as a
-drop-in ``smap.zip`` replacement.
-"""
+"""Pack optional historical tiles for YAML previews with render-map."""
 from __future__ import annotations
 
 import argparse
-import array
-import struct
-import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
-from tools.content.chess_yaml_data import load_submaps
-from tools.maps.battle_maps import CONFIG_DIR, load_battle_maps
+from tools.maps.battle_maps import CONFIG_DIR, load_battle_maps, load_submaps
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_WORK_ROOT = ROOT / "build/content/game"
 DEFAULT_SOURCE = ROOT / "tmp" / "asset-sources" / "smap"
 DEFAULT_OUTPUT = ROOT / "output" / "assets" / "smap.chess-battle.zip"
-DEFAULT_MAIN_SUBMAP_ID = 53
-
-SUBMAP_COORD_COUNT = 64
-SUBMAP_LAYER_COUNT = 6
-SUBMAP_EVENT_COUNT = 200
-SUBMAP_CELL_COUNT = SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT
-
-SUBMAP_EXTRA_IDS = {1, *range(2501, 2529)}
 
 
-def read_packaged_bytes(path: Path) -> bytes:
-    zip_path = path.with_suffix(path.suffix + ".zip")
-    if zip_path.is_file() and zipfile.is_zipfile(zip_path):
-        with zipfile.ZipFile(zip_path, "r") as archive:
-            return archive.read(path.name)
-    return path.read_bytes()
-
-
-def read_int16_array(payload: bytes) -> array.array:
-    values = array.array("h")
-    values.frombytes(payload)
-    if sys.byteorder != "little":
-        values.byteswap()
-    return values
-
-
-def collect_ids_from_submap(work_root: Path, submap_id: int, config_dir: Path) -> set[int]:
-    save_root = work_root / "save"
-    submap_count = len(load_submaps(config_dir))
-    if submap_id < 0 or submap_id >= submap_count:
-        raise RuntimeError(f"Submap {submap_id} is out of range for {config_dir / 'chess_submaps.yaml'} (count={submap_count})")
-
-    sdata = read_packaged_bytes(save_root / "allsin.grp")
-    ddata = read_packaged_bytes(save_root / "alldef.grp")
-    if len(sdata) % submap_count != 0:
-        raise RuntimeError(f"{save_root / 'allsin.grp'} size {len(sdata)} is not divisible by submap count {submap_count}")
-    if len(ddata) % submap_count != 0:
-        raise RuntimeError(f"{save_root / 'alldef.grp'} size {len(ddata)} is not divisible by submap count {submap_count}")
-
-    sdata_record_size = len(sdata) // submap_count
-    ddata_record_size = len(ddata) // submap_count
-    sdata_offset = submap_id * sdata_record_size
-    ddata_offset = submap_id * ddata_record_size
-    sdata_record = sdata[sdata_offset : sdata_offset + sdata_record_size]
-    ddata_record = ddata[ddata_offset : ddata_offset + ddata_record_size]
-
-    if len(sdata_record) != sdata_record_size or len(ddata_record) != ddata_record_size:
-        raise RuntimeError(f"Submap {submap_id} record could not be read from packaged save data")
-
-    ids: set[int] = set(SUBMAP_EXTRA_IDS)
-
-    layer_values = read_int16_array(sdata_record)
-    layer_limit = SUBMAP_LAYER_COUNT * SUBMAP_CELL_COUNT
-    for value in layer_values[:layer_limit]:
-        if value > 0:
-            ids.add(value // 2)
-
-    event_record_size = ddata_record_size // SUBMAP_EVENT_COUNT
-    current_pic_offset = 5 * 2
-    for event_index in range(SUBMAP_EVENT_COUNT):
-        event_offset = event_index * event_record_size + current_pic_offset
-        current_pic = struct.unpack_from("<h", ddata_record, event_offset)[0]
-        if current_pic > 0:
-            ids.add(current_pic // 2)
-
-    return ids
+def submap_tiles(config_dir: Path) -> set[int]:
+    tiles = set()
+    for scene in load_submaps(config_dir):
+        tiles.update(scene.ground)
+        tiles.update(scene.buildings)
+        tiles.update(tile for tile, height in scene.decorations.values())
+        tiles.update(scene.event_tiles.values())
+    tiles.discard(0)
+    return tiles
 
 
 def rotation_tiles(config_dir: Path) -> tuple[set[int], int, int]:
@@ -149,28 +80,16 @@ def write_zip(output_path: Path, index_path: Path, texture_files: list[Path]) ->
 
 
 def parse_args(argv=None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="kys-tools pack-smap", description="Pack the chess-battle SMAP subset into a zip archive")
+    parser = argparse.ArgumentParser(prog="kys-tools pack-smap", description="Pack optional historical SMAP tiles for render-map")
     parser.add_argument(
         "--source-dir", type=Path, default=DEFAULT_SOURCE,
         help="Full SMAP source directory (default: tmp/asset-sources/smap)",
-    )
-    parser.add_argument(
-        "--work-root",
-        type=Path,
-        default=DEFAULT_WORK_ROOT,
-        help="Base game working directory (default: build/content/game)",
     )
     parser.add_argument(
         "--config-dir",
         type=Path,
         default=CONFIG_DIR,
         help="Directory containing submap and battle YAML (default: config/).",
-    )
-    parser.add_argument(
-        "--main-submap-id",
-        type=int,
-        default=DEFAULT_MAIN_SUBMAP_ID,
-        help="Main scene submap ID to include (default: 53)",
     )
     parser.add_argument(
         "--output",
@@ -183,7 +102,6 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    work_root = args.work_root.resolve()
     source_dir = args.source_dir.resolve()
     index_path = source_dir / "index.txt"
     if not index_path.is_file():
@@ -195,7 +113,7 @@ def main(argv=None) -> int:
         raise SystemExit(f"Missing index.txt or index.ka in {source_dir}")
 
     selected_ids, battle_count, field_count = rotation_tiles(args.config_dir)
-    selected_ids.update(collect_ids_from_submap(work_root, args.main_submap_id, args.config_dir))
+    selected_ids.update(submap_tiles(args.config_dir))
 
     texture_files = gather_texture_files(source_dir, selected_ids)
     missing_ids = sorted(

@@ -311,6 +311,7 @@ function Get-WasmSiteAssetNames
 function Get-WasmRequiredGameAssetNames
 {
     @(
+        'resource/chess-walk.zip'
         'resource/kit-palace-estate.zip'
         'resource/kit-shared-nature.zip'
         'resource/kit-mountain-sect.zip'

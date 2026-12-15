@@ -1,4 +1,5 @@
 #include "ChessSubSceneCatalog.h"
+#include "ChessSessionCheckpoint.h"
 
 #include <algorithm>
 #include <array>
@@ -245,6 +246,32 @@ bool ChessHubSceneLayout::isGoTarget(Point tile) const
 {
     const auto table = goTablePos();
     return (tile.x == hostPos.x && tile.y == hostPos.y) || (tile.x == table.x && tile.y == table.y);
+}
+
+ChessSaveSceneState initialChessHubState()
+{
+    const auto& hub = kHubLayouts.front();
+    return {hub.submapId, hub.spawnPos.x, hub.spawnPos.y, Towards_RightDown};
+}
+
+void normalizeChessHubState(ChessSaveSceneState& scene)
+{
+    // Older saves may place the player outside the hubs. Campaign progress
+    // selects the correct hub when the scene synchronizes.
+    const auto* hub = findChessHubScene(scene.inSubMap);
+    if (!hub)
+    {
+        auto initial = initialChessHubState();
+        initial.favoriteRoleIds = std::move(scene.favoriteRoleIds);
+        scene = std::move(initial);
+        return;
+    }
+    if (scene.subMapX < 0 || scene.subMapX >= kGrid || scene.subMapY < 0 || scene.subMapY >= kGrid)
+    {
+        scene.subMapX = hub->spawnPos.x;
+        scene.subMapY = hub->spawnPos.y;
+    }
+    if (scene.faceTowards < 0 || scene.faceTowards >= Towards_None) scene.faceTowards = Towards_RightDown;
 }
 
 bool isChessHubSubMap(int submapId)

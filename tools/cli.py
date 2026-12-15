@@ -28,9 +28,9 @@ GROUPS = {
     },
     "Maps": {
         "analyze-maps": ("maps.analyze_battle_maps", "Report battlefield placement and walkability"),
-        "render-map": ("maps.render_subscenes", "Render a submap or battle preview"),
-        "pack-smap": ("maps.pack_chess_smap_zip", "Select tiles for the chess runtime ZIP"),
-        "pack-atlas": ("maps.pack_smap_atlas", "Build a tile atlas and its manifest"),
+        "render-map": ("maps.render_subscenes", "Preview map YAML with optional historical tiles"),
+        "pack-smap": ("maps.pack_chess_smap_zip", "Pack optional historical tiles for map previews"),
+        "pack-atlas": ("maps.pack_smap_atlas", "Build an optional historical tile atlas"),
         "pack-biome": ("biome_kit.cli", "Build one or all biome kits from the manifest"),
     },
     "Development": {

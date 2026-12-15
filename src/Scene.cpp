@@ -203,12 +203,6 @@ Point Scene::getMousePosition(UiPoint mouse, int view_x, int view_y)
     };
 }
 
-Point Scene::getMousePosition(int view_x, int view_y)
-{
-    const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-    return getMousePosition(pointer, view_x, view_y);
-}
-
 void Scene::renderMouseCursorFloor(int x, int y)
 {
     const float cx = static_cast<float>(x);
@@ -234,14 +228,6 @@ void Scene::renderMouseCursorFloor(int x, int y)
         3, 0, 4, 3, 4, 7,
     }};
     Engine::getInstance()->renderColoredMesh(vertices, indices);
-}
-
-void Scene::calCursorPosition(int x, int y)
-{
-    // Cursor position
-    auto p = getMousePosition(x, y);
-    cursor_x_ = p.x;
-    cursor_y_ = p.y;
 }
 
 //A*
@@ -333,15 +319,6 @@ bool Scene::isOutLine(int x, int y)
     return (x < 0 || x >= COORD_COUNT || y < 0 || y >= COORD_COUNT);
 }
 
-Point Scene::getPositionOnWholeEarth(int x, int y)
-{
-    auto p = getPositionOnRender(x, y, 0, 0);
-    p.x += COORD_COUNT * TILE_W - render_center_x_;
-    p.y += 2 * TILE_H - render_center_y_;    // Add 2 * TILE_H so coordinate 0 renders without clipping.
-    //p.y -= render_center_y_;
-    return p;
-}
-
 UiTask<void> Scene::openConsole(UiFlow ui)
 {
     Console console;
@@ -355,7 +332,7 @@ UiTask<void> Scene::runScene(UiFlow ui, UiTask<void> animation)
 
 UiTask<void> Scene::advanceScene(UiFlow ui)
 {
-    while (!completed_)
+    for (;;)
     {
         co_await ui.nextAnimationTick();
         if (ui.ownsInput(*this) && !actionRunning())
@@ -363,5 +340,4 @@ UiTask<void> Scene::advanceScene(UiFlow ui)
             co_await advance(ui);
         }
     }
-    co_await complete(-1);
 }

@@ -112,9 +112,6 @@ def collect_characters(project_dir, game_dir):
             elif path.suffix in {'.md', '.txt', '.ini'}:
                 characters.update(path.read_text(encoding='utf-8-sig'))
 
-    for path in [*sorted((game_dir / 'list').glob('*.txt')), game_dir / 'resource/talkutf8.txt']:
-        if path.is_file():
-            characters.update(path.read_text(encoding='utf-8-sig'))
     return characters
 
 

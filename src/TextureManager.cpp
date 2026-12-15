@@ -200,15 +200,6 @@ static bool allowSpriteAtlasGroup(const std::string& path)
         && !isBiomeKitPath(path);
 }
 
-static bool needsShadowFootprintGroup(const std::string& path)
-{
-    return path.contains("/fight/")
-        || path.contains("\\fight\\")
-        || isBiomeKitPath(path)
-        || path.ends_with("/smap")
-        || path.ends_with("\\smap");
-}
-
 struct FrameSourceLookup
 {
     std::optional<TextureWarpper::RawSource> source;
@@ -230,14 +221,15 @@ static int requiredMultiFrameCount(const GroupInfo& group, int num)
     return 1;
 }
 
-static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::string& base, bool fightSprite)
+static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::string& base)
 {
     FrameSourceLookup result;
     TextureWarpper::RawSource source;
     source.trimTransparent = trimIconGroup(group.path);
     source.pixelsPerUnit = group.pixelsPerUnit;
-    source.fightSprite = fightSprite || source.pixelsPerUnit > 1;
-    source.computeShadowFootprint = needsShadowFootprintGroup(group.path);
+    // Walking frames keep their full canvas and logical pivots without fighter-only trimming and masks.
+    source.fightSprite = TextureGroup::isFightGroup(group.path);
+    source.computeShadowFootprint = TextureGroup::isCharacterGroup(group.path) || isBiomeKitPath(group.path);
 
     auto appendArchive = [&](auto& archive) {
         for (const char* ext : {".webp", ".png"})
@@ -281,10 +273,9 @@ static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::
     return result;
 }
 
-static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,
-    bool fightSprite)
+static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base)
 {
-    return readFrameSourceWithStatus(group, base, fightSprite).source;
+    return readFrameSourceWithStatus(group, base).source;
 }
 
 static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface& decoded, bool allowAtlas, bool optional,
@@ -432,11 +423,10 @@ std::optional<std::vector<TextureWarpper::RawSource>> TextureWarpper::readAnimat
 {
     std::vector<RawSource> frames;
     const bool strict = minimumFrames() > 1;
-    const bool fightSprite = group_info_->path.contains("/fight/");
     const auto prefix = std::to_string(num_) + "_";
     for (int i = 0; i < SUB_TEXTURE_COUNT; ++i)
     {
-        auto entry = readFrameSourceWithStatus(*group_info_, prefix + std::to_string(i), fightSprite);
+        auto entry = readFrameSourceWithStatus(*group_info_, prefix + std::to_string(i));
         if (entry.source)
         {
             if (i != static_cast<int>(frames.size())) return std::nullopt;
@@ -467,7 +457,7 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
     shadow_footprints_[slot] = decoded.shadowFootprint;
     if (slot != 0) return;
     setFrameGeometry(decoded);
-    if (group_info_->path.contains("/fight/")) alpha_bounds_ = logicalBounds(decoded.alphaBounds);
+    if (TextureGroup::isFightGroup(group_info_->path)) alpha_bounds_ = logicalBounds(decoded.alphaBounds);
     if (isBiomeKitPath(group_info_->path) && decoded.shadowFootprint.valid)
     {
         // Cache the shape of painted Classic walls, including open corners and gaps.
@@ -525,8 +515,7 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
     if (!group_info_) return std::nullopt;
     // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
     if (minimumFrames() > 1) return std::nullopt;
-    const bool fightSprite = group_info_->path.contains("/fight/");
-    auto source = readFrameSource(*group_info_, std::to_string(num_), fightSprite);
+    auto source = readFrameSource(*group_info_, std::to_string(num_));
     if (source) source->extractWhiteAlpha = whiteMask;
     return source;
 }
@@ -564,7 +553,7 @@ void TextureWarpper::load(bool optional, bool whiteMask)
     if (!loaded)
     {
         auto base = std::to_string(num_);
-        const bool fightSprite = group_info_->path.contains("/fight/");
+        const bool fightSprite = TextureGroup::isFightGroup(group_info_->path);
         const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
 
         auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool needsWhite) -> bool {
@@ -577,7 +566,7 @@ void TextureWarpper::load(bool optional, bool whiteMask)
         const int minFrames = requiredMultiFrameCount(*group_info_, num_);
         if (minFrames <= 1)
         {
-            if (auto singleSource = readFrameSource(*group_info_, base, fightSprite))
+            if (auto singleSource = readFrameSource(*group_info_, base))
             {
                 singleSource->extractWhiteAlpha = whiteMask;
                 const auto decoded = decodeRawSource(*singleSource);
@@ -651,9 +640,9 @@ void TextureWarpper::createWhiteTexture()
     }
     if (tex_white == nullptr && group_info_)
     {
-        auto source = readFrameSource(*group_info_, std::to_string(num_), false);
+        auto source = readFrameSource(*group_info_, std::to_string(num_));
         if (!source && count == 1)
-            source = readFrameSource(*group_info_, std::to_string(num_) + "_0", false);
+            source = readFrameSource(*group_info_, std::to_string(num_) + "_0");
         if (!source) return;
         source->extractWhiteAlpha = true;
         const auto decoded = decodeRawSource(*source);
@@ -795,7 +784,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     }
     const bool has_index_txt = hasRootFile(files, "index.txt");
     const bool has_index_ka = hasRootFile(files, "index.ka");
-    info_.pixelsPerUnit = info_.path.contains("/fight/") && hasRootFile(files, "sprites@2x") ? 2 : 1;
+    info_.pixelsPerUnit = isCharacterGroup(info_.path) && hasRootFile(files, "sprites@2x") ? 2 : 1;
 
     const auto indices = textureIndices(files);
     int max_index_num = -1;
@@ -824,7 +813,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             group_[i]->num_ = static_cast<int>(i);
         }
     }
-    // Only fighters use group-wide density and sprite trimming.
+    // Characters use group-wide density. VFX archives opt in per frame.
     const auto hdFrameIds = info_.path.contains("/battle_vfx/") && hasRootFile(files, "sprites@2x")
         ? readRootTextFile(info_, "sprites@2x") : std::string{};
     initializeFrames(group_, indices, info_.pixelsPerUnit, hdFrameIds);

@@ -1,4 +1,4 @@
-"""Read the same battle IDs, ordered spawn slots and terrain as the native catalog."""
+"""Load terrain and placement data for battlefield analysis and optional legacy tile previews."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -36,9 +36,17 @@ class Battlefield:
         return self.buildings[y * SIZE + x]
 
 
-def _layer(entry: dict, key: str) -> tuple[int, ...]:
+@dataclass(frozen=True)
+class SubMap(Battlefield):
+    submap_id: int
+    heights: tuple[int, ...]
+    decorations: dict[Position, tuple[int, int]]
+    event_tiles: dict[Position, int]
+
+
+def _layer(entry: dict, key: str, max_value: int = 16383) -> tuple[int, ...]:
     rows = entry[key].splitlines()
-    label = f"Battlefield {entry['地形ID']} {key}"
+    label = f"Map {entry.get('場景ID', entry.get('地形ID'))} {key}"
     if len(rows) != SIZE:
         raise ValueError(f"{label}: expected {SIZE} rows, got {len(rows)}")
     tiles = []
@@ -47,10 +55,22 @@ def _layer(entry: dict, key: str) -> tuple[int, ...]:
         if len(values) != SIZE or any(not v.isascii() or not v.isdecimal() for v in values):
             raise ValueError(f"{label}: expected {SIZE} tile IDs in row {y + 1}")
         row_ids = list(map(int, values))
-        if max(row_ids) > 16383:
+        if max(row_ids) > max_value:
             raise ValueError(f"{label}: tile ID out of range in row {y + 1}")
         tiles.extend(row_ids)
     return tuple(tiles)
+
+
+def load_submaps(config_dir: Path = CONFIG_DIR) -> list[SubMap]:
+    rows = load_yaml_file(config_dir / "chess_submaps.yaml")["場景列表"]
+    return [
+        SubMap(
+            _layer(row, "地面"), _layer(row, "建築"), row["場景ID"], _layer(row, "建築高度", 32767),
+            {tuple(item["座標"]): (item["圖塊"], item["高度"]) for item in row["裝飾"]},
+            {tuple(item["座標"]): item["圖塊"] for item in row["事件"] if "圖塊" in item},
+        )
+        for row in rows
+    ]
 
 
 def _positions(entry: dict, key: str, optional: bool = False) -> tuple[Position, ...]:

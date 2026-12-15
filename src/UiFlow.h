@@ -12,12 +12,6 @@
 class UiFlow
 {
 public:
-    struct GameContext
-    {
-        MainScene& world;
-        SubScene* location{ };
-    };
-
     explicit UiFlow(UiSession& session, UiPriority priority = UiPriority::Content) :
         session_(session),
         priority_(priority)
@@ -52,10 +46,10 @@ public:
         return session_.loop_.delay(duration);
     }
 
-    UiFlow gameFlow(GameContext& game)
+    UiFlow gameFlow(SubScene& location)
     {
-        assert(priority_ == UiPriority::Content && !game_);
-        return UiFlow(session_, game);
+        assert(priority_ == UiPriority::Content && !location_);
+        return UiFlow(session_, location);
     }
 
     UiTask<void> runGame(UiTask<int> workflow);
@@ -71,56 +65,27 @@ public:
         return session_.ownsInput(view);
     }
 
-    bool inGame() const
-    {
-        return game_ != nullptr;
-    }
-
-    GameContext& game()
-    {
-        assert(game_);
-        return *game_;
-    }
+    SubScene* location() const { return location_; }
 
     boost::asio::any_io_executor executor()
     {
         return session_.loop_.executor();
     }
 
-    class LocationScope
-    {
-    public:
-        LocationScope(UiFlow& ui, SubScene& location) :
-            game_(ui.game()),
-            previous_(game_.location)
-        {
-            game_.location = &location;
-        }
-
-        ~LocationScope()
-        {
-            game_.location = previous_;
-        }
-
-    private:
-        GameContext& game_;
-        SubScene* previous_{ };
-    };
-
 private:
     friend class UiSession;
     friend class UiPresentation;
     friend class UiActionScope;
 
-    UiFlow(UiSession& session, GameContext& game) :
+    UiFlow(UiSession& session, SubScene& location) :
         session_(session),
-        game_(&game),
+        location_(&location),
         navigation_(std::make_shared<UiSession::NavigationScope>())
     {
     }
 
     UiSession& session_;
-    GameContext* game_{ };
+    SubScene* location_{ };
     std::shared_ptr<UiSession::NavigationScope> navigation_;
     UiPriority priority_ = UiPriority::Content;
 };

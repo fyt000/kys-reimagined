@@ -2,7 +2,6 @@
 #define KYS_SRC_CHESS_MOD_HOOK_H
 
 #include "UiFlow.h"
-#include "Scene.h"
 
 #include "ChessBalance.h"
 
@@ -16,7 +15,6 @@ namespace KysChess
 
 class ChessGameSession;
 class ChessGuiSessionAdapter;
-struct ChessSaveSceneState;
 struct ChessSessionCheckpoint;
 
 class ChessMod
@@ -26,10 +24,7 @@ public:
     ~ChessMod();
 
     [[nodiscard]] UiTask<bool> onSubSceneEntrance(UiFlow& ui, int submapId);
-    [[nodiscard]] UiTask<bool> interact(UiFlow& ui, int submapId);
-    bool blockExit(int submapId) const;
     [[nodiscard]] UiTask<void> showContextMenu(UiFlow& ui);
-    [[nodiscard]] UiTask<void> showSystemMenu(UiFlow& ui);
 
 private:
     ChessGameSession& session_;
@@ -39,9 +34,7 @@ private:
 class ChessModHook
 {
 public:
-    static void initializeSaveState(::Save& save);
-    static ChessSaveSceneState initialSaveSceneState();
-    static SceneEntry startNewGame(Difficulty difficulty, ChessTalentId talent);
+    static void startNewGame(Difficulty difficulty, ChessTalentId talent);
     static bool canSaveCheckpoint();
     static ChessSessionCheckpoint exportCheckpoint();
     static bool isCheckpointReadable(

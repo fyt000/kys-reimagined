@@ -17,11 +17,6 @@
 namespace KysChess
 {
 
-static constexpr int MOD_SCENE_ID = 53;    // Leigu Mountain
-static constexpr int MOD_ENTRY_X = 21;
-static constexpr int MOD_ENTRY_Y = 54;
-static constexpr int MAIN_MAP_X = 358;
-static constexpr int MAIN_MAP_Y = 235;
 static bool needIntro_ = false;
 
 static std::string phaseDescription(ChessSessionPhase phase)
@@ -76,48 +71,15 @@ ChessMod::ChessMod(ChessGameSession& session)
 
 ChessMod::~ChessMod() = default;
 
-void ChessModHook::initializeSaveState(::Save& save)
-{
-    const auto scene = initialSaveSceneState();
-    save.InSubMap = scene.inSubMap;
-    save.MainMapX = MAIN_MAP_X;
-    save.MainMapY = MAIN_MAP_Y;
-    save.SubMapX = scene.subMapX;
-    save.SubMapY = scene.subMapY;
-    save.FaceTowards = scene.faceTowards;
-
-    save.Team.fill(-1);
-    save.Team[0] = 0;
-
-}
-
-ChessSaveSceneState ChessModHook::initialSaveSceneState()
-{
-    return {MOD_SCENE_ID, MOD_ENTRY_X, MOD_ENTRY_Y, 1};
-}
-
-SceneEntry ChessModHook::startNewGame(Difficulty difficulty, ChessTalentId talent)
+void ChessModHook::startNewGame(Difficulty difficulty, ChessTalentId talent)
 {
     resetApplicationChessSession(difficulty, talent);
-    Save::getInstance()->clearChessFavorites();
     needIntro_ = true;
-    const auto scene = initialSaveSceneState();
-    return { .mapId = scene.inSubMap, .position = { scene.subMapX, scene.subMapY }, .facing = scene.faceTowards };
-}
-
-UiTask<bool> ChessMod::interact(UiFlow& ui, int submap_id)
-{
-    if (isChessHubSubMap(submap_id))
-    {
-        co_await showContextMenu(ui);
-        co_return true;
-    }
-    co_return false;
 }
 
 UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
 {
-    if (submap_id == MOD_SCENE_ID && needIntro_)
+    if (submap_id == initialChessHubState().inSubMap && needIntro_)
     {
         needIntro_ = false;
         Talk talk(
@@ -150,19 +112,9 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
     co_return false;
 }
 
-bool ChessMod::blockExit(int submap_id) const
-{
-    return isChessHubSubMap(submap_id);
-}
-
 UiTask<void> ChessMod::showContextMenu(UiFlow& ui)
 {
     co_await gui_->showContextMenu(ui);
-}
-
-UiTask<void> ChessMod::showSystemMenu(UiFlow& ui)
-{
-    co_await gui_->showSystemMenu(ui);
 }
 
 bool ChessModHook::canSaveCheckpoint()
@@ -215,6 +167,7 @@ bool ChessModHook::importCheckpoint(
             return false;
         }
         host.commitRestore(std::move(replacement));
+        needIntro_ = false;
     }
     catch (const std::exception& exception)
     {

@@ -4,7 +4,7 @@
 
 UiTask<void> UiFlow::runGame(UiTask<int> workflow)
 {
-    assert(priority_ == UiPriority::Content && game_ && navigation_ && session_.gameNavigation_.expired());
+    assert(priority_ == UiPriority::Content && location_ && navigation_ && session_.gameNavigation_.expired());
     auto scope = navigation_;
     session_.gameNavigation_ = scope;
     UiScopeExit cleanup(

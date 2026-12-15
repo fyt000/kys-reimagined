@@ -37,7 +37,6 @@ class ChessGuiSessionAdapter
     }
 
     [[nodiscard]] UiTask<void> showContextMenu(UiFlow& ui);
-    [[nodiscard]] UiTask<void> showSystemMenu(UiFlow& ui);
 
 private:
     [[nodiscard]] UiTask<bool> openPreparationCommand(UiFlow& ui, ChessContextMenuAction command);

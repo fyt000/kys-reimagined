@@ -2,35 +2,21 @@
 from __future__ import annotations
 
 import argparse
-import array
 import sys
-import zipfile
-from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
 
 from tools.art.sprite_archive import ArchiveAccessor, load_image_variants, load_offsets
-from tools.content.chess_yaml_data import load_submaps
-from tools.maps.battle_maps import CONFIG_DIR, BattleMap, Battlefield, load_battle_maps
+from tools.maps.battle_maps import CONFIG_DIR, SIZE, BattleMap, Battlefield, SubMap, load_battle_maps, load_submaps
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_WORK_ROOT = ROOT / "build/content/game"
 DEFAULT_OUTPUT_DIR = ROOT / "output" / "subscenes"
-
-COORD_COUNT = 64
-LAYER_COUNT = 6
-EVENT_COUNT = 200
-EVENT_FIELD_COUNT = 11
-CELL_COUNT = COORD_COUNT * COORD_COUNT
 
 TILE_W = 18
 TILE_H = 9
-CANVAS_WIDTH = COORD_COUNT * TILE_W * 2
-CANVAS_HEIGHT = COORD_COUNT * TILE_H * 2
-
-SDATA_LENGTH = CELL_COUNT * LAYER_COUNT * 2
-DDATA_LENGTH = EVENT_COUNT * EVENT_FIELD_COUNT * 2
+CANVAS_WIDTH = SIZE * TILE_W * 2
+CANVAS_HEIGHT = SIZE * TILE_H * 2
 
 SUBSCENE_DRAW_LAYERS = ("earth", "building", "event", "decoration")
 BATTLE_DRAW_LAYERS = ("earth", "building")
@@ -44,56 +30,6 @@ LAYER_ALIASES = {
     "decoration": "decoration",
     "decorations": "decoration",
 }
-
-
-@dataclass(frozen=True)
-class SubMapRow:
-    chunk_index: int
-    submap_id: int
-    name: str
-
-
-@dataclass
-class SubMapSnapshot:
-    row: SubMapRow
-    layer_values: array.array
-    event_values: array.array
-
-    def layer_value(self, layer: int, x: int, y: int) -> int:
-        return int(self.layer_values[layer * CELL_COUNT + x + y * COORD_COUNT])
-
-    def earth(self, x: int, y: int) -> int:
-        return self.layer_value(0, x, y)
-
-    def building(self, x: int, y: int) -> int:
-        return self.layer_value(1, x, y)
-
-    def decoration(self, x: int, y: int) -> int:
-        return self.layer_value(2, x, y)
-
-    def event_index(self, x: int, y: int) -> int:
-        return self.layer_value(3, x, y)
-
-    def building_height(self, x: int, y: int) -> int:
-        return self.layer_value(4, x, y)
-
-    def decoration_height(self, x: int, y: int) -> int:
-        return self.layer_value(5, x, y)
-
-    def event_current_pic(self, event_index: int) -> int:
-        if event_index < 0 or event_index >= EVENT_COUNT:
-            return 0
-        base = event_index * EVENT_FIELD_COUNT
-        current_pic = int(self.event_values[base + 5])
-        end_pic = int(self.event_values[base + 6])
-        begin_pic = int(self.event_values[base + 7])
-        pic_delay = int(self.event_values[base + 8])
-        if begin_pic < end_pic:
-            current_pic = begin_pic + (pic_delay * 2) % (end_pic - begin_pic)
-        return current_pic
-
-    def event_pic_at(self, x: int, y: int) -> int:
-        return self.event_current_pic(self.event_index(x, y))
 
 
 class SmapArchive:
@@ -139,19 +75,13 @@ class SmapArchive:
 
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="kys-tools render-map",
-        description="Render KYS subscene and battle-map layers to PNGs using the current engine projection and layer logic."
+        description="Preview map YAML using separately supplied historical SMAP artwork."
     )
     parser.add_argument(
         "output_dir",
         nargs="?",
         default=str(DEFAULT_OUTPUT_DIR),
         help="Directory to write PNGs to. Defaults to output/subscenes.",
-    )
-    parser.add_argument(
-        "--work-root",
-        type=Path,
-        default=DEFAULT_WORK_ROOT,
-        help="Base game working directory. Defaults to build/content/game.",
     )
     parser.add_argument(
         "--submap-id",
@@ -193,23 +123,14 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument(
         "--smap-zip",
         type=Path,
-        help="Path to smap.zip or an extracted smap directory. Defaults to build/content/game/resource/smap.zip.",
+        required=True,
+        help="Path to a historical smap.zip or extracted tile directory. Bootstrap does not stage these files.",
     )
     parser.add_argument(
         "--config-dir",
         type=Path,
         default=CONFIG_DIR,
         help="Directory containing submap and battle YAML (default: config/).",
-    )
-    parser.add_argument(
-        "--sdata",
-        type=Path,
-        help="Path to allsin.grp or allsin.grp.zip. Defaults to build/content/game/save/allsin.grp(.zip).",
-    )
-    parser.add_argument(
-        "--ddata",
-        type=Path,
-        help="Path to alldef.grp or alldef.grp.zip. Defaults to build/content/game/save/alldef.grp(.zip).",
     )
     parser.add_argument(
         "--variant-frame",
@@ -243,89 +164,8 @@ def parse_layers(raw: str, allowed_layers: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(resolved)
 
 
-def choose_existing(*paths: Path) -> Path:
-    for path in paths:
-        if path.exists():
-            return path
-    checked = ", ".join(str(path) for path in paths)
-    raise FileNotFoundError(f"none of these paths exist: {checked}")
-
-
-def resolve_resource_path(explicit: Path | None, *defaults: Path) -> Path:
-    if explicit is not None:
-        return explicit.resolve()
-    return choose_existing(*defaults).resolve()
-
-
-def read_binary_with_zip_fallback(path: Path) -> bytes:
-    if path.is_file():
-        if path.suffix.lower() != ".zip":
-            return path.read_bytes()
-        entry_name = Path(path.stem).name
-        return read_zip_entry_by_basename(path, entry_name)
-
-    zipped_path = path.with_name(path.name + ".zip")
-    if zipped_path.is_file():
-        return read_zip_entry_by_basename(zipped_path, path.name)
-
-    raise FileNotFoundError(f"missing data file: {path}")
-
-
-def read_zip_entry_by_basename(zip_path: Path, basename: str) -> bytes:
-    target_name = basename.lower()
-    with zipfile.ZipFile(zip_path) as archive:
-        for info in archive.infolist():
-            if info.is_dir():
-                continue
-            if Path(info.filename.replace("\\", "/")).name.lower() == target_name:
-                return archive.read(info.filename)
-    raise FileNotFoundError(f"{zip_path}: missing entry named {basename}")
-
-
-def load_submap_rows(config_dir: Path) -> list[SubMapRow]:
-    rows = load_submaps(config_dir)
-    return [
-        SubMapRow(
-            chunk_index=chunk_index,
-            submap_id=int(row["場景ID"]),
-            name=str(row.get("名稱", "") or ""),
-        )
-        for chunk_index, row in enumerate(rows)
-    ]
-
-
-def bytes_to_int16_array(payload: bytes) -> array.array:
-    values = array.array("h")
-    values.frombytes(payload)
-    if sys.byteorder != "little":
-        values.byteswap()
-    return values
-
-
-def load_snapshot(row: SubMapRow, sdata: bytes, ddata: bytes) -> SubMapSnapshot:
-    s_offset = row.chunk_index * SDATA_LENGTH
-    d_offset = row.chunk_index * DDATA_LENGTH
-    layer_block = sdata[s_offset:s_offset + SDATA_LENGTH]
-    event_block = ddata[d_offset:d_offset + DDATA_LENGTH]
-    if len(layer_block) != SDATA_LENGTH:
-        raise ValueError(f"submap {row.submap_id}: incomplete allsin chunk")
-    if len(event_block) != DDATA_LENGTH:
-        raise ValueError(f"submap {row.submap_id}: incomplete alldef chunk")
-    return SubMapSnapshot(
-        row=row,
-        layer_values=bytes_to_int16_array(layer_block),
-        event_values=bytes_to_int16_array(event_block),
-    )
-
-
-def cxx_div2(value: int) -> int:
-    if value >= 0:
-        return value // 2
-    return -((-value) // 2)
-
-
 def whole_earth_position(x: int, y: int) -> tuple[int, int]:
-    return (-y * TILE_W + x * TILE_W + COORD_COUNT * TILE_W, y * TILE_H + x * TILE_H + 2 * TILE_H)
+    return (-y * TILE_W + x * TILE_W + SIZE * TILE_W, y * TILE_H + x * TILE_H + 2 * TILE_H)
 
 
 def alpha_composite_clipped(canvas: Image.Image, overlay: Image.Image, left: int, top: int) -> None:
@@ -349,9 +189,9 @@ def alpha_composite_clipped(canvas: Image.Image, overlay: Image.Image, left: int
 
 def iter_diagonal_tiles() -> list[tuple[int, int]]:
     out: list[tuple[int, int]] = []
-    for sum_xy in range(0, COORD_COUNT * 2 - 1):
-        x_start = max(0, sum_xy - (COORD_COUNT - 1))
-        x_end = min(COORD_COUNT - 1, sum_xy)
+    for sum_xy in range(0, SIZE * 2 - 1):
+        x_start = max(0, sum_xy - (SIZE - 1))
+        x_end = min(SIZE - 1, sum_xy)
         for x in range(x_start, x_end + 1):
             out.append((x, sum_xy - x))
     return out
@@ -361,7 +201,7 @@ DIAGONAL_TILES = iter_diagonal_tiles()
 
 
 def render_submap(
-    snapshot: SubMapSnapshot,
+    snapshot: SubMap,
     smap: SmapArchive,
     layers: tuple[str, ...],
     variant_frame: int,
@@ -373,37 +213,37 @@ def render_submap(
 
     if "earth" in enabled:
         for x, y in DIAGONAL_TILES:
-            earth = cxx_div2(snapshot.earth(x, y))
+            earth = snapshot.earth(x, y)
             if earth <= 0:
                 continue
-            if snapshot.building_height(x, y) > 2:
+            if snapshot.heights[y * SIZE + x] > 2:
                 continue
             anchor_x, anchor_y = whole_earth_position(x, y)
             smap.draw(canvas, earth, anchor_x, anchor_y, variant_frame)
 
     for x, y in DIAGONAL_TILES:
         anchor_x, anchor_y = whole_earth_position(x, y)
-        building_height = snapshot.building_height(x, y)
+        building_height = snapshot.heights[y * SIZE + x]
 
         if "earth" in enabled:
-            earth = cxx_div2(snapshot.earth(x, y))
+            earth = snapshot.earth(x, y)
             if earth > 0 and building_height > 2:
                 smap.draw(canvas, earth, anchor_x, anchor_y, variant_frame)
 
         if "building" in enabled:
-            building = cxx_div2(snapshot.building(x, y))
+            building = snapshot.building(x, y)
             if building > 0:
                 smap.draw(canvas, building, anchor_x, anchor_y - building_height, variant_frame)
 
         if "event" in enabled:
-            event_pic = cxx_div2(snapshot.event_pic_at(x, y))
+            event_pic = snapshot.event_tiles.get((x, y), 0)
             if event_pic > 0:
                 smap.draw(canvas, event_pic, anchor_x, anchor_y - building_height, variant_frame)
 
         if "decoration" in enabled:
-            decoration = cxx_div2(snapshot.decoration(x, y))
+            decoration, height = snapshot.decorations.get((x, y), (0, 0))
             if decoration > 0:
-                smap.draw(canvas, decoration, anchor_x, anchor_y - snapshot.decoration_height(x, y), variant_frame)
+                smap.draw(canvas, decoration, anchor_x, anchor_y - height, variant_frame)
 
     return canvas
 
@@ -420,8 +260,8 @@ def render_battlefield(
     enabled = set(layers)
 
     if "earth" in enabled:
-        for x in range(COORD_COUNT):
-            for y in range(COORD_COUNT):
+        for x in range(SIZE):
+            for y in range(SIZE):
                 earth = snapshot.earth(x, y)
                 if earth <= 0:
                     continue
@@ -445,16 +285,7 @@ def layer_suffix(layers: tuple[str, ...]) -> str:
     return "-".join(layers)
 
 
-def validate_data_lengths(rows: list[SubMapRow], sdata: bytes, ddata: bytes) -> None:
-    expected_sdata = len(rows) * SDATA_LENGTH
-    expected_ddata = len(rows) * DDATA_LENGTH
-    if len(sdata) != expected_sdata:
-        raise ValueError(f"allsin data size mismatch: expected {expected_sdata}, got {len(sdata)}")
-    if len(ddata) != expected_ddata:
-        raise ValueError(f"alldef data size mismatch: expected {expected_ddata}, got {len(ddata)}")
-
-
-def select_submap_rows(rows: list[SubMapRow], requested_ids: set[int]) -> list[SubMapRow]:
+def select_submap_rows(rows: list[SubMap], requested_ids: set[int]) -> list[SubMap]:
     selected_rows = [row for row in rows if not requested_ids or row.submap_id in requested_ids]
     if requested_ids:
         found_ids = {row.submap_id for row in selected_rows}
@@ -496,34 +327,22 @@ def main(argv=None) -> int:
     try:
         subscene_layers = parse_layers(args.layers, SUBSCENE_DRAW_LAYERS)
         battle_layers = parse_layers(args.battle_layers, BATTLE_DRAW_LAYERS)
-        work_root = args.work_root.resolve()
         output_dir = Path(args.output_dir).resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        smap_source = resolve_resource_path(
-            args.smap_zip,
-            work_root / "resource" / "smap.zip",
-            work_root / "resource" / "smap",
-        )
+        smap_source = args.smap_zip.resolve()
         smap = SmapArchive(smap_source)
         try:
             written_files: list[Path] = []
             summary_parts: list[str] = []
 
             if args.mode in {"subscene", "both"}:
-                rows = load_submap_rows(args.config_dir)
-                sdata_path = resolve_resource_path(args.sdata, work_root / "save" / "allsin.grp", work_root / "save" / "allsin.grp.zip")
-                ddata_path = resolve_resource_path(args.ddata, work_root / "save" / "alldef.grp", work_root / "save" / "alldef.grp.zip")
-                sdata = read_binary_with_zip_fallback(sdata_path)
-                ddata = read_binary_with_zip_fallback(ddata_path)
-                validate_data_lengths(rows, sdata, ddata)
-
+                rows = load_submaps(args.config_dir)
                 requested_ids = set(args.submap_ids or [])
                 selected_rows = select_submap_rows(rows, requested_ids)
                 suffix = layer_suffix(subscene_layers)
                 for row in selected_rows:
-                    snapshot = load_snapshot(row, sdata, ddata)
-                    image = render_submap(snapshot, smap, subscene_layers, args.variant_frame, args.opaque_background)
+                    image = render_submap(row, smap, subscene_layers, args.variant_frame, args.opaque_background)
                     output_path = output_dir / f"{row.submap_id:03d}_{suffix}.png"
                     image.save(output_path)
                     written_files.append(output_path)

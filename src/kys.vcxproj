@@ -188,11 +188,9 @@
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="ExternalJsonFileTransfer.cpp" />
     <ClCompile Include="InputBox.cpp" />
-    <ClCompile Include="Object.cpp" />
     <ClCompile Include="PaperSky.cpp" />
     <ClCompile Include="ParticleExample.cpp" />
     <ClCompile Include="ParticleSystem.cpp" />
-    <ClCompile Include="Cloud.cpp" />
     <ClCompile Include="ChessModHook.cpp" />
     <ClCompile Include="GameUtil.cpp" />
     <ClCompile Include="SystemSettings.cpp" />
@@ -203,7 +201,6 @@
     <ClCompile Include="SubScene.cpp" />
     <ClCompile Include="TitleScene.cpp" />
     <ClCompile Include="kys.cpp" />
-    <ClCompile Include="MainScene.cpp" />
     <ClCompile Include="Menu.cpp" />
     <ClCompile Include="Point.cpp" />
     <ClCompile Include="Save.cpp" />
@@ -336,10 +333,8 @@
     <ClInclude Include="ChessSystemSettingsMenu.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="InputBox.h" />
-    <ClInclude Include="Object.h" />
     <ClInclude Include="ParticleExample.h" />
     <ClInclude Include="ParticleSystem.h" />
-    <ClInclude Include="Cloud.h" />
     <ClInclude Include="Widget.h" />
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />
@@ -366,7 +361,6 @@
     <ClInclude Include="ChangelogData.h" />
     <ClInclude Include="ChangelogView.h" />
     <ClInclude Include="GameUtil.h" />
-    <ClInclude Include="GrpIdxFile.h" />
     <ClInclude Include="InMemZipReader.h" />
     <ClInclude Include="SystemSettings.h" />
     <ClInclude Include="Talk.h" />
@@ -374,10 +368,10 @@
     <ClInclude Include="UIRenderer.h" />
     <ClInclude Include="TextBox.h" />
     <ClInclude Include="TitleScene.h" />
-    <ClInclude Include="MainScene.h" />
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Point.h" />
     <ClInclude Include="Save.h" />
+    <ClInclude Include="ChessMapGrid.h" />
     <ClInclude Include="SubMapData.h" />
     <ClInclude Include="GameSave.h" />
     <ClInclude Include="ScenePreloader.h" />

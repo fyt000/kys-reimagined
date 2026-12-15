@@ -7,8 +7,7 @@ The atlas format is intentionally simple:
 
 Each record stores: path, offset, size
 
-The runtime keeps backward compatibility by probing `smap.zip`, then the atlas,
-then the flat directory.
+This optional historical authoring format is outside the game's asset pipeline.
 """
 from __future__ import annotations
 

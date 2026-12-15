@@ -11,7 +11,6 @@
 #include <vector>
 
 class Widget;
-class MainScene;
 class SubScene;
 class UiSession;
 class UiFlow;

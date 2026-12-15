@@ -153,6 +153,16 @@ public:
 
     int getTextureCount() const { return static_cast<int>(group_.size()); }
 
+    static bool isFightGroup(std::string_view path)
+    {
+        return path.contains("/fight/") || path.contains("\\fight\\");
+    }
+
+    static bool isCharacterGroup(std::string_view path)
+    {
+        return isFightGroup(path) || path.ends_with("/chess-walk") || path.ends_with("\\chess-walk");
+    }
+
     // A retry can replace metadata while older frames remain on the GPU.
     // Keep those frames paired with their original density and anchor.
     static void initializeFrames(std::span<TextureWarpper* const> frames, const std::vector<bool>& indices,

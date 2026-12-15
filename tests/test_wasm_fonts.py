@@ -50,12 +50,13 @@ def game_fixture(root):
     project = root / 'project'
     game = root / 'game'
     for directory in (project / 'src', project / 'config', game / 'config', game / 'cc',
-                      game / 'save', game / 'font', game / 'list'):
+                      game / 'save', game / 'font'):
         directory.mkdir(parents=True)
     (project / 'src/ui.cpp').write_text('draw("甲"); // 龘', encoding='utf-8')
     (project / 'config/chess_fixture.yaml').write_text('label: 乙\n# 龘', encoding='utf-8')
     (game / 'config/changelog.md').write_text('丙', encoding='utf-8')
-    (game / 'list/leave.txt').write_text('己', encoding='utf-8')
+    (game / 'config/chess_submaps.yaml').write_text('名稱: 己', encoding='utf-8')
+    (game / 'save/1.json').write_text('{"name":"龘"}', encoding='utf-8')
     (project / 'config/chess_roles.yaml').write_text('角色列表:\n  - 名稱: "丁"\n    稱號: "戊"\n', encoding='utf-8')
     for direction in ('ST', 'TS'):
         for suffix in ('Phrases', 'Characters'):

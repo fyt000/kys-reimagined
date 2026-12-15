@@ -31,12 +31,6 @@
     <ClCompile Include="Button.cpp">
       <Filter>ui</Filter>
     </ClCompile>
-    <ClCompile Include="Cloud.cpp">
-      <Filter>scene</Filter>
-    </ClCompile>
-    <ClCompile Include="MainScene.cpp">
-      <Filter>scene</Filter>
-    </ClCompile>
     <ClCompile Include="SubScene.cpp">
       <Filter>scene</Filter>
     </ClCompile>
@@ -85,9 +79,6 @@
     </ClCompile>
     <ClCompile Include="ChessSystemSettingsMenu.cpp">
       <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="Object.cpp">
-      <Filter>chemistry</Filter>
     </ClCompile>
     <ClCompile Include="PaperSky.cpp">
       <Filter>battle</Filter>
@@ -217,14 +208,8 @@
     <ClInclude Include="ScenePreloader.h">
       <Filter>scene</Filter>
     </ClInclude>
-    <ClInclude Include="GrpIdxFile.h">
-      <Filter>save</Filter>
-    </ClInclude>
     <ClInclude Include="GameUtil.h">
       <Filter>util</Filter>
-    </ClInclude>
-    <ClInclude Include="MainScene.h">
-      <Filter>scene</Filter>
     </ClInclude>
     <ClInclude Include="Scene.h">
       <Filter>scene</Filter>
@@ -233,9 +218,6 @@
       <Filter>scene</Filter>
     </ClInclude>
     <ClInclude Include="TitleScene.h">
-      <Filter>scene</Filter>
-    </ClInclude>
-    <ClInclude Include="Cloud.h">
       <Filter>scene</Filter>
     </ClInclude>
     <ClInclude Include="Talk.h">
@@ -261,9 +243,6 @@
     </ClInclude>
     <ClInclude Include="Console.h">
       <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="Object.h">
-      <Filter>chemistry</Filter>
     </ClInclude>
     <ClInclude Include="..\others\Hanz2Piny.h">
       <Filter>hanzi2pinyin</Filter>

@@ -1,5 +1,6 @@
 ﻿#include "Save.h"
 #include "ChessModHook.h"
+#include "ChessSubSceneCatalog.h"
 #include "ChessSaveFile.h"
 #include "ChessSessionCheckpoint.h"
 #include "GameUtil.h"
@@ -11,7 +12,6 @@
 namespace SavePersistence
 {
 
-using SceneStateData = KysChess::ChessSaveSceneState;
 using SlotData = KysChess::ChessSaveSlotData;
 
 std::string slotJsonFilename(int slot)
@@ -26,14 +26,7 @@ std::string slotJsonFilename(int slot)
 SlotData captureSlotData(const Save& save)
 {
     SlotData data;
-    data.scene.inSubMap = save.InSubMap;
-    data.scene.subMapX = save.SubMapX;
-    data.scene.subMapY = save.SubMapY;
-    data.scene.faceTowards = save.FaceTowards;
-    if (!save.chessFavorites().empty())
-    {
-        data.scene.favoriteRoleIds = save.chessFavorites();
-    }
+    data.scene = save.scene;
     data.checkpoint = KysChess::ChessModHook::exportCheckpoint().toData();
     return data;
 }
@@ -51,14 +44,6 @@ std::optional<KysChess::ChessSessionCheckpoint> parseSlotCheckpoint(
         error = KysChess::chessCheckpointErrorDescription(checkpointError);
     }
     return checkpoint;
-}
-
-void applySceneState(const SceneStateData& scene, Save& save)
-{
-    save.InSubMap = scene.inSubMap;
-    save.SubMapX = scene.subMapX;
-    save.SubMapY = scene.subMapY;
-    save.FaceTowards = scene.faceTowards;
 }
 
 std::string slotJsonLoadFilename(int slot)
@@ -84,7 +69,7 @@ bool Save::checkSaveFileExist(int num)
     return !SavePersistence::slotJsonLoadFilename(num).empty();
 }
 
-bool Save::loadSharedGameData()
+bool Save::prepareChessMode()
 {
     auto loaded = loadSubMapData(GameUtil::PATH());
     if (!loaded)
@@ -92,17 +77,8 @@ bool Save::loadSharedGameData()
         LOG("讀取場景資料失敗：{}\n", loaded.error());
         return false;
     }
-    submaps_ = std::move(*loaded);
-    return true;
-}
-
-bool Save::prepareChessMode()
-{
-    if (!loadSharedGameData())
-    {
-        return false;
-    }
-    KysChess::ChessModHook::initializeSaveState(*this);
+    leiguMap_ = std::move(*loaded);
+    scene = KysChess::initialChessHubState();
     return true;
 }
 
@@ -146,19 +122,21 @@ bool Save::load(int num)
             jsonPath);
         return false;
     }
-    SavePersistence::applySceneState(slotData.scene, *this);
-    chessFavorites_ = std::move(slotData.scene.favoriteRoleIds).value_or(std::set<int>{});
+    scene = std::move(slotData.scene);
+    KysChess::normalizeChessHubState(scene);
 
     return true;
 }
 
 bool Save::toggleChessFavorite(int roleId)
 {
-    if (chessFavorites_.erase(roleId) != 0)
+    if (!scene.favoriteRoleIds) scene.favoriteRoleIds.emplace();
+    if (scene.favoriteRoleIds->erase(roleId))
     {
+        if (scene.favoriteRoleIds->empty()) scene.favoriteRoleIds.reset();
         return false;
     }
-    chessFavorites_.insert(roleId);
+    scene.favoriteRoleIds->insert(roleId);
     return true;
 }
 
@@ -219,6 +197,7 @@ bool Save::exportSlotJson(int num, std::string& payload)
             error);
         return false;
     }
+    KysChess::normalizeChessHubState(slotData.scene);
     auto serialized = KysChess::serializeChessSaveSlotJson(slotData);
     if (!serialized)
     {
@@ -247,8 +226,8 @@ bool Save::importSlotJson(int num, const std::string& payload)
     }
 
     SavePersistence::SlotData slotData;
-    slotData.scene = parsed->scene.value_or(
-        KysChess::ChessModHook::initialSaveSceneState());
+    slotData.scene = parsed->scene.value_or(KysChess::initialChessHubState());
+    KysChess::normalizeChessHubState(slotData.scene);
     slotData.checkpoint = parsed->checkpoint.toData();
     std::string error;
     if (!KysChess::ChessModHook::isCheckpointReadable(parsed->checkpoint, error))

@@ -11,6 +11,8 @@
 namespace KysChess
 {
 
+struct ChessSaveSceneState;
+
 struct ChessHubSceneLayout
 {
     int submapId{};
@@ -30,6 +32,8 @@ struct ChessHubSceneLayout
     bool isGoTarget(Point tile) const;
 };
 
+ChessSaveSceneState initialChessHubState();
+void normalizeChessHubState(ChessSaveSceneState& scene);
 bool isChessHubSubMap(int submapId);
 bool isCustomChessHubSubMap(int submapId);
 const ChessHubSceneLayout* findChessHubScene(int submapId);

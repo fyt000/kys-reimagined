@@ -1,104 +1,86 @@
 #include "SubMapData.h"
 
 #include "ChessContentLoader.h"
-#include "GrpIdxFile.h"
+#include "ChessMapGrid.h"
 #include "Utf8Path.h"
 #include "yaml-cpp/yaml.h"
 
-#include <cstring>
+#include <limits>
+#include <set>
 
-std::expected<std::vector<SubMapInfo>, std::string> loadSubMapData(const std::filesystem::path& dataRoot)
+namespace
+{
+constexpr int gridSize = SubMapInfo::gridSize;
+
+std::pair<int, int> position(const YAML::Node& entry)
+{
+    const auto pair = entry["座標"];
+    if (!pair.IsSequence() || pair.size() != 2)
+        throw YAML::Exception(entry.Mark(), "場景座標必須為 [x, y]");
+    const int x = pair[0].as<int>();
+    const int y = pair[1].as<int>();
+    if (x < 0 || x >= gridSize || y < 0 || y >= gridSize)
+        throw YAML::Exception(pair.Mark(), "場景座標超出地圖");
+    return {x, y};
+}
+}    // namespace
+
+std::expected<SubMapInfo, std::string> loadSubMapData(const std::filesystem::path& dataRoot)
 {
     const auto configPath = KysChess::chessContentRootsForDataRoot(dataRoot).configRoot / "chess_submaps.yaml";
-    if (!std::filesystem::is_regular_file(configPath))
-    {
-        return std::unexpected("找不到場景設定檔");
-    }
-
-    std::vector<SubMapInfo> maps;
     try
     {
         const auto root = YAML::LoadFile(KysChess::pathToUtf8(configPath));
         const auto entries = root["場景列表"];
-        if (!entries || !entries.IsSequence())
+        if (!entries.IsSequence() || entries.size() != 1)
+            return std::unexpected("場景列表應只包含擂鼓山");
+
+        const auto entry = entries[0];
+        SubMapInfo map;
+        map.id = entry["場景ID"].as<int>();
+        if (!KysChess::hasBiomeKitSubMap(map.id))
+            return std::unexpected("擂鼓山場景編號無效");
+        map.name = entry["名稱"].as<std::string>();
+        KysChess::appendMapGrid(map.ground, entry, map.id, "地面", gridSize);
+        KysChess::appendMapGrid(map.buildings, entry, map.id, "建築", gridSize);
+        KysChess::appendMapGrid(map.buildingHeights, entry, map.id, "建築高度", gridSize, 1);
+
+        map.decorations.resize(gridSize * gridSize);
+        map.decorationHeights.resize(gridSize * gridSize);
+        if (!entry["裝飾"].IsSequence() || !entry["事件"].IsSequence())
+            return std::unexpected("場景裝飾與事件必須為清單");
+        for (const auto& item : entry["裝飾"])
         {
-            return std::unexpected("場景設定檔格式無效");
+            const auto [x, y] = position(item);
+            const int index = SubMapInfo::index(x, y);
+            const int tile = item["圖塊"].as<int>();
+            const int height = item["高度"].as<std::int16_t>();
+            if (map.decorations[index] || tile <= 0 || tile > std::numeric_limits<std::int16_t>::max() / 2 || height < 0)
+                return std::unexpected("場景裝飾無效或重複");
+            map.decorations[index] = static_cast<std::int16_t>(tile * 2);
+            map.decorationHeights[index] = static_cast<std::int16_t>(height);
         }
-        maps.reserve(entries.size());
-        for (const auto& entry : entries)
+
+        std::set<int> ids;
+        for (const auto& item : entry["事件"])
         {
-            if (!entry.IsMap())
+            SubMapEvent event;
+            event.id = item["事件ID"].as<int>();
+            if (item["阻擋"]) event.blocked = item["阻擋"].as<bool>();
+            if (item["互動"]) event.interact = item["互動"].as<int>();
+            if (item["踏入"]) event.stepOn = item["踏入"].as<int>();
+            if (item["圖塊"])
             {
-                return std::unexpected("場景資料項格式無效");
+                event.sprite = KysChess::resolveSubMapEventBiomeKitSprite(map.id, item["圖塊"].as<int>());
+                if (!event.sprite.valid()) return std::unexpected("場景事件圖塊無效");
             }
-            const auto mainEntrance = entry["外景入口"];
-            const auto entrance = entry["入口"];
-            const auto exitX = entry["出口X"];
-            const auto exitY = entry["出口Y"];
-            const auto jump = entry["跳轉"];
-            const auto jumpReturn = entry["跳轉返還"];
-            if (!mainEntrance || mainEntrance.size() != 4
-                || !entrance || entrance.size() != 2
-                || !exitX || exitX.size() != 3
-                || !exitY || exitY.size() != 3
-                || !jump || jump.size() != 2
-                || !jumpReturn || jumpReturn.size() != 2)
-            {
-                return std::unexpected("場景座標格式無效");
-            }
-            auto& map = maps.emplace_back();
-            map.ID = entry["場景ID"].as<int>();
-            if (map.ID != static_cast<int>(maps.size()) - 1)
-            {
-                return std::unexpected("場景編號必須由零開始連續排列");
-            }
-            map.Name = entry["名稱"].as<std::string>();
-            map.ExitMusic = entry["出門音樂"].as<int>();
-            map.EntranceMusic = entry["進門音樂"].as<int>();
-            map.JumpSubMap = entry["跳轉場景"].as<int>();
-            map.EntranceCondition = entry["進入條件"].as<int>();
-            map.MainEntranceX1 = mainEntrance[0].as<int>();
-            map.MainEntranceY1 = mainEntrance[1].as<int>();
-            map.MainEntranceX2 = mainEntrance[2].as<int>();
-            map.MainEntranceY2 = mainEntrance[3].as<int>();
-            map.EntranceX = entrance[0].as<int>();
-            map.EntranceY = entrance[1].as<int>();
-            for (int index = 0; index < 3; ++index)
-            {
-                map.ExitX[index] = exitX[index].as<int>();
-                map.ExitY[index] = exitY[index].as<int>();
-            }
-            map.JumpX = jump[0].as<int>();
-            map.JumpY = jump[1].as<int>();
-            map.JumpReturnX = jumpReturn[0].as<int>();
-            map.JumpReturnY = jumpReturn[1].as<int>();
+            if (event.id < 0 || !ids.insert(event.id).second || !map.events.emplace(position(item), event).second)
+                return std::unexpected("場景事件編號或座標無效或重複");
         }
+        return map;
     }
     catch (const YAML::Exception& ex)
     {
         return std::unexpected(std::string("讀取場景設定檔失敗：") + ex.what());
     }
-    if (maps.empty())
-    {
-        return std::unexpected("場景設定檔沒有記錄");
-    }
-
-    static_assert(sizeof(SubMapEvent) == 11 * sizeof(MAP_INT));
-    constexpr int layerBytes = sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
-    constexpr int eventBytes = sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT;
-    const int layerTotal = static_cast<int>(maps.size()) * layerBytes;
-    const int eventTotal = static_cast<int>(maps.size()) * eventBytes;
-    std::vector<char> layers(layerTotal);
-    std::vector<char> events(eventTotal);
-    if (GrpIdxFile::readFile(KysChess::pathToUtf8(dataRoot / "save" / "allsin.grp"), layers.data(), layerTotal) != layerTotal
-        || GrpIdxFile::readFile(KysChess::pathToUtf8(dataRoot / "save" / "alldef.grp"), events.data(), eventTotal) != eventTotal)
-    {
-        return std::unexpected("場景圖層或事件圖像資料不完整");
-    }
-    for (std::size_t index = 0; index < maps.size(); ++index)
-    {
-        std::memcpy(&maps[index].LayerData(0, 0, 0), layers.data() + index * layerBytes, layerBytes);
-        std::memcpy(maps[index].Event(0), events.data() + index * eventBytes, eventBytes);
-    }
-    return maps;
 }

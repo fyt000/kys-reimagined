@@ -10,7 +10,7 @@ from PIL import Image
 
 from tools.maps import pack_chess_smap_zip as module
 from tools.maps.analyze_battle_maps import close_pairs, projected_distance_squared, suggest_positions
-from tools.maps.battle_maps import load_battle_maps
+from tools.maps.battle_maps import load_battle_maps, load_submaps
 from tools.maps.render_subscenes import SmapArchive, select_battle_targets
 
 
@@ -66,6 +66,27 @@ class PackChessSmapZipTests(unittest.TestCase):
                         self.assertEqual(canvas.getbbox(), (1, 1, 3, 3))
                     finally:
                         sprites.close()
+
+    def test_submap_preview_uses_yaml_tile_ids_without_binary_archives_or_walk_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def grid(value):
+                return ("      " + " ".join([str(value)] * 64) + "\n") * 64
+
+            (root / "chess_submaps.yaml").write_text(
+                "場景列表:\n  - 場景ID: 53\n    名稱: 測試\n"
+                "    地面: |\n" + grid(35) + "    建築: |\n" + grid(0)
+                + "    建築高度: |\n" + grid(7)
+                + "    裝飾:\n      - {座標: [18, 24], 圖塊: 2441, 高度: 13}\n"
+                "    事件:\n      - {事件ID: 7, 座標: [17, 23], 圖塊: 1233}\n"
+                "      - {事件ID: 0, 座標: [2, 4], 踏入: 600}\n", encoding="utf-8",
+            )
+            scene, = load_submaps(root)
+            self.assertEqual(scene.submap_id, 53)
+            self.assertEqual(scene.heights[0], 7)
+            self.assertEqual(scene.decorations, {(18, 24): (2441, 13)})
+            self.assertEqual(scene.event_tiles, {(17, 23): 1233})
+            self.assertEqual(module.submap_tiles(root), {35, 2441, 1233})
 
     def test_rotation_uses_only_referenced_tiles_and_preserves_slot_order(self):
         with tempfile.TemporaryDirectory() as tmp:

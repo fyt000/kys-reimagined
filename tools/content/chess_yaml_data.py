@@ -31,9 +31,3 @@ def load_items(config_dir: Path | None = None) -> dict[int, dict[str, Any]]:
     cfg = config_dir or (repo_root() / "config")
     doc = load_yaml_file(cfg / "chess_items.yaml")
     return {int(entry["物品ID"]): entry for entry in doc["物品列表"]}
-
-
-def load_submaps(config_dir: Path | None = None) -> list[dict[str, Any]]:
-    cfg = config_dir or (repo_root() / "config")
-    doc = load_yaml_file(cfg / "chess_submaps.yaml")
-    return list(doc["場景列表"])

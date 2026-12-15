@@ -4,8 +4,7 @@
 #include "BattleAtmosphereRenderer.h"
 #include "BiomeKit.h"
 #include "ChessProgressionPlan.h"
-#include "Cloud.h"
-#include "Save.h"
+#include "SubMapData.h"
 #include "Scene.h"
 #include <memory>
 #include <optional>
@@ -20,11 +19,10 @@ struct ChessHubSceneLayout;
 class SubScene final : public Scene
 {
 public:
-    explicit SubScene(SceneEntry entry);
+    SubScene();
     ~SubScene() override;
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-    SubMapInfo* getMapInfo() const { return submap_info_; }
     int getMapId() const { return submap_id_; }
 
     void setViewPosition(int x, int y)
@@ -41,57 +39,49 @@ public:
 
     void tryWalk(int x, int y);
 
-    void forceExit();
-    void forceJumpSubScene(int mapId, int x, int y);
+    void restoreFromSave();
     [[nodiscard]] UiTask<void> preloadAssets(UiFlow& ui);
     [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui);
 
 private:
     int view_x_{ }, view_y_{ };
-    static constexpr int MAN_PIC_0 = 2501;
+    static constexpr auto walkGroup = "chess-walk";
     static constexpr int MAN_PIC_COUNT = 7;
     int submap_id_{ };
-    SubMapInfo* submap_info_{ };
-    int exit_music_{ };
+    const SubMapInfo* submap_info_{ };
     int applied_hub_fight_ = -1;
     bool applied_hub_complete_{ };
     KysChess::ChessStageThemeId applied_hub_theme_{ };
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
-    std::optional<KysChess::BiomeKitScenePlan> biome_kit_plan_;
+    KysChess::BiomeKitScenePlan biome_kit_plan_;
     BattleAtmosphereRenderer atmosphere_;
     std::vector<KysChess::BattleSilhouetteCaster> shadow_casters_;
     std::vector<SDL_Vertex> ground_vertices_;
     std::vector<int> ground_indices_;
-    CloudGroup* cloud_group_{ };
     UiRect preparation_button_{ 1032, 20, 216, 60 };
     std::optional<Point> walk_target_;
     std::optional<UiPoint> last_motion_pointer_;
 
-    void setID(int id);
     Point resolvePointerTile(UiPoint uiPosition, int refX, int refY);
     void updateHoverCursor(UiPoint uiPosition);
     void approachGoTable(const KysChess::ChessHubSceneLayout& hub);
     bool walkingToEvent() const { return !way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0; }
-    void syncChessHubScene(bool allowReposition);
+    void syncChessHubScene();
     void drawBackground() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    UiTask<bool> checkEvent(UiFlow& ui, int x, int y, int facing = Towards_None);
+    UiTask<void> checkEvent(UiFlow& ui, int x, int y, int facing = Towards_None);
     bool isBuilding(int x, int y);
     bool isWater(int x, int y);
-    bool isCanPassEvent1(int x, int y);
+    bool hasPassableInteraction(int x, int y);
     bool isCannotPassEvent(int x, int y);
-    bool isExit(int x, int y);
-    bool isJumpSubScene(int x, int y);
     bool canWalk(int x, int y) override;
 
-    int calManPic() const { return MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_; }
-    void reDrawEarthTexture();
+    int calManPic() const { return towards_ * MAN_PIC_COUNT + step_; }
     UiTask<void> openQuickChessMenu(UiFlow& ui);
     UiTask<void> initialize(UiFlow ui);
     UiTask<void> advance(UiFlow ui) override;
     UiTask<void> animate(UiFlow ui);
     UiTask<void> interact(UiFlow ui);
-    UiTask<void> openSystemMenu(UiFlow ui);
 };
 
 #endif // KYS_SRC_SUB_SCENE_H

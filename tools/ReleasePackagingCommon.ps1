@@ -262,9 +262,14 @@ function Copy-ReleaseGameAssets
         if ($expected.Count) { throw "Missing staged assets: $($expected -join ', ')" }
     }
 
-    $sourceSaveDir = Join-Path $SourceGameDir 'save'
-    Ensure-PathExists -Path (Join-Path $sourceSaveDir 'allsin.grp.zip') -Message "Required map archive missing: $(Join-Path $sourceSaveDir 'allsin.grp.zip')"
-    Ensure-PathExists -Path (Join-Path $sourceSaveDir 'alldef.grp.zip') -Message "Required map archive missing: $(Join-Path $sourceSaveDir 'alldef.grp.zip')"
+    foreach ($required in 'config/chess_submaps.yaml', 'resource/chess-walk.zip') {
+        Ensure-PathExists -Path (Join-Path $SourceGameDir $required) -Message "Required hub asset missing: $required"
+    }
+    foreach ($obsolete in 'resource/mmap.zip', 'resource/smap.zip', 'resource/earth.002') {
+        if (Test-Path -LiteralPath (Join-Path $SourceGameDir $obsolete)) {
+            throw "Retired map asset in stage: $obsolete. Refresh with bootstrap.ps1 -Profile release."
+        }
+    }
 
     Invoke-RobocopyMirror -Source $SourceGameDir -Destination $DestinationGameDir `
         -ExcludeDirectories @('save', (Join-Path $SourceGameDir 'font\wasm')) `
@@ -305,11 +310,6 @@ function Copy-ReleaseGameAssets
         Remove-Item -Recurse -LiteralPath $destSaveDir
     }
     New-Item -ItemType Directory -Force -Path $destSaveDir | Out-Null
-
-    foreach ($archive in Get-ChildItem -Path $sourceSaveDir -Filter '*.grp.zip' -File -ErrorAction SilentlyContinue)
-    {
-        Copy-Item $archive.FullName $destSaveDir -Force
-    }
 
     Set-Utf8NoBomFileContent -Path (Join-Path $destSaveDir 'setting.json') -Content (Get-DefaultReleaseSettingsJson)
 

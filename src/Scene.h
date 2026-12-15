@@ -7,14 +7,7 @@
 #include "UiScreen.h"
 #include "UiTypes.h"
 
-struct SceneEntry
-{
-    int mapId{ };
-    Point position{ };
-    int facing{ };
-};
-
-// Shared exploration, movement, and coordinate conversion for the main map and sub-scenes.
+// Isometric exploration, movement and scene coordinate conversion.
 class Scene : public UiScreen<int>
 {
 public:
@@ -52,29 +45,16 @@ protected:
     int cursor_x_{ }, cursor_y_{ };
     int towards_{ };
     int step_{ };
-    int man_pic_{ };
     int rest_time_{ };
     int COORD_COUNT{ };
-    bool completed_{ };
     std::vector<Point> way_que_;
     static inline double key_walk_delay_ = 20;
     static constexpr int first_step_delay_ = 5;
 
     void calViewRegion();
 
-    void beginDrawScene() const { Engine::getInstance()->setRenderTarget("scene"); }
-
-    void endDrawScene() const
-    {
-        Engine::getInstance()->renderTextureToMain("scene");
-        Engine::getInstance()->setRenderMainTexture();
-    }
-
     Point getPositionOnRender(int x, int y, int view_x, int view_y);
-    Point getPositionOnWholeEarth(int x, int y);
     Point getMousePosition(UiPoint mouse, int view_x, int view_y);
-    Point getMousePosition(int view_x, int view_y);
-    void calCursorPosition(int x, int y);
     static void renderMouseCursorFloor(int x, int y);
 
     Keycode readMovementKey();

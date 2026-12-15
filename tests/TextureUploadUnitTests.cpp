@@ -185,6 +185,33 @@ TEST_CASE("New world targets clear to opaque black and preserve the renderer dra
     REQUIRE(SDL_SetRenderTarget(renderer, nullptr));
 }
 
+TEST_CASE("Walking frames share character density and keep their logical pivot", "[scene][texture]")
+{
+    CHECK(TextureGroup::isCharacterGroup("resource/chess-walk"));
+    CHECK(TextureGroup::isCharacterGroup("resource\\chess-walk"));
+    CHECK_FALSE(TextureGroup::isFightGroup("resource/chess-walk"));
+    CHECK(TextureGroup::isCharacterGroup("resource/fight/0"));
+    CHECK_FALSE(TextureGroup::isCharacterGroup("resource/battle_vfx/common"));
+    CHECK_FALSE(TextureGroup::isCharacterGroup("resource/kit-mountain-sect"));
+
+    TextureWarpper idle, step;
+    const std::array frames{&idle, &step};
+    TextureGroup::initializeFrames(frames, {true, true}, 2, {});
+    DecodedSpriteSurface image;
+    image.rgba.reset(SDL_CreateSurface(104, 208, SDL_PIXELFORMAT_RGBA32));
+    REQUIRE(image.rgba);
+    for (auto* frame : frames)
+    {
+        CHECK(frame->pixelsPerUnit == 2);
+        frame->setFrameAnchor(26, 104);
+        frame->setFrameGeometry(image);
+        CHECK(frame->w == 52);
+        CHECK(frame->h == 104);
+        CHECK(frame->dx == 26);
+        CHECK(frame->dy == 104);
+    }
+}
+
 TEST_CASE("Mixed VFX density preserves untrimmed canvases and logical anchors across retries", "[render][texture][vfx]")
 {
     TextureWarpper low, high, pending;

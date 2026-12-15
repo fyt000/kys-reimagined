@@ -103,7 +103,7 @@ public class KysActivity extends SDLActivity {
         try {
             prepareGameDirForExtraction(destDir);
             copyAssetDir(getAssets(), "game", destDir, true);
-            copyPackagedSaveAssets(getAssets(), destDir);
+            initializeSaveSettings(getAssets(), destDir);
             prefs.edit().putString(PREF_ASSET_MARKER, desiredMarker).apply();
             Log.i(TAG, "Asset extraction complete.");
         } catch (IOException e) {
@@ -210,21 +210,10 @@ public class KysActivity extends SDLActivity {
         }
     }
 
-    private void copyPackagedSaveAssets(AssetManager am, File gameDir) throws IOException {
+    private void initializeSaveSettings(AssetManager am, File gameDir) throws IOException {
         File saveDir = new File(gameDir, "save");
         if (!saveDir.exists() && !saveDir.mkdirs()) {
             throw new IOException("Failed to create directory: " + saveDir);
-        }
-
-        String[] saveEntries = am.list("game/save");
-        if (saveEntries == null) {
-            return;
-        }
-
-        for (String entry : saveEntries) {
-            if (entry.endsWith(".grp.zip")) {
-                copyAssetFile(am, "game/save/" + entry, new File(saveDir, entry));
-            }
         }
 
         copyAssetFileIfMissing(am, "game/save/setting.json", new File(saveDir, "setting.json"));

@@ -1,6 +1,7 @@
 #include "ChessBattleMapCatalog.h"
 #include "BattlefieldData.h"
 #include "BiomeKit.h"
+#include "ChessMapGrid.h"
 #include "ChessSessionTypes.h"
 #include "Utf8Path.h"
 #include "yaml-cpp/yaml.h"
@@ -8,9 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <charconv>
 #include <format>
-#include <limits>
 #include <map>
 #include <set>
 #include <string_view>
@@ -22,39 +21,6 @@ namespace
 {
 
 constexpr int gridSize = BattlefieldData::CoordinateCount;
-
-void appendLayer(ChessBattlefieldDefinition& field, const YAML::Node& entry, const char* name)
-{
-    // Plain rows keep all 4096 tile IDs editable without creating a YAML node per cell.
-    const auto layer = entry[name];
-    if (!layer.IsScalar()) throw YAML::Exception(entry.Mark(), std::format("地形 {} 缺少「{}」圖層", field.id, name));
-    std::string_view block = layer.Scalar();
-    const auto skipSpaces = [](std::string_view& row) {
-        while (!row.empty() && (row.front() == ' ' || row.front() == '\t')) row.remove_prefix(1);
-    };
-    for (int y = 0; y < gridSize; ++y)
-    {
-        const auto end = block.find('\n');
-        auto row = block.substr(0, end);
-        block.remove_prefix(end == std::string_view::npos ? block.size() : end + 1);
-        skipSpaces(row);
-        for (int x = 0; x < gridSize; ++x)
-        {
-            int tile{};
-            const auto [next, error] = std::from_chars(row.data(), row.data() + row.size(), tile);
-            if (error != std::errc{} || tile < 0 || tile > std::numeric_limits<std::int16_t>::max() / 2
-                || (next != row.data() + row.size() && *next != ' ' && *next != '\t'))
-                throw YAML::Exception(layer.Mark(), std::format("地形 {}「{}」座標 [{}, {}] 的圖塊無效或缺漏", field.id, name, x, y));
-            field.layers.push_back(static_cast<std::int16_t>(tile * 2));
-            row.remove_prefix(next - row.data());
-            skipSpaces(row);
-        }
-        if (!row.empty())
-            throw YAML::Exception(layer.Mark(), std::format("地形 {}「{}」第 {} 列過長", field.id, name, y + 1));
-    }
-    if (!block.empty())
-        throw YAML::Exception(layer.Mark(), std::format("地形 {}「{}」超過 {} 列", field.id, name, gridSize));
-}
 
 std::vector<ChessBattleMapPosition> positions(const YAML::Node& entry, const char* key, bool optional = false)
 {
@@ -164,8 +130,8 @@ bool ChessBattleMapCatalog::load(const std::filesystem::path& configRoot, ChessG
             ChessBattlefieldDefinition field;
             field.id = entry["地形ID"].as<int>();
             field.layers.reserve(2 * gridSize * gridSize);
-            appendLayer(field, entry, "地面");
-            appendLayer(field, entry, "建築");
+            appendMapGrid(field.layers, entry, field.id, "地面", gridSize);
+            appendMapGrid(field.layers, entry, field.id, "建築", gridSize);
             if (field.id < 0 || field.id == ChessRiversideMap::BattlefieldId
                 || !data.battlefields.emplace(field.id, std::move(field)).second)
                 throw YAML::Exception(entry.Mark(), std::format("地形 ID {} 無效或重複", field.id));

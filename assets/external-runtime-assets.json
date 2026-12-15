@@ -4,18 +4,6 @@
   "releaseTag": "runtime-assets-v2",
   "packages": [
     {
-      "id": "core-maps",
-      "profiles": [
-        "full",
-        "release"
-      ],
-      "description": "Binary battlefield maps, submap archives, and legacy map data.",
-      "file": "kys-runtime-core-maps-v1.zip",
-      "size": 4217461,
-      "sha256": "c38f89e2b58137c08927f76f0dbcf3a12e0a20d9c54b7acc2d51c76ccb2c0234",
-      "fileCount": 14
-    },
-    {
       "id": "audio",
       "profiles": [
         "full",

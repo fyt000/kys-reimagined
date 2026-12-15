@@ -105,6 +105,39 @@ class ToolTests(unittest.TestCase):
         self.assertTrue((stage / "cc/sample.txt").is_file())
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_bootstrap_retires_stamped_map_files_but_preserves_saves_and_local_edits(self):
+        script = self.folder / "bootstrap.ps1"
+        shutil.copyfile(ROOT / "bootstrap.ps1", script)
+        self.write("assets/external-runtime-assets.json", json.dumps({
+            "repository": "test/fixture", "releaseTag": "test", "packages": [],
+        }))
+        self.write("assets/cc/sample.txt", "cc")
+        self.write("assets/resource/chess-walk.zip", "walk")
+        self.write("config/chess_submaps.yaml", "{}")
+        retired = ["save/allsin.grp.zip", "save/alldef.grp.zip", "resource/smap.zip", "resource/earth.002"]
+        keep = ["save/setting.json", "save/1.json", "save/unrelated.grp.zip", "config/release.ini"]
+        stage = "build/content/game/"
+        local = "work/game-dev/"
+        for prefix in (stage, local):
+            for name in retired + keep:
+                self.write(prefix + name, "original")
+        self.write(local + "resource/smap.zip", "edited")
+        self.write(stage + ".bootstrap-stamp.json", json.dumps({
+            "repository": "test/fixture", "profile": "full", "files": retired + keep,
+        }))
+        subprocess.run(["pwsh", "-NoProfile", "-File", str(script), "-Offline", "-Profile", "full"],
+                       check=True, capture_output=True)
+        for prefix in (stage, local):
+            self.assertEqual((self.folder / prefix / "resource/chess-walk.zip").read_text(), "walk")
+            for name in keep:
+                self.assertEqual((self.folder / prefix / name).read_text(), "original")
+            for name in retired:
+                if prefix == local and name == "resource/smap.zip":
+                    self.assertEqual((self.folder / prefix / name).read_text(), "edited")
+                else:
+                    self.assertFalse((self.folder / prefix / name).exists())
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_bootstrap_selects_music_and_retires_unmodified_copies(self):
         script = self.folder / "bootstrap.ps1"
         shutil.copyfile(ROOT / "bootstrap.ps1", script)

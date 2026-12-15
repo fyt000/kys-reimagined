@@ -14,7 +14,6 @@
 #include "GameSave.h"
 #include "GameUtil.h"
 #include "InputBox.h"
-#include "MainScene.h"
 #include "Menu.h"
 #include "VisualRandom.h"
 #include "Save.h"
@@ -227,10 +226,10 @@ namespace
 {
 UiTask<void> playGame(UiFlow& ui)
 {
-    auto world = MainScene::getInstance();
-    UiFlow::GameContext game{ *world };
-    auto gameUi = ui.gameFlow(game);
-    co_await gameUi.runGame(world->run(gameUi));
+    UiScopeExit restoreMusic([] { Audio::getInstance()->playMusic(16); });
+    SubScene location;
+    auto gameUi = ui.gameFlow(location);
+    co_await gameUi.runGame(location.run(gameUi));
 }
 }    //namespace
 
@@ -328,9 +327,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
             prepared = Save::getInstance()->prepareChessMode();
             if (prepared)
             {
-                MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
-                MainScene::getInstance()->setTowards(1);
-                MainScene::getInstance()->requestSubScene(KysChess::ChessModHook::startNewGame(difficulty, talent));
+                KysChess::ChessModHook::startNewGame(difficulty, talent);
             }
         }
         if (!prepared)

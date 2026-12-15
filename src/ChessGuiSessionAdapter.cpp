@@ -1923,11 +1923,6 @@ UiTask<void> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
     }
 }
 
-UiTask<void> ChessGuiSessionAdapter::showSystemMenu(UiFlow& ui)
-{
-    co_await runSystemMenu(ui);
-}
-
 UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
 {
     const auto readiness = ChessManagementRules::deploymentReadiness(session_.state(), session_.content());
@@ -2629,8 +2624,8 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         }
         // Preparation stays mounted across battles. Refresh the scene before
         // rewards and autosaving so the next act also saves its new spawn.
-        if (session_.state().fight != battleFight && ui.inGame() && ui.game().location)
-            co_await ui.game().location->advanceChessHub(ui);
+        if (session_.state().fight != battleFight && ui.location())
+            co_await ui.location()->advanceChessHub(ui);
         autoSavePostBattleGuiState(ui, session_, ChessSessionPhase::BattlePreparation);
         if (prepared.kind == PreparedChessBattleKind::Standalone)
         {

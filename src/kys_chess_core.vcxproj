@@ -31,7 +31,7 @@
     <ClCompile Include="ChessJsonProtocol.cpp">
       <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
-    <ClCompile Include="GrpIdxFile.cpp" /><ClCompile Include="BiomeKit.cpp" /><ClCompile Include="InMemZipReader.cpp" /><ClCompile Include="FileUtil.cpp" /><ClCompile Include="ChineseConverter.cpp" />
+    <ClCompile Include="BiomeKit.cpp" /><ClCompile Include="InMemZipReader.cpp" /><ClCompile Include="FileUtil.cpp" /><ClCompile Include="ChineseConverter.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ChessGameplayEffectsAttribute.h" />

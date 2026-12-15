@@ -1,19 +1,17 @@
 #ifndef KYS_SRC_SAVE_H
 #define KYS_SRC_SAVE_H
 
-#include "Types.h"
-#include <array>
+#include "ChessSessionCheckpoint.h"
+#include "SubMapData.h"
 #include <set>
 #include <string>
-#include <vector>
 
 class Save
 {
 public:
     static constexpr int AutoSlot = 4;
 
-    int InSubMap{}, MainMapX{}, MainMapY{}, SubMapX{}, SubMapY{}, FaceTowards{};
-    std::array<int, TEAMMATE_COUNT> Team{};
+    KysChess::ChessSaveSceneState scene;
 
     bool load(int num);
     bool save(int num);
@@ -21,9 +19,12 @@ public:
     bool importSlotJson(int num, const std::string& payload);
     bool prepareChessMode();
 
-    const std::set<int>& chessFavorites() const { return chessFavorites_; }
+    const std::set<int>& chessFavorites() const
+    {
+        static const std::set<int> empty;
+        return scene.favoriteRoleIds ? *scene.favoriteRoleIds : empty;
+    }
     bool toggleChessFavorite(int roleId);
-    void clearChessFavorites() { chessFavorites_.clear(); }
 
     static Save* getInstance()
     {
@@ -34,21 +35,10 @@ public:
     std::string getFilename(int slot);
     bool checkSaveFileExist(int num);
 
-    SubMapInfo* getSubMapInfo(int id)
-    {
-        if (id < 0 || id >= submaps_.size())
-        {
-            return nullptr;
-        }
-        return &submaps_[id];
-    }
-
-    const std::vector<SubMapInfo>& getSubMapInfos() const { return submaps_; }
+    const SubMapInfo& leiguMap() const { return leiguMap_; }
 
 private:
-    std::set<int> chessFavorites_;
-    std::vector<SubMapInfo> submaps_;
-    bool loadSharedGameData();
+    SubMapInfo leiguMap_;
 };
 
 #endif // KYS_SRC_SAVE_H

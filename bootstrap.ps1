@@ -162,7 +162,7 @@ function Get-StagingPath {
     param([string]$RelativePath)
     $rel = $RelativePath.Replace('\', '/')
     if ($rel -match '(^/|:|(^|/)\.\.?(/|$))' -or $rel -eq 'config/release.ini' -or
-        ($rel -like 'save/*' -and $rel -notmatch '^save/[^/]+\.grp\.zip$')) {
+        $rel -like 'save/*') {
         throw "Unexpected runtime asset path: $rel"
     }
     $stagedFiles.Add($rel) | Out-Null
@@ -204,9 +204,7 @@ foreach ($pkg in $selectedPackages) {
     try {
         foreach ($entry in $archive.Entries) {
             if ([string]::IsNullOrEmpty($entry.Name)) { continue }
-            # Older core-maps archives also contain superseded battle data.
             $relative = $entry.FullName.Replace('\', '/')
-            if ($relative -in 'resource/war.sta', 'resource/warfld.idx', 'resource/warfld.grp') { continue }
             # Standalone archives carry notices. Releases bundle them in LICENSES.txt.
             if ($relative -like 'licenses/*.txt') { continue }
             if ($pkg.id -eq 'audio' -and $relative -like 'music/*.mid' -and $relative -notin $musicFiles) { continue }
@@ -252,8 +250,9 @@ if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
             $prefix = (Get-Item -LiteralPath $ContentDir).FullName.TrimEnd('\', '/')
             foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
                 $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
-                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|changelog\.md)$') {
-                    if ($shouldSyncGameDev -and $Profile -eq 'full' -and $rel -match '^music/[0-9]+\.mid$') {
+                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
+                    # Retire local copies only when they still match the previous stage byte for byte.
+                    if ($shouldSyncGameDev -and $Profile -eq 'full') {
                         $local = Join-Path $RepoRoot "work/game-dev/$rel"
                         if ((Test-Path -LiteralPath $local -PathType Leaf) -and
                             (Get-FileHash -LiteralPath $local).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) {
