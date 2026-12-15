@@ -110,7 +110,7 @@ private:
     UiInput<T> waiter_;
 };
 
-// All current waiters receive the same notification; waiters added later wait for the next one.
+// Notifications only reach current waiters. A cancelled waiter cannot accept an offer.
 class UiSignal
 {
 public:
@@ -123,6 +123,13 @@ public:
                 std::erase(waiters_, &ready);
             });
         co_await ready.wait();
+    }
+
+    bool notifyOne()
+    {
+        for (auto* waiter : waiters_)
+            if (waiter->offer(true)) return true;
+        return false;
     }
 
     void notify()

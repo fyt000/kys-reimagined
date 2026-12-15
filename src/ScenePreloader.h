@@ -4,6 +4,7 @@
 #include "UiFlow.h"
 #include "UiScreen.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <functional>
@@ -12,6 +13,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 struct TextureWarpper;
@@ -62,11 +64,18 @@ public:
     using Milestone = std::size_t;
     using Work = std::function<UiTask<void>(LoadQueue&)>;
 
+    using IndependentWork = std::function<UiTask<void>(LoadQueue&, Milestone)>;
+
     void add(std::string label, Work work, double credit = 0.0)
     {
-        const bool wasComplete = complete();
-        steps_.push_back({std::move(label), std::move(work), credit});
-        if (wasComplete) skipCached();
+        append({std::move(label), std::move(work), credit});
+    }
+
+    // Only adjacent independent steps may overlap. Every ordinary step,
+    // including atlas publication and scene discovery, is a barrier.
+    void addIndependent(std::string label, IndependentWork work, double credit = 0.0)
+    {
+        append({std::move(label), std::move(work), credit});
     }
 
     void addFiles(const std::string& label, const std::vector<std::string>& files);
@@ -90,14 +99,20 @@ public:
     void fail(std::string asset)
     {
         assert(!asset.empty());
+        if (!failedAsset_.empty()) return;
         failedAsset_ = std::move(asset);
         changed_.notify();
     }
 
     void report(std::size_t completed, std::size_t total)
     {
+        report(index_, completed, total);
+    }
+
+    void report(Milestone step, std::size_t completed, std::size_t total)
+    {
         assert(completed <= total);
-        auto& credit = steps_[index_].credit;
+        auto& credit = steps_[step].credit;
         const double fraction = total ? static_cast<double>(completed) / total : 1.0;
         assert(fraction >= credit);
         credit = fraction;
@@ -123,14 +138,48 @@ public:
     [[nodiscard]] UiTask<void> runNext()
     {
         assert(running());
-        // Own the callable in this coroutine frame. Discovery can grow steps_
-        // while its lambda is suspended and still using its captures.
-        auto work = std::move(steps_[index_].work);
-        co_await work(*this);
-        if (!failedAsset_.empty()) co_return;
-        steps_[index_].credit = 1.0;
-        skipCached();
-        changed_.notify();
+        const auto first = index_;
+        if (auto* ordered = std::get_if<Work>(&steps_[first].work))
+        {
+            // Discovery may grow steps_ while the callable is suspended.
+            auto work = std::move(*ordered);
+            co_await work(*this);
+            finish(first);
+            co_return;
+        }
+
+        auto last = first;
+        while (last < end() && !std::holds_alternative<Work>(steps_[last].work)) ++last;
+        co_await forEach(last - first, 4, [this, first](std::size_t offset) -> UiTask<void> {
+            const auto step = first + offset;
+            if (auto* task = std::get_if<IndependentWork>(&steps_[step].work))
+            {
+                auto work = std::move(*task);
+                co_await work(*this, step);
+                finish(step);
+            }
+        });
+    }
+
+    // These coroutines share the UI executor. Each takes the next index as
+    // soon as its own result has been consumed, regardless of submission order.
+    template<class Action>
+    UiTask<void> forEach(std::size_t count, std::size_t limit, Action action)
+    {
+        std::size_t next{};
+        auto consume = [&]() -> UiTask<void> {
+            while (next < count && running()) co_await action(next++);
+        };
+        const auto lanes = std::min(count, limit);
+        if (lanes <= 1)
+        {
+            co_await consume();
+            co_return;
+        }
+        std::vector<UiTask<void>> tasks;
+        tasks.reserve(lanes);
+        for (std::size_t i = 0; i < lanes; ++i) tasks.push_back(consume());
+        co_await boost::cobalt::join(std::move(tasks));
     }
 
     [[nodiscard]] UiTask<void> run();
@@ -140,7 +189,7 @@ private:
     struct Step
     {
         std::string label;
-        Work work;
+        std::variant<std::monostate, Work, IndependentWork> work;
         double credit;
     };
 
@@ -149,17 +198,30 @@ private:
     std::string failedAsset_;
     UiSignal changed_;
 
-    void skipCached()
+    void append(Step step)
     {
-        while (!complete() && steps_[index_].credit == 1.0)
-        {
-            steps_[index_].work = {};
-            ++index_;
-        }
+        if (step.credit == 1.0) step.work = std::monostate{};
+        steps_.push_back(std::move(step));
+        advance();
     }
 
-    [[nodiscard]] UiTask<void> loadTextures(std::vector<TextureWarpper*> textures, LoadPolicy policy,
-        const std::set<int>& whiteMasks);
+    void finish(Milestone step)
+    {
+        if (!failedAsset_.empty()) return;
+        steps_[step].credit = 1.0;
+        steps_[step].work = std::monostate{};
+        advance();
+    }
+
+    void advance()
+    {
+        const auto first = index_;
+        while (!complete() && std::holds_alternative<std::monostate>(steps_[index_].work)) ++index_;
+        if (index_ != first) changed_.notify();
+    }
+
+    [[nodiscard]] UiTask<void> loadTextures(Milestone step, std::vector<TextureWarpper*> textures,
+        LoadPolicy policy, const std::set<int>& whiteMasks);
 };
 
 [[nodiscard]] UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset);

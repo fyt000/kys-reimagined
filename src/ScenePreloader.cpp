@@ -15,9 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
-#include <deque>
 #include <optional>
-#include <span>
 #include <utility>
 #ifdef __EMSCRIPTEN__
 EM_JS(int, begin_asset_prefetch, (), { return Module.kysLazyAssets.beginPrefetch(); });
@@ -269,79 +267,6 @@ void PreloadPrompt::draw()
 
 namespace
 {
-// All queues run on the UI executor. Courtyard and talent tasks share this
-// limit, including completed surfaces that haven't been uploaded yet.
-class DecodeWindow
-{
-public:
-    DecodeWindow() = default;
-    DecodeWindow(const DecodeWindow&) = delete;
-    DecodeWindow& operator=(const DecodeWindow&) = delete;
-    ~DecodeWindow() { clear(); }
-    bool empty() const { return jobs_.empty(); }
-    std::size_t size() const { return jobs_.size(); }
-    bool full() const { return decoder_.full(); }
-
-    UiTask<void> waitForSpace()
-    {
-        // Drain our own results before waiting for another batch to release a slot.
-        if (empty() && full()) co_await decoder_.waitForSpace();
-    }
-
-    void submit(SpriteRawSource source)
-    {
-        assert(!full());
-        jobs_.emplace_back(std::move(source));
-        decoder_.reserve();
-    }
-
-    // Each job matches the corresponding texture in the remaining span.
-    // Stop at an animation or a pending download and drain earlier work first.
-    UiTask<bool> fill(std::span<TextureWarpper* const> remaining, const std::set<int>& whiteMasks)
-    {
-        co_await waitForSpace();
-        unsigned reads{};
-        while (!full() && size() < remaining.size())
-        {
-            auto& next = *remaining[size()];
-            const bool mask = whiteMasks.contains(next.num_);
-            if (textureReady(next, mask)) break;
-            const auto state = TextureManager::getInstance()->prepareTexture(next, mask);
-            if (state != Readiness::Ready)
-            {
-                if (!empty()) break;
-                if (state == Readiness::Failed) co_return false;
-                co_await UiLoop::current().nextAnimationTick();
-                co_await waitForSpace();
-                continue;
-            }
-            auto source = next.readPrimarySource(mask);
-            if (!source) break;
-            submit(std::move(*source));
-            if (++reads % 4 == 0) co_await LoadQueue::checkpoint();
-        }
-        co_return true;
-    }
-
-    UiTask<DecodedSpriteSurface> take()
-    {
-        auto decoded = co_await jobs_.front().take();
-        jobs_.pop_front();
-        decoder_.release(1);
-        co_return std::move(decoded);
-    }
-
-    void clear()
-    {
-        decoder_.release(size());
-        jobs_.clear();
-    }
-
-private:
-    SpriteDecoder& decoder_ = UiLoop::current().spriteDecoder();
-    std::deque<SpriteDecodeJob> jobs_;
-};
-
 // Never leave the atlas in batch mode while a coroutine is suspended.
 class StageUpload
 {
@@ -358,6 +283,7 @@ UiTask<void> flushTo(LoadQueue& loads, std::size_t threshold)
     while (atlas.hasPendingUploads() && (!threshold || atlas.pendingUploadBytes() >= threshold))
     {
         co_await LoadQueue::checkpoint();
+        if (!loads.running()) co_return;
         if (atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed)
         {
             loads.fail("sprite-atlas");
@@ -371,51 +297,66 @@ UiTask<bool> loadAnimation(LoadQueue& loads, TextureWarpper& texture, bool white
     auto sources = texture.readAnimationSources(whiteMask);
     if (!sources) co_return false;
     auto staged = texture.stageAnimation();
-    DecodeWindow frames;
-    std::size_t next{};
-    int slot{};
-    while (next < sources->size() || !frames.empty())
-    {
-        co_await frames.waitForSpace();
-        while (!frames.full() && next < sources->size()) frames.submit(std::move((*sources)[next++]));
-        auto decoded = co_await frames.take();
+    const auto frames = sources->size();
+    co_await loads.forEach(frames, frames, [&](std::size_t slot) -> UiTask<void> {
+        auto& decoder = UiLoop::current().spriteDecoder();
+        co_await decoder.acquire();
+        UiScopeExit release([&] { decoder.release(); });
         co_await LoadQueue::checkpoint();
-        if (textureReady(texture, whiteMask)) co_return true;
+        if (!loads.running() || textureReady(texture, whiteMask)) co_return;
+        SpriteDecodeJob job(std::move((*sources)[slot]));
+        auto decoded = co_await job.take(LoadQueue::checkpoint());
+        if (!loads.running() || textureReady(texture, whiteMask)) co_return;
+        // Keep authored indices even if frame zero is the last to finish.
+        // publishAnimation validates the contiguous prefix after upload.
         StageUpload upload;
-        if (TextureWarpper::stageFrame(staged, slot, decoded, optional)) ++slot;
-        else if (texture.minimumFrames() > 1 || slot == 0) co_return false;
-    }
+        TextureWarpper::stageFrame(staged, static_cast<int>(slot), decoded, optional);
+    });
+    if (!loads.running()) co_return false;
     if (staged->isUploadPending()) co_await flushTo(loads, 0);
     if (!loads.running()) co_return false;
-    co_return textureReady(texture, whiteMask) || texture.publishAnimation(*staged, slot, whiteMask);
+    co_return textureReady(texture, whiteMask) || texture.publishAnimation(*staged, static_cast<int>(frames), whiteMask);
 }
 
-UiTask<bool> loadNext(LoadQueue& loads, DecodeWindow& jobs, std::span<TextureWarpper* const> remaining,
-    const std::set<int>& whiteMasks, bool optional)
+UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, bool optional)
 {
-    if (!co_await jobs.fill(remaining, whiteMasks)) co_return false;
-    auto& texture = *remaining.front();
-    const bool mask = whiteMasks.contains(texture.num_);
-    DecodedSpriteSurface decoded;
-    if (!jobs.empty()) decoded = co_await jobs.take();
-    co_await LoadQueue::checkpoint();
-    if (textureReady(texture, mask)) co_return true;
-    if (!decoded.rgba)
+    while (loads.running())
     {
-        // A corrupt single image can still have valid numbered frames.
-        jobs.clear();
-        co_return co_await loadAnimation(loads, texture, mask, optional);
+        if (textureReady(texture, mask)) co_return true;
+        const auto state = TextureManager::getInstance()->prepareTexture(texture, mask);
+        if (state == Readiness::Ready) break;
+        if (state == Readiness::Failed) co_return false;
+        co_await UiLoop::current().nextAnimationTick();
     }
-    StageUpload upload;
-    texture.applyPrimaryDecoded(decoded, optional);
-    co_return textureReady(texture, mask);
+    {
+        auto& decoder = UiLoop::current().spriteDecoder();
+        co_await decoder.acquire();
+        UiScopeExit release([&] { decoder.release(); });
+        co_await LoadQueue::checkpoint();
+        if (!loads.running() || textureReady(texture, mask)) co_return true;
+        if (auto source = texture.readPrimarySource(mask))
+        {
+            SpriteDecodeJob job(std::move(*source));
+            auto decoded = co_await job.take(LoadQueue::checkpoint());
+            if (!loads.running() || textureReady(texture, mask)) co_return true;
+            if (decoded.rgba)
+            {
+                StageUpload upload;
+                texture.applyPrimaryDecoded(decoded, optional);
+                co_return textureReady(texture, mask);
+            }
+        }
+    }
+    // Missing or corrupt primary. Release the slot before requesting frames.
+    co_return co_await loadAnimation(loads, texture, mask, optional);
 }
 
-UiTask<Readiness> prepare(const std::string& group, int id)
+UiTask<Readiness> prepare(LoadQueue& loads, const std::string& group, int id)
 {
+    co_await LoadQueue::checkpoint();
     auto* textures = TextureManager::getInstance();
     auto state = textures->prepareTexture(group, id);
-    while (state == Readiness::Loading)
+    while (loads.running() && state == Readiness::Loading)
     {
         co_await UiLoop::current().nextAnimationTick();
         state = textures->prepareTexture(group, id);
@@ -424,33 +365,29 @@ UiTask<Readiness> prepare(const std::string& group, int id)
 }
 }
 
-UiTask<void> LoadQueue::loadTextures(std::vector<TextureWarpper*> textures,
+UiTask<void> LoadQueue::loadTextures(Milestone step, std::vector<TextureWarpper*> textures,
     LoadPolicy policy, const std::set<int>& whiteMasks)
 {
     const auto total = textures.size();
     std::erase_if(textures, [&](const auto* texture) {
         return !texture || !texture->hasImage || textureReady(*texture, whiteMasks.contains(texture->num_));
     });
-    const auto cached = total - textures.size();
-    report(cached, total);
+    auto completed = total - textures.size();
+    report(step, completed, total);
     const bool optional = policy == LoadPolicy::Optional;
-    DecodeWindow jobs;
-    for (std::size_t index = 0; index < textures.size(); ++index)
-    {
-        const bool loaded = co_await loadNext(*this, jobs, std::span(textures).subspan(index), whiteMasks, optional);
+    co_await forEach(textures.size(), SpriteDecoder::Capacity, [&](std::size_t index) -> UiTask<void> {
+        auto& texture = *textures[index];
+        const bool loaded = co_await loadTexture(*this, texture, whiteMasks.contains(texture.num_), optional);
         if (!running()) co_return;
         if (!loaded && !optional)
         {
-            const auto& texture = *textures[index];
             fail(std::format("{}/{}", texture.group_info_->path, texture.num_));
             co_return;
         }
-        report(cached + index + 1, total);
+        report(step, ++completed, total);
         constexpr std::size_t FlushThreshold = 2 * 1024 * 1024;
         co_await flushTo(*this, FlushThreshold);
-        if (!running()) co_return;
-        co_await checkpoint();
-    }
+    });
 }
 
 LoadQueue::Milestone LoadQueue::flushAtlas()
@@ -472,7 +409,9 @@ UiTask<void> LoadQueue::checkpoint()
     const auto input = pendingUserInput();
     auto& loop = UiLoop::current();
     const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;
-    if (input == PendingInput::Action || std::chrono::steady_clock::now() - loop.frameStart() + StepReserve >= budget)
+    if (input == PendingInput::Action) co_await loop.nextAnimationTick();
+    // Other consumers woken on the same tick may have spent this frame's budget.
+    while (std::chrono::steady_clock::now() - loop.frameStart() + StepReserve >= budget)
         co_await loop.nextAnimationTick();
 }
 
@@ -490,8 +429,9 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
 {
     if (id < 0) return;
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id, policy](LoadQueue& loads) -> UiTask<void> {
-        const auto readiness = co_await prepare(group, id);
+    addIndependent(label, [group, id, policy](LoadQueue& loads, Milestone step) -> UiTask<void> {
+        const auto readiness = co_await prepare(loads, group, id);
+        if (!loads.running()) co_return;
         auto* texture = readiness == Readiness::Ready ? TextureManager::getInstance()->getTexture(group, id) : nullptr;
         if (!texture || !texture->hasImage)
         {
@@ -500,7 +440,7 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
             co_return;
         }
         std::vector<TextureWarpper*> selection{texture};
-        co_await loads.loadTextures(std::move(selection), policy, {});
+        co_await loads.loadTextures(step, std::move(selection), policy, {});
     }, cached && cached->tex[0] ? 1.0 : 0.0);
 }
 
@@ -556,9 +496,11 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
             }) && groupPassesSchemaValidation(group, *cached))
             return;
     }
-    add(label, [group, policy, whiteMasks = std::move(whiteMasks), spriteFilter = std::move(spriteFilter),
-        select = std::move(select)](LoadQueue& loads) mutable -> UiTask<void> {
-        if (co_await prepare(group, -1) == Readiness::Failed)
+    addIndependent(label, [group, policy, whiteMasks = std::move(whiteMasks), spriteFilter = std::move(spriteFilter),
+        select = std::move(select)](LoadQueue& loads, Milestone step) mutable -> UiTask<void> {
+        const auto readiness = co_await prepare(loads, group, -1);
+        if (!loads.running()) co_return;
+        if (readiness == Readiness::Failed)
         {
             if (policy != LoadPolicy::Optional) loads.fail(group);
             co_return;
@@ -578,7 +520,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                 co_return;
             }
         }
-        co_await loads.loadTextures(filterGroupTextures(metadata->group_, spriteFilter), policy, whiteMasks);
+        co_await loads.loadTextures(step, filterGroupTextures(metadata->group_, spriteFilter), policy, whiteMasks);
     });
 }
 

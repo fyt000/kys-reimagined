@@ -133,11 +133,11 @@ void SpriteDecoder::deliverCompletions()
     }
 }
 
-UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
+UiTask<DecodedSpriteSurface> SpriteDecodeJob::take(UiTask<void> beforeConsume)
 {
     auto job = std::move(state_);
-    if (!job->id) co_return decodeSpriteCandidates(job->source);
-    const int size = co_await job->size.take();
+    const int size = job->id ? co_await job->size.take() : -1;
+    co_await std::move(beforeConsume);
     if (size < 0) co_return decodeSpriteCandidates(job->source);
     co_return takeSurface(job->id, size);
 }
@@ -145,49 +145,28 @@ UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
 #else
 
 #include <boost/asio/post.hpp>
-#include <exception>
-#include <expected>
 
-namespace
-{
-using DecodeResult = std::expected<DecodedSpriteSurface, std::exception_ptr>;
-
-DecodeResult decodeOnWorker(const SpriteRawSource& source) noexcept
-{
-    // An exception escaping an Asio pool handler terminates the process.
-    // Corrupt candidates already return an empty surface through the value path.
-    try
-    {
-        return decodeSpriteCandidates(source);
-    }
-    catch (...)
-    {
-        return std::unexpected(std::current_exception());
-    }
-}
-}
-
-struct SpriteDecodeJob::State : UiResult<DecodeResult> {};
+struct SpriteDecodeJob::State : UiResult<DecodedSpriteSurface> {};
 
 SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shared<State>())
 {
     auto& loop = UiLoop::current();
     boost::asio::post(loop.workerExecutor(),
-        [target = std::weak_ptr(state_), ui = loop.executor(), source = std::move(source)] {
+        [target = std::weak_ptr(state_), ui = loop.executor(), source = std::move(source)]() noexcept {
             if (target.expired()) return;
             // The worker never owns the waiter or touches a cancellation slot.
-            boost::asio::post(ui, [target, result = decodeOnWorker(source)]() mutable {
+            boost::asio::post(ui, [target, result = decodeSpriteCandidates(source)]() mutable {
                 if (auto job = target.lock()) job->complete(std::move(result));
             });
         });
 }
 
-UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
+UiTask<DecodedSpriteSurface> SpriteDecodeJob::take(UiTask<void> beforeConsume)
 {
     auto job = std::move(state_);
-    auto result = co_await job->take();
-    if (!result) std::rethrow_exception(result.error());
-    co_return std::move(*result);
+    auto decoded = co_await job->take();
+    co_await std::move(beforeConsume);
+    co_return std::move(decoded);
 }
 
 #endif

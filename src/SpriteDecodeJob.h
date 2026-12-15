@@ -14,22 +14,22 @@
 class SpriteDecoder
 {
 public:
-    bool full() const { return outstanding_ == 24; }
-    UiTask<void> waitForSpace()
+    static constexpr std::size_t Capacity = 24;
+
+    UiTask<void> acquire()
     {
-        while (full()) co_await space_.wait();
+        if (outstanding_ < Capacity) ++outstanding_;
+        else co_await space_.wait();
     }
-    void reserve()
+
+    void release()
     {
-        assert(!full());
-        ++outstanding_;
+        assert(outstanding_);
+        // Transfer the slot directly to the oldest waiter, so a busy group
+        // cannot reclaim it before the other groups resume.
+        if (!space_.notifyOne()) --outstanding_;
     }
-    void release(std::size_t count)
-    {
-        assert(count <= outstanding_);
-        outstanding_ -= count;
-        if (count) space_.notify();
-    }
+
 #ifdef __EMSCRIPTEN__
     void deliverCompletions();
 #endif
@@ -51,7 +51,8 @@ public:
     SpriteDecodeJob(SpriteDecodeJob&&) noexcept = default;
     SpriteDecodeJob& operator=(SpriteDecodeJob&&) noexcept = default;
 
-    [[nodiscard]] UiTask<DecodedSpriteSurface> take();
+    // Defer copying worker pixels and uploading until the UI has frame budget.
+    [[nodiscard]] UiTask<DecodedSpriteSurface> take(UiTask<void> beforeConsume = boost::cobalt::noop{});
 
 private:
     struct State;
