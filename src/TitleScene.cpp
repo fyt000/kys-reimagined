@@ -587,6 +587,9 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
             if (*focusedAction != Action::Quit && *focusedAction != Action::Changelog)
             {
                 co_await ScenePreloader::waitForLoading(ui, uiLoads, "正在載入介面…");
+#ifdef __EMSCRIPTEN__
+                EM_ASM({ Module.kysSpriteDecoder?.enableParallelism(); });
+#endif
             }
             co_await act(ui, actions[choice]);
         }

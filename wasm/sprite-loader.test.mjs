@@ -163,6 +163,112 @@ test('fatal worker message and messageerror fail cleanly without hanging', () =>
     assert.equal(l2.resultSize(id2), -1);
 });
 
+test('expands under load and balances outstanding work within the core limit', () => {
+    for (const [cores, limit] of [[1, 1], [2, 1], [3, 2], [7, 2], [8, 4], [16, 4]]) {
+        const workers = [];
+        const {loader} = createLoaderFixture({cores, createWorker() {
+            const worker = makeFakeWorker();
+            workers.push(worker);
+            return worker;
+        }});
+        const submit = () => loader.submit(Uint8Array.of(1), 0, 1);
+        loader.enableParallelism();
+        for (let i = 0; i < 4; ++i) submit();
+        assert.equal(workers.length, 1);
+        for (let i = 4; i < 24; ++i) submit();
+        assert.equal(workers.length, limit);
+        for (const worker of workers) assert.equal(worker.posted.length, 24 / limit);
+        const last = workers.at(-1);
+        const id = last.posted[0].data.id;
+        last.reply({id, result: Uint8Array.of(7).buffer});
+        assert.equal(loader.nextReady(), id);
+        const newId = submit();
+        assert.equal(last.posted.at(-1).data.id, newId);
+    }
+});
+
+test('a crashed worker leaves healthy workers and already completed results intact', () => {
+    const workers = [makeFakeWorker(), makeFakeWorker()];
+    let index = 0;
+    const {loader} = createLoaderFixture({cores: 4, createWorker: () => workers[index++]});
+    loader.enableParallelism();
+    const submit = () => loader.submit(Uint8Array.of(1), 0, 1);
+    const ids = Array.from({length: 8}, submit);
+    workers[1].reply({id: ids[4], result: Uint8Array.of(5).buffer});
+    loader.cancel(ids[6]);
+    workers[1].fail();
+    assert.equal(loader.available(), true);
+    assert.equal(loader.nextReady(), ids[4]);
+    assert.equal(loader.resultSize(ids[4]), 1);
+    assert.equal(loader.nextReady(), ids[5]);
+    assert.equal(loader.resultSize(ids[5]), -1);
+    assert.equal(loader.nextReady(), ids[7]);
+    assert.equal(loader.nextReady(), 0);
+    const next = submit();
+    assert.equal(workers[0].posted.at(-1).data.id, next);
+    assert.equal(index, 2);
+});
+
+test('downloads the decoder once, including when a job is cancelled during startup', async () => {
+    let downloads = 0;
+    const urls = [];
+    const revoked = [];
+    const workers = [];
+    const {loader} = createLoaderFixture({cores: 8, globals: {
+        Worker: function(url) {
+            urls.push(url);
+            const member = makeFakeWorker();
+            workers.push(member);
+            return member;
+        },
+        Blob,
+        URL: {createObjectURL: () => 'blob:shared', revokeObjectURL: url => revoked.push(url)},
+        async fetch() {
+            ++downloads;
+            return {ok: true, arrayBuffer: async () => new ArrayBuffer(10)};
+        }
+    }});
+    const submit = () => loader.submit(Uint8Array.of(1), 0, 1);
+    assert.equal(downloads, 0);
+    const cancelled = submit();
+    loader.cancel(cancelled);
+    for (let i = 0; i < 24; ++i) submit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].posted.length, 24);
+    for (const {data} of workers[0].posted) workers[0].reply({id: data.id, result: null});
+    assert.deepEqual(revoked, []);
+    loader.enableParallelism();
+    for (let i = 0; i < 24; ++i) submit();
+    assert.equal(downloads, 1);
+    assert.deepEqual(urls, Array(4).fill('blob:shared'));
+    workers[3].reply({id: workers[3].posted[0].data.id, result: null});
+    workers[1].reply({id: workers[1].posted[0].data.id, result: null});
+    assert.deepEqual(revoked, []);
+    workers[2].reply({id: workers[2].posted[0].data.id, result: null});
+    assert.deepEqual(revoked, ['blob:shared']);
+    submit();
+    assert.equal(downloads, 1);
+});
+
+test('a blocked blob URL falls back to a single same-origin worker', async () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({cores: 8, globals: {
+        Worker: function(url) {
+            if (url !== 'sprite-worker.js') throw new Error('Blob workers blocked');
+            return worker;
+        },
+        Blob,
+        URL: {createObjectURL: () => 'blob:script', revokeObjectURL() {}},
+        fetch: async () => ({ok: true, arrayBuffer: async () => new ArrayBuffer(10)})
+    }});
+    loader.enableParallelism();
+    for (let i = 0; i < 10; ++i) loader.submit(Uint8Array.of(1), 0, 1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(worker.posted.length, 10);
+    assert.equal(loader.available(), true);
+});
+
 test('sprite-worker pre-js queues until ready, transfers result, and reports abort as fatal', async () => {
     const heap = new Uint8Array(256);
     const posted = [];
