@@ -211,8 +211,7 @@ private:
     TexturePtr shadow_buffer_tex_{ nullptr, SDL_DestroyTexture };
     int shadow_buf_w_ = 0;
     int shadow_buf_h_ = 0;
-    bool shadow_buffer_checked_ = false;
-    bool shadow_buffer_supported_ = false;
+    SDL_BlendMode shadow_accumulation_ = SDL_BLENDMODE_INVALID;
     bool shadow_buffer_active_ = false;
     TexturePtr ambient_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr sun_shaft_tex_{ nullptr, SDL_DestroyTexture };

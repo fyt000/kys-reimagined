@@ -2286,8 +2286,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         }
     }
 
-    // 7. Pixel-level non-stacking regression: two identical overlapping 50%-opacity casters produce
-    // the exact same resolved shadow color as a single 50%-opacity caster (no double-darkening).
+    // 7. Pixel-level regression: a weaker second caster cannot displace or darken the stronger shadow.
     {
         // Software renderer cleanly rejects custom blend modes (triggers graceful fallback without black screen).
         std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> swSurf{
@@ -2324,10 +2323,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                     whitePx.fill(255);
                     REQUIRE(SDL_UpdateTexture(casterTex.get(), nullptr, whitePx.data(), 4 * 4));
                     REQUIRE(SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskTintBlend()));
-                    REQUIRE(SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskLiftBlend()));
-                    REQUIRE(SDL_SetTextureBlendMode(casterTex.get(), BattleAtmosphere::shadowMaskAccumBlend()));
-
-                    auto renderWithOverlapCount = [&](int drawCount) -> SDL_Color {
+                    auto renderWithOverlapCount = [&](SDL_BlendMode mode, int drawCount) -> SDL_Color {
+                        REQUIRE(SDL_SetTextureBlendMode(casterTex.get(), mode));
                         REQUIRE(SDL_SetRenderTarget(ren, sceneTex.get()));
                         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
                         SDL_SetRenderDrawColor(ren, 200, 180, 140, 255);
@@ -2335,11 +2332,11 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
 
                         REQUIRE(SDL_SetRenderTarget(ren, shadowBuf.get()));
                         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-                        SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+                        SDL_SetRenderDrawColor(ren, 255, 255, 255, 0);
                         SDL_RenderClear(ren);
 
                         const SDL_FColor halfAlpha{ 0.0f, 0.0f, 0.0f, 0.5f };
-                        const std::array<SDL_Vertex, 4> quad{
+                        std::array<SDL_Vertex, 4> quad{
                             SDL_Vertex{ { 2.0f, 2.0f }, halfAlpha, { 0.0f, 0.0f } },
                             SDL_Vertex{ { 14.0f, 2.0f }, halfAlpha, { 1.0f, 0.0f } },
                             SDL_Vertex{ { 14.0f, 14.0f }, halfAlpha, { 1.0f, 1.0f } },
@@ -2350,14 +2347,12 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                         {
                             REQUIRE(SDL_RenderGeometry(
                                 ren, casterTex.get(), quad.data(), 4, idx.data(), 6));
+                            for (auto& vertex : quad) vertex.color.a = 0.25f;
                         }
 
                         // Resolve and multiply once onto sceneTex.
                         SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskTintBlend());
                         SDL_SetRenderDrawColor(ren, 120, 130, 160, 255);
-                        SDL_RenderFillRect(ren, nullptr);
-                        SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskLiftBlend());
-                        SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
                         SDL_RenderFillRect(ren, nullptr);
 
                         REQUIRE(SDL_SetRenderTarget(ren, sceneTex.get()));
@@ -2372,15 +2367,25 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                         return { r, g, b, a };
                     };
 
-                    const SDL_Color oneCaster = renderWithOverlapCount(1);
-                    const SDL_Color twoOverlapping = renderWithOverlapCount(2);
-                    // One 50%-opacity caster visibly darkens (200, 180, 140) -> ~(147, 136, 114).
-                    CHECK(oneCaster.r < 175);
-                    CHECK(oneCaster.r > 120);
-                    // Two identical overlapping 50%-opacity casters must NOT double-darken.
+                    const auto maximum = BattleAtmosphere::shadowMaskAccumBlend();
+                    const auto clear = renderWithOverlapCount(maximum, 0);
+                    CHECK(clear.r == 200);
+                    CHECK(clear.g == 180);
+                    CHECK(clear.b == 140);
+                    const auto oneCaster = renderWithOverlapCount(maximum, 1);
+                    const auto twoOverlapping = renderWithOverlapCount(maximum, 2);
+                    CHECK(std::abs(oneCaster.r - 147) <= 2);
+                    CHECK(std::abs(oneCaster.g - 136) <= 2);
+                    CHECK(std::abs(oneCaster.b - 114) <= 2);
                     CHECK(twoOverlapping.r == oneCaster.r);
                     CHECK(twoOverlapping.g == oneCaster.g);
                     CHECK(twoOverlapping.b == oneCaster.b);
+                    const auto over = BattleAtmosphere::shadowMaskSeparateBlend(false);
+                    const auto fallback = renderWithOverlapCount(over, 2);
+                    // Source-over fallback combines 50% and 25% into 62.5%, then multiplies once.
+                    CHECK(std::abs(fallback.r - 134) <= 2);
+                    CHECK(std::abs(fallback.g - 125) <= 2);
+                    CHECK(std::abs(fallback.b - 107) <= 2);
                 }
                 SDL_DestroyRenderer(ren);
                 SDL_DestroyWindow(win);
