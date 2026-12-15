@@ -86,7 +86,7 @@ $filesWithoutFont = @($manifestFiles | Where-Object { $_ -ne '/game/font/wasm/ch
 $sizesWithoutFont = @(1..$filesWithoutFont.Count | ForEach-Object { $fixtureBytes })
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($filesWithoutFont | ConvertTo-Json -Compress),`n  sizes: $($sizesWithoutFont | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
-$filesWithoutDb = @($manifestFiles | Where-Object { $_ -ne '/game/config/chess_roles.yaml' })
+$filesWithoutDb = @($manifestFiles | Where-Object { $_ -ne '/game/config/chess_roles.bin' })
 $sizesWithoutDb = @(1..$filesWithoutDb.Count | ForEach-Object { $fixtureBytes })
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($filesWithoutDb | ConvertTo-Json -Compress),`n  sizes: $($sizesWithoutDb | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
@@ -99,7 +99,7 @@ $dupZip = Join-Path $Stage 'duplicate-entry.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($dist, $dupZip)
 $dupArchive = [IO.Compression.ZipFile]::Open($dupZip, [IO.Compression.ZipArchiveMode]::Update)
 try {
-    $dupEntry = $dupArchive.CreateEntry('kys/game/config/chess_roles.yaml')
+    $dupEntry = $dupArchive.CreateEntry('kys/game/config/chess_roles.bin')
     $writer = [IO.StreamWriter]::new($dupEntry.Open())
     try { $writer.Write('fixture kyschess.html') } finally { $writer.Dispose() }
 } finally {
@@ -112,7 +112,7 @@ $caseZip = Join-Path $Stage 'case-duplicate-entry.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($dist, $caseZip)
 $caseArchive = [IO.Compression.ZipFile]::Open($caseZip, [IO.Compression.ZipArchiveMode]::Update)
 try {
-    $caseEntry = $caseArchive.CreateEntry('KYS/game/config/chess_roles.yaml')
+    $caseEntry = $caseArchive.CreateEntry('KYS/game/config/chess_roles.bin')
     $writer = [IO.StreamWriter]::new($caseEntry.Open())
     try { $writer.Write('fixture kyschess.html') } finally { $writer.Dispose() }
 } finally {
@@ -122,10 +122,10 @@ $casePassed = $true
 try { Assert-WasmDeploymentArchive -PackagePath $caseZip } catch { $casePassed = $false }
 if ($casePassed) { throw 'Case-colliding ZIP entry should have failed validation' }
 foreach ($spec in @(
-    @{ Entry = 'kys/game/config/chess_roles.yaml/'; Expected = 'file/directory path collision'; Prepend = $false },
-    @{ Entry = 'kys/game/config/chess_roles.yaml/'; Expected = 'file/directory path collision'; Prepend = $true },
-    @{ Entry = 'kys/game/config/chess_roles.yaml/nested.txt'; Expected = 'file/directory path collision'; Prepend = $false },
-    @{ Entry = 'kys/game/config/chess_roles.yaml/nested.txt'; Expected = 'file/directory path collision'; Prepend = $true },
+    @{ Entry = 'kys/game/config/chess_roles.bin/'; Expected = 'file/directory path collision'; Prepend = $false },
+    @{ Entry = 'kys/game/config/chess_roles.bin/'; Expected = 'file/directory path collision'; Prepend = $true },
+    @{ Entry = 'kys/game/config/chess_roles.bin/nested.txt'; Expected = 'file/directory path collision'; Prepend = $false },
+    @{ Entry = 'kys/game/config/chess_roles.bin/nested.txt'; Expected = 'file/directory path collision'; Prepend = $true },
     @{ Entry = ' index.html'; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = 'kys/game/resource//'; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = "kys/game/resource/COM$([char]0x00B9).txt"; Expected = 'noncanonical archive entry'; Prepend = $false },

@@ -265,19 +265,19 @@ public:
     ~DecodeWindow() { clear(); }
     bool empty() const { return jobs_.empty(); }
     std::size_t size() const { return jobs_.size(); }
-    bool full() const { return outstanding_ == Limit; }
+    bool full() const { return decoder_.full(); }
 
     UiTask<void> waitForSpace()
     {
         // Drain our own results before waiting for another batch to release a slot.
-        while (empty() && full()) co_await space_.wait();
+        if (empty() && full()) co_await decoder_.waitForSpace();
     }
 
     void submit(SpriteRawSource source)
     {
         assert(!full());
         jobs_.emplace_back(std::move(source));
-        ++outstanding_;
+        decoder_.reserve();
     }
 
     // Each job matches the corresponding texture in the remaining span.
@@ -312,22 +312,18 @@ public:
     {
         auto decoded = co_await jobs_.front().take();
         jobs_.pop_front();
-        --outstanding_;
-        space_.notify();
+        decoder_.release(1);
         co_return std::move(decoded);
     }
 
     void clear()
     {
-        outstanding_ -= size();
+        decoder_.release(size());
         jobs_.clear();
-        space_.notify();
     }
 
 private:
-    static constexpr std::size_t Limit = 24;
-    static inline std::size_t outstanding_{};
-    static inline UiSignal space_;
+    SpriteDecoder& decoder_ = UiLoop::current().spriteDecoder();
     std::deque<SpriteDecodeJob> jobs_;
 };
 
@@ -444,6 +440,7 @@ UiTask<void> LoadQueue::loadTextures(std::vector<TextureWarpper*> textures,
 
 LoadQueue::Milestone LoadQueue::flushAtlas()
 {
+    if (complete() && !Engine::getInstance()->spriteAtlas().hasPendingUploads()) return end();
     add("上傳圖集", [](LoadQueue& loads) { return flushTo(loads, 0); });
     return end();
 }
@@ -533,6 +530,17 @@ std::vector<TextureWarpper*> filterGroupTextures(
 void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy,
     std::set<int> whiteMasks, std::optional<std::set<int>> spriteFilter, std::function<std::set<int>(TextureGroup*)> select)
 {
+    // The final scene may add overlays to the speculative set. Validate its
+    // actual IDs before yielding a frame for work already done during selection.
+    if (policy == LoadPolicy::Required && spriteFilter && !select)
+    {
+        const auto* cached = TextureManager::getInstance()->findTextureGroup(group);
+        if (cached && !findMissingFilteredSprite(cached->group_, spriteFilter)
+            && std::ranges::all_of(*spriteFilter, [&](int id) {
+                return textureReady(*cached->group_[id], whiteMasks.contains(id));
+            }) && groupPassesSchemaValidation(group, *cached))
+            return;
+    }
     add(label, [group, policy, whiteMasks = std::move(whiteMasks), spriteFilter = std::move(spriteFilter),
         select = std::move(select)](LoadQueue& loads) mutable -> UiTask<void> {
         if (co_await prepare(group, -1) == Readiness::Failed)

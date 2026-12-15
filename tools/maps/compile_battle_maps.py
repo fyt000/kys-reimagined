@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 import struct
 import sys
-import tempfile
 import zlib
 
 if __package__ in (None, ""):
@@ -121,26 +119,13 @@ def is_output_fresh(config_dir: Path, output_path: Path) -> bool:
     return all(output_mtime >= path.stat().st_mtime_ns for path in inputs)
 
 
-def _write_atomic(output_path: Path, data: bytes) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".chess_maps.", suffix=".tmp", dir=output_path.parent)
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-        os.replace(tmp_path, output_path)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def compile_battle_maps(config_dir: Path, output_path: Path, *, only_if_stale: bool = False) -> bool:
     """Compile battle map YAML from config_dir into output_path. Returns True if written."""
     if only_if_stale and is_output_fresh(config_dir, output_path):
         return False
     battles, fields = load_battle_maps(config_dir)
     blob = serialize_battle_maps(battles, fields)
-    _write_atomic(output_path, blob)
+    chess_yaml_data.write_atomic(output_path, blob)
     return True
 
 

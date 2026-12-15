@@ -153,6 +153,65 @@ SDL_Surface* tryDecodeWebpDirect(std::span<const char> bytes)
     return surface;
 }
 
+// KYS1 is the final RIFF chunk emitted by tools/art/bake_fighters.py.
+// Preserve the original WebP stream. libwebp writes the visible rectangle
+// directly into the final SDL surface, including the filtering gutter.
+struct FighterGeometry
+{
+    char tag[4];
+    Uint32 size;
+    Uint16 x, y, width, height;
+    Uint16 alphaX, alphaY, alphaWidth, alphaHeight;
+    Uint16 solidX, solidY, solidWidth, solidHeight;
+    Uint16 footLeft, footRight;
+    float refX, refY, slope;
+};
+static_assert(sizeof(FighterGeometry) == 48 && SDL_BYTEORDER == SDL_LIL_ENDIAN);
+
+DecodedSpriteSurface decodeBakedFighter(std::span<const char> bytes, bool shadow)
+{
+    if (bytes.size() < sizeof(FighterGeometry) + 12) return {};
+    FighterGeometry frame;
+    std::memcpy(&frame, bytes.data() + bytes.size() - sizeof(frame), sizeof(frame));
+    if (std::memcmp(frame.tag, "KYS1", 4) || frame.size != sizeof(frame) - 8) return {};
+    WebPDecoderConfig config{};
+    if (!WebPInitDecoderConfig(&config)) return {};
+    const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
+    if (WebPGetFeatures(raw, bytes.size(), &config.input) != VP8_STATUS_OK
+        || (frame.x | frame.y) % 2 || !frame.width || !frame.height
+        || frame.x + frame.width > config.input.width || frame.y + frame.height > config.input.height
+        || frame.alphaX + frame.alphaWidth > frame.width || frame.alphaY + frame.alphaHeight > frame.height
+        || frame.solidX + frame.solidWidth > frame.width || frame.solidY + frame.solidHeight > frame.height
+        || frame.footLeft > frame.footRight || frame.footRight > frame.width
+        || !std::isfinite(frame.refX) || !std::isfinite(frame.refY) || !std::isfinite(frame.slope))
+        return {};
+
+    DecodedSpriteSurface decoded;
+    decoded.rgba.reset(SDL_CreateSurface(frame.width, frame.height, SDL_PIXELFORMAT_RGBA32));
+    if (!decoded.rgba) return {};
+    auto& surface = *decoded.rgba;
+    config.options.use_cropping = 1;
+    config.options.crop_left = frame.x;
+    config.options.crop_top = frame.y;
+    config.options.crop_width = frame.width;
+    config.options.crop_height = frame.height;
+    config.output.colorspace = MODE_RGBA;
+    config.output.is_external_memory = 1;
+    config.output.u.RGBA = {static_cast<uint8_t*>(surface.pixels), surface.pitch,
+        static_cast<std::size_t>(surface.pitch) * surface.h};
+    const auto status = WebPDecode(raw, bytes.size(), &config);
+    WebPFreeDecBuffer(&config.output);
+    if (status != VP8_STATUS_OK) return {};
+
+    decoded.cropOrigin = {frame.x / 2, frame.y / 2};
+    decoded.alphaBounds = {frame.alphaX, frame.alphaY, frame.alphaWidth, frame.alphaHeight};
+    analyzeRgbaAlpha(surface, nullptr, &decoded.whiteAlpha);
+    if (shadow && frame.solidWidth)
+        decoded.shadowFootprint = {{frame.solidX, frame.solidY, frame.solidWidth, frame.solidHeight},
+            frame.refX, frame.refY, frame.slope, true, frame.footLeft, frame.footRight};
+    return decoded;
+}
+
 // A held pose may occupy only a small part of a large spell canvas. Trim transparent
 // margins on whole game units and keep a filtering gutter wherever space permits.
 void trimFightPadding(DecodedSpriteSurface& decoded, int density)
@@ -404,6 +463,11 @@ DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
     const bool analyzeShadow = source.computeShadowFootprint && !trimFight;
     for (const auto& candidate : source.candidates)
     {
+        if (source.fightSprite && source.pixelsPerUnit == 2 && !candidate.bytes.empty())
+        {
+            auto baked = decodeBakedFighter(candidate.bytes, source.computeShadowFootprint);
+            if (baked.rgba) return baked;
+        }
         DecodedSpriteSurface decoded = !candidate.bytes.empty()
             ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, white,
                 source.fightSprite, analyzeShadow)

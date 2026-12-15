@@ -59,21 +59,6 @@ std::shared_ptr<const BalanceConfig> loadApplicationBalance(Difficulty difficult
     }
     return std::make_shared<const BalanceConfig>(std::move(*balance));
 }
-
-std::shared_ptr<const ChessGameContent> loadApplicationContent(
-    Difficulty difficulty,
-    std::shared_ptr<const BalanceConfig> preloadedBalance)
-{
-    auto options = applicationLoadOptions(difficulty);
-    options.preloadedBalance = std::move(preloadedBalance);
-    auto content = ChessContentLoader::load(options);
-    if (!content)
-    {
-        throw std::runtime_error("無法載入自走棋規則內容");
-    }
-    return std::make_shared<const ChessGameContent>(std::move(*content));
-}
-
 }
 
 ChessApplicationSessionHost::ChessApplicationSessionHost() = default;
@@ -144,6 +129,20 @@ void ChessApplicationSessionHost::commitRestore(
     }
 }
 
+ChessContentPreparation ChessApplicationSessionHost::prepareContent(Difficulty difficulty) const
+{
+    auto options = applicationLoadOptions(difficulty);
+    options.preloadedBalance = balanceByDifficulty_[difficultyIndex(difficulty)];
+    return ChessContentPreparation(std::move(options));
+}
+
+void ChessApplicationSessionHost::cacheContent(ChessGameContent content)
+{
+    const auto index = difficultyIndex(content.difficulty());
+    contentByDifficulty_[index] = std::make_shared<const ChessGameContent>(std::move(content));
+    balanceByDifficulty_[index].reset();
+}
+
 bool ChessApplicationSessionHost::hasContentFor(Difficulty difficulty) const
 {
     return contentByDifficulty_[difficultyIndex(difficulty)] != nullptr;
@@ -171,8 +170,11 @@ std::shared_ptr<const ChessGameContent> ChessApplicationSessionHost::contentFor(
     auto& content = contentByDifficulty_[index];
     if (!content)
     {
-        content = loadApplicationContent(difficulty, balanceByDifficulty_[index]);
-        balanceByDifficulty_[index].reset();
+        auto options = applicationLoadOptions(difficulty);
+        options.preloadedBalance = balanceByDifficulty_[index];
+        auto loaded = ChessContentLoader::load(options);
+        if (!loaded) throw std::runtime_error("無法載入自走棋規則內容");
+        cacheContent(std::move(*loaded));
     }
     return content;
 }

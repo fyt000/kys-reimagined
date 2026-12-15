@@ -1,5 +1,6 @@
 #include "UiLoop.h"
 #include "UiInput.h"
+#include "SpriteDecodeJob.h"
 
 #include <algorithm>
 #include <boost/asio/executor_work_guard.hpp>
@@ -25,6 +26,12 @@ boost::asio::any_io_executor UiLoop::workerExecutor()
 #endif
 
 UiLoop::~UiLoop() = default;
+
+SpriteDecoder& UiLoop::spriteDecoder()
+{
+    if (!decoder_) decoder_ = std::make_unique<SpriteDecoder>();
+    return *decoder_;
+}
 
 UiLoop* UiLoop::active_{ };
 
@@ -53,6 +60,9 @@ void UiLoop::start(UiTask<void> task)
 bool UiLoop::iterate()
 {
     assert(active_ == this && running_);
+#ifdef __EMSCRIPTEN__
+    if (decoder_) decoder_->deliverCompletions();
+#endif
     context_.poll();
     if (!running_->ready())
     {

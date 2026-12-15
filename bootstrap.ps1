@@ -194,6 +194,9 @@ function Get-TrackedAssets {
         # The renderer reads one walk archive and takes its density from the archive marker.
         if ($rel -eq 'resource/chess-walk@1x.zip') { continue }
         $source = $file
+        if ($rel -like 'resource/fight/fight*.zip') {
+            $source = Get-Item -LiteralPath (Join-Path $fighterStage $file.Name)
+        }
         if ($rel -eq 'resource/chess-walk.zip' -and $WalkDensity -eq 1) {
             $source = Get-Item -LiteralPath (Join-Path $file.DirectoryName 'chess-walk@1x.zip')
         }
@@ -202,6 +205,15 @@ function Get-TrackedAssets {
 }
 
 $assetsRoot = Join-Path $RepoRoot 'assets'
+$fighterSource = Join-Path $assetsRoot 'resource/fight'
+$fighterStage = Join-Path $RepoRoot 'build/baked-fighters'
+if ($Profile -ne 'headless' -and (Test-Path -LiteralPath $fighterSource -PathType Container)) {
+    . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
+    Invoke-ProjectPython -ProjectDir $RepoRoot -ArgumentList @(
+        (Join-Path $RepoRoot 'tools/art/bake_fighters.py'),
+        $fighterSource, (Join-Path $CacheDir 'baked-fighters'), $fighterStage
+    )
+}
 $trackedAssets = @(
     Get-TrackedAssets 'cc'
     if ($Profile -ne 'headless') { Get-TrackedAssets 'resource' }
@@ -212,7 +224,9 @@ $trackedAssets = @(
 $assetPaths = ($trackedAssets | ForEach-Object Path | Sort-Object) -join "`n"
 $inventory = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
     [Text.Encoding]::UTF8.GetBytes("$(Get-FileSha256Lower $ManifestPath)`n$assetPaths")))
-if ($RefreshDesktop -and $previous.PSObject.Properties['assetInventory'] -and $previous.assetInventory -eq $inventory) {
+# A stage from before KROL needs one full sync to retire the YAML and update its stamp.
+if ($RefreshDesktop -and $previous.PSObject.Properties['assetInventory'] -and $previous.assetInventory -eq $inventory -and
+    $previous.files -notcontains 'config/chess_roles.yaml') {
     foreach ($asset in $trackedAssets) {
         foreach ($root in $ContentDir, $gameDevDir) {
             $copy = [IO.FileInfo]::new([IO.Path]::Combine($root, $asset.Path))
@@ -275,11 +289,15 @@ foreach ($asset in $trackedAssets) {
     [IO.File]::Copy($asset.Source.FullName, (Get-StagingPath $asset.Path), $true)
 }
 
-# 3. Sync canonical YAML configuration, compiled battle maps, and changelog
+# 3. Sync canonical configuration, compiled catalogs, and changelog
 $sourceConfigDir = Join-Path $RepoRoot 'config'
-$battleMapYamls = @('chess_battlefields.yaml', 'chess_battle_maps.yaml')
+$compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
+if (Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_roles.yaml') -PathType Leaf) {
+    . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
+    Invoke-CompileRoles -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir -OutputPath (Get-StagingPath 'config/chess_roles.bin')
+}
 foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter 'chess_*.yaml' -File) {
-    if ($yaml.Name -in $battleMapYamls) { continue }
+    if ($yaml.Name -in $compiledSources) { continue }
     [IO.File]::Copy($yaml.FullName, (Get-StagingPath "config/$($yaml.Name)"), $true)
 }
 if ((Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battlefields.yaml') -PathType Leaf) -and
@@ -302,7 +320,7 @@ if ($previous) {
             $prefix = (Get-Item -LiteralPath $ContentDir).FullName.TrimEnd('\', '/')
             foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
                 $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
-                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|chess_maps\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
+                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|chess_(maps|roles)\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
                     # Retire local copies only when they still match the previous stage byte for byte.
                     if ($shouldSyncGameDev -and $Profile -eq 'full') {
                         $local = Join-Path $RepoRoot "work/game-dev/$rel"

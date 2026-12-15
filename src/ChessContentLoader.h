@@ -2,9 +2,11 @@
 #define KYS_SRC_CHESS_CONTENT_LOADER_H
 
 #include "ChessDiagnostics.h"
+#include "ChineseConverter.h"
 #include "ChessGameContent.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +28,26 @@ struct ChessContentRoots
 {
     std::filesystem::path dataRoot;
     std::filesystem::path configRoot;
+};
+
+// Each step runs synchronously. A UI caller can yield between steps, while
+// headless callers drain the same sequence without an event loop.
+class ChessContentPreparation
+{
+public:
+    explicit ChessContentPreparation(ChessContentLoadOptions options);
+    ChessContentPreparation(const ChessContentPreparation&) = delete;
+    ChessContentPreparation& operator=(const ChessContentPreparation&) = delete;
+
+    using Step = std::function<bool()>;
+    const std::vector<Step>& steps() const & { return steps_; }
+    std::optional<ChessGameContent> finish();
+
+private:
+    ChessContentLoadOptions options_;
+    ChessGameContentData data_;
+    ChineseConverter converter_;
+    std::vector<Step> steps_;
 };
 
 class ChessContentLoader

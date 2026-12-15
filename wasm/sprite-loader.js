@@ -122,11 +122,10 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
         return result === undefined ? -1 : result?.byteLength ?? 0;
     }
 
-    function take(id, heap, ptr) {
-        const {result} = jobs.get(id);
-        cancel(id);
-        heap.set(new Uint8Array(result), ptr);
-        return result.byteLength;
+    // The consumer reads the header first, then copies directly into the final
+    // SDL pixel rows and optional mask. The C++ job releases the buffer on exit.
+    function copy(id, heap, ptr, offset, size) {
+        heap.set(new Uint8Array(jobs.get(id).result, offset, size), ptr);
     }
 
     function cancel(id) {
@@ -138,5 +137,5 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
         parallel = true;
     }
 
-    return {available: () => limit > 0, enableParallelism, submit, nextReady, resultSize, take, cancel};
+    return {available: () => limit > 0, enableParallelism, submit, nextReady, resultSize, copy, cancel};
 }

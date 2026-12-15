@@ -8,6 +8,7 @@
 #include <boost/cobalt/promise.hpp>
 #include <boost/system/system_error.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <memory>
 
 TEST_CASE("Navigation uses the same intent for keyboard and controller and skips disabled targets",
     "[ui][interactions]")
@@ -155,4 +156,20 @@ TEST_CASE("Posted input detaches before delivery and cancellation preserves comp
     {
         CHECK_THROWS_AS(running.get(), boost::system::system_error);
     }
+}
+
+TEST_CASE("UI results retain early completions and deliver late move-only values", "[ui][coroutine]")
+{
+    boost::asio::io_context context;
+    UiResult<std::unique_ptr<int>> result;
+    SECTION("early") { result.complete(std::make_unique<int>(42)); }
+    SECTION("late") { boost::asio::post(context, [&] { result.complete(std::make_unique<int>(42)); }); }
+    auto consume = [&](boost::asio::executor_arg_t, boost::asio::any_io_executor) -> boost::cobalt::promise<int> {
+        auto value = co_await result.take();
+        co_return *value;
+    };
+    auto running = consume(boost::asio::executor_arg, context.get_executor());
+    context.run();
+    REQUIRE(running.ready());
+    CHECK(running.get() == 42);
 }

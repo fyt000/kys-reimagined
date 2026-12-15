@@ -66,6 +66,19 @@ function Invoke-CompileBattleMaps
     Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList $arguments
 }
 
+function Invoke-CompileRoles
+{
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectDir,
+        [string]$ConfigDir = (Join-Path $ProjectDir 'config'),
+        [string]$OutputPath = (Join-Path $ConfigDir 'chess_roles.bin')
+    )
+    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
+        (Join-Path $ProjectDir 'tools/content/compile_roles.py'),
+        '--config-dir', $ConfigDir, '--output', $OutputPath, '--if-stale'
+    )
+}
+
 function Sync-GameConfig
 {
     param(
@@ -79,19 +92,20 @@ function Sync-GameConfig
     $source = Join-Path $ProjectDir 'config'
     $destination = Join-Path $GameDir 'config'
     Invoke-CompileBattleMaps -ProjectDir $ProjectDir -IfStale
+    Invoke-CompileRoles -ProjectDir $ProjectDir
     [void][IO.Directory]::CreateDirectory($destination)
 
-    $mapSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml')
+    $compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
     foreach ($item in Get-ChildItem -LiteralPath $source)
     {
-        if ($Development -and $item.Name -notlike 'chess_*.yaml' -and $item.Name -ne 'chess_maps.bin') { continue }
-        if ($item.Name -in $mapSources) { continue }
+        if ($Development -and $item.Name -notlike 'chess_*.yaml' -and $item.Name -notin @('chess_maps.bin', 'chess_roles.bin')) { continue }
+        if ($item.Name -in $compiledSources) { continue }
         Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
     }
     # Bootstrap owns retirement of old development copies, preserving local edits.
     if (!$Development)
     {
-        foreach ($name in $mapSources)
+        foreach ($name in $compiledSources)
         {
             $retired = Join-Path $destination $name
             if (Test-Path -LiteralPath $retired -PathType Leaf) { Remove-Item -LiteralPath $retired }

@@ -17,7 +17,8 @@
   <ItemGroup>
     <CliMcpContent Include="$(KysContentRoot)\cc\STPhrases.txt"><TargetPath>game\cc\STPhrases.txt</TargetPath></CliMcpContent>
     <CliMcpContent Include="$(KysContentRoot)\cc\STCharacters.txt"><TargetPath>game\cc\STCharacters.txt</TargetPath></CliMcpContent>
-    <CliMcpContent Include="$(SolutionDir)config\chess_*.yaml" Exclude="$(SolutionDir)config\chess_battlefields.yaml;$(SolutionDir)config\chess_battle_maps.yaml"><TargetPath>game\config\%(Filename)%(Extension)</TargetPath></CliMcpContent>
+    <CliMcpContent Include="$(SolutionDir)config\chess_*.yaml" Exclude="$(SolutionDir)config\chess_battlefields.yaml;$(SolutionDir)config\chess_battle_maps.yaml;$(SolutionDir)config\chess_roles.yaml"><TargetPath>game\config\%(Filename)%(Extension)</TargetPath></CliMcpContent>
+    <CliMcpContent Include="$(SolutionDir)config\chess_roles.bin"><TargetPath>game\config\chess_roles.bin</TargetPath></CliMcpContent>
     <CliMcpContent Include="$(SolutionDir)config\chess_maps.bin"><TargetPath>game\config\chess_maps.bin</TargetPath></CliMcpContent>
   </ItemGroup>
   <ItemGroup><ClCompile Include="..\cli\ChessCliMain.cpp" /></ItemGroup>

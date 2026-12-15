@@ -41,6 +41,11 @@
     <ClInclude Include="ChessGameplayEffectsTactical.h" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="kys_battle_core.vcxproj"><Project>{A5BBAA12-11B7-4FE9-B2B7-55DC2A08E401}</Project></ProjectReference></ItemGroup>
+  <Target Name="CompileChessRoles" BeforeTargets="PrepareForBuild"
+          Inputs="$(SolutionDir)config\chess_roles.yaml;$(SolutionDir)tools\content\compile_roles.py"
+          Outputs="$(SolutionDir)config\chess_roles.bin">
+    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(SolutionDir)tools\Build-BattleMaps.ps1&quot; -RolesOnly" />
+  </Target>
   <Target Name="CompileChessBattleMaps" BeforeTargets="PrepareForBuild"
           Inputs="$(SolutionDir)config\chess_battlefields.yaml;$(SolutionDir)config\chess_battle_maps.yaml;$(SolutionDir)tools\content\chess_yaml_data.py;$(SolutionDir)tools\maps\battle_maps.py;$(SolutionDir)tools\maps\compile_battle_maps.py"
           Outputs="$(SolutionDir)config\chess_maps.bin">

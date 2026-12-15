@@ -79,7 +79,9 @@ test('lazily launches one worker, transfers copied buffers, and returns decoded 
     assert.equal(loader.resultSize(id1), 5);
 
     const dst = new Uint8Array(16);
-    assert.equal(loader.take(id1, dst, 4), 5);
+    loader.copy(id1, dst, 4, 0, 2);
+    loader.copy(id1, dst, 6, 2, 3);
+    loader.cancel(id1);
     assert.deepEqual(Array.from(dst.subarray(4, 9)), [1, 2, 3, 4, 5]);
     assert.equal(loader.nextReady(), 0);
 
@@ -283,12 +285,12 @@ test('sprite-worker pre-js queues until ready, transfers result, and reports abo
         postMessage(data, transfer) { posted.push({data, transfer}); },
         _malloc(size) { return size > 100 ? 0 : 16; },
         _free(ptr) { freed.push(ptr); },
-        _decode_sprite(ptr, size) {
+        _decode_sprite(id, ptr, size) {
             if (heap[ptr] === 0xff) return 0;
-            heap.set([42, 43, 44], 128);
-            return 3;
-        },
-        _decode_sprite_result() { return 128; }
+            heap.set([42, 43, 99, 44, 99, 45, 46], 128);
+            Module.kysSendSprite(id, 128, 1, 129, 2, 1, 2, 133, 2);
+            return 1;
+        }
     };
     vm.runInNewContext(workerCode, ctx);
 
@@ -302,7 +304,7 @@ test('sprite-worker pre-js queues until ready, transfers result, and reports abo
 
     assert.equal(posted.length, 3);
     assert.equal(posted[0].data.id, 1);
-    assert.deepEqual(Array.from(new Uint8Array(posted[0].data.result)), [42, 43, 44]);
+    assert.deepEqual(Array.from(new Uint8Array(posted[0].data.result)), [42, 43, 44, 45, 46]);
     assert.equal(posted[0].transfer.length, 1);
     assert.equal(posted[0].transfer[0], posted[0].data.result);
     assert.deepEqual({...posted[1].data}, {id: 2, result: null});

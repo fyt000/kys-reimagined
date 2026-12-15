@@ -11,6 +11,8 @@
 #include <memory>
 #include <optional>
 
+class SpriteDecoder;
+
 // All UI flows share the main thread; only the application entry point may drive the event loop.
 class UiLoop
 {
@@ -24,6 +26,7 @@ public:
     UiLoop& operator=(const UiLoop&) = delete;
 
     static UiLoop& current();
+    SpriteDecoder& spriteDecoder();
     [[nodiscard]] UiTask<void> nextAnimationTick();
     [[nodiscard]] UiTask<void> nextDisplayFrame();
     [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
@@ -43,6 +46,7 @@ public:
 
 private:
     static UiLoop* active_;
+    std::unique_ptr<SpriteDecoder> decoder_;
     boost::asio::io_context context_{ 1 };
 #ifndef __EMSCRIPTEN__
     // Join background work before destroying the context that receives its results.

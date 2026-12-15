@@ -962,3 +962,43 @@ TEST_CASE("Fight decode preserves authored alpha in the texture, bounds and whit
             CHECK(a == hd.whiteAlpha[y * hd.rgba->w + x]);
         }
 }
+
+TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[render][texture]")
+{
+    // Q80 16x16 with a 4x4 opaque square centered at (8,8), baked by bake_fighters.py.
+    constexpr Uint8 image[] = {
+        82,73,70,70,134,0,0,0,87,69,66,80,86,80,56,88,10,0,0,0,16,0,0,0,15,0,0,15,0,0,
+        65,76,80,72,23,0,0,0,1,15,48,255,17,17,130,64,210,70,88,255,78,15,247,16,17,253,
+        15,0,88,15,0,0,86,80,56,32,24,0,0,0,48,1,0,157,1,42,16,0,16,0,1,64,38,37,164,0,
+        3,112,0,254,249,1,32,0,
+        'K','Y','S','1',40,0,0,0,4,0,4,0,8,0,8,0,2,0,2,0,4,0,4,0,2,0,2,0,4,0,4,0,
+        2,0,6,0,0,0,96,64,0,0,192,64,0,0,0,0
+    };
+    SpriteRawSource source;
+    source.fightSprite = source.computeShadowFootprint = true;
+    source.pixelsPerUnit = 2;
+    source.candidates.push_back({std::string(reinterpret_cast<const char*>(image), sizeof(image)), {}});
+    const auto decoded = decodeSpriteCandidates(source);
+    REQUIRE(decoded.rgba);
+    CHECK(decoded.rgba->w == 8);
+    CHECK(decoded.rgba->h == 8);
+    CHECK(decoded.cropOrigin.x == 2);
+    CHECK(decoded.cropOrigin.y == 2);
+    CHECK(decoded.alphaBounds.x == 2);
+    CHECK(decoded.alphaBounds.w == 4);
+    CHECK(decoded.shadowFootprint.valid);
+    CHECK(decoded.shadowFootprint.refX == 3.5f);
+    CHECK(decoded.shadowFootprint.refY == 6.0f);
+    CHECK(decoded.shadowFootprint.footLeft == 2);
+    CHECK(decoded.shadowFootprint.footRight == 6);
+    REQUIRE(decoded.whiteAlpha.size() == 64);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            CHECK(decoded.whiteAlpha[y * 8 + x] == ((x >= 2 && x < 6 && y >= 2 && y < 6) ? 255 : 0));
+
+    // An authored reference point distinguishes the baked path from the fallback.
+    source.candidates[0].bytes[sizeof(image) - 10] = 64; // 3.0f
+    CHECK(decodeSpriteCandidates(source).shadowFootprint.refX == 3.0f);
+    source.candidates[0].bytes[sizeof(image) - 40] = 63; // Outside the source image.
+    CHECK(decodeSpriteCandidates(source).shadowFootprint.refX == 3.5f);
+}

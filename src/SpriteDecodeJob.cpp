@@ -2,7 +2,6 @@
 
 #include "UiInput.h"
 #include "UiLoop.h"
-#include <optional>
 #include <utility>
 
 #ifdef __EMSCRIPTEN__
@@ -11,7 +10,6 @@
 #include "FileUtil.h"
 #include <emscripten.h>
 #include <cstring>
-#include <unordered_map>
 
 namespace
 {
@@ -31,8 +29,8 @@ EM_JS(int, sprite_worker_result_size, (int id), {
     return Module.kysSpriteDecoder.resultSize(id);
 });
 
-EM_JS(int, sprite_worker_take, (int id, std::uint8_t* ptr), {
-    return Module.kysSpriteDecoder ? Module.kysSpriteDecoder.take(id, HEAPU8, ptr >>> 0) : 0;
+EM_JS(void, sprite_worker_copy, (int id, std::uint8_t* ptr, int offset, int size), {
+    Module.kysSpriteDecoder.copy(id, HEAPU8, ptr >>> 0, offset, size);
 });
 
 EM_JS(void, sprite_worker_cancel, (int id), {
@@ -64,51 +62,35 @@ std::vector<std::uint8_t> packRequest(SpriteRawSource& source)
     return packed;
 }
 
-DecodedSpriteSurface unpackDecodedSurface(const std::vector<std::uint8_t>& packed)
+DecodedSpriteSurface takeSurface(int id, int size)
 {
-    if (packed.size() < sizeof(SpriteWorker::Result)) return {};
+    if (size < static_cast<int>(sizeof(SpriteWorker::Result))) return {};
     SpriteWorker::Result res{};
-    std::memcpy(&res, packed.data(), sizeof(res));
+    sprite_worker_copy(id, reinterpret_cast<std::uint8_t*>(&res), 0, sizeof(res));
     if (res.width <= 0 || res.height <= 0) return {};
-
-    const auto rowBytes = static_cast<std::uint64_t>(res.width) * 4;
-    const auto rgbaBytes = rowBytes * static_cast<std::uint64_t>(res.height);
-    const auto whiteBytes = static_cast<std::uint64_t>(res.whiteAlphaBytes);
-    if ((whiteBytes != 0 && whiteBytes != rgbaBytes / 4)
-        || sizeof(res) + rgbaBytes + whiteBytes != static_cast<std::uint64_t>(packed.size()))
-    {
-        return {};
-    }
-
-    auto* surface = SDL_CreateSurface(res.width, res.height, SDL_PIXELFORMAT_RGBA32);
-    if (!surface) return {};
-
-    const auto* src = packed.data() + sizeof(res);
-    auto* dst = static_cast<std::uint8_t*>(surface->pixels);
-    const auto rowSize = static_cast<std::size_t>(rowBytes);
-    const auto rgbaSize = static_cast<std::size_t>(rgbaBytes);
-    if (surface->pitch == static_cast<int>(rowSize))
-    {
-        std::memcpy(dst, src, rgbaSize);
-    }
-    else
-    {
-        for (int y = 0; y < res.height; ++y)
-        {
-            std::memcpy(dst + static_cast<std::size_t>(y) * static_cast<std::size_t>(surface->pitch),
-                src + static_cast<std::size_t>(y) * rowSize, rowSize);
-        }
-    }
+    const auto pixels = static_cast<std::uint64_t>(res.width) * res.height;
+    if ((res.whiteAlphaBytes && res.whiteAlphaBytes != pixels)
+        || sizeof(res) + 4 * pixels + res.whiteAlphaBytes != static_cast<std::uint64_t>(size)) return {};
 
     DecodedSpriteSurface decoded;
-    decoded.rgba.reset(surface);
+    decoded.rgba.reset(SDL_CreateSurface(res.width, res.height, SDL_PIXELFORMAT_RGBA32));
+    if (!decoded.rgba) return {};
+    auto* dst = static_cast<std::uint8_t*>(decoded.rgba->pixels);
+    const int pitch = decoded.rgba->pitch;
+    const int row = 4 * res.width;
+    if (pitch == row)
+        sprite_worker_copy(id, dst, sizeof(res), row * res.height);
+    else
+        for (int y = 0; y < res.height; ++y)
+            sprite_worker_copy(id, dst + y * pitch, sizeof(res) + y * row, row);
+
     decoded.alphaBounds = res.alphaBounds;
     decoded.cropOrigin = res.cropOrigin;
     decoded.shadowFootprint = res.shadowFootprint;
-    if (whiteBytes > 0)
+    if (res.whiteAlphaBytes)
     {
-        decoded.whiteAlpha.resize(static_cast<std::size_t>(whiteBytes));
-        std::memcpy(decoded.whiteAlpha.data(), src + rgbaSize, decoded.whiteAlpha.size());
+        decoded.whiteAlpha.resize(res.whiteAlphaBytes);
+        sprite_worker_copy(id, decoded.whiteAlpha.data(), sizeof(res) + row * res.height, res.whiteAlphaBytes);
     }
     return decoded;
 }
@@ -116,16 +98,15 @@ DecodedSpriteSurface unpackDecodedSurface(const std::vector<std::uint8_t>& packe
 
 struct SpriteDecodeJob::State
 {
-    static inline std::unordered_map<int, State*> pending;
-    UiInput<bool> ready;
+    SpriteDecoder& decoder = UiLoop::current().spriteDecoder();
+    UiResult<int> size;
     SpriteRawSource source;
     int id{};
-    std::optional<int> size;
 
     ~State()
     {
         if (!id) return;
-        pending.erase(id);
+        decoder.pending_.erase(id);
         sprite_worker_cancel(id);
     }
 };
@@ -136,45 +117,57 @@ SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shar
     if (!sprite_worker_available()) return;
     const auto packed = packRequest(state_->source);
     state_->id = sprite_worker_submit(packed.data(), static_cast<int>(packed.size()));
-    if (state_->id) State::pending.emplace(state_->id, state_.get());
+    if (state_->id) state_->decoder.pending_.emplace(state_->id, &state_->size);
 }
 
-void SpriteDecodeJob::deliverCompletions()
+void SpriteDecoder::deliverCompletions()
 {
-    // Called at SDL frame entry. A cancelled job has already withdrawn its JS notification.
-    while (!State::pending.empty())
+    // Called at SDL frame entry. Cancellation withdraws the JS notification.
+    while (!pending_.empty())
     {
         const int id = sprite_worker_next_ready();
         if (!id) break;
-        auto* job = State::pending.at(id);
-        State::pending.erase(id);
-        job->size = sprite_worker_result_size(id);
-        job->ready.offer(true);
+        auto* result = pending_.at(id);
+        pending_.erase(id);
+        result->complete(sprite_worker_result_size(id));
     }
 }
 
 UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
 {
     auto job = std::move(state_);
-    if (job->id && !job->size) co_await job->ready.wait();
-    if (!job->id || *job->size < 0) co_return decodeSpriteCandidates(job->source);
-    if (!*job->size) co_return DecodedSpriteSurface{};
-    std::vector<std::uint8_t> packed(static_cast<std::size_t>(*job->size));
-    sprite_worker_take(std::exchange(job->id, 0), packed.data());
-    co_return unpackDecodedSurface(packed);
+    if (!job->id) co_return decodeSpriteCandidates(job->source);
+    const int size = co_await job->size.take();
+    if (size < 0) co_return decodeSpriteCandidates(job->source);
+    co_return takeSurface(job->id, size);
 }
 
 #else
 
 #include <boost/asio/post.hpp>
 #include <exception>
+#include <expected>
 
-struct SpriteDecodeJob::State
+namespace
 {
-    UiInput<bool> ready;
-    std::optional<DecodedSpriteSurface> result;
-    std::exception_ptr error;
-};
+using DecodeResult = std::expected<DecodedSpriteSurface, std::exception_ptr>;
+
+DecodeResult decodeOnWorker(const SpriteRawSource& source) noexcept
+{
+    // An exception escaping an Asio pool handler terminates the process.
+    // Corrupt candidates already return an empty surface through the value path.
+    try
+    {
+        return decodeSpriteCandidates(source);
+    }
+    catch (...)
+    {
+        return std::unexpected(std::current_exception());
+    }
+}
+}
+
+struct SpriteDecodeJob::State : UiResult<DecodeResult> {};
 
 SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shared<State>())
 {
@@ -182,24 +175,9 @@ SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shar
     boost::asio::post(loop.workerExecutor(),
         [target = std::weak_ptr(state_), ui = loop.executor(), source = std::move(source)] {
             if (target.expired()) return;
-            DecodedSpriteSurface result;
-            std::exception_ptr error;
-            try
-            {
-                result = decodeSpriteCandidates(source);
-            }
-            catch (...)
-            {
-                error = std::current_exception();
-            }
             // The worker never owns the waiter or touches a cancellation slot.
-            boost::asio::post(ui, [target, result = std::move(result), error]() mutable {
-                if (auto job = target.lock())
-                {
-                    job->result.emplace(std::move(result));
-                    job->error = error;
-                    job->ready.offer(true);
-                }
+            boost::asio::post(ui, [target, result = decodeOnWorker(source)]() mutable {
+                if (auto job = target.lock()) job->complete(std::move(result));
             });
         });
 }
@@ -207,9 +185,9 @@ SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shar
 UiTask<DecodedSpriteSurface> SpriteDecodeJob::take()
 {
     auto job = std::move(state_);
-    if (!job->result) co_await job->ready.wait();
-    if (job->error) std::rethrow_exception(job->error);
-    co_return std::move(*job->result);
+    auto result = co_await job->take();
+    if (!result) std::rethrow_exception(result.error());
+    co_return std::move(*result);
 }
 
 #endif

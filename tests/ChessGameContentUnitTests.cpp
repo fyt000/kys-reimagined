@@ -1413,7 +1413,7 @@ TEST_CASE("ChessContentLoader file lists separate early choice files from full c
     CHECK(hasSuffix(easyBalanceFiles, "chess_balance_easy.yaml"));
     CHECK(hasSuffix(easyBalanceFiles, "chess_talents.yaml"));
     CHECK(hasSuffix(easyBalanceFiles, "chess_challenge.yaml"));
-    CHECK_FALSE(hasSuffix(easyBalanceFiles, "chess_roles.yaml"));
+    CHECK_FALSE(hasSuffix(easyBalanceFiles, "chess_roles.bin"));
     CHECK_FALSE(hasSuffix(easyBalanceFiles, "chess_maps.bin"));
 
     const auto commonFiles = ChessContentLoader::commonPrefetchFiles(roots);
@@ -1421,7 +1421,8 @@ TEST_CASE("ChessContentLoader file lists separate early choice files from full c
     CHECK(hasSuffix(commonFiles, "chess_maps.bin"));
     CHECK(hasSuffix(commonFiles, "STPhrases.txt"));
     CHECK(hasSuffix(commonFiles, "STCharacters.txt"));
-    CHECK(hasSuffix(commonFiles, "chess_roles.yaml"));
+    CHECK(hasSuffix(commonFiles, "chess_roles.bin"));
+    CHECK_FALSE(hasSuffix(commonFiles, "chess_roles.yaml"));
     CHECK_FALSE(hasSuffix(commonFiles, "chess_battle_maps.yaml"));
     CHECK_FALSE(hasSuffix(commonFiles, "chess_battlefields.yaml"));
 

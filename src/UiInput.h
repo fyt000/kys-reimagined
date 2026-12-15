@@ -86,6 +86,30 @@ public:
     }
 };
 
+// A single producer can finish before or after its one consumer starts waiting.
+// Both sides run on the UI executor, including cancellation.
+template <class T>
+class UiResult
+{
+public:
+    void complete(T value)
+    {
+        assert(!stored_);
+        if (waiter_.waiting()) waiter_.offer(std::move(value));
+        else stored_.emplace(std::move(value));
+    }
+
+    UiTask<T> take()
+    {
+        if (stored_) co_return std::move(*stored_);
+        co_return co_await waiter_.wait();
+    }
+
+private:
+    std::optional<T> stored_;
+    UiInput<T> waiter_;
+};
+
 // All current waiters receive the same notification; waiters added later wait for the next one.
 class UiSignal
 {

@@ -4,6 +4,7 @@ param(
     [string]$ConfigDir,
     [string]$Output,
     [switch]$IfStale,
+    [switch]$RolesOnly,
     [switch]$SyncGameDirs
 )
 
@@ -27,6 +28,11 @@ if ($SyncGameDirs)
 }
 
 $resolvedConfigDir = if ([string]::IsNullOrWhiteSpace($ConfigDir)) { Join-Path $ProjectDir 'config' } else { $ConfigDir }
+if ($RolesOnly)
+{
+    Invoke-CompileRoles -ProjectDir $ProjectDir -ConfigDir $resolvedConfigDir
+    exit 0
+}
 $resolvedOutput = if ([string]::IsNullOrWhiteSpace($Output)) { Join-Path $resolvedConfigDir 'chess_maps.bin' } else { $Output }
 
 Invoke-CompileBattleMaps -ProjectDir $ProjectDir -ConfigDir $resolvedConfigDir -OutputPath $resolvedOutput -IfStale:$IfStale

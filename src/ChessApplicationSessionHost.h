@@ -12,6 +12,7 @@ namespace KysChess
 struct BalanceConfig;
 class ChessGameSession;
 class ChessGameContent;
+class ChessContentPreparation;
 struct ChessSessionCheckpoint;
 enum class ChessCheckpointError;
 enum class Difficulty : std::uint8_t;
@@ -22,6 +23,8 @@ public:
     static ChessApplicationSessionHost& instance();
     ChessGameSession& session();
     void reset(Difficulty difficulty, std::optional<ChessTalentId> talent = std::nullopt);
+    ChessContentPreparation prepareContent(Difficulty difficulty) const;
+    void cacheContent(ChessGameContent content);
     bool hasContentFor(Difficulty difficulty) const;
     std::shared_ptr<const BalanceConfig> balanceFor(Difficulty difficulty);
     std::shared_ptr<const ChessGameContent> contentFor(Difficulty difficulty);

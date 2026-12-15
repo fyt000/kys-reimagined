@@ -7,19 +7,21 @@
 #include <cstring>
 #include <exception>
 #include <utility>
-#include <vector>
 
 namespace
 {
 using namespace SpriteWorker;
-std::vector<std::uint8_t> outputBuffer;
+// Copy once from the live decoded surface into the transferable buffer.
+EM_JS(void, send_sprite, (int id, const Result* header, int headerSize, const void* pixels,
+    int pitch, int rowBytes, int rows, const void* alpha, int alphaBytes), {
+    Module.kysSendSprite(id, header >>> 0, headerSize, pixels >>> 0, pitch, rowBytes, rows, alpha >>> 0, alphaBytes);
+});
 }
 
-extern "C" EMSCRIPTEN_KEEPALIVE int decode_sprite(const std::uint8_t* data, int size)
+extern "C" EMSCRIPTEN_KEEPALIVE int decode_sprite(int id, const std::uint8_t* data, int size)
 {
     try
     {
-        outputBuffer.clear();
         if (!data || size < static_cast<int>(sizeof(Request))) return 0;
 
         Request req{};
@@ -55,44 +57,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE int decode_sprite(const std::uint8_t* data, int 
         const auto& rgba = *decoded.rgba;
         if (rgba.w <= 0 || rgba.h <= 0 || !rgba.pixels) return 0;
         const auto rowBytes = static_cast<std::size_t>(rgba.w) * 4;
-        const auto rgbaBytes = rowBytes * static_cast<std::size_t>(rgba.h);
         const auto whiteBytes = decoded.whiteAlpha.size();
 
         const Result res{rgba.w, rgba.h, decoded.alphaBounds, decoded.cropOrigin, decoded.shadowFootprint,
             static_cast<std::uint32_t>(whiteBytes)};
 
-        outputBuffer.resize(sizeof(res) + rgbaBytes + whiteBytes);
-        std::memcpy(outputBuffer.data(), &res, sizeof(res));
-
-        auto* dst = outputBuffer.data() + sizeof(res);
-        const auto* src = static_cast<const std::uint8_t*>(rgba.pixels);
-        if (rgba.pitch == static_cast<int>(rowBytes))
-        {
-            std::memcpy(dst, src, rgbaBytes);
-        }
-        else
-        {
-            for (int y = 0; y < rgba.h; ++y)
-            {
-                std::memcpy(dst + static_cast<std::size_t>(y) * rowBytes,
-                    src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba.pitch), rowBytes);
-            }
-        }
-
-        if (whiteBytes > 0)
-        {
-            std::memcpy(dst + rgbaBytes, decoded.whiteAlpha.data(), whiteBytes);
-        }
-        return static_cast<int>(outputBuffer.size());
+        send_sprite(id, &res, sizeof(res), rgba.pixels, rgba.pitch, static_cast<int>(rowBytes), rgba.h,
+            decoded.whiteAlpha.data(), static_cast<int>(whiteBytes));
+        return 1;
     }
     catch (const std::exception&)
     {
-        outputBuffer.clear();
-        return 0;
+        // Let the retained main-thread source handle exceptional worker failures.
+        return -1;
     }
-}
-
-extern "C" EMSCRIPTEN_KEEPALIVE const std::uint8_t* decode_sprite_result()
-{
-    return outputBuffer.data();
 }

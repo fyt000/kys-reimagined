@@ -81,7 +81,16 @@ add_custom_command(
     COMMENT "Compiling compact battle map catalog (chess_maps.bin)"
     VERBATIM
 )
-add_custom_target(kys_battle_maps_catalog DEPENDS "${KYS_BATTLE_MAPS_OUTPUT}")
+set(KYS_ROLES_OUTPUT "${KYS_ROOT}/config/chess_roles.bin")
+add_custom_command(
+    OUTPUT "${KYS_ROLES_OUTPUT}"
+    COMMAND "${Python3_EXECUTABLE}" "${KYS_ROOT}/tools/content/compile_roles.py"
+        --config-dir "${KYS_ROOT}/config" --output "${KYS_ROLES_OUTPUT}"
+    DEPENDS "${KYS_ROOT}/config/chess_roles.yaml" "${KYS_ROOT}/tools/content/compile_roles.py"
+        "${KYS_ROOT}/tools/content/chess_yaml_data.py"
+    VERBATIM
+)
+add_custom_target(kys_battle_maps_catalog DEPENDS "${KYS_BATTLE_MAPS_OUTPUT}" "${KYS_ROLES_OUTPUT}")
 add_dependencies(kys_chess_core kys_battle_maps_catalog)
 
 if(NOT EMSCRIPTEN)
@@ -234,6 +243,7 @@ endif()
 if(TARGET kys)
     file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
     list(REMOVE_ITEM KYS_CONTENT_YAML
+        "${KYS_ROOT}/config/chess_roles.yaml"
         "${KYS_ROOT}/config/chess_battlefields.yaml"
         "${KYS_ROOT}/config/chess_battle_maps.yaml"
     )
@@ -249,7 +259,7 @@ if(TARGET kys)
         add_custom_command(TARGET kys_game_config POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${config_dir}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_BATTLE_MAPS_OUTPUT}" "${config_dir}/chess_maps.bin"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_BATTLE_MAPS_OUTPUT}" "${KYS_ROLES_OUTPUT}" "${config_dir}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${config_dir}/changelog.md"
             VERBATIM
         )

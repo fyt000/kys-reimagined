@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zlib
 
+from tools.content.compile_roles import serialize_roles
 from tools.maps.battle_maps import RIVERSIDE_ID, SIZE, load_battle_maps
 from tools.maps.compile_battle_maps import (
     FORMAT_VERSION,
@@ -24,6 +25,22 @@ from tools.maps.compile_battle_maps import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class RoleCatalogTests(unittest.TestCase):
+    def test_role_layout_and_rejected_inputs(self):
+        role = {"角色ID": 7, "頭像ID": 4, "名稱": "甲", "費用": -1, "生命": 5,
+                "內力": 9, "攻擊": 3, "輕功": 10, "防禦": 2, "武功": [[2, 180]] * 6}
+        blob = serialize_roles([role])
+        payload = zlib.decompress(blob[16:])
+        self.assertEqual(struct.unpack("<4sIII", blob[:16]), (b"KROL", 1, len(payload), len(blob) - 16))
+        self.assertEqual(struct.unpack_from("<I10i", payload), (1, 7, 4, -1, 0, 5, 0, 9, 3, 10, 2))
+        self.assertEqual(struct.unpack_from("<12i", payload, 104), (2, 180) * 6)
+        self.assertEqual(payload[152:], struct.pack("<H3sH", 3, "甲".encode(), 0))
+        with self.assertRaises(ValueError):
+            serialize_roles([role, role])
+        with self.assertRaises(ValueError):
+            serialize_roles([{**role, "武功": [[2, 180]]}])
 
 
 def _grid_text(default_tile: int, overrides: dict[tuple[int, int], int] | None = None) -> str:
@@ -166,6 +183,7 @@ class BattleMapCatalogTests(unittest.TestCase):
             "tools/__init__.py",
             "tools/content/__init__.py",
             "tools/content/chess_yaml_data.py",
+            "tools/content/compile_roles.py",
             "tools/maps/__init__.py",
             "tools/maps/battle_maps.py",
             "tools/maps/compile_battle_maps.py",
@@ -203,7 +221,8 @@ class BattleMapCatalogTests(unittest.TestCase):
         )
 
         self.assertTrue((stage / "config" / "chess_maps.bin").is_file())
-        self.assertTrue((stage / "config" / "chess_roles.yaml").is_file())
+        self.assertTrue((stage / "config" / "chess_roles.bin").is_file())
+        self.assertFalse((stage / "config" / "chess_roles.yaml").exists())
         self.assertFalse((stage / "config" / "chess_battlefields.yaml").exists())
         self.assertFalse((stage / "config" / "chess_battle_maps.yaml").exists())
         stamp = json.loads((stage / ".bootstrap-stamp.json").read_text(encoding="utf-8"))
@@ -218,7 +237,8 @@ class BattleMapCatalogTests(unittest.TestCase):
         (cfg_dir / "chess_maps.bin").write_bytes(b"KMAP")
         (cfg_dir / "chess_battlefields.yaml").write_text("unused", encoding="utf-8")
         (cfg_dir / "chess_battle_maps.yaml").write_text("unused", encoding="utf-8")
-        (cfg_dir / "chess_roles.yaml").write_text("角色列表: []\n", encoding="utf-8")
+        (cfg_dir / "chess_roles.bin").write_bytes(b"KROL")
+        (cfg_dir / "chess_roles.yaml").write_text("unused", encoding="utf-8")
         manifest_path = self.folder / "kys_manifest.js"
 
         subprocess.run(
@@ -228,7 +248,8 @@ class BattleMapCatalogTests(unittest.TestCase):
         )
         manifest = manifest_path.read_text(encoding="utf-8")
         self.assertIn("/game/config/chess_maps.bin", manifest)
-        self.assertIn("/game/config/chess_roles.yaml", manifest)
+        self.assertIn("/game/config/chess_roles.bin", manifest)
+        self.assertNotIn("/game/config/chess_roles.yaml", manifest)
         self.assertNotIn("/game/config/chess_battlefields.yaml", manifest)
         self.assertNotIn("/game/config/chess_battle_maps.yaml", manifest)
 

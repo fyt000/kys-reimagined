@@ -25,6 +25,7 @@ def main():
             if p in (
                 'config/chess_battle_maps.yaml',
                 'config/chess_battlefields.yaml',
+                'config/chess_roles.yaml',
                 'music/mid.sf2',
                 'music/mid.sf3',
                 'font/chinese.ttf',

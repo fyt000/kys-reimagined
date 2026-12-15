@@ -1,5 +1,6 @@
 #include "ChessContentLoader.h"
 
+#include "BinaryCatalog.h"
 #include "ChessBattleEffectParser.h"
 #include "ChessBattleMapCatalog.h"
 #include "ChessCatalogQueries.h"
@@ -35,7 +36,8 @@ bool isChessDataRoot(const std::filesystem::path& path)
         return false;
     }
     const auto roots = chessContentRootsForDataRoot(path);
-    return std::filesystem::is_regular_file(roots.configRoot / "chess_roles.yaml")
+    return (std::filesystem::is_regular_file(roots.configRoot / "chess_roles.bin")
+            || std::filesystem::is_regular_file(roots.configRoot / "chess_roles.yaml"))
         && std::filesystem::is_regular_file(roots.configRoot / "chess_magics.yaml")
         && std::filesystem::is_regular_file(roots.configRoot / "chess_items.yaml");
 }
@@ -274,14 +276,49 @@ bool loadStaticItems(
     return true;
 }
 
-bool loadStaticYamlRecords(
-    const std::filesystem::path& configRoot,
-    ChessGameContentData& data,
+bool loadRoleCatalog(const std::filesystem::path& configRoot, ChessGameContentData& data,
     const ChessDiagnosticSink& diagnostics)
 {
-    return loadStaticRoles(configRoot / "chess_roles.yaml", data, diagnostics)
-        && loadStaticMagics(configRoot / "chess_magics.yaml", data, diagnostics)
-        && loadStaticItems(configRoot / "chess_items.yaml", data, diagnostics);
+    const auto bin = configRoot / "chess_roles.bin";
+    const auto yaml = configRoot / "chess_roles.yaml";
+    // A developer may edit the YAML between builds. Packaged games only carry KROL.
+    if (!std::filesystem::is_regular_file(bin) || (std::filesystem::is_regular_file(yaml)
+        && std::filesystem::last_write_time(yaml) > std::filesystem::last_write_time(bin)))
+        return loadStaticRoles(yaml, data, diagnostics);
+
+    try
+    {
+        const auto bytes = BinaryCatalog::readCatalog(bin, {'K', 'R', 'O', 'L'});
+        BinaryCatalog::BinaryReader reader(bytes);
+        const auto count = reader.readU32();
+        static_assert(ROLE_MAGIC_COUNT == 6);
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            ChessRoleDefinition r;
+            for (int* field : {&r.ID, &r.HeadID, &r.Cost, &r.Sexual, &r.MaxHP, &r.MPType, &r.MaxMP,
+                     &r.Attack, &r.Speed, &r.Defence, &r.Medicine, &r.UsePoison, &r.Detoxification,
+                     &r.AntiPoison, &r.Fist, &r.Sword, &r.Knife, &r.Unusual, &r.HiddenWeapon,
+                     &r.Knowledge, &r.Morality, &r.AttackWithPoison, &r.AttackTwice, &r.Fame, &r.IQ})
+                *field = reader.readI32();
+            for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
+            {
+                r.MagicID[slot] = reader.readI32();
+                r.MagicPower[slot] = reader.readI32();
+            }
+            r.Name = reader.readString(reader.readU16());
+            r.Nick = reader.readString(reader.readU16());
+            if (!data.roles.emplace(r.ID, std::move(r)).second)
+                throw std::runtime_error("角色 ID 重複");
+        }
+        if (!reader.atEnd()) throw std::runtime_error("角色目錄尾端資料異常");
+        return true;
+    }
+    catch (const std::runtime_error& error)
+    {
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+            std::format("無法讀取 {}: {}", pathToUtf8(bin), error.what()));
+        return false;
+    }
 }
 
 bool loadPoolRoleIds(
@@ -623,7 +660,7 @@ std::vector<std::string> sharedContentFiles(const ChessContentRoots& roots)
     return {
         pathToUtf8(roots.dataRoot / "cc" / "STPhrases.txt"),
         pathToUtf8(roots.dataRoot / "cc" / "STCharacters.txt"),
-        pathToUtf8(roots.configRoot / "chess_roles.yaml"),
+        pathToUtf8(roots.configRoot / "chess_roles.bin"),
         pathToUtf8(roots.configRoot / "chess_magics.yaml"),
         pathToUtf8(roots.configRoot / "chess_items.yaml"),
         pathToUtf8(roots.configRoot / "chess_attack_tags.yaml"),
@@ -662,108 +699,86 @@ std::vector<std::string> ChessContentLoader::contentFiles(
     return paths;
 }
 
+ChessContentPreparation::ChessContentPreparation(ChessContentLoadOptions options)
+    : options_(std::move(options))
+{
+    options_.dataRoot = std::filesystem::weakly_canonical(options_.dataRoot);
+    options_.configRoot = options_.configRoot.empty() ? options_.dataRoot / "config"
+                                                     : std::filesystem::weakly_canonical(options_.configRoot);
+    data_.difficulty = options_.difficulty;
+
+    const ChessTextConverter convert = [this](std::string_view text) { return converter_.convert(text); };
+    // Keep steps small and in dependency order. In particular, validate maps
+    // against the selected difficulty and apply equipment before neigong.
+    steps_ = {
+        [this] {
+            if (converter_.init({pathToUtf8(options_.dataRoot / "cc" / "STPhrases.txt"),
+                                 pathToUtf8(options_.dataRoot / "cc" / "STCharacters.txt")})) return true;
+            emitChessDiagnostic(options_.diagnostics, ChessDiagnosticSeverity::Error, "文字轉換",
+                std::format("無法載入 {} 的 STPhrases.txt 或 STCharacters.txt", pathToUtf8(options_.dataRoot / "cc")));
+            return false;
+        },
+        [this] { return loadRoleCatalog(options_.configRoot, data_, options_.diagnostics); },
+        [this] { return loadStaticMagics(options_.configRoot / "chess_magics.yaml", data_, options_.diagnostics); },
+        [this] { return loadStaticItems(options_.configRoot / "chess_items.yaml", data_, options_.diagnostics); },
+        [this] {
+            auto tags = loadChessAttackTags(options_.configRoot / "chess_attack_tags.yaml", options_.diagnostics);
+            if (!tags) return false;
+            data_.attackTags = *tags;
+            return loadChessPoolRoleIds(options_.configRoot /
+                (options_.difficulty == Difficulty::Easy ? "chess_pool_easy.yaml" : "chess_pool.yaml"),
+                data_.poolRoleIds, options_.diagnostics);
+        },
+        [this, convert] { return loadChessNpcRoles(options_.configRoot / "chess_challenge.yaml", data_, convert, options_.diagnostics); },
+        [this] {
+            if (options_.preloadedBalance) data_.balance = *options_.preloadedBalance;
+            else
+            {
+                auto loaded = ChessContentLoader::loadBalance(options_);
+                if (!loaded) return false;
+                data_.balance = std::move(*loaded);
+            }
+            return true;
+        },
+        [this, convert] {
+            data_.combos = loadChessCombos(pathToUtf8(options_.configRoot / "chess_combos.yaml"), convert, options_.diagnostics);
+            return !data_.combos.empty();
+        },
+        [this, convert] {
+            if (!loadChessEquipment(pathToUtf8(options_.configRoot / "chess_equipment.yaml"), convert, options_.diagnostics,
+                    data_.equipment, data_.equipmentSynergies)) return false;
+            for (const auto& equipment : data_.equipment)
+            {
+                if (!equipment.name.empty())
+                    data_.items.insert_or_assign(equipment.itemId, ChessItemDefinition{
+                        .id = equipment.itemId, .equipType = equipment.equipType, .itemType = 1, .name = equipment.name});
+            }
+            return true;
+        },
+        [this] { return loadChessNeigong(pathToUtf8(options_.configRoot / "chess_neigong.yaml"), data_.items,
+                  data_.magics, options_.diagnostics, data_.neigongConfig, data_.neigong); },
+        [this] { return loadMagicEffectsFile(pathToUtf8(options_.configRoot / "chess_magic_effects.yaml"),
+                  data_.magicEffects, options_.diagnostics); },
+        [this] { return ChessBattleMapCatalog::load(options_.configRoot, data_, options_.diagnostics); },
+    };
+}
+
+std::optional<ChessGameContent> ChessContentPreparation::finish()
+{
+    ChessGameContent content(std::move(data_), loadGameVersion(options_.dataRoot));
+    if (!validateChessBackboneConversions(content, options_.diagnostics)
+        || !validateChessPoolAttackForms(content, options_.diagnostics))
+        return std::nullopt;
+    emitChessDiagnostic(options_.diagnostics, ChessDiagnosticSeverity::Info, "遊戲內容", "不可變規則內容載入完成");
+    return content;
+}
+
 std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadOptions& options)
 {
-    const auto root = std::filesystem::weakly_canonical(options.dataRoot);
-    ChineseConverter converter;
-    if (!converter.init({
-            pathToUtf8(root / "cc" / "STPhrases.txt"),
-            pathToUtf8(root / "cc" / "STCharacters.txt")}))
-    {
-        emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Error, "文字轉換",
-            std::format("無法載入 {} 的 STPhrases.txt 或 STCharacters.txt", pathToUtf8(root / "cc")));
-        return std::nullopt;
-    }
-    const ChessTextConverter toTraditional = [&converter](std::string_view text) {
-        return converter.convert(text);
-    };
-
-    ChessGameContentData data;
-    data.difficulty = options.difficulty;
-    const auto configRoot = options.configRoot.empty()
-        ? root / "config"
-        : std::filesystem::weakly_canonical(options.configRoot);
-    if (!loadStaticYamlRecords(configRoot, data, options.diagnostics))
-    {
-        return std::nullopt;
-    }
-    const auto attackTags = loadChessAttackTags(configRoot / "chess_attack_tags.yaml", options.diagnostics);
-    if (!attackTags) return std::nullopt;
-    data.attackTags = *attackTags;
-    const auto poolPath = configRoot /
-        (options.difficulty == Difficulty::Easy ? "chess_pool_easy.yaml" : "chess_pool.yaml");
-    if (!loadChessPoolRoleIds(poolPath, data.poolRoleIds, options.diagnostics))
-    {
-        return std::nullopt;
-    }
-    if (!loadChessNpcRoles(configRoot / "chess_challenge.yaml", data, toTraditional, options.diagnostics))
-    {
-        return std::nullopt;
-    }
-    if (options.preloadedBalance)
-    {
-        data.balance = *options.preloadedBalance;
-    }
-    else
-    {
-        auto balance = loadBalance(options);
-        if (!balance) return std::nullopt;
-        data.balance = std::move(*balance);
-    }
-
-    data.combos = loadChessCombos(pathToUtf8(configRoot / "chess_combos.yaml"), toTraditional, options.diagnostics);
-    if (data.combos.empty())
-    {
-        return std::nullopt;
-    }
-    if (!loadChessEquipment(
-            pathToUtf8(configRoot / "chess_equipment.yaml"),
-            toTraditional,
-            options.diagnostics,
-            data.equipment,
-            data.equipmentSynergies))
-    {
-        return std::nullopt;
-    }
-
-    // Named chess equipment overrides or extends the base item definitions.
-    for (const auto& equipment : data.equipment)
-    {
-        if (equipment.name.empty()) continue;
-        data.items.insert_or_assign(equipment.itemId, ChessItemDefinition{
-            .id = equipment.itemId,
-            .equipType = equipment.equipType,
-            .itemType = 1,
-            .name = equipment.name});
-    }
-
-    if (!loadChessNeigong(
-            pathToUtf8(configRoot / "chess_neigong.yaml"),
-            data.items,
-            data.magics,
-            options.diagnostics,
-            data.neigongConfig,
-            data.neigong))
-    {
-        return std::nullopt;
-    }
-    if (!loadMagicEffectsFile(
-            pathToUtf8(configRoot / "chess_magic_effects.yaml"),
-            data.magicEffects,
-            options.diagnostics))
-    {
-        return std::nullopt;
-    }
-    if (!ChessBattleMapCatalog::load(configRoot, data, options.diagnostics))
-    {
-        return std::nullopt;
-    }
-    ChessGameContent content(std::move(data), loadGameVersion(root));
-    if (!validateChessBackboneConversions(content, options.diagnostics)
-        || !validateChessPoolAttackForms(content, options.diagnostics))
-        return std::nullopt;
-    emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Info, "遊戲內容", "不可變規則內容載入完成");
-    return content;
+    ChessContentPreparation loading(options);
+    for (const auto& step : loading.steps())
+        if (!step()) return std::nullopt;
+    return loading.finish();
 }
 
 }

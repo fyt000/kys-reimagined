@@ -33,6 +33,7 @@ kys-c++
 /release_package/
 schemas/chess_effects/
 config/chess_maps.bin
+config/chess_roles.bin
 .claude
 .zcode
 vcpkg_installed/

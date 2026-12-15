@@ -332,7 +332,7 @@ function Get-WasmDeploymentArtifactNames
     'kys/game/font/wasm/chinese.ttf.gz'
     'kys/game/font/wasm/english.ttf'
     'kys/game/font/wasm/english.ttf.gz'
-    'kys/game/config/chess_roles.yaml'
+    'kys/game/config/chess_roles.bin'
     'kys/game/config/chess_magics.yaml'
     'kys/game/config/chess_items.yaml'
     'kys/game/config/chess_submaps.yaml'
@@ -353,6 +353,7 @@ function Get-WasmExcludedGameAssetNames
 {
     'config/chess_battle_maps.yaml'
     'config/chess_battlefields.yaml'
+    'config/chess_roles.yaml'
     'resource/war.sta'
     'resource/warfld.idx'
     'resource/warfld.grp'
