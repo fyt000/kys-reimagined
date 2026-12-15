@@ -34,6 +34,7 @@ void prepareMovementAgents(BattleRuntimeState& state)
 {
     for (auto& record : state.units.all())
     {
+        record.core.locomotionDirection = {};
         const auto& unit = record.core;
         auto& agent = record.movement;
         agent.active = unit.feignedDeathFrames == 0
@@ -283,7 +284,17 @@ BattleTickResult commitFrameMovement(
     state.movement.detourRequests = std::move(movement.detourRequests);
     for (const auto& [unitId, decision] : movement.decisions)
     {
-        auto& agent = state.units.require(unitId).movement;
+        auto& record = state.units.require(unitId);
+        auto& agent = record.movement;
+        // Capture displacement before physics commits the final dash step and clears its velocity.
+        const auto& physics = agent.physics;
+        if ((decision.action == MovementAction::Move || decision.action == MovementAction::Dash)
+            && !physics.knockbackFrames && !physics.knockbackControlFrames && !physics.actionDashFrames)
+        {
+            auto step = decision.destination - record.core.motion.position;
+            step.z = 0;
+            record.core.locomotionDirection = step;
+        }
         agent.targetId = decision.targetId;
         agent.assignedSlot = decision.slot;
         agent.slotSwitchCooldownRemaining = decision.slotSwitchCooldownRemaining;
@@ -344,7 +355,6 @@ BattleTickResult commitFrameMovement(
         const Pointf syncedPosition = action == MovementAction::Hold
             ? runtimeUnit.motion.position
             : decision.destination;
-        // Movement preserves combat facing; casts and teleports update facing direction.
         state.units.setPosition(unitId, syncedPosition, state.gridTransform);
         runtimeUnit.motion.velocity = syncedVelocity;
 

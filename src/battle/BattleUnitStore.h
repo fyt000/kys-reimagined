@@ -57,6 +57,16 @@ struct BattleRuntimeUnit
     int armorId = -1;
     int chessInstanceId = -1;
 
+    // Combat facing also determines hit shaping and cast aim. Only the sprite turns while walking.
+    Pointf locomotionDirection;
+
+    Pointf spriteFacing() const
+    {
+        if (alive && !haveAction && animation.actType < 0 && locomotionDirection.norm() > 0.01f)
+            return locomotionDirection;
+        return motion.facing;
+    }
+
     BattleUnitIdentity identity() const
     {
         return { id, realRoleId, team, headId, name };

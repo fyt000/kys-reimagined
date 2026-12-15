@@ -154,16 +154,16 @@ void BattleSceneRenderCommon::prepareActorSprites(
     {
         if (!unitVisibleInFog(units, unit.id, isFormationPreview)) continue;
         const auto& presentation = units.requirePresentation(unit.id);
-        const int baseFaceTowards = realTowardsToFaceTowards(unit.motion.facing);
+        const auto facing = unit.spriteFacing();
         const int faceTowards = isPaper
-            ? presentation.paperFacing.update(unit.motion.facing, *paperViewDir, *paperRight,
+            ? presentation.paperFacing.update(facing, *paperViewDir, *paperRight,
                 unit.alive ? unit.animation.actType : -1, unit.animation.actFrame)
-            : baseFaceTowards;
+            : realTowardsToFaceTowards(facing);
         const int renderActType = unit.alive ? unit.animation.actType : -1;
         const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
         const Pointf picFacing = isPaper
             ? BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards)
-            : unit.motion.facing;
+            : facing;
         auto* tex = fightGroupTexture(
             presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(

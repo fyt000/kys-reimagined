@@ -60,6 +60,8 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     }));
     state.attacks = attackWorld();
     auto& mover = state.units.requireCore(0);
+    mover.motion.facing = {1, 0};
+    mover.animation.actType = -1;
     mover.reach = 137.5;
     mover.animation.cooldown = 30;
     state.units.requireCore(1).reach = 137.5;
@@ -85,11 +87,17 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     {
         CHECK(position.x < 100);
         CHECK(position.y != 100);
+        CHECK(mover.spriteFacing().x == position.x - 100);
+        CHECK(mover.spriteFacing().y == position.y - 100);
+        CHECK(mover.motion.facing.x == 1);
+        mover.animation.actType = 0;
+        CHECK(mover.spriteFacing().x == 1);
     }
     else
     {
         CHECK(position.x == 100);
         CHECK(position.y == 100);
+        CHECK(mover.spriteFacing().x == 1);
     }
 }
 
@@ -107,6 +115,8 @@ TEST_CASE("BattleFrameRunner_MovementDashReservesItsLandingAndAdvancesOncePerFra
     state.attacks = attackWorld();
     state.movementPhysics.terrain = { SceneTileWidth, state.movement.config.bodyRadius };
     state.units.requireCore(0).stats.speed = 330;
+    state.units.requireCore(0).motion.facing = {-1, 0};
+    state.units.requireCore(0).animation.actType = -1;
     state.units.requireCore(1).stats.speed = 0;
     state.units.requireCore(2).stats.speed = 0;
 
@@ -119,10 +129,31 @@ TEST_CASE("BattleFrameRunner_MovementDashReservesItsLandingAndAdvancesOncePerFra
     {
         runBattleFrame(state);
         CHECK(mover.motion.position.x == 2160 + step * 30);
+        CHECK(mover.spriteFacing().x > 0);
+        CHECK(mover.motion.facing.x == -1);
         CHECK(state.units.requireCore(2).motion.position.x == 2220);
         CHECK(physics.movementDashFrames == state.movement.config.dashFrames - step);
         CHECK(physics.movementDashCooldown == state.movement.config.dashCooldownFrames - step);
     }
+}
+
+TEST_CASE("Forced knockback clears the previous stride without turning the sprite", "[battle][core][movement]")
+{
+    BattleRuntimeState state;
+    configureRuntimeMovement(state, worldWith({unit(0, 0, {100, 100}), unit(1, 1, {190, 100})}));
+    state.attacks = attackWorld();
+    state.movementPhysics.terrain = {100, SceneTileWidth};
+    state.movement.terrain.resize(2);
+    auto& mover = state.units.requireCore(0);
+    mover.motion.facing = {1, 0};
+    mover.animation.actType = -1;
+    mover.locomotionDirection = {0, 1};
+    mover.motion.velocity = {-5, 0};
+    state.units.require(0).movement.physics.knockbackFrames = 2;
+    runBattleFrame(state);
+    CHECK(mover.motion.position.x < 100);
+    CHECK(mover.spriteFacing().x == 1);
+    CHECK(mover.spriteFacing().y == 0);
 }
 
 TEST_CASE("BattleFrameRunner_RoutesMovementPhysicsThroughRuntimeUnits", "[battle][core][runtime]")
