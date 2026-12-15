@@ -14,7 +14,7 @@ inline constexpr int CoreRoleStatusEffectFrames = 48;
 
 inline constexpr int CoreBlockAndEvadeEffectFrames = 18;
 
-void appendFramePendingDamage(
+BattlePendingDamageIntent& appendFramePendingDamage(
     BattleRuntimeState& state,
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     BattleDamageRequest request,

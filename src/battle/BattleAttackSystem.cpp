@@ -76,6 +76,13 @@ BattleAttackEvent BattleAttackState::makeHitEvent(
     const BattleRuntimeUnit& target) const
 {
     auto event = makeAttackEvent(BattleAttackEventType::Hit, attack, target.id);
+    if (attack.state.delivery == BattleAttackDelivery::projectile())
+    {
+        // Tracking has already steered velocity for the next step. Use the segment that actually hit.
+        event.projectileImpactDirection = isBattleWave(attack.state.attackForm)
+            ? target.motion.position - attack.state.travelOrigin
+            : attack.state.position - attack.previousPosition;
+    }
     if (isBattleWave(attack.state.attackForm))
     {
         event.payload.position = target.motion.position;

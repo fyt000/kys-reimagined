@@ -237,6 +237,7 @@ struct BattleAttackEvent
     // Per-target entry point on the swept flight segment, for presentation.
     // Damage and subsequent piercing hits still use the end-of-step payload.
     std::optional<Pointf> projectileContact;
+    Pointf projectileImpactDirection;
 
     bool isScriptedImpact() const
     {

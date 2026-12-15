@@ -96,6 +96,7 @@ struct BattleHpDamageCommand
     int finalDamageReductionPct{};
     bool primaryMeleeContact{};
     std::optional<EffectSourceBinding> damageSource;
+    Pointf projectileImpactDirection;
 };
 
 struct BattleMpDamageCommand

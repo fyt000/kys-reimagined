@@ -53,6 +53,8 @@ struct BattlePendingDamageIntent
     EffectDamageOrigin effectOrigin = EffectEnvironmentDamageOrigin{};
     // When non-zero, completing this damage releases subsequent commands in the same effect action sequence.
     std::uint64_t effectCommandContinuationId{};
+    // Belongs to this contact only. Redirects and secondary damage have their own launch fallback.
+    Pointf projectileImpactDirection;
 };
 
 }  // namespace KysChess::Battle

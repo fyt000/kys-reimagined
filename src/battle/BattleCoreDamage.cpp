@@ -136,20 +136,17 @@ void commitDamageDefenderStatusToRuntime(
 void applyDamageResultToFrameState(
     BattleRuntimeState& state,
     const BattleDamageTransactionResult& transaction,
-    const UnitMotionSnapshotList& frameStartMotion)
+    const UnitMotionSnapshotList& frameStartMotion,
+    Pointf projectileImpactDirection)
 {
     const auto& preDamageDefender = state.units.requireCore(transaction.defender.id);
     const auto& defenderStartMotion = motionSnapshotForUnit(frameStartMotion, preDamageDefender);
-    Pointf preDamageDeathKickDirection = { 1, 0, 0 };
-    if (transaction.attacker.id != OptionalDamageAttackerUnitId)
+    projectileImpactDirection.z = 0;
+    if (transaction.killed && projectileImpactDirection.norm() <= 0.01f
+        && transaction.attacker.id != OptionalDamageAttackerUnitId && transaction.attacker.id != preDamageDefender.id)
     {
-        assert(transaction.attacker.id >= 0);
         const auto& attacker = state.units.requireCore(transaction.attacker.id);
-        if (attacker.id != preDamageDefender.id)
-        {
-            preDamageDeathKickDirection =
-                defenderStartMotion.position - motionSnapshotForUnit(frameStartMotion, attacker).position;
-        }
+        projectileImpactDirection = defenderStartMotion.position - motionSnapshotForUnit(frameStartMotion, attacker).position;
     }
     if (transaction.attacker.id != OptionalDamageAttackerUnitId)
     {
@@ -174,9 +171,7 @@ void applyDamageResultToFrameState(
     {
         unit.motion = defenderStartMotion;
         unit.motion.position.z += DeathKickImpactHeight;
-        unit.motion.velocity = deathKickVelocity(
-            preDamageDeathKickDirection,
-            transaction.finalHpDamage);
+        unit.motion.velocity = deathKickVelocity(projectileImpactDirection, transaction.finalHpDamage);
         unit.motion.acceleration = { 0, 0, state.movementPhysics.config.gravity };
         auto& agent = state.units.require(unit.id).movement;
         agent.physics = {};
@@ -1392,7 +1387,7 @@ static void updateFrameBattleResultAfterDamage(BattleRuntimeState& state, Battle
     });
 }
 
-void appendFramePendingDamage(
+BattlePendingDamageIntent& appendFramePendingDamage(
     BattleRuntimeState& state,
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     BattleDamageRequest request,
@@ -1434,7 +1429,7 @@ void appendFramePendingDamage(
     {
         intent.effectOrigin = EffectAttackDamageOrigin{ intent.provenance };
     }
-    pendingDamage.push_back(std::move(intent));
+    return pendingDamage.emplace_back(std::move(intent));
 }
 
 void appendDamageAbsorptionSettlements(
@@ -1736,7 +1731,7 @@ void applyDamageAndLifecycle(
                 transaction.finalHpDamage);
         }
         applyFrameDamageTakenMpGain(transaction);
-        applyDamageResultToFrameState(state, transaction, frameStartMotion);
+        applyDamageResultToFrameState(state, transaction, frameStartMotion, intent.projectileImpactDirection);
         if (request.grantsMeleeGuardOnHpDamage && state.attacks.tagConfig.melee.guardEnabled()
             && transaction.finalHpDamage > 0 && transaction.attacker.alive
             && state.castLifecycle.tryGrantMeleeGuard(intent.provenance.cast.castId))
@@ -1891,7 +1886,7 @@ bool tryAppendFrameDamageTransaction(
         && provenance.mainProjectile && (provenance.cast.origin == CastOriginKind::Normal
             || provenance.cast.origin == CastOriginKind::Ultimate);
 
-    appendFramePendingDamage(
+    auto& intent = appendFramePendingDamage(
         state,
         pendingDamage,
         std::move(request),
@@ -1899,6 +1894,7 @@ bool tryAppendFrameDamageTransaction(
         command.executeThresholdPct,
         command.canTriggerDefenderBlock,
         command.provenance);
+    intent.projectileImpactDirection = command.projectileImpactDirection;
     return true;
 }
 

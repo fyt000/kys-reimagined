@@ -683,6 +683,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .triggersDefenseEffects = payload.scriptedDamageTriggersDefenseEffects,
             };
             command.damageSource = payload.scriptedDamageSource;
+            command.projectileImpactDirection = input.attackEvent.projectileImpactDirection;
             command.provenance = input.attackEvent.provenance;
             command.damageKind = payload.damageKind;
             command.finalDamageReductionPct = payload.bounceDamageReductionPct;
@@ -911,6 +912,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             command.skillId = input.skill.id;
             command.damageKind = input.attackEvent.payload.damageKind;
             const auto& hit = input.attackEvent;
+            command.projectileImpactDirection = hit.projectileImpactDirection;
             command.primaryMeleeContact = hit.payload.delivery == BattleAttackDelivery::contact()
                 && hit.payload.operationType == BattleOperationType::Melee && hit.payload.attackForm == BattleAttackForm::Melee
                 && (hit.provenance.rootAttack || (hit.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill

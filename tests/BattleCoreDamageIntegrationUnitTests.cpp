@@ -159,6 +159,59 @@ TEST_CASE("Independent ground fire keeps damaging after caster death until each 
     CHECK(state.areas.areas.empty());
 }
 
+TEST_CASE("Lethal projectiles launch along the incoming step before tracking steers", "[battle][core][death]")
+{
+    auto frame = hitDamageFrameState(300, 5);
+    auto& state = frame.state;
+    auto& shot = state.attacks.attacks.front().state;
+    shot.position = {104, 105};
+    shot.velocity = {0, -5};
+    shot.preferredTargetUnitId = 1;
+    shot.track = true;
+    bool stationary = false;
+    SECTION("ordinary") {}
+    SECTION("scripted")
+    {
+        shot.payloadClass = BattleProjectilePayloadClass::scriptedDamage();
+        shot.scriptedDamage = 50;
+    }
+    SECTION("stationary projectile falls back to the attacker")
+    {
+        shot.position = {105, 100};
+        shot.velocity = {};
+        stationary = true;
+    }
+    runBattleFrame(state);
+    const auto& dead = state.units.requireCore(1);
+    REQUIRE_FALSE(dead.alive);
+    CHECK(dead.motion.velocity.z > 0);
+    if (stationary)
+    {
+        CHECK(dead.motion.velocity.x > 0);
+        CHECK(dead.motion.velocity.y == 0);
+    }
+    else
+    {
+        CHECK(dead.motion.velocity.x == 0);
+        CHECK(dead.motion.velocity.y < 0);
+    }
+}
+
+TEST_CASE("A guardian does not inherit a projectile's direction on lethal transfer", "[battle][core][death]")
+{
+    auto state = auraBattleState();
+    BattleAreaEffectSystem::create(state.areas, auraRequest({.kind = AreaModifierKind::DamageRedirect,
+        .relation = EffectTeamFilter::Ally, .percent = 40}));
+    state.nextFrame.queueDamage({.request = {.attackerUnitId = 2, .defenderUnitId = 1,
+        .baseDamage = 3000, .preResolvedDamage = true}, .projectileImpactDirection = {0, 5}});
+    runBattleFrame(state);
+    const auto& guardian = state.units.requireCore(0);
+    REQUIRE_FALSE(guardian.alive);
+    CHECK(guardian.motion.velocity.x < 0);
+    CHECK(guardian.motion.velocity.y == 0);
+    CHECK(state.units.requireCore(1).vitals.hp == 1000);
+}
+
 TEST_CASE("BattleFrameRunner_GuardianReducesTransferredDamageWithoutRecursion", "[battle][area][ultimate]")
 {
     auto state = auraBattleState();
