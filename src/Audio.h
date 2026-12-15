@@ -26,10 +26,8 @@ public:
     }
 
     void playMusic(int num);
+    void shutdown();
     void prefetchMusic(int id);
-#ifdef __EMSCRIPTEN__
-    void updateMusic();
-#endif
     void playASound(int num, int volume = -1);
     void playESound(int num, int volume = -1);
     void pauseMusic();
@@ -49,12 +47,17 @@ public:
 
 private:
     Audio();
-    virtual ~Audio();
+    void stopStream();
 
     std::unique_ptr<Music::Queue> music_;
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+    int musicTimer_{};
+    void updateMusic();
+#else
     std::atomic<int> prefetch_{-1};
     std::atomic<uint32_t> failed_{};
+    std::atomic<unsigned> wake_{};
+    void wakeProducer();
     std::jthread producer_;
     void produce(std::stop_token stop, const std::string& path, int rate);
 #endif

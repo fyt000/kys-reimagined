@@ -1,4 +1,5 @@
 ﻿#include "Application.h"
+#include "Audio.h"
 #include "ChessContentLoader.h"
 #include "Engine.h"
 #include "GameUtil.h"
@@ -66,4 +67,5 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 void SDL_AppQuit(void* appstate, SDL_AppResult)
 {
     delete static_cast<Application*>(appstate);
+    Audio::getInstance()->shutdown();
 }

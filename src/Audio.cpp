@@ -1,10 +1,12 @@
 #include "Audio.h"
 #include "GameUtil.h"
 
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+#include <emscripten/eventloop.h>
+#else
+#include "FileUtil.h"
 #include "MusicSynth.h"
 #include <chrono>
-#include <fstream>
 #endif
 
 #include <cmath>
@@ -74,12 +76,26 @@ Audio::Audio()
     }
 }
 
-Audio::~Audio()
+void Audio::shutdown()
 {
-    if (music_ && SDL_WasInit(SDL_INIT_AUDIO)) MIX_SetPostMixCallback(mixer_, nullptr, nullptr);
+    if (music_) MIX_SetPostMixCallback(mixer_, nullptr, nullptr);
+#ifdef __EMSCRIPTEN__
+    stopMusic();
+#else
+    producer_ = {};
+#endif
+    music_.reset();
+    MIX_Quit();
+    mixer_ = nullptr;
 }
 
 #ifndef __EMSCRIPTEN__
+void Audio::wakeProducer()
+{
+    wake_.fetch_add(1, std::memory_order_release);
+    wake_.notify_one();
+}
+
 void Audio::produce(std::stop_token stop, const std::string& path, int rate)
 {
     using namespace std::chrono_literals;
@@ -90,13 +106,16 @@ void Audio::produce(std::stop_token stop, const std::string& path, int rate)
     auto load = [&](int id)
     {
         if (!synth) synth = std::make_unique<Music::Synth>((path + "mid.sf2").c_str(), rate);
-        std::ifstream file(path + std::to_string(id) + ".mid", std::ios::binary);
-        if (!file) throw std::runtime_error("Cannot open MIDI");
-        std::vector<uint8_t> bytes(std::istreambuf_iterator<char>{file}, {});
+        std::vector<uint8_t> bytes;
+        FileUtil::readFileToVector(path + std::to_string(id) + ".mid", bytes);
+        if (bytes.empty()) throw std::runtime_error("Cannot open MIDI");
         return Music::sequence(bytes, rate);
     };
-    while (!stop.stop_requested())
+    std::stop_callback interrupt(stop, [this] { wakeProducer(); });
+    for (;;)
     {
+        const auto observed = wake_.load(std::memory_order_acquire);
+        if (stop.stop_requested()) break;
         const auto request = music_->request();
         const int id = Music::Queue::song(request);
         if (id >= 0 && request != failed_.load())
@@ -137,7 +156,9 @@ void Audio::produce(std::stop_token stop, const std::string& path, int rate)
                 SDL_Log("Music prefetch %d: %s", pending, error.what());
             }
         }
-        std::this_thread::sleep_for(10ms);
+        // Only an active stream needs periodic refill. SDL never has to wake us.
+        if (id < 0 || request == failed_.load()) wake_.wait(observed, std::memory_order_acquire);
+        else std::this_thread::sleep_for(20ms);
     }
 }
 #endif
@@ -149,10 +170,22 @@ void Audio::playMusic(int num)
     if (!volume_) return;
 #ifdef __EMSCRIPTEN__
     EM_ASM({ Module.kysMusic.request($0); }, num);
+    // WebAudio keeps consuming while requestAnimationFrame is throttled or suspended.
+    // Refill outside the SDL callback, independently of UI presentation and simulation.
+    if (!musicTimer_)
+    {
+        musicTimer_ = emscripten_set_interval([](void* self) {
+            static_cast<Audio*>(self)->updateMusic();
+        }, 40, this);
+    }
 #else
     prefetch_.store(-1);
     const auto request = music_->request();
-    if (Music::Queue::song(request) != num || failed_.load() == request) music_->select(num);
+    if (Music::Queue::song(request) != num || failed_.load() == request)
+    {
+        music_->select(num);
+        wakeProducer();
+    }
 #endif
 }
 
@@ -163,6 +196,7 @@ void Audio::prefetchMusic(int id)
     EM_ASM({ Module.kysMusic.request($0, true); }, id);
 #else
     prefetch_.store(id);
+    wakeProducer();
 #endif
 }
 
@@ -170,7 +204,7 @@ void Audio::prefetchMusic(int id)
 void Audio::updateMusic()
 {
     if (!music_ || !volume_ || current_music_index_ < 0) return;
-    // Transfer a bounded amount per frame. Never call back into a suspended Asyncify stack.
+    // Keep this timer independent of Asyncify, file I/O and scene state.
     for (int i = 0; i < 4; ++i)
     {
         auto* block = music_->reserve();
@@ -244,9 +278,16 @@ void Audio::resumeMusic()
 void Audio::stopMusic()
 {
     current_music_index_ = -1;
+    stopStream();
+}
+
+void Audio::stopStream()
+{
     if (music_) music_->select(-1);
 #ifdef __EMSCRIPTEN__
     EM_ASM({ Module.kysMusic.request(-1); });
+    if (musicTimer_) emscripten_clear_interval(musicTimer_);
+    musicTimer_ = 0;
 #endif
 }
 
@@ -275,10 +316,7 @@ void Audio::setVolume(int v)
     music_->gain(volumePercentToGain(volume_));
     if (!volume_)
     {
-        music_->select(-1);
-#ifdef __EMSCRIPTEN__
-        EM_ASM({ Module.kysMusic.request(-1); });
-#endif
+        stopStream();
     }
     else if (wasMuted) playMusic(current_music_index_);
 }
