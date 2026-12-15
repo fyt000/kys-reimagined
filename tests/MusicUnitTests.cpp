@@ -1,10 +1,14 @@
 #include "MidiSequence.h"
 #include "MusicAmbience.h"
 #include "MusicQueue.h"
+#include "MusicSynth.h"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <functional>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 
 namespace
 {
@@ -19,6 +23,74 @@ Bytes midi(std::initializer_list<Bytes> tracks)
         file.insert(file.end(), track.begin(), track.end());
     }
     return file;
+}
+
+Bytes words(std::initializer_list<int> values)
+{
+    Bytes bytes;
+    for (int v : values)
+    {
+        bytes.push_back(uint8_t(v));
+        bytes.push_back(uint8_t(v >> 8));
+    }
+    return bytes;
+}
+
+void chunk(Bytes& parent, std::string_view tag, const Bytes& body)
+{
+    parent.insert(parent.end(), tag.begin(), tag.end());
+    for (int shift = 0; shift < 32; shift += 8) parent.push_back(uint8_t(body.size() >> shift));
+    parent.insert(parent.end(), body.begin(), body.end());
+}
+
+// One looping sawtooth, one instrument with global and local zones, one preset.
+// The real loader and voice renderer run without any installed bank or audio device.
+Bytes soundFont(int vibrato = 0, int resonance = 0, Bytes global = {}, Bytes local = {})
+{
+    Bytes samples;
+    for (int i = 0; i < 64; ++i)
+    {
+        samples.push_back(0);
+        samples.push_back(uint8_t(2 * i - 64));
+    }
+    samples.resize(samples.size() + 92);
+    Bytes sdta{'s','d','t','a'};
+    chunk(sdta, "smpl", samples);
+
+    Bytes pdta{'p','d','t','a'};
+    Bytes presets(76), instruments(44), headers(92);
+    presets[38 + 24] = 1;
+    instruments[22 + 20] = 2;
+    const auto sample = words({0,0, 64,0, 0,0, 64,0, 22050,0, 60,0,1});
+    std::ranges::copy(sample, headers.begin() + 20);
+    chunk(pdta, "phdr", presets);
+    chunk(pdta, "pbag", words({0,0, 1,0}));
+    chunk(pdta, "pmod", Bytes(10));
+    chunk(pdta, "pgen", words({41,0, 0,0}));
+    chunk(pdta, "inst", instruments);
+    const int globals = int(global.size() / 10);
+    global.insert(global.end(), local.begin(), local.end());
+    chunk(pdta, "ibag", words({0,0, 3,globals, 5,int(global.size() / 10)}));
+    global.resize(global.size() + 10);
+    chunk(pdta, "imod", global);
+    chunk(pdta, "igen", words({6,vibrato, 8,9700, 9,resonance, 54,1, 53,0, 0,0}));
+    chunk(pdta, "shdr", headers);
+
+    Bytes body{'s','f','b','k'}, result;
+    chunk(body, "LIST", sdta);
+    chunk(body, "LIST", pdta);
+    chunk(result, "RIFF", body);
+    return result;
+}
+
+std::vector<float> play(Music::Synth& synth, std::vector<Music::Event> events, int extraFrames = 0)
+{
+    constexpr int frames = 2048;
+    events.push_back({frames});
+    synth.start(std::move(events));
+    std::vector<float> output(2 * (frames + extraFrames));
+    synth.render(output);
+    return output;
 }
 
 void push(Music::Queue& queue, float value)
@@ -72,6 +144,59 @@ TEST_CASE("Truncated or zero duration MIDI cannot spin the renderer", "[music]")
     {
         CHECK_THROWS_AS(Music::sequence(midi({track}), 22050), std::runtime_error);
     }
+}
+
+TEST_CASE("Pressure and wheel add half-depth vibrato to the instrument on their own channel", "[music]")
+{
+    Music::Synth synth(soundFont(5), 22050), reference(soundFont(30), 22050);
+    constexpr Music::Event note{0, 0x92, 60, 95}, pressure{0, 0xd2, 64}, wheel{0, 0xb2, 1, 64};
+    const auto plain = play(synth, {note});
+    const auto both = play(synth, {pressure, wheel, note});
+    CHECK(both != plain);
+    CHECK(both == play(reference, {note}));
+    CHECK(play(synth, {pressure, note}) == play(synth, {wheel, note}));
+    CHECK(play(synth, {{0, 0xd3, 64}, {0, 0xb3, 1, 64}, note}) == plain);
+    CHECK(play(synth, {pressure, wheel, {0, 0xb2, 121}, note}) == plain);
+    CHECK(play(synth, {pressure, wheel, {0, 0xf0}, note}) == plain);
+    CHECK(play(synth, {pressure, wheel, {0, 0xb3, 121}, note}) == both);
+    CHECK(play(synth, {pressure, wheel, {0, 0xe2, 0, 96}, note}) == play(reference, {{0, 0xe2, 0, 96}, note}));
+}
+
+TEST_CASE("A held note keeps its oscillator phase before pressure arrives", "[music]")
+{
+    Music::Synth synth(soundFont(), 22050);
+    constexpr Music::Event note{0, 0x90, 60, 95};
+    const auto plain = play(synth, {note});
+    const auto late = play(synth, {note, {512, 0xd0, 114}});
+    CHECK(std::equal(plain.begin(), plain.begin() + 1024, late.begin()));
+    // An oscillator starting at zero at frame 512 would leave this first block unchanged.
+    CHECK_FALSE(std::equal(plain.begin() + 1024, plain.begin() + 1152, late.begin() + 1024));
+    CHECK(late == play(synth, {note, {512, 0xb0, 1, 114}}));
+    CHECK(plain == play(synth, {note}));
+    const auto looping = play(synth, {note, {512, 0xd0, 114}, {1024, 0x80, 60}}, 512);
+    CHECK(std::equal(plain.begin(), plain.begin() + 1024, looping.begin() + 4096));
+}
+
+TEST_CASE("Instrument velocity filters inherit, override and clamp independently per note", "[music]")
+{
+    const auto cutoff = words({0x0502, 8, -1000, 0, 0});
+    const auto resonance = words({0x0402, 9, -470, 0x0d02, 0});
+    Music::Synth plain(soundFont(), 22050), filtered(soundFont(0, 0, cutoff), 22050);
+    Music::Synth disabled(soundFont(0, 0, cutoff, words({0x0502, 8, 0, 0, 0})), 22050);
+    Music::Synth other(soundFont(0, 0, {}, words({0x0502, 8, -1000, 0, 2})), 22050);
+    Music::Synth resonant(soundFont(0, 20), 22050), gated(soundFont(0, 20, {}, resonance), 22050);
+    constexpr Music::Event soft{0, 0x90, 60, 63}, loud{0, 0x90, 60, 127}, edge{0, 0x90, 60, 64};
+    const auto quiet = play(filtered, {soft});
+    auto expected = play(plain, {loud});
+    CHECK(quiet != play(plain, {soft}));
+    CHECK(play(filtered, {loud}) == expected);
+    std::ranges::transform(quiet, expected, expected.begin(), std::plus{});
+    CHECK(play(filtered, {soft, loud}) == expected);
+    CHECK(play(disabled, {soft}) == play(plain, {soft}));
+    CHECK(play(other, {soft}) == play(plain, {soft}));
+    CHECK(play(gated, {soft}) == play(plain, {soft}));
+    CHECK(play(gated, {edge}) == play(resonant, {edge}));
+    CHECK(play(gated, {soft}) != play(resonant, {soft}));
 }
 
 TEST_CASE("SoundFont sends combine zone and channel amounts without leaking between parts", "[music]")
