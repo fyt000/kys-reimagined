@@ -1,2 +1,2 @@
-# From the checkout root, install the same test extras as uv sync --extra test.
+# Run from the checkout root.
 -e .[test]

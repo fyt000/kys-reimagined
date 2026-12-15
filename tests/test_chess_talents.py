@@ -4,7 +4,7 @@ from pathlib import Path
 
 import jsonschema
 
-from test_kys_chess_cli import run_cli, run_jsonl, run_mcp
+from chess_cli import run_cli, run_jsonl
 
 
 TALENTS = ("divine_arms", "late_bloomer", "gambler", "backbone", "alliance")
@@ -48,7 +48,7 @@ class ChessTalentTests(unittest.TestCase):
         completed = run_jsonl(requests)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         responses = [json.loads(line) for line in completed.stdout.splitlines()]
-        for talent, response in zip(TALENTS, responses):
+        for talent, response in zip(TALENTS, responses, strict=True):
             self.assertTrue(response["ok"], response)
             game = response["result"]["game_state"]
             self.assertEqual(game["talent"], talent)
@@ -60,7 +60,7 @@ class ChessTalentTests(unittest.TestCase):
         self.assertEqual(json.loads(completed.stdout)["result"]["game_state"]["talent"], "late_bloomer")
 
     def test_mcp_new_game_schema_exposes_talents(self):
-        completed = run_mcp([{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}])
+        completed = run_jsonl([{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}], protocol="--mcp")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         response = json.loads(completed.stdout.splitlines()[-1])
         new_game = next(tool for tool in response["result"]["tools"] if tool["name"] == "new_game")

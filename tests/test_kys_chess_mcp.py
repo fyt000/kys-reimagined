@@ -7,15 +7,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from chess_cli import ROOT, cli_path
 
-ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = ROOT / "tools" / "kys_chess_mcp"
 sys.path.insert(0, str(PACKAGE_ROOT))
 
 from kys_chess_mcp.server import CliSession, RuntimeReloadError, dispatch_mcp_tool, mcp_tools
-
-
-CLI = Path(os.environ.get("KYS_CHESS_CLI", ROOT / "x64" / "Debug" / "kys_chess_cli.exe"))
 
 
 def write_deployment_manifest(
@@ -39,7 +36,7 @@ def write_deployment_manifest(
 class DirectJsonl:
     def __init__(self, autosave_file: Path):
         self.process = subprocess.Popen(
-            [str(CLI), "--jsonl", "--autosave-file", str(autosave_file)],
+            [str(cli_path()), "--jsonl", "--autosave-file", str(autosave_file)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -67,7 +64,7 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             direct = DirectJsonl(root / "direct-autosave.json")
-            adapter = CliSession(CLI, save_dir=root / "adapter")
+            adapter = CliSession(cli_path(), save_dir=root / "adapter")
             try:
                 def request_pair(method, params=None):
                     adapter_response = adapter.request(method, params)
@@ -119,10 +116,11 @@ class McpAdapterTests(unittest.TestCase):
             finally:
                 adapter.close()
                 direct.close()
+            self.assertIsNotNone(adapter._process.poll())
 
     def test_mcp_tool_surface_matches_the_protocol_contract(self):
         with tempfile.TemporaryDirectory() as save_dir, CliSession(
-            CLI,
+            cli_path(),
             save_dir=save_dir,
         ) as adapter:
             definitions = {tool["name"]: tool for tool in adapter.tool_catalog()}
@@ -163,17 +161,6 @@ class McpAdapterTests(unittest.TestCase):
                 {"slot": "copy", "path": str(exported_path)},
             )
             self.assertTrue(imported["ok"])
-
-    def test_adapter_owns_and_closes_one_cli_process(self):
-        with tempfile.TemporaryDirectory() as save_dir:
-            adapter = CliSession(CLI, save_dir=save_dir)
-            response = adapter.request(
-                "new",
-                {"difficulty": "normal", "seed": "0x0000000000000043"},
-            )
-            self.assertTrue(response["ok"])
-            adapter.close()
-            self.assertIsNotNone(adapter._process.poll())
 
     def test_generic_stdio_adapter_interoperates_with_the_official_client(self):
         import anyio
@@ -235,11 +222,11 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "current.json"
-            write_deployment_manifest(manifest, "test", CLI)
+            write_deployment_manifest(manifest, "test", cli_path())
             anyio.run(verify, manifest, root / "saves")
 
     def test_adapter_surfaces_diagnostics_and_recovers_after_cli_exit(self):
-        with tempfile.TemporaryDirectory() as save_dir, CliSession(CLI, save_dir=save_dir) as adapter:
+        with tempfile.TemporaryDirectory() as save_dir, CliSession(cli_path(), save_dir=save_dir) as adapter:
             self.assertTrue(adapter.request(
                 "new",
                 {"difficulty": "normal", "seed": "0x0000000000000044"},
@@ -262,7 +249,7 @@ class McpAdapterTests(unittest.TestCase):
             root = Path(directory)
             manifest = root / "current.json"
             save_dir = root / "saves"
-            write_deployment_manifest(manifest, "version-1", CLI)
+            write_deployment_manifest(manifest, "version-1", cli_path())
             with CliSession(
                 deployment_manifest=manifest,
                 save_dir=save_dir,
@@ -278,7 +265,7 @@ class McpAdapterTests(unittest.TestCase):
                 expected = adapter.request("observe", {"detail": "compact"})["result"]["game_state"]
                 previous_pid = adapter._process.pid
 
-                write_deployment_manifest(manifest, "version-2", CLI)
+                write_deployment_manifest(manifest, "version-2", cli_path())
                 restored = adapter.request("observe", {"detail": "compact"})
 
                 self.assertTrue(restored["ok"])
@@ -294,11 +281,11 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "current.json"
-            write_deployment_manifest(manifest, "same-package", CLI, "activation-1")
+            write_deployment_manifest(manifest, "same-package", cli_path(), "activation-1")
             with CliSession(deployment_manifest=manifest, save_dir=root / "saves") as adapter:
                 previous_pid = adapter._process.pid
 
-                write_deployment_manifest(manifest, "same-package", CLI, "activation-2")
+                write_deployment_manifest(manifest, "same-package", cli_path(), "activation-2")
                 reloaded = adapter.request("list_saves")
 
                 self.assertTrue(reloaded["ok"])
@@ -311,10 +298,10 @@ class McpAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "current.json"
-            write_deployment_manifest(manifest, "old-rules", CLI)
+            write_deployment_manifest(manifest, "old-rules", cli_path())
             with CliSession(deployment_manifest=manifest, save_dir=root / "saves") as adapter:
                 self.assertTrue(adapter.request("new", {"seed": "0x0000000000000049"})["ok"])
-                write_deployment_manifest(manifest, "new-rules", CLI)
+                write_deployment_manifest(manifest, "new-rules", cli_path())
                 restore = adapter._restore_reload_checkpoint
 
                 def restore_compatible_checkpoint():
@@ -339,7 +326,7 @@ class McpAdapterTests(unittest.TestCase):
             root = Path(directory)
             manifest = root / "current.json"
             save_dir = root / "saves"
-            write_deployment_manifest(manifest, "working", CLI)
+            write_deployment_manifest(manifest, "working", cli_path())
             with CliSession(deployment_manifest=manifest, save_dir=save_dir) as adapter:
                 self.assertTrue(adapter.request(
                     "new",
@@ -364,28 +351,9 @@ class McpAdapterTests(unittest.TestCase):
                 self.assertEqual(continued["result"]["game_state"]["state_hash"], expected["state_hash"])
                 self.assertEqual(adapter.diagnostic_status()["runtime"]["version"], "working")
 
-    def test_named_saves_are_process_local(self):
+    def test_management_actions_and_named_saves_are_process_local(self):
         with tempfile.TemporaryDirectory() as save_dir:
-            with CliSession(CLI, save_dir=save_dir) as first:
-                self.assertTrue(first.request(
-                    "new",
-                    {"difficulty": "normal", "seed": "0x0000000000000045"},
-                )["ok"])
-                self.assertTrue(first.request("save_game", {"slot": "暫存", "label": "程序內"})["ok"])
-                listed = first.request("list_saves")
-                self.assertIn("暫存", [slot["slot"] for slot in listed["result"]])
-
-            with CliSession(CLI, save_dir=save_dir) as second:
-                discovered = second.request("list_saves")
-                self.assertTrue(discovered["ok"])
-                self.assertEqual(
-                    [slot["slot"] for slot in discovered["result"]],
-                    [],
-                )
-
-    def test_management_actions_do_not_create_a_durable_autosave(self):
-        with tempfile.TemporaryDirectory() as save_dir:
-            with CliSession(CLI, save_dir=save_dir) as first:
+            with CliSession(cli_path(), save_dir=save_dir) as first:
                 self.assertTrue(first.request(
                     "new",
                     {"difficulty": "normal", "seed": "0x0000000000000047"},
@@ -408,8 +376,11 @@ class McpAdapterTests(unittest.TestCase):
                 self.assertFalse(rejected["result"]["accepted"])
                 self.assertEqual(first.request("list_saves")["result"], [])
                 self.assertFalse((Path(save_dir) / "autosave.json").exists())
+                self.assertTrue(first.request("save_game", {"slot": "暫存", "label": "程序內"})["ok"])
+                listed = first.request("list_saves")
+                self.assertIn("暫存", [slot["slot"] for slot in listed["result"]])
 
-            with CliSession(CLI, save_dir=save_dir) as second:
+            with CliSession(cli_path(), save_dir=save_dir) as second:
                 discovered = second.request("list_saves")
                 self.assertTrue(discovered["ok"])
                 self.assertEqual(discovered["result"], [])

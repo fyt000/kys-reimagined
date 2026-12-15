@@ -95,59 +95,47 @@ if (-not $msbuildPath) {
     exit 2
 }
 
-$exitCode = 0
-foreach ($targetName in $Target) {
-    $msbuildArgs = @(
-        "$Solution",
-        "/p:Configuration=$Configuration",
-        "/p:Platform=$Platform",
-        "/m",
-        "/t:$targetName",
-        "/verbosity:$Verbosity"
-    )
-    if (-not $NoLogo) { $msbuildArgs += "/nologo" }
-    if ($Profile) { $msbuildArgs += "/p:KysProfile=true" }
-
-    Write-Host "Invoking MSBuild: $msbuildPath"
-    Write-Host "Arguments: $($msbuildArgs -join ' ')"
-
-    # Invoke MSBuild directly so callers track a single process and receive the
-    # actual completion/exit code even for long-running builds.
-    & $msbuildPath @msbuildArgs
-    $targetExitCode = $LASTEXITCODE
-    Write-Host "MSBuild target '$targetName' exited with code $targetExitCode"
-
-    if ($targetExitCode -ne 0 -and $exitCode -eq 0) {
-        $exitCode = $targetExitCode
-    }
-}
-
-if ($exitCode -eq 0 -and $Target -contains 'kys_tests') {
-    $repositoryRoot = Split-Path -Parent $PSScriptRoot
-    $python = Join-Path $repositoryRoot '.venv\Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-        $python = (Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-    }
-    if (-not $python) {
-        Write-Error "Python not found. Install Python and dependencies from requirements-test.txt."
-        $exitCode = 3
-    } else {
-        Push-Location $repositoryRoot
-        try {
-            foreach ($pattern in 'test_chess_effect_schemas.py', 'test_biome_kit*.py') {
-                Write-Host "Running Python tests matching $pattern..."
-                & $python -m unittest discover -s tests -p $pattern -v
-                if ($LASTEXITCODE -ne 0) {
-                    $exitCode = $LASTEXITCODE
-                    Write-Error "Tests matching $pattern failed with code $exitCode. Install dependencies with: python -m pip install -r requirements-test.txt"
-                    break
-                }
-            }
-        } finally {
-            Pop-Location
+# Python takes the same byte lock only while copying its private CLI runtime.
+$buildDir = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '..\build'))
+$gate = [IO.File]::Open((Join-Path $buildDir.FullName 'native.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite')
+try {
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ($true) {
+        try { $gate.Lock(0, 1); break }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) { throw }
+            Start-Sleep -Milliseconds 100
         }
     }
+    $exitCode = 0
+    foreach ($targetName in $Target) {
+        $msbuildArgs = @(
+            "$Solution",
+            "/p:Configuration=$Configuration",
+            "/p:Platform=$Platform",
+            "/m",
+            "/t:$targetName",
+            "/verbosity:$Verbosity"
+        )
+        if (-not $NoLogo) { $msbuildArgs += "/nologo" }
+        if ($Profile) { $msbuildArgs += "/p:KysProfile=true" }
+
+        Write-Host "Invoking MSBuild: $msbuildPath"
+        Write-Host "Arguments: $($msbuildArgs -join ' ')"
+
+        # Invoke MSBuild directly so callers track a single process and receive the
+        # actual completion/exit code even for long-running builds.
+        & $msbuildPath @msbuildArgs
+        $targetExitCode = $LASTEXITCODE
+        Write-Host "MSBuild target '$targetName' exited with code $targetExitCode"
+
+        if ($targetExitCode -ne 0 -and $exitCode -eq 0) {
+            $exitCode = $targetExitCode
+        }
+    }
+} finally {
+    $gate.Dispose()
 }
 
-Write-Host "Build verification exited with code $exitCode"
+Write-Host "Build exited with code $exitCode"
 exit $exitCode

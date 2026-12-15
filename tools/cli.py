@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         module = import_module(f"tools.{commands[args.command]}")
     except ModuleNotFoundError as exc:
-        hint = "Install Python with Tk support." if exc.name in {"tkinter", "_tkinter"} else "Run uv sync --locked."
+        hint = "Install Python with Tk support." if exc.name in {"tkinter", "_tkinter"} else "See tools/README.md#setup."
         parser.error(f"{exc}. {hint}")
     try:
         return module.main(args.options) or 0

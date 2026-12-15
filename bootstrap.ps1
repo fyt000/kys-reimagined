@@ -79,7 +79,6 @@ function Test-ToolDependency {
 }
 
 if (-not $SkipDependencyCheck) {
-    Test-ToolDependency -Name 'python' -Hint 'Install Python 3.11+ and run: python -m pip install -r requirements-test.txt' -Required | Out-Null
     Test-ToolDependency -Name 'git' -Hint 'Install Git for Windows.' -Required | Out-Null
     if ($Profile -ne 'headless' -and -not $Offline -and [string]::IsNullOrWhiteSpace($LocalArchiveDir)) {
         Test-ToolDependency -Name 'gh' -Hint 'Install GitHub CLI and authenticate with `gh auth login` to download runtime assets, or pass -LocalArchiveDir.' | Out-Null

@@ -1,9 +1,8 @@
 # Biome kit builder
 
-The game uses prebuilt, tracked `assets/resource/kit-*.zip` archives. The raw sheets are only needed for art changes. Run the builder from the current worktree root with Python 3.11 or newer.
+The game uses prebuilt, tracked `assets/resource/kit-*.zip` archives. The raw sheets are only needed for art changes. Run the builder from the current worktree root.
 
 ```sh
-python -m pip install -e .
 python -m unittest discover -s tests -p "test_biome_kit*.py"
 python -m tools pack-biome --pack kit-chess-hubs
 ```

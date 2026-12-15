@@ -1,20 +1,19 @@
 # KYS Reimagined tools
 
-From your checkout root, run `python -m tools --help` to list the commands. That works with the standard library alone. Each command has its own `--help`. The installed `kys-tools` command runs the same code and rejects a mismatched working directory so an agent cannot accidentally write to another checkout.
+From the checkout root, `python -m tools --help` lists commands using only the standard library. The installed `kys-tools` entry point rejects a mismatched working directory.
 
 ## Setup
 
-Use Python 3.11 or newer. With uv, install from the lockfile and activate this worktree’s environment so MSBuild and the tests use the same Python.
+Use Python 3.11+. If the dependencies are already installed, run the commands directly. Otherwise prefix a command with `uv run --frozen` to reuse the checked-in lockfile and this worktree’s environment. Include `--extra test` for tests and audio packaging.
 
 ```powershell
-uv sync --locked --extra test
-.\.venv\Scripts\Activate.ps1
-kys-tools --help
+uv run --frozen python -m tools check-equipment
+uv run --frozen --extra test python -m unittest discover -s tests -p 'test_*.py'
 ```
 
-With pip, create a local environment using `python -m venv .venv`, activate as above and run `python -m pip install -r requirements-test.txt`. To install only tool dependencies, use `uv sync --locked` or `python -m pip install -e .`. Use an editable install in the checkout. Both GUI viewers require Python with Tk support.
+For pip, run `python -m pip install -r requirements-test.txt` once in a local virtual environment. GUI viewers require Tk.
 
-[Bootstrap](../assets/README.md) prepares game data separately. Run the full profile and build the native Debug CLI before running integration tests with `python -m unittest discover -s tests -p 'test_*.py'`. Releases and asset generation can also require external originals.
+Before full discovery, run `.\bootstrap.ps1 -Profile full` and let `.\.github\build-command.ps1` finish. This generates the effect schemas and Debug CLI. Python runs the CLI and its DLLs from a private copy under `tmp/`. Narrow the pattern to a single file such as `test_tools.py` for independent tool checks.
 
 ## Common tasks
 
@@ -38,9 +37,9 @@ python -m tools pack-vfx --help
 | [Biome kits](biome_kit/README.md) | `pack-biome` | Reads the [manifest](biome_kit_manifest.json) and writes tracked ZIPs. Use `--pack` for one kit and a local manifest for alternate sources. |
 | [UI and profiling](dev/) | `ui-fixtures`, `cpu-stacks`, `promo` | UI fixtures need the Debug CLI and a WASM build. Stack reports come from [the profiler](Profile-ChessReplay.ps1). The [guide generator](promo/) takes `--cli x64/Debug/kys_chess_cli.exe` and accepts `--output`. |
 
-After changing approved runtime assets, review `git diff --stat` and refresh `./bootstrap.ps1 -Profile full`. Keep large originals outside the checkout except for [tracked avatar masters](../assets/README.md).
+After changing approved runtime assets, refresh `./bootstrap.ps1 -Profile full`.
 
-`pack-vfx` keeps [2× clips](../assets/README.md) at double resolution when the source provides enough pixels in both dimensions. For the shared fire ring, place a transparent `cue-fire.png` in the source directory with four columns and three rows in playback order, at least 76×76 pixels per cell. Without this sheet, a common repack retains an existing 2× ring. A clean build with only `common/cue_fire.zip` uses the legacy ring.
+`pack-vfx` keeps 2× clips at double resolution when the source provides enough pixels in both dimensions. For the shared fire ring, place a transparent `cue-fire.png` in the source directory with four columns and three rows in playback order, at least 76×76 pixels per cell. Without this sheet, a common repack retains an existing 2× ring. A clean build with only `common/cue_fire.zip` uses the legacy ring.
 
 ## Battle maps
 
@@ -60,4 +59,4 @@ Run `python -m tools analyze-maps --battle-id 17` for a text grid and a count of
 
 ## Adding a command
 
-Put the module in its area, use package imports, accept `main(argv=None)` and register its name in [cli.py](cli.py). Parse arguments before reading sources, writing outputs or launching a GUI. Add fixtures under [tests](../tests/) and run `python -m unittest discover -s tests -p 'test_tools.py'`. Update the relevant [repository skill](../.agents/skills/) when a workflow changes.
+Use package imports and register `main(argv=None)` in [cli.py](cli.py). Keep optional imports out of command discovery. Parse arguments before accessing files or launching a GUI. Cover the command with fixtures in [test_tools.py](../tests/test_tools.py).

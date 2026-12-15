@@ -1,50 +1,10 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 
-
-ROOT = Path(__file__).resolve().parents[1]
-CLI = Path(os.environ.get("KYS_CHESS_CLI", ROOT / "x64" / "Debug" / "kys_chess_cli.exe"))
-
-
-def run_jsonl(requests, cwd=None, extra_args=None):
-    payload = "".join(json.dumps(request, ensure_ascii=False) + "\n" for request in requests)
-    return subprocess.run(
-        [str(CLI), "--jsonl", *(extra_args or [])],
-        input=payload,
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        cwd=cwd,
-        check=False,
-    )
-
-
-def run_mcp(requests, cwd=None, extra_args=None):
-    payload = "".join(json.dumps(request, ensure_ascii=False) + "\n" for request in requests)
-    return subprocess.run(
-        [str(CLI), "--mcp", *(extra_args or [])],
-        input=payload,
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        cwd=cwd,
-        check=False,
-    )
-
-
-def run_cli(args, input_text=""):
-    return subprocess.run(
-        [str(CLI), *args],
-        input=input_text,
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        check=False,
-    )
+from chess_cli import ROOT, cli_path, run_cli, run_jsonl
 
 
 class ChessCliTests(unittest.TestCase):
@@ -137,27 +97,8 @@ class ChessCliTests(unittest.TestCase):
         self.assertTrue(json.loads(completed.stdout)["ok"])
         self.assertTrue(completed.stdout.endswith("\n"))
 
-    def test_protocol_stdout_is_clean_and_ids_are_preserved(self):
-        completed = run_jsonl(
-            [
-                {
-                    "id": "caller-1",
-                    "method": "new",
-                    "params": {
-                        "difficulty": "normal",
-                        "seed": "0x0000000000003039",
-                    },
-                },
-                {"id": 42, "method": "observe", "params": {}},
-            ]
-        )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        responses = [json.loads(line) for line in completed.stdout.splitlines()]
-        self.assertEqual([response["id"] for response in responses], ["caller-1", 42])
-        self.assertTrue(all(response["ok"] for response in responses))
-
     def test_standalone_stdio_mcp_initializes_lists_tools_and_dispatches(self):
-        completed = run_mcp(
+        completed = run_jsonl(
             [
                 {
                     "jsonrpc": "2.0",
@@ -187,7 +128,8 @@ class ChessCliTests(unittest.TestCase):
                         },
                     },
                 },
-            ]
+            ],
+            protocol="--mcp",
         )
 
         self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -206,7 +148,7 @@ class ChessCliTests(unittest.TestCase):
         from mcp.client.stdio import stdio_client
 
         async def verify():
-            parameters = StdioServerParameters(command=str(CLI), args=["--mcp"])
+            parameters = StdioServerParameters(command=str(cli_path()), args=["--mcp"])
             async with stdio_client(parameters) as (read_stream, write_stream):
                 async with ClientSession(read_stream, write_stream) as session:
                     initialized = await session.initialize()
@@ -228,31 +170,12 @@ class ChessCliTests(unittest.TestCase):
 
     def test_default_data_root_is_executable_relative(self):
         with tempfile.TemporaryDirectory() as directory:
-            default_root = run_jsonl(
-                [
-                    {
-                        "id": 1,
-                        "method": "new",
-                        "params": {
-                            "difficulty": "normal",
-                            "seed": "0x0000000000000001",
-                        },
-                    }
-                ],
-                cwd=directory,
-            )
+            requests = [{"id": 1, "method": "new", "params": {
+                "difficulty": "normal", "seed": "0x0000000000000001",
+            }}]
+            default_root = run_jsonl(requests, cwd=directory)
             explicit_root = run_jsonl(
-                [
-                    {
-                        "id": 1,
-                        "method": "new",
-                        "params": {
-                            "difficulty": "normal",
-                            "seed": "0x0000000000000001",
-                        },
-                    }
-                ],
-                cwd=directory,
+                requests, cwd=directory,
                 extra_args=[
                     "--data-root",
                     str(ROOT / "build/content/game"),
@@ -398,7 +321,7 @@ class ChessCliTests(unittest.TestCase):
         completed = run_jsonl(
             [
                 {
-                    "id": 1,
+                    "id": "caller-1",
                     "method": "new",
                     "params": {
                         "difficulty": "normal",
@@ -424,7 +347,7 @@ class ChessCliTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         responses = [json.loads(line) for line in completed.stdout.splitlines()]
-        self.assertEqual([response["id"] for response in responses], [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual([response["id"] for response in responses], ["caller-1", 2, 3, 4, 5, 6, 7, 8])
         self.assertTrue(all(response["ok"] for response in responses))
         self.assertIn("board", responses[-3]["result"])
         self.assertEqual(responses[-3]["result"]["units"][0]["team"], "我方")

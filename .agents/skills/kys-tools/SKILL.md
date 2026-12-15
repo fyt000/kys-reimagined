@@ -5,9 +5,6 @@ description: Find, run or extend KYS Reimagined developer commands for game data
 
 # KYS developer tools
 
-1. Use [the guide](../../../tools/README.md) for input formats, output locations and non-Python tools.
-2. Use this checkout’s Python environment. If missing, run `uv sync --locked --extra test` and activate `.\.venv\Scripts\Activate.ps1`.
-3. For pool changes, run `python -m tools check-pool --strict-names` and select the easy pool with `--pool config/chess_pool_easy.yaml --check-synergies`. For equipment, run `python -m tools check-equipment`. Finish content work with the native Debug CLI’s `validate-content`.
-4. Use `audit-fighters --game-dir assets` for the current tracked packs. See [fighter sources](../kys-chess-hd-fighters/SKILL.md), [biome kits](../map-asset-pipeline/SKILL.md), [UI](../kys-chess-ui/SKILL.md) and [profiling](../kys-reimagined-profiling/SKILL.md) for specialist workflows. Use `pack-vfx --source <directory> --skill <id>` for a martial art. Choose a separate destination for a draft.
-5. Review outputs under `output/` or use scratch copies under `tmp/`. Keep approved art under `assets/resource/`. Refresh the full stage after tracked asset edits. Never point packers at another agent’s files.
-6. When adding a command, register it in [the CLI](../../../tools/cli.py), exercise it with fixtures and verify its help in [the tool tests](../../../tests/test_tools.py). Keep optional dependencies out of top-level command discovery.
+Run `python -m tools --help` from the checkout root to find a command. Use
+`python -m tools COMMAND --help` for its options. Check the
+[tools guide](../../../tools/README.md) for dependencies, output paths and how to add commands.

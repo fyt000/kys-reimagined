@@ -5,7 +5,7 @@ description: Profile, benchmark, and optimize KYS Chess simulation, rendering, a
 
 # Chess performance profiling
 
-Run from the assigned KYS Reimagined checkout. Use `headless` or `full` bootstrap for replay work and `full` for rendering. Follow the repository's `AGENTS.md` for builds, tests, and placing temporary files under `tmp/`.
+Use `headless` or `full` bootstrap for replay work and `full` for rendering.
 
 The replay script calls `tools/dev/summarize_cpu_stacks.py`. When using a separately installed callback probe, check its anchors on scratch copies first. The current `BattleSceneHades::draw` passes `activeRuntimeSession()->runtime().movement.frame` to `BattleSceneHud::drawBattleClockPanel`. Record that expression immediately before the call inside the non-preview branch. An older probe looking for a local `const double fps` does not match this renderer.
 
@@ -72,5 +72,4 @@ python -m tools cpu-stacks $stackReportPath --process kys_chess_cli.exe
 ## Comparing optimizations & verification
 
 - **A/B discipline**: Preserve the baseline executable, matching `.pdb`, and runtime DLLs (e.g. under `tmp/`) before rebuilding. Warm up both binaries, then run baseline and candidate serially in alternating order with identical inputs, working directory, backend, and config. Compare medians, tail percentiles, variability, and pairs won.
-- **Verify correctness after every optimization**: Run the full unit test suite (`kys_tests` + schema tests) and validate visual parity in the WASM build (see `.agents/skills/kys-chess-ui/SKILL.md`).
-- **Re-benchmark after fixes**: If testing or visual inspection requires a correctness fix, re-run the benchmark on the final verified build before reporting gains.
+- Check visual parity in WASM for rendering changes. Re-run the benchmark on the final build after any correctness fixes.

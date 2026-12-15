@@ -5,8 +5,6 @@ description: Generate, process, package, and verify modular 2x HiDPI map and bio
 
 # Map asset generation & packaging
 
-Use this skill in the assigned KYS Reimagined checkout. Source paths and commands are relative to that checkout. Follow `AGENTS.md` for builds, tests, WebP Q80 encoding, and keeping temporary files in `tmp/`.
-
 ## File structure
 
 - `../asset-sources/biome-kits/<biome>/` — Untracked raw generated master sheets (seamless ground textures, flat wall/fence elevations, and magenta-backed prop sheets). Keep outside the git repo.
@@ -30,16 +28,8 @@ Use this skill in the assigned KYS Reimagined checkout. Source paths and command
 
 ## Packaging workflow
 
-1. Check the source paths in `tools/biome_kit_manifest.json`. If raw art is elsewhere, use the [local manifest procedure](../../../tools/biome_kit/README.md). Runtime builds already have the seven packs in Git.
-2. Add or update the pack builder under `tools/biome_kit/packs/`, register it in `tools/biome_kit/cli.py` and update matching sprite IDs/resolver rules in `src/BiomeKit.{h,cpp}`.
-3. If existing sprite IDs are reassigned or removed incompatibly, bump the `kit_schema.txt` tag in `tools/biome_kit/archive.py` and `kBiomeKitExpectedSchemaTag` in `src/BiomeKit.h`, and repack all affected packs.
-4. Build packs:
-   ```powershell
-   python -m tools pack-biome                 # all packs
-   python -m tools pack-biome --pack <name>   # single pack
-   python -m tools pack-biome --pack kit-riverside --from-packs  # rebuild from tracked kits and materials
-   ```
-5. Review the changed ZIPs, then run `.\bootstrap.ps1 -Profile full`. For WASM, rebuild from this staged content to refresh `wasm/build/kys_manifest.js`.
+Use the [biome kit guide](../../../tools/biome_kit/README.md) for local manifests, recipes, packing and staging.
+If sprite IDs change incompatibly, bump both the `kit_schema.txt` tag in `tools/biome_kit/archive.py` and `kBiomeKitExpectedSchemaTag` in `src/BiomeKit.h`. Repack all affected kits.
 
 ## Verification checklist
 

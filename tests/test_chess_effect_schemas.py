@@ -2,20 +2,26 @@ from __future__ import annotations
 
 import json
 import unittest
-from pathlib import Path
 
 import jsonschema
 
-ROOT = Path(__file__).resolve().parents[1]
+from chess_cli import ROOT, native_outputs
+
+
 SCHEMA_DIR = ROOT / "schemas" / "chess_effects"
 
 
 class NamedEffectSchemaTests(unittest.TestCase):
-    def schema(self, name):
-        return json.loads((SCHEMA_DIR / f"chess_{name}.schema.json").read_text(encoding="utf-8"))
+    @classmethod
+    def setUpClass(cls):
+        with native_outputs():
+            cls.schemas = {
+                name: json.loads((SCHEMA_DIR / f"chess_{name}.schema.json").read_text(encoding="utf-8"))
+                for name in ("combos", "magic_effects")
+            }
 
     def test_combo_icon_is_required_and_must_be_a_nonnegative_integer(self):
-        validator = jsonschema.Draft202012Validator(self.schema("combos"))
+        validator = jsonschema.Draft202012Validator(self.schemas["combos"])
         combo = {"名稱": "圖示測試", "成員": [20], "閾值": []}
         self.assertTrue(list(validator.iter_errors({"羈絆": [combo]})))
         for icon in (0, 17):
@@ -25,7 +31,7 @@ class NamedEffectSchemaTests(unittest.TestCase):
                 self.assertTrue(list(validator.iter_errors({"羈絆": [{**combo, "圖示": icon}]})))
 
     def test_public_effects_reject_wiring_unknown_parameters_and_missing_values(self):
-        schema = self.schema("magic_effects")
+        schema = self.schemas["magic_effects"]
         validator = jsonschema.Draft202012Validator(schema)
         for effect in (
             {"類型": "不存在"},
@@ -40,7 +46,7 @@ class NamedEffectSchemaTests(unittest.TestCase):
                 self.assertTrue(list(validator.iter_errors(document)))
 
     def test_composable_effect_choices_and_optional_amount_terms_match_the_parser(self):
-        schema = self.schema("magic_effects")
+        schema = self.schemas["magic_effects"]
         validator = jsonschema.Draft202012Validator(schema)
         for effect in (
             {"類型": "出招護盾", "每星護盾": 70},
@@ -60,7 +66,7 @@ class NamedEffectSchemaTests(unittest.TestCase):
         self.assertEqual(schema["$defs"]["出招護盾"]["properties"]["固定護盾"]["default"], 0)
 
     def test_opening_damage_blocks_require_a_valid_recovery_interval(self):
-        validator = jsonschema.Draft202012Validator(self.schema("magic_effects"))
+        validator = jsonschema.Draft202012Validator(self.schemas["magic_effects"])
 
         def document(effect):
             return {"絕招": [{"武功": 42, "名稱": "抵擋測試", "效果": [effect]}]}
