@@ -70,15 +70,17 @@ std::vector<Pointf> Camera::getProj(const std::vector<Pointf>& points) const
     return out;
 }
 
-bool Camera::groundRectMayBeVisible(Pointf minimum, Pointf maximum) const
+bool Camera::boxMayBeVisible(Pointf minimum, Pointf maximum) const
 {
     const auto center = (minimum + maximum) * .5f - position_;
     const float halfX = (maximum.x - minimum.x) * .5f;
     const float halfY = (maximum.y - minimum.y) * .5f;
+    const float halfZ = (maximum.z - minimum.z) * .5f;
     // Discard only when the entire region lies outside a single clipping plane; regions straddling the near plane or viewport edge are still processed.
     const auto outside = [&](Pointf normal, float boundary) {
         constexpr float tolerance = .01f;
-        const float farthest = dot(center, normal) + halfX * std::abs(normal.x) + halfY * std::abs(normal.y);
+        const float farthest = dot(center, normal) + halfX * std::abs(normal.x)
+            + halfY * std::abs(normal.y) + halfZ * std::abs(normal.z);
         return farthest < boundary - tolerance;
     };
     return !outside(forward_, near_plane_) && std::ranges::none_of(sides_, [&](Pointf side) { return outside(side, 0); });

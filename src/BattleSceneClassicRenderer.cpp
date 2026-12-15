@@ -94,20 +94,9 @@ void drawCliffMesh(BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
         std::span(indices).first(indexCount).subspan(split ? sideIndices : 0));
     if (fog.hasLights() && sideVertices)
     {
-        auto sideWorld = std::span(world).first(sideVertices);
-        Pointf minW = sideWorld.front(), maxW = sideWorld.front();
-        for (const auto& pt : sideWorld)
-        {
-            minW.x = std::min(minW.x, pt.x); maxW.x = std::max(maxW.x, pt.x);
-            minW.y = std::min(minW.y, pt.y); maxW.y = std::max(maxW.y, pt.y);
-            minW.z = std::min(minW.z, pt.z); maxW.z = std::max(maxW.z, pt.z);
-        }
-        if (fog.hasLightInBounds(minW, maxW, false))
-        {
-            flushBatch();
-            lighting.drawSurface(sideTexture, fog, sideWorld, std::span(screen).first(sideVertices),
-                std::span(uv).first(sideVertices), std::span(indices).first(sideIndices), false, sideTint.a);
-        }
+        lighting.drawSurface(sideTexture, fog, std::span(world).first(sideVertices), std::span(screen).first(sideVertices),
+            std::span(uv).first(sideVertices), std::span(indices).first(sideIndices), false, sideTint.a,
+            [&] { flushBatch(); });
     }
     if (light.texture)
     {
@@ -426,8 +415,20 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             ground_vertices_.clear();
             ground_indices_.clear();
         };
+        // Cache successful lookups for this draw only. Full keys handle collisions and pack changes,
+        // and a pending upload can still become ready later in the frame.
+        struct GroundEntry
+        {
+            KysChess::BiomeKitSpriteRef ref;
+            TextureWarpper* texture{};
+        };
+        std::array<GroundEntry, 256> ground{};
         auto drawKitGround = [&](KysChess::BiomeKitSpriteRef ref, int screenX, int screenY) {
-            auto* tex = BattleSceneMapState::resolveBiomeKitTexture(ref);
+            if (!ref.valid()) return;
+            auto& entry = ground[(ref.spriteId + 31 * static_cast<unsigned>(ref.pack)) % ground.size()];
+            if (!entry.texture || entry.ref != ref)
+                entry = {ref, BattleSceneMapState::resolveBiomeKitTexture(ref)};
+            auto* tex = entry.texture;
             if (!tex) return;
             if (tex->count > 1 || info.animationPhase)
             {
@@ -785,8 +786,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         for (const int i : idx) ground_indices_.push_back(base + i);
     };
     const bool hasCombatLights = fog.hasLights();
-    std::pmr::vector<SDL_FRect> torsos(frameMemory);
-    torsos.reserve(preparedActors.size());
+    BattleSceneRenderMath::VisibleTorsos torsos(frameMemory, preparedActors.size());
     for (auto& d : draw_infos)
     {
         d.tex->load();
@@ -834,7 +834,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             const auto r = BattleSceneRenderMath::fighterTorso(solid, float(d.tex->dx), float(d.tex->dy));
             const SDL_FRect torso{renderPosition.x + r.x, renderPosition.y - r.y - r.h, r.w, r.h};
             if (torso.x < w && torso.x + r.w > 0 && torso.y < h && torso.y + r.h > 0)
-                torsos.push_back(torso);
+                torsos.add(torso);
         }
         else if (d.structuralWall && !torsos.empty())
         {
@@ -866,6 +866,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             const float top = static_cast<float>(renderPosition.y - d.tex->dy);
             const float right = left + static_cast<float>(int(d.tex->w * scalex));
             const float bottom = top + static_cast<float>(int(d.tex->h * zoomY));
+            if (right <= 0 || bottom <= 0 || left >= w || top >= h) continue;
             const float invW = 1.0f / static_cast<float>(rawTex->w);
             const float invH = 1.0f / static_cast<float>(rawTex->h);
             const float u0 = static_cast<float>(src.x) * invW;
@@ -884,16 +885,9 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             pushSpriteBatch(rawTex, quad, quadIdx);
             if (hasCombatLights && !rock && !d.emissive && !d.corpse)
             {
-                const float logicalW = float(d.tex->w) * d.scale;
-                const float logicalH = float(d.tex->h) * d.scale;
-                const Pointf minW{d.p.x - float(d.tex->dx), d.p.y, d.p.z + float(d.tex->dy) - logicalH};
-                const Pointf maxW{d.p.x + logicalW - float(d.tex->dx), d.p.y, d.p.z + float(d.tex->dy)};
-                if (fog.hasLightInBounds(minW, maxW, false))
-                {
-                    flushSpriteBatch();
-                    ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,
-                        {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, frameIdx);
-                }
+                ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,
+                    {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, frameIdx,
+                    [&] { flushSpriteBatch(); });
             }
             continue;
         }

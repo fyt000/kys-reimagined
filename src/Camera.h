@@ -21,7 +21,7 @@ public:
 
     Pointf project(Pointf point) const;
     std::vector<Pointf> getProj(const std::vector<Pointf>& points) const;
-    bool groundRectMayBeVisible(Pointf minimum, Pointf maximum) const;
+    bool boxMayBeVisible(Pointf minimum, Pointf maximum) const;
     bool sameProjection(const Camera& other) const;
 
 private:

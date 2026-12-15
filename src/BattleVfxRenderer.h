@@ -44,8 +44,12 @@ public:
         bool ground = false, std::uint8_t alpha = 255,
         const std::function<void()>& beforeDraw = {});
 
+    void drawSampledSurface(Texture* texture, std::span<const FPoint> destination, std::span<const FPoint> source,
+        std::span<const Color> samples, std::span<const int> indices);
+
     void drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-        Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale = 1.0f, int frameIndex = 0);
+        Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale, int frameIndex,
+        const std::function<void()>& beforeDraw = {});
     void drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
         Pointf anchor, Pointf right, const Camera& camera, std::uint8_t alpha,
         const std::function<void()>& beforeDraw = {});
@@ -76,8 +80,5 @@ TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame);
 void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float scale = 1.0f,
     float angle = 0.0f, float reveal = 1.0f, float alpha = 1.0f);
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale = 1.0f);
-void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phase,
-    int frame, int duration, Pointf anchor, float scale = 1.0f, float angle = 0.0f,
-    float reveal = 1.0f, float alpha = 1.0f, bool piercing = false);
 
 #endif // KYS_SRC_BATTLE_VFX_RENDERER_H

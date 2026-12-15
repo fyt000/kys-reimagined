@@ -190,7 +190,8 @@ private:
         Color color,
         const BattleFogOfWar* lighting = nullptr,
         bool capturePlaneForOverlay = false,
-        const BattleSceneRenderMath::CaveCurve* curve = nullptr);
+        const BattleSceneRenderMath::CaveCurve* curve = nullptr,
+        const BattleSceneRenderMath::VisibleTorsos* torsos = nullptr, CachedPlane* cache = nullptr);
     void updatePaperBuildings(const Context& ctx, Point cameraCell);
 
     Uint64 last_control_ticks_{};
@@ -214,6 +215,7 @@ private:
     std::vector<PaperSprite> paper_dynamic_sprites_;
     std::optional<Pointf> static_sort_forward_;
     std::vector<PaperSortKey> paper_static_sort_keys_;
+    std::vector<PaperSortKey> paper_visible_static_keys_;
     std::vector<PaperSortKey> paper_dynamic_sort_keys_;
     std::vector<PaperSortKey> paper_sort_keys_;
     std::uint64_t static_ambient_generation_{};
@@ -224,6 +226,7 @@ private:
     std::vector<int> wall_indices_;
     std::vector<FPoint> paper_plane_destination_, paper_plane_source_;
     std::vector<Pointf> paper_plane_world_;
+    std::vector<Color> paper_plane_diffuse_;
     std::vector<int> paper_plane_indices_;
     std::array<int, 2> paper_plane_grid_size_{};
     PaperMeshBatch paper_mesh_batch_;

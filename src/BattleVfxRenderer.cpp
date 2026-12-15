@@ -32,6 +32,9 @@ void drawAdditiveTextureMesh(Texture* texture, std::span<const FPoint> destinati
 void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float clipAlpha, Pointf anchor, float scale,
     float angle, float reveal, float alpha);
 
+void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& profile, BattleVfxPhase phase,
+    int frame, int duration, Pointf anchor, float scale, float angle, float reveal, float alpha, bool piercing);
+
 void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project)
 {
     const auto alpha = battleAttackRenderAlpha(effect);
@@ -156,6 +159,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         else if (effect.AttackForm == BattleAttackForm::Melee) spriteScale *= effect.UltimateCast ? .90f : .67f;
         else if (effect.UltimateCast) spriteScale *= 1.20f;
     }
+    TextureGroup* group{};
     for (const auto& sample : battleAttackSpriteSamples(effect, position))
     {
         if (!sample.alpha || sample.reveal <= 0) continue;
@@ -167,7 +171,8 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         {
             const auto phase = effect.WugongPhase;
             const auto draw = [&](int frame, float angle, float scale, float opacity) {
-                drawBattleWugongSprite(*effect.WugongVfx, phase, frame - sample.frameLag, effect.TotalFrame,
+                if (!group) group = TextureManager::getInstance()->getTextureGroup(battleVfxGroupPath(effect.WugongVfx->id));
+                drawBattleWugongSprite(*group, *effect.WugongVfx, phase, frame - sample.frameLag, effect.TotalFrame,
                     point->anchor, point->scale * spriteScale * scale, angle, sample.reveal,
                     sample.alpha / 255.0f * opacity, effect.Through != 0);
             };
@@ -277,7 +282,13 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
     }
     if (!anyDiffuse) return;
     if (beforeDraw) beforeDraw();
-    drawAdditiveTextureMesh(texture, destination, source, diffuse_, indices, lit_indices_);
+    drawSampledSurface(texture, destination, source, diffuse_, indices);
+}
+
+void BattleLightingRenderer::drawSampledSurface(Texture* texture, std::span<const FPoint> destination,
+    std::span<const FPoint> source, std::span<const Color> samples, std::span<const int> indices)
+{
+    drawAdditiveTextureMesh(texture, destination, source, samples, indices, lit_indices_);
 }
 
 template <typename Project>
@@ -448,11 +459,12 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
 }
 
 void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale, int frameIndex)
+    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale, int frameIndex,
+    const std::function<void()>& beforeDraw)
 {
     drawActor(texture, lighting, anchor, {1, 0, 0}, [=](Pointf point) -> FPoint {
         return {screenAnchor.x + point.x - anchor.x, screenAnchor.y - point.z + anchor.z};
-    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, {}, spriteScale, nullptr, frameIndex);
+    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, beforeDraw, spriteScale, nullptr, frameIndex);
 }
 
 void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
@@ -478,12 +490,14 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float
         {anchor.x, anchor.y}, {float(texture->w), float(texture->h)},
         {float(texture->dx), float(texture->dy)},
         {scale * clipScale.x, scale * clipScale.y}, angle, reveal, texture->sourceOrigin(), texture->pixelsPerUnit);
+    auto* engine = Engine::getInstance();
+    if (!BattleSceneRenderMath::spriteIntersectsCanvas(mesh, engine->getUIWidth(), engine->getUIHeight())) return;
     constexpr std::array indices{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4};
     std::array<Color, 6> colors;
     const float opacityScale = 255 * std::clamp(alpha, 0.0f, 1.0f);
     for (std::size_t i = 0; i < colors.size(); ++i)
         colors[i] = {255, 255, 255, static_cast<uint8_t>(mesh.opacity[i] * opacityScale)};
-    Engine::getInstance()->renderTextureMesh(texture->getTexture(), mesh.positions, mesh.source, colors, indices);
+    engine->renderTextureMesh(texture->getTexture(), mesh.positions, mesh.source, colors, indices);
 }
 }
 
@@ -606,7 +620,9 @@ void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf ancho
     }
 }
 
-void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phase,
+namespace
+{
+void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& profile, BattleVfxPhase phase,
     int frame, int duration, Pointf anchor, float scale, float angle, float reveal,
     float alpha, bool piercing)
 {
@@ -617,13 +633,13 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
         duration = BattleMeleeStrikeFrames;
     }
     if (clip.count <= 0 || duration <= 0) return;
-    auto* group = TextureManager::getInstance()->getTextureGroup(battleVfxGroupPath(profile.id));
     const int localFrame = phase == BattleVfxPhase::Flight
         ? (frame < 0 ? 0 : frame % clip.count)
         : std::clamp(frame * clip.count / duration, 0, clip.count - 1);
     const int index = clip.start + localFrame;
-    if (index < 0 || index >= group->getTextureCount()) return;
+    if (index < 0 || index >= group.getTextureCount()) return;
     const float contactScale = piercing && phase == BattleVfxPhase::Impact && !profile.signature ? .72f : 1.0f;
-    drawBattleVfxSpriteTexture(group->group_[index], clip.scale, clip.alpha,
+    drawBattleVfxSpriteTexture(group.group_[index], clip.scale, clip.alpha,
         anchor, scale * contactScale, angle, reveal, alpha);
+}
 }

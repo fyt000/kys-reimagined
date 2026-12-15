@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory_resource>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -55,12 +56,54 @@ inline SDL_FRect fighterTorso(Rect solid, float dx, float top)
     return {x, top - (solid.y + solid.h) + height * .32f, width, height * .42f};
 }
 
+// The union grows in painter's order. Most walls are far from every visible fighter.
+class VisibleTorsos
+{
+public:
+    VisibleTorsos(std::pmr::memory_resource* memory, std::size_t capacity) : bodies_(memory)
+    {
+        bodies_.reserve(capacity);
+    }
+
+    void add(SDL_FRect body)
+    {
+        if (empty())
+        {
+            left_ = body.x;
+            top_ = body.y;
+            right_ = body.x + body.w;
+            bottom_ = body.y + body.h;
+        }
+        else
+        {
+            left_ = std::min(left_, body.x);
+            top_ = std::min(top_, body.y);
+            right_ = std::max(right_, body.x + body.w);
+            bottom_ = std::max(bottom_, body.y + body.h);
+        }
+        bodies_.push_back(body);
+    }
+
+    bool empty() const { return bodies_.empty(); }
+
+    std::span<const SDL_FRect> candidates(SDL_FRect wall) const
+    {
+        if (wall.x >= right_ || wall.y >= bottom_ || wall.x + wall.w <= left_ || wall.y + wall.h <= top_)
+            return {};
+        return bodies_;
+    }
+
+private:
+    std::pmr::vector<SDL_FRect> bodies_;
+    float left_{}, top_{}, right_{}, bottom_{};
+};
+
 // Only torsos already submitted in painter's order participate. Measure the covered
 // fraction of the torso, so a nearby wall or a grazing sleeve does not trigger a fade.
-inline float wallOpacity(std::span<const SDL_FRect> torsos, SDL_FRect wall, auto coveredArea)
+inline float wallOpacity(const VisibleTorsos& torsos, SDL_FRect wall, auto coveredArea)
 {
     float coverage = 0;
-    for (const auto& torso : torsos)
+    for (const auto& torso : torsos.candidates(wall))
     {
         const float left = std::max(wall.x, torso.x);
         const float right = std::min(wall.x + wall.w, torso.x + torso.w);
@@ -78,7 +121,7 @@ inline float wallOpacity(std::span<const SDL_FRect> torsos, SDL_FRect wall, auto
     return 1.f - .46f * t * t * (3.f - 2.f * t);
 }
 
-inline float classicWallOpacity(std::span<const SDL_FRect> torsos, SDL_FRect wall,
+inline float classicWallOpacity(const VisibleTorsos& torsos, SDL_FRect wall,
     const std::array<Uint16, 16>& rows)
 {
     return wallOpacity(torsos, wall, [&](SDL_FRect overlap) {
@@ -101,7 +144,7 @@ inline float classicWallOpacity(std::span<const SDL_FRect> torsos, SDL_FRect wal
     });
 }
 
-inline float paperWallOpacity(std::span<const SDL_FRect> torsos, const std::array<FPoint, 4>& quad)
+inline float paperWallOpacity(const VisibleTorsos& torsos, const std::array<FPoint, 4>& quad)
 {
     const auto [left, right] = std::ranges::minmax(quad, {}, &FPoint::x);
     const auto [top, bottom] = std::ranges::minmax(quad, {}, &FPoint::y);
@@ -174,7 +217,7 @@ inline void collectLitTriangles(std::span<const Color> colors, std::span<const i
     litIndices.resize(litIndexCount);
 }
 
-constexpr void writeGridIndices(int columns, int rows, std::span<int> indices)
+constexpr void writeGridIndices(int columns, int rows, std::span<int> indices, int base = 0)
 {
     assert(indices.size() == static_cast<std::size_t>(columns * rows * 6));
     auto* next = indices.data();
@@ -182,7 +225,7 @@ constexpr void writeGridIndices(int columns, int rows, std::span<int> indices)
     for (int row = 0; row < rows; ++row)
         for (int column = 0; column < columns; ++column)
         {
-            const int a = row * stride + column, b = a + stride;
+            const int a = base + row * stride + column, b = a + stride;
             *next++ = a;
             *next++ = a + 1;
             *next++ = b + 1;
@@ -332,6 +375,20 @@ struct DirectionalSpriteMesh
     std::array<FPoint, 6> source{};
     std::array<float, 6> opacity{};
 };
+
+// A rotated or partially revealed strike can cross the viewport with its anchor outside it.
+inline bool spriteIntersectsCanvas(const DirectionalSpriteMesh& mesh, int width, int height)
+{
+    float left = mesh.positions[0].x, right = left, top = mesh.positions[0].y, bottom = top;
+    for (auto p : mesh.positions)
+    {
+        left = std::min(left, p.x);
+        right = std::max(right, p.x);
+        top = std::min(top, p.y);
+        bottom = std::max(bottom, p.y);
+    }
+    return right > 0 && bottom > 0 && left < width && top < height;
+}
 
 inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint size,
     FPoint anchor, FPoint scale, float radians, float reveal, FPoint atlasOrigin, int pixelsPerUnit)

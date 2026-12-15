@@ -3,6 +3,21 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
+TEST_CASE("Strike culling uses the revealed mesh even when its pivot is offscreen", "[battle][scene_render_math]")
+{
+    using namespace BattleSceneRenderMath;
+    const auto visible = [](FPoint hand, float angle, float reveal) {
+        return spriteIntersectsCanvas(revealedDirectionalSprite(
+            hand, {100, 20}, {50, 10}, {1, 1}, angle, reveal, {}, 2), 320, 180);
+    };
+    CHECK_FALSE(visible({-51, 40}, 0, 1));
+    CHECK(visible({-49, 40}, 0, 1));
+    CHECK(visible({350, 40}, 0, 1));
+    CHECK_FALSE(visible({350, 40}, 0, .5f));
+    CHECK(visible({40, -40}, 1.57f, 1));
+    CHECK_FALSE(visible({40, 231}, 1.57f, 1));
+}
+
 TEST_CASE("Additive lighting retains every triangle connected to a lit vertex", "[battle][scene_render_math][lighting]")
 {
     std::array colors{Color{0, 0, 0, 255}, Color{0, 0, 0, 255}, Color{0, 0, 0, 255}, Color{24, 18, 6, 255}};

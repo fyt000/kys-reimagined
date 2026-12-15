@@ -84,7 +84,7 @@ void projectVisibleGroundTiles(const Camera& camera, std::span<const Pointf> gri
         for (int x = 0; x < columns; x += TileCells)
         {
             const int right = std::min(x + TileCells, columns), bottom = std::min(y + TileCells, rows);
-            if (!camera.groundRectMayBeVisible(grid[y * stride + x], grid[bottom * stride + right])) continue;
+            if (!camera.boxMayBeVisible(grid[y * stride + x], grid[bottom * stride + right])) continue;
 
             const int base = static_cast<int>(destination.size());
             const int tileStride = right - x + 1;
@@ -742,7 +742,8 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
     Color color,
     const BattleFogOfWar* lighting,
     bool capturePlaneForOverlay,
-    const BattleSceneRenderMath::CaveCurve* curve)
+    const BattleSceneRenderMath::CaveCurve* curve,
+    const BattleSceneRenderMath::VisibleTorsos* torsos, CachedPlane* cache)
 {
     if (!texture || world.size() != 4 || source.size() != 4)
     {
@@ -788,7 +789,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
             cornerProj[i] = include(world[i]);
             // The falloff never exceeds the corner's bilinear weight.
             if (curve && (curve->shift[i].x || curve->shift[i].y))
-                include(world[i] + Pointf{curve->shift[i].x, curve->shift[i].y, 0});
+                cornerProj[i] = include(world[i] + Pointf{curve->shift[i].x, curve->shift[i].y, 0});
         }
         if (maxX < 0.0f || minX > camera.viewportWidth() || maxY < 0.0f || minY > camera.viewportHeight())
         {
@@ -796,22 +797,35 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
         }
     }
 
-    bool needsSurfaceLight = false;
-    if (lighting && lighting->hasLights())
+    if (torsos && (cache || !torsos->empty()))
     {
-        Pointf minW = world[0], maxW = world[0];
-        for (std::size_t i = 1; i < 4; ++i)
+        // The viewport test already projected the four (possibly bent) corners.
+        // A face close to the near plane may need clipping. Only fade it if all corners project.
+        bool complete = true;
+        if (minDepth - margin < clipDepth)
         {
-            minW.x = std::min(minW.x, world[i].x);
-            minW.y = std::min(minW.y, world[i].y);
-            minW.z = std::min(minW.z, world[i].z);
-            maxW.x = std::max(maxW.x, world[i].x);
-            maxW.y = std::max(maxW.y, world[i].y);
-            maxW.z = std::max(maxW.z, world[i].z);
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto shift = curve ? curve->shift[i] : FPoint{};
+                const auto p = camera.project(world[i] + Pointf{shift.x, shift.y, 0});
+                if (p.z <= camera.getNearPlane())
+                {
+                    complete = false;
+                    break;
+                }
+                cornerProj[i] = {p.x, p.y};
+            }
         }
-        const Pointf pad{margin, margin, 0};
-        needsSurfaceLight = lighting->hasLightInBounds(minW - pad, maxW + pad, false);
+        if (complete)
+        {
+            if (cache) cache->wallQuad = cornerProj;
+            if (!torsos->empty())
+                color.a = static_cast<uint8_t>(color.a * BattleSceneRenderMath::paperWallOpacity(*torsos, cornerProj));
+        }
     }
+
+    // Callers pass lighting only after a positive world bounds test.
+    const bool needsSurfaceLight = lighting != nullptr;
 
     columns = std::clamp(columns, 1, 32);
     rows = std::clamp(rows, 1, 32);
@@ -975,27 +989,9 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                 };
             }
         }
-        const std::size_t baseIdx = batch.indices.size();
-        batch.indices.resize(baseIdx + static_cast<std::size_t>(rows) * static_cast<std::size_t>(columns) * 6);
-        auto* iDst = batch.indices.data() + baseIdx;
-        const int stride = columns + 1;
-        for (int row = 0; row < rows; ++row)
-        {
-            const int rowBase = baseVertex + row * stride;
-            for (int column = 0; column < columns; ++column)
-            {
-                const int topLeft = rowBase + column;
-                const int topRight = topLeft + 1;
-                const int bottomLeft = topLeft + stride;
-                const int bottomRight = bottomLeft + 1;
-                *iDst++ = topLeft;
-                *iDst++ = topRight;
-                *iDst++ = bottomRight;
-                *iDst++ = bottomRight;
-                *iDst++ = bottomLeft;
-                *iDst++ = topLeft;
-            }
-        }
+        const auto baseIdx = batch.indices.size();
+        batch.indices.resize(baseIdx + static_cast<std::size_t>(rows * columns * 6));
+        BattleSceneRenderMath::writeGridIndices(columns, rows, std::span(batch.indices).subspan(baseIdx), baseVertex);
         return true;
     }
 
@@ -1007,7 +1003,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
         const std::size_t vertexCount = static_cast<std::size_t>(columns + 1) * static_cast<std::size_t>(rows + 1);
         batch.vertices.resize(static_cast<std::size_t>(baseVertex) + vertexCount);
         auto* vDst = batch.vertices.data() + baseVertex;
-        paper_plane_world_.resize(vertexCount);
+        paper_plane_diffuse_.resize(vertexCount);
         paper_plane_destination_.resize(vertexCount);
         paper_plane_source_.resize(vertexCount);
 
@@ -1042,7 +1038,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                 const int g = static_cast<int>(color.g) + static_cast<int>(diff.g);
                 const int b = static_cast<int>(color.b) + static_cast<int>(diff.b);
                 if (r > 255 || g > 255 || b > 255) hasOverflow = true;
-                paper_plane_world_[next] = position;
+                paper_plane_diffuse_[next] = {diff.r, diff.g, diff.b, color.a};
                 paper_plane_destination_[next] = dst;
                 paper_plane_source_[next] = uv;
                 vDst[next] = {
@@ -1053,27 +1049,9 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                 ++next;
             }
         }
-        const std::size_t baseIdx = batch.indices.size();
-        batch.indices.resize(baseIdx + static_cast<std::size_t>(rows) * static_cast<std::size_t>(columns) * 6);
-        auto* iDst = batch.indices.data() + baseIdx;
-        const int stride = columns + 1;
-        for (int row = 0; row < rows; ++row)
-        {
-            const int rowBase = baseVertex + row * stride;
-            for (int column = 0; column < columns; ++column)
-            {
-                const int topLeft = rowBase + column;
-                const int topRight = topLeft + 1;
-                const int bottomLeft = topLeft + stride;
-                const int bottomRight = bottomLeft + 1;
-                *iDst++ = topLeft;
-                *iDst++ = topRight;
-                *iDst++ = bottomRight;
-                *iDst++ = bottomRight;
-                *iDst++ = bottomLeft;
-                *iDst++ = topLeft;
-            }
-        }
+        const auto baseIdx = batch.indices.size();
+        batch.indices.resize(baseIdx + static_cast<std::size_t>(rows * columns * 6));
+        BattleSceneRenderMath::writeGridIndices(columns, rows, std::span(batch.indices).subspan(baseIdx), baseVertex);
         if (hasOverflow)
         {
             // Restore unlit base vertex colors and let the additive pass handle HDR excess cleanly.
@@ -1088,9 +1066,10 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                 BattleSceneRenderMath::writeGridIndices(columns, rows, paper_plane_indices_);
                 paper_plane_grid_size_ = gridSize;
             }
-            lightingRenderer.drawSurface(texture, *lighting, paper_plane_world_,
-                paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a,
-                [this] { flushPaperMeshBatch(); });
+            // Reuse the exact diffuse samples, including occlusion, from the base pass.
+            flushPaperMeshBatch();
+            lightingRenderer.drawSampledSurface(texture, paper_plane_destination_, paper_plane_source_,
+                paper_plane_diffuse_, paper_plane_indices_);
         }
         return true;
     }
@@ -1448,7 +1427,18 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
     }
     for (auto& sprite : paper_static_sprites_)
     {
-        if (!sprite.hasQuad) continue;
+        if (!sprite.hasQuad)
+        {
+            // Enclose upright props at every camera yaw and every grounded animation pivot.
+            const float left = -float(sprite.tex->dx);
+            const float right = left + sprite.tex->w * sprite.spriteScale;
+            const float radius = std::max(std::abs(left), std::abs(right));
+            const float top = float(sprite.tex->dy);
+            const float bottom = std::min(0.f, top) - sprite.tex->h * sprite.spriteScale;
+            sprite.worldMin = sprite.anchor + Pointf{-radius, -radius, bottom};
+            sprite.worldMax = sprite.anchor + Pointf{radius, radius, top};
+            continue;
+        }
         Pointf minW = sprite.world[0], maxW = sprite.world[0];
         for (std::size_t i = 1; i < 4; ++i)
         {
@@ -1769,15 +1759,26 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         paper_dynamic_sort_keys_[i] = {sortDepth(s.sortAnchor), static_cast<std::uint8_t>(s.turn), static_cast<std::uint32_t>(staticCount + i)};
     }
     std::sort(paper_dynamic_sort_keys_.begin(), paper_dynamic_sort_keys_.end(), sortKeyLess);
-    paper_sort_keys_.resize(paper_static_sort_keys_.size() + paper_dynamic_sort_keys_.size());
+    const bool cacheWalls = wall_projection_ && camera.sameProjection(*wall_projection_);
+    if (!cacheWalls)
+    {
+        // Filter only the painter list. An offscreen prop may still cast a visible shadow.
+        paper_visible_static_keys_.clear();
+        for (const auto& key : paper_static_sort_keys_)
+        {
+            const auto& sprite = paper_static_sprites_[key.index];
+            if (camera.boxMayBeVisible(sprite.worldMin, sprite.worldMax))
+                paper_visible_static_keys_.push_back(key);
+        }
+    }
+    paper_sort_keys_.resize(paper_visible_static_keys_.size() + paper_dynamic_sort_keys_.size());
     std::merge(
-        paper_static_sort_keys_.begin(), paper_static_sort_keys_.end(),
+        paper_visible_static_keys_.begin(), paper_visible_static_keys_.end(),
         paper_dynamic_sort_keys_.begin(), paper_dynamic_sort_keys_.end(),
         paper_sort_keys_.begin(), sortKeyLess);
 
     const auto& fog = ctx.common.fog();
     const bool hasCombatLights = fog.hasLights();
-    const bool cacheWalls = wall_projection_ && camera.sameProjection(*wall_projection_);
     if (!cacheWalls)
     {
         wall_planes_.clear();
@@ -1790,8 +1791,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         wall_planes_.resize(staticCount);
     }
 
-    std::pmr::vector<SDL_FRect> torsos(frameMemory);
-    torsos.reserve(preparedActors.size());
+    BattleSceneRenderMath::VisibleTorsos torsos(frameMemory, preparedActors.size());
     auto renderPaperTexture = [&](const PaperSprite& sprite, std::size_t index, Color drawColor)
     {
         if (sprite.texture && sprite.hasQuad)
@@ -1802,29 +1802,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             {
                 return;
             }
-            if (sprite.structuralWall && !torsos.empty())
-            {
-                // Cache only the projection. Coverage changes while the camera is stationary.
-                std::optional<std::array<FPoint, 4>> temporary;
-                auto& quad = canCache ? wall_planes_[index].wallQuad : temporary;
-                if (!quad)
-                {
-                    quad.emplace();
-                    for (int i = 0; i < 4; ++i)
-                    {
-                        const auto shift = sprite.curve.shift[i];
-                        const auto p = camera.project(sprite.world[i] + Pointf{shift.x, shift.y, 0});
-                        if (p.z <= camera.getNearPlane())
-                        {
-                            quad.reset();
-                            break;
-                        }
-                        (*quad)[i] = {p.x, p.y};
-                    }
-                }
-                if (quad)
-                    drawColor.a = static_cast<uint8_t>(drawColor.a * BattleSceneRenderMath::paperWallOpacity(torsos, *quad));
-            }
+            const auto* bodies = sprite.structuralWall ? &torsos : nullptr;
             const bool receivesLight = sprite.usePerspectiveMesh && sprite.receivesLocalLight();
             const bool litByCombat = receivesLight && hasCombatLights
                 && fog.hasLightInBounds(sprite.worldMin, sprite.worldMax, false);
@@ -1832,7 +1810,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             {
                 renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
                     divisions, divisions, drawColor, litByCombat ? &fog : nullptr, false,
-                    sprite.curve.curved ? &sprite.curve : nullptr);
+                    sprite.curve.curved ? &sprite.curve : nullptr, bodies);
                 return;
             }
             auto& plane = wall_planes_[index];
@@ -1844,7 +1822,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 const auto firstIndex = batch.indices.size();
                 renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
                     divisions, divisions, drawColor, nullptr, false,
-                    sprite.curve.curved ? &sprite.curve : nullptr);
+                    sprite.curve.curved ? &sprite.curve : nullptr, bodies, &plane);
                 plane.vertexBegin = static_cast<int>(wall_vertices_.size());
                 wall_vertices_.insert(wall_vertices_.end(), batch.vertices.begin() + base, batch.vertices.end());
                 plane.vertexEnd = static_cast<int>(wall_vertices_.size());
@@ -1855,6 +1833,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 plane.ready = true;
                 return;
             }
+            if (plane.wallQuad && !torsos.empty())
+                drawColor.a = static_cast<uint8_t>(drawColor.a * BattleSceneRenderMath::paperWallOpacity(torsos, *plane.wallQuad));
             batch.vertices.insert(batch.vertices.end(), wall_vertices_.begin() + plane.vertexBegin,
                 wall_vertices_.begin() + plane.vertexEnd);
             // Sight can change while the camera is stationary.
@@ -1960,7 +1940,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                     const auto b = camera.project(localPoint(r.x + r.w, r.y));
                     if (a.z > camera.getNearPlane() && b.z > camera.getNearPlane()
                         && a.x < sceneW && b.x > 0 && a.y < sceneH && b.y > 0)
-                        torsos.push_back({a.x, a.y, b.x - a.x, b.y - a.y});
+                        torsos.add({a.x, a.y, b.x - a.x, b.y - a.y});
                 }
                 // Share the 2D body bounds, excluding transparent margins, and clip against the near plane before projecting.
                 const float bodyTop = std::min(128.0f, top);

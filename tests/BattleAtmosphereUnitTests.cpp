@@ -1114,26 +1114,43 @@ TEST_CASE("Only substantial wall coverage fades a previously drawn torso", "[che
     std::array<Uint16, 16> rows{};
     rows.fill(0xffff);
     const std::array<FPoint, 4> face{{{0, 0}, {80, 0}, {80, 80}, {0, 80}}};
-    CHECK(classicWallOpacity({}, wall, rows) == 1);
-    CHECK(paperWallOpacity({}, face) == 1);
-    std::array torsos{SDL_FRect{74, 20, 20, 40}};
+    VisibleTorsos torsos(std::pmr::get_default_resource(), 4);
     CHECK(classicWallOpacity(torsos, wall, rows) == 1);
     CHECK(paperWallOpacity(torsos, face) == 1);
-    torsos.front().x = 70;
+    torsos.add({100, 100, 20, 40});
+    CHECK(torsos.candidates(wall).empty());
+    torsos.add({74, 20, 20, 40});
+    CHECK(torsos.candidates(wall).size() == 2);
+    CHECK(classicWallOpacity(torsos, wall, rows) == 1);
+    CHECK(paperWallOpacity(torsos, face) == 1);
+    torsos.add({70, 20, 20, 40});
     const float partial = classicWallOpacity(torsos, wall, rows);
     CHECK(partial < 1);
     CHECK(partial > .54f);
     CHECK(paperWallOpacity(torsos, face) == partial);
-    torsos.front().x = 60;
+    torsos.add({60, 20, 20, 40});
     CHECK(classicWallOpacity(torsos, wall, rows) < partial);
     CHECK(paperWallOpacity(torsos, face) < partial);
     rows.fill(0x0fff);
     CHECK(classicWallOpacity(torsos, wall, rows) == 1);
     const std::array<FPoint, 4> cap{{{0, 40}, {40, 0}, {80, 40}, {40, 80}}};
-    torsos.front() = {0, 0, 20, 20};
-    CHECK(paperWallOpacity(torsos, cap) == 1);
-    torsos.front() = {30, 30, 20, 20};
-    CHECK(paperWallOpacity(torsos, cap) < partial);
+    VisibleTorsos beneathCap(std::pmr::get_default_resource(), 2);
+    beneathCap.add({0, 0, 20, 20});
+    CHECK(paperWallOpacity(beneathCap, cap) == 1);
+    beneathCap.add({30, 30, 20, 20});
+    CHECK(paperWallOpacity(beneathCap, cap) < partial);
+}
+
+TEST_CASE("Paper bounds keep straddling walls with hidden bases and reject disjoint boxes", "[chess][atmosphere]")
+{
+    const Camera camera({0, 0, 50}, {0, 100, 50}, 200, 100, 90, 8);
+    CHECK_FALSE(camera.boxMayBeVisible({-10, 20, 0}, {10, 25, 0}));
+    CHECK(camera.boxMayBeVisible({-10, 20, 0}, {10, 25, 100}));
+    CHECK(camera.boxMayBeVisible({-10, -20, 40}, {10, 20, 60}));
+    CHECK_FALSE(camera.boxMayBeVisible({-10, -20, 40}, {10, 7, 60}));
+    CHECK_FALSE(camera.boxMayBeVisible({41, 15, 40}, {50, 20, 60}));
+    CHECK(camera.boxMayBeVisible({40, 15, 40}, {50, 20, 60}));
+    CHECK(camera.boxMayBeVisible({-60, 20, 40}, {60, 25, 60}));
 }
 
 TEST_CASE("Paper cast gradients survive near plane clipping", "[chess][atmosphere]")
