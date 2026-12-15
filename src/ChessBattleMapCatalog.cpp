@@ -1,4 +1,5 @@
 #include "ChessBattleMapCatalog.h"
+#include "BattlefieldData.h"
 #include "BiomeKit.h"
 #include "ChessSessionTypes.h"
 #include "Utf8Path.h"
