@@ -7,14 +7,31 @@ The numbers match the [playtest checklist](chess-playtest.md). This note covers 
 The old title gate requested four interface archives, the full biome packs for hub 53 and the title music. Loading a save could then prepare 53 again before the actual destination. Decoding sprites, building shadow metadata, staging textures and uploading atlas pages took time even when most of a sheet was offscreen.
 
 - The first title frame now appears before that work. The menu accepts input while the control icons warm up. WASM music loads independently. The roadmap, status and synergy views request their own art.
-- Hub entry queues the destination's referenced sprites. It skips resident frames and only shows a loading panel if the queue still needs work after a budgeted pass. Required assets support retry. The archive still travels as a whole when a sprite inside it is needed.
+- Hub entry queues the destination's referenced sprites. It skips resident frames and only shows a loading panel if the queue still needs work after a budgeted pass. The archive still travels as a whole when a sprite inside it is needed.
 - The pre-battle overview is visible while portraits, gear, manuals, fighter poses, effects, glyphs and terrain are prepared. Music can start independently. Opening a detail view holds a pending request to continue.
 
-The [browser loader](../wasm/wasm-loader.js) allows two speculative fetches before map selection and yields to foreground requests. Once the encounter is confirmed, it can prefetch six files at a time alongside a foreground request. It keeps the same 8 MiB limit on retained prefetch data. The [overview](../src/ChessBattleOverview.cpp) queues the required attack and impact clips while fighter sheets are loading. The normal load steps still decode those clips, report failures and allow retries.
+The [browser loader](../wasm/wasm-loader.js) allows two speculative fetches before map selection and yields to foreground requests. Once the encounter is confirmed, it can prefetch six files at a time alongside a foreground request. It keeps the same 8 MiB limit on retained prefetch data. The [overview](../src/ChessBattleOverview.cpp) queues the required attack and impact clips while fighter sheets are loading. One ordered queue publishes terrain and all four idle facings before opening formation. Later atlas uploads cannot move that milestone backwards. The simulation starts only after the final combat upload. With position swapping disabled, the overview waits for the final upload.
+
+A failed speculative request can be fetched normally when needed. The browser gives a foreground fetch one extra attempt on a network error or HTTP 408, 502, 503 or 504. Optional loads may be skipped. A required failure stops the queue. Web players can reload the game and native players can exit. Both actions are explicit and discard unsaved changes. The [post-battle autosave policy](../src/ChessGameSession.cpp) remains unchanged.
 
 In the local 1280×720 courtyard test, the 36 WAV files totaled about 410 KiB. Serial requests occupied the last 5.8–6.4 seconds of the original loads. With six prefetches, the final WAV arrived 4.1–4.2 seconds after preparation began, ahead of the remaining art. Full preparation took 6.81–7.06 seconds in seven runs. The original single runs took 18.04 seconds in Classic and 21.37 seconds in Paper. The difference includes artwork scheduling and depends on the server, cache and connection.
 
-[The frame scheduler](../src/ScenePreloader.cpp) allows **12 ms native or 11 ms WASM** when idle and **5 ms** with pointer motion. It reserves 2 ms before starting another step, yields after the current step on a discrete input and prioritizes atlas flushing at 2 MiB staged. Native decoding uses 2–6 workers. WASM yields on pending downloads. These are soft limits. One decode, archive read or GPU upload can run long. Configuration parsing and restoring a save still include synchronous work. No end-to-end browser time is inferred from these budgets.
+[The frame scheduler](../src/ScenePreloader.cpp) allows **12 ms native or 11 ms WASM** when idle and **5 ms** with pointer motion. It reserves 2 ms before starting another step, yields after the current step on a discrete input and prioritizes atlas flushing at 2 MiB staged. [SpriteDecodeJob](../src/SpriteDecodeJob.cpp) uses 2–6 workers on native platforms. On the web, [one worker](../wasm/sprite-worker.cpp) starts on the first queued decode, typically when the title menu warms its icons after appearing. Both use the [same decoder](../src/TextureUpload.cpp) for pixels, crops, shadow measurements and white masks. The queue looks ahead by up to 24 primary sprites per batch. Animation frames are staged together. If the worker is unavailable the game can decode the retained sources locally.
+
+These are soft frame limits. The main thread still reads archives, uploads textures and processes configuration and saves. On-demand images outside the preloader can still decode during drawing.
+
+### Browser battle preparation
+
+A local test compared `c76ce96b` with `841f9dea` using headless Chromium 156.0.8078.4 at 1280×720 and the [no-zhijiang fixture](../tools/dev/generate_chess_ui_fixtures.py) with 10 allies, 5 enemies and position swapping disabled. Each run loaded a fresh page, continued the save, entered the courtyard battle and requested Start immediately. The timed interval began at confirmed battle prefetch and ended when that scope closed before combat. It excludes page startup and the worker download. Each build got a warm-up pair, then four alternating comparisons with a fresh HTTP cache followed by a second page in the same browser context. The OS file cache stayed warm.
+
+| Build and HTTP cache | Preparation median (range) | Frame gaps sampled | Mean / p50 / p95 / p99 / max gap in ms |
+| --- | --- | ---: | --- |
+| `c76ce96b`, cold | 9.08 s (8.69–9.63) | 1,336 | 27.2 / 26.9 / 32.2 / 34.3 / 36.6 |
+| Worker, cold | 6.67 s (6.48–7.42) | 1,489 | 18.2 / 17.9 / 21.1 / 24.9 / 29.9 |
+| `c76ce96b`, warm | 9.04 s (8.77–9.39) | 1,330 | 27.1 / 26.7 / 32.3 / 34.8 / 37.8 |
+| Worker, warm | 6.68 s (6.51–7.21) | 1,483 | 18.2 / 17.9 / 20.6 / 24.6 / 26.1 |
+
+Gaps measure consecutive browser animation callbacks during preparation. They include rendering and scheduling time. The worker completed 2,680 decodes per page including menu and hub, with at most 24 outstanding. The worker script was 1,548,507 bytes before HTTP compression. These measurements compare the full loading changes on localhost. They do not predict the download cost on a remote connection.
 
 ## 2, 4, 5, 17, 18 · Reading a fight
 
