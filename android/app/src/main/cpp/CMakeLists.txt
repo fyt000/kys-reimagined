@@ -55,7 +55,6 @@ target_link_libraries(main
 
 # Additional static libs from vcpkg
 target_link_libraries(main
-    fluidsynth
     freetype
     png
     webpdemux webpmux webp sharpyuv

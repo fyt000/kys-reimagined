@@ -164,6 +164,12 @@
     <ClCompile Include="Audio.cpp">
       <Filter>audio</Filter>
     </ClCompile>
+    <ClCompile Include="MusicSynth.cpp">
+      <Filter>audio</Filter>
+    </ClCompile>
+    <ClCompile Include="MidiSequence.cpp">
+      <Filter>audio</Filter>
+    </ClCompile>
     <ClCompile Include="Weather.cpp">
       <Filter>weather</Filter>
     </ClCompile>
@@ -350,6 +356,15 @@
       <Filter>texture</Filter>
     </ClInclude>
     <ClInclude Include="Audio.h">
+      <Filter>audio</Filter>
+    </ClInclude>
+    <ClInclude Include="MusicSynth.h">
+      <Filter>audio</Filter>
+    </ClInclude>
+    <ClInclude Include="MidiSequence.h">
+      <Filter>audio</Filter>
+    </ClInclude>
+    <ClInclude Include="MusicQueue.h">
       <Filter>audio</Filter>
     </ClInclude>
     <ClInclude Include="Weather.h">

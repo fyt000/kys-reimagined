@@ -1,5 +1,5 @@
 # Custom overlay triplet for kys-cpp WASM build.
-# Extends the vcpkg community triplet and adds -fexceptions (required by FluidSynth).
+# Keep exception handling consistent with the game's coroutine code.
 
 set(VCPKG_ENV_PASSTHROUGH_UNTRACKED EMSCRIPTEN_ROOT EMSDK PATH)
 
@@ -26,6 +26,5 @@ set(VCPKG_LIBRARY_LINKAGE static)
 set(VCPKG_CMAKE_SYSTEM_NAME Emscripten)
 set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "${EMSCRIPTEN_ROOT}/cmake/Modules/Platform/Emscripten.cmake")
 
-# FluidSynth requires C++ exceptions for its WASM build.
 set(VCPKG_C_FLAGS "-fexceptions")
 set(VCPKG_CXX_FLAGS "-fexceptions")

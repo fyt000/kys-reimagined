@@ -16,12 +16,7 @@
         "webp"
       ]
     },
-    {
-      "name": "sdl3-mixer",
-      "features": [
-        "fluidsynth"
-      ]
-    },
+    "sdl3-mixer",
     "sdl3-ttf",
     "unordered-dense",
     "yaml-cpp"

@@ -195,41 +195,15 @@ fi
 # fi
 
 # ============================================================
-# 7. FluidSynth (MIDI synthesizer - built from source with cpp11 osal)
+# 7. stb_vorbis (for TinySoundFont SF3 decoding in the worker)
 # ============================================================
-echo "--- Building FluidSynth ---"
-FLUIDSYNTH_DIR="${DEPS_DIR}/fluidsynth"
-if [ ! -f "${INSTALL_DIR}/lib/libfluidsynth.a" ]; then
-    if [ ! -d "${FLUIDSYNTH_DIR}" ]; then
-        cd "${DEPS_DIR}"
-        git clone --depth 1 https://github.com/FluidSynth/fluidsynth.git
-    fi
-    mkdir -p "${FLUIDSYNTH_DIR}/build_wasm"
-    cd "${FLUIDSYNTH_DIR}/build_wasm"
-    emcmake cmake .. \
-        -DCMAKE_INSTALL_PREFIX="${INSTALL_DIR}" \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DBUILD_SHARED_LIBS=OFF \
-        -Dosal=cpp11 \
-        -Denable-libsndfile=ON \
-        -DCMAKE_PREFIX_PATH="${INSTALL_DIR}" \
-        -Denable-libinstpatch=0 \
-        -DCMAKE_C_FLAGS="-fexceptions" \
-        -DCMAKE_CXX_FLAGS="-fexceptions" \
-        -G Ninja
-    emmake ninja libfluidsynth
-    # Manual install (skip fluidsynth CLI which may fail to link)
-    cp src/libfluidsynth.a "${INSTALL_DIR}/lib/"
-    cp -r "${FLUIDSYNTH_DIR}/include/fluidsynth" "${INSTALL_DIR}/include/"
-    cp include/fluidsynth/version.h "${INSTALL_DIR}/include/fluidsynth/"
-    cp include/fluidsynth.h "${INSTALL_DIR}/include/"
-    echo "FluidSynth done."
-else
-    echo "FluidSynth already built, skipping."
+if [ ! -f "${INSTALL_DIR}/include/stb_vorbis.c" ]; then
+    curl -fsSL https://raw.githubusercontent.com/nothings/stb/f75e8d1cad7d90d72ef7a4661f1b994ef78b4e31/stb_vorbis.c \
+        -o "${INSTALL_DIR}/include/stb_vorbis.c"
 fi
 
 # ============================================================
-# 8. SDL3_mixer (prerelease - build from source with FluidSynth)
+# 8. SDL3_mixer (sound effects and post-mix output)
 # ============================================================
 echo "--- Building SDL3_mixer ---"
 SDLMIXER_DIR="${DEPS_DIR}/SDL_mixer"
@@ -252,10 +226,7 @@ if [ ! -f "${INSTALL_DIR}/lib/libSDL3_mixer.a" ]; then
         -DSDLMIXER_TESTS=OFF \
         -DSDLMIXER_WAVE=ON \
         -DSDLMIXER_MP3=OFF \
-        -DSDLMIXER_MIDI=ON \
-        -DSDLMIXER_MIDI_TIMIDITY=OFF \
-        -DSDLMIXER_MIDI_FLUIDSYNTH=ON \
-        -DSDLMIXER_MIDI_FLUIDSYNTH_SHARED=OFF \
+        -DSDLMIXER_MIDI=OFF \
         -DSDLMIXER_FLAC=OFF \
         -DSDLMIXER_OPUS=OFF \
         -DSDLMIXER_VORBIS_STB=OFF \

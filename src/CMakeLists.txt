@@ -21,7 +21,6 @@ if(KYS_BUILD_GAME OR BUILD_TESTING)
     find_package(SDL3_image CONFIG REQUIRED)
     find_package(SDL3_mixer CONFIG REQUIRED)
     find_package(SDL3_ttf CONFIG REQUIRED)
-    find_package(FluidSynth CONFIG REQUIRED)
     find_package(PNG REQUIRED)
     find_package(WebP CONFIG REQUIRED)
 endif()
@@ -138,7 +137,6 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
         WebP::webp
         yaml-cpp::yaml-cpp
         libzip::zip
-        FluidSynth::libfluidsynth
     )
 endif()
 

@@ -1,13 +1,17 @@
 #ifndef KYS_SRC_AUDIO_H
 #define KYS_SRC_AUDIO_H
 
+#include "MusicQueue.h"
+#include <memory>
+#ifndef __EMSCRIPTEN__
+#include <thread>
+#endif
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "SDL3_mixer/SDL_mixer.h"
 
-using MUSIC = MIX_Audio*;
 using WAV = MIX_Audio*;
 enum class AssetReadiness;
 enum class BattleAudio { Music, Attack, Effect };
@@ -21,7 +25,6 @@ public:
         return &a;
     }
 
-    void init();
     void playMusic(int num);
 #ifdef __EMSCRIPTEN__
     void updateMusic();
@@ -50,32 +53,24 @@ private:
     Audio();
     virtual ~Audio();
 
-#ifdef __EMSCRIPTEN__
-    bool music_paused_ = false;
-    int playing_music_ = -1;
-    int prepared_music_ = -1;
-    MIX_Track* standby_{};
-    void discardStandby();
-    bool bindMusic(int id, bool prefetch);
-#else
-    std::unordered_map<int, MUSIC> music_;
+    std::unique_ptr<Music::Queue> music_;
+#ifndef __EMSCRIPTEN__
+    std::atomic<int> prefetch_{-1};
+    std::jthread producer_;
+    void produce(std::stop_token stop, const std::string& path, int rate);
 #endif
     std::unordered_map<int, WAV> asound_, esound_;
     std::unordered_map<int, WAV> voice_;
-    MUSIC current_music_{ };
     WAV current_sound_{ };
 
     int volume_ = 20;
     int volume_wav_ = 50;
     int current_music_index_ = -1;
-    MIX_Track* track_music_{ };
     std::vector<MIX_Track*> track_wav_;
     MIX_Mixer* mixer_{ };
     int current_track_num_ = 0;
 
-    MUSIC loadMusic(const std::string& file);
     static WAV loadWav(const std::string& file);
-    bool startMusic();
     void playWav(WAV w, int volume, int track_num = -1);
 };
 

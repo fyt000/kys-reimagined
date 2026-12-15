@@ -29,23 +29,7 @@
         "svg"
       ]
     },
-    {
-      "name": "libsndfile",
-      "default-features": false,
-      "features": ["external-libs"]
-    },
-    {
-      "name": "fluidsynth",
-      "default-features": false,
-      "features": [
-        "sndfile"
-      ]
-    },
-    {
-      "name": "sdl3-mixer",
-      "features": [
-        "fluidsynth"
-      ]
-    }
+    "stb",
+    "sdl3-mixer"
   ]
 }

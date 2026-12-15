@@ -7,8 +7,5 @@ The SoundFont license does not grant rights in the MIDI compositions.
 Portions of this software are copyright © 1996–2024 The FreeType Project
 (www.freetype.org). All rights reserved. FreeType is used under the FTL.
 
-This game uses FluidSynth 2.5.2, copyright © 2000–2025 Peter Hanappe and
-others, under the GNU Lesser General Public License version 2.1 or later.
-Web builds also use libsndfile 1.2.2, copyright © 1999–2016 Erik de Castro
-Lopo and contributors, under the same license. See the corresponding
-vcpkg sections for the license text.
+The MIDI synthesizer uses TinySoundFont (MIT). Web builds decode the
+compressed SoundFont samples with stb_vorbis. See their respective notices.

@@ -104,7 +104,7 @@ def convert_sf2(original, streams=None):
     position = 0
     for header, stream in zip(headers, streams):
         converted = header.copy()
-        # FluidSynth subtracts one from SHDR end before decoding the byte range.
+        # SF3 stores exclusive byte ranges and sample-relative loop points.
         converted[1:3] = position, position + len(stream)
         converted[3:5] = header[3] - header[1], header[4] - header[1]
         converted[9] |= 0x10

@@ -4,8 +4,7 @@
 The repository's music assets are standard SMF files. Some are format 0 with a
 single track, while others contain multiple tracks. This tool scans those files,
 reports unmatched note-on / note-off pairs, trims trailing junk after the
-end-of-track marker, and can append synthetic note-off events so FluidSynth
-stops warning about pending voices.
+end-of-track marker, and can append synthetic note-off events for pending voices.
 
 Usage examples:
 

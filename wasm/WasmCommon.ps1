@@ -68,7 +68,6 @@ function Install-WasmDependencies
     Ensure-PathExists -Path $manifestFile -Message "WASM vcpkg manifest not found at $manifestFile"
 
     $overlayTriplets = Join-Path $Paths.WasmDir 'triplets'
-    $wasmOverlayPorts = Join-Path $Paths.WasmDir 'ports'
 
     Write-Host '=== Installing WASM dependencies ==='
     New-Item -ItemType Directory -Force -Path $Paths.VcpkgInstallRoot | Out-Null
@@ -81,11 +80,6 @@ function Install-WasmDependencies
         '--triplet=wasm32-emscripten',
         "--overlay-triplets=$overlayTriplets"
     )
-
-    if (Test-Path $wasmOverlayPorts)
-    {
-        $arguments += "--overlay-ports=$wasmOverlayPorts"
-    }
 
     Invoke-NativeCommand -FilePath $vcpkgExe -ArgumentList $arguments
 }
@@ -290,6 +284,7 @@ function Get-WasmBuildArtifactNames
     @(
         (Get-WasmMainHtmlFileName)
         'kyschess.js'
+        'music-worker.js'
         (Get-WasmManifestFileName)
         'kyschess.wasm'
     )

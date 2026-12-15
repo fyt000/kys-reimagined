@@ -20,7 +20,7 @@ function Write-ReleaseNotices
     $root = Split-Path $PSScriptRoot
     $share = Join-Path $TripletDir 'share'
     $notices = [ordered]@{ 'KYS Reimagined' = Join-Path $root 'LICENSE' }
-    foreach ($name in 'Upstream', 'Cocos2dx', 'OpenCC-Apache-2.0', 'Apache-2.0', 'LXGW-ZhenKai-OFL', 'CascadiaMono-OFL', 'FluidR3-MIT', 'stb_vorbis', 'RuntimeAssets') {
+    foreach ($name in 'Upstream', 'Cocos2dx', 'OpenCC-Apache-2.0', 'Apache-2.0', 'LXGW-ZhenKai-OFL', 'CascadiaMono-OFL', 'FluidR3-MIT', 'stb_vorbis', 'TinySoundFont', 'RuntimeAssets') {
         $notices[$name] = Join-Path $root "licenses/$name.txt"
     }
 

@@ -1,6 +1,9 @@
-// The network never calls back into an unwound Asyncify stack. The game polls
-// take() once per frame and opens only fully populated local files.
-function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024) {
+// The game polls rendered blocks. Network and worker messages never enter
+// an unwound Asyncify stack or run synthesis on the game's audio callback.
+function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024,
+                           createWorker = () => new Worker('music-worker.js'),
+                           readMidi = path => FS.readFile(path)) {
+    let rate;
     const cache = new Map();
     const pending = new Map();
     const queue = [];
@@ -106,64 +109,77 @@ function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024
         return bank;
     }
 
+    function cancel(job) {
+        job?.worker?.terminate();
+        if (current === job) current = undefined;
+        if (speculative === job) speculative = undefined;
+    }
+
     function request(id, prefetch = false) {
         if (id < 0) {
-            current = speculative = undefined;
-            return;
+            cancel(current);
+            cancel(speculative);
+            return false;
         }
-        if (current?.id === id) return;
+        if (current?.id === id) return false;
+        if (!prefetch) cancel(current);
         if (speculative?.id === id) {
-            if (!prefetch) {
-                current = speculative;
-                speculative = undefined;
-            }
-            return;
-        }
-        const job = {id};
-        if (prefetch) speculative = job;
-        else {
-            current = job;
+            if (prefetch) return false;
+            current = speculative;
             speculative = undefined;
+            return true;
         }
+        cancel(speculative);
+        const job = {id, blocks: []};
+        if (prefetch) speculative = job;
+        else current = job;
         const wanted = () => current === job || speculative === job;
-        const midi = assets.find('/game/music/' + id + '.mid');
-        if (midi?._loadError) assets.invalidateFile('/game/music/' + id + '.mid');
+        function failed(error) {
+            if (!wanted()) return;
+            cancel(job);
+            evict(id);
+            console.warn('Music ' + id + ' unavailable', error);
+        }
+        const path = '/game/music/' + id + '.mid';
+        const midi = assets.find(path);
+        if (midi?._loadError) assets.invalidateFile(path);
         Promise.all([midi ? assets.load(midi) : Promise.reject(new Error('Missing MIDI')), assemble(id, wanted)])
             .then(([, bank]) => {
-                if (wanted()) job.bank = bank;
-            }).catch(error => {
                 if (!wanted()) return;
-                if (current === job) current = undefined;
-                if (speculative === job) speculative = undefined;
-                evict(id);
-                console.warn('Music ' + id + ' unavailable', error);
-            });
+                const bytes = readMidi(path);
+                const worker = job.worker = createWorker();
+                worker.onerror = failed;
+                worker.onmessage = ({data}) => {
+                    if (!wanted()) return;
+                    if (data.error) return failed(data.error);
+                    job.blocks.push(data);
+                };
+                worker.postMessage({bank, midi: bytes, rate}, [bank.buffer, bytes.buffer]);
+            }).catch(failed);
+        return true;
     }
 
-    function take() {
-        if (!current?.bank) return null;
-        const bank = current.bank;
-        current = undefined;
-        return bank;
+    function read(heap, offset) {
+        if (!current?.blocks.length) return false;
+        const block = current.blocks.shift();
+        heap.set(new Float32Array(block), offset);
+        current.worker.postMessage(block, [block]);
+        return true;
     }
 
-    // Start the grace period only when other battle assets have finished.
-    // Abandon this speculative request on timeout, without touching current music.
+    // The first PCM block, not just a downloaded SF3, makes a battle song ready.
     function waitingForPrefetch(id, now) {
-        if (speculative?.id !== id || speculative.bank) return false;
+        if (speculative?.id !== id || speculative.blocks.length) return false;
         speculative.deadline ??= now + 5000;
         if (now < speculative.deadline) return true;
-        speculative = undefined;
+        cancel(speculative);
         console.warn('Music ' + id + ' timed out during battle preparation');
         return false;
     }
 
-    function takePrefetched(id) {
-        if (speculative?.id !== id || !speculative.bank) return null;
-        const bank = speculative.bank;
-        speculative = undefined;
-        return bank;
+    function available(id) {
+        return current?.id === id || (speculative?.id === id && speculative.blocks.length > 0);
     }
 
-    return {request, take, waitingForPrefetch, takePrefetched};
+    return {request, read, waitingForPrefetch, available, setRate(value) { rate = value; }};
 }

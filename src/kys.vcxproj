@@ -159,6 +159,8 @@
     <ClCompile Include="..\others\Hanz2Piny.cpp" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Audio.cpp" />
+    <ClCompile Include="MidiSequence.cpp" />
+    <ClCompile Include="MusicSynth.cpp" />
     <ClCompile Include="BattleSceneCamera.cpp" />
     <ClCompile Include="BattleSceneFrameApplier.cpp" />
     <ClCompile Include="BattlePositionSwap.cpp" />
@@ -299,6 +301,9 @@
     <ClInclude Include="resource.h" />
     <ClInclude Include="Application.h" />
     <ClInclude Include="Audio.h" />
+    <ClInclude Include="MidiSequence.h" />
+    <ClInclude Include="MusicSynth.h" />
+    <ClInclude Include="MusicQueue.h" />
     <ClInclude Include="BattleMap.h" />
     <ClInclude Include="battle\BattleAttackSystem.h" />
     <ClInclude Include="battle\BattleCastSystem.h" />

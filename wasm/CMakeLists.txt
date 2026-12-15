@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(kys-wasm)
 
-set(KYS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+get_filename_component(KYS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 include("${KYS_ROOT}/cmake/KysSources.cmake")
 include("${KYS_ROOT}/cmake/KysDeterministicFloatingPoint.cmake")
 
@@ -17,9 +17,10 @@ endif()
 
 find_package(Boost CONFIG REQUIRED COMPONENTS cobalt)
 find_package(unordered_dense CONFIG REQUIRED)
-find_package(SndFile CONFIG REQUIRED)
 
 kys_collect_all_game_sources(SRC_LIST "${KYS_ROOT}")
+set(MUSIC_SOURCES "${KYS_ROOT}/src/MidiSequence.cpp" "${KYS_ROOT}/src/MusicSynth.cpp")
+list(REMOVE_ITEM SRC_LIST ${MUSIC_SOURCES})
 
 # Include directories
 include_directories(
@@ -40,7 +41,18 @@ add_compile_options(
     -fexceptions
 )
 
+# A dedicated, self-contained Worker keeps Vorbis decoding and synthesis off
+# the Asyncify game stack. No pthread pool or cross-origin isolation required.
+add_executable(music-worker music-worker.cpp ${MUSIC_SOURCES})
+target_link_options(music-worker PRIVATE
+    --no-entry -O3 -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
+    -sEXPORTED_FUNCTIONS=_malloc,_free
+    -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sFILESYSTEM=0
+    --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/music-worker.js")
+set_target_properties(music-worker PROPERTIES LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/music-worker.js")
+
 add_executable(kyschess ${SRC_LIST})
+add_dependencies(kyschess music-worker)
 target_compile_definitions(kyschess PRIVATE BOOST_ASIO_DISABLE_THREADS)
 kys_enable_deterministic_floating_point(kyschess)
 
@@ -49,8 +61,6 @@ target_link_libraries(kyschess
     Boost::cobalt
     unordered_dense::unordered_dense
     SDL3_mixer
-    fluidsynth
-    SndFile::sndfile
     SDL3_image
     webpdemux
     webpmux
