@@ -181,6 +181,12 @@ class SpriteTests(unittest.TestCase):
         neighbors[2, 2] = "F"
         self.assertEqual(riverside.wet_corner_mask(neighbors), 0)
 
+    def test_ferry_hub_water_is_packed_even_without_a_matching_battle_shore(self) -> None:
+        layout = np.full((riverside.GRID + 2, riverside.GRID + 2), "G")
+        tiles = riverside.water_animation_tiles(layout)
+        ids = {4160 + mask * 16 + tx + ty * 4 for mask, tx, ty in tiles}
+        self.assertEqual(ids, set(range(4216, 4220)) | set(range(4400, 4416)))
+
     def test_riverside_water_frames_animate_and_fade_at_dry_edges(self) -> None:
         tile_w, tile_h = 72, 36
         inland = riverside.make_riverside_water_frames(tile_w, tile_h, 0, 0, 15)

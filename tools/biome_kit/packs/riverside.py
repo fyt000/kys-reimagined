@@ -41,6 +41,20 @@ def wet_corner_mask(neighbors: np.ndarray) -> int:
     return sum(1 << i for i, corner in enumerate(corners) if corner.all())
 
 
+def water_animation_tiles(layout: np.ndarray) -> set[tuple[int, int, int]]:
+    tiles = {
+        (wet_corner_mask(layout[y : y + 3, x : x + 3]), x % 4, y % 4)
+        for y in range(GRID)
+        for x in range(GRID)
+        if layout[y + 1, x + 1] == "W"
+    }
+    # The ferry hub uses this pack independently of the battle layout. Its
+    # straight north bank ends at row 22, with only the two north corners wet.
+    tiles.update((15, x, y) for y in range(4) for x in range(4))
+    tiles.update((3, x, 22 % 4) for x in range(4))
+    return tiles
+
+
 def make_riverside_water_frames(tile_w: int, tile_h: int, tx: int, ty: int, mask: int) -> list[Image.Image]:
     """Make six synchronized glint overlays whose alpha tapers to zero at dry edges."""
     fx, fy, inside = diamond_coordinates(tile_w, tile_h, extent=1.0)
@@ -257,20 +271,13 @@ def _assemble_pack(
         sprites[SNOW_TRACK_BASE + periodic] = track[tx, ty]
 
     fx, fy, inside = diamond_coordinates(tile_w, tile_h, center=0.0)
-    water_tiles = {
-        (wet_corner_mask(layout[y : y + 3, x : x + 3]), x % 4, y % 4)
-        for y in range(GRID)
-        for x in range(GRID)
-        if layout[y + 1, x + 1] == "W"
-    }
-
     for base, meadow, road in ((NATURAL_BLEND_BASE, grass, dirt), (SNOW_BLEND_BASE, powder, track)):
         sprites.update(_build_blends(
             layout, {"G": meadow, "D": road, "W": river, "B": wood},
             base, tile_size, fx, fy, inside, shoal, ice,
         ))
 
-    for mask, tx, ty in sorted(water_tiles):
+    for mask, tx, ty in sorted(water_animation_tiles(layout)):
         sprites[4160 + mask * 16 + tx + ty * 4] = (
             make_riverside_water_frames(tile_w, tile_h, tx, ty, mask),
             (tile_w, tile_h),
