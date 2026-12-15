@@ -75,6 +75,7 @@ struct ChessSelectionItem
     std::string actionLabel;
     std::string key;
     bool allowFavorite{};
+    std::optional<ChessUiStyle::Icon> badgeIcon;
 };
 
 ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained);

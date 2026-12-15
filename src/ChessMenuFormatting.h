@@ -210,6 +210,23 @@ inline std::string chessVictoryComboBonusText(
     return std::format("({}+${})", source ? source->name : "羈絆", bonus);
 }
 
+struct ChessExpeditionProgress
+{
+    int completed{};
+    int total{};
+
+    bool allComplete() const { return total > 0 && completed == total; }
+};
+
+inline ChessExpeditionProgress chessExpeditionProgress(const ChessSessionState& state, const ChessGameContent& content)
+{
+    const auto& challenges = content.balance().challenges;
+    const auto completed = std::ranges::count_if(challenges, [&](const auto& challenge) {
+        return state.completedChallengeNames.contains(challenge.name);
+    });
+    return {static_cast<int>(completed), static_cast<int>(challenges.size())};
+}
+
 inline std::vector<std::string> chessChallengeBrowseNames(const ChessGameContent& content)
 {
     std::vector<std::string> names;

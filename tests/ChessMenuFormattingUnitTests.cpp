@@ -579,6 +579,32 @@ TEST_CASE("challenge browsing is driven by configured rows rather than current l
     CHECK((chessChallengeBrowseNames(*content) == std::vector<std::string>{"第一場", "第二場", "第三場"}));
 }
 
+TEST_CASE("expedition completion requires every configured challenge after rewards", "[chess][menu-formatting][challenge]")
+{
+    ChessSessionState state;
+    state.campaignComplete = true;
+    CHECK_FALSE(chessExpeditionProgress(state, ChessGameContent(ChessGameContentData{})).allComplete());
+
+    ChessGameContentData data;
+    data.balance.challenges.resize(2);
+    data.balance.challenges[0].name = "第一場";
+    data.balance.challenges[1].name = "第二場";
+    const ChessGameContent content(std::move(data));
+    state.completedChallengeNames = {"第一場", "舊挑戰"};
+    state.pendingRewards.push_back({.challengeName = "第二場"});
+    const auto pending = chessExpeditionProgress(state, content);
+    CHECK(pending.completed == 1);
+    CHECK(pending.total == 2);
+    CHECK_FALSE(pending.allComplete());
+
+    state.pendingRewards.clear();
+    state.completedChallengeNames.insert("第二場");
+    state.campaignComplete = false;
+    const auto cleared = chessExpeditionProgress(state, content);
+    CHECK(cleared.completed == 2);
+    CHECK(cleared.allComplete());
+}
+
 TEST_CASE("star reward title derives one shared source and target pair from session state", "[chess][menu-formatting][reward]")
 {
     ChessSessionState state;

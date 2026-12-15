@@ -1555,11 +1555,14 @@ void ChessPreparationScreen::footer()
     };
     const auto& readinessReason = observation_.deploymentReadinessReason;
     const bool ready = readinessReason.empty();
-    button("expedition", slot(0), "遠征", [this](UiFlow ui)
+    const bool cleared = chessExpeditionProgress(session_.state(), session_.content()).allComplete();
+    const bool earlySummary = cleared && !observation_.campaignComplete;
+    button("expedition", slot(0), "遠征", [this, earlySummary](UiFlow ui)
         {
-            return openMenu(ui, ChessContextMenuAction::ShowExpeditionChallenge);
+            return openMenu(ui, earlySummary ? ChessContextMenuAction::ShowExpeditionSummary : ChessContextMenuAction::ShowExpeditionChallenge);
         },
-        { .tooltip = ready ? "遠征挑戰" : "遠征挑戰 · " + readinessReason, .enabled = ready, .icon = Icon::Expedition, .iconSize = 24 });
+        { .tooltip = earlySummary ? "遠征戰績與再戰" : ready ? "遠征挑戰" : "遠征挑戰 · " + readinessReason,
+          .enabled = earlySummary || ready, .icon = earlySummary ? Icon::Victory : Icon::Expedition, .iconSize = 24 });
     button("equipment", slot(1), "包", [this]
         {
             navigate(View::Equipment);
@@ -1590,7 +1593,17 @@ void ChessPreparationScreen::footer()
             return openMenu(ui, ChessContextMenuAction::LoadProgress);
         },
         { .tooltip = "讀檔", .icon = Icon::Load, .iconSize = 24 });
-    button("battle", { w_ - 304, y + 4, 176, 44 }, observation_.campaignComplete ? "已通關 · 遠征" : "進入戰鬥", [this](UiFlow ui)
+    const UiRect primary{ w_ - 304, y + 4, 176, 44 };
+    if (cleared && observation_.campaignComplete)
+    {
+        button("battle", primary, "遠征戰績", [this](UiFlow ui)
+            {
+                return openMenu(ui, ChessContextMenuAction::ShowExpeditionSummary);
+            },
+            { .tooltip = "查看遠征戰績與目前陣容", .treatment = Treatment::Primary, .icon = Icon::Victory, .iconSize = 24 });
+        return;
+    }
+    button("battle", primary, observation_.campaignComplete ? "已通關 · 遠征" : "進入戰鬥", [this](UiFlow ui)
         {
             return openMenu(ui, observation_.campaignComplete ? ChessContextMenuAction::ShowExpeditionChallenge : ChessContextMenuAction::EnterBattle);
         },

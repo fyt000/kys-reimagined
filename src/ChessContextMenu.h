@@ -14,6 +14,7 @@ enum class ChessContextMenuAction
     OpenEquipmentMenu,
     OpenOverviewMenu,
     ShowExpeditionChallenge,
+    ShowExpeditionSummary,
     OpenSystemMenu,
     LoadProgress,
     SaveProgress,

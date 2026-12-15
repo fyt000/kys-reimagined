@@ -19,6 +19,7 @@
 #include "ChessContextMenu.h"
 #include "ChessEffectDescription.h"
 #include "ChessEftIds.h"
+#include "ChessExpeditionSummary.h"
 #include "ChessGameGuide.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessManagementRules.h"
@@ -2206,6 +2207,13 @@ UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
     }
 }
 
+UiTask<bool> ChessGuiSessionAdapter::showExpeditionSummary(UiFlow& ui)
+{
+    return showChessExpeditionSummary(ui, session_, [this](UiFlow flow) {
+        return showReadOnlyLineupDrawer(std::move(flow), session_, 0);
+    });
+}
+
 UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLegalActionDescriptor& descriptor)
 {
     ChessSelectionPosition position;
@@ -2216,6 +2224,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
         data.position = &position;
         data.actionLabel = "挑戰";
         data.overviewMode = true;
+        const auto progress = chessExpeditionProgress(session_.state(), session_.content());
         data.headerNote = "不推進主線 · 僅首勝領獎與累計勝場 · 獎勵依條件提供";
         for (const auto& name : descriptor.candidateStableIds)
         {
@@ -2228,11 +2237,16 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
             ChessSelectionItem card{
                 .title = found->name,
                 .subtitle = found->description,
-                .badge = complete ? "已完成" : "未完成",
+                .badge = complete ? "已完成" : "待挑戰",
                 .image = chessSelectionIcon(ChessUiStyle::Icon::Mountain),
                 .accent = complete ? ChessUiStyle::positive : ChessUiStyle::gold,
                 .key = name,
             };
+            if (complete)
+            {
+                card.badgeIcon = ChessUiStyle::Icon::Victory;
+                card.actionLabel = "再戰 · 無首勝獎勵";
+            }
             const auto metadata = chessChallengeMetadata(session_.content(), *found);
             auto analysis = std::make_shared<std::optional<ChessPreparedBattleAnalysis>>();
             const auto enemyAnalysis = [this, challenge = &*found, analysis]() -> const ChessPreparedBattleAnalysis& {
@@ -2290,7 +2304,8 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
                 card.image = {"head", session_.content().role(found->enemies.front().roleId)->HeadID};
             data.cards.push_back(std::move(card));
         }
-        const int choice = co_await runSelection(ui, "遠征挑戰", data);
+        const auto title = std::format("遠征挑戰　已完成 {}/{}", progress.completed, progress.total);
+        const int choice = co_await runSelection(ui, title, data);
         if (choice < 0)
         {
             co_return;
@@ -2306,6 +2321,10 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
             continue;
         }
         co_await drainPreparedBattle(ui);
+        if (!progress.allComplete() && chessExpeditionProgress(session_.state(), session_.content()).allComplete())
+        {
+            if (!(co_await showExpeditionSummary(ui))) co_return;
+        }
     }
 }
 
@@ -2654,6 +2673,8 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         if (session_.state().campaignComplete)
         {
             Talk outro(
+                chessExpeditionProgress(session_.state(), session_.content()).allComplete() ?
+                "少俠果然不凡！珍瓏棋局已破，遠征挑戰也已盡數完成。可在整備查看「遠征戰績」，或再戰各路高手。" :
                 "少俠果然不凡！珍瓏棋局已破。若有興趣，可嘗試「遠征挑戰」，那裡有更強的對手等著你。"
                 "當然，你也可以嘗試其他羈絆組合，探索更多可能。",
                 115);
@@ -2747,6 +2768,9 @@ UiTask<bool> ChessGuiSessionAdapter::openPreparationCommand(UiFlow& ui, ChessCon
     case ChessContextMenuAction::ViewNeigong:
         co_await viewNeigong(ui);
         break;
+    case ChessContextMenuAction::ShowExpeditionSummary:
+        if (!(co_await showExpeditionSummary(ui))) break;
+        [[fallthrough]];
     case ChessContextMenuAction::ShowExpeditionChallenge:
     {
         ChessLegalActionDescriptor descriptor{ChessActionType::StartChallenge};
@@ -2779,7 +2803,11 @@ UiTask<bool> ChessGuiSessionAdapter::openPreparationCommand(UiFlow& ui, ChessCon
 
 UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
 {
+    // A checkpoint may resume in the last challenge's nested reward choice.
+    const auto progress = chessExpeditionProgress(session_.state(), session_.content());
     co_await drainRewards(ui);
+    if (!progress.allComplete() && chessExpeditionProgress(session_.state(), session_.content()).allComplete())
+        co_await openPreparationCommand(ui, ChessContextMenuAction::ShowExpeditionSummary);
     if (!preparation_)
     {
         preparation_ = std::make_unique<ChessPreparationScreen>(session_, *this);

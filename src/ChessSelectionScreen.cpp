@@ -931,7 +931,7 @@ void ChessSelectionScreen::drawOverview()
 {
     panel(16, 80, 276, 624);
     const UiRect viewport{28, 92, 232, 600};
-    layoutCards(viewport, 1, 60, {0, 4});
+    layoutCards(viewport, 1, browseOnly_ ? 60 : 50, {0, browseOnly_ ? 4 : 6});
     auto* renderer = UIRenderer::getInstance();
     renderer->pushClip(viewport);
     for (int pos = cards_->firstVisible(); pos < cards_->endVisible(); ++pos)
@@ -940,6 +940,17 @@ void ChessSelectionScreen::drawOverview()
         const auto& item = items_[index];
         const auto area = cards_->cardFrame(pos);
         controlSurface(area, cardInteraction(area, index));
+        if (!browseOnly_)
+        {
+            image(item.image, {area.x + 6, area.y + 5, 34, 34});
+            const int badgeX = area.x + area.w - 56;
+            if (item.badgeIcon)
+                asset("chess-preparation", iconId(*item.badgeIcon), {badgeX - 24, area.y + 12, 20, 20}, false, item.accent);
+            label(item.title, Type::body, area.x + 48, area.y + 13, item.badgeIcon ? muted : ink,
+                badgeX - area.x - (item.badgeIcon ? 76 : 56));
+            label(item.badge, Type::metadata, badgeX, area.y + 14, item.accent, 48);
+            continue;
+        }
         image(item.image, {area.x + 8, area.y + 8, 36, 36});
         label(item.title, 20, area.x + 54, area.y + 6, item.accent, area.w - 62);
         label(item.badge, 16, area.x + 54, area.y + 32, item.accent, area.w - 62);
