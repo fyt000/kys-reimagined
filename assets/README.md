@@ -45,7 +45,7 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 
 Pick a unique directory and branch for each task. Use the appropriate local base for dependent work. Check `git status -sb` and `git remote get-url origin` before editing. New worktrees share Git history and the verified archive cache. Give each its own installed dependencies, builds, saves and local ports.
 
-A refresh removes obsolete previously staged assets from the chosen content directory. It preserves unrelated files and player data. Release validation rejects unrecognized files. Use a dedicated `-ContentDir` for experiments. The local CLI reads top-level `config/` for the standard development stage in a Git checkout. Refresh bootstrap after asset edits and before packaging so staged copies match.
+A refresh removes obsolete previously staged assets from the chosen content directory. It preserves unrelated files and player data. Release validation rejects unrecognized files. Use a dedicated `-ContentDir` for experiments. The local CLI reads top-level `config/` for the standard development stage in a Git checkout.
 
 ### Choosing a profile
 
@@ -70,7 +70,7 @@ Full setup downloads missing archives and verifies cached copies locally. Headle
 .\bootstrap.ps1 -Profile full -LocalArchiveDir C:\path\to\release-assets
 ```
 
-Inspect `build/content/game/.bootstrap-stamp.json` for the profile, release tag and managed files. Re-run bootstrap after changing tracked assets, external package versions or configuration. Use a fresh `-ContentDir` and pass it as `-GameDir` to packaging when a pristine tree is needed. Keep local releases and player files out of staged content.
+After full setup, Windows game builds refresh tracked assets offline. Rerun bootstrap for external package changes or before packaging. Inspect `build/content/game/.bootstrap-stamp.json` for the profile, walk density and managed files. Use a fresh `-ContentDir` and pass it as `-GameDir` to packaging when a pristine tree is needed. Keep local releases and player files out of staged content.
 
 ### CLI and MCP
 

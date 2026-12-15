@@ -237,8 +237,14 @@ if(TARGET kys)
         "${KYS_ROOT}/config/chess_battlefields.yaml"
         "${KYS_ROOT}/config/chess_battle_maps.yaml"
     )
-    # A YAML-only edit must reach the game even when the linker has no work.
+    # Content-only edits must reach the game even when the linker has no work.
     add_custom_target(kys_game_config DEPENDS kys_battle_maps_catalog)
+    if(WIN32)
+        add_custom_command(TARGET kys_game_config POST_BUILD
+            COMMAND "${KYS_PWSH}" -NoProfile -ExecutionPolicy Bypass -File "${KYS_ROOT}/bootstrap.ps1" -RefreshDesktop
+            VERBATIM
+        )
+    endif()
     foreach(config_dir IN ITEMS "${KYS_ROOT}/build/content/game/config" "${KYS_ROOT}/work/game-dev/config")
         add_custom_command(TARGET kys_game_config POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"

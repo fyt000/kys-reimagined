@@ -124,6 +124,54 @@ class ToolTests(unittest.TestCase):
                 self.assertFalse((resources / "chess-walk@1x.zip").exists())
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_desktop_build_refreshes_both_asset_copies_only_when_stale(self):
+        script = self.folder / "bootstrap.ps1"
+        shutil.copyfile(ROOT / "bootstrap.ps1", script)
+        self.write("assets/external-runtime-assets.json", json.dumps({
+            "repository": "test/fixture", "releaseTag": "test", "packages": [],
+        }))
+        self.write("assets/cc/sample.txt", "cc")
+        self.write("assets/resource/chess-walk.zip", "2x")
+        self.write("assets/resource/chess-walk@1x.zip", "1x")
+        kit = "resource/kit-shared-nature.zip"
+        self.write("assets/" + kit, "old")
+        self.write("config/chess_submaps.yaml", "{}")
+        save = self.write("work/game-dev/save/4.json", "keep")
+        stage = self.folder / "build/content/game"
+        local = self.folder / "work/game-dev"
+        stamp = stage / ".bootstrap-stamp.json"
+
+        def run(*args):
+            return subprocess.run(["pwsh", "-NoProfile", "-File", str(script), *args],
+                                  check=True, capture_output=True).stdout
+
+        run("-Offline", "-Profile", "full", "-WalkDensity", "1")
+        current = stamp.read_bytes()
+        self.write("assets/" + kit, "new kit")
+        run("-RefreshDesktop")
+        for root in (stage, local):
+            self.assertEqual((root / kit).read_text(), "new kit")
+            self.assertEqual((root / "resource/chess-walk.zip").read_text(), "1x")
+            self.assertFalse((root / "resource/chess-walk@1x.zip").exists())
+
+        (local / kit).unlink()
+        run("-RefreshDesktop")
+        self.assertEqual((local / kit).read_text(), "new kit")
+        self.assertEqual(run("-RefreshDesktop"), b"")
+        self.assertEqual(stamp.read_bytes(), current)
+
+        (self.folder / "assets" / kit).unlink()
+        run("-RefreshDesktop")
+        self.assertNotIn(kit, json.loads(stamp.read_bytes())["files"])
+        self.assertFalse((local / kit).exists())
+        self.assertEqual((local / "resource/chess-walk.zip").read_text(), "1x")
+        self.assertEqual(save.read_text(), "keep")
+
+        run("-Offline", "-Profile", "headless")
+        run("-RefreshDesktop")
+        self.assertFalse((stage / "resource/chess-walk.zip").exists())
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_bootstrap_retires_stamped_map_files_but_preserves_saves_and_local_edits(self):
         script = self.folder / "bootstrap.ps1"
         shutil.copyfile(ROOT / "bootstrap.ps1", script)

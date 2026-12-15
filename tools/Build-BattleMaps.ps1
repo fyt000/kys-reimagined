@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 
 if ($SyncGameDirs)
 {
+    & (Join-Path $ProjectDir 'bootstrap.ps1') -RefreshDesktop
     foreach ($name in 'build/content/game', 'work/game-dev')
     {
         $dir = Join-Path $ProjectDir $name

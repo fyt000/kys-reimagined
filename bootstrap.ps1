@@ -37,6 +37,9 @@ param(
 
     [switch]$SkipDependencyCheck,
 
+    # Native builds refresh existing full stages without downloading packages.
+    [switch]$RefreshDesktop,
+
     [ValidateSet(1, 2)]
     [int]$WalkDensity = 2
 )
@@ -67,6 +70,16 @@ if ([string]::IsNullOrWhiteSpace($CacheDir)) {
 $CacheDir = [IO.Path]::GetFullPath($CacheDir)
 
 $shouldSyncGameDev = ($Profile -eq 'full' -and -not $NoSyncGameDev) -or $SyncGameDev
+$gameDevDir = Join-Path $RepoRoot 'work\game-dev'
+$stampPath = Join-Path $ContentDir '.bootstrap-stamp.json'
+$previous = if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
+    Get-Content -LiteralPath $stampPath -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+if ($RefreshDesktop) {
+    if (!$previous -or $previous.profile -ne 'full') { return }
+    $Offline = $true
+    if ($previous.PSObject.Properties['walkDensity']) { $WalkDensity = $previous.walkDensity }
+}
 
 function Test-ToolDependency {
     param([string]$Name, [string]$Hint, [switch]$Required)
@@ -174,18 +187,44 @@ function Get-StagingPath {
     return $target
 }
 
-function Copy-TrackedAssets {
+function Get-TrackedAssets {
     param([string]$Folder)
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $assetsRoot $Folder) -Recurse -File) {
         $rel = $file.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
         # The renderer reads one walk archive and takes its density from the archive marker.
         if ($rel -eq 'resource/chess-walk@1x.zip') { continue }
-        $source = $file.FullName
+        $source = $file
         if ($rel -eq 'resource/chess-walk.zip' -and $WalkDensity -eq 1) {
-            $source = Join-Path $file.DirectoryName 'chess-walk@1x.zip'
+            $source = Get-Item -LiteralPath (Join-Path $file.DirectoryName 'chess-walk@1x.zip')
         }
-        [IO.File]::Copy($source, (Get-StagingPath $rel), $true)
+        [pscustomobject]@{ Path = $rel; Source = $source }
     }
+}
+
+$assetsRoot = Join-Path $RepoRoot 'assets'
+$trackedAssets = @(
+    Get-TrackedAssets 'cc'
+    if ($Profile -ne 'headless') { Get-TrackedAssets 'resource' }
+)
+
+# Additions, removals and changes to external packages need the normal bootstrap
+# below to update ownership and retire old files. In-place art edits do not.
+$assetPaths = ($trackedAssets | ForEach-Object Path | Sort-Object) -join "`n"
+$inventory = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+    [Text.Encoding]::UTF8.GetBytes("$(Get-FileSha256Lower $ManifestPath)`n$assetPaths")))
+if ($RefreshDesktop -and $previous.PSObject.Properties['assetInventory'] -and $previous.assetInventory -eq $inventory) {
+    foreach ($asset in $trackedAssets) {
+        foreach ($root in $ContentDir, $gameDevDir) {
+            $copy = [IO.FileInfo]::new([IO.Path]::Combine($root, $asset.Path))
+            # File.Copy preserves timestamps, including when switching to an older revision.
+            if ($copy.Exists -and $copy.Length -eq $asset.Source.Length -and
+                $copy.LastWriteTimeUtc -eq $asset.Source.LastWriteTimeUtc) { continue }
+            Write-Host "[sync] Updating $($copy.FullName)"
+            $copy.Directory.Create()
+            [IO.File]::Copy($asset.Source.FullName, $copy.FullName, $true)
+        }
+    }
+    return
 }
 
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -232,10 +271,8 @@ foreach ($pkg in $selectedPackages) {
 }
 
 # 2. Overlay tracked canonical assets (always authoritative over legacy packages)
-$assetsRoot = Join-Path $RepoRoot 'assets'
-Copy-TrackedAssets 'cc'
-if ($Profile -ne 'headless') {
-    Copy-TrackedAssets 'resource'
+foreach ($asset in $trackedAssets) {
+    [IO.File]::Copy($asset.Source.FullName, (Get-StagingPath $asset.Path), $true)
 }
 
 # 3. Sync canonical YAML configuration, compiled battle maps, and changelog
@@ -257,9 +294,7 @@ if (Test-Path -LiteralPath $changelogSrc) {
 
 # Retire only files this checkout previously staged. Enumerate actual files so a
 # malformed stamp cannot supply a deletion path outside the selected directory.
-$stampPath = Join-Path $ContentDir '.bootstrap-stamp.json'
-if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
-    $previous = Get-Content -LiteralPath $stampPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($previous) {
     if ($previous.PSObject.Properties['files'] -and $previous.repository -eq $manifest.repository) {
         $obsolete = [Collections.Generic.HashSet[string]]::new([string[]]$previous.files, [StringComparer]::OrdinalIgnoreCase)
         $obsolete.ExceptWith($stagedFiles)
@@ -286,6 +321,8 @@ if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
 # 4. Write bootstrap stamp for diagnostics
 $stamp = @{
     profile = $Profile
+    walkDensity = $WalkDensity
+    assetInventory = $inventory
     releaseTag = $manifest.releaseTag
     repository = $manifest.repository
     packages = $verifiedSummary
@@ -300,7 +337,6 @@ $stamp = @{
 
 # 5. Optionally sync work/game-dev while preserving local player saves, setting.json, and release.ini
 if ($shouldSyncGameDev) {
-    $gameDevDir = Join-Path $RepoRoot 'work\game-dev'
     Write-Host "[sync] Updating $gameDevDir (preserving user saves, setting.json, and release.ini)..."
     # Never propagate player files or leftovers from an earlier bootstrap.
     foreach ($rel in $stagedFiles) {
