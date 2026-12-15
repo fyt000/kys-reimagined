@@ -441,7 +441,7 @@ ChessCharacterPresentation inspectRewardLineupUnit(const ChessGameSession& sessi
     return presentation;
 }
 
-UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session, int initialTab)
+UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session, int initialTab, bool includeBench = true)
 {
     const auto& state = session.state();
     const auto& content = session.content();
@@ -453,7 +453,7 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
     // Tab 0: Deployed & Bench (clickable rows open read-only character inspector on the right).
     {
         ChessSelectionItem tab{
-            .title = "出戰與候補",
+            .title = includeBench ? "出戰與候補" : "出戰",
             .comboSource = comboSource,
             .key = "lineup:roster",
         };
@@ -486,11 +486,14 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
             unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
         for (const auto& unit : summary.deployed) addUnitRow(unit);
 
-        unitsCol.rows.push_back({ .text = std::format("候補 {}", summary.bench.size()),
-            .color = ChessUiStyle::gold, .heading = true });
-        if (summary.bench.empty())
-            unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
-        for (const auto& unit : summary.bench) addUnitRow(unit);
+        if (includeBench)
+        {
+            unitsCol.rows.push_back({ .text = std::format("候補 {}", summary.bench.size()),
+                .color = ChessUiStyle::gold, .heading = true });
+            if (summary.bench.empty())
+                unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
+            for (const auto& unit : summary.bench) addUnitRow(unit);
+        }
 
         tab.overview.push_back(std::move(unitsCol));
         tabs.push_back(std::move(tab));
@@ -569,7 +572,7 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
             const auto* def = equipmentDefinition(content, eq.itemId);
             const auto* holder = rosterPiece(state, eq.assignedChessInstanceId);
             const auto* role = holder ? content.role(holder->roleId) : nullptr;
-            if (!def || !role) continue;
+            if (!def || !role || (!includeBench && !holder->deployed)) continue;
             anyEquipped = true;
             const int tier = content.effectiveTier(holder->roleId, state.backboneConvertedRoleId);
             equipCol.rows.push_back({
@@ -582,23 +585,26 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
         if (!anyEquipped)
             equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
 
-        equipCol.rows.push_back({ .text = std::format("行囊 {}", summary.unequippedEquipmentCount),
-            .color = ChessUiStyle::gold, .heading = true });
-        bool anyBag = false;
-        for (const auto& [instanceId, eq] : state.equipmentInventory)
+        if (includeBench)
         {
-            if (eq.assignedChessInstanceId >= 0) continue;
-            const auto* def = equipmentDefinition(content, eq.itemId);
-            if (!def) continue;
-            anyBag = true;
-            equipCol.rows.push_back({
-                .text = std::format("{} · {} · {}", chessItemDisplayName(content, eq.itemId),
-                    chessRewardTierLabel(def->tier), chessEquipmentTypeName(def->equipType)),
-                .color = chessRewardTierColor(def->tier),
-            });
+            equipCol.rows.push_back({ .text = std::format("行囊 {}", summary.unequippedEquipmentCount),
+                .color = ChessUiStyle::gold, .heading = true });
+            bool anyBag = false;
+            for (const auto& [instanceId, eq] : state.equipmentInventory)
+            {
+                if (eq.assignedChessInstanceId >= 0) continue;
+                const auto* def = equipmentDefinition(content, eq.itemId);
+                if (!def) continue;
+                anyBag = true;
+                equipCol.rows.push_back({
+                    .text = std::format("{} · {} · {}", chessItemDisplayName(content, eq.itemId),
+                        chessRewardTierLabel(def->tier), chessEquipmentTypeName(def->equipType)),
+                    .color = chessRewardTierColor(def->tier),
+                });
+            }
+            if (!anyBag)
+                equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
         }
-        if (!anyBag)
-            equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
 
         tab.overview.push_back(std::move(neigongCol));
         tab.overview.push_back(std::move(equipCol));
@@ -2210,7 +2216,7 @@ UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
 UiTask<bool> ChessGuiSessionAdapter::showExpeditionSummary(UiFlow& ui)
 {
     return showChessExpeditionSummary(ui, session_, [this](UiFlow flow) {
-        return showReadOnlyLineupDrawer(std::move(flow), session_, 0);
+        return showReadOnlyLineupDrawer(std::move(flow), session_, 0, false);
     });
 }
 

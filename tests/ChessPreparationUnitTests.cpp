@@ -738,6 +738,9 @@ TEST_CASE("reward lineup model summarizes formation order, equipment names, and 
     CHECK(lineup.deployed[1].instanceId == 3);
     CHECK(lineup.deployed[0].weaponName == "玄鐵劍");
     CHECK(lineup.deployed[1].armorName == "軟蝟甲");
+    CHECK(lineup.deployed[0].weaponItemId == 100);
+    CHECK(lineup.deployed[0].armorItemId == -1);
+    CHECK(lineup.deployed[1].armorItemId == 101);
     REQUIRE(lineup.bench.size() == 1);
     CHECK(lineup.bench[0].instanceId == 2);
     CHECK(lineup.obtainedNeigongCount == 1);

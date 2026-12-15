@@ -1425,8 +1425,8 @@ void ChessSelectionScreen::drawLineupStrip()
             const int dotY = frame.y + frame.h - 11;
             renderer->fillColor(gold, dotX, dotY, dotSize, dotSize);
         };
-        drawSlotDot(frame.x + frame.w - 17, unit.hasWeapon);
-        drawSlotDot(frame.x + frame.w - 9, unit.hasArmor);
+        drawSlotDot(frame.x + frame.w - 17, unit.weaponItemId >= 0);
+        drawSlotDot(frame.x + frame.w - 9, unit.armorItemId >= 0);
     };
 
     const int maxChipsRight = rightBound - 8;

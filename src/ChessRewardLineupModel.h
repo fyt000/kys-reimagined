@@ -26,8 +26,8 @@ struct ChessRewardLineupUnit
     int cost{};
     int star = 1;
     bool deployed = false;
-    bool hasWeapon = false;
-    bool hasArmor = false;
+    int weaponItemId = -1;
+    int armorItemId = -1;
     std::string weaponName;
     std::string armorName;
 };
@@ -69,6 +69,9 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
     {
         const auto* role = content.role(piece.roleId);
         assert(role);
+        const auto itemId = [&](int instanceId) {
+            return instanceId < 0 ? -1 : state.equipmentInventory.at(instanceId).itemId;
+        };
         ChessRewardLineupUnit unit{
             .instanceId = piece.instanceId,
             .roleId = piece.roleId,
@@ -77,18 +80,11 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
             .cost = content.effectiveTier(piece.roleId, state.backboneConvertedRoleId),
             .star = piece.star,
             .deployed = piece.deployed,
-            .hasWeapon = piece.weaponInstanceId >= 0,
-            .hasArmor = piece.armorInstanceId >= 0,
+            .weaponItemId = itemId(piece.weaponInstanceId),
+            .armorItemId = itemId(piece.armorInstanceId),
         };
-        const auto findEquipName = [&](int equipmentInstanceId) -> std::string
-        {
-            if (equipmentInstanceId < 0) return {};
-            const auto found = state.equipmentInventory.find(equipmentInstanceId);
-            if (found == state.equipmentInventory.end()) return {};
-            return chessItemDisplayName(content, found->second.itemId);
-        };
-        unit.weaponName = findEquipName(piece.weaponInstanceId);
-        unit.armorName = findEquipName(piece.armorInstanceId);
+        unit.weaponName = chessItemDisplayName(content, unit.weaponItemId);
+        unit.armorName = chessItemDisplayName(content, unit.armorItemId);
         return unit;
     };
 
