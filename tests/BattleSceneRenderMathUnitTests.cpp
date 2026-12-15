@@ -231,7 +231,7 @@ TEST_CASE("Compact health bars stay centered across the former collision thresho
     CHECK(ManaBarHeight == 3);
     CHECK(ActionOffset == 11);
     CHECK(CooldownBarHeight == 2);
-    CHECK(StunBarHeight == 4);
+    CHECK(RecoveryBarHeight == 4);
     for (int gap : {0, 39, 40, 52})
     {
         const auto first = roleHealthBar({100, 200}, 0);

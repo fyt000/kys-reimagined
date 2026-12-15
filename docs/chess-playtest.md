@@ -12,7 +12,7 @@ Use a fresh run for the map and campaign checks. See the [investigation notes](c
 | 6 | 庭院圍戰 · 21 | Look around the throne and corners for half windows. Check the Go table and three chairs at (44–46, 32). Compare 長廊夾擊 · 54. |
 | 7 | 江湖賽程圖 | Sweep across stages and gaps. The last preview should stay put. Test arrow keys, 返回, right-click and Esc. |
 | 8 | 戰前總覽 | Hover, then click both teams’ rows, gear and 內功. Press continue while loading and confirm an open inspector keeps the overview visible. |
-| 9 | Stun | Stun someone mid-cooldown. Gold progress should pause, with cyan counting down underneath and no white flash. |
+| 9 | Stun | Stun someone mid-cooldown. The gold fill should hold its position beside a small cyan pause icon, then resume as the icon disappears. |
 | 10 | Web music | Start cold with sound on, enter a fight quickly, then mute and resume. Listen for a missing first bar, overlapping songs or stalls. The smaller bank remains an offline trial. |
 | 11 | Damage | Read a 武功傷害 bonus and a poison hit in the log. The initial hit should say 打擊傷害 and the poison tick 中毒傷害. |
 | 12 | Hub walking | Watch the intro, walk all four directions, use the table and Q, then save and reload. Check foot placement and the direction of the restored pose. |

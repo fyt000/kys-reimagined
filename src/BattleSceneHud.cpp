@@ -24,27 +24,6 @@ using BattleSceneRenderMath::StatusBarHeight;
 using BattleSceneRenderMath::BarLayer;
 using BattleSceneRenderMath::StatusBarWidth;
 
-struct RuntimeFrozenStatus
-{
-    int frames{};
-    int maxFrames{};
-};
-
-RuntimeFrozenStatus runtimeFrozenStatusForUnit(
-    const KysChess::Battle::BattleRuntimeSession* session,
-    int unitId)
-{
-    if (session == nullptr)
-    {
-        return {};
-    }
-    const auto& record = session->runtime().units.require(unitId);
-    return {
-        record.status.effects.remainingFrames(KysChess::BattleStatusKind::Stun),
-        record.status.effects.maximumFrames(KysChess::BattleStatusKind::Stun),
-    };
-}
-
 void appendStatusBar(
     const KysChess::Battle::BattleRuntimeUnit& unit, UiRect hp, BarLayer layer, bool inspected,
     const KysChess::Battle::BattleRuntimeSession* session, Rect source, UiSize canvas,
@@ -86,7 +65,7 @@ void appendStatusBar(
         assert(session);
         const auto& recovery = session->runtime().units.require(unit.id).damage.feignedDeath;
         assert(recovery && recovery->config.delayFrames > 0);
-        renderBar(extraBarY, StunBarHeight, unit.feignedDeathFrames, recovery->config.delayFrames,
+        renderBar(extraBarY, RecoveryBarHeight, unit.feignedDeathFrames, recovery->config.delayFrames,
             KysChess::ChessUiStyle::ink);
         return;
     }
@@ -98,12 +77,13 @@ void appendStatusBar(
         renderBar(extraBarY, CooldownBarHeight, maximum - unit.animation.cooldown,
             maximum, {228, 179, 103, 255});
 
-        const auto frozen = runtimeFrozenStatusForUnit(session, unit.id);
-        if (frozen.frames > 0 && frozen.maxFrames > 0)
+        if (session && session->runtime().units.require(unit.id).frozen())
         {
-            // Leave one dark pixel between attack progress and the stun countdown.
-            renderBar(extraBarY + CooldownBarHeight + 1, StunBarHeight - CooldownBarHeight - 1,
-                frozen.frames, frozen.maxFrames, KysChess::ChessUiStyle::context);
+            // The simulation pauses cooldown. Keep the full fill visible beside a small pause glyph.
+            const int x = barLeft + StatusBarWidth + 2;
+            addRectangle({x - 1, extraBarY - 2, 8, 7}, KysChess::ChessUiStyle::panelFill, 245);
+            for (int stroke : {x, x + 4})
+                addRectangle({stroke, extraBarY - 1, 2, 5}, KysChess::ChessUiStyle::context, 255);
         }
         return;
     }

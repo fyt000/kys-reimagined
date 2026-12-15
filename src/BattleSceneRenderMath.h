@@ -552,10 +552,10 @@ inline constexpr int StatusBarWidth = 48;
 inline constexpr int StatusBarHeight = 6;
 inline constexpr int ManaBarHeight = 3;
 inline constexpr int CooldownBarHeight = 2;
-inline constexpr int StunBarHeight = 4;
+inline constexpr int RecoveryBarHeight = 4;
 inline constexpr int ManaOffset = StatusBarHeight + 1;
 inline constexpr int ActionOffset = ManaOffset + ManaBarHeight + 1;
-inline constexpr int StatusBarStackHeight = ActionOffset + StunBarHeight;
+inline constexpr int StatusBarStackHeight = ActionOffset + RecoveryBarHeight;
 
 inline int statusBarFillWidth(int value, int maximum)
 {
