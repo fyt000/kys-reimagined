@@ -33,11 +33,11 @@
         "full",
         "release"
       ],
-      "description": "Legacy fighter packs, non-pool portraits, item icons, clouds and title frames.",
-      "file": "kys-runtime-legacy-sprites-v2.zip",
-      "size": 41661942,
-      "sha256": "14888396d8a8c031ee8c5801b62e737949434bf698b85a13eefa3321c2a84fe2",
-      "fileCount": 753
+      "description": "Remaining legacy fighters and portraits, item icons, clouds and title frames.",
+      "file": "kys-runtime-legacy-sprites-v3.zip",
+      "size": 11983157,
+      "sha256": "fbe0f6efb5108709d6aa5b9d72933507a25ff188802efa83fbbc830779d9de3f",
+      "fileCount": 510
     }
   ]
 }
