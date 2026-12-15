@@ -2129,8 +2129,7 @@ UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui,
     {
         auto card = roleCard(session_, roleId);
         card.subtitle = owned.contains(roleId) ? "已招募 · 圖鑑預覽" : "圖鑑預覽";
-        card.favorite = Save::getInstance()->chessFavorites().contains(roleId);
-        card.toggleFavorite = [roleId] { return Save::getInstance()->toggleChessFavorite(roleId); };
+        card.allowFavorite = true;
         data.cards.push_back(std::move(card));
     }
     co_await runSelection(ui, data.headerTabs.empty() ? "棋子一覽" : "圖鑑", data);
@@ -2339,6 +2338,14 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui)
             [&](const ChessRewardOption& option) {
                 return option.goldCost <= session_.state().money;
             });
+        if (pending.kind == ChessRewardKind::Equipment)
+        {
+            std::ranges::stable_sort(availableOptions, {}, [&](const ChessRewardOption& option) {
+                const auto* definition = equipmentDefinition(session_.content(), option.value);
+                assert(definition);
+                return std::pair{definition->tier, definition->equipType};
+            });
+        }
         SessionMenuData data;
         data.actionLabel = "領取";
         data.headerNote = std::format("持有 {} 金", session_.state().money);

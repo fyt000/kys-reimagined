@@ -5,6 +5,7 @@
 #include "ChessUiCommon.h"
 #include "DisplayText.h"
 #include "GameUtil.h"
+#include "Save.h"
 #include "UiGeometry.h"
 #include "TextureManager.h"
 #include "UIRenderer.h"
@@ -287,18 +288,16 @@ ChessUiStyle::ControlState ChessSelectionScreen::cardInteraction(UiRect frame, i
     };
 }
 
-void ChessSelectionScreen::favoriteControl(UiRect frame)
+void ChessSelectionScreen::favoriteControl(UiRect frame, int roleId)
 {
-    auto& item = items_[selected_];
-    if (!item.toggleFavorite) return;
-    auto& control = button({ControlKey::Favorite, item.key}, frame, {},
-        [this, index = selected_]
+    const bool favorite = Save::getInstance()->chessFavorites().contains(roleId);
+    auto& control = button({ControlKey::Favorite, items_[selected_].key, {roleId}}, frame, {},
+        [roleId]
         {
-            auto& item = items_[index];
-            item.favorite = item.toggleFavorite();
+            Save::getInstance()->toggleChessFavorite(roleId);
         },
-        {.icon = item.favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = item.favorite});
-    control.tooltip = item.favorite ? "取消收藏" : "收藏後在商店標記此棋子";
+        {.icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = favorite});
+    control.tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子";
 }
 
 void ChessSelectionScreen::expand(bool value)
@@ -374,7 +373,8 @@ ChessSelectionScreen::Control& ChessSelectionScreen::button(ControlKey key, UiRe
 void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& character, UiRect frame,
     std::optional<UiRect> navigationFrame)
 {
-    auto content = composeChessCharacterInspector(character, frame, characterInspector_, navigationFrame, true);
+    const bool allowFavorite = !visible_.empty() && items_[selected_].allowFavorite;
+    auto content = composeChessCharacterInspector(character, frame, characterInspector_, navigationFrame, true, allowFavorite ? 44 : 0);
     for (auto& item : content.controls)
     {
         auto itemControl = std::move(item);
@@ -409,6 +409,11 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
         UIRenderer::getInstance()->draw(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
+    if (allowFavorite)
+    {
+        const int right = frame.x + frame.w - (character.growthSummary ? 68 : 0);
+        favoriteControl({ right - 48, frame.y + 8, 40, 40 }, character.roleId);
+    }
     addGlossary(content.glossaryMarks);
 }
 
@@ -462,7 +467,6 @@ void ChessSelectionScreen::inspector(UiRect frame)
     else if (!visible_.empty() && items_[selected_].character)
     {
         characterInspector(*items_[selected_].character, contentFrame);
-        favoriteControl({ contentFrame.x + contentFrame.w - 48, contentFrame.y + 8, 40, 40 });
     }
     else if (!visible_.empty())
     {
@@ -470,11 +474,9 @@ void ChessSelectionScreen::inspector(UiRect frame)
         auto body = inset(contentFrame, 12);
         const auto header = takeTop(body, 78, 12);
         const int x = body.x, width = body.w, size = 22;
-        const int titleReserve = item.toggleFavorite ? 44 : 0;
         image(item.image, { x, header.y, header.h, header.h });
-        label(item.title, size, x + header.h + 12, header.y + 2, layout_ == ChessSelectionLayout::ShortChoice ? item.accent : ink, width - header.h - 12 - titleReserve, 2);
+        label(item.title, size, x + header.h + 12, header.y + 2, layout_ == ChessSelectionLayout::ShortChoice ? item.accent : ink, width - header.h - 12, 2);
         label(item.badge, 16, x + header.h + 12, header.y + header.h - 24, item.accent, width - header.h - 12);
-        favoriteControl({ contentFrame.x + contentFrame.w - 48, contentFrame.y + 8, 40, 40 });
         if (!item.subtitle.empty())
         {
             const auto subtitle = takeTop(body, 48);
@@ -856,7 +858,7 @@ void ChessSelectionScreen::compose()
         image(item.image, {frame.x + 12, frame.y + 8, 60, 64});
         const bool banned = item.character && item.character->banned;
         if (banned) bannedOutline(frame);
-        if (item.favorite)
+        if (item.allowFavorite && item.character && Save::getInstance()->chessFavorites().contains(item.character->roleId))
             asset("chess-preparation", iconId(Icon::BookmarkFilled), {frame.x + frame.w - 32, frame.y + 8, 24, 24});
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, ink, frame.w - 24);

@@ -27,13 +27,7 @@ inline bool chessAllianceChoiceAvailable(const ChessSessionState& state, const C
 inline bool chessTalentNeedsAttention(const ChessSessionState& state, const ChessGameContent& content)
 {
     if (state.talent == ChessTalentId::Alliance) return chessAllianceChoiceAvailable(state, content);
-    if (state.talent != ChessTalentId::LateBloomer) return ChessManagementRules::legendaryShopUnlocked(state, content);
-    const int wins = content.balance().talent(state.talent).evolutionWins;
-    return std::ranges::any_of(state.roster, [&](const auto& entry) {
-        const auto& piece = entry.second;
-        return (piece.lateBloomerChosen && piece.star == 4)
-            || (!state.lateBloomerSelectionUsed && piece.star == 3 && piece.fightsWon >= wins);
-    });
+    return ChessManagementRules::legendaryShopUnlocked(state, content);
 }
 
 inline std::string chessLateBloomerSelectionDescription(const ChessGameContent& content, const ChessSessionPiece& piece)

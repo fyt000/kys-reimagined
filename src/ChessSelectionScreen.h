@@ -74,8 +74,7 @@ struct ChessSelectionItem
     bool actionEnabled = true;
     std::string actionLabel;
     std::string key;
-    bool favorite{};
-    std::function<bool()> toggleFavorite;
+    bool allowFavorite{};
 };
 
 struct ChessSelectionControlKey
@@ -304,7 +303,7 @@ private:
     void layoutDetails(UiRect viewport, int contentHeight);
     void layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap);
     ChessUiStyle::ControlState cardInteraction(UiRect frame, int index) const;
-    void favoriteControl(UiRect frame);
+    void favoriteControl(UiRect frame, int roleId);
     void closeInspection();
     void characterInspector(const ChessCharacterPresentation& character, UiRect frame,
         std::optional<UiRect> navigationFrame = std::nullopt);

@@ -199,7 +199,7 @@ int eventCount(const std::vector<ChessSemanticEvent>& events, ChessSemanticEvent
 }
 }
 
-TEST_CASE("talent header follows shop unlock and late bloomer breakthrough", "[chess][talent]")
+TEST_CASE("talent header highlights shop unlock and stays quiet for late bloomer", "[chess][talent]")
 {
     const auto content = talentContent();
     ChessSessionState state;
@@ -214,12 +214,12 @@ TEST_CASE("talent header follows shop unlock and late bloomer breakthrough", "[c
     piece.fightsWon = 29;
     CHECK_FALSE(chessTalentNeedsAttention(state, *content));
     piece.fightsWon = 30;
-    CHECK(chessTalentNeedsAttention(state, *content));
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
     state.lateBloomerSelectionUsed = true;
     CHECK_FALSE(chessTalentNeedsAttention(state, *content));
     piece.lateBloomerChosen = true;
     piece.star = 4;
-    CHECK(chessTalentNeedsAttention(state, *content));
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
 }
 
 TEST_CASE("alliance can defer through shopping and a checkpoint", "[chess][talent][alliance]")

@@ -172,6 +172,7 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
         .title = combo.name, .subtitle = metadata.active ? "已啟動" : "未啟動",
         .badge = metadata.progressCount,
         .image = {"chess-synergies", combo.iconId}, .accent = metadata.active ? positive : muted,
+        .allowFavorite = true,
     };
     item.comboSource = [source] { return source; };
     ChessOverviewColumn members{.width = 256};
