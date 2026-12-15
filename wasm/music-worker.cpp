@@ -26,6 +26,6 @@ extern "C" EMSCRIPTEN_KEEPALIVE int prepare(const uint8_t* bank, int size, const
 
 extern "C" EMSCRIPTEN_KEEPALIVE float* render()
 {
-    synth->render(block.data(), Music::Queue::frames);
+    synth->render(block);
     return block.data();
 }

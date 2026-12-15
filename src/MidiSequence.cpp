@@ -109,7 +109,7 @@ std::vector<Event> sequence(std::span<const uint8_t> bytes, int rate)
     if (format > 1 || !division || division >= 0x8000) throw std::runtime_error("Unsupported MIDI format");
     std::vector<Timed> events;
     for (uint32_t i = 0; i < count; ++i) track(file.chunk("MTrk"), events);
-    std::stable_sort(events.begin(), events.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+    std::ranges::stable_sort(events, {}, &Timed::tick);
 
     std::vector<Event> result;
     uint64_t tick = 0;

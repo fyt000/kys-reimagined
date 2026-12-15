@@ -16,19 +16,19 @@ public:
 #else
     explicit Synth(std::span<const uint8_t> sf3, int rate);
 #endif
-    ~Synth();
-    Synth(const Synth&) = delete;
-    Synth& operator=(const Synth&) = delete;
-
     void start(std::vector<Event> events);
-    void render(float* stereo, int frames);
+    void render(std::span<float> stereo);
 
 private:
     Synth(tsf* bank, int rate);
     void reset();
     void dispatch(Event e);
 
-    tsf* bank_;
+    struct Close
+    {
+        void operator()(tsf* bank) const noexcept;
+    };
+    std::unique_ptr<tsf, Close> bank_;
     std::vector<Event> events_;
     size_t next_{};
     uint64_t frame_{};

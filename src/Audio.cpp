@@ -132,7 +132,7 @@ void Audio::produce(std::stop_token stop, const std::string& path, int rate)
                 }
                 if (auto* block = music_->reserve())
                 {
-                    synth->render(block->data(), Music::Queue::frames);
+                    synth->render(*block);
                     if (music_->request() == request) music_->publish(request);
                     continue;
                 }
