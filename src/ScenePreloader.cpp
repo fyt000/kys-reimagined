@@ -7,9 +7,11 @@
 #include "Engine.h"
 #include "Font.h"
 #include "PointerInput.h"
-#include "Widget.h"
+#include "UiRegion.h"
+#include "SpriteDecodeJob.h"
 #include "TextureManager.h"
 #include "FileUtil.h"
+#include "GameUtil.h"
 
 #include <algorithm>
 #include <chrono>
@@ -23,11 +25,6 @@ EM_JS(void, prefetch_asset_file, (int id, const char* path), {
     Module.kysLazyAssets.prefetchFile(id, UTF8ToString(path));
 });
 EM_JS(void, end_asset_prefetch, (int id), { Module.kysLazyAssets.endPrefetch(id); });
-#else
-#include <condition_variable>
-#include <future>
-#include <mutex>
-#include <thread>
 #endif
 
 namespace
@@ -100,34 +97,6 @@ bool textureReady(const TextureWarpper& texture, bool whiteMask)
         && (!whiteMask || texture.count > 1 || texture.tex_white || texture.pendingWhitePage);
 }
 
-LoadProgress loadPreparedTexture(TextureWarpper* texture, const std::string& assetName, bool retry,
-    LoadPolicy policy = LoadPolicy::AllowMissing, bool whiteMask = false)
-{
-    if (!texture || !texture->hasImage)
-    {
-        if (policy == LoadPolicy::Required)
-        {
-            return {.state = LoadState::Failed, .failedAsset = assetName};
-        }
-        return {1, 1};
-    }
-    if (textureReady(*texture, whiteMask)) return {1, 1};
-    if (retry && !texture->getTexture() && !texture->isUploadPending()) texture->loaded = false;
-    const bool optionalUpload = policy == LoadPolicy::Optional;
-    const auto readiness = TextureManager::getInstance()->prepareTexture(*texture, retry, whiteMask);
-    if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
-    if (readiness == Readiness::Ready)
-    {
-        if (whiteMask && (texture->getTexture() || texture->pendingColorPages[0]))
-            texture->createWhiteTexture();
-        else
-            texture->load(optionalUpload, whiteMask);
-        if (textureReady(*texture, whiteMask)) return {1, 1};
-    }
-    if (optionalUpload) return {1, 1};
-    return {.state = LoadState::Failed, .failedAsset = assetName};
-}
-
 enum class PendingInput
 {
     None,
@@ -156,78 +125,6 @@ PendingInput pendingUserInput()
     return PendingInput::None;
 }
 
-#ifndef __EMSCRIPTEN__
-class SpriteDecodePool
-{
-public:
-    static SpriteDecodePool& instance()
-    {
-        static SpriteDecodePool pool;
-        return pool;
-    }
-
-    std::future<DecodedSpriteSurface> enqueue(TextureWarpper::RawSource source)
-    {
-        std::packaged_task<DecodedSpriteSurface()> task([src = std::move(source)]() {
-            return TextureWarpper::decodeRawSource(src);
-        });
-        auto future = task.get_future();
-        {
-            std::lock_guard lock(mutex_);
-            tasks_.push_back(std::move(task));
-        }
-        cv_.notify_one();
-        return future;
-    }
-
-private:
-    SpriteDecodePool()
-    {
-        const unsigned hw = std::thread::hardware_concurrency();
-        const unsigned count = std::clamp(hw / 2, 2u, 6u);
-        workers_.reserve(count);
-        for (unsigned i = 0; i < count; ++i)
-        {
-            workers_.emplace_back([this]() { run(); });
-        }
-    }
-
-    ~SpriteDecodePool()
-    {
-        {
-            std::lock_guard lock(mutex_);
-            stopping_ = true;
-        }
-        cv_.notify_all();
-        for (auto& worker : workers_)
-        {
-            if (worker.joinable()) worker.join();
-        }
-    }
-
-    void run()
-    {
-        for (;;)
-        {
-            std::packaged_task<DecodedSpriteSurface()> task;
-            {
-                std::unique_lock lock(mutex_);
-                cv_.wait(lock, [this]() { return stopping_ || !tasks_.empty(); });
-                if (stopping_ && tasks_.empty()) return;
-                task = std::move(tasks_.front());
-                tasks_.pop_front();
-            }
-            task();
-        }
-    }
-
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::deque<std::packaged_task<DecodedSpriteSurface()>> tasks_;
-    std::vector<std::thread> workers_;
-    bool stopping_{};
-};
-#endif
 }
 
 namespace ScenePreloader
@@ -257,24 +154,11 @@ void AssetPrefetch::confirm() const
 }
 #endif
 
-PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads, std::function<void()> onRetry)
-    : message_(std::move(message)), loads_(loads), onRetry_(std::move(onRetry))
+PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads)
+    : message_(std::move(message)), loads_(loads)
 {
     setBackgroundPolicy(UiBackground::None);
-    // Keep the already-presented background frozen so the underlying screen does not trigger another lazy load before the prompt appears.
-    if (onRetry_)
-    {
-        auto triggerRetry = [this]
-        {
-            if (loads_ && !loads_->failedAsset().empty())
-            {
-                onRetry_();
-            }
-        };
-        onShortcut(K_RETURN, triggerRetry);
-        onShortcut(K_SPACE, triggerRetry);
-    }
-
+    // Freeze the previous screen so drawing the prompt never opens more assets.
     auto* engine = Engine::getInstance();
     auto* target = engine->getRenderTarget();
     int width{ }, height{ };
@@ -291,22 +175,59 @@ PreloadPrompt::~PreloadPrompt()
     Engine::getInstance()->destroyTexture(background_);
 }
 
-Widget::PointerResult PreloadPrompt::onPointerEvent(const PointerEvent& event)
+namespace
 {
-    if (!onRetry_ || !loads_ || loads_->failedAsset().empty() || event.button != SDL_BUTTON_LEFT)
+class LoadFailure : public UiScreen<bool>
+{
+public:
+    LoadFailure(UiFlow& ui, const std::string& asset) : asset_(asset)
     {
-        return PointerResult::Ignored;
+        setBackgroundPolicy(UiBackground::None);
+        action_ = addChild<UiRegion>();
+        action_->setFrame({526, 406, 228, 46});
+        action_->onClick([&ui] {
+#ifdef __EMSCRIPTEN__
+            EM_ASM({ window.location.reload(); });
+#else
+            ui.requestShutdown();
+#endif
+        });
+        action_->focus();
     }
-    if (event.phase == PointerPhase::ButtonDown)
+
+    void draw() override
     {
-        return event.insidePresent ? PointerResult::Captured : PointerResult::Ignored;
+        using namespace KysChess::ChessUiStyle;
+        UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+        panel(300, 240, 680, 240);
+        label("遊戲資源載入失敗", Type::pageTitle, 328, 266, negative, 624);
+        label(asset_, Type::metadata, 328, 310, muted, 624);
+#ifdef __EMSCRIPTEN__
+        constexpr auto message = "請檢查網路連線後重新載入遊戲。尚未儲存的進度將會遺失。";
+        constexpr auto action = "重新載入遊戲";
+#else
+        constexpr auto message = "請檢查遊戲檔案後重新啟動遊戲。尚未儲存的進度將會遺失。";
+        constexpr auto action = "結束遊戲";
+#endif
+        label(message, Type::body, 328, 354, ink, 624);
+        auto state = action_->interaction();
+        state.primary = true;
+        controlSurface(action_->bounds(), state);
+        controlLabel(action_->bounds(), action, Type::sectionTitle, darkLabel);
     }
-    if (event.phase == PointerPhase::ButtonUp)
-    {
-        onRetry_();
-        return PointerResult::Handled;
-    }
-    return PointerResult::Handled;
+
+private:
+    std::string asset_;
+    UiRegion* action_{};
+};
+}
+
+UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset)
+{
+    LOG("Required asset failed: {}\n", asset);
+    // This terminal screen can only be cancelled by shutdown or page reload.
+    LoadFailure failure(ui, asset);
+    co_await ui.run(failure);
 }
 
 void PreloadPrompt::draw()
@@ -320,18 +241,15 @@ void PreloadPrompt::draw()
     label(message_, Type::pageTitle, 384, 288, context, 512);
     if (loads_)
     {
-        const bool failed = !loads_->failedAsset().empty();
-        label(failed ? std::format("載入失敗：{}", loads_->failedAsset())
-                     : (loads_->complete() ? "資源已就緒" : loads_->currentLabel()),
-            Type::body, 384, 330, failed ? negative : ink, 440);
+        label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
         label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
         UIRenderer::getInstance()->fillColor(activeFill, 384, 366, 512, 4);
-        UIRenderer::getInstance()->fillColor(failed ? negative : context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
-        label(failed && onRetry_ ? "按 Enter 或點擊重試" : "請稍候，完成後將自動繼續",
-            Type::body, 384, 398, failed ? gold : muted, 512);
-        return;
+        UIRenderer::getInstance()->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
     }
-    label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
+    else
+    {
+        label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
+    }
     label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
 }
 
@@ -340,24 +258,14 @@ struct TextureLoadBatch::ParallelDecodeState
     struct Animation
     {
         std::shared_ptr<TextureWarpper> staged;
-        std::vector<TextureWarpper::RawSource> sources;
+        std::vector<SpriteDecodeJob> frames;
         std::size_t slot{};
-#ifndef __EMSCRIPTEN__
-        std::vector<std::future<DecodedSpriteSurface>> decoded;
-#endif
     };
     std::optional<Animation> animation;
-#ifndef __EMSCRIPTEN__
-    static constexpr std::size_t Lookahead = 32;
+    // Limit decoded surfaces awaiting upload and check input between groups of archive reads.
+    static constexpr std::size_t Lookahead = 24;
     static constexpr std::size_t MaxReadsPerAdvance = 4;
-    struct PendingDecode
-    {
-        std::size_t pendingIndex{};
-        std::optional<std::future<DecodedSpriteSurface>> future;
-    };
-    std::size_t queuedUntil{};
-    std::deque<PendingDecode> inflight;
-#endif
+    std::deque<SpriteDecodeJob> inflight;
 };
 
 TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures, const std::set<int>& whiteMasks)
@@ -384,41 +292,31 @@ LoadProgress TextureLoadBatch::failCurrent(LoadPolicy policy)
     return progress();
 }
 
-LoadProgress TextureLoadBatch::advanceAnimation(bool retry, LoadPolicy policy)
+LoadProgress TextureLoadBatch::advanceAnimation(LoadPolicy policy)
 {
     auto* current = pending_[index_];
-    const bool optionalUpload = policy == LoadPolicy::Optional;
     auto& animation = parallel_->animation;
-    if (!animation || retry)
+    if (!animation)
     {
         auto sources = current->readAnimationSources(whiteMasks_.contains(current->num_));
         if (!sources) return failCurrent(policy);
         animation.emplace();
         animation->staged = current->stageAnimation();
-        animation->sources = std::move(*sources);
-#ifndef __EMSCRIPTEN__
-        for (auto& source : animation->sources)
-            animation->decoded.push_back(SpriteDecodePool::instance().enqueue(std::move(source)));
-#endif
+        // readAnimationSources is bounded by TextureWarpper::SUB_TEXTURE_COUNT.
+        for (auto& source : *sources) animation->frames.emplace_back(std::move(source));
         return progress();
     }
-    if (animation->slot < animation->sources.size())
+    if (animation->slot < animation->frames.size())
     {
         const auto slot = animation->slot;
-#ifndef __EMSCRIPTEN__
-        auto& future = animation->decoded[slot];
-        if (future.wait_for(std::chrono::microseconds(200)) != std::future_status::ready)
-            return {.state = LoadState::Waiting};
-        auto decoded = future.get();
-#else
-        auto decoded = TextureWarpper::decodeRawSource(animation->sources[slot]);
-#endif
-        if (TextureWarpper::stageFrame(animation->staged, static_cast<int>(slot), decoded, optionalUpload))
+        auto decoded = animation->frames[slot].poll();
+        if (!decoded) return {.state = LoadState::Waiting};
+        if (TextureWarpper::stageFrame(animation->staged, static_cast<int>(slot), *decoded, policy == LoadPolicy::Optional))
             ++animation->slot;
         else if (current->minimumFrames() > 1 || slot == 0)
             return failCurrent(policy);
         else
-            animation->sources.resize(slot);
+            animation->frames.erase(animation->frames.begin() + slot, animation->frames.end());
         return progress();
     }
     if (animation->staged->isUploadPending())
@@ -434,136 +332,86 @@ LoadProgress TextureLoadBatch::advanceAnimation(bool retry, LoadPolicy policy)
     return progress();
 }
 
-LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
+LoadProgress TextureLoadBatch::advance(LoadPolicy policy)
 {
     assert(index_ < pending_.size());
-    const bool optionalUpload = policy == LoadPolicy::Optional;
     auto* current = pending_[index_];
-    if (textureReady(*current, whiteMasks_.contains(current->num_)))
+    auto& jobs = parallel_->inflight;
+    const bool whiteMask = whiteMasks_.contains(current->num_);
+    if (textureReady(*current, whiteMask))
     {
+        if (!jobs.empty()) jobs.pop_front();
         parallel_->animation.reset();
         ++index_;
         return progress();
     }
-#ifdef __EMSCRIPTEN__
-    if (!parallel_->animation || retry)
+    if (parallel_->animation) return advanceAnimation(policy);
+
+    // Entries mirror pending_[index_ ...] in order. A multi-frame sprite is a
+    // boundary so that its frames can be published atomically before moving on.
+    auto* textures = TextureManager::getInstance();
+    const auto before = jobs.size();
+    const auto limit = std::min({pending_.size() - index_, ParallelDecodeState::Lookahead,
+        before + ParallelDecodeState::MaxReadsPerAdvance});
+    while (jobs.size() < limit)
     {
-        const auto readiness = TextureManager::getInstance()->prepareTexture(*current, retry, whiteMasks_.contains(current->num_));
-        if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
-        if (readiness == Readiness::Failed) return failCurrent(policy);
+        auto* next = pending_[index_ + jobs.size()];
+        const bool mask = whiteMasks_.contains(next->num_);
+        if (textureReady(*next, mask)) break;
+        const auto readiness = textures->prepareTexture(*next, mask);
+        if (readiness != Readiness::Ready)
+        {
+            if (!jobs.empty()) break;
+            if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
+            return failCurrent(policy);
+        }
+        auto source = next->readPrimarySource(mask);
+        if (!source) break;
+        jobs.emplace_back(std::move(*source));
     }
-#endif
-    if (parallel_->animation || current->minimumFrames() > 1)
-        return advanceAnimation(retry, policy);
-#ifndef __EMSCRIPTEN__
-    if (retry)
+    if (!jobs.empty())
     {
-        // Discard any prefetched buffers decoded from a stale archive before retrying from the refreshed source.
-        parallel_->inflight.clear();
-        parallel_->queuedUntil = index_;
+        auto decoded = jobs.front().poll();
+        if (!decoded)
+        {
+            // Fill the lookahead within this frame's budget before yielding to the worker.
+            if (jobs.size() > before && jobs.size() < ParallelDecodeState::Lookahead) return progress();
+            return {.state = LoadState::Waiting};
+        }
+        jobs.pop_front();
+        if (decoded->rgba)
+        {
+            current->applyPrimaryDecoded(*decoded, policy == LoadPolicy::Optional);
+            if (!textureReady(*current, whiteMask)) return failCurrent(policy);
+            ++index_;
+            return progress();
+        }
+        // A corrupt single image can still have valid numbered frames.
+        jobs.clear();
     }
-    {
-        auto& state = *parallel_;
-        if (state.queuedUntil < index_) state.queuedUntil = index_;
-        // Bound archive reads per advance so a single step cannot exceed the frame budget or block input.
-        const std::size_t limit = std::min({
-            pending_.size(),
-            index_ + ParallelDecodeState::Lookahead,
-            state.queuedUntil + ParallelDecodeState::MaxReadsPerAdvance,
-        });
-        while (state.queuedUntil < limit)
-        {
-            auto* nextTex = pending_[state.queuedUntil];
-            ParallelDecodeState::PendingDecode entry{state.queuedUntil, std::nullopt};
-            const bool whiteMask = whiteMasks_.contains(nextTex->num_);
-            if (!textureReady(*nextTex, whiteMask))
-            {
-                if (auto raw = nextTex->readPrimarySource(whiteMask))
-                {
-                    entry.future = SpriteDecodePool::instance().enqueue(std::move(*raw));
-                }
-            }
-            state.inflight.push_back(std::move(entry));
-            ++state.queuedUntil;
-        }
-        while (!state.inflight.empty() && state.inflight.front().pendingIndex < index_)
-        {
-            state.inflight.pop_front();
-        }
-        if (!state.inflight.empty() && state.inflight.front().pendingIndex == index_)
-        {
-            auto& front = state.inflight.front();
-            if (front.future)
-            {
-                if (front.future->wait_for(std::chrono::microseconds(500)) != std::future_status::ready)
-                {
-                    return {.state = LoadState::Waiting};
-                }
-                const auto decoded = front.future->get();
-                state.inflight.pop_front();
-                auto* texture = pending_[index_];
-                if (decoded.rgba)
-                {
-                    texture->applyPrimaryDecoded(decoded, optionalUpload);
-                    if (textureReady(*texture, whiteMasks_.contains(texture->num_)))
-                    {
-                        ++index_;
-                        return progress();
-                    }
-                }
-            }
-            else
-            {
-                state.inflight.pop_front();
-            }
-        }
-    }
-#endif
-    if (!current->tex[0] && !current->pendingColorPages[0])
-    {
-#ifdef __EMSCRIPTEN__
-        const bool mask = whiteMasks_.contains(current->num_);
-        if (auto raw = current->readPrimarySource(mask))
-        {
-            const auto decoded = TextureWarpper::decodeRawSource(*raw);
-            current->applyPrimaryDecoded(decoded, optionalUpload);
-            if (textureReady(*current, mask))
-            {
-                ++index_;
-                return progress();
-            }
-        }
-#endif
-        return advanceAnimation(retry, policy);
-    }
-    const auto name = std::format("{}/{}", current->group_info_->path, current->num_);
-    auto result = loadPreparedTexture(current, name, retry, policy, whiteMasks_.contains(current->num_));
-    if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !optionalUpload)) return result;
-    ++index_;
-    return progress();
+    return advanceAnimation(policy);
 }
 
 namespace
 {
-void attachAtlasUploadHooks(LoadQueue& queue)
+LoadProgress uploadAtlasStrip()
 {
-    queue.setPendingUploadHooks(
-        []() { return Engine::getInstance()->spriteAtlas().hasPendingUploads(); },
-        [](std::string& failedAsset) {
-            const auto status = Engine::getInstance()->spriteAtlas().flushOneStep();
-            if (status == SpriteAtlas::FlushStatus::Failed)
-            {
-                failedAsset = "sprite-atlas";
-                return LoadState::Failed;
-            }
-            return LoadState::Advanced;
-        });
+    auto& atlas = Engine::getInstance()->spriteAtlas();
+    if (atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed)
+        return {.state = LoadState::Failed, .failedAsset = "sprite-atlas"};
+    return {atlas.hasPendingUploads() ? 0u : 1u, 1};
 }
 }
 
-void advanceForFrame(LoadQueue& loads, bool& retryRequested)
+LoadQueue::Milestone LoadQueue::flushAtlas()
 {
-    if (loads.complete()) return;
+    add("上傳圖集", uploadAtlasStrip);
+    return end();
+}
+
+void advanceForFrame(LoadQueue& loads)
+{
+    if (!loads.running()) return;
     auto& atlas = Engine::getInstance()->spriteAtlas();
 #ifdef __EMSCRIPTEN__
     constexpr auto IdleBudget = std::chrono::milliseconds(11);
@@ -576,27 +424,32 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested)
 
     // Enable batched staging without flushing on scope exit so every upload stays under input and budget checks.
     atlas.beginBatch();
-    UiScopeExit guard([&] { atlas.finishPreloadFrame(loads.failedAsset() == "sprite-atlas"); });
+    UiScopeExit guard([&] { atlas.finishPreloadFrame(!loads.failedAsset().empty()); });
+    auto flush = [&] {
+        auto result = uploadAtlasStrip();
+        if (result.state == LoadState::Failed) loads.fail(std::move(result.failedAsset));
+    };
 
-    bool retry = std::exchange(retryRequested, false);
     do
     {
-        const auto state = loads.advanceFrameStep(retry, loads.hasPendingAtlasUploads()
-            && atlas.pendingUploadBytes() >= FlushThresholdBytes);
-        if (state == LoadState::Failed) break;
-#ifdef __EMSCRIPTEN__
-        if (state == LoadState::Waiting)
+        if (atlas.pendingUploadBytes() >= FlushThresholdBytes)
         {
-            if (loads.hasPendingAtlasUploads()) loads.flushAtlasStep();
-            break;
+            flush();
         }
+        else if (loads.advance() == LoadState::Waiting)
+        {
+            if (atlas.hasPendingUploads()) flush();
+#ifdef __EMSCRIPTEN__
+            // Worker results and fetch callbacks need the browser event loop.
+            break;
 #endif
+        }
         const auto input = pendingUserInput();
         if (input == PendingInput::Action) break;
         const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;
         constexpr auto StepReserve = std::chrono::milliseconds(2);
         if (std::chrono::steady_clock::now() - start + StepReserve >= budget) break;
-    } while (!loads.complete());
+    } while (loads.running());
 
     if (loads.complete())
     {
@@ -607,30 +460,19 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested)
 void LoadQueue::addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy)
 {
     if (id < 0) return;
-    attachAtlasUploadHooks(*this);
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id, policy, needsRefresh = false, batch = std::optional<TextureLoadBatch>{}](bool retry) mutable {
+    add(label, [group, id, policy, batch = std::optional<TextureLoadBatch>{}]() mutable -> LoadProgress {
+        if (batch) return batch->advance(policy);
         auto* textures = TextureManager::getInstance();
-        const std::string assetName = std::format("{}/{}", group, id);
-        if (retry && policy != LoadPolicy::Optional)
+        const auto readiness = textures->prepareTexture(group, id);
+        if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
+        auto* texture = readiness == Readiness::Ready ? textures->getTexture(group, id) : nullptr;
+        if (!texture || !texture->hasImage)
         {
-            needsRefresh = true;
+            if (policy == LoadPolicy::Optional || (policy == LoadPolicy::AllowMissing && readiness == Readiness::Ready))
+                return {1, 1};
+            return {.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, id)};
         }
-        if (batch && !needsRefresh) return batch->advance(false, policy);
-        const auto readiness = textures->prepareTexture(group, id, retry);
-        if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
-        if (readiness == Readiness::Failed)
-        {
-            return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
-                : LoadProgress{.state = LoadState::Failed, .failedAsset = assetName};
-        }
-        const bool refreshed = std::exchange(needsRefresh, false);
-        if (refreshed)
-        {
-            textures->refreshGroupForRetry(group);
-        }
-        auto* texture = textures->getTexture(group, id);
-        if (!texture || !texture->hasImage) return loadPreparedTexture(texture, assetName, false, policy);
         batch.emplace(std::vector<TextureWarpper*>{texture});
         return batch->progress();
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
@@ -677,113 +519,54 @@ std::vector<TextureWarpper*> filterGroupTextures(
 void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy,
     std::set<int> whiteMasks, std::optional<std::set<int>> spriteFilter)
 {
-    attachAtlasUploadHooks(*this);
-    std::optional<TextureLoadBatch> batch;
-    bool needsReconcileInit = false;
-    bool forcePrepareInvalidateInit = false;
-    if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group))
-    {
-        if (policy != LoadPolicy::Required
-            || (groupPassesSchemaValidation(group, *cached)
-                && !findMissingFilteredSprite(cached->group_, spriteFilter).has_value()))
-        {
-            batch.emplace(filterGroupTextures(cached->group_, spriteFilter), whiteMasks);
-        }
-        else
-        {
-            // A previously cached Required group failed validation or lacked an explicitly requested sprite;
-            // force a fresh archive reopen/refetch if the user cancels and later re-enters.
-            needsReconcileInit = true;
-            forcePrepareInvalidateInit = true;
-        }
-    }
-    const auto progress = batch ? batch->progress() : LoadProgress{};
     add(label, [group, policy, whiteMasks = std::move(whiteMasks), spriteFilter = std::move(spriteFilter),
-        batch = std::move(batch), needsReconcile = needsReconcileInit,
-        forcePrepareInvalidate = forcePrepareInvalidateInit](bool retry) mutable {
+        batch = std::optional<TextureLoadBatch>{}]() mutable -> LoadProgress {
+        if (batch) return batch->advance(policy);
         auto* textures = TextureManager::getInstance();
-        if (retry && policy != LoadPolicy::Optional)
+        const auto readiness = textures->prepareTexture(group, -1);
+        if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
+        if (readiness == Readiness::Failed)
         {
-            needsReconcile = true;
+            if (policy == LoadPolicy::Optional) return {1, 1};
+            return {.state = LoadState::Failed, .failedAsset = group};
         }
-        if (!batch || needsReconcile)
+        const auto& metadata = *textures->getTextureGroup(group);
+        if (!groupPassesSchemaValidation(group, metadata))
         {
-            const bool invalidate = retry || std::exchange(forcePrepareInvalidate, false);
-            const auto readiness = textures->prepareTexture(group, -1, invalidate);
-            if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
-            if (readiness == Readiness::Failed)
-            {
-                return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
-                    : LoadProgress{.state = LoadState::Failed, .failedAsset = group};
-            }
-            if (needsReconcile)
-            {
-                textures->refreshGroupForRetry(group);
-                const auto* texGroup = textures->getTextureGroup(group);
-                if (!groupPassesSchemaValidation(group, *texGroup))
-                {
-                    return policy == LoadPolicy::Required
-                        ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
-                        : LoadProgress{1, 1};
-                }
-                if (policy == LoadPolicy::Required)
-                {
-                    if (const auto missingId = findMissingFilteredSprite(texGroup->group_, spriteFilter))
-                    {
-                        return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}#{}", group, *missingId)};
-                    }
-                }
-                // Rebuild pending work from the refreshed group while retaining already-uploaded GPU textures,
-                // and commit the reconciled baseline progress before starting the next decode.
-                batch.emplace(filterGroupTextures(texGroup->group_, spriteFilter), whiteMasks);
-                needsReconcile = false;
-                auto reconciled = batch->progress();
-                reconciled.resetProgress = true;
-                return reconciled;
-            }
-            const auto* texGroup = textures->getTextureGroup(group);
-            if (!groupPassesSchemaValidation(group, *texGroup))
-            {
-                return policy == LoadPolicy::Required
-                    ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
-                    : LoadProgress{1, 1};
-            }
-            if (policy == LoadPolicy::Required)
-            {
-                if (const auto missingId = findMissingFilteredSprite(texGroup->group_, spriteFilter))
-                {
-                    return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}#{}", group, *missingId)};
-                }
-            }
-            batch.emplace(filterGroupTextures(texGroup->group_, spriteFilter), whiteMasks);
-            return batch->progress();
+            if (policy != LoadPolicy::Required) return {1, 1};
+            return {.state = LoadState::Failed, .failedAsset = group};
         }
-        return batch->advance(retry, policy);
-    }, progress);
+        if (policy == LoadPolicy::Required)
+        {
+            if (const auto missing = findMissingFilteredSprite(metadata.group_, spriteFilter))
+                return {.state = LoadState::Failed, .failedAsset = std::format("{}#{}", group, *missing)};
+        }
+        batch.emplace(filterGroupTextures(metadata.group_, spriteFilter), whiteMasks);
+        return batch->progress();
+    });
+}
+
+UiTask<void> warmUp(UiFlow& ui, LoadQueue& loads)
+{
+    while (loads.running())
+    {
+        co_await ui.nextAnimationTick();
+        advanceForFrame(loads);
+    }
 }
 
 UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
-    if (loads.complete()) co_return;
-    bool retry{};
-    // A warm transition often needs only a small atlas flush. Avoid presenting
-    // a one-frame modal when the remaining work fits into this frame.
-    if (loads.failedAsset().empty()) advanceForFrame(loads, retry);
-    if (loads.complete()) co_return;
-    PreloadPrompt prompt(std::move(message), &loads, [&retry] { retry = true; });
-    const auto pump = [&]() -> UiTask<void>
+    // A warm transition can finish within one frame without showing a modal.
+    advanceForFrame(loads);
+    if (loads.running())
     {
-        co_await ui.nextDisplayFrame();
-        while (!loads.complete())
-        {
-            if (loads.failedAsset().empty() || retry)
-                advanceForFrame(loads, retry);
-            if (!loads.complete()) co_await ui.nextAnimationTick();
-        }
-        co_await prompt.complete(true);
-    };
-    // Retry needs the action scope installed by run() for both pointer and key input.
-    co_await ui.run(prompt, pump());
+        PreloadPrompt prompt(std::move(message), &loads);
+        auto display = ui.open(prompt);
+        co_await display.presented();
+        co_await warmUp(ui, loads);
+    }
+    if (!loads.failedAsset().empty()) co_await showLoadFailure(ui, loads.failedAsset());
 }
 
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))

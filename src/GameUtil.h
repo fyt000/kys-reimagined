@@ -35,7 +35,7 @@ struct GameRuntimeConfig
 class GameUtil
 {
 public:
-    static AssetReadiness prepareAssetFile(const std::string& path, bool retry);
+    static AssetReadiness prepareAssetFile(const std::string& path);
     static GameUtil* getInstance()
     {
         static GameUtil gu;

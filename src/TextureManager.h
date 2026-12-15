@@ -163,8 +163,6 @@ public:
         return isFightGroup(path) || path.ends_with("/chess-walk") || path.ends_with("\\chess-walk");
     }
 
-    // A retry can replace metadata while older frames remain on the GPU.
-    // Keep those frames paired with their original density and anchor.
     static void initializeFrames(std::span<TextureWarpper* const> frames, const std::vector<bool>& indices,
         int groupDensity, std::string_view hdFrameIds)
     {
@@ -188,15 +186,12 @@ public:
 protected:
     void init(const std::string& path, int load_from_path);
     void populateMetadata(const std::string& path, int load_from_path);
-    void refresh(int load_from_path);
     //void loadTexture(int num, Texture* t);
     //void loadTextureWhite(int num, Texture* t);
 
 private:
-    void openZip(const std::string& filename, bool syncEntries = true);
-    void reopenZip(const std::string& filename);
+    void openZip(const std::string& filename);
     bool zipChecked_{};
-    bool needsZipReopen_{};
 };
 
 class TextureManager
@@ -211,8 +206,8 @@ public:
     };
 
     // On WebAssembly, ensure lazy archives or loose files are downloaded before initializing a group or decoding.
-    Availability prepareTexture(const std::string& group, int id, bool retry = false);
-    Availability prepareTexture(const TextureWarpper& texture, bool retry, bool needsSource = false) const;
+    Availability prepareTexture(const std::string& group, int id);
+    Availability prepareTexture(const TextureWarpper& texture, bool needsSource = false) const;
     void prefetchTexture(int encounter, const std::string& group, int id) const;
 
     static int cyclicFrameIndex(const TextureWarpper& tex, double timeSeconds, int phaseOffset = 0);
@@ -232,8 +227,6 @@ public:
     const TextureGroup* findTextureGroup(const std::string& path) const;
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
-    // Reopen archive handles and rescan metadata for unloaded wrappers on Retry without invalidating live GPU textures.
-    void refreshGroupForRetry(const std::string& path);
 
     void setLoadFromPath(int l) { load_from_path_ = l; }
 

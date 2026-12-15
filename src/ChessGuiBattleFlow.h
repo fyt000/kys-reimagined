@@ -101,35 +101,6 @@ inline std::vector<int> battleFightIdleFrameIndices(
     return indices;
 }
 
-inline bool chessBattleOverviewReadyToProceed(
-    bool positionSwapEnabled,
-    bool formationReady,
-    bool combatReady)
-{
-    return positionSwapEnabled ? formationReady : (formationReady && combatReady);
-}
-
-inline double chessBattleOverviewDisplayFraction(
-    bool positionSwapEnabled,
-    double formationFraction,
-    bool formationReady,
-    double combatFraction,
-    bool combatReady)
-{
-    const double clampedFormation = std::clamp(formationFraction, 0.0, 1.0);
-    if (positionSwapEnabled)
-    {
-        return formationReady ? 1.0 : std::min(0.99, clampedFormation);
-    }
-    if (formationReady && combatReady)
-    {
-        return 1.0;
-    }
-    constexpr double FormationWeight = 0.35;
-    const double clampedCombat = std::clamp(combatFraction, 0.0, 1.0);
-    return std::min(0.99, FormationWeight * clampedFormation + (1.0 - FormationWeight) * clampedCombat);
-}
-
 inline constexpr std::size_t kMaxManagementPrefetchFighters = 8;
 
 inline std::vector<int> chessBattleManagementPrefetchHeadIds(

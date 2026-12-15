@@ -20,7 +20,7 @@ namespace ScenePreloader
 {
 
 // A newer screen supersedes earlier download hints. Actual loads still own
-// readiness, retry and publication of each asset.
+// readiness and publication of each asset.
 class AssetPrefetch
 {
 public:
@@ -59,7 +59,6 @@ struct LoadProgress
     std::size_t total = 1;
     LoadState state = LoadState::Advanced;
     std::string failedAsset;
-    bool resetProgress{ };
 
     double fraction() const
     {
@@ -76,141 +75,77 @@ public:
     void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing,
         std::set<int> whiteMasks = {}, std::optional<std::set<int>> spriteFilter = std::nullopt);
 
-    void add(std::string label, std::function<LoadProgress(bool)> advance, LoadProgress progress = { })
+    using Milestone = std::size_t;
+
+    void add(std::string label, std::function<LoadProgress()> advance, LoadProgress progress = {})
     {
-        steps_.push_back({ std::move(label), std::move(advance), progress });
+        steps_.push_back({std::move(label), std::move(advance), progress});
         skipCompleted();
     }
 
-    LoadState advance(bool retry = false)
-    {
-        assert(!complete());
-        if (tasksComplete())
-        {
-            return flushAtlasStep();
-        }
-        auto& step = steps_[index_];
-        auto progress = step.advance(retry);
-        const auto state = progress.state;
-        if (state != LoadState::Advanced)
-        {
-            failedAsset_ = std::move(progress.failedAsset);
-            return state;
-        }
-        if (!retry && !progress.resetProgress)
-        {
-            assert(progress.fraction() >= step.progress.fraction());
-        }
-        step.progress = std::move(progress);
-        failedAsset_.clear();
-        skipCompleted();
-        return state;
-    }
-
-    LoadState advanceFrameStep(bool& retry, bool flushFirst)
-    {
-        if (failedAsset_ == "sprite-atlas")
-        {
-            retry = false;
-            return flushAtlasStep();
-        }
-        if (flushFirst) return flushAtlasStep();
-        return advance(std::exchange(retry, false));
-    }
-
-    void setPendingUploadHooks(
-        std::function<bool()> hasPending,
-        std::function<LoadState(std::string&)> flushOne)
-    {
-        hasPendingUploads_ = std::move(hasPending);
-        flushPendingUpload_ = std::move(flushOne);
-    }
-
-    LoadState flushAtlasStep()
-    {
-        if (!flushPendingUpload_) return LoadState::Advanced;
-        std::string failed;
-        const auto state = flushPendingUpload_(failed);
-        if (state == LoadState::Failed)
-        {
-            failedAsset_ = std::move(failed);
-            return LoadState::Failed;
-        }
-        failedAsset_.clear();
-        return state;
-    }
-
+    // Publishing is an ordered step. Later uploads cannot undo a reached milestone.
+    Milestone flushAtlas();
+    Milestone end() const { return steps_.size(); }
+    bool reached(Milestone goal) const { return index_ >= goal; }
+    bool complete() const { return reached(end()); }
+    bool running() const { return !complete() && failedAsset_.empty(); }
     const std::string& failedAsset() const { return failedAsset_; }
 
-    bool tasksComplete() const
+    LoadState fail(std::string asset)
     {
-        return index_ == steps_.size();
+        assert(!asset.empty());
+        failedAsset_ = std::move(asset);
+        return LoadState::Failed;
     }
 
-    bool hasPendingAtlasUploads() const
+    LoadState advance()
     {
-        return hasPendingUploads_ && hasPendingUploads_();
-    }
-
-    bool complete() const
-    {
-        return tasksComplete() && !hasPendingAtlasUploads();
-    }
-
-    // Once a stage has published all its textures, subsequent atlas writes
-    // belong to the next stage and must not reopen the completed one.
-    void retireIfComplete()
-    {
-        if (!complete()) return;
-        setPendingUploadHooks({}, {});
-        steps_.clear();
-        index_ = 0;
+        assert(!complete());
+        if (!failedAsset_.empty()) return LoadState::Failed;
+        auto& step = steps_[index_];
+        auto progress = step.advance();
+        if (progress.state == LoadState::Failed) return fail(std::move(progress.failedAsset));
+        if (progress.state == LoadState::Waiting) return LoadState::Waiting;
+        assert(progress.fraction() >= step.progress.fraction());
+        step.progress = std::move(progress);
+        skipCompleted();
+        return LoadState::Advanced;
     }
 
     const std::string& currentLabel() const
     {
         assert(!complete());
-        return index_ < steps_.size() ? steps_[index_].label : atlasUploadLabel_;
+        return steps_[index_].label;
     }
 
-    double fraction() const
+    double fraction(Milestone first, Milestone goal) const
     {
-        if (complete())
-        {
-            return 1.0;
-        }
-        if (steps_.empty())
-        {
-            return 0.0;
-        }
-        double completed{ };
-        for (const auto& step : steps_)
-        {
-            completed += step.progress.fraction();
-        }
-        const double ratio = completed / steps_.size();
-        return tasksComplete() ? std::min(0.99, ratio) : ratio;
+        assert(first <= goal && goal <= end());
+        if (reached(goal)) return 1.0;
+        double completed{};
+        for (auto i = first; i < goal; ++i) completed += steps_[i].progress.fraction();
+        return completed / (goal - first);
     }
+
+    double fraction() const { return fraction(0, end()); }
 
 private:
     struct Step
     {
         std::string label;
-        std::function<LoadProgress(bool)> advance;
+        std::function<LoadProgress()> advance;
         LoadProgress progress;
     };
 
     std::vector<Step> steps_;
-    std::size_t index_{ };
+    Milestone index_{};
     std::string failedAsset_;
-    std::string atlasUploadLabel_ = "上傳圖集";
-    std::function<bool()> hasPendingUploads_;
-    std::function<LoadState(std::string&)> flushPendingUpload_;
 
     void skipCompleted()
     {
-        while (!tasksComplete() && steps_[index_].progress.completed == steps_[index_].progress.total)
+        while (!complete() && steps_[index_].progress.completed == steps_[index_].progress.total)
         {
+            steps_[index_].advance = {};
             ++index_;
         }
     }
@@ -220,11 +155,11 @@ struct TextureLoadBatch
 {
     explicit TextureLoadBatch(std::vector<TextureWarpper*> textures, const std::set<int>& whiteMasks = {});
     LoadProgress progress() const;
-    LoadProgress advance(bool retry, LoadPolicy policy);
+    LoadProgress advance(LoadPolicy policy);
 
 private:
     LoadProgress failCurrent(LoadPolicy policy);
-    LoadProgress advanceAnimation(bool retry, LoadPolicy policy);
+    LoadProgress advanceAnimation(LoadPolicy policy);
     struct ParallelDecodeState;
     std::vector<TextureWarpper*> pending_;
     std::set<int> whiteMasks_;
@@ -234,22 +169,22 @@ private:
 };
 
 // Advance the preload queue within the per-frame budget, yielding immediately when user input arrives.
-void advanceForFrame(LoadQueue& loads, bool& retryRequested);
+void advanceForFrame(LoadQueue& loads);
+[[nodiscard]] UiTask<void> warmUp(UiFlow& ui, LoadQueue& loads);
+[[nodiscard]] UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset);
 
 [[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message);
 
 class PreloadPrompt : public UiScreen<bool>
 {
 public:
-    explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr, std::function<void()> onRetry = { });
+    explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr);
     ~PreloadPrompt() override;
     void draw() override;
-    PointerResult onPointerEvent(const PointerEvent& event) override;
 
 private:
     std::string message_;
     const LoadQueue* loads_{ };
-    std::function<void()> onRetry_;
     std::string background_;
 };
 

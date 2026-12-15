@@ -125,7 +125,7 @@ TEST_CASE("prebattle loading credits cached assets ahead of pending work and ski
     ScenePreloader::LoadQueue queue;
     std::vector<int> loaded;
     const auto load = [&](int id) {
-        return [&, id](bool) { loaded.push_back(id); return ScenePreloader::LoadProgress{1, 1}; };
+        return [&, id]() { loaded.push_back(id); return ScenePreloader::LoadProgress{1, 1}; };
     };
     queue.add("cached portrait", load(1), {1, 1});
     queue.add("missing equipment", load(2));
@@ -151,8 +151,8 @@ TEST_CASE("prebattle loading advances within partially cached animation groups",
 {
     ScenePreloader::LoadQueue queue;
     std::size_t frame = 2;
-    queue.add("animation", [&](bool) { return ScenePreloader::LoadProgress{++frame, 4}; }, {frame, 4});
-    queue.add("cached portrait", [](bool) { FAIL("Cached portrait must not be loaded again"); return ScenePreloader::LoadProgress{}; }, {1, 1});
+    queue.add("animation", [&]() { return ScenePreloader::LoadProgress{++frame, 4}; }, {frame, 4});
+    queue.add("cached portrait", []() { FAIL("Cached portrait must not be loaded again"); return ScenePreloader::LoadProgress{}; }, {1, 1});
 
     CHECK(queue.fraction() == Catch::Approx(0.75));
     queue.advance();
@@ -168,9 +168,9 @@ TEST_CASE("prebattle loading discovers uncached groups incrementally without red
 {
     ScenePreloader::LoadQueue queue;
     std::size_t calls{};
-    queue.add("cached icon", [](bool) { return ScenePreloader::LoadProgress{1, 1}; }, {1, 1});
-    queue.add("undiscovered group", [&](bool) { return ScenePreloader::LoadProgress{calls++, 3}; });
-    queue.add("empty group", [](bool) { return ScenePreloader::LoadProgress{0, 0}; });
+    queue.add("cached icon", []() { return ScenePreloader::LoadProgress{1, 1}; }, {1, 1});
+    queue.add("undiscovered group", [&]() { return ScenePreloader::LoadProgress{calls++, 3}; });
+    queue.add("empty group", []() { return ScenePreloader::LoadProgress{0, 0}; });
 
     CHECK(queue.fraction() == Catch::Approx(1.0 / 3));
     queue.advance();
@@ -186,53 +186,27 @@ TEST_CASE("prebattle loading discovers uncached groups incrementally without red
     CHECK(queue.fraction() == 1.0);
 }
 
-TEST_CASE("a waiting or failed battle download preserves completed work for retry",
-          "[chess][battle][gui][preview][loading]")
+TEST_CASE("a failed required asset stops the queue without replaying completed work", "[chess][loading]")
 {
     using namespace ScenePreloader;
     LoadQueue queue;
-    auto state = LoadState::Waiting;
-    queue.add("loaded", [](bool) { return LoadProgress{1, 1}; });
-    queue.add("battle effect", [&](bool retry) {
-        if (retry) return LoadProgress{1, 1};
-        if (state == LoadState::Waiting) return LoadProgress{.state = state};
-        return LoadProgress{.state = state, .failedAsset = "effect.zip"};
+    int attempts{};
+    queue.add("loaded", [] { return LoadProgress{1, 1}; });
+    queue.add("battle effect", [&] {
+        if (++attempts == 1) return LoadProgress{.state = LoadState::Waiting};
+        return LoadProgress{.state = LoadState::Failed, .failedAsset = "effect.zip"};
     });
-
     REQUIRE(queue.advance() == LoadState::Advanced);
     CHECK(queue.advance() == LoadState::Waiting);
+    CHECK(queue.running());
     CHECK(queue.fraction() == 0.5);
-    state = LoadState::Failed;
     CHECK(queue.advance() == LoadState::Failed);
+    CHECK_FALSE(queue.running());
+    CHECK_FALSE(queue.complete());
+    CHECK(queue.advance() == LoadState::Failed);
+    CHECK(attempts == 2);
     CHECK(queue.failedAsset() == "effect.zip");
     CHECK(queue.fraction() == 0.5);
-    CHECK(queue.advance(true) == LoadState::Advanced);
-    CHECK(queue.complete());
-    CHECK(queue.failedAsset().empty());
-}
-
-TEST_CASE("retrying a failed atlas strip does not retry the following preload task", "[chess][loading]")
-{
-    using namespace ScenePreloader;
-    LoadQueue queue;
-    bool uploadFails = true;
-    queue.setPendingUploadHooks([&] { return uploadFails; }, [&](std::string& failed) {
-        if (!uploadFails) return LoadState::Advanced;
-        failed = "sprite-atlas";
-        return LoadState::Failed;
-    });
-    queue.add("next group", [](bool retry) {
-        CHECK_FALSE(retry);
-        return LoadProgress{1, 1};
-    });
-    bool retry = false;
-    REQUIRE(queue.advanceFrameStep(retry, true) == LoadState::Failed);
-    uploadFails = false;
-    retry = true;
-    REQUIRE(queue.advanceFrameStep(retry, false) == LoadState::Advanced);
-    REQUIRE_FALSE(queue.tasksComplete());
-    CHECK(queue.advanceFrameStep(retry, false) == LoadState::Advanced);
-    CHECK(queue.complete());
 }
 
 TEST_CASE("GUI battle captures completion after terminal presentation sets its result",
@@ -554,122 +528,46 @@ TEST_CASE("dynamic battle fight idle frame indices derive all four facings from 
     }
 }
 
-TEST_CASE("two-stage battle prep gates formation and StartBattle on queue completion, atlas flush and retry",
-          "[chess][battle][gui][preload][stages]")
+TEST_CASE("formation opens only after publication and later combat uploads cannot reopen it", "[chess][loading]")
 {
-    using ScenePreloader::LoadProgress;
-    using ScenePreloader::LoadQueue;
-    using ScenePreloader::LoadState;
+    using namespace ScenePreloader;
+    LoadQueue queue;
+    std::size_t strips{};
+    queue.add("idle poses", [] { return LoadProgress{1, 1}; });
+    queue.add("formation atlas", [&] { return LoadProgress{++strips, 2}; });
+    const auto formation = queue.end();
+    queue.add("combat frames", [] { return LoadProgress{1, 1}; });
+    queue.add("combat atlas", [] { return LoadProgress{1, 1}; });
 
-    LoadQueue formation;
-    LoadQueue combat;
+    queue.advance();
+    queue.advance();
+    CHECK_FALSE(queue.reached(formation));
+    CHECK(queue.fraction(0, formation) == 0.75);
+    queue.advance();
+    CHECK(queue.reached(formation));
+    CHECK_FALSE(queue.complete());
+    CHECK(queue.fraction(formation, queue.end()) == 0);
+    CHECK(queue.fraction() == 0.5);
 
-    int formationAtlasPending = 0;
-    bool failFormationAtlasOnce = true;
-    formation.setPendingUploadHooks(
-        [&]() { return formationAtlasPending > 0; },
-        [&](std::string& failed) {
-            if (failFormationAtlasOnce)
-            {
-                failFormationAtlasOnce = false;
-                failed = "sprite-atlas";
-                return LoadState::Failed;
-            }
-            --formationAtlasPending;
-            return LoadState::Advanced;
-        });
-
-    bool failTerrainOnce = true;
-    formation.add("場景模組", [&](bool retry) -> LoadProgress {
-        if (failTerrainOnce && !retry)
-        {
-            failTerrainOnce = false;
-            return {.state = LoadState::Failed, .failedAsset = "biome/test"};
-        }
-        formationAtlasPending = 1;
-        return {1, 1};
-    });
-    formation.add("棋子待機動作", [](bool) -> LoadProgress { return {1, 1}; });
-
-    int& combatAtlasPending = formationAtlasPending; // Both queues share the renderer atlas.
-    combat.setPendingUploadHooks(
-        [&]() { return combatAtlasPending > 0; },
-        [&](std::string&) {
-            --combatAtlasPending;
-            return LoadState::Advanced;
-        });
-
-    bool failVfxOnce = true;
-    combat.add("武學特效", [&](bool retry) -> LoadProgress {
-        if (failVfxOnce && !retry)
-        {
-            failVfxOnce = false;
-            return {.state = LoadState::Failed, .failedAsset = "eft/vfx"};
-        }
-        combatAtlasPending = 1;
-        return {1, 1};
-    });
-    combat.add("攻擊音效", [](bool) -> LoadProgress { return {1, 1}; });
-
-    double lastFullFraction = chessBattleOverviewDisplayFraction(
-        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete());
-    CHECK(lastFullFraction == Catch::Approx(0.0));
-    CHECK_FALSE(chessBattleOverviewReadyToProceed(true, formation.complete(), combat.complete()));
-    CHECK_FALSE(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
-
-    // First formation step fails and recovers on retry.
-    bool retry = false;
-    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Failed);
-    CHECK(formation.failedAsset() == "biome/test");
-    retry = true;
-    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Advanced);
-    CHECK(formation.failedAsset().empty());
-    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Advanced);
-    REQUIRE(formation.tasksComplete());
-    // Pending atlas upload still gates formation readiness.
-    CHECK_FALSE(formation.complete());
-    CHECK_FALSE(chessBattleOverviewReadyToProceed(true, formation.complete(), combat.complete()));
-    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Failed);
-    CHECK(formation.failedAsset() == "sprite-atlas");
-    CHECK_FALSE(formation.complete());
-    retry = true;
-    CHECK(formation.advanceFrameStep(retry, false) == LoadState::Advanced);
-    REQUIRE(formation.complete());
-    formation.retireIfComplete();
-
-    // Formation is now ready while combat is still pending.
-    CHECK(chessBattleOverviewReadyToProceed(true, formation.complete(), combat.complete()));
-    CHECK_FALSE(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
-    CHECK(chessBattleOverviewDisplayFraction(
-        true, formation.fraction(), formation.complete(), combat.fraction(), combat.complete()) == Catch::Approx(1.0));
-    const double midFraction = chessBattleOverviewDisplayFraction(
-        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete());
-    CHECK(midFraction >= lastFullFraction);
-    CHECK(midFraction < 1.0);
-    lastFullFraction = midFraction;
-
-    // Combat stage fails, retries, and gates full readiness on its atlas flush.
-    retry = false;
-    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Failed);
-    CHECK(combat.failedAsset() == "eft/vfx");
-    retry = true;
-    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Advanced);
-    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Advanced);
-    REQUIRE(combat.tasksComplete());
-    CHECK(formation.complete());
-    CHECK(formation.fraction() == 1.0);
-    CHECK_FALSE(combat.complete());
-    CHECK_FALSE(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
-    const double preFlushFraction = chessBattleOverviewDisplayFraction(
-        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete());
-    CHECK(preFlushFraction >= lastFullFraction);
-    CHECK(preFlushFraction <= 0.99);
-
-    CHECK(combat.advanceFrameStep(retry, false) == LoadState::Advanced);
-    REQUIRE(combat.complete());
-    CHECK(chessBattleOverviewReadyToProceed(false, formation.complete(), combat.complete()));
-    CHECK(chessBattleOverviewDisplayFraction(
-        false, formation.fraction(), formation.complete(), combat.fraction(), combat.complete()) == Catch::Approx(1.0));
+    SECTION("published formation stays ready while combat uploads finish")
+    {
+        queue.advance();
+        CHECK(queue.reached(formation));
+        CHECK(queue.fraction(0, formation) == 1);
+        CHECK(queue.fraction(formation, queue.end()) == 0.5);
+        CHECK_FALSE(queue.complete());
+        queue.advance();
+        CHECK(queue.complete());
+        CHECK(queue.fraction() == 1);
+    }
+    SECTION("a failed intermediate upload blocks combat")
+    {
+        queue.fail("sprite-atlas");
+        CHECK(queue.reached(formation));
+        CHECK_FALSE(queue.running());
+        CHECK_FALSE(queue.complete());
+        CHECK(queue.failedAsset() == "sprite-atlas");
+    }
 }
 
 TEST_CASE("management fighter prefetch selects bounded deployed fighters only and yields outside management",

@@ -196,13 +196,13 @@ void enqueueAssetFiles(
 {
     for (const auto& path : files)
     {
-        const auto initial = GameUtil::prepareAssetFile(path, false);
+        const auto initial = GameUtil::prepareAssetFile(path);
         if (initial == AssetReadiness::Ready || initial == AssetReadiness::Absent)
         {
             continue;
         }
-        loads.add(label, [path](bool retry) -> ScenePreloader::LoadProgress {
-            const auto readiness = GameUtil::prepareAssetFile(path, retry);
+        loads.add(label, [path]() -> ScenePreloader::LoadProgress {
+            const auto readiness = GameUtil::prepareAssetFile(path);
             if (readiness == AssetReadiness::Loading)
             {
                 return { .state = ScenePreloader::LoadState::Waiting };
@@ -222,9 +222,7 @@ struct NewGameWarmup
     ScenePreloader::AssetPrefetch prefetch;
     std::string subMapPath;
     std::optional<SubMapInfo> leiguMap;
-    bool leiguLoadFailed{};
     ScenePreloader::LoadQueue courtyardLoads;
-    bool courtyardRetry{};
 
     NewGameWarmup()
         : roots(KysChess::chessContentRootsForDataRoot(GameUtil::PATH()))
@@ -236,54 +234,25 @@ struct NewGameWarmup
         }
     }
 
-    bool tryInitializeCourtyard()
-    {
-        if (leiguMap || leiguLoadFailed)
-        {
-            return true;
-        }
-        const auto readiness = GameUtil::prepareAssetFile(subMapPath, false);
-        if (readiness == AssetReadiness::Loading)
-        {
-            return false;
-        }
-        if (readiness != AssetReadiness::Ready)
-        {
-            leiguLoadFailed = true;
-            return true;
-        }
-        auto loaded = loadSubMapData(GameUtil::PATH());
-        if (!loaded)
-        {
-            leiguLoadFailed = true;
-            return true;
-        }
-        leiguMap = std::move(*loaded);
-        SubScene::enqueueOpeningCourtyardPreload(courtyardLoads, prefetch, *leiguMap);
-        return true;
-    }
-
     [[nodiscard]] UiTask<void> warmCourtyard(UiFlow& ui)
     {
         co_await ui.nextDisplayFrame();
-        while (!leiguLoadFailed)
+        if (!leiguMap)
         {
-            if (!tryInitializeCourtyard())
+            auto readiness = GameUtil::prepareAssetFile(subMapPath);
+            while (readiness == AssetReadiness::Loading)
             {
                 co_await ui.nextAnimationTick();
-                continue;
+                readiness = GameUtil::prepareAssetFile(subMapPath);
             }
-            if (leiguMap && !courtyardLoads.complete() && courtyardLoads.failedAsset().empty())
-            {
-                ScenePreloader::advanceForFrame(courtyardLoads, courtyardRetry);
-                if (!courtyardLoads.complete())
-                {
-                    co_await ui.nextAnimationTick();
-                    continue;
-                }
-            }
-            co_return;
+            if (readiness != AssetReadiness::Ready) co_return;
+            auto loaded = loadSubMapData(GameUtil::PATH());
+            if (!loaded) co_return;
+            leiguMap = std::move(*loaded);
+            SubScene::enqueueOpeningCourtyardPreload(courtyardLoads, prefetch, *leiguMap);
+            courtyardLoads.flushAtlas();
         }
+        co_await ScenePreloader::warmUp(ui, courtyardLoads);
     }
 
     [[nodiscard]] UiTask<void> warmTalentAndCourtyard(
@@ -298,17 +267,8 @@ struct NewGameWarmup
         ScenePreloader::LoadQueue talentLoads;
         talentLoads.addTextureGroup("天賦圖示", "chess-talents",
             ScenePreloader::LoadPolicy::Optional, {}, std::move(talentIds));
-        bool talentRetry{};
-
-        co_await ui.nextDisplayFrame();
-        while (!talentLoads.complete() && talentLoads.failedAsset().empty())
-        {
-            ScenePreloader::advanceForFrame(talentLoads, talentRetry);
-            if (!talentLoads.complete())
-            {
-                co_await ui.nextAnimationTick();
-            }
-        }
+        talentLoads.flushAtlas();
+        co_await ScenePreloader::warmUp(ui, talentLoads);
         co_await warmCourtyard(ui);
     }
 };
@@ -532,16 +492,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     ScenePreloader::LoadQueue uiLoads;
     // The roadmap, synergy and status views request their own art on first use.
     uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
-    const auto warmInterface = [&ui, &uiLoads]() -> UiTask<void>
-    {
-        bool retry{};
-        while (!uiLoads.complete() && uiLoads.failedAsset().empty())
-        {
-            co_await ui.nextAnimationTick();
-            ScenePreloader::advanceForFrame(uiLoads, retry);
-        }
-    };
-
+    uiLoads.flushAtlas();
     std::optional<Action> focusedAction;
     for (;;)
     {
@@ -602,7 +553,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
             }
         }
 
-        const int choice = co_await ui.run(menu, warmInterface());
+        const int choice = co_await ui.run(menu, ScenePreloader::warmUp(ui, uiLoads));
         if (choice >= 0 && choice < static_cast<int>(actions.size()))
         {
             focusedAction = actions[choice];

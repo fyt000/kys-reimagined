@@ -1,6 +1,5 @@
 ﻿#include "TextureManager.h"
 #include "BattleSceneRenderMath.h"
-#include "BattleWugongVfx.h"
 #include "BiomeKit.h"
 #include "FileUtil.h"
 #include "GameUtil.h"
@@ -8,14 +7,11 @@
 #include <filesystem>
 
 #ifdef __EMSCRIPTEN__
-EM_JS(int, prepare_texture_fallback, (const char* path, int id, int retry, int looseOnly), {
-    return Module.kysLazyAssets.prepareTextureFallback(UTF8ToString(path), id, retry, looseOnly);
+EM_JS(int, prepare_texture_fallback, (const char* path, int id, int looseOnly), {
+    return Module.kysLazyAssets.prepareTextureFallback(UTF8ToString(path), id, looseOnly);
 });
 EM_JS(void, prefetch_texture, (int encounter, const char* path, int id, int looseOnly), {
     Module.kysLazyAssets.prefetchTexture(encounter, UTF8ToString(path), id, looseOnly);
-});
-EM_JS(void, invalidate_texture_assets, (const char* path, int id, int looseOnly), {
-    Module.kysLazyAssets.invalidateTexture(UTF8ToString(path), id, looseOnly);
 });
 #endif
 
@@ -517,6 +513,8 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
     // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
     if (minimumFrames() > 1) return std::nullopt;
     auto source = readFrameSource(*group_info_, std::to_string(num_));
+    if (!source && whiteMask && count == 1 && (tex[0] || pendingColorPages[0]))
+        source = readFrameSource(*group_info_, std::to_string(num_) + "_0");
     if (source) source->extractWhiteAlpha = whiteMask;
     return source;
 }
@@ -704,44 +702,11 @@ std::string TextureGroup::getFileContent(const std::string& filename)
     return FileUtil::readFileToString(info_.path + "/" + filename);
 }
 
-static void syncArchiveEntries(GroupInfo& info)
-{
-    info.archiveEntries.clear();
-    std::vector<std::string> archiveFiles;
-    if (info.zip.opened())
-    {
-        archiveFiles = info.zip.getFileNames();
-    }
-    else if (info.atlas.opened())
-    {
-        archiveFiles = info.atlas.getFileNames();
-    }
-    info.archiveEntries.reserve(archiveFiles.size());
-    for (const auto& entry : archiveFiles)
-    {
-        info.archiveEntries.insert(normalizeGroupFilename(entry));
-    }
-}
-
-void TextureGroup::openZip(const std::string& filename, bool syncEntries)
+void TextureGroup::openZip(const std::string& filename)
 {
     if (zipChecked_) return;
-    const bool hadZip = info_.zip.opened();
     info_.zip.openRead(filename);
-    const bool hasZip = info_.zip.opened();
-    // Keep the entry cache synchronized with whichever archive is active after the open attempt,
-    // including rebuilding from a still-open atlas if a ZIP reopen fails.
-    if (syncEntries && (hasZip || hadZip))
-    {
-        syncArchiveEntries(info_);
-    }
     zipChecked_ = true;
-}
-
-void TextureGroup::reopenZip(const std::string& filename)
-{
-    zipChecked_ = false;
-    openZip(filename, true);
 }
 
 void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
@@ -750,7 +715,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     info_.archiveEntries.clear();
     if (!load_from_path)
     {
-        openZip(path + ".zip", false);
+        openZip(path + ".zip");
         if (!info_.zip.opened())
         {
             info_.atlas.openRead(path);
@@ -848,17 +813,6 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     }
 }
 
-void TextureGroup::refresh(int load_from_path)
-{
-    if (!inited_)
-    {
-        return;
-    }
-    zipChecked_ = false;
-    needsZipReopen_ = false;
-    populateMetadata(info_.path, load_from_path);
-}
-
 void TextureGroup::init(const std::string& path, int load_from_path)
 {
     // Initialize texture group metadata
@@ -898,73 +852,40 @@ TextureManager::~TextureManager()
     }
 }
 
-TextureManager::Availability TextureManager::prepareTexture(const std::string& group, int id, bool retry)
+TextureManager::Availability TextureManager::prepareTexture(const std::string& group, int id)
 {
 #ifdef __EMSCRIPTEN__
-    const auto found = map_.find(group);
-    auto* initialized = found != map_.end() && found->second.inited_ ? &found->second : nullptr;
-    if (initialized && (retry || !initialized->needsZipReopen_))
+    const auto path = path_ + group;
+    if (const auto* initialized = findTextureGroup(group))
     {
-        if (!retry && initialized->info_.zip.opened()) return Availability::Ready;
+        if (initialized->info_.zip.opened()) return Availability::Ready;
         const auto* cached = findTexture(group, id);
         if (cached && cached->tex[0]) return Availability::Ready;
     }
-
-    const auto path = path_ + group;
-    if (retry)
-    {
-        // Invalidate previously downloaded bytes so Retry refetches a replaced archive after decode failure.
-        invalidate_texture_assets(path.c_str(), id, load_from_path_);
-        if (initialized) initialized->needsZipReopen_ = true;
-    }
-    if ((!initialized || initialized->needsZipReopen_) && !load_from_path_)
+    else if (!load_from_path_)
     {
         const auto archive = path + ".zip";
-        const auto readiness = GameUtil::prepareAssetFile(archive, retry);
+        const auto readiness = GameUtil::prepareAssetFile(archive);
         if (readiness == AssetReadiness::Loading) return Availability::Loading;
         if (readiness == AssetReadiness::Failed) return Availability::Failed;
         if (readiness == AssetReadiness::Ready)
         {
             auto& pending = map_[group];
-            if (pending.inited_)
-            {
-                // Reopen only the ZIP first; if libzip rejects the replacement archive, wait for
-                // prepare_texture_fallback before refreshing atlas or loose metadata files.
-                pending.reopenZip(archive);
-                if (pending.info_.zip.opened())
-                {
-                    pending.refresh(load_from_path_);
-                    return Availability::Ready;
-                }
-            }
-            else
-            {
-                pending.openZip(archive);
-                if (pending.info_.zip.opened()) return Availability::Ready;
-            }
+            pending.openZip(archive);
+            if (pending.info_.zip.opened()) return Availability::Ready;
         }
     }
-    const auto fallback = static_cast<Availability>(prepare_texture_fallback(path.c_str(), id, retry, load_from_path_));
-    if (fallback == Availability::Ready && initialized && initialized->needsZipReopen_)
-    {
-        initialized->refresh(load_from_path_);
-    }
-    return fallback;
-#endif
+    return static_cast<Availability>(prepare_texture_fallback(path.c_str(), id, load_from_path_));
+#else
     return Availability::Ready;
+#endif
 }
 
-TextureManager::Availability TextureManager::prepareTexture(const TextureWarpper& texture, bool retry, bool needsSource) const
+TextureManager::Availability TextureManager::prepareTexture(const TextureWarpper& texture, bool needsSource) const
 {
 #ifdef __EMSCRIPTEN__
     if ((!texture.tex[0] || needsSource) && !texture.group_info_->zip.opened())
-    {
-        if (retry)
-        {
-            invalidate_texture_assets(texture.group_info_->path.c_str(), texture.num_, load_from_path_);
-        }
-        return static_cast<Availability>(prepare_texture_fallback(texture.group_info_->path.c_str(), texture.num_, retry, load_from_path_));
-    }
+        return static_cast<Availability>(prepare_texture_fallback(texture.group_info_->path.c_str(), texture.num_, load_from_path_));
 #endif
     return Availability::Ready;
 }
@@ -1094,15 +1015,4 @@ TextureGroup* TextureManager::getTextureGroup(const std::string& path)
         v.init(path_ + path, load_from_path_);
     }
     return &v;
-}
-
-void TextureManager::refreshGroupForRetry(const std::string& path)
-{
-    const auto found = map_.find(path);
-    if (found == map_.end())
-    {
-        return;
-    }
-    found->second.refresh(load_from_path_);
-    invalidateBattleVfxGroup(path);
 }

@@ -67,6 +67,16 @@
             font-variant-numeric: tabular-nums;
             color: #aaa;
         }
+        #reload-game {
+            margin: 1rem;
+            padding: .7rem 1.5rem;
+            border: none;
+            border-radius: 4px;
+            color: #211d18;
+            background: #dfbd78;
+            font: inherit;
+            cursor: pointer;
+        }
         #context-menu-btn, #fs-btn {
             position: fixed;
             width: 44px; height: 44px;
@@ -106,6 +116,7 @@
         <div id="status" role="status">正在啟動…</div>
         <progress id="startup-progress" aria-labelledby="status" aria-describedby="startup-bytes"></progress>
         <div id="startup-bytes"></div>
+        <button id="reload-game" hidden onclick="location.reload()">重新載入遊戲</button>
     </div>
     <div id="wrap">
         <canvas id="canvas" width="1280" height="720" oncontextmenu="event.preventDefault()" tabindex="0"
@@ -249,7 +260,10 @@
                 overlay.style.display = '';
                 statusEl.textContent = '遊戲發生錯誤';
                 statusEl.style.color = '#f88';
-                startupBytes.textContent = String(what);
+                startupBytes.textContent = '請檢查網路連線。尚未儲存的進度將會遺失。';
+                var reload = document.getElementById('reload-game');
+                reload.hidden = false;
+                reload.focus();
                 console.error('[kys-diag] WASM aborted:', what);
             },
             printErr: function() {
@@ -323,7 +337,7 @@
                     };
                 });
                 Module.kysMusic = createMusicLoader(lazyAssets);
-                Module.kysSpriteDecoder = createSpriteLoader();
+                Module.kysSpriteDecoder = typeof createSpriteLoader === 'function' ? createSpriteLoader() : null;
                 var origOpen = FS.open;
                 FS.open = function(path, flags, mode) {
                     var node = lazyAssets.find(path);
@@ -331,10 +345,10 @@
                         if (!node._loaded) {
                             Asyncify.handleAsync(function() {
                                 var loading = lazyAssets.load(node);
-                                return startupReads.has(node) ? loading.catch(function(error) {
+                                return loading.catch(function(error) {
                                     Module.onAbort(error.message);
                                     throw error;
-                                }) : loading;
+                                });
                             });
                         } else {
                             lazyAssets.releaseReservation(node);

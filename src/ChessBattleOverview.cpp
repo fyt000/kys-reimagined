@@ -41,6 +41,7 @@ namespace Layout = ChessBattleOverviewLayout;
 
 using ScenePreloader::LoadProgress;
 using ScenePreloader::LoadState;
+using Stage = BattleAssetPreparation::Stage;
 
 std::string fightTextureGroup(int headId)
 {
@@ -49,61 +50,33 @@ std::string fightTextureGroup(int headId)
 
 void addFightIdleFrames(ScenePreloader::LoadQueue& queue, const std::string& group)
 {
-    queue.add("棋子待機動作", [group, batch = std::optional<ScenePreloader::TextureLoadBatch>{},
-        needsReconcile = false](bool retry) mutable -> LoadProgress
+    queue.add("棋子待機動作", [group, batch = std::optional<ScenePreloader::TextureLoadBatch>{}]() mutable -> LoadProgress
     {
+        if (batch) return batch->advance(ScenePreloader::LoadPolicy::Required);
         auto* textures = TextureManager::getInstance();
-        if (retry)
+        const auto readiness = textures->prepareTexture(group, -1);
+        if (readiness == TextureManager::Availability::Loading) return {.state = LoadState::Waiting};
+        if (readiness == TextureManager::Availability::Failed) return {.state = LoadState::Failed, .failedAsset = group};
+        auto* texGroup = textures->getTextureGroup(group);
+        const auto fightFrames = BattleSceneRenderCommon::readBattleFightFramesForGroup(texGroup);
+        std::vector<TextureWarpper*> idleTextures;
+        for (const int pic : battleFightIdleFrameIndices(fightFrames))
         {
-            needsReconcile = true;
+            auto* tex = BattleSceneRenderCommon::fightGroupTexture(texGroup, pic);
+            if (!tex || !tex->hasImage)
+                return {.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, pic)};
+            idleTextures.push_back(tex);
         }
-        if (!batch || needsReconcile)
-        {
-            const auto readiness = textures->prepareTexture(group, -1, retry);
-            if (readiness == TextureManager::Availability::Loading)
-            {
-                return {.state = LoadState::Waiting};
-            }
-            if (readiness == TextureManager::Availability::Failed)
-            {
-                return {.state = LoadState::Failed, .failedAsset = group};
-            }
-            if (needsReconcile)
-            {
-                textures->refreshGroupForRetry(group);
-            }
-            auto* texGroup = textures->getTextureGroup(group);
-            const auto fightFrames = BattleSceneRenderCommon::readBattleFightFramesForGroup(texGroup);
-            const auto idleIndices = battleFightIdleFrameIndices(fightFrames);
-            std::vector<TextureWarpper*> idleTextures;
-            idleTextures.reserve(idleIndices.size());
-            for (const int pic : idleIndices)
-            {
-                auto* tex = BattleSceneRenderCommon::fightGroupTexture(texGroup, pic);
-                if (!tex || !tex->hasImage)
-                {
-                    return {.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, pic)};
-                }
-                idleTextures.push_back(tex);
-            }
-            batch.emplace(std::move(idleTextures));
-            auto progress = batch->progress();
-            if (needsReconcile)
-            {
-                needsReconcile = false;
-                progress.resetProgress = true;
-            }
-            return progress;
-        }
-        return batch->advance(retry, ScenePreloader::LoadPolicy::Required);
+        batch.emplace(std::move(idleTextures));
+        return batch->progress();
     });
 }
 
 void addAudioLoad(ScenePreloader::LoadQueue& queue, const std::string& title, BattleAudio kind, int id)
 {
     if (id < 0) return;
-    queue.add(title, [kind, id, title](bool retry) {
-        const auto readiness = Audio::getInstance()->preloadBattleAudio(kind, id, retry);
+    queue.add(title, [kind, id, title]() {
+        const auto readiness = Audio::getInstance()->preloadBattleAudio(kind, id);
         if (readiness == AssetReadiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == AssetReadiness::Failed)
             return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{} {}", title, id)};
@@ -154,21 +127,17 @@ public:
             {
                 const auto* focused = focusedChild();
                 if (usesKeyboardFocus() && focused && !focused->enabled()) return;
-                if (tapAnywhereEnabled() && !blockedByFailure()) startRequested_ = true;
+                if (tapAnywhereEnabled()) startRequested_ = true;
             });
     }
 
 private:
     bool positionSwapEnabled() const { return session_.state().options.positionSwapEnabled; }
 
-    bool blockedByFailure() const
-    {
-        return positionSwapEnabled() ? preparation_.formationFailed() : preparation_.hasFailure();
-    }
-
     bool readyToProceed() const
     {
-        return preparation_.readyForOverviewProceed(positionSwapEnabled());
+        const auto stage = preparation_.stage();
+        return stage == Stage::Ready || (positionSwapEnabled() && stage == Stage::Combat);
     }
 
     void draw() override
@@ -184,14 +153,8 @@ private:
         // Reserve the bottom-left corner for web and mobile platform buttons.
         constexpr int statusX = 96;
         constexpr int statusWidth = 876;
-        const bool failed = blockedByFailure();
         const bool ready = readyToProceed();
-        if (failed)
-        {
-            label("無法載入戰鬥資源", Type::pageTitle, statusX, 657, negative, statusWidth);
-            label(preparation_.failedAsset(), Type::metadata, statusX, 685, ink, statusWidth);
-        }
-        else if (!ready)
+        if (!ready)
         {
             const double progress = preparation_.overviewFraction(positionSwapEnabled());
             label(startRequested_ ? "資源就緒後將自動繼續" : "正在載入戰鬥", Type::pageTitle, statusX, 657, context, statusWidth);
@@ -207,7 +170,7 @@ private:
             std::string hint = "點選棋子、裝備、羈絆或內功查看詳情";
             if (tapAnywhereEnabled()) hint += " · 點擊空白處繼續";
             label(hint, Type::body, statusX, 674, muted, statusWidth);
-            if (positionSwapEnabled() && !preparation_.combatReady() && !preparation_.combatFailed())
+            if (preparation_.stage() == Stage::Combat)
             {
                 UIRenderer::getInstance()->fillColor(activeFill, statusX, 705, statusWidth, 3);
                 UIRenderer::getInstance()->fillColor(context, statusX, 705,
@@ -217,8 +180,7 @@ private:
         auto proceedState = proceed_->interaction();
         proceedState.primary = true;
         controlSurface(Layout::proceed, proceedState);
-        const char* labelText = failed ? "重試載入"
-            : startRequested_ && !ready ? "等候資源就緒"
+        const char* labelText = startRequested_ && !ready ? "等候資源就緒"
             : positionSwapEnabled() ? "進入佈陣" : "開始戰鬥";
         controlLabel(Layout::proceed, labelText, Type::sectionTitle, darkLabel);
         if (auto* focused = focusedChild(); focused && focused != proceed_ && focused->hasKeyboardFocus())
@@ -278,10 +240,7 @@ private:
                     });
             }
         }
-        proceed_ = &addControl(Layout::proceed, [this] {
-            if (blockedByFailure()) preparation_.requestRetry();
-            else startRequested_ = true;
-        });
+        proceed_ = &addControl(Layout::proceed, [this] { startRequested_ = true; });
         proceed_->focus();
     }
 
@@ -444,17 +403,10 @@ UiTask<void> BattleOverview::load(UiFlow ui)
     co_await ui.nextDisplayFrame();
     for (;;)
     {
-        if (!preparation_.combatReady())
-        {
-            preparation_.pumpFrame();
-        }
-        if (startRequested_
-            && readyToProceed()
-            && ui.ownsInput(*this)
-            && !actionRunning())
-        {
+        preparation_.pumpFrame();
+        if (ui.ownsInput(*this) && !actionRunning()
+            && (preparation_.stage() == Stage::Failed || (startRequested_ && readyToProceed())))
             break;
-        }
         co_await ui.nextAnimationTick();
     }
     co_await complete(0);
@@ -490,8 +442,7 @@ BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session)
 
 void BattleAssetPreparation::prepare(const ChessGameSession& session, const ChessPreparedBattleAnalysis& analysis)
 {
-    assert(!prepared_);
-    prepared_ = true;
+    assert(loads_.end() == 0);
     // Reorder any queued hints after map selection. In-flight and completed
     // requests are shared by the two scopes.
     prefetch_.emplace();
@@ -546,20 +497,20 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     for (const auto& [group, id] : portraits) prefetch_->texture(group, id);
     for (const auto& path : fighterGroups) prefetch_->texture(path);
 
-    // Stage 1 (formationLoads_): UI, portraits, selected terrain, and all four idle facings per fighter.
+    // UI, portraits, selected terrain, and all four idle facings per fighter.
     for (const auto& [group, id] : portraits)
-        formationLoads_.addTexture("棋子與裝備圖示", group, id, ScenePreloader::LoadPolicy::AllowMissing);
-    formationLoads_.addTextureGroup("介面圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
+        loads_.addTexture("棋子與裝備圖示", group, id, ScenePreloader::LoadPolicy::AllowMissing);
+    loads_.addTextureGroup("介面圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
     for (const auto pack : kit.requiredPacks)
     {
         const std::string group(biomeKitTextureGroup(pack));
         const auto it = referencedSprites.find(pack);
-        formationLoads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required,
+        loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required,
             std::move(whiteMasks[pack]), it != referencedSprites.end() ? std::move(it->second) : std::set<int>{});
     }
     for (const auto& path : fighterGroups)
-        addFightIdleFrames(formationLoads_, path);
-    formationLoads_.retireIfComplete();
+        addFightIdleFrames(loads_, path);
+    formation_ = loads_.flushAtlas();
 
     // Prefetch combat-only assets after formation assets so the bounded browser queue stays aligned.
     std::set<std::string> vfxGroups;
@@ -584,86 +535,42 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     for (const int id : analysis.presentationAssets.impactSoundIds)
         if (id >= 0) prefetch_->file(Audio::battleSoundPath(BattleAudio::Effect, id));
 
-    // Stage 2 (combatLoads_): remaining fighter frames, VFX + metadata, sky/cloud, glyphs, and sounds.
+    // remaining fighter frames, VFX + metadata, sky/cloud, glyphs, and sounds.
     for (const auto& path : fighterGroups)
-        combatLoads_.addTextureGroup("棋子動作", path);
+        loads_.addTextureGroup("棋子動作", path);
     for (const auto& path : vfxGroups)
-        combatLoads_.addTextureGroup("武學特效", path);
-    combatLoads_.add("通用特效資料", [](bool) {
+        loads_.addTextureGroup("武學特效", path);
+    loads_.add("通用特效資料", []() {
         battleCommonVfxClip(BattleCommonVfx::Block);
         return LoadProgress{1, 1};
     });
     for (int id : effects)
     {
         if (battleVfxPackageId(id) < 0) continue;
-        combatLoads_.add("武學特效資料", [id](bool) {
+        loads_.add("武學特效資料", [id]() {
             battleWugongVfxProfile(id);
             return LoadProgress{1, 1};
         });
     }
-    combatLoads_.addTextureGroup("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
+    loads_.addTextureGroup("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
     if (loadPaperSky)
     {
-        combatLoads_.addTexture("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
+        loads_.addTexture("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
     }
     std::string skillNames;
     for (const auto& unit : analysis.units) skillNames += unit.skillNames;
-    BattleSceneRenderCommon::queueFloatingTextGlyphs(combatLoads_, skillNames);
+    BattleSceneRenderCommon::queueFloatingTextGlyphs(loads_, skillNames);
     for (const int id : analysis.presentationAssets.attackSoundIds)
-        addAudioLoad(combatLoads_, "攻擊音效", BattleAudio::Attack, id);
+        addAudioLoad(loads_, "攻擊音效", BattleAudio::Attack, id);
     for (const int id : analysis.presentationAssets.impactSoundIds)
-        addAudioLoad(combatLoads_, "武學音效", BattleAudio::Effect, id);
-}
-
-bool BattleAssetPreparation::readyForOverviewProceed(bool positionSwapEnabled) const
-{
-    return chessBattleOverviewReadyToProceed(positionSwapEnabled, formationReady(), combatReady());
-}
-
-const std::string& BattleAssetPreparation::failedAsset() const
-{
-    return formationFailed() ? formationLoads_.failedAsset() : combatLoads_.failedAsset();
-}
-
-const std::string& BattleAssetPreparation::activeLabel() const
-{
-    return activeQueue().currentLabel();
-}
-
-double BattleAssetPreparation::overviewFraction(bool positionSwapEnabled) const
-{
-    return chessBattleOverviewDisplayFraction(
-        positionSwapEnabled,
-        formationLoads_.fraction(),
-        formationReady(),
-        combatLoads_.fraction(),
-        combatReady());
-}
-
-ScenePreloader::LoadQueue& BattleAssetPreparation::activeQueue()
-{
-    return !formationLoads_.complete() ? formationLoads_ : combatLoads_;
-}
-
-const ScenePreloader::LoadQueue& BattleAssetPreparation::activeQueue() const
-{
-    return !formationLoads_.complete() ? formationLoads_ : combatLoads_;
-}
-
-void BattleAssetPreparation::pumpFrame()
-{
-    if (combatReady()) return;
-    auto& queue = activeQueue();
-    if (!queue.failedAsset().empty() && !retryRequested_) return;
-    ScenePreloader::advanceForFrame(queue, retryRequested_);
-    queue.retireIfComplete();
+        addAudioLoad(loads_, "武學音效", BattleAudio::Effect, id);
+    loads_.flushAtlas();
 }
 
 UiTask<void> BattleAssetPreparation::pumpDuringFormation(UiFlow& ui)
 {
-    // Only the formation menu can win the race, including when loading
-    // finishes while the player is still arranging pieces.
-    for (;;)
+    // Only a failure may interrupt the player. A completed queue waits for Start.
+    while (stage() != Stage::Failed)
     {
         co_await ui.nextAnimationTick();
         pumpFrame();
@@ -672,9 +579,7 @@ UiTask<void> BattleAssetPreparation::pumpDuringFormation(UiFlow& ui)
 
 UiTask<void> BattleAssetPreparation::finishCombatLoading(UiFlow& ui)
 {
-    assert(formationReady());
-    co_await ScenePreloader::finishLoading(ui, combatLoads_, "正在載入戰鬥資源");
-    combatLoads_.retireIfComplete();
+    co_await ScenePreloader::finishLoading(ui, loads_, "正在載入戰鬥資源");
     prefetch_.reset();
 }
 
@@ -683,5 +588,7 @@ UiTask<void> BattleAssetPreparation::finishCombatLoading(UiFlow& ui)
 {
     BattleOverview view(session, preparation);
     co_await ui.run(view, view.load(ui));
+    if (preparation.stage() == BattleAssetPreparation::Stage::Failed)
+        co_await ScenePreloader::showLoadFailure(ui, preparation.failedAsset());
 }
 }

@@ -154,6 +154,7 @@ UiTask<void> SubScene::preloadAssets(UiFlow& ui)
 {
     ScenePreloader::LoadQueue loads;
     enqueueScenePreload(loads, biome_kit_plan_, submap_info_);
+    loads.flushAtlas();
     co_await ScenePreloader::finishLoading(ui, loads, "正在載入場景…");
 }
 
@@ -171,13 +172,13 @@ void SubScene::drawBackground()
             return nullptr;
         }
         const auto& group = KysChess::biomeKitTextureGroup(ref.pack);
-        if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready)
+        if (textures->prepareTexture(group, ref.spriteId) != TextureManager::Availability::Ready)
         {
             return nullptr;
         }
         auto* tex = textures->getTexture(group, ref.spriteId);
         if (!tex || !tex->hasImage
-            || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+            || textures->prepareTexture(*tex) != TextureManager::Availability::Ready)
         {
             return nullptr;
         }

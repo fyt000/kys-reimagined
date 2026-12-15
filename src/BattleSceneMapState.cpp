@@ -90,12 +90,12 @@ TextureWarpper* BattleSceneMapState::resolveBiomeKitTexture(KysChess::BiomeKitSp
     }
     auto* textures = TextureManager::getInstance();
     const auto& group = KysChess::biomeKitTextureGroup(ref.pack);
-    if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready)
+    if (textures->prepareTexture(group, ref.spriteId) != TextureManager::Availability::Ready)
     {
         return nullptr;
     }
     auto* tex = textures->getTexture(group, ref.spriteId);
-    if (!tex || !tex->hasImage || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+    if (!tex || !tex->hasImage || textures->prepareTexture(*tex) != TextureManager::Availability::Ready)
     {
         return nullptr;
     }

@@ -363,7 +363,7 @@ std::string Audio::battleSoundPath(BattleAudio kind, int id)
     return std::format("{}sound/{}{:02}.wav", GameUtil::PATH(), kind == BattleAudio::Attack ? "atk" : "e", id);
 }
 
-AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
+AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id)
 {
     using enum AssetReadiness;
     if (id < 0) return Absent;
@@ -371,7 +371,7 @@ AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id, bool retry)
     if (auto found = cache.find(id); found != cache.end() && found->second) return Ready;
 
     const auto path = battleSoundPath(kind, id);
-    const auto status = GameUtil::prepareAssetFile(path, retry);
+    const auto status = GameUtil::prepareAssetFile(path);
     if (status != Ready) return status;
     auto audio = loadWav(path);
     if (!audio) return Failed;

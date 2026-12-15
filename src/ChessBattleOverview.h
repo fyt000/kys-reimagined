@@ -17,33 +17,28 @@ public:
     explicit BattleAssetPreparation(const ChessGameSession& session);
     void prepare(const ChessGameSession& session, const ChessPreparedBattleAnalysis& analysis);
 
-    bool formationReady() const { return prepared_ && formationLoads_.complete(); }
-    bool combatReady() const { return prepared_ && formationLoads_.complete() && combatLoads_.complete(); }
-    bool readyForOverviewProceed(bool positionSwapEnabled) const;
+    enum class Stage { Formation, Combat, Ready, Failed };
+    Stage stage() const
+    {
+        if (!loads_.failedAsset().empty()) return Stage::Failed;
+        if (loads_.complete()) return Stage::Ready;
+        return loads_.reached(formation_) ? Stage::Combat : Stage::Formation;
+    }
 
-    bool formationFailed() const { return !formationLoads_.failedAsset().empty(); }
-    bool combatFailed() const { return !combatLoads_.failedAsset().empty(); }
-    bool hasFailure() const { return formationFailed() || combatFailed(); }
-    const std::string& failedAsset() const;
-    const std::string& activeLabel() const;
-    double overviewFraction(bool positionSwapEnabled) const;
-    double combatFraction() const { return combatLoads_.fraction(); }
+    const std::string& failedAsset() const { return loads_.failedAsset(); }
+    const std::string& activeLabel() const { return loads_.currentLabel(); }
+    double overviewFraction(bool allowSwap) const { return loads_.fraction(0, allowSwap ? formation_ : loads_.end()); }
+    double combatFraction() const { return loads_.fraction(formation_, loads_.end()); }
     int battleMusicId() const { return battleMusicId_; }
 
-    void requestRetry() { retryRequested_ = true; }
-    void pumpFrame();
+    void pumpFrame() { ScenePreloader::advanceForFrame(loads_); }
     [[nodiscard]] UiTask<void> pumpDuringFormation(UiFlow& ui);
     [[nodiscard]] UiTask<void> finishCombatLoading(UiFlow& ui);
 
 private:
-    ScenePreloader::LoadQueue& activeQueue();
-    const ScenePreloader::LoadQueue& activeQueue() const;
-
     std::optional<ScenePreloader::AssetPrefetch> prefetch_;
-    ScenePreloader::LoadQueue formationLoads_;
-    ScenePreloader::LoadQueue combatLoads_;
-    bool prepared_{};
-    bool retryRequested_{};
+    ScenePreloader::LoadQueue loads_;
+    ScenePreloader::LoadQueue::Milestone formation_{};
     int battleMusicId_ = -1;
 };
 

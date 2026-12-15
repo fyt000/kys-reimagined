@@ -84,13 +84,13 @@ float PaperSky::horizontalFovRadians(int viewportWidth, int viewportHeight) cons
 Texture* PaperSky::texture()
 {
     auto* textures = TextureManager::getInstance();
-    if (textures->prepareTexture(PanoramaGroup, 0, false) != TextureManager::Availability::Ready)
+    if (textures->prepareTexture(PanoramaGroup, 0) != TextureManager::Availability::Ready)
     {
         return nullptr;
     }
     auto* panorama = textures->getTexture(PanoramaGroup, 0);
     if (!panorama || !panorama->hasImage) return nullptr;
-    if (textures->prepareTexture(*panorama, false) != TextureManager::Availability::Ready)
+    if (textures->prepareTexture(*panorama) != TextureManager::Availability::Ready)
     {
         return nullptr;
     }
@@ -167,7 +167,7 @@ void PaperSky::generateClouds()
     clouds_.clear();
 
     auto textureManager = TextureManager::getInstance();
-    if (textureManager->prepareTexture("cloud", -1, false) != TextureManager::Availability::Ready)
+    if (textureManager->prepareTexture("cloud", -1) != TextureManager::Availability::Ready)
     {
         return;
     }

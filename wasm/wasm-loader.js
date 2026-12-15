@@ -36,7 +36,6 @@ async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete} = {})
 // never marks its empty manifest entry as usable file data.
 function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const textures = new Map();
-    const groupNodes = new Map();
     const foreground = new Map();
     const prefetchQueue = new Set();
     const currentTargets = new Set();
@@ -98,9 +97,23 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         }
     }
 
+    // Only retry transient transport failures, before any bytes reach the filesystem.
+    async function fetchResponse(url, speculative) {
+        const options = {cache: 'no-cache', priority: speculative ? 'low' : 'auto'};
+        if (speculative) return fetchAsset(url, options);
+        try {
+            const response = await fetchAsset(url, options);
+            if (![408, 502, 503, 504].includes(response.status)) return response;
+            await response.body?.cancel();
+        } catch (error) {
+            if (error.name !== 'TypeError') throw error;
+        }
+        return fetchAsset(url, options);
+    }
+
     function download(node, capacity) {
         const speculative = capacity !== undefined;
-        const pending = fetchAsset(node._lazyUrl, {cache: 'no-cache', priority: speculative ? 'low' : 'auto'})
+        const pending = fetchResponse(node._lazyUrl, speculative)
             .then(async response => {
                 if (node._loadPromise !== pending) return;
                 if (!response.ok) throw new Error('HTTP ' + response.status + ' for ' + node._lazyUrl);
@@ -224,23 +237,19 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         activePrefetchId = 0;
     }
 
-    function prepareNode(node, retry) {
+    function prepareNode(node) {
         if (!node) return 2;
         if (!node._lazyUrl || node._loaded) {
             releaseReservation(node);
             return 1;
         }
-        if (node._loadError) {
-            if (!retry) return -1;
-            delete node._loadError;
-            delete node._loadPromise;
-        }
+        if (node._loadError) return -1;
         load(node).catch(() => {});
         return 0;
     }
 
-    function prepareFile(path, retry) {
-        return prepareNode(find(path), retry);
+    function prepareFile(path) {
+        return prepareNode(find(path));
     }
 
     function fallbackTextureNodes(path, id, looseOnly) {
@@ -254,12 +263,6 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
                 const node = find(filename);
                 if (node && node._lazyUrl) {
                     nodes.push(node);
-                    let set = groupNodes.get(normPath);
-                    if (!set) {
-                        set = new Set();
-                        groupNodes.set(normPath, set);
-                    }
-                    set.add(node);
                 }
             };
             if (atlas) {
@@ -315,10 +318,10 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         schedulePrefetch();
     }
 
-    function prepareTextureFallback(path, id, retry, looseOnly) {
+    function prepareTextureFallback(path, id, looseOnly) {
         let state = 1;
         for (const node of fallbackTextureNodes(path, id, looseOnly)) {
-            const readiness = prepareNode(node, retry);
+            const readiness = prepareNode(node);
             if (readiness === -1) return -1;
             if (readiness === 0) state = 0;
         }
@@ -340,29 +343,9 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         invalidateNode(find(path));
     }
 
-    function invalidateTexture(path, id, looseOnly) {
-        const normPath = normalizePath(path);
-        const zip = !looseOnly && find(normPath + '.zip');
-        if (zip) {
-            invalidateNode(zip);
-        }
-        // Always invalidate fallback/loose nodes too so Retry recovers when a corrupt ZIP falls back to loose files.
-        for (const node of fallbackTextureNodes(normPath, id, looseOnly)) {
-            invalidateNode(node);
-        }
-        if (id < 0) {
-            const tracked = groupNodes.get(normPath);
-            if (tracked) {
-                for (const node of tracked) {
-                    invalidateNode(node);
-                }
-            }
-        }
-    }
-
     return {
         find, load, prepareFile, prepareTextureFallback,
-        invalidateFile, invalidateTexture,
+        invalidateFile,
         beginPrefetch, confirmPrefetch, prefetchFile, prefetchTexture, endPrefetch, releaseReservation,
     };
 }

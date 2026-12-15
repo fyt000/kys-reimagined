@@ -148,25 +148,21 @@ test('portraits stay pending without blocking and share a request with a file op
     assert.equal(assets.prepareTextureFallback(path, 7), 1);
 });
 
-test('loose battle effects load clip metadata and density before use and on retry', async () => {
+test('loose battle effects load clip metadata and density before use', async () => {
     const path = '/game/resource/battle_vfx/common';
     const files = [path + '/index.txt', path + '/sprites@2x', path + '/vfx.json', path + '/7.webp'];
     const {assets, nodes} = lazyAssets(files, async () => new Response('data'));
-    for (const retry of [false, true]) {
-        if (retry) assets.invalidateTexture(path, -1, true);
-        assert.equal(assets.prepareTextureFallback(path, -1, retry, true), 0);
-        for (const file of files.slice(0, 3)) {
-            assert.ok(nodes.get(file)._loadPromise, file);
-            await assets.load(nodes.get(file));
-        }
-        assert.equal(assets.prepareTextureFallback(path, -1, false, true), 1);
-        assert.equal(nodes.get(files[3])._loaded, undefined);
+    assert.equal(assets.prepareTextureFallback(path, -1, true), 0);
+    for (const file of files.slice(0, 3)) {
+        assert.ok(nodes.get(file)._loadPromise, file);
+        await assets.load(nodes.get(file));
     }
-    assets.invalidateTexture(path, 7, true);
-    assert.equal(assets.prepareTextureFallback(path, 7, true, true), 0);
+    assert.equal(assets.prepareTextureFallback(path, -1, true), 1);
+    assert.equal(nodes.get(files[3])._loaded, undefined);
+    assert.equal(assets.prepareTextureFallback(path, 7, true), 0);
     assert.ok(nodes.get(path + '/sprites@2x')._loadPromise);
     await Promise.all([...nodes.values()].map(node => assets.load(node)));
-    assert.equal(assets.prepareTextureFallback(path, 7, false, true), 1);
+    assert.equal(assets.prepareTextureFallback(path, 7, true), 1);
 });
 
 test('ready portraits and their indices are reused without further fetches', async () => {
@@ -236,7 +232,7 @@ test('absent optional images do not fetch nonexistent files', () => {
     assert.equal(assets.prepareTextureFallback('/optional', 10), 1);
 });
 
-test('battle preparation shares ready files and retries a failed download only on request', async () => {
+test('battle preparation shares ready files and absorbs one transient HTTP failure in the same request', async () => {
     const requests = [];
     const {assets, nodes} = lazyAssets(['/fight.zip', '/terrain/7.webp', '/sound/atk01.wav'], async url => {
         requests.push(url);
@@ -249,9 +245,6 @@ test('battle preparation shares ready files and retries a failed download only o
     assert.equal(assets.prepareTextureFallback('/terrain', 7), 0);
     assert.equal(assets.prepareFile('/sound/atk01.wav'), 0);
     assert.equal(assets.prepareFile('/sound/optional.wav'), 2);
-    await assert.rejects(assets.load(nodes.get('/sound/atk01.wav')), /HTTP 503/);
-    assert.equal(assets.prepareFile('/sound/atk01.wav'), -1);
-    assert.equal(assets.prepareFile('/sound/atk01.wav', true), 0);
     await Promise.all([...nodes.values()].map(node => assets.load(node)));
     assert.equal(assets.prepareFile('/sound/atk01.wav'), 1);
     assert.equal(assets.prepareFile('/fight.zip'), 1);
@@ -490,51 +483,19 @@ test('foreground demand starts a fresh request while an oversized prefetch is ca
     assert.deepEqual(requests, ['low', 'auto']);
 });
 
-test('invalidating a downloaded ZIP clears cached bytes so Retry fetches a replacement archive', async () => {
-    let calls = 0;
-    const {assets, nodes} = lazyAssets(['/chess-walk.zip'], async () => {
-        calls++;
-        return new Response(calls === 1 ? 'corrupt-zip' : 'valid-zip-bytes');
-    });
-    const node = nodes.get('/chess-walk.zip');
-    assert.equal(assets.prepareFile('/chess-walk.zip'), 0);
-    await node._loadPromise;
-    assert.equal(assets.prepareFile('/chess-walk.zip'), 1);
-    assert.equal(Buffer.from(node.contents).toString(), 'corrupt-zip');
-
-    assets.invalidateTexture('/chess-walk', -1, false);
-    assert.equal(node._loaded, undefined);
-    assert.equal(node.usedBytes, 0);
-    assert.equal(assets.prepareFile('/chess-walk.zip', true), 0);
-    await node._loadPromise;
-    assert.equal(assets.prepareFile('/chess-walk.zip'), 1);
-    assert.equal(Buffer.from(node.contents).toString(), 'valid-zip-bytes');
-    assert.equal(calls, 2);
-});
-
-test('group invalidation clears cached and failed loose images for Retry refetch', async () => {
-    const requests = [];
-    let attempt = 0;
-    const {assets, nodes} = lazyAssets(['/loose/index.txt', '/loose/7.webp'], async url => {
-        requests.push(url);
-        if (url.endsWith('7.webp')) {
-            attempt++;
-            return attempt === 1 ? new Response('bad-webp') : new Response('fixed-webp');
-        }
-        return new Response('7: 0, 0\n');
-    });
-    assert.equal(assets.prepareTextureFallback('/loose', -1, false, false), 0);
-    await nodes.get('/loose/index.txt')._loadPromise;
-    assert.equal(assets.prepareTextureFallback('/loose', 7, false, false), 0);
-    await nodes.get('/loose/7.webp')._loadPromise;
-    assert.equal(Buffer.from(nodes.get('/loose/7.webp').contents).toString(), 'bad-webp');
-
-    assets.invalidateTexture('/loose', -1, false);
-    assert.equal(nodes.get('/loose/7.webp')._loaded, undefined);
-    assert.equal(assets.prepareTextureFallback('/loose', 7, false, false), 0);
-    await Promise.all([...nodes.values()].map(node => assets.load(node)));
-    assert.equal(Buffer.from(nodes.get('/loose/7.webp').contents).toString(), 'fixed-webp');
-    assert.equal(attempt, 2);
+test('permanent failure is terminal until reload, including after one transport retry', async () => {
+    for (const [status, attempts] of [[404, 1], [503, 2], [0, 2]]) {
+        let calls = 0;
+        const {assets, nodes} = lazyAssets(['/fight.zip'], async () => {
+            ++calls;
+            if (!status) throw new TypeError('offline');
+            return new Response('missing', {status});
+        });
+        assert.equal(assets.prepareFile('/fight.zip'), 0);
+        await assert.rejects(nodes.get('/fight.zip')._loadPromise, /HTTP|offline/);
+        for (let frame = 0; frame < 10; ++frame) assert.equal(assets.prepareFile('/fight.zip'), -1);
+        assert.equal(calls, attempts);
+    }
 });
 
 test('superseded in-flight download cannot overwrite a newer retry payload', async () => {
@@ -552,7 +513,7 @@ test('superseded in-flight download cannot overwrite a newer retry payload', asy
     const stalePromise = node._loadPromise;
 
     assets.invalidateFile('/loose/1.webp');
-    assert.equal(assets.prepareFile('/loose/1.webp', true), 0);
+    assert.equal(assets.prepareFile('/loose/1.webp'), 0);
     await node._loadPromise;
     assert.equal(Buffer.from(node.contents).toString(), 'fresh-bytes');
 
@@ -562,35 +523,16 @@ test('superseded in-flight download cannot overwrite a newer retry payload', asy
     assert.equal(node._loaded, true);
 });
 
-test('group invalidation normalizes double slashes and clears loose fallbacks even when a ZIP exists', async () => {
-    let imgAttempt = 0;
-    let zipAttempt = 0;
-    const {assets, nodes} = lazyAssets(['/res/pack.zip', '/res/pack/index.txt', '/res/pack/7.webp'], async url => {
-        if (url.endsWith('.zip')) {
-            zipAttempt++;
-            return new Response('zip-v' + zipAttempt);
-        }
-        if (url.endsWith('7.webp')) {
-            imgAttempt++;
-            return new Response('img-v' + imgAttempt);
-        }
-        return new Response('7: 0, 0\n');
+test('loose fallback normalizes duplicate separators and shares a single request', async () => {
+    let calls = 0;
+    const {assets, nodes} = lazyAssets(['/res/pack/7.webp'], async () => {
+        ++calls;
+        return new Response('img');
     });
-    assert.equal(assets.prepareFile('/res/pack.zip'), 0);
-    await nodes.get('/res/pack.zip')._loadPromise;
-    // Record loose image under a double-slash spelling matching legacy getTextureGroup paths.
-    assert.equal(assets.prepareTextureFallback('/res//pack', 7, false, false), 0);
-    await Promise.all([nodes.get('/res/pack/index.txt')._loadPromise, nodes.get('/res/pack/7.webp')._loadPromise]);
-    assert.equal(Buffer.from(nodes.get('/res/pack/7.webp').contents).toString(), 'img-v1');
-
-    // Invalidate using normalized single-slash spelling while /res/pack.zip exists.
-    assets.invalidateTexture('/res/pack', -1, false);
-    assert.equal(nodes.get('/res/pack.zip')._loaded, undefined);
-    assert.equal(nodes.get('/res/pack/7.webp')._loaded, undefined);
-    assert.equal(assets.prepareTextureFallback('/res/pack', 7, false, false), 0);
-    await Promise.all([nodes.get('/res/pack/index.txt')._loadPromise, nodes.get('/res/pack/7.webp')._loadPromise]);
-    assert.equal(Buffer.from(nodes.get('/res/pack/7.webp').contents).toString(), 'img-v2');
-    assert.equal(imgAttempt, 2);
+    assert.equal(assets.prepareTextureFallback('/res//pack', 7, false), 0);
+    await nodes.get('/res/pack/7.webp')._loadPromise;
+    assert.equal(assets.prepareTextureFallback('/res/pack', 7, false), 1);
+    assert.equal(calls, 1);
 });
 
 test('a superseded foreground response cannot cancel or clear a newer prefetch reservation', async () => {

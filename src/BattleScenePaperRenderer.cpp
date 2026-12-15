@@ -113,7 +113,7 @@ void projectVisibleGroundTiles(const Camera& camera, std::span<const Pointf> gri
 
 TextureWarpper* tryLoadReadyTexture(TextureManager* textures, const std::string& groupName, int id, bool& stillLoading)
 {
-    const auto readiness = textures->prepareTexture(groupName, id, false);
+    const auto readiness = textures->prepareTexture(groupName, id);
     if (readiness == TextureManager::Availability::Loading)
     {
         stillLoading = true;
@@ -128,7 +128,7 @@ TextureWarpper* tryLoadReadyTexture(TextureManager* textures, const std::string&
     {
         return nullptr;
     }
-    const auto tileReadiness = textures->prepareTexture(*tex, false);
+    const auto tileReadiness = textures->prepareTexture(*tex);
     if (tileReadiness == TextureManager::Availability::Loading)
     {
         stillLoading = true;

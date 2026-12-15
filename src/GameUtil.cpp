@@ -7,15 +7,15 @@
 #include <fstream>
 
 #ifdef __EMSCRIPTEN__
-EM_JS(int, prepare_asset_file, (const char* path, int retry), {
-    return Module.kysLazyAssets.prepareFile(UTF8ToString(path), retry);
+EM_JS(int, prepare_asset_file, (const char* path), {
+    return Module.kysLazyAssets.prepareFile(UTF8ToString(path));
 });
 #endif
 
-AssetReadiness GameUtil::prepareAssetFile(const std::string& path, bool retry)
+AssetReadiness GameUtil::prepareAssetFile(const std::string& path)
 {
 #ifdef __EMSCRIPTEN__
-    return static_cast<AssetReadiness>(prepare_asset_file(path.c_str(), retry));
+    return static_cast<AssetReadiness>(prepare_asset_file(path.c_str()));
 #else
     return FileUtil::fileExist(path) ? AssetReadiness::Ready : AssetReadiness::Absent;
 #endif
