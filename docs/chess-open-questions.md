@@ -53,11 +53,15 @@ MMAP held the old overworld. SMAP provided classic local tiles and the main char
 
 The [Leigu scene data](../config/chess_submaps.yaml) preserves hub ID 53, its original grids and six event locations. The other seven hubs keep IDs 1001–1007. Loading an obsolete location recovers via campaign progress, while a valid location retains its position and facing. The [walking pack](../assets/resource/chess-walk.zip) contains 28 shadow-free poses at double density. The renderer supplies the shadow. Winning a boss stage now updates the hub and spawn before rewards and autosave, even when 整備 remains open.
 
+The first transition exposed a second problem. Loading stalled at 66% because the riverside packer only considered the battle layout. The ferry hub's bank on row 22 needs four additional animated tiles, IDs 4216–4219. The packer now includes all 24 frames. A native audit across 107 scene and theme combinations found every referenced sprite. All 120 hub river frames decoded with six distinct poses per tile.
+
+A native test simulated the first boss victory with 整備 open. The background switched to the ferry hub, and a fresh process restored the autosave at (31, 33) with the same facing and shop. This check skipped combat.
+
 ## 6, 27, 30 · Where does scenery move?
 
 The courtyard uses full windows on straight wall sections and blank corners. Chair orientation follows the backing wall. These are presentation changes. An occupancy comparison found no changes in 40,960 cells across ten authored battlefields.
 
-Riverside water already uses animated overlays in the hub and in combat. Bronze braziers and stone basins now use the same phased six-frame animation path as other props. Their extra decoded frames total about 852 KiB when both are resident. Grass varies in larger patches with less pixel noise. Random isolated stepping stones are gone, authored paths remain, and the summit uses cut paving.
+Riverside water already uses animated overlays in the hub and in combat. Bronze braziers and stone basins now use the same phased six-frame animation path as other props. Their extra decoded frames total about 852 KiB when both are resident. Grass varies in larger patches with less pixel noise. The ferry clearing now has uninterrupted packed earth. Random isolated stepping stones are gone, authored paths remain, and the summit uses cut paving.
 
 ## 13, 23, 28 · Which art changed?
 

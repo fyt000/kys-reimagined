@@ -22,7 +22,7 @@ Use a fresh run for the map and campaign checks. See the [investigation notes](c
 | 16 | 踏雪無痕 | Read the short and expanded descriptions. Scroll a longer effect to its last line and check the ending. |
 | 17 | Defeat | Move the shooter after launching a homing shot. A defeated target should fly along the incoming segment. Compare a radial wave. |
 | 18 | Movement | Follow a sideways step and a dash, then a forced push. Walking should face travel while attacks still face their target. |
-| 19 | Boss exit | Leave 整備 open through a boss win and rewards. Check the new background, then reload the autosave and verify the new spawn. |
+| 19 | Boss exit | Keep 整備 open through the first boss and rewards. Check that the riverbank appears without a stall at 66%, then reload the autosave and verify the new spawn. |
 | 20 | 晚成 | Cross the three-to-four-star threshold. The blue hint circle should stay gone without losing the breakthrough. |
 | 21 | Equipment rewards | Check ascending tier, then weapons before armour. Buy a reordered option and verify the actual item and price. |
 | 22 | 遠征 | Compare a cleared entry and an outstanding one. Look for the count, victory icon and replay reward warning. |
@@ -33,4 +33,4 @@ Use a fresh run for the map and campaign checks. See the [investigation notes](c
 | 27 | 長廊夾擊 · 54 | Watch the brazier (53, 29) and basin (11, 16) for several cycles. Compare the palace hub braziers and riverside water. |
 | 28 | Fire zone | Trigger 火焰刀法. Check the moving coals, irregular flame edge and grounding in both camera modes. |
 | 29 | Ranged pursuit | Leave one pursuer alive. Compare ordinary ranged pauses against 踏雪無痕’s escape dash. Look for less corner chasing. |
-| 30 | Terrain | Inspect grass and clearing edges at 山門死戰 · 56 (31, 31) and the silver paving at 側殿突圍 · 26 (30, 30). Check both zoom extremes. |
+| 30 | Terrain | Inspect the ferry clearing for stray cracked stones, grass at 山門死戰 · 56 (31, 31) and silver paving at 側殿突圍 · 26 (30, 30). Check both zoom extremes. |

@@ -385,11 +385,6 @@ BiomeKitScenePlan buildCustomChessHubPlan(int submapId)
         {
             placeProp(plan, { x, 24 }, { BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + (x % 4) }, true);
         }
-        // Subtle stepping-stone decals inside the packed-earth clearing and wildflower tufts on the outer lawn.
-        for (Point pt : std::array<Point, 4>{{ { 31, 35 }, { 32, 36 }, { 28, 31 }, { 34, 35 } }})
-        {
-            placeGroundDecal(plan, pt, { BiomeKitPack::SharedNature, NatureKitSprite::kDecalSteppingStones });
-        }
         for (Point pt : std::array<Point, 4>{{ { 22, 30 }, { 23, 35 }, { 41, 30 }, { 42, 35 } }})
         {
             placeProp(plan, pt, { BiomeKitPack::SharedNature, NatureKitSprite::kWildflowers }, false);
