@@ -177,6 +177,14 @@ struct BattleGroundQuad
     float bottomZ{};
 };
 
+struct BattleFootContact
+{
+    float offset{};
+    float halfWidth{};
+    float strength{};
+    float opacity{};
+};
+
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
 struct BattleSilhouetteCaster
 {
@@ -191,8 +199,7 @@ struct BattleSilhouetteCaster
     float opacity = 1.0f;
     float contentW{};
     float contentH{};
-    float contactRadius{};
-    float contactOpacity{};
+    BattleFootContact contact{};
     bool clampRootToGround{};
     float altitude{};
     float groundSlope{};
@@ -210,10 +217,9 @@ struct BattlePaperSilhouetteCaster
     float top{};
     float bottom{};
     float opacity = 1.0f;
-    float contactRadius{};
     float contentW{};
     float contentH{};
-    float contactOpacity{};
+    BattleFootContact contact{};
     bool clampRootToGround{};
 };
 
@@ -573,6 +579,8 @@ public:
         bool useSilhouettes = false,
         bool maskMode = false);
 
+    static BattleFootContact fighterContact(const SpriteShadowFootprint& footprint, float scale, float dx, float altitude);
+
     // Builds a Classic 2D silhouette caster anchored to the sprite's solid ground footprint and isometric baseline.
     static BattleSilhouetteCaster makeClassicSilhouetteCaster(
         SDL_Texture* rawTex,
@@ -586,9 +594,7 @@ public:
         float scale,
         float opacity,
         const SpriteShadowFootprint& footprint,
-        float contactRadius = 0.0f,
-        float contactOpacity = 0.0f,
-        bool animatedActor = false,
+        BattleFootContact contact = {},
         float altitude = 0.0f);
 
     // Projects a real Classic 2D sprite silhouette onto the ground plane into the non-stacking shadow buffer.

@@ -379,9 +379,7 @@ void SubScene::drawBackground()
                 scale,
                 opacity,
                 tex->shadowFootprint(frameIdx),
-                actor ? 11.0f : 0.0f,
-                actor ? 0.16f : 0.0f,
-                actor));
+                actor ? KysChess::BattleFootContact{0, 17.6f, 1, .16f} : KysChess::BattleFootContact{}));
         };
         for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 20; sum++)
         {

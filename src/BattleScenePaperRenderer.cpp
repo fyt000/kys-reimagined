@@ -1317,6 +1317,8 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 side(3, p01, p00, wallHeightAt(ix - 1, iy));
                 const auto endSides = paper_static_sprites_.size();
                 addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
+                for (auto i = firstFace; i < paper_static_sprites_.size(); ++i)
+                    paper_static_sprites_[i].structuralWall = BattleSceneRenderMath::isStructuralWall(kitCell);
                 if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
                     for (auto i = firstFace; i < paper_static_sprites_.size(); ++i)
                     {
@@ -1336,6 +1338,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                         // Keep the wall's exact vertices and depth for all its layers.
                         const auto support = light.edge == 1 ? east : south;
                         auto overlay = paper_static_sprites_[support];
+                        overlay.structuralWall = false;
                         overlay.wallLight = PaperSprite::WallLight{light.mount};
                         overlay.color = {255, 255, 255, 255};
                         auto layer = [&](Texture* texture, Rect src) {
@@ -1553,7 +1556,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     paper_shadow_casters_.clear();
     auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity,
-        std::optional<int> phase, float contactRadius, float contactOpacity, bool clampRootToGround) {
+        std::optional<int> phase, bool clampRootToGround) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
         const int frameIdx = phase
@@ -1578,10 +1581,11 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             .top = top,
             .bottom = top - contentH,
             .opacity = opacity,
-            .contactRadius = contactRadius,
             .contentW = contentW,
             .contentH = contentH,
-            .contactOpacity = contactOpacity,
+            .contact = clampRootToGround ? KysChess::BattleFootContact{} :
+                KysChess::BattleAtmosphere::fighterContact(tex->shadowFootprint(frameIdx),
+                    scale / tex->pixelsPerUnit, float(tex->dx), anchor.z),
             .clampRootToGround = clampRootToGround,
         });
     };
@@ -1593,15 +1597,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             sprite.anchor,
             sprite.spriteScale,
             sprite.silhouetteOpacity * sprite.alpha / 255.0f,
-            sprite.animationPhase, 0.0f, 0.0f, true);
+            sprite.animationPhase, true);
     }
     for (const auto& actor : preparedActors)
     {
         if (!actor.castsShadow) continue;
-        const float altScale = std::max(0.55f, 1.0f - actor.position.z / 160.0f);
-        const float altAlpha = std::max(0.35f, 1.0f - actor.position.z / 140.0f);
-        appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt,
-            15.0f * altScale, 0.22f * altAlpha, false);
+        appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt, false);
     }
     ctx.atmosphere.updateCastShadows(
         ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
@@ -1788,6 +1789,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         wall_planes_.resize(staticCount);
     }
 
+    std::pmr::vector<SDL_FRect> torsos(frameMemory);
+    torsos.reserve(preparedActors.size());
     auto renderPaperTexture = [&](const PaperSprite& sprite, std::size_t index, Color drawColor)
     {
         if (sprite.texture && sprite.hasQuad)
@@ -1797,6 +1800,29 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             if (canCache && wall_planes_[index].ready && wall_planes_[index].indexBegin == wall_planes_[index].indexEnd)
             {
                 return;
+            }
+            if (sprite.structuralWall && !torsos.empty())
+            {
+                // Cache only the projection. Coverage changes while the camera is stationary.
+                std::optional<std::array<FPoint, 4>> temporary;
+                auto& quad = canCache ? wall_planes_[index].wallQuad : temporary;
+                if (!quad)
+                {
+                    quad.emplace();
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        const auto shift = sprite.curve.shift[i];
+                        const auto p = camera.project(sprite.world[i] + Pointf{shift.x, shift.y, 0});
+                        if (p.z <= camera.getNearPlane())
+                        {
+                            quad.reset();
+                            break;
+                        }
+                        (*quad)[i] = {p.x, p.y};
+                    }
+                }
+                if (quad)
+                    drawColor.a = static_cast<uint8_t>(drawColor.a * BattleSceneRenderMath::paperWallOpacity(torsos, *quad));
             }
             const bool receivesLight = sprite.usePerspectiveMesh && sprite.receivesLocalLight();
             const bool litByCombat = receivesLight && hasCombatLights
@@ -1924,6 +1950,17 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             if (!rendered) return;
             if (sprite.unitId >= 0)
             {
+                if (!sprite.white && ctx.sceneUnits.requireRuntimeUnit(sprite.unitId).alive
+                    && sprite.tex->shadowFootprint().valid)
+                {
+                    const auto solid = sprite.tex->logicalBounds(sprite.tex->shadowFootprint().solidBounds);
+                    const auto r = BattleSceneRenderMath::fighterTorso(solid, float(sprite.tex->dx), top);
+                    const auto a = camera.project(localPoint(r.x, r.y + r.h));
+                    const auto b = camera.project(localPoint(r.x + r.w, r.y));
+                    if (a.z > camera.getNearPlane() && b.z > camera.getNearPlane()
+                        && a.x < sceneW && b.x > 0 && a.y < sceneH && b.y > 0)
+                        torsos.push_back({a.x, a.y, b.x - a.x, b.y - a.y});
+                }
                 // Share the 2D body bounds, excluding transparent margins, and clip against the near plane before projecting.
                 const float bodyTop = std::min(128.0f, top);
                 const std::array<Pointf, 4> corners{

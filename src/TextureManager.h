@@ -6,6 +6,7 @@
 #include "InMemZipReader.h"
 #include "StringUtil.h"
 #include "TextureUpload.h"
+#include <array>
 #include <cassert>
 #include <map>
 #include <optional>
@@ -121,6 +122,7 @@ struct TextureWarpper
     void load(bool optional = false, bool whiteMask = false);
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
+    const auto& kitSolidRows() const { return kit_solid_rows_; }
     const SpriteShadowFootprint& shadowFootprint(int i = 0) const
     {
         return shadow_footprints_[i >= 0 && i < SUB_TEXTURE_COUNT ? i : 0];
@@ -131,6 +133,7 @@ private:
     void recordFrameGeometry(int slot, const DecodedSpriteSurface& decoded);
     void destory();
     std::optional<Rect> alpha_bounds_;
+    std::array<Uint16, 16> kit_solid_rows_{}; // Primary Classic tile, one bit per sampled texel.
     SpriteShadowFootprint shadow_footprints_[SUB_TEXTURE_COUNT]{};
 };
 

@@ -114,6 +114,7 @@ private:
         std::array<FPoint, 4> source{};
         bool hasQuad{};
         bool caveRock{};
+        bool structuralWall{};
         struct WallLight
         {
             Point mount;
@@ -156,6 +157,7 @@ private:
         int vertexBegin{}, vertexEnd{};
         int indexBegin{}, indexEnd{};
         bool ready{};
+        std::optional<std::array<FPoint, 4>> wallQuad;
     };
 
     struct PaperGroundGrid

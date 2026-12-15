@@ -1531,6 +1531,22 @@ void BattleAtmosphere::buildCastShadowQuads(
     }
 }
 
+BattleFootContact BattleAtmosphere::fighterContact(
+    const SpriteShadowFootprint& footprint, float scale, float dx, float altitude)
+{
+    // Limit the influence of trailing sleeves and keep a narrow stance from blinking out.
+    float offset = 0, halfWidth = 18;
+    if (footprint.footRight > footprint.footLeft)
+    {
+        const float left = footprint.footLeft * scale - dx;
+        const float right = footprint.footRight * scale - dx;
+        offset = std::clamp((left + right) * .5f, -10.f, 10.f);
+        halfWidth = std::clamp((right - left) * .5f + 9.f, 15.f, 29.f);
+    }
+    const float strength = std::clamp(1.f - altitude / 80.f, 0.f, 1.f);
+    return {offset * strength, halfWidth * (.65f + .35f * strength), strength, .24f};
+}
+
 BattleSilhouetteCaster BattleAtmosphere::makeClassicSilhouetteCaster(
     SDL_Texture* rawTex,
     SDL_Rect frameSrc,
@@ -1543,15 +1559,14 @@ BattleSilhouetteCaster BattleAtmosphere::makeClassicSilhouetteCaster(
     float scale,
     float opacity,
     const SpriteShadowFootprint& footprint,
-    float contactRadius,
-    float contactOpacity,
-    bool animatedActor,
+    BattleFootContact contact,
     float altitude)
 {
     const float originX = drawnFootX - texDx;
     const float originY = drawnFootY - texDy;
     const float fullScaledW = texW * scale;
     const float fullScaledH = texH * scale;
+    const bool animatedActor = contact.halfWidth > 0;
     if (footprint.valid && footprint.solidBounds.w > 0 && footprint.solidBounds.h > 0)
     {
         const int sx = std::clamp(footprint.solidBounds.x, 0, frameSrc.w);
@@ -1580,8 +1595,7 @@ BattleSilhouetteCaster BattleAtmosphere::makeClassicSilhouetteCaster(
                 .opacity = opacity,
                 .contentW = scaledW,
                 .contentH = scaledH,
-                .contactRadius = contactRadius,
-                .contactOpacity = contactOpacity,
+                .contact = contact,
                 .clampRootToGround = true,
                 .altitude = altitude,
                 .groundSlope = animatedActor ? 0.0f : footprint.slope,
@@ -1600,8 +1614,7 @@ BattleSilhouetteCaster BattleAtmosphere::makeClassicSilhouetteCaster(
         .opacity = opacity,
         .contentW = fullScaledW,
         .contentH = fullScaledH,
-        .contactRadius = contactRadius,
-        .contactOpacity = contactOpacity,
+        .contact = contact,
         .clampRootToGround = true,
         .altitude = altitude,
         .groundSlope = 0.0f,
@@ -1767,19 +1780,17 @@ void BattleAtmosphere::appendClassicContactShadowQuad(
     std::vector<int>& indices,
     bool maskMode)
 {
-    if (caster.contactRadius <= 0.0f || caster.opacity <= 0.0f) return;
-    if (!maskMode && caster.contactOpacity <= 0.0f) return;
-    // A stance is wider than it is deep. Keep contact under the boots, not just between them.
-    const float rx = caster.contactRadius * (maskMode ? 1.85f : 1.60f);
-    const float ry = caster.contactRadius * (maskMode ? 0.55f : 0.40f);
-    const float x0 = caster.footX - rx;
-    const float x1 = caster.footX + rx;
+    if (caster.contact.strength <= 0.0f || caster.opacity <= 0.0f) return;
+    const float rx = caster.contact.halfWidth * (maskMode ? 1.85f / 1.60f : 1.f);
+    const float ry = maskMode ? 6.05f : 4.4f;
+    const float x0 = caster.footX + caster.contact.offset - rx;
+    const float x1 = caster.footX + caster.contact.offset + rx;
     const float y0 = caster.footY - ry;
     const float y1 = caster.footY + ry;
     if (x1 < 0.0f || x0 > viewW || y1 < 0.0f || y0 > viewH) return;
-    const SDL_FColor col = maskMode
-        ? SDL_FColor{ 0.0f, 0.0f, 0.0f, std::clamp(caster.opacity * 0.68f, 0.0f, 1.0f) }
-        : SDL_FColor{ 0.04f, 0.05f, 0.08f, std::clamp(caster.contactOpacity * caster.opacity, 0.0f, 1.0f) };
+    const float alpha = caster.contact.strength * caster.opacity;
+    const SDL_FColor col = maskMode ? SDL_FColor{0, 0, 0, .68f * alpha}
+                                    : SDL_FColor{.04f, .05f, .08f, caster.contact.opacity * alpha};
     pushQuad(
         vertices, indices,
         { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 },
@@ -1789,13 +1800,12 @@ void BattleAtmosphere::appendClassicContactShadowQuad(
 
 BattleGroundQuad BattleAtmosphere::paperContactShadow(const BattlePaperSilhouetteCaster& caster, bool maskMode)
 {
-    const auto [x, y, z] = caster.anchor;
-    const float r = maskMode ? caster.contactRadius : caster.contactRadius * 0.80f;
-    const auto right = caster.paperRight * (1.55f * r);
-    const auto depth = Pointf{-caster.paperRight.y, caster.paperRight.x, 0} * (0.78f * r);
-    const SDL_FColor col = maskMode
-        ? SDL_FColor{ 0.0f, 0.0f, 0.0f, std::clamp(caster.opacity * 0.90f, 0.0f, 1.0f) }
-        : SDL_FColor{ 0.04f, 0.05f, 0.08f, std::clamp(caster.contactOpacity * caster.opacity, 0.0f, 1.0f) };
+    const auto [x, y, z] = caster.anchor + caster.paperRight * caster.contact.offset;
+    const auto right = caster.paperRight * (caster.contact.halfWidth * (maskMode ? 1.25f : 1.f));
+    const auto depth = Pointf{-caster.paperRight.y, caster.paperRight.x, 0} * (maskMode ? 12.f : 9.f);
+    const float alpha = caster.contact.strength * caster.opacity;
+    const SDL_FColor col = maskMode ? SDL_FColor{0, 0, 0, .90f * alpha}
+                                    : SDL_FColor{.04f, .05f, .08f, caster.contact.opacity * alpha};
     return {
         .wx = {x - right.x - depth.x, x + right.x - depth.x, x + right.x + depth.x, x - right.x + depth.x},
         .wy90 = {y - right.y - depth.y, y + right.y - depth.y, y + right.y + depth.y, y - right.y + depth.y},

@@ -44,6 +44,94 @@ inline float groundedSilhouetteTop(float dy, float scale, const std::optional<Re
     return std::min(dy, static_cast<float>(bounds->y + bounds->h) * scale);
 }
 
+// Frame-local horizontal offsets and heights above the feet. Bound the influence of
+// arms and raised weapons, while following a crouch or a cropped HD frame.
+inline SDL_FRect fighterTorso(Rect solid, float dx, float top)
+{
+    const float height = std::min(float(solid.h), 108.f);
+    const float width = std::min(float(solid.w), height * .28f);
+    const float left = solid.x - dx;
+    const float x = std::clamp(-width * .5f, left, left + (solid.w - width));
+    return {x, top - (solid.y + solid.h) + height * .32f, width, height * .42f};
+}
+
+// Only torsos already submitted in painter's order participate. Measure the covered
+// fraction of the torso, so a nearby wall or a grazing sleeve does not trigger a fade.
+inline float wallOpacity(std::span<const SDL_FRect> torsos, SDL_FRect wall, auto coveredArea)
+{
+    float coverage = 0;
+    for (const auto& torso : torsos)
+    {
+        const float left = std::max(wall.x, torso.x);
+        const float right = std::min(wall.x + wall.w, torso.x + torso.w);
+        if (left >= right) continue;
+        const float top = std::max(wall.y, torso.y);
+        const float bottom = std::min(wall.y + wall.h, torso.y + torso.h);
+        if (top >= bottom) continue;
+        const SDL_FRect overlap{left, top, right - left, bottom - top};
+        const float area = torso.w * torso.h;
+        if (overlap.w * overlap.h <= std::max(.30f, coverage) * area) continue;
+        coverage = std::max(coverage, coveredArea(overlap) / area);
+        if (coverage >= .80f) break;
+    }
+    const float t = std::clamp((coverage - .30f) * 2.f, 0.f, 1.f);
+    return 1.f - .46f * t * t * (3.f - 2.f * t);
+}
+
+inline float classicWallOpacity(std::span<const SDL_FRect> torsos, SDL_FRect wall,
+    const std::array<Uint16, 16>& rows)
+{
+    return wallOpacity(torsos, wall, [&](SDL_FRect overlap) {
+        // Weight partial cells continuously as fighters cross the coarse alpha mask.
+        const float w = wall.w / 16, h = wall.h / 16;
+        float area = 0;
+        for (int y = 0; y < 16; ++y)
+        {
+            const float top = wall.y + y * h;
+            const float dy = std::min(top + h, overlap.y + overlap.h) - std::max(top, overlap.y);
+            if (dy <= 0) continue;
+            for (int x = 0; x < 16; ++x)
+            {
+                if (!(rows[y] & (1 << x))) continue;
+                const float left = wall.x + x * w;
+                area += dy * std::max(0.f, std::min(left + w, overlap.x + overlap.w) - std::max(left, overlap.x));
+            }
+        }
+        return area;
+    });
+}
+
+inline float paperWallOpacity(std::span<const SDL_FRect> torsos, const std::array<FPoint, 4>& quad)
+{
+    const auto [left, right] = std::ranges::minmax(quad, {}, &FPoint::x);
+    const auto [top, bottom] = std::ranges::minmax(quad, {}, &FPoint::y);
+    const SDL_FRect wall{left.x, top.y, right.x - left.x, bottom.y - top.y};
+    return wallOpacity(torsos, wall, [&](SDL_FRect overlap) {
+        // Integrate the width inside the projected face, excluding the empty corners
+        // of slanted sides and diamond-shaped caps.
+        const float step = overlap.h / 8;
+        float area = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            const float y = overlap.y + (i + .5f) * step;
+            float x0 = right.x, x1 = left.x;
+            auto a = quad.back();
+            for (auto b : quad)
+            {
+                if ((a.y > y) != (b.y > y))
+                {
+                    const float x = std::lerp(a.x, b.x, (y - a.y) / (b.y - a.y));
+                    x0 = std::min(x0, x);
+                    x1 = std::max(x1, x);
+                }
+                a = b;
+            }
+            area += step * std::max(0.f, std::min(x1, overlap.x + overlap.w) - std::max(x0, overlap.x));
+        }
+        return area;
+    });
+}
+
 inline int cyclicPropFrameIndex(int frameCount, double timeSeconds, int phaseOffset = 0)
 {
     if (frameCount <= 1)
@@ -559,6 +647,12 @@ inline float paperCellWallHeight(const KysChess::BiomeKitCellLayers* kitCell)
         return 0.0f;
     }
     return kitCell->paperWallHeight;
+}
+
+inline bool isStructuralWall(const KysChess::BiomeKitCellLayers& cell)
+{
+    // Low fences and balustrades have 36-unit sides. Only full-height masonry and cliffs obscure fighters.
+    return paperCellWallHeight(&cell) > 36.f;
 }
 
 // Half-cell [ix-0.5, ix+0.5] x [iy-0.5, iy+0.5] diamond corners matching battleIsometricGridPosition rounding.

@@ -397,7 +397,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
         ground_quads_.clear();
         for (const auto& caster : paperCasters)
         {
-            if (caster.contactRadius > 0.0f && caster.contactOpacity > 0.0f && caster.opacity > 0.0f)
+            if (caster.contact.strength > 0.0f && caster.opacity > 0.0f)
             {
                 ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster, false));
             }
@@ -629,7 +629,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                 ground_quads_.clear();
                 for (const auto& caster : silhouetteCasters)
                 {
-                    if (caster.contactRadius > 0.0f && caster.opacity > 0.0f)
+                    if (caster.contact.strength > 0.0f && caster.opacity > 0.0f)
                     {
                         ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster, true));
                     }

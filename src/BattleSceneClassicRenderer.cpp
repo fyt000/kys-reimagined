@@ -106,7 +106,7 @@ void drawCliffMesh(BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
         {
             flushBatch();
             lighting.drawSurface(sideTexture, fog, sideWorld, std::span(screen).first(sideVertices),
-                std::span(uv).first(sideVertices), std::span(indices).first(sideIndices));
+                std::span(uv).first(sideVertices), std::span(indices).first(sideIndices), false, sideTint.a);
         }
     }
     if (light.texture)
@@ -303,6 +303,7 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                             : Color{255, 255, 255, 255},
                         .scale = KysChess::kBiomeKitSpriteScale,
                         .selfLit = ref.pack == KysChess::BiomeKitPack::MountainCave || ctx.atmosphere.selfLit(ref),
+                        .structuralWall = ref == cell.foregroundPrimary && BattleSceneRenderMath::isStructuralWall(cell),
                         .animationPhase = animPhase,
                         .silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(ref),
                     });
@@ -496,7 +497,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
 
     classic_shadow_casters_.clear();
     auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity,
-        std::optional<int> phase, float contactRadius, float contactOpacity, bool animatedActor,
+        std::optional<int> phase, bool animatedActor,
         float altitude = 0.0f) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
@@ -506,6 +507,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
         const Rect src = tex->sourceRect(frameIdx);
+        const auto& footprint = tex->shadowFootprint(frameIdx);
+        const float texelScale = scale / tex->pixelsPerUnit;
         classic_shadow_casters_.push_back(KysChess::BattleAtmosphere::makeClassicSilhouetteCaster(
             rawTex,
             SDL_Rect{ src.x, src.y, src.w, src.h },
@@ -515,12 +518,11 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             static_cast<float>(tex->dy),
             footX,
             footY,
-            scale / tex->pixelsPerUnit,
+            texelScale,
             opacity,
-            tex->shadowFootprint(frameIdx),
-            contactRadius,
-            contactOpacity,
-            animatedActor,
+            footprint,
+            animatedActor ? KysChess::BattleAtmosphere::fighterContact(footprint, texelScale, float(tex->dx), altitude)
+                          : KysChess::BattleFootContact{},
             altitude));
     };
     for (const auto& b : classic_buildings_)
@@ -533,15 +535,11 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             b.scale,
             b.silhouetteOpacity * b.alpha / 255.0f,
             b.animationPhase,
-            0.0f,
-            0.0f,
             false);
     }
     for (const auto& actor : preparedActors)
     {
         if (!actor.castsShadow) continue;
-        const float altScale = std::max(0.55f, 1.0f - actor.position.z / 160.0f);
-        const float altAlpha = std::max(0.35f, 1.0f - actor.position.z / 140.0f);
         appendClassicCaster(
             actor.tex,
             static_cast<float>(renderWorldX(actor.position.x)),
@@ -549,8 +547,6 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             1.0f,
             1.0f,
             std::nullopt,
-            11.0f * altScale,
-            0.16f * altAlpha,
             true,
             static_cast<float>(actor.position.z));
     }
@@ -788,6 +784,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         for (const int i : idx) ground_indices_.push_back(base + i);
     };
     const bool hasCombatLights = fog.hasLights();
+    std::pmr::vector<SDL_FRect> torsos(frameMemory);
+    torsos.reserve(preparedActors.size());
     for (auto& d : draw_infos)
     {
         d.tex->load();
@@ -798,7 +796,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
 
         double scaley = 1;
         const bool rock = d.caveMask >= 0;
-        const Color capTint = rock ? KysChess::BattleAtmosphere::caveCapLight(d.color) : Color{};
+        Color capTint = rock ? KysChess::BattleAtmosphere::caveCapLight(d.color) : Color{};
         if (d.basalt) d.color = {255, 255, 255, 255};
         if (rock && ctx.atmosphere.caveStyle() == KysChess::CaveStyle::Spring)
             d.color = KysChess::BattleAtmosphere::springReflection(d.color, d.p, kitPlan.caveChambers, atmosphereTimeSec);
@@ -826,6 +824,22 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 {float(d.tex->w), float(d.tex->h)}, {float(d.tex->dx), float(d.tex->dy)},
                 {float(scalex), float(zoomY)}, 0);
             renderPosition = {int(std::round(anchored.x)), int(std::round(anchored.y))};
+        }
+        if (d.unitId >= 0 && !d.white && ctx.sceneUnits.requireRuntimeUnit(d.unitId).alive
+            && d.tex->shadowFootprint().valid)
+        {
+            const auto solid = d.tex->logicalBounds(d.tex->shadowFootprint().solidBounds);
+            const auto r = BattleSceneRenderMath::fighterTorso(solid, float(d.tex->dx), float(d.tex->dy));
+            const SDL_FRect torso{renderPosition.x + r.x, renderPosition.y - r.y - r.h, r.w, r.h};
+            if (torso.x < w && torso.x + r.w > 0 && torso.y < h && torso.y + r.h > 0)
+                torsos.push_back(torso);
+        }
+        else if (d.structuralWall && !torsos.empty())
+        {
+            const SDL_FRect wall{float(renderPosition.x - d.tex->dx), float(renderPosition.y - d.tex->dy),
+                std::floor(d.tex->w * d.scale), std::floor(d.tex->h * d.scale)};
+            const float opacity = BattleSceneRenderMath::classicWallOpacity(torsos, wall, d.tex->kitSolidRows());
+            d.alpha = d.color.a = capTint.a = static_cast<uint8_t>(255 * opacity);
         }
         if (rock && (d.curve.curved || (d.caveMask & 6) != 6))
         {

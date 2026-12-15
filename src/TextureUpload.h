@@ -16,6 +16,7 @@ struct SpriteShadowFootprint
     float refY{};             // Ground baseline reference Y in texture pixels.
     float slope{};            // Isometric ground baseline slope dy/dx (0 for flat bases/trees, ~±0.5 for diagonal props/stances).
     bool valid = false;
+    Uint16 footLeft{}, footRight{}; // Half-open solid span near the lowest row, in frame texels.
 };
 
 struct DecodedSpriteSurface

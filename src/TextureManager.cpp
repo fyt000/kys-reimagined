@@ -468,6 +468,19 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
     if (slot != 0) return;
     setFrameGeometry(decoded);
     if (group_info_->path.contains("/fight/")) alpha_bounds_ = logicalBounds(decoded.alphaBounds);
+    if (isBiomeKitPath(group_info_->path) && decoded.shadowFootprint.valid)
+    {
+        // Cache the shape of painted Classic walls, including open corners and gaps.
+        const auto& surface = *decoded.rgba;
+        for (int y = 0; y < 16; ++y)
+        {
+            const auto* row = static_cast<const Uint8*>(surface.pixels) + (2 * y + 1) * surface.h / 32 * surface.pitch;
+            Uint16 bits{};
+            for (int x = 0; x < 16; ++x)
+                if (row[(2 * x + 1) * surface.w / 32 * 4 + 3] >= 96) bits |= Uint16(1 << x);
+            kit_solid_rows_[y] = bits;
+        }
+    }
 }
 
 bool TextureWarpper::stageFrame(const std::shared_ptr<TextureWarpper>& staged, int slot, const DecodedSpriteSurface& decoded, bool optional)
@@ -494,6 +507,7 @@ bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool w
         shadow_footprints_[i] = staged.shadow_footprints_[i];
     }
     alpha_bounds_ = staged.alpha_bounds_;
+    kit_solid_rows_ = staged.kit_solid_rows_;
     tex_white = staged.tex_white;
     tex_white_rect = staged.tex_white_rect;
     owns_tex_white = std::exchange(staged.owns_tex_white, false);
@@ -652,6 +666,7 @@ void TextureWarpper::createWhiteTexture()
 void TextureWarpper::destory()
 {
     alpha_bounds_.reset();
+    kit_solid_rows_ = {};
     for (int i = 0; i < SUB_TEXTURE_COUNT; i++)
     {
         if (tex[i] && owns_tex[i])

@@ -304,12 +304,21 @@ SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface)
     // Build the lower visual convex hull across ground-touching columns (bottom 30% of solid height)
     // so diagonal isometric props and striding stances pin both feet/legs directly to the ground.
     const float bandY = static_cast<float>(maxY) - static_cast<float>(solidH) * 0.30f;
+    // Fighters need the sole band even when a sleeve creates a plausible sloping prop hull.
+    const float footBandY = maxY - std::max(4.0f, solidH * 0.04f);
+    int footMinX = maxX;
+    int footMaxX = minX;
     struct GridPt { int x; int y; };
     std::vector<GridPt> hull;
     hull.reserve(static_cast<std::size_t>(solidW));
     for (int x = minX; x <= maxX; ++x)
     {
         const int y = colBot[static_cast<std::size_t>(x)];
+        if (y >= 0 && y >= footBandY)
+        {
+            footMinX = std::min(footMinX, x);
+            footMaxX = x;
+        }
         if (y < 0 || static_cast<float>(y) < bandY) continue;
         while (hull.size() >= 2)
         {
@@ -343,6 +352,8 @@ SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface)
         }
     }
 
+    result.footLeft = static_cast<Uint16>(footMinX);
+    result.footRight = static_cast<Uint16>(footMaxX + 1);
     if (bestSpan > 0 && static_cast<float>(bestSpan) >= static_cast<float>(solidW) * 0.22f
         && std::abs(bestSlope) >= 0.12f)
     {
@@ -352,18 +363,6 @@ SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface)
     }
     else
     {
-        const float footBandY = static_cast<float>(maxY) - std::max(4.0f, static_cast<float>(solidH) * 0.04f);
-        int footMinX = maxX;
-        int footMaxX = minX;
-        for (int x = minX; x <= maxX; ++x)
-        {
-            const int y = colBot[static_cast<std::size_t>(x)];
-            if (y >= 0 && static_cast<float>(y) >= footBandY)
-            {
-                footMinX = std::min(footMinX, x);
-                footMaxX = std::max(footMaxX, x);
-            }
-        }
         result.refX = static_cast<float>(footMinX + footMaxX) * 0.5f;
         result.refY = static_cast<float>(maxY + 1);
         result.slope = 0.0f;

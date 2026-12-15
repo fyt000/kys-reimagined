@@ -1029,11 +1029,83 @@ TEST_CASE("Classic fighter pivots ignore changing foot hulls, unlike sloped scen
     {
         SpriteShadowFootprint fp{{0, 10, 84, 87}, 40 + offset, 82, 0.5f, true};
         const auto actor = BattleAtmosphere::makeClassicSilhouetteCaster(nullptr, {0, 0, 90, 110},
-            90, 110, 40, 106, 200, 300, 1, 1, fp, 11, 0.16f, true);
+            90, 110, 40, 106, 200, 300, 1, 1, fp, BattleAtmosphere::fighterContact(fp, 1, 40, 0));
         CHECK(actor.footX == 200);
         CHECK(actor.footY == 291);
         CHECK(actor.groundSlope == 0);
     }
+}
+
+TEST_CASE("Boot contacts follow trimmed HD soles in both views and fade independently of the cast", "[chess][atmosphere]")
+{
+    SpriteShadowFootprint fp{.solidBounds = {0, 0, 120, 190}, .valid = true, .footLeft = 52, .footRight = 84};
+    auto actor = BattleAtmosphere::makeClassicSilhouetteCaster(nullptr, {256, 128, 120, 200},
+        120, 200, 28, 96, 200, 300, .5f, 1, fp, BattleAtmosphere::fighterContact(fp, .5f, 28, 0));
+    CHECK(actor.footX == 200);
+    CHECK(actor.footY == 299);
+    CHECK(actor.contact.offset == 6);
+    CHECK(actor.contact.halfWidth == 17);
+    for (bool mask : {false, true})
+    {
+        std::vector<SDL_Vertex> verts;
+        std::vector<int> indices;
+        BattleAtmosphere::appendClassicContactShadowQuad(actor, 1280, 720, verts, indices, mask);
+        REQUIRE(verts.size() == 4);
+        CHECK((verts[0].position.x + verts[1].position.x) * .5f == 206);
+        const BattlePaperSilhouetteCaster paper{.anchor = {100, 200, 0}, .paperRight = {0, 1, 0},
+            .contact = actor.contact};
+        const auto ground = BattleAtmosphere::paperContactShadow(paper, mask);
+        CHECK((ground.wy90[0] + ground.wy90[1]) * .5f == 206);
+        auto jumping = paper;
+        jumping.contact = BattleAtmosphere::fighterContact(fp, .5f, 28, 40);
+        CHECK(BattleAtmosphere::paperContactShadow(jumping, mask).color.a == ground.color.a * .5f);
+    }
+    fp.footRight = 250;
+    const auto sleeve = BattleAtmosphere::fighterContact(fp, .5f, 28, 0);
+    CHECK(sleeve.offset == 10);
+    CHECK(sleeve.halfWidth == 29);
+    CHECK(BattleAtmosphere::fighterContact(fp, .5f, 28, 90).strength == 0);
+}
+
+TEST_CASE("Only substantial wall coverage fades a previously drawn torso", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    BiomeKitCellLayers cell;
+    CHECK_FALSE(isStructuralWall(cell));
+    cell.paperWallHeight = 36;
+    CHECK_FALSE(isStructuralWall(cell));
+    cell.paperWallHeight = 80;
+    CHECK(isStructuralWall(cell));
+    const auto body = fighterTorso({0, 0, 180, 100}, 40, 100);
+    CHECK(body.x == -14);
+    CHECK(body.y == 32);
+    CHECK(body.w == 28);
+    CHECK(body.h == 42);
+
+    const SDL_FRect wall{0, 0, 80, 80};
+    std::array<Uint16, 16> rows{};
+    rows.fill(0xffff);
+    const std::array<FPoint, 4> face{{{0, 0}, {80, 0}, {80, 80}, {0, 80}}};
+    CHECK(classicWallOpacity({}, wall, rows) == 1);
+    CHECK(paperWallOpacity({}, face) == 1);
+    std::array torsos{SDL_FRect{74, 20, 20, 40}};
+    CHECK(classicWallOpacity(torsos, wall, rows) == 1);
+    CHECK(paperWallOpacity(torsos, face) == 1);
+    torsos.front().x = 70;
+    const float partial = classicWallOpacity(torsos, wall, rows);
+    CHECK(partial < 1);
+    CHECK(partial > .54f);
+    CHECK(paperWallOpacity(torsos, face) == partial);
+    torsos.front().x = 60;
+    CHECK(classicWallOpacity(torsos, wall, rows) < partial);
+    CHECK(paperWallOpacity(torsos, face) < partial);
+    rows.fill(0x0fff);
+    CHECK(classicWallOpacity(torsos, wall, rows) == 1);
+    const std::array<FPoint, 4> cap{{{0, 40}, {40, 0}, {80, 40}, {40, 80}}};
+    torsos.front() = {0, 0, 20, 20};
+    CHECK(paperWallOpacity(torsos, cap) == 1);
+    torsos.front() = {30, 30, 20, 20};
+    CHECK(paperWallOpacity(torsos, cap) < partial);
 }
 
 TEST_CASE("Paper cast gradients survive near plane clipping", "[chess][atmosphere]")
@@ -1051,12 +1123,13 @@ TEST_CASE("Paper cast gradients survive near plane clipping", "[chess][atmospher
 
 TEST_CASE("Contact follows the Paper stance and canopy shade moves out in low sunlight", "[chess][atmosphere]")
 {
-    BattlePaperSilhouetteCaster caster{.anchor = {100, 200, 0}, .paperRight = {0, 1, 0}, .contactRadius = 15, .contactOpacity = 0.22f};
+    BattlePaperSilhouetteCaster caster{.anchor = {100, 200, 0}, .paperRight = {0, 1, 0},
+        .contact = BattleAtmosphere::fighterContact({}, 1, 0, 0)};
     const auto contact = BattleAtmosphere::paperContactShadow(caster);
     CHECK(contact.wy90[0] < 184);
     CHECK(contact.wy90[1] > 216);
     CHECK(std::abs(contact.wx[0] - 100) < 12);
-    CHECK(contact.color.a == 0.22f);
+    CHECK(contact.color.a == 0.24f);
     BiomeKitScenePlan plan;
     plan.cells.resize(BiomeKitScenePlan::kCellCount);
     plan.at(32, 32).foregroundPrimary = {BiomeKitPack::SharedNature, NatureKitSprite::kTreePine};
@@ -2782,6 +2855,8 @@ TEST_CASE("Shadow footprint ignores baked faint shadows and pins diagonal prop l
     CHECK(fp.solidBounds.y == 10);
     CHECK(fp.solidBounds.w == 52);
     CHECK(fp.solidBounds.h == 90);
+    CHECK(fp.footLeft == 60);
+    CHECK(fp.footRight == 70);
     CHECK(std::abs(fp.slope - 0.50f) <= 0.08f);
 
     // Verify both legs sit on the ground baseline (h ~= 0) and clipped intersections interpolate atlas UVs accurately.
