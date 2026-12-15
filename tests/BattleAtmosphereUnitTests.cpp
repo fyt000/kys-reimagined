@@ -968,6 +968,34 @@ TEST_CASE("Receiver shade follows clipped elevated walls and canopies without se
     CHECK(shaded.a == 92);
 }
 
+TEST_CASE("Foreground meadow plants receive wall shade at their roots in both views", "[chess][atmosphere]")
+{
+    for (int id : {NatureKitSprite::kTallGrass, NatureKitSprite::kTallGrassFlip,
+                   NatureKitSprite::kWildflowers, NatureKitSprite::kWildflowersFlip})
+        CHECK(isMeadowPlant({BiomeKitPack::SharedNature, id}));
+    CHECK_FALSE(isMeadowPlant({BiomeKitPack::SharedNature, NatureKitSprite::kBoulderGrey}));
+    CHECK_FALSE(isMeadowPlant({BiomeKitPack::MountainSect, NatureKitSprite::kTallGrass}));
+
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    plan.at(48, 30).foregroundPrimary = {BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase};
+    BattleAtmosphereRenderer renderer;
+    renderer.setSunLight({225, 30}); // Cast along +X, narrow enough to miss an uncorrected Classic anchor.
+    const Pointf anchor{36.f * (64 + 50 - 30), 36.f * (50 + 30)};
+    const Color base{255, 255, 255, 92};
+    for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
+    {
+        renderer.updateCastShadows(plan, {48, 30}, 4, 4, {}, 0, layout);
+        const auto grass = renderer.spriteLight(anchor, base, {.meadowPlant = true});
+        CHECK(grass.r < base.r);
+        CHECK(grass.a == base.a);
+        CHECK(renderer.spriteLight(anchor, base, {}).r == base.r);
+        auto foot = anchor;
+        if (layout == BattleShadowLayout::ClassicIsometric) foot.y -= 2 * kClassicTileCenterOffsetPx;
+        CHECK(grass.r == renderer.spriteLight(foot, base, {.actor = true}).r);
+    }
+}
+
 TEST_CASE("Cloud projection agrees at world anchors, tile seams and the transparent horizon", "[chess][atmosphere]")
 {
     const BattleAtmosphereProfile profile;

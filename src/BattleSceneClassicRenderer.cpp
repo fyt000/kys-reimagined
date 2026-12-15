@@ -303,6 +303,7 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
                             : Color{255, 255, 255, 255},
                         .scale = KysChess::kBiomeKitSpriteScale,
                         .selfLit = ref.pack == KysChess::BiomeKitPack::MountainCave || ctx.atmosphere.selfLit(ref),
+                        .meadowPlant = KysChess::isMeadowPlant(ref),
                         .structuralWall = ref == cell.foregroundPrimary && BattleSceneRenderMath::isStructuralWall(cell),
                         .animationPhase = animPhase,
                         .silhouetteOpacity = ctx.atmosphere.silhouetteOpacity(ref),
@@ -803,7 +804,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog.spriteLight(d.p, d.color);
         if (!d.emissive && !d.white && !d.selfLit)
-            d.color = ctx.atmosphere.spriteLight(d.p, d.color, d.unitId >= 0 || d.corpse);
+            d.color = ctx.atmosphere.spriteLight(d.p, d.color,
+                {.actor = d.unitId >= 0 || d.corpse, .meadowPlant = d.meadowPlant});
         if (d.rot)
         {
             scaley = CORPSE_BODY_SCALE_X;

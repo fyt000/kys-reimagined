@@ -80,6 +80,7 @@ private:
         bool corpse{};
         bool emissive{};
         bool selfLit{};
+        bool meadowPlant{};
         bool structuralWall{};
         std::optional<int> animationPhase;
         float silhouetteOpacity{};

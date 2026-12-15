@@ -382,7 +382,11 @@ void SubScene::drawBackground()
                     if (ref.pack == KysChess::BiomeKitPack::MountainCave)
                         info.c = atmosphere_.caveRockLight(info.c);
                     else if (!atmosphere_.selfLit(ref))
-                        info.c = atmosphere_.spriteLight(world, info.c, focal);
+                    {
+                        const bool meadowPlant = KysChess::isMeadowPlant(ref);
+                        info.c = atmosphere_.spriteLight(world, info.c,
+                            {.actor = focal && !meadowPlant, .meadowPlant = meadowPlant});
+                    }
                     if (ref.valid()) info.animationPhase = ix * 3 + iy * 5;
                     return info;
                 };

@@ -115,6 +115,7 @@ private:
         bool hasQuad{};
         bool caveRock{};
         bool structuralWall{};
+        bool meadowPlant{};
         struct WallLight
         {
             Point mount;

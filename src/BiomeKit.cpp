@@ -1988,8 +1988,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
                     addPack(BiomeKitPack::SnowMountain);
                     return {BiomeKitPack::SnowMountain, x < 32 ? SnowKitSprite::kBoulderMedium : SnowKitSprite::kBoulderSmall};
                 }
-                if (ref.pack == BiomeKitPack::SharedNature && ref.spriteId >= NatureKitSprite::kTallGrass
-                    && ref.spriteId <= NatureKitSprite::kWildflowersFlip)
+                if (isMeadowPlant(ref))
                 {
                     return {BiomeKitPack::Riverside, (x + y) % 2 == 0 ? RiversideKitSprite::kShoreClusterBase + 3
                                                                       : RiversideKitSprite::kShorePropBase + 3};

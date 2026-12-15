@@ -319,6 +319,12 @@ struct BiomeKitSpriteRef
 
 inline constexpr BiomeKitSpriteRef kMountedBeacon{BiomeKitPack::ChessHubs, ChessHubKitSprite::kBeacon};
 
+inline bool isMeadowPlant(BiomeKitSpriteRef ref)
+{
+    return ref.pack == BiomeKitPack::SharedNature && ref.spriteId >= NatureKitSprite::kTallGrass
+        && ref.spriteId <= NatureKitSprite::kWildflowersFlip;
+}
+
 inline bool isPalaceLamp(BiomeKitSpriteRef ref)
 {
     return ref.pack == BiomeKitPack::PalaceEstate && (ref.spriteId == PalaceKitSprite::kLantern

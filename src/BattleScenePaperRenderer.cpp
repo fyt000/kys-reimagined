@@ -1407,6 +1407,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 auto anchor = ctx.battleMap.pos45To90(ix, iy);
                 PaperSprite sprite;
                 sprite.selfLit = ctx.atmosphere.selfLit(kitCell.foregroundPrimary);
+                sprite.meadowPlant = KysChess::isMeadowPlant(kitCell.foregroundPrimary);
                 // Stand fixtures at the cell center, clear of the adjacent wall box.
                 if (sprite.selfLit) anchor.y += TILE_W;
                 sprite.tex = tex;
@@ -2043,7 +2044,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             if (!s.faceCamera && !s.white && !s.selfLit && !s.caveRock && !s.wallLight)
             {
                 paper_static_lit_colors_[i] = ctx.atmosphere.spriteLight(
-                    s.hasQuad ? s.sortAnchor : s.anchor, s.color, false);
+                    s.hasQuad ? s.sortAnchor : s.anchor, s.color, {.meadowPlant = s.meadowPlant});
             }
             else
             {
@@ -2087,7 +2088,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             else
             {
                 drawColor = ctx.atmosphere.spriteLight(sprite.hasQuad ? sprite.sortAnchor : sprite.anchor,
-                    drawColor, sprite.isRoleSprite);
+                    drawColor, {.actor = sprite.isRoleSprite, .meadowPlant = sprite.meadowPlant});
             }
         }
         renderPaperTexture(sprite, index, drawColor);

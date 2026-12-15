@@ -51,13 +51,26 @@ public:
     {
         return KysChess::BattleAtmosphere::silhouetteOpacity(ref, profile_);
     }
-    Color spriteLight(Pointf world, Color base, bool actor) const
+    struct SpriteReceiver
     {
-        const float shade = actor && shadow_key_ ? shade_.sample(world) : 0.0f;
+        bool actor{};
+        bool meadowPlant{};
+    };
+    Color spriteLight(Pointf world, Color base, SpriteReceiver receiver) const
+    {
+        float shade = 0.f;
+        if ((receiver.actor || receiver.meadowPlant) && shadow_key_)
+        {
+            auto foot = world;
+            // Classic kit roots sit above the draw anchor. World Y is twice screen Y.
+            if (receiver.meadowPlant && shadow_key_->layout == KysChess::BattleShadowLayout::ClassicIsometric)
+                foot.y -= 2 * KysChess::kClassicTileCenterOffsetPx;
+            shade = shade_.sample(foot);
+        }
         // Keep team colors legible in deep shade. Scenery still receives the full ambient tint.
         const bool dim = profile_.indoorFill.has_value() || profile_.preset == KysChess::BattleAtmospherePreset::StarTerrace
             || profile_.preset == KysChess::BattleAtmospherePreset::SanctumGorge;
-        const auto light = ambient_.sample(ambient_rgba_, world, actor ? (dim ? .42f : .76f) : 1.f);
+        const auto light = ambient_.sample(ambient_rgba_, world, receiver.actor ? (dim ? .42f : .76f) : 1.f);
         return KysChess::BattleAtmosphere::applySpriteLight(base, light, shade, shadow_tint_);
     }
     void invalidateShadows()
