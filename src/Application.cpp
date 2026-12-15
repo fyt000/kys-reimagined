@@ -43,6 +43,10 @@ void Application::start()
 
 bool Application::iterate()
 {
+#ifdef __EMSCRIPTEN__
+    // Idle menus skip presentation but SDL still consumes music on every device callback.
+    Audio::getInstance()->updateMusic();
+#endif
     return session_.iterate();
 }
 
