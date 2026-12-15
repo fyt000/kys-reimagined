@@ -4,6 +4,7 @@
 #include "MusicQueue.h"
 #include <memory>
 #ifndef __EMSCRIPTEN__
+#include <stop_token>
 #include <thread>
 #endif
 #include <string>
