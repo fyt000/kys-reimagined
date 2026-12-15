@@ -219,12 +219,17 @@ TEST_CASE("BattleMovement_Skirmish_RangedHoldsEveryOtherWindow", "[battle][core]
     });
     world.units[0].canAttack = false;
     world.units[0].canRepositionDuringCooldown = true;
-    for (int frame : {0, 9, 72, 81, 144, 153, 216, 225})
+    for (int frame : {0, 9, 10, 56, 65, 111, 112, 121, 122, 144, 168, 177, 224})
     {
         world.frame = frame;
         const auto step = BattleMovementPlanner(world).tick().decisions.at(0);
-        CHECK(step.action == ((frame / 72) % 2 == 0 ? MovementAction::Move : MovementAction::AttackReady));
+        CHECK(step.action == (frame % 112 < 10 ? MovementAction::Move : MovementAction::AttackReady));
     }
+    world.units[0] = unit(0, 0, { 320, 200, 0 });
+    world.units[0].canAttack = false;
+    world.units[0].canRepositionDuringCooldown = true;
+    world.frame = 72;
+    CHECK(BattleMovementPlanner(world).tick().decisions.at(0).action == MovementAction::Move);
 }
 
 TEST_CASE("BattleMovement_Skirmish_RangedStepStaysWithinAttackRange", "[battle][core][skirmish]")

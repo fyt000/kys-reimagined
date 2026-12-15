@@ -24,8 +24,14 @@ constexpr int CooperativeYieldRequestFrames = 4;
 constexpr int DetourCommitFrames = 8;
 constexpr int SteeringDirections = 24;
 constexpr double IsometricDepthScale = 0.5;
-constexpr int SkirmishCycleFrames = 72;
-constexpr int SkirmishStepFrames = 10;
+struct SkirmishTiming
+{
+    int cycleFrames;
+    int stepFrames;
+    int moveEvery;
+};
+constexpr SkirmishTiming MeleeSkirmish{72, 10, 1};
+constexpr SkirmishTiming RangedSkirmish{56, 10, 2};
 
 using FrameMovementReservationMap = std::pmr::map<int, Pointf>;
 using FrameMovementYieldRequestMap = std::pmr::map<int, BattleMovementYieldRequest>;
@@ -839,18 +845,14 @@ std::optional<MovementDecision> trySkirmishStep(
     // Briefly stagger backsteps to leave windows to close in and engage; do not reverse direction every frame within a step.
     const auto phase = static_cast<std::int64_t>(world.frame)
         + static_cast<std::int64_t>(unit.id) * 23;
-    if (phase % SkirmishCycleFrames >= SkirmishStepFrames)
+    const auto timing = unit.style == CombatStyle::Ranged ? RangedSkirmish : MeleeSkirmish;
+    if (phase % timing.cycleFrames >= timing.stepFrames)
     {
         return std::nullopt;
     }
-    // Hold for alternate ranged skirmish windows. Keep the decision for the
-    // entire step and alternate sides on windows that still produce movement.
-    auto cycle = static_cast<int>(phase / SkirmishCycleFrames);
-    if (unit.style == CombatStyle::Ranged)
-    {
-        if ((cycle + unit.id) % 2 != 0) return std::nullopt;
-        cycle /= 2;
-    }
+    // Hold for whole windows. Alternate sides only on windows that allow movement.
+    const auto cycle = static_cast<int>(phase / timing.cycleFrames);
+    if ((cycle + unit.id) % timing.moveEvery != 0) return std::nullopt;
     const double distanceLimit = unit.style == CombatStyle::Melee
         ? std::min(unit.reach, world.config.meleeAttackReach) + world.config.tileWidth * 0.75
         : unit.reach;
@@ -862,7 +864,7 @@ std::optional<MovementDecision> trySkirmishStep(
     auto away = unit.position - target.position;
     away.z = 0;
     away = unitVector(away);
-    const int side = deterministicSide(unit.id, cycle);
+    const int side = deterministicSide(unit.id, cycle / timing.moveEvery);
     for (const double angle : { BattlePi / 4.0, BattlePi / 2.0, -BattlePi / 2.0 })
     {
         const auto direction = rotateBattlePoint(away, angle * side);
