@@ -137,7 +137,7 @@ struct SwordAlliesGuard final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招時，友方御劍角色獲得一層劍意護身，持續{}。下次遭直接攻擊命中時消耗，使該擊傷害降低{}%。中毒與流血不會觸發。重複施加只刷新時間。",
+                "出招時，友方御劍角色獲得一層劍意護身，持續{}。下次遭直接攻擊命中時消耗，使該擊傷害降低{}%。中毒與流血不會觸發。重複施加只刷新時間",
                 style.duration(持續幀數),
                 減傷百分比);
         }

@@ -501,7 +501,7 @@ struct AdaptDodgeToAttacker final : GameplayEffectDefinition
     std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("受擊後對該敵閃避{:+}%，上限{}層", 每層閃避百分比, 層數上限);
+            return std::format("受擊：對該敵閃避{:+}%，上限{}層", 每層閃避百分比, 層數上限);
         return std::format("每次受擊，對攻擊者的閃避率{:+}%，每名敵人最多{}層", 每層閃避百分比, 層數上限);
     }
 };
