@@ -1,4 +1,9 @@
 #include "ChessJsonCodec.h"
+#include "ChessNeigong.h"
+#include "ChessCombo.h"
+#include "ChessEquipment.h"
+#include "ChessItemDefinition.h"
+#include "ChessRoleDefinition.h"
 #include "HeadlessBattleRunner.h"
 #include "ChessManagementRules.h"
 

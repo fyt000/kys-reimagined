@@ -2,6 +2,7 @@
 #define KYS_SRC_CHESS_CONTENT_LOADER_H
 
 #include "ChessDiagnostics.h"
+#include "ChessGameContentData.h"
 #include "ChineseConverter.h"
 #include "ChessGameContent.h"
 

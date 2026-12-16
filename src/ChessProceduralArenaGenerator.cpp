@@ -1,4 +1,5 @@
 #include "ChessProceduralArenaGenerator.h"
+#include "ChessBattleMapDefinition.h"
 
 #include "BattlefieldData.h"
 #include "ChessRunRandom.h"

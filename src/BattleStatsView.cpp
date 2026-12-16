@@ -1,4 +1,6 @@
 #include "BattleStatsView.h"
+#include "ChessGameContent.h"
+#include "ChessCombo.h"
 #include "ChessBattleTerms.h"
 #include "BattleLogView.h"
 #include "UIRenderer.h"

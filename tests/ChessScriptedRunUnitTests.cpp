@@ -1,4 +1,5 @@
 #include "ChessGameSession.h"
+#include "ChessGameContentData.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessReplayHash.h"
 #include "ChessReplayVerifier.h"

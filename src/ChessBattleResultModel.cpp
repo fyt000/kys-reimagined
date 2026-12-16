@@ -1,4 +1,7 @@
 #include "ChessBattleResultModel.h"
+#include "ChessGameContent.h"
+#include "ChessNeigong.h"
+#include "ChessMagicDefinition.h"
 
 #include <algorithm>
 #include <cassert>

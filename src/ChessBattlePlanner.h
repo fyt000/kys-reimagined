@@ -1,12 +1,13 @@
 #ifndef KYS_SRC_CHESS_BATTLE_PLANNER_H
 #define KYS_SRC_CHESS_BATTLE_PLANNER_H
 
-#include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
 #include "PreparedChessBattle.h"
 
 namespace KysChess
 {
+
+class ChessGameContent;
 
 class ChessBattlePlanner
 {

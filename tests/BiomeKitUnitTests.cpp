@@ -1,4 +1,5 @@
 #include "BattleSceneRenderMath.h"
+#include "ChessGameContentData.h"
 #include "BattlefieldData.h"
 #include "battle/BattleMath.h"
 #include "BiomeKit.h"

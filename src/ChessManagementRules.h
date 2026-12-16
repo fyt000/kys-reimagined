@@ -1,12 +1,13 @@
 #ifndef KYS_SRC_CHESS_MANAGEMENT_RULES_H
 #define KYS_SRC_CHESS_MANAGEMENT_RULES_H
 
-#include "ChessGameContent.h"
 #include "ChessRunRandom.h"
 #include "ChessSessionTypes.h"
 
 namespace KysChess
 {
+
+class ChessGameContent;
 
 class ChessManagementRules
 {

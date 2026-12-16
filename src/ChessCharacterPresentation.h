@@ -2,6 +2,9 @@
 #define KYS_SRC_CHESS_CHARACTER_PRESENTATION_H
 
 #include "ChessBattleTerms.h"
+#include "ChessCombo.h"
+#include "ChessItemDefinition.h"
+#include "ChessRoleDefinition.h"
 #include "ChessGameSession.h"
 #include "ChessMenuFormatting.h"
 #include "ChessPreparedBattleAnalysis.h"

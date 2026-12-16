@@ -2,6 +2,8 @@
 #define KYS_SRC_CHESS_PREPARATION_MODEL_H
 
 #include "ChessBattleTerms.h"
+#include "ChessGameContent.h"
+#include "ChessRoleDefinition.h"
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
 #include "ChessRewardRules.h"

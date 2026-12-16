@@ -1,4 +1,5 @@
 #include "ChessCombo.h"
+#include "ChessGameContentData.h"
 #include "ChessGameContent.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessSessionTypes.h"

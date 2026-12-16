@@ -1,4 +1,5 @@
 #include "ChessDiagnostics.h"
+#include "ChessGameContentData.h"
 #include "battle/BattleRuntimeSession.h"
 #include "ChessContentLoader.h"
 #include "ChineseConverter.h"

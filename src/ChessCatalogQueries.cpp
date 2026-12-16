@@ -1,4 +1,12 @@
 #include "ChessCatalogQueries.h"
+#include "ChessNeigong.h"
+#include "ChessCombo.h"
+#include "ChessEquipment.h"
+#include "ChessBattleMapDefinition.h"
+#include "ChessItemDefinition.h"
+#include "ChessMagicDefinition.h"
+#include "ChessRoleDefinition.h"
+#include "ChessGameContent.h"
 
 #include "BattleStarStats.h"
 #include "BattlefieldData.h"

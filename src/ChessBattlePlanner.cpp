@@ -1,4 +1,7 @@
 #include "ChessBattlePlanner.h"
+#include "ChessEquipment.h"
+#include "ChessRoleDefinition.h"
+#include "ChessGameContent.h"
 #include "ChessBeveHash.h"
 
 #include "BattleSetupFactory.h"

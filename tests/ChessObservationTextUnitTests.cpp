@@ -1,4 +1,5 @@
 #include "ChessAsciiBoard.h"
+#include "ChessGameContentData.h"
 #include "ChessBattleText.h"
 #include "ChessObservationText.h"
 #include "ChessGameSessionTestHelpers.h"

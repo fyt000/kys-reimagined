@@ -1,12 +1,14 @@
 #ifndef KYS_SRC_CHESS_REWARD_RULES_H
 #define KYS_SRC_CHESS_REWARD_RULES_H
 
-#include "ChessGameContent.h"
 #include "ChessRunRandom.h"
 #include "ChessSessionTypes.h"
 
 namespace KysChess
 {
+
+class ChessGameContent;
+struct ComboDef;
 
 const char* chessRewardTierLabel(int tier);
 

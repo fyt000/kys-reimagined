@@ -1,4 +1,5 @@
 #include "BattleSetupFactory.h"
+#include "ChessGameContentData.h"
 #include "ChessAutomaticAdvanceResult.h"
 #include "HeadlessBattleRunner.h"
 #include "ChessProgressionRules.h"

@@ -1,4 +1,7 @@
 #include "ChessGameQueries.h"
+#include "ChessCombo.h"
+#include "ChessRoleDefinition.h"
+#include "ChessGameContent.h"
 
 #include "ChessManagementRules.h"
 

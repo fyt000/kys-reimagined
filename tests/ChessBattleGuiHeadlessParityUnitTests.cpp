@@ -1,4 +1,5 @@
 #include "BattleReportCollector.h"
+#include "ChessGameContentData.h"
 #include "BattleSetupFactory.h"
 #include "BattleSummaryBuilder.h"
 #include "BattlefieldData.h"

@@ -1,4 +1,5 @@
 #include "ChessReplayJson.h"
+#include "ChessGameContentData.h"
 #include "ChessGameContent.h"
 #include "ChessReplayVerifier.h"
 

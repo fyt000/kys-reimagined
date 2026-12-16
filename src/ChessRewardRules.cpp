@@ -1,4 +1,10 @@
 #include "ChessRewardRules.h"
+#include "ChessNeigong.h"
+#include "ChessCombo.h"
+#include "ChessEquipment.h"
+#include "ChessItemDefinition.h"
+#include "ChessRoleDefinition.h"
+#include "ChessGameContent.h"
 
 #include "ChessManagementRules.h"
 

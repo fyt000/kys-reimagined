@@ -1,4 +1,6 @@
 #include "ChessGameContent.h"
+#include "ChessGameContentData.h"
+#include "battle/BattleAttackDelivery.h"
 #include "ChessBeveHash.h"
 
 #include "BiomeKit.h"
@@ -816,6 +818,87 @@ bool statusBehaviorsEquivalent(
 {
     if (!lhs || !rhs) return lhs == rhs;
     return statusBehaviorContentHash(*lhs) == statusBehaviorContentHash(*rhs);
+}
+
+struct ChessGameContent::BackboneConversion
+{
+    ChessRoleCombatBase stats;
+    std::array<std::optional<ChessRoleCastSlots>, ROLE_MAGIC_COUNT / SLOTS_PER_STAR> castSlots;
+};
+
+Difficulty ChessGameContent::difficulty() const
+{
+    return data_->difficulty;
+}
+
+const BalanceConfig& ChessGameContent::balance() const
+{
+    return data_->balance;
+}
+
+const Battle::BattleAttackTagConfig& ChessGameContent::attackTags() const
+{
+    return data_->attackTags;
+}
+
+const std::map<int, ChessRoleDefinition>& ChessGameContent::roles() const
+{
+    return data_->roles;
+}
+
+const std::map<int, ChessMagicDefinition>& ChessGameContent::magics() const
+{
+    return data_->magics;
+}
+
+const std::map<int, ChessItemDefinition>& ChessGameContent::items() const
+{
+    return data_->items;
+}
+
+const std::vector<int>& ChessGameContent::poolRoleIds() const
+{
+    return data_->poolRoleIds;
+}
+
+const std::vector<ComboDef>& ChessGameContent::combos() const
+{
+    return data_->combos;
+}
+
+const std::vector<EquipmentDef>& ChessGameContent::equipment() const
+{
+    return data_->equipment;
+}
+
+const std::vector<EquipmentSynergyDef>& ChessGameContent::equipmentSynergies() const
+{
+    return data_->equipmentSynergies;
+}
+
+const NeigongConfig& ChessGameContent::neigongConfig() const
+{
+    return data_->neigongConfig;
+}
+
+const std::vector<NeigongDef>& ChessGameContent::neigong() const
+{
+    return data_->neigong;
+}
+
+const std::vector<ChessMagicEffectDefinition>& ChessGameContent::magicEffects() const
+{
+    return data_->magicEffects;
+}
+
+const std::map<int, ChessBattleMapDefinition>& ChessGameContent::battleMaps() const
+{
+    return data_->battleMaps;
+}
+
+const std::map<int, ChessBattlefieldDefinition>& ChessGameContent::battlefields() const
+{
+    return data_->battlefields;
 }
 
 ChessGameContent::ChessGameContent(ChessGameContentData data, std::string gameVersion)

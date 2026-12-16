@@ -1,4 +1,5 @@
 #include "ChessBattleMapCatalog.h"
+#include "ChessGameContentData.h"
 #include "BattlefieldData.h"
 #include "BiomeKit.h"
 #include "BinaryCatalog.h"

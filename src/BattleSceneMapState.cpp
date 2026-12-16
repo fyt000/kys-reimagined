@@ -1,4 +1,5 @@
 #include "BattleSceneMapState.h"
+#include "ChessBattleMapDefinition.h"
 
 #include "BiomeKit.h"
 #include "Engine.h"

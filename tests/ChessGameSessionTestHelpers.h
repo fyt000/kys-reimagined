@@ -2,6 +2,7 @@
 #define KYS_TESTS_CHESS_GAME_SESSION_TEST_HELPERS_H
 
 #include "ChessContentLoader.h"
+#include "ChessGameContentData.h"
 #include "ChessDiagnostics.h"
 #include "ChessGameplayEffect.h"
 #include "ChessGameSession.h"

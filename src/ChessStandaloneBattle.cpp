@@ -1,4 +1,6 @@
 #include "ChessStandaloneBattle.h"
+#include "ChessItemDefinition.h"
+#include "ChessRoleDefinition.h"
 #include "ChessBeveHash.h"
 
 #include "BattleSetupFactory.h"

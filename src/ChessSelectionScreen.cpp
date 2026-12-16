@@ -1,4 +1,5 @@
 #include "ChessSelectionScreen.h"
+#include "ChessNeigong.h"
 #include "Button.h"
 #include "ChessCharacterUi.h"
 #include "ChessRewardRules.h"

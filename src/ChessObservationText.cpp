@@ -1,4 +1,8 @@
 #include "ChessObservationText.h"
+#include "ChessNeigong.h"
+#include "ChessCombo.h"
+#include "ChessItemDefinition.h"
+#include "ChessRoleDefinition.h"
 
 #include "ChessActionText.h"
 #include "ChessCliCommands.h"

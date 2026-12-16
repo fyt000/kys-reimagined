@@ -2,6 +2,7 @@
 #define KYS_SRC_CHESS_REWARD_LINEUP_MODEL_H
 
 #include "ChessCatalogQueries.h"
+#include "ChessRoleDefinition.h"
 #include "ChessCombo.h"
 #include "ChessGameContent.h"
 #include "ChessManagementRules.h"

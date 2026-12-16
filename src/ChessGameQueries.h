@@ -2,7 +2,6 @@
 #define KYS_SRC_CHESS_GAME_QUERIES_H
 
 #include "ChessCatalogQueries.h"
-#include "ChessGameContent.h"
 
 #include <array>
 #include <optional>
@@ -11,6 +10,8 @@
 
 namespace KysChess
 {
+
+class ChessGameContent;
 
 struct ChessRoleCopiesAnalysis
 {

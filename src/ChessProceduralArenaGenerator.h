@@ -2,6 +2,7 @@
 #define KYS_SRC_CHESS_PROCEDURAL_ARENA_GENERATOR_H
 
 #include "ChessGameContent.h"
+#include "ChessBattleMapDefinition.h"
 #include "Point.h"
 
 #include <cstdint>

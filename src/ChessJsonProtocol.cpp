@@ -1,4 +1,5 @@
 #include "ChessJsonProtocol.h"
+#include "ChessRoleDefinition.h"
 
 #include "ChessJsonCodec.h"
 #include "ChessAsciiBoard.h"

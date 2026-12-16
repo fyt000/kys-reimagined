@@ -1,4 +1,5 @@
 #include "ChessPvp.h"
+#include "ChessBattleMapDefinition.h"
 #include "ChessBattlePlanner.h"
 
 #include "BattlefieldData.h"

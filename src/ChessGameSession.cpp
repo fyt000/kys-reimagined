@@ -1,4 +1,6 @@
 #include "ChessGameSession.h"
+#include "ChessEquipment.h"
+#include "ChessCombo.h"
 #include "battle/BattlePresentation.h"
 #include "ChessAutomaticAdvanceResult.h"
 #include "BattleReportCollector.h"

@@ -1,4 +1,7 @@
 #include "ChessSessionCheckpoint.h"
+#include "ChessGameContent.h"
+#include "ChessCombo.h"
+#include "ChessRoleDefinition.h"
 
 #include "ChessGameSession.h"
 #include "ChessManagementRules.h"

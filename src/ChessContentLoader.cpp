@@ -1,4 +1,5 @@
 #include "ChessContentLoader.h"
+#include "ChessGameContentData.h"
 
 #include "BinaryCatalog.h"
 #include "ChessBattleEffectParser.h"

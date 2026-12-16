@@ -1,4 +1,8 @@
 #include "ChessPreparationScreen.h"
+#include "ChessEquipment.h"
+#include "ChessItemDefinition.h"
+#include "ChessRoleDefinition.h"
+#include "ChessNeigong.h"
 #include "ChessManagementRules.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessGuiSessionAdapter.h"

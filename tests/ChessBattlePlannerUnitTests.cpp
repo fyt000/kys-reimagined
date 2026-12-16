@@ -1,4 +1,5 @@
 #include "BattleSetupFactory.h"
+#include "ChessGameContentData.h"
 #include "BattleSceneUnitStore.h"
 #include "ChessBattlePlanner.h"
 #include "ChessCombo.h"

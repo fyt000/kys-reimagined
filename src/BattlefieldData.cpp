@@ -1,4 +1,5 @@
 #include "BattlefieldData.h"
+#include "ChessBattleMapDefinition.h"
 
 #include "BiomeKit.h"
 #include "battle/BattleMath.h"

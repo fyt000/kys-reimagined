@@ -1,4 +1,5 @@
 #include "BattleSceneInspector.h"
+#include "ChessItemDefinition.h"
 
 #include "BattlePieceInspector.h"
 #include "BattleReport.h"

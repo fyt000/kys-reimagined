@@ -1,4 +1,5 @@
 #include "BattleAtmosphere.h"
+#include "ChessBattleMapDefinition.h"
 #include "BattleAtmosphereRenderer.h"
 #include "BattleSceneRenderMath.h"
 #include "BattlefieldData.h"

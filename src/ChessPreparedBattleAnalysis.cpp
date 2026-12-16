@@ -1,4 +1,7 @@
 #include "ChessPreparedBattleAnalysis.h"
+#include "ChessCombo.h"
+#include "ChessMagicDefinition.h"
+#include "ChessRoleDefinition.h"
 #include "battle/BattleRuntimeSession.h"
 
 #include "BattleSetupFactory.h"

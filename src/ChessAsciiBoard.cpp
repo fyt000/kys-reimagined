@@ -1,4 +1,6 @@
 #include "ChessAsciiBoard.h"
+#include "ChessBattleMapDefinition.h"
+#include "ChessRoleDefinition.h"
 #include "battle/BattleRuntimeSession.h"
 
 #include "BattleSetupFactory.h"

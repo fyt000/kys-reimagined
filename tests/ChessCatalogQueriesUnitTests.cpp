@@ -1,4 +1,5 @@
 #include "ChessCatalogQueries.h"
+#include "ChessGameContentData.h"
 #include "ChessCharacterPresentation.h"
 #include "ChessTalentUi.h"
 #include "ChessGameSessionTestHelpers.h"

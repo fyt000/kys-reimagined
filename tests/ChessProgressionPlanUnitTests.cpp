@@ -1,4 +1,5 @@
 #include "BiomeKit.h"
+#include "ChessGameContentData.h"
 #include "ChessProgressionPlan.h"
 #include "ChessSubSceneCatalog.h"
 

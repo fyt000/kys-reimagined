@@ -1,4 +1,6 @@
 #include "ChessNeigong.h"
+#include "ChessItemDefinition.h"
+#include "ChessMagicDefinition.h"
 
 #include "ChessGameplayEffect.h"
 #include "ChessGameContent.h"

@@ -1,4 +1,5 @@
 #include "BiomeKit.h"
+#include "ChessBattleMapDefinition.h"
 #include "ChessBattleMapCatalog.h"
 
 #include <algorithm>

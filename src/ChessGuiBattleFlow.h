@@ -2,6 +2,7 @@
 #define KYS_SRC_CHESS_GUI_BATTLE_FLOW_H
 
 #include "BattleSceneRenderMath.h"
+#include "ChessRoleDefinition.h"
 #include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
 #include "Point.h"

@@ -2,6 +2,8 @@
 #define KYS_SRC_CHESS_MENU_FORMATTING_H
 
 #include "ChessCatalogQueries.h"
+#include "ChessCombo.h"
+#include "ChessRoleDefinition.h"
 #include "ChessGameContent.h"
 #include "ChessManagementRules.h"
 #include "ChessRewardRules.h"

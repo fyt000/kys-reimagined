@@ -1,16 +1,8 @@
 #ifndef KYS_SRC_CHESS_GAME_CONTENT_H
 #define KYS_SRC_CHESS_GAME_CONTENT_H
 
-#include "ChessBalance.h"
-#include "ChessBattleEffectTypes.h"
-#include "ChessCombo.h"
-#include "ChessEquipment.h"
-#include "ChessNeigong.h"
 #include "ChessReplayHash.h"
-#include "Types.h"
-#include "battle/BattleAttackDelivery.h"
 
-#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -22,95 +14,29 @@
 namespace KysChess
 {
 
+enum class Difficulty : std::uint8_t;
+struct BalanceConfig;
+struct ChessGameContentData;
+struct ChessRoleDefinition;
+struct ChessMagicDefinition;
+struct ChessItemDefinition;
+struct ChessBattleMapDefinition;
+struct ChessBattlefieldDefinition;
+struct ComboDef;
+struct EquipmentDef;
+struct EquipmentSynergyDef;
+struct NeigongConfig;
+struct NeigongDef;
+struct ChessMagicEffectDefinition;
+struct StatusBehaviorDefinition;
+
+namespace Battle
+{
+struct BattleAttackTagConfig;
+}
+
 ChessSha256 statusBehaviorContentFingerprint(
     const StatusBehaviorDefinition& behavior);
-
-struct ChessRoleDefinition : RoleSave
-{
-};
-
-struct ChessMagicDefinition
-{
-    int ID = 0;
-    std::string Name;
-    int MagicType = 0;    // 1-Fist, 2-Sword, 3-Blade, 4-Special
-    int HurtType = 0;     // 0-Normal, 1-Drain MP
-    int SelectDistance = 0;
-    Battle::BattleAttackForm AttackForm = Battle::BattleAttackForm::Melee;
-    int BattleProjectileSpeedPct = 100;
-    int BattleVisualEffectID = -1;
-    int AttackSoundID = -1;
-    int HitSoundID = -1;
-};
-
-struct ChessItemDefinition
-{
-    int id = -1;
-    int magicId = -1;
-    int equipType = -1;
-    int itemType = -1;
-    std::string name;
-
-    auto operator<=>(const ChessItemDefinition&) const = default;
-};
-
-enum class ChessBattlefieldBiomeArchetype : std::uint8_t
-{
-    Auto,
-    PalaceCourtyard,
-    MountainCave,
-};
-
-struct ChessBattlefieldDefinition
-{
-    int id = -1;
-    std::vector<std::int16_t> layers;
-    ChessBattlefieldBiomeArchetype biomeArchetype = ChessBattlefieldBiomeArchetype::Auto;
-
-    auto operator<=>(const ChessBattlefieldDefinition&) const = default;
-};
-
-struct ChessBattleMapPosition
-{
-    int x{};
-    int y{};
-
-    auto operator<=>(const ChessBattleMapPosition&) const = default;
-};
-
-struct ChessBattleMapDefinition
-{
-    int id = -1;
-    int battlefieldId = -1;
-    int musicId = -1;
-    std::string name;
-    bool inRotation{};
-    std::vector<ChessBattleMapPosition> teammatePositions;
-    std::vector<ChessBattleMapPosition> enemyPositions;
-    std::vector<ChessBattleMapPosition> allyClonePositions;
-    std::vector<ChessBattleMapPosition> enemyClonePositions;
-
-    auto operator<=>(const ChessBattleMapDefinition&) const = default;
-};
-
-struct ChessGameContentData
-{
-    Difficulty difficulty = Difficulty::Easy;
-    BalanceConfig balance;
-    Battle::BattleAttackTagConfig attackTags;
-    std::map<int, ChessRoleDefinition> roles;
-    std::map<int, ChessMagicDefinition> magics;
-    std::map<int, ChessItemDefinition> items;
-    std::vector<int> poolRoleIds;
-    std::vector<ComboDef> combos;
-    std::vector<EquipmentDef> equipment;
-    std::vector<EquipmentSynergyDef> equipmentSynergies;
-    NeigongConfig neigongConfig;
-    std::vector<NeigongDef> neigong;
-    std::vector<ChessMagicEffectDefinition> magicEffects;
-    std::map<int, ChessBattleMapDefinition> battleMaps;
-    std::map<int, ChessBattlefieldDefinition> battlefields;
-};
 
 struct ChessRoleCombatBase
 {
@@ -132,35 +58,35 @@ class ChessGameContent
 public:
     explicit ChessGameContent(ChessGameContentData data, std::string gameVersion = "dev");
 
-    Difficulty difficulty() const { return data_->difficulty; }
+    Difficulty difficulty() const;
 
-    const BalanceConfig& balance() const { return data_->balance; }
-    const Battle::BattleAttackTagConfig& attackTags() const { return data_->attackTags; }
+    const BalanceConfig& balance() const;
+    const Battle::BattleAttackTagConfig& attackTags() const;
 
-    const std::map<int, ChessRoleDefinition>& roles() const { return data_->roles; }
+    const std::map<int, ChessRoleDefinition>& roles() const;
 
-    const std::map<int, ChessMagicDefinition>& magics() const { return data_->magics; }
+    const std::map<int, ChessMagicDefinition>& magics() const;
 
-    const std::map<int, ChessItemDefinition>& items() const { return data_->items; }
+    const std::map<int, ChessItemDefinition>& items() const;
 
-    const std::vector<int>& poolRoleIds() const { return data_->poolRoleIds; }
+    const std::vector<int>& poolRoleIds() const;
 
-    const std::vector<ComboDef>& combos() const { return data_->combos; }
+    const std::vector<ComboDef>& combos() const;
 
-    const std::vector<EquipmentDef>& equipment() const { return data_->equipment; }
+    const std::vector<EquipmentDef>& equipment() const;
 
-    const std::vector<EquipmentSynergyDef>& equipmentSynergies() const { return data_->equipmentSynergies; }
+    const std::vector<EquipmentSynergyDef>& equipmentSynergies() const;
 
-    const NeigongConfig& neigongConfig() const { return data_->neigongConfig; }
+    const NeigongConfig& neigongConfig() const;
 
-    const std::vector<NeigongDef>& neigong() const { return data_->neigong; }
+    const std::vector<NeigongDef>& neigong() const;
 
-    const std::vector<ChessMagicEffectDefinition>& magicEffects() const { return data_->magicEffects; }
+    const std::vector<ChessMagicEffectDefinition>& magicEffects() const;
 
-    const std::map<int, ChessBattleMapDefinition>& battleMaps() const { return data_->battleMaps; }
+    const std::map<int, ChessBattleMapDefinition>& battleMaps() const;
     const std::vector<int>& battleMapRotation() const { return battleMapRotation_; }
 
-    const std::map<int, ChessBattlefieldDefinition>& battlefields() const { return data_->battlefields; }
+    const std::map<int, ChessBattlefieldDefinition>& battlefields() const;
 
     const std::string& gameVersion() const { return gameVersion_; }
 
@@ -178,11 +104,7 @@ public:
     const ChessItemDefinition* item(int itemId) const;
 
 private:
-    struct BackboneConversion
-    {
-        ChessRoleCombatBase stats;
-        std::array<std::optional<ChessRoleCastSlots>, ROLE_MAGIC_COUNT / SLOTS_PER_STAR> castSlots;
-    };
+    struct BackboneConversion;
     using BackboneConversions = std::map<int, BackboneConversion>;
     BackboneConversions buildBackboneConversions() const;
 

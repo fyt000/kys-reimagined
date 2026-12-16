@@ -1,4 +1,5 @@
 #include "ChessPreparationModel.h"
+#include "ChessGameContentData.h"
 #include "ChessManagementRules.h"
 #include "ChessRewardLineupModel.h"
 #include "ChessGameSessionTestHelpers.h"

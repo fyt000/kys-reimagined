@@ -1,4 +1,6 @@
 #include "ChessCombo.h"
+#include "ChessEquipment.h"
+#include "ChessRoleDefinition.h"
 
 #include "ChessGameplayEffect.h"
 #include "ChessGameContent.h"

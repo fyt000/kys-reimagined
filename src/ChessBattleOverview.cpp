@@ -1,4 +1,7 @@
 #include "ChessBattleOverview.h"
+#include "ChessBattleMapDefinition.h"
+#include "ChessNeigong.h"
+#include "ChessRoleDefinition.h"
 #include "ChessProgressionPlan.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"

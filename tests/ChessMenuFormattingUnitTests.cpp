@@ -1,4 +1,5 @@
 #include "ChessMenuFormatting.h"
+#include "ChessGameContentData.h"
 #include "ChessGameGuide.h"
 #include "ChessGameSession.h"
 #include "ChessSelectionLayout.h"

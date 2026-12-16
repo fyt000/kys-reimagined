@@ -1,4 +1,6 @@
 #include "ChessUiCommon.h"
+#include "ChessCombo.h"
+#include "ChessRoleDefinition.h"
 #include "ChessSelectionScreen.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"

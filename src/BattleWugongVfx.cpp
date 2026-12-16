@@ -1,4 +1,5 @@
 #include "BattleWugongVfx.h"
+#include "ChessMagicDefinition.h"
 #include "battle/BattlePresentation.h"
 #include "ChessEftIds.h"
 #include "ChessGameContent.h"

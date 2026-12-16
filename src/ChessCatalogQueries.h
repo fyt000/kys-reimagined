@@ -2,7 +2,6 @@
 #define KYS_SRC_CHESS_CATALOG_QUERIES_H
 
 #include "ChessEffectDescription.h"
-#include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
 #include "battle/BattleAttackForm.h"
 
@@ -16,6 +15,11 @@
 
 namespace KysChess
 {
+
+class ChessGameContent;
+struct ComboDef;
+struct ChessMagicDefinition;
+struct ChessRoleDefinition;
 
 namespace Battle
 {

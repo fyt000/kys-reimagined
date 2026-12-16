@@ -2,6 +2,9 @@
 #define KYS_SRC_CHESS_UI_COMMON_H
 
 #include "UiFlow.h"
+#include "ChessEquipment.h"
+#include "ChessRoleDefinition.h"
+#include "ChessGameContent.h"
 
 #include "ChessCatalogQueries.h"
 #include "ChessEffectDescription.h"
