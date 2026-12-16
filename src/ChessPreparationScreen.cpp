@@ -1056,8 +1056,7 @@ void ChessPreparationScreen::pieceInspector()
     const int detailWidth = (width - 12) / 2;
     const std::optional<UiRect> navigationFrame = showTraining ? std::optional(UiRect{ x, inspector_.y + inspector_.h - 120, detailWidth, 44 }) : std::nullopt;
     auto content = composeChessCharacterInspector(character,
-        {inspector_.x, inspector_.y, inspector_.w, inspector_.h - 64}, characterInspector_, navigationFrame, true,
-        piece ? 0 : 116);
+        {inspector_.x, inspector_.y, inspector_.w, inspector_.h - 64}, characterInspector_, navigationFrame, true, 44);
     for (int i = 0; i < static_cast<int>(content.controls.size()); ++i)
     {
         auto control = std::move(content.controls[i]);
@@ -1096,6 +1095,17 @@ void ChessPreparationScreen::pieceInspector()
     }
     UIRenderer::getInstance()->draw(content.drawing);
     addGlossary(content.glossaryMarks, std::format("character:{}:{}:{}", roleId, characterInspector_.section, characterInspector_.entry));
+    const bool favorite = Save::getInstance()->chessFavorites().contains(roleId);
+    const int favoriteRight = inspector_.x + inspector_.w - (character.growthSummary ? 68 : 0);
+    button(std::format("favorite:{}", roleId), { favoriteRight - 48, inspector_.y + 8, 40, 40 },
+        {}, [this, roleId]
+        {
+            Save::getInstance()->toggleChessFavorite(roleId);
+            rebuild();
+        },
+        { .tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子", .selected = favorite,
+            .treatment = Treatment::Action, .color = favorite ? gold : ink,
+            .icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .iconSize = 20 });
     const int bottom = inspector_.y + inspector_.h - 64;
     if (piece)
     {
@@ -1139,21 +1149,11 @@ void ChessPreparationScreen::pieceInspector()
     else
     {
         const auto analysis = queryChessShopSlot(session_.state(), session_.content(), selection_.shopSlot);
-        const bool favorite = Save::getInstance()->chessFavorites().contains(roleId);
         button("inspector-buy", { x + 116, bottom, width - 116, 52 }, std::format("購買 {} 金", analysis.goldCost), [this, slot = selection_.shopSlot](UiFlow ui)
             {
                 buy(ui, slot);
             },
             { .tooltip = "購買此棋子", .enabled = analysis.purchaseError == ChessRuleErrorCode::None, .treatment = Treatment::Action });
-        button(std::format("favorite:{}", roleId), { x + width - 108, y, 108, 36 },
-            favorite ? "已收藏" : "收藏", [this, roleId]
-            {
-                Save::getInstance()->toggleChessFavorite(roleId);
-                rebuild();
-            },
-            { .tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子", .selected = favorite,
-                .treatment = Treatment::Action, .color = favorite ? gold : ink,
-                .icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .iconSize = 20 });
         auto action = simpleAction(ChessActionType::AddBan);
         action.roleId = roleId;
         const auto error = ChessManagementRules::validate(session_.state(), session_.content(), action);

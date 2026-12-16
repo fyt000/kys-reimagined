@@ -318,6 +318,7 @@ private:
     UiTask<void> confirmSelection(UiFlow ui);
     UiTask<void> dismissSelection(UiFlow ui);
     UiTask<void> showCombo(UiFlow ui, int index, int comboId);
+    UiTask<void> reloadHeaderTab();
     ChessSelectionFocus selectionFocus() const;
     void restoreSelectionFocus(const ChessSelectionFocus& focus);
     Control& detailControl(ControlKey key, UiRect frame, UiAction activate);

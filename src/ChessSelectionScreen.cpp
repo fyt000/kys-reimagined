@@ -369,15 +369,7 @@ void ChessSelectionScreen::favoriteControl(UiRect frame, int roleId)
             Save::getInstance()->toggleChessFavorite(roleId);
             if (!headerSynergies_.empty())
             {
-                for (const auto& t : headerTabs_)
-                {
-                    if (t.selected)
-                    {
-                        selectedHeaderTab_ = t.value;
-                        break;
-                    }
-                }
-                co_await complete(-1);
+                co_await reloadHeaderTab();
             }
         },
         {.icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = favorite});
@@ -943,16 +935,12 @@ void ChessSelectionScreen::compose()
             auto& ctrl = button({ControlKey::Synergy, "header-synergy", {i}}, chip, {},
                 [this, action = badge.onClick](UiFlow ui) -> UiTask<void>
                 {
+                    const auto before = Save::getInstance()->chessFavorites();
                     if (action) co_await action(std::move(ui));
-                    for (const auto& t : headerTabs_)
+                    if (Save::getInstance()->chessFavorites() != before)
                     {
-                        if (t.selected)
-                        {
-                            selectedHeaderTab_ = t.value;
-                            break;
-                        }
+                        co_await reloadHeaderTab();
                     }
-                    co_await complete(-1);
                 });
             ctrl.tooltip = std::move(tip);
             asset("chess-synergies", badge.iconId, { chip.x, chip.y + 2, 36, 36 }, false, badge.active ? gold : muted);
@@ -1768,6 +1756,19 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
     co_return;
 }
 
+UiTask<void> ChessSelectionScreen::reloadHeaderTab()
+{
+    for (const auto& t : headerTabs_)
+    {
+        if (t.selected)
+        {
+            selectedHeaderTab_ = t.value;
+            break;
+        }
+    }
+    co_await complete(-1);
+}
+
 UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
 {
     const auto& comboProvider = (!visible_.empty() && index >= 0 && index < static_cast<int>(items_.size()) && items_[index].comboSource)
@@ -1776,6 +1777,7 @@ UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
     assert(comboProvider);
     const auto source = comboProvider();
     assert(source.content);
+    const auto before = Save::getInstance()->chessFavorites();
     if (source.state)
     {
         co_await showChessComboOverview(ui, *source.content, *source.state, comboId);
@@ -1783,6 +1785,10 @@ UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
     else
     {
         co_await showChessComboOverview(ui, source, comboId);
+    }
+    if (!headerSynergies_.empty() && Save::getInstance()->chessFavorites() != before)
+    {
+        co_await reloadHeaderTab();
     }
 }
 
