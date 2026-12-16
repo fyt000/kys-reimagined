@@ -8,7 +8,10 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
     let parallel = false;
     const workers = [];
     const starting = new Set();
+    const bytesPerSlot = 512 * 1024;
     const jobs = new Map();
+    const encoded = new Map();
+    let reservedBytes = 0;
     const ready = new Set();
     let nextId = 1;
     let scriptUrl;
@@ -20,10 +23,29 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
         scriptUrl = null;
     }
 
+    function workerLimit() {
+        return parallel ? limit : Math.min(limit, 1);
+    }
+
+    // Keep enough work to cover a browser frame even on a single worker.
+    // After the title screen allow 30 / 36 / 48 active jobs on 1 / 2 / 4 workers.
+    function activeWindow() {
+        if (!limit) return 0;
+        return parallel ? 24 + 6 * limit : 12;
+    }
+
+    // C++ bounds all live requests across scenes. Keep one additional
+    // window of encoded input after the title screen. Worker replies can
+    // refill the active window without waiting for another SDL iteration.
+    function capacity() {
+        return activeWindow() * (parallel ? 2 : 1);
+    }
+
     function complete(id, result) {
         const job = jobs.get(id);
         if (!job) return; // Cancelled while the worker was decoding.
         job.result = result;
+        reservedBytes += result?.byteLength ?? 0;
         ready.add(id);
     }
 
@@ -35,7 +57,10 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
         limit = workers.length;
         releaseScript();
         // Only requests stranded on this worker need the retained C++ source.
-        for (const id of worker.pending) complete(id, undefined);
+        for (const [id, estimate] of worker.pending) {
+            reservedBytes -= estimate;
+            complete(id, undefined);
+        }
         console.warn('Sprite worker failed', error);
     }
 
@@ -51,61 +76,84 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
             worker = new Worker(script);
         }
         if (scriptUrl) starting.add(worker);
-        worker.pending = new Set();
+        worker.pending = new Map();
         worker.onmessage = ({data}) => {
-            if (data?.fatal) return retire(worker, data.fatal);
+            if (data?.fatal) return failed(data.fatal);
             // Workers can finish initialization in any order.
             if (starting.delete(worker) && workers.length === limit) releaseScript();
-            if (worker.pending.delete(data.id)) complete(data.id, data.result);
+            if (!worker.pending.has(data.id)) return;
+            reservedBytes -= worker.pending.get(data.id);
+            worker.pending.delete(data.id);
+            complete(data.id, data.result);
+            pump();
         };
-        worker.onerror = worker.onmessageerror = event => retire(worker, event?.message || event);
+        function failed(error) {
+            retire(worker, error);
+            pump();
+        }
+        worker.onerror = worker.onmessageerror = event => failed(event?.message || event);
         workers.push(worker);
         return worker;
     }
 
-    function dispatch(id, payload) {
-        if (!jobs.has(id)) return;
-        let target;
-        for (const worker of workers) {
-            if (!target || worker.pending.size < target.pending.size) target = worker;
-        }
-        // Title art stays on one worker. Grow only with a backlog on every worker.
-        if (workers.length < limit && (!target || (parallel && target.pending.size >= 4))) {
-            try {
-                target = spawn();
-            } catch (error) {
-                limit = workers.length;
-                releaseScript();
-                console.warn('Sprite worker unavailable', error);
+    function pump() {
+        if (loading) return;
+        for (const [id, request] of encoded) {
+            let target;
+            for (const worker of workers) {
+                if (!target || worker.pending.size < target.pending.size) target = worker;
             }
-        }
-        if (!target) return complete(id, undefined);
-        target.pending.add(id);
-        try {
-            target.postMessage({id, payload}, [payload]);
-        } catch (error) {
-            retire(target, error);
+            if (workers.length < workerLimit() && (!target || target.pending.size >= 4)) {
+                try {
+                    target = spawn();
+                } catch (error) {
+                    limit = workers.length;
+                    releaseScript();
+                    console.warn('Sprite worker unavailable', error);
+                }
+            }
+            // Reserve until the UI consumes the pixels. Unknown formats
+            // and oversized sprites run alone to guarantee progress.
+            const window = activeWindow();
+            const budget = window * bytesPerSlot;
+            const estimate = request.estimate || budget;
+            if (target && target.pending.size >= window / workerLimit()) return;
+            if (target && reservedBytes && reservedBytes + estimate > budget) return;
+            encoded.delete(id);
+            if (!target) {
+                complete(id, undefined);
+                continue;
+            }
+            reservedBytes += estimate;
+            target.pending.set(id, estimate);
+            const {payload} = request;
+            try {
+                target.postMessage({id, payload}, [payload]);
+            } catch (error) {
+                retire(target, error);
+            }
         }
     }
 
-    function submit(heap, ptr, size) {
+    function submit(heap, ptr, size, estimate) {
         if (!limit) return 0;
         const id = nextId;
         nextId = nextId >= 0x7fffffff ? 1 : nextId + 1;
         jobs.set(id, {});
-        const payload = heap.slice(ptr, ptr + size).buffer;
-        if (!createWorker && limit > 1 && !workers.length) {
+        encoded.set(id, {payload: heap.slice(ptr, ptr + size).buffer, estimate});
+        if (!createWorker && limit > 1 && !workers.length && !scriptUrl) {
             loading ??= fetch(script).then(async response => {
                 if (!response.ok) throw new Error('Sprite worker HTTP ' + response.status);
                 scriptUrl = URL.createObjectURL(new Blob([await response.arrayBuffer()], {type: 'text/javascript'}));
             }).catch(error => {
                 limit = 1;
                 console.warn('Could not share sprite script, using a single worker', error);
+            }).then(() => {
+                loading = null;
+                pump();
             });
-            loading.then(() => dispatch(id, payload));
-        } else {
-            dispatch(id, payload);
         }
+        pump();
         return id;
     }
 
@@ -129,13 +177,18 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
     }
 
     function cancel(id) {
+        // In-flight work still owns its reservation until its worker replies.
+        reservedBytes -= jobs.get(id)?.result?.byteLength ?? 0;
+        encoded.delete(id);
         ready.delete(id);
         jobs.delete(id);
+        pump();
     }
 
     function enableParallelism() {
         parallel = true;
+        pump();
     }
 
-    return {available: () => limit > 0, enableParallelism, submit, nextReady, resultSize, copy, cancel};
+    return {capacity, enableParallelism, submit, nextReady, resultSize, copy, cancel};
 }

@@ -78,7 +78,7 @@ function lazyAssets(paths, fetchAsset, progressForAsset) {
     const create = vm.runInNewContext(source + '\ncreateLazyAssetLoader;', {
         fetch: fetchAsset, Response, TransformStream, Uint8Array, setTimeout,
     });
-    return {assets: create(FS, fetchAsset, progressForAsset), nodes};
+    return {assets: create(FS, fetchAsset, progressForAsset), nodes, FS};
 }
 
 test('reports partial boot asset bytes while sharing and completing a lazy file read', async () => {
@@ -521,6 +521,48 @@ test('superseded in-flight download cannot overwrite a newer retry payload', asy
     await stalePromise;
     assert.equal(Buffer.from(node.contents).toString(), 'fresh-bytes');
     assert.equal(node._loaded, true);
+});
+
+test('a whole loose group and individual frames share one directory index', async () => {
+    const paths = ['/cloud/index.ka', '/cloud/0.webp', '/cloud/1_0.png', '/cloud/1_9.webp', '/cloud/note.txt'];
+    const requests = [];
+    const {assets, nodes, FS} = lazyAssets(paths, async url => {
+        requests.push(url);
+        return new Response('x');
+    });
+    const {readdir, lookupPath} = FS;
+    let scans = 0;
+    const lookups = [];
+    FS.readdir = dir => { ++scans; return readdir(dir); };
+    FS.lookupPath = path => { lookups.push(path); return lookupPath(path); };
+    for (const node of nodes.values()) node._lazySize = 1;
+    const id = assets.beginPrefetch();
+    assets.prefetchTexture(id, '/cloud/', -1);
+    assets.confirmPrefetch(id);
+    await waitForRequests(requests, 4);
+    await Promise.all([...nodes.values()].map(node => node._loadPromise));
+    const before = lookups.length;
+    for (let sprite = 0; sprite < 10; ++sprite) {
+        assert.equal(assets.prepareTextureFallback('//cloud', sprite), 1);
+    }
+    assert.equal(scans, 1);
+    assert.equal(lookups.length, before);
+    assert.deepEqual(requests, paths.slice(0, 4).map(path => 'kys' + path));
+    assets.invalidateFile('/cloud/1_9.webp');
+    assert.equal(assets.prepareTextureFallback('/cloud', 1), 0);
+    await nodes.get('/cloud/1_9.webp')._loadPromise;
+    assert.equal(requests.at(-1), 'kys/cloud/1_9.webp');
+    assert.equal(scans, 1);
+    assets.endPrefetch(id);
+});
+
+test('an atlas can exist without a loose texture directory', async () => {
+    const {assets, nodes, FS} = lazyAssets(['/sky.atlas', '/sky.atlas.json'], async () => new Response('x'));
+    FS.readdir = () => { throw new Error('ENOENT'); };
+    assert.equal(assets.prepareTextureFallback('/sky', 2, true), 1);
+    assert.equal(assets.prepareTextureFallback('/sky', 2, false), 0);
+    await Promise.all([...nodes.values()].map(node => node._loadPromise));
+    assert.equal(assets.prepareTextureFallback('/sky', 2, false), 1);
 });
 
 test('loose fallback normalizes duplicate separators and shares a single request', async () => {

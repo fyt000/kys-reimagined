@@ -77,7 +77,7 @@ TEST_CASE("cancellation releases all shared decode slots", "[chess][loading]")
     LoadQueue queue;
     for (int group = 0; group < 2; ++group)
         queue.addIndependent("frames", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
-            co_await loads.forEach(SpriteDecoder::Capacity, SpriteDecoder::Capacity, [&](std::size_t) -> UiTask<void> {
+            co_await loads.forEach(SpriteDecoder::capacity(), SpriteDecoder::capacity(), [&](std::size_t) -> UiTask<void> {
                 co_await decoder.acquire();
                 UiScopeExit release([&] { --active; decoder.release(); });
                 peak = std::max(peak, ++active);
@@ -89,12 +89,12 @@ TEST_CASE("cancellation releases all shared decode slots", "[chess][loading]")
         CHECK(winner == 1);
     };
     runUi(loop, cancel());
-    CHECK(peak == SpriteDecoder::Capacity);
+    CHECK(peak == SpriteDecoder::capacity());
     CHECK(active == 0);
 
     auto reuse = [&]() -> UiTask<void> {
-        for (std::size_t i = 0; i < SpriteDecoder::Capacity; ++i) co_await decoder.acquire();
-        for (std::size_t i = 0; i < SpriteDecoder::Capacity; ++i) decoder.release();
+        for (std::size_t i = 0; i < SpriteDecoder::capacity(); ++i) co_await decoder.acquire();
+        for (std::size_t i = 0; i < SpriteDecoder::capacity(); ++i) decoder.release();
     };
     auto verify = [&]() -> UiTask<void> {
         const auto winner = co_await boost::cobalt::left_race(reuse(), loop.nextDisplayFrame());
@@ -120,9 +120,9 @@ TEST_CASE("a freed slot goes to a waiting group before a new decode", "[chess][l
         decoder.release();
     };
     auto run = [&]() -> UiTask<void> {
-        for (std::size_t i = 0; i < SpriteDecoder::Capacity; ++i) co_await decoder.acquire();
+        for (std::size_t i = 0; i < SpriteDecoder::capacity(); ++i) co_await decoder.acquire();
         co_await boost::cobalt::join(waiting(), busy());
-        for (std::size_t i = 1; i < SpriteDecoder::Capacity; ++i) decoder.release();
+        for (std::size_t i = 1; i < SpriteDecoder::capacity(); ++i) decoder.release();
     };
     runUi(loop, run());
     CHECK(order == std::vector<int>{1, 2});

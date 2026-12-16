@@ -20,6 +20,9 @@ function createLoaderFixture({createWorker, withGlobalWorker = false, cores = 2,
     }
     const factory = vm.runInNewContext(loaderCode + '\ncreateSpriteLoader;', context);
     const loader = createWorker && !withGlobalWorker ? factory(createWorker) : factory();
+    // Fake jobs default to one pixel of RGBA output.
+    const submit = loader.submit;
+    loader.submit = (heap, ptr, size, estimate = 4) => submit(heap, ptr, size, estimate);
     return {loader, warnings};
 }
 
@@ -54,7 +57,7 @@ test('lazily launches one worker, transfers copied buffers, and returns decoded 
         }
     });
 
-    assert.equal(loader.available(), true);
+    assert.ok(loader.capacity() > 0);
     assert.equal(workers.length, 0);
 
     const heap = new Uint8Array(64);
@@ -111,17 +114,17 @@ test('cancel discards late results and clears unread completed results', () => {
 
 test('unavailable when Worker is unsupported or constructor throws', () => {
     const {loader: unsupported} = createLoaderFixture();
-    assert.equal(unsupported.available(), false);
+    assert.equal(unsupported.capacity(), 0);
     assert.equal(unsupported.submit(new Uint8Array(4), 0, 4), 0);
 
     const {loader: throwing, warnings} = createLoaderFixture({
         createWorker: () => { throw new Error('CSP blocked'); }
     });
-    assert.equal(throwing.available(), true);
+    assert.ok(throwing.capacity() > 0);
     const failed = throwing.submit(new Uint8Array(4), 0, 4);
     assert.equal(throwing.nextReady(), failed);
     assert.equal(throwing.resultSize(failed), -1);
-    assert.equal(throwing.available(), false);
+    assert.equal(throwing.capacity(), 0);
     assert.equal(warnings.length, 1);
 });
 
@@ -136,7 +139,7 @@ test('worker crash unblocks all inflight jobs and disables worker for future sub
 
     worker.fail('Script load failed');
     assert.equal(worker.terminated, true);
-    assert.equal(loader.available(), false);
+    assert.equal(loader.capacity(), 0);
     assert.equal(loader.nextReady(), id1);
     assert.equal(loader.nextReady(), id2);
     assert.equal(loader.resultSize(id1), -1);
@@ -151,7 +154,7 @@ test('fatal worker message and messageerror fail cleanly without hanging', () =>
     const id1 = l1.submit(new Uint8Array([5]), 0, 1);
     worker1.reply({fatal: 'WASM OOM'});
     assert.equal(worker1.terminated, true);
-    assert.equal(l1.available(), false);
+    assert.equal(l1.capacity(), 0);
     assert.equal(l1.nextReady(), id1);
     assert.equal(l1.resultSize(id1), -1);
 
@@ -160,7 +163,7 @@ test('fatal worker message and messageerror fail cleanly without hanging', () =>
     const id2 = l2.submit(new Uint8Array([5]), 0, 1);
     worker2.messageError();
     assert.equal(worker2.terminated, true);
-    assert.equal(l2.available(), false);
+    assert.equal(l2.capacity(), 0);
     assert.equal(l2.nextReady(), id2);
     assert.equal(l2.resultSize(id2), -1);
 });
@@ -177,9 +180,11 @@ test('expands under load and balances outstanding work within the core limit', (
         loader.enableParallelism();
         for (let i = 0; i < 4; ++i) submit();
         assert.equal(workers.length, 1);
-        for (let i = 4; i < 24; ++i) submit();
+        const window = {1: 30, 2: 36, 4: 48}[limit];
+        assert.equal(loader.capacity(), 2 * window);
+        for (let i = 4; i < window; ++i) submit();
         assert.equal(workers.length, limit);
-        for (const worker of workers) assert.equal(worker.posted.length, 24 / limit);
+        for (const worker of workers) assert.equal(worker.posted.length, window / limit);
         const last = workers.at(-1);
         const id = last.posted[0].data.id;
         last.reply({id, result: Uint8Array.of(7).buffer});
@@ -187,6 +192,79 @@ test('expands under load and balances outstanding work within the core limit', (
         const newId = submit();
         assert.equal(last.posted.at(-1).data.id, newId);
     }
+});
+
+test('a worker takes queued input before the UI drains a decoded result', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    loader.enableParallelism();
+    const heap = Uint8Array.of(5);
+    const ids = Array.from({length: loader.capacity()}, () => loader.submit(heap, 0, 1));
+    assert.equal(worker.posted.length, 30);
+    loader.cancel(ids[30]);
+    heap[0] = 10;
+    worker.reply({id: ids[4], result: Uint8Array.of(7).buffer});
+    assert.equal(worker.posted.length, 31);
+    const next = worker.posted.at(-1).data;
+    assert.equal(next.id, ids[31]);
+    assert.equal(new Uint8Array(next.payload)[0], 5);
+    assert.equal(loader.nextReady(), ids[4]);
+    assert.equal(loader.resultSize(ids[4]), 1);
+});
+
+test('in-flight and delivered bytes share a budget until the UI releases the result', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    const budget = 6 * 1024 * 1024;
+    const submit = bytes => loader.submit(Uint8Array.of(1), 0, 1, bytes);
+    const first = submit(budget);
+    const small = submit(10);
+    const last = submit(budget - 10);
+    assert.equal(worker.posted.length, 1);
+    // A smaller actual surface releases the difference immediately.
+    worker.reply({id: first, result: new ArrayBuffer(4)});
+    assert.equal(worker.posted.length, 2);
+    assert.equal(worker.posted.at(-1).data.id, small);
+    assert.equal(loader.nextReady(), first);
+    assert.equal(worker.posted.length, 2);
+    loader.cancel(first);
+    assert.equal(worker.posted.at(-1).data.id, last);
+    worker.reply({id: last, result: null});
+    worker.reply({id: small, result: null});
+    assert.equal(loader.nextReady(), last);
+    assert.equal(loader.nextReady(), small);
+});
+
+test('unknown and oversized sprites progress alone, including cancellation in flight', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    const submit = bytes => loader.submit(Uint8Array.of(1), 0, 1, bytes);
+    const first = submit(0);
+    const big = submit(32 * 1024 * 1024);
+    const next = submit(1);
+    loader.cancel(first);
+    assert.equal(worker.posted.length, 1);
+    worker.reply({id: first, result: Uint8Array.of(5).buffer});
+    assert.equal(worker.posted.length, 2);
+    assert.equal(worker.posted.at(-1).data.id, big);
+    worker.reply({id: big, result: null});
+    assert.equal(worker.posted.at(-1).data.id, next);
+    assert.equal(loader.nextReady(), big);
+});
+
+test('a final worker crash returns queued and dispatched requests to synchronous fallback', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    loader.enableParallelism();
+    const ids = Array.from({length: 40}, () => loader.submit(Uint8Array.of(1), 0, 1));
+    assert.equal(worker.posted.length, 30);
+    worker.fail();
+    assert.equal(loader.capacity(), 0);
+    for (const id of ids) {
+        assert.equal(loader.nextReady(), id);
+        assert.equal(loader.resultSize(id), -1);
+    }
+    assert.equal(loader.nextReady(), 0);
 });
 
 test('a crashed worker leaves healthy workers and already completed results intact', () => {
@@ -199,7 +277,7 @@ test('a crashed worker leaves healthy workers and already completed results inta
     workers[1].reply({id: ids[4], result: Uint8Array.of(5).buffer});
     loader.cancel(ids[6]);
     workers[1].fail();
-    assert.equal(loader.available(), true);
+    assert.equal(loader.capacity(), 60);
     assert.equal(loader.nextReady(), ids[4]);
     assert.equal(loader.resultSize(ids[4]), 1);
     assert.equal(loader.nextReady(), ids[5]);
@@ -237,8 +315,10 @@ test('downloads the decoder once, including when a job is cancelled during start
     for (let i = 0; i < 24; ++i) submit();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(workers.length, 1);
-    assert.equal(workers[0].posted.length, 24);
+    assert.equal(loader.capacity(), 12);
+    assert.equal(workers[0].posted.length, 12);
     for (const {data} of workers[0].posted) workers[0].reply({id: data.id, result: null});
+    assert.equal(workers[0].posted.length, 24);
     assert.deepEqual(revoked, []);
     loader.enableParallelism();
     for (let i = 0; i < 24; ++i) submit();
@@ -268,7 +348,7 @@ test('a blocked blob URL falls back to a single same-origin worker', async () =>
     for (let i = 0; i < 10; ++i) loader.submit(Uint8Array.of(1), 0, 1);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(worker.posted.length, 10);
-    assert.equal(loader.available(), true);
+    assert.ok(loader.capacity() > 0);
 });
 
 test('sprite-worker pre-js queues until ready, transfers result, and reports abort as fatal', async () => {

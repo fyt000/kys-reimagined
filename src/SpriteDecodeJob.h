@@ -9,16 +9,20 @@
 
 #include <memory>
 
-// Shared by all queues in one UI loop. Ready but unconsumed surfaces retain
-// their slots so a stalled upload cannot grow the decode backlog unboundedly.
+// Shared by all queues in one UI loop. Slots cover the entire request lifetime,
+// including encoded work waiting for a worker and surfaces waiting for upload.
 class SpriteDecoder
 {
 public:
-    static constexpr std::size_t Capacity = 24;
+#ifdef __EMSCRIPTEN__
+    static std::size_t capacity();
+#else
+    static constexpr std::size_t capacity() { return 24; }
+#endif
 
     UiTask<void> acquire()
     {
-        if (outstanding_ < Capacity) ++outstanding_;
+        if (outstanding_ < capacity()) ++outstanding_;
         else co_await space_.wait();
     }
 
@@ -27,7 +31,7 @@ public:
         assert(outstanding_);
         // Transfer the slot directly to the oldest waiter, so a busy group
         // cannot reclaim it before the other groups resume.
-        if (!space_.notifyOne()) --outstanding_;
+        if (outstanding_ > capacity() || !space_.notifyOne()) --outstanding_;
     }
 
 #ifdef __EMSCRIPTEN__

@@ -375,7 +375,7 @@ UiTask<void> LoadQueue::loadTextures(Milestone step, std::vector<TextureWarpper*
     auto completed = total - textures.size();
     report(step, completed, total);
     const bool optional = policy == LoadPolicy::Optional;
-    co_await forEach(textures.size(), SpriteDecoder::Capacity, [&](std::size_t index) -> UiTask<void> {
+    co_await forEach(textures.size(), SpriteDecoder::capacity(), [&](std::size_t index) -> UiTask<void> {
         auto& texture = *textures[index];
         const bool loaded = co_await loadTexture(*this, texture, whiteMasks.contains(texture.num_), optional);
         if (!running()) co_return;

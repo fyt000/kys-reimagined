@@ -168,24 +168,29 @@ struct FighterGeometry
 };
 static_assert(sizeof(FighterGeometry) == 48 && SDL_BYTEORDER == SDL_LIL_ENDIAN);
 
-DecodedSpriteSurface decodeBakedFighter(std::span<const char> bytes, bool shadow)
+bool readBakedGeometry(std::span<const char> bytes, FighterGeometry& frame, WebPBitstreamFeatures& info)
 {
-    if (bytes.size() < sizeof(FighterGeometry) + 12) return {};
-    FighterGeometry frame;
+    if (bytes.size() < sizeof(FighterGeometry) + 12) return false;
     std::memcpy(&frame, bytes.data() + bytes.size() - sizeof(frame), sizeof(frame));
-    if (std::memcmp(frame.tag, "KYS1", 4) || frame.size != sizeof(frame) - 8) return {};
-    WebPDecoderConfig config{};
-    if (!WebPInitDecoderConfig(&config)) return {};
+    if (std::memcmp(frame.tag, "KYS1", 4) || frame.size != sizeof(frame) - 8) return false;
     const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
-    if (WebPGetFeatures(raw, bytes.size(), &config.input) != VP8_STATUS_OK
+    if (WebPGetFeatures(raw, bytes.size(), &info) != VP8_STATUS_OK
         || (frame.x | frame.y) % 2 || !frame.width || !frame.height
-        || frame.x + frame.width > config.input.width || frame.y + frame.height > config.input.height
+        || frame.x + frame.width > info.width || frame.y + frame.height > info.height
         || frame.alphaX + frame.alphaWidth > frame.width || frame.alphaY + frame.alphaHeight > frame.height
         || frame.solidX + frame.solidWidth > frame.width || frame.solidY + frame.solidHeight > frame.height
         || frame.footLeft > frame.footRight || frame.footRight > frame.width
         || !std::isfinite(frame.refX) || !std::isfinite(frame.refY) || !std::isfinite(frame.slope))
-        return {};
+        return false;
+    return true;
+}
 
+DecodedSpriteSurface decodeBakedFighter(std::span<const char> bytes, bool shadow)
+{
+    WebPDecoderConfig config{};
+    FighterGeometry frame;
+    if (!WebPInitDecoderConfig(&config) || !readBakedGeometry(bytes, frame, config.input)) return {};
+    const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
     DecodedSpriteSurface decoded;
     decoded.rgba.reset(SDL_CreateSurface(frame.width, frame.height, SDL_PIXELFORMAT_RGBA32));
     if (!decoded.rgba) return {};
@@ -454,6 +459,34 @@ DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trim
     if (!input.read(bytes.data(), size)) return {};
     return decodeSpriteFromMemory(bytes, trimTransparent, computeAlphaBounds, extractWhiteAlpha,
         fightSprite, computeShadowFootprint);
+}
+
+std::size_t estimateSpritePixelBytes(const SpriteRawSource& source)
+{
+    const int channels = source.fightSprite || source.extractWhiteAlpha ? 5 : 4;
+    std::size_t largest{};
+    for (const auto& candidate : source.candidates)
+    {
+        const auto& bytes = candidate.bytes;
+        const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
+        FighterGeometry frame;
+        WebPBitstreamFeatures info{};
+        int width{}, height{};
+        if (source.fightSprite && source.pixelsPerUnit == 2 && readBakedGeometry(bytes, frame, info))
+        {
+            width = frame.width;
+            height = frame.height;
+        }
+        else if (bytes.size() >= 24 && png_sig_cmp(raw, 0, 8) == 0)
+        {
+            width = static_cast<int>(png_get_uint_32(raw + 16));
+            height = static_cast<int>(png_get_uint_32(raw + 20));
+        }
+        else if (!WebPGetInfo(raw, bytes.size(), &width, &height)) return 0;
+        if (width <= 0 || height <= 0 || width > SDL_MAX_SINT32 / channels / height) return 0;
+        largest = std::max(largest, static_cast<std::size_t>(width) * height * channels);
+    }
+    return largest;
 }
 
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)

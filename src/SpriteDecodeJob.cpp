@@ -9,16 +9,17 @@
 #include "../wasm/SpriteWorkerProtocol.h"
 #include "FileUtil.h"
 #include <emscripten.h>
+#include <algorithm>
 #include <cstring>
 
 namespace
 {
-EM_JS(int, sprite_worker_available, (), {
-    return Module.kysSpriteDecoder && Module.kysSpriteDecoder.available() ? 1 : 0;
+EM_JS(int, sprite_queue_capacity, (), {
+    return Module.kysSpriteDecoder ? Module.kysSpriteDecoder.capacity() : 0;
 });
 
-EM_JS(int, sprite_worker_submit, (const std::uint8_t* ptr, int size), {
-    return Module.kysSpriteDecoder ? Module.kysSpriteDecoder.submit(HEAPU8, ptr >>> 0, size) : 0;
+EM_JS(int, sprite_worker_submit, (const std::uint8_t* ptr, int size, unsigned estimate), {
+    return Module.kysSpriteDecoder.submit(HEAPU8, ptr >>> 0, size, estimate >>> 0);
 });
 
 EM_JS(int, sprite_worker_next_ready, (), {
@@ -111,12 +112,20 @@ struct SpriteDecodeJob::State
     }
 };
 
+std::size_t SpriteDecoder::capacity()
+{
+    // With no workers the fallback decodes one sprite synchronously.
+    return std::max(1, sprite_queue_capacity());
+}
+
 SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shared<State>())
 {
     state_->source = std::move(source);
-    if (!sprite_worker_available()) return;
+    if (!sprite_queue_capacity()) return;
     const auto packed = packRequest(state_->source);
-    state_->id = sprite_worker_submit(packed.data(), static_cast<int>(packed.size()));
+    const auto pixels = estimateSpritePixelBytes(state_->source);
+    state_->id = sprite_worker_submit(packed.data(), static_cast<int>(packed.size()),
+        pixels ? pixels + sizeof(SpriteWorker::Result) : 0);
     if (state_->id) state_->decoder.pending_.emplace(state_->id, &state_->size);
 }
 

@@ -35,7 +35,7 @@ async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete} = {})
 // Share background UI requests with synchronous file opens. A pending request
 // never marks its empty manifest entry as usable file data.
 function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
-    const textures = new Map();
+    const textureGroups = new Map();
     const foreground = new Map();
     const prefetchQueue = new Set();
     const currentTargets = new Set();
@@ -252,40 +252,47 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         return prepareNode(find(path));
     }
 
+    // The manifest is mounted once. Index names, not download state, so
+    // invalidation and foreground promotion still use the original FS nodes.
+    function textureGroup(path) {
+        if (textureGroups.has(path)) return textureGroups.get(path);
+        const sprites = new Map();
+        const base = [], metadata = [], atlas = [];
+        let names;
+        try { names = FS.readdir(path); }
+        catch (_) { names = []; } // Atlas-only or absent optional group.
+        for (const name of names) {
+            const match = /^(\d+)(?:_\d)?\.(?:webp|png)$/.exec(name);
+            if (match) {
+                const id = match[1];
+                if (!sprites.has(id)) sprites.set(id, []);
+                sprites.get(id).push(name);
+            } else if (['index.txt', 'index.ka', 'sprites@2x'].includes(name)) {
+                base.push(find(path + '/' + name));
+            } else if (['vfx.json', 'fightframe.txt', 'kit_schema.txt'].includes(name)) {
+                metadata.push(find(path + '/' + name));
+            }
+        }
+        const file = find(path + '.atlas');
+        if (file) atlas.push(file, find(path + '.atlas.json'));
+        const group = {base, metadata, atlas, sprites, images: new Map()};
+        textureGroups.set(path, group);
+        return group;
+    }
+
+    function spriteNodes(path, group, id) {
+        if (!group.images.has(id)) {
+            const names = group.sprites.get(id) || [];
+            group.images.set(id, names.map(name => find(path + '/' + name)));
+        }
+        return group.images.get(id);
+    }
+
     function fallbackTextureNodes(path, id, looseOnly) {
         const normPath = normalizePath(path);
-        const key = JSON.stringify([normPath, id, looseOnly]);
-        let nodes = textures.get(key);
-        if (!nodes) {
-            const atlas = !looseOnly && find(normPath + '.atlas');
-            nodes = [];
-            const add = filename => {
-                const node = find(filename);
-                if (node && node._lazyUrl) {
-                    nodes.push(node);
-                }
-            };
-            if (atlas) {
-                add(normPath + '.atlas');
-                add(normPath + '.atlas.json');
-            }
-            add(normPath + '/index.txt');
-            add(normPath + '/index.ka');
-            add(normPath + '/sprites@2x');
-            if (id < 0) {
-                add(normPath + '/vfx.json');
-                add(normPath + '/fightframe.txt');
-                add(normPath + '/kit_schema.txt');
-            }
-            if (id >= 0) {
-                for (const suffix of ['', ...Array.from({length: 10}, (_, i) => '_' + i)]) {
-                    add(normPath + '/' + id + suffix + '.webp');
-                    add(normPath + '/' + id + suffix + '.png');
-                }
-            }
-            textures.set(key, nodes);
-        }
-        return nodes;
+        const group = textureGroup(normPath);
+        const files = id < 0 ? group.metadata : spriteNodes(normPath, group, String(id));
+        return [...(looseOnly ? [] : group.atlas), ...group.base, ...files].filter(node => node?._lazyUrl);
     }
 
     function queueNode(node) {
@@ -309,9 +316,10 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         } else {
             for (const node of fallbackTextureNodes(normPath, id, looseOnly)) queueNode(node);
             // A whole loose group, such as clouds, needs its images as well as the index.
-            if (id < 0 && find(normPath)) {
-                for (const name of FS.readdir(normPath)) {
-                    if (/^\d+(?:_\d+)?\.(?:webp|png)$/.test(name)) queueNode(find(normPath + '/' + name));
+            if (id < 0) {
+                const group = textureGroup(normPath);
+                for (const key of group.sprites.keys()) {
+                    for (const node of spriteNodes(normPath, group, key)) queueNode(node);
                 }
             }
         }

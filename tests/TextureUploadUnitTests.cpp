@@ -836,6 +836,7 @@ TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource an
     fallbackSource.fightSprite = true;
     fallbackSource.candidates.push_back({corruptWebp, {}});
     fallbackSource.candidates.push_back({validPngBytes, {}});
+    CHECK(estimateSpritePixelBytes(fallbackSource) == 0);
     const auto fallbackDecoded = TextureWarpper::decodeRawSource(fallbackSource);
     REQUIRE(fallbackDecoded.rgba);
     CHECK(fallbackDecoded.rgba->w == 1);
@@ -927,6 +928,7 @@ TEST_CASE("Fight decode preserves authored alpha in the texture, bounds and whit
     SpriteRawSource source;
     source.fightSprite = true;
     source.candidates.push_back({std::string(bytes.data(), size), {}});
+    CHECK(estimateSpritePixelBytes(source) == w * h * 5);
     const auto decoded = decodeSpriteCandidates(source);
     REQUIRE(decoded.rgba);
     CHECK(decoded.alphaBounds.x == 1);
@@ -978,6 +980,7 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
     source.fightSprite = source.computeShadowFootprint = true;
     source.pixelsPerUnit = 2;
     source.candidates.push_back({std::string(reinterpret_cast<const char*>(image), sizeof(image)), {}});
+    CHECK(estimateSpritePixelBytes(source) == 8 * 8 * 5);
     const auto decoded = decodeSpriteCandidates(source);
     REQUIRE(decoded.rgba);
     CHECK(decoded.rgba->w == 8);
@@ -1000,5 +1003,6 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
     source.candidates[0].bytes[sizeof(image) - 10] = 64; // 3.0f
     CHECK(decodeSpriteCandidates(source).shadowFootprint.refX == 3.0f);
     source.candidates[0].bytes[sizeof(image) - 40] = 63; // Outside the source image.
+    CHECK(estimateSpritePixelBytes(source) == 16 * 16 * 5);
     CHECK(decodeSpriteCandidates(source).shadowFootprint.refX == 3.5f);
 }
