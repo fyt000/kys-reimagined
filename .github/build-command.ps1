@@ -49,7 +49,7 @@ if ($CMakeDebugGame) {
         $preset = 'windows-msvc-x64-debug'
         $stamp = Get-Item "build/$preset/src/CMakeFiles/generate.stamp" -ErrorAction SilentlyContinue
         if (-not $stamp -or (Get-Item CMakePresets.json).LastWriteTimeUtc -gt $stamp.LastWriteTimeUtc) {
-            cmake --preset $preset
+            cmake --fresh --preset $preset
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
         }
         cmake --build --preset "$preset-kys"

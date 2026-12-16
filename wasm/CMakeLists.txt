@@ -35,9 +35,12 @@ link_directories(${WASM_DEPS_DIR}/lib)
 
 # Compile flags (SDL3 and zlib come from vcpkg, not Emscripten ports)
 if(CMAKE_BUILD_TYPE STREQUAL "Development")
-    set(KYS_OPTIMIZATION -O1)
+    # Smaller objects reduce the work for Asyncify. Keep link optimization light.
+    set(KYS_OPTIMIZATION -Os)
+    set(KYS_LINK_OPTIMIZATION -O1)
 else()
     set(KYS_OPTIMIZATION -O3)
+    set(KYS_LINK_OPTIMIZATION -O3)
 endif()
 add_compile_options(
     ${KYS_OPTIMIZATION}
@@ -50,7 +53,7 @@ add_compile_options(
 # the Asyncify game stack. No pthread pool or cross-origin isolation required.
 add_executable(music-worker music-worker.cpp ${MUSIC_SOURCES})
 target_link_options(music-worker PRIVATE
-    --no-entry ${KYS_OPTIMIZATION} -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
+    --no-entry ${KYS_LINK_OPTIMIZATION} -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
     -sEXPORTED_FUNCTIONS=_malloc,_free
     -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sFILESYSTEM=0
     --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/music-worker.js")
@@ -70,7 +73,7 @@ target_link_libraries(sprite-worker
     z
 )
 target_link_options(sprite-worker PRIVATE
-    --no-entry ${KYS_OPTIMIZATION} -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
+    --no-entry ${KYS_LINK_OPTIMIZATION} -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
     -sEXPORTED_FUNCTIONS=_malloc,_free
     -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sFILESYSTEM=0
     --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/sprite-worker.js")
@@ -106,7 +109,7 @@ target_link_libraries(kyschess
 )
 # Emscripten-specific link flags
 set(EM_LINK_FLAGS
-    "${KYS_OPTIMIZATION}"
+    "${KYS_LINK_OPTIMIZATION}"
     "-sASYNCIFY"
     "-sASYNCIFY_STACK_SIZE=262144"
     # Battle evaluation and image decoding need more than the default 64 KiB C++ stack.

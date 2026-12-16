@@ -410,6 +410,28 @@ if(KYS_EFFECT_SCHEMA_OUTPUTS)
     endforeach()
 endif()
 
+if(KYS_STAGE_DEBUG_DLLS)
+    # All cached Debug executables share one directory. Stage the transitive
+    # runtime dependencies once, before any executable (including codegen) runs.
+    file(GLOB runtime_dlls CONFIGURE_DEPENDS
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin/*.dll")
+    set(staged_dlls)
+    foreach(dll IN LISTS runtime_dlls)
+        get_filename_component(name "${dll}" NAME)
+        list(APPEND staged_dlls "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    endforeach()
+    add_custom_command(OUTPUT ${staged_dlls}
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${runtime_dlls} "${CMAKE_CURRENT_BINARY_DIR}"
+        DEPENDS ${runtime_dlls}
+        VERBATIM)
+    add_custom_target(kys_runtime_dlls DEPENDS ${staged_dlls})
+    foreach(executable IN ITEMS kys_effect_schema_codegen kys kys_tests kys_chess_cli)
+        if(TARGET ${executable})
+            add_dependencies(${executable} kys_runtime_dlls)
+        endif()
+    endforeach()
+endif()
+
 if(MSVC)
     foreach(target IN ITEMS kys_battle_core kys_chess_core kys_protocol kys_effect_schema_codegen
                             kys_game_lib kys kys_chess_cli kys_tests)

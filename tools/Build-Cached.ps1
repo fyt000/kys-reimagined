@@ -21,8 +21,10 @@ try {
         if ($vcpkg) { $env:VCPKG_ROOT = $vcpkg }
     }
     Get-Command ccache, ninja, cmake, cl | Out-Null
-    if ($Configure -or !(Test-Path "build/$preset/build.ninja")) {
-        cmake --preset $preset
+    $graph = Get-Item "build/$preset/build.ninja" -ErrorAction SilentlyContinue
+    if ($Configure -or !$graph -or (Get-Item CMakePresets.json).LastWriteTimeUtc -gt $graph.LastWriteTimeUtc) {
+        # Cached find_package paths can otherwise point at a previous install root.
+        cmake --fresh --preset $preset
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     }
     $options = @('--build', '--preset', $preset, '--parallel', [Environment]::ProcessorCount)
