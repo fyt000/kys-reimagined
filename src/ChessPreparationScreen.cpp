@@ -31,6 +31,7 @@ namespace
 {
 using namespace ChessUiStyle;
 constexpr Color equipmentContext = context;
+constexpr int luckFeedbackDurationMs = 1440;
 
 // Engine UI is fixed at 1280x720; the shared presentation layer scales canvas and touch coordinates.
 void fill(UiRect frame, Color color, int radius = 0)
@@ -259,7 +260,7 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
         {
             clearPreview();
         },
-        { .delay = std::chrono::milliseconds(240) });
+        { .delay = std::chrono::milliseconds(192) });
     onBack([this]
         {
             return dismiss();
@@ -709,8 +710,8 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
     const auto feedback = std::ranges::find(luckFeedback_, piece.instanceId, &LuckFeedback::instanceId);
     if (feedback == luckFeedback_.end() || Engine::getTicks() >= feedback->until) return;
     const double remaining = feedback->until - Engine::getTicks();
-    const double progress = 1.0 - remaining / 1800.0;
-    const double opacity = std::min(1.0, remaining / 500.0);
+    const double progress = 1.0 - remaining / luckFeedbackDurationMs;
+    const double opacity = std::min(1.0, remaining / 400.0);
     const Color glow{gold.r, gold.g, gold.b, static_cast<uint8_t>((60 + 30 * std::sin(progress * 18)) * opacity)};
     fill({frame.x + 2, frame.y + 2, frame.w - 4, frame.h - 4}, glow, 4);
     const int badgeX = frame.x + (frame.w - 56) / 2;
@@ -1817,7 +1818,7 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
     }
     const auto* control = findControl(focusKey());
     noticeAnchor_ = control ? control->bounds() : inspector_;
-    noticeUntil_ = Engine::getTicks() + (result.accepted ? 2600 : 5000);
+    noticeUntil_ = Engine::getTicks() + (result.accepted ? 2080 : 4000);
     if (result.accepted)
     {
         std::erase_if(luckFeedback_, [](const auto& feedback) { return Engine::getTicks() >= feedback.until; });
@@ -1828,7 +1829,7 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
             if (event.type == ChessSemanticEventType::LuckGranted)
             {
                 std::erase_if(luckFeedback_, [&](const auto& feedback) { return feedback.instanceId == event.primaryId; });
-                luckFeedback_.push_back({event.primaryId, event.value, Engine::getTicks() + 1800});
+                luckFeedback_.push_back({event.primaryId, event.value, Engine::getTicks() + luckFeedbackDurationMs});
             }
             if (event.type == ChessSemanticEventType::LateBloomerEvolved)
                 notice_ = std::format("{}突破四星！", session_.content().role(event.secondaryId)->Name);
@@ -1840,7 +1841,7 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
             }
         }
         if (arrivalMerged_) playChessUpgradeSound();
-        if (!arrivalIds_.empty()) arrivalUntil_ = Engine::getTicks() + 1500;
+        if (!arrivalIds_.empty()) arrivalUntil_ = Engine::getTicks() + 1200;
         rosterOrder_.applyFormationOrder(action);
     }
     rebuild();
@@ -2095,14 +2096,14 @@ void ChessPreparationScreen::drawAvatarDrag()
 
 void ChessPreparationScreen::Control::bindPreview()
 {
-    auto delay = std::chrono::milliseconds(325);
+    auto delay = std::chrono::milliseconds(260);
     if (screen.touchInput_ && !screen.hasKeyboardFocus())
     {
         delay = std::chrono::milliseconds(350);
     }
     else if (equipmentId >= 0)
     {
-        delay = std::chrono::milliseconds(175);
+        delay = std::chrono::milliseconds(140);
     }
     onHover([screen = &screen, key = key]
         {
@@ -2279,7 +2280,7 @@ void ChessPreparationScreen::drawActionFeedback()
     const auto frame = UiGeometry::placeNear(anchor, { width, height }, { 16, 80, w_ - 32, h_ - 88 },
         UiGeometry::Side::Above, UiGeometry::Alignment::Center);
     // Place feedback next to the source action; success toasts fade quickly while touch two-tap confirmations stay until resolved.
-    const double opacity = confirming ? 1.0 : std::clamp((noticeUntil_ - Engine::getTicks()) / 450.0, 0.0, 1.0);
+    const double opacity = confirming ? 1.0 : std::clamp((noticeUntil_ - Engine::getTicks()) / 360.0, 0.0, 1.0);
     fill(frame, { 29, 26, 23, static_cast<uint8_t>(246 * opacity) }, 5);
     const Color color{gold.r, gold.g, gold.b, static_cast<uint8_t>(255 * opacity)};
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)
