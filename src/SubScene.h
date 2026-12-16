@@ -47,11 +47,12 @@ public:
 
     void restoreFromSave();
     [[nodiscard]] UiTask<void> preloadAssets(UiFlow& ui);
-    [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui);
+    [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui, Texture* battlefield);
 
 private:
     static void enqueueScenePreload(ScenePreloader::LoadQueue& loads, const KysChess::BiomeKitScenePlan& plan,
         const SubMapInfo* map, const ScenePreloader::AssetPrefetch* prefetch = nullptr);
+    void enqueueCurrentSceneAssets(ScenePreloader::LoadQueue& loads) const;
 
     int view_x_{ }, view_y_{ };
     static constexpr auto walkGroup = "chess-walk";

@@ -2682,6 +2682,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         const int oldLevel = session_.state().level;
         const int battleFight = session_.state().fight;
         ChessActionResult actionResult{ };
+        BattleStatsView::BattlefieldImage battlefield(nullptr, &Engine::destroyTexture);
         {
             BattleSceneHades battle(session_);
             co_await battle.run(ui, *preparation);
@@ -2705,11 +2706,13 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
                     chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
             co_await ui.run(stats);
             actionResult = *battle.completedActionResult();
+            battlefield = stats.takeBackground();
         }
         // Preparation stays mounted across battles. Refresh the scene before
         // rewards and autosaving so the next act also saves its new spawn.
         if (session_.state().fight != battleFight && ui.location())
-            co_await ui.location()->advanceChessHub(ui);
+            co_await ui.location()->advanceChessHub(ui, battlefield.get());
+        battlefield.reset();
         autoSavePostBattleGuiState(ui, session_, ChessSessionPhase::BattlePreparation);
         if (prepared.kind == PreparedChessBattleKind::Standalone)
         {

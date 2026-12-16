@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <optional>
 #include <utility>
 #ifdef __EMSCRIPTEN__
@@ -175,6 +176,18 @@ void LoadQueue::addFiles(const std::string& label,
 
 namespace
 {
+void drawLoadProgress(const LoadQueue& loads, UiRect track, int labelX, int labelY)
+{
+    using namespace KysChess::ChessUiStyle;
+    const double fraction = loads.fraction();
+    const int percentX = track.x + track.w - 52;
+    label(loads.currentLabel(), Type::metadata, labelX, labelY, context, percentX - labelX - 22);
+    label(std::format("{}%", static_cast<int>(fraction * 100)), Type::metadata, percentX, labelY, gold, 52);
+    auto* renderer = UIRenderer::getInstance();
+    renderer->fillColor(activeFill, track.x, track.y, track.w, track.h);
+    renderer->fillColor(context, track.x, track.y, static_cast<int>(track.w * fraction), track.h);
+}
+
 class PreloadPrompt : public UiScreen<bool>
 {
 public:
@@ -190,6 +203,48 @@ private:
     std::string message_;
     const LoadQueue& loads_;
     int frames_{};
+};
+
+class TravelPrompt : public UiScreen<bool>
+{
+public:
+    TravelPrompt(std::string destination, Texture* battlefield, const LoadQueue& loads)
+        : destination_(std::move(destination)), battlefield_(battlefield), loads_(loads)
+    {
+        setBackgroundPolicy(UiBackground::None);
+    }
+
+private:
+    void drawBackground() override
+    {
+        using namespace KysChess::ChessUiStyle;
+        auto* engine = Engine::getInstance();
+        const int width = engine->getUIWidth();
+        const int height = engine->getUIHeight();
+        if (battlefield_)
+            engine->renderTexture(battlefield_, 0, 0, width, height);
+        UIRenderer::getInstance()->fillColor(battlefield_ ? canvasScrim : darkLabel, 0, 0, width, height);
+    }
+
+    void draw() override
+    {
+        using namespace KysChess::ChessUiStyle;
+        constexpr auto progressDelay = std::chrono::milliseconds(500);
+        constexpr UiRect card{424, 576, 432, 56};
+        const bool showProgress = loads_.running() && std::chrono::steady_clock::now() - started_ >= progressDelay;
+        panel(card.x, card.y, card.w, showProgress ? 96 : card.h);
+        label(destination_, Type::pageTitle, card.x + Spacing::padding, card.y + 16, gold, card.w - 2 * Spacing::padding);
+        if (showProgress)
+        {
+            const int left = card.x + Spacing::padding;
+            drawLoadProgress(loads_, {left, card.y + 80, card.w - 2 * Spacing::padding, 4}, left, card.y + 54);
+        }
+    }
+
+    std::string destination_;
+    Texture* battlefield_;
+    const LoadQueue& loads_;
+    const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
 };
 
 class LoadFailure : public UiScreen<bool>
@@ -258,11 +313,7 @@ void PreloadPrompt::draw()
     for (int i = 0; i < 3; ++i)
         UIRenderer::getInstance()->fillColor(i == phase ? gold : muted, x + 8 * i, 663, 5, 5);
     label(message_, Type::body, x + 32, 656, ink, 190);
-    const double fraction = loads_.fraction();
-    label(loads_.currentLabel(), Type::metadata, x + 232, 658, context, 206);
-    label(std::format("{}%", static_cast<int>(fraction * 100)), Type::metadata, x + width - 52, 658, gold, 52);
-    UIRenderer::getInstance()->fillColor(activeFill, x, 684, width, 4);
-    UIRenderer::getInstance()->fillColor(context, x, 684, static_cast<int>(width * fraction), 4);
+    drawLoadProgress(loads_, {x, 684, width, 4}, x + 232, 658);
 }
 
 namespace
@@ -592,5 +643,15 @@ UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
     co_await boost::cobalt::join(loads.run(), waitForLoading(ui, loads, std::move(message)));
+}
+
+UiTask<void> finishTravel(UiFlow& ui, LoadQueue& loads, std::string destination, Texture* battlefield)
+{
+    {
+        TravelPrompt prompt(std::move(destination), battlefield, loads);
+        auto display = ui.open(prompt);
+        co_await loads.run();
+    }
+    if (!loads.failedAsset().empty()) co_await showLoadFailure(ui, loads.failedAsset());
 }
 }

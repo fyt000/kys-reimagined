@@ -62,7 +62,7 @@ BattleStatsView::BattleStatsView(BattlePostBattleSummary summary, const BattleRe
     content_(content),
     teams_(buildChessBattleResultTeams(summary_, report, prepared, content, talents)),
     context_(std::move(context)),
-    background_(Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture()))
+    background_(Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture()), &Engine::destroyTexture)
 {
     setBackgroundPolicy(UiBackground::None);
     actions_ = addChild<UiFocusGroup>();
@@ -85,13 +85,7 @@ void BattleStatsView::drawBackground()
 {
     auto *engine = Engine::getInstance();
     if (background_)
-        engine->renderTexture(background_, 0, 0, engine->getUIWidth(), engine->getUIHeight());
-}
-
-BattleStatsView::~BattleStatsView()
-{
-    if (background_)
-        Engine::destroyTexture(background_);
+        engine->renderTexture(background_.get(), 0, 0, engine->getUIWidth(), engine->getUIHeight());
 }
 
 UiRect BattleStatsView::actionRect(int action) const

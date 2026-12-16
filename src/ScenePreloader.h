@@ -246,6 +246,7 @@ private:
 [[nodiscard]] UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset);
 [[nodiscard]] UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message);
 [[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message);
+[[nodiscard]] UiTask<void> finishTravel(UiFlow& ui, LoadQueue& loads, std::string destination, Texture* battlefield);
 
 }    //namespace ScenePreloader
 

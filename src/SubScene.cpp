@@ -14,6 +14,7 @@
 #include "UiFlow.h"
 #include "Weather.h"
 #include <algorithm>
+#include <format>
 #include <set>
 #include <vector>
 
@@ -115,11 +116,16 @@ void SubScene::syncChessHubScene()
     }
 }
 
-UiTask<void> SubScene::advanceChessHub(UiFlow& ui)
+UiTask<void> SubScene::advanceChessHub(UiFlow& ui, Texture* battlefield)
 {
     const int previous = submap_id_;
     syncChessHubScene();
-    if (submap_id_ != previous) co_await preloadAssets(ui);
+    if (submap_id_ == previous) co_return;
+
+    ScenePreloader::LoadQueue loads;
+    enqueueCurrentSceneAssets(loads);
+    const auto venue = KysChess::chessStageThemeInfo(applied_hub_theme_).venueName;
+    co_await ScenePreloader::finishTravel(ui, loads, std::format("前往{}…", venue), battlefield);
 }
 
 void SubScene::enqueueScenePreload(ScenePreloader::LoadQueue& loads, const KysChess::BiomeKitScenePlan& plan,
@@ -151,11 +157,16 @@ void SubScene::enqueueOpeningCourtyardPreload(ScenePreloader::LoadQueue& loads,
     loads.addTexture("對話頭像", "head", KysChess::kIntroPortraitHeadId, ScenePreloader::LoadPolicy::Optional);
 }
 
+void SubScene::enqueueCurrentSceneAssets(ScenePreloader::LoadQueue& loads) const
+{
+    enqueueScenePreload(loads, biome_kit_plan_, submap_info_);
+    loads.flushAtlas();
+}
+
 UiTask<void> SubScene::preloadAssets(UiFlow& ui)
 {
     ScenePreloader::LoadQueue loads;
-    enqueueScenePreload(loads, biome_kit_plan_, submap_info_);
-    loads.flushAtlas();
+    enqueueCurrentSceneAssets(loads);
     // Retain the underlying scene until the new ground can be drawn.
     setBackgroundPolicy(UiBackground::SceneOnly);
     UiScopeExit restore([this] { setBackgroundPolicy(UiBackground::None); });
