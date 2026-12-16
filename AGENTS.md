@@ -28,6 +28,7 @@
 
 ## Config, UI & Assets
 
+- For transparent assets, explicitly request a transparent PNG from ImageGen, enable native transparency when available, verify the alpha channel, and regenerate opaque results instead of removing backgrounds in post-processing.
 - Edit top-level `config/chess_*.yaml` only for chess content. Preserve stable IDs, Traditional Chinese names and deterministic behavior.
 - Commit custom runtime art under `assets/resource/`. Encode WebP assets at quality 80 (Q80). Track native portraits under `assets/avatar-masters/` and export matching Q80 WebPs to `assets/resource/head/` by head ID. Keep fighter authoring packs outside the checkout. See [asset ownership](assets/README.md) for release-managed files.
 - Follow the [UI skill](.agents/skills/kys-chess-ui/SKILL.md) for chess UI changes. Reuse shared styles and interactions. Prefer the WASM build for visual checks.
