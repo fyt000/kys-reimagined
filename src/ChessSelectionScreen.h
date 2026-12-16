@@ -148,6 +148,7 @@ struct ChessSelectionSynergyBadge
     bool active{};
     std::string tooltipHeading;
     std::vector<std::string> tooltipEffects;
+    std::function<UiTask<void>(UiFlow)> onClick;
 };
 
 class ChessSelectionScreen : public UiScreen<int>

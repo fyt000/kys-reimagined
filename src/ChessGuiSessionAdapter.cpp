@@ -2175,6 +2175,10 @@ UiTask<void> ChessGuiSessionAdapter::viewFavorites(UiFlow& ui,
                 .iconId = combo.iconId,
                 .countText = chessCompactComboCount(progress),
                 .active = progress.active,
+                .onClick = [this, comboId = combo.id](UiFlow flow) -> UiTask<void>
+                {
+                    co_await showChessComboOverview(flow, session_.content(), session_.state(), comboId);
+                },
             };
             const int thresholdIndex = metadata.activeThresholdIndex >= 0 ? metadata.activeThresholdIndex : 0;
             if (thresholdIndex < static_cast<int>(metadata.thresholds.size()))

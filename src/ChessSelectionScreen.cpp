@@ -911,31 +911,43 @@ void ChessSelectionScreen::compose()
     UiRect catalogue{ 16, 80, 1248, 560 };
     if (!headerSynergies_.empty())
     {
-        const UiRect synergyBar{ 16, 72, 1248, 44 };
+        const UiRect synergyBar{ 16, 72, 1248, 84 };
         panel(synergyBar.x, synergyBar.y, synergyBar.w, synergyBar.h);
-        label("潛在羈絆", 16, synergyBar.x + 12, synergyBar.y + 13, muted, 76);
-        int chipX = synergyBar.x + 96;
-        constexpr int chipW = 84;
-        constexpr int chipGap = 6;
-        for (int i = 0; i < static_cast<int>(headerSynergies_.size()); ++i)
+        label("潛在羈絆", 16, synergyBar.x + 12, synergyBar.y + 33, muted, 76);
+        constexpr int columns = 12;
+        constexpr int capacity = columns * 2;
+        const UiRect chips{ synergyBar.x + 96, synergyBar.y + 4, synergyBar.w - 108, 76 };
+        const int visible = std::min(capacity, static_cast<int>(headerSynergies_.size()));
+        for (int i = 0; i < visible; ++i)
         {
-            if (chipX + chipW > synergyBar.x + synergyBar.w - 12) break;
             const auto& badge = headerSynergies_[i];
-            const UiRect chip{ chipX, synergyBar.y + 4, chipW, 36 };
-            auto& ctrl = detailControl({ControlKey::Synergy, "header-synergy", {i}}, chip, {});
+            const auto chip = UiGeometry::gridCell(chips, i, columns, 2, { 4, 0 });
             std::string tip = badge.tooltipHeading;
             for (const auto& line : badge.tooltipEffects)
             {
                 if (!tip.empty()) tip += "\n";
                 tip += line;
             }
+            auto& ctrl = button({ControlKey::Synergy, "header-synergy", {i}}, chip, {},
+                [this, action = badge.onClick](UiFlow ui) -> UiTask<void>
+                {
+                    if (action) co_await action(std::move(ui));
+                    for (const auto& t : headerTabs_)
+                    {
+                        if (t.selected)
+                        {
+                            selectedHeaderTab_ = t.value;
+                            break;
+                        }
+                    }
+                    co_await complete(-1);
+                });
             ctrl.tooltip = std::move(tip);
-            asset("chess-synergies", badge.iconId, { chip.x, chip.y, 36, 36 }, false, badge.active ? gold : muted);
+            asset("chess-synergies", badge.iconId, { chip.x, chip.y + 2, 36, 36 }, false, badge.active ? gold : muted);
             const int countSize = std::min(20, (chip.w - 38) * 2 / std::max(1, Font::getTextDrawSize(badge.countText)));
             label(badge.countText, countSize, chip.x + 38, chip.y + (chip.h - countSize) / 2, badge.active ? ink : muted, chip.w - 38);
-            chipX += chipW + chipGap;
         }
-        catalogue = { 16, 122, 1248, 518 };
+        catalogue = { 16, 162, 1248, 478 };
     }
     const auto inspectionFrame = UiGeometry::takeRight(catalogue, 360, 16);
     panel(catalogue.x, catalogue.y, catalogue.w, catalogue.h);
