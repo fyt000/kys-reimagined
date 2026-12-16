@@ -176,11 +176,15 @@ function hand(pose) {
         );
         continue;
       }
+      // Fan the fingers for the radiating palms. The poisoned palm hooks
+      // forward, while the silk palm leads with the index and middle fingers.
+      const spread = pose === "fan" ? 0.72 : pose === "hook" ? 0.53 : 0;
+      const curl = pose === "hook" ? 0.48 : pose === "flow" ? 0.09 * i : 0;
       loft(
         finger.map(([t, b, u, v]) => [
-          0.115 - 0.625 * t + 0.464 * t * t - 0.03 * b + 0.041 * (i - 1) * t + 0.054 * t ** 3,
-          y * (0.86 + 0.14 * min(1, t * 5)) + f * t,
-          0.29 + (h - 0.29) * t,
+          0.115 - 0.625 * t + 0.464 * t * t - 0.03 * b + 0.041 * (i - 1) * t + (0.054 + curl) * t ** 3,
+          y * (0.86 + 0.14 * min(1, t * 5) + spread * t ** 1.5) + f * t + (pose === "flow" ? .32 * t * t : 0),
+          0.29 + (h - 0.29) * t - curl * t ** 3,
           r * u,
           r * v,
         ]),
@@ -516,12 +520,12 @@ const styles = {
   525: ["fist", "blossoms", "460f27 9b2d58 f57497 ffc4d5 fffffd"],
   661: ["fist", "spiral", "052131 036257 1fcfae 9effe3 f0fffe"],
   224: ["palm", "sun", "411905 9e4206 ffa10b ffdc58 fffff0"],
-  281: ["palm", "venom", "17091f 392345 789722 d1fc21 f8ffba"],
-  334: ["palm", "crystals", "04143c 163f91 159cfe 98f5ff ffffff"],
-  501: ["palm", "mist", "150f3f 4f257f 955bf8 e4a6ff fff4ff"],
+  281: ["hook", "venom", "17091f 392345 789722 d1fc21 f8ffba"],
+  334: ["fan", "crystals", "04143c 163f91 159cfe 98f5ff ffffff"],
+  501: ["flow", "mist", "150f3f 4f257f 955bf8 e4a6ff fff4ff"],
   513: ["palm", "iron", "330c06 8b2510 fc5a05 ffb512 fff7c0"],
-  517: ["palm", "peaks", "34140b 884812 f1a522 ffea89 ffffff"],
-  601: ["palm", "silk", "280314 761125 ec122a ff6941 ffe7cb"],
+  517: ["fan", "peaks", "34140b 884812 f1a522 ffea89 ffffff"],
+  601: ["flow", "silk", "280314 761125 ec122a ff6941 ffe7cb"],
   589: ["grasp", "vortex", "140723 511569 9923ea ef8fff fffbff"],
   521: ["emblem", "scales", "09252e 0d706e 32c6bd 93f7e6 ffffff"],
   577: ["emblem", "feathers", "16201c 166046 57c091 d5f6dc ffffff"],
@@ -557,9 +561,9 @@ function petal(ctx, x, y, a, size) {
   ctx.translate(x, y);
   ctx.rotate(a);
   ctx.scale(size, size);
-  ctx.fillStyle = "#ffbf36";
+  ctx.fillStyle = "#d54e19";
   ctx.strokeStyle = "#fff5af";
-  ctx.lineWidth = 0.18;
+  ctx.lineWidth = 0.14;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.bezierCurveTo(0.84, -0.51, 0.96, -1.46, 0, -1.13);
@@ -576,80 +580,126 @@ function wake(style, frame) {
     R = random(420);
   ctx.translate(312, 168);
   ctx.scale(4, 4);
-  bloom(ctx, 0, 0, 28, 0.52);
-  const soft = ["mist", "spiral", "silk", "scales", "venom"].includes(style);
-  for (let j = 0; j < 5; j++) {
-    let z = [-0.8, 0.04, 0.78, -0.45, 0.47][j],
-      len = [39, 49, 40, 37, 44][j] * (0.8 + 0.2 * sin(time * PI)),
-      wave = soft ? 7 : 4;
-    const track = (t) => [
-      -len * t,
-      z * (9 + 4 * t) + sin(t * 7 - time * 4 + j * 0.82) * wave * sin(PI * t) + z * sin(t * 4 + time * 2) * 5 * t,
-    ];
-    brush(ctx, track, (j < 3 ? 6 : 2) * (style === "silk" ? 1.36 : 1), 410 + j, 0.86, j === 1);
-    if (style === "fractures" || style === "iron") {
-      for (let i = 0; i < 3; i++) {
-        let [x, y] = track(0.2 + 0.25 * i);
-        brush(ctx, (u) => [x - u * 16, y + z * u * 7 + 1.3 * sin(u * 11)], 1.5, 321 + i, 0.95, true);
+  const pulse = sin(time * PI);
+  bloom(ctx, 0, 0, 24, 0.4);
+  // Give each technique one dominant stroke at battle scale. The contact
+  // edge is left open for the softer styles and the animal paintings.
+  const length = 36 + 8 * pulse;
+  function stroke(index, width, path, alpha = 0.9) {
+    brush(ctx, path, width, 410 + index, alpha, index === 0);
+  }
+  function arc(index, radius, start, sweep, width) {
+    stroke(index, width, (t) => [radius * cos(start + sweep * t), radius * sin(start + sweep * t)]);
+  }
+  switch (style) {
+    case "fractures":
+      // Seven short, broken shock lines with staggered reach.
+      for (let i = 0; i < 7; i++) {
+        const a = (i - 3) * 0.25, len = (i % 2 ? 31 : 42) + pulse * 5;
+        stroke(i, i % 2 ? 2.6 : 4.6, (t) => {
+          const kink = 3 * sin(PI * t) * Math.asin(sin(10 * t + i + 2 * time));
+          return [-cos(a) * len * t, sin(a) * len * t + kink];
+        });
       }
+      break;
+    case "iron":
+      // A square hammering stroke with two compressed pressure bars.
+      for (const j of [-1, 0, 1])
+        stroke(j, 6, (t) => [-t * (length - 7 * abs(j)), j * 9]);
+      for (let i = 0; i < 2; i++)
+        stroke(i, 3, (t) => [17 + 6 * (i + pulse) - 5 * (2 * t - 1) ** 4, 39 * t - 19.5]);
+      break;
+    case "crystals":
+    case "feathers":
+      for (let i = -3; i <= 3; i++) {
+        const a = i * 0.22, x = -15 + 0.7 * abs(i), y = 4.3 * i;
+        if (style === "crystals") {
+          const len = 34 + pulse * 6 - 5 * abs(i) - 7 * (i % 2 !== 0);
+          fleck(ctx, x, y, cos(a), -sin(a), len, 3.8, "#ffbd32");
+          fleck(ctx, x, y, cos(a), -sin(a), len, 1.4, "#fffedd");
+        } else {
+          stroke(i, 4, (t) => [-length * t * cos(a), sin(a) * length * t - 8 * sin(PI * t + time)]);
+        }
+      }
+      break;
+    case "spiral":
+    case "vortex":
+      // Outgoing corkscrew vs inward pull.
+      for (let i = 0; i < 2; i++) {
+        const phase = i * PI + time * (style === "spiral" ? 4 : -4);
+        stroke(i, 5.5, (t) => {
+          const a = 5.7 * t + phase, r = 6 + t * 20;
+          return [(style === "spiral" ? -19 * t : 0) + r * cos(a), r * sin(a)];
+        });
+      }
+      break;
+    case "silk":
+      for (const j of [-1, 1])
+        stroke(j, j > 0 ? 8 : 4, (t) => [
+          -(length + 4 * j) * t,
+          j * 6 + (6 + 5 * t) * sin(7 * t - time * 3 + j * 0.8),
+        ]);
+      break;
+    case "scales": {
+      const spine = (t) => [-length * t, 9 * sin(6 * t - time * 4)];
+      stroke(0, 6, spine);
+      for (let i = 0; i < 5; i++) {
+        const [x, y] = spine(0.36 + i * 0.14);
+        stroke(i, 2.4, (t) => [x - 5 * sin(PI * t), y + (t - 0.5) * (15 - i * 2)]);
+      }
+      break;
     }
+    case "mist":
+      for (let i = 0; i < 3; i++)
+        stroke(i, 9, (t) => [-length * t, (i - 1) * 9 + 17 * sin(4 * t + 2 * time + i) * t], 0.56);
+      break;
+    case "blossoms":
+      stroke(0, 4, (t) => [-length * t, 11 * sin(5 * t - 3 * time)]);
+      for (const j of [-1, 1]) {
+        const x = -25 - time * 10 + 5 * j, y = j * (9 + 4 * pulse);
+        for (let k = 0; k < 5; k++) petal(ctx, x, y, j * time * 2 + (k * TAU) / 5, 5 + 2 * pulse);
+        bloom(ctx, x, y, 3, 1);
+        petal(ctx, x - 6, y * 0.22, time * 3 + j, 4.5);
+        petal(ctx, x + 10, y * 1.45, time * 2 - j, 4);
+      }
+      break;
+    case "venom":
+      for (let i = 0; i < 2; i++)
+        stroke(i, 5, (t) => [-length * t, (i ? 10 : -10) + sin(6 * t + time * 3 + i) * 5]);
+      for (let i = 0; i < 12; i++) {
+        const u = (R() + time * 0.5) % 1, x = -10 - u * 32, y = (R() - 0.5) * 36;
+        const r = (1.6 + R() * 3) * sin(PI * u);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fillStyle = "#b97503";
+        ctx.fill();
+        ctx.strokeStyle = "#ffec80";
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        bloom(ctx, x - r * 0.3, y - r * 0.3, r * 0.8, 1);
+      }
+      break;
+    case "sun":
+      for (let i = 0; i < 3; i++) arc(i, 23 + pulse * 2, (i * TAU) / 3 + time, 1.9, 3);
+      for (let i = 0; i < 12; i++) {
+        const a = i * PI / 6 + time, r = 24 + pulse * 2;
+        fleck(ctx, r * cos(a), r * sin(a), cos(a), sin(a), 10, 1.6, "#fff6ad");
+      }
+      break;
+    case "peaks":
+      for (let i = 0; i < 3; i++)
+        stroke(i, 4, (t) => [-length * t * 0.8, 7 * (i - 1) + 10 * abs(sin(6 * t - time))]);
+      break;
+    case "ivory":
+      for (const j of [-1, 0, 1])
+        stroke(j, j ? 3 : 5, (t) => [-(length - 9 * abs(j)) * t, j * (7 + 5 * t) + 2 * sin(5 * t + time)]);
+      arc(0, 21 + pulse * 3, -1.1, 2.2, 2.4);
+      break;
   }
-  for (let j = 0; j < 3; j++) {
-    let path = (t) => {
-      const a = (t - 0.5) * (2.51 - 0.43 * j) + 0.12 * sin(time * 6 + j);
-      return [24 * cos(a) - j * 2.1 + time * 4, 26 * sin(a)];
-    };
-    brush(ctx, path, [2.35, 0.73, 0.91][j], 101 + j, 0.9 - j * 0.13, true);
-  }
-  for (let j = 0; j < 43; j++) {
-    let a = (R() - 0.5) * 2.23,
-      r = 23 + R() * 8 + time * 6;
-    fleck(
-      ctx,
-      r * cos(a),
-      r * sin(a),
-      cos(a),
-      sin(a),
-      2 + 5 * R(),
-      0.26 + R() * 0.68,
-      j % 3 ? "#fff8be" : "#ffae1a",
-    );
-  }
-  for (let j = 0; j < 19; j++) {
-    const u = (R() + time * 0.43) % 1,
-      x = -10 - u * 33,
-      sign = j % 2 ? 1 : -1,
-      y = sign * (6 + R() * 14) + sin(7 * u + j) * 3;
-    if (style === "blossoms" && j < 10) {
-      const count = j < 3 ? 5 : 1;
-      for (let k = 0; k < count; k++) petal(ctx, x, y, time * 3 + j + (k * TAU) / 5, j < 3 ? 4 : 3);
-    } else if (style === "crystals" || style === "feathers") {
-      fleck(ctx, x, y, -1, sign * 0.64, 7 + R() * 13, 1.5 + R() * 2, "#ffe97e");
-      fleck(ctx, x, y, -1, sign * 0.64, 9 + R() * 9, 0.63, "#ffffea");
-    } else if (style === "venom" || style === "scales") {
-      ctx.beginPath();
-      ctx.arc(x, y, 0.7 + 2.5 * R(), 0, TAU);
-      ctx.fillStyle = "#b97503";
-      ctx.fill();
-      ctx.strokeStyle = "#ffec80";
-      ctx.lineWidth = 0.69;
-      ctx.stroke();
-    } else fleck(ctx, x, y, -1, sign * 0.35, R() * 8, 0.3 + R(), "#ffc42b");
-  }
-  if (["sun", "vortex", "spiral", "mist"].includes(style)) {
-    for (let i = 0; i < 3; i++) {
-      brush(
-        ctx,
-        (t) => {
-          const a = t * (style === "sun" ? 1.34 : 3) + (i * TAU) / 3 + time * (style === "vortex" ? -4 : 2),
-            r = style === "sun" ? 23 + 2 * i : 9 + 18 * t;
-          return [cos(a) * r, sin(a) * r];
-        },
-        i === 0 ? 4 : 2,
-        i + 482,
-        0.92,
-        true,
-      );
+  if (["fractures", "iron", "ivory", "peaks"].includes(style)) {
+    for (let i = 0; i < 12; i++) {
+      const a = (R() - 0.5) * 2.23, r = 20 + R() * 6 + time * 6;
+      fleck(ctx, r * cos(a), r * sin(a), cos(a), sin(a), 2 + 5 * R(), 0.4 + R(), "#fff8be");
     }
   }
   return c;
@@ -694,7 +744,8 @@ for (const id of Object.keys(styles)) {
   const [, style] = styles[id];
   for (let i = 0; i < 10; i++) write(id, "strike", i, wake(style, i));
 }
-for (const pose of ["fist", "palm", "grasp"]) {
+for (const pose of new Set(Object.values(styles).map(([kind]) => kind))) {
+  if (pose === "emblem") continue;
   const model = hand(pose),
     k = pose === "fist" ? 21 : pose === "grasp" ? 23 : 18;
   for (let i = 0; i < 32; i++) {
@@ -705,7 +756,7 @@ for (const pose of ["fist", "palm", "grasp"]) {
       c.getContext("2d").drawImage(
         layer,
         160 - layer.width / 2,
-        160 - layer.height / 2 + (pose === "palm" ? 25 : 0),
+        160 - layer.height / 2 + (pose === "fist" || pose === "grasp" ? 0 : 25),
       );
       decorate(c, style);
       write(id, "pose", i, c);

@@ -14,6 +14,8 @@ from tools.art.pack_battle_vfx import (
 )
 
 LAYER_SCALE = {'pose': 4 / 3, 'strike': 1.5, 'emblem': .64}
+# Size both layers around their shared pivot without losing source detail.
+DISPLAY_SCALE = .85
 
 
 def encode_layer(directory, eft, phase, count, pivot):
@@ -48,8 +50,8 @@ def pack(directory, destination, eft):
     for phase, (frames, _) in clips.items():
         info = meta['phases'].setdefault(phase, {})
         if phase in LAYER_SCALE:
-            scale = LAYER_SCALE[phase]
-            info.update(scale=[scale, scale], alpha=.86 if phase == 'strike' else 1.)
+            scale = DISPLAY_SCALE * LAYER_SCALE[phase]
+            info.update(scale=[scale, scale], alpha=.80 if phase == 'strike' else 1.)
         info.update(start=cursor, count=len(frames))
         cursor += len(frames)
     write_vfx_zip(target, clips.items(), meta)

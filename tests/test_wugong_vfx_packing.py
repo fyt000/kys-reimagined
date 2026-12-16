@@ -52,6 +52,10 @@ class WugongPackingTests(unittest.TestCase):
             self.assertEqual(len(clips['pose'][0]), 32)
             self.assertEqual(clips['pose'][1][0], (30, 30))
             self.assertEqual(clips['strike'][1][0], (52, 28))
+            # Both trimmed layers retain the same apparent pixel scale after packing.
+            for phase, density in [('pose', 4 / 3), ('strike', 1.5)]:
+                for scale in meta['phases'][phase]['scale']:
+                    self.assertAlmostEqual(scale / density, .85)
             pack_strike(directory, directory, 42)
             self.assertEqual(read_packaged_clips(target), (meta, clips))
 
