@@ -49,7 +49,7 @@ public:
 
     void drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
         Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale, int frameIndex,
-        const std::function<void()>& beforeDraw = {});
+        const std::function<void()>& beforeDraw = {}, std::span<const BattleSceneRenderMath::WallFade> fades = {});
     void drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
         Pointf anchor, Pointf right, const Camera& camera, std::uint8_t alpha,
         const std::function<void()>& beforeDraw = {});
@@ -59,7 +59,8 @@ private:
     void drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting, Pointf anchor, Pointf right,
         const Project& project, std::uint8_t alpha, float cellSize,
         const std::function<void()>& beforeDraw = {}, float spriteScale = 1.0f,
-        const Camera* nearClipCamera = nullptr, int frameIndex = 0);
+        const Camera* nearClipCamera = nullptr, int frameIndex = 0,
+        std::span<const BattleSceneRenderMath::WallFade> fades = {});
 
     BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
     BattleFogOfWar::ActorLightColumn actor_light_column_;

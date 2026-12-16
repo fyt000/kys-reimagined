@@ -9,6 +9,7 @@
 #include "Types.h"
 #include "UiTypes.h"
 #include "battle/BattleFacing.h"
+#include "battle/BattleMath.h"
 
 #include <algorithm>
 #include <array>
@@ -106,11 +107,11 @@ inline float wallFadeOpacity(float t)
 // A fighter can be sorted in front of a wall while straddling its base.
 // Measure distance to the diamond in world coordinates, allowing half a stance
 // beyond its edge so the fade eases out as the fighter steps clear.
+inline constexpr float WallStanceMargin = 14.f;
 inline float wallContactOpacity(Pointf foot, Pointf center, float tileWidth)
 {
-    constexpr float stance = 14.f;
     const float distance = std::abs(foot.x - center.x) + std::abs(foot.y - center.y);
-    return wallFadeOpacity(1.f - std::clamp((distance - tileWidth) / stance, 0.f, 1.f));
+    return wallFadeOpacity(1.f - std::clamp((distance - tileWidth) / WallStanceMargin, 0.f, 1.f));
 }
 
 inline float wallBaseOpacity(std::span<const Pointf> feet, Pointf center, float tileWidth)
@@ -128,28 +129,98 @@ inline float classicWallShade(float offset, float tileWidth, float left, float r
     return std::lerp(left, right, std::clamp(.5f + offset * 2.f / tileWidth, 0.f, 1.f));
 }
 
-// Adjacent wall sprites sample the same soft ellipse in screen space.
-struct ClassicWallContact
+// Adjacent wall faces sample the same soft ellipse in screen space.
+struct WallFade
 {
-    FPoint foot;
+    FPoint center;
     float opacity;
-    static constexpr float radiusX = 36.f;
-    static constexpr float radiusY = 68.f;
-    static constexpr float centerHeight = 52.f;
+    float radiusX, radiusY;
+
+    static WallFade classic(FPoint foot, float opacity)
+    {
+        return {{foot.x, foot.y - 52.f}, opacity, 36.f, 68.f};
+    }
 
     bool intersects(SDL_FRect wall) const
     {
-        const float cy = foot.y - centerHeight;
-        return wall.x < foot.x + radiusX && wall.x + wall.w > foot.x - radiusX
-            && wall.y < cy + radiusY && wall.y + wall.h > cy - radiusY;
+        return wall.x < center.x + radiusX && wall.x + wall.w > center.x - radiusX
+            && wall.y < center.y + radiusY && wall.y + wall.h > center.y - radiusY;
     }
 
     float sample(FPoint p) const
     {
-        const float x = (p.x - foot.x) / radiusX;
-        const float y = (p.y - foot.y + centerHeight) / radiusY;
+        const float x = (p.x - center.x) / radiusX;
+        const float y = (p.y - center.y) / radiusY;
         const float t = std::min(1.f, x * x + y * y);
         return std::lerp(opacity, 1.f, t * t * (3.f - 2.f * t));
+    }
+};
+
+inline float wallOpacityAt(std::span<const WallFade> fades, FPoint screen)
+{
+    float opacity = 1.f;
+    for (const auto& fade : fades) opacity = std::min(opacity, fade.sample(screen));
+    return opacity;
+}
+
+class FighterWallFades
+{
+    struct Fighter
+    {
+        int id;
+        Pointf foot;
+        WallFade fade;
+        bool drawn{};
+    };
+    std::pmr::vector<Fighter> fighters_;
+    std::pmr::vector<WallFade> nearby_;
+
+public:
+    FighterWallFades(std::pmr::memory_resource* memory, std::size_t count) : fighters_(memory), nearby_(memory)
+    {
+        fighters_.reserve(count);
+        nearby_.reserve(count);
+    }
+
+    void add(int id, Pointf foot, WallFade fade) { fighters_.push_back({id, foot, fade}); }
+
+    void markDrawn(int id)
+    {
+        for (auto& fighter : fighters_)
+            if (fighter.id == id)
+            {
+                fighter.drawn = true;
+                return;
+            }
+    }
+
+    // Valid until the next wall. Before a fighter is drawn, include the full
+    // contact distance plus one neighboring cell so the fade crosses the join.
+    std::span<const WallFade> forWall(SDL_FRect bounds, Pointf center, float tileWidth)
+    {
+        nearby_.clear();
+        for (const auto& fighter : fighters_)
+        {
+            if (!fighter.fade.intersects(bounds)) continue;
+            auto fade = fighter.fade;
+            if (fighter.drawn) fade.opacity = wallFadeOpacity(1.f);
+            else if (fade.opacity == 1.f || std::abs(fighter.foot.x - center.x)
+                + std::abs(fighter.foot.y - center.y) > 3 * tileWidth + WallStanceMargin) continue;
+            nearby_.push_back(fade);
+        }
+        return nearby_;
+    }
+};
+
+struct PaperWallStyle
+{
+    std::array<float, 4> shade{1, 1, 1, 1};
+    std::span<const WallFade> fades;
+
+    SDL_FColor sample(SDL_FColor color, FPoint screen, float u, float v) const
+    {
+        const float light = std::lerp(std::lerp(shade[0], shade[1], u), std::lerp(shade[3], shade[2], u), v);
+        return {color.r * light, color.g * light, color.b * light, color.a * wallOpacityAt(fades, screen)};
     }
 };
 
@@ -199,11 +270,16 @@ inline float classicWallOpacity(const VisibleTorsos& torsos, SDL_FRect wall,
     });
 }
 
-inline float paperWallOpacity(const VisibleTorsos& torsos, const std::array<FPoint, 4>& quad)
+inline SDL_FRect paperWallBounds(const std::array<FPoint, 4>& quad)
 {
     const auto [left, right] = std::ranges::minmax(quad, {}, &FPoint::x);
     const auto [top, bottom] = std::ranges::minmax(quad, {}, &FPoint::y);
-    const SDL_FRect wall{left.x, top.y, right.x - left.x, bottom.y - top.y};
+    return {left.x, top.y, right.x - left.x, bottom.y - top.y};
+}
+
+inline float paperWallOpacity(const VisibleTorsos& torsos, const std::array<FPoint, 4>& quad)
+{
+    const auto wall = paperWallBounds(quad);
     return wallOpacity(torsos, wall, [&](SDL_FRect overlap) {
         // Integrate the width inside the projected face, excluding the empty corners
         // of slanted sides and diamond-shaped caps.
@@ -212,7 +288,7 @@ inline float paperWallOpacity(const VisibleTorsos& torsos, const std::array<FPoi
         for (int i = 0; i < 8; ++i)
         {
             const float y = overlap.y + (i + .5f) * step;
-            float x0 = right.x, x1 = left.x;
+            float x0 = wall.x + wall.w, x1 = wall.x;
             auto a = quad.back();
             for (auto b : quad)
             {
@@ -767,11 +843,32 @@ inline bool isStructuralWall(const KysChess::BiomeKitCellLayers& cell)
     return paperCellWallHeight(&cell) > 36.f;
 }
 
+inline Pointf wallCellCenter(int x, int y, int coordCount, float tileWidth)
+{
+    return {(x - y + coordCount) * tileWidth, (x + y) * tileWidth};
+}
+
+inline float nearbyWallOpacity(const KysChess::BiomeKitScenePlan& plan, Pointf foot, float tileWidth, bool paper)
+{
+    // Paper masonry starts at the grid corner, while classic sprites are centered on it.
+    if (paper) foot.y -= tileWidth;
+    const auto cell = KysChess::Battle::battleIsometricGridPosition(foot, plan.kGridSize, tileWidth);
+    constexpr int last = KysChess::BiomeKitScenePlan::kGridSize - 1;
+    float opacity = 1.f;
+    for (int y = std::max(0, cell.y - 1); y <= std::min(last, cell.y + 1); ++y)
+        for (int x = std::max(0, cell.x - 1); x <= std::min(last, cell.x + 1); ++x)
+        {
+            const auto& tile = plan.at(x, y);
+            if (!isStructuralWall(tile) || isBiomeKitCaveRock(tile)) continue;
+            opacity = std::min(opacity, wallContactOpacity(foot, wallCellCenter(x, y, plan.kGridSize, tileWidth), tileWidth));
+        }
+    return opacity;
+}
+
 // Half-cell [ix-0.5, ix+0.5] x [iy-0.5, iy+0.5] diamond corners matching battleIsometricGridPosition rounding.
 inline std::array<Pointf, 4> paperCaveCellCorners(int ix, int iy, int coordCount, float tileWidth)
 {
-    const float cx = static_cast<float>(-iy + ix + coordCount) * tileWidth;
-    const float cy = static_cast<float>(iy + ix) * tileWidth;
+    const auto [cx, cy, cz] = wallCellCenter(ix, iy, coordCount, tileWidth);
     return {
         Pointf{ cx, cy - tileWidth, 0.0f },             // (ix - 0.5, iy - 0.5)
         Pointf{ cx + tileWidth, cy, 0.0f },             // (ix + 0.5, iy - 0.5)

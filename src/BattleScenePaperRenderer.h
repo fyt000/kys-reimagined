@@ -155,9 +155,13 @@ private:
 
     struct CachedPlane
     {
-        int vertexBegin{}, vertexEnd{};
-        int indexBegin{}, indexEnd{};
-        bool ready{};
+        struct Mesh
+        {
+            int vertexBegin{}, vertexEnd{};
+            int indexBegin{}, indexEnd{};
+            bool ready{};
+        };
+        Mesh normal, refined;
         std::optional<std::array<FPoint, 4>> wallQuad;
     };
 
@@ -192,7 +196,7 @@ private:
         bool capturePlaneForOverlay = false,
         const BattleSceneRenderMath::CaveCurve* curve = nullptr,
         const BattleSceneRenderMath::VisibleTorsos* torsos = nullptr, CachedPlane* cache = nullptr,
-        float baseOpacity = 1.f);
+        float baseOpacity = 1.f, const BattleSceneRenderMath::PaperWallStyle* wallStyle = nullptr);
     void updatePaperBuildings(const Context& ctx, Point cameraCell);
 
     Uint64 last_control_ticks_{};

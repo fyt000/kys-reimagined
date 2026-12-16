@@ -20,10 +20,10 @@ constexpr double CORPSE_SHADOW_Y_OFFSET_RATIO = 0.1;
 constexpr double CORPSE_BODY_SCALE_X = 0.5;
 constexpr double CORPSE_BODY_SCALE_Y = 1.0;
 
-using BattleSceneRenderMath::ClassicWallContact;
+using BattleSceneRenderMath::WallFade;
 
 template<int rows>
-void drawShadedWall(const std::array<SDL_Vertex, 4>& quad, std::span<const ClassicWallContact> contacts,
+void drawShadedWall(const std::array<SDL_Vertex, 4>& quad, std::span<const WallFade> contacts,
     float anchorX, float leftShade, float rightShade, auto&& submit)
 {
     constexpr int cols = 6, stride = cols + 1;
@@ -47,8 +47,7 @@ void drawShadedWall(const std::array<SDL_Vertex, 4>& quad, std::span<const Class
             vertex.position = {px, std::lerp(a.position.y, b.position.y, v)};
             vertex.tex_coord = {std::lerp(a.tex_coord.x, b.tex_coord.x, u), std::lerp(a.tex_coord.y, b.tex_coord.y, v)};
             vertex.color = {a.color.r * shade, a.color.g * shade, a.color.b * shade, a.color.a};
-            for (const auto& contact : contacts)
-                vertex.color.a = std::min(vertex.color.a, contact.sample(vertex.position));
+            vertex.color.a *= BattleSceneRenderMath::wallOpacityAt(contacts, vertex.position);
         }
     }
     submit(mesh, indices);
@@ -653,25 +652,17 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     }
     // Find the strongest contact once per fighter, then share it across tile boundaries.
     const auto feet = BattleSceneRenderCommon::fighterFeet(preparedActors);
-    std::pmr::vector<ClassicWallContact> contacts(frameMemory), nearby(frameMemory);
-    for (const auto& foot : feet)
-    {
-        float opacity = 1.f;
-        const auto cell = ctx.battleMap.pos90To45(foot.x, foot.y);
-        for (int y = std::max(0, cell.y - 1); y <= std::min(COORD_COUNT - 1, cell.y + 1); ++y)
-            for (int x = std::max(0, cell.x - 1); x <= std::min(COORD_COUNT - 1, cell.x + 1); ++x)
-            {
-                const auto& tile = kitPlan.at(x, y);
-                if (!BattleSceneRenderMath::isStructuralWall(tile) || BattleSceneRenderMath::isBiomeKitCaveRock(tile)) continue;
-                const auto center = ctx.battleMap.pos45To90(x, y);
-                opacity = std::min(opacity, BattleSceneRenderMath::wallContactOpacity(foot, center, TILE_W));
-            }
-        if (opacity < 1.f)
-            contacts.push_back({{float(renderWorldX(foot.x)), float(renderWorldY(foot.y / 2))}, opacity});
-    }
+    BattleSceneRenderMath::FighterWallFades fighters(frameMemory, feet.size());
     for (const auto& actor : preparedActors)
     {
         const auto& unit = *actor.unit;
+        if (unit.alive && !actor.white)
+        {
+            const auto foot = actor.sortPosition;
+            const float opacity = BattleSceneRenderMath::nearbyWallOpacity(kitPlan, foot, TILE_W, false);
+            const FPoint screen{float(renderWorldX(foot.x)), float(renderWorldY(BattleSceneRenderCommon::renderGroundY(foot)))};
+            fighters.add(unit.id, foot, WallFade::classic(screen, opacity));
+        }
         ClassicDrawInfo info;
         info.unitId = actor.castsShadow ? unit.id : -1;
         info.tex = actor.tex;
@@ -900,9 +891,11 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 {float(scalex), float(zoomY)}, 0);
             renderPosition = {int(std::round(anchored.x)), int(std::round(anchored.y))};
         }
+        std::span<const WallFade> nearby;
         if (d.unitId >= 0 && !d.white && ctx.sceneUnits.requireRuntimeUnit(d.unitId).alive
             && d.tex->shadowFootprint().valid)
         {
+            fighters.markDrawn(d.unitId);
             const auto solid = d.tex->logicalBounds(d.tex->shadowFootprint().solidBounds);
             const auto r = BattleSceneRenderMath::fighterTorso(solid, float(d.tex->dx), float(d.tex->dy));
             const SDL_FRect torso{renderPosition.x + r.x, renderPosition.y - r.y - r.h, r.w, r.h};
@@ -913,14 +906,14 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             const SDL_FRect wall{float(renderPosition.x - d.tex->dx), float(renderPosition.y - d.tex->dy),
                 std::floor(d.tex->w * d.scale), std::floor(d.tex->h * d.scale)};
-            float opacity = rock ? BattleSceneRenderMath::wallBaseOpacity(feet, d.p, TILE_W) : 1.f;
-            nearby.clear();
-            if (!rock)
-                for (const auto& contact : contacts)
-                    if (contact.intersects(wall)) nearby.push_back(contact);
-            if (!torsos.empty())
-                opacity = std::min(opacity, BattleSceneRenderMath::classicWallOpacity(torsos, wall, d.tex->kitSolidRows()));
-            d.alpha = d.color.a = capTint.a = static_cast<uint8_t>(255 * opacity);
+            if (rock)
+            {
+                float opacity = BattleSceneRenderMath::wallBaseOpacity(feet, d.p, TILE_W);
+                if (!torsos.empty())
+                    opacity = std::min(opacity, BattleSceneRenderMath::classicWallOpacity(torsos, wall, d.tex->kitSolidRows()));
+                d.alpha = d.color.a = capTint.a = static_cast<uint8_t>(255 * opacity);
+            }
+            else nearby = fighters.forWall(wall, d.p, TILE_W);
         }
         if (rock && (d.curve.curved || (d.caveMask & 6) != 6))
         {
@@ -953,7 +946,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             const float u1 = static_cast<float>(src.x + src.w) * invW;
             const float v1 = static_cast<float>(src.y + src.h) * invH;
             const Color tint = rock ? capTint : d.color;
-            const bool softContact = d.structuralWall && !nearby.empty();
+            const bool softContact = !nearby.empty();
             const float shade = softContact || leftShade != rightShade ? 1.f : leftShade;
             const SDL_FColor fc{tint.r * shade / 255.f, tint.g * shade / 255.f, tint.b * shade / 255.f, d.alpha / 255.f};
             const std::array<SDL_Vertex, 4> quad{{
@@ -974,7 +967,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             {
                 ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,
                     {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, frameIdx,
-                    [&] { flushSpriteBatch(); });
+                    [&] { flushSpriteBatch(); }, nearby);
             }
             continue;
         }

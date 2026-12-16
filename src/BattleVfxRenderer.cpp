@@ -294,7 +294,8 @@ void BattleLightingRenderer::drawSampledSurface(Texture* texture, std::span<cons
 template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize,
-    const std::function<void()>& beforeDraw, float spriteScale, const Camera* nearClipCamera, int frameIndex)
+    const std::function<void()>& beforeDraw, float spriteScale, const Camera* nearClipCamera, int frameIndex,
+    std::span<const BattleSceneRenderMath::WallFade> fades)
 {
     if (alpha == 0 || !lighting.hasLights()) return;
     const float logicalW = float(texture.w) * spriteScale;
@@ -408,6 +409,10 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         }
     }
     if (!anyDiffuse || !anyInFront) return;
+    if (!fades.empty())
+        for (std::size_t i = 0; i < size; ++i)
+            diffuse_[i].a = scatter_[i].a = static_cast<uint8_t>(
+                alpha * BattleSceneRenderMath::wallOpacityAt(fades, actor_destination_[i]));
 
     std::span<const FPoint> drawDest = actor_destination_;
     std::span<const FPoint> baseSource = mesh.source;
@@ -460,11 +465,11 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
 
 void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale, int frameIndex,
-    const std::function<void()>& beforeDraw)
+    const std::function<void()>& beforeDraw, std::span<const BattleSceneRenderMath::WallFade> fades)
 {
     drawActor(texture, lighting, anchor, {1, 0, 0}, [=](Pointf point) -> FPoint {
         return {screenAnchor.x + point.x - anchor.x, screenAnchor.y - point.z + anchor.z};
-    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, beforeDraw, spriteScale, nullptr, frameIndex);
+    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, beforeDraw, spriteScale, nullptr, frameIndex, fades);
 }
 
 void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,

@@ -1112,6 +1112,43 @@ TEST_CASE("A fighter standing in a wall fades it before the torso is drawn", "[c
     CHECK(wallBaseOpacity(feet, center, 36) == 1.f);
 }
 
+TEST_CASE("Wall contact follows the classic and paper tile centers and excludes cave cliffs", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    auto& wall = plan.at(26, 23);
+    wall.paperWallHeight = 96;
+    CHECK(nearbyWallOpacity(plan, {2412, 1744}, 36, false) == wallFadeOpacity(1.f));
+    CHECK(nearbyWallOpacity(plan, {2412, 1744}, 36, true) == 1.f);
+    CHECK(nearbyWallOpacity(plan, {2412, 1820}, 36, false) == 1.f);
+    CHECK(nearbyWallOpacity(plan, {2412, 1820}, 36, true) == wallFadeOpacity(1.f));
+    wall.foregroundPrimary = {BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase};
+    CHECK(nearbyWallOpacity(plan, {2412, 1800}, 36, true) == 1.f);
+    CHECK(nearbyWallOpacity(plan, {2412, 1764}, 36, false) == 1.f);
+}
+
+TEST_CASE("Masonry fades agree across a join before and after drawing the fighter", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    FighterWallFades fighters(std::pmr::get_default_resource(), 1);
+    const Pointf foot{100, 146};
+    const float partial = wallContactOpacity(foot, {100, 100}, 36);
+    fighters.add(7, foot, WallFade::classic({100, 152}, partial));
+    const auto sampleJoin = [&](float y) {
+        return wallOpacityAt(fighters.forWall({82, 40, 36, 120}, {100, y}, 36), {100, 100});
+    };
+    CHECK(sampleJoin(100) == partial);
+    CHECK(sampleJoin(28) == partial);
+    CHECK(sampleJoin(-44) == 1.f);
+    fighters.markDrawn(7);
+    CHECK(sampleJoin(100) == wallFadeOpacity(1.f));
+    CHECK(sampleJoin(28) == sampleJoin(100));
+    const auto fades = fighters.forWall({82, 40, 36, 120}, {100, 100}, 36);
+    CHECK(wallOpacityAt(fades, {100, 32}) == 1.f);
+    CHECK(wallOpacityAt(fades, {118, 100}) > wallFadeOpacity(1.f));
+}
+
 TEST_CASE("Classic wall brightness agrees throughout the overlap of adjacent wall sprites", "[chess][atmosphere]")
 {
     using namespace BattleSceneRenderMath;
@@ -1124,7 +1161,7 @@ TEST_CASE("Classic wall brightness agrees throughout the overlap of adjacent wal
 TEST_CASE("Classic wall contact fades across a tile join and ends before the next tile", "[chess][atmosphere]")
 {
     using namespace BattleSceneRenderMath;
-    const ClassicWallContact contact{{100, 152}, wallFadeOpacity(1.f)};
+    const auto contact = WallFade::classic({100, 152}, wallFadeOpacity(1.f));
     CHECK(contact.intersects({64, 40, 36, 120}));
     CHECK(contact.intersects({100, 40, 36, 120}));
     CHECK_FALSE(contact.intersects({136, 40, 36, 120}));
@@ -1135,6 +1172,28 @@ TEST_CASE("Classic wall contact fades across a tile join and ends before the nex
     CHECK(contact.sample({82, 100}) < 1.f);
     CHECK(contact.sample({136, 100}) == 1.f);
     CHECK(contact.sample({100, 32}) == 1.f);
+}
+
+TEST_CASE("Paper wall sides and caps share fog and fighter fades at their joins", "[chess][atmosphere]")
+{
+    using namespace BattleSceneRenderMath;
+    const SDL_FColor base{1.f, .8f, .6f, 1.f};
+    const std::array fades{WallFade{{100, 80}, wallFadeOpacity(1.f), 40, 75},
+                           WallFade{{110, 80}, .8f, 40, 75}};
+    const PaperWallStyle side{{.6f, 1.f, 1.f, .6f}, fades};
+    const PaperWallStyle next{{1.f, .7f, .7f, 1.f}, fades};
+    const PaperWallStyle cap{{.7f, .8f, 1.f, .6f}, fades};
+    const auto center = side.sample(base, {100, 80}, .5f, 0);
+    CHECK(center.a == wallFadeOpacity(1.f));
+    CHECK(center.r == cap.sample(base, {100, 80}, .5f, 1).r);
+    CHECK(center.a == cap.sample(base, {100, 80}, .5f, 1).a);
+    const auto edge = side.sample(base, {126, 90}, 1, .5f);
+    CHECK(edge.r == next.sample(base, {126, 90}, 0, .5f).r);
+    CHECK(edge.a == next.sample(base, {126, 90}, 0, .5f).a);
+    CHECK(edge.a > center.a);
+    CHECK(edge.a < 1.f);
+    CHECK(next.sample(base, {160, 90}, 1, .5f).a == 1.f);
+    CHECK(PaperWallStyle{}.sample(base, {100, 80}, .5f, 0).a == 1.f);
 }
 
 TEST_CASE("Only substantial wall coverage fades a previously drawn torso", "[chess][atmosphere]")
