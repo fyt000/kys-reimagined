@@ -7,7 +7,7 @@ struct SystemSettingsData
 {
     bool operator==(const SystemSettingsData&) const = default;
     bool positionSwapEnabled = true;
-    int musicVolume = 25;
+    int musicVolume = 51;
     int soundVolume = 15;
     bool manualCamera = false;
     int battleSpeed = 1;
