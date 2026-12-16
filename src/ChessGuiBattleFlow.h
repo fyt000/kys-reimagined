@@ -18,7 +18,20 @@
 namespace KysChess
 {
 
-enum class BattleOverviewAction { Start, Map, List };
+enum class BattleOverviewAction { Start, Map };
+
+// Each row stays at its deployment slot, even when the map editor changes its occupant.
+template <typename Unit>
+void applyBattleOverviewSwaps(std::vector<const Unit*>& rows,
+    const std::vector<std::pair<int, int>>& swaps, std::size_t& applied)
+{
+    while (applied < swaps.size())
+    {
+        const auto [first, second] = swaps[applied++];
+        std::iter_swap(std::ranges::find(rows, first, &Unit::unitId),
+            std::ranges::find(rows, second, &Unit::unitId));
+    }
+}
 
 inline constexpr std::size_t battleOverviewGoal(BattleOverviewAction action,
     std::size_t formation, std::size_t combat)

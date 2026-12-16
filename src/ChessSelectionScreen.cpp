@@ -758,7 +758,7 @@ void ChessSelectionScreen::compose()
     if (layout_ == ChessSelectionLayout::CharacterDialog)
     {
         constexpr UiRect dialog{ 304, 38, 672, 644 };
-        modalShell(dialog, title_, true);
+        modalShell(dialog, title_, true, { modalFill.r, modalFill.g, modalFill.b, 255 });
         auto& close = button({ ControlKey::Back }, { dialog.x + dialog.w - 60, dialog.y + 14, 44, 44 },
             {}, resultAction(-1), { .icon = Icon::Close });
         if (!focusedChild()) close.focus();

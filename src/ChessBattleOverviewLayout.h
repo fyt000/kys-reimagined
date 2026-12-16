@@ -12,8 +12,7 @@ inline constexpr int synergiesPerRow = 8;
 inline constexpr int synergiesPerPage = 2 * synergiesPerRow;
 inline constexpr int synergyRowHeight = 32;
 inline constexpr UiGeometry::TableColumns<10> columns{ { 0, 48, 180, 224, 308, 376, 444, 512, 520, 592 } };
-inline constexpr UiRect mapFormation{ 688, 658, 154, 46 };
-inline constexpr UiRect listFormation{ 854, 658, 154, 46 };
+inline constexpr UiRect mapFormation{ 854, 658, 154, 46 };
 inline constexpr UiRect proceed{ 1020, 658, 228, 46 };
 inline constexpr int statColumnStart = 3;
 inline constexpr int statColumnEnd = 7;
@@ -42,6 +41,13 @@ inline UiRect row(int side, int index, int rowCount)
     assert(side >= 0 && side < 2 && index >= 0 && index < rowCount);
     const int height = rowHeight(rowCount);
     return { team(side).x + 12, rowsTop + index * height, 592, height };
+}
+
+inline int swapTarget(UiPoint point, int source, int allies, int rowCount)
+{
+    for (int i = 0; i < allies; ++i)
+        if (i != source && row(0, i, rowCount).contains(point)) return i;
+    return -1;
 }
 
 inline UiRect equipment(UiRect rowFrame, int slot)

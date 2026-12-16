@@ -411,9 +411,9 @@ inline UiRect modalFrame()
     return UiRect{ 328, 234, 624, 252 };
 }
 
-inline void modalShell(UiRect frame, const std::string& title, bool closable = false)
+inline void modalShell(UiRect frame, const std::string& title, bool closable = false, Color fill = modalFill)
 {
-    panel(frame.x, frame.y, frame.w, frame.h, modalFill);
+    panel(frame.x, frame.y, frame.w, frame.h, fill);
     label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - (closable ? 100 : 64));
 }
 }    // namespace KysChess::ChessUiStyle

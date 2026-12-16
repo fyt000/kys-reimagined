@@ -2,11 +2,9 @@
 
 #include "Button.h"
 #include "ChessGameSession.h"
-#include "ChessGuiBattleFlow.h"
-#include "ChessSelectionScreen.h"
 #include "ChessUiStyle.h"
-#include "Font.h"
 #include "PointerInput.h"
+#include "UiGestures.h"
 #include "UiScreen.h"
 
 #include <algorithm>
@@ -169,77 +167,12 @@ private:
     UiPressGesture press_;
 };
 
-UiTask<void> runMapBasedSwap(
-    UiFlow& ui,
-    const BattleSceneUnitStore& units,
-    std::span<const int> allies,
-    const BattlePositionSwap::HitTargetsProvider& hitTargets,
-    const BattlePositionSwap::SwapHandler& onSwap)
-{
-    PositionSwapNode node(units, allies, hitTargets, onSwap);
-    co_await ui.run(node);
-}
-
-UiTask<void> runListBasedSwap(
-    UiFlow& ui,
-    const BattleSceneUnitStore& units,
-    std::span<const int> allies,
-    const BattlePositionSwap::SwapHandler& onSwap)
-{
-    if (allies.size() < 2)
-    {
-        co_return;
-    }
-
-    const auto buildNames = [&](int highlight = -1) {
-        int maximumNameWidth = 0;
-        int maximumCoordinateWidth = 0;
-        for (const int unitId : allies)
-        {
-            const auto& unit = units.requireRuntimeUnit(unitId);
-            maximumNameWidth = std::max(maximumNameWidth, Font::getTextDrawSize(unit.name));
-            maximumCoordinateWidth = std::max(
-                maximumCoordinateWidth,
-                Font::getTextDrawSize(std::format("({},{})", unit.grid.x, unit.grid.y)));
-        }
-
-        std::vector<std::string> names;
-        for (int index = 0; index < static_cast<int>(allies.size()); ++index)
-        {
-            const auto& unit = units.requireRuntimeUnit(allies[index]);
-            const auto coordinate = std::format("({},{})", unit.grid.x, unit.grid.y);
-            const int gap = maximumNameWidth - Font::getTextDrawSize(unit.name)
-                + maximumCoordinateWidth - Font::getTextDrawSize(coordinate)
-                + 2;
-            names.push_back(std::format("{}{}{}", unit.name, std::string(gap, ' '), coordinate));
-            if (index == highlight) names.back() += "  已選";
-        }
-        return names;
-    };
-
-    KysChess::ChessSelectionPosition firstPosition, secondPosition;
-    for (;;)
-    {
-        const int first = co_await KysChess::runChessChoiceMenu(ui, "列表佈陣 · 選擇第一個陣位", buildNames(),
-                                                                KysChess::ChessChoiceStyle::Options, &firstPosition);
-        if (first < 0) break;
-
-        const int second = co_await KysChess::runChessChoiceMenu(ui, "選擇要交換的陣位", buildNames(first),
-                                                                 KysChess::ChessChoiceStyle::Options, &secondPosition);
-        if (second < 0 || second == first)
-        {
-            continue;
-        }
-
-        onSwap(allies[first], allies[second]);
-    }
-}
 }    // namespace
 
 namespace BattlePositionSwap
 {
 UiTask<void> edit(
-    UiFlow& ui, KysChess::BattleOverviewAction action,
+    UiFlow& ui,
     const KysChess::ChessGameSession& session,
     const BattleSceneUnitStore& units,
     const HitTargetsProvider& hitTargets,
@@ -250,10 +183,7 @@ UiTask<void> edit(
     const auto legalActions = session.legalActions();
     const auto swap = std::ranges::find(legalActions, ChessActionType::SwapPositions, &ChessLegalActionDescriptor::type);
     assert(swap != legalActions.end());
-    assert(action != BattleOverviewAction::Start);
-    if (action == BattleOverviewAction::Map)
-        co_await runMapBasedSwap(ui, units, swap->candidateIds, hitTargets, onSwap);
-    else
-        co_await runListBasedSwap(ui, units, swap->candidateIds, onSwap);
+    PositionSwapNode node(units, swap->candidateIds, hitTargets, onSwap);
+    co_await ui.run(node);
 }
 }    // namespace BattlePositionSwap

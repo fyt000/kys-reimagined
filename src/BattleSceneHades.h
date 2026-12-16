@@ -34,7 +34,6 @@
 namespace KysChess
 {
 class BattleAssetPreparation;
-enum class BattleOverviewAction;
 class ChessGameSession;
 }
 
@@ -52,7 +51,8 @@ public:
 
     void beginPreview();
     void revealFighters(const std::vector<int>& heads);
-    UiTask<void> editFormation(UiFlow& ui, KysChess::BattleOverviewAction choice);
+    UiTask<void> editFormation(UiFlow& ui);
+    void swapFormationPositions(int first, int second);
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 

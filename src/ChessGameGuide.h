@@ -69,7 +69,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
                 : std::format("主線共 {} 關，本難度不設固定強敵戰；失敗後可調整陣容再試", balance.totalFights), Tone::Information},
             {std::format("主線勝利獲得 {} 經驗；強敵勝利獲得 {} 經驗；金幣、利息與額外羈絆收入可在整備頂列查看", balance.battleExp, balance.bossBattleExp)},
             {"戰前總覽顯示雙方計入開戰加成的數值。點選棋子開啟角色詳情，也可直接點選裝備、羈絆或內功查看效果"},
-            {"可直接點選「開始戰鬥」，或先用「地圖佈陣」、「列表佈陣」交換位置。載入時也可先選，資源就緒且關閉詳情後便會繼續"},
+            {"可直接點選「開始戰鬥」，或拖曳我方棋子到另一列交換陣位，也可使用「地圖佈陣」。載入時也可先選，資源就緒且關閉詳情後便會繼續"},
             {"開啟系統設定「戰前點擊空白處繼續」後，也可點擊總覽的空白處開戰"},
         }},
         {"棋子與升星", {
@@ -132,7 +132,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {content.attackTags().melee.guardEnabled() ? "近戰護身：" + meleeGuardDescription : "本局未啟用近戰護身"},
             {"攻擊者的命中觸發機率隨該擊威力等比例降低，最高為原機率。必定生效的命中效果照常觸發"},
             {"遠程以彈道攻擊。標有貫穿的彈道命中後繼續飛行，可擊中後方敵人"},
-            {"佈陣預設開啟；戰前可選「地圖佈陣」或「列表佈陣」，返回後仍可切換另一種方式", Tone::Highlight},
+            {"佈陣預設開啟；在戰前總覽拖曳我方棋子即可交換陣位，也可進入「地圖佈陣」查看或調整位置", Tone::Highlight},
             {"地圖佈陣時，直接點選兩枚有藍色標記的我方棋子交換位置；再點已選棋子可取消"},
             {"開戰後自動戰鬥，右上圖示可切換速度、視角、鏡頭及暫停"},
             {"日誌隨時可開啟，戰鬥會繼續，內容即時更新；需要仔細閱讀時，可在日誌內暫停戰鬥", Tone::Information},

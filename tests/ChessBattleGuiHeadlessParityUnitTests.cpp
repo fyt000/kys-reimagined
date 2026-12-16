@@ -78,6 +78,43 @@ TEST_CASE("initial battle camera converts the integer allied grid average to wor
     CHECK(center.world.y != averagedWorld.y);
 }
 
+TEST_CASE("prebattle rows follow repeated swaps with each character's equipment", "[chess][battle][gui][preview]")
+{
+    const ChessPreparedBattleUnitAnalysis a{.unitId = 7, .weaponItemId = 42};
+    const ChessPreparedBattleUnitAnalysis b{.unitId = 3, .armorItemId = 16};
+    const ChessPreparedBattleUnitAnalysis c{.unitId = 12};
+    std::vector<const ChessPreparedBattleUnitAnalysis*> rows{&a, &b, &c};
+    std::vector<std::pair<int, int>> swaps{{7, 3}};
+    std::size_t applied{};
+    applyBattleOverviewSwaps(rows, swaps, applied);
+    CHECK(rows[0]->armorItemId == 16);
+    CHECK(rows[1]->weaponItemId == 42);
+    swaps.emplace_back(7, 12);
+    swaps.emplace_back(12, 3);
+    applyBattleOverviewSwaps(rows, swaps, applied);
+    CHECK(rows[0] == &c);
+    CHECK(rows[1] == &b);
+    CHECK(rows[2] == &a);
+    CHECK(applied == swaps.size());
+}
+
+TEST_CASE("prebattle swaps only target another occupied allied row", "[chess][battle][gui][preview][layout]")
+{
+    namespace Layout = ChessBattleOverviewLayout;
+    for (int count = 2; count <= Layout::maximumUnits; ++count)
+    {
+        const auto at = [count](UiRect frame) {
+            return Layout::swapTarget({float(frame.x + 1), float(frame.y + 1)}, 0, 2, count);
+        };
+        CHECK(at(Layout::row(0, 0, count)) == -1);
+        CHECK(at(Layout::row(0, 1, count)) == 1);
+        CHECK(at(Layout::equipment(Layout::row(0, 1, count), 1)) == 1);
+        CHECK(at(Layout::row(1, 1, count)) == -1);
+        if (count > 2) CHECK(at(Layout::row(0, 2, count)) == -1);
+        CHECK(at(Layout::proceed) == -1);
+    }
+}
+
 TEST_CASE("prebattle overview keeps both teams, equipment, neigong and synergy pages clear of the action bar",
           "[chess][battle][gui][preview][layout]")
 {
@@ -87,10 +124,8 @@ TEST_CASE("prebattle overview keeps both teams, equipment, neigong and synergy p
     CHECK_FALSE(UiGeometry::intersection(Layout::team(0), Layout::team(1)));
     CHECK(Layout::proceed.y + Layout::proceed.h <= 720);
     CHECK(Layout::proceed.x + Layout::proceed.w <= 1280);
-    CHECK(Layout::mapFormation.x + Layout::mapFormation.w < Layout::listFormation.x);
-    CHECK(Layout::listFormation.x + Layout::listFormation.w < Layout::proceed.x);
+    CHECK(Layout::mapFormation.x + Layout::mapFormation.w < Layout::proceed.x);
     CHECK(Layout::mapFormation.y == Layout::proceed.y);
-    CHECK(Layout::listFormation.y == Layout::proceed.y);
     for (int count = 1; count <= Layout::maximumUnits; ++count)
     {
         for (int side = 0; side < 2; ++side)
@@ -590,7 +625,6 @@ TEST_CASE("the overview allows formation editors before direct battle start", "[
     constexpr std::size_t formation = 3;
     constexpr std::size_t combat = 9;
     CHECK(battleOverviewGoal(BattleOverviewAction::Map, formation, combat) == formation);
-    CHECK(battleOverviewGoal(BattleOverviewAction::List, formation, combat) == formation);
     CHECK(battleOverviewGoal(BattleOverviewAction::Start, formation, combat) == combat);
 }
 

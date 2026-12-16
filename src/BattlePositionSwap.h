@@ -12,7 +12,6 @@
 namespace KysChess
 {
 class ChessGameSession;
-enum class BattleOverviewAction;
 }
 
 namespace BattlePositionSwap
@@ -21,7 +20,7 @@ using HitTargetsProvider = std::function<std::span<const BattleScenePieceHitTarg
 using SwapHandler = std::function<void(int firstUnitId, int secondUnitId)>;
 
 UiTask<void> edit(
-    UiFlow& ui, KysChess::BattleOverviewAction action,
+    UiFlow& ui,
     const KysChess::ChessGameSession& session,
     const BattleSceneUnitStore& units,
     const HitTargetsProvider& hitTargets,

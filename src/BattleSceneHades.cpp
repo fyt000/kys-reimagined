@@ -984,19 +984,23 @@ void BattleSceneHades::revealFighters(const std::vector<int>& heads)
     initializeScenePresentationUnits(ids);
 }
 
-UiTask<void> BattleSceneHades::editFormation(UiFlow& ui, KysChess::BattleOverviewAction choice)
+UiTask<void> BattleSceneHades::editFormation(UiFlow& ui)
 {
-    co_await BattlePositionSwap::edit(ui, choice, *session_transition_source_, scene_units_,
+    co_await BattlePositionSwap::edit(ui, *session_transition_source_, scene_units_,
         [this]() -> std::span<const BattleScenePieceHitTarget> { return piece_hit_targets_; },
-        [this](int first, int second) {
-            const auto result = session_transition_source_->beginAction({
-                .type = KysChess::ChessActionType::SwapPositions,
-                .chessInstanceId = first,
-                .targetChessInstanceId = second,
-            });
-            assert(result.accepted);
-            formation_preview_runtime_->swapSetupUnitPositions(first, second);
-        });
+        [this](int first, int second) { swapFormationPositions(first, second); });
+}
+
+void BattleSceneHades::swapFormationPositions(int first, int second)
+{
+    const auto result = session_transition_source_->beginAction({
+        .type = KysChess::ChessActionType::SwapPositions,
+        .chessInstanceId = first,
+        .targetChessInstanceId = second,
+    });
+    assert(result.accepted);
+    // Early list drags are already included when the preview is created.
+    if (formation_preview_runtime_) formation_preview_runtime_->swapSetupUnitPositions(first, second);
 }
 
 UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation)
