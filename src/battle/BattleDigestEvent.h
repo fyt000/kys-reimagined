@@ -4,8 +4,6 @@
 #include "BattleGameplayEvent.h"
 
 #include <compare>
-
-#include <cstdint>
 #include <vector>
 
 namespace KysChess::Battle

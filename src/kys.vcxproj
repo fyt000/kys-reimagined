@@ -192,7 +192,13 @@
     <ClInclude Include="ChessContentLoader.h" />
     <ClInclude Include="ChessDiagnostics.h" />
     <ClInclude Include="ChessJsonProtocol.h" />
+    <ClInclude Include="ChessAutomaticAdvanceResult.h" />
+    <ClInclude Include="ChessBattleMapDefinition.h" />
     <ClInclude Include="ChessGameContent.h" />
+    <ClInclude Include="ChessGameContentData.h" />
+    <ClInclude Include="ChessItemDefinition.h" />
+    <ClInclude Include="ChessMagicDefinition.h" />
+    <ClInclude Include="ChessRoleDefinition.h" />
     <ClInclude Include="ChessGameSession.h" />
     <ClInclude Include="ChessManagementRules.h" />
     <ClInclude Include="ChessReplayHash.h" />

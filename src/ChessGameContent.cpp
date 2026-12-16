@@ -1,6 +1,5 @@
 #include "ChessGameContent.h"
 #include "ChessGameContentData.h"
-#include "battle/BattleAttackDelivery.h"
 #include "ChessBeveHash.h"
 
 #include "BiomeKit.h"

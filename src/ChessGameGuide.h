@@ -2,6 +2,8 @@
 #define KYS_SRC_CHESS_GAME_GUIDE_H
 
 #include "ChessGameContent.h"
+#include "ChessNeigong.h"
+#include "battle/BattleAttackForm.h"
 #include "ChessGlossary.h"
 #include "ChessManagementRules.h"
 

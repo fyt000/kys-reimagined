@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../Point.h"
-#include "BattleAttackDelivery.h"
+#include "BattleAttackForm.h"
 #include "BattleEventSemantics.h"
 #include "BattlePresentationStyle.h"
 #include <cstdint>
