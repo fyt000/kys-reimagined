@@ -3,6 +3,7 @@ with Node.js and @napi-rs/canvas 0.1.80 available to paint_strikes.cjs.
 """
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -36,11 +37,15 @@ def encode_layer(directory, eft, phase, count, pivot):
     return frames, anchors
 
 
-def pack(directory, destination, eft):
+def pack(directory, destination, eft, subject):
     target = destination / f'{eft}.zip'
     meta, clips = read_packaged_clips(target)
-    if (directory / f'{eft}-pose-0.png').exists():
+    if subject == 'pose':
+        clips.pop('emblem', None)
+        meta['phases'].pop('emblem', None)
         clips['pose'] = encode_layer(directory, eft, 'pose', 32, (40, 40))
+    elif subject != 'emblem' or 'pose' in clips:
+        raise ValueError(f'{eft}: expected an original animal painting for an emblem')
     elif 'emblem' not in clips:
         # Preserve the original moving wing and serpent paintings and center their pivots.
         frames, anchors = clips['strike']
@@ -64,10 +69,10 @@ def main():
     (ROOT / 'tmp').mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / 'tmp') as scratch:
         directory = Path(scratch)
-        subprocess.run(['node', Path(__file__).with_name('paint_strikes.cjs'), directory], check=True)
+        manifest = subprocess.check_output(['node', Path(__file__).with_name('paint_strikes.cjs'), directory])
         with ThreadPoolExecutor(max_workers=4) as pool:
-            tasks = [pool.submit(pack, directory, args.destination, int(file.name.split('-')[0]))
-                     for file in sorted(directory.glob('*-strike-0.png'))]
+            tasks = [pool.submit(pack, directory, args.destination, int(eft), subject)
+                     for eft, subject in json.loads(manifest).items()]
             for task in tasks:
                 task.result()
 

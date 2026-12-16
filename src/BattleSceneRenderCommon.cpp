@@ -169,7 +169,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
                 unit.alive ? unit.animation.actType : -1, unit.animation.actFrame)
             : realTowardsToFaceTowards(facing);
         const int renderActType = unit.alive ? unit.animation.actType : -1;
-        const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
+        const int renderActFrame = unit.alive ? presentation.fightFrame(unit) : 0;
         const Pointf picFacing = isPaper
             ? BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards)
             : facing;

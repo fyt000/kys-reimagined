@@ -114,7 +114,7 @@ struct BattleStrikeView
     float angle;
     Pointf scale;
 };
-BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, float screenAngle, int frame, int duration);
+BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, Pointf screenDirection, int frame, int duration);
 BattleVfxClip battleCommonVfxClip(BattleCommonVfx clip);
 
 // Wavefronts and multi-target contacts share a smaller scale so they do not obscure units.

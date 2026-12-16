@@ -650,9 +650,11 @@ void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& p
         const float size = scale * (.68f + .32f * windup);
         // The contact stays on the target. Keep the hand just behind it and
         // rotate only the energy brush, including the thin pressure front.
-        const Pointf center = anchor - Pointf{std::cos(angle), std::sin(angle)} * (size * 12.f);
+        const Pointf direction{std::cos(angle), std::sin(angle)};
+        const Pointf center = anchor - direction * (size * 12.f);
+        const auto view = battleStrikeView(profile, direction, frame, duration);
+        if (view.index < 0 || view.index >= group.getTextureCount()) return;
         drawBattleVfxSpriteTexture(group.group_[index], clip.scale, clip.alpha, center, size, angle, reveal, alpha);
-        const auto view = battleStrikeView(profile, angle, frame, duration);
         drawBattleVfxSpriteTexture(group.group_[view.index], view.scale, profile.strikeSubject->alpha,
             center, size, view.angle, 1.f, alpha);
         return;

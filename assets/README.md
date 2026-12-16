@@ -6,6 +6,7 @@ The game uses the tracked `cc/` and `resource/` directories. Authoring files sta
 - `assets/app_icon.png` — application icon source
 - `assets/cc/` — OpenCC Chinese conversion tables (Apache-2.0, see `licenses/OpenCC-Apache-2.0.txt`)
 - `assets/resource/fight/` — 98 chess-pool fighters and 121 non-pool fighters (2× WebP Q80)
+  - Optional `melee-contact.txt` in a fighter ZIP marks the first extended pose for each melee animation. Each line is a zero-based `style, frame` pair, e.g. `4, 4` for the fifth image of style 4. Count within one facing of the actual strip in `fightframe.txt`. All four facings share the marker. Unmarked animations use `floor(frameCount × 0.4)` with a minimum of 1 for moving strips. Preserve these markers when repacking and update them if the pose sequence changes.
 - `assets/resource/head/<headId>.webp` — 98 canonical portraits from `chess-avatars-ready.zip` and 122 non-pool portraits (256×256 Q80)
 - `assets/avatar-masters/<headId>.png` — matching native 340×340 RGBA masters. Edit these and export to the same head ID. Only the WebPs ship.
 - `assets/resource/battle_vfx/` — Q80 battle effects. Each clip uses one density. The optional `sprites@2x` entry lists whitespace-separated frame IDs stored at twice their logical width and height. All other frames are 1×. Keep `index.txt` anchors and `vfx.json` measurements in logical units.

@@ -216,7 +216,8 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
         auto* group = textures->getTextureGroup(std::format("fight/fight{:03}", unit.headId));
         auto& presentation = scene_units_.requirePresentation(unitId);
         presentation.fightGroup = group;
-        scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightFramesForGroup(group));
+        scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightFramesForGroup(group),
+            group->getFileContent("melee-contact.txt"));
         for (const int pic : KysChess::battleFightIdleFrameIndices(presentation.fightFrames))
         {
             if (auto* idle = BattleSceneRenderCommon::fightGroupTexture(group, pic))

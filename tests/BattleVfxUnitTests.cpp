@@ -94,12 +94,12 @@ TEST_CASE("Melee hand azimuth follows the projected direction and never rolls", 
     for (int i = 0; i < 32; ++i)
     {
         const float angle = i * std::numbers::pi_v<float> / 16;
-        const auto view = battleStrikeView(*profile, std::atan2(.5f * std::sin(angle), std::cos(angle)), 8, 14);
+        const auto view = battleStrikeView(*profile, {std::cos(angle), .5f * std::sin(angle)}, 8, 14);
         CHECK(view.index == 52 + i);
         CHECK(view.angle == 0);
         CHECK(view.scale.x > 0);
     }
-    CHECK(battleStrikeView(*profile, -.001f, 0, 14).index == 52);
+    CHECK(battleStrikeView(*profile, {1.f, -.001f}, 0, 14).index == 52);
     BattleAttackEffect effect;
     effect.WugongVfx = *profile;
     effect.WugongPhase = BattleVfxPhase::Strike;
@@ -117,13 +117,14 @@ TEST_CASE("Animal strikes mirror horizontally while their animation advances", "
     json.insert(json.find("\"strike\""), R"("emblem":{"start":52,"count":10},)");
     auto profile = parseBattleVfxProfile(1, json, 62);
     REQUIRE(profile);
-    const auto right = battleStrikeView(*profile, .6f, 0, 14);
-    const auto left = battleStrikeView(*profile, 2.6f, 13, 14);
+    const auto right = battleStrikeView(*profile, {.8f, .6f}, 0, 14);
+    const auto left = battleStrikeView(*profile, {-.8f, .6f}, 13, 14);
     CHECK(right.index == 52);
     CHECK(left.index == 61);
     CHECK(right.scale.x == -left.scale.x);
     CHECK(left.scale.x < 0);
     CHECK(left.scale.y > 0);
+    CHECK(left.angle == -right.angle);
     CHECK(std::abs(left.angle) < .5f);
 }
 

@@ -1,9 +1,12 @@
 #include "BattleSceneUnitStore.h"
 
 #include "BattleSceneRenderMath.h"
+#include "StringUtil.h"
 
-#include <cassert>
 #include <algorithm>
+#include <cassert>
+#include <sstream>
+#include <stdexcept>
 #include <utility>
 
 namespace
@@ -56,8 +59,9 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
 {
     assert(runtime_session_);
     std::vector<int> addedUnitIds;
-    for (const auto& runtimeUnit : runtime_session_->runtimeUnits())
+    for (const auto& record : runtime_session_->runtime().units.all())
     {
+        const auto& runtimeUnit = record.core;
         assert(runtimeUnit.id >= 0);
         const auto requiredSize = static_cast<std::size_t>(runtimeUnit.id + 1);
         if (presentation_.size() < requiredSize)
@@ -74,6 +78,13 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
         {
             assert(state.unitId == runtimeUnit.id);
         }
+        // The commit consumes the pending cast, then advances actFrame before
+        // publishing the tick. Keep its exact release through recovery.
+        using KysChess::Battle::BattleOperationType;
+        if (runtimeUnit.operationType != BattleOperationType::Melee && runtimeUnit.operationType != BattleOperationType::Dash)
+            state.meleeReleaseFrame.reset();
+        else if (const auto* cast = record.pendingCast())
+            state.meleeReleaseFrame = cast->castFrame + 1;
     }
     return addedUnitIds;
 }
@@ -146,9 +157,44 @@ void BattleSceneUnitStore::setUnitShake(int unitId, int shake)
     requirePresentation(unitId).shake = shake;
 }
 
-void BattleSceneUnitStore::setFightFrames(int unitId, std::array<int, 5> fightFrames)
+void BattleSceneUnitStore::setFightFrames(int unitId, std::array<int, 5> fightFrames, std::string_view meleeContacts)
 {
-    requirePresentation(unitId).fightFrames = fightFrames;
+    std::array<int, BattleSceneRenderMath::FightStyleCount> contacts{};
+    for (const auto& row : StringUtil::split(meleeContacts, "\r\n"))
+    {
+        std::istringstream pair(row);
+        int style{}, contact{};
+        char comma{}, extra{};
+        if (!(pair >> style >> comma >> contact) || comma != ',' || (pair >> extra)
+            || style < 0 || style >= BattleSceneRenderMath::FightStyleCount
+            || contact <= 0 || contact >= fightFrames[style] || contacts[style] != 0)
+            throw std::invalid_argument("Invalid or duplicate melee-contact.txt entry: " + row);
+        contacts[style] = contact;
+    }
+    // Unmarked strips typically land about two fifths of the way through.
+    for (std::size_t i = 0; i < fightFrames.size(); ++i)
+        if (contacts[i] == 0 && fightFrames[i] > 1)
+            contacts[i] = std::max(1, fightFrames[i] * 2 / 5);
+    auto& state = requirePresentation(unitId);
+    state.fightFrames = fightFrames;
+    state.meleeContactFrames = contacts;
+}
+
+int BattleSceneUnitPresentationState::fightFrame(const KysChess::Battle::BattleRuntimeUnit& unit) const
+{
+    const int frame = unit.animation.actFrame;
+    const int style = unit.animation.actType;
+    if (!meleeReleaseFrame || style < 0) return frame;
+    const int bank = BattleSceneRenderMath::resolveRenderFightStyle(fightFrames, style);
+    if (bank < 0) return frame;
+    const int contact = meleeContactFrames[bank];
+    const int release = *meleeReleaseFrame;
+    if (frame >= release) return contact + frame - release;
+    if (contact <= 1 || frame == 0) return 0;
+    // Enter the windup immediately, then accelerate into the strike. No
+    // pre-release tick can display the contact pose, even on a short cast.
+    const float t = float(frame) / release;
+    return 1 + int((contact - 1) * t * (1.f + t) * .5f);
 }
 
 void BattleSceneUnitStore::decreaseTransientPresentationState()

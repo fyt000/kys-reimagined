@@ -9,6 +9,7 @@
 #include <cassert>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 struct TextureGroup;
@@ -26,12 +27,16 @@ struct BattleSceneUnitPresentationState
     int unitId = -1;
     int shake = 0;
     std::array<int, 5> fightFrames{ };
+    std::array<int, 5> meleeContactFrames{};
+    std::optional<int> meleeReleaseFrame;
     TextureGroup* fightGroup{};
     float classicRoleInfoAnchorZ{};
     float paperRoleInfoAnchorZ{};
     mutable PaperFacingState paperFacing;
     int combatRevealFrames{ };
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
+
+    int fightFrame(const KysChess::Battle::BattleRuntimeUnit& unit) const;
 };
 
 class BattleSceneUnitStore
@@ -55,7 +60,7 @@ public:
 
 
     void setUnitShake(int unitId, int shake);
-    void setFightFrames(int unitId, std::array<int, 5> fightFrames);
+    void setFightFrames(int unitId, std::array<int, 5> fightFrames, std::string_view meleeContacts);
     void decreaseTransientPresentationState();
     void updateCombatVisibility(std::span<const KysChess::Battle::BattleGameplayEvent> events);
     bool combatVisible(int unitId) const;

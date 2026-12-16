@@ -22,6 +22,7 @@ from tools.content.chess_yaml_data import load_magics
 
 ROOT = Path(__file__).resolve().parents[2]
 PHASES = ('cast', 'flight', 'impact', 'dissipate')
+STRIKE_SUBJECTS = frozenset(('pose', 'emblem'))
 QUALITY = 80
 WEBP_METHOD = 6
 FAN, CHAIN, RING = 1, 2, 3  # magic.攻擊形態
@@ -673,7 +674,7 @@ def contact_clip(path, row, size, immediate, _modified_ns):
     return encode_clip([frame.convert('RGBA') for frame in frames], (size // 2, size // 2), density)
 
 
-def painted_clips(source, flight, *, impact_only=False, required=False):
+def painted_clips(source, flight, *, impact_only=False, required=False, include_strike=True):
     """Pack all authored forms of this skill, including shared family IDs."""
     clips = {}
 
@@ -686,7 +687,7 @@ def painted_clips(source, flight, *, impact_only=False, required=False):
             name = f'chain-forms-{page}.png'
             if available(name):
                 clips.update(chain_clips(load_paint(source / name), trail, head))
-        if flight in MELEE_ART and available('melee-forms.png'):
+        if include_strike and flight in MELEE_ART and available('melee-forms.png'):
             clips['strike'] = melee_clip(load_paint(source / 'melee-forms.png'), MELEE_ART[flight])
         if flight == 226:
             if available('meridian.png'):
@@ -712,6 +713,8 @@ def painted_clips(source, flight, *, impact_only=False, required=False):
             size = {221: 66, 224: 76, 226: 58}.get(flight, 100)
             clips['impact'] = contact_clip(path, row, size, flight in FLIGHT_ART, path.stat().st_mtime_ns)
     for phase, (name, rows, row, size, anchor) in STRIKE_ROWS.get(flight, {}).items():
+        if phase == 'strike' and not include_strike:
+            continue
         if (not impact_only or phase == 'impact') and available(name):
             clips[phase] = painted_sequence(load_paint(source / name), rows, row, phase, size, anchor)
     return clips
@@ -738,8 +741,12 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
         # Signature masters predate the directional layers in the runtime packs.
         if target.exists():
             runtime_meta, runtime = read_packaged_clips(target)
-            if 'pose' in runtime:
-                for phase in ('strike', 'pose'):
+            subjects = STRIKE_SUBJECTS.intersection(runtime)
+            if subjects:
+                for phase in STRIKE_SUBJECTS - subjects:
+                    existing_clips.pop(phase, None)
+                    existing_meta['phases'].pop(phase, None)
+                for phase in ('strike', *subjects):
                     existing_clips[phase] = runtime[phase]
                     existing_meta['phases'][phase] = runtime_meta['phases'][phase]
     elif target.exists():
@@ -764,11 +771,10 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
     # Two Forces uses a full-size directional canvas for its non-link phases.
     compact_chain = forms == {CHAIN} and flight != 305
     phase_clips = dict(existing_clips)
-    painted = painted_clips(source, flight, impact_only=impact_only, required=brushes_only)
     # A layered strike already has a procedural wake. Legacy melee sheets
     # contain the entire subject and would draw a second hand underneath it.
-    if 'pose' in phase_clips or 'emblem' in phase_clips:
-        painted.pop('strike', None)
+    painted = painted_clips(source, flight, impact_only=impact_only, required=brushes_only,
+                            include_strike=STRIKE_SUBJECTS.isdisjoint(phase_clips))
     for phase_idx, phase in enumerate(PHASES):
         # Fan conversions may still need a strip from the old base sheet.
         build_strip = phase == 'flight' and wave and 'wave' not in painted

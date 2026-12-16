@@ -301,10 +301,10 @@ const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfx
     std::unreachable();
 }
 
-BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, float screenAngle, int frame, int duration)
+BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, Pointf screenDirection, int frame, int duration)
 {
     const auto& clip = *profile.strikeSubject;
-    const float x = std::cos(screenAngle), y = std::sin(screenAngle);
+    const float x = screenDirection.x, y = screenDirection.y;
     if (profile.animatedEmblem)
     {
         // Reflect across the vertical axis and bank slightly, keeping the crest above the tail.

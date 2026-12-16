@@ -1167,7 +1167,7 @@ TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeath
 TEST_CASE("BattleSceneFrameApplier_StoresRoleAttackEchoWithoutChangingRuntimeAnimation", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
-    fixture.fixture.store.setFightFrames(0, { 4, 5, 0, 7, 8 });
+    fixture.fixture.store.setFightFrames(0, { 4, 5, 0, 7, 8 }, {});
     const auto before = fixture.fixture.store.requireRuntimeUnit(0).animation;
     BattlePresentationFrame frame;
     BattleVisualEvent echo;

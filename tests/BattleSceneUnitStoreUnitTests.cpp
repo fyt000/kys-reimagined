@@ -4,7 +4,9 @@
 #include "ChessBattleEffectTypes.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -206,13 +208,83 @@ TEST_CASE("BattleSceneUnitStore_ReadsRuntimeFieldsFromSession", "[battle][scene_
     CHECK(stored.animation.actFrame == 7);
 }
 
+TEST_CASE("Melee and dash sprites reach contact on the cast commit tick", "[battle][scene_unit_store]")
+{
+    using namespace KysChess::Battle;
+    const auto operation = GENERATE(BattleOperationType::Melee, BattleOperationType::Dash);
+    for (const int castFrame : { 4, 24, 25, 26 })
+    {
+        BattleRuntimeState runtime;
+        BattleRuntimeUnitRecord record;
+        record.core.id = 0;
+        record.core.operationType = operation;
+        record.core.animation.actType = 1;
+        record.action.pendingCast.emplace().castFrame = castFrame;
+        runtime.units.append(std::move(record));
+        BattleRuntimeSession session(std::move(runtime));
+        BattleSceneUnitStore store;
+        store.initialize(session);
+        store.setFightFrames(0, {0, 13, 0, 0, 0}, {});
+        const auto& pose = store.requirePresentation(0);
+        auto actor = store.requireRuntimeUnit(0);
+        int previous = 0;
+        for (int age = 0; age <= castFrame; ++age)
+        {
+            actor.animation.actFrame = age;
+            const int sprite = pose.fightFrame(actor);
+            CHECK(sprite >= previous);
+            CHECK(sprite < 5);
+            previous = sprite;
+        }
+        actor.animation.actFrame = castFrame + 1;
+        CHECK(pose.fightFrame(actor) == 5);
+        ++actor.animation.actFrame;
+        CHECK(pose.fightFrame(actor) == 6);
+        CHECK(store.requireRuntimeUnit(0).animation.actFrame == 0);
+    }
+}
+
+TEST_CASE("Melee timing uses the resolved strip's contact marker and leaves other actions alone",
+    "[battle][scene_unit_store]")
+{
+    StoreFixture fixture({makeSetupUnit(0, 0, 0, 0, {})});
+    fixture.store.setFightFrames(0, {0, 0, 0, 0, 7}, "4, 4");
+    auto& pose = fixture.store.requirePresentation(0);
+    auto actor = fixture.store.requireRuntimeUnit(0);
+    actor.animation.actType = 1;
+    actor.animation.actFrame = 12;
+    CHECK(pose.fightFrame(actor) == 12);
+    pose.meleeReleaseFrame = 12;
+    CHECK(pose.fightFrame(actor) == 4);
+    fixture.store.synchronizeRuntimeUnits();
+    CHECK_FALSE(pose.meleeReleaseFrame);
+    CHECK(pose.fightFrame(actor) == 12);
+}
+
+TEST_CASE("Two-image swings reserve their second pose for contact", "[battle][scene_unit_store]")
+{
+    StoreFixture fixture({makeSetupUnit(0, 0, 0, 0, {})});
+    const std::array counts{0, 2, 0, 0, 0};
+    for (const auto text : {"1", "5, 1", "1, 0", "1, 2", "3, 1", "1, 1\n1, 1", "1, 1x", "bad"})
+        CHECK_THROWS_AS(fixture.store.setFightFrames(0, counts, text), std::invalid_argument);
+    fixture.store.setFightFrames(0, counts, {});
+    auto& pose = fixture.store.requirePresentation(0);
+    pose.meleeReleaseFrame = 18;
+    auto actor = fixture.store.requireRuntimeUnit(0);
+    actor.animation.actType = 1;
+    actor.animation.actFrame = 17;
+    CHECK(pose.fightFrame(actor) == 0);
+    actor.animation.actFrame = 18;
+    CHECK(pose.fightFrame(actor) == 1);
+}
+
 TEST_CASE("BattleSceneUnitStore_OwnsPresentationFightFrames", "[battle][scene_unit_store]")
 {
     std::vector<KysChess::Battle::BattleSetupUnitInput> units;
     units.push_back(makeSetupUnit(3, 0, 1, 2, {10, 20, 0}));
     StoreFixture fixture(std::move(units));
 
-    fixture.store.setFightFrames(3, {2, 4, 6, 8, 10});
+    fixture.store.setFightFrames(3, {2, 4, 6, 8, 10}, {});
 
     CHECK(fixture.store.requirePresentation(3).fightFrames == std::array<int, 5>{2, 4, 6, 8, 10});
     CHECK(fixture.store.requireRuntimeUnit(3).fightFrames == std::array<int, 5>{});
