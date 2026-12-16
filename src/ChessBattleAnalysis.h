@@ -2,8 +2,7 @@
 #define KYS_SRC_CHESS_BATTLE_ANALYSIS_H
 
 #include "ChessCatalogQueries.h"
-#include "HeadlessBattleRunner.h"
-#include "PreparedChessBattle.h"
+#include "battle/BattleOutcome.h"
 
 #include <optional>
 #include <string>
@@ -11,6 +10,9 @@
 
 namespace KysChess
 {
+
+struct HeadlessBattleResult;
+struct PreparedChessBattle;
 
 struct ChessBattleSkillDamage
 {

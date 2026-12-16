@@ -1,4 +1,5 @@
 #include "BattleSetupFactory.h"
+#include "battle/BattleRuntimeSession.h"
 #include "BiomeKit.h"
 #include "ChessGameplayEffect.h"
 #include "ChessPvp.h"

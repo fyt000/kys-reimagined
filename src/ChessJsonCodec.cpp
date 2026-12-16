@@ -1,4 +1,6 @@
 #include "ChessJsonCodec.h"
+#include "HeadlessBattleRunner.h"
+#include "ChessManagementRules.h"
 
 #include "ChessActionText.h"
 #include "ChessAsciiBoard.h"

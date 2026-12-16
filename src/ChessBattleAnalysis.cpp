@@ -1,4 +1,5 @@
 #include "ChessBattleAnalysis.h"
+#include "HeadlessBattleRunner.h"
 #include "ChessBattleTerms.h"
 #include "ChessRuntimeConstants.h"
 

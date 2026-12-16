@@ -1,9 +1,8 @@
 #ifndef KYS_SRC_CHESS_GAME_SESSION_H
 #define KYS_SRC_CHESS_GAME_SESSION_H
 
-#include "ChessManagementRules.h"
 #include "ChessReplayJournal.h"
-#include "HeadlessBattleRunner.h"
+#include "ChessSessionTypes.h"
 
 #include <memory>
 #include <optional>
@@ -12,7 +11,15 @@
 namespace KysChess
 {
 
+class ChessGameContent;
 struct ChessSessionCheckpoint;
+struct HeadlessBattleResult;
+
+namespace Battle
+{
+struct BattleInitializationResult;
+class BattleRuntimeSession;
+}
 
 enum class ChessSessionExecutionMode
 {

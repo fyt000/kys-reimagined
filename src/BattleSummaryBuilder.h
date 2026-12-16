@@ -3,9 +3,13 @@
 
 #include "BattleReport.h"
 #include "battle/BattleOutcome.h"
-#include "battle/BattleRuntimeSession.h"
 
 #include <vector>
+
+namespace KysChess::Battle
+{
+class BattleRuntimeSession;
+}
 
 namespace KysChess
 {

@@ -1,4 +1,5 @@
 #include "ChessPreparedBattleAnalysis.h"
+#include "battle/BattleRuntimeSession.h"
 
 #include "BattleSetupFactory.h"
 #include "battle/BattleCoreEffects.h"

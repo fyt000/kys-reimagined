@@ -1,4 +1,5 @@
 #include "BattleSceneHud.h"
+#include "battle/BattleRuntimeSession.h"
 
 #include "BattleSceneControls.h"
 #include "BattleScenePauseControl.h"

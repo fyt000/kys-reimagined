@@ -1,4 +1,6 @@
 #include "ChessGameSession.h"
+#include "BattleReportCollector.h"
+#include "ChessManagementRules.h"
 
 #include "BattleSetupFactory.h"
 #include "ChessBattlePlanner.h"

@@ -1,4 +1,6 @@
 #include "ChessGameSession.h"
+#include "HeadlessBattleRunner.h"
+#include "ChessManagementRules.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessProgressionPlan.h"
 #include "ChessReplayJson.h"

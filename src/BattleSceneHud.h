@@ -3,10 +3,14 @@
 
 #include "Engine.h"
 #include "UiTypes.h"
-#include "battle/BattleRuntimeSession.h"
 
 #include <span>
 #include <vector>
+
+namespace KysChess::Battle
+{
+class BattleRuntimeSession;
+}
 
 struct BattleSceneHudControlState
 {

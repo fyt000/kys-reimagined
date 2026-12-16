@@ -1,4 +1,5 @@
 #include "ChessPreparationScreen.h"
+#include "ChessManagementRules.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessGuiSessionAdapter.h"
 #include "UIRenderer.h"

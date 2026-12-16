@@ -1,4 +1,5 @@
 #include "BattleSummaryBuilder.h"
+#include "battle/BattleRuntimeSession.h"
 
 #include <algorithm>
 

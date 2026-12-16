@@ -1,13 +1,13 @@
 #ifndef KYS_SRC_CHESS_PROGRESSION_RULES_H
 #define KYS_SRC_CHESS_PROGRESSION_RULES_H
 
-#include "HeadlessBattleRunner.h"
 #include "ChessGameContent.h"
-#include "PreparedChessBattle.h"
 #include "ChessSessionTypes.h"
 
 namespace KysChess
 {
+
+struct HeadlessBattleResult;
 
 class ChessProgressionRules
 {

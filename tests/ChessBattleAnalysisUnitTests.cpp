@@ -1,4 +1,5 @@
 #include "ChessBattleAnalysis.h"
+#include "HeadlessBattleRunner.h"
 #include "ChessJsonCodec.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "BattleLogTestHelpers.h"

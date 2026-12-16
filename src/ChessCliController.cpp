@@ -1,4 +1,5 @@
 #include "ChessCliController.h"
+#include "HeadlessBattleRunner.h"
 
 #include "ChessActionText.h"
 #include "ChessAsciiBoard.h"

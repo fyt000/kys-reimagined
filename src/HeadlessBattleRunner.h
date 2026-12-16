@@ -1,10 +1,10 @@
 #ifndef KYS_SRC_HEADLESS_BATTLE_RUNNER_H
 #define KYS_SRC_HEADLESS_BATTLE_RUNNER_H
 
-#include "BattleReportCollector.h"
 #include "BattleSummaryBuilder.h"
 #include "ChessReplayHash.h"
 #include "battle/BattleDigestEvent.h"
+#include "battle/BattleRuntimeSession.h"
 
 namespace KysChess
 {

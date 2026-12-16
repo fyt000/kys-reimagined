@@ -3,9 +3,13 @@
 
 #include "BattlefieldData.h"
 #include "PreparedChessBattle.h"
-#include "battle/BattleRuntimeSession.h"
 
 #include <vector>
+
+namespace KysChess::Battle
+{
+struct BattleRuntimeSessionCreationInput;
+}
 
 namespace KysChess
 {

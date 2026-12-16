@@ -2,7 +2,12 @@
 #define KYS_SRC_BATTLE_REPORT_COLLECTOR_H
 
 #include "BattleReport.h"
-#include "battle/BattleRuntimeSession.h"
+
+namespace KysChess::Battle
+{
+struct BattleInitializationResult;
+class BattleRuntimeSession;
+}
 
 class BattleReportCollector
 {

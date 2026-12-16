@@ -1,4 +1,5 @@
 #include "ChessExpeditionSummary.h"
+#include "ChessManagementRules.h"
 
 #include "ChessGameSession.h"
 #include "ChessMenuFormatting.h"

@@ -1,4 +1,5 @@
 #include "ChessBattlePlanner.h"
+#include "ChessManagementRules.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessJsonProtocol.h"
 #include "ChessJsonCodec.h"
