@@ -13,6 +13,14 @@ uv run --frozen --extra test python -m unittest discover -s tests -p 'test_tools
 
 For pip, run `python -m pip install -r requirements-test.txt` once in a local virtual environment. GUI viewers require Tk.
 
+## Cached Windows builds
+
+Use `pwsh -NoProfile -File tools/Build-Cached.ps1` for MSVC Debug iteration across worktrees. It requires the VS 2026 x64 tools, CMake 3.25+, Ninja, ccache (tested with 4.13.6), and `VCPKG_ROOT`. Run from a regular PowerShell terminal. The script initializes the developer shell in the child process. Pass `-Target kys_chess_cli` for just the CLI, `-CleanFirst` to rebuild from cached objects, or `-Configure` after changing presets or toolchains.
+
+Executables are under `build/windows-ninja-debug/src/`. Set `KYS_CHESS_CLI` to the absolute path of that CLI when testing this build with Python. Use the regular solution for Edit and Continue or release packaging. Cached Debug uses embedded symbols and may retain source paths from the checkout that populated the cache.
+
+The preset uses ccache's shared user storage with an isolated namespace. Keep depend mode enabled. MSVC's include trace gives ccache checkout-relative dependencies, while preprocessor line markers can reference headers in a different worktree. Inspect per-checkout statistics with `Get-Content build/ccache.stats | Where-Object { $_ -in 'direct_cache_hit', 'cache_miss' } | Group-Object`.
+
 ## Choosing tests
 
 Run from the checkout root. For isolated changes, choose the affected checks below. Combine rows when a change crosses a boundary. For docs or skills alone, check links and examples.
