@@ -1,4 +1,5 @@
 #include "ChessProgressionPlan.h"
+#include "ChessBeveHash.h"
 
 #include "ChessRewardRules.h"
 

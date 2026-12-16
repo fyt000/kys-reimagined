@@ -354,24 +354,8 @@ class BattleRuntimeUnits
     }
 
 public:
-    void reserve(std::size_t count)
-    {
-        records_.reserve(count);
-        recordIndexById_.reserve(count);
-    }
-
-    void append(BattleRuntimeUnitRecord record)
-    {
-        assert(record.id() >= 0);
-        assert(recordById(record.id()) == nullptr);
-        const auto unitId = static_cast<std::size_t>(record.id());
-        if (recordIndexById_.size() <= unitId)
-        {
-            recordIndexById_.resize(unitId + 1, MissingRecordIndex);
-        }
-        records_.push_back(std::move(record));
-        recordIndexById_[unitId] = records_.size() - 1;
-    }
+    void reserve(std::size_t count);
+    void append(BattleRuntimeUnitRecord record);
 
     decltype(auto) require(this auto& self, int unitId)
     {

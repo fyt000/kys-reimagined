@@ -1,4 +1,5 @@
 #include "ChessReplayJournal.h"
+#include "ChessBeveHash.h"
 
 namespace KysChess
 {

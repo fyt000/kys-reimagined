@@ -2,6 +2,7 @@
 
 #include <picosha2.h>
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace KysChess

@@ -1,4 +1,4 @@
-#include "ChessReplayHash.h"
+#include "ChessBeveHash.h"
 #include "ChessReplayJournal.h"
 
 #include <catch2/catch_test_macros.hpp>
