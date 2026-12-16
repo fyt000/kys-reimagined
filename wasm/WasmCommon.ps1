@@ -185,12 +185,32 @@ function Invoke-WasmConfigureBuild
         if (!(Test-Path 'build.ninja') -or !(Test-Path $stamp) -or
             [IO.File]::ReadAllText($stamp) -ne $signature) {
             Invoke-NativeCommand -FilePath 'emcmake' -ArgumentList @(
-                'cmake', $WasmDir, "-DCMAKE_BUILD_TYPE=$buildType",
+                'cmake', '--fresh', $WasmDir, "-DCMAKE_BUILD_TYPE=$buildType",
                 "-DWASM_DEPS_DIR=$deps", "-DCMAKE_PREFIX_PATH=$deps", '-G', 'Ninja'
             )
             [IO.File]::WriteAllText($stamp, $signature)
         }
-        Invoke-NativeCommand -FilePath 'emmake' -ArgumentList @('ninja')
+        # Wrap Clang inside emcc so ccache sees the actual compiler and its flags.
+        $cacheEnv = @{}
+        try {
+            if ($Development -and !$env:EM_COMPILER_WRAPPER -and (Get-Command ccache -ErrorAction SilentlyContinue)) {
+                $settings = @{
+                    EM_COMPILER_WRAPPER = 'ccache'
+                    CCACHE_BASEDIR = (Split-Path -Parent $WasmDir)
+                    CCACHE_NAMESPACE = 'kys-wasm-dev'
+                    CCACHE_STATSLOG = (Join-Path $BuildDir 'ccache.stats')
+                }
+                foreach ($name in $settings.Keys) {
+                    $cacheEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+                    [Environment]::SetEnvironmentVariable($name, $settings[$name])
+                }
+            }
+            Invoke-NativeCommand -FilePath 'emmake' -ArgumentList @('ninja')
+        } finally {
+            foreach ($name in $cacheEnv.Keys) {
+                [Environment]::SetEnvironmentVariable($name, $cacheEnv[$name])
+            }
+        }
         $binary = Get-Item -LiteralPath (Join-Path $BuildDir 'kyschess.wasm')
         $compressor = Get-Item -LiteralPath (Join-Path $WasmDir 'compress_wasm.py')
         $gzip = Get-Item -LiteralPath "$($binary.FullName).gz" -ErrorAction SilentlyContinue
