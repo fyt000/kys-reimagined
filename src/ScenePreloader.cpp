@@ -327,18 +327,18 @@ SpriteDecoder::SharedFrame* sharedFrame(SpriteDecoder& decoder, TextureWarpper& 
     const SpriteRawSource& source)
 {
     if (!texture.group_info_->zip.opened() || source.candidates.size() != 1 ||
-        (!source.fightSprite && !texture.group_info_->path.contains("/battle_vfx/"))) return nullptr;
+        (!source.fightSprite && !TextureGroup::isBattleVfxGroup(texture.group_info_->path))) return nullptr;
     const auto& bytes = source.candidates.front().bytes;
-    auto& frame = decoder.frame(std::hash<std::string_view>{}(bytes));
-    const auto* owner = frame.owner;
-    if (owner && owner != &texture)
-    {
-        if (owner->pixelsPerUnit != texture.pixelsPerUnit ||
-            TextureGroup::isFightGroup(owner->group_info_->path) != source.fightSprite ||
-            owner->group_info_->zip.readFile(std::to_string(owner->num_) + ".webp") != bytes)
-            return nullptr;
-    }
-    return &frame;
+    return &decoder.frame(std::hash<std::string_view>{}(bytes));
+}
+
+bool sameFrame(const TextureWarpper& owner, const SpriteRawSource& source)
+{
+    if (owner.pixelsPerUnit != source.pixelsPerUnit ||
+        TextureGroup::isFightGroup(owner.group_info_->path) != source.fightSprite) return false;
+    const auto original = owner.readPrimarySource(false);
+    return original && original->candidates.size() == 1 &&
+        original->candidates.front().bytes == source.candidates.front().bytes;
 }
 
 UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, bool optional)
@@ -352,42 +352,51 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
         co_await UiLoop::current().nextAnimationTick();
     }
     if (!loads.running()) co_return false;
+    co_await loads.checkpoint();
+    if (!loads.running() || textureReady(texture, mask)) co_return true;
+    if (auto source = texture.readPrimarySource(mask))
     {
         auto& decoder = UiLoop::current().spriteDecoder();
+        auto* shared = mask || optional || texture.tex_white || texture.isUploadPending()
+            ? nullptr : sharedFrame(decoder, texture, *source);
+        if (shared)
+        {
+            // A cancelled producer may be replaced before the waiter resumes.
+            // Validate the current owner only after waking, without holding a slot.
+            while (shared->decoding && loads.running()) co_await shared->staged.wait();
+            if (!loads.running() || textureReady(texture, mask)) co_return true;
+            if (shared->owner && textureReady(*shared->owner, false))
+            {
+                if (sameFrame(*shared->owner, *source))
+                {
+                    texture.sharePixels(*shared->owner);
+                    co_return true;
+                }
+                shared = nullptr;
+            }
+            else shared->decoding = true;
+        }
+        UiScopeExit publish([&] {
+            if (!shared) return;
+            shared->owner = textureReady(texture, false) ? &texture : nullptr;
+            shared->decoding = false;
+            shared->staged.notify();
+        });
         co_await decoder.acquire();
         UiScopeExit release([&] { decoder.release(); });
         co_await loads.checkpoint();
         if (!loads.running() || textureReady(texture, mask)) co_return true;
-        if (auto source = texture.readPrimarySource(mask))
+        SpriteDecodeJob job(std::move(*source));
+        auto decoded = co_await job.take(loads.checkpoint());
+        if (!loads.failedAsset().empty() || textureReady(texture, mask)) co_return true;
+        if (decoded.rgba)
         {
-            auto* shared = mask || optional ? nullptr : sharedFrame(decoder, texture, *source);
-            if (shared)
-            {
-                while (shared->owner && !textureReady(*shared->owner, false)) co_await shared->staged.wait();
-                if (shared->owner)
-                {
-                    if (!textureReady(texture, false)) texture.sharePixels(*shared->owner);
-                    co_return true;
-                }
-                shared->owner = &texture;
-            }
-            UiScopeExit publish([&] {
-                if (!shared) return;
-                if (!textureReady(texture, false)) shared->owner = nullptr;
-                shared->staged.notify();
-            });
-            SpriteDecodeJob job(std::move(*source));
-            auto decoded = co_await job.take(loads.checkpoint());
-            if (!loads.failedAsset().empty() || textureReady(texture, mask)) co_return true;
-            if (decoded.rgba)
-            {
-                StageUpload upload;
-                texture.applyPrimaryDecoded(decoded, optional);
-                co_return textureReady(texture, mask);
-            }
+            StageUpload upload;
+            texture.applyPrimaryDecoded(decoded, optional);
+            co_return textureReady(texture, mask);
         }
     }
-    // Missing or corrupt primary. Release the slot before requesting frames.
+    if (!loads.running()) co_return false;
     co_return co_await loadAnimation(loads, texture, mask, optional);
 }
 

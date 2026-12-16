@@ -1043,6 +1043,9 @@ TEST_CASE("shared battle pixels retain separate pivots across atlas publication"
     owner.tex[0] = color;
     owner.tex_rect[0] = {130, 220, 42, 96};
     owner.finishUpload();
+    CHECK(early.tex[0] == color);
+    CHECK(early.pendingColorPages[0] == nullptr);
+    CHECK(early.pendingUploads == 1);
     partial.sharePixels(owner);
     CHECK(partial.isUploadPending());
     CHECK_FALSE(early.loaded);
@@ -1063,5 +1066,33 @@ TEST_CASE("shared battle pixels retain separate pivots across atlas publication"
         CHECK(copy->whiteSourceRect().y == 30);
         CHECK_FALSE(copy->owns_tex[0]);
         CHECK_FALSE(copy->owns_tex_white);
+    }
+}
+
+TEST_CASE("shared masks are visible before color and cannot hide a discarded color page", "[texture][loading]")
+{
+    TextureWarpper owner, copy;
+    auto* color = reinterpret_cast<SDL_Texture*>(&owner);
+    auto* mask = reinterpret_cast<SDL_Texture*>(&copy);
+    owner.pendingColorPages[0] = color;
+    owner.pendingWhitePage = mask;
+    owner.pendingUploads = 2;
+    copy.sharePixels(owner);
+    owner.pendingWhitePage = nullptr;
+    owner.tex_white = mask;
+    owner.finishUpload();
+    REQUIRE(copy.pendingWhitePage == nullptr);
+    REQUIRE(copy.tex_white == mask);
+    CHECK_FALSE(copy.owns_tex_white);
+    CHECK(copy.pendingColorPages[0] == color);
+    CHECK(copy.pendingUploads == 1);
+    owner.pendingColorPages[0] = nullptr;
+    owner.finishUpload();
+    for (const auto* frame : {&owner, &copy})
+    {
+        CHECK_FALSE(frame->isUploadPending());
+        CHECK_FALSE(frame->loaded);
+        CHECK(frame->tex[0] == nullptr);
+        CHECK(frame->tex_white == mask);
     }
 }

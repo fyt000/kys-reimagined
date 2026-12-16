@@ -17,6 +17,7 @@ public:
     struct SharedFrame
     {
         TextureWarpper* owner{};
+        bool decoding{};
         UiSignal staged;
     };
     SharedFrame& frame(std::size_t key) { return frames_[key]; }

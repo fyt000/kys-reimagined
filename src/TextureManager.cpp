@@ -522,7 +522,7 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
 void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional)
 {
     if (!decoded.rgba) return;
-    if (loaded || isUploadPending())
+    if (tex[0] || isUploadPending())
     {
         if ((tex[0] || pendingColorPages[0]) && !tex_white && !pendingWhitePage && !decoded.whiteAlpha.empty())
             uploadWhiteMask(*this, decoded, allowSpriteAtlasGroup(group_info_->path), optional);
@@ -531,7 +531,7 @@ void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bo
     const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
     if (!uploadDecodedFrame(*this, 0, decoded, allowAtlas, !decoded.whiteAlpha.empty(), optional))
     {
-        loaded = true;
+        loaded = false;
         w = 0;
         h = 0;
         return;
@@ -635,7 +635,7 @@ void TextureWarpper::createWhiteTexture()
     {
         Engine::getInstance()->spriteAtlas().flushPageFor(pendingWhitePage);
     }
-    if (tex_white == nullptr && group_info_)
+    if (tex_white == nullptr && !isUploadPending() && group_info_)
     {
         auto source = readFrameSource(*group_info_, std::to_string(num_));
         if (!source && count == 1)
@@ -779,7 +779,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
         }
     }
     // Characters use group-wide density. VFX archives opt in per frame.
-    const auto hdFrameIds = info_.path.contains("/battle_vfx/") && hasRootFile(files, "sprites@2x")
+    const auto hdFrameIds = isBattleVfxGroup(info_.path) && hasRootFile(files, "sprites@2x")
         ? readRootTextFile(info_, "sprites@2x") : std::string{};
     initializeFrames(group_, indices, info_.pixelsPerUnit, hdFrameIds);
 

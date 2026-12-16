@@ -59,6 +59,17 @@ class WugongPackingTests(unittest.TestCase):
             self.assertEqual(meta['phases']['wave']['start'], 14)
             self.assertEqual(meta['phases']['pose']['start'], 15)
             self.assertEqual(len(clips['pose'][0]), 32)
+            # Both the time strip and every directional view are ordinary
+            # sprites. The intervening wave still needs its whole UV canvas.
+            sprites = effect_sprites(meta)
+            self.assertTrue(set(range(15, 47)) <= sprites)
+            self.assertIn(meta['phases']['strike']['start'], sprites)
+            self.assertNotIn(14, sprites)
+            baked = directory / 'baked.zip'
+            bake_pack(target, baked, fighter=False)
+            with ZipFile(target) as raw, ZipFile(baked) as staged:
+                for entry in ('vfx.json', 'index.txt', 'sprites@2x', '14.webp'):
+                    self.assertEqual(staged.read(entry), raw.read(entry))
             self.assertEqual(clips['pose'][1][0], (30, 30))
             self.assertEqual(clips['strike'][1][0], (52, 28))
             # Both trimmed layers retain the same apparent pixel scale after packing.

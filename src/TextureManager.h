@@ -125,7 +125,7 @@ struct TextureWarpper
     // Only the original owns the uploaded pixels.
     void sharePixels(TextureWarpper& source)
     {
-        assert(!loaded && !isUploadPending() && pixelsPerUnit == source.pixelsPerUnit);
+        assert(!tex[0] && !tex_white && !isUploadPending() && pixelsPerUnit == source.pixelsPerUnit);
         w = source.w;
         h = source.h;
         dx = authoredAnchor_.x - source.cropLeft();
@@ -135,10 +135,6 @@ struct TextureWarpper
         copyRegions(source);
         if (source.isUploadPending())
         {
-            // An explicit load() can flush the owner's pages before the next barrier.
-            pendingColorPages[0] = source.pendingColorPages[0];
-            pendingWhitePage = source.pendingWhitePage;
-            pendingUploads = source.pendingUploads;
             nextCopy_ = std::exchange(source.nextCopy_, this);
         }
     }
@@ -146,14 +142,15 @@ struct TextureWarpper
     void finishUpload()
     {
         assert(pendingUploads);
-        if (--pendingUploads) return;
-        loaded = true;
-        while (nextCopy_)
+        if (!--pendingUploads) loaded = tex[0] != nullptr;
+        // Color and mask pages can commit in either order. A synchronous
+        // draw must see the committed page even while the other is pending.
+        for (auto* copy = nextCopy_; copy;)
         {
-            auto* copy = nextCopy_;
-            nextCopy_ = std::exchange(copy->nextCopy_, nullptr);
             copy->copyRegions(*this);
+            copy = pendingUploads ? copy->nextCopy_ : std::exchange(copy->nextCopy_, nullptr);
         }
+        if (!pendingUploads) nextCopy_ = nullptr;
     }
 
     void load(bool optional = false, bool whiteMask = false);
@@ -173,8 +170,9 @@ private:
         tex_rect[0] = source.tex_rect[0];
         tex_white = source.tex_white;
         tex_white_rect = source.tex_white_rect;
-        pendingColorPages[0] = pendingWhitePage = nullptr;
-        pendingUploads = 0;
+        pendingColorPages[0] = source.pendingColorPages[0];
+        pendingWhitePage = source.pendingWhitePage;
+        pendingUploads = source.pendingUploads;
         loaded = source.loaded;
     }
     SDL_Point authoredAnchor_{};
@@ -204,6 +202,11 @@ public:
     static bool isFightGroup(std::string_view path)
     {
         return path.contains("/fight/") || path.contains("\\fight\\");
+    }
+
+    static bool isBattleVfxGroup(std::string_view path)
+    {
+        return path.contains("/battle_vfx/") || path.contains("\\battle_vfx\\");
     }
 
     static bool isCharacterGroup(std::string_view path)
