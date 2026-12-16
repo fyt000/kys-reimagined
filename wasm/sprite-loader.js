@@ -136,12 +136,24 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
         }
     }
 
-    function submit(heap, ptr, size, estimate) {
+    function submit(heap, header, headerSize, parts, estimate) {
         if (!limit) return 0;
+        let size = headerSize;
+        for (let i = 1; i < parts.length; i += 2) size += 4 + parts[i];
+        const packet = new Uint8Array(size);
+        packet.set(heap.subarray(header, header + headerSize));
+        const lengths = new DataView(packet.buffer);
+        let offset = headerSize;
+        for (let i = 0; i < parts.length; i += 2) {
+            const address = parts[i], length = parts[i + 1];
+            lengths.setUint32(offset, length, true);
+            packet.set(heap.subarray(address, address + length), offset + 4);
+            offset += 4 + length;
+        }
         const id = nextId;
         nextId = nextId >= 0x7fffffff ? 1 : nextId + 1;
         jobs.set(id, {});
-        encoded.set(id, {payload: heap.slice(ptr, ptr + size).buffer, estimate});
+        encoded.set(id, {payload: packet.buffer, estimate});
         if (!createWorker && limit > 1 && !workers.length && !scriptUrl) {
             loading ??= fetch(script).then(async response => {
                 if (!response.ok) throw new Error('Sprite worker HTTP ' + response.status);

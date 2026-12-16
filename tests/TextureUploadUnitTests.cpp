@@ -967,7 +967,7 @@ TEST_CASE("Fight decode preserves authored alpha in the texture, bounds and whit
 
 TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[render][texture]")
 {
-    // Q80 16x16 with a 4x4 opaque square centered at (8,8), baked by bake_fighters.py.
+    // Q80 16x16 with a 4x4 opaque square centered at (8,8), baked by bake_sprites.py.
     constexpr Uint8 image[] = {
         82,73,70,70,134,0,0,0,87,69,66,80,86,80,56,88,10,0,0,0,16,0,0,0,15,0,0,15,0,0,
         65,76,80,72,23,0,0,0,1,15,48,255,17,17,130,64,210,70,88,255,78,15,247,16,17,253,
@@ -980,6 +980,21 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
     source.fightSprite = source.computeShadowFootprint = true;
     source.pixelsPerUnit = 2;
     source.candidates.push_back({std::string(reinterpret_cast<const char*>(image), sizeof(image)), {}});
+    for (int density : {1, 2})
+    {
+        SpriteRawSource vfx;
+        vfx.pixelsPerUnit = density;
+        vfx.candidates = source.candidates;
+        vfx.candidates.front().bytes[sizeof(image) - 45] = 'V';
+        CHECK(estimateSpritePixelBytes(vfx) == 8 * 8 * 4);
+        const auto effect = decodeSpriteCandidates(vfx);
+        REQUIRE(effect.rgba);
+        CHECK(effect.rgba->w == 8);
+        CHECK(effect.cropOrigin.x == 4 / density);
+        CHECK(effect.cropOrigin.y == 4 / density);
+        CHECK(effect.whiteAlpha.empty());
+        CHECK_FALSE(effect.shadowFootprint.valid);
+    }
     CHECK(estimateSpritePixelBytes(source) == 8 * 8 * 5);
     const auto decoded = decodeSpriteCandidates(source);
     REQUIRE(decoded.rgba);
@@ -1005,4 +1020,48 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
     source.candidates[0].bytes[sizeof(image) - 40] = 63; // Outside the source image.
     CHECK(estimateSpritePixelBytes(source) == 16 * 16 * 5);
     CHECK(decodeSpriteCandidates(source).shadowFootprint.refX == 3.5f);
+}
+
+TEST_CASE("shared battle pixels retain separate pivots across atlas publication", "[texture][loading]")
+{
+    TextureWarpper owner, early, partial, late;
+    owner.setFrameAnchor(28, 104);
+    owner.dx -= 2;
+    owner.dy -= 4;
+    owner.w = 42;
+    owner.h = 96;
+    auto* color = reinterpret_cast<SDL_Texture*>(&owner);
+    auto* mask = reinterpret_cast<SDL_Texture*>(&late);
+    owner.pendingColorPages[0] = color;
+    owner.pendingWhitePage = mask;
+    owner.pendingUploads = 2;
+    for (auto* copy : {&early, &partial, &late}) copy->setFrameAnchor(30, 108);
+    early.sharePixels(owner);
+    CHECK(early.isUploadPending());
+    CHECK_FALSE(early.loaded);
+    owner.pendingColorPages[0] = nullptr;
+    owner.tex[0] = color;
+    owner.tex_rect[0] = {130, 220, 42, 96};
+    owner.finishUpload();
+    partial.sharePixels(owner);
+    CHECK(partial.isUploadPending());
+    CHECK_FALSE(early.loaded);
+    owner.pendingWhitePage = nullptr;
+    owner.tex_white = mask;
+    owner.tex_white_rect = {20, 30, 42, 96};
+    owner.finishUpload();
+    late.sharePixels(owner);
+    for (auto* copy : {&early, &partial, &late})
+    {
+        CHECK(copy->loaded);
+        CHECK_FALSE(copy->isUploadPending());
+        CHECK(copy->dx == 28);
+        CHECK(copy->dy == 104);
+        CHECK(copy->tex[0] == color);
+        CHECK(copy->tex_white == mask);
+        CHECK(copy->sourceRect().x == 130);
+        CHECK(copy->whiteSourceRect().y == 30);
+        CHECK_FALSE(copy->owns_tex[0]);
+        CHECK_FALSE(copy->owns_tex_white);
+    }
 }

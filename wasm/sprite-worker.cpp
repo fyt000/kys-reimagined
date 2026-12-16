@@ -36,7 +36,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int decode_sprite(int id, const std::uint8_t* da
         source.computeShadowFootprint = req.computeShadowFootprint;
         source.extractWhiteAlpha = req.extractWhiteAlpha;
         source.pixelsPerUnit = req.pixelsPerUnit;
-        source.candidates.reserve(req.candidateCount);
+        if (req.pixelsPerUnit != 1 && req.pixelsPerUnit != 2) return 0;
+        DecodedSpriteSurface decoded;
 
         for (std::uint32_t i = 0; i < req.candidateCount; ++i)
         {
@@ -45,13 +46,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE int decode_sprite(int id, const std::uint8_t* da
             std::memcpy(&len, data + offset, sizeof(len));
             offset += sizeof(len);
             if (len > totalSize - offset) return 0;
-            SpriteRawCandidate candidate;
-            candidate.bytes.assign(reinterpret_cast<const char*>(data + offset), len);
+            if (!decoded.rgba && len)
+                decoded = decodeSpriteCandidate(source, {reinterpret_cast<const char*>(data + offset), len});
             offset += len;
-            source.candidates.push_back(std::move(candidate));
         }
 
-        const auto decoded = decodeSpriteCandidates(source);
         if (!decoded.rgba) return 0;
 
         const auto& rgba = *decoded.rgba;

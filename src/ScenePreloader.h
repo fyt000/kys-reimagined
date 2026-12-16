@@ -61,6 +61,18 @@ enum class LoadPolicy
 class LoadQueue
 {
 public:
+    enum class Priority { Foreground, Background, Draining };
+    LoadQueue() = default;
+    explicit LoadQueue(Priority priority) : priority_(priority) {}
+
+    // A foreground queue will take over validation and publication. Finish
+    // submitted decodes, but don't start another download or batch.
+    void drain()
+    {
+        assert(priority_ == Priority::Background);
+        priority_ = Priority::Draining;
+        changed_.notify();
+    }
     using Milestone = std::size_t;
     using Work = std::function<UiTask<void>(LoadQueue&)>;
 
@@ -88,7 +100,7 @@ public:
     Milestone end() const { return steps_.size(); }
     bool reached(Milestone goal) const { return index_ >= goal; }
     bool complete() const { return reached(end()); }
-    bool running() const { return !complete() && failedAsset_.empty(); }
+    bool running() const { return !complete() && failedAsset_.empty() && priority_ != Priority::Draining; }
     const std::string& failedAsset() const { return failedAsset_; }
     const std::string& currentLabel() const
     {
@@ -189,7 +201,7 @@ public:
     }
 
     [[nodiscard]] UiTask<void> run();
-    [[nodiscard]] static UiTask<void> checkpoint();
+    [[nodiscard]] UiTask<void> checkpoint() const;
 
 private:
     struct Step
@@ -200,6 +212,7 @@ private:
     };
 
     std::vector<Step> steps_;
+    Priority priority_{Priority::Foreground};
     Milestone index_{};
     std::string failedAsset_;
     UiSignal changed_;
@@ -213,7 +226,7 @@ private:
 
     void finish(Milestone step)
     {
-        if (!failedAsset_.empty()) return;
+        if (!running()) return;
         steps_[step].credit = 1.0;
         steps_[step].work = std::monostate{};
         advance();

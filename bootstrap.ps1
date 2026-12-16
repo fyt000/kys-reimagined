@@ -194,8 +194,8 @@ function Get-TrackedAssets {
         # The renderer reads one walk archive and takes its density from the archive marker.
         if ($rel -eq 'resource/chess-walk@1x.zip') { continue }
         $source = $file
-        if ($rel -like 'resource/fight/fight*.zip') {
-            $source = Get-Item -LiteralPath (Join-Path $fighterStage $file.Name)
+        if ($rel -like 'resource/fight/fight*.zip' -or $rel -like 'resource/battle_vfx/*.zip') {
+            $source = Get-Item -LiteralPath (Join-Path $spriteStage $rel.Substring('resource/'.Length))
         }
         if ($rel -eq 'resource/chess-walk.zip' -and $WalkDensity -eq 1) {
             $source = Get-Item -LiteralPath (Join-Path $file.DirectoryName 'chess-walk@1x.zip')
@@ -205,13 +205,13 @@ function Get-TrackedAssets {
 }
 
 $assetsRoot = Join-Path $RepoRoot 'assets'
-$fighterSource = Join-Path $assetsRoot 'resource/fight'
-$fighterStage = Join-Path $RepoRoot 'build/baked-fighters'
-if ($Profile -ne 'headless' -and (Test-Path -LiteralPath $fighterSource -PathType Container)) {
+$spriteSource = Join-Path $assetsRoot 'resource'
+$spriteStage = Join-Path $RepoRoot 'build/baked-sprites'
+if ($Profile -ne 'headless' -and ((Test-Path "$spriteSource/fight") -or (Test-Path "$spriteSource/battle_vfx"))) {
     . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
     Invoke-ProjectPython -ProjectDir $RepoRoot -ArgumentList @(
-        (Join-Path $RepoRoot 'tools/art/bake_fighters.py'),
-        $fighterSource, (Join-Path $CacheDir 'baked-fighters'), $fighterStage
+        (Join-Path $RepoRoot 'tools/art/bake_sprites.py'),
+        $spriteSource, (Join-Path $CacheDir 'baked-sprites'), $spriteStage
     )
 }
 $trackedAssets = @(

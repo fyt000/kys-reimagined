@@ -21,11 +21,11 @@ UiTask<void> prepareRules(KysChess::Difficulty difficulty, ScenePreloader::LoadQ
         std::size_t completed{};
         for (const auto& step : preparation.steps())
         {
-            co_await ScenePreloader::LoadQueue::checkpoint();
+            co_await loads.checkpoint();
             if (!step()) co_return;
             loads.report(++completed, preparation.steps().size() + 1);
         }
-        co_await ScenePreloader::LoadQueue::checkpoint();
+        co_await loads.checkpoint();
         if (auto content = preparation.finish()) host.cacheContent(std::move(*content));
     }
     catch (const boost::system::system_error&)

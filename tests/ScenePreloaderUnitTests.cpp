@@ -49,6 +49,38 @@ TEST_CASE("texture groups consume ready results without crossing publication ste
     CHECK(queue.complete());
 }
 
+TEST_CASE("map confirmation drains submitted frames without starting new work or publishing milestones", "[chess][loading]")
+{
+    using namespace ScenePreloader;
+    UiLoop loop([] {});
+    LoadQueue queue(LoadQueue::Priority::Background);
+    int started{}, finished{};
+    queue.addIndependent("actions", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
+        co_await loads.forEach(20, 4, [&](std::size_t) -> UiTask<void> {
+            ++started;
+            co_await loop.nextDisplayFrame();
+            ++finished;
+        });
+    });
+    queue.add("unused", [](LoadQueue&) -> UiTask<void> {
+        FAIL("Confirmation stops background scheduling");
+        co_return;
+    });
+    auto choose = [&]() -> UiTask<void> {
+        CHECK(started == 4);
+        queue.drain();
+        co_return;
+    };
+    auto run = [&]() -> UiTask<void> {
+        co_await boost::cobalt::join(queue.runNext(), choose());
+    };
+    runUi(loop, run());
+    CHECK(finished == 4);
+    CHECK_FALSE(queue.running());
+    CHECK_FALSE(queue.reached(1));
+    CHECK(queue.failedAsset().empty());
+}
+
 TEST_CASE("a slow frame does not block reuse of another decode slot", "[chess][loading]")
 {
     using namespace ScenePreloader;

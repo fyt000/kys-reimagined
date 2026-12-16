@@ -18,6 +18,28 @@ TEST_CASE("Strike culling uses the revealed mesh even when its pivot is offscree
     CHECK_FALSE(visible({40, 231}, 1.57f, 1));
 }
 
+TEST_CASE("cropped VFX intersect the original reveal ramp without shifting it", "[battle][scene_render_math]")
+{
+    using BattleSceneRenderMath::revealedDirectionalSprite;
+    const auto crop = [](float left, float width, float reveal) {
+        return revealedDirectionalSprite({100, 80}, {width, 10}, {60 - left, 5},
+            {1, 1}, 0, reveal, {11, 7}, 2, left);
+    };
+    const auto full = crop(0, 100, .5f);
+    const auto clipped = crop(36, 40, .5f);
+    CHECK(clipped.positions[0].x == 76);
+    CHECK(clipped.opacity[0] == Catch::Approx(.5f));
+    CHECK(clipped.source[0].x == 11);
+    CHECK(clipped.positions[2].x == full.positions[2].x);
+    CHECK(clipped.opacity[2] == 1);
+    const auto hidden = crop(0, 20, .5f);
+    CHECK(hidden.positions[0].x == hidden.positions[4].x);
+    CHECK(hidden.source[0].x == 51);
+    const auto visible = crop(70, 20, 1);
+    CHECK(visible.positions[0].x == 110);
+    CHECK(visible.source[0].x == 11);
+}
+
 TEST_CASE("Additive lighting retains every triangle connected to a lit vertex", "[battle][scene_render_math][lighting]")
 {
     std::array colors{Color{0, 0, 0, 255}, Color{0, 0, 0, 255}, Color{0, 0, 0, 255}, Color{24, 18, 6, 255}};

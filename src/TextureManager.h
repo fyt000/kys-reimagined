@@ -13,6 +13,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 // Image texture manager indexed by group name and numeric ID.
@@ -58,6 +59,7 @@ struct TextureWarpper
     // Layout and anchors use game units. Atlas rectangles and shadow footprints use texels.
     int w = 0, h = 0, dx = 0, dy = 0;
     int pixelsPerUnit = 1;
+    int cropLeft() const { return authoredAnchor_.x - dx; }
     void setFrameAnchor(int x, int y)
     {
         authoredAnchor_ = {x, y};
@@ -119,6 +121,41 @@ struct TextureWarpper
     static DecodedSpriteSurface decodeRawSource(const RawSource& source) { return decodeSpriteCandidates(source); }
     void applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional = false);
 
+    // One immutable battle frame can appear at several indices and pivots.
+    // Only the original owns the uploaded pixels.
+    void sharePixels(TextureWarpper& source)
+    {
+        assert(!loaded && !isUploadPending() && pixelsPerUnit == source.pixelsPerUnit);
+        w = source.w;
+        h = source.h;
+        dx = authoredAnchor_.x - source.cropLeft();
+        dy = authoredAnchor_.y - (source.authoredAnchor_.y - source.dy);
+        alpha_bounds_ = source.alpha_bounds_;
+        shadow_footprints_[0] = source.shadow_footprints_[0];
+        copyRegions(source);
+        if (source.isUploadPending())
+        {
+            // An explicit load() can flush the owner's pages before the next barrier.
+            pendingColorPages[0] = source.pendingColorPages[0];
+            pendingWhitePage = source.pendingWhitePage;
+            pendingUploads = source.pendingUploads;
+            nextCopy_ = std::exchange(source.nextCopy_, this);
+        }
+    }
+
+    void finishUpload()
+    {
+        assert(pendingUploads);
+        if (--pendingUploads) return;
+        loaded = true;
+        while (nextCopy_)
+        {
+            auto* copy = nextCopy_;
+            nextCopy_ = std::exchange(copy->nextCopy_, nullptr);
+            copy->copyRegions(*this);
+        }
+    }
+
     void load(bool optional = false, bool whiteMask = false);
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
@@ -129,6 +166,17 @@ struct TextureWarpper
     }
 
 private:
+    TextureWarpper* nextCopy_{};
+    void copyRegions(const TextureWarpper& source)
+    {
+        tex[0] = source.tex[0];
+        tex_rect[0] = source.tex_rect[0];
+        tex_white = source.tex_white;
+        tex_white_rect = source.tex_white_rect;
+        pendingColorPages[0] = pendingWhitePage = nullptr;
+        pendingUploads = 0;
+        loaded = source.loaded;
+    }
     SDL_Point authoredAnchor_{};
     void recordFrameGeometry(int slot, const DecodedSpriteSurface& decoded);
     void destory();

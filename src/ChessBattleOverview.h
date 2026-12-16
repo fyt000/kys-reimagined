@@ -25,6 +25,8 @@ public:
     UiTask<void> waitFor(BattleOverviewAction choice) { return loads_.waitFor(goal(choice)); }
     int battleMusicId() const { return battleMusicId_; }
 
+    [[nodiscard]] static UiTask<void> warmSharedAssets(UiFlow& ui);
+    [[nodiscard]] UiTask<void> duringMapSelection(UiFlow& ui, UiTask<void> choose);
     [[nodiscard]] UiTask<void> run(UiFlow& ui, const ChessGameSession& session, BattleSceneHades& battle);
 
 private:
@@ -35,6 +37,7 @@ private:
     }
 
     std::optional<ScenePreloader::AssetPrefetch> prefetch_;
+    std::set<std::string> fighters_;
     ScenePreloader::LoadQueue loads_;
     ScenePreloader::LoadQueue::Milestone formation_{};
     int battleMusicId_ = -1;

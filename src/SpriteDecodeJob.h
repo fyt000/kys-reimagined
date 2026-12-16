@@ -3,17 +3,24 @@
 
 #include "TextureUpload.h"
 #include "UiInput.h"
-#ifdef __EMSCRIPTEN__
 #include <unordered_map>
-#endif
 
 #include <memory>
+
+struct TextureWarpper;
 
 // Shared by all queues in one UI loop. Slots cover the entire request lifetime,
 // including encoded work waiting for a worker and surfaces waiting for upload.
 class SpriteDecoder
 {
 public:
+    struct SharedFrame
+    {
+        TextureWarpper* owner{};
+        UiSignal staged;
+    };
+    SharedFrame& frame(std::size_t key) { return frames_[key]; }
+
 #ifdef __EMSCRIPTEN__
     static std::size_t capacity();
 #else
@@ -39,6 +46,8 @@ public:
 #endif
 
 private:
+    // TextureManager owns the immutable archived frames for the entire UI loop.
+    std::unordered_map<std::size_t, SharedFrame> frames_;
     std::size_t outstanding_{};
     UiSignal space_;
 #ifdef __EMSCRIPTEN__

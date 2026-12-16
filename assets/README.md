@@ -16,7 +16,7 @@ The game uses the tracked `cc/` and `resource/` directories. Authoring files sta
 - `assets/resource/chess-*.zip`, `chess-magic-icons/`, `chess_ui/` — custom chess UI, stage strips, and icons
 - `assets/resource/sky/paper-sky/0.webp`, `assets/resource/title/337.webp` — custom background/title artwork
 
-Full and release bootstrap use [the fighter baker](../tools/art/bake_fighters.py) to add crop, alpha and shadow geometry to staged 2× fighter frames. The decoder reads this metadata to allocate only the cropped surface. The original compressed WebP pixels and tracked ZIPs stay unchanged. The first build needs Pillow and NumPy. Later builds reuse archives in the asset cache under `baked-fighters/`, keyed by source ZIP and baker contents.
+Full and release bootstrap use [the sprite baker](../tools/art/bake_sprites.py) to add crop geometry to staged battle effects and 2× fighters, including fighter alpha and shadow data. The decoder allocates only the cropped surface. Waves, links, fallback ribbons and ground planes keep their full canvases. The original compressed WebP pixels and tracked ZIPs stay unchanged. The first build needs Pillow and NumPy. Later builds reuse archives in the asset cache under `baked-sprites/`, keyed by pack type, source ZIP and baker contents.
 
 ## Externalized Runtime Assets (`assets/external-runtime-assets.json`)
 The v3 legacy sprite archive omits the fighters and portraits now tracked in Git. Earlier checkouts can still download v2. Check the [legacy fighter review](../docs/legacy-fighter-review.md) for duplicate appearances, shared IDs and possible retirements before commissioning or removing art.

@@ -285,7 +285,7 @@ UiTask<void> flushTo(LoadQueue& loads, std::size_t threshold)
     };
     while (needsFlush())
     {
-        co_await LoadQueue::checkpoint();
+        co_await loads.checkpoint();
         if (!loads.running() || !needsFlush()) co_return;
         if (atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed)
         {
@@ -305,10 +305,10 @@ UiTask<bool> loadAnimation(LoadQueue& loads, TextureWarpper& texture, bool white
         auto& decoder = UiLoop::current().spriteDecoder();
         co_await decoder.acquire();
         UiScopeExit release([&] { decoder.release(); });
-        co_await LoadQueue::checkpoint();
+        co_await loads.checkpoint();
         if (!loads.running() || textureReady(texture, whiteMask)) co_return;
         SpriteDecodeJob job(std::move((*sources)[slot]));
-        auto decoded = co_await job.take(LoadQueue::checkpoint());
+        auto decoded = co_await job.take(loads.checkpoint());
         if (!loads.running() || textureReady(texture, whiteMask)) co_return;
         // Keep authored indices even if frame zero is the last to finish.
         // publishAnimation validates the contiguous prefix after upload.
@@ -319,6 +319,26 @@ UiTask<bool> loadAnimation(LoadQueue& loads, TextureWarpper& texture, bool white
     if (staged->isUploadPending()) co_await flushTo(loads, 0);
     if (!loads.running()) co_return false;
     co_return textureReady(texture, whiteMask) || texture.publishAnimation(*staged, static_cast<int>(frames), whiteMask);
+}
+
+// Only single-source battle sprites share pixels. A hash is just a lookup
+// hint: re-read the original archive entry on a hit to verify exact equality.
+SpriteDecoder::SharedFrame* sharedFrame(SpriteDecoder& decoder, TextureWarpper& texture,
+    const SpriteRawSource& source)
+{
+    if (!texture.group_info_->zip.opened() || source.candidates.size() != 1 ||
+        (!source.fightSprite && !texture.group_info_->path.contains("/battle_vfx/"))) return nullptr;
+    const auto& bytes = source.candidates.front().bytes;
+    auto& frame = decoder.frame(std::hash<std::string_view>{}(bytes));
+    const auto* owner = frame.owner;
+    if (owner && owner != &texture)
+    {
+        if (owner->pixelsPerUnit != texture.pixelsPerUnit ||
+            TextureGroup::isFightGroup(owner->group_info_->path) != source.fightSprite ||
+            owner->group_info_->zip.readFile(std::to_string(owner->num_) + ".webp") != bytes)
+            return nullptr;
+    }
+    return &frame;
 }
 
 UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, bool optional)
@@ -336,13 +356,29 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
         auto& decoder = UiLoop::current().spriteDecoder();
         co_await decoder.acquire();
         UiScopeExit release([&] { decoder.release(); });
-        co_await LoadQueue::checkpoint();
+        co_await loads.checkpoint();
         if (!loads.running() || textureReady(texture, mask)) co_return true;
         if (auto source = texture.readPrimarySource(mask))
         {
+            auto* shared = mask || optional ? nullptr : sharedFrame(decoder, texture, *source);
+            if (shared)
+            {
+                while (shared->owner && !textureReady(*shared->owner, false)) co_await shared->staged.wait();
+                if (shared->owner)
+                {
+                    if (!textureReady(texture, false)) texture.sharePixels(*shared->owner);
+                    co_return true;
+                }
+                shared->owner = &texture;
+            }
+            UiScopeExit publish([&] {
+                if (!shared) return;
+                if (!textureReady(texture, false)) shared->owner = nullptr;
+                shared->staged.notify();
+            });
             SpriteDecodeJob job(std::move(*source));
-            auto decoded = co_await job.take(LoadQueue::checkpoint());
-            if (!loads.running() || textureReady(texture, mask)) co_return true;
+            auto decoded = co_await job.take(loads.checkpoint());
+            if (!loads.failedAsset().empty() || textureReady(texture, mask)) co_return true;
             if (decoded.rgba)
             {
                 StageUpload upload;
@@ -357,13 +393,14 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
 
 UiTask<Readiness> prepare(LoadQueue& loads, const std::string& group, int id)
 {
-    co_await LoadQueue::checkpoint();
+    co_await loads.checkpoint();
+    if (!loads.running()) co_return Readiness::Loading;
     auto* textures = TextureManager::getInstance();
     auto state = textures->prepareTexture(group, id);
     while (loads.running() && state == Readiness::Loading)
     {
         co_await UiLoop::current().nextAnimationTick();
-        state = textures->prepareTexture(group, id);
+        if (loads.running()) state = textures->prepareTexture(group, id);
     }
     co_return state;
 }
@@ -379,7 +416,10 @@ UiTask<void> LoadQueue::loadTextures(Milestone step, std::vector<TextureWarpper*
     auto completed = total - textures.size();
     report(step, completed, total);
     const bool optional = policy == LoadPolicy::Optional;
-    co_await forEach(textures.size(), SpriteDecoder::capacity(), [&](std::size_t index) -> UiTask<void> {
+    // Limit background work to four frames per group so the foreground
+    // can take over without a full window of queued attack animations.
+    const auto lanes = priority_ == Priority::Background ? 4u : SpriteDecoder::capacity();
+    co_await forEach(textures.size(), lanes, [&](std::size_t index) -> UiTask<void> {
         auto& texture = *textures[index];
         const bool loaded = co_await loadTexture(*this, texture, whiteMasks.contains(texture.num_), optional);
         if (!running()) co_return;
@@ -401,7 +441,7 @@ LoadQueue::Milestone LoadQueue::flushAtlas()
     return end();
 }
 
-UiTask<void> LoadQueue::checkpoint()
+UiTask<void> LoadQueue::checkpoint() const
 {
 #ifdef __EMSCRIPTEN__
     constexpr auto IdleBudget = std::chrono::milliseconds(11);
@@ -412,10 +452,10 @@ UiTask<void> LoadQueue::checkpoint()
     constexpr auto StepReserve = std::chrono::milliseconds(2);
     const auto input = pendingUserInput();
     auto& loop = UiLoop::current();
-    const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;
+    const auto budget = priority_ == Priority::Background || input == PendingInput::Motion ? MotionBudget : IdleBudget;
     if (input == PendingInput::Action) co_await loop.nextAnimationTick();
     // Other consumers woken on the same tick may have spent this frame's budget.
-    while (std::chrono::steady_clock::now() - loop.frameStart() + StepReserve >= budget)
+    while (running() && std::chrono::steady_clock::now() - loop.frameStart() + StepReserve >= budget)
         co_await loop.nextAnimationTick();
 }
 
@@ -424,7 +464,7 @@ UiTask<void> LoadQueue::run()
     while (running())
     {
         co_await checkpoint();
-        co_await runNext();
+        if (running()) co_await runNext();
     }
     if (complete()) Engine::getInstance()->spriteAtlas().releaseStagingMemory();
 }

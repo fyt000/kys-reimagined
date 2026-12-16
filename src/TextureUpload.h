@@ -51,6 +51,8 @@ DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trim
     bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false, bool computeShadowFootprint = false);
 // Maximum candidate pixel storage, including white masks. Zero means unknown.
 std::size_t estimateSpritePixelBytes(const SpriteRawSource& source);
+DecodedSpriteSurface decodeSpriteCandidate(const SpriteRawSource& source, std::span<const char> bytes,
+    const std::string& filename = {});
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source);
 SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface);
 

@@ -153,10 +153,10 @@ SDL_Surface* tryDecodeWebpDirect(std::span<const char> bytes)
     return surface;
 }
 
-// KYS1 is the final RIFF chunk emitted by tools/art/bake_fighters.py.
+// KYS1 (fighters) and KYSV (effects) are baked by tools/art/bake_sprites.py.
 // Preserve the original WebP stream. libwebp writes the visible rectangle
 // directly into the final SDL surface, including the filtering gutter.
-struct FighterGeometry
+struct SpriteGeometry
 {
     char tag[4];
     Uint32 size;
@@ -166,16 +166,18 @@ struct FighterGeometry
     Uint16 footLeft, footRight;
     float refX, refY, slope;
 };
-static_assert(sizeof(FighterGeometry) == 48 && SDL_BYTEORDER == SDL_LIL_ENDIAN);
+static_assert(sizeof(SpriteGeometry) == 48 && SDL_BYTEORDER == SDL_LIL_ENDIAN);
 
-bool readBakedGeometry(std::span<const char> bytes, FighterGeometry& frame, WebPBitstreamFeatures& info)
+bool readBakedGeometry(std::span<const char> bytes, const SpriteRawSource& source,
+    SpriteGeometry& frame, WebPBitstreamFeatures& info)
 {
-    if (bytes.size() < sizeof(FighterGeometry) + 12) return false;
+    if (bytes.size() < sizeof(SpriteGeometry) + 12 || (source.fightSprite && source.pixelsPerUnit != 2)) return false;
     std::memcpy(&frame, bytes.data() + bytes.size() - sizeof(frame), sizeof(frame));
-    if (std::memcmp(frame.tag, "KYS1", 4) || frame.size != sizeof(frame) - 8) return false;
+    if (std::memcmp(frame.tag, source.fightSprite ? "KYS1" : "KYSV", 4) || frame.size != sizeof(frame) - 8) return false;
     const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
     if (WebPGetFeatures(raw, bytes.size(), &info) != VP8_STATUS_OK
         || (frame.x | frame.y) % 2 || !frame.width || !frame.height
+        || frame.width % source.pixelsPerUnit || frame.height % source.pixelsPerUnit
         || frame.x + frame.width > info.width || frame.y + frame.height > info.height
         || frame.alphaX + frame.alphaWidth > frame.width || frame.alphaY + frame.alphaHeight > frame.height
         || frame.solidX + frame.solidWidth > frame.width || frame.solidY + frame.solidHeight > frame.height
@@ -185,11 +187,11 @@ bool readBakedGeometry(std::span<const char> bytes, FighterGeometry& frame, WebP
     return true;
 }
 
-DecodedSpriteSurface decodeBakedFighter(std::span<const char> bytes, bool shadow)
+DecodedSpriteSurface decodeBakedSprite(std::span<const char> bytes, const SpriteRawSource& source)
 {
     WebPDecoderConfig config{};
-    FighterGeometry frame;
-    if (!WebPInitDecoderConfig(&config) || !readBakedGeometry(bytes, frame, config.input)) return {};
+    SpriteGeometry frame;
+    if (!WebPInitDecoderConfig(&config) || !readBakedGeometry(bytes, source, frame, config.input)) return {};
     const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
     DecodedSpriteSurface decoded;
     decoded.rgba.reset(SDL_CreateSurface(frame.width, frame.height, SDL_PIXELFORMAT_RGBA32));
@@ -208,10 +210,10 @@ DecodedSpriteSurface decodeBakedFighter(std::span<const char> bytes, bool shadow
     WebPFreeDecBuffer(&config.output);
     if (status != VP8_STATUS_OK) return {};
 
-    decoded.cropOrigin = {frame.x / 2, frame.y / 2};
+    decoded.cropOrigin = {frame.x / source.pixelsPerUnit, frame.y / source.pixelsPerUnit};
     decoded.alphaBounds = {frame.alphaX, frame.alphaY, frame.alphaWidth, frame.alphaHeight};
-    analyzeRgbaAlpha(surface, nullptr, &decoded.whiteAlpha);
-    if (shadow && frame.solidWidth)
+    if (source.fightSprite || source.extractWhiteAlpha) analyzeRgbaAlpha(surface, nullptr, &decoded.whiteAlpha);
+    if (source.computeShadowFootprint && frame.solidWidth)
         decoded.shadowFootprint = {{frame.solidX, frame.solidY, frame.solidWidth, frame.solidHeight},
             frame.refX, frame.refY, frame.slope, true, frame.footLeft, frame.footRight};
     return decoded;
@@ -469,10 +471,10 @@ std::size_t estimateSpritePixelBytes(const SpriteRawSource& source)
     {
         const auto& bytes = candidate.bytes;
         const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
-        FighterGeometry frame;
+        SpriteGeometry frame;
         WebPBitstreamFeatures info{};
         int width{}, height{};
-        if (source.fightSprite && source.pixelsPerUnit == 2 && readBakedGeometry(bytes, frame, info))
+        if (readBakedGeometry(bytes, source, frame, info))
         {
             width = frame.width;
             height = frame.height;
@@ -489,30 +491,34 @@ std::size_t estimateSpritePixelBytes(const SpriteRawSource& source)
     return largest;
 }
 
-DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
+DecodedSpriteSurface decodeSpriteCandidate(const SpriteRawSource& source, std::span<const char> bytes,
+    const std::string& filename)
 {
     const bool white = source.fightSprite || source.extractWhiteAlpha;
     const bool trimFight = source.fightSprite && source.pixelsPerUnit > 1;
     const bool analyzeShadow = source.computeShadowFootprint && !trimFight;
+    if (!bytes.empty())
+    {
+        auto baked = decodeBakedSprite(bytes, source);
+        if (baked.rgba) return baked;
+    }
+    auto decoded = !bytes.empty()
+        ? decodeSpriteFromMemory(bytes, source.trimTransparent, source.fightSprite, white, source.fightSprite, analyzeShadow)
+        : decodeSpriteFromFile(filename, source.trimTransparent, source.fightSprite, white, source.fightSprite, analyzeShadow);
+    if (decoded.rgba && trimFight)
+    {
+        trimFightPadding(decoded, source.pixelsPerUnit);
+        if (source.computeShadowFootprint) decoded.shadowFootprint = computeSpriteShadowFootprint(*decoded.rgba);
+    }
+    return decoded;
+}
+
+DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
+{
     for (const auto& candidate : source.candidates)
     {
-        if (source.fightSprite && source.pixelsPerUnit == 2 && !candidate.bytes.empty())
-        {
-            auto baked = decodeBakedFighter(candidate.bytes, source.computeShadowFootprint);
-            if (baked.rgba) return baked;
-        }
-        DecodedSpriteSurface decoded = !candidate.bytes.empty()
-            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, white,
-                source.fightSprite, analyzeShadow)
-            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, white,
-                source.fightSprite, analyzeShadow);
-        if (!decoded.rgba) continue;
-        if (trimFight)
-        {
-            trimFightPadding(decoded, source.pixelsPerUnit);
-            if (source.computeShadowFootprint) decoded.shadowFootprint = computeSpriteShadowFootprint(*decoded.rgba);
-        }
-        return decoded;
+        auto decoded = decodeSpriteCandidate(source, candidate.bytes, candidate.filename);
+        if (decoded.rgba) return decoded;
     }
     return {};
 }

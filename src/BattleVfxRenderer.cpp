@@ -494,7 +494,8 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float
     const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
         {anchor.x, anchor.y}, {float(texture->w), float(texture->h)},
         {float(texture->dx), float(texture->dy)},
-        {scale * clipScale.x, scale * clipScale.y}, angle, reveal, texture->sourceOrigin(), texture->pixelsPerUnit);
+        {scale * clipScale.x, scale * clipScale.y}, angle, reveal, texture->sourceOrigin(), texture->pixelsPerUnit,
+        float(texture->cropLeft()));
     auto* engine = Engine::getInstance();
     if (!BattleSceneRenderMath::spriteIntersectsCanvas(mesh, engine->getUIWidth(), engine->getUIHeight())) return;
     constexpr std::array indices{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4};

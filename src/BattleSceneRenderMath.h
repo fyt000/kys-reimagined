@@ -522,14 +522,16 @@ inline bool spriteIntersectsCanvas(const DirectionalSpriteMesh& mesh, int width,
 }
 
 inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint size,
-    FPoint anchor, FPoint scale, float radians, float reveal, FPoint atlasOrigin, int pixelsPerUnit)
+    FPoint anchor, FPoint scale, float radians, float reveal, FPoint atlasOrigin, int pixelsPerUnit,
+    float cropLeft = 0)
 {
     assert(reveal >= 0 && reveal <= 1);
     DirectionalSpriteMesh mesh;
     // Clip the full-size sprite from the hand plane as it leaves; feather the cut edge without squashing the core or tail.
-    const float left = anchor.x * (1 - reveal);
-    const float feather = reveal < 1 ? std::min(12.0f, (anchor.x - left) * .4f) : 0;
-    const std::array columns{left, left + feather, size.x};
+    const float left = (anchor.x + cropLeft) * (1 - reveal) - cropLeft;
+    const float feather = reveal < 1 ? std::clamp((anchor.x - left) * .4f, 0.f, 12.f) : 0;
+    // Intersect the original reveal ramp with the retained pixels.
+    const std::array columns{std::clamp(left, 0.f, size.x), std::clamp(left + feather, 0.f, size.x), size.x};
     const float cos = std::cos(radians), sin = std::sin(radians);
     for (int col = 0; col < 3; ++col)
         for (int row = 0; row < 2; ++row)
@@ -541,7 +543,8 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
                 (row * size.y - anchor.y) * scale.y};
             mesh.positions[i] = {position.x + local.x * cos - local.y * sin,
                 position.y + local.x * sin + local.y * cos};
-            mesh.opacity[i] = col == 0 && reveal < 1 ? 0.0f : 1.0f;
+            mesh.opacity[i] = feather > 0 && columns[col] < left + feather
+                ? std::clamp((columns[col] - left) / feather, 0.f, 1.f) : 1.f;
         }
     return mesh;
 }

@@ -1989,6 +1989,7 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
             auto battleSession = std::move(*build).createSession();
             {
                 battleEncounterActive_ = true;
+                encounterStarted_.notify();
                 clearManagementFighterPrefetch();
                 UiScopeExit restoreManagementPrefetch([this]
                 {
@@ -2563,6 +2564,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseMap(UiFlow& ui, const ChessLegalActio
 UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
 {
     battleEncounterActive_ = true;
+    encounterStarted_.notify();
     clearManagementFighterPrefetch();
     UiScopeExit restoreManagementPrefetch([this]
     {
@@ -2576,7 +2578,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         const auto legal = session_.legalActions();
         if (const auto map = std::ranges::find(legal, ChessActionType::ChooseMap, &ChessLegalActionDescriptor::type); map != legal.end())
         {
-            co_await chooseMap(ui, *map);
+            co_await preparation->duringMapSelection(ui, chooseMap(ui, *map));
             continue;
         }
         assert(session_.state().preparedBattle);
@@ -2803,7 +2805,10 @@ UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
     }
     syncManagementFighterPrefetch();
     auto& view = *preparation_;
-    co_await ui.run(view);
+    auto warm = [&]() -> UiTask<void> {
+        co_await boost::cobalt::left_race(encounterStarted_.wait(), BattleAssetPreparation::warmSharedAssets(ui));
+    };
+    co_await ui.run(view, warm());
 }
 
 } // namespace KysChess

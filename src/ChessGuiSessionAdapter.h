@@ -78,6 +78,7 @@ private:
     std::unique_ptr<ChessPreparationScreen> preparation_;
     std::optional<ScenePreloader::AssetPrefetch> managementPrefetch_;
     std::vector<int> managementPrefetchedHeadIds_;
+    UiSignal encounterStarted_;
     bool battleEncounterActive_{};
 };
 

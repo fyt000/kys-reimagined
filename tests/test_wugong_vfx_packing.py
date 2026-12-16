@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
+from tools.art.bake_sprites import CHUNK, bake_pack, effect_sprites
 from tools.art.eft_viewer import discover_groups, load_animations, resolve_eft_root
 from tools.art.pack_strikes import pack as pack_strike
 from tools.art.pack_battle_vfx import (
@@ -108,6 +109,36 @@ class WugongPackingTests(unittest.TestCase):
                     self.assertEqual(rebuilt['strike'], original['strike'])
                     self.assertEqual(rebuilt[subject], original[subject])
                     self.assertIsInstance(rebuilt[subject][0], HiDpiFrames)
+
+    def test_baked_effects_keep_mesh_canvases_and_empty_timing_slots(self):
+        phases = {name: dict(start=i, count=1)
+                  for i, name in enumerate(("cast", "flight", "wave", "impact", "link"))}
+        self.assertEqual(effect_sprites({"phases": phases}), {0, 1, 3})
+        del phases["link"]
+        self.assertEqual(effect_sprites({"phases": phases}), {0, 3})
+        self.assertEqual(effect_sprites({"clips": {"area_fire": phases["cast"],
+                                                  "default_wave": phases["wave"]}}), set())
+        with TemporaryDirectory() as temp:
+            source, output = Path(temp) / "source.zip", Path(temp) / "baked.zip"
+            image = Image.new("RGBA", (32, 32))
+            blank = encode(image)
+            image.paste("red", (9, 10, 20, 21))
+            painted = encode(image)
+            with ZipFile(source, "w") as archive:
+                archive.writestr("vfx.json", json.dumps({"phases": phases}))
+                archive.writestr("index.txt", "0: 8, 9")
+                archive.writestr("sprites@2x", "0")
+                for i in range(4):
+                    archive.writestr(f"{i}.webp", blank if i == 3 else painted)
+            bake_pack(source, output, fighter=False)
+            with ZipFile(output) as baked, ZipFile(source) as original:
+                self.assertEqual(baked.namelist(), original.namelist())
+                for name in ("vfx.json", "index.txt", "sprites@2x", "1.webp", "2.webp"):
+                    self.assertEqual(baked.read(name), original.read(name))
+                frame = baked.read("0.webp")
+                self.assertEqual(frame[8:-CHUNK.size], painted[8:])
+                self.assertEqual(CHUNK.unpack(frame[-CHUNK.size:])[:6], (b"KYSV", 40, 6, 8, 16, 16))
+                self.assertEqual(CHUNK.unpack(baked.read("3.webp")[-CHUNK.size:])[2:6], (0, 0, 2, 2))
 
     def test_repack_rejects_inconsistent_density_within_a_clip(self):
         with TemporaryDirectory() as temp:

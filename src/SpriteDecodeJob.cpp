@@ -18,8 +18,9 @@ EM_JS(int, sprite_queue_capacity, (), {
     return Module.kysSpriteDecoder ? Module.kysSpriteDecoder.capacity() : 0;
 });
 
-EM_JS(int, sprite_worker_submit, (const std::uint8_t* ptr, int size, unsigned estimate), {
-    return Module.kysSpriteDecoder.submit(HEAPU8, ptr >>> 0, size, estimate >>> 0);
+EM_JS(int, sprite_worker_submit, (const void* header, unsigned size, const unsigned* parts, unsigned count, unsigned estimate), {
+    const first = parts >>> 2;
+    return Module.kysSpriteDecoder.submit(HEAPU8, header >>> 0, size, HEAPU32.subarray(first, first + 2 * count), estimate >>> 0);
 });
 
 EM_JS(int, sprite_worker_next_ready, (), {
@@ -38,29 +39,23 @@ EM_JS(void, sprite_worker_cancel, (int id), {
     if (Module.kysSpriteDecoder) Module.kysSpriteDecoder.cancel(id);
 });
 
-std::vector<std::uint8_t> packRequest(SpriteRawSource& source)
+int submitRequest(SpriteRawSource& source)
 {
     const SpriteWorker::Request header{source.trimTransparent, source.fightSprite, source.computeShadowFootprint,
         source.extractWhiteAlpha, source.pixelsPerUnit, static_cast<std::uint32_t>(source.candidates.size())};
-    std::size_t totalBytes = sizeof(header);
+    // The JS bridge gathers these borrowed wasm32 spans into one transferable
+    // buffer before returning. Keep the original candidates for crash fallback.
+    std::vector<unsigned> parts;
+    parts.reserve(2 * source.candidates.size());
     for (auto& candidate : source.candidates)
     {
         if (candidate.bytes.empty()) candidate.bytes = FileUtil::readFileToString(candidate.filename);
-        totalBytes += sizeof(std::uint32_t) + candidate.bytes.size();
+        parts.push_back(reinterpret_cast<std::uintptr_t>(candidate.bytes.data()));
+        parts.push_back(candidate.bytes.size());
     }
-    std::vector<std::uint8_t> packed(totalBytes);
-    std::memcpy(packed.data(), &header, sizeof(header));
-    std::size_t offset = sizeof(header);
-    for (const auto& candidate : source.candidates)
-    {
-        const auto& payload = candidate.bytes;
-        const auto len = static_cast<std::uint32_t>(payload.size());
-        std::memcpy(packed.data() + offset, &len, sizeof(len));
-        offset += sizeof(len);
-        std::memcpy(packed.data() + offset, payload.data(), len);
-        offset += len;
-    }
-    return packed;
+    const auto pixels = estimateSpritePixelBytes(source);
+    return sprite_worker_submit(&header, sizeof(header), parts.data(), header.candidateCount,
+        pixels ? pixels + sizeof(SpriteWorker::Result) : 0);
 }
 
 DecodedSpriteSurface takeSurface(int id, int size)
@@ -122,10 +117,7 @@ SpriteDecodeJob::SpriteDecodeJob(SpriteRawSource source) : state_(std::make_shar
 {
     state_->source = std::move(source);
     if (!sprite_queue_capacity()) return;
-    const auto packed = packRequest(state_->source);
-    const auto pixels = estimateSpritePixelBytes(state_->source);
-    state_->id = sprite_worker_submit(packed.data(), static_cast<int>(packed.size()),
-        pixels ? pixels + sizeof(SpriteWorker::Result) : 0);
+    state_->id = submitRequest(state_->source);
     if (state_->id) state_->decoder.pending_.emplace(state_->id, &state_->size);
 }
 

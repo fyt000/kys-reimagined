@@ -22,7 +22,7 @@ function createLoaderFixture({createWorker, withGlobalWorker = false, cores = 2,
     const loader = createWorker && !withGlobalWorker ? factory(createWorker) : factory();
     // Fake jobs default to one pixel of RGBA output.
     const submit = loader.submit;
-    loader.submit = (heap, ptr, size, estimate = 4) => submit(heap, ptr, size, estimate);
+    loader.submit = (heap, ptr, size, estimate = 4, parts = []) => submit(heap, ptr, size, parts, estimate);
     return {loader, warnings};
 }
 
@@ -92,6 +92,16 @@ test('lazily launches one worker, transfers copied buffers, and returns decoded 
     assert.equal(loader.nextReady(), id2);
     assert.equal(loader.resultSize(id2), 0);
     loader.cancel(id2);
+});
+
+test('gathers noncontiguous candidates into a transferable request with unaligned lengths', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    const heap = Uint8Array.from([0, 12, 13, 0, 21, 22, 0, 31, 32, 33]);
+    loader.submit(heap, 1, 2, 4, [7, 3, 4, 2, 0, 0]);
+    heap.fill(0);
+    assert.deepEqual([...new Uint8Array(worker.posted[0].data.payload)],
+        [12, 13, 3, 0, 0, 0, 31, 32, 33, 2, 0, 0, 0, 21, 22, 0, 0, 0, 0]);
 });
 
 test('cancel discards late results and clears unread completed results', () => {

@@ -58,6 +58,21 @@ void addFightIdleFrames(ScenePreloader::LoadQueue& queue, const std::string& gro
         });
 }
 
+constexpr std::array sharedEffects{EFT_DEFAULT_WUGONG, EFT_SHIELD_BLAST_VFX, EFT_BLADE_PROJECTILE};
+
+std::set<std::string> battleEffects(const std::set<int>& effects)
+{
+    std::set<std::string> groups;
+    groups.emplace(BattleCommonVfxGroup);
+    for (const int id : effects) collectBattleVfxGroups(groups, id);
+    return groups;
+}
+
+void addEffects(LoadQueue& queue, const std::set<std::string>& groups)
+{
+    for (const auto& path : groups) queue.addTextureGroup("武學特效", path);
+}
+
 void addAudioLoad(ScenePreloader::LoadQueue& queue, const std::string& title, BattleAudio kind, int id)
 {
     if (id < 0) return;
@@ -418,13 +433,13 @@ UiTask<void> BattleOverview::waitForChoice(UiFlow ui)
 
 BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session)
 {
-#ifdef __EMSCRIPTEN__
     prefetch_.emplace();
     prefetch_->texture("chess-preparation");
     const auto& roster = session.state().preparedBattle->units;
     for (const auto& unit : roster)
     {
         const auto& role = *session.content().role(unit.roleId);
+        if (role.HeadID >= 0) fighters_.insert(fightTextureGroup(role.HeadID));
         if (role.HeadID >= 0) prefetch_->texture("head", role.HeadID);
         if (unit.weaponItemId >= 0) prefetch_->texture("item", unit.weaponItemId);
         if (unit.armorItemId >= 0) prefetch_->texture("item", unit.armorItemId);
@@ -432,14 +447,36 @@ BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session)
     for (const auto& learned : session.state().preparedBattle->obtainedNeigongIdsByTeam)
         for (const auto& skill : session.content().neigong())
             if (learned.contains(skill.magicId)) prefetch_->texture("item", skill.itemId);
-    std::set<std::string> fighters;
-    for (const auto& unit : roster)
-    {
-        const auto& role = *session.content().role(unit.roleId);
-        if (role.HeadID >= 0) fighters.insert(fightTextureGroup(role.HeadID));
-    }
-    for (const auto& path : fighters) prefetch_->texture(path);
-#endif
+    for (const auto& path : fighters_) prefetch_->texture(path);
+}
+
+UiTask<void> BattleAssetPreparation::warmSharedAssets(UiFlow& ui)
+{
+    co_await ui.nextDisplayFrame();
+    LoadQueue warm(LoadQueue::Priority::Background);
+    BattleSceneRenderCommon::queueFloatingTextGlyphs(warm, {});
+    addEffects(warm, battleEffects({sharedEffects.begin(), sharedEffects.end()}));
+    warm.flushAtlas();
+    co_await warm.run();
+}
+
+UiTask<void> BattleAssetPreparation::duringMapSelection(UiFlow& ui, UiTask<void> choose)
+{
+    LoadQueue warm(LoadQueue::Priority::Background);
+    auto select = [&]() -> UiTask<void> {
+        co_await std::move(choose);
+        warm.drain();
+    };
+    auto load = [&]() -> UiTask<void> {
+        co_await ui.nextDisplayFrame();
+        for (const auto& group : fighters_) addFightIdleFrames(warm, group);
+        warm.flushAtlas();
+        for (const auto& group : fighters_) warm.addTextureGroup("棋子動作", group);
+        addEffects(warm, battleEffects({sharedEffects.begin(), sharedEffects.end()}));
+        warm.flushAtlas();
+        co_await warm.run();
+    };
+    co_await boost::cobalt::join(select(), load());
 }
 
 void BattleAssetPreparation::prepare(const ChessGameSession& session, const ChessPreparedBattleAnalysis& analysis,
@@ -538,11 +575,9 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     formation_ = loads_.end();
 
     // Prefetch combat-only assets after formation assets so the bounded browser queue stays aligned.
-    std::set<std::string> vfxGroups;
-    vfxGroups.emplace(BattleCommonVfxGroup);
-    std::set<int> effects{EFT_DEFAULT_WUGONG, EFT_SHIELD_BLAST_VFX, EFT_BLADE_PROJECTILE};
+    std::set<int> effects(sharedEffects.begin(), sharedEffects.end());
     effects.insert(analysis.presentationAssets.visualEffectIds.begin(), analysis.presentationAssets.visualEffectIds.end());
-    for (const int id : effects) collectBattleVfxGroups(vfxGroups, id);
+    const auto vfxGroups = battleEffects(effects);
     for (const auto& path : vfxGroups) prefetch_->texture(path);
     prefetch_->texture("cloud");
     battleMusicId_ = session.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
@@ -557,8 +592,7 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     // remaining fighter frames, VFX + metadata, sky/cloud, glyphs, and sounds.
     for (const int head : fighterHeads)
         loads_.addTextureGroup("棋子動作", fightTextureGroup(head));
-    for (const auto& path : vfxGroups)
-        loads_.addTextureGroup("武學特效", path);
+    addEffects(loads_, vfxGroups);
     loads_.add("通用特效資料", [](LoadQueue&) -> UiTask<void> {
         battleCommonVfxClip(BattleCommonVfx::Block);
         co_return;

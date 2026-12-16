@@ -294,13 +294,11 @@ static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface&
                     wrapper.tex_white_rect = committed.rect;
                     wrapper.owns_tex_white = false;
                     wrapper.pendingWhitePage = nullptr;
-                    if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
-                    if (wrapper.pendingUploads == 0 && wrapper.tex[0]) wrapper.loaded = true;
+                    wrapper.finishUpload();
                 },
                 [&wrapper, keepAlive]() {
                     wrapper.pendingWhitePage = nullptr;
-                    if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
-                    if (wrapper.pendingUploads == 0) wrapper.loaded = true;
+                    wrapper.finishUpload();
                 },
                 optional);
             if (maskRegion.packed)
@@ -364,13 +362,11 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
                     wrapper.tex_rect[slot] = committed.rect;
                     wrapper.owns_tex[slot] = false;
                     wrapper.pendingColorPages[slot] = nullptr;
-                    if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
-                    if (wrapper.pendingUploads == 0 && wrapper.tex[0]) wrapper.loaded = true;
+                    wrapper.finishUpload();
                 },
                 [&wrapper, slot, keepAlive]() {
                     wrapper.pendingColorPages[slot] = nullptr;
-                    if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
-                    if (wrapper.pendingUploads == 0) wrapper.loaded = true;
+                    wrapper.finishUpload();
                 },
                 optional, scaleMode, atlasGroupTag, atlasPageSizeOverride);
             if (region.packed)
@@ -515,7 +511,11 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
     auto source = readFrameSource(*group_info_, std::to_string(num_));
     if (!source && whiteMask && count == 1 && (tex[0] || pendingColorPages[0]))
         source = readFrameSource(*group_info_, std::to_string(num_) + "_0");
-    if (source) source->extractWhiteAlpha = whiteMask;
+    if (source)
+    {
+        source->pixelsPerUnit = pixelsPerUnit;
+        source->extractWhiteAlpha = whiteMask;
+    }
     return source;
 }
 
@@ -551,7 +551,6 @@ void TextureWarpper::load(bool optional, bool whiteMask)
     }
     if (!loaded)
     {
-        auto base = std::to_string(num_);
         const bool fightSprite = TextureGroup::isFightGroup(group_info_->path);
         const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
 
@@ -565,9 +564,8 @@ void TextureWarpper::load(bool optional, bool whiteMask)
         const int minFrames = requiredMultiFrameCount(*group_info_, num_);
         if (minFrames <= 1)
         {
-            if (auto singleSource = readFrameSource(*group_info_, base))
+            if (auto singleSource = readPrimarySource(whiteMask))
             {
-                singleSource->extractWhiteAlpha = whiteMask;
                 const auto decoded = decodeRawSource(*singleSource);
                 if (decoded.rgba && uploadSlot(decoded, 0, whiteMask || fightSprite))
                 {
@@ -643,6 +641,7 @@ void TextureWarpper::createWhiteTexture()
         if (!source && count == 1)
             source = readFrameSource(*group_info_, std::to_string(num_) + "_0");
         if (!source) return;
+        source->pixelsPerUnit = pixelsPerUnit;
         source->extractWhiteAlpha = true;
         const auto decoded = decodeRawSource(*source);
         if (!decoded.rgba) return;
