@@ -939,6 +939,58 @@ TEST_CASE("A disruption area can make enemy attacks miss", "[battle][core][area]
     }) == expectedMiss);
 }
 
+TEST_CASE("A piercing fire cast places one zone at its first hit", "[battle][core][area]")
+{
+    BattleRuntimeState state;
+    configureRuntimeMovement(state, worldWith({
+        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
+        unit(1, 1, { 105, 100, 0 }),
+        unit(2, 1, { 160, 100, 0 }),
+    }));
+    state.attacks = attackWorld();
+    seedRuntimeUnitsFromWorld(state);
+    for (int id : { 1, 2 })
+        state.units.requireCore(id).vitals.hp = state.units.requireCore(id).vitals.maxHp = 10000;
+
+    const auto definition = KysChess::Test::parsedMagicDefinition(66,
+        "[{類型: 持續傷害區域, 基礎半徑格數: 2, 每星半徑格數: 0, 基礎持續幀數: 80, 每星持續幀數: 0, "
+        "每星傷害: 25, 每星目標生命上限百分比: 0, 間隔幀數: 40}]");
+    state.effectRules.append({ .kind = EffectSourceKind::Magic, .sourceId = definition.magicId,
+        .ownerUnitId = 0, .sourceTeam = 0 }, definition.rules.front());
+
+    for (int cast = 0; cast < 2; ++cast)
+    {
+        BattleAttackInstance projectile{ ordinaryProjectilePayload() };
+        const int projectileId = 100 + cast;
+        projectile.id = projectileId;
+        projectile.state.attackSourceUnitId = 0;
+        projectile.state.skillId = definition.magicId;
+        projectile.state.skillMagicPower = 100;
+        projectile.state.operationType = BattleOperationType::RangedProjectile;
+        projectile.state.position = { 100, 100, 0 };
+        projectile.state.velocity = { 9, 0, 0 };
+        projectile.state.totalFrame = 12;
+        projectile.state.through = true;
+        appendTrackedAttack(state, std::move(projectile), std::nullopt, true);
+
+        std::vector<BattleGameplayEvent> hits;
+        for (int frame = 0; frame < 12; ++frame)
+        {
+            for (const auto& event : runBattleFrame(state).gameplayEvents)
+            {
+                if (event.type == BattleGameplayEventType::ProjectileHit && event.effectId == projectileId)
+                    hits.push_back(event);
+            }
+        }
+        REQUIRE(hits.size() == 2);
+        CHECK(hits[0].targetUnitId == 1);
+        CHECK(hits[1].targetUnitId == 2);
+        REQUIRE(state.areas.areas.size() == static_cast<std::size_t>(cast + 1));
+        CHECK(state.areas.areas.back().anchor.fixedPosition.x == hits.front().position.x);
+        CHECK(state.areas.areas.back().anchor.fixedPosition.y == hits.front().position.y);
+    }
+}
+
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileTargetLost", "[battle][core]")
 {
     BattleRuntimeState state;

@@ -262,6 +262,7 @@ struct BurningArea final : GameplayEffectDefinition
     {
         return {
             EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+                       .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCast, .maxEvaluations = 1},
                        .actions = {EffectAction{.value = CreateAreaAction{
                                                     .radiusTiles = {.base = EffectNumberBase::SourceStar,
                                                         .flat = 基礎半徑格數, .percent = 每星半徑格數 * 100},
@@ -285,14 +286,14 @@ struct BurningArea final : GameplayEffectDefinition
         const auto duration = recoveryDurationDescription(style, 基礎持續幀數, 每星持續幀數);
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中時在目標位置建立半徑（{}）格的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
+            return std::format("每次出招首次命中時在目標位置建立半徑（{}）格的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
                                radius,
                                duration,
                                style.duration(間隔幀數),
                                每星傷害, 每星目標生命上限百分比);
         }
         return std::format(
-            "命中：火區半徑（{}）格，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
+            "首次命中：火區半徑（{}）格，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
             radius, duration, style.duration(間隔幀數), 每星傷害, 每星目標生命上限百分比);
     }
 };
