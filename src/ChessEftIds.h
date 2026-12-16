@@ -6,8 +6,6 @@ namespace KysChess
 enum Id : int
 {
     EFT_HEAL = 0,
-    EFT_RESCUE_COUNTER = 11,
-    EFT_FIVE_WHEEL = 48,
     EFT_POISON_SPREAD = 53,
     EFT_DEATH_BLAST = 54,
     EFT_SHIELD_BLAST = 96,
@@ -29,6 +27,7 @@ enum Id : int
     EFT_LION_ROAR = 269,
     EFT_SHIELD_BLAST_VFX = 297,
     EFT_THUNDER_SWORD = 338,
+    EFT_RESCUE_COUNTER = 358,
     EFT_TAI_CHI = 362,
     EFT_JADE_FLUTE = 378,
     EFT_BAMBOO_STAFF = 382,
@@ -39,6 +38,7 @@ enum Id : int
     EFT_DARK_ICE_PALM = 481,
     EFT_WANDERING = 533,
     EFT_DIVINE_LIGHT = 613,
+    EFT_FIVE_WHEEL = 621,
 };
 } // namespace KysChess
 

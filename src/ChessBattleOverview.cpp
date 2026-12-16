@@ -61,7 +61,7 @@ void addFightIdleFrames(ScenePreloader::LoadQueue& queue, const std::string& gro
         });
 }
 
-constexpr std::array sharedEffects{EFT_DEFAULT_WUGONG, EFT_SHIELD_BLAST_VFX, EFT_BLADE_PROJECTILE};
+constexpr std::array sharedEffects{EFT_DEFAULT_WUGONG, EFT_SHIELD_BLAST_VFX, EFT_BLADE_PROJECTILE, EFT_RESCUE_COUNTER};
 
 std::set<std::string> battleEffects(const std::set<int>& effects)
 {

@@ -313,7 +313,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
     CHECK(counter.initial.attackSourceUnitId == 0);
     CHECK(counter.initial.preferredTargetUnitId == 1);
     CHECK(counter.initial.skillId == 1);
-    CHECK(counter.initial.visualEffectId == 11);
+    CHECK(counter.initial.visualEffectId == KysChess::EFT_RESCUE_COUNTER);
     REQUIRE(counter.provenance.valid());
     CHECK(counter.provenance.cast.origin == CastOriginKind::RescueCounter);
     CHECK(counter.provenance.cast.propagation == CastPropagationPolicy::NoEffectRules);

@@ -1,6 +1,7 @@
 #include "BattleRuntimeRules.h"
 
 #include "BattleGeometry.h"
+#include "ChessEftIds.h"
 
 #include <array>
 #include <cassert>
@@ -111,7 +112,7 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
     rules.rescueExecuteUnattendedRadius = tileWidth * 3.0;
     rules.meleeAttackHitRadius = meleeAttackHitRadius;
     rules.rescueCounterAttack.skillId = RESCUE_COUNTER_ATTACK_SKILL_ID;
-    rules.rescueCounterAttack.visualEffectId = 11;
+    rules.rescueCounterAttack.visualEffectId = EFT_RESCUE_COUNTER;
     rules.rescueCounterAttack.projectileSpeed = projectileSpeed;
     rules.rescueCounterAttack.meleeAttackEffectOffset = meleeAttackEffectOffset;
     rules.rescueCounterAttack.minimumTotalFrames = 20;

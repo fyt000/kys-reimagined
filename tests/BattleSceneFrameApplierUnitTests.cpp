@@ -1075,7 +1075,7 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "
         CHECK(feedback.sprites(1).front().clip == *battleCommonVfxForEft(id));
         CHECK(feedback.sprites(1).front().alpha == 1);
     }
-    for (const int id : {KysChess::EFT_BLOCK, KysChess::EFT_EVADE, KysChess::EFT_RESCUE_COUNTER, KysChess::EFT_FIVE_WHEEL, KysChess::EFT_POISON_SPREAD})
+    for (const int id : {KysChess::EFT_BLOCK, KysChess::EFT_EVADE, KysChess::EFT_POISON_SPREAD})
     {
         ApplierFixture fixture;
         BattleVisualEvent cue;
@@ -1132,14 +1132,14 @@ TEST_CASE("Contact spawning never dereferences missing fallback package 241", "[
     CHECK(fixture.attackEffects.size() == 2);
 
     // A projectile referencing an unavailable common effect keeps its own duration instead of taking 402 frames.
-    BattleVisualEvent rescueShot;
-    rescueShot.type = BattleVisualEventType::ProjectileSpawned;
-    rescueShot.sourceUnitId = 0;
-    rescueShot.targetUnitId = 1;
-    rescueShot.effectId = 81;
-    rescueShot.visualEffectId = KysChess::EFT_RESCUE_COUNTER;
-    rescueShot.durationFrames = 20;
-    missingCommon.visualEvents = {rescueShot};
+    BattleVisualEvent commonShot;
+    commonShot.type = BattleVisualEventType::ProjectileSpawned;
+    commonShot.sourceUnitId = 0;
+    commonShot.targetUnitId = 1;
+    commonShot.effectId = 81;
+    commonShot.visualEffectId = KysChess::EFT_POISON_SPREAD;
+    commonShot.durationFrames = 20;
+    missingCommon.visualEvents = {commonShot};
     fixture.applyFrame(missingCommon);
     REQUIRE(fixture.attackEffects.size() == 3);
     CHECK_FALSE(fixture.attackEffects.back().CommonVfx);

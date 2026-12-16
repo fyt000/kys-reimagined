@@ -226,8 +226,6 @@ TEST_CASE("Runtime metadata reader loads and caches wugong and common packages o
     // Common effects never resolve as wugong profiles and do not touch the reader.
     CHECK_FALSE(battleWugongVfxProfile(EFT_BLOCK));
     CHECK_FALSE(battleWugongVfxProfile(EFT_HEAL));
-    CHECK_FALSE(battleWugongVfxProfile(EFT_RESCUE_COUNTER));
-    CHECK_FALSE(battleWugongVfxProfile(EFT_FIVE_WHEEL));
     CHECK_FALSE(battleWugongVfxProfile(EFT_POISON_SPREAD));
     CHECK(reads == 1);
 
@@ -271,16 +269,17 @@ TEST_CASE("Preloading maps martial arts to single packages and non-wugong cues t
     collectBattleVfxGroups(groups, EFT_BLOCK);
     collectBattleVfxGroups(groups, EFT_HEAL);
     collectBattleVfxGroups(groups, EFT_AREA_FIRE);
-    collectBattleVfxGroups(groups, EFT_RESCUE_COUNTER);
-    collectBattleVfxGroups(groups, EFT_FIVE_WHEEL);
     collectBattleVfxGroups(groups, EFT_POISON_SPREAD);
     CHECK(groups == std::set<std::string>{std::string(BattleCommonVfxGroup)});
 
     groups.clear();
     collectBattleVfxGroups(groups, EFT_QI_PROJECTILE);
     collectBattleVfxGroups(groups, EFT_SHIELD_BLAST);
+    collectBattleVfxGroups(groups, EFT_RESCUE_COUNTER);
+    collectBattleVfxGroups(groups, EFT_FIVE_WHEEL);
     collectBattleVfxGroups(groups, 390);
-    CHECK(groups == std::set<std::string>{"battle_vfx/221", "battle_vfx/297", "battle_vfx/390"});
+    CHECK(groups == std::set<std::string>{
+        "battle_vfx/221", "battle_vfx/297", "battle_vfx/358", "battle_vfx/390", "battle_vfx/621"});
 }
 
 TEST_CASE("mapBattleWugongVisuals resolves HitSoundID at the GUI boundary", "[battle][vfx]")

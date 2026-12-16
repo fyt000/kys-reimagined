@@ -141,8 +141,6 @@ std::optional<BattleCommonVfx> battleCommonVfxForEft(int effectId)
     case EFT_BLOCK: return BattleCommonVfx::Block;
     case EFT_EVADE: return BattleCommonVfx::Evade;
     case EFT_DEATH_BLAST: return BattleCommonVfx::DeathBlast;
-    case EFT_RESCUE_COUNTER: return BattleCommonVfx::RescueCounter;
-    case EFT_FIVE_WHEEL: return BattleCommonVfx::FiveWheel;
     case EFT_POISON_SPREAD: return BattleCommonVfx::PoisonSpread;
     case EFT_AREA_FIRE: return BattleCommonVfx::AreaFire;
     case EFT_AREA_SAND: return BattleCommonVfx::AreaSand;
