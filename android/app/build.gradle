@@ -2,7 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-def releaseVersionName = (project.findProperty('releaseVersionName') ?: '1.0').toString()
+def packagedGameVersion = project.findProperty('releaseVersionName')?.toString()
+def releaseVersionName = packagedGameVersion ?: '1.0'
 def releaseVersionCode = Integer.parseInt((project.findProperty('releaseVersionCode') ?: '1').toString())
 def releaseGameDir = project.findProperty('gameDir')?.toString()
 def launcherIconSource = file("${project.rootDir}/../assets/app_icon.png")
@@ -90,6 +91,9 @@ tasks.register('copyGameAssets', Exec) {
     def command = ['pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'copy_assets.ps1']
     if (releaseGameDir != null && !releaseGameDir.isBlank()) {
         command += ['-GameDir', releaseGameDir]
+    }
+    if (packagedGameVersion != null && !packagedGameVersion.isBlank()) {
+        command += ['-Version', packagedGameVersion]
     }
     commandLine command
 }

@@ -92,6 +92,32 @@ function Check-Package([bool]$ShouldPass) {
     }
 }
 Check-Package $true
+$unversionedZip = Join-Path $Stage 'unversioned.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($dist, $unversionedZip)
+$versionPath = Join-Path $dist 'kys/game/config/release.ini'
+$versionConfig = Get-ReleaseVersionConfigContent -Version '9.8.7'
+[IO.File]::WriteAllText($versionPath, $versionConfig)
+$versionedFiles = $manifestFiles + '/game/config/release.ini'
+$versionedSizes = $manifestSizes + [Text.Encoding]::UTF8.GetByteCount($versionConfig)
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($versionedFiles | ConvertTo-Json -Compress),`n  sizes: $($versionedSizes | ConvertTo-Json -Compress)`n};`n")
+$versionedZip = Join-Path $Stage 'versioned.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($dist, $versionedZip)
+Assert-WasmDeploymentArchive -PackagePath $versionedZip -ExpectedVersion '9.8.7'
+foreach ($spec in @(
+    @{ Zip = $versionedZip; Error = 'does not match version 9.8.6' },
+    @{ Zip = $unversionedZip; Error = 'missing release.ini' }
+)) {
+    $errorMessage = $null
+    try {
+        Assert-WasmDeploymentArchive -PackagePath $spec.Zip -ExpectedVersion '9.8.6'
+    } catch {
+        $errorMessage = $_.Exception.Message
+    }
+    if ($errorMessage -notlike "*$($spec.Error)*") {
+        throw "Unexpected version check result: $errorMessage"
+    }
+}
+Remove-Item -LiteralPath $versionPath
 [IO.File]::WriteAllText($manifestPath, "/*`n  files: $($manifestFiles | ConvertTo-Json -Compress)`n*/`nvar KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")

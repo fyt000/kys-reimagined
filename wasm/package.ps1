@@ -75,7 +75,7 @@ Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir $distGameDir -OutputP
 Write-ReleaseNotices -DestinationDir $distDir -ManifestDir $PSScriptRoot -TripletDir $paths.VcpkgWasm
 Assert-WasmDeploymentDirectory -DistDir $distDir
 New-ZipFromDirectory -SourceDir $distDir -ZipPath $ZipPath
-Assert-WasmDeploymentArchive -PackagePath $ZipPath
+Assert-WasmDeploymentArchive -PackagePath $ZipPath -ExpectedVersion $Version
 
 $zipInfo = Get-Item $ZipPath
 Write-Host "  Created $ZipPath ($(Format-FileSize -Bytes $zipInfo.Length))"

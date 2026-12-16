@@ -646,7 +646,8 @@ function Assert-WasmDeploymentArchive
 {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$PackagePath
+        [string]$PackagePath,
+        [string]$ExpectedVersion
     )
 
     Ensure-PathExists -Path $PackagePath -Message "WASM package not found: $PackagePath"
@@ -806,6 +807,29 @@ function Assert-WasmDeploymentArchive
         finally
         {
             $manifestReader.Dispose()
+        }
+
+        if ($ExpectedVersion)
+        {
+            $versionEntry = $archive.GetEntry('kys/game/config/release.ini')
+            if ($null -eq $versionEntry)
+            {
+                throw "WASM package is missing release.ini for version ${ExpectedVersion}: $PackagePath"
+            }
+            $versionReader = [System.IO.StreamReader]::new($versionEntry.Open())
+            try
+            {
+                $packagedConfig = $versionReader.ReadToEnd().Replace("`r`n", "`n").TrimEnd()
+                $expectedConfig = (Get-ReleaseVersionConfigContent -Version $ExpectedVersion).Replace("`r`n", "`n").TrimEnd()
+                if ($packagedConfig -cne $expectedConfig)
+                {
+                    throw "WASM package release.ini does not match version ${ExpectedVersion}: $PackagePath"
+                }
+            }
+            finally
+            {
+                $versionReader.Dispose()
+            }
         }
     }
     finally

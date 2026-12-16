@@ -9,7 +9,8 @@ param(
 
     [string]$GameDir,
 
-    [string]$JavaHome = $env:JAVA_HOME
+    [string]$JavaHome = $env:JAVA_HOME,
+    [string]$WasmPackagePath
 )
 
 Set-StrictMode -Version Latest
@@ -30,6 +31,7 @@ $preparedGameDir = Join-Path $stageDir 'game'
 $windowsPackageDir = Join-Path $stageDir 'windows'
 $windowsZipPath = Join-Path $outputDir "$artifactBaseName.zip"
 $wasmZipPath = Join-Path $outputDir 'dist.zip'
+$stagedWasmZipPath = Join-Path $stageDir 'dist.zip'
 $apkOutputPath = Join-Path $outputDir "$artifactBaseName.apk"
 $androidVersionCode = Convert-VersionToAndroidVersionCode -Version $Version
 $androidDir = Join-Path $PSScriptRoot 'android'
@@ -51,6 +53,26 @@ if (Test-Path $stageDir)
 {
     Remove-Item -Recurse -LiteralPath $stageDir
 }
+if ($WasmPackagePath)
+{
+    New-Item -ItemType Directory -Path $stageDir | Out-Null
+    try
+    {
+        Copy-Item -LiteralPath $WasmPackagePath -Destination $stagedWasmZipPath
+        & {
+            . (Join-Path $PSScriptRoot 'wasm/WasmCommon.ps1')
+            Assert-WasmDeploymentArchive -PackagePath $stagedWasmZipPath -ExpectedVersion $Version
+        }
+    }
+    catch
+    {
+        if (Test-Path -LiteralPath $stagedWasmZipPath -PathType Leaf)
+        {
+            Remove-Item -LiteralPath $stagedWasmZipPath
+        }
+        throw
+    }
+}
 Copy-ReleaseGameAssets -SourceGameDir $GameDir -DestinationGameDir $preparedGameDir -Version $Version
 
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
@@ -58,9 +80,17 @@ New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 Write-Host '[2/5] Packaging Windows release...'
 & (Join-Path $PSScriptRoot 'package_release.ps1') -PkgDir $windowsPackageDir -GameDir $preparedGameDir -Version $Version -ZipPath $windowsZipPath
 
-Write-Host '[3/5] Building and packaging WASM release...'
-& (Join-Path $PSScriptRoot 'wasm\rebuild.ps1') -GameDir $preparedGameDir
-& (Join-Path $PSScriptRoot 'wasm\package.ps1') -GameDir $preparedGameDir -Version $Version -ZipPath $wasmZipPath
+if ($WasmPackagePath)
+{
+    Write-Host '[3/5] Reusing WASM release archive...'
+    Move-Item -LiteralPath $stagedWasmZipPath -Destination $wasmZipPath
+}
+else
+{
+    Write-Host '[3/5] Building and packaging WASM release...'
+    & (Join-Path $PSScriptRoot 'wasm\rebuild.ps1') -GameDir $preparedGameDir
+    & (Join-Path $PSScriptRoot 'wasm\package.ps1') -GameDir $preparedGameDir -Version $Version -ZipPath $wasmZipPath
+}
 
 Write-Host '[4/5] Building Android release...'
 if (-not [string]::IsNullOrWhiteSpace($JavaHome))
