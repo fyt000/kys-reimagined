@@ -2,7 +2,7 @@
 #include "battle/BattleEffectEventBridge.h"
 #include "battle/BattleEffectCommandSystem.h"
 #include "battle/BattleDamageSystem.h"
-#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattleRuntimeState.h"
 #include "BattleCoreTestHelpers.h"
 #include "ChessGameplayEffect.h"
 

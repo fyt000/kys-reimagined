@@ -5,7 +5,7 @@
 #include "BattleCoreDamage.h"
 #include "BattleHealSystem.h"
 #include "BattleMath.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 
 #include <algorithm>
 #include <cassert>

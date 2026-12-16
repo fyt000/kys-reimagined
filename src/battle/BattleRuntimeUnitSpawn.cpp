@@ -1,4 +1,5 @@
 #include "BattleRuntimeUnitSpawn.h"
+#include "BattleRuntimeState.h"
 
 #include "BattleStatusSystem.h"
 

@@ -7,7 +7,7 @@
 #include "battle/BattleDamageQueue.h"
 #include "battle/BattleEffectCommandSystem.h"
 #include "battle/BattleRuntimeUnitSpawn.h"
-#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattleRuntimeState.h"
 
 #include <optional>
 #include <span>

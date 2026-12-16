@@ -2,6 +2,10 @@
 #define KYS_SRC_BATTLE_BATTLE_INITIALIZATION_H
 
 #include "../BattleStarStats.h"
+#include "BattleEffectCommandSystem.h"
+#include "BattleEffectSystem.h"
+#include "BattleLogEvent.h"
+#include "BattleVisualEvent.h"
 #include "../ChessBattleEffectTypes.h"
 #include "../ChessNonBattleRules.h"
 #include "BattleRuntimeUnitSpawn.h"

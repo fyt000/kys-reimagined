@@ -3,7 +3,7 @@
 #include "BattleEffectCommandSystem.h"
 #include "BattleEffectEventBridge.h"
 #include "BattleRuntimeEffects.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 
 #include <algorithm>
 #include <cassert>

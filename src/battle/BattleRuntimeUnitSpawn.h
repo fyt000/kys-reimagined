@@ -1,12 +1,14 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_UNIT_SPAWN_H
 #define KYS_SRC_BATTLE_BATTLE_RUNTIME_UNIT_SPAWN_H
 
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeUnitRecord.h"
 
 #include <optional>
 
 namespace KysChess::Battle
 {
+
+struct BattleRuntimeState;
 
 struct BattleRuntimeUnitSpawn
 {

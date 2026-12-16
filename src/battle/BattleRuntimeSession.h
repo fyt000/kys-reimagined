@@ -4,7 +4,7 @@
 #include "BattleInitialization.h"
 #include "BattleCore.h"
 #include "BattlePresentation.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 #include "BattleRuntimeRules.h"
 
 #include <array>

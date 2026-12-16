@@ -1,5 +1,6 @@
 #include "BattleCore.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleMovement.h"
+#include "BattleRuntimeState.h"
 #include "BattlePresentation.h"
 #include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"

@@ -5,7 +5,7 @@
 #include "../ChessEftIds.h"
 #include "BattleCoreDamage.h"
 #include "BattleLogSegments.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 #include "BattleVariantUtil.h"
 
 #include <algorithm>

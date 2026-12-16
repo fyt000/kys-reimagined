@@ -3,7 +3,7 @@
 #include "../ChessBattleEffectSemantics.h"
 #include "BattleResourceRules.h"
 #include "BattleVariantUtil.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 
 #include <algorithm>
 #include <cassert>

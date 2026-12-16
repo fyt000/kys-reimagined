@@ -1,7 +1,7 @@
 #include "BattleVariantUtil.h"
 #include "BattleEffectEventBridge.h"
 
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 
 #include <cassert>
 #include <algorithm>

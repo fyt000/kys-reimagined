@@ -1,5 +1,5 @@
 #include "battle/BattleEffectCommandSystem.h"
-#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattleRuntimeState.h"
 #include "battle/BattleUnitStore.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 #include "BattleRuntimeStateTestHelpers.h"

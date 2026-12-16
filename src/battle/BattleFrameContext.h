@@ -13,7 +13,7 @@
 #include "BattleHitResolver.h"
 #include "BattlePresentation.h"
 #include "BattleRuntimeQueues.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 #include "BattleUnitStore.h"
 #include "BattleUnitValues.h"
 

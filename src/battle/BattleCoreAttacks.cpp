@@ -1,4 +1,5 @@
 #include "BattleCoreAttacks.h"
+#include "BattleRuntimeState.h"
 #include "BattleCoreActions.h"
 #include "BattleCoreDamage.h"
 #include "BattleCoreEffects.h"

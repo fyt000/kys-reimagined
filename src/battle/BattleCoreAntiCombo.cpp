@@ -2,7 +2,7 @@
 
 #include "BattleEffectCommandSystem.h"
 #include "BattleLogSegments.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 
 #include <algorithm>
 #include <cassert>

@@ -1,5 +1,5 @@
 #include "battle/BattleCastSystem.h"
-#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattleRuntimeState.h"
 #include "battle/BattlePresentation.h"
 #include "battle/BattleCore.h"
 #include "battle/BattleRuntimeUnitSpawn.h"

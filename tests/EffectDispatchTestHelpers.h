@@ -2,6 +2,7 @@
 #define KYS_TESTS_EFFECT_DISPATCH_TEST_HELPERS_H
 
 #include "BattleRuntimeRecordTestHelpers.h"
+#include "battle/BattleRuntimeState.h"
 #include "battle/BattleEffectEventBridge.h"
 
 #include <algorithm>

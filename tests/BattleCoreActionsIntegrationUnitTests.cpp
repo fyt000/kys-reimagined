@@ -1,5 +1,5 @@
 #include "ChessGameplayEffect.h"
-#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattleRuntimeState.h"
 #include "battle/BattlePresentation.h"
 #include <yaml-cpp/yaml.h>
 #include "EffectCommandTestHelpers.h"

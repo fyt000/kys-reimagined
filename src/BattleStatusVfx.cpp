@@ -1,7 +1,7 @@
 #include "BattleStatusVfx.h"
 #include "ChessBattleEffectSemantics.h"
 #include "ChessEftIds.h"
-#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattleRuntimeUnitRecord.h"
 
 #include <algorithm>
 #include <cassert>

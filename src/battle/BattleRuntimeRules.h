@@ -2,8 +2,10 @@
 #define KYS_SRC_BATTLE_BATTLE_RUNTIME_RULES_H
 
 #include "BattleLimits.h"
+#include "BattleUnitStore.h"
 #include "BattleCastSystem.h"
-#include "BattleRuntimeUnits.h"
+#include "BattleRescueCounterAttackConfig.h"
+#include "BattleRuntimeActions.h"
 #include "BattleHitResolver.h"
 #include "BattleMovement.h"
 #include "BattleMovementPhysics.h"

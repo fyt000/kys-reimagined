@@ -1,4 +1,5 @@
 #include "BattleRuntimeSession.h"
+#include "BattleRuntimeState.h"
 #include "BattlePresentation.h"
 
 #include "BattleMovement.h"

@@ -1,6 +1,6 @@
 #include "BattleRuntimeEffects.h"
 
-#include "BattleRuntimeUnits.h"
+#include "BattleRuntimeState.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleDamageSystem.h"
 #include "BattleMath.h"
