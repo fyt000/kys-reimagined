@@ -37,6 +37,7 @@ async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete} = {})
 function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const textureGroups = new Map();
     const foreground = new Map();
+    const maxTextureRequests = 12;
     const prefetchQueue = new Set();
     const currentTargets = new Set();
     const reservations = new Map();
@@ -237,13 +238,16 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         activePrefetchId = 0;
     }
 
-    function prepareNode(node) {
+    function prepareNode(node, limit = Infinity) {
         if (!node) return 2;
         if (!node._lazyUrl || node._loaded) {
             releaseReservation(node);
             return 1;
         }
         if (node._loadError) return -1;
+        // Poll again next frame without attaching another promise handler.
+        // An in-flight prefetch can still be promoted at the request limit.
+        if (foreground.has(node) || (!node._loadPromise && foreground.size >= limit)) return 0;
         load(node).catch(() => {});
         return 0;
     }
@@ -329,7 +333,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     function prepareTextureFallback(path, id, looseOnly) {
         let state = 1;
         for (const node of fallbackTextureNodes(path, id, looseOnly)) {
-            const readiness = prepareNode(node);
+            const readiness = prepareNode(node, maxTextureRequests);
             if (readiness === -1) return -1;
             if (readiness === 0) state = 0;
         }

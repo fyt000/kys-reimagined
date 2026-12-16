@@ -523,8 +523,29 @@ test('superseded in-flight download cannot overwrite a newer retry payload', asy
     assert.equal(node._loaded, true);
 });
 
+test('loose texture misses share a foreground limit and resume on the next poll', async () => {
+    const paths = Array.from({length: 30}, (_, i) => '/cloud/' + i + '.webp');
+    const requests = [];
+    const {assets, nodes} = lazyAssets(paths, async url => {
+        requests.push(url);
+        return new Response('x');
+    });
+    const poll = i => assets.prepareTextureFallback('/cloud', i);
+    for (let i = 0; i < paths.length; ++i) assert.equal(poll(i), 0);
+    assert.equal(requests.length, 12);
+    await Promise.all([...nodes.values()].map(node => node._loadPromise));
+    for (let i = 12; i < paths.length; ++i) assert.equal(poll(i), 0);
+    assert.equal(requests.length, 24);
+    assert.equal(poll(0), 1);
+    await Promise.all([...nodes.values()].map(node => node._loadPromise));
+    for (let i = 24; i < paths.length; ++i) assert.equal(poll(i), 0);
+    await Promise.all([...nodes.values()].map(node => node._loadPromise));
+    for (let i = 0; i < paths.length; ++i) assert.equal(poll(i), 1);
+    assert.deepEqual(requests, paths.map(path => 'kys' + path));
+});
+
 test('a whole loose group and individual frames share one directory index', async () => {
-    const paths = ['/cloud/index.ka', '/cloud/0.webp', '/cloud/1_0.png', '/cloud/1_9.webp', '/cloud/note.txt'];
+    const paths = ['/cloud/index.ka', '/cloud/0.webp', '/cloud/1_0.png', '/cloud/1_9.webp', '/cloud/note.txt', '/cloud/1_10.webp'];
     const requests = [];
     const {assets, nodes, FS} = lazyAssets(paths, async url => {
         requests.push(url);

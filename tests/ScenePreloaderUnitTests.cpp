@@ -133,19 +133,31 @@ TEST_CASE("concurrent group failures preserve the first error and stop schedulin
     using namespace ScenePreloader;
     UiLoop loop([] {});
     LoadQueue failed;
-    failed.addIndependent("late failure", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
-        co_await loop.nextDisplayFrame();
-        loads.fail("late");
+    UiSignal blocked;
+    int active{};
+    failed.addIndependent("blocked frames", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
+        co_await loads.forEach(2, 2, [&](std::size_t) -> UiTask<void> {
+            ++active;
+            UiScopeExit release([&] { --active; });
+            co_await blocked.wait();
+        });
     });
-    failed.addIndependent("first failure", [](LoadQueue& loads, std::size_t) -> UiTask<void> {
+    failed.addIndependent("first failure", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
+        CHECK(active == 2);
         loads.fail("first");
+        loads.fail("later");
         co_return;
     });
     failed.addIndependent("unstarted", [](LoadQueue&, std::size_t) -> UiTask<void> {
         FAIL("No new work after failure");
         co_return;
     });
-    runUi(loop, failed.runNext());
+    auto verify = [&]() -> UiTask<void> {
+        const auto winner = co_await boost::cobalt::left_race(failed.runNext(), loop.nextDisplayFrame());
+        CHECK(winner == 0);
+    };
+    runUi(loop, verify());
+    CHECK(active == 0);
     CHECK(failed.failedAsset() == "first");
     CHECK_FALSE(failed.reached(1));
 }

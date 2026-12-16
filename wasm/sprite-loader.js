@@ -99,6 +99,11 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
     function pump() {
         if (loading) return;
         for (const [id, request] of encoded) {
+            // Avoid starting another WASM heap for work that cannot run yet.
+            // An oversized or unknown sprite can run alone to guarantee progress.
+            const budget = activeWindow() * bytesPerSlot;
+            const estimate = request.estimate || budget;
+            if (workers.length && reservedBytes && reservedBytes + estimate > budget) return;
             let target;
             for (const worker of workers) {
                 if (!target || worker.pending.size < target.pending.size) target = worker;
@@ -110,15 +115,11 @@ function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardware
                     limit = workers.length;
                     releaseScript();
                     console.warn('Sprite worker unavailable', error);
+                    // The remaining workers now have a smaller pixel budget.
+                    if (limit) return pump();
                 }
             }
-            // Reserve until the UI consumes the pixels. Unknown formats
-            // and oversized sprites run alone to guarantee progress.
-            const window = activeWindow();
-            const budget = window * bytesPerSlot;
-            const estimate = request.estimate || budget;
-            if (target && target.pending.size >= window / workerLimit()) return;
-            if (target && reservedBytes && reservedBytes + estimate > budget) return;
+            if (target && target.pending.size >= activeWindow() / workerLimit()) return;
             encoded.delete(id);
             if (!target) {
                 complete(id, undefined);

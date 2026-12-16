@@ -150,7 +150,7 @@ public:
 
         auto last = first;
         while (last < end() && !std::holds_alternative<Work>(steps_[last].work)) ++last;
-        co_await forEach(last - first, 4, [this, first](std::size_t offset) -> UiTask<void> {
+        auto loadStep = [this, first](std::size_t offset) -> UiTask<void> {
             const auto step = first + offset;
             if (auto* task = std::get_if<IndependentWork>(&steps_[step].work))
             {
@@ -158,7 +158,13 @@ public:
                 co_await work(*this, step);
                 finish(step);
             }
-        });
+        };
+        // A sibling can be parked on a download or a decode slot indefinitely.
+        // Cancel the entire batch on failure, including nested frame loads.
+        auto waitForFailure = [this]() -> UiTask<void> {
+            while (failedAsset_.empty()) co_await changed_.wait();
+        };
+        co_await boost::cobalt::left_race(forEach(last - first, 4, loadStep), waitForFailure());
     }
 
     // These coroutines share the UI executor. Each takes the next index as

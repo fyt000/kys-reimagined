@@ -579,6 +579,7 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
                 auto preview = ui.openWithoutInput(menu);
                 co_await ScenePreloader::waitForLoading(ui, uiLoads, "正在載入介面…");
 #ifdef __EMSCRIPTEN__
+                // Grow decoder capacity only between queues, with no outstanding slot waiters.
                 EM_ASM({ Module.kysSpriteDecoder?.enableParallelism(); });
 #endif
             }

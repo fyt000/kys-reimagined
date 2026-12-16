@@ -194,6 +194,41 @@ test('expands under load and balances outstanding work within the core limit', (
     }
 });
 
+test('a full pixel budget defers worker creation until another request fits', () => {
+    const workers = [];
+    const {loader} = createLoaderFixture({cores: 8, createWorker() {
+        const worker = makeFakeWorker();
+        workers.push(worker);
+        return worker;
+    }});
+    loader.enableParallelism();
+    const submit = () => loader.submit(Uint8Array.of(1), 0, 1, 6 * 1024 * 1024);
+    const ids = Array.from({length: 5}, submit);
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].posted.length, 4);
+    workers[0].reply({id: ids[0], result: new ArrayBuffer(4)});
+    assert.equal(workers[0].posted.length, 4);
+    loader.cancel(ids[0]);
+    assert.equal(workers[0].posted.at(-1).data.id, ids[4]);
+});
+
+test('a synchronous transfer failure releases reservations and drains the encoded queue', () => {
+    const worker = makeFakeWorker();
+    const {loader} = createLoaderFixture({createWorker: () => worker});
+    const submit = () => loader.submit(Uint8Array.of(1), 0, 1, 0);
+    const ids = Array.from({length: 3}, submit);
+    worker.postMessage = () => { throw new Error('transfer failed'); };
+    worker.reply({id: ids[0], result: null});
+    assert.equal(worker.terminated, true);
+    assert.equal(loader.capacity(), 0);
+    for (const id of ids) {
+        assert.equal(loader.nextReady(), id);
+        assert.equal(loader.resultSize(id), id === ids[0] ? 0 : -1);
+        loader.cancel(id);
+    }
+    assert.equal(loader.nextReady(), 0);
+});
+
 test('a worker takes queued input before the UI drains a decoded result', () => {
     const worker = makeFakeWorker();
     const {loader} = createLoaderFixture({createWorker: () => worker});

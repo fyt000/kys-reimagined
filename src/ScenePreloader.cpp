@@ -280,10 +280,13 @@ private:
 UiTask<void> flushTo(LoadQueue& loads, std::size_t threshold)
 {
     auto& atlas = Engine::getInstance()->spriteAtlas();
-    while (atlas.hasPendingUploads() && (!threshold || atlas.pendingUploadBytes() >= threshold))
+    auto needsFlush = [&] {
+        return atlas.hasPendingUploads() && (!threshold || atlas.pendingUploadBytes() >= threshold);
+    };
+    while (needsFlush())
     {
         co_await LoadQueue::checkpoint();
-        if (!loads.running()) co_return;
+        if (!loads.running() || !needsFlush()) co_return;
         if (atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed)
         {
             loads.fail("sprite-atlas");
@@ -328,6 +331,7 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
         if (state == Readiness::Failed) co_return false;
         co_await UiLoop::current().nextAnimationTick();
     }
+    if (!loads.running()) co_return false;
     {
         auto& decoder = UiLoop::current().spriteDecoder();
         co_await decoder.acquire();
