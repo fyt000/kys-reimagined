@@ -30,6 +30,19 @@
                 "options": { "cwd": "${workspaceFolder:KYS}" },
                 "presentation": { "reveal": "silent", "revealProblems": "onProblem" },
                 "problemMatcher": "$msCompile"
+            },
+            {
+                "label": "KYS: Build Cached Debug x64",
+                "type": "process",
+                "command": "pwsh",
+                "args": [
+                    "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", "tools/Build-Cached.ps1", "-Target", "kys"
+                ],
+                "group": "build",
+                "options": { "cwd": "${workspaceFolder:KYS}" },
+                "presentation": { "reveal": "silent", "revealProblems": "onProblem" },
+                "problemMatcher": "$msCompile"
             }
         ]
     },
@@ -42,6 +55,15 @@
                 "request": "launch",
                 "preLaunchTask": "KYS: Build Debug x64",
                 "program": "${workspaceFolder:KYS}/build/windows-msvc-x64-debug/src/Debug/kys.exe",
+                "cwd": "${workspaceFolder:KYS}/work/game-dev",
+                "args": ["."]
+            },
+            {
+                "name": "KYS Cached Debug (x64)",
+                "type": "cppvsdbg",
+                "request": "launch",
+                "preLaunchTask": "KYS: Build Cached Debug x64",
+                "program": "${workspaceFolder:KYS}/build/windows-ninja-debug/src/kys.exe",
                 "cwd": "${workspaceFolder:KYS}/work/game-dev",
                 "args": ["."]
             }

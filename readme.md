@@ -20,7 +20,9 @@ pwsh -NoProfile -File ./bootstrap.ps1 -Profile full
 2. 用 VS Code 開啟 [kys-reimagined.code-workspace](kys-reimagined.code-workspace)，安裝建議的 Microsoft C/C++ 和 CMake Tools 擴充套件。偵錯功能需要工作區信任。
 3. 按 **F5**。工作區會自動以 CMake 建置 Debug x64 遊戲，啟動 `build/windows-msvc-x64-debug/src/Debug/kys.exe`，並從 `work/game-dev` 載入資源。之後只會重新編譯有變動的檔案。按 **Ctrl+Shift+B** 可單獨建置遊戲。
 
-若 CMake Tools 詢問設定預設集，選擇 `windows-msvc-x64-debug` 供 IntelliSense 和測試總管使用。F5 固定使用 `windows-msvc-x64-debug-kys`，並自動同步 YAML 與自製資源。外部資源更新或快取缺失時，請重新執行 `full` 初始化。
+若 CMake Tools 詢問設定預設集，選擇 `windows-msvc-x64-debug` 供 IntelliSense 和測試總管使用。預設的 **KYS Debug (x64)** 使用 `windows-msvc-x64-debug-kys`。兩種啟動設定都會自動同步 YAML 與自製資源。外部資源更新或快取缺失時，請重新執行 `full` 初始化。
+
+若已安裝 Ninja 和 ccache，可在「執行與偵錯」選擇 **KYS Cached Debug (x64)** 再按 **F5**。此設定只建置遊戲及其相依目標，透過 ccache 在同一台電腦的多個工作樹之間共用編譯結果。每個工作樹仍會各自連結並啟動自己的遊戲。若偵錯時看到其他工作樹的原始碼路徑，請切回 **KYS Debug (x64)**。
 
 ### 建置與測試
 
