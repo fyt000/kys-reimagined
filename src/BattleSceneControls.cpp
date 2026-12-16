@@ -111,6 +111,18 @@ int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> bodies, U
     return selected;
 }
 
+void FormationGesture::move(UiPoint point)
+{
+    dragging = dragging || std::hypot(point.x - start.x, point.y - start.y) >= 8.0f;
+}
+
+int FormationGesture::swapSource(int selected, int target, std::span<const int> allies) const
+{
+    const int first = dragging ? source : selected;
+    if ((!dragging && source != target) || first == target) return -1;
+    return std::ranges::contains(allies, first) && std::ranges::contains(allies, target) ? first : -1;
+}
+
 std::optional<Pointf> BattleViewFocus::followPosition(const BattleSceneUnitStore& units) const
 {
     if (!following()) return std::nullopt;
@@ -125,6 +137,12 @@ void BattleViewFocus::hover(int unitId)
     if (!pinned()) unitId_ = unitId;
 }
 
+void BattleViewFocus::inspect(int unitId)
+{
+    unitId_ = unitId;
+    mode_ = unitId < 0 ? Mode::Hover : Mode::Inspect;
+}
+
 void BattleViewFocus::select(int unitId)
 {
     unitId_ = unitId;
@@ -133,7 +151,7 @@ void BattleViewFocus::select(int unitId)
 
 void BattleViewFocus::pinInspector()
 {
-    if (unitId_ >= 0 && !pinned()) mode_ = Mode::Inspect;
+    if (!pinned()) inspect(unitId_);
 }
 
 void BattleViewFocus::setAutoCenter(bool enabled)

@@ -66,6 +66,8 @@ public:
     BattlePostBattleSummary makePostBattleSummary() const;
 
 private:
+    friend class BattlePositionSwap;
+    PointerResult handleControlInput(Widget& owner, const PointerEvent& event, const BattleControlLayout& controls);
     void setID(int id);
     void draw() override;
     void drawBackground() override;
@@ -87,10 +89,11 @@ private:
     [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui, bool extraPlaybackStep);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
-    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, BattleControlId control, UiPoint press, UiPoint release);
+    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, Widget& owner, BattleControlId control, UiPoint press, UiPoint release);
     UiTask<void> playback(UiFlow ui);
     UiTask<void> refreshLog(UiFlow ui, BattleLogView& log);
     void drawPieceInspector();
+    void drawInspectorTooltip() const;
     const KysChess::ChessTermMark* inspectorDurationAt(UiPoint position) const;
     BattleControlLayout battleControlLayout() const;
     void selectPiece(int unitId);

@@ -158,7 +158,7 @@ private:
         {
             const auto progress = preparation_.fraction();
             const auto hint = !requested_ ? "正在準備戰鬥" : *requested_ == Choice::Start ?
-                "就緒後自動開戰" : "就緒後進入地圖佈陣";
+                "就緒後自動開戰" : "就緒後進入地圖預覽";
             label(std::format("{} · {}", hint, preparation_.activeLabel()), Type::body,
                 statusX, 665, context, statusWidth - 72);
             rightLabel(std::format("{}%", static_cast<int>(progress * 100)), Type::body,
@@ -184,7 +184,7 @@ private:
         }
         if (positionSwapEnabled())
         {
-            drawAction(*map_, Choice::Map, "地圖佈陣", Icon::Map);
+            drawAction(*map_, Choice::Map, "地圖預覽", Icon::Map);
         }
         drawAction(*proceed_, Choice::Start, "開始戰鬥", Icon::Play);
         if (auto* focused = focusedChild(); focused && focused != proceed_ && focused != map_ && focused->hasKeyboardFocus())
@@ -415,7 +415,7 @@ private:
         auto& pointer = PointerInput::instance();
         const auto hovered = [&](UiRect area)
         {
-            return isInputOwner() && !usesKeyboardFocus() && pointer.hasMouseHover()
+            return !(drag_ && drag_->active) && isInputOwner() && !usesKeyboardFocus() && pointer.hasMouseHover()
                 && area.contains(pointer.logicalPointerUiPosition());
         };
         for (int i = 0; i < static_cast<int>(teams_[side].size()); ++i)
@@ -429,7 +429,7 @@ private:
                 UIRenderer::getInstance()->drawRoundedRect(i == drag_->target ? gold : context,
                     row.x, row.y, row.w, row.h, Spacing::controlCorner);
             }
-            else if (hovered(row) && !(drag_ && drag_->active)) panel(row.x, row.y, row.w, row.h, activeFill);
+            else if (hovered(row)) panel(row.x, row.y, row.w, row.h, activeFill);
             else if (i % 2 == 0) panel(row.x, row.y, row.w, row.h, quietFill);
             const int portrait = std::min(42, row.h - 4);
             loadedAsset("head", unit.headId, { x, row.y + (row.h - portrait) / 2, portrait, portrait });

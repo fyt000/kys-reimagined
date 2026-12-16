@@ -80,6 +80,16 @@ struct BattleScenePieceHitTarget
 int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> bodies, UiPoint point,
     std::span<const BattleScenePieceHitTarget> bars = {});
 
+struct FormationGesture
+{
+    int source = -1;
+    UiPoint start{};
+    bool dragging{};
+
+    void move(UiPoint point);
+    int swapSource(int selected, int target, std::span<const int> allies) const;
+};
+
 class BattleSceneUnitStore;
 
 // A fighter click temporarily overrides the camera mode. Pinning an inspector
@@ -94,6 +104,7 @@ public:
     std::optional<Pointf> followPosition(const BattleSceneUnitStore& units) const;
 
     void hover(int unitId);
+    void inspect(int unitId);
     void select(int unitId);
     void pinInspector();
     void setAutoCenter(bool enabled);

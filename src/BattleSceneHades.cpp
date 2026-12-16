@@ -394,7 +394,7 @@ void BattleSceneHades::draw()
         .canPause = canToggleBattlePause(),
         .battleEnded = result_ >= 0,
     });
-    drawPieceInspector();
+    if (!formation_preview_runtime_) drawPieceInspector();
 }
 
 void BattleSceneHades::switchBattleViewMode(bool paperView)
@@ -432,6 +432,45 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
     }
 }
 
+Widget::PointerResult BattleSceneHades::handleControlInput(
+    Widget& owner, const PointerEvent& event, const BattleControlLayout& controls)
+{
+    const PointerIdentity pointer{event.source, event.pointerId,
+        event.phase == PointerPhase::Motion ? std::uint8_t{SDL_BUTTON_LEFT} : event.button};
+    if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
+    {
+        if (battle_control_capture_.onDown(pointer, event.uiPosition, controls) != BattleControlId::None)
+        {
+            battle_control_press_position_ = event.uiPosition;
+            return PointerResult::Captured;
+        }
+    }
+    if (battle_control_capture_.owns(pointer))
+    {
+        if (event.phase == PointerPhase::ButtonUp)
+        {
+            const auto control = battle_control_capture_.onUp(pointer, event.uiPosition, controls);
+            owner.activate(
+                [this, &owner, control, press = battle_control_press_position_, release = event.uiPosition](UiFlow ui)
+                {
+                    return activateBattleControl(std::move(ui), owner, control, press, release);
+                });
+        }
+        return PointerResult::Handled;
+    }
+
+    if (event.phase == PointerPhase::Wheel && focus_.unitId() >= 0
+        && (controls.hitTest(event.uiPosition) == BattleControlId::InspectorEffects
+            || controls.hitTest(event.uiPosition) == BattleControlId::InspectorPrevious
+            || controls.hitTest(event.uiPosition) == BattleControlId::InspectorNext))
+    {
+        inspector_layout_.page = std::clamp(inspector_layout_.page - int(event.wheel.y),
+            0, std::max(0, int(inspector_layout_.pages.size()) - 1));
+        return PointerResult::Handled;
+    }
+    return PointerResult::Ignored;
+}
+
 Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Cancel)
@@ -449,27 +488,8 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
     Engine::getInstance()->getUISize(uiW, uiH);
     const auto controls = battleControlLayout();
 
-    if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
-    {
-        if (battle_control_capture_.onDown(pointer, event.uiPosition, controls) != BattleControlId::None)
-        {
-            battle_control_press_position_ = event.uiPosition;
-            return PointerResult::Captured;
-        }
-    }
-    if (battle_control_capture_.owns(pointer))
-    {
-        if (event.phase == PointerPhase::ButtonUp)
-        {
-            const auto control = battle_control_capture_.onUp(pointer, event.uiPosition, controls);
-            activate(
-                [this, control, press = battle_control_press_position_, release = event.uiPosition](UiFlow ui)
-                {
-                    return activateBattleControl(std::move(ui), control, press, release);
-                });
-        }
-        return PointerResult::Handled;
-    }
+    const auto result = handleControlInput(*this, event, controls);
+    if (result != PointerResult::Ignored) return result;
 
     if (piece_pointer_ && *piece_pointer_ == pointer)
     {
@@ -488,15 +508,6 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
             }
             piece_pointer_.reset();
         }
-        return PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::Wheel && focus_.unitId() >= 0
-        && (controls.hitTest(event.uiPosition) == BattleControlId::InspectorEffects
-            || controls.hitTest(event.uiPosition) == BattleControlId::InspectorPrevious
-            || controls.hitTest(event.uiPosition) == BattleControlId::InspectorNext))
-    {
-        inspector_layout_.page = std::clamp(inspector_layout_.page - int(event.wheel.y),
-            0, std::max(0, int(inspector_layout_.pages.size()) - 1));
         return PointerResult::Handled;
     }
     if (event.phase == PointerPhase::Motion && !focus_.pinned() && !camera_.manualDragging()
@@ -593,7 +604,7 @@ void BattleSceneHades::onTouchSample(const TouchSample& sample)
             .onTap = [this] { selectPiece(touch_unit_id_); },
             .onControlActivated = [this](BattleControlId control, UiPoint press, UiPoint release) {
                 activate([this, control, press, release](UiFlow ui) {
-                    return activateBattleControl(std::move(ui), control, press, release);
+                    return activateBattleControl(std::move(ui), *this, control, press, release);
                 });
             },
         });
@@ -710,7 +721,7 @@ void BattleSceneHades::toggleCameraMode()
     }
 }
 
-UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId control, UiPoint press, UiPoint release)
+UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, Widget& owner, BattleControlId control, UiPoint press, UiPoint release)
 {
     switch (control)
     {
@@ -724,7 +735,7 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::InspectorEffects:
         focus_.pinInspector();
         if (const auto* mark = inspectorDurationAt(release); mark && mark->frame.contains(press))
-            co_await KysChess::chessGlossaryAction(*this, mark->frame, mark->topic)(ui);
+            co_await KysChess::chessGlossaryAction(owner, mark->frame, mark->topic)(ui);
         break;
     case BattleControlId::Pause:
         toggleBattlePause();
@@ -986,9 +997,8 @@ void BattleSceneHades::revealFighters(const std::vector<int>& heads)
 
 UiTask<void> BattleSceneHades::editFormation(UiFlow& ui)
 {
-    co_await BattlePositionSwap::edit(ui, *session_transition_source_, scene_units_,
-        [this]() -> std::span<const BattleScenePieceHitTarget> { return piece_hit_targets_; },
-        [this](int first, int second) { swapFormationPositions(first, second); });
+    BattlePositionSwap preview(*this);
+    co_await ui.run(preview);
 }
 
 void BattleSceneHades::swapFormationPositions(int first, int second)
@@ -1095,16 +1105,16 @@ void BattleSceneHades::dismissPieceInspector()
 
 void BattleSceneHades::drawPieceInspector()
 {
-    if (focus_.unitId() >= 0) inspector_hint_seen_ = true;
+    if (focus_.unitId() >= 0 && !formation_preview_runtime_) inspector_hint_seen_ = true;
     const auto* session = activeRuntimeSession();
-    if (!session || formation_preview_runtime_)
+    if (!session)
     {
         inspector_durations_.clear();
         return;
     }
     inspector_durations_ = drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
         getBattleReport(), piece_hit_targets_, focus_.unitId(), inspector_layout_,
-        Engine::getInstance()->getUIWidth(), !inspector_hint_seen_);
+        Engine::getInstance()->getUIWidth(), !formation_preview_runtime_ && !inspector_hint_seen_);
 }
 
 const KysChess::ChessTermMark* BattleSceneHades::inspectorDurationAt(UiPoint position) const
@@ -1118,8 +1128,13 @@ const KysChess::ChessTermMark* BattleSceneHades::inspectorDurationAt(UiPoint pos
 
 void BattleSceneHades::drawTopmostOverlay()
 {
-    auto& pointer = PointerInput::instance();
-    if (!isInputOwner() || !pointer.hasMouseHover()) return;
+    if (isInputOwner()) drawInspectorTooltip();
+}
+
+void BattleSceneHades::drawInspectorTooltip() const
+{
+    const auto& pointer = PointerInput::instance();
+    if (!pointer.hasMouseHover()) return;
     if (const auto* mark = inspectorDurationAt(pointer.logicalPointerUiPosition()))
         KysChess::drawChessGlossaryPreview(mark->topic, mark->frame);
 }

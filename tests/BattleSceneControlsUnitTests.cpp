@@ -5,6 +5,57 @@
 
 #include <array>
 
+TEST_CASE("Map preview inspection never follows a unit or changes the combat camera setting", "[battle_controls][formation]")
+{
+    for (bool automatic : {false, true})
+    {
+        BattleViewFocus focus;
+        focus.setAutoCenter(automatic);
+        focus.inspect(7);
+        focus.hover(3);
+        CHECK(focus.unitId() == 7);
+        CHECK(focus.pinned());
+        CHECK_FALSE(focus.following());
+        focus.inspect(3);
+        CHECK(focus.unitId() == 3);
+        CHECK_FALSE(focus.following());
+        focus.inspect(-1);
+        CHECK_FALSE(focus.pinned());
+        CHECK(focus.autoCenter() == automatic);
+    }
+}
+
+TEST_CASE("Map preview swaps by click or drag without turning camera pans into swaps", "[battle_controls][formation]")
+{
+    constexpr std::array allies{2, 5, 8};
+    FormationGesture click{5, {20, 20}};
+    click.move({23, 21});
+    CHECK_FALSE(click.dragging);
+    CHECK(click.swapSource(-1, 5, allies) == -1);
+    CHECK(click.swapSource(2, 5, allies) == 2);
+    CHECK(click.swapSource(5, 5, allies) == -1);
+    CHECK(click.swapSource(7, 5, allies) == -1);
+    CHECK(click.swapSource(2, 8, allies) == -1);
+
+    FormationGesture drag{5, {20, 20}};
+    drag.move({28, 20});
+    REQUIRE(drag.dragging);
+    CHECK(drag.swapSource(-1, 2, allies) == 5);
+    CHECK(drag.swapSource(8, 2, allies) == 5);
+    CHECK(drag.swapSource(8, 7, allies) == -1);
+    CHECK(drag.swapSource(8, -1, allies) == -1);
+    drag.move({20, 20});
+    CHECK(drag.dragging);
+    CHECK(drag.swapSource(8, 5, allies) == -1);
+
+    for (const int source : {-1, 7})
+    {
+        FormationGesture pan{source, {20, 20}};
+        pan.move({110, 140});
+        CHECK(pan.swapSource(5, 2, allies) == -1);
+    }
+}
+
 TEST_CASE("Clicking a fighter locks inspection and follow until a different battlefield click", "[battle_controls][battle_inspector]")
 {
     for (const bool teamCamera : {false, true})
