@@ -364,9 +364,21 @@ void ChessSelectionScreen::favoriteControl(UiRect frame, int roleId)
 {
     const bool favorite = Save::getInstance()->chessFavorites().contains(roleId);
     auto& control = button({ControlKey::Favorite, items_[selected_].key, {roleId}}, frame, {},
-        [roleId]
+        [this, roleId]() -> UiTask<void>
         {
             Save::getInstance()->toggleChessFavorite(roleId);
+            if (!headerSynergies_.empty())
+            {
+                for (const auto& t : headerTabs_)
+                {
+                    if (t.selected)
+                    {
+                        selectedHeaderTab_ = t.value;
+                        break;
+                    }
+                }
+                co_await complete(-1);
+            }
         },
         {.icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = favorite});
     control.tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子";
