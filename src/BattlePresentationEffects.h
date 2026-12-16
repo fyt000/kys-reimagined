@@ -7,7 +7,7 @@
 #include "ChessEftIds.h"
 #include "Point.h"
 #include "TextureManager.h"
-#include "battle/BattlePresentation.h"
+#include "battle/BattleVisualEvent.h"
 #include "battle/BattleWaveGeometry.h"
 
 #include <algorithm>

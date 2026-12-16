@@ -1,14 +1,17 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_DIGEST_EVENT_H
 #define KYS_SRC_BATTLE_BATTLE_DIGEST_EVENT_H
 
-#include "BattleOutcome.h"
-#include "BattlePresentation.h"
+#include "BattleGameplayEvent.h"
+
+#include <compare>
 
 #include <cstdint>
 #include <vector>
 
 namespace KysChess::Battle
 {
+
+struct BattlePresentationFrame;
 
 struct BattleDigestEvent
 {
@@ -25,29 +28,7 @@ struct BattleDigestEvent
     auto operator<=>(const BattleDigestEvent&) const = default;
 };
 
-inline std::vector<BattleDigestEvent> battleDigestEvents(const BattlePresentationFrame& frame)
-{
-    std::vector<BattleDigestEvent> result;
-    for (const auto& event : frame.gameplayEvents)
-    {
-        if (event.type == BattleGameplayEventType::ProjectileMoved)
-        {
-            continue;
-        }
-        result.push_back({
-            event.type,
-            event.frame,
-            event.sourceUnitId,
-            event.targetUnitId,
-            event.amount,
-            event.effectId,
-            event.skillId,
-            event.statusId,
-            event.resourceId,
-        });
-    }
-    return result;
-}
+std::vector<BattleDigestEvent> battleDigestEvents(const BattlePresentationFrame& frame);
 
 }
 

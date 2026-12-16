@@ -6,6 +6,7 @@
 namespace KysChess::Battle
 {
 struct BattleInitializationResult;
+struct BattlePresentationFrame;
 class BattleRuntimeSession;
 }
 

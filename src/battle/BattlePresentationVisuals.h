@@ -1,7 +1,7 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_PRESENTATION_VISUALS_H
 #define KYS_SRC_BATTLE_BATTLE_PRESENTATION_VISUALS_H
 
-#include "BattlePresentation.h"
+#include "BattleVisualEvent.h"
 #include "../ChessEftIds.h"
 
 #include <algorithm>

@@ -2,7 +2,8 @@
 #define KYS_SRC_BATTLE_BATTLE_RESCUE_REPOSITION_SYSTEM_H
 
 #include "BattleHealSystem.h"
-#include "BattlePresentation.h"
+#include "BattleLogEvent.h"
+#include "BattleVisualEvent.h"
 #include "../Point.h"
 
 #include <optional>

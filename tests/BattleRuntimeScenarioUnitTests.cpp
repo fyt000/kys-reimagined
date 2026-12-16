@@ -1,4 +1,5 @@
 #include "BattleRuntimeScenarioTestHelpers.h"
+#include "battle/BattlePresentation.h"
 #include "HeadlessBattleRunner.h"
 #include "BattleCoreTestHelpers.h"
 #include "ChessBattleEffectParser.h"

@@ -2,7 +2,7 @@
 #define KYS_SRC_BATTLE_AIR_TEARING_H
 
 #include "Point.h"
-#include "battle/BattlePresentation.h"
+#include "battle/BattleVisualEvent.h"
 
 #include <SDL3/SDL_rect.h>
 #include <memory_resource>

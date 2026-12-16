@@ -6,7 +6,9 @@
 // module only converts settled attack events into display data.
 
 #include "BattleAttackSystem.h"
-#include "BattlePresentation.h"
+#include "BattleGameplayEvent.h"
+#include "BattleLogEvent.h"
+#include "BattleVisualEvent.h"
 
 #include <span>
 #include <vector>

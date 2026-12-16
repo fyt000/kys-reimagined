@@ -1,4 +1,5 @@
 #include "BattleSceneFrameApplier.h"
+#include "battle/BattlePresentation.h"
 #include "BattleSceneRenderMath.h"
 #include "BattleStatusVfx.h"
 #include "ChessEftIds.h"

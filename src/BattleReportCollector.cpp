@@ -1,4 +1,5 @@
 #include "BattleReportCollector.h"
+#include "battle/BattlePresentation.h"
 #include "battle/BattleRuntimeSession.h"
 
 namespace

@@ -6,7 +6,9 @@
 #include "BattleAttackSystem.h"
 #include "BattleDamageSystem.h"
 #include "BattleOperation.h"
-#include "BattlePresentation.h"
+#include "BattleLogEvent.h"
+#include "BattleVisualEvent.h"
+#include "BattlePresentationStyle.h"
 #include "BattleProjectileTargetingSystem.h"
 #include "BattleUnitValues.h"
 

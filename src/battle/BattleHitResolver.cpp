@@ -1,4 +1,5 @@
 #include "BattleHitResolver.h"
+#include "BattlePresentation.h"
 
 #include "../ChessBattleTerms.h"
 #include "BattleLogSegments.h"

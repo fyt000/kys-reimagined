@@ -1,4 +1,5 @@
 #include "HeadlessBattleRunner.h"
+#include "battle/BattlePresentation.h"
 #include "BattleReportCollector.h"
 #include "ChessBeveHash.h"
 #include "ChessGameContent.h"

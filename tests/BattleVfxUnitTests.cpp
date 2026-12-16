@@ -1,4 +1,5 @@
 #include "BattleWugongVfx.h"
+#include "battle/BattlePresentation.h"
 #include "BattleSceneRenderMath.h"
 #include "BattlePresentationEffects.h"
 #include "BattleStatusVfx.h"

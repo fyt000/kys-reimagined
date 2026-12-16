@@ -4,7 +4,7 @@
 #include "BattleCastLifecycle.h"
 #include "BattleDamageSystem.h"
 #include "BattleEffectSystem.h"
-#include "BattlePresentation.h"
+#include "BattlePresentationStyle.h"
 
 #include <cstdint>
 #include <string>

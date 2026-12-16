@@ -1,7 +1,7 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_LOG_SEGMENTS_H
 #define KYS_SRC_BATTLE_BATTLE_LOG_SEGMENTS_H
 
-#include "BattlePresentation.h"
+#include "BattlePresentationStyle.h"
 #include "../ChessBattleTerms.h"
 
 #include <string>

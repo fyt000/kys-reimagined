@@ -1,4 +1,5 @@
 #include "BattleSceneFrameApplier.h"
+#include "battle/BattlePresentation.h"
 #include "BattleSceneTestRuntimeFixture.h"
 #include "BattleStatusVfx.h"
 #include "battle/BattlePresentationVisuals.h"

@@ -1,4 +1,5 @@
 #include "BattleFrameContext.h"
+#include "BattlePresentation.h"
 
 #include <cassert>
 

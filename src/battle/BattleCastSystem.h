@@ -5,7 +5,9 @@
 #include "../Point.h"
 #include "BattleAttackSystem.h"
 #include "BattleOperation.h"
-#include "BattlePresentation.h"
+#include "BattleGameplayEvent.h"
+#include "BattleLogEvent.h"
+#include "BattleVisualEvent.h"
 
 #include <array>
 #include <memory_resource>

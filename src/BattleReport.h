@@ -1,7 +1,8 @@
 #ifndef KYS_SRC_BATTLE_REPORT_H
 #define KYS_SRC_BATTLE_REPORT_H
 
-#include "battle/BattlePresentation.h"
+#include "battle/BattleLogEvent.h"
+#include "battle/BattlePresentationStyle.h"
 
 #include <map>
 #include <string>

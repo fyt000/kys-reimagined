@@ -1,7 +1,7 @@
 #ifndef KYS_SRC_BATTLE_LOG_VIEW_MODEL_H
 #define KYS_SRC_BATTLE_LOG_VIEW_MODEL_H
 
-#include "battle/BattlePresentation.h"
+#include "battle/BattlePresentationStyle.h"
 
 #include <cstdint>
 #include <string>
