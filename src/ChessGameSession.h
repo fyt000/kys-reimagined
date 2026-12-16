@@ -12,6 +12,7 @@ namespace KysChess
 {
 
 class ChessGameContent;
+struct ChessAutomaticAdvanceResult;
 struct ChessSessionCheckpoint;
 struct HeadlessBattleResult;
 

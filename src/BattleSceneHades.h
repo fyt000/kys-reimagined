@@ -35,6 +35,7 @@ namespace KysChess
 {
 class BattleAssetPreparation;
 class ChessGameSession;
+struct ChessAutomaticAdvanceResult;
 }
 
 class BattleLogView;

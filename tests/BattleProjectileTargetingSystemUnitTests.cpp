@@ -1,4 +1,6 @@
 #include "battle/BattleCore.h"
+#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattlePresentation.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 
 #include <catch2/catch_test_macros.hpp>

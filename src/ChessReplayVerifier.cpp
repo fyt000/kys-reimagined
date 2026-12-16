@@ -1,4 +1,5 @@
 #include "ChessReplayVerifier.h"
+#include "ChessAutomaticAdvanceResult.h"
 #include "ChessGameContent.h"
 #include "GameVersion.h"
 

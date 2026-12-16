@@ -3,7 +3,7 @@
 
 #include "BattleLimits.h"
 #include "BattleCastSystem.h"
-#include "BattleCore.h"
+#include "BattleRuntimeUnits.h"
 #include "BattleHitResolver.h"
 #include "BattleMovement.h"
 #include "BattleMovementPhysics.h"

@@ -1,4 +1,5 @@
 #include "BattleSceneHades.h"
+#include "ChessAutomaticAdvanceResult.h"
 #include "ChessProgressionPlan.h"
 #include "GameUtil.h"
 #include "Audio.h"

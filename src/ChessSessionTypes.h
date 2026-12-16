@@ -7,7 +7,6 @@
 #include "PreparedChessBattle.h"
 #include "battle/BattleOutcome.h"
 #include "battle/ChessComboResolver.h"
-#include "battle/BattlePresentation.h"
 
 #include <cstdint>
 #include <map>
@@ -405,13 +404,6 @@ struct ChessActionResult
     std::vector<ChessSemanticEvent> events;
     std::uint64_t replaySequence{};
     ChessEvidenceHash evidenceHash{};
-};
-
-struct ChessAutomaticAdvanceResult
-{
-    int framesAdvanced{};
-    std::vector<Battle::BattlePresentationFrame> frames;
-    std::optional<ChessActionResult> completedAction;
 };
 
 }

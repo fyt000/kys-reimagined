@@ -1,4 +1,5 @@
 #include "ChessGuiSessionAdapter.h"
+#include "ChessAutomaticAdvanceResult.h"
 #include "ChessGuiSavePolicy.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessJsonProtocol.h"

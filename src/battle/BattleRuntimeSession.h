@@ -2,6 +2,9 @@
 #define KYS_SRC_BATTLE_BATTLE_RUNTIME_SESSION_H
 
 #include "BattleInitialization.h"
+#include "BattleCore.h"
+#include "BattlePresentation.h"
+#include "BattleRuntimeUnits.h"
 #include "BattleRuntimeRules.h"
 
 #include <array>

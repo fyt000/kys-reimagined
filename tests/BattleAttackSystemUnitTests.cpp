@@ -1,4 +1,6 @@
 #include "battle/BattleAttackSystem.h"
+#include "battle/BattleRuntimeUnits.h"
+#include "battle/BattlePresentation.h"
 #include "battle/BattleProjectileEvents.h"
 #include "battle/BattleCore.h"
 #include "BattleRuntimeRecordTestHelpers.h"
