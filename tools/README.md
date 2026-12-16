@@ -21,7 +21,7 @@ Executables are under `build/windows-ninja-debug/src/`. Set `KYS_CHESS_CLI` to t
 
 The full Windows presets and the solution share this worktree's `vcpkg_installed/x64-windows/` manifest installation. Ninja stages Debug DLLs once for its executables. After switching install roots, use `cmake --fresh --preset <preset-name>` if configuring manually. The build scripts refresh CMake's cached paths when the preset file changes.
 
-The preset uses ccache's shared user storage with an isolated namespace. Keep depend mode enabled. MSVC's include trace gives ccache checkout-relative dependencies, while preprocessor line markers can reference headers in a different worktree. Inspect per-checkout statistics with `Get-Content build/ccache.stats | Where-Object { $_ -in 'direct_cache_hit', 'cache_miss' } | Group-Object`.
+The preset passes the ccache namespace and dependency settings directly to the compiler launcher, including when running Ninja from a developer shell. Keep depend mode enabled. MSVC's include trace gives ccache checkout-relative dependencies, while preprocessor line markers can reference headers in a different worktree. Inspect per-checkout statistics with `Get-Content build/ccache.stats | Where-Object { $_ -in 'direct_cache_hit', 'cache_miss' } | Group-Object`. The Windows build scripts share a per-checkout lock while updating dependencies and generated files. Avoid running raw Ninja alongside another build in the same checkout.
 
 Use `pwsh -NoProfile -File tools/Build-Cached.ps1 -Headless` for CLI-only development. This preset uses `build/windows-ninja-headless-debug/` and a separate installation of the core vcpkg dependencies. It omits SDL, Boost.Cobalt and Catch2. The Visual Studio headless preset uses the same feature selection.
 
@@ -30,6 +30,8 @@ The regular solution precompiles stable C++ standard headers. For include diagno
 ## WASM iteration
 
 After full bootstrap, run `pwsh -NoProfile -File wasm/build.ps1 -Development`. This prepares assets, installs missing WASM dependencies on first use and writes a separate `wasm/build-dev/` site with fast gzip. Development compiles with `-Os` and links with `-O1`. Add `-CodeOnly` for subsequent C++ edits. Omit that switch after changing game content, fonts or assets. Ninja tracks build files, worker scripts and the HTML shell.
+
+When ccache is on PATH and `EM_COMPILER_WRAPPER` is unset, the development script wraps Emscripten's Clang compiler with ccache. It uses the `kys-wasm-dev` namespace and appends statistics to `wasm/build-dev/ccache.stats`. Set `CCACHE_DISABLE=1` to troubleshoot a build without cache reuse.
 
 For distribution, use `wasm/rebuild.ps1` and `wasm/package.ps1` as usual. They continue to use `wasm/build/`, `-O3` and level-9 compression.
 

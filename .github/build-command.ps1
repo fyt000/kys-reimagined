@@ -41,8 +41,10 @@ $searchPath = $env:Path
 Remove-Item Env:Path
 $env:Path = $searchPath
 
+. (Join-Path $PSScriptRoot '..\tools\NativeBuildLock.ps1')
 if ($CMakeDebugGame) {
     $ErrorActionPreference = 'Stop'
+    $gate = Enter-NativeBuildLock
     Push-Location (Split-Path -Parent $PSScriptRoot)
     try {
         # F5 must also work before CMake Tools has selected a preset.
@@ -55,6 +57,7 @@ if ($CMakeDebugGame) {
         cmake --build --preset "$preset-kys"
         exit $LASTEXITCODE
     } finally {
+        $gate.Dispose()
         Pop-Location
     }
 }
@@ -101,18 +104,8 @@ if (-not $msbuildPath) {
     exit 2
 }
 
-# Python takes the same byte lock only while copying its private CLI runtime.
-$buildDir = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '..\build'))
-$gate = [IO.File]::Open((Join-Path $buildDir.FullName 'native.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite')
+$gate = Enter-NativeBuildLock
 try {
-    $deadline = [DateTime]::UtcNow.AddSeconds(10)
-    while ($true) {
-        try { $gate.Lock(0, 1); break }
-        catch [IO.IOException] {
-            if ([DateTime]::UtcNow -ge $deadline) { throw }
-            Start-Sleep -Milliseconds 100
-        }
-    }
     $msbuildArgs = @(
         $Solution
         "/p:Configuration=$Configuration"
@@ -124,7 +117,7 @@ try {
     if (-not $NoLogo) { $msbuildArgs += "/nologo" }
     if ($Profile) { $msbuildArgs += "/p:KysProfile=true" }
     if ($Timing) { $msbuildArgs += '/clp:PerformanceSummary' }
-    if ($BinaryLog) { $msbuildArgs += "/bl:$($buildDir.FullName)\native.binlog" }
+    if ($BinaryLog) { $msbuildArgs += "/bl:$([IO.Path]::GetDirectoryName($gate.Name))\native.binlog" }
 
     Write-Host "Invoking MSBuild: $msbuildPath"
     Write-Host "Arguments: $($msbuildArgs -join ' ')"

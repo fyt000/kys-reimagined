@@ -1,14 +1,18 @@
 <Project>
+  <PropertyGroup>
+    <KysPchFile>$(MSBuildThisFileDirectory)cmake\KysPch.h</KysPchFile>
+    <KysPchFile Condition="'$(MSBuildProjectName)' == 'kys_tests'">$(MSBuildThisFileDirectory)cmake\KysTestPch.h</KysPchFile>
+  </PropertyGroup>
   <ItemGroup Condition="'$(KysUsePch)' != 'false' And ('$(MSBuildProjectName)' == 'kys' Or '$(MSBuildProjectName)' == 'kys_tests' Or '$(MSBuildProjectName)' == 'kys_battle_core' Or '$(MSBuildProjectName)' == 'kys_chess_core' Or '$(MSBuildProjectName)' == 'kys_game_support')">
     <ClCompile Update="@(ClCompile)">
       <PrecompiledHeader>Use</PrecompiledHeader>
-      <PrecompiledHeaderFile>$(MSBuildThisFileDirectory)cmake\KysPch.h</PrecompiledHeaderFile>
-      <ForcedIncludeFiles>$(MSBuildThisFileDirectory)cmake\KysPch.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <PrecompiledHeaderFile>$(KysPchFile)</PrecompiledHeaderFile>
+      <ForcedIncludeFiles>$(KysPchFile);%(ForcedIncludeFiles)</ForcedIncludeFiles>
     </ClCompile>
     <ClCompile Include="$(MSBuildThisFileDirectory)cmake\KysPch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
-      <PrecompiledHeaderFile>$(MSBuildThisFileDirectory)cmake\KysPch.h</PrecompiledHeaderFile>
-      <ForcedIncludeFiles>$(MSBuildThisFileDirectory)cmake\KysPch.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <PrecompiledHeaderFile>$(KysPchFile)</PrecompiledHeaderFile>
+      <ForcedIncludeFiles>$(KysPchFile);%(ForcedIncludeFiles)</ForcedIncludeFiles>
     </ClCompile>
   </ItemGroup>
   <Target Name="CopyKysRuntimeLibraries" AfterTargets="Build" Condition="'$(VcpkgEnabled)' == 'true' And ('$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_tests')">

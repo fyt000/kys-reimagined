@@ -53,7 +53,8 @@ def serialize_roles(entries: list) -> bytes:
 def compile_roles(config_dir: Path, output: Path, only_if_stale: bool = False) -> None:
     source = config_dir / "chess_roles.yaml"
     if only_if_stale and output.exists() and output.stat().st_mtime_ns >= max(
-        source.stat().st_mtime_ns, Path(__file__).stat().st_mtime_ns
+        source.stat().st_mtime_ns, Path(__file__).stat().st_mtime_ns,
+        Path(__file__).with_name("chess_yaml_data.py").stat().st_mtime_ns,
     ):
         return
     doc = yaml.safe_load(source.read_text(encoding="utf8"))

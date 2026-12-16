@@ -232,29 +232,32 @@ if(KYS_BUILD_CHESS_CLI)
 endif()
 
 if(TARGET kys)
-    file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
-    list(REMOVE_ITEM KYS_CONTENT_YAML
-        "${KYS_ROOT}/config/chess_roles.yaml"
-        "${KYS_ROOT}/config/chess_battlefields.yaml"
-        "${KYS_ROOT}/config/chess_battle_maps.yaml"
-    )
     # Content-only edits must reach the game even when the linker has no work.
     add_custom_target(kys_game_config DEPENDS kys_battle_maps_catalog)
     if(WIN32)
         add_custom_command(TARGET kys_game_config POST_BUILD
-            COMMAND "${KYS_PWSH}" -NoProfile -ExecutionPolicy Bypass -File "${KYS_ROOT}/bootstrap.ps1" -RefreshDesktop
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${KYS_ROOT}/build/content/game" "${KYS_ROOT}/work/game-dev"
+            COMMAND "${KYS_PWSH}" -NoProfile -ExecutionPolicy Bypass -File "${KYS_ROOT}/tools/Build-BattleMaps.ps1"
+                -SyncGameDirs -CatalogsReady
             VERBATIM
         )
+    else()
+        file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
+        list(REMOVE_ITEM KYS_CONTENT_YAML
+            "${KYS_ROOT}/config/chess_roles.yaml"
+            "${KYS_ROOT}/config/chess_battlefields.yaml"
+            "${KYS_ROOT}/config/chess_battle_maps.yaml"
+        )
+        foreach(config_dir IN ITEMS "${KYS_ROOT}/build/content/game/config" "${KYS_ROOT}/work/game-dev/config")
+            add_custom_command(TARGET kys_game_config POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${config_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_BATTLE_MAPS_OUTPUT}" "${KYS_ROLES_OUTPUT}" "${config_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${config_dir}/changelog.md"
+                VERBATIM
+            )
+        endforeach()
     endif()
-    foreach(config_dir IN ITEMS "${KYS_ROOT}/build/content/game/config" "${KYS_ROOT}/work/game-dev/config")
-        add_custom_command(TARGET kys_game_config POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_dir}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${KYS_CONTENT_YAML} "${config_dir}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_BATTLE_MAPS_OUTPUT}" "${KYS_ROLES_OUTPUT}" "${config_dir}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KYS_ROOT}/docs/更新日志.md" "${config_dir}/changelog.md"
-            VERBATIM
-        )
-    endforeach()
     add_dependencies(kys kys_game_config)
 endif()
 

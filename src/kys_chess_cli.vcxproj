@@ -35,11 +35,14 @@
   </Target>
   <Target Name="StageCliMcpRuntime" AfterTargets="CopyCliRuntimeDependencies" Condition="Exists('$(KysContentRoot)\cc\STPhrases.txt')">
     <PropertyGroup><CliMcpPublishDir>$(OutDir)kys_chess_cli.publish\</CliMcpPublishDir></PropertyGroup>
-    <RemoveDir Directories="$(CliMcpPublishDir)" />
-    <MakeDir Directories="$(CliMcpPublishDir)bin;$(CliMcpPublishDir)game\cc;$(CliMcpPublishDir)game\config" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(CliMcpPublishDir)bin" />
-    <Copy SourceFiles="@(CliRuntimeDll)" DestinationFolder="$(CliMcpPublishDir)bin" />
-    <Copy SourceFiles="@(CliMcpContent)" DestinationFiles="@(CliMcpContent->'$(CliMcpPublishDir)%(TargetPath)')" />
+    <ItemGroup>
+      <CliPublishBinary Include="$(TargetPath);@(CliRuntimeDll)" />
+      <CliPublishOutput Include="@(CliPublishBinary->'$(CliMcpPublishDir)bin\%(Filename)%(Extension)')" />
+      <CliPublishOutput Include="@(CliMcpContent->'$(CliMcpPublishDir)%(TargetPath)')" />
+      <CliObsolete Include="$(CliMcpPublishDir)**\*" Exclude="@(CliPublishOutput)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CliPublishBinary);@(CliMcpContent)" DestinationFiles="@(CliPublishOutput)" SkipUnchangedFiles="true" />
+    <Delete Files="@(CliObsolete)" />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

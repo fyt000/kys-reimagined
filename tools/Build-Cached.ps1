@@ -10,6 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $preset = if ($Headless) { 'windows-ninja-headless-debug' } else { 'windows-ninja-debug' }
+. (Join-Path $PSScriptRoot 'NativeBuildLock.ps1')
+$gate = Enter-NativeBuildLock
 Push-Location $root
 try {
     if (!$env:VSCMD_VER -or $env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
@@ -33,5 +35,6 @@ try {
     & cmake @options
     exit $LASTEXITCODE
 } finally {
+    $gate.Dispose()
     Pop-Location
 }
