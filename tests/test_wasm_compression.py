@@ -26,6 +26,37 @@ class WasmCompressionTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), binary)
             self.assertLess(len(compressed), len(binary))
             self.assertEqual(compress_wasm(source).read_bytes(), compressed)
+            fast = compress_wasm(source, level=1).read_bytes()
+            self.assertEqual(gzip.decompress(fast), binary)
+            self.assertEqual(compress_wasm(source, level=1).read_bytes(), fast)
+
+    def test_incremental_build_skips_configuration_and_gzip_until_inputs_change(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            script = Path(directory) / 'build.ps1'
+            script.write_text(r'''
+param([string]$Repository, [string]$Stage)
+. (Join-Path $Repository 'wasm/WasmCommon.ps1')
+$env:EMSCRIPTEN_ROOT = $Stage
+$script:calls = @()
+function Invoke-NativeCommand($FilePath, $ArgumentList) {
+    $script:calls += $FilePath
+    if ($FilePath -eq 'emcmake') { Set-Content build.ninja 'configured' }
+}
+function Invoke-ProjectPython($ProjectDir, $ArgumentList) {
+    $script:calls += "gzip-$($ArgumentList[-1])"
+    Set-Content kyschess.wasm.gz 'compressed'
+}
+Set-Content (Join-Path $Stage 'kyschess.wasm') 'binary'
+$argsForBuild = @{ WasmDir = "$Repository/wasm"; BuildDir = $Stage; DepsDir = $Stage }
+Invoke-WasmConfigureBuild @argsForBuild -Development
+Invoke-WasmConfigureBuild @argsForBuild -Development
+[IO.File]::SetLastWriteTimeUtc("$Stage/kyschess.wasm.gz", [datetime]'2000-01-01')
+Invoke-WasmConfigureBuild @argsForBuild -Development
+if (($script:calls -join ',') -ne 'emcmake,emmake,gzip-1,emmake,emmake,gzip-1') {
+    throw "Unexpected build calls: $script:calls"
+}
+''', encoding='utf-8')
+            subprocess.run(['pwsh', '-NoProfile', '-File', str(script), str(ROOT), directory], check=True)
 
     def test_deployment_validators_require_gzip_and_reject_raw_and_oversized_executables(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:

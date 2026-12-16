@@ -169,32 +169,38 @@ function Invoke-WasmConfigureBuild
         [Parameter(Mandatory = $true)]
         [string]$DepsDir,
 
-        [string]$BuildType = 'Release'
+        [switch]$Development
     )
 
+    $deps = (Resolve-Path -LiteralPath $DepsDir).Path
     New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 
     Push-Location $BuildDir
     try
     {
-        Write-Host '=== Configuring ==='
-        Invoke-NativeCommand -FilePath 'emcmake' -ArgumentList @(
-            'cmake',
-            $WasmDir,
-            "-DCMAKE_BUILD_TYPE=$BuildType",
-            "-DWASM_DEPS_DIR=$DepsDir",
-            "-DCMAKE_PREFIX_PATH=$DepsDir",
-            '-G',
-            'Ninja'
-        )
-
-        Write-Host ''
-        Write-Host '=== Building ==='
+        $buildType = if ($Development) { 'Development' } else { 'Release' }
+        $signature = "$buildType|$deps|$env:EMSCRIPTEN_ROOT"
+        $stamp = Join-Path $BuildDir 'configure.inputs'
+        # Ninja tracks changes to the CMake source files itself.
+        if (!(Test-Path 'build.ninja') -or !(Test-Path $stamp) -or
+            [IO.File]::ReadAllText($stamp) -ne $signature) {
+            Invoke-NativeCommand -FilePath 'emcmake' -ArgumentList @(
+                'cmake', $WasmDir, "-DCMAKE_BUILD_TYPE=$buildType",
+                "-DWASM_DEPS_DIR=$deps", "-DCMAKE_PREFIX_PATH=$deps", '-G', 'Ninja'
+            )
+            [IO.File]::WriteAllText($stamp, $signature)
+        }
         Invoke-NativeCommand -FilePath 'emmake' -ArgumentList @('ninja')
-        Invoke-ProjectPython -ProjectDir (Split-Path -Parent $WasmDir) -ArgumentList @(
-            (Join-Path $WasmDir 'compress_wasm.py'),
-            (Join-Path $BuildDir 'kyschess.wasm')
-        )
+        $binary = Get-Item -LiteralPath (Join-Path $BuildDir 'kyschess.wasm')
+        $compressor = Get-Item -LiteralPath (Join-Path $WasmDir 'compress_wasm.py')
+        $gzip = Get-Item -LiteralPath "$($binary.FullName).gz" -ErrorAction SilentlyContinue
+        if (!$gzip -or $gzip.LastWriteTimeUtc -lt $binary.LastWriteTimeUtc -or
+            $gzip.LastWriteTimeUtc -lt $compressor.LastWriteTimeUtc) {
+            $level = if ($Development) { 1 } else { 9 }
+            Invoke-ProjectPython -ProjectDir (Split-Path -Parent $WasmDir) -ArgumentList @(
+                $compressor.FullName, $binary.FullName, '--level', $level
+            )
+        }
     }
     finally
     {

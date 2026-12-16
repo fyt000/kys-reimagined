@@ -3,22 +3,39 @@
   "version-string": "0.1.0",
   "builtin-baseline": "d90a9b159c08169f39adcd1b0f1ac0ca12c4b96c",
   "dependencies": [
-    "boost-cobalt",
-    "catch2",
+    "boost-asio",
     "glaze",
     "libzip",
     "picosha2",
-    "sdl3",
-    {
-      "name": "sdl3-image",
-      "features": [
-        "png",
-        "webp"
-      ]
-    },
-    "sdl3-mixer",
-    "sdl3-ttf",
     "unordered-dense",
     "yaml-cpp"
-  ]
+  ],
+  "default-features": [
+    "graphics",
+    "tests"
+  ],
+  "features": {
+    "graphics": {
+      "description": "Desktop rendering, UI coroutines and audio",
+      "dependencies": [
+        "boost-cobalt",
+        "sdl3",
+        {
+          "name": "sdl3-image",
+          "features": [
+            "png",
+            "webp"
+          ]
+        },
+        "sdl3-mixer",
+        "sdl3-ttf"
+      ]
+    },
+    "tests": {
+      "description": "Native Catch2 tests",
+      "dependencies": [
+        "catch2"
+      ]
+    }
+  }
 }

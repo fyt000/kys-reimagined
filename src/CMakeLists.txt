@@ -42,7 +42,8 @@ set(KYS_COMMON_INCLUDES
 
 set(KYS_COMMON_DEFINITIONS WITH_NETWORK)
 if(WIN32)
-    list(APPEND KYS_COMMON_DEFINITIONS _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_compile_definitions(_WIN32_WINNT=0x0601)
+    list(APPEND KYS_COMMON_DEFINITIONS WIN32_LEAN_AND_MEAN NOMINMAX)
 endif()
 
 kys_collect_battle_sources(KYS_BATTLE_SOURCES "${KYS_ROOT}")
@@ -71,9 +72,6 @@ if(KYS_BUILD_CHESS_CLI OR BUILD_TESTING)
     target_compile_definitions(kys_protocol PRIVATE KYS_HEADLESS_CORE NOMINMAX)
     target_link_libraries(kys_protocol PUBLIC kys_chess_core)
     kys_enable_deterministic_floating_point(kys_protocol)
-    if(MSVC)
-        target_compile_options(kys_protocol PRIVATE /MP /bigobj /Zc:preprocessor /utf-8)
-    endif()
 endif()
 
 set(KYS_BATTLE_MAPS_OUTPUT "${KYS_ROOT}/config/chess_maps.bin")
@@ -105,7 +103,7 @@ add_custom_target(kys_battle_maps_catalog DEPENDS "${KYS_BATTLE_MAPS_OUTPUT}" "$
 add_dependencies(kys_chess_core kys_battle_maps_catalog)
 
 if(NOT EMSCRIPTEN)
-    find_package(Boost REQUIRED COMPONENTS asio)
+    find_package(Boost CONFIG REQUIRED COMPONENTS asio)
     find_package(Threads REQUIRED)
     target_link_libraries(kys_chess_core PUBLIC Boost::asio Threads::Threads)
 endif()
@@ -155,7 +153,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT ANDROID AND NOT EMSCRIPTEN)
 endif()
 
 if(KYS_BUILD_GRAPHICAL_COMPONENTS)
-    find_package(Boost REQUIRED COMPONENTS cobalt)
+    find_package(Boost CONFIG REQUIRED COMPONENTS cobalt)
     kys_collect_support_sources(KYS_GAME_SUPPORT_SOURCES "${KYS_ROOT}")
     kys_collect_top_level_sources(KYS_GAME_LIB_SOURCES "${KYS_ROOT}")
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES ${KYS_CHESS_CORE_SOURCES})
@@ -231,23 +229,6 @@ if(KYS_BUILD_CHESS_CLI)
     target_compile_definitions(kys_chess_cli PRIVATE KYS_HEADLESS_CORE NOMINMAX)
     target_link_libraries(kys_chess_cli PRIVATE kys_protocol)
     kys_enable_deterministic_floating_point(kys_chess_cli)
-endif()
-
-if(MSVC)
-    target_compile_options(kys_battle_core PRIVATE /MP /Zc:preprocessor /utf-8)
-    target_compile_options(kys_chess_core PRIVATE /MP /bigobj /Zc:preprocessor /utf-8)
-    if(TARGET kys_effect_schema_codegen)
-        target_compile_options(kys_effect_schema_codegen PRIVATE /MP /Zc:preprocessor /utf-8)
-    endif()
-    if(TARGET kys_game_lib)
-        target_compile_options(kys_game_lib PRIVATE /MP /Zc:preprocessor /utf-8)
-    endif()
-    if(TARGET kys)
-        target_compile_options(kys PRIVATE /MP /Zc:preprocessor /utf-8)
-    endif()
-    if(TARGET kys_chess_cli)
-        target_compile_options(kys_chess_cli PRIVATE /MP /Zc:preprocessor /utf-8)
-    endif()
 endif()
 
 if(TARGET kys)
@@ -396,12 +377,9 @@ if(BUILD_TESTING)
     target_compile_definitions(kys_tests PRIVATE ${KYS_COMMON_DEFINITIONS})
     target_link_libraries(kys_tests PRIVATE kys_game_lib kys_protocol Catch2::Catch2)
 
-    if(MSVC)
-        target_compile_options(kys_tests PRIVATE /MP /bigobj /Zc:preprocessor /utf-8)
-    endif()
-
     catch_discover_tests(
         kys_tests
+        DISCOVERY_MODE PRE_TEST
         TEST_PREFIX "kys_tests::"
         WORKING_DIRECTORY "${KYS_ROOT}"
     )
@@ -428,6 +406,21 @@ if(KYS_EFFECT_SCHEMA_OUTPUTS)
             add_dependencies(
                 ${KYS_EFFECT_SCHEMA_FINAL_TARGET}
                 kys_effect_schema_outputs_internal)
+        endif()
+    endforeach()
+endif()
+
+if(MSVC)
+    foreach(target IN ITEMS kys_battle_core kys_chess_core kys_protocol kys_effect_schema_codegen
+                            kys_game_lib kys kys_chess_cli kys_tests)
+        if(TARGET ${target})
+            target_compile_options(${target} PRIVATE /Zc:preprocessor /utf-8)
+            if(CMAKE_GENERATOR MATCHES "Visual Studio")
+                target_compile_options(${target} PRIVATE /MP)
+            endif()
+            if(target MATCHES "^(kys_chess_core|kys_protocol|kys_tests)$")
+                target_compile_options(${target} PRIVATE /bigobj)
+            endif()
         endif()
     endforeach()
 endif()

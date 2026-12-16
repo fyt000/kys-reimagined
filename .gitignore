@@ -39,6 +39,7 @@ config/chess_roles.bin
 vcpkg_installed/
 
 wasm/build
+wasm/build-dev/
 wasm/dist
 wasm/deps_src
 wasm/wasm_deps

@@ -2,13 +2,14 @@
 [CmdletBinding()]
 param(
     [string[]]$Target,
+    [switch]$Headless,
     [switch]$Configure,
     [switch]$CleanFirst
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$preset = 'windows-ninja-debug'
+$preset = if ($Headless) { 'windows-ninja-headless-debug' } else { 'windows-ninja-debug' }
 Push-Location $root
 try {
     if (!$env:VSCMD_VER -or $env:VSCMD_ARG_TGT_ARCH -ne 'x64') {

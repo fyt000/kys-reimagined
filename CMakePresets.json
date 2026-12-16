@@ -26,6 +26,17 @@
       }
     },
     {
+      "name": "windows-ninja-headless-debug",
+      "displayName": "Windows MSVC x64 Headless Debug (Ninja + ccache)",
+      "inherits": "windows-ninja-debug",
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF",
+        "KYS_BUILD_GAME": "OFF",
+        "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/${presetName}/vcpkg_installed"
+      }
+    },
+    {
       "name": "windows-msvc-x64-debug",
       "displayName": "Windows MSVC 2026 x64 Debug",
       "generator": "Visual Studio 18 2026",
@@ -64,7 +75,9 @@
       "binaryDir": "${sourceDir}/build/windows-msvc-x64-headless-debug",
       "cacheVariables": {
         "BUILD_TESTING": "OFF",
-        "KYS_BUILD_GAME": "OFF"
+        "KYS_BUILD_GAME": "OFF",
+        "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/${presetName}/vcpkg_installed"
       }
     }
   ],
@@ -72,6 +85,13 @@
     {
       "name": "windows-ninja-debug",
       "configurePreset": "windows-ninja-debug"
+    },
+    {
+      "name": "windows-ninja-headless-debug",
+      "configurePreset": "windows-ninja-headless-debug",
+      "targets": [
+        "kys_chess_cli"
+      ]
     },
     {
       "name": "windows-msvc-x64-debug",

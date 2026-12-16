@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$DepsDir,
-    [string]$GameDir
+    [string]$GameDir,
+    [switch]$Development,
+    [switch]$CodeOnly
 )
 
 Set-StrictMode -Version Latest
@@ -10,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WasmCommon.ps1')
 
 $paths = Get-WasmPaths -WasmDir $PSScriptRoot
+if ($Development) { $paths.BuildDir = Join-Path $PSScriptRoot 'build-dev' }
 Set-EmscriptenEnvironment -Paths $paths
 
 if ([string]::IsNullOrWhiteSpace($DepsDir))
@@ -22,24 +25,26 @@ if ([string]::IsNullOrWhiteSpace($DepsDir))
     else
     {
         $DepsDir = $paths.VcpkgWasm
+        if ($Development -and !(Test-Path (Join-Path $DepsDir 'lib'))) {
+            Install-WasmDependencies -Paths $paths
+        }
     }
 }
 
 Ensure-PathExists -Path (Join-Path $DepsDir 'lib') -Message "Dependencies not found at $DepsDir. Run rebuild.ps1 for the vcpkg flow or populate wasm_deps first."
 
-$gameTarget = $GameDir
-if ([string]::IsNullOrWhiteSpace($gameTarget))
-{
-    $gameTarget = Join-Path $paths.ProjectDir 'build\content\game'
+$manifest = Join-Path $paths.BuildDir (Get-WasmManifestFileName)
+if ($CodeOnly) {
+    Ensure-PathExists -Path $manifest -Message 'Run the same build without -CodeOnly once to prepare assets.'
+} else {
+    $gameTarget = if ($GameDir) { $GameDir } else { Join-Path $paths.ProjectDir 'build\content\game' }
+    Ensure-PathExists -Path $gameTarget -Message "Game assets not found at $gameTarget"
+    Initialize-WasmGameAssets -ProjectDir $paths.ProjectDir -WasmDir $paths.WasmDir `
+        -SourceGameDir $gameTarget -DestinationGameDir (Join-Path $paths.BuildDir 'kys\game') `
+        -ManifestPath $manifest
 }
-Initialize-WasmGameAssets `
-    -ProjectDir $paths.ProjectDir `
-    -WasmDir $paths.WasmDir `
-    -SourceGameDir $gameTarget `
-    -DestinationGameDir (Join-Path $paths.BuildDir 'kys\game') `
-    -ManifestPath (Join-Path $paths.BuildDir (Get-WasmManifestFileName))
 
-Invoke-WasmConfigureBuild -WasmDir $paths.WasmDir -BuildDir $paths.BuildDir -DepsDir $DepsDir
+Invoke-WasmConfigureBuild -WasmDir $paths.WasmDir -BuildDir $paths.BuildDir -DepsDir $DepsDir -Development:$Development
 
 Write-Host ''
 Write-Host '=== Build complete ==='

@@ -21,6 +21,16 @@ Executables are under `build/windows-ninja-debug/src/`. Set `KYS_CHESS_CLI` to t
 
 The preset uses ccache's shared user storage with an isolated namespace. Keep depend mode enabled. MSVC's include trace gives ccache checkout-relative dependencies, while preprocessor line markers can reference headers in a different worktree. Inspect per-checkout statistics with `Get-Content build/ccache.stats | Where-Object { $_ -in 'direct_cache_hit', 'cache_miss' } | Group-Object`.
 
+Use `pwsh -NoProfile -File tools/Build-Cached.ps1 -Headless` for CLI-only development. This preset uses `build/windows-ninja-headless-debug/` and a separate installation of the core vcpkg dependencies. It omits SDL, Boost.Cobalt and Catch2. The Visual Studio headless preset uses the same feature selection.
+
+The regular solution precompiles stable C++ standard headers. For include diagnostics, run MSBuild with `/p:KysUsePch=false`. The Ninja preset compiles without precompiled headers so each source can be cached independently.
+
+## WASM iteration
+
+After full bootstrap, run `pwsh -NoProfile -File wasm/build.ps1 -Development`. This prepares assets, installs missing WASM dependencies on first use and writes a separate `wasm/build-dev/` site with `-O1` and fast gzip. Add `-CodeOnly` for subsequent C++ edits. Omit that switch after changing game content, fonts or assets. Ninja tracks build files, worker scripts and the HTML shell.
+
+For distribution, use `wasm/rebuild.ps1` and `wasm/package.ps1` as usual. They continue to use `wasm/build/`, `-O3` and level-9 compression.
+
 ## Choosing tests
 
 Run from the checkout root. For isolated changes, choose the affected checks below. Combine rows when a change crosses a boundary. For docs or skills alone, check links and examples.
