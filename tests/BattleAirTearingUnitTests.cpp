@@ -1,5 +1,5 @@
 #include "BattleAirTearing.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -18,7 +18,7 @@ TEST_CASE("Air tearing is reserved for contacts from ultimate casts", "[battle][
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 17;
-    hit.visualEffectId = KysChess::EFT_QI_PROJECTILE;
+    hit.visualEffectId = KysChess::VFX_QI_PROJECTILE;
     hit.through = true;
     hit.impactSceneShake = 10;
     tearing.addImpact(hit, {100, 100});
@@ -31,7 +31,7 @@ TEST_CASE("Air tearing is reserved for contacts from ultimate casts", "[battle][
     CHECK(piercing.position.z == 78.0f);
 
     hit.skillId = 49;
-    hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+    hit.visualEffectId = KysChess::VFX_MERIDIAN_PROJECTILE;
     hit.through = false;
     tearing.addImpact(hit, {200, 100});
     REQUIRE(tearing.waves().size() == 2);
@@ -59,7 +59,7 @@ TEST_CASE("Air tearing coalesces a volley and bounds simultaneous waves", "[batt
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 49;
-    hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+    hit.visualEffectId = KysChess::VFX_MERIDIAN_PROJECTILE;
     hit.through = true;
     hit.ultimateCast = true;
     tearing.addImpact(hit, {100, 100});
@@ -82,7 +82,7 @@ TEST_CASE("Air tearing expands and fades only when the battle advances", "[battl
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 17;
-    hit.visualEffectId = KysChess::EFT_QI_PROJECTILE;
+    hit.visualEffectId = KysChess::VFX_QI_PROJECTILE;
     hit.ultimateCast = true;
     tearing.addImpact(hit, {100, 100});
     CHECK(BattleAirTearing::project(tearing.waves().front(), {640, 360}, 1).strength == 0);

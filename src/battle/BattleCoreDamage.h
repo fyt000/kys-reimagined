@@ -37,7 +37,7 @@ void applyDamageAndLifecycle(
 
 BattleHealModifierState statusHealModifiers(const BattleRuntimeUnitRecord& record, BattleHealKind kind);
 
-BattleVisualEvent roleEffectEvent(int targetUnitId, int effectId, int durationFrames);
+BattleVisualEvent roleEffectEvent(int targetUnitId, BattleCommonVfx clip, int durationFrames);
 
 void reserveTrackedProjectileFollowUps(
     BattleRuntimeState& state,

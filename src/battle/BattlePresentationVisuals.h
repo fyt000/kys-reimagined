@@ -2,13 +2,10 @@
 #define KYS_SRC_BATTLE_BATTLE_PRESENTATION_VISUALS_H
 
 #include "BattleVisualEvent.h"
-#include "../ChessEftIds.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cstdint>
 #include <optional>
-#include <utility>
 
 namespace KysChess::Battle
 {
@@ -26,18 +23,6 @@ inline constexpr std::optional<BattleAreaVisualStyle> battleAreaVisualStyleForMa
     case 66: return BattleAreaVisualStyle::Fire; // Flame Saber
     default: return std::nullopt;
     }
-}
-
-inline constexpr int battleAreaEffectId(BattleAreaVisualStyle style)
-{
-    switch (style)
-    {
-    case BattleAreaVisualStyle::Sand: return EFT_AREA_SAND;
-    case BattleAreaVisualStyle::ProtectiveWard: return EFT_AREA_WARD;
-    case BattleAreaVisualStyle::Fire: return EFT_AREA_FIRE;
-    }
-    assert(false);
-    std::unreachable();
 }
 
 inline constexpr std::uint8_t battleAreaVisualAlpha(

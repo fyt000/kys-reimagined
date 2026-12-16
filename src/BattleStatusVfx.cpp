@@ -1,6 +1,5 @@
 #include "BattleStatusVfx.h"
 #include "ChessBattleEffectSemantics.h"
-#include "ChessEftIds.h"
 #include "battle/BattleRuntimeUnitRecord.h"
 
 #include <algorithm>
@@ -41,58 +40,44 @@ void BattleStatusVfx::advanceTo(int frame)
     frame_ = frame;
     for (auto& [id, unit] : units_)
         for (auto& active : unit.pulses)
-            if (active && frame_ - active->start >= appearance(active->cue).durationFrames) active.reset();
+            if (active && frame_ - active->start >= appearance(active->clip).durationFrames) active.reset();
 }
 
-BattleStatusVfx::Appearance BattleStatusVfx::appearance(Cue cue)
+BattleStatusVfx::Appearance BattleStatusVfx::appearance(BattleCommonVfx clip)
 {
-    switch (cue)
+    switch (clip)
     {
-    case Cue::Applied: return {BattleCommonVfx::StatusApplied, {0, -36}, .78f, 0, 3, 12, 18};
-    case Cue::Tick: return {BattleCommonVfx::StatusTick, {0, -36}, .60f, 0, 1, 8, 24};
-    case Cue::Removed: return {BattleCommonVfx::StatusRemoved, {0, -36}, .70f, 0, 0, 10, 12};
-    case Cue::Break: return {BattleCommonVfx::StatusBreak, {0, -36}, .90f, 0, 5, 12, 8};
-    case Cue::Guard: return {BattleCommonVfx::StatusGuard, {0, -36}, .90f, 1, 4, 14, 12};
-    case Cue::Heal: return {BattleCommonVfx::CueHeal, {0, -24}, .76f, 3, 1, 22, 4};
-    case Cue::Cleanse: return {BattleCommonVfx::CueCleanse, {0, -36}, 1.0f, 1, 7, 16, 8};
-    case Cue::Mana: return {BattleCommonVfx::StatusMana, {0, -32}, .72f, 2, 1, 10, 24};
-    case Cue::Positive: return {BattleCommonVfx::CuePositive, {}, .85f, 1, 1, 12, 30};
-    case Cue::Sword: return {BattleCommonVfx::CueSword, {}, .90f, 1, 4, 14, 18};
-    case Cue::Guardian: return {BattleCommonVfx::CueGuardian, {0, -36}, 1.0f, 1, 6, 16, 12};
-    case Cue::Fire: return {BattleCommonVfx::CueFire, {0, -36}, .90f, 1, 2, 12, 24};
-    }
-    std::unreachable();
-}
-
-std::optional<BattleStatusVfx::Cue> BattleStatusVfx::roleEffectCue(const BattleVisualEvent& event)
-{
-    if (event.type != BattleVisualEventType::RoleEffect) return {};
-    switch (event.effectId)
-    {
-    case EFT_HEAL: return Cue::Heal;
-    case EFT_CUE_POSITIVE: return Cue::Positive;
-    case EFT_CUE_CLEANSE: return Cue::Cleanse;
-    case EFT_CUE_SWORD: return Cue::Sword;
-    case EFT_CUE_GUARDIAN: return Cue::Guardian;
-    case EFT_CUE_FIRE: return Cue::Fire;
-    default: return {};
+    case BattleCommonVfx::StatusApplied: return {{0, -36}, .78f, 0, 3, 12, 18};
+    case BattleCommonVfx::StatusTick: return {{0, -36}, .60f, 0, 1, 8, 24};
+    case BattleCommonVfx::StatusRemoved: return {{0, -36}, .70f, 0, 0, 10, 12};
+    case BattleCommonVfx::StatusBreak: return {{0, -36}, .90f, 0, 5, 12, 8};
+    case BattleCommonVfx::StatusGuard: return {{0, -36}, .90f, 1, 4, 14, 12};
+    case BattleCommonVfx::CueHeal: return {{0, -24}, .76f, 3, 1, 22, 4};
+    case BattleCommonVfx::CueCleanse: return {{0, -36}, 1.0f, 1, 7, 16, 8};
+    case BattleCommonVfx::StatusMana: return {{0, -32}, .72f, 2, 1, 10, 24};
+    case BattleCommonVfx::CuePositive: return {{}, .85f, 1, 1, 12, 30};
+    case BattleCommonVfx::CueSword: return {{}, .90f, 1, 4, 14, 18};
+    case BattleCommonVfx::CueGuardian: return {{0, -36}, 1.0f, 1, 6, 16, 12};
+    case BattleCommonVfx::CueFire: return {{0, -36}, .90f, 1, 2, 12, 24};
+    default: std::unreachable();
     }
 }
 
 bool BattleStatusVfx::handlesRoleEffect(const BattleVisualEvent& event)
 {
-    return roleEffectCue(event).has_value();
+    return event.type == BattleVisualEventType::RoleEffect
+        && event.roleEffectType != BattleRoleEffectType::Standard && event.commonVfx.has_value();
 }
 
-void BattleStatusVfx::pulse(Unit& unit, Cue cue)
+void BattleStatusVfx::pulse(Unit& unit, BattleCommonVfx clip)
 {
-    const auto style = appearance(cue);
+    const auto style = appearance(clip);
     auto& active = unit.pulses[style.channel];
-    auto& nextAllowed = unit.nextAllowedFrames[static_cast<size_t>(cue)];
+    auto& nextAllowed = unit.nextAllowedFrames[static_cast<size_t>(clip)];
     if (frame_ < nextAllowed) return;
     // Merge same-category cues within one full animation instead of restarting at frame zero; higher-priority cues replace lower ones.
-    if (active && appearance(active->cue).priority >= style.priority) return;
-    active = Pulse{cue, frame_};
+    if (active && appearance(active->clip).priority >= style.priority) return;
+    active = Pulse{clip, frame_};
     nextAllowed = frame_ + style.durationFrames + style.repeatDelayFrames;
 }
 
@@ -112,14 +97,14 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
             {
                 const auto kind = static_cast<BattleStatusKind>(i);
                 if (snapshot.marks[i] > unit.current.marks[i])
-                    pulse(unit, statusCatalogEntry(kind).negative ? Cue::Applied
-                        : kind == BattleStatusKind::SwordGuard ? Cue::Sword : Cue::Positive);
+                    pulse(unit, statusCatalogEntry(kind).negative ? BattleCommonVfx::StatusApplied
+                        : kind == BattleStatusKind::SwordGuard ? BattleCommonVfx::CueSword : BattleCommonVfx::CuePositive);
                 if (snapshot.marks[i] == 0 && unit.current.marks[i] > 0
-                    && statusCatalogEntry(kind).negative) pulse(unit, Cue::Removed);
+                    && statusCatalogEntry(kind).negative) pulse(unit, BattleCommonVfx::StatusRemoved);
             }
             if (snapshot.shield > unit.current.shield || snapshot.statusShield > unit.current.statusShield
-                || snapshot.staggerShield > unit.current.staggerShield) pulse(unit, Cue::Guard);
-            if (unit.current.shield > 0 && snapshot.shield == 0) pulse(unit, Cue::Break);
+                || snapshot.staggerShield > unit.current.staggerShield) pulse(unit, BattleCommonVfx::StatusGuard);
+            if (unit.current.shield > 0 && snapshot.shield == 0) pulse(unit, BattleCommonVfx::StatusBreak);
             // Blocks and misses reuse existing hit presentation rather than stacking a large barrier on every charge spent.
         }
         unit.current = snapshot;
@@ -131,24 +116,23 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
         if (it == units_.end() || !it->second.current.alive) continue;
         auto& unit = it->second;
         if (event.type == BattleLogEventType::Heal && event.amount > 0)
-            pulse(unit, event.resourceId == BattleResourceSemanticId::MagicPoints ? Cue::Mana : Cue::Heal);
+            pulse(unit, event.resourceId == BattleResourceSemanticId::MagicPoints ? BattleCommonVfx::StatusMana : BattleCommonVfx::CueHeal);
+        else if (event.statusId == BattleStatusSemanticId::Revived) pulse(unit, BattleCommonVfx::CueHeal);
         if (event.type == BattleLogEventType::Damage && event.amount > 0)
         {
             if (event.damageKind == BattleDamageKind::Poison || event.damageKind == BattleDamageKind::Bleed)
-                pulse(unit, Cue::Tick);
+                pulse(unit, BattleCommonVfx::StatusTick);
         }
-        if (event.statusId == BattleStatusSemanticId::StatusRemoved) pulse(unit, Cue::Cleanse);
+        if (event.statusId == BattleStatusSemanticId::StatusRemoved) pulse(unit, BattleCommonVfx::CueCleanse);
         if (event.resourceId == BattleResourceSemanticId::MagicPoints && event.newAmount > event.previousAmount
-            && event.statusId == BattleStatusSemanticId::ResourceChanged) pulse(unit, Cue::Mana);
+            && event.statusId == BattleStatusSemanticId::ResourceChanged) pulse(unit, BattleCommonVfx::StatusMana);
     }
-    // Unit VFX events and resolution logs share one playback queue so dual cues never suppress or duplicate each other.
     for (const auto& event : visualEvents)
     {
-        const auto cue = roleEffectCue(event);
-        if (!cue) continue;
+        if (!handlesRoleEffect(event)) continue;
         const auto it = units_.find(event.targetUnitId);
         assert(it != units_.end());
-        if (it->second.current.alive) pulse(it->second, *cue);
+        if (it->second.current.alive) pulse(it->second, *event.commonVfx);
     }
 }
 
@@ -161,24 +145,24 @@ std::pmr::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId, std::pmr:
     const Pulse* primary{};
     for (size_t channel = 0; channel < 3; ++channel)
         if (const auto& active = unit.pulses[channel]; active
-            && (!primary || appearance(active->cue).priority > appearance(primary->cue).priority))
+            && (!primary || appearance(active->clip).priority > appearance(primary->clip).priority))
             primary = &*active;
     for (const auto* active : {primary, unit.pulses[3] ? &*unit.pulses[3] : nullptr})
     {
         if (!active) continue;
         const int age = frame_ - active->start;
-        const auto style = appearance(active->cue);
+        const auto style = appearance(active->clip);
         // Hold full brightness until the final four frames; anchor over the unit body rather than floating above the head.
         Pointf offset = style.offset;
         float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
-        if (active->cue == Cue::Heal)
+        if (active->clip == BattleCommonVfx::CueHeal)
         {
             // Rise gently from feet upward through the character's torso without double-fading the baked tail.
             const float progress = static_cast<float>(age) / static_cast<float>(std::max(1, style.durationFrames));
             offset.y -= progress * 14.0f;
             fade = std::min(1.0f, (style.durationFrames - age) / 3.0f);
         }
-        out.push_back({style.clip, age, offset, style.scale, fade, style.durationFrames});
+        out.push_back({active->clip, age, offset, style.scale, fade, style.durationFrames});
     }
     return out;
 }

@@ -9,7 +9,7 @@
 #include "Audio.h"
 #include "ChessBattleOverviewLayout.h"
 #include "ChessSelectionScreen.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "BattleWugongVfx.h"
 #include "BattleSceneRenderCommon.h"
 #include "BattleSceneHades.h"
@@ -61,7 +61,7 @@ void addFightIdleFrames(ScenePreloader::LoadQueue& queue, const std::string& gro
         });
 }
 
-constexpr std::array sharedEffects{EFT_DEFAULT_WUGONG, EFT_SHIELD_BLAST_VFX, EFT_BLADE_PROJECTILE, EFT_RESCUE_COUNTER};
+constexpr std::array sharedEffects{VFX_DEFAULT_WUGONG, VFX_SHIELD_BLAST, VFX_BLADE_PROJECTILE, VFX_RESCUE_COUNTER};
 
 std::set<std::string> battleEffects(const std::set<int>& effects)
 {
@@ -701,7 +701,7 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     });
     for (int id : effects)
     {
-        if (battleVfxPackageId(id) < 0) continue;
+        if (id < 0) continue;
         loads_.add("武學特效資料", [id](LoadQueue&) -> UiTask<void> {
             battleWugongVfxProfile(id);
             co_return;

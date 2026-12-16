@@ -2,7 +2,6 @@
 
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessBattleTerms.h"
-#include "../ChessEftIds.h"
 #include "BattleCoreDamage.h"
 #include "BattleLogSegments.h"
 #include "BattleRuntimeState.h"
@@ -522,10 +521,6 @@ void appendFrameDamageResourceLogEvents(
         switch (event.type)
         {
         case BattleDamageEventType::HpRestored:
-            frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
-                event.targetUnitId,
-                KysChess::EFT_HEAL,
-                CoreDetail::CoreRoleStatusEffectFrames));
             CoreDetail::appendHealEventLog(
                 frame.logEvents,
                 event.sourceUnitId,

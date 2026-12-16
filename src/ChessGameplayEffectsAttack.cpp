@@ -1,6 +1,6 @@
 #include "ChessGameplayEffectsAttack.h"
 
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "ChessGameplayEffectInternal.h"
 #include "battle/BattleAttackDelivery.h"
 
@@ -1170,7 +1170,7 @@ struct FiveWheelVolley final : GameplayEffectDefinition
                 .propagation = CastPropagationPolicy::NoEffectRules, .addToBaseAttack = true,
                 .source = EffectSelector{.kind = EffectSelectorKind::Self},
                 .independentProjectile = IndependentProjectile{
-                    .visualEffectId = EFT_FIVE_WHEEL, .speed = 18, .lifetimeFrames = 90, .magicPower = 0},
+                    .visualEffectId = VFX_FIVE_WHEEL, .speed = 18, .lifetimeFrames = 90, .magicPower = 0},
                 .activationLog = "五輪齊發"}}}}};
     }
     std::string describe(EffectDescriptionContext) const override

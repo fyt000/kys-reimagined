@@ -167,7 +167,8 @@ struct BattleAreaProjectileFollowUp
     int areaSize{};
     int trackedTargetUnitId = -1;
     int maxTargets{};
-    int effectId{};
+    int visualEffectId = -1;
+    std::optional<BattleCommonVfx> commonVfx;
     int damage{};
     int damagePct{};
     BattleDamageKind damageKind = BattleDamageKind::Physical;

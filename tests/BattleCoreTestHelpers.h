@@ -6,7 +6,7 @@
 #include "BattlePresentationTestHelpers.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 #include "BattleRuntimeStateTestHelpers.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "ChessGameplayEffect.h"
 #include "Find.h"
 #include "battle/BattleAreaEffectSystem.h"
@@ -375,16 +375,11 @@ inline bool hasLogText(const BattlePresentationFrame& frame, const std::string& 
         });
 }
 
-inline bool hasHealVisualEvent(const BattlePresentationFrame& frame, int targetUnitId)
+inline bool hasHealLogEvent(const BattlePresentationFrame& frame, int targetUnitId)
 {
-    return std::any_of(
-        frame.visualEvents.begin(),
-        frame.visualEvents.end(),
-        [targetUnitId](const BattleVisualEvent& event)
+    return std::ranges::any_of(frame.logEvents, [targetUnitId](const BattleLogEvent& event)
         {
-            return event.type == BattleVisualEventType::RoleEffect
-                && event.targetUnitId == targetUnitId
-                && event.effectId == KysChess::EFT_HEAL;
+            return event.type == BattleLogEventType::Heal && event.targetUnitId == targetUnitId && event.amount > 0;
         });
 }
 

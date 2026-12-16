@@ -332,7 +332,7 @@ ChessSha256 stateMachineContentHash(const StateMachineAction& machine)
                 return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), static_cast<int>(typed.status));
             else if constexpr (std::is_same_v<T, SpreadPoisonAction>)
                 return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    typed.radiusTiles, typed.targetCount, typed.effectId);
+                    typed.radiusTiles, typed.targetCount);
             else if constexpr (std::is_same_v<T, HealAttackerByMissingMpAction>)
                 return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), typed.mpCeiling);
             else if constexpr (std::is_same_v<T, GenerateClonesAction>)

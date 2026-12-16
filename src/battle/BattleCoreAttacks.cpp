@@ -7,7 +7,6 @@
 #include "BattleMath.h"
 #include "BattleLimits.h"
 #include "../ChessBattleTerms.h"
-#include "../ChessEftIds.h"
 #include "../Find.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectAttackCastSystem.h"
@@ -337,7 +336,7 @@ bool tryResolveDodgeHit(
     }
 
     logEvents.push_back(dodgeStatusEvent(event.unitId, event.payload.attackSourceUnitId));
-    visualEvents.push_back(CoreDetail::roleEffectEvent(event.unitId, KysChess::EFT_EVADE, CoreDetail::CoreBlockAndEvadeEffectFrames));
+    visualEvents.push_back(CoreDetail::roleEffectEvent(event.unitId, BattleCommonVfx::Evade, CoreDetail::CoreBlockAndEvadeEffectFrames));
     return true;
 }
 

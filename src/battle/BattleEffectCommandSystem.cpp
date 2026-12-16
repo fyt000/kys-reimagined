@@ -1107,7 +1107,7 @@ BattlePoisonSpreadResult spreadPoison(
     const SpreadPoisonAction& action,
     const EffectExecutionInputs& context)
 {
-    BattlePoisonSpreadResult result{.effectId = action.effectId};
+    BattlePoisonSpreadResult result;
     const auto& primary = state.units.require(metadata.targetUnitId);
     const auto* active = primary.status.effects.find(BattleStatusKind::Poison);
     if (!active) return result; // The primary target may have blocked poison with a status shield.

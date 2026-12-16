@@ -6,7 +6,7 @@
 #include "BattleCoreLogFormatting.h"
 #include "BattleCoreRescue.h"
 #include "../ChessBattleEffectSemantics.h"
-#include "../ChessEftIds.h"
+#include "../ChessVfxIds.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectEventBridge.h"
 #include "BattleFrameContext.h"
@@ -46,7 +46,8 @@ namespace
 
 struct AreaProjectilePresentation
 {
-    int effectId{};
+    int visualEffectId = -1;
+    std::optional<BattleCommonVfx> commonVfx;
     std::string_view reason;
 };
 
@@ -300,9 +301,9 @@ AreaProjectilePresentation areaProjectilePresentation(AreaProjectileVisual visua
     switch (visual)
     {
     case AreaProjectileVisual::DeathBlast:
-        return { KysChess::EFT_DEATH_BLAST, "殉爆" };
+        return { .commonVfx = BattleCommonVfx::DeathBlast, .reason = "殉爆" };
     case AreaProjectileVisual::ShieldBlast:
-        return { KysChess::EFT_SHIELD_BLAST, "護盾爆炸" };
+        return { .visualEffectId = KysChess::VFX_SHIELD_BLAST, .reason = "護盾爆炸" };
     }
     assert(false);
     return {};
@@ -372,7 +373,8 @@ void appendAreaProjectileDamageOutput(
             ? output.eventSourceUnitId
             : -1;
         followUp.maxTargets = delivery.maximumTargets;
-        followUp.effectId = presentation.effectId;
+        followUp.visualEffectId = presentation.visualEffectId;
+        followUp.commonVfx = presentation.commonVfx;
         followUp.damage = output.request.baseDamage;
         followUp.damagePct = output.delivery.projectileSourceMaxHpPercent;
         followUp.damageKind = output.request.damageKind;
@@ -799,7 +801,7 @@ void appendFrameDamagePreDeathLogEvents(
     {
         frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
             transaction.defender.id,
-            KysChess::EFT_BLOCK,
+            BattleCommonVfx::Block,
             CoreDetail::CoreBlockAndEvadeEffectFrames));
         BattleLogEvent log;
         log.type = BattleLogEventType::Status;
@@ -919,12 +921,11 @@ void expandFrameDamageFollowUpCommands(BattleRuntimeState& state, BattleFrameCon
     auto areaFollowUps = frame.drainAreaProjectileFollowUps();
     for (const auto& followUp : areaFollowUps)
     {
-        if (followUp.effectId == EFT_DEATH_BLAST)
+        if (followUp.commonVfx == BattleCommonVfx::DeathBlast)
         {
             BattleVisualEvent burst;
             burst.type = BattleVisualEventType::RoleEffect;
-            burst.effectId = EFT_DEATH_BLAST;
-            burst.visualEffectId = EFT_DEATH_BLAST;
+            burst.commonVfx = followUp.commonVfx;
             burst.sourceUnitId = followUp.sourceUnitId;
             burst.targetUnitId = followUp.sourceUnitId;
             burst.position = state.units.requireCore(followUp.sourceUnitId).motion.position;
@@ -1042,7 +1043,7 @@ bool applyFrameDefenderBlockCommands(
     {
         frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
             request.defenderUnitId,
-            KysChess::EFT_BLOCK,
+            BattleCommonVfx::Block,
             CoreDetail::CoreBlockAndEvadeEffectFrames));
         CoreDetail::appendStatusEventLog(
             frame.logEvents,
@@ -1055,7 +1056,7 @@ bool applyFrameDefenderBlockCommands(
     {
         frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
             request.defenderUnitId,
-            KysChess::EFT_BLOCK,
+            BattleCommonVfx::Block,
             CoreDetail::CoreBlockAndEvadeEffectFrames));
         CoreDetail::appendStatusEventLog(
             frame.logEvents,
@@ -1650,7 +1651,7 @@ void applyDamageAndLifecycle(
             // Redirected damage keeps attacker attribution but is not a separate attack and does not re-trigger on-hit rules.
             appendFramePendingDamage(state, pendingDamage, redirected, presentation,
                 false, {}, EffectEnvironmentDamageOrigin{});
-            auto guardCue = roleEffectEvent(redirect->guardianUnitId, KysChess::EFT_CUE_GUARDIAN, 12);
+            auto guardCue = roleEffectEvent(redirect->guardianUnitId, BattleCommonVfx::CueGuardian, 12);
             guardCue.roleEffectType = BattleRoleEffectType::GuardianCue;
             frame.visualEvents.push_back(std::move(guardCue));
             appendStatusEventLog(frame.logEvents, redirect->guardianUnitId,
@@ -1753,13 +1754,12 @@ void applyDamageAndLifecycle(
 }
 
 
-BattleVisualEvent roleEffectEvent(int targetUnitId, int effectId, int durationFrames)
+BattleVisualEvent roleEffectEvent(int targetUnitId, BattleCommonVfx clip, int durationFrames)
 {
     BattleVisualEvent event;
     event.type = BattleVisualEventType::RoleEffect;
     event.targetUnitId = targetUnitId;
-    event.effectId = effectId;
-    event.visualEffectId = effectId;
+    event.commonVfx = clip;
     event.durationFrames = durationFrames;
     return event;
 }

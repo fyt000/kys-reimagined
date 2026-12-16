@@ -925,7 +925,6 @@ void appendCastActionStartOutput(BattleCastResult& result,
             : selectedSkill.form;
         effectEvent.skillMagicType = selectedSkill.magicType;
         effectEvent.velocity = (input.targetPosition - input.unit.position).normXYTo(1.0f);
-        effectEvent.effectId = selectedSkill.visualEffectId;
         effectEvent.visualEffectId = selectedSkill.visualEffectId;
         effectEvent.durationFrames = result.animation.castFrame;
         result.visualEvents.push_back(effectEvent);

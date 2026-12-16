@@ -5,7 +5,7 @@
 #include "battle/BattleFrameContext.h"
 #include "BattleCoreTestHelpers.h"
 #include "BattleReportCollector.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 
 #include "BattleLogTestHelpers.h"
 #include "BattleMovementTestHelpers.h"
@@ -35,10 +35,10 @@ using namespace BattlePresentationTest;
 
 namespace
 {
-void checkDefensiveReactionVisual(const BattlePresentationFrame& frame, int effectId)
+void checkDefensiveReactionVisual(const BattlePresentationFrame& frame, BattleCommonVfx clip)
 {
     const auto effects = visualEventsFor(frame, BattleVisualEventType::RoleEffect, 1);
-    const auto effect = std::ranges::find(effects, effectId, &BattleVisualEvent::effectId);
+    const auto effect = std::ranges::find(effects, std::optional{clip}, &BattleVisualEvent::commonVfx);
     REQUIRE(effect != effects.end());
     CHECK(effect->durationFrames == 18);
 }
@@ -563,7 +563,7 @@ TEST_CASE("BattleFrameRunner_TypedCombatRateAttributesReachRuntimeConsumers", "[
         {
             return BattleLogTest::textOf(event) == "閃避了來襲攻擊";
         }));
-        checkDefensiveReactionVisual(result, EFT_EVADE);
+        checkDefensiveReactionVisual(result, BattleCommonVfx::Evade);
     }
 
     SECTION("暴擊率與暴擊傷害")
@@ -615,7 +615,7 @@ TEST_CASE("BattleFrameRunner_TypedCombatRateAttributesReachRuntimeConsumers", "[
         {
             return BattleLogTest::textOf(event) == "格擋了本次攻擊";
         }));
-        checkDefensiveReactionVisual(result, EFT_BLOCK);
+        checkDefensiveReactionVisual(result, BattleCommonVfx::Block);
     }
 }
 
@@ -734,7 +734,7 @@ TEST_CASE("BattleFrameRunner_DualWieldBlockConsumesBlock", "[battle][core][runti
     REQUIRE(event != result.gameplayEvents.end());
     CHECK(event->targetUnitId == 1);
     CHECK(event->text == "互搏抵擋了本次傷害");
-    checkDefensiveReactionVisual(result, EFT_BLOCK);
+    checkDefensiveReactionVisual(result, BattleCommonVfx::Block);
     CHECK(std::ranges::any_of(result.logEvents, [](const BattleLogEvent& log)
         {
             return BattleLogTest::textOf(log) == "互搏抵擋了本次傷害";
@@ -1316,7 +1316,15 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathAoeProjectileDamagesOnNextFrame",
     CHECK_FALSE(first.initial.scriptedDamageAppliesModifiers);
     CHECK_FALSE(first.initial.scriptedDamageTriggersDefenseEffects);
     CHECK(first.initial.scriptedStunFrames == 6);
+    CHECK(first.initial.visualEffectId == -1);
+    CHECK(first.initial.commonVfx == BattleCommonVfx::DeathBlast);
     CHECK(second.initial.preferredTargetUnitId == 3);
+    CHECK(second.initial.commonVfx == BattleCommonVfx::DeathBlast);
+    CHECK(std::ranges::any_of(result.visualEvents, [](const BattleVisualEvent& event)
+        {
+            return event.type == BattleVisualEventType::RoleEffect && event.fixedWorldPosition
+                && event.commonVfx == BattleCommonVfx::DeathBlast;
+        }));
     REQUIRE(first.provenance.valid());
     REQUIRE(second.provenance.valid());
     CHECK(first.provenance.cast.castId == second.provenance.cast.castId);

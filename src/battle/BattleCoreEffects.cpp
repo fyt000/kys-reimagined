@@ -6,7 +6,6 @@
 #include "BattleCoreLogFormatting.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessBattleTerms.h"
-#include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectAttackCastSystem.h"
 #include "BattleEffectEventBridge.h"
@@ -78,16 +77,16 @@ BattleVisualEvent semanticCueEvent(const BattleSemanticCueRequest& cue)
     switch (cue.family)
     {
     case BattleSemanticCueFamily::SwordIntent:
-        event.effectId = EFT_CUE_SWORD;
+        event.commonVfx = BattleCommonVfx::CueSword;
         event.color = {160, 225, 255, 255};
         event.durationFrames = 12;
         break;
     case BattleSemanticCueFamily::Positive:
-        event.effectId = EFT_CUE_POSITIVE;
+        event.commonVfx = BattleCommonVfx::CuePositive;
         event.color = { 255, 204, 96, 220 };
         break;
     case BattleSemanticCueFamily::Protection:
-        event.effectId = EFT_CUE_POSITIVE;
+        event.commonVfx = BattleCommonVfx::CuePositive;
         event.color = { 112, 224, 255, 210 };
         break;
     case BattleSemanticCueFamily::Poison:
@@ -97,7 +96,7 @@ BattleVisualEvent semanticCueEvent(const BattleSemanticCueRequest& cue)
         assert(false && "負面狀態提示必須在排入佇列前被抑制");
         std::unreachable();
     case BattleSemanticCueFamily::Cleanse:
-        event.effectId = EFT_CUE_CLEANSE;
+        event.commonVfx = BattleCommonVfx::CueCleanse;
         event.color = { 184, 255, 246, 205 };
         break;
     }
@@ -690,10 +689,6 @@ void reduceEffectCommandImpl(
                 event.resourceId = BattleResourceSemanticId::HitPoints;
                 event.segments = battleLogText("效果治療", BattleLogTextTone::SkillName);
                 frame.logEvents.push_back(std::move(event));
-                frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
-                    heal.heal->request.targetUnitId,
-                    KysChess::EFT_HEAL,
-                    CoreDetail::CoreRoleStatusEffectFrames));
             }
             if (resource->resource == BattleResource::Shield
                 || resource->resource == BattleResource::StatusShield
@@ -747,7 +742,7 @@ void reduceEffectCommandImpl(
                     application.command.stacks, application.result.status);
                 if (application.result.status.applied)
                     frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
-                        application.metadata.targetUnitId, spread.effectId,
+                        application.metadata.targetUnitId, BattleCommonVfx::PoisonSpread,
                         CoreDetail::CoreRoleStatusEffectFrames));
             }
         },
@@ -1080,7 +1075,7 @@ void appendAreaDamagePulses(BattleRuntimeState& state, BattleFrameContext& frame
             if (modifier.kind != AreaModifierKind::PeriodicDamage) continue;
             const int age = currentFrame - area.createdFrame;
             if (age <= 0 || age % modifier.intervalFrames != 0) continue;
-            auto pulse = roleEffectEvent(area.source.ownerUnitId, EFT_CUE_FIRE, 12);
+            auto pulse = roleEffectEvent(area.source.ownerUnitId, BattleCommonVfx::CueFire, 12);
             pulse.roleEffectType = BattleRoleEffectType::FireCue;
             pulse.color = {255, 255, 255, 230};
             frame.visualEvents.push_back(std::move(pulse));

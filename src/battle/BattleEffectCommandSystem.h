@@ -263,7 +263,6 @@ struct BattlePoisonSpreadApplication
 
 struct BattlePoisonSpreadResult
 {
-    int effectId{};
     std::vector<BattlePoisonSpreadApplication> applications;
 };
 

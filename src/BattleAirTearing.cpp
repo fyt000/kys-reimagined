@@ -119,7 +119,7 @@ void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& even
     incoming.maxRadius = strong ? (event.through ? 100.0f : 160.0f) : (event.through ? 72.0f : 96.0f);
     incoming.strength = (strong ? (event.through ? 10.0f : 12.0f) : (event.through ? 7.5f : 9.0f))
         * AirTearingIntensity;
-    if (event.visualEffectId == KysChess::EFT_TIGER_BLADE)
+    if (event.visualEffectId == KysChess::VFX_TIGER_BLADE)
     {
         incoming.maxRadius *= .60f;
         incoming.strength *= .50f;

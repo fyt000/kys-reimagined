@@ -4,7 +4,7 @@
 #include "BattleSceneRenderMath.h"
 #include "BattlePresentationEffects.h"
 #include "BattleStatusVfx.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "ChessGameContent.h"
 #include "battle/BattleWaveGeometry.h"
 
@@ -46,27 +46,25 @@ constexpr std::string_view kSampleCommonJson = R"({
     "block":          { "start": 0,   "count": 18 },
     "evade":          { "start": 18,  "count": 18 },
     "death_blast":    { "start": 36,  "count": 14 },
-    "rescue_counter": { "start": 50,  "count": 14 },
-    "five_wheel":     { "start": 64,  "count": 13 },
-    "poison_spread":  { "start": 77,  "count": 18 },
-    "area_fire":      { "start": 95,  "count": 20 },
-    "area_sand":      { "start": 115, "count": 16 },
-    "area_ward":      { "start": 131, "count": 16 },
-    "melee_contact":  { "start": 147, "count": 12 },
-    "ground_slam":    { "start": 159, "count": 20 },
-    "status_applied": { "start": 179, "count": 24 },
-    "status_tick":    { "start": 203, "count": 24 },
-    "status_removed": { "start": 227, "count": 24 },
-    "status_break":   { "start": 251, "count": 24 },
-    "status_mana":    { "start": 275, "count": 24 },
-    "status_guard":   { "start": 299, "count": 24 },
-    "cue_heal":       { "start": 323, "count": 10 },
-    "cue_positive":   { "start": 333, "count": 15 },
-    "cue_cleanse":    { "start": 348, "count": 15 },
-    "cue_sword":      { "start": 363, "count": 12 },
-    "cue_guardian":   { "start": 375, "count": 12 },
-    "cue_fire":       { "start": 387, "count": 12 },
-    "default_wave":   { "start": 399, "count": 16 }
+    "poison_spread":  { "start": 50,  "count": 18 },
+    "area_fire":      { "start": 68,  "count": 20 },
+    "area_sand":      { "start": 88, "count": 16 },
+    "area_ward":      { "start": 104, "count": 16 },
+    "melee_contact":  { "start": 120, "count": 12 },
+    "ground_slam":    { "start": 132, "count": 20 },
+    "status_applied": { "start": 152, "count": 24 },
+    "status_tick":    { "start": 176, "count": 24 },
+    "status_removed": { "start": 200, "count": 24 },
+    "status_break":   { "start": 224, "count": 24 },
+    "status_mana":    { "start": 248, "count": 24 },
+    "status_guard":   { "start": 272, "count": 24 },
+    "cue_heal":       { "start": 296, "count": 10 },
+    "cue_positive":   { "start": 306, "count": 15 },
+    "cue_cleanse":    { "start": 321, "count": 15 },
+    "cue_sword":      { "start": 336, "count": 12 },
+    "cue_guardian":   { "start": 348, "count": 12 },
+    "cue_fire":       { "start": 360, "count": 12 },
+    "default_wave":   { "start": 372, "count": 16 }
   }
 })";
 
@@ -164,14 +162,14 @@ TEST_CASE("Self-contained VFX package JSON parses phases, optional wave, light c
     CHECK_FALSE(profile->link);
     std::string linked(kSampleWugongJson);
     linked.insert(linked.find("\"wave\""), R"("link": {"start": 68, "count": 1},)");
-    CHECK_FALSE(parseBattleVfxProfile(EFT_GO_STONES, linked, 68));
-    const auto chain = parseBattleVfxProfile(EFT_GO_STONES, linked, 69);
+    CHECK_FALSE(parseBattleVfxProfile(VFX_GO_STONES, linked, 68));
+    const auto chain = parseBattleVfxProfile(VFX_GO_STONES, linked, 69);
     REQUIRE(chain);
     REQUIRE(chain->link);
     CHECK(chain->link->start == 68);
     linked.insert(linked.find("\"wave\""), R"("spark": {"start": 69, "count": 1},)");
-    CHECK_FALSE(parseBattleVfxProfile(EFT_GO_STONES, linked, 69));
-    const auto withSpark = parseBattleVfxProfile(EFT_GO_STONES, linked, 70);
+    CHECK_FALSE(parseBattleVfxProfile(VFX_GO_STONES, linked, 69));
+    const auto withSpark = parseBattleVfxProfile(VFX_GO_STONES, linked, 70);
     REQUIRE(withSpark);
     REQUIRE(withSpark->spark);
     CHECK(withSpark->spark->start == 69);
@@ -183,23 +181,21 @@ TEST_CASE("Self-contained VFX package JSON parses phases, optional wave, light c
     CHECK(parseBattleVfxProfile(241, kSampleWugongJson, 68).has_value());
     CHECK_FALSE(parseBattleVfxProfile(241, kSampleWugongJson, 67).has_value());
 
-    const auto sig = parseBattleVfxProfile(EFT_QI_PROJECTILE, kSignatureWithStrikeJson, 52);
+    const auto sig = parseBattleVfxProfile(VFX_QI_PROJECTILE, kSignatureWithStrikeJson, 52);
     REQUIRE(sig);
     CHECK(sig->signature);
     CHECK(battleWugongClip(*sig, BattleVfxPhase::Impact).start == 16);
     CHECK(battleWugongClip(*sig, BattleVfxPhase::Strike).start == 36);
     CHECK(battleWugongClip(*sig, BattleVfxPhase::Strike).count == 16);
 
-    const auto common = parseBattleCommonVfxPackage(kSampleCommonJson, 415);
+    const auto common = parseBattleCommonVfxPackage(kSampleCommonJson, 388);
     REQUIRE(common);
     CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::Block)].start == 0);
     CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::Block)].count == 18);
-    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::RescueCounter)].count == 14);
-    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::FiveWheel)].count == 13);
     CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::PoisonSpread)].count == 18);
-    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::DefaultWave)].start == 399);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::DefaultWave)].start == 372);
     CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::DefaultWave)].count == 16);
-    CHECK_FALSE(parseBattleCommonVfxPackage(kSampleCommonJson, 414));
+    CHECK_FALSE(parseBattleCommonVfxPackage(kSampleCommonJson, 387));
     CHECK_FALSE(parseBattleCommonVfxPackage("{}"));
 }
 
@@ -209,24 +205,18 @@ TEST_CASE("Runtime metadata reader loads and caches wugong and common packages o
     int reads = 0;
     setBattleVfxMetadataReader([&](std::string_view groupPath) -> BattleVfxMetadata {
         ++reads;
-        if (groupPath == BattleCommonVfxGroup) return {std::string(kSampleCommonJson), 415};
+        if (groupPath == BattleCommonVfxGroup) return {std::string(kSampleCommonJson), 388};
         if (groupPath == "battle_vfx/297") return {std::string(kSampleWugongJson), 68};
         return {};
     });
 
-    const auto shield = battleWugongVfxProfile(EFT_SHIELD_BLAST);
+    const auto shield = battleWugongVfxProfile(VFX_SHIELD_BLAST);
     REQUIRE(shield);
-    CHECK(shield->id == EFT_SHIELD_BLAST_VFX);
+    CHECK(shield->id == VFX_SHIELD_BLAST);
     CHECK(reads == 1);
 
     // Second lookup hits cache without reading again.
-    CHECK(battleWugongVfxProfile(EFT_SHIELD_BLAST_VFX).has_value());
-    CHECK(reads == 1);
-
-    // Common effects never resolve as wugong profiles and do not touch the reader.
-    CHECK_FALSE(battleWugongVfxProfile(EFT_BLOCK));
-    CHECK_FALSE(battleWugongVfxProfile(EFT_HEAL));
-    CHECK_FALSE(battleWugongVfxProfile(EFT_POISON_SPREAD));
+    CHECK(battleWugongVfxProfile(VFX_SHIELD_BLAST).has_value());
     CHECK(reads == 1);
 
     // Missing packages are read once per catalog lifetime.
@@ -235,7 +225,7 @@ TEST_CASE("Runtime metadata reader loads and caches wugong and common packages o
     CHECK_FALSE(battleWugongVfxProfile(999));
 
     const auto wave = battleCommonVfxClip(BattleCommonVfx::DefaultWave);
-    CHECK(wave.start == 399);
+    CHECK(wave.start == 372);
     CHECK(wave.count == 16);
     CHECK(reads == 3);
 }
@@ -246,7 +236,7 @@ TEST_CASE("Repaired VFX metadata replaces cached misses when its group is refres
     bool repaired = false;
     setBattleVfxMetadataReader([&](std::string_view group) -> BattleVfxMetadata {
         if (!repaired) return {};
-        if (group == BattleCommonVfxGroup) return {std::string(kSampleCommonJson), 415};
+        if (group == BattleCommonVfxGroup) return {std::string(kSampleCommonJson), 388};
         return {std::string(kSampleWugongJson), 68};
     });
     CHECK_FALSE(battleWugongVfxProfile(241));
@@ -260,23 +250,16 @@ TEST_CASE("Repaired VFX metadata replaces cached misses when its group is refres
     CHECK(battleCommonVfxClip(BattleCommonVfx::DefaultWave).count == 16);
 }
 
-TEST_CASE("Preloading maps martial arts to single packages and non-wugong cues to the shared common pack", "[battle][vfx]")
+TEST_CASE("Preloading uses numeric battle VFX packages directly", "[battle][vfx]")
 {
     std::set<std::string> groups;
     collectBattleVfxGroups(groups, -1);
     CHECK(groups.empty());
 
-    collectBattleVfxGroups(groups, EFT_BLOCK);
-    collectBattleVfxGroups(groups, EFT_HEAL);
-    collectBattleVfxGroups(groups, EFT_AREA_FIRE);
-    collectBattleVfxGroups(groups, EFT_POISON_SPREAD);
-    CHECK(groups == std::set<std::string>{std::string(BattleCommonVfxGroup)});
-
-    groups.clear();
-    collectBattleVfxGroups(groups, EFT_QI_PROJECTILE);
-    collectBattleVfxGroups(groups, EFT_SHIELD_BLAST);
-    collectBattleVfxGroups(groups, EFT_RESCUE_COUNTER);
-    collectBattleVfxGroups(groups, EFT_FIVE_WHEEL);
+    collectBattleVfxGroups(groups, VFX_QI_PROJECTILE);
+    collectBattleVfxGroups(groups, VFX_SHIELD_BLAST);
+    collectBattleVfxGroups(groups, VFX_RESCUE_COUNTER);
+    collectBattleVfxGroups(groups, VFX_FIVE_WHEEL);
     collectBattleVfxGroups(groups, 390);
     CHECK(groups == std::set<std::string>{
         "battle_vfx/221", "battle_vfx/297", "battle_vfx/358", "battle_vfx/390", "battle_vfx/621"});
@@ -374,7 +357,7 @@ TEST_CASE("A chain bolt carries its light into a single handoff then leaves a fa
     BattleAttackEffect link;
     link.AttackForm = BattleAttackForm::Chain;
     link.TotalFrame = BattleChainTravelFrames + BattleConductionFadeFrames;
-    link.VisualEffectId = EFT_GO_STONES;
+    link.VisualEffectId = VFX_GO_STONES;
     link.VisualAttackId = 2;
     link.TravelOrigin = {40, 50};
     link.TravelTarget = {230, 80};

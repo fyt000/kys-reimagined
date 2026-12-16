@@ -23,7 +23,7 @@
 #include "ChessRewardRules.h"
 #include "ChessContextMenu.h"
 #include "ChessEffectDescription.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "ChessExpeditionSummary.h"
 #include "ChessGameGuide.h"
 #include "ChessGuiBattleFlow.h"

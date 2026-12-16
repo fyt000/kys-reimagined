@@ -1,6 +1,5 @@
 #include "BattleCoreRescue.h"
 
-#include "../ChessEftIds.h"
 #include "BattleCoreActions.h"
 #include "BattleCoreDamage.h"
 #include "BattleHealSystem.h"
@@ -167,13 +166,6 @@ void commitRescueResultToRuntime(
         assert(result.heal.targetUnitId == pulled.id);
         auto heal = BattleHealSystem().commit(state, *result.heal.request);
         appliedHeal = heal.appliedAmount;
-        if (appliedHeal > 0)
-        {
-            visualEvents.push_back(CoreDetail::roleEffectEvent(
-                pulled.id,
-                KysChess::EFT_HEAL,
-                CoreDetail::CoreRoleStatusEffectFrames));
-        }
     }
     if (result.invincibility.frames > 0)
     {

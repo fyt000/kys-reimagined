@@ -927,14 +927,12 @@ struct HitSpreadPoison final : GameplayEffectDefinition
     int 生命傷害百分比{};
     int 半徑格數{};
     int 敵人數{};
-    int 特效編號{};
     static constexpr std::string_view Name = "命中傳毒";
-    static constexpr auto Parameters = std::array<Parameter<HitSpreadPoison>, 5>{{
+    static constexpr auto Parameters = std::array<Parameter<HitSpreadPoison>, 4>{{
         {{"中毒次數", 1, 1000}, &HitSpreadPoison::中毒次數},
         {{"生命傷害百分比", 0, 1000000}, &HitSpreadPoison::生命傷害百分比},
         {{"半徑格數", 1, 1000000}, &HitSpreadPoison::半徑格數},
-        {{"敵人數", 1, 1000000}, &HitSpreadPoison::敵人數},
-        {{"特效編號", 0, 1000000}, &HitSpreadPoison::特效編號}}};
+        {{"敵人數", 1, 1000000}, &HitSpreadPoison::敵人數}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
@@ -947,7 +945,7 @@ struct HitSpreadPoison final : GameplayEffectDefinition
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .activationLimit = EffectActivationLimit{EffectActivationScope::PerCast, 1},
             .actions = {EffectAction{.value = StateMachineAction{
-                SpreadPoisonAction{半徑格數, 敵人數, 特效編號}}}}});
+                SpreadPoisonAction{半徑格數, 敵人數}}}}});
         return rules;
     }
     std::string describe(EffectDescriptionContext style) const override

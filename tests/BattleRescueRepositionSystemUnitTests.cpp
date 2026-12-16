@@ -276,15 +276,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsProtectRescueInsideDamageLifecycle
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
     CHECK(state.units.requireCore(1).motion.position.x == Catch::Approx(2.0f * SceneTileWidth));
     CHECK(state.units.requireCore(1).motion.position.y == Catch::Approx(3.0f * SceneTileWidth));
-    CHECK(std::any_of(
-        result.visualEvents.begin(),
-        result.visualEvents.end(),
-        [](const BattleVisualEvent& event)
-        {
-            return event.type == BattleVisualEventType::RoleEffect
-                && event.targetUnitId == 1
-                && event.effectId == KysChess::EFT_HEAL;
-        }));
+    CHECK(hasHealLogEvent(result, 1));
     CHECK(state.units.requireCore(1).vitals.hp == 30);
     CHECK(state.units.requireCore(1).invincible == 10);
     CHECK(state.units.require(2).forcePullProtectRemaining() == 0);
@@ -313,7 +305,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
     CHECK(counter.initial.attackSourceUnitId == 0);
     CHECK(counter.initial.preferredTargetUnitId == 1);
     CHECK(counter.initial.skillId == 1);
-    CHECK(counter.initial.visualEffectId == KysChess::EFT_RESCUE_COUNTER);
+    CHECK(counter.initial.visualEffectId == KysChess::VFX_RESCUE_COUNTER);
     REQUIRE(counter.provenance.valid());
     CHECK(counter.provenance.cast.origin == CastOriginKind::RescueCounter);
     CHECK(counter.provenance.cast.propagation == CastPropagationPolicy::NoEffectRules);

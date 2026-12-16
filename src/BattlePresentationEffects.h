@@ -4,7 +4,7 @@
 #include "Engine.h"
 #include "BattleWugongVfx.h"
 #include "BattleFogOfWar.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "Point.h"
 #include "TextureManager.h"
 #include "battle/BattleVisualEvent.h"
@@ -36,7 +36,7 @@ struct BattleProjectileTrailSample
     float reveal = 1.0f;
 };
 
-inline constexpr float ROLE_STATUS_EFT_Z_OFFSET = 42.0f;
+inline constexpr float ROLE_STATUS_VFX_Z_OFFSET = 42.0f;
 inline constexpr int BattleProjectileTrailFrames = 6;
 inline constexpr int BattleImpactLightFrames = 8;
 inline constexpr int BattleTextLifetimeFrames = 30;
@@ -145,7 +145,7 @@ inline float battleLinkFade(const BattleAttackEffect& effect)
 inline bool isBattleLionCast(const BattleAttackEffect& effect)
 {
     return effect.AttackForm == KysChess::Battle::BattleAttackForm::Ring
-        && effect.WugongPhase == BattleVfxPhase::Cast && effect.VisualEffectId == KysChess::EFT_LION_ROAR;
+        && effect.WugongPhase == BattleVfxPhase::Cast && effect.VisualEffectId == KysChess::VFX_LION_ROAR;
 }
 
 inline float battleAttackHeight(const BattleAttackEffect& effect)
@@ -169,7 +169,7 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
     // Ranged impacts play through the martial art's own frames before fading at the end; Six-Meridian keeps its original fade cadence.
     const bool rangedContact = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
         && effect.WugongPhase == BattleVfxPhase::Impact
-        && (!effect.WugongVfx || effect.WugongVfx->id != KysChess::EFT_MERIDIAN_PROJECTILE);
+        && (!effect.WugongVfx || effect.WugongVfx->id != KysChess::VFX_MERIDIAN_PROJECTILE);
     int fadeFrames = rangedContact ? 3 : 8;
     if (isBattleConductionLink(effect))
     {
@@ -195,8 +195,8 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf head)
 {
     if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged) return 1;
-    const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
-        || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
+    const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::VFX_QI_PROJECTILE
+        || effect.VisualEffectId == KysChess::VFX_MERIDIAN_PROJECTILE;
     if (!effect.HasLaunchPose || !ray) return 1.0f;
     auto direction = effect.RenderDirection;
     direction.normXYTo(1.0f);
@@ -204,7 +204,7 @@ inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf hea
     const auto offset = head - effect.LaunchMuzzle;
     const float distance = offset.x * direction.x + offset.y * direction.y;
     const float bodyLength = effect.WugongVfx ? battleWugongBodyLength(*effect.WugongVfx)
-        : effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
+        : effect.VisualEffectId == KysChess::VFX_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
     if (bodyLength <= 0.0f) return 1.0f;
     return std::clamp(distance / bodyLength, 0.0f, 1.0f);
 }
@@ -237,9 +237,9 @@ struct BattleAttackSpriteSample
 inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
 {
     return effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged
-        || effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
-        || effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE
-        || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
+        || effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::VFX_QI_PROJECTILE
+        || effect.VisualEffectId == KysChess::VFX_PALM_PROJECTILE
+        || effect.VisualEffectId == KysChess::VFX_MERIDIAN_PROJECTILE;
 }
 
 inline Color battleAttackLightColor(const BattleAttackEffect& effect)
@@ -250,7 +250,7 @@ inline Color battleAttackLightColor(const BattleAttackEffect& effect)
         return {c.r, c.g, c.b, 255};
     }
     if (effect.RoleEffectType == KysChess::Battle::BattleRoleEffectType::FireCue) return {255, 152, 64, 255};
-    if (effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE) return {184, 255, 222, 255};
+    if (effect.VisualEffectId == KysChess::VFX_MERIDIAN_PROJECTILE) return {184, 255, 222, 255};
     return battleAttackUsesDirectionalSprite(effect) ? Color{255, 222, 160, 255} : Color{160, 212, 255, 255};
 }
 
@@ -345,7 +345,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     {
         const float radius = (position - effect.TravelOrigin).norm();
         if (effect.AttackForm == BattleAttackForm::Ring && effect.WugongVfx && effect.WugongVfx->ring
-            && effect.VisualEffectId == KysChess::EFT_NINE_SUNS)
+            && effect.VisualEffectId == KysChess::VFX_NINE_SUNS)
         {
             const float angle = battleWaveSample(effect, *effect.WugongVfx->wave, radius).sunAngle();
             lights.push_back({effect.TravelOrigin + Pointf{radius * std::cos(angle), radius * std::sin(angle), 12},

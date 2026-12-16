@@ -1593,8 +1593,8 @@ bool validateActionPayload(
                         }
                         else if constexpr (std::is_same_v<M, SpreadPoisonAction>)
                         {
-                            if (machine.radiusTiles <= 0 || machine.targetCount <= 0 || machine.effectId < 0)
-                                return reject("傳毒範圍、數量或特效設定無效");
+                            if (machine.radiusTiles <= 0 || machine.targetCount <= 0)
+                                return reject("傳毒範圍或數量設定無效");
                         }
                         else if constexpr (std::is_same_v<M, HealAttackerByMissingMpAction>)
                         {

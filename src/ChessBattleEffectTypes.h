@@ -1140,7 +1140,6 @@ struct SpreadPoisonAction
 {
     int radiusTiles{ };
     int targetCount{ };
-    int effectId{ };
 };
 
 struct HealAttackerByMissingMpAction

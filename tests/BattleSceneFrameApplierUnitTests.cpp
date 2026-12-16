@@ -82,9 +82,9 @@ struct ApplierFixture
             profile.dissipate = {castFrames + 16 + impactFrames, 10, {0.78f, 0.78f}, 0.85f};
             registerBattleVfxProfile(profile);
         };
-        addProfile(KysChess::EFT_QI_PROJECTILE, true, 6, 8);
-        addProfile(KysChess::EFT_PALM_PROJECTILE, true, 6, 8);
-        addProfile(KysChess::EFT_MERIDIAN_PROJECTILE, true, 6, 8);
+        addProfile(KysChess::VFX_QI_PROJECTILE, true, 6, 8);
+        addProfile(KysChess::VFX_PALM_PROJECTILE, true, 6, 8);
+        addProfile(KysChess::VFX_MERIDIAN_PROJECTILE, true, 6, 8);
         for (const int id : {241, 249, 261, 289, 297, 301, 338})
             addProfile(id, false);
         BattleCommonVfxPackage common;
@@ -282,7 +282,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     spawned.position = { 10.0f, 12.0f, 0.0f };
     spawned.velocity = { 2.0f, 0.0f, 0.0f };
     spawned.durationFrames = 30;
-    spawned.visualEffectId = KysChess::EFT_DEFAULT_WUGONG;
+    spawned.visualEffectId = KysChess::VFX_DEFAULT_WUGONG;
     spawned.through = true;
     frame.visualEvents.push_back(spawned);
 
@@ -326,24 +326,30 @@ TEST_CASE("Semantic feedback merges repeats and keeps simultaneous healing indep
     BattleVisualEvent cue;
     cue.type = BattleVisualEventType::RoleEffect;
     cue.targetUnitId = 1;
-    cue.effectId = KysChess::EFT_CUE_POSITIVE;
+    cue.roleEffectType = BattleRoleEffectType::StatusCue;
+    cue.commonVfx = BattleCommonVfx::CuePositive;
     const std::array repeated{cue, cue};
     feedback.synchronize(0, units, {}, repeated);
     REQUIRE(feedback.sprites(1).size() == 1);
     feedback.synchronize(9, units, {}, repeated);
     CHECK(feedback.sprites(1).front().frame == 9);
 
-    cue.effectId = KysChess::EFT_HEAL;
-    const std::array healing{cue};
-    feedback.synchronize(10, units, {}, healing);
+    const std::array healing{BattleLogEvent{.type = BattleLogEventType::Heal, .targetUnitId = 1, .amount = 10}};
+    feedback.synchronize(10, units, healing, {});
     REQUIRE(feedback.sprites(1).size() == 2);
     CHECK(feedback.sprites(1).front().frame == 10);
     CHECK(feedback.sprites(1).back().clip == BattleCommonVfx::CueHeal);
     CHECK(feedback.sprites(1).back().alpha == 1);
-    feedback.synchronize(10, units, {}, healing);
+    feedback.synchronize(10, units, healing, {});
     CHECK(feedback.sprites(1).back().frame == 0);
     feedback.synchronize(34, units, {}, {});
     CHECK(feedback.sprites(1).empty());
+
+    const std::array revival{BattleLogEvent{.type = BattleLogEventType::Status, .targetUnitId = 1,
+        .statusId = BattleStatusSemanticId::Revived}};
+    feedback.synchronize(36, units, revival, {});
+    REQUIRE(feedback.sprites(1).size() == 1);
+    CHECK(feedback.sprites(1).front().clip == BattleCommonVfx::CueHeal);
 }
 
 TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes", "[battle][scene_frame_applier]")
@@ -351,7 +357,7 @@ TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes
     ApplierFixture fixture;
     BattleAttackEffect cue;
     cue.FollowUnitId = 1;
-    cue.VisualEffectId = KysChess::EFT_CUE_POSITIVE;
+    cue.CommonVfx = BattleCommonVfx::CuePositive;
     cue.TotalFrame = 24;
     fixture.attackEffects.push_back(cue);
     cue.FollowUnitId = 0;
@@ -359,12 +365,12 @@ TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes
     BattleAttackEffect contact;
     contact.TargetUnitId = 1;
     contact.Pos = {100, 0};
-    contact.WugongVfx = battleWugongVfxProfile(KysChess::EFT_MERIDIAN_PROJECTILE);
+    contact.WugongVfx = battleWugongVfxProfile(KysChess::VFX_MERIDIAN_PROJECTILE);
     contact.WugongPhase = BattleVfxPhase::Impact;
     fixture.attackEffects.push_back(contact);
     BattleAttackEffect block;
     block.FollowUnitId = 1;
-    block.VisualEffectId = KysChess::EFT_BLOCK;
+    block.CommonVfx = BattleCommonVfx::Block;
     fixture.attackEffects.push_back(block);
     fixture.hurtFlashTimers[1] = 15;
     BattlePresentationFrame frame;
@@ -372,7 +378,7 @@ TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes
     BattleVisualEvent lateCue;
     lateCue.type = BattleVisualEventType::RoleEffect;
     lateCue.targetUnitId = 1;
-    lateCue.effectId = KysChess::EFT_CUE_CLEANSE;
+    lateCue.commonVfx = BattleCommonVfx::CueCleanse;
     lateCue.roleEffectType = BattleRoleEffectType::StatusCue;
     frame.visualEvents.push_back(lateCue);
     fixture.applyFrame(frame);
@@ -498,13 +504,13 @@ TEST_CASE("Melee hands, strokes and contacts share the incoming direction", "[ba
 TEST_CASE("Lion roar stays on the torso through launch without replaying the face", "[battle][scene_frame_applier][vfx]")
 {
     ApplierFixture fixture;
-    auto profile = battleWugongVfxProfile(KysChess::EFT_THUNDER_SWORD).value();
-    profile.id = KysChess::EFT_LION_ROAR;
+    auto profile = battleWugongVfxProfile(KysChess::VFX_THUNDER_SWORD).value();
+    profile.id = KysChess::VFX_LION_ROAR;
     registerBattleVfxProfile(profile);
     BattleVisualEvent cue;
     cue.type = BattleVisualEventType::RoleEffect;
     cue.sourceUnitId = cue.targetUnitId = 0;
-    cue.effectId = cue.visualEffectId = profile.id;
+    cue.visualEffectId = profile.id;
     cue.attackForm = BattleAttackForm::Ring;
     cue.velocity = {-1, 0};
     cue.skillId = 10;
@@ -532,7 +538,7 @@ TEST_CASE("Lion roar stays on the torso through launch without replaying the fac
 TEST_CASE("A chain carries its own final contact and never lights a cancelled hop", "[battle][scene_frame_applier][vfx]")
 {
     ApplierFixture fixture;
-    auto profile = battleWugongVfxProfile(KysChess::EFT_THUNDER_SWORD).value();
+    auto profile = battleWugongVfxProfile(KysChess::VFX_THUNDER_SWORD).value();
     profile.link = BattleVfxClip{52, 1};
     profile.spark = BattleVfxClip{53, 1};
     const bool material = GENERATE(false, true);
@@ -626,7 +632,7 @@ TEST_CASE("Only the first chain link releases from the caster", "[battle][scene_
     spawn.targetUnitId = 1;
     spawn.effectId = 40;
     spawn.skillId = 28;
-    spawn.visualEffectId = KysChess::EFT_THUNDER_SWORD;
+    spawn.visualEffectId = KysChess::VFX_THUNDER_SWORD;
     spawn.attackForm = BattleAttackForm::Chain;
     spawn.durationFrames = 2;
     spawn.travelOrigin = {72, 0};
@@ -666,8 +672,8 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         event.sourceUnitId = 0;
         event.targetUnitId = 1;
         event.skillId = skillId;
-        event.visualEffectId = skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
-            : skillId == 17 ? KysChess::EFT_QI_PROJECTILE : KysChess::EFT_MERIDIAN_PROJECTILE;
+        event.visualEffectId = skillId == 22 ? KysChess::VFX_PALM_PROJECTILE
+            : skillId == 17 ? KysChess::VFX_QI_PROJECTILE : KysChess::VFX_MERIDIAN_PROJECTILE;
         event.position = {40, 0};
         event.velocity = {10, 2};
         event.durationFrames = 60;
@@ -676,8 +682,8 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         frame.visualEvents = {event};
         fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 2);
-        const int expectedId = skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
-            : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE;
+        const int expectedId = skillId == 22 ? KysChess::VFX_PALM_PROJECTILE
+            : skillId == 49 ? KysChess::VFX_MERIDIAN_PROJECTILE : KysChess::VFX_QI_PROJECTILE;
         CHECK(fixture.attackEffects.front().VisualEffectId == expectedId);
         CHECK_FALSE(fixture.attackEffects.front().CommonVfx);
         CHECK(fixture.attackEffects.back().FollowUnitId == 0);
@@ -729,7 +735,7 @@ TEST_CASE("A piercing tip, contact flash and light coincide on either half of a 
         event.sourceUnitId = 0;
         event.targetUnitId = 1;
         event.effectId = 42;
-        event.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+        event.visualEffectId = KysChess::VFX_MERIDIAN_PROJECTILE;
         event.velocity = {24, 0};
         event.durationFrames = 20;
         event.through = true;
@@ -865,7 +871,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         event.targetUnitId = 1;
         event.effectId = 50;
         event.skillId = -1;
-        event.visualEffectId = KysChess::EFT_SHIELD_BLAST;
+        event.visualEffectId = KysChess::VFX_SHIELD_BLAST;
         event.velocity = {10, 0};
         event.durationFrames = 60;
         event.attackForm = melee ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
@@ -875,7 +881,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& flight = fixture.attackEffects.front();
         REQUIRE(flight.WugongVfx);
-        CHECK(flight.WugongVfx->id == KysChess::EFT_SHIELD_BLAST_VFX);
+        CHECK(flight.WugongVfx->id == KysChess::VFX_SHIELD_BLAST);
         CHECK(flight.WugongPhase == (melee ? BattleVfxPhase::Strike : BattleVfxPhase::Flight));
         CHECK(flight.HasLaunchPose == !melee);
         event.type = BattleVisualEventType::ProjectileHit;
@@ -927,7 +933,7 @@ TEST_CASE("A volley shares one contact flash without consuming its piercing proj
         hit.sourceUnitId = 0;
         hit.targetUnitId = 1;
         hit.skillId = 49;
-        hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+        hit.visualEffectId = KysChess::VFX_MERIDIAN_PROJECTILE;
         hit.durationFrames = 60;
         hit.through = true;
         frame.visualEvents.push_back(hit);
@@ -977,9 +983,8 @@ TEST_CASE("Trial caster cues replace legacy columns and clouds without looping",
         cast.sourceUnitId = 0;
         cast.targetUnitId = 0;
         cast.skillId = skillId;
-        cast.effectId = skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
-            : skillId == 17 ? KysChess::EFT_QI_PROJECTILE : KysChess::EFT_MERIDIAN_PROJECTILE;
-        cast.visualEffectId = cast.effectId;
+        cast.visualEffectId = skillId == 22 ? KysChess::VFX_PALM_PROJECTILE
+            : skillId == 17 ? KysChess::VFX_QI_PROJECTILE : KysChess::VFX_MERIDIAN_PROJECTILE;
         cast.velocity = {0, -1};
         cast.durationFrames = 25;
         BattlePresentationFrame frame;
@@ -988,8 +993,8 @@ TEST_CASE("Trial caster cues replace legacy columns and clouds without looping",
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& effect = fixture.attackEffects.front();
         CHECK_FALSE(effect.CommonVfx);
-        CHECK(effect.VisualEffectId == (skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
-            : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE));
+        CHECK(effect.VisualEffectId == (skillId == 22 ? KysChess::VFX_PALM_PROJECTILE
+            : skillId == 49 ? KysChess::VFX_MERIDIAN_PROJECTILE : KysChess::VFX_QI_PROJECTILE));
         CHECK(effect.WugongPhase == BattleVfxPhase::Cast);
         CHECK(effect.TotalFrame == 6);
         CHECK(effect.FollowUnitId == 0);
@@ -1013,7 +1018,7 @@ TEST_CASE("Stationary palm attacks retain the caster facing", "[battle][scene_fr
     event.targetUnitId = 1;
     event.effectId = 10;
     event.skillId = 22;
-    event.visualEffectId = KysChess::EFT_PALM_PROJECTILE;
+    event.visualEffectId = KysChess::VFX_PALM_PROJECTILE;
     event.position = {100, 0};
     BattlePresentationFrame frame;
     frame.visualEvents = {event};
@@ -1055,13 +1060,15 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
 
 TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "[battle][scene_frame_applier][effect_cue]")
 {
-    for (const int id : {0, 216, 217, 218, 219, 220})
+    for (const auto clip : {BattleCommonVfx::CuePositive, BattleCommonVfx::CueCleanse,
+             BattleCommonVfx::CueSword, BattleCommonVfx::CueGuardian, BattleCommonVfx::CueFire})
     {
         ApplierFixture fixture;
         BattleVisualEvent cue;
         cue.type = BattleVisualEventType::RoleEffect;
         cue.targetUnitId = 1;
-        cue.effectId = id;
+        cue.roleEffectType = BattleRoleEffectType::StatusCue;
+        cue.commonVfx = clip;
         BattlePresentationFrame frame;
         frame.visualEvents = {cue, cue};
         fixture.applyFrame(frame);
@@ -1072,21 +1079,21 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "
         const std::array units{unit};
         feedback.synchronize(0, units, {}, frame.visualEvents);
         REQUIRE(feedback.sprites(1).size() == 1);
-        CHECK(feedback.sprites(1).front().clip == *battleCommonVfxForEft(id));
+        CHECK(feedback.sprites(1).front().clip == clip);
         CHECK(feedback.sprites(1).front().alpha == 1);
     }
-    for (const int id : {KysChess::EFT_BLOCK, KysChess::EFT_EVADE, KysChess::EFT_POISON_SPREAD})
+    for (const auto clip : {BattleCommonVfx::Block, BattleCommonVfx::Evade, BattleCommonVfx::PoisonSpread})
     {
         ApplierFixture fixture;
         BattleVisualEvent cue;
         cue.type = BattleVisualEventType::RoleEffect;
         cue.targetUnitId = 1;
-        cue.effectId = id;
+        cue.commonVfx = clip;
         BattlePresentationFrame frame;
         frame.visualEvents = {cue};
         fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 1);
-        CHECK(fixture.attackEffects.front().CommonVfx == battleCommonVfxForEft(id));
+        CHECK(fixture.attackEffects.front().CommonVfx == clip);
     }
 }
 
@@ -1125,7 +1132,7 @@ TEST_CASE("Contact spawning never dereferences missing fallback package 241", "[
     BattleVisualEvent blockCue;
     blockCue.type = BattleVisualEventType::RoleEffect;
     blockCue.targetUnitId = 1;
-    blockCue.effectId = KysChess::EFT_BLOCK;
+    blockCue.commonVfx = BattleCommonVfx::Block;
     BattlePresentationFrame missingCommon;
     missingCommon.visualEvents = {blockCue};
     fixture.applyFrame(missingCommon);
@@ -1137,7 +1144,7 @@ TEST_CASE("Contact spawning never dereferences missing fallback package 241", "[
     commonShot.sourceUnitId = 0;
     commonShot.targetUnitId = 1;
     commonShot.effectId = 81;
-    commonShot.visualEffectId = KysChess::EFT_POISON_SPREAD;
+    commonShot.commonVfx = BattleCommonVfx::DeathBlast;
     commonShot.durationFrames = 20;
     missingCommon.visualEvents = {commonShot};
     fixture.applyFrame(missingCommon);
@@ -1154,7 +1161,8 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesSemanticCueAndAppliesAreaSnapshot", 
     BattleVisualEvent cue;
     cue.type = BattleVisualEventType::RoleEffect;
     cue.targetUnitId = 1;
-    cue.effectId = KysChess::EFT_CUE_POSITIVE;
+    cue.roleEffectType = BattleRoleEffectType::StatusCue;
+    cue.commonVfx = BattleCommonVfx::CuePositive;
     cue.color = { 112, 224, 255, 235 };
     cue.durationFrames = 15;
     frame.visualEvents.push_back(cue);
@@ -1452,7 +1460,7 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
     fixture.applyFrame(frame);
     for (int i = 0; i < 2; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
     hit.effectId = 71;
-    hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+    hit.visualEffectId = KysChess::VFX_MERIDIAN_PROJECTILE;
     frame.visualEvents = {hit};
     fixture.applyFrame(frame);
     const auto contacts = [&] {
@@ -1470,7 +1478,7 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
         { return effect.WugongPhase == BattleVfxPhase::Impact; });
     REQUIRE(impact != fixture.attackEffects.end());
     CHECK(impact->UltimateCast);
-    CHECK(impact->VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE);
+    CHECK(impact->VisualEffectId == KysChess::VFX_MERIDIAN_PROJECTILE);
     CHECK(impact->WugongPhase == BattleVfxPhase::Impact);
     CHECK(impact->Frame == 2);
     CHECK(impact->Pos.x == 100);

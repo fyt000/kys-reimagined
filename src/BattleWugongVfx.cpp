@@ -1,7 +1,6 @@
 #include "BattleWugongVfx.h"
 #include "ChessMagicDefinition.h"
 #include "battle/BattlePresentation.h"
-#include "ChessEftIds.h"
 #include "ChessGameContent.h"
 
 #include <glaze/json.hpp>
@@ -82,8 +81,6 @@ constexpr std::array<std::pair<BattleCommonVfx, std::string_view>, static_cast<s
     {BattleCommonVfx::Block, "block"},
     {BattleCommonVfx::Evade, "evade"},
     {BattleCommonVfx::DeathBlast, "death_blast"},
-    {BattleCommonVfx::RescueCounter, "rescue_counter"},
-    {BattleCommonVfx::FiveWheel, "five_wheel"},
     {BattleCommonVfx::PoisonSpread, "poison_spread"},
     {BattleCommonVfx::AreaFire, "area_fire"},
     {BattleCommonVfx::AreaSand, "area_sand"},
@@ -126,33 +123,11 @@ uint8_t clampByte(int value)
 
 } // namespace
 
-std::string battleVfxGroupPath(int packageId)
+std::string battleVfxGroupPath(int effectId)
 {
     std::string path = "battle_vfx/";
-    path += std::to_string(packageId);
+    path += std::to_string(effectId);
     return path;
-}
-
-std::optional<BattleCommonVfx> battleCommonVfxForEft(int effectId)
-{
-    using namespace KysChess;
-    switch (effectId)
-    {
-    case EFT_BLOCK: return BattleCommonVfx::Block;
-    case EFT_EVADE: return BattleCommonVfx::Evade;
-    case EFT_DEATH_BLAST: return BattleCommonVfx::DeathBlast;
-    case EFT_POISON_SPREAD: return BattleCommonVfx::PoisonSpread;
-    case EFT_AREA_FIRE: return BattleCommonVfx::AreaFire;
-    case EFT_AREA_SAND: return BattleCommonVfx::AreaSand;
-    case EFT_AREA_WARD: return BattleCommonVfx::AreaWard;
-    case EFT_HEAL: return BattleCommonVfx::CueHeal;
-    case EFT_CUE_POSITIVE: return BattleCommonVfx::CuePositive;
-    case EFT_CUE_CLEANSE: return BattleCommonVfx::CueCleanse;
-    case EFT_CUE_SWORD: return BattleCommonVfx::CueSword;
-    case EFT_CUE_GUARDIAN: return BattleCommonVfx::CueGuardian;
-    case EFT_CUE_FIRE: return BattleCommonVfx::CueFire;
-    default: return std::nullopt;
-    }
 }
 
 BattleCommonVfx battleAreaCommonVfx(KysChess::Battle::BattleAreaVisualStyle style)
@@ -167,24 +142,9 @@ BattleCommonVfx battleAreaCommonVfx(KysChess::Battle::BattleAreaVisualStyle styl
     return BattleCommonVfx::AreaFire;
 }
 
-int battleVfxPackageId(int effectId)
-{
-    if (effectId < 0) return -1;
-    if (effectId == KysChess::EFT_SHIELD_BLAST) return KysChess::EFT_SHIELD_BLAST_VFX;
-    if (battleCommonVfxForEft(effectId)) return -1;
-    return effectId;
-}
-
 void collectBattleVfxGroups(std::set<std::string>& groups, int effectId)
 {
-    if (effectId < 0) return;
-    if (battleCommonVfxForEft(effectId))
-    {
-        groups.emplace(BattleCommonVfxGroup);
-        return;
-    }
-    const int packageId = battleVfxPackageId(effectId);
-    if (packageId >= 0) groups.insert(battleVfxGroupPath(packageId));
+    if (effectId >= 0) groups.insert(battleVfxGroupPath(effectId));
 }
 
 std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view json, int frameCount)
@@ -286,15 +246,14 @@ void registerBattleCommonVfxPackage(BattleCommonVfxPackage package)
 
 std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
 {
-    const int packageId = battleVfxPackageId(effectId);
-    if (packageId < 0) return std::nullopt;
+    if (effectId < 0) return std::nullopt;
     auto& state = catalogState();
-    if (const auto found = state.profiles.find(packageId); found != state.profiles.end())
+    if (const auto found = state.profiles.find(effectId); found != state.profiles.end())
         return found->second;
     if (!state.reader) return std::nullopt;
-    const auto meta = state.reader(battleVfxGroupPath(packageId));
-    auto parsed = parseBattleVfxProfile(packageId, meta.json, meta.frameCount);
-    return state.profiles.emplace(packageId, std::move(parsed)).first->second;
+    const auto meta = state.reader(battleVfxGroupPath(effectId));
+    auto parsed = parseBattleVfxProfile(effectId, meta.json, meta.frameCount);
+    return state.profiles.emplace(effectId, std::move(parsed)).first->second;
 }
 
 const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfxPhase phase)
@@ -366,11 +325,6 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
         {
         case BattleVisualEventType::PullContact:
             event.visualEffectId = magic.BattleVisualEffectID;
-            break;
-        case BattleVisualEventType::RoleEffect:
-            if (event.roleEffectType != BattleRoleEffectType::Standard) break;
-            if (event.effectId != magic.BattleVisualEffectID) break;
-            event.visualEffectId = event.effectId;
             break;
         default: break;
         }

@@ -9,7 +9,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 from tools.art.bake_sprites import CHUNK, bake_pack, effect_sprites
-from tools.art.eft_viewer import discover_groups, load_animations, resolve_eft_root
+from tools.art.vfx_viewer import discover_groups, load_animations, resolve_vfx_root
 from tools.art.pack_forms import check_coverage, pack as pack_form
 from tools.art.pack_strikes import pack as pack_strike
 from tools.art.pack_battle_vfx import (
@@ -541,7 +541,7 @@ class CommonClipTests(unittest.TestCase):
             meta, loaded = read_packaged_clips(vfx_dir / 'common.zip')
             self.assertEqual(len(meta['clips']), len(COMMON_CLIPS))
             self.assertEqual(set(loaded.keys()), set(COMMON_CLIPS))
-            self.assertEqual(resolve_eft_root(directory), vfx_dir.resolve())
+            self.assertEqual(resolve_vfx_root(directory), vfx_dir.resolve())
             self.assertEqual(discover_groups(vfx_dir), [(-1, vfx_dir / 'common.zip')])
             animations = load_animations(-1, vfx_dir / 'common.zip')
             self.assertEqual(len(animations), len(COMMON_CLIPS))

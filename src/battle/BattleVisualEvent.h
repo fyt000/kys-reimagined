@@ -2,9 +2,11 @@
 
 #include "../Point.h"
 #include "BattleAttackForm.h"
+#include "BattleCommonVfx.h"
 #include "BattleEventSemantics.h"
 #include "BattlePresentationStyle.h"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +57,7 @@ struct BattleVisualEvent
     BattlePresentationColor color;
     Pointf position;
     int visualEffectId = -1;
+    std::optional<BattleCommonVfx> commonVfx;
     Pointf velocity;
     int operationKind = -1;
     int animationActType = -1;

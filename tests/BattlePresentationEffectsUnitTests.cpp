@@ -110,7 +110,7 @@ TEST_CASE("BattleRoleEchoEffect_FadesLinearlyToTransparentAcrossAnimation", "[ba
 TEST_CASE("Directional qi trails keep their old direction and a stable sprite height", "[battle][presentation][unit]")
 {
     BattleAttackEffect effect;
-    effect.VisualEffectId = KysChess::EFT_QI_PROJECTILE;
+    effect.VisualEffectId = KysChess::VFX_QI_PROJECTILE;
     effect.TotalFrame = 60;
     effect.Pos = {10, 20, 0};
     effect.RenderDirection = {5, 0, 0};
@@ -133,7 +133,7 @@ TEST_CASE("Authored projectile tails draw one actual core and retain local colou
 {
     BattleAttackEffect effect;
     effect.WugongVfx = BattleVfxProfile{
-        .id = KysChess::EFT_MERIDIAN_PROJECTILE,
+        .id = KysChess::VFX_MERIDIAN_PROJECTILE,
         .signature = true,
         .color = {218, 225, 221, 255},
         .bodyLength = 180.0f,
@@ -162,7 +162,7 @@ TEST_CASE("A dark painted projectile illuminates surfaces through fog without gr
 {
     BattleAttackEffect shot;
     shot.AttackForm = BattleAttackForm::Ranged;
-    shot.WugongVfx = BattleVfxProfile{.id = KysChess::EFT_HU_BLADE, .color = {22, 56, 112, 255}};
+    shot.WugongVfx = BattleVfxProfile{.id = KysChess::VFX_HU_BLADE, .color = {22, 56, 112, 255}};
     shot.TotalFrame = 40;
     shot.Frame = 6;
     shot.Pos = {100, 100};
@@ -223,7 +223,7 @@ TEST_CASE("A projectile contact lights the ground at the hit until its timer exp
 {
     BattleAttackEffect contact;
     contact.WugongVfx = BattleVfxProfile{
-        .id = KysChess::EFT_MERIDIAN_PROJECTILE,
+        .id = KysChess::VFX_MERIDIAN_PROJECTILE,
         .signature = true,
         .color = {218, 225, 221, 255},
         .bodyLength = 180.0f,
@@ -262,7 +262,7 @@ TEST_CASE("A projectile contact lights the ground at the hit until its timer exp
 TEST_CASE("Qi is revealed from the hand while its tip keeps the simulated hit position", "[battle][presentation]")
 {
     BattleAttackEffect effect;
-    effect.VisualEffectId = KysChess::EFT_QI_PROJECTILE;
+    effect.VisualEffectId = KysChess::VFX_QI_PROJECTILE;
     effect.HasLaunchPose = true;
     effect.LaunchMuzzle = {40, 0};
     effect.Pos = {72, 0};
@@ -307,7 +307,7 @@ TEST_CASE("Short ranged flights reveal a solid head and hand off to a single con
 TEST_CASE("Flank qi cannot reveal its tail behind the shared hand plane", "[battle][presentation]")
 {
     BattleAttackEffect effect;
-    effect.VisualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+    effect.VisualEffectId = KysChess::VFX_MERIDIAN_PROJECTILE;
     effect.HasLaunchPose = true;
     effect.LaunchMuzzle = {40, 0};
     effect.RenderDirection = {0, 10};
@@ -339,7 +339,7 @@ TEST_CASE("BattleAreaPresentation_FirePulseFollowsConfiguredDamageInterval", "[b
     area.createdFrame = 10;
     area.expiresFrameExclusive = 130;
     area.pulseIntervalFrames = 20;
-    CHECK(battleAreaEffectId(area.style) == KysChess::EFT_AREA_FIRE);
+    CHECK(battleAreaCommonVfx(area.style) == BattleCommonVfx::AreaFire);
     CHECK(battleAreaVisualAlpha(area, 30) == 180);
     CHECK(battleAreaVisualAlpha(area, 36) == 110);
     area.pulseIntervalFrames = 30;

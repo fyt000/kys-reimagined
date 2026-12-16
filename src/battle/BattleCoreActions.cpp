@@ -1,6 +1,6 @@
 #include "BattleCoreActions.h"
 #include "BattleRuntimeState.h"
-#include "../ChessEftIds.h"
+#include "../ChessVfxIds.h"
 #include "BattleCoreEffects.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleAttackForm.h"
@@ -1538,7 +1538,7 @@ void applySpiralBleedCastEffect(
         request.initial.skillAttackerActProperty = skill.actProperty;
         request.initial.skillMagicPower = skill.magicPower;
         request.initial.operationType = BattleOperationType::RangedProjectile;
-        request.initial.visualEffectId = EFT_BLADE_PROJECTILE;
+        request.initial.visualEffectId = VFX_BLADE_PROJECTILE;
         request.provenance.rootAttack = false;
         request.provenance.mainProjectile = false;
         request.provenance.sharedHitGroupId = sharedHitGroupId;

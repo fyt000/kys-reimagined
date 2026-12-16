@@ -93,7 +93,7 @@ FLIGHT_CELLS = {
     ),
     'b': (
         (354, 'petals'), (358, 'steel'), (441, 'petals'),
-        (445, 'ivory'), (453, 'gold'), (457, 'gold'),
+        (445, 'ivory'), (453, 'gold'), None,  # Retired cell on the painted master.
         (461, 'scarlet'), (465, 'claw'), (469, 'scarlet'),
         (473, 'spray'), (529, 'spirit'), (541, 'jade'),
         (545, 'thorns'), (549, 'feathers'), (553, 'dual'),
@@ -114,7 +114,7 @@ WAVE_CELLS = (
     (505, 'stars'), (533, 'feathers'),
     (537, 'spirit'), (593, 'venom'),
     (613, 'petals'), (617, 'claw'),
-    (657, 'dual'), (342, 'steel'),
+    (657, 'dual'),
 )
 CONTACT_PAGES = {
     'a': ('gold', 'ivory', 'jade', 'ice', 'scarlet', 'fire'),
@@ -125,14 +125,19 @@ CONTACT_ROWS = {motif: (page, i) for page, rows in CONTACT_PAGES.items() for i, 
 PRECISION_ROWS = {293: 0, 317: 1, 461: 2, 597: 3}
 PROJECTILE_SHADOWS = {
     **dict.fromkeys((257, 293, 301, 317, 382, 461, 565, 569, 573, 633), 'shaft'),
-    **dict.fromkeys((253, 358, 386, 445, 457, 469), 'blade'),
+    **dict.fromkeys((253, 358, 386, 445, 469), 'blade'),
 }
 MELEE_ART = {eft: i for i, (eft, _) in enumerate(MELEE_CELLS)}
-FLIGHT_ART = {eft: (page, i) for page, cells in FLIGHT_CELLS.items() for i, (eft, _) in enumerate(cells)}
+FLIGHT_ART = {
+    cell[0]: (page, i)
+    for page, cells in FLIGHT_CELLS.items()
+    for i, cell in enumerate(cells)
+    if cell is not None
+}
 WAVE_ART = {eft: i for i, (eft, _) in enumerate(WAVE_CELLS)}
 CONTACT_ART = dict(MELEE_CELLS + WAVE_CELLS)
 for cells in FLIGHT_CELLS.values():
-    CONTACT_ART.update(cells)
+    CONTACT_ART.update(cell for cell in cells if cell is not None)
 PAINTED_IDS = CHAIN_ROWS.keys() | STRIKE_ROWS.keys() | CONTACT_ART.keys()
 
 # Per-martial-art flight silhouette overrides baked directly into each package's vfx.json.
@@ -147,7 +152,7 @@ SIGNATURE_IDS = {221, 224, 226}
 # These also support fan conversions independently of the default skill form.
 FAN_STRIPS = {241, 277, 281, 289, 334, 346, 354, 358, 382, 386}
 COMMON_CLIPS = (
-    'block', 'evade', 'death_blast', 'rescue_counter', 'five_wheel',
+    'block', 'evade', 'death_blast',
     'poison_spread', 'area_fire', 'area_sand', 'area_ward', 'melee_contact', 'ground_slam',
     'status_applied', 'status_tick', 'status_removed', 'status_break', 'status_mana', 'status_guard',
     'cue_heal', 'cue_positive', 'cue_cleanse', 'cue_sword', 'cue_guardian', 'cue_fire', 'default_wave',

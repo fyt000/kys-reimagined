@@ -734,16 +734,16 @@ TEST_CASE("BattleFrameRunner_SuppressesDebuffCuesAndKeepsPositiveStatusColors", 
     struct Case
     {
         BattleStatusKind status{};
-        int effectId = -1;
+        std::optional<BattleCommonVfx> commonVfx;
         BattlePresentationColor color;
     };
     const std::array cases{
-        Case{ BattleStatusKind::Poison, -1, {} },
-        Case{ BattleStatusKind::Bleed, -1, {} },
-        Case{ BattleStatusKind::Stun, -1, {} },
-        Case{ BattleStatusKind::WitheredBone, -1, {} },
-        Case{ BattleStatusKind::DamageBlockLayer, EFT_CUE_POSITIVE, { 112, 224, 255, 210 } },
-        Case{ BattleStatusKind::BattleSpirit, EFT_CUE_POSITIVE, { 255, 204, 96, 220 } },
+        Case{ BattleStatusKind::Poison, std::nullopt, {} },
+        Case{ BattleStatusKind::Bleed, std::nullopt, {} },
+        Case{ BattleStatusKind::Stun, std::nullopt, {} },
+        Case{ BattleStatusKind::WitheredBone, std::nullopt, {} },
+        Case{ BattleStatusKind::DamageBlockLayer, BattleCommonVfx::CuePositive, { 112, 224, 255, 210 } },
+        Case{ BattleStatusKind::BattleSpirit, BattleCommonVfx::CuePositive, { 255, 204, 96, 220 } },
     };
 
     for (const auto& test : cases)
@@ -796,14 +796,14 @@ TEST_CASE("BattleFrameRunner_SuppressesDebuffCuesAndKeepsPositiveStatusColors", 
         const auto frame = runBattleFrame(state);
         const auto cues = semanticCueEvents(frame);
         CHECK(state.units.require(1).status.effects.has(test.status));
-        if (test.effectId < 0)
+        if (!test.commonVfx)
         {
             CHECK(cues.empty());
             continue;
         }
         REQUIRE(cues.size() == 1);
         CHECK(cues.front()->targetUnitId == 1);
-        CHECK(cues.front()->effectId == test.effectId);
+        CHECK(cues.front()->commonVfx == test.commonVfx);
         CHECK(cues.front()->color.r == test.color.r);
         CHECK(cues.front()->color.g == test.color.g);
         CHECK(cues.front()->color.b == test.color.b);
@@ -843,7 +843,7 @@ TEST_CASE("BattleFrameRunner_CoalescesProtectionCuesAndSuppressesRefreshAndIniti
     const auto applied = runBattleFrame(state);
     const auto appliedCues = semanticCueEvents(applied);
     REQUIRE(appliedCues.size() == 1);
-    CHECK(appliedCues.front()->effectId == EFT_CUE_POSITIVE);
+    CHECK(appliedCues.front()->commonVfx == BattleCommonVfx::CuePositive);
     CHECK(appliedCues.front()->color.r == 112);
     CHECK(appliedCues.front()->color.g == 224);
     CHECK(appliedCues.front()->color.b == 255);
@@ -921,7 +921,7 @@ TEST_CASE("BattleFrameRunner_GuaranteedHitCuesEachRecipientWithoutRefreshFlash",
         for (const auto* cue : cues)
         {
             CHECK(cue->durationFrames == 12);
-            CHECK(cue->effectId == EFT_CUE_SWORD);
+            CHECK(cue->commonVfx == BattleCommonVfx::CueSword);
             CHECK(cue->color.r == 160);
             CHECK(cue->color.g == 225);
             CHECK(cue->color.b == 255);
@@ -973,7 +973,7 @@ TEST_CASE("BattleFrameRunner_OnlyCuesFirstStackAndSuccessfulCleanse", "[battle][
         const auto removedFrame = runBattleFrame(state);
         const auto removed = semanticCueEvents(removedFrame);
         REQUIRE(removed.size() == 1);
-        CHECK(removed.front()->effectId == EFT_CUE_CLEANSE);
+        CHECK(removed.front()->commonVfx == BattleCommonVfx::CueCleanse);
         CHECK(removed.front()->color.r == 184);
         CHECK(removed.front()->color.g == 255);
         CHECK(removed.front()->color.b == 246);

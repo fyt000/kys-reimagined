@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_WUGONG_VFX_H
 
 #include "Point.h"
+#include "battle/BattleCommonVfx.h"
 #include "battle/BattlePresentation.h"
 
 #include <array>
@@ -15,35 +16,6 @@ namespace KysChess { class ChessGameContent; }
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Dissipate, Strike };
 enum class BattleVfxShadow { None, Shaft, Blade };
-
-enum class BattleCommonVfx
-{
-    Block,
-    Evade,
-    DeathBlast,
-    RescueCounter,
-    FiveWheel,
-    PoisonSpread,
-    AreaFire,
-    AreaSand,
-    AreaWard,
-    MeleeContact,
-    GroundSlam,
-    StatusApplied,
-    StatusTick,
-    StatusRemoved,
-    StatusBreak,
-    StatusMana,
-    StatusGuard,
-    CueHeal,
-    CuePositive,
-    CueCleanse,
-    CueSword,
-    CueGuardian,
-    CueFire,
-    DefaultWave,
-    Count
-};
 
 inline const std::string BattleCommonVfxGroup = "battle_vfx/common";
 
@@ -96,8 +68,6 @@ struct BattleCommonVfxPackage
 };
 
 std::string battleVfxGroupPath(int packageId);
-int battleVfxPackageId(int effectId);
-std::optional<BattleCommonVfx> battleCommonVfxForEft(int effectId);
 BattleCommonVfx battleAreaCommonVfx(KysChess::Battle::BattleAreaVisualStyle style);
 void collectBattleVfxGroups(std::set<std::string>& groups, int effectId);
 

@@ -7,7 +7,7 @@
 #include "battle/BattleRuntimeSession.h"
 #include "battle/BattleRuntimeRules.h"
 #include "battle/BattleRuntimeUnitSpawn.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "ChessCombo.h"
 #include "Find.h"
 #include "BattleLogTestHelpers.h"
@@ -517,7 +517,7 @@ TEST_CASE("BattleFrameRunner_AcceptedHitResourcePresentationRequiresAppliedTrans
 
     CHECK(state.units.requireCore(0).vitals.hp == 90);
     CHECK(hasLogText(result, "命中回血"));
-    CHECK(hasHealVisualEvent(result, 0));
+    CHECK(hasHealLogEvent(result, 0));
 }
 
 TEST_CASE("BattleFrameRunner_BlockedAcceptedHitSuppressesResourcePresentation", "[battle][core][runtime]")
@@ -554,7 +554,7 @@ TEST_CASE("BattleFrameRunner_BlockedAcceptedHitSuppressesResourcePresentation", 
     CHECK(state.units.requireCore(0).vitals.hp == 60);
     CHECK(state.units.requireCore(1).animation.cooldown == 19);
     CHECK_FALSE(hasLogText(result, "命中回血"));
-    CHECK_FALSE(hasHealVisualEvent(result, 0));
+    CHECK_FALSE(hasHealLogEvent(result, 0));
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathClearsFrozenStatusAuthority", "[battle][core][ownership]")

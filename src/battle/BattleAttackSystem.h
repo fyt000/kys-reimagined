@@ -4,6 +4,7 @@
 #include "../Point.h"
 #include "BattleAttackDelivery.h"
 #include "BattleCastLifecycle.h"
+#include "BattleCommonVfx.h"
 #include "BattleDamageSystem.h"
 #include "BattleOperation.h"
 
@@ -59,6 +60,7 @@ struct BattleAttackPayload
     int bounceDamageReductionPerBouncePct = 25;
     int bounceDamageReductionPct{};
     int visualEffectId = -1;
+    std::optional<BattleCommonVfx> commonVfx;
     BattleOperationType operationType = BattleOperationType::None;
     int scriptedDamage = 0;
     std::optional<EffectSourceBinding> scriptedDamageSource;

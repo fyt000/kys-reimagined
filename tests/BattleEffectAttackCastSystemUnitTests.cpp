@@ -2,7 +2,7 @@
 #include "battle/BattleMath.h"
 
 #include "ChessBattleEffectParser.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "ChessGameplayEffect.h"
 
 #include <yaml-cpp/yaml.h>
@@ -704,7 +704,7 @@ TEST_CASE("Five wheel projectiles stay independent and do not concentrate on few
     {
         const auto& shot = requests[i];
         CHECK(shot.initial.strengthPct == 40);
-        CHECK(shot.initial.visualEffectId == KysChess::EFT_FIVE_WHEEL);
+        CHECK(shot.initial.visualEffectId == KysChess::VFX_FIVE_WHEEL);
         CHECK(shot.initial.bounces == BattleAttackBounceCounts{});
         CHECK(shot.initial.scriptedBleedStacks == 0);
         REQUIRE(shot.initial.potencySnapshot);

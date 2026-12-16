@@ -2,7 +2,6 @@
 #include "BattleMovement.h"
 #include "BattleRuntimeState.h"
 #include "BattlePresentation.h"
-#include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectEventBridge.h"
 #include "BattleFrameContext.h"
@@ -448,7 +447,6 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
         frame.gameplayEvents.push_back({.type = BattleGameplayEventType::StatusApplied,
             .frame = frameNumber, .sourceUnitId = unit.id, .targetUnitId = unit.id,
             .amount = unit.vitals.hp, .statusId = BattleStatusSemanticId::Revived});
-        frame.visualEvents.push_back(CoreDetail::roleEffectEvent(unit.id, KysChess::EFT_HEAL, 30));
     }
     for (int unitId : revivedUnitIds)
     {

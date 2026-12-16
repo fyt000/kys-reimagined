@@ -2809,7 +2809,7 @@ TEST_CASE("Chilian spreads to the nearest three enemies with canonical poison me
     seedPoison(state, 5, 20, 60, 20);
     seedPoison(state, 6, 7, 90, 30);
     const auto rules = poisonUltimateRules(
-        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑格數: 3, 敵人數: 3, 特效編號: 53}]");
+        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑格數: 3, 敵人數: 3}]");
     state.effectRules.append(metadata(137, 3).binding, rules);
     const auto hit = [&](int target, int castId)
     {
@@ -2847,7 +2847,7 @@ TEST_CASE("Chilian seeds clean enemies and respects status protection", "[battle
     auto state = makeState();
     appendRuntimeUnit(state, makeRuntimeUnitSpawn(makeUnit(4, 1, 1000, 1000), {}));
     const auto rules = poisonUltimateRules(
-        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑格數: 3, 敵人數: 3, 特效編號: 53}]");
+        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑格數: 3, 敵人數: 3}]");
     state.effectRules.append(metadata(137, 3).binding, rules);
     bool primaryBlocked{};
     bool secondaryBlocked{};

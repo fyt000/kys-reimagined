@@ -27,6 +27,7 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.targetUnitId = attack->state.preferredTargetUnitId;
         presentation.durationFrames = attack->state.totalFrame;
         presentation.visualEffectId = attack->state.visualEffectId;
+        presentation.commonVfx = attack->state.commonVfx;
         presentation.skillId = attack->state.skillId;
         presentation.skillMagicType = attack->state.skillMagicType;
         if (attack->provenance.cast.origin == CastOriginKind::AssistedAttack
@@ -76,6 +77,7 @@ void appendVisualEvents(
     };
     BattleVisualEvent presentation;
     applyAttackContext(presentation, world, event.attackId);
+    presentation.commonVfx = event.payload.commonVfx;
     presentation.skillId = event.payload.skillId;
     presentation.skillMagicType = event.payload.skillMagicType;
     presentation.ultimateCast = event.provenance.cast.ultimate;

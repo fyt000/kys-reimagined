@@ -2,7 +2,7 @@
 #include "BattleAtmosphere.h"
 #include "Engine.h"
 #include "TextureManager.h"
-#include "ChessEftIds.h"
+#include "ChessVfxIds.h"
 #include "BattleGroundSlam.h"
 #include "BattlePresentationEffects.h"
 #include "Camera.h"
@@ -69,8 +69,8 @@ struct Flecks
 void drawChainFlecks(const BattleAttackEffect& effect, const BattleSceneRenderMath::ConductionMesh& mesh,
     float width, float alpha)
 {
-    const bool jade = effect.VisualEffectId == KysChess::EFT_JADE_FLUTE;
-    if (!jade && effect.VisualEffectId != KysChess::EFT_DARK_ICE_PALM) return;
+    const bool jade = effect.VisualEffectId == KysChess::VFX_JADE_FLUTE;
+    if (!jade && effect.VisualEffectId != KysChess::VFX_DARK_ICE_PALM) return;
     const auto a = mesh.destination[0], b = mesh.destination[1];
     const Pointf start{(a.x + b.x) / 2, (a.y + b.y) / 2};
     const auto span = mesh.tip.anchor - start;
@@ -172,8 +172,8 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
     if (!center || !up) return;
     const float scale = (*up - *center).norm() / 32;
     const int id = effect.VisualEffectId;
-    const bool ink = id == EFT_TAI_CHI, sun = id == EFT_NINE_SUNS, dust = id == EFT_LION_ROAR;
-    const bool petals = id == EFT_DIVINE_LIGHT || id == EFT_WANDERING;
+    const bool ink = id == VFX_TAI_CHI, sun = id == VFX_NINE_SUNS, dust = id == VFX_LION_ROAR;
+    const bool petals = id == VFX_DIVINE_LIGHT || id == VFX_WANDERING;
     constexpr int maxFlecks = 190;
     // Distribute seeds around the ring once, independently of the simulation RNG.
     static const auto seeds = [] {
@@ -187,7 +187,7 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
         }
         return result;
     }();
-    const int count = ink ? maxFlecks : sun ? 46 : dust ? 28 : id == EFT_DIVINE_LIGHT ? 25 : 18;
+    const int count = ink ? maxFlecks : sun ? 46 : dust ? 28 : id == VFX_DIVINE_LIGHT ? 25 : 18;
     const float length = petals ? 3.6f : (ink || sun || dust) ? 2.f : 1.f;
     const float width = petals ? 1.7f : dust ? .74f : 1.f;
     const auto baseColor = battleAttackLightColor(effect);
@@ -211,7 +211,7 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
         if (ink && i % 2) color = {14, 28, 52};
         else if ((ink || sun) && i % 3 == 0) color = {255, 246, 200};
         else if (dust) color = {234, 210, 164};
-        else if (petals) color = id == EFT_DIVINE_LIGHT ? Color{255, 180, 196} : Color{161, 255, 227};
+        else if (petals) color = id == VFX_DIVINE_LIGHT ? Color{255, 180, 196} : Color{161, 255, 227};
         const float roll = sun ? 1.32f + .55f * std::sin(i + age) : seed.angle + 1.57f + (dust ? 0 : age * 4);
         flecks.add(*p, roll, size * length, size * width, color, alpha * (dust ? .63f : 1.f));
     }

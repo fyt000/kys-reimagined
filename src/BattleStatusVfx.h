@@ -37,10 +37,8 @@ public:
     static bool handlesRoleEffect(const KysChess::Battle::BattleVisualEvent& event);
 
 private:
-    enum class Cue { Applied, Tick, Removed, Guard, Break, Heal, Cleanse, Mana, Positive, Sword, Guardian, Fire };
     struct Appearance
     {
-        BattleCommonVfx clip{};
         Pointf offset;
         float scale{};
         size_t channel{};
@@ -50,7 +48,7 @@ private:
     };
     struct Pulse
     {
-        Cue cue{};
+        BattleCommonVfx clip{};
         int start{};
     };
     struct Unit
@@ -58,11 +56,10 @@ private:
         BattleStatusVfxUnit current;
         // Retain all event categories, but render at most one primary cue plus an independent heal so four layers never stack over a unit.
         std::array<std::optional<Pulse>, 4> pulses;
-        std::array<int, 12> nextAllowedFrames{};
+        std::array<int, static_cast<size_t>(BattleCommonVfx::Count)> nextAllowedFrames{};
     };
-    static Appearance appearance(Cue cue);
-    static std::optional<Cue> roleEffectCue(const KysChess::Battle::BattleVisualEvent& event);
-    void pulse(Unit& unit, Cue cue);
+    static Appearance appearance(BattleCommonVfx clip);
+    void pulse(Unit& unit, BattleCommonVfx clip);
     int frame_ = -1;
     std::map<int, Unit> units_;
 };

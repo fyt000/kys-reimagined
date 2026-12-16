@@ -763,8 +763,8 @@ TEST_CASE("BattleFrameRunner_UltimateCommitDispatchesTypedTeamHealAtCooldownFini
     CHECK(state.units.requireCore(0).vitals.hp == 62);
     CHECK(state.units.requireCore(2).vitals.hp == 82);
     CHECK(state.effectRules.activationCount(binding, { 1 }) == 1);
-    CHECK(hasHealVisualEvent(finish, 0));
-    CHECK(hasHealVisualEvent(finish, 2));
+    CHECK(hasHealLogEvent(finish, 0));
+    CHECK(hasHealLogEvent(finish, 2));
 }
 
 

@@ -91,6 +91,7 @@ BattleAttackSpawnRequest makeNearbyFollowUpSpawn(
     request.initial.track = true;
     request.initial.operationType = BattleOperationType::RangedProjectile;
     request.initial.visualEffectId = command.prototype.payload.visualEffectId;
+    request.initial.commonVfx = command.prototype.payload.commonVfx;
     request.initial.scriptedDamage = command.prototype.payload.scriptedDamage;
     request.initial.scriptedDamageSource = command.prototype.payload.scriptedDamageSource;
     request.initial.scriptedStunFrames = command.prototype.payload.scriptedStunFrames;
@@ -156,7 +157,8 @@ BattleAttackSpawnRequest makeAreaFollowUpSpawn(
     request.initial.scriptedStunFrames = followUp.stunFrames;
     request.initial.track = true;
     request.initial.operationType = BattleOperationType::RangedProjectile;
-    request.initial.visualEffectId = followUp.effectId;
+    request.initial.visualEffectId = followUp.visualEffectId;
+    request.initial.commonVfx = followUp.commonVfx;
     request.initial.position = sourcePosition + spawnOffset;
     request.initial.velocity = normalizedFollowUpVelocity(
         request.initial.position,

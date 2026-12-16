@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 from .sprite_archive import ArchiveAccessor, load_image_variants, load_offsets
 
 APP_TITLE = "KYS Battle VFX Viewer"
-STATE_PATH = Path(__file__).resolve().parents[2] / "build/eft-viewer.json"
+STATE_PATH = Path(__file__).resolve().parents[2] / "build/vfx-viewer.json"
 PREVIEW_WIDTH = 220
 PREVIEW_HEIGHT = 180
 TILE_WIDTH = 248
@@ -33,8 +33,8 @@ class RenderFrame:
 
 
 @dataclass
-class EftAnimation:
-    eft_id: int
+class VfxAnimation:
+    package_id: int
     source_path: Path
     slot_count: int
     preview_frames: list[Image.Image]
@@ -76,7 +76,7 @@ def save_state(directory: Path) -> None:
         pass
 
 
-def resolve_eft_root(selected: Path) -> Path:
+def resolve_vfx_root(selected: Path) -> Path:
     selected = selected.expanduser().resolve()
     direct_candidates = [
         selected,
@@ -85,12 +85,12 @@ def resolve_eft_root(selected: Path) -> Path:
         selected / "game" / "resource" / "battle_vfx",
     ]
     for candidate in direct_candidates:
-        if candidate.is_dir() and contains_eft_groups(candidate):
+        if candidate.is_dir() and contains_vfx_groups(candidate):
             return candidate
 
     for child in selected.iterdir() if selected.is_dir() else []:
         nested = child / "resource" / "battle_vfx"
-        if nested.is_dir() and contains_eft_groups(nested):
+        if nested.is_dir() and contains_vfx_groups(nested):
             return nested
 
     raise FileNotFoundError(f"No battle_vfx directory found under {selected}")
@@ -103,7 +103,7 @@ def _match_group_id(name: str) -> int | None:
     return int(match.group(1)) if match is not None else None
 
 
-def contains_eft_groups(directory: Path) -> bool:
+def contains_vfx_groups(directory: Path) -> bool:
     for child in directory.iterdir():
         if child.is_dir() and _match_group_id(child.name) is not None:
             return True
@@ -112,9 +112,9 @@ def contains_eft_groups(directory: Path) -> bool:
     return False
 
 
-def discover_groups(eft_root: Path) -> list[tuple[int, Path]]:
+def discover_groups(vfx_root: Path) -> list[tuple[int, Path]]:
     groups: list[tuple[int, Path]] = []
-    for child in eft_root.iterdir():
+    for child in vfx_root.iterdir():
         group_id = None
         if child.is_dir():
             group_id = _match_group_id(child.name)
@@ -171,12 +171,12 @@ def make_placeholder_image(text: str) -> Image.Image:
 def _load_slice_animation(
     accessor: ArchiveAccessor,
     offsets: list[tuple[int, int]],
-    eft_id: int,
+    package_id: int,
     source_path: Path,
     start: int,
     count: int,
     clip_name: str | None = None,
-) -> EftAnimation:
+) -> VfxAnimation:
     render_frames: list[RenderFrame] = []
     populated_slots = 0
     end = min(len(offsets), start + count)
@@ -188,8 +188,8 @@ def _load_slice_animation(
         populated_slots += 1
         for image in variants:
             render_frames.append(RenderFrame(index=index, dx=dx, dy=dy, image=image))
-    return EftAnimation(
-        eft_id=eft_id,
+    return VfxAnimation(
+        package_id=package_id,
         source_path=source_path,
         slot_count=max(0, end - max(0, start)),
         preview_frames=build_preview_frames(render_frames),
@@ -198,7 +198,7 @@ def _load_slice_animation(
     )
 
 
-def load_animations(eft_id: int, source_path: Path) -> list[EftAnimation]:
+def load_animations(package_id: int, source_path: Path) -> list[VfxAnimation]:
     accessor = ArchiveAccessor(source_path)
     try:
         offsets = load_offsets(accessor)
@@ -210,7 +210,7 @@ def load_animations(eft_id: int, source_path: Path) -> list[EftAnimation]:
             meta = json.loads(vfx_meta_bytes.decode("utf-8"))
             section = meta.get("clips") or meta.get("phases")
             if isinstance(section, dict) and section:
-                animations: list[EftAnimation] = []
+                animations: list[VfxAnimation] = []
                 for clip_name, info in section.items():
                     if not isinstance(info, dict):
                         continue
@@ -219,21 +219,21 @@ def load_animations(eft_id: int, source_path: Path) -> list[EftAnimation]:
                     if count <= 0:
                         continue
                     animations.append(
-                        _load_slice_animation(accessor, offsets, eft_id, source_path, start, count, clip_name)
+                        _load_slice_animation(accessor, offsets, package_id, source_path, start, count, clip_name)
                     )
                 if animations:
                     return animations
-        return [_load_slice_animation(accessor, offsets, eft_id, source_path, 0, len(offsets))]
+        return [_load_slice_animation(accessor, offsets, package_id, source_path, 0, len(offsets))]
     finally:
         accessor.close()
 
 
-def load_animation(eft_id: int, source_path: Path) -> EftAnimation:
-    return load_animations(eft_id, source_path)[0]
+def load_animation(package_id: int, source_path: Path) -> VfxAnimation:
+    return load_animations(package_id, source_path)[0]
 
 
-class EftTile:
-    def __init__(self, parent: ttk.Frame, animation: EftAnimation) -> None:
+class VfxTile:
+    def __init__(self, parent: ttk.Frame, animation: VfxAnimation) -> None:
         self.animation = animation
         self.frame = ttk.Frame(parent, padding=10, style="Tile.TFrame")
         self.preview = tk.Canvas(
@@ -274,7 +274,7 @@ class EftTile:
         self.frame.destroy()
 
 
-class EftViewerApp:
+class VfxViewerApp:
     def __init__(self, root: tk.Tk, initial_directory: Path | None) -> None:
         self.root = root
         self.root.title(APP_TITLE)
@@ -282,8 +282,8 @@ class EftViewerApp:
         self.root.minsize(900, 640)
 
         self.selected_directory: Path | None = None
-        self.eft_root: Path | None = None
-        self.tiles: list[EftTile] = []
+        self.vfx_root: Path | None = None
+        self.tiles: list[VfxTile] = []
         self.column_count = 1
 
         self.path_var = tk.StringVar(value="No directory selected")
@@ -391,10 +391,10 @@ class EftViewerApp:
 
     def load_directory(self, selected_directory: Path, show_errors: bool) -> None:
         try:
-            eft_root = resolve_eft_root(selected_directory)
-            groups = discover_groups(eft_root)
+            vfx_root = resolve_vfx_root(selected_directory)
+            groups = discover_groups(vfx_root)
             if not groups:
-                raise FileNotFoundError(f"No battle VFX found in {eft_root}")
+                raise FileNotFoundError(f"No battle VFX found in {vfx_root}")
         except Exception as exc:
             self.status_var.set(f"Load failed: {exc}")
             if show_errors:
@@ -402,23 +402,23 @@ class EftViewerApp:
             return
 
         self.selected_directory = selected_directory.expanduser().resolve()
-        self.eft_root = eft_root
+        self.vfx_root = vfx_root
         save_state(self.selected_directory)
         self.path_var.set(str(self.selected_directory))
-        self.status_var.set(f"Loading {len(groups)} battle VFX packages from {eft_root}...")
+        self.status_var.set(f"Loading {len(groups)} battle VFX packages from {vfx_root}...")
         self.root.update_idletasks()
 
         self._clear_tiles()
         failed = 0
         loaded_tiles = 0
-        for eft_id, group_path in groups:
+        for package_id, group_path in groups:
             try:
-                animations = load_animations(eft_id, group_path)
+                animations = load_animations(package_id, group_path)
             except Exception as exc:
                 failed += 1
                 animations = [
-                    EftAnimation(
-                        eft_id=eft_id,
+                    VfxAnimation(
+                        package_id=package_id,
                         source_path=group_path,
                         slot_count=0,
                         populated_slots=0,
@@ -427,16 +427,16 @@ class EftViewerApp:
                     )
                 ]
             for animation in animations:
-                self.tiles.append(EftTile(self.content, animation))
+                self.tiles.append(VfxTile(self.content, animation))
                 loaded_tiles += 1
 
         self._layout_tiles()
         self.canvas.yview_moveto(0.0)
         success_count = len(groups) - failed
         if failed:
-            self.status_var.set(f"Loaded {success_count} groups ({loaded_tiles} clips) from {eft_root}. {failed} failed to decode.")
+            self.status_var.set(f"Loaded {success_count} groups ({loaded_tiles} clips) from {vfx_root}. {failed} failed to decode.")
         else:
-            self.status_var.set(f"Loaded {success_count} groups ({loaded_tiles} clips) from {eft_root}.")
+            self.status_var.set(f"Loaded {success_count} groups ({loaded_tiles} clips) from {vfx_root}.")
 
     def _tick_animation(self) -> None:
         for tile in self.tiles:
@@ -461,7 +461,7 @@ def determine_initial_directory(argument: str | None) -> Path | None:
 def main(argv=None) -> int:
     args = parse_args(argv)
     root = tk.Tk()
-    app = EftViewerApp(root, determine_initial_directory(args.directory))
+    app = VfxViewerApp(root, determine_initial_directory(args.directory))
     if app.selected_directory is None:
         app.choose_directory()
     root.mainloop()
