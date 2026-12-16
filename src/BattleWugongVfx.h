@@ -55,6 +55,13 @@ struct BattleVfxClip
     float alpha = 1.0f;
 };
 
+struct BattleRingVfx
+{
+    float width{};
+    float turns{};
+    int cycles = 1;
+};
+
 struct BattleVfxProfile
 {
     int id{};
@@ -71,8 +78,13 @@ struct BattleVfxProfile
     std::optional<BattleVfxClip> strikeSubject;
     bool animatedEmblem{};
     std::optional<BattleVfxClip> wave;
+    std::optional<BattleRingVfx> ring;
     std::optional<BattleVfxClip> link;
     std::optional<BattleVfxClip> spark;
+    // Shared packages keep their ordinary melee, projectile or pull contact.
+    std::optional<BattleVfxClip> chainImpact;
+    // A separate material burst takes over from the moving tip at contact.
+    int chainImpactFrames{};
     // Omit to point along the bolt. Zero holds a symbol upright in both cameras.
     std::optional<float> sparkTurns;
     BattleVfxShadow shadow{};

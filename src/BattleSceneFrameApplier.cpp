@@ -270,6 +270,11 @@ void BattleSceneFrameApplier::spawnRoleEffect(
         effect.Pos = event.velocity * BattleQiHandReach;
         effect.TotalEffectFrame = effect.WugongVfx->cast.count;
         effect.TotalFrame = effect.WugongVfx->signature ? effect.WugongVfx->cast.count : 10;
+        if (isBattleLionCast(effect))
+        {
+            effect.Pos = {};
+            effect.TotalFrame = BattleLionRoarFrames;
+        }
         effect.VisualTeam = unit->team;
         bindings_.attackEffects.push_back(std::move(effect));
         return;
@@ -356,7 +361,7 @@ void BattleSceneFrameApplier::spawnProjectile(
     {
         const bool hasRelease = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
             { return active.FollowUnitId == event.sourceUnitId
-                && active.Frame <= 1 && (effect.WugongVfx
+                && (active.Frame <= 1 || isBattleLionCast(active)) && (effect.WugongVfx
                     ? active.WugongVfx && active.WugongPhase == BattleVfxPhase::Cast
                         && active.WugongVfx->id == effect.WugongVfx->id
                     : active.VisualEffectId == event.visualEffectId); });
@@ -388,7 +393,11 @@ void BattleSceneFrameApplier::impactProjectile(
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event);
     effect.ImpactPosition = BattleSceneFrameApplierDetail::impactPosition(event, bindings_.units);
-    if (!isBattleConductionLink(effect) || !effect.Through)
+    if (isBattleConductionLink(effect))
+    {
+        if (!effect.Through) effect.ImpactFrames = battleLinkContactFrames(effect);
+    }
+    else
         effect.ImpactFrames = effect.WugongPhase == BattleVfxPhase::Strike ? BattleMeleeStrikeFrames : BattleImpactLightFrames;
     if (event.jointCasterId >= 0)
         effect.CrossCutDirection = effect.ImpactPosition - bindings_.units.requireRuntimeUnit(event.jointCasterId).motion.position;
@@ -396,8 +405,9 @@ void BattleSceneFrameApplier::impactProjectile(
     {
         BattleSceneFrameApplierDetail::finishProjectile(effect, 3);
     }
-    // The moving head already flares on arrival. Piercing shots still need independent contacts.
-    if (isBattleConductionLink(effect) && !effect.Through && effect.WugongVfx && effect.WugongVfx->spark)
+    // Ordinary links flare at the tip. Painted material bursts take over at the same anchor.
+    if (isBattleConductionLink(effect) && !effect.Through && !hasBattleChainBurst(effect)
+        && effect.WugongVfx && effect.WugongVfx->spark)
         return;
     spawnContact(effect, event.targetUnitId, event.ultimateCast || event.impactSceneShake > 0);
 }
@@ -423,9 +433,13 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     impact.WugongPhase = BattleVfxPhase::Impact;
     impact.VisualEffectId = profile.id;
     impact.WugongVfx = profile;
-    impact.TotalEffectFrame = profile.impact.count;
+    if (hasBattleChainBurst(effect) && profile.chainImpact)
+        impact.WugongVfx->impact = *profile.chainImpact;
+    impact.TotalEffectFrame = impact.WugongVfx->impact.count;
     impact.TotalFrame = strong ? 14 : 8;
-    if (effect.VisualAttackId >= 0 && effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
+    if (hasBattleChainBurst(effect))
+        impact.TotalFrame = profile.chainImpactFrames;
+    else if (effect.VisualAttackId >= 0 && effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
         && !profile.signature)
         impact.TotalFrame = std::max(impact.TotalFrame, impact.TotalEffectFrame);
     else if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Melee && profile.id == KysChess::EFT_PALM_PROJECTILE)
@@ -528,17 +542,17 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     else if (event.skillId >= 0 && effect.RenderDirection.norm() == 0.0f)
         effect.RenderDirection = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
     effect.TotalFrame = std::max(1, event.durationFrames);
-    if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain)
-    {
-        effect.TotalFrame += BattleConductionFadeFrames;
-        effect.Trail.clear();
-    }
     effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
     // A bonus bounce can come from a skill without a chain of its own.
     if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain && (!effect.WugongVfx || !effect.WugongVfx->link))
     {
         const auto fallback = battleWugongVfxProfile(KysChess::EFT_DEFAULT_WUGONG);
         if (fallback && fallback->link) effect.WugongVfx = fallback;
+    }
+    if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain)
+    {
+        effect.TotalFrame += battleLinkFadeFrames(effect);
+        effect.Trail.clear();
     }
     if (effect.WugongVfx)
     {

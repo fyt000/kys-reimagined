@@ -38,6 +38,7 @@ DEFAULT_PHASE_STYLE = {
     'wave':      ((1.00, 1.00), 1.00),
     'link':      ((1.00, 1.00), 1.00),
     'spark':     ((1.00, 1.00), 1.00),
+    'chainImpact': ((1.15, 1.15), 1.00),
 }
 
 # Each pair is registered in pixels on its 1254px master. The last value is
@@ -55,7 +56,7 @@ CHAIN_ROWS = {
     374: ('b', (9, 200, 933, 361), (939, 195, 1242, 356), None),
     285: ('b', (9, 366, 937, 553), (969, 358, 1190, 546), -1),
     493: ('b', (24, 557, 918, 730), (939, 546, 1219, 718), -.5),
-    370: ('b', (14, 733, 937, 870), (950, 721, 1214, 890), .5),
+    370: ('b', (14, 733, 937, 870), (950, 721, 1214, 890), None),
     245: ('b', (12, 877, 930, 1048), (932, 892, 1230, 1047), None),
     241: ('b', (16, 1055, 936, 1247), (956, 1047, 1214, 1248), -.5),
 }
@@ -268,8 +269,17 @@ def write_vfx_zip(target, clip_data, metadata):
     return dict(path=str(target.name), frames=len(frame_blobs), bytes=target.stat().st_size)
 
 
+def set_spark_orientation(metadata, flight_id):
+    if 'spark' in metadata['phases'] and flight_id in CHAIN_ROWS:
+        turns = CHAIN_ROWS[flight_id][-1]
+        if turns is None:
+            metadata.pop('sparkTurns', None)
+        else:
+            metadata['sparkTurns'] = turns
+
+
 def build_wugong_package(target, flight_id, phase_clips, *, signature=False, body_length=None, styles=None, light=None,
-                         shadow=None):
+                         shadow=None, ring=None, chain_impact_frames=None):
     """Assemble and write one self-contained martial-art package `{flight_id}.zip`."""
     ordered = []
     phases_meta = {}
@@ -310,10 +320,11 @@ def build_wugong_package(target, flight_id, phase_clips, *, signature=False, bod
     }
     if shadow:
         metadata['shadow'] = shadow
-    if 'spark' in phase_clips and flight_id in CHAIN_ROWS:
-        turns = CHAIN_ROWS[flight_id][-1]
-        if turns is not None:
-            metadata['sparkTurns'] = turns
+    if ring:
+        metadata['ring'] = ring
+    if chain_impact_frames:
+        metadata['chainImpactFrames'] = chain_impact_frames
+    set_spark_orientation(metadata, flight_id)
     return write_vfx_zip(target, ordered, metadata)
 
 
@@ -775,6 +786,17 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
     # contain the entire subject and would draw a second hand underneath it.
     painted = painted_clips(source, flight, impact_only=impact_only, required=brushes_only,
                             include_strike=STRIKE_SUBJECTS.isdisjoint(phase_clips))
+    # Keep procedural layers and their playback settings together when refreshing base sheets.
+    ring = existing_meta.get('ring') if existing_meta else None
+    chain_impact_frames = existing_meta.get('chainImpactFrames') if existing_meta else None
+    if ring:
+        painted['wave'] = existing_clips['wave']
+        if flight == 269:
+            painted['cast'] = existing_clips['cast']
+    if chain_impact_frames:
+        burst = 'chainImpact' if 'chainImpact' in existing_clips else 'impact'
+        for phase in ('link', 'spark', burst):
+            painted[phase] = existing_clips[phase]
     for phase_idx, phase in enumerate(PHASES):
         # Fan conversions may still need a strip from the old base sheet.
         build_strip = phase == 'flight' and wave and 'wave' not in painted
@@ -852,12 +874,14 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
                 flight, DEFAULT_PHASE_STYLE['flight'])
         body_length = None  # Infer the new hand plane from the packed anchor.
         light = None
-    elif 'wave' in painted:
+    elif 'wave' in painted and not ring:
         light = sample_light_from_webp_bytes(painted['wave'][0])
     elif 'strike' in painted:
         light = sample_light_from_webp_bytes(painted['strike'][0])
-    elif 'link' in painted and forms == {CHAIN}:
+    elif 'link' in painted and forms == {CHAIN} and not chain_impact_frames:
         light = sample_light_from_webp_bytes(painted['link'][0])
+    if ring or (chain_impact_frames and 'chainImpact' not in existing_clips):
+        light = existing_meta['light']
 
     return build_wugong_package(
         target,
@@ -868,6 +892,8 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
         styles=preserved_styles,
         light=light,
         shadow=shadow,
+        ring=ring,
+        chain_impact_frames=chain_impact_frames,
     )
 
 

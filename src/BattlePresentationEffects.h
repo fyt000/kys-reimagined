@@ -15,6 +15,7 @@
 #include <cassert>
 #include <deque>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -46,6 +47,8 @@ inline constexpr int BattleMeleeStrikeFrames = 14;
 inline constexpr int BattleMeleeFadeFrames = 6;
 inline constexpr int BattleMaxTrailSamples = 2;
 inline constexpr int BattleConductionFadeFrames = 6;
+inline constexpr int BattleLionRoarFrames = 50;
+inline constexpr float BattleChainHeight = BattleQiHeight - 18;
 inline constexpr float BattleQiBodyLength = 150.0f;
 
 struct BattleAttackEffect
@@ -112,9 +115,48 @@ inline bool isBattleConductionLink(const BattleAttackEffect& effect)
     return effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight;
 }
 
+inline bool hasBattleChainBurst(const BattleAttackEffect& effect)
+{
+    return effect.AttackForm == KysChess::Battle::BattleAttackForm::Chain
+        && effect.WugongVfx && effect.WugongVfx->chainImpactFrames > 0;
+}
+
+inline int battleLinkFadeFrames(const BattleAttackEffect& effect)
+{
+    // Keep the previous two hops visible while their material bursts disperse.
+    return hasBattleChainBurst(effect) ? 14 : BattleConductionFadeFrames;
+}
+
+inline int battleLinkContactFrames(const BattleAttackEffect& effect)
+{
+    return std::max(BattleImpactLightFrames, battleLinkFadeFrames(effect));
+}
+
 inline int battleConductionAfterglow(const BattleAttackEffect& effect)
 {
-    return effect.ImpactFrames ? BattleImpactLightFrames - effect.ImpactFrames : 0;
+    return effect.ImpactFrames ? battleLinkContactFrames(effect) - effect.ImpactFrames : 0;
+}
+
+inline float battleLinkFade(const BattleAttackEffect& effect)
+{
+    return float(battleConductionAfterglow(effect)) / battleLinkFadeFrames(effect);
+}
+
+inline bool isBattleLionCast(const BattleAttackEffect& effect)
+{
+    return effect.AttackForm == KysChess::Battle::BattleAttackForm::Ring
+        && effect.WugongPhase == BattleVfxPhase::Cast && effect.VisualEffectId == KysChess::EFT_LION_ROAR;
+}
+
+inline float battleAttackHeight(const BattleAttackEffect& effect)
+{
+    if (isBattleLionCast(effect))
+    {
+        const float reach = std::clamp((effect.Frame - 4) / 22.f, 0.f, 1.f);
+        return 33 + 24 * (1 - reach) * (1 - reach);
+    }
+    if (effect.WugongPhase == BattleVfxPhase::Impact && hasBattleChainBurst(effect)) return BattleChainHeight;
+    return BattleQiHeight;
 }
 
 inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
@@ -131,7 +173,7 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
     int fadeFrames = rangedContact ? 3 : 8;
     if (isBattleConductionLink(effect))
     {
-        const float remaining = 1.f - float(battleConductionAfterglow(effect)) / BattleConductionFadeFrames;
+        const float remaining = 1.f - battleLinkFade(effect);
         return static_cast<std::uint8_t>(effect.Tint.a * std::max(0.f, remaining));
     }
     if (usesOrdinaryRangedArt(effect))
@@ -260,15 +302,37 @@ inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf posi
 // The bolt art supplies the kinks. Its endpoints and head light share a single world-space segment.
 inline BattleConductionPath battleConductionPath(const BattleAttackEffect& effect)
 {
-    const Pointf height{0, 0, BattleQiHeight - 18};
+    const Pointf height{0, 0, BattleChainHeight};
     const auto from = effect.HasLaunchPose ? effect.LaunchMuzzle + Pointf{0, 0, BattleQiHeight}
                                            : effect.TravelOrigin + height;
     const auto to = (effect.ImpactFrames ? effect.ImpactPosition : effect.TravelTarget) + height;
     const float length = (effect.TravelTarget - effect.TravelOrigin).norm();
     const float head = effect.ImpactFrames || length < .01f ? 1.f
         : std::min(1.f, (effect.Pos - effect.TravelOrigin).norm() / length);
-    const float tail = float(battleConductionAfterglow(effect)) / BattleConductionFadeFrames;
+    const float fade = battleLinkFade(effect);
+    const float tail = hasBattleChainBurst(effect) ? fade * fade * fade * fade : fade;
     return {from, to, head, tail, (effect.VisualAttackId & 1) != 0};
+}
+
+struct BattleWaveSample
+{
+    float width;
+    int frame;
+    float progress{};
+    float rotation{};
+
+    float sunAngle() const { return rotation - 2 * std::numbers::pi_v<float> * progress; }
+};
+
+inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const BattleVfxClip& clip, float radius)
+{
+    if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ring || !effect.WugongVfx->ring)
+        return {28 * battleFormVfxScale(effect.AttackForm), std::max(0, effect.Frame) % clip.count};
+    const auto& ring = *effect.WugongVfx->ring;
+    const float range = (effect.TravelTarget - effect.TravelOrigin).norm();
+    const float t = range > 0 ? std::min(1.f, radius / range) : 0;
+    return {ring.width, int(t * ring.cycles * clip.count) % clip.count, t,
+        -2 * std::numbers::pi_v<float> * ring.turns * t};
 }
 
 inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const BattleAttackEffect& effect, Pointf position)
@@ -280,6 +344,13 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const float radius = (position - effect.TravelOrigin).norm();
+        if (effect.AttackForm == BattleAttackForm::Ring && effect.WugongVfx && effect.WugongVfx->ring
+            && effect.VisualEffectId == KysChess::EFT_NINE_SUNS)
+        {
+            const float angle = battleWaveSample(effect, *effect.WugongVfx->wave, radius).sunAngle();
+            lights.push_back({effect.TravelOrigin + Pointf{radius * std::cos(angle), radius * std::sin(angle), 12},
+                95, color, alpha * .8f, alpha});
+        }
         const int steps = effect.AttackForm == BattleAttackForm::Ring ? 12 : 4;
         const int samples = effect.AttackForm == BattleAttackForm::Ring ? steps : steps + 1;
         for (int i = 0; i < samples; ++i)
@@ -294,6 +365,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     if (isBattleConductionLink(effect))
     {
         const auto path = battleConductionPath(effect);
+        if (effect.ImpactFrames && hasBattleChainBurst(effect)) return;
         if (path.head > 0 && battleConductionAfterglow(effect) < 3)
         {
             const bool hit = effect.ImpactFrames > 0;
@@ -318,7 +390,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         const float flash = effect.UltimateCast ? .90f : .56f;
         lights.push_back({effect.ImpactPosition, radius, color, flash * fade * fade, 0});
     }
-    if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan ? 24 : BattleQiHeight;
+    if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan ? 24 : battleAttackHeight(effect);
     const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
     if (effect.AttackForm == BattleAttackForm::Ranged && effect.WugongVfx && effect.WugongPhase == BattleVfxPhase::Flight)
     {
@@ -372,7 +444,7 @@ inline auto battleAttackSpriteSamples(const BattleAttackEffect& effect, Pointf p
     }
     samples[count++] = {head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)};
     if (battleAttackUsesDirectionalSprite(effect))
-        for (int i = 0; i < count; ++i) samples[i].position.z += BattleQiHeight;
+        for (int i = 0; i < count; ++i) samples[i].position.z += battleAttackHeight(effect);
     return std::views::take(std::move(samples), count);
 }
 

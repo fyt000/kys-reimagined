@@ -307,6 +307,51 @@ TEST_CASE("mapBattleWugongVisuals resolves HitSoundID at the GUI boundary", "[ba
     CHECK(frame.visualEvents.front().impactEffectSoundId == 35);
 }
 
+TEST_CASE("Painted rings follow traveled distance, independently of the fan clock", "[battle][vfx][wave]")
+{
+    auto json = std::string(kSampleWugongJson);
+    json.insert(1, R"("ring":{"width":65.25,"turns":-0.25,"cycles":2},)");
+    BattleAttackEffect e;
+    e.WugongVfx = parseBattleVfxProfile(1, json, 68);
+    REQUIRE(e.WugongVfx);
+    REQUIRE(e.WugongVfx->ring);
+    const auto& clip = *e.WugongVfx->wave;
+    e.TravelOrigin = {20, 30};
+    e.TravelTarget = {20, 430};
+    e.Frame = 19;
+    e.AttackForm = BattleAttackForm::Ring;
+    const auto first = battleWaveSample(e, clip, 100);
+    CHECK(first.width == 65.25f);
+    CHECK(first.frame == 8);
+    CHECK(first.progress == .25f);
+    CHECK(first.rotation == std::numbers::pi_v<float> / 8);
+    CHECK(battleWaveSample(e, clip, 200).frame == 0);
+    e.WugongVfx->ring->turns = .25f;
+    CHECK(battleWaveSample(e, clip, 100).rotation == -first.rotation);
+    e.AttackForm = BattleAttackForm::Fan;
+    const auto fan = battleWaveSample(e, clip, 100);
+    CHECK(fan.width == 28 * battleFormVfxScale(e.AttackForm));
+    CHECK(fan.frame == 3);
+    CHECK(fan.rotation == 0);
+
+    for (const auto field : {R"("ring":{"width":0},)", R"("ring":{"width":40,"cycles":0},)",
+                             R"("chainImpactFrames":10,)"})
+        CHECK_FALSE(parseBattleVfxProfile(1, std::string(kSampleWugongJson).insert(1, field)));
+    CHECK_FALSE(parseBattleVfxProfile(1, std::string(kSignatureWithStrikeJson).insert(1, R"("ring":{"width":40},)")));
+    json.insert(1, R"("chainImpactFrames":9,)");
+    json.insert(json.find("\"wave\""), R"("link":{"start":68,"count":12},)");
+    const auto chain = parseBattleVfxProfile(1, json, 80);
+    REQUIRE(chain);
+    CHECK(chain->chainImpactFrames == 9);
+    json.insert(json.find("\"link\""), R"("chainImpact":{"start":80,"count":16},)");
+    CHECK_FALSE(parseBattleVfxProfile(1, json, 95));
+    const auto shared = parseBattleVfxProfile(1, json, 96);
+    REQUIRE(shared);
+    REQUIRE(shared->chainImpact);
+    CHECK(shared->chainImpact->start == 80);
+    CHECK(shared->impact.start == 26);
+}
+
 TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")
 {
     const Pointf origin{140, 220};

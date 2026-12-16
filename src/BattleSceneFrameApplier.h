@@ -187,7 +187,7 @@ inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
     }
     if (isBattleConductionLink(effect))
     {
-        effect.TotalFrame = effect.Frame + BattleConductionFadeFrames;
+        effect.TotalFrame = effect.Frame + battleLinkFadeFrames(effect);
         return;
     }
     effect.Frame = std::max(effect.Frame, effect.TotalFrame - fadeFrames);

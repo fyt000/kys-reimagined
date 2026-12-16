@@ -5,6 +5,7 @@
 #include "battle/BattlePresentationVisuals.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <array>
 #include <deque>
@@ -494,12 +495,52 @@ TEST_CASE("Melee hands, strokes and contacts share the incoming direction", "[ba
     }
 }
 
+TEST_CASE("Lion roar stays on the torso through launch without replaying the face", "[battle][scene_frame_applier][vfx]")
+{
+    ApplierFixture fixture;
+    auto profile = battleWugongVfxProfile(KysChess::EFT_THUNDER_SWORD).value();
+    profile.id = KysChess::EFT_LION_ROAR;
+    registerBattleVfxProfile(profile);
+    BattleVisualEvent cue;
+    cue.type = BattleVisualEventType::RoleEffect;
+    cue.sourceUnitId = cue.targetUnitId = 0;
+    cue.effectId = cue.visualEffectId = profile.id;
+    cue.attackForm = BattleAttackForm::Ring;
+    cue.velocity = {-1, 0};
+    cue.skillId = 10;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {cue};
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.attackEffects.size() == 1);
+    const auto& face = fixture.attackEffects.front();
+    REQUIRE(isBattleLionCast(face));
+    CHECK(face.Pos.norm() == 0);
+    CHECK(face.TotalFrame == 50);
+    CHECK(battleAttackSpriteSamples(face, face.Pos).front().position.z == 57);
+    for (int i = 0; i < 12; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    cue.type = BattleVisualEventType::ProjectileSpawned;
+    cue.effectId = 40;
+    cue.durationFrames = 32;
+    frame.visualEvents = {cue};
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    CHECK(battleAttackHeight(face) < 57);
+    for (int i = 0; i < 16; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    CHECK(battleAttackHeight(face) == 33);
+}
+
 TEST_CASE("A chain carries its own final contact and never lights a cancelled hop", "[battle][scene_frame_applier][vfx]")
 {
     ApplierFixture fixture;
     auto profile = battleWugongVfxProfile(KysChess::EFT_THUNDER_SWORD).value();
     profile.link = BattleVfxClip{52, 1};
     profile.spark = BattleVfxClip{53, 1};
+    const bool material = GENERATE(false, true);
+    if (material)
+    {
+        profile.chainImpactFrames = 11;
+        profile.chainImpact = BattleVfxClip{54, 12};
+    }
     registerBattleVfxProfile(profile);
     BattleVisualEvent hop;
     hop.effectId = 40;
@@ -521,13 +562,34 @@ TEST_CASE("A chain carries its own final contact and never lights a cancelled ho
         frame.visualEvents = {hop};
         frame.gameplayEvents.push_back({BattleGameplayEventType::BattleEnded, 100, -1, -1, 0});
         fixture.applyFrame(frame);
-        REQUIRE(fixture.attackEffects.size() == 1);
+        REQUIRE(fixture.attackEffects.size() == (material ? 2 : 1));
         const auto& effect = fixture.attackEffects.front();
         CHECK(isBattleConductionLink(effect));
         CHECK(battleConductionPath(effect).head == 1);
-        CHECK(effect.ImpactFrames == BattleImpactLightFrames);
-        for (int i = 0; i < BattleConductionFadeFrames; ++i)
+        CHECK(effect.ImpactFrames == (material ? 14 : BattleImpactLightFrames));
+        if (material)
+        {
+            const auto& burst = fixture.attackEffects.back();
+            CHECK(burst.WugongPhase == BattleVfxPhase::Impact);
+            CHECK(burst.TotalFrame == 11);
+            CHECK(burst.TotalEffectFrame == 12);
+            CHECK(burst.WugongVfx->impact.start == 54);
+            CHECK(battleWugongVfxProfile(profile.id)->impact.start == profile.impact.start);
+            CHECK(battleAttackHeight(burst) == battleConductionPath(effect).to.z);
+            std::vector<BattleFogLight> lights;
+            appendBattleAttackLights(lights, effect, effect.Pos);
+            CHECK(lights.empty());
+        }
+        const int lifetime = battleLinkFadeFrames(effect);
+        for (int i = 0; i < lifetime; ++i)
+        {
+            if (material && i == 7)
+            {
+                CHECK(battleConductionPath(effect).tail == .0625f);
+                CHECK(battleAttackRenderAlpha(effect) == 127);
+            }
             advanceBattlePresentationEffects(fixture.attackEffects, true);
+        }
         CHECK(fixture.attackEffects.empty());
     }
     SECTION("Interception extinguishes the moving light and preserves the dissipate sprite")
@@ -541,6 +603,17 @@ TEST_CASE("A chain carries its own final contact and never lights a cancelled ho
         CHECK(lights.empty());
         CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Dissipate);
         CHECK(battleAttackRenderAlpha(fixture.attackEffects.back()) > 0);
+    }
+    SECTION("A pull sharing the chain package keeps its original contact")
+    {
+        hop.type = BattleVisualEventType::PullContact;
+        frame.visualEvents = {hop};
+        fixture.applyFrame(frame);
+        REQUIRE(fixture.attackEffects.size() == 2);
+        const auto& pull = fixture.attackEffects.back();
+        CHECK(pull.TautCord);
+        CHECK(pull.WugongVfx->impact.start == profile.impact.start);
+        CHECK(pull.TotalEffectFrame == profile.impact.count);
     }
 }
 

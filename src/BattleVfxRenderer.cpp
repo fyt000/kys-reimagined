@@ -35,6 +35,65 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float
 void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& profile, BattleVfxPhase phase,
     int frame, int duration, Pointf anchor, float scale, float angle, float reveal, float alpha, bool piercing);
 
+// Keep the small loose fragments in one geometry submission per ribbon.
+template<int Capacity>
+struct Flecks
+{
+    std::array<SDL_Vertex, Capacity * 4> vertices;
+    int count{};
+    static constexpr auto indices = [] {
+        std::array<int, Capacity * 6> result{};
+        for (int i = 0; i < Capacity; ++i)
+            for (int j = 0; j < 6; ++j)
+                result[6 * i + j] = 4 * i + std::array{0, 1, 2, 0, 2, 3}[j];
+        return result;
+    }();
+
+    void add(Pointf center, float angle, float length, float width, Color color, float alpha)
+    {
+        assert(count < vertices.size());
+        const Pointf axis{std::cos(angle), std::sin(angle)};
+        const Pointf normal{-axis.y, axis.x};
+        for (const auto p : {center + axis * length, center + normal * width,
+                             center - axis * length, center - normal * width})
+            vertices[count++] = {{p.x, p.y}, {color.r / 255.f, color.g / 255.f, color.b / 255.f, alpha}, {}};
+    }
+
+    void draw() const
+    {
+        if (count) Engine::getInstance()->renderColoredMesh(std::span(vertices).first(count),
+            std::span(indices).first(count / 4 * 6));
+    }
+};
+
+void drawChainFlecks(const BattleAttackEffect& effect, const BattleSceneRenderMath::ConductionMesh& mesh,
+    float width, float alpha)
+{
+    const bool jade = effect.VisualEffectId == KysChess::EFT_JADE_FLUTE;
+    if (!jade && effect.VisualEffectId != KysChess::EFT_DARK_ICE_PALM) return;
+    const auto a = mesh.destination[0], b = mesh.destination[1];
+    const Pointf start{(a.x + b.x) / 2, (a.y + b.y) / 2};
+    const auto span = mesh.tip.anchor - start;
+    const auto normal = Pointf{-span.y, span.x}.normXYTo(1);
+    const float scale = mesh.tip.scale * std::min(1.f, span.norm() / 75);
+    const float fade = battleLinkFade(effect);
+    // The painted motion covers 260 ms of drift per native hop.
+    const float time = effect.Frame * (.26f / KysChess::Battle::BattleChainTravelFrames);
+    Flecks<10> flecks;
+    for (int i = 0; i < 10; ++i)
+    {
+        const float t = std::fmod(i * .618f + time * (jade ? 1.6f : .7f), 1.f);
+        const float size = std::sin(std::numbers::pi_v<float> * t) * scale;
+        const float side = i % 2 ? 1.f : -1.f;
+        const float offset = side * size * (width * .28f + 24 * fade + 9 * std::sin(time * 9 + i));
+        const float roll = jade ? std::sin(7 * t + i) + time * 4 : side * .52f + fade * 2;
+        const Color color = jade ? (i % 2 ? Color{155, 236, 118} : Color{50, 197, 134}) : Color{193, 250, 255};
+        flecks.add(start + span * t + normal * offset, mesh.tip.angle + roll, 7 * size,
+            size * (jade ? 2 + std::cos(time * 14 + i) : 1.6f), color, alpha);
+    }
+    flecks.draw();
+}
+
 void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project)
 {
     const auto alpha = battleAttackRenderAlpha(effect);
@@ -49,25 +108,121 @@ void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& 
     if (!texture->getTexture()) return;
     const auto path = battleConductionPath(effect);
     if (path.head <= path.tail) return;
-    const float width = (effect.UltimateCast ? 28.f : 23.f) * clip.scale.y * (1 - .45f * path.tail);
+    const bool material = hasBattleChainBurst(effect);
+    const float width = (effect.UltimateCast || material ? 28.f : 23.f) * clip.scale.y
+        * (1 - (material ? .56f : .45f) * battleLinkFade(effect));
     BattleSceneRenderMath::ConductionMesh mesh;
     const auto src = texture->sourceRect();
     if (!mesh.build(path, project, texture->sourceOrigin(), {float(src.w), float(src.h)},
         width, alpha * std::clamp(clip.alpha, 0.f, 1.f))) return;
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), mesh.destination, mesh.source,
         mesh.colors, mesh.indices);
+    if (material) drawChainFlecks(effect, mesh, width, alpha / 255.f);
 
     if (!profile->spark) return;
     const auto& spark = *profile->spark;
     // Transfer the head to the next hop as it leaves the previous target.
     if (!effect.ImpactFrames && !effect.HasLaunchPose && path.head < .25f) return;
-    const float burst = effect.ImpactFrames ? 1.f - path.tail : .70f;
+    const float burst = material ? (effect.ImpactFrames ? 1.f - battleConductionAfterglow(effect) / 3.f : .81f)
+                                 : (effect.ImpactFrames ? 1.f - path.tail : .70f);
+    if (burst <= 0) return;
     const float scale = mesh.tip.scale * burst * (effect.UltimateCast ? 1.15f : 1.f);
     const float angle = profile->sparkTurns
         ? *profile->sparkTurns * 2 * std::numbers::pi_v<float> * path.head : mesh.tip.angle;
     drawBattleVfxSpriteTexture(TextureManager::getInstance()->getTexture(battleVfxGroupPath(profile->id),
         spark.start + effect.Frame % spark.count), spark.scale, spark.alpha, mesh.tip.anchor,
         scale, angle, 1, alpha / 255.f);
+}
+
+void drawSunCrest(Pointf p, float size, float alpha)
+{
+    constexpr int steps = 24;
+    constexpr float tau = 2 * std::numbers::pi_v<float>;
+    std::array<SDL_Vertex, 5 * (steps + 1)> vertices;
+    std::array<int, 5 * steps * 3> indices;
+    int v{}, n{};
+    const auto disc = [&](float offset, float r, SDL_FColor color, bool halo = false) {
+        const int base = v;
+        const float x = p.x - offset * size, y = p.y - offset * size * .5f;
+        color.a *= alpha;
+        vertices[v++] = {{x, y}, color, {}};
+        if (halo) color.a = 0;
+        for (int i = 0; i < steps; ++i)
+        {
+            const float angle = tau * i / steps;
+            vertices[v++] = {{x + size * r * std::cos(angle), y + size * r * std::sin(angle)}, color, {}};
+            indices[n++] = base;
+            indices[n++] = base + 1 + i;
+            indices[n++] = base + 1 + (i + 1) % steps;
+        }
+    };
+    disc(0, 4.6f, {1, .33f, .05f, .65f}, true);
+    disc(0, 1.02f, {1, .87f, .45f, 1});
+    disc(0, .91f, {.64f, .21f, .07f, 1});
+    disc(.18f, .78f, {1, .52f, .12f, 1});
+    disc(.26f, .62f, {1, .98f, .83f, 1});
+    Engine::getInstance()->renderColoredMesh(vertices, indices);
+}
+
+void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Pointf origin,
+    float radius, float alpha, const std::function<std::optional<Pointf>(Pointf)>& project)
+{
+    using namespace KysChess;
+    const auto center = project(origin), up = project(origin + Pointf{0, 0, 32});
+    if (!center || !up) return;
+    const float scale = (*up - *center).norm() / 32;
+    const int id = effect.VisualEffectId;
+    const bool ink = id == EFT_TAI_CHI, sun = id == EFT_NINE_SUNS, dust = id == EFT_LION_ROAR;
+    const bool petals = id == EFT_DIVINE_LIGHT || id == EFT_WANDERING;
+    constexpr int maxFlecks = 190;
+    // Distribute seeds around the ring once, independently of the simulation RNG.
+    static const auto seeds = [] {
+        struct Seed { Pointf axis; float angle, spread, size, lift; };
+        std::array<Seed, maxFlecks> result{};
+        for (int i = 0; i < maxFlecks; ++i)
+        {
+            const float a = i * 2.39996f;
+            result[i] = {{std::cos(a), std::sin(a)}, a, std::sin(87.f * i),
+                1 + .8f * std::sin(45.f * i), 15 + 26 * std::cos(51.f * i)};
+        }
+        return result;
+    }();
+    const int count = ink ? maxFlecks : sun ? 46 : dust ? 28 : id == EFT_DIVINE_LIGHT ? 25 : 18;
+    const float length = petals ? 3.6f : (ink || sun || dust) ? 2.f : 1.f;
+    const float width = petals ? 1.7f : dust ? .74f : 1.f;
+    const auto baseColor = battleAttackLightColor(effect);
+    Flecks<maxFlecks> flecks;
+    const float t = wave.progress;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& seed = seeds[i];
+        const float age = std::fmod(t * 3.2f + i * .618f, 1.f);
+        const float drift = ink ? 67 + 31 * seed.spread : sun ? 45 + 23 * seed.spread
+            : dust ? 20 : 32 + 24 * seed.spread;
+        const float r = radius - age * drift;
+        if (r < 20) continue;
+        const float pulse = std::sin(std::numbers::pi_v<float> * age);
+        const float lift = ink ? pulse * seed.lift
+            : sun ? age * (20 + 15 * std::sin(float(i))) : (dust ? 5 : 22) * pulse;
+        const auto p = project(origin + seed.axis * r + Pointf{0, 0, lift});
+        if (!p) continue;
+        const float size = scale * pulse * seed.size;
+        Color color = baseColor;
+        if (ink && i % 2) color = {14, 28, 52};
+        else if ((ink || sun) && i % 3 == 0) color = {255, 246, 200};
+        else if (dust) color = {234, 210, 164};
+        else if (petals) color = id == EFT_DIVINE_LIGHT ? Color{255, 180, 196} : Color{161, 255, 227};
+        const float roll = sun ? 1.32f + .55f * std::sin(i + age) : seed.angle + 1.57f + (dust ? 0 : age * 4);
+        flecks.add(*p, roll, size * length, size * width, color, alpha * (dust ? .63f : 1.f));
+    }
+    flecks.draw();
+    if (sun)
+    {
+        const float a = wave.sunAngle();
+        const auto p = project(origin + Pointf{radius * std::cos(a), radius * std::sin(a)});
+        const float beat = .5f + .5f * std::cos(18 * std::numbers::pi_v<float> * t);
+        if (p) drawSunCrest(*p, scale * std::min(1.f, radius / 115) * (9 + 2.8f * beat * beat), alpha);
+    }
 }
 }
 
@@ -80,11 +235,15 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     const bool ownWave = effect.WugongVfx->wave.has_value();
     const BattleVfxClip clip = ownWave ? *effect.WugongVfx->wave : battleCommonVfxClip(BattleCommonVfx::DefaultWave);
     if (clip.count <= 0 || clip.alpha <= 0.0f) return;
-    const auto waveAlpha = static_cast<uint8_t>(
-        std::round(battleAttackRenderAlpha(effect) * std::clamp(clip.alpha, 0.0f, 1.0f)));
+    const bool ring = effect.AttackForm == BattleAttackForm::Ring;
+    const auto wave = battleWaveSample(effect, clip, radius);
+    const bool painted = ring && effect.WugongVfx->ring;
+    const float envelope = painted ? std::min({1.f, wave.progress * 9, (1 - wave.progress) * 9}) : 1.f;
+    const auto waveAlpha = static_cast<uint8_t>(std::round((painted ? effect.Tint.a : battleAttackRenderAlpha(effect))
+        * envelope * std::clamp(clip.alpha, 0.0f, 1.0f)));
     if (waveAlpha == 0) return;
     auto* textures = TextureManager::getInstance();
-    const int frameIndex = clip.start + (effect.Frame < 0 ? 0 : effect.Frame % clip.count);
+    const int frameIndex = clip.start + wave.frame;
     auto* texture = ownWave ? textures->getTexture(battleVfxGroupPath(effect.WugongVfx->id), frameIndex)
                             : textures->getTexture(BattleCommonVfxGroup, frameIndex);
     if (!texture) return;
@@ -93,7 +252,6 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     // The ribbon texture's bright ridge sits at u=0.5; the world mesh center matches the authoritative arc wavefront.
     constexpr int Columns = 4;
     constexpr int RingRows = 96;
-    const bool ring = effect.AttackForm == BattleAttackForm::Ring;
     const int rows = ring ? RingRows : 24;
     static constexpr auto indices = [] {
         std::array<int, RingRows * Columns * 6> result{};
@@ -111,7 +269,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     for (int column = 0; column <= Columns; ++column)
     {
         const float u = float(column) / Columns;
-        radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * battleFormVfxScale(effect.AttackForm));
+        radii[column] = std::max(0.0f, radius + (u - .5f) * wave.width);
         // Give the painted crest more pixels while keeping its center on the collision radius.
         const float sample = column == 1 ? .36f : column == 3 ? .64f : u;
         sourceX[column] = src.x + sample * src.w;
@@ -120,10 +278,13 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     destination_.resize(vertexCount);
     source_.resize(vertexCount);
     const auto origin = effect.TravelOrigin + Pointf{0, 0, 2};
+    // Rotate the geometry so UVs stay continuous across the texture seam in either direction.
+    const float c = std::cos(wave.rotation), s = std::sin(wave.rotation);
     for (int row = 0; row <= rows; ++row)
     {
         const float v = float(row) / rows;
-        const auto direction = ring ? ringDirections[row]
+        const auto d = ringDirections[row];
+        const auto direction = ring ? Pointf{c * d.x - s * d.y, s * d.x + c * d.y}
             : battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v, effect.FanSlope);
         const float sourceY = src.y + v * src.h;
         for (int column = 0; column <= Columns; ++column)
@@ -139,6 +300,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     const auto indexCount = static_cast<std::size_t>(rows * Columns * 6);
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_,
         Color{255, 255, 255, waveAlpha}, std::span{indices}.first(indexCount));
+    if (painted) drawRingDetails(effect, wave, origin, radius, waveAlpha / 255.f, project);
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
@@ -155,7 +317,10 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     if (effect.WugongPhase == BattleVfxPhase::Impact)
     {
         if (usesOrdinaryRangedArt(effect)) spriteScale *= effect.UltimateCast ? .86f : .76f;
-        else if (effect.AttackForm == BattleAttackForm::Chain) spriteScale *= effect.UltimateCast ? .90f : .78f;
+        else if (effect.AttackForm == BattleAttackForm::Chain)
+        {
+            if (!hasBattleChainBurst(effect)) spriteScale *= effect.UltimateCast ? .90f : .78f;
+        }
         else if (effect.AttackForm == BattleAttackForm::Melee) spriteScale *= effect.UltimateCast ? .90f : .67f;
         else if (effect.UltimateCast) spriteScale *= 1.20f;
     }
@@ -176,7 +341,11 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
                     point->anchor, point->scale * spriteScale * scale, angle, sample.reveal,
                     sample.alpha / 255.0f * opacity, effect.Through != 0);
             };
-            if (phase == BattleVfxPhase::Strike && !effect.WugongVfx->strike)
+            if (isBattleLionCast(effect) || (phase == BattleVfxPhase::Impact && hasBattleChainBurst(effect)))
+            {
+                draw(effect.Frame, 0, 1, 1);
+            }
+            else if (phase == BattleVfxPhase::Strike && !effect.WugongVfx->strike)
             {
                 draw(effect.Frame, point->angle, effect.UltimateCast ? .77f : .65f, 1);
             }

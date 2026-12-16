@@ -10,6 +10,7 @@ from PIL import Image
 
 from tools.art.bake_sprites import CHUNK, bake_pack, effect_sprites
 from tools.art.eft_viewer import discover_groups, load_animations, resolve_eft_root
+from tools.art.pack_forms import check_coverage, pack as pack_form
 from tools.art.pack_strikes import pack as pack_strike
 from tools.art.pack_battle_vfx import (
     CHAIN,
@@ -17,6 +18,7 @@ from tools.art.pack_battle_vfx import (
     FAN,
     HiDpiFrames,
     PHASES,
+    RING,
     build_common_package,
     build_wugong_package,
     configured_independent_vfx_ids,
@@ -39,6 +41,72 @@ def contact_sheet():
 
 
 class WugongPackingTests(unittest.TestCase):
+    def test_full_form_pack_reports_missing_art_by_attack_form(self):
+        fixture = [{'名稱': '甲', '特效ID': 245, '攻擊形態': CHAIN},
+                   {'名稱': '乙', '特效ID': 269, '攻擊形態': RING},
+                   {'名稱': '丙', '特效ID': 999, '攻擊形態': FAN}]
+        check_coverage(fixture)
+        fixture[0]['攻擊形態'] = RING
+        with self.assertRaisesRegex(ValueError, '甲'):
+            check_coverage(fixture)
+        fixture[0]['特效ID'] = 999
+        fixture[0]['攻擊形態'] = CHAIN
+        with self.assertRaisesRegex(ValueError, '甲'):
+            check_coverage(fixture)
+
+    def test_chain_contact_is_independent_of_shared_impact(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sprite = Image.new('RGBA', (16, 16), 'gold')
+            original = {name: encode_clip([sprite], (4, 4)) for name in (*PHASES, 'link', 'spark')}
+            target = directory / '245.zip'
+            build_wugong_package(target, 245, original, light=[12, 34, 56])
+            for phase, count in [('impact', 16), ('spark', 12), ('link', 12)]:
+                for i in range(count):
+                    sprite.save(directory / f'245-{phase}-{i}.png')
+            pack_form(directory, directory, 245)
+            meta, clips = read_packaged_clips(target)
+            self.assertEqual(meta['light'], [12, 34, 56])
+            self.assertEqual(clips['impact'], original['impact'])
+            self.assertEqual(len(clips['chainImpact'][0]), 16)
+            self.assertIsInstance(clips['chainImpact'][0], HiDpiFrames)
+            self.assertIn(meta['phases']['chainImpact']['start'], effect_sprites(meta))
+            replacement = encode_clip([sprite], (7, 7))
+            with patch('tools.art.pack_battle_vfx.painted_clips', return_value={'impact': replacement}):
+                martial(directory, directory, 245, {0, CHAIN}, impact_only=True)
+            updated, repacked = read_packaged_clips(target)
+            self.assertEqual(repacked['impact'], replacement)
+            self.assertEqual(repacked['chainImpact'], clips['chainImpact'])
+            self.assertEqual(updated['chainImpactFrames'], meta['chainImpactFrames'])
+
+    def test_procedural_forms_survive_base_sheet_updates(self):
+        sprite = Image.new('RGBA', (16, 16), 'gold')
+        for eft, form, phases in [(269, RING, {'cast': 16, 'wave': 16}),
+                                  (394, CHAIN, {'link': 12, 'spark': 12, 'impact': 16})]:
+            with self.subTest(eft=eft), TemporaryDirectory() as temp:
+                directory = Path(temp)
+                original = {name: encode_clip([sprite], (4, 4)) for name in (*PHASES, *phases)}
+                target = directory / f'{eft}.zip'
+                build_wugong_package(target, eft, original)
+                for phase, count in phases.items():
+                    for i in range(count):
+                        sprite.save(directory / f'{eft}-{phase}-{i}.png')
+                pack_form(directory, directory, eft)
+                meta, clips = read_packaged_clips(target)
+                self.assertEqual(clips['flight'], original['flight'])
+                for phase, count in phases.items():
+                    self.assertEqual(len(clips[phase][0]), count)
+                    self.assertEqual(isinstance(clips[phase][0], HiDpiFrames), phase != 'wave')
+                if form == RING:
+                    self.assertGreater(meta['ring']['width'], 0)
+                    self.assertEqual(clips['wave'][1][0], (32, 512))
+                else:
+                    self.assertGreater(meta['chainImpactFrames'], 0)
+                    self.assertEqual(clips['link'][1][0], (255, 24))
+                with patch('tools.art.pack_battle_vfx.painted_clips', return_value=dict(original)):
+                    martial(directory, directory, eft, {form}, brushes_only=True)
+                self.assertEqual(read_packaged_clips(target), (meta, clips))
+
     def test_directional_pack_keeps_time_and_view_indices_separate(self):
         with TemporaryDirectory() as temp:
             directory = Path(temp)
