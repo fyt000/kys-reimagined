@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -80,6 +81,58 @@ class ToolTests(FileFixture):
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+class DesktopSyncTests(FileFixture):
+    def setUp(self):
+        super().setUp()
+        self.write("bootstrap.ps1", "param([switch]$RefreshDesktop)")
+        self.roots = [self.folder / name / "config" for name in ("build/content/game", "work/game-dev")]
+        for root in self.roots:
+            root.mkdir(parents=True)
+
+    def sync(self, *options):
+        subprocess.run(["pwsh", "-NoProfile", "-File", str(ROOT / "tools/Build-BattleMaps.ps1"),
+                        "-ProjectDir", str(self.folder), "-SyncGameDirs", *options],
+                       check=True, capture_output=True)
+
+    def test_standalone_sync_checks_each_catalog_once_for_both_destinations(self):
+        self.write("config/chess_sample.yaml", "sample")
+        compiler = """import sys
+from pathlib import Path
+assert '--if-stale' in sys.argv
+with Path(sys.argv[sys.argv.index('--output') + 1]).open('ab') as output:
+    output.write(b'check')
+"""
+        self.write("tools/maps/compile_battle_maps.py", compiler)
+        self.write("tools/content/compile_roles.py", compiler)
+        self.sync()
+        for root in self.roots:
+            for name in ("chess_maps.bin", "chess_roles.bin"):
+                self.assertEqual((root / name).read_bytes(), b"check")
+
+    def test_desktop_sync_reuses_catalogs_and_only_updates_changed_files(self):
+        source = self.write("config/chess_sample.yaml", "first")
+        self.write("config/chess_roles.yaml", "source")
+        self.write("config/chess_roles.bin", "compiled")
+        self.write("config/chess_maps.bin", "maps")
+        self.write("docs/更新日志.md", "notes")
+        self.sync("-CatalogsReady")
+        for root in self.roots:
+            self.assertFalse((root / "chess_roles.yaml").exists())
+            self.assertEqual((root / "chess_roles.bin").read_text(), "compiled")
+            self.assertEqual((root / "changelog.md").read_text(), "notes")
+        staged = self.roots[0] / source.name
+        os.utime(staged, (1000000000, 1000000000))
+        (self.roots[1] / "chess_maps.bin").unlink()
+        self.sync("-CatalogsReady")
+        self.assertEqual(staged.stat().st_mtime, 1000000000)
+        self.assertEqual((self.roots[1] / "chess_maps.bin").read_text(), "maps")
+        source.write_text("other", encoding="utf-8")
+        os.utime(source, (900000000, 900000000))
+        self.sync("-CatalogsReady")
+        for root in self.roots:
+            self.assertEqual((root / source.name).read_text(), "other")
+
+
 class BootstrapTests(FileFixture):
     def setUp(self):
         super().setUp()

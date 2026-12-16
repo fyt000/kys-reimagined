@@ -79,6 +79,23 @@ function Invoke-CompileRoles
     )
 }
 
+function Update-GameCatalogs
+{
+    param([Parameter(Mandatory)][string]$ProjectDir)
+    Invoke-CompileBattleMaps -ProjectDir $ProjectDir -IfStale
+    Invoke-CompileRoles -ProjectDir $ProjectDir
+}
+
+function Copy-GameConfigFile
+{
+    param([string]$Source, [string]$Destination)
+    # Compare bytes so a checkout with older timestamps still stages correctly.
+    if ([IO.File]::Exists($Destination) -and
+        [Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($Source), [IO.File]::ReadAllBytes($Destination))) { return }
+    [IO.File]::Copy($Source, $Destination, $true)
+}
+
 function Sync-GameConfig
 {
     param(
@@ -91,8 +108,6 @@ function Sync-GameConfig
 
     $source = Join-Path $ProjectDir 'config'
     $destination = Join-Path $GameDir 'config'
-    Invoke-CompileBattleMaps -ProjectDir $ProjectDir -IfStale
-    Invoke-CompileRoles -ProjectDir $ProjectDir
     [void][IO.Directory]::CreateDirectory($destination)
 
     $compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
@@ -100,7 +115,14 @@ function Sync-GameConfig
     {
         if ($Development -and $item.Name -notlike 'chess_*.yaml' -and $item.Name -notin @('chess_maps.bin', 'chess_roles.bin')) { continue }
         if ($item.Name -in $compiledSources) { continue }
-        Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
+        if ($Development)
+        {
+            Copy-GameConfigFile $item.FullName (Join-Path $destination $item.Name)
+        }
+        else
+        {
+            Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
+        }
     }
     # Bootstrap owns retirement of old development copies, preserving local edits.
     if (!$Development)
@@ -114,6 +136,6 @@ function Sync-GameConfig
     $changelog = Join-Path $ProjectDir 'docs/更新日志.md'
     if (Test-Path -LiteralPath $changelog)
     {
-        Copy-Item -LiteralPath $changelog -Destination (Join-Path $destination 'changelog.md') -Force
+        Copy-GameConfigFile $changelog (Join-Path $destination 'changelog.md')
     }
 }

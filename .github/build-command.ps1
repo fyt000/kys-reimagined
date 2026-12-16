@@ -4,8 +4,10 @@ Locates MSBuild using vswhere and invokes it on the solution with sensible defau
 Usage:
   pwsh -File .\.github\build-command.ps1
   or from PowerShell 7: .\.github\build-command.ps1 -Configuration Release -Platform x64
-  defaults to building kys, kys_tests, and kys_chess_cli; pass -Target kys to build only one target
+  defaults to the whole solution; pass -Target kys to build only the game
   pass -Target kys -Profile to enable the MSVC profiler linker option for the game
+  pass -Timing for elapsed time and the MSBuild performance summary
+  pass -BinaryLog to write build/native.binlog (may include environment variables)
   pass -CMakeDebugGame to run the VS Code F5 build
 #>
 
@@ -18,13 +20,17 @@ param(
     [Parameter(ParameterSetName = 'Solution')]
     [string]$Platform = 'x64',
     [Parameter(ParameterSetName = 'Solution')]
-    [string[]]$Target = @('kys', 'kys_tests', 'kys_chess_cli'),
+    [string[]]$Target = @('Build'),
     [Parameter(ParameterSetName = 'Solution')]
     [string]$Verbosity = 'minimal',
     [Parameter(ParameterSetName = 'Solution')]
     [switch]$NoLogo,
     [Parameter(ParameterSetName = 'Solution')]
     [switch]$Profile,
+    [Parameter(ParameterSetName = 'Solution')]
+    [switch]$Timing,
+    [Parameter(ParameterSetName = 'Solution')]
+    [switch]$BinaryLog,
     [Parameter(ParameterSetName = 'CMake', Mandatory)]
     [switch]$CMakeDebugGame
 )
@@ -107,32 +113,25 @@ try {
             Start-Sleep -Milliseconds 100
         }
     }
-    $exitCode = 0
-    foreach ($targetName in $Target) {
-        $msbuildArgs = @(
-            "$Solution",
-            "/p:Configuration=$Configuration",
-            "/p:Platform=$Platform",
-            "/m",
-            "/t:$targetName",
-            "/verbosity:$Verbosity"
-        )
-        if (-not $NoLogo) { $msbuildArgs += "/nologo" }
-        if ($Profile) { $msbuildArgs += "/p:KysProfile=true" }
+    $msbuildArgs = @(
+        $Solution
+        "/p:Configuration=$Configuration"
+        "/p:Platform=$Platform"
+        "/m"
+        "/t:$($Target -join ';')"
+        "/verbosity:$Verbosity"
+    )
+    if (-not $NoLogo) { $msbuildArgs += "/nologo" }
+    if ($Profile) { $msbuildArgs += "/p:KysProfile=true" }
+    if ($Timing) { $msbuildArgs += '/clp:PerformanceSummary' }
+    if ($BinaryLog) { $msbuildArgs += "/bl:$($buildDir.FullName)\native.binlog" }
 
-        Write-Host "Invoking MSBuild: $msbuildPath"
-        Write-Host "Arguments: $($msbuildArgs -join ' ')"
-
-        # Invoke MSBuild directly so callers track a single process and receive the
-        # actual completion/exit code even for long-running builds.
-        & $msbuildPath @msbuildArgs
-        $targetExitCode = $LASTEXITCODE
-        Write-Host "MSBuild target '$targetName' exited with code $targetExitCode"
-
-        if ($targetExitCode -ne 0 -and $exitCode -eq 0) {
-            $exitCode = $targetExitCode
-        }
-    }
+    Write-Host "Invoking MSBuild: $msbuildPath"
+    Write-Host "Arguments: $($msbuildArgs -join ' ')"
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    & $msbuildPath @msbuildArgs
+    $exitCode = $LASTEXITCODE
+    if ($Timing) { Write-Host ('MSBuild elapsed: {0:F2} s' -f $timer.Elapsed.TotalSeconds) }
 } finally {
     $gate.Dispose()
 }

@@ -265,7 +265,9 @@ function Copy-ReleaseGameAssets
         Where-Object { $_.Extension -in @('.gz', '.br') } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName }
 
-    Sync-GameConfig -ProjectDir (Split-Path -Parent $PSScriptRoot) -GameDir $DestinationGameDir
+    $projectDir = Split-Path -Parent $PSScriptRoot
+    Update-GameCatalogs -ProjectDir $projectDir
+    Sync-GameConfig -ProjectDir $projectDir -GameDir $DestinationGameDir
 
     $destSaveDir = Join-Path $DestinationGameDir 'save'
     if (Test-Path $destSaveDir)

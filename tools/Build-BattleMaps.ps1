@@ -5,7 +5,8 @@ param(
     [string]$Output,
     [switch]$IfStale,
     [switch]$RolesOnly,
-    [switch]$SyncGameDirs
+    [switch]$SyncGameDirs,
+    [switch]$CatalogsReady
 )
 
 Set-StrictMode -Version Latest
@@ -16,6 +17,8 @@ $ErrorActionPreference = 'Stop'
 if ($SyncGameDirs)
 {
     & (Join-Path $ProjectDir 'bootstrap.ps1') -RefreshDesktop
+    # The native build has already checked both catalogs in kys_chess_core.
+    if (!$CatalogsReady) { Update-GameCatalogs -ProjectDir $ProjectDir }
     foreach ($name in 'build/content/game', 'work/game-dev')
     {
         $dir = Join-Path $ProjectDir $name

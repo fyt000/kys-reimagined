@@ -225,7 +225,7 @@ endif()
 
 if(MSVC)
     target_compile_options(kys_battle_core PRIVATE /MP /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
-    target_compile_options(kys_chess_core PRIVATE /MP /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
+    target_compile_options(kys_chess_core PRIVATE /MP /bigobj /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
     if(TARGET kys_effect_schema_codegen)
         target_compile_options(kys_effect_schema_codegen PRIVATE /MP /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
     endif()
@@ -387,9 +387,7 @@ if(BUILD_TESTING)
     target_link_libraries(kys_tests PRIVATE kys_game_lib Catch2::Catch2)
 
     if(MSVC)
-        # Match kys_tests.vcxproj for this template-heavy test translation unit.
-        set_property(SOURCE "${KYS_ROOT}/tests/ChessJsonProtocolUnitTests.cpp" APPEND PROPERTY COMPILE_OPTIONS /bigobj)
-        target_compile_options(kys_tests PRIVATE /MP /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
+        target_compile_options(kys_tests PRIVATE /MP /bigobj /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8)
     endif()
 
     catch_discover_tests(

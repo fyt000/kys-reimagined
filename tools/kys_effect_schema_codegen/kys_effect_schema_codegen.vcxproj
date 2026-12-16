@@ -65,10 +65,12 @@
     </ItemGroup>
     <Copy SourceFiles="@(SchemaCodegenRuntimeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
+  <!-- The writer preserves unchanged JSON timestamps. A missing or edited file
+       invalidates the stamp, just like a newer generator executable. -->
   <Target Name="GenerateChessEffectSchemas"
           AfterTargets="Build"
-          Inputs="$(TargetPath)"
-          Outputs="$(SchemaCodegenStamp);$(SolutionDir)schemas\chess_effects\chess_combos.schema.json;$(SolutionDir)schemas\chess_effects\chess_equipment.schema.json;$(SolutionDir)schemas\chess_effects\chess_magic_effects.schema.json;$(SolutionDir)schemas\chess_effects\chess_neigong.schema.json">
+          Inputs="$(TargetPath);$(SolutionDir)schemas\chess_effects\chess_combos.schema.json;$(SolutionDir)schemas\chess_effects\chess_equipment.schema.json;$(SolutionDir)schemas\chess_effects\chess_magic_effects.schema.json;$(SolutionDir)schemas\chess_effects\chess_neigong.schema.json"
+          Outputs="$(SchemaCodegenStamp)">
     <Exec Command="&quot;$(TargetPath)&quot; --output-dir &quot;$(SolutionDir)schemas\chess_effects&quot;" />
     <Touch Files="$(SchemaCodegenStamp)" AlwaysCreate="true" />
   </Target>

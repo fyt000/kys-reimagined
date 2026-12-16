@@ -66,7 +66,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <ExceptionHandling>Sync</ExceptionHandling>
-      <AdditionalOptions>/Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/bigobj /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
       <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
       <TranslateIncludes>false</TranslateIncludes>
     </ClCompile>
@@ -92,7 +92,7 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <ExceptionHandling>Sync</ExceptionHandling>
-      <AdditionalOptions>/Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/bigobj /Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
       <TranslateIncludes>false</TranslateIncludes>
@@ -109,6 +109,8 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <!-- Start the longest compile early in the /MP batch. -->
+    <ClCompile Include="ChessJsonProtocolUnitTests.cpp" />
     <ClCompile Include="..\src\UiLoop.cpp" />
     <ClCompile Include="..\src\MidiSequence.cpp" />
     <ClCompile Include="..\src\MusicSynth.cpp" />
@@ -178,9 +180,6 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
     <ClCompile Include="ChessSystemSettingsMenuUnitTests.cpp" />
     <ClCompile Include="ChessSelectionLayoutUnitTests.cpp" />
     <ClCompile Include="ChessJsonCodecUnitTests.cpp" />
-    <ClCompile Include="ChessJsonProtocolUnitTests.cpp">
-      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
-    </ClCompile>
     <ClCompile Include="ChessMenuFormattingUnitTests.cpp" />
     <ClCompile Include="ChessCliControllerUnitTests.cpp" />
     <ClCompile Include="ChessReplayVerifierUnitTests.cpp" />
