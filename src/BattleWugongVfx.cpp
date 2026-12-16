@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <map>
+#include <numbers>
 #include <unordered_map>
 #include <utility>
 
@@ -30,6 +32,8 @@ struct WugongPhasesJson
     ClipJson impact;
     ClipJson dissipate;
     std::optional<ClipJson> strike;
+    std::optional<ClipJson> pose;
+    std::optional<ClipJson> emblem;
     std::optional<ClipJson> wave;
     std::optional<ClipJson> link;
     std::optional<ClipJson> spark;
@@ -189,6 +193,9 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
         || !validClipRange(raw.phases.impact, frameCount) || !validClipRange(raw.phases.dissipate, frameCount))
         return std::nullopt;
     if (raw.phases.strike && !validClipRange(*raw.phases.strike, frameCount)) return std::nullopt;
+    if (raw.phases.pose && raw.phases.emblem) return std::nullopt;
+    const auto& subject = raw.phases.pose ? raw.phases.pose : raw.phases.emblem;
+    if (subject && (!raw.phases.strike || !validClipRange(*subject, frameCount))) return std::nullopt;
     if (raw.phases.wave && !validClipRange(*raw.phases.wave, frameCount)) return std::nullopt;
     if (raw.phases.link && !validClipRange(*raw.phases.link, frameCount)) return std::nullopt;
     if (raw.phases.spark && (!raw.phases.link || !validClipRange(*raw.phases.spark, frameCount))) return std::nullopt;
@@ -202,6 +209,8 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
     profile.impact = toClip(raw.phases.impact);
     profile.dissipate = toClip(raw.phases.dissipate);
     if (raw.phases.strike) profile.strike = toClip(*raw.phases.strike);
+    if (subject) profile.strikeSubject = toClip(*subject);
+    profile.animatedEmblem = raw.phases.emblem.has_value();
     if (raw.phases.wave) profile.wave = toClip(*raw.phases.wave);
     if (raw.phases.link) profile.link = toClip(*raw.phases.link);
     if (raw.phases.spark) profile.spark = toClip(*raw.phases.spark);
@@ -290,6 +299,24 @@ const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfx
     case BattleVfxPhase::Dissipate: return profile.dissipate;
     }
     std::unreachable();
+}
+
+BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, float screenAngle, int frame, int duration)
+{
+    const auto& clip = *profile.strikeSubject;
+    const float x = std::cos(screenAngle), y = std::sin(screenAngle);
+    if (profile.animatedEmblem)
+    {
+        // Reflect across the vertical axis and bank slightly, keeping the crest above the tail.
+        const float facing = x < -.0001f ? -1.f : 1.f;
+        const int index = std::clamp(frame * clip.count / duration, 0, clip.count - 1);
+        return {clip.start + index, facing * y * .42f, {facing * clip.scale.x, clip.scale.y}};
+    }
+    // Undo the half-height projection of the authored views. Use the camera's
+    // projected attack vector so the paper camera can turn around a fighter.
+    const float turns = std::atan2(2.f * y, x) / (2.f * std::numbers::pi_v<float>);
+    const int view = static_cast<int>(std::round(turns * clip.count));
+    return {clip.start + (view + clip.count) % clip.count, 0.f, clip.scale};
 }
 
 float battleWugongBodyLength(const BattleVfxProfile& profile)

@@ -348,7 +348,8 @@ inline auto battleAttackSpriteSamples(const BattleAttackEffect& effect, Pointf p
         // Immediate contacts have no flight history. Leave one earlier pose between the hand and the tip.
         constexpr int lag = 2;
         constexpr int trailEnd = 10;
-        if (effect.SourceUnitId >= 0 && effect.Frame >= lag && effect.Frame < trailEnd)
+        if (effect.SourceUnitId >= 0 && effect.Frame >= lag && effect.Frame < trailEnd
+            && !(effect.WugongVfx && effect.WugongVfx->strikeSubject))
         {
             auto axis = effect.RenderDirection;
             axis.normXYTo(1);

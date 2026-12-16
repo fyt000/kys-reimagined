@@ -66,6 +66,10 @@ struct BattleVfxProfile
     BattleVfxClip impact;
     BattleVfxClip dissipate;
     std::optional<BattleVfxClip> strike;
+    // A strike's moving brush can carry one upright subject. Hand frames
+    // are indexed by azimuth, animal emblems by animation time.
+    std::optional<BattleVfxClip> strikeSubject;
+    bool animatedEmblem{};
     std::optional<BattleVfxClip> wave;
     std::optional<BattleVfxClip> link;
     std::optional<BattleVfxClip> spark;
@@ -104,6 +108,13 @@ void registerBattleCommonVfxPackage(BattleCommonVfxPackage package);
 std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId);
 const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfxPhase phase);
 float battleWugongBodyLength(const BattleVfxProfile& profile);
+struct BattleStrikeView
+{
+    int index;
+    float angle;
+    Pointf scale;
+};
+BattleStrikeView battleStrikeView(const BattleVfxProfile& profile, float screenAngle, int frame, int duration);
 BattleVfxClip battleCommonVfxClip(BattleCommonVfx clip);
 
 // Wavefronts and multi-target contacts share a smaller scale so they do not obscure units.

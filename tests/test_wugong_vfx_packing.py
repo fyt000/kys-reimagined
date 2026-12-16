@@ -9,6 +9,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 from tools.art.eft_viewer import discover_groups, load_animations, resolve_eft_root
+from tools.art.pack_strikes import pack as pack_strike
 from tools.art.pack_battle_vfx import (
     CHAIN,
     COMMON_CLIPS,
@@ -30,6 +31,47 @@ from tools.art.pack_battle_vfx import (
 
 
 class WugongPackingTests(unittest.TestCase):
+    def test_directional_pack_keeps_time_and_view_indices_separate(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            brush = Image.new('RGBA', (480, 336), 'white')
+            hand = Image.new('RGBA', (320, 320), 'gold')
+            for index in range(10):
+                brush.save(directory / f'42-strike-{index}.png')
+            for index in range(32):
+                hand.save(directory / f'42-pose-{index}.png')
+            sprite = Image.new('RGBA', (16, 16), 'white')
+            original = {phase: encode_clip([sprite], (4, 4), 2) for phase in (*PHASES, 'strike', 'wave')}
+            target = directory / '42.zip'
+            build_wugong_package(target, 42, original)
+            pack_strike(directory, directory, 42)
+            meta, clips = read_packaged_clips(target)
+            self.assertEqual(clips['wave'], original['wave'])
+            self.assertEqual(meta['phases']['wave']['start'], 14)
+            self.assertEqual(meta['phases']['pose']['start'], 15)
+            self.assertEqual(len(clips['pose'][0]), 32)
+            self.assertEqual(clips['pose'][1][0], (30, 30))
+            self.assertEqual(clips['strike'][1][0], (52, 28))
+            pack_strike(directory, directory, 42)
+            self.assertEqual(read_packaged_clips(target), (meta, clips))
+
+    def test_repacking_preserves_the_wake_under_a_directional_subject(self):
+        with TemporaryDirectory() as temp:
+            source = Path(temp)
+            art = Image.new('RGBA', (16, 12), 'gold')
+            for subject in ('pose', 'emblem'):
+                with self.subTest(subject=subject):
+                    original = {name: encode_clip([art], (4, 3), 2) for name in (*PHASES, 'strike', subject)}
+                    path = source / '241.zip'
+                    build_wugong_package(path, 241, original)
+                    replacement = encode_clip([Image.new('RGBA', (8, 8), 'red')], (2, 2))
+                    with patch('tools.art.pack_battle_vfx.painted_clips', return_value={'strike': replacement}):
+                        martial(source, source, 241, {4}, brushes_only=True)
+                    _, rebuilt = read_packaged_clips(path)
+                    self.assertEqual(rebuilt['strike'], original['strike'])
+                    self.assertEqual(rebuilt[subject], original[subject])
+                    self.assertIsInstance(rebuilt[subject][0], HiDpiFrames)
+
     def test_repack_rejects_inconsistent_density_within_a_clip(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / '241.zip'
@@ -200,6 +242,23 @@ class WugongSheetTests(unittest.TestCase):
             self.assertEqual(meta['bodyLength'], clips['flight'][1][0][0])
             martial(source, source, 241, {0, 4, CHAIN}, impact_only=True)
             self.assertEqual(read_packaged_clips(path), (meta, clips))
+
+    def test_signature_refresh_preserves_directional_layers_and_scale(self):
+        with TemporaryDirectory() as temp:
+            source = Path(temp)
+            art = Image.new('RGBA', (16, 16), 'gold')
+            base = {p: encode_clip([art], (4, 4)) for p in (*PHASES, 'strike')}
+            build_wugong_package(source / 'signature/224.zip', 224, base, signature=True)
+            layered = dict(base, strike=encode_clip([art], (6, 5), 2), pose=encode_clip([art], (4, 4), 2))
+            target = source / '224.zip'
+            build_wugong_package(target, 224, layered, signature=True, styles={'pose': ((1.3, 1.3), 1.)})
+            with patch('tools.art.pack_battle_vfx.painted_clips', return_value={'strike': base['strike']}):
+                martial(source, source, 224, {4})
+            meta, clips = read_packaged_clips(target)
+            self.assertTrue(meta['signature'])
+            self.assertEqual(meta['phases']['pose']['scale'], [1.3, 1.3])
+            self.assertEqual(clips['pose'], layered['pose'])
+            self.assertEqual(clips['strike'], layered['strike'])
 
     def test_signature_packs_from_source_without_a_seeded_output(self):
         with TemporaryDirectory() as temp:

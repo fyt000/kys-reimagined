@@ -32,6 +32,8 @@ DEFAULT_PHASE_STYLE = {
     'impact':    ((0.74, 0.74), 1.00),
     'dissipate': ((0.78, 0.78), 0.85),
     'strike':    ((0.74, 0.74), 1.00),
+    'pose':      ((1.00, 1.00), 1.00),
+    'emblem':    ((0.66, 0.66), 1.00),
     'wave':      ((1.00, 1.00), 1.00),
     'link':      ((1.00, 1.00), 1.00),
     'spark':     ((1.00, 1.00), 1.00),
@@ -733,6 +735,13 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
     signature_source = source / 'signature' / target.name
     if flight in SIGNATURE_IDS and not (impact_only or brushes_only) and signature_source.exists():
         existing_meta, existing_clips = read_packaged_clips(signature_source)
+        # Signature masters predate the directional layers in the runtime packs.
+        if target.exists():
+            runtime_meta, runtime = read_packaged_clips(target)
+            if 'pose' in runtime:
+                for phase in ('strike', 'pose'):
+                    existing_clips[phase] = runtime[phase]
+                    existing_meta['phases'][phase] = runtime_meta['phases'][phase]
     elif target.exists():
         existing_meta, existing_clips = read_packaged_clips(target)
     elif impact_only or brushes_only:
@@ -756,6 +765,10 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
     compact_chain = forms == {CHAIN} and flight != 305
     phase_clips = dict(existing_clips)
     painted = painted_clips(source, flight, impact_only=impact_only, required=brushes_only)
+    # A layered strike already has a procedural wake. Legacy melee sheets
+    # contain the entire subject and would draw a second hand underneath it.
+    if 'pose' in phase_clips or 'emblem' in phase_clips:
+        painted.pop('strike', None)
     for phase_idx, phase in enumerate(PHASES):
         # Fan conversions may still need a strip from the old base sheet.
         build_strip = phase == 'flight' and wave and 'wave' not in painted

@@ -644,6 +644,19 @@ void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& p
     const int index = clip.start + localFrame;
     if (index < 0 || index >= group.getTextureCount()) return;
     const float contactScale = piercing && phase == BattleVfxPhase::Impact && !profile.signature ? .72f : 1.0f;
+    if (phase == BattleVfxPhase::Strike && profile.strikeSubject)
+    {
+        const float windup = std::clamp(frame * .25f, 0.f, 1.f);
+        const float size = scale * (.68f + .32f * windup);
+        // The contact stays on the target. Keep the hand just behind it and
+        // rotate only the energy brush, including the thin pressure front.
+        const Pointf center = anchor - Pointf{std::cos(angle), std::sin(angle)} * (size * 12.f);
+        drawBattleVfxSpriteTexture(group.group_[index], clip.scale, clip.alpha, center, size, angle, reveal, alpha);
+        const auto view = battleStrikeView(profile, angle, frame, duration);
+        drawBattleVfxSpriteTexture(group.group_[view.index], view.scale, profile.strikeSubject->alpha,
+            center, size, view.angle, 1.f, alpha);
+        return;
+    }
     drawBattleVfxSpriteTexture(group.group_[index], clip.scale, clip.alpha,
         anchor, scale * contactScale, angle, reveal, alpha);
 }

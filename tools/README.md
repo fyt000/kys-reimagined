@@ -65,6 +65,8 @@ After changing approved runtime assets, refresh `./bootstrap.ps1 -Profile full`.
 
 `pack-vfx` keeps 2× clips at double resolution when the source provides enough pixels in both dimensions. For the shared fire ring, place a transparent `cue-fire.png` in the source directory with four columns and three rows in playback order, at least 76×76 pixels per cell. Without this sheet, a common repack retains an existing 2× ring. A clean build with only `common/cue_fire.zip` uses the legacy ring.
 
+For directional melee art, run `python -m tools.art.pack_strikes` after the base packages exist. This updates the tracked ZIPs in place. Use `--destination` with a copy of the packages for review. The [offline painter](art/paint_strikes.cjs) requires Node.js and `@napi-rs/canvas@0.1.80` for regeneration only. Install it with `npm install --prefix tmp/strike-art --no-save @napi-rs/canvas@0.1.80` and set `$env:NODE_PATH = (Resolve-Path tmp/strike-art/node_modules).Path` in PowerShell. Each animated `strike` brush carries either 32 `pose` frames ordered by azimuth from +X toward +Y, or the original animated `emblem` mirrored for leftward strikes. Both use the same contact anchor.
+
 ## Role data
 
 Edit [chess_roles.yaml](../config/chess_roles.yaml) for role definitions. Builds and bootstrap run [the role compiler](content/compile_roles.py) to generate `chess_roles.bin`. Packaged games use the compiled catalog. Development runs can read the YAML directly when the catalog is missing or older than the source.

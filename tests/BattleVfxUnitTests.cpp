@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <string>
 
 using namespace KysChess;
@@ -81,6 +82,50 @@ constexpr std::string_view kSignatureWithStrikeJson = R"({
   }
 })";
 } // namespace
+
+TEST_CASE("Melee hand azimuth follows the projected direction and never rolls", "[battle][vfx]")
+{
+    auto json = std::string(kSignatureWithStrikeJson);
+    json.insert(json.find("\"strike\""), R"("pose":{"start":52,"count":32},)");
+    CHECK_FALSE(parseBattleVfxProfile(1, json, 83));
+    auto profile = parseBattleVfxProfile(1, json, 84);
+    REQUIRE(profile);
+    REQUIRE(profile->strikeSubject);
+    for (int i = 0; i < 32; ++i)
+    {
+        const float angle = i * std::numbers::pi_v<float> / 16;
+        const auto view = battleStrikeView(*profile, std::atan2(.5f * std::sin(angle), std::cos(angle)), 8, 14);
+        CHECK(view.index == 52 + i);
+        CHECK(view.angle == 0);
+        CHECK(view.scale.x > 0);
+    }
+    CHECK(battleStrikeView(*profile, -.001f, 0, 14).index == 52);
+    BattleAttackEffect effect;
+    effect.WugongVfx = *profile;
+    effect.WugongPhase = BattleVfxPhase::Strike;
+    effect.SourceUnitId = 1;
+    effect.Frame = 4;
+    effect.RenderDirection = {1, 0};
+    CHECK(std::ranges::distance(battleAttackSpriteSamples(effect, {50, 0})) == 1);
+    json.insert(json.find("\"pose\""), R"("emblem":{"start":52,"count":8},)");
+    CHECK_FALSE(parseBattleVfxProfile(1, json, 84));
+}
+
+TEST_CASE("Animal strikes mirror horizontally while their animation advances", "[battle][vfx]")
+{
+    auto json = std::string(kSignatureWithStrikeJson);
+    json.insert(json.find("\"strike\""), R"("emblem":{"start":52,"count":10},)");
+    auto profile = parseBattleVfxProfile(1, json, 62);
+    REQUIRE(profile);
+    const auto right = battleStrikeView(*profile, .6f, 0, 14);
+    const auto left = battleStrikeView(*profile, 2.6f, 13, 14);
+    CHECK(right.index == 52);
+    CHECK(left.index == 61);
+    CHECK(right.scale.x == -left.scale.x);
+    CHECK(left.scale.x < 0);
+    CHECK(left.scale.y > 0);
+    CHECK(std::abs(left.angle) < .5f);
+}
 
 TEST_CASE("Self-contained VFX package JSON parses phases, optional wave, light color, and body length", "[battle][vfx]")
 {
