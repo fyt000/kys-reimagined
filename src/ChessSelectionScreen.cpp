@@ -909,12 +909,40 @@ void ChessSelectionScreen::compose()
         return;
     }
     UiRect catalogue{ 16, 80, 1248, 560 };
+    if (!headerSynergies_.empty())
+    {
+        const UiRect synergyBar{ 16, 72, 1248, 44 };
+        panel(synergyBar.x, synergyBar.y, synergyBar.w, synergyBar.h);
+        label("潛在羈絆", 16, synergyBar.x + 12, synergyBar.y + 13, muted, 76);
+        int chipX = synergyBar.x + 96;
+        constexpr int chipW = 84;
+        constexpr int chipGap = 6;
+        for (int i = 0; i < static_cast<int>(headerSynergies_.size()); ++i)
+        {
+            if (chipX + chipW > synergyBar.x + synergyBar.w - 12) break;
+            const auto& badge = headerSynergies_[i];
+            const UiRect chip{ chipX, synergyBar.y + 4, chipW, 36 };
+            auto& ctrl = detailControl({ControlKey::Synergy, "header-synergy", {i}}, chip, {});
+            std::string tip = badge.tooltipHeading;
+            for (const auto& line : badge.tooltipEffects)
+            {
+                if (!tip.empty()) tip += "\n";
+                tip += line;
+            }
+            ctrl.tooltip = std::move(tip);
+            asset("chess-synergies", badge.iconId, { chip.x, chip.y, 36, 36 }, false, badge.active ? gold : muted);
+            const int countSize = std::min(20, (chip.w - 38) * 2 / std::max(1, Font::getTextDrawSize(badge.countText)));
+            label(badge.countText, countSize, chip.x + 38, chip.y + (chip.h - countSize) / 2, badge.active ? ink : muted, chip.w - 38);
+            chipX += chipW + chipGap;
+        }
+        catalogue = { 16, 122, 1248, 518 };
+    }
     const auto inspectionFrame = UiGeometry::takeRight(catalogue, 360, 16);
     panel(catalogue.x, catalogue.y, catalogue.w, catalogue.h);
     int tabX = 32;
     const auto tab = [&](const std::string& caption, const std::string& category)
     {
-        UiRect frame{ tabX, 92, std::max(64, Font::getTextDrawSize(caption) * 8 + 28), 44 };
+        UiRect frame{ tabX, catalogue.y + 12, std::max(64, Font::getTextDrawSize(caption) * 8 + 28), 44 };
         if (category_ == category)
         {
             UIRenderer::getInstance()->fillColor(gold, frame.x + 8, frame.y + 40, frame.w - 16, 2);
@@ -958,7 +986,7 @@ void ChessSelectionScreen::compose()
     }
     renderer->popClip();
     cards_->drawScrollbars();
-    if (visible_.empty()) label("沒有符合的項目", 20, 48, 190, muted, 768);
+    if (visible_.empty()) label("沒有符合的項目", 20, catalogue.x + 32, catalogue.y + 110, muted, 768);
     if (!visible_.empty() || inspection_)
     {
         inspector(inspectionFrame);

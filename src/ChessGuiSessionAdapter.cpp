@@ -97,6 +97,7 @@ struct SessionMenuData
     ChessSelectionPosition* position{};
     std::optional<ChessSelectionLineupPanel> lineup;
     std::vector<ChessSelectionHeaderTab> headerTabs;
+    std::vector<ChessSelectionSynergyBadge> headerSynergies;
     std::optional<int>* selectedHeaderTab{};
 };
 
@@ -593,6 +594,10 @@ ChessSelectionLineupPanel buildRewardLineupContext(const ChessGameSession& sessi
     if (!data.headerTabs.empty())
     {
         menu.setHeaderTabs(data.headerTabs);
+    }
+    if (!data.headerSynergies.empty())
+    {
+        menu.setHeaderSynergies(data.headerSynergies);
     }
     menu.setExitable(exitable);
     menu.setDetailRenderer(std::move(detailRenderer));
@@ -1861,7 +1866,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseLegendary(UiFlow& ui, const ChessLega
 UiTask<void> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
 {
     int activeTab = 0;
-    std::array<ChessSelectionPosition, 4> tabPositions;
+    std::array<ChessSelectionPosition, 5> tabPositions;
     const auto makeTabs = [&](int current)
     {
         return std::vector<ChessSelectionHeaderTab>{
@@ -1869,6 +1874,7 @@ UiTask<void> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
             { .label = "棋子", .value = 1, .selected = current == 1 },
             { .label = "內功", .value = 2, .selected = current == 2 },
             { .label = "效果", .value = 3, .selected = current == 3 },
+            { .label = "收藏", .value = 4, .selected = current == 4 },
         };
     };
     for (;;)
@@ -1886,9 +1892,13 @@ UiTask<void> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
         {
             co_await viewNeigong(ui, makeTabs(2), &nextTab, &tabPositions[2]);
         }
-        else
+        else if (activeTab == 3)
         {
             co_await viewEffects(ui, makeTabs(3), &nextTab, &tabPositions[3]);
+        }
+        else
+        {
+            co_await viewFavorites(ui, makeTabs(4), &nextTab, &tabPositions[4]);
         }
         if (!nextTab)
         {
@@ -2105,6 +2115,81 @@ UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui,
         data.cards.push_back(std::move(card));
     }
     co_await runSelection(ui, data.headerTabs.empty() ? "棋子一覽" : "圖鑑", data);
+}
+
+UiTask<void> ChessGuiSessionAdapter::viewFavorites(UiFlow& ui,
+    std::vector<ChessSelectionHeaderTab> headerTabs, std::optional<int>* selectedHeaderTab,
+    ChessSelectionPosition* position)
+{
+    SessionMenuData data;
+    data.browseOnly = true;
+    data.position = position;
+    data.headerTabs = std::move(headerTabs);
+    data.selectedHeaderTab = selectedHeaderTab;
+    const auto& favorites = Save::getInstance()->chessFavorites();
+    if (favorites.empty())
+    {
+        data.headerNote = "尚未收藏任何棋子，可在棋子圖鑑或整備商店中點擊書籤收藏";
+    }
+    std::set<int> owned;
+    for (const auto& [instanceId, piece] : session_.state().roster)
+    {
+        owned.insert(piece.roleId);
+    }
+    ChessSessionState previewState;
+    previewState.talent = session_.state().talent;
+    previewState.selectedTalentComboId = session_.state().selectedTalentComboId;
+    previewState.backboneConvertedRoleId = session_.state().backboneConvertedRoleId;
+    int nextInstanceId = 1;
+    for (const int roleId : buildChessPoolBrowseOrder(session_.content()))
+    {
+        if (!favorites.contains(roleId))
+        {
+            continue;
+        }
+        auto card = roleCard(session_, roleId);
+        card.subtitle = owned.contains(roleId) ? "已招募 · 收藏" : "收藏";
+        card.allowFavorite = true;
+        data.cards.push_back(std::move(card));
+
+        decltype(previewState.roster)::mapped_type unit;
+        unit.instanceId = nextInstanceId++;
+        unit.roleId = roleId;
+        unit.star = 1;
+        unit.deployed = true;
+        previewState.roster.emplace(unit.instanceId, std::move(unit));
+    }
+    if (!favorites.empty())
+    {
+        for (const auto& [definition, progress] : chessPreparationCombos(previewState, session_.content()))
+        {
+            if (progress.effectiveCount <= 0)
+            {
+                continue;
+            }
+            const auto& combo = *definition;
+            const auto metadata = chessComboMetadata(session_.content(), combo, progress.physicalCount, progress.effectiveCount,
+                progress.activeThresholdIndex, progress.nextThresholdIndex, progress.contributions,
+                EffectDescriptionStyle::Compact, progress.requiredCounts);
+            ChessSelectionSynergyBadge badge{
+                .iconId = combo.iconId,
+                .countText = chessCompactComboCount(progress),
+                .active = progress.active,
+            };
+            const int thresholdIndex = metadata.activeThresholdIndex >= 0 ? metadata.activeThresholdIndex : 0;
+            if (thresholdIndex < static_cast<int>(metadata.thresholds.size()))
+            {
+                const auto& threshold = metadata.thresholds[thresholdIndex];
+                badge.tooltipHeading = combo.name + " · " + threshold.name;
+                for (const auto& row : panelTextRowsForEffectDescription(threshold.effects))
+                {
+                    badge.tooltipEffects.push_back(row.text);
+                }
+            }
+            data.headerSynergies.push_back(std::move(badge));
+        }
+    }
+    co_await runSelection(ui, data.headerTabs.empty() ? "收藏一覽" : "圖鑑", data);
 }
 
 UiTask<void> ChessGuiSessionAdapter::viewNeigong(UiFlow& ui,

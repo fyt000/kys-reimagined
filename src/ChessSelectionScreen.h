@@ -141,6 +141,15 @@ struct ChessSelectionLineupPanel
 };
 
 // Shared cards and inspector; selection only updates the preview, and only an explicit action commits.
+struct ChessSelectionSynergyBadge
+{
+    int iconId{};
+    std::string countText;
+    bool active{};
+    std::string tooltipHeading;
+    std::vector<std::string> tooltipEffects;
+};
+
 class ChessSelectionScreen : public UiScreen<int>
 {
 public:
@@ -193,6 +202,8 @@ public:
     void setHeaderNote(std::string note) { headerNote_ = std::move(note); }
 
     void setHeaderTabs(std::vector<ChessSelectionHeaderTab> tabs) { headerTabs_ = std::move(tabs); }
+
+    void setHeaderSynergies(std::vector<ChessSelectionSynergyBadge> synergies) { headerSynergies_ = std::move(synergies); }
 
     std::optional<int> selectedHeaderTab() const { return selectedHeaderTab_; }
 
@@ -256,6 +267,7 @@ private:
     std::string title_;
     std::string headerNote_;
     std::vector<ChessSelectionHeaderTab> headerTabs_;
+    std::vector<ChessSelectionSynergyBadge> headerSynergies_;
     std::optional<int> selectedHeaderTab_;
     std::vector<ChessSelectionItem> items_;
     std::vector<int> visible_;

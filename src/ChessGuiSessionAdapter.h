@@ -62,6 +62,9 @@ private:
     [[nodiscard]] UiTask<void> viewEffects(UiFlow& ui,
         std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr,
         ChessSelectionPosition* position = nullptr);
+    [[nodiscard]] UiTask<void> viewFavorites(UiFlow& ui,
+        std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr,
+        ChessSelectionPosition* position = nullptr);
     [[nodiscard]] UiTask<void> showGameGuide(UiFlow& ui);
     [[nodiscard]] UiTask<void> showSystemSettings(UiFlow& ui);
     [[nodiscard]] UiTask<void> chooseChallenge(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
