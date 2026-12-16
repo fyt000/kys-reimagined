@@ -2336,7 +2336,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui)
             std::ranges::stable_sort(availableOptions, {}, [&](const ChessRewardOption& option) {
                 const auto* definition = equipmentDefinition(session_.content(), option.value);
                 assert(definition);
-                return std::pair{definition->tier, definition->equipType};
+                return std::tuple{option.goldCost, definition->tier, definition->equipType};
             });
         }
         SessionMenuData data;
