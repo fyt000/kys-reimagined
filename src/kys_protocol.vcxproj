@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{224251AB-9818-4FFB-A060-2C21373C9891}</ProjectGuid>
+    <ProjectName>kys_protocol</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <KysDefinitions>KYS_HEADLESS_CORE</KysDefinitions>
+  </PropertyGroup>
+  <Import Project="KysLibrary.props" />
+  <ItemGroup>
+    <ClCompile Include="ChessJsonProtocol.cpp" />
+    <ClCompile Include="ChessJsonCodec.cpp" />
+    <ClCompile Include="ChessCliController.cpp" />
+    <ClCompile Include="ChessAsciiBoard.cpp" />
+    <ClCompile Include="ChessObservationText.cpp" />
+    <ClCompile Include="ChessTournament.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

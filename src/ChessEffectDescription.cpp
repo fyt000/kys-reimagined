@@ -1,5 +1,6 @@
 #include "ChessEffectDescription.h"
 
+#include <format>
 #include <cassert>
 #include <charconv>
 

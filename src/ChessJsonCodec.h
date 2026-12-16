@@ -47,6 +47,10 @@ std::string writeJson(const T& value)
     return result ? std::move(result.value()) : std::string{};
 }
 
+// Share the protocol and test instantiations of these serializers.
+extern template std::optional<ResponseDto> readJson<ResponseDto>(std::string_view);
+extern template std::string writeJson<SummaryActionResultDto>(const SummaryActionResultDto&);
+
 std::optional<ObservationDetail> parseObservationDetail(std::string_view value);
 std::optional<ActionResponseDetail> parseActionResponseDetail(std::string_view value);
 std::optional<PreparedBattleDetail> parsePreparedBattleDetail(std::string_view value);

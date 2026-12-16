@@ -1,5 +1,6 @@
 #include "EffectCommandTestHelpers.h"
 #include "ChessGameplayEffect.h"
+#include <format>
 #include <yaml-cpp/yaml.h>
 #include "battle/BattleCore.h"
 #include "BattleLogTestHelpers.h"

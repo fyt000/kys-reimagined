@@ -65,6 +65,17 @@ target_link_libraries(kys_chess_core PUBLIC
 )
 kys_enable_deterministic_floating_point(kys_chess_core)
 
+if(KYS_BUILD_CHESS_CLI OR BUILD_TESTING)
+    kys_collect_protocol_sources(KYS_PROTOCOL_SOURCES "${KYS_ROOT}")
+    add_library(kys_protocol STATIC ${KYS_PROTOCOL_SOURCES})
+    target_compile_definitions(kys_protocol PRIVATE KYS_HEADLESS_CORE NOMINMAX)
+    target_link_libraries(kys_protocol PUBLIC kys_chess_core)
+    kys_enable_deterministic_floating_point(kys_protocol)
+    if(MSVC)
+        target_compile_options(kys_protocol PRIVATE /MP /bigobj /Zc:preprocessor /utf-8)
+    endif()
+endif()
+
 set(KYS_BATTLE_MAPS_OUTPUT "${KYS_ROOT}/config/chess_maps.bin")
 add_custom_command(
     OUTPUT "${KYS_BATTLE_MAPS_OUTPUT}"
@@ -147,7 +158,6 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
     find_package(Boost REQUIRED COMPONENTS cobalt)
     kys_collect_support_sources(KYS_GAME_SUPPORT_SOURCES "${KYS_ROOT}")
     kys_collect_top_level_sources(KYS_GAME_LIB_SOURCES "${KYS_ROOT}")
-    kys_collect_chess_core_sources(KYS_CHESS_CORE_SOURCES "${KYS_ROOT}")
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES ${KYS_CHESS_CORE_SOURCES})
     get_filename_component(KYS_ENTRY_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kys.cpp" REALPATH)
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES "${KYS_ENTRY_SOURCE}")
@@ -219,7 +229,7 @@ if(KYS_BUILD_CHESS_CLI)
     endif()
     target_include_directories(kys_chess_cli PRIVATE ${KYS_COMMON_INCLUDES})
     target_compile_definitions(kys_chess_cli PRIVATE KYS_HEADLESS_CORE NOMINMAX)
-    target_link_libraries(kys_chess_cli PRIVATE kys_chess_core kys_battle_core)
+    target_link_libraries(kys_chess_cli PRIVATE kys_protocol)
     kys_enable_deterministic_floating_point(kys_chess_cli)
 endif()
 
@@ -384,7 +394,7 @@ if(BUILD_TESTING)
         "${KYS_ROOT}/tools/kys_effect_schema_codegen"
     )
     target_compile_definitions(kys_tests PRIVATE ${KYS_COMMON_DEFINITIONS})
-    target_link_libraries(kys_tests PRIVATE kys_game_lib Catch2::Catch2)
+    target_link_libraries(kys_tests PRIVATE kys_game_lib kys_protocol Catch2::Catch2)
 
     if(MSVC)
         target_compile_options(kys_tests PRIVATE /MP /bigobj /Zc:preprocessor /utf-8)

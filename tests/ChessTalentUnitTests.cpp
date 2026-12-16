@@ -17,6 +17,7 @@
 #include "BattleStarStats.h"
 #include "battle/BattleDamageSystem.h"
 
+#include <format>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>

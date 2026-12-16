@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{44133787-FACA-4636-8C55-B941EF0259CD}</ProjectGuid>
+    <ProjectName>kys_game_support</ProjectName>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <KysDefinitions>WITH_NETWORK;WIN32;_CONSOLE</KysDefinitions>
+  </PropertyGroup>
+  <Import Project="KysLibrary.props" />
+  <ItemGroup>
+    <ClCompile Include="UiLoop.cpp" />
+    <ClCompile Include="MidiSequence.cpp" />
+    <ClCompile Include="MusicSynth.cpp" />
+    <ClCompile Include="UiSession.cpp" />
+    <ClCompile Include="UiFlow.cpp" />
+    <ClCompile Include="UiActions.cpp" />
+    <ClCompile Include="Widget.cpp" />
+    <ClCompile Include="SubMapData.cpp" />
+    <ClCompile Include="SpriteAtlas.cpp" />
+    <ClCompile Include="SpriteDecodeJob.cpp" />
+    <ClCompile Include="TextureUpload.cpp" />
+    <ClCompile Include="BattleFogOfWar.cpp" />
+    <ClCompile Include="BattleAirTearing.cpp" />
+    <ClCompile Include="BattleAtmosphere.cpp" />
+    <ClCompile Include="CaveArt.cpp" />
+    <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="BattleWugongVfx.cpp" />
+    <ClCompile Include="BattleStatusVfx.cpp" />
+    <ClCompile Include="BattleSceneCamera.cpp" />
+    <ClCompile Include="PointerInput.cpp" />
+    <ClCompile Include="BattleSceneControls.cpp" />
+    <ClCompile Include="BattleScenePaperCameraTouch.cpp" />
+    <ClCompile Include="PaperCameraControlMath.cpp" />
+    <ClCompile Include="BattleSceneFrameApplier.cpp" />
+    <ClCompile Include="BattleScenePauseControl.cpp" />
+    <ClCompile Include="BattleSceneUnitStore.cpp" />
+    <ClCompile Include="BattleLogPresenter.cpp" />
+    <ClCompile Include="ChessContextMenu.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

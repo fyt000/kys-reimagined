@@ -7,6 +7,7 @@
 #include "ChessBattlePlanner.h"
 #include "BattleSetupFactory.h"
 
+#include <format>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace KysChess;

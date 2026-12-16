@@ -3,11 +3,26 @@ function(kys_normalize_root out_var kys_root)
     set(${out_var} "${kys_root_abs}" PARENT_SCOPE)
 endfunction()
 
+function(kys_collect_protocol_sources out_var kys_root)
+    kys_normalize_root(kys_root_abs "${kys_root}")
+    set(${out_var}
+        "${kys_root_abs}/src/ChessJsonProtocol.cpp"
+        "${kys_root_abs}/src/ChessJsonCodec.cpp"
+        "${kys_root_abs}/src/ChessCliController.cpp"
+        "${kys_root_abs}/src/ChessAsciiBoard.cpp"
+        "${kys_root_abs}/src/ChessObservationText.cpp"
+        "${kys_root_abs}/src/ChessTournament.cpp"
+        PARENT_SCOPE
+    )
+endfunction()
+
 function(kys_collect_top_level_sources out_var kys_root)
     kys_normalize_root(kys_root_abs "${kys_root}")
     file(GLOB sources CONFIGURE_DEPENDS
         "${kys_root_abs}/src/*.cpp"
     )
+    kys_collect_protocol_sources(protocol "${kys_root_abs}")
+    list(REMOVE_ITEM sources ${protocol} "${kys_root_abs}/src/ChessBattleTerms.cpp")
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()
 
@@ -16,6 +31,7 @@ function(kys_collect_battle_sources out_var kys_root)
     file(GLOB sources CONFIGURE_DEPENDS
         "${kys_root_abs}/src/battle/*.cpp"
     )
+    list(APPEND sources "${kys_root_abs}/src/ChessBattleTerms.cpp")
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()
 
@@ -36,7 +52,6 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/BattleSetupFactory.cpp"
         "${kys_root_abs}/src/BattleSummaryBuilder.cpp"
         "${kys_root_abs}/src/HeadlessBattleRunner.cpp"
-        "${kys_root_abs}/src/ChessAsciiBoard.cpp"
         "${kys_root_abs}/src/ChessBalance.cpp"
         "${kys_root_abs}/src/ChessBattleAnalysis.cpp"
         "${kys_root_abs}/src/ChessBattleResultModel.cpp"
@@ -54,7 +69,6 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/ChessBattlePlanner.cpp"
         "${kys_root_abs}/src/ChessBattleText.cpp"
         "${kys_root_abs}/src/ChessCatalogQueries.cpp"
-        "${kys_root_abs}/src/ChessCliController.cpp"
         "${kys_root_abs}/src/ChessCombo.cpp"
         "${kys_root_abs}/src/ChessContentLoader.cpp"
         "${kys_root_abs}/src/ChessDiagnostics.cpp"
@@ -63,12 +77,9 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/ChessGameQueries.cpp"
         "${kys_root_abs}/src/ChessGameSession.cpp"
         "${kys_root_abs}/src/GameVersion.cpp"
-        "${kys_root_abs}/src/ChessJsonCodec.cpp"
-        "${kys_root_abs}/src/ChessJsonProtocol.cpp"
         "${kys_root_abs}/src/ChessManagementRules.cpp"
         "${kys_root_abs}/src/ChessNeigong.cpp"
         "${kys_root_abs}/src/ChessNonBattleRules.cpp"
-        "${kys_root_abs}/src/ChessObservationText.cpp"
         "${kys_root_abs}/src/ChessProgressionPlan.cpp"
         "${kys_root_abs}/src/ChessProgressionRules.cpp"
         "${kys_root_abs}/src/ChessSubSceneCatalog.cpp"
@@ -86,7 +97,6 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/ChessSaveStore.cpp"
         "${kys_root_abs}/src/ChessSessionCheckpoint.cpp"
         "${kys_root_abs}/src/ChessStandaloneBattle.cpp"
-        "${kys_root_abs}/src/ChessTournament.cpp"
         "${kys_root_abs}/src/BiomeKit.cpp"
         "${kys_root_abs}/src/InMemZipReader.cpp"
         "${kys_root_abs}/src/FileUtil.cpp"
@@ -98,8 +108,6 @@ endfunction()
 function(kys_collect_all_game_sources out_var kys_root)
     kys_normalize_root(kys_root_abs "${kys_root}")
     kys_collect_top_level_sources(top_level_sources "${kys_root}")
-    # Tournament execution is only used by the CLI and its tests.
-    list(REMOVE_ITEM top_level_sources "${kys_root_abs}/src/ChessTournament.cpp")
     kys_collect_battle_sources(battle_sources "${kys_root}")
     kys_collect_support_sources(support_sources "${kys_root}")
     set(${out_var}

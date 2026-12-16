@@ -123,16 +123,9 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="UiLoop.cpp" />
-    <ClCompile Include="UiFlow.cpp" />
-    <ClCompile Include="UiActions.cpp" />
-    <ClCompile Include="UiSession.cpp" />
-    <ClCompile Include="Widget.cpp" />
     <ClCompile Include="UiSdlDriver.cpp" />
     <ClCompile Include="AtlasManager.cpp" />
-    <ClCompile Include="Camera.cpp" />
     <ClCompile Include="ChessApplicationSessionHost.cpp" />
-    <ClCompile Include="ChessContextMenu.cpp" />
     <ClCompile Include="ChessGuiSessionAdapter.cpp" />
     <ClCompile Include="ChessPreparationScreen.cpp" />
     <ClCompile Include="ChessProgressionScreen.cpp" />
@@ -144,39 +137,20 @@
     <ClCompile Include="ChessUiCommon.cpp" />
     <ClCompile Include="ChessGlossaryUi.cpp" />
     <ClCompile Include="Engine.cpp" />
-    <ClCompile Include="SpriteAtlas.cpp" />
-    <ClCompile Include="TextureUpload.cpp" />
-    <ClCompile Include="PointerInput.cpp" />
-    <ClCompile Include="BattleSceneControls.cpp" />
-    <ClCompile Include="BattleScenePaperCameraTouch.cpp" />
-    <ClCompile Include="PaperCameraControlMath.cpp" />
     <ClCompile Include="..\others\Hanz2Piny.cpp" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Audio.cpp" />
-    <ClCompile Include="MidiSequence.cpp" />
-    <ClCompile Include="MusicSynth.cpp" />
-    <ClCompile Include="BattleSceneCamera.cpp" />
-    <ClCompile Include="BattleSceneFrameApplier.cpp" />
     <ClCompile Include="BattlePositionSwap.cpp" />
     <ClCompile Include="BattleSceneHud.cpp" />
     <ClCompile Include="BattleSceneRenderCommon.cpp" />
     <ClCompile Include="BattleSceneClassicRenderer.cpp" />
     <ClCompile Include="BattleScenePaperRenderer.cpp" />
     <ClCompile Include="BattleSceneMapState.cpp" />
-    <ClCompile Include="BattleScenePauseControl.cpp" />
-    <ClCompile Include="BattleSceneUnitStore.cpp" />
     <ClCompile Include="BattleLogView.cpp" />
     <ClCompile Include="ChangelogView.cpp" />
-    <ClCompile Include="BattleLogPresenter.cpp" />
     <ClCompile Include="BattleSceneHades.cpp" />
-    <ClCompile Include="BattleFogOfWar.cpp" />
-    <ClCompile Include="BattleAirTearing.cpp" />
-    <ClCompile Include="BattleAtmosphere.cpp" />
-    <ClCompile Include="CaveArt.cpp" />
     <ClCompile Include="BattleAtmosphereRenderer.cpp" />
     <ClCompile Include="BattleGroundSlam.cpp" />
-    <ClCompile Include="BattleWugongVfx.cpp" />
-    <ClCompile Include="BattleStatusVfx.cpp" />
     <ClCompile Include="BattleVfxRenderer.cpp" />
     <ClCompile Include="BattleSceneInspector.cpp" />
     <ClCompile Include="BattleStatsView.cpp" />
@@ -200,12 +174,10 @@
     <ClCompile Include="Menu.cpp" />
     <ClCompile Include="Point.cpp" />
     <ClCompile Include="Save.cpp" />
-    <ClCompile Include="SubMapData.cpp" />
     <ClCompile Include="GameSave.cpp" />
     <ClCompile Include="ScenePreloader.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="TextureManager.cpp" />
-    <ClCompile Include="SpriteDecodeJob.cpp" />
     <ClCompile Include="UISave.cpp" />
     <ClCompile Include="Weather.cpp" />
   </ItemGroup>
@@ -402,6 +374,7 @@
       <Project>{B7EEBD15-7E02-4B53-A70B-130B90DBB77D}</Project>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
+    <ProjectReference Include="kys_game_support.vcxproj"><Project>{44133787-FACA-4636-8C55-B941EF0259CD}</Project></ProjectReference>
     <ProjectReference Include="kys_battle_core.vcxproj">
       <Project>{A5BBAA12-11B7-4FE9-B2B7-55DC2A08E401}</Project>
     </ProjectReference>

@@ -4,6 +4,7 @@
 #include "BattleLogSegments.h"
 #include "../Find.h"
 
+#include <format>
 #include <algorithm>
 #include <cassert>
 #include <cmath>

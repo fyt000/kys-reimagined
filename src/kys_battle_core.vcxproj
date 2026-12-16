@@ -34,7 +34,10 @@
       <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
-  <ItemGroup><ClCompile Include="battle\*.cpp" /></ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="battle\*.cpp" />
+    <ClCompile Include="ChessBattleTerms.cpp" />
+  </ItemGroup>
   <ItemGroup><ClInclude Include="battle\*.h" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -27,6 +27,9 @@
 namespace KysChess::ProtocolDetail
 {
 
+template std::optional<ResponseDto> readJson<ResponseDto>(std::string_view);
+template std::string writeJson<SummaryActionResultDto>(const SummaryActionResultDto&);
+
 std::optional<ObservationDetail> parseObservationDetail(std::string_view value)
 {
     if (value == "compact") return ObservationDetail::Compact;
