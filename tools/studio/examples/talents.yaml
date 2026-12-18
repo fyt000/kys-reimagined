@@ -1,0 +1,16 @@
+# New game, Hard, then inspect all five talents and return to the difficulty picker.
+scene: title
+frames: 96
+simplified: false
+events:
+  - [7, click, 410, 546]
+  - [22, click, 1050, 570]
+  - [37, click, 120, 134]
+  - [42, key, Down]
+  - [47, click, 120, 336]
+  - [52, click, 120, 442]
+  - [57, click, 120, 544]
+  - [62, key, End]
+  - [67, key, Home]
+  - [72, key, Escape]
+  - [87, key, Escape]

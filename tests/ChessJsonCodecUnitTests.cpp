@@ -108,23 +108,9 @@ TEST_CASE("JSON codec battle projections keep summary and compact reports bounde
           "[chess][json-codec][projection][battle]")
 {
     ChessGameSession session(configuredMapChoiceContent(), 74);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    REQUIRE(session.submitAndDrain(buySlot(1)).accepted);
-    REQUIRE(session.submitAndDrain(buySlot(2)).accepted);
-    ChessAction deployment;
-    deployment.type = ChessActionType::SetDeployment;
-    deployment.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deployment).accepted);
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(session.submitAndDrain(prepare).accepted);
-    ChessAction map;
-    map.type = ChessActionType::ChooseMap;
-    map.mapId = session.state().preparedBattle->mapCandidates.front();
-    REQUIRE(session.submitAndDrain(map).accepted);
-    ChessAction start;
-    start.type = ChessActionType::StartBattle;
-    REQUIRE(session.submitAndDrain(start).accepted);
+    prepareMapChoice(session);
+    REQUIRE(session.submitAndDrain(firstMap(session)).accepted);
+    REQUIRE(session.submitAndDrain({ChessActionType::StartBattle}).accepted);
 
     const auto summaryDto =
         inspectLastBattleDto(session, BattleReportDetail::Summary);

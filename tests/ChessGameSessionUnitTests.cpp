@@ -30,11 +30,7 @@ TEST_CASE("mid-battle surrender settles defeat and replays at the same simulatio
     const auto preparation = GENERATE(ChessActionType::PrepareBattle, ChessActionType::StartChallenge);
     const auto content = singlePieceChallengeContent();
     ChessGameSession session(content, 31);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
+    buyAndDeploy(session);
     const auto before = session.state();
 
     ChessAction prepare;
@@ -99,14 +95,8 @@ TEST_CASE("scheduled surrender rejects invalid simulation frames before starting
           "[chess][session][battle][surrender]")
 {
     ChessGameSession session(singlePieceChallengeContent(), 31);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(session.submitAndDrain(prepare).accepted);
+    buyAndDeploy(session);
+    REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     const auto stateHash = session.observe().stateHash;
     ChessAction start;
     start.type = ChessActionType::StartBattle;
@@ -306,14 +296,8 @@ TEST_CASE("standalone battles do not create campaign autosave points", "[chess][
 {
     const auto content = configuredMapChoiceContent();
     ChessGameSession campaign(content, 31);
-    REQUIRE(campaign.submitAndDrain(buySlot(0)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {campaign.state().roster.begin()->first};
-    REQUIRE(campaign.submitAndDrain(deploy).accepted);
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(campaign.submitAndDrain(prepare).accepted);
+    buyAndDeploy(campaign);
+    REQUIRE(campaign.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     auto prepared = *campaign.state().preparedBattle;
     prepared.kind = PreparedChessBattleKind::Standalone;
     prepared.chosenMapId = content->battleMaps().begin()->first;
@@ -366,29 +350,14 @@ TEST_CASE("shop purchases merge deterministically and stale slots reject", "[che
 TEST_CASE("configured map decision rejects overrides after selection", "[chess][session][map][config]")
 {
     ChessGameSession session(configuredMapChoiceContent(), 12);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    REQUIRE(session.submitAndDrain(buySlot(1)).accepted);
-    REQUIRE(session.submitAndDrain(buySlot(2)).accepted);
-    REQUIRE(session.state().roster.size() == 1);
-
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
-
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(session.submitAndDrain(prepare).accepted);
-    REQUIRE(session.state().preparedBattle);
+    prepareMapChoice(session);
     CHECK(session.state().preparedBattle->chosenMapId == -1);
     CHECK(std::ranges::contains(
         session.legalActions(),
         ChessActionType::ChooseMap,
         &ChessLegalActionDescriptor::type));
 
-    ChessAction choose;
-    choose.type = ChessActionType::ChooseMap;
-    choose.mapId = session.state().preparedBattle->mapCandidates.front();
+    auto choose = firstMap(session);
     REQUIRE(session.submitAndDrain(choose).accepted);
     CHECK_FALSE(std::ranges::contains(
         session.legalActions(),
@@ -407,14 +376,8 @@ TEST_CASE("configured map decision rejects overrides after selection", "[chess][
 TEST_CASE("inactive configured map effect never exposes a choice", "[chess][session][map][config]")
 {
     ChessGameSession session(configuredMapChoiceContent(), 14);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(session.submitAndDrain(prepare).accepted);
+    buyAndDeploy(session);
+    REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     REQUIRE(session.state().preparedBattle);
     CHECK(std::ranges::contains(
         session.state().preparedBattle->mapCandidates,
@@ -424,9 +387,7 @@ TEST_CASE("inactive configured map effect never exposes a choice", "[chess][sess
         ChessActionType::ChooseMap,
         &ChessLegalActionDescriptor::type));
 
-    ChessAction choose;
-    choose.type = ChessActionType::ChooseMap;
-    choose.mapId = session.state().preparedBattle->mapCandidates.front();
+    auto choose = firstMap(session);
     const auto result = session.submitAndDrain(choose);
 
     CHECK_FALSE(result.accepted);
@@ -463,23 +424,15 @@ TEST_CASE("one deployed piece can prepare campaign and challenge battles", "[che
     const auto content = singlePieceChallengeContent();
 
     ChessGameSession campaign(content, 31);
-    REQUIRE(campaign.submitAndDrain(buySlot(0)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {campaign.state().roster.begin()->first};
-    REQUIRE(campaign.submitAndDrain(deploy).accepted);
+    buyAndDeploy(campaign);
     CHECK(std::ranges::contains(
         campaign.legalActions(),
         ChessActionType::PrepareBattle,
         &ChessLegalActionDescriptor::type));
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    CHECK(campaign.submitAndDrain(prepare).accepted);
+    CHECK(campaign.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
 
     ChessGameSession expedition(content, 31);
-    REQUIRE(expedition.submitAndDrain(buySlot(0)).accepted);
-    deploy.chessInstanceIds = {expedition.state().roster.begin()->first};
-    REQUIRE(expedition.submitAndDrain(deploy).accepted);
+    buyAndDeploy(expedition);
     const auto challengeActions = expedition.legalActions();
     const auto challengeAction = std::ranges::find(
         challengeActions,
@@ -496,11 +449,7 @@ TEST_CASE("one deployed piece can prepare campaign and challenge battles", "[che
     const auto preview = chessBattleThemeForSession(expedition.state(), *content);
     REQUIRE(preview.biomeTheme != BiomeThemeOverride::None);
     CHECK_FALSE(preview.milestone);
-    const auto json = ChessSessionCheckpoint::capture(expedition, 1).serializeJson();
-    ChessCheckpointError error{};
-    const auto checkpoint = ChessSessionCheckpoint::parseJson(json, error);
-    REQUIRE(checkpoint);
-    REQUIRE(checkpoint->restore(expedition) == ChessCheckpointError::None);
+    REQUIRE(roundTripCheckpoint(expedition, 1).restore(expedition) == ChessCheckpointError::None);
     CHECK(chessBattleThemeForSession(expedition.state(), *content).biomeTheme == preview.biomeTheme);
     CHECK(expedition.random().state() == random);
 
@@ -516,12 +465,7 @@ TEST_CASE("post-clear management keeps challenges legal until finish run", "[che
     ChessGameSession session(content, 32);
     REQUIRE(session.state().campaignComplete);
     REQUIRE(session.state().phase == ChessSessionPhase::Management);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
+    buyAndDeploy(session);
 
     const auto legal = session.legalActions();
     CHECK_FALSE(std::ranges::contains(

@@ -45,14 +45,14 @@ All [examples](examples/) start at the first presentation of the requested scene
 
 | Field | Meaning |
 | --- | --- |
-| `scene`, `frames` | Choose `hub`, `shop`, `reward`, `formation`, `battle` or `offline` and the exact frame count. A short recording fails. For a [full duel](examples/duel.yaml), `until_end: true` instead requires combat to finish within the supplied frame limit. |
+| `scene`, `frames` | Choose `title`, `hub`, `shop`, `reward`, `formation`, `battle` or `offline` and the exact frame count. A short recording fails. For a [full duel](examples/duel.yaml), `until_end: true` instead requires combat to finish within the supplied frame limit. |
 | `width` | 1280 by default. Also 1920, 2560 or 3840, always 16∶9. Use 2560 for a 1440p crop source. |
 | `pose` | Hubs start at `spawn`. The `table` pose uses the guest seat and faces the board. |
-| `view`, `hud` | Battles default to `classic` and `full`. Use `paper` for a short orbit. Choose `bars` for health bars alone or `none` for clean combat. Hubs accept `full` or `none`. Shop, reward and formation scenes need `full`. |
+| `view`, `hud` | Battles default to `classic` and `full`. Use `paper` for a short orbit. Choose `bars` for health bars alone or `none` for clean combat. Hubs accept `full` or `none`. Title, shop, reward and formation scenes need `full`. |
 | `simplified`, `fog` | Both default to true. They set local presentation preferences. |
 | `seed`, `map` | Offline requires a 32-bit unsigned seed. Formation previews and campaign battles use the prepared map or the first legal choice. Request a specific legal ID with `map`. |
 | `camera` | Optional battle keys `[frame, world_x, world_y]`, starting at zero. For [paper shots](examples/paper.yaml) append distance, height and angle in degrees to every key. Interpolation is linear and the final key holds. Omit keys for the game camera. |
-| `events` | Use `[frame, move, x, y]`, `down` and `up` in logical 1280×720 coordinates. A `click` presses on that frame and releases on the next. Use `[first, drag, x, y, last, to_x, to_y]` for a smooth drag. Start at frame 1 or later with one event per frame. [The shop example](examples/shop.yaml) benches a piece and buys a replacement. |
+| `events` | Use `[frame, move, x, y]`, `down`, `up`, `wheel-up` and `wheel-down` in logical 1280×720 coordinates. A `click` presses on that frame and releases on the next. Use `[first, drag, x, y, last, to_x, to_y]` for a smooth drag. Start at frame 1 or later with one event per frame. [The shop example](examples/shop.yaml) benches a piece and buys a replacement. |
 
 Use `[frame, key, Tab]` to press and release a key within one frame. Supported keys are `Tab`, `Shift+Tab`, `Return`, `Escape`, `Space`, `Up`, `Down`, `Left`, `Right`, `PageUp`, `PageDown`, `Home` and `End`.
 
@@ -60,10 +60,20 @@ Each new take writes a lossless RGB MKV and a JSON file of the same name. Keep t
 
 ### Native UI regression checks
 
-Record the relevant scripts before editing. Use the demo local checkpoint for ordinary takes. For each `reward` scene, use the matching demo save. Both `conversion.yaml` and `keyboard.yaml` use `backbone.json`. For example, `alliance.yaml` takes `--save output/studio/demo/alliance.json`. After rebuilding `kys_studio`, repeat with a fresh output path. Use the same save, staged assets and renderer. The suggested sample counts show the checkpoints in each script about every five frames.
+Run the batch once before editing and again after rebuilding the host. It reuses the six demo checkpoints, records each screen workflow and the shop drag, and writes comparison sheets in the new directory. The title workflow starts without a save and preloads icons before frame zero. It covers menu interaction and excludes cold-start timing.
+
+```powershell
+python -m tools studio demo
+python -m tools studio regress --output output/studio/before
+# Make the change and rebuild kys_studio.
+python -m tools studio regress --reference output/studio/before --output output/studio/after
+```
+
+For individual scripts, omit `--save` for `title`. Use the demo local checkpoint for ordinary takes. For each `reward` scene, use the matching demo save. Both `conversion.yaml` and `keyboard.yaml` use `backbone.json`. For example, `alliance.yaml` takes `--save output/studio/demo/alliance.json`. After rebuilding `kys_studio`, repeat with a fresh output path. Use the same save, staged assets and renderer. The suggested sample counts show the checkpoints in each script about every five frames.
 
 | Take | Frames | Samples | What to check |
 | --- | ---: | ---: | --- |
+| [Talents](examples/talents.yaml) | 96 | 20 | Choose Hard, browse all five talents by mouse and keyboard, then return through difficulty to the title. |
 | [Settings](examples/ui.yaml) | 96 | 20 | Cancel restores all four changed settings. Nested dialogs return to the expanded inspector. |
 | [Catalogue](examples/catalogue.yaml) | 131 | 27 | Tab selections survive navigation. Favorites agree with member details and stay open when emptied. |
 | [Inspector](examples/inspector.yaml) | 93 | 19 | Ability links, equipment tabs, health and synergy members return to the correct panel. |

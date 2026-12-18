@@ -219,7 +219,7 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
         .image = {"chess-synergies", combo.iconId}, .accent = metadata.active ? positive : muted,
         .key = std::format("combo:{}", metadata.comboId), .allowFavorite = true,
     };
-    item.comboSource = [source] { return source; };
+    item.comboSource = source;
     ChessOverviewColumn members{.width = 256};
     members.rows.push_back({source.favorites ? "成員 · 收藏標記 ✓" : "成員 · 出戰標記 ✓", gold, true});
     auto memberRoleIds = combo.memberRoleIds;
@@ -277,7 +277,7 @@ ChessSelection chessComboSelection(const ChessComboBrowseData& source, int combo
 {
     const auto& content = *source.content;
     const auto& state = *source.state;
-    ChessSelection data{.layout = ChessSelectionLayout::Overview, .browseOnly = true};
+    ChessSelection data{.title = source.favorites ? "收藏羈絆" : "羈絆一覽", .layout = ChessSelectionLayout::Overview, .browseOnly = true};
     std::vector<int> deployedRoles;
     for (const auto& [id, piece] : state.roster) if (piece.deployed) deployedRoles.push_back(piece.roleId);
     for (const auto& row : chessPreparationCombos(state, content))
@@ -299,7 +299,7 @@ UiTask<> showChessComboOverview(UiFlow ui, ChessComboBrowseData source, int comb
 {
     if (source.state)
     {
-        co_await runChessSelection(ui, source.favorites ? "收藏羈絆" : "羈絆一覽", chessComboSelection(source, comboId));
+        co_await runChessSelection(ui, chessComboSelection(source, comboId));
         co_return;
     }
     const auto selected = std::ranges::find(source.combos, comboId, &ChessComboMetadata::comboId);
@@ -313,10 +313,10 @@ UiTask<> showChessComboOverview(UiFlow ui, ChessComboBrowseData source, int comb
         co_return;
     }
 
-    ChessSelection data{.layout = ChessSelectionLayout::Overview,
+    ChessSelection data{.title = source.title, .layout = ChessSelectionLayout::Overview,
         .initialItem = int(selected - source.combos.begin()), .browseOnly = true};
     for (const auto& combo : source.combos) data.cards.push_back(comboOverviewItem(source, combo));
-    co_await runChessSelection(ui, source.title, std::move(data));
+    co_await runChessSelection(ui, std::move(data));
 }
 
 void playChessUpgradeSound()

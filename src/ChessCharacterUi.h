@@ -172,6 +172,17 @@ inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, UiRe
         entry.active ? positive : muted, frame.w - 34);
 }
 
+inline void drawChessPager(UiRect frame, const UiPages& pages, auto bind, const std::string& caption = {})
+{
+    using namespace ChessUiStyle;
+    if (pages.count() == 1) return;
+    const auto next = UiGeometry::takeRight(frame, 44, 8);
+    const auto previous = UiGeometry::takeRight(frame, 44, 8);
+    label(caption.empty() ? pages.caption() : caption, Type::body, frame.x, frame.y + (frame.h - Type::body) / 2, muted, frame.w);
+    bind(-1, previous, Icon::Left, "上一頁");
+    bind(1, next, Icon::Right, "下一頁");
+}
+
 struct ChessInspectorControl
 {
     std::string key;
@@ -192,6 +203,7 @@ struct ChessInspectorContent
     UIRenderer::Drawing drawing;
     std::vector<ChessInspectorControl> controls;
     std::vector<ChessTermMark> glossaryMarks;
+    UiRect pager{};
 };
 
 struct ChessInspectorActions
@@ -332,7 +344,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     .frame = {x + i * width / 4, tabs.y, width / 4 - 4, tabs.h},
                     .activate = section(i), .label = names[i], .selected = state.section == i });
             }
-            int pageCount = 1;
+            auto& paging = state.pages;
             if (state.section == 0)
             {
                 const auto statsFrame = UiGeometry::takeTop(body, 132, 12);
@@ -354,10 +366,9 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     contextHeight = 28 + std::max(1, (static_cast<int>(gains.size()) + 3) / 4) * growthRowHeight;
                 }
                 const bool contextPage = contextHeight > body.h;
-                pageCount = contextPage ? 2 : 1;
-                state.page = std::clamp(state.page, 0, pageCount - 1);
-                if (!contextPage || state.page == 0) stats(statsFrame, 2);
-                if (!contextPage || state.page == 1)
+                paging.layout(contextPage ? 2 : 1);
+                if (!contextPage || paging.index() == 0) stats(statsFrame, 2);
+                if (!contextPage || paging.index() == 1)
                 {
                     const int top = contextPage ? statsFrame.y : body.y;
                     if (character.growthSummary)
@@ -454,29 +465,11 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     }
                     const auto layout = layoutPanelText(selected.details, body.w - 8, textSize, true);
                     const auto pages = paginatePanelText(layout, body.h);
-                    pageCount = static_cast<int>(pages.size());
-                    state.page = std::clamp(state.page, 0, pageCount - 1);
-                    content.glossaryMarks = drawChessTermLines(pages[state.page], body.x, body.y);
+                    paging.layout(int(pages.size()));
+                    content.glossaryMarks = drawChessTermLines(pages[paging.index()], body.x, body.y);
                 }
             }
-            if (pageCount > 1)
-            {
-                const int buttonWidth = 44, height = 44;
-                auto page = state;
-                if (state.page > 0)
-                {
-                    page.page = state.page - 1;
-                    content.controls.push_back({.key = "up", .frame = {x, footer.y, buttonWidth, height},
-                        .activate = navigate(page), .icon = Icon::Up});
-                }
-                label(std::format("{} / {}", state.page + 1, pageCount), 16, x + buttonWidth + 8, footer.y + 13, muted, 68);
-                if (state.page + 1 < pageCount)
-                {
-                    page.page = state.page + 1;
-                    content.controls.push_back({.key = "down", .frame = {x + buttonWidth + 76, footer.y, buttonWidth, height},
-                        .activate = navigate(page), .icon = Icon::Down});
-                }
-            }
+            content.pager = {x, footer.y, std::min(192, width - 156), 44};
             content.controls.push_back({ .key = "summary", .frame = summaryButton, .activate = navigate({}),
                 .label = "角色摘要", .icon = Icon::Collapse, .action = true });
         }

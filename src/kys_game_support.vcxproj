@@ -53,6 +53,7 @@
     <ClCompile Include="ChessPreparationScreen.cpp" />
     <ClCompile Include="ChessPresentationHelpers.cpp" />
     <ClCompile Include="ChessProgressionScreen.cpp" />
+    <ClCompile Include="ChessSelectionData.cpp" />
     <ClCompile Include="ChessSelectionScreen.cpp" />
     <ClCompile Include="ChessSystemSettingsMenu.cpp" />
     <ClCompile Include="ChessUiCommon.cpp" />

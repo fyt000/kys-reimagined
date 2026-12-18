@@ -89,6 +89,8 @@ def main(argv=None):
     try:
         if args.command == "capture":
             capture.capture(args)
+        elif args.command == "regress":
+            capture.regress(args)
         elif args.command == "cut":
             from .cut import cut
 

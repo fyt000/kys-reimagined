@@ -71,20 +71,11 @@ inline std::vector<ChessPreparationCombo> chessPreparationCombos(
     auto progresses = evaluateChessComboProgresses(state, content);
     std::vector<ChessPreparationCombo> result;
     for (std::size_t i = 0; i < progresses.size(); ++i)
-    {
         if (!content.combos()[i].isNpcOnly)
-        {
-            result.push_back({ &content.combos()[i], std::move(progresses[i]) });
-        }
-    }
-    std::stable_sort(result.begin(), result.end(), [](const auto& left, const auto& right)
-        {
-            if (left.progress.active != right.progress.active)
-            {
-                return left.progress.active;
-            }
-            return left.progress.effectiveCount > right.progress.effectiveCount;
-        });
+            result.push_back({&content.combos()[i], std::move(progresses[i])});
+    std::ranges::stable_sort(result, std::greater{}, [](const auto& combo) {
+        return std::pair{combo.progress.active, combo.progress.effectiveCount};
+    });
     return result;
 }
 
@@ -95,20 +86,11 @@ struct ChessPreparationSelection
     int shopSlot = -1;
     int shopRoleId = -1;
 
-    void selectPiece(int id) { *this = { id, -1, -1 }; }
-
-    void selectShop(int slot, int roleId) { *this = { -1, slot, roleId }; }
-
     void reconcile(const ChessSessionState& state)
     {
-        if (instanceId >= 0 && !state.roster.contains(instanceId))
-        {
-            *this = { };
-        }
-        if (shopSlot >= 0 && (shopSlot >= static_cast<int>(state.shop.size()) || state.shop[shopSlot].roleId != shopRoleId))
-        {
-            *this = { };
-        }
+        const bool removed = instanceId >= 0 && !state.roster.contains(instanceId);
+        const bool replaced = shopSlot >= 0 && (shopSlot >= int(state.shop.size()) || state.shop[shopSlot].roleId != shopRoleId);
+        if (removed || replaced) *this = {};
     }
 };
 
@@ -155,46 +137,29 @@ struct ChessPreparationRosterOrder
         if (sourceIndex == targetIndex) return std::nullopt;
 
         auto order = deployed;
-        if (sourceIndex < targetIndex)
-            std::rotate(order.begin() + sourceIndex, order.begin() + sourceIndex + 1, order.begin() + targetIndex + 1);
-        else
-            std::rotate(order.begin() + targetIndex, order.begin() + sourceIndex, order.begin() + sourceIndex + 1);
-
+        order.erase(order.begin() + sourceIndex);
+        order.insert(order.begin() + targetIndex, instanceId);
         auto formation = state.formationSlots;
         auto next = order.begin();
         for (auto& id : formation)
-        {
             if (id >= 0) id = *next++;
-        }
         return ChessAction{ .type = ChessActionType::SetFormation, .chessInstanceIds = std::move(formation) };
     }
 
     void reconcile(const ChessSessionState& state)
     {
-        const auto keep = [&](std::vector<int>& ids, bool isDeployed)
-        {
-            std::erase_if(ids, [&](int id)
-                {
-                    const auto found = state.roster.find(id);
-                    return found == state.roster.end() || found->second.deployed != isDeployed;
-                });
+        const auto keep = [&](std::vector<int>& ids, bool active) {
+            std::erase_if(ids, [&](int id) {
+                const auto piece = state.roster.find(id);
+                return piece == state.roster.end() || piece->second.deployed != active;
+            });
         };
         keep(deployed, true);
         keep(bench, false);
         for (int id : state.formationSlots)
-        {
-            if (id >= 0 && !std::ranges::contains(deployed, id))
-            {
-                deployed.push_back(id);
-            }
-        }
+            if (id >= 0 && !std::ranges::contains(deployed, id)) deployed.push_back(id);
         for (const auto& [id, piece] : state.roster)
-        {
-            if (!piece.deployed && !std::ranges::contains(bench, id))
-            {
-                bench.push_back(id);
-            }
-        }
+            if (!piece.deployed && !std::ranges::contains(bench, id)) bench.push_back(id);
     }
 };
 
@@ -235,36 +200,13 @@ inline std::optional<int> chessPreparationPurchaseDestination(
     return std::nullopt;
 }
 
-inline ChessAction chessPreparationDeployment(const ChessSessionState& state, int instanceId)
+// Toggle one piece, optionally freeing an occupied slot for the incoming piece.
+inline ChessAction chessPreparationDeployment(const ChessSessionState& state, int instanceId, int outgoingId = -1)
 {
-    ChessAction action;
-    action.type = ChessActionType::SetDeployment;
+    ChessAction action{ChessActionType::SetDeployment};
     for (const auto& [id, piece] : state.roster)
-    {
-        if (piece.deployed && id != instanceId)
-        {
-            action.chessInstanceIds.push_back(id);
-        }
-    }
-    if (!state.roster.at(instanceId).deployed)
-    {
-        action.chessInstanceIds.push_back(instanceId);
-    }
-    return action;
-}
-
-inline ChessAction chessPreparationReplacement(const ChessSessionState& state, int incomingId, int outgoingId)
-{
-    ChessAction action;
-    action.type = ChessActionType::SetDeployment;
-    for (const auto& [id, piece] : state.roster)
-    {
-        if (piece.deployed && id != outgoingId)
-        {
-            action.chessInstanceIds.push_back(id);
-        }
-    }
-    action.chessInstanceIds.push_back(incomingId);
+        if (piece.deployed && id != instanceId && id != outgoingId) action.chessInstanceIds.push_back(id);
+    if (!state.roster.at(instanceId).deployed) action.chessInstanceIds.push_back(instanceId);
     return action;
 }
 

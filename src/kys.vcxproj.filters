@@ -205,7 +205,10 @@
     </ClInclude>
     <ClInclude Include="ChessUiCommon.h" />
     <ClInclude Include="ChessUiStyle.h" />
+    <ClInclude Include="ChessSelectionData.h" />
+    <ClInclude Include="ChessSelectionLayout.h" />
     <ClInclude Include="ChessSelectionScreen.h" />
+    <ClInclude Include="UiPages.h" />
     <ClInclude Include="ChessBattleOverview.h" />
     <ClInclude Include="ChessExpeditionSummary.h" />
     <ClInclude Include="ChessBattleOverviewLayout.h" />

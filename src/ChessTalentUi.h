@@ -1,19 +1,16 @@
-#ifndef KYS_SRC_CHESS_TALENT_UI_H
-#define KYS_SRC_CHESS_TALENT_UI_H
-
-#include "UIRenderer.h"
-#include "UiGeometry.h"
+#pragma once
 
 #include "ChessBalance.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "DisplayText.h"
-#include "Engine.h"
-#include "Font.h"
+#include "UiGeometry.h"
 
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <limits>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,188 +18,123 @@
 namespace KysChess
 {
 
-struct ChessTalentFactTableMetrics
-{
-    int fontSize{ };
-    int height{ };
-    int headerHeight{ };
-    UiGeometry::TableColumns<4> columns{ };
-};
-
 inline Color chessTalentFactAccent(ChessTalentFactKind kind)
 {
+    using enum ChessTalentFactKind;
     switch (kind)
     {
-    case ChessTalentFactKind::Equipment:
-        return ChessUiStyle::gold;
-    case ChessTalentFactKind::TalentEquipment:
-        return { 210, 182, 229, 255 };
-    case ChessTalentFactKind::Shop:
-        return ChessUiStyle::context;
-    case ChessTalentFactKind::Mechanic:
-        return ChessUiStyle::positive;
+    case Equipment: return ChessUiStyle::gold;
+    case TalentEquipment: return {210, 182, 229, 255};
+    case Shop: return ChessUiStyle::context;
+    case Mechanic: return ChessUiStyle::positive;
     }
     std::unreachable();
 }
 
-inline bool chessTalentPresentationUsesEquipmentTable(
-    const ChessTalentPresentation& presentation)
+inline bool chessTalentPresentationUsesEquipmentTable(const ChessTalentPresentation& presentation)
 {
-    return std::any_of(
-        presentation.facts.begin(),
-        presentation.facts.end(),
-        [](const auto& fact)
-        {
-            return fact.kind != ChessTalentFactKind::Mechanic;
-        });
-}
-
-inline UiGeometry::TableColumns<4> chessTalentFactColumns(int width)
-{
-    assert(width >= 320);
-    const int category = width * (width >= 800 ? 18 : 27) / 100;
-    const int label = width * (width >= 800 ? 22 : 27) / 100;
-    return { { 0, category, category + label, width } };
-}
-
-inline int chessTalentFactLineCount(
-    const std::string& text,
-    int pixelWidth,
-    int fontSize)
-{
-    const int units = displayTextUnitsForPixelWidth(fontSize, pixelWidth - 16);
-    return std::max(1, static_cast<int>(wrapDisplayText(text, units).size()));
-}
-
-inline int chessTalentFactRowHeight(const ChessTalentFactRow& fact, int fontSize,
-    const UiGeometry::TableColumns<4>& columns)
-{
-    const int lineCount = std::max({
-        chessTalentFactLineCount(fact.category, columns.width(0), fontSize),
-        chessTalentFactLineCount(fact.label, columns.width(1), fontSize),
-        chessTalentFactLineCount(fact.value, columns.width(2), fontSize),
+    return std::ranges::any_of(presentation.facts, [](const auto& fact) {
+        return fact.kind != ChessTalentFactKind::Mechanic;
     });
-    return lineCount * (fontSize + 4) + 8;
 }
 
-inline ChessTalentFactTableMetrics measureChessTalentFactTable(
-    const ChessTalentPresentation& presentation, int pixelWidth, int fontSize)
+struct ChessTalentTable
 {
-    assert(!presentation.facts.empty());
-    const auto columns = chessTalentFactColumns(pixelWidth);
-    const int headerHeight = fontSize + 14;
-    int height = headerHeight + 2;
-    for (const auto& fact : presentation.facts)
+    using Line = std::array<std::string, 3>;
+    struct Row
     {
-        height += chessTalentFactRowHeight(
-                      fact,
-                      fontSize,
-                      columns)
-            + 1;
-    }
-    return {
-        fontSize,
-        height,
-        headerHeight,
-        columns,
+        ChessTalentFactKind kind;
+        int first, count;
     };
-}
-
-// Fixed readable font size paginated by full rows; overly long single rows wrap across text lines.
-inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
-    const ChessTalentPresentation& presentation, int width, int height, int fontSize)
-{
-    const auto columns = chessTalentFactColumns(width);
-    const int header = fontSize + 16;
-    const int available = height - header;
-    const int maxLines = std::max(1, (available - 9) / (fontSize + 4));
-    std::vector<ChessTalentPresentation> pages(1, presentation);
-    pages.back().facts.clear();
-    int used{ };
-    for (const auto& fact : presentation.facts)
+    struct Page
     {
-        const std::array cells{ fact.category, fact.label, fact.value };
-        std::array<std::vector<std::string>, 3> lines;
-        int count = 1;
-        for (int c = 0; c < 3; ++c)
+        int height;
+        std::vector<Row> rows;
+    };
+
+    int fontSize;
+    bool equipment;
+    UiGeometry::TableColumns<4> columns;
+    std::vector<Line> lines;
+    std::vector<Page> pages;
+
+    ChessTalentTable(const ChessTalentPresentation& presentation, int width, int size,
+        int viewportHeight = std::numeric_limits<int>::max(), int pagerHeight = 0)
+        : fontSize(size), equipment(chessTalentPresentationUsesEquipmentTable(presentation))
+    {
+        assert(width >= 320 && !presentation.facts.empty());
+        const int category = width * (width >= 800 ? 18 : 27) / 100;
+        const int label = width * (width >= 800 ? 22 : 27) / 100;
+        columns = {{0, category, category + label, width}};
+        const int header = size + 16;
+        auto& full = pages.emplace_back(header);
+        for (const auto& fact : presentation.facts)
         {
-            lines[c] = wrapDisplayText(cells[c], displayTextUnitsForPixelWidth(fontSize, columns.width(c) - 16));
-            count = std::max(count, static_cast<int>(lines[c].size()));
-        }
-        for (int start = 0; start < count; start += maxLines)
-        {
-            auto part = fact;
-            std::array<std::string*, 3> values{ &part.category, &part.label, &part.value };
+            const int first = int(lines.size());
+            const std::array cells{&fact.category, &fact.label, &fact.value};
+            lines.emplace_back();
             for (int c = 0; c < 3; ++c)
             {
-                values[c]->clear();
-                for (int i = start; i < std::min(start + maxLines, static_cast<int>(lines[c].size())); ++i)
-                {
-                    *values[c] += lines[c][i];
-                }
+                auto wrapped = wrapDisplayText(*cells[c], displayTextUnitsForPixelWidth(size, columns.width(c) - 16));
+                lines.resize(std::max(lines.size(), first + wrapped.size()));
+                for (int i = 0; i < int(wrapped.size()); ++i)
+                    lines[first + i][c] = std::move(wrapped[i]);
             }
-            const int rowHeight = chessTalentFactRowHeight(part, fontSize, columns) + 1;
-            if (used + rowHeight > available && !pages.back().facts.empty())
-            {
-                pages.push_back(presentation);
-                pages.back().facts.clear();
-                used = 0;
-            }
-            pages.back().facts.push_back(std::move(part));
-            used += rowHeight;
+            const int count = int(lines.size()) - first;
+            full.rows.emplace_back(fact.kind, first, count);
+            full.height += rowHeight(count);
         }
-    }
-    return pages;
-}
+        if (full.height <= viewportHeight) return;
 
-inline void drawChessTalentFactTable(
-    const ChessTalentPresentation& presentation,
-    int x,
-    int y,
-    const ChessTalentFactTableMetrics& metrics)
-{
-    const int pixelWidth = metrics.columns.boundaries.back();
-    auto* font = Font::getInstance();
-    const bool equipmentTable = chessTalentPresentationUsesEquipmentTable(presentation);
-
-    UIRenderer::getInstance()->fillRoundedRect(ChessUiStyle::quietFill, x, y, pixelWidth, metrics.height, 8);
-    UIRenderer::getInstance()->fillColor(ChessUiStyle::activeFill, x + 1, y + 1, pixelWidth - 2, metrics.headerHeight);
-
-    constexpr int padding = 8;
-    const std::array<const char*, 3> headings = equipmentTable ? std::array{ "來源", "關卡", "獎勵內容" } : std::array{ "機制", "條件", "效果" };
-    const auto& columns = metrics.columns;
-    for (int column = 0; column < 3; ++column)
-    {
-        const auto cell = columns.cell({ x, y + 5, pixelWidth, metrics.headerHeight }, column);
-        font->draw(headings[column], metrics.fontSize, cell.x + padding, cell.y, ChessUiStyle::muted);
+        // Preserve whole rows unless a single row exceeds the space below the repeated header.
+        const int limit = viewportHeight - pagerHeight;
+        const int maxLines = (limit - header - 9) / (size + 4);
+        assert(maxLines > 0);
+        const auto unpaged = std::exchange(full, Page{header});
+        for (const auto& row : unpaged.rows)
+            for (int start = 0; start < row.count; start += maxLines)
+            {
+                const int count = std::min(maxLines, row.count - start);
+                if (pages.back().height + rowHeight(count) > limit)
+                    pages.emplace_back(header);
+                pages.back().rows.emplace_back(row.kind, row.first + start, count);
+                pages.back().height += rowHeight(count);
+            }
     }
 
-    int rowY = y + metrics.headerHeight + 2;
-    for (std::size_t index = 0; index < presentation.facts.size(); ++index)
-    {
-        const auto& fact = presentation.facts[index];
-        const int rowHeight = chessTalentFactRowHeight(fact, metrics.fontSize, columns);
-        const auto accent = chessTalentFactAccent(fact.kind);
-        UIRenderer::getInstance()->fillColor(accent, x + 1, rowY, 5, rowHeight);
+    int rowHeight(int count) const { return count * (fontSize + 4) + 9; }
+    std::span<const Line> text(const Row& row) const { return std::span(lines).subspan(row.first, row.count); }
 
-        const std::array cells{ fact.category, fact.label, fact.value };
-        const std::array colors{ accent, ChessUiStyle::muted, ChessUiStyle::ink };
-        for (int column = 0; column < 3; ++column)
+    void draw(int x, int y, int index = 0) const
+    {
+        using namespace ChessUiStyle;
+        const auto& page = pages[index];
+        const int width = columns.boundaries.back();
+        auto* renderer = UIRenderer::getInstance();
+        renderer->fillRoundedRect(quietFill, x, y, width, page.height, 8);
+        renderer->fillColor(activeFill, x + 1, y + 1, width - 2, fontSize + 14);
+        auto drawLine = [&](const auto& cells, int top, std::array<Color, 3> colors) {
+            for (int c = 0; c < 3; ++c)
+                Font::getInstance()->draw(cells[c], fontSize, x + columns.boundaries[c] + 8, top, colors[c]);
+        };
+        drawLine(equipment ? std::array{"來源", "關卡", "獎勵內容"} : std::array{"機制", "條件", "效果"},
+            y + 5, {muted, muted, muted});
+        y += fontSize + 16;
+        for (const auto& row : page.rows)
         {
-            const auto cell = columns.cell({ x, rowY, pixelWidth, rowHeight }, column);
-            const auto lines = wrapDisplayText(cells[column], displayTextUnitsForPixelWidth(metrics.fontSize, cell.w - 16));
-            int lineY = cell.y + 4;
-            for (const auto& line : lines)
+            const int height = rowHeight(row.count);
+            const auto accent = chessTalentFactAccent(row.kind);
+            renderer->fillColor(accent, x + 1, y, 5, height - 1);
+            int top = y + 4;
+            for (const auto& cells : text(row))
             {
-                font->draw(line, metrics.fontSize, cell.x + padding, lineY, colors[column]);
-                lineY += metrics.fontSize + 4;
+                drawLine(cells, top, {accent, muted, ink});
+                top += fontSize + 4;
             }
+            renderer->fillColor(line, x + 1, y + height - 2, width - 2, 1);
+            y += height;
         }
-        UIRenderer::getInstance()->fillColor(ChessUiStyle::line, x + 1, rowY + rowHeight - 1, pixelWidth - 2, 1);
-        rowY += rowHeight + 1;
     }
-}
+};
 
-}    // namespace KysChess
-
-#endif // KYS_SRC_CHESS_TALENT_UI_H
+} // namespace KysChess

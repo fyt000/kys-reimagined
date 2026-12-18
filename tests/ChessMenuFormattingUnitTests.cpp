@@ -194,14 +194,15 @@ TEST_CASE("talent selection can scroll facts that exceed its logical viewport",
     presentation.facts.assign(16, {"賭運", "戰鬥重擲", "依賭運，用原成功率重擲一次",
         ChessTalentFactKind::Mechanic});
     const auto frame = chessTalentSelectionTableFrame;
-    const auto metrics = measureChessTalentFactTable(presentation, frame.w, chessTalentSelectionTableFontSize);
-    REQUIRE(metrics.height > frame.h);
+    const ChessTalentTable table(presentation, frame.w, chessTalentSelectionTableFontSize);
+    const int height = table.pages.front().height;
+    REQUIRE(height > frame.h);
 
     UiScrollArea scroll;
-    scroll.layout(frame, {frame.w, metrics.height});
+    scroll.layout(frame, {frame.w, height});
     scroll.setFollowLatest(true);
-    CHECK(scroll.offset().y == metrics.height - frame.h);
-    CHECK(frame.y - scroll.offset().y + metrics.height == frame.y + frame.h);
+    CHECK(scroll.offset().y == height - frame.h);
+    CHECK(frame.y - scroll.offset().y + height == frame.y + frame.h);
 }
 
 TEST_CASE("talent presentation exposes an equipment reward table and descriptive mechanics",
@@ -306,8 +307,8 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     CHECK(fact(gamblerPresentation, "免死", "致命傷害").value
         == "每戰判定一次，成功保留2生命、無敵2.02秒，並嘗試施放絕招");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(gamblerPresentation));
-    CHECK(measureChessTalentFactTable(gamblerPresentation, chessTalentSelectionTableFrame.w,
-        chessTalentSelectionTableFontSize).height <= chessTalentSelectionTableFrame.h);
+    CHECK(ChessTalentTable(gamblerPresentation, chessTalentSelectionTableFrame.w,
+        chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
 
     const auto backbonePresentation = buildChessTalentPresentation(balance, ChessTalentId::Backbone);
     REQUIRE(backbonePresentation.facts.size() == 7);
@@ -358,23 +359,20 @@ TEST_CASE("panel text wrapping reserves indentation inside the right boundary", 
 
 TEST_CASE("equipment inventory keeps owned rows first then tier and item order", "[chess][menu-formatting]")
 {
-    std::vector<ChessEquipmentMenuOrder> rows{
-        {false, 1, 10},
-        {true, 3, 30},
-        {true, 1, 20},
-        {true, 1, 10},
-        {false, 1, 5},
+    ChessGameContentData data;
+    data.equipment = {{30, 3, 0}, {20, 1, 1}, {10, 1, 0}, {7, 1, 0}, {5, 1, 1}};
+    const ChessGameContent content(std::move(data));
+    ChessSessionState state;
+    state.equipmentInventory = {{1, {1, 30}}, {2, {2, 20}}, {3, {3, 10, 42}}, {4, {4, 10}}};
+    const auto order = [&](std::optional<int> slot) {
+        std::vector<std::pair<int, int>> items;
+        for (const auto& row : chessEquipmentRows(state, content, slot))
+            items.emplace_back(row.definition->itemId, row.instanceId());
+        return items;
     };
-
-    std::stable_sort(rows.begin(), rows.end(), chessEquipmentMenuOrderLess);
-
-    CHECK((rows == std::vector<ChessEquipmentMenuOrder>{
-        {true, 1, 10},
-        {true, 1, 20},
-        {true, 3, 30},
-        {false, 1, 5},
-        {false, 1, 10},
-    }));
+    CHECK(order({}) == std::vector<std::pair<int, int>>{{10, 3}, {10, 4}, {20, 2}, {30, 1}, {5, -1}, {7, -1}});
+    CHECK(order(0) == std::vector<std::pair<int, int>>{{10, 4}, {30, 1}, {10, 3}});
+    CHECK(order(1) == std::vector<std::pair<int, int>>{{20, 2}});
 }
 
 TEST_CASE("game guide derives economy equipment and reward details from content", "[chess][menu-formatting]")

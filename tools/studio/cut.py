@@ -63,7 +63,8 @@ def load_shots(rows, root):
         caption = row.get("caption", "")
         if not isinstance(caption, str) or "\n" in caption or len(caption) > 30:
             raise ValueError("Use one caption line of at most 30 characters")
-        events = [(at, action[0], *args) for at, action, *args in job["events"] if action != "key"]
+        events = [(at, "m" if action.startswith("wheel-") else action[0], *args)
+                  for at, action, *args in job["events"] if action != "key"]
         shots.append(
             Shot(path, start, first, count, lens, caption, events, report["sounds"], job["scene"] == "shop")
         )

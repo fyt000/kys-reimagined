@@ -1,19 +1,21 @@
 """Synthetic recordings and timing fixtures. No installed game or personal saves."""
 
 import importlib.util
+import io
 import json
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import yaml
 from PIL import Image
 
 from tools.studio import cli
-from tools.studio.capture import validate
+from tools.studio.capture import WORKFLOWS, validate
 from tools.studio.cut import load_shots
 from tools.studio.delivery import Profile, encode, verify_movie
 from tools.studio.media import Footage, VideoReader, sha256
@@ -39,7 +41,10 @@ class StudioTests(unittest.TestCase):
             for p in EXAMPLES.glob("*.yaml")
             if p.stem != "cut"
         }
-        self.assertEqual({s["scene"] for s in scripts.values()}, {"hub", "shop", "reward", "formation", "battle", "offline"})
+        self.assertEqual({s["scene"] for s in scripts.values()}, {"title", "hub", "shop", "reward", "formation", "battle", "offline"})
+        for fixture, names in WORKFLOWS.items():
+            for name in names:
+                self.assertEqual(scripts[name]["scene"] == "title", fixture is None)
         self.assertTrue(scripts["duel"]["until_end"])
         self.assertEqual(scripts["keyboard"]["events"][3], [17, "key", "Shift+Tab"])
         events = scripts["shop"]["events"]
@@ -53,7 +58,26 @@ class StudioTests(unittest.TestCase):
         job = validate({"scene": "battle", "frames": 4, "camera": [[0, 10, 25], [2, 12, 29]]})
         self.assertEqual(job["camera"], [[10, 25], [11, 27], [12, 29]])
 
+    def test_regression_batch_matches_scripts_to_checkpoints_and_reports_all_differences(self):
+        with (
+            patch("tools.studio.capture.capture") as record,
+            patch("tools.studio.review.sheet"),
+            patch("tools.studio.review.check_takes", side_effect=ValueError("different")) as compare,
+            patch("sys.stderr", new_callable=io.StringIO) as errors,
+        ):
+            result = cli.main(["regress", "--output", "after", "--reference", "before", "--saves", "fixtures"])
+        self.assertEqual(result, 1)
+        self.assertRegex(errors.getvalue(), r"(?s)talents: different.*lineup: different")
+        jobs = {call.args[0].script.stem: call.args[0] for call in record.call_args_list}
+        self.assertEqual(compare.call_count, len(jobs))
+        self.assertIsNone(jobs["talents"].save)
+        self.assertEqual(jobs["keyboard"].save, Path("fixtures/backbone.json"))
+        self.assertEqual(jobs["shop"].save, Path("fixtures/local.json"))
+
     def test_invalid_takes_fail_before_opening_a_game(self):
+        for name, extra in (("talents", ["--save", "unused"]), ("shop", [])):
+            with self.assertRaisesRegex(ValueError, "--save"):
+                cli.main(["capture", str(EXAMPLES / f"{name}.yaml"), "--output", "unused.mkv", *extra])
         for settings in [
             {"frames": False},
             {"map": 1},
@@ -61,6 +85,8 @@ class StudioTests(unittest.TestCase):
             {"hud": "typo"},
             {"pose": "table"},
             {"scene": "reward", "view": "paper"},
+            {"scene": "title", "hud": "none"},
+            {"scene": "title", "seed": 1},
             {"scene": "formation", "hud": "none"},
             {"scene": "formation", "camera": [[0, 10, 20]]},
             {"scene": "offline"},
@@ -68,6 +94,7 @@ class StudioTests(unittest.TestCase):
             {"until_end": True},
             {"width": 16},
             {"events": [[0, "move", 1, 2]]},
+            {"events": [[1, "wheel-up", -1, 20]]},
             {"events": [[1, "down", 1, 2]]},
             {"events": [[1, "up", 1, 2]]},
             {"events": [[7, "click", 1, 2]]},
@@ -109,7 +136,7 @@ class StudioTests(unittest.TestCase):
         clip = self.root / "unit.mkv"
         clip.write_bytes(b"sample")
         data = {
-            "script": {"scene": "hub", "frames": 9, "events": [[1, "key", "Escape"], [3, "move", 5, 6]]},
+            "script": {"scene": "hub", "frames": 9, "events": [[1, "key", "Escape"], [3, "wheel-down", 5, 6]]},
             "frames": 9,
             "fps": 60,
             "sounds": [],

@@ -10,6 +10,7 @@
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessPresentationHelpers.h"
 #include "ChessUiCommon.h"
+#include "UiPages.h"
 
 #include <array>
 #include <format>
@@ -54,7 +55,7 @@ struct ChessCharacterInspectorState
 {
     bool expanded{ };
     int section{ };
-    int page{ };
+    UiPages pages;
     int entry{};
 };
 

@@ -445,18 +445,18 @@ private:
 
     UiTask<void> showUnit(UiFlow ui, int side, int row, std::optional<int> equipmentSlot = std::nullopt)
     {
-        ChessSelection dialog{.layout = ChessSelectionLayout::CharacterDialog, .equipmentSlot = equipmentSlot};
+        ChessSelection dialog{.title = "角色詳情", .layout = ChessSelectionLayout::CharacterDialog, .equipmentSlot = equipmentSlot};
         auto& item = dialog.cards.emplace_back();
         item.character = buildChessBattleCharacterPresentation(session_.content(), *teams_[side].units[row], synergies(side));
-        item.comboSource = [this, side] { return comboSource(side); };
-        co_await runChessSelection(ui, "角色詳情", std::move(dialog));
+        item.comboSource = comboSource(side);
+        co_await runChessSelection(ui, std::move(dialog));
     }
 
     UiTask<> showNeigong(UiFlow ui, int side)
     {
-        ChessSelection list{.browseOnly = true};
+        ChessSelection list{.title = side == 0 ? "我方內功" : "敵方內功", .browseOnly = true};
         for (const auto* skill : teams_[side].skills) list.cards.push_back(chessNeigongCard(*skill, true));
-        co_await runChessSelection(ui, side == 0 ? "我方內功" : "敵方內功", std::move(list));
+        co_await runChessSelection(ui, std::move(list));
     }
 };
 

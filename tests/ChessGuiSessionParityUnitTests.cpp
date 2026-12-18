@@ -4,9 +4,12 @@
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessJsonProtocol.h"
 #include "ChessReplayJson.h"
+#include "ChessRewardRules.h"
+#include "ChessSelectionData.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <format>
 #include <string>
 
 using namespace KysChess;
@@ -19,9 +22,7 @@ TEST_CASE("GUI adapter and direct session calls produce identical evidence", "[c
     ChessGameSession directSession(content, 321);
     ChessGuiSessionAdapter adapter(guiSession);
 
-    ChessAction lock;
-    lock.type = ChessActionType::SetShopLocked;
-    lock.value = true;
+    const ChessAction lock{.type = ChessActionType::SetShopLocked, .value = true};
     const auto gui = adapter.submitAction(lock);
     const auto direct = directSession.submitAndDrain(lock);
 
@@ -45,23 +46,14 @@ TEST_CASE("GUI persistence accepts management and the pending backbone opening",
 
     const auto content = managementContent();
     ChessGameSession session(content, 321);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
+    buyAndDeploy(session);
     CHECK(canPersistChessGuiState(session));
 
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(session.submitAndDrain(prepare).accepted);
+    REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     CHECK(session.state().phase == ChessSessionPhase::BattlePreparation);
     CHECK_FALSE(canPersistChessGuiState(session));
 
-    ChessAction start;
-    start.type = ChessActionType::StartBattle;
-    const auto started = session.beginAction(start);
+    const auto started = session.beginAction({ChessActionType::StartBattle});
     REQUIRE(started.accepted);
     REQUIRE(started.transitionPending);
     CHECK(session.state().phase == ChessSessionPhase::BattleResolution);
@@ -82,22 +74,14 @@ TEST_CASE("GUI adapter and JSONL playthrough export identical replays", "[chess]
     int requestId = 2;
     auto submitBoth = [&](const ChessAction& action) {
         const auto guiResult = gui.submitAction(action);
-        const auto request = std::string{"{\"id\":"}
-            + std::to_string(requestId++)
-            + ",\"method\":\"act\",\"params\":{\"action\":"
-            + serializeChessActionJson(action)
-            + "}}";
-        const auto response = jsonl.handleLine(request);
-
+        const auto response = jsonl.handleLine(std::format(
+            R"({{"id":{},"method":"act","params":{{"action":{}}}}})", requestId++, serializeChessActionJson(action)));
         CAPTURE(chessActionTypeId(action.type), response);
         REQUIRE(guiResult.accepted);
         if (guiResult.transitionPending)
         {
             REQUIRE(guiSession.state().phase == ChessSessionPhase::BattleResolution);
-            while (guiSession.transitionPending())
-            {
-                guiSession.advanceAutomatic(64);
-            }
+            while (guiSession.transitionPending()) guiSession.advanceAutomatic(64);
         }
         REQUIRE(response.contains(R"("ok":true)"));
         REQUIRE(response.contains(R"("accepted":true)"));
@@ -106,33 +90,84 @@ TEST_CASE("GUI adapter and JSONL playthrough export identical replays", "[chess]
         CHECK(jsonl.session()->journal().evidenceHash() == guiSession.journal().evidenceHash());
     };
 
-    submitBoth(buySlot(0));
-    submitBoth(buySlot(1));
-    submitBoth(buySlot(2));
-
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {guiSession.state().roster.begin()->first};
-    submitBoth(deploy);
-
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    submitBoth(prepare);
+    buyAndDeploy(guiSession, 3, submitBoth);
+    submitBoth({ChessActionType::PrepareBattle});
     REQUIRE(guiSession.state().preparedBattle);
     REQUIRE_FALSE(guiSession.state().preparedBattle->mapCandidates.empty());
-
-    ChessAction chooseMap;
-    chooseMap.type = ChessActionType::ChooseMap;
-    chooseMap.mapId = guiSession.state().preparedBattle->mapCandidates.front();
-    submitBoth(chooseMap);
-
-    ChessAction startBattle;
-    startBattle.type = ChessActionType::StartBattle;
-    submitBoth(startBattle);
+    submitBoth(firstMap(guiSession));
+    submitBoth({ChessActionType::StartBattle});
 
     const auto guiReplay = guiSession.exportReplay();
     const auto jsonlReplay = jsonl.session()->exportReplay();
     REQUIRE(guiReplay);
     REQUIRE(jsonlReplay);
     CHECK(serializeChessReplayJsonl(*guiReplay) == serializeChessReplayJsonl(*jsonlReplay));
+}
+
+TEST_CASE("Reward cards submit the displayed option after filtering and sorting", "[chess][gui][reward]")
+{
+    ChessGameSession session(syntheticContent(), 17);
+    auto state = session.state();
+    state.phase = ChessSessionPhase::RewardChoice;
+    state.money = 3;
+    using enum ChessRewardKind;
+    state.pendingRewards = {{.kind = Equipment, .options = {
+        {"paid", Equipment, 800, 0, 3}, {"hidden", Equipment, 801, 0, 4},
+        {"free", Equipment, 801}, {"lower", Equipment, 800}}}};
+    restoreTestState(session, state);
+    const auto menu = chessRewardMenu(session);
+    CHECK(session.state() == state);
+    REQUIRE(menu.selection.cards.size() == 3);
+    REQUIRE(menu.pending.options.size() == 3);
+    CHECK(menu.selection.cards[0].key == "lower");
+    CHECK(menu.selection.cards[1].key == "free");
+    CHECK(menu.selection.cards[2].key == "paid");
+    for (int i : {0, 1, 2}) CHECK(menu.selection.cards[i].key == menu.pending.options[i].id);
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = menu.pending.options[2].id}).accepted);
+    CHECK(session.state().money == 0);
+    REQUIRE(session.state().equipmentInventory.size() == 1);
+    CHECK(session.state().equipmentInventory.begin()->second.itemId == 800);
+}
+
+TEST_CASE("Back from a talent choice distinguishes keep, defer and leave unchanged", "[chess][gui][reward]")
+{
+    auto data = configuredMapChoiceData();
+    using enum ChessTalentId;
+    data.roles.at(30).Cost = 3;
+    data.poolRoleIds.push_back(30);
+    data.balance.availableTalents = {DivineArms, Backbone, Alliance};
+    data.balance.talents[Backbone].targetTier = 3;
+    data.balance.talents[Alliance].selectedComboBonus = 1;
+    const auto content = std::make_shared<const ChessGameContent>(std::move(data));
+    ChessGameSession backbone(content, 1, {.talent = Backbone});
+    const auto conversion = chessRewardMenu(backbone);
+    CHECK(conversion.alternate == "backbone:keep");
+    CHECK(conversion.selection.backConfirmation);
+    CHECK_FALSE(std::ranges::contains(conversion.pending.options, -1, &ChessRewardOption::value));
+    ChessGameSession alliance(content, 1, {.talent = Alliance});
+    const auto first = chessRewardMenu(alliance);
+    CHECK(first.alternate == ChessRewardRules::deferSynergy);
+    REQUIRE(alliance.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = first.alternate}).accepted);
+    const auto reopened = chessRewardMenu(alliance);
+    CHECK(reopened.alternate.empty());
+    CHECK(reopened.pending.options == first.pending.options);
+}
+
+TEST_CASE("Opening a challenge shares the enemy analysis across inspections", "[chess][gui][challenge]")
+{
+    ChessGameSession session(syntheticContent(), 12);
+    const auto before = session.state();
+    auto menu = chessChallengeSelection(session);
+    REQUIRE(menu.cards.size() == 1);
+    auto& card = menu.cards.front();
+    CHECK(card.overview.empty());
+    card.prepareOverview();
+    card.prepareOverview();
+    REQUIRE(card.overview.size() == 2);
+    REQUIRE(card.comboSource.units.size() == 12);
+    REQUIRE(card.overview[0].rows.size() == 13);
+    const auto enemy = card.overview[0].rows[1].inspect();
+    CHECK(enemy.roleId == 69);
+    CHECK(enemy.star == 3);
+    CHECK(session.state() == before);
 }

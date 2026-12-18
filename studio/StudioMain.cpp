@@ -15,8 +15,10 @@
 #include "Engine.h"
 #include "GameUtil.h"
 #include "Save.h"
+#include "ScenePreloader.h"
 #include "SubScene.h"
 #include "SystemSettings.h"
+#include "TitleScene.h"
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 #include <yaml-cpp/yaml.h>
@@ -179,7 +181,14 @@ struct Recorder final : Engine::FrameSink
         }
         const auto nx = row[2].as<float>() * width / 1280;
         const auto ny = row[3].as<float>() * height / 720;
-        if (action == "move")
+        if (action.starts_with("wheel-"))
+        {
+            event.type = SDL_EVENT_MOUSE_WHEEL;
+            event.wheel.mouse_x = nx;
+            event.wheel.mouse_y = ny;
+            event.wheel.y = action == "wheel-up" ? 1.f : -1.f;
+        }
+        else if (action == "move")
         {
             event.type = SDL_EVENT_MOUSE_MOTION;
             event.motion.state = held ? SDL_BUTTON_LMASK : 0;
@@ -207,6 +216,7 @@ struct Recorder final : Engine::FrameSink
 
     bool ready(Widget* owner) const
     {
+        if (scene == "title") return owner && !dynamic_cast<TitleScene*>(owner);
         if (scene == "hub") return dynamic_cast<SubScene*>(owner);
         if (scene == "shop") return dynamic_cast<ChessPreparationScreen*>(owner);
         if (scene == "reward") return dynamic_cast<ChessSelectionScreen*>(owner);
@@ -248,6 +258,18 @@ struct Recorder final : Engine::FrameSink
     UiTask<void> play()
     {
         UiFlow ui(*session);
+        if (scene == "title")
+        {
+            // Keep asynchronous icon publication out of the comparison.
+            ScenePreloader::LoadQueue icons;
+            for (auto group : {"chess-preparation", "chess-talents"})
+                icons.addTextureGroup(group, group, ScenePreloader::LoadPolicy::Required);
+            icons.flushAtlas();
+            co_await icons.run();
+            if (!icons.complete()) throw std::runtime_error(icons.failedAsset());
+            TitleScene title;
+            co_return co_await title.run(ui);
+        }
         auto& game = applicationChessSession();
         if (scene == "battle" || scene == "offline" || scene == "formation")
         {
@@ -320,9 +342,18 @@ struct Recorder final : Engine::FrameSink
         if (!untilEnd && frame != count)
             throw std::runtime_error(std::format("Scene ended at frame {} of {}", frame, count));
         if (std::fflush(pipe)) throw std::runtime_error("Cannot flush frame stream");
-        auto& game = applicationChessSession();
         report["version"] = GameUtil::VERSION();
         report["frames"] = frame;
+        if (scene != "title") reportGame();
+        report["renderer"] = SDL_GetRendererName(Engine::getInstance()->getRenderer());
+        std::ofstream metadata("report.yaml");
+        metadata << report;
+        if (!metadata) throw std::runtime_error("Cannot write capture metadata");
+    }
+
+    void reportGame()
+    {
+        auto& game = applicationChessSession();
         report["decisions"] = game.journal().decisions().size();
         if (scene == "reward")
         {
@@ -335,10 +366,6 @@ struct Recorder final : Engine::FrameSink
         report["formation"] = game.state().formationSlots;
         if (scene == "formation" && game.state().preparedBattle)
             report["swaps"] = game.state().preparedBattle->formationSwaps;
-        report["renderer"] = SDL_GetRendererName(Engine::getInstance()->getRenderer());
-        std::ofstream metadata("report.yaml");
-        metadata << report;
-        if (!metadata) throw std::runtime_error("Cannot write capture metadata");
     }
 };
 }
@@ -378,7 +405,7 @@ int main(int argc, char** argv)
         prefs.preparationGuideSeen = true;
         prefs.simplifiedChinese = take.job["simplified"].as<bool>();
         SystemSettings::getInstance()->update(prefs, false);
-        restore(take.job);
+        if (take.scene != "title") restore(take.job);
         take.run();
         return 0;
     }

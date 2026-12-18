@@ -23,11 +23,7 @@ ChessReplay shortReplay(std::string gameVersion = "dev")
     lock.type = ChessActionType::SetShopLocked;
     lock.value = true;
     REQUIRE(session.submitAndDrain(lock).accepted);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    deploy.chessInstanceIds = {session.state().roster.begin()->first};
-    REQUIRE(session.submitAndDrain(deploy).accepted);
+    buyAndDeploy(session);
     const auto replay = session.exportReplay();
     REQUIRE(replay);
     return *replay;

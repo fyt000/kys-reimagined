@@ -233,12 +233,14 @@ struct NewGameWarmup
         std::vector<KysChess::ChessSelectionItem> talents;
         for (const auto id : balance.availableTalents)
         {
-            const auto presentation = KysChess::buildChessTalentPresentation(balance, id);
+            auto presentation = KysChess::buildChessTalentPresentation(balance, id);
             KysChess::ChessSelectionItem card{
                 .title = KysChess::chessTalentName(id),
                 .image = { "chess-talents", static_cast<int>(id) },
-                .talent = presentation,
+                .summary = std::move(presentation.description),
             };
+            if (!presentation.facts.empty())
+                card.talent.emplace(presentation, KysChess::chessTalentSelectionTableFrame.w, KysChess::chessTalentSelectionTableFontSize);
             talents.push_back(std::move(card));
         }
         return talents;
@@ -260,9 +262,8 @@ struct NewGameWarmup
 
     UiTask<std::optional<Selection>> choose(UiFlow& ui)
     {
-        KysChess::ChessSelectionScreen diffMenu(
-            "選擇難度",
-            {.cards = {
+        KysChess::ChessSelectionScreen diffMenu({.title = "選擇難度",
+            .cards = {
                 { .title = "簡單",
                   .subtitle = "初入江湖",
                   .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
@@ -317,7 +318,7 @@ struct NewGameWarmup
                     co_return 0;
                 }
                 const auto selectedTalent = std::ranges::find(balance->availableTalents, balance->defaultTalent);
-                KysChess::ChessSelectionScreen menu("選擇棋手天賦", {.cards = talentCards(*balance),
+                KysChess::ChessSelectionScreen menu({.title = "選擇棋手天賦", .cards = talentCards(*balance),
                     .layout = KysChess::ChessSelectionLayout::Talent, .actionLabel = "開始棋局",
                     .initialItem = int(selectedTalent - balance->availableTalents.begin())});
                 const int selected = co_await ui.run(menu, warmTalents(balance->availableTalents));

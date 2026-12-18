@@ -3,6 +3,7 @@
 
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
+#include "ChessEquipment.h"
 #include "ChessRoleDefinition.h"
 #include "ChessGameContent.h"
 #include "ChessManagementRules.h"
@@ -15,6 +16,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -120,13 +122,7 @@ inline ChessBuyExpDeploymentPreview buildChessBuyExpDeploymentPreview(
 inline std::vector<int> buildChessPoolBrowseOrder(const ChessGameContent& content)
 {
     std::vector<int> roleIds = content.poolRoleIds();
-    std::stable_sort(roleIds.begin(), roleIds.end(), [&](int leftId, int rightId)
-        {
-            const auto* left = content.role(leftId);
-            const auto* right = content.role(rightId);
-            assert(left && right);
-            return left->Cost < right->Cost;
-        });
+    std::ranges::stable_sort(roleIds, {}, [&](int id) { return content.role(id)->Cost; });
     return roleIds;
 }
 
@@ -138,28 +134,31 @@ inline std::vector<int> chessBanManagementRoleIds(const ChessSessionState& state
     return ids;
 }
 
-struct ChessEquipmentMenuOrder
+struct ChessEquipmentRow
 {
-    bool owned{ };
-    int tier{ };
-    int itemId{ };
-
-    bool operator==(const ChessEquipmentMenuOrder&) const = default;
+    const EquipmentDef* definition;
+    const ChessEquipmentInstance* instance{};
+    int instanceId() const { return instance ? instance->instanceId : -1; }
 };
 
-inline bool chessEquipmentMenuOrderLess(
-    const ChessEquipmentMenuOrder& left,
-    const ChessEquipmentMenuOrder& right)
+// The catalogue includes unowned definitions. A slot picker lists only owned gear, bag first.
+inline std::vector<ChessEquipmentRow> chessEquipmentRows(const ChessSessionState& state,
+    const ChessGameContent& content, std::optional<int> slot = {})
 {
-    if (left.owned != right.owned)
+    std::vector<ChessEquipmentRow> rows;
+    for (const auto& definition : content.equipment())
     {
-        return left.owned;
+        if (slot && definition.equipType != *slot) continue;
+        const auto start = rows.size();
+        for (const auto& [id, instance] : state.equipmentInventory)
+            if (instance.itemId == definition.itemId) rows.push_back({&definition, &instance});
+        if (!slot && rows.size() == start) rows.push_back({&definition});
     }
-    if (left.tier != right.tier)
-    {
-        return left.tier < right.tier;
-    }
-    return left.itemId < right.itemId;
+    std::ranges::stable_sort(rows, {}, [slot](const ChessEquipmentRow& row) {
+        const bool last = slot ? row.instance->assignedChessInstanceId >= 0 : !row.instance;
+        return std::tuple{last, row.definition->tier, row.definition->itemId};
+    });
+    return rows;
 }
 
 inline std::string chessStars(int star)

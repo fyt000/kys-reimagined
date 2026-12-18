@@ -2,24 +2,20 @@
 #include "UiFocus.h"
 #include "UiGeometry.h"
 
-#include <array>
+#include "UiPages.h"
 #include <catch2/catch_test_macros.hpp>
 
 using namespace KysChess;
 
 TEST_CASE("Rectangle sections leave the body between header and reserved actions", "[ui][layout]")
 {
-    auto values = [](UiRect frame)
-    {
-        return std::array{ frame.x, frame.y, frame.w, frame.h };
-    };
     auto body = UiGeometry::inset({ 10, 20, 300, 400 }, 12);
-    CHECK(values(body) == std::array{ 22, 32, 276, 376 });
+    CHECK(body == UiRect{ 22, 32, 276, 376 });
     const auto footer = UiGeometry::takeBottom(body, 44, 12);
     const auto header = UiGeometry::takeTop(body, 78, 12);
-    CHECK(values(footer) == std::array{ 22, 364, 276, 44 });
-    CHECK(values(header) == std::array{ 22, 32, 276, 78 });
-    CHECK(values(body) == std::array{ 22, 122, 276, 230 });
+    CHECK(footer == UiRect{ 22, 364, 276, 44 });
+    CHECK(header == UiRect{ 22, 32, 276, 78 });
+    CHECK(body == UiRect{ 22, 122, 276, 230 });
     const auto row = UiGeometry::takeTop(body, 24);
     CHECK(row.y == 122);
     CHECK(body.y == 146);
@@ -27,7 +23,7 @@ TEST_CASE("Rectangle sections leave the body between header and reserved actions
 
     body = UiGeometry::inset({ 10, 20, 300, 400 }, 12, 8);
     const auto sidebar = UiGeometry::takeRight(body, 60, 8);
-    CHECK(values(sidebar) == std::array{ 238, 28, 60, 384 });
+    CHECK(sidebar == UiRect{ 238, 28, 60, 384 });
     CHECK(body.x + body.w + 8 == sidebar.x);
     CHECK(body.y == sidebar.y);
     CHECK(body.h == sidebar.h);
@@ -91,17 +87,43 @@ TEST_CASE("Anchored panels prefer their side, flip when needed, and clamp to the
     CHECK(placeNear({ 20, 20, 20, 20 }, { 400, 200 }, { 12, 12, 300, 100 }) == UiRect{ 12, 12, 400, 200 });
 }
 
-TEST_CASE("ChessSelectionLayout_CatalogueUsesFixedCanvasCapacity", "[chess][ui]")
+TEST_CASE("Selection grids share card geometry across input and rendering", "[chess][ui][layout]")
 {
-    CHECK(chessSelectionColumns(ChessSelectionLayout::Catalogue) == 4);
-    CHECK(chessSelectionHasScrollableCards(ChessSelectionLayout::Catalogue));
-    CHECK(chessSelectionHasScrollableCards(ChessSelectionLayout::Overview));
+    using enum ChessSelectionLayout;
+    CHECK(chessSelectionGrid(Catalogue).columns == 4);
+    CHECK(chessSelectionGrid(Catalogue).scrollable);
+    CHECK(chessSelectionGrid(Overview).scrollable);
+    CHECK(chessSelectionGrid(Overview).rowStep == 50);
+    CHECK(chessSelectionGrid(Overview, true).rowStep == 60);
+    CHECK(chessSelectionGrid(Talent).columns == 1);
+    CHECK(chessSelectionGrid(ShortChoice).columns == 3);
+    CHECK_FALSE(chessSelectionGrid(Talent).scrollable);
+    CHECK_FALSE(chessSelectionGrid(ShortChoice).scrollable);
 }
 
-TEST_CASE("ChessSelectionLayout_TalentAndShortChoicesUseTheirOwnColumns", "[chess][ui]")
+TEST_CASE("Paging stops at both ends and clamps after the last item disappears", "[ui][layout][preparation]")
 {
-    CHECK(chessSelectionColumns(ChessSelectionLayout::Talent) == 1);
-    CHECK(chessSelectionColumns(ChessSelectionLayout::ShortChoice) == 3);
+    UiPages pages;
+    pages.layout(0, 5);
+    CHECK(pages.caption() == "1 / 1");
+    CHECK(pages.first() == pages.end());
+    CHECK_FALSE(pages.canTurn(1));
+    pages.layout(11, 5);
+    pages.turn(-1);
+    CHECK(pages.index() == 0);
+    pages.turn(1);
+    CHECK(pages.first() == 5);
+    CHECK(pages.end() == 10);
+    pages.reveal(10);
+    pages.turn(1);
+    CHECK(pages.caption() == "3 / 3");
+    CHECK(pages.first() == 10);
+    CHECK(pages.end() == 11);
+    pages.layout(10, 5);
+    CHECK(pages.caption() == "2 / 2");
+    pages.turn(-1);
+    CHECK(pages.index() == 0);
+    CHECK_FALSE(pages.canTurn(-1));
 }
 
 TEST_CASE("ChessSelectionLayout_KeyboardFocusWrapsWithoutChangingSelection", "[chess][ui]")
@@ -119,24 +141,17 @@ TEST_CASE("ChessSelectionLayout_KeyboardFocusWrapsWithoutChangingSelection", "[c
 
 TEST_CASE("ChessSelectionLayout_HeaderNoteFollowsTitleAndRespectsBackButton", "[chess][ui]")
 {
-    const auto longTitleNoBack = chessSelectionHeaderNoteBounds(274, false);
-    CHECK(longTitleNoBack.x == 298);
-    CHECK(longTitleNoBack.x + longTitleNoBack.width == 1248);
-
-    const auto shortTitleWithBack = chessSelectionHeaderNoteBounds(120, true);
-    CHECK(shortTitleWithBack.x == 144);
-    CHECK(shortTitleWithBack.x + shortTitleWithBack.width == 1064);
-
-    const auto saturatedTitle = chessSelectionHeaderNoteBounds(1100, true);
-    CHECK(saturatedTitle.width == 0);
+    CHECK(chessSelectionHeaderNoteBounds(274, false) == UiRect{298, 34, 950, 16});
+    CHECK(chessSelectionHeaderNoteBounds(120, true) == UiRect{144, 34, 920, 16});
+    CHECK(chessSelectionHeaderNoteBounds(1100, true).w == 0);
 }
 
 TEST_CASE("ChessSelectionLayout_OverviewTitleFitsInsideOwningPanel", "[chess][ui]")
 {
     // Middle panel in non-browse mode spans 304..840; title starts at 388.
-    CHECK(388 + chessSelectionOverviewTitleWidth(false, false) <= 840 - 16);
+    CHECK(388 + chessSelectionOverviewTitleWidth(536) <= 840 - 16);
     // Narrowed panel during browse inspection spans 304..580; title starts at 388.
-    CHECK(388 + chessSelectionOverviewTitleWidth(true, true) <= 580 - 16);
+    CHECK(388 + chessSelectionOverviewTitleWidth(276) <= 580 - 16);
     // Full browse panel spans 304..1264 with badge starting at 900.
-    CHECK(388 + chessSelectionOverviewTitleWidth(true, false) < 900);
+    CHECK(388 + chessSelectionOverviewTitleWidth(960) < 900);
 }

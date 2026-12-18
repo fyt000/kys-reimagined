@@ -1,5 +1,6 @@
 """Validate take descriptions and stream real SDL frames into lossless RGB clips."""
 
+from argparse import Namespace
 import json
 import math
 import os
@@ -12,6 +13,15 @@ from .media import sha256, verify_file
 
 BIN = Path("x64/Debug")
 GAME = Path("work/game-dev")
+DEMO = Path("output/studio/demo")
+WORKFLOWS = {
+    None: ("talents",),
+    "local": ("shop", "inspector", "catalogue", "expedition", "progression", "ui", "slots", "formation", "log"),
+    "backbone": ("backbone", "keyboard", "conversion"),
+    "alliance": ("alliance",),
+    "gambler": ("gambler",),
+    "lineup": ("lineup",),
+}
 
 
 def add_commands(commands):
@@ -19,19 +29,24 @@ def add_commands(commands):
         "demo", help="Export shop, opening and post-battle reward checkpoints using the game CLI"
     )
     demo.add_argument("--cli", type=Path, default=BIN / "kys_chess_cli.exe")
-    demo.add_argument("--output", type=Path, default=Path("output/studio/demo"))
+    demo.add_argument("--output", type=Path, default=DEMO)
     take = commands.add_parser("capture", help="Record a YAML take using the developer-only native host")
     take.add_argument("script", type=Path)
-    take.add_argument("--host", type=Path, default=BIN / "kys_studio.exe")
+    batch = commands.add_parser("regress", help="Record the screen workflows and optionally check an earlier set")
+    batch.add_argument("--saves", type=Path, default=DEMO)
+    batch.add_argument("--reference", type=Path, help="Directory of earlier takes to compare")
+    for command in (take, batch):
+        command.add_argument("--host", type=Path, default=BIN / "kys_studio.exe")
+    batch.add_argument("--output", type=Path, required=True, help="Directory for new recordings")
     take.add_argument("--output", type=Path, required=True, help="Lossless .mkv destination")
-    take.add_argument("--save", type=Path, required=True)
+    take.add_argument("--save", type=Path, help="Verified checkpoint for every scene except title")
     take.add_argument("--opponent", type=Path, help="Second hard-mode save for offline PvP")
-    for command in (demo, take):
+    for command in (demo, take, batch):
         command.add_argument("--data-root", type=Path, default=GAME)
 
 
 def demo(args):
-    from tools.dev.generate_chess_ui_fixtures import run_cli
+    from tools.dev.generate_chess_ui_fixtures import native_checkpoint
 
     args.output.mkdir(exist_ok=True, parents=True)
     for name in ("local", "opponent", "backbone", "alliance", "gambler", "lineup"):
@@ -50,16 +65,31 @@ def demo(args):
                     actions.extend(({"type": "prepare_battle"}, {"type": "start_battle"}))
         else:
             new["talent"] = name
-        requests = [("new", new)]
-        requests.extend(("act", {"action": action, "detail": "compact"}) for action in actions)
-        requests.extend([("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
-        results = run_cli(args.cli.resolve(), args.data_root.resolve(), requests)
-        for result in results[1:-2]:
-            if not result["accepted"]:
-                raise ValueError(result["description"])
+        _, checkpoint = native_checkpoint(args, new, actions=actions)
         target = args.output / f"{name}.json"
-        target.write_text(json.dumps(results[-1]["checkpoint"], ensure_ascii=False), encoding="utf-8")
+        target.write_text(json.dumps(checkpoint, ensure_ascii=False), encoding="utf-8")
         print(target)
+
+
+def regress(args):
+    from .review import check_takes, sheet
+
+    differences = []
+    for fixture, names in WORKFLOWS.items():
+        save = args.saves / f"{fixture}.json" if fixture else None
+        for name in names:
+            script = Path(__file__).with_name("examples") / f"{name}.yaml"
+            path = args.output / f"{name}.mkv"
+            capture(Namespace(script=script, save=save, opponent=None, output=path, host=args.host, data_root=args.data_root))
+            if args.reference:
+                before = args.reference / path.name
+                sheet(before, args.output / "checks" / f"{name}.png", other=path)
+                try:
+                    check_takes(before, path)
+                except ValueError as error:
+                    differences.append(f"{name}: {error}")
+    if differences:
+        raise RuntimeError("\n".join(differences))
 
 
 def numeric(value):
@@ -148,7 +178,7 @@ def validate(script):
     job.update(script)
     scene = job.get("scene")
     frames = job.get("frames")
-    if scene not in ("hub", "shop", "reward", "formation", "battle", "offline") or type(frames) != int or not 1 <= frames <= 216000:
+    if scene not in ("title", "hub", "shop", "reward", "formation", "battle", "offline") or type(frames) != int or not 1 <= frames <= 216000:
         raise ValueError("Specify a scene and 1–216000 frames")
     if type(job["width"]) != int or job["width"] not in (1280, 1920, 2560, 3840):
         raise ValueError("Use a 16:9 width of 1280, 1920, 2560 or 3840")
@@ -161,8 +191,8 @@ def validate(script):
     if (
         job["view"] not in ("classic", "paper")
         or job["hud"] not in ("none", "bars", "full")
-        or (scene in ("hub", "shop", "reward", "formation") and (job["view"] == "paper" or job["hud"] == "bars" or job["camera"]))
-        or (scene in ("shop", "reward", "formation") and job["hud"] != "full")
+        or (scene not in ("battle", "offline") and (job["view"] == "paper" or job["hud"] == "bars" or job["camera"]))
+        or (scene not in ("battle", "offline", "hub") and job["hud"] != "full")
     ):
         raise ValueError("Invalid HUD or camera for this scene")
     if scene == "offline":
@@ -192,11 +222,11 @@ def validate(script):
             ):
                 raise ValueError("Expected a navigation key")
             continue
-        if action not in ("move", "down", "up") or len(args) != 2 or not all(map(numeric, args)):
-            raise ValueError("Expected a move, click, down, up or drag with coordinates")
+        if action not in ("move", "down", "up", "wheel-up", "wheel-down") or len(args) != 2 or not all(map(numeric, args)):
+            raise ValueError("Expected a move, click, down, up, drag or wheel event with coordinates")
         if not (0 <= args[0] < 1280 and 0 <= args[1] < 720):
             raise ValueError("Use 1280×720 coordinates")
-        if action != "move":
+        if action in ("down", "up"):
             if held == (action == "down"):
                 raise ValueError("Unpaired button event")
             held = not held
@@ -221,12 +251,14 @@ def capture(args):
 
     script = yaml.safe_load(args.script.read_text(encoding="utf-8-sig"))
     job = validate(script)
+    if bool(args.save) != (job["scene"] != "title"):
+        raise ValueError("Title starts without a save. Other scenes require --save.")
     if bool(args.opponent) != (job["scene"] == "offline"):
         raise ValueError("Offline takes require --opponent. Other scenes take one save.")
     path = args.output.resolve()
     if path.suffix.lower() != ".mkv":
         raise ValueError("Choose a .mkv destination")
-    sources = {"save": args.save}
+    sources = {"save": args.save} if args.save else {}
     if args.opponent:
         sources["opponent"] = args.opponent
     sidecar = path.with_suffix(".json")

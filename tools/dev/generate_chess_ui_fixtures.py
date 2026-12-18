@@ -15,10 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 NEW_GAME = {"difficulty": "hard", "seed": "0x0000000000000001", "detail": "compact"}
 
 
-def run_cli(cli, data_root, requests):
+def native_checkpoint(args, new_game=NEW_GAME, *, actions=(), source=None, label=""):
+    """Run the native game once and return its compact view and exported checkpoint."""
+    slot = {"slot": "ui"}
+    requests = [("new", new_game)]
+    if source is not None:
+        requests.extend([("import_save", {**slot, "checkpoint": source}), ("load_game", slot)])
+    requests.extend(("act", {"action": action, "detail": "compact"}) for action in actions)
+    requests.extend([("observe", {"detail": "compact"}), ("save_game", {**slot, "label": label}), ("export_save", slot)])
     completed = subprocess.run(
-        [str(cli), "--jsonl", "--data-root", str(data_root),
-         "--config-root", str(ROOT / "config")],
+        [str(args.cli.resolve()), "--jsonl", "--data-root", str(args.data_root.resolve())],
         input="".join(json.dumps({"id": index, "method": method, "params": params},
                                  ensure_ascii=False) + "\n"
                       for index, (method, params) in enumerate(requests)),
@@ -27,10 +33,12 @@ def run_cli(cli, data_root, requests):
     responses = [json.loads(line) for line in completed.stdout.splitlines()]
     if len(responses) != len(requests):
         raise RuntimeError(f"CLI 回應數量不符：{completed.stderr}")
-    for response in responses:
+    for (method, _), response in zip(requests, responses):
         if not response["ok"]:
             raise RuntimeError(json.dumps(response, ensure_ascii=False))
-    return [response["result"] for response in responses]
+        if method == "act" and not response["result"]["accepted"]:
+            raise RuntimeError(response["result"]["description"])
+    return responses[-3]["result"]["game_state"], responses[-1]["result"]["checkpoint"]
 
 
 def fixture_page(shell, checkpoint, slug, asset_base):
@@ -69,24 +77,16 @@ def write_fixture(output, shell, asset_base, slug, checkpoint):
     (output / f"{slug}.html").write_text(fixture_page(shell, checkpoint, slug, asset_base), encoding="utf-8")
 
 
-def backbone_fixtures(cli, data_root, output, shell, asset_base, combos, pool_roles):
+def backbone_fixtures(args, write, combos, pool_roles):
     new_game = {**NEW_GAME, "talent": "backbone"}
-    initial, _, exported = run_cli(cli, data_root, [
-        ("new", new_game), ("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
-    opening = initial["game_state"]
+    opening, checkpoint = native_checkpoint(args, new_game)
     if opening["shop"] or opening["pending_reward"]["id"] != "opening_backbone_conversion":
         raise RuntimeError("中堅開局情境缺少轉換選擇或已生成商店")
-    write_fixture(output, shell, asset_base, "backbone-opening", exported["checkpoint"])
+    write("backbone-opening", checkpoint)
     choice = next(option for option in opening["pending_reward"]["options"] if option.get("printed_cost") == 5)
     role_id = choice["role_id"]
     tier = choice["cost"]
-    _, result, _, exported = run_cli(cli, data_root, [
-        ("new", new_game),
-        ("act", {"action": {"type": "choose_reward", "reward_id": choice["id"]}}),
-        ("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
-    if not result["accepted"]:
-        raise RuntimeError("無法確認中堅轉換")
-    checkpoint = exported["checkpoint"]
+    _, checkpoint = native_checkpoint(args, new_game, actions=[{"type": "choose_reward", "reward_id": choice["id"]}])
     state = checkpoint["state"]
     state["shop"][0] = {"roleId": role_id, "tier": tier}
     state["level"] = 4
@@ -106,15 +106,10 @@ def backbone_fixtures(cli, data_root, output, shell, asset_base, combos, pool_ro
             "luckStacks": 0, "lateBloomerChosen": False}
         state["formationSlots"][index - 1] = index
     state["nextChessInstanceId"] = len(team) + 1
-    _, _, _, observed, _, exported = run_cli(cli, data_root, [
-        ("new", new_game), ("import_save", {"slot": "ui", "checkpoint": checkpoint}),
-        ("load_game", {"slot": "ui"}), ("observe", {"detail": "compact"}),
-        ("save_game", {"slot": "ui", "label": "UI 合成測試：中堅轉換"}),
-        ("export_save", {"slot": "ui"})])
-    view = observed["game_state"]
+    view, checkpoint = native_checkpoint(args, new_game, source=checkpoint, label="UI 合成測試：中堅轉換")
     if view["shop"][0]["cost"] != tier or view["roster"][0]["cost"] != tier:
         raise RuntimeError("中堅商店或陣容的費用不符")
-    write_fixture(output, shell, asset_base, "backbone-management", exported["checkpoint"])
+    write("backbone-management", checkpoint)
     return [{"case": "backbone-opening"}, {"case": "backbone-management", "role_id": role_id, "tier": tier}]
 
 
@@ -141,17 +136,13 @@ def main(argv=None):
     equipment = yaml.safe_load((ROOT / "config/chess_equipment.yaml").read_text(encoding="utf-8"))["裝備列表"]
     challenges = yaml.safe_load((ROOT / "config/chess_challenge.yaml").read_text(encoding="utf-8"))["遠征挑戰"]
 
-    _, _, exported = run_cli(args.cli.resolve(), args.data_root.resolve(), [
-        ("new", NEW_GAME), ("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
-    base = exported["checkpoint"]
+    _, base = native_checkpoint(args)
     roles = list(reversed(yaml.safe_load((ROOT / "config/chess_pool.yaml").read_text(encoding="utf-8"))["角色"]))
     others = [role_id for role_id in roles if role_id not in members]
     # 先由原生規則取得滿級容量，再產生門檻兩側及失效超員的畫面。
     base["state"]["level"] = balance["最高等級"]
-    _, _, _, at_max = run_cli(args.cli.resolve(), args.data_root.resolve(), [
-        ("new", NEW_GAME), ("import_save", {"slot": "ui", "checkpoint": base}),
-        ("load_game", {"slot": "ui"}), ("observe", {"detail": "compact"})])
-    capacity = at_max["game_state"]["base_deployment"]
+    at_max, _ = native_checkpoint(args, source=base)
+    capacity = at_max["base_deployment"]
     cases = [("no-zhijiang", 0, capacity, 0),
              ("partial-zhijiang", partial, capacity, 0),
              ("active-zhijiang", threshold, capacity + 1, 1),
@@ -159,6 +150,9 @@ def main(argv=None):
              ("equipment-dense", threshold - 1, capacity + 1, 0)]
     output.mkdir(parents=True, exist_ok=True)
     asset_base = Path(os.path.relpath(build, output)).as_posix() + "/"
+    def write(slug, checkpoint):
+        write_fixture(output, shell, asset_base, slug, checkpoint)
+
     summaries = []
     for slug, member_count, deployed, bonus in cases:
         checkpoint = deepcopy(base)
@@ -189,31 +183,22 @@ def main(argv=None):
             state["nextEquipmentInstanceId"] = len(inventory) + 1
             state["completedChallengeNames"] = [challenges[0]["名稱"]]
         # 重新保存，讓狀態雜湊、重播 footer 與序列化欄位由目前的原生程式產生。
-        _, _, _, observed, _, exported = run_cli(args.cli.resolve(), args.data_root.resolve(), [
-            ("new", NEW_GAME), ("import_save", {"slot": "ui", "checkpoint": checkpoint}),
-            ("load_game", {"slot": "ui"}), ("observe", {"detail": "compact"}),
-            ("save_game", {"slot": "ui", "label": f"UI 合成測試：{slug}"}),
-            ("export_save", {"slot": "ui"})])
-        observed = observed["game_state"]
+        observed, checkpoint = native_checkpoint(args, source=checkpoint, label=f"UI 合成測試：{slug}")
         expected = (deployed, capacity + bonus, bonus, max(0, deployed - capacity - bonus))
         actual = tuple(observed[key] for key in (
             "deployed_count", "maximum_deployment", "deployment_bonus", "deployment_overflow"))
         if actual != expected:
             raise RuntimeError(f"{slug} 情境不符：預期 {expected}，實際 {actual}")
-        checkpoint = exported["checkpoint"]
-        write_fixture(output, shell, asset_base, slug, checkpoint)
+        write(slug, checkpoint)
         summaries.append({"case": slug, "deployed": deployed, "capacity": capacity + bonus,
                           "bonus": bonus, "overflow": actual[3],
                           "bonus_sources": observed["deployment_bonus_sources"]})
         print(f"{slug}: {deployed}/{capacity + bonus}, +{bonus}, 超員 {actual[3]}")
-    summaries.extend(backbone_fixtures(args.cli.resolve(), args.data_root.resolve(), output, shell, asset_base, combos, roles))
+    summaries.extend(backbone_fixtures(args, write, combos, roles))
     glossary = deepcopy(base)
     glossary["state"]["obtainedNeigongIds"] = [97, 102]
-    _, _, _, _, export = run_cli(args.cli.resolve(), args.data_root.resolve(), [
-        ("new", NEW_GAME), ("import_save", {"slot": "ui", "checkpoint": glossary}),
-        ("load_game", {"slot": "ui"}), ("save_game", {"slot": "ui", "label": "UI 合成測試：詞條說明"}),
-        ("export_save", {"slot": "ui"})])
-    write_fixture(output, shell, asset_base, "glossary-neigong", export["checkpoint"])
+    _, checkpoint = native_checkpoint(args, source=glossary, label="UI 合成測試：詞條說明")
+    write("glossary-neigong", checkpoint)
     summaries.append({"case": "glossary-neigong"})
     (output / "manifest.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"輸出：{output}")

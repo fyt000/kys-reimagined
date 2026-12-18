@@ -6,8 +6,10 @@
 #include "ChessDiagnostics.h"
 #include "ChessGameplayEffect.h"
 #include "ChessGameSession.h"
+#include "ChessSessionCheckpoint.h"
 #include "ChessPvp.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <yaml-cpp/yaml.h>
 
 #include <filesystem>
@@ -194,12 +196,65 @@ inline std::shared_ptr<const ChessGameContent> singlePieceChallengeContent(int t
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
 
-inline ChessAction buySlot(int slot)
+inline ChessAction buySlot(int slot, ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic)
 {
-    ChessAction action;
-    action.type = ChessActionType::BuyShopSlot;
-    action.shopSlot = slot;
-    return action;
+    return {.type = ChessActionType::BuyShopSlot, .shopSlot = slot, .purchaseDestination = destination};
+}
+
+// The same inputs can drive the session directly or be mirrored through the UI and JSONL.
+inline void buyAndDeploy(const ChessGameSession& session, int slots, auto submit)
+{
+    for (int slot = 0; slot < slots; ++slot) submit(buySlot(slot));
+    ChessAction deploy{ChessActionType::SetDeployment};
+    for (const auto& [id, piece] : session.state().roster) deploy.chessInstanceIds.push_back(id);
+    submit(deploy);
+}
+
+inline void buyAndDeploy(ChessGameSession& session, int slots = 1)
+{
+    buyAndDeploy(session, slots, [&](const ChessAction& action) { REQUIRE(session.submitAndDrain(action).accepted); });
+}
+
+inline void prepareMapChoice(ChessGameSession& session)
+{
+    buyAndDeploy(session, 3);
+    REQUIRE(session.state().roster.size() == 1);
+    REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
+    REQUIRE(session.state().preparedBattle);
+    REQUIRE_FALSE(session.state().preparedBattle->mapCandidates.empty());
+}
+
+inline ChessAction firstMap(const ChessGameSession& session)
+{
+    return {.type = ChessActionType::ChooseMap, .mapId = session.state().preparedBattle->mapCandidates.front()};
+}
+
+inline void restoreTestState(ChessGameSession& session, ChessSessionState state)
+{
+    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
+    state.difficulty = session.content().difficulty();
+    checkpoint.state = std::move(state);
+    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+}
+
+inline ChessSessionCheckpoint roundTripCheckpoint(const ChessGameSession& session, int revision, std::string label = {})
+{
+    const auto json = ChessSessionCheckpoint::capture(session, revision, std::move(label)).serializeJson();
+    ChessCheckpointError error;
+    auto parsed = ChessSessionCheckpoint::parseJson(json, error);
+    REQUIRE(error == ChessCheckpointError::None);
+    REQUIRE(parsed);
+    return std::move(*parsed);
+}
+
+inline ChessSessionCheckpoint reloadCheckpoint(const ChessGameSession& source, ChessGameSession& restored,
+    int revision, std::string label = {})
+{
+    auto checkpoint = roundTripCheckpoint(source, revision, std::move(label));
+    REQUIRE(checkpoint.restore(restored) == ChessCheckpointError::None);
+    CHECK(restored.state() == source.state());
+    CHECK(restored.random().state() == source.random().state());
+    return checkpoint;
 }
 
 namespace Detail

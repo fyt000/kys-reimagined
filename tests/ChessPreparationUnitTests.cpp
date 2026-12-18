@@ -3,7 +3,6 @@
 #include "ChessManagementRules.h"
 #include "ChessRewardLineupModel.h"
 #include "ChessGameSessionTestHelpers.h"
-#include "ChessSessionCheckpoint.h"
 #include "ChessGameQueries.h"
 #include "ChessMenuFormatting.h"
 #include "ChessBattlePlanner.h"
@@ -32,12 +31,11 @@ ChessGameContentData capacityTestData()
     for (auto& weights : data.balance.shopWeights) weights = {100, 0, 0, 0, 0};
     for (int id = 1; id <= 30; ++id)
     {
-        ChessRoleDefinition role;
+        auto& role = data.roles[id];
         role.ID = id;
         role.Name = std::format("容量測試{}", id);
         role.Cost = 1;
         role.MaxHP = 100;
-        data.roles.emplace(id, role);
         data.poolRoleIds.push_back(id);
     }
     ComboDef combo;
@@ -50,10 +48,7 @@ ChessGameContentData capacityTestData()
     data.items.emplace(501, ChessItemDefinition{.id = 501});
     data.equipment.push_back({500, 1, 0, {}, {CountsAsComboRule{"容量測試羈絆"}}});
     data.equipment.push_back({501, 2, 0});
-    BalanceConfig::ChallengeDef challenge;
-    challenge.name = "容量測試遠征";
-    challenge.enemies.push_back({1, 1});
-    data.balance.challenges.push_back(std::move(challenge));
+    data.balance.challenges.push_back({.name = "容量測試遠征", .enemies = {{1, 1}}});
     addCampaignTestMaps(data);
     return data;
 }
@@ -70,6 +65,17 @@ ChessSessionState capacityTestState(int count)
     ChessManagementRules::maintainFormation(state);
     return state;
 }
+
+void restoreRoster(ChessGameSession& session, int deployed, int total)
+{
+    auto state = session.state();
+    for (int id = 1; id <= total; ++id)
+        state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = 10, .star = 3, .deployed = id <= deployed});
+    state.nextChessInstanceId = total + 1;
+    ChessManagementRules::maintainFormation(state);
+    restoreTestState(session, std::move(state));
+}
+
 }
 
 TEST_CASE("deployment capacity uses the resulting lineup and alliance points", "[chess][preparation][capacity]")
@@ -105,18 +111,16 @@ TEST_CASE("full bench replacement preserves its slot and overflow can be saved a
 {
     const auto content = std::make_shared<const ChessGameContent>(capacityTestData());
     ChessGameSession session(content, 42);
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    checkpoint.state = capacityTestState(11);
-    checkpoint.state.difficulty = content->difficulty();
+    auto state = capacityTestState(11);
     for (int id = 20; id < 30; ++id)
-        checkpoint.state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = id, .star = 3});
-    checkpoint.state.nextChessInstanceId = 30;
-    std::swap(checkpoint.state.formationSlots[4], checkpoint.state.formationSlots[1]);
-    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+        state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = id, .star = 3});
+    state.nextChessInstanceId = 30;
+    std::swap(state.formationSlots[4], state.formationSlots[1]);
+    restoreTestState(session, std::move(state));
     ChessPreparationRosterOrder order;
     order.reconcile(session.state());
     const auto beforeSlots = session.state().formationSlots;
-    const auto replace = chessPreparationReplacement(session.state(), 20, 5);
+    const auto replace = chessPreparationDeployment(session.state(), 20, 5);
     REQUIRE(session.submitAndDrain(replace).accepted);
     order.applyFormationOrder(replace);
     order.reconcile(session.state());
@@ -132,17 +136,11 @@ TEST_CASE("full bench replacement preserves its slot and overflow can be saved a
     CHECK(session.observe().deployedCount == 11);
     CHECK(session.observe().deploymentOverflow == 1);
     CHECK(session.validateAction({ChessActionType::PrepareBattle}) == ChessRuleErrorCode::DeploymentLimitExceeded);
-    ChessAction challenge;
-    challenge.type = ChessActionType::StartChallenge;
-    challenge.challengeName = "容量測試遠征";
-    CHECK(session.validateAction(challenge) == ChessRuleErrorCode::DeploymentLimitExceeded);
-    const auto saved = ChessSessionCheckpoint::capture(session, 2);
-    ChessCheckpointError error;
-    const auto parsed = ChessSessionCheckpoint::parseJson(saved.serializeJson(), error);
-    REQUIRE(parsed);
-    REQUIRE(parsed->restore(session) == ChessCheckpointError::None);
+    CHECK(session.validateAction({.type = ChessActionType::StartChallenge, .challengeName = "容量測試遠征"})
+        == ChessRuleErrorCode::DeploymentLimitExceeded);
+    REQUIRE(roundTripCheckpoint(session, 2).restore(session) == ChessCheckpointError::None);
     CHECK(session.observe().deploymentOverflow == 1);
-    REQUIRE(session.submitAndDrain(chessPreparationReplacement(session.state(), 5, 20)).accepted);
+    REQUIRE(session.submitAndDrain(chessPreparationDeployment(session.state(), 5, 20)).accepted);
     CHECK(session.observe().deploymentOverflow == 0);
     REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     const auto prepared = session.state().preparedBattle;
@@ -150,10 +148,7 @@ TEST_CASE("full bench replacement preserves its slot and overflow can be saved a
     REQUIRE(prepared->chosenMapId >= 0);
     CHECK(std::ranges::count(prepared->units, 0, &PreparedChessBattleUnit::team) == 11);
     CHECK(std::ranges::count(prepared->units, 1, &PreparedChessBattleUnit::team) == 1);
-    const auto frozen = ChessSessionCheckpoint::capture(session, 3);
-    const auto loaded = ChessSessionCheckpoint::parseJson(frozen.serializeJson(), error);
-    REQUIRE(loaded);
-    REQUIRE(loaded->restore(session) == ChessCheckpointError::None);
+    REQUIRE(roundTripCheckpoint(session, 3).restore(session) == ChessCheckpointError::None);
     CHECK(session.state().preparedBattle == prepared);
     CHECK(session.validateAction({ChessActionType::StartBattle}) == ChessRuleErrorCode::None);
 }
@@ -206,17 +201,12 @@ TEST_CASE("directed shop purchases commit only when the resulting piece fits its
 {
     const auto content = std::make_shared<const ChessGameContent>(capacityTestData());
     ChessGameSession session(content, 42);
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    checkpoint.state = capacityTestState(4);
-    checkpoint.state.difficulty = content->difficulty();
-    checkpoint.state.shop = {{6, 1}, {5, 1}, {5, 1}};
-    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+    auto state = capacityTestState(4);
+    state.shop = {{6, 1}, {5, 1}, {5, 1}};
+    restoreTestState(session, std::move(state));
 
-    const ChessAction bench{ .type = ChessActionType::BuyShopSlot, .shopSlot = 1,
-        .purchaseDestination = ChessPurchaseDestination::Bench };
-    auto lineup = bench;
-    lineup.shopSlot = 0;
-    lineup.purchaseDestination = ChessPurchaseDestination::Lineup;
+    const auto bench = buySlot(1, ChessPurchaseDestination::Bench);
+    auto lineup = buySlot(0, ChessPurchaseDestination::Lineup);
     const auto before = session.state();
     CHECK_FALSE(session.submitAndDrain(lineup).accepted);
     CHECK(session.state() == before);
@@ -230,13 +220,10 @@ TEST_CASE("directed shop purchases commit only when the resulting piece fits its
     CHECK(session.state().roster.at(*chessPreparationPurchaseDestination(session.state(), lineupResult)).deployed);
     CHECK(session.observe().maximumDeployment == 5);
 
-    const auto saved = ChessSessionCheckpoint::capture(session, 2);
-    ChessCheckpointError error;
-    const auto parsed = ChessSessionCheckpoint::parseJson(saved.serializeJson(), error);
-    REQUIRE(parsed);
-    REQUIRE(parsed->replay.decisions.size() == 2);
-    CHECK(parsed->replay.decisions[0].action == bench);
-    CHECK(parsed->replay.decisions[1].action == lineup);
+    const auto replay = roundTripCheckpoint(session, 2).replay;
+    REQUIRE(replay.decisions.size() == 2);
+    CHECK(replay.decisions[0].action == bench);
+    CHECK(replay.decisions[1].action == lineup);
 }
 
 TEST_CASE("bench purchases cannot leave a merge on the lineup or overflow the bench", "[chess][preparation][shop]")
@@ -249,8 +236,7 @@ TEST_CASE("bench purchases cannot leave a merge on the lineup or overflow the be
     state.roster.emplace(5, ChessSessionPiece{.instanceId = 5, .roleId = 6});
     state.nextChessInstanceId = 6;
     state.shop = {{1, 1}};
-    const ChessAction bench{ .type = ChessActionType::BuyShopSlot, .shopSlot = 0,
-        .purchaseDestination = ChessPurchaseDestination::Bench };
+    const auto bench = buySlot(0, ChessPurchaseDestination::Bench);
     CHECK(ChessManagementRules::validate(state, content, bench) == ChessRuleErrorCode::BenchFull);
 
     state.roster.erase(5);
@@ -272,11 +258,9 @@ TEST_CASE("empty campaign rotation rejects preparation without consuming state o
     data.battleMaps.at(6).inRotation = false;
     const auto content = std::make_shared<const ChessGameContent>(std::move(data));
     ChessGameSession session(content, 70);
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    checkpoint.state = capacityTestState(1);
-    checkpoint.state.difficulty = content->difficulty();
-    std::swap(checkpoint.state.formationSlots[0], checkpoint.state.formationSlots[10]);
-    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+    auto state = capacityTestState(1);
+    std::swap(state.formationSlots[0], state.formationSlots[10]);
+    restoreTestState(session, std::move(state));
     const auto before = session.state();
     const auto random = session.random().state();
     CHECK(session.submitAndDrain({ChessActionType::PrepareBattle}).error == ChessRuleErrorCode::InvalidMap);
@@ -323,15 +307,14 @@ TEST_CASE("preparation selection does not follow a removed roster index", "[ches
     ChessSessionState state;
     state.roster.emplace(4, ChessSessionPiece{.instanceId = 4, .roleId = 10});
     state.roster.emplace(9, ChessSessionPiece{.instanceId = 9, .roleId = 20});
-    ChessPreparationSelection selection;
-    selection.selectPiece(4);
+    ChessPreparationSelection selection{.instanceId = 4};
     state.roster.erase(4);
     selection.reconcile(state);
     CHECK(selection.instanceId == -1);
     CHECK(selection.shopSlot == -1);
 
     state.shop = {{10, 1}, {20, 2}};
-    selection.selectShop(1, 20);
+    selection = {.shopSlot = 1, .shopRoleId = 20};
     selection.reconcile(state);
     CHECK(selection.shopSlot == 1);
     state.shop[1] = {30, 3};
@@ -351,9 +334,7 @@ TEST_CASE("preparation follows actual recursive merge events and inherited equip
     state.equipmentInventory.emplace(1, ChessEquipmentInstance{1, 500, 1});
     state.nextChessInstanceId = 5;
     ChessManagementRules::maintainFormation(state);
-    ChessAction action;
-    action.type = ChessActionType::BuyShopSlot;
-    action.shopSlot = 0;
+    const auto action = buySlot(0);
     REQUIRE(ChessManagementRules::validate(state, *content, action) == ChessRuleErrorCode::None);
     ChessRunRandom random(42);
     ChessActionResult result;
@@ -377,10 +358,8 @@ TEST_CASE("purchase places directly on the board with a full bench", "[chess][pr
     state.shop = {{10, 1}};
     for (int id = 1; id <= content->balance().benchSize; ++id)
         state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = 10, .star = 3});
-    ChessAction action;
-    action.type = ChessActionType::BuyShopSlot;
     CHECK(ChessManagementRules::maximumDeployment(state, *content) > 0);
-    CHECK(ChessManagementRules::validate(state, *content, action) == ChessRuleErrorCode::None);
+    CHECK(ChessManagementRules::validate(state, *content, buySlot(0)) == ChessRuleErrorCode::None);
     state.nextChessInstanceId = content->balance().benchSize + 1;
     std::vector<ChessSemanticEvent> events;
     int id{};
@@ -393,31 +372,22 @@ TEST_CASE("preparation rejects movement into a full destination without changing
 {
     const auto content = managementContent();
     ChessGameSession session(content, 42);
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    const int deployment = ChessManagementRules::maximumDeployment(checkpoint.state, *content);
+    const int deployment = ChessManagementRules::maximumDeployment(session.state(), *content);
     const int total = deployment + content->balance().benchSize;
-    for (int id = 1; id <= total; ++id)
-        checkpoint.state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = 10, .star = 3, .deployed = id <= deployment});
-    checkpoint.state.nextChessInstanceId = total + 1;
-    ChessManagementRules::maintainFormation(checkpoint.state);
-    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+    restoreRoster(session, deployment, total);
     const auto before = session.state();
     const auto journalSize = session.journal().decisions().size();
 
-    const auto withdrawal = session.submitAndDrain(chessPreparationDeployment(session.state(), 1));
-    CHECK_FALSE(withdrawal.accepted);
-    CHECK(withdrawal.error == ChessRuleErrorCode::BenchFull);
-    CHECK(session.state() == before);
-    CHECK(session.journal().decisions().size() == journalSize);
-    const auto deploymentAttempt = session.submitAndDrain(chessPreparationDeployment(session.state(), total));
-    CHECK_FALSE(deploymentAttempt.accepted);
-    CHECK(deploymentAttempt.error == ChessRuleErrorCode::DeploymentLimitExceeded);
-    CHECK(session.state() == before);
-    CHECK(session.journal().decisions().size() == journalSize);
-
-    ChessAction clear;
-    clear.type = ChessActionType::SetDeployment;
-    CHECK(session.submitAndDrain(clear).error == ChessRuleErrorCode::BenchFull);
+    const auto rejected = [&](const ChessAction& action, ChessRuleErrorCode expected) {
+        const auto result = session.submitAndDrain(action);
+        CHECK_FALSE(result.accepted);
+        CHECK(result.error == expected);
+        CHECK(session.state() == before);
+        CHECK(session.journal().decisions().size() == journalSize);
+    };
+    rejected(chessPreparationDeployment(before, 1), ChessRuleErrorCode::BenchFull);
+    rejected(chessPreparationDeployment(before, total), ChessRuleErrorCode::DeploymentLimitExceeded);
+    rejected({ChessActionType::SetDeployment}, ChessRuleErrorCode::BenchFull);
 }
 
 TEST_CASE("withdrawal uses a free bench slot and deployment repairs an overflowing bench", "[chess][preparation]")
@@ -433,14 +403,8 @@ TEST_CASE("withdrawal uses a free bench slot and deployment repairs an overflowi
 
 TEST_CASE("preparation moves one piece down and back up when slots are available", "[chess][preparation][session]")
 {
-    const auto content = managementContent();
-    ChessGameSession session(content, 42);
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    for (int id = 1; id <= 3; ++id)
-        checkpoint.state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = 10, .star = 3, .deployed = id < 3});
-    checkpoint.state.nextChessInstanceId = 4;
-    ChessManagementRules::maintainFormation(checkpoint.state);
-    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+    ChessGameSession session(managementContent(), 42);
+    restoreRoster(session, 2, 3);
     const auto before = session.state();
     REQUIRE(session.submitAndDrain(chessPreparationDeployment(session.state(), 1)).accepted);
     CHECK_FALSE(session.state().roster.at(1).deployed);
@@ -634,8 +598,7 @@ TEST_CASE("preparation card motion settles quickly without overshooting", "[ches
 {
     ChessPreparationCardMotion motion{{28, 168, 166, 70}, {372, 384, 78, 60}, 1000};
     const auto start = motion.frame(1000);
-    CHECK(start.x == 28);
-    CHECK(start.y == 168);
+    CHECK(start == UiRect{28, 168, 166, 70});
     const auto middle = motion.frame(1110);
     CHECK(middle.x > start.x);
     CHECK(middle.x < 372);
@@ -643,11 +606,7 @@ TEST_CASE("preparation card motion settles quickly without overshooting", "[ches
     CHECK(middle.y < 384);
     CHECK(motion.active(1219));
     CHECK_FALSE(motion.active(1220));
-    const auto end = motion.frame(2000);
-    CHECK(end.x == 372);
-    CHECK(end.y == 384);
-    CHECK(end.w == 78);
-    CHECK(end.h == 60);
+    CHECK(motion.frame(2000) == UiRect{372, 384, 78, 60});
 }
 
 TEST_CASE("reward lineup model summarizes formation order, equipment names, and active synergies", "[chess][reward][ui]")

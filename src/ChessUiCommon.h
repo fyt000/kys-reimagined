@@ -313,12 +313,6 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
     return rows;
 }
 
-inline PanelTextLayout layoutPanelText(
-    std::span<const PanelTextSourceRow> rows,
-    int pixelWidth,
-    int baseFontSize,
-    bool glossary = false);
-
 [[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32,
     bool highlightValues = false);
 struct ChessConfirmation
@@ -345,14 +339,11 @@ inline int displayTextUnitsForPixelWidth(int fontSize, int pixelWidth, int inden
 inline PanelTextLayout layoutPanelText(
     std::span<const PanelTextSourceRow> rows,
     int pixelWidth,
-    int baseFontSize,
-    bool glossary)
+    int baseFontSize, bool glossary = false, std::vector<ChessTerm>* sharedTerms = nullptr)
 {
-    assert(pixelWidth > 0);
-    assert(baseFontSize > 0);
-    PanelTextLayout result{
-        .baseFontSize = baseFontSize,
-    };
+    assert(pixelWidth > 0 && baseFontSize > 0);
+    PanelTextLayout result{.baseFontSize = baseFontSize};
+    auto& linked = sharedTerms ? *sharedTerms : result.terms;
     for (std::size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex)
     {
         const auto& row = rows[rowIndex];
@@ -362,10 +353,7 @@ inline PanelTextLayout layoutPanelText(
         const int fontSize = baseFontSize + row.fontSizeDelta;
         assert(fontSize > 0);
         const int indentPixels = row.indentUnits * fontSize / 2;
-        const int displayWidth = displayTextUnitsForPixelWidth(
-            fontSize,
-            pixelWidth,
-            indentPixels);
+        const int displayWidth = displayTextUnitsForPixelWidth(fontSize, pixelWidth, indentPixels);
         std::vector<ChessTermSpan> links;
         std::vector<DisplayTextRange> unbreakable;
         if (glossary)
@@ -374,8 +362,8 @@ inline PanelTextLayout layoutPanelText(
             {
                 if (const auto* conceptTerm = std::get_if<ChessTerm>(&term.topic))
                 {
-                    if (std::ranges::contains(result.terms, *conceptTerm)) continue;
-                    result.terms.push_back(*conceptTerm);
+                    if (std::ranges::contains(linked, *conceptTerm)) continue;
+                    linked.push_back(*conceptTerm);
                 }
                 links.push_back(term);
                 unbreakable.push_back({term.start, term.end});
@@ -453,12 +441,6 @@ inline std::vector<std::vector<PanelTextPhysicalLine>> paginatePanelText(
         pages.back().push_back(std::move(line));
     }
     return pages;
-}
-
-inline std::vector<std::vector<PanelTextPhysicalLine>> paginatePanelText(
-    std::span<const PanelTextSourceRow> rows, int width, int fontSize, int pageHeight)
-{
-    return paginatePanelText(layoutPanelText(rows, width, fontSize), pageHeight);
 }
 
 }    // namespace KysChess

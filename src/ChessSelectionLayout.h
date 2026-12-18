@@ -4,6 +4,7 @@
 #include "UiTypes.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace KysChess
 {
@@ -13,38 +14,38 @@ enum class ChessSelectionLayout { Catalogue, ShortChoice, Talent, Overview, Tabb
 inline constexpr UiRect chessTalentSelectionTableFrame{ 336, 256, 908, 382 };
 inline constexpr int chessTalentSelectionTableFontSize = 20;
 
-struct ChessSelectionHeaderNoteBounds
+inline UiRect chessSelectionHeaderNoteBounds(int titleRight, bool exitable)
 {
-    int x{ };
-    int width{ };
+    const int x = titleRight + 24;
+    return {x, 34, std::max(0, (exitable ? 1064 : 1248) - x), 16};
+}
+
+constexpr int chessSelectionOverviewTitleWidth(int panelWidth)
+{
+    return std::min(480, panelWidth - 84 - 16);
+}
+
+struct ChessSelectionGrid
+{
+    int columns = 1;
+    int rowStep{};
+    UiSize gap{};
+    bool scrollable{};
 };
 
-inline ChessSelectionHeaderNoteBounds chessSelectionHeaderNoteBounds(int titleRight, bool exitable, int canvasWidth = 1280)
+constexpr ChessSelectionGrid chessSelectionGrid(ChessSelectionLayout layout, bool browseOnly = false)
 {
-    constexpr int gap = 24;
-    constexpr int backLeft = 1080;
-    constexpr int margin = 16;
-    const int x = titleRight + gap;
-    const int right = exitable ? backLeft - margin : canvasWidth - margin * 2;
-    return { x, std::max(0, right - x) };
-}
-
-inline int chessSelectionOverviewTitleWidth(bool browseOnly, bool inspecting)
-{
-    if (!browseOnly) return 436;
-    return inspecting ? 176 : 480;
-}
-
-inline int chessSelectionColumns(ChessSelectionLayout layout)
-{
-    if (layout == ChessSelectionLayout::Talent || layout == ChessSelectionLayout::Overview || layout == ChessSelectionLayout::Tabbed) return 1;
-    if (layout == ChessSelectionLayout::ShortChoice) return 3;
-    return 4;
-}
-
-inline constexpr bool chessSelectionHasScrollableCards(ChessSelectionLayout layout)
-{
-    return layout == ChessSelectionLayout::Catalogue || layout == ChessSelectionLayout::Overview;
+    using enum ChessSelectionLayout;
+    switch (layout)
+    {
+    case Catalogue: return {4, 138, {8, 10}, true};
+    case Overview: return {1, browseOnly ? 60 : 50, {0, browseOnly ? 4 : 6}, true};
+    case ShortChoice: return {3, 504, {12, 0}};
+    case Talent: return {1, 104, {0, 8}};
+    case Tabbed:
+    case CharacterDialog: return {};
+    }
+    std::unreachable();
 }
 
 } // namespace KysChess

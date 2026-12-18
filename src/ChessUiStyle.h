@@ -242,9 +242,14 @@ inline void panel(int x, int y, int w, int h, Color fill = panelFill)
     UIRenderer::getInstance()->fillRoundedRect(fill, x, y, w, h, Spacing::panelCorner);
 }
 
+inline void panel(UiRect frame, Color fill = panelFill)
+{
+    panel(frame.x, frame.y, frame.w, frame.h, fill);
+}
+
 inline void popupSurface(UiRect frame)
 {
-    panel(frame.x, frame.y, frame.w, frame.h, {29, 26, 23, 250});
+    panel(frame, {29, 26, 23, 250});
     UIRenderer::getInstance()->drawRoundedRect(line, frame.x, frame.y, frame.w, frame.h, Spacing::panelCorner);
 }
 
@@ -276,6 +281,11 @@ inline std::vector<std::string> wrapLines(
         start = end + 1;
     }
     return rows;
+}
+
+inline void label(const std::string& value, int size, int x, int y, Color color)
+{
+    Font::getInstance()->draw(value, size, x, y, color);
 }
 
 inline void label(const std::string& value, int size, int x, int y, Color color, int width, int lines = 1, int spacing = 2)

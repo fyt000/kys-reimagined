@@ -1,0 +1,509 @@
+#include "ChessSelectionData.h"
+#include "ChessRewardRules.h"
+
+#include <algorithm>
+#include <cassert>
+#include <format>
+#include <tuple>
+#include <utility>
+
+namespace KysChess
+{
+ChessSelectionItem chessRoleCard(const ChessGameContent& content, const ChessSessionState& state,
+    int roleId, int star, int instanceId, ChessCharacterContext context)
+{
+    auto character = buildChessCharacterPresentation(content, state, roleId, star, instanceId, context);
+    const auto costLabel = chessPieceCostLabel(character.printedCost, character.cost);
+    ChessSelectionItem item{
+        .title = character.name,
+        .subtitle = context == ChessCharacterContext::BackboneOpening ? std::string{} : character.context,
+        .badge = instanceId < 0 && character.cost != character.printedCost
+            ? costLabel : std::format("{} · {}星", costLabel, character.star),
+        .image = {"head", character.headId},
+        .accent = chessPieceTierColor(character.cost),
+        .category = context == ChessCharacterContext::BackboneOpening
+            ? std::format("原{}費", character.printedCost) : std::format("{}費", character.cost),
+        .key = instanceId < 0 ? std::format("role:{}", roleId) : std::format("piece:{}:{}", instanceId, star),
+    };
+    item.character = std::move(character);
+    item.comboSource = {&content, &state};
+    return item;
+}
+
+namespace
+{
+ChessSelectionItem equipmentCard(const ChessGameSession& session, const EquipmentDef& equipment, int instanceId = -1)
+{
+    const auto metadata = chessEquipmentMetadata(session.content(), equipment.itemId, EffectDescriptionStyle::Full);
+    return {
+        .title = metadata.name,
+        .subtitle = chessEquipmentTypeName(equipment.equipType),
+        .badge = chessRewardTierLabel(equipment.tier),
+        .image = {"item", equipment.itemId},
+        .accent = chessRewardTierColor(equipment.tier),
+        .category = chessEquipmentTypeName(equipment.equipType),
+        .effectRows = panelTextRowsForEquipment(session.content(), metadata, std::nullopt, session.state().backboneConvertedRoleId),
+        .key = instanceId < 0 ? std::format("item:{}", equipment.itemId) : std::format("equipment:{}", instanceId),
+    };
+}
+} // namespace
+
+ChessSelection chessEquipmentSelection(const ChessGameSession& session, bool& visitShop)
+{
+    ChessSelection data{.title = "裝備一覽"};
+    for (const auto& row : chessEquipmentRows(session.state(), session.content()))
+    {
+        auto& card = data.cards.emplace_back(equipmentCard(session, *row.definition, row.instanceId()));
+        card.subtitle = !row.instance ? "未持有" : row.instance->assignedChessInstanceId >= 0 ? "已裝備" : "行囊";
+        card.actionEnabled = row.instance != nullptr;
+        card.choiceId = row.instanceId();
+    }
+    if (ChessManagementRules::legendaryShopUnlocked(session.state(), session.content()))
+        data.headerTabs.push_back({.label = std::format("神兵商店 ${}", session.content().balance().legendaryShop.price),
+            .choose = [&visitShop] { visitShop = true; }, .icon = ChessUiStyle::Icon::Sword});
+    return data;
+}
+
+ChessSelection chessLegendarySelection(const ChessGameSession& session)
+{
+    ChessSelection data{.title = std::format("神兵商店　${}", session.state().money), .shopMode = true};
+    for (const auto& gear : session.content().equipment())
+    {
+        if (gear.tier != 4) continue;
+        auto& card = data.cards.emplace_back(equipmentCard(session, gear));
+        card.subtitle = std::format("{} 金", session.content().balance().legendaryShop.price);
+        card.choiceId = gear.itemId;
+    }
+    return data;
+}
+
+ChessSelection chessEquipTargetSelection(const ChessGameSession& session)
+{
+    ChessSelection data{.title = "選擇棋子", .actionLabel = "裝備"};
+    for (const auto& [id, piece] : session.state().roster)
+        data.cards.emplace_back(chessRoleCard(session.content(), session.state(), piece.roleId, piece.star, id)).choiceId = id;
+    return data;
+}
+
+ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained)
+{
+    ChessSelectionItem card{
+        .title = neigong.name,
+        .subtitle = obtained ? "已獲得" : "",
+        .badge = chessRewardTierLabel(neigong.tier),
+        .image = {"item", neigong.itemId},
+        .accent = chessRewardTierColor(neigong.tier),
+        .category = chessRewardTierLabel(neigong.tier),
+    };
+    card.effectRows = panelTextRowsForEffectDescription(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Full));
+    for (auto& row : card.effectRows) row.tone = PanelTextTone::Effect;
+    return card;
+}
+
+ChessCharacterPresentation chessLineupCharacter(const ChessGameSession& session, int instanceId)
+{
+    const auto& piece = session.state().roster.at(instanceId);
+    return buildChessCharacterPresentation(session.content(), session.state(),
+        piece.roleId, piece.star, piece.instanceId, ChessCharacterContext::Owned);
+}
+
+ChessSelection chessLineupSelection(const ChessGameSession& session, const ChessRewardLineupContext& summary,
+    int initialTab, bool includeBench)
+{
+    const auto& state = session.state();
+    const auto& content = session.content();
+    const ChessComboBrowseData comboSource{&content, &state};
+
+    std::vector<ChessSelectionItem> tabs;
+
+    using namespace ChessUiStyle;
+    constexpr int columnWidth = 606;
+    const auto section = [](std::string title, std::string detail, std::string value, Color color = gold)
+    {
+        return ChessOverviewRow{.text = std::move(title), .color = color, .heading = true,
+            .detail = {.text = std::move(detail)}, .cells = ChessOverviewCells{.value = std::move(value)}};
+    };
+    const auto emptyRow = [] { return ChessOverviewRow{.text = "無", .color = muted}; };
+
+    ChessSelectionItem roster{.title = includeBench ? "出戰與候補" : "出戰", .comboSource = comboSource, .key = "lineup:roster"};
+    const auto addRoster = [&](std::string title, const std::vector<ChessRewardLineupUnit>& units)
+    {
+        ChessOverviewColumn column{.width = columnWidth};
+        column.rows.push_back(section(std::move(title), "裝備", "星級"));
+        for (const auto& unit : units)
+        {
+            const auto gear = unit.equipmentNames();
+            column.rows.push_back({
+                .text = unit.name, .color = chessPieceTierColor(unit.cost),
+                .inspect = [&session, id = unit.instanceId] { return chessLineupCharacter(session, id); },
+                .detail = {.text = gear.empty() ? "—" : gear},
+                .cells = ChessOverviewCells{.image = {"head", unit.headId},
+                    .value = std::format("{}★", unit.star), .valueColor = gold},
+            });
+        }
+        if (units.empty()) column.rows.push_back(emptyRow());
+        roster.overview.push_back(std::move(column));
+    };
+    addRoster(std::format("出戰  {}/{}", summary.deployed.size(), summary.deployedLimit), summary.deployed);
+    if (includeBench) addRoster(std::format("候補  {}", summary.bench.size()), summary.bench);
+    tabs.push_back(std::move(roster));
+
+    ChessSelectionItem combos{.title = "羈絆", .comboSource = comboSource, .key = "lineup:combos"};
+    for (const bool active : {true, false})
+    {
+        ChessOverviewColumn column{.width = columnWidth};
+        const auto count = std::ranges::count(summary.synergies, active, &ChessRewardLineupSynergy::active);
+        column.rows.push_back(section(std::format("{}  {}", active ? "已啟動" : "未啟動", count),
+            "出戰成員", "計點", active ? gold : muted));
+        for (const auto& synergy : summary.synergies)
+        {
+            if (synergy.active != active) continue;
+            auto members = chessPieceNames(content, synergy.memberRoleIds, state.backboneConvertedRoleId);
+            if (members.text.empty()) members.text = "—";
+            column.rows.push_back({
+                .text = synergy.name, .color = active ? gold : ink,
+                .detail = std::move(members),
+                .cells = ChessOverviewCells{.image = {"chess-synergies", synergy.iconId},
+                    .value = synergy.count, .valueColor = active ? positive : muted, .comboId = synergy.comboId},
+            });
+        }
+        if (!count) column.rows.push_back(emptyRow());
+        combos.overview.push_back(std::move(column));
+    }
+    tabs.push_back(std::move(combos));
+
+    ChessSelectionItem build{.title = "內功與裝備", .key = "lineup:build"};
+    ChessOverviewColumn neigongs{.width = columnWidth};
+    neigongs.rows.push_back(section(std::format("內功  {}", state.obtainedNeigongIds.size()), "效果", "品階"));
+    for (const auto& neigong : content.neigong())
+    {
+        if (!state.obtainedNeigongIds.contains(neigong.magicId)) continue;
+        const auto color = chessRewardTierColor(neigong.tier);
+        neigongs.rows.push_back({
+            .text = neigong.name, .color = color,
+            .detail = {.text = joinEffectDescriptionRows(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · ")},
+            .cells = ChessOverviewCells{.image = {"item", neigong.itemId},
+                .value = chessRewardTierLabel(neigong.tier), .valueColor = color},
+        });
+    }
+    if (state.obtainedNeigongIds.empty()) neigongs.rows.push_back(emptyRow());
+
+    ChessOverviewColumn equipment{.width = columnWidth};
+    for (const bool equipped : {true, false})
+    {
+        if (!equipped && !includeBench) break;
+        const auto start = equipment.rows.size();
+        equipment.rows.push_back(section(equipped ? "已裝備" : "行囊", equipped ? "持有者" : "品階", "類型"));
+        for (const auto& [instanceId, eq] : state.equipmentInventory)
+        {
+            if ((eq.assignedChessInstanceId >= 0) != equipped) continue;
+            const auto* def = equipmentDefinition(content, eq.itemId);
+            if (!def) continue;
+            PanelTextSourceRow detail;
+            if (equipped)
+            {
+                const auto* holder = rosterPiece(state, eq.assignedChessInstanceId);
+                const auto* role = holder ? content.role(holder->roleId) : nullptr;
+                if (!role || (!includeBench && !holder->deployed)) continue;
+                detail.appendPiece(role->Name, content.effectiveTier(holder->roleId, state.backboneConvertedRoleId));
+                detail.text += std::format("  {}★", holder->star);
+            }
+            else detail.text = chessRewardTierLabel(def->tier);
+            equipment.rows.push_back({
+                .text = chessItemDisplayName(content, eq.itemId), .color = chessRewardTierColor(def->tier),
+                .detail = std::move(detail),
+                .cells = ChessOverviewCells{.image = {"item", eq.itemId},
+                    .value = chessEquipmentTypeName(def->equipType)},
+            });
+        }
+        const auto count = equipment.rows.size() - start - 1;
+        equipment.rows[start].text += std::format("  {}", count);
+        if (!count) equipment.rows.push_back(emptyRow());
+    }
+    build.overview.push_back(std::move(neigongs));
+    build.overview.push_back(std::move(equipment));
+    tabs.push_back(std::move(build));
+
+    return {.title = "目前陣容", .cards = std::move(tabs), .layout = ChessSelectionLayout::Tabbed, .initialItem = initialTab};
+}
+
+namespace
+{
+ChessSelectionLineupPanel lineupPanel(const ChessGameSession& session, int tab)
+{
+    return {buildChessRewardLineupContext(session.state(), session.content()), tab, &session};
+}
+
+ChessSelectionItem comboCard(const ChessGameSession& session, const ComboDef& combo)
+{
+    const auto progress = evaluateChessComboProgress(session.state(), session.content(), combo);
+    ChessSelectionItem card{
+        .title = combo.name,
+        .subtitle = progress.active ? "已啟動" : "",
+        .badge = formatChessComboProgressCount(progress),
+        .image = {"chess-synergies", combo.iconId},
+        .accent = progress.active ? ChessUiStyle::positive : ChessUiStyle::muted,
+        .category = progress.active ? "已啟動" : "未啟動",
+        .comboSource = {&session.content(), &session.state()},
+        .comboId = combo.id,
+    };
+    const int threshold = progress.activeThresholdIndex >= 0 ? progress.activeThresholdIndex : 0;
+    if (!combo.thresholds.empty())
+    {
+        const auto& tier = combo.thresholds[threshold];
+        card.facts = {{"人數", std::format("{} / {}", progress.effectiveCount, progress.displayTargetCount)}, {"階段", tier.name}};
+        card.summary = joinEffectDescriptionRows(describeGameplayEffectsAndManagementRules(
+            tier.effects, tier.managementRules, EffectDescriptionStyle::Compact), " · ");
+    }
+    for (const int id : combo.memberRoleIds)
+        if (const auto* role = session.content().role(id)) card.memberHeads.push_back(role->HeadID);
+    return card;
+}
+
+ChessSelectionItem challengeRewardCard(const ChessGameContent& content, const ChessRewardOption& option)
+{
+    using enum BalanceConfig::ChallengeRewardType;
+    using ChessUiStyle::Icon;
+    const auto type = static_cast<BalanceConfig::ChallengeRewardType>(option.value);
+    const int value = option.value2;
+    const auto card = [&](std::string title, Icon icon, std::string badge = {}) {
+        return ChessSelectionItem{.title = std::move(title), .badge = std::move(badge),
+            .image = chessSelectionIcon(icon), .summary = option.id};
+    };
+    switch (type)
+    {
+    case Gold: return card(std::format("+{} 金幣", value), Icon::Coin);
+    case GetPiece: return card("招募棋子", Icon::Character, std::format("最高{}費", value));
+    case GetNeigong: return card("獲得內功", Icon::Cultivation, std::format("最高{}階", value));
+    case StarUp1to2:
+    case StarUp2to3: return card(type == StarUp1to2 ? "★ → ★★" : "★★ → ★★★", Icon::Up, std::format("最高{}費", value));
+    case GetEquipment: return card("獲得裝備", Icon::Bag, std::format("最高{}階", value));
+    case GetSpecificEquipment:
+        return {.title = chessItemDisplayName(content, value), .image = {"item", value}, .summary = option.id};
+    }
+    std::unreachable();
+}
+
+ChessSelectionItem rewardCard(const ChessGameSession& session, const ChessRewardOption& option)
+{
+    using enum ChessRewardKind;
+    const auto& content = session.content();
+    const auto& state = session.state();
+    const int id = option.value;
+    switch (option.kind)
+    {
+    case Equipment: return equipmentCard(session, *equipmentDefinition(content, id));
+    case InternalSkill: return chessNeigongCard(neigongDefinition(content, id), state.obtainedNeigongIds.contains(id));
+    case Piece: return chessRoleCard(content, state, id, 1, -1, ChessCharacterContext::RunPool);
+    case BackboneConversion: return chessRoleCard(content, state, id, 1, -1, ChessCharacterContext::BackboneOpening);
+    case Synergy: return comboCard(session, comboDefinition(content, id));
+    case StarUpgrade:
+    {
+        const auto& piece = state.roster.at(id);
+        return chessRoleCard(content, state, piece.roleId, option.value2, piece.instanceId);
+    }
+    case ChallengeReward: return challengeRewardCard(content, option);
+    case ForcedBan: std::unreachable();
+    }
+    std::unreachable();
+}
+
+} // namespace
+
+ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
+{
+    using enum ChessRewardKind;
+    const auto& state = session.state();
+    const auto& content = session.content();
+    const bool reopening = state.phase == ChessSessionPhase::Management;
+    auto pending = reopening ? ChessRewardRules::talentComboChoice(content) : state.pendingRewards.front();
+    auto& options = pending.options;
+    if (!reopening)
+        std::erase_if(options, [&](const auto& option) {
+            return session.validateAction({.type = ChessActionType::ChooseReward, .rewardId = option.id}) != ChessRuleErrorCode::None;
+        });
+
+    ChessSelection data{.actionLabel = "領取", .headerNote = std::format("持有 {} 金", state.money), .backLabel = {}};
+    std::string alternate;
+    switch (pending.kind)
+    {
+    case BackboneConversion:
+    {
+        data.title = "中堅 · 選擇轉換棋子";
+        data.headerNote = "本局永久生效 · 確認後開啟商店，棋子仍需透過商店或獎勵取得";
+        data.actionLabel = "確認轉換";
+        data.backLabel = "維持原棋池";
+        data.backConfirmation = ChessConfirmation{.title = "維持原棋池？", .accept = data.backLabel,
+            .cancel = "繼續選擇", .description = "本局不轉換棋子，開啟商店後無法更改。", .destructive = true};
+        const auto keep = std::ranges::find(options, -1, &ChessRewardOption::value);
+        assert(keep != options.end());
+        alternate = keep->id;
+        options.erase(keep);
+        break;
+    }
+    case Synergy:
+        data.title = "合縱 · 選擇加點羈絆";
+        data.headerNote = "選定後本局永久生效 · 稍後可從整備上方的「合縱」選擇";
+        data.actionLabel = "確認加點";
+        data.backLabel = "稍後選擇";
+        if (!reopening) alternate = ChessRewardRules::deferSynergy;
+        break;
+    case Equipment:
+        data.title = "選擇裝備獎勵";
+        std::ranges::stable_sort(options, {}, [&](const auto& option) {
+            const auto& gear = *equipmentDefinition(content, option.value);
+            return std::tuple{option.goldCost, gear.tier, gear.equipType};
+        });
+        break;
+    case InternalSkill: data.title = "內功對所有成員自動生效"; break;
+    case Piece: data.title = "選擇棋子"; break;
+    case StarUpgrade: data.title = chessStarUpgradeRewardTitle(state, pending); break;
+    case ChallengeReward:
+        data.title = "選擇獎勵";
+        if (options.size() <= 3) data.layout = ChessSelectionLayout::ShortChoice;
+        break;
+    case ForcedBan: std::unreachable();
+    }
+    if (!state.roster.empty())
+    {
+        const int tab = pending.kind == Equipment || pending.kind == InternalSkill ? 2 : pending.kind == Synergy ? 1 : 0;
+        data.lineup = lineupPanel(session, tab);
+    }
+    if (std::ranges::any_of(options, [](const auto& option) { return option.goldCost > 0; }))
+        data.headerNote += " · 免費候選不扣款，額外候選需付費";
+    for (const auto& option : options)
+    {
+        auto& card = data.cards.emplace_back(rewardCard(session, option));
+        card.key = option.id;
+        if (pending.kind == BackboneConversion || pending.kind == Synergy) continue;
+        if (!card.subtitle.empty()) card.subtitle += " · ";
+        card.subtitle += option.goldCost > 0 ? std::format("額外候選 {} 金", option.goldCost) : "免費";
+        card.actionLabel = option.goldCost > 0 ? std::format("支付 {} 金", option.goldCost) : "免費領取";
+    }
+    return {std::move(data), std::move(pending), std::move(alternate)};
+}
+
+std::string chessRewardFeedback(const ChessGameContent& content, const ChessRewardOption& reward, const ChessActionResult& result)
+{
+    using enum ChessRewardKind;
+    using Type = BalanceConfig::ChallengeRewardType;
+    if (reward.kind == Equipment || (reward.kind == ChallengeReward && Type(reward.value) == Type::GetSpecificEquipment))
+        return std::format("獲得裝備：{}", chessItemDisplayName(content, reward.kind == Equipment ? reward.value : reward.value2));
+    if (reward.kind == ChallengeReward && Type(reward.value) == Type::Gold)
+        return std::format("獲得{}金幣！", reward.value2);
+    if (reward.kind == InternalSkill) return std::format("獲得內功：{}", neigongDefinition(content, reward.value).name);
+    if (reward.kind != Piece && reward.kind != StarUpgrade) return {};
+
+    const auto merged = std::ranges::find(result.events, ChessSemanticEventType::ChessMerged, &ChessSemanticEvent::type);
+    assert(reward.kind == Piece || merged != result.events.end());
+    const auto& name = content.role(reward.kind == Piece ? reward.value : merged->secondaryId)->Name;
+    if (std::ranges::contains(result.events, ChessSemanticEventType::LateBloomerEvolved, &ChessSemanticEvent::type))
+        return std::format("{}突破四星！", name);
+    if (reward.kind == Piece)
+        return merged != result.events.end() ? std::format("{}升星！", name) : std::format("獲得棋子：{}", name);
+    int finalStar = reward.value2;
+    for (const auto& event : result.events)
+        if (event.type == ChessSemanticEventType::ChessMerged) finalStar = std::max(finalStar, event.value);
+    return std::format("{}升星至{}★！", name, finalStar);
+}
+
+ChessSelection chessBanSelection(const ChessGameSession& session)
+{
+    const auto& state = session.state();
+    const bool forced = state.phase == ChessSessionPhase::RewardChoice;
+    const int maximum = ChessManagementRules::maximumBanCount(state, session.content());
+    const int used = int(state.bannedRoleIds.size());
+    const int remaining = forced ? state.pendingRewards.front().parameter : std::max(0, maximum - used);
+    ChessSelection data{.title = forced ? "禁棋選擇" : "封禁管理", .actionLabel = "封禁", .doubleClickConfirms = true};
+    if (forced)
+    {
+        const auto& pending = state.pendingRewards.front();
+        data.headerNote = std::format("≤{}費 · 剩餘 {}/{}", pending.eligibleTiers.front(), remaining, pending.choiceCount);
+        if (!state.roster.empty()) data.lineup = lineupPanel(session, 0);
+        data.backLabel = "放棄剩餘";
+        data.backConfirmation = ChessConfirmation{.title = "放棄本次禁棋機會？",
+            .accept = std::format("確認放棄剩餘{}次（不會保留）", remaining), .cancel = "繼續選擇", .destructive = true};
+    }
+    else data.headerNote = std::format("已禁 {}/{} · 剩餘 {}", used, maximum, remaining);
+    data.headerNote += " · 雙擊棋子或選取後按封禁 · 本局永久";
+    auto add = [&](int id) {
+        auto& card = data.cards.emplace_back(chessRoleCard(session.content(), state, id, 1, -1, ChessCharacterContext::RunPool));
+        card.choiceId = id;
+        card.actionEnabled = !card.character->banned && remaining > 0;
+        card.subtitle = card.character->banned ? "已封禁 · 本局永久" : remaining ? "可封禁" : "封禁名額已滿";
+        card.character->context = card.subtitle;
+    };
+    if (forced)
+        for (const auto& option : state.pendingRewards.front().options) add(option.value);
+    else
+        for (int role : chessBanManagementRoleIds(state, session.content())) add(role);
+    return data;
+}
+
+namespace
+{
+// Build only the opened challenge. Its inspection callbacks own the analysis used by the nested synergy view.
+void challengeOverview(ChessSelectionItem& card, const ChessGameContent& content,
+    const BalanceConfig::ChallengeDef& challenge, bool complete)
+{
+    using namespace ChessUiStyle;
+    auto battle = std::make_shared<const ChessPreparedBattleAnalysis>(analyzeChessChallengeEnemies(content, challenge));
+    card.comboSource = {.content = &content, .combos = battle->enemySynergies, .units = battle->units, .team = 1, .title = "敵方羈絆"};
+    auto& enemies = card.overview.emplace_back(540);
+    auto& heading = enemies.rows.emplace_back(std::format("{} 人", battle->units.size()), context, true);
+    auto& badges = heading.synergies.emplace();
+    for (const auto& synergy : battle->enemySynergies)
+    {
+        const auto& combo = comboDefinition(content, synergy.comboId);
+        badges.push_back({.id = combo.id, .value = chessComboCountWithoutStatus(synergy),
+            .imageGroup = "chess-synergies", .imageId = combo.iconId, .active = synergy.active, .tooltip = combo.name});
+    }
+    for (const auto& unit : battle->units)
+    {
+        auto& enemy = enemies.rows.emplace_back();
+        enemy.detail.appendPiece(unit.name, unit.tier);
+        enemy.detail.text += " " + chessStars(unit.star);
+        if (unit.weaponItemId >= 0) enemy.detail.text += " · " + unit.weaponName;
+        if (unit.armorItemId >= 0) enemy.detail.text += " · " + unit.armorName;
+        enemy.inspect = [&content, battle, &unit] {
+            return buildChessBattleCharacterPresentation(content, unit, battle->enemySynergies);
+        };
+    }
+    auto& rewards = card.overview.emplace_back(380).rows;
+    rewards.emplace_back(complete ? "首勝獎勵 · 已領取" : challenge.rewards.size() > 1 ? "首勝獎勵 · 擇一" : "首勝獎勵",
+        complete ? muted : gold, true);
+    for (const auto& reward : challenge.rewards)
+        rewards.emplace_back(std::format("{}. {}", rewards.size(), chessChallengeRewardDescription(content, reward)), complete ? muted : ink);
+}
+} // namespace
+
+ChessSelection chessChallengeSelection(const ChessGameSession& session)
+{
+    using namespace ChessUiStyle;
+    const auto& content = session.content();
+    const auto progress = chessExpeditionProgress(session.state(), content);
+    ChessSelection data{.title = std::format("遠征挑戰　已完成 {}/{}", progress.completed, progress.total),
+        .layout = ChessSelectionLayout::Overview, .actionLabel = "挑戰",
+        .headerNote = "不推進主線 · 僅首勝領獎與累計勝場 · 獎勵依條件提供"};
+    for (const auto& challenge : content.balance().challenges)
+    {
+        const bool complete = session.state().completedChallengeNames.contains(challenge.name);
+        auto& card = data.cards.emplace_back();
+        card.title = card.key = challenge.name;
+        card.subtitle = challenge.description;
+        card.badge = complete ? "已完成" : "待挑戰";
+        card.image = challenge.enemies.empty() ? chessSelectionIcon(Icon::Mountain)
+            : ChessSelectionImage{"head", content.role(challenge.enemies.front().roleId)->HeadID};
+        if (complete)
+        {
+            card.accent = positive;
+            card.badgeIcon = Icon::Victory;
+            card.actionLabel = "再戰 · 無首勝獎勵";
+        }
+        card.loadOverview = [&content, &challenge, complete](ChessSelectionItem& item) {
+            challengeOverview(item, content, challenge, complete);
+        };
+    }
+    return data;
+}
+} // namespace KysChess

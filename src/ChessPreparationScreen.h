@@ -13,8 +13,9 @@
 #include "UiControls.h"
 #include "UiRegion.h"
 
-#include <ranges>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 
 namespace KysChess
 {
@@ -48,7 +49,7 @@ class ChessPreparationScreen : public UiScreen<int>
 {
 public:
     explicit ChessPreparationScreen(const ChessGameSession& session, ChessGuiSessionAdapter& controller);
-    void onAccepted(const ChessAction& action);
+    void refreshRoster(const ChessAction* accepted = nullptr);
 
 private:
     void layout() override;
@@ -68,7 +69,7 @@ private:
         View view = View::Piece;
         ChessPreparationSelection selection;
         ChessCharacterInspectorState character;
-        int index{};
+        UiPages pages;
         int equipmentId = -1;
         int equipmentType{};
         int neigongId = -1;
@@ -116,25 +117,15 @@ private:
         std::optional<AvatarSource> avatarSource;
         UIRenderer::Drawing content;
         std::optional<Color> attention;
-        int attentionThickness = 3;
 
         PointerResult onPointerEvent(const PointerEvent& event) override;
         void draw() override;
         void bindPreview();
+        bool hasPreview() const { return !options.tooltip.empty() || !tooltipRows.empty() || infoCard || equipmentId >= 0; }
     };
 
-    auto controls() const
-    {
-        return controls_->children()
-            | std::views::transform([](const auto& child) -> Control&
-                {
-                    return static_cast<Control&>(*child);
-                });
-    }
-
-    Control& addControl(UiFocusGroup& parent, std::string key, UiRect frame, UiAction action,
-        ChessPreparationButtonOptions options = {});
-    Control* findControl(const std::string& key) const;
+    Control* findControl(std::string_view key) const;
+    std::unordered_map<std::string_view, Control*> controlsByKey_;
     UiFocusGroup* controls_{ };
     struct Cards;
     struct Guide;
@@ -200,9 +191,9 @@ private:
     bool singleClickMovement_{ };
     int guideStep_ = -1;
     bool benchNames_ = false;
-    int benchPage_{ };
+    static constexpr int benchColumns = 10;
+    UiPages benchPages_, shopPages_;
     int replacementIncomingId_ = -1;
-    int shopPage_{ };
 
     void rebuild(std::string focus = { });
     void header();
@@ -237,22 +228,17 @@ private:
     UiAction equip(int equipmentId);
     std::string focusKey();
 
-    Control& button(std::string key, UiRect frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
-    Control& button(UiFocusGroup& parent, std::string key, UiRect frame, std::string text, UiAction action,
-        ChessPreparationButtonOptions options = { });
-    void panel(UiRect frame);
-    void text(std::string value, int x, int y, int size = 18,
-        Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
-    void image(std::string group, int id, UiRect frame);
-    void icon(Icon icon, UiRect frame, Color color = { 221, 200, 141, 255 });
+    Control& button(std::string key, UiRect frame, std::optional<std::string> label, UiAction action,
+        ChessPreparationButtonOptions options = {}, UiFocusGroup* parent = nullptr);
     void pieceCard(const ChessSessionPiece& piece, UiRect frame, bool compact);
     void drawPieceCard(const PieceCard& card, UiRect frame);
     std::vector<std::pair<int, UiRect>> pieceEquipmentFrames(const PieceCard& card, UiRect frame) const;
     std::map<int, UiRect> cardFrames() const;
     void animateCardsFrom(const std::map<int, UiRect>& previous);
-    void pager(UiRect frame, int pages, std::string caption = {});
+    void pager(UiRect frame, UiPages& pages, std::string key = "page", std::string caption = {});
+    bool turnPage(UiPoint at, int step, bool keyboard = false);
     void prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame);
-    void previewControl(const std::string& key);
+    void previewControl(const Control& control);
     void clearPreview();
     void showTooltip(const Control& control);
 

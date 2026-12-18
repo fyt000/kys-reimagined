@@ -276,12 +276,8 @@ TEST_CASE("alliance opening choice is free and survives checkpoint replay", "[ch
     CHECK_FALSE(ProtocolDetail::inspectCatalogDto(session,
         {.combo_names = {"結盟測試3"}}, ProtocolDetail::CatalogDetail::Full));
     CHECK(std::ranges::none_of(session.observe().combos, [](const auto& combo) { return combo.comboId == 3; }));
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    ChessCheckpointError error;
-    auto parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-    REQUIRE(parsed);
     ChessGameSession restored(content, 52);
-    REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
+    Test::reloadCheckpoint(session, restored, 1);
     const ChessAction choose{.type = ChessActionType::ChooseReward, .rewardId = "synergy:0"};
     const auto chosen = session.submitAndDrain(choose);
     REQUIRE(chosen.accepted);
@@ -307,11 +303,7 @@ TEST_CASE("alliance opening choice is free and survives checkpoint replay", "[ch
     const auto inspected = ProtocolDetail::inspectComboDto(session, "結盟測試0", ProtocolDetail::ComboInspectionDetail::Full);
     REQUIRE(inspected);
     CHECK(inspected->thresholds->back().required_count == 7);
-    checkpoint = ChessSessionCheckpoint::capture(session, 2);
-    parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-    REQUIRE(parsed);
-    REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
-    CHECK(restored.state() == session.state());
+    auto checkpoint = Test::reloadCheckpoint(session, restored, 2);
     CHECK(ChessReplayVerifier::verify(content, *session.exportReplay()).valid);
     auto changed = session.state();
     changed.selectedTalentComboId = 1;
@@ -428,14 +420,8 @@ TEST_CASE("talent identity round trips checkpoints replay headers and hashes", "
         ChessGameSession session(content, 9, {.talent = talent});
         CHECK(session.state().talent == talent);
         CHECK(session.observe().talent == talent);
-        const auto checkpoint = ChessSessionCheckpoint::capture(session, 1, "天賦");
-        ChessCheckpointError error;
-        const auto decoded = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-        REQUIRE(decoded);
         ChessGameSession restored(content, 10);
-        REQUIRE(decoded->restore(restored) == ChessCheckpointError::None);
-        CHECK(restored.state() == session.state());
-        CHECK(restored.random().state() == session.random().state());
+        Test::reloadCheckpoint(session, restored, 1, "天賦");
         const auto replay = session.exportReplay();
         REQUIRE(replay);
         CHECK(replay->header.talent == talent);
@@ -575,12 +561,8 @@ TEST_CASE("gambler checkpoint preserves invested luck and deterministic continua
     const auto content = talentContent();
     ChessGameSession session(content, 19, {.talent = ChessTalentId::Gambler});
     REQUIRE(session.submitAndDrain({.type = ChessActionType::AddBan, .roleId = 100}).accepted);
-    auto checkpoint = ChessSessionCheckpoint::capture(session, 1, "開局禁棋中");
-    ChessCheckpointError error;
-    auto parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-    REQUIRE(parsed);
     ChessGameSession restored(content, 20, {.talent = ChessTalentId::Gambler});
-    REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
+    Test::reloadCheckpoint(session, restored, 1, "開局禁棋中");
     REQUIRE(session.submitAndDrain(action(ChessActionType::SkipForcedBans)).accepted);
     REQUIRE(restored.submitAndDrain(action(ChessActionType::SkipForcedBans)).accepted);
     CHECK(restored.state() == session.state());
@@ -589,10 +571,7 @@ TEST_CASE("gambler checkpoint preserves invested luck and deterministic continua
         REQUIRE(session.submitAndDrain(action(ChessActionType::RefreshShop)).accepted);
     REQUIRE(session.state().roster.size() == 1);
     CHECK(session.state().roster.begin()->second.luckStacks == 4);
-    checkpoint = ChessSessionCheckpoint::capture(session, 2, "賭運累積後");
-    parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-    REQUIRE(parsed);
-    REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
+    Test::reloadCheckpoint(session, restored, 2, "賭運累積後");
     REQUIRE(session.submitAndDrain(action(ChessActionType::RefreshShop)).accepted);
     REQUIRE(restored.submitAndDrain(action(ChessActionType::RefreshShop)).accepted);
     CHECK(restored.state() == session.state());
@@ -686,17 +665,7 @@ TEST_CASE("backbone opening and refresh are deterministic through saves and repl
     CHECK(fiveMetadata->abilities.size() == 2);
 
     ChessGameSession restored(content, 1);
-    const auto reload = [&](const ChessGameSession& source, int revision) {
-        const auto checkpoint = ChessSessionCheckpoint::capture(source, revision);
-        ChessCheckpointError error;
-        const auto parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-        REQUIRE(parsed);
-        REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
-        CHECK(restored.state() == source.state());
-        CHECK(restored.random().state() == source.random().state());
-    };
-    reload(session, 1);
-    auto invalid = ChessSessionCheckpoint::capture(session, 1);
+    auto invalid = Test::reloadCheckpoint(session, restored, 1);
     invalid.state.shop.push_back({100, 1});
     CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
     invalid = ChessSessionCheckpoint::capture(session, 1);
@@ -735,9 +704,7 @@ TEST_CASE("backbone opening and refresh are deterministic through saves and repl
     REQUIRE(firstReplay.verification.valid);
     CHECK(firstReplay.reconstructedSession->state().shop == session.state().shop);
     CHECK(firstReplay.reconstructedSession->random().state() == session.random().state());
-    reload(session, 2);
-
-    invalid = ChessSessionCheckpoint::capture(session, 2);
+    invalid = Test::reloadCheckpoint(session, restored, 2);
     invalid.state.backboneConvertedRoleId = 300;
     CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
     invalid = ChessSessionCheckpoint::capture(session, 2);
@@ -774,7 +741,8 @@ TEST_CASE("backbone prepared saves validate each side against its own tier", "[c
         REQUIRE(session.submitAndDrain({.type = ChessActionType::StartChallenge,
             .challengeName = content->balance().challenges.front().name}).accepted);
     }
-    auto prepared = ChessSessionCheckpoint::capture(session, 2);
+    ChessGameSession restored(content, 1);
+    auto prepared = Test::reloadCheckpoint(session, restored, 2);
     REQUIRE(prepared.state.preparedBattle->units.size() == 2);
     const auto& ally = prepared.state.preparedBattle->units.front();
     auto& enemy = prepared.state.preparedBattle->units.back();
@@ -782,12 +750,6 @@ TEST_CASE("backbone prepared saves validate each side against its own tier", "[c
     CHECK(ally.tier == 3);
     CHECK(enemy.roleId == 500);
     CHECK(enemy.tier == 5);
-    ChessGameSession restored(content, 1);
-    ChessCheckpointError error;
-    const auto decoded = ChessSessionCheckpoint::parseJson(prepared.serializeJson(), error);
-    REQUIRE(decoded);
-    REQUIRE(decoded->restore(restored) == ChessCheckpointError::None);
-    CHECK(restored.state() == session.state());
     enemy.tier = 3;
     CHECK(prepared.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
 }
@@ -1431,14 +1393,8 @@ TEST_CASE("late bloomer selection round trips action protocol checkpoint and rep
     CHECK(session.observe().lateBloomerSelectionUsed);
     CHECK_FALSE(session.submitAndDrain(choose).accepted);
     CHECK(ChessReplayVerifier::verify(content, *session.exportReplay()).valid);
-    const auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
-    ChessCheckpointError error;
-    const auto parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
-    REQUIRE(parsed);
     ChessGameSession restored(content, 25);
-    REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
-    CHECK(restored.state() == session.state());
-    auto invalid = checkpoint;
+    auto invalid = Test::reloadCheckpoint(session, restored, 1);
     invalid.state.roster.emplace(99, ChessSessionPiece{.instanceId = 99, .roleId = 100, .lateBloomerChosen = true});
     CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
 }

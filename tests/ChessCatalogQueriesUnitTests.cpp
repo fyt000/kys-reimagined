@@ -936,15 +936,15 @@ TEST_CASE("talent tables paginate long cells without shrinking or dropping text"
     presentation.facts.push_back({.category = "賭運", .label = "觸發條件", .value = effect, .kind = ChessTalentFactKind::Mechanic});
     for (const auto& [width, height, size] : std::array<std::array<int, 3>, 2>{{{334, 280, 18}, {672, 236, 26}}})
     {
-        const auto pages = paginateChessTalentFacts(presentation, width, height, size);
-        REQUIRE(pages.size() > 1);
+        const ChessTalentTable table(presentation, width, size, height);
+        REQUIRE(table.pages.size() > 1);
+        CHECK(table.fontSize == size);
         std::string recovered;
-        for (const auto& page : pages)
+        for (const auto& page : table.pages)
         {
-            const auto metrics = measureChessTalentFactTable(page, width, size);
-            CHECK(metrics.fontSize == size);
-            CHECK(metrics.height <= height);
-            for (const auto& row : page.facts) recovered += row.value;
+            CHECK(page.height <= height);
+            for (const auto& row : page.rows)
+                for (const auto& line : table.text(row)) recovered += line[2];
         }
         CHECK(recovered == effect);
     }

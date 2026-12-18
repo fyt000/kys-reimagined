@@ -13,7 +13,6 @@ struct ChessTermMark
     UiRect frame;
     int sourceRow{};
     int sourceOffset{};
-    int sourceColumn{};
 };
 
 struct ChessTermTarget

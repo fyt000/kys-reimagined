@@ -628,18 +628,8 @@ TEST_CASE("timeout progression rolls preparation streams back transactionally", 
 TEST_CASE("battle transition advances incrementally and journals only at the boundary", "[chess][session][battle][incremental]")
 {
     ChessGameSession session(managementContent(), 101);
-    REQUIRE(session.submitAndDrain(buySlot(0)).accepted);
-    REQUIRE(session.submitAndDrain(buySlot(1)).accepted);
-    ChessAction deploy;
-    deploy.type = ChessActionType::SetDeployment;
-    for (const auto& [id, piece] : session.state().roster)
-    {
-        deploy.chessInstanceIds.push_back(id);
-    }
-    REQUIRE(session.submitAndDrain(deploy).accepted);
-    ChessAction prepare;
-    prepare.type = ChessActionType::PrepareBattle;
-    REQUIRE(session.submitAndDrain(prepare).accepted);
+    buyAndDeploy(session, 2);
+    REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     const auto journalSizeBeforeBattle = session.journal().decisions().size();
     ChessSaveStore saves;
     REQUIRE(saves.save("prepared", session) == ChessCheckpointError::None);
