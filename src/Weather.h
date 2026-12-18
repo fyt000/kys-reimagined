@@ -2,12 +2,12 @@
 #define KYS_SRC_WEATHER_H
 
 #include "ParticleExample.h"
-#include "Widget.h"
+#include <memory>
 
-class Weather : public Widget
+class Weather
 {
 public:
-    void draw() override;
+    void draw();
 
     static std::shared_ptr<Weather>& getInstance()
     {

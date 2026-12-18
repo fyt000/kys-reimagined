@@ -1,0 +1,10 @@
+# Use demo/backbone.json. Filter to five-cost pieces (5) and select the second (10).
+scene: reward
+frames: 26
+simplified: false
+events:
+  - [2, click, 362, 114]
+  - [7, click, 271, 212]
+  # Confirm (15). The talent names that piece and its new tier (20).
+  - [12, click, 1080, 603]
+  - [17, click, 705, 34]

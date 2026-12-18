@@ -25,16 +25,15 @@ SubScene::SubScene()
     {
         return openConsole(std::move(ui));
     };
-    onShortcut(K_TAB, console);
-    onShortcut(GAMEPAD_BUTTON_BACK, console);
+    onShortcut(SDLK_TAB, console);
+    onShortcut(SDL_GAMEPAD_BUTTON_BACK, console);
     const UiAction quickMenu = [this](UiFlow ui) -> UiTask<void>
     {
         co_await openQuickChessMenu(ui);
     };
-    onContextMenu(quickMenu);
-    onDismiss(quickMenu);
-    onShortcut(K_Q, quickMenu);
-    onShortcut(GAMEPAD_BUTTON_START, quickMenu);
+    onBack(quickMenu);
+    onShortcut(SDLK_Q, quickMenu);
+    onShortcut(SDL_GAMEPAD_BUTTON_START, quickMenu);
     onClick(
             [this](UiFlow ui)
             {
@@ -116,7 +115,7 @@ void SubScene::syncChessHubScene()
     }
 }
 
-UiTask<void> SubScene::advanceChessHub(UiFlow& ui, Texture* battlefield)
+UiTask<void> SubScene::advanceChessHub(UiFlow& ui)
 {
     const int previous = submap_id_;
     syncChessHubScene();
@@ -125,7 +124,7 @@ UiTask<void> SubScene::advanceChessHub(UiFlow& ui, Texture* battlefield)
     ScenePreloader::LoadQueue loads;
     enqueueCurrentSceneAssets(loads);
     const auto venue = KysChess::chessStageThemeInfo(applied_hub_theme_).venueName;
-    co_await ScenePreloader::finishTravel(ui, loads, std::format("前往{}…", venue), battlefield);
+    co_await ScenePreloader::finishLoading(ui, loads, std::format("前往{}…", venue));
 }
 
 void SubScene::enqueueScenePreload(ScenePreloader::LoadQueue& loads, const KysChess::BiomeKitScenePlan& plan,
@@ -167,27 +166,18 @@ UiTask<void> SubScene::preloadAssets(UiFlow& ui)
 {
     ScenePreloader::LoadQueue loads;
     enqueueCurrentSceneAssets(loads);
-    // Retain the underlying scene until the new ground can be drawn.
-    setBackgroundPolicy(UiBackground::SceneOnly);
-    UiScopeExit restore([this] { setBackgroundPolicy(UiBackground::None); });
     co_await ScenePreloader::finishLoading(ui, loads, "正在載入場景…");
 }
 
 void SubScene::drawBackground()
 {
     auto* textures = TextureManager::getInstance();
-    const bool preview = backgroundPolicy() == UiBackground::SceneOnly;
-    auto published = [textures](const std::string& group, int id) -> TextureWarpper* {
-        auto* texture = textures->findTexture(group, id);
-        return texture && texture->getTexture() && !texture->isUploadPending() ? texture : nullptr;
-    };
     auto resolveKitTexture = [&](const KysChess::BiomeKitSpriteRef& ref) -> TextureWarpper* {
         if (!ref.valid())
         {
             return nullptr;
         }
         const auto& group = KysChess::biomeKitTextureGroup(ref.pack);
-        if (preview) return published(group, ref.spriteId);
         if (textures->prepareTexture(group, ref.spriteId) != TextureManager::Availability::Ready)
         {
             return nullptr;
@@ -201,7 +191,6 @@ void SubScene::drawBackground()
         tex->load();
         return tex->getTexture() ? tex : nullptr;
     };
-    if (preview && !resolveKitTexture(biome_kit_plan_.at(view_x_, view_y_).ground)) return;
     Engine::getInstance()->setRenderTarget("scene");
     int sceneW{}, sceneH{};
     Engine::getInstance()->getUISize(sceneW, sceneH);
@@ -217,8 +206,8 @@ void SubScene::drawBackground()
     const double atmosphereTimeSec = Engine::atmosphereTicks() * 0.001;
     const double animTimeSec = static_cast<double>(Engine::getInstance()->presentedTicks()) * 0.001;
     const Rect atmosBaseRect{
-        (-view_y_ + view_x_ + COORD_COUNT) * TILE_W - render_center_x_ - x_,
-        (view_y_ + view_x_) * TILE_H - render_center_y_ - y_,
+        (-view_y_ + view_x_ + COORD_COUNT) * TILE_W - render_center_x_,
+        (view_y_ + view_x_) * TILE_H - render_center_y_,
         sceneW,
         sceneH,
     };
@@ -237,7 +226,7 @@ void SubScene::drawBackground()
         const int tile = submap_info_->buildings[SubMapInfo::index(x, y)] / 2;
         return tile == 1233 || tile == 1234;
     };
-    auto* walkTexture = preview ? published(walkGroup, calManPic()) : textures->getTexture(walkGroup, calManPic());
+    auto* walkTexture = textures->getTexture(walkGroup, calManPic());
     {
         auto* engine = Engine::getInstance();
         const TextureManager::RenderInfo groundInfo{};
@@ -291,8 +280,6 @@ void SubScene::drawBackground()
                 const int ix = view_x_ + i + (sum / 2);
                 const int iy = view_y_ - i + (sum - sum / 2);
                 auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
-                p.x += x_;
-                p.y += y_;
                 if (isOutLine(ix, iy))
                 {
                     drawGroundSprite(resolveKitTexture(biome_kit_plan_.extendedGround(ix, iy)), p.x, p.y);
@@ -354,8 +341,6 @@ void SubScene::drawBackground()
                     continue;
                 }
                 auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
-                p.x += x_;
-                p.y += y_;
                 const int bh = submap_info_ ? submap_info_->buildingHeight(ix, iy) * rate : 0;
                 const int footY = p.y - bh;
                 const int animPhase = ix * 3 + iy * 5;
@@ -402,8 +387,6 @@ void SubScene::drawBackground()
             int ix = view_x_ + i + (sum / 2);
             int iy = view_y_ - i + (sum - sum / 2);
             auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
-            p.x += x_;
-            p.y += y_;
             const bool outside = isOutLine(ix, iy);
             const auto fringe = outside ? biome_kit_plan_.extendedUnderstory(ix, iy) : KysChess::BiomeKitSpriteRef{};
             if (!outside || fringe.valid())
@@ -764,11 +747,11 @@ UiTask<void> SubScene::advance(UiFlow ui)
     int x = view.man_x_, y = view.man_y_;
 
     co_await view.checkEvent(ui, x, y);
-    const auto pressed = view.walkingToEvent() ? 0 : view.readMovementKey();
+    const int direction = view.walkingToEvent() ? Towards_None : view.movementDirection();
     const auto stepDue = [&view] {
         return view.walkTimer_.takeStep(Engine::getTicks(), GameUtil::getInstance()->runtimeConfig().walkIntervalMs);
     };
-    if (pressed)
+    if (direction != Towards_None)
     {
         view.way_que_.clear();
         view.walk_target_.reset();
@@ -779,7 +762,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
         }
         else if (stepDue())
         {
-            view.changeTowardsByKey(pressed);
+            view.towards_ = direction;
             view.getTowardsPosition(view.man_x_, view.man_y_, view.towards_, &x, &y);
             view.tryWalk(x, y);
             if (view.heldWalkTicks_ == 0) view.heldWalkTicks_ = 1;
@@ -837,10 +820,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
 UiTask<int> SubScene::run(UiFlow& ui)
 {
     calViewRegion();
-    {
-        auto preview = ui.openWithoutInput(*this);
-        co_await preloadAssets(ui);
-    }
+    co_await preloadAssets(ui);
     co_return co_await ui.run(*this, runScene(ui, animate(ui)));
 }
 

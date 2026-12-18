@@ -8,6 +8,8 @@
 #include <optional>
 #include <set>
 
+class BattleReport;
+
 namespace KysChess
 {
 
@@ -76,6 +78,7 @@ public:
     const Battle::BattleInitializationResult* pendingBattleInitialization() const;
     const Battle::BattleRuntimeSession* pendingBattleRuntime() const;
     const Battle::BattleRuntimeSession* presentationBattleRuntime() const;
+    const BattleReport& presentationBattleReport() const;
 
 private:
     ChessGameSession(

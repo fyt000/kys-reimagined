@@ -81,129 +81,93 @@ struct DefinitionCard
             {Spacing::gutter, Spacing::gutter, 1280 - 2 * Spacing::gutter, 720 - 2 * Spacing::gutter});
 
         auto recording = UIRenderer::getInstance()->record(drawing);
-        tooltipSurface(frame);
+        popupSurface(frame);
         const int x = frame.x + Spacing::gutter;
         const int y = frame.y + Spacing::gutter;
         const int leftInset = hasBack ? 36 : 0;
         const int rightReserve = closable ? 48 : Spacing::gutter;
         label(content.title, Type::sectionTitle, x + leftInset, y, content.titleColor,
             width - Spacing::gutter - leftInset - rightReserve);
-        for (const auto& row : body.lines)
-        {
-            auto links = drawChessTermLine(row, x + row.indentPixels, y + Type::sectionTitle + Spacing::gap + row.y,
-                panelTextColor(row.tone));
-            marks.insert(marks.end(), links.begin(), links.end());
-        }
+        marks = drawChessTermLines(body.lines, x, y + Type::sectionTitle + Spacing::gap);
     }
 
     void draw() const { UIRenderer::getInstance()->draw(drawing); }
 };
 
-class GlossaryView : public UiScreen<int>
+struct CardButton final : UiRegion
+{
+    CardButton(UiRect frame, Icon icon) : UiRegion(frame), icon(icon) {}
+    Icon icon;
+    void draw() override
+    {
+        auto state = interaction();
+        state.quiet = true;
+        controlButton(bounds(), {}, Type::body, state, icon, ink, 18, muted);
+    }
+};
+
+class GlossaryView : public UiScreen<>
 {
 public:
-    GlossaryView(const ChessInfoCardContent& content, UiRect anchor, bool keyboard,
-        const std::vector<ChessGlossaryTopic>& visited) : anchor_(anchor)
+    GlossaryView(ChessInfoCardContent root, UiRect anchor,
+        std::vector<ChessGlossaryTopic> path = {}) : UiScreen(UiLayer::Overlay),
+        root_(std::move(root)), anchor_(anchor), path_(std::move(path)), start_(path_.size())
     {
-        setBackgroundPolicy(UiBackground::PreviousScreen);
-        setKeyboardFocusMode(keyboard);
-        addChild<UiCanvasRegion>()->onClick(resultAction(0));
+        addChild<UiCanvasRegion>()->onClick(resultAction());
         controls_ = addChild<UiFocusGroup>();
-        history_.push_back({content, visited});
-        rebuildCard();
-        onBack([this] -> UiTask<void>
-            {
-                if (history_.size() > 1)
-                {
-                    history_.pop_back();
-                    rebuildCard(history_.back().focusedTopic);
-                }
-                else
-                {
-                    co_await complete(0);
-                }
-            });
+        onBack([this] { back(); });
+        rebuild();
     }
 
 private:
-    struct Entry
+    void back()
     {
-        ChessInfoCardContent content;
-        std::vector<ChessGlossaryTopic> visited;
-        std::optional<ChessGlossaryTopic> focusedTopic;
-    };
+        if (path_.size() == start_) return complete();
+        auto previous = path_.back();
+        path_.pop_back();
+        rebuild(previous);
+    }
 
-    void rebuildCard(std::optional<ChessGlossaryTopic> focusTopic = std::nullopt)
+    void rebuild(std::optional<ChessGlossaryTopic> restore = {})
     {
-        controls_->clearChilds();
+        controls_->clearChildren();
         links_.clear();
-        back_ = nullptr;
-        const auto& current = history_.back();
-        const bool hasBack = history_.size() > 1;
-        card_.emplace(current.content, anchor_, current.visited, true, hasBack);
-        const auto frame = card_->frame;
-        if (hasBack)
-        {
-            back_ = controls_->addChild<UiRegion>(UiRect{frame.x + 8, frame.y + 6, 36, 36});
-            back_->onClick([this]
-                {
-                    history_.pop_back();
-                    rebuildCard(history_.back().focusedTopic);
-                });
-        }
-        close_ = controls_->addChild<UiRegion>(UiRect{frame.x + frame.w - 48, frame.y + 4, 44, 44});
-        close_->onClick(resultAction(0));
-        UiRegion* restoredFocus{};
+        const bool nested = path_.size() > start_;
+        card_.emplace(nested ? topicInfo(path_.back()) : root_, anchor_, path_, true, nested);
+        const auto [x, y, w, h] = card_->frame;
+        if (nested)
+            controls_->addChild<CardButton>(UiRect{x + 8, y + 6, 36, 36}, Icon::Left)->onClick(backAction());
+        auto* close = controls_->addChild<CardButton>(UiRect{x + w - 48, y + 4, 44, 44}, Icon::Close);
+        close->onClick(resultAction());
+        close->focus();
         for (const auto& mark : card_->marks)
         {
             auto* link = controls_->addChild<UiRegion>(mark.frame);
             links_.push_back({mark.topic, link});
-            if (focusTopic && !restoredFocus && mark.topic == *focusTopic)
+            if (restore == mark.topic)
             {
-                restoredFocus = link;
+                link->focus();
+                restore.reset();
             }
-            link->onClick([this, topic = mark.topic]
-                {
-                    history_.back().focusedTopic = topic;
-                    auto path = history_.back().visited;
-                    path.push_back(topic);
-                    history_.push_back({topicInfo(topic), std::move(path)});
-                    rebuildCard();
-                });
+            link->onClick([this, topic = mark.topic] {
+                path_.push_back(topic);
+                rebuild();
+            });
         }
-        (restoredFocus ? restoredFocus : close_)->focus();
     }
 
-    void draw() override
-    {
-        card_->draw();
-        if (back_)
-        {
-            auto style = back_->interaction();
-            style.quiet = true;
-            controlButton(back_->bounds(), {}, Type::body, style, Icon::Left, ink, 18, muted);
-        }
-        auto style = close_->interaction();
-        style.quiet = true;
-        controlButton(close_->bounds(), {}, Type::body, style, Icon::Close, ink, 18, muted);
-    }
-
+    void draw() override { card_->draw(); }
     void drawTopmostOverlay() override
     {
-        if (!isInputOwner()) return;
-        for (const auto& link : links_)
-            drawChessTermFocus(*link.control);
-        auto& pointer = PointerInput::instance();
-        if (pointer.hasMouseHover())
-            drawChessTermPreview(links_, hoverTarget(pointer.logicalPointerUiPosition()));
+        drawChessTermPreview(links_, hoverTarget());
     }
 
-    UiRect anchor_{};
+    ChessInfoCardContent root_;
+    UiRect anchor_;
+    std::vector<ChessGlossaryTopic> path_;
+    std::size_t start_;
     UiFocusGroup* controls_{};
-    std::vector<Entry> history_;
     std::optional<DefinitionCard> card_;
-    UiRegion* back_{};
-    UiRegion* close_{};
     std::vector<ChessTermTarget> links_;
 };
 }
@@ -258,11 +222,32 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
     return marks;
 }
 
+std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, int x, int y)
+{
+    std::vector<ChessTermMark> links;
+    for (const auto& line : lines)
+        links.append_range(drawChessTermLine(line, x + line.indentPixels, y + line.y, panelTextColor(line.tone)));
+    return links;
+}
+
+std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, const UiScrollArea& body)
+{
+    const auto clip = body.clipContent();
+    const auto viewport = body.viewport();
+    const int top = int(body.offset().y);
+    while (!lines.empty() && lines.front().y + lines.front().fontSize <= top) lines = lines.subspan(1);
+    while (!lines.empty() && lines.back().y >= top + viewport.h) lines = lines.first(lines.size() - 1);
+    return drawChessTermLines(lines, viewport.x, viewport.y - top);
+}
+
 bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget* target)
 {
     const auto found = std::ranges::find(targets, target, &ChessTermTarget::control);
     if (found == targets.end()) return false;
-    drawChessGlossaryPreview(found->topic, found->control->bounds());
+    const auto frame = found->control->bounds();
+    if (target->hasKeyboardFocus())
+        UIRenderer::getInstance()->drawRoundedRect(ChessUiStyle::focusLine, frame.x - 1, frame.y - 1, frame.w + 2, frame.h + 2, 3);
+    drawChessGlossaryPreview(found->topic, frame);
     return true;
 }
 
@@ -276,79 +261,23 @@ void drawChessInfoPreview(const ChessInfoCardContent& content, UiRect anchor)
     DefinitionCard(content, anchor).draw();
 }
 
-void drawChessTermFocus(const UiRegion& control)
+UiAction chessInfoPopoverAction(UiRect anchor, ChessInfoCardContent content)
 {
-    if (!control.hasKeyboardFocus()) return;
-    const auto frame = control.bounds();
-    UIRenderer::getInstance()->drawRoundedRect(ChessUiStyle::focusLine, frame.x - 1, frame.y - 1, frame.w + 2, frame.h + 2, 3);
-}
-
-UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCardContent content)
-{
-    return [&owner, anchor, content = std::move(content)](UiFlow ui) -> UiTask<void>
+    return [anchor, content = std::move(content)](UiFlow ui) -> UiTask<void>
     {
         // Preserve the underlying inspector's page, scroll offset, and focus; the overlay only captures input.
-        GlossaryView view(content, anchor, owner.hasKeyboardFocus(), {});
+        GlossaryView view(content, anchor);
         co_await ui.run(view);
     };
 }
 
-UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessGlossaryTopic topic)
+UiAction chessGlossaryAction(UiRect anchor, ChessGlossaryTopic topic)
 {
-    return [&owner, anchor, topic](UiFlow ui) -> UiTask<void>
+    return [anchor, topic](UiFlow ui) -> UiTask<void>
     {
-        GlossaryView view(topicInfo(topic), anchor, owner.hasKeyboardFocus(), {topic});
+        GlossaryView view(topicInfo(topic), anchor, {topic});
         co_await ui.run(view);
     };
 }
 
-void ChessGlossaryScrollArea::addTerm(UiRegion& control, UiAction action)
-{
-    control.onClick(action);
-    control.setPointerClick(false);
-    targets_.push_back({&control, std::move(action)});
-}
-
-bool ChessGlossaryScrollArea::onNavigate(UiNavigation navigation)
-{
-    if (UiScrollArea::onNavigate(navigation)) return true;
-    if (navigation.action != UiNavigation::Next && navigation.action != UiNavigation::Previous && !navigation.dy())
-        return false;
-    const int step = navigation.step();
-    int index = focusedIndex();
-    if (index < 0 && step < 0) index = getChildCount();
-    for (index += step; index >= 0 && index < getChildCount(); index += step)
-    {
-        auto* target = getChild(index);
-        if (target->getVisible() && target->enabled())
-        {
-            target->focus();
-            return true;
-        }
-    }
-    focusChild(-1);
-    return false;
-}
-
-bool ChessGlossaryScrollArea::onTap(UiPoint start, UiPoint end, const PointerEvent&)
-{
-    const auto viewport = state().viewport();
-    const auto scroll = offset();
-    const auto toView = [&](UiPoint point)
-    {
-        return UiPoint{point.x - scroll.x + viewport.x, point.y - scroll.y + viewport.y};
-    };
-    const auto pressed = toView(start);
-    const auto released = toView(end);
-    for (const auto& target : targets_)
-    {
-        if (target.control->bounds().contains(pressed) && target.control->bounds().contains(released))
-        {
-            target.control->focus();
-            activate(target.action);
-            return false;
-        }
-    }
-    return true;
-}
-}
+} // namespace KysChess

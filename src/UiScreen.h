@@ -1,45 +1,25 @@
-#ifndef KYS_SRC_UI_SCREEN_H
-#define KYS_SRC_UI_SCREEN_H
+#pragma once
 
+#include "UiInput.h"
 #include "Widget.h"
-#include <boost/cobalt/channel.hpp>
 
-// Standard screens describe only content and actions; the framework handles results and raw device input boundaries.
-template <class Result, class Content = Widget>
-class UiScreen : public Content
+template<class Result = std::monostate>
+class UiScreen : public Widget
 {
 public:
     using Decision = Result;
 
-    template <class... Args>
-    explicit UiScreen(Args&&... args) : Content(std::forward<Args>(args)...)
-    {
-        this->setBackgroundPolicy(UiBackground::SceneOnly);
-    }
+    using Widget::Widget;
 
-    [[nodiscard]] UiTask<void> complete(Result result)
+    // Delivery is posted, so the caller finishes its current action before the screen is unmounted.
+    void complete(Result result = {}) { completion_.offer(std::move(result)); }
+    UiAction resultAction(Result result = {})
     {
-        assert(completion_);
-        co_await completion_->write(std::move(result));
-    }
-
-    UiAction resultAction(Result result)
-    {
-        return [this, result = std::move(result)]
-        {
-            return complete(result);
-        };
-    }
-
-protected:
-    bool completeFromInput(Result result)
-    {
-        return this->activate(resultAction(std::move(result)));
+        return [this, value = std::move(result)] { complete(value); };
     }
 
 private:
     friend class UiFlow;
-    boost::cobalt::channel<Result>* completion_{ };
+    bool awaitingResult() const final { return completion_.waiting(); }
+    UiInput<Result> completion_;
 };
-
-#endif // KYS_SRC_UI_SCREEN_H

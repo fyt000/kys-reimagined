@@ -1,0 +1,19 @@
+# Start at the fully loaded overview. Inspect the first ally (5) and return (10).
+scene: formation
+frames: 71
+simplified: false
+events:
+  - [2, click, 100, 178]
+  - [7, click, 924, 65]
+  # Drag that ally to row two (15, 20), then open map preview (25).
+  - [12, drag, 90, 177, 19, 90, 231]
+  - [22, click, 924, 680]
+  # Drag between the two allies (30, 35) and return to the original order (40).
+  - [27, drag, 604, 322, 34, 715, 296]
+  - [37, click, 1150, 30]
+  # Start (45). Drag from Pause to Surrender (50, 55) without activating either.
+  - [42, click, 1140, 680]
+  - [47, drag, 1235, 39, 54, 1235, 118]
+  # Open surrender (60), then continue fighting (65, 70).
+  - [57, click, 1235, 118]
+  - [62, click, 464, 389]

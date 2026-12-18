@@ -5,300 +5,143 @@
 using namespace std::chrono_literals;
 using namespace UiTests;
 
-TEST_CASE("Screen composition replaces the background and dims once at the root", "[ui][coroutine][presentation]")
+TEST_CASE_METHOD(MemoryUi, "Screens keep the map and confirmations dim just the visible page", "[ui][coroutine][presentation]")
 {
-    MemoryUi memory;
-    auto driver = memory.driver();
-    driver.drawScrim = [&]
+    struct Layer : TestView
     {
-        memory.drawn.push_back("dim");
-    };
-    UiSession session(std::move(driver), 1ms);
-    UiFlow ui(session);
-    TestView previous(memory, "previous");
-
-    struct Content : UiFocusGroup
-    {
-        explicit Content(MemoryUi& memory) : memory(memory) { }
-
-        void drawBackground() override { memory.drawn.push_back("background"); }
-
-        void draw() override { memory.drawn.push_back("content"); }
-
-        MemoryUi& memory;
-    };
-
-    struct Screen : UiScreen<int, Content>
-    {
-        explicit Screen(MemoryUi& memory) : UiScreen(memory) { setBackgroundPolicy(UiBackground::None); }
-
-        bool answer() { return completeFromInput(7); }
-    } screen(memory);
-
-    struct Child : Widget
-    {
-        explicit Child(MemoryUi& memory) : memory(memory) { }
-
-        void draw() override { memory.drawn.push_back("child"); }
-
-        MemoryUi& memory;
-    };
-
-    screen.setDimBackground(true);
-    screen.addChild<Child>(memory)->setDimBackground(true);
-    memory.onPresent = [&]
-    {
-        CHECK((memory.drawn == std::vector<std::string>{ "background", "dim", "content", "child" }));
-        memory.drawn.clear();
-    };
-    memory.onInput = [&](Widget& view)
-    {
-        CHECK(&view == &screen);
-        screen.answer();
-    };
-    auto flow = [&]() -> UiTask<void>
-    {
-        auto backdrop = ui.openWithoutInput(previous);
-        CHECK(co_await ui.run(screen) == 7);
-    };
-    runUi(session, flow(), waitForShutdown(ui));
-}
-
-TEST_CASE("Screen presentation hides covered controls but keeps their scene backgrounds",
-    "[ui][coroutine][presentation]")
-{
-    struct Scene : Widget
-    {
-        int backgrounds{ }, foregrounds{ };
-
-        void drawBackground() override
-        {
-            ++backgrounds;
-        }
-
-        void draw() override
-        {
-            ++foregrounds;
-        }
-    } scene;
-
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    UiScreen<int> dialog;
-    memory.onInput = [&](Widget&)
-    {
-        dialog.activate([&](UiFlow)
-            {
-                return dialog.complete(7);
-            });
-    };
-    auto flow = [&]() -> UiTask<void>
-    {
-        auto world = ui.open(scene);
+        using TestView::TestView;
+        void drawBackground() override { memory.drawn.push_back(name + " map"); }
+        void drawTopmostOverlay() override { memory.drawn.push_back(name + " tooltip"); }
+    } world(*this, "hub", UiLayer::World), menu(*this, "menu"), dialog(*this, "confirm", UiLayer::Dialog);
+    TestView previous(*this, "covered");
+    menu.addChild<TestView>(*this, "card");
+    onInput = [&](Widget& view) { REQUIRE(&view == &dialog); dialog.answer(7); };
+    auto app = [&]() -> UiTask<> {
+        auto scene = ui.open(world);
+        auto lower = ui.open(previous);
+        auto page = ui.open(menu);
         CHECK(co_await ui.run(dialog) == 7);
+        CHECK(drawn == std::vector<std::string>{"hub map", "menu", "card", "dim", "confirm", "confirm tooltip"});
+        drawn.clear();
+        CHECK(ui.ownsInput(menu));
+        co_await ui.nextDisplayFrame();
+        CHECK(drawn == std::vector<std::string>{"hub map", "menu", "card", "menu tooltip"});
     };
-    runUi(session, flow(), waitForShutdown(ui));
-    CHECK(scene.backgrounds == memory.frames);
-    CHECK(scene.foregrounds == 0);
+    run(app());
 }
 
-TEST_CASE("Scoped presentations restore focus while visuals without input stay visible", "[ui][coroutine][session]")
+TEST_CASE_METHOD(MemoryUi, "Passive layers stay visible without claiming focus or dismissal", "[ui][coroutine][session]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView parent(memory, "parent"), decoration(memory, "decoration"), child(memory, "child");
-    memory.onInput = [&](Widget& view)
-    {
-        CHECK(&view == &child);
-        child.answer(7);
-    };
-    auto flow = [&]() -> UiTask<void>
-    {
+    TestView parent(*this, "parent", UiLayer::World), decoration(*this, "decoration", UiLayer::Overlay);
+    TestView child(*this, "child", UiLayer::Overlay);
+    onInput = [&](Widget& view) { CHECK(&view == &child); child.answer(7); };
+    auto app = [&]() -> UiTask<> {
         auto main = ui.open(parent);
-        {
-            auto visible = ui.openWithoutInput(decoration);
-            CHECK(ui.ownsInput(parent));
-            CHECK(co_await ui.run(child) == 7);
-            CHECK(ui.ownsInput(parent));
-        }
-        CHECK(session.ownsInput(parent));
+        auto visible = ui.openWithoutInput(decoration);
+        CHECK(ui.ownsInput(parent));
+        CHECK(co_await ui.run(child) == 7);
+        CHECK(ui.ownsInput(parent));
         CHECK(parent.pointerCancels == 1);
     };
-    runUi(session, flow(), waitForShutdown(ui));
-    CHECK(session.inputOwner() == nullptr);
+    run(app());
+    CHECK_FALSE(session.inputOwner());
     CHECK(parent.pointerCancels == 2);
     CHECK(child.pointerCancels == 1);
     CHECK(decoration.pointerCancels == 0);
-    CHECK(memory.dismissals == 2);
-    CHECK(std::ranges::count(memory.drawn, "parent") == memory.frames);
-    CHECK(std::ranges::count(memory.drawn, "decoration") == memory.frames);
-    CHECK(std::ranges::count(memory.drawn, "child") == memory.frames);
+    CHECK(dismissals == 2);
+    for (auto name : {"parent", "decoration", "child"}) CHECK(std::ranges::count(drawn, name) == frames);
 }
 
-TEST_CASE("System dialogs and decorations retain priority over later content", "[ui][coroutine][session]")
+TEST_CASE_METHOD(MemoryUi, "System dialogs and decorations retain priority over later content", "[ui][coroutine][session]")
 {
-    MemoryUi memory;
-    TestView parent(memory, "parent"), late(memory, "late"), prompt(memory, "system");
-    TestView systemDecoration(memory, "system decoration"), systemChild(memory, "system child");
-    bool childCoveredLate{ };
-    bool promptCoveredLate{ };
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
+    TestView parent(*this, "parent"), late(*this, "late"), prompt(*this, "system", UiLayer::Overlay);
+    TestView decoration(*this, "decoration", UiLayer::Overlay), child(*this, "child", UiLayer::Overlay);
     UiFlow systemUi(session, UiPriority::System);
-    auto system = [&]() -> UiTask<void>
-    {
+    prompt.onOpen([&](UiFlow flow) -> UiTask<> { CHECK(co_await flow.run(child) == 9); });
+    auto system = [&]() -> UiTask<> {
         co_await systemUi.nextAnimationTick();
-        {
-            auto decoration = systemUi.openWithoutInput(systemDecoration);
-            prompt.onOpen(
-                [&](UiFlow flow) -> UiTask<void>
-                {
-                    CHECK(co_await flow.run(systemChild) == 9);
-                });
-            CHECK(co_await systemUi.run(prompt) == 0);
-        }
-        co_await waitForShutdown(systemUi);
+        auto layer = systemUi.openWithoutInput(decoration);
+        CHECK(co_await systemUi.run(prompt) == 0);
+        co_await idle();
     };
-    memory.onPresent = [&]
-    {
-        if (std::ranges::find(memory.drawn, "late") != memory.drawn.end())
+    std::vector<std::string> order;
+    onPresent = [&] {
+        if (std::ranges::contains(drawn, "late") && session.inputOwner() != &late)
         {
-            if (session.inputOwner() == &systemChild)
-            {
-                childCoveredLate = true;
-                CHECK((memory.drawn == std::vector<std::string>{ "parent", "late", "system decoration", "system", "system child" }));
-            }
-            else if (session.inputOwner() == &prompt)
-            {
-                promptCoveredLate = true;
-                CHECK((memory.drawn == std::vector<std::string>{ "parent", "late", "system decoration", "system" }));
-            }
+            std::vector<std::string> expected{"late", "decoration", "system"};
+            if (session.inputOwner() == &child) expected.push_back("child");
+            CHECK(drawn == expected);
+            order.push_back(drawn.back());
         }
-        memory.drawn.clear();
+        drawn.clear();
     };
-    memory.onInput = [&](Widget& view)
-    {
-        if (&view == &systemChild)
-        {
-            if (memory.frames >= 3)
-            {
-                systemChild.answer(9);
-            }
-        }
-        else if (&view == &prompt)
-        {
-            prompt.answer(0);
-        }
-        else
-        {
-            CHECK(&view == &late);
-            late.answer(8);
-        }
+    onInput = [&](Widget& view) {
+        if (&view == &child) { if (frames >= 3) child.answer(9); }
+        else if (&view == &prompt) prompt.answer(0);
+        else { CHECK(&view == &late); late.answer(8); }
     };
-    auto flow = [&]() -> UiTask<void>
-    {
+    auto app = [&]() -> UiTask<> {
         auto content = ui.open(parent);
-        for (int frame = 0; frame < 2; ++frame)
-        {
-            co_await ui.nextAnimationTick();
-        }
+        co_await ui.nextAnimationTick();
+        co_await ui.nextAnimationTick();
         CHECK(co_await ui.run(late) == 8);
     };
-    runUi(session, flow(), system());
-    CHECK(childCoveredLate);
-    CHECK(promptCoveredLate);
-    CHECK(memory.dismissals == 4);
+    run(app(), system());
+    CHECK(order == std::vector<std::string>{"child", "system"});
+    CHECK(dismissals == 4);
 }
 
-TEST_CASE("A system dialog keeps pointer capture while content opens and closes underneath",
-    "[ui][coroutine][presentation][input]")
+TEST_CASE_METHOD(MemoryUi, "System capture survives a content layer opening and closing", "[ui][coroutine][presentation][input]")
 {
-    MemoryUi memory;
-    int inputResets{ };
-    auto driver = memory.driver();
-    driver.rejectHeldInput = [&] { ++inputResets; };
-    UiSession session(std::move(driver), 1h);
-    UiFlow ui(session);
     UiFlow systemUi(session, UiPriority::System);
-    TestView background(memory, "background"), late(memory, "late"), prompt(memory, "prompt");
-    auto* button = prompt.addChild<UiRegion>(UiRect{ 0, 0, 80, 40 });
+    TestView background(*this), late(*this, "covered"), prompt(*this);
+    auto* button = prompt.addChild<UiRegion>(UiRect{0, 0, 80, 40});
     button->onClick(prompt.resultAction(7));
-    UiInput<bool> pressed;
-    int resetsAtPress{ };
-    int stage{ };
-    bool contentClosed{ };
-    memory.onInput = [&](Widget& view)
-    {
+    UiSignal pressed;
+    bool closed{};
+    onInput = [&](Widget& view) {
         REQUIRE(&view == &prompt);
-        PointerEvent event;
-        event.button = SDL_BUTTON_LEFT;
-        event.uiPosition = { 20, 20 };
-        event.insidePresent = true;
-        if (stage == 0)
+        if (closed) pointer(view, PointerPhase::ButtonUp, {20, 20});
+        else if (frames == 1)
         {
-            event.phase = PointerPhase::ButtonDown;
-            view.dispatchPointerEvent(event);
-            REQUIRE(button->getState() == Widget::NodePress);
-            resetsAtPress = inputResets;
-            ++stage;
-            pressed.offer(true);
-        }
-        else if (stage == 1 && contentClosed)
-        {
-            event.phase = PointerPhase::ButtonUp;
-            view.dispatchPointerEvent(event);
-            ++stage;
-        }
-        else if (stage == 2)
-        {
-            prompt.answer(-1);
+            pointer(view, PointerPhase::ButtonDown, {20, 20});
+            REQUIRE(button->hasPointerCapture());
+            pressed.notify();
         }
     };
-    auto application = [&]() -> UiTask<void>
-    {
+    auto app = [&]() -> UiTask<> {
         auto world = ui.open(background);
         co_await pressed.wait();
+        const int before = resets;
         {
             auto content = ui.open(late);
-            CHECK(button->getState() == Widget::NodePress);
-            co_await content.presented();
+            CHECK(button->hasPointerCapture());
+            co_await ui.nextDisplayFrame();
+            CHECK_FALSE(std::ranges::contains(drawn, "covered"));
         }
-        CHECK(button->getState() == Widget::NodePress);
-        CHECK(inputResets == resetsAtPress);
-        CHECK(memory.dismissals == 0);
-        contentClosed = true;
-        co_await waitForShutdown(ui);
+        CHECK(button->hasPointerCapture());
+        CHECK(resets == before);
+        CHECK(dismissals == 0);
+        closed = true;
+        co_await idle();
     };
-    auto system = [&]() -> UiTask<void>
-    {
-        CHECK(co_await systemUi.run(prompt) == 7);
-    };
-    runUi(session, application(), system());
-    CHECK(stage == 2);
+    auto system = [&]() -> UiTask<> { CHECK(co_await systemUi.run(prompt) == 7); };
+    run(app(), system());
+    CHECK(closed);
 }
 
-TEST_CASE("Presentation and input advance on display frames between animation ticks",
-    "[ui][coroutine][presentation][input]")
+TEST_CASE("Presentation and input advance between animation ticks", "[ui][coroutine][presentation][input]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1h);
-    UiFlow ui(session);
-    TestView message(memory, "message"), dialog(memory, "dialog");
-    memory.onInput = [&](Widget& view)
-    {
-        CHECK(&view == &dialog);
-        dialog.answer(8);
-    };
-    auto application = [&]() -> UiTask<void>
-    {
+    MemoryUi memory(1h, false);
+    auto& ui = memory.ui;
+    TestView message(memory, "message"), dialog(memory);
+    memory.onInput = [&](Widget& view) { CHECK(&view == &dialog); dialog.answer(8); };
+    auto app = [&]() -> UiTask<> {
         co_await ui.nextAnimationTick();
         REQUIRE(memory.frames == 1);
         {
             auto loading = ui.open(message);
             co_await loading.presented();
-            CHECK(memory.frames == 2);
             CHECK(memory.drawn.back() == "message");
             co_await loading.presented();
             CHECK(memory.frames == 2);
@@ -306,27 +149,18 @@ TEST_CASE("Presentation and input advance on display frames between animation ti
         CHECK(co_await ui.run(dialog) == 8);
         CHECK(memory.frames == 3);
     };
-    runUi(session, application(), waitForShutdown(ui));
+    memory.run(app());
 }
 
-TEST_CASE("An action can complete its screen while a passive overlay covers it", "[ui][coroutine][actions]")
+TEST_CASE_METHOD(MemoryUi, "Opening work can complete its covered screen", "[ui][coroutine][actions]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView root(memory, "root"), overlay(memory, "overlay");
-    root.onOpen(
-        [&](UiFlow flow) -> UiTask<void>
-        {
-            auto modal = flow.open(overlay);
-            co_await flow.nextAnimationTick();
-            CHECK(flow.ownsInput(overlay));
-            co_await root.complete(4);
-        });
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(root) == 4);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-    CHECK(session.inputOwner() == nullptr);
+    TestView root(*this), overlay(*this);
+    root.onOpen([&](UiFlow flow) -> UiTask<> {
+        auto modal = flow.open(overlay);
+        co_await flow.nextAnimationTick();
+        CHECK(flow.ownsInput(overlay));
+        root.complete(4);
+    });
+    CHECK(show(root) == 4);
+    CHECK_FALSE(session.inputOwner());
 }

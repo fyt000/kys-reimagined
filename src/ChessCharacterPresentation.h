@@ -55,15 +55,7 @@ struct ChessCharacterInspectorState
     bool expanded{ };
     int section{ };
     int page{ };
-    int entry = -1;
-
-    void showSection(int value, int selectedEntry = -1)
-    {
-        expanded = true;
-        section = value;
-        page = 0;
-        entry = selectedEntry;
-    }
+    int entry{};
 };
 
 struct ChessCharacterGrowth
@@ -83,7 +75,6 @@ struct ChessCharacterPresentation
     int printedCost{ };
     int star{ };
     bool showCost = true;
-    bool equipmentEditable{ };
     bool banned{ };
     std::string name;
     std::string context;
@@ -281,7 +272,6 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
         context == ChessCharacterContext::BackboneOpening ? roleId : state.backboneConvertedRoleId);
     result.cost = tier;
     result.synergies = std::move(synergies);
-    result.equipmentEditable = piece && context == ChessCharacterContext::Owned;
     result.banned = state.bannedRoleIds.contains(roleId);
     result.context = piece                     ? (piece->star != star ? "升星預覽" : piece->deployed ? "出戰中" :
                                                                                                        "候補") :
@@ -306,17 +296,16 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
     result.statsNote = "開戰屬性，含星級、裝備與陣容加成";
     for (const auto& synergy : synergies)
     {
-        const auto combo = std::ranges::find(content.combos(), synergy.comboId, &ComboDef::id);
-        assert(combo != content.combos().end());
+        const auto& combo = comboDefinition(content, synergy.comboId);
         const bool contributes = std::ranges::any_of(synergy.contributions, [&](const auto& contribution)
             {
                 return std::ranges::contains(contribution.unitIds, unit.unitId);
             });
-        if (!contributes && !std::ranges::contains(combo->memberRoleIds, unit.roleId))
+        if (!contributes && !std::ranges::contains(combo.memberRoleIds, unit.roleId))
         {
             continue;
         }
-        result.synergies.push_back(chessCharacterSynergyEntry(*combo, synergy));
+        result.synergies.push_back(chessCharacterSynergyEntry(combo, synergy));
     }
     return result;
 }

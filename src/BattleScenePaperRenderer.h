@@ -26,7 +26,6 @@
 #include <array>
 #include <cstdint>
 #include <deque>
-#include <functional>
 #include <memory>
 #include <memory_resource>
 #include <optional>
@@ -86,15 +85,8 @@ public:
         bool showText = true;
     };
 
-    struct TouchCallbacks
-    {
-        std::function<void()> onTap;
-        std::function<void(BattleControlId, UiPoint, UiPoint)> onControlActivated;
-    };
-
     void resetSky();
     void invalidateGroundCache();
-    void resetTouch();
     void onViewActivated();
 
     static Pointf clampCameraCenter(Pointf center);
@@ -102,14 +94,7 @@ public:
     void handleKeyboardControls(Pointf& cameraPos, BattleViewFocus& focus);
     void handleOrbitDrag(float deltaX, float deltaY, int uiW, int uiH);
     void handleMouseWheel(float wheelY);
-    void handleTouchSample(
-        const TouchSample& sample,
-        const BattleControlLayout& controls,
-        int uiW,
-        int uiH,
-        Pointf& cameraPos,
-        BattleViewFocus& focus,
-        const TouchCallbacks& callbacks);
+    void applyCameraGesture(const PaperCameraTouchAction& action, Pointf& center);
 
     void draw(const Context& ctx, std::pmr::memory_resource* frameMemory);
 
@@ -253,7 +238,6 @@ private:
     float paper_camera_angle_ = -2.53f;
     float paper_camera_distance_ = battleScenePaperCameraDefaults().distance;
     float paper_camera_height_ = battleScenePaperCameraDefaults().height;
-    BattleScenePaperCameraTouch paper_camera_touch_;
 };
 
 #endif // KYS_SRC_BATTLE_SCENE_PAPER_RENDERER_H

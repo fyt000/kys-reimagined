@@ -22,7 +22,6 @@ private:
     UiSession session_{ driver_.driver() };
 
     UiTask<void> serveSystemRequests();
-    UiTask<int> showSystemExit(UiFlow& ui, bool inGame);
 };
 
 #endif // KYS_SRC_APPLICATION_H

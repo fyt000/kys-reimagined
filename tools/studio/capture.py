@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from .delivery import verify_movie
-from .media import sha256
+from .media import sha256, verify_file
 
 BIN = Path("build/windows-ninja-debug/src")
 GAME = Path("work/game-dev")
@@ -16,7 +16,7 @@ GAME = Path("work/game-dev")
 
 def add_commands(commands):
     demo = commands.add_parser(
-        "demo", help="Play two seeded starts and export their saves using the game CLI"
+        "demo", help="Export shop, opening and post-battle reward checkpoints using the game CLI"
     )
     demo.add_argument("--cli", type=Path, default=BIN / "kys_chess_cli.exe")
     demo.add_argument("--output", type=Path, default=Path("output/studio/demo"))
@@ -34,12 +34,27 @@ def demo(args):
     from tools.dev.generate_chess_ui_fixtures import run_cli
 
     args.output.mkdir(exist_ok=True, parents=True)
-    for name, seed in (("local", 1), ("opponent", 2)):
-        requests = [("new", {"difficulty": "hard", "seed": f"0x{seed:016x}", "detail": "compact"})]
-        requests.extend(("act", {"action": {"type": "buy_shop_slot", "slot": i}}) for i in (0, 1))
+    for name in ("local", "opponent", "backbone", "alliance", "gambler", "lineup"):
+        seed = 2 if name == "opponent" else 1
+        new = {"difficulty": "easy" if name == "lineup" else "hard", "seed": f"0x{seed:016x}", "detail": "compact"}
+        actions = []
+        if name in ("local", "opponent", "lineup"):
+            actions.extend({"type": "buy_shop_slot", "slot": i} for i in (0, 1))
+            if name == "lineup":
+                # Reach the first equipment choice with a deployed team and enough gold for paid offers.
+                for fight in range(3):
+                    if fight:
+                        actions.append({"type": "buy_exp"})
+                    if fight == 1:
+                        actions.append({"type": "buy_shop_slot", "slot": 0})
+                    actions.extend(({"type": "prepare_battle"}, {"type": "start_battle"}))
+        else:
+            new["talent"] = name
+        requests = [("new", new)]
+        requests.extend(("act", {"action": action, "detail": "compact"}) for action in actions)
         requests.extend([("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
         results = run_cli(args.cli.resolve(), args.data_root.resolve(), requests)
-        for result in results[1:3]:
+        for result in results[1:-2]:
             if not result["accepted"]:
                 raise ValueError(result["description"])
         target = args.output / f"{name}.json"
@@ -86,9 +101,14 @@ def framing(keys, view, frames):
     return track
 
 
-def pointer_events(rows):
-    """Expand [start, drag, x, y, end, to_x, to_y] into a smooth press, motion and release."""
+def expand_events(rows):
+    """Expand clicks and smooth drags before checking event order and button state."""
     for row in rows:
+        if isinstance(row, list) and len(row) == 4 and row[1] == "click" and type(row[0]) == int:
+            start, _, x, y = row
+            yield [start, "down", x, y]
+            yield [start + 1, "up", x, y]
+            continue
         if not isinstance(row, list) or len(row) != 7 or row[1] != "drag":
             yield row
             continue
@@ -128,7 +148,7 @@ def validate(script):
     job.update(script)
     scene = job.get("scene")
     frames = job.get("frames")
-    if scene not in ("hub", "shop", "battle", "offline") or type(frames) != int or not 1 <= frames <= 216000:
+    if scene not in ("hub", "shop", "reward", "formation", "battle", "offline") or type(frames) != int or not 1 <= frames <= 216000:
         raise ValueError("Specify a scene and 1–216000 frames")
     if type(job["width"]) != int or job["width"] not in (1280, 1920, 2560, 3840):
         raise ValueError("Use a 16:9 width of 1280, 1920, 2560 or 3840")
@@ -141,8 +161,8 @@ def validate(script):
     if (
         job["view"] not in ("classic", "paper")
         or job["hud"] not in ("none", "bars", "full")
-        or (scene in ("hub", "shop") and (job["view"] == "paper" or job["hud"] == "bars" or job["camera"]))
-        or (scene == "shop" and job["hud"] != "full")
+        or (scene in ("hub", "shop", "reward", "formation") and (job["view"] == "paper" or job["hud"] == "bars" or job["camera"]))
+        or (scene in ("shop", "reward", "formation") and job["hud"] != "full")
     ):
         raise ValueError("Invalid HUD or camera for this scene")
     if scene == "offline":
@@ -150,37 +170,50 @@ def validate(script):
             raise ValueError("Offline battles require a uint32 seed")
     elif "seed" in job:
         raise ValueError("Only offline battles can set a seed")
-    if "map" in job and (scene != "battle" or type(job["map"]) != int):
+    if "map" in job and (scene not in ("battle", "formation") or type(job["map"]) != int):
         raise ValueError("Only campaign battles can request a map ID")
     if not all(isinstance(job[k], list) for k in ("camera", "events")):
         raise ValueError("Expected lists for camera and events")
     job["camera"] = framing(job["camera"], job["view"], frames)
     previous = 0
     held = False
-    events = []
-    for row in pointer_events(job["events"]):
-        if not isinstance(row, list) or len(row) != 4:
-            raise ValueError("Events need [frame, move|down|up, x, y]")
-        frame, action, x, y = row
-        if (
-            type(frame) != int
-            or not previous < frame < frames
-            or action not in ("move", "down", "up")
-            or not numeric(x)
-            or not numeric(y)
-            or not (0 <= x < 1280 and 0 <= y < 720)
-        ):
-            raise ValueError("Order events from frame 1, one per frame, in 1280×720 coordinates")
+    events = list(expand_events(job["events"]))
+    for row in events:
+        if not isinstance(row, list) or len(row) < 2:
+            raise ValueError("Events need a frame and an action")
+        frame, action, *args = row
+        if type(frame) != int or not previous < frame < frames:
+            raise ValueError("Order events from frame 1, one per frame")
+        previous = frame
+        if action == "key":
+            if len(args) != 1 or args[0] not in (
+                "Tab", "Shift+Tab", "Return", "Escape", "Space", "Up", "Down", "Left", "Right",
+                "PageUp", "PageDown", "Home", "End",
+            ):
+                raise ValueError("Expected a navigation key")
+            continue
+        if action not in ("move", "down", "up") or len(args) != 2 or not all(map(numeric, args)):
+            raise ValueError("Expected a move, click, down, up or drag with coordinates")
+        if not (0 <= args[0] < 1280 and 0 <= args[1] < 720):
+            raise ValueError("Use 1280×720 coordinates")
         if action != "move":
             if held == (action == "down"):
                 raise ValueError("Unpaired button event")
             held = not held
-        previous = frame
-        events.append(row)
     if held:
         raise ValueError("Missing button release")
     job["events"] = events
     return job
+
+
+def load_take(path):
+    if path.suffix.lower() != ".mkv":
+        raise ValueError("Expected a recorded MKV take")
+    report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    if report.get("fps") != 60:
+        raise ValueError("Use a 60 fps studio take")
+    verify_file(path, report["sha256"])
+    return report, validate(report["script"])
 
 
 def capture(args):

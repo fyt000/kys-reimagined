@@ -6,9 +6,11 @@
 namespace KysChess
 {
 class ChessGameSession;
+struct ChessRewardLineupContext;
 
 // True opens the challenge list for a rematch. Back returns to preparation.
-[[nodiscard]] UiTask<bool> showChessExpeditionSummary(UiFlow& ui, const ChessGameSession& session, UiAction inspectLineup);
+[[nodiscard]] UiTask<bool> showChessExpeditionSummary(UiFlow& ui, const ChessGameSession& session,
+    const ChessRewardLineupContext& lineup, UiAction inspectLineup);
 }
 
 #endif // KYS_SRC_CHESS_EXPEDITION_SUMMARY_H

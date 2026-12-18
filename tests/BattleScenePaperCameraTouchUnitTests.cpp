@@ -2,183 +2,109 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-TEST_CASE("Paper camera taps select without turning pans or pinches into selections", "[paper_camera_touch]")
-{
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-    const auto send = [&](TouchPhase phase, int finger, float x)
-    {
-        TouchSample input;
-        input.phase = phase;
-        input.key = {SDL_TouchID{1}, static_cast<SDL_FingerID>(finger)};
-        input.uiPosition = {x, 300};
-        input.insidePresent = true;
-        return touch.process(input, layout);
-    };
-    send(TouchPhase::Down, 1, 400);
-    const auto tap = send(TouchPhase::Up, 1, 404);
-    REQUIRE(tap.size() == 1);
-    CHECK(tap.front().type == PaperCameraTouchActionType::Tap);
-    CHECK(tap.front().delta.x == 404);
-
-    send(TouchPhase::Down, 1, 400);
-    send(TouchPhase::Motion, 1, 420);
-    send(TouchPhase::Motion, 1, 400);
-    CHECK(send(TouchPhase::Up, 1, 400).empty());
-
-    send(TouchPhase::Down, 1, 400);
-    send(TouchPhase::Down, 2, 500);
-    CHECK(send(TouchPhase::Up, 2, 500).empty());
-    CHECK(send(TouchPhase::Up, 1, 400).empty());
-
-    send(TouchPhase::Down, 1, 400);
-    CHECK(send(TouchPhase::Canceled, 1, 400).empty());
-    CHECK(send(TouchPhase::Up, 1, 400).empty());
-}
-
 namespace
 {
-TouchSample sample(
-    TouchPhase phase,
-    int finger,
-    float x,
-    float y,
-    bool inside = true,
-    TouchCancelScope cancelScope = TouchCancelScope::Contact)
+using enum PointerPhase;
+using enum PaperCameraTouchAction::Type;
+
+struct CameraInput
 {
-    TouchSample value;
-    value.phase = phase;
-    value.key = {SDL_TouchID{1}, static_cast<SDL_FingerID>(finger)};
-    value.uiPosition = {x, y};
-    value.insidePresent = inside;
-    value.cancelScope = cancelScope;
-    return value;
-}
-}
+    BattleScenePaperCameraTouch camera;
+    BattleControlLayout layout = makeBattleControlLayout(1280);
 
-TEST_CASE("Paper camera touch establishes a baseline and crosses the pan threshold once", "[paper_camera_touch]")
-{
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-
-    CHECK(touch.process(sample(TouchPhase::Down, 1, 400, 300), layout).empty());
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 406, 306), layout).empty());
-
-    const auto activated = touch.process(sample(TouchPhase::Motion, 1, 412, 306), layout);
-    REQUIRE(activated.size() == 2);
-    CHECK(activated[0].type == PaperCameraTouchActionType::PanActivated);
-    CHECK(activated[1].type == PaperCameraTouchActionType::Pan);
-    CHECK(activated[1].delta.x == 12.0f);
-    CHECK(activated[1].delta.y == 6.0f);
-
-    const auto continued = touch.process(sample(TouchPhase::Motion, 1, 415, 310), layout);
-    REQUIRE(continued.size() == 1);
-    CHECK(continued[0].delta.x == 3.0f);
-    CHECK(continued[0].delta.y == 4.0f);
+    PaperCameraTouchAction send(PointerPhase phase, Uint64 id, float x, float y = 300, bool inside = true,
+        TouchCancelScope scope = TouchCancelScope::Contact)
+    {
+        return camera.process({.phase = phase, .source = PointerSource::Touch, .pointerId = id,
+            .button = SDL_BUTTON_LEFT, .uiPosition = {x, y}, .insidePresent = inside, .touchId = 1, .cancelScope = scope}, layout);
+    }
+};
 }
 
-TEST_CASE("Paper camera touch rebaselines one-to-two-to-one transitions", "[paper_camera_touch]")
+TEST_CASE_METHOD(CameraInput, "Only a single uninterrupted camera tap selects a fighter", "[paper_camera_touch]")
 {
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-
-    touch.process(sample(TouchPhase::Down, 1, 300, 300), layout);
-    CHECK(touch.process(sample(TouchPhase::Down, 2, 500, 300), layout).empty());
-
-    const auto pair = touch.process(sample(TouchPhase::Motion, 1, 280, 280), layout);
-    REQUIRE(pair.size() == 1);
-    CHECK(pair[0].type == PaperCameraTouchActionType::Pair);
-
-    CHECK(touch.process(sample(TouchPhase::Up, 2, 500, 300), layout).empty());
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 285, 285), layout).empty());
+    send(ButtonDown, 1, 400);
+    SECTION("slight movement") { CHECK(send(ButtonUp, 1, 404).type == Tap); return; }
+    SECTION("ends past threshold") { CHECK(send(ButtonUp, 1, 410).type == None); return; }
+    SECTION("leaves and returns") { send(Motion, 1, 420); send(Motion, 1, 400); }
+    SECTION("pinch") {
+        send(ButtonDown, 2, 500);
+        CHECK(send(ButtonUp, 2, 500).type == None);
+    }
+    SECTION("cancel") { CHECK(send(Cancel, 1, 400).type == None); }
+    CHECK(send(ButtonUp, 1, 400).type == None);
 }
 
-TEST_CASE("Paper camera touch ignores outside starts and requires matching control release", "[paper_camera_touch]")
+TEST_CASE_METHOD(CameraInput, "Pan accumulates to threshold, then uses incremental movement", "[paper_camera_touch]")
 {
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-
-    touch.process(sample(TouchPhase::Down, 1, 500, 300, false), layout);
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 800, 600), layout).empty());
-
-    touch.process(sample(TouchPhase::Down, 2, 1236, 20), layout);
-    CHECK(touch.process(sample(TouchPhase::Up, 2, 1092, 20), layout).empty());
-
-    touch.process(sample(TouchPhase::Down, 3, 1236, 20), layout);
-    const auto activated = touch.process(sample(TouchPhase::Up, 3, 1236, 20), layout);
-    REQUIRE(activated.size() == 1);
-    CHECK(activated[0].type == PaperCameraTouchActionType::ControlActivated);
-    CHECK(activated[0].control == BattleControlId::Pause);
+    CHECK(send(ButtonDown, 1, 400).type == None);
+    CHECK(send(Motion, 1, 406, 306).type == None);
+    auto start = send(Motion, 1, 412, 306);
+    CHECK(start.type == PanActivated);
+    CHECK(start.delta == UiPoint{12, 6});
+    auto next = send(Motion, 1, 415, 310);
+    CHECK(next.type == Pan);
+    CHECK(next.delta == UiPoint{3, 4});
 }
 
-TEST_CASE("Paper camera touch suspends for more than two fingers and stream cancel clears all state", "[paper_camera_touch]")
+TEST_CASE_METHOD(CameraInput, "Pinching, canceling or using a HUD button resets the pan origin", "[paper_camera_touch]")
 {
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-    touch.process(sample(TouchPhase::Down, 1, 300, 300), layout);
-    touch.process(sample(TouchPhase::Down, 2, 500, 300), layout);
-    touch.process(sample(TouchPhase::Down, 3, 700, 300), layout);
-
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 250, 250), layout).empty());
-    CHECK(touch.process(sample(TouchPhase::Canceled, 2, 500, 300, true, TouchCancelScope::All), layout).empty());
-    CHECK(touch.activeContactCount() == 0);
-
-    touch.process(sample(TouchPhase::Down, 4, 400, 400), layout);
-    CHECK(touch.process(sample(TouchPhase::Motion, 4, 405, 405), layout).empty());
+    send(ButtonDown, 1, 300);
+    SECTION("two fingers") {
+        send(ButtonDown, 2, 500);
+        auto pair = send(Motion, 1, 280);
+        CHECK(pair.type == Pair);
+        CHECK(pair.delta == UiPoint{-10, 0});
+        CHECK(pair.previousSpan == 200);
+        CHECK(pair.currentSpan == 220);
+        send(Motion, 1, 300);
+        CHECK(send(ButtonUp, 2, 500).type == None);
+    }
+    SECTION("browser cancels one finger") {
+        send(ButtonDown, 2, 500);
+        CHECK(send(Cancel, 2, 500).type == None);
+    }
+    SECTION("HUD blocks the camera until the last control releases") {
+        send(ButtonDown, 2, 1236, 20);
+        send(ButtonDown, 3, 1092, 20);
+        CHECK(send(ButtonUp, 2, 1236, 20).press.control == BattleControlId::Pause);
+        CHECK(send(Motion, 1, 350).type == None);
+        CHECK(send(Motion, 1, 300).type == None);
+        CHECK(send(ButtonUp, 3, 1092, 20).type == None);
+    }
+    CHECK(camera.activeContactCount() == 1);
+    CHECK(send(Motion, 1, 305).type == None);
+    auto pan = send(Motion, 1, 312);
+    CHECK(pan.type == PanActivated);
+    CHECK(pan.delta.x == 12);
 }
 
-TEST_CASE("Paper camera touch retires only the canceled browser contact", "[paper_camera_touch]")
+TEST_CASE_METHOD(CameraInput, "A third finger suspends motion and global cancellation clears all contacts", "[paper_camera_touch]")
 {
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-
-    touch.process(sample(TouchPhase::Down, 1, 300, 300), layout);
-    touch.process(sample(TouchPhase::Down, 2, 500, 300), layout);
-    CHECK(touch.process(sample(TouchPhase::Canceled, 2, 500, 300), layout).empty());
-    CHECK(touch.activeContactCount() == 1);
-
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 305, 300), layout).empty());
-    const auto resumed = touch.process(sample(TouchPhase::Motion, 1, 312, 300), layout);
-    REQUIRE(resumed.size() == 2);
-    CHECK(resumed[0].type == PaperCameraTouchActionType::PanActivated);
-    CHECK(resumed[1].type == PaperCameraTouchActionType::Pan);
-    CHECK(resumed[1].delta.x == 12.0f);
+    for (int i = 1; i <= 3; ++i) send(ButtonDown, i, 100.f + 200 * i);
+    CHECK(send(Motion, 1, 250, 250).type == None);
+    CHECK(send(Cancel, 2, 500, 300, true, TouchCancelScope::All).type == None);
+    CHECK(camera.activeContactCount() == 0);
+    send(ButtonDown, 4, 400);
+    CHECK(send(Motion, 4, 405).type == None);
 }
 
-TEST_CASE("Paper camera touch arms only the first control until all control contacts end", "[paper_camera_touch]")
+TEST_CASE_METHOD(CameraInput, "A HUD tap must start and end on the same live control", "[paper_camera_touch][surrender]")
 {
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-
-    touch.process(sample(TouchPhase::Down, 1, 1236, 20), layout);
-    touch.process(sample(TouchPhase::Down, 2, 1092, 20), layout);
-
-    const auto first = touch.process(sample(TouchPhase::Up, 1, 1236, 20), layout);
-    REQUIRE(first.size() == 1);
-    CHECK(first[0].control == BattleControlId::Pause);
-    CHECK(touch.process(sample(TouchPhase::Up, 2, 1092, 20), layout).empty());
-}
-
-TEST_CASE("Paper camera touch activates surrender without starting a camera gesture", "[paper_camera_touch][surrender]")
-{
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-    CHECK(touch.process(sample(TouchPhase::Down, 1, 1236, 92), layout).empty());
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 1238, 96), layout).empty());
-    const auto actions = touch.process(sample(TouchPhase::Up, 1, 1238, 96), layout);
-    REQUIRE(actions.size() == 1);
-    CHECK(actions.front().type == PaperCameraTouchActionType::ControlActivated);
-    CHECK(actions.front().control == BattleControlId::Surrender);
-}
-
-TEST_CASE("Paper camera touch rebaselines camera contacts when the final control contact ends", "[paper_camera_touch]")
-{
-    BattleScenePaperCameraTouch touch;
-    const auto layout = makeBattleControlLayout(1280);
-
-    touch.process(sample(TouchPhase::Down, 1, 400, 300), layout);
-    touch.process(sample(TouchPhase::Down, 2, 1236, 20), layout);
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 450, 300), layout).empty());
-    touch.process(sample(TouchPhase::Up, 2, 1236, 20), layout);
-    CHECK(touch.process(sample(TouchPhase::Motion, 1, 455, 300), layout).empty());
+    send(ButtonDown, 1, 500, 300, false);
+    CHECK(send(Motion, 1, 800, 600).type == None);
+    send(ButtonDown, 2, 1236, 20);
+    CHECK(send(ButtonUp, 2, 1092, 20).type == None);
+    send(ButtonDown, 3, 1236, 92);
+    CHECK(send(Motion, 3, 1238, 96).type == None);
+    SECTION("release") {
+        auto action = send(ButtonUp, 3, 1238, 96);
+        CHECK(action.type == ControlActivated);
+        CHECK(action.press.control == BattleControlId::Surrender);
+        CHECK(action.press.start == UiPoint{1236, 92});
+    }
+    SECTION("cancel") {
+        CHECK(send(Cancel, 3, 1238, 96).type == None);
+        CHECK(send(ButtonUp, 3, 1238, 96).type == None);
+    }
 }

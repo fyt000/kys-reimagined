@@ -1,373 +1,145 @@
-#ifndef KYS_SRC_WIDGET_H
-#define KYS_SRC_WIDGET_H
+#pragma once
 
 #include "Engine.h"
 #include "UiActions.h"
 #include "UiNavigation.h"
-#include "UiTypes.h"
+#include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
-#include <utility>
 #include <variant>
 #include <vector>
 
-class UiActionScope;
+class UiPresentation;
 class UiSession;
+struct TextInputState;
 
-enum class UiBackground
-{
-    None,
-    PreviousScreen,
-    SceneOnly
-};
+// Screens replace the previous controls, keeping the map. Dialogs dim their parent, overlays leave it unchanged.
+enum class UiLayer { World, Screen, Dialog, Overlay };
+enum class UiFocusDirection { Vertical, Horizontal, Spatial };
 
-enum class UiFocusDirection
-{
-    Vertical,
-    Horizontal,
-    Spatial
-};
-
-// Visual widget: manages drawing, containment, and synchronous input without launching UI flows.
 class Widget
 {
     friend class UiSession;
     friend class UiSdlDriver;
     friend class UiPresentation;
-    friend class UiActionScope;
-    friend class UiFlow;
 
 public:
-    using ShortcutKey = std::variant<KeyBoard, BP_GameControllerButton>;
+    using ShortcutKey = std::variant<SDL_Keycode, SDL_GamepadButton>;
+    enum class PointerResult { Ignored, Handled, Captured, Clicked };
 
-    // Registered during widget construction; the owning screen's UiFlow is injected on input dispatch.
-    // Actions may capture screens or values; removable widgets must not be borrowed across suspension points.
-    void onClick(UiAction action);
-    void onHover(UiAction action, UiHoverOptions options = { });
-    void onDismiss(UiAction action);
-    void onContextMenu(UiAction action);
-    // Explicitly binds both back and right-click/context-menu to the same action.
-    void onBack(UiAction action);
-    void onOpen(UiAction action);
-    void onShortcut(ShortcutKey key, UiAction action);
-    bool activate(const UiAction& action);
-    bool actionRunning() const;
-
-    enum class PointerResult
-    {
-        Ignored,
-        Handled,
-        Captured,    // Route subsequent events exclusively to this widget until release or cancel ends capture.
-        Clicked,     // Complete click recognized; the framework dispatches the action.
-    };
-
-    void dispatchInput(EngineEvent& event);
-    void dispatchPointerEvent(PointerEvent event);
-    void dispatchTextEvent(EngineEvent& event);
-
-    bool textInputActive() const { return text_input_session_ != nullptr; }
-
-    Widget* textInputTarget();
-
-    Widget() = default;
-
+    explicit Widget(UiLayer layer = UiLayer::Screen) : layer_(layer) {}
     Widget(const Widget&) = delete;
     Widget& operator=(const Widget&) = delete;
     virtual ~Widget();
 
-    Widget& addChild(std::unique_ptr<Widget> element);
-    Widget& addChild(std::unique_ptr<Widget> element, int x, int y);
-
-    template <class T, class... Args>
+    template<class T, class... Args>
     T* addChild(Args&&... args)
     {
+        assert(!dispatching_);
         auto child = std::make_unique<T>(std::forward<Args>(args)...);
         auto* result = child.get();
-        addChild(std::move(child));
+        child->Widget::parent_ = this;
+        children_.push_back(std::move(child));
         return result;
     }
 
-    Widget* getChild(int i)
-    {
-        return childs_[i].get();
-    }
-
-    const std::vector<std::unique_ptr<Widget>>& getChilds() const
-    {
-        return childs_;
-    }
-
-    int getChildCount() const
-    {
-        return static_cast<int>(childs_.size());
-    }
-
-    void removeChild(Widget& element);
+    Widget* parent() const { return parent_; }
+    Widget* getChild(int i) const { return children_[i].get(); }
+    const auto& children() const { return children_; }
+    int getChildCount() const { return static_cast<int>(children_.size()); }
+    void removeChild(Widget& child);
     void moveChildTo(int from, int to);
-    void clearChilds();
+    void clearChildren();
 
-    Widget* parent() const
-    {
-        return parent_;
-    }
+    // Layout supplies absolute canvas coordinates for each widget, including children.
+    Widget& setFrame(UiRect frame) { bounds_ = frame; return *this; }
+    UiRect bounds() const { return bounds_; }
+    bool inSideUi(UiPoint point) const { return visible_ && bounds_.contains(point); }
+    Widget& setVisible(bool visible);
+    Widget& setEnabled(bool enabled);
+    bool getVisible() const { return visible_; }
+    bool enabled() const { return enabled_; }
+    bool available() const { return visible_ && enabled_; }
 
-    auto& setPosition(this auto& self, int x, int y)
-    {
-        static_cast<Widget&>(self).setPositionImpl(x, y);
-        return self;
-    }
+    // Screen actions are deferred until input dispatch returns. Previews run once on the frame clock.
+    void onClick(UiAction action);
+    void onOpen(UiAction action) { open_action_ = std::move(action); }
+    void onBack(UiAction action) { back_action_ = std::move(action); }
+    const UiAction& backAction() const { return back_action_; }
+    void onShortcut(ShortcutKey key, UiAction action) { shortcuts_[key] = std::move(action); }
+    void onHover(std::function<void()> preview, std::chrono::milliseconds delay = {});
+    bool activate(const UiAction& action);
+    bool activate() { return activate(click_action_); }
+    bool actionRunning() const;
+    bool hasPointerCapture() const { return captured_ == this; }
+    bool isInputOwner() const { return input_root_ == this; }
 
-    auto& setSize(this auto& self, int w, int h)
-    {
-        auto& widget = static_cast<Widget&>(self);
-        widget.w_ = w;
-        widget.h_ = h;
-        return self;
-    }
-
-    bool inSideUi(UiPoint point) const
-    {
-        return visible_ && point.x > x_ && point.x < x_ + w_ && point.y > y_ && point.y < y_ + h_;
-    }
-
-    bool getVisible() const
-    {
-        return visible_;
-    }
-
-    auto& setVisible(this auto& self, bool visible)
-    {
-        static_cast<Widget&>(self).setVisibleImpl(visible);
-        return self;
-    }
-
-    auto& setEnabled(this auto& self, bool enabled)
-    {
-        static_cast<Widget&>(self).setEnabledImpl(enabled);
-        return self;
-    }
-
-    bool enabled() const
-    {
-        return enabled_;
-    }
-
+    void setFocusNavigation(UiFocusDirection direction) { focus_direction_ = direction; }
+    bool navigateFocus(UiNavigation navigation);
     bool hasKeyboardFocus() const;
     void focus();
-
-    UiRect bounds() const
-    {
-        return { x_, y_, w_, h_ };
-    }
-
-    auto& setDimBackground(this auto& self, bool dim)
-    {
-        static_cast<Widget&>(self).dim_background_ = dim;
-        return self;
-    }
-
-    auto& setBackgroundPolicy(this auto& self, UiBackground background)
-    {
-        static_cast<Widget&>(self).background_ = background;
-        return self;
-    }
-
-    UiBackground backgroundPolicy() const { return background_; }
-
-    auto& setNavigationKeys(this auto& self, UiNavigationKeys keys)
-    {
-        static_cast<Widget&>(self).navigation_keys_ = keys;
-        return self;
-    }
-
-    auto& setFocusNavigation(this auto& self, UiFocusDirection direction)
-    {
-        auto& widget = static_cast<Widget&>(self);
-        widget.focus_direction_ = direction;
-        widget.setNavigationKeys(UiNavigationKeys::ArrowsAndWasd);
-        return self;
-    }
-
-    // Widget state
-    enum State
-    {
-        NodeNormal,
-        NodePass,
-        NodePress,
-    };
-
-    State getState() const
-    {
-        return state_;
-    }
-
-    bool isInputOwner() const
-    {
-        return input_root_ == this;
-    }
-
-    int focusedIndex() const
-    {
-        for (int i = 0; i < childs_.size(); ++i)
-        {
-            if (childs_[i].get() == focused_child_)
-            {
-                return i;
-            }
-        }
-        return -1;
-    }
-
     Widget* focusedChild() const { return focused_child_; }
+    int focusedIndex() const;
+    void focusChild(int index);
 
-    bool navigateFocus(UiNavigation navigation);
-
-    void focusChild(int index)
-    {
-        focused_child_ = index >= 0 && index < childs_.size() ? childs_[index].get() : nullptr;
-    }
+    void dispatchInput(const SDL_Event& event, bool repeated = false);
+    void dispatchPointerEvent(const PointerEvent& event);
+    TextInputState& enableTextInput(UiRect area);
 
 protected:
-    bool usesKeyboardFocus() const { return action_hover_keyboard_; }
-    void setKeyboardFocusMode(bool keyboard) { action_hover_keyboard_ = keyboard; }
-
-    // Click targets reuse framework press recognition; gesture widgets recognize gestures themselves without bubbling confirmation to ancestors.
-    enum class PointerBehavior
-    {
-        Passive,
-        Click,
-        Gesture
-    };
-
+    enum class PointerBehavior { Passive, Click, Gesture };
     void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
-
-    virtual std::optional<UiRect> textInputArea() const { return { }; }
-
-    virtual void onTextInputEnded() { }
-
-    // Prepares own geometry and children before drawing; the framework then prepares child widgets.
-    virtual void layout()
-    {
-    }
-
-    // Called only on root widgets by the presentation stack; overlays may keep the scene visible while hiding regular content.
-    virtual void drawBackground() { }
-
-    // Draws only itself while the framework draws children in order; bounds should be finalized before drawing.
-    virtual void draw()
-    {
-    }
-
-    // Called only on visible presentation roots after regular content to draw tooltips or fades on top.
-    virtual void drawTopmostOverlay()
-    {
-    }
-
-    // For text-input widgets to handle text and IME keys before child confirm/cancel handling.
-    virtual bool onTextInputEvent(EngineEvent& e)
-    {
-        return false;
-    }
-
-    // If custom navigation does not handle the event, the framework continues default focus navigation; no need to call base.
-    virtual bool onNavigate(UiNavigation navigation) { return false; }
-
-    // Adds custom gestures for this widget; returning Ignored hands back to the framework without calling base.
-    virtual PointerResult onPointerEvent(const PointerEvent& event);
-
-    virtual void onTouchSample(const TouchSample& sample)
-    {
-    }
-
-    virtual TouchPolicy touchPolicy() const
-    {
-        return TouchPolicy::PrimaryPointer;
-    }
-
-    bool isPressOK(EngineEvent& e);
-
-    bool isPressCancel(EngineEvent& e);
-
-    bool isPressContextMenu(EngineEvent& e);
-
-    Widget* hoverTarget(UiPoint point);
-    Widget* findPointerTarget(UiPoint point);
-
-    bool visible_ = true;
-    int x_ = 0;
-    int y_ = 0;
-    int w_ = 0;
-    int h_ = 0;
-
+    bool usesKeyboardFocus() const { return keyboard_; }
+    bool pointerOver() const;
+    Widget* hoverTarget();
     static void invalidatePointerOwnership();
-    // Immediately ends active presses and hover previews when reusing a widget for different content.
     void invalidateInteractions();
 
+    virtual void layout() {}
+    virtual void drawBackground() {}
+    virtual void draw() {}
+    virtual void drawTopmostOverlay() {}
+    virtual bool onNavigate(UiNavigation) { return false; }
+    virtual PointerResult onPointerEvent(const PointerEvent&) { return PointerResult::Ignored; }
+    virtual void onDirectTouch(const PointerEvent&) {}
+    virtual TouchPolicy touchPolicy() const { return TouchPolicy::PrimaryPointer; }
+
 private:
-    std::vector<std::unique_ptr<Widget>> childs_;
-    State state_ = NodeNormal;
-    PointerBehavior pointer_behavior_ = PointerBehavior::Passive;
-    void setPositionImpl(int x, int y);
-    void setVisibleImpl(bool visible);
-    void setEnabledImpl(bool enabled);
-
-    Widget* focused_child_{ };
-    UiSession* text_input_session_{ };
-    UiBackground background_ = UiBackground::PreviousScreen;
-    UiNavigationKeys navigation_keys_ = UiNavigationKeys::Arrows;
+    UiRect bounds_{};
+    using Clock = std::chrono::steady_clock;
+    std::vector<std::unique_ptr<Widget>> children_;
+    Widget* parent_{};
+    Widget* focused_child_{};
+    UiPresentation* presentation_{};
+    std::shared_ptr<TextInputState> editor_;
+    const UiLayer layer_;
     std::optional<UiFocusDirection> focus_direction_;
-    bool dim_background_ = false;
-    UiAction click_action_;
-    UiHoverAction hover_action_;
+    PointerBehavior pointer_behavior_ = PointerBehavior::Passive;
+    bool visible_ = true;
     bool enabled_ = true;
-    UiAction dismiss_action_;
-    UiAction context_action_;
-    UiAction open_action_;
-    std::vector<std::pair<ShortcutKey, UiAction>> shortcuts_;
-    UiActionScope* action_scope_{ };
-    bool action_hover_keyboard_{ };
-    bool dispatchAction(const UiAction& action);
-    bool confirmInput();
-    void repeatNavigation();
-    void updateActionHover(UiPoint point);
+    bool keyboard_{};
+    UiAction click_action_, back_action_, open_action_;
+    std::map<ShortcutKey, UiAction> shortcuts_;
+    std::function<void()> preview_;
+    std::chrono::milliseconds hover_delay_{};
 
-    struct InputDispatch
-    {
-        InputDispatch* previous = input_dispatch_;
-
-        InputDispatch()
-        {
-            input_dispatch_ = this;
-        }
-
-        ~InputDispatch()
-        {
-            input_dispatch_ = previous;
-        }
-    };
-
-    static inline InputDispatch* input_dispatch_{ };
-
-    UiNavigationRepeat navigation_repeat_;
-    static inline Widget* input_root_{ };
-    static Widget* pointer_capture_;
-    static PointerIdentity pointer_capture_identity_;
-    Widget* parent_{ };
-    void resetPointerState();
-
-    void drawSelfChilds();
-    void layoutSelfChilds();
-    bool dispatchFocusedInput(EngineEvent& event, bool repeated = false);
+    // One active screen owns all physical pointer sequences, even when a modal interrupts dispatch.
+    static inline Widget* input_root_{};
+    static inline Widget* captured_{};
+    static inline PointerIdentity capture_id_{};
+    static inline Widget* hovered_{};
+    static inline Clock::time_point hover_due_{};
+    static inline bool dispatching_{};
+    void layoutTree();
+    void drawTree();
+    std::shared_ptr<TextInputState> textInputTarget() const;
+    virtual bool awaitingResult() const { return false; }
+    void confirm(Widget* target);
+    void updateHover(Clock::time_point now);
+    Widget* focusedLeaf();
+    Widget* findPointerTarget(UiPoint point);
+    bool contains(const Widget* target) const;
     PointerResult handlePointerEvent(const PointerEvent& event);
-    void routePointerEventToAncestors(
-        Widget* target,
-        const PointerEvent& event);
-    void notifyPointerActivationPath(Widget* target);
-    void clearPointerHoverSelfChilds();
-    bool containsPointerTarget(const Widget* target) const;
-    static bool cancelPointerCapture();
-    static void cancelPointerCaptureForSubtree(const Widget* subtree);
-    void checkSelfState(EngineEvent& e);
+    static void cancelPointerCapture();
 };
-
-#endif // KYS_SRC_WIDGET_H

@@ -278,11 +278,6 @@ void BattleScenePaperRenderer::invalidateGroundCache()
     paper_ground_layer_ready_ = false;
 }
 
-void BattleScenePaperRenderer::resetTouch()
-{
-    paper_camera_touch_.reset();
-}
-
 void BattleScenePaperRenderer::onViewActivated()
 {
     // Keep a stable near-top-down direction so switching from 2D does not rotate to the enemy formation.
@@ -330,11 +325,11 @@ void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, BattleV
     const float dt = static_cast<float>(std::min<Uint64>(now - last_control_ticks_, 50)) / 1000.0f;
     last_control_ticks_ = now;
     float targetDistance = paper_camera_distance_;
-    if (engine->checkKeyPress(K_Z))
+    if (engine->checkKeyPress(SDLK_Z))
     {
         targetDistance += PAPER_CAMERA_ZOOM_SPEED * dt;
     }
-    if (engine->checkKeyPress(K_X))
+    if (engine->checkKeyPress(SDLK_X))
     {
         targetDistance -= PAPER_CAMERA_ZOOM_SPEED * dt;
     }
@@ -342,17 +337,17 @@ void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, BattleV
 
     float cameraRotate = 0.0f;
     float cameraHeightDelta = 0.0f;
-    if (engine->checkKeyPress(K_LEFT)) cameraRotate += 1.0f;
-    if (engine->checkKeyPress(K_RIGHT)) cameraRotate -= 1.0f;
-    if (engine->checkKeyPress(K_UP)) cameraHeightDelta -= 1.0f;
-    if (engine->checkKeyPress(K_DOWN)) cameraHeightDelta += 1.0f;
+    if (engine->checkKeyPress(SDLK_LEFT)) cameraRotate += 1.0f;
+    if (engine->checkKeyPress(SDLK_RIGHT)) cameraRotate -= 1.0f;
+    if (engine->checkKeyPress(SDLK_UP)) cameraHeightDelta -= 1.0f;
+    if (engine->checkKeyPress(SDLK_DOWN)) cameraHeightDelta += 1.0f;
 
     Pointf cameraPan = paperKeyboardPanVector(
         paper_camera_angle_,
-        engine->checkKeyPress(K_W),
-        engine->checkKeyPress(K_S),
-        engine->checkKeyPress(K_A),
-        engine->checkKeyPress(K_D));
+        engine->checkKeyPress(SDLK_W),
+        engine->checkKeyPress(SDLK_S),
+        engine->checkKeyPress(SDLK_A),
+        engine->checkKeyPress(SDLK_D));
     if (cameraPan.norm() != 0)
     {
         focus.setAutoCenter(false);
@@ -387,50 +382,20 @@ void BattleScenePaperRenderer::handleMouseWheel(float wheelY)
         paper_camera_distance_ - wheelY * PAPER_CAMERA_MOUSE_WHEEL_ZOOM_STEP);
 }
 
-void BattleScenePaperRenderer::handleTouchSample(
-    const TouchSample& sample,
-    const BattleControlLayout& controls,
-    int uiW,
-    int uiH,
-    Pointf& cameraPos,
-    BattleViewFocus& focus,
-    const TouchCallbacks& callbacks)
+void BattleScenePaperRenderer::applyCameraGesture(const PaperCameraTouchAction& action, Pointf& center)
 {
-    for (const auto& action : paper_camera_touch_.process(sample, controls))
+    auto* engine = Engine::getInstance();
+    const auto [dx, dy] = action.delta;
+    if (action.type == PaperCameraTouchAction::Pair)
     {
-        switch (action.type)
-        {
-        case PaperCameraTouchActionType::Tap:
-            callbacks.onTap();
-            break;
-        case PaperCameraTouchActionType::ControlActivated:
-            callbacks.onControlActivated(action.control, action.pressPosition, sample.uiPosition);
-            break;
-        case PaperCameraTouchActionType::PanActivated:
-            focus.setAutoCenter(false);
-            break;
-        case PaperCameraTouchActionType::Pan:
-            cameraPos = clampCameraCenter(cameraPos + paperTouchPanDelta(
-                paper_camera_angle_,
-                paper_camera_distance_,
-                paper_camera_height_,
-                PaperSky::CameraFov,
-                static_cast<float>(uiH),
-                action.delta.x,
-                action.delta.y));
-            break;
-        case PaperCameraTouchActionType::Pair:
-            if (action.previousSpan > 0.001f && action.currentSpan > 0.001f)
-            {
-                zoomPaperCameraKeepingPitch(
-                    paper_camera_distance_,
-                    paper_camera_height_,
-                    paperTouchPinchDistance(paper_camera_distance_, action.previousSpan, action.currentSpan));
-            }
-            handleOrbitDrag(action.delta.x, action.delta.y, uiW, uiH);
-            break;
-        }
+        if (action.previousSpan > 0.001f && action.currentSpan > 0.001f)
+            zoomPaperCameraKeepingPitch(paper_camera_distance_, paper_camera_height_,
+                paperTouchPinchDistance(paper_camera_distance_, action.previousSpan, action.currentSpan));
+        handleOrbitDrag(dx, dy, engine->getUIWidth(), engine->getUIHeight());
+        return;
     }
+    center = clampCameraCenter(center + paperTouchPanDelta(paper_camera_angle_, paper_camera_distance_,
+        paper_camera_height_, PaperSky::CameraFov, float(engine->getUIHeight()), dx, dy));
 }
 
 void BattleScenePaperRenderer::drawPaperFog(const Context& ctx, const Camera& camera)

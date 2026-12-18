@@ -3,10 +3,9 @@
 
 #include "ChangelogData.h"
 #include "UiChoiceList.h"
-#include "UiRegion.h"
 #include "UiScreen.h"
 
-class ChangelogView final : public UiScreen<int>
+class ChangelogView final : public UiScreen<>
 {
 public:
     explicit ChangelogView(ChangelogData data);
@@ -16,8 +15,6 @@ private:
     void draw() override;
     void drawVersions();
     void drawRelease();
-
-    class VersionList;
 
     struct Row
     {
@@ -29,9 +26,8 @@ private:
     ChangelogData data_;
     std::vector<Row> rows_;
     int displayedRelease_ = -1;
-    VersionList* versions_{};
+    UiChoiceList* versions_{};
     UiScrollArea* body_{};
-    UiRegion* back_{};
 };
 
 #endif // KYS_SRC_CHANGELOG_VIEW_H

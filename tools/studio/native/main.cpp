@@ -8,6 +8,7 @@
 #include "ChessPvp.h"
 #include "ChessReplayHash.h"
 #include "ChessReplayJournal.h"
+#include "ChessSelectionScreen.h"
 #include "ChessStandaloneBattle.h"
 #include "ChessSubSceneCatalog.h"
 #include "ConsoleErrorReporting.h"
@@ -84,11 +85,14 @@ void restore(const YAML::Node& job)
     {
         auto audit = ChessReplayVerifier::audit(content, checkpoint.replay);
         if (!audit.verification.valid) throw std::runtime_error(audit.verification.message);
-        game = std::move(audit.reconstructedSession);
-        if (!game->isStableDecisionBoundary() || game->state() != checkpoint.state
-            || game->random().state() != checkpoint.random
-            || chessStateHash(game->state(), game->random()) != checkpoint.snapshotHash)
+        const auto& verified = *audit.reconstructedSession;
+        if (!verified.isStableDecisionBoundary() || verified.state() != checkpoint.state
+            || verified.random().state() != checkpoint.random
+            || chessStateHash(verified.state(), verified.random()) != checkpoint.snapshotHash)
             throw std::runtime_error("Checkpoint does not match the verified replay");
+        // Verification discards presentation frames. Restore a playable session exactly as the game does.
+        error = host.prepareRestore(checkpoint, game);
+        if (error != ChessCheckpointError::None) throw std::runtime_error(std::string(chessCheckpointErrorDescription(error)));
     }
     if (!Save::getInstance()->prepareChessMode()) throw std::runtime_error("Missing submap data");
     host.commitRestore(std::move(game));
@@ -120,6 +124,7 @@ struct Recorder final : Engine::FrameSink
     const bool paper;
     FILE* pipe;
     UiSession* session{};
+    const BattleAssetPreparation* preparation{};
     UiSdlDriver driver;
     YAML::Node report;
     std::vector<Frame> camera;
@@ -155,9 +160,25 @@ struct Recorder final : Engine::FrameSink
     void input(const YAML::Node& row)
     {
         const auto action = row[1].as<std::string>();
+        SDL_Event event{};
+        event.common.timestamp = timeNs();
+        if (action == "key")
+        {
+            const auto name = row[2].as<std::string>();
+            const bool shift = name == "Shift+Tab";
+            event.key.key = shift ? SDLK_TAB : SDL_GetKeyFromName(name.c_str());
+            if (!event.key.key) throw std::runtime_error("Unknown key " + name);
+            event.key.mod = shift ? SDL_KMOD_SHIFT : SDL_KMOD_NONE;
+            for (bool down : {true, false})
+            {
+                event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                event.key.down = down;
+                driver.enqueueEvent(*session, event);
+            }
+            return;
+        }
         const auto nx = row[2].as<float>() * width / 1280;
         const auto ny = row[3].as<float>() * height / 720;
-        SDL_Event event{};
         if (action == "move")
         {
             event.type = SDL_EVENT_MOUSE_MOTION;
@@ -179,24 +200,30 @@ struct Recorder final : Engine::FrameSink
         }
         x = nx;
         y = ny;
-        event.common.timestamp = timeNs();
         driver.enqueueEvent(*session, event);
     }
 
     std::uint64_t timeNs() const { return static_cast<std::uint64_t>(milliseconds * 1e6); }
 
+    bool ready(Widget* owner) const
+    {
+        if (scene == "hub") return dynamic_cast<SubScene*>(owner);
+        if (scene == "shop") return dynamic_cast<ChessPreparationScreen*>(owner);
+        if (scene == "reward") return dynamic_cast<ChessSelectionScreen*>(owner);
+        if (scene == "formation") return preparation && preparation->ready(BattleOverviewAction::Start);
+        return dynamic_cast<BattleSceneHades*>(owner);
+    }
+
     void present(Renderer* renderer) override
     {
         if (!session || frame >= count) return;
         auto* owner = session->inputOwner();
-        auto* battle = dynamic_cast<BattleSceneHades*>(owner);
-        const bool ready = scene == "hub" ? dynamic_cast<SubScene*>(owner) != nullptr
-            : scene == "shop" ? dynamic_cast<ChessPreparationScreen*>(owner) != nullptr : battle != nullptr;
-        if (!frame && !ready)
+        if (!frame && !ready(owner))
         {
             if (++loading > 3600) throw std::runtime_error("Timed out waiting for " + scene);
             return;
         }
+        auto* battle = dynamic_cast<BattleSceneHades*>(owner);
         if (battle && battle->paperView() != paper) throw std::runtime_error("Requested view unavailable");
         using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
         Surface pixels(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
@@ -222,16 +249,18 @@ struct Recorder final : Engine::FrameSink
     {
         UiFlow ui(*session);
         auto& game = applicationChessSession();
-        if (scene == "battle" || scene == "offline")
+        if (scene == "battle" || scene == "offline" || scene == "formation")
         {
             prepareBattle(game, job);
             const auto& prepared = *game.state().preparedBattle;
             report["map"] = prepared.chosenMapId;
             report["battle_seed"] = prepared.battleSeed;
-            BattleAssetPreparation preparation(game, true);
+            BattleAssetPreparation assets(game, scene != "formation");
+            preparation = &assets;
+            UiScopeExit clear([this] { preparation = nullptr; });
             BattleSceneHades battle(game);
             battle.setFraming(camera.front());
-            co_await battle.run(ui, preparation);
+            co_await battle.run(ui, assets);
             finished = battle.completedSceneRun();
             report["battle_digest"] = chessSha256Hex(game.state().lastBattleDigest);
             report["battle_end_frame"] = game.state().lastBattleEndFrame;
@@ -242,14 +271,13 @@ struct Recorder final : Engine::FrameSink
             report["hub"] = location.getMapId();
             location.showControls(job["hud"].as<std::string>() == "full");
             location.onOpen({});
-            if (scene == "shop")
+            if (scene == "shop" || scene == "reward")
             {
-                if (game.state().phase != ChessSessionPhase::Management)
-                    throw std::runtime_error("Shop requires a management checkpoint");
+                const auto phase = scene == "shop" ? ChessSessionPhase::Management : ChessSessionPhase::RewardChoice;
+                if (game.state().phase != phase) throw std::runtime_error("Checkpoint does not match " + scene);
                 location.onOpen([&](UiFlow flow) -> UiTask<void> {
                     ChessGuiSessionAdapter controller(game);
-                    ChessPreparationScreen screen(game, controller);
-                    co_await flow.run(screen);
+                    co_await controller.showContextMenu(flow);
                 });
             }
             else if (job["pose"].as<std::string>() == "table")
@@ -296,8 +324,17 @@ struct Recorder final : Engine::FrameSink
         report["version"] = GameUtil::VERSION();
         report["frames"] = frame;
         report["decisions"] = game.journal().decisions().size();
+        if (scene == "reward")
+        {
+            report["rewards"] = YAML::Node(YAML::NodeType::Sequence);
+            for (const auto& decision : game.journal().decisions())
+                if (decision.action.type == ChessActionType::ChooseReward)
+                    report["rewards"].push_back(decision.action.rewardId);
+        }
         report["roster"] = game.state().roster.size();
         report["formation"] = game.state().formationSlots;
+        if (scene == "formation" && game.state().preparedBattle)
+            report["swaps"] = game.state().preparedBattle->formationSwaps;
         report["renderer"] = SDL_GetRendererName(Engine::getInstance()->getRenderer());
         std::ofstream metadata("report.yaml");
         metadata << report;

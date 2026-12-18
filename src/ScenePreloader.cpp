@@ -104,7 +104,7 @@ enum class PendingInput
 
 PendingInput pendingUserInput()
 {
-    if (!PointerInput::instance().empty()) return PendingInput::Action;
+    if (UiLoop::current().inputPending()) return PendingInput::Action;
 #ifndef __EMSCRIPTEN__
     SDL_PumpEvents();
     if (SDL_HasEvent(SDL_EVENT_MOUSE_BUTTON_DOWN)
@@ -188,63 +188,29 @@ void drawLoadProgress(const LoadQueue& loads, UiRect track, int labelX, int labe
     renderer->fillColor(context, track.x, track.y, static_cast<int>(track.w * fraction), track.h);
 }
 
-class PreloadPrompt : public UiScreen<bool>
+class PreloadPrompt : public Widget
 {
 public:
-    PreloadPrompt(std::string message, const LoadQueue& loads)
-        : message_(std::move(message)), loads_(loads)
-    {
-        setBackgroundPolicy(UiBackground::PreviousScreen);
-    }
-
-    void draw() override;
-
-private:
-    std::string message_;
-    const LoadQueue& loads_;
-    int frames_{};
-};
-
-class TravelPrompt : public UiScreen<bool>
-{
-public:
-    TravelPrompt(std::string destination, Texture* battlefield, const LoadQueue& loads)
-        : destination_(std::move(destination)), battlefield_(battlefield), loads_(loads)
-    {
-        setBackgroundPolicy(UiBackground::None);
-    }
-
-private:
-    void drawBackground() override
-    {
-        using namespace KysChess::ChessUiStyle;
-        auto* engine = Engine::getInstance();
-        const int width = engine->getUIWidth();
-        const int height = engine->getUIHeight();
-        if (battlefield_)
-            engine->renderTexture(battlefield_, 0, 0, width, height);
-        UIRenderer::getInstance()->fillColor(battlefield_ ? canvasScrim : darkLabel, 0, 0, width, height);
-    }
+    PreloadPrompt(std::string message, const LoadQueue& loads, bool standalone) :
+        // During travel, keep the last complete world frame until the new map is ready.
+        Widget(standalone ? UiLayer::World : UiLayer::Overlay), message_(std::move(message)),
+        loads_(loads), top_(standalone ? 314 : 604), delay_(standalone ? 0 : LoadingGraceFrames) {}
 
     void draw() override
     {
         using namespace KysChess::ChessUiStyle;
-        constexpr auto progressDelay = std::chrono::milliseconds(500);
-        constexpr UiRect card{424, 576, 432, 56};
-        const bool showProgress = loads_.running() && std::chrono::steady_clock::now() - started_ >= progressDelay;
-        panel(card.x, card.y, card.w, showProgress ? 96 : card.h);
-        label(destination_, Type::pageTitle, card.x + Spacing::padding, card.y + 16, gold, card.w - 2 * Spacing::padding);
-        if (showProgress)
-        {
-            const int left = card.x + Spacing::padding;
-            drawLoadProgress(loads_, {left, card.y + 80, card.w - 2 * Spacing::padding, 4}, left, card.y + 54);
-        }
+        if (!loads_.running() || delay_-- > 0) return;
+        constexpr int x = 384;
+        const int y = top_;
+        popupSurface({x - 20, y, 552, 92});
+        label(message_, Type::sectionTitle, x, y + 12, gold, 512);
+        drawLoadProgress(loads_, {x, y + 72, 512, 4}, x, y + 46);
     }
 
-    std::string destination_;
-    Texture* battlefield_;
+private:
+    std::string message_;
     const LoadQueue& loads_;
-    const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
+    int top_, delay_;
 };
 
 class LoadFailure : public UiScreen<bool>
@@ -252,7 +218,6 @@ class LoadFailure : public UiScreen<bool>
 public:
     LoadFailure(UiFlow& ui, const std::string& asset) : asset_(asset)
     {
-        setBackgroundPolicy(UiBackground::None);
         action_ = addChild<UiRegion>();
         action_->setFrame({526, 406, 228, 46});
         action_->onClick([&ui] {
@@ -268,8 +233,7 @@ public:
     void draw() override
     {
         using namespace KysChess::ChessUiStyle;
-        UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
-        panel(300, 240, 680, 240);
+        popupSurface({300, 240, 680, 240});
         label("遊戲資源載入失敗", Type::pageTitle, 328, 266, negative, 624);
         label(asset_, Type::metadata, 328, 310, muted, 624);
 #ifdef __EMSCRIPTEN__
@@ -298,22 +262,6 @@ UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset)
     // This terminal screen can only be cancelled by shutdown or page reload.
     LoadFailure failure(ui, asset);
     co_await ui.run(failure);
-}
-
-void PreloadPrompt::draw()
-{
-    using namespace KysChess::ChessUiStyle;
-    if (!loads_.running() || frames_++ < LoadingGraceFrames) return;
-
-    // Leave the scene unobscured and animate even when a single file takes a while.
-    constexpr int width = 512;
-    const int x = (1280 - width) / 2;
-    panel(x - 20, 640, width + 40, 60, {25, 23, 22, 238});
-    const auto phase = static_cast<int>(SDL_GetTicks() / 160 % 3);
-    for (int i = 0; i < 3; ++i)
-        UIRenderer::getInstance()->fillColor(i == phase ? gold : muted, x + 8 * i, 663, 5, 5);
-    label(message_, Type::body, x + 32, 656, ink, 190);
-    drawLoadProgress(loads_, {x, 684, width, 4}, x + 232, 658);
 }
 
 namespace
@@ -632,8 +580,7 @@ UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
     if (loads.running())
     {
-        PreloadPrompt prompt(std::move(message), loads);
-        if (ui.location()) prompt.setBackgroundPolicy(UiBackground::SceneOnly);
+        PreloadPrompt prompt(std::move(message), loads, ui.location() != nullptr);
         auto display = ui.open(prompt);
         co_await loads.waitFor();
     }
@@ -643,15 +590,5 @@ UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
 {
     co_await boost::cobalt::join(loads.run(), waitForLoading(ui, loads, std::move(message)));
-}
-
-UiTask<void> finishTravel(UiFlow& ui, LoadQueue& loads, std::string destination, Texture* battlefield)
-{
-    {
-        TravelPrompt prompt(std::move(destination), battlefield, loads);
-        auto display = ui.open(prompt);
-        co_await loads.run();
-    }
-    if (!loads.failedAsset().empty()) co_await showLoadFailure(ui, loads.failedAsset());
 }
 }

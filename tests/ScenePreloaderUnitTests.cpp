@@ -113,7 +113,7 @@ TEST_CASE("cancellation releases all shared decode slots", "[chess][loading]")
                 co_await decoder.acquire();
                 UiScopeExit release([&] { --active; decoder.release(); });
                 peak = std::max(peak, ++active);
-                co_await loop.delay(std::chrono::seconds(10));
+                co_await uiTestTimeout();
             });
         });
     auto cancel = [&]() -> UiTask<void> {

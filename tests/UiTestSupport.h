@@ -1,110 +1,102 @@
-#ifndef KYS_TESTS_UI_TEST_SUPPORT_H
-#define KYS_TESTS_UI_TEST_SUPPORT_H
+#pragma once
 
 #include "UiFlow.h"
 #include "UiTestDriver.h"
-#include <functional>
 #include <stdexcept>
-#include <string>
-#include <vector>
 
 namespace UiTests
 {
-inline UiTask<void> waitForShutdown(UiFlow& ui)
+inline UiTask<> idle()
 {
-    for (;;)
-    {
-        co_await ui.nextAnimationTick();
-    }
+    UiSignal never;
+    co_await never.wait();
 }
 
 struct MemoryUi
 {
-    int frames{ };
-    int dismissals{ };
+    int frames{}, dismissals{}, resets{};
     std::vector<std::string> drawn;
-    std::function<void()> onPresent = []
-    {
-    };
-    std::function<void(Widget&)> onInput = [](Widget&)
-    {
-    };
+    std::function<void()> onPresent = [] {};
+    std::function<void(Widget&)> onInput = [](Widget&) {};
+    std::function<bool()> pending = [] { return false; };
 
-    UiSession::Driver driver()
-    {
-        return {
-            .present =
-                [this]
-            {
-                if (++frames > 100)
-                {
-                    throw std::runtime_error("UI did not finish");
-                }
+    explicit MemoryUi(std::chrono::steady_clock::duration interval = std::chrono::milliseconds(1), bool fixed = true)
+        : session({
+            .present = [this] {
+                if (++frames > 100) throw std::runtime_error("UI did not finish");
                 onPresent();
             },
-            .drawScrim = []
-            {
+            .drawScrim = [this] { drawn.push_back("dim"); },
+            .modalDismissed = [this] { ++dismissals; },
+            .dispatchInput = [this](UiSession&, Widget* target, std::uint64_t) {
+                if (target) onInput(*target);
             },
-            .modalDismissed = [this]
-            {
-                ++dismissals;
-            },
-            .dispatchInput = [this](UiSession&, Widget* view, bool interactive, std::uint64_t)
-            {
-                if (interactive)
-                {
-                    onInput(*view);
-                }
-            },
-            .inputPending = []
-            {
-                return false;
-            },
-            .inputTime = []
-            {
-                return std::uint64_t{ };
-            },
-        };
+            .inputPending = [this] { return pending(); },
+            .rejectHeldInput = [this] { ++resets; },
+            .fixedStep = fixed,
+        }, interval) {}
+
+    UiSession session;
+    UiFlow ui{session};
+
+    void run(UiTask<> app, UiTask<> system = idle()) { runUi(session, std::move(app), std::move(system)); }
+
+    template<class View>
+    auto show(View& view, UiTask<> work = boost::cobalt::noop{})
+    {
+        std::optional<typename View::Decision> result;
+        auto app = [&]() -> UiTask<> { result.emplace(co_await ui.run(view, std::move(work))); };
+        run(app());
+        return std::move(result).value();
     }
 };
 
-class TestView : public UiScreen<int>
+struct TestView : UiScreen<int>
 {
-public:
-    TestView(MemoryUi& memory, std::string name) : memory_(memory), name_(std::move(name))
+    explicit TestView(MemoryUi& memory, std::string name = "view", UiLayer layer = UiLayer::Screen) :
+        UiScreen(layer), memory(memory), name(std::move(name))
     {
-        setBackgroundPolicy(UiBackground::PreviousScreen);
-        onClick([this](UiFlow)
-            {
-                ++confirms;
-                return complete(42);
-            });
+        onClick([this] { ++confirms; complete(42); });
     }
 
-    bool answer(int value) { return completeFromInput(value); }
-
-    void draw() override
-    {
-        memory_.drawn.push_back(name_);
-    }
-
+    bool answer(int value) { return activate(resultAction(value)); }
+    void draw() override { memory.drawn.push_back(name); }
     PointerResult onPointerEvent(const PointerEvent& event) override
     {
-        if (event.phase != PointerPhase::Cancel)
-        {
-            return PointerResult::Ignored;
-        }
+        if (event.phase != PointerPhase::Cancel) return PointerResult::Ignored;
         ++pointerCancels;
         return PointerResult::Handled;
     }
 
-    int pointerCancels{ };
-    int confirms{ };
-
-private:
-    MemoryUi& memory_;
-    std::string name_;
+    int pointerCancels{}, confirms{};
+    MemoryUi& memory;
+    std::string name;
 };
-}    // namespace UiTests
 
-#endif // KYS_TESTS_UI_TEST_SUPPORT_H
+inline SDL_Event keyEvent(SDL_Keycode code, bool down)
+{
+    return {.key = {.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, .key = code, .down = down}};
+}
+
+inline void key(Widget& target, SDL_Keycode code = SDLK_RETURN, SDL_EventType type = SDL_EVENT_KEY_UP)
+{
+    target.dispatchInput(keyEvent(code, type == SDL_EVENT_KEY_DOWN));
+}
+
+inline void gamepad(Widget& target, SDL_GamepadButton code, bool down = false)
+{
+    target.dispatchInput({.gbutton = {.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP,
+        .button = Uint8(code), .down = down}});
+}
+
+inline void pointer(Widget& view, PointerPhase phase, UiPoint point, Uint8 button = SDL_BUTTON_LEFT)
+{
+    view.dispatchPointerEvent({.phase = phase, .button = button, .uiPosition = point, .insidePresent = true});
+}
+
+inline void click(Widget& view, UiPoint point)
+{
+    pointer(view, PointerPhase::ButtonDown, point);
+    pointer(view, PointerPhase::ButtonUp, point);
+}
+}

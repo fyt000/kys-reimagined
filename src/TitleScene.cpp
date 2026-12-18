@@ -14,8 +14,6 @@
 #include "Font.h"
 #include "GameSave.h"
 #include "GameUtil.h"
-#include "InputBox.h"
-#include "Menu.h"
 #include "VisualRandom.h"
 #include "Save.h"
 #include "ScenePreloader.h"
@@ -167,28 +165,6 @@ ChangelogData loadChangelogData()
     return { .error = "找不到更新日誌。" };
 }
 
-struct ScopedTitleArtHide
-{
-    bool& flag;
-    bool previous;
-
-    explicit ScopedTitleArtHide(bool& flag) : flag(flag), previous(flag)
-    {
-        this->flag = true;
-    }
-
-    ~ScopedTitleArtHide()
-    {
-        flag = previous;
-    }
-};
-
-[[nodiscard]] UiTask<void> showMessageBox(UiFlow& ui, const std::string& title, const std::string& message, SDL_MessageBoxFlags flags = SDL_MESSAGEBOX_INFORMATION)
-{
-    (void)flags;
-    co_await KysChess::showChessMessage(ui, title + "\n\n" + message);
-}
-
 struct NewGameWarmup
 {
     KysChess::ChessContentRoots roots;
@@ -271,7 +247,7 @@ struct NewGameWarmup
     UiTask<void> finishPreparation(UiFlow& ui, ScenePreloader::LoadQueue& rules)
     {
         prefetch.confirm();
-        Engine::getInstance()->gameControllerRumble(50, 50, 500);
+        Engine::getInstance()->gamepads.rumble(50, 50, 500);
         co_await ScenePreloader::waitForLoading(ui, rules, "正在建立棋局…");
         if (!leiguMap)
         {
@@ -286,7 +262,7 @@ struct NewGameWarmup
     {
         KysChess::ChessSelectionScreen diffMenu(
             "選擇難度",
-            std::vector<KysChess::ChessSelectionItem>{
+            {.cards = {
                 { .title = "簡單",
                   .subtitle = "初入江湖",
                   .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
@@ -301,9 +277,7 @@ struct NewGameWarmup
                   .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain),
                   .accent = KysChess::ChessUiStyle::negative,
                   .summary = "更長的征途，更緊湊的金幣預算" },
-            });
-        diffMenu.setActionLabel("下一步");
-        diffMenu.setShortChoiceMode();
+            }, .layout = KysChess::ChessSelectionLayout::ShortChoice, .actionLabel = "下一步"});
         KysChess::Difficulty difficulty{ };
         for (;;)
         {
@@ -326,7 +300,7 @@ struct NewGameWarmup
             const auto balance = KysChess::ChessApplicationSessionHost::instance().balanceFor(difficulty);
             if (!balance)
             {
-                co_await showMessageBox(ui, "錯誤", "初始化棋局資料失敗");
+                co_await KysChess::showChessMessage(ui, "錯誤\n\n初始化棋局資料失敗");
                 dismissed.notify();
                 co_return std::nullopt;
             }
@@ -342,11 +316,10 @@ struct NewGameWarmup
                     co_await finishPreparation(ui, rules);
                     co_return 0;
                 }
-                KysChess::ChessSelectionScreen menu("選擇棋手天賦", talentCards(*balance));
-                menu.setActionLabel("開始棋局");
-                menu.setTalentMode();
-                menu.setSelectedItem(static_cast<int>(std::ranges::find(balance->availableTalents, balance->defaultTalent)
-                                                        - balance->availableTalents.begin()));
+                const auto selectedTalent = std::ranges::find(balance->availableTalents, balance->defaultTalent);
+                KysChess::ChessSelectionScreen menu("選擇棋手天賦", {.cards = talentCards(*balance),
+                    .layout = KysChess::ChessSelectionLayout::Talent, .actionLabel = "開始棋局",
+                    .initialItem = int(selectedTalent - balance->availableTalents.begin())});
                 const int selected = co_await ui.run(menu, warmTalents(balance->availableTalents));
                 if (selected < 0)
                 {
@@ -362,7 +335,7 @@ struct NewGameWarmup
             if (selected < 0) continue;
             if (!KysChess::ChessApplicationSessionHost::instance().hasContentFor(difficulty))
             {
-                co_await showMessageBox(ui, "錯誤", "初始化棋局資料失敗");
+                co_await KysChess::showChessMessage(ui, "錯誤\n\n初始化棋局資料失敗");
                 dismissed.notify();
                 co_return std::nullopt;
             }
@@ -380,22 +353,15 @@ struct NewGameWarmup
 
 }    // namespace
 
-TitleScene::TitleScene()
-{
-    setBackgroundPolicy(UiBackground::None);
-}
-
 void TitleScene::drawBackground()
 {
-    auto engine = Engine::getInstance();
-    int w = engine->getUIWidth();
-    int h = engine->getUIHeight();
-    UIRenderer::getInstance()->fillColor({ 18, 17, 16, 255 }, 0, 0, w, h);
-    if (hide_title_art_for_external_save_)
-    {
-        return;
-    }
+    Engine::getInstance()->fillColor({18, 17, 16, 255}, 0, 0, -1, -1);
+}
 
+void TitleScene::draw()
+{
+    auto* engine = Engine::getInstance();
+    const int w = engine->getUIWidth(), h = engine->getUIHeight();
     drawTitleEmblem(w * 0.5f);
 
     int titleSize = 48;
@@ -427,7 +393,6 @@ UiTask<void> playGame(UiFlow& ui)
 
 UiTask<void> TitleScene::act(UiFlow& ui, Action action)
 {
-    auto& view = *this;
     if (action == Action::ContinueAutoSave)
     {
         if (co_await loadGame(ui, Save::AutoSlot))
@@ -441,7 +406,6 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
         // Difficulty selection before entering the game
         bool prepared{ };
         {
-            ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
             NewGameWarmup warmup;
             const auto selection = co_await warmup.run(ui);
             if (!selection) co_return;
@@ -464,7 +428,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
         }
         if (!prepared)
         {
-            co_await showMessageBox(ui, "錯誤", "初始化棋局資料失敗");
+            co_await KysChess::showChessMessage(ui, "錯誤\n\n初始化棋局資料失敗");
             co_return;
         }
         co_await playGame(ui);
@@ -472,9 +436,8 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
     if (action == Action::LoadSave)
     {
         {
-            ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
             UISave loadMenu(UISave::Mode::Load);
-            if (co_await ui.run(loadMenu) < 0) co_return;
+            if (!co_await ui.run(loadMenu)) co_return;
         }
         co_await playGame(ui);
     }
@@ -486,15 +449,12 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
     if (action == Action::Quit)
     {
         ui.requestShutdown();
-        co_return;    // Let the application boundary shut down the session.
-        // exit(0);    // Force exit; otherwise Android may not terminate cleanly
     }
 }
 
 UiTask<void> TitleScene::run(UiFlow& ui)
 {
-    auto& view = *this;
-    auto presentation = ui.open(view);
+    auto presentation = ui.open(*this);
     co_await presentation.presented();
 #ifdef __EMSCRIPTEN__
     EM_ASM({ Module._onFirstCanvasFrame?.(); });
@@ -513,67 +473,36 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
     std::optional<Action> focusedAction;
     for (;;)
     {
-        const bool hasAutoSave = Save::getInstance()->checkSaveFileExist(Save::AutoSlot);
-        struct MenuEntry
-        {
-            std::string label;
-            Action action;
-            KysChess::ChessUiStyle::Icon icon;
-        };
-        std::vector<MenuEntry> hero;
-        if (hasAutoSave)
-        {
-            hero.push_back({ "繼續棋局", Action::ContinueAutoSave, KysChess::ChessUiStyle::Icon::Play });
-        }
-        hero.push_back({ "開始新局", Action::NewGame, KysChess::ChessUiStyle::Icon::Formation });
-        hero.push_back({ "載入進度", Action::LoadSave, KysChess::ChessUiStyle::Icon::Load });
+        using Icon = Button::Icon;
+        struct Entry { const char* label; Action action; Icon icon; };
+        std::vector<Entry> hero;
+        if (Save::getInstance()->checkSaveFileExist(Save::AutoSlot))
+            hero.push_back({"繼續棋局", Action::ContinueAutoSave, Icon::Play});
+        hero.push_back({"開始新局", Action::NewGame, Icon::Formation});
+        hero.push_back({"載入進度", Action::LoadSave, Icon::Load});
 #ifndef __EMSCRIPTEN__
-        hero.push_back({ "離開遊戲", Action::Quit, KysChess::ChessUiStyle::Icon::Close });
+        hero.push_back({"離開遊戲", Action::Quit, Icon::Close});
 #endif
-        std::vector<std::string> labels;
-        std::vector<Action> actions;
+        UiScreen<std::optional<Action>> menu(UiLayer::Overlay);
+        menu.setFocusNavigation(UiFocusDirection::Spatial);
+        menu.onBack(menu.resultAction(std::nullopt));
+        auto add = [&](Button* button, Action action) {
+            button->onClick(menu.resultAction(action));
+            if (focusedAction == action) button->focus();
+        };
+        auto* engine = Engine::getInstance();
+        int x = (engine->getUIWidth() - (int(hero.size()) * 220 - 20)) / 2;
         for (const auto& entry : hero)
         {
-            labels.push_back(entry.label);
-            actions.push_back(entry.action);
+            add(menu.addChild<Button>(entry.label, UiRect{x, 520, 200, 56}, 24, !menu.getChildCount(), entry.icon), entry.action);
+            x += 220;
         }
-        labels.push_back("更新日誌");
-        actions.push_back(Action::Changelog);
+        const int versionWidth = Font::getTextDrawSize(GameUtil::VERSION()) * 10;
+        add(menu.addChild<Button>("更新日誌", UiRect{26 + versionWidth, engine->getUIHeight() - 35, 96, 30}, 16), Action::Changelog);
 
-        MenuText menu(std::move(labels));
-        menu.setPosition(0, 0);
-        constexpr int buttonWidth = 200;
-        constexpr int buttonGap = 20;
-        const int heroCount = static_cast<int>(hero.size());
-        const int totalWidth = heroCount * buttonWidth + (heroCount - 1) * buttonGap;
-        const int startX = (Engine::getInstance()->getUIWidth() - totalWidth) / 2;
-        for (int i = 0; i < heroCount; ++i)
+        if (auto choice = co_await ui.run(menu))
         {
-            auto* btn = static_cast<Button*>(menu.getChild(i));
-            btn->setFlatStyle(buttonWidth, 56)
-                .setFlatIcon(hero[i].icon)
-                .setFlatPrimary(i == 0)
-                .setPosition(startX + i * (buttonWidth + buttonGap), 520);
-        }
-        const int versionWidth = Font::getTextDrawSize(GameUtil::VERSION()) * 20 / 2;
-        auto* changelogBtn = static_cast<Button*>(menu.getChild(heroCount));
-        changelogBtn->setFontSize(16)
-            .setFlatStyle(96, 30)
-            .setPosition(10 + versionWidth + 16, Engine::getInstance()->getUIHeight() - 35);
-
-        if (focusedAction)
-        {
-            const auto found = std::ranges::find(actions, *focusedAction);
-            if (found != actions.end())
-            {
-                menu.focusChild(static_cast<int>(found - actions.begin()));
-            }
-        }
-
-        const int choice = co_await ui.run(menu);
-        if (choice >= 0 && choice < static_cast<int>(actions.size()))
-        {
-            focusedAction = actions[choice];
+            focusedAction = choice;
             if (*focusedAction != Action::Quit && *focusedAction != Action::Changelog)
             {
                 auto preview = ui.openWithoutInput(menu);
@@ -583,7 +512,7 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
                 EM_ASM({ Module.kysSpriteDecoder?.enableParallelism(); });
 #endif
             }
-            co_await act(ui, actions[choice]);
+            co_await act(ui, *choice);
         }
     }
 }

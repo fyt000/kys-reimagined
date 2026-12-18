@@ -111,9 +111,10 @@ int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> bodies, U
     return selected;
 }
 
-void FormationGesture::move(UiPoint point)
+void FormationGesture::move(UiPoint position)
 {
-    dragging = dragging || std::hypot(point.x - start.x, point.y - start.y) >= 8.0f;
+    point = position;
+    dragging = dragging || point.distanceTo(start) >= 8.0f;
 }
 
 int FormationGesture::swapSource(int selected, int target, std::span<const int> allies) const
@@ -158,35 +159,4 @@ void BattleViewFocus::setAutoCenter(bool enabled)
 {
     autoCenter_ = enabled;
     if (following()) mode_ = Mode::Inspect;
-}
-
-BattleControlId BattleControlCapture::onDown(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout)
-{
-    if (pointer_) return BattleControlId::None;
-    const auto hit = layout.hitTest(point);
-    if (hit != BattleControlId::None)
-    {
-        pointer_ = pointer;
-        armed_ = hit;
-    }
-    return hit;
-}
-
-BattleControlId BattleControlCapture::onUp(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout)
-{
-    if (!pointer_ || *pointer_ != pointer) return BattleControlId::None;
-    const auto armed = armed_;
-    reset();
-    return layout.hitTest(point) == armed ? armed : BattleControlId::None;
-}
-
-void BattleControlCapture::cancel(PointerIdentity pointer)
-{
-    if (pointer_ && *pointer_ == pointer) reset();
-}
-
-void BattleControlCapture::reset()
-{
-    pointer_.reset();
-    armed_ = BattleControlId::None;
 }

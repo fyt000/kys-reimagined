@@ -1,106 +1,82 @@
-#ifndef KYS_SRC_TEXT_INPUT_STATE_H
-#define KYS_SRC_TEXT_INPUT_STATE_H
+#pragma once
 
 #include "DisplayText.h"
+#include "UiTypes.h"
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_keycode.h>
+#include <algorithm>
 #include <array>
 
-// Single-line append input; pre-edit and committed text are stored separately without cursor movement or grapheme cluster handling.
+// Single-line append input. SDL preedit offsets count characters, drawing uses UTF-8 bytes.
 struct TextInputState
 {
-    std::string composition;
-    std::size_t cursor{ };
-    std::size_t selectionEnd{ };
+    explicit TextInputState(UiRect area = {}) : area(area) {}
+    const UiRect area;
+    bool active{};
+    std::string text, composition;
+    std::size_t cursor{}, selectionEnd{};
 
-    enum class Change
-    {
-        Ignored,
-        Editing,
-        Committed
-    };
-
-    Change handle(std::string& committed, const SDL_Event& event)
+    bool handle(const SDL_Event& event)
     {
         if (event.type == SDL_EVENT_TEXT_EDITING)
         {
-            ended_ = ended_ || (!composition.empty() && !*event.edit.text);
+            ended_ |= !composition.empty() && !*event.edit.text;
             composition = event.edit.text;
-            // SDL 3 start/length are character counts; -1 means no position was provided.
-            cursor = byteOffset(composition, event.edit.start < 0 ? int(composition.size()) : event.edit.start);
-            selectionEnd = byteOffset(composition, std::max(0, event.edit.length), cursor);
-            return Change::Editing;
+            cursor = event.edit.start < 0 ? composition.size() : byteOffset(event.edit.start);
+            selectionEnd = byteOffset(event.edit.length, cursor);
+            return true;
         }
         if (event.type == SDL_EVENT_TEXT_INPUT)
         {
-            ended_ = ended_ || !composition.empty();
+            ended_ |= !composition.empty();
             composition.clear();
             cursor = selectionEnd = 0;
-            committed += event.text.text;
-            return *event.text.text ? Change::Committed : Change::Editing;
+            text += event.text.text;
+            return true;
         }
-        if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP)
-        {
-            return Change::Ignored;
-        }
+        if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP) return false;
+        const auto key = event.key.key;
+        const auto it = std::ranges::find(keys, key);
+        if (it == keys.end()) return !composition.empty();
 
-        const auto found = std::ranges::find(keys_, event.key.key);
-        if (found == keys_.end())
-        {
-            return composition.empty() ? Change::Ignored : Change::Editing;
-        }
-        const auto index = found - keys_.begin();
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+        // An IME can swallow key-down, leaving just a release after commit or clear.
+        auto& held = suppressed_[it - keys.begin()];
+        const bool down = event.type == SDL_EVENT_KEY_DOWN;
+        if (down && !event.key.repeat)
         {
             ended_ = false;
-            suppressed_[index] = !composition.empty();
+            held = !composition.empty();
         }
-        const bool suppress = !composition.empty() || suppressed_[index] || ended_;
-        if (event.type == SDL_EVENT_KEY_UP)
+        const bool editing = held || ended_ || !composition.empty();
+        if (!down) held = false;
+        if (editing || key == SDLK_SPACE) return true;
+        if (key != SDLK_BACKSPACE || !down) return false;
+        if (!text.empty())
         {
-            suppressed_[index] = false;
+            auto last = text.size() - 1;
+            while (last && (text[last] & 0xC0) == 0x80) --last;
+            text.erase(last);
         }
-        if (suppress)
-        {
-            return Change::Editing;
-        }
-        if (event.key.key == SDLK_SPACE)
-        {
-            return Change::Editing;
-        }
-        if (event.key.key == SDLK_BACKSPACE && event.type == SDL_EVENT_KEY_DOWN)
-        {
-            if (committed.empty())
-            {
-                return Change::Editing;
-            }
-            auto last = committed.size() - 1;
-            while (last > 0 && (static_cast<unsigned char>(committed[last]) & 0xC0) == 0x80)
-            {
-                --last;
-            }
-            committed.erase(last);
-            return Change::Committed;
-        }
-        return Change::Ignored;
+        return true;
     }
 
-    void reset() { *this = { }; }
+    void reset()
+    {
+        active = false;
+        composition.clear();
+        cursor = selectionEnd = 0;
+        suppressed_ = {};
+        ended_ = false;
+    }
 
 private:
-    static std::size_t byteOffset(std::string_view text, int characters, std::size_t offset = 0)
+    std::size_t byteOffset(int count, std::size_t offset = 0) const
     {
-        while (characters-- > 0 && offset < text.size())
-        {
-            offset += KysChess::utf8DisplayTextCharacterLength(static_cast<unsigned char>(text[offset]));
-        }
+        while (count-- > 0 && offset < composition.size())
+            offset += KysChess::utf8DisplayTextCharacterLength(static_cast<unsigned char>(composition[offset]));
         return offset;
     }
 
-    static constexpr std::array<SDL_Keycode, 4> keys_{ SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE, SDLK_BACKSPACE };
-    std::array<bool, keys_.size()> suppressed_{ };
-    // Windows IME may swallow key-down, leaving only a key-up after a commit/clear event.
-    bool ended_{ };
+    static constexpr std::array<SDL_Keycode, 4> keys{SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE, SDLK_BACKSPACE};
+    std::array<bool, keys.size()> suppressed_{};
+    bool ended_{};
 };
-
-#endif // KYS_SRC_TEXT_INPUT_STATE_H

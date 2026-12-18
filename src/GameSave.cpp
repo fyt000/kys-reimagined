@@ -79,7 +79,7 @@ UiTask<bool> loadGame(UiFlow& ui, int slot)
     co_return true;
 }
 
-void saveGame(UiFlow& ui, int slot)
+bool saveGame(UiFlow& ui, int slot)
 {
     auto* location = ui.location();
     assert(location);
@@ -87,5 +87,5 @@ void saveGame(UiFlow& ui, int slot)
     location->getManPosition(save->scene.subMapX, save->scene.subMapY);
     save->scene.inSubMap = location->getMapId();
     save->scene.faceTowards = location->getTowards();
-    save->save(slot);
+    return save->save(slot);
 }

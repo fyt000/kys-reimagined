@@ -1,225 +1,95 @@
 #include "TextInputState.h"
-#include "UiRegion.h"
 #include "UiTestSupport.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 using namespace UiTests;
-using namespace std::chrono_literals;
 
 namespace
 {
-SDL_Event key(SDL_Keycode code, bool down)
-{
-    SDL_Event event{ };
-    event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-    event.key.key = code;
-    return event;
-}
-
 SDL_Event editing(const char* text, int start = 0, int length = 0)
 {
-    SDL_Event event{ };
-    event.type = SDL_EVENT_TEXT_EDITING;
-    event.edit.text = text;
-    event.edit.start = start;
-    event.edit.length = length;
-    return event;
+    return {.edit = {.type = SDL_EVENT_TEXT_EDITING, .text = text, .start = start, .length = length}};
 }
 
 SDL_Event commit(const char* text)
 {
-    SDL_Event event{ };
-    event.type = SDL_EVENT_TEXT_INPUT;
-    event.text.text = text;
-    return event;
+    return {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = text}};
 }
-
-// 與 TextInput 共用編輯狀態，無需字型、紋理或遊戲資源。
-struct Editable : Widget
-{
-    TextInputState editing;
-    std::string text;
-    int ends{ };
-
-    std::optional<UiRect> textInputArea() const override { return bounds(); }
-
-    void onTextInputEnded() override
-    {
-        editing.reset();
-        ++ends;
-    }
-
-    bool onTextInputEvent(EngineEvent& event) override
-    {
-        return editing.handle(text, event) != TextInputState::Change::Ignored;
-    }
-};
-}    //namespace
+}
 
 TEST_CASE("Backspace removes one UTF-8 code point", "[ui][text-input]")
 {
-    auto character = GENERATE(std::string("A"), std::string("é"), std::string("漢"), std::string("😀"));
     TextInputState state;
-    std::string text = "前Aé😀" + character;
-    CHECK(state.handle(text, key(SDLK_BACKSPACE, true)) == TextInputState::Change::Committed);
-    CHECK(text == "前Aé😀");
-    for (const auto& expected : { "前Aé", "前A", "前", "" })
+    state.text = "前Aé😀";
+    for (const char* expected : {"前Aé", "前A", "前", "", ""})
     {
-        CHECK(state.handle(text, key(SDLK_BACKSPACE, true)) == TextInputState::Change::Committed);
-        CHECK(text == expected);
+        CHECK(state.handle(keyEvent(SDLK_BACKSPACE, true)));
+        CHECK(state.text == expected);
     }
-    CHECK(state.handle(text, key(SDLK_BACKSPACE, true)) == TextInputState::Change::Editing);
-    CHECK(text.empty());
 }
 
-TEST_CASE("Composition replaces preedit and commits once using SDL character offsets", "[ui][text-input]")
+TEST_CASE("SDL character offsets highlight whole UTF-8 characters without editing committed text", "[ui][text-input]")
 {
     TextInputState state;
-    std::string text = "原文";
-    CHECK(state.handle(text, editing("ni")) == TextInputState::Change::Editing);
-    CHECK(state.handle(text, editing("Aé中😀", 2, 2)) == TextInputState::Change::Editing);
+    state.text = "原文";
+    state.handle(editing("ni"));
+    state.handle(editing("Aé中😀", 2, 2));
     CHECK(state.composition == "Aé中😀");
     CHECK(state.cursor == 3);
     CHECK(state.selectionEnd == 10);
-    CHECK(text == "原文");
-    state.handle(text, editing("新", -1, -1));
+    CHECK(state.text == "原文");
+    state.handle(editing("新", -1, -1));
     CHECK(state.cursor == 3);
     CHECK(state.selectionEnd == 3);
-    CHECK(state.handle(text, commit("新")) == TextInputState::Change::Committed);
-    CHECK(text == "原文新");
+    for (auto event : {commit("新"), editing(""), commit(""), editing("取消"), editing("")})
+        CHECK(state.handle(event));
+    CHECK(state.text == "原文新");
     CHECK(state.composition.empty());
-    CHECK(state.handle(text, editing("")) == TextInputState::Change::Editing);
-    CHECK(text == "原文新");
-    CHECK(state.handle(text, commit("")) == TextInputState::Change::Editing);
-    state.handle(text, editing("取消"));
-    state.handle(text, editing(""));
-    CHECK(text == "原文新");
-    CHECK(state.composition.empty());
-    state.handle(text, editing("未完成"));
+    state.handle(editing("未完成"));
     state.reset();
     CHECK(state.composition.empty());
     CHECK(state.cursor == 0);
+    CHECK(state.text == "原文新");
 }
 
-TEST_CASE("IME keys cannot delete committed text or activate a dialog on release", "[ui][text-input][interactions]")
+TEST_CASE("IME releases never delete text or activate a dialog, even without key-down", "[ui][text-input]")
 {
-    const auto code = GENERATE(SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE, SDLK_BACKSPACE);
+    auto code = GENERATE(SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE, SDLK_BACKSPACE);
     const bool downDelivered = GENERATE(true, false);
     TextInputState state;
-    std::string text = "保留";
-    state.handle(text, editing("候選"));
-    if (downDelivered)
-    {
-        CHECK(state.handle(text, key(code, true)) == TextInputState::Change::Editing);
-    }
-    if (code == SDLK_RETURN || code == SDLK_SPACE)
-    {
-        state.handle(text, commit("字"));
-    }
-    else
-    {
-        state.handle(text, editing(""));
-    }
-    CHECK(state.handle(text, key(code, false)) == TextInputState::Change::Editing);
-    CHECK(text == (code == SDLK_RETURN || code == SDLK_SPACE ? "保留字" : "保留"));
-    state.handle(text, key(SDLK_RETURN, true));
-    CHECK(state.handle(text, key(SDLK_RETURN, false)) == TextInputState::Change::Ignored);
+    state.text = "保留";
+    state.handle(editing("候選"));
+    if (downDelivered) CHECK(state.handle(keyEvent(code, true)));
+    bool confirmed = code == SDLK_RETURN || code == SDLK_SPACE;
+    state.handle(confirmed ? commit("字") : editing(""));
+    CHECK(state.handle(keyEvent(code, false)));
+    CHECK(state.text == (confirmed ? "保留字" : "保留"));
+    state.handle(keyEvent(SDLK_RETURN, true));
+    CHECK_FALSE(state.handle(keyEvent(SDLK_RETURN, false)));
 }
 
-TEST_CASE("Composition confirmation and session reset follow focused routing", "[ui][text-input][session]")
+TEST_CASE_METHOD(MemoryUi, "The input dialog routes IME before buttons and resets composition on exit",
+    "[ui][text-input][session]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-
-    TestView screen(memory, "text");
-    screen.onBack(screen.resultAction(-1));
-
-    auto* input = screen.addChild<Editable>();
-    input->setSize(300, 24).focus();
-    auto* button = input->addChild<UiRegion>();
-    button->onClick(screen.resultAction(42));
+    UiScreen<std::optional<std::string>> dialog;
+    auto& input = dialog.enableTextInput({40, 30, 100, 25});
+    dialog.onBack(dialog.resultAction(std::nullopt));
+    auto* button = dialog.addChild<Widget>();
+    button->onClick([&] { dialog.complete(input.text); });
     button->focus();
-    int stage{ };
-    memory.onInput = [&](Widget& target)
-    {
-        if (stage++ == 0)
-        {
-            REQUIRE(input->textInputActive());
-            auto event = editing("ni");
-            target.dispatchTextEvent(event);
-            event = key(SDLK_BACKSPACE, true);
-            target.dispatchInput(event);
-            CHECK(input->text.empty());
-            event = key(SDLK_ESCAPE, true);
-            target.dispatchInput(event);
-            event = editing("");
-            target.dispatchTextEvent(event);
-            event = key(SDLK_ESCAPE, false);
-            target.dispatchInput(event);
-            event = editing("ni");
-            target.dispatchTextEvent(event);
-            event = key(SDLK_RETURN, true);
-            target.dispatchInput(event);
-            event = commit("你");
-            target.dispatchTextEvent(event);
-            event = key(SDLK_RETURN, false);
-            target.dispatchInput(event);
-            CHECK(screen.confirms == 0);
-            CHECK(input->text == "你");
-            event = editing("繼續");
-            target.dispatchTextEvent(event);
-            input->setVisible(false);
-        }
-        else if (stage == 2)
-        {
-            CHECK_FALSE(input->textInputActive());
-            CHECK(input->editing.composition.empty());
-            input->setVisible(true).focus();
-        }
-        else
-        {
-            CHECK(input->textInputActive());
-            auto event = key(SDLK_RETURN, true);
-            target.dispatchInput(event);
-            event = key(SDLK_RETURN, false);
-            target.dispatchInput(event);
-        }
+    onInput = [&](Widget& view) {
+        REQUIRE(input.active);
+        for (auto event : {editing("ni"), keyEvent(SDLK_BACKSPACE, true), keyEvent(SDLK_ESCAPE, true),
+            editing(""), keyEvent(SDLK_ESCAPE, false), editing("ni"), keyEvent(SDLK_RETURN, true),
+            commit("你"), keyEvent(SDLK_RETURN, false), editing("繼續")})
+            view.dispatchInput(event);
+        CHECK_FALSE(view.actionRunning());
+        dialog.activate(dialog.resultAction(std::nullopt));
     };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(screen) == 42);
-        CHECK_FALSE(input->textInputActive());
-        CHECK(input->editing.composition.empty());
-        CHECK(input->ends == 2);
-        // 重開相同畫面不保留上次的預編輯。
-        stage = 2;
-        CHECK(co_await ui.run(screen) == 42);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-}
-
-TEST_CASE("Removing the focused text input ends its session before destruction", "[ui][text-input][lifetime]")
-{
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView screen(memory, "text removal");
-    auto* input = screen.addChild<Editable>();
-    input->focus();
-    memory.onInput = [&](Widget&)
-    {
-        screen.activate([&]
-            {
-                CHECK_FALSE(input->textInputActive());
-                screen.removeChild(*input);
-                return screen.complete(1);
-            });
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(screen) == 1);
-    };
-    runUi(session, application(), waitForShutdown(ui));
+    CHECK_FALSE(show(dialog));
+    CHECK_FALSE(input.active);
+    CHECK(input.composition.empty());
+    onInput = [](Widget& view) { key(view, SDLK_RETURN, SDL_EVENT_KEY_DOWN); key(view); };
+    CHECK(show(dialog) == "你");
 }

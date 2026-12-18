@@ -167,11 +167,9 @@
     <ClCompile Include="Talk.cpp" />
     <ClCompile Include="Font.cpp" />
     <ClCompile Include="UIRenderer.cpp" />
-    <ClCompile Include="TextBox.cpp" />
     <ClCompile Include="SubScene.cpp" />
     <ClCompile Include="TitleScene.cpp" />
     <ClCompile Include="kys.cpp" />
-    <ClCompile Include="Menu.cpp" />
     <ClCompile Include="Point.cpp" />
     <ClCompile Include="Save.cpp" />
     <ClCompile Include="GameSave.cpp" />
@@ -300,7 +298,6 @@
     <ClInclude Include="battle\BattleStatusSystem.h" />
     <ClInclude Include="battle\BattleTypes.h" />
     <ClInclude Include="Button.h" />
-    <ClInclude Include="ChessContextMenu.h" />
     <ClInclude Include="ChessGuiBattleFlow.h" />
     <ClInclude Include="ChessGuiSessionAdapter.h" />
     <ClInclude Include="ChessMenuFormatting.h" />
@@ -331,8 +328,6 @@
     <ClInclude Include="UiFlow.h" />
     <ClInclude Include="UiInput.h" />
     <ClInclude Include="UiActivationGate.h" />
-    <ClInclude Include="UiScrollState.h" />
-    <ClInclude Include="UiScrollBar.h" />
     <ClInclude Include="BattleLogView.h" />
     <ClInclude Include="ChangelogData.h" />
     <ClInclude Include="ChangelogView.h" />
@@ -342,9 +337,7 @@
     <ClInclude Include="Talk.h" />
     <ClInclude Include="Font.h" />
     <ClInclude Include="UIRenderer.h" />
-    <ClInclude Include="TextBox.h" />
     <ClInclude Include="TitleScene.h" />
-    <ClInclude Include="Menu.h" />
     <ClInclude Include="Point.h" />
     <ClInclude Include="Save.h" />
     <ClInclude Include="ChessMapGrid.h" />

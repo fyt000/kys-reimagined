@@ -1,0 +1,17 @@
+# Open the campaign (5), preview stages 2 and 15 (10, 15) and select the final stage (20).
+scene: shop
+frames: 51
+simplified: false
+events:
+  - [2, click, 127, 42]
+  - [7, move, 436, 145]
+  - [12, move, 631, 338]
+  - [17, click, 870, 656]
+  # Hover the ban legend (25), return to preparation (30), and open economy and level (35, 40).
+  - [22, move, 901, 42]
+  - [27, click, 1167, 44]
+  - [32, click, 322, 35]
+  - [37, click, 520, 40]
+  # Back twice restores economy (45) and the starting inspector (50).
+  - [42, click, 1232, 99]
+  - [47, click, 1232, 99]

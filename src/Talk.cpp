@@ -1,47 +1,26 @@
-﻿#include "Talk.h"
-#include "DisplayText.h"
-#include "Engine.h"
-#include "Font.h"
-#include "TextureManager.h"
-#include "UIRenderer.h"
-#include "UiFlow.h"
-#include <string>
+#include "Talk.h"
+#include "ChessUiStyle.h"
+#include "UiRegion.h"
+
+Talk::Talk(const std::string& text, int headId) :
+    UiScreen(UiLayer::Overlay),
+    lines_(KysChess::wrapDisplayText(text, 40, true, KysChess::DisplayTextWrapping::Prose)),
+    headId_(headId)
+{
+    addChild<UiCanvasRegion>();
+    onClick([this] {
+        Engine::getInstance()->gamepads.pauseMovement(200);
+        first_ += linesPerPage;
+        if (first_ >= lines_.size()) complete();
+    });
+    onBack(resultAction());
+}
 
 void Talk::draw()
 {
-    if (!content_.empty())
-    {
-        x_ = 250;
-        int x_text = x_ + 25;
-        if (head_id_ >= 0)
-        {
-            UIRenderer::getInstance()->drawAsset("head", head_id_, { x_ - 166, y_ + 65, 150, 150 }, true, {});
-        }
-        UIRenderer::getInstance()->fillColor({ 0, 0, 0, 160 }, x_, y_ + 65, 530, 150);
-        int end_line = current_line_ + height_;
-        if (end_line > content_lines_.size()) { end_line = static_cast<int>(content_lines_.size()); }
-        for (int i = current_line_; i < end_line; i++)
-        {
-            Font::getInstance()->draw(content_lines_[i], 24, x_text, y_ + 75 + 34 * (i - current_line_), { 255, 255, 255, 255 });
-        }
-    }
-}
-
-UiTask<void> Talk::advancePage()
-{
-    Engine::getInstance()->setInterValControllerPress(200);
-    if (current_line_ + height_ >= content_lines_.size())
-    {
-        co_await complete(0);
-    }
-    else
-    {
-        current_line_ += height_;
-    }
-}
-
-void Talk::prepareText()
-{
-    current_line_ = 0;
-    content_lines_ = KysChess::wrapDisplayText(content_, 40, true, KysChess::DisplayTextWrapping::Prose);
+    using namespace KysChess::ChessUiStyle;
+    asset("head", headId_, {84, 65, 150, 150}, true);
+    UIRenderer::getInstance()->fillColor({0, 0, 0, 160}, 250, 65, 530, 150);
+    for (int i = first_; i < std::min(first_ + linesPerPage, int(lines_.size())); ++i)
+        Font::getInstance()->draw(lines_[i], 24, 275, 75 + 34 * (i - first_), {255, 255, 255, 255});
 }

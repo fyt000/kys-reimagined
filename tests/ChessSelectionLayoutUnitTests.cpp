@@ -101,9 +101,7 @@ TEST_CASE("ChessSelectionLayout_CatalogueUsesFixedCanvasCapacity", "[chess][ui]"
 TEST_CASE("ChessSelectionLayout_TalentAndShortChoicesUseTheirOwnColumns", "[chess][ui]")
 {
     CHECK(chessSelectionColumns(ChessSelectionLayout::Talent) == 1);
-    CHECK(chessSelectionPageSize(ChessSelectionLayout::Talent) == 5);
     CHECK(chessSelectionColumns(ChessSelectionLayout::ShortChoice) == 3);
-    CHECK(chessSelectionPageSize(ChessSelectionLayout::ShortChoice) == 3);
 }
 
 TEST_CASE("ChessSelectionLayout_KeyboardFocusWrapsWithoutChangingSelection", "[chess][ui]")

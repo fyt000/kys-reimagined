@@ -1,7 +1,10 @@
 #include "ChessProgressionScreen.h"
 
 #include "ChessGlossaryUi.h"
+#include "UiFlow.h"
+#include "ChessGameSession.h"
 #include "ChessPresentationHelpers.h"
+#include "ChessProgressionPlan.h"
 #include "ChessProgressionRules.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
@@ -9,7 +12,7 @@
 #include "Font.h"
 #include "PointerInput.h"
 #include "UIRenderer.h"
-#include "UiControls.h"
+#include "Button.h"
 #include "UiGeometry.h"
 #include "UiRegion.h"
 
@@ -46,323 +49,187 @@ Color themeAccentColor(ChessStageThemeId theme, std::uint8_t alpha = 255)
     return { info.accentR, info.accentG, info.accentB, alpha };
 }
 
-class ChessProgressionScreen final : public UiScreen<int>
-{
-public:
-    ChessProgressionScreen(const ChessGameSession& session, int initialNodeId)
-        : session_(session)
-        , roadmap_(buildChessProgressionRoadmap(session.state(), session.content()))
-        , selectedNodeId_(initialNodeId >= 0 && roadmap_.node(initialNodeId) ? initialNodeId : roadmap_.currentNodeId)
-    {
-        controls_ = addChild<UiFocusGroup>();
-        onBack(resultAction(0));
-        rebuild();
-    }
+constexpr Color currentStage{118, 216, 255, 255};
 
-private:
+struct StageTag
+{
+    Icon icon;
+    Color tint;
+    const char* label;
+    const char* title;
+    const char* summary;
+};
+
+constexpr StageTag equipment{Icon::Bag, ink, "裝備", "裝備獎勵", "過關後可自選一件裝備"};
+constexpr StageTag talentEquipment{Icon::Spark, gold, "天賦裝", "天賦裝備", "觸發天賦專屬的額外裝備獎勵"};
+constexpr StageTag neigong{Icon::Book, positive, "內功", "內功獎勵", "過關後可習得一門內功心法"};
+constexpr StageTag ban{Icon::Ban, exclusive, "封禁", "封禁解鎖", "過關後增加可封禁的名額"};
+constexpr StageTag shop{Icon::Sword, gold, "神兵", "神兵商店", "過關後開放傳說裝備選購"};
+constexpr StageTag armed{Icon::Armor, negative, "敵械", "敵方持械", "本關敵方棋子攜帶裝備出戰"};
+
+StageTag rewardVisual(ChessProgressionRewardKind kind)
+{
+    using enum ChessProgressionRewardKind;
+    switch (kind)
+    {
+    case Equipment: return equipment;
+    case TalentEquipment: return talentEquipment;
+    case Neigong: return neigong;
+    case ForcedBan: return ban;
+    case DivineWeaponShop: return shop;
+    }
+    std::unreachable();
+}
+
+class ChessProgressionScreen final : public UiScreen<>
+{
     struct NodeControl final : UiRegion
     {
-        ChessProgressionScreen& screen;
-        int nodeId{};
-        UIRenderer::Drawing drawing;
-
-        NodeControl(ChessProgressionScreen& owner, int id)
-            : screen(owner)
-            , nodeId(id)
+        NodeControl(ChessProgressionScreen& owner, const ChessProgressionNode& node, UiRect frame) :
+            UiRegion(frame), screen(owner), node(node)
         {
+            auto select = [this] {
+                focus();
+                if (std::exchange(screen.selected_, &this->node) != &this->node) screen.rebuildInspector();
+            };
+            onHover(select);
+            onClick(select);
         }
+
+        ChessProgressionScreen& screen;
+        const ChessProgressionNode& node;
+        UIRenderer::Drawing drawing;
 
         void draw() override
         {
-            const auto* node = screen.roadmap_.node(nodeId);
-            if (!node)
-            {
-                return;
-            }
             const auto frame = bounds();
             const auto state = interaction();
-            const bool completed = screen.roadmap_.campaignComplete || node->id < screen.roadmap_.currentNodeId;
-            const bool current = !screen.roadmap_.campaignComplete && node->id == screen.roadmap_.currentNodeId;
-            const bool selected = node->id == screen.selectedNodeId_;
-            Color bg = quietFill;
-            if (selected || getState() == NodePress)
-            {
-                bg = activeFill;
-            }
-            else if (current)
-            {
-                bg = { 96, 82, 52, 170 };
-            }
-            else if (node->isMilestone)
-            {
-                bg = { 56, 44, 34, 170 };
-            }
-            else if (completed)
-            {
-                bg = { 28, 34, 28, 130 };
-            }
+            const auto& map = screen.roadmap_;
+            const bool current = !map.campaignComplete && node.id == map.currentNodeId;
+            const bool completed = map.campaignComplete || node.id < map.currentNodeId;
+            const bool selected = &node == screen.selected_;
+            const Color bg = selected || state.hovered ? activeFill
+                : current ? Color{96, 82, 52, 170}
+                : node.isMilestone ? Color{56, 44, 34, 170}
+                : completed ? Color{28, 34, 28, 130} : quietFill;
+            const Color accent = current ? currentStage : node.isFinal ? negative
+                : node.isMilestone ? gold : completed ? positive : themeAccentColor(node.theme, 180);
             fillRect(frame, bg, Spacing::controlCorner);
-
-            const Color accent = current ? progressionCurrentIndicatorColor()
-                : node->isFinal ? negative
-                : node->isMilestone ? gold
-                : completed ? positive
-                : themeAccentColor(node->theme, 180);
-            fillRect({ frame.x + 1, frame.y + 3, 3, frame.h - 6 }, accent);
-
-            if (current)
-            {
-                attentionOutline(frame, progressionCurrentIndicatorColor(), 3);
-            }
-            else if (state.focused)
-            {
-                outlineRect(frame, focusLine, Spacing::controlCorner);
-            }
-            else if (selected)
-            {
-                outlineRect(frame, gold, Spacing::controlCorner);
-            }
-            else if (node->isMilestone)
-            {
-                outlineRect(frame, { gold.r, gold.g, gold.b, 120 }, Spacing::controlCorner);
-            }
+            fillRect({frame.x + 1, frame.y + 3, 3, frame.h - 6}, accent);
+            if (current) attentionOutline(frame, currentStage, 3);
             else
             {
-                outlineRect(frame, line, Spacing::controlCorner);
+                const Color border = state.focused ? focusLine : selected ? gold
+                    : node.isMilestone ? Color{gold.r, gold.g, gold.b, 120} : line;
+                outlineRect(frame, border, Spacing::controlCorner);
             }
-
-            if (selected)
-            {
-                fillRect({ frame.x + 6, frame.y + frame.h - 3, frame.w - 12, 2 }, gold);
-            }
-
+            if (selected) fillRect({frame.x + 6, frame.y + frame.h - 3, frame.w - 12, 2}, gold);
             UIRenderer::getInstance()->draw(drawing);
         }
     };
 
-    struct BackButton final : UiRegion
+public:
+    explicit ChessProgressionScreen(const ChessGameSession& session) : session_(session),
+        roadmap_(buildChessProgressionRoadmap(session.state(), session.content())), selected_(roadmap_.currentNode())
     {
-        void draw() override
-        {
-            controlButton(bounds(), "返回", Type::body, interaction(), Icon::Left);
-        }
-    };
+        setFocusNavigation(UiFocusDirection::Spatial);
+        onBack(resultAction());
+        const UiRect back{1080, 20, 168, 44};
+        addChild<Button>("返回", back, Type::body, false, Icon::Left)->onClick(backAction());
+        auto* engine = Engine::getInstance();
+        const UiRect canvas{0, 0, engine->getUIWidth(), engine->getUIHeight()};
+        auto graph = UiGeometry::inset(canvas, 16);
+        UiGeometry::takeTop(graph, 64);
+        inspectorRect_ = UiGeometry::takeRight(graph, 344, 12);
 
-    void selectNode(int id)
-    {
-        if (selectedNodeId_ == id) return;
-        selectedNodeId_ = id;
-        nodeControls_[id]->focus();
+        auto recording = UIRenderer::getInstance()->record(staticContent_);
+        fillRect(canvas, {10, 9, 8, 175});
+        const int titleRight = page("江湖賽程圖");
+        for (auto area : {graph, inspectorRect_})
+        {
+            fillRect(area, panelFill, Spacing::panelCorner);
+            outlineRect(area, line, Spacing::panelCorner);
+        }
+        const auto difficulty = chessDifficultyDisplayName(session_.content().difficulty());
+        const auto progress = roadmap_.campaignComplete ? std::format("{} · 已通關", difficulty)
+            : std::format("{} · 第 {}/{} 關", difficulty, roadmap_.currentNodeId + 1, roadmap_.nodes.size());
+        label(progress, Type::metadata, titleRight + 24, 34, ink, 300);
+        int right = back.x - 12;
+        for (const auto& tag : {armed, shop, ban, neigong, talentEquipment, equipment})
+        {
+            const int width = 34 + Font::getTextDrawSize(tag.label) * 7;
+            right -= width + 6;
+            addBadge({right, 30, width, 24}, tag, tag.label);
+        }
+        const auto rows = UiGeometry::inset(graph, 12, 10);
+        const int count = int(roadmap_.acts.size());
+        const int height = std::max(54, (rows.h + 6) / count - 6);
+        std::vector<UiRect> frames(roadmap_.nodes.size());
+        for (const auto& act : roadmap_.acts)
+        {
+            const UiRect row{rows.x, rows.y + act.actIndex * (height + 6), rows.w, height};
+            drawAct(act, row);
+            const UiRect track{row.x + 184, row.y + 4, row.w - 190, row.h - 8};
+            const int columns = int(act.nodeIds.size());
+            for (int i = 0; i < columns; ++i)
+            {
+                const auto& node = roadmap_.nodes[act.nodeIds[i]];
+                auto& frame = frames[node.id];
+                frame = UiGeometry::gridCell(track, i, columns, 1, {14, 0});
+                frame.y += node.lane * 6;
+                auto* control = addChild<NodeControl>(*this, node, frame);
+                if (&node == selected_) control->focus();
+                recordNodeDrawing(*control, node, frame);
+            }
+        }
+        drawConnectors(frames, graph.x + graph.w - 6);
         rebuildInspector();
     }
 
-    void rebuild()
+private:
+    void drawAct(const ChessProgressionAct& act, UiRect row)
     {
-        controls_->clearChilds();
-        nodeControls_.clear();
-        nodeFrames_.clear();
-        tagBadges_.clear();
-        staticContent_ = {};
-        inspectorContent_ = {};
+        const bool current = !roadmap_.campaignComplete && &act == roadmap_.currentAct();
+        UIRenderer::getInstance()->pushClip(row);
+        asset("chess-stage-strips", static_cast<int>(act.theme), row, false);
+        UIRenderer::getInstance()->popClip();
+        fillRect(row, current ? Color{38, 32, 24, 96} : Color{16, 15, 14, 128}, 4);
+        if (current) outlineRect(row, {gold.r, gold.g, gold.b, 130}, 4);
+        fillRect({row.x + 2, row.y + 6, 4, row.h - 12}, themeAccentColor(act.theme), 2);
+        label(act.title, 16, row.x + 14, row.y + (row.h > 64 ? 13 : 9), current ? gold : ink, 162);
+        label(act.venueName, 14, row.x + 14, row.y + (row.h > 64 ? 36 : 30), themeAccentColor(act.theme), 162);
+    }
 
-        w_ = Engine::getInstance()->getUIWidth();
-        h_ = Engine::getInstance()->getUIHeight();
-
-        const UiRect headerRect{ 16, 16, w_ - 32, 52 };
-        const UiRect bodyRect{ 16, 80, w_ - 32, h_ - 96 };
-        inspectorRect_ = { bodyRect.x + bodyRect.w - 344, bodyRect.y, 344, bodyRect.h };
-        graphRect_ = { bodyRect.x, bodyRect.y, bodyRect.w - inspectorRect_.w - 12, bodyRect.h };
-
-        auto* back = controls_->addChild<BackButton>();
-        back->setFrame({ 1080, 20, 168, 44 });
-        back->onClick(resultAction(0));
-
-        const int actCount = std::max(1, static_cast<int>(roadmap_.acts.size()));
-        const UiRect rowsArea = UiGeometry::inset(graphRect_, 12, 10);
-        const int rowGap = 6;
-        const int rowHeight = std::max(54, (rowsArea.h - rowGap * (actCount - 1)) / actCount);
-
-        nodeFrames_.resize(roadmap_.nodes.size());
-        for (int actIdx = 0; actIdx < actCount; ++actIdx)
+    void drawConnectors(const std::vector<UiRect>& frames, int right)
+    {
+        for (const auto& node : roadmap_.nodes)
         {
-            const auto& act = roadmap_.acts[static_cast<std::size_t>(actIdx)];
-            const UiRect rowRect{
-                rowsArea.x,
-                rowsArea.y + actIdx * (rowHeight + rowGap),
-                rowsArea.w,
-                rowHeight,
-            };
-            const int labelW = 174;
-            const UiRect trackRect{
-                rowRect.x + labelW + 10,
-                rowRect.y + 4,
-                rowRect.w - labelW - 16,
-                rowRect.h - 8,
-            };
-            const int count = std::max(1, static_cast<int>(act.nodeIds.size()));
-            const int nodeGap = 14;
-            const int nodeW = (trackRect.w - nodeGap * (count - 1)) / count;
-            for (int col = 0; col < count; ++col)
+            const auto& from = frames[node.id];
+            for (int next : node.nextNodeIds)
             {
-                const int nodeId = act.nodeIds[static_cast<std::size_t>(col)];
-                const auto* node = roadmap_.node(nodeId);
-                if (!node)
+                const auto& to = frames[next];
+                const int x = from.x + from.w, y = from.y + from.h / 2, end = to.y + to.h / 2;
+                const bool sameAct = roadmap_.nodes[next].actIndex == node.actIndex;
+                const bool traversed = roadmap_.campaignComplete || next <= roadmap_.currentNodeId;
+                Color edge = traversed ? positive : gold;
+                edge.a = sameAct ? (traversed ? 170 : 95) : (traversed ? 130 : 75);
+                if (sameAct)
                 {
-                    continue;
+                    const int mid = (x + to.x) / 2;
+                    fillRect({x, y - 1, mid - x, 2}, edge);
+                    if (y != end) fillRect({mid - 1, std::min(y, end), 2, std::abs(end - y) + 2}, edge);
+                    fillRect({mid, end - 1, to.x - mid, 2}, edge);
                 }
-                // Reserve slight vertical offset for future multi-lane DAG nodes.
-                const int laneShift = node->lane * 6;
-                const UiRect frame{
-                    trackRect.x + col * (nodeW + nodeGap),
-                    trackRect.y + laneShift,
-                    nodeW,
-                    trackRect.h,
-                };
-                nodeFrames_[static_cast<std::size_t>(nodeId)] = frame;
-
-                auto* ctrl = controls_->addChild<NodeControl>(*this, nodeId);
-                ctrl->setFrame(frame);
-                const auto select = [this, nodeId] { selectNode(nodeId); };
-                ctrl->onHover(select);
-                ctrl->onClick(select);
-                recordNodeDrawing(*ctrl, *node, frame);
-                nodeControls_.push_back(ctrl);
-            }
-        }
-
-        {
-            auto recording = UIRenderer::getInstance()->record(staticContent_);
-            fillRect({ 0, 0, w_, h_ }, { 10, 9, 8, 175 });
-            const int titleRight = page("江湖賽程圖");
-            fillRect(graphRect_, panelFill, Spacing::panelCorner);
-            outlineRect(graphRect_, line, Spacing::panelCorner);
-            fillRect(inspectorRect_, panelFill, Spacing::panelCorner);
-            outlineRect(inspectorRect_, line, Spacing::panelCorner);
-
-            const auto difficulty = chessDifficultyDisplayName(session_.content().difficulty());
-            const auto progress = roadmap_.campaignComplete ? std::format("{} · 已通關", difficulty)
-                : std::format("{} · 第 {}/{} 關", difficulty, roadmap_.currentNodeId + 1, roadmap_.nodes.size());
-            label(progress, Type::metadata, titleRight + 24, 34, ink, 300);
-
-            // Compact restrained icon legend on the right of the header (hoverable for full descriptions).
-            struct LegendItem
-            {
-                const char* label;
-                ChessProgressionTagVisual visual;
-            };
-            const std::array<LegendItem, 6> kLegend{{
-                { "裝備", progressionRewardTagVisual(ChessProgressionRewardKind::Equipment) },
-                { "天賦裝", progressionRewardTagVisual(ChessProgressionRewardKind::TalentEquipment) },
-                { "內功", progressionRewardTagVisual(ChessProgressionRewardKind::Neigong) },
-                { "封禁", progressionRewardTagVisual(ChessProgressionRewardKind::ForcedBan) },
-                { "神兵", progressionRewardTagVisual(ChessProgressionRewardKind::DivineWeaponShop) },
-                { "敵械", progressionEnemyArmedTagVisual() },
-            }};
-            int lx = back->bounds().x - 12;
-            for (auto it = kLegend.rbegin(); it != kLegend.rend(); ++it)
-            {
-                const int lw = 16 + 6 + Font::getTextDrawSize(it->label) * 7 + 12;
-                lx -= lw + 6;
-                const UiRect pill{ lx, headerRect.y + 14, lw, 24 };
-                fillRect(pill, { 28, 26, 24, 220 }, 4);
-                outlineRect(pill, { 148, 138, 124, 120 }, 4);
-                asset("chess-preparation", iconId(it->visual.icon), { pill.x + 5, pill.y + 4, 16, 16 }, false, it->visual.tint);
-                Font::getInstance()->draw(it->label, 14, pill.x + 25, pill.y + 5, ink);
-                tagBadges_.push_back({
-                    .frame = pill,
-                    .icon = it->visual.icon,
-                    .badgeText = it->label,
-                    .legendStyle = true,
-                    .infoCard = ChessInfoCardContent{
-                        .title = it->visual.title,
-                        .description = it->visual.summary,
-                        .titleColor = it->visual.tint,
-                    },
-                });
-            }
-
-            // Act labels and DAG connector lines.
-            for (int actIdx = 0; actIdx < actCount; ++actIdx)
-            {
-                const auto& act = roadmap_.acts[static_cast<std::size_t>(actIdx)];
-                const UiRect rowRect{
-                    rowsArea.x,
-                    rowsArea.y + actIdx * (rowHeight + rowGap),
-                    rowsArea.w,
-                    rowHeight,
-                };
-                const bool isCurrentAct = !roadmap_.campaignComplete && roadmap_.currentAct()
-                    && roadmap_.currentAct()->actIndex == actIdx;
-                UIRenderer::getInstance()->pushClip(rowRect);
-                asset("chess-stage-strips", static_cast<int>(act.theme), rowRect, false);
-                UIRenderer::getInstance()->popClip();
-                fillRect(rowRect, isCurrentAct ? Color{ 38, 32, 24, 96 } : Color{ 16, 15, 14, 128 }, 4);
-                if (isCurrentAct)
+                else
                 {
-                    outlineRect(rowRect, { gold.r, gold.g, gold.b, 130 }, 4);
-                }
-                fillRect({ rowRect.x + 2, rowRect.y + 6, 4, rowRect.h - 12 }, themeAccentColor(act.theme), 2);
-                label(act.title, 16, rowRect.x + 14, rowRect.y + (rowRect.h > 64 ? 13 : 9),
-                    isCurrentAct ? gold : ink, 162);
-                label(act.venueName, 14, rowRect.x + 14, rowRect.y + (rowRect.h > 64 ? 36 : 30),
-                    themeAccentColor(act.theme), 162);
-            }
-
-            // Draw directed connectors for all DAG edges (within-act and cross-act row transitions).
-            for (const auto& node : roadmap_.nodes)
-            {
-                const auto& from = nodeFrames_[static_cast<std::size_t>(node.id)];
-                for (const int nextId : node.nextNodeIds)
-                {
-                    const auto* target = roadmap_.node(nextId);
-                    if (!target)
-                    {
-                        continue;
-                    }
-                    const auto& to = nodeFrames_[static_cast<std::size_t>(nextId)];
-                    const bool traversed = roadmap_.campaignComplete || nextId <= roadmap_.currentNodeId;
-                    const Color edgeColor = traversed ? Color{ positive.r, positive.g, positive.b, 170 }
-                        : Color{ gold.r, gold.g, gold.b, 95 };
-                    if (target->actIndex == node.actIndex)
-                    {
-                        const int x1 = from.x + from.w;
-                        const int y1 = from.y + from.h / 2;
-                        const int x2 = to.x;
-                        const int y2 = to.y + to.h / 2;
-                        const int midX = (x1 + x2) / 2;
-                        fillRect({ x1, y1 - 1, std::max(1, midX - x1), 2 }, edgeColor);
-                        if (y1 != y2)
-                        {
-                            fillRect({ midX - 1, std::min(y1, y2), 2, std::abs(y2 - y1) + 2 }, edgeColor);
-                        }
-                        fillRect({ midX, y2 - 1, std::max(1, x2 - midX), 2 }, edgeColor);
-                    }
-                    else
-                    {
-                        // Subtle stepped wrap-around connector bridging Act N's last node to Act N+1's first node.
-                        const int startX = from.x + from.w;
-                        const int startY = from.y + from.h / 2;
-                        const int railX = std::min(graphRect_.x + graphRect_.w - 6, startX + 8);
-                        const int gutterY = (from.y + from.h + to.y) / 2;
-                        const int entryX = to.x - 6;
-                        const int endY = to.y + to.h / 2;
-                        const Color crossColor = traversed ? Color{ positive.r, positive.g, positive.b, 130 }
-                            : Color{ gold.r, gold.g, gold.b, 75 };
-                        fillRect({ startX, startY - 1, std::max(1, railX - startX), 2 }, crossColor);
-                        fillRect({ railX - 1, startY, 2, std::max(1, gutterY - startY + 1) }, crossColor);
-                        fillRect({ entryX, gutterY - 1, std::max(1, railX - entryX), 2 }, crossColor);
-                        fillRect({ entryX, gutterY, 2, std::max(1, endY - gutterY + 1) }, crossColor);
-                        fillRect({ entryX, endY - 1, std::max(1, to.x - entryX), 2 }, crossColor);
-                    }
+                    const int rail = std::min(right, x + 8), gutter = (from.y + from.h + to.y) / 2;
+                    fillRect({x, y - 1, rail - x, 2}, edge);
+                    fillRect({rail - 1, y, 2, gutter - y + 1}, edge);
+                    fillRect({to.x - 6, gutter - 1, rail - to.x + 6, 2}, edge);
+                    fillRect({to.x - 6, gutter, 2, end - gutter + 1}, edge);
+                    fillRect({to.x - 6, end - 1, 6, 2}, edge);
                 }
             }
-        }
-
-        rebuildInspector();
-        controls_->focus();
-        if (selectedNodeId_ >= 0 && selectedNodeId_ < static_cast<int>(nodeControls_.size()))
-        {
-            nodeControls_[static_cast<std::size_t>(selectedNodeId_)]->focus();
         }
     }
 
@@ -382,52 +249,48 @@ private:
                 node.isFinal ? negative : gold, 30);
         }
 
-        // Bottom row: restrained icon badges with per-icon hover tooltips.
-        constexpr Color tagBg{ 26, 24, 22, 215 };
-        constexpr Color tagBorder{ 148, 138, 124, 125 };
-        int px = frame.x + 10;
         const int py = frame.y + frame.h - 25;
-        const int maxX = frame.x + frame.w - 6;
-        auto drawIconBadge = [&](const ChessProgressionTagVisual& vis, const std::string& detailText)
-        {
-            const int iconSz = 16;
-            const int pw = iconSz + 6;
-            if (px + pw > maxX)
-            {
-                return;
-            }
-            const UiRect badge{ px, py, pw, 22 };
-            fillRect(badge, tagBg, 3);
-            outlineRect(badge, tagBorder, 3);
-            asset("chess-preparation", iconId(vis.icon), { badge.x + 3, badge.y + 3, iconSz, iconSz }, false, vis.tint);
-            tagBadges_.push_back({
-                .frame = badge,
-                .icon = vis.icon,
-                .legendStyle = false,
-                .infoCard = ChessInfoCardContent{
-                    .title = vis.title,
-                    .description = detailText.empty() ? std::string(vis.summary) : detailText,
-                    .titleColor = vis.tint,
-                },
-            });
-            px += pw + 4;
+        int px = frame.x + 10;
+        auto badge = [&](const StageTag& tag, const std::string& detail) {
+            if (px + 22 > frame.x + frame.w - 6) return;
+            addBadge({px, py, 22, 22}, tag, {}, detail);
+            px += 26;
         };
+        for (const auto& reward : node.rewards) badge(rewardVisual(reward.kind), reward.detail);
+        if (node.enemyEquipmentCount > 0) badge(armed, progressionEnemyArmedDetail(node));
+    }
 
-        for (const auto& reward : node.rewards)
+    struct Badge
+    {
+        UiRect frame;
+        Icon icon;
+        std::string text;
+        ChessInfoCardContent info;
+
+        void draw(bool hovered) const
         {
-            drawIconBadge(progressionRewardTagVisual(reward.kind), reward.detail);
+            const bool legend = !text.empty();
+            const auto [x, y, w, h] = frame;
+            const auto bg = legend ? Color{28, 26, 24, 220} : Color{26, 24, 22, 215};
+            const auto border = legend ? Color{148, 138, 124, 120} : Color{148, 138, 124, 125};
+            fillRect(frame, hovered ? activeFill : bg, legend ? 4 : 3);
+            outlineRect(frame, hovered ? gold : border, legend ? 4 : 3);
+            asset("chess-preparation", iconId(icon), {x + (legend ? 5 : 3), y + (legend ? 4 : 3), 16, 16},
+                false, hovered ? gold : info.titleColor);
+            if (legend) Font::getInstance()->draw(text, 14, x + 25, y + 5, hovered ? gold : ink);
         }
-        if (node.enemyEquipmentCount > 0)
-        {
-            drawIconBadge(progressionEnemyArmedTagVisual(), progressionEnemyArmedDetail(node));
-        }
+    };
+
+    void addBadge(UiRect frame, const StageTag& tag, const std::string& text, const std::string& detail = {})
+    {
+        badges_.push_back({frame, tag.icon, text, {tag.title, detail.empty() ? tag.summary : detail, tag.tint}});
+        badges_.back().draw(false);
     }
 
     void rebuildInspector()
     {
         inspectorContent_ = {};
-        const auto* node = roadmap_.node(selectedNodeId_);
-        assert(node);
+        const auto* node = selected_;
         const auto& act = roadmap_.acts[static_cast<std::size_t>(node->actIndex)];
         const bool current = !roadmap_.campaignComplete && node->id == roadmap_.currentNodeId;
 
@@ -479,8 +342,7 @@ private:
                 ? "獨立抽取棋子" : "優先選擇低羈絆陣容");
         if (node->enemyEquipmentCount > 0)
         {
-            const auto visual = progressionEnemyArmedTagVisual();
-            entry(visual.icon, visual.tint, progressionEnemyArmedDetail(*node));
+            entry(armed.icon, armed.tint, progressionEnemyArmedDetail(*node));
         }
 
         y += 10;
@@ -492,7 +354,7 @@ private:
         entry(Icon::Cultivation, positive, std::format("經驗 +{}", node->experience));
         for (const auto& reward : node->rewards)
         {
-            const auto visual = progressionRewardTagVisual(reward.kind);
+            const auto visual = rewardVisual(reward.kind);
             entry(visual.icon, visual.tint, reward.detail);
         }
         if (node->isFinal)
@@ -507,61 +369,30 @@ private:
 
     void drawTopmostOverlay() override
     {
-        if (!isInputOwner() || usesKeyboardFocus()) return;
-        auto& pointer = PointerInput::instance();
+        if (usesKeyboardFocus()) return;
+        const auto& pointer = PointerInput::instance();
         if (!pointer.hasMouseHover()) return;
-        const auto pos = pointer.logicalPointerUiPosition();
-        for (const auto& tag : tagBadges_)
+        for (const auto& badge : badges_)
         {
-            if (!tag.frame.contains(pos)) continue;
-            const int radius = tag.legendStyle ? 4 : 3;
-            fillRect(tag.frame, activeFill, radius);
-            outlineRect(tag.frame, gold, radius);
-            if (tag.legendStyle)
-            {
-                asset("chess-preparation", iconId(tag.icon), { tag.frame.x + 5, tag.frame.y + 4, 16, 16 }, false, gold);
-                Font::getInstance()->draw(tag.badgeText, 14, tag.frame.x + 25, tag.frame.y + 5, gold);
-            }
-            else
-            {
-                asset("chess-preparation", iconId(tag.icon), { tag.frame.x + 3, tag.frame.y + 3, 16, 16 }, false, gold);
-            }
-            drawChessInfoPreview(tag.infoCard, tag.frame);
+            if (!badge.frame.contains(pointer.logicalPointerUiPosition())) continue;
+            badge.draw(true);
+            drawChessInfoPreview(badge.info, badge.frame);
             return;
         }
     }
 
-    struct TagBadge
-    {
-        UiRect frame;
-        Icon icon;
-        std::string badgeText;
-        bool legendStyle{};
-        ChessInfoCardContent infoCard;
-    };
-
     const ChessGameSession& session_;
-    ChessProgressionRoadmap roadmap_;
-    UiFocusGroup* controls_{};
-    std::vector<NodeControl*> nodeControls_;
-    std::vector<UiRect> nodeFrames_;
-    std::vector<TagBadge> tagBadges_;
-    UiRect graphRect_{};
+    const ChessProgressionRoadmap roadmap_;
+    const ChessProgressionNode* selected_;
+    std::vector<Badge> badges_;
     UiRect inspectorRect_{};
-    UIRenderer::Drawing staticContent_;
-    UIRenderer::Drawing inspectorContent_;
-    int selectedNodeId_{};
+    UIRenderer::Drawing staticContent_, inspectorContent_;
 };
-
-}    // namespace
-
-UiTask<void> showChessProgressionScreen(
-    UiFlow& ui,
-    const ChessGameSession& session,
-    int initialNodeId)
-{
-    ChessProgressionScreen screen(session, initialNodeId);
-    co_await ui.run(screen);
 }
 
-}    // namespace KysChess
+UiTask<> showChessProgressionScreen(UiFlow& ui, const ChessGameSession& session)
+{
+    ChessProgressionScreen screen(session);
+    co_await ui.run(screen);
+}
+} // namespace KysChess

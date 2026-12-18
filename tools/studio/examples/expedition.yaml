@@ -1,0 +1,16 @@
+# Pick a challenge (10), inspect an enemy (15), and use the footer to open their details (20).
+scene: shop
+frames: 51
+simplified: false
+events:
+  - [2, click, 148, 680]
+  - [7, click, 135, 164]
+  - [12, click, 415, 284]
+  - [17, click, 1150, 666]
+  # Collapse (25), restore first-win rewards (30), then back out of another inspection (40).
+  - [22, key, Escape]
+  - [27, click, 974, 666]
+  - [32, click, 415, 319]
+  - [37, click, 1154, 42]
+  # Return to preparation with the same team and no challenge started.
+  - [42, key, Escape]

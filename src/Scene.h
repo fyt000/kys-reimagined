@@ -70,9 +70,7 @@ protected:
     Point getMousePosition(UiPoint mouse, int view_x, int view_y);
     static void renderMouseCursorFloor(int x, int y);
 
-    Keycode readMovementKey();
-    void changeTowardsByKey(Keycode key);
-    static int getTowardsByKey(Keycode key);
+    int movementDirection();
     static void getTowardsPosition(int x0, int y0, int facing, int* x1, int* y1);
 
     static int calDistance(int x1, int y1, int x2, int y2) { return abs(x1 - x2) + abs(y1 - y2); }
@@ -91,7 +89,7 @@ protected:
     static UiTask<void> openConsole(UiFlow ui);
 
 private:
-    Keycode pre_pressed_ = K_UNKNOWN;
+    int previousDirection_ = Towards_None;
     UiTask<void> advanceScene(UiFlow ui);
 };
 

@@ -1,369 +1,172 @@
+#include "TextInputState.h"
 #include "UiRegion.h"
 #include "UiScrollArea.h"
 #include "UiTestSupport.h"
 #include <catch2/catch_test_macros.hpp>
 
-using namespace std::chrono_literals;
 using namespace UiTests;
 
-TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][interactions][lifetime]")
+TEST_CASE("Focus follows the widget through vector growth and removal", "[ui][interactions][lifetime]")
 {
     Widget group;
-
     auto* first = group.addChild<UiRegion>();
     auto* selected = group.addChild<UiRegion>();
     selected->focus();
-
-    const auto capacity = group.getChilds().capacity();
-    while (group.getChildCount() <= capacity)
-    {
-        group.addChild<UiRegion>();
-    }
+    const auto capacity = group.children().capacity();
+    while (group.getChildCount() <= capacity) group.addChild<UiRegion>();
     CHECK(group.focusedChild() == selected);
     CHECK(selected->parent() == &group);
     group.removeChild(*first);
     CHECK(group.focusedChild() == selected);
     CHECK(group.focusedIndex() == 0);
     group.removeChild(*selected);
-    CHECK(group.focusedChild() == nullptr);
-
+    CHECK_FALSE(group.focusedChild());
     group.getChild(0)->focus();
-    group.clearChilds();
-    CHECK(group.focusedChild() == nullptr);
+    group.clearChildren();
+    CHECK_FALSE(group.focusedChild());
 }
 
 TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interactions]")
 {
     struct Parent : Widget
     {
-        int navigation{ };
-
-        bool onNavigate(UiNavigation) override
-        {
-            ++navigation;
-            return true;
-        }
+        bool onNavigate(UiNavigation) override { FAIL("Event escaped the scroll area"); return true; }
     } parent;
-
-    auto area = parent.addChild<UiScrollArea>();
-    area->layout({ 0, 0, 100, 100 }, { 100, 1000 });
-    parent.focusChild(0);
-    EngineEvent event{ };
-    event.type = EVENT_KEY_DOWN;
-    event.key.key = SDLK_PAGEDOWN;
-    parent.dispatchInput(event);
+    auto* area = parent.addChild<UiScrollArea>();
+    area->layout({0, 0, 100, 100}, {100, 1000});
+    area->focus();
+    key(parent, SDLK_PAGEDOWN, SDL_EVENT_KEY_DOWN);
     CHECK(area->offset().y > 0);
-    CHECK(parent.navigation == 0);
 }
 
-TEST_CASE("Keyboard and gamepad shortcuts run on release without key collisions",
-    "[ui][coroutine][interactions]")
+TEST_CASE_METHOD(MemoryUi, "Keyboard and gamepad shortcuts are distinct and run on release", "[ui][coroutine][interactions]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView screen(memory, "shortcuts");
-    EngineEvent event{ };
-    int expected{ };
-    SECTION("keyboard")
-    {
-        event.type = EVENT_KEY_DOWN;
-        event.key.key = K_TAB;
-        expected = 1;
-    }
-    SECTION("gamepad")
-    {
-        event.type = EVENT_GAMEPAD_BUTTON_DOWN;
-        event.gbutton.button = GAMEPAD_BUTTON_START;
-        expected = 2;
-    }
-    screen.onShortcut(static_cast<BP_GameControllerButton>(K_TAB), screen.resultAction(99));
-    screen.onShortcut(static_cast<KeyBoard>(GAMEPAD_BUTTON_START), screen.resultAction(99));
-    screen.onShortcut(K_TAB, screen.resultAction(99));
-    screen.onShortcut(K_TAB, screen.resultAction(1));
-    screen.onShortcut(GAMEPAD_BUTTON_START, screen.resultAction(2));
-    int inputs{ };
-    memory.onInput = [&](Widget& target)
-    {
-        if (++inputs > 1)
-        {
-            event.type = expected == 1 ? EVENT_KEY_UP : EVENT_GAMEPAD_BUTTON_UP;
-        }
-        target.dispatchInput(event);
+    TestView screen(*this);
+    bool pad{};
+    SECTION("keyboard") {}
+    SECTION("gamepad") { pad = true; }
+    screen.onShortcut(static_cast<SDL_GamepadButton>(SDLK_TAB), screen.resultAction(99));
+    screen.onShortcut(static_cast<SDL_Keycode>(SDL_GAMEPAD_BUTTON_START), screen.resultAction(99));
+    screen.onShortcut(SDLK_TAB, screen.resultAction(99));
+    screen.onShortcut(SDLK_TAB, screen.resultAction(1));
+    screen.onShortcut(SDL_GAMEPAD_BUTTON_START, screen.resultAction(2));
+    onInput = [&](Widget& view) {
+        if (pad) gamepad(view, SDL_GAMEPAD_BUTTON_START, frames == 1);
+        else view.dispatchInput(keyEvent(SDLK_TAB, frames == 1));
     };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(screen) == expected);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-    CHECK(inputs == 2);
+    CHECK(show(screen) == (pad ? 2 : 1));
+    CHECK(frames == 2);
 }
 
-TEST_CASE("Pointer confirmation reaches the first bound ancestor once after dispatch",
-    "[ui][coroutine][pointer][popup_text]")
+TEST_CASE_METHOD(MemoryUi, "Only a complete tap reaches the first bound ancestor once", "[ui][coroutine][pointer][popup_text]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView popup(memory, "popup");
-    popup.addChild<UiRegion>()->setFrame({ 0, 0, 1280, 720 });
-    int childConfirms{ };
-    int expected = 42;
-    SECTION("background confirmation reaches the screen") { }
-    SECTION("a bound child consumes confirmation")
-    {
+    TestView popup(*this);
+    popup.addChild<UiRegion>(UiRect{0, 0, 1280, 720});
+    int childConfirms{}, expected = 42;
+    SECTION("unbound background") {}
+    SECTION("bound child") {
         expected = 9;
-        auto* child = popup.addChild<UiRegion>();
-        child->setFrame({ 10, 10, 100, 40 });
-        child->onClick([&](UiFlow)
-            {
-                ++childConfirms;
-                return popup.complete(9);
-            });
+        popup.addChild<UiRegion>(UiRect{10, 10, 100, 40})->onClick([&] { ++childConfirms; popup.complete(9); });
     }
-    int inputPasses{ };
-    memory.onInput = [&](Widget& target)
-    {
-        PointerEvent event;
-        event.source = PointerSource::Touch;
-        event.button = SDL_BUTTON_LEFT;
-        event.uiPosition = { 30, 30 };
-        if (++inputPasses == 1)
+    onInput = [&](Widget& view) {
+        using enum PointerPhase;
+        auto send = [&](PointerPhase phase, UiPoint at = {30, 30}) {
+            view.dispatchPointerEvent({.phase = phase, .source = PointerSource::Touch, .button = SDL_BUTTON_LEFT, .uiPosition = at});
+        };
+        if (frames == 1)
         {
-            event.phase = PointerPhase::ButtonUp;
-            target.dispatchPointerEvent(event);
-            event.phase = PointerPhase::ButtonDown;
-            target.dispatchPointerEvent(event);
-            event.phase = PointerPhase::Cancel;
-            target.dispatchPointerEvent(event);
-            event.phase = PointerPhase::ButtonUp;
-            target.dispatchPointerEvent(event);
-            event.phase = PointerPhase::ButtonDown;
-            target.dispatchPointerEvent(event);
-            event.phase = PointerPhase::ButtonUp;
-            event.uiPosition = { 1300, 600 };
-            target.dispatchPointerEvent(event);
-            return;
+            for (auto phase : {ButtonUp, ButtonDown, Cancel, ButtonUp, ButtonDown}) send(phase);
+            send(ButtonUp, {1300, 600});
         }
-        event.phase = PointerPhase::ButtonDown;
-        event.uiPosition = { 30, 30 };
-        target.dispatchPointerEvent(event);
-        event.phase = PointerPhase::ButtonUp;
-        target.dispatchPointerEvent(event);
-        target.dispatchPointerEvent(event);
+        else for (auto phase : {ButtonDown, ButtonUp, ButtonUp}) send(phase);
         CHECK(popup.confirms == 0);
         CHECK(childConfirms == 0);
     };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(popup) == expected);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-    CHECK(inputPasses == 2);
-    CHECK(popup.confirms == (expected == 42 ? 1 : 0));
-    CHECK(childConfirms == (expected == 9 ? 1 : 0));
+    CHECK(show(popup) == expected);
+    CHECK(frames == 2);
+    CHECK(popup.confirms == (expected == 42));
+    CHECK(childConfirms == (expected == 9));
 }
 
-TEST_CASE("Keyboard activation and text entry follow the focused child",
-    "[ui][coroutine][session][input]")
+TEST_CASE_METHOD(MemoryUi, "Text input and activation follow focus through hiding and removal", "[ui][text-input][lifetime]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-
-    struct InputControl : Widget
-    {
-        int keys{ };
-        int confirms{ };
-
-        InputControl()
+    TestView root(*this);
+    auto* first = root.addChild<Widget>();
+    auto* second = root.addChild<Widget>();
+    auto& a = first->enableTextInput({0, 0, 100, 20});
+    auto& b = second->enableTextInput({0, 20, 100, 20});
+    second->focus();
+    first->onClick([&] { root.removeChild(*first); root.complete(7); });
+    second->onClick([&] { first->focus(); });
+    onInput = [&](Widget& view) {
+        if (frames == 1)
         {
-            onClick([this](UiFlow) -> UiTask<void>
-                {
-                    ++confirms;
-                    return boost::cobalt::noop{ };
-                });
+            CHECK(b.active);
+            CHECK_FALSE(a.active);
+            view.dispatchInput({.edit = {.type = SDL_EVENT_TEXT_EDITING, .text = "你好"}});
+            CHECK(b.composition == "你好");
+            second->setVisible(false);
+            return;
         }
-
-        bool onTextInputEvent(EngineEvent&) override
-        {
-            ++keys;
-            return false;
-        }
-
-        std::optional<UiRect> textInputArea() const override
-        {
-            return UiRect{ 0, 0, 100, 20 };
-        }
+        CHECK_FALSE(b.active);
+        CHECK(b.composition.empty());
+        if (frames == 2) second->setVisible(true).focus();
+        else CHECK(a.active);
+        key(view);
     };
-
-    TestView root(memory, "text-focus");
-
-    auto* selected = root.addChild<InputControl>();
-    auto* editing = root.addChild<InputControl>();
-    editing->focus();
-
-    EngineEvent event{ };
-    event.type = EVENT_KEY_DOWN;
-    event.key.key = K_RIGHT;
-    root.dispatchInput(event);
-    CHECK(editing->keys == 1);
-    CHECK(selected->keys == 0);
-    CHECK(root.textInputTarget() == editing);
-    CHECK(root.focusedIndex() == 1);
-
-    event.type = EVENT_KEY_UP;
-    event.key.key = K_RETURN;
-    memory.onInput = [&](Widget& target)
-    {
-        if (!editing->confirms)
-        {
-            target.dispatchInput(event);
-            CHECK(editing->confirms == 0);
-        }
-        else if (!selected->confirms)
-        {
-            selected->focus();
-            target.dispatchInput(event);
-            CHECK(selected->confirms == 0);
-        }
-        else
-        {
-            CHECK(root.activate([&](UiFlow)
-                {
-                    return root.complete(0);
-                }));
-        }
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(root) == 0);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-    CHECK(selected->confirms == 1);
-    CHECK(editing->confirms == 1);
+    CHECK(show(root) == 7);
+    CHECK(root.getChildCount() == 1);
     CHECK(root.confirms == 0);
-    CHECK(root.textInputTarget() == selected);
 }
 
-TEST_CASE("Invalidating pointer ownership cancels the screen once with or without capture", "[ui][pointer]")
+TEST_CASE_METHOD(MemoryUi, "Pointer invalidation cancels the screen once with or without capture", "[ui][pointer]")
 {
     struct Screen : TestView
     {
         using TestView::TestView;
         using Widget::invalidatePointerOwnership;
-    };
-
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    Screen screen(memory, "pointer-reset");
-    screen.setSize(200, 100);
-    auto* child = screen.addChild<UiRegion>();
-    child->setFrame({ 0, 0, 100, 100 });
+    } screen(*this);
+    screen.setFrame({0, 0, 200, 100});
+    auto* child = screen.addChild<UiRegion>(UiRect{0, 0, 100, 100});
     auto presentation = ui.open(screen);
-
-    PointerEvent event;
-    event.phase = PointerPhase::ButtonDown;
-    event.button = SDL_BUTTON_LEFT;
-    event.uiPosition = { 30, 30 };
-    SECTION("a child owns capture") { }
-    SECTION("the screen owns capture") { event.uiPosition.x = 150; }
-    screen.dispatchPointerEvent(event);
-    const int before = screen.pointerCancels;
-    screen.invalidatePointerOwnership();
-    CHECK(screen.pointerCancels == before + 1);
-    CHECK(child->getState() == Widget::NodeNormal);
-    CHECK(screen.getState() == Widget::NodeNormal);
-    screen.invalidatePointerOwnership();
-    CHECK(screen.pointerCancels == before + 2);
+    SECTION("child capture") { pointer(screen, PointerPhase::ButtonDown, {30, 30}); }
+    SECTION("screen capture") { pointer(screen, PointerPhase::ButtonDown, {150, 30}); }
+    for (int count : {1, 2})
+    {
+        screen.invalidatePointerOwnership();
+        CHECK(screen.pointerCancels == count);
+        CHECK_FALSE(child->hasPointerCapture());
+        CHECK_FALSE(screen.hasPointerCapture());
+    }
 }
 
-TEST_CASE("Context actions require an explicit binding independently of dismissal", "[ui][coroutine][actions]")
+TEST_CASE_METHOD(MemoryUi, "Right click, Escape and gamepad Back share one action", "[ui][coroutine][actions]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView view(memory, "context");
-    int expected = 1;
-    view.onDismiss([&](UiFlow)
-        {
-            return view.complete(1);
-        });
-    SECTION("right click without a binding is ignored") { }
-    SECTION("right click uses an explicit context action")
-    {
-        expected = 2;
-        view.onContextMenu([&](UiFlow)
-            {
-                return view.complete(2);
-            });
-    }
-    SECTION("an explicit back binding handles right click")
-    {
-        expected = 3;
-        view.onBack(view.resultAction(3));
-    }
-    int inputs{ };
-    memory.onInput = [&](Widget& target)
-    {
-        if (++inputs > 1)
-        {
-            EngineEvent escape{ };
-            escape.type = EVENT_KEY_UP;
-            escape.key.key = K_ESCAPE;
-            target.dispatchInput(escape);
-            return;
-        }
-        PointerEvent event;
-        event.source = PointerSource::Mouse;
-        event.button = SDL_BUTTON_RIGHT;
-        event.phase = PointerPhase::ButtonUp;
-        target.dispatchPointerEvent(event);
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(view) == expected);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-    CHECK(inputs == (expected == 1 ? 2 : 1));
+    TestView view(*this);
+    view.onBack(view.resultAction(3));
+    SECTION("pointer") { onInput = [](Widget& v) { pointer(v, PointerPhase::ButtonUp, {}, SDL_BUTTON_RIGHT); }; }
+    SECTION("keyboard") { onInput = [](Widget& v) { key(v, SDLK_ESCAPE); }; }
+    SECTION("gamepad") { onInput = [](Widget& v) { gamepad(v, SDL_GAMEPAD_BUTTON_EAST); }; }
+    CHECK(show(view) == 3);
+    CHECK(frames == 1);
 }
 
-TEST_CASE("A queued confirm skips a focused control disabled by Back before layout", "[ui][coroutine][actions][focus]")
+TEST_CASE_METHOD(MemoryUi, "A queued confirm skips a control disabled by Back before layout", "[ui][coroutine][actions][focus]")
 {
-    MemoryUi memory;
-    auto driver = memory.driver();
-    int inputs{};
-    driver.inputPending = [&] { return inputs == 1; };
-    UiSession session(std::move(driver), 1ms);
-    UiFlow ui(session);
-    TestView view(memory, "detail");
+    TestView view(*this);
     auto* outgoing = view.addChild<UiRegion>();
     outgoing->focus();
-    int backFrame{};
-    view.onBack([&]
-    {
-        backFrame = memory.frames;
-        outgoing->setEnabled(false);
-    });
     outgoing->onClick(view.resultAction(99));
-    memory.onInput = [&](Widget& target)
-    {
-        EngineEvent event{};
-        event.type = EVENT_KEY_UP;
-        event.key.key = ++inputs == 1 ? K_ESCAPE : K_RETURN;
-        if (inputs == 2)
-        {
-            CHECK(memory.frames == backFrame);
-            CHECK(target.focusedChild() == outgoing);
-            CHECK_FALSE(outgoing->enabled());
-        }
-        target.dispatchInput(event);
+    view.onBack([&] { outgoing->setEnabled(false); });
+    int inputs{};
+    pending = [&] { return inputs == 1; };
+    onInput = [&](Widget& target) {
+        if (++inputs == 1) return key(target, SDLK_ESCAPE);
+        CHECK(frames == 1);
+        CHECK(target.focusedChild() == outgoing);
+        CHECK_FALSE(outgoing->enabled());
+        key(target);
     };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(view) == 42);
-    };
-    runUi(session, application(), waitForShutdown(ui));
+    CHECK(show(view) == 42);
     CHECK(inputs == 2);
 }

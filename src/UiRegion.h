@@ -1,5 +1,4 @@
-#ifndef KYS_SRC_UI_REGION_H
-#define KYS_SRC_UI_REGION_H
+#pragma once
 
 #include "ChessUiStyle.h"
 #include "Widget.h"
@@ -8,29 +7,18 @@
 class UiRegion : public Widget
 {
 public:
-    auto& setFrame(this auto& self, UiRect frame)
-    {
-        static_cast<UiRegion&>(self).setPosition(frame.x, frame.y).setSize(frame.w, frame.h);
-        return self;
-    }
-
     explicit UiRegion(UiRect frame = { })
     {
         setPointerBehavior(PointerBehavior::Click);
         setFrame(frame);
     }
 
-    void setPointerClick(bool enabled)
-    {
-        setPointerBehavior(enabled ? PointerBehavior::Click : PointerBehavior::Passive);
-    }
+    // The scroll area distinguishes a tap from a drag, then activates this same keyboard binding.
+    void deferTapToParent() { setPointerBehavior(PointerBehavior::Passive); }
 
     KysChess::ChessUiStyle::ControlState interaction() const
     {
-        const auto point = PointerInput::instance().logicalPointerUiPosition();
-        return {
-            .hovered = enabled() && inSideUi(point), .focused = hasKeyboardFocus(), .disabled = !enabled()
-        };
+        return {.hovered = enabled() && pointerOver(), .focused = hasKeyboardFocus(), .disabled = !enabled()};
     }
 };
 
@@ -44,5 +32,3 @@ public:
         setFrame({ 0, 0, engine->getUIWidth(), engine->getUIHeight() });
     }
 };
-
-#endif // KYS_SRC_UI_REGION_H

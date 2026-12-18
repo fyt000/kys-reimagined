@@ -203,6 +203,12 @@ const Battle::BattleRuntimeSession* ChessGameSession::presentationBattleRuntime(
     return pendingTransition_ ? pendingTransition_->runtime.get() : lastBattleRuntime_.get();
 }
 
+const BattleReport& ChessGameSession::presentationBattleReport() const
+{
+    assert(executionMode_ == ChessSessionExecutionMode::Full && (pendingTransition_ || lastBattleResult_));
+    return pendingTransition_ ? pendingTransition_->collector.report() : lastBattleResult_->report;
+}
+
 void ChessGameSession::discardPendingTransition()
 {
     pendingTransition_.reset();

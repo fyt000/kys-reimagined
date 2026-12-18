@@ -880,7 +880,7 @@ TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource an
         }
     };
     auto run = [&]() -> UiTask<void> {
-        const auto finished = co_await boost::cobalt::left_race(decode(), loop.delay(std::chrono::seconds(10)));
+        const auto finished = co_await boost::cobalt::left_race(decode(), uiTestTimeout());
         REQUIRE(finished == 0);
     };
     runUi(loop, run());

@@ -1,0 +1,17 @@
+# Use demo/backbone.json. Keep the original pool (5) but cancel the confirmation (10).
+scene: reward
+frames: 51
+simplified: false
+events:
+  - [2, click, 1152, 41]
+  - [7, click, 461, 405]
+  # Filter to five-cost pieces (15), choose the second (20), and expand (25).
+  - [12, click, 362, 114]
+  - [17, click, 271, 212]
+  - [22, click, 1137, 544]
+  # Back only collapses the details (30). Confirm keeping the pool (35, 40).
+  - [27, click, 1161, 41]
+  - [32, click, 1161, 41]
+  - [37, click, 835, 400]
+  # The talent records that the original pool was kept (45).
+  - [42, click, 705, 34]

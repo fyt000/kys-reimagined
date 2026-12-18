@@ -2,10 +2,8 @@
 #define KYS_SRC_CHESS_PREPARATION_SCREEN_H
 
 #include "UiScreen.h"
-#include <variant>
 
 #include "ChessCharacterPresentation.h"
-#include "ChessContextMenu.h"
 #include "ChessGameSession.h"
 #include "ChessGlossaryUi.h"
 #include "ChessMenuFormatting.h"
@@ -14,7 +12,6 @@
 #include "UIRenderer.h"
 #include "UiControls.h"
 #include "UiRegion.h"
-#include <SDL3/SDL_rect.h>
 
 #include <ranges>
 #include <string>
@@ -23,12 +20,6 @@ namespace KysChess
 {
 
 struct ChessCharacterEntry;
-
-struct PreparationAction
-{
-    ChessAction action;
-    std::string message;
-};
 
 class ChessGuiSessionAdapter;
 
@@ -49,16 +40,17 @@ struct ChessPreparationButtonOptions
     Color color = ChessUiStyle::ink;
     std::optional<ChessUiStyle::Icon> icon;
     int iconSize = 36;
+    bool touchConfirmation{};
+    std::string confirmationLabel;
 };
 
 class ChessPreparationScreen : public UiScreen<int>
 {
 public:
     explicit ChessPreparationScreen(const ChessGameSession& session, ChessGuiSessionAdapter& controller);
+    void onAccepted(const ChessAction& action);
 
 private:
-    void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
-
     void layout() override;
     void draw() override;
     void drawTopmostOverlay() override;
@@ -66,19 +58,21 @@ private:
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void clearPointerInteraction();
 
-    UiTask<void> dismiss();
-    using View = ChessPreparationView;
+    void dismiss();
+    enum class View { Piece, Equipment, Economy, Level, Talent, Neigongs, Neigong };
     using Icon = ChessUiStyle::Icon;
     using Treatment = ChessPreparationButtonOptions::Treatment;
 
-    struct ButtonAppearance
+    struct Page
     {
-        std::string label;
-        bool selected{ };
-        Treatment treatment{ };
-        Color color{ };
-        std::optional<Icon> icon;
-        int iconSize{ };
+        View view = View::Piece;
+        ChessPreparationSelection selection;
+        ChessCharacterInspectorState character;
+        int index{};
+        int equipmentId = -1;
+        int equipmentType{};
+        int neigongId = -1;
+        std::string focus;
     };
 
     struct AvatarSource
@@ -112,15 +106,13 @@ private:
 
         ChessPreparationScreen& screen;
         std::string key;
-        std::string tooltip;
-        bool touchConfirmation = false;
+        ChessPreparationButtonOptions options;
         UiAction shortcut;
         int equipmentId = -1;
         bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
         std::optional<ChessInfoCardContent> infoCard;
-        std::string confirmationLabel;
-        std::optional<ButtonAppearance> appearance;
+        std::optional<std::string> label;
         std::optional<AvatarSource> avatarSource;
         UIRenderer::Drawing content;
         std::optional<Color> attention;
@@ -133,14 +125,15 @@ private:
 
     auto controls() const
     {
-        return controls_->getChilds()
+        return controls_->children()
             | std::views::transform([](const auto& child) -> Control&
                 {
                     return static_cast<Control&>(*child);
                 });
     }
 
-    Control& addControl(UiFocusGroup& parent, std::string key, UiRect frame, std::string tooltip, UiAction action);
+    Control& addControl(UiFocusGroup& parent, std::string key, UiRect frame, UiAction action,
+        ChessPreparationButtonOptions options = {});
     Control* findControl(const std::string& key) const;
     UiFocusGroup* controls_{ };
     struct Cards;
@@ -150,12 +143,9 @@ private:
 
     const ChessGameSession& session_;
     ChessGuiSessionAdapter &controller_;
-    std::optional<std::pair<std::string, UiRect>> purchaseOrigin_;
     ChessGameplayObservation observation_;
-    ChessPreparationSelection selection_;
-    ChessCharacterInspectorState characterInspector_;
-    View view_ = View::Piece;
-    ChessPreparationHistory history_;
+    Page page_;
+    std::vector<Page> history_;
 
     struct PieceCard
     {
@@ -190,8 +180,8 @@ private:
     std::optional<AvatarDrag> avatarDrag_;
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
-    UiPressGesture press_;
-    std::string touchHint_;
+    UiLongPress previewPress_;
+    UiClickSequence clicks_;
     std::string notice_;
     UiRect noticeAnchor_{ };
     double noticeUntil_{ };
@@ -213,16 +203,11 @@ private:
     int benchPage_{ };
     int replacementIncomingId_ = -1;
     int shopPage_{ };
-    int listPage_{ };
-    int textPage_{ };
-    int equipmentId_ = -1;
-    int equipmentType_{ };
-    int neigongId_ = -1;
-    std::string information_;
 
     void rebuild(std::string focus = { });
     void header();
     void stageSummary(UiRect frame);
+    UiAction comboAction(int comboId = -1);
     void roster();
     void shop();
     void inspector();
@@ -234,22 +219,22 @@ private:
     void guide();
     void finishGuide();
     bool guideAllows(const std::string& key) const;
-    void navigate(View view, int detailId = -1, std::string information = { });
+    UiAction openPage(View view, int neigongId = -1);
+    void navigate(Page next);
     void back();
-    void selectPiece(int id);
-    void selectShop(int slot);
-    UiTask<void> openMenu(UiFlow ui, ChessContextMenuAction command);
+    void inspect(ChessPreparationSelection selection);
+    using Controller = ChessGuiSessionAdapter;
+    template<class T> UiAction menu(UiTask<T> (Controller::*open)(UiFlow&));
     UiTask<void> train(UiFlow ui, int instanceId);
-    UiTask<void> activateControl(UiFlow ui, const std::string& key, const UiAction& action);
     PointerResult dragAvatar(const PointerEvent& event, AvatarSource source);
     std::optional<AvatarDrop> avatarDropAt(const AvatarDrag& drag) const;
     void dropAvatar(UiFlow& ui, AvatarSource source, const AvatarDrop& drop);
     void drawAvatarDrag();
-    void requestAction(UiFlow &ui, ChessAction action, std::string message);
-    void buy(UiFlow &ui, int slot, ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic);
-    void pickEquipment(int type);
-    void ban(UiFlow &ui, int roleId);
-    void deploy(UiFlow& ui);
+    UiAction command(ChessAction action, std::string message = {});
+    void requestAction(UiFlow& ui, const ChessAction& action, const std::string& message);
+    void buy(UiFlow& ui, int slot, ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic);
+    void movePiece(UiFlow& ui, int id);
+    UiAction equip(int equipmentId);
     std::string focusKey();
 
     Control& button(std::string key, UiRect frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
@@ -265,6 +250,7 @@ private:
     std::vector<std::pair<int, UiRect>> pieceEquipmentFrames(const PieceCard& card, UiRect frame) const;
     std::map<int, UiRect> cardFrames() const;
     void animateCardsFrom(const std::map<int, UiRect>& previous);
+    void pager(UiRect frame, int pages, std::string caption = {});
     void prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame);
     void previewControl(const std::string& key);
     void clearPreview();

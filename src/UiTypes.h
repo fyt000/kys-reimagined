@@ -1,38 +1,31 @@
-#ifndef KYS_SRC_UI_TYPES_H
-#define KYS_SRC_UI_TYPES_H
+#pragma once
 
-// Geometry types in fixed logical canvas coordinates; SDL/window coordinates are converted only at input and render boundaries.
+#include <cmath>
+
+// Coordinates in the logical UI canvas. Window conversions live at the input and rendering boundaries.
 struct UiPoint
 {
-    float x{ };
-    float y{ };
+    float x{}, y{};
+    UiPoint operator+(UiPoint p) const { return {x + p.x, y + p.y}; }
+    UiPoint operator-(UiPoint p) const { return {x - p.x, y - p.y}; }
+    float distanceTo(UiPoint p) const { return std::hypot(x - p.x, y - p.y); }
     bool operator==(const UiPoint&) const = default;
 };
 
 struct UiSize
 {
-    int w{ };
-    int h{ };
+    int w{}, h{};
     bool operator==(const UiSize&) const = default;
 };
 
-template <typename T>
+template<class T>
 struct UiRectangle
 {
-    T x{ };
-    T y{ };
-    T w{ };
-    T h{ };
-
-    bool contains(UiPoint point) const
-    {
-        return point.x >= x && point.x < x + w && point.y >= y && point.y < y + h;
-    }
-
+    T x{}, y{}, w{}, h{};
+    UiPoint center() const { return {x + w * .5f, y + h * .5f}; }
+    bool contains(UiPoint p) const { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
     bool operator==(const UiRectangle&) const = default;
 };
 
 using UiRect = UiRectangle<int>;
 using UiFloatRect = UiRectangle<float>;
-
-#endif // KYS_SRC_UI_TYPES_H

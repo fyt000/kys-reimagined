@@ -4,7 +4,7 @@
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
-#include "Menu.h"
+#include "Button.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
 #include "TitleScene.h"
@@ -56,32 +56,24 @@ UiTask<void> Application::serveSystemRequests()
     for (;;)
     {
         const auto request = co_await session_.waitForCloseRequest();
-        const int choice = co_await showSystemExit(system, !request.game.expired());
-        if (choice == 1)
-        {
-            session_.requestShutdown();
-        }
-        else if (choice == 2)
-        {
-            if (auto scope = request.game.lock())
-            {
-                scope->returnRequested.offer(true);
-            }
-        }
+        enum class Exit { Stay, Quit, Title };
+        UiScreen<Exit> menu(UiLayer::Dialog);
+        menu.setFocusNavigation(UiFocusDirection::Vertical);
+        menu.onBack(menu.resultAction(Exit::Stay));
+        const auto add = [&](const char* label, Exit action) {
+            const UiRect frame{Engine::getInstance()->getUIWidth() - 184, 20 + menu.getChildCount() * 52, 164, 44};
+            auto* button = menu.addChild<Button>(label, frame, 20, action == Exit::Stay);
+            button->destructive = action == Exit::Quit;
+            button->onClick(menu.resultAction(action));
+        };
+        add("我點錯了", Exit::Stay);
+        add("離開遊戲", Exit::Quit);
+        if (!request.expired()) add("返回開頭", Exit::Title);
+        const auto choice = co_await system.run(menu);
+        if (choice == Exit::Quit) session_.requestShutdown();
+        if (choice == Exit::Title)
+            if (auto scope = request.lock()) scope->offer(true);
     }
-}
-
-UiTask<int> Application::showSystemExit(UiFlow& ui, bool inGame)
-{
-    MenuText menu({ "我點錯了", "離開遊戲", "返回開頭" });
-    menu.setDimBackground(true);
-    menu.arrange(0, 0, 0, 40);
-    menu.setPosition(Engine::getInstance()->getUIWidth() - 150, 20);
-    if (!inGame)
-    {
-        menu.getChild(2)->setVisible(false);
-    }
-    co_return co_await ui.run(menu);
 }
 
 void Application::config()
@@ -94,7 +86,6 @@ void Application::config()
         auto* group = TextureManager::getInstance()->getTextureGroup(std::string(groupPath));
         return {group->getFileContent("vfx.json"), group->getTextureCount()};
     });
-    driver_.setRenderStats(cfg.renderMessage);
 
     renderer_ = cfg.renderer;
     title_ = cfg.title;

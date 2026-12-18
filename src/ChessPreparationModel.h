@@ -118,35 +118,18 @@ struct ChessPreparationConfirmation
 {
     std::string armedKey;
 
-    bool confirm(const std::string& key)
+    bool confirm(const std::string& key, bool required)
     {
-        if (armedKey == key)
+        if (required && armedKey != key)
         {
-            armedKey.clear();
-            return true;
+            armedKey = key;
+            return false;
         }
-        armedKey = key;
-        return false;
+        reset();
+        return true;
     }
 
     void reset() { armedKey.clear(); }
-
-    void cancelUnless(const std::string& key)
-    {
-        if (armedKey != key)
-        {
-            reset();
-        }
-    }
-};
-
-enum class ChessPreparationView
-{
-    Piece,
-    Equipment,
-    Information,
-    Neigongs,
-    Neigong
 };
 
 // Individual moves append to the destination. Replacements and explicit ordering follow the battle formation.
@@ -235,42 +218,6 @@ struct ChessPreparationCardMotion
         return { interpolate(from.x, to.x), interpolate(from.y, to.y),
             interpolate(from.w, to.w), interpolate(from.h, to.h) };
     }
-};
-
-// Hover only previews; once pinned, cursor movement does not switch items and scrolling preserves the equipment selection.
-struct ChessPreparationNavigationContext
-{
-    ChessPreparationView view{ };
-    int listPage{ };
-    int textPage{ };
-    std::string focusKey;
-    ChessPreparationSelection selection;
-    int equipmentId = -1;
-    int equipmentType{ };
-    int neigongId = -1;
-    std::string information;
-};
-
-class ChessPreparationHistory
-{
-public:
-    void push(ChessPreparationNavigationContext context) { entries_.push_back(std::move(context)); }
-
-    void clear() { entries_.clear(); }
-
-    std::optional<ChessPreparationNavigationContext> pop()
-    {
-        if (entries_.empty())
-        {
-            return std::nullopt;
-        }
-        auto context = std::move(entries_.back());
-        entries_.pop_back();
-        return context;
-    }
-
-private:
-    std::vector<ChessPreparationNavigationContext> entries_;
 };
 
 inline std::optional<int> chessPreparationPurchaseDestination(

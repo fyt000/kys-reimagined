@@ -1,0 +1,24 @@
+# With the demo local save, inspect the deployed piece and expand details (5, 10).
+scene: shop
+frames: 96
+simplified: false
+events:
+  - [2, click, 66, 244]
+  - [7, click, 1040, 550]
+  # System menu (15), settings (20), camera, speed, language and volume (25–40).
+  - [12, click, 1235, 35]
+  - [17, click, 450, 355]
+  - [22, click, 950, 127]
+  - [27, click, 925, 482]
+  - [32, click, 928, 520]
+  - [37, click, 760, 365]
+  # Cancel and reopen. At 50 all four preferences should match frame 20.
+  - [42, click, 435, 640]
+  - [47, click, 450, 355]
+  - [52, click, 435, 640]
+  # Cancel Return to title (60), keep that command selected (65), restore details (70).
+  - [57, click, 450, 485]
+  - [62, click, 449, 389]
+  - [67, click, 1145, 45]
+  # The shop tooltip appears after the hover delay (95).
+  - [72, move, 533, 556]

@@ -10,34 +10,15 @@
 UiSession::Driver UiSdlDriver::driver()
 {
     return {
-        .present = [this]
-        {
-            present();
+        .present = present,
+        .drawScrim = [] { UIRenderer::getInstance()->fillColor({0, 0, 0, 128}, 0, 0, -1, -1); },
+        .modalDismissed = [] { GameUtil::lastDialogDismissTime() = Engine::getTicks(); },
+        .dispatchInput = [this](UiSession& session, Widget* view, std::uint64_t cutoff) {
+            pollInput(session, view, cutoff);
         },
-        .drawScrim = []
-        {
-            UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
-        },
-        .modalDismissed = []
-        {
-            GameUtil::lastDialogDismissTime() = Engine::getTicks();
-        },
-        .dispatchInput = [this](UiSession& session, Widget* view, bool interactive, std::uint64_t cutoff)
-        {
-            pollInput(session, view, interactive, cutoff);
-        },
-        .inputPending = []
-        {
-            return !PointerInput::instance().empty();
-        },
-        .inputTime = []
-        {
-            return SDL_GetTicksNS();
-        },
-        .rejectHeldInput = [this]
-        {
-            activationGate_.rejectHeld();
-        },
+        .inputPending = [this] { return !pending_.empty(); },
+        .inputTime = [] { return SDL_GetTicksNS(); },
+        .rejectHeldInput = [this] { activationGate_.rejectHeld(); },
         .textInput = [](std::optional<UiRect> area)
         {
             auto* engine = Engine::getInstance();
@@ -52,15 +33,10 @@ UiSession::Driver UiSdlDriver::driver()
     };
 }
 
-void UiSdlDriver::setRenderStats(bool enabled)
-{
-    renderStats_ = enabled;
-}
-
 void UiSdlDriver::present()
 {
     auto* engine = Engine::getInstance();
-    if (renderStats_)
+    if (GameUtil::getInstance()->runtimeConfig().renderMessage)
     {
         const auto elapsed = Engine::getTicks() - engine->presentedTicks();
         const int width = engine->getUIWidth(), height = engine->getUIHeight();
@@ -77,58 +53,50 @@ void UiSdlDriver::present()
     engine->beginWorldFrame();
 }
 
-bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
+bool UiSdlDriver::handleGlobalEvent(UiSession& session, const SDL_Event& event)
 {
     if (Engine::isFullscreenHotkey(event))
     {
-        if (event.type == EVENT_KEY_DOWN && !event.key.repeat)
-        {
-            Engine::getInstance()->toggleFullscreen();
-        }
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) Engine::getInstance()->toggleFullscreen();
         return true;
     }
     switch (event.type)
     {
-    case EVENT_WINDOW_MOUSE_LEAVE:
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
         PointerInput::instance().clearMouseHover();
         return true;
-    case EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_RESIZED:
         Engine::getInstance()->commitPresentPosition(event);
         [[fallthrough]];
-    case EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-    case EVENT_WINDOW_MAXIMIZED:
-    case EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_MAXIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
         session.inputTransition();
         return true;
-    case EVENT_WINDOW_HIDDEN:
-    case EVENT_WINDOW_FOCUS_LOST:
-    case EVENT_WINDOW_FOCUS_GAINED:
-    case EVENT_WILL_ENTER_BACKGROUND:
-    case EVENT_DID_ENTER_BACKGROUND:
-    case EVENT_WILL_ENTER_FOREGROUND:
-    case EVENT_DID_ENTER_FOREGROUND:
+    case SDL_EVENT_WINDOW_HIDDEN:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
         activationGate_.reset();
         PointerInput::instance().clearMouseHover();
-        session.windowInteractive_ = event.type == EVENT_WINDOW_FOCUS_GAINED || event.type == EVENT_DID_ENTER_FOREGROUND;
+        session.windowInteractive_ = event.type == SDL_EVENT_WINDOW_FOCUS_GAINED || event.type == SDL_EVENT_DID_ENTER_FOREGROUND;
         session.inputTransition();
         PointerInput::instance().resetTouchState();
-        if (event.type == EVENT_DID_ENTER_BACKGROUND)
-        {
-            Audio::getInstance()->pauseMusic();
-        }
-        if (event.type == EVENT_DID_ENTER_FOREGROUND)
-        {
-            Audio::getInstance()->resumeMusic();
-        }
+        if (event.type == SDL_EVENT_DID_ENTER_BACKGROUND) Audio::getInstance()->pauseMusic();
+        if (event.type == SDL_EVENT_DID_ENTER_FOREGROUND) Audio::getInstance()->resumeMusic();
         return true;
-    case EVENT_GAMEPAD_REMOVED:
+    case SDL_EVENT_GAMEPAD_REMOVED:
         activationGate_.removeGamepad(event.gdevice.which);
-        [[fallthrough]];
-    case EVENT_GAMEPAD_ADDED:
-        Engine::getInstance()->checkGameControllers();
+        Engine::getInstance()->gamepads.disconnect(event.gdevice.which);
         return true;
-    case EVENT_QUIT:
-    case EVENT_WINDOW_CLOSE_REQUESTED:
+    case SDL_EVENT_GAMEPAD_ADDED:
+        Engine::getInstance()->gamepads.connect(event.gdevice.which);
+        return true;
+    case SDL_EVENT_QUIT:
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         session.requestClose();
         return true;
     default:
@@ -138,69 +106,39 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
 
 void UiSdlDriver::enqueueEvent(UiSession& session, const SDL_Event& event)
 {
-    // SDL lifecycle events may arrive from another thread; copy the payload and post it to the single UI executor.
-    boost::asio::post(session.loop_.executor(), [queued = QueuedSdlEvent(event)]() mutable
-        {
-            PointerInput::instance().enqueue(std::move(queued));
+    // Lifecycle events may arrive on another thread. The queue belongs to the UI executor.
+    if (auto queued = QueuedSdlEvent::copy(event))
+        boost::asio::post(session.loop_.executor(), [this, event = std::move(*queued)]() mutable {
+            pending_.push_back(std::move(event));
         });
 }
 
-void UiSdlDriver::pollInput(UiSession& session, Widget* view, bool interactive, std::uint64_t cutoff)
+void UiSdlDriver::pollInput(UiSession& session, Widget* view, std::uint64_t cutoff)
 {
     auto& input = PointerInput::instance();
-    if (input.empty())
-    {
-        return;
-    }
-    auto queued = input.popPending();
+    const auto now = Uint64(Engine::getTicks());
+    if (view)
+        if (auto repeat = activationGate_.repeat(now)) return view->dispatchInput(*repeat, true);
+    if (pending_.empty()) return;
+    auto queued = std::move(pending_.front());
+    pending_.pop_front();
     auto event = queued.event();
-    const bool eligible = activationGate_.observe(event, interactive && event.common.timestamp >= cutoff);
-    if (handleGlobalEvent(session, event))
+    if (handleGlobalEvent(session, event)) return;
+    const bool eligible = activationGate_.observe(event, view && event.common.timestamp >= cutoff, now);
+    if (isFingerEvent(event.type) || isMouseEvent(event.type))
     {
-        return;
-    }
-    if (isResidualSyntheticPointerEvent(event))
-    {
-        return;
-    }
-
-    if (event.type == EVENT_FINGER_DOWN || event.type == EVENT_FINGER_MOTION
-        || event.type == EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
-    {
-        auto finger = input.processFingerEvent(event);
+        const auto policy = view ? view->touchPolicy() : TouchPolicy::PrimaryPointer;
+        auto pointer = input.process(event, policy);
         if (!eligible)
         {
-            input.rejectActiveTouchContacts();
+            if (isFingerEvent(event.type)) input.rejectActiveTouchContacts();
             return;
         }
-        if (finger)
-        {
-            if (view->touchPolicy() == TouchPolicy::DirectTouch)
-            {
-                view->onTouchSample(finger->sample);
-            }
-            else if (finger->primaryGameEligible)
-            {
-                view->dispatchPointerEvent(input.makeTouchPointerEvent(finger->sample));
-            }
-        }
-        return;
+        if (!pointer) return;
+        if (pointer->source == PointerSource::Touch && policy == TouchPolicy::DirectTouch)
+            view->onDirectTouch(*pointer);
+        else
+            view->dispatchPointerEvent(*pointer);
     }
-    if (event.type == EVENT_MOUSE_MOTION || event.type == EVENT_MOUSE_BUTTON_DOWN
-        || event.type == EVENT_MOUSE_BUTTON_UP || event.type == EVENT_MOUSE_WHEEL)
-    {
-        const auto pointer = input.makeMousePointerEvent(event);
-        if (eligible)
-        {
-            view->dispatchPointerEvent(pointer);
-        }
-    }
-    else if (eligible && (event.type == EVENT_TEXT_INPUT || event.type == EVENT_TEXT_EDITING))
-    {
-        view->dispatchTextEvent(event);
-    }
-    else if (eligible)
-    {
-        view->dispatchInput(event);
-    }
+    else if (eligible) view->dispatchInput(event);
 }

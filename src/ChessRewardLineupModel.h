@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,12 +21,10 @@ namespace KysChess
 struct ChessRewardLineupUnit
 {
     int instanceId = -1;
-    int roleId = -1;
     int headId = -1;
     std::string name;
     int cost{};
     int star = 1;
-    bool deployed = false;
     int weaponItemId = -1;
     int armorItemId = -1;
     std::string weaponName;
@@ -53,14 +50,10 @@ struct ChessRewardLineupSynergy
 
 struct ChessRewardLineupContext
 {
-    int deployedCount{};
     int deployedLimit{};
     std::vector<ChessRewardLineupUnit> deployed;
     std::vector<ChessRewardLineupUnit> bench;
     std::vector<ChessRewardLineupSynergy> synergies;
-    int obtainedNeigongCount{};
-    int unequippedEquipmentCount{};
-    int defaultDrawerTab{};
 };
 
 inline ChessRewardLineupContext buildChessRewardLineupContext(
@@ -69,12 +62,6 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
 {
     ChessRewardLineupContext context;
     context.deployedLimit = ChessManagementRules::maximumDeployment(state, content);
-    context.obtainedNeigongCount = static_cast<int>(state.obtainedNeigongIds.size());
-    for (const auto& [id, equipment] : state.equipmentInventory)
-    {
-        if (equipment.assignedChessInstanceId < 0) ++context.unequippedEquipmentCount;
-    }
-
     const auto makeUnit = [&](const ChessSessionPiece& piece)
     {
         const auto* role = content.role(piece.roleId);
@@ -84,12 +71,10 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
         };
         ChessRewardLineupUnit unit{
             .instanceId = piece.instanceId,
-            .roleId = piece.roleId,
             .headId = role->HeadID,
             .name = role->Name,
             .cost = content.effectiveTier(piece.roleId, state.backboneConvertedRoleId),
             .star = piece.star,
-            .deployed = piece.deployed,
             .weaponItemId = itemId(piece.weaponInstanceId),
             .armorItemId = itemId(piece.armorInstanceId),
         };
@@ -98,34 +83,16 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
         return unit;
     };
 
-    std::set<int> addedDeployed;
-    for (const int instanceId : state.formationSlots)
-    {
-        if (instanceId < 0) continue;
-        const auto found = state.roster.find(instanceId);
-        if (found == state.roster.end() || !found->second.deployed) continue;
-        if (addedDeployed.insert(instanceId).second)
-            context.deployed.push_back(makeUnit(found->second));
-    }
-    for (const auto& [instanceId, piece] : state.roster)
-    {
-        if (piece.deployed)
-        {
-            if (addedDeployed.insert(instanceId).second)
-                context.deployed.push_back(makeUnit(piece));
-        }
-        else
-        {
-            context.bench.push_back(makeUnit(piece));
-        }
-    }
+    ChessPreparationRosterOrder order;
+    order.reconcile(state);
+    for (int id : order.deployed) context.deployed.push_back(makeUnit(state.roster.at(id)));
+    for (int id : order.bench) context.bench.push_back(makeUnit(state.roster.at(id)));
     std::ranges::sort(context.bench, [](const auto& left, const auto& right)
     {
         if (left.star != right.star) return left.star > right.star;
         if (left.cost != right.cost) return left.cost > right.cost;
         return left.instanceId < right.instanceId;
     });
-    context.deployedCount = static_cast<int>(context.deployed.size());
 
     for (const auto& entry : chessPreparationCombos(state, content))
     {

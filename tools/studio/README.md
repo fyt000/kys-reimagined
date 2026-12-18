@@ -32,7 +32,7 @@ python -m tools studio capture tools/studio/examples/offline.yaml --save $local 
 python -m tools studio capture tools/studio/examples/paper.yaml --save $local --opponent $opponent --output "$shots/paper.mkv"
 ```
 
-`demo` plays two seeded hard-mode starts through the JSONL CLI, buys two pieces per team and exports checkpoints. Substitute a private save or a checkpoint from a later decision to record a themed hub, challenge or final encounter. To reconstruct an earlier decision from a compatible replay, use the CLI's sequence number and choose a fresh output path.
+`demo` plays two seeded hard-mode starts through the JSONL CLI, buys two pieces per team and exports checkpoints. It also exports the three opening choices before any decision in `backbone.json`, `alliance.json` and `gambler.json`. For `lineup.json` it plays three Easy campaign fights and stops at equipment selection with a deployed team. Substitute a private save or a checkpoint from a later decision to record a themed hub, challenge or final encounter. To reconstruct an earlier decision from a compatible replay, use the CLI's sequence number and choose a fresh output path.
 
 ```powershell
 .\build\windows-ninja-debug\src\kys_chess_cli.exe replay-prefix $local --sequence 1 --output output/studio/demo/first-purchase.json --data-root work/game-dev --config-root config
@@ -46,16 +46,49 @@ All [examples](examples/) start at the first presentation of the requested scene
 
 | Field | Meaning |
 | --- | --- |
-| `scene`, `frames` | Choose `hub`, `shop`, `battle` or `offline` and the exact frame count. A short recording fails. For a [full duel](examples/duel.yaml), `until_end: true` instead requires combat to finish within the supplied frame limit. |
+| `scene`, `frames` | Choose `hub`, `shop`, `reward`, `formation`, `battle` or `offline` and the exact frame count. A short recording fails. For a [full duel](examples/duel.yaml), `until_end: true` instead requires combat to finish within the supplied frame limit. |
 | `width` | 1280 by default. Also 1920, 2560 or 3840, always 16∶9. Use 2560 for a 1440p crop source. |
 | `pose` | Hubs start at `spawn`. The `table` pose uses the guest seat and faces the board. |
-| `view`, `hud` | Battles default to `classic` and `full`. Use `paper` for a short orbit. Choose `bars` for health bars alone or `none` for clean combat. Hubs accept `full` or `none`. Shops need `full`. |
+| `view`, `hud` | Battles default to `classic` and `full`. Use `paper` for a short orbit. Choose `bars` for health bars alone or `none` for clean combat. Hubs accept `full` or `none`. Shop, reward and formation scenes need `full`. |
 | `simplified`, `fog` | Both default to true. They set local presentation preferences. |
-| `seed`, `map` | Offline requires a 32-bit unsigned seed. Campaign battles use the prepared map or the first legal choice. Request a specific legal ID with `map`. |
+| `seed`, `map` | Offline requires a 32-bit unsigned seed. Formation previews and campaign battles use the prepared map or the first legal choice. Request a specific legal ID with `map`. |
 | `camera` | Optional battle keys `[frame, world_x, world_y]`, starting at zero. For [paper shots](examples/paper.yaml) append distance, height and angle in degrees to every key. Interpolation is linear and the final key holds. Omit keys for the game camera. |
-| `events` | Use `[frame, move, x, y]`, `down` and `up` in logical 1280×720 coordinates. Use `[first, drag, x, y, last, to_x, to_y]` for a smooth drag. Start at frame 1 or later with one event per frame. [The shop example](examples/shop.yaml) benches a piece and buys a replacement. |
+| `events` | Use `[frame, move, x, y]`, `down` and `up` in logical 1280×720 coordinates. A `click` presses on that frame and releases on the next. Use `[first, drag, x, y, last, to_x, to_y]` for a smooth drag. Start at frame 1 or later with one event per frame. [The shop example](examples/shop.yaml) benches a piece and buys a replacement. |
+
+Use `[frame, key, Tab]` to press and release a key within one frame. Supported keys are `Tab`, `Shift+Tab`, `Return`, `Escape`, `Space`, `Up`, `Down`, `Left`, `Right`, `PageUp`, `PageDown`, `Home` and `End`.
 
 Each new take writes a lossless RGB MKV and a JSON file of the same name. Keep them together. The JSON records the script, clip and input checksums, host hash, checkout HEAD, game version, scene details, formation and sound cues. HEAD identifies the checkout at recording time and can differ from the binary's source if the tree was dirty. A completed battle also records the simulation end frame and digest. Compare those across angles. Lighting and pixels may vary by driver. Existing takes are protected from accidental overwrites.
+
+### Native UI regression checks
+
+Record the relevant scripts before editing. Use the demo local checkpoint for ordinary takes. For each `reward` scene, use the matching demo save. Both `conversion.yaml` and `keyboard.yaml` use `backbone.json`. For example, `alliance.yaml` takes `--save output/studio/demo/alliance.json`. After rebuilding `kys_capture`, repeat with a fresh output path. Use the same save, staged assets and renderer. The suggested sample counts show the checkpoints in each script about every five frames.
+
+| Take | Frames | Samples | What to check |
+| --- | ---: | ---: | --- |
+| [Settings](examples/ui.yaml) | 96 | 20 | Cancel restores all four changed settings. Nested dialogs return to the expanded inspector. |
+| [Catalogue](examples/catalogue.yaml) | 131 | 27 | Tab selections survive navigation. Favorites agree with member details and stay open when emptied. |
+| [Inspector](examples/inspector.yaml) | 93 | 19 | Ability links, equipment tabs, health and synergy members return to the correct panel. |
+| [Campaign](examples/progression.yaml) | 51 | 11 | Stage and legend previews update. Back restores the previous preparation page. |
+| [Expedition](examples/expedition.yaml) | 51 | 11 | Open enemy details without preparing a fight. Both Back controls restore the selected challenge and its first-win rewards. |
+| [Save slots](examples/slots.yaml) | 41 | 9 | An empty load shows an error. Save omits the auto slot. Both menus can be cancelled. |
+| [Keep the pool](examples/backbone.yaml) | 51 | 11 | Cancel, inspect a filtered role, then keep the original pool. The talent records that choice. |
+| [Keyboard](examples/keyboard.yaml) | 41 | 9 | Tab reaches the header. Return cancels by default. Shift+Tab returns to the grid, then Escape reopens the prompt. |
+| [Convert a piece](examples/conversion.yaml) | 26 | 6 | Use the same Backbone save. The talent names the filtered piece and shows its tier change. |
+| [Defer a synergy](examples/alliance.yaml) | 46 | 10 | Inspect a synergy and defer it. Reopen the same selection from preparation and confirm it. |
+| [Opening bans](examples/gambler.yaml) | 36 | 8 | Banned roles stay selected and disabled. Cancel and confirm skipping the remaining choices. |
+| [Reward lineup](examples/lineup.yaml) | 66 | 14 | Inspect an ally under a paid offer. The footer opens details. Return to the same price, inspect the lineup, then claim only the free sword. |
+| [Formation](examples/formation.yaml) | 71 | 15 | A list swap and a map swap restore the original order. A drag across HUD buttons activates neither. |
+| [Battle log](examples/log.yaml) | 66 | 14 | Both unit filters, reset, follow, pause, reopen and resume work in a live battle. |
+
+Reward reports include the accepted reward IDs in journal order. The lineup example ends with only `equipment:38` and all 20 gold. The formation take waits for the battle assets before frame zero so loading speed does not change the recording. Its report includes the ordered swaps while a battle is prepared. The [shop drag](examples/shop.yaml) and [hub view](examples/hub.yaml) also work as reference takes.
+
+```powershell
+python -m tools studio capture tools/studio/examples/ui.yaml --save $local --output "$shots/ui-before.mkv"
+python -m tools studio capture tools/studio/examples/ui.yaml --save $local --output "$shots/ui-after.mkv"
+python -m tools studio compare "$shots/ui-before.mkv" "$shots/ui-after.mkv" --samples 20 --output "$shots/ui.png" --check
+```
+
+`--check` verifies both source checksums, matches inputs and game reports (including formation and sound cues), then compares **every** frame. It fails at the first pixel differing by more than two channel levels. The sheet is written even on a mismatch. Review intentional changes before replacing local references. Keep recordings and saves outside Git.
 
 ## Cut and review
 

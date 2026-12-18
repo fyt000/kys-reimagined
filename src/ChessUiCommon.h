@@ -2,6 +2,8 @@
 #define KYS_SRC_CHESS_UI_COMMON_H
 
 #include "UiFlow.h"
+#include "ChessCombo.h"
+#include "ChessNeigong.h"
 #include "ChessEquipment.h"
 #include "ChessRoleDefinition.h"
 #include "ChessGameContent.h"
@@ -34,21 +36,27 @@ struct ChessComboBrowseData
     std::span<const ChessPreparedBattleUnitAnalysis> units;
     int team{};
     std::string title;
+    bool favorites{};
 };
 
-struct ChessSelectionHeaderTab
+[[nodiscard]] UiTask<> showChessComboOverview(UiFlow ui, ChessComboBrowseData source, int comboId = -1);
+
+inline const NeigongDef& neigongDefinition(const ChessGameContent& content, int id)
 {
-    std::string label;
-    int value{ };
-    bool selected{ };
-    std::optional<ChessUiStyle::Icon> icon;
-};
+    const auto skill = std::ranges::find(content.neigong(), id, &NeigongDef::magicId);
+    assert(skill != content.neigong().end());
+    return *skill;
+}
 
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content,
-    const ChessSessionState& state, int comboId = -1,
-    std::vector<ChessSelectionHeaderTab> headerTabs = {},
-    std::optional<int>* selectedHeaderTab = nullptr);
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessComboBrowseData& source, int comboId);
+inline const ComboDef& comboDefinition(const ChessGameContent& content, int id)
+{
+    const auto found = std::ranges::find(content.combos(), id, &ComboDef::id);
+    assert(found != content.combos().end());
+    return *found;
+}
+
+std::string chessBattleComboCount(const ChessComboMetadata& combo);
+void drawFormationPortrait(UiPoint center, int headId);
 
 inline const EquipmentDef* equipmentDefinition(const ChessGameContent& content, int itemId)
 {
@@ -138,6 +146,17 @@ struct PanelTextSourceRow
         text += name;
         pieces.push_back({tier, start, text.size()});
     }
+};
+
+struct ChessComboBadge
+{
+    ChessComboBadge(const ComboDef& combo, const ChessComboProgress& progress);
+    void draw(UiRect frame, int fontSize, bool grantsCapacity = false) const;
+
+    int comboId, iconId;
+    std::string count;
+    bool active;
+    std::vector<PanelTextSourceRow> tooltip;
 };
 
 struct PanelTextPhysicalLine
@@ -301,17 +320,16 @@ inline PanelTextLayout layoutPanelText(
     bool glossary = false);
 
 [[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32,
-    bool highlightValues = false, UiBackground background = UiBackground::SceneOnly);
-enum class ChessChoiceStyle
+    bool highlightValues = false);
+struct ChessConfirmation
 {
-    Options,
-    Confirmation,
-    DestructiveConfirmation
+    std::string title;
+    std::string accept;
+    std::string cancel = "取消";
+    std::string description;
+    bool destructive{};
 };
-struct ChessSelectionPosition;
-[[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
-    ChessChoiceStyle style = ChessChoiceStyle::Options, ChessSelectionPosition* position = nullptr,
-    const std::string& description = { });
+[[nodiscard]] UiTask<bool> confirmChessAction(UiFlow& ui, ChessConfirmation prompt);
 void playChessUpgradeSound();
 int getRandomChessMusic();
 int getRandomBattleMusic();

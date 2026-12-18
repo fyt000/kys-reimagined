@@ -1,9 +1,6 @@
-#ifndef KYS_SRC_UI_LOOP_H
-#define KYS_SRC_UI_LOOP_H
+#pragma once
 
 #include "UiInput.h"
-#include "UiTask.h"
-
 #include <boost/asio/io_context.hpp>
 #include <boost/cobalt/promise.hpp>
 #include <chrono>
@@ -13,60 +10,50 @@
 
 class SpriteDecoder;
 
-// All UI flows share the main thread; only the application entry point may drive the event loop.
+// SDL owns the main loop. Each iteration presents at most once, regardless of animation cadence.
 class UiLoop
 {
+    using Clock = std::chrono::steady_clock;
+
 public:
     static constexpr auto AnimationInterval = std::chrono::nanoseconds(16'666'666);
-
-    explicit UiLoop(std::function<void()> frame,
-        std::chrono::steady_clock::duration animationInterval = AnimationInterval, bool fixedStep = false);
+    explicit UiLoop(std::function<void()> frame, Clock::duration interval = AnimationInterval, bool fixedStep = false,
+        std::function<bool()> inputPending = [] { return false; });
     ~UiLoop();
-    UiLoop(const UiLoop&) = delete;
-    UiLoop& operator=(const UiLoop&) = delete;
 
-    static UiLoop& current();
+    static UiLoop& current() { assert(active_); return *active_; }
     SpriteDecoder& spriteDecoder();
-    [[nodiscard]] UiTask<void> nextAnimationTick();
-    [[nodiscard]] UiTask<void> nextDisplayFrame();
-    [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
+    UiTask<> nextAnimationTick() { return animationTick_.wait(); }
+    UiTask<> nextDisplayFrame() { return displayFrame_.wait(); }
     auto frameStart() const { return frameStart_; }
-
-    boost::asio::any_io_executor executor()
-    {
-        return context_.get_executor();
-    }
+    bool inputPending() const { return inputPending_(); }
+    boost::asio::any_io_executor executor() { return context_.get_executor(); }
 #ifndef __EMSCRIPTEN__
     boost::asio::any_io_executor workerExecutor();
 #endif
 
-    void start(UiTask<void> task);
+    void start(UiTask<> task);
     bool iterate();
     void finish();
 
 private:
-    static UiLoop* active_;
+    static inline UiLoop* active_{};
     std::unique_ptr<SpriteDecoder> decoder_;
-    boost::asio::io_context context_{ 1 };
+    boost::asio::io_context context_{1};
 #ifndef __EMSCRIPTEN__
-    // Join background work before destroying the context that receives its results.
+    // Workers join before destruction of the context receiving their results.
     struct Workers;
     std::unique_ptr<Workers> workers_;
 #endif
-    UiSignal animationTick_;
-    UiSignal displayFrame_;
+    UiSignal animationTick_, displayFrame_;
     std::function<void()> frame_;
-    std::chrono::steady_clock::duration animationInterval_;
+    std::function<bool()> inputPending_;
+    Clock::duration interval_;
     bool fixedStep_;
-    std::chrono::steady_clock::time_point nextAnimationTick_;
-    std::chrono::steady_clock::time_point frameStart_;
+    Clock::time_point nextAnimationTick_, frameStart_;
     UiInput<bool> frameRequested_;
     std::optional<boost::cobalt::promise<void>> running_;
 
-    boost::cobalt::promise<void> supervise(UiTask<void> task, boost::asio::executor_arg_t, boost::asio::any_io_executor);
-    bool collectResult();
-
-    UiTask<void> pump();
+    boost::cobalt::promise<void> supervise(UiTask<> task, boost::asio::executor_arg_t, boost::asio::any_io_executor);
+    UiTask<> pump();
 };
-
-#endif // KYS_SRC_UI_LOOP_H

@@ -1,49 +1,31 @@
-#ifndef KYS_SRC_UI_CONTROLS_H
-#define KYS_SRC_UI_CONTROLS_H
+#pragma once
 
 #include "UiFocus.h"
 #include "UiRegion.h"
 #include <functional>
-#include <type_traits>
 
-// Focus groups use visual child order as the single source of truth without storing separate indices or focus flags.
-class UiFocusGroup : public Widget
+struct UiFocusGroup : Widget
 {
-public:
-    explicit UiFocusGroup(UiFocusDirection direction = UiFocusDirection::Spatial)
-    {
-        setFocusNavigation(direction);
-    }
+    explicit UiFocusGroup(UiFocusDirection direction = UiFocusDirection::Spatial) { setFocusNavigation(direction); }
 };
 
-// Orders dynamic controls in a container by layout order while preserving existing controls and interactions with matching IDs.
-template <class Control>
+// Reorder by key so a moving control keeps its focus, hover timer and captured press.
+template<class Control>
 class UiKeyedControls
 {
 public:
     using Key = typename Control::Key;
-
-    explicit UiKeyedControls(Widget& owner, int first = 0) : owner_(owner), first_(first) { }
+    explicit UiKeyedControls(Widget& owner, int first = 0) : owner_(owner), first_(first) {}
 
     void beginLayout() { next_ = first_; }
 
-    template <class... Args>
+    template<class... Args>
     Control& place(Key key, UiRect frame, UiAction action, bool enabled, Args&&... args)
     {
-        int index = first_;
-        for (; index < owner_.getChildCount(); ++index)
-        {
-            if (child(index).key == key)
-            {
-                break;
-            }
-        }
-        assert(index >= next_ && "Each control key must be unique within its group");
-        if (index == owner_.getChildCount())
-        {
-            owner_.addChild<Control>(std::move(key), std::forward<Args>(args)...);
-        }
-        owner_.moveChildTo(index, next_);
+        const int i = index(key);
+        assert(i >= next_ && "Duplicate control key");
+        if (i == owner_.getChildCount()) owner_.addChild<Control>(std::move(key), std::forward<Args>(args)...);
+        owner_.moveChildTo(i, next_);
         auto& control = child(next_++);
         control.setFrame(frame).setEnabled(enabled);
         control.onClick(std::move(action));
@@ -52,178 +34,92 @@ public:
 
     void endLayout()
     {
-        while (owner_.getChildCount() > next_)
-        {
-            owner_.removeChild(*owner_.getChild(owner_.getChildCount() - 1));
-        }
+        while (owner_.getChildCount() > next_) owner_.removeChild(*owner_.children().back());
     }
 
     Control* find(const Key& key) const
     {
-        for (int index = first_; index < owner_.getChildCount(); ++index)
-        {
-            if (child(index).key == key)
-            {
-                return &child(index);
-            }
-        }
-        return nullptr;
+        int i = index(key);
+        return i == owner_.getChildCount() ? nullptr : &child(i);
     }
 
 private:
-    Control& child(int index) const { return static_cast<Control&>(*owner_.getChild(index)); }
-
+    Control& child(int i) const { return static_cast<Control&>(*owner_.getChild(i)); }
+    int index(const Key& key) const
+    {
+        int i = first_;
+        while (i < owner_.getChildCount() && child(i).key != key) ++i;
+        return i;
+    }
     Widget& owner_;
-    int first_;
-    int next_{ };
+    int first_, next_{};
 };
 
-// Value editing is synchronous; only explicitly registered listeners receive updates instead of bubbling through the widget tree.
-template <class Value>
-class UiValueControl : public UiRegion
+class UiChoice : public UiFocusGroup
 {
 public:
-    Value value() const { return value_; }
-
-    template <class Handler>
-    void onChange(Handler handler)
+    UiChoice(int count, int selected, std::function<void(int)> changed) :
+        UiFocusGroup(UiFocusDirection::Horizontal), selected_(selected), changed_(std::move(changed))
     {
-        static_assert(std::is_void_v<std::invoke_result_t<Handler&, Value>>,
-            "onChange edits values synchronously; use onClick for coroutine workflows");
-        changed_ = std::move(handler);
+        assert(selected >= 0 && selected < count);
+        for (int i = 0; i < count; ++i) addChild<UiRegion>()->onClick([this, i] { select(i); });
+        focusChild(selected);
     }
 
-protected:
-    explicit UiValueControl(Value value) : value_(value) { }
-
-    void setValue(Value value)
-    {
-        if (value_ == value)
-        {
-            return;
-        }
-        value_ = value;
-        if (changed_)
-        {
-            changed_(value);
-        }
-    }
+    UiRegion& option(int i) const { return static_cast<UiRegion&>(*getChild(i)); }
+    int selected() const { return selected_; }
 
 private:
-    Value value_;
-    std::function<void(Value)> changed_;
-};
-
-class UiToggle : public UiValueControl<bool>
-{
-public:
-    explicit UiToggle(bool value = false) : UiValueControl(value)
+    void select(int index)
     {
-        onClick([this]
-            {
-                setValue(!this->value());
-            });
+        focusChild(index);
+        if (std::exchange(selected_, index) != index) changed_(index);
     }
-};
-
-// Single-choice field: confirm or directional keys cycle values, using the same change action as sliders.
-class UiChoice : public UiValueControl<int>
-{
-public:
-    explicit UiChoice(int count, int selected = 0) : UiValueControl(selected), count_(count)
+    bool onNavigate(UiNavigation nav) override
     {
-        assert(count > 0 && selected >= 0 && selected < count);
-        onClick([this]
-            {
-                step(1);
-            });
-    }
-
-    bool onNavigate(UiNavigation navigation) override
-    {
-        if (!navigation.dx())
-        {
-            return false;
-        }
-        step(navigation.dx());
+        if (!nav.dx()) return false;
+        select(nextUiFocus(selected_, getChildCount(), nav.dx()));
         return true;
     }
-
-private:
-    void step(int delta)
-    {
-        setValue((value() + count_ + delta) % count_);
-    }
-
-    int count_;
+    int selected_;
+    std::function<void(int)> changed_;
 };
 
-class UiSlider : public UiValueControl<int>
+class UiSlider : public UiRegion
 {
 public:
-    explicit UiSlider(int value = 0) : UiValueControl(std::clamp(value, 0, 100))
+    UiSlider(UiRect row, int inset, int width, int& value, std::function<void()> changed) :
+        UiRegion(row), inset_(inset), width_(width), value_(value), changed_(std::move(changed))
     {
+        assert(width > 0);
         setPointerBehavior(PointerBehavior::Gesture);
     }
 
-    void layoutTrack(UiRect row, int trackX, int trackWidth)
-    {
-        assert(trackWidth > 0);
-        setFrame(row);
-        trackX_ = trackX;
-        trackWidth_ = trackWidth;
-    }
-
-    bool onNavigate(UiNavigation navigation) override
-    {
-        if (!navigation.dx())
-        {
-            return false;
-        }
-        edit(value() + navigation.dx() * 5);
-        return true;
-    }
-
-    PointerResult onPointerEvent(const PointerEvent& event) override
-    {
-        if (event.phase == PointerPhase::Cancel)
-        {
-            dragging_ = false;
-            return PointerResult::Handled;
-        }
-        if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown)
-        {
-            focus();
-            dragging_ = true;
-            editFromPointer(event.uiPosition.x);
-            return PointerResult::Captured;
-        }
-        if (dragging_ && (event.phase == PointerPhase::Motion || (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)))
-        {
-            editFromPointer(event.uiPosition.x);
-            if (event.phase == PointerPhase::ButtonUp)
-            {
-                dragging_ = false;
-            }
-            return PointerResult::Handled;
-        }
-        return PointerResult::Ignored;
-    }
+    int value() const { return value_; }
 
 private:
-    void editFromPointer(float x)
-    {
-        edit(int(std::lround((x - trackX_) * 100 / trackWidth_)));
-    }
-
     void edit(int value)
     {
-        setValue(std::clamp(value, 0, 100));
+        value = std::clamp(value, 0, 100);
+        if (std::exchange(value_, value) != value) changed_();
     }
-
-    int trackX_{ };
-    int trackWidth_{ };
-    bool dragging_{ };
+    bool onNavigate(UiNavigation nav) override
+    {
+        if (!nav.dx()) return false;
+        edit(value_ + nav.dx() * 5);
+        return true;
+    }
+    PointerResult onPointerEvent(const PointerEvent& event) override
+    {
+        using enum PointerPhase;
+        const bool press = event.phase == ButtonDown && event.button == SDL_BUTTON_LEFT;
+        if (!press && event.phase != ButtonUp && !(event.phase == Motion && hasPointerCapture()))
+            return PointerResult::Ignored;
+        if (press) focus();
+        edit(int(std::lround((event.uiPosition.x - bounds().x - inset_) * 100 / width_)));
+        return press ? PointerResult::Captured : PointerResult::Handled;
+    }
+    int inset_, width_;
+    int& value_;
+    std::function<void()> changed_;
 };
-
-#endif // KYS_SRC_UI_CONTROLS_H

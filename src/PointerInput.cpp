@@ -2,68 +2,20 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstring>
 
-QueuedSdlEvent::QueuedSdlEvent(const SDL_Event& event) :
-    event_(event)
+std::optional<QueuedSdlEvent> QueuedSdlEvent::copy(const SDL_Event& event)
 {
-    switch (event_.type)
+    const auto type = event.type;
+    if (type == SDL_EVENT_TEXT_EDITING_CANDIDATES || type == SDL_EVENT_CLIPBOARD_UPDATE
+        || (type >= SDL_EVENT_DROP_FILE && type <= SDL_EVENT_DROP_POSITION)) return {};
+    QueuedSdlEvent queued(event);
+    if (type == SDL_EVENT_TEXT_EDITING || type == SDL_EVENT_TEXT_INPUT)
     {
-    case SDL_EVENT_TEXT_EDITING:
-        event_.edit.text = copyString(event_.edit.text);
-        break;
-    case SDL_EVENT_TEXT_EDITING_CANDIDATES:
-        event_.edit_candidates.candidates = copyStringList(
-            event_.edit_candidates.candidates,
-            event_.edit_candidates.num_candidates);
-        break;
-    case SDL_EVENT_TEXT_INPUT:
-        event_.text.text = copyString(event_.text.text);
-        break;
-    case SDL_EVENT_DROP_BEGIN:
-    case SDL_EVENT_DROP_FILE:
-    case SDL_EVENT_DROP_TEXT:
-    case SDL_EVENT_DROP_COMPLETE:
-    case SDL_EVENT_DROP_POSITION:
-        event_.drop.source = copyString(event_.drop.source);
-        event_.drop.data = copyString(event_.drop.data);
-        break;
-    case SDL_EVENT_CLIPBOARD_UPDATE:
-        event_.clipboard.mime_types = copyStringList(
-            event_.clipboard.mime_types,
-            event_.clipboard.num_mime_types);
-        break;
-    default:
-        break;
+        auto& text = type == SDL_EVENT_TEXT_EDITING ? queued.event_.edit.text : queued.event_.text.text;
+        queued.text_ = std::make_unique<std::string>(text);
+        text = queued.text_->c_str();
     }
-}
-
-const char* QueuedSdlEvent::copyString(const char* source)
-{
-    if (!source)
-    {
-        return nullptr;
-    }
-    const auto size = std::strlen(source) + 1;
-    auto copy = std::make_unique<char[]>(size);
-    std::memcpy(copy.get(), source, size);
-    const auto* result = copy.get();
-    strings_.push_back(std::move(copy));
-    return result;
-}
-
-const char** QueuedSdlEvent::copyStringList(const char* const* source, int count)
-{
-    if (!source)
-    {
-        return nullptr;
-    }
-    stringList_ = std::make_unique<const char*[]>(count);
-    for (int i = 0; i < count; ++i)
-    {
-        stringList_[i] = copyString(source[i]);
-    }
-    return stringList_.get();
+    return queued;
 }
 
 PresentGeometrySnapshot computePresentLayout(const PresentLayoutInput& input, std::uint64_t revision)
@@ -73,149 +25,50 @@ PresentGeometrySnapshot computePresentLayout(const PresentLayoutInput& input, st
     assert(input.uiWidth > 0 && input.uiHeight > 0);
     assert(input.ratioX > 0.0 && input.ratioY > 0.0);
 
-    PresentGeometrySnapshot geometry;
-    geometry.revision = revision;
-    geometry.windowWidth = input.windowWidth;
-    geometry.windowHeight = input.windowHeight;
-    geometry.uiWidth = input.uiWidth;
-    geometry.uiHeight = input.uiHeight;
-
-    const double sourceWidth = input.textureWidth * input.ratioX;
-    const double sourceHeight = input.textureHeight * input.ratioY;
     const bool rotated = input.rotation == 90.0 || input.rotation == 270.0;
+    int w = rotated ? input.windowHeight : input.windowWidth;
+    int h = rotated ? input.windowWidth : input.windowHeight;
     if (input.keepRatio)
     {
-        const double scale = rotated
-            ? std::min(input.windowWidth / sourceHeight, input.windowHeight / sourceWidth)
-            : std::min(input.windowWidth / sourceWidth, input.windowHeight / sourceHeight);
-        geometry.presentRect.w = static_cast<int>(sourceWidth * scale);
-        geometry.presentRect.h = static_cast<int>(sourceHeight * scale);
-        geometry.presentRect.x = (input.windowWidth - geometry.presentRect.w) / 2;
-        geometry.presentRect.y = (input.windowHeight - geometry.presentRect.h) / 2;
+        const double width = input.textureWidth * input.ratioX, height = input.textureHeight * input.ratioY;
+        const double scale = std::min(w / width, h / height);
+        w = static_cast<int>(width * scale);
+        h = static_cast<int>(height * scale);
     }
-    else if (rotated)
-    {
-        geometry.presentRect = {
-            (input.windowHeight - input.windowWidth) / 2,
-            (input.windowWidth - input.windowHeight) / 2,
-            input.windowHeight,
-            input.windowWidth,
-        };
-    }
-    else
-    {
-        geometry.presentRect = {0, 0, input.windowWidth, input.windowHeight};
-    }
-    return geometry;
+    return {revision, input.windowWidth, input.windowHeight,
+        {(input.windowWidth - w) / 2, (input.windowHeight - h) / 2, w, h}, input.uiWidth, input.uiHeight};
 }
 
 bool applyWindowResizeToPresentLayout(PresentLayoutInput& input, const SDL_Event& event)
 {
-    if (event.type != SDL_EVENT_WINDOW_RESIZED)
-    {
-        return false;
-    }
+    if (event.type != SDL_EVENT_WINDOW_RESIZED) return false;
     input.windowWidth = event.window.data1;
     input.windowHeight = event.window.data2;
     return true;
 }
 
-TouchSample makeTouchSample(
-    TouchPhase phase,
-    TouchFingerKey key,
-    float normalizedX,
-    float normalizedY,
-    float normalizedDx,
-    float normalizedDy,
-    float pressure,
-    SDL_WindowID windowId,
-    std::uint64_t timestamp,
-    const PresentGeometrySnapshot& geometry)
+UiPoint PresentGeometrySnapshot::toUiPosition(WindowPoint point) const
 {
-    assert(geometry.windowWidth > 0 && geometry.windowHeight > 0);
-    assert(geometry.presentRect.w > 0 && geometry.presentRect.h > 0);
-    assert(geometry.uiWidth > 0 && geometry.uiHeight > 0);
-
-    TouchSample sample;
-    sample.phase = phase;
-    sample.key = key;
-#ifdef __ANDROID__
-    sample.cancelScope = TouchCancelScope::All;
-#endif
-    sample.windowPosition = {
-        normalizedX * static_cast<float>(geometry.windowWidth - 1),
-        normalizedY * static_cast<float>(geometry.windowHeight - 1),
-    };
-    sample.windowDelta = {
-        normalizedDx * static_cast<float>(geometry.windowWidth - 1),
-        normalizedDy * static_cast<float>(geometry.windowHeight - 1),
-    };
-    sample.uiPosition = geometry.toUiPosition(sample.windowPosition);
-    sample.uiDelta = geometry.toUiDelta(sample.windowDelta);
-    sample.insidePresent = geometry.insidePresent(sample.windowPosition);
-    sample.pressure = pressure;
-    sample.windowId = windowId;
-    sample.timestamp = timestamp;
-    return sample;
+    return toUiDelta({point.x - presentRect.x, point.y - presentRect.y});
 }
 
-bool isResidualSyntheticPointerEvent(const SDL_Event& event)
+UiPoint PresentGeometrySnapshot::toUiDelta(WindowPoint delta) const
 {
-    switch (event.type)
-    {
-    case SDL_EVENT_MOUSE_MOTION:
-        return event.motion.which == SDL_TOUCH_MOUSEID;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        return event.button.which == SDL_TOUCH_MOUSEID;
-    case SDL_EVENT_MOUSE_WHEEL:
-        return event.wheel.which == SDL_TOUCH_MOUSEID;
-    case SDL_EVENT_FINGER_DOWN:
-    case SDL_EVENT_FINGER_MOTION:
-    case SDL_EVENT_FINGER_UP:
-    case SDL_EVENT_FINGER_CANCELED:
-        return event.tfinger.touchID == SDL_MOUSE_TOUCHID || event.tfinger.touchID == SDL_PEN_TOUCHID;
-    default:
-        return false;
-    }
+    assert(presentRect.w > 0 && presentRect.h > 0);
+    return {delta.x * uiWidth / presentRect.w, delta.y * uiHeight / presentRect.h};
 }
 
-bool PrimaryPointerTracker::onDown(TouchFingerKey key)
+bool PresentGeometrySnapshot::insidePresent(WindowPoint point) const
 {
-    const bool startsSequence = contacts_.empty();
-    contacts_.insert(key);
-    if (startsSequence)
-    {
-        primary_ = key;
-        hasPrimary_ = true;
-        return true;
-    }
-    return false;
+    return point.x >= presentRect.x && point.x < presentRect.x + presentRect.w
+        && point.y >= presentRect.y && point.y < presentRect.y + presentRect.h;
 }
 
-void PrimaryPointerTracker::onTerminal(TouchFingerKey key)
+SDL_Rect PresentGeometrySnapshot::toWindowRect(UiRect frame) const
 {
-    contacts_.erase(key);
-    if (hasPrimary_ && primary_ == key)
-    {
-        hasPrimary_ = false;
-    }
-    if (contacts_.empty())
-    {
-        primary_ = {};
-    }
-}
-
-bool PrimaryPointerTracker::isPrimary(TouchFingerKey key) const
-{
-    return hasPrimary_ && primary_ == key;
-}
-
-void PrimaryPointerTracker::reset()
-{
-    contacts_.clear();
-    primary_ = {};
-    hasPrimary_ = false;
+    assert(uiWidth > 0 && uiHeight > 0);
+    return {presentRect.x + frame.x * presentRect.w / uiWidth, presentRect.y + frame.y * presentRect.h / uiHeight,
+        frame.w * presentRect.w / uiWidth, frame.h * presentRect.h / uiHeight};
 }
 
 PointerInput& PointerInput::instance()
@@ -226,294 +79,111 @@ PointerInput& PointerInput::instance()
 
 bool PointerInput::initializeActions()
 {
-    if (applicationContextMenuEventType_ != 0)
-    {
-        return true;
-    }
-    const auto firstType = SDL_RegisterEvents(1);
-    if (firstType == 0)
-    {
-        return false;
-    }
-    applicationContextMenuEventType_ = firstType;
-    return true;
+    if (!contextMenu_) contextMenu_ = SDL_RegisterEvents(1);
+    return contextMenu_ != 0;
 }
 
 bool PointerInput::enqueueApplicationContextMenuAction() const
 {
-    if (applicationContextMenuEventType_ == 0)
-    {
-        return false;
-    }
-    SDL_Event event = {};
-    event.type = applicationContextMenuEventType_;
-    return SDL_PushEvent(&event);
+    SDL_Event event{};
+    event.type = contextMenu_;
+    return contextMenu_ && SDL_PushEvent(&event);
 }
 
 bool PointerInput::isApplicationContextMenuEvent(const SDL_Event& event) const
 {
-    return applicationContextMenuEventType_ != 0
-        && event.type == applicationContextMenuEventType_;
+    return contextMenu_ && event.type == contextMenu_;
 }
 
-void PointerInput::discardPendingUserInput()
+std::optional<PointerEvent> PointerInput::process(const SDL_Event& event, TouchPolicy policy)
 {
-    std::erase_if(pending_, [this](const QueuedSdlEvent& queued) {
-        const auto& event = queued.event();
-        if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION
-            || event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
-            processFingerEvent(event);
-        return isPointerEventType(event.type) || isApplicationContextMenuEvent(event)
-            || event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP
-            || event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING
-            || event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION
-            || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
-    });
-    // Touch contacts held during loading must be released before interacting with the next screen.
-    rejectActiveTouchContacts();
-}
-
-bool PointerInput::isPointerEventType(std::uint32_t type)
-{
-    switch (type)
-    {
-    case SDL_EVENT_MOUSE_MOTION:
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-    case SDL_EVENT_MOUSE_WHEEL:
-    case SDL_EVENT_FINGER_DOWN:
-    case SDL_EVENT_FINGER_MOTION:
-    case SDL_EVENT_FINGER_UP:
-    case SDL_EVENT_FINGER_CANCELED:
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool PointerInput::frontIsPointer() const
-{
-    return !pending_.empty() && isPointerEventType(pending_.front().event().type);
-}
-
-QueuedSdlEvent PointerInput::popPending()
-{
-    assert(!pending_.empty());
-    auto event = std::move(pending_.front());
-    pending_.pop_front();
-    return event;
-}
-
-UiPoint PresentGeometrySnapshot::toUiPosition(WindowPoint windowPosition) const
-{
-    assert(presentRect.w > 0 && presentRect.h > 0);
-    return {
-        (windowPosition.x - presentRect.x) * uiWidth / presentRect.w,
-        (windowPosition.y - presentRect.y) * uiHeight / presentRect.h,
-    };
-}
-
-UiPoint PresentGeometrySnapshot::toUiDelta(WindowPoint windowDelta) const
-{
-    assert(presentRect.w > 0 && presentRect.h > 0);
-    return {
-        windowDelta.x * uiWidth / presentRect.w,
-        windowDelta.y * uiHeight / presentRect.h,
-    };
-}
-
-bool PresentGeometrySnapshot::insidePresent(WindowPoint windowPosition) const
-{
-    return windowPosition.x >= presentRect.x
-        && windowPosition.x < presentRect.x + presentRect.w
-        && windowPosition.y >= presentRect.y
-        && windowPosition.y < presentRect.y + presentRect.h;
-}
-
-SDL_Rect PresentGeometrySnapshot::toWindowRect(UiRect frame) const
-{
-    assert(uiWidth > 0 && uiHeight > 0);
-    return { presentRect.x + frame.x * presentRect.w / uiWidth,
-        presentRect.y + frame.y * presentRect.h / uiHeight,
-        frame.w * presentRect.w / uiWidth, frame.h * presentRect.h / uiHeight };
-}
-
-PointerEvent PointerInput::makeMousePointerEvent(const SDL_Event& event)
-{
-    assert(geometry_.presentRect.w > 0 && geometry_.presentRect.h > 0);
-    PointerEvent pointer;
-    pointer.source = PointerSource::Mouse;
+    using enum PointerPhase;
+    PointerEvent pointer{.timestamp = event.common.timestamp};
+    WindowPoint point{};
     switch (event.type)
     {
     case SDL_EVENT_MOUSE_MOTION:
-        pointer.phase = PointerPhase::Motion;
+        pointer.phase = Motion;
         pointer.pointerId = event.motion.which;
-        pointer.windowPosition = {event.motion.x, event.motion.y};
-        pointer.windowDelta = {event.motion.xrel, event.motion.yrel};
-        pointer.timestamp = event.motion.timestamp;
-        pointer.windowId = event.motion.windowID;
-        mouseWindowPosition_ = pointer.windowPosition;
+        point = {event.motion.x, event.motion.y};
+        pointer.uiDelta = geometry_.toUiDelta({event.motion.xrel, event.motion.yrel});
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        pointer.phase = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
-            ? PointerPhase::ButtonDown
-            : PointerPhase::ButtonUp;
+        pointer.phase = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? ButtonDown : ButtonUp;
         pointer.pointerId = event.button.which;
         pointer.button = event.button.button;
-        pointer.buttonDown = event.button.down;
         pointer.clicks = event.button.clicks;
-        pointer.windowPosition = {event.button.x, event.button.y};
-        pointer.timestamp = event.button.timestamp;
-        pointer.windowId = event.button.windowID;
-        mouseWindowPosition_ = pointer.windowPosition;
+        point = {event.button.x, event.button.y};
         break;
     case SDL_EVENT_MOUSE_WHEEL:
-        pointer.phase = PointerPhase::Wheel;
+        pointer.phase = Wheel;
         pointer.pointerId = event.wheel.which;
-        pointer.windowPosition = {event.wheel.mouse_x, event.wheel.mouse_y};
         pointer.wheel = {event.wheel.x, event.wheel.y};
-        pointer.timestamp = event.wheel.timestamp;
-        pointer.windowId = event.wheel.windowID;
-        mouseWindowPosition_ = pointer.windowPosition;
+        point = {event.wheel.mouse_x, event.wheel.mouse_y};
         break;
     default:
-        assert(false);
-    }
-    pointer.uiPosition = geometry_.toUiPosition(pointer.windowPosition);
-    pointer.uiDelta = geometry_.toUiDelta(pointer.windowDelta);
-    pointer.insidePresent = geometry_.insidePresent(pointer.windowPosition);
-    logicalPointerUiPosition_ = pointer.uiPosition;
-    mouseHover_ = pointer.insidePresent;
-    return pointer;
-}
-
-PointerEvent PointerInput::makeTouchPointerEvent(const TouchSample& sample) const
-{
-    PointerEvent pointer;
-    switch (sample.phase)
     {
-    case TouchPhase::Down:
-        pointer.phase = PointerPhase::ButtonDown;
-        pointer.buttonDown = true;
-        break;
-    case TouchPhase::Motion:
-        pointer.phase = PointerPhase::Motion;
-        break;
-    case TouchPhase::Up:
-        pointer.phase = PointerPhase::ButtonUp;
-        break;
-    case TouchPhase::Canceled:
-        pointer.phase = PointerPhase::Cancel;
-        break;
-    }
-    pointer.source = PointerSource::Touch;
-    pointer.pointerId = static_cast<std::uint64_t>(sample.key.fingerId);
-    pointer.button = SDL_BUTTON_LEFT;
-    pointer.windowPosition = sample.windowPosition;
-    pointer.windowDelta = sample.windowDelta;
-    pointer.uiPosition = sample.uiPosition;
-    pointer.uiDelta = sample.uiDelta;
-    pointer.insidePresent = sample.insidePresent;
-    pointer.timestamp = sample.timestamp;
-    pointer.windowId = sample.windowId;
-    return pointer;
-}
-
-std::optional<FingerEventDispatch> PointerInput::processFingerEvent(const SDL_Event& event)
-{
-    if (!isPointerEventType(event.type) || isResidualSyntheticPointerEvent(event))
-    {
-        return std::nullopt;
-    }
-    if (event.type != SDL_EVENT_FINGER_DOWN
-        && event.type != SDL_EVENT_FINGER_MOTION
-        && event.type != SDL_EVENT_FINGER_UP
-        && event.type != SDL_EVENT_FINGER_CANCELED)
-    {
-        return std::nullopt;
-    }
-
-    const TouchFingerKey key{event.tfinger.touchID, event.tfinger.fingerID};
-    if (rejectedPhysicalContacts_.contains(key))
-    {
-        if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+        assert(isFingerEvent(event.type));
+        const auto& finger = event.tfinger;
+        if (finger.touchID == SDL_MOUSE_TOUCHID || finger.touchID == SDL_PEN_TOUCHID) return {};
+        pointer.source = PointerSource::Touch;
+        pointer.pointerId = finger.fingerID;
+        pointer.touchId = finger.touchID;
+        pointer.button = SDL_BUTTON_LEFT;
+#ifdef __ANDROID__
+        pointer.cancelScope = TouchCancelScope::All;
+#endif
+        const int w = geometry_.windowWidth - 1, h = geometry_.windowHeight - 1;
+        point = {finger.x * w, finger.y * h};
+        pointer.uiDelta = geometry_.toUiDelta({finger.dx * w, finger.dy * h});
+        switch (event.type)
         {
-            rejectedPhysicalContacts_.erase(key);
-            physicalContacts_.erase(key);
-            primaryTracker_.onTerminal(key);
+        case SDL_EVENT_FINGER_DOWN: pointer.phase = ButtonDown; break;
+        case SDL_EVENT_FINGER_MOTION: pointer.phase = Motion; break;
+        case SDL_EVENT_FINGER_UP: pointer.phase = ButtonUp; break;
+        case SDL_EVENT_FINGER_CANCELED: pointer.phase = Cancel; break;
         }
-        return std::nullopt;
     }
-    if (event.type != SDL_EVENT_FINGER_DOWN && !physicalContacts_.contains(key))
-    {
-        return std::nullopt;
     }
-    bool primary = primaryTracker_.isPrimary(key);
-    if (event.type == SDL_EVENT_FINGER_DOWN)
+    pointer.uiPosition = geometry_.toUiPosition(point);
+    pointer.insidePresent = geometry_.insidePresent(point);
+    if (pointer.source == PointerSource::Mouse)
     {
-        physicalContacts_.insert(key);
-        primary = primaryTracker_.onDown(key);
+        if (pointer.pointerId == SDL_TOUCH_MOUSEID) return {};
+        mouseHover_ = pointer.insidePresent;
+        position_ = pointer.uiPosition;
+        return pointer;
     }
 
-    TouchPhase phase{};
-    switch (event.type)
+    // A secondary contact never becomes primary, even after the first finger lifts.
+    const auto key = pointer.contact();
+    auto it = contacts_.find(key);
+    if (pointer.phase == ButtonDown && it == contacts_.end())
     {
-    case SDL_EVENT_FINGER_DOWN: phase = TouchPhase::Down; break;
-    case SDL_EVENT_FINGER_MOTION: phase = TouchPhase::Motion; break;
-    case SDL_EVENT_FINGER_UP: phase = TouchPhase::Up; break;
-    case SDL_EVENT_FINGER_CANCELED: phase = TouchPhase::Canceled; break;
-    default: assert(false);
+        auto first = pointer.insidePresent ? Contact::Primary : Contact::Outside;
+        it = contacts_.emplace(key, contacts_.empty() ? first : Contact::Secondary).first;
     }
-
-    FingerEventDispatch dispatch;
-    dispatch.primary = primary;
-    dispatch.sample = makeTouchSample(
-        phase,
-        key,
-        event.tfinger.x,
-        event.tfinger.y,
-        event.tfinger.dx,
-        event.tfinger.dy,
-        event.tfinger.pressure,
-        event.tfinger.windowID,
-        event.tfinger.timestamp,
-        geometry_);
-
-    if (primary && phase == TouchPhase::Down)
+    if (it == contacts_.end()) return {};
+    const auto contact = it->second;
+    if (pointer.phase == Cancel && pointer.cancelScope == TouchCancelScope::All)
     {
-        primaryGameSequenceActive_ = dispatch.sample.insidePresent;
+        // Android may report a secondary finger first. The whole gesture is over.
+        contacts_.clear();
+        return pointer;
     }
-    dispatch.primaryGameEligible = primary && primaryGameSequenceActive_;
-
-    if (primary)
+    if (pointer.phase == ButtonUp || pointer.phase == Cancel) contacts_.erase(it);
+    if (contact == Contact::Rejected) return {};
+    if (contact != Contact::Secondary)
     {
         clearMouseHover();
-        logicalPointerUiPosition_ = dispatch.sample.uiPosition;
+        position_ = pointer.uiPosition;
     }
-    if (phase == TouchPhase::Up || phase == TouchPhase::Canceled)
-    {
-        physicalContacts_.erase(key);
-        primaryTracker_.onTerminal(key);
-        dispatch.physicalSequenceEnded = physicalContacts_.empty();
-        if (dispatch.physicalSequenceEnded)
-        {
-            primaryGameSequenceActive_ = false;
-        }
-    }
-    return dispatch;
-}
-
-void PointerInput::resetTouchState()
-{
-    primaryTracker_.reset();
-    physicalContacts_.clear();
-    rejectedPhysicalContacts_.clear();
-    primaryGameSequenceActive_ = false;
+    if (policy == TouchPolicy::PrimaryPointer && contact != Contact::Primary) return {};
+    return pointer;
 }
 
 void PointerInput::rejectActiveTouchContacts()
 {
-    rejectedPhysicalContacts_.insert(physicalContacts_.begin(), physicalContacts_.end());
-    primaryGameSequenceActive_ = false;
+    for (auto& [key, contact] : contacts_) contact = Contact::Rejected;
 }

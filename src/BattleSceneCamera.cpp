@@ -140,14 +140,14 @@ std::optional<Pointf> BattleSceneCamera::handleManualInput(
     switch (event.phase)
     {
     case PointerPhase::ButtonDown:
-        if (event.button == BUTTON_LEFT)
+        if (event.button == SDL_BUTTON_LEFT)
         {
             manualDragging_ = event.insidePresent;
         }
         break;
     case PointerPhase::ButtonUp:
     case PointerPhase::Cancel:
-        if (event.button == BUTTON_LEFT)
+        if (event.button == SDL_BUTTON_LEFT)
         {
             manualDragging_ = false;
         }

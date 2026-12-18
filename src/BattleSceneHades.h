@@ -9,7 +9,6 @@
 #include "BattlePlaybackPacing.h"
 #include "BattlePostBattleSummary.h"
 #include "BattlePresentationEffects.h"
-#include "BattleReportCollector.h"
 #include "BattleSceneCamera.h"
 #include "BattleSceneClassicRenderer.h"
 #include "BattleSceneControls.h"
@@ -65,8 +64,6 @@ public:
     UiTask<void> editFormation(UiFlow& ui);
     void swapFormationPositions(int first, int second);
 
-    const BattleReport& getBattleReport() const { return battle_report_.report(); }
-
     bool completedSceneRun() const { return completed_scene_run_; }
 
     const std::optional<KysChess::ChessActionResult>& completedActionResult() const
@@ -80,11 +77,11 @@ private:
     friend class BattlePositionSwap;
     PointerResult handleControlInput(Widget& owner, const PointerEvent& event, const BattleControlLayout& controls);
     void setID(int id);
-    void draw() override;
     void drawBackground() override;
+    void draw() override;
     void drawTopmostOverlay() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onTouchSample(const TouchSample& sample) override;
+    void onDirectTouch(const PointerEvent& sample) override;
     TouchPolicy touchPolicy() const override;
 
 
@@ -100,7 +97,7 @@ private:
     [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui, bool extraPlaybackStep);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
-    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, Widget& owner, BattleControlId control, UiPoint press, UiPoint release);
+    void activateBattleControl(Widget& owner, BattleControlPress press, UiPoint release);
     UiTask<void> playback(UiFlow ui);
     UiTask<void> refreshLog(UiFlow ui, BattleLogView& log);
     void drawPieceInspector();
@@ -136,7 +133,6 @@ private:
 
     std::vector<std::byte> frame_memory_storage_;
     std::vector<BattleStatusVfxUnit> status_vfx_units_;
-    BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
     std::optional<KysChess::ChessActionResult> completed_action_result_;
     std::optional<KysChess::Battle::BattleRuntimeSession> formation_preview_runtime_;
@@ -159,6 +155,7 @@ private:
     Pointf pos_;
     Framing framing_;
     BattlePlaybackPacing playback_pacing_;
+    Point jitter_{};
     int camera_shake_updates_remaining_{ };
     bool completed_scene_run_{ };
     bool half_speed_step_on_next_render_ = true;
@@ -170,8 +167,8 @@ private:
     BattleViewFocus focus_;
     BattleSceneCamera camera_;
     BattleSceneFrameApplier frame_applier_;
-    BattleControlCapture battle_control_capture_;
-    UiPoint battle_control_press_position_{};
+    BattleScenePaperCameraTouch paper_touch_;
+    std::optional<BattleControlPress> control_press_;
 
     std::vector<BattleScenePieceHitTarget> piece_hit_targets_;
     std::vector<Engine::SquareTextureDraw> status_bar_draws_;
@@ -179,8 +176,7 @@ private:
     bool inspector_hint_seen_ = false;
     BattleInspectorLayout inspector_layout_{ };
     std::vector<KysChess::ChessTermMark> inspector_durations_;
-    std::optional<PointerIdentity> piece_pointer_;
-    UiPoint piece_press_position_{ };
+    std::optional<UiPoint> piece_press_;
     int pressed_unit_id_ = -1;
     int touch_unit_id_ = -1;
 };

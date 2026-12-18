@@ -33,7 +33,7 @@ inline constexpr Color context{ 158, 201, 213, 255 };
 inline constexpr Color exclusive{ 210, 182, 229, 255 };
 inline constexpr Color canvasScrim{ 18, 17, 16, 48 };
 inline constexpr Color quietFill{ 12, 11, 10, 48 };
-inline constexpr Color modalFill = panelFill;
+inline constexpr Color detailFill{ 25, 23, 22, 255 };
 inline constexpr Color focusLine{ 236, 232, 214, 255 };
 inline constexpr Color darkLabel{ 32, 27, 20, 255 };
 
@@ -242,10 +242,9 @@ inline void panel(int x, int y, int w, int h, Color fill = panelFill)
     UIRenderer::getInstance()->fillRoundedRect(fill, x, y, w, h, Spacing::panelCorner);
 }
 
-inline void tooltipSurface(UiRect frame)
+inline void popupSurface(UiRect frame)
 {
-    constexpr Color fill{29, 26, 23, 250};
-    panel(frame.x, frame.y, frame.w, frame.h, fill);
+    panel(frame.x, frame.y, frame.w, frame.h, {29, 26, 23, 250});
     UIRenderer::getInstance()->drawRoundedRect(line, frame.x, frame.y, frame.w, frame.h, Spacing::panelCorner);
 }
 
@@ -411,7 +410,7 @@ inline UiRect modalFrame()
     return UiRect{ 328, 234, 624, 252 };
 }
 
-inline void modalShell(UiRect frame, const std::string& title, bool closable = false, Color fill = modalFill)
+inline void modalShell(UiRect frame, const std::string& title, bool closable = false, Color fill = panelFill)
 {
     panel(frame.x, frame.y, frame.w, frame.h, fill);
     label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - (closable ? 100 : 64));

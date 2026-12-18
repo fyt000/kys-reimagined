@@ -76,6 +76,7 @@ def parser():
         review.add_argument("video", type=Path)
         if mode == "compare":
             review.add_argument("other", type=Path)
+            review.add_argument("--check", action="store_true", help="Fail on changed native state or frames")
         review.add_argument("--output", type=Path, required=True)
         review.add_argument("--samples", type=int, default=8)
     return root
@@ -99,9 +100,11 @@ def main(argv=None):
 
             verify_movie(args.file, args.frames, require_audio=args.require_audio)
         elif args.command in ("sheet", "compare"):
-            from .review import sheet
+            from .review import check_takes, sheet
 
             sheet(args.video, args.output, args.samples, getattr(args, "other", None))
+            if getattr(args, "check", False):
+                check_takes(args.video, args.other)
         else:
             project.run(args)
     except ModuleNotFoundError as exc:

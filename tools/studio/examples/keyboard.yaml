@@ -1,0 +1,14 @@
+# Use demo/backbone.json. Tab reaches the header. Return opens the prompt and cancels by default.
+scene: reward
+frames: 41
+simplified: false
+events:
+  - [2, key, Tab]
+  - [7, key, Return]
+  - [12, key, Return]
+  # Shift+Tab returns to the grid. Select the next role, then keep the pool using the keyboard.
+  - [17, key, Shift+Tab]
+  - [22, key, Right]
+  - [27, key, Escape]
+  - [32, key, Right]
+  - [37, key, Return]

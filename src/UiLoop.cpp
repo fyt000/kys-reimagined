@@ -1,13 +1,10 @@
 #include "UiLoop.h"
-#include "UiInput.h"
 #include "SpriteDecodeJob.h"
 
 #include <algorithm>
 #include <boost/asio/executor_work_guard.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/cobalt/op.hpp>
 #include <boost/cobalt/race.hpp>
-#include <boost/cobalt/this_coro.hpp>
 #include <cassert>
 #ifndef __EMSCRIPTEN__
 #include <boost/asio/thread_pool.hpp>
@@ -25,6 +22,12 @@ boost::asio::any_io_executor UiLoop::workerExecutor()
 }
 #endif
 
+UiLoop::UiLoop(std::function<void()> frame, Clock::duration interval, bool fixedStep, std::function<bool()> inputPending) :
+    frame_(std::move(frame)), inputPending_(std::move(inputPending)), interval_(interval), fixedStep_(fixedStep)
+{
+    assert(interval > Clock::duration::zero());
+}
+
 UiLoop::~UiLoop() = default;
 
 SpriteDecoder& UiLoop::spriteDecoder()
@@ -33,29 +36,13 @@ SpriteDecoder& UiLoop::spriteDecoder()
     return *decoder_;
 }
 
-UiLoop* UiLoop::active_{ };
-
-UiLoop::UiLoop(std::function<void()> frame, std::chrono::steady_clock::duration animationInterval, bool fixedStep) :
-    frame_(std::move(frame)),
-    animationInterval_(animationInterval),
-    fixedStep_(fixedStep)
-{
-    assert(animationInterval_ > std::chrono::steady_clock::duration::zero());
-}
-
-UiLoop& UiLoop::current()
-{
-    assert(active_);
-    return *active_;
-}
-
-void UiLoop::start(UiTask<void> task)
+void UiLoop::start(UiTask<> task)
 {
     assert(!active_ && "UI event loops cannot nest; use co_await");
     active_ = this;
     context_.restart();
-    frameStart_ = std::chrono::steady_clock::now();
-    nextAnimationTick_ = fixedStep_ ? frameStart_ + animationInterval_ : frameStart_;
+    frameStart_ = Clock::now();
+    nextAnimationTick_ = fixedStep_ ? frameStart_ + interval_ : frameStart_;
     running_.emplace(supervise(std::move(task), boost::asio::executor_arg, executor()));
 }
 
@@ -71,82 +58,41 @@ bool UiLoop::iterate()
         frameRequested_.offer(true);
         context_.poll();
     }
-    return collectResult();
+    if (!running_->ready()) return true;
+    finish();
+    return false;
 }
 
 void UiLoop::finish()
 {
-    if (running_)
-    {
-        context_.run();
-        assert(running_->ready());
-        collectResult();
-    }
-}
-
-bool UiLoop::collectResult()
-{
-    if (!running_->ready())
-    {
-        return true;
-    }
+    if (!running_) return;
+    if (!running_->ready()) context_.run();
+    assert(running_->ready());
     auto completed = std::move(*running_);
     running_.reset();
     active_ = nullptr;
     completed.get();
-    return false;
 }
 
-boost::cobalt::promise<void> UiLoop::supervise(UiTask<void> task, boost::asio::executor_arg_t, boost::asio::any_io_executor)
+boost::cobalt::promise<void> UiLoop::supervise(UiTask<> task, boost::asio::executor_arg_t, boost::asio::any_io_executor)
 {
     auto work = boost::asio::make_work_guard(context_);
-    // Defer starting UI flows until SDL_AppInit returns and the platform loop is running.
+    // Defer the application until SDL_AppInit returns. Either side failing cancels and joins the other.
     co_await boost::asio::post(boost::cobalt::use_op);
     co_await boost::cobalt::left_race(std::move(task), pump());
 }
 
-UiTask<void> UiLoop::nextAnimationTick()
-{
-    const auto executor = co_await boost::cobalt::this_coro::executor;
-    assert(active_ == this && &executor.context() == &context_);
-    co_await animationTick_.wait();
-}
-
-UiTask<void> UiLoop::nextDisplayFrame()
-{
-    const auto executor = co_await boost::cobalt::this_coro::executor;
-    assert(active_ == this && &executor.context() == &context_);
-    co_await displayFrame_.wait();
-}
-
-UiTask<void> UiLoop::delay(std::chrono::steady_clock::duration duration)
-{
-    if (fixedStep_)
-    {
-        const auto deadline = frameStart_ + duration;
-        do { co_await nextAnimationTick(); } while (frameStart_ < deadline);
-        co_return;
-    }
-    boost::asio::steady_timer timer(co_await boost::cobalt::this_coro::executor);
-    timer.expires_after(std::max(duration, std::chrono::steady_clock::duration::zero()));
-    co_await timer.async_wait(boost::cobalt::use_op);
-}
-
-UiTask<void> UiLoop::pump()
+UiTask<> UiLoop::pump()
 {
     for (;;)
     {
-        co_await frameRequested_.wait();
+        co_await frameRequested_;
         frame_();
-        const auto now = frameStart_ = fixedStep_ ? nextAnimationTick_ : std::chrono::steady_clock::now();
-        if (now >= nextAnimationTick_)
+        frameStart_ = fixedStep_ ? nextAnimationTick_ : Clock::now();
+        if (frameStart_ >= nextAnimationTick_)
         {
-            // Rendering follows SDL; game animation keeps its fixed cadence regardless of display refresh rate.
-            nextAnimationTick_ += animationInterval_;
-            if (nextAnimationTick_ <= now)
-            {
-                nextAnimationTick_ = now + animationInterval_;
-            }
+            nextAnimationTick_ += interval_;
+            if (nextAnimationTick_ <= frameStart_) nextAnimationTick_ = frameStart_ + interval_;
             animationTick_.notify();
         }
         displayFrame_.notify();

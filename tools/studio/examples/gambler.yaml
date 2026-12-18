@@ -1,0 +1,13 @@
+# Use demo/gambler.json. Select an opening ban (5) and apply it (10).
+scene: reward
+frames: 36
+simplified: false
+events:
+  - [2, click, 291, 166]
+  - [7, click, 1084, 601]
+  # Cancel skipping the rest (15, 20). The same role remains selected and disabled.
+  - [12, click, 1157, 48]
+  - [17, click, 459, 389]
+  # Confirm skipping the remaining bans (25) and reach the shop (30, 35).
+  - [22, click, 1157, 48]
+  - [27, click, 835, 393]

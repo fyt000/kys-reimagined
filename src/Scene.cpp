@@ -8,10 +8,7 @@
 #include <map>
 #include <queue>
 
-Scene::Scene()
-{
-    setBackgroundPolicy(UiBackground::None);
-}
+Scene::Scene() : UiScreen(UiLayer::World) {}
 
 void Scene::calViewRegion()
 {
@@ -68,93 +65,40 @@ int Scene::calTowards(int x1, int y1, int x2, int y2)
     return Towards_None;
 }
 
-void Scene::changeTowardsByKey(Keycode key)
+int Scene::movementDirection()
 {
-    int tw = getTowardsByKey(key);
-    if (tw != Towards_None)
+    auto& pads = Engine::getInstance()->gamepads;
+    const auto axis = [&pads](SDL_GamepadAxis control) {
+        const auto value = pads.input(control);
+        return std::abs(value) < 10000 ? 0.f : float(value);
+    };
+    int direction = realTowardsToFaceTowards({axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)});
+    struct Binding
     {
-        towards_ = tw;
-    }
-}
-
-int Scene::getTowardsByKey(Keycode key)
-{
-    int tw = Towards_None;
-    switch (key)
+        SDL_GamepadButton button;
+        SDL_Keycode letter, arrow;
+        int facing;
+    };
+    static constexpr Binding moves[] = {
+        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDLK_A, SDLK_LEFT, Towards_LeftUp},
+        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDLK_S, SDLK_DOWN, Towards_LeftDown},
+        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDLK_D, SDLK_RIGHT, Towards_RightDown},
+        {SDL_GAMEPAD_BUTTON_DPAD_UP, SDLK_W, SDLK_UP, Towards_RightUp},
+    };
+    for (const auto& move : moves)
+        if (pads.input(move.button)) direction = move.facing;
+    for (const auto& move : moves)
+        if (Engine::checkKeyPress(move.letter)) direction = move.facing;
+    // A newly pressed arrow takes precedence over a held direction.
+    enum { Left, Down, Right, Up };
+    for (int i : {Right, Left, Down, Up})
     {
-    case K_LEFT:
-        tw = Towards_LeftUp;
-        break;
-    case K_RIGHT:
-        tw = Towards_RightDown;
-        break;
-    case K_UP:
-        tw = Towards_RightUp;
-        break;
-    case K_DOWN:
-        tw = Towards_LeftDown;
-        break;
+        const auto& move = moves[i];
+        if ((move.facing != previousDirection_ || direction == Towards_None) && Engine::checkKeyPress(move.arrow))
+            direction = move.facing;
     }
-    return tw;
-}
-
-Keycode Scene::readMovementKey()
-{
-    auto* engine = Engine::getInstance();
-    Keycode pressed = K_UNKNOWN;
-    auto axisX = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
-    auto axisY = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
-    if (abs(axisX) < 10000)
-    {
-        axisX = 0;
-    }
-    if (abs(axisY) < 10000)
-    {
-        axisY = 0;
-    }
-    if (axisX || axisY)
-    {
-        switch (realTowardsToFaceTowards({ float(axisX), float(axisY) }))
-        {
-        case Towards_LeftUp: pressed = K_LEFT; break;
-        case Towards_LeftDown: pressed = K_DOWN; break;
-        case Towards_RightDown: pressed = K_RIGHT; break;
-        case Towards_RightUp: pressed = K_UP; break;
-        }
-    }
-
-    for (const auto [button, key] : {
-             std::pair{ GAMEPAD_BUTTON_DPAD_LEFT, K_LEFT },
-             { GAMEPAD_BUTTON_DPAD_DOWN, K_DOWN },
-             { GAMEPAD_BUTTON_DPAD_RIGHT, K_RIGHT },
-             { GAMEPAD_BUTTON_DPAD_UP, K_UP } })
-    {
-        if (engine->gameControllerGetButton(button))
-        {
-            pressed = key;
-        }
-    }
-    for (const auto [key, direction] : {
-             std::pair{ K_A, K_LEFT }, { K_S, K_DOWN }, { K_D, K_RIGHT }, { K_W, K_UP } })
-    {
-        if (engine->checkKeyPress(key))
-        {
-            pressed = direction;
-        }
-    }
-    for (auto key = int(K_RIGHT); key <= int(K_UP); ++key)
-    {
-        if (key != pre_pressed_ && engine->checkKeyPress(key))
-        {
-            pressed = key;
-        }
-    }
-    if (pressed == K_UNKNOWN && engine->checkKeyPress(pre_pressed_))
-    {
-        pressed = pre_pressed_;
-    }
-    pre_pressed_ = pressed;
-    return pressed;
+    previousDirection_ = direction;
+    return direction;
 }
 
 void Scene::getTowardsPosition(int x0, int y0, int tw, int* x1, int* y1)

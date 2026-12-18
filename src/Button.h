@@ -1,44 +1,20 @@
-#ifndef KYS_SRC_BUTTON_H
-#define KYS_SRC_BUTTON_H
+#pragma once
 
-#include "ChessUiStyle.h"
-#include "TextBox.h"
-#include <optional>
+#include "UiRegion.h"
 
-class Button : public TextBox
+class Button final : public UiRegion
 {
-    bool flat_primary_{};
-    std::optional<KysChess::ChessUiStyle::Icon> flat_icon_;
+public:
+    using Icon = KysChess::ChessUiStyle::Icon;
+    Button(std::string text, UiRect frame, int size = 20, bool primary = false, std::optional<Icon> icon = {}) :
+        UiRegion(frame), text(std::move(text)), font_size_(size), primary_(primary), icon_(icon) {}
 
-  public:
-    Button()
-    {
-        setPointerBehavior(PointerBehavior::Click);
-        resize_with_text_ = true;
-    }
+    std::string text;
+    bool destructive{}, selected{}, action{};
 
+private:
     void draw() override;
-
-    auto& setFlatStyle(this auto& self, int width, int height)
-    {
-        auto& button = static_cast<Button&>(self);
-        button.resize_with_text_ = false;
-        button.setSize(width, height);
-        return self;
-    }
-
-    auto& setFlatPrimary(this auto& self, bool value)
-    {
-        static_cast<Button&>(self).flat_primary_ = value;
-        return self;
-    }
-
-    auto& setFlatIcon(this auto& self, KysChess::ChessUiStyle::Icon icon)
-    {
-        auto& button = static_cast<Button&>(self);
-        button.flat_icon_ = icon;
-        return self;
-    }
+    int font_size_;
+    bool primary_;
+    std::optional<Icon> icon_;
 };
-
-#endif // KYS_SRC_BUTTON_H

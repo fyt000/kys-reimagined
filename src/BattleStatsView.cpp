@@ -1,11 +1,12 @@
 #include "BattleStatsView.h"
 #include "ChessGameContent.h"
 #include "ChessCombo.h"
+#include "ChessUiCommon.h"
 #include "ChessBattleTerms.h"
 #include "BattleLogView.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
-#include "UiFocus.h"
+#include "Button.h"
 #include "UiGeometry.h"
 
 #include "BattleLogPresenter.h"
@@ -44,58 +45,34 @@ void fittedText(const std::string &text, int size, int x, int y, int width, Colo
     size = std::min(size, width * 2 / units);
     Font::getInstance()->draw(text, size, rightAligned ? x + width - textWidth(text, size) : x, y, color);
 }
-
-std::string synergyProgress(const ChessComboMetadata &combo)
-{
-    assert(!combo.thresholds.empty());
-    const int threshold =
-        combo.nextThresholdIndex >= 0 ? combo.nextThresholdIndex : static_cast<int>(combo.thresholds.size()) - 1;
-    return std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount);
-}
 } // namespace
 
 BattleStatsView::BattleStatsView(BattlePostBattleSummary summary, const BattleReport& report,
     const ChessGameContent& content, const PreparedChessBattle& prepared,
     const std::array<std::optional<ChessTalentId>, 2>& talents, std::string context) :
-    summary_(std::move(summary)),
+    // Keep the final battlefield in the main render target while the report is open.
+    UiScreen(UiLayer::World), summary_(std::move(summary)),
     report_(report),
     content_(content),
     teams_(buildChessBattleResultTeams(summary_, report, prepared, content, talents)),
-    context_(std::move(context)),
-    background_(Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture()), &Engine::destroyTexture)
+    context_(std::move(context))
 {
-    setBackgroundPolicy(UiBackground::None);
-    actions_ = addChild<UiFocusGroup>();
-    focusChild(0);
-    for (int i = 0; i < buttons_.size(); ++i)
-    {
-        buttons_[i] = actions_->addChild<UiRegion>();
-        buttons_[i]->onClick([this, i](UiFlow ui) { return selectAction(std::move(ui), i); });
-    }
-    actions_->focusChild(0);
+    setFocusNavigation(UiFocusDirection::Horizontal);
+    auto* log = addChild<Button>("日誌", UiRect{}, 18, false, Icon::Book);
+    log->onClick([this](UiFlow ui) -> UiTask<> {
+        BattleLogView view(BattleLogPresenter().present(summary_, report_));
+        co_await ui.run(view);
+    });
+    addChild<Button>("繼續", UiRect{}, 18, true, Icon::Right)->onClick(resultAction());
+    log->focus();
 }
 
 void BattleStatsView::layout()
 {
-    for (int i = 0; i < buttons_.size(); ++i)
-        buttons_[i]->setFrame(actionRect(i));
-}
-
-void BattleStatsView::drawBackground()
-{
-    auto *engine = Engine::getInstance();
-    if (background_)
-        engine->renderTexture(background_.get(), 0, 0, engine->getUIWidth(), engine->getUIHeight());
-}
-
-UiRect BattleStatsView::actionRect(int action) const
-{
-    auto *engine = Engine::getInstance();
-    const auto footer = resultsFooter(engine->getUIWidth(), engine->getUIHeight());
-    constexpr int buttonWidth = 100, buttonHeight = 34;
-    const int startX = footer.x + footer.w - Spacing::gutter - buttonWidth * 2 - Spacing::gap;
-    return {startX + action * (buttonWidth + Spacing::gap), footer.y + (footer.h - buttonHeight) / 2, buttonWidth,
-            buttonHeight};
+    auto* engine = Engine::getInstance();
+    auto footer = UiGeometry::inset(resultsFooter(engine->getUIWidth(), engine->getUIHeight()), Spacing::gutter, 7);
+    for (int i = getChildCount() - 1; i >= 0; --i)
+        getChild(i)->setFrame(UiGeometry::takeRight(footer, 100, Spacing::gap));
 }
 
 void BattleStatsView::drawTeam(int side, UiRect frame)
@@ -219,10 +196,9 @@ void BattleStatsView::drawTeamSummary(int side, UiRect frame)
         const auto &combo = team.synergies[index];
         const int sx = x + index / rowsPerColumn * columnWidth;
         const int sy = y + index % rowsPerColumn * 20;
-        const auto def = std::ranges::find(content_.combos(), combo.comboId, &ComboDef::id);
-        assert(def != content_.combos().end());
-        asset("chess-synergies", def->iconId, {sx, sy, 16, 16}, false, gold);
-        const auto progress = synergyProgress(combo);
+        const auto& def = comboDefinition(content_, combo.comboId);
+        asset("chess-synergies", def.iconId, {sx, sy, 16, 16}, false, gold);
+        const auto progress = chessBattleComboCount(combo);
         if (columnCount == 1)
         {
             fittedText(combo.name, 14, sx + 24, sy, columnWidth - textWidth(progress, 14) - 36, gold);
@@ -268,27 +244,4 @@ void BattleStatsView::draw()
     }
     panel(footer.x, footer.y, footer.w, footer.h);
     font->draw("依輸出排序 · 羈絆為開戰陣容", 14, 96, footer.y + (footer.h - 14) / 2, muted);
-    for (int action = 0; action < 2; ++action)
-    {
-        const auto rect = actionRect(action);
-        auto state = buttons_[action]->interaction();
-        state.primary = action == 1;
-        controlSurface(rect, state);
-        asset("chess-preparation", iconId(action == 0 ? Icon::Book : Icon::Right),
-              {rect.x + 12, rect.y + (rect.h - 20) / 2, 20, 20}, false, controlText(state));
-        font->draw(action == 0 ? "日誌" : "繼續", 18, rect.x + 40, rect.y + (rect.h - 18) / 2, controlText(state));
-    }
-}
-
-UiTask<void> BattleStatsView::selectAction(UiFlow ui, int action)
-{
-    if (action == 0)
-    {
-        BattleLogView log(BattleLogPresenter().present(summary_, report_));
-        co_await ui.run(log);
-    }
-    else
-    {
-        co_await complete(0);
-    }
 }

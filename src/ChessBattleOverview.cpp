@@ -25,7 +25,7 @@
 #include "PaperSky.h"
 #include "ScenePreloader.h"
 #include "SystemSettings.h"
-#include "UiRegion.h"
+#include "Button.h"
 #include "UiScreen.h"
 
 #include <algorithm>
@@ -100,7 +100,6 @@ void rightLabel(const std::string& text, int size, UiRect cell, Color color)
 class BattleOverview : public UiScreen<Choice>
 {
 public:
-    UiTask<void> waitForChoice(UiFlow ui);
     const ChessPreparedBattleAnalysis& analysis() const { return analysis_; }
     BattleOverview(const ChessGameSession& session, BattleAssetPreparation& preparation, BattleSceneHades& battle)
         : session_(session), battle_(battle), analysis_(analyzePreparedChessBattle(*session.state().preparedBattle,
@@ -108,23 +107,26 @@ public:
           preparation_(preparation)
     {
         assert(analysis_.combatInitialized);
-        setSize(1280, 720);
-        for (const auto& unit : analysis_.units) teams_[unit.team].push_back(&unit);
-        applyBattleOverviewSwaps(teams_[0], session.state().preparedBattle->formationSwaps, appliedSwaps_);
-        for (const auto* ally : teams_[0]) slots_.push_back({ally->x, ally->y});
-        for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
-        rowCount_ = std::max(1, static_cast<int>(std::max(teams_[0].size(), teams_[1].size())));
+        setFrame({0, 0, 1280, 720});
+        setFocusNavigation(UiFocusDirection::Spatial);
+        for (const auto& unit : analysis_.units) teams_[unit.team].units.push_back(&unit);
+        applyBattleOverviewSwaps(teams_[0].units, session.state().preparedBattle->formationSwaps, appliedSwaps_);
+        for (const auto* ally : teams_[0].units) slots_.push_back({ally->x, ally->y});
+        for (const auto& team : teams_) assert(team.units.size() <= Layout::maximumUnits);
+        rowCount_ = std::max(1, static_cast<int>(std::max(teams_[0].units.size(), teams_[1].units.size())));
         for (int side = 0; side < 2; ++side)
         {
             const auto& learned = session.state().preparedBattle->obtainedNeigongIdsByTeam[side];
             for (const auto& skill : session.content().neigong())
             {
                 if (!learned.contains(skill.magicId)) continue;
-                neigongs_[side].push_back(&skill);
-                if (!neigongNames_[side].empty()) neigongNames_[side] += "、";
-                neigongNames_[side] += skill.name;
+                teams_[side].skills.push_back(&skill);
+                if (!teams_[side].skillNames.empty()) teams_[side].skillNames += "、";
+                teams_[side].skillNames += skill.name;
             }
         }
+        buildControls();
+        onOpen([this] { syncFormation(); });
         onClick([this]
             {
                 const auto* focused = focusedChild();
@@ -136,18 +138,23 @@ public:
 private:
     bool positionSwapEnabled() const { return session_.state().options.positionSwapEnabled; }
 
-    void drawAction(UiRegion& button, Choice choice, const char* caption, Icon icon)
+    void request(Choice choice)
     {
-        auto state = button.interaction();
-        state.primary = choice == Choice::Start;
-        state.selected = requested_ == choice;
-        controlButton(button.bounds(), caption, Type::sectionTitle, state, icon,
-            state.primary ? darkLabel : ink, 22);
+        // A pending Start can still be replaced with Map while combat assets load.
+        requested_ = choice;
+        if (preparation_.ready(choice)) complete(*std::exchange(requested_, std::nullopt));
+    }
+
+    void layout() override
+    {
+        if (requested_ && isInputOwner() && !actionRunning() && !drag_) request(*requested_);
+        if (map_) map_->selected = requested_ == Choice::Map;
+        proceed_->selected = requested_ == Choice::Start;
     }
 
     void draw() override
     {
-        UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+        UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, -1, -1);
         panel(16, 16, 1248, 52);
         label("戰前總覽", 24, 32, 29, gold, 180);
         label(analysis_.identity.chosenMapName, 18, 230, 33, muted, 500);
@@ -170,12 +177,12 @@ private:
             UIRenderer::getInstance()->fillColor(activeFill, statusX, 694, statusWidth, 4);
             UIRenderer::getInstance()->fillColor(context, statusX, 694, static_cast<int>(statusWidth * progress), 4);
         }
-        else if (drag_ && drag_->active)
+        else if (drag_ && drag_->dragging)
         {
             const auto occupant = [&](int row) {
-                return std::format("{} ({}, {})", teams_[0][row]->name, slots_[row].x, slots_[row].y);
+                return std::format("{} ({}, {})", teams_[0].units[row]->name, slots_[row].x, slots_[row].y);
             };
-            const auto target = drag_->target;
+            const auto target = drag_->dropTarget;
             const auto hint = target < 0 ? occupant(drag_->source) + " · 拖到另一枚我方棋子上交換陣位"
                 : std::format("放開交換陣位 · {} 與 {}", occupant(drag_->source), occupant(target));
             label(hint, Type::body, statusX, 674, target < 0 ? context : gold, statusWidth);
@@ -186,48 +193,31 @@ private:
             if (tapAnywhereEnabled()) hint += " · 點擊空白處開戰";
             label(hint, Type::body, statusX, 674, muted, statusWidth);
         }
-        if (positionSwapEnabled())
-        {
-            drawAction(*map_, Choice::Map, "地圖預覽", Icon::Map);
-        }
-        drawAction(*proceed_, Choice::Start, "開始戰鬥", Icon::Play);
         if (auto* focused = focusedChild(); focused && focused != proceed_ && focused != map_ && focused->hasKeyboardFocus())
         {
             const auto frame = focused->bounds();
             UIRenderer::getInstance()->drawRoundedRect(focusLine, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
         }
-        if (drag_ && drag_->active)
-        {
-            const auto& drag = *drag_;
-            const UiRect ghost{std::clamp(int(drag.point.x) - 22, 0, 1236),
-                std::clamp(int(drag.point.y) - 22, 0, 676), 44, 44};
-            panel(ghost.x, ghost.y, ghost.w, ghost.h, darkLabel);
-            loadedAsset("head", teams_[0][drag.source]->headId, UiGeometry::inset(ghost, 2));
-        }
+        if (drag_ && drag_->dragging) drawFormationPortrait(drag_->point, teams_[0].units[drag_->source]->headId);
     }
 
-    void layout() override
+    void buildControls()
     {
-        if (proceed_)
-        {
-            if (appliedSwaps_ != session_.state().preparedBattle->formationSwaps.size()) syncFormation();
-            return;
-        }
         for (int side = 0; side < 2; ++side)
         {
-            if (!neigongs_[side].empty())
+            if (!teams_[side].skills.empty())
             {
-                neigongControls_[side] = &addControl(Layout::neigong(side), [this, side](UiFlow ui)
+                teams_[side].skillButton = &addControl(Layout::neigong(side), [this, side](UiFlow ui)
                     {
                         return showNeigong(ui, side);
                     });
             }
-            for (int row = 0; row < teams_[side].size(); ++row)
+            for (int row = 0; row < teams_[side].units.size(); ++row)
             {
                 const auto frame = Layout::row(side, row, rowCount_);
                 const int dragSource = side == 0 && canDrag() ? row : -1;
                 addControl(frame, [this, side, row](UiFlow ui) { return showUnit(ui, side, row); }, dragSource);
-                const auto& unit = *teams_[side][row];
+                const auto& unit = *teams_[side].units[row];
                 for (int slot = 0; slot < 2; ++slot)
                 {
                     if (side != 0 && (slot == 0 ? unit.weaponItemId : unit.armorItemId) < 0) continue;
@@ -238,71 +228,49 @@ private:
                     if (side == 0) allyEquipment_[row][slot] = &equipment;
                 }
             }
+            auto& team = teams_[side];
             const auto& combos = synergies(side);
             for (int i = 0; i < Layout::synergiesPerPage && i < combos.size(); ++i)
             {
-                auto& control = addControl(Layout::synergy(side, i, rowCount_), [this, side, i](UiFlow ui) -> UiTask<void>
-                    {
-                        const auto source = comboSource(side);
-                        const int index = synergyPage_[side] * Layout::synergiesPerPage + i;
-                        co_await showChessComboOverview(ui, source, source.combos[index].comboId);
-                    });
-                synergyControls_[side].push_back(&control);
+                team.badges.push_back(&addControl(Layout::synergy(side, i, rowCount_), [this, side, i](UiFlow ui) {
+                    const auto source = comboSource(side);
+                    return showChessComboOverview(ui, source, source.combos[teams_[side].firstBadge + i].comboId);
+                }));
             }
             if (combos.size() > Layout::synergiesPerPage)
             {
-                pagers_[side] = &addControl(Layout::synergyPager(side, rowCount_),
-                    [this, side, count = combos.size()]
-                    {
-                        synergyPage_[side] = (synergyPage_[side] + 1)
-                            % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
-                        const int start = synergyPage_[side] * Layout::synergiesPerPage;
-                        for (int i = 0; i < synergyControls_[side].size(); ++i)
-                            synergyControls_[side][i]->setVisible(start + i < count);
-                    });
+                auto* pager = addChild<Button>("", Layout::synergyPager(side, rowCount_), Type::body, false, Icon::Right);
+                pager->onClick([&team, count = combos.size()] {
+                    team.firstBadge += Layout::synergiesPerPage;
+                    if (team.firstBadge >= count) team.firstBadge = 0;
+                    for (int i = 0; i < team.badges.size(); ++i)
+                        team.badges[i]->setVisible(team.firstBadge + i < count);
+                });
             }
         }
         if (positionSwapEnabled())
         {
-            map_ = &addControl(Layout::mapFormation, [this] { request(Choice::Map); });
+            map_ = addChild<Button>("地圖預覽", Layout::mapFormation, Type::sectionTitle, false, Icon::Map);
+            map_->onClick([this] { request(Choice::Map); });
         }
-        proceed_ = &addControl(Layout::proceed, [this] { request(Choice::Start); });
-        syncFormation();
+        proceed_ = addChild<Button>("開始戰鬥", Layout::proceed, Type::sectionTitle, true, Icon::Play);
+        proceed_->onClick([this] { request(Choice::Start); });
         proceed_->focus();
-    }
-
-    bool onNavigate(UiNavigation navigation) override
-    {
-        return navigateFocus(navigation);
     }
 
     const ChessGameSession& session_;
     BattleSceneHades& battle_;
     ChessPreparedBattleAnalysis analysis_;
     BattleAssetPreparation& preparation_;
-    void request(Choice choice)
-    {
-        requested_ = choice;
-        changed_.notify();
-    }
-    UiSignal changed_;
     std::optional<Choice> requested_;
     int frames_{};
-    UiRegion* map_{};
-    struct Drag
-    {
-        int source;
-        UiPoint start;
-        UiPoint point;
-        int target = -1;
-        bool active{};
-    };
-    std::optional<Drag> drag_;
+    Button *map_{}, *proceed_{};
+    std::optional<FormationGesture> drag_;
     std::size_t appliedSwaps_{};
     std::vector<Point> slots_;
     std::array<std::array<UiRegion*, 2>, Layout::maximumUnits> allyEquipment_{};
 
-    bool canDrag() const { return positionSwapEnabled() && teams_[0].size() > 1; }
+    bool canDrag() const { return positionSwapEnabled() && teams_[0].units.size() > 1; }
 
     class AllyRegion final : public UiRegion
     {
@@ -323,33 +291,29 @@ private:
     {
         if (event.phase == PointerPhase::Cancel) drag_.reset();
         if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
-            drag_ = Drag{row, event.uiPosition, event.uiPosition};
+            drag_ = FormationGesture{row, event.uiPosition};
         if (!drag_ || (event.phase != PointerPhase::Motion && event.phase != PointerPhase::ButtonUp))
             return PointerResult::Ignored;
 
-        auto& drag = *drag_;
-        drag.point = event.uiPosition;
-        const float dx = drag.point.x - drag.start.x;
-        const float dy = drag.point.y - drag.start.y;
-        drag.active |= dx * dx + dy * dy >= 8 * 8;
-        drag.target = event.insidePresent ? Layout::swapTarget(drag.point, row, static_cast<int>(teams_[0].size()), rowCount_) : -1;
-        const bool active = drag.active;
+        drag_->move(event.uiPosition);
+        const bool dragging = drag_->dragging;
+        const int target = event.insidePresent ? Layout::swapTarget(event.uiPosition, row, int(teams_[0].units.size()), rowCount_) : -1;
+        drag_->dropTarget = target;
         if (event.phase == PointerPhase::ButtonUp)
         {
-            const int target = drag.target;
             drag_.reset();
-            if (active && target >= 0)
+            if (dragging && target >= 0)
             {
-                battle_.swapFormationPositions(teams_[0][row]->unitId, teams_[0][target]->unitId);
+                battle_.swapFormationPositions(teams_[0].units[row]->unitId, teams_[0].units[target]->unitId);
                 syncFormation();
             }
         }
-        return active ? PointerResult::Handled : PointerResult::Ignored;
+        return dragging ? PointerResult::Handled : PointerResult::Ignored;
     }
 
     void syncFormation()
     {
-        auto& allies = teams_[0];
+        auto& allies = teams_[0].units;
         applyBattleOverviewSwaps(allies, session_.state().preparedBattle->formationSwaps, appliedSwaps_);
         for (int i = 0; i < allies.size(); ++i)
         {
@@ -357,15 +321,17 @@ private:
             allyEquipment_[i][1]->setVisible(allies[i]->armorItemId >= 0);
         }
     }
-    std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
+    struct Team
+    {
+        std::vector<const ChessPreparedBattleUnitAnalysis*> units;
+        std::vector<const NeigongDef*> skills;
+        std::string skillNames;
+        UiRegion* skillButton{};
+        std::vector<UiRegion*> badges;
+        int firstBadge{};
+    };
+    std::array<Team, 2> teams_;
     int rowCount_{};
-    std::array<std::vector<const NeigongDef*>, 2> neigongs_;
-    std::array<std::string, 2> neigongNames_;
-    std::array<UiRegion*, 2> neigongControls_{};
-    std::array<int, 2> synergyPage_{};
-    std::array<std::vector<UiRegion*>, 2> synergyControls_;
-    std::array<UiRegion*, 2> pagers_{};
-    UiRegion* proceed_{};
 
     UiRegion& addControl(UiRect frame, UiAction action, int dragSource = -1)
     {
@@ -382,28 +348,20 @@ private:
         return side == 0 ? analysis_.allySynergies : analysis_.enemySynergies;
     }
 
-    const ComboDef& comboDefinition(int id) const
-    {
-        const auto& definitions = session_.content().combos();
-        const auto definition = std::ranges::find(definitions, id, &ComboDef::id);
-        assert(definition != definitions.end());
-        return *definition;
-    }
-
     void drawTeam(int side)
     {
         const auto frame = Layout::team(side);
         const int x = frame.x + 12;
         panel(frame.x, frame.y, frame.w, frame.h);
-        label(std::format("{}　{}名", side == 0 ? "我方" : "敵方", teams_[side].size()),
+        label(std::format("{}　{}名", side == 0 ? "我方" : "敵方", teams_[side].units.size()),
             Type::sectionTitle, x, frame.y + 14, side == 0 ? positive : negative, 140);
-        if (const auto* button = neigongControls_[side])
+        if (const auto* button = teams_[side].skillButton)
         {
             const auto area = button->bounds();
             controlSurface(area, button->interaction());
             asset("chess-preparation", iconId(Icon::Book), { area.x + 8, area.y + 6, 22, 22 }, false, gold);
             label("內功", Type::metadata, area.x + 36, area.y + 9, gold, 36);
-            label(neigongNames_[side], Type::metadata, area.x + 80, area.y + 9, ink, area.w - 112);
+            label(teams_[side].skillNames, Type::metadata, area.x + 80, area.y + 9, ink, area.w - 112);
             asset("chess-preparation", iconId(Icon::Right), { area.x + area.w - 24, area.y + 9, 16, 16 }, false, muted);
         }
         const std::array headers{ "棋子", "星", "生命", "攻擊", "防禦", "輕功", "裝備" };
@@ -419,18 +377,18 @@ private:
         auto& pointer = PointerInput::instance();
         const auto hovered = [&](UiRect area)
         {
-            return !(drag_ && drag_->active) && isInputOwner() && !usesKeyboardFocus() && pointer.hasMouseHover()
+            return !(drag_ && drag_->dragging) && isInputOwner() && !usesKeyboardFocus() && pointer.hasMouseHover()
                 && area.contains(pointer.logicalPointerUiPosition());
         };
-        for (int i = 0; i < static_cast<int>(teams_[side].size()); ++i)
+        for (int i = 0; i < static_cast<int>(teams_[side].units.size()); ++i)
         {
-            const auto& unit = *teams_[side][i];
+            const auto& unit = *teams_[side].units[i];
             const auto& stats = *unit.initializedCombatStats;
             const auto row = Layout::row(side, i, rowCount_);
-            if (side == 0 && drag_ && drag_->active && (i == drag_->source || i == drag_->target))
+            if (side == 0 && drag_ && drag_->dragging && (i == drag_->source || i == drag_->dropTarget))
             {
                 panel(row.x, row.y, row.w, row.h, activeFill);
-                UIRenderer::getInstance()->drawRoundedRect(i == drag_->target ? gold : context,
+                UIRenderer::getInstance()->drawRoundedRect(i == drag_->dropTarget ? gold : context,
                     row.x, row.y, row.w, row.h, Spacing::controlCorner);
             }
             else if (hovered(row)) panel(row.x, row.y, row.w, row.h, activeFill);
@@ -461,20 +419,17 @@ private:
             }
         }
         const auto& combos = synergies(side);
-        const int start = synergyPage_[side] * Layout::synergiesPerPage;
-        for (int i = 0; i < Layout::synergiesPerPage && start + i < static_cast<int>(combos.size()); ++i)
+        const auto& team = teams_[side];
+        for (int i = 0; i < team.badges.size() && team.firstBadge + i < combos.size(); ++i)
         {
-            const auto& combo = combos[start + i];
-            const auto rect = Layout::synergy(side, i, rowCount_);
+            const auto& combo = combos[team.firstBadge + i];
+            const auto rect = team.badges[i]->bounds();
             const bool synHovered = hovered(rect);
             if (synHovered) controlSurface(rect, { .hovered = true });
-            loadedAsset("chess-synergies", comboDefinition(combo.comboId).iconId, {rect.x + 2, rect.y + 3, 24, 24});
-            const int threshold = combo.nextThresholdIndex >= 0 ? combo.nextThresholdIndex : static_cast<int>(combo.thresholds.size()) - 1;
-            label(std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount), 15,
-                rect.x + 28, rect.y + 7, synHovered ? gold : positive, 40);
+            const auto& definition = comboDefinition(session_.content(), combo.comboId);
+            loadedAsset("chess-synergies", definition.iconId, {rect.x + 2, rect.y + 3, 24, 24});
+            label(chessBattleComboCount(combo), 15, rect.x + 28, rect.y + 7, synHovered ? gold : positive, 40);
         }
-        if (const auto* pager = pagers_[side])
-            controlButton(pager->bounds(), {}, Type::body, pager->interaction(), Icon::Right, ink, 18);
     }
 
     ChessComboBrowseData comboSource(int side) const
@@ -490,47 +445,20 @@ private:
 
     UiTask<void> showUnit(UiFlow ui, int side, int row, std::optional<int> equipmentSlot = std::nullopt)
     {
-        std::vector<ChessSelectionItem> items(1);
-        items.front().character = buildChessBattleCharacterPresentation(session_.content(), *teams_[side][row], synergies(side));
-        items.front().comboSource = [this, side] { return comboSource(side); };
-        ChessSelectionScreen dialog("角色詳情", std::move(items));
-        dialog.setCharacterDialog(usesKeyboardFocus(), equipmentSlot);
-        co_await ui.run(dialog);
+        ChessSelection dialog{.layout = ChessSelectionLayout::CharacterDialog, .equipmentSlot = equipmentSlot};
+        auto& item = dialog.cards.emplace_back();
+        item.character = buildChessBattleCharacterPresentation(session_.content(), *teams_[side].units[row], synergies(side));
+        item.comboSource = [this, side] { return comboSource(side); };
+        co_await runChessSelection(ui, "角色詳情", std::move(dialog));
     }
 
-    UiTask<void> showNeigong(UiFlow ui, int side)
+    UiTask<> showNeigong(UiFlow ui, int side)
     {
-        std::vector<ChessSelectionItem> items;
-        for (const auto* skill : neigongs_[side]) items.push_back(chessNeigongCard(*skill, true));
-        ChessSelectionScreen list(side == 0 ? "我方內功" : "敵方內功", std::move(items));
-        list.setBrowseOnly(true);
-        co_await ui.run(list);
+        ChessSelection list{.browseOnly = true};
+        for (const auto* skill : teams_[side].skills) list.cards.push_back(chessNeigongCard(*skill, true));
+        co_await runChessSelection(ui, side == 0 ? "我方內功" : "敵方內功", std::move(list));
     }
 };
-
-UiTask<void> BattleOverview::waitForChoice(UiFlow ui)
-{
-    for (;;)
-    {
-        if (!requested_) co_await changed_.wait();
-        if (!preparation_.ready(*requested_))
-        {
-            // The player may choose to edit while a previously requested start is pending.
-            co_await boost::cobalt::left_race(changed_.wait(), preparation_.waitFor(*requested_));
-            if (!preparation_.ready(*requested_))
-            {
-                if (!preparation_.loading()) co_return; // The failure screen takes over.
-                continue;
-            }
-        }
-        if (ui.ownsInput(*this) && !actionRunning() && !drag_)
-        {
-            co_await complete(*std::exchange(requested_, std::nullopt));
-            co_return;
-        }
-        co_await ui.nextAnimationTick();
-    }
-}
 
 }
 
@@ -600,19 +528,13 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         if (unit.armorItemId >= 0) portraits.emplace("item", unit.armorItemId);
         fighterHeads.insert(unit.headId);
     }
-    const auto comboIconId = [&](int id) {
-        const auto& definitions = session.content().combos();
-        const auto definition = std::ranges::find(definitions, id, &ComboDef::id);
-        assert(definition != definitions.end());
-        return definition->iconId;
-    };
     for (int side = 0; side < 2; ++side)
     {
         const auto& learned = session.state().preparedBattle->obtainedNeigongIdsByTeam[side];
         for (const auto& skill : session.content().neigong())
             if (learned.contains(skill.magicId)) portraits.emplace("item", skill.itemId);
         for (const auto& combo : (side == 0 ? analysis.allySynergies : analysis.enemySynergies))
-            portraits.emplace("chess-synergies", comboIconId(combo.comboId));
+            portraits.emplace("chess-synergies", comboDefinition(session.content(), combo.comboId).iconId);
     }
 
     const auto map = session.content().battleMaps().find(analysis.identity.chosenMapId);
@@ -734,7 +656,7 @@ UiTask<void> BattleAssetPreparation::run(UiFlow& ui, const ChessGameSession& ses
     auto choose = [&]() -> UiTask<void> {
         for (;;)
         {
-            const auto choice = co_await ui.run(view, view.waitForChoice(ui));
+            const auto choice = co_await ui.run(view);
             if (choice == Choice::Start) co_return;
             co_await battle.editFormation(ui);
         }

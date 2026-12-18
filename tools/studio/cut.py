@@ -1,15 +1,14 @@
 """Turn a list of studio takes into a captioned cut with synchronized game sounds."""
 
-import json
 from bisect import bisect_right
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .capture import numeric, validate
+from .capture import load_take, numeric
 from .delivery import PROFILES, encode
-from .media import VideoReader, verify_file
+from .media import VideoReader
 from .subtitles import write_subtitles
 
 
@@ -40,14 +39,8 @@ def load_shots(rows, root):
         ):
             raise ValueError("Use take, first, frames, lens and caption in each shot")
         path = root / row["take"]
-        if path.suffix.lower() != ".mkv":
-            raise ValueError("Expected a recorded MKV take")
         if path not in checked:
-            report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-            if report.get("fps") != 60:
-                raise ValueError("Use a 60 fps studio take")
-            verify_file(path, report["sha256"])
-            checked[path] = (report, validate(report["script"]))
+            checked[path] = load_take(path)
         report, job = checked[path]
         first = row.get("first", 0)
         count = row.get("frames", report["frames"])
@@ -70,7 +63,7 @@ def load_shots(rows, root):
         caption = row.get("caption", "")
         if not isinstance(caption, str) or "\n" in caption or len(caption) > 30:
             raise ValueError("Use one caption line of at most 30 characters")
-        events = [(at, action[0], x, y) for at, action, x, y in job["events"]]
+        events = [(at, action[0], *args) for at, action, *args in job["events"] if action != "key"]
         shots.append(
             Shot(path, start, first, count, lens, caption, events, report["sounds"], job["scene"] == "shop")
         )

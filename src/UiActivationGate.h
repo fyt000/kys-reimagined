@@ -1,76 +1,79 @@
-#ifndef KYS_SRC_UI_ACTIVATION_GATE_H
-#define KYS_SRC_UI_ACTIVATION_GATE_H
+#pragma once
 
-#include <SDL3/SDL_events.h>
-#include <cstdint>
-#include <set>
+#include "UiNavigation.h"
+#include <map>
 
-// Physical press sequences are independent of UI generations; a release from a previous screen cannot confirm a new screen.
+// One physical press belongs to the screen that received it. Only held navigation buttons repeat.
 class UiActivationGate
 {
+    struct Press
+    {
+        Uint32 down, device, code;
+        auto operator<=>(const Press&) const = default;
+    };
+
+    std::map<Press, bool> held_;
+    std::optional<SDL_Event> repeat_;
+    Uint64 due_{};
+
 public:
     void rejectHeld()
     {
-        rejected_.insert(held_.begin(), held_.end());
+        for (auto& [key, accepted] : held_) accepted = false;
+        repeat_.reset();
     }
 
-    void reset()
-    {
-        held_.clear();
-        rejected_.clear();
-    }
+    void reset() { held_.clear(); repeat_.reset(); }
 
     void removeGamepad(SDL_JoystickID device)
     {
-        const auto matches = [device](std::uint64_t key)
-        {
-            return key >> 62 == 2 && ((key & ~(std::uint64_t{ 3 } << 62)) >> 8) == device;
-        };
-        std::erase_if(held_, matches);
-        std::erase_if(rejected_, matches);
+        std::erase_if(held_, [device](const auto& item) {
+            return item.first.down == SDL_EVENT_GAMEPAD_BUTTON_DOWN && item.first.device == device;
+        });
+        if (repeat_ && repeat_->gbutton.which == device) repeat_.reset();
     }
 
-    bool observe(const SDL_Event& event, bool eligible)
+    bool observe(const SDL_Event& event, bool eligible, Uint64 now)
     {
-        std::uint64_t key{ };
-        bool down{ };
+        Press press{};
         switch (event.type)
         {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
-            key = event.key.key;
-            down = event.type == SDL_EVENT_KEY_DOWN;
+            press = {SDL_EVENT_KEY_DOWN, event.key.which, event.key.key};
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
-            key = (std::uint64_t{ 1 } << 62) | (std::uint64_t{ event.button.which } << 8) | event.button.button;
-            down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            press = {SDL_EVENT_MOUSE_BUTTON_DOWN, event.button.which, event.button.button};
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
-            key = (std::uint64_t{ 2 } << 62) | (std::uint64_t{ event.gbutton.which } << 8) | event.gbutton.button;
-            down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+            press = {SDL_EVENT_GAMEPAD_BUTTON_DOWN, event.gbutton.which, event.gbutton.button};
+            if (repeat_ && repeat_->gbutton.which == press.device && repeat_->gbutton.button == press.code)
+                repeat_.reset();
             break;
         default:
             return eligible;
         }
-        if (down)
+        if (event.type != press.down)
         {
-            held_.insert(key);
-            if (!eligible)
-            {
-                rejected_.insert(key);
-            }
-            return eligible && !rejected_.contains(key);
+            auto key = held_.extract(press);
+            return eligible && key && key.mapped();
         }
-        const bool held = held_.erase(key) != 0;
-        const bool rejected = rejected_.erase(key) != 0;
-        return eligible && held && !rejected;
+        auto& accepted = held_.try_emplace(press, eligible).first->second;
+        accepted &= eligible;
+        if (accepted && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && uiNavigation(event))
+        {
+            repeat_ = event;
+            due_ = now + 250;
+        }
+        return accepted;
     }
 
-private:
-    std::set<std::uint64_t> held_;
-    std::set<std::uint64_t> rejected_;
+    std::optional<SDL_Event> repeat(Uint64 now)
+    {
+        if (!repeat_ || now < due_) return {};
+        due_ = now + 100;
+        return repeat_;
+    }
 };
-
-#endif // KYS_SRC_UI_ACTIVATION_GATE_H

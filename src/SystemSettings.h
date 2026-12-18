@@ -31,6 +31,25 @@ public:
         return &settings;
     }
 
+    // While the menu is open all changes, including the global fullscreen hotkey, are previews.
+    class Preview
+    {
+    public:
+        explicit Preview(SystemSettings& owner);
+        ~Preview();
+        Preview(const Preview&) = delete;
+        Preview& operator=(const Preview&) = delete;
+
+        SystemSettingsData& data() { return owner_.data_; }
+        void apply() { owner_.applyRuntime(); }
+        void commit() { save_ = true; }
+
+    private:
+        SystemSettings& owner_;
+        SystemSettingsData original_;
+        bool save_{};
+    };
+
     const SystemSettingsData& data() const { return data_; }
 
     SystemSettingsData snapshot() const { return data_; }
@@ -53,6 +72,7 @@ private:
     void applyRuntime();
 
     SystemSettingsData data_;
+    bool previewing_{};
 };
 
 #endif // KYS_SRC_SYSTEM_SETTINGS_H

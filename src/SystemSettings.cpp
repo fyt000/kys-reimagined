@@ -6,6 +6,7 @@
 #include "GameUtil.h"
 #include "FileUtil.h"
 
+#include <cassert>
 #include <format>
 #include <glaze/json.hpp>
 
@@ -114,12 +115,25 @@ void SystemSettings::save() const
     GameUtil::syncPersistentStorage();
 }
 
+SystemSettings::Preview::Preview(SystemSettings& owner) : owner_(owner), original_(owner.data_)
+{
+    assert(!owner_.previewing_);
+    owner_.previewing_ = true;
+}
+
+SystemSettings::Preview::~Preview()
+{
+    owner_.previewing_ = false;
+    if (save_) owner_.save();
+    else owner_.update(original_, false);
+}
+
 void SystemSettings::update(const SystemSettingsData& data, bool persist)
 {
     data_ = data;
     clamp(data_);
     applyRuntime();
-    if (persist)
+    if (persist && !previewing_)
     {
         save();
     }

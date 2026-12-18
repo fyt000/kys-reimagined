@@ -1,7 +1,8 @@
 #include "ChangelogView.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
-#include "UiFlow.h"
+#include "Button.h"
+#include "UiGeometry.h"
 
 namespace
 {
@@ -15,55 +16,20 @@ constexpr UiRect bodyFrame{ 364, 208, 792, 456 };
 constexpr UiRect backFrame{ 1016, 42, 160, 44 };
 constexpr int versionRowHeight = 56;
 
-void drawPanel(UiRect frame)
-{
-    panel(frame.x, frame.y, frame.w, frame.h, modalFill);
-}
 }    //namespace
-
-class ChangelogView::VersionList final : public UiChoiceList
-{
-    bool onNavigate(UiNavigation navigation) override
-    {
-        switch (navigation.action)
-        {
-        case UiNavigation::Up:
-        case UiNavigation::Down:
-            return UiChoiceList::onNavigate(navigation);
-        case UiNavigation::First:
-            select(0);
-            return true;
-        case UiNavigation::Last:
-            select(choiceCount() - 1);
-            return true;
-        case UiNavigation::PageUp:
-        case UiNavigation::PageDown:
-        {
-            const int pageSize = versionsFrame.h / versionRowHeight;
-            select(std::clamp(selected() + navigation.step() * pageSize, 0, choiceCount() - 1));
-            return true;
-        }
-        default:
-            return false;
-        }
-    }
-};
 
 ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
 {
-    setBackgroundPolicy(UiBackground::None);
     setFocusNavigation(UiFocusDirection::Horizontal);
     if (!data_.releases.empty())
     {
-        versions_ = addChild<VersionList>();
+        versions_ = addChild<UiChoiceList>(UiScrollArea::Keys::Vertical);
         versions_->layoutChoices(versionsFrame, static_cast<int>(data_.releases.size()), versionRowHeight);
         body_ = addChild<UiScrollArea>(UiScrollArea::Keys::Vertical);
         versions_->focus();
     }
-    back_ = addChild<UiRegion>(backFrame);
-    auto close = resultAction(0);
-    back_->onClick(close);
-    onBack(std::move(close));
+    onBack(resultAction());
+    addChild<Button>("返回", backFrame, Type::body, false, Icon::Left)->onClick(backAction());
 }
 
 void ChangelogView::layout()
@@ -100,12 +66,8 @@ void ChangelogView::layout()
 
 void ChangelogView::draw()
 {
-    auto background = canvasScrim;
-    background.a = 255;
-    UIRenderer::getInstance()->fillColor(background, 0, 0, 1280, 720);
-    drawPanel(titleFrame);
+    popupSurface(titleFrame);
     label("更新日誌", Type::pageTitle, titleFrame.x + 24, titleFrame.y + 20, gold, 320);
-    controlButton(backFrame, "返回", Type::body, back_->interaction(), Icon::Left);
     if (versions_)
     {
         drawVersions();
@@ -114,7 +76,7 @@ void ChangelogView::draw()
     else
     {
         const UiRect emptyFrame{ titleFrame.x, releasePanel.y, titleFrame.w, releasePanel.h };
-        drawPanel(emptyFrame);
+        popupSurface(emptyFrame);
         label(data_.error.empty() ? "目前沒有更新內容。" : data_.error,
             Type::body, emptyFrame.x + 24, emptyFrame.y + 24, muted, emptyFrame.w - 48);
     }
@@ -122,40 +84,25 @@ void ChangelogView::draw()
 
 void ChangelogView::drawVersions()
 {
-    drawPanel(versionsPanel);
+    popupSurface(versionsPanel);
     label("版本", Type::metadata, versionsFrame.x + 8, versionsPanel.y + 18, muted, versionsFrame.w - 8);
 
-    const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-    const bool pointerInList = versionsFrame.contains(pointer);
-    auto* renderer = UIRenderer::getInstance();
-    renderer->pushClip(versionsFrame);
-    const int offset = static_cast<int>(versions_->offset().y);
-    for (int index = versions_->firstVisible(); index < data_.releases.size(); ++index)
-    {
-        const int y = versionsFrame.y + index * versionRowHeight - offset;
-        if (y >= versionsFrame.y + versionsFrame.h)
-        {
-            break;
-        }
+    versions_->drawItems(displayedRelease_, [&](int index, UiRect area, ControlState state) {
         const auto& entry = data_.releases[index];
-        const bool selected = index == displayedRelease_;
-        const UiRect row{ versionsFrame.x + 2, y + 2, versionsFrame.w - 4, versionRowHeight - 4 };
-        controlSurface(row, { .hovered = pointerInList && row.contains(pointer), .selected = selected,
-            .focused = selected && versions_->hasKeyboardFocus() });
+        const auto row = UiGeometry::inset(area, 2);
+        controlSurface(row, state);
         const int titleY = row.y + (entry.date.empty() ? 17 : 7);
-        label(entry.title, Type::body, row.x + 12, titleY, selected ? gold : ink, row.w - 24);
+        label(entry.title, Type::body, row.x + 12, titleY, state.selected ? gold : ink, row.w - 24);
         if (!entry.date.empty())
         {
             label(entry.date, Type::metadata, row.x + 12, row.y + 28, muted, row.w - 24);
         }
-    }
-    renderer->popClip();
-    versions_->drawScrollbars();
+    });
 }
 
 void ChangelogView::drawRelease()
 {
-    drawPanel(releasePanel);
+    popupSurface(releasePanel);
     const auto& entry = data_.releases[displayedRelease_];
     label(entry.title, 30, bodyFrame.x + 8, releasePanel.y + (entry.date.empty() ? 31 : 20), gold, bodyFrame.w - 16);
     if (!entry.date.empty())
@@ -170,7 +117,7 @@ void ChangelogView::drawRelease()
         renderer->drawRoundedRect(focusLine, bodyFrame.x - 3, bodyFrame.y - 3,
             bodyFrame.w + 26, bodyFrame.h + 6, Spacing::controlCorner);
     }
-    renderer->pushClip(bodyFrame);
+    const auto clip = body_->clipContent();
     const int offset = static_cast<int>(body_->offset().y);
     for (const auto& row : rows_)
     {
@@ -202,6 +149,4 @@ void ChangelogView::drawRelease()
             textY += size + 6;
         }
     }
-    renderer->popClip();
-    body_->drawScrollbars();
 }

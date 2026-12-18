@@ -5,7 +5,7 @@
 #include "ChessSelectionLayout.h"
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
-#include "UiScrollState.h"
+#include "UiScrollArea.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -197,9 +197,9 @@ TEST_CASE("talent selection can scroll facts that exceed its logical viewport",
     const auto metrics = measureChessTalentFactTable(presentation, frame.w, chessTalentSelectionTableFontSize);
     REQUIRE(metrics.height > frame.h);
 
-    UiScrollState scroll;
+    UiScrollArea scroll;
     scroll.layout(frame, {frame.w, metrics.height});
-    scroll.followBottom();
+    scroll.setFollowLatest(true);
     CHECK(scroll.offset().y == metrics.height - frame.h);
     CHECK(frame.y - scroll.offset().y + metrics.height == frame.y + frame.h);
 }
@@ -533,7 +533,7 @@ TEST_CASE("chess pool browse order preserves config order within each tier", "[c
     CHECK(buildChessPoolBrowseOrder(content) == std::vector<int>{11, 10, 30, 20, 40});
 }
 
-TEST_CASE("ban management rows retain banned roles and legacy status", "[chess][menu-formatting][ban]")
+TEST_CASE("ban management includes opening bans once and orders by tier then role", "[chess][menu-formatting][ban]")
 {
     ChessGameContentData data;
     for (const auto [roleId, tier] : std::vector<std::pair<int, int>>{{30, 3}, {11, 2}, {20, 1}, {10, 2}})
@@ -544,36 +544,14 @@ TEST_CASE("ban management rows retain banned roles and legacy status", "[chess][
         data.roles.emplace(roleId, role);
     }
     const ChessGameContent content(std::move(data));
-    ChessGameplayObservation observation;
-    observation.seenRoles = {30, 11, 20, 10};
-    observation.bans = {11, 30};
+    ChessSessionState state;
+    state.seenRoleIds = {30, 11, 20, 10};
+    state.bannedRoleIds = {11, 30};
+    CHECK(chessBanManagementRoleIds(state, content) == std::vector<int>{20, 10, 11, 30});
 
-    const auto rows = buildChessBanManagementRows(observation, content);
-
-    REQUIRE(rows.size() == 4);
-    CHECK(rows[0].roleId == 20);
-    CHECK_FALSE(rows[0].banned);
-    CHECK(rows[1].roleId == 10);
-    CHECK_FALSE(rows[1].banned);
-    CHECK(rows[2].roleId == 11);
-    CHECK(rows[2].banned);
-    CHECK(rows[3].roleId == 30);
-    CHECK(rows[3].banned);
-
-
-    observation.bans = observation.seenRoles;
-    const auto fullRows = buildChessBanManagementRows(observation, content);
-    REQUIRE(fullRows.size() == observation.seenRoles.size());
-    CHECK(std::ranges::all_of(fullRows, &ChessBanManagementRow::banned));
-
-    observation.seenRoles = {20};
-    observation.bans = {11}; // 開局強制封棋未必曾在商店出現。
-    const auto openingBans = buildChessBanManagementRows(observation, content);
-    REQUIRE(openingBans.size() == 2);
-    CHECK(openingBans[0].roleId == 20);
-    CHECK_FALSE(openingBans[0].banned);
-    CHECK(openingBans[1].roleId == 11);
-    CHECK(openingBans[1].banned);
+    // Opening bans can precede the first shop.
+    state.seenRoleIds.clear();
+    CHECK(chessBanManagementRoleIds(state, content) == std::vector<int>{11, 30});
 }
 
 TEST_CASE("challenge rewards retain configured limits and specific equipment names", "[chess][menu-formatting][challenge]")
@@ -597,22 +575,6 @@ TEST_CASE("challenge rewards retain configured limits and specific equipment nam
     CHECK(chessChallengeRewardDescription(content, {Type::StarUp2to3, 5}) == "升星★★→★★★(最高5費)");
     CHECK(chessChallengeRewardDescription(content, {Type::GetEquipment, 4}) == "獲取裝備(最高4階)");
     CHECK(chessChallengeRewardDescription(content, {Type::GetSpecificEquipment, 99}) == "獲取指定裝備: 倚天劍");
-}
-
-TEST_CASE("challenge browsing is driven by configured rows rather than current legality", "[chess][menu-formatting][challenge]")
-{
-    ChessGameContentData data;
-    data.balance.challenges.resize(3);
-    data.balance.challenges[0].name = "第一場";
-    data.balance.challenges[1].name = "第二場";
-    data.balance.challenges[2].name = "第三場";
-    const auto content = std::make_shared<const ChessGameContent>(std::move(data));
-    const ChessGameSession session(content, 1);
-
-    CHECK(std::ranges::none_of(session.legalActions(), [](const ChessLegalActionDescriptor& action) {
-        return action.type == ChessActionType::StartChallenge;
-    }));
-    CHECK((chessChallengeBrowseNames(*content) == std::vector<std::string>{"第一場", "第二場", "第三場"}));
 }
 
 TEST_CASE("expedition completion requires every configured challenge after rewards", "[chess][menu-formatting][challenge]")

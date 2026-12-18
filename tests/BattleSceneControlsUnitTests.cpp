@@ -148,45 +148,18 @@ TEST_CASE("BattleSceneControls keeps a stable two-row top-right layout", "[battl
     CHECK(running.hitTest({1164, 92}) == BattleControlId::CameraMode);
     CHECK(running.hitTest({1236, 92}) == BattleControlId::Surrender);
     CHECK(running.rect(BattleControlId::Log).has_value());
-
-
 }
 
-TEST_CASE("BattleControlCapture activates only a matching down and up", "[battle_controls]")
+TEST_CASE("A release must hit the same control, including surrender", "[battle_controls][surrender]")
 {
     const auto layout = makeBattleControlLayout(1280);
-    BattleControlCapture capture;
-    const PointerIdentity pointer{PointerSource::Touch, 9, SDL_BUTTON_LEFT};
-
-    CHECK(capture.onDown(pointer, {1236, 20}, layout) == BattleControlId::Pause);
-    CHECK(capture.onUp(pointer, {1092, 20}, layout) == BattleControlId::None);
-
-    CHECK(capture.onDown(pointer, {1236, 20}, layout) == BattleControlId::Pause);
-    CHECK(capture.onUp(pointer, {1236, 20}, layout) == BattleControlId::Pause);
-}
-
-TEST_CASE("BattleControlCapture never turns a battlefield drag into a control activation", "[battle_controls]")
-{
-    const auto layout = makeBattleControlLayout(1280);
-    BattleControlCapture capture;
-    const PointerIdentity pointer{PointerSource::Touch, 3, SDL_BUTTON_LEFT};
-
-    CHECK(capture.onDown(pointer, {500, 400}, layout) == BattleControlId::None);
-    CHECK(capture.onUp(pointer, {1236, 20}, layout) == BattleControlId::None);
-}
-
-TEST_CASE("surrender requires its own matching press and release", "[battle_controls][surrender]")
-{
-    const auto layout = makeBattleControlLayout(1280);
-    BattleControlCapture capture;
-    const PointerIdentity pointer{PointerSource::Mouse, 0, SDL_BUTTON_LEFT};
-    CHECK(capture.onDown(pointer, {1236, 20}, layout) == BattleControlId::Pause);
-    CHECK(capture.onUp(pointer, {1236, 92}, layout) == BattleControlId::None);
-    CHECK(capture.onDown(pointer, {1236, 92}, layout) == BattleControlId::Surrender);
-    capture.cancel(pointer);
-    CHECK(capture.onUp(pointer, {1236, 92}, layout) == BattleControlId::None);
-    CHECK(capture.onDown(pointer, {1236, 92}, layout) == BattleControlId::Surrender);
-    CHECK(capture.onUp(pointer, {1236, 92}, layout) == BattleControlId::Surrender);
+    const UiPoint pause{1236, 20}, surrender{1236, 92}, board{500, 400};
+    auto press = [&](UiPoint point) { return BattleControlPress{layout.hitTest(point), point}; };
+    CHECK(press(pause).matches(layout, pause));
+    CHECK_FALSE(press(pause).matches(layout, {1092, 20}));
+    CHECK_FALSE(press(board).matches(layout, pause));
+    CHECK_FALSE(press(pause).matches(layout, surrender));
+    CHECK(press(surrender).matches(layout, surrender));
 }
 
 TEST_CASE("Battle inspector grows upward while preserving bottom and summary positions", "[battle_controls][battle_inspector]")
@@ -243,8 +216,6 @@ TEST_CASE("Battle inspector panels capture input without swallowing their contro
     CHECK(controls.hitTest({296, 600}) == BattleControlId::None);
     CHECK(controls.hitTest({1236, 20}) == BattleControlId::Pause);
 
-    BattleControlCapture capture;
-    const PointerIdentity pointer{PointerSource::Touch, 7, SDL_BUTTON_LEFT};
-    CHECK(capture.onDown(pointer, {50, 200}, controls) == BattleControlId::InspectorEffects);
-    CHECK(capture.onUp(pointer, {1236, 20}, controls) == BattleControlId::None);
+    const BattleControlPress press{controls.hitTest({50, 200}), {50, 200}};
+    CHECK_FALSE(press.matches(controls, {1236, 20}));
 }

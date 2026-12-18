@@ -1,19 +1,22 @@
-#ifndef KYS_TESTS_UI_TEST_DRIVER_H
-#define KYS_TESTS_UI_TEST_DRIVER_H
+#pragma once
 
+#include "UiTask.h"
+#include <boost/asio/steady_timer.hpp>
+#include <boost/cobalt/op.hpp>
+#include <boost/cobalt/this_coro.hpp>
 #include <chrono>
 #include <thread>
-#include <utility>
 
-// 記憶體測試代替 SDL 提供 tick；正式程式只有 SDL 擁有事件迴圈。
-template <class Ui, class... Tasks>
+// Only tests drive ticks directly. SDL owns the production event loop.
+template<class Ui, class... Tasks>
 void runUi(Ui& ui, Tasks... tasks)
 {
     ui.start(std::move(tasks)...);
-    while (ui.iterate())
-    {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    while (ui.iterate()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
-#endif // KYS_TESTS_UI_TEST_DRIVER_H
+inline UiTask<> uiTestTimeout()
+{
+    boost::asio::steady_timer timer(co_await boost::cobalt::this_coro::executor, std::chrono::seconds(10));
+    co_await timer.async_wait(boost::cobalt::use_op);
+}

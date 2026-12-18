@@ -1,80 +1,94 @@
-#ifndef KYS_SRC_UI_CHOICE_LIST_H
-#define KYS_SRC_UI_CHOICE_LIST_H
+#pragma once
 
-#include "UiFocus.h"
 #include "UiScrollArea.h"
 
-// Scrolling and selection for fixed-height items; ending a drag does not also commit an item.
-class UiChoiceList : public UiScrollArea
+// Fixed-height rows and multi-column cards share clipping, hit testing and keyboard reveal.
+class UiGrid : public UiScrollArea
 {
-  public:
-      void layoutChoices(UiRect frame, int count, int rowHeight)
-      {
-          count_ = count;
-          rowHeight_ = rowHeight;
-          UiScrollArea::layout(frame, { frame.w, count * rowHeight });
-      }
-
-    int selected() const
+public:
+    using UiScrollArea::UiScrollArea;
+    void layoutChoices(UiRect frame, int count, int rowStep, int columns = 1, UiSize gap = {})
     {
-        return selected_;
+        count_ = count;
+        columns_ = columns;
+        gap_ = gap;
+        step_ = {(frame.w + gap.w) / columns, rowStep};
+        const int rows = (count + columns - 1) / columns;
+        layout(frame, {frame.w, rows * rowStep - gap.h});
     }
 
-    int choiceCount() const
+    int firstVisible() const { return int(offset().y) / step_.h * columns_; }
+    int endVisible() const
     {
-        return count_;
+        int bottom = int(offset().y) + viewport().h;
+        return std::min(count_, (bottom + step_.h - 1) / step_.h * columns_);
     }
-    int firstVisible() const
+    UiRect itemFrame(int i) const
     {
-        return int(offset().y) / rowHeight_;
+        return {bounds().x + i % columns_ * step_.w, bounds().y + i / columns_ * step_.h - int(offset().y),
+            step_.w - gap_.w, step_.h - gap_.h};
+    }
+    int indexAt(UiPoint point) const { return viewport().contains(point) ? itemAt(contentPoint(point)) : -1; }
+
+    void drawItems(int selected, auto drawItem) const
+    {
+        const auto clip = clipContent();
+        const int hover = pointerOver() && !hasPointerCapture() ? indexAt(PointerInput::instance().logicalPointerUiPosition()) : -1;
+        for (int i = firstVisible(); i < endVisible(); ++i)
+            drawItem(i, itemFrame(i), KysChess::ChessUiStyle::ControlState{
+                .hovered = hover == i, .selected = selected == i, .focused = selected == i && hasKeyboardFocus()});
     }
 
-    int indexAt(UiPoint point) const
+    void reveal(int i)
     {
-        if (!state().contains(point))
-            return -1;
-        return std::min(count_ - 1, int(contentPoint(point).y) / rowHeight_);
-    }
-
-    void select(int index)
-    {
-        assert(index >= 0 && index < count_);
-        selected_ = index;
-        const float top = float(index * rowHeight_);
-        const float bottom = top + rowHeight_;
-        if (top < offset().y)
-            scrollBy({0, top - offset().y});
-        else if (bottom > offset().y + state().viewport().h)
-            scrollBy({0, bottom - offset().y - state().viewport().h});
+        const float top = float(i / columns_ * step_.h) - offset().y;
+        scrollBy({0, top < 0 ? top : std::max(0.f, top + step_.h - gap_.h - viewport().h)});
     }
 
 protected:
-    bool onNavigate(UiNavigation navigation) override
+    int count_{}, columns_ = 1;
+    UiSize step_{1, 1}, gap_{};
+
+    int itemAt(UiPoint point) const
     {
-        if (navigation.dx() || navigation.dy() || navigation.action == UiNavigation::Next ||
-            navigation.action == UiNavigation::Previous)
-        {
-            select(std::clamp(selected_ + navigation.step(), 0, count_ - 1));
-            return true;
-        }
-        return scroll(navigation);
+        const int x = int(point.x), y = int(point.y), column = x / step_.w;
+        const int index = y / step_.h * columns_ + column;
+        return column < columns_ && index < count_ && x % step_.w < step_.w - gap_.w
+            && y % step_.h < step_.h - gap_.h ? index : -1;
+    }
+};
+
+class UiChoiceList : public UiGrid
+{
+public:
+    using UiGrid::UiGrid;
+    int selected() const { return selected_; }
+    void select(int i)
+    {
+        assert(i >= 0 && i < count_);
+        selected_ = i;
+        reveal(i);
     }
 
+private:
+    bool onNavigate(UiNavigation nav) override
+    {
+        using enum UiNavigation::Action;
+        if (!count_) return false;
+        int step = nav.step();
+        if (nav.action == First || nav.action == Last) step *= count_;
+        else if (nav.action == PageUp || nav.action == PageDown) step *= std::max(1, viewport().h / step_.h);
+        else if (keys_ == Keys::Vertical && !nav.dy()) return false;
+        select(std::clamp(selected_ + step, 0, count_ - 1));
+        return true;
+    }
     bool onTap(UiPoint start, UiPoint end, const PointerEvent&) override
     {
-        const int pressed = int(start.y) / rowHeight_;
-        if (pressed < 0 || pressed >= count_ || pressed != int(end.y) / rowHeight_)
-        {
-            return false;
-        }
-        select(pressed);
+        int i = itemAt(start);
+        if (i < 0 || i != itemAt(end)) return false;
+        select(i);
         return true;
     }
 
-  private:
-    int count_{};
-    int rowHeight_ = 1;
     int selected_{};
 };
-
-#endif // KYS_SRC_UI_CHOICE_LIST_H

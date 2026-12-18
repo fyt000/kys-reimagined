@@ -1,0 +1,15 @@
+# In Studio's empty save directory, open Load (10) and choose an empty slot (15).
+scene: shop
+frames: 41
+simplified: false
+events:
+  - [2, click, 1235, 35]
+  - [7, click, 456, 220]
+  - [12, click, 400, 159]
+  # Dismiss the error (20), return (25), and open Save (30). Only Load includes the auto slot.
+  - [17, click, 625, 410]
+  - [22, click, 1181, 32]
+  - [27, click, 458, 283]
+  # Return with Save selected (35) and exit to the same preparation screen (40).
+  - [32, click, 1181, 32]
+  - [37, click, 1145, 45]

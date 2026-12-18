@@ -3,7 +3,7 @@
 
 // Ported from Cocos2d-x; see the licenses directory for copyright notices.
 
-#include "Widget.h"
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -118,7 +118,7 @@ emitter.startSpin = 0;
 
 */
 
-class ParticleSystem : public Widget
+class ParticleSystem
 {
 public:
     enum class Mode
@@ -617,11 +617,7 @@ public:
 
     //void setRenderer(SDL_Renderer* ren) { _renderer = ren; }
     void setTexture(const std::string& path, int num);
-    //void setPosition(int x, int y)
-    //{
-    //    x_ = x;
-    //    y_ = y;
-    //}
+    void setPosition(int x, int y) { x_ = x; y_ = y; }
 
 protected:
     //virtual void updateBlendFunc();
@@ -787,7 +783,7 @@ protected:
     bool _sourcePositionCompatible = false;
 
     //SDL_Renderer* _renderer = nullptr;
-    //int x_ = 0, y_ = 0;
+    int x_{}, y_{};
 
     std::string path_;
     int num_ = 0;

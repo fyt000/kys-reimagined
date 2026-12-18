@@ -1,14 +1,15 @@
 #include "ChessUiCommon.h"
-#include "ChessCombo.h"
 #include "ChessRoleDefinition.h"
 #include "ChessSelectionScreen.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
 #include "Audio.h"
+#include "Button.h"
 #include "Engine.h"
 #include "Font.h"
-#include "TextBox.h"
+#include "UiGeometry.h"
+#include "UiRegion.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
 #include "ChessPreparationModel.h"
@@ -60,14 +61,13 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
 }    // namespace
 
 [[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize,
-    bool highlightValues, UiBackground background)
+    bool highlightValues)
 {
-    class Message : public DismissibleTextBox
+    struct Message : UiScreen<>
     {
-    public:
-        bool highlightValues{ };
-
-    private:
+        std::vector<std::string> rows;
+        int size{};
+        bool highlightValues{};
         void drawRow(const std::string& row, int size, int x, int y) const
         {
             using namespace ChessUiStyle;
@@ -104,14 +104,10 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
         {
             using namespace ChessUiStyle;
             auto* engine = Engine::getInstance();
-            Color backdrop{ 18, 17, 16, 160 };
-            if (backgroundPolicy() == UiBackground::None) backdrop.a = 255;
-            UIRenderer::getInstance()->fillColor(backdrop, 0, 0, engine->getUIWidth(), engine->getUIHeight());
-            const int size = std::min(font_size_, 26);
-            const auto rows = wrapLines(text_, 64);
             const int height = static_cast<int>(rows.size()) * (size + 10) + 108;
             const int top = (engine->getUIHeight() - height) / 2;
             const int left = (engine->getUIWidth() - 920) / 2;
+            UIRenderer::getInstance()->fillColor({18, 17, 16, 160}, 0, 0, -1, -1);
             panel(left, top, 920, height);
             int y = top + 32;
             for (const auto& row : rows)
@@ -125,38 +121,87 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     };
 
     Message box;
-    box.setBackgroundPolicy(background);
     box.highlightValues = highlightValues;
-    box.setText(text)
-        .setFontSize(fontSize)
-        .setPosition((Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
-            Engine::getInstance()->getUIHeight() / 2);
+    box.rows = ChessUiStyle::wrapLines(text, 64);
+    box.size = std::min(fontSize, 26);
+    box.addChild<UiCanvasRegion>();
+    box.onBack(box.resultAction());
+    box.onClick(box.backAction());
     co_await ui.run(box);
 }
 
-[[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
-                                             ChessChoiceStyle style, ChessSelectionPosition* position, const std::string& description)
+UiTask<bool> confirmChessAction(UiFlow& ui, ChessConfirmation prompt)
 {
-    std::vector<ChessSelectionItem> items;
-    for (const auto& choice : choices)
-        items.push_back({.title = choice});
-    ChessSelectionScreen menu(title, std::move(items));
-    menu.setCommandMode(true);
-    menu.setCompactChoices(choices.size() <= 4);
-    if (style != ChessChoiceStyle::Options)
-        menu.setConfirmation(style == ChessChoiceStyle::DestructiveConfirmation);
-    menu.setActionLabel("確認");
-    menu.setHeaderNote(description);
-    if (position)
+    using namespace ChessUiStyle;
+    struct Dialog : UiScreen<bool>
     {
-        menu.restorePosition(*position);
-    }
-    const int result = co_await ui.run(menu);
-    if (position)
-    {
-        *position = menu.position();
-    }
-    co_return result;
+        Dialog() : UiScreen(UiLayer::Dialog) {}
+        std::string title;
+        std::vector<std::string> notes;
+        UiRect frame;
+
+        void draw() override
+        {
+            modalShell(frame, title, true);
+            int y = frame.y + 84;
+            for (const auto& text : notes)
+            {
+                label(text, Type::body, frame.x + 32, y, muted, frame.w - 64);
+                y += 24;
+            }
+        }
+    } dialog;
+    dialog.title = std::move(prompt.title);
+    dialog.notes = wrapLines(prompt.description, 736 * 2 / Type::body);
+    const int height = 192 + 24 * int(dialog.notes.size());
+    const auto frame = dialog.frame = {240, (720 - height) / 2, 800, height};
+    const int y = frame.y + frame.h - 96;
+    dialog.setFocusNavigation(UiFocusDirection::Spatial);
+    dialog.onBack(dialog.resultAction(false));
+    auto* cancel = dialog.addChild<Button>(std::move(prompt.cancel), UiRect{272, y, 360, 60}, Type::body);
+    auto* accept = dialog.addChild<Button>(std::move(prompt.accept), UiRect{648, y, 360, 60}, Type::body, !prompt.destructive);
+    cancel->onClick(dialog.backAction());
+    accept->destructive = prompt.destructive;
+    accept->onClick(dialog.resultAction(true));
+    dialog.addChild<Button>("", UiRect{frame.x + frame.w - 56, frame.y + 12, 44, 44}, Type::body, false, Icon::Close)
+        ->onClick(dialog.backAction());
+    (prompt.destructive ? cancel : accept)->focus();
+    co_return co_await ui.run(dialog);
+}
+
+std::string chessBattleComboCount(const ChessComboMetadata& combo)
+{
+    const auto& target = combo.nextThresholdIndex < 0 ? combo.thresholds.back() : combo.thresholds[combo.nextThresholdIndex];
+    return std::format("{}/{}", combo.effectiveCount, target.requiredCount);
+}
+
+void drawFormationPortrait(UiPoint center, int headId)
+{
+    using namespace ChessUiStyle;
+    const UiRect ghost{std::clamp(int(center.x) - 22, 0, 1236), std::clamp(int(center.y) - 22, 0, 676), 44, 44};
+    panel(ghost.x, ghost.y, ghost.w, ghost.h, darkLabel);
+    loadedAsset("head", headId, UiGeometry::inset(ghost, 2));
+}
+
+ChessComboBadge::ChessComboBadge(const ComboDef& combo, const ChessComboProgress& progress)
+    : comboId(combo.id), iconId(combo.iconId), count(chessCompactComboCount(progress)), active(progress.active)
+{
+    if (combo.thresholds.empty()) return;
+    const auto& tier = combo.thresholds[std::max(0, progress.activeThresholdIndex)];
+    tooltip = panelTextRowsForEffectDescription(describeGameplayEffectsAndManagementRules(
+        tier.effects, tier.managementRules, EffectDescriptionStyle::Compact));
+    tooltip.insert(tooltip.begin(), {.text = combo.name + " · " + tier.name,
+        .spacingAfter = 6, .tone = PanelTextTone::Heading});
+}
+
+void ChessComboBadge::draw(UiRect frame, int fontSize, bool grantsCapacity) const
+{
+    using namespace ChessUiStyle;
+    asset("chess-synergies", iconId, {frame.x, frame.y + 2, 36, 36}, false,
+        grantsCapacity ? positive : active ? gold : muted);
+    const int size = std::min(fontSize, (frame.w - 38) * 2 / Font::getTextDrawSize(count));
+    label(count, size, frame.x + 38, frame.y + (frame.h - size) / 2,
+        grantsCapacity ? positive : active ? ink : muted, frame.w - 38);
 }
 
 namespace
@@ -167,18 +212,16 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
     using namespace ChessUiStyle;
     const auto& content = *source.content;
     const auto* state = source.state;
-    const auto found = std::ranges::find(content.combos(), metadata.comboId, &ComboDef::id);
-    assert(found != content.combos().end());
-    const auto& combo = *found;
+    const auto& combo = comboDefinition(content, metadata.comboId);
     ChessSelectionItem item{
         .title = combo.name, .subtitle = metadata.active ? "已啟動" : "未啟動",
         .badge = metadata.progressCount,
         .image = {"chess-synergies", combo.iconId}, .accent = metadata.active ? positive : muted,
-        .allowFavorite = true,
+        .key = std::format("combo:{}", metadata.comboId), .allowFavorite = true,
     };
     item.comboSource = [source] { return source; };
     ChessOverviewColumn members{.width = 256};
-    members.rows.push_back({"成員 · 出戰標記 ✓", gold, true});
+    members.rows.push_back({source.favorites ? "成員 · 收藏標記 ✓" : "成員 · 出戰標記 ✓", gold, true});
     auto memberRoleIds = combo.memberRoleIds;
     const int convertedRoleId = state ? state->backboneConvertedRoleId : -1;
     const auto battleUnitFor = [&](int roleId) {
@@ -228,52 +271,37 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
     return item;
 }
 
-[[nodiscard]] UiTask<void> runComboOverview(UiFlow& ui, std::vector<ChessSelectionItem> items, int selected, const std::string& title,
-    std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr)
-{
-    ChessSelectionScreen screen(title, std::move(items));
-    screen.setOverviewMode();
-    screen.setBrowseOnly(true);
-    screen.setSelectedItem(selected);
-    if (!headerTabs.empty())
-    {
-        screen.setHeaderTabs(std::move(headerTabs));
-    }
-    co_await ui.run(screen);
-    if (selectedHeaderTab)
-    {
-        *selectedHeaderTab = screen.selectedHeaderTab();
-    }
-}
-}
+} // namespace
 
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId,
-    std::vector<ChessSelectionHeaderTab> headerTabs, std::optional<int>* selectedHeaderTab)
+ChessSelection chessComboSelection(const ChessComboBrowseData& source, int comboId)
 {
-    const ChessComboBrowseData source{ .content = &content, .state = &state };
-    std::vector<ChessSelectionItem> items;
+    const auto& content = *source.content;
+    const auto& state = *source.state;
+    ChessSelection data{.layout = ChessSelectionLayout::Overview, .browseOnly = true};
     std::vector<int> deployedRoles;
     for (const auto& [id, piece] : state.roster) if (piece.deployed) deployedRoles.push_back(piece.roleId);
-    int selected{};
     for (const auto& row : chessPreparationCombos(state, content))
     {
         const auto& combo = *row.definition;
         if (std::ranges::none_of(combo.memberRoleIds, [&](int role) { return std::ranges::contains(content.poolRoleIds(), role); })) continue;
-        if (combo.id == comboId) selected = static_cast<int>(items.size());
+        if (combo.id == comboId) data.initialItem = int(data.cards.size());
         const auto metadata = chessComboMetadata(content, combo, row.progress.physicalCount, row.progress.effectiveCount,
             row.progress.activeThresholdIndex, row.progress.nextThresholdIndex, row.progress.contributions,
             EffectDescriptionStyle::Full, row.progress.requiredCounts);
         const auto bonusNote = state.selectedTalentComboId == combo.id
             ? std::format("合縱 · 永久 +{}點", content.balance().talent(state.talent).selectedComboBonus) : std::string{};
-        auto item = comboOverviewItem(source, metadata, deployedRoles, bonusNote);
-        items.push_back(std::move(item));
+        data.cards.push_back(comboOverviewItem(source, metadata, deployedRoles, bonusNote));
     }
-    co_await runComboOverview(ui, std::move(items), selected, headerTabs.empty() ? "羈絆一覽" : "圖鑑",
-        std::move(headerTabs), selectedHeaderTab);
+    return data;
 }
 
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessComboBrowseData& source, int comboId)
+UiTask<> showChessComboOverview(UiFlow ui, ChessComboBrowseData source, int comboId)
 {
+    if (source.state)
+    {
+        co_await runChessSelection(ui, source.favorites ? "收藏羈絆" : "羈絆一覽", chessComboSelection(source, comboId));
+        co_return;
+    }
     const auto selected = std::ranges::find(source.combos, comboId, &ChessComboMetadata::comboId);
     if (selected == source.combos.end())
     {
@@ -285,12 +313,10 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
         co_return;
     }
 
-    std::vector<ChessSelectionItem> items;
-    for (const auto& combo : source.combos)
-    {
-        items.push_back(comboOverviewItem(source, combo));
-    }
-    co_await runComboOverview(ui, std::move(items), static_cast<int>(selected - source.combos.begin()), source.title);
+    ChessSelection data{.layout = ChessSelectionLayout::Overview,
+        .initialItem = int(selected - source.combos.begin()), .browseOnly = true};
+    for (const auto& combo : source.combos) data.cards.push_back(comboOverviewItem(source, combo));
+    co_await runChessSelection(ui, source.title, std::move(data));
 }
 
 void playChessUpgradeSound()

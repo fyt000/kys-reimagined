@@ -48,7 +48,7 @@ public:
 
     void restoreFromSave();
     [[nodiscard]] UiTask<void> preloadAssets(UiFlow& ui);
-    [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui, Texture* battlefield);
+    [[nodiscard]] UiTask<void> advanceChessHub(UiFlow& ui);
 
 private:
     static void enqueueScenePreload(ScenePreloader::LoadQueue& loads, const KysChess::BiomeKitScenePlan& plan,

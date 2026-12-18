@@ -8,7 +8,6 @@
 #include "GameUtil.h"
 #include "InputBox.h"
 #include "Save.h"
-#include "TextBox.h"
 #include "TextureManager.h"
 #include "StringUtil.h"
 #include "yaml-cpp/yaml.h"

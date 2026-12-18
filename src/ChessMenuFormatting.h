@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cassert>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -129,34 +130,12 @@ inline std::vector<int> buildChessPoolBrowseOrder(const ChessGameContent& conten
     return roleIds;
 }
 
-struct ChessBanManagementRow
+inline std::vector<int> chessBanManagementRoleIds(const ChessSessionState& state, const ChessGameContent& content)
 {
-    int roleId{ };
-    bool banned = false;
-};
-
-inline std::vector<ChessBanManagementRow> buildChessBanManagementRows(
-    const ChessGameplayObservation& observation,
-    const ChessGameContent& content)
-{
-    std::vector<int> roleIds = observation.seenRoles;
-    roleIds.insert(roleIds.end(), observation.bans.begin(), observation.bans.end());
-    std::ranges::sort(roleIds, [&](int leftId, int rightId)
-        {
-            const int leftTier = content.effectiveTier(leftId, observation.backboneConvertedRoleId);
-            const int rightTier = content.effectiveTier(rightId, observation.backboneConvertedRoleId);
-            return leftTier != rightTier ? leftTier < rightTier : leftId < rightId;
-        });
-
-    roleIds.erase(std::unique(roleIds.begin(), roleIds.end()), roleIds.end());
-
-    std::vector<ChessBanManagementRow> rows;
-    rows.reserve(roleIds.size());
-    for (const int roleId : roleIds)
-    {
-        rows.push_back({ roleId, std::ranges::contains(observation.bans, roleId) });
-    }
-    return rows;
+    std::vector<int> ids;
+    std::ranges::set_union(state.seenRoleIds, state.bannedRoleIds, std::back_inserter(ids));
+    std::ranges::stable_sort(ids, {}, [&](int id) { return content.effectiveTier(id, state.backboneConvertedRoleId); });
+    return ids;
 }
 
 struct ChessEquipmentMenuOrder
@@ -227,17 +206,6 @@ inline ChessExpeditionProgress chessExpeditionProgress(const ChessSessionState& 
         return state.completedChallengeNames.contains(challenge.name);
     });
     return {static_cast<int>(completed), static_cast<int>(challenges.size())};
-}
-
-inline std::vector<std::string> chessChallengeBrowseNames(const ChessGameContent& content)
-{
-    std::vector<std::string> names;
-    names.reserve(content.balance().challenges.size());
-    for (const auto& challenge : content.balance().challenges)
-    {
-        names.push_back(challenge.name);
-    }
-    return names;
 }
 
 }    // namespace KysChess

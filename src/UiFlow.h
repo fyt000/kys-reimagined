@@ -1,141 +1,43 @@
-#ifndef KYS_SRC_UI_FLOW_H
-#define KYS_SRC_UI_FLOW_H
+#pragma once
 
-#include "UiActions.h"
 #include "UiScreen.h"
 #include "UiSession.h"
-#include <boost/cobalt/channel.hpp>
 #include <boost/cobalt/join.hpp>
 #include <boost/cobalt/race.hpp>
 
-// Owns the session reference and cancellation scope; visual parent-child relationships do not govern flow lifetime.
+// A flow identifies which layer to open screens on and, during a game, its location.
 class UiFlow
 {
 public:
     explicit UiFlow(UiSession& session, UiPriority priority = UiPriority::Content) :
-        session_(session),
-        priority_(priority)
+        session_(session), priority_(priority) {}
+
+    [[nodiscard]] UiPresentation open(Widget& view) const { return {session_, view, priority_, true}; }
+    [[nodiscard]] UiPresentation openWithoutInput(Widget& view) const { return {session_, view, priority_, false}; }
+
+    // The result listener is installed first. The race cancels and joins actions and lifetime work
+    // before the presentation leaves the stack, including on shutdown or exceptions.
+    template<class View>
+    UiTask<typename View::Decision> run(View& view, UiTask<> work = boost::cobalt::noop{}) const
     {
+        auto screen = open(view);
+        auto finished = co_await boost::cobalt::left_race(view.completion_,
+            boost::cobalt::join(screen.actions(*this), std::move(work)));
+        co_return boost::variant2::get<0>(std::move(finished));
     }
 
-    [[nodiscard]] UiPresentation open(Widget& view)
-    {
-        return UiPresentation(*this, view, UiInputOwnership::Modal);
-    }
+    UiTask<> nextAnimationTick() const { return session_.loop_.nextAnimationTick(); }
+    UiTask<> nextDisplayFrame() const { return session_.loop_.nextDisplayFrame(); }
+    bool ownsInput(const Widget& view) const { return session_.inputOwner() == &view; }
+    void requestShutdown() const { session_.requestShutdown(); }
 
-    [[nodiscard]] UiPresentation openWithoutInput(Widget& view)
-    {
-        return UiPresentation(*this, view, UiInputOwnership::None);
-    }
-
-    template <class View>
-    UiTask<typename View::Decision> run(View& view, UiTask<void> work = boost::cobalt::noop{ });
-
-    UiTask<void> nextAnimationTick()
-    {
-        return session_.loop_.nextAnimationTick();
-    }
-
-    UiTask<void> nextDisplayFrame()
-    {
-        return session_.loop_.nextDisplayFrame();
-    }
-
-    UiTask<void> delay(std::chrono::steady_clock::duration duration)
-    {
-        return session_.loop_.delay(duration);
-    }
-
-    UiFlow gameFlow(SubScene& location)
-    {
-        assert(priority_ == UiPriority::Content && !location_);
-        return UiFlow(session_, location);
-    }
-
-    UiTask<void> runGame(UiTask<int> workflow);
-    void returnToTitle();
-
-    void requestShutdown()
-    {
-        session_.requestShutdown();
-    }
-
-    bool ownsInput(const Widget& view) const
-    {
-        return session_.ownsInput(view);
-    }
-
+    UiFlow gameFlow(SubScene& location) const;
+    UiTask<> runGame(UiTask<int> workflow);
+    void returnToTitle() const;
     SubScene* location() const { return location_; }
 
-    boost::asio::any_io_executor executor()
-    {
-        return session_.loop_.executor();
-    }
-
 private:
-    friend class UiSession;
-    friend class UiPresentation;
-    friend class UiActionScope;
-
-    UiFlow(UiSession& session, SubScene& location) :
-        session_(session),
-        location_(&location),
-        navigation_(std::make_shared<UiSession::NavigationScope>())
-    {
-    }
-
     UiSession& session_;
-    SubScene* location_{ };
-    std::shared_ptr<UiSession::NavigationScope> navigation_;
-    UiPriority priority_ = UiPriority::Content;
+    UiPriority priority_;
+    SubScene* location_{};
 };
-
-// Local scope per run; cancels and awaits all spawned tasks before returning.
-class UiActionScope
-{
-public:
-    UiActionScope(UiFlow flow, Widget& view);
-    ~UiActionScope();
-    UiTask<void> runActions();
-    UiTask<void> runHover();
-    bool accept(const UiAction& action);
-    void hover(UiHoverAction action);
-    void invalidateHover(const Widget& subtree);
-
-    bool busy() const
-    {
-        return !input_.waiting();
-    }
-
-private:
-    UiFlow flow_;
-    Widget& view_;
-    UiInput<UiAction> input_;
-    UiHoverAction hovered_;
-    std::uint64_t hoverGeneration_{ };
-    UiInput<bool> hoverChanged_;
-    UiTask<void> waitForHoverChange(std::uint64_t generation);
-    UiTask<void> invokeHover(UiHoverAction action, std::uint64_t generation);
-};
-
-template <class View>
-UiTask<typename View::Decision> UiFlow::run(View& view, UiTask<void> work)
-{
-    using Result = typename View::Decision;
-    boost::cobalt::channel<Result> result(0, executor());
-    auto presentation = open(view);
-    UiActionScope scope(*this, view);
-    auto& destination = view.completion_;
-    assert(!destination);
-    destination = &result;
-    UiScopeExit unbind(
-        [&]
-        {
-            destination = nullptr;
-        });
-    auto completed = co_await boost::cobalt::left_race(
-        result.read(), boost::cobalt::join(scope.runActions(), scope.runHover(), std::move(work)));
-    co_return boost::variant2::get<0>(std::move(completed));
-}
-
-#endif // KYS_SRC_UI_FLOW_H

@@ -674,6 +674,7 @@ TEST_CASE("battle transition advances incrementally and journals only at the bou
     REQUIRE(firstFrame.frames.size() == 1);
     CHECK_FALSE(firstFrame.completedAction.has_value());
     CHECK(session.transitionPending());
+    CHECK(session.presentationBattleReport().battleResult() == -1);
 
     std::optional<ChessActionResult> completed;
     while (!completed)
@@ -685,4 +686,10 @@ TEST_CASE("battle transition advances incrementally and journals only at the bou
     CHECK_FALSE(session.transitionPending());
     CHECK(session.journal().decisions().size() == journalSizeBeforeBattle + 1);
     CHECK(completed->replaySequence == session.journal().decisions().size());
+    REQUIRE(session.lastBattleResult());
+    const auto& report = session.presentationBattleReport();
+    CHECK(&report == &session.lastBattleResult()->report);
+    CHECK(report.battleEndFrame() == session.state().lastBattleEndFrame);
+    REQUIRE_FALSE(report.events().empty());
+    CHECK(report.events().back().type == BattleReportEventType::BattleEnd);
 }

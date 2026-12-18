@@ -1,28 +1,22 @@
-#ifndef KYS_SRC_UI_SDL_DRIVER_H
-#define KYS_SRC_UI_SDL_DRIVER_H
+#pragma once
 
 #include "UiActivationGate.h"
 #include "UiSession.h"
+#include "PointerInput.h"
+#include <deque>
 
-// SDL input, presentation, and device state; owned by Application across the session lifetime.
+// The SDL queue and presses belong to one application, including during loading.
 class UiSdlDriver
 {
 public:
-    UiSdlDriver() = default;
-    UiSdlDriver(const UiSdlDriver&) = delete;
-    UiSdlDriver& operator=(const UiSdlDriver&) = delete;
-
     UiSession::Driver driver();
     void enqueueEvent(UiSession& session, const SDL_Event& event);
-    void setRenderStats(bool enabled);
 
 private:
+    std::deque<QueuedSdlEvent> pending_;
     UiActivationGate activationGate_;
-    bool renderStats_ = false;
 
-    void present();
-    void pollInput(UiSession& session, Widget* view, bool interactive, std::uint64_t cutoff);
-    bool handleGlobalEvent(UiSession& session, SDL_Event event);
+    static void present();
+    void pollInput(UiSession& session, Widget* view, std::uint64_t cutoff);
+    bool handleGlobalEvent(UiSession& session, const SDL_Event& event);
 };
-
-#endif // KYS_SRC_UI_SDL_DRIVER_H

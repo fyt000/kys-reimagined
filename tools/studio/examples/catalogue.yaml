@@ -1,0 +1,32 @@
+# With the demo local save, open the catalogue and a nested glossary entry (5, 10).
+scene: shop
+frames: 131
+simplified: false
+events:
+  - [2, click, 350, 680]
+  - [7, click, 665, 248]
+  - [12, click, 1140, 640]
+  # Inspect a member (20), go back and select the second synergy (30).
+  - [17, click, 399, 220]
+  - [22, click, 775, 675]
+  - [27, click, 124, 177]
+  # Bookmark one piece (45). Both projected badges and the inspector read 1/3 (50).
+  - [32, click, 243, 44]
+  - [37, click, 348, 356]
+  - [42, click, 1234, 109]
+  - [47, click, 527, 44]
+  # Check the same 1/3 in the member list (55). Remove the last favorite and stay on the empty tab (65).
+  - [52, click, 153, 94]
+  - [57, click, 1155, 43]
+  - [62, click, 1234, 190]
+  # Restore the same piece (70) and synergy (75). Visit each remaining tab.
+  - [67, click, 239, 44]
+  - [72, click, 145, 44]
+  - [77, click, 340, 44]
+  - [82, click, 432, 44]
+  - [87, click, 527, 44]
+  # Drag without selecting a card (105). Return to the shop and hover (130).
+  - [92, click, 241, 44]
+  - [97, drag, 750, 502, 105, 750, 250]
+  - [109, click, 1160, 44]
+  - [112, move, 533, 556]

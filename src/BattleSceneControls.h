@@ -83,10 +83,11 @@ int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> bodies, U
 struct FormationGesture
 {
     int source = -1;
-    UiPoint start{};
+    UiPoint start{}, point{};
+    int dropTarget = -1;
     bool dragging{};
 
-    void move(UiPoint point);
+    void move(UiPoint position);
     int swapSource(int selected, int target, std::span<const int> allies) const;
 };
 
@@ -116,19 +117,15 @@ private:
     bool autoCenter_{};
 };
 
-class BattleControlCapture
+// Widget already matches device, button and lifetime for a primary pointer.
+struct BattleControlPress
 {
-public:
-    BattleControlId onDown(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout);
-    BattleControlId onUp(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout);
-    void cancel(PointerIdentity pointer);
-    void reset();
-
-    bool owns(PointerIdentity pointer) const { return pointer_ && *pointer_ == pointer; }
-
-private:
-    std::optional<PointerIdentity> pointer_;
-    BattleControlId armed_ = BattleControlId::None;
+    BattleControlId control;
+    UiPoint start;
+    bool matches(const BattleControlLayout& layout, UiPoint release) const
+    {
+        return control != BattleControlId::None && control == layout.hitTest(release);
+    }
 };
 
 #endif // KYS_SRC_BATTLE_SCENE_CONTROLS_H

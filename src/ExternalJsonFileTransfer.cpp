@@ -1,9 +1,8 @@
 #include "ExternalJsonFileTransfer.h"
-#include "UIRenderer.h"
+#include "ChessUiStyle.h"
 #include "UiFlow.h"
 
 #include "Engine.h"
-#include "Font.h"
 #include "Widget.h"
 #include "UiLoop.h"
 
@@ -79,7 +78,7 @@ UiTask<ExternalJsonTransferResult> runWebDialog(UiFlow& ui,
                                                 bool importMode,
                                                 std::string filename)
 {
-    Widget blocker;
+    Widget blocker(UiLayer::Overlay);
     auto screen = ui.open(blocker);
     openWebDialog(title, text, importMode, filename);
     UiScopeExit close([]
@@ -196,45 +195,6 @@ void SDLCALL nativeDialogCallback(
     finishNativeDialog(context->state, std::move(result));
 }
 
-class NativeDialogWaitNode : public Widget
-{
-public:
-    NativeDialogWaitNode(
-        std::shared_ptr<NativeDialogState> state,
-        std::string title)
-        : state_(std::move(state)), title_(std::move(title))
-    {
-        setDimBackground(true);
-    }
-
-    void draw() override
-    {
-        auto* engine = Engine::getInstance();
-        const int width = engine->getUIWidth();
-        const int height = engine->getUIHeight();
-        UIRenderer::getInstance()->fillRoundedRect(
-            { 12, 16, 22, 245 },
-            width / 2 - 330,
-            height / 2 - 85,
-            660,
-            170,
-            12);
-        UIRenderer::getInstance()->drawRoundedRect(
-            { 150, 160, 165, 240 },
-            width / 2 - 330,
-            height / 2 - 85,
-            660,
-            170,
-            12);
-        Font::getInstance()->drawWithBoxCentered(title_, 32, height / 2 - 42);
-        Font::getInstance()->drawWithBoxCentered("等待系統檔案選擇器...", 24, height / 2 + 8);
-    }
-
-private:
-    std::shared_ptr<NativeDialogState> state_;
-    std::string title_;
-};
-
 [[nodiscard]] UiTask<ExternalJsonTransferResult> runNativeDialog(UiFlow& ui,
                                                                  std::string title,
                                                                  std::string filename,
@@ -272,8 +232,21 @@ private:
             filename.c_str());
     }
 
-    auto wait = std::make_shared<NativeDialogWaitNode>(state, std::move(title));
-    auto screen = ui.open(*wait);
+    struct Wait : Widget
+    {
+        Wait() : Widget(UiLayer::Dialog) {}
+        std::string title;
+
+        void draw() override
+        {
+            using namespace KysChess::ChessUiStyle;
+            constexpr UiRect frame{310, 275, 660, 170};
+            modalShell(frame, title);
+            label("等待系統檔案選擇器…", Type::body, frame.x + 32, frame.y + 86, muted, frame.w - 64);
+        }
+    } wait;
+    wait.title = std::move(title);
+    auto screen = ui.open(wait);
     for (;;)
     {
         {

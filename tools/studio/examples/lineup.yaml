@@ -1,0 +1,21 @@
+# Use demo/lineup.json. Select a paid item (5) and inspect the first ally (10).
+scene: reward
+frames: 66
+simplified: false
+events:
+  - [2, click, 748, 335]
+  - [7, click, 98, 678]
+  # The footer opens character details (15) without buying. Return to the same offer (25).
+  - [12, click, 1164, 603]
+  - [17, key, Escape]
+  - [22, click, 984, 603]
+  # The drawer starts at equipment (30). Inspect a deployed ally and back out twice (45, 50).
+  - [27, click, 1164, 678]
+  - [32, click, 225, 106]
+  - [37, click, 154, 232]
+  - [42, key, Escape]
+  - [47, key, Escape]
+  # Pick the free first item instead (55). Claim it (60) and dismiss the notice (65).
+  - [52, click, 112, 205]
+  - [57, click, 1084, 603]
+  - [62, key, Return]

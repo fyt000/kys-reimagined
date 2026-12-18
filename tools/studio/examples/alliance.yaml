@@ -1,0 +1,14 @@
+# Use demo/alliance.json. Select the second synergy (5), see its members (10), and return (15).
+scene: reward
+frames: 46
+simplified: false
+events:
+  - [2, click, 290, 149]
+  - [7, click, 1076, 531]
+  - [12, click, 1160, 44]
+  # Defer (20), open the talent (25) and resume at the same synergy (30).
+  - [17, click, 1160, 44]
+  - [22, click, 705, 34]
+  - [27, click, 1090, 625]
+  # Confirm (35). The talent now shows the chosen synergy.
+  - [32, click, 1085, 604]

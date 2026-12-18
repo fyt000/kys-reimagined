@@ -1,0 +1,20 @@
+# Open the live log (5), filter healing (10) and pick one unit on each side (20, 30).
+scene: battle
+frames: 66
+simplified: false
+events:
+  - [2, click, 1164, 44]
+  - [7, click, 676, 99]
+  - [12, click, 185, 102]
+  - [17, click, 111, 184]
+  - [22, click, 367, 105]
+  - [27, click, 353, 226]
+  # Reset (35), disable follow (40), pause (45) and close the log (50).
+  - [32, click, 1165, 93]
+  - [37, click, 134, 650]
+  - [42, click, 385, 654]
+  - [47, click, 1104, 646]
+  # Reopen while paused (55), resume (60) and return to combat (65).
+  - [52, click, 1164, 44]
+  - [57, click, 332, 648]
+  - [62, click, 1104, 646]

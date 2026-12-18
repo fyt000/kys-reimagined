@@ -10,7 +10,7 @@
 
 class BattleSceneHades;
 
-class BattlePositionSwap final : public UiScreen<bool>
+class BattlePositionSwap final : public UiScreen<>
 {
 public:
     explicit BattlePositionSwap(BattleSceneHades& scene);
@@ -30,8 +30,6 @@ private:
     BattleSceneHades& scene_;
     std::vector<int> allies_;
     std::optional<FormationGesture> gesture_;
-    UiPoint pointer_{};
-    int dropTarget_ = -1;
     std::string lastSwap_;
 };
 

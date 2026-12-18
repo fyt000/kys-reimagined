@@ -17,6 +17,6 @@ void enqueueGameRules(ScenePreloader::LoadQueue& loads, const KysChess::ChessCon
     KysChess::Difficulty difficulty);
 
 [[nodiscard]] UiTask<bool> loadGame(UiFlow& ui, int slot);
-void saveGame(UiFlow& ui, int slot);
+bool saveGame(UiFlow& ui, int slot);
 
 #endif // KYS_SRC_GAME_SAVE_H

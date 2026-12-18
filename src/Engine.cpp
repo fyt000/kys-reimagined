@@ -152,16 +152,10 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     SDL_SetDefaultTextureScaleMode(renderer_, SDL_SCALEMODE_PIXELART);
     std::print("Renderer name: {}\n", rendererName);
 
-    //SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");    // SDL2 only; SDL3 uses SDL_SetTextureScaleMode per-texture
-    //SDL_EventState(SDL_EVENT_DROP_FILE, SDL_ENABLE);
-
-    // Ignore touchpad events
-    //SDL_EventState(SDL_EVENT_FINGER_UP, SDL_DISABLE);
-    //SDL_EventState(SDL_EVENT_FINGER_DOWN, SDL_DISABLE);
-    //SDL_EventState(SDL_EVENT_FINGER_MOTION, SDL_DISABLE);
-
-    // Game controllers
-    checkGameControllers();
+    int count{};
+    auto* ids = SDL_GetGamepads(&count);
+    for (int i = 0; i < count; ++i) gamepads.connect(ids[i]);
+    SDL_free(ids);
 
     int num_touch = 0;
     auto touch_devices = SDL_GetTouchDevices(&num_touch);
@@ -393,36 +387,6 @@ void Engine::createAssistTexture(const std::string& name, int w, int h)
     //SDL_SetTextureBlendMode(tex2_, SDL_BLENDMODE_BLEND);
 }
 
-Texture* Engine::cloneTexture(Texture* source) const
-{
-    if (!source)
-    {
-        return nullptr;
-    }
-
-    int w = 0;
-    int h = 0;
-    getTextureSize(source, w, h);
-    if (w <= 0 || h <= 0)
-    {
-        return nullptr;
-    }
-
-    auto clone = createRenderedTexture(w, h);
-    if (!clone)
-    {
-        return nullptr;
-    }
-
-    auto previousTarget = getRenderTarget();
-    setRenderTarget(clone);
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 0);
-    SDL_RenderClear(renderer_);
-    SDL_RenderTexture(renderer_, source, nullptr, nullptr);
-    setRenderTarget(previousTarget);
-    return clone;
-}
-
 PresentLayoutInput Engine::makePresentLayoutInput() const
 {
     PresentLayoutInput input;
@@ -477,7 +441,7 @@ void Engine::commitCurrentPresentPosition()
     commitPresentLayout(input);
 }
 
-void Engine::commitPresentPosition(const EngineEvent& event)
+void Engine::commitPresentPosition(const SDL_Event& event)
 {
     auto input = makePresentLayoutInput();
     if (applyWindowResizeToPresentLayout(input, event)) commitPresentLayout(input);
@@ -531,8 +495,10 @@ void Engine::renderPresent()
 {
     if (frame_sink_) frame_sink_->present(renderer_);
     const bool presented = SDL_RenderPresent(renderer_);
+    // Preloading presents repeatedly at the same timestamp on the capture clock.
+    const auto previous = presented_ticks_;
     presented_ticks_ = getTicks();
-    if (!presented) return;
+    if (!presented || presented_ticks_ == previous) return;
     if (fps_sample_start_ == 0)
     {
         fps_sample_start_ = presented_ticks_;
@@ -920,6 +886,7 @@ void Engine::renderTexturedGeometry(Texture* texture, std::span<const SDL_Vertex
 
 void Engine::destroy()
 {
+    gamepads = {};
     for (auto& [key, font] : font_cache_)
     {
         TTF_CloseFont(font);
@@ -1412,15 +1379,6 @@ void Engine::renderMainTextureToWindow()
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
     renderTexture(tex_);
-    //std::vector<FPoint> v;
-    //int w, h;
-    //getWindowSize(w, h);
-    //float wf = w, hf = h;
-    //v.push_back({ wf * 0.25f, 0 });
-    //v.push_back({ wf * 0.75f, 0 });
-    //v.push_back({ wf, hf });
-    //v.push_back({ 0, hf });
-    //renderTexture(tex_, v);
 }
 
 void Engine::createRenderedTexture(const std::string& name, int w, int h)
@@ -1527,116 +1485,9 @@ void Engine::putAudioStreamCallback(void* userdata, SDL_AudioStream* stream, int
     }
 }
 
-bool Engine::checkKeyPress(Keycode key)
+bool Engine::checkKeyPress(SDL_Keycode key)
 {
-    int num = 0;
-    SDL_GetKeyboardState(&num);
-    auto s = SDL_GetScancodeFromKey(key, nullptr);
-    return SDL_GetKeyboardState(&num)[SDL_GetScancodeFromKey(key, nullptr)];
-}
-
-bool Engine::gameControllerGetButton(int key)
-{
-    bool pressed = false;
-    if (getTicks() > prev_controller_press_ + interval_controller_press_)
-    {
-        int i = 0;
-        for (auto gc : game_controllers_)
-        {
-            if (gc)
-            {
-                if (nintendo_switch_[i])
-                {
-                    if (key == GAMEPAD_BUTTON_SOUTH) { key = GAMEPAD_BUTTON_EAST; }
-                    else if (key == GAMEPAD_BUTTON_EAST) { key = GAMEPAD_BUTTON_SOUTH; }
-                    else if (key == GAMEPAD_BUTTON_WEST) { key = GAMEPAD_BUTTON_NORTH; }
-                    else if (key == GAMEPAD_BUTTON_NORTH) { key = GAMEPAD_BUTTON_WEST; }
-                }
-                pressed = SDL_GetGamepadButton(gc, SDL_GamepadButton(key));
-                if (pressed)
-                {
-                    cur_game_controller_ = gc;
-                    break;
-                }
-            }
-            i++;
-        }
-        if (pressed)
-        {
-            prev_controller_press_ = getTicks();
-        }
-        interval_controller_press_ = 0;
-    }
-    return pressed;
-}
-
-int16_t Engine::gameControllerGetAxis(int axis)
-{
-    if (getTicks() > prev_controller_press_ + interval_controller_press_)
-    {
-        int16_t ret = 0;
-        for (auto gc : game_controllers_)
-        {
-            if (gc)
-            {
-                ret = SDL_GetGamepadAxis(gc, SDL_GamepadAxis(axis));
-            }
-            if (ret)
-            {
-                cur_game_controller_ = gc;
-                break;
-            }
-        }
-        if (ret)
-        {
-            prev_controller_press_ = getTicks();
-        }
-        interval_controller_press_ = 0;
-        if (ret != 0)
-        {
-            return ret;
-        }
-    }
-    return 0;
-}
-
-void Engine::gameControllerRumble(int l, int h, uint32_t time) const
-{
-    if (cur_game_controller_)
-    {
-        auto s = SDL_RumbleGamepad(cur_game_controller_, l * 65535 / 100, h * 65535 / 100, time);
-    }
-}
-
-void Engine::checkGameControllers()
-{
-    int num_joysticks = 0;
-    SDL_GetJoysticks(&num_joysticks);
-    if (num_joysticks <= 0)
-    {
-        std::print("Warning: No joysticks connected!\n");
-    }
-    else
-    {
-        // Open as a game controller
-        std::print("Found {} game controller(s)\n", num_joysticks);
-        game_controllers_.resize(num_joysticks);
-        nintendo_switch_.resize(game_controllers_.size());
-        for (int i = 0; i < game_controllers_.size(); i++)
-        {
-            game_controllers_[i] = SDL_OpenGamepad(i);
-            if (game_controllers_[i])
-            {
-                std::string name = SDL_GetGamepadName(game_controllers_[i]);
-                std::print("{}\n", name);
-                if (name.find("Switch") != std::string::npos) { nintendo_switch_[i] = 1; }
-            }
-            else
-            {
-                std::print("Warning: Unable to open game controller! SDL Error: {}\n", SDL_GetError());
-            }
-        }
-    }
+    return SDL_GetKeyboardState(nullptr)[SDL_GetScancodeFromKey(key, nullptr)];
 }
 
 Texture* Engine::createRectTexture(int w, int h, int style) const

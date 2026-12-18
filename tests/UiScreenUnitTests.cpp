@@ -1,222 +1,129 @@
 #include "Button.h"
 #include "InputBox.h"
-#include "Menu.h"
 #include "UiTestSupport.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
-#include <concepts>
 
-using namespace std::chrono_literals;
 using namespace UiTests;
 
-template <class View>
+template<class View>
 constexpr bool hasScreenResult = requires { typename View::Decision; };
 
-static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button>);
-static_assert(!hasScreenResult<TextInput>);
-static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> && hasScreenResult<MenuText>);
+static_assert(!hasScreenResult<Button> && hasScreenResult<InputBox>);
 
-static_assert(std::same_as<decltype(std::declval<Button&>()
-                                   .setSize(120, 44)
-                                   .setText("確認")
-                                   .setFontSize(18)
-                                   .setFlatStyle(120, 44)
-                                   .setPosition(20, 20)
-                                   .setFlatPrimary(true)),
-    Button&>);
-static_assert(std::same_as<decltype(std::declval<InputBox&>()
-                                   .setPosition(20, 20)
-                                   .setText("內容")
-                                   .setTextColor(Color{ 255, 255, 255, 255 })),
-    InputBox&>);
-static_assert(std::same_as<decltype(std::declval<UiCanvasRegion&>()
-                                   .setFrame({ 0, 0, 100, 100 })
-                                   .setVisible(true)
-                                   .setEnabled(true)),
-    UiCanvasRegion&>);
-
-TEST_CASE("Typed output delivery is posted and busy presentations discard additional commands", "[ui][coroutine][session]")
+TEST_CASE_METHOD(MemoryUi, "Only one deferred decision is delivered per screen opening", "[ui][coroutine][session]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView view(memory, "view");
-    int received{ }, published{ };
-    CHECK(view.answer(99) == false);
-    memory.onInput = [&](Widget&)
-    {
+    TestView view(*this);
+    int received{}, published{};
+    onInput = [&](Widget&) {
         CHECK(view.answer(++published));
         CHECK(received == published - 1);
-        CHECK(view.answer(99) == false);
+        CHECK_FALSE(view.answer(99));
     };
-    auto flow = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(view) == 1);
-        ++received;
-        for (int frame = 0; frame < 2; ++frame)
+    auto app = [&]() -> UiTask<> {
+        for (int i : {1, 2})
         {
+            CHECK_FALSE(view.answer(99));
+            CHECK(co_await ui.run(view) == i);
+            ++received;
             co_await ui.nextAnimationTick();
+            CHECK(published == received);
         }
-        CHECK(published == 1);
-        CHECK(view.answer(99) == false);
-        CHECK(co_await ui.run(view) == 2);
-        ++received;
     };
-    runUi(session, flow(), waitForShutdown(ui));
+    run(app());
     CHECK(received == 2);
-    CHECK(view.answer(99) == false);
+    CHECK_FALSE(view.answer(99));
 }
 
-TEST_CASE("Shutdown cancels queued screen completion before invocation", "[ui][coroutine][session]")
+TEST_CASE_METHOD(MemoryUi, "Shutdown cancels a queued screen completion", "[ui][coroutine][session]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView view(memory, "view");
-    bool resumed{ };
-    memory.onInput = [&](Widget&)
-    {
+    TestView view(*this);
+    onInput = [&](Widget&) {
         session.requestShutdown();
-        view.answer(7);
+        CHECK(view.answer(7));
     };
-    auto flow = [&]() -> UiTask<void>
-    {
+    auto app = [&]() -> UiTask<> {
         co_await ui.run(view);
-        resumed = true;
+        FAIL("Screen resumed after shutdown");
     };
-    runUi(session, flow(), waitForShutdown(ui));
-    CHECK_FALSE(resumed);
-    CHECK(session.inputOwner() == nullptr);
-    CHECK(view.answer(7) == false);
+    run(app());
+    CHECK_FALSE(view.answer(7));
+    CHECK_FALSE(session.inputOwner());
 }
 
-TEST_CASE("Screen lifetime work continues beneath a modal and waits for its dismissal", "[ui][coroutine][lifetime]")
+TEST_CASE_METHOD(MemoryUi, "Lifetime work continues beneath a modal and waits for dismissal", "[ui][coroutine][lifetime]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView parent(memory, "parent"), log(memory, "log");
-    bool paused{ }, finished{ }, dismissed{ };
-    int steps{ }, pauses{ };
-    auto playback = [&]() -> UiTask<void>
-    {
+    TestView parent(*this), log(*this);
+    int steps{}, pauses{};
+    bool dismissed{};
+    auto playback = [&]() -> UiTask<> {
         while (steps < 8)
         {
             co_await ui.nextAnimationTick();
-            if (!paused)
-            {
-                ++steps;
-            }
+            if (pauses != 1) ++steps;
         }
-        finished = true;
-        while (!ui.ownsInput(parent) || parent.actionRunning())
-        {
-            co_await ui.nextAnimationTick();
-        }
+        while (!ui.ownsInput(parent) || parent.actionRunning()) co_await ui.nextAnimationTick();
         CHECK(dismissed);
-        co_await parent.complete(7);
+        parent.complete(7);
     };
-    parent.onClick([&](UiFlow flow) -> UiTask<void>
+    parent.onClick([&](UiFlow flow) -> UiTask<> {
+        CHECK(co_await flow.run(log) == 5);
+        CHECK_FALSE(parent.hasKeyboardFocus());
+        dismissed = true;
+    });
+    onInput = [&](Widget& view) {
+        if (&view == &parent) key(view);
+        else if (pauses < 2) ++pauses;
+        else if (steps == 8)
         {
-            CHECK(co_await flow.run(log) == 5);
-            dismissed = true;
-        });
-    memory.onInput = [&](Widget& view)
-    {
-        if (&view == &parent)
-        {
-            EngineEvent event{ };
-            event.type = EVENT_KEY_UP;
-            event.key.key = K_RETURN;
-            parent.dispatchInput(event);
-        }
-        else if (pauses == 0)
-        {
-            paused = true;
-            ++pauses;
-        }
-        else if (paused)
-        {
-            paused = false;
-            ++pauses;
-        }
-        else if (finished)
-        {
+            CHECK(log.hasKeyboardFocus());
+            pointer(log, PointerPhase::Motion, {});
             log.answer(5);
         }
     };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(parent, playback()) == 7);
-    };
-    runUi(session, application(), waitForShutdown(ui));
-    CHECK(steps == 8);
+    CHECK(show(parent, playback()) == 7);
     CHECK(pauses == 2);
 }
 
-TEST_CASE("Lifetime failures propagate and join action cleanup before detaching", "[ui][coroutine][lifetime]")
+TEST_CASE_METHOD(MemoryUi, "Closing, failure and shutdown join cleanup before detach", "[ui][coroutine][lifetime]")
 {
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView screen(memory, "failure");
-    bool cleaned{ };
-    screen.onOpen([&](UiFlow flow) -> UiTask<void>
-        {
-            UiScopeExit cleanup([&]
-                {
-                    CHECK(ui.ownsInput(screen));
-                    cleaned = true;
-                });
-            co_await flow.delay(1h);
+    TestView view(*this);
+    bool cleaned{};
+    auto suspend = [&]() -> UiTask<> {
+        UiScopeExit cleanup([&] {
+            CHECK(ui.ownsInput(view));
+            cleaned = true;
         });
-    auto work = [&]() -> UiTask<void>
-    {
-        co_await ui.nextAnimationTick();
-        throw std::runtime_error("lifetime failed");
+        co_await idle();
     };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK_THROWS_WITH(co_await ui.run(screen, work()), "lifetime failed");
-        CHECK(cleaned);
-        CHECK_FALSE(ui.ownsInput(screen));
-    };
-    runUi(session, application(), waitForShutdown(ui));
-}
-
-TEST_CASE("Closing joins screen work before detaching the view", "[ui][coroutine][actions]")
-{
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView view(memory, "work");
-    bool started{ }, cleaned{ };
-    auto work = [&](UiFlow flow) -> UiTask<void>
-    {
-        UiScopeExit cleanup(
-            [&]
+    SECTION("close cancels work") {
+        onInput = [&](Widget&) { view.answer(1); };
+        CHECK(show(view, suspend()) == 1);
+    }
+    SECTION("work failure cancels the opening action") {
+        view.onOpen(suspend);
+        auto fail = [&]() -> UiTask<> {
+            co_await ui.nextAnimationTick();
+            throw std::runtime_error("lifetime failed");
+        };
+        CHECK_THROWS_WITH(show(view, fail()), "lifetime failed");
+    }
+    SECTION("shutdown cancels the opening action") {
+        view.onOpen(suspend);
+        onPresent = [&] { session.requestShutdown(); };
+        auto app = [&]() -> UiTask<> {
+            try
             {
-                CHECK(ui.ownsInput(view));
-                cleaned = true;
-            });
-        started = true;
-        for (;;)
-        {
-            co_await flow.nextAnimationTick();
-        }
-    };
-    memory.onInput = [&](Widget&)
-    {
-        if (started)
-        {
-            view.answer(1);
-        }
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(view, work(ui)) == 1);
-        CHECK(cleaned);
-        CHECK_FALSE(ui.ownsInput(view));
-    };
-    runUi(session, application(), waitForShutdown(ui));
+                co_await ui.run(view);
+                FAIL("Shutdown should cancel run");
+            }
+            catch (const boost::system::system_error& error)
+            {
+                CHECK(error.code() == boost::asio::error::operation_aborted);
+            }
+        };
+        run(app());
+    }
+    CHECK(cleaned);
+    CHECK_FALSE(ui.ownsInput(view));
 }

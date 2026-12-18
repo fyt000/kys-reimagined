@@ -451,35 +451,20 @@ TEST_CASE("preparation moves one piece down and back up when slots are available
     CHECK(session.state().money == before.money);
 }
 
-TEST_CASE("touch spending requires a second tap on the same action", "[chess][preparation]")
+TEST_CASE("Only a second activation of the same armed action commits it", "[chess][preparation]")
 {
     ChessPreparationConfirmation confirmation;
-    CHECK_FALSE(confirmation.confirm("buy:0"));
-    CHECK(confirmation.confirm("buy:0"));
-    CHECK_FALSE(confirmation.confirm("buy:0"));
-    CHECK_FALSE(confirmation.confirm("refresh"));
-    CHECK(confirmation.confirm("refresh"));
-    CHECK_FALSE(confirmation.confirm("experience"));
+    CHECK_FALSE(confirmation.confirm("refresh", true));
+    CHECK(confirmation.confirm("refresh", true));
+    CHECK(confirmation.armedKey.empty());
+    CHECK_FALSE(confirmation.confirm("sell:1", true));
+    CHECK_FALSE(confirmation.confirm("sell:10", true));
+    CHECK(confirmation.confirm("inspect", false));
+    CHECK(confirmation.armedKey.empty());
+    CHECK_FALSE(confirmation.confirm("sell:10", true));
     confirmation.reset();
-    CHECK_FALSE(confirmation.confirm("experience"));
-}
-
-TEST_CASE("preparation confirmation cancels outside its exact piece action", "[chess][preparation]")
-{
-    ChessPreparationConfirmation confirmation;
-    CHECK_FALSE(confirmation.confirm("sell:1"));
-    confirmation.cancelUnless("sell:1");
-    CHECK(confirmation.confirm("sell:1"));
-    CHECK_FALSE(confirmation.confirm("sell:1"));
-    confirmation.cancelUnless("");
-    CHECK(confirmation.armedKey.empty());
-    CHECK_FALSE(confirmation.confirm("sell:1"));
-    confirmation.cancelUnless("sell:2");
-    CHECK_FALSE(confirmation.confirm("sell:2"));
-    confirmation.cancelUnless("sell:10");
-    CHECK_FALSE(confirmation.confirm("sell:10"));
-    CHECK(confirmation.confirm("sell:10"));
-    CHECK(confirmation.armedKey.empty());
+    CHECK_FALSE(confirmation.confirm("sell:10", true));
+    CHECK(confirmation.confirm("sell:10", true));
 }
 
 TEST_CASE("portrait shortcuts dispatch once and survive selection rebuilds", "[chess][preparation]")
@@ -576,48 +561,6 @@ TEST_CASE("sliding away cancels touch preview and activation even on reentry", "
     CHECK(preview.release(2010));
     preview.start("save", 3000);
     CHECK_FALSE(preview.release(3100));
-}
-
-TEST_CASE("inspector history restores original piece and nested detail context", "[chess][preparation]")
-{
-    ChessPreparationHistory history;
-    ChessPreparationNavigationContext piece;
-    piece.view = ChessPreparationView::Piece;
-    piece.selection.selectPiece(4);
-    piece.focusKey = "piece:4";
-    history.push(piece);
-    auto gear = piece;
-    gear.view = ChessPreparationView::Equipment;
-    gear.equipmentId = 7;
-    gear.equipmentType = 1;
-    gear.listPage = 2;
-    gear.textPage = 3;
-    history.push(gear);
-    auto catalog = gear;
-    catalog.view = ChessPreparationView::Neigongs;
-    catalog.listPage = 4;
-    history.push(catalog);
-    auto combo = catalog;
-    combo.view = ChessPreparationView::Neigong;
-    combo.neigongId = 11;
-    history.push(combo);
-    REQUIRE(history.pop()->neigongId == 11);
-    const auto restoredCatalog = history.pop();
-    REQUIRE(restoredCatalog);
-    CHECK(restoredCatalog->view == ChessPreparationView::Neigongs);
-    CHECK(restoredCatalog->listPage == 4);
-    const auto restoredGear = history.pop();
-    REQUIRE(restoredGear);
-    CHECK(restoredGear->equipmentId == 7);
-    CHECK(restoredGear->equipmentType == 1);
-    CHECK(restoredGear->textPage == 3);
-    CHECK(restoredGear->selection.instanceId == 4);
-    const auto restoredPiece = history.pop();
-    REQUIRE(restoredPiece);
-    CHECK(restoredPiece->view == ChessPreparationView::Piece);
-    CHECK(restoredPiece->selection.instanceId == 4);
-    CHECK(restoredPiece->focusKey == "piece:4");
-    CHECK_FALSE(history.pop());
 }
 
 TEST_CASE("compact formation includes pieces moved beyond the visible capacity", "[chess][preparation]")
@@ -725,29 +668,28 @@ TEST_CASE("reward lineup model summarizes formation order, equipment names, and 
     ChessSessionState state;
     state.level = 4;
     state.nextChessInstanceId = 10;
-    state.obtainedNeigongIds.insert(500);
     state.roster[1] = { .instanceId = 1, .roleId = 1, .star = 1, .deployed = true, .weaponInstanceId = 1 };
     state.roster[2] = { .instanceId = 2, .roleId = 1, .star = 1, .deployed = false };
     state.roster[3] = { .instanceId = 3, .roleId = 2, .star = 2, .deployed = true, .armorInstanceId = 2 };
-    state.formationSlots[4] = 3;
-    state.formationSlots[1] = 1;
+    state.formationSlots[1] = 3;
+    state.formationSlots[4] = 1;
     state.equipmentInventory[1] = { .instanceId = 1, .itemId = 100, .assignedChessInstanceId = 1 };
     state.equipmentInventory[2] = { .instanceId = 2, .itemId = 101, .assignedChessInstanceId = 3 };
     state.equipmentInventory[3] = { .instanceId = 3, .itemId = 101, .assignedChessInstanceId = -1 };
 
     const auto lineup = buildChessRewardLineupContext(state, content);
     REQUIRE(lineup.deployed.size() == 2);
-    CHECK(lineup.deployed[0].instanceId == 1);
-    CHECK(lineup.deployed[1].instanceId == 3);
-    CHECK(lineup.deployed[0].weaponName == "玄鐵劍");
-    CHECK(lineup.deployed[1].armorName == "軟蝟甲");
-    CHECK(lineup.deployed[0].weaponItemId == 100);
-    CHECK(lineup.deployed[0].armorItemId == -1);
-    CHECK(lineup.deployed[1].armorItemId == 101);
+    CHECK(lineup.deployed[0].instanceId == 3);
+    CHECK(lineup.deployed[1].instanceId == 1);
+    CHECK(lineup.deployed[1].weaponName == "玄鐵劍");
+    CHECK(lineup.deployed[0].armorName == "軟蝟甲");
+    CHECK(lineup.deployed[1].weaponItemId == 100);
+    CHECK(lineup.deployed[1].armorItemId == -1);
+    CHECK(lineup.deployed[0].armorItemId == 101);
     REQUIRE(lineup.bench.size() == 1);
     CHECK(lineup.bench[0].instanceId == 2);
-    CHECK(lineup.obtainedNeigongCount == 1);
-    CHECK(lineup.unequippedEquipmentCount == 1);
+    CHECK(lineup.bench[0].equipmentNames().empty());
+    CHECK(lineup.deployed[1].equipmentNames() == "玄鐵劍");
     REQUIRE_FALSE(lineup.synergies.empty());
     CHECK(lineup.synergies[0].comboId == 10);
     CHECK(lineup.synergies[0].active);

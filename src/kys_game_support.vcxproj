@@ -17,7 +17,6 @@
     <ClCompile Include="MusicSynth.cpp" />
     <ClCompile Include="UiSession.cpp" />
     <ClCompile Include="UiFlow.cpp" />
-    <ClCompile Include="UiActions.cpp" />
     <ClCompile Include="Widget.cpp" />
     <ClCompile Include="SubMapData.cpp" />
     <ClCompile Include="SpriteAtlas.cpp" />
@@ -39,7 +38,6 @@
     <ClCompile Include="BattleScenePauseControl.cpp" />
     <ClCompile Include="BattleSceneUnitStore.cpp" />
     <ClCompile Include="BattleLogPresenter.cpp" />
-    <ClCompile Include="ChessContextMenu.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -80,24 +80,36 @@ ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained)
         .image = {"item", neigong.itemId},
         .accent = chessRewardTierColor(neigong.tier),
         .category = chessRewardTierLabel(neigong.tier),
-        .summary = joinEffectDescriptionRows(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · "),
     };
     card.effectRows = panelTextRowsForEffectDescription(describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Full));
     for (auto& row : card.effectRows) row.tone = PanelTextTone::Effect;
     return card;
 }
 
-ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items)
-    : title_(std::move(title)), items_(std::move(items)),
-      details_(addChild<ChessGlossaryScrollArea>(UiScrollArea::Keys::Pages)),
+UiTask<int> runChessSelection(UiFlow& ui, std::string title, ChessSelection data, ChessSelectionPosition* position)
+{
+    if (data.cards.empty() && !data.browseOnly) co_return -1;
+    ChessSelectionScreen menu(std::move(title), std::move(data));
+    if (position) menu.restorePosition(*position);
+    int result = co_await ui.run(menu);
+    if (position) *position = menu.position();
+    co_return result;
+}
+
+ChessSelectionScreen::ChessSelectionScreen(std::string title, ChessSelection data)
+    : UiScreen(data.layout == ChessSelectionLayout::CharacterDialog ? UiLayer::Dialog : UiLayer::Screen),
+      title_(std::move(title)), data_(std::move(data)),
+      details_(addChild<UiScrollArea>(UiScrollArea::Keys::Pages)),
       cards_(addChild<CardScrollArea>(*this)),
       controls_(*this, 2), detailControls_(*details_)
 {
-    assert(!items_.empty());
+    assert(!data_.cards.empty() || data_.browseOnly);
+    if (data_.layout == ChessSelectionLayout::Tabbed || data_.layout == ChessSelectionLayout::CharacterDialog)
+        data_.browseOnly = true;
     std::unordered_set<std::string_view> keys;
-    for (int i = 0; i < static_cast<int>(items_.size()); ++i)
+    for (int i = 0; i < static_cast<int>(data_.cards.size()); ++i)
     {
-        auto& item = items_[i];
+        auto& item = data_.cards[i];
         if (item.key.empty())
             item.key = std::format("#{}", i);
         const bool unique = keys.insert(item.key).second;
@@ -106,93 +118,59 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
             categories_.push_back(item.category);
     }
     filter();
-    onOpen([this]
-        {
-            clicks_.reset();
-        });
-    onClick([this](UiFlow ui)
-        {
-            return confirmSelection(std::move(ui));
-        });
-    onBack([this](UiFlow ui)
-        {
-            return dismissSelection(std::move(ui));
-        });
-}
-
-void ChessSelectionScreen::setCharacterDialog(bool keyboard, std::optional<int> equipmentSlot)
-{
-    assert(items_.size() == 1 && items_.front().character);
-    layout_ = ChessSelectionLayout::CharacterDialog;
-    browseOnly_ = true;
-    setBackgroundPolicy(UiBackground::PreviousScreen);
-    setDimBackground(true);
-    setKeyboardFocusMode(keyboard);
-    onBack(resultAction(-1));
-    onClick({});
-    if (equipmentSlot)
+    if (data_.initialItem)
     {
-        expanded_ = true;
-        characterInspector_.showSection(2, *equipmentSlot);
+        assert(data_.initialItem >= 0 && data_.initialItem < int(data_.cards.size()));
+        select(data_.initialItem);
+        if (hasScrollableCards()) revealCard_ = data_.initialItem;
+    }
+    onOpen([this] { clicks_.reset(); });
+    if (data_.layout != ChessSelectionLayout::CharacterDialog)
+    {
+        onClick([this] { confirmSelection(); });
+        onBack([this](UiFlow ui) { return dismissSelection(ui); });
+        return;
+    }
+    assert(data_.cards.size() == 1 && data_.cards.front().character);
+    onBack(resultAction(-1));
+    if (data_.equipmentSlot)
+    {
+        characterInspector_ = {.expanded = true, .section = 2, .entry = *data_.equipmentSlot};
     }
 }
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, items_[selected_].key, page_, restoredDetailScroll_.value_or(details_->offset().y),
-        restoredFocus_.value_or(selectionFocus()), controlNavigation_,
-        restoredCardScroll_.value_or(cards_->offset().y) };
+    return { category_, visible_.empty() ? std::string{} : data_.cards[selected_].key,
+        restoredDetailScroll_.value_or(details_->offset().y),
+        restoredFocus_.value_or(selectionFocus()), restoredCardScroll_.value_or(cards_->offset().y) };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
 {
-    category_ = position.category;
+    // A removed favorite may have been the last card in the saved category.
+    category_ = std::ranges::contains(categories_, position.category) ? position.category : std::string{};
     filter();
-    const auto findItem = [&](const std::string& key)
-    {
-        return std::ranges::find(visible_, key, [this](int index) -> const std::string&
-            {
-                return items_[index].key;
-            });
-    };
-    if (const auto selected = findItem(position.selected); selected != visible_.end())
+    const auto selected = std::ranges::find(visible_, position.selected, [&](int i) -> const std::string& { return data_.cards[i].key; });
+    if (selected != visible_.end())
     {
         select(*selected);
+        restoredDetailScroll_ = position.detailScroll;
+        restoredCardScroll_ = position.cardScroll;
     }
-    if (!hasScrollableCards())
-    {
-        const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
-        page_ = std::clamp(position.page, 0, pages - 1);
-        const auto& control = position.focus.control;
-        if (control && control->kind == ControlKey::Item)
-        {
-            if (const auto focused = findItem(control->name); focused != visible_.end())
-            {
-                page_ = static_cast<int>(focused - visible_.begin()) / pageSize();
-            }
-        }
-    }
-    focusChild(-1);
-    restoredDetailScroll_ = position.detailScroll;
-    restoredCardScroll_ = position.cardScroll;
     restoredFocus_ = position.focus;
-    controlNavigation_ = position.controlNavigation;
 }
 
 ChessSelectionFocus ChessSelectionScreen::selectionFocus() const
 {
-    if (focusedChild() == cards_)
-    {
-        return { .keyboard = usesKeyboardFocus(), .cards = true };
-    }
+    if (focusedChild() == cards_) return {.cards = true};
     const bool inDetails = focusedChild() == details_;
     const auto* control = static_cast<const Control*>(inDetails ? details_->focusedChild() : focusedChild());
-    return { control ? std::optional(control->key) : std::nullopt, inDetails, usesKeyboardFocus() };
+    return {control ? std::optional(control->key) : std::nullopt, inDetails};
 }
 
 void ChessSelectionScreen::restoreSelectionFocus(const ChessSelectionFocus& focus)
 {
-    setKeyboardFocusMode(focus.keyboard);
     if (focus.cards)
     {
         cards_->focus();
@@ -206,25 +184,10 @@ void ChessSelectionScreen::restoreSelectionFocus(const ChessSelectionFocus& focu
     }
     if (focus.control)
     {
-        if (auto* control = group.find(*focus.control); control && control->getVisible() && control->enabled())
+        if (auto* control = group.find(*focus.control); control && control->available())
         {
             control->focus();
         }
-    }
-}
-
-void ChessSelectionScreen::setSelectedItem(int index)
-{
-    assert(index >= 0 && index < static_cast<int>(items_.size()));
-    selected_ = index;
-    const auto found = std::ranges::find(visible_, index);
-    if (found != visible_.end())
-    {
-        const int position = static_cast<int>(found - visible_.begin());
-        if (hasScrollableCards())
-            revealCard_ = position;
-        else
-            page_ = position / pageSize();
     }
 }
 
@@ -232,14 +195,14 @@ void ChessSelectionScreen::filter()
 {
     clicks_.reset();
     visible_.clear();
-    for (int i = 0; i < static_cast<int>(items_.size()); ++i)
+    for (int i = 0; i < static_cast<int>(data_.cards.size()); ++i)
     {
-        const auto& item = items_[i];
+        const auto& item = data_.cards[i];
         if (!category_.empty() && item.category != category_) continue;
         visible_.push_back(i);
     }
-    page_ = 0;
-    cards_->scrollBy({0, -cards_->offset().y});
+    cards_->setVisible(false);
+    cards_->scroll({UiNavigation::First});
     revealCard_.reset();
     restoredCardScroll_.reset();
     if (!visible_.empty()) select(visible_.front());
@@ -248,159 +211,63 @@ void ChessSelectionScreen::filter()
 void ChessSelectionScreen::select(int index)
 {
     selected_ = index;
-    inspectedRow_.reset();
-    inspection_.reset();
-    inspectedLineupInstanceId_ = -1;
-    resetDetails();
-    characterInspector_ = {.expanded = expanded_};
-}
-
-void ChessSelectionScreen::changePage(int step)
-{
-    clicks_.reset();
-    const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
-    page_ = std::clamp(page_ + step, 0, pages - 1);
-    // A queued input may arrive before the new layout; cancel active presses immediately on page turn.
-    invalidateInteractions();
+    const bool expanded = !inspection_ && characterInspector_.expanded;
+    closeInspection();
+    expand(expanded);
 }
 
 ChessSelectionScreen::CardScrollArea::CardScrollArea(ChessSelectionScreen& screen) : screen_(screen)
 {
-    onClick([this](UiFlow ui) { return screen_.confirmSelection(std::move(ui)); });
-}
-
-void ChessSelectionScreen::CardScrollArea::layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap)
-{
-    columns_ = columns;
-    rowStep_ = rowStep;
-    gap_ = gap;
-    cardWidth_ = (viewport.w - (columns - 1) * gap.w) / columns;
-    const int rows = (static_cast<int>(screen_.visible_.size()) + columns - 1) / columns;
-    layout(viewport, {viewport.w, std::max(0, rows * rowStep - gap.h)});
-}
-
-UiRect ChessSelectionScreen::CardScrollArea::cardFrame(int position) const
-{
-    const auto viewport = state().viewport();
-    return {viewport.x + position % columns_ * (cardWidth_ + gap_.w),
-        viewport.y + position / columns_ * rowStep_ - static_cast<int>(offset().y),
-        cardWidth_, rowStep_ - gap_.h};
-}
-
-void ChessSelectionScreen::CardScrollArea::reveal(int position)
-{
-    const float top = static_cast<float>(position / columns_ * rowStep_);
-    const float bottom = top + rowStep_ - gap_.h;
-    if (top < offset().y)
-        scrollBy({0, top - offset().y});
-    else if (bottom > offset().y + state().viewport().h)
-        scrollBy({0, bottom - offset().y - state().viewport().h});
-}
-
-int ChessSelectionScreen::CardScrollArea::firstVisible() const
-{
-    return static_cast<int>(offset().y) / rowStep_ * columns_;
-}
-
-int ChessSelectionScreen::CardScrollArea::endVisible() const
-{
-    const int bottom = static_cast<int>(offset().y) + state().viewport().h;
-    return std::min(static_cast<int>(screen_.visible_.size()), (bottom + rowStep_ - 1) / rowStep_ * columns_);
-}
-
-int ChessSelectionScreen::CardScrollArea::cardAt(UiPoint point) const
-{
-    const int colStep = cardWidth_ + gap_.w;
-    const int x = static_cast<int>(point.x), y = static_cast<int>(point.y);
-    const int col = x / colStep;
-    const int pos = y / rowStep_ * columns_ + col;
-    if (col >= columns_ || x % colStep >= cardWidth_ || y % rowStep_ >= rowStep_ - gap_.h
-        || pos >= static_cast<int>(screen_.visible_.size()))
-        return -1;
-    return screen_.visible_[pos];
+    onClick([this] { screen_.confirmSelection(); });
 }
 
 bool ChessSelectionScreen::CardScrollArea::onTap(UiPoint start, UiPoint end, const PointerEvent& event)
 {
-    const int index = cardAt(start);
-    if (index < 0 || index != cardAt(end))
+    const int position = itemAt(start);
+    if (position < 0 || position != itemAt(end))
     {
         screen_.clicks_.reset();
         return false;
     }
-    screen_.controlNavigation_ = false;
+    const int index = screen_.visible_[position];
     screen_.select(index);
-    const auto& item = screen_.items_[index];
-    if (screen_.doubleClickConfirms_ && item.actionEnabled)
-    {
-        if (screen_.clickScrollOffset_ != offset().y)
-            screen_.clicks_.reset();
-        screen_.clickScrollOffset_ = offset().y;
-        if (screen_.clicks_.release(item.key, event.clicks, event.timestamp, event.source == PointerSource::Touch))
-        {
-            screen_.activate([owner = &screen_, index] { return owner->complete(index); });
-        }
-    }
-    else
-    {
-        screen_.clicks_.reset();
-    }
+    screen_.doubleClick(index, event, offset().y);
     return false;
 }
 
-ChessUiStyle::ControlState ChessSelectionScreen::cardInteraction(UiRect frame, int index) const
+bool ChessSelectionScreen::doubleClick(int index, const PointerEvent& event, float scroll)
 {
-    const auto& pointer = PointerInput::instance();
-    return {
-        .hovered = pointer.hasMouseHover() && !cards_->state().dragging()
-            && cards_->state().contains(pointer.logicalPointerUiPosition())
-            && frame.contains(pointer.logicalPointerUiPosition()),
-        .selected = index == selected_,
-        .focused = cards_->hasKeyboardFocus() && index == selected_,
-    };
-}
-
-void ChessSelectionScreen::favoriteControl(UiRect frame, int roleId)
-{
-    const bool favorite = Save::getInstance()->chessFavorites().contains(roleId);
-    auto& control = button({ControlKey::Favorite, items_[selected_].key, {roleId}}, frame, {},
-        [this, roleId]() -> UiTask<void>
-        {
-            Save::getInstance()->toggleChessFavorite(roleId);
-            if (!headerSynergies_.empty())
-            {
-                co_await reloadHeaderTab();
-            }
-        },
-        {.icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = favorite});
-    control.tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子";
+    if (clickScrollOffset_ != scroll) clicks_.reset();
+    clickScrollOffset_ = scroll;
+    if (!data_.doubleClickConfirms || index < 0 || !data_.cards[index].actionEnabled)
+    {
+        clicks_.reset();
+        return false;
+    }
+    const bool touch = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
+    return clicks_.release(data_.cards[index].key, event.clicks, event.timestamp, touch) && activate(resultAction(index));
 }
 
 void ChessSelectionScreen::expand(bool value)
 {
-    expanded_ = value;
     resetDetails();
     characterInspector_ = {.expanded = value};
 }
 
 ChessSelectionScreen::Control& ChessSelectionScreen::detailControl(ControlKey key, UiRect frame, UiAction activate)
 {
-    const auto hitFrame = UiGeometry::intersection(frame, details_->state().viewport());
+    const auto hitFrame = UiGeometry::intersection(frame, details_->viewport());
     auto& target = detailControls_.place(std::move(key), hitFrame.value_or(UiRect{ }), std::move(activate), true, *this);
     target.setVisible(hitFrame.has_value());
+    target.deferTapToParent();
     return target;
 }
 
 ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, int index)
 {
-    auto& target = controls_.place({ ControlKey::Item, items_[index].key }, frame, [this, index](UiFlow ui) -> UiTask<void>
-        {
-            select(index);
-            if ((!controlNavigation_ && hasKeyboardFocus())
-                || layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
-            {
-                co_await confirmSelection(std::move(ui));
-            }
+    auto& target = controls_.place({ ControlKey::Item, data_.cards[index].key }, frame, [this, index] {
+            if (hasKeyboardFocus() && selected_ == index) confirmSelection();
+            else select(index);
         }, true, *this);
     target.itemIndex = index;
     return target;
@@ -408,29 +275,9 @@ ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, i
 
 Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const PointerEvent& event)
 {
-    if (event.phase == PointerPhase::ButtonDown)
-    {
-        screen.controlNavigation_ = false;
-    }
-    if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT && inSideUi(event.uiPosition))
-    {
-        if (screen.doubleClickConfirms_ && itemIndex >= 0 && screen.items_[itemIndex].actionEnabled)
-        {
-            if (screen.clicks_.release(key.name, event.clicks, event.timestamp,
-                    event.source == PointerSource::Touch || GameUtil::isMobileDevice()))
-            {
-                activate([owner = &screen, index = itemIndex]
-                    {
-                        return owner->complete(index);
-                    });
-                return PointerResult::Handled;
-            }
-        }
-        else
-        {
-            screen.clicks_.reset();
-        }
-    }
+    if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT && inSideUi(event.uiPosition)
+        && screen.doubleClick(itemIndex, event))
+        return PointerResult::Handled;
     return PointerResult::Ignored;
 }
 
@@ -449,47 +296,22 @@ ChessSelectionScreen::Control& ChessSelectionScreen::button(ControlKey key, UiRe
 void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& character, UiRect frame,
     std::optional<UiRect> navigationFrame)
 {
-    const bool allowFavorite = !visible_.empty() && items_[selected_].allowFavorite;
-    auto content = composeChessCharacterInspector(character, frame, characterInspector_, navigationFrame, true, allowFavorite ? 44 : 0);
-    for (auto& item : content.controls)
+    const auto& item = data_.cards[selected_];
+    characterFrame_ = frame;
+    ChessInspectorActions actions{[this](int id) { return comboAction(id, inspectedLineupInstanceId_ >= 0); }};
+    if (item.allowFavorite) actions.favoriteChanged = [this] { reloadFavorites(); };
+    auto content = composeChessCharacterInspector(character, frame, characterInspector_, std::move(actions), navigationFrame);
+    const auto [column, row] = inspectedRow_.value_or(std::pair{-1, -1});
+    for (auto& control : content.controls)
     {
-        auto itemControl = std::move(item);
-        auto drawing = std::move(itemControl.drawing);
-        const auto [column, row] = inspectedRow_.value_or(std::pair{ -1, -1 });
-        const std::string& itemKey = visible_.empty() ? std::string("lineup") : items_[selected_].key;
-        auto& target = button({ ControlKey::Inspector, itemKey,
-            { column, row, itemControl.section, std::max(itemControl.entry, itemControl.growthIndex),
-                itemControl.entryStep, itemControl.pageStep, itemControl.comboId.value_or(-1),
-                itemControl.icon ? static_cast<int>(*itemControl.icon) : -1, itemControl.infoIndex } },
-            itemControl.frame, itemControl.label, [this, itemControl, index = selected_](UiFlow ui) -> UiTask<void>
-            {
-                if (itemControl.infoCard)
-                {
-                    co_await chessInfoPopoverAction(*this, itemControl.frame, *itemControl.infoCard)(ui);
-                    co_return;
-                }
-                if (itemControl.comboId)
-                {
-                    co_await showCombo(ui, index, *itemControl.comboId);
-                    co_return;
-                }
-                applyChessInspectorControl(characterInspector_, itemControl);
-                if (!inspection_)
-                {
-                    expanded_ = characterInspector_.expanded;
-                }
-            },
-            { .icon = itemControl.icon, .selected = itemControl.selected, .action = itemControl.action });
-        target.tooltip = itemControl.tooltip;
-        target.infoCard = std::move(itemControl.infoCard);
-        UIRenderer::getInstance()->draw(drawing);
+        auto& target = button({ControlKey::Inspector, item.key + ":" + control.key,
+            {column, row, character.roleId, inspectedLineupInstanceId_}}, control.frame, control.label,
+            std::move(control.activate), {.icon = control.icon, .selected = control.selected, .action = control.action});
+        target.tooltip = std::move(control.tooltip);
+        target.infoCard = std::move(control.infoCard);
+        UIRenderer::getInstance()->draw(control.drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
-    if (allowFavorite)
-    {
-        const int right = frame.x + frame.w - (character.growthSummary ? 68 : 0);
-        favoriteControl({ right - 48, frame.y + 8, 40, 40 }, character.roleId);
-    }
     addGlossary(content.glossaryMarks);
 }
 
@@ -497,125 +319,89 @@ void ChessSelectionScreen::addGlossary(std::span<const ChessTermMark> marks, boo
 {
     if (marks.empty()) return;
     const auto [column, row] = inspectedRow_.value_or(std::pair{-1, -1});
-    const std::string& key = visible_.empty() ? std::string("lineup") : items_[selected_].key;
+    const auto& key = data_.cards[selected_].key;
     for (const auto& mark : marks)
     {
-        const auto frame = inScroll ? UiGeometry::intersection(mark.frame, details_->state().viewport())
+        const auto frame = inScroll ? UiGeometry::intersection(mark.frame, details_->viewport())
                                     : std::optional{mark.frame};
         if (!frame) continue;
-        auto action = chessGlossaryAction(*this, *frame, mark.topic);
+        auto action = chessGlossaryAction(*frame, mark.topic);
         ControlKey termKey{ControlKey::GlossaryTerm, key,
             {column, row, characterInspector_.section, characterInspector_.entry,
                 mark.sourceColumn, mark.sourceRow, mark.sourceOffset}};
-        if (inScroll)
-        {
-            auto& target = detailControl(std::move(termKey), *frame, {});
-            details_->addTerm(target, std::move(action));
-            glossaryTargets_.push_back({mark.topic, &target});
-        }
-        else
-        {
-            auto& target = controls_.place(std::move(termKey), mark.frame, std::move(action), true, *this);
-            glossaryTargets_.push_back({mark.topic, &target});
-        }
+        auto& target = inScroll ? detailControl(std::move(termKey), *frame, std::move(action))
+            : controls_.place(std::move(termKey), *frame, std::move(action), true, *this);
+        glossaryTargets_.push_back({mark.topic, &target});
     }
 }
 
-void ChessSelectionScreen::inspector(UiRect frame)
+void ChessSelectionScreen::drawInspectedCharacter(UiRect content, UiRect footer, const char* back, int gap)
+{
+    button({ControlKey::CloseInspector}, UiGeometry::gridCell(footer, 0, 2, 1, {gap, 0}), back,
+        [this] { closeInspection(); }, {.icon = Icon::Left});
+    characterInspector(*inspection_, content, UiGeometry::gridCell(footer, 1, 2, 1, {gap, 0}));
+}
+
+void ChessSelectionScreen::drawListInspection(int top, const char* back)
+{
+    if (!inspection_) return;
+    panel(592, top, 672, 704 - top);
+    UIRenderer::getInstance()->fillColor(line, 604, 640, 648, 1);
+    drawInspectedCharacter({592, top, 672, 640 - top}, {604, 648, 648, 44}, back, 16);
+}
+
+void ChessSelectionScreen::drawItemDetails(UiRect frame)
 {
     using namespace UiGeometry;
-    const bool showConfirm = !browseOnly_ && !visible_.empty();
     panel(frame.x, frame.y, frame.w, frame.h);
-    const UiRect contentFrame = showConfirm
-        ? UiRect{ frame.x, frame.y, frame.w, frame.h - 64 }
-        : frame;
-    if (inspection_)
+    const auto& item = data_.cards[selected_];
+    auto contentFrame = frame;
+    const UiRect footer{frame.x + 12, frame.y + frame.h - 60, frame.w - 24, 52};
+    if (!data_.browseOnly)
     {
-        const UiRect footer{ contentFrame.x + 12, contentFrame.y + contentFrame.h - 56, contentFrame.w - 24, 44 };
-        const int halfW = (footer.w - 8) / 2;
-        button({ ControlKey::CloseInspector }, { footer.x, footer.y, halfW, footer.h }, "返回獎勵", [this]
-            {
-                closeInspection();
-            },
-            { .icon = Icon::Left });
-        characterInspector(*inspection_, contentFrame, UiRect{ footer.x + halfW + 8, footer.y, footer.w - halfW - 8, footer.h });
+        takeBottom(contentFrame, 64);
+        UIRenderer::getInstance()->fillColor(line, footer.x, footer.y - 6, footer.w, 1);
+        if (inspection_)
+        {
+            drawInspectedCharacter(contentFrame, footer, "返回獎勵", 8);
+            return;
+        }
     }
-    else if (!visible_.empty() && items_[selected_].character)
+    if (item.character)
     {
-        characterInspector(*items_[selected_].character, contentFrame);
+        characterInspector(*item.character, contentFrame);
     }
-    else if (!visible_.empty())
+    else
     {
-        const auto& item = items_[selected_];
         auto body = inset(contentFrame, 12);
         const auto header = takeTop(body, 78, 12);
         const int x = body.x, width = body.w, size = 22;
         image(item.image, { x, header.y, header.h, header.h });
-        label(item.title, size, x + header.h + 12, header.y + 2, layout_ == ChessSelectionLayout::ShortChoice ? item.accent : ink, width - header.h - 12, 2);
+        label(item.title, size, x + header.h + 12, header.y + 2, ink, width - header.h - 12, 2);
         label(item.badge, 16, x + header.h + 12, header.y + header.h - 24, item.accent, width - header.h - 12);
         if (!item.subtitle.empty())
         {
             const auto subtitle = takeTop(body, 48);
             label(item.subtitle, 17, x, subtitle.y, muted, width, 2);
         }
-        const bool hasDetails = detailRenderer_ || !item.description.empty() || !item.effectRows.empty();
-        const auto drawScrollableText = [&](const std::string& value, UiRect viewport)
+        const auto drawRows = [&](std::span<const PanelTextSourceRow> rows, UiRect viewport)
         {
-            constexpr int fontSize = 18, rowHeight = fontSize + 6;
             viewport.w -= 20;
-            const auto rows = wrapLines(value, viewport.w * 2 / fontSize);
-            layoutDetails(viewport, static_cast<int>(rows.size()) * rowHeight);
-            auto* renderer = UIRenderer::getInstance();
-            renderer->pushClip(viewport);
-            for (int i = 0; i < static_cast<int>(rows.size()); ++i)
-                Font::getInstance()->draw(rows[i], fontSize, viewport.x, viewport.y + i * rowHeight - int(details_->offset().y), ink);
-            renderer->popClip();
-            details_->drawScrollbars();
-        };
-        const auto collapseButton = [&](UiRect action)
-        {
-            button({ ControlKey::CollapseDetails, item.key }, { action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
-                {
-                    expand(false);
-                },
-                { .icon = Icon::Collapse });
-        };
-        if (!item.effectRows.empty() && (!item.expandEffectRows || expanded_))
-        {
-            const auto collapse = item.expandEffectRows ? std::optional{takeBottom(body, 44, 12)} : std::nullopt;
-            const int fontSize = 18;
-            auto viewport = body;
-            viewport.w -= 20;
-            const auto text = layoutPanelText(item.effectRows, viewport.w, fontSize, true);
-            std::vector<ChessTermMark> glossaryMarks;
+            const auto text = layoutPanelText(rows, viewport.w, Type::body, true);
             layoutDetails(viewport, text.height);
-            auto* renderer = UIRenderer::getInstance();
-            renderer->pushClip(viewport);
-            for (const auto& row : text.lines)
-            {
-                const int y = viewport.y + row.y - int(details_->offset().y);
-                if (y >= viewport.y + viewport.h || y + row.fontSize <= viewport.y) continue;
-                auto marks = drawChessTermLine(row, x + row.indentPixels, y, panelTextColor(row.tone));
-                glossaryMarks.insert(glossaryMarks.end(), marks.begin(), marks.end());
-            }
-            renderer->popClip();
-            details_->drawScrollbars();
-            addGlossary(glossaryMarks, true);
-            if (collapse) collapseButton(*collapse);
-        }
-        else if (expanded_ && hasDetails)
+            addGlossary(drawChessTermLines(text.lines, *details_), true);
+        };
+        const bool expandable = data_.detailRenderer || item.expandEffectRows;
+        if (expandable && characterInspector_.expanded)
         {
             const auto action = takeBottom(body, 44, 12);
-            if (detailRenderer_)
-            {
-                detailRenderer_(selected_, body);
-            }
-            else
-            {
-                drawScrollableText(item.description, body);
-            }
-            collapseButton(action);
+            if (data_.detailRenderer) data_.detailRenderer(selected_, body);
+            else drawRows(item.effectRows, body);
+            button({ControlKey::CollapseDetails, item.key}, {action.x + action.w - 112, action.y, 112, action.h},
+                "收起", [this] { expand(false); }, {.icon = Icon::Collapse});
         }
+        else if (!item.effectRows.empty() && !item.expandEffectRows)
+            drawRows(item.effectRows, body);
         else
         {
             const auto action = takeBottom(body, 44);
@@ -637,51 +423,25 @@ void ChessSelectionScreen::inspector(UiRect frame)
                 }
             }
             if (!item.summary.empty())
-                drawScrollableText(item.summary, {x, body.y + 8, width, body.h - 16});
-            if (item.comboId >= 0)
-                button({ ControlKey::ExpandDetails, item.key }, action, "詳細資料",
-                    [this, index = selected_, id = item.comboId](UiFlow ui) { return showCombo(std::move(ui), index, id); },
-                    { .icon = Icon::Right });
-            else if (hasDetails)
             {
-                button({ ControlKey::ExpandDetails, item.key }, action, "詳細資料", [this]
-                    {
-                        expand(true);
-                    },
-                    { .icon = Icon::Right });
+                const PanelTextSourceRow summary{.text = item.summary, .spacingAfter = 6};
+                drawRows(std::span(&summary, 1), {x, body.y + 8, width, body.h - 16});
+            }
+            if (item.comboId >= 0 || expandable)
+            {
+                UiAction open = item.comboId >= 0 ? comboAction(item.comboId) : UiAction([this] { expand(true); });
+                button({ControlKey::ExpandDetails, item.key}, action, "詳細資料", std::move(open), {.icon = Icon::Right});
             }
         }
     }
-    if (showConfirm)
-    {
-        const auto& item = items_[selected_];
-        const UiRect action{ frame.x + 12, frame.y + frame.h - 60, frame.w - 24, 52 };
-        UIRenderer::getInstance()->fillColor(line, frame.x + 12, action.y - 6, frame.w - 24, 1);
-        button({ ControlKey::Confirm, item.key }, action, confirmationLabel(), [this, index = selected_]
-            {
-                return complete(index);
-            },
-            { .primary = true, .enabled = item.actionEnabled });
-    }
+    if (!data_.browseOnly) confirmationButton(footer, selected_);
 }
 
 void ChessSelectionScreen::drawTopmostOverlay()
 {
-    if (!isInputOwner())
-    {
-        return;
-    }
-    for (const auto& link : glossaryTargets_)
-        drawChessTermFocus(*link.control);
-    auto& pointer = PointerInput::instance();
-    auto* target = hoverTarget(pointer.logicalPointerUiPosition());
-    if ((usesKeyboardFocus() || pointer.hasMouseHover()) && drawChessTermPreview(glossaryTargets_, target))
-        return;
-    if (GameUtil::isMobileDevice()) return;
-    if (!target || target == this || target == details_ || target == cards_)
-    {
-        return;
-    }
+    auto* target = hoverTarget();
+    if (!target || target == this || target == details_ || target == cards_) return;
+    if (drawChessTermPreview(glossaryTargets_, target) || GameUtil::isMobileDevice()) return;
     const auto* item = static_cast<Control*>(target);
     if (item->infoCard)
     {
@@ -699,7 +459,7 @@ void ChessSelectionScreen::drawTopmostOverlay()
     const auto layout = layoutPanelText(std::span(&row, 1), width - 24, size, true);
     const int height = layout.height + 24;
     const auto tooltip = UiGeometry::placeNear(frame, { width, height }, { 12, 12, 1256, 696 });
-    tooltipSurface(tooltip);
+    popupSurface(tooltip);
     for (const auto& line : layout.lines)
         drawChessTermLine(line, tooltip.x + 12, tooltip.y + 12 + line.y, ink);
 }
@@ -708,8 +468,8 @@ void ChessSelectionScreen::layout()
 {
     controls_.beginLayout();
     detailControls_.beginLayout();
-    details_->clearTerms();
     glossaryTargets_.clear();
+    characterFrame_.reset();
     detailsUsed_ = false;
     drawing_ = { };
     {
@@ -717,7 +477,7 @@ void ChessSelectionScreen::layout()
         compose();
     }
     details_->setVisible(detailsUsed_);
-    cards_->setVisible(hasScrollableCards());
+    cards_->setVisible(hasScrollableCards() && !visible_.empty());
     detailControls_.endLayout();
     controls_.endLayout();
     if (auto focus = std::exchange(restoredFocus_, std::nullopt))
@@ -728,8 +488,7 @@ void ChessSelectionScreen::layout()
 
 void ChessSelectionScreen::resetDetails()
 {
-    details_->clearTerms();
-    details_->invalidateContentGesture();
+    details_->setVisible(false);
     restoredDetailScroll_.reset();
     details_->scroll({ UiNavigation::First });
 }
@@ -744,13 +503,21 @@ void ChessSelectionScreen::layoutDetails(UiRect viewport, int contentHeight)
     }
 }
 
-void ChessSelectionScreen::layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap)
+int ChessSelectionScreen::selectedPosition() const
 {
-    cards_->layoutCards(viewport, columns, rowStep, gap);
+    return int(std::ranges::find(visible_, selected_) - visible_.begin());
+}
+
+void ChessSelectionScreen::drawCards(UiRect viewport, int rowStep, UiSize gap, auto drawItem)
+{
+    cards_->layoutChoices(viewport, int(visible_.size()), rowStep, columns(), gap);
     if (auto offset = std::exchange(restoredCardScroll_, std::nullopt))
         cards_->scrollBy({0, *offset - cards_->offset().y});
-    if (auto position = std::exchange(revealCard_, std::nullopt))
-        cards_->reveal(*position);
+    if (auto position = std::exchange(revealCard_, std::nullopt)) cards_->reveal(*position);
+    cards_->drawItems(selectedPosition(), [&](int pos, UiRect frame, ControlState state) {
+        controlSurface(frame, state);
+        drawItem(data_.cards[visible_[pos]], frame);
+    });
 }
 
 void ChessSelectionScreen::draw()
@@ -760,160 +527,64 @@ void ChessSelectionScreen::draw()
 
 void ChessSelectionScreen::compose()
 {
-    if (layout_ == ChessSelectionLayout::CharacterDialog)
+    if (data_.layout == ChessSelectionLayout::CharacterDialog)
     {
         constexpr UiRect dialog{ 304, 38, 672, 644 };
-        modalShell(dialog, title_, true, { modalFill.r, modalFill.g, modalFill.b, 255 });
+        modalShell(dialog, title_, true, detailFill);
         auto& close = button({ ControlKey::Back }, { dialog.x + dialog.w - 60, dialog.y + 14, 44, 44 },
-            {}, resultAction(-1), { .icon = Icon::Close });
+            {}, backAction(), { .icon = Icon::Close });
         if (!focusedChild()) close.focus();
         auto body = UiGeometry::inset(dialog, 12);
         UiGeometry::takeTop(body, 52);
-        characterInspector(*items_[selected_].character, body);
-        return;
-    }
-    // Share the scene backdrop and a single translucent surface with management to avoid double-dimming.
-    if (layout_ == ChessSelectionLayout::Dialog)
-    {
-        const int dialogColumns = 2;
-        const int rowHeight = 60;
-        const int rows = (static_cast<int>(items_.size()) + dialogColumns - 1) / dialogColumns;
-        const int dialogWidth = 800, sidePadding = 32;
-        const int contentWidth = dialogWidth - sidePadding * 2;
-        const int noteSize = 18;
-        const auto noteRows = wrapLines(headerNote_, contentWidth * 2 / noteSize);
-        const int noteHeight = static_cast<int>(noteRows.size()) * (noteSize + 6);
-        const int titleHeight = 84, bottomPadding = 36;
-        const int choicesHeight = rows * rowHeight + (rows - 1) * 12;
-        const int height = titleHeight + noteHeight + 12 + choicesHeight + bottomPadding;
-        const UiRect dialog{ (1280 - dialogWidth) / 2, (720 - height) / 2, dialogWidth, height };
-        UiRect choices{ dialog.x + sidePadding, dialog.y + titleHeight, contentWidth, height - titleHeight - bottomPadding };
-        const auto note = UiGeometry::takeTop(choices, noteHeight, 12);
-        modalShell(dialog, title_, exitable_);
-        if (exitable_)
-        {
-            button({ ControlKey::Back }, { dialog.x + dialog.w - 56, dialog.y + 12, 44, 44 }, { }, [this](UiFlow ui)
-                {
-                    return dismissSelection(std::move(ui));
-                },
-                { .icon = Icon::Close });
-        }
-        for (int i = 0; i < static_cast<int>(noteRows.size()); ++i)
-        {
-            label(noteRows[i], noteSize, note.x, note.y + i * (noteSize + 6), muted, note.w);
-        }
-        for (int visual = 0; visual < static_cast<int>(items_.size()); ++visual)
-        {
-            const int i = dialogPrimary_ == 0 && items_.size() == 2 ? 1 - visual : visual;
-            const auto frame = UiGeometry::gridCell(choices, visual, dialogColumns, rows, { 16, 12 });
-            auto state = itemControl(frame, i).interaction();
-            state.primary = dialogPrimary_ == i && dialogDestructive_ != i;
-            state.destructive = dialogDestructive_ == i;
-            controlButton(frame, items_[i].title, Type::body, state);
-        }
+        characterInspector(*data_.cards[selected_].character, body);
         return;
     }
     const int titleRight = ChessUiStyle::page(title_, { }, Type::sectionTitle);
     int headerCursorX = titleRight + 24;
-    for (const auto& headerTab : headerTabs_)
+    for (const auto& headerTab : data_.headerTabs)
     {
         const int tabW = std::max(88, Font::getTextDrawSize(headerTab.label) * 9 + (headerTab.icon ? 44 : 28));
         const UiRect tabFrame{ headerCursorX, 20, tabW, 44 };
-        button({ ControlKey::HeaderTab, headerTab.label, { headerTab.value } }, tabFrame, headerTab.label,
-            [this, value = headerTab.value, selected = headerTab.selected]() -> UiTask<void>
+        button({ControlKey::HeaderTab, headerTab.label}, tabFrame, headerTab.label, [this, &headerTab] {
+            if (!headerTab.selected)
             {
-                if (selected)
-                {
-                    co_return;
-                }
-                selectedHeaderTab_ = value;
-                co_await complete(-1);
-            },
-            { .icon = headerTab.icon, .selected = headerTab.selected });
+                headerTab.choose();
+                complete(-1);
+            }
+        }, {.icon = headerTab.icon, .selected = headerTab.selected});
         headerCursorX += tabW + 8;
     }
-    if (!headerNote_.empty())
+    const bool nested = inspection_ || characterInspector_.expanded;
+    const bool showBack = nested || !data_.backLabel.empty();
+    if (!visible_.empty() && !data_.headerNote.empty())
     {
-        const auto note = chessSelectionHeaderNoteBounds(headerTabs_.empty() ? titleRight : headerCursorX - 24,
-            exitable_, Engine::getInstance()->getUIWidth());
+        const auto note = chessSelectionHeaderNoteBounds(data_.headerTabs.empty() ? titleRight : headerCursorX - 24,
+            showBack, Engine::getInstance()->getUIWidth());
         if (note.width > 0)
         {
-            label(headerNote_, Type::metadata, note.x, 34, muted, note.width);
+            label(data_.headerNote, Type::metadata, note.x, 34, muted, note.width);
         }
     }
-    if (exitable_)
+    if (showBack)
+        button({ControlKey::Back}, {1080, 20, 168, 44}, nested ? "返回" : data_.backLabel,
+            backAction(), {.icon = Icon::Left});
+    if (visible_.empty())
     {
-        button({ ControlKey::Back }, { 1080, 20, 168, 44 }, "返回", [this](UiFlow ui)
-            {
-                return dismissSelection(std::move(ui));
-            },
-            { .icon = Icon::Left });
-    }
-    if (layout_ == ChessSelectionLayout::Overview)
-    {
-        drawOverview();
+        panel(16, 80, 1248, 560);
+        label(data_.headerNote.empty() ? "沒有符合的項目" : data_.headerNote, Type::body, 48, 124, muted, 1184);
         return;
     }
-    if (layout_ == ChessSelectionLayout::Tabbed)
+    switch (data_.layout)
     {
-        drawTabbed();
-        return;
-    }
-    if (layout_ == ChessSelectionLayout::Talent)
-    {
-        drawTalent();
-        return;
-    }
-    if (layout_ == ChessSelectionLayout::ShortChoice)
-    {
-        drawChoice();
-        return;
-    }
-    if (layout_ == ChessSelectionLayout::Command)
-    {
-        const int first = page_ * pageSize();
-        const int count = std::min(pageSize(), static_cast<int>(items_.size()) - first);
-        const int rowHeight = 64;
-        const int top = (720 - count * rowHeight) / 2;
-        const int left = 304, width = 672;
-        panel(left - 16, top - 12, width + 32, count * rowHeight + 24);
-        for (int local = 0; local < count; ++local)
-        {
-            const int i = first + local;
-            const auto& item = items_[i];
-            UiRect frame{ left, top + local * rowHeight, width, rowHeight - 4 };
-            auto state = itemControl(frame, i).interaction();
-            state.selected = selected_ == i;
-            controlSurface(frame, state);
-            const int iconSize = 24;
-            image(item.image, {frame.x + 20, frame.y + (frame.h - iconSize) / 2, iconSize, iconSize});
-            label(item.title, 22, frame.x + 76, frame.y + (frame.h - 22) / 2, ink, frame.w - 104, 2);
-        }
-        const int pages = std::max(1, (static_cast<int>(items_.size()) + pageSize() - 1) / pageSize());
-        if (pages > 1)
-        {
-            panel(left - 16, 644, width + 32, 60);
-            label(std::format("{} / {} · 共 {} 項", page_ + 1, pages, items_.size()),
-                18, 488, 666, muted, 320);
-        }
-        if (page_ > 0)
-        {
-            button({ ControlKey::PreviousPage }, { 368, 652, 64, 44 }, { }, [this]
-                {
-                    changePage(-1);
-                },
-                { .icon = Icon::Left });
-        }
-        if (first + count < static_cast<int>(items_.size()))
-            button({ ControlKey::NextPage }, { 824, 652, 64, 44 }, { }, [this]
-                {
-                    changePage(1);
-                },
-                { .icon = Icon::Right });
-        return;
+    case ChessSelectionLayout::Overview: return drawOverview();
+    case ChessSelectionLayout::Tabbed: return drawTabbed();
+    case ChessSelectionLayout::Talent: return drawTalent();
+    case ChessSelectionLayout::ShortChoice: return drawChoice();
+    case ChessSelectionLayout::CharacterDialog: std::unreachable();
+    case ChessSelectionLayout::Catalogue: break;
     }
     UiRect catalogue{ 16, 80, 1248, 560 };
-    if (!headerSynergies_.empty())
+    if (!data_.headerSynergies.empty())
     {
         const UiRect synergyBar{ 16, 72, 1248, 84 };
         panel(synergyBar.x, synergyBar.y, synergyBar.w, synergyBar.h);
@@ -921,31 +592,25 @@ void ChessSelectionScreen::compose()
         constexpr int columns = 12;
         constexpr int capacity = columns * 2;
         const UiRect chips{ synergyBar.x + 96, synergyBar.y + 4, synergyBar.w - 108, 76 };
-        const int visible = std::min(capacity, static_cast<int>(headerSynergies_.size()));
+        const int visible = std::min(capacity, static_cast<int>(data_.headerSynergies.size()));
         for (int i = 0; i < visible; ++i)
         {
-            const auto& badge = headerSynergies_[i];
+            const auto& badge = data_.headerSynergies[i];
             const auto chip = UiGeometry::gridCell(chips, i, columns, 2, { 4, 0 });
-            std::string tip = badge.tooltipHeading;
-            for (const auto& line : badge.tooltipEffects)
+            if (i == capacity - 1 && data_.headerSynergies.size() > capacity)
             {
-                if (!tip.empty()) tip += "\n";
-                tip += line;
+                button({ControlKey::Synergy, "overflow"}, chip, std::format("+{}", data_.headerSynergies.size() - i),
+                    comboAction(-1), {.icon = Icon::More});
+                break;
             }
-            auto& ctrl = button({ControlKey::Synergy, "header-synergy", {i}}, chip, {},
-                [this, action = badge.onClick](UiFlow ui) -> UiTask<void>
-                {
-                    const auto before = Save::getInstance()->chessFavorites();
-                    if (action) co_await action(std::move(ui));
-                    if (Save::getInstance()->chessFavorites() != before)
-                    {
-                        co_await reloadHeaderTab();
-                    }
-                });
-            ctrl.tooltip = std::move(tip);
-            asset("chess-synergies", badge.iconId, { chip.x, chip.y + 2, 36, 36 }, false, badge.active ? gold : muted);
-            const int countSize = std::min(20, (chip.w - 38) * 2 / std::max(1, Font::getTextDrawSize(badge.countText)));
-            label(badge.countText, countSize, chip.x + 38, chip.y + (chip.h - countSize) / 2, badge.active ? ink : muted, chip.w - 38);
+            auto& ctrl = button({ControlKey::Synergy, "header-synergy", {badge.comboId}}, chip, {}, comboAction(badge.comboId));
+            ctrl.tooltip.clear();
+            for (const auto& row : badge.tooltip)
+            {
+                if (!ctrl.tooltip.empty()) ctrl.tooltip += "\n";
+                ctrl.tooltip += row.text;
+            }
+            badge.draw(chip, 20);
         }
         catalogue = { 16, 162, 1248, 478 };
     }
@@ -975,15 +640,7 @@ void ChessSelectionScreen::compose()
     const UiRect cards = hasCategories
         ? UiRect{ catalogue.x + 16, catalogue.y + 70, catalogue.w - 52, catalogue.h - 86 }
         : UiRect{ catalogue.x + 16, catalogue.y + 16, catalogue.w - 52, catalogue.h - 32 };
-    layoutCards(cards, columns(), 138, {8, 10});
-    auto* renderer = UIRenderer::getInstance();
-    renderer->pushClip(cards);
-    for (int pos = cards_->firstVisible(); pos < cards_->endVisible(); ++pos)
-    {
-        const int index = visible_[pos];
-        const auto& item = items_[index];
-        const auto frame = cards_->cardFrame(pos);
-        controlSurface(frame, cardInteraction(frame, index));
+    drawCards(cards, 138, {8, 10}, [&](const ChessSelectionItem& item, UiRect frame) {
         image(item.image, {frame.x + 12, frame.y + 8, 60, 64});
         const bool banned = item.character && item.character->banned;
         if (banned) bannedOutline(frame);
@@ -992,37 +649,19 @@ void ChessSelectionScreen::compose()
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, item.character ? item.accent : ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
-            banned ? negative : shopMode_ ? gold :
-                                            muted,
-            frame.w - 24);
-    }
-    renderer->popClip();
-    cards_->drawScrollbars();
-    if (visible_.empty()) label("沒有符合的項目", 20, catalogue.x + 32, catalogue.y + 110, muted, 768);
-    if (!visible_.empty() || inspection_)
-    {
-        inspector(inspectionFrame);
-    }
-    if (lineup_)
-    {
-        drawLineupStrip();
-    }
+            banned ? negative : data_.shopMode ? gold : muted, frame.w - 24);
+    });
+    drawItemDetails(inspectionFrame);
+    if (data_.lineup) drawLineupStrip();
 }
 
 void ChessSelectionScreen::drawOverview()
 {
     panel(16, 80, 276, 624);
     const UiRect viewport{28, 92, 232, 600};
-    layoutCards(viewport, 1, browseOnly_ ? 60 : 50, {0, browseOnly_ ? 4 : 6});
-    auto* renderer = UIRenderer::getInstance();
-    renderer->pushClip(viewport);
-    for (int pos = cards_->firstVisible(); pos < cards_->endVisible(); ++pos)
-    {
-        const int index = visible_[pos];
-        const auto& item = items_[index];
-        const auto area = cards_->cardFrame(pos);
-        controlSurface(area, cardInteraction(area, index));
-        if (!browseOnly_)
+    const bool browse = data_.browseOnly;
+    drawCards(viewport, browse ? 60 : 50, {0, browse ? 4 : 6}, [&](const ChessSelectionItem& item, UiRect area) {
+        if (!data_.browseOnly)
         {
             image(item.image, {area.x + 6, area.y + 5, 34, 34});
             const int badgeX = area.x + area.w - 56;
@@ -1031,35 +670,23 @@ void ChessSelectionScreen::drawOverview()
             label(item.title, Type::body, area.x + 48, area.y + 13, item.badgeIcon ? muted : ink,
                 badgeX - area.x - (item.badgeIcon ? 76 : 56));
             label(item.badge, Type::metadata, badgeX, area.y + 14, item.accent, 48);
-            continue;
+            return;
         }
         image(item.image, {area.x + 8, area.y + 8, 36, 36});
         label(item.title, 20, area.x + 54, area.y + 6, item.accent, area.w - 62);
         label(item.badge, 16, area.x + 54, area.y + 32, item.accent, area.w - 62);
-    }
-    renderer->popClip();
-    cards_->drawScrollbars();
+    });
 
-    const auto& item = items_[selected_];
-    panel(304, 80, browseOnly_ ? (inspection_ ? 276 : 960) : 536, 624);
-    if (!browseOnly_) panel(852, 80, 412, 624);
+    const auto& item = data_.cards[selected_];
+    panel(304, 80, data_.browseOnly ? (inspection_ ? 276 : 960) : 536, 624);
+    if (!data_.browseOnly) panel(852, 80, 412, 624);
     image(item.image, {324, 96, 48, 48});
-    label(item.title, 28, 388, 104, gold, chessSelectionOverviewTitleWidth(browseOnly_, inspection_.has_value()));
-    if (browseOnly_)
+    label(item.title, 28, 388, 104, gold, chessSelectionOverviewTitleWidth(data_.browseOnly, inspection_.has_value()));
+    if (data_.browseOnly)
     {
         if (!inspection_) label(item.badge + " · " + item.subtitle, 20, 900, 110, item.accent, 336);
         drawOverviewBody({324, 174, 920, 454}, 20);
-        if (inspection_)
-        {
-            panel(592, 80, 672, 624);
-            UIRenderer::getInstance()->fillColor(line, 604, 640, 648, 1);
-            button({ ControlKey::CloseInspector }, { 604, 648, 316, 44 }, "返回羈絆", [this]
-                {
-                    closeInspection();
-                },
-                { .icon = Icon::Left });
-            characterInspector(*inspection_, { 592, 80, 672, 560 }, UiRect{ 936, 648, 316, 44 });
-        }
+        drawListInspection(80, "返回羈絆");
     }
     else
     {
@@ -1067,57 +694,35 @@ void ChessSelectionScreen::drawOverview()
         if (!inspection_) label(item.badge, Type::body, 1060, 110, item.accent, 176);
         label(item.subtitle, Type::body, 324, 152, muted, 500);
         drawOverviewBody({324, 190, 920, 502}, Type::body);
-        if (inspection_)
-        {
-            UIRenderer::getInstance()->fillColor(line, 864, 572, 388, 1);
-            button({ ControlKey::CloseInspector }, { 864, 584, 188, 44 }, "返回獎勵", [this]
-                {
-                    closeInspection();
-                },
-                { .icon = Icon::Left });
-            characterInspector(*inspection_, { 852, 80, 412, 496 }, UiRect{ 1064, 584, 188, 44 });
-        }
-        button({ ControlKey::Confirm, item.key }, { 864, 648, 388, 44 }, confirmationLabel(), [this, index = selected_]
-            {
-                return complete(index);
-            },
-            { .primary = true });
+        const UiRect footer{864, 648, 388, 44};
+        if (inspection_) drawInspectedCharacter({852, 80, 412, 560}, footer, "返回獎勵", 12);
+        else confirmationButton(footer, selected_);
     }
 }
 
 void ChessSelectionScreen::drawTabbed()
 {
     panel(16, 76, 1248, 64);
-    const int count = static_cast<int>(items_.size());
+    const int count = static_cast<int>(data_.cards.size());
     const UiRect tabs{ 24, 84, 1232, 52 };
     for (int i = 0; i < count; ++i)
-        button({ ControlKey::Tab, items_[i].key }, UiGeometry::gridCell(tabs, i, count, 1, { 6, 0 }), items_[i].title, [this, i]
+        button({ ControlKey::Tab, data_.cards[i].key }, UiGeometry::gridCell(tabs, i, count, 1, { 6, 0 }), data_.cards[i].title, [this, i]
             {
                 select(i);
             },
             { .selected = selected_ == i });
 
     panel(16, 148, inspection_ ? 564 : 1248, 556);
-    const auto& item = items_[selected_];
+    const auto& item = data_.cards[selected_];
     if (!item.subtitle.empty() && !inspection_) label(item.subtitle, 18, 40, 168, muted, 1180);
     const int top = item.subtitle.empty() || inspection_ ? 168 : 206;
     drawOverviewBody({40, top, inspection_ ? 520 : 1200, 686 - top}, 20);
-    if (inspection_)
-    {
-        panel(592, 148, 672, 556);
-        UIRenderer::getInstance()->fillColor(line, 604, 640, 648, 1);
-        button({ ControlKey::CloseInspector }, { 604, 648, 316, 44 }, "返回列表", [this]
-            {
-                closeInspection();
-            },
-            { .icon = Icon::Left });
-        characterInspector(*inspection_, { 592, 148, 672, 492 }, UiRect{ 936, 648, 316, 44 });
-    }
+    drawListInspection(148, "返回列表");
 }
 
 void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
 {
-    const auto& item = items_[selected_];
+    const auto& item = data_.cards[selected_];
     const int lineHeight = fontSize + 6;
 
     struct Row
@@ -1195,11 +800,11 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         columns.push_back({std::move(rows), y});
     }
     // The tabbed drawer already supplies the narrower viewport when inspecting a unit.
-    if (inspection_ && layout_ != ChessSelectionLayout::Tabbed)
+    if (inspection_ && data_.layout != ChessSelectionLayout::Tabbed)
     {
-        frame.w = item.overview.front().width - (browseOnly_ ? 20 : 32);
+        frame.w = item.overview.front().width - (data_.browseOnly ? 20 : 32);
     }
-    if (layout_ == ChessSelectionLayout::Overview && !browseOnly_)
+    if (data_.layout == ChessSelectionLayout::Overview && !data_.browseOnly)
     {
         frame.h = 448;
     }
@@ -1210,11 +815,11 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     int x = frame.x;
     for (int i = 0; i < static_cast<int>(columns.size()); ++i)
     {
-        if (inspection_ && layout_ != ChessSelectionLayout::Tabbed && i + 1 == static_cast<int>(columns.size()))
+        if (inspection_ && data_.layout != ChessSelectionLayout::Tabbed && i + 1 == static_cast<int>(columns.size()))
         {
             break;
         }
-        if (inspection_ && layout_ == ChessSelectionLayout::Tabbed && i != inspectedRow_->first)
+        if (inspection_ && data_.layout == ChessSelectionLayout::Tabbed && i != inspectedRow_->first)
         {
             continue;
         }
@@ -1236,7 +841,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             const auto synergyControl = [&](int id, UiRect area) -> Control&
             {
                 auto& target = detailControl({ ControlKey::Synergy, item.key, { i, content.index, id } },
-                    area, [this, index = selected_, id](UiFlow ui) { return showCombo(std::move(ui), index, id); });
+                    area, comboAction(id));
                 controlSurface(area, target.interaction());
                 return target;
             };
@@ -1302,9 +907,9 @@ void ChessSelectionScreen::drawTalent()
 {
     // Fixed 1280x720 canvas; talent details overflowing the viewport are scrollable.
     panel(16, 80, 288, 624);
-    for (int index = 0; index < static_cast<int>(items_.size()); ++index)
+    for (int index = 0; index < static_cast<int>(data_.cards.size()); ++index)
     {
-        const auto& item = items_[index];
+        const auto& item = data_.cards[index];
         const UiRect frame{ 28, 96 + index * 104, 264, 96 };
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
@@ -1313,7 +918,7 @@ void ChessSelectionScreen::drawTalent()
         label(item.title, 28, frame.x + 104, frame.y + 30, selected_ == index ? gold : ink, 148);
     }
 
-    const auto& item = items_[selected_];
+    const auto& item = data_.cards[selected_];
     assert(item.talent);
     panel(316, 80, 948, 624);
     loadedAsset(item.image.group, item.image.id, {336, 100, 144, 144});
@@ -1330,46 +935,30 @@ void ChessSelectionScreen::drawTalent()
         else
         {
             layoutDetails(frame, metrics.height);
-            auto* renderer = UIRenderer::getInstance();
-            renderer->pushClip(frame);
+            const auto clip = details_->clipContent();
             drawChessTalentFactTable(*item.talent, frame.x, frame.y - int(details_->offset().y), metrics);
-            renderer->popClip();
-            details_->drawScrollbars();
         }
     }
 
-    button({ ControlKey::Confirm, item.key }, { 936, 646, 312, 48 }, confirmationLabel(), [this, index = selected_]
-        {
-            return complete(index);
-        },
-        { .primary = true });
+    confirmationButton({936, 646, 312, 48}, selected_);
 }
 
 void ChessSelectionScreen::drawChoice()
 {
-    const bool simpleChoice = !detailRenderer_ && !inspection_ && std::ranges::all_of(items_, [](const auto& item)
-        {
-            return !item.character && item.effectRows.empty() && item.facts.empty()
-                && item.related.empty() && item.description.empty();
-        });
-    UiRect choices{ 16, 80, 1248, 560 };
-    std::optional<UiRect> inspectionFrame;
-    if (!simpleChoice)
-    {
-        inspectionFrame = UiGeometry::takeRight(choices, 360, 16);
-    }
+    UiRect choices{16, 80, 1248, 560};
+    if (inspection_) drawItemDetails(UiGeometry::takeRight(choices, 360, 16));
     panel(choices.x, choices.y, choices.w, choices.h);
     const UiRect cards{ choices.x + 16, choices.y + 28, choices.w - 32, choices.h - 56 };
-    for (int index = 0; index < static_cast<int>(items_.size()); ++index)
+    for (int index = 0; index < static_cast<int>(data_.cards.size()); ++index)
     {
-        const auto& item = items_[index];
+        const auto& item = data_.cards[index];
         const auto frame = UiGeometry::gridCell(cards, index, 3, 1, { 12, 0 });
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
         controlSurface(frame, state);
         auto body = UiGeometry::inset(frame, 16, 12);
         std::optional<UiRect> cardConfirm;
-        if (simpleChoice && !browseOnly_)
+        if (!inspection_ && !data_.browseOnly)
         {
             cardConfirm = UiGeometry::takeBottom(body, 48, 12);
         }
@@ -1380,32 +969,15 @@ void ChessSelectionScreen::drawChoice()
         const auto subtitle = UiGeometry::takeTop(body, 38, 20);
         label(item.subtitle, 18, subtitle.x, subtitle.y, muted, subtitle.w, 2);
         label(item.summary, 20, body.x, body.y, ink, body.w, 6, 6);
-        if (cardConfirm)
-        {
-            button({ ControlKey::Confirm, item.key }, *cardConfirm,
-                item.actionLabel.empty() ? actionLabel_ : item.actionLabel,
-                [this, index]
-                {
-                    select(index);
-                    return complete(index);
-                },
-                { .primary = selected_ == index, .action = selected_ != index, .enabled = item.actionEnabled });
-        }
+        if (cardConfirm) confirmationButton(*cardConfirm, index);
     }
-    if (inspectionFrame)
-    {
-        inspector(*inspectionFrame);
-    }
-    if (lineup_)
-    {
-        drawLineupStrip();
-    }
+    if (data_.lineup) drawLineupStrip();
 }
 
 void ChessSelectionScreen::drawLineupStrip()
 {
-    assert(lineup_);
-    const auto& panelData = *lineup_;
+    assert(data_.lineup);
+    const auto& panelData = *data_.lineup;
     const auto& lineup = panelData.context;
     auto* renderer = UIRenderer::getInstance();
 
@@ -1414,17 +986,12 @@ void ChessSelectionScreen::drawLineupStrip()
     panel(strip.x, strip.y, strip.w, strip.h);
     renderer->drawRoundedRect({ gold.r, gold.g, gold.b, 64 }, strip.x, strip.y, strip.w, strip.h, Spacing::panelCorner);
 
-    // Rightmost: read-only full lineup drawer button.
-    const UiRect drawerFrame{ strip.x + strip.w - 154, strip.y + 10, 140, 44 };
-    if (panelData.openDrawer)
-    {
-        button({ ControlKey::LineupDrawer }, drawerFrame, "查看陣容",
-            [this, tab = lineup.defaultDrawerTab](UiFlow ui)
-            {
-                return lineup_->openDrawer(std::move(ui), tab);
-            },
-            { .icon = Icon::Eye, .action = true });
-    }
+    const UiRect drawerFrame{strip.x + strip.w - 154, strip.y + 10, 140, 44};
+    const auto drawerAction = [this](int tab) -> UiAction {
+        return [this, tab](UiFlow ui) { return data_.lineup->openDrawer(std::move(ui), data_.lineup->context, tab); };
+    };
+    button({ControlKey::LineupDrawer}, drawerFrame, "查看陣容", drawerAction(panelData.defaultDrawerTab),
+        {.icon = Icon::Eye, .action = true});
 
     // Top 3 current synergies placed left of the drawer button.
     const int shownSynergies = std::min(3, static_cast<int>(lineup.synergies.size()));
@@ -1437,11 +1004,8 @@ void ChessSelectionScreen::drawLineupStrip()
         const UiRect pill{ rightBound - pillW, strip.y + 13, pillW, 38 };
         rightBound = pill.x - 6;
 
-        auto& synControl = controls_.place({ ControlKey::LineupSynergy, std::to_string(syn.comboId) }, pill,
-            [this, id = syn.comboId](UiFlow ui)
-            {
-                return showCombo(std::move(ui), -1, id);
-            }, panelData.comboSource != nullptr, *this);
+        auto& synControl = controls_.place({ControlKey::LineupSynergy, {}, {syn.comboId}}, pill,
+            comboAction(syn.comboId, true), true, *this);
         synControl.tooltip = std::format("{} · {} · {}", syn.name, text, syn.active ? "已啟動" : "未啟動");
         auto state = synControl.interaction();
         state.selected = syn.active;
@@ -1467,33 +1031,22 @@ void ChessSelectionScreen::drawLineupStrip()
     int x = strip.x + 16;
 #endif
     label("出戰", 13, x, strip.y + 12, muted, 44);
-    label(std::format("{}/{}", lineup.deployedCount, lineup.deployedLimit), 15, x, strip.y + 32, gold, 48);
+    label(std::format("{}/{}", lineup.deployed.size(), lineup.deployedLimit), 15, x, strip.y + 32, gold, 48);
     x += 52;
 
-    const int chipW = 46;
-    const int chipH = 48;
-    const int chipGap = 6;
-    const int chipY = strip.y + 8;
-
-    const auto drawUnitChip = [&](const ChessRewardLineupUnit& unit, int chipX)
+    constexpr int chipW = 46, chipH = 48, chipGap = 6, chipY = strip.y + 8, moreW = 40;
+    const auto drawUnitChip = [&](const ChessRewardLineupUnit& unit)
     {
-        const UiRect frame{ chipX, chipY, chipW, chipH };
-        auto& unitControl = controls_.place({ ControlKey::LineupUnit, std::to_string(unit.instanceId) }, frame,
+        const UiRect frame{x, chipY, chipW, chipH};
+        auto& unitControl = controls_.place({ControlKey::LineupUnit, {}, {unit.instanceId}}, frame,
             [this, id = unit.instanceId]
             {
-                if (inspectedLineupInstanceId_ == id)
-                {
-                    closeInspection();
-                }
-                else if (lineup_ && lineup_->inspectUnit)
-                {
-                    expanded_ = false;
-                    inspection_ = lineup_->inspectUnit(id);
-                    inspectedLineupInstanceId_ = id;
-                    inspectedRow_.reset();
-                    characterInspector_ = {};
-                }
-            }, panelData.inspectUnit != nullptr, *this);
+                const bool close = inspectedLineupInstanceId_ == id;
+                closeInspection();
+                if (close) return;
+                inspection_ = data_.lineup->inspectUnit(id);
+                inspectedLineupInstanceId_ = id;
+            }, true, *this);
         unitControl.infoCard = ChessInfoCardContent{.title = unit.name, .description = unit.equipmentNames(),
             .titleColor = chessPieceTierColor(unit.cost)};
 
@@ -1508,140 +1061,69 @@ void ChessSelectionScreen::drawLineupStrip()
         renderer->fillColor({ 18, 16, 14, 200 }, frame.x + 2, frame.y + 2, 22, 13);
         label(stars, 11, frame.x + 3, frame.y + 2, gold, 22);
 
-        // Equipment slot indicators (left = weapon, right = armor) at bottom-right.
-        const auto drawSlotDot = [&](int dotX, bool filled)
-        {
-            if (!filled) return;
-            constexpr int dotSize = 6;
-            const int dotY = frame.y + frame.h - 11;
-            renderer->fillColor(gold, dotX, dotY, dotSize, dotSize);
-        };
-        drawSlotDot(frame.x + frame.w - 17, unit.weaponItemId >= 0);
-        drawSlotDot(frame.x + frame.w - 9, unit.armorItemId >= 0);
+        if (unit.weaponItemId >= 0) renderer->fillColor(gold, frame.x + frame.w - 17, frame.y + frame.h - 11, 6, 6);
+        if (unit.armorItemId >= 0) renderer->fillColor(gold, frame.x + frame.w - 9, frame.y + frame.h - 11, 6, 6);
     };
 
-    const int maxChipsRight = rightBound - 8;
-    int hiddenCount = 0;
-    for (int i = 0; i < static_cast<int>(lineup.deployed.size()); ++i)
-    {
-        const int remainingAfter = static_cast<int>(lineup.deployed.size()) - i - 1 + static_cast<int>(lineup.bench.size());
-        const int neededRight = remainingAfter > 0 ? x + chipW + chipGap + 40 : x + chipW;
-        if (neededRight > maxChipsRight)
+    const int right = rightBound - 8;
+    int remaining = int(lineup.deployed.size() + lineup.bench.size());
+    const auto fits = [&](int start) { return start + chipW + (remaining > 1 ? chipGap + moreW : 0) <= right; };
+    const auto drawUnits = [&](const auto& units) {
+        for (const auto& unit : units)
         {
-            hiddenCount += static_cast<int>(lineup.deployed.size()) - i;
-            break;
+            if (!fits(x)) break;
+            drawUnitChip(unit);
+            x += chipW + chipGap;
+            --remaining;
         }
-        drawUnitChip(lineup.deployed[i], x);
-        x += chipW + chipGap;
+    };
+    drawUnits(lineup.deployed);
+    constexpr int benchLabelWidth = 48;
+    if (!lineup.bench.empty() && remaining == int(lineup.bench.size()) && fits(x + benchLabelWidth))
+    {
+        renderer->fillColor(line, x + 2, strip.y + 14, 1, 36);
+        label("候補", 13, x + 10, strip.y + 12, muted, 36);
+        label(std::to_string(lineup.bench.size()), 15, x + 18, strip.y + 32, muted, 28);
+        x += benchLabelWidth;
+        drawUnits(lineup.bench);
     }
-
-    if (!lineup.bench.empty())
+    if (remaining && x + moreW <= right)
     {
-        if (hiddenCount == 0 && x + 52 + chipW <= maxChipsRight)
-        {
-            renderer->fillColor(line, x + 2, strip.y + 14, 1, 36);
-            x += 10;
-            label("替補", 13, x, strip.y + 12, muted, 36);
-            label(std::to_string(lineup.bench.size()), 15, x + 8, strip.y + 32, muted, 28);
-            x += 38;
-            for (int i = 0; i < static_cast<int>(lineup.bench.size()); ++i)
-            {
-                const int remainingAfter = static_cast<int>(lineup.bench.size()) - i - 1;
-                const int neededRight = remainingAfter > 0 ? x + chipW + chipGap + 40 : x + chipW;
-                if (neededRight > maxChipsRight)
-                {
-                    hiddenCount += static_cast<int>(lineup.bench.size()) - i;
-                    break;
-                }
-                drawUnitChip(lineup.bench[i], x);
-                x += chipW + chipGap;
-            }
-        }
-        else
-        {
-            hiddenCount += static_cast<int>(lineup.bench.size());
-        }
-    }
-
-    if (hiddenCount > 0 && x + 38 <= maxChipsRight && panelData.openDrawer)
-    {
-        const UiRect moreFrame{ x, chipY, 40, chipH };
-        auto& moreBtn = button({ ControlKey::LineupDrawer, "more" }, moreFrame, std::format("+{}", hiddenCount),
-            [this](UiFlow ui)
-            {
-                return lineup_->openDrawer(std::move(ui), 0);
-            });
-        moreBtn.tooltip = std::format("其餘 {} 枚棋子", hiddenCount);
+        auto& more = button({ControlKey::LineupDrawer, "more"}, {x, chipY, moreW, chipH},
+            std::format("+{}", remaining), drawerAction(0));
+        more.tooltip = std::format("其餘 {} 枚棋子", remaining);
     }
 }
 
-std::string ChessSelectionScreen::confirmationLabel() const
+void ChessSelectionScreen::confirmationButton(UiRect frame, int index)
 {
-    if (!items_[selected_].actionLabel.empty())
-    {
-        return items_[selected_].actionLabel;
-    }
-    return layout_ == ChessSelectionLayout::Talent ? actionLabel_ + " · " + items_[selected_].title : actionLabel_;
+    assert(!inspection_);
+    const auto& item = data_.cards[index];
+    auto label = item.actionLabel.empty() ? data_.actionLabel : item.actionLabel;
+    if (data_.layout == ChessSelectionLayout::Talent && item.actionLabel.empty()) label += " · " + item.title;
+    button({ControlKey::Confirm, item.key}, frame, label, [this, index] {
+        if (index != selected_) select(index);
+        complete(index);
+    }, {.primary = selected_ == index, .action = selected_ != index, .enabled = item.actionEnabled});
 }
 
 Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& event)
 {
-    if (event.phase == PointerPhase::Wheel)
-    {
-        if (inspection_ && event.uiPosition.x >= (browseOnly_ ? 592 : 852))
-        {
-            if (characterInspector_.expanded)
-            {
-                characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-            }
-            return PointerResult::Handled;
-        }
-        if (layout_ == ChessSelectionLayout::CharacterDialog)
-        {
-            if (expanded_ && event.wheel.y != 0) characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-            return PointerResult::Handled;
-        }
-        if (items_[selected_].character && expanded_ && event.uiPosition.x >= 904)
-        {
-            characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-            return PointerResult::Handled;
-        }
-        if (hasScrollableCards() || event.uiPosition.x >= 904 || layout_ == ChessSelectionLayout::Tabbed)
-        {
-            return PointerResult::Handled;
-        }
-        changePage(event.wheel.y > 0 ? -1 : 1);
-        return PointerResult::Handled;
-    }
-    return PointerResult::Ignored;
-}
-
-bool ChessSelectionScreen::navigateControls(UiNavigation navigation)
-{
-    controlNavigation_ = true;
-    if (!focusedChild())
-    {
-        // Start at Back or the first button, before walking the other visible controls.
-        for (int index = 2; index < getChildCount(); ++index)
-        {
-            auto* child = getChild(index);
-            if (child->getVisible() && child->enabled())
-            {
-                child->focus();
-                break;
-            }
-        }
-    }
-    return navigateFocus(navigation);
+    if (event.phase != PointerPhase::Wheel || visible_.empty()) return PointerResult::Ignored;
+    if (characterFrame_ && characterFrame_->contains(event.uiPosition) && characterInspector_.expanded && event.wheel.y)
+        characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
+    return PointerResult::Handled;
 }
 
 bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
 {
     if (navigation.repeated)
         return true;
-    if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
+    if (visible_.empty() || navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
     {
-        return navigateControls(navigation);
+        // The detail and card scroll areas precede the header in child order.
+        if (!focusedChild() && navigation.action == UiNavigation::Next) cards_->focus();
+        return navigateFocus(navigation);
     }
     const bool paging = navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown;
     const bool scrollKey = paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last;
@@ -1649,12 +1131,12 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     {
         return cards_->scroll(navigation);
     }
-    if (paging && ((items_[selected_].character && expanded_) || (inspection_ && characterInspector_.expanded)))
+    if (paging && characterInspector_.expanded && (inspection_ || data_.cards[selected_].character))
     {
         characterInspector_.page += navigation.step();
         return true;
     }
-    if (layout_ == ChessSelectionLayout::CharacterDialog) return navigateControls(navigation);
+    if (data_.layout == ChessSelectionLayout::CharacterDialog) return navigateFocus(navigation);
     if (scrollKey && details_->getVisible() && details_->maximum().y > 0)
     {
         return details_->scroll(navigation);
@@ -1663,64 +1145,29 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     {
         return cards_->scroll(navigation);
     }
-    if (expanded_)
+    if (characterInspector_.expanded || paging) return true;
+    if (!navigation.dx() && !navigation.dy()) return false;
+    const int next = std::clamp(selectedPosition() + navigation.dx() + navigation.dy() * columns(), 0, int(visible_.size()) - 1);
+    select(visible_[next]);
+    if (hasScrollableCards())
     {
-        return true;
+        revealCard_ = next;
+        cards_->focus();
     }
-    if (paging)
-    {
-        changePage(navigation.step());
-        return true;
-    }
-    if ((navigation.dx() || navigation.dy()) && !visible_.empty())
-    {
-        if (layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
-        {
-            navigateControls({ navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next });
-        }
-        else
-        {
-            controlNavigation_ = false;
-            const auto position = std::ranges::find(visible_, selected_) - visible_.begin();
-            const int next =
-                std::clamp(int(position) + navigation.dx() + navigation.dy() * columns(), 0, int(visible_.size()) - 1);
-            select(visible_[next]);
-            if (hasScrollableCards())
-            {
-                revealCard_ = next;
-                cards_->focus();
-            }
-            else
-            {
-                page_ = next / pageSize();
-                focusChild(-1);
-            }
-        }
-        return true;
-    }
-    return false;
+    else focusChild(-1);
+    return true;
 }
 
-UiTask<void> ChessSelectionScreen::confirmSelection(UiFlow ui)
+void ChessSelectionScreen::confirmSelection()
 {
-    if (expanded_ || inspection_.has_value() || layout_ == ChessSelectionLayout::Tabbed)
+    if (visible_.empty() || characterInspector_.expanded || inspection_ || data_.layout == ChessSelectionLayout::Tabbed) return;
+    const auto& item = data_.cards[selected_];
+    if (!data_.browseOnly)
     {
-        co_return;
+        if (item.actionEnabled) complete(selected_);
     }
-    else if (!visible_.empty())
-    {
-        if (browseOnly_)
-        {
-            const auto& item = items_[selected_];
-            if (item.character || detailRenderer_ || !item.description.empty() || item.expandEffectRows)
-                expand(true);
-        }
-        else if (items_[selected_].actionEnabled)
-        {
-            co_await complete(selected_);
-        }
-    }
-    co_return;
+    else if (item.character || data_.detailRenderer || item.expandEffectRows)
+        expand(true);
 }
 
 void ChessSelectionScreen::closeInspection()
@@ -1731,65 +1178,44 @@ void ChessSelectionScreen::closeInspection()
     characterInspector_ = { };
 }
 
-UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
+UiTask<> ChessSelectionScreen::dismissSelection(UiFlow ui)
 {
-    if (inspection_)
+    if (inspection_ && characterInspector_.expanded) characterInspector_ = {};
+    else if (inspection_) closeInspection();
+    else if (characterInspector_.expanded) expand(false);
+    else if (!data_.backLabel.empty())
     {
-        if (characterInspector_.expanded)
-        {
-            characterInspector_ = { };
-        }
-        else
-        {
-            closeInspection();
-        }
+        if (data_.backConfirmation && !co_await confirmChessAction(ui, *data_.backConfirmation)) co_return;
+        complete(-1);
     }
-    else if (expanded_)
-    {
-        expand(false);
-    }
-    else if (exitable_)
-    {
-        co_await complete(-1);
-    }
-
-    co_return;
 }
 
-UiTask<void> ChessSelectionScreen::reloadHeaderTab()
+void ChessSelectionScreen::reloadFavorites()
 {
-    for (const auto& t : headerTabs_)
-    {
-        if (t.selected)
-        {
-            selectedHeaderTab_ = t.value;
-            break;
-        }
-    }
-    co_await complete(-1);
+    if (!data_.favoriteLineup) return;
+    const auto active = std::ranges::find(data_.headerTabs, true, &ChessSelectionHeaderTab::selected);
+    assert(active != data_.headerTabs.end());
+    active->choose();
+    complete(-1);
 }
 
-UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
+UiAction ChessSelectionScreen::comboAction(int comboId, bool lineup)
 {
-    const auto& comboProvider = (!visible_.empty() && index >= 0 && index < static_cast<int>(items_.size()) && items_[index].comboSource)
-        ? items_[index].comboSource
-        : (lineup_ ? lineup_->comboSource : std::function<ChessComboBrowseData()>{});
-    assert(comboProvider);
-    const auto source = comboProvider();
-    assert(source.content);
-    const auto before = Save::getInstance()->chessFavorites();
-    if (source.state)
-    {
-        co_await showChessComboOverview(ui, *source.content, *source.state, comboId);
-    }
-    else
-    {
-        co_await showChessComboOverview(ui, source, comboId);
-    }
-    if (!headerSynergies_.empty() && Save::getInstance()->chessFavorites() != before)
-    {
-        co_await reloadHeaderTab();
-    }
+    const auto& source = lineup ? data_.lineup->comboSource : data_.cards[selected_].comboSource;
+    assert(source);
+    return [this, &source, comboId](UiFlow ui) -> UiTask<> {
+        auto lineup = source();
+        if (!data_.favoriteLineup)
+        {
+            co_await showChessComboOverview(ui, std::move(lineup), comboId);
+            co_return;
+        }
+        lineup.favorites = true;
+        auto* save = Save::getInstance();
+        const auto before = save->chessFavorites();
+        co_await showChessComboOverview(ui, std::move(lineup), comboId);
+        if (save->chessFavorites() != before) reloadFavorites();
+    };
 }
 
 } // namespace KysChess

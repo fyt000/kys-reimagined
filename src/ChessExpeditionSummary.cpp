@@ -8,7 +8,7 @@
 #include "ChessRewardLineupModel.h"
 #include "ChessUiStyle.h"
 #include "UiGeometry.h"
-#include "UiRegion.h"
+#include "Button.h"
 #include "UiScreen.h"
 
 #include <algorithm>
@@ -23,29 +23,28 @@ using namespace ChessUiStyle;
 class ExpeditionSummary final : public UiScreen<bool>
 {
 public:
-    ExpeditionSummary(const ChessGameSession& session, UiAction inspectLineup)
-        : lineup_(buildChessRewardLineupContext(session.state(), session.content()))
+    ExpeditionSummary(const ChessGameSession& session, const ChessRewardLineupContext& lineup, UiAction inspectLineup)
+        : lineup_(lineup)
         , achievement_(std::format("{} 項挑戰全勝", session.content().balance().challenges.size()))
         , talent_(std::format("{} · 棋手 {} 級", chessTalentName(session.state().talent), session.state().level + 1))
         , difficulty_(session.content().difficulty())
     {
-        std::erase_if(lineup_.synergies, [](const auto& synergy) { return !synergy.active; });
         for (const auto& skill : session.content().neigong())
             if (session.state().obtainedNeigongIds.contains(skill.magicId)) neigong_.push_back(&skill);
-        setSize(1280, 720);
+        setFrame({0, 0, 1280, 720});
         setFocusNavigation(UiFocusDirection::Spatial);
         onBack(resultAction(false));
-        back_ = addChild<UiRegion>(UiRect{1080, 28, 160, 48});
-        back_->onClick(resultAction(false));
-        replay_ = addChild<UiRegion>(UiRect{916, 28, 152, 48});
-        replay_->onClick(resultAction(true));
-        replay_->setEnabled(ChessManagementRules::deploymentReadiness(session.state(), session.content()) == ChessRuleErrorCode::None);
-        inspect_ = addChild<UiRegion>(UiRect{752, 28, 152, 48});
-        inspect_->onClick(std::move(inspectLineup));
-        back_->focus();
+        auto* back = addChild<Button>("返回整備", UiRect{1080, 28, 160, 48}, Type::body, true, Icon::Left);
+        back->onClick(backAction());
+        back->focus();
+        auto* replay = addChild<Button>("再戰遠征", UiRect{916, 28, 152, 48}, Type::body, false, Icon::Expedition);
+        replay->onClick(resultAction(true));
+        replay->setEnabled(ChessManagementRules::deploymentReadiness(session.state(), session.content()) == ChessRuleErrorCode::None);
+        addChild<Button>("陣容詳情", inspectFrame, Type::body, false, Icon::Formation)->onClick(std::move(inspectLineup));
     }
 
 private:
+    static constexpr UiRect inspectFrame{752, 28, 152, 48};
     static constexpr UiRect sheet{236, 16, 1028, 688};
     static constexpr UiRect roster{260, 92, 980, 300};
     static constexpr UiRect synergies{260, 432, 980, 96};
@@ -62,7 +61,7 @@ private:
     void drawUnits() const
     {
         const auto& units = lineup_.deployed;
-        heading("出戰", static_cast<int>(units.size()), 40, inspect_->bounds().x - 20);
+        heading("出戰", static_cast<int>(units.size()), 40, inspectFrame.x - 20);
         if (units.empty()) label("無", Type::body, roster.x, roster.y, muted, 100);
         for (int i = 0; i < static_cast<int>(units.size()); ++i)
         {
@@ -85,7 +84,8 @@ private:
 
     void drawSynergies() const
     {
-        const int count = static_cast<int>(lineup_.synergies.size());
+        // Preparation sorts active synergies first. The drawer also shows inactive ones.
+        const int count = int(std::ranges::count(lineup_.synergies, true, &ChessRewardLineupSynergy::active));
         heading("啟動羈絆", count, synergies.y - 34, synergies.x + synergies.w);
         if (!count) label("無", Type::body, synergies.x, synergies.y + 10, muted, 100);
         // Large custom formations keep every crest visible. The drawer has full details.
@@ -135,30 +135,23 @@ private:
         controlLabel({0, 578, sheet.x, 48}, chessDifficultyDisplayName(difficulty_), Type::sectionTitle, difficultyColor,
             Icon::Victory, gold, 34);
         controlLabel({0, 632, sheet.x, 32}, talent_, Type::body, ink);
-        controlButton(inspect_->bounds(), "陣容詳情", Type::body, inspect_->interaction(), Icon::Formation);
-        controlButton(replay_->bounds(), "再戰遠征", Type::body, replay_->interaction(), Icon::Expedition);
-        auto state = back_->interaction();
-        state.primary = true;
-        controlButton(back_->bounds(), "返回整備", Type::body, state, Icon::Left);
         drawUnits();
         drawSynergies();
         drawManuals();
     }
 
-    ChessRewardLineupContext lineup_;
+    const ChessRewardLineupContext& lineup_;
     std::vector<const NeigongDef*> neigong_;
     std::string achievement_;
     std::string talent_;
     Difficulty difficulty_;
-    UiRegion* back_;
-    UiRegion* replay_;
-    UiRegion* inspect_;
 };
 }
 
-UiTask<bool> showChessExpeditionSummary(UiFlow& ui, const ChessGameSession& session, UiAction inspectLineup)
+UiTask<bool> showChessExpeditionSummary(UiFlow& ui, const ChessGameSession& session,
+    const ChessRewardLineupContext& lineup, UiAction inspectLineup)
 {
-    ExpeditionSummary screen(session, std::move(inspectLineup));
+    ExpeditionSummary screen(session, lineup, std::move(inspectLineup));
     co_return co_await ui.run(screen);
 }
 }

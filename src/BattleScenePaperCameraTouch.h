@@ -1,79 +1,34 @@
-#ifndef KYS_SRC_BATTLE_SCENE_PAPER_CAMERA_TOUCH_H
-#define KYS_SRC_BATTLE_SCENE_PAPER_CAMERA_TOUCH_H
+#pragma once
 
 #include "BattleSceneControls.h"
-
 #include <map>
-#include <optional>
-#include <vector>
-
-enum class PaperCameraTouchActionType
-{
-    ControlActivated,
-    PanActivated,
-    Pan,
-    Pair,
-    Tap
-};
 
 struct PaperCameraTouchAction
 {
-    PaperCameraTouchActionType type{ };
-    BattleControlId control = BattleControlId::None;
-    UiPoint delta{ };
-    float previousSpan{ };
-    float currentSpan{ };
-    UiPoint pressPosition{};
+    enum Type { None, ControlActivated, PanActivated, Pan, Pair, Tap } type{};
+    UiPoint delta{};
+    float previousSpan{}, currentSpan{};
+    BattleControlPress press{};
 };
 
 class BattleScenePaperCameraTouch
 {
 public:
-    std::vector<PaperCameraTouchAction> process(const TouchSample& sample, const BattleControlLayout& controls);
-    void reset();
-
+    PaperCameraTouchAction process(const PointerEvent& event, const BattleControlLayout& controls);
+    void reset() { contacts_.clear(); panning_ = false; }
     std::size_t activeContactCount() const { return contacts_.size(); }
 
 private:
-    enum class Ownership
-    {
-        Ignored,
-        Control,
-        Camera
-    };
-
     struct Contact
     {
-        Ownership ownership{ };
-        UiPoint position{ };
-        BattleControlId control = BattleControlId::None;
-        bool tapEligible = true;
-        UiPoint downPosition{ };
+        BattleControlPress press;
+        UiPoint position;
+        bool camera;
+        bool armed;
     };
 
-    struct PairGeometry
-    {
-        UiPoint centroid{ };
-        float span{ };
-    };
-
-    std::vector<TouchFingerKey> cameraKeys() const;
-    PairGeometry pairGeometry(const std::vector<TouchFingerKey>& keys) const;
-    void rebaselineCamera();
-    void handleDown(const TouchSample& sample, const BattleControlLayout& controls);
-    std::vector<PaperCameraTouchAction> handleMotion(const TouchSample& sample);
-    std::vector<PaperCameraTouchAction> handleUp(const TouchSample& sample, const BattleControlLayout& controls);
-    void handleContactCanceled(const TouchSample& sample);
-
+    void rebase();
+    PaperCameraTouchAction move(Contact& finger, UiPoint point);
     std::map<TouchFingerKey, Contact> contacts_;
-    std::optional<TouchFingerKey> armedControlKey_;
-    BattleControlId armedControl_ = BattleControlId::None;
-    int controlContactCount_{ };
-    UiPoint singleBaseline_{ };
-    UiPoint singlePrevious_{ };
-    bool singlePanActive_{ };
-    PairGeometry pairPrevious_{ };
-    bool pairBaselineValid_{ };
+    bool panning_{};
 };
-
-#endif // KYS_SRC_BATTLE_SCENE_PAPER_CAMERA_TOUCH_H

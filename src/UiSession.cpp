@@ -1,320 +1,161 @@
 #include "UiSession.h"
-#include "PointerInput.h"
 #include "UiFlow.h"
-#include "Widget.h"
+#include "TextInputState.h"
 #include <algorithm>
-#include <boost/cobalt/race.hpp>
-#include <cassert>
 
-UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration animationInterval) :
-    driver_(std::move(driver)),
-    loop_(
-        [this]
-        {
-            renderFrame();
-        },
-        animationInterval, driver_.fixedStep)
+UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval) :
+    driver_(std::move(driver)), loop_([this] { renderFrame(); }, interval, driver_.fixedStep, std::move(driver_.inputPending)) {}
+
+UiSession::~UiSession()
 {
+    stop();
+    assert(stack_.empty());
 }
 
-void UiSession::start(UiTask<void> application, UiTask<void> system)
+void UiSession::start(UiTask<> application, UiTask<> system)
 {
     loop_.start(supervise(std::move(application), std::move(system)));
 }
 
-UiTask<void> UiSession::supervise(UiTask<void> application, UiTask<void> system)
+UiTask<> UiSession::supervise(UiTask<> application, UiTask<> system)
 {
-    co_await boost::cobalt::left_race(shutdownRequested_.wait(), std::move(system), std::move(application), serveInput());
+    co_await boost::cobalt::left_race(shutdown_, std::move(system), std::move(application), serveInput());
 }
 
-UiTask<void> UiSession::serveInput()
+void UiSession::stop()
+{
+    // Allow the startup flows to register their waiters even on quit before the first tick.
+    boost::asio::post(loop_.executor(), [this] { requestShutdown(); });
+    loop_.finish();
+}
+
+UiPresentation::UiPresentation(UiSession& session, Widget& view, UiPriority priority, bool modal) :
+    session_(session), view_(view), priority_(priority), modal_(modal)
+{
+    assert(!Widget::dispatching_ && !view.parent_ && !view.presentation_);
+    view.presentation_ = this;
+    view.visible_ = true;
+    // Keep system layers above content, including content opened while a system prompt is up.
+    auto& stack = session.stack_;
+    stack.insert(std::ranges::upper_bound(stack, priority, {}, &UiPresentation::priority_), this);
+    session.updateOwner();
+}
+
+UiPresentation::~UiPresentation()
+{
+    assert(!Widget::dispatching_);
+    const bool dismissed = session_.owner_ == &view_;
+    std::erase(session_.stack_, this);
+    session_.updateOwner();
+    view_.presentation_ = nullptr;
+    if (dismissed) session_.driver_.modalDismissed();
+}
+
+UiTask<> UiPresentation::presented()
+{
+    while (!presented_) co_await session_.loop_.nextDisplayFrame();
+}
+
+UiTask<> UiPresentation::actions(const UiFlow& flow)
+{
+    if (auto open = view_.open_action_) co_await open(flow);
+    for (;;)
+    {
+        auto action = co_await input_;
+        // A shutdown may have won the race after the action was posted.
+        co_await boost::cobalt::noop{};
+        assert(!Widget::dispatching_);
+        co_await action(flow);
+    }
+}
+
+bool UiPresentation::accept(const UiAction& action)
+{
+    if (session_.owner_ != &view_ || !session_.interactive()) return false;
+    Widget::cancelPointerCapture();
+    session_.driver_.rejectHeldInput();
+    PointerInput::instance().rejectActiveTouchContacts();
+    return input_.offer(action);
+}
+
+void UiSession::updateOwner()
+{
+    auto top = std::ranges::find_last(stack_, true, &UiPresentation::modal_);
+    auto* next = top.empty() ? nullptr : &top.front()->view_;
+    // Each page remembers its focused control. The input device follows the player between pages.
+    if (next && owner_) next->keyboard_ = owner_->keyboard_;
+    if (std::exchange(owner_, next) != next) inputTransition();
+}
+
+void UiSession::inputTransition()
+{
+    Widget::invalidatePointerOwnership();
+    driver_.rejectHeldInput();
+    inputCutoff_.reset();
+    Widget::input_root_ = windowInteractive_ ? owner_ : nullptr;
+    updateTextInput();
+}
+
+bool UiSession::interactive() const
+{
+    return windowInteractive_ && inputCutoff_ && owner_ && !owner_->actionRunning();
+}
+
+UiTask<> UiSession::serveInput()
 {
     for (;;)
     {
         do
         {
-            dispatchInput();
-            // After each event traversal, yield so triggered actions resume before dispatching the next event.
+            {
+                assert(!Widget::dispatching_);
+                Widget::dispatching_ = true;
+                UiScopeExit finish([] { Widget::dispatching_ = false; });
+                driver_.dispatchInput(*this, interactive() ? owner_ : nullptr, inputCutoff_.value_or(0));
+            }
+            updateTextInput();
+            // A posted action must get a turn between two events in the same SDL batch.
             co_await boost::asio::post(boost::cobalt::use_op);
-        } while (driver_.inputPending());
+        } while (loop_.inputPending());
         co_await loop_.nextDisplayFrame();
-    }
-}
-
-void UiSession::stop()
-{
-    // Let startup flows register waiters before handling any shutdown notice SDL sends before the first tick.
-    boost::asio::post(loop_.executor(), [this]
-        {
-            requestShutdown();
-        });
-    loop_.finish();
-}
-
-UiSession::~UiSession()
-{
-    stop();
-    assert(presentations_.empty());
-}
-
-UiPresentation::UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input) :
-    ui_(flow.session_),
-    view_(view),
-    inputOwnership_(input),
-    priority_(flow.priority_)
-{
-    ui_.attach(*this);
-}
-
-UiPresentation::~UiPresentation()
-{
-    ui_.detach(*this);
-}
-
-UiPresentation* UiSession::inputPresentation() const
-{
-    for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
-    {
-        if ((*it)->inputOwnership_ == UiInputOwnership::Modal && (*it)->priority_ == UiPriority::System)
-        {
-            return *it;
-        }
-    }
-    for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
-    {
-        if ((*it)->inputOwnership_ == UiInputOwnership::Modal)
-        {
-            return *it;
-        }
-    }
-    return nullptr;
-}
-
-Widget* UiSession::inputOwner() const
-{
-    const auto* presentation = inputPresentation();
-    return presentation ? &presentation->view_ : nullptr;
-}
-
-Widget* UiSession::interactiveView() const
-{
-    const auto* presentation = inputPresentation();
-    if (!windowInteractive_ || !presentation || !inputCutoff_)
-    {
-        return nullptr;
-    }
-    auto& view = presentation->view_;
-    return view.action_scope_ && !view.action_scope_->busy() ? &view : nullptr;
-}
-
-bool UiSession::ownsInput(const Widget& view) const
-{
-    return inputOwner() == &view;
-}
-
-void UiSession::cancelInputGestures()
-{
-    Widget::cancelPointerCapture();
-    driver_.rejectHeldInput();
-    PointerInput::instance().rejectActiveTouchContacts();
-    if (auto* owner = inputOwner())
-    {
-        owner->navigation_repeat_.reset();
-    }
-}
-
-void UiSession::inputTransition()
-{
-    for (auto* presentation : presentations_)
-    {
-        if (auto scope = presentation->view_.action_scope_)
-        {
-            scope->hover({ });
-        }
-        presentation->view_.navigation_repeat_.reset();
-    }
-    Widget::invalidatePointerOwnership();
-    driver_.rejectHeldInput();
-    inputCutoff_.reset();
-    Widget::input_root_ = windowInteractive_ ? inputOwner() : nullptr;
-    if (auto* owner = Widget::input_root_)
-    {
-        owner->resetPointerState();
-    }
-    updateTextInput();
-}
-
-void UiSession::attach(UiPresentation& presentation)
-{
-    assert(!Widget::input_dispatch_);
-    assert(!presentation.view_.parent());
-    assert(std::ranges::none_of(presentations_, [&](const auto* other)
-        {
-            return &other->view_ == &presentation.view_;
-        }));
-    const auto* previous = inputPresentation();
-    presentation.view_.visible_ = true;
-    presentations_.push_back(&presentation);
-    if (inputPresentation() != previous)
-    {
-        inputTransition();
-    }
-}
-
-void UiSession::detach(UiPresentation& presentation)
-{
-    assert(!Widget::input_dispatch_);
-    const auto* previous = inputPresentation();
-    if (textInputTarget_ && presentation.view_.containsPointerTarget(textInputTarget_))
-        endTextInput();
-    const auto found = std::ranges::find(presentations_, &presentation);
-    assert(found != presentations_.end());
-    presentations_.erase(found);
-    if (inputPresentation() != previous)
-    {
-        inputTransition();
-        driver_.modalDismissed();
     }
 }
 
 void UiSession::renderFrame()
 {
-    if (auto* input = interactiveView())
+    Widget* world = nullptr;
+    auto first = stack_.begin();
+    for (auto i = first; i != stack_.end(); ++i)
     {
-        input->repeatNavigation();
+        auto& view = (*i)->view_;
+        if (!view.visible_) continue;
+        if (view.layer_ == UiLayer::World) world = &view;
+        if (view.layer_ == UiLayer::World || view.layer_ == UiLayer::Screen) first = i;
     }
-    auto& drawing = drawing_;
-    drawing.clear();
-    for (const auto priority : { UiPriority::Content, UiPriority::System })
+    if (world) world->drawBackground();
+    for (auto i = first; i != stack_.end(); ++i)
     {
-        for (auto* screen : presentations_)
-        {
-            if (screen->priority_ == priority)
-            {
-                drawing.push_back(screen);
-            }
-        }
+        auto& view = (*i)->view_;
+        if (!view.visible_) continue;
+        view.layoutTree();
+        if (view.layer_ == UiLayer::Dialog) driver_.drawScrim();
+        view.drawTree();
+        if (view.isInputOwner()) view.drawTopmostOverlay();
+        (*i)->presented_ = true;
     }
-    std::size_t begin{ };
-    for (std::size_t index = 0; index < drawing.size(); ++index)
-    {
-        drawing[index]->view_.layoutSelfChilds();
-        if (drawing[index]->view_.backgroundPolicy() == UiBackground::None)
-        {
-            begin = index;
-        }
-    }
-    std::size_t foreground = begin;
-    for (std::size_t index = begin; index < drawing.size(); ++index)
-    {
-        if (drawing[index]->inputOwnership_ == UiInputOwnership::Modal
-            && drawing[index]->view_.backgroundPolicy() == UiBackground::SceneOnly)
-        {
-            foreground = index;
-        }
-    }
-    for (std::size_t index = begin; index < drawing.size(); ++index)
-    {
-        auto& view = drawing[index]->view_;
-        if (!view.getVisible())
-        {
-            continue;
-        }
-        view.drawBackground();
-        if (index >= foreground)
-        {
-            if (view.dim_background_)
-            {
-                driver_.drawScrim();
-            }
-            view.drawSelfChilds();
-        }
-    }
-    for (std::size_t index = foreground; index < drawing.size(); ++index)
-    {
-        auto& view = drawing[index]->view_;
-        if (view.getVisible())
-        {
-            view.drawTopmostOverlay();
-        }
-    }
-    if (auto* input = inputOwner(); windowInteractive_ && input)
-    {
-        input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());
-    }
+    if (windowInteractive_ && owner_) owner_->updateHover(loop_.frameStart());
     driver_.present();
-    if (!inputCutoff_ && inputOwner())
-    {
-        inputCutoff_ = driver_.inputTime();
-    }
-    for (std::size_t index = foreground; index < drawing.size(); ++index)
-    {
-        auto* screen = drawing[index];
-        if (!screen->presented_ && screen->view_.getVisible())
-        {
-            screen->presented_ = true;
-            screen->firstPresentation_.notify();
-        }
-    }
+    if (!inputCutoff_ && owner_) inputCutoff_ = driver_.inputTime();
     updateTextInput();
-}
-
-UiTask<void> UiPresentation::presented()
-{
-    if (!presented_)
-    {
-        co_await firstPresentation_.wait();
-    }
-}
-
-void UiSession::dispatchInput()
-{
-    auto* owner = inputOwner();
-    const bool interactive = interactiveView() != nullptr;
-    {
-        Widget::InputDispatch dispatch;
-        driver_.dispatchInput(*this, owner, interactive, inputCutoff_.value_or(0));
-    }
-    updateTextInput();
-}
-
-void UiSession::requestShutdown()
-{
-    shutdownRequested_.offer(true);
 }
 
 void UiSession::updateTextInput()
 {
-    auto* owner = interactiveView();
-    auto* target = owner ? owner->textInputTarget() : nullptr;
-    const auto area = target ? target->textInputArea() : std::nullopt;
-    if (target == textInputTarget_ && area == textInputArea_)
-    {
-        return;
-    }
-    endTextInput();
-    textInputTarget_ = target;
-    if (target) target->text_input_session_ = this;
-    textInputArea_ = area;
-    if (area) driver_.textInput(area);
-}
-
-void UiSession::endTextInput()
-{
-    if (!textInputTarget_) return;
-    auto* previous = std::exchange(textInputTarget_, nullptr);
-    previous->text_input_session_ = nullptr;
-    textInputArea_.reset();
-    previous->onTextInputEnded();
-    driver_.textInput(std::nullopt);
-}
-
-void UiSession::requestClose()
-{
-    closeRequests_.offer({ gameNavigation_ });
-}
-
-UiTask<UiSession::CloseRequest> UiSession::waitForCloseRequest()
-{
-    co_return co_await closeRequests_.wait();
+    // An action may remove the focused widget. Keep just its edit state until the handoff.
+    auto next = interactive() ? owner_->textInputTarget() : nullptr;
+    if (editor_ == next) return;
+    if (editor_) editor_->reset();
+    editor_ = std::move(next);
+    if (editor_) editor_->active = true;
+    driver_.textInput(editor_ ? std::optional(editor_->area) : std::nullopt);
 }

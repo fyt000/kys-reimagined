@@ -1,0 +1,27 @@
+# Inspect the first deployed piece and open its first ability (5, 10).
+scene: shop
+frames: 93
+simplified: false
+events:
+  - [2, click, 66, 244]
+  - [7, click, 971, 239]
+  # Open attack speed (15), advance to the next ability (25), inspect its form (30).
+  - [12, click, 1159, 277]
+  - [17, click, 1145, 640]
+  - [22, click, 1230, 258]
+  - [27, click, 988, 268]
+  - [32, click, 1145, 640]
+  # Open the weapon picker (45), change to armor (50), return to the weapon tab (55).
+  - [37, click, 1122, 188]
+  - [42, click, 1064, 486]
+  - [47, click, 1172, 189]
+  - [52, click, 1223, 101]
+  # Collapse (60), inspect health (65), open a synergy (75) and its member list (80).
+  - [57, click, 1180, 551]
+  - [62, click, 952, 183]
+  - [67, click, 1145, 641]
+  - [72, click, 1152, 408]
+  - [77, click, 1084, 496]
+  # Return to the same synergy (85), then the summary (90).
+  - [82, click, 1161, 44]
+  - [87, click, 1179, 549]

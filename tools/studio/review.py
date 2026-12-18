@@ -3,7 +3,27 @@
 from contextlib import ExitStack
 from math import ceil
 
+from .capture import load_take
 from .media import VideoReader
+
+
+def check_takes(before, after):
+    """Check every frame, including transitions between sheet samples."""
+    import cv2
+
+    a, b = (load_take(path)[0] for path in (before, after))
+    ignore = {"checkout", "version", "host_sha256", "sha256"}
+    changed = sorted(k for k in (a.keys() | b.keys()) - ignore if a.get(k) != b.get(k))
+    if changed:
+        raise ValueError(f"Take metadata differs in {', '.join(changed)}")
+    with VideoReader(before) as left, VideoReader(after) as right:
+        if left.length != a["frames"] or right.length != b["frames"] or left.rate != 60 or right.rate != 60:
+            raise ValueError("Take duration or frame rate disagrees with the recording")
+        for i in range(left.length):
+            x, y = left[i], right[i]
+            if x.shape != y.shape or cv2.norm(x, y, cv2.NORM_INF) > 2:
+                raise ValueError(f"First visual difference at frame {i}")
+    print(f"Matched game state and {a['frames']} frames")
 
 
 def sheet(video, output, samples=8, other=None):
