@@ -31,6 +31,7 @@ $preparedGameDir = Join-Path $stageDir 'game'
 $windowsPackageDir = Join-Path $stageDir 'windows'
 $windowsZipPath = Join-Path $outputDir "$artifactBaseName.zip"
 $wasmZipPath = Join-Path $outputDir 'dist.zip'
+$standalonePath = Join-Path $outputDir "$artifactBaseName.html"
 $stagedWasmZipPath = Join-Path $stageDir 'dist.zip'
 $apkOutputPath = Join-Path $outputDir "$artifactBaseName.apk"
 $androidVersionCode = Convert-VersionToAndroidVersionCode -Version $Version
@@ -92,6 +93,11 @@ else
     & (Join-Path $PSScriptRoot 'wasm\package.ps1') -GameDir $preparedGameDir -Version $Version -ZipPath $wasmZipPath
 }
 
+Write-Host 'Bundling standalone HTML from the versioned WASM archive...'
+Invoke-ProjectPython -ProjectDir $PSScriptRoot -ArgumentList @(
+    (Join-Path $PSScriptRoot 'wasm/standalone.py'), $wasmZipPath, $standalonePath
+)
+
 Write-Host '[4/5] Building Android release...'
 if (-not [string]::IsNullOrWhiteSpace($JavaHome))
 {
@@ -129,12 +135,14 @@ if (Test-Path $preparedGameDir)
 
 $windowsZipInfo = Get-Item $windowsZipPath
 $wasmZipInfo = Get-Item $wasmZipPath
+$standaloneInfo = Get-Item -LiteralPath $standalonePath
 $apkInfo = Get-Item $apkOutputPath
 
 Write-Host ''
 Write-Host 'Artifacts:'
 Write-Host "  Windows: $windowsZipPath ($(Format-FileSize -Bytes $windowsZipInfo.Length))"
 Write-Host "  WASM:    $wasmZipPath ($(Format-FileSize -Bytes $wasmZipInfo.Length))"
+Write-Host "  Offline: $standalonePath ($(Format-FileSize -Bytes $standaloneInfo.Length))"
 Write-Host "  Android: $apkOutputPath ($(Format-FileSize -Bytes $apkInfo.Length))"
 Write-Host ''
 Write-Host 'Deploy WASM with:'

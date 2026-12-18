@@ -37,6 +37,9 @@ void SDLCALL mixMusic(void* data, MIX_Mixer*, const SDL_AudioSpec* spec, float* 
 Audio::Audio()
 {
     MIX_Init();
+#ifdef __EMSCRIPTEN__
+    if (!EM_ASM_INT({ return Module.prepareAudio(); })) return;
+#endif
     SDL_AudioSpec spec{};
     spec.freq = 22050;
     spec.format = SDL_AUDIO_S16;
@@ -45,6 +48,10 @@ Audio::Audio()
     if (mixer_ == nullptr)
     {
         LOG("MIX_CreateMixerDevice error: {}\n", SDL_GetError());
+#ifdef __EMSCRIPTEN__
+        EM_ASM({ Module.audioUnavailable = true; });
+#endif
+        return;
     }
     else
     {
@@ -293,7 +300,7 @@ void Audio::stopStream()
 
 void Audio::stopWav()
 {
-    MIX_StopTrack(track_wav_[0], 0);
+    if (mixer_) MIX_StopTrack(track_wav_[0], 0);
 }
 
 void Audio::playVoice(int voice_id, int volume)
@@ -328,7 +335,7 @@ void Audio::setVolumeWav(int v)
 
 WAV Audio::loadWav(const std::string& file)
 {
-    return MIX_LoadAudio(nullptr, file.c_str(), false);
+    return mixer_ ? MIX_LoadAudio(nullptr, file.c_str(), false) : nullptr;
 }
 
 void Audio::playWav(WAV w, int volume, int track_num)
@@ -366,7 +373,7 @@ std::string Audio::battleSoundPath(BattleAudio kind, int id)
 AssetReadiness Audio::preloadBattleAudio(BattleAudio kind, int id)
 {
     using enum AssetReadiness;
-    if (id < 0) return Absent;
+    if (!mixer_ || id < 0) return Absent;
     auto& cache = kind == BattleAudio::Attack ? asound_ : esound_;
     if (auto found = cache.find(id); found != cache.end() && found->second) return Ready;
 

@@ -3,7 +3,8 @@ param(
     [string]$VcpkgRoot = $env:VCPKG_ROOT,
     [string]$EmsdkRoot = $env:EMSDK,
   [string]$VcpkgWasm,
-  [string]$GameDir
+  [string]$GameDir,
+  [switch]$Standalone
 )
 
 Set-StrictMode -Version Latest
@@ -35,6 +36,13 @@ Invoke-WasmConfigureBuild -WasmDir $paths.WasmDir -BuildDir $paths.BuildDir -Dep
 Copy-Item -Force (Join-Path $paths.WasmDir 'serve.py') (Join-Path $paths.BuildDir 'serve.py')
 
 Write-ReleaseNotices -DestinationDir $paths.BuildDir -ManifestDir $PSScriptRoot -TripletDir $paths.VcpkgWasm
+if ($Standalone) {
+    Invoke-ProjectPython -ProjectDir $paths.ProjectDir -ArgumentList @(
+        (Join-Path $paths.WasmDir 'standalone.py'), $paths.BuildDir,
+        (Join-Path $paths.WasmDir 'kyschess-standalone.html')
+    )
+    return
+}
 $indexPath = Join-Path $paths.BuildDir 'index.html'
 Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir (Join-Path $paths.BuildDir 'kys\game') -OutputPath $indexPath
 

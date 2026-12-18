@@ -51,6 +51,14 @@
             transition: opacity 0.4s;
         }
         #overlay.hidden { opacity: 0; pointer-events: none; }
+        #audio-notice {
+            position: fixed; z-index: 11; left: 50%; transform: translateX(-50%);
+            top: max(16px, env(safe-area-inset-top)); width: max-content;
+            max-width: calc(100% - 32px); padding: 12px 16px;
+            background: #211e1bf5; color: #ece8d6; border: 1px solid #dfbd78;
+            border-radius: 6px; font: 16px/1.5 system-ui, sans-serif; cursor: pointer;
+        }
+        #audio-notice span { margin-left: 12px; color: #dfbd78; }
         /* Match the first canvas frame even before the WASM runtime is available. */
         #crest {
             width: calc(360 * var(--unit));
@@ -203,6 +211,9 @@
 </head>
 <body>
     <div id="mobile-indicator"></div>
+    <div role="status"><button id="audio-notice" hidden onclick="this.hidden = true">
+        無法啟用音訊，遊戲將以靜音模式繼續。<span>知道了</span>
+    </button></div>
     <div id="overlay">
         <svg id="crest" aria-hidden="true" viewBox="-180 -140 360 280" fill="none" stroke="currentColor" stroke-linejoin="round">
             <circle r="128" opacity=".32"/>
@@ -341,9 +352,27 @@
 
         var Module = {
             canvas: document.getElementById('canvas'),
+            prepareAudio: function() {
+                // SDL reuses this context. Catch browsers that expose Web Audio
+                // but reject construction before the exception can unwind WASM.
+                try {
+                    var Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+                    if (Context?.prototype.createScriptProcessor) {
+                        var sdl = Module.SDL3 ??= {};
+                        sdl.audioContext ??= new Context();
+                        if (!navigator.userActivation) autoResumeAudioContext(sdl.audioContext);
+                        return true;
+                    }
+                } catch (error) {
+                    console.warn('[kys] Web Audio unavailable', error);
+                }
+                Module.audioUnavailable = true;
+                return false;
+            },
             instantiateWasm: function(imports, receiveInstance) {
-                setStartupStage('正在下載遊戲…');
+                setStartupStage(globalThis.kysStandalone ? '正在讀取遊戲…' : '正在下載遊戲…');
                 loadGzipWasm('kyschess.wasm.gz', imports, {
+                    fetchAsset: globalThis.kysStandalone?.fetch,
                     onProgress: showStartupBytes,
                     onDownloadComplete: function() { setStartupStage('正在啟動遊戲引擎…'); },
                 }).then(function(result) {
@@ -361,6 +390,11 @@
                 requestAnimationFrame(function() {
                     if (prerequisiteFailed) return;
                     overlay.classList.add('hidden');
+                    if (Module.audioUnavailable) {
+                        var notice = document.getElementById('audio-notice');
+                        notice.hidden = false;
+                        setTimeout(function() { notice.hidden = true; }, 7000);
+                    }
                     setTimeout(function() {
                         if (!prerequisiteFailed) overlay.style.display = 'none';
                     }, 500);
@@ -374,7 +408,9 @@
                 overlay.style.display = '';
                 statusEl.textContent = '遊戲發生錯誤';
                 statusEl.style.color = '#f88';
-                startupBytes.textContent = '請檢查網路連線。尚未儲存的進度將會遺失。';
+                startupBytes.textContent = globalThis.kysStandalone
+                    ? '請使用支援 WebAssembly 的瀏覽器開啟完整的 HTML 檔案。'
+                    : '請檢查網路連線。尚未儲存的進度將會遺失。';
                 var reload = document.getElementById('reload-game');
                 reload.hidden = false;
                 reload.focus();
@@ -437,7 +473,8 @@
                 var startupFilesRemaining = startupReads.size;
                 // Monkey-patch FS.open: first open() of a lazy file fetches
                 // its content via fetch + Asyncify, pausing wasm until done.
-                var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS, fetch, function(node) {
+                var offline = globalThis.kysStandalone;
+                var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS, offline?.fetch, function(node) {
                     if (!startupReads.has(node)) return;
                     return {
                         onProgress: function(received) {
@@ -450,8 +487,8 @@
                         },
                     };
                 });
-                Module.kysMusic = createMusicLoader(lazyAssets);
-                Module.kysSpriteDecoder = typeof createSpriteLoader === 'function' ? createSpriteLoader() : null;
+                Module.kysMusic = createMusicLoader(lazyAssets, offline?.fetch, undefined, offline?.musicWorker);
+                Module.kysSpriteDecoder = typeof createSpriteLoader === 'function' ? createSpriteLoader(offline?.spriteWorker) : null;
                 var origOpen = FS.open;
                 FS.open = function(path, flags, mode) {
                     var node = lazyAssets.find(path);

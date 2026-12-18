@@ -82,7 +82,12 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
 #endif
 #ifndef _WINDLL
-    if (!SDL_Init(SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_SENSOR))
+    SDL_InitFlags subsystems = SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC | SDL_INIT_SENSOR;
+#ifndef __EMSCRIPTEN__
+    // On the web, let MIX_CreateMixerDevice initialize optional audio separately.
+    subsystems |= SDL_INIT_AUDIO;
+#endif
+    if (!SDL_Init(subsystems))
     {
         return -1;
     }

@@ -35,6 +35,10 @@ When ccache is on PATH and `EM_COMPILER_WRAPPER` is unset, the development scrip
 
 For distribution, use `wasm/rebuild.ps1` and `wasm/package.ps1` as usual. They continue to use `wasm/build/`, `-O3` and level-9 compression.
 
+The all-platform release script `package_all.ps1` automatically creates a versioned offline HTML file alongside the Windows ZIP, Android APK and hosted `dist.zip`. It bundles the validated web archive, including when supplied through `-WasmPackagePath`. Reuse an archive from the same checkout and release content. Deploy only `dist.zip` to web hosts.
+
+For a single offline file, run `pwsh -NoProfile -File wasm/rebuild.ps1 -Standalone` after full bootstrap with the usual WASM dependencies. Share only `wasm/kyschess-standalone.html`. This mode skips the promo page and native CLI. Open the file directly in a modern desktop browser. The embedded game needs several hundred MiB of memory, and mobile file viewers may block scripts or workers. Export saves from the game before moving the file or switching browsers, since local browser storage may not follow it.
+
 ## Choosing tests
 
 Run from the checkout root. For isolated changes, choose the affected checks below. Combine rows when a change crosses a boundary. For docs or skills alone, check links and examples.

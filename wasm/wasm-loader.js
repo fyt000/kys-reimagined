@@ -13,8 +13,8 @@ function trackResponseBytes(stream, onProgress, onComplete) {
     }));
 }
 
-async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete} = {}) {
-    const response = await fetch(url);
+async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete, fetchAsset = fetch} = {}) {
+    const response = await fetchAsset(url);
     if (!response.ok) {
         throw new Error('HTTP ' + response.status + ' for ' + url);
     }

@@ -74,7 +74,7 @@ private:
     MIX_Mixer* mixer_{ };
     int current_track_num_ = 0;
 
-    static WAV loadWav(const std::string& file);
+    WAV loadWav(const std::string& file);
     void playWav(WAV w, int volume, int track_num = -1);
 };
 

@@ -40,6 +40,7 @@ vcpkg_installed/
 
 wasm/build
 wasm/build-dev/
+wasm/kyschess-standalone.html
 wasm/dist
 wasm/deps_src
 wasm/wasm_deps
