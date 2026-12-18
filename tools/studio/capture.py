@@ -1,0 +1,276 @@
+"""Validate take descriptions and stream real SDL frames into lossless RGB clips."""
+
+import json
+import math
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .delivery import verify_movie
+from .media import sha256
+
+BIN = Path("build/windows-ninja-debug/src")
+GAME = Path("work/game-dev")
+
+
+def add_commands(commands):
+    demo = commands.add_parser(
+        "demo", help="Play two seeded starts and export their saves using the game CLI"
+    )
+    demo.add_argument("--cli", type=Path, default=BIN / "kys_chess_cli.exe")
+    demo.add_argument("--output", type=Path, default=Path("output/studio/demo"))
+    take = commands.add_parser("capture", help="Record a YAML take using the developer-only native host")
+    take.add_argument("script", type=Path)
+    take.add_argument("--host", type=Path, default=BIN / "kys_capture.exe")
+    take.add_argument("--output", type=Path, required=True, help="Lossless .mkv destination")
+    take.add_argument("--save", type=Path, required=True)
+    take.add_argument("--opponent", type=Path, help="Second hard-mode save for offline PvP")
+    for command in (demo, take):
+        command.add_argument("--data-root", type=Path, default=GAME)
+
+
+def demo(args):
+    from tools.dev.generate_chess_ui_fixtures import run_cli
+
+    args.output.mkdir(exist_ok=True, parents=True)
+    for name, seed in (("local", 1), ("opponent", 2)):
+        requests = [("new", {"difficulty": "hard", "seed": f"0x{seed:016x}", "detail": "compact"})]
+        requests.extend(("act", {"action": {"type": "buy_shop_slot", "slot": i}}) for i in (0, 1))
+        requests.extend([("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
+        results = run_cli(args.cli.resolve(), args.data_root.resolve(), requests)
+        for result in results[1:3]:
+            if not result["accepted"]:
+                raise ValueError(result["description"])
+        target = args.output / f"{name}.json"
+        target.write_text(json.dumps(results[-1]["checkpoint"], ensure_ascii=False), encoding="utf-8")
+        print(target)
+
+
+def numeric(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def framing(keys, view, frames):
+    if not keys:
+        return []
+    previous = -1
+    track = []
+    for key in keys:
+        if (
+            not isinstance(key, list)
+            or len(key) not in ((3, 6) if view == "paper" else (3,))
+            or len(key) != len(keys[0])
+        ):
+            raise ValueError(
+                "Each camera key needs [frame, x, y] with optional distance, height, degrees for paper"
+            )
+        at, *values = key
+        if (
+            type(at) != int
+            or not previous < at < frames
+            or (previous == -1 and at != 0)
+            or not all(map(numeric, values))
+            or any(v <= 0 for v in values[2:4])
+        ):
+            raise ValueError(
+                "Camera keys must start at zero, increase inside the take and use finite numbers"
+            )
+        if previous >= 0:
+            start = track[-1]
+            for index in range(previous + 1, at):
+                t = (index - previous) / (at - previous)
+                track.append([a + (b - a) * t for a, b in zip(start, values)])
+        track.append(values)
+        previous = at
+    return track
+
+
+def pointer_events(rows):
+    """Expand [start, drag, x, y, end, to_x, to_y] into a smooth press, motion and release."""
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 7 or row[1] != "drag":
+            yield row
+            continue
+        start, _, x, y, end, tx, ty = row
+        if (
+            type(start) != int
+            or type(end) != int
+            or not 2 <= end - start <= 216000
+            or not all(map(numeric, (x, y, tx, ty)))
+        ):
+            raise ValueError("Invalid drag coordinates or duration")
+        yield [start, "down", x, y]
+        for frame in range(start + 1, end):
+            t = (frame - start) / (end - start - 1)
+            t = t * t * (3 - 2 * t)
+            yield [frame, "move", x + (tx - x) * t, y + (ty - y) * t]
+        yield [end, "up", tx, ty]
+
+
+def validate(script):
+    if not isinstance(script, dict) or not script:
+        raise ValueError("Expected a YAML mapping")
+    job = {
+        "width": 1280,
+        "hud": "full",
+        "view": "classic",
+        "fog": True,
+        "simplified": True,
+        "pose": "spawn",
+        "events": [],
+        "camera": [],
+        "until_end": False,
+    }
+    unknown = script.keys() - job.keys() - {"scene", "frames", "seed", "map"}
+    if unknown:
+        raise ValueError(f"Unknown take options {unknown}")
+    job.update(script)
+    scene = job.get("scene")
+    frames = job.get("frames")
+    if scene not in ("hub", "shop", "battle", "offline") or type(frames) != int or not 1 <= frames <= 216000:
+        raise ValueError("Specify a scene and 1–216000 frames")
+    if type(job["width"]) != int or job["width"] not in (1280, 1920, 2560, 3840):
+        raise ValueError("Use a 16:9 width of 1280, 1920, 2560 or 3840")
+    if not all(isinstance(job[k], bool) for k in ("fog", "simplified")):
+        raise ValueError("Use booleans for fog and simplified")
+    if type(job["until_end"]) != bool or job["until_end"] and scene not in ("battle", "offline"):
+        raise ValueError("until_end is a boolean for battle and offline scenes")
+    if job["pose"] not in ("spawn", "table") or ("pose" in script and scene != "hub"):
+        raise ValueError("Only hubs offer spawn and table poses")
+    if (
+        job["view"] not in ("classic", "paper")
+        or job["hud"] not in ("none", "bars", "full")
+        or (scene in ("hub", "shop") and (job["view"] == "paper" or job["hud"] == "bars" or job["camera"]))
+        or (scene == "shop" and job["hud"] != "full")
+    ):
+        raise ValueError("Invalid HUD or camera for this scene")
+    if scene == "offline":
+        if type(job.get("seed")) != int or not 0 <= job["seed"] < 2**32:
+            raise ValueError("Offline battles require a uint32 seed")
+    elif "seed" in job:
+        raise ValueError("Only offline battles can set a seed")
+    if "map" in job and (scene != "battle" or type(job["map"]) != int):
+        raise ValueError("Only campaign battles can request a map ID")
+    if not all(isinstance(job[k], list) for k in ("camera", "events")):
+        raise ValueError("Expected lists for camera and events")
+    job["camera"] = framing(job["camera"], job["view"], frames)
+    previous = 0
+    held = False
+    events = []
+    for row in pointer_events(job["events"]):
+        if not isinstance(row, list) or len(row) != 4:
+            raise ValueError("Events need [frame, move|down|up, x, y]")
+        frame, action, x, y = row
+        if (
+            type(frame) != int
+            or not previous < frame < frames
+            or action not in ("move", "down", "up")
+            or not numeric(x)
+            or not numeric(y)
+            or not (0 <= x < 1280 and 0 <= y < 720)
+        ):
+            raise ValueError("Order events from frame 1, one per frame, in 1280×720 coordinates")
+        if action != "move":
+            if held == (action == "down"):
+                raise ValueError("Unpaired button event")
+            held = not held
+        previous = frame
+        events.append(row)
+    if held:
+        raise ValueError("Missing button release")
+    job["events"] = events
+    return job
+
+
+def capture(args):
+    import yaml
+
+    script = yaml.safe_load(args.script.read_text(encoding="utf-8-sig"))
+    job = validate(script)
+    if bool(args.opponent) != (job["scene"] == "offline"):
+        raise ValueError("Offline takes require --opponent. Other scenes take one save.")
+    path = args.output.resolve()
+    if path.suffix.lower() != ".mkv":
+        raise ValueError("Choose a .mkv destination")
+    sources = {"save": args.save}
+    if args.opponent:
+        sources["opponent"] = args.opponent
+    sidecar = path.with_suffix(".json")
+    if path.exists() or sidecar.exists():
+        raise ValueError("Take already exists. Choose a new name for the MKV and JSON")
+    if not args.host.is_file():
+        raise ValueError("Build the kys_capture CMake target or pass --host")
+    if not (args.data_root / "resource").is_dir():
+        raise ValueError("Pass --data-root pointing to staged game assets")
+    job["data"] = args.data_root.resolve().as_posix()
+    path.parent.mkdir(exist_ok=True, parents=True)
+    Path("tmp").mkdir(exist_ok=True)
+    width = job["width"]
+    info = {"script": script, "fps": 60, "host_sha256": sha256(args.host)}
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    if head.returncode == 0:
+        info["checkout"] = head.stdout.strip()
+    with tempfile.TemporaryDirectory(dir="tmp") as directory:
+        scratch = Path(directory)
+        (scratch / "save").mkdir()
+        for key, source in sources.items():
+            # Read exactly the bytes audited by the native process, even for live slots.
+            job[key] = key + ".json"
+            snapshot = scratch / job[key]
+            snapshot.write_bytes(source.read_bytes())
+            info[key + "_sha256"] = sha256(snapshot)
+        (scratch / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        # Stage the encoded stream on the destination volume, including for an external library.
+        with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+            clip = Path(stage) / path.name
+            ffmpeg = [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "bgra",
+                "-s",
+                f"{width}x{width * 9 // 16}",
+                "-r",
+                "60",
+                "-i",
+                "pipe:0",
+                "-c:v",
+                "libx264rgb",
+                "-preset",
+                "veryfast",
+                "-qp",
+                "0",
+                "-g",
+                "240",
+                "-pix_fmt",
+                "bgr0",
+                str(clip),
+            ]
+            with (
+                (scratch / "log").open("wb") as log,
+                subprocess.Popen(
+                    [str(args.host.resolve()), "--pipe"], cwd=scratch, stdout=subprocess.PIPE, stderr=log
+                ) as native,
+            ):
+                try:
+                    result = subprocess.run(ffmpeg, stdin=native.stdout, check=False)
+                finally:
+                    native.stdout.close()
+                code = native.wait()
+            if code:
+                detail = (scratch / "log").read_text(encoding="utf-8", errors="replace")
+                raise RuntimeError(f"kys_capture exited with {code}\n{detail[-1600:]}")
+            result.check_returncode()
+            report = yaml.safe_load((scratch / "report.yaml").read_text(encoding="utf-8"))
+            verify_movie(clip, report["frames"] if job["until_end"] else job["frames"])
+            info.update(report, sha256=sha256(clip))
+            metadata = clip.with_suffix(".json")
+            metadata.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.rename(clip, path)
+            os.rename(metadata, sidecar)
+    print(sidecar)

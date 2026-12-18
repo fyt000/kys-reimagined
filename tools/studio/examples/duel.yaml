@@ -1,0 +1,5 @@
+scene: offline
+seed: 223
+frames: 3600
+until_end: true
+hud: bars

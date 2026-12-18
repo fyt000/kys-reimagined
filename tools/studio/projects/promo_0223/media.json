@@ -1,0 +1,266 @@
+{
+  "version": "0.2.23",
+  "commit": "a274328f99bca3d26dc0a5cee16f9b2a9cb90408",
+  "clips": {
+    "a_138": {
+      "first": 0,
+      "frames": 124,
+      "sha256": "cd371661f30890657f16f68431a236780bbd93e59a95dd3a608c12cd4c65fc09"
+    },
+    "a_193": {
+      "first": 0,
+      "frames": 215,
+      "sha256": "30e12ec4f23ddd8d7b7a5cc35f3304b93349d24712d2a22552326a2e34db4df4"
+    },
+    "a_2": {
+      "first": 0,
+      "frames": 124,
+      "sha256": "b954018f694b761c7044c4d0aae404f58def69396ab8639519f34853ed88de8a"
+    },
+    "a_278": {
+      "first": 0,
+      "frames": 124,
+      "sha256": "7bf9ac1de807079768f33fcbf170f11905814b0012c766a86a412587ae21ee97"
+    },
+    "a_35": {
+      "first": 0,
+      "frames": 124,
+      "sha256": "1816756b288c172953c868afe4bf49f167b2d7ed2d73ad183cad1e6f3ad617d4"
+    },
+    "a_379": {
+      "first": 0,
+      "frames": 124,
+      "sha256": "d4d2db1812097911463fc2b97fd1c54a11957bbfca576e372266c0d640c59e01"
+    },
+    "a_432": {
+      "first": 0,
+      "frames": 124,
+      "sha256": "c2f105a2af700a4d96eb144a1628ed9bf7defbd0e2c13c884abbf1d86ce36f00"
+    },
+    "a_84": {
+      "first": 0,
+      "frames": 215,
+      "sha256": "c50490376f6bcc19fe2941a141cbd991810179500be458f08bb18b372bf2013a"
+    },
+    "a_bamboo": {
+      "first": 0,
+      "frames": 458,
+      "sha256": "1a72e5295f92be0085c4af7b1ab1a1a544dfecc86a896184491e824ccaad08a1"
+    },
+    "c_arena": {
+      "first": 0,
+      "frames": 361,
+      "sha256": "a5f042acd0778aa8e43f7bb2eb11804149a47cb2df51fe0421e1f525dec3a8d4",
+      "seed": 223
+    },
+    "c_autumn": {
+      "first": 0,
+      "frames": 381,
+      "sha256": "b94e6d1cecca326a09dbd685d093ff489fba891e9a630c803ea936316b82b6ed"
+    },
+    "c_brook": {
+      "first": 0,
+      "frames": 218,
+      "sha256": "75ad90e78549c44f36b3f0aa0e35e28576f3dfd42a62428c810f786c3467afaf"
+    },
+    "c_bud": {
+      "first": 0,
+      "frames": 318,
+      "sha256": "5d1b5d2819d5f9c76e3f1abb1cbdf65b7dc0a1ea553d5d55e886818ae251e008"
+    },
+    "c_dragon": {
+      "first": 0,
+      "frames": 414,
+      "sha256": "135db3be4dbf3be842d13e64a352849a8f9b4d8c760e20c4a966fb927f2a9a63"
+    },
+    "c_duel": {
+      "first": 0,
+      "frames": 420,
+      "sha256": "fa0724c558ca9665e945c0219d8c97b510e597ac2acce15b66c9b120dce8bbd9",
+      "seed": 223
+    },
+    "c_dusk": {
+      "first": 0,
+      "frames": 321,
+      "sha256": "1dbbf3a7f34f177e58b21d9b1bea2ad8fab7d28b698800df3a9b070262977be2"
+    },
+    "c_final": {
+      "first": 0,
+      "frames": 376,
+      "sha256": "227346d98768be896a32fe38e92cd5dfe2042653ad47e3ee7ba889c413e5982d"
+    },
+    "c_hall": {
+      "first": 57,
+      "frames": 247,
+      "sha256": "564443f9a97f46252c2b4d1c4220be5e4551f0e52ae8366aa170b82c08440e74"
+    },
+    "c_ice": {
+      "first": 0,
+      "frames": 295,
+      "sha256": "a2e4698aad558ea07346a382bde11627c3d48d5013b07449313f315f3a60d3d3"
+    },
+    "c_moss": {
+      "first": 0,
+      "frames": 334,
+      "sha256": "fd4bb9ee384224ae8d6365eefd555829de33db1985134442636d4e9b386eeb9c"
+    },
+    "c_petal": {
+      "first": 0,
+      "frames": 390,
+      "sha256": "3011845cd27cfd87d5aba447d5e5ffaf4b78141b6c582ebdfe9e39afa4b91a52"
+    },
+    "c_pine": {
+      "first": 0,
+      "frames": 322,
+      "sha256": "01e23cd3776c74b31bb5c270f1bf2cc135eb3039ebe05433faac737c1b752371"
+    },
+    "c_sweep": {
+      "first": 814,
+      "frames": 190,
+      "sha256": "f77554a49b3818f85fce04f8e0062b6ce825672dbb430dc5ed90481a8aed1854",
+      "seed": 223
+    },
+    "u_array": {
+      "first": 0,
+      "frames": 496,
+      "sha256": "94c63c447a33b7c3e3a3bd542feb83c2dee799ae356e69858471d53d9510eab7"
+    },
+    "u_book": {
+      "first": 0,
+      "frames": 296,
+      "sha256": "a4fcd7021300b65094ce3d563973d8d9d9226c4bb7c3f2b1748351e7ae663499"
+    },
+    "u_buy": {
+      "first": 0,
+      "frames": 324,
+      "sha256": "a3ea908ef0d6398ed8b8eae8b6115bfa506c31a79c985596b2c14c261f122fb2"
+    },
+    "u_gift2": {
+      "first": 0,
+      "frames": 314,
+      "sha256": "4a46dab1be68e4b6a5b2620752d8eff1e79c2be29a33a2ff291ef8c6136a0437"
+    },
+    "u_jiang": {
+      "first": 0,
+      "frames": 238,
+      "sha256": "869374102eecdbe24533da5458059009e5a9ee5892af0c09612f4a4506b8c313"
+    },
+    "u_lastsum": {
+      "first": 0,
+      "frames": 227,
+      "sha256": "29b8a981c8c44da1bcd844c33a13b2d1050d4c8f750b2af9dc9f5f5028321329"
+    },
+    "u_lead": {
+      "first": 0,
+      "frames": 375,
+      "sha256": "6ed9e2ef9bd356ae2986cd6e06a185f5d952df24dac1f1cc1d148f03d58b0d51"
+    },
+    "u_look": {
+      "first": 0,
+      "frames": 266,
+      "sha256": "682f4600bee8459ae411db1b8bf711be71d5b02c466f64aad9cb48704a546934"
+    },
+    "u_merge": {
+      "first": 0,
+      "frames": 184,
+      "sha256": "ffc93d9d3799a8c43bca9b0cf259e0f0471b6aa82b1fe097cce875ee48acf54f"
+    },
+    "u_pairs": {
+      "first": 0,
+      "frames": 262,
+      "sha256": "8768601929c4a36ae8f075c8c40fdc12647af4d06bdfaeaf030c17edc99f71b8"
+    },
+    "u_select": {
+      "first": 0,
+      "frames": 188,
+      "sha256": "b8664962ec5291f86629be425403d14edebf54240e57bfa0256276342e43a056"
+    },
+    "u_third": {
+      "first": 0,
+      "frames": 184,
+      "sha256": "67822e51edd0b6f640f42df44f38f53dc6d5c4b1a539b37be87ee4e4589a1233"
+    },
+    "u_vst": {
+      "first": 0,
+      "frames": 322,
+      "sha256": "77b81e4663344606ad27e68ad5bce3543bc11c16ca4f947b64d1730655772e68",
+      "seed": 223
+    },
+    "u_wujuean": {
+      "first": 0,
+      "frames": 230,
+      "sha256": "0ec72bf757eefa406d5924ce4953e95bfe9f02f73a521a8e6bec31d74f7d87a1"
+    },
+    "v_bridge2": {
+      "first": 127,
+      "frames": 184,
+      "sha256": "0f6afb75a54321839adb5eaa6b02a6786766f6e91929fd4a9a04adbbc14072d0"
+    },
+    "v_late": {
+      "first": 163,
+      "frames": 103,
+      "sha256": "b2390ecfa7429a9410245dda3b544e27b278cb98ac8cad6c72c2f246ae6667ed"
+    },
+    "v_wind": {
+      "first": 25,
+      "frames": 153,
+      "sha256": "06cadf45d7b187020fc15077529280865eaa4fdebacfbabc43ec5f156385917a"
+    }
+  },
+  "files": {
+    "capture-sources.zip": "da9f828f5bdca31359bd10412e5899428682136bff6a4ab68263ec30869c7a11",
+    "exports/金群自走棋-0.2.23-分享版720p.mp4": "8100b77c1186e569d72a22e1f8e7f7de6ac103643c1de724382c1afa2712cf63",
+    "exports/金群自走棋-0.2.23-封面.png": "239a07a1aa2d5163ec2d2d6fc461e85bf87c2344075faf68f612f1e10b5b77ca",
+    "exports/金群自走棋-0.2.23-简体中文.srt": "f1d8fdba50703d0c5f2921540dbe8298a2d1c3ba33d6dcba1fb16113debaaf1c",
+    "exports/金群自走棋-0.2.23-配乐.wav": "8423e73b5ba8f3cc1cd23bfcca783bc2047f67310cf376e20b4a7141477fd050",
+    "exports/金群自走棋-0.2.23.mp4": "eadc3f74e0739a204597914a9603d876a1bad685b4020632f8a711e615e0fc78",
+    "audio/mid.sf2": "2ea69d0eea30caae1f15faff65327e968a85518d5e7ee9cd6a2a00a3c85cba24",
+    "media/129.png": "57615223aa16ab5b5180675b9c8ffe28923fad24db258f47d2909a64468a38c1",
+    "media/57.png": "146302cd8250c832844f783379c5c13a7211e3889aa254790f345836539dd2e5",
+    "media/60.png": "e8c04e17b682df3b2e142d91d049bceddb85b1954688597c35571e84f60e1c7f",
+    "media/65.png": "76e252e5c96b3b9b9eaffd119629a9c54a3c0598f9834523178b8e4387415130",
+    "media/69.png": "2e9eed2e819da7a297b92523881b0f52a82accb108d11c53af926f52b848a3ae",
+    "media/arrival.npz": "5eab6469824805a2ed376fc170a52db5492054e4d14eb355b9b8b8da00e4768f",
+    "v23/work/game-dev/resource/chess-walk.zip": "d00dae079fd5e8d3a022c2dfd6f778b068a078c1cd8f12e1a6e610816cb01f65",
+    "v23/work/game-dev/sound/atk01.wav": "c7116591e0a1daeb8769d1fbc6f29784cc66ebb3bdb6b751f8a4435d152b7396",
+    "v23/work/game-dev/sound/atk02.wav": "76d6c1c689e06d0977b431580b8f1adeedd17fc33916babc2b80eb61e75c1425",
+    "v23/work/game-dev/sound/atk04.wav": "84d400754b29a3947d799faeb0e8a706bb3a5cc8ff5c72ee35255a31efadf9d9",
+    "v23/work/game-dev/sound/atk05.wav": "eb9a354a13cf78b652af5d702d687691cdc6f87eeb32d8e81e7229afdb5fc8cd",
+    "v23/work/game-dev/sound/atk06.wav": "ccb3c2d08c77bcbfe782de03863b120404ed38c4e0240ca3e2f876746c48ea38",
+    "v23/work/game-dev/sound/atk07.wav": "39826e1a8ef2596686aa5a0116d3c423b2abb61e4d0244a01b73fcdfccafc93d",
+    "v23/work/game-dev/sound/atk09.wav": "93ff7b3e2d994856197c6e736b1545c0677f32a78364e07ec80f6f59b2f48bbd",
+    "v23/work/game-dev/sound/atk11.wav": "3483cc83bb8758ca2f579e0b213a484ab993519687f02cd61aa6ba914b561879",
+    "v23/work/game-dev/sound/atk17.wav": "eaa116dcbab71fe37f6dfe44e9a9c9720f7a9e570dd67db298ae4b7e3ddbc2b8",
+    "v23/work/game-dev/sound/atk19.wav": "46ad251da8436003074c78f93d74d6378076fc8aff94d2d71aa77f24fb8080f5",
+    "v23/work/game-dev/sound/e01.wav": "a197f8015280af748a0036921dd0d86641ce6ee9043d952b216465a5dd06fb7c",
+    "v23/work/game-dev/sound/e02.wav": "f19bd06b05f06224718a69700239041c31122f2e8f785ba6b1c823f44ea15369",
+    "v23/work/game-dev/sound/e03.wav": "9b8a350a161964532486b0a145438ca48efd5e56fe508c02267c597854e0e795",
+    "v23/work/game-dev/sound/e07.wav": "a6a068aa789d768011823ef5ecd80bb4e4c62a953f7a090acd851bdaa6e623a9",
+    "v23/work/game-dev/sound/e08.wav": "d29d0ef4616b365aa9875739a48051fa21cbf5da281dc91a6a1278219a77028b",
+    "v23/work/game-dev/sound/e09.wav": "7b66b8f0f3697a8f5f6b153735782960335452e381022c491ecda4fcc2734416",
+    "v23/work/game-dev/sound/e11.wav": "b68f02aa326d0c5aa81b5b9af6e3ac81a0c2964bd42df263ab4f34bcf7a90c06",
+    "v23/work/game-dev/sound/e12.wav": "aa573627f32fcd818a90739af6768709449036ec63dde28554f6a2a8b60a1c37",
+    "v23/work/game-dev/sound/e19.wav": "fdaccd90d97a148cefd27824fe85a1b0b1b07a3c58e292611fb96aab1f040e04",
+    "v23/work/game-dev/sound/e21.wav": "f3f8f6e1ad116d7f6cc9afb51771940178588ea6b2618ccd12e3206f3b8ebd54",
+    "v23/work/game-dev/sound/e22.wav": "a31e8d75e0c08fcc9da0ebd0b1452e881001e2d7d5e029c6208558d3c3dce7d5",
+    "v23/work/game-dev/sound/e24.wav": "c2ea7ef053639c753181a26f9558c226e2478061009ca7a200b755e8be5d8693",
+    "v23/work/game-dev/sound/e26.wav": "6f1d0bb6deded56b3efbe8a5bfc786722ea4204d8d210803f69e1abc1de4f548",
+    "v23/work/game-dev/sound/e27.wav": "1c8bfe1b4c38345225ba3bce261f0e4ba42de9d2ff53be412ab62dbeeb9fadb2",
+    "v23/work/game-dev/sound/e29.wav": "0524dcf3dae13787c8a48f67a8a45753731598d322301ce1d39f4b266b7ebd59",
+    "v23/work/game-dev/sound/e31.wav": "f845a1651f981d701c69a2ac4aa2af923c2a5492f70997a03fd3dddc837e7311",
+    "v23/work/game-dev/sound/e32.wav": "ab3b676fa53d8b33546f2e1bc162f29d2cabd4dec9b157d34e696e64d4cb983f",
+    "v23/work/game-dev/sound/e33.wav": "44eda2384837609ede6f261eb7426e973f69d3f7566f0cb3195a74f18f02e82a",
+    "v23/work/game-dev/sound/e34.wav": "da2bb4353d1b6109f7eeb88f98cddbf1ad4a1f0f5e173c632eb1c14023a41bbd",
+    "v23/work/game-dev/sound/e35.wav": "ddfeabe9ec0df3953ef8628325fab84ba31b6cab27a80647c7f9a07083ba97d1",
+    "v23/work/game-dev/sound/e37.wav": "455a4d544eeb41861922700ecff008476d66e03b02d81aeee4e317efa2fde4a2",
+    "v23/work/game-dev/sound/e39.wav": "eea41fd5495d44847e9dd7f911565069eed017df9e40ca87eaefd1884fa88a34",
+    "v23/work/game-dev/sound/e40.wav": "90e28a4749e6b76ca42e157e39a19c959d1a176c8d8c2eb7b3744bd449b30f14",
+    "v23/work/game-dev/sound/e42.wav": "9ee0d6c99183a7b8579a963d511bef410cb4d5038d399b0d742d3ac2848a6e84",
+    "v23/work/game-dev/sound/e50.wav": "cb7b827bdbd243904e8bed69fe67cb7569cc93970f4206dbe95ebeeda4ab8122",
+    "v23/work/game-dev/sound/e51.wav": "383ccb8f36f7f57ebad7e0d12a418ea746ced311186ddc75f8e79628c0ffe02f",
+    "audio/mix.wav": "9411ae1e294a49b70d2daf98f51989cc59c991f712d556a89783f88377940966",
+    "audio/original.wav": "fb871dcb849e3d26b2078836ed7422b7c5fb20d4f5d7070509d45531e5e43248",
+    "audio/effects.wav": "30fb8d7231fc524bb15c830540a6b1c6518a3577d9962db4b41e4f02ba37c1d9",
+    "v23/work/game-dev/resource/chess_ui/6.webp": "41a7c76efe6e94943f9f7425f4483c2e5e50d0d4a022e436a048df9bb60f0f61"
+  }
+}

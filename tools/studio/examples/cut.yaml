@@ -1,0 +1,9 @@
+- take: hub.mkv
+  caption: 擂鼓山上，棋局还在。
+  lens: [1.35, 615, 305]
+- take: shop.mkv
+  caption: 换一位侠客上阵。
+- take: offline.mkv
+  first: 12
+  frames: 150
+  caption: 也能和朋友的存档切磋。

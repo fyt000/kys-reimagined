@@ -33,6 +33,12 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_studio_inspects_the_project_without_media_or_native_build(self):
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cli.main(["studio", "inspect", "promo-0.2.23"]), 0)
+        self.assertIn("42 shots", output.getvalue())
+        self.assertIn("120s at 60 fps", output.getvalue())
+
     def test_all_commands_have_help_before_accessing_sources_or_launching_gui(self):
         names = [name for entries in cli.GROUPS.values() for name in entries]
         self.assertEqual(len(names), len(set(names)))

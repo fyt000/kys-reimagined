@@ -1,0 +1,8 @@
+scene: offline
+frames: 90
+seed: 223
+hud: none
+view: paper
+camera:
+  - [0, 2196, 2124, 700, 330, -135]
+  - [89, 2196, 2124, 610, 244, -104]

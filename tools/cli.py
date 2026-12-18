@@ -38,6 +38,7 @@ GROUPS = {
         "ui-fixtures": ("dev.generate_chess_ui_fixtures", "Build replayable UI fixtures with the native CLI"),
         "cpu-stacks": ("dev.summarize_cpu_stacks", "Summarize an exported CPU stack report"),
         "promo": ("promo.build_page", "Generate the HTML game guide with the native CLI"),
+        "studio": ("studio.cli", "Record gameplay, edit trailers and verify media"),
     },
 }
 

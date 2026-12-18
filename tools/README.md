@@ -86,6 +86,7 @@ python -m tools pack-vfx --help
 | [Maps](maps/) | `compile-maps`, `analyze-maps`, `render-map`, `pack-smap`, `pack-atlas` | Read map YAML from `config/`. `compile-maps` builds the compact runtime catalog `chess_maps.bin` (also run automatically by builds, bootstrap, and packaging). The optional historical preview and packing commands require original SMAP artwork. Previews and candidate archives go under `output/`. |
 | [Biome kits](biome_kit/README.md) | `pack-biome` | Reads the [manifest](biome_kit_manifest.json) and writes tracked ZIPs. Use `--pack` for one kit and a local manifest for alternate sources. |
 | [UI and profiling](dev/) | `ui-fixtures`, `cpu-stacks`, `promo` | UI fixtures need the Debug CLI and a WASM build. Stack reports come from [the profiler](Profile-ChessReplay.ps1). The [guide generator](promo/) takes `--cli x64/Debug/kys_chess_cli.exe` and accepts `--output`. |
+| [Gameplay recording and film editing](studio/README.md) | `studio` | Use the optional `studio` extra for capture, editing and review. Only new takes need the desktop `kys_capture` target. The original 0.2.23 film uses external lossless footage. |
 
 After changing approved runtime assets, refresh `./bootstrap.ps1 -Profile full`.
 
