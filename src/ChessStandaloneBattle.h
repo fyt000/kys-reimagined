@@ -56,6 +56,9 @@ struct ChessStandaloneBattleRequest
     PreparedChessBattleLayout layout = PreparedChessBattleLayout::Standard;
 };
 
+ChessStandaloneBattleRequest offlinePvpRequest(const ChessPvpComposition& local,
+    const ChessPvpComposition& opponent, const ChessSessionOptions& options, std::uint32_t seed);
+
 struct ChessStandaloneBattleBuild
 {
     std::shared_ptr<const ChessGameContent> content;

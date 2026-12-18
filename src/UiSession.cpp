@@ -13,7 +13,7 @@ UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration animatio
         {
             renderFrame();
         },
-        animationInterval)
+        animationInterval, driver_.fixedStep)
 {
 }
 

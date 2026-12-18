@@ -1,0 +1,353 @@
+// Developer entry point. The Python host owns file naming, FFmpeg and publication.
+#include "Application.h"
+#include "Audio.h"
+#include "BattleSceneHades.h"
+#include "ChessApplicationSessionHost.h"
+#include "ChessBattleOverview.h"
+#include "ChessGuiSessionAdapter.h"
+#include "ChessPvp.h"
+#include "ChessReplayHash.h"
+#include "ChessReplayJournal.h"
+#include "ChessStandaloneBattle.h"
+#include "ChessSubSceneCatalog.h"
+#include "ConsoleErrorReporting.h"
+#include "Engine.h"
+#include "GameUtil.h"
+#include "Save.h"
+#include "SubScene.h"
+#include "SystemSettings.h"
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
+#include <yaml-cpp/yaml.h>
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <numbers>
+#include <stdexcept>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace
+{
+using namespace KysChess;
+using Frame = BattleSceneHades::Framing;
+using File = std::unique_ptr<FILE, decltype(&std::fclose)>;
+
+// Reserve the inherited pipe for frames before SDL or the game writes any diagnostics.
+File framePipe()
+{
+#ifdef _WIN32
+    int fd = _dup(_fileno(stdout));
+    if (fd < 0 || _dup2(_fileno(stderr), _fileno(stdout)) < 0 || _setmode(fd, _O_BINARY) < 0)
+        throw std::runtime_error("Cannot redirect frame stream");
+    return File(_fdopen(fd, "wb"), std::fclose);
+#else
+    int fd = dup(STDOUT_FILENO);
+    if (fd < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+        throw std::runtime_error("Cannot redirect frame stream");
+    return File(fdopen(fd, "wb"), std::fclose);
+#endif
+}
+
+void restore(const YAML::Node& job)
+{
+    auto& host = ChessApplicationSessionHost::instance();
+    const auto payload = FileUtil::readFileToString(job["save"].as<std::string>());
+    ChessCheckpointError error;
+    const auto save = parseChessSavePayload(payload, error);
+    if (!save) throw std::runtime_error(std::string(chessCheckpointErrorDescription(error)));
+    const auto& checkpoint = save->checkpoint;
+    const auto difficulty = host.checkpointDifficulty(checkpoint);
+    if (!difficulty) throw std::runtime_error("Invalid save difficulty");
+    auto content = host.contentFor(*difficulty);
+    std::unique_ptr<ChessGameSession> game;
+    if (job["opponent"])
+    {
+        const auto team = [&](const std::string& data) {
+            auto result = ChessPvpSaveVerifier::verify(content, data);
+            if (!result.valid) throw std::runtime_error(result.message);
+            return std::move(result.composition);
+        };
+        auto local = team(payload);
+        auto opponent = team(FileUtil::readFileToString(job["opponent"].as<std::string>()));
+        auto request = offlinePvpRequest(local, opponent, checkpoint.state.options, job["seed"].as<std::uint32_t>());
+        std::string message;
+        auto build = ChessStandaloneBattle::prepare(content, request, message);
+        if (!build) throw std::runtime_error(message);
+        game = std::move(*build).createSession();
+    }
+    else
+    {
+        auto audit = ChessReplayVerifier::audit(content, checkpoint.replay);
+        if (!audit.verification.valid) throw std::runtime_error(audit.verification.message);
+        game = std::move(audit.reconstructedSession);
+        if (!game->isStableDecisionBoundary() || game->state() != checkpoint.state
+            || game->random().state() != checkpoint.random
+            || chessStateHash(game->state(), game->random()) != checkpoint.snapshotHash)
+            throw std::runtime_error("Checkpoint does not match the verified replay");
+    }
+    if (!Save::getInstance()->prepareChessMode()) throw std::runtime_error("Missing submap data");
+    host.commitRestore(std::move(game));
+}
+
+void prepareBattle(ChessGameSession& game, const YAML::Node& job)
+{
+    auto submit = [&](ChessAction action) {
+        const auto result = game.beginAction(action);
+        if (!result.accepted) throw std::runtime_error(result.description);
+    };
+    if (game.state().phase == ChessSessionPhase::Management)
+        submit({.type = ChessActionType::PrepareBattle});
+    if (game.state().phase != ChessSessionPhase::BattlePreparation || !game.state().preparedBattle)
+        throw std::runtime_error("Expected a deployable team or a prepared battle");
+    const auto legal = game.legalActions();
+    auto choice = std::ranges::find(legal, ChessActionType::ChooseMap, &ChessLegalActionDescriptor::type);
+    if (choice != legal.end())
+        submit({.type = ChessActionType::ChooseMap, .mapId = job["map"].as<int>(choice->candidateIds.front())});
+    else if (job["map"] && game.state().preparedBattle->chosenMapId != job["map"].as<int>())
+        throw std::runtime_error("This battle does not offer the requested map");
+}
+
+struct Recorder final : Engine::FrameSink
+{
+    const YAML::Node job;
+    const std::string scene;
+    const int count;
+    const bool paper;
+    FILE* pipe;
+    UiSession* session{};
+    UiSdlDriver driver;
+    YAML::Node report;
+    std::vector<Frame> camera;
+    std::vector<YAML::Node> events;
+    size_t nextEvent{};
+    int frame{}, loading{};
+    bool held{}, finished{};
+    float x{}, y{};
+
+    Recorder(YAML::Node config, FILE* output) :
+        job(config), scene(job["scene"].as<std::string>()), count(job["frames"].as<int>()),
+        paper(job["view"].as<std::string>() == "paper"), pipe(output)
+    {
+        width = job["width"].as<int>();
+        height = width * 9 / 16;
+        milliseconds = 1000;
+        const auto hud = job["hud"].as<std::string>();
+        Frame framing;
+        framing.hud = hud == "full" ? Frame::Hud::Full : hud == "bars" ? Frame::Hud::Bars : Frame::Hud::None;
+        for (auto row : job["camera"])
+        {
+            framing.center = Pointf{row[0].as<float>(), row[1].as<float>()};
+            if (row.size() == 5)
+                framing.lens = BattleScenePaperRenderer::Lens{row[2].as<float>(), row[3].as<float>(),
+                    row[4].as<float>() * std::numbers::pi_v<float> / 180};
+            camera.push_back(framing);
+        }
+        if (camera.empty()) camera.push_back(framing);
+        for (auto row : job["events"]) events.push_back(row);
+        report["sounds"] = YAML::Node(YAML::NodeType::Sequence);
+    }
+
+    void input(const YAML::Node& row)
+    {
+        const auto action = row[1].as<std::string>();
+        const auto nx = row[2].as<float>() * width / 1280;
+        const auto ny = row[3].as<float>() * height / 720;
+        SDL_Event event{};
+        if (action == "move")
+        {
+            event.type = SDL_EVENT_MOUSE_MOTION;
+            event.motion.state = held ? SDL_BUTTON_LMASK : 0;
+            event.motion.x = nx;
+            event.motion.y = ny;
+            event.motion.xrel = nx - x;
+            event.motion.yrel = ny - y;
+        }
+        else
+        {
+            held = action == "down";
+            event.type = held ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.down = held;
+            event.button.clicks = 1;
+            event.button.x = nx;
+            event.button.y = ny;
+        }
+        x = nx;
+        y = ny;
+        event.common.timestamp = timeNs();
+        driver.enqueueEvent(*session, event);
+    }
+
+    std::uint64_t timeNs() const { return static_cast<std::uint64_t>(milliseconds * 1e6); }
+
+    void present(Renderer* renderer) override
+    {
+        if (!session || frame >= count) return;
+        auto* owner = session->inputOwner();
+        auto* battle = dynamic_cast<BattleSceneHades*>(owner);
+        const bool ready = scene == "hub" ? dynamic_cast<SubScene*>(owner) != nullptr
+            : scene == "shop" ? dynamic_cast<ChessPreparationScreen*>(owner) != nullptr : battle != nullptr;
+        if (!frame && !ready)
+        {
+            if (++loading > 3600) throw std::runtime_error("Timed out waiting for " + scene);
+            return;
+        }
+        if (battle && battle->paperView() != paper) throw std::runtime_error("Requested view unavailable");
+        using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+        Surface pixels(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
+        if (!pixels) throw std::runtime_error(SDL_GetError());
+        if (pixels->w != width || pixels->h != height) throw std::runtime_error("Unexpected SDL output size");
+        if (pixels->format != SDL_PIXELFORMAT_BGRA32 && pixels->format != SDL_PIXELFORMAT_BGRX32)
+            pixels.reset(SDL_ConvertSurface(pixels.get(), SDL_PIXELFORMAT_BGRA32));
+        if (!pixels) throw std::runtime_error(SDL_GetError());
+        for (int row = 0; row < height; ++row)
+        {
+            auto* data = static_cast<char*>(pixels->pixels) + row * pixels->pitch;
+            if (std::fwrite(data, 4, width, pipe) != static_cast<size_t>(width))
+                throw std::runtime_error("Frame stream closed");
+        }
+        ++frame;
+        milliseconds = 1000 + frame * 1000.0 / 60;
+        if (battle && frame < camera.size()) battle->setFraming(camera[frame]);
+        while (nextEvent < events.size() && events[nextEvent][0].as<int>() == frame)
+            input(events[nextEvent++]);
+    }
+
+    UiTask<void> play()
+    {
+        UiFlow ui(*session);
+        auto& game = applicationChessSession();
+        if (scene == "battle" || scene == "offline")
+        {
+            prepareBattle(game, job);
+            const auto& prepared = *game.state().preparedBattle;
+            report["map"] = prepared.chosenMapId;
+            report["battle_seed"] = prepared.battleSeed;
+            BattleAssetPreparation preparation(game, true);
+            BattleSceneHades battle(game);
+            battle.setFraming(camera.front());
+            co_await battle.run(ui, preparation);
+            finished = battle.completedSceneRun();
+            report["battle_digest"] = chessSha256Hex(game.state().lastBattleDigest);
+            report["battle_end_frame"] = game.state().lastBattleEndFrame;
+        }
+        else
+        {
+            SubScene location;
+            report["hub"] = location.getMapId();
+            location.showControls(job["hud"].as<std::string>() == "full");
+            location.onOpen({});
+            if (scene == "shop")
+            {
+                if (game.state().phase != ChessSessionPhase::Management)
+                    throw std::runtime_error("Shop requires a management checkpoint");
+                location.onOpen([&](UiFlow flow) -> UiTask<void> {
+                    ChessGuiSessionAdapter controller(game);
+                    ChessPreparationScreen screen(game, controller);
+                    co_await flow.run(screen);
+                });
+            }
+            else if (job["pose"].as<std::string>() == "table")
+            {
+                const auto* hub = findChessHubScene(location.getMapId());
+                const auto guest = hub->goGuestPos(), table = hub->goTablePos();
+                location.setManViewPosition(guest.x, guest.y);
+                location.setTowards(Scene::calTowards(guest.x, guest.y, table.x, table.y));
+            }
+            auto world = ui.gameFlow(location);
+            co_await world.runGame(location.run(world));
+        }
+    }
+
+    UiTask<void> waitForExit() { co_await session->waitForCloseRequest(); }
+
+    void run()
+    {
+        auto callbacks = driver.driver();
+        callbacks.inputTime = [this] { return timeNs(); };
+        callbacks.fixedStep = true;
+        UiSession ui(std::move(callbacks));
+        session = &ui;
+        Audio::getInstance()->onBattleSound = [&](BattleAudio kind, int id, int volume) {
+            if (frame >= count) return;
+            YAML::Node cue;
+            cue["frame"] = frame;
+            cue["kind"] = kind == BattleAudio::Attack ? "attack" : "effect";
+            cue["id"] = id;
+            cue["volume"] = volume;
+            report["sounds"].push_back(cue);
+        };
+        ui.start(play(), waitForExit());
+        while (frame < count && ui.iterate()) {}
+        ui.stop();
+        session = nullptr;
+        const bool untilEnd = job["until_end"].as<bool>();
+        if (untilEnd && !finished)
+            throw std::runtime_error("Battle exceeded the frame limit");
+        if (!untilEnd && frame != count)
+            throw std::runtime_error(std::format("Scene ended at frame {} of {}", frame, count));
+        if (std::fflush(pipe)) throw std::runtime_error("Cannot flush frame stream");
+        auto& game = applicationChessSession();
+        report["version"] = GameUtil::VERSION();
+        report["frames"] = frame;
+        report["decisions"] = game.journal().decisions().size();
+        report["roster"] = game.state().roster.size();
+        report["formation"] = game.state().formationSlots;
+        report["renderer"] = SDL_GetRendererName(Engine::getInstance()->getRenderer());
+        std::ofstream metadata("report.yaml");
+        metadata << report;
+        if (!metadata) throw std::runtime_error("Cannot write capture metadata");
+    }
+};
+}
+
+int main(int argc, char** argv)
+{
+    configureConsoleErrorReporting();
+    try
+    {
+        if (argc != 2 || std::string_view(argv[1]) != "--pipe")
+            throw std::runtime_error("Use python -m tools studio capture to run this host");
+        auto pipe = framePipe();
+        if (!pipe) throw std::runtime_error("Cannot open frame stream");
+        std::ifstream config("job.json");
+        Recorder take(YAML::Load(config), pipe.get());
+        GameUtil::PATH() = take.job["data"].as<std::string>() + "/";
+        GameUtil::saveDirectoryOverride = "save/";
+        SDL_SetMainReady();
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+        Engine::setFrameSink(&take);
+        UiScopeExit releaseSink([] { Engine::setFrameSink(nullptr); });
+        Application app;
+        app.config();
+        auto* engine = Engine::getInstance();
+        engine->setUISize(1280, 720);
+        if (engine->init(nullptr, 0, 0, app.renderer_) != 0) throw std::runtime_error(SDL_GetError());
+        SDL_SetRenderVSync(engine->getRenderer(), 0);
+        UiScopeExit releaseAudio([] {
+            auto* audio = Audio::getInstance();
+            audio->onBattleSound = {};
+            audio->shutdown();
+        });
+        SystemSettingsData prefs;
+        prefs.musicVolume = 0;
+        prefs.paperBattleView = take.paper;
+        prefs.battleFogOfWar = take.job["fog"].as<bool>();
+        prefs.preparationGuideSeen = true;
+        prefs.simplifiedChinese = take.job["simplified"].as<bool>();
+        SystemSettings::getInstance()->update(prefs, false);
+        restore(take.job);
+        take.run();
+        return 0;
+    }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "Capture failed: %s\n", e.what());
+        return 1;
+    }
+}

@@ -37,6 +37,18 @@
 class BattleScenePaperRenderer
 {
 public:
+    struct Lens
+    {
+        float distance, height, radians;
+    };
+
+    void setLens(const Lens& lens)
+    {
+        paper_camera_distance_ = lens.distance;
+        paper_camera_height_ = lens.height;
+        paper_camera_angle_ = lens.radians;
+    }
+
     struct Context
     {
         const BattleSceneRenderCommon& common;
@@ -70,6 +82,8 @@ public:
         std::vector<BattleScenePieceHitTarget>& pieceHitTargets;
         std::vector<BattleScenePieceHitTarget>& barHitTargets;
         std::vector<Engine::SquareTextureDraw>& statusBarDraws;
+        bool showBars = true;
+        bool showText = true;
     };
 
     struct TouchCallbacks

@@ -301,8 +301,10 @@ void BattleSceneHades::drawBackground()
         frame_memory_storage_.resize(FrameMemoryBytes);
     }
     std::pmr::monotonic_buffer_resource frameMemory(frame_memory_storage_.data(), frame_memory_storage_.size());
+    auto& center = framing_.center ? *framing_.center : pos_;
     if (active_paper_battle_view_)
     {
+        if (framing_.lens) paper_renderer_.setLens(*framing_.lens);
         paper_renderer_.draw(
             {
                 .common = render_common_,
@@ -320,7 +322,7 @@ void BattleSceneHades::drawBackground()
                 .textEffects = text_effects_,
                 .hurtFlashTimers = hurt_flash_timers_,
                 .activeRuntimeSession = activeRuntimeSession(),
-                .cameraPos = pos_,
+                .cameraPos = center,
                 .jitterX = x_,
                 .jitterY = y_,
                 .renderCenterX = render_center_x_,
@@ -328,7 +330,7 @@ void BattleSceneHades::drawBackground()
                 .viewWidthRegion = view_width_region_,
                 .viewSumRegion = view_sum_region_,
                 .cameraShakeUpdatesRemaining = camera_shake_updates_remaining_,
-                .cameraAutoCenter = focus_.autoCenter() && !focus_.following(),
+                .cameraAutoCenter = !framing_.center && focus_.autoCenter() && !focus_.following(),
                 .battlePaused = battle_paused_,
                 .isFormationPreview = isFormationPreview,
                 .battleEnded = result_ >= 0,
@@ -336,6 +338,8 @@ void BattleSceneHades::drawBackground()
                 .pieceHitTargets = piece_hit_targets_,
                 .barHitTargets = bar_hit_targets_,
                 .statusBarDraws = status_bar_draws_,
+                .showBars = framing_.hud != Framing::Hud::None,
+                .showText = framing_.hud == Framing::Hud::Full,
             },
             &frameMemory);
     }
@@ -358,7 +362,7 @@ void BattleSceneHades::drawBackground()
                 .textEffects = text_effects_,
                 .hurtFlashTimers = hurt_flash_timers_,
                 .activeRuntimeSession = activeRuntimeSession(),
-                .cameraPos = pos_,
+                .cameraPos = center,
                 .jitterX = x_,
                 .jitterY = y_,
                 .renderCenterX = render_center_x_,
@@ -372,6 +376,8 @@ void BattleSceneHades::drawBackground()
                 .pieceHitTargets = piece_hit_targets_,
                 .barHitTargets = bar_hit_targets_,
                 .statusBarDraws = status_bar_draws_,
+                .showBars = framing_.hud != Framing::Hud::None,
+                .showText = framing_.hud == Framing::Hud::Full,
             },
             &frameMemory);
     }
@@ -380,6 +386,7 @@ void BattleSceneHades::drawBackground()
 
 void BattleSceneHades::draw()
 {
+    if (framing_.hud != Framing::Hud::Full) return;
     if (!formation_preview_runtime_)
     {
         BattleSceneHud::drawBattleClockPanel(
@@ -1131,7 +1138,7 @@ const KysChess::ChessTermMark* BattleSceneHades::inspectorDurationAt(UiPoint pos
 
 void BattleSceneHades::drawTopmostOverlay()
 {
-    if (isInputOwner()) drawInspectorTooltip();
+    if (framing_.hud == Framing::Hud::Full && isInputOwner()) drawInspectorTooltip();
 }
 
 void BattleSceneHades::drawInspectorTooltip() const

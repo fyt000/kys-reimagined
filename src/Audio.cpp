@@ -244,6 +244,7 @@ void Audio::playASound(int num, int volume)
     {
         volume = volume_wav_;
     }
+    if (onBattleSound) onBattleSound(BattleAudio::Attack, num, volume);
     playWav(asound_[num], volume);
     current_sound_ = asound_[num];
 }
@@ -268,6 +269,7 @@ void Audio::playESound(int num, int volume)
     {
         volume = volume_wav_;
     }
+    if (onBattleSound) onBattleSound(BattleAudio::Effect, num, volume);
     playWav(esound_[num], volume);
     current_sound_ = esound_[num];
 }

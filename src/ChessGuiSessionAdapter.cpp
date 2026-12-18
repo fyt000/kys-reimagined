@@ -1978,15 +1978,7 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         {
             assert(opponent && canStart);
             local = extractChessPvpComposition(session_);
-            ChessStandaloneBattleRequest request;
-            request.stableBattleId = "offline_pvp";
-            request.rootSeed = battleSeed;
-            request.battleSeed = battleSeed;
-            request.mapId = ChessPvpMapLayout::BattleId;
-            request.layout = PreparedChessBattleLayout::PvpArena;
-            request.options = session_.state().options;
-            request.teams[0] = chessStandaloneBattleTeam(local);
-            request.teams[1] = chessStandaloneBattleTeam(*opponent);
+            const auto request = offlinePvpRequest(local, *opponent, session_.state().options, battleSeed);
 
             std::string error;
             auto build = ChessStandaloneBattle::prepare(

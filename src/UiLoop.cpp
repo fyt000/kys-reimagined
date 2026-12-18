@@ -35,9 +35,10 @@ SpriteDecoder& UiLoop::spriteDecoder()
 
 UiLoop* UiLoop::active_{ };
 
-UiLoop::UiLoop(std::function<void()> frame, std::chrono::steady_clock::duration animationInterval) :
+UiLoop::UiLoop(std::function<void()> frame, std::chrono::steady_clock::duration animationInterval, bool fixedStep) :
     frame_(std::move(frame)),
-    animationInterval_(animationInterval)
+    animationInterval_(animationInterval),
+    fixedStep_(fixedStep)
 {
     assert(animationInterval_ > std::chrono::steady_clock::duration::zero());
 }
@@ -53,7 +54,8 @@ void UiLoop::start(UiTask<void> task)
     assert(!active_ && "UI event loops cannot nest; use co_await");
     active_ = this;
     context_.restart();
-    frameStart_ = nextAnimationTick_ = std::chrono::steady_clock::now();
+    frameStart_ = std::chrono::steady_clock::now();
+    nextAnimationTick_ = fixedStep_ ? frameStart_ + animationInterval_ : frameStart_;
     running_.emplace(supervise(std::move(task), boost::asio::executor_arg, executor()));
 }
 
@@ -119,6 +121,12 @@ UiTask<void> UiLoop::nextDisplayFrame()
 
 UiTask<void> UiLoop::delay(std::chrono::steady_clock::duration duration)
 {
+    if (fixedStep_)
+    {
+        const auto deadline = frameStart_ + duration;
+        do { co_await nextAnimationTick(); } while (frameStart_ < deadline);
+        co_return;
+    }
     boost::asio::steady_timer timer(co_await boost::cobalt::this_coro::executor);
     timer.expires_after(std::max(duration, std::chrono::steady_clock::duration::zero()));
     co_await timer.async_wait(boost::cobalt::use_op);
@@ -130,7 +138,7 @@ UiTask<void> UiLoop::pump()
     {
         co_await frameRequested_.wait();
         frame_();
-        const auto now = frameStart_ = std::chrono::steady_clock::now();
+        const auto now = frameStart_ = fixedStep_ ? nextAnimationTick_ : std::chrono::steady_clock::now();
         if (now >= nextAnimationTick_)
         {
             // Rendering follows SDL; game animation keeps its fixed cadence regardless of display refresh rate.

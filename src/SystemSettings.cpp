@@ -49,7 +49,7 @@ std::string SystemSettings::filename()
 #ifdef __EMSCRIPTEN__
     return "/persist/setting.json";
 #else
-    return std::format("{}save/setting.json", GameUtil::PATH());
+    return GameUtil::saveDirectory() + "setting.json";
 #endif
 }
 

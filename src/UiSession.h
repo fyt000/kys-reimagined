@@ -69,6 +69,7 @@ public:
         std::function<void(std::optional<UiRect>)> textInput = [](auto)
         {
         };
+        bool fixedStep = false;
     };
 
     explicit UiSession(Driver driver, std::chrono::steady_clock::duration animationInterval = UiLoop::AnimationInterval);

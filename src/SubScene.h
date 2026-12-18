@@ -27,6 +27,7 @@ public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
     int getMapId() const { return submap_id_; }
+    void showControls(bool show) { show_controls_ = show; }
 
     void setViewPosition(int x, int y)
     {
@@ -55,6 +56,7 @@ private:
     void enqueueCurrentSceneAssets(ScenePreloader::LoadQueue& loads) const;
 
     int view_x_{ }, view_y_{ };
+    bool show_controls_ = true;
     static constexpr auto walkGroup = "chess-walk";
     static constexpr int MAN_PIC_COUNT = 7;
     int submap_id_{ };

@@ -20,7 +20,7 @@ public:
     static constexpr auto AnimationInterval = std::chrono::nanoseconds(16'666'666);
 
     explicit UiLoop(std::function<void()> frame,
-        std::chrono::steady_clock::duration animationInterval = AnimationInterval);
+        std::chrono::steady_clock::duration animationInterval = AnimationInterval, bool fixedStep = false);
     ~UiLoop();
     UiLoop(const UiLoop&) = delete;
     UiLoop& operator=(const UiLoop&) = delete;
@@ -57,6 +57,7 @@ private:
     UiSignal displayFrame_;
     std::function<void()> frame_;
     std::chrono::steady_clock::duration animationInterval_;
+    bool fixedStep_;
     std::chrono::steady_clock::time_point nextAnimationTick_;
     std::chrono::steady_clock::time_point frameStart_;
     UiInput<bool> frameRequested_;

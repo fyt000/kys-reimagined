@@ -121,16 +121,20 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         Prop props;
         props.set(SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
         props.set(SDL_PROP_WINDOW_CREATE_MAXIMIZED_BOOLEAN, maximized);
-        props.set(SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, ui_w_);
-        props.set(SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, ui_h_);
+        props.set(SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, frame_sink_ != nullptr);
+        props.set(SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, frame_sink_ ? frame_sink_->width : ui_w_);
+        props.set(SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, frame_sink_ ? frame_sink_->height : ui_h_);
         props.set(SDL_PROP_WINDOW_CREATE_TITLE_STRING, title_.c_str());
         window_ = SDL_CreateWindowWithProperties(props.id());
         //window_ = SDL_CreateWindow("Lightning Generator", ui_w_, ui_w_, SDL_WINDOW_RESIZABLE);
     }
     //SDL_CreateWindowFrom()
 #ifndef _WINDLL
-    SDL_ShowWindow(window_);
-    SDL_RaiseWindow(window_);
+    if (!frame_sink_)
+    {
+        SDL_ShowWindow(window_);
+        SDL_RaiseWindow(window_);
+    }
 #endif
     renderer_ = SDL_GetRenderer(window_);
     std::print("{}\n", SDL_GetError());
@@ -525,6 +529,7 @@ void Engine::unlockTexture(Texture* t)
 
 void Engine::renderPresent()
 {
+    if (frame_sink_) frame_sink_->present(renderer_);
     const bool presented = SDL_RenderPresent(renderer_);
     presented_ticks_ = getTicks();
     if (!presented) return;

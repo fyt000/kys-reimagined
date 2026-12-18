@@ -48,6 +48,16 @@ public:
         std::optional<int> pauseAtFrame = {}, bool pauseOnDeath = false);
     ~BattleSceneHades() override;
 
+    struct Framing
+    {
+        enum class Hud { Full, Bars, None };
+        Hud hud = Hud::Full;
+        std::optional<Pointf> center;
+        std::optional<BattleScenePaperRenderer::Lens> lens;
+    };
+    void setFraming(const Framing& frame) { framing_ = frame; }
+    bool paperView() const { return active_paper_battle_view_; }
+
     [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
 
     void beginPreview();
@@ -147,6 +157,7 @@ private:
     BattleGroundSlam ground_slams_;
     BattleStatusVfx status_vfx_;
     Pointf pos_;
+    Framing framing_;
     BattlePlaybackPacing playback_pacing_;
     int camera_shake_updates_remaining_{ };
     bool completed_scene_run_{ };

@@ -2,6 +2,7 @@
 #define KYS_SRC_AUDIO_H
 
 #include "MusicQueue.h"
+#include <functional>
 #include <memory>
 #ifndef __EMSCRIPTEN__
 #include <stop_token>
@@ -45,6 +46,7 @@ public:
     int getCurrentMusic() const { return current_music_index_; }
 
     static std::string battleSoundPath(BattleAudio kind, int id);
+    std::function<void(BattleAudio, int, int)> onBattleSound;
     AssetReadiness preloadBattleAudio(BattleAudio kind, int id);
 
 private:

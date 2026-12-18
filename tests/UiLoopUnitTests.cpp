@@ -43,6 +43,23 @@ TEST_CASE("UI tasks compose on the main executor while frames continue", "[ui][c
     CHECK(frames > 0);
 }
 
+TEST_CASE("Fixed step UI delays run on the frame clock", "[ui][coroutine]")
+{
+    int frames{};
+    UiLoop loop([&] { ++frames; }, 10ms, true);
+    auto flow = [&]() -> UiTask<void>
+    {
+        const auto start = loop.frameStart();
+        co_await loop.delay(21ms);
+        CHECK(frames == 3);
+        CHECK(loop.frameStart() - start == 30ms);
+        co_await loop.nextAnimationTick();
+        CHECK(frames == 4);
+        CHECK(loop.frameStart() - start == 40ms);
+    };
+    runUi(loop, flow());
+}
+
 TEST_CASE("UI frame waits resume on distinct frames", "[ui][coroutine]")
 {
     int frames{ };

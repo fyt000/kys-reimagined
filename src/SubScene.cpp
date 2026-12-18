@@ -214,7 +214,7 @@ void SubScene::drawBackground()
         textures->renderTexture(tex, sx, sy, info);
     };
 
-    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double atmosphereTimeSec = Engine::atmosphereTicks() * 0.001;
     const double animTimeSec = static_cast<double>(Engine::getInstance()->presentedTicks()) * 0.001;
     const Rect atmosBaseRect{
         (-view_y_ + view_x_ + COORD_COUNT) * TILE_W - render_center_x_ - x_,
@@ -410,7 +410,7 @@ void SubScene::drawBackground()
             {
                 int rate = TILE_W / 18;
                 int bh = submap_info_ && !outside ? submap_info_->buildingHeight(ix, iy) * rate : 0;
-                if (!outside && ix == cursor_x_ && iy == cursor_y_)
+                if (show_controls_ && !outside && ix == cursor_x_ && iy == cursor_y_)
                 {
                     renderMouseCursorFloor(p.x, p.y - bh);
                 }
@@ -484,7 +484,7 @@ void SubScene::drawBackground()
     Engine::getInstance()->renderTextureToMain("scene");
     Weather::getInstance()->draw();
 
-    if (isInputOwner() && !walkingToEvent())
+    if (show_controls_ && isInputOwner() && !walkingToEvent())
     {
         using namespace KysChess::ChessUiStyle;
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();

@@ -155,6 +155,21 @@ bool validateTeamFormation(
 
 }
 
+ChessStandaloneBattleRequest offlinePvpRequest(const ChessPvpComposition& local,
+    const ChessPvpComposition& opponent, const ChessSessionOptions& options, std::uint32_t seed)
+{
+    ChessStandaloneBattleRequest request;
+    request.stableBattleId = "offline_pvp";
+    request.rootSeed = seed;
+    request.battleSeed = seed;
+    request.mapId = ChessPvpMapLayout::BattleId;
+    request.layout = PreparedChessBattleLayout::PvpArena;
+    request.options = options;
+    request.teams[0] = chessStandaloneBattleTeam(local);
+    request.teams[1] = chessStandaloneBattleTeam(opponent);
+    return request;
+}
+
 ChessStandaloneBattleTeam chessStandaloneBattleTeam(
     const ChessPvpComposition& composition)
 {

@@ -56,6 +56,12 @@ public:
         return s;
     }
 
+    inline static std::string saveDirectoryOverride;
+    static std::string saveDirectory()
+    {
+        return saveDirectoryOverride.empty() ? PATH() + "save/" : saveDirectoryOverride;
+    }
+
     static std::string fontPath()
     {
 #ifdef __EMSCRIPTEN__

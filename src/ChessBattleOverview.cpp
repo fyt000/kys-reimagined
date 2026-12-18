@@ -34,6 +34,7 @@
 #include <format>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <vector>
 
 namespace KysChess
@@ -533,7 +534,7 @@ UiTask<void> BattleOverview::waitForChoice(UiFlow ui)
 
 }
 
-BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session)
+BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session, bool autoStart) : autoStart_(autoStart)
 {
     prefetch_.emplace();
     prefetch_->texture("chess-preparation");
@@ -738,7 +739,15 @@ UiTask<void> BattleAssetPreparation::run(UiFlow& ui, const ChessGameSession& ses
             co_await battle.editFormation(ui);
         }
     };
-    co_await boost::cobalt::join(load(), boost::cobalt::left_race(failure.wait(), choose()));
+    if (autoStart_)
+    {
+        co_await load();
+        if (!loads_.failedAsset().empty()) throw std::runtime_error(loads_.failedAsset());
+    }
+    else
+    {
+        co_await boost::cobalt::join(load(), boost::cobalt::left_race(failure.wait(), choose()));
+    }
     if (!loads_.failedAsset().empty()) co_await ScenePreloader::showLoadFailure(ui, loads_.failedAsset());
     prefetch_.reset();
 }

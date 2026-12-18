@@ -17,7 +17,7 @@ struct ChessPreparedBattleAnalysis;
 class BattleAssetPreparation
 {
 public:
-    explicit BattleAssetPreparation(const ChessGameSession& session);
+    explicit BattleAssetPreparation(const ChessGameSession& session, bool autoStart = false);
     const std::string& activeLabel() const { return loads_.currentLabel(); }
     bool loading() const { return loads_.running(); }
     double fraction() const { return loads_.fraction(); }
@@ -41,6 +41,7 @@ private:
     ScenePreloader::LoadQueue loads_;
     ScenePreloader::LoadQueue::Milestone formation_{};
     int battleMusicId_ = -1;
+    bool autoStart_;
 };
 
 }

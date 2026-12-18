@@ -20,7 +20,7 @@ std::string slotJsonFilename(int slot)
 #ifdef __EMSCRIPTEN__
     return std::format("/persist/{}.json", slot);
 #else
-    return std::format("{}save/{}.json", GameUtil::PATH(), slot);
+    return std::format("{}{}.json", GameUtil::saveDirectory(), slot);
 #endif
 }
 

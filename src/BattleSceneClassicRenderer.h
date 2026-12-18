@@ -59,6 +59,8 @@ public:
         std::vector<BattleScenePieceHitTarget>& pieceHitTargets;
         std::vector<BattleScenePieceHitTarget>& barHitTargets;
         std::vector<Engine::SquareTextureDraw>& statusBarDraws;
+        bool showBars = true;
+        bool showText = true;
     };
 
     void invalidateBuildings();

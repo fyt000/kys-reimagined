@@ -1567,7 +1567,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     if (auto* earth = engine->getTexture("earth_base")) drawPaperGround(ctx, camera, earth);
 
-    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double atmosphereTimeSec = Engine::atmosphereTicks() * 0.001;
     const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
     drawPaperGroundAnimations(ctx, camera, animTimeSec);
     const auto cameraCell = ctx.battleMap.pos90To45(ctx.cameraPos.x, ctx.cameraPos.y);
@@ -2158,10 +2158,13 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     ctx.atmosphere.drawSceneOverlay(
         engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec);
 
-    BattleSceneHud::collectRoleStatusBars(roleBarAnchors, ctx.sceneUnits, ctx.activeRuntimeSession,
-        ctx.inspectedUnitId, {0, 0, sceneW, sceneH}, {engine->getUIWidth(), engine->getUIHeight()},
-        ctx.barHitTargets, ctx.statusBarDraws);
-    engine->renderSquareTextures(ctx.statusBarDraws);
+    if (ctx.showBars)
+    {
+        BattleSceneHud::collectRoleStatusBars(roleBarAnchors, ctx.sceneUnits, ctx.activeRuntimeSession,
+            ctx.inspectedUnitId, {0, 0, sceneW, sceneH}, {engine->getUIWidth(), engine->getUIHeight()},
+            ctx.barHitTargets, ctx.statusBarDraws);
+        engine->renderSquareTextures(ctx.statusBarDraws);
+    }
 
     if (!direct)
     {
@@ -2229,5 +2232,5 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         textLabels.push_back({&text,
             {projected.x * scaleX, projected.y * scaleY + float(screenYOffset)}, text.Size});
     }
-    BattleSceneRenderCommon::drawBattleFloatingTexts(textLabels);
+    if (ctx.showText) BattleSceneRenderCommon::drawBattleFloatingTexts(textLabels);
 }

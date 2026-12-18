@@ -275,6 +275,18 @@ public:
     }
 
     // Graphics
+    // A non-interactive host can supply a fixed presentation clock and consume
+    // the fully composed back buffer, including SDL UI, before the swap.
+    struct FrameSink
+    {
+        int width{}, height{};
+        double milliseconds{};
+        virtual void present(Renderer* renderer) = 0;
+        virtual ~FrameSink() = default;
+    };
+    static void setFrameSink(FrameSink* sink) { frame_sink_ = sink; }
+    static double atmosphereTicks() { return frame_sink_ ? frame_sink_->milliseconds : static_cast<double>(SDL_GetTicks()); }
+
     int init(void* handle = nullptr, int handle_type = 0, int maximized = 0, const std::string& str = "");
 
     Window* getWindow() const { return window_; }
@@ -511,6 +523,7 @@ public:
 
     static double getTicks()
     {
+        if (frame_sink_) return frame_sink_->milliseconds;
         static auto start = std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()).time_since_epoch().count();
         return 1e-6 * (std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()).time_since_epoch().count() - start);
     }
@@ -581,6 +594,7 @@ public:
 
 private:
     Engine();
+    inline static FrameSink* frame_sink_{};
     virtual ~Engine();
 
     bool inited_ = false;

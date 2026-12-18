@@ -531,7 +531,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             }
         }
     }
-    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double atmosphereTimeSec = Engine::atmosphereTicks() * 0.001;
     const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
     updateClassicBuildings(ctx, cameraCell);
 
@@ -1025,9 +1025,12 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         ? std::optional{BattleSceneRenderMath::classicZoomSourceRect(baseRect0, rect0, rect1, w, h)}
         : std::nullopt;
     const Rect activeSceneSource = zoomSource.value_or(Rect{0, 0, w, h});
-    BattleSceneHud::collectRoleStatusBars(anchors, ctx.sceneUnits, ctx.activeRuntimeSession,
-        ctx.inspectedUnitId, activeSceneSource, {ui_w, ui_h}, ctx.barHitTargets, ctx.statusBarDraws);
-    engine->renderSquareTextures(ctx.statusBarDraws);
+    if (ctx.showBars)
+    {
+        BattleSceneHud::collectRoleStatusBars(anchors, ctx.sceneUnits, ctx.activeRuntimeSession,
+            ctx.inspectedUnitId, activeSceneSource, {ui_w, ui_h}, ctx.barHitTargets, ctx.statusBarDraws);
+        engine->renderSquareTextures(ctx.statusBarDraws);
+    }
     const auto overlay = BattleSceneRenderMath::makeClassicOverlayTransform(
         baseRect0, rect1, activeSceneSource, ui_w, ui_h);
     const float sizeScale = overlay.scale.x;
@@ -1095,5 +1098,5 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             BattleSceneRenderCommon::renderGroundY(position) - BattleSceneRenderMath::paperFloatingTextAnchorZ());
         textLabels.push_back({&text, {anchor.x, anchor.y - float(rise)}, text.Size});
     }
-    BattleSceneRenderCommon::drawBattleFloatingTexts(textLabels);
+    if (ctx.showText) BattleSceneRenderCommon::drawBattleFloatingTexts(textLabels);
 }
