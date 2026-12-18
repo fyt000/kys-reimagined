@@ -1,3 +1,4 @@
+#include "ChessOfflineBattleScreen.h"
 #include "ChessSelectionLayout.h"
 #include "UiFocus.h"
 #include "UiGeometry.h"
@@ -154,4 +155,60 @@ TEST_CASE("ChessSelectionLayout_OverviewTitleFitsInsideOwningPanel", "[chess][ui
     CHECK(388 + chessSelectionOverviewTitleWidth(276) <= 580 - 16);
     // Full browse panel spans 304..1264 with badge starting at 900.
     CHECK(388 + chessSelectionOverviewTitleWidth(960) < 900);
+}
+
+TEST_CASE("Offline battle layout keeps panels, controls, and slots non-overlapping", "[chess][ui][layout]")
+{
+    namespace Layout = ChessOfflineBattleLayout;
+    const UiRect canvas{ 0, 0, 1280, 720 };
+    const auto inside = [](UiRect inner, UiRect outer) {
+        return inner.x >= outer.x && inner.y >= outer.y
+            && inner.x + inner.w <= outer.x + outer.w
+            && inner.y + inner.h <= outer.y + outer.h;
+    };
+
+    CHECK(inside(Layout::header, canvas));
+    CHECK(inside(Layout::teamPanel(0), canvas));
+    CHECK(inside(Layout::teamPanel(1), canvas));
+    CHECK(inside(Layout::seedBar, canvas));
+    CHECK(inside(Layout::footer, canvas));
+    CHECK_FALSE(UiGeometry::intersection(Layout::teamPanel(0), Layout::teamPanel(1)));
+    CHECK_FALSE(UiGeometry::intersection(Layout::teamPanel(0), Layout::vsBadge));
+    CHECK_FALSE(UiGeometry::intersection(Layout::teamPanel(1), Layout::vsBadge));
+    CHECK(Layout::seedBar.y >= Layout::teamPanel(0).y + Layout::teamPanel(0).h + 12);
+    CHECK(Layout::footer.y >= Layout::seedBar.y + Layout::seedBar.h + 12);
+
+    CHECK(inside(Layout::backButton, Layout::header));
+    for (int i = 0; i < 3; ++i)
+    {
+        CHECK(Layout::seedButton(i).x + Layout::seedButton(i).w <= Layout::seedButton(i + 1).x);
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        CHECK(Layout::footerButton(i).x + Layout::footerButton(i).w <= Layout::footerButton(i + 1).x);
+    }
+    CHECK(inside(Layout::seedButton(3), Layout::seedBar));
+    CHECK(inside(Layout::footerButton(2), Layout::footer));
+
+    const auto home = Layout::formationFrames(ChessPvpMapLayout::localFormation(), 0);
+    const auto away = Layout::formationFrames(ChessPvpMapLayout::opponentFormation(), 1);
+    CHECK(home[0].x > home[7].x); // Local front line is on the right.
+    CHECK(away[0].x < away[7].x); // Opponent front line is on the left.
+
+    for (int side = 0; side < 2; ++side)
+    {
+        const auto& frames = side == 0 ? home : away;
+        const auto board = Layout::board(side);
+        for (int i = 0; i < kChessFormationSlotCount; ++i)
+        {
+            CHECK(inside(frames[i], board));
+            for (int j = i + 1; j < kChessFormationSlotCount; ++j)
+                CHECK_FALSE(UiGeometry::intersection(frames[i], frames[j]));
+        }
+    }
+
+    const UiPoint slot4Center{ home[4].x + home[4].w / 2.0f, home[4].y + home[4].h / 2.0f };
+    CHECK(Layout::dropTargetSlot(home, slot4Center, 0) == 4);
+    CHECK(Layout::dropTargetSlot(home, slot4Center, 4) == -1);
+    CHECK(Layout::dropTargetSlot(home, { 0, 0 }, 0) == -1);
 }

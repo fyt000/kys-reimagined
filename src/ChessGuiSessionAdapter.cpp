@@ -26,6 +26,7 @@
 #include "ChessGuiBattleFlow.h"
 #include "ChessManagementRules.h"
 #include "ChessMenuFormatting.h"
+#include "ChessOfflineBattleScreen.h"
 #include "ChessPreparationScreen.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessPresentationHelpers.h"
@@ -41,10 +42,8 @@
 #include "ExternalJsonFileTransfer.h"
 #include "GameSave.h"
 #include "GameUtil.h"
-#include "InputBox.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
-#include "StringUtil.h"
 #include "UiGeometry.h"
 #include "Talk.h"
 #include "TextureManager.h"
@@ -56,12 +55,10 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <format>
-#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -285,144 +282,6 @@ UiTask<bool> exportPvpCheckpoint(UiFlow& ui, const ChessGameSession& session)
     }
     co_return transfer.status == ExternalJsonTransferStatus::Completed;
 }
-
-std::uint32_t nextPvpBattleSeed()
-{
-    static std::uint32_t previous = static_cast<std::uint32_t>(
-        std::chrono::high_resolution_clock::now().time_since_epoch().count());
-    return ++previous;
-}
-
-// Both formations use the same map coordinates, slot bounds and labels. Only the local side accepts input.
-using SlotFrames = std::array<UiRect, kChessFormationSlotCount>;
-SlotFrames formationFrames(const std::array<Point, kChessFormationSlotCount>& positions, int left)
-{
-    const auto [x0, x1] = std::ranges::minmax(positions, {}, &Point::x);
-    const auto [y0, y1] = std::ranges::minmax(positions, {}, &Point::y);
-    SlotFrames frames;
-    for (int i = 0; i < kChessFormationSlotCount; ++i)
-    {
-        const auto& p = positions[i];
-        frames[i] = {left + (p.x - x0.x) * (535 - 145) / (x1.x - x0.x),
-            158 + (p.y - y0.y) * (252 - 54) / (y1.y - y0.y), 145, 54};
-    }
-    return frames;
-}
-
-struct OfflineBattle : UiScreen<bool>
-{
-    const ChessGameContent& content;
-    ChessPvpComposition local;
-    std::optional<ChessPvpComposition> opponent;
-    std::uint32_t seed = nextPvpBattleSeed();
-    std::string status;
-    int selected = -1;
-    Button* back{};
-    const SlotFrames home = formationFrames(ChessPvpMapLayout::localFormation(), 45);
-    const SlotFrames away = formationFrames(ChessPvpMapLayout::opponentFormation(), 700);
-    std::array<UiRegion*, kChessFormationSlotCount> slots{};
-
-    explicit OfflineBattle(const ChessGameSession& session) :
-        content(session.content()), local(extractChessPvpComposition(session))
-    {
-        setFocusNavigation(UiFocusDirection::Spatial);
-        for (int i = 0; i < kChessFormationSlotCount; ++i) slots[i] = addChild<UiRegion>(home[i]);
-        onBack([this] { if (std::exchange(selected, -1) < 0) complete(false); });
-    }
-
-    void layout() override { back->text = selected < 0 ? "返回" : "取消選取"; }
-
-    void drawTeam(const ChessPvpComposition* team, bool rival)
-    {
-        using namespace ChessUiStyle;
-        const int left = rival ? 700 : 45;
-        panel(left - 8, 150, 551, 268, quietFill);
-        controlLabel({left, 76, 535, 40}, rival ? "對手陣形" : "我的陣形", 24, rival ? negative : context);
-        label(rival ? "← 前線" : "後方", 18, left + 38, 127, muted, 125);
-        label("中陣", 18, left + 236, 127, muted, 125);
-        label(rival ? "後方" : "前線 →", 18, left + 420, 127, muted, 110);
-        if (!team)
-        {
-            controlLabel({left, 158, 535, 252}, "尚未匯入對手存檔", 24, muted);
-            return;
-        }
-        for (int i = 0; i < kChessFormationSlotCount; ++i)
-        {
-            const int id = team->formationSlots[i];
-            auto state = rival ? ControlState{} : slots[i]->interaction();
-            state.selected = !rival && selected == i;
-            state.action = id >= 0;
-            auto text = std::format("{:02} ", i + 1);
-            if (id < 0) text += "空位";
-            else
-            {
-                const auto piece = std::ranges::find(team->pieces, id, &ChessPvpPiece::chessInstanceId);
-                assert(piece != team->pieces.end());
-                text += std::format("{}★{}", content.role(piece->roleId)->Name, piece->star);
-            }
-            controlButton((rival ? away : home)[i], text, 18, state, {}, id < 0 ? muted : ink);
-        }
-    }
-
-    void draw() override
-    {
-        using namespace ChessUiStyle;
-        page("離線對戰");
-        panel(24, 76, 572, 398);
-        panel(684, 76, 572, 398);
-        panel(304, 476, 672, 132);
-        panel(16, 620, 1248, 84);
-        drawTeam(&local, false);
-        drawTeam(opponent ? &*opponent : nullptr, true);
-        controlLabel({596, 210, 88, 70}, "VS", 28, gold);
-        if (opponent) controlLabel({700, 418, 535, 26}, "已驗證", 20, positive);
-        controlLabel({45, 418, 535, 26}, selected < 0 ? "點選兩格交換陣位" :
-            std::format("已選第 {} 格，再選一格交換", selected + 1), 20, selected < 0 ? muted : gold);
-        controlLabel({45, 444, 535, 26}, std::format("我方出戰 {} 名", local.pieces.size()), 20, ink);
-        controlLabel({304, 476, 672, 38}, std::format("戰鬥種子：{}", seed), 22, gold);
-        controlLabel({304, 572, 672, 36}, status, 18, positive);
-    }
-
-    UiTask<> setSeed(UiFlow& ui, std::string value, const char* message)
-    {
-        const auto text = StringUtil::trim(value);
-        std::uint32_t parsed{};
-        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-        if (error != std::errc{} || end != text.data() + text.size())
-        {
-            co_await showChessMessage(ui, std::format("戰鬥種子必須是 0 至 {} 的整數", std::numeric_limits<std::uint32_t>::max()));
-            co_return;
-        }
-        seed = parsed;
-        status = message;
-    }
-
-    void bindSeedButtons(UiFlow& ui)
-    {
-        auto add = [&](int index, const char* title, UiAction action) {
-            const auto frame = UiGeometry::gridCell({339, 520, 602, 48}, index, 4, 1, {14, 0});
-            addChild<Button>(title, frame)->onClick(std::move(action));
-        };
-        add(0, "編輯種子", [this, &ui]() -> UiTask<> {
-            InputBox input(std::format("目前種子 {}，請輸入新的戰鬥種子：", seed), 26);
-            if (auto value = co_await ui.run(input)) co_await setSeed(ui, std::move(*value), "已更新戰鬥種子");
-        });
-        add(1, "複製種子", [this, &ui]() -> UiTask<> {
-            if (SDL_SetClipboardText(std::to_string(seed).c_str())) status = "已複製戰鬥種子";
-            else co_await showChessMessage(ui, std::format("無法複製戰鬥種子：{}", SDL_GetError()));
-        });
-        add(2, "貼上種子", [this, &ui]() -> UiTask<> {
-            std::unique_ptr<char, decltype(&SDL_free)> clipboard(SDL_GetClipboardText(), SDL_free);
-            if (clipboard) co_await setSeed(ui, clipboard.get(), "已從剪貼簿貼上戰鬥種子");
-            else co_await showChessMessage(ui, SDL_GetError());
-        });
-        add(3, "重擲種子", [this] {
-            const auto before = seed;
-            do seed = nextPvpBattleSeed(); while (seed == before);
-            status = "已重擲戰鬥種子";
-        });
-    }
-};
 
 void autoSavePostBattleGuiState(UiFlow& ui, const ChessGameSession& session, ChessSessionPhase previousPhase)
 {
@@ -667,53 +526,34 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         co_return;
     }
 
-    OfflineBattle screen(session_);
-    for (int i = 0; i < kChessFormationSlotCount; ++i)
-    {
-        screen.slots[i]->onClick([&, i]() -> UiTask<> {
-            const int from = std::exchange(screen.selected, -1);
-            if (from < 0) screen.selected = i;
-            else if (from != i)
-            {
-                auto ids = screen.local.formationSlots;
-                std::swap(ids[from], ids[i]);
-                const auto result = submitGuiAction(ui, {.type = ChessActionType::SetFormation, .chessInstanceIds = std::move(ids)});
-                if (!result.accepted) co_await showChessMessage(ui, result.description);
-                else
-                {
-                    screen.local = extractChessPvpComposition(session_);
-                    screen.status = "陣形已更新";
-                }
-            }
-        });
-    }
-    screen.bindSeedButtons(ui);
-    const auto command = [&](int index, const char* label, bool primary = false) {
-        const auto frame = UiGeometry::gridCell({179, 635, 922, 58}, index, 4, 1, {14, 0});
-        return screen.addChild<Button>(label, frame, 22, primary);
-    };
-    command(0, "匯出對戰檢查點")->onClick([&]() -> UiTask<> {
-        if (co_await exportPvpCheckpoint(ui, session_)) screen.status = "已匯出離線對戰檢查點";
+    ChessOfflineBattleScreen screen(session_, ui, {
+        .swap = [&](int from, int to) -> UiTask<> {
+            auto ids = screen.local().formationSlots;
+            std::swap(ids[from], ids[to]);
+            const auto result = submitGuiAction(ui, {.type = ChessActionType::SetFormation, .chessInstanceIds = std::move(ids)});
+            if (!result.accepted) co_await showChessMessage(ui, result.description);
+            else screen.setLocal(extractChessPvpComposition(session_), "陣形已更新");
+        },
+        .exportSave = [&]() -> UiTask<bool> {
+            co_return co_await exportPvpCheckpoint(ui, session_);
+        },
+        .importOpponent = [&]() -> UiTask<std::optional<ChessPvpComposition>> {
+            co_return co_await importPvpCheckpoint(ui, session_);
+        },
     });
-    auto* importButton = command(1, "匯入對手存檔");
-    auto* start = command(2, "對戰", true);
-    start->setEnabled(false).onClick(screen.resultAction(true));
-    screen.back = command(3, "返回");
-    screen.back->onClick(screen.backAction());
-    importButton->onClick([&]() -> UiTask<> {
-        if (auto rival = co_await importPvpCheckpoint(ui, session_))
+
+    UiScopeExit restorePrefetch([this] {
+        if (!battleEncounterActive_)
         {
-            screen.opponent = std::move(*rival);
-            screen.selected = -1;
-            importButton->text = "匯入／替換對手";
-            start->setEnabled(true);
+            clearManagementFighterPrefetch();
+            syncManagementFighterPrefetch();
         }
     });
 
     while (co_await ui.run(screen))
     {
-        assert(screen.opponent && ChessManagementRules::formationIsValid(session_.state(), screen.local.formationSlots));
-        const auto request = offlinePvpRequest(screen.local, *screen.opponent, session_.state().options, screen.seed);
+        assert(screen.opponent() && ChessManagementRules::formationIsValid(session_.state(), screen.local().formationSlots));
+        const auto request = offlinePvpRequest(screen.local(), *screen.opponent(), session_.state().options, screen.seed());
         std::string error;
         auto build = ChessStandaloneBattle::prepare(session_.sharedContent(), request, error);
         if (!build)
@@ -732,12 +572,12 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
             battleEncounterActive_ = false;
             syncManagementFighterPrefetch();
         });
-        ChessGuiSessionAdapter battle(*battleSession, {screen.local.talent, screen.opponent->talent});
+        ChessGuiSessionAdapter battle(*battleSession, {screen.local().talent, screen.opponent()->talent});
         co_await battle.runPreparedBattle(ui);
         assert(session_.state() == campaignState);
         assert(session_.random().state() == campaignRandom);
         assert(session_.journal().decisions().size() == campaignReplaySize);
-        screen.selected = -1;
+        screen.resetSelection();
     }
 }
 

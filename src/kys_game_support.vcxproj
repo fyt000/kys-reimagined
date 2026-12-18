@@ -51,6 +51,7 @@
     <ClCompile Include="ChessGlossaryUi.cpp" />
     <ClCompile Include="ChessGuiSessionAdapter.cpp" />
     <ClCompile Include="ChessModHook.cpp" />
+    <ClCompile Include="ChessOfflineBattleScreen.cpp" />
     <ClCompile Include="ChessPreparationScreen.cpp" />
     <ClCompile Include="ChessPresentationHelpers.cpp" />
     <ClCompile Include="ChessProgressionScreen.cpp" />

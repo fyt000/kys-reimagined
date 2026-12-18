@@ -212,6 +212,7 @@
     <ClInclude Include="ChessBattleOverview.h" />
     <ClInclude Include="ChessExpeditionSummary.h" />
     <ClInclude Include="ChessBattleOverviewLayout.h" />
+    <ClInclude Include="ChessOfflineBattleScreen.h" />
     <ClInclude Include="ChessCharacterPresentation.h" />
     <ClInclude Include="ChessCharacterUi.h" />
     <ClInclude Include="DisplayText.h" />
