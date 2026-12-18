@@ -87,6 +87,7 @@ For individual scripts, omit `--save` for `title`. Use the demo local checkpoint
 | [Opening bans](examples/gambler.yaml) | 36 | 8 | Banned roles stay selected and disabled. Cancel and confirm skipping the remaining choices. |
 | [Reward lineup](examples/lineup.yaml) | 66 | 14 | Inspect an ally under a paid offer. The footer opens details. Return to the same price, inspect the lineup, then claim only the free sword. |
 | [Formation](examples/formation.yaml) | 71 | 15 | A list swap and a map swap restore the original order. A drag across HUD buttons activates neither. |
+| [Character](examples/character.yaml) | 91 | 19 | Inspect stats, abilities, equipment and synergies. Return from a nested list and reopen a second ally with keyboard focus restored. |
 | [Battle log](examples/log.yaml) | 66 | 14 | Both unit filters, reset, follow, pause, reopen and resume work in a live battle. |
 
 Reward reports include the accepted reward IDs in journal order. The lineup example ends with only `equipment:38` and all 20 gold. The formation take waits for the battle assets before frame zero so loading speed does not change the recording. Its report includes the ordered swaps while a battle is prepared. The [shop drag](examples/shop.yaml) and [hub view](examples/hub.yaml) also work as reference takes.

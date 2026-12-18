@@ -16,7 +16,7 @@ GAME = Path("work/game-dev")
 DEMO = Path("output/studio/demo")
 WORKFLOWS = {
     None: ("talents",),
-    "local": ("shop", "inspector", "catalogue", "expedition", "progression", "ui", "slots", "formation", "log"),
+    "local": ("shop", "inspector", "catalogue", "expedition", "progression", "ui", "slots", "formation", "character", "log"),
     "backbone": ("backbone", "keyboard", "conversion"),
     "alliance": ("alliance",),
     "gambler": ("gambler",),

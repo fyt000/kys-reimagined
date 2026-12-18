@@ -1,3 +1,4 @@
+#include "ChessGlossaryUi.h"
 #include "UiChoiceList.h"
 #include "UiControls.h"
 #include "UiTestSupport.h"
@@ -45,7 +46,8 @@ TEST_CASE("List drags, cancellations and scrolling between press and release nev
 
 TEST_CASE("Card grid gaps and the partial final row are not clickable", "[ui][interactions]")
 {
-    UiGrid grid;
+    int picked = -1;
+    UiGrid grid([&](int index) { picked = index; });
     grid.layoutChoices(frame, 5, 60, 2, {10, 10});
     CHECK(grid.indexAt({15, 25}) == 0);
     CHECK(grid.indexAt({110, 25}) == -1);
@@ -58,6 +60,58 @@ TEST_CASE("Card grid gaps and the partial final row are not clickable", "[ui][in
     CHECK(grid.itemFrame(4) == UiRect{10, 70, 95, 50});
     CHECK(grid.indexAt({15, 105}) == 4);
     CHECK(grid.indexAt({120, 105}) == -1);
+    click(grid, {120, 105});
+    CHECK(picked == -1);
+    click(grid, {15, 105});
+    CHECK(picked == 4);
+}
+
+TEST_CASE_METHOD(MemoryUi, "Grid shortcuts need two releases on the same enabled card", "[ui][interactions][preparation]")
+{
+    TestView screen(*this);
+    int picked = -1;
+    auto* grid = screen.addChild<UiGrid>([&](int i) { picked = i; });
+    grid->onDoubleClick([&](int i) { return i == 1 ? UiAction{} : screen.resultAction(i); });
+    grid->layoutChoices(frame, 9, 50, 2, {10, 4});
+    auto source = PointerSource::Mouse;
+    SECTION("mouse") {}
+    SECTION("touch") { source = PointerSource::Touch; }
+    onInput = [&](Widget& view) {
+        auto tap = [&](float x, Uint8 clicks) {
+            for (auto phase : {ButtonDown, ButtonUp})
+                view.dispatchPointerEvent({.clicks = source == PointerSource::Touch ? Uint8{} : clicks,
+                    .phase = phase, .source = source, .button = SDL_BUTTON_LEFT, .uiPosition = {x, 35}, .insidePresent = true});
+        };
+        tap(15, 1);
+        tap(110, 2); // Column gap.
+        tap(15, 2);
+        grid->scrollBy({0, 8});
+        tap(15, 2);
+        grid->resetClicks(); // A filter can replace a card without changing the grid size.
+        tap(15, 2);
+        CHECK(picked == 0);
+        CHECK_FALSE(view.actionRunning());
+        tap(135, 1);
+        tap(135, 2); // An unavailable card cannot consume the next shortcut.
+        CHECK(picked == 1);
+        tap(15, 1);
+        CHECK_FALSE(view.actionRunning());
+        tap(15, 2);
+        CHECK(view.actionRunning());
+    };
+    CHECK(show(screen) == 0);
+}
+
+TEST_CASE("Keyboard navigation moves by whole rows in a multi-column choice list", "[ui][interactions]")
+{
+    UiChoiceList list;
+    list.layoutChoices(frame, 9, 50, 2);
+    for (auto [code, expected] : {std::pair{SDLK_RIGHT, 1}, {SDLK_DOWN, 3}, {SDLK_PAGEDOWN, 7},
+             {SDLK_DOWN, 8}, {SDLK_UP, 6}, {SDLK_PAGEUP, 2}})
+    {
+        key(list, code, SDL_EVENT_KEY_DOWN);
+        CHECK(list.selected() == expected);
+    }
 }
 
 TEST_CASE("A live log keeps its reading position until follow is re-enabled", "[ui][interactions]")
@@ -81,18 +135,24 @@ TEST_CASE("A live log keeps its reading position until follow is re-enabled", "[
 TEST_CASE_METHOD(MemoryUi, "Inline links share a tap and keyboard action and allow dragging", "[ui][interactions][focus]")
 {
     TestView screen(*this);
-    auto* area = screen.addChild<UiScrollArea>(UiScrollArea::Keys::Pages);
+    auto* area = screen.addChild<KysChess::ChessTextArea>(UiScrollArea::Keys::Pages);
     area->layout(frame, {200, 500});
-    auto* row = area->addChild<UiRegion>(UiRect{20, 30, 100, 60});
-    area->addChild<UiRegion>()->setVisible(false);
-    row->onClick(screen.resultAction(9));
-    row->deferTapToParent();
+    area->links.beginLayout();
+    auto& row = area->link("row", {20, 30, 100, 60}, screen.resultAction(9));
+    auto& hidden = area->link("below", {20, 130, 100, 60}, screen.resultAction(99));
+    const KysChess::ChessTermMark term{KysChess::ChessTerm::PhysicalDamage, {0, 70, 65, 100}};
+    area->addTerms(std::span(&term, 1), "row");
+    area->links.endLayout();
+    CHECK_FALSE(hidden.getVisible());
+    REQUIRE(area->getChildCount() == 3);
+    CHECK(area->getChild(2)->bounds() == UiRect{10, 70, 55, 50});
     bool keyboard{};
     SECTION("tap") {}
     SECTION("keyboard") { keyboard = true; }
     onInput = [&](Widget& view) {
         view.dispatchPointerEvent({.phase = Wheel, .uiPosition = {30, 40}, .wheel = {0, -1}});
-        pointer(view, ButtonDown, {30, 80});
+        pointer(view, ButtonDown, {30, 80}); // Start on the clipped glossary link.
+        CHECK(area->hasPointerCapture());
         pointer(view, Motion, {30, 40});
         pointer(view, ButtonUp, {30, 40});
         CHECK(area->offset().y == 76);
@@ -104,7 +164,7 @@ TEST_CASE_METHOD(MemoryUi, "Inline links share a tap and keyboard action and all
             key(view);
         }
         else click(view, {30, 40});
-        CHECK(area->focusedChild() == row);
+        CHECK(area->focusedChild() == &row);
     };
     CHECK(show(screen) == 9);
 }

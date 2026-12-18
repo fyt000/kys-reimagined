@@ -8,6 +8,7 @@
 
 #include "Audio.h"
 #include "ChessBattleOverviewLayout.h"
+#include "ChessCharacterUi.h"
 #include "ChessSelectionScreen.h"
 #include "ChessVfxIds.h"
 #include "BattleWugongVfx.h"
@@ -445,11 +446,9 @@ private:
 
     UiTask<void> showUnit(UiFlow ui, int side, int row, std::optional<int> equipmentSlot = std::nullopt)
     {
-        ChessSelection dialog{.title = "角色詳情", .layout = ChessSelectionLayout::CharacterDialog, .equipmentSlot = equipmentSlot};
-        auto& item = dialog.cards.emplace_back();
-        item.character = buildChessBattleCharacterPresentation(session_.content(), *teams_[side].units[row], synergies(side));
-        item.comboSource = comboSource(side);
-        co_await runChessSelection(ui, std::move(dialog));
+        return showChessCharacterDialog(ui,
+            buildChessBattleCharacterPresentation(session_.content(), *teams_[side].units[row], synergies(side)),
+            comboSource(side), equipmentSlot);
     }
 
     UiTask<> showNeigong(UiFlow ui, int side)

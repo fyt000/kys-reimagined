@@ -220,6 +220,12 @@ Widget* Widget::hoverTarget()
     return pointer.hasMouseHover() ? findPointerTarget(pointer.logicalPointerUiPosition()) : nullptr;
 }
 
+bool Widget::drawHoverPreview()
+{
+    const auto* target = hoverTarget();
+    return target && target->drawPreview();
+}
+
 void Widget::updateHover(Clock::time_point now)
 {
     auto* target = hoverTarget();

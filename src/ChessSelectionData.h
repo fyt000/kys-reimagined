@@ -111,7 +111,6 @@ struct ChessSelection
     std::unique_ptr<ChessSessionState> favoriteLineup;
     std::vector<ChessComboBadge> headerSynergies;
     std::optional<ChessSelectionLineupPanel> lineup;
-    std::optional<int> equipmentSlot;
 };
 
 // Keep the displayed order and its stable reward IDs together, independent of the live queue.

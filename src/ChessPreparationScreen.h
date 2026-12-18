@@ -3,7 +3,7 @@
 
 #include "UiScreen.h"
 
-#include "ChessCharacterPresentation.h"
+#include "ChessCharacterUi.h"
 #include "ChessGameSession.h"
 #include "ChessGlossaryUi.h"
 #include "ChessMenuFormatting.h"
@@ -19,8 +19,6 @@
 
 namespace KysChess
 {
-
-struct ChessCharacterEntry;
 
 class ChessGuiSessionAdapter;
 
@@ -68,7 +66,7 @@ private:
     {
         View view = View::Piece;
         ChessPreparationSelection selection;
-        ChessCharacterInspectorState character;
+        ChessCharacterInspector character;
         UiPages pages;
         int equipmentId = -1;
         int equipmentType{};
@@ -101,27 +99,26 @@ private:
         int slot{ };
     };
 
-    struct Control : UiRegion
+    struct Control : ChessPanelControl
     {
-        explicit Control(ChessPreparationScreen& screen) : screen(screen) { }
+        Control(ChessPreparationScreen& screen, std::string key) : ChessPanelControl(std::move(key)), screen(screen) { }
 
         ChessPreparationScreen& screen;
-        std::string key;
         ChessPreparationButtonOptions options;
         UiAction shortcut;
         int equipmentId = -1;
         bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
-        std::optional<ChessInfoCardContent> infoCard;
         std::optional<std::string> label;
         std::optional<AvatarSource> avatarSource;
-        UIRenderer::Drawing content;
         std::optional<Color> attention;
 
         PointerResult onPointerEvent(const PointerEvent& event) override;
         void draw() override;
+        // Other previews use the preparation screen's long-press and hover timers.
+        bool drawPreview() const override { return ChessTermRegion::drawPreview(); }
         void bindPreview();
-        bool hasPreview() const { return !options.tooltip.empty() || !tooltipRows.empty() || infoCard || equipmentId >= 0; }
+        bool hasPreview() const { return !tooltip.empty() || !tooltipRows.empty() || infoCard || equipmentId >= 0; }
     };
 
     Control* findControl(std::string_view key) const;
@@ -235,7 +232,8 @@ private:
     std::vector<std::pair<int, UiRect>> pieceEquipmentFrames(const PieceCard& card, UiRect frame) const;
     std::map<int, UiRect> cardFrames() const;
     void animateCardsFrom(const std::map<int, UiRect>& previous);
-    void pager(UiRect frame, UiPages& pages, std::string key = "page", std::string caption = {});
+    ChessPanelPlacement panelButtons(const ChessSessionPiece* piece = nullptr);
+    void pager(UiRect frame, UiPages& pages, const std::string& key = "page", const std::string& caption = {});
     bool turnPage(UiPoint at, int step, bool keyboard = false);
     void prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame);
     void previewControl(const Control& control);
@@ -250,8 +248,6 @@ private:
     };
 
     std::optional<Tooltip> tooltip_;
-    std::vector<ChessTermTarget> glossaryTargets_;
-    void addGlossary(std::span<const ChessTermMark> marks, const std::string& key);
     void pinEquipment(int equipmentId);
     void drawActionFeedback();
     void dismissEquipmentPopover();

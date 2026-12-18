@@ -3,6 +3,7 @@
 
 #include "ChessBattleTerms.h"
 #include "ChessCombo.h"
+#include "ChessEquipment.h"
 #include "ChessItemDefinition.h"
 #include "ChessRoleDefinition.h"
 #include "ChessGameSession.h"
@@ -10,7 +11,6 @@
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessPresentationHelpers.h"
 #include "ChessUiCommon.h"
-#include "UiPages.h"
 
 #include <array>
 #include <format>
@@ -50,14 +50,6 @@ inline std::string chessComboCountWithoutStatus(const ChessComboMetadata& synerg
 {
     return synergy.progressCount.substr(0, synergy.progressCount.find(" ✓"));
 }
-
-struct ChessCharacterInspectorState
-{
-    bool expanded{ };
-    int section{ };
-    UiPages pages;
-    int entry{};
-};
 
 struct ChessCharacterGrowth
 {
@@ -188,7 +180,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
     for (int slot = 0; slot < 2; ++slot)
     {
         auto& entry = result.equipment[slot];
-        entry.value = slot == 0 ? "武器" : "防具";
+        entry.value = chessEquipmentTypeName(slot);
         entry.id = equipmentItemIds[slot];
         if (entry.id < 0)
         {

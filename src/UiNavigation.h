@@ -11,7 +11,12 @@ struct UiNavigation
 
     int dx() const { return action == Left ? -1 : action == Right ? 1 : 0; }
     int dy() const { return action == Up ? -1 : action == Down ? 1 : 0; }
-    int step() const { return action == Left || action == Up || action == Previous || action == PageUp || action == First ? -1 : 1; }
+    bool isPage() const { return action == PageUp || action == PageDown; }
+    int step(int columns = 1) const
+    {
+        if (dy()) return dy() * columns;
+        return action == Left || action == Previous || action == PageUp || action == First ? -1 : 1;
+    }
 };
 
 inline std::optional<UiNavigation> uiNavigation(const SDL_Event& event, bool wasd = false)

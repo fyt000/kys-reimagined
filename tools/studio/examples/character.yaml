@@ -1,0 +1,25 @@
+# Open an ally in the battle overview. Inspect a stat, switch abilities and browse equipment.
+scene: formation
+frames: 91
+simplified: false
+events:
+  - [2, click, 100, 178]
+  - [7, key, Tab]
+  - [12, key, Return]
+  - [17, key, Escape]
+  - [22, click, 417, 276]
+  - [27, click, 932, 300]
+  - [32, key, PageDown]
+  - [37, click, 715, 221]
+  - [42, click, 932, 300]
+  # Open the synergy list and return to the same unit. Escape closes the entire dialog.
+  - [47, click, 862, 221]
+  - [52, click, 639, 584]
+  - [57, key, Escape]
+  - [62, key, Escape]
+  # Reopen on a different ally and check focus wraps from Close to Details.
+  - [67, click, 100, 232]
+  - [72, key, Shift+Tab]
+  - [77, key, Return]
+  - [82, key, Escape]
+  - [87, move, 960, 595]

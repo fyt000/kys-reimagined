@@ -45,7 +45,7 @@ public:
         UiPoint delta{};
         if (nav.dx() && keys_ == Keys::All) delta.x = nav.dx() * 30.f;
         else if (nav.dy() && keys_ != Keys::Pages) delta.y = nav.dy() * 30.f;
-        else if (nav.action == PageUp || nav.action == PageDown) delta.y = float(nav.step() * std::max(1, viewport().h - 30));
+        else if (nav.isPage()) delta.y = float(nav.step() * std::max(1, viewport().h - 30));
         else if (nav.action == First) delta.y = -offset_.y;
         else if (nav.action == Last) delta.y = maximum_.y - offset_.y;
         else return false;

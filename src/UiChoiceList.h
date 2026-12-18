@@ -1,14 +1,21 @@
 #pragma once
 
+#include "GameUtil.h"
+#include "UiGestures.h"
 #include "UiScrollArea.h"
+#include <functional>
 
 // Fixed-height rows and multi-column cards share clipping, hit testing and keyboard reveal.
 class UiGrid : public UiScrollArea
 {
 public:
-    using UiScrollArea::UiScrollArea;
+    explicit UiGrid(std::function<void(int)> pick, Keys keys = Keys::All) : UiScrollArea(keys), pick_(std::move(pick)) {}
+    void onDoubleClick(std::function<UiAction(int)> shortcut) { shortcut_ = std::move(shortcut); }
+    void resetClicks() { clicks_.reset(); }
+
     void layoutChoices(UiRect frame, int count, int rowStep, int columns = 1, UiSize gap = {})
     {
+        if (count_ != count || columns_ != columns) resetClicks();
         count_ = count;
         columns_ = columns;
         gap_ = gap;
@@ -56,12 +63,37 @@ protected:
         return column < columns_ && index < count_ && x % step_.w < step_.w - gap_.w
             && y % step_.h < step_.h - gap_.h ? index : -1;
     }
+
+private:
+    // The containing screen routes navigation when the grid shares focus with a detail panel.
+    bool onNavigate(UiNavigation) override { return false; }
+    bool onTap(UiPoint start, UiPoint end, const PointerEvent& event) final
+    {
+        const int index = itemAt(start);
+        if (index < 0 || index != itemAt(end))
+        {
+            resetClicks();
+            return false;
+        }
+        pick_(index);
+        if (!shortcut_) return false;
+        auto action = shortcut_(index);
+        if (!action || std::exchange(clickOffset_, offset().y) != offset().y) resetClicks();
+        const bool touch = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
+        if (action && clicks_.release(std::to_string(index), event.clicks, event.timestamp, touch)) activate(action);
+        return false;
+    }
+
+    std::function<void(int)> pick_;
+    std::function<UiAction(int)> shortcut_;
+    UiClickSequence clicks_;
+    float clickOffset_{};
 };
 
 class UiChoiceList : public UiGrid
 {
 public:
-    using UiGrid::UiGrid;
+    explicit UiChoiceList(Keys keys = Keys::All) : UiGrid([this](int i) { select(i); activate(); }, keys) {}
     int selected() const { return selected_; }
     void select(int i)
     {
@@ -75,20 +107,12 @@ private:
     {
         using enum UiNavigation::Action;
         if (!count_) return false;
-        int step = nav.step();
+        int step = nav.step(columns_);
         if (nav.action == First || nav.action == Last) step *= count_;
-        else if (nav.action == PageUp || nav.action == PageDown) step *= std::max(1, viewport().h / step_.h);
+        else if (nav.isPage()) step *= columns_ * std::max(1, viewport().h / step_.h);
         else if (keys_ == Keys::Vertical && !nav.dy()) return false;
         select(std::clamp(selected_ + step, 0, count_ - 1));
         return true;
     }
-    bool onTap(UiPoint start, UiPoint end, const PointerEvent&) override
-    {
-        int i = itemAt(start);
-        if (i < 0 || i != itemAt(end)) return false;
-        select(i);
-        return true;
-    }
-
     int selected_{};
 };

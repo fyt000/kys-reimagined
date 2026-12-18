@@ -92,7 +92,7 @@ protected:
     void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
     bool usesKeyboardFocus() const { return keyboard_; }
     bool pointerOver() const;
-    Widget* hoverTarget();
+    bool drawHoverPreview();
     static void invalidatePointerOwnership();
     void invalidateInteractions();
 
@@ -100,6 +100,7 @@ protected:
     virtual void drawBackground() {}
     virtual void draw() {}
     virtual void drawTopmostOverlay() {}
+    virtual bool drawPreview() const { return false; }
     virtual bool onNavigate(UiNavigation) { return false; }
     virtual PointerResult onPointerEvent(const PointerEvent&) { return PointerResult::Ignored; }
     virtual void onDirectTouch(const PointerEvent&) {}
@@ -137,6 +138,7 @@ private:
     virtual bool awaitingResult() const { return false; }
     void confirm(Widget* target);
     void updateHover(Clock::time_point now);
+    Widget* hoverTarget();
     Widget* focusedLeaf();
     Widget* findPointerTarget(UiPoint point);
     bool contains(const Widget* target) const;

@@ -1,167 +1,14 @@
 #ifndef KYS_SRC_CHESS_CHARACTER_UI_H
 #define KYS_SRC_CHESS_CHARACTER_UI_H
 
-#include "ChessGlossaryUi.h"
-
 #include "ChessCharacterPresentation.h"
+#include "ChessGlossaryUi.h"
 #include "ChessUiStyle.h"
-#include "UIRenderer.h"
-#include "Save.h"
-#include "UiGeometry.h"
+#include "UiControls.h"
+#include "UiPages.h"
 
 namespace KysChess
 {
-inline void drawChessCharacterIdentity(const ChessCharacterPresentation& character, UiRect frame, int size,
-    int titleReserve = 0)
-{
-    using namespace ChessUiStyle;
-    const int portrait = frame.h;
-    asset("head", character.headId, { frame.x, frame.y, portrait, portrait });
-    if (character.banned)
-    {
-        bannedOutline({ frame.x, frame.y, portrait, portrait });
-    }
-    const int x = frame.x + portrait + 12;
-    const int width = frame.w - portrait - 12 - (character.growthSummary ? 68 : 0);
-    label(character.name, size, x, frame.y + 2,
-        character.showCost ? chessPieceTierColor(character.cost) : ink, width - titleReserve);
-    const bool showContext = character.context != "商店預覽" && character.context != "圖鑑預覽";
-    label((character.showCost ? std::format("{} · {}星", chessPieceCostLabel(character.printedCost, character.cost), character.star) : std::format("{}星", character.star))
-            + (frame.h < 78 && showContext ? " · " + character.context : ""),
-        size * 3 / 4,
-        x, frame.y + size + 10, chessPieceTierColor(character.cost), width);
-    if (showContext && frame.h >= 78)
-    {
-        label(character.context, size * 3 / 4, x, frame.y + size * 2 + 10,
-            character.banned ? negative : muted, width);
-    }
-}
-
-inline ChessInfoCardContent chessCharacterStatInfo(
-    const ChessCharacterPresentation& character, int statIndex, std::string_view name, int value)
-{
-    using namespace ChessUiStyle;
-    const auto safeValue = std::max(0, value);
-    switch (statIndex)
-    {
-    case 0:
-        return { .title = std::format("生命 · {}", value),
-            .description = "最大生命值。歸零時角色退場。",
-            .titleColor = positive };
-    case 1:
-        return { .title = std::format("攻擊 · {}", value),
-            .description = "決定普通攻擊與絕招的基礎傷害。",
-            .titleColor = negative };
-    case 2:
-        return { .title = std::format("防禦 · {}", value),
-            .description = "降低受到物理與武學攻擊的傷害；純粹與流血傷害不受防禦減免。",
-            .titleColor = ink };
-    case 3:
-        return { .title = std::format("輕功 · {}", value),
-            .description = std::format(
-                "同時影響移動速度與出招攻速。\n目前輕功提供 +{:.2f}/秒 基礎攻速（每 25 點 +0.10/秒）。",
-                safeValue * 0.004),
-            .titleColor = context };
-    case 4:
-    case 5:
-    case 6:
-    case 7:
-    {
-        const int magicType = statIndex - 3;
-        const bool used = character.activeMagicTypes[magicType];
-        const std::string description = used
-            ? std::format(
-                "本星招式使用{}，提供 +{:.2f}/秒 基礎攻速（每 25 點 +0.10/秒）。\n"
-                "攻防對抗：雙方{}每差 4 點增減 1% 傷害（上限 ±15%）。",
-                name, safeValue * 0.004, name)
-            : std::format(
-                "本星招式未使用（仍參與防禦對抗：承受同類{}武學時，雙方每差 4 點增減 1% 傷害，上限 ±15%）。",
-                name);
-        return { .title = std::format("{} · {}", name, value),
-            .description = description,
-            .titleColor = used ? gold : muted };
-    }
-    default:
-        return { .title = std::format("{} · {}", name, value), .description = {}, .titleColor = ink };
-    }
-}
-
-inline void drawChessCharacterStatCell(const ChessCharacterPresentation& character,
-    const std::pair<std::string, int>& stat, int index, UiRect cell, int size)
-{
-    using namespace ChessUiStyle;
-    const bool isWeapon = index >= 4 && index <= 7;
-    const bool activeWeapon = isWeapon && character.activeMagicTypes[index - 3];
-    const Color labelColor = activeWeapon ? gold : muted;
-    const Color valueColor = index == 0 ? positive :
-        index == 1                      ? negative :
-        index == 3                      ? context :
-        isWeapon                        ? (activeWeapon ? gold : muted) :
-                                          ink;
-    label(stat.first, size * 3 / 4, cell.x, cell.y, labelColor, cell.w - 8);
-    label(std::to_string(stat.second), size, cell.x, cell.y + size, valueColor, cell.w - 8);
-}
-
-// Summary and full views share item IDs, icons, values, and semantic colors; each container paginates full effects.
-inline UiRect drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect frame, int size,
-    bool stacked = false, int secondLineRightReserve = 0)
-{
-    using namespace ChessUiStyle;
-    const bool hasArt = !entry.imageGroup.empty();
-    const int art = std::min(frame.h - 8, size + 12);
-    int x = frame.x + 4;
-    int titleX = x;
-    if (hasArt)
-    {
-        asset(entry.imageGroup, entry.imageId, { x, frame.y + 4, art, art }, false, std::nullopt);
-        x += art + 8;
-        titleX = x;
-    }
-    else if (entry.ultimate)
-    {
-        // Compact inline ultimate emblem beside the title so long names and the stacked stats row keep full width.
-        const int ultIcon = std::min(18, size);
-        asset("chess-preparation", iconId(Icon::Ultimate),
-            { titleX, frame.y + 6 + (size - ultIcon) / 2, ultIcon, ultIcon }, false, gold);
-        titleX += ultIcon + 5;
-    }
-    const auto color = entry.ultimate ? gold : entry.active ? positive :
-                                                              ink;
-    const auto title = entry.title;
-    const auto& value = entry.value;
-    const int valueSize = entry.imageGroup == "chess-synergies" ? size + 2 : size - 2;
-    const int formIconSize = stacked ? 18 : size;
-    const int formIconSpace = formIconSize + 4;
-    const std::string formText = entry.attackForm
-        ? std::string(chessAttackFormLabel(*entry.attackForm))
-        : std::string{};
-    const int formTextWidth = entry.attackForm ? displayTextAdvance(formText, valueSize) : 0;
-    const int styleWidth = entry.attackForm ? formIconSpace + formTextWidth + 8 : 0;
-    const int valueWidth = Font::getTextDrawSize(value) * valueSize / 2 + 12 + styleWidth;
-    label(title, size, titleX, frame.y + 6, color,
-        std::max(0, frame.x + frame.w - titleX - (stacked ? 4 : valueWidth)));
-    const int valueX = stacked ? x : frame.x + frame.w - valueWidth;
-    const int valueY = frame.y + (stacked ? size + 12 : 6);
-    if (entry.attackForm)
-    {
-        asset("chess-preparation", iconId(attackFormIcon(*entry.attackForm)),
-            {valueX, valueY, formIconSize, formIconSize}, false, stacked ? context : ink);
-        label(formText, valueSize, valueX + formIconSpace, valueY,
-            stacked ? context : muted, std::max(0, styleWidth - formIconSpace));
-        if (stacked && formTextWidth > 0)
-        {
-            drawClickableUnderline(valueX + formIconSpace, valueY + valueSize, formTextWidth, context);
-        }
-    }
-    const int availableValueWidth = stacked
-        ? std::max(0, frame.x + frame.w - valueX - styleWidth - secondLineRightReserve)
-        : std::max(0, valueWidth - styleWidth);
-    label(value, valueSize, valueX + styleWidth, valueY,
-        entry.imageGroup == "chess-synergies" && entry.active ? positive : muted,
-        availableValueWidth);
-    return {valueX, valueY - 3, styleWidth, formIconSize + 6};
-}
-
 inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, UiRect frame)
 {
     using namespace ChessUiStyle;
@@ -172,322 +19,71 @@ inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, UiRe
         entry.active ? positive : muted, frame.w - 34);
 }
 
-inline void drawChessPager(UiRect frame, const UiPages& pages, auto bind, const std::string& caption = {})
+// Each host inserts these buttons in its own focus order.
+struct ChessPanelButtonOptions
 {
-    using namespace ChessUiStyle;
-    if (pages.count() == 1) return;
-    const auto next = UiGeometry::takeRight(frame, 44, 8);
-    const auto previous = UiGeometry::takeRight(frame, 44, 8);
-    label(caption.empty() ? pages.caption() : caption, Type::body, frame.x, frame.y + (frame.h - Type::body) / 2, muted, frame.w);
-    bind(-1, previous, Icon::Left, "上一頁");
-    bind(1, next, Icon::Right, "下一頁");
-}
-
-struct ChessInspectorControl
-{
-    std::string key;
-    UiRect frame{};
-    UiAction activate;
-    std::string label;
+    bool primary{};
     std::optional<ChessUiStyle::Icon> icon;
-    bool selected{};
-    bool action{};
+    bool selected{}, action{};
     std::string tooltip;
     std::optional<int> equipmentSlot;
-    std::optional<ChessInfoCardContent> infoCard;
-    UIRenderer::Drawing drawing;
+    bool enabled = true;
 };
 
-struct ChessInspectorContent
+using ChessPanelPlacement = std::function<ChessPanelControl&(
+    std::string, UiRect, std::optional<std::string>, UiAction, ChessPanelButtonOptions)>;
+using ChessPanelRefresh = std::function<void(std::string)>;
+
+std::string chessPageKey(const std::string& key, int step);
+void drawChessPager(UiRect frame, UiPages& pages, const std::string& key, const ChessPanelPlacement& place,
+    const ChessPanelRefresh& refresh, const std::string& caption = {});
+void bindChessTerms(std::span<const ChessTermMark> marks, const std::string& key, const ChessPanelPlacement& place);
+
+class ChessPanelControls : public UiKeyedControls<ChessPanelControl>
 {
-    UIRenderer::Drawing drawing;
-    std::vector<ChessInspectorControl> controls;
-    std::vector<ChessTermMark> glossaryMarks;
-    UiRect pager{};
+public:
+    using UiKeyedControls::UiKeyedControls;
+    ChessPanelControl& button(std::string key, UiRect frame, std::optional<std::string> label,
+        UiAction activate, ChessPanelButtonOptions options = {});
+    ChessPanelPlacement panelButtons() { return std::bind_front(&ChessPanelControls::button, this); }
 };
 
 struct ChessInspectorActions
 {
+    ChessPanelPlacement place;
     std::function<UiAction(int)> combo;
     std::function<void(int)> equip;
-    std::function<void()> refresh;
+    ChessPanelRefresh refresh;
     std::function<void()> favoriteChanged;
 };
 
-inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacterPresentation& character,
-    UiRect frame, ChessCharacterInspectorState& state, ChessInspectorActions actions,
-    std::optional<UiRect> navigationFrame = std::nullopt)
+class ChessCharacterInspector
 {
-    using namespace ChessUiStyle;
-    ChessInspectorContent content;
-    auto* renderer = UIRenderer::getInstance();
-    const auto navigate = [&](ChessCharacterInspectorState next) -> UiAction {
-        return [&state, next, refresh = actions.refresh] {
-            state = next;
-            if (refresh) refresh();
-        };
-    };
-    const auto section = [&](int tab, int entry = 0) {
-        return navigate({.expanded = true, .section = tab, .entry = entry});
-    };
-    const auto info = [&](std::string key, UiRect area, ChessInfoCardContent card) {
-        content.controls.push_back({.key = std::move(key), .frame = area, .activate = chessInfoPopoverAction(area, card),
-            .infoCard = std::move(card)});
-    };
-    const auto stats = [&](UiRect area, int rows) {
-        const auto values = chessCharacterStats(character.stats);
-        const int w = area.w / 4, h = area.h / rows;
-        for (int i = 0; i < 4 * rows; ++i)
-        {
-            const UiRect cell{area.x + i % 4 * w, area.y + i / 4 * h, w - 4, h - (rows > 1 ? 4 : 0)};
-            info(std::format("stat:{}", i), cell, chessCharacterStatInfo(character, i, values[i].first, values[i].second));
-            auto recording = renderer->record(content.controls.back().drawing);
-            drawChessCharacterStatCell(character, values[i], i, cell, 24);
-        }
-    };
-    const auto equipmentAction = [&](int slot) -> UiAction {
-        if (!actions.equip) return section(2, slot);
-        return [equip = actions.equip, slot] { equip(slot); };
-    };
-    {
-        auto recording = renderer->record(content.drawing);
-        auto body = UiGeometry::inset(frame, 12);
-        const auto footer = UiGeometry::takeBottom(body, 44);
-        const auto identity = UiGeometry::takeTop(body, 78, state.expanded ? 12 : 6);
-        const int x = identity.x, y = identity.y, width = identity.w;
-        drawChessCharacterIdentity(character, identity, 24, actions.favoriteChanged ? 44 : 0);
-        if (character.growthSummary)
-        {
-            const auto growth = *character.growthSummary;
-            for (int i = 0; i < (growth.showLuck ? 2 : 1); ++i)
-            {
-                const UiRect area{ x + width - 64, y + i * 32, 64, 30 };
-                const auto symbol = i == 0 ? Icon::Victory : Icon::Luck;
-                const auto value = std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks);
-                content.controls.push_back({ .key = std::format("growth:{}", i), .frame = area,
-                    .activate = section(0), .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon)
-                                      : std::format("賭運 {} 層 · 免死與戰鬥重擲機率 {}%", growth.luckStacks, growth.luckChance) });
-                auto controlRecording = renderer->record(content.controls.back().drawing);
-                asset("chess-preparation", iconId(symbol), { area.x, area.y + 3, 24, 24 }, false, gold);
-                label(value, 16, area.x + 28, area.y + 7, ink, area.w - 28);
-            }
-        }
-        if (!state.expanded)
-        {
-            stats(UiGeometry::takeTop(body, 56, 4), 1);
-            const auto abilities = UiGeometry::takeTop(body, 86, 8);
-            for (int i = 0; i < std::min(2, static_cast<int>(character.abilities.size())); ++i)
-            {
-                const int index = i == 1 ? static_cast<int>(character.abilities.size()) - 1 : 0;
-                const UiRect area{ x, abilities.y + i * 44, width, 42 };
-                content.controls.push_back({ .key = std::format("ability:{}", index), .frame = area,
-                    .activate = section(1, index), .tooltip = character.abilities[index].tooltip });
-                auto controlRecording = renderer->record(content.controls.back().drawing);
-                drawChessCharacterEntry(character.abilities[index], area, 20, false);
-            }
-            const auto equipmentRow = UiGeometry::takeTop(body, 54, 4);
-            for (int slot = 0; slot < 2; ++slot)
-            {
-                const auto area = UiGeometry::gridCell(equipmentRow, slot, 2, 1, { 8, 0 });
-                const auto& equipment = character.equipment[slot];
-                const bool pick = bool(actions.equip);
-                content.controls.push_back({ .key = std::format("equipment:{}", slot), .frame = area,
-                    .activate = equipmentAction(slot),
-                    .tooltip = pick ? (equipment.id < 0 ? (slot == 0 ? "選擇武器" : "選擇防具") : (slot == 0 ? "更換武器" : "更換防具"))
-                                    : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具")
-                                                       : "查看裝備效果",
-                    .equipmentSlot = pick ? std::optional(slot) : std::nullopt });
-                auto controlRecording = renderer->record(content.controls.back().drawing);
-                if (equipment.id < 0)
-                {
-                    controlLabel(area, pick ? equipment.title : "—", 16,
-                        muted, slot == 0 ? Icon::Sword : Icon::Armor, muted);
-                }
-                else
-                {
-                    drawChessCharacterEntry(equipment, area, 18, true);
-                }
-            }
-            const int synergyCount = static_cast<int>(character.synergies.size());
-            const bool compactSynergies = synergyCount > 4;
-            const int synergyColumns = compactSynergies ? 3 : 2;
-            const int synergyRowHeight = compactSynergies ? std::min(52, 104 / ((synergyCount + 2) / 3)) : 52;
-            for (int i = 0; i < synergyCount; ++i)
-            {
-                const UiRect area{ x + i % synergyColumns * (width + 8) / synergyColumns,
-                    body.y + i / synergyColumns * synergyRowHeight,
-                    (width + 8) / synergyColumns - 8, synergyRowHeight - 2 };
-                const auto& synergy = character.synergies[i];
-                content.controls.push_back({ .key = std::format("synergy:{}", synergy.id), .frame = area,
-                    .activate = section(3, i), .tooltip = synergy.tooltip });
-                auto controlRecording = renderer->record(content.controls.back().drawing);
-                if (compactSynergies)
-                {
-                    drawChessCharacterSynergyIcon(synergy, area);
-                }
-                else
-                {
-                    drawChessCharacterEntry(synergy, area, 18, true);
-                }
-            }
-            content.controls.push_back({ .key = "details", .frame = navigationFrame.value_or(footer),
-                .activate = section(0), .label = "詳細資料", .icon = Icon::List, .action = true });
-        }
-        else
-        {
-            const auto summaryButton = navigationFrame.value_or(UiRect{x + width - 148, footer.y, 148, 44});
-            const auto tabs = UiGeometry::takeTop(body, 44, 16);
-            constexpr std::array names{ "屬性", "武學", "裝備", "羈絆" };
-            for (int i = 0; i < 4; ++i)
-            {
-                content.controls.push_back({ .key = std::format("tab:{}", i),
-                    .frame = {x + i * width / 4, tabs.y, width / 4 - 4, tabs.h},
-                    .activate = section(i), .label = names[i], .selected = state.section == i });
-            }
-            auto& paging = state.pages;
-            if (state.section == 0)
-            {
-                const auto statsFrame = UiGeometry::takeTop(body, 132, 12);
-                std::vector<std::pair<std::string, int>> gains;
-                if (character.growthSummary)
-                {
-                    for (const auto& stat : chessCharacterStats(character.growthSummary->stats))
-                    {
-                        if (stat.second != 0)
-                        {
-                            gains.push_back(stat);
-                        }
-                    }
-                }
-                const int growthRowHeight = 34;
-                int contextHeight = character.statsNote.empty() ? 0 : 48;
-                if (character.growthSummary)
-                {
-                    contextHeight = 28 + std::max(1, (static_cast<int>(gains.size()) + 3) / 4) * growthRowHeight;
-                }
-                const bool contextPage = contextHeight > body.h;
-                paging.layout(contextPage ? 2 : 1);
-                if (!contextPage || paging.index() == 0) stats(statsFrame, 2);
-                if (!contextPage || paging.index() == 1)
-                {
-                    const int top = contextPage ? statsFrame.y : body.y;
-                    if (character.growthSummary)
-                    {
-                        label("勝場加成", 18, x, top, gold, width);
-                        if (gains.empty())
-                        {
-                            label("尚無加成", 16, x, top + 28, muted, width);
-                        }
-                        for (int i = 0; i < static_cast<int>(gains.size()); ++i)
-                        {
-                            const int px = x + (i % 4) * width / 4, py = top + 28 + (i / 4) * growthRowHeight;
-                            label(gains[i].first, 14, px, py, muted, width / 4 - 8);
-                            label(std::format("{:+}", gains[i].second), 16, px, py + 16, positive, width / 4 - 8);
-                        }
-                    }
-                    else
-                    {
-                        label(character.statsNote, 15, x, top, muted, width, 2);
-                    }
-                }
-            }
-            else
-            {
-                const std::span<const ChessCharacterEntry> entries = state.section == 1 ? std::span(character.abilities) : state.section == 3 ? std::span(character.synergies) :
-                                                                                                                                                std::span<const ChessCharacterEntry>(character.equipment);
-                const int textSize = state.section == 1 ? Type::body : 19;
-                state.entry = std::clamp(state.entry, 0, std::max(0, static_cast<int>(entries.size()) - 1));
-                if (entries.empty())
-                {
-                    label("無", textSize, x, body.y, muted, width);
-                }
-                else
-                {
-                    const auto& selected = entries[state.entry];
-                    const int navWidth = 40;
-                    const auto heading = UiGeometry::takeTop(body, 64, 8);
-                    if (state.entry > 0)
-                    {
-                        content.controls.push_back({ .key = "previous", .frame = {x, heading.y, navWidth, heading.h},
-                            .activate = section(state.section, state.entry - 1), .icon = Icon::Left,
-                            .tooltip = std::string("上一項") + names[state.section] });
-                    }
-                    if (state.entry + 1 < static_cast<int>(entries.size()))
-                    {
-                        content.controls.push_back({ .key = "next", .frame = {x + width - navWidth, heading.y, navWidth, heading.h},
-                            .activate = section(state.section, state.entry + 1), .icon = Icon::Right,
-                            .tooltip = std::string("下一項") + names[state.section] });
-                    }
-                    const std::string speedText = selected.attackSpeed
-                        ? std::format("{:.2f}攻擊/s", *selected.attackSpeed)
-                        : std::string{};
-                    const int speedTextWidth = speedText.empty() ? 0 : displayTextAdvance(speedText, Type::metadata);
-                    const int speedWidth = speedText.empty() ? 0 : speedTextWidth + 10;
-                    const UiRect entryFrame{ x + navWidth + 4, heading.y, width - navWidth * 2 - 8, heading.h };
-                    const auto formTag = drawChessCharacterEntry(selected, entryFrame, 20, true, speedWidth + 4);
-                    if (selected.attackForm)
-                    {
-                        assert(selected.attackReachPixels);
-                        info("form", formTag, {
-                                .title = chessAttackFormLabel(*selected.attackForm),
-                                .rows = {
-                                    {.text = std::format("{} · 出招距離 {:.0f} 像素",
-                                        chessMagicTypeLabel(selected.magicType), *selected.attackReachPixels),
-                                        .spacingAfter = 8, .tone = PanelTextTone::Context},
-                                    {.text = selected.attackGeometry.text, .spacingAfter = 5,
-                                        .wrapping = DisplayTextWrapping::Prose, .terms = selected.attackGeometry.terms},
-                                },
-                            });
-                    }
-                    body.h -= 8;    // Leave spacing above the bottom pagination and collapse buttons.
-                    if (state.section == 2 && actions.equip)
-                    {
-                        content.controls.push_back({ .key = "equip", .frame = UiGeometry::takeBottom(body, 44, 8),
-                            .activate = equipmentAction(state.entry), .label = selected.id < 0 ? "選擇裝備" : "更換裝備",
-                            .icon = Icon::Bag,
-                            .action = true,
-                            .equipmentSlot = state.entry });
-                    }
-                    if (state.section == 3)
-                    {
-                        content.controls.push_back({ .key = "combos", .frame = UiGeometry::takeBottom(body, 44, 8),
-                            .activate = actions.combo(selected.id), .label = "羈絆一覽", .icon = Icon::Link, .action = true });
-                    }
-                    if (selected.attackSpeed)
-                    {
-                        const UiRect speedFrame{ entryFrame.x + entryFrame.w - speedWidth, heading.y + 30, speedWidth, 24 };
-                        info("speed", speedFrame, {.title = std::format("攻速 {}", speedText), .rows = selected.attackSpeedDetails});
-                        auto speedRecording = renderer->record(content.controls.back().drawing);
-                        const int textX = speedFrame.x + 5;
-                        const int textY = speedFrame.y + 3;
-                        label(speedText, Type::metadata, textX, textY, context, speedTextWidth + 2);
-                        drawClickableUnderline(textX, textY + Type::metadata, speedTextWidth, context);
-                    }
-                    const auto layout = layoutPanelText(selected.details, body.w - 8, textSize, true);
-                    const auto pages = paginatePanelText(layout, body.h);
-                    paging.layout(int(pages.size()));
-                    content.glossaryMarks = drawChessTermLines(pages[paging.index()], body.x, body.y);
-                }
-            }
-            content.pager = {x, footer.y, std::min(192, width - 156), 44};
-            content.controls.push_back({ .key = "summary", .frame = summaryButton, .activate = navigate({}),
-                .label = "角色摘要", .icon = Icon::Collapse, .action = true });
-        }
-    }
-    if (actions.favoriteChanged)
-    {
-        const int right = frame.x + frame.w - (character.growthSummary ? 68 : 0);
-        const bool favorite = Save::getInstance()->chessFavorites().contains(character.roleId);
-        content.controls.push_back({.key = "favorite", .frame = {right - 48, frame.y + 8, 40, 40},
-            .activate = [role = character.roleId, changed = std::move(actions.favoriteChanged)] {
-                Save::getInstance()->toggleChessFavorite(role);
-                changed();
-            },
-            .icon = favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = favorite,
-            .tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子"});
-    }
-    return content;
-}
-}    // namespace KysChess
+public:
+    bool expanded() const { return section_ != Summary; }
+    void reset(bool expanded = false) { show(expanded ? Stats : Summary); }
+    void showEquipment(int slot) { show(Equipment, slot); }
+    std::string pageButton(int step) const { return chessPageKey(key_ + ":page", step); }
+    bool navigate(UiNavigation navigation);
+    bool wheel(const PointerEvent& event);
+    void layout(const ChessCharacterPresentation& character, UiRect frame, const std::string& key,
+        const ChessInspectorActions& actions,
+        std::optional<UiRect> navigationFrame = std::nullopt);
+
+private:
+    enum Section { Summary = -1, Stats, Abilities, Equipment, Synergies };
+    struct Layout;
+    void show(Section section, int entry = 0);
+    Section section_ = Summary;
+    int entry_{};
+    UiPages pages_;
+    UiRect frame_{};
+    std::string key_;
+};
+
+UiTask<> showChessCharacterDialog(UiFlow ui, ChessCharacterPresentation character,
+    ChessComboBrowseData source, std::optional<int> equipmentSlot = std::nullopt);
+
+} // namespace KysChess
 
 #endif // KYS_SRC_CHESS_CHARACTER_UI_H

@@ -1,7 +1,7 @@
 #include "ChessGlossaryUi.h"
 
 #include "ChessPresentationHelpers.h"
-#include "UiControls.h"
+#include "GameUtil.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
 
@@ -131,7 +131,6 @@ private:
     void rebuild(std::optional<ChessGlossaryTopic> restore = {})
     {
         controls_->clearChildren();
-        links_.clear();
         const bool nested = path_.size() > start_;
         card_.emplace(nested ? topicInfo(path_.back()) : root_, anchor_, path_, true, nested);
         const auto [x, y, w, h] = card_->frame;
@@ -142,8 +141,8 @@ private:
         close->focus();
         for (const auto& mark : card_->marks)
         {
-            auto* link = controls_->addChild<UiRegion>(mark.frame);
-            links_.push_back({mark.topic, link});
+            auto* link = controls_->addChild<ChessTermRegion>(mark.frame);
+            link->topic = mark.topic;
             if (restore == mark.topic)
             {
                 link->focus();
@@ -157,10 +156,7 @@ private:
     }
 
     void draw() override { card_->draw(); }
-    void drawTopmostOverlay() override
-    {
-        drawChessTermPreview(links_, hoverTarget());
-    }
+    void drawTopmostOverlay() override { drawHoverPreview(); }
 
     ChessInfoCardContent root_;
     UiRect anchor_;
@@ -168,7 +164,6 @@ private:
     std::size_t start_;
     UiFocusGroup* controls_{};
     std::optional<DefinitionCard> card_;
-    std::vector<ChessTermTarget> links_;
 };
 }
 
@@ -230,24 +225,68 @@ std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalL
     return links;
 }
 
-std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, const UiScrollArea& body)
+ChessPanelControl& ChessTextArea::link(std::string key, UiRect frame, UiAction activate)
 {
-    const auto clip = body.clipContent();
-    const auto viewport = body.viewport();
-    const int top = int(body.offset().y);
-    while (!lines.empty() && lines.front().y + lines.front().fontSize <= top) lines = lines.subspan(1);
-    while (!lines.empty() && lines.back().y >= top + viewport.h) lines = lines.first(lines.size() - 1);
-    return drawChessTermLines(lines, viewport.x, viewport.y - top);
+    const auto hit = UiGeometry::intersection(frame, viewport());
+    auto& target = links.place(std::move(key), hit.value_or(UiRect{}), std::move(activate), true);
+    target.setVisible(hit.has_value());
+    target.deferTapToParent();
+    return target;
 }
 
-bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget* target)
+void ChessTextArea::addTerms(std::span<const ChessTermMark> marks, std::string_view scope)
 {
-    const auto found = std::ranges::find(targets, target, &ChessTermTarget::control);
-    if (found == targets.end()) return false;
-    const auto frame = found->control->bounds();
-    if (target->hasKeyboardFocus())
+    for (const auto& mark : marks)
+    {
+        const auto hit = UiGeometry::intersection(mark.frame, viewport());
+        if (!hit) continue;
+        auto& term = links.place(std::format("term:{}:{}:{}", scope, mark.sourceRow, mark.sourceOffset),
+            *hit, chessGlossaryAction(*hit, mark.topic), true);
+        term.deferTapToParent();
+        term.topic = mark.topic;
+    }
+}
+
+void ChessTextArea::drawText(std::span<const PanelTextPhysicalLine> lines, std::string_view scope)
+{
+    const auto clip = clipContent();
+    const auto view = viewport();
+    const int top = int(offset().y);
+    while (!lines.empty() && lines.front().y + lines.front().fontSize <= top) lines = lines.subspan(1);
+    while (!lines.empty() && lines.back().y >= top + view.h) lines = lines.first(lines.size() - 1);
+    addTerms(drawChessTermLines(lines, view.x, view.y - top), scope);
+}
+
+bool ChessPanelControl::drawPreview() const
+{
+    if (topic) return ChessTermRegion::drawPreview();
+    if (GameUtil::isMobileDevice()) return false;
+    if (infoCard)
+    {
+        drawChessInfoPreview(*infoCard, bounds());
+        return true;
+    }
+    if (tooltip.empty()) return false;
+    const auto frame = bounds();
+    const int width = 360, size = 18;
+    const PanelTextSourceRow row{.text = tooltip, .spacingAfter = 4,
+        .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(tooltip)};
+    const auto layout = layoutPanelText(std::span(&row, 1), width - 24, size, true);
+    const int height = layout.height + 24;
+    const auto box = UiGeometry::placeNear(frame, { width, height }, { 12, 12, 1256, 696 });
+    popupSurface(box);
+    for (const auto& line : layout.lines)
+        drawChessTermLine(line, box.x + 12, box.y + 12 + line.y, ink);
+    return true;
+}
+
+bool ChessTermRegion::drawPreview() const
+{
+    if (!topic) return false;
+    const auto frame = bounds();
+    if (hasKeyboardFocus())
         UIRenderer::getInstance()->drawRoundedRect(ChessUiStyle::focusLine, frame.x - 1, frame.y - 1, frame.w + 2, frame.h + 2, 3);
-    drawChessGlossaryPreview(found->topic, frame);
+    drawChessGlossaryPreview(*topic, frame);
     return true;
 }
 

@@ -26,6 +26,24 @@ TEST_CASE("Focus follows the widget through vector growth and removal", "[ui][in
     CHECK_FALSE(group.focusedChild());
 }
 
+TEST_CASE("Preview follows nested keyboard focus through hiding and removal", "[ui][interactions][focus]")
+{
+    struct Root : Widget { using Widget::drawHoverPreview; } root;
+    struct Link : UiRegion { bool drawPreview() const override { return true; } };
+    auto* group = root.addChild<Widget>();
+    auto* link = group->addChild<Link>();
+    key(root, SDLK_TAB, SDL_EVENT_KEY_DOWN);
+    link->focus();
+    CHECK(root.drawHoverPreview());
+    group->setVisible(false);
+    CHECK_FALSE(root.drawHoverPreview());
+    group->setVisible(true);
+    link->focus();
+    CHECK(root.drawHoverPreview());
+    group->removeChild(*link);
+    CHECK_FALSE(root.drawHoverPreview());
+}
+
 TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interactions]")
 {
     struct Parent : Widget

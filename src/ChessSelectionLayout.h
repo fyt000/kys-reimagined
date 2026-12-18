@@ -9,7 +9,7 @@
 namespace KysChess
 {
 
-enum class ChessSelectionLayout { Catalogue, ShortChoice, Talent, Overview, Tabbed, CharacterDialog };
+enum class ChessSelectionLayout { Catalogue, ShortChoice, Talent, Overview, Tabbed };
 
 inline constexpr UiRect chessTalentSelectionTableFrame{ 336, 256, 908, 382 };
 inline constexpr int chessTalentSelectionTableFontSize = 20;
@@ -42,8 +42,7 @@ constexpr ChessSelectionGrid chessSelectionGrid(ChessSelectionLayout layout, boo
     case Overview: return {1, browseOnly ? 60 : 50, {0, browseOnly ? 4 : 6}, true};
     case ShortChoice: return {3, 504, {12, 0}};
     case Talent: return {1, 104, {0, 8}};
-    case Tabbed:
-    case CharacterDialog: return {};
+    case Tabbed: return {};
     }
     std::unreachable();
 }
