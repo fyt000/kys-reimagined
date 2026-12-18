@@ -92,13 +92,19 @@ For the Windows and WASM guides, install `tools/promo/requirements.txt` and buil
 
 For art edits, download the original [fighter](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1), [battle VFX](https://github.com/fyt000/kys-reimagined/releases/tag/battle-vfx-sources-v1), [biome](https://github.com/fyt000/kys-reimagined/releases/tag/biome-sources-v1) or [UI](https://github.com/fyt000/kys-reimagined/releases/tag/ui-sources-v1) artwork from GitHub Releases.
 
-The fighter archive includes lossless body and effect layers for 98 fighters, accepted source sheets, alignment and playback metadata, additional references and individual checksums. To edit fighters, run this in an authoring directory outside the checkout.
+The v2 fighter archive contains the December 15 baseline for 219 fighters and 220 portrait masters. The [December 19 editing supplement](https://github.com/fyt000/kys-reimagined/releases/download/fighter-sources-v1/kys-hd-fighter-edits-20261219.zip) adds the revised full-frame PNGs for heads 57, 69, 97, 145, 161, 603, 605 and 690, plus five updated portraits. Each archive has its own manifest. Check the runtime hash against the current checkout before editing. Run these commands in an authoring directory outside the checkout.
 
 ```powershell
-gh release download fighter-sources-v1 --repo fyt000/kys-reimagined --pattern kys-hd-fighter-sources-v1.zip
-$zip = 'kys-hd-fighter-sources-v1.zip'
-if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'b8c16aff879bb46e08eb7340752da5a27c28e188f9d1a8d3555efb0fef17292e') { throw 'Unexpected fighter source archive' }
-Expand-Archive -LiteralPath $zip -DestinationPath .
+$archives = @{
+    'kys-hd-fighter-sources-v2.zip' = '568d00a290a85875d24d6605347c18a4acec176a48fe6f3d12e3c28aacc5eea2'
+    'kys-hd-fighter-edits-20261219.zip' = '987a5aba6c52ee5662a1e1ef44eb2a064f2e7b8c07ac7a0651b619f0838180a2'
+}
+foreach ($zip in $archives.Keys) {
+    gh release download fighter-sources-v1 --repo fyt000/kys-reimagined --pattern $zip
+    if ($LASTEXITCODE -ne 0) { throw "Download failed for $zip" }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $archives[$zip]) { throw "Unexpected checksum for $zip" }
+    Expand-Archive -LiteralPath $zip -DestinationPath .
+}
 ```
 
 ## Origin & License Notices

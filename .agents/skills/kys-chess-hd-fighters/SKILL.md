@@ -14,7 +14,7 @@ The legacy authoring workspace usually has a directory named `hd-chess-pool/`. I
 ## Restore or revise
 
 - **First restoration.** Read `fightframe.txt` and the per-frame pivots in `index.txt` or `index.ka`. Map distinct body poses in `poses.txt` and run `prepare.py`. Reuse the same painting for held frames, even as effects change. Derive timing per move and facing. 喬峰’s three poses are specific to his move.
-- **Generate.** Give Hydrogen Low’s Nano Banana up to three actual image inputs in order. Use the distinct-pose sheet for exact layout, `full.png` for motion and `portrait.png` for likeness. Request a transparent 3:4 PNG, exact rows and columns, elevated isometric camera, consistent painted wuxia style and separated figures without effects. Save each result as `<stem>-out.png`.
+- **Generate.** Use Gemini Helium (`gemini-helium`) in Antigravity. Select Low only if the provider lists it for Helium. Otherwise omit the effort setting. Give Nano Banana up to three actual image inputs in order. Use the distinct-pose sheet for exact layout, `full.png` for motion and `portrait.png` for likeness. Request a transparent 3:4 PNG, exact rows and columns, elevated isometric camera, consistent painted wuxia style and separated figures without effects. Save each result as `<stem>-out.png`.
 - **Revisions.** Feed the accepted HD sheet back as image 1. Request one precise change and lock the rest. For example, “Recolor only pink fabric to apricot. Preserve every face, fold, outline, pose, position and transparent pixel.” Use an already recolored sheet as palette reference. For a retouch, specify rows and columns and import only those cells. Keep distinct stems for trials. See `original-edits.json`.
 
 ## Pack and check
