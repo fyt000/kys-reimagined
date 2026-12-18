@@ -238,6 +238,12 @@ function Get-WasmManifestFileName
     'kys_manifest.js'
 }
 
+function Get-WasmTextureFolders
+{
+    'resource/cloud'
+    'resource/item'
+}
+
 function Initialize-WasmGameAssets
 {
     param(
@@ -267,6 +273,15 @@ function Initialize-WasmGameAssets
     }
 
     Copy-ReleaseGameAssets -SourceGameDir $SourceGameDir -DestinationGameDir $DestinationGameDir -Version $Version
+    Write-Host '=== Packing WASM textures ==='
+    $folders = Get-WasmTextureFolders | ForEach-Object { Join-Path $DestinationGameDir $_ }
+    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
+        (Join-Path $WasmDir 'pack_textures.py')
+        $folders
+    )
+    # Only remove the staged copies once every archive has been verified.
+    Remove-Item -LiteralPath $folders -Recurse
+
     foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
     {
         $requiredPath = Join-Path $DestinationGameDir $requiredAsset
@@ -333,6 +348,7 @@ function Get-WasmSiteAssetNames
 
 function Get-WasmRequiredGameAssetNames
 {
+    Get-WasmTextureFolders | ForEach-Object { "$_.zip" }
     @(
         'resource/chess-walk.zip'
         'resource/kit-palace-estate.zip'
@@ -377,6 +393,7 @@ function Get-WasmRequiredManifestGameAssetNames
 
 function Get-WasmExcludedGameAssetNames
 {
+    Get-WasmTextureFolders
     'config/chess_battle_maps.yaml'
     'config/chess_battlefields.yaml'
     'config/chess_roles.yaml'
@@ -436,6 +453,15 @@ function Test-WasmManifestIncludedGameAsset
     return -not $excludedAssets.Contains($normalized)
 }
 
+function Get-WasmAssetHash([System.IO.Stream]$Stream)
+{
+    try {
+        [Convert]::ToBase64String([System.Security.Cryptography.SHA256]::HashData($Stream))
+    } finally {
+        $Stream.Dispose()
+    }
+}
+
 function Assert-WasmManifestContent
 {
     param(
@@ -445,21 +471,26 @@ function Assert-WasmManifestContent
         [Parameter(Mandatory = $true)]
         [string]$Source,
 
-        [System.Collections.Generic.IDictionary[string, long]]$ExpectedGameFileSizes = $null
+        [System.Collections.Generic.IDictionary[string, long]]$ExpectedGameFileSizes,
+        [System.Collections.Generic.IDictionary[string, string]]$ExpectedGameFileHashes
     )
 
-    $pattern = '\A(?:[ \t]*//[^\r\n]*\r?\n)*var KYS_MANIFEST = \{\r?\n  dirs: (\[[^\r\n]*\]),\r?\n  files: (\[[^\r\n]*\]),\r?\n  sizes: (\[[^\r\n]*\])\r?\n\};\r?\n?\z'
+    $pattern = '\A(?:[ \t]*//[^\r\n]*\r?\n)*var KYS_MANIFEST = \{\r?\n  dirs: (\[[^\r\n]*\]),\r?\n  files: (\[[^\r\n]*\]),\r?\n  sizes: (\[[^\r\n]*\]),\r?\n  hashes: (\[[^\r\n]*\])\r?\n\};\r?\n?\z'
     $match = [regex]::Match($Content, $pattern)
     if (-not $match.Success)
     {
         throw "WASM asset manifest does not match the generated KYS_MANIFEST format: $Source"
     }
 
-    $manifestJson = '{"dirs":' + $match.Groups[1].Value + ',"files":' + $match.Groups[2].Value + ',"sizes":' + $match.Groups[3].Value + '}'
+    $manifestJson = '{"dirs":' + $match.Groups[1].Value + ',"files":' + $match.Groups[2].Value + ',"sizes":' + $match.Groups[3].Value + ',"hashes":' + $match.Groups[4].Value + '}'
     $manifest = ConvertFrom-Json -InputObject $manifestJson
     if ($manifest.dirs -isnot [System.Array] -or $manifest.files -isnot [System.Array] -or $manifest.sizes -isnot [System.Array])
     {
         throw "WASM asset manifest dirs, files, and sizes must be arrays: $Source"
+    }
+    if ($manifest.hashes -isnot [System.Array] -or $manifest.hashes.Count -ne $manifest.files.Count)
+    {
+        throw "WASM asset manifest requires one SHA-256 hash per file: $Source"
     }
     if ($manifest.sizes.Count -ne $manifest.files.Count)
     {
@@ -513,6 +544,11 @@ function Assert-WasmManifestContent
             throw "WASM asset manifest files contains duplicate entry '$fileEntry': $Source"
         }
         $fileSizes[$fileEntry] = [long]$sizeEntry
+        if ($manifest.hashes[$i] -isnot [string] -or -not $ExpectedGameFileHashes.ContainsKey($fileEntry) -or
+            $manifest.hashes[$i] -cne $ExpectedGameFileHashes[$fileEntry])
+        {
+            throw "WASM asset manifest hash mismatch for '$fileEntry': $Source"
+        }
     }
 
     $validateEntry = {
@@ -629,17 +665,19 @@ function Assert-WasmDeploymentDirectory
 
     $gameDir = (Get-Item -LiteralPath (Join-Path $DistDir 'kys\game')).FullName
     $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
+    $expectedGameFileHashes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($filePath in [System.IO.Directory]::EnumerateFiles($gameDir, '*', [System.IO.SearchOption]::AllDirectories))
     {
         $relPath = $filePath.Substring($gameDir.Length + 1).Replace('\', '/')
         if (Test-WasmManifestIncludedGameAsset -RelativePath $relPath)
         {
             $expectedGameFileSizes["/game/$relPath"] = [long]([System.IO.FileInfo]::new($filePath)).Length
+            $expectedGameFileHashes["/game/$relPath"] = Get-WasmAssetHash ([IO.File]::OpenRead($filePath))
         }
     }
 
     $manifestPath = Join-Path $DistDir (Get-WasmManifestFileName)
-    Assert-WasmManifestContent -Content (Get-Content -Raw $manifestPath) -Source $manifestPath -ExpectedGameFileSizes $expectedGameFileSizes
+    Assert-WasmManifestContent -Content (Get-Content -Raw $manifestPath) -Source $manifestPath -ExpectedGameFileSizes $expectedGameFileSizes -ExpectedGameFileHashes $expectedGameFileHashes
 }
 
 function Assert-WasmDeploymentArchive
@@ -733,6 +771,7 @@ function Assert-WasmDeploymentArchive
             }
         }
         $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
+        $expectedGameFileHashes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
         $hasGameAsset = $false
         foreach ($entry in $archive.Entries)
         {
@@ -774,6 +813,7 @@ function Assert-WasmDeploymentArchive
                 if (Test-WasmManifestIncludedGameAsset -RelativePath $relPath)
                 {
                     $expectedGameFileSizes["/game/$relPath"] = [long]$entry.Length
+                    $expectedGameFileHashes["/game/$relPath"] = Get-WasmAssetHash ($entry.Open())
                 }
             }
         }
@@ -802,7 +842,7 @@ function Assert-WasmDeploymentArchive
         $manifestReader = [System.IO.StreamReader]::new($manifestEntry.Open())
         try
         {
-            Assert-WasmManifestContent -Content $manifestReader.ReadToEnd() -Source "$PackagePath/$manifestFileName" -ExpectedGameFileSizes $expectedGameFileSizes
+            Assert-WasmManifestContent -Content $manifestReader.ReadToEnd() -Source "$PackagePath/$manifestFileName" -ExpectedGameFileSizes $expectedGameFileSizes -ExpectedGameFileHashes $expectedGameFileHashes
         }
         finally
         {

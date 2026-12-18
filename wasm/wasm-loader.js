@@ -32,6 +32,21 @@ async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete, fetch
     }), imports);
 }
 
+// Only manifest assets have stable cache keys. Keep the shell and manifest
+// revalidating so a release can change individual files without a cache purge.
+function createManifestFetch(manifest, fetchAsset = fetch) {
+    const hashes = new Map(manifest.files.map((path, i) => ['kys' + path, manifest.hashes[i]]));
+    return (url, options) => {
+        const hash = hashes.get(url);
+        if (!hash) return fetchAsset(url, options);
+        return fetchAsset(url + '?v=' + encodeURIComponent(hash), {
+            ...options,
+            cache: options?.cache === 'reload' ? 'reload' : 'force-cache',
+            integrity: 'sha256-' + hash,
+        });
+    };
+}
+
 // Share background UI requests with synchronous file opens. A pending request
 // never marks its empty manifest entry as usable file data.
 function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
@@ -41,7 +56,10 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const prefetchQueue = new Set();
     const currentTargets = new Set();
     const reservations = new Map();
-    const maxPrefetchBytes = 8 * 1024 * 1024;
+    const memory = globalThis.navigator?.deviceMemory;
+    const constrained = memory <= 2 || globalThis.navigator?.connection?.saveData;
+    const battleRequests = constrained ? 6 : memory >= 8 ? 12 : 8;
+    const battleMiB = constrained ? 8 : memory >= 8 ? 24 : 16;
     let confirmed = false;
     let prefetchBytes = 0;
     let prefetchRequests = 0;
@@ -109,7 +127,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         } catch (error) {
             if (error.name !== 'TypeError') throw error;
         }
-        return fetchAsset(url, options);
+        return fetchAsset(url, {...options, cache: 'reload'});
     }
 
     function download(node, capacity) {
@@ -166,13 +184,12 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         return pending;
     }
 
-    // An earlier screen can leave the whole allowance occupied by files the
-    // player never opened. Reclaim only completed, unused speculative data.
+    // A reroll can leave the allowance occupied by the previous enemy team.
+    // Reclaim only completed, unused data outside the current target set.
     // A foreground read releases its reservation before accessing the bytes.
-    function reserveSpace(bytes) {
-        let needed = prefetchBytes + bytes - maxPrefetchBytes;
+    function reserveSpace(bytes, budget) {
+        let needed = prefetchBytes + bytes - budget;
         if (needed <= 0) return true;
-        if (!confirmed) return false;
         const unused = [];
         for (const [node, size] of reservations) {
             if (!node._loaded || currentTargets.has(node)) continue;
@@ -194,15 +211,16 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
             // Before map selection, speculative traffic yields to the UI. Once the
             // encounter is confirmed, keep the required queue moving during a miss.
             if (!confirmed && foreground.size !== 0) return;
-            const limit = confirmed ? 6 : 2;
+            const limit = confirmed ? battleRequests : 2;
+            const budget = (confirmed ? battleMiB : 8) * 1024 * 1024;
             for (const node of prefetchQueue) {
                 if (prefetchRequests >= limit) break;
                 const bytes = node._lazySize;
-                if (node._loaded || node._loadPromise || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > maxPrefetchBytes) {
+                if (node._loaded || node._loadPromise || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > budget) {
                     prefetchQueue.delete(node);
                     continue;
                 }
-                if (!reserveSpace(bytes)) continue;
+                if (!reserveSpace(bytes, budget)) continue;
                 prefetchQueue.delete(node);
                 reservations.set(node, bytes);
                 prefetchBytes += bytes;

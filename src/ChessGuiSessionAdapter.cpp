@@ -462,6 +462,7 @@ void ChessGuiSessionAdapter::syncManagementFighterPrefetch()
         return;
     }
     auto headIds = chessBattleManagementPrefetchHeadIds(session_.state(), session_.content());
+    enemyPrefetch_.appendHeads(headIds, session_.state(), session_.content(), session_.random());
     if (headIds.empty())
     {
         clearManagementFighterPrefetch();

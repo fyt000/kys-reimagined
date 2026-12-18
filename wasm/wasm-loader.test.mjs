@@ -66,7 +66,30 @@ test('propagates a network failure', async () => {
     await assert.rejects(load('kyschess.wasm.gz', {}), /connection failed/);
 });
 
-function lazyAssets(paths, fetchAsset, progressForAsset) {
+test('manifest assets reuse only matching content and preserve request options', async () => {
+    const requests = [];
+    const create = vm.runInNewContext(source + '\ncreateManifestFetch;');
+    const request = async (url, options) => requests.push([url, options]);
+    const signal = new AbortController().signal;
+    for (const hash of ['a+/=', 'a+/=', 'b+/=']) {
+        const get = create({files: ['/game/fight.zip'], hashes: [hash]}, request);
+        await get('kys/game/fight.zip', {cache: 'no-cache', priority: 'low', signal});
+        assert.equal(requests.at(-1)[1].integrity, 'sha256-' + hash);
+    }
+    assert.equal(requests[0][0], 'kys/game/fight.zip?v=a%2B%2F%3D');
+    assert.equal(requests[0][0], requests[1][0]);
+    assert.notEqual(requests[1][0], requests[2][0]);
+    assert.equal(requests[0][1].cache, 'force-cache');
+    assert.equal(requests[0][1].priority, 'low');
+    assert.equal(requests[0][1].signal, signal);
+    const get = create({files: ['/game/fight.zip'], hashes: ['a+/=']}, request);
+    await get('kys/game/fight.zip', {cache: 'reload'});
+    assert.equal(requests.at(-1)[1].cache, 'reload');
+    await get('kys_manifest.js', {cache: 'no-cache'});
+    assert.deepEqual(requests.at(-1), ['kys_manifest.js', {cache: 'no-cache'}]);
+});
+
+function lazyAssets(paths, fetchAsset, progressForAsset, navigator = {}) {
     const nodes = new Map(paths.map(path => [path, {_lazyUrl: 'kys' + path}]));
     const FS = {readdir(dir) {
         return ['.', '..', ...paths.filter(path => path.startsWith(dir + '/')).map(path => path.slice(dir.length + 1))];
@@ -76,7 +99,7 @@ function lazyAssets(paths, fetchAsset, progressForAsset) {
         return {node};
     }};
     const create = vm.runInNewContext(source + '\ncreateLazyAssetLoader;', {
-        fetch: fetchAsset, Response, TransformStream, Uint8Array, setTimeout,
+        fetch: fetchAsset, Response, TransformStream, Uint8Array, setTimeout, navigator,
     });
     return {assets: create(FS, fetchAsset, progressForAsset), nodes, FS};
 }
@@ -286,6 +309,31 @@ test('roster prefetch yields to foreground demand, shares in-flight packs, and d
     assert.equal(nodes.get('/c.zip')._loadPromise, undefined);
 });
 
+test('confirmed battle scales both request and byte limits while management stays bounded', async () => {
+    for (const [navigator, limit, mib] of [
+        [{}, 8, 16], [{deviceMemory: 2}, 6, 8], [{deviceMemory: 8}, 12, 24],
+        [{deviceMemory: 8, connection: {saveData: true}}, 6, 8],
+    ]) {
+        for (const bytes of [1, 4 * 1024 * 1024]) {
+            const paths = Array.from({length: 14}, (_, i) => '/' + i);
+            const requests = [];
+            const {assets, nodes} = lazyAssets(paths, url => {
+                requests.push(url);
+                return new Promise(() => {});
+            }, undefined, navigator);
+            const scope = assets.beginPrefetch();
+            for (const path of paths) {
+                nodes.get(path)._lazySize = bytes;
+                assets.prefetchFile(scope, path);
+            }
+            await waitForRequests(requests, 2);
+            assets.confirmPrefetch(scope);
+            await waitForRequests(requests, bytes === 1 ? limit : mib / 4);
+            assets.endPrefetch(scope);
+        }
+    }
+});
+
 test('confirmed battle overlaps loose clouds and sound downloads with a required pack', async () => {
     const paths = ['/cloud', '/cloud/index.txt', '/cloud/0.webp', '/cloud/1_1.png', '/cloud/extra.json',
         '/sound/e01.wav', '/sound/e02.wav', '/sound/e03.wav', '/sound/e04.wav', '/map.zip'];
@@ -303,17 +351,15 @@ test('confirmed battle overlaps loose clouds and sound downloads with a required
                        '/sound/e02.wav', '/sound/e03.wav', '/sound/e04.wav'])
         assets.prefetchFile(current, path);
     assets.confirmPrefetch(current);
-    await waitForRequests(requests, 7);
+    await waitForRequests(requests, 8);
     assert.deepEqual(requests, ['kys/map.zip', 'kys/cloud/index.txt', 'kys/cloud/0.webp',
-        'kys/cloud/1_1.png', 'kys/sound/e01.wav', 'kys/sound/e02.wav', 'kys/sound/e03.wav']);
+        'kys/cloud/1_1.png', 'kys/sound/e01.wav', 'kys/sound/e02.wav', 'kys/sound/e03.wav', 'kys/sound/e04.wav']);
     const clip = nodes.get('/sound/e01.wav');
     const pending = clip._loadPromise;
     assert.equal(assets.prepareFile('/sound/e01.wav'), 0);
     assert.equal(clip._loadPromise, pending);
     replies.get('kys/sound/e01.wav')(new Response('ok'));
     await pending;
-    await waitForRequests(requests, 8);
-    assert.equal(requests.at(-1), 'kys/sound/e04.wav');
     assert.equal(assets.prepareFile('/sound/e01.wav'), 1);
     for (const [url, send] of replies) if (url !== 'kys/sound/e01.wav') send(new Response('ok'));
     await Promise.all([pack, ...Array.from(nodes.values(), node => node._loadPromise)]);
@@ -337,6 +383,7 @@ test('prefetch counts retained compressed bytes across encounters until ordinary
     await nodes.get('/large.zip')._loadPromise;
 
     const encounter = assets.beginPrefetch();
+    assets.prefetchTexture(encounter, '/large', -1);
     assets.prefetchTexture(encounter, '/next', -1);
     assets.prefetchTexture(encounter, '/small', -1);
     assets.prefetchTexture(encounter, '/unknown', -1);
@@ -349,9 +396,30 @@ test('prefetch counts retained compressed bytes across encounters until ordinary
     assert.equal(requests.at(-1), 'kys/next.zip');
 });
 
+test('a reroll reclaims obsolete fighters before confirmation without discarding shared heads', async () => {
+    const paths = ['/ally.zip', '/old.zip', '/new.zip'];
+    const requests = [];
+    const {assets, nodes} = lazyAssets(paths, async url => {
+        requests.push(url);
+        return new Response(new Uint8Array(4 * 1024 * 1024));
+    });
+    for (const node of nodes.values()) node._lazySize = 4 * 1024 * 1024;
+    for (const enemy of ['/old', '/new']) {
+        const scope = assets.beginPrefetch();
+        assets.prefetchTexture(scope, '/ally', -1);
+        assets.prefetchTexture(scope, enemy, -1);
+        await waitForRequests(requests, enemy === '/old' ? 2 : 3);
+        await Promise.all([...nodes.values()].map(node => node._loadPromise));
+    }
+    assert.deepEqual(requests, paths.map(path => 'kys' + path));
+    assert.equal(nodes.get('/old.zip').usedBytes, 0);
+    assert.equal(assets.prepareFile('/ally.zip'), 1);
+    assert.equal(assets.prepareFile('/new.zip'), 1);
+});
+
 test('confirmed loading can reclaim old speculation but keeps reused and opened files', async () => {
     const requests = [];
-    const sizes = new Map([['/used', 1], ['/reused.zip', 3], ['/sold.zip', 5], ['/terrain.zip', 5]]);
+    const sizes = new Map([['/used', 1], ['/reused.zip', 3], ['/sold.zip', 5], ['/terrain.zip', 10]]);
     const {assets, nodes} = lazyAssets([...sizes.keys()], async url => {
         requests.push(url);
         return new Response(new Uint8Array(nodes.get(url.slice(3))._lazySize));
@@ -396,7 +464,7 @@ test('a confirmed scope waits for obsolete in-flight bytes before reclaiming the
     });
     const old = nodes.get('/old');
     old._lazySize = 8 * 1024 * 1024;
-    nodes.get('/needed')._lazySize = 2;
+    nodes.get('/needed')._lazySize = 9 * 1024 * 1024;
     assets.prefetchFile(assets.beginPrefetch(), '/old');
     await waitForRequests(requests, 1);
     const current = assets.beginPrefetch();

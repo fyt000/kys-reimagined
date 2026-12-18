@@ -535,11 +535,12 @@ std::vector<TextureWarpper*> filterGroupTextures(
 }
 
 void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy,
-    std::set<int> whiteMasks, std::optional<std::set<int>> spriteFilter, std::function<std::set<int>(TextureGroup*)> select)
+    std::set<int> whiteMasks, std::optional<std::set<int>> spriteFilter, std::function<std::set<int>(TextureGroup*)> select,
+    std::function<void()> onUploaded)
 {
     // The final scene may add overlays to the speculative set. Validate its
     // actual IDs before yielding a frame for work already done during selection.
-    if (policy == LoadPolicy::Required && spriteFilter && !select)
+    if (policy == LoadPolicy::Required && spriteFilter && !select && !onUploaded)
     {
         const auto* cached = TextureManager::getInstance()->findTextureGroup(group);
         if (cached && !findMissingFilteredSprite(cached->group_, spriteFilter)
@@ -549,7 +550,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
             return;
     }
     addIndependent(label, [group, policy, whiteMasks = std::move(whiteMasks), spriteFilter = std::move(spriteFilter),
-        select = std::move(select)](LoadQueue& loads, Milestone step) mutable -> UiTask<void> {
+        select = std::move(select), onUploaded = std::move(onUploaded)](LoadQueue& loads, Milestone step) mutable -> UiTask<void> {
         const auto readiness = co_await prepare(loads, group, -1);
         if (!loads.running()) co_return;
         if (readiness == Readiness::Failed)
@@ -573,6 +574,11 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
             }
         }
         co_await loads.loadTextures(step, filterGroupTextures(metadata->group_, spriteFilter), policy, whiteMasks);
+        if (onUploaded && loads.running())
+        {
+            co_await flushTo(loads, 0);
+            if (loads.running()) onUploaded();
+        }
     });
 }
 

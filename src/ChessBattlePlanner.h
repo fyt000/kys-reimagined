@@ -16,6 +16,8 @@ public:
     static bool preparedRosterIsReady(const ChessSessionState& state, const ChessGameContent& content);
     static PreparedChessBattle prepareRosterPreview(
         const ChessSessionState& state, const ChessGameContent& content);
+    static std::vector<int> previewCampaignEnemyRoles(
+        const ChessSessionState& state, const ChessGameContent& content, ChessRunRandom random);
     static void applyPlayerTalents(PreparedChessBattle& battle,
         const ChessSessionState& state, const ChessGameContent& content);
     static PreparedChessBattle prepareCampaign(

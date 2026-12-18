@@ -60,7 +60,7 @@ public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
 
     void beginPreview();
-    void revealFighters(const std::vector<int>& heads);
+    void revealFighters(int head);
     UiTask<void> editFormation(UiFlow& ui);
     void swapFormationPositions(int first, int second);
 

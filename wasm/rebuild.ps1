@@ -49,5 +49,5 @@ Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir (Join-Path $paths.Bui
 $headersPath = Join-Path $paths.BuildDir '_headers'
 Set-Content -Path $headersPath -NoNewline -Value @'
 /*
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=0, must-revalidate
 '@

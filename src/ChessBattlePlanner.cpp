@@ -734,6 +734,13 @@ PreparedChessBattle ChessBattlePlanner::prepareRosterPreview(
     return battle;
 }
 
+std::vector<int> ChessBattlePlanner::previewCampaignEnemyRoles(
+    const ChessSessionState& state, const ChessGameContent& content, ChessRunRandom random)
+{
+    // Only advance a private copy of the lineup stream. No map, equipment or battle draws.
+    return campaignEnemyLineup(state, content, campaignSlots(state, content), random).roleIds;
+}
+
 PreparedChessBattle ChessBattlePlanner::prepareCampaign(
     const ChessSessionState& state,
     const ChessGameContent& content,

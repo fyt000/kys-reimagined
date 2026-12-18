@@ -459,7 +459,7 @@
                         FS.createDataFile(parent, name, new Uint8Array(0), true, false);
                         var node = FS.lookupPath(path).node;
                         node._lazyUrl = 'kys' + path;
-                        node._lazySize = m.sizes?.[i];
+                        node._lazySize = m.sizes[i];
                         if (startupPaths.has(path)) startupReads.set(node, 0);
                         files++;
                     } catch(e) {
@@ -474,7 +474,8 @@
                 // Monkey-patch FS.open: first open() of a lazy file fetches
                 // its content via fetch + Asyncify, pausing wasm until done.
                 var offline = globalThis.kysStandalone;
-                var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS, offline?.fetch, function(node) {
+                var fetchAsset = offline?.fetch ?? createManifestFetch(m);
+                var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS, fetchAsset, function(node) {
                     if (!startupReads.has(node)) return;
                     return {
                         onProgress: function(received) {
@@ -487,7 +488,7 @@
                         },
                     };
                 });
-                Module.kysMusic = createMusicLoader(lazyAssets, offline?.fetch, undefined, offline?.musicWorker);
+                Module.kysMusic = createMusicLoader(lazyAssets, fetchAsset, undefined, offline?.musicWorker);
                 Module.kysSpriteDecoder = typeof createSpriteLoader === 'function' ? createSpriteLoader(offline?.spriteWorker) : null;
                 var origOpen = FS.open;
                 FS.open = function(path, flags, mode) {

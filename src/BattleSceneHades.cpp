@@ -932,11 +932,11 @@ void BattleSceneHades::beginPreview()
     setVisible(true);
 }
 
-void BattleSceneHades::revealFighters(const std::vector<int>& heads)
+void BattleSceneHades::revealFighters(int head)
 {
     std::vector<int> ids;
     for (const auto& unit : scene_units_.runtimeUnits())
-        if (std::ranges::find(heads, unit.headId) != heads.end()) ids.push_back(unit.id);
+        if (unit.headId == head) ids.push_back(unit.id);
     initializeScenePresentationUnits(ids);
 }
 

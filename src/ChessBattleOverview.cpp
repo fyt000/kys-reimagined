@@ -53,14 +53,14 @@ std::string fightTextureGroup(int headId)
     return std::format("fight/fight{:03}", headId);
 }
 
-void addFightIdleFrames(ScenePreloader::LoadQueue& queue, const std::string& group)
+void addFightIdleFrames(LoadQueue& queue, const std::string& group, std::function<void()> onUploaded = {})
 {
     queue.addTextureGroup("棋子待機動作", group, ScenePreloader::LoadPolicy::Required, {}, std::nullopt,
         [](TextureGroup* metadata) {
             const auto frames = BattleSceneRenderCommon::readBattleFightFramesForGroup(metadata);
             const auto poses = battleFightIdleFrameIndices(frames);
             return std::set<int>(poses.begin(), poses.end());
-        });
+        }, std::move(onUploaded));
 }
 
 constexpr std::array sharedEffects{VFX_DEFAULT_WUGONG, VFX_SHIELD_BLAST, VFX_BLADE_PROJECTILE, VFX_RESCUE_COUNTER};
@@ -582,20 +582,11 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         battle.beginPreview();
         co_return;
     });
-    // Publish a few fighters at a time. A renderer must never force a pending
-    // atlas page to upload or synchronously open the next fighter archive.
-    constexpr int batchSize = 4;
-    for (auto first = fighterHeads.begin(); first != fighterHeads.end();)
-    {
-        const auto last = std::ranges::next(first, batchSize, fighterHeads.end());
-        for (auto it = first; it != last; ++it) addFightIdleFrames(loads_, fightTextureGroup(*it));
-        loads_.flushAtlas();
-        loads_.add("棋子入場", [&battle, heads = std::vector<int>(first, last)](LoadQueue&) -> UiTask<void> {
-            battle.revealFighters(heads);
-            co_return;
-        });
-        first = last;
-    }
+    // Publish each head independently. Keep a barrier before combat frames
+    // so the formation can be edited as soon as all idle poses are visible.
+    for (const int head : fighterHeads)
+        addFightIdleFrames(loads_, fightTextureGroup(head), [&battle, head] { battle.revealFighters(head); });
+    loads_.flushAtlas();
     formation_ = loads_.end();
 
     // Prefetch combat-only assets after formation assets so the bounded browser queue stays aligned.

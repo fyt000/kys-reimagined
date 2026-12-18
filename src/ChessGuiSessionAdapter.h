@@ -60,6 +60,7 @@ private:
     std::unique_ptr<ChessPreparationScreen> preparation_;
     ChessSelectionPosition synergyPosition_;
     std::optional<ScenePreloader::AssetPrefetch> managementPrefetch_;
+    CampaignEnemyPrefetch enemyPrefetch_;
     std::vector<int> managementPrefetchedHeadIds_;
     UiSignal encounterStarted_;
     bool battleEncounterActive_{};

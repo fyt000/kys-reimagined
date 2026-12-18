@@ -94,7 +94,7 @@ public:
     void addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy = LoadPolicy::AllowMissing);
     void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing,
         std::set<int> whiteMasks = {}, std::optional<std::set<int>> spriteFilter = std::nullopt,
-        std::function<std::set<int>(TextureGroup*)> select = {});
+        std::function<std::set<int>(TextureGroup*)> select = {}, std::function<void()> onUploaded = {});
     Milestone flushAtlas();
 
     Milestone end() const { return steps_.size(); }

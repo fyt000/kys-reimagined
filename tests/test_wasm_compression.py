@@ -1,19 +1,67 @@
+import base64
 import gzip
+import hashlib
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from wasm.compress_wasm import compress_wasm
+from wasm.pack_textures import pack_textures
 
 
 class WasmCompressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         (ROOT / 'tmp').mkdir(exist_ok=True)
+
+    def test_texture_archive_tracks_the_whole_folder_and_ignores_timestamps(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            group = Path(directory) / 'item'
+            group.mkdir()
+            output = group.with_suffix('.zip')
+            with self.assertRaisesRegex(ValueError, 'empty texture group'):
+                pack_textures(group)
+            (group / 'index.ka').write_bytes(b'offsets')
+            icon = group / '7.webp'
+            icon.write_bytes(b'first')
+            pack_textures(group)
+            original = output.read_bytes()
+            os.utime(icon, (1000000000, 1000000000))
+            pack_textures(group)
+            self.assertEqual(output.read_bytes(), original)
+            with ZipFile(output) as archive:
+                self.assertEqual(archive.namelist(), ['7.webp', 'index.ka'])
+                self.assertEqual(archive.read('index.ka'), b'offsets')
+
+            (group / 'index.ka').unlink()
+            (group / 'index.txt').write_bytes(b'new offsets')
+            icon.write_bytes(b'other')
+            pack_textures(group)
+            with ZipFile(output) as archive:
+                self.assertEqual(archive.namelist(), ['7.webp', 'index.txt'])
+                self.assertEqual(archive.read('7.webp'), b'other')
+                self.assertEqual(archive.read('index.txt'), b'new offsets')
+
+    def test_manifest_tracks_content_even_when_size_and_path_are_unchanged(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            game = Path(directory) / 'game'
+            game.mkdir()
+            manifest = game.parent / 'kys_manifest.js'
+            (game / 'a.zip').write_bytes(b'fixed')
+            for payload in (b'first', b'other'):
+                (game / 'b.zip').write_bytes(payload)
+                subprocess.run([sys.executable, str(ROOT / 'wasm/gen_manifest.py'), str(game), str(manifest)], check=True)
+                hashes = next(line for line in manifest.read_text().splitlines() if line.startswith('  hashes: '))
+                self.assertEqual(json.loads(hashes.split(': ', 1)[1]), [
+                    base64.b64encode(hashlib.sha256(data).digest()).decode() for data in (b'fixed', payload)
+                ])
 
     def test_gzip_is_reproducible_and_preserves_the_executable(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
@@ -77,7 +125,16 @@ $fixtureBytes = [System.Text.Encoding]::UTF8.GetByteCount('fixture kyschess.html
 $manifestDirs = @('/game', '/game/config', '/game/font', '/game/font/wasm', '/game/music', '/game/music/banks', '/game/resource', '/game/save')
 $manifestFiles = @(Get-WasmRequiredManifestGameAssetNames | ForEach-Object { "/game/$_" })
 $manifestSizes = @(1..$manifestFiles.Count | ForEach-Object { $fixtureBytes })
-$validManifest = "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n"
+$fixtureHash = [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes('fixture kyschess.html')))
+$manifestHashes = @($fixtureHash) * $manifestFiles.Count
+function New-FixtureManifest($Dirs = $manifestDirs, $Files = $manifestFiles, $Sizes = $manifestSizes, $Hashes = $manifestHashes) {
+    $dirJson = ConvertTo-Json -InputObject $Dirs -Compress
+    $fileJson = ConvertTo-Json -InputObject $Files -Compress
+    $sizeJson = ConvertTo-Json -InputObject $Sizes -Compress
+    $hashJson = ConvertTo-Json -InputObject $Hashes -Compress
+    "var KYS_MANIFEST = {`n  dirs: $dirJson,`n  files: $fileJson,`n  sizes: $sizeJson,`n  hashes: $hashJson`n};`n"
+}
+$validManifest = New-FixtureManifest
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 function Check-Package([bool]$ShouldPass) {
     $zip = Join-Path $Stage "$([guid]::NewGuid()).zip"
@@ -99,7 +156,8 @@ $versionConfig = Get-ReleaseVersionConfigContent -Version '9.8.7'
 [IO.File]::WriteAllText($versionPath, $versionConfig)
 $versionedFiles = $manifestFiles + '/game/config/release.ini'
 $versionedSizes = $manifestSizes + [Text.Encoding]::UTF8.GetByteCount($versionConfig)
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($versionedFiles | ConvertTo-Json -Compress),`n  sizes: $($versionedSizes | ConvertTo-Json -Compress)`n};`n")
+$versionedHashes = $manifestHashes + [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($versionConfig)))
+[IO.File]::WriteAllText($manifestPath, (New-FixtureManifest -Files $versionedFiles -Sizes $versionedSizes -Hashes $versionedHashes))
 $versionedZip = Join-Path $Stage 'versioned.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($dist, $versionedZip)
 Assert-WasmDeploymentArchive -PackagePath $versionedZip -ExpectedVersion '9.8.7'
@@ -118,37 +176,35 @@ foreach ($spec in @(
     }
 }
 Remove-Item -LiteralPath $versionPath
-[IO.File]::WriteAllText($manifestPath, "/*`n  files: $($manifestFiles | ConvertTo-Json -Compress)`n*/`nvar KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [=],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game/resource`", `"/game`", `"/game/config`", `"/game/font`", `"/game/font/wasm`", `"/game/music`", `"/game/save`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: [$fixtureBytes]`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs + '/game/resource/kit-palace-estate.zip' | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs + '/game/resource/kit-palace-estate.zip/' | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-$zeroSizes = @($manifestSizes); $zeroSizes[0] = 0
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($zeroSizes | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-$filesWithoutFont = @($manifestFiles | Where-Object { $_ -ne '/game/font/wasm/chinese.ttf' })
-$sizesWithoutFont = @(1..$filesWithoutFont.Count | ForEach-Object { $fixtureBytes })
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($filesWithoutFont | ConvertTo-Json -Compress),`n  sizes: $($sizesWithoutFont | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
-$filesWithoutDb = @($manifestFiles | Where-Object { $_ -ne '/game/config/chess_roles.bin' })
-$sizesWithoutDb = @(1..$filesWithoutDb.Count | ForEach-Object { $fixtureBytes })
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($filesWithoutDb | ConvertTo-Json -Compress),`n  sizes: $($sizesWithoutDb | ConvertTo-Json -Compress)`n};`n")
-Check-Package $false
+$emptyManifest = New-FixtureManifest -Files @() -Sizes @() -Hashes @()
+$zeroSizes = @($manifestSizes)
+$zeroSizes[0] = 0
+foreach ($invalid in @(
+    "/*`n  files: $($manifestFiles | ConvertTo-Json -Compress)`n*/`n$emptyManifest",
+    $emptyManifest,
+    ($validManifest -replace 'dirs: \[.*\]', 'dirs: [=]'),
+    (New-FixtureManifest -Dirs @('/game')),
+    (New-FixtureManifest -Dirs (@('/game/resource') + $manifestDirs[0..5] + '/game/save')),
+    (New-FixtureManifest -Files (,$manifestFiles)),
+    (New-FixtureManifest -Sizes @($fixtureBytes)),
+    (New-FixtureManifest -Dirs ($manifestDirs + '/game/resource/kit-palace-estate.zip')),
+    (New-FixtureManifest -Dirs ($manifestDirs + '/game/resource/kit-palace-estate.zip/')),
+    (New-FixtureManifest -Sizes $zeroSizes),
+    (New-FixtureManifest -Hashes @())
+)) {
+    [IO.File]::WriteAllText($manifestPath, $invalid)
+    Check-Package $false
+}
+foreach ($missing in @('/game/font/wasm/chinese.ttf', '/game/config/chess_roles.bin')) {
+    $files = @($manifestFiles | Where-Object { $_ -ne $missing })
+    $partial = New-FixtureManifest -Files $files -Sizes (@($fixtureBytes) * $files.Count) -Hashes (@($fixtureHash) * $files.Count)
+    [IO.File]::WriteAllText($manifestPath, $partial)
+    Check-Package $false
+}
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 $kitPath = Join-Path $dist 'kys/game/resource/kit-palace-estate.zip'
+[IO.File]::WriteAllText($kitPath, 'changed kyschess.html')
+Check-Package $false
 [IO.File]::WriteAllBytes($kitPath, [byte[]]@())
 Check-Package $false
 [IO.File]::WriteAllText($kitPath, 'fixture kyschess.html')
@@ -272,7 +328,9 @@ $fixtureBytes = [System.Text.Encoding]::UTF8.GetByteCount('fixture kyschess.html
 $manifestDirs = @('/game', '/game/config', '/game/font', '/game/font/wasm', '/game/music', '/game/music/banks', '/game/resource', '/game/save')
 $manifestFiles = @(Get-WasmRequiredManifestGameAssetNames | ForEach-Object { "/game/$_" })
 $manifestSizes = @(1..$manifestFiles.Count | ForEach-Object { $fixtureBytes })
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+$fixtureHash = [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes('fixture kyschess.html')))
+$manifestHashes = @($fixtureHash) * $manifestFiles.Count
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress),`n  hashes: $(ConvertTo-Json -InputObject $manifestHashes -Compress)`n};`n")
 $badZip = Join-Path $Stage 'conin-tr.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($dist, $badZip)
 $archive = [IO.Compression.ZipFile]::Open($badZip, [IO.Compression.ZipArchiveMode]::Update)

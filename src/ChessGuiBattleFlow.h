@@ -2,6 +2,7 @@
 #define KYS_SRC_CHESS_GUI_BATTLE_FLOW_H
 
 #include "BattleSceneRenderMath.h"
+#include "ChessBattlePlanner.h"
 #include "ChessRoleDefinition.h"
 #include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
@@ -124,6 +125,42 @@ inline std::vector<int> battleFightIdleFrameIndices(
 }
 
 inline constexpr std::size_t kMaxManagementPrefetchFighters = 8;
+
+// The session's content is immutable. Shop actions and formation edits normally
+// leave the next enemy lineup unchanged, so avoid repeating the synergy search.
+class CampaignEnemyPrefetch
+{
+public:
+    void appendHeads(std::vector<int>& heads, const ChessSessionState& state,
+        const ChessGameContent& content, const ChessRunRandom& random)
+    {
+        if (state.phase != ChessSessionPhase::Management || state.campaignComplete) return;
+        const auto deployed = content.balance().enemyTable.empty()
+            ? std::ranges::count_if(state.roster, [](const auto& entry) { return entry.second.deployed; }) : 0;
+        const Key key{state.fight, deployed, random.streamState(ChessRngStream::EnemyLineup)};
+        if (key_ != key)
+        {
+            roles_ = ChessBattlePlanner::previewCampaignEnemyRoles(state, content, random);
+            key_ = key;
+        }
+        for (const int id : roles_)
+        {
+            const int head = content.role(id)->HeadID;
+            if (head >= 0 && !std::ranges::contains(heads, head)) heads.push_back(head);
+        }
+    }
+
+private:
+    struct Key
+    {
+        int fight;
+        std::ptrdiff_t deployed;
+        ChessRngStreamState lineup;
+        bool operator==(const Key&) const = default;
+    };
+    std::optional<Key> key_;
+    std::vector<int> roles_;
+};
 
 inline std::vector<int> chessBattleManagementPrefetchHeadIds(
     const ChessSessionState& state,

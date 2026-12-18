@@ -2,6 +2,7 @@
 #include "ChessGameContentData.h"
 #include "BattleSceneUnitStore.h"
 #include "ChessBattlePlanner.h"
+#include "ChessGuiBattleFlow.h"
 #include "ChessCombo.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "HeadlessBattleRunner.h"
@@ -67,6 +68,7 @@ void addPlannerRole(ChessGameContentData& data, int roleId, int tier, std::strin
 {
     ChessRoleDefinition role;
     role.ID = roleId;
+    role.HeadID = roleId;
     role.Name = std::move(name);
     role.Cost = tier;
     role.MaxHP = 100;
@@ -165,6 +167,38 @@ bool enemyComboActive(const PreparedChessBattle& prepared, const ChessGameConten
     return evaluateChessComboProgress(state, content, content.combos().front()).active;
 }
 
+}
+
+TEST_CASE("management prefetch follows the next campaign lineup without consuming draws", "[chess][planner][preload]")
+{
+    for (const auto difficulty : {Difficulty::Easy, Difficulty::Normal})
+    {
+        const auto content = enemySynergyContent(difficulty, true);
+        auto state = deployedState();
+        ChessRunRandom random(72);
+        CampaignEnemyPrefetch preview;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (i == 1) random.rerollEnemySeed();
+            if (i == 2) ++state.fight;
+            const auto before = random.state();
+            std::vector<int> heads{101};
+            preview.appendHeads(heads, state, *content, random);
+            preview.appendHeads(heads, state, *content, random);
+            CHECK(random.state() == before);
+            auto expectedRandom = random;
+            const auto battle = ChessBattlePlanner::prepareCampaign(state, *content, expectedRandom);
+            std::vector<int> expected{101};
+            for (const auto* unit : enemyUnits(battle))
+                if (!std::ranges::contains(expected, unit->roleId)) expected.push_back(unit->roleId);
+            CHECK(heads == expected);
+            if (i == 2) random = expectedRandom;
+        }
+        state.campaignComplete = true;
+        std::vector<int> heads;
+        preview.appendHeads(heads, state, *content, random);
+        CHECK(heads.empty());
+    }
 }
 
 TEST_CASE("battle planning captures the complete pre-draw checkpoint", "[chess][planner][determinism]")
