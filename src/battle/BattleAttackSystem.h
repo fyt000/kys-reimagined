@@ -8,9 +8,9 @@
 #include "BattleDamageSystem.h"
 #include "BattleOperation.h"
 
+#include <cassert>
 #include <memory_resource>
 #include <optional>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -36,7 +36,7 @@ struct BattleAttackBounceCounts
 struct BattleAttackPayload
 {
     BattleAttackDelivery delivery;
-    BattleProjectilePayloadClass payloadClass;
+    BattleProjectilePayloadKind payloadClass;
     BattleAttackReflectionLineageKind reflectionLineage;
     int attackSourceUnitId = -1;
     int jointCasterId = -1;
@@ -68,7 +68,7 @@ struct BattleAttackPayload
     bool scriptedDamageTriggersDefenseEffects = false;
     int scriptedStunFrames = 0;
     int scriptedBleedStacks = 0;
-    std::optional<BattleStatusProducerProvenance> scriptedBleedProducer;
+    std::optional<BattleStatusSource> scriptedBleedProducer;
     int projectileClearRadiusPct = 0;
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
     int roleAttackEchoActType = -1;
@@ -88,22 +88,34 @@ struct BattleAttackPayload
     double derivedProjectileSpeed() const;
     void aimChainAt(Pointf target);
 
-    BattleAttackPayload() = delete;
+    bool isScriptedImpact() const
+    {
+        return scriptedDamage > 0 || scriptedStunFrames > 0 || scriptedBleedStacks > 0;
+    }
 
-    BattleAttackPayload(
-        BattleAttackDelivery delivery,
-        BattleProjectilePayloadClass payloadClass,
-        BattleAttackReflectionLineageKind reflectionLineage) : delivery(delivery),
-                                                               payloadClass(payloadClass),
-                                                               reflectionLineage(reflectionLineage),
-                                                               attackForm(delivery == BattleAttackDelivery::contact() ? BattleAttackForm::Melee : BattleAttackForm::Ranged)
+    bool canReflect() const
+    {
+        return reflectionLineage == BattleAttackReflectionLineageKind::Ordinary
+            && delivery == BattleAttackDelivery::Projectile
+            && payloadClass == BattleProjectilePayloadKind::Combat
+            && operationType == BattleOperationType::RangedProjectile;
+    }
+
+    BattleAttackPayload(BattleAttackDelivery delivery, BattleProjectilePayloadKind payloadClass,
+        BattleAttackReflectionLineageKind reflectionLineage)
+        : delivery(delivery), payloadClass(payloadClass), reflectionLineage(reflectionLineage),
+          attackForm(delivery == BattleAttackDelivery::Contact ? BattleAttackForm::Melee : BattleAttackForm::Ranged)
     {
     }
 };
 
-struct BattlePendingAttackContact
+struct BattleSpiralMotion
 {
-    int targetUnitId{ };
+    Pointf center;
+    float radius{};
+    float radiusGrowth{};
+    float angle{};
+    float angularVelocity{};
 };
 
 struct BattleAttackInstance
@@ -113,79 +125,43 @@ struct BattleAttackInstance
     BattleAttackPayload state;
     CastWorkToken castWork;
     int frame = 0;
-    bool noHurt = false;
-    bool contactsSuppressed{ };
     std::vector<int> hitUnitIds;
     std::vector<int> invincibleBlockedUnitIds;
     Pointf previousPosition;
-    Pointf acceleration;
-    bool spiralMotion = false;
-    Pointf spiralCenter;
-    float spiralRadius = 0.0f;
-    float spiralRadiusGrowth = 0.0f;
-    float spiralAngle = 0.0f;
-    float spiralAngularVelocity = 0.0f;
-    std::optional<AttackFinishReason> scheduledFinishReason;
+    std::optional<BattleSpiralMotion> spiral;
+    // Impact can end damage before the projectile's final presentation frame.
     std::optional<AttackFinishReason> finishReason;
-    std::optional<BattlePendingAttackContact> pendingContact;
+    // Nearest contact at the back. Keep it there until its effects settle.
     std::vector<int> contactQueue;
-
-    BattleAttackInstance() = delete;
 
     explicit BattleAttackInstance(BattleAttackPayload state) : state(std::move(state))
     {
     }
 };
 
-enum class BattleHitContinuation
-{
-    Normal,
-    Reflected,
-};
-
-struct BattleHitSettlement
-{
-    int attackId{ };
-    int targetUnitId{ };
-    bool accepted{ };
-    BattleHitContinuation continuation{ };
-};
-
-struct BattleProjectilePropertiesSnapshot
-{
-    BattleAttackPayload payload;
-    Pointf acceleration;
-    bool spiralMotion{ };
-    Pointf spiralCenter;
-    float spiralRadius{ };
-    float spiralRadiusGrowth{ };
-    float spiralAngle{ };
-    float spiralAngularVelocity{ };
-
-    BattleProjectilePropertiesSnapshot() = delete;
-
-    explicit BattleProjectilePropertiesSnapshot(BattleAttackPayload payload) : payload(std::move(payload))
-    {
-    }
-};
-
 struct BattleAttackSpawnRequest
 {
-    BattlePendingAttackProvenance provenance;
+    BattleAttackProvenance provenance;
     CastWorkToken castWork;
     BattleAttackPayload initial;
     int initialFrame = 0;
     int spawnDelayFrames = 0;
     int attackerDualWieldBlockGainChancePct = 0;
-    Pointf acceleration;
-    bool spiralMotion = false;
-    Pointf spiralCenter;
-    float spiralRadius = 0.0f;
-    float spiralRadiusGrowth = 0.0f;
-    float spiralAngle = 0.0f;
-    float spiralAngularVelocity = 0.0f;
+    std::optional<BattleSpiralMotion> spiral;
 
-    BattleAttackSpawnRequest() = delete;
+    bool reserved() const
+    {
+        return castWork.valid() && provenance.cast.valid() && castWork.castId == provenance.cast.castId
+            && !provenance.attackId.valid();
+    }
+
+    void reserve(BattleCastLifecycle& lifecycle, BattleCastId cast, const BattleAttackReservationRequest& request)
+    {
+        assert(!castWork.valid() && !provenance.cast.valid());
+        const auto reservation = lifecycle.reserveAttack(cast, request);
+        provenance = reservation.provenance;
+        castWork = reservation.work;
+    }
 
     explicit BattleAttackSpawnRequest(BattleAttackPayload initial) : initial(std::move(initial))
     {
@@ -200,9 +176,7 @@ struct BattleAttackBouncePrime
     int range = 0;
 };
 
-void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime);
 bool tryApplyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime);
-bool attackSpawnDelayElapsed(BattleAttackSpawnRequest& request);
 
 enum class BattleAttackEventType
 {
@@ -219,127 +193,77 @@ enum class BattleAttackEventType
     Bounce
 };
 
+// Frames only append attacks until presentation finishes. Indices survive
+// vector growth when a hit spawns a bounce. Capture the launch pose before
+// movement and the contact point before subsequent hits can move the target.
 struct BattleAttackEvent
 {
-    BattleAttackEventType type = BattleAttackEventType::Moved;
-    int attackId = -1;
-    int otherAttackId = -1;
+    BattleAttackEventType type{};
+    std::size_t attackIndex{};
     int unitId = -1;
-    bool executeCanHitInvincible = false;
-    int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
-    BattleAttackProvenance provenance;
-    std::optional<BattleAttackProvenance> otherProvenance;
-    double trackingProjectileSpeed{};
-    int frame = 0;
-    BattleAttackPayload payload{
-        BattleAttackDelivery::contact(),
-        BattleProjectilePayloadClass::combat(),
-        BattleAttackReflectionLineageKind::Ordinary,
-    };
-    // Per-target entry point on the swept flight segment, for presentation.
-    // Damage and subsequent piercing hits still use the end-of-step payload.
+    std::size_t bounceIndex{};
+    Pointf position;
+    Pointf velocity;
     std::optional<Pointf> projectileContact;
-    Pointf projectileImpactDirection;
-
-    bool isScriptedImpact() const
-    {
-        return payload.scriptedDamage > 0
-            || payload.scriptedStunFrames > 0
-            || payload.scriptedBleedStacks > 0;
-    }
-    std::int64_t hitPotencyBasisPoints() const;
 };
 
-struct BattleHitSettlementResult
+// Only a contact needs an independent payload. Settlement can grow the attack
+// list and derived hits can change the damage, delivery and propagation policy.
+struct BattleAttackHit
 {
-    std::optional<BattleProjectilePropertiesSnapshot> reflectedProjectile;
-    std::vector<BattleAttackEvent> events;
+    int unitId = -1;
+    int frame{};
+    int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
+    BattleAttackProvenance provenance;
+    BattleAttackPayload payload{
+        BattleAttackDelivery::Contact,
+        BattleProjectilePayloadKind::Combat,
+        BattleAttackReflectionLineageKind::Ordinary,
+    };
+    Pointf projectileImpactDirection;
+
+    std::int64_t hitPotencyBasisPoints() const;
 };
 
 struct BattleAttackState
 {
     BattleAttackTagConfig tagConfig;
-    int frame = 0;
     double hitRadius{ };
     double waveTargetRadius{};
     double minimumVectorNorm{ };
     int nextAttackId = 0;
-    double bounceSpawnDistance{ };
     double defaultProjectileSpeed{ };
-    int minimumBounceTotalFrame = 20;
-    bool spendNonThroughOnHit = true;
-    std::vector<BattleAttackInstance> attacks;
+    std::vector<BattleAttackInstance> active;
     std::unordered_map<int, std::vector<int>> sharedHitGroupTargets;
-    std::set<BattleCastId> suppressedContactCastIds;
 
     BattleAttackEvent spawn(
         BattleAttackSpawnRequest&& request,
         BattleCastLifecycle& castLifecycle);
-    std::pmr::vector<BattleAttackEvent> tick(
-        const BattleRuntimeUnits& units,
-        BattleCastLifecycle& castLifecycle,
-        std::pmr::memory_resource* memoryResource = std::pmr::get_default_resource());
-    void tick(
-        const BattleRuntimeUnits& units,
-        BattleCastLifecycle& castLifecycle,
-        std::pmr::vector<BattleAttackEvent>& events);
-    BattleHitSettlementResult settleHit(
-        const BattleHitSettlement& settlement,
-        const BattleRuntimeUnits& units,
-        BattleCastLifecycle& castLifecycle);
-    bool contactsSuppressed(int attackId) const;
-    void suppressContacts(int attackId);
-    bool castContactsSuppressed(BattleCastId castId) const;
-    void suppressContactsForCast(BattleCastId castId);
-    void releaseCastContactSuppression(BattleCastId castId);
-    void clearCastContactSuppressions();
+    void tick(const BattleRuntimeUnits& units, std::pmr::vector<BattleAttackEvent>& events);
+    BattleAttackHit contact(const BattleAttackEvent& event) const;
+    std::optional<BattleAttackSpawnRequest> settleHit(std::size_t attackIndex, const BattleRuntimeUnits& units,
+        BattleCastLifecycle& castLifecycle, std::pmr::vector<BattleAttackEvent>& events, bool reflected = false);
     void completeFinished(BattleCastLifecycle& castLifecycle);
     void eraseFinished();
-    void pruneFinished(BattleCastLifecycle& castLifecycle);
     void cancelAllForBattleEnd(BattleCastLifecycle& castLifecycle);
 
 private:
     BattleAttackEvent makeAttackEvent(BattleAttackEventType type, const BattleAttackInstance& attack, int unitId = -1) const;
-    BattleAttackEvent makeHitEvent(const BattleAttackInstance& attack, const BattleRuntimeUnit& target) const;
-    std::optional<BattleAttackEvent> dequeueNextContact(BattleAttackInstance& attack, const BattleRuntimeUnits& units);
+    void publishNextContact(BattleAttackInstance& attack, const BattleRuntimeUnits& units,
+        std::pmr::vector<BattleAttackEvent>& events);
     void clearProjectilesAlongPaths(const BattleRuntimeUnits& units);
-    int allocateAttackId();
-    const BattleRuntimeUnit* selectTarget(
-        const BattleRuntimeUnits& units,
-        const BattleAttackInstance& attack) const;
-    bool hasHitUnit(const BattleAttackInstance& attack, int unitId) const;
-    bool hasInvincibleBlockedUnit(const BattleAttackInstance& attack, int unitId) const;
-    bool hasSharedHit(int sharedHitGroupId, int unitId) const;
-    void markHit(BattleAttackInstance& attack, int unitId);
-    void markInvincibleBlocked(BattleAttackInstance& attack, int unitId) const;
+    bool alreadyHit(const BattleAttackInstance& attack, int unitId) const;
+    const BattleRuntimeUnit* selectTarget(const BattleRuntimeUnits& units, const BattleAttackInstance& attack) const;
     void moveAttack(BattleAttackInstance& attack) const;
     void trackTarget(BattleAttackInstance& attack, const BattleRuntimeUnit& target) const;
-    bool canContactTarget(
-        const BattleRuntimeUnits& units,
-        const BattleAttackInstance& attack,
+    bool canContactTarget(const BattleRuntimeUnits& units, const BattleAttackInstance& attack,
         const BattleRuntimeUnit& target) const;
-    bool contactBlockedByInvincible(
-        const BattleRuntimeUnits& units,
-        const BattleAttackInstance& attack,
-        const BattleRuntimeUnit& target) const;
-    bool canHit(
-        const BattleRuntimeUnits& units,
-        const BattleAttackInstance& attack,
-        const BattleRuntimeUnit& target) const;
-    const BattleRuntimeUnit* selectBounceTarget(
-        const BattleRuntimeUnits& units,
-        const BattleAttackInstance& attack,
-        const BattleRuntimeUnit& hitTarget) const;
     BattleAttackInstance makeBounceAttack(
         const BattleAttackInstance& source,
         const BattleRuntimeUnit& hitTarget,
         const BattleRuntimeUnit& nextTarget,
         int attackId,
         BattleCastLifecycle& castLifecycle) const;
-    void finishAttack(
-        BattleAttackInstance& attack,
-        AttackFinishReason reason,
-        BattleCastLifecycle& castLifecycle);
 };
 
 

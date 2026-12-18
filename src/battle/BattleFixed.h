@@ -28,11 +28,6 @@ public:
         return result;
     }
 
-    static constexpr BattleFixed fromInteger(int value)
-    {
-        return fromRaw(static_cast<std::int64_t>(value) * Scale);
-    }
-
     static constexpr BattleFixed fromRatio(int numerator, int denominator)
     {
         assert(denominator > 0);
@@ -48,8 +43,6 @@ public:
             std::numeric_limits<int>::min(),
             std::numeric_limits<int>::max()));
     }
-
-    constexpr double toDouble() const { return static_cast<double>(raw_) / Scale; }
 
     constexpr BattleFixed scaled(std::int64_t numerator, std::int64_t denominator) const
     {
@@ -101,47 +94,6 @@ public:
             return fromRaw(minimumRaw);
         }
         return fromRaw(std::clamp(whole + fraction, minimumRaw, maximumRaw));
-    }
-
-    constexpr BattleFixed multipliedBy(BattleFixed other) const
-    {
-        if (other.raw_ != 0)
-        {
-            if (raw_ > 0 && other.raw_ > 0)
-            {
-                assert(raw_ <= std::numeric_limits<std::int64_t>::max() / other.raw_);
-            }
-            else if (raw_ < 0 && other.raw_ < 0)
-            {
-                assert(raw_ >= std::numeric_limits<std::int64_t>::max() / other.raw_);
-            }
-            else if (raw_ > 0 && other.raw_ < 0)
-            {
-                assert(other.raw_ >= std::numeric_limits<std::int64_t>::min() / raw_);
-            }
-            else if (raw_ < 0 && other.raw_ > 0)
-            {
-                assert(raw_ >= std::numeric_limits<std::int64_t>::min() / other.raw_);
-            }
-        }
-        return fromRaw(raw_ * other.raw_ / Scale);
-    }
-
-    constexpr BattleFixed dividedBy(BattleFixed other) const
-    {
-        assert(other.raw_ != 0);
-        if (raw_ != 0)
-        {
-            if (raw_ > 0)
-            {
-                assert(raw_ <= std::numeric_limits<std::int64_t>::max() / Scale);
-            }
-            else
-            {
-                assert(raw_ >= std::numeric_limits<std::int64_t>::min() / Scale);
-            }
-        }
-        return fromRaw(raw_ * Scale / other.raw_);
     }
 
     constexpr BattleFixed& operator+=(BattleFixed other)

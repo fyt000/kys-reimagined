@@ -75,7 +75,7 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         }
         return {};
     }
-    const auto& unit = runtime.units.requireCore(inspectedUnitId);
+    const auto& unit = runtime.units.require(inspectedUnitId);
     for (const auto& target : targets)
     {
         if (target.unitId != inspectedUnitId) continue;

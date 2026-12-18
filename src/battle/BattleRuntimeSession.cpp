@@ -2,9 +2,7 @@
 #include "BattleRuntimeState.h"
 #include "BattlePresentation.h"
 
-#include "BattleMovement.h"
 #include "BattleRuntimeEffects.h"
-#include "BattleRuntimeUnitSpawn.h"
 
 #include "../Find.h"
 
@@ -24,160 +22,34 @@ void configureAttackWorld(
     world.hitRadius = rules.meleeAttackHitRadius;
     world.waveTargetRadius = rules.movementConfig.bodyRadius;
     world.minimumVectorNorm = rules.castConfig.minimumFacingNorm;
-    world.bounceSpawnDistance = rules.projectileFollowUps.areaSpawnDistance;
     world.defaultProjectileSpeed = rules.projectileFollowUps.projectileSpeed;
-    world.spendNonThroughOnHit = true;
-}
-
-BattleRuntimeUnit makeRuntimeUnit(const BattleSetupUnitInput& setup)
-{
-    assert(setup.unitId >= 0);
-
-    BattleRuntimeUnit unit;
-    unit.id = setup.unitId;
-    unit.realRoleId = setup.realRoleId;
-    unit.name = setup.name;
-    unit.headId = setup.headId;
-    unit.fightFrames = setup.fightFrames;
-    unit.skillNames = setup.skillNames;
-    unit.team = setup.team;
-    unit.alive = setup.alive;
-    unit.vitals = setup.vitals;
-    unit.stats = setup.stats;
-    unit.motion = setup.motion;
-    unit.animation = setup.animation;
-    unit.haveAction = setup.haveAction;
-    unit.operationType = setup.operationType;
-    unit.operationCount = setup.operationCount;
-    unit.physicalPower = setup.physicalPower;
-    unit.invincible = setup.invincible;
-    unit.star = setup.star;
-    unit.cost = setup.cost;
-    unit.weaponId = setup.weaponId;
-    unit.armorId = setup.armorId;
-    unit.chessInstanceId = setup.chessInstanceId;
-    for (int magicType = 0; magicType <= 4; ++magicType)
-    {
-        unit.actPropertiesByMagicType.emplace(magicType, setup.actPropertiesByMagicType[magicType]);
-    }
-    unit.grid = { setup.gridX, setup.gridY };
-    return unit;
-}
-
-std::vector<BattleRuntimeUnitSpawn> buildCanonicalSpawns(
-    BattleRuntimeSessionCreationInput& input);
-
-BattleRuntimeState buildRuntimeFromSpawns(
-    const BattleRuntimeSessionCreationInput& input,
-    std::vector<BattleRuntimeUnitSpawn> spawns);
-
-std::vector<BattleRuntimeUnitSpawn> buildCanonicalSpawns(
-    BattleRuntimeSessionCreationInput& input)
-{
-    std::vector<BattleRuntimeUnitSpawn> spawns;
-    spawns.reserve(input.units.size());
-    for (auto& setup : input.units)
-    {
-        auto spawn = makeRuntimeUnitSpawn(
-            makeRuntimeUnit(setup),
-            {},
-            std::move(setup.actionPlan));
-        if (setup.frozen > 0)
-        {
-            spawn.status.effects.setFrames(
-                BattleStatusKind::Stun,
-                setup.frozen,
-                setup.frozenMax);
-        }
-        spawns.push_back(std::move(spawn));
-    }
-    return spawns;
-}
-
-BattleRuntimeState buildRuntimeFromSpawns(
-    const BattleRuntimeSessionCreationInput& input,
-    std::vector<BattleRuntimeUnitSpawn> spawns)
-{
-    BattleRuntimeState runtime;
-    runtime.gridTransform = input.rules.gridTransform;
-    runtime.random = BattleRuntimeRandom(input.randomSeed);
-    runtime.talentRandom = BattleRuntimeRandom(input.setup.talentBattleSeed);
-    runtime.units.reserve(spawns.size());
-
-    for (auto& spawn : spawns)
-    {
-        appendRuntimeUnit(runtime, std::move(spawn));
-    }
-    return runtime;
 }
 
 void deriveRuntimeState(
     BattleRuntimeState& runtime,
-    BattleRuntimeSessionCreationInput input)
+    BattleSetup&& input)
 {
-    runtime.movement.frame = input.battleFrame;
     runtime.movement.config = input.rules.movementConfig;
-    runtime.movement.terrain = !input.terrain.empty()
-        ? std::move(input.terrain)
-        : std::move(input.rules.movementCollisionWorld.terrain);
-    runtime.movement.terrainLayout = makeBattleMovementTerrainLayout(
-        runtime.movement.terrain,
-        runtime.movement.config.tileWidth);
+    runtime.movement.terrain = std::move(input.terrain);
 
     configureAttackWorld(runtime.attacks, input.rules);
-    for (const auto& combo : input.setup.comboDefinitions)
+    for (const auto& combo : input.comboDefinitions)
     {
         runtime.effectSourceNames.emplace(
             std::pair{ EffectSourceKind::Combo, combo.id },
             combo.name);
-        if (combo.isAntiCombo)
-        {
-            runtime.antiComboIds.insert(combo.id);
-        }
     }
-    appendRuntimeMagicEffectRules(runtime, input.setup.magicEffectDefinitions);
+    appendRuntimeMagicEffectRules(runtime, input.magicEffectDefinitions);
 
     runtime.rescue.reposition = BattleRescueRepositionSystem(std::move(input.rescueCells));
     runtime.rescue.executeUnattendedRadius = input.rules.rescueExecuteUnattendedRadius;
     runtime.rescue.counterAttack = input.rules.rescueCounterAttack;
 
-    runtime.movementPhysics.config = input.rules.movementPhysicsConfig;
-    runtime.movementPhysics.terrain.tileWidth = input.rules.movementCollisionWorld.tileWidth;
-    runtime.movementPhysics.terrain.defaultSeparationDistance =
-        input.rules.movementCollisionWorld.defaultSeparationDistance;
-
-    runtime.action.castConfig = input.rules.castConfig;
-    runtime.action.castGeometry = input.rules.castGeometry;
-    runtime.action.actionRules = input.rules.action;
+    runtime.castConfig = input.rules.castConfig;
+    runtime.castGeometry = input.rules.castGeometry;
 
     runtime.projectileFollowUps = input.rules.projectileFollowUps;
     runtime.maximumFrames = input.rules.maximumFrames;
-
-    runtime.damage.sortPendingDamageByDefenderMagnitude = true;
-}
-
-struct BattleRuntimeSetupResult
-{
-    BattleRuntimeState runtime;
-    BattleInitializationResult initialization;
-};
-
-BattleRuntimeSetupResult setupBattleRuntime(BattleRuntimeSessionCreationInput input)
-{
-    auto initialized = BattleStartInitializer(
-        buildCanonicalSpawns(input),
-        input.setup,
-        BattleInitializationContext{ input.rules.gridTransform, input.battleFrame })
-        .initialize();
-    auto runtime = buildRuntimeFromSpawns(input, std::move(initialized.spawns));
-    runtime.effectRules = std::move(initialized.effectRules);
-    runtime.effectCommands = std::move(initialized.effectCommands);
-    deriveRuntimeState(runtime, std::move(input));
-
-    return {
-        std::move(runtime),
-        std::move(initialized.result),
-    };
 }
 
 }  // namespace
@@ -187,14 +59,16 @@ BattleRuntimeSession::BattleRuntimeSession(BattleRuntimeState runtime)
 {
 }
 
-BattleRuntimeSessionCreationResult BattleRuntimeSession::createInitialized(BattleRuntimeSessionCreationInput input)
+BattleRuntimeSessionCreationResult BattleRuntimeSession::createInitialized(BattleSetup input)
 {
-    auto setup = setupBattleRuntime(std::move(input));
-
-    return {
-        BattleRuntimeSession(std::move(setup.runtime)),
-        std::move(setup.initialization),
-    };
+    BattleRuntimeState runtime;
+    runtime.gridTransform = input.rules.gridTransform;
+    runtime.movement.frame = input.battleFrame;
+    runtime.random = BattleRuntimeRandom(input.randomSeed);
+    runtime.talentRandom = BattleRuntimeRandom(input.talentBattleSeed);
+    auto initialization = initializeBattle(runtime, input);
+    deriveRuntimeState(runtime, std::move(input));
+    return { BattleRuntimeSession(std::move(runtime)), std::move(initialization) };
 }
 
 BattlePresentationFrame BattleRuntimeSession::runFrame()
@@ -236,12 +110,11 @@ void BattleRuntimeSession::endAsDefeat(
     cancelBattleRuntimeForBattleEnd(runtime_, frameNumber);
 }
 
-
 void BattleRuntimeSession::swapSetupUnitPositions(int firstUnitId, int secondUnitId)
 {
     assert(!frameStarted_);
-    auto& first = runtime_.units.requireCore(firstUnitId);
-    auto& second = runtime_.units.requireCore(secondUnitId);
+    auto& first = runtime_.units.require(firstUnitId);
+    auto& second = runtime_.units.require(secondUnitId);
     std::swap(first.grid, second.grid);
     std::swap(first.motion.position, second.motion.position);
     first.motion.velocity = { 0, 0, 0 };
@@ -255,7 +128,7 @@ const BattleRuntimeState& BattleRuntimeSession::runtime() const
 
 const BattleRuntimeUnit& BattleRuntimeSession::requireRuntimeUnit(int unitId) const
 {
-    return runtime_.units.requireCore(unitId);
+    return runtime_.units.require(unitId);
 }
 
 }  // namespace KysChess::Battle

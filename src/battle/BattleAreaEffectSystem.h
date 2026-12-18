@@ -1,145 +1,52 @@
-#ifndef KYS_SRC_BATTLE_BATTLE_AREA_EFFECT_SYSTEM_H
-#define KYS_SRC_BATTLE_BATTLE_AREA_EFFECT_SYSTEM_H
+#pragma once
 
 #include "../ChessBattleEffectTypes.h"
 #include "../Point.h"
 
-#include <compare>
-#include <memory_resource>
 #include <optional>
 #include <vector>
 
 namespace KysChess::Battle
 {
 
-struct BattleGridTransform;
+struct BattleLogEvent;
+struct BattleRuntimeState;
+struct BattleRuntimeUnit;
 class BattleRuntimeUnits;
-
-struct BattleAreaId
-{
-    int value = -1;
-
-    bool isValid() const { return value >= 0; }
-
-    auto operator<=>(const BattleAreaId&) const = default;
-};
 
 struct BattleAreaGeometry
 {
-    AreaShape shape{ };
-    int radiusTiles = 0;
-    int squareSideTiles = 0;
+    AreaShape shape{};
+    int radiusTiles{};
+    int squareSideTiles{};
 };
 
-enum class BattleAreaAnchorKind
+// Dispatch resolves amounts, time and impact position. An aura has no fixed
+// position and follows its owner, including after a teleport.
+struct BattleAreaEffect
 {
-    FixedWorldPosition,
-    FollowSourceUnit,
-};
-
-struct BattleAreaAnchor
-{
-    BattleAreaAnchorKind kind{ };
-    Pointf fixedPosition;
-    int sourceUnitId = -1;
-};
-
-struct BattleAreaMergeKey
-{
+    int id = -1;
     EffectSourceBinding source;
     EffectRuleId ruleId;
     int targetTeamDomain = -1;
-};
-
-struct BattleAreaEffect
-{
-    BattleAreaId id;
-    EffectSourceBinding source;
-    int sourceTeam{ };
     BattleAreaGeometry geometry;
-    BattleAreaAnchor anchor;
-    int createdFrame{ };
-    int expiresFrameExclusive{ };
-    AreaSourceDeathPolicy sourceDeath{ };
-    BattleAreaMergeKey mergeKey;
-    AreaMergePolicy merge{ };
+    std::optional<Pointf> fixedPosition;
+    int createdFrame{};
+    int expiresFrameExclusive{};
+    AreaSourceDeathPolicy sourceDeath{};
+    AreaMergePolicy merge{};
     std::vector<AreaModifier> modifiers;
+
+    bool activeAt(int frame) const { return createdFrame <= frame && frame < expiresFrameExclusive; }
+    Pointf center(const BattleRuntimeUnits& units) const;
+    bool contains(const BattleRuntimeState& state, const BattleRuntimeUnit& unit) const;
 };
 
 struct BattleAreaEffectState
 {
-    int nextAreaId{ };
-    std::vector<BattleAreaEffect> areas;
-};
-
-struct BattleAreaCreateRequest
-{
-    EffectSourceBinding source;
-    EffectRuleId ruleId;
-    int targetTeamDomain = -1;
-    BattleAreaGeometry geometry;
-    BattleAreaAnchor anchor;
-    int currentFrame{ };
-    int durationFrames{ };
-    AreaSourceDeathPolicy sourceDeath{ };
-    AreaMergePolicy merge{ };
-    std::vector<AreaModifier> modifiers;
-};
-
-enum class BattleAreaLifecycleEventType
-{
-    Created,
-    Refreshed,
-    Removed,
-};
-
-enum class BattleAreaRemovalReason
-{
-    Explicit,
-    Expired,
-    SourceDied,
-    Replaced,
-};
-
-struct BattleAreaLifecycleEvent
-{
-    BattleAreaLifecycleEventType type{ };
-    BattleAreaId areaId;
-    BattleAreaRemovalReason removalReason = BattleAreaRemovalReason::Explicit;
-    EffectSourceBinding source;
-    int expiresFrameExclusive{ };
-};
-
-struct BattleAreaCreateResult
-{
-    BattleAreaId areaId;
-    std::vector<BattleAreaLifecycleEvent> events;
-};
-
-enum class BattleAreaQueryPhase
-{
-    Any,
-    UnitAttribute,
-    OutgoingDamage,
-    AttackSpawn,
-    ForcedMovement,
-};
-
-struct BattleAreaRef
-{
-    BattleAreaId id;
-    const BattleAreaEffect* area = nullptr;
-};
-
-struct BattleAreaAppliedModifier
-{
-    BattleAreaId areaId;
-    AreaModifier modifier;
-};
-
-struct BattleAreaUnitModifiers
-{
-    std::vector<BattleAreaAppliedModifier> modifiers;
+    int nextAreaId{};
+    // Append in ID order. Refresh in place so ties keep the earliest zone.
+    std::vector<BattleAreaEffect> active;
 };
 
 struct BattleAreaAttackSpawnModifiers
@@ -150,90 +57,20 @@ struct BattleAreaAttackSpawnModifiers
 
 struct BattleAreaDamageRedirect
 {
-    int guardianUnitId{ };
-    int reductionPct{ };
+    int guardianUnitId{};
+    int reductionPct{};
 };
 
-class BattleAreaEffectSystem
-{
-public:
-    static std::optional<BattleAreaDamageRedirect> damageRedirect(
-        const BattleAreaEffectState& state,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int unitId,
-        int frame);
-    static BattleAreaCreateResult create(
-        BattleAreaEffectState& state,
-        BattleAreaCreateRequest request);
+enum class BattleAreaChange { Created, Refreshed, Replaced, Expired, SourceDied };
 
-    static std::optional<BattleAreaLifecycleEvent> remove(
-        BattleAreaEffectState& state,
-        BattleAreaId areaId,
-        BattleAreaRemovalReason reason = BattleAreaRemovalReason::Explicit);
+int createArea(BattleRuntimeState& state, BattleAreaEffect area, std::vector<BattleLogEvent>* logs = nullptr);
+void removeExpiredAreas(BattleRuntimeState& state, int frame, std::vector<BattleLogEvent>& logs);
+void removeAreasForSourceDeath(BattleRuntimeState& state, int sourceUnitId, std::vector<BattleLogEvent>& logs);
 
-    static std::vector<BattleAreaLifecycleEvent> removeExpired(
-        BattleAreaEffectState& state,
-        int currentFrame);
+int areaAttributeDelta(const BattleRuntimeState& state, int unitId, BattleAttribute attribute);
+int areaOutgoingDamagePctDelta(const BattleRuntimeState& state, int sourceUnitId, BattleDamageKind kind);
+std::optional<BattleAreaDamageRedirect> areaDamageRedirect(const BattleRuntimeState& state, int unitId);
+BattleAreaAttackSpawnModifiers areaAttackSpawnModifiers(const BattleRuntimeState& state, int sourceUnitId);
+bool areaBlocksForcedMovement(const BattleRuntimeState& state, int targetUnitId, ForceMoveDirection direction);
 
-    static std::vector<BattleAreaLifecycleEvent> removeForSourceDeath(
-        BattleAreaEffectState& state,
-        int sourceUnitId);
-
-    static bool activeAt(const BattleAreaEffect& area, int frame);
-
-    static Pointf center(
-        const BattleAreaEffect& area,
-        const BattleRuntimeUnits& units);
-
-    static bool containsUnit(
-        const BattleAreaEffect& area,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int unitId,
-        int frame);
-
-    static std::pmr::vector<BattleAreaRef> areasContainingUnit(
-        const BattleAreaEffectState& state,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int unitId,
-        int frame,
-        BattleAreaQueryPhase phase = BattleAreaQueryPhase::Any,
-        std::pmr::memory_resource* memoryResource = std::pmr::get_default_resource());
-
-    static int attributeDelta(
-        const BattleAreaEffectState& state,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int unitId,
-        int frame,
-        BattleAttribute attribute);
-
-    static BattleAreaUnitModifiers collectAreaUnitModifiers(
-        const BattleAreaEffectState& state,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int unitId,
-        int frame,
-        BattleAreaQueryPhase phase);
-
-    static BattleAreaAttackSpawnModifiers collectAreaAttackSpawnModifiers(
-        const BattleAreaEffectState& state,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int sourceUnitId,
-        int frame);
-
-    static bool blocksForcedMovement(
-        const BattleAreaEffectState& state,
-        const BattleGridTransform& gridTransform,
-        const BattleRuntimeUnits& units,
-        int targetUnitId,
-        int frame,
-        ForceMoveDirection direction);
-};
-
-}    // namespace KysChess::Battle
-
-#endif // KYS_SRC_BATTLE_BATTLE_AREA_EFFECT_SYSTEM_H
+}  // namespace KysChess::Battle

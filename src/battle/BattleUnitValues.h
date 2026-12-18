@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_BATTLE_UNIT_VALUES_H
 
 #include "../Point.h"
+#include "BattleOperation.h"
 
 #include <algorithm>
 #include <cassert>
@@ -53,6 +54,9 @@ struct BattleUnitAnimationState
     int cooldownMax{};
     int actFrame{};
     int actType = -1;
+    BattleOperationType operation = BattleOperationType::None;
+
+    bool acting() const { return isBattleOperation(operation); }
 };
 
 }  // namespace KysChess::Battle

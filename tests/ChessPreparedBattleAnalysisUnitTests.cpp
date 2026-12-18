@@ -184,13 +184,13 @@ TEST_CASE("prepared battle projection shares resolved runtime formation without 
         const auto runtimeInput = std::ranges::find(
             input.units,
             unit.unitId,
-            &Battle::BattleSetupUnitInput::unitId);
+            [](const auto& seed) { return seed.id; });
         REQUIRE(expected != resolved.end());
         REQUIRE(runtimeInput != input.units.end());
         CHECK(unit.x == expected->x);
         CHECK(unit.y == expected->y);
-        CHECK(unit.x == runtimeInput->gridX);
-        CHECK(unit.y == runtimeInput->gridY);
+        CHECK(unit.x == runtimeInput->grid.x);
+        CHECK(unit.y == runtimeInput->grid.y);
         CHECK_FALSE(unit.initializedCombatStats);
     }
 }
@@ -218,10 +218,10 @@ TEST_CASE("prepared battle analysis uses final formation and initialized runtime
         const auto direct = std::ranges::find(
             directCoordinates,
             unit.unitId,
-            &Battle::BattleSetupUnitInput::unitId);
+            [](const auto& seed) { return seed.id; });
         REQUIRE(direct != directCoordinates.end());
-        CHECK(unit.x == direct->gridX);
-        CHECK(unit.y == direct->gridY);
+        CHECK(unit.x == direct->grid.x);
+        CHECK(unit.y == direct->grid.y);
         const auto& runtime = creation.session.requireRuntimeUnit(unit.unitId);
         REQUIRE(unit.initializedCombatStats);
         CHECK(unit.initializedCombatStats->maxHp == runtime.vitals.maxHp);

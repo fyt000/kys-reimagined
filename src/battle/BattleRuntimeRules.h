@@ -5,10 +5,8 @@
 #include "BattleUnitStore.h"
 #include "BattleCastSystem.h"
 #include "BattleRescueCounterAttackConfig.h"
-#include "BattleRuntimeActions.h"
 #include "BattleHitResolver.h"
 #include "BattleMovement.h"
-#include "BattleMovementPhysics.h"
 
 namespace KysChess::Battle
 {
@@ -17,14 +15,11 @@ struct BattleRuntimeRulesConfig
 {
     BattleGridTransform gridTransform;
     BattleMovementConfig movementConfig;
-    BattleMovementPhysicsConfig movementPhysicsConfig;
-    BattleMovementPhysicsCollisionWorld movementCollisionWorld;
     BattleCastConfig castConfig;
     BattleCastGeometry castGeometry;
     BattleAttackTagConfig attackTags;
     BattleFrameRescueCounterAttackConfig rescueCounterAttack;
     BattleProjectileFollowUpContext projectileFollowUps;
-    BattleActionRulesConfig action;
     double rescueExecuteUnattendedRadius = 0.0;
     double meleeAttackHitRadius = 0.0;
     int maximumFrames = kBattleFrameLimit;

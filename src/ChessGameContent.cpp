@@ -1,6 +1,7 @@
 #include "ChessGameContent.h"
 #include "ChessGameContentData.h"
 #include "ChessBeveHash.h"
+#include "ChessBattleEffectSemantics.h"
 
 #include "BiomeKit.h"
 
@@ -13,6 +14,7 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -105,23 +107,18 @@ std::optional<ChessSha256> optionalContentHash(
     return value ? std::optional{ chessBeveSha256(domain, *value) } : std::nullopt;
 }
 
-ChessSha256 effectNumberContentHash(const EffectNumber& number)
+enum class SavedStateSlot { StunLayers = 3 };
+
+ChessSha256 effectNumberContentHash(const EffectNumber& number, std::optional<SavedStateSlot> slot = {},
+    std::optional<int> maximum = {}, int rounding = 0)
 {
-    return chessBeveSha256(
-        "KYS_EFFECT_NUMBER",
-        static_cast<int>(number.base),
-        number.multiplierBase,
-        number.status,
-        static_cast<int>(number.statusSource),
-        number.stateSlot,
-        number.flat,
-        number.percent,
-        static_cast<int>(number.rounding),
-        number.minimum,
-        number.maximum,
-        static_cast<int>(number.statusScale),
-        number.boundNumerator,
-        number.boundDenominator);
+    // V1 stored the missing-HP attack as an attack value multiplied by a second base.
+    std::optional<EffectNumberBase> multiplier;
+    if (number.base == EffectNumberBase::AttackByMissingHp) multiplier = EffectNumberBase::SourceMissingHpRatio;
+    return chessBeveSha256("KYS_EFFECT_NUMBER", static_cast<int>(number.base), multiplier,
+        std::optional<BattleStatusKind>{}, 0, slot, number.flat, number.percent, rounding,
+        number.minimum, maximum, static_cast<int>(number.statusScale),
+        std::int64_t{number.capturedValue}, std::int64_t{1});
 }
 
 ChessSha256 selectorContentHash(const EffectSelector& selector)
@@ -131,7 +128,7 @@ ChessSha256 selectorContentHash(const EffectSelector& selector)
         static_cast<int>(selector.kind),
         selector.count,
         selector.radiusTiles,
-        selector.squareSideTiles,
+        0,
         static_cast<int>(selector.team),
         static_cast<int>(selector.tieBreak),
         selector.excludeOwner,
@@ -175,43 +172,47 @@ ChessSha256 attackRuntimeBehaviorContentHash(const AttackRuntimeBehavior& behavi
         behavior);
 }
 
+// V1 fingerprints identify predicates by a stable tag and, in some cases, a
+// parameter. Keep that representation out of the live effect definitions.
 ChessSha256 conditionContentHash(const EffectCondition& condition)
 {
-    return std::visit(
-        [&](const auto& typed)
+    const auto hash = [](std::size_t tag, auto... arguments)
+    {
+        return chessBeveSha256("KYS_EFFECT_CONDITION", tag, arguments...);
+    };
+    return std::visit([&]<class T>(T value) -> ChessSha256
+    {
+        if constexpr (std::is_same_v<T, EffectCheck>)
         {
-            using T = std::decay_t<decltype(typed)>;
-            constexpr auto empty = std::is_empty_v<T>;
-            if constexpr (empty)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index());
-            else if constexpr (std::is_same_v<T, IsUltimateCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), typed.expected);
-            else if constexpr (std::is_same_v<T, SourceHpRatioAtMostCondition>
-                || std::is_same_v<T, SourceHpRatioBelowCondition>
-                || std::is_same_v<T, TargetHpRatioAtMostCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), typed.percent);
-            else if constexpr (std::is_same_v<T, SourceHasStateCondition>
-                || std::is_same_v<T, TargetHasStateCondition>
-                || std::is_same_v<T, TargetHasStateFromEffectOwnerCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), static_cast<int>(typed.state));
-            else if constexpr (std::is_same_v<T, SourceStackAtLeastCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(),
-                    static_cast<int>(typed.stack), typed.count);
-            else if constexpr (std::is_same_v<T, CastDistinctTargetCountAtLeastCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), typed.count);
-            else if constexpr (std::is_same_v<T, AttackOrdinalEqualsCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), typed.ordinal);
-            else if constexpr (std::is_same_v<T, HealKindInCondition>
-                || std::is_same_v<T, DamageKindInCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), typed.kinds);
-            else if constexpr (std::is_same_v<T, AcceptedHitCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), typed.requirePositiveDamage);
-            else if constexpr (std::is_same_v<T, DamagePerspectiveCondition>)
-                return chessBeveSha256("KYS_EFFECT_CONDITION", condition.index(), static_cast<int>(typed.perspective));
-            else
-                static_assert(false, "Unhandled condition content hash");
-        },
-        condition);
+            using enum EffectCheck;
+            switch (value)
+            {
+            case MainProjectile: return hash(2);
+            case RootAttack: return hash(3);
+            case LastLivingAlly: return hash(6);
+            case TargetNotInvincible: return hash(8);
+            case TargetPoisoned: return hash(10, static_cast<int>(BattleStatusKind::Poison));
+            case AttackDamage: return hash(17);
+            case KilledTarget: return hash(18);
+            case AcceptedHit: return hash(19, false);
+            case PositiveHit: return hash(19, true);
+            case EventTargetInCombo: return hash(20);
+            case OwnerDealtDamage: return hash(21, 0);
+            case OwnerReceivedDamage: return hash(21, 1);
+            case TargetIsStatusHolder: return hash(25);
+            case LastLivingComboMember: return hash(26);
+            case EnemyHadNegativeStatus: return hash(27);
+            case PoisonTick: return hash(28);
+            }
+            std::unreachable();
+        }
+        else if constexpr (std::is_same_v<T, IsUltimateCondition>) return hash(0, value.expected);
+        else if constexpr (std::is_same_v<T, SourceHpRatioBelowCondition>) return hash(5, value.percent);
+        else if constexpr (std::is_same_v<T, TargetHpRatioAtMostCondition>) return hash(7, value.percent);
+        else if constexpr (std::is_same_v<T, CastDistinctTargetCountAtLeastCondition>) return hash(14, value.count);
+        else if constexpr (std::is_same_v<T, AttackOrdinalEqualsCondition>) return hash(15, value.ordinal);
+        else static_assert(false, "Unhandled condition content hash");
+    }, condition);
 }
 
 std::vector<ChessSha256> conditionContentHashes(
@@ -225,30 +226,46 @@ std::vector<ChessSha256> conditionContentHashes(
 
 ChessSha256 statusBehaviorContentHash(const StatusBehaviorDefinition& behavior);
 
-ChessSha256 applyStatusContentHash(const ApplyStatusAction& action)
+ChessSha256 applyStatusContentHash(const ApplyStatusAction& action, std::optional<ChessSha256> duration = {})
 {
-    const auto quantityHash = std::visit([&](const auto& quantity)
+    // The V1 fingerprint encodes separate quantity and reapplication tags.
+    // Keep those wire values here so battle logic only needs the actual stack policy.
+    const auto quantityHash = [&]
     {
-        using T = std::decay_t<decltype(quantity)>;
-        if constexpr (std::is_same_v<T, NoStatusQuantity>)
-            return chessBeveSha256("KYS_EFFECT_STATUS_QUANTITY", action.quantity.index());
-        else if constexpr (std::is_same_v<T, AddStatusLayers>
-            || std::is_same_v<T, AddDamageBlockCharges>)
-            return chessBeveSha256(
-                "KYS_EFFECT_STATUS_QUANTITY", action.quantity.index(),
-                quantity.count, quantity.limit);
-        else
-            return chessBeveSha256(
-                "KYS_EFFECT_STATUS_QUANTITY", action.quantity.index(), quantity.count);
-    }, action.quantity);
+        constexpr auto tag = "KYS_EFFECT_STATUS_QUANTITY";
+        switch (statusCatalogEntry(action.status).quantity)
+        {
+        case StatusQuantityModel::Layers:
+            return chessBeveSha256(tag, std::size_t{1}, action.stacks, *action.stackLimit);
+        case StatusQuantityModel::SharedLayers:
+            return chessBeveSha256(tag, std::size_t{2}, action.stacks);
+        case StatusQuantityModel::Marks:
+            return chessBeveSha256(tag, std::size_t{3}, action.stacks);
+        case StatusQuantityModel::DamageBlockCharges:
+            if (action.stack == EffectStackPolicy::AddStack)
+                return chessBeveSha256(tag, std::size_t{4}, action.stacks, *action.stackLimit);
+            return chessBeveSha256(tag, std::size_t{5}, action.stacks);
+        case StatusQuantityModel::TriggerCharges:
+            return chessBeveSha256(tag, std::size_t{6}, action.stacks);
+        default:
+            return chessBeveSha256(tag, std::size_t{0});
+        }
+    }();
+    int reapplication{};
+    if (action.status == BattleStatusKind::Stun)
+        reapplication = action.stack == EffectStackPolicy::Independent ? 1 : 2;
+    else if (action.status == BattleStatusKind::Poison)
+        reapplication = action.stack == EffectStackPolicy::KeepStrongest ? 4 : 5;
+    else if (action.stack == EffectStackPolicy::Refresh && action.status != BattleStatusKind::MpBlocked)
+        reapplication = 3;
     return chessBeveSha256(
         "KYS_EFFECT_APPLY_STATUS",
         static_cast<int>(action.status),
         action.durationFrames,
-        action.duration ? std::optional{ effectNumberContentHash(*action.duration) } : std::nullopt,
+        duration,
         quantityHash,
-        static_cast<int>(action.reapplication),
-        static_cast<int>(action.poisonSameEventMerge),
+        reapplication,
+        int{action.stack == EffectStackPolicy::KeepStrongest},
         action.behavior
             ? std::optional{ statusBehaviorContentHash(*action.behavior) }
             : std::nullopt);
@@ -292,93 +309,79 @@ std::vector<ChessSha256> actionContentHashes(const std::vector<EffectAction>& ac
     return result;
 }
 
-ChessSha256 stateMachineContentHash(const StateMachineAction& machine)
+// BEVE encodes enum lists differently from packed integer arrays. The
+// borrowed combat categories and the two copy restrictions are fixed rules.
+enum class FilterTag : int {};
+template<std::size_t Size>
+constexpr auto filterTags()
 {
-    return std::visit(
-        [&](const auto& typed)
-        {
-            using T = std::decay_t<decltype(typed)>;
-            if constexpr (std::is_same_v<T, ChangeStateValueAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.slot), typed.delta, typed.minimum, typed.maximum);
-            else if constexpr (std::is_same_v<T, TransferStateValueAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.sourceSlot), static_cast<int>(typed.destinationSlot));
-            else if constexpr (std::is_same_v<T, RecordMaximumDamageAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.slot), static_cast<int>(typed.channel));
-            else if constexpr (std::is_same_v<T, ConsumeRecordedMaximumAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.slot), static_cast<int>(typed.destination),
-                    typed.percent, typed.clearAfterConsume);
-            else if constexpr (std::is_same_v<T, StartDamageAbsorptionAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.slot), typed.absorbedPct, typed.durationFrames,
-                    typed.settleOnSourceDeath, selectorContentHash(typed.settlementTarget),
-                    static_cast<int>(typed.settlementDamageKind), typed.returnedPct);
-            else if constexpr (std::is_same_v<T, SettleDamageAbsorptionAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.slot), selectorContentHash(typed.target),
-                    static_cast<int>(typed.damageKind), typed.returnedPct, typed.clearAfterSettle);
-            else if constexpr (std::is_same_v<T, BorrowEffectRulesAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    selectorContentHash(typed.sourceUnits), effectNumberContentHash(typed.sourceCount),
-                    typed.filter.allowedActionCategories, static_cast<int>(typed.propagation));
-            else if constexpr (std::is_same_v<T, CopyAttackDefinitionAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    selectorContentHash(typed.sourceUnits), typed.filter.conditions,
-                    typed.copyCount, static_cast<int>(typed.propagation));
-            else if constexpr (std::is_same_v<T, SettleRemainingStatusDamageAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), static_cast<int>(typed.status));
-            else if constexpr (std::is_same_v<T, SpreadPoisonAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    typed.radiusTiles, typed.targetCount);
-            else if constexpr (std::is_same_v<T, HealAttackerByMissingMpAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), typed.mpCeiling);
-            else if constexpr (std::is_same_v<T, GenerateClonesAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), typed.count);
-            else if constexpr (std::is_same_v<T, PreventDeathAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), typed.invincibilityFrames);
-            else if constexpr (std::is_same_v<T, OpeningRangedRepositionAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(), typed.stunFrames);
-            else if constexpr (std::is_same_v<T, FeignDeathAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    typed.delayFrames, typed.hpPercent, typed.stunWidthTiles, typed.stunFrames);
-            else if constexpr (std::is_same_v<T, ConfigureGuardChargesAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    typed.initialCharges, typed.maximumCharges, typed.reductionPct,
-                    typed.recoveryIntervalFrames, typed.recoveryCharges);
-            else if constexpr (std::is_same_v<T, ConfigurePoisonConversionAction>)
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    typed.conversionPct, typed.healingWindowFrames, typed.healingMaxHpPct);
-            else
-                return chessBeveSha256("KYS_EFFECT_STATE_MACHINE", machine.index(),
-                    static_cast<int>(typed.mode), typed.activations);
-        },
-        machine);
+    std::array<FilterTag, Size> result{};
+    for (std::size_t i = 0; i < Size; ++i) result[i] = static_cast<FilterTag>(i);
+    return result;
+}
+
+// The save format identifies an alternative by its condition and two lists of
+// hashes. Keep that encoding local to content loading, outside battle execution.
+ChessSha256 alternativeHash(ChessSha256 condition, ChessSha256 selected, std::vector<ChessSha256> otherwise)
+{
+    return chessBeveSha256("KYS_EFFECT_ACTION", std::size_t{17},
+        std::vector{condition}, std::vector{selected}, otherwise);
 }
 
 ChessSha256 actionContentHash(const EffectAction& action)
 {
+    if (const auto* heal = std::get_if<ChangeResourceAction>(&action); heal && heal->distinctHitLimit)
+    {
+        auto amount = *heal;
+        amount.distinctHitLimit = 0;
+        std::vector<ChessSha256> previous;
+        for (int count = 1; count <= heal->distinctHitLimit; ++count)
+        {
+            amount.amount.percent = heal->amount.percent * count;
+            previous = {alternativeHash(conditionContentHash(CastDistinctTargetCountAtLeastCondition{count}),
+                actionContentHash({amount}), std::move(previous))};
+        }
+        return previous.front();
+    }
+    if (const auto* attack = std::get_if<ModifyAttackAction>(&action); attack && attack->soloStrengthPct)
+    {
+        auto followup = *attack;
+        followup.soloStrengthPct.reset();
+        const auto ally = actionContentHash({followup});
+        followup.source.reset();
+        followup.strengthPct = *attack->soloStrengthPct;
+        followup.mainProjectile = false;
+        return alternativeHash(chessBeveSha256("KYS_EFFECT_CONDITION", std::size_t{13}),
+            ally, {actionContentHash({followup})});
+    }
     return std::visit(
         [&](const auto& typed)
         {
             using T = std::decay_t<decltype(typed)>;
+            // These are save-format tags. Reordering or flattening the runtime variant must not change them.
+            const auto hash = [](std::size_t tag, const auto&... fields)
+            {
+                return chessBeveSha256("KYS_EFFECT_ACTION", tag, fields...);
+            };
+            const auto stateHash = [&](std::size_t tag, const auto&... fields)
+            {
+                return hash(12, chessBeveSha256("KYS_EFFECT_STATE_MACHINE", tag, fields...));
+            };
             if constexpr (std::is_same_v<T, ModifyAttributeAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                return hash(0,
                     static_cast<int>(typed.attribute), effectNumberContentHash(typed.amount),
                     static_cast<int>(typed.operation), typed.durationFrames,
                     static_cast<int>(typed.stack), typed.stackLimit,
                     static_cast<int>(typed.stackScope));
             else if constexpr (std::is_same_v<T, ModifyDamageAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                return hash(1,
                     static_cast<int>(typed.perspective), static_cast<int>(typed.stage),
                     static_cast<int>(typed.channel), effectNumberContentHash(typed.amount),
                     static_cast<int>(typed.operation), typed.durationFrames,
                     static_cast<int>(typed.stack), typed.stackLimit,
                     static_cast<int>(typed.stackScope));
             else if constexpr (std::is_same_v<T, ChangeResourceAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                return hash(2,
                     static_cast<int>(typed.resource), effectNumberContentHash(typed.amount),
                     static_cast<int>(typed.kind),
                     typed.transferDestination ? std::optional{ selectorContentHash(*typed.transferDestination) } : std::nullopt,
@@ -386,46 +389,47 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     typed.healRequiresFullMp,
                     typed.additionalAmount ? std::optional{effectNumberContentHash(*typed.additionalAmount)} : std::nullopt,
                     typed.sourceShieldMaxHpPct, typed.activationLog);
-            else if constexpr (std::is_same_v<T, ModifyHealTransactionAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    static_cast<int>(typed.operation), typed.kinds, typed.percent);
+            else if constexpr (std::is_same_v<T, HealingReceivedAction>)
+            {
+                // V1 explicitly listed every kind of heal. Both healing penalties affect all of them.
+                static const std::vector<std::string> kinds{
+                    "直接", "隊伍", "光環", "命中", "擊殺獎勵", "死亡醫療", "救援", "生命回復", "吸血"};
+                if (typed.percent == 0) return hash(3, 0, kinds, 100);
+                return hash(3, 1, kinds, typed.percent);
+            }
             else if constexpr (std::is_same_v<T, ApplyStatusAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(), applyStatusContentHash(typed));
-            else if constexpr (std::is_same_v<T, ConsumeStatusAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    static_cast<int>(typed.status), typed.quantity, static_cast<int>(typed.source),
-                    typed.whenDepleted ? std::optional{ applyStatusContentHash(*typed.whenDepleted) } : std::nullopt);
+                return hash(4, applyStatusContentHash(typed));
             else if constexpr (std::is_same_v<T, ConsumeThisStatusAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                return hash(13,
                     typed.quantity,
                     typed.whenDepleted ? std::optional{ applyStatusContentHash(*typed.whenDepleted) } : std::nullopt);
             else if constexpr (std::is_same_v<T, RemoveStatusAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    typed.statuses, static_cast<int>(typed.source),
+                return hash(6,
+                    typed.statuses, 0,
                     typed.negativeOnly, typed.controlOnly,
-                    typed.clearCurrentActionStagger, typed.count, static_cast<int>(typed.order));
-            else if constexpr (std::is_same_v<T, SuppressCurrentCastContactsAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    typed.originalTargetShield
-                        ? std::optional{ effectNumberContentHash(*typed.originalTargetShield) }
-                        : std::nullopt);
-            else if constexpr (std::is_same_v<T, MakeIncomingAttackMissAction>
-                || std::is_same_v<T, BlockPositiveDamageAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index());
+                    typed.clearCurrentActionStagger, typed.count, 0);
+            else if constexpr (std::is_same_v<T, PreventContactAction>)
+            {
+                if (typed == PreventContactAction::OutgoingCast) return hash(14, std::optional<ChessSha256>{});
+                return hash(15);
+            }
+            else if constexpr (std::is_same_v<T, BlockPositiveDamageAction>)
+                return hash(16);
             else if constexpr (std::is_same_v<T, DealDamageAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    effectNumberContentHash(typed.amount),
-                    typed.transactionCount ? std::optional{ effectNumberContentHash(*typed.transactionCount) } : std::nullopt,
+            {
+                // V1 described square damage as an area with a one-hit limit.
+                const bool square = typed.squareSideTiles > 0;
+                return hash(7, effectNumberContentHash(typed.amount), std::optional<ChessSha256>{},
                     static_cast<int>(typed.kind), typed.appliesDamageModifiers,
-                    typed.triggersHurtInvincibility, static_cast<int>(typed.area.kind),
-                    typed.area.radiusTiles, typed.area.squareSideTiles, typed.perCast.perTargetLimit,
+                    typed.triggersHurtInvincibility, square ? 2 : 0, 0, typed.squareSideTiles, int{square},
                     typed.areaProjectiles ? std::optional{ chessBeveSha256("KYS_EFFECT_AREA_PROJECTILES",
                         typed.areaProjectiles->rangeTiles, typed.areaProjectiles->maximumTargets,
                         typed.areaProjectiles->stunFrames, typed.areaProjectiles->trackEventSource,
                         static_cast<int>(typed.areaProjectiles->visual)) } : std::nullopt);
+            }
             else if constexpr (std::is_same_v<T, ModifyAttackAction>)
             {
-                const auto hash = chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                const auto attackHash = hash(8,
                     attackPatternContentHash(typed.pattern), typed.strengthPct,
                     typed.through, typed.tracking, typed.mainProjectile,
                     typed.sameTargetHitLimit, typed.projectileClearRadiusPct, static_cast<int>(typed.targets),
@@ -433,42 +437,99 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     typed.source ? std::optional{ selectorContentHash(*typed.source) } : std::nullopt,
                     typed.damageOverride ? std::optional{ effectNumberContentHash(*typed.damageOverride) } : std::nullopt,
                     typed.damageKind, attackRuntimeBehaviorContentHash(typed.runtimeBehavior));
-                if (!typed.independentProjectile) return hash;
+                if (!typed.independentProjectile) return attackHash;
                 const auto& projectile = *typed.independentProjectile;
-                return chessBeveSha256("KYS_INDEPENDENT_PROJECTILE", hash,
+                return chessBeveSha256("KYS_INDEPENDENT_PROJECTILE", attackHash,
                     projectile.visualEffectId, projectile.speed, projectile.lifetimeFrames, projectile.magicPower);
             }
             else if constexpr (std::is_same_v<T, ForceMoveAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                return hash(9,
                     static_cast<int>(typed.direction), typed.distanceTiles, typed.distancePixels,
-                    typed.lockFrames, static_cast<int>(typed.collision), static_cast<int>(typed.blocked));
+                    typed.lockFrames, 1, 1); // V1 terrain-only collision and partial travel.
             else if constexpr (std::is_same_v<T, CreateAreaAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
+                return hash(10,
                     static_cast<int>(typed.shape), effectNumberContentHash(typed.radiusTiles), typed.squareSideTiles,
                     static_cast<int>(typed.anchor), effectNumberContentHash(typed.durationFrames),
                     static_cast<int>(typed.sourceDeath), static_cast<int>(typed.merge),
                     areaModifierContentHashes(typed.modifiers));
-            else if constexpr (std::is_same_v<T, ModifyCastAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    typed.mpCost ? std::optional{ effectNumberContentHash(*typed.mpCost) } : std::nullopt,
-                    typed.rangeMode, typed.projectileSpeedPct, typed.selectDistanceOverride, typed.travelPct,
-                    typed.additionalProjectiles, static_cast<int>(typed.mobility),
-                    typed.autoUltimate ? std::optional{ chessBeveSha256("KYS_EFFECT_AUTO_CAST",
-                        typed.autoUltimate->consumeMp, typed.autoUltimate->announce) } : std::nullopt,
-                    typed.replacementPattern ? std::optional{ attackPatternContentHash(*typed.replacementPattern) } : std::nullopt,
-                    typed.freeAdditionalCast, static_cast<int>(typed.propagation));
-            else if constexpr (std::is_same_v<T, StateMachineAction>)
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(), stateMachineContentHash(typed));
-            else
+            else if constexpr (std::is_same_v<T, CastDeliveryAction> || std::is_same_v<T, SetCastMpCostAction>
+                || std::is_same_v<T, FreeRepeatAction> || std::is_same_v<T, AutoUltimateCastRequest>)
             {
-                assert(typed);
-                return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
-                    conditionContentHashes(typed->conditions),
-                    actionContentHashes(typed->whenTrue),
-                    actionContentHashes(typed->whenFalse));
+                // The V1 save format grouped these four effects under one tag.
+                CastDeliveryAction delivery;
+                std::optional<ChessSha256> cost;
+                std::optional<ChessSha256> automatic;
+                if constexpr (std::is_same_v<T, CastDeliveryAction>) delivery = typed;
+                if constexpr (std::is_same_v<T, SetCastMpCostAction>) cost = effectNumberContentHash({.flat = typed.mpCost});
+                if constexpr (std::is_same_v<T, AutoUltimateCastRequest>)
+                    automatic = chessBeveSha256("KYS_EFFECT_AUTO_CAST", typed.consumeMp, typed.announce);
+                constexpr bool repeat = std::is_same_v<T, FreeRepeatAction>;
+                constexpr auto propagation = repeat ? CastPropagationPolicy::SuppressUltimateRules : CastPropagationPolicy::SourceRules;
+                return hash(11, cost, delivery.rangeMode, delivery.projectileSpeedPct, delivery.selectDistanceOverride,
+                    delivery.travelPct, delivery.additionalProjectiles, static_cast<int>(delivery.mobility),
+                    automatic, std::optional<ChessSha256>{}, repeat, static_cast<int>(propagation));
             }
+            else if constexpr (std::is_same_v<T, AddStunLayersAction>)
+                return stateHash(0, 3, typed.layers, std::optional<std::int64_t>{}, std::optional<std::int64_t>{typed.limit});
+            else if constexpr (std::is_same_v<T, GrowingStunAction>)
+            {
+                // V1 encoded the stun duration as a formula on the permanent cast counter.
+                const EffectNumber duration{.base = static_cast<EffectNumberBase>(13), .flat = typed.baseFrames,
+                    .percent = typed.framesPerLayer * 100};
+                return hash(4, applyStatusContentHash({.status = BattleStatusKind::Stun, .stack = EffectStackPolicy::Refresh},
+                    effectNumberContentHash(duration, SavedStateSlot::StunLayers, typed.maximumFrames)));
+            }
+            else if constexpr (std::is_same_v<T, ChargeCastFromDamageAction>)
+                return stateHash(1, 0, 1);
+            else if constexpr (std::is_same_v<T, RecordMaximumDamageAction>)
+                return stateHash(2, int{typed.perCast}, static_cast<int>(DamageChannel::Strike));
+            else if constexpr (std::is_same_v<T, ConsumeRecordedMaximumAction>)
+                return stateHash(3, int{typed.perCast}, int{typed.asShield}, typed.percent, true);
+            else if constexpr (std::is_same_v<T, StartDamageAbsorptionAction>)
+                return stateHash(4, 2, typed.absorbedPct, typed.durationFrames,
+                    true, selectorContentHash(typed.returnTargets()),
+                    static_cast<int>(BattleDamageKind::Pure), typed.returnedPct);
+            else if constexpr (std::is_same_v<T, BorrowEffectRulesAction>)
+                return stateHash(6,
+                    selectorContentHash(typed.sourceUnits),
+                    effectNumberContentHash({.base = EffectNumberBase::SourceStar, .percent = 50, .minimum = 1},
+                        std::nullopt, 2, 2),
+                    filterTags<14>(),
+                    static_cast<int>(CastPropagationPolicy::BorrowedUltimateRules));
+            else if constexpr (std::is_same_v<T, CopyAttackDefinitionAction>)
+                return stateHash(7,
+                    selectorContentHash(typed.sourceUnits), filterTags<2>(), typed.copyCount,
+                    static_cast<int>(CastPropagationPolicy::SuppressUltimateRules));
+            else if constexpr (std::is_same_v<T, SettleRemainingStatusDamageAction>)
+                return stateHash(8, static_cast<int>(typed.status));
+            else if constexpr (std::is_same_v<T, SpreadPoisonAction>)
+                return stateHash(14,
+                    typed.radiusTiles, typed.targetCount);
+            else if constexpr (std::is_same_v<T, HealAttackerByMissingMpAction>)
+                return stateHash(15, typed.mpCeiling);
+            else if constexpr (std::is_same_v<T, GenerateClonesAction>)
+                return stateHash(9, typed.count);
+            else if constexpr (std::is_same_v<T, PreventDeathAction>)
+                return stateHash(10, typed.invincibilityFrames);
+            else if constexpr (std::is_same_v<T, OpeningRangedRepositionAction>)
+                return stateHash(17, typed.stunFrames);
+            else if constexpr (std::is_same_v<T, FeignDeathAction>)
+                return stateHash(16,
+                    typed.delayFrames, typed.hpPercent, typed.stunWidthTiles, typed.stunFrames);
+            else if constexpr (std::is_same_v<T, ConfigureGuardChargesAction>)
+                return stateHash(12,
+                    typed.initialCharges, typed.maximumCharges, typed.reductionPct,
+                    typed.recoveryIntervalFrames, typed.recoveryCharges);
+            else if constexpr (std::is_same_v<T, ConfigurePoisonConversionAction>)
+                return stateHash(13,
+                    typed.conversionPct, typed.healingWindowFrames, typed.healingMaxHpPct);
+            else if constexpr (std::is_same_v<T, ConfigureRescueRepositionAction>)
+                return stateHash(11,
+                    static_cast<int>(typed.mode), typed.activations);
+            else
+                static_assert(false, "Unhandled action hash");
         },
-        action.value);
+        action);
 }
 
 using RuleContentView = std::tuple<
@@ -507,7 +568,7 @@ std::vector<RuleContentView> effectRuleContentViews(
                 ? std::optional{rule.statusProducerFamilyRuleId->value} : std::nullopt,
             static_cast<int>(rule.event),
             static_cast<int>(rule.observation),
-            static_cast<int>(rule.castMatch),
+            0, // V1 bound-magic matching
             selectorContentHash(rule.selector),
             conditionContentHashes(rule.conditions),
             rule.chancePct,
@@ -525,9 +586,7 @@ std::vector<RuleContentView> effectRuleContentViews(
                     static_cast<int>(rule.activationLimit->scope),
                     rule.activationLimit->maxEvaluations } }
                 : std::nullopt,
-            rule.repetitionCount
-                ? std::optional{ effectNumberContentHash(*rule.repetitionCount) }
-                : std::nullopt,
+            std::nullopt, // Reserved rule field in the save format.
             actionContentHashes(rule.actions));
     }
     return result;
@@ -815,7 +874,8 @@ bool statusBehaviorsEquivalent(
     const std::shared_ptr<const StatusBehaviorDefinition>& lhs,
     const std::shared_ptr<const StatusBehaviorDefinition>& rhs)
 {
-    if (!lhs || !rhs) return lhs == rhs;
+    if (lhs == rhs) return true;
+    if (!lhs || !rhs) return false;
     return statusBehaviorContentHash(*lhs) == statusBehaviorContentHash(*rhs);
 }
 

@@ -8,7 +8,7 @@
 
 namespace KysChess::Battle
 {
-struct BattleRuntimeSessionCreationInput;
+struct BattleSetup;
 }
 
 namespace KysChess
@@ -31,7 +31,7 @@ public:
         const PreparedChessBattle& prepared,
         const ChessGameContent& content);
 
-    static Battle::BattleRuntimeSessionCreationInput build(
+    static Battle::BattleSetup build(
         const PreparedChessBattle& prepared,
         const ChessGameContent& content,
         int maximumFrames);

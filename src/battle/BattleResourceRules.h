@@ -1,28 +1,19 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_RESOURCE_RULES_H
 #define KYS_SRC_BATTLE_BATTLE_RESOURCE_RULES_H
 
-#include <cassert>
+#include <limits>
 
 namespace KysChess::Battle
 {
 
-inline int adjustedMpRestore(bool mpBlocked, int mpRecoveryBonusPct, int amount)
-{
-    assert(amount >= 0);
-    assert(mpRecoveryBonusPct >= 0);
+struct BattleRuntimeState;
+struct BattleRuntimeUnitRecord;
 
-    if (amount == 0 || mpBlocked)
-    {
-        return 0;
-    }
+int restoreBattleHp(BattleRuntimeState& state, BattleRuntimeUnitRecord& target, int amount,
+    int limit = std::numeric_limits<int>::max());
 
-    double adjusted = amount;
-    if (mpRecoveryBonusPct > 0)
-    {
-        adjusted *= 1.0 + mpRecoveryBonusPct / 100.0;
-    }
-    return static_cast<int>(adjusted);
-}
+// Positive deltas are recovery (subject to bonuses and MP block). Grants bypass recovery rules.
+int changeBattleMp(const BattleRuntimeState& state, BattleRuntimeUnitRecord& target, int delta);
 
 }  // namespace KysChess::Battle
 

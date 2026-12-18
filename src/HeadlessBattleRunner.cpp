@@ -63,19 +63,18 @@ auto randomDigest(const auto& random)
 
 auto unitDigest(const Battle::BattleRuntimeUnitRecord& record)
 {
-    const auto& unit = record.core;
     return std::tuple(
-        unit.id,
-        unit.realRoleId,
-        unit.team,
-        unit.alive,
-        unit.feignedDeathFrames,
-        unit.vitals,
-        unit.shield,
-        unit.invincible,
-        unit.stats,
-        unit.star,
-        unit.chessInstanceId,
+        record.id,
+        record.realRoleId,
+        record.team,
+        record.alive,
+        record.feignedDeathFrames,
+        record.vitals,
+        record.shield,
+        record.invincible,
+        record.stats,
+        record.star,
+        record.chessInstanceId,
         record.meleeGuard);
 }
 
@@ -91,50 +90,76 @@ auto statusDigest(int unitId, const Battle::BattleStatusEffectState& status)
         status.nextStatusSequence,
         projectRange(status.statuses, [](const auto& contribution)
         {
+            // V1 serialized the producing action, its shared cap key and its log origin separately.
+            const auto& source = contribution.source;
+            const auto producer = source.ruleId.transform([&](auto id)
+            {
+                return std::tuple(source.binding, id, source.actionOrder, source.behaviorRuleOrder, source.behaviorActionOrder);
+            });
+            const auto family = source.ruleId.transform([&](auto) { return source.family(); });
+            const auto origin = source.ruleId.transform([&](auto id) { return std::tuple(source.binding, id, source.ruleOrder); });
+            auto familyLimit = contribution.stackLimit;
+            if (contribution.kind == BattleStatusKind::Bleed) familyLimit.reset();
             return std::tuple(
                 contribution.kind,
-                contribution.producer,
-                contribution.producerFamily,
-                contribution.familyLocalLimit,
+                producer,
+                family,
+                familyLimit,
                 contribution.behavior
                     ? std::optional{ statusBehaviorContentFingerprint(*contribution.behavior) }
                     : std::nullopt,
                 contribution.behaviorRuntime,
-                contribution.sourceUnitId,
+                source.binding.ownerUnitId,
                 contribution.remainingFrames,
                 contribution.maximumFrames,
                 contribution.stacks,
-                contribution.origin,
+                origin,
                 contribution.appliedSequence);
         }));
+}
+
+auto areaModifierDigest(const AreaModifier& modifier)
+{
+    // Live area amounts are resolved at creation. Keep the two reserved status
+    // fields in the V1 digest so formula changes do not alter replay evidence.
+    const auto amount = [](const EffectNumber& number)
+    {
+        return std::tuple(number.base, std::optional<EffectNumberBase>{}, std::optional<BattleStatusKind>{}, 0,
+            std::optional<int>{}, number.flat, number.percent, 0, number.minimum, std::optional<int>{},
+            number.statusScale, std::int64_t{number.capturedValue}, std::int64_t{1});
+    };
+    return std::tuple(modifier.kind, modifier.relation, modifier.attribute, amount(modifier.amount),
+        amount(modifier.targetMaxHpPercent), modifier.percent, modifier.intervalFrames,
+        modifier.damageChannel, modifier.tracking, modifier.speedPct, modifier.blockedDirection,
+        modifier.overlap, modifier.trackingOverlap, modifier.speedOverlap);
 }
 
 auto areaDigestState(const Battle::BattleAreaEffectState& state)
 {
     return std::tuple(
         state.nextAreaId,
-        projectSortedRange(
-            state.areas,
-            [](const auto& area) { return area.id.value; },
-            [](const auto& area)
-            {
-                return std::tuple(
-                    area.id.value,
-                    area.source,
-                    area.sourceTeam,
-                    area.geometry,
-                    area.anchor.kind,
-                    area.anchor.fixedPosition.x,
-                    area.anchor.fixedPosition.y,
-                    area.anchor.fixedPosition.z,
-                    area.anchor.sourceUnitId,
-                    area.createdFrame,
-                    area.expiresFrameExclusive,
-                    area.sourceDeath,
-                    area.mergeKey,
-                    area.merge,
-                    area.modifiers);
-            }));
+        projectRange(state.active, [](const auto& area)
+        {
+            const auto position = area.fixedPosition.value_or(Pointf{});
+            const auto anchor = area.fixedPosition ? AreaAnchor::HitPosition : AreaAnchor::FollowSourceUnit;
+            const int followedUnit = area.fixedPosition ? -1 : area.source.ownerUnitId;
+            return std::tuple(
+                area.id,
+                area.source,
+                area.source.sourceTeam,
+                area.geometry,
+                anchor,
+                position.x,
+                position.y,
+                position.z,
+                followedUnit,
+                area.createdFrame,
+                area.expiresFrameExclusive,
+                area.sourceDeath,
+                std::tuple(area.source, area.ruleId, area.targetTeamDomain),
+                area.merge,
+                projectRange(area.modifiers, areaModifierDigest));
+        }));
 }
 
 auto castProvenanceDigest(const Battle::BattleCastProvenance& provenance)
@@ -159,55 +184,17 @@ auto workTokenDigest(const Battle::CastWorkToken& token)
         token.castId.value());
 }
 
-auto attackProvenanceFields(
-    const Battle::BattleCastProvenance& cast,
-    CastPropagationPolicy effectivePropagation,
-    Battle::BattleAttackOriginKind origin,
-    std::optional<std::uint64_t> attackId,
-    std::optional<std::uint64_t> parentAttackId,
-    int attackOrdinal,
-    bool rootAttack,
-    bool mainProjectile,
-    Battle::SharedHitGroupId sharedHitGroupId,
-    std::int64_t hitPotencyBasisPoints)
-{
-    return std::tuple(
-        castProvenanceDigest(cast),
-        effectivePropagation,
-        origin,
-        attackId,
-        parentAttackId,
-        attackOrdinal,
-        rootAttack,
-        mainProjectile,
-        sharedHitGroupId,
-        hitPotencyBasisPoints);
-}
-
-auto attackProvenanceDigest(const Battle::BattlePendingAttackProvenance& provenance)
-{
-    return attackProvenanceFields(
-        provenance.cast,
-        provenance.propagation,
-        provenance.origin,
-        std::nullopt,
-        provenance.parentAttackId
-            ? std::optional{ provenance.parentAttackId->value() }
-            : std::nullopt,
-        provenance.attackOrdinal,
-        provenance.rootAttack,
-        provenance.mainProjectile,
-        provenance.sharedHitGroupId,
-        10'000);
-}
-
 auto attackProvenanceDigest(const Battle::BattleAttackProvenance& provenance)
 {
-    return attackProvenanceFields(
-        provenance.cast,
+    // A queued attack has a cast but no runtime ID. The empty damage-credit
+    // entry still encodes a zero ID in the replay format.
+    std::optional<std::uint64_t> attackId = provenance.attackId.value();
+    if (provenance.cast.valid() && !provenance.attackId.valid()) attackId.reset();
+    return std::tuple(
+        castProvenanceDigest(provenance.cast),
         provenance.propagation,
         provenance.origin,
-        provenance.attackId.value(),
+        attackId,
         provenance.parentAttackId
             ? std::optional{ provenance.parentAttackId->value() }
             : std::nullopt,
@@ -248,11 +235,11 @@ auto castRuntimeDigest(const Battle::BattleCastRuntime& runtime)
         castProvenanceDigest(runtime.provenance),
         runtime.outstandingWork,
         castAggregateDigest(runtime.aggregate),
-        runtime.cancelledBeforeCommit,
+        runtime.terminalReason == Battle::BattleCastTerminalReason::PlannedCastCancelled,
         runtime.grantedMeleeGuard,
-        runtime.continuationDispatched,
-        runtime.settlementQueued,
-        runtime.settledDispatched,
+        runtime.continuationFrame.has_value(),
+        runtime.settledFrame.has_value(), // V1 recorded settlement queued and dispatched together.
+        runtime.settledFrame.has_value(),
         runtime.continuationFrame,
         runtime.settledFrame,
         runtime.cancelledFrame,
@@ -261,16 +248,20 @@ auto castRuntimeDigest(const Battle::BattleCastRuntime& runtime)
 
 auto castLifecycleDigest(const Battle::BattleCastLifecycle& lifecycle)
 {
-    const auto snapshot = lifecycle.snapshot();
+    std::vector<decltype(castRuntimeDigest(std::declval<const Battle::BattleCastRuntime&>()))> retired;
+    retired.reserve(lifecycle.casts().size() - lifecycle.activeCastIds().size());
+    for (const auto& cast : lifecycle.casts())
+        if (!lifecycle.containsCast(cast.provenance.castId)) retired.push_back(castRuntimeDigest(cast));
     return std::tuple(
-        snapshot.terminalState,
-        snapshot.battleEndedFrame,
-        snapshot.nextCastId,
-        snapshot.nextWorkId,
-        projectRange(snapshot.activeCasts, [](const auto& cast)
+        static_cast<int>(lifecycle.battleEndedFrame().has_value()),
+        lifecycle.battleEndedFrame(),
+        static_cast<std::uint64_t>(lifecycle.casts().size() + 1),
+        lifecycle.nextWorkId(),
+        projectRange(lifecycle.activeCastIds(), [&](auto id)
         {
+            const auto& cast = lifecycle.runtime(id);
             return std::tuple(
-                castRuntimeDigest(cast.runtime),
+                castRuntimeDigest(cast),
                 cast.nextAttackOrdinal,
                 cast.rootAttackReserved,
                 cast.parentChildWork
@@ -278,9 +269,10 @@ auto castLifecycleDigest(const Battle::BattleCastLifecycle& lifecycle)
                     : std::nullopt,
                 cast.continuationWindowOpen);
         }),
-        projectRange(snapshot.retiredCasts, castRuntimeDigest),
-        projectRange(snapshot.work, [](const auto& work)
+        std::move(retired),
+        projectRange(lifecycle.work(), [](const auto& entry)
         {
+            const auto& work = entry.second;
             return std::tuple(
                 workTokenDigest(work.token),
                 work.kind,
@@ -336,8 +328,8 @@ auto attackPayloadDigest(const Battle::BattleAttackPayload& payload)
         payload.velocity.x,
         payload.velocity.y,
         payload.velocity.z,
-        payload.delivery.kind(),
-        payload.payloadClass.kind(),
+        payload.delivery,
+        payload.payloadClass,
         payload.reflectionLineage,
         payload.potencySnapshot
             ? std::optional{ payload.potencySnapshot->effectiveAttack }
@@ -354,51 +346,52 @@ auto attackPayloadDigest(const Battle::BattleAttackPayload& payload)
         payload.skillProjectileSpeed);
 }
 
-auto attackStateDigest(const Battle::BattleAttackState& state)
+// V1 stored projectile acceleration and the old bounce defaults in both digests.
+auto attackStateDigest(const Battle::BattleRuntimeState& runtime)
 {
+    const auto& state = runtime.attacks;
+    const auto areaSpawnDistance = runtime.projectileFollowUps.areaSpawnDistance;
     return std::tuple(
-        state.frame,
+        runtime.movement.frame,
         state.hitRadius,
         state.minimumVectorNorm,
         state.nextAttackId,
-        state.bounceSpawnDistance,
+        areaSpawnDistance,
         state.defaultProjectileSpeed,
-        state.minimumBounceTotalFrame,
-        state.spendNonThroughOnHit,
+        20,
+        true,
         projectSortedRange(
-            state.attacks,
+            state.active,
             [](const auto& attack) { return attack.id; },
-            [](const auto& attack)
+            [&](const auto& attack)
             {
+                const auto spiral = attack.spiral.value_or(Battle::BattleSpiralMotion{});
                 return std::tuple(
                     attack.id,
                     attackProvenanceDigest(attack.provenance),
                     workTokenDigest(attack.castWork),
                     attackPayloadDigest(attack.state),
                     attack.frame,
-                    attack.noHurt,
-                    attack.contactsSuppressed,
+                    attack.finishReason.has_value(),
+                    runtime.castLifecycle.runtime(attack.provenance.cast.castId).contactsSuppressed,
                     attack.hitUnitIds,
                     attack.invincibleBlockedUnitIds,
                     attack.previousPosition.x,
                     attack.previousPosition.y,
                     attack.previousPosition.z,
-                    attack.acceleration.x,
-                    attack.acceleration.y,
-                    attack.acceleration.z,
-                    attack.spiralMotion,
-                    attack.spiralCenter.x,
-                    attack.spiralCenter.y,
-                    attack.spiralCenter.z,
-                    attack.spiralRadius,
-                    attack.spiralRadiusGrowth,
-                    attack.spiralAngle,
-                    attack.spiralAngularVelocity,
-                    attack.scheduledFinishReason,
+                    0.0f, 0.0f, 0.0f,
+                    attack.spiral.has_value(),
+                    spiral.center.x,
+                    spiral.center.y,
+                    spiral.center.z,
+                    spiral.radius,
+                    spiral.radiusGrowth,
+                    spiral.angle,
+                    spiral.angularVelocity,
                     attack.finishReason,
-                    attack.pendingContact
-                        ? std::optional{ attack.pendingContact->targetUnitId }
-                        : std::nullopt,
+                    // Completed attacks and in-flight contacts never cross a frame boundary.
+                    std::optional<Battle::AttackFinishReason>{},
+                    std::optional<int>{},
                     attack.contactQueue);
             }),
         projectSortedRange(
@@ -416,6 +409,7 @@ auto attackStateDigest(const Battle::BattleAttackState& state)
 
 auto queuedAttackDigest(const Battle::BattleAttackSpawnRequest& request)
 {
+    const auto spiral = request.spiral.value_or(Battle::BattleSpiralMotion{});
     return std::tuple(
         attackProvenanceDigest(request.provenance),
         workTokenDigest(request.castWork),
@@ -423,25 +417,29 @@ auto queuedAttackDigest(const Battle::BattleAttackSpawnRequest& request)
         request.initialFrame,
         request.spawnDelayFrames,
         request.attackerDualWieldBlockGainChancePct,
-        request.acceleration.x,
-        request.acceleration.y,
-        request.acceleration.z,
-        request.spiralMotion,
-        request.spiralCenter.x,
-        request.spiralCenter.y,
-        request.spiralCenter.z,
-        request.spiralRadius,
-        request.spiralRadiusGrowth,
-        request.spiralAngle,
-        request.spiralAngularVelocity);
+        0.0f, 0.0f, 0.0f,
+        request.spiral.has_value(),
+        spiral.center.x,
+        spiral.center.y,
+        spiral.center.z,
+        spiral.radius,
+        spiral.radiusGrowth,
+        spiral.angle,
+        spiral.angularVelocity);
 }
 
 auto effectDamageOriginDigest(const Battle::EffectDamageOrigin& origin)
 {
-    const auto* statusOrigin = std::get_if<Battle::EffectStatusDamageOrigin>(&origin);
-    const auto* ruleOrigin = std::get_if<Battle::EffectRuleDamageOrigin>(&origin);
+    // The replay format distinguishes direct attacks, status ticks, rule
+    // damage and environmental damage independently of the C++ variant order.
+    const auto* rule = std::get_if<Battle::EffectRuleDamageOrigin>(&origin);
+    const auto* status = rule && rule->statusContribution ? &*rule->statusContribution : nullptr;
+    std::uint64_t kind = 3;
+    if (status) kind = 1;
+    else if (rule) kind = 2;
+    else if (std::holds_alternative<Battle::BattleAttackProvenance>(origin)) kind = 0;
     return std::tuple(
-        static_cast<std::uint64_t>(origin.index()),
+        kind,
         [&]() -> std::optional<decltype(castProvenanceDigest(std::declval<Battle::BattleCastProvenance>()))>
         {
             if (effectDamageAttackProvenance(origin)) return std::nullopt;
@@ -453,31 +451,32 @@ auto effectDamageOriginDigest(const Battle::EffectDamageOrigin& origin)
             if (const auto* attack = effectDamageAttackProvenance(origin)) return attackProvenanceDigest(*attack);
             return std::nullopt;
         }(),
-        statusOrigin ? std::optional{ statusOrigin->contribution.kind } : std::nullopt,
-        statusOrigin ? statusOrigin->contribution.sourceUnitId : -1,
-        statusOrigin ? statusOrigin->contribution.holderUnitId : -1,
-        statusOrigin ? statusOrigin->contribution.quantity : 0,
-        statusOrigin ? statusOrigin->contribution.appliedSequence : std::uint64_t{},
-        statusOrigin ? statusOrigin->contribution.producerRuleOrder : std::uint32_t{},
-        statusOrigin ? statusOrigin->contribution.producerActionOrder : std::uint32_t{},
-        statusOrigin ? statusOrigin->contribution.behaviorRuleOrder : std::uint32_t{},
-        statusOrigin ? statusOrigin->behaviorActionOrder : std::uint32_t{},
-        statusOrigin ? statusOrigin->contribution.producerRuleId.value : (ruleOrigin ? ruleOrigin->ruleId.value : std::uint64_t{}),
-        ruleOrigin ? ruleOrigin->actionOrder : std::uint32_t{},
-        statusOrigin ? std::optional{ statusOrigin->binding } : (ruleOrigin ? std::optional{ ruleOrigin->binding } : std::nullopt));
+        status ? std::optional{ status->kind } : std::nullopt,
+        status ? status->sourceUnitId : -1,
+        status ? status->holderUnitId : -1,
+        status ? status->quantity : 0,
+        status ? status->appliedSequence : std::uint64_t{},
+        status ? status->producerRuleOrder : std::uint32_t{},
+        status ? status->producerActionOrder : std::uint32_t{},
+        status ? status->behaviorRuleOrder : std::uint32_t{},
+        status ? rule->actionOrder : std::uint32_t{},
+        status ? status->producerRuleId.value : (rule ? rule->ruleId.value : std::uint64_t{}),
+        rule && !status ? rule->actionOrder : std::uint32_t{},
+        rule ? std::optional{ rule->binding } : std::nullopt);
 }
 
 auto queueStateDigest(const Battle::BattleRuntimeState& state)
 {
     const auto& integration = state.effectIntegration;
     return std::tuple(
-        projectRange(state.nextFrame.queuedAttacks(), queuedAttackDigest),
-        projectRange(state.nextFrame.queuedDamage(), [](const auto& pending)
+        projectRange(state.pending.attacks, queuedAttackDigest),
+        projectRange(state.pending.damage, [](const auto& pending)
         {
+            const auto* attack = pending.creditedAttack();
             return std::tuple(
                 pending.request,
                 pending.canTriggerDefenderBlock,
-                attackProvenanceDigest(pending.provenance),
+                attackProvenanceDigest(attack ? *attack : Battle::BattleAttackProvenance{}),
                 workTokenDigest(pending.delayedCastWork),
                 effectDamageOriginDigest(pending.effectOrigin),
                 pending.effectCommandContinuationId);
@@ -491,12 +490,7 @@ auto queueStateDigest(const Battle::BattleRuntimeState& state)
             {
                 return entry.first.value();
             }),
-            projectRange(
-                integration.queuedCommandBatches,
-                [](const auto& batch)
-                {
-                    return static_cast<std::uint64_t>(batch.commands.size());
-                }),
+            std::vector<std::uint64_t>{}, // V1 reserved a slot for pending effect batches.
             projectRange(
                 integration.damageContinuations,
                 [](const auto& entry)
@@ -506,7 +500,7 @@ auto queueStateDigest(const Battle::BattleRuntimeState& state)
                         continuationId,
                         continuation.remainingDamageTransactions,
                         static_cast<std::uint64_t>(
-                            continuation.commandBatch.commands.size()));
+                            continuation.commandBatch.size()));
                 })));
 }
 
@@ -516,14 +510,14 @@ ChessSha256 HeadlessBattleRunner::digest(const HeadlessBattleResult& result)
 {
     auto units = projectSortedRange(
         result.finalRuntime.units.all(),
-        [](const auto& record) { return record.core.id; },
+        [](const auto& record) { return record.id; },
         unitDigest);
     auto statuses = projectSortedRange(
         result.finalRuntime.units.all(),
-        [](const auto& record) { return record.core.id; },
+        [](const auto& record) { return record.id; },
         [](const auto& record)
         {
-            return statusDigest(record.core.id, record.status.effects);
+            return statusDigest(record.id, record.status);
         });
     const auto areas = areaDigestState(result.finalRuntime.areas);
     const auto lifecycle = castLifecycleDigest(result.finalRuntime.castLifecycle);
@@ -534,11 +528,11 @@ ChessSha256 HeadlessBattleRunner::digest(const HeadlessBattleResult& result)
     std::map<int, std::optional<Battle::BattleFeignedDeath>> feignedDeaths;
     for (const auto& record : result.finalRuntime.units.all())
     {
-        lethalRecoveries.emplace(record.core.id, record.damage.lethalRecovery);
-        strengthening.emplace(record.core.id, record.damage.strengthening);
-        feignedDeaths.emplace(record.core.id, record.damage.feignedDeath);
+        lethalRecoveries.emplace(record.id, record.damage.lethalRecovery);
+        strengthening.emplace(record.id, record.damage.strengthening);
+        feignedDeaths.emplace(record.id, record.damage.feignedDeath);
     }
-    const auto attacks = attackStateDigest(result.finalRuntime.attacks);
+    const auto attacks = attackStateDigest(result.finalRuntime);
     const auto queues = queueStateDigest(result.finalRuntime);
     return chessBeveSha256(
         "KYS_CHESS_BATTLE_LIFECYCLE_V1",
@@ -559,7 +553,7 @@ ChessSha256 HeadlessBattleRunner::digest(const HeadlessBattleResult& result)
         result.report.stats());
 }
 
-HeadlessBattleResult HeadlessBattleRunner::run(Battle::BattleRuntimeSessionCreationInput input)
+HeadlessBattleResult HeadlessBattleRunner::run(Battle::BattleSetup input)
 {
     auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(input));
     BattleReportCollector collector;

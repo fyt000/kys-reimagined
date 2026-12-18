@@ -8,7 +8,6 @@ namespace KysChess::Battle
 
 struct BattleCastGeometry;
 struct BattleAttackTagConfig;
-enum class BattleOperationType;
 enum class BattleAttackForm;
 
 double battleAttackReach(
@@ -19,19 +18,8 @@ double battleAttackReach(
     const BattleAttackTagConfig& tags,
     double meleeAttackHitRadius);
 
-class BattleGeometry
-{
-public:
-    explicit BattleGeometry(BattleMovementGeometry geometry);
-
-    const BattleMovementGeometry& source() const { return source_; }
-
-    const BattleMovementConfig& movementConfig() const { return movementConfig_; }
-
-private:
-    BattleMovementGeometry source_;
-    BattleMovementConfig movementConfig_;
-};
+BattleMovementConfig makeBattleMovementConfig(double tileWidth, double maxRangedReach,
+    double meleeAttackEffectOffset, double meleeAttackHitRadius);
 
 }    // namespace KysChess::Battle
 

@@ -334,9 +334,6 @@
     <ClInclude Include="battle\BattleRuntimeRules.h">
       <Filter>battle</Filter>
     </ClInclude>
-    <ClInclude Include="battle\BattleRuntimeUnitSpawn.h">
-      <Filter>battle</Filter>
-    </ClInclude>
     <ClInclude Include="Font.h">
       <Filter>font</Filter>
     </ClInclude>

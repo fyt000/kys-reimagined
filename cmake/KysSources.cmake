@@ -64,7 +64,6 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/ChessGameplayEffectsRecovery.cpp"
         "${kys_root_abs}/src/ChessGameplayEffectsTactical.cpp"
         "${kys_root_abs}/src/ChessBattleEffectSemantics.cpp"
-        "${kys_root_abs}/src/ChessBattleEffectValidation.cpp"
         "${kys_root_abs}/src/ChessBattleMapCatalog.cpp"
         "${kys_root_abs}/src/ChessBattlePlanner.cpp"
         "${kys_root_abs}/src/ChessBattleText.cpp"

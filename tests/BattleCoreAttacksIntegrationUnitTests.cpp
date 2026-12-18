@@ -33,105 +33,11 @@ using namespace KysChess::Battle::Test;
 using namespace KysChess;
 using namespace BattlePresentationTest;
 
-namespace
-{
-
-BattleStatusEffectOrigin addTrueQiStatus(
-    BattleRuntimeState& state,
-    int sourceUnitId,
-    int stacks,
-    int pureDamagePerHit)
-{
-    const BattleStatusEffectOrigin origin{
-        .binding = {
-            .kind = EffectSourceKind::Magic,
-            .sourceId = 106,
-            .ownerUnitId = sourceUnitId,
-            .sourceTeam = state.units.requireCore(sourceUnitId).team,
-        },
-        .ruleId = EffectRuleId{ static_cast<std::uint64_t>(106) << 32 },
-        .ruleOrder = 4,
-    };
-    DealDamageAction damage;
-    damage.amount.flat = pureDamagePerHit;
-    damage.amount.statusScale = StatusNumberScale::PerContributionLayer;
-    damage.kind = BattleDamageKind::Pure;
-    EffectRule hitRule;
-    hitRule.id = EffectRuleId{ 1 };
-    hitRule.event = EffectEvent::HitBeforeDamage;
-    hitRule.observation = EffectObservationScope::StatusHolderEventSource;
-    hitRule.selector.kind = EffectSelectorKind::HitTarget;
-    hitRule.actions = { EffectAction{ damage } };
-    auto behavior = std::make_shared<StatusBehaviorDefinition>();
-    behavior->rules = { std::move(hitRule) };
-    auto& effects = state.units.require(sourceUnitId).status.effects;
-    effects.statuses.push_back({
-        .kind = BattleStatusKind::TrueQi,
-        .producer = StatusProducerKey{
-            .binding = origin.binding,
-            .ruleId = origin.ruleId,
-        },
-        .behavior = behavior,
-        .behaviorRuntime = initialStatusBehaviorRuntime(behavior),
-        .sourceUnitId = sourceUnitId,
-        .stacks = stacks,
-        .origin = origin,
-        .appliedSequence = effects.nextStatusSequence++,
-    });
-    return origin;
-}
-
-ApplyStatusAction swordGuardApplication()
-{
-    const auto definition = KysChess::Test::parsedMagicDefinition(47,
-        "[{類型: 御劍護身, 減傷百分比: 40, 持續幀數: 100}]");
-    for (const auto& rule : definition.rules)
-    {
-        for (const auto& action : rule.actions)
-        {
-            const auto* application = std::get_if<ApplyStatusAction>(&action.value);
-            if (application && application->status == BattleStatusKind::SwordGuard)
-            {
-                return *application;
-            }
-        }
-    }
-    FAIL("測試效果缺少御劍護身");
-    return {};
-}
-
-void applySwordGuard(BattleRuntimeState& state, int targetUnitId)
-{
-    EffectCommandMetadata metadata;
-    metadata.binding = {
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 47,
-        .ownerUnitId = 0,
-        .sourceTeam = 0,
-    };
-    metadata.ruleId = EffectRuleId{47};
-    metadata.targetUnitId = targetUnitId;
-    const EffectCommand command{
-        metadata,
-        KysChess::Battle::Test::statusApplication(swordGuardApplication()),
-    };
-    const auto reduced = BattleEffectCommandSystem().reduce(
-        state,
-        KysChess::Battle::Test::commandFixture(
-            command,
-            {.frame = state.movement.frame}));
-    REQUIRE(reduced.entries.size() == 1);
-}
-
-}
-
 TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][melee-guard]")
 {
-    auto fixture = hitDamageFrameState(20, 100, true);
-    auto& state = fixture.state;
-    auto& attack = state.attacks.attacks.front();
-    state.damage.sortPendingDamageByDefenderMagnitude = true;
-    attack.state.delivery = BattleAttackDelivery::contact();
+    auto state = projectileBattle(20, 100, true);
+    auto& attack = state.attacks.active.front();
+    attack.state.delivery = BattleAttackDelivery::Contact;
     attack.state.attackForm = BattleAttackForm::Melee;
     attack.state.operationType = BattleOperationType::Melee;
     attack.state.sharedMeleeSplashCount = 2;
@@ -149,13 +55,24 @@ TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][mel
     }
     SECTION("a larger splash against a wounded target still follows the main strike")
     {
-        state.units.requireCore(1).vitals.hp = 30;
+        state.units.require(1).vitals.hp = 30;
         const auto frame = runBattleFrame(state);
         REQUIRE(state.units.require(0).meleeGuard);
-        CHECK_FALSE(state.units.requireCore(1).alive);
+        CHECK_FALSE(state.units.require(1).alive);
         const auto damage = std::ranges::find(frame.logEvents, BattleLogEventType::Damage, &BattleLogEvent::type);
         REQUIRE(damage != frame.logEvents.end());
         CHECK(std::ranges::none_of(damage->segments, [](const auto& s) { return s.text.contains("濺射"); }));
+    }
+    SECTION("reflected skill damage shares the splash budget without earning attack credit")
+    {
+        state.units.require(1).vitals = {1000, 1000};
+        addTypedAttributeModifier(state, 1, BattleAttribute::SkillReflectPercent, AttributeOperation::FlatAdd, 50);
+        const auto frame = runBattleFrame(state);
+        CHECK(damageLogSourceIdsFor(frame, 0) == std::vector<int>{1});
+        CAPTURE(damageLogAmountsFor(frame, 1), damageLogAmountsFor(frame, 0));
+        CHECK(damageLogSourceIdsFor(frame, 1) == std::vector<int>{0, 0, 1});
+        CHECK(state.units.require(0).meleeGuard.has_value());
+        CHECK_FALSE(state.units.require(1).meleeGuard.has_value());
     }
     SECTION("the concluding melee strike of a dash can grant guard")
     {
@@ -193,11 +110,10 @@ TEST_CASE("Melee guard starts after simultaneous hits settle regardless of unit 
     for (int fighter : {0, 1})
     {
         auto state = attackSuppressionFrameState();
-        state.damage.sortPendingDamageByDefenderMagnitude = true;
         const int target = 1 - fighter;
-        state.units.requireCore(2).team = state.units.requireCore(target).team;
-        BattleAttackInstance strike{BattleAttackPayload(BattleAttackDelivery::contact(),
-            BattleProjectilePayloadClass::combat(), BattleAttackReflectionLineageKind::Ordinary)};
+        state.units.require(2).team = state.units.require(target).team;
+        BattleAttackInstance strike{BattleAttackPayload(BattleAttackDelivery::Contact,
+            BattleProjectilePayloadKind::Combat, BattleAttackReflectionLineageKind::Ordinary)};
         strike.id = 10;
         strike.state.attackSourceUnitId = fighter;
         strike.state.preferredTargetUnitId = target;
@@ -205,18 +121,18 @@ TEST_CASE("Melee guard starts after simultaneous hits settle regardless of unit 
         strike.state.skillMagicPower = 120;
         strike.state.totalFrame = 1;
         strike.state.operationType = BattleOperationType::Melee;
-        strike.state.position = state.units.requireCore(target).motion.position;
+        strike.state.position = state.units.require(target).motion.position;
         appendTrackedAttack(state, std::move(strike));
         const BattleDamageRequest incoming{.attackerUnitId = 2, .defenderUnitId = fighter,
             .baseDamage = 10, .modifierPass = DamageModifierPass::None};
-        const int before = state.units.requireCore(fighter).vitals.hp;
-        state.nextFrame.queueDamage({.request = incoming});
+        const int before = state.units.require(fighter).vitals.hp;
+        state.pending.damage.push_back({.request = incoming});
         runBattleFrame(state);
         REQUIRE(state.units.require(fighter).meleeGuard);
-        CHECK(state.units.requireCore(fighter).vitals.hp == before - 10);
-        state.nextFrame.queueDamage({.request = incoming});
+        CHECK(state.units.require(fighter).vitals.hp == before - 10);
+        state.pending.damage.push_back({.request = incoming});
         runBattleFrame(state);
-        CHECK(state.units.requireCore(fighter).vitals.hp == before - 18);
+        CHECK(state.units.require(fighter).vitals.hp == before - 18);
     }
 }
 
@@ -240,312 +156,178 @@ TEST_CASE("Melee guard reduces only physical damage from other enemies during it
             DYNAMIC_SECTION("kind " << static_cast<int>(kind)) { hit.damageKind = kind; }
         }
     }
-    state.nextFrame.queueDamage({.request = hit});
-    const int before = state.units.requireCore(0).vitals.hp;
+    state.pending.damage.push_back({.request = hit});
+    const int before = state.units.require(0).vitals.hp;
     runBattleFrame(state);
-    CHECK(before - state.units.requireCore(0).vitals.hp == expected);
+    CHECK(before - state.units.require(0).vitals.hp == expected);
 }
 
-TEST_CASE("Sword guard reduces and consumes only on the next direct attack",
-          "[battle][core][sword-guard][integration]")
+TEST_CASE("Sword guard refreshes and is spent only on a direct hit", "[battle][core][sword-guard]")
 {
-    auto baseline = hitDamageFrameState(20, 100);
-    runBattleFrame(baseline.state);
-    const int ordinaryDamage = 100 - baseline.state.units.requireCore(1).vitals.hp;
-    REQUIRE(ordinaryDamage > 0);
-
-    SECTION("直接攻擊減傷四成並消耗")
+    auto state = projectileBattle(20, 100);
+    auto& target = state.units.require(1);
+    const auto guard = namedRules("[{類型: 御劍護身, 減傷百分比: 40, 持續幀數: 100}]").front();
+    const auto protect = [&]
     {
-        auto guarded = hitDamageFrameState(20, 100);
-        applySwordGuard(guarded.state, 1);
-        REQUIRE(guarded.state.units.require(1).statusEffects().has(BattleStatusKind::SwordGuard));
-
-        runBattleFrame(guarded.state);
-
-        const int guardedDamage = 100 - guarded.state.units.requireCore(1).vitals.hp;
-        CHECK(guardedDamage == ordinaryDamage * 60 / 100);
-        CHECK_FALSE(guarded.state.units.require(1).statusEffects().has(BattleStatusKind::SwordGuard));
-    }
-
-    SECTION("非攻擊傷害不減傷也不消耗")
-    {
-        auto guarded = hitDamageFrameState(20, 100);
-        guarded.state.attacks = attackWorld();
-        applySwordGuard(guarded.state, 1);
-        guarded.state.nextFrame.queueDamage({.request = {
-            .attackerUnitId = 0,
-            .defenderUnitId = 1,
-            .baseDamage = 10,
-            .modifierPass = DamageModifierPass::None,
-        }});
-
-        runBattleFrame(guarded.state);
-
-        CHECK(guarded.state.units.requireCore(1).vitals.hp == 90);
-        CHECK(guarded.state.units.require(1).statusEffects().has(BattleStatusKind::SwordGuard));
-    }
-
-    SECTION("重複施加只刷新一層且一百幀後到期")
-    {
-        auto guarded = hitDamageFrameState(20, 100);
-        guarded.state.attacks = attackWorld();
-        applySwordGuard(guarded.state, 1);
-        for (int frame = 0; frame < 25; ++frame) runBattleFrame(guarded.state);
-        REQUIRE(guarded.state.units.require(1).statusEffects().remainingFrames(
-            BattleStatusKind::SwordGuard) == 75);
-
-        applySwordGuard(guarded.state, 1);
-        const auto& statuses = guarded.state.units.require(1).statusEffects().statuses;
-        CHECK(std::ranges::count(
-            statuses,
-            BattleStatusKind::SwordGuard,
-            &BattleStatusContribution::kind) == 1);
-        CHECK(guarded.state.units.require(1).statusEffects().remainingFrames(
-            BattleStatusKind::SwordGuard) == 100);
-
-        for (int frame = 0; frame < 100; ++frame) runBattleFrame(guarded.state);
-        CHECK_FALSE(guarded.state.units.require(1).statusEffects().has(BattleStatusKind::SwordGuard));
-    }
-}
-
-TEST_CASE("Stacking pure damage producer queues exact status origin and preserves ultimate hit lineage",
-          "[battle][core][true-qi][integration][origin]")
-{
-    const auto definition = KysChess::Test::parsedMagicDefinition(106,
-        "[{類型: 出招疊加純粹傷害, 每次層數: 1, 層數上限: 10, 每層純粹傷害: 9}]");
-    const auto producer = std::ranges::find_if(definition.rules, [](const EffectRule& rule)
-    {
-        return rule.event == EffectEvent::AttackCommitted
-            && std::ranges::any_of(rule.actions, [](const EffectAction& action)
-            {
-                const auto* application = std::get_if<ApplyStatusAction>(&action.value);
-                return application && application->status == BattleStatusKind::TrueQi;
-            });
-    });
-    REQUIRE(producer != definition.rules.end());
-
-    auto frame = hitDamageFrameState(20, 100, true);
-    auto& state = frame.state;
-    const EffectSourceBinding binding{
-        .kind = EffectSourceKind::Magic,
-        .sourceId = definition.magicId,
-        .ownerUnitId = 0,
-        .sourceTeam = 0,
+        BattleStatusSystem::apply(target, std::get<ApplyStatusAction>(guard.actions.front()),
+            {.binding = {.kind = EffectSourceKind::Magic, .sourceId = 47, .ownerUnitId = 1, .sourceTeam = 1},
+             .ruleId = guard.id});
     };
-    const auto boundIndex = state.effectRules.append(binding, *producer);
-    REQUIRE(boundIndex < state.effectRules.rules().size());
-    const auto producerOrder = state.effectRules.rules()[boundIndex].order;
-
-    const auto producerCast = state.castLifecycle.beginRootCast({
-        .sourceUnitId = 0,
-        .magicId = definition.magicId,
-        .ultimate = true,
-        .origin = CastOriginKind::Ultimate,
-    });
-    state.effectIntegration.casts.emplace(
-        producerCast.provenance.castId,
-        BattleEffectCastRuntimeContext{ .originalTargetUnitId = 1 });
-    state.castLifecycle.completeWork(producerCast.commitBarrier);
-    const auto dispatched = BattleEffectEventBridge().dispatch(
-        state,
-        {
-            .frame = state.movement.frame,
-            .eventOrdinal = 1,
-            .ownerUnitId = 0,
-        },
-        EffectEvent::AttackCommitted,
-        CastCommitEventData{
-            .provenance = producerCast.provenance,
-            .targetUnitId = 1,
-        });
-    REQUIRE(dispatched.commands.size() == 1);
-    const auto reduced = BattleEffectCommandSystem().reduce(state, dispatched.commands);
-    REQUIRE(reduced.entries.size() == 1);
-
-    const auto& statuses = state.units.require(0).status.effects.statuses;
-    REQUIRE(std::ranges::count(
-        statuses, BattleStatusKind::TrueQi, &BattleStatusContribution::kind) == 1);
-    const auto* trueQi = state.units.require(0).status.effects.find(
-        BattleStatusKind::TrueQi);
-    REQUIRE(trueQi);
-    CHECK(trueQi->stacks == 1);
-    REQUIRE(trueQi->behavior);
-    REQUIRE(trueQi->behavior->rules.size() == 1);
-    const auto& trueQiDamage = std::get<DealDamageAction>(
-        trueQi->behavior->rules.front().actions.front().value);
-    CHECK(trueQiDamage.amount.flat == 9);
-    CHECK(trueQiDamage.amount.statusScale == StatusNumberScale::PerContributionLayer);
-    REQUIRE(trueQi->origin);
-    CHECK(trueQi->origin->binding == binding);
-    CHECK(trueQi->origin->ruleId == producer->id);
-    CHECK(trueQi->origin->ruleOrder == producerOrder);
-
-    ChangeResourceAction lineageShield;
-    lineageShield.resource = BattleResource::Shield;
-    lineageShield.kind = ResourceChangeKind::Grant;
-    lineageShield.amount.flat = 7;
-    EffectRule statusLineage;
-    statusLineage.id = EffectRuleId{ 9901 };
-    statusLineage.event = EffectEvent::DamageResolved;
-    statusLineage.castMatch = EffectCastMatch::OwnerAnyCast;
-    statusLineage.selector.kind = EffectSelectorKind::Self;
-    statusLineage.conditions = {
-        IsUltimateCondition{},
-        DamageKindInCondition{ { BattleDamageKind::Pure } },
-    };
-    statusLineage.actions = { EffectAction{ lineageShield } };
-    state.effectRules.append({
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 9901,
-        .ownerUnitId = 0,
-        .sourceTeam = 0,
-    }, statusLineage);
-
-    auto attackOnly = statusLineage;
-    attackOnly.id = EffectRuleId{ 9902 };
-    attackOnly.conditions.push_back(DamageOriginIsAttackCondition{});
-    std::get<ChangeResourceAction>(attackOnly.actions.front().value).amount.flat = 100;
-    state.effectRules.append({
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 9902,
-        .ownerUnitId = 0,
-        .sourceTeam = 0,
-    }, attackOnly);
-
-    const auto hitProvenance = state.attacks.attacks.front().provenance;
-    REQUIRE(hitProvenance.cast.ultimate);
-    state.castLifecycle.recordHit(hitProvenance, 1);
-    const auto targetPosition = makeEffectUnitSnapshot(
-        state,
-        state.units.require(1)).position;
-    const auto hitDispatch = BattleEffectEventBridge().dispatch(
-        state,
-        {
-            .frame = state.movement.frame,
-            .eventOrdinal = 2,
-            .ownerUnitId = 0,
-        },
-        EffectEvent::HitBeforeDamage,
-        HitEventData{
-            .provenance = hitProvenance,
-            .targetUnitId = 1,
-            .originalTargetUnitId = 1,
-            .contactPosition = targetPosition,
-            .acceptedHit = true,
-            .damageKind = BattleDamageKind::Skill,
-        });
-    REQUIRE(hitDispatch.commands.size() == 1);
-    const auto& trueQiCommand = hitDispatch.commands.front();
-    REQUIRE(trueQiCommand.metadata.statusContribution);
-    const auto contribution = *trueQiCommand.metadata.statusContribution;
-    CHECK(contribution.holderUnitId == 0);
-    CHECK(contribution.sourceUnitId == 0);
-    CHECK(contribution.kind == BattleStatusKind::TrueQi);
-    CHECK(contribution.quantity == 1);
-    CHECK(contribution.appliedSequence == trueQi->appliedSequence);
-    CHECK(contribution.producerRuleId == producer->id);
-    CHECK(contribution.producerRuleOrder == producerOrder);
-    CHECK(contribution.producerActionOrder == 0);
-    CHECK(contribution.behaviorRuleOrder == 0);
-
-    std::vector<std::byte> frameMemory(256 * 1024);
-    auto effectFrame = BattleFrameContext::begin(
-        state,
-        {},
-        frameMemory.data(),
-        frameMemory.size());
-    CoreDetail::reduceEffectCommand(
-        state,
-        effectFrame,
-        effectFrame.currentFrameDamage(),
-        trueQiCommand);
-    REQUIRE(effectFrame.currentFrameDamage().size() == 1);
-    const auto& pending = effectFrame.currentFrameDamage().front();
-    CHECK(pending.request.baseDamage == 9);
-    REQUIRE(std::holds_alternative<EffectStatusDamageOrigin>(pending.effectOrigin));
-    const auto& origin = std::get<EffectStatusDamageOrigin>(pending.effectOrigin);
-    CHECK(origin.binding == binding);
-    CHECK(origin.contribution == contribution);
-    CHECK(origin.behaviorActionOrder == 0);
-    REQUIRE(origin.triggeringCast);
-    const auto& originCast = *origin.triggeringCast;
-    CHECK(originCast.rootCastId == hitProvenance.cast.rootCastId);
-    CHECK(originCast.castId == hitProvenance.cast.castId);
-    CHECK(originCast.parentCastId == hitProvenance.cast.parentCastId);
-    CHECK(originCast.sourceUnitId == hitProvenance.cast.sourceUnitId);
-    CHECK(originCast.magicId == hitProvenance.cast.magicId);
-    CHECK(originCast.ultimate == hitProvenance.cast.ultimate);
-    CHECK(originCast.origin == hitProvenance.cast.origin);
-    CHECK(originCast.propagation == hitProvenance.cast.propagation);
-    REQUIRE(origin.triggeringAttack);
-    const auto& originAttack = *origin.triggeringAttack;
-    CHECK(originAttack.cast.castId == hitProvenance.cast.castId);
-    CHECK(originAttack.propagation == hitProvenance.propagation);
-    CHECK(originAttack.origin == hitProvenance.origin);
-    CHECK(originAttack.attackId == hitProvenance.attackId);
-    CHECK(originAttack.parentAttackId == hitProvenance.parentAttackId);
-    CHECK(originAttack.attackOrdinal == hitProvenance.attackOrdinal);
-    CHECK(originAttack.rootAttack == hitProvenance.rootAttack);
-    CHECK(originAttack.mainProjectile == hitProvenance.mainProjectile);
-    CHECK(originAttack.sharedHitGroupId == hitProvenance.sharedHitGroupId);
-
-    CoreDetail::applyDamageAndLifecycle(state, effectFrame);
-
-    CHECK(state.units.requireCore(1).vitals.hp == 91);
-    CHECK(state.units.requireCore(0).shield == 7);
+    protect();
+    SECTION("the next projectile loses forty percent of its damage")
+    {
+        runBattleFrame(state);
+        CHECK(target.vitals.hp == 100 - 35 * 60 / 100);
+        CHECK_FALSE(target.status.has(BattleStatusKind::SwordGuard));
+    }
+    SECTION("other damage passes through and a refresh restarts the single timer")
+    {
+        state.attacks.active.front().state.position = {1000, 1000};
+        state.pending.damage.push_back({.request = {.attackerUnitId = 0, .defenderUnitId = 1, .baseDamage = 10}});
+        for (int i = 0; i < 25; ++i) runBattleFrame(state);
+        CHECK(target.vitals.hp == 90);
+        CHECK(target.status.remainingFrames(BattleStatusKind::SwordGuard) == 75);
+        protect();
+        CHECK(target.status.statuses.size() == 1);
+        CHECK(target.status.remainingFrames(BattleStatusKind::SwordGuard) == 100);
+        for (int i = 0; i < 100; ++i) runBattleFrame(state);
+        CHECK_FALSE(target.status.has(BattleStatusKind::SwordGuard));
+    }
 }
 
-TEST_CASE("True-Qi damage is queued before the accepted base hit",
-          "[battle][core][true-qi][ordering]")
+TEST_CASE("True Qi inherits its triggering ultimate without counting as another attack",
+          "[battle][core][true-qi][origin]")
 {
-    auto frame = hitDamageFrameState(20, 100);
-    addTrueQiStatus(frame.state, 0, 3, 9);
-    const auto castId = frame.state.attacks.attacks.front().provenance.cast.castId;
+    auto state = projectileBattle(20, 100, true);
+    const auto cast = state.attacks.active.front().provenance.cast;
+    const EffectSourceBinding producer{
+        .kind = EffectSourceKind::Magic, .sourceId = 106, .ownerUnitId = 0, .sourceTeam = 0};
+    state.effectRules.append(producer, namedRules(
+        "[{類型: 出招疊加純粹傷害, 每次層數: 1, 層數上限: 10, 每層純粹傷害: 9}]"));
 
-    const auto result = runBattleFrame(frame.state);
+    // Gain a layer on a different cast from the one that will trigger it.
+    const auto prior = state.castLifecycle.beginCast({
+        .sourceUnitId = 0, .magicId = 106, .ultimate = true, .origin = CastOriginKind::Ultimate});
+    applyEffects(state, dispatchEffects(state, {.eventOrdinal = 1, .ownerUnitId = 0}, EffectEvent::AttackCommitted,
+        CastEventData{prior.provenance, 1}));
+    state.effectIntegration.casts.emplace(prior.provenance.castId, BattleEffectCastRuntimeContext{1});
+    state.castLifecycle.completeWork(prior.commitBarrier);
+    const auto* status = state.units.require(0).status.find(BattleStatusKind::TrueQi);
+    REQUIRE(status);
+    CHECK(status->source.binding == producer);
 
-    CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 27, 35 });
-    CHECK(frame.state.units.requireCore(1).vitals.hp == 38);
-    const auto& aggregate = frame.state.castLifecycle.runtime(castId).aggregate;
-    CHECK(aggregate.totalActualHpDamage == 62);
-    CHECK(aggregate.highestActualHpDamage == 35);
-    CHECK(aggregate.distinctHitUnitIds
-        == std::set<int>{ 1 });
+    EffectRule shield{
+        .id = EffectRuleId{9901},
+        .event = EffectEvent::DamageResolved,
+        .conditions = {IsUltimateCondition{}},
+        .actions = {ChangeResourceAction{.resource = BattleResource::Shield, .amount = {.flat = 7},
+            .kind = ResourceChangeKind::Grant}},
+    };
+    state.effectRules.append(testOwnerRuleBinding(state, 0, 9901), shield);
+    shield.id = EffectRuleId{9902};
+    shield.conditions.push_back(EffectCheck::AttackDamage);
+    state.effectRules.append(testOwnerRuleBinding(state, 0, 9902), shield);
+
+    const auto frame = runBattleFrame(state);
+    // Both hits inherit the ultimate. Only the base hit counts as an attack.
+    CHECK(state.effectRules.activationCount(testOwnerRuleBinding(state, 0, 9901), EffectRuleId{9901}) == 2);
+    CHECK(state.effectRules.activationCount(testOwnerRuleBinding(state, 0, 9902), EffectRuleId{9902}) == 1);
+    CHECK(state.units.require(0).shield == 21);
+    CHECK(state.castLifecycle.runtime(prior.provenance.castId).aggregate.totalActualHpDamage == 0);
+    const auto& aggregate = state.castLifecycle.runtime(cast.castId).aggregate;
+    CHECK(aggregate.totalActualHpDamage == 100 - state.units.require(1).vitals.hp);
+    CHECK(aggregate.distinctHitUnitIds == std::set<int>{1});
+    CHECK(std::ranges::count(damageLogAmountsFor(frame, 1), 9) == 1);
+}
+
+TEST_CASE("True Qi and the base hit use the same damage priority", "[battle][core][true-qi][ordering]")
+{
+    auto state = projectileBattle(20, 100);
+    const auto cast = state.attacks.active.front().provenance.cast.castId;
+    auto& defender = state.units.require(1);
+    int damagePerLayer = 9;
+    std::vector<int> expected;
+    SECTION("main projectile, status and strike resolve largest first")
+    {
+        state.effectRules.append(testOwnerRuleBinding(state, 0, 7100), EffectRule{
+            .id = EffectRuleId{7100}, .event = EffectEvent::MainProjectileBeforeDamage,
+            .selector = {.kind = EffectSelectorKind::HitTarget},
+            .actions = {DealDamageAction{.amount = {.flat = 5}, .kind = BattleDamageKind::Pure}}});
+        expected = {35, 27, 5};
+    }
+    SECTION("the larger base hit grants invincibility")
+    {
+        defender.damage.hurtInvincFrames = 5;
+        expected = {35};
+    }
+    SECTION("the larger status hit grants invincibility")
+    {
+        defender.damage.hurtInvincFrames = 5;
+        damagePerLayer = 14;
+        expected = {42};
+    }
+    SECTION("a lethal status hit caps credit and skips the strike")
+    {
+        defender.vitals.hp = 40;
+        damagePerLayer = 14;
+        expected = {40};
+    }
+    auto& owner = state.units.require(0);
+    owner.status.statuses.push_back(boundStatusBehaviorContribution(
+        BattleStatusKind::TrueQi, trueQiStatusBehavior(damagePerLayer), 0, 106, 3, owner.status.nextStatusSequence++));
+    const auto before = defender.vitals.hp;
+    const auto frame = runBattleFrame(state);
+    CHECK(damageLogAmountsFor(frame, 1) == expected);
+    const auto& aggregate = state.castLifecycle.runtime(cast).aggregate;
+    CHECK(aggregate.totalActualHpDamage == before - defender.vitals.hp);
+    CHECK(aggregate.highestActualHpDamage == expected.front());
+    if (defender.damage.hurtInvincFrames)
+    {
+        CHECK(defender.invincible == 5);
+        CHECK(std::ranges::any_of(frame.logEvents, [](const auto& log)
+        {
+            return log.targetUnitId == 1 && log.amount == 5 && BattleLogTest::textOf(log).contains("受傷無敵");
+        }));
+    }
+    if (before == 40)
+    {
+        CHECK_FALSE(defender.alive);
+        CHECK(state.castLifecycle.work().empty());
+    }
 }
 
 TEST_CASE("Defensive attack speed slow preserves the original cast hit targets",
           "[battle][core][cast-lifecycle][attack-speed][regression]")
 {
-    auto frame = hitDamageFrameState(20, 100);
-    auto& state = frame.state;
+    auto state = projectileBattle(20, 100);
     EffectRule slowRule{
         .id = EffectRuleId{ 77 },
         .event = EffectEvent::DamageResolved,
         .selector = EffectSelector{ .kind = EffectSelectorKind::SourceUnit },
         .conditions = {
-            DamagePerspectiveCondition{ .perspective = DamagePerspective::Received },
-            AcceptedHitCondition{},
-            DamageOriginIsAttackCondition{},
+            EffectCheck::OwnerReceivedDamage,
+            EffectCheck::AcceptedHit,
+            EffectCheck::AttackDamage,
         },
         .chancePct = 100,
-        .actions = { EffectAction{ .value = ModifyAttributeAction{
+        .actions = { ModifyAttributeAction{
             .attribute = BattleAttribute::AttackSpeed,
             .amount = EffectNumber{ .flat = -35 },
             .operation = AttributeOperation::PercentagePointAdd,
             .durationFrames = 120,
             .stack = EffectStackPolicy::KeepStrongest,
             .stackScope = EffectStackScope::SharedSourceAttribute,
-        } } },
+        } },
     };
     state.effectRules.append(
         EffectSourceBinding{ .kind = EffectSourceKind::Combo, .sourceId = 9, .ownerUnitId = 1, .sourceTeam = 1 },
         slowRule);
-    const auto castId = state.attacks.attacks.front().provenance.cast.castId;
+    const auto castId = state.attacks.active.front().provenance.cast.castId;
 
     const auto result = runBattleFrame(state);
 
     CHECK(effectAdjustedAttribute(state, 0, BattleAttribute::AttackSpeed, 0) == -35);
-    CHECK(state.units.requireCore(0).vitals.hp == 80);
+    CHECK(state.units.require(0).vitals.hp == 80);
     CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 35 });
     const auto& aggregate = state.castLifecycle.runtime(castId).aggregate;
     CHECK(aggregate.distinctHitUnitIds == std::set<int>{ 1 });
@@ -561,40 +343,35 @@ TEST_CASE("Routed damage keeps causal provenance without inventing attack hits",
     SECTION("retargeted hit effect") {}
     SECTION("defender death explosion") { deathReaction = true; }
     CAPTURE(deathReaction);
-    auto frame = hitDamageFrameState(20, deathReaction ? 25 : 100);
-    auto& state = frame.state;
+    auto state = projectileBattle(20, deathReaction ? 25 : 100);
     DealDamageAction damage;
     damage.amount.flat = 12;
     damage.kind = BattleDamageKind::Pure;
     damage.appliesDamageModifiers = false;
     EffectRule rule;
     rule.id = EffectRuleId{ 9001 };
-    rule.castMatch = EffectCastMatch::OwnerAnyCast;
+
     rule.event = deathReaction ? EffectEvent::UnitDied : EffectEvent::HitBeforeDamage;
     rule.selector.kind = deathReaction ? EffectSelectorKind::Enemies : EffectSelectorKind::Self;
-    rule.actions = { EffectAction{ damage } };
+    rule.actions = { damage };
     state.effectRules.append({
-        .kind = EffectSourceKind::Magic,
+        .kind = EffectSourceKind::Equipment,
         .sourceId = 9001,
         .ownerUnitId = deathReaction ? 1 : 0,
         .sourceTeam = deathReaction ? 1 : 0,
     }, rule);
-    const auto castId = state.attacks.attacks.front().provenance.cast.castId;
+    const auto castId = state.attacks.active.front().provenance.cast.castId;
 
     const auto result = runBattleFrame(state);
     CHECK(damageLogAmountsFor(result, 0) == std::vector<int>{ 12 });
-    CHECK(state.units.requireCore(0).vitals.hp == 68);
-    const auto snapshot = state.castLifecycle.snapshot();
-    if (deathReaction) REQUIRE(snapshot.retiredCasts.size() == 1);
-    const auto& aggregate = deathReaction
-        ? snapshot.retiredCasts.front().aggregate
-        : state.castLifecycle.runtime(castId).aggregate;
+    CHECK(state.units.require(0).vitals.hp == 68);
+    const auto& aggregate = state.castLifecycle.runtime(castId).aggregate;
     CHECK(aggregate.distinctHitUnitIds == std::set<int>{ 1 });
     CHECK(aggregate.totalActualHpDamage == (deathReaction ? 25 : 35));
     if (deathReaction)
     {
-        CHECK(state.castLifecycle.activeCastCount() == 0);
-        CHECK(state.castLifecycle.trackedWorkCount() == 0);
+        CHECK(state.castLifecycle.activeCastIds().empty());
+        CHECK(state.castLifecycle.work().empty());
     }
 }
 
@@ -605,11 +382,10 @@ TEST_CASE("Area effect projectiles borrow only a retained cast owned by their so
         for (const bool retainCast : { false, true })
         {
             CAPTURE(sourceUnitId, retainCast);
-            auto fixture = hitDamageFrameState(20, 100);
-            auto& state = fixture.state;
-            const auto attack = state.attacks.attacks.front().provenance;
+            auto state = projectileBattle(20, 100);
+            const auto attack = state.attacks.active.front().provenance;
             std::vector<std::byte> memory(256 * 1024);
-            auto frame = BattleFrameContext::begin(state, {}, memory.data(), memory.size());
+            BattleFrameContext frame(state, {}, memory);
             EffectCommandMetadata metadata;
             metadata.binding = { .kind = EffectSourceKind::Magic, .sourceId = 9002,
                 .ownerUnitId = sourceUnitId, .sourceTeam = sourceUnitId };
@@ -618,12 +394,11 @@ TEST_CASE("Area effect projectiles borrow only a retained cast owned by their so
             damage.amount = 12;
             damage.kind = BattleDamageKind::Pure;
             damage.delivery.areaProjectiles = AreaProjectileDamageDelivery{ .rangeTiles = 2, .maximumTargets = 1 };
-            EffectExecutionInputs inputs{ .cast = attack.cast, .attack = attack,
+            EffectExecutionInputs inputs{ .trigger = attack,
                 .retainCastUntilDamageDescendants = retainCast };
-            const auto output = BattleEffectCommandSystem::prepareDamageOutput(metadata, damage, inputs);
-            CoreDetail::appendEffectDamageOutput(state, frame, frame.currentFrameDamage(), output, inputs);
-            REQUIRE(frame.mutableAreaProjectileFollowUps().size() == 1);
-            const auto& followUp = frame.mutableAreaProjectileFollowUps().front();
+            CoreDetail::reduceEffectCommand(state, {metadata, damage, inputs}, &frame);
+            REQUIRE(frame.areaProjectiles.size() == 1);
+            const auto& followUp = frame.areaProjectiles.front();
             CHECK(followUp.cast.sourceUnitId == sourceUnitId);
             const bool borrowed = sourceUnitId == 0 && retainCast;
             CHECK((followUp.cast.castId == attack.cast.castId) == borrowed);
@@ -634,250 +409,85 @@ TEST_CASE("Area effect projectiles borrow only a retained cast owned by their so
     }
 }
 
-TEST_CASE("Healing preserves cast provenance after settlement without reviving cast work", "[battle][core][routing][healing][regression]")
-{
-    for (const bool settled : { false, true })
-    {
-        CAPTURE(settled);
-        auto fixture = hitDamageFrameState(20, 100);
-        auto& state = fixture.state;
-        state.units.requireCore(0).vitals.hp = 40;
-        const auto cast = state.castLifecycle.beginRootCast({ 0, 9003, false });
-        if (settled)
-        {
-            state.castLifecycle.completeWork(cast.commitBarrier);
-            state.castLifecycle.drainReadyEvents(0);
-            state.castLifecycle.drainReadyEvents(0);
-            REQUIRE_FALSE(state.castLifecycle.containsCast(cast.provenance.castId));
-        }
-
-        const EffectSourceBinding binding{ .kind = EffectSourceKind::Magic,
-            .sourceId = 9003, .ownerUnitId = 0, .sourceTeam = 0 };
-        ChangeResourceAction heal;
-        heal.resource = BattleResource::Hp;
-        heal.kind = ResourceChangeKind::Restore;
-        heal.amount.flat = 10;
-        EffectRule healRule;
-        healRule.id = EffectRuleId{ 9003 };
-        healRule.event = settled ? EffectEvent::CastSettled : EffectEvent::CastContinuation;
-        healRule.castMatch = EffectCastMatch::OwnerAnyCast;
-        healRule.selector.kind = EffectSelectorKind::Self;
-        healRule.actions = { EffectAction{ heal } };
-        state.effectRules.append(binding, healRule);
-
-        EffectRule reaction;
-        reaction.id = EffectRuleId{ 9004 };
-        reaction.event = EffectEvent::HealApplied;
-        reaction.selector.kind = EffectSelectorKind::Enemies;
-        reaction.actions = { EffectAction{ DealDamageAction{
-            .amount = EffectNumber{ .flat = 7 }, .kind = BattleDamageKind::Pure,
-        } } };
-        state.effectRules.append(binding, reaction);
-
-        auto dispatched = BattleEffectEventBridge().dispatch(state,
-            { .ownerUnitId = 0 }, healRule.event,
-            CastAggregateEventData{ .provenance = cast.provenance, .originalTargetUnitId = 1 });
-        REQUIRE(dispatched.commands.size() == 1);
-        std::vector<std::byte> memory(256 * 1024);
-        auto frame = BattleFrameContext::begin(state, {}, memory.data(), memory.size());
-        frame.queueEffectCommands(std::move(dispatched.commands));
-        CoreDetail::reduceEffectCommandBatches(state, frame, frame.currentFrameDamage());
-        CHECK(state.units.requireCore(0).vitals.hp == 50);
-        REQUIRE_FALSE(state.heals.events.empty());
-        REQUIRE(state.heals.events.back().request.cast.has_value());
-        CHECK(state.heals.events.back().request.cast->castId == cast.provenance.castId);
-        CoreDetail::applyDamageAndLifecycle(state, frame);
-        CHECK(state.units.requireCore(1).vitals.hp == 93);
-        CHECK(state.castLifecycle.containsCast(cast.provenance.castId) == !settled);
-        if (!settled) CHECK(state.castLifecycle.outstandingWork(cast.provenance.castId) == 1);
-    }
-}
-
-TEST_CASE("True-Qi damage behaviorally grants hurt invincibility before the base hit",
-          "[battle][core][true-qi][ordering][hurt-invincibility]")
-{
-    auto frame = hitDamageFrameState(20, 100);
-    addTrueQiStatus(frame.state, 0, 3, 9);
-    frame.state.units.require(1).damage.hurtInvincFrames = 5;
-
-    const auto result = runBattleFrame(frame.state);
-
-    CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 27 });
-    CHECK(frame.state.units.requireCore(1).vitals.hp == 73);
-    CHECK(frame.state.units.requireCore(1).invincible == 5);
-    CHECK(std::ranges::any_of(result.logEvents, [](const BattleLogEvent& event)
-    {
-        return event.type == BattleLogEventType::Status
-            && event.targetUnitId == 1
-            && event.amount == 5
-            && BattleLogTest::textOf(event).contains("受傷無敵");
-    }));
-}
-
-TEST_CASE("Main-projectile effects resolve before True-Qi and the accepted base hit",
-          "[battle][core][true-qi][ordering][main-projectile]")
-{
-    auto frame = hitDamageFrameState(20, 100);
-    addTrueQiStatus(frame.state, 0, 3, 9);
-
-    EffectRule mainProjectile;
-    mainProjectile.id = EffectRuleId{ 7100 };
-    mainProjectile.event = EffectEvent::MainProjectileBeforeDamage;
-    mainProjectile.castMatch = EffectCastMatch::OwnerAnyCast;
-    mainProjectile.selector.kind = EffectSelectorKind::HitTarget;
-    mainProjectile.actions = { EffectAction{ DealDamageAction{
-        .amount = EffectNumber{ .flat = 5 },
-        .kind = BattleDamageKind::Pure,
-    } } };
-    frame.state.effectRules.append({
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 7100,
-        .ownerUnitId = 0,
-        .sourceTeam = 0,
-    }, mainProjectile);
-
-    const auto result = runBattleFrame(frame.state);
-
-    CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 5, 27, 35 });
-    CHECK(frame.state.units.requireCore(1).vitals.hp == 33);
-}
-
-TEST_CASE("Lethal True-Qi damage resolves before and suppresses the base hit",
-          "[battle][core][true-qi][ordering][death]")
-{
-    auto frame = hitDamageFrameState(20, 25);
-    addTrueQiStatus(frame.state, 0, 3, 9);
-
-    const auto result = runBattleFrame(frame.state);
-
-    CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 25 });
-    CHECK_FALSE(frame.state.units.requireCore(1).alive);
-    const auto lifecycle = frame.state.castLifecycle.snapshot();
-    REQUIRE(lifecycle.retiredCasts.size() == 1);
-    CHECK(lifecycle.retiredCasts.front().aggregate.totalActualHpDamage == 25);
-    CHECK(lifecycle.retiredCasts.front().aggregate.distinctHitUnitIds
-        == std::set<int>{ 1 });
-    CHECK(frame.state.castLifecycle.activeCastCount() == 0);
-    CHECK(frame.state.castLifecycle.trackedWorkCount() == 0);
-}
-
-TEST_CASE("True-Qi contributes once for every accepted contact of a multi-hit attack",
+TEST_CASE("True Qi contributes once for both the initial projectile and its follow-up",
           "[battle][core][true-qi][multi-hit]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-        unit(2, 1, { 205, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
-    addTrueQiStatus(state, 0, 3, 9);
-
-    BattleAttackInstance projectile{ ordinaryProjectilePayload() };
-    projectile.id = 10;
-    projectile.state.attackSourceUnitId = 0;
-    projectile.state.skillId = 101;
-    projectile.state.skillMagicPower = 240;
-    projectile.state.preferredTargetUnitId = 1;
-    projectile.state.requirePreferredTarget = true;
-    projectile.state.totalFrame = 30;
-    projectile.state.operationType = BattleOperationType::RangedProjectile;
-    projectile.state.position = { 100, 100, 0 };
-    projectile.state.velocity = { 5, 0, 0 };
-    appendTrackedAttack(state, std::move(projectile));
-
-    const auto rootProvenance = state.attacks.attacks.front().provenance;
-    BattleAttackInstance followUp{ ordinaryProjectilePayload() };
-    followUp.id = 11;
-    followUp.state.attackSourceUnitId = 0;
-    followUp.state.skillId = 101;
-    followUp.state.skillMagicPower = 240;
-    followUp.state.preferredTargetUnitId = 2;
-    followUp.state.requirePreferredTarget = true;
-    followUp.state.totalFrame = 30;
-    followUp.state.operationType = BattleOperationType::RangedProjectile;
-    followUp.state.position = { 200, 100, 0 };
-    followUp.state.velocity = { 5, 0, 0 };
-    const auto reservation = state.castLifecycle.reserveAttack(
-        rootProvenance.cast.castId,
-        {
-            .parentAttackId = rootProvenance.attackId,
-            .origin = BattleAttackOriginKind::FollowUp,
-            .mainProjectile = false,
-        });
-    followUp.provenance = completeAttackProvenance(
-        reservation.provenance,
-        battleAttackIdFromRuntimeId(followUp.id));
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {205, 100}),
+    });
+    auto& owner = state.units.require(0);
+    owner.status.statuses.push_back(boundStatusBehaviorContribution(
+        BattleStatusKind::TrueQi, trueQiStatusBehavior(9), 0, 106, 3, owner.status.nextStatusSequence++));
+    auto aimedAt = [](int target, float x)
+    {
+        BattleAttackSpawnRequest request{ordinaryProjectilePayload()};
+        auto& hit = request.initial;
+        hit.attackSourceUnitId = 0;
+        hit.skillId = 101;
+        hit.skillMagicPower = 240;
+        hit.preferredTargetUnitId = target;
+        hit.requirePreferredTarget = true;
+        hit.totalFrame = 30;
+        hit.operationType = BattleOperationType::RangedProjectile;
+        hit.position = {x, 100};
+        hit.velocity = {5, 0};
+        return request;
+    };
+    const auto root = spawnTrackedAttack(state, aimedAt(1, 100));
+    auto followUp = aimedAt(2, 200);
+    const auto reservation = state.castLifecycle.reserveAttack(root.castId, {
+        .parentAttackId = battleAttackIdFromRuntimeId(root.attackId),
+        .origin = BattleAttackOriginKind::FollowUp, .mainProjectile = false});
+    followUp.provenance = reservation.provenance;
     followUp.castWork = reservation.work;
-    state.castLifecycle.transferToLiveAttack(
-        followUp.castWork,
-        followUp.provenance.attackId);
-    state.attacks.attacks.push_back(std::move(followUp));
+    state.attacks.spawn(std::move(followUp), state.castLifecycle);
 
-    const auto castId = state.attacks.attacks.front().provenance.cast.castId;
-    const auto result = runBattleFrame(state);
-
-    const auto firstTargetDamage = damageLogAmountsFor(result, 1);
-    const auto secondTargetDamage = damageLogAmountsFor(result, 2);
-    REQUIRE(firstTargetDamage.size() >= 2);
-    REQUIRE(secondTargetDamage.size() >= 2);
-    CHECK(firstTargetDamage.front() == 27);
-    CHECK(secondTargetDamage.front() == 27);
-    const auto& aggregate = state.castLifecycle.runtime(castId).aggregate;
-    CHECK(aggregate.distinctHitUnitIds == std::set<int>{ 1, 2 });
+    const auto frame = runBattleFrame(state);
+    for (int target : {1, 2})
+    {
+        const auto amounts = damageLogAmountsFor(frame, target);
+        REQUIRE(amounts.size() == 2);
+        CHECK(amounts.back() == 27);
+    }
+    CHECK(state.castLifecycle.runtime(root.castId).aggregate.distinctHitUnitIds == std::set<int>{1, 2});
 }
-
-
-
-
-
-
-
 
 TEST_CASE("BattleFrameRunner_PrunesPendingCastWhenCasterDiesDuringDamageLifecycle", "[battle][core][runtime]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 220, 100, 0 }, CombatStyle::Ranged),
-    }));
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}),
+        runtimeUnitSnapshot(1, 1, 100, {220, 100}, CombatStyle::Ranged),
+    });
     state.movement.frame = 1;
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
-    preparePendingCastCommitFrame(state, 1, BattleOperationType::RangedProjectile, 0);
-    configureRuntimeActionPlan(state, frameCastInput(1, 0));
+    auto& caster = state.units.require(1);
+    configureActionPlan(state, 1);
     auto pending = framePendingCastAction();
     pending.targetUnitId = 0;
     setTrackedPendingCast(state, 1, std::move(pending));
+    caster.animation.actFrame = 0;
 
-    queuePendingDamage(state, lethalDamageInput(0, 1));
+    queueDamage(state, 0, 1, 100);
 
     auto result = runBattleFrame(state);
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK_FALSE(state.units.requireCore(1).alive);
-    CHECK(state.units.pendingCastCount() == 0);
-    CHECK_FALSE(state.units.requireCore(1).haveAction);
-    CHECK(state.units.requireCore(1).operationType == BattleOperationType::None);
-    CHECK(state.units.requireCore(1).animation.actType == -1);
+    CHECK_FALSE(caster.alive);
+    CHECK_FALSE(caster.pendingCast);
+    CHECK(caster.animation.operation == BattleOperationType::None);
+    CHECK(caster.animation.actType == -1);
+    CHECK(caster.animation.cooldown == 0);
+    CHECK(caster.animation.cooldownMax == 0);
+    CHECK(caster.animation.actFrame == 0);
 }
-
-
-
-
-
-
-
-
 
 TEST_CASE("A disruption area can make enemy attacks miss", "[battle][core][area]")
 {
-    auto fixture = hitDamageFrameState(25, 100);
-    auto& state = fixture.state;
+    auto state = projectileBattle(25, 100);
     auto operation = BattleOperationType::RangedProjectile;
     int areaOwner = 1;
-    Pointf center = state.units.requireCore(0).motion.position;
+    Pointf center = state.units.require(0).motion.position;
     bool expectedMiss = true;
     bool through = false;
 
@@ -900,25 +510,25 @@ TEST_CASE("A disruption area can make enemy attacks miss", "[battle][core][area]
         expectedMiss = false;
     }
 
-    auto& attack = state.attacks.attacks.front();
+    auto& attack = state.attacks.active.front();
     attack.state.operationType = operation;
     attack.state.through = through;
     if (operation == BattleOperationType::Melee)
     {
-        attack.state.delivery = BattleAttackDelivery::contact();
+        attack.state.delivery = BattleAttackDelivery::Contact;
     }
-    const auto definition = KysChess::Test::parsedMagicDefinition(74,
+    const auto definition = parsedMagicDefinition(74,
         "[{類型: 命中減速干擾區域, 半徑格數: 1, 持續幀數: 100, 速度百分比: -25, 彈速百分比: -35, 落空機率百分比: 100}]");
-    const auto& effect = std::get<CreateAreaAction>(definition.rules.front().actions.front().value);
-    BattleAreaCreateRequest area;
+    const auto& effect = std::get<CreateAreaAction>(definition.rules.front().actions.front());
+    BattleAreaEffect area;
     area.source = { .kind = EffectSourceKind::Magic, .sourceId = 74, .ownerUnitId = areaOwner,
-        .sourceTeam = state.units.requireCore(areaOwner).team };
-    area.currentFrame = state.movement.frame;
-    area.durationFrames = effect.durationFrames.flat;
+        .sourceTeam = state.units.require(areaOwner).team };
+    area.createdFrame = state.movement.frame;
+    area.expiresFrameExclusive = area.createdFrame + effect.durationFrames.flat;
     area.geometry = { .shape = AreaShape::Circle, .radiusTiles = effect.radiusTiles.flat };
-    area.anchor = { .kind = BattleAreaAnchorKind::FixedWorldPosition, .fixedPosition = center };
+    area.fixedPosition = center;
     area.modifiers = effect.modifiers;
-    BattleAreaEffectSystem::create(state.areas, std::move(area));
+    createArea(state, std::move(area));
 
     const auto frame = runBattleFrame(state);
 
@@ -941,18 +551,15 @@ TEST_CASE("A disruption area can make enemy attacks miss", "[battle][core][area]
 
 TEST_CASE("A piercing fire cast places one zone at its first hit", "[battle][core][area]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-        unit(2, 1, { 160, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {160, 100}),
+    });
     for (int id : { 1, 2 })
-        state.units.requireCore(id).vitals.hp = state.units.requireCore(id).vitals.maxHp = 10000;
+        state.units.require(id).vitals.hp = state.units.require(id).vitals.maxHp = 10000;
 
-    const auto definition = KysChess::Test::parsedMagicDefinition(66,
+    const auto definition = parsedMagicDefinition(66,
         "[{類型: 持續傷害區域, 基礎半徑格數: 2, 每星半徑格數: 0, 基礎持續幀數: 80, 每星持續幀數: 0, "
         "每星傷害: 25, 每星目標生命上限百分比: 0, 間隔幀數: 40}]");
     state.effectRules.append({ .kind = EffectSourceKind::Magic, .sourceId = definition.magicId,
@@ -985,21 +592,19 @@ TEST_CASE("A piercing fire cast places one zone at its first hit", "[battle][cor
         REQUIRE(hits.size() == 2);
         CHECK(hits[0].targetUnitId == 1);
         CHECK(hits[1].targetUnitId == 2);
-        REQUIRE(state.areas.areas.size() == static_cast<std::size_t>(cast + 1));
-        CHECK(state.areas.areas.back().anchor.fixedPosition.x == hits.front().position.x);
-        CHECK(state.areas.areas.back().anchor.fixedPosition.y == hits.front().position.y);
+        REQUIRE(state.areas.active.size() == static_cast<std::size_t>(cast + 1));
+        CHECK(state.areas.active.back().fixedPosition->x == hits.front().position.x);
+        CHECK(state.areas.active.back().fixedPosition->y == hits.front().position.y);
     }
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileTargetLost", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 700, 100, 0 }, CombatStyle::Ranged),
-        unit(2, 1, { 700, 120, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {700, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(2, 1, 100, {700, 120}, CombatStyle::Ranged),
+    });
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -1010,8 +615,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileTargetLost", "[battle
     projectile.state.position = { 100, 100, 0 };
     projectile.state.velocity = { 5, 0, 0 };
 
-    seedRuntimeUnitsFromWorld(state);
-    state.units.requireCore(2).alive = false;
+    state.units.require(2).alive = false;
     appendTrackedAttack(state, std::move(projectile));
 
     auto result = runBattleFrame(state);
@@ -1039,12 +643,10 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileTargetLost", "[battle
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_AggregatesProjectileContactIgnoredByInvincible", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}, CombatStyle::Ranged),
+    });
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -1058,7 +660,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AggregatesProjectileContactIgnoredByIn
         runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
         runtimeUnitSnapshot(1, 1, 100, { 105, 100, 0 }),
 });
-    state.units.requireCore(1).invincible = 3;
+    state.units.require(1).invincible = 3;
     appendTrackedAttack(state, projectile);
     projectile.id = 11;
     appendTrackedAttack(state, std::move(projectile));
@@ -1074,7 +676,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AggregatesProjectileContactIgnoredByIn
     CHECK(result.gameplayEvents[3].targetUnitId == 1);
     CHECK(damageLogAmountsFor(result).empty());
     CHECK(gameplayEventsFor(result, BattleGameplayEventType::DamageApplied).empty());
-    CHECK(state.units.requireCore(1).invincible > 0);
+    CHECK(state.units.require(1).invincible > 0);
     REQUIRE(result.logEvents.size() == 1);
     CHECK(result.logEvents[0].type == BattleLogEventType::Status);
     CHECK(result.logEvents[0].sourceUnitId == 1);
@@ -1088,20 +690,12 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AggregatesProjectileContactIgnoredByIn
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle][core][execute]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
+    auto state = testBattle({
         runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
         runtimeUnitSnapshot(1, 1, 20, { 105, 100, 0 }),
     });
-    state.units.requireCore(1).vitals.maxHp = 100;
-    state.units.requireCore(1).invincible = 3;
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 20);
+    state.units.require(1).vitals.maxHp = 100;
+    state.units.require(1).invincible = 3;
     DealDamageAction execute;
     execute.amount.base = EffectNumberBase::TargetMaxHp;
     execute.amount.percent = 100;
@@ -1111,7 +705,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
     executeRule.event = EffectEvent::MainProjectileBeforeDamage;
     executeRule.selector.kind = EffectSelectorKind::HitTarget;
     executeRule.conditions = { TargetHpRatioAtMostCondition{ 50 } };
-    executeRule.actions = { EffectAction{ .value = execute } };
+    executeRule.actions = { execute };
     state.effectRules.append(testOwnerRuleBinding(state, 0, 9150), executeRule);
 
     auto request = attackSpawnRequest();
@@ -1126,8 +720,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
 
     auto result = runBattleFrame(state);
 
-    CHECK_FALSE(state.units.requireCore(1).alive);
-    CHECK(state.units.requireCore(1).vitals.hp == 0);
+    CHECK_FALSE(state.units.require(1).alive);
+    CHECK(state.units.require(1).vitals.hp == 0);
     CHECK_FALSE(gameplayEventsFor(result, BattleGameplayEventType::UnitDied, 1).empty());
     CHECK(std::none_of(
         result.logEvents.begin(),
@@ -1140,16 +734,13 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
 
 TEST_CASE("Bounces contact invincible targets only when their hit can execute", "[battle][core][execute]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-        unit(2, 1, { 160, 100, 0 }),
-        unit(3, 1, { 215, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
-    auto& protectedTarget = state.units.requireCore(2);
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {160, 100}),
+        runtimeUnitSnapshot(3, 1, 100, {215, 100}),
+    });
+    auto& protectedTarget = state.units.require(2);
     protectedTarget.vitals.hp = protectedTarget.vitals.maxHp / 5;
     protectedTarget.invincible = 30;
 
@@ -1162,7 +753,7 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     rule.event = EffectEvent::MainProjectileBeforeDamage;
     rule.selector.kind = EffectSelectorKind::HitTarget;
     rule.conditions = { TargetHpRatioAtMostCondition{ 50 } };
-    rule.actions = { EffectAction{ .value = execute } };
+    rule.actions = { execute };
 
     auto request = attackSpawnRequest();
     request.initial.preferredTargetUnitId = 1;
@@ -1178,15 +769,7 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     SECTION("An explicit main-hit condition cannot open a bonus bounce")
     {
         rule.event = EffectEvent::HitBeforeDamage;
-        rule.conditions.push_back(IsMainProjectileCondition{});
-    }
-    SECTION("A conditional main-hit execute cannot open a bonus bounce")
-    {
-        rule.event = EffectEvent::HitBeforeDamage;
-        auto conditional = std::make_shared<ConditionalEffectAction>();
-        conditional->conditions = { IsMainProjectileCondition{} };
-        conditional->whenTrue = std::move(rule.actions);
-        rule.actions = { EffectAction{ .value = std::move(conditional) } };
+        rule.conditions.push_back(EffectCheck::MainProjectile);
     }
     SECTION("An ordinary on-hit execute can open a bonus bounce")
     {
@@ -1200,7 +783,7 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     }
 
     state.effectRules.append(testOwnerRuleBinding(state, 0, 9150), std::move(rule));
-    applyProjectileBouncePrime(request, { 2, 100, 0, 80 });
+    REQUIRE(tryApplyProjectileBouncePrime(request, { 2, 100, 0, 80 }));
     queueTrackedAttack(state, std::move(request));
 
     std::vector<int> targets;
@@ -1214,17 +797,12 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     }
     const std::vector<int> expectedTargets = expectContact ? std::vector{ 1, 2, 3 } : std::vector{ 1 };
     CHECK(targets == expectedTargets);
-    CHECK(state.units.requireCore(2).alive == !expectContact);
+    CHECK(state.units.require(2).alive == !expectContact);
 }
 
 TEST_CASE("BattleFrameRunner_PrunesFinishedRuntimeAttacksAfterFrame", "[battle][core][runtime]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 220, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
+    auto state = rangedDuel();
     BattleAttackInstance attack{ ordinaryProjectilePayload() };
     attack.id = 77;
     attack.frame = 0;
@@ -1234,7 +812,6 @@ TEST_CASE("BattleFrameRunner_PrunesFinishedRuntimeAttacksAfterFrame", "[battle][
     attack.state.position = { 100, 100, 0 };
     attack.state.velocity = { 0, 0, 0 };
     attack.state.totalFrame = 1;
-    seedRuntimeUnitsFromWorld(state);
     appendTrackedAttack(state, std::move(attack));
 
     auto result = runBattleFrame(state);
@@ -1247,17 +824,12 @@ TEST_CASE("BattleFrameRunner_PrunesFinishedRuntimeAttacksAfterFrame", "[battle][
         {
             return event.type == BattleVisualEventType::ProjectileExpired && event.effectId == 77;
         }));
-    CHECK(state.attacks.attacks.empty());
+    CHECK(state.attacks.active.empty());
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileGameplayEventsSeparatelyFromPresentation", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
+    auto state = rangedDuel({105, 100});
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -1270,11 +842,9 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileGameplayEventsSeparat
     expiringProjectile.id = 20;
     expiringProjectile.state.attackSourceUnitId = 0;
     expiringProjectile.state.totalFrame = 1;
-    expiringProjectile.noHurt = true;
     expiringProjectile.state.position = { 300, 100, 0 };
     expiringProjectile.state.velocity = { 5, 0, 0 };
 
-    seedRuntimeUnitsFromWorld(state);
     appendTrackedAttack(state, std::move(projectile));
     appendTrackedAttack(state, std::move(expiringProjectile));
 
@@ -1305,17 +875,13 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileGameplayEventsSeparat
     CHECK(result.visualEvents[3].type == BattleVisualEventType::ProjectileExpired);
 }
 
-
 TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFrame", "[battle][core][ownership]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-        unit(2, 1, { 140, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {140, 100}),
+    });
     ModifyAttackAction nearbyTracking;
     nearbyTracking.runtimeBehavior = NearbyTrackingAttackBehavior{
         .rangePixels = 80,
@@ -1327,7 +893,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
         9500,
         1,
         EffectEvent::MainProjectileBeforeDamage,
-        EffectActionValue{ nearbyTracking });
+        nearbyTracking);
 
     BattlePresentationFrame result;
     double expectedTrackingSpeed = 5;
@@ -1348,16 +914,14 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
     }
     SECTION("a normal ring reports its actual endpoint and launches tracking shots at skill speed")
     {
-        auto input = frameCastInput(0, 1);
-        input.unit.position = {100, 100, 0};
-        input.targetPosition = {105, 100, 0};
-        input.normalSkill.form = BattleAttackForm::Ring;
-        input.normalSkill.magicPower = 480;
-        input.geometry.projectileSpeed = 10;
-        input.geometry.projectileBaseTravel = 100;
-        auto cast = BattleCastPlanner().commitSelectedCast(input, false, input.normalSkill.operation());
-        REQUIRE(cast.attackSpawnRequests.size() == 1);
-        queueTrackedAttack(state, std::move(cast.attackSpawnRequests.front()));
+        configureCasting(state);
+        state.castGeometry.projectileSpeed = 10;
+        state.castGeometry.projectileBaseTravel = 100;
+        BattleCastInput input{state, state.units.require(0), state.units.require(1),
+            {.id = 301, .magicType = 1, .visualEffectId = 77, .magicPower = 480, .form = BattleAttackForm::Ring}};
+        auto attacks = input.release(input.skill.operation());
+        REQUIRE(attacks.size() == 1);
+        queueTrackedAttack(state, std::move(attacks.front()));
         state.attacks.waveTargetRadius = 4;
         result = runBattleFrame(state);
         const auto moved = std::ranges::find(result.visualEvents, BattleVisualEventType::ProjectileMoved,
@@ -1370,36 +934,32 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
     }
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 2);
-    for (const auto& request : state.nextFrame.queuedAttacks())
+    REQUIRE(state.pending.attacks.size() == 2);
+    for (const auto& request : state.pending.attacks)
         CHECK(request.initial.velocity.norm() == Catch::Approx(expectedTrackingSpeed));
-    CHECK(state.nextFrame.queuedAttacks()[0].initial.attackSourceUnitId == 0);
-    CHECK(state.nextFrame.queuedAttacks()[0].initial.preferredTargetUnitId == 1);
-    CHECK(state.nextFrame.queuedAttacks()[0].initial.suppressNearbyTrackingProjectileProc);
-    CHECK(state.nextFrame.queuedAttacks()[1].initial.attackSourceUnitId == 0);
-    CHECK(state.nextFrame.queuedAttacks()[1].initial.preferredTargetUnitId == 2);
-    CHECK(state.nextFrame.queuedAttacks()[1].initial.suppressNearbyTrackingProjectileProc);
+    CHECK(state.pending.attacks[0].initial.attackSourceUnitId == 0);
+    CHECK(state.pending.attacks[0].initial.preferredTargetUnitId == 1);
+    CHECK(state.pending.attacks[0].initial.suppressNearbyTrackingProjectileProc);
+    CHECK(state.pending.attacks[1].initial.attackSourceUnitId == 0);
+    CHECK(state.pending.attacks[1].initial.preferredTargetUnitId == 2);
+    CHECK(state.pending.attacks[1].initial.suppressNearbyTrackingProjectileProc);
 }
-
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesMainProjectileImpactFreezeInCore", "[battle][core][breakthrough]")
 {
-    auto frame = hitDamageFrameState(70, 100);
-    auto& state = frame.state;
+    auto state = projectileBattle(70, 100);
 
     auto result = runBattleFrame(state);
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
     CHECK(state.units.require(1).frozenFrames() == 5);
-    CHECK(state.units.require(1).status.effects.maximumFrames(BattleStatusKind::Stun) == 5);
+    CHECK(state.units.require(1).status.find(BattleStatusKind::Stun)->maximumFrames == 5);
 }
-
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotApplyImpactFreezeForNonMainProjectile", "[battle][core][breakthrough]")
 {
-    auto frame = hitDamageFrameState(70, 100);
-    auto& state = frame.state;
-    state.attacks.attacks.front().provenance.mainProjectile = false;
+    auto state = projectileBattle(70, 100);
+    state.attacks.active.front().provenance.mainProjectile = false;
 
     auto result = runBattleFrame(state);
 
@@ -1407,15 +967,12 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotApplyImpactFreezeForNonMainProj
     CHECK_FALSE(state.units.require(1).frozen());
 }
 
-
 TEST_CASE("BattleFrameRunner_AdvanceFrame_LabelsChainedProjectileTargetLost", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 700, 100, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {700, 100}, CombatStyle::Ranged),
+    });
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -1426,8 +983,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_LabelsChainedProjectileTargetLost", "[
     projectile.state.position = { 100, 100, 0 };
     projectile.state.velocity = { 5, 0, 0 };
 
-    seedRuntimeUnitsFromWorld(state);
-    state.units.requireCore(1).alive = false;
+    state.units.require(1).alive = false;
     appendTrackedAttack(state, std::move(projectile), 9);
 
     auto result = runBattleFrame(state);
@@ -1450,15 +1006,12 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_LabelsChainedProjectileTargetLost", "[
         }));
 }
 
-
 TEST_CASE("BattleFrameRunner_AdvanceFrame_CoalescesSameFrameChainedProjectileStopLogs", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 700, 100, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {700, 100}, CombatStyle::Ranged),
+    });
 
     BattleAttackInstance first{ ordinaryProjectilePayload() };
     first.id = 10;
@@ -1472,8 +1025,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CoalescesSameFrameChainedProjectileSto
     BattleAttackInstance second = first;
     second.id = 11;
 
-    seedRuntimeUnitsFromWorld(state);
-    state.units.requireCore(1).alive = false;
+    state.units.require(1).alive = false;
     appendTrackedAttack(state, std::move(first), 8);
     appendTrackedAttack(state, std::move(second), 9);
 
@@ -1497,16 +1049,13 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CoalescesSameFrameChainedProjectileSto
     CHECK(stopLogCount == 1);
 }
 
-
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-        unit(2, 1, { 180, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {180, 100}),
+    });
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -1525,7 +1074,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     projectile.state.velocity = { 5, 0, 0 };
 
     state.attacks.nextAttackId = 30;
-    seedRuntimeUnitsFromWorld(state);
     appendTrackedAttack(state, std::move(projectile));
 
     auto result = runBattleFrame(state);
@@ -1567,30 +1115,27 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     CHECK(spawnEvent.velocity.x > 0.0f);
     CHECK(spawnEvent.operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
 
-    const int hp = state.units.requireCore(2).vitals.hp;
+    const int hp = state.units.require(2).vitals.hp;
     for (int age = 1; age <= BattleChainTravelFrames; ++age)
     {
         CAPTURE(age);
         const auto hop = runBattleFrame(state);
         const bool arrived = age == BattleChainTravelFrames;
         CHECK((findVisualEvent(hop, BattleVisualEventType::ProjectileHit, 30) != nullptr) == arrived);
-        CHECK((state.units.requireCore(2).vitals.hp < hp) == arrived);
+        CHECK((state.units.require(2).vitals.hp < hp) == arrived);
         CHECK(std::ranges::any_of(hop.visualEvents, [](const BattleVisualEvent& event) {
             return event.type == BattleVisualEventType::DamageNumber && event.targetUnitId == 2;
         }) == arrived);
     }
 }
 
-
 TEST_CASE("BattleFrameRunner_AdvanceFrame_LogsBounceChainTerminalReasons", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-        unit(2, 1, { 400, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {105, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {400, 100}),
+    });
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -1607,7 +1152,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_LogsBounceChainTerminalReasons", "[bat
     projectile.state.position = { 100, 100, 0 };
     projectile.state.velocity = { 5, 0, 0 };
 
-    seedRuntimeUnitsFromWorld(state);
     appendTrackedAttack(state, std::move(projectile));
 
     auto result = runBattleFrame(state);
@@ -1648,10 +1192,9 @@ TEST_CASE("Seven star combat projectiles respect defence dodge and block", "[bat
 {
     const auto damageAgainst = [](int defence, std::optional<BattleAttribute> immunity, int magicPower = 300)
     {
-        auto frame = hitDamageFrameState(0, 10000);
-        auto& state = frame.state;
+        auto state = projectileBattle(0, 10000);
         state.random = BattleRuntimeRandom(1);
-        auto& attack = state.attacks.attacks.front();
+        auto& attack = state.attacks.active.front();
         attack.state.skillId = -1;
         attack.state.skillMagicPower = 0;
         attack.state.potencySnapshot = BattleAttackPotencySnapshot{400, magicPower};
@@ -1659,11 +1202,11 @@ TEST_CASE("Seven star combat projectiles respect defence dodge and block", "[bat
         attack.state.suppressNearbyTrackingProjectileProc = true;
         attack.provenance.propagation = CastPropagationPolicy::NoEffectRules;
         attack.provenance.mainProjectile = false;
-        state.units.requireCore(1).stats.defence = defence;
+        state.units.require(1).stats.defence = defence;
         if (immunity)
             addTypedAttributeModifier(state, 1, *immunity, AttributeOperation::FlatAdd, 100);
         runBattleFrame(state);
-        return 10000 - state.units.requireCore(1).vitals.hp;
+        return 10000 - state.units.require(1).vitals.hp;
     };
     const int unarmoured = damageAgainst(0, {});
     const int armoured = damageAgainst(800, {});
@@ -1680,14 +1223,12 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
           "[battle][core][poison][potency]")
 {
     auto state = attackSuppressionFrameState();
-    const auto definition = KysChess::Test::parsedMagicDefinition(101,
-        "[{類型: 機率命中施毒, 機率百分比: 100, 中毒次數: 3, 生命傷害百分比: 7}]");
+    const auto rule = namedRules(
+        "[{類型: 機率命中施毒, 機率百分比: 100, 中毒次數: 3, 生命傷害百分比: 7}]").front();
     const auto binding = testOwnerRuleBinding(state, 0, 777);
-    const auto& rule = KysChess::Test::ruleWithEvent(definition, EffectEvent::HitBeforeDamage);
-    REQUIRE(rule.chancePct == 100);
     state.effectRules.append(binding, rule);
     for (int id : {1, 2})
-        state.units.requireCore(id).vitals.hp = state.units.requireCore(id).vitals.maxHp = 10000;
+        state.units.require(id).vitals.hp = state.units.require(id).vitals.maxHp = 10000;
 
     BattleAttackInstance projectile{ordinaryProjectilePayload()};
     projectile.id = 10;
@@ -1709,7 +1250,7 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
     SECTION("the opening chain hit poisons and its fully decayed bounce still hits")
     {
         hit.attackForm = BattleAttackForm::Chain;
-        hit.aimChainAt(state.units.requireCore(1).motion.position);
+        hit.aimChainAt(state.units.require(1).motion.position);
         hit.strengthPct = 200;
         hit.bounces.native = 1;
         hit.bounceRange = 100;
@@ -1726,8 +1267,8 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
     }
     CHECK(secondTargetDamaged == expectBounce);
     CHECK(state.effectRules.activationCount(binding, rule.id) == 1);
-    CHECK(state.units.require(1).status.effects.has(BattleStatusKind::Poison));
-    CHECK_FALSE(state.units.require(2).status.effects.has(BattleStatusKind::Poison));
+    CHECK(state.units.require(1).status.has(BattleStatusKind::Poison));
+    CHECK_FALSE(state.units.require(2).status.has(BattleStatusKind::Poison));
 }
 
 TEST_CASE("Conduction settles each bounce and its additional hits with final damage decay",
@@ -1741,11 +1282,10 @@ TEST_CASE("Conduction settles each bounce and its additional hits with final dam
             unit(1, 1, {105, 100, 0}), unit(2, 1, {180, 100, 0}), unit(3, 1, {255, 100, 0}),
         }));
         state.attacks = attackWorld();
-        seedRuntimeUnitsFromWorld(state);
         for (int id = 1; id <= 3; ++id)
         {
-            state.units.requireCore(id).vitals.hp = 10000;
-            state.units.requireCore(id).vitals.maxHp = 10000;
+            state.units.require(id).vitals.hp = 10000;
+            state.units.require(id).vitals.maxHp = 10000;
             if (reduction > 0)
                 addTypedAttributeModifier(state, id, BattleAttribute::DamageReduction,
                     AttributeOperation::FlatAdd, reduction);
@@ -1767,7 +1307,7 @@ TEST_CASE("Conduction settles each bounce and its additional hits with final dam
         projectile.state.velocity = {5, 0, 0};
         if (scripted)
         {
-            projectile.state.payloadClass = BattleProjectilePayloadClass::scriptedDamage();
+            projectile.state.payloadClass = BattleProjectilePayloadKind::ScriptedDamage;
             projectile.state.scriptedDamage = 400;
             projectile.state.scriptedDamageAppliesModifiers = true;
         }

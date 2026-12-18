@@ -263,7 +263,6 @@
     <ClInclude Include="ChessBattleEffectParser.h" />
     <ClInclude Include="ChessBattleEffectSemantics.h" />
     <ClInclude Include="ChessBattleEffectTypes.h" />
-    <ClInclude Include="ChessBattleEffectValidation.h" />
 
 
     <ClInclude Include="ChessEffectDescription.h" />
@@ -294,12 +293,10 @@
     <ClInclude Include="battle\BattleOperation.h" />
     <ClInclude Include="battle\BattlePresentation.h" />
     <ClInclude Include="battle\BattlePresentationVisuals.h" />
-    <ClInclude Include="battle\BattleProjectileTargetingSystem.h" />
     <ClInclude Include="battle\BattleRescueRepositionSystem.h" />
     <ClInclude Include="battle\BattleRuntimeRandom.h" />
     <ClInclude Include="battle\BattleRuntimeRules.h" />
     <ClInclude Include="battle\BattleRuntimeSession.h" />
-    <ClInclude Include="battle\BattleRuntimeUnitSpawn.h" />
     <ClInclude Include="battle\BattleStatusSystem.h" />
     <ClInclude Include="battle\BattleTypes.h" />
     <ClInclude Include="Button.h" />

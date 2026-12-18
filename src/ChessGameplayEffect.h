@@ -5,6 +5,7 @@
 #include "ChessBattleTerms.h"
 #include "ChessDiagnostics.h"
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -47,7 +48,8 @@ class GameplayEffectDefinition
 {
 public:
     virtual ~GameplayEffectDefinition() = default;
-    virtual std::string_view name() const = 0;
+    virtual std::vector<EffectRule> doubledRules() const = 0;
+    virtual std::string_view parameterError() const { return {}; }
     virtual std::vector<EffectRule> buildRules() const = 0;
     virtual std::string describe(EffectDescriptionContext context) const = 0;
     virtual std::string describeWithGlossary(EffectDescriptionContext) const { return {}; }
@@ -65,9 +67,8 @@ struct GameplayEffectParameter
 struct GameplayEffectRegistration
 {
     std::string_view name;
-    std::span<const GameplayEffectParameter> parameters;
-    GameplayEffect (*create)(std::span<const int> values);
-    GameplayEffect (*doubled)(const GameplayEffectDefinition& original);
+    std::vector<GameplayEffectParameter> parameters;
+    std::function<GameplayEffect(std::span<const int>)> create;
 };
 
 std::span<const GameplayEffectRegistration> gameplayEffectCatalog();

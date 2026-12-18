@@ -4,7 +4,6 @@
 #include "../ChessBattleTerms.h"
 #include "BattleLogSegments.h"
 #include "BattleMath.h"
-#include "BattleProjectileReflectionPolicy.h"
 #include "BattleRuntimeRandom.h"
 #include "BattleRuntimeUnits.h"
 
@@ -18,38 +17,17 @@ namespace KysChess::Battle
 {
 namespace
 {
-BattleLogEvent statusEvent(int sourceUnitId, int targetUnitId, std::string text)
-{
-    BattleLogEvent event;
-    event.type = BattleLogEventType::Status;
-    event.sourceUnitId = sourceUnitId;
-    event.targetUnitId = targetUnitId;
-    event.segments = battleLogText(std::move(text), BattleLogTextTone::SkillName);
-    return event;
-}
-
-BattleLogEvent statusEvent(
-    int sourceUnitId,
-    int targetUnitId,
-    std::vector<BattleLogTextSegment> segments,
+BattleLogEvent statusEvent(int source, int target, std::vector<BattleLogTextSegment> segments,
     BattleLogPerspective perspective = BattleLogPerspective::Targeted)
 {
-    BattleLogEvent event;
-    event.type = BattleLogEventType::Status;
-    event.sourceUnitId = sourceUnitId;
-    event.targetUnitId = targetUnitId;
-    event.perspective = perspective;
-    event.segments = std::move(segments);
-    return event;
+    return {.sourceUnitId = source, .targetUnitId = target,
+        .perspective = perspective, .segments = std::move(segments)};
 }
 
-BattleLogEvent sourceStatusEvent(int sourceUnitId, int targetUnitId, std::string text)
+BattleLogEvent statusEvent(int source, int target, std::string text,
+    BattleLogPerspective perspective = BattleLogPerspective::Targeted)
 {
-    return statusEvent(
-        sourceUnitId,
-        targetUnitId,
-        battleLogText(std::move(text), BattleLogTextTone::SkillName),
-        BattleLogPerspective::SourceOnly);
+    return statusEvent(source, target, battleLogText(std::move(text), BattleLogTextTone::SkillName), perspective);
 }
 
 Pointf normalizedFollowUpVelocity(Pointf from, Pointf to, double speed)
@@ -64,129 +42,34 @@ Pointf normalizedFollowUpVelocity(Pointf from, Pointf to, double speed)
     return velocity;
 }
 
-BattleAttackSpawnRequest makeNearbyFollowUpSpawn(
-    const BattleNearbyTrackingProjectilesCommand& command,
-    const BattleRuntimeUnit& target,
-    const BattleProjectileFollowUpContext& context)
+void aimTrackingProjectile(BattleAttackPayload& shot, const BattleRuntimeUnit& target, double speed,
+    int minimumFrames, int padding)
 {
-    assert(command.prototype.provenance.valid());
-    const auto targetPosition = target.motion.position;
-    const double projectileSpeed = command.projectileSpeed > 0.01
-        ? command.projectileSpeed
-        : context.projectileSpeed;
-    BattleAttackSpawnRequest request{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
-        BattleAttackReflectionLineageKind::Ordinary) };
-    request.initial.attackSourceUnitId = command.prototype.payload.attackSourceUnitId;
-    request.initial.skillId = command.prototype.payload.skillId;
-    request.initial.skillName = command.prototype.payload.skillName;
-    request.initial.skillHurtType = command.prototype.payload.skillHurtType;
-    request.initial.skillMagicType = command.prototype.payload.skillMagicType;
-    request.initial.skillAttackerActProperty = command.prototype.payload.skillAttackerActProperty;
-    request.initial.skillMagicPower = command.prototype.payload.skillMagicPower;
-    request.initial.damageKind = command.prototype.payload.damageKind;
-    request.initial.preferredTargetUnitId = target.id;
-    request.initial.requirePreferredTarget = true;
-    request.initial.track = true;
-    request.initial.operationType = BattleOperationType::RangedProjectile;
-    request.initial.visualEffectId = command.prototype.payload.visualEffectId;
-    request.initial.commonVfx = command.prototype.payload.commonVfx;
-    request.initial.scriptedDamage = command.prototype.payload.scriptedDamage;
-    request.initial.scriptedDamageSource = command.prototype.payload.scriptedDamageSource;
-    request.initial.scriptedStunFrames = command.prototype.payload.scriptedStunFrames;
-    request.initial.scriptedBleedStacks = command.prototype.payload.scriptedBleedStacks;
-    request.initial.scriptedBleedProducer = command.prototype.payload.scriptedBleedProducer;
-    request.initial.strengthPct = command.prototype.payload.strengthPct
-        * std::max(1, command.damagePct)
-        / 100;
-    request.initial.suppressNearbyTrackingProjectileProc = true;
-    request.provenance.mainProjectile = false;
-    request.initial.position = command.prototype.payload.position;
-    request.initial.velocity = normalizedFollowUpVelocity(
-        request.initial.position,
-        targetPosition,
-        projectileSpeed);
-    request.initial.totalFrame = std::max(
-        context.minimumProjectileFrames,
-        battleTravelFrames2d(
-            request.initial.position,
-            targetPosition,
-            std::max(1.0, projectileSpeed))
-            + context.nearbyProjectileFramePadding);
-    return request;
+    shot.preferredTargetUnitId = target.id;
+    shot.track = true;
+    shot.operationType = BattleOperationType::RangedProjectile;
+    shot.velocity = normalizedFollowUpVelocity(shot.position, target.motion.position, speed);
+    const int travel = battleTravelFrames2d(shot.position, target.motion.position, std::max(1.0, speed));
+    shot.totalFrame = std::max(minimumFrames, travel + padding);
 }
 
-BattleAttackSpawnRequest makeAreaFollowUpSpawn(
-    const BattleAreaProjectileFollowUp& followUp,
-    int targetUnitId,
-    const BattleProjectileFollowUpContext& context,
-    const BattleRuntimeUnits& units)
-{
-    assert(followUp.cast.valid());
-    assert(followUp.expansionWork.valid());
-    const auto& source = units.requireCore(followUp.sourceUnitId);
-    const auto& target = units.requireCore(targetUnitId);
-    auto sourcePosition = source.motion.position;
-    auto targetPosition = target.motion.position;
-    auto direction = targetPosition - sourcePosition;
-    if (direction.norm() <= 0.01)
-    {
-        direction = { 1, 0, 0 };
-    }
-    direction.normTo(1);
-    auto spawnOffset = direction;
-    spawnOffset.normTo(static_cast<float>(context.areaSpawnDistance));
-
-    const auto payloadClass = followUp.stunFrames > 0
-        ? BattleProjectilePayloadClass::scriptedControl()
-        : BattleProjectilePayloadClass::scriptedDamage();
-    BattleAttackSpawnRequest request{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        payloadClass,
-        BattleAttackReflectionLineageKind::Ordinary) };
-    request.initial.attackSourceUnitId = followUp.sourceUnitId;
-    request.initial.preferredTargetUnitId = targetUnitId;
-    request.initial.scriptedDamage = followUp.damage;
-    request.initial.skillId = followUp.cast.magicId;
-    request.initial.skillName = followUp.reason;
-    request.initial.scriptedDamageSource = followUp.damageSource;
-    request.initial.scriptedDamageAppliesModifiers = followUp.appliesDamageModifiers;
-    request.initial.scriptedDamageTriggersDefenseEffects = followUp.triggersDefenseEffects;
-    request.initial.damageKind = followUp.damageKind;
-    request.initial.scriptedStunFrames = followUp.stunFrames;
-    request.initial.track = true;
-    request.initial.operationType = BattleOperationType::RangedProjectile;
-    request.initial.visualEffectId = followUp.visualEffectId;
-    request.initial.commonVfx = followUp.commonVfx;
-    request.initial.position = sourcePosition + spawnOffset;
-    request.initial.velocity = normalizedFollowUpVelocity(
-        request.initial.position,
-        targetPosition,
-        context.projectileSpeed);
-    request.initial.totalFrame = std::max(
-        context.minimumProjectileFrames,
-        battleTravelFrames2d(
-            request.initial.position,
-            targetPosition,
-            std::max(1.0, context.projectileSpeed))
-            + context.areaProjectileFramePadding);
-    return request;
-}
-
-BattleAcceptedHitSideEffectCommand acceptedHitCommand(
-    BattleAttackProvenance provenance,
-    int sourceUnitId,
-    int targetUnitId,
+BattlePendingDamageIntent& hitDamage(BattleHitResolutionResult& result, const BattleAttackHit& hit,
     BattleDamageRequest request)
 {
-    request.attackerUnitId = sourceUnitId;
-    request.defenderUnitId = targetUnitId;
-    request.acceptedHit = true;
-    return {
-        .damage = std::move(request),
-        .provenance = std::move(provenance),
-    };
+    request.attackerUnitId = hit.payload.attackSourceUnitId;
+    request.defenderUnitId = hit.unitId;
+    auto& intent = result.damage.emplace_back();
+    intent.request = std::move(request);
+    intent.effectOrigin = hit.provenance;
+    // Status-only contacts keep their origin, but do not contribute to the attack's damage.
+    intent.creditsAttack = (intent.request.baseDamage || intent.request.mpDamage) && hit.provenance.valid();
+    if (intent.request.baseDamage)
+    {
+        intent.projectileImpactDirection = hit.projectileImpactDirection;
+        intent.presentation.number = hit.provenance.cast.ultimate
+            ? BattleDamagePresentation::Number::Emphasized : BattleDamagePresentation::Number::Normal;
+    }
+    return intent;
 }
 
 std::string appendDetail(std::string detail, const std::string& text)
@@ -202,7 +85,7 @@ std::string appendDetail(std::string detail, const std::string& text)
     return text;
 }
 
-std::string projectileVariantLabel(const BattleAttackEvent& event)
+std::string projectileVariantLabel(const BattleAttackHit& event)
 {
     if (event.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
     {
@@ -214,7 +97,7 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
     }
     if (event.provenance.origin == BattleAttackOriginKind::Bounce
         && (event.payload.reflectionLineage == BattleAttackReflectionLineageKind::ReflectedReturn
-            || (!event.provenance.mainProjectile && event.payload.delivery == BattleAttackDelivery::projectile()
+            || (!event.provenance.mainProjectile && event.payload.delivery == BattleAttackDelivery::Projectile
                 && event.payload.attackForm == BattleAttackForm::Chain)))
     {
         return "連鎖彈";
@@ -241,7 +124,7 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
     return "";
 }
 
-std::string projectileSourceLabel(const BattleAttackEvent& event)
+std::string projectileSourceLabel(const BattleAttackHit& event)
 {
     const auto variant = projectileVariantLabel(event);
     if (event.payload.reflectionLineage
@@ -252,128 +135,67 @@ std::string projectileSourceLabel(const BattleAttackEvent& event)
     return variant;
 }
 
-std::int64_t effectiveModifierAmount(const BattleHitDamageModifier& modifier)
+void addFlat(BattleDamageAmount& damage, std::int64_t amount)
 {
-    return static_cast<std::int64_t>(modifier.amount) * modifier.stackCount;
+    using Limits = std::numeric_limits<int>;
+    const BattleFixed delta = battleSaturatedInt(amount);
+    const auto raw = battleSaturatedAdd64(damage.value.raw(), delta.raw());
+    damage.value = BattleFixed::fromRaw(std::clamp(raw, BattleFixed{Limits::min()}.raw(), BattleFixed{Limits::max()}.raw()));
 }
 
-void accumulateModifierAmount(
-    std::int64_t& total,
-    const BattleHitDamageModifier& modifier)
-{
-    total = battleSaturatedAdd64(total, effectiveModifierAmount(modifier));
-}
-
-BattleFixed addIntegerSaturated(BattleFixed value, std::int64_t amount)
-{
-    constexpr std::int64_t maximumRaw =
-        static_cast<std::int64_t>(std::numeric_limits<int>::max()) * BattleFixed::Scale;
-    constexpr std::int64_t minimumRaw =
-        static_cast<std::int64_t>(std::numeric_limits<int>::min()) * BattleFixed::Scale;
-    const std::int64_t delta =
-        static_cast<std::int64_t>(battleSaturatedInt(amount)) * BattleFixed::Scale;
-    return BattleFixed::fromRaw(std::clamp(
-        battleSaturatedAdd64(value.raw(), delta),
-        minimumRaw,
-        maximumRaw));
-}
-
-void applyMultipliers(
-    BattleFixed& damage,
-    std::span<const BattleHitDamageModifier> modifiers,
-    int& remainingDamageBasisPoints)
+void applyMultipliers(BattleDamageAmount& damage, std::span<const BattleHitDamageModifier> modifiers)
 {
     for (const auto& modifier : modifiers)
-    {
         if (modifier.operation == DamageModifierOperation::Multiply)
-            applyBattleDamageMultiplier(damage, {modifier.amount, modifier.stackCount}, remainingDamageBasisPoints);
-    }
+            damage.multiply({modifier.amount, modifier.stackCount});
 }
 
-struct HitModifierTotals
+void applyBaseModifiers(BattleDamageAmount& damage, std::span<const BattleHitDamageModifier> modifiers,
+    DamageModifierPerspective side)
 {
-    std::int64_t percent{};
-    std::int64_t flat{};
-};
-
-HitModifierTotals additiveTotals(std::span<const BattleHitDamageModifier> modifiers)
-{
-    HitModifierTotals total;
+    // Base modifiers combine additions by type. Defense reverses the order used by attack.
+    std::int64_t flat{}, percent{};
     for (const auto& modifier : modifiers)
     {
+        const auto amount = std::int64_t{modifier.amount} * modifier.stackCount;
         if (modifier.operation == DamageModifierOperation::PercentAdd)
-            accumulateModifierAmount(total.percent, modifier);
+            percent = battleSaturatedAdd64(percent, amount);
         else if (modifier.operation == DamageModifierOperation::FlatAdd)
-            accumulateModifierAmount(total.flat, modifier);
+            flat = battleSaturatedAdd64(flat, amount);
     }
-    return total;
+    if (side == DamageModifierPerspective::Outgoing)
+    {
+        applyMultipliers(damage, modifiers);
+        damage.addPercent(percent);
+        addFlat(damage, flat);
+    }
+    else
+    {
+        addFlat(damage, flat);
+        damage.addPercent(percent);
+        applyMultipliers(damage, modifiers);
+    }
 }
 
-BattleFixed applyOutgoingBeforeCriticalModifiers(
-    BattleFixed damage,
-    std::span<const BattleHitDamageModifier> modifiers,
-    int& remainingDamageBasisPoints)
-{
-    const auto [percent, flat] = additiveTotals(modifiers);
-    applyMultipliers(damage, modifiers, remainingDamageBasisPoints);
-    applyBattleDamagePercentDelta(damage, percent, remainingDamageBasisPoints);
-    damage = addIntegerSaturated(damage, flat);
-    return damage;
-}
+enum class MultiplierOrder { AsListed, First };
 
-BattleFixed applyOutgoingAfterCriticalModifiers(
-    BattleFixed damage,
-    std::span<const BattleHitDamageModifier> modifiers,
-    int& remainingDamageBasisPoints)
+void applyOrderedModifiers(BattleDamageAmount& damage, std::span<const BattleHitDamageModifier> modifiers,
+    MultiplierOrder order = MultiplierOrder::AsListed)
 {
-    applyMultipliers(damage, modifiers, remainingDamageBasisPoints);
+    if (order == MultiplierOrder::First) applyMultipliers(damage, modifiers);
     for (const auto& modifier : modifiers)
     {
-        if (modifier.operation == DamageModifierOperation::PercentAdd)
-        {
-            applyBattleDamagePercentDelta(
-                damage,
-                effectiveModifierAmount(modifier),
-                remainingDamageBasisPoints);
-        }
-        else if (modifier.operation == DamageModifierOperation::FlatAdd)
-        {
-            damage = addIntegerSaturated(damage, effectiveModifierAmount(modifier));
-        }
-    }
-    return damage;
-}
-
-BattleFixed applyIncomingBaseModifiers(
-    BattleFixed damage,
-    std::span<const BattleHitDamageModifier> modifiers,
-    int& remainingDamageBasisPoints)
-{
-    const auto [percent, flat] = additiveTotals(modifiers);
-    damage = addIntegerSaturated(damage, flat);
-    applyBattleDamagePercentDelta(damage, percent, remainingDamageBasisPoints);
-    applyMultipliers(damage, modifiers, remainingDamageBasisPoints);
-    return damage;
-}
-
-BattleFixed applyOrderedModifiers(
-    BattleFixed damage,
-    std::span<const BattleHitDamageModifier> modifiers,
-    int& remainingDamageBasisPoints)
-{
-    for (const auto& modifier : modifiers)
-    {
-        const auto amount = effectiveModifierAmount(modifier);
+        const auto amount = std::int64_t{modifier.amount} * modifier.stackCount;
         switch (modifier.operation)
         {
         case DamageModifierOperation::FlatAdd:
-            damage = addIntegerSaturated(damage, amount);
+            addFlat(damage, amount);
             break;
         case DamageModifierOperation::PercentAdd:
-            applyBattleDamagePercentDelta(damage, amount, remainingDamageBasisPoints);
+            damage.addPercent(amount);
             break;
         case DamageModifierOperation::Multiply:
-            applyBattleDamageMultiplier(damage, {modifier.amount, modifier.stackCount}, remainingDamageBasisPoints);
+            if (order == MultiplierOrder::AsListed) damage.multiply({modifier.amount, modifier.stackCount});
             break;
         case DamageModifierOperation::IgnoreDefensePercent:
         case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
@@ -382,7 +204,6 @@ BattleFixed applyOrderedModifiers(
             break;
         }
     }
-    return damage;
 }
 
 int singleHitCapPct(std::span<const BattleHitDamageModifier> modifiers)
@@ -413,14 +234,14 @@ int executeThresholdPct(std::span<const BattleHitDamageModifier> modifiers)
     return result;
 }
 
-Pointf knockbackDirection(const BattleHitUnitSnapshot& attacker, const BattleHitUnitSnapshot& defender)
+Pointf knockbackDirection(const BattleHitResolutionInput& input)
 {
-    auto direction = defender.motion.position - attacker.motion.position;
+    auto direction = input.defenderPosition - input.attackerPosition;
     if (direction.norm() > 0.01f)
     {
         return direction;
     }
-    direction = defender.motion.facing;
+    direction = input.defenderFacing;
     if (direction.norm() > 0.01f)
     {
         return direction;
@@ -428,273 +249,228 @@ Pointf knockbackDirection(const BattleHitUnitSnapshot& attacker, const BattleHit
     return { 1.0f, 0.0f, 0.0f };
 }
 
+double projectileDistanceSquared(const BattleRuntimeUnit& center, const BattleRuntimeUnit& target)
+{
+    const double dx = center.motion.position.x - target.motion.position.x;
+    const double dy = center.motion.position.y - target.motion.position.y;
+    return dx * dx + dy * dy;
+}
+
 }  // namespace
 
-BattleProjectileReflectionRequest makeBattleProjectileReflectionRequest(
-    const BattleHitResolutionInput& input)
+std::pmr::vector<BattleAttackSpawnRequest> nearbyProjectiles(const BattleAttackHit& hit,
+    const NearbyTrackingAttackBehavior& behavior, const BattleProjectileFollowUpContext& context,
+    const BattleRuntimeUnits& units, std::pmr::memory_resource* memory)
 {
-    std::optional<BattleAttackPotencySnapshot> potency;
-    if (input.attackEvent.payload.payloadClass.kind()
-        == BattleProjectilePayloadKind::Combat)
+    const auto& center = units.require(hit.unitId);
+    const double radius = behavior.rangePixels;
+    std::pmr::vector<std::pair<double, int>> targets(memory);
+    for (const auto& enemy : units.enemiesOf(units.require(hit.payload.attackSourceUnitId).team))
     {
-        assert(input.skill.potency);
-        potency = input.skill.potency;
+        const auto distance = projectileDistanceSquared(center, enemy);
+        if (distance <= radius * radius) targets.emplace_back(distance, enemy.id);
     }
-
-    return {
-        input.attackEvent.attackId,
-        input.defender.id,
-        input.attacker.id,
-        input.attackEvent.payload.position,
-        potency,
-    };
+    // Tracking shots break distance ties by unit ID. Area blasts use roster order.
+    std::ranges::sort(targets);
+    std::pmr::vector<BattleAttackSpawnRequest> attacks(memory);
+    if (targets.empty()) return attacks;
+    attacks.reserve(targets.size());
+    const auto& source = hit.payload;
+    double speed = source.derivedProjectileSpeed();
+    if (speed <= 0.01) speed = context.projectileSpeed;
+    // A tracking proc inherits the skill impact, but starts its own flight,
+    // without bounces, splash, reflection history or a second tracking proc.
+    BattleAttackPayload shot(BattleAttackDelivery::Projectile, BattleProjectilePayloadKind::Combat,
+        BattleAttackReflectionLineageKind::Ordinary);
+    shot.attackSourceUnitId = source.attackSourceUnitId;
+    shot.skillId = source.skillId;
+    shot.skillName = source.skillName;
+    shot.skillHurtType = source.skillHurtType;
+    shot.skillMagicType = source.skillMagicType;
+    shot.skillAttackerActProperty = source.skillAttackerActProperty;
+    shot.skillMagicPower = source.skillMagicPower;
+    shot.damageKind = source.damageKind;
+    shot.visualEffectId = source.visualEffectId;
+    shot.commonVfx = source.commonVfx;
+    shot.scriptedDamage = source.scriptedDamage;
+    shot.scriptedDamageSource = source.scriptedDamageSource;
+    shot.scriptedStunFrames = source.scriptedStunFrames;
+    shot.scriptedBleedStacks = source.scriptedBleedStacks;
+    shot.scriptedBleedProducer = source.scriptedBleedProducer;
+    shot.strengthPct = source.strengthPct * std::max(1, behavior.damagePct) / 100;
+    shot.suppressNearbyTrackingProjectileProc = true;
+    shot.requirePreferredTarget = true;
+    shot.position = source.position;
+    for (const auto& [distance, id] : targets)
+    {
+        auto& request = attacks.emplace_back(shot);
+        request.provenance.mainProjectile = false;
+        aimTrackingProjectile(request.initial, units.require(id), speed,
+            context.minimumProjectileFrames, context.nearbyProjectileFramePadding);
+    }
+    return attacks;
 }
 
-BattleProjectileFollowUpExpansion expandBattleProjectileFollowUpCommands(
-    std::span<const BattleGameplayCommand> commands,
-    BattleProjectileFollowUpContext& context,
-    const BattleRuntimeUnits& units)
+std::pmr::vector<BattleAttackSpawnRequest> areaProjectiles(const BattleAreaProjectileFollowUp& followUp,
+    const BattleProjectileFollowUpContext& context, const BattleRuntimeUnits& units, std::pmr::memory_resource* memory)
 {
-    assert(context.projectileSpeed > 0.0);
-    assert(context.minimumProjectileFrames > 0);
+    assert(context.projectileSpeed > 0.0 && context.minimumProjectileFrames > 0);
+    assert(followUp.areaSize > 0 && followUp.maxTargets >= 0);
+    assert(followUp.cast.valid() && followUp.expansionWork.valid());
+    assert(!followUp.sourceAttack || followUp.sourceAttack->cast.castId == followUp.cast.castId);
 
-    BattleProjectileFollowUpExpansion expansion;
-    BattleProjectileTargetingSystem targeting;
-    for (const auto& command : commands)
+    const auto& source = units.require(followUp.cast.sourceUnitId);
+    std::pmr::vector<int> targets(memory);
+    for (const auto& enemy : units.enemiesOf(source.team))
     {
-        if (const auto* nearby = std::get_if<BattleNearbyTrackingProjectilesCommand>(&command))
-        {
-            auto targetIds = targeting.selectNearbyTargets(
-                units,
-                nearby->prototype.payload.attackSourceUnitId,
-                nearby->centerTargetUnitId,
-                nearby->rangePixels);
-            for (int targetId : targetIds)
-            {
-                expansion.commands.push_back(BattleProjectileSpawnCommand{
-                    .request = makeNearbyFollowUpSpawn(
-                        *nearby,
-                        units.requireCore(targetId),
-                        context),
-                    .sourceAttack = nearby->prototype.provenance,
-                    .reason = "範圍追蹤彈",
-                });
-            }
-            continue;
-        }
-        expansion.commands.push_back(command);
+        if (std::abs(source.grid.x - enemy.grid.x) <= followUp.areaSize
+            && std::abs(source.grid.y - enemy.grid.y) <= followUp.areaSize)
+            targets.push_back(enemy.id);
     }
-    return expansion;
+    std::ranges::stable_sort(targets, {}, [&](int id) { return projectileDistanceSquared(source, units.require(id)); });
+    if (followUp.maxTargets > 0 && std::ssize(targets) > followUp.maxTargets) targets.resize(followUp.maxTargets);
+
+    // The triggering enemy is guaranteed a shot even beyond the normal area or cap.
+    if (followUp.trackedTargetUnitId >= 0 && !std::ranges::contains(targets, followUp.trackedTargetUnitId))
+    {
+        const auto& target = units.require(followUp.trackedTargetUnitId);
+        if (target.alive && target.team != source.team) targets.push_back(target.id);
+    }
+    std::pmr::vector<BattleAttackSpawnRequest> attacks(memory);
+    attacks.reserve(targets.size());
+    for (int id : targets)
+    {
+        const auto& target = units.require(id);
+        auto offset = normalizedFollowUpVelocity(source.motion.position, target.motion.position, 1.0);
+        offset.normTo(static_cast<float>(context.areaSpawnDistance));
+        auto& shot = attacks.emplace_back(followUp.projectile).initial;
+        shot.attackSourceUnitId = source.id;
+        shot.skillId = followUp.cast.magicId;
+        shot.position = source.motion.position + offset;
+        aimTrackingProjectile(shot, target, context.projectileSpeed,
+            context.minimumProjectileFrames, context.areaProjectileFramePadding);
+    }
+    return attacks;
 }
 
-BattleProjectileFollowUpExpansion expandBattleAreaProjectileFollowUp(
-    const BattleAreaProjectileFollowUp& followUp,
-    BattleProjectileFollowUpContext& context,
-    const BattleRuntimeUnits& units)
+BattleFixed BattleHitResolutionInput::shapeDamage(const BattleAttackHit& event) const
 {
-    assert(context.projectileSpeed > 0.0);
-    assert(context.minimumProjectileFrames > 0);
-    assert(followUp.areaSize > 0);
-    assert(followUp.cast.valid());
-    assert(followUp.expansionWork.valid());
-    if (followUp.sourceAttack)
+    const auto& hit = event.payload;
+    assert(resolvedBaseDamage >= 0 && hit.strengthPct >= 0);
+    assert(event.frame >= 0 && hit.totalFrame > 0);
+    auto damage = BattleFixed{resolvedBaseDamage}.scaled(hit.strengthPct, 100);
+    damage = BattleFixed::fromRaw(battleTravelStrength(damage.raw(), event.travelDecayPct, event.frame, hit.totalFrame));
+    const auto arc = classifyBattleFacing(hit.position - defenderPosition, defenderFacing);
+    if (arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);
+    if (arc == BattleFacingArc::Back) damage = damage.scaled(150, 100);
+    if (hit.operationType == BattleOperationType::Dash) damage = damage.scaled(2, 3);
+    if (hit.skillId >= 0)
     {
-        assert(followUp.sourceAttack->valid());
-        assert(followUp.sourceAttack->cast.castId == followUp.cast.castId);
+        const int advantage = std::clamp(attackerActProperty - defenderActProperty, -60, 60);
+        damage = damage.scaled(400 + advantage, 400);
     }
-
-    BattleProjectileFollowUpExpansion expansion;
-    BattleProjectileTargetingSystem targeting;
-    auto targetIds = targeting.selectAreaImpactTargets(
-        units,
-        followUp.sourceUnitId,
-        followUp.areaSize,
-        followUp.maxTargets,
-        followUp.trackedTargetUnitId);
-    for (int targetId : targetIds)
-    {
-        expansion.commands.push_back(BattleProjectileSpawnCommand{
-            .request = makeAreaFollowUpSpawn(
-                followUp,
-                targetId,
-                context,
-                units),
-            .sourceAttack = followUp.sourceAttack,
-            .reason = followUp.reason,
-        });
-    }
-    if (!followUp.logText.empty())
-    {
-        expansion.logEvents.push_back(statusEvent(
-            followUp.sourceUnitId,
-            -1,
-            followUp.logText));
-    }
-    return expansion;
+    return damage;
 }
 
 BattleHitResolutionResult BattleHitResolver::resolve(
+    const BattleAttackHit& event,
     const BattleHitResolutionInput& input,
     BattleRuntimeRandom& random) const
 {
-    assert(input.defender.id >= 0);
-    const bool scriptedInput = input.attackEvent.isScriptedImpact();
-    assert(input.attacker.id >= 0 || scriptedInput);
-
+    const auto& payload = event.payload;
+    const auto& provenance = event.provenance;
+    const int attackerId = payload.attackSourceUnitId;
+    const int defenderId = event.unitId;
+    assert(provenance.valid());
+    assert(defenderId >= 0 && (attackerId >= 0 || payload.isScriptedImpact()));
     BattleHitResolutionResult result;
-    result.attackerUnitId = input.attacker.id;
-    result.defenderUnitId = input.defender.id;
 
-    if (input.attackEvent.type != BattleAttackEventType::Hit)
-    {
-        return result;
-    }
-    assert(input.attackEvent.provenance.valid());
-    assert(scriptedInput
-        == (input.attackEvent.payload.payloadClass.kind()
-            != BattleProjectilePayloadKind::Combat));
-
-    const BattleProjectileReflectionDescriptor reflectionDescriptor(
-        input.attackEvent.payload.delivery,
-        input.attackEvent.payload.payloadClass,
-        input.attackEvent.payload.operationType,
-        input.attackEvent.payload.castSubrequestKind,
-        input.attackEvent.provenance.origin,
-        input.attackEvent.payload.reflectionLineage);
-    const bool reflectableProjectile = BattleProjectileReflectionPolicy().allows(
-        reflectionDescriptor);
     const auto tryCommitProjectileReflection = [&]
     {
-        if (!reflectableProjectile
+        if (!payload.canReflect()
             || !random.combatChance(
-                input.defenderProjectileReflectChancePct, input.defender.luckChancePct))
+                input.defenderProjectileReflectChancePct, input.defenderLuck))
         {
             return;
         }
-        result.reflection = makeBattleProjectileReflectionRequest(input);
-        result.logEvents.push_back(sourceStatusEvent(
-            input.defender.id,
-            input.attacker.id,
-            "發出回擊彈道"));
+        result.reflected = true;
+        result.logEvents.push_back(statusEvent(defenderId, attackerId, "發出回擊彈道", BattleLogPerspective::SourceOnly));
     };
 
-    const bool scriptedImpact = scriptedInput;
-    if (scriptedImpact)
+    if (payload.isScriptedImpact())
     {
-        const auto& payload = input.attackEvent.payload;
         if (payload.scriptedStunFrames > 0 || payload.scriptedBleedStacks > 0)
         {
             BattleDamageRequest request;
             request.stunFrames = payload.scriptedStunFrames;
             request.bleedStacks = payload.scriptedBleedStacks;
-            request.bleedMaxStacks = payload.scriptedBleedStacks > 0
-                ? input.sharedBleedMaxStacks
-                : 0;
+            request.bleedMaxStacks = payload.scriptedBleedStacks;
             request.bleedProducer = payload.scriptedBleedProducer;
-            result.commands.push_back(acceptedHitCommand(
-                input.attackEvent.provenance,
-                input.attacker.id,
-                input.defender.id,
-                request));
+            request.acceptedHit = true;
+            hitDamage(result, event, std::move(request));
             if (payload.scriptedStunFrames > 0)
             {
                 result.logEvents.push_back(statusEvent(
-                    input.attacker.id,
-                    input.defender.id,
+                    attackerId,
+                    defenderId,
                     logStatusFrames("眩暈", payload.scriptedStunFrames)));
             }
             if (payload.scriptedBleedStacks > 0)
             {
                 result.logEvents.push_back(statusEvent(
-                    input.attacker.id,
-                    input.defender.id,
+                    attackerId,
+                    defenderId,
                     std::format("螺旋流血彈流血{}層", payload.scriptedBleedStacks)));
             }
         }
         if (payload.scriptedDamage > 0)
         {
-            BattleHpDamageCommand command{
-                .sourceUnitId = input.attacker.id,
-                .targetUnitId = input.defender.id,
-                .damage = payload.scriptedDamage,
-                .skillName = payload.skillName,
+            auto& intent = hitDamage(result, event, {
+                .baseDamage = payload.scriptedDamage,
+                .damageKind = payload.damageKind,
                 .modifierPass = payload.scriptedDamageAppliesModifiers ? DamageModifierPass::Full : DamageModifierPass::None,
+                .finalDamageReductionPct = payload.bounceDamageReductionPct,
                 .triggersDefenseEffects = payload.scriptedDamageTriggersDefenseEffects,
-            };
-            command.damageSource = payload.scriptedDamageSource;
-            command.projectileImpactDirection = input.attackEvent.projectileImpactDirection;
-            command.provenance = input.attackEvent.provenance;
-            command.damageKind = payload.damageKind;
-            command.finalDamageReductionPct = payload.bounceDamageReductionPct;
-            result.commands.push_back(std::move(command));
-            result.finalHpDamage = payload.scriptedDamage;
+            });
+            intent.presentation.skillName = payload.skillName;
+            intent.presentation.damageSource = payload.scriptedDamageSource;
         }
         tryCommitProjectileReflection();
         return result;
     }
 
-    const bool usingSkill = input.skill.id >= 0;
-    const int impactFrozenFrames = input.attackEvent.provenance.mainProjectile
-        ? (input.attackEvent.provenance.cast.ultimate ? 10 : 5)
+    const bool usingSkill = payload.skillId >= 0;
+    const int impactFrozenFrames = provenance.mainProjectile
+        ? (provenance.cast.ultimate ? 10 : 5)
         : 0;
 
-    BattleHitShapeInput shapeInput;
-    shapeInput.baseDamage = input.skill.resolvedBaseDamage;
-    shapeInput.strengthPct = input.attackEvent.payload.strengthPct;
-    shapeInput.travelDecayPct = input.attackEvent.travelDecayPct;
-    shapeInput.frame = input.attackEvent.frame;
-    shapeInput.totalFrame = input.attackEvent.payload.totalFrame;
-    shapeInput.impactPosition = input.attackEvent.payload.position;
-    shapeInput.defenderPosition = input.defender.motion.position;
-    shapeInput.defenderFacing = input.defender.motion.facing;
-    shapeInput.operationType = input.attackEvent.payload.operationType;
-    shapeInput.usingSkill = usingSkill;
-    shapeInput.attackerActProperty = input.skill.attackerActProperty;
-    shapeInput.defenderActProperty = input.skill.defenderActProperty;
+    BattleDamageAmount hit{input.shapeDamage(event)};
+    if (payload.operationType == BattleOperationType::Dash)
+        hitDamage(result, event, {.acceptedHit = true, .hitstunFrames = 5});
 
-    const auto shaped = BattleDamageSystem().shapeHitDamage(shapeInput);
-    BattleFixed shapedDamage = shaped.damage;
-
-    if (shaped.frozenFrames > 0)
-    {
-        BattleDamageRequest request;
-        request.hitstunFrames = shaped.frozenFrames;
-        result.commands.push_back(acceptedHitCommand(
-            input.attackEvent.provenance,
-            input.attacker.id,
-            input.defender.id,
-            request));
-    }
-
-    auto hitVelocity = knockbackDirection(input.attacker, input.defender);
+    auto hitVelocity = knockbackDirection(input);
     hitVelocity.normTo(1.0f);
-    result.commands.push_back(BattleKnockbackCommand{
-        .targetUnitId = input.defender.id,
+    result.knockbacks.push_back({
+        .targetUnitId = defenderId,
         .direction = hitVelocity,
         .distance = 1.0,
         .lockFrames = 1,
     });
 
-    int remainingDamageBasisPoints = 10'000;
-    shapedDamage = applyOutgoingBeforeCriticalModifiers(
-        shapedDamage,
-        input.damageModifiers.outgoingBeforeCritical,
-        remainingDamageBasisPoints);
+    applyBaseModifiers(hit, input.outgoing.beforeDefense, DamageModifierPerspective::Outgoing);
 
-    result.critical = input.forceCritical
-        || random.combatChance(input.attackerCriticalChancePct, input.attacker.luckChancePct);
-    if (result.critical)
+    const bool critical = input.forceCritical
+        || random.combatChance(input.attackerCriticalChancePct, input.attackerLuck);
+    int criticalMultiplier{};
+    if (critical)
     {
-        result.criticalMultiplier = std::max(100, input.attackerCriticalMultiplierPct);
-        shapedDamage = shapedDamage.scaled(result.criticalMultiplier, 100);
+        criticalMultiplier = std::max(100, input.attackerCriticalMultiplierPct);
+        hit.value = hit.value.scaled(criticalMultiplier, 100);
     }
 
-    shapedDamage = applyOutgoingAfterCriticalModifiers(
-        shapedDamage,
-        input.damageModifiers.outgoingAfterCritical,
-        remainingDamageBasisPoints);
+    applyOrderedModifiers(hit, input.outgoing.afterDefense, MultiplierOrder::First);
 
-    if (input.attackEvent.provenance.mainProjectile)
+    if (provenance.mainProjectile)
     {
         for (const auto& proc : input.knockbackProcs)
         {
@@ -705,20 +481,17 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             assert(proc.action.direction == ForceMoveDirection::AwayFromSource);
             assert(proc.action.distancePixels > 0);
             assert(proc.action.lockFrames > 0);
-            auto procDirection = knockbackDirection(input.attacker, input.defender);
-            procDirection.normTo(1.0f);
-            result.commands.push_back(BattleKnockbackCommand{
-                .targetUnitId = input.defender.id,
-                .direction = procDirection,
+            result.knockbacks.push_back({
+                .targetUnitId = defenderId,
+                .direction = hitVelocity,
                 .distance = static_cast<double>(proc.action.distancePixels),
                 .lockFrames = proc.action.lockFrames,
                 .semanticDirection = proc.action.direction,
-                .collision = proc.action.collision,
-                .blocked = proc.action.blocked,
+                .ignoreUnitCollision = true,
             });
             auto knockbackLog = statusEvent(
-                input.attacker.id,
-                input.defender.id,
+                attackerId,
+                defenderId,
                 std::format(
                     "擊退（{}距離·{}）",
                     proc.action.distancePixels,
@@ -730,77 +503,43 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         }
     }
 
-    const bool usingHpDamage = input.skill.hurtType == 0;
+    const bool usingHpDamage = !usingSkill || payload.skillHurtType == 0;
 
-    shapedDamage = applyIncomingBaseModifiers(
-        shapedDamage,
-        input.damageModifiers.incomingBase,
-        remainingDamageBasisPoints);
-    shapedDamage = applyOrderedModifiers(
-        shapedDamage,
-        input.damageModifiers.incomingAfterBase,
-        remainingDamageBasisPoints);
-    if (shapedDamage > BattleFixed{})
-    {
-        shapedDamage += BattleFixed::fromInteger(input.randomDamageVariance);
-        shapedDamage = std::max(BattleFixed{}, shapedDamage);
-    }
-    shapedDamage = applyOrderedModifiers(
-        shapedDamage, input.damageModifiers.outgoingFinal, remainingDamageBasisPoints);
-    shapedDamage = applyOrderedModifiers(
-        shapedDamage, input.damageModifiers.incomingFinal, remainingDamageBasisPoints);
-    const int capPct = singleHitCapPct(input.damageModifiers.incomingFinal);
-    const bool capped = applyBattleMaxHitCap(shapedDamage, input.defender.vitals.maxHp, capPct);
-    // Chain bounce decay applies after standard damage calculation and shares the same 80% total reduction budget.
-    applyBattleDamageReduction(shapedDamage,
-        input.attackEvent.payload.bounceDamageReductionPct, remainingDamageBasisPoints);
-    result.shapedHpDamage = shapedDamage.toDouble();
+    applyBaseModifiers(hit, input.incoming.beforeDefense, DamageModifierPerspective::Incoming);
+    applyOrderedModifiers(hit, input.incoming.afterDefense);
+    if (hit.value > BattleFixed{})
+        hit.value = std::max(BattleFixed{}, hit.value + input.randomDamageVariance);
+    applyOrderedModifiers(hit, input.outgoing.final);
+    applyOrderedModifiers(hit, input.incoming.final);
+    const int capPct = singleHitCapPct(input.incoming.final);
+    const bool capped = hit.capAtMaxHpPercent(input.defenderMaxHp, capPct);
+    hit.reduce(payload.bounceDamageReductionPct);
     if (capped)
     {
         result.logEvents.push_back(statusEvent(
-            input.defender.id,
-            input.attacker.id,
+            defenderId,
+            attackerId,
             std::format("單次承傷封頂{}%最大生命", capPct)));
     }
 
     tryCommitProjectileReflection();
 
-    const int typedExecuteThresholdPct = usingHpDamage
-        ? executeThresholdPct(input.damageModifiers.outgoingFinal)
-        : 0;
-    const bool canTriggerDefenderBlock = true;
-
-    std::string damageDetail;
-    if (result.critical)
-    {
-        damageDetail = appendDetail(
-            std::move(damageDetail),
-            std::format("暴擊 {}", criticalMultiplierLabel(result.criticalMultiplier)));
-    }
-    if (auto label = projectileSourceLabel(input.attackEvent); !label.empty())
-    {
-        damageDetail = appendDetail(std::move(damageDetail), label);
-    }
-
     const int skillReflectPct = input.defenderSkillReflectPercent;
     if (usingSkill && skillReflectPct > 0)
     {
-        int reflectedDamage = shapedDamage.scaled(skillReflectPct, 100).toInt();
+        int reflectedDamage = hit.value.scaled(skillReflectPct, 100).toInt();
         if (reflectedDamage > 0)
         {
-            result.commands.push_back(BattleHpDamageCommand{
-                .sourceUnitId = input.defender.id,
-                .targetUnitId = input.attacker.id,
-                .damage = reflectedDamage,
-                .segments = battleLogText(
-                    BattleTerms::skillDamageReturn,
-                    BattleLogTextTone::SkillName),
-                .triggersDefenseEffects = false,
-            });
+            auto& reflected = result.damage.emplace_back();
+            reflected.request = { defenderId, attackerId, reflectedDamage };
+            reflected.request.modifierPass = DamageModifierPass::None;
+            reflected.request.triggersDefenseEffects = false;
+            reflected.presentation.number = BattleDamagePresentation::Number::Normal;
+            reflected.presentation.segments = battleLogText(BattleTerms::skillDamageReturn, BattleLogTextTone::SkillName);
         }
     }
 
-    if (!input.attackEvent.payload.suppressNearbyTrackingProjectileProc)
+    if (!payload.suppressNearbyTrackingProjectileProc)
     {
         for (const auto& proc : input.nearbyTrackingProcs)
         {
@@ -810,78 +549,50 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             }
             assert(proc.behavior.rangePixels > 0);
             assert(proc.behavior.damagePct > 0);
-            result.commands.push_back(BattleNearbyTrackingProjectilesCommand{
-                input.attackEvent,
-                input.defender.id,
-                proc.behavior.rangePixels,
-                proc.behavior.damagePct,
-                input.attackEvent.trackingProjectileSpeed,
-            });
-            result.activatedRuntimeRules.push_back(proc.rule);
+            result.tracking.push_back(proc);
         }
     }
 
-    if (usingHpDamage && shapedDamage > BattleFixed{})
-    {
-        const int damage = shapedDamage.toInt();
-        if (damage > 0)
-        {
-            BattleHpDamageCommand command{
-                .sourceUnitId = input.attacker.id,
-                .targetUnitId = input.defender.id,
-                .damage = damage,
-                .critical = result.critical,
-                .executeThresholdPct = typedExecuteThresholdPct,
-                .canTriggerDefenderBlock = canTriggerDefenderBlock,
-                .frozenFrames = impactFrozenFrames,
-                .skillName = input.skill.name,
-                .segments = battleLogText(
-                    damageDetail,
-                    BattleLogTextTone::SkillName),
-                .triggersDefenseEffects = true,
-            };
-            command.criticalMultiplier = result.criticalMultiplier;
-            command.skillId = input.skill.id;
-            command.damageKind = input.attackEvent.payload.damageKind;
-            const auto& hit = input.attackEvent;
-            command.projectileImpactDirection = hit.projectileImpactDirection;
-            command.primaryMeleeContact = hit.payload.delivery == BattleAttackDelivery::contact()
-                && hit.payload.operationType == BattleOperationType::Melee && hit.payload.attackForm == BattleAttackForm::Melee
-                && (hit.provenance.rootAttack || (hit.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill
-                    && hit.provenance.origin == BattleAttackOriginKind::CastDerived));
-            command.combinedDamageReductionBasisPoints =
-                10'000 - remainingDamageBasisPoints;
-            command.provenance = input.attackEvent.provenance;
-            result.commands.push_back(std::move(command));
-            result.finalHpDamage = damage;
-        }
-    }
-    else if (!usingHpDamage && shapedDamage > BattleFixed{})
-    {
-        const int damage = shapedDamage.toInt();
-        if (damage > 0)
-        {
-            BattleDamageRequest request;
-            request.attackerUnitId = input.attacker.id;
-            request.defenderUnitId = input.defender.id;
-            request.mpDamage = damage;
-            request.mpOnHit = input.attackEvent.provenance.origin
-                    == BattleAttackOriginKind::Echo
-                ? 0
-                : damage * 80 / 100;
-            request.hitstunFrames = impactFrozenFrames;
-            result.commands.push_back(BattleMpDamageCommand{
-                std::move(request),
-                canTriggerDefenderBlock,
-                input.attackEvent.provenance,
-            });
-            result.finalMpDamage = damage;
-        }
-    }
+    const int damage = hit.value.toInt();
+    if (damage <= 0) return result;
 
-    if (!usingHpDamage)
+    BattleDamageRequest request;
+    request.hitstunFrames = impactFrozenFrames;
+    if (usingHpDamage)
     {
-        result.finalHpDamage = 0;
+        request.baseDamage = damage;
+        request.damageKind = payload.damageKind;
+        request.modifierPass = DamageModifierPass::None;
+        request.executeThresholdPct = executeThresholdPct(input.outgoing.final);
+        request.preResolvedDamageReductionBasisPoints = 10'000 - hit.remainingBasisPoints;
+        const bool dashFollowUp = payload.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill
+            && provenance.origin == BattleAttackOriginKind::CastDerived;
+        request.grantsMeleeGuardOnHpDamage = provenance.mainProjectile
+            && (provenance.cast.origin == CastOriginKind::Normal || provenance.cast.origin == CastOriginKind::Ultimate)
+            && (provenance.rootAttack || dashFollowUp)
+            && payload.delivery == BattleAttackDelivery::Contact
+            && payload.operationType == BattleOperationType::Melee && payload.attackForm == BattleAttackForm::Melee;
+    }
+    else
+    {
+        request.mpDamage = damage;
+        if (provenance.origin != BattleAttackOriginKind::Echo)
+            request.mpOnHit = damage * 80 / 100;
+    }
+    auto& intent = hitDamage(result, event, std::move(request));
+    intent.canTriggerDefenderBlock = true;
+    if (usingHpDamage)
+    {
+        auto& presentation = intent.presentation;
+        if (critical) presentation.number = BattleDamagePresentation::Number::Emphasized;
+        presentation.criticalMultiplier = criticalMultiplier;
+        presentation.skillId = payload.skillId;
+        presentation.skillName = payload.skillName;
+        std::string detail;
+        if (critical) detail = std::format("暴擊 {}", criticalMultiplierLabel(criticalMultiplier));
+        if (auto label = projectileSourceLabel(event); !label.empty())
+            detail = appendDetail(std::move(detail), label);
+        presentation.segments = battleLogText(std::move(detail), BattleLogTextTone::SkillName);
     }
     return result;
 }

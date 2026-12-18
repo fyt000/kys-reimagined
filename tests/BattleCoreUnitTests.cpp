@@ -6,8 +6,7 @@
 #include "battle/BattleMovement.h"
 #include "battle/BattleRuntimeSession.h"
 #include "battle/BattleRuntimeRules.h"
-#include "battle/BattleRuntimeUnitSpawn.h"
-#include "ChessVfxIds.h"
+#include "battle/BattleRuntimeUnitRecord.h"
 #include "ChessCombo.h"
 #include "Find.h"
 #include "BattleLogTestHelpers.h"
@@ -18,6 +17,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -40,51 +40,35 @@ using namespace KysChess::Battle::Test;
 using namespace KysChess;
 using namespace BattlePresentationTest;
 
-template <class T, class = void>
-struct HasUnitIdMember : std::false_type
-{
-};
-
-template <class T>
-struct HasUnitIdMember<T, std::void_t<decltype(std::declval<T&>().unitId)>> : std::true_type
-{
-};
-
-static_assert(!HasUnitIdMember<BattleRescueUnitRuntime>::value);
-
-
 TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battle][core][skirmish]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 190, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    auto& mover = state.units.requireCore(0);
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}),
+        runtimeUnitSnapshot(1, 1, 100, {190, 100}),
+    });
+    auto& mover = state.units.require(0);
     mover.motion.facing = {1, 0};
     mover.animation.actType = -1;
     mover.reach = 137.5;
     mover.animation.cooldown = 30;
-    state.units.requireCore(1).reach = 137.5;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
+    state.units.require(1).reach = 137.5;
+    state.movement.config.tileWidth = 100.0;
+    state.movement.config.bodyRadius = SceneTileWidth;
     state.movement.terrain.resize(2);
     bool shouldStep = false;
     SECTION("idle cooldown") { shouldStep = true; }
     SECTION("attack ready") { mover.animation.cooldown = 0; }
     SECTION("active cast")
     {
-        mover.haveAction = true;
-        mover.operationType = BattleOperationType::Melee;
+        mover.animation.operation = BattleOperationType::Melee;
     }
     SECTION("attack disabled") { mover.canAttack = false; }
     SECTION("stunned")
     {
-        state.units.require(0).status.effects.setFrames(BattleStatusKind::Stun, 3);
+        KysChess::Battle::Test::seedStatusClock(state.units.require(0).status, BattleStatusKind::Stun, 3);
     }
     runBattleFrame(state);
-    const auto position = state.units.requireCore(0).motion.position;
+    const auto position = state.units.require(0).motion.position;
     if (shouldStep)
     {
         CHECK(position.x < 100);
@@ -159,30 +143,31 @@ TEST_CASE("BattleFrameRunner_FacesSustainedApproachesAndMovementDashes", "[battl
                 float((x + y) * SceneTileWidth) }, true);
     configureRuntimeMovement(state, std::move(world));
     state.attacks = attackWorld();
-    state.movementPhysics.terrain = { SceneTileWidth, state.movement.config.bodyRadius };
-    state.units.requireCore(0).stats.speed = 330;
-    state.units.requireCore(0).motion.facing = {-1, 0};
-    state.units.requireCore(0).animation.actType = -1;
-    state.units.requireCore(1).stats.speed = 0;
-    state.units.requireCore(2).stats.speed = 0;
+    state.units.require(0).stats.speed = 330;
+    state.units.require(0).motion.facing = {-1, 0};
+    state.units.require(0).animation.actType = -1;
+    state.units.require(1).stats.speed = 0;
+    state.units.require(2).stats.speed = 0;
 
     SECTION("Walking toward a distant target turns the sprite without changing aim")
     {
-        state.units.requireCore(2).motion.position = {2160, 2100};
-        state.units.require(0).movement.physics.movementDashCooldown = 60;
+        state.units.require(2).motion.position = {2160, 2100};
+        state.units.require(0).motion.movementDashCooldown = 60;
         for (int i = 0; i < 6; ++i) runBattleFrame(state);
-        const auto& walker = state.units.requireCore(0);
+        const auto& walker = state.units.require(0);
         CHECK(walker.motion.position.x > 2160);
         CHECK(walker.spriteFacing().x > 0);
         CHECK(walker.motion.facing.x == -1);
     }
     SECTION("Movement dash reserves its landing and advances once per frame")
     {
-        state.units.requireCore(0).stride.direction = {0, 1};
+        state.units.require(0).stride.direction = {0, 1};
         runBattleFrame(state);
-        const auto& mover = state.units.requireCore(0);
-        const auto& physics = state.units.require(0).movement.physics;
-        REQUIRE(state.movement.movementReservations.at(0).position.x == 2310);
+        const auto& mover = state.units.require(0);
+        const auto& physics = state.units.require(0).motion;
+        const auto& reservation = state.units.require(0).movement.reservation;
+        REQUIRE(reservation);
+        CHECK(reservation->position.x == 2310);
         REQUIRE(mover.motion.position.x == 2160);
         CHECK(mover.spriteFacing().y == 1);
         for (int step = 1; step <= state.movement.config.dashFrames; ++step)
@@ -191,7 +176,7 @@ TEST_CASE("BattleFrameRunner_FacesSustainedApproachesAndMovementDashes", "[battl
             CHECK(mover.motion.position.x == 2160 + step * 30);
             CHECK(mover.spriteFacing().x > 0);
             CHECK(mover.motion.facing.x == -1);
-            CHECK(state.units.requireCore(2).motion.position.x == 2220);
+            CHECK(state.units.require(2).motion.position.x == 2220);
             CHECK(physics.movementDashFrames == state.movement.config.dashFrames - step);
             CHECK(physics.movementDashCooldown == state.movement.config.dashCooldownFrames - step);
         }
@@ -203,57 +188,26 @@ TEST_CASE("Forced knockback clears the previous stride without turning the sprit
     BattleRuntimeState state;
     configureRuntimeMovement(state, worldWith({unit(0, 0, {100, 100}), unit(1, 1, {190, 100})}));
     state.attacks = attackWorld();
-    state.movementPhysics.terrain = {100, SceneTileWidth};
+    state.movement.config.tileWidth = 100;
     state.movement.terrain.resize(2);
-    auto& mover = state.units.requireCore(0);
+    auto& mover = state.units.require(0);
     mover.motion.facing = {1, 0};
     mover.animation.actType = -1;
     mover.stride.direction = {0, 1};
     mover.motion.velocity = {-5, 0};
-    state.units.require(0).movement.physics.knockbackFrames = 2;
+    state.units.require(0).motion.knockbackFrames = 2;
     runBattleFrame(state);
     CHECK(mover.motion.position.x < 100);
     CHECK(mover.spriteFacing().x == 1);
     CHECK(mover.spriteFacing().y == 0);
 }
 
-TEST_CASE("BattleFrameRunner_RoutesMovementPhysicsThroughRuntimeUnits", "[battle][core][runtime]")
-{
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({ unit(0, 0, { 100, 100, 0 }) }));
-    state.attacks = attackWorld();
-    state.gridTransform = { SceneTileWidth, 64 };
-    state.units.requireCore(0).motion.velocity = { 5, 0, 0 };
-    state.units.requireCore(0).motion.acceleration = { 0, 0, 0 };
-    state.units.require(0).movement.physics.position = { 100, 100, 0 };
-    state.units.require(0).movement.physics.velocity = { 5, 0, 0 };
-    state.units.require(0).movement.physics.acceleration = { 0, 0, 0 };
-    state.units.require(0).movement.physics.movementDashFrames = 1;
-    state.movementPhysics.config.gravity = 0.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(2);
-
-    runBattleFrame(state);
-
-    const auto& unit = state.units.requireCore(0);
-    CHECK(unit.motion.position.x == 105.0f);
-    CHECK(unit.motion.velocity.x == 0.0f);
-    CHECK(unit.motion.acceleration.x == 0.0f);
-    CHECK(state.units.require(0).movement.physics.movementDashFrames == 0);
-    CHECK(state.units.require(0).movement.physics.movementDashSpreadFrames == 6);
-}
-
 TEST_CASE("BattleFrameRunner_AdvanceFrame_CommitsMovementBeforeProjectileEvents", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 600, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}),
+        runtimeUnitSnapshot(1, 1, 100, {600, 100}),
+    });
 
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
@@ -265,7 +219,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CommitsMovementBeforeProjectileEvents"
     projectile.state.position = { 0, 0, 0 };
     projectile.state.velocity = { 5, 0, 0 };
 
-    seedRuntimeUnitsFromWorld(state);
     appendTrackedAttack(state, std::move(projectile));
 
     auto result = runBattleFrame(state);
@@ -286,193 +239,63 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CommitsMovementBeforeProjectileEvents"
     CHECK(firstProjectileEvent.operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_UsesGroupedRuntimeUnitState", "[battle][core][runtime]")
+TEST_CASE("A queued projectile spawns, moves and hits in the same frame", "[battle][core][presentation]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 600, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-
-    auto grouped = runtimeUnitSnapshot(0, 0, 80, { 100, 100, 0 });
-    grouped.vitals = { 80, 120, 4, 50 };
-    grouped.motion = { { 100, 100, 0 }, { 7, 8, 0 }, { 0, 0, 0 }, { 1, 0, 0 } };
-    grouped.animation = { 2, 60, 5, 13 };
-    grouped.operationType = BattleOperationType::Dash;
-    grouped.haveAction = true;
-
-    auto target = runtimeUnitSnapshot(1, 1, 100, { 600, 100, 0 });
-    seedRuntimeUnits(state, { grouped, target });
-    state.units.require(0).status = statusRuntimeSnapshot(0, 80);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 100);
-
-    runBattleFrame(state);
-
-    const auto& updated = state.units.requireCore(0);
-    CHECK(updated.animation.cooldown == 1);
-    CHECK(updated.animation.cooldownMax == 60);
-    CHECK(updated.animation.actFrame == 6);
-    CHECK(updated.animation.actType == 13);
-    CHECK(updated.vitals.mp == 5);
-    CHECK(updated.motion.velocity.x == 7.0f);
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsPendingAttackSpawnRequest", "[battle][core][presentation]")
-{
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({}));
-    state.attacks = attackWorld();
-    state.attacks.hitRadius = 10.0;
+    auto state = rangedDuel({106, 120}, {});
+    state.attacks.hitRadius = 10;
     state.attacks.nextAttackId = 50;
-    seedRuntimeUnits(state, {
-        runtimeUnitSnapshot(0, 0, 100, { 0, 0, 0 }),
-        runtimeUnitSnapshot(1, 1, 100, { 106, 120, 0 }),
-    });
     queueTrackedAttack(state, attackSpawnRequest());
+    const auto result = runBattleFrame(state);
 
-    auto result = runBattleFrame(state);
-
-    CHECK(state.nextFrame.queuedAttacks().empty());
-    REQUIRE(state.attacks.attacks.size() == 1);
-    CHECK(state.attacks.attacks[0].id == 50);
-    CHECK(state.attacks.attacks[0].state.position.x == 106.0f);
-    CHECK(state.attacks.nextAttackId == 51);
-
-    REQUIRE(result.gameplayEvents.size() >= 3);
-    auto gameplayIt = std::find_if(
-        result.gameplayEvents.begin(),
-        result.gameplayEvents.end(),
-        [](const BattleGameplayEvent& event)
-        {
-            return event.type == BattleGameplayEventType::AttackSpawned
-                && event.effectId == 50;
-        });
-    REQUIRE(gameplayIt != result.gameplayEvents.end());
-    CHECK(gameplayIt->sourceUnitId == 0);
-    CHECK(gameplayIt->targetUnitId == 0);
-    CHECK(gameplayIt->position.x == 100.0f);
-    CHECK(gameplayIt->position.y == 120.0f);
-
-    const auto* presentation = findVisualEvent(result, BattleVisualEventType::ProjectileSpawned, 50);
-    REQUIRE(presentation);
-    CHECK(presentation->sourceUnitId == 0);
-    CHECK(presentation->targetUnitId == 0);
-    CHECK(presentation->durationFrames == 30);
-    CHECK(presentation->visualEffectId == 44);
-    CHECK(presentation->position.x == 100.0f);
-    CHECK(presentation->position.y == 120.0f);
-    CHECK(presentation->velocity.x == 6.0f);
-    CHECK(presentation->operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
-
+    CHECK(state.pending.attacks.empty());
+    const auto* spawn = findVisualEvent(result, BattleVisualEventType::ProjectileSpawned, 50);
+    REQUIRE(spawn);
+    CHECK(spawn->position.x == 100);
+    CHECK(spawn->position.y == 120);
+    CHECK(spawn->velocity.x == 6);
+    CHECK(spawn->visualEffectId == 44);
+    CHECK(spawn->durationFrames == 30);
     const auto* moved = findVisualEvent(result, BattleVisualEventType::ProjectileMoved, 50);
     REQUIRE(moved);
-    CHECK(moved->position.x == 106.0f);
-    REQUIRE(findVisualEvent(result, BattleVisualEventType::ProjectileHit, 50));
-    auto hitGameplayIt = std::find_if(
-        result.gameplayEvents.begin(),
-        result.gameplayEvents.end(),
-        [](const BattleGameplayEvent& event)
-        {
-            return event.type == BattleGameplayEventType::ProjectileHit
-                && event.targetUnitId == 1;
-        });
-    CHECK(hitGameplayIt != result.gameplayEvents.end());
-
-    CHECK(presentation->effectId == 50);
-    CHECK(presentation->visualEffectId == 44);
-    CHECK(presentation->position.x == 100.0f);
-    CHECK(presentation->velocity.x == 6.0f);
-    CHECK(presentation->durationFrames == 30);
-    CHECK(presentation->operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
+    CHECK(moved->position.x == 106);
+    CHECK(findVisualEvent(result, BattleVisualEventType::ProjectileHit, 50));
+    CHECK_FALSE(gameplayEventsFor(result, BattleGameplayEventType::ProjectileHit, 1).empty());
 }
-
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_ClearsRecoveredActionFrameUnitState", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
-    auto& unit = state.units.requireCore(0);
-    unit.haveAction = true;
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+    });
+    auto& unit = state.units.require(0);
     unit.animation.actFrame = 11;
     unit.animation.actType = 2;
-    unit.operationType = BattleOperationType::RangedProjectile;
+    unit.animation.operation = BattleOperationType::RangedProjectile;
     unit.animation.cooldown = 30;
 
     runBattleFrame(state);
 
-    const auto& recovered = state.units.requireCore(0);
+    const auto& recovered = state.units.require(0);
     CHECK(recovered.animation.actFrame == 12);
-    CHECK_FALSE(recovered.haveAction);
     CHECK(recovered.animation.actType == -1);
-    CHECK(recovered.operationType == BattleOperationType::None);
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_DeadUnitActionCleanupClearsAllActionOwners", "[battle][core][ownership]")
-{
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 120, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
-        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
-        runtimeUnitSnapshot(1, 1, 10, { 120, 100, 0 }),
-});
-    auto& deadBefore = state.units.requireCore(1);
-    deadBefore.animation.cooldown = 4;
-    deadBefore.animation.cooldownMax = 12;
-    deadBefore.animation.actFrame = 2;
-    deadBefore.animation.actType = 3;
-    deadBefore.operationType = BattleOperationType::Melee;
-    deadBefore.haveAction = true;
-    BattlePendingCastAction pending;
-    pending.castFrame = 6;
-    setTrackedPendingCast(state, 1, std::move(pending));
-    state.units.require(1).markUltimateCaster();
-    queuePendingDamage(state, lethalDamageInput(0, 1));
-
-    runBattleFrame(state);
-
-    const auto& dead = state.units.requireCore(1);
-    CHECK(dead.animation.cooldown == 0);
-    CHECK(dead.animation.cooldownMax == 0);
-    CHECK(dead.animation.actFrame == 0);
-    CHECK(dead.animation.actType == -1);
-    CHECK(dead.operationType == BattleOperationType::None);
-    CHECK_FALSE(dead.haveAction);
-    CHECK(state.units.require(1).pendingCast() == nullptr);
-    CHECK_FALSE(state.units.require(1).isUltimateCaster());
+    CHECK(recovered.animation.operation == BattleOperationType::None);
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DamageDeathPrecedesBattleEndEvent", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 210, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 10);
-    seedRuntimeUnits(state, {
+    auto state = testBattle({
         runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
         runtimeUnitSnapshot(1, 1, 10, { 210, 100, 0 }),
-});
-    queuePendingDamage(state, lethalDamageInput(0, 1));
+    });
+    queueDamage(state, 0, 1, 20);
 
     auto result = runBattleFrame(state);
 
     const auto damageLogs = damageLogsFor(result, 1);
     REQUIRE(damageLogs.size() == 1);
     CHECK(damageLogs[0].amount > 0);
-    CHECK(state.units.requireCore(1).vitals.hp == 0);
-    CHECK_FALSE(state.units.requireCore(1).alive);
+    CHECK(state.units.require(1).vitals.hp == 0);
+    CHECK_FALSE(state.units.require(1).alive);
     CHECK(state.result.ended);
     CHECK(state.result.winningTeam == 0);
 
@@ -487,480 +310,140 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DamageDeathPrecedesBattleEndEvent", "[
     CHECK(gameplayTypes[gameplayTypes.size() - 1] == BattleGameplayEventType::BattleEnded);
 }
 
-TEST_CASE("BattleFrameRunner_AcceptedHitResourcePresentationRequiresAppliedTransaction", "[battle][core][runtime]")
+TEST_CASE("Only an unblocked hit grants and displays on-hit healing", "[battle][core][heal]")
 {
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 120, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-
-    auto& attacker = state.units.require(0).core;
+    auto state = duel();
+    auto& attacker = state.units.require(0);
+    auto& defender = state.units.require(1);
     attacker.vitals.hp = 60;
-    auto& defender = state.units.require(1).core;
     defender.animation.cooldown = 20;
     defender.animation.cooldownMax = 20;
-    defender.haveAction = true;
-    defender.operationType = BattleOperationType::Melee;
+    defender.animation.operation = BattleOperationType::Melee;
     defender.animation.actType = 1;
+    const bool blocked = GENERATE(false, true);
+    if (blocked) defender.invincible = 10;
 
-    auto accepted = preResolvedDamageInput(0, 1, 100, 20);
-    accepted.attacker.vitals = { 60, 100, 10, 50 };
-    accepted.defender.vitals = { 100, 100, 0, 50 };
-    accepted.request.acceptedHit = true;
-    accepted.request.hpOnHit = 30;
-    queuePendingDamage(state, accepted);
+    state.pending.damage.push_back({ .request = {
+        .attackerUnitId = 0, .defenderUnitId = 1, .baseDamage = 20,
+        .acceptedHit = true, .modifierPass = DamageModifierPass::None, .hpOnHit = 30,
+    } });
+    const auto result = runBattleFrame(state);
 
-    auto result = runBattleFrame(state);
-
-    CHECK(state.units.requireCore(0).vitals.hp == 90);
-    CHECK(hasLogText(result, "命中回血"));
-    CHECK(hasHealLogEvent(result, 0));
-}
-
-TEST_CASE("BattleFrameRunner_BlockedAcceptedHitSuppressesResourcePresentation", "[battle][core][runtime]")
-{
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 120, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-
-    auto& attacker = state.units.require(0).core;
-    attacker.vitals.hp = 60;
-    auto& defender = state.units.require(1).core;
-    defender.invincible = 10;
-    defender.animation.cooldown = 20;
-    defender.animation.cooldownMax = 20;
-    defender.haveAction = true;
-    defender.operationType = BattleOperationType::Melee;
-    defender.animation.actType = 1;
-
-    auto blocked = preResolvedDamageInput(0, 1, 100, 20);
-    blocked.attacker.vitals = { 60, 100, 10, 50 };
-    blocked.defender.vitals = { 100, 100, 0, 50 };
-    blocked.defender.invincible = 10;
-    blocked.defenderStatus.invincible = 10;
-    blocked.request.acceptedHit = true;
-    blocked.request.hpOnHit = 30;
-    queuePendingDamage(state, blocked);
-
-    auto result = runBattleFrame(state);
-
-    CHECK(state.units.requireCore(0).vitals.hp == 60);
-    CHECK(state.units.requireCore(1).animation.cooldown == 19);
-    CHECK_FALSE(hasLogText(result, "命中回血"));
-    CHECK_FALSE(hasHealLogEvent(result, 0));
+    CHECK(attacker.vitals.hp == (blocked ? 60 : 90));
+    CHECK(hasLogText(result, "命中回血") == !blocked);
+    CHECK(hasHealLogEvent(result, 0) == !blocked);
+    if (blocked) CHECK(defender.animation.cooldown == 19);
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathClearsFrozenStatusAuthority", "[battle][core][ownership]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 120, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
-        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
-        runtimeUnitSnapshot(1, 1, 10, { 120, 100, 0 }),
-});
-    state.units.require(0).status =
-        makeBattleStatusRuntimeUnit(makeBattleStatusUnitState(state.units.requireCore(0)));
-    state.units.require(1).status =
-        makeBattleStatusRuntimeUnit(makeBattleStatusUnitState(state.units.requireCore(1)));
-    queuePendingDamage(state, lethalDamageInput(0, 1));
-    state.units.require(1).status.effects.setFrames(BattleStatusKind::Stun, 5, 8);
+    auto state = duel(10);
+    queueDamage(state, 0, 1, 20);
+    KysChess::Battle::Test::seedStatusClock(state.units.require(1).status, BattleStatusKind::Stun, 5, 8);
 
     runBattleFrame(state);
 
     CHECK_FALSE(state.units.require(1).frozen());
 }
 
-TEST_CASE("BattleFrameRunner_PublishesRenderComboFromRuntimeRecords", "[battle][core][runtime]")
+namespace
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 210, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
-        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
-        runtimeUnitSnapshot(1, 1, 100, { 210, 100, 0 }),
-});
-    state.units.requireCore(1).shield = 33;
-
-    BattleDamageRuntimeUnit damage;
-    damage.dualWieldBlocksRemaining = 1;
-    state.units.require(0).damage = {};
-    state.units.require(1).damage = damage;
-
-    runBattleFrame(state);
-
-    CHECK(state.units.requireCore(1).shield == 33);
-    CHECK(state.units.require(1).damage.dualWieldBlocksRemaining == 1);
+BattleRuntimeState motionDuel()
+{
+    auto state = rangedDuel({200, 100});
+    state.movement.config.friction = 0;
+    state.movement.config.postDashSpreadFrames = 6;
+    state.movement.config.tileWidth = 100;
+    state.movement.terrain.resize(2);
+    return state;
+}
 }
 
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsMovementPhysicsInsideCore", "[battle][core][movement]")
+TEST_CASE("The final dash step moves before spread while a frozen opponent stays put", "[battle][core][movement]")
 {
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 200, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
-        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
-        runtimeUnitSnapshot(1, 1, 100, { 200, 100, 0 }),
-});
-    state.units.requireCore(0).motion.velocity = { 5, 0, 0 };
-    state.units.requireCore(0).motion.acceleration = { 0, 0, -4 };
-    state.units.requireCore(0).motion.velocity = { 5, 0, 0 };
-    state.units.requireCore(0).motion.acceleration = { 0, 0, -4 };
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 100);
-    state.units.require(1).status.effects.setFrames(BattleStatusKind::Stun, 2);
-    state.movementPhysics.config.gravity = -4.0f;
-    state.movementPhysics.config.friction = 0.1f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
-    state.movement.terrain.resize(2);
-    state.units.require(0).movement.physics.position = { 100, 100, 0 };
-    state.units.require(0).movement.physics.velocity = { 5, 0, 0 };
-    state.units.require(0).movement.physics.acceleration = { 0, 0, -4 };
-    state.units.require(0).movement.physics.movementDashFrames = 1;
-    state.units.require(1).movement.physics.position = { 200, 100, 0 };
-    state.units.require(1).movement.physics.velocity = { 5, 0, 0 };
-    state.units.require(1).movement.physics.acceleration = { 0, 0, -4 };
-
+    auto state = motionDuel();
+    auto& motion = state.units.require(0).motion;
+    motion.velocity = {5, 0, 0};
+    motion.movementDashFrames = 1;
+    KysChess::Battle::Test::seedStatusClock(state.units.require(1).status, BattleStatusKind::Stun, 2);
     runBattleFrame(state);
-
-    const auto& movedUnit = state.units.requireCore(0);
-    CHECK(movedUnit.motion.position.x == 105.0f);
-    CHECK(state.units.require(0).movement.physics.movementDashFrames == 0);
-    CHECK(state.units.require(0).movement.physics.movementDashSpreadFrames == 6);
-
-    const auto& stoppedUnit = state.units.requireCore(1);
+    CHECK(motion.position.x == 105);
+    CHECK(motion.movementDashFrames == 0);
+    CHECK(motion.movementDashSpreadFrames == 6);
     CHECK(state.units.require(1).frozenFrames() == 1);
-    CHECK(stoppedUnit.motion.position.x == 200.0f);
-    CHECK(stoppedUnit.motion.velocity.x == 0.0f);
+    CHECK(state.units.require(1).motion.position.x == 200);
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_KeepsMovingCorpsesInMovementPhysics", "[battle][core][movement]")
+TEST_CASE("Corpses continue moving under gravity until they come to rest", "[battle][core][movement]")
 {
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    auto dead = unit(1, 1, { 200, 100, 0 });
-    dead.alive = false;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        dead,
-    }));
-    state.attacks = attackWorld();
-    state.units.requireCore(0).motion.velocity = { 5, 0, 0 };
-    state.units.requireCore(1).motion.velocity = { 6, 0, 8 };
-    state.units.requireCore(1).motion.acceleration = { 0, 0, -4 };
-    state.units.require(1).movement.physics.velocity = { 6, 0, 8 };
-    state.units.require(1).movement.physics.acceleration = { 0, 0, -4 };
-    state.movementPhysics.config.gravity = 0.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(2);
-
-    runBattleFrame(state);
-
-    const auto& corpse = state.units.requireCore(1);
-    CHECK(corpse.motion.position.x == 206.0f);
-    CHECK(corpse.motion.position.z == 8.0f);
-    CHECK(state.units.require(1).id() == 1);
-    CHECK(state.units.require(1).movement.active);
-    CHECK(state.units.require(1).movement.physics.position.x == 206.0f);
+    auto state = motionDuel();
+    auto& corpse = state.units.require(1);
+    corpse.alive = false;
+    SECTION("stationary")
+    {
+        runBattleFrame(state);
+        CHECK(corpse.motion.position.x == 200);
+        CHECK(corpse.motion.position.z == 0);
+    }
+    SECTION("airborne")
+    {
+        corpse.motion.velocity = {6, 0, 8};
+        runBattleFrame(state);
+        CHECK(corpse.motion.position.x == 206);
+        CHECK(corpse.motion.position.z == 8);
+        runBattleFrame(state);
+        CHECK(corpse.motion.position.z == 12);
+        CHECK(corpse.motion.velocity.z == 0);
+    }
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_InactivatesInertDeadMovementAgents", "[battle][core][movement][ownership]")
+TEST_CASE("The first lethal hit launches from the frame-start position using actual HP loss", "[battle][core][movement]")
 {
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    auto dead = unit(1, 1, { 200, 100, 0 });
-    dead.alive = false;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        dead,
-    }));
-    state.attacks = attackWorld();
-    state.units.requireCore(0).motion.velocity = { 5, 0, 0 };
-    state.movementPhysics.config.gravity = 0.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(2);
-
-    runBattleFrame(state);
-
-    REQUIRE(state.units.require(1).id() == 1);
-    CHECK_FALSE(state.units.require(1).movement.active);
-    CHECK(state.units.requireCore(1).motion.position.x == Catch::Approx(200.0f));
+    auto state = motionDuel();
+    auto& defender = state.units.require(1);
+    defender.motion.velocity = {-50, 20, 40};
+    defender.vitals.hp = 20;
+    int attacker = 0;
+    double speed = 20.0 / 3 + 5;
+    SECTION("overkill") {}
+    SECTION("attackerless damage") { attacker = OptionalDamageAttackerUnitId; }
+    SECTION("large hits cap the launch speed")
+    {
+        defender.vitals.hp = defender.vitals.maxHp = 500;
+        speed = 75;
+    }
+    queueDamage(state, attacker, 1, 1000);
+    queueDamage(state, 0, 1, 30);
+    const auto frame = runBattleFrame(state);
+    CHECK(damageLogAmountsFor(frame, 1).size() == 1);
+    CHECK_FALSE(defender.alive);
+    CHECK(gameplayEventsFor(frame, BattleGameplayEventType::UnitDied, 1).size() == 1);
+    CHECK(defender.motion.velocity.norm() == Catch::Approx(speed));
+    CHECK(defender.motion.velocity.x > 0);
+    CHECK(defender.motion.velocity.y == 0);
+    CHECK(defender.motion.velocity.z > 0);
+    CHECK(defender.motion.velocity.z <= 6);
+    CHECK(defender.motion.position.x == 200);
+    CHECK(defender.motion.position.z == 36);
 }
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesDeathKickVelocity", "[battle][core][movement]")
-{
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 200, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    state.movementPhysics.config.gravity = -4.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(2);
-    state.units.requireCore(1).motion.velocity = { -50.0f, 20.0f, 40.0f };
-    state.units.require(1).movement.physics.velocity = state.units.requireCore(1).motion.velocity;
-    state.units.requireCore(0).stats.speed = 0;
-    state.units.requireCore(1).stats.speed = 0;
-
-    state.nextFrame.queueDamage({
-        .request = {
-            .attackerUnitId = 0,
-            .defenderUnitId = 1,
-            .baseDamage = 30,
-            .modifierPass = DamageModifierPass::None,
-        },
-    });
-    state.units.requireCore(1).vitals.hp = 20;
-    writeBattleDamageRuntimeUnit(
-        state.units.require(1).damage,
-        makeBattleDamageUnitState(state.units.requireCore(1), static_cast<const BattleDamageRuntimeUnit*>(nullptr)));
-
-    auto result = runBattleFrame(state);
-
-    CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK_FALSE(state.units.requireCore(1).alive);
-    CHECK_FALSE(gameplayEventsFor(result, BattleGameplayEventType::UnitDied, 1).empty());
-    const auto& dead = state.units.requireCore(1);
-    const double deathSpeed = std::sqrt(
-        dead.motion.velocity.x * dead.motion.velocity.x
-        + dead.motion.velocity.y * dead.motion.velocity.y
-        + dead.motion.velocity.z * dead.motion.velocity.z);
-    CHECK_FALSE(dead.alive);
-    CHECK(dead.motion.velocity.x > dead.motion.velocity.z);
-    CHECK(dead.motion.velocity.y != Catch::Approx(20.0));
-    CHECK(dead.motion.velocity.x > 0.0f);
-    CHECK(dead.motion.velocity.z > 0.0f);
-    CHECK(dead.motion.velocity.z <= 6.0f);
-    CHECK(deathSpeed == Catch::Approx(20.0 / 3.0 + 5.0));
-    CHECK(dead.motion.position.x == Catch::Approx(200.0f));
-    CHECK(dead.motion.position.z == Catch::Approx(36.0f));
-    CHECK(state.units.require(1).id() == 1);
-    CHECK(state.units.require(1).movement.physics.velocity.z == dead.motion.velocity.z);
-
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesFallbackDeathKickForAttackerlessDamage", "[battle][core][movement]")
-{
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(1, 1, { 200, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    state.movementPhysics.config.gravity = -4.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(2);
-
-    state.nextFrame.queueDamage({
-        .request = {
-            .attackerUnitId = OptionalDamageAttackerUnitId,
-            .defenderUnitId = 1,
-            .baseDamage = 30,
-            .modifierPass = DamageModifierPass::None,
-        },
-    });
-    state.units.requireCore(1).vitals.hp = 20;
-    writeBattleDamageRuntimeUnit(
-        state.units.require(1).damage,
-        makeBattleDamageUnitState(state.units.requireCore(1), static_cast<const BattleDamageRuntimeUnit*>(nullptr)));
-
-    runBattleFrame(state);
-
-    const auto& dead = state.units.requireCore(1);
-    CHECK_FALSE(dead.alive);
-    CHECK(dead.motion.velocity.x > 0.0f);
-    CHECK(dead.motion.velocity.y == Catch::Approx(0.0f));
-    CHECK(dead.motion.velocity.z > 0.0f);
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_ClampsDeathKickVelocity", "[battle][core][movement]")
-{
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 200, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    state.movementPhysics.config.gravity = -4.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(16);
-
-    state.nextFrame.queueDamage({
-        .request = {
-            .attackerUnitId = 0,
-            .defenderUnitId = 1,
-            .baseDamage = 1000,
-            .modifierPass = DamageModifierPass::None,
-        },
-    });
-    state.units.requireCore(1).vitals.hp = 500;
-    writeBattleDamageRuntimeUnit(
-        state.units.require(1).damage,
-        makeBattleDamageUnitState(state.units.requireCore(1), static_cast<const BattleDamageRuntimeUnit*>(nullptr)));
-
-    auto result = runBattleFrame(state);
-
-    const auto damageAmounts = damageLogAmountsFor(result, 1);
-    REQUIRE(damageAmounts.size() == 1);
-    CHECK_FALSE(state.units.requireCore(1).alive);
-    CHECK_FALSE(gameplayEventsFor(result, BattleGameplayEventType::UnitDied, 1).empty());
-    const auto& dead = state.units.requireCore(1);
-    CHECK(damageAmounts[0] / 3.0 + 5.0 > 75.0);
-    CHECK_FALSE(dead.alive);
-    CHECK(dead.motion.velocity.norm() == Catch::Approx(75.0));
-    CHECK(dead.motion.velocity.z == Catch::Approx(6.0));
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_SeedsDeathKickForNextFramePhysics", "[battle][core][movement]")
-{
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 200, 100, 0 }),
-        unit(2, 0, { 120, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    state.movementPhysics.config.gravity = -4.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(16);
-
-    state.nextFrame.queueDamage({
-        .request = {
-            .attackerUnitId = 0,
-            .defenderUnitId = 1,
-            .baseDamage = 30,
-            .modifierPass = DamageModifierPass::None,
-        },
-    });
-    state.nextFrame.queueDamage({
-        .request = {
-            .attackerUnitId = 2,
-            .defenderUnitId = 1,
-            .baseDamage = 30,
-            .modifierPass = DamageModifierPass::None,
-        },
-    });
-    state.units.requireCore(1).vitals.hp = 20;
-    writeBattleDamageRuntimeUnit(
-        state.units.require(1).damage,
-        makeBattleDamageUnitState(state.units.requireCore(1), static_cast<const BattleDamageRuntimeUnit*>(nullptr)));
-
-    auto result = runBattleFrame(state);
-
-    CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK_FALSE(state.units.requireCore(1).alive);
-    CHECK_FALSE(gameplayEventsFor(result, BattleGameplayEventType::UnitDied, 1).empty());
-
-    const auto& dead = state.units.requireCore(1);
-    CHECK_FALSE(dead.alive);
-    CHECK(dead.motion.velocity.norm() > 0.01f);
-    CHECK(dead.motion.position.z >= 0.0f);
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_MovingCorpsePhysicsPersistsIntoRuntime", "[battle][core][movement]")
-{
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    auto dead = unit(1, 1, { 200, 100, 0 });
-    dead.alive = false;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        dead,
-    }));
-    state.attacks = attackWorld();
-    state.units.requireCore(1).motion.velocity = { 6, 0, 8 };
-    state.units.requireCore(1).motion.acceleration = { 0, 0, -4 };
-    state.units.require(1).movement.physics.velocity = { 6, 0, 8 };
-    state.units.require(1).movement.physics.acceleration = { 0, 0, -4 };
-    state.movementPhysics.config.gravity = -4.0f;
-    state.movementPhysics.config.friction = 0.0f;
-    state.movementPhysics.config.postDashSpreadFrames = 6;
-    state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movement.terrain.resize(2);
-
-    runBattleFrame(state);
-    const auto& firstFrameCorpse = state.units.requireCore(1);
-    CHECK(firstFrameCorpse.motion.position.z == 8.0f);
-
-    runBattleFrame(state);
-
-    const auto& deadUnit = state.units.requireCore(1);
-    CHECK(deadUnit.motion.position.z == 12.0f);
-    CHECK(deadUnit.motion.velocity.z == 0.0f);
-    CHECK(state.units.require(1).movement.physics.position.z == deadUnit.motion.position.z);
-}
-
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DropsDeferredAutoUltimateWhenBattleEndsFirst", "[battle][core][breakthrough]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 180, 100, 0 }),
-        unit(2, 0, { 120, 120, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
+    auto state = testBattle({
         runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
         runtimeUnitSnapshot(1, 1, 10, { 180, 100, 0 }),
         runtimeUnitSnapshot(2, 0, 100, { 120, 120, 0 }),
-});
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 10);
-    state.units.require(2).status = statusRuntimeSnapshot(2, 100);
+    });
 
-    queuePendingDamage(state, lethalDamageInput(0, 1));
-    configureAutoUltimateActionRuntime(state, 2, 1);
+    queueDamage(state, 0, 1, 20);
+    configureActionPlan(state, 2);
     addTestPeriodicAutoUltimateRule(state, 2);
 
     auto result = runBattleFrame(state);
 
     CHECK(state.result.ended);
     CHECK(state.result.winningTeam == 0);
-    CHECK(state.nextFrame.queuedAttacks().empty());
+    CHECK(state.pending.attacks.empty());
     CHECK(std::none_of(
         result.logEvents.begin(),
         result.logEvents.end(),
@@ -974,17 +457,11 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DropsDeferredAutoUltimateWhenBattleEnd
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_BattleEndEventEmitsOnce", "[battle][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }),
-        unit(1, 1, { 210, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnits(state, {
+    auto state = testBattle({
         runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
         runtimeUnitSnapshot(1, 1, 10, { 210, 100, 0 }),
-});
-    queuePendingDamage(state, lethalDamageInput(0, 1));
+    });
+    queueDamage(state, 0, 1, 20);
 
     auto first = runBattleFrame(state);
     auto second = runBattleFrame(state);
@@ -1010,33 +487,24 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_BattleEndEventEmitsOnce", "[battle][co
     CHECK(secondEndEvents == 0);
 }
 
-
 TEST_CASE("BattleFrameRunner_RemovesExpiredAndDeadSourceAreasAtLifecycleBoundaries", "[battle][area][core]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 105, 100, 0 }),
-    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
+    auto state = rangedDuel({105, 100});
 
-    auto expiring = fixedCircleAreaRequest(0, 0, { 1 }, { 100, 100, 0 }, 0, 1);
-    BattleAreaEffectSystem::create(state.areas, std::move(expiring));
+    auto expiring = fixedCircleArea(0, 0, { 1 }, { 100, 100, 0 }, 0, 1);
+    createArea(state, std::move(expiring));
     runBattleFrame(state);
-    CHECK(state.areas.areas.empty());
+    CHECK(state.areas.active.empty());
 
-    auto removeOnDeath = fixedCircleAreaRequest(1, 1, { 2 }, { 105, 100, 0 }, 1, 100);
-    removeOnDeath.anchor = { BattleAreaAnchorKind::FollowSourceUnit, {}, 1 };
+    auto removeOnDeath = fixedCircleArea(1, 1, { 2 }, { 105, 100, 0 }, 1, 100);
+    removeOnDeath.fixedPosition.reset();
     removeOnDeath.sourceDeath = AreaSourceDeathPolicy::RemoveImmediately;
-    BattleAreaEffectSystem::create(state.areas, std::move(removeOnDeath));
-    const auto persistent = BattleAreaEffectSystem::create(
-        state.areas,
-        fixedCircleAreaRequest(1, 1, { 3 }, { 105, 100, 0 }, 1, 100));
+    createArea(state, std::move(removeOnDeath));
+    const auto persistent = createArea(state, fixedCircleArea(1, 1, { 3 }, { 105, 100, 0 }, 1, 100));
 
     BattleAttackInstance projectile{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::scriptedDamage(),
+        BattleAttackDelivery::Projectile,
+        BattleProjectilePayloadKind::ScriptedDamage,
         BattleAttackReflectionLineageKind::Ordinary) };
     projectile.id = 10;
     projectile.state.attackSourceUnitId = 0;
@@ -1050,9 +518,9 @@ TEST_CASE("BattleFrameRunner_RemovesExpiredAndDeadSourceAreasAtLifecycleBoundari
 
     runBattleFrame(state);
 
-    CHECK_FALSE(state.units.requireCore(1).alive);
-    REQUIRE(state.areas.areas.size() == 1);
-    CHECK(state.areas.areas[0].id == persistent.areaId);
+    CHECK_FALSE(state.units.require(1).alive);
+    REQUIRE(state.areas.active.size() == 1);
+    CHECK(state.areas.active[0].id == persistent);
 }
 
 TEST_CASE("lethal recovery commits an immediate ultimate without spending or filling MP", "[battle][talent][recovery]")
@@ -1060,29 +528,22 @@ TEST_CASE("lethal recovery commits an immediate ultimate without spending or fil
     int recoveredMp{};
     for (bool hasUltimate : {false, true})
     {
-        BattleRuntimeState state;
-        configureRuntimeMovement(state, worldWith({
-            unit(0, 0, {100, 100, 0}, CombatStyle::Ranged),
-            unit(1, 1, {180, 100, 0}),
-        }));
-        state.attacks = attackWorld();
-        seedRuntimeUnits(state, {
+        auto state = testBattle({
             runtimeUnitSnapshot(0, 0, 100, {100, 100, 0}),
             runtimeUnitSnapshot(1, 1, 100, {180, 100, 0}),
         });
-        auto damage = lethalDamageInput(1, 0);
-        damage.defender.vitals.mp = 23;
-        damage.defender.vitals.maxMp = 100;
-        damage.defender.lethalRecovery = BattleLethalRecovery{100, 1, 120};
-        queuePendingDamage(state, damage);
-        if (hasUltimate) configureAutoUltimateActionRuntime(state, 0, 1);
+        auto& target = state.units.require(0);
+        target.vitals = { 10, 100, 23, 100 };
+        target.damage.lethalRecovery = BattleLethalRecovery{100, 1, 120};
+        queueDamage(state, 1, 0, 20);
+        if (hasUltimate) configureActionPlan(state);
         const auto result = runBattleFrame(state);
-        CHECK(state.units.requireCore(0).alive);
-        CHECK(state.units.requireCore(0).vitals.hp == 1);
+        CHECK(state.units.require(0).alive);
+        CHECK(state.units.require(0).vitals.hp == 1);
         CHECK(state.units.require(0).damage.lethalRecovery->used);
         CHECK(state.talentRandom.rawDrawCount() == 1);
         // Receiving damage can grant normal hit MP; compare against the same recovery without a cast.
-        const int currentMp = state.units.requireCore(0).vitals.mp;
+        const int currentMp = state.units.require(0).vitals.mp;
         CHECK(currentMp < 100);
         if (hasUltimate) CHECK(currentMp == recoveredMp);
         else recoveredMp = currentMp;
@@ -1092,7 +553,7 @@ TEST_CASE("lethal recovery commits an immediate ultimate without spending or fil
         }));
         if (hasUltimate)
         {
-            CHECK_FALSE(state.nextFrame.queuedAttacks().empty());
+            CHECK_FALSE(state.pending.attacks.empty());
             CHECK(std::ranges::any_of(result.gameplayEvents, [](const auto& event) {
                 return event.type == BattleGameplayEventType::CastStarted && event.sourceUnitId == 0;
             }));

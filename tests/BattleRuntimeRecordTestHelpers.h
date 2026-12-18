@@ -2,7 +2,7 @@
 #define KYS_TESTS_BATTLE_RUNTIME_RECORD_TEST_HELPERS_H
 
 #include "battle/BattleEffectSystem.h"
-#include "battle/BattleRuntimeUnitSpawn.h"
+#include "battle/BattleRuntimeUnitRecord.h"
 #include "battle/BattleRuntimeUnits.h"
 
 #include <initializer_list>
@@ -16,11 +16,7 @@ inline void appendRuntimeRecord(
     BattleRuntimeUnit unit,
     BattleComboRuntimeFacts comboFacts = { })
 {
-    auto record = makeRuntimeUnitSpawn(
-        std::move(unit),
-        std::move(comboFacts))
-                      .makeRecord();
-    records.append(std::move(record));
+    records.append({std::move(unit), std::move(comboFacts)});
 }
 
 inline BattleRuntimeUnits runtimeRecords(std::initializer_list<BattleRuntimeUnit> units)
@@ -61,7 +57,7 @@ inline void appendDeathBlastRule(
     rule.id = ruleId;
     rule.event = EffectEvent::UnitDied;
     rule.selector.kind = EffectSelectorKind::Self;
-    rule.actions = { EffectAction{ EffectActionValue{ std::move(damage) } } };
+    rule.actions = { std::move(damage) };
     store.append(binding, rule);
 }
 

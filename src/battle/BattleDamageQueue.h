@@ -13,46 +13,34 @@
 namespace KysChess::Battle
 {
 
-struct BattleDamagePresentationInput
+struct BattleDamagePresentation
 {
-    bool enabled = false;
-    bool critical = false;
-    int criticalMultiplier = 0;
-    bool ultimate = false;
+    enum class Number { Hidden, Normal, Emphasized, StatusTick };
+    Number number{};
+    int criticalMultiplier{};
     std::optional<EffectSourceBinding> damageSource;
     std::string skillName;
     int skillId = -1;
     std::vector<BattleLogTextSegment> segments;
-    BattlePresentationColor normalDamageColor;
-    BattlePresentationColor emphasizedDamageColor;
-    BattlePresentationColor executeTextColor{ 255, 136, 48, 255 };
-    int normalDamageTextSize = 0;
-    int emphasizedDamageTextSize = 0;
-    int executeTextSize = 0;
-};
-
-struct BattleDamagePresentationStyle
-{
-    BattlePresentationColor normalDamageColor;
-    BattlePresentationColor emphasizedDamageColor;
-    BattlePresentationColor executeTextColor{ 255, 136, 48, 255 };
-    int normalDamageTextSize = 0;
-    int emphasizedDamageTextSize = 0;
-    int executeTextSize = 0;
 };
 
 struct BattlePendingDamageIntent
 {
     BattleDamageRequest request;
-    BattleDamagePresentationInput presentation;
+    BattleDamagePresentation presentation;
     bool canTriggerDefenderBlock = false;
-    BattleAttackProvenance provenance;
+    bool creditsAttack{};
     CastWorkToken delayedCastWork;
-    EffectDamageOrigin effectOrigin = EffectEnvironmentDamageOrigin{};
+    EffectDamageOrigin effectOrigin;
     // When non-zero, completing this damage releases subsequent commands in the same effect action sequence.
     std::uint64_t effectCommandContinuationId{};
     // Belongs to this contact only. Redirects and secondary damage have their own launch fallback.
     Pointf projectileImpactDirection;
+
+    const BattleAttackProvenance* creditedAttack() const
+    {
+        return creditsAttack ? effectDamageAttackProvenance(effectOrigin) : nullptr;
+    }
 };
 
 }  // namespace KysChess::Battle

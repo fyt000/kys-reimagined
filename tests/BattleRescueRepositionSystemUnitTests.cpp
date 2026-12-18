@@ -1,5 +1,6 @@
 #include "battle/BattleRescueRepositionSystem.h"
 #include "BattleCoreTestHelpers.h"
+#include "ChessVfxIds.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,18 +12,6 @@ using namespace BattlePresentationTest;
 namespace
 {
 
-BattleRescueUnitSnapshot rescueUnit(int id, int team, Point cell)
-{
-    BattleRescueUnitSnapshot snapshot;
-    snapshot.id = id;
-    snapshot.team = team;
-    snapshot.alive = true;
-    snapshot.hp = 20;
-    snapshot.maxHp = 100;
-    snapshot.cell = cell;
-    return snapshot;
-}
-
 BattleRescueCellSnapshot rescueCellLocal(int x, int y, bool occupied = false)
 {
     return { x, y, true, occupied, occupied ? 99 : -1, { static_cast<float>(x * 10), static_cast<float>(y * 10), 0.0f } };
@@ -30,208 +19,29 @@ BattleRescueCellSnapshot rescueCellLocal(int x, int y, bool occupied = false)
 
 }  // namespace
 
-TEST_CASE("BattleRescueReposition_ProtectionPullSelectsLegalDestination", "[battle][rescue_reposition][unit]")
+TEST_CASE("Protection excludes disconnected terrain, clones and dead pullers", "[battle][rescue_reposition]")
 {
-    BattleRescueRepositionInput input;
-    input.mode = BattleRescuePullMode::Protect;
-    input.pulledUnitId = 10;
-    input.pullerTeam = 1;
-    input.units = {
-        rescueUnit(10, 1, { 5, 5 }),
-        rescueUnit(11, 1, { 2, 2 }),
-        rescueUnit(20, 0, { 7, 7 }),
-    };
-    input.units[1].forcePullProtectRemaining = 1;
-    BattleRescueRepositionSystem reposition({
-        rescueCellLocal(2, 2, true),
-        rescueCellLocal(2, 3),
-        rescueCellLocal(3, 2, true),
-        rescueCellLocal(5, 5),
+    auto state = testBattle({
+        runtimeUnitSnapshot(10, 1, 20),
+        runtimeUnitSnapshot(11, 1, 100),
+        runtimeUnitSnapshot(12, 1, 0),
+        runtimeUnitSnapshot(13, 1, 100),
     });
-
-    auto result = reposition.resolve(input);
-
-    REQUIRE(result.teleport.has_value());
-    CHECK(result.teleport->unitId == 10);
-    CHECK(result.teleport->destinationCell.x == 2);
-    CHECK(result.teleport->destinationCell.y == 3);
-    CHECK(result.counterDelta.unitId == 11);
-    CHECK(result.counterDelta.protectRemainingDelta == -1);
-    CHECK(result.heal.targetUnitId == 10);
-    CHECK(result.heal.amount == 10);
-    CHECK(result.invincibility.targetUnitId == 10);
-    CHECK(result.invincibility.frames == 10);
-}
-
-TEST_CASE("BattleRescueReposition_ProtectionHealUsesCommonMinimumAndFullHpRules", "[battle][rescue_reposition][heal][unit]")
-{
-    BattleRescueRepositionInput input;
-    input.mode = BattleRescuePullMode::Protect;
-    input.pulledUnitId = 10;
-    input.pullerTeam = 1;
-    input.units = {
-        rescueUnit(10, 1, { 5, 5 }),
-        rescueUnit(11, 1, { 2, 2 }),
-    };
-    input.units[1].forcePullProtectRemaining = 1;
+    state.units.require(10).grid = { 5, 5 };
+    for (int id : { 11, 12, 13 }) state.units.require(id).rescue.forcePullProtectRemaining = 1;
+    state.units.require(11).grid = { 2, 2 };
+    state.units.require(12).grid = { 7, 7 };
+    state.units.require(13).grid = { 7, 7 };
+    state.units.require(13).cloneSourceUnitId = 11;
     BattleRescueRepositionSystem reposition({
-        rescueCellLocal(2, 2, true),
-        rescueCellLocal(2, 3),
-        rescueCellLocal(5, 5),
+        rescueCellLocal(2, 2, true), rescueCellLocal(2, 3), rescueCellLocal(3, 2, true),
+        rescueCellLocal(5, 5), rescueCellLocal(7, 7), rescueCellLocal(7, 8),
     });
-
-    SECTION("minimum heal survives percentage truncation")
-    {
-        input.units[0].hp = 0;
-        input.units[0].maxHp = 1;
-
-        const auto result = reposition.resolve(input);
-
-        REQUIRE(result.teleport.has_value());
-        CHECK(result.heal.amount == 1);
-        REQUIRE_FALSE(result.logEvents.empty());
-        CHECK(result.logEvents.front().type == BattleLogEventType::Heal);
-        CHECK(result.logEvents.front().resourceId == BattleResourceSemanticId::HitPoints);
-    }
-
-    SECTION("full target has no applied heal event")
-    {
-        input.units[0].hp = input.units[0].maxHp;
-
-        const auto result = reposition.resolve(input);
-
-        REQUIRE(result.teleport.has_value());
-        CHECK(result.heal.amount == 0);
-        for (const auto& event : result.logEvents)
-        {
-            CHECK(event.type != BattleLogEventType::Heal);
-        }
-    }
-
-    SECTION("寒毒阻止救援治療但不阻止位移與無敵")
-    {
-        input.units[0].healModifiers.blocked = true;
-
-        const auto result = reposition.resolve(input);
-
-        REQUIRE(result.teleport.has_value());
-        CHECK(result.heal.amount == 0);
-        CHECK(result.invincibility.frames == 10);
-        for (const auto& event : result.logEvents)
-        {
-            CHECK(event.type != BattleLogEventType::Heal);
-        }
-    }
-}
-
-TEST_CASE("BattleRescueReposition_ProtectionPullSkipsDisconnectedWalkableCells", "[battle][rescue_reposition][unit]")
-{
-    BattleRescueRepositionInput input;
-    input.mode = BattleRescuePullMode::Protect;
-    input.pulledUnitId = 10;
-    input.pullerTeam = 1;
-    input.units = {
-        rescueUnit(10, 1, { 5, 5 }),
-        rescueUnit(11, 1, { 2, 2 }),
-        rescueUnit(20, 0, { 2, 4 }),
-    };
-    input.units[1].forcePullProtectRemaining = 1;
-    BattleRescueRepositionSystem reposition({
-        rescueCellLocal(2, 1),
-        rescueCellLocal(2, 2, true),
-        rescueCellLocal(2, 3),
-        rescueCellLocal(3, 1),
-        rescueCellLocal(3, 2),
-        rescueCellLocal(3, 3),
-        rescueCellLocal(7, 7),
-    });
-
-    auto result = reposition.resolve(input);
-
-    REQUIRE(result.teleport.has_value());
-    const bool choseDisconnectedCell = result.teleport->destinationCell.x == 7
-        && result.teleport->destinationCell.y == 7;
-    CHECK_FALSE(choseDisconnectedCell);
-}
-
-TEST_CASE("BattleRescueReposition_ProtectionPullAllowsLivePullerWhenAnotherMemberIsDead", "[battle][rescue_reposition][unit]")
-{
-    BattleRescueRepositionInput input;
-    input.mode = BattleRescuePullMode::Protect;
-    input.pulledUnitId = 10;
-    input.pullerTeam = 1;
-    input.units = {
-        rescueUnit(10, 1, { 5, 5 }),
-        rescueUnit(11, 1, { 2, 2 }),
-        rescueUnit(12, 1, { 3, 2 }),
-    };
-    input.units[1].forcePullProtectRemaining = 1;
-    input.units[2].alive = false;
-    input.units[2].forcePullProtectRemaining = 1;
-    BattleRescueRepositionSystem reposition({
-        rescueCellLocal(2, 2, true),
-        rescueCellLocal(2, 3),
-        rescueCellLocal(3, 2),
-        rescueCellLocal(5, 5),
-    });
-
-    auto result = reposition.resolve(input);
-
-    REQUIRE(result.teleport.has_value());
-    CHECK(result.teleport->pullerUnitId == 11);
-    CHECK(result.counterDelta.unitId == 11);
-}
-
-TEST_CASE("BattleRescueReposition_ExecutePullConsumesExecuteCounterAndRequestsCounterAttack", "[battle][rescue_reposition][unit]")
-{
-    BattleRescueRepositionInput input;
-    input.mode = BattleRescuePullMode::Execute;
-    input.pulledUnitId = 10;
-    input.pullerTeam = 0;
-    input.units = {
-        rescueUnit(10, 1, { 5, 5 }),
-        rescueUnit(20, 0, { 8, 8 }),
-    };
-    input.units[1].forcePullExecuteRemaining = 2;
-    BattleRescueRepositionSystem reposition({
-        rescueCellLocal(7, 8),
-        rescueCellLocal(8, 7),
-        rescueCellLocal(8, 8, true),
-    });
-
-    auto result = reposition.resolve(input);
-
-    REQUIRE(result.teleport.has_value());
-    CHECK(result.teleport->unitId == 10);
-    CHECK(result.counterDelta.unitId == 20);
-    CHECK(result.counterDelta.executeRemainingDelta == -1);
-    CHECK(result.basicCounterAttack.has_value());
-    CHECK(result.basicCounterAttack->attackerUnitId == 20);
-    CHECK(result.basicCounterAttack->targetUnitId == 10);
-}
-
-TEST_CASE("BattleRescueReposition_NoCommandWhenNoLegalCellExists", "[battle][rescue_reposition][unit]")
-{
-    BattleRescueRepositionInput input;
-    input.mode = BattleRescuePullMode::Protect;
-    input.pulledUnitId = 10;
-    input.pullerTeam = 1;
-    input.units = {
-        rescueUnit(10, 1, { 5, 5 }),
-        rescueUnit(11, 1, { 2, 2 }),
-    };
-    input.units[1].forcePullProtectRemaining = 1;
-    BattleRescueRepositionSystem reposition({
-        rescueCellLocal(2, 2, true),
-        { 2, 3, false, false, -1, { 20.0f, 30.0f, 0.0f } },
-        rescueCellLocal(5, 5),
-    });
-
-    auto result = reposition.resolve(input);
-
-    CHECK_FALSE(result.teleport.has_value());
-    CHECK_FALSE(result.basicCounterAttack.has_value());
-    CHECK(result.counterDelta.unitId == -1);
+    const auto move = reposition.destination(state.units, 10, BattleRescuePullMode::Protect);
+    REQUIRE(move);
+    CHECK(move->pullerUnitId == 11);
+    CHECK(move->destinationCell.x == 2);
+    CHECK(move->destinationCell.y == 3);
 }
 
 TEST_CASE("BattleRescueReposition_UpdatesOccupancyAndReachabilityBetweenAttempts", "[battle][rescue_reposition][unit]")
@@ -243,28 +53,31 @@ TEST_CASE("BattleRescueReposition_UpdatesOccupancyAndReachabilityBetweenAttempts
         rescueCellLocal(2, 0),
         rescueCellLocal(2, 1),
     });
-    BattleRescueRepositionInput input;
-    input.pulledUnitId = 10;
-    input.units = {
-        rescueUnit(10, 1, { 0, 0 }),
-        rescueUnit(11, 0, { 1, 0 }),
-        rescueUnit(20, 1, { 2, 0 }),
+    auto state = testBattle({
+        runtimeUnitSnapshot(10, 1, 20),
+        runtimeUnitSnapshot(11, 0, 20),
+        runtimeUnitSnapshot(20, 1, 20),
+    });
+    state.units.require(11).grid = { 1, 0 };
+    auto& other = state.units.require(20);
+    other.grid = { 2, 0 };
+
+    const auto adjacent = [&] {
+        return reposition.destination(state.units, 10, BattleRescuePullMode::Execute, 11);
     };
-    auto& other = input.units[2];
+    const auto first = adjacent();
+    REQUIRE(first);
+    CHECK(first->destinationCell.x == 2);
+    CHECK(first->destinationCell.y == 1);
 
-    const auto first = reposition.resolveAdjacent(input, 11);
-    REQUIRE(first.teleport);
-    CHECK(first.teleport->destinationCell.x == 2);
-    CHECK(first.teleport->destinationCell.y == 1);
+    other.grid = { 2, 1 };
+    const auto second = adjacent();
+    REQUIRE(second);
+    CHECK(second->destinationCell.x == 2);
+    CHECK(second->destinationCell.y == 0);
 
-    other.cell = { 2, 1 };
-    const auto second = reposition.resolveAdjacent(input, 11);
-    REQUIRE(second.teleport);
-    CHECK(second.teleport->destinationCell.x == 2);
-    CHECK(second.teleport->destinationCell.y == 0);
-
-    other.isSummonedClone = true;
-    CHECK_FALSE(reposition.resolveAdjacent(input, 11).teleport);
+    other.cloneSourceUnitId = 10;
+    CHECK_FALSE(adjacent());
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsProtectRescueInsideDamageLifecycle", "[battle][core][breakthrough]")
@@ -274,12 +87,37 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsProtectRescueInsideDamageLifecycle
     auto result = runBattleFrame(state);
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK(state.units.requireCore(1).motion.position.x == Catch::Approx(2.0f * SceneTileWidth));
-    CHECK(state.units.requireCore(1).motion.position.y == Catch::Approx(3.0f * SceneTileWidth));
+    CHECK(state.units.require(1).motion.position.x == Catch::Approx(2.0f * SceneTileWidth));
+    CHECK(state.units.require(1).motion.position.y == Catch::Approx(3.0f * SceneTileWidth));
     CHECK(hasHealLogEvent(result, 1));
-    CHECK(state.units.requireCore(1).vitals.hp == 30);
-    CHECK(state.units.requireCore(1).invincible == 10);
-    CHECK(state.units.require(2).forcePullProtectRemaining() == 0);
+    CHECK(state.units.require(1).vitals.hp == 30);
+    CHECK(state.units.require(1).invincible == 10);
+    CHECK(state.units.require(2).rescue.forcePullProtectRemaining == 0);
+}
+
+TEST_CASE("Protection moves a unit and grants invincibility even when its minimum heal is blocked", "[battle][rescue_reposition][heal]")
+{
+    auto state = rescueDamageFrameState(3, 2);
+    auto& pulled = state.units.require(1);
+    pulled.vitals.maxHp = 5;
+    int expectedHp = 2;
+    SECTION("A positive fraction of a hit point rounds up to one") {}
+    SECTION("Cold poison blocks healing, including the minimum")
+    {
+        ApplyStatusAction poison;
+        poison.status = BattleStatusKind::ColdPoison;
+        pulled.status.statuses.push_back(boundStatusBehaviorContribution(
+            poison.status, catalogStatusBehavior(poison.status), 0, 10));
+        expectedHp = 1;
+    }
+
+    runBattleFrame(state);
+    CHECK(pulled.vitals.hp == expectedHp);
+    CHECK(pulled.invincible == 10);
+    const auto destination = state.gridTransform.toGrid({ 2 * SceneTileWidth, 3 * SceneTileWidth });
+    CHECK(pulled.grid.x == destination.x);
+    CHECK(pulled.grid.y == destination.y);
+    CHECK(state.units.require(2).rescue.forcePullProtectRemaining == 0);
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttackInsideDamageLifecycle", "[battle][core][breakthrough]")
@@ -287,8 +125,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
     auto state = rescueDamageFrameState(20, 10);
     state.units.require(2).rescue.forcePullProtectRemaining = 0;
     state.units.require(0).rescue.forcePullExecuteRemaining = 2;
-    state.units.requireCore(0).grid = { 10, 10 };
-    state.units.requireCore(1).grid = { 5, 5 };
+    state.units.require(0).grid = { 10, 10 };
+    state.units.require(1).grid = { 5, 5 };
     state.rescue.reposition = BattleRescueRepositionSystem({
         rescueCell(9, 10),
         rescueCell(10, 9),
@@ -297,16 +135,16 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
 
     auto result = runBattleFrame(state);
 
-    CHECK(state.units.requireCore(1).motion.position.x == Catch::Approx(9.0f * SceneTileWidth));
-    CHECK(state.units.requireCore(1).motion.position.y == Catch::Approx(10.0f * SceneTileWidth));
-    CHECK(state.units.require(0).forcePullExecuteRemaining() == 1);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-    const auto& counter = state.nextFrame.queuedAttacks().front();
+    CHECK(state.units.require(1).motion.position.x == Catch::Approx(9.0f * SceneTileWidth));
+    CHECK(state.units.require(1).motion.position.y == Catch::Approx(10.0f * SceneTileWidth));
+    CHECK(state.units.require(0).rescue.forcePullExecuteRemaining == 1);
+    REQUIRE(state.pending.attacks.size() == 1);
+    const auto& counter = state.pending.attacks.front();
     CHECK(counter.initial.attackSourceUnitId == 0);
     CHECK(counter.initial.preferredTargetUnitId == 1);
     CHECK(counter.initial.skillId == 1);
     CHECK(counter.initial.visualEffectId == KysChess::VFX_RESCUE_COUNTER);
-    REQUIRE(counter.provenance.valid());
+    REQUIRE(counter.provenance.cast.valid());
     CHECK(counter.provenance.cast.origin == CastOriginKind::RescueCounter);
     CHECK(counter.provenance.cast.propagation == CastPropagationPolicy::NoEffectRules);
     CHECK_FALSE(counter.provenance.cast.ultimate);
@@ -317,7 +155,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
     CHECK_FALSE(counter.provenance.parentAttackId);
     CHECK(counter.provenance.attackOrdinal == 0);
     CHECK(counter.castWork.valid());
-    CHECK(state.castLifecycle.outstandingWork(counter.provenance.cast.castId) == 1);
+    CHECK(state.castLifecycle.runtime(counter.provenance.cast.castId).outstandingWork == 1);
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotEmitRescueDeltaWithoutLegalCell", "[battle][core][breakthrough]")
@@ -331,8 +169,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotEmitRescueDeltaWithoutLegalCell
     auto result = runBattleFrame(state);
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK(state.units.require(2).forcePullProtectRemaining() == 1);
-    CHECK(state.units.requireCore(1).motion.position.x == Catch::Approx(180.0f));
-    CHECK(state.units.requireCore(1).motion.position.y == Catch::Approx(180.0f));
-    CHECK(state.units.requireCore(1).vitals.hp == 20);
+    CHECK(state.units.require(2).rescue.forcePullProtectRemaining == 1);
+    CHECK(state.units.require(1).motion.position.x == Catch::Approx(180.0f));
+    CHECK(state.units.require(1).motion.position.y == Catch::Approx(180.0f));
+    CHECK(state.units.require(1).vitals.hp == 20);
 }

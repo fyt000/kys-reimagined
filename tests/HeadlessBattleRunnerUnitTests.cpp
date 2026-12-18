@@ -17,14 +17,13 @@ EffectRule cloneGenerationRule()
 {
     EffectRule rule;
     rule.event = EffectEvent::BattleInitialized;
-    rule.actions.push_back({ StateMachineAction{ GenerateClonesAction{ 1 } } });
+    rule.actions.push_back({ GenerateClonesAction{ 1 } });
     return rule;
 }
 
-BattleRuntimeSessionCreationInput timeoutInput()
+BattleSetup timeoutInput()
 {
-    BattleRuntimeSessionCreationInput input;
-    input.rules = scenarioRules();
+    auto input = scenarioSetup();
     input.rules.maximumFrames = 1;
     input.units.push_back(scenarioSetupUnit(1, 0, 100, {100, 100, 0}));
     input.units.push_back(scenarioSetupUnit(2, 1, 100, {500, 500, 0}));
@@ -44,18 +43,16 @@ TEST_CASE("shared runtime emits one exact timeout event", "[battle][headless][de
     CHECK(result.digestEvents.front().type == BattleGameplayEventType::BattleEnded);
     CHECK(result.digestEvents.front().frame == 1);
     CHECK(result.digest == repeated.digest);
-    CHECK(result.finalRuntime.attacks.attacks.empty());
-    CHECK(result.finalRuntime.nextFrame.queuedAttacks().empty());
-    CHECK(result.finalRuntime.nextFrame.queuedDamage().empty());
+    CHECK(result.finalRuntime.attacks.active.empty());
+    CHECK(result.finalRuntime.pending.attacks.empty());
+    CHECK(result.finalRuntime.pending.damage.empty());
     CHECK(result.finalRuntime.effectIntegration.casts.empty());
-    CHECK(result.finalRuntime.effectIntegration.queuedCommandBatches.empty());
     CHECK(result.finalRuntime.effectIntegration.damageContinuations.empty());
     CHECK(result.finalRuntime.units.pendingCastCount() == 0);
-    const auto lifecycle = result.finalRuntime.castLifecycle.snapshot();
-    CHECK(lifecycle.terminalState == BattleCastLifecycleTerminalState::BattleEnded);
-    CHECK(lifecycle.battleEndedFrame == 1);
-    CHECK(lifecycle.activeCasts.empty());
-    CHECK(lifecycle.work.empty());
+    const auto& lifecycle = result.finalRuntime.castLifecycle;
+    CHECK(lifecycle.battleEndedFrame() == 1);
+    CHECK(lifecycle.activeCastIds().empty());
+    CHECK(lifecycle.work().empty());
     CHECK(result.finalRuntime.castLifecycle.drainReadyEvents(1).empty());
 }
 
@@ -83,19 +80,9 @@ TEST_CASE("battle digest includes the remaining independent strengthening pools"
 TEST_CASE("battle summary marks surviving summoned clones separately", "[battle][headless][summary][summon]")
 {
     auto input = timeoutInput();
-    input.setup.units.push_back({
-        .unitId = 2,
-        .realRoleId = 2,
-        .team = 1,
-        .star = 1,
-        .baseMaxHp = 100,
-        .baseAttack = 30,
-        .baseDefence = 5,
-    });
-    input.setup.neigongDefinitions.push_back({ 9001, { cloneGenerationRule() } });
-    input.setup.obtainedNeigongMagicIdsByTeam[1].push_back(9001);
-    input.setup.cloneSources.push_back({ 2, 2, 100, 1, -1, 0 });
-    input.setup.cloneCells.push_back({ 3, 4, true, false, 1 });
+    input.neigongDefinitions.push_back({ 9001, { cloneGenerationRule() } });
+    input.obtainedNeigongMagicIdsByTeam[1].push_back(9001);
+    input.cloneCells.push_back({ 3, 4, true, false, 1 });
 
     const auto result = HeadlessBattleRunner::run(input);
 
@@ -114,8 +101,8 @@ TEST_CASE("simultaneous wipe is player victory", "[battle][headless][determinism
         scenarioRuntimeUnit(1, 0, 1, {100, 100, 0}),
         scenarioRuntimeUnit(2, 1, 1, {120, 100, 0}),
     });
-    runtime.nextFrame.queueDamage(scenarioPreResolvedDamage(2, 1, 1));
-    runtime.nextFrame.queueDamage(scenarioPreResolvedDamage(1, 2, 1));
+    runtime.pending.damage.push_back(scenarioPreResolvedDamage(2, 1, 1));
+    runtime.pending.damage.push_back(scenarioPreResolvedDamage(1, 2, 1));
     BattleRuntimeSession session(std::move(runtime));
 
     const auto frame = session.runFrame();
@@ -156,32 +143,28 @@ TEST_CASE("battle digest includes persistent area runtime state", "[battle][head
     HeadlessBattleResult withArea = withoutArea;
 
     BattleAreaEffect area;
-    area.id = BattleAreaId{ 3 };
+    area.id = 3;
     area.source = {
         .kind = EffectSourceKind::Magic,
         .sourceId = 86,
         .ownerUnitId = 7,
         .sourceTeam = 0,
     };
-    area.sourceTeam = 0;
     area.geometry = { .shape = AreaShape::Circle, .radiusTiles = 5 };
-    area.anchor = {
-        .kind = BattleAreaAnchorKind::FixedWorldPosition,
-        .fixedPosition = { 100, 200, 0 },
-    };
+    area.fixedPosition = Pointf{100, 200, 0};
     area.createdFrame = 10;
     area.expiresFrameExclusive = 100;
     area.sourceDeath = AreaSourceDeathPolicy::PersistUntilExpiry;
-    area.mergeKey = { .source = area.source, .ruleId = EffectRuleId{ 9 } };
+    area.ruleId = {9};
     area.merge = AreaMergePolicy::RefreshSameSource;
     withArea.finalRuntime.areas.nextAreaId = 4;
-    withArea.finalRuntime.areas.areas.push_back(area);
+    withArea.finalRuntime.areas.active.push_back(area);
 
     CHECK(HeadlessBattleRunner::digest(withArea)
         != HeadlessBattleRunner::digest(withoutArea));
 
     auto movedArea = withArea;
-    movedArea.finalRuntime.areas.areas[0].anchor.fixedPosition.x += 1;
+    movedArea.finalRuntime.areas.active[0].fixedPosition->x += 1;
     CHECK(HeadlessBattleRunner::digest(movedArea)
         != HeadlessBattleRunner::digest(withArea));
 
@@ -196,7 +179,7 @@ TEST_CASE("battle digest includes cast dispatch and terminal frames", "[battle][
     HeadlessBattleResult first;
     first.summary.outcome = BattleOutcome::Timeout;
     first.summary.endFrame = 40;
-    const auto firstCast = first.finalRuntime.castLifecycle.beginRootCast({
+    const auto firstCast = first.finalRuntime.castLifecycle.beginCast({
         1,
         100,
         true,
@@ -207,7 +190,7 @@ TEST_CASE("battle digest includes cast dispatch and terminal frames", "[battle][
 
     HeadlessBattleResult second;
     second.summary = first.summary;
-    const auto secondCast = second.finalRuntime.castLifecycle.beginRootCast({
+    const auto secondCast = second.finalRuntime.castLifecycle.beginCast({
         1,
         100,
         true,
@@ -247,7 +230,7 @@ TEST_CASE("battle digest includes canonical queued attack lineage", "[battle][he
     HeadlessBattleResult sourceRules;
     sourceRules.summary.outcome = BattleOutcome::Timeout;
     sourceRules.summary.endFrame = 20;
-    const auto sourceCast = sourceRules.finalRuntime.castLifecycle.beginRootCast({
+    const auto sourceCast = sourceRules.finalRuntime.castLifecycle.beginCast({
         1,
         100,
         true,
@@ -261,40 +244,40 @@ TEST_CASE("battle digest includes canonical queued attack lineage", "[battle][he
             .propagation = CastPropagationPolicy::SourceHitRulesOnly,
         });
     BattleAttackSpawnRequest sourceRequest{ BattleAttackPayload(
-        BattleAttackDelivery::contact(),
-        BattleProjectilePayloadClass::combat(),
+        BattleAttackDelivery::Contact,
+        BattleProjectilePayloadKind::Combat,
         BattleAttackReflectionLineageKind::Ordinary) };
     sourceRequest.provenance = sourceAttack.provenance;
     sourceRequest.castWork = sourceAttack.work;
-    sourceRules.finalRuntime.nextFrame.queueAttack(std::move(sourceRequest));
+    sourceRules.finalRuntime.pending.queueAttack(std::move(sourceRequest));
 
     auto suppressed = sourceRules;
-    suppressed.finalRuntime.nextFrame.mutableAttacksForReducer()[0]
+    suppressed.finalRuntime.pending.attacks[0]
         .provenance.propagation = CastPropagationPolicy::SuppressUltimateRules;
 
     CHECK(HeadlessBattleRunner::digest(sourceRules)
         != HeadlessBattleRunner::digest(suppressed));
 
     auto projectileDelivery = sourceRules;
-    projectileDelivery.finalRuntime.nextFrame.mutableAttacksForReducer()[0]
-        .initial.delivery = BattleAttackDelivery::projectile();
+    projectileDelivery.finalRuntime.pending.attacks[0]
+        .initial.delivery = BattleAttackDelivery::Projectile;
     CHECK(HeadlessBattleRunner::digest(sourceRules)
         != HeadlessBattleRunner::digest(projectileDelivery));
 
     auto scriptedPayload = sourceRules;
-    scriptedPayload.finalRuntime.nextFrame.mutableAttacksForReducer()[0]
-        .initial.payloadClass = BattleProjectilePayloadClass::scriptedDamage();
+    scriptedPayload.finalRuntime.pending.attacks[0]
+        .initial.payloadClass = BattleProjectilePayloadKind::ScriptedDamage;
     CHECK(HeadlessBattleRunner::digest(sourceRules)
         != HeadlessBattleRunner::digest(scriptedPayload));
 
     auto reflectedLineage = sourceRules;
-    reflectedLineage.finalRuntime.nextFrame.mutableAttacksForReducer()[0]
+    reflectedLineage.finalRuntime.pending.attacks[0]
         .initial.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
     CHECK(HeadlessBattleRunner::digest(sourceRules)
         != HeadlessBattleRunner::digest(reflectedLineage));
 
     auto potencySnapshot = sourceRules;
-    potencySnapshot.finalRuntime.nextFrame.mutableAttacksForReducer()[0]
+    potencySnapshot.finalRuntime.pending.attacks[0]
         .initial.potencySnapshot = BattleAttackPotencySnapshot{ 50, 600 };
     CHECK(HeadlessBattleRunner::digest(sourceRules)
         != HeadlessBattleRunner::digest(potencySnapshot));

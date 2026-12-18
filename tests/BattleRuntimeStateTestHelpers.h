@@ -6,7 +6,7 @@
 #include "battle/BattleAttackSystem.h"
 #include "battle/BattleDamageQueue.h"
 #include "battle/BattleEffectCommandSystem.h"
-#include "battle/BattleRuntimeUnitSpawn.h"
+#include "battle/BattleRuntimeUnitRecord.h"
 #include "battle/BattleRuntimeState.h"
 
 #include <optional>
@@ -26,17 +26,18 @@ inline BattleAttackState attackWorld()
     BattleAttackState world;
     world.hitRadius = SceneAttackHitRadius;
     world.minimumVectorNorm = TestMinimumVectorNorm;
-    world.bounceSpawnDistance = SceneBounceSpawnDistance;
     world.defaultProjectileSpeed = SceneProjectileSpeed;
     return world;
 }
 
-inline BattleRuntimeUnit runtimeUnitSnapshot(int id, int team, int hp, Pointf position = {})
+inline BattleRuntimeUnit runtimeUnitSnapshot(int id, int team, int hp, Pointf position = {},
+    CombatStyle style = CombatStyle::Melee)
 {
     BattleRuntimeUnit unit;
     unit.id = id;
     unit.team = team;
     unit.alive = hp > 0;
+    unit.style = style;
     unit.vitals = { hp, 100, 20, 50 };
     unit.stats = { 30, 5, 20 };
     unit.animation = { 10, 60, 0, 0 };
@@ -46,82 +47,85 @@ inline BattleRuntimeUnit runtimeUnitSnapshot(int id, int team, int hp, Pointf po
     return unit;
 }
 
-inline void seedRuntimeUnitsFromMovementUnits(
-    BattleRuntimeState& state,
-    std::span<const BattleUnitState> units,
-    int hp = 100)
-{
-    if (state.gridTransform.tileWidth <= 0.0)
-    {
-        state.gridTransform = { SceneTileWidth, 64 };
-    }
-    state.units = {};
-    state.damage.presentationStylesByDefender.clear();
-    for (const auto& unit : units)
-    {
-        auto runtime = runtimeUnitSnapshot(unit.id, unit.team, hp, unit.position);
-        runtime.alive = unit.alive;
-        runtime.motion.velocity = unit.velocity;
-        runtime.style = unit.style;
-        runtime.grid = state.gridTransform.toGrid(runtime.motion.position);
-        appendRuntimeUnit(
-            state,
-            makeRuntimeUnitSpawn(std::move(runtime)));
-    }
-}
-
 inline void seedRuntimeUnits(BattleRuntimeState& state, std::vector<BattleRuntimeUnit> units)
 {
     state.units = {};
-    state.damage.presentationStylesByDefender.clear();
 
     for (auto& unit : units)
     {
-        appendRuntimeUnit(
-            state,
-            makeRuntimeUnitSpawn(std::move(unit)));
+        state.units.append({std::move(unit)});
     }
 }
 
-inline void configureRuntimeMovement(BattleRuntimeState& state, BattleMovementPlanInput input)
+inline void configureRuntimeMovement(BattleRuntimeState& state, MovementWorld world)
 {
-    state.movement.frame = input.frame;
-    state.movement.config = input.config;
-    state.movement.terrain = std::move(input.terrain);
-    state.movement.terrainLayout = makeBattleMovementTerrainLayout(
-        state.movement.terrain,
-        state.movement.config.tileWidth);
-    state.movement.movementReservations = std::move(input.movementReservations);
-    seedRuntimeUnitsFromMovementUnits(state, input.units);
-}
-
-inline void seedRuntimeUnitsFromWorld(BattleRuntimeState& state, int hp = 100)
-{
-    std::vector<BattleUnitState> units;
-    units.reserve(state.units.size());
-    for (const auto& runtime : state.units.cores())
+    state.movement = std::move(static_cast<BattleMovementState&>(world));
+    if (state.gridTransform.tileWidth <= 0.0) state.gridTransform = {SceneTileWidth, BattleCoordCount};
+    state.units = {};
+    for (const auto& unit : world.units)
     {
-        auto unit = makeBattleMovementPlanUnit(runtime, BattleRuntimeMoveSpeedDivisor);
-        unit.reach = runtime.reach;
-        unit.style = runtime.style;
-        units.push_back(unit);
+        auto runtime = runtimeUnitSnapshot(unit.id, unit.team, 100, unit.motion.position, unit.style);
+        runtime.motion.velocity = unit.motion.velocity;
+        runtime.grid = state.gridTransform.toGrid(runtime.motion.position);
+        BattleRuntimeUnitRecord record{std::move(runtime)};
+        record.movement = unit.agent;
+        state.units.append(std::move(record));
     }
-    seedRuntimeUnitsFromMovementUnits(state, units, hp);
 }
 
-inline BattlePendingDamageIntent pendingDamageIntent(
-    BattleDamageTransactionInput transaction,
-    BattleDamagePresentationInput presentation = {},
-    std::optional<EffectDamageOrigin> effectOrigin = std::nullopt)
+inline BattleRuntimeState testBattle(std::vector<BattleRuntimeUnit> units)
 {
-    BattlePendingDamageIntent result;
-    result.request = transaction.request;
-    result.presentation = std::move(presentation);
-    if (effectOrigin)
+    BattleRuntimeState state;
+    state.gridTransform = { SceneTileWidth, BattleCoordCount };
+    state.movement.config = testConfig();
+    state.attacks = attackWorld();
+    for (auto& unit : units)
     {
-        result.effectOrigin = std::move(*effectOrigin);
+        unit.grid = state.gridTransform.toGrid(unit.motion.position);
     }
-    return result;
+    seedRuntimeUnits(state, std::move(units));
+    return state;
+}
+
+inline BattleRuntimeState duel(int defenderHp = 100)
+{
+    return testBattle({
+        runtimeUnitSnapshot(0, 0, 100, { 100, 100 }),
+        runtimeUnitSnapshot(1, 1, defenderHp, { 120, 100 }),
+    });
+}
+
+inline BattleRuntimeState rangedDuel(Pointf target = {220, 100}, Pointf caster = {100, 100})
+{
+    return testBattle({
+        runtimeUnitSnapshot(0, 0, 100, caster, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, target),
+    });
+}
+
+inline void seedStatusClock(BattleStatusEffectState& effects, BattleStatusKind kind,
+    int frames, int maximum = 0, int sourceId = -1)
+{
+    auto* clock = effects.find(kind);
+    if (!clock)
+    {
+        clock = &effects.statuses.emplace_back();
+        clock->kind = kind;
+        clock->appliedSequence = effects.nextStatusSequence++;
+        if (isNegativeBattleStatus(kind)) clock->negativeEffectSequence = effects.nextNegativeEffectSequence++;
+    }
+    clock->source.binding.ownerUnitId = sourceId;
+    clock->remainingFrames = frames;
+    clock->maximumFrames = std::max({frames, maximum, clock->maximumFrames});
+}
+
+inline void queueDamage(BattleRuntimeState& state, int attacker, int defender, int damage)
+{
+    state.pending.damage.push_back({ .request = {
+        .attackerUnitId = attacker,
+        .defenderUnitId = defender,
+        .baseDamage = damage,
+    } });
 }
 
 inline void addTypedAttributeModifier(
@@ -131,14 +135,13 @@ inline void addTypedAttributeModifier(
     AttributeOperation operation,
     int amount)
 {
-    state.effectCommands.attributeModifiers.push_back({
-        .sequence = state.effectCommands.nextAttributeSequence++,
-        .targetUnitId = unitId,
-        .attribute = attribute,
-        .operation = operation,
-        .amount = amount,
-        .appliedFrame = state.movement.frame,
-    });
+    auto& modifier = state.effectCommands.attributeModifiers.emplace_back();
+    modifier.sequence = state.effectCommands.nextAttributeSequence++;
+    modifier.targetUnitId = unitId;
+    modifier.attribute = attribute;
+    modifier.operation = operation;
+    modifier.amount = amount;
+    modifier.appliedFrame = state.movement.frame;
 }
 
 inline Pointf areaGridWorldPosition(const BattleGridTransform& transform, int x, int y)
@@ -150,36 +153,19 @@ inline Pointf areaGridWorldPosition(const BattleGridTransform& transform, int x,
     };
 }
 
-inline AreaModifier areaSpeedModifier()
+inline BattleAreaEffect fixedCircleArea(int ownerUnitId, int sourceTeam, EffectRuleId ruleId,
+    Pointf center, int currentFrame, int durationFrames, AreaMergePolicy merge = AreaMergePolicy::RefreshSameSource)
 {
-    AreaModifier modifier;
-    modifier.kind = AreaModifierKind::Attribute;
-    modifier.relation = EffectTeamFilter::Enemy;
-    modifier.attribute = BattleAttribute::Speed;
-    modifier.amount.flat = -25;
-    return modifier;
-}
-
-inline BattleAreaCreateRequest fixedCircleAreaRequest(
-    int ownerUnitId,
-    int sourceTeam,
-    EffectRuleId ruleId,
-    Pointf center,
-    int currentFrame,
-    int durationFrames,
-    AreaMergePolicy merge = AreaMergePolicy::RefreshSameSource)
-{
-    BattleAreaCreateRequest request;
-    request.source = { EffectSourceKind::Magic, 1000 + ownerUnitId, ownerUnitId, sourceTeam };
-    request.ruleId = ruleId;
-    request.geometry = { AreaShape::Circle, 6, 0 };
-    request.anchor = { BattleAreaAnchorKind::FixedWorldPosition, center, -1 };
-    request.currentFrame = currentFrame;
-    request.durationFrames = durationFrames;
-    request.sourceDeath = AreaSourceDeathPolicy::PersistUntilExpiry;
-    request.merge = merge;
-    request.modifiers = { areaSpeedModifier() };
-    return request;
+    return {
+        .source = {EffectSourceKind::Magic, 1000 + ownerUnitId, ownerUnitId, sourceTeam},
+        .ruleId = ruleId,
+        .geometry = {.radiusTiles = 6},
+        .fixedPosition = center,
+        .createdFrame = currentFrame,
+        .expiresFrameExclusive = currentFrame + durationFrames,
+        .merge = merge,
+        .modifiers = {{.relation = EffectTeamFilter::Enemy, .attribute = BattleAttribute::Speed, .amount = {.flat = -25}}},
+    };
 }
 
 }  // namespace KysChess::Battle::Test

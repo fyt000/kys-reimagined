@@ -7,7 +7,7 @@
 
 namespace KysChess
 {
-struct ModifyCastAction;
+struct CastDeliveryAction;
 }
 
 namespace KysChess::Battle
@@ -22,7 +22,7 @@ struct BattleSkillDeliverySettings
 };
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride);
+    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const CastDeliveryAction* rangeOverride);
 
 }  // namespace KysChess::Battle
 

@@ -7,61 +7,46 @@ namespace KysChess::GameplayEffects
 namespace
 {
 
-struct CastSelfHeal final : GameplayEffectDefinition
+struct CastSelfHeal : EffectFields
 {
-    int 固定治療{ };
-    int 每星治療{ };
-    int 生命治療百分比{ };
     static constexpr std::string_view Name = "出招治療自身";
-    static constexpr auto Parameters = std::array<Parameter<CastSelfHeal>, 3>{ { { { "固定治療", 0, 1000000, { }, 0 }, &CastSelfHeal::固定治療 },
-        { { "每星治療", 0, 1000000, { }, 0 }, &CastSelfHeal::每星治療 },
-        { { "生命治療百分比", 0, 1000000, { }, 0 }, &CastSelfHeal::生命治療百分比 } } };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 固定治療 = field({"固定治療", 0, 1000000, {}, 0});
+    int 每星治療 = field({"每星治療", 0, 1000000, {}, 0});
+    int 生命治療百分比 = field({"生命治療百分比", 0, 1000000, {}, 0});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{ .event = EffectEvent::AttackCommitted,
-            .actions = { EffectAction{ .value = recoveryAmount(BattleResource::Hp, 固定治療, 每星治療,
-                                           生命治療百分比, EffectNumberBase::SourceMaxHp) } } } };
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .actions = {recoveryAmount(
+                BattleResource::Hp, 固定治療, 每星治療, 生命治療百分比, EffectNumberBase::SourceMaxHp)}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招：回血{}", recoveryDescription(固定治療, 每星治療, 生命治療百分比));
     }
 };
 
 template <BattleResource Resource, bool Team = false>
-struct CastShield final : GameplayEffectDefinition
+struct CastShield : EffectFields
 {
-    int 固定護盾{ };
-    int 每星護盾{ };
-    int 生命護盾百分比{ };
-    static constexpr std::string_view Name = Resource == BattleResource::Shield ? "出招護盾" : Resource == BattleResource::StatusShield ? "出招狀態護盾" :
-        Team                                                                                                                            ? "出招全隊僵直護盾" :
-                                                                                                                                          "出招僵直護盾";
-    static constexpr auto makeParameters()
+    static constexpr std::string_view Name = [] {
+        if constexpr (Resource == BattleResource::Shield) return "出招護盾";
+        if constexpr (Resource == BattleResource::StatusShield) return "出招狀態護盾";
+        if constexpr (Team) return "出招全隊僵直護盾";
+        return "出招僵直護盾";
+    }();
+    int 固定護盾 = field({"固定護盾", 0, 1000000, {}, 0});
+    int 每星護盾 = field({"每星護盾", 0, 1000000, {}, 0});
+    int 生命護盾百分比 = field({"生命護盾百分比", 0, 1000000, {}, 0}, Resource == BattleResource::Shield);
+
+    std::vector<EffectRule> buildRules() const
     {
-        if constexpr (Resource == BattleResource::Shield)
-        {
-            return std::array<Parameter<CastShield>, 3>{ { { { "固定護盾", 0, 1000000, { }, 0 }, &CastShield::固定護盾 },
-                { { "每星護盾", 0, 1000000, { }, 0 }, &CastShield::每星護盾 },
-                { { "生命護盾百分比", 0, 1000000, { }, 0 }, &CastShield::生命護盾百分比 } } };
-        }
-        else
-        {
-            return std::array<Parameter<CastShield>, 2>{ { { { "固定護盾", 0, 1000000, { }, 0 }, &CastShield::固定護盾 },
-                { { "每星護盾", 0, 1000000, { }, 0 }, &CastShield::每星護盾 } } };
-        }
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self},
+            .actions = {recoveryAmount(
+                Resource, 固定護盾, 每星護盾, 生命護盾百分比)}}};
     }
-    static constexpr auto Parameters = makeParameters();
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return { EffectRule{ .event = EffectEvent::AttackCommitted,
-            .selector = EffectSelector{ .kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self },
-            .actions = { EffectAction{ .value = recoveryAmount(
-                             Resource, 固定護盾, 每星護盾, Resource == BattleResource::Shield ? 生命護盾百分比 : 0) } } } };
-    }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         const auto label = Resource == BattleResource::Shield ? "護盾"
             : Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
@@ -73,18 +58,18 @@ struct CastShield final : GameplayEffectDefinition
 };
 
 template <bool Team>
-struct CastCleanse final : GameplayEffectDefinition
+struct CastCleanse : EffectFields
 {
     static constexpr std::string_view Name = Team ? "出招全隊解控" : "出招淨化自身";
-    static constexpr auto Parameters = std::array<Parameter<CastCleanse>, 0>{ };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{ .event = EffectEvent::AttackCommitted,
-            .selector = EffectSelector{ .kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self },
-            .actions = { EffectAction{ .value = Team ? RemoveStatusAction{ .controlOnly = true, .clearCurrentActionStagger = true } : RemoveStatusAction{ .negativeOnly = true } } } } };
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self},
+            .actions = {Team ? RemoveStatusAction{.controlOnly = true, .clearCurrentActionStagger = true} :
+                               RemoveStatusAction{.negativeOnly = true}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return Team ? "出招：全隊解控、解除僵直" : "出招：清除負面";
@@ -93,40 +78,27 @@ struct CastCleanse final : GameplayEffectDefinition
     }
 };
 
-struct CastRestoreAndHeal final : GameplayEffectDefinition
+struct CastRestoreAndHeal : EffectFields
 {
-    int 回復內力{};
-    int 每星治療{};
-    int 友軍數{};
     static constexpr std::string_view Name = "出招回內療癒";
-    static constexpr auto Parameters = std::array<Parameter<CastRestoreAndHeal>, 3>{
-        {Parameter<CastRestoreAndHeal>{{"回復內力", 0, 1000000}, &CastRestoreAndHeal::回復內力},
-         Parameter<CastRestoreAndHeal>{{"每星治療", 0, 1000000}, &CastRestoreAndHeal::每星治療},
-         Parameter<CastRestoreAndHeal>{{"友軍數", 1, 1000000}, &CastRestoreAndHeal::友軍數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 回復內力 = field({"回復內力", 0, 1000000});
+    int 每星治療 = field({"每星治療", 0, 1000000});
+    int 友軍數 = field({"友軍數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::AttackCommitted,
-                       .actions
-                       = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                     .amount = EffectNumber{.flat = 回復內力}}},
-                          EffectAction{
-                              .value = ChangeResourceAction{.amount = EffectNumber{.base = EffectNumberBase::SourceStar,
-                                                                                   .percent = 每星治療 * 100},
-                                                            .healRequiresFullMp = true}}}},
-            EffectRule{
-                .event = EffectEvent::AttackCommitted,
-                .selector
-                = EffectSelector{.kind = EffectSelectorKind::LowestMpAllies, .count = 友軍數, .excludeOwner = true},
-                .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                       .amount = EffectNumber{.flat = 回復內力}}},
-                            EffectAction{.value = ChangeResourceAction{
-                                             .amount = EffectNumber{.base = EffectNumberBase::SourceStar,
-                                                                    .percent = 每星治療 * 100},
-                                             .healRequiresFullMp = true}}}}};
+        const auto restore = [&](EffectSelector selector)
+        {
+            return EffectRule{.event = EffectEvent::AttackCommitted, .selector = selector, .actions = {
+                ChangeResourceAction{.resource = BattleResource::Mp, .amount = {.flat = 回復內力}},
+                ChangeResourceAction{.amount = {.base = EffectNumberBase::SourceStar, .percent = 每星治療 * 100},
+                    .healRequiresFullMp = true},
+            }};
+        };
+        return {restore({}), restore({.kind = EffectSelectorKind::LowestMpAllies,
+            .count = 友軍數, .excludeOwner = true})};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -142,41 +114,26 @@ struct CastRestoreAndHeal final : GameplayEffectDefinition
     }
 };
 
-struct CastStackPureDamage final : GameplayEffectDefinition
+struct CastStackPureDamage : EffectFields
 {
-    int 每次層數{};
-    int 層數上限{};
-    int 每層純粹傷害{};
     static constexpr std::string_view Name = "出招疊加純粹傷害";
-    static constexpr auto Parameters = std::array<Parameter<CastStackPureDamage>, 3>{
-        { Parameter<CastStackPureDamage>{ { "每次層數", 1, 1000 }, &CastStackPureDamage::每次層數 },
-            Parameter<CastStackPureDamage>{ { "層數上限", 1, 1000 }, &CastStackPureDamage::層數上限 },
-            Parameter<CastStackPureDamage>{ { "每層純粹傷害", 0, 1000000 },
-                &CastStackPureDamage::每層純粹傷害 } }
-    };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 每次層數 = field({"每次層數", 1, 1000});
+    int 層數上限 = field({"層數上限", 1, 1000});
+    int 每層純粹傷害 = field({"每層純粹傷害", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{
-            .event = EffectEvent::AttackCommitted,
-            .actions
-            = { EffectAction{
-                .value = ApplyStatusAction{
-                    .status = BattleStatusKind::TrueQi,
-                    .quantity = AddStatusLayers{ .count = 每次層數, .limit = 層數上限 },
-                    .behavior = std::make_shared<StatusBehaviorDefinition>(StatusBehaviorDefinition{
-                        .rules = { EffectRule{
-                            .id = EffectRuleId{ .value = 1 },
-                            .event = EffectEvent::HitBeforeDamage,
-                            .observation = EffectObservationScope::StatusHolderEventSource,
-                            .selector = EffectSelector{ .kind = EffectSelectorKind::HitTarget },
-                            .actions = { EffectAction{
-                                .value = DealDamageAction{
-                                    .amount = EffectNumber{ .flat = 每層純粹傷害,
-                                        .statusScale = StatusNumberScale::PerContributionLayer },
-                                    .kind = BattleDamageKind::Pure } } } } } }) } } } } };
+        auto behavior = statusBehavior({{
+            .event = EffectEvent::HitBeforeDamage,
+            .observation = EffectObservationScope::StatusHolderEventSource,
+            .selector = {EffectSelectorKind::HitTarget},
+            .actions = {DealDamageAction{.amount = {.flat = 每層純粹傷害,
+                .statusScale = StatusNumberScale::PerContributionLayer}, .kind = BattleDamageKind::Pure}},
+        }});
+        return {{.event = EffectEvent::AttackCommitted,
+            .actions = {stackingStatus(BattleStatusKind::TrueQi, 每次層數, 層數上限, std::move(behavior))}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：疊{}層，上限{}層；每層命中+{}純粹傷害", 每次層數, 層數上限, 每層純粹傷害);
@@ -186,23 +143,19 @@ struct CastStackPureDamage final : GameplayEffectDefinition
     }
 };
 
-
-struct CastTeamMp final : GameplayEffectDefinition
+struct CastTeamMp : EffectFields
 {
-    int 回復內力{};
     static constexpr std::string_view Name = "出招全隊回內";
-    static constexpr auto Parameters = std::array<Parameter<CastTeamMp>, 1>{
-        {Parameter<CastTeamMp>{{"回復內力", 0, 1000000}, &CastTeamMp::回復內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 回復內力 = field({"回復內力", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                           .actions
-                           = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                         .amount = EffectNumber{.flat = 回復內力}}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
+            .actions = {
+                ChangeResourceAction{.resource = BattleResource::Mp, .amount = EffectNumber{.flat = 回復內力}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：全隊回{}內", 回復內力);
@@ -210,26 +163,21 @@ struct CastTeamMp final : GameplayEffectDefinition
     }
 };
 
-struct TransferEnemyMp final : GameplayEffectDefinition
+struct TransferEnemyMp : EffectFields
 {
-    int 轉移內力{};
     static constexpr std::string_view Name = "奪內援助友軍";
-    static constexpr auto Parameters = std::array<Parameter<TransferEnemyMp>, 1>{
-        {Parameter<TransferEnemyMp>{{"轉移內力", 0, 1000000}, &TransferEnemyMp::轉移內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 轉移內力 = field({"轉移內力", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::HighestMpEnemy},
-            .actions = {EffectAction{
-                .value = ChangeResourceAction{
-                    .resource = BattleResource::Mp,
-                    .amount = EffectNumber{.flat = 轉移內力},
-                    .kind = ResourceChangeKind::Transfer,
-                    .transferDestination = EffectSelector{.kind = EffectSelectorKind::LowestMpAllies, .count = 1}}}}}};
+            .actions = {ChangeResourceAction{.resource = BattleResource::Mp,
+                .amount = EffectNumber{.flat = 轉移內力},
+                .kind = ResourceChangeKind::Transfer,
+                .transferDestination = EffectSelector{.kind = EffectSelectorKind::LowestMpAllies, .count = 1}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -239,32 +187,23 @@ struct TransferEnemyMp final : GameplayEffectDefinition
     }
 };
 
-struct HealAndCleanseLowest final : GameplayEffectDefinition
+struct HealAndCleanseLowest : EffectFields
 {
-    int 友軍數{};
-    int 固定治療{};
-    int 每星治療{ };
-    int 生命治療百分比{};
-    int 淨化數{};
     static constexpr std::string_view Name = "治療淨化低血友軍";
-    static constexpr auto Parameters = std::array<Parameter<HealAndCleanseLowest>, 5>{
-        { Parameter<HealAndCleanseLowest>{ { "友軍數", 1, 1000000 }, &HealAndCleanseLowest::友軍數 },
-            Parameter<HealAndCleanseLowest>{ { "固定治療", 0, 1000000, { }, 0 }, &HealAndCleanseLowest::固定治療 },
-            Parameter<HealAndCleanseLowest>{ { "每星治療", 0, 1000000, { }, 0 }, &HealAndCleanseLowest::每星治療 },
-            Parameter<HealAndCleanseLowest>{ { "生命治療百分比", 0, 1000000 }, &HealAndCleanseLowest::生命治療百分比 },
-            Parameter<HealAndCleanseLowest>{ { "淨化數", 0, 1000000 }, &HealAndCleanseLowest::淨化數 } }
-    };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 友軍數 = field({"友軍數", 1, 1000000});
+    int 固定治療 = field({"固定治療", 0, 1000000, {}, 0});
+    int 每星治療 = field({"每星治療", 0, 1000000, {}, 0});
+    int 生命治療百分比 = field({"生命治療百分比", 0, 1000000});
+    int 淨化數 = field({"淨化數", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{
-            .event = EffectEvent::AttackCommitted,
-            .selector = EffectSelector{ .kind = EffectSelectorKind::LowestHpAllies, .count = 友軍數 },
-            .actions
-            = { EffectAction{ .value = recoveryAmount(BattleResource::Hp, 固定治療, 每星治療, 生命治療百分比) },
-                EffectAction{ .value = RemoveStatusAction{ .negativeOnly = true, .count = 淨化數 } } } } };
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = EffectSelectorKind::LowestHpAllies, .count = 友軍數},
+            .actions = {recoveryAmount(BattleResource::Hp, 固定治療, 每星治療, 生命治療百分比),
+                RemoveStatusAction{.negativeOnly = true, .count = 淨化數}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         return std::format("出招：血比最低{}名友軍，回血{}，清除{}個負面{}", 友軍數,
             recoveryDescription(固定治療, 每星治療, 生命治療百分比), 淨化數,
@@ -272,52 +211,41 @@ struct HealAndCleanseLowest final : GameplayEffectDefinition
     }
 };
 
-struct CastDamageShield final : GameplayEffectDefinition
+struct CastDamageShield : EffectFields
 {
-    int 護盾轉換百分比{};
     static constexpr std::string_view Name = "出招傷害轉盾";
-    static constexpr auto Parameters = std::array<Parameter<CastDamageShield>, 1>{
-        {Parameter<CastDamageShield>{{"護盾轉換百分比", 0, 1000000}, &CastDamageShield::護盾轉換百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 護盾轉換百分比 = field({"護盾轉換百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .conditions = {DamagePerspectiveCondition{}, DamageOriginIsAttackCondition{}},
-                           .actions = {EffectAction{.value = StateMachineAction{RecordMaximumDamageAction{
-                                                        .slot = EffectStateSlot::CastMaximumHpDamage}}}}},
-                EffectRule{.event = EffectEvent::CastSettled,
-                           .actions = {EffectAction{.value = StateMachineAction{ConsumeRecordedMaximumAction{
-                                                        .slot = EffectStateSlot::CastMaximumHpDamage,
-                                                        .destination = StateValueDestination::ShieldAmount,
-                                                        .percent = 護盾轉換百分比}}}}}};
+                    .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AttackDamage},
+                    .actions = {RecordMaximumDamageAction{.perCast = true}}},
+            EffectRule{.event = EffectEvent::CastSettled,
+                .actions = {ConsumeRecordedMaximumAction{.percent = 護盾轉換百分比, .asShield = true}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招結束時，取本次命中使敵人損失生命的最高值，將其{}%轉為護盾", 護盾轉換百分比);
     }
 };
 
-struct HealRemovePoisonBleed final : GameplayEffectDefinition
+struct HealRemovePoisonBleed : EffectFields
 {
-    int 友軍數{};
-    int 生命治療百分比{};
     static constexpr std::string_view Name = "治療解毒止血";
-    static constexpr auto Parameters = std::array<Parameter<HealRemovePoisonBleed>, 2>{
-        {Parameter<HealRemovePoisonBleed>{{"友軍數", 1, 1000000}, &HealRemovePoisonBleed::友軍數},
-         Parameter<HealRemovePoisonBleed>{{"生命治療百分比", 0, 1000000}, &HealRemovePoisonBleed::生命治療百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 友軍數 = field({"友軍數", 1, 1000000});
+    int 生命治療百分比 = field({"生命治療百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::LowestHpAllies, .count = 友軍數},
-            .actions
-            = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp,
-                                                                                 .percent = 生命治療百分比}}},
-               EffectAction{.value = RemoveStatusAction{.statuses = {BattleStatusKind::Poison}}},
-               EffectAction{.value = RemoveStatusAction{.statuses = {BattleStatusKind::Bleed}}}}}};
+            .actions = {ChangeResourceAction{
+                            .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命治療百分比}},
+                RemoveStatusAction{.statuses = {BattleStatusKind::Poison}},
+                RemoveStatusAction{.statuses = {BattleStatusKind::Bleed}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -329,25 +257,22 @@ struct HealRemovePoisonBleed final : GameplayEffectDefinition
     }
 };
 
-struct ReceivedDamageShield final : GameplayEffectDefinition
+struct ReceivedDamageShield : EffectFields
 {
-    int 護盾轉換百分比{};
     static constexpr std::string_view Name = "承傷蓄力護盾";
-    static constexpr auto Parameters = std::array<Parameter<ReceivedDamageShield>, 1>{
-        {Parameter<ReceivedDamageShield>{{"護盾轉換百分比", 0, 1000000}, &ReceivedDamageShield::護盾轉換百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 護盾轉換百分比 = field({"護盾轉換百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .conditions = {DamagePerspectiveCondition{.perspective = DamagePerspective::Received},
-                                          DamageOriginIsAttackCondition{}},
-                           .actions = {EffectAction{.value = StateMachineAction{RecordMaximumDamageAction{}}}}},
-                EffectRule{.event = EffectEvent::AttackCommitted,
-                           .actions = {EffectAction{
-                               .value = StateMachineAction{ConsumeRecordedMaximumAction{
-                                   .destination = StateValueDestination::ShieldAmount, .percent = 護盾轉換百分比}}}}}};
+                    .conditions = {EffectCheck::OwnerReceivedDamage,
+                        EffectCheck::AttackDamage},
+                    .actions = {RecordMaximumDamageAction{}}},
+            EffectRule{.event = EffectEvent::AttackCommitted,
+                .actions = {ConsumeRecordedMaximumAction{
+                    .percent = 護盾轉換百分比, .asShield = true, .perCast = false}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -359,23 +284,19 @@ struct ReceivedDamageShield final : GameplayEffectDefinition
     }
 };
 
-
-struct SkillLifeSteal final : GameplayEffectDefinition
+struct SkillLifeSteal : EffectFields
 {
-    int 吸血百分比{};
     static constexpr std::string_view Name = "技能生命傷害吸血";
-    static constexpr auto Parameters = std::array<Parameter<SkillLifeSteal>, 1>{
-        {Parameter<SkillLifeSteal>{{"吸血百分比", 0, 1000000}, &SkillLifeSteal::吸血百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 吸血百分比 = field({"吸血百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .conditions = {DamagePerspectiveCondition{}, DamageOriginIsAttackCondition{}},
-                           .actions = {EffectAction{.value = ChangeResourceAction{
-                                                        .amount = EffectNumber{.base = EffectNumberBase::FinalHpDamage,
-                                                                               .percent = 吸血百分比}}}}}};
+            .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AttackDamage},
+            .actions = {ChangeResourceAction{
+                .amount = EffectNumber{.base = EffectNumberBase::FinalHpDamage, .percent = 吸血百分比}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -383,89 +304,78 @@ struct SkillLifeSteal final : GameplayEffectDefinition
         }
         return std::format("攻擊吸血{}%", 吸血百分比);
     }
-    std::string describeWithGlossary(EffectDescriptionContext context) const override
+    std::string describeWithGlossary(EffectDescriptionContext context) const
     {
         return describe(context.withStyle(EffectDescriptionStyle::Compact));
     }
 };
 
-
-
-struct HitMpRecovery final : GameplayEffectDefinition
+struct OnHitRecovery
 {
-    int 內力{};
-    static constexpr std::string_view Name = "命中回內";
-    static constexpr auto Parameters = std::array<Parameter<HitMpRecovery>, 1>{
-        {Parameter<HitMpRecovery>{{"內力", 0, 1000000}, &HitMpRecovery::內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    std::string_view name;
+    std::string_view resourceName;
+    BattleResource resource;
+    EffectHealKind healKind = EffectHealKind::Direct;
+};
+
+constexpr OnHitRecovery recoverMp{"命中回內", "內力", BattleResource::Mp};
+constexpr OnHitRecovery recoverHp{"命中回血", "生命", BattleResource::Hp, EffectHealKind::OnHit};
+
+template<const OnHitRecovery& Recovery>
+struct HitRecovery : EffectFields
+{
+    static constexpr auto Name = Recovery.name;
+    int 回復量 = field({Recovery.resourceName, 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::DamageResolved,
-                       .conditions = {DamagePerspectiveCondition{}, AcceptedHitCondition{}},
-                       .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                              .amount = EffectNumber{.flat = 內力}}}}}};
+        return {{.event = EffectEvent::DamageResolved,
+            .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AcceptedHit},
+            .actions = {ChangeResourceAction{.resource = Recovery.resource,
+                .amount = {.flat = 回復量}, .healKind = Recovery.healKind}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+
+    std::string describe(EffectDescriptionContext) const
     {
-        return std::format("命中時回復{}內力", 內力);
+        return std::format("命中時回復{}{}", 回復量, Recovery.resourceName);
     }
 };
 
-struct PeriodicHealthRecovery final : GameplayEffectDefinition
+struct PeriodicHealthRecovery : EffectFields
 {
-    int 間隔幀數{};
-    int 生命百分比{};
     static constexpr std::string_view Name = "定時生命回復";
-    static constexpr auto Parameters = std::array<Parameter<PeriodicHealthRecovery>, 2>{
-        {Parameter<PeriodicHealthRecovery>{{"間隔幀數", 1, 1000000}, &PeriodicHealthRecovery::間隔幀數},
-         Parameter<PeriodicHealthRecovery>{{"生命百分比", 0, 1000000}, &PeriodicHealthRecovery::生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 間隔幀數 = field({"間隔幀數", 1, 1000000});
+    int 生命百分比 = field({"生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::FrameAdvanced,
-                           .intervalFrames = 間隔幀數,
-                           .actions = {EffectAction{
-                               .value = ChangeResourceAction{
-                                   .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
-                                   .healKind = EffectHealKind::Regeneration}}}}};
+            .intervalFrames = 間隔幀數,
+            .actions = {ChangeResourceAction{
+                .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
+                .healKind = EffectHealKind::Regeneration}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("每{}回復自身最大生命的{}%", context.duration(間隔幀數), 生命百分比);
     }
 };
 
 template <bool Berserk = false>
-struct LowHealthEmergencyHeal final : GameplayEffectDefinition
+struct LowHealthEmergencyHeal : EffectFields
 {
-    int 生命門檻百分比{};
-    int 治療生命百分比{};
-    int 暴擊百分比{};
-    int 攻速加成百分比{};
-    int 吸血百分比{};
-    int 持續幀數{};
     static constexpr std::string_view Name = Berserk ? "低血緊急回血狂暴" : "低血緊急回血";
-    static constexpr auto Parameters = []
+    int 生命門檻百分比 = field({"生命門檻百分比", 0, 100});
+    int 治療生命百分比 = field({"治療生命百分比", 0, 1000000});
+    int 暴擊百分比 = field({"暴擊百分比", 0, 1000000}, Berserk);
+    int 攻速加成百分比 = field({"攻速加成百分比", 0, 1000000}, Berserk);
+    int 吸血百分比 = field({"吸血百分比", 0, 1000000}, Berserk);
+    int 持續幀數 = field({"持續幀數", 1, 1000000}, Berserk);
+
+    std::vector<EffectRule> buildRules() const
     {
-        if constexpr (Berserk)
-            return std::array<Parameter<LowHealthEmergencyHeal>, 6>{{
-                {{"生命門檻百分比", 0, 1000000}, &LowHealthEmergencyHeal::生命門檻百分比},
-                {{"治療生命百分比", 0, 1000000}, &LowHealthEmergencyHeal::治療生命百分比},
-                {{"暴擊百分比", 0, 1000000}, &LowHealthEmergencyHeal::暴擊百分比},
-                {{"攻速加成百分比", 0, 1000000}, &LowHealthEmergencyHeal::攻速加成百分比},
-                {{"吸血百分比", 0, 1000000}, &LowHealthEmergencyHeal::吸血百分比},
-                {{"持續幀數", 1, 1000000}, &LowHealthEmergencyHeal::持續幀數}}};
-        else
-            return std::array<Parameter<LowHealthEmergencyHeal>, 2>{{
-                {{"生命門檻百分比", 0, 1000000}, &LowHealthEmergencyHeal::生命門檻百分比},
-                {{"治療生命百分比", 0, 1000000}, &LowHealthEmergencyHeal::治療生命百分比}}};
-    }();
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        std::vector<EffectAction> actions{EffectAction{.value = ChangeResourceAction{
-            .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 治療生命百分比}}}};
+        std::vector<EffectAction> actions{ChangeResourceAction{
+            .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 治療生命百分比}}};
         if constexpr (Berserk)
         {
             auto berserk = berserkActions(暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數, true);
@@ -476,7 +386,7 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
             .maxActivations = 1,
             .actions = std::move(actions)}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         auto text = std::format("每戰生命首次低於{}%時，回復最大生命的{}%", 生命門檻百分比, 治療生命百分比);
         if constexpr (Berserk)
@@ -485,477 +395,385 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
     }
 };
 
-struct HitStealMp final : GameplayEffectDefinition
+struct HitStealMp : EffectFields
 {
-    int 內力{};
     static constexpr std::string_view Name = "命中奪內";
-    static constexpr auto Parameters
-        = std::array<Parameter<HitStealMp>, 1>{{Parameter<HitStealMp>{{"內力", 0, 1000000}, &HitStealMp::內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 內力 = field({"內力", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::DamageResolved,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                       .conditions = {DamagePerspectiveCondition{}, AcceptedHitCondition{}},
-                       .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                              .amount = EffectNumber{.flat = 內力},
-                                                                              .kind = ResourceChangeKind::Drain}}}}};
+        return {EffectRule{.event = EffectEvent::DamageResolved,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AcceptedHit},
+            .actions = {ChangeResourceAction{.resource = BattleResource::Mp,
+                .amount = EffectNumber{.flat = 內力},
+                .kind = ResourceChangeKind::Drain}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("命中時從目標奪取{}內力", 內力);
     }
 };
 
-struct KillHeal final : GameplayEffectDefinition
+struct KillHeal : EffectFields
 {
-    int 生命百分比{};
     static constexpr std::string_view Name = "擊殺回血";
-    static constexpr auto Parameters
-        = std::array<Parameter<KillHeal>, 1>{{Parameter<KillHeal>{{"生命百分比", 0, 1000000}, &KillHeal::生命百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命百分比 = magnitude({"生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .conditions = {DamagePerspectiveCondition{}, DamageKilledTargetCondition{}},
-                           .actions = {EffectAction{
-                               .value = ChangeResourceAction{
-                                   .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
-                                   .healKind = EffectHealKind::KillReward}}}}};
+            .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::KilledTarget},
+            .actions = {ChangeResourceAction{
+                .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
+                .healKind = EffectHealKind::KillReward}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("擊殺敵人時，回復自身最大生命的{}%", 生命百分比);
     }
 };
 
-struct HealingAura final : GameplayEffectDefinition
+struct HealingAura : EffectFields
 {
-    int 半徑格數{};
-    int 間隔幀數{};
-    int 治療點數{};
     static constexpr std::string_view Name = "友軍治療光環";
-    static constexpr auto Parameters = std::array<Parameter<HealingAura>, 3>{
-        {Parameter<HealingAura>{{"半徑格數", 1, 1000000}, &HealingAura::半徑格數},
-         Parameter<HealingAura>{{"間隔幀數", 1, 1000000}, &HealingAura::間隔幀數},
-         Parameter<HealingAura>{{"治療點數", 0, 1000000}, &HealingAura::治療點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 間隔幀數 = field({"間隔幀數", 1, 1000000});
+    int 治療點數 = field({"治療點數", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::FrameAdvanced,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
-                                                  .radiusTiles = 半徑格數,
-                                                  .team = EffectTeamFilter::Ally,
-                                                  .excludeOwner = true},
-                       .intervalFrames = 間隔幀數,
-                       .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 治療點數},
-                                                                              .healKind = EffectHealKind::Aura}}}}};
+        return {EffectRule{.event = EffectEvent::FrameAdvanced,
+            .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
+                .radiusTiles = 半徑格數,
+                .team = EffectTeamFilter::Ally,
+                .excludeOwner = true},
+            .intervalFrames = 間隔幀數,
+            .actions = {
+                ChangeResourceAction{.amount = EffectNumber{.flat = 治療點數}, .healKind = EffectHealKind::Aura}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("每{}為{}格內的其他友軍回復{}生命", context.duration(間隔幀數), 半徑格數, 治療點數);
     }
 };
 
-struct AttackSpeedAura final : GameplayEffectDefinition
+struct AttackSpeedAura : EffectFields
 {
-    int 半徑格數{};
-    int 間隔幀數{};
-    int 持續幀數{};
-    int 攻速百分比{};
     static constexpr std::string_view Name = "友軍攻速光環";
-    static constexpr auto Parameters = std::array<Parameter<AttackSpeedAura>, 4>{
-        { Parameter<AttackSpeedAura>{ { "半徑格數", 1, 1000000 }, &AttackSpeedAura::半徑格數 },
-            Parameter<AttackSpeedAura>{ { "間隔幀數", 1, 1000000 }, &AttackSpeedAura::間隔幀數 },
-            Parameter<AttackSpeedAura>{ { "持續幀數", 1, 1000000 }, &AttackSpeedAura::持續幀數 },
-            Parameter<AttackSpeedAura>{ { "攻速百分比", 0, 1000000 }, &AttackSpeedAura::攻速百分比 } }
-    };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 間隔幀數 = field({"間隔幀數", 1, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+    int 攻速百分比 = field({"攻速百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{ .event = EffectEvent::FrameAdvanced,
-            .selector = EffectSelector{ .kind = EffectSelectorKind::UnitsInRadius,
+        return {EffectRule{.event = EffectEvent::FrameAdvanced,
+            .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
                 .radiusTiles = 半徑格數,
                 .team = EffectTeamFilter::Ally,
-                .excludeOwner = true },
+                .excludeOwner = true},
             .intervalFrames = 間隔幀數,
             .initialIntervalFrames = 1,
-            .actions
-            = { EffectAction{ .value = ModifyAttributeAction{
-                                  .attribute = BattleAttribute::AttackSpeed,
-                                  .amount = EffectNumber{ .flat = 攻速百分比 },
-                                  .operation = AttributeOperation::PercentagePointAdd,
-                                  .durationFrames = 持續幀數,
-                                  .stack = EffectStackPolicy::KeepStrongest } } } } };
+            .actions = {ModifyAttributeAction{.attribute = BattleAttribute::AttackSpeed,
+                .amount = EffectNumber{.flat = 攻速百分比},
+                .operation = AttributeOperation::PercentagePointAdd,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::KeepStrongest}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("使{}格內其他友軍攻速+{}%（同來源不疊加）", 半徑格數, 攻速百分比);
     }
 };
 
-struct ChanceCastTeamMp final : GameplayEffectDefinition
+struct ChanceCastTeamMp : EffectFields
 {
-    int 機率百分比{};
-    int 內力{};
     static constexpr std::string_view Name = "機率出招全隊回內";
-    static constexpr auto Parameters = std::array<Parameter<ChanceCastTeamMp>, 2>{
-        {Parameter<ChanceCastTeamMp>{{"機率百分比", 0, 100}, &ChanceCastTeamMp::機率百分比},
-         Parameter<ChanceCastTeamMp>{{"內力", 0, 1000000}, &ChanceCastTeamMp::內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 內力 = field({"內力", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::AttackCommitted,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                       .chancePct = 機率百分比,
-                       .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                              .amount = EffectNumber{.flat = 內力}}}}}};
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
+            .chancePct = 機率百分比,
+            .actions = {ChangeResourceAction{.resource = BattleResource::Mp, .amount = EffectNumber{.flat = 內力}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招時有{}%機率使全隊各回復{}內力", 機率百分比, 內力);
     }
 };
 
-struct ChanceCastTeamShield final : GameplayEffectDefinition
+struct ChanceCastTeamShield : EffectFields
 {
-    int 機率百分比{};
-    int 護盾點數{};
     static constexpr std::string_view Name = "機率出招全隊護盾";
-    static constexpr auto Parameters = std::array<Parameter<ChanceCastTeamShield>, 2>{
-        {Parameter<ChanceCastTeamShield>{{"機率百分比", 0, 100}, &ChanceCastTeamShield::機率百分比},
-         Parameter<ChanceCastTeamShield>{{"護盾點數", 0, 1000000}, &ChanceCastTeamShield::護盾點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 護盾點數 = field({"護盾點數", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
             .chancePct = 機率百分比,
-            .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Shield,
-                                                                   .amount = EffectNumber{.flat = 護盾點數},
-                                                                   .kind = ResourceChangeKind::RefreshToAtLeast}}}}};
+            .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
+                .amount = EffectNumber{.flat = 護盾點數},
+                .kind = ResourceChangeKind::RefreshToAtLeast}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招時有{}%機率讓全隊每人的護盾至少達到{}點", 機率百分比, 護盾點數);
     }
 };
 
-struct HitHeal final : GameplayEffectDefinition
+struct HitAfflictedShield : EffectFields
 {
-    int 生命{};
-    static constexpr std::string_view Name = "命中回血";
-    static constexpr auto Parameters
-        = std::array<Parameter<HitHeal>, 1>{{Parameter<HitHeal>{{"生命", 0, 1000000}, &HitHeal::生命}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {
-            EffectRule{.event = EffectEvent::DamageResolved,
-                       .conditions = {DamagePerspectiveCondition{}, AcceptedHitCondition{}},
-                       .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 生命},
-                                                                              .healKind = EffectHealKind::OnHit}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("命中時回復{}生命", 生命);
-    }
-};
-
-struct HitAfflictedShield final : GameplayEffectDefinition
-{
-    int 生命百分比{};
-    int 護盾上限百分比{};
     static constexpr std::string_view Name = "命中負面敵人護盾";
-    static constexpr auto Parameters = std::array<Parameter<HitAfflictedShield>, 2>{
-        {Parameter<HitAfflictedShield>{{"生命百分比", 1, 1000000}, &HitAfflictedShield::生命百分比},
-         Parameter<HitAfflictedShield>{{"護盾上限百分比", 1, 1000000}, &HitAfflictedShield::護盾上限百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命百分比 = field({"生命百分比", 1, 1000000});
+    int 護盾上限百分比 = field({"護盾上限百分比", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::DamageResolved,
+        return {EffectRule{.event = EffectEvent::DamageResolved,
             .selector = EffectSelector{.kind = EffectSelectorKind::Self},
-            .conditions = {DamagePerspectiveCondition{}, AcceptedHitCondition{}, EventTargetHasNegativeStatusCondition{}},
-            .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCastPerTarget, .maxEvaluations = 1},
-            .actions = {EffectAction{.value = ChangeResourceAction{
-                .resource = BattleResource::Shield,
+            .conditions = {EffectCheck::OwnerDealtDamage,
+                EffectCheck::AcceptedHit,
+                EffectCheck::EnemyHadNegativeStatus},
+            .activationLimit =
+                EffectActivationLimit{.scope = EffectActivationScope::PerCastPerTarget, .maxEvaluations = 1},
+            .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
                 .amount = EffectNumber{.base = EffectNumberBase::SourceMaxHp, .percent = 生命百分比},
                 .kind = ResourceChangeKind::Grant,
-                .sourceShieldMaxHpPct = 護盾上限百分比}}}}};
+                .sourceShieldMaxHpPct = 護盾上限百分比}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("每招首次命中有負面狀態的敵人時，獲得最大生命{}%的護盾，上限為最大生命的{}%",
             生命百分比, 護盾上限百分比);
     }
 };
 
-struct DeathHealMembers final : GameplayEffectDefinition
+struct DeathHealMembers : EffectFields
 {
-    int 生命百分比{};
     static constexpr std::string_view Name = "陣亡治療羈絆成員";
-    static constexpr auto Parameters = std::array<Parameter<DeathHealMembers>, 1>{
-        {Parameter<DeathHealMembers>{{"生命百分比", 0, 1000000}, &DeathHealMembers::生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命百分比 = field({"生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::UnitDied,
+        return {EffectRule{.event = EffectEvent::UnitDied,
             .selector = EffectSelector{.kind = EffectSelectorKind::ComboMembers, .team = EffectTeamFilter::Ally},
-            .actions = {EffectAction{
-                .value = ChangeResourceAction{
-                    .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比, .minimum = 1},
-                    .healKind = EffectHealKind::DeathMedical,
-                    .healSourcePolicy = EffectHealSourcePolicy::AllowDead}}}}};
+            .actions = {ChangeResourceAction{
+                .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比, .minimum = 1},
+                .healKind = EffectHealKind::DeathMedical,
+                .healSourcePolicy = EffectHealSourcePolicy::AllowDead}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("陣亡時，其他羈絆成員各回復自身最大生命的{}%", 生命百分比);
     }
 };
 
-struct UltimateReleaseTeamHeal final : GameplayEffectDefinition
+struct UltimateReleaseTeamHeal : EffectFields
 {
-    int 生命{};
-    int 每星治療{};
     static constexpr std::string_view Name = "施放絕招後治療";
-    static constexpr auto Parameters = std::array<Parameter<UltimateReleaseTeamHeal>, 2>{
-        {Parameter<UltimateReleaseTeamHeal>{{"生命", 0, 1000000, {}, 0}, &UltimateReleaseTeamHeal::生命},
-         Parameter<UltimateReleaseTeamHeal>{{"每星治療", 0, 1000000, {}, 0}, &UltimateReleaseTeamHeal::每星治療}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命 = field({"生命", 0, 1000000, {}, 0});
+    int 每星治療 = field({"每星治療", 0, 1000000, {}, 0});
+
+    std::vector<EffectRule> buildRules() const
     {
         auto heal = recoveryAmount(BattleResource::Hp, 生命, 每星治療, 0);
         heal.healKind = EffectHealKind::Team;
         return {EffectRule{.event = EffectEvent::UltimateCommitted,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                           .scheduledMpBarReleaseOnly = true,
-                           .actions = {EffectAction{.value = heal}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
+            .scheduledMpBarReleaseOnly = true,
+            .actions = {heal}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("施放絕招後，全隊各回復{}生命", recoveryDescription(生命, 每星治療, 0));
     }
 };
 
-struct ChanceHitTeamHeal final : GameplayEffectDefinition
+struct ChanceHitTeamHeal : EffectFields
 {
-    int 機率百分比{};
-    int 生命百分比{};
     static constexpr std::string_view Name = "命中機率全隊回血";
-    static constexpr auto Parameters = std::array<Parameter<ChanceHitTeamHeal>, 2>{
-        {Parameter<ChanceHitTeamHeal>{{"機率百分比", 0, 100}, &ChanceHitTeamHeal::機率百分比},
-         Parameter<ChanceHitTeamHeal>{{"生命百分比", 0, 1000000}, &ChanceHitTeamHeal::生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 生命百分比 = field({"生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                           .conditions = {DamagePerspectiveCondition{}, AcceptedHitCondition{}},
-                           .chancePct = 機率百分比,
-                           .actions = {EffectAction{
-                               .value = ChangeResourceAction{
-                                   .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
-                                   .healKind = EffectHealKind::Team}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
+            .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AcceptedHit},
+            .chancePct = 機率百分比,
+            .actions = {ChangeResourceAction{
+                .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
+                .healKind = EffectHealKind::Team}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("命中時有{}%機率使全隊各回復自身最大生命的{}%", 機率百分比, 生命百分比);
     }
 };
 
-struct CastDrainEnemyMp final : GameplayEffectDefinition
+struct CastDrainEnemyMp : EffectFields
 {
-    int 內力{};
     static constexpr std::string_view Name = "出招全敵扣內";
-    static constexpr auto Parameters = std::array<Parameter<CastDrainEnemyMp>, 1>{
-        {Parameter<CastDrainEnemyMp>{{"內力", 0, 1000000}, &CastDrainEnemyMp::內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 內力 = field({"內力", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::AttackCommitted,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::Enemies},
-                       .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
-                                                                              .amount = EffectNumber{.flat = 內力},
-                                                                              .kind = ResourceChangeKind::Remove}}}}};
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = EffectSelectorKind::Enemies},
+            .actions = {ChangeResourceAction{.resource = BattleResource::Mp,
+                .amount = EffectNumber{.flat = 內力},
+                .kind = ResourceChangeKind::Remove}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招時使所有敵人各失去{}內力", 內力);
     }
 };
 
-struct InitialHealthShield final : GameplayEffectDefinition
+struct InitialHealthShield : EffectFields
 {
-    int 生命百分比{};
     static constexpr std::string_view Name = "開場生命護盾";
-    static constexpr auto Parameters = std::array<Parameter<InitialHealthShield>, 1>{
-        {Parameter<InitialHealthShield>{{"生命百分比", 0, 1000000}, &InitialHealthShield::生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命百分比 = field({"生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.actions = {EffectAction{
-                               .value = ChangeResourceAction{
-                                   .resource = BattleResource::Shield,
-                                   .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
-                                   .kind = ResourceChangeKind::Grant}}}}};
+        return {EffectRule{.actions = {ChangeResourceAction{.resource = BattleResource::Shield,
+                               .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
+                               .kind = ResourceChangeKind::Grant}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("開場獲得自身最大生命{}%的護盾", 生命百分比);
     }
 };
 
-struct ClearMelodyShield final : GameplayEffectDefinition
+struct ClearMelodyShield : EffectFields
 {
-    int 出招次數{};
-    int 生命護盾百分比{};
     static constexpr std::string_view Name = "清音護心";
-    static constexpr auto Parameters = std::array<Parameter<ClearMelodyShield>, 2>{{
-        {{"出招次數", 1, 1000}, &ClearMelodyShield::出招次數},
-        {{"生命護盾百分比", 1, 1000000}, &ClearMelodyShield::生命護盾百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 出招次數 = field({"出招次數", 1, 1000});
+    int 生命護盾百分比 = field({"生命護盾百分比", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::LowestHpAllies, .count = 1},
             .everyNthEvent = 出招次數 == 1 ? 0 : 出招次數,
             .naturalCastsOnly = true,
-            .actions = {EffectAction{.value = ChangeResourceAction{
-                .resource = BattleResource::Shield,
+            .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
                 .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命護盾百分比},
                 .kind = ResourceChangeKind::Grant,
                 .sourceShieldMaxHpPct = 生命護盾百分比,
-                .activationLog = "清音護心"}}}}};
+                .activationLog = "清音護心"}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("每自主出招{}次，為我方生命比例最低者補足其最大生命{}%的護盾，可選中自身",
             出招次數, 生命護盾百分比);
     }
 };
 
-struct BrahmaShield final : GameplayEffectDefinition
+struct BrahmaShield : EffectFields
 {
-    int 生命護盾百分比{};
     static constexpr std::string_view Name = "梵音護體";
-    static constexpr auto Parameters = std::array<Parameter<BrahmaShield>, 1>{{
-        {{"生命護盾百分比", 1, 1000000}, &BrahmaShield::生命護盾百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命護盾百分比 = field({"生命護盾百分比", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::UltimateCommitted,
             .naturalCastsOnly = true,
-            .actions = {EffectAction{.value = ChangeResourceAction{
-                .resource = BattleResource::Shield,
+            .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
                 .amount = {.base = EffectNumberBase::TargetMaxHp, .percent = 生命護盾百分比},
                 .kind = ResourceChangeKind::Grant,
                 .sourceShieldMaxHpPct = 生命護盾百分比,
-                .activationLog = "梵音護體"}}}}};
+                .activationLog = "梵音護體"}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("自主施放絕招時，將此護盾補至自身最大生命的{}%", 生命護盾百分比);
     }
 };
 
-struct WitheringBloomMeditation final : GameplayEffectDefinition
+struct WitheringBloomMeditation : EffectFields
 {
-    int 減傷百分比{};
-    int 持續幀數{};
-    int 生命治療百分比{};
     static constexpr std::string_view Name = "枯榮禪境";
-    static constexpr auto Parameters = std::array<Parameter<WitheringBloomMeditation>, 3>{{
-        {{"減傷百分比", 0, 100}, &WitheringBloomMeditation::減傷百分比},
-        {{"持續幀數", 1, 1000000}, &WitheringBloomMeditation::持續幀數},
-        {{"生命治療百分比", 0, 1000000}, &WitheringBloomMeditation::生命治療百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 減傷百分比 = field({"減傷百分比", 0, 100});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+    int 生命治療百分比 = field({"生命治療百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        const auto heal = EffectAction{.value = ChangeResourceAction{
-            .resource = BattleResource::Hp,
+        const auto heal = ChangeResourceAction{.resource = BattleResource::Hp,
             .amount = {.base = EffectNumberBase::TargetMaxHp, .percent = 生命治療百分比},
             .kind = ResourceChangeKind::Restore,
-            .activationLog = "枯榮禪境・榮"}};
-        return {
+            .activationLog = "枯榮禪境・榮"};
+        return {EffectRule{.event = EffectEvent::UltimateCommitted,
+                    .everyNthEvent = 2,
+                    .eventOrdinalOffset = 1,
+                    .naturalCastsOnly = true,
+                    .actions = {ModifyAttributeAction{.attribute = BattleAttribute::DamageReduction,
+                        .amount = {.flat = 減傷百分比},
+                        .operation = AttributeOperation::PercentagePointAdd,
+                        .durationFrames = 持續幀數,
+                        .stack = EffectStackPolicy::Refresh}}},
             EffectRule{.event = EffectEvent::UltimateCommitted,
-                .everyNthEvent = 2, .eventOrdinalOffset = 1, .naturalCastsOnly = true,
-                .actions = {EffectAction{.value = ModifyAttributeAction{
-                    .attribute = BattleAttribute::DamageReduction,
-                    .amount = {.flat = 減傷百分比},
-                    .operation = AttributeOperation::PercentagePointAdd,
-                    .durationFrames = 持續幀數, .stack = EffectStackPolicy::Refresh}}}},
-            EffectRule{.event = EffectEvent::UltimateCommitted,
-                .selector = {.kind = EffectSelectorKind::LowestHpAllies, .count = 2,
+                .selector = {.kind = EffectSelectorKind::LowestHpAllies,
+                    .count = 2,
                     .requiredTarget = EffectRequiredTarget::Self},
-                .everyNthEvent = 2, .naturalCastsOnly = true,
+                .everyNthEvent = 2,
+                .naturalCastsOnly = true,
                 .actions = {heal}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("自主絕招交替觸發枯、榮。枯先觸發，減傷{}%持續{}。榮使自身與生命比例最低的另一名友軍各回復最大生命的{}%",
             減傷百分比, context.duration(持續幀數), 生命治療百分比);
     }
 };
 
-struct YangFingerSalvation final : GameplayEffectDefinition
+struct YangFingerSalvation : EffectFields
 {
-    int 每名敵人治療百分比{};
-    int 敵人數上限{};
     static constexpr std::string_view Name = "一陽濟世";
-    static constexpr auto Parameters = std::array<Parameter<YangFingerSalvation>, 2>{{
-        {{"每名敵人治療百分比", 1, 1000000}, &YangFingerSalvation::每名敵人治療百分比},
-        {{"敵人數上限", 1, 100}, &YangFingerSalvation::敵人數上限}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 每名敵人治療百分比 = field({"每名敵人治療百分比", 1, 1000000});
+    int 敵人數上限 = field({"敵人數上限", 1, 100});
+
+    std::vector<EffectRule> buildRules() const
     {
-        std::vector<EffectAction> actions;
-        for (int count = 1; count <= 敵人數上限; ++count)
-        {
-            auto branch = std::make_shared<ConditionalEffectAction>();
-            branch->conditions = {CastDistinctTargetCountAtLeastCondition{.count = count}};
-            branch->whenTrue = {EffectAction{.value = ChangeResourceAction{
-                    .resource = BattleResource::Hp,
-                    .amount = {.base = EffectNumberBase::TargetMaxHp, .percent = 每名敵人治療百分比 * count},
-                    .kind = ResourceChangeKind::Restore, .activationLog = "一陽濟世"}}};
-            branch->whenFalse = std::move(actions);
-            actions = {EffectAction{.value = std::move(branch)}};
-        }
         return {EffectRule{.event = EffectEvent::CastSettled,
             .selector = {.kind = EffectSelectorKind::LowestHpAllies, .count = 1},
             .conditions = {CastDistinctTargetCountAtLeastCondition{.count = 1}},
-            .naturalCastsOnly = true, .actions = std::move(actions)}};
+            .naturalCastsOnly = true,
+            .actions = {ChangeResourceAction{.resource = BattleResource::Hp,
+                .amount = {.base = EffectNumberBase::TargetMaxHp, .percent = 每名敵人治療百分比},
+                .kind = ResourceChangeKind::Restore,
+                .distinctHitLimit = 敵人數上限,
+                .activationLog = "一陽濟世"}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("自主出招結束時，為我方生命比例最低者回血。每命中一名不同敵人，回復受療者最大生命的{}%，最多計{}名",
             每名敵人治療百分比, 敵人數上限);
     }
 };
 
-struct PoisonConversion final : GameplayEffectDefinition
+struct PoisonConversion : EffectFields
 {
-    int 毒傷轉化百分比{};
-    int 治療上限窗口幀數{};
-    int 治療上限生命百分比{};
     static constexpr std::string_view Name = "化毒養身";
-    static constexpr auto Parameters = std::array<Parameter<PoisonConversion>, 3>{{
-        {{"毒傷轉化百分比", 0, 100}, &PoisonConversion::毒傷轉化百分比},
-        {{"治療上限窗口幀數", 1, 1000000}, &PoisonConversion::治療上限窗口幀數},
-        {{"治療上限生命百分比", 0, 1000000}, &PoisonConversion::治療上限生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 毒傷轉化百分比 = field({"毒傷轉化百分比", 0, 100});
+    int 治療上限窗口幀數 = field({"治療上限窗口幀數", 1, 1000000});
+    int 治療上限生命百分比 = field({"治療上限生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.actions = {EffectAction{.value = StateMachineAction{
-            ConfigurePoisonConversionAction{毒傷轉化百分比, 治療上限窗口幀數, 治療上限生命百分比}}}}}};
+        return {EffectRule{
+            .actions = {ConfigurePoisonConversionAction{毒傷轉化百分比, 治療上限窗口幀數, 治療上限生命百分比}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("將自身造成的中毒傷害按{}%轉為回血，該次傷害扣除實際回復量。任意{}內最多回復自身最大生命的{}%",
             毒傷轉化百分比, context.duration(治療上限窗口幀數), 治療上限生命百分比);
@@ -987,7 +805,7 @@ void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<HealRemovePoisonBleed>());
     entries.push_back(registration<ReceivedDamageShield>());
     entries.push_back(registration<SkillLifeSteal>());
-    entries.push_back(registration<HitMpRecovery>());
+    entries.push_back(registration<HitRecovery<recoverMp>>());
     entries.push_back(registration<PeriodicHealthRecovery>());
     entries.push_back(registration<LowHealthEmergencyHeal<>>());
     entries.push_back(registration<LowHealthEmergencyHeal<true>>());
@@ -997,7 +815,7 @@ void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<AttackSpeedAura>());
     entries.push_back(registration<ChanceCastTeamMp>());
     entries.push_back(registration<ChanceCastTeamShield>());
-    entries.push_back(registration<HitHeal>());
+    entries.push_back(registration<HitRecovery<recoverHp>>());
     entries.push_back(registration<HitAfflictedShield>());
     entries.push_back(registration<DeathHealMembers>());
     entries.push_back(registration<UltimateReleaseTeamHeal>());

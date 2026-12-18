@@ -2,19 +2,16 @@
 #define KYS_SRC_BATTLE_BATTLE_UNIT_STORE_H
 
 #include "../BattleUnitIdentity.h"
-#include "BattleOperation.h"
+#include "BattleAttackForm.h"
 #include "BattleTypes.h"
 #include "BattleUnitValues.h"
 
 #include <array>
-#include <map>
+#include <optional>
 #include <string>
 
 namespace KysChess::Battle
 {
-
-struct BattleDamageUnitState;
-class BattleRuntimeUnits;
 
 struct BattleGridTransform
 {
@@ -54,6 +51,38 @@ struct BattleStride
     }
 };
 
+struct BattleAttackPayload;
+
+struct BattleCastSkillState
+{
+    int id = -1;
+    std::string name;
+    int soundId = -1;
+    int hurtType = 0;
+    int magicType = -1;
+    int visualEffectId = -1;
+    int selectDistance = 1;
+    int projectileSpeedMultiplierPct = 100;
+    int travelPct = 100;
+    int actProperty = 0;
+    int magicPower = 0;
+    int extraProjectileCount = 0;
+    double reach{ };
+    double blinkReach = 0.0;
+    BattleAttackForm form = BattleAttackForm::Melee;
+    void applyTo(BattleAttackPayload& attack) const;
+    BattleOperationType operation() const { return id < 0 ? BattleOperationType::None : battleSkillOperation(form); }
+};
+
+struct BattleActionPlanSeed
+{
+    bool hasEquippedSkill = false;
+    BattleCastSkillState normalSkill;
+    BattleCastSkillState ultimateSkill;
+};
+
+// Setup and simulation share these fields. Renderers and reports can read
+// this part of a live unit without including status or effect execution state.
 struct BattleRuntimeUnit
 {
     int id = -1;
@@ -68,15 +97,13 @@ struct BattleRuntimeUnit
     int feignedDeathFrames = 0;
     BattleUnitVitals vitals;
     BattleUnitStats stats;
-    BattleUnitMotion motion;
+    BattleMovementPhysicsState motion;
     BattleUnitAnimationState animation;
-    bool haveAction = false;
-    BattleOperationType operationType = BattleOperationType::None;
     int operationCount = 0;
     int physicalPower = 0;
     int invincible = 0;
     int shield = 0;
-    std::map<int, int> actPropertiesByMagicType;
+    std::array<std::optional<int>, 5> actPropertiesByMagicType;
     Point grid;
     bool canAttack = true;
     double reach = 0.0;
@@ -86,13 +113,21 @@ struct BattleRuntimeUnit
     int weaponId = -1;
     int armorId = -1;
     int chessInstanceId = -1;
+    std::optional<BattleActionPlanSeed> actionPlan;
 
     // Combat facing also determines hit shaping and cast aim. Only the sprite turns while walking.
     BattleStride stride;
 
+    int proficiency(int magicType, int fallback = 0) const
+    {
+        if (magicType < 0 || magicType >= static_cast<int>(actPropertiesByMagicType.size()))
+            return fallback;
+        return actPropertiesByMagicType[magicType].value_or(fallback);
+    }
+
     Pointf spriteFacing() const
     {
-        if (alive && !haveAction && animation.actType < 0 && stride.direction.norm() > 0.01f)
+        if (alive && !animation.acting() && animation.actType < 0 && stride.direction.norm() > 0.01f)
             return stride.direction;
         return motion.facing;
     }
@@ -104,10 +139,6 @@ struct BattleRuntimeUnit
 };
 
 constexpr double BattleRuntimeMoveSpeedDivisor = 22.0;
-
-int findNearestEnemyUnitId(const BattleRuntimeUnits& units, int sourceUnitId);
-int findFarthestEnemyUnitId(const BattleRuntimeUnits& units, int sourceUnitId);
-BattleUnitState makeBattleMovementPlanUnit(const BattleRuntimeUnit& unit, double moveSpeedDivisor);
 
 }  // namespace KysChess::Battle
 

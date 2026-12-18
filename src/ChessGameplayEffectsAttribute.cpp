@@ -8,6 +8,120 @@ namespace KysChess::GameplayEffects
 namespace
 {
 
+// Simple attribute bonuses share the same numeric inputs and descriptions.
+struct BonusValue
+{
+    GameplayEffectParameter parameter;
+    std::string_view suffix;
+    bool doubled{};
+};
+
+constexpr BonusValue points{{"點數", -1000000, 1000000}, ""};
+constexpr BonusValue percentage{{"百分比", -1000000, 1000000}, "%"};
+constexpr BonusValue doubledPoints{points.parameter, points.suffix, true};
+constexpr BonusValue doubledPercentage{percentage.parameter, percentage.suffix, true};
+
+enum class BonusTrigger
+{
+    Opening,
+    LastLivingAlly,
+    Kill,
+};
+
+struct AttributeBonus
+{
+    std::string_view name;
+    std::string_view label;
+    BattleAttribute attribute;
+    BonusValue value;
+    AttributeOperation operation = AttributeOperation::FlatAdd;
+    EffectSelectorKind target = EffectSelectorKind::Self;
+    BonusTrigger trigger = BonusTrigger::Opening;
+    std::string_view glossaryLabel;
+};
+
+constexpr AttributeBonus attributeBonuses[]{
+    {"生命上限加成", "最大生命", BattleAttribute::MaxHp, doubledPoints},
+    {"攻擊加成", "攻擊", BattleAttribute::Attack, doubledPoints},
+    {"防禦加成", "防禦", BattleAttribute::Defence, doubledPoints},
+    {"速度加成", "速度", BattleAttribute::Speed, doubledPoints},
+    {"生命上限百分比加成", "最大生命", BattleAttribute::MaxHp, doubledPercentage, AttributeOperation::PercentAdd},
+    {"攻擊百分比加成", "攻擊", BattleAttribute::Attack, doubledPercentage, AttributeOperation::PercentAdd},
+    {"防禦百分比加成", "防禦", BattleAttribute::Defence, doubledPercentage, AttributeOperation::PercentAdd},
+    {"速度百分比加成", "速度", BattleAttribute::Speed, percentage, AttributeOperation::PercentAdd},
+    {"僵直抗性加成", "僵直抗性", BattleAttribute::StaggerResistance, doubledPercentage, AttributeOperation::PercentagePointAdd},
+    {"攻速加成", "攻速", BattleAttribute::AttackSpeed, percentage, AttributeOperation::PercentagePointAdd},
+    {"回內加成", "內力回復量", BattleAttribute::MpRecoveryBonus, percentage, AttributeOperation::PercentagePointAdd},
+    {"閃避率加成", "閃避率", BattleAttribute::DodgeChance, doubledPercentage},
+    {"暴擊率加成", "暴擊率", BattleAttribute::CriticalChance, doubledPercentage},
+    {"技能增傷", "武功傷害", BattleAttribute::SkillDamage, doubledPercentage},
+    {"技能反彈加成", BattleTerms::skillDamageReturnRatio, BattleAttribute::SkillReflectPercent, percentage},
+    {"格擋率加成", "格擋率", BattleAttribute::BlockChance, percentage},
+    {"滑步機率加成", "滑步機率", BattleAttribute::DashChance, percentage},
+    {"全隊生命加成", "全隊最大生命", BattleAttribute::MaxHp, points, AttributeOperation::FlatAdd, EffectSelectorKind::Allies},
+    {"全隊攻擊加成", "全隊攻擊", BattleAttribute::Attack, points, AttributeOperation::FlatAdd, EffectSelectorKind::Allies},
+    {"全隊防禦加成", "全隊防禦", BattleAttribute::Defence, points, AttributeOperation::FlatAdd, EffectSelectorKind::Allies},
+    {"擊殺增加攻擊", "每擊殺一名敵人，攻擊", BattleAttribute::Attack, points,
+        AttributeOperation::FlatAdd, EffectSelectorKind::Self, BonusTrigger::Kill},
+    {"最後存活攻擊加成", "我方僅剩自身時，攻擊", BattleAttribute::Attack, percentage,
+        AttributeOperation::PercentAdd, EffectSelectorKind::Self, BonusTrigger::LastLivingAlly},
+    {"最後存活格擋加成", "我方僅剩自身時，格擋率", BattleAttribute::BlockChance, percentage,
+        AttributeOperation::FlatAdd, EffectSelectorKind::Self, BonusTrigger::LastLivingAlly},
+    {"格擋反招加成", "格擋並嘗試施放絕招反擊的機率", BattleAttribute::CounterUltimateBlockChance, percentage,
+        AttributeOperation::FlatAdd, EffectSelectorKind::Self, BonusTrigger::Opening, "格擋反擊機率"},
+    {"彈道反射", "受遠程彈道命中時，發出回擊彈道的機率", BattleAttribute::ProjectileReflectChance, percentage,
+        AttributeOperation::FlatAdd, EffectSelectorKind::Self, BonusTrigger::Opening, BattleTerms::projectileCounterChance},
+};
+
+class AttributeBonusEffect final : public GameplayEffectDefinition
+{
+public:
+    AttributeBonusEffect(const AttributeBonus& bonus, int amount) : bonus_(bonus), amount_(amount) {}
+
+    std::vector<EffectRule> buildRules() const override
+    {
+        ModifyAttributeAction modifier{.attribute = bonus_.attribute, .amount = {.flat = amount_},
+            .operation = bonus_.operation};
+        switch (bonus_.trigger)
+        {
+        case BonusTrigger::Opening:
+            return {{.selector = {bonus_.target}, .actions = {modifier}}};
+        case BonusTrigger::Kill:
+            return {{.event = EffectEvent::DamageResolved,
+                .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::KilledTarget},
+                .actions = {modifier}}};
+        case BonusTrigger::LastLivingAlly:
+            modifier.durationFrames = 1;
+            modifier.stack = EffectStackPolicy::Refresh;
+            return {{.event = EffectEvent::FrameAdvanced,
+                .conditions = {EffectCheck::LastLivingAlly}, .actions = {modifier}}};
+        }
+        std::unreachable();
+    }
+
+    std::vector<EffectRule> doubledRules() const override
+    {
+        if (!bonus_.value.doubled) return buildRules();
+        const auto& field = bonus_.value.parameter;
+        return AttributeBonusEffect(bonus_, std::clamp(amount_ * 2, field.minimum, field.maximum)).buildRules();
+    }
+
+    std::string describe(EffectDescriptionContext) const override
+    {
+        return std::format("{}{:+}{}", bonus_.label, amount_, bonus_.value.suffix);
+    }
+
+    std::string describeWithGlossary(EffectDescriptionContext) const override
+    {
+        if (bonus_.glossaryLabel.empty()) return {};
+        return std::format("{}{:+}{}", bonus_.glossaryLabel, amount_, bonus_.value.suffix);
+    }
+
+private:
+    const AttributeBonus& bonus_;
+    int amount_;
+};
+
 // Attributes are selected from a fixed set of names; bonus operation is determined by attribute semantics.
 constexpr std::array<std::string_view, 7> AttributeNames{
     "攻擊", "防禦", "速度", "格擋率", "閃避率", "暴擊率", "暴擊傷害"
@@ -20,34 +134,29 @@ constexpr std::array<BattleAttribute, 7> Attributes{
 
 ModifyAttributeAction percentAttribute(int attribute, int percent)
 {
-    return ModifyAttributeAction{
-        .attribute = Attributes[attribute],
-        .amount = EffectNumber{ .flat = percent },
-        .operation = attribute < 3 ? AttributeOperation::PercentAdd : AttributeOperation::PercentagePointAdd
-    };
+    return ModifyAttributeAction{.attribute = Attributes[attribute],
+        .amount = EffectNumber{.flat = percent},
+        .operation = attribute < 3 ? AttributeOperation::PercentAdd : AttributeOperation::PercentagePointAdd};
 }
 
 template <bool Team>
-struct CastTemporaryAttribute final : GameplayEffectDefinition
+struct CastTemporaryAttribute : EffectFields
 {
-    int 屬性{ };
-    int 百分比{ };
-    int 持續幀數{};
     static constexpr std::string_view Name = Team ? "出招全隊臨時屬性加成" : "出招臨時屬性加成";
-    static constexpr auto Parameters = std::array<Parameter<CastTemporaryAttribute>, 3>{ { { { "屬性", 0, 6, AttributeNames }, &CastTemporaryAttribute::屬性 },
-        { { "百分比", -1000000, 1000000 }, &CastTemporaryAttribute::百分比 },
-        { { "持續幀數", 1, 1000000 }, &CastTemporaryAttribute::持續幀數 } } };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 屬性 = field({"屬性", 0, 6, AttributeNames});
+    int 百分比 = field({"百分比", -1000000, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         auto modifier = percentAttribute(屬性, 百分比);
         modifier.durationFrames = 持續幀數;
         modifier.stack = EffectStackPolicy::Refresh;
-        return { EffectRule{ .event = EffectEvent::AttackCommitted,
-            .selector = EffectSelector{ .kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self },
-            .actions = { EffectAction{ .value = modifier } } } };
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self},
+            .actions = {modifier}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：{}{}，{}", Team ? "全隊" : "", compactAttributeDescription(Attributes[屬性], 百分比, true), style.duration(持續幀數));
@@ -57,24 +166,21 @@ struct CastTemporaryAttribute final : GameplayEffectDefinition
     }
 };
 
-struct CastStackAttribute final : GameplayEffectDefinition
+struct CastStackAttribute : EffectFields
 {
-    int 屬性{ };
-    int 每層百分比{ };
-    int 層數上限{};
     static constexpr std::string_view Name = "出招疊加屬性";
-    static constexpr auto Parameters = std::array<Parameter<CastStackAttribute>, 3>{ { { { "屬性", 0, 6, AttributeNames }, &CastStackAttribute::屬性 },
-        { { "每層百分比", -1000000, 1000000 }, &CastStackAttribute::每層百分比 },
-        { { "層數上限", 1, 1000 }, &CastStackAttribute::層數上限 } } };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 屬性 = field({"屬性", 0, 6, AttributeNames});
+    int 每層百分比 = field({"每層百分比", -1000000, 1000000});
+    int 層數上限 = field({"層數上限", 1, 1000});
+
+    std::vector<EffectRule> buildRules() const
     {
         auto modifier = percentAttribute(屬性, 每層百分比);
         modifier.stack = EffectStackPolicy::AddStack;
         modifier.stackLimit = 層數上限;
-        return { EffectRule{ .event = EffectEvent::AttackCommitted, .actions = { EffectAction{ .value = modifier } } } };
+        return {EffectRule{.event = EffectEvent::AttackCommitted, .actions = {modifier}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：{}，上限{}層", compactAttributeDescription(Attributes[屬性], 每層百分比, true), 層數上限);
@@ -83,28 +189,23 @@ struct CastStackAttribute final : GameplayEffectDefinition
     }
 };
 
-struct HitDefencePenalty final : GameplayEffectDefinition
+struct HitDefencePenalty : EffectFields
 {
-    int 防禦百分比{};
-    int 持續幀數{};
     static constexpr std::string_view Name = "命中降低防禦";
-    static constexpr auto Parameters = std::array<Parameter<HitDefencePenalty>, 2>{
-        { Parameter<HitDefencePenalty>{ { "防禦百分比", -1000000, 1000000 }, &HitDefencePenalty::防禦百分比 },
-            Parameter<HitDefencePenalty>{ { "持續幀數", 1, 1000000 }, &HitDefencePenalty::持續幀數 } }
-    };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 防禦百分比 = field({"防禦百分比", -1000000, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{ .event = EffectEvent::MainProjectileBeforeDamage,
-            .selector = EffectSelector{ .kind = EffectSelectorKind::HitTarget },
-            .actions
-            = { EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::Defence,
-                                  .amount = EffectNumber{ .flat = 防禦百分比 },
-                                  .operation = AttributeOperation::PercentAdd,
-                                  .durationFrames = 持續幀數,
-                                  .stack = EffectStackPolicy::Refresh } } } } };
+        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {ModifyAttributeAction{.attribute = BattleAttribute::Defence,
+                .amount = EffectNumber{.flat = 防禦百分比},
+                .operation = AttributeOperation::PercentAdd,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::Refresh}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -114,26 +215,23 @@ struct HitDefencePenalty final : GameplayEffectDefinition
     }
 };
 
-struct SwordAlliesSureHit final : GameplayEffectDefinition
+struct SwordAlliesSureHit : EffectFields
 {
-    int 持續幀數{};
     static constexpr std::string_view Name = "御劍友軍必中";
-    static constexpr auto Parameters = std::array<Parameter<SwordAlliesSureHit>, 1>{
-        {Parameter<SwordAlliesSureHit>{{"持續幀數", 1, 1000000}, &SwordAlliesSureHit::持續幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::AlliesUsingMartialCategory,
-                                                      .requiredMartialCategory = EffectMartialCategory::Sword},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::GuaranteedHit,
-                                                                          .amount = EffectNumber{.flat = 1},
-                                                                          .operation = AttributeOperation::Override,
-                                                                          .durationFrames = 持續幀數,
-                                                                          .stack = EffectStackPolicy::Refresh}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::AlliesUsingMartialCategory,
+                .requiredMartialCategory = EffectMartialCategory::Sword},
+            .actions = {ModifyAttributeAction{.attribute = BattleAttribute::GuaranteedHit,
+                .amount = EffectNumber{.flat = 1},
+                .operation = AttributeOperation::Override,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::Refresh}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -143,32 +241,28 @@ struct SwordAlliesSureHit final : GameplayEffectDefinition
         }
         return std::format("出招：御劍友軍必中{}", style.duration(持續幀數));
     }
-    std::string describeWithGlossary(EffectDescriptionContext context) const override
+    std::string describeWithGlossary(EffectDescriptionContext context) const
     {
         return std::format("出招時，友方御劍角色獲得必中，持續{}；重複觸發刷新時間", context.duration(持續幀數));
     }
 };
 
-struct CastDamageReduction final : GameplayEffectDefinition
+struct CastDamageReduction : EffectFields
 {
-    int 減傷百分比{};
-    int 持續幀數{};
     static constexpr std::string_view Name = "出招減傷";
-    static constexpr auto Parameters = std::array<Parameter<CastDamageReduction>, 2>{
-        {Parameter<CastDamageReduction>{{"減傷百分比", -1000000, 1000000}, &CastDamageReduction::減傷百分比},
-         Parameter<CastDamageReduction>{{"持續幀數", 1, 1000000}, &CastDamageReduction::持續幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 減傷百分比 = field({"減傷百分比", -1000000, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::DamageReduction,
-                                                                    .amount = EffectNumber{.flat = 減傷百分比},
-                                                                    .operation = AttributeOperation::PercentagePointAdd,
-                                                                    .durationFrames = 持續幀數,
-                                                                    .stack = EffectStackPolicy::Refresh}}}}};
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .actions = {ModifyAttributeAction{.attribute = BattleAttribute::DamageReduction,
+                .amount = EffectNumber{.flat = 減傷百分比},
+                .operation = AttributeOperation::PercentagePointAdd,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::Refresh}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -178,109 +272,76 @@ struct CastDamageReduction final : GameplayEffectDefinition
     }
 };
 
-
-struct CastTeamAttack final : GameplayEffectDefinition
+struct TeamStat
 {
-    int 每星攻擊{};
-    int 持續幀數{};
-    static constexpr std::string_view Name = "出招全隊攻擊加成";
-    static constexpr auto Parameters = std::array<Parameter<CastTeamAttack>, 2>{
-        {Parameter<CastTeamAttack>{{"每星攻擊", 0, 1000000}, &CastTeamAttack::每星攻擊},
-         Parameter<CastTeamAttack>{{"持續幀數", 1, 1000000}, &CastTeamAttack::持續幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    std::string_view name;
+    std::string_view parameter;
+    BattleAttribute attribute;
+    std::string_view label;
+    std::string_view abbreviation;
+};
+
+constexpr TeamStat teamAttack{"出招全隊攻擊加成", "每星攻擊", BattleAttribute::Attack, "攻擊", "攻"};
+constexpr TeamStat teamDefence{"出招全隊防禦加成", "每星防禦", BattleAttribute::Defence, "防禦", "防"};
+
+template<const TeamStat& Stat>
+struct CastTeamBonus : EffectFields
+{
+    static constexpr auto Name = Stat.name;
+    int 每星加成 = field({Stat.parameter, 0, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::AttackCommitted,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                       .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                                                                               .amount = EffectNumber{.base = EffectNumberBase::SourceStar,
-                                                                                                      .percent = 每星攻擊 * 100},
-                                                                               .durationFrames = 持續幀數,
-                                                                               .stack = EffectStackPolicy::Refresh}}}}};
+        return {{.event = EffectEvent::AttackCommitted,
+            .selector = {EffectSelectorKind::Allies},
+            .actions = {ModifyAttributeAction{.attribute = Stat.attribute,
+                .amount = {.base = EffectNumberBase::SourceStar, .percent = 每星加成 * 100},
+                .durationFrames = 持續幀數, .stack = EffectStackPolicy::Refresh}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("出招時全隊攻擊每星{:+}，持續{}；重複觸發刷新持續時間", 每星攻擊, style.duration(持續幀數));
-        }
-        return std::format("出招：全隊+{}×星級攻，{}", 每星攻擊, style.duration(持續幀數));
+            return std::format("出招時全隊{}每星{:+}，持續{}；重複觸發刷新持續時間",
+                Stat.label, 每星加成, style.duration(持續幀數));
+        return std::format("出招：全隊+{}×星級{}，{}", 每星加成, Stat.abbreviation, style.duration(持續幀數));
     }
 };
 
-struct CastTeamDefence final : GameplayEffectDefinition
+struct BurningArea : EffectFields
 {
-    int 每星防禦{};
-    int 持續幀數{};
-    static constexpr std::string_view Name = "出招全隊防禦加成";
-    static constexpr auto Parameters = std::array<Parameter<CastTeamDefence>, 2>{
-        {Parameter<CastTeamDefence>{{"每星防禦", 0, 1000000}, &CastTeamDefence::每星防禦},
-         Parameter<CastTeamDefence>{{"持續幀數", 1, 1000000}, &CastTeamDefence::持續幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {
-            EffectRule{.event = EffectEvent::AttackCommitted,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                       .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Defence,
-                                                                               .amount = EffectNumber{.base = EffectNumberBase::SourceStar,
-                                                                                                      .percent = 每星防禦 * 100},
-                                                                               .durationFrames = 持續幀數,
-                                                                               .stack = EffectStackPolicy::Refresh}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override
-    {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("出招時全隊防禦每星{:+}，持續{}；重複觸發刷新持續時間", 每星防禦, style.duration(持續幀數));
-        }
-        return std::format("出招：全隊+{}×星級防，{}", 每星防禦, style.duration(持續幀數));
-    }
-};
-
-struct BurningArea final : GameplayEffectDefinition
-{
-    int 基礎半徑格數{};
-    int 每星半徑格數{};
-    int 基礎持續幀數{};
-    int 每星持續幀數{};
-    int 每星傷害{};
-    int 每星目標生命上限百分比{};
-    int 間隔幀數{};
     static constexpr std::string_view Name = "持續傷害區域";
-    static constexpr auto Parameters = std::array<Parameter<BurningArea>, 7>{
-        {Parameter<BurningArea>{{"基礎半徑格數", 1, 1000000}, &BurningArea::基礎半徑格數},
-         Parameter<BurningArea>{{"每星半徑格數", 0, 1000000}, &BurningArea::每星半徑格數},
-         Parameter<BurningArea>{{"基礎持續幀數", 1, 1000000}, &BurningArea::基礎持續幀數},
-         Parameter<BurningArea>{{"每星持續幀數", 0, 1000000}, &BurningArea::每星持續幀數},
-         Parameter<BurningArea>{{"每星傷害", 0, 1000000}, &BurningArea::每星傷害},
-         Parameter<BurningArea>{{"每星目標生命上限百分比", 0, 100}, &BurningArea::每星目標生命上限百分比},
-         Parameter<BurningArea>{{"間隔幀數", 1, 1000000}, &BurningArea::間隔幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 基礎半徑格數 = field({"基礎半徑格數", 1, 1000000});
+    int 每星半徑格數 = field({"每星半徑格數", 0, 1000000});
+    int 基礎持續幀數 = field({"基礎持續幀數", 1, 1000000});
+    int 每星持續幀數 = field({"每星持續幀數", 0, 1000000});
+    int 每星傷害 = field({"每星傷害", 0, 1000000});
+    int 每星目標生命上限百分比 = field({"每星目標生命上限百分比", 0, 100});
+    int 間隔幀數 = field({"間隔幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                       .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCast, .maxEvaluations = 1},
-                       .actions = {EffectAction{.value = CreateAreaAction{
-                                                    .radiusTiles = {.base = EffectNumberBase::SourceStar,
-                                                        .flat = 基礎半徑格數, .percent = 每星半徑格數 * 100},
-                                                    .anchor = AreaAnchor::HitPosition,
-                                                    .durationFrames = {.base = EffectNumberBase::SourceStar,
-                                                        .flat = 基礎持續幀數, .percent = 每星持續幀數 * 100},
-                                                    .sourceDeath = AreaSourceDeathPolicy::PersistUntilExpiry,
-                                                    .merge = AreaMergePolicy::Independent,
-                                                    .modifiers = {AreaModifier{.kind = AreaModifierKind::PeriodicDamage,
-                                                                               .relation = EffectTeamFilter::Enemy,
-                                                                               .amount = EffectNumber{.base = EffectNumberBase::SourceStar,
-                                                                                                      .percent = 每星傷害 * 100},
-                                                                               .targetMaxHpPercent = {.base = EffectNumberBase::SourceStar,
-                                                                                                      .percent = 每星目標生命上限百分比 * 100},
-                                                                               .intervalFrames = 間隔幀數,
-                                                                               .overlap = AreaOverlapPolicy::Add}}}}}}};
+        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCast, .maxEvaluations = 1},
+            .actions = {CreateAreaAction{.radiusTiles = {.base = EffectNumberBase::SourceStar,
+                                             .flat = 基礎半徑格數,
+                                             .percent = 每星半徑格數 * 100},
+                .anchor = AreaAnchor::HitPosition,
+                .durationFrames = {.base = EffectNumberBase::SourceStar,
+                    .flat = 基礎持續幀數,
+                    .percent = 每星持續幀數 * 100},
+                .sourceDeath = AreaSourceDeathPolicy::PersistUntilExpiry,
+                .merge = AreaMergePolicy::Independent,
+                .modifiers = {AreaModifier{.kind = AreaModifierKind::PeriodicDamage,
+                    .relation = EffectTeamFilter::Enemy,
+                    .amount = EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100},
+                    .targetMaxHpPercent = {.base = EffectNumberBase::SourceStar,
+                        .percent = 每星目標生命上限百分比 * 100},
+                    .intervalFrames = 間隔幀數,
+                    .overlap = AreaOverlapPolicy::Add}}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         const auto radius = recoveryDescription(基礎半徑格數, 每星半徑格數, 0);
         const auto duration = recoveryDurationDescription(style, 基礎持續幀數, 每星持續幀數);
@@ -298,351 +359,89 @@ struct BurningArea final : GameplayEffectDefinition
     }
 };
 
-
-struct DefenceBonus final : GameplayEffectDefinition
+struct FlatDamageReduction : EffectFields
 {
-    int 點數{};
-    static constexpr std::string_view Name = "防禦加成";
-    static constexpr auto Parameters = std::array<Parameter<DefenceBonus>, 1>{
-        {Parameter<DefenceBonus>{{"點數", -1000000, 1000000}, &DefenceBonus::點數, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Defence,
-                                                                          .amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("防禦{:+}", 點數);
-    }
-};
-
-struct FlatDamageReduction final : GameplayEffectDefinition
-{
-    int 點數{};
     static constexpr std::string_view Name = "固定承傷修正";
-    static constexpr auto Parameters = std::array<Parameter<FlatDamageReduction>, 1>{
-        {Parameter<FlatDamageReduction>{{"點數", -1000000, 1000000}, &FlatDamageReduction::點數, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 點數 = magnitude({"點數", -1000000, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
-                                                                 .channel = DamageChannel::All,
-                                                                 .amount = EffectNumber{.flat = 點數}}}}}};
+        return {EffectRule{.actions = {ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
+                               .channel = DamageChannel::All,
+                               .amount = EffectNumber{.flat = 點數}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("每次承受傷害{:+}點", 點數);
     }
 };
 
-struct BlockBonus final : GameplayEffectDefinition
+struct HitStackDamage : EffectFields
 {
-    int 百分比{};
-    static constexpr std::string_view Name = "格擋率加成";
-    static constexpr auto Parameters = std::array<Parameter<BlockBonus>, 1>{
-        {Parameter<BlockBonus>{{"百分比", -1000000, 1000000}, &BlockBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::BlockChance,
-                                                                          .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("格擋率{:+}%", 百分比);
-    }
-};
-
-struct SkillReflectBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "技能反彈加成";
-    static constexpr auto Parameters = std::array<Parameter<SkillReflectBonus>, 1>{
-        {Parameter<SkillReflectBonus>{{"百分比", -1000000, 1000000}, &SkillReflectBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::SkillReflectPercent,
-                                                                    .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("{}{:+}%", BattleTerms::skillDamageReturnRatio, 百分比);
-    }
-};
-
-struct MaxHealthBonus final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "生命上限加成";
-    static constexpr auto Parameters = std::array<Parameter<MaxHealthBonus>, 1>{
-        {Parameter<MaxHealthBonus>{{"點數", -1000000, 1000000}, &MaxHealthBonus::點數, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("最大生命{:+}", 點數);
-    }
-};
-
-struct AttackPercentBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "攻擊百分比加成";
-    static constexpr auto Parameters = std::array<Parameter<AttackPercentBonus>, 1>{
-        {Parameter<AttackPercentBonus>{{"百分比", -1000000, 1000000}, &AttackPercentBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                                                                    .amount = EffectNumber{.flat = 百分比},
-                                                                    .operation = AttributeOperation::PercentAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("攻擊{:+}%", 百分比);
-    }
-};
-
-struct SpeedBonus final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "速度加成";
-    static constexpr auto Parameters
-        = std::array<Parameter<SpeedBonus>, 1>{{Parameter<SpeedBonus>{{"點數", -1000000, 1000000}, &SpeedBonus::點數, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Speed,
-                                                                          .amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override { return std::format("速度{:+}", 點數);
-    }
-};
-
-struct StaggerResistanceBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "僵直抗性加成";
-    static constexpr auto Parameters = std::array<Parameter<StaggerResistanceBonus>, 1>{
-        {Parameter<StaggerResistanceBonus>{{"百分比", -1000000, 1000000}, &StaggerResistanceBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions = {EffectAction{
-                               .value = ModifyAttributeAction{.attribute = BattleAttribute::StaggerResistance,
-                                                              .amount = EffectNumber{.flat = 百分比},
-                                                              .operation = AttributeOperation::PercentagePointAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override { return std::format("僵直抗性{:+}%", 百分比);
-    }
-};
-
-struct AttackSpeedBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "攻速加成";
-    static constexpr auto Parameters = std::array<Parameter<AttackSpeedBonus>, 1>{
-        {Parameter<AttackSpeedBonus>{{"百分比", -1000000, 1000000}, &AttackSpeedBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions = {EffectAction{
-                               .value = ModifyAttributeAction{.attribute = BattleAttribute::AttackSpeed,
-                                                              .amount = EffectNumber{.flat = 百分比},
-                                                              .operation = AttributeOperation::PercentagePointAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override { return std::format("攻速{:+}%", 百分比); }
-};
-
-struct MpRecoveryBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "回內加成";
-    static constexpr auto Parameters = std::array<Parameter<MpRecoveryBonus>, 1>{
-        {Parameter<MpRecoveryBonus>{{"百分比", -1000000, 1000000}, &MpRecoveryBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions = {EffectAction{
-                               .value = ModifyAttributeAction{.attribute = BattleAttribute::MpRecoveryBonus,
-                                                              .amount = EffectNumber{.flat = 百分比},
-                                                              .operation = AttributeOperation::PercentagePointAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("內力回復量{:+}%", 百分比);
-    }
-};
-
-struct HitStackDamage final : GameplayEffectDefinition
-{
-    int 每層增傷百分比{};
-    int 持續幀數{};
-    int 層數上限{};
     static constexpr std::string_view Name = "命中疊加技能傷害";
-    static constexpr auto Parameters = std::array<Parameter<HitStackDamage>, 3>{
-        {Parameter<HitStackDamage>{{"每層增傷百分比", -1000000, 1000000}, &HitStackDamage::每層增傷百分比},
-         Parameter<HitStackDamage>{{"持續幀數", 1, 1000000}, &HitStackDamage::持續幀數},
-         Parameter<HitStackDamage>{{"層數上限", 1, 1000}, &HitStackDamage::層數上限}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 每層增傷百分比 = field({"每層增傷百分比", -1000000, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+    int 層數上限 = field({"層數上限", 1, 1000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::HitBeforeDamage,
-                           .actions
-                           = {EffectAction{.value = ModifyDamageAction{.stage = DamageModifierStage::AfterDefense,
-                                                                       .amount = EffectNumber{.flat = 每層增傷百分比},
-                                                                       .operation = DamageModifierOperation::PercentAdd,
-                                                                       .durationFrames = 持續幀數,
-                                                                       .stack = EffectStackPolicy::AddStack,
-                                                                       .stackLimit = 層數上限}}}}};
+            .actions = {ModifyDamageAction{.stage = DamageModifierStage::AfterDefense,
+                .amount = EffectNumber{.flat = 每層增傷百分比},
+                .operation = DamageModifierOperation::PercentAdd,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::AddStack,
+                .stackLimit = 層數上限}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("每次命中使打擊傷害{:+}%，持續{}，最多{}層", 每層增傷百分比, context.duration(持續幀數), 層數上限);
     }
 };
 
-struct AttackBonus final : GameplayEffectDefinition
+struct ComboPointAttackBonus : EffectFields
 {
-    int 點數{};
-    static constexpr std::string_view Name = "攻擊加成";
-    static constexpr auto Parameters = std::array<Parameter<AttackBonus>, 1>{
-        {Parameter<AttackBonus>{{"點數", -1000000, 1000000}, &AttackBonus::點數, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                                                                          .amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("攻擊{:+}", 點數);
-    }
-};
-
-struct ComboPointAttackBonus final : GameplayEffectDefinition
-{
-    int 每點攻擊{};
     static constexpr std::string_view Name = "羈絆值攻擊加成";
-    static constexpr auto Parameters = std::array<Parameter<ComboPointAttackBonus>, 1>{
-        {Parameter<ComboPointAttackBonus>{{"每點攻擊", 0, 1000000}, &ComboPointAttackBonus::每點攻擊}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 每點攻擊 = field({"每點攻擊", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::BattleInitialized,
-                           .actions = {EffectAction{.value = ModifyAttributeAction{
-                               .attribute = BattleAttribute::Attack,
-                               .amount = EffectNumber{.base = EffectNumberBase::SourceComboPoints,
-                                                      .percent = 每點攻擊 * 100}}}}}};
+            .actions = {ModifyAttributeAction{.attribute = BattleAttribute::Attack,
+                .amount = EffectNumber{.base = EffectNumberBase::SourceComboPoints, .percent = 每點攻擊 * 100}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("此羈絆每有1點羈絆值，攻擊{:+}，超出最高門檻仍計入", 每點攻擊);
     }
 };
 
-struct DefencePercentBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "防禦百分比加成";
-    static constexpr auto Parameters = std::array<Parameter<DefencePercentBonus>, 1>{
-        {Parameter<DefencePercentBonus>{{"百分比", -1000000, 1000000}, &DefencePercentBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Defence,
-                                                                    .amount = EffectNumber{.flat = 百分比},
-                                                                    .operation = AttributeOperation::PercentAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("防禦{:+}%", 百分比);
-    }
-};
-
-struct DodgeBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "閃避率加成";
-    static constexpr auto Parameters = std::array<Parameter<DodgeBonus>, 1>{
-        {Parameter<DodgeBonus>{{"百分比", -1000000, 1000000}, &DodgeBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::DodgeChance,
-                                                                          .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("閃避率{:+}%", 百分比);
-    }
-};
-
-struct CriticalAfterDodge final : GameplayEffectDefinition
+struct CriticalAfterDodge : EffectFields
 {
     static constexpr std::string_view Name = "閃避後必暴擊";
-    static constexpr auto Parameters = std::array<Parameter<CriticalAfterDodge>, 0>{{}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::CriticalAfterDodge,
-                                                                    .amount = EffectNumber{.flat = 1}}}}}};
+        return {EffectRule{.actions = {ModifyAttributeAction{.attribute = BattleAttribute::CriticalAfterDodge,
+                               .amount = EffectNumber{.flat = 1}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return "閃避後，下次命中必定暴擊";
     }
 };
 
-struct MaxHealthPercentBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "生命上限百分比加成";
-    static constexpr auto Parameters = std::array<Parameter<MaxHealthPercentBonus>, 1>{
-        {Parameter<MaxHealthPercentBonus>{{"百分比", -1000000, 1000000}, &MaxHealthPercentBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.amount = EffectNumber{.flat = 百分比},
-                                                                    .operation = AttributeOperation::PercentAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("最大生命{:+}%", 百分比);
-    }
-};
-
 template <bool Percent, bool IncludeDefence = false>
-struct LowHealthAttack final : GameplayEffectDefinition
+struct LowHealthAttack : EffectFields
 {
-    int 生命門檻百分比{};
-    int 加成{};
     static constexpr std::string_view Name = IncludeDefence
         ? (Percent ? "低血攻防百分比加成" : "低血攻防加成")
         : (Percent ? "低血攻擊百分比加成" : "低血攻擊加成");
-    static constexpr auto Parameters = std::array<Parameter<LowHealthAttack>, 2>{{
-        {{"生命門檻百分比", 0, 1000000}, &LowHealthAttack::生命門檻百分比},
-        {{IncludeDefence ? (Percent ? "攻防百分比" : "攻防點數") : (Percent ? "攻擊百分比" : "攻擊點數"),
-            -1000000, 1000000}, &LowHealthAttack::加成}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命門檻百分比 = field({"生命門檻百分比", 0, 100});
+    int 加成 = field({IncludeDefence ? (Percent ? "攻防百分比" : "攻防點數")
+                                     : (Percent ? "攻擊百分比" : "攻擊點數"), -1000000, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         ModifyAttributeAction bonus{
             .attribute = BattleAttribute::Attack,
@@ -650,377 +449,106 @@ struct LowHealthAttack final : GameplayEffectDefinition
             .operation = Percent ? AttributeOperation::PercentAdd : AttributeOperation::FlatAdd,
             .durationFrames = 1,
             .stack = EffectStackPolicy::Refresh};
-        std::vector<EffectAction> actions{EffectAction{.value = bonus}};
+        std::vector<EffectAction> actions{bonus};
         if constexpr (IncludeDefence)
         {
             bonus.attribute = BattleAttribute::Defence;
-            actions.push_back(EffectAction{.value = bonus});
+            actions.push_back(bonus);
         }
         return {EffectRule{.event = EffectEvent::FrameAdvanced,
             .conditions = {SourceHpRatioBelowCondition{.percent = 生命門檻百分比}},
             .actions = std::move(actions)}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("生命低於{}%時，{}{:+}{}", 生命門檻百分比,
             IncludeDefence ? "攻擊與防禦各" : "攻擊", 加成, Percent ? "%" : "");
     }
 };
 
-struct SkillDamageBonus final : GameplayEffectDefinition
+struct ReceivedDamagePercent : EffectFields
 {
-    int 百分比{};
-    static constexpr std::string_view Name = "技能增傷";
-    static constexpr auto Parameters = std::array<Parameter<SkillDamageBonus>, 1>{
-        {Parameter<SkillDamageBonus>{{"百分比", -1000000, 1000000}, &SkillDamageBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::SkillDamage,
-                                                                          .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override { return std::format("武功傷害{:+}%", 百分比);
-    }
-};
-
-struct KillAttackBonus final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "擊殺增加攻擊";
-    static constexpr auto Parameters = std::array<Parameter<KillAttackBonus>, 1>{
-        {Parameter<KillAttackBonus>{{"點數", -1000000, 1000000}, &KillAttackBonus::點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .conditions = {DamagePerspectiveCondition{}, DamageKilledTargetCondition{}},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                                                                          .amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("每擊殺一名敵人，攻擊{:+}", 點數);
-    }
-};
-
-struct ReceivedDamagePercent final : GameplayEffectDefinition
-{
-    int 百分比{};
     static constexpr std::string_view Name = "承傷百分比修正";
-    static constexpr auto Parameters = std::array<Parameter<ReceivedDamagePercent>, 1>{
-        {Parameter<ReceivedDamagePercent>{{"百分比", -1000000, 1000000}, &ReceivedDamagePercent::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 百分比 = field({"百分比", -1000000, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
-                                                                 .channel = DamageChannel::All,
-                                                                 .amount = EffectNumber{.flat = 百分比},
-                                                                 .operation = DamageModifierOperation::PercentAdd}}}}};
+        return {EffectRule{.actions = {ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
+                               .channel = DamageChannel::All,
+                               .amount = EffectNumber{.flat = 百分比},
+                               .operation = DamageModifierOperation::PercentAdd}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("承受傷害{:+}%", 百分比);
     }
 };
 
-struct CriticalBonus final : GameplayEffectDefinition
+struct MinimumCriticalDamage : EffectFields
 {
-    int 百分比{};
-    static constexpr std::string_view Name = "暴擊率加成";
-    static constexpr auto Parameters = std::array<Parameter<CriticalBonus>, 1>{
-        {Parameter<CriticalBonus>{{"百分比", -1000000, 1000000}, &CriticalBonus::百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::CriticalChance,
-                                                                          .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("暴擊率{:+}%", 百分比);
-    }
-};
-
-struct MinimumCriticalDamage final : GameplayEffectDefinition
-{
-    int 百分比{};
     static constexpr std::string_view Name = "暴擊傷害下限";
-    static constexpr auto Parameters = std::array<Parameter<MinimumCriticalDamage>, 1>{
-        {Parameter<MinimumCriticalDamage>{{"百分比", 0, 1000000}, &MinimumCriticalDamage::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 百分比 = field({"百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::CriticalDamage,
-                                                                          .amount = EffectNumber{.flat = 百分比},
-                                                                          .operation = AttributeOperation::AtLeast}}}}};
+        return {EffectRule{.actions = {ModifyAttributeAction{.attribute = BattleAttribute::CriticalDamage,
+                               .amount = EffectNumber{.flat = 百分比},
+                               .operation = AttributeOperation::AtLeast}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("暴擊傷害至少為{}%", 百分比);
     }
 };
 
-struct MaxHitDamageCap final : GameplayEffectDefinition
+struct MaxHitDamageCap : EffectFields
 {
-    int 生命百分比{};
     static constexpr std::string_view Name = "單次承傷上限";
-    static constexpr auto Parameters = std::array<Parameter<MaxHitDamageCap>, 1>{
-        {Parameter<MaxHitDamageCap>{{"生命百分比", 0, 1000000}, &MaxHitDamageCap::生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命百分比 = field({"生命百分比", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .actions = {EffectAction{
-                .value = ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
-                                            .stage = DamageModifierStage::Final,
-                                            .channel = DamageChannel::All,
-                                            .amount = EffectNumber{.flat = 生命百分比},
-                                            .operation = DamageModifierOperation::CapSingleHitAtMaxHpPercent}}}}};
+        return {EffectRule{.actions = {ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
+                               .stage = DamageModifierStage::Final,
+                               .channel = DamageChannel::All,
+                               .amount = EffectNumber{.flat = 生命百分比},
+                               .operation = DamageModifierOperation::CapSingleHitAtMaxHpPercent}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("單次承受傷害不超過自身最大生命的{}%", 生命百分比);
     }
 };
 
-struct LastAliveAttack final : GameplayEffectDefinition
+struct MissingHealthBonus
 {
-    int 百分比{};
-    static constexpr std::string_view Name = "最後存活攻擊加成";
-    static constexpr auto Parameters = std::array<Parameter<LastAliveAttack>, 1>{
-        {Parameter<LastAliveAttack>{{"百分比", -1000000, 1000000}, &LastAliveAttack::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.event = EffectEvent::FrameAdvanced,
-                           .conditions = {SourceIsLastAliveCondition{}},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                                                                          .amount = EffectNumber{.flat = 百分比},
-                                                                          .operation = AttributeOperation::PercentAdd,
-                                                                          .durationFrames = 1,
-                                                                          .stack = EffectStackPolicy::Refresh}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("我方僅剩自身時，攻擊{:+}%", 百分比);
-    }
+    std::string_view name;
+    GameplayEffectParameter parameter;
+    DamageModifierOperation operation;
+    std::string_view unit;
 };
 
-struct LastAliveBlock final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "最後存活格擋加成";
-    static constexpr auto Parameters = std::array<Parameter<LastAliveBlock>, 1>{
-        {Parameter<LastAliveBlock>{{"百分比", -1000000, 1000000}, &LastAliveBlock::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.event = EffectEvent::FrameAdvanced,
-                           .conditions = {SourceIsLastAliveCondition{}},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::BlockChance,
-                                                                          .amount = EffectNumber{.flat = 百分比},
-                                                                          .durationFrames = 1,
-                                                                          .stack = EffectStackPolicy::Refresh}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("我方僅剩自身時，格擋率{:+}%", 百分比);
-    }
-};
+constexpr MissingHealthBonus flatReduction{"失血固定承傷修正", points.parameter, DamageModifierOperation::FlatAdd, "點"};
+constexpr MissingHealthBonus percentReduction{"失血百分比承傷修正", percentage.parameter, DamageModifierOperation::PercentAdd, "%"};
 
-struct SpeedPercentBonus final : GameplayEffectDefinition
+template<const MissingHealthBonus& Bonus>
+struct MissingHealthReduction : EffectFields
 {
-    int 百分比{};
-    static constexpr std::string_view Name = "速度百分比加成";
-    static constexpr auto Parameters = std::array<Parameter<SpeedPercentBonus>, 1>{
-        {Parameter<SpeedPercentBonus>{{"百分比", -1000000, 1000000}, &SpeedPercentBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Speed,
-                                                                    .amount = EffectNumber{.flat = 百分比},
-                                                                    .operation = AttributeOperation::PercentAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override { return std::format("速度{:+}%", 百分比);
-    }
-};
+    static constexpr auto Name = Bonus.name;
+    int 修正 = field(Bonus.parameter);
 
-struct SlidingChanceBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "滑步機率加成";
-    static constexpr auto Parameters = std::array<Parameter<SlidingChanceBonus>, 1>{
-        {Parameter<SlidingChanceBonus>{{"百分比", -1000000, 1000000}, &SlidingChanceBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::DashChance,
-                                                                          .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override { return std::format("滑步機率{:+}%", 百分比);
-    }
-};
-
-struct MissingHealthFlatReduction final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "失血固定承傷修正";
-    static constexpr auto Parameters = std::array<Parameter<MissingHealthFlatReduction>, 1>{
-        {Parameter<MissingHealthFlatReduction>{{"點數", -1000000, 1000000}, &MissingHealthFlatReduction::點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{
-            .event = EffectEvent::HitBeforeDamage,
+        return {{.event = EffectEvent::HitBeforeDamage,
             .observation = EffectObservationScope::EventTarget,
-            .actions = {EffectAction{
-                .value = ModifyDamageAction{
-                    .perspective = DamageModifierPerspective::Incoming,
-                    .amount = EffectNumber{.base = EffectNumberBase::SourceMissingHpRatio, .percent = 點數 * 100}}}}}};
+            .actions = {ModifyDamageAction{.perspective = DamageModifierPerspective::Incoming,
+                .amount = {.base = EffectNumberBase::SourceMissingHpRatio, .percent = 修正 * 100},
+                .operation = Bonus.operation}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        const auto magnitude = 點數 < 0 ? -點數 : 點數;
-        return std::format("依失血比例{}受到的打擊傷害，最多{}點", 點數 < 0 ? "減少" : "增加", magnitude);
-    }
-};
 
-struct MissingHealthPercentReduction final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "失血百分比承傷修正";
-    static constexpr auto Parameters
-        = std::array<Parameter<MissingHealthPercentReduction>, 1>{{Parameter<MissingHealthPercentReduction>{
-            {"百分比", -1000000, 1000000}, &MissingHealthPercentReduction::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    std::string describe(EffectDescriptionContext) const
     {
-        return {EffectRule{
-            .event = EffectEvent::HitBeforeDamage,
-            .observation = EffectObservationScope::EventTarget,
-            .actions = {EffectAction{
-                .value = ModifyDamageAction{
-                    .perspective = DamageModifierPerspective::Incoming,
-                    .amount = EffectNumber{.base = EffectNumberBase::SourceMissingHpRatio, .percent = 百分比 * 100},
-                    .operation = DamageModifierOperation::PercentAdd}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        const auto magnitude = 百分比 < 0 ? -百分比 : 百分比;
-        return std::format("依失血比例{}受到的打擊傷害，最多{}%", 百分比 < 0 ? "減少" : "增加", magnitude);
-    }
-};
-
-struct TeamMaxHealthBonus final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "全隊生命加成";
-    static constexpr auto Parameters = std::array<Parameter<TeamMaxHealthBonus>, 1>{
-        {Parameter<TeamMaxHealthBonus>{{"點數", -1000000, 1000000}, &TeamMaxHealthBonus::點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("全隊最大生命{:+}", 點數);
-    }
-};
-
-struct TeamAttackBonus final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "全隊攻擊加成";
-    static constexpr auto Parameters = std::array<Parameter<TeamAttackBonus>, 1>{
-        {Parameter<TeamAttackBonus>{{"點數", -1000000, 1000000}, &TeamAttackBonus::點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                                                                          .amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("全隊攻擊{:+}", 點數);
-    }
-};
-
-struct TeamDefenceBonus final : GameplayEffectDefinition
-{
-    int 點數{};
-    static constexpr std::string_view Name = "全隊防禦加成";
-    static constexpr auto Parameters = std::array<Parameter<TeamDefenceBonus>, 1>{
-        {Parameter<TeamDefenceBonus>{{"點數", -1000000, 1000000}, &TeamDefenceBonus::點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.selector = EffectSelector{.kind = EffectSelectorKind::Allies},
-                           .actions
-                           = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Defence,
-                                                                          .amount = EffectNumber{.flat = 點數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("全隊防禦{:+}", 點數);
-    }
-};
-
-struct BlockCounterChance final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "格擋反招加成";
-    static constexpr auto Parameters = std::array<Parameter<BlockCounterChance>, 1>{
-        {Parameter<BlockCounterChance>{{"百分比", -1000000, 1000000}, &BlockCounterChance::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions = {EffectAction{
-                               .value = ModifyAttributeAction{.attribute = BattleAttribute::CounterUltimateBlockChance,
-                                                              .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
-    {
-        return std::format("格擋並嘗試施放絕招反擊的機率{:+}%", 百分比);
-    }
-    std::string describeWithGlossary(EffectDescriptionContext) const override
-    {
-        return std::format("格擋反擊機率{:+}%", 百分比);
-    }
-};
-
-struct ProjectileReflectBonus final : GameplayEffectDefinition
-{
-    int 百分比{};
-    static constexpr std::string_view Name = "彈道反射";
-    static constexpr auto Parameters = std::array<Parameter<ProjectileReflectBonus>, 1>{
-        {Parameter<ProjectileReflectBonus>{{"百分比", -1000000, 1000000}, &ProjectileReflectBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {EffectRule{.actions = {EffectAction{
-                               .value = ModifyAttributeAction{.attribute = BattleAttribute::ProjectileReflectChance,
-                                                              .amount = EffectNumber{.flat = 百分比}}}}}};
-    }
-    std::string describe(EffectDescriptionContext style) const override
-    { return std::format("受遠程彈道命中時，發出回擊彈道的機率{:+}%", 百分比);
-    }
-    std::string describeWithGlossary(EffectDescriptionContext) const override
-    {
-        return std::format("{}{:+}%", BattleTerms::projectileCounterChance, 百分比);
+        return std::format("依失血比例{}受到的打擊傷害，最多{}{}", 修正 < 0 ? "減少" : "增加", std::abs(修正), Bonus.unit);
     }
 };
 
@@ -1028,53 +556,35 @@ struct ProjectileReflectBonus final : GameplayEffectDefinition
 
 void appendAttributeEffects(std::vector<GameplayEffectRegistration>& entries)
 {
+    for (const auto& bonus : attributeBonuses)
+    {
+        entries.push_back({bonus.name, {bonus.value.parameter}, [&bonus](std::span<const int> values)
+        {
+            return std::make_shared<AttributeBonusEffect>(bonus, values.front());
+        }});
+    }
     entries.push_back(registration<CastTemporaryAttribute<false>>());
     entries.push_back(registration<CastTemporaryAttribute<true>>());
     entries.push_back(registration<CastStackAttribute>());
     entries.push_back(registration<HitDefencePenalty>());
     entries.push_back(registration<SwordAlliesSureHit>());
     entries.push_back(registration<CastDamageReduction>());
-    entries.push_back(registration<CastTeamAttack>());
-    entries.push_back(registration<CastTeamDefence>());
+    entries.push_back(registration<CastTeamBonus<teamAttack>>());
+    entries.push_back(registration<CastTeamBonus<teamDefence>>());
     entries.push_back(registration<BurningArea>());
-    entries.push_back(registration<DefenceBonus>());
     entries.push_back(registration<FlatDamageReduction>());
-    entries.push_back(registration<BlockBonus>());
-    entries.push_back(registration<SkillReflectBonus>());
-    entries.push_back(registration<MaxHealthBonus>());
-    entries.push_back(registration<AttackPercentBonus>());
-    entries.push_back(registration<SpeedBonus>());
-    entries.push_back(registration<StaggerResistanceBonus>());
-    entries.push_back(registration<AttackSpeedBonus>());
-    entries.push_back(registration<MpRecoveryBonus>());
     entries.push_back(registration<HitStackDamage>());
-    entries.push_back(registration<AttackBonus>());
     entries.push_back(registration<ComboPointAttackBonus>());
-    entries.push_back(registration<DefencePercentBonus>());
-    entries.push_back(registration<DodgeBonus>());
     entries.push_back(registration<CriticalAfterDodge>());
-    entries.push_back(registration<MaxHealthPercentBonus>());
     entries.push_back(registration<LowHealthAttack<false>>());
     entries.push_back(registration<LowHealthAttack<true>>());
     entries.push_back(registration<LowHealthAttack<false, true>>());
     entries.push_back(registration<LowHealthAttack<true, true>>());
-    entries.push_back(registration<SkillDamageBonus>());
-    entries.push_back(registration<KillAttackBonus>());
     entries.push_back(registration<ReceivedDamagePercent>());
-    entries.push_back(registration<CriticalBonus>());
     entries.push_back(registration<MinimumCriticalDamage>());
     entries.push_back(registration<MaxHitDamageCap>());
-    entries.push_back(registration<LastAliveAttack>());
-    entries.push_back(registration<LastAliveBlock>());
-    entries.push_back(registration<SpeedPercentBonus>());
-    entries.push_back(registration<SlidingChanceBonus>());
-    entries.push_back(registration<MissingHealthFlatReduction>());
-    entries.push_back(registration<MissingHealthPercentReduction>());
-    entries.push_back(registration<TeamMaxHealthBonus>());
-    entries.push_back(registration<TeamAttackBonus>());
-    entries.push_back(registration<TeamDefenceBonus>());
-    entries.push_back(registration<BlockCounterChance>());
-    entries.push_back(registration<ProjectileReflectBonus>());
+    entries.push_back(registration<MissingHealthReduction<flatReduction>>());
+    entries.push_back(registration<MissingHealthReduction<percentReduction>>());
 }
 
 }    // namespace KysChess::GameplayEffects

@@ -4,15 +4,10 @@
 #include "battle/BattleCore.h"
 #include "battle/BattleRuntimeRules.h"
 #include "battle/BattleRuntimeSession.h"
-#include "battle/BattleRuntimeUnitSpawn.h"
+#include "battle/BattleRuntimeUnitRecord.h"
 #include "BattleLogTestHelpers.h"
 #include "BattlePresentationTestHelpers.h"
 
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <map>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -23,36 +18,19 @@ constexpr double ScenarioTileWidth = 36.0;
 constexpr int ScenarioCoordCount = 18;
 constexpr double ScenarioMinimumVectorNorm = 0.0001;
 
-struct BattleScenarioFrameDigest
-{
-    int frame{};
-    bool battleEnded{};
-    int winningTeam = -1;
-    std::vector<int> aliveUnitIds;
-    std::map<int, int> hpByUnitId;
-    std::map<int, int> mpByUnitId;
-    std::map<int, int> shieldByUnitId;
-    std::size_t activeAttackCount{};
-    std::size_t pendingAttackSpawnCount{};
-    std::size_t pendingCastCount{};
-    std::map<int, bool> haveActionByUnitId;
-    std::map<int, BattleOperationType> operationTypeByUnitId;
-    std::vector<BattleGameplayEventType> gameplayTypes;
-    std::vector<BattleLogEventType> logTypes;
-    std::vector<std::string> logTexts;
-    std::vector<int> damageDefenderIds;
-    std::vector<int> committedHpDamage;
-    std::vector<BattleGameplayEventType> attackTypes;
-    std::vector<int> activeAttackIds;
-    std::vector<int> roleEffectTargetUnitIds;
-};
-
 inline BattleRuntimeRulesConfig scenarioRules()
 {
     auto rules = makeHadesBattleRuntimeRules(ScenarioTileWidth, ScenarioCoordCount);
-    rules.movementCollisionWorld.terrain.resize(ScenarioCoordCount);
     rules.castConfig.minimumFacingNorm = ScenarioMinimumVectorNorm;
     return rules;
+}
+
+inline BattleSetup scenarioSetup()
+{
+    BattleSetup input;
+    input.rules = scenarioRules();
+    input.terrain.resize(ScenarioCoordCount);
+    return input;
 }
 
 inline BattleRuntimeUnit scenarioRuntimeUnit(int id, int team, int hp, Pointf position)
@@ -70,29 +48,9 @@ inline BattleRuntimeUnit scenarioRuntimeUnit(int id, int team, int hp, Pointf po
     return unit;
 }
 
-inline BattleSetupUnitInput scenarioSetupUnit(int id, int team, int hp, Pointf position)
+inline BattleSetupUnit scenarioSetupUnit(int id, int team, int hp, Pointf position)
 {
-    BattleSetupUnitInput unit;
-    unit.unitId = id;
-    unit.realRoleId = id;
-    unit.name = std::to_string(id);
-    unit.team = team;
-    unit.alive = hp > 0;
-    unit.vitals = { hp, 100, 20, 100 };
-    unit.stats = { 30, 5, 0 };
-    unit.motion.position = position;
-    unit.motion.facing = { 1, 0, 0 };
-    return unit;
-}
-
-inline BattleStatusRuntimeUnit scenarioStatusUnit(const BattleRuntimeUnit& unit)
-{
-    BattleStatusUnitState status;
-    status.id = unit.id;
-    status.alive = unit.alive;
-    status.hp = unit.vitals.hp;
-    status.maxHp = unit.vitals.maxHp;
-    return makeBattleStatusRuntimeUnit(status);
+    return { scenarioRuntimeUnit(id, team, hp, position) };
 }
 
 inline BattleAttackState scenarioAttackState()
@@ -100,9 +58,7 @@ inline BattleAttackState scenarioAttackState()
     BattleAttackState state;
     state.hitRadius = ScenarioTileWidth * 2.0;
     state.minimumVectorNorm = ScenarioMinimumVectorNorm;
-    state.bounceSpawnDistance = ScenarioTileWidth * 1.5;
     state.defaultProjectileSpeed = ScenarioTileWidth / 3.0;
-    state.spendNonThroughOnHit = true;
     return state;
 }
 
@@ -113,131 +69,20 @@ inline void seedScenarioRuntimeUnits(BattleRuntimeState& state, std::vector<Batt
     state.movement.config = scenarioRules().movementConfig;
     state.attacks = scenarioAttackState();
     state.units = {};
-    state.units = {};
 
     for (auto& unit : units)
     {
-        appendRuntimeUnit(state, makeRuntimeUnitSpawn(std::move(unit)));
+        state.units.append({std::move(unit)});
     }
 }
 
 inline BattlePendingDamageIntent scenarioPreResolvedDamage(int attackerUnitId, int defenderUnitId, int damage)
 {
-    BattlePendingDamageIntent intent;
-    intent.request.attackerUnitId = attackerUnitId;
-    intent.request.defenderUnitId = defenderUnitId;
-    intent.request.baseDamage = damage;
-    intent.request.modifierPass = DamageModifierPass::None;
-    intent.presentation.enabled = true;
-    intent.presentation.normalDamageTextSize = 30;
-    intent.presentation.emphasizedDamageTextSize = 44;
-    intent.presentation.normalDamageColor = { 255, 90, 79, 255 };
-    intent.presentation.emphasizedDamageColor = { 255, 45, 85, 255 };
-    return intent;
-}
-
-inline BattleRescueCellSnapshot scenarioRescueCell(int x, int y, bool walkable = true, bool occupied = false)
-{
-    BattleRescueCellSnapshot cell;
-    cell.x = x;
-    cell.y = y;
-    cell.walkable = walkable;
-    cell.occupied = occupied;
-    cell.position = {
-        static_cast<float>(x * ScenarioTileWidth),
-        static_cast<float>(y * ScenarioTileWidth),
-        0.0f,
+    return {
+        .request = {.attackerUnitId = attackerUnitId, .defenderUnitId = defenderUnitId,
+            .baseDamage = damage, .modifierPass = DamageModifierPass::None},
+        .presentation = {.number = BattleDamagePresentation::Number::Normal},
     };
-    return cell;
-}
-
-inline BattleScenarioFrameDigest digestScenarioFrame(
-    const BattleRuntimeState& runtime,
-    const BattlePresentationFrame& result)
-{
-    BattleScenarioFrameDigest digest;
-    digest.frame = result.frame;
-    digest.battleEnded = runtime.result.ended;
-    digest.winningTeam = runtime.result.winningTeam;
-    digest.activeAttackCount = runtime.attacks.attacks.size();
-    digest.pendingAttackSpawnCount = runtime.nextFrame.queuedAttacks().size();
-    digest.pendingCastCount = runtime.units.pendingCastCount();
-
-    for (const auto& unit : runtime.units.cores())
-    {
-        if (unit.alive)
-        {
-            digest.aliveUnitIds.push_back(unit.id);
-        }
-        digest.hpByUnitId.emplace(unit.id, unit.vitals.hp);
-        digest.mpByUnitId.emplace(unit.id, unit.vitals.mp);
-        digest.shieldByUnitId.emplace(unit.id, unit.shield);
-        digest.haveActionByUnitId.emplace(unit.id, unit.haveAction);
-        digest.operationTypeByUnitId.emplace(unit.id, unit.operationType);
-    }
-    std::ranges::sort(digest.aliveUnitIds);
-
-    for (const auto& attack : runtime.attacks.attacks)
-    {
-        digest.activeAttackIds.push_back(attack.id);
-    }
-    std::ranges::sort(digest.activeAttackIds);
-
-    for (const auto& event : result.gameplayEvents)
-    {
-        digest.gameplayTypes.push_back(event.type);
-        switch (event.type)
-        {
-        case BattleGameplayEventType::AttackSpawned:
-        case BattleGameplayEventType::ProjectileMoved:
-        case BattleGameplayEventType::ProjectileHit:
-        case BattleGameplayEventType::ProjectileExpired:
-        case BattleGameplayEventType::ProjectileTargetLost:
-        case BattleGameplayEventType::ProjectileCleared:
-            digest.attackTypes.push_back(event.type);
-            break;
-        default:
-            break;
-        }
-    }
-    for (const auto& event : result.logEvents)
-    {
-        digest.logTypes.push_back(event.type);
-        digest.logTexts.push_back(BattleLogTest::textOf(event));
-    }
-    for (const auto& event : BattlePresentationTest::damageLogsFor(result))
-    {
-        digest.damageDefenderIds.push_back(event.targetUnitId);
-        digest.committedHpDamage.push_back(event.amount);
-    }
-    for (const auto& event : result.visualEvents)
-    {
-        if (event.type == BattleVisualEventType::RoleEffect)
-        {
-            digest.roleEffectTargetUnitIds.push_back(event.targetUnitId);
-        }
-    }
-
-    return digest;
-}
-
-inline std::vector<BattleScenarioFrameDigest> runScenarioFrames(BattleRuntimeSession& session, int frameCount)
-{
-    assert(frameCount >= 0);
-
-    std::vector<BattleScenarioFrameDigest> digests;
-    digests.reserve(static_cast<std::size_t>(frameCount));
-    for (int i = 0; i < frameCount; ++i)
-    {
-        auto result = session.runFrame();
-        digests.push_back(digestScenarioFrame(session.runtime(), result));
-    }
-    return digests;
-}
-
-inline bool digestHasLogText(const BattleScenarioFrameDigest& digest, const std::string& text)
-{
-    return std::ranges::find(digest.logTexts, text) != digest.logTexts.end();
 }
 
 }  // namespace KysChess::Battle::Test

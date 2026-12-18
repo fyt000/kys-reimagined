@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <iterator>
 #include <ranges>
 
 namespace KysChess::Battle
@@ -29,15 +28,7 @@ const ChessMagicEffectDefinition* findMagicDefinition(
     return definition != definitions.end() ? &*definition : nullptr;
 }
 
-void appendMagicId(std::pmr::vector<int>& magicIds, int magicId)
-{
-    if (magicId >= 0 && !std::ranges::contains(magicIds, magicId))
-    {
-        magicIds.push_back(magicId);
-    }
-}
-
-EffectMartialCategory selectedMartialCategory(const BattleActionPlanSeed* actionPlan)
+EffectMartialCategory selectedMartialCategory(const std::optional<BattleActionPlanSeed>& actionPlan)
 {
     if (!actionPlan || actionPlan->normalSkill.magicType <= 0)
     {
@@ -52,61 +43,6 @@ EffectMartialCategory selectedMartialCategory(const BattleActionPlanSeed* action
     default: assert(false && "武功類別必須是1至4"); std::unreachable();
     }
 }
-
-void appendComboIds(const BattleComboRuntimeFacts& comboFacts, std::pmr::vector<int>& comboIds)
-{
-    comboIds.reserve(comboFacts.memberComboIds().size() + comboFacts.appliedComboIds().size());
-    std::ranges::set_union(
-        comboFacts.memberComboIds(),
-        comboFacts.appliedComboIds(),
-        std::back_inserter(comboIds));
-}
-
-bool isPersistentMagicRule(const BoundEffectRule& bound)
-{
-    return bound.binding.kind == EffectSourceKind::Magic
-        && !bound.castScope;
-}
-
-void appendBoundMagicIds(
-    const BattleRuntimeState& runtime,
-    int ownerUnitId,
-    std::pmr::vector<int>& magicIds)
-{
-    for (const auto& bound : runtime.effectRules.rules())
-    {
-        if (isPersistentMagicRule(bound)
-            && bound.binding.ownerUnitId == ownerUnitId)
-        {
-            appendMagicId(magicIds, bound.binding.sourceId);
-        }
-    }
-    std::ranges::sort(magicIds);
-}
-
-void populateEffectStatusSnapshot(
-    EffectUnitSnapshot& result,
-    const BattleStatusEffectState& effects)
-{
-    result.statusDetails.clear();
-    result.statusDetails.reserve(effects.statuses.size());
-    result.statusShield = effects.statusShield;
-    result.staggerShield = effects.staggerShield;
-    for (const auto& instance : effects.statuses)
-    {
-        assert(instance.stacks > 0);
-        result.statusDetails.push_back({
-            .state = instance.kind,
-            .sourceUnitId = instance.sourceUnitId,
-            .producerBinding = instance.producer
-                ? std::optional{ instance.producer->binding }
-                : std::nullopt,
-            .appliedSequence = instance.appliedSequence,
-            .stacks = instance.stacks,
-        });
-    }
-}
-
 
 }  // namespace
 
@@ -131,20 +67,6 @@ int effectAdjustedAttribute(
         ? std::max(0, adjusted) : adjusted;
 }
 
-int areaAttributeDelta(
-    const BattleRuntimeState& runtime,
-    int unitId,
-    BattleAttribute attribute)
-{
-    return BattleAreaEffectSystem::attributeDelta(
-        runtime.areas,
-        runtime.gridTransform,
-        runtime.units,
-        unitId,
-        runtime.movement.frame,
-        attribute);
-}
-
 int areaAdjustedSpeed(const BattleRuntimeState& state, int unitId, int baseSpeed)
 {
     const auto factor = std::max<std::int64_t>(
@@ -167,8 +89,8 @@ int effectAndAreaAdjustedRateAttribute(
 
 int effectAndAreaAdjustedSpeed(const BattleRuntimeState& state, int unitId, int baseSpeed)
 {
-    const auto status = BattleStatusSystem({}).persistentModifiers(
-        state.units.require(unitId).status.effects);
+    const auto status = BattleStatusSystem::persistentModifiers(
+        state.units.require(unitId).status);
     const int effectAdjusted = effectAdjustedAttribute(
         state, unitId, BattleAttribute::Speed, baseSpeed);
     const auto statusFactor = std::max<std::int64_t>(
@@ -182,80 +104,39 @@ int effectAndAreaAdjustedSpeed(const BattleRuntimeState& state, int unitId, int 
         statusAdjusted);
 }
 
-int areaOutgoingDamagePctDelta(
-    const BattleRuntimeState& state,
-    int sourceUnitId,
-    BattleDamageKind damageKind)
+EffectUnitSnapshot makeEffectUnitSnapshot(const BattleRuntimeUnitRecord& record)
 {
-    if (sourceUnitId == OptionalDamageAttackerUnitId)
-    {
-        return 0;
-    }
-    const auto modifiers = BattleAreaEffectSystem::collectAreaUnitModifiers(
-        state.areas,
-        state.gridTransform,
-        state.units,
-        sourceUnitId,
-        state.movement.frame,
-        BattleAreaQueryPhase::OutgoingDamage);
-    int delta{};
-    for (const auto& applied : modifiers.modifiers)
-    {
-        if (matchesDamageChannel(applied.modifier.damageChannel, battleDamageChannel(damageKind)))
-        {
-            delta += applied.modifier.percent;
-        }
-    }
-    return delta;
-}
-
-
-EffectUnitSnapshot makeEffectUnitSnapshot(
-    const BattleRuntimeUnit& unit,
-    const BattleComboRuntimeFacts& comboFacts,
-    const BattleStatusEffectState& statusEffects,
-    const BattleActionPlanSeed* actionPlan,
-    std::pmr::memory_resource* memoryResource)
-{
-    EffectUnitSnapshot result{
-        .magicIds = std::pmr::vector<int>{ memoryResource },
-        .comboIds = std::pmr::vector<int>{ memoryResource },
-        .statusDetails = std::pmr::vector<EffectStatusSnapshot>{ memoryResource },
-    };
-    result.id = unit.id;
-    result.team = unit.team;
-    result.star = unit.star;
-    result.cost = unit.cost;
-    result.alive = unit.alive;
-    result.hp = unit.vitals.hp;
-    result.maxHp = unit.vitals.maxHp;
-    result.mp = unit.vitals.mp;
-    result.maxMp = unit.vitals.maxMp;
-    result.shield = unit.shield;
-    result.activeCooldown = unit.animation.cooldown;
-    result.invincible = unit.invincible > 0;
-    result.attack = unit.stats.attack;
-    result.position = unit.motion.position;
+    const auto& actionPlan = record.actionPlan;
+    EffectUnitSnapshot result;
+    result.id = record.id;
+    result.team = record.team;
+    result.star = record.star;
+    result.cost = record.cost;
+    result.alive = record.alive;
+    result.hp = record.vitals.hp;
+    result.maxHp = record.vitals.maxHp;
+    result.mp = record.vitals.mp;
+    result.maxMp = record.vitals.maxMp;
+    result.shield = record.shield;
+    result.activeCooldown = record.animation.cooldown;
+    result.invincible = record.invincible > 0;
+    result.attack = record.stats.attack;
+    result.position = record.motion.position;
     result.martialCategory = selectedMartialCategory(actionPlan);
 
     if (actionPlan)
     {
-        result.magicIds.reserve(2);
-        appendMagicId(result.magicIds, actionPlan->normalSkill.id);
-        appendMagicId(result.magicIds, actionPlan->ultimateSkill.id);
-        std::ranges::sort(result.magicIds);
+        result.normalMagicId = actionPlan->normalSkill.id;
         result.ultimateMagicId = actionPlan->ultimateSkill.id;
     }
-    appendComboIds(comboFacts, result.comboIds);
-    refreshEffectStatusSnapshot(result, statusEffects);
+    result.memberComboIds = record.comboFacts.memberComboIds();
+    result.appliedComboIds = record.comboFacts.appliedComboIds();
+    result.poisoned = record.status.has(BattleStatusKind::Poison);
+    result.hasNegativeStatus = result.poisoned || std::ranges::any_of(record.status.statuses, [](const auto& status)
+    {
+        return isNegativeBattleStatus(status.kind);
+    });
     return result;
-}
-
-void refreshEffectStatusSnapshot(
-    EffectUnitSnapshot& snapshot,
-    const BattleStatusEffectState& effects)
-{
-    populateEffectStatusSnapshot(snapshot, effects);
 }
 
 void appendRuntimeMagicEffectRules(
@@ -264,7 +145,7 @@ void appendRuntimeMagicEffectRules(
 {
     for (const auto& record : runtime.units.all())
     {
-        const auto* actionPlan = record.actionPlan();
+        const auto& actionPlan = record.actionPlan;
         if (!actionPlan || actionPlan->ultimateSkill.id < 0)
         {
             continue;
@@ -285,99 +166,20 @@ void appendRuntimeMagicEffectRules(
             {
                 .kind = EffectSourceKind::Magic,
                 .sourceId = magicId,
-                .ownerUnitId = record.id(),
-                .sourceTeam = record.core.team,
+                .ownerUnitId = record.id,
+                .sourceTeam = record.team,
             },
             definition->rules);
     }
 }
 
-namespace
+EffectUnitSnapshot makeEffectUnitSnapshot(const BattleRuntimeState& runtime, const BattleRuntimeUnitRecord& record)
 {
-
-EffectUnitSnapshot makeEffectUnitAttributeSnapshot(
-    const BattleRuntimeState& runtime,
-    const BattleRuntimeUnitRecord& record,
-    std::pmr::memory_resource* memoryResource)
-{
-    const auto& unit = record.core;
-    auto result = makeEffectUnitSnapshot(
-        unit,
-        record.comboFacts,
-        record.status.effects,
-        record.actionPlan(),
-        memoryResource);
+    auto result = makeEffectUnitSnapshot(record);
     result.luckChancePct = record.damage.luckChancePct();
-    result.maxHp = effectAdjustedAttribute(
-        runtime,
-        unit.id,
-        BattleAttribute::MaxHp,
-        unit.vitals.maxHp);
-    result.attack = effectAdjustedAttribute(
-        runtime,
-        unit.id,
-        BattleAttribute::Attack,
-        unit.stats.attack);
+    result.maxHp = effectAdjustedAttribute(runtime, record.id, BattleAttribute::MaxHp, result.maxHp);
+    result.attack = effectAdjustedAttribute(runtime, record.id, BattleAttribute::Attack, result.attack);
     return result;
-}
-
-}  // namespace
-
-EffectUnitSnapshot makeEffectUnitSnapshot(
-    const BattleRuntimeState& runtime,
-    const BattleRuntimeUnitRecord& record,
-    std::pmr::memory_resource* memoryResource)
-{
-    auto result = makeEffectUnitAttributeSnapshot(runtime, record, memoryResource);
-    appendBoundMagicIds(runtime, record.id(), result.magicIds);
-    return result;
-}
-
-std::pmr::vector<EffectUnitSnapshot> makeEffectUnitSnapshots(
-    const BattleRuntimeState& runtime,
-    std::pmr::memory_resource* memoryResource)
-{
-    std::pmr::vector<EffectUnitSnapshot> result(memoryResource);
-    result.reserve(runtime.units.size());
-    for (const auto& record : runtime.units.all())
-    {
-        result.push_back(makeEffectUnitAttributeSnapshot(runtime, record, memoryResource));
-    }
-    if (!std::ranges::is_sorted(result, {}, &EffectUnitSnapshot::id))
-        std::ranges::sort(result, {}, &EffectUnitSnapshot::id);
-    // Full-battle snapshot scans rules once; units are sorted by ID so owners can be looked up directly.
-    for (const auto& bound : runtime.effectRules.rules())
-    {
-        if (!isPersistentMagicRule(bound)) continue;
-        const auto owner = std::ranges::lower_bound(
-            result, bound.binding.ownerUnitId, {}, &EffectUnitSnapshot::id);
-        if (owner != result.end() && owner->id == bound.binding.ownerUnitId)
-        {
-            appendMagicId(owner->magicIds, bound.binding.sourceId);
-        }
-    }
-    for (auto& snapshot : result)
-    {
-        std::ranges::sort(snapshot.magicIds);
-    }
-    return result;
-}
-
-BattleEffectRuntimeSnapshot::BattleEffectRuntimeSnapshot(const BattleRuntimeState& runtime)
-    : units_(makeEffectUnitSnapshots(runtime, &memory_))
-    , tileWidth_(static_cast<float>(runtime.gridTransform.tileWidth))
-{
-    assert(tileWidth_ > 0.0f);
-}
-
-std::span<const EffectUnitSnapshot> BattleEffectRuntimeSnapshot::units() const
-{
-    return units_;
-}
-
-BattleEffectReadView BattleEffectRuntimeSnapshot::readView() const
-{
-    return BattleEffectReadView(units(), tileWidth_);
 }
 
 }  // namespace KysChess::Battle

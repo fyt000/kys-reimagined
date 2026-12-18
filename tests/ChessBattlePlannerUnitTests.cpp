@@ -398,13 +398,11 @@ TEST_CASE("setup factory applies formation before runtime initialization", "[che
     const auto second = BattleSetupFactory::build(prepared, *content, 1);
 
     REQUIRE(first.units.size() == second.units.size());
-    CHECK(first.units[0].unitId == second.units[0].unitId);
-    CHECK(first.units[0].gridX == second.units[0].gridX);
-    CHECK(first.units[1].gridY == second.units[1].gridY);
-    CHECK(first.units[0].faceTowards == Towards_LeftDown);
+    CHECK(first.units[0].id == second.units[0].id);
+    CHECK(first.units[0].grid.x == second.units[0].grid.x);
+    CHECK(first.units[1].grid.y == second.units[1].grid.y);
     CHECK(first.units[0].motion.facing.x == -1);
     CHECK(first.units[0].motion.facing.y == 1);
-    CHECK(first.units[1].faceTowards == Towards_RightUp);
     CHECK(first.units[1].motion.facing.x == 1);
     CHECK(first.units[1].motion.facing.y == -1);
     const auto firstResult = HeadlessBattleRunner::run(first);
@@ -452,7 +450,7 @@ TEST_CASE("eleven piece maps retain existing clone candidates before authored su
     EffectRule clones;
     clones.id = EffectRuleId{1};
     clones.event = EffectEvent::BattleInitialized;
-    clones.actions.push_back({StateMachineAction{GenerateClonesAction{3}}});
+    clones.actions.push_back({GenerateClonesAction{3}});
     combo.thresholds.push_back({.count = 1, .rules = {clones}});
     data.combos.push_back(std::move(combo));
     const ChessGameContent content(std::move(data));
@@ -471,14 +469,14 @@ TEST_CASE("eleven piece maps retain existing clone candidates before authored su
         {
             const auto& supplemental = content.battleMaps().at(6).enemyClonePositions;
             std::vector<std::pair<int, int>> enemyCells;
-            for (const auto& cell : input.setup.cloneCells)
+            for (const auto& cell : input.cloneCells)
                 if (cell.team == 1) enemyCells.emplace_back(cell.x, cell.y);
             REQUIRE(enemyCells.size() == 3);
             for (int i = 0; i < 3; ++i) CHECK(enemyCells[i] == std::pair{supplemental[i].x, supplemental[i].y});
         }
         const auto result = HeadlessBattleRunner::run(std::move(input));
-        CHECK(std::ranges::count(result.finalRuntime.units.cores(), 0, [](const auto& unit) { return unit.team; }) == 14);
-        CHECK(std::ranges::count(result.finalRuntime.units.cores(), 1, [](const auto& unit) { return unit.team; }) == (arena ? 14 : 13));
+        CHECK(std::ranges::count(result.finalRuntime.units.all(), 0, [](const auto& unit) { return unit.team; }) == 14);
+        CHECK(std::ranges::count(result.finalRuntime.units.all(), 1, [](const auto& unit) { return unit.team; }) == (arena ? 14 : 13));
     }
     PreparedChessBattle fewerEnemies;
     fewerEnemies.kind = PreparedChessBattleKind::Standalone;
@@ -486,8 +484,8 @@ TEST_CASE("eleven piece maps retain existing clone candidates before authored su
     fewerEnemies.units = {{.unitId = 1, .roleId = 10, .team = 0, .tier = 1},
         {.unitId = 2, .roleId = 10, .team = 1, .tier = 1}};
     const auto input = BattleSetupFactory::build(fewerEnemies, content, 1);
-    const auto firstEnemyCell = std::ranges::find(input.setup.cloneCells, 1, [](const auto& cell) { return cell.team; });
-    REQUIRE(firstEnemyCell != input.setup.cloneCells.end());
+    const auto firstEnemyCell = std::ranges::find(input.cloneCells, 1, [](const auto& cell) { return cell.team; });
+    REQUIRE(firstEnemyCell != input.cloneCells.end());
     CHECK(firstEnemyCell->x == content.battleMaps().at(6).enemyPositions[1].x);
     CHECK(firstEnemyCell->y == content.battleMaps().at(6).enemyPositions[1].y);
 
@@ -498,12 +496,12 @@ TEST_CASE("eleven piece maps retain existing clone candidates before authored su
         const auto standalone = BattleSetupFactory::build(fewerEnemies, content, 1);
         const auto& map = content.battleMaps().at(17);
         std::vector<std::pair<int, int>> enemyCells;
-        for (const auto& cell : standalone.setup.cloneCells)
+        for (const auto& cell : standalone.cloneCells)
             if (cell.team == 1) enemyCells.emplace_back(cell.x, cell.y);
         REQUIRE(enemyCells.size() == map.enemyPositions.size() - 1 + map.enemyClonePositions.size());
         CHECK(enemyCells.front() == std::pair{map.enemyPositions[0].x, map.enemyPositions[0].y});
         CHECK(enemyCells[2] == std::pair{map.enemyPositions[3].x, map.enemyPositions[3].y});
         CHECK(enemyCells.back() == std::pair{map.enemyClonePositions.back().x, map.enemyClonePositions.back().y});
-        CHECK(standalone.setup.cloneCells.size() == enemyCells.size() + map.allyClonePositions.size());
+        CHECK(standalone.cloneCells.size() == enemyCells.size() + map.allyClonePositions.size());
     }
 }

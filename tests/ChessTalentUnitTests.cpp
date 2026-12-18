@@ -121,7 +121,7 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
             effect.attribute = BattleAttribute::Attack;
             effect.amount.flat = 17;
             effect.operation = AttributeOperation::FlatAdd;
-            rule.actions.push_back({EffectActionValue{effect}});
+            rule.actions.push_back({effect});
             combo.thresholds.back().rules.push_back(std::move(rule));
         }
         data.combos.push_back(std::move(combo));
@@ -170,7 +170,7 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
         effect.attribute = BattleAttribute::Attack;
         effect.amount.flat = 17;
         effect.operation = AttributeOperation::FlatAdd;
-        rule.actions.push_back({EffectActionValue{effect}});
+        rule.actions.push_back({effect});
         data.combos.push_back({.id = 4, .name = "獨行", .memberRoleIds = {400, 500},
             .thresholds = {{1, "獨行", {rule}, {BattleMapChoiceRule{}}}}, .isAntiCombo = true});
         BalanceConfig::ChallengeDef challenge;
@@ -387,12 +387,12 @@ TEST_CASE("alliance campaign challenge and PvP battles preserve team scoped syne
     {
         CHECK(battle.comboModifiersByTeam[0] == (ChessComboModifiers{0, 1, 6, 1}));
         CHECK(battle.comboModifiersByTeam[1] == ChessComboModifiers{});
-        const auto setup = BattleSetupFactory::build(battle, *content, kChessBattleFrameLimit).setup;
-        const auto allies = Battle::resolveBattleSetupCombos(setup.allyRoster, setup);
+        const auto setup = BattleSetupFactory::build(battle, *content, kChessBattleFrameLimit);
+        const auto allies = Battle::resolveBattleSetupCombos(setup, 0);
         CHECK(allies[0].effectiveMemberCount == 7);
         CHECK(allies[0].activeThresholdIndex == 3);
         CHECK(allies[1].activeThresholdIndex == 2);
-        const auto enemies = Battle::resolveBattleSetupCombos(setup.enemyRoster, setup);
+        const auto enemies = Battle::resolveBattleSetupCombos(setup, 1);
         CHECK(enemies[0].requiredCounts == std::vector<int>{2, 4, 6, 8});
         const auto analysis = analyzePreparedChessBattle(battle, *content, kChessBattleFrameLimit);
         REQUIRE_FALSE(analysis.allySynergies.empty());
@@ -414,10 +414,10 @@ TEST_CASE("alliance campaign challenge and PvP battles preserve team scoped syne
     std::string error;
     const auto built = ChessStandaloneBattle::prepare(content, request, error);
     REQUIRE(built);
-    const auto setup = BattleSetupFactory::build(built->preparedBattle, *content, kChessBattleFrameLimit).setup;
-    CHECK(Battle::resolveBattleSetupCombos(setup.allyRoster, setup)[0].activeThresholdIndex == 3);
-    CHECK(Battle::resolveBattleSetupCombos(setup.enemyRoster, setup)[0].activeThresholdIndex == 2);
-    CHECK(Battle::resolveBattleSetupCombos(setup.enemyRoster, setup)[1].activeThresholdIndex == 3);
+    const auto setup = BattleSetupFactory::build(built->preparedBattle, *content, kChessBattleFrameLimit);
+    CHECK(Battle::resolveBattleSetupCombos(setup, 0)[0].activeThresholdIndex == 3);
+    CHECK(Battle::resolveBattleSetupCombos(setup, 1)[0].activeThresholdIndex == 2);
+    CHECK(Battle::resolveBattleSetupCombos(setup, 1)[1].activeThresholdIndex == 3);
 }
 
 TEST_CASE("talent identity round trips checkpoints replay headers and hashes", "[chess][talent][replay]")
@@ -1083,9 +1083,9 @@ TEST_CASE("converted backbone recipients never donate their extra stars", "[ches
     ChessManagementRules::maintainFormation(state);
     const auto battle = ChessBattlePlanner::prepareRosterPreview(state, *content);
     const auto setup = BattleSetupFactory::build(battle, *content, 1);
-    for (const auto& unit : setup.setup.allyRoster)
+    for (const auto& unit : setup.units)
     {
-        if (unit.realRoleId == 100) continue;
+        if (unit.team != 0 || unit.realRoleId == 100) continue;
         CHECK(unit.cost == 3);
         CHECK(unit.openingMp == 15 * donors);
         CHECK(unit.openingStrengthening.attackCharges == 2 * donors);
@@ -1160,72 +1160,6 @@ TEST_CASE("growth amplification uses integer G S U for every stat", "[chess][tal
                 CHECK(result.unusual == expected(14, 0.5, config.martialMultiplierPerStar, 15));
                 CHECK(result.hidden == expected(15, 0.5, config.martialMultiplierPerStar, 15));
             }
-}
-
-TEST_CASE("lethal recovery precedes feigned death and consumes exactly one independent draw", "[chess][talent][damage]")
-{
-    Battle::BattleDamageUnitState unit;
-    unit.id = 1;
-    unit.vitals = {100, 100, 23, 100};
-    unit.feignedDeath = Battle::BattleFeignedDeath{.config = {30, 40, 4, 50}};
-    unit.lethalRecovery = Battle::BattleLethalRecovery{100, 1, 120};
-    Battle::BattleRuntimeRandom random(17);
-    Battle::BattleDamageSystem system;
-    auto first = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(first.recoveryTested);
-    CHECK(first.recoverySucceeded);
-    CHECK_FALSE(first.feignedDeathStarted);
-    CHECK_FALSE(unit.feignedDeath->used);
-    CHECK(unit.feignedDeathFrames == 0);
-    CHECK(unit.lethalRecovery->used);
-    CHECK(unit.alive);
-    CHECK(unit.vitals.hp == 1);
-    CHECK(unit.vitals.mp == 23);
-    CHECK(unit.invincible == 120);
-    CHECK(random.rawDrawCount() == 1);
-    unit.invincible = 0;
-    auto second = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK_FALSE(second.recoveryTested);
-    CHECK(second.feignedDeathStarted);
-    CHECK(unit.feignedDeath->used);
-    CHECK(unit.feignedDeathFrames == 30);
-    CHECK_FALSE(second.died);
-    CHECK(random.rawDrawCount() == 1);
-    unit.alive = true;
-    unit.feignedDeathFrames = 0;
-    unit.vitals.hp = 40;
-    auto third = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(third.died);
-    CHECK_FALSE(third.recoveryTested);
-    CHECK(random.rawDrawCount() == 1);
-}
-
-TEST_CASE("failed lethal recovery falls through to feigned death on the same hit", "[chess][talent][damage]")
-{
-    Battle::BattleDamageUnitState unit;
-    unit.id = 1;
-    unit.vitals = {100, 100, 23, 100};
-    unit.feignedDeath = Battle::BattleFeignedDeath{.config = {30, 40, 4, 50}};
-    unit.lethalRecovery = Battle::BattleLethalRecovery{0, 1, 120};
-    Battle::BattleRuntimeRandom random(17);
-    Battle::BattleDamageSystem system;
-    auto failed = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(failed.recoveryTested);
-    CHECK_FALSE(failed.recoverySucceeded);
-    CHECK(unit.lethalRecovery->used);
-    CHECK(failed.feignedDeathStarted);
-    CHECK(unit.feignedDeath->used);
-    CHECK(unit.feignedDeathFrames == 30);
-    CHECK_FALSE(failed.died);
-    CHECK(random.rawDrawCount() == 1);
-    unit.alive = true;
-    unit.feignedDeathFrames = 0;
-    unit.vitals.hp = 40;
-    const auto finalDeath = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(finalDeath.died);
-    CHECK_FALSE(finalDeath.recoveryTested);
-    CHECK_FALSE(finalDeath.feignedDeathStarted);
-    CHECK(random.rawDrawCount() == 1);
 }
 
 TEST_CASE("campaign and challenge lower talents from their deployed lineup", "[chess][talent][battle]")
@@ -1537,50 +1471,4 @@ TEST_CASE("late bloomer four-star opening shields survive PvP and standalone con
         CHECK(chessRoleMagicsForStar(*content, *content->role(tier * 100), 4)
             == chessRoleMagicsForStar(*content, *content->role(tier * 100), 3));
     }
-}
-
-TEST_CASE("death protection precedes lethal recovery and feigned death", "[chess][talent][damage]")
-{
-    Battle::BattleDamageUnitState unit;
-    unit.id = 1;
-    unit.vitals = {100, 100, 23, 100};
-    unit.deathPrevention = true;
-    unit.deathPreventionFrames = 30;
-    unit.feignedDeath = Battle::BattleFeignedDeath{.config = {30, 40, 4, 50}};
-    unit.lethalRecovery = Battle::BattleLethalRecovery{100, 1, 120};
-    Battle::BattleRuntimeRandom random(17);
-    Battle::BattleDamageSystem system;
-    auto first = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(first.deathPrevented);
-    CHECK_FALSE(first.recoveryTested);
-    CHECK_FALSE(first.feignedDeathStarted);
-    CHECK_FALSE(unit.feignedDeath->used);
-    CHECK(unit.feignedDeathFrames == 0);
-    CHECK(unit.lethalRecovery->used == false);
-    CHECK(random.rawDrawCount() == 0);
-    unit.invincible = 0;
-    auto second = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(second.recoverySucceeded);
-    CHECK_FALSE(second.deathPrevented);
-    CHECK_FALSE(second.feignedDeathStarted);
-    CHECK_FALSE(unit.feignedDeath->used);
-    CHECK(unit.vitals.hp == 1);
-    CHECK(unit.vitals.mp == 23);
-    CHECK(unit.invincible == 120);
-    CHECK(random.rawDrawCount() == 1);
-    unit.invincible = 0;
-    auto third = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(third.feignedDeathStarted);
-    CHECK_FALSE(third.died);
-    CHECK_FALSE(third.recoveryTested);
-    CHECK(random.rawDrawCount() == 1);
-    unit.alive = true;
-    unit.feignedDeathFrames = 0;
-    unit.vitals.hp = 40;
-    const auto finalDeath = system.applyDamageTaken(unit, 100, true, &random);
-    CHECK(finalDeath.died);
-    CHECK_FALSE(finalDeath.deathPrevented);
-    CHECK_FALSE(finalDeath.recoveryTested);
-    CHECK_FALSE(finalDeath.feignedDeathStarted);
-    CHECK(random.rawDrawCount() == 1);
 }

@@ -34,12 +34,12 @@ int actProperty(const ChessRoleDefinition& role, int magicType)
     }
 }
 
-Battle::BattleActionSkillSeed skillSeed(
+Battle::BattleCastSkillState skillSeed(
     const ChessRoleDefinition& role,
     const ChessMagicDefinition* magic,
     int power)
 {
-    Battle::BattleActionSkillSeed result;
+    Battle::BattleCastSkillState result;
     if (!magic)
     {
         return result;
@@ -53,8 +53,8 @@ Battle::BattleActionSkillSeed skillSeed(
     result.selectDistance = magic->SelectDistance;
     result.actProperty = actProperty(role, magic->MagicType);
     result.magicPower = power;
-    result.attackForm = magic->AttackForm;
-    result.projectileSpeedPct = magic->BattleProjectileSpeedPct;
+    result.form = magic->AttackForm;
+    result.projectileSpeedMultiplierPct = magic->BattleProjectileSpeedPct;
     return result;
 }
 
@@ -129,7 +129,7 @@ const ChessBattleMapDefinition* battleMapDefinition(
 }
 
 void appendDefinitions(
-    Battle::BattleRuntimeSetupSeed& setup,
+    Battle::BattleSetup& setup,
     const ChessGameContent& content)
 {
     for (const auto& combo : content.combos())
@@ -248,7 +248,7 @@ std::vector<PreparedChessBattleUnit> BattleSetupFactory::resolvePreparedFormatio
     return formation;
 }
 
-Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
+Battle::BattleSetup BattleSetupFactory::build(
     const PreparedChessBattle& prepared,
     const ChessGameContent& content,
     int maximumFrames)
@@ -262,7 +262,7 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
 
     const auto formation = resolvePreparedFormation(prepared, content);
 
-    Battle::BattleRuntimeSessionCreationInput input;
+    Battle::BattleSetup input;
     input.randomSeed = prepared.battleSeed;
     input.rules = Battle::makeHadesBattleRuntimeRules(
         BattlefieldData::TileWidth,
@@ -271,9 +271,9 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
     input.rules.maximumFrames = maximumFrames;
     input.terrain.resize(BattlefieldData::CoordinateCount, false);
     const auto& balance = content.balance();
-    input.setup.talentBattleSeed = prepared.talentBattleSeed;
-    input.setup.comboModifiersByTeam = prepared.comboModifiersByTeam;
-    input.setup.starGrowth = {
+    input.talentBattleSeed = prepared.talentBattleSeed;
+    input.comboModifiersByTeam = prepared.comboModifiersByTeam;
+    input.starGrowth = {
         balance.starHPMult,
         balance.starAtkMult,
         balance.starDefMult,
@@ -288,10 +288,10 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         balance.fightWinGrowthWeapon,
         balance.fightWinGrowthSpeed,
     };
-    appendDefinitions(input.setup, content);
+    appendDefinitions(input, content);
     for (int team = 0; team < 2; ++team)
     {
-        input.setup.obtainedNeigongMagicIdsByTeam[team].assign(
+        input.obtainedNeigongMagicIdsByTeam[team].assign(
             prepared.obtainedNeigongIdsByTeam[team].begin(),
             prepared.obtainedNeigongIdsByTeam[team].end());
     }
@@ -301,19 +301,16 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         const auto* role = content.role(preparedUnit.roleId);
         assert(role);
         const auto base = content.roleCombatBase(*role, preparedUnit.tier);
-        Battle::BattleSetupUnitInput unit;
-        unit.unitId = preparedUnit.unitId;
+        auto& unit = input.units.emplace_back();
+        unit.id = preparedUnit.unitId;
         unit.realRoleId = preparedUnit.roleId;
         unit.name = role->Name;
         unit.headId = role->HeadID;
         unit.team = preparedUnit.team;
-        unit.sourceOrder = preparedUnit.unitId;
-        unit.gridX = preparedUnit.x;
-        unit.gridY = preparedUnit.y;
+        unit.grid = {preparedUnit.x, preparedUnit.y};
         unit.motion.position = terrain.worldPosition(preparedUnit.x, preparedUnit.y);
         unit.motion.acceleration = {0, 0, -4};
-        unit.faceTowards = faceTowardsNearestOpponent(preparedUnit, formation);
-        unit.motion.facing = Battle::realTowardsFromFaceTowards(unit.faceTowards);
+        unit.motion.facing = Battle::realTowardsFromFaceTowards(faceTowardsNearestOpponent(preparedUnit, formation));
         unit.vitals = {base.hp, base.hp, 0, role->MaxMP};
         unit.stats = {base.attack, base.defence, base.speed};
         unit.star = preparedUnit.star;
@@ -322,11 +319,12 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         unit.armorId = preparedUnit.armorItemId;
         unit.chessInstanceId = preparedUnit.chessInstanceId;
         unit.fightsWon = preparedUnit.fightsWon;
-        unit.fist = role->Fist;
-        unit.sword = role->Sword;
-        unit.knife = role->Knife;
-        unit.unusual = role->Unusual;
         unit.hiddenWeapon = role->HiddenWeapon;
+        unit.amplifiedGrowthPercent = preparedUnit.amplifiedGrowthPercent;
+        unit.openingMp = preparedUnit.openingMp;
+        unit.openingStrengthening = preparedUnit.openingStrengthening;
+        unit.lethalRecovery = preparedUnit.lethalRecovery;
+        unit.openingStatusShield = preparedUnit.openingStatusShield;
         unit.physicalPower = 90;
         unit.actPropertiesByMagicType = {
             role->Medicine,
@@ -345,54 +343,6 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
             unit.actionPlan->normalSkill = skillSeed(*role, normal.first, normal.second);
             unit.actionPlan->ultimateSkill = skillSeed(*role, ultimate.first, ultimate.second);
         }
-        input.units.push_back(std::move(unit));
-    }
-
-    for (const auto& unit : input.units)
-    {
-        const auto& preparedUnit = *std::ranges::find(formation, unit.unitId, &PreparedChessBattleUnit::unitId);
-        input.setup.units.push_back({
-            unit.unitId,
-            unit.realRoleId,
-            unit.team,
-            unit.star,
-            unit.cost,
-            unit.vitals.maxHp,
-            unit.stats.attack,
-            unit.stats.defence,
-            unit.stats.speed,
-            unit.fist,
-            unit.sword,
-            unit.knife,
-            unit.unusual,
-            unit.hiddenWeapon,
-        });
-        auto roster = Battle::BattleSetupRosterUnit{
-            unit.unitId,
-            unit.realRoleId,
-            unit.team,
-            unit.star,
-            unit.cost,
-            unit.weaponId,
-            unit.armorId,
-            unit.chessInstanceId,
-            unit.fightsWon,
-            unit.sourceOrder,
-            preparedUnit.amplifiedGrowthPercent,
-            preparedUnit.openingMp,
-            preparedUnit.openingStrengthening,
-            preparedUnit.lethalRecovery,
-            preparedUnit.openingStatusShield,
-        };
-        (unit.team == 0 ? input.setup.allyRoster : input.setup.enemyRoster).push_back(roster);
-        input.setup.cloneSources.push_back({
-            unit.unitId,
-            unit.realRoleId,
-            unit.vitals.maxHp + unit.stats.attack + unit.stats.defence,
-            unit.star,
-            unit.chessInstanceId,
-            unit.sourceOrder,
-        });
     }
 
     const auto appendCloneCells = [&](const auto& positions, int team) {
@@ -400,11 +350,11 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         {
             const bool occupied = std::ranges::any_of(input.units, [&](const auto& unit) {
                 return unit.alive
-                    && unit.gridX == position.x
-                    && unit.gridY == position.y;
+                    && unit.grid.x == position.x
+                    && unit.grid.y == position.y;
             });
             if (occupied) continue;
-            input.setup.cloneCells.push_back({
+            input.cloneCells.push_back({
                 position.x,
                 position.y,
                 true,

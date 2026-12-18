@@ -1,11 +1,13 @@
 #include "ChessBattleEffectTestHelpers.h"
-#include "ChessGameplayEffect.h"
+#include "ChessBattleEffectParser.h"
+#include "ChessBattleEffectSemantics.h"
+#include "ChessEffectDescription.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <yaml-cpp/yaml.h>
 
 using namespace KysChess;
-using namespace KysChess::Test;
+using namespace KysChess::Battle::Test;
 
 TEST_CASE("High-speed ranged attack uses an explicit positive range", "[chess][effects][named][ranged]")
 {
@@ -17,7 +19,7 @@ TEST_CASE("High-speed ranged attack uses an explicit positive range", "[chess][e
         effects, rules, id, "固定射程測試"));
     REQUIRE(effects.size() == 1);
     REQUIRE(rules.size() == 1);
-    const auto& action = std::get<ModifyCastAction>(rules.front().actions.front().value);
+    const auto& action = std::get<CastDeliveryAction>(rules.front().actions.front());
     CHECK(action.rangeMode == CastRangeMode::Ranged);
     CHECK(action.selectDistanceOverride == 4);
     CHECK(action.projectileSpeedPct == 275);
@@ -53,8 +55,10 @@ TEST_CASE("Opening damage blocks share recovery capacity only within their own e
     CHECK_FALSE(rules[4].statusProducerFamilyRuleId);
     CHECK(rules[1].intervalFrames == 4);
     CHECK(rules[3].intervalFrames == 6);
-    const auto& recovery = std::get<ApplyStatusAction>(rules[1].actions.front().value);
-    CHECK(std::get<AddDamageBlockCharges>(recovery.quantity) == (AddDamageBlockCharges{1, 2}));
+    const auto& recovery = std::get<ApplyStatusAction>(rules[1].actions.front());
+    CHECK(recovery.stack == EffectStackPolicy::AddStack);
+    CHECK(recovery.stacks == 1);
+    CHECK(recovery.stackLimit == 2);
 
     const auto doubled = doubledGameplayEffectRules(effects, rules);
     CHECK(doubled[1].statusProducerFamilyRuleId == rules[0].id);
@@ -98,7 +102,7 @@ TEST_CASE("假死復甦 exposes its delay, restored HP, and revival stun", "[che
     REQUIRE(effects.size() == 1);
     REQUIRE(rules.size() == 1);
     CHECK(rules.front().event == EffectEvent::BattleInitialized);
-    const auto& machine = std::get<StateMachineAction>(rules.front().actions.front().value);
+    const auto& machine = rules.front().actions.front();
     CHECK(std::get<FeignDeathAction>(machine) == (FeignDeathAction{73, 41, 4, 51}));
     const auto description = effects.front()->describe(EffectDescriptionStyle::Full);
     CHECK(description.contains("1.22秒"));
@@ -121,12 +125,11 @@ TEST_CASE("Combo point attack bonuses compile to a flat opening bonus from their
     CHECK(rule.event == EffectEvent::BattleInitialized);
     CHECK(rule.selector.kind == EffectSelectorKind::Self);
     REQUIRE(rule.actions.size() == 1);
-    const auto& action = std::get<ModifyAttributeAction>(rule.actions.front().value);
+    const auto& action = std::get<ModifyAttributeAction>(rule.actions.front());
     CHECK(action.attribute == BattleAttribute::Attack);
     CHECK(action.operation == AttributeOperation::FlatAdd);
     CHECK(action.amount.base == EffectNumberBase::SourceComboPoints);
     CHECK(action.amount.percent == 1300);
-    CHECK_FALSE(action.amount.maximum);
     CHECK(action.durationFrames == 0);
 }
 
@@ -134,6 +137,10 @@ TEST_CASE("Named effect loading rejects malformed parameters atomically", "[ches
 {
     const std::string_view invalid[]{
         R"([{類型: 不存在的效果}])",
+        R"([{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 0}])",
+        R"([{類型: 目標周圍純粹傷害, 每星傷害: 40, 方形邊長: 2}])",
+        R"([{類型: 命中使敵攻擊回內, 觸發次數: 2, 固定回內: 0, 每星回內: 0}])",
+        R"([{類型: 蓄積死亡毒爆, 每次層數: 1, 層數上限: 1000, 半徑格數: 1, 每星每層傷害: 1000000, 中毒次數: 5, 中毒生命百分比: 1}])",
         R"([{類型: 技能增傷}])",
         R"([{類型: 技能增傷, 百分比: abc}])",
         R"([{類型: 技能增傷, 百分比: 15, 時機: 開場}])",
@@ -212,9 +219,9 @@ TEST_CASE("Named effects bind parameters to ordered runtime rules", "[chess][eff
     CHECK(rules[2].event == EffectEvent::MainProjectileBeforeDamage);
     CHECK(rules[3].event == EffectEvent::DamageResolved);
     for (std::size_t i = 0; i < rules.size(); ++i) CHECK(rules[i].id.value == 200 + i);
-    const auto& action = std::get<StateMachineAction>(rules[2].actions.front().value);
+    const auto& action = rules[2].actions.front();
     CHECK(std::get<ConsumeRecordedMaximumAction>(action).percent == 75);
-    CHECK(std::get<ChangeResourceAction>(rules[3].actions.front().value).amount.flat == 23);
+    CHECK(std::get<ChangeResourceAction>(rules[3].actions.front()).amount.flat == 23);
     CHECK(effects[0]->describe(EffectDescriptionStyle::Compact).find("75%") != std::string::npos);
 }
 
@@ -237,11 +244,11 @@ TEST_CASE("御劍護身 grants sword allies one refreshing direct-hit guard", "[
     CHECK(rule.selector.kind == EffectSelectorKind::AlliesUsingMartialCategory);
     CHECK(rule.selector.requiredMartialCategory == EffectMartialCategory::Sword);
     REQUIRE(rule.actions.size() == 1);
-    const auto& application = std::get<ApplyStatusAction>(rule.actions.front().value);
+    const auto& application = std::get<ApplyStatusAction>(rule.actions.front());
     CHECK(application.status == BattleStatusKind::SwordGuard);
     CHECK(application.durationFrames == 100);
-    CHECK(application.reapplication == StatusReapplicationPolicy::RefreshDuration);
-    CHECK(std::get<SetStatusTriggerCharges>(application.quantity).count == 1);
+    CHECK(application.stack == EffectStackPolicy::Refresh);
+    CHECK(application.stacks == 1);
     REQUIRE(application.behavior);
     REQUIRE(application.behavior->rules.size() == 1);
     const auto& guard = application.behavior->rules.front();
@@ -249,13 +256,13 @@ TEST_CASE("御劍護身 grants sword allies one refreshing direct-hit guard", "[
     CHECK(guard.observation == EffectObservationScope::StatusHolderEventTarget);
     CHECK(guard.selector.kind == EffectSelectorKind::StatusHolder);
     REQUIRE(guard.actions.size() == 2);
-    const auto& reduction = std::get<ModifyDamageAction>(guard.actions.front().value);
+    const auto& reduction = std::get<ModifyDamageAction>(guard.actions.front());
     CHECK(reduction.perspective == DamageModifierPerspective::Incoming);
     CHECK(reduction.stage == DamageModifierStage::Final);
     CHECK(reduction.channel == DamageChannel::All);
     CHECK(reduction.amount.flat == -40);
     CHECK(reduction.operation == DamageModifierOperation::PercentAdd);
-    CHECK(std::holds_alternative<ConsumeThisStatusAction>(guard.actions.back().value));
+    CHECK(std::holds_alternative<ConsumeThisStatusAction>(guard.actions.back()));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("40%"));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("中毒與流血不會觸發"));
 }
@@ -299,7 +306,7 @@ TEST_CASE("Composable effects validate named choices and default omitted formula
     std::uint64_t id{};
     REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 出招護盾, 每星護盾: 70}]"), effects, rules, id, "可選數值"));
     REQUIRE(rules.size() == 1);
-    const auto& shield = std::get<ChangeResourceAction>(rules[0].actions[0].value);
+    const auto& shield = std::get<ChangeResourceAction>(rules[0].actions[0]);
     CHECK(shield.amount.flat == 0);
     CHECK(shield.amount.percent == 0);
     REQUIRE(shield.additionalAmount);
@@ -317,7 +324,7 @@ TEST_CASE("Composable effects validate named choices and default omitted formula
         id,
         "每星全隊攻擊"));
     REQUIRE(rules.size() == 1);
-    const auto& attack = std::get<ModifyAttributeAction>(rules[0].actions[0].value);
+    const auto& attack = std::get<ModifyAttributeAction>(rules[0].actions[0]);
     CHECK(attack.amount.base == EffectNumberBase::SourceStar);
     CHECK(attack.amount.percent == 6600);
     CHECK(attack.amount.flat == 0);
@@ -333,7 +340,7 @@ TEST_CASE("Composable effects validate named choices and default omitted formula
         id,
         "每星全隊防禦"));
     REQUIRE(rules.size() == 1);
-    const auto& defence = std::get<ModifyAttributeAction>(rules[0].actions[0].value);
+    const auto& defence = std::get<ModifyAttributeAction>(rules[0].actions[0]);
     CHECK(rules[0].event == EffectEvent::AttackCommitted);
     CHECK(rules[0].selector.kind == EffectSelectorKind::Allies);
     CHECK(defence.attribute == BattleAttribute::Defence);
@@ -372,13 +379,13 @@ TEST_CASE("Authored star-scaled spiral lifetime and target fire area preserve th
         "星級效果"));
     REQUIRE(rules.size() == 2);
 
-    const auto& spiral = std::get<ModifyAttackAction>(rules[0].actions[0].value);
+    const auto& spiral = std::get<ModifyAttackAction>(rules[0].actions[0]);
     const auto& behavior = std::get<ExpandingSpiralAttackBehavior>(spiral.runtimeBehavior);
     CHECK(behavior.baseFrames == 20);
     CHECK(behavior.framesPerStar == 15);
 
     CHECK(rules[1].event == EffectEvent::MainProjectileBeforeDamage);
-    const auto& area = std::get<CreateAreaAction>(rules[1].actions[0].value);
+    const auto& area = std::get<CreateAreaAction>(rules[1].actions[0]);
     CHECK(area.anchor == AreaAnchor::HitPosition);
     CHECK(area.radiusTiles.base == EffectNumberBase::SourceStar);
     CHECK(area.radiusTiles.flat == 2);
@@ -449,15 +456,15 @@ TEST_CASE("Neigong doubling scales magnitudes once while preserving original def
     const std::array expected{123, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53};
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
-        CHECK(std::get<ModifyAttributeAction>(doubled[i].actions.front().value).amount.flat == expected[i] * 2);
-        CHECK(std::get<ModifyAttributeAction>(rules[i].actions.front().value).amount.flat == expected[i]);
+        CHECK(std::get<ModifyAttributeAction>(doubled[i].actions.front()).amount.flat == expected[i] * 2);
+        CHECK(std::get<ModifyAttributeAction>(rules[i].actions.front()).amount.flat == expected[i]);
     }
-    CHECK(std::get<ModifyDamageAction>(doubled[11].actions.front().value).amount.flat == -118);
-    CHECK(std::get<ChangeResourceAction>(doubled[12].actions.front().value).amount.percent == 122);
-    CHECK(std::get<ModifyDamageAction>(doubled[13].actions.front().value).amount.flat == 134);
+    CHECK(std::get<ModifyDamageAction>(doubled[11].actions.front()).amount.flat == -118);
+    CHECK(std::get<ChangeResourceAction>(doubled[12].actions.front()).amount.percent == 122);
+    CHECK(std::get<ModifyDamageAction>(doubled[13].actions.front()).amount.flat == 134);
     CHECK(doubled[14].chancePct == 100);
     CHECK(rules[14].chancePct == 71);
-    const auto& movement = std::get<ForceMoveAction>(doubled[14].actions.front().value);
+    const auto& movement = std::get<ForceMoveAction>(doubled[14].actions.front());
     CHECK(movement.distancePixels == 146);
     CHECK(movement.lockFrames == 158);
     for (std::size_t i = 0; i < rules.size(); ++i)
@@ -470,9 +477,9 @@ TEST_CASE("Neigong doubling scales magnitudes once while preserving original def
     }
     // 每次從不可變的原始定義編譯，另一隊與下一場不會再次翻倍。
     const auto again = doubledGameplayEffectRules(effects, rules);
-    CHECK(std::get<ModifyAttributeAction>(again.front().actions.front().value).amount.flat == 246);
+    CHECK(std::get<ModifyAttributeAction>(again.front().actions.front()).amount.flat == 246);
     const auto plain = effects.front()->buildRules();
-    CHECK(std::get<ModifyAttributeAction>(plain.front().actions.front().value).amount.flat == 123);
+    CHECK(std::get<ModifyAttributeAction>(plain.front().actions.front()).amount.flat == 123);
 }
 
 TEST_CASE("High tier neigong doubling is an explicit setup rule with a player description",

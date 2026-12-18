@@ -6,8 +6,7 @@
 #include "BattlePresentationTestHelpers.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 #include "BattleRuntimeStateTestHelpers.h"
-#include "ChessVfxIds.h"
-#include "ChessGameplayEffect.h"
+#include "ChessBattleEffectTestHelpers.h"
 #include "Find.h"
 #include "battle/BattleAreaEffectSystem.h"
 #include "battle/BattleCore.h"
@@ -15,7 +14,7 @@
 #include "battle/BattleMovement.h"
 #include "battle/BattleRuntimeRules.h"
 #include "battle/BattleRuntimeSession.h"
-#include "battle/BattleRuntimeUnitSpawn.h"
+#include "battle/BattleRuntimeUnitRecord.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -37,31 +36,6 @@
 
 namespace KysChess::Battle::Test
 {
-
-inline std::shared_ptr<const StatusBehaviorDefinition> periodicDamageBehavior(
-    BattleDamageKind kind,
-    EffectNumber amount,
-    int intervalFrames,
-    bool consumeStatus = false)
-{
-    DealDamageAction damage;
-    damage.amount = amount;
-    damage.kind = kind;
-    EffectRule rule;
-    rule.id = EffectRuleId{ 1 };
-    rule.event = EffectEvent::FrameAdvanced;
-    rule.observation = EffectObservationScope::StatusHolderEventSource;
-    rule.selector.kind = EffectSelectorKind::StatusHolder;
-    rule.intervalFrames = intervalFrames;
-    rule.actions.push_back(EffectAction{ damage });
-    if (consumeStatus)
-    {
-        rule.actions.push_back(EffectAction{ ConsumeThisStatusAction{ } });
-    }
-    auto behavior = std::make_shared<StatusBehaviorDefinition>();
-    behavior->rules.push_back(std::move(rule));
-    return behavior;
-}
 
 inline std::vector<EffectRuleRuntimeState> initialStatusBehaviorRuntime(
     const std::shared_ptr<const StatusBehaviorDefinition>& behavior)
@@ -99,53 +73,14 @@ inline BattleStatusContribution boundStatusBehaviorContribution(
     auto behaviorRuntime = initialStatusBehaviorRuntime(behavior);
     return {
         .kind = kind,
-        .producer = StatusProducerKey{ binding, ruleId, 0 },
-        .producerFamily = StatusProducerFamilyKey{
-            binding.kind,
-            binding.sourceId,
-            binding.ownerUnitId,
-            ruleId,
-            0,
-        },
+        .source = {binding, ruleId, producerRuleOrder},
         .behavior = std::move(behavior),
         .behaviorRuntime = std::move(behaviorRuntime),
-        .sourceUnitId = sourceUnitId,
         .remainingFrames = remainingFrames,
         .maximumFrames = remainingFrames,
         .stacks = stacks,
-        .origin = BattleStatusEffectOrigin{ binding, ruleId, producerRuleOrder },
         .appliedSequence = appliedSequence,
     };
-}
-
-inline std::shared_ptr<const StatusBehaviorDefinition> poisonStatusBehavior(
-    int currentHpDamagePercent,
-    int intervalFrames = 30)
-{
-    EffectNumber amount;
-    amount.base = EffectNumberBase::TargetCurrentHp;
-    amount.percent = currentHpDamagePercent;
-    amount.minimum = 1;
-    return periodicDamageBehavior(
-        BattleDamageKind::Poison,
-        amount,
-        intervalFrames,
-        true);
-}
-
-inline std::shared_ptr<const StatusBehaviorDefinition> bleedStatusBehavior(
-    int maxHpDamagePercent = 1,
-    int intervalFrames = 10)
-{
-    EffectNumber amount;
-    amount.base = EffectNumberBase::TargetMaxHp;
-    amount.percent = maxHpDamagePercent;
-    amount.minimum = 1;
-    amount.statusScale = StatusNumberScale::PerContributionLayer;
-    return periodicDamageBehavior(
-        BattleDamageKind::Bleed,
-        amount,
-        intervalFrames);
 }
 
 inline std::shared_ptr<const StatusBehaviorDefinition> trueQiStatusBehavior(
@@ -160,38 +95,7 @@ inline std::shared_ptr<const StatusBehaviorDefinition> trueQiStatusBehavior(
     rule.event = EffectEvent::HitBeforeDamage;
     rule.observation = EffectObservationScope::StatusHolderEventSource;
     rule.selector.kind = EffectSelectorKind::HitTarget;
-    rule.actions.push_back(EffectAction{ damage });
-    auto behavior = std::make_shared<StatusBehaviorDefinition>();
-    behavior->rules.push_back(std::move(rule));
-    return behavior;
-}
-
-inline std::shared_ptr<const StatusBehaviorDefinition> sevenStarStatusBehavior()
-{
-    ModifyDamageAction ignoreDefense;
-    ignoreDefense.stage = DamageModifierStage::BeforeDefense;
-    ignoreDefense.channel = DamageChannel::Strike;
-    ignoreDefense.amount.flat = 50;
-    ignoreDefense.operation = DamageModifierOperation::IgnoreDefensePercent;
-
-    ApplyStatusAction stun;
-    stun.status = BattleStatusKind::Stun;
-    stun.durationFrames = 30;
-    stun.quantity = NoStatusQuantity{ };
-    stun.reapplication = StatusReapplicationPolicy::KeepLongerDuration;
-
-    ConsumeThisStatusAction consume;
-    consume.quantity = 1;
-    consume.whenDepleted = std::move(stun);
-
-    EffectRule rule;
-    rule.id = EffectRuleId{ 1 };
-    rule.event = EffectEvent::HitBeforeDamage;
-    rule.observation = EffectObservationScope::SourceOwnerTeamEventSource;
-    rule.selector.kind = EffectSelectorKind::HitTarget;
-    rule.conditions.push_back(TargetIsStatusHolderCondition{ });
-    rule.actions = { EffectAction{ ignoreDefense }, EffectAction{ consume } };
-
+    rule.actions.push_back(damage);
     auto behavior = std::make_shared<StatusBehaviorDefinition>();
     behavior->rules.push_back(std::move(rule));
     return behavior;
@@ -209,64 +113,6 @@ inline std::shared_ptr<const StatusBehaviorDefinition> persistentStatusBehavior(
     auto behavior = std::make_shared<StatusBehaviorDefinition>();
     behavior->rules.push_back(std::move(rule));
     return behavior;
-}
-
-inline std::shared_ptr<const StatusBehaviorDefinition> attackSuppressionStatusBehavior(
-    BattleStatusKind kind,
-    int mpRecoveryAmount = 0)
-{
-    if (kind == BattleStatusKind::NeutralizeForce)
-    {
-        ApplyStatusAction action;
-        action.status = kind;
-        action.neutralizeMpRecovery = EffectNumber{ .flat = mpRecoveryAmount };
-        return makeCatalogOwnedStatusBehavior(action);
-    }
-    EffectRule rule;
-    rule.id = EffectRuleId{ 1 };
-    rule.event = EffectEvent::HitBeforeDamage;
-    rule.selector.kind = EffectSelectorKind::StatusHolder;
-    if (kind == BattleStatusKind::NextAttackMiss)
-    {
-        rule.observation = EffectObservationScope::StatusHolderEventTarget;
-        rule.actions.push_back(EffectAction{ MakeIncomingAttackMissAction{ } });
-    }
-    else
-    {
-        assert(kind == BattleStatusKind::Blinded);
-        rule.observation = EffectObservationScope::StatusHolderEventSource;
-        rule.actions.push_back(EffectAction{ SuppressCurrentCastContactsAction{ } });
-    }
-    auto behavior = std::make_shared<StatusBehaviorDefinition>();
-    behavior->rules.push_back(std::move(rule));
-    return behavior;
-}
-
-inline std::shared_ptr<const StatusBehaviorDefinition> witheredBoneStatusBehavior(
-    int damageTakenPercent,
-    int receivedHealingReductionPercent)
-{
-    ModifyDamageAction damage;
-    damage.perspective = DamageModifierPerspective::Incoming;
-    damage.stage = DamageModifierStage::Final;
-    damage.channel = DamageChannel::All;
-    damage.amount.flat = damageTakenPercent;
-    damage.operation = DamageModifierOperation::PercentAdd;
-    ModifyHealTransactionAction healing;
-    healing.operation = HealModifierOperation::MultiplyReceived;
-    healing.kinds = {
-        "直接",
-        "隊伍",
-        "光環",
-        "命中",
-        "擊殺獎勵",
-        "死亡醫療",
-        "救援",
-        "生命回復",
-        "吸血",
-    };
-    healing.percent = 100 - receivedHealingReductionPercent;
-    return persistentStatusBehavior({ EffectAction{ damage }, EffectAction{ healing } });
 }
 
 inline std::shared_ptr<const StatusBehaviorDefinition> battleSpiritStatusBehavior(
@@ -287,12 +133,12 @@ inline std::shared_ptr<const StatusBehaviorDefinition> battleSpiritStatusBehavio
     incoming.amount.flat = -damageReductionPercentPerLayer;
     incoming.amount.statusScale = StatusNumberScale::PerContributionLayer;
     incoming.operation = DamageModifierOperation::PercentAdd;
-    return persistentStatusBehavior({ EffectAction{ outgoing }, EffectAction{ incoming } });
+    return persistentStatusBehavior({ outgoing, incoming });
 }
 
 inline std::shared_ptr<const StatusBehaviorDefinition> damageBlockStatusBehavior()
 {
-    return persistentStatusBehavior({ EffectAction{ BlockPositiveDamageAction{ } } });
+    return persistentStatusBehavior({ BlockPositiveDamageAction{ } });
 }
 
 inline std::shared_ptr<const StatusBehaviorDefinition> singleHitCapStatusBehavior(int cap)
@@ -303,84 +149,44 @@ inline std::shared_ptr<const StatusBehaviorDefinition> singleHitCapStatusBehavio
     action.channel = DamageChannel::All;
     action.amount.flat = cap;
     action.operation = DamageModifierOperation::CapSingleHitAtValue;
-    return persistentStatusBehavior({ EffectAction{ action } });
+    return persistentStatusBehavior({ action });
 }
 
 inline BattleAttackPayload ordinaryProjectilePayload()
 {
     return {
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
+        BattleAttackDelivery::Projectile,
+        BattleProjectilePayloadKind::Combat,
         BattleAttackReflectionLineageKind::Ordinary,
     };
 }
 
+inline const BattleVisualEvent* findVisualEvent(const BattlePresentationFrame& frame, BattleVisualEventType type,
+    std::optional<int> effectId = {})
+{
+    const auto it = std::ranges::find_if(frame.visualEvents, [&](const BattleVisualEvent& event)
+    {
+        return event.type == type && (!effectId || event.effectId == *effectId);
+    });
+    return it == frame.visualEvents.end() ? nullptr : &*it;
+}
+
 inline bool hasVisualEvent(const BattlePresentationFrame& frame, BattleVisualEventType type)
 {
-    return std::any_of(
-        frame.visualEvents.begin(),
-        frame.visualEvents.end(),
-        [type](const BattleVisualEvent& event)
-        {
-            return event.type == type;
-        });
-}
-
-inline const BattleVisualEvent* findVisualEvent(const BattlePresentationFrame& frame, BattleVisualEventType type)
-{
-    const auto it = std::find_if(
-        frame.visualEvents.begin(),
-        frame.visualEvents.end(),
-        [type](const BattleVisualEvent& event)
-        {
-            return event.type == type;
-        });
-    return it != frame.visualEvents.end() ? &*it : nullptr;
-}
-
-inline const BattleVisualEvent* findVisualEvent(
-    const BattlePresentationFrame& frame,
-    BattleVisualEventType type,
-    int effectId)
-{
-    const auto it = std::find_if(
-        frame.visualEvents.begin(),
-        frame.visualEvents.end(),
-        [type, effectId](const BattleVisualEvent& event)
-        {
-            return event.type == type && event.effectId == effectId;
-        });
-    return it != frame.visualEvents.end() ? &*it : nullptr;
-}
-
-inline bool hasGameplayEvent(const BattlePresentationFrame& frame, BattleGameplayEventType type)
-{
-    return std::any_of(
-        frame.gameplayEvents.begin(),
-        frame.gameplayEvents.end(),
-        [type](const BattleGameplayEvent& event)
-        {
-            return event.type == type;
-        });
+    return findVisualEvent(frame, type) != nullptr;
 }
 
 inline bool hasLogText(const BattlePresentationFrame& frame, const std::string& text)
 {
-    return std::any_of(
-        frame.logEvents.begin(),
-        frame.logEvents.end(),
-        [&text](const BattleLogEvent& event)
-        {
-            return BattleLogTest::textOf(event) == text;
-        });
+    return std::ranges::any_of(frame.logEvents, [&](const auto& event) { return BattleLogTest::textOf(event) == text; });
 }
 
 inline bool hasHealLogEvent(const BattlePresentationFrame& frame, int targetUnitId)
 {
-    return std::ranges::any_of(frame.logEvents, [targetUnitId](const BattleLogEvent& event)
-        {
-            return event.type == BattleLogEventType::Heal && event.targetUnitId == targetUnitId && event.amount > 0;
-        });
+    return std::ranges::any_of(frame.logEvents, [&](const auto& event)
+    {
+        return event.type == BattleLogEventType::Heal && event.targetUnitId == targetUnitId && event.amount > 0;
+    });
 }
 
 inline bool hasProjectilePresentationEvent(const BattlePresentationFrame& frame)
@@ -396,14 +202,14 @@ inline bool hasProjectilePresentationEvent(const BattlePresentationFrame& frame)
 
 inline BattlePresentationFrame runBattleFrame(BattleRuntimeState& state)
 {
-    if (state.action.castConfig.castFrames.front() == 0)
+    if (state.castConfig.castFrames.front() == 0)
     {
-        state.action.castConfig.castFrames = { 6, 6, 6 };
-        state.action.castConfig.recoveryFrames = { 4, 4, 5 };
+        state.castConfig.castFrames = { 6, 6, 6 };
+        state.castConfig.recoveryFrames = { 4, 4, 5 };
     }
-    if (state.action.castConfig.minimumFacingNorm <= 0.0)
+    if (state.castConfig.minimumFacingNorm <= 0.0)
     {
-        state.action.castConfig.minimumFacingNorm = TestMinimumVectorNorm;
+        state.castConfig.minimumFacingNorm = TestMinimumVectorNorm;
     }
     return BattleFrameRunner().runFrame(state);
 }
@@ -419,7 +225,7 @@ inline void appendTrackedAttack(
     assert(!attack.provenance.valid());
     assert(!attack.castWork.valid());
 
-    const auto cast = state.castLifecycle.beginRootCast({
+    const auto cast = state.castLifecycle.beginCast({
         .sourceUnitId = attack.state.attackSourceUnitId,
         .magicId = attack.state.skillId,
         .ultimate = ultimate,
@@ -438,7 +244,7 @@ inline void appendTrackedAttack(
             { .rootAttack = true });
         const auto parentAttackId = battleAttackIdFromRuntimeId(
             *syntheticParentRuntimeAttackId);
-        state.castLifecycle.transferToLiveAttack(parent.work, parentAttackId);
+        state.castLifecycle.activateAttack(parent, parentAttackId);
         reservation = state.castLifecycle.reserveAttack(
             cast.provenance.castId,
             {
@@ -447,7 +253,7 @@ inline void appendTrackedAttack(
             });
         state.castLifecycle.completeWork(
             parent.work,
-            CastWorkResult::attackFinished(AttackFinishReason::SpentOnHit));
+            AttackFinishReason::SpentOnHit);
     }
     else
     {
@@ -456,24 +262,20 @@ inline void appendTrackedAttack(
             { .rootAttack = true });
     }
 
-    attack.provenance = completeAttackProvenance(
-        reservation.provenance,
-        battleAttackIdFromRuntimeId(attack.id));
+    attack.provenance = state.castLifecycle.activateAttack(reservation, battleAttackIdFromRuntimeId(attack.id));
     attack.castWork = reservation.work;
-    state.castLifecycle.transferToLiveAttack(
-        attack.castWork,
-        attack.provenance.attackId);
     state.castLifecycle.completeWork(cast.commitBarrier);
-    state.attacks.attacks.push_back(std::move(attack));
+    state.attacks.nextAttackId = std::max(state.attacks.nextAttackId, attack.id + 1);
+    state.attacks.active.push_back(std::move(attack));
 }
 
 inline void queueTrackedAttack(
     BattleRuntimeState& state,
     BattleAttackSpawnRequest request)
 {
-    assert(!request.provenance.valid());
+    assert(!request.provenance.cast.valid());
     assert(!request.castWork.valid());
-    const auto cast = state.castLifecycle.beginRootCast({
+    const auto cast = state.castLifecycle.beginCast({
         .sourceUnitId = request.initial.attackSourceUnitId,
         .magicId = request.initial.skillId,
     });
@@ -492,14 +294,14 @@ inline void queueTrackedAttack(
             .originalTargetUnitId = request.initial.preferredTargetUnitId,
         });
     state.castLifecycle.completeWork(cast.commitBarrier);
-    state.nextFrame.queueAttack(std::move(request));
+    state.pending.queueAttack(std::move(request));
 }
 
 inline BattleAttackSpawnRequest attackSpawnRequest()
 {
     BattleAttackSpawnRequest request{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
+        BattleAttackDelivery::Projectile,
+        BattleProjectilePayloadKind::Combat,
         BattleAttackReflectionLineageKind::Ordinary) };
     request.initial.attackSourceUnitId = 0;
     request.initial.skillId = 101;
@@ -515,46 +317,15 @@ inline BattleAttackSpawnRequest attackSpawnRequest()
     return request;
 }
 
-inline BattleStatusUnitState statusUnitSnapshot(int id, int hp)
-{
-    BattleStatusUnitState state;
-    state.id = id;
-    state.alive = true;
-    state.hp = hp;
-    state.maxHp = 100;
-    return state;
-}
-
-inline BattleStatusRuntimeUnit statusRuntimeSnapshot(int unitIndex, int hp)
-{
-    return makeBattleStatusRuntimeUnit(statusUnitSnapshot(unitIndex, hp));
-}
-
-struct HitDamageFrameState
-{
-    BattleRuntimeState state;
-};
-
-inline HitDamageFrameState hitDamageFrameState(
+inline BattleRuntimeState projectileBattle(
     int resolvedBaseDamage,
     int defenderHp,
     bool ultimate = false)
 {
-    HitDamageFrameState frame;
-    auto& state = frame.state;
-    configureRuntimeMovement(state, worldWith({
-                                        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-                                        unit(1, 1, { 105, 100, 0 }),
-                                    }));
-    state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 100);
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 100);
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, 100);
-
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 80, { 100, 100 }),
+        runtimeUnitSnapshot(1, 1, defenderHp, { 105, 100 }),
+    });
     BattleAttackInstance projectile{ ordinaryProjectilePayload() };
     projectile.id = 10;
     projectile.state.attackSourceUnitId = 0;
@@ -566,21 +337,7 @@ inline HitDamageFrameState hitDamageFrameState(
     projectile.state.velocity = { 5, 0, 0 };
     appendTrackedAttack(state, std::move(projectile), std::nullopt, ultimate);
 
-    seedRuntimeUnits(state, {
-                                runtimeUnitSnapshot(0, 0, 80, { 100, 100, 0 }),
-                                runtimeUnitSnapshot(1, 1, defenderHp, { 105, 100, 0 }),
-                            });
-    state.units.require(0).status = statusRuntimeSnapshot(0, 80);
-    state.units.require(1).status = statusRuntimeSnapshot(1, defenderHp);
-    for (const auto& unit : state.units.cores())
-    {
-        const auto damage = makeBattleDamageUnitState(
-            unit,
-            static_cast<const BattleDamageRuntimeUnit*>(nullptr));
-        state.units.require(unit.id).damage = makeBattleDamageRuntimeUnit(damage);
-        state.units.require(unit.id).comboFacts = KysChess::Battle::BattleComboRuntimeFacts{ };
-    }
-    return frame;
+    return state;
 }
 
 inline BattleRuntimeState attackSuppressionFrameState()
@@ -592,7 +349,6 @@ inline BattleRuntimeState attackSuppressionFrameState()
                                         unit(2, 1, { 180, 100, 0 }),
                                     }));
     state.attacks = attackWorld();
-    seedRuntimeUnitsFromWorld(state);
     return state;
 }
 
@@ -603,32 +359,11 @@ inline void addAttackSuppressionStatus(
     int potency = 0,
     int stacks = 1)
 {
-    auto& effects = state.units.require(unitId).status.effects;
-    const EffectSourceBinding binding{
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 700 + static_cast<int>(kind),
-        .ownerUnitId = unitId,
-        .sourceTeam = state.units.requireCore(unitId).team,
-    };
-    const EffectRuleId ruleId{ static_cast<std::uint64_t>(700 + static_cast<int>(kind)) };
-    const auto behavior = attackSuppressionStatusBehavior(kind, potency);
-    effects.statuses.push_back({
-        .kind = kind,
-        .producer = StatusProducerKey{ .binding = binding, .ruleId = ruleId },
-        .producerFamily = StatusProducerFamilyKey{
-            .sourceKind = binding.kind,
-            .sourceId = binding.sourceId,
-            .logicalOwnerUnitId = binding.ownerUnitId,
-            .ruleId = ruleId,
-        },
-        .behavior = behavior,
-        .behaviorRuntime = initialStatusBehaviorRuntime(behavior),
-        .sourceUnitId = unitId,
-        .remainingFrames = 120,
-        .stacks = stacks,
-        .origin = BattleStatusEffectOrigin{ binding, ruleId, 0 },
-        .appliedSequence = effects.nextStatusSequence++,
-    });
+    auto& effects = state.units.require(unitId).status;
+    auto status = boundStatusBehaviorContribution(kind, catalogStatusBehavior(kind, {.flat = potency}), unitId,
+        700 + static_cast<int>(kind), stacks, effects.nextStatusSequence++);
+    status.source.binding.sourceTeam = state.units.require(unitId).team;
+    effects.statuses.push_back(std::move(status));
 }
 
 inline bool hasAttackSuppressionStatus(
@@ -636,9 +371,7 @@ inline bool hasAttackSuppressionStatus(
     int unitId,
     BattleStatusKind kind)
 {
-    return BattleStatusSystem({ }).snapshot(
-                                      state.units.require(unitId).statusDamageState())
-        .has(kind);
+    return state.units.require(unitId).status.has(kind);
 }
 
 inline void addAttackContactShieldRule(BattleRuntimeState& state, int amount)
@@ -651,7 +384,7 @@ inline void addAttackContactShieldRule(BattleRuntimeState& state, int amount)
     rule.id = EffectRuleId{ 1 };
     rule.event = EffectEvent::HitBeforeDamage;
     rule.selector.kind = EffectSelectorKind::HitTarget;
-    rule.actions = { EffectAction{ EffectActionValue{ shield } } };
+    rule.actions = { shield };
     state.effectRules.append({
                                  .kind = EffectSourceKind::Combo,
                                  .sourceId = 777,
@@ -670,7 +403,7 @@ inline EffectSourceBinding testOwnerRuleBinding(
         .kind = EffectSourceKind::Combo,
         .sourceId = sourceId,
         .ownerUnitId = ownerUnitId,
-        .sourceTeam = state.units.requireCore(ownerUnitId).team,
+        .sourceTeam = state.units.require(ownerUnitId).team,
     };
 }
 
@@ -680,7 +413,7 @@ inline void addTestOwnerRule(
     int sourceId,
     int ruleId,
     EffectEvent event,
-    EffectActionValue action,
+    EffectAction action,
     std::optional<int> chancePct = std::nullopt,
     int intervalFrames = 0)
 {
@@ -690,7 +423,7 @@ inline void addTestOwnerRule(
     rule.selector.kind = EffectSelectorKind::Self;
     rule.chancePct = chancePct;
     rule.intervalFrames = intervalFrames;
-    rule.actions = { EffectAction{ std::move(action) } };
+    rule.actions = { std::move(action) };
     state.effectRules.append(
         testOwnerRuleBinding(state, ownerUnitId, sourceId),
         rule);
@@ -701,7 +434,7 @@ inline void addTestCastMobilityRule(
     int ownerUnitId,
     CastMobilityPolicy mobility)
 {
-    ModifyCastAction action;
+    CastDeliveryAction action;
     action.mobility = mobility;
     addTestOwnerRule(
         state,
@@ -709,7 +442,7 @@ inline void addTestCastMobilityRule(
         9100 + static_cast<int>(mobility),
         1,
         EffectEvent::CastPlanned,
-        EffectActionValue{ action });
+        action);
 }
 
 inline void addTestExecuteRule(BattleRuntimeState& state, int ownerUnitId, int thresholdPct)
@@ -726,7 +459,7 @@ inline void addTestExecuteRule(BattleRuntimeState& state, int ownerUnitId, int t
         9150,
         1,
         EffectEvent::HitBeforeDamage,
-        EffectActionValue{ action });
+        action);
 }
 
 inline void addTestIgnoreDefenseRule(BattleRuntimeState& state, int ownerUnitId, int amountPct)
@@ -743,25 +476,15 @@ inline void addTestIgnoreDefenseRule(BattleRuntimeState& state, int ownerUnitId,
         9160,
         1,
         EffectEvent::HitBeforeDamage,
-        EffectActionValue{ action });
+        action);
 }
 
 inline EffectRule hitOutgoingDamageDebuffRule(
     int amountPercent = -45,
     int durationFrames = 70)
 {
-    std::vector<GameplayEffect> effects;
-    std::vector<EffectRule> rules;
-    std::uint64_t nextRuleId = 1;
-    REQUIRE(parseGameplayEffects(
-        YAML::Load(std::format(
-            "[{{類型: 命中削弱敵方傷害, 傷害百分比: {}, 持續幀數: {}}}]",
-            amountPercent,
-            durationFrames)),
-        effects,
-        rules,
-        nextRuleId,
-        "命中削弱敵方傷害測試"));
+    auto rules = namedRules(std::format(
+        "[{{類型: 命中削弱敵方傷害, 傷害百分比: {}, 持續幀數: {}}}]", amountPercent, durationFrames), 1);
     REQUIRE(rules.size() == 1);
     return rules.front();
 }
@@ -782,7 +505,7 @@ inline TestEffectRuleHandle addHitOutgoingDamageDebuffRule(
         .kind = EffectSourceKind::Combo,
         .sourceId = 10'113,
         .ownerUnitId = ownerUnitId,
-        .sourceTeam = state.units.requireCore(ownerUnitId).team,
+        .sourceTeam = state.units.require(ownerUnitId).team,
     };
     const auto rule = hitOutgoingDamageDebuffRule(amountPercent, durationFrames);
     state.effectRules.append(binding, rule);
@@ -815,18 +538,14 @@ inline void addTestPeriodicAutoUltimateRule(
     int ownerUnitId,
     int intervalFrames = 1)
 {
-    ModifyCastAction action;
-    action.autoUltimate = AutoUltimateCastRequest{
-        .consumeMp = false,
-        .announce = true,
-    };
+    const AutoUltimateCastRequest action{.announce = true};
     addTestOwnerRule(
         state,
         ownerUnitId,
         9200,
         1,
         EffectEvent::FrameAdvanced,
-        EffectActionValue{ action },
+        action,
         100,
         intervalFrames);
 }
@@ -834,8 +553,8 @@ inline void addTestPeriodicAutoUltimateRule(
 inline BattleAttackSpawnRequest attackSuppressionRequest(int scriptedDamage = 25)
 {
     BattleAttackSpawnRequest request{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        scriptedDamage > 0 ? BattleProjectilePayloadClass::scriptedDamage() : BattleProjectilePayloadClass::combat(),
+        BattleAttackDelivery::Projectile,
+        scriptedDamage > 0 ? BattleProjectilePayloadKind::ScriptedDamage : BattleProjectilePayloadKind::Combat,
         BattleAttackReflectionLineageKind::Ordinary) };
     request.initial.attackSourceUnitId = 0;
     request.initial.skillId = 101;
@@ -869,7 +588,7 @@ inline TrackedAttackCastReservation reserveTrackedAttackCast(
     assert(!requests.empty());
     const int sourceUnitId = requests.front().initial.attackSourceUnitId;
     const int skillId = requests.front().initial.skillId;
-    const auto cast = state.castLifecycle.beginRootCast({
+    const auto cast = state.castLifecycle.beginCast({
         .sourceUnitId = sourceUnitId,
         .magicId = skillId,
     });
@@ -907,7 +626,7 @@ inline TrackedAttackHandle spawnTrackedAttack(
     const auto spawned = state.attacks.spawn(
         std::move(tracked.requests.front()),
         state.castLifecycle);
-    return { spawned.attackId, tracked.castId };
+    return { state.attacks.active[spawned.attackIndex].id, tracked.castId };
 }
 
 inline void advanceUntilAttackContacts(
@@ -918,13 +637,13 @@ inline void advanceUntilAttackContacts(
     constexpr int MaximumFrames = 12;
     for (int frame = 0;
         frame < MaximumFrames
-        && requireById(state.attacks.attacks, attackId).hitUnitIds.size()
+        && requireById(state.attacks.active, attackId).hitUnitIds.size()
             < expectedContactCount;
         ++frame)
     {
         runBattleFrame(state);
     }
-    REQUIRE(requireById(state.attacks.attacks, attackId).hitUnitIds.size()
+    REQUIRE(requireById(state.attacks.active, attackId).hitUnitIds.size()
         == expectedContactCount);
 }
 
@@ -952,242 +671,66 @@ inline BattleCastConfig frameCastConfig()
     return config;
 }
 
-inline BattleCastInput frameCastInput(int sourceUnitId, int targetUnitId)
+inline void configureCasting(BattleRuntimeState& state)
 {
-    BattleCastInput input;
-    input.config = frameCastConfig();
-    input.geometry.meleeAttackEffectOffset = SceneTileWidth * 2.0;
-    input.geometry.projectileSpeed = SceneProjectileSpeed;
-    input.geometry.projectileSpawnOffset = SceneTileWidth * 2.0;
-    input.geometry.projectileBaseTravel = SceneTileWidth * 5.0;
-    input.geometry.projectileTravelPerSelectDistance = SceneTileWidth;
-    input.geometry.dashHitPositionSpacing = 2.0;
-    input.geometry.dashVelocityMagnitude = SceneTileWidth * 2.0 / 5.0;
-    input.geometry.dashHitFrameStep = 3;
-    input.unit.id = sourceUnitId;
-    input.unit.position = { 10.0f, 20.0f, 0.0f };
-    input.unit.facing = { 1.0f, 0.0f, 0.0f };
-    input.unit.alive = true;
-    input.unit.canStartAttack = true;
-    input.unit.mp = 20;
-    input.unit.maxMp = 100;
-    input.unit.meleeAttackReach = 137.5;
-    input.targetUnitId = targetUnitId;
-    input.targetPosition = { 82.0f, 20.0f, 0.0f };
-    input.targetDistance = 100.0;
-    input.normalSkill.id = 301;
-    input.normalSkill.name = "框架招式";
-    input.normalSkill.form = BattleAttackForm::Melee;
-    input.normalSkill.magicType = 1;
-    input.normalSkill.visualEffectId = 77;
-    input.normalSkill.reach = 137.5;
-    input.ultimateSkill.id = 401;
-    input.ultimateSkill.name = "絕招";
-    input.ultimateSkill.soundId = 55;
-    input.ultimateSkill.form = BattleAttackForm::Ranged;
-    input.ultimateSkill.magicType = 1;
-    input.ultimateSkill.visualEffectId = 88;
-    input.ultimateSkill.reach = 400.0;
-
-    return input;
-}
-
-inline BattleActionSkillSeed actionSkillSeedFromCastSkill(const BattleCastSkillState& skill)
-{
-    BattleActionSkillSeed seed;
-    seed.id = skill.id;
-    seed.name = skill.name;
-    seed.soundId = skill.soundId;
-    seed.hurtType = skill.hurtType;
-    seed.magicType = skill.magicType;
-    seed.visualEffectId = skill.visualEffectId;
-    seed.attackForm = skill.form;
-    seed.selectDistance = skill.selectDistance;
-    seed.actProperty = skill.actProperty;
-    seed.magicPower = skill.magicPower;
-    return seed;
-}
-
-inline BattleActionPlanSeed actionPlanSeedFromCastInput(const BattleCastInput& input)
-{
-    BattleActionPlanSeed seed;
-    seed.hasEquippedSkill = input.unit.hasEquippedSkill;
-    seed.normalSkill = actionSkillSeedFromCastSkill(input.normalSkill);
-    seed.ultimateSkill = actionSkillSeedFromCastSkill(input.ultimateSkill);
-    return seed;
-}
-
-inline void configureRuntimeActionPlan(BattleRuntimeState& state, BattleCastInput input)
-{
-    (void)state.units.require(input.unit.id);
-    state.action.castConfig = input.config;
-    state.action.castConfig.castFrames = { 6, 6, 6 };
-    state.action.castGeometry = input.geometry;
-    state.movement.config = testConfig();
-    state.movement.config.meleeAttackReach = input.unit.meleeAttackReach;
-    const double dashAttackReach = input.unit.dashAttackReach > 0.0 ? input.unit.dashAttackReach : 375.0;
-    state.movement.config.meleeLocalTargetRadius = dashAttackReach - state.movement.config.meleeAttackReach;
+    state.castConfig = frameCastConfig();
+    state.castGeometry = {
+        .meleeAttackEffectOffset = SceneTileWidth * 2.0,
+        .projectileSpeed = SceneProjectileSpeed,
+        .projectileSpawnOffset = SceneTileWidth * 2.0,
+        .projectileBaseTravel = SceneTileWidth * 5.0,
+        .projectileTravelPerSelectDistance = SceneTileWidth,
+        .dashHitPositionSpacing = 2.0,
+        .dashVelocityMagnitude = SceneTileWidth * 2.0 / 5.0,
+        .dashHitFrameStep = 3,
+    };
     state.attacks.hitRadius = SceneAttackHitRadius;
-    state.action.actionRules.projectileBounceRange = 90;
-    state.units.require(input.unit.id).setActionPlan(actionPlanSeedFromCastInput(input));
+    state.castConfig.projectileBounceRange = 90;
+}
+
+inline BattleActionPlanSeed& configureActionPlan(BattleRuntimeState& state, int unitId = 0)
+{
+    configureCasting(state);
+    state.castConfig.castFrames = { 6, 6, 6 };
+    state.movement.config = testConfig();
+    state.movement.config.meleeAttackReach = 137.5;
+    state.movement.config.meleeLocalTargetRadius = 375.0 - state.movement.config.meleeAttackReach;
+    auto& plan = state.units.require(unitId).actionPlan.emplace();
+    plan.normalSkill = { .id = 301, .name = "框架招式", .magicType = 1, .visualEffectId = 77 };
+    plan.ultimateSkill = { .id = 401, .name = "絕招", .soundId = 55, .magicType = 1, .visualEffectId = 88,
+        .form = BattleAttackForm::Ranged };
+    return plan;
 }
 
 inline BattlePendingCastAction framePendingCastAction()
 {
-    auto cast = frameCastInput(0, 1);
-    cast.normalSkill.id = 101;
-    cast.normalSkill.form = BattleAttackForm::Ranged;
     BattlePendingCastAction pending;
     pending.targetUnitId = 1;
-    pending.operationType = BattleOperationType::RangedProjectile;
     pending.castFrame = 6;
-    pending.skillPlan = cast.normalSkill;
+    pending.skillPlan = { .id = 101, .name = "框架招式", .magicType = 1, .visualEffectId = 77,
+        .form = BattleAttackForm::Ranged };
     return pending;
 }
 
 inline void setTrackedPendingCast(
     BattleRuntimeState& state,
     int unitId,
-    BattlePendingCastAction pending,
+    BattlePendingCastAction pending = framePendingCastAction(),
     bool ultimate = false)
 {
     assert(!pending.effectCast.provenance.valid());
     const int magicId = pending.skillPlan.id;
-    pending.skillPlan.id = -1;
-    pending.effectCast = state.castLifecycle.beginRootCast({
+    pending.effectCast = state.castLifecycle.beginCast({
         .sourceUnitId = unitId,
         .magicId = magicId,
         .ultimate = ultimate,
         .origin = ultimate ? CastOriginKind::Ultimate : CastOriginKind::Normal,
         .propagation = CastPropagationPolicy::SourceRules,
     });
-    state.units.require(unitId).setPendingCast(std::move(pending));
-}
-
-inline void preparePendingCastCommitFrame(BattleRuntimeState& state,
-    int unitId,
-    BattleOperationType operationType = BattleOperationType::RangedProjectile,
-    int actFrame = 6)
-{
-    auto& unit = state.units.requireCore(unitId);
-    unit.haveAction = true;
-    unit.animation.actFrame = actFrame;
-    unit.operationType = operationType;
-    unit.animation.actType = 1;
-    unit.animation.cooldown = 10;
-    if (auto* pending = state.units.require(unitId).pendingCast())
-    {
-        pending->castFrame = actFrame;
-    }
-}
-
-inline void configureAutoUltimateActionRuntime(BattleRuntimeState& state, int unitId, int targetUnitId)
-{
-    configureRuntimeActionPlan(state, frameCastInput(unitId, targetUnitId));
-    state.action.actionRules.projectileBounceRange = 90;
-}
-
-inline BattleCastResult committedFrameCast()
-{
-    BattleCastResult result;
-    result.decision.canCast = true;
-    result.decision.unitId = 0;
-    result.decision.targetUnitId = 1;
-    result.decision.skillId = 101;
-    result.decision.operationType = BattleOperationType::RangedProjectile;
-    BattleAttackSpawnRequest request{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
-        BattleAttackReflectionLineageKind::Ordinary) };
-    request.initial.attackSourceUnitId = 0;
-    request.initial.skillId = 101;
-    request.initial.preferredTargetUnitId = 1;
-    request.initial.operationType = BattleOperationType::RangedProjectile;
-    request.initial.position = { 100, 100, 0 };
-    request.initial.velocity = { 5, 0, 0 };
-    request.initial.totalFrame = 30;
-    result.attackSpawnRequests.push_back(request);
-    return result;
-}
-
-inline BattleDamageTransactionInput lethalDamageInput(int attackerUnitId, int defenderUnitId)
-{
-    BattleDamageTransactionInput input;
-    input.request.attackerUnitId = attackerUnitId;
-    input.request.defenderUnitId = defenderUnitId;
-    input.request.baseDamage = 20;
-    input.attacker.id = attackerUnitId;
-    input.attacker.alive = true;
-    input.attacker.vitals = { 100, 100, 0, 0 };
-    input.defender.id = defenderUnitId;
-    input.defender.alive = true;
-    input.defender.vitals = { 10, 100, 0, 0 };
-    input.defenderStatus.id = defenderUnitId;
-    input.defenderStatus.alive = true;
-    input.defenderStatus.hp = 10;
-    input.defenderStatus.maxHp = 100;
-    return input;
-}
-
-inline BattleDamageTransactionInput preResolvedDamageInput(int attackerUnitId, int defenderUnitId, int hpBefore, int damage)
-{
-    BattleDamageTransactionInput input;
-    input.request.attackerUnitId = attackerUnitId;
-    input.request.defenderUnitId = defenderUnitId;
-    input.request.baseDamage = damage;
-    input.request.modifierPass = DamageModifierPass::None;
-    input.attacker.id = attackerUnitId;
-    input.attacker.alive = true;
-    input.attacker.vitals = { 100, 100, 0, 0 };
-    input.defender.id = defenderUnitId;
-    input.defender.alive = true;
-    input.defender.vitals = { hpBefore, 100, 0, 0 };
-    input.defenderStatus.id = defenderUnitId;
-    input.defenderStatus.alive = true;
-    input.defenderStatus.hp = hpBefore;
-    input.defenderStatus.maxHp = 100;
-    return input;
-}
-
-template <typename T>
-T& ensureById(std::vector<T>& items, int id)
-{
-    if (auto* item = tryFindById(items, id))
-    {
-        return *item;
-    }
-
-    T added;
-    added.id = id;
-    items.push_back(added);
-    return items.back();
-}
-
-inline void queuePendingDamage(
-    BattleRuntimeState& state,
-    BattleDamageTransactionInput transaction,
-    BattleDamagePresentationInput presentation = { },
-    std::optional<EffectDamageOrigin> effectOrigin = std::nullopt)
-{
-    if (transaction.attacker.id >= 0)
-    {
-        state.units.writeDamageUnit(transaction.attacker);
-        writeBattleDamageRuntimeUnit(
-            state.units.require(transaction.attacker.id).damage,
-            transaction.attacker);
-    }
-
-    state.units.writeDamageUnit(transaction.defender);
-    writeBattleDamageRuntimeUnit(
-        state.units.require(transaction.defender.id).damage,
-        transaction.defender);
-    writeBattleStatusRuntimeUnit(
-        state.units.require(transaction.defenderStatus.id).status,
-        transaction.defenderStatus);
-    state.nextFrame.queueDamage(pendingDamageIntent(
-        std::move(transaction),
-        std::move(presentation),
-        std::move(effectOrigin)));
+    auto& caster = state.units.require(unitId);
+    caster.animation = {.cooldown = 10, .actFrame = pending.castFrame,
+        .actType = pending.skillPlan.magicType, .operation = pending.skillPlan.operation()};
+    caster.setPendingCast(std::move(pending));
 }
 
 inline BattleRescueCellSnapshot rescueCell(int x, int y, bool walkable = true, bool occupied = false)
@@ -1202,42 +745,18 @@ inline BattleRescueCellSnapshot rescueCell(int x, int y, bool walkable = true, b
     };
 }
 
-inline std::vector<BattleRescueCellSnapshot> rescueOpenCells(int width, int height)
-{
-    std::vector<BattleRescueCellSnapshot> cells;
-    cells.reserve(width * height);
-    for (int x = 0; x < width; ++x)
-    {
-        for (int y = 0; y < height; ++y)
-        {
-            cells.push_back(rescueCell(x, y));
-        }
-    }
-    return cells;
-}
-
 inline BattleRuntimeState rescueDamageFrameState(int defenderHp, int damage)
 {
-    BattleRuntimeState state;
-    state.gridTransform = { SceneTileWidth, 64 };
-    configureRuntimeMovement(state, worldWith({
-                                        unit(0, 0, { 100, 100, 0 }),
-                                        unit(1, 1, { 180, 180, 0 }),
-                                        unit(2, 1, { 72, 72, 0 }),
-                                    }));
-    state.attacks = attackWorld();
-    state.units.require(0).status = statusRuntimeSnapshot(0, 100);
-    state.units.require(1).status = statusRuntimeSnapshot(1, defenderHp);
-    state.units.require(2).status = statusRuntimeSnapshot(2, 100);
-    seedRuntimeUnits(state, {
-                                runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
-                                runtimeUnitSnapshot(1, 1, defenderHp, { 180, 180, 0 }),
-                                runtimeUnitSnapshot(2, 1, 100, { 72, 72, 0 }),
-                            });
-    queuePendingDamage(state, preResolvedDamageInput(0, 1, defenderHp, damage));
-    state.units.requireCore(0).grid = { 10, 10 };
-    state.units.requireCore(1).grid = { 5, 5 };
-    state.units.requireCore(2).grid = { 3, 2 };
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
+        runtimeUnitSnapshot(1, 1, defenderHp, { 180, 180, 0 }),
+        runtimeUnitSnapshot(2, 1, 100, { 72, 72, 0 }),
+    });
+    state.pending.damage.push_back({ .request = { .attackerUnitId = 0, .defenderUnitId = 1,
+        .baseDamage = damage, .modifierPass = DamageModifierPass::None } });
+    state.units.require(0).grid = { 10, 10 };
+    state.units.require(1).grid = { 5, 5 };
+    state.units.require(2).grid = { 3, 2 };
     state.rescue.reposition = BattleRescueRepositionSystem({
         rescueCell(2, 2, true, true),
         rescueCell(2, 3),

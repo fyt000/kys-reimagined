@@ -98,14 +98,12 @@ void appendStatusBar(
 
     if (session && unit.vitals.hp > 0)
     {
-        const auto& effects = session->runtime().effectRules;
-        for (const auto& bound : effects.rules())
+        for (const auto& bound : session->runtime().effectRules.rules())
         {
             if (bound.binding.ownerUnitId != unit.id
                 || bound.rule().observation != KysChess::EffectObservationScope::ComboMemberEventSource)
                 continue;
-            const int count = effects.runtime(bound.binding, bound.rule().id).eligibleEventCount
-                % bound.rule().everyNthEvent;
+            const int count = bound.runtime.eligibleEventCount % bound.rule().everyNthEvent;
             if (count == 0) break;
             const int spacing = StatusBarWidth / bound.rule().everyNthEvent;
             for (int star = 0; star < bound.rule().everyNthEvent; ++star)
@@ -137,7 +135,7 @@ void appendStatusBar(
             }
             const auto& record = session->runtime().units.require(unit.id);
             return record.damage.dualWieldBlocksRemaining > 0
-                || std::ranges::any_of(record.status.effects.statuses, [](const auto& status)
+                || std::ranges::any_of(record.status.statuses, [](const auto& status)
                 {
                     return status.kind == KysChess::BattleStatusKind::DamageBlockLayer && status.stacks > 0;
                 });

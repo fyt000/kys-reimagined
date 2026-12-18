@@ -24,22 +24,6 @@ struct StatusConsumptionLogOverride
     std::string actionPrefix;
 };
 
-std::string toStatusText(const BattleDamageEvent& event);
-
-std::vector<BattleLogTextSegment> formatAppliedStatusLog(const BattleDamageEvent& event);
-
-std::vector<BattleLogTextSegment> formatAppliedStatusLog(
-    const BattleDamageTransactionResult& transaction,
-    const BattleDamageEvent& event);
-
-void appendFrameDamageResourceLogEvents(
-    BattleFrameContext& frame,
-    const BattleDamageTransactionResult& transaction);
-
-BattleLogEvent makeDeathPreventionLog(const BattleDamageEvent& event);
-
-BattleLogEvent makeFeignedDeathLog(const BattleDamageEvent& event);
-
 void appendExecuteStatusLog(
     BattleFrameContext& frame,
     int attackerUnitId,
@@ -63,29 +47,13 @@ void appendHealEventLog(
     std::string text,
     BattleResourceSemanticId resourceId = BattleResourceSemanticId::HitPoints);
 
-void appendPoisonEffectLogEvents(
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const ApplyStatusEffectCommand& command,
-    const BattleStatusApplyEffectResult& result);
-
 BattleLogEvent makeEffectLogEvent(
     const BattleRuntimeState& state,
     const EffectSourceBinding& binding,
     int targetUnitId,
     int frame);
 
-BattleLogEvent makeEffectLogEvent(
-    const BattleRuntimeState& state,
-    const EffectCommandMetadata& metadata,
-    int targetUnitId,
-    int frame);
-
-BattleStatusSemanticId statusSemanticId(BattleStatusKind status);
-
 std::string_view effectSourceKindName(EffectSourceKind kind);
-
-int stackedModifierAmount(int amount, int stackCount);
 
 std::string attributeModifierText(
     BattleAttribute attribute,
@@ -105,41 +73,16 @@ void appendEffectResourceLogEvents(
     const BattleResourceEffectResult& result,
     int frame);
 
-void appendAttributeModifierLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const BattleAttributeModifierInstance& modifier,
-    int frame);
-
-void appendDamageModifierLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const BattleDamageModifierInstance& modifier,
-    int frame);
-
 void appendEffectStatusLogEvents(
     const BattleRuntimeState& state,
     std::vector<BattleLogEvent>& logEvents,
     const EffectCommandMetadata& metadata,
-    const ApplyStatusEffectCommand& command,
+    const ApplyStatusAction& command,
     const BattleStatusApplyResult& result,
     int frame);
 
-void appendAreaLifecycleLogs(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    std::span<const BattleAreaLifecycleEvent> events,
-    int frame);
-
-void appendStatusConsumptionLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    int targetUnitId,
-    const BattleStatusConsumeResult& result,
-    int frame,
-    const StatusConsumptionLogOverride& logOverride = { });
+void appendAreaLog(const BattleRuntimeState& state, std::vector<BattleLogEvent>& logs,
+    const BattleAreaEffect& area, BattleAreaChange change, int frame);
 
 void appendStatusConsumptionLog(
     const BattleRuntimeState& state,

@@ -40,16 +40,16 @@ TEST_CASE("Battle ending moves corpses without advancing feigned death or canoni
     using namespace KysChess::Battle;
     BattleRuntimeState runtime;
     runtime.result.ended = true;
-    runtime.movementPhysics.terrain = {100, 12};
+    runtime.movement.config.tileWidth = 100;
     runtime.movement.terrain.resize(64);
     for (int id = 0; id < 3; ++id)
     {
         BattleRuntimeUnitRecord record;
-        record.core.id = id;
-        record.core.alive = id == 2;
-        record.core.feignedDeathFrames = id == 1 ? 17 : 0;
-        record.core.motion.position = {3200.0f + id * 100, 3200, 36};
-        record.core.motion.velocity = {10, 0, 6};
+        record.id = id;
+        record.alive = id == 2;
+        record.feignedDeathFrames = id == 1 ? 17 : 0;
+        record.motion.position = {3200.0f + id * 100, 3200, 36};
+        record.motion.velocity = {10, 0, 6};
         runtime.units.append(std::move(record));
     }
     BattleRuntimeSession session(std::move(runtime));
@@ -78,15 +78,15 @@ TEST_CASE("Combat participants stay revealed through windup and projectile fligh
     for (int id = 0; id < 5; ++id)
     {
         BattleRuntimeUnitRecord record;
-        record.core.id = id;
-        record.core.team = id == 0 ? 0 : 1;
-        record.core.alive = id != 4;
-        record.core.animation.actType = id == 1 || id == 4 ? 0 : -1;
+        record.id = id;
+        record.team = id == 0 ? 0 : 1;
+        record.alive = id != 4;
+        record.animation.actType = id == 1 || id == 4 ? 0 : -1;
         runtime.units.append(std::move(record));
     }
     BattlePendingCastAction cast;
     cast.targetUnitId = 2;
-    runtime.units.require(0).action.pendingCast = cast;
+    runtime.units.require(0).pendingCast = cast;
     BattleRuntimeSession session(std::move(runtime));
     BattleSceneUnitStore store;
     store.initialize(session);
@@ -97,21 +97,16 @@ TEST_CASE("Combat participants stay revealed through windup and projectile fligh
     CHECK_FALSE(store.combatVisible(4));
 
     BattleRuntimeState flying;
-    for (const auto& core : session.runtimeUnits())
-    {
-        BattleRuntimeUnitRecord record;
-        record.core = core;
-        flying.units.append(std::move(record));
-    }
-    flying.units.requireCore(1).animation.actType = -1;
-    BattleAttackPayload projectile(BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(), BattleAttackReflectionLineageKind::Ordinary);
+    for (const auto& unit : session.runtimeUnits()) flying.units.append(unit);
+    flying.units.require(1).animation.actType = -1;
+    BattleAttackPayload projectile(BattleAttackDelivery::Projectile,
+        BattleProjectilePayloadKind::Combat, BattleAttackReflectionLineageKind::Ordinary);
     projectile.attackSourceUnitId = 0;
     projectile.preferredTargetUnitId = 2;
-    flying.attacks.attacks.emplace_back(projectile);
+    flying.attacks.active.emplace_back(projectile);
     projectile.attackSourceUnitId = 1;
     projectile.preferredTargetUnitId = 0;
-    flying.attacks.attacks.emplace_back(projectile);
+    flying.attacks.active.emplace_back(projectile);
     BattleRuntimeSession flightSession(std::move(flying));
     store.initialize(flightSession);
     for (int i = 0; i < 40; ++i) store.updateCombatVisibility({});
@@ -143,9 +138,7 @@ KysChess::EffectRule cloneGenerationRule()
 {
     KysChess::EffectRule rule;
     rule.event = KysChess::EffectEvent::BattleInitialized;
-    rule.actions.push_back({ KysChess::StateMachineAction{
-        KysChess::GenerateClonesAction{ 1 },
-    } });
+    rule.actions.push_back({ KysChess::GenerateClonesAction{ 1 } });
     return rule;
 }
 
@@ -153,7 +146,7 @@ KysChess::EffectRule cloneGenerationRule()
 
 TEST_CASE("BattleSceneUnitStore_InitializesDenseRowsAndRequiresByUnitId", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     units.push_back(makeSetupUnit(0, 0, 1, 2, { 10, 20, 0 }));
     units.push_back(makeSetupUnit(1, 1, 5, 6, { 30, 40, 0 }));
 
@@ -167,7 +160,7 @@ TEST_CASE("BattleSceneUnitStore_InitializesDenseRowsAndRequiresByUnitId", "[batt
 
 TEST_CASE("BattleSceneUnitStore_IndexesPresentationByNonZeroUnitId", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     units.push_back(makeSetupUnit(1, 0, 1, 2, { 10, 20, 0 }));
     units.push_back(makeSetupUnit(2, 1, 5, 6, { 30, 40, 0 }));
 
@@ -179,7 +172,7 @@ TEST_CASE("BattleSceneUnitStore_IndexesPresentationByNonZeroUnitId", "[battle][s
 
 TEST_CASE("BattleSceneUnitStore_IndexesPresentationByNonContiguousUnitId", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     units.push_back(makeSetupUnit(2, 0, 1, 2, { 10, 20, 0 }));
     units.push_back(makeSetupUnit(7, 1, 5, 6, { 30, 40, 0 }));
 
@@ -191,11 +184,11 @@ TEST_CASE("BattleSceneUnitStore_IndexesPresentationByNonContiguousUnitId", "[bat
 
 TEST_CASE("BattleSceneUnitStore_ReadsRuntimeFieldsFromSession", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     auto unit = makeSetupUnit(0, 0, 1, 2, { 10, 20, 0 });
     unit.vitals = { 75, 100, 4, 10 };
     unit.stats = { 30, 40, 50 };
-    unit.motion = { { 10, 20, 0 }, { 1, 2, 3 }, { 0, 0, 9 }, { 1, 0, 0 } };
+    unit.motion = {KysChess::Battle::BattleUnitMotion{ { 10, 20, 0 }, { 1, 2, 3 }, { 0, 0, 9 }, { 1, 0, 0 } }};
     unit.animation = { 3, 5, 7, 9 };
     units.push_back(unit);
 
@@ -216,10 +209,10 @@ TEST_CASE("Melee and dash sprites reach contact on the cast commit tick", "[batt
     {
         BattleRuntimeState runtime;
         BattleRuntimeUnitRecord record;
-        record.core.id = 0;
-        record.core.operationType = operation;
-        record.core.animation.actType = 1;
-        record.action.pendingCast.emplace().castFrame = castFrame;
+        record.id = 0;
+        record.animation.operation = operation;
+        record.animation.actType = 1;
+        record.pendingCast.emplace().castFrame = castFrame;
         runtime.units.append(std::move(record));
         BattleRuntimeSession session(std::move(runtime));
         BattleSceneUnitStore store;
@@ -280,7 +273,7 @@ TEST_CASE("Two-image swings reserve their second pose for contact", "[battle][sc
 
 TEST_CASE("BattleSceneUnitStore_OwnsPresentationFightFrames", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     units.push_back(makeSetupUnit(3, 0, 1, 2, {10, 20, 0}));
     StoreFixture fixture(std::move(units));
 
@@ -292,15 +285,15 @@ TEST_CASE("BattleSceneUnitStore_OwnsPresentationFightFrames", "[battle][scene_un
 
 TEST_CASE("BattleRuntimeSession_SwapsSetupPositionInsideRuntime", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     units.push_back(makeSetupUnit(0, 0, 1, 2, { 10, 20, 0 }));
     units.push_back(makeSetupUnit(1, 0, 3, 4, { 30, 40, 0 }));
 
     StoreFixture fixture(std::move(units));
     fixture.session.swapSetupUnitPositions(0, 1);
 
-    const auto& first = fixture.session.runtime().units.requireCore(0);
-    const auto& second = fixture.session.runtime().units.requireCore(1);
+    const auto& first = fixture.session.runtime().units.require(0);
+    const auto& second = fixture.session.runtime().units.require(1);
     CHECK(first.grid.x == 3);
     CHECK(first.grid.y == 4);
     CHECK(first.motion.position.x == 30);
@@ -313,7 +306,7 @@ TEST_CASE("BattleRuntimeSession_SwapsSetupPositionInsideRuntime", "[battle][scen
 
 TEST_CASE("BattleSceneUnitStore_InitializesSummonedClonePlacementAndSummary", "[battle][scene_unit_store]")
 {
-    std::vector<KysChess::Battle::BattleSetupUnitInput> units;
+    std::vector<KysChess::Battle::BattleSetupUnit> units;
     auto source = makeSetupUnit(0, 0, 1, 2, { 10, 20, 0 }, 120);
     source.stats = { 30, 40, 50 };
     source.cost = 3;
@@ -321,10 +314,9 @@ TEST_CASE("BattleSceneUnitStore_InitializesSummonedClonePlacementAndSummary", "[
 
     auto input = BattleSceneTest::makeSessionInput(std::move(units));
     input.units.front().actionPlan = KysChess::Battle::BattleActionPlanSeed{};
-    input.setup.neigongDefinitions.push_back({ 9001, { cloneGenerationRule() } });
-    input.setup.obtainedNeigongMagicIdsByTeam[0].push_back(9001);
-    input.setup.cloneSources.push_back({ 0, 1000, 190, 1, -1, 0 });
-    input.setup.cloneCells.push_back({ 3, 4, true, false });
+    input.neigongDefinitions.push_back({ 9001, { cloneGenerationRule() } });
+    input.obtainedNeigongMagicIdsByTeam[0].push_back(9001);
+    input.cloneCells.push_back({ 3, 4, true, false });
 
     auto creation = KysChess::Battle::BattleRuntimeSession::createInitialized(input);
     auto session = std::move(creation.session);
@@ -332,7 +324,7 @@ TEST_CASE("BattleSceneUnitStore_InitializesSummonedClonePlacementAndSummary", "[
     store.initialize(session);
 
     const auto cloneUnitId = 1;
-    const auto& cloneUnit = session.runtime().units.requireCore(cloneUnitId);
+    const auto& cloneUnit = session.runtime().units.require(cloneUnitId);
     CHECK(cloneUnit.cloneSourceUnitId == 0);
     CHECK(cloneUnit.vitals.maxHp > 0);
     CHECK(cloneUnit.stats.attack > 0);

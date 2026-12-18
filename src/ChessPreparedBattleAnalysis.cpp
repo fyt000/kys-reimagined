@@ -110,7 +110,7 @@ void appendSkillAssets(
     const ChessGameContent& content,
     ChessPreparedBattleAssetIds& assets,
     std::set<int>& seenMagicIds,
-    const Battle::BattleActionSkillSeed& skill)
+    const Battle::BattleCastSkillState& skill)
 {
     if (skill.id < 0 || !seenMagicIds.insert(skill.id).second)
     {
@@ -153,8 +153,8 @@ std::array<std::vector<ChessComboMetadata>, 2> preparedChessBattleSynergies(
 {
     const auto input = BattleSetupFactory::build(prepared, content, kChessBattleFrameLimit);
     return {
-        activeTeamSynergies(content, Battle::resolveBattleSetupCombos(input.setup.allyRoster, input.setup), std::nullopt),
-        activeTeamSynergies(content, Battle::resolveBattleSetupCombos(input.setup.enemyRoster, input.setup), std::nullopt),
+        activeTeamSynergies(content, Battle::resolveBattleSetupCombos(input, 0), std::nullopt),
+        activeTeamSynergies(content, Battle::resolveBattleSetupCombos(input, 1), std::nullopt),
     };
 }
 
@@ -244,8 +244,8 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
         content,
         maximumFrames);
     const std::array teamCombos{
-        Battle::resolveBattleSetupCombos(input.setup.allyRoster, input.setup),
-        Battle::resolveBattleSetupCombos(input.setup.enemyRoster, input.setup),
+        Battle::resolveBattleSetupCombos(input, 0),
+        Battle::resolveBattleSetupCombos(input, 1),
     };
     result.allySynergies = activeTeamSynergies(content, teamCombos[0], descriptionStyle);
     result.enemySynergies = activeTeamSynergies(content, teamCombos[1], descriptionStyle);
@@ -255,11 +255,11 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
     {
         auto unit = std::ranges::find(
             result.units,
-            setupUnit.unitId,
+            setupUnit.id,
             &ChessPreparedBattleUnitAnalysis::unitId);
         assert(unit != result.units.end());
-        unit->x = setupUnit.gridX;
-        unit->y = setupUnit.gridY;
+        unit->x = setupUnit.grid.x;
+        unit->y = setupUnit.grid.y;
         unit->skillNames = setupUnit.skillNames;
         assert(setupUnit.actionPlan);
         appendSkillAssets(
@@ -280,7 +280,7 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
     {
         for (const auto& action : bound.rule().actions)
         {
-            const auto* attack = std::get_if<ModifyAttackAction>(&action.value);
+            const auto* attack = std::get_if<ModifyAttackAction>(&action);
             if (attack && attack->independentProjectile
                 && seenEffectIds.insert(attack->independentProjectile->visualEffectId).second)
             {

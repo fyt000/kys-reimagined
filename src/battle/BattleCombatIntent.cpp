@@ -8,7 +8,7 @@ namespace KysChess::Battle
 {
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride)
+    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const CastDeliveryAction* rangeOverride)
 {
     BattleSkillDeliverySettings settings{form, selectDistance, projectileSpeedPct};
     if (!rangeOverride)

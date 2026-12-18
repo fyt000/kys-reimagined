@@ -22,27 +22,37 @@ constexpr int battleSaturatedInt(std::int64_t value)
 
 constexpr int battleSaturatedAdd(int lhs, int rhs)
 {
-    return battleSaturatedInt(
-        static_cast<std::int64_t>(lhs) + static_cast<std::int64_t>(rhs));
+    return battleSaturatedInt(std::int64_t{lhs} + rhs);
 }
 
 constexpr int battleSaturatedMultiply(int lhs, int rhs)
 {
-    return battleSaturatedInt(
-        static_cast<std::int64_t>(lhs) * static_cast<std::int64_t>(rhs));
+    return battleSaturatedInt(std::int64_t{lhs} * rhs);
 }
 
 constexpr std::int64_t battleSaturatedAdd64(std::int64_t lhs, std::int64_t rhs)
 {
-    if (rhs > 0 && lhs > std::numeric_limits<std::int64_t>::max() - rhs)
-    {
-        return std::numeric_limits<std::int64_t>::max();
-    }
-    if (rhs < 0 && lhs < std::numeric_limits<std::int64_t>::min() - rhs)
-    {
-        return std::numeric_limits<std::int64_t>::min();
-    }
+    using Limits = std::numeric_limits<std::int64_t>;
+    if (rhs > 0 && lhs > Limits::max() - rhs) return Limits::max();
+    if (rhs < 0 && lhs < Limits::min() - rhs) return Limits::min();
     return lhs + rhs;
+}
+
+constexpr std::int64_t battleSaturatedMultiply64(std::int64_t lhs, std::int64_t rhs)
+{
+    using Limits = std::numeric_limits<std::int64_t>;
+    // Divide the lower bound only by positive operands to avoid INT64_MIN / -1.
+    if (lhs > 0)
+    {
+        if (rhs > Limits::max() / lhs) return Limits::max();
+        if (rhs < Limits::min() / lhs) return Limits::min();
+    }
+    else if (lhs < 0)
+    {
+        if (rhs < Limits::max() / lhs) return Limits::max();
+        if (rhs > 0 && lhs < Limits::min() / rhs) return Limits::min();
+    }
+    return lhs * rhs;
 }
 
 inline constexpr double BattlePi = 0x1.921fb54442d18p+1;
@@ -66,7 +76,6 @@ double deterministicAngleDelta(double lhs, double rhs);
 Pointf rotateBattlePoint(Pointf point, double radians);
 Pointf battleDirection(double radians);
 Point battleIsometricGridPosition(Pointf position, int coordCount, double tileWidth);
-Point battleCartesianGridPosition(Pointf position, Pointf origin, double tileWidth);
 int battleTravelFrames2d(Pointf start, Pointf end, double speed);
 int battleTravelFrames3d(Pointf start, Pointf end, double speed);
 std::uint64_t battleDistanceSquared2d(Pointf lhs, Pointf rhs);

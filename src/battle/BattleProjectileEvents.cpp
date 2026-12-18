@@ -1,11 +1,7 @@
 #include "BattleProjectileEvents.h"
 
 #include "BattleLogSegments.h"
-
-#include <string>
-
 #include "BattleOperation.h"
-#include "../Find.h"
 
 #include <algorithm>
 #include <cassert>
@@ -14,387 +10,205 @@
 
 namespace KysChess::Battle
 {
-
 namespace
 {
 
-void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState& world, int attackId)
+BattleVisualEvent& addProjectile(BattlePresentationFrame& output, const BattleAttackInstance& attack,
+    const BattleAttackTagConfig& tags)
 {
-    presentation.effectId = attackId;
-    if (const auto* attack = tryFindById(world.attacks, attackId))
-    {
-        presentation.sourceUnitId = attack->state.attackSourceUnitId;
-        presentation.targetUnitId = attack->state.preferredTargetUnitId;
-        presentation.durationFrames = attack->state.totalFrame;
-        presentation.visualEffectId = attack->state.visualEffectId;
-        presentation.commonVfx = attack->state.commonVfx;
-        presentation.skillId = attack->state.skillId;
-        presentation.skillMagicType = attack->state.skillMagicType;
-        if (attack->provenance.cast.origin == CastOriginKind::AssistedAttack
-            && attack->provenance.origin == BattleAttackOriginKind::CastDerived)
-            presentation.jointCasterId = attack->state.jointCasterId;
-        presentation.position = attack->state.position;
-        presentation.velocity = attack->state.velocity;
-        presentation.operationKind = toPresentationOperationKind(attack->state.operationType);
-        presentation.through = attack->state.through;
-        presentation.ultimateCast = attack->provenance.cast.ultimate;
-        presentation.meleeSplashRadius = attack->state.sharedMeleeSplashCount > 0 ? float(world.tagConfig.melee.splashRadius) : 0.0f;
-        presentation.fanSlope = world.tagConfig.fan.slope;
-        presentation.attackForm = attack->state.attackForm;
-        presentation.travelOrigin = attack->state.travelOrigin;
-        presentation.travelTarget = attack->state.position
-            + attack->state.velocity * float(std::max(0, attack->state.totalFrame - attack->frame));
-    }
+    const auto& payload = attack.state;
+    auto& visual = output.visualEvents.emplace_back();
+    visual.frame = output.frame;
+    visual.effectId = attack.id;
+    visual.sourceUnitId = payload.attackSourceUnitId;
+    visual.targetUnitId = payload.preferredTargetUnitId;
+    visual.durationFrames = payload.totalFrame;
+    visual.visualEffectId = payload.visualEffectId;
+    visual.commonVfx = payload.commonVfx;
+    visual.skillId = payload.skillId;
+    visual.skillMagicType = payload.skillMagicType;
+    if (attack.provenance.cast.origin == CastOriginKind::AssistedAttack
+        && attack.provenance.origin == BattleAttackOriginKind::CastDerived)
+        visual.jointCasterId = payload.jointCasterId;
+    visual.position = payload.position;
+    visual.velocity = payload.velocity;
+    visual.operationKind = toPresentationOperationKind(payload.operationType);
+    visual.through = payload.through;
+    visual.ultimateCast = attack.provenance.cast.ultimate;
+    if (payload.sharedMeleeSplashCount > 0) visual.meleeSplashRadius = float(tags.melee.splashRadius);
+    visual.fanSlope = tags.fan.slope;
+    visual.attackForm = payload.attackForm;
+    visual.travelOrigin = payload.travelOrigin;
+    visual.travelTarget = payload.position + payload.velocity * float(std::max(0, payload.totalFrame - attack.frame));
+    return visual;
 }
 
-void applyAttackContext(BattleGameplayEvent& gameplay, const BattleAttackState& world, int attackId)
+enum class StopReason { TargetLost, ChainTargetLost, ChainEnded, ChainNoTargetInRange, Invincible };
+
+struct StopLog
 {
-    gameplay.effectId = attackId;
-    if (const auto* attack = tryFindById(world.attacks, attackId))
+    int unitId;
+    StopReason reason;
+    int count = 1;
+
+    std::string text() const
     {
-        gameplay.sourceUnitId = attack->state.attackSourceUnitId;
-        gameplay.position = attack->state.position;
-        gameplay.skillId = attack->state.skillId;
+        switch (reason)
+        {
+        case StopReason::TargetLost: return std::format("彈道停止：{}枚目標遺失", count);
+        case StopReason::ChainTargetLost: return std::format("連鎖彈道停止：{}枚原目標失效", count);
+        case StopReason::ChainEnded: return std::format("連鎖彈道停止：{}枚已達最後一跳", count);
+        case StopReason::ChainNoTargetInRange: return std::format("連鎖彈道停止：{}枚搜尋範圍內無可連鎖目標", count);
+        case StopReason::Invincible: return std::format("彈道命中無敵：{}枚傷害忽略", count);
+        }
+        std::unreachable();
     }
-}
+};
 
 }  // namespace
 
-void appendVisualEvents(
-    const BattleAttackEvent& event,
-    const BattleAttackState& world,
-    int presentationFrame,
-    std::vector<BattleVisualEvent>& output)
+void appendProjectileEvents(const BattleAttackEvent& event, const BattleAttackState& world,
+    BattlePresentationFrame& output)
 {
-    const auto append = [&output, presentationFrame](BattleVisualEvent visual)
+    const auto& attack = world.active[event.attackIndex];
+    const auto& payload = attack.state;
+    auto& gameplay = output.gameplayEvents.emplace_back();
+    gameplay.frame = output.frame;
+    gameplay.effectId = attack.id;
+    gameplay.sourceUnitId = payload.attackSourceUnitId;
+    gameplay.targetUnitId = event.unitId;
+    gameplay.position = event.position;
+    gameplay.skillId = payload.skillId;
+    if (event.type == BattleAttackEventType::BlockedByInvincible)
     {
-        assert(visual.frame == BattlePresentationCurrentFrame || visual.frame >= 0);
-        if (visual.frame == BattlePresentationCurrentFrame)
-        {
-            visual.frame = presentationFrame;
-        }
-        output.push_back(std::move(visual));
-    };
-    BattleVisualEvent presentation;
-    applyAttackContext(presentation, world, event.attackId);
-    presentation.commonVfx = event.payload.commonVfx;
-    presentation.skillId = event.payload.skillId;
-    presentation.skillMagicType = event.payload.skillMagicType;
-    presentation.ultimateCast = event.provenance.cast.ultimate;
-
-    switch (event.type)
-    {
-    case BattleAttackEventType::AttackSpawned:
-        presentation.type = BattleVisualEventType::ProjectileSpawned;
-        presentation.effectId = event.attackId;
-        presentation.sourceUnitId = event.payload.attackSourceUnitId;
-        presentation.targetUnitId = event.unitId;
-        presentation.durationFrames = event.payload.totalFrame;
-        presentation.visualEffectId = event.payload.visualEffectId;
-        presentation.position = event.payload.position;
-        presentation.velocity = event.payload.velocity;
-        presentation.operationKind = toPresentationOperationKind(event.payload.operationType);
-        break;
-    case BattleAttackEventType::Moved:
-        presentation.type = BattleVisualEventType::ProjectileMoved;
-        break;
-    case BattleAttackEventType::Hit:
-        presentation.type = BattleVisualEventType::ProjectileHit;
-        presentation.targetUnitId = event.unitId;
-        presentation.position = event.projectileContact.value_or(event.payload.position);
-        presentation.impactEffectSoundId = event.payload.skillEffectId;
-        if (event.isScriptedImpact())
-        {
-            presentation.impactUnitShake = 5;
-        }
-        else
-        {
-            presentation.impactSceneShake = event.provenance.cast.ultimate ? 10 : 0;
-            presentation.impactUnitShake = event.provenance.cast.ultimate ? 10 : 5;
-            presentation.impactRumble = event.payload.operationType != BattleOperationType::None;
-        }
-        break;
-    case BattleAttackEventType::Missed:
-        if (event.payload.through) return;
-        [[fallthrough]];
-    case BattleAttackEventType::Expired:
-        presentation.type = BattleVisualEventType::ProjectileExpired;
-        break;
-    case BattleAttackEventType::ProjectileCleared:
-        presentation.type = BattleVisualEventType::ProjectileCleared;
-        break;
-    case BattleAttackEventType::TargetLost:
-        presentation.type = BattleVisualEventType::ProjectileTargetLost;
-        presentation.targetUnitId = event.unitId;
-        break;
-    case BattleAttackEventType::ChainEnded:
-    case BattleAttackEventType::ChainNoTargetInRange:
-        presentation.type = BattleVisualEventType::ProjectileExpired;
-        presentation.targetUnitId = event.unitId;
-        break;
-    case BattleAttackEventType::BlockedByInvincible:
+        gameplay.type = BattleGameplayEventType::StatusApplied;
+        gameplay.text = "彈道命中無敵：傷害忽略";
         return;
-    case BattleAttackEventType::Bounce:
-        presentation.type = BattleVisualEventType::ProjectileBounced;
-        presentation.targetUnitId = event.unitId;
-        presentation.amount = event.otherAttackId;
-        break;
     }
-    append(std::move(presentation));
-    if (event.type == BattleAttackEventType::AttackSpawned
-        && event.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
+    if (event.type == BattleAttackEventType::Missed)
     {
-        assert(event.payload.roleAttackEchoActType >= 0);
-        BattleVisualEvent echo;
-        echo.type = BattleVisualEventType::RoleAttackEcho;
-        echo.sourceUnitId = event.payload.attackSourceUnitId;
-        echo.targetUnitId = event.unitId;
-        echo.animationActType = event.payload.roleAttackEchoActType;
-        append(std::move(echo));
+        gameplay.type = BattleGameplayEventType::AttackMissed;
+        if (payload.through) return;
     }
-    if (event.type == BattleAttackEventType::Bounce)
-    {
-        BattleVisualEvent hop;
-        hop.type = BattleVisualEventType::ProjectileSpawned;
-        hop.bounceSpawn = true;
-        applyAttackContext(hop, world, event.otherAttackId);
-        append(std::move(hop));
-    }
-}
 
-BattleGameplayEvent toGameplayEvent(
-    const BattleAttackEvent& event,
-    const BattleAttackState& world)
-{
-    BattleGameplayEvent gameplay;
-    applyAttackContext(gameplay, world, event.attackId);
-
+    auto& visual = addProjectile(output, attack, world.tagConfig);
     switch (event.type)
     {
     case BattleAttackEventType::AttackSpawned:
         gameplay.type = BattleGameplayEventType::AttackSpawned;
-        gameplay.effectId = event.attackId;
-        gameplay.sourceUnitId = event.payload.attackSourceUnitId;
-        gameplay.targetUnitId = event.unitId;
-        gameplay.position = event.payload.position;
+        visual.type = BattleVisualEventType::ProjectileSpawned;
+        visual.position = event.position;
+        visual.velocity = event.velocity;
+        if (payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
+        {
+            assert(payload.roleAttackEchoActType >= 0);
+            auto& echo = output.visualEvents.emplace_back();
+            echo.type = BattleVisualEventType::RoleAttackEcho;
+            echo.frame = output.frame;
+            echo.sourceUnitId = payload.attackSourceUnitId;
+            echo.targetUnitId = event.unitId;
+            echo.animationActType = payload.roleAttackEchoActType;
+        }
         break;
     case BattleAttackEventType::Moved:
         gameplay.type = BattleGameplayEventType::ProjectileMoved;
+        visual.type = BattleVisualEventType::ProjectileMoved;
         break;
     case BattleAttackEventType::Hit:
         gameplay.type = BattleGameplayEventType::ProjectileHit;
-        gameplay.targetUnitId = event.unitId;
-        gameplay.position = event.payload.position;
+        visual.type = BattleVisualEventType::ProjectileHit;
+        visual.targetUnitId = event.unitId;
+        visual.position = event.projectileContact.value_or(event.position);
+        visual.impactEffectSoundId = payload.skillEffectId;
+        visual.impactUnitShake = 5;
+        if (!payload.isScriptedImpact())
+        {
+            if (visual.ultimateCast)
+            {
+                visual.impactSceneShake = 10;
+                visual.impactUnitShake = 10;
+            }
+            visual.impactRumble = payload.operationType != BattleOperationType::None;
+        }
         break;
     case BattleAttackEventType::Missed:
-        gameplay.type = BattleGameplayEventType::AttackMissed;
-        gameplay.targetUnitId = event.unitId;
-        gameplay.position = event.payload.position;
+        visual.type = BattleVisualEventType::ProjectileExpired;
         break;
     case BattleAttackEventType::Expired:
-        gameplay.type = BattleGameplayEventType::ProjectileExpired;
-        break;
-    case BattleAttackEventType::ProjectileCleared:
-        gameplay.type = BattleGameplayEventType::ProjectileCleared;
-        break;
-    case BattleAttackEventType::TargetLost:
-        gameplay.type = BattleGameplayEventType::ProjectileTargetLost;
-        gameplay.targetUnitId = event.unitId;
-        break;
     case BattleAttackEventType::ChainEnded:
     case BattleAttackEventType::ChainNoTargetInRange:
         gameplay.type = BattleGameplayEventType::ProjectileExpired;
-        gameplay.targetUnitId = event.unitId;
+        visual.type = BattleVisualEventType::ProjectileExpired;
+        if (event.type != BattleAttackEventType::Expired) visual.targetUnitId = event.unitId;
         break;
-    case BattleAttackEventType::BlockedByInvincible:
-        gameplay.type = BattleGameplayEventType::StatusApplied;
-        gameplay.targetUnitId = event.unitId;
-        gameplay.text = "彈道命中無敵：傷害忽略";
+    case BattleAttackEventType::ProjectileCleared:
+        gameplay.type = BattleGameplayEventType::ProjectileCleared;
+        visual.type = BattleVisualEventType::ProjectileCleared;
+        break;
+    case BattleAttackEventType::TargetLost:
+        gameplay.type = BattleGameplayEventType::ProjectileTargetLost;
+        visual.type = BattleVisualEventType::ProjectileTargetLost;
+        visual.targetUnitId = event.unitId;
         break;
     case BattleAttackEventType::Bounce:
+    {
+        const auto& next = world.active[event.bounceIndex];
         gameplay.type = BattleGameplayEventType::AttackSpawned;
-        gameplay.effectId = event.otherAttackId;
-        gameplay.targetUnitId = event.unitId;
-        if (const auto* sourceAttack = tryFindById(world.attacks, event.attackId))
-        {
-            gameplay.sourceUnitId = sourceAttack->state.attackSourceUnitId;
-        }
-        if (const auto* spawnedAttack = tryFindById(world.attacks, event.otherAttackId))
-        {
-            gameplay.position = spawnedAttack->state.position;
-        }
+        gameplay.effectId = next.id;
+        gameplay.position = next.state.position;
+        visual.type = BattleVisualEventType::ProjectileBounced;
+        visual.targetUnitId = event.unitId;
+        visual.amount = next.id;
+        auto& hop = addProjectile(output, next, world.tagConfig);
+        hop.type = BattleVisualEventType::ProjectileSpawned;
+        hop.bounceSpawn = true;
         break;
     }
-    return gameplay;
+    case BattleAttackEventType::BlockedByInvincible: std::unreachable();
+    }
 }
 
-namespace
+void appendProjectileStatusLogEvents(const BattleAttackState& world,
+    const std::pmr::vector<BattleAttackEvent>& events, std::vector<BattleLogEvent>& logs, bool chains)
 {
-
-enum class ProjectileStopLogReason
-{
-    TargetLost,
-    ChainTargetLost,
-    ChainEnded,
-    ChainNoTargetInRange,
-};
-
-struct ProjectileStopLogBucket
-{
-    int sourceUnitId = -1;
-    ProjectileStopLogReason reason = ProjectileStopLogReason::TargetLost;
-    int count = 0;
-};
-
-struct ProjectileInvincibleBlockLogBucket
-{
-    int unitId = -1;
-    int count = 0;
-};
-
-void addProjectileStopLog(
-    std::vector<ProjectileStopLogBucket>& buckets,
-    int sourceUnitId,
-    ProjectileStopLogReason reason)
-{
-    auto bucket = std::find_if(
-        buckets.begin(),
-        buckets.end(),
-        [&](const ProjectileStopLogBucket& candidate)
+    std::pmr::vector<StopLog> stops(events.get_allocator().resource());
+    std::pmr::vector<StopLog> blocks(events.get_allocator().resource());
+    const auto add = [&](int unitId, StopReason reason)
+    {
+        auto& groups = reason == StopReason::Invincible ? blocks : stops;
+        const auto group = std::ranges::find_if(groups, [&](const StopLog& entry)
         {
-            return candidate.sourceUnitId == sourceUnitId
-                && candidate.reason == reason;
+            return entry.unitId == unitId && entry.reason == reason;
         });
-    if (bucket == buckets.end())
-    {
-        buckets.push_back({ sourceUnitId, reason, 1 });
-        return;
-    }
-    ++bucket->count;
-}
-
-void addProjectileInvincibleBlockLog(
-    std::vector<ProjectileInvincibleBlockLogBucket>& buckets,
-    int unitId)
-{
-    auto bucket = std::find_if(
-        buckets.begin(),
-        buckets.end(),
-        [&](const ProjectileInvincibleBlockLogBucket& candidate)
-        {
-            return candidate.unitId == unitId;
-        });
-    if (bucket == buckets.end())
-    {
-        buckets.push_back({ unitId, 1 });
-        return;
-    }
-    ++bucket->count;
-}
-
-std::string formatProjectileStopLogText(const ProjectileStopLogBucket& bucket)
-{
-    switch (bucket.reason)
-    {
-    case ProjectileStopLogReason::TargetLost:
-        return std::format("彈道停止：{}枚目標遺失", bucket.count);
-    case ProjectileStopLogReason::ChainTargetLost:
-        return std::format("連鎖彈道停止：{}枚原目標失效", bucket.count);
-    case ProjectileStopLogReason::ChainEnded:
-        return std::format("連鎖彈道停止：{}枚已達最後一跳", bucket.count);
-    case ProjectileStopLogReason::ChainNoTargetInRange:
-        return std::format("連鎖彈道停止：{}枚搜尋範圍內無可連鎖目標", bucket.count);
-    }
-    assert(false);
-    return {};
-}
-
-}  // namespace
-
-void appendProjectileStatusLogEvents(
-    const BattleAttackState& world,
-    std::span<const BattleAttackEvent> events,
-    std::vector<BattleLogEvent>& logEvents,
-    bool chainedProjectileLogs)
-{
-    std::vector<ProjectileStopLogBucket> stopLogs;
-    std::vector<ProjectileInvincibleBlockLogBucket> invincibleBlockLogs;
+        if (group == groups.end()) groups.push_back({unitId, reason});
+        else ++group->count;
+    };
     for (const auto& event : events)
     {
-        switch (event.type)
+        const auto& attack = world.active[event.attackIndex];
+        const int source = attack.state.attackSourceUnitId;
+        if (chains)
         {
-        case BattleAttackEventType::TargetLost:
-        {
-            if (chainedProjectileLogs)
-            {
-                break;
-            }
-            const BattleAttackInstance* attack = tryFindById(world.attacks, event.attackId);
-            addProjectileStopLog(
-                stopLogs,
-                attack ? attack->state.attackSourceUnitId : -1,
-                attack && attack->provenance.parentAttackId.has_value()
-                    ? ProjectileStopLogReason::ChainTargetLost
-                    : ProjectileStopLogReason::TargetLost);
-            break;
+            if (event.type == BattleAttackEventType::ChainEnded) add(source, StopReason::ChainEnded);
+            if (event.type == BattleAttackEventType::ChainNoTargetInRange) add(source, StopReason::ChainNoTargetInRange);
         }
-        case BattleAttackEventType::ChainEnded:
-        case BattleAttackEventType::ChainNoTargetInRange:
-        {
-            if (!chainedProjectileLogs)
-            {
-                break;
-            }
-            const auto* attack = tryFindById(world.attacks, event.attackId);
-            addProjectileStopLog(
-                stopLogs,
-                attack ? attack->state.attackSourceUnitId : -1,
-                event.type == BattleAttackEventType::ChainEnded
-                    ? ProjectileStopLogReason::ChainEnded
-                    : ProjectileStopLogReason::ChainNoTargetInRange);
-            break;
-        }
-        case BattleAttackEventType::BlockedByInvincible:
-        {
-            if (chainedProjectileLogs)
-            {
-                break;
-            }
-            addProjectileInvincibleBlockLog(invincibleBlockLogs, event.unitId);
-            break;
-        }
-        case BattleAttackEventType::AttackSpawned:
-        case BattleAttackEventType::Moved:
-        case BattleAttackEventType::Hit:
-        case BattleAttackEventType::Missed:
-        case BattleAttackEventType::Expired:
-        case BattleAttackEventType::ProjectileCleared:
-        case BattleAttackEventType::Bounce:
-            break;
-        }
+        else if (event.type == BattleAttackEventType::TargetLost)
+            add(source, attack.provenance.parentAttackId ? StopReason::ChainTargetLost : StopReason::TargetLost);
+        else if (event.type == BattleAttackEventType::BlockedByInvincible)
+            add(event.unitId, StopReason::Invincible);
     }
 
-    for (const auto& bucket : stopLogs)
+    // Stop messages come first, then the targets whose invincibility blocked a shot.
+    for (const auto* groups : {&stops, &blocks})
     {
-        BattleLogEvent log;
-        log.type = BattleLogEventType::Status;
-        log.sourceUnitId = bucket.sourceUnitId;
-        log.targetUnitId = -1;
-        log.segments = battleLogText(formatProjectileStopLogText(bucket), BattleLogTextTone::SkillName);
-        logEvents.push_back(std::move(log));
-    }
-
-    for (const auto& bucket : invincibleBlockLogs)
-    {
-        BattleLogEvent log;
-        log.type = BattleLogEventType::Status;
-        log.sourceUnitId = bucket.unitId;
-        log.targetUnitId = -1;
-        log.perspective = BattleLogPerspective::SourceOnly;
-        log.segments = battleLogText(
-            std::format("彈道命中無敵：{}枚傷害忽略", bucket.count),
-            BattleLogTextTone::SkillName);
-        logEvents.push_back(std::move(log));
+        for (const auto& entry : *groups)
+        {
+            auto& log = logs.emplace_back();
+            log.type = BattleLogEventType::Status;
+            log.sourceUnitId = entry.unitId;
+            if (entry.reason == StopReason::Invincible) log.perspective = BattleLogPerspective::SourceOnly;
+            log.segments = battleLogText(entry.text(), BattleLogTextTone::SkillName);
+        }
     }
 }
 

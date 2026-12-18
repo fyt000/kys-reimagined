@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <deque>
 #include <map>
-#include <memory_resource>
 #include <optional>
 #include <set>
 #include <utility>
@@ -83,22 +82,14 @@ struct BattleCastProvenance
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
 
     bool valid() const { return rootCastId.valid() && castId.valid(); }
+    bool operator==(const BattleCastProvenance&) const = default;
 };
 
-struct BattlePendingAttackProvenance
+constexpr CastPropagationPolicy derivedAttackPropagation(CastPropagationPolicy policy)
 {
-    BattleCastProvenance cast;
-    // Effective policy for this attack; need not match the cast's default policy.
-    CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
-    BattleAttackOriginKind origin = BattleAttackOriginKind::CastDerived;
-    std::optional<BattleAttackId> parentAttackId;
-    int attackOrdinal{ };
-    bool rootAttack = false;
-    bool mainProjectile = true;
-    SharedHitGroupId sharedHitGroupId{ };
-
-    bool valid() const { return cast.valid(); }
-};
+    if (policy == CastPropagationPolicy::SourceRules) return CastPropagationPolicy::SourceHitRulesOnly;
+    return policy;
+}
 
 struct BattleAttackProvenance
 {
@@ -106,6 +97,7 @@ struct BattleAttackProvenance
     // Effective policy for this attack; need not match the cast's default policy.
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
     BattleAttackOriginKind origin = BattleAttackOriginKind::CastDerived;
+    // Assigned by the attack system when a queued reservation becomes live.
     BattleAttackId attackId;
     std::optional<BattleAttackId> parentAttackId;
     int attackOrdinal{ };
@@ -120,9 +112,6 @@ struct BattleAttackProvenance
     bool valid() const { return cast.valid() && attackId.valid(); }
 };
 
-BattleAttackProvenance completeAttackProvenance(
-    const BattlePendingAttackProvenance& pending,
-    BattleAttackId attackId);
 BattleAttackId battleAttackIdFromRuntimeId(int runtimeAttackId);
 
 enum class CastWorkKind
@@ -155,16 +144,6 @@ struct CastWorkToken
     bool valid() const { return id.valid() && castId.valid(); }
 };
 
-struct CastWorkResult
-{
-    std::optional<AttackFinishReason> attackFinishReason;
-
-    static CastWorkResult attackFinished(AttackFinishReason reason)
-    {
-        return { reason };
-    }
-};
-
 struct CastAttackAggregate
 {
     BattleAttackId attackId;
@@ -195,33 +174,26 @@ struct BattleCastRuntime
     BattleCastProvenance provenance;
     int outstandingWork{ };
     CastAggregate aggregate;
-    bool cancelledBeforeCommit = false;
+    int nextAttackOrdinal{};
+    bool rootAttackReserved{};
     bool grantedMeleeGuard{};
-    bool continuationDispatched = false;
-    bool settlementQueued = false;
-    bool settledDispatched = false;
+    bool contactsSuppressed{};
+    std::optional<CastWorkToken> parentChildWork;
+    bool continuationWindowOpen{};
     std::optional<int> continuationFrame;
     std::optional<int> settledFrame;
     std::optional<int> cancelledFrame;
     std::optional<BattleCastTerminalReason> terminalReason;
 };
 
-struct BattleRootCastRequest
+struct BattleCastRequest
 {
     int sourceUnitId = -1;
     int magicId = -1;
     bool ultimate = false;
     CastOriginKind origin = CastOriginKind::Normal;
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
-};
-
-struct BattleChildCastRequest
-{
-    int sourceUnitId = -1;
-    int magicId = -1;
-    bool ultimate = false;
-    CastOriginKind origin = CastOriginKind::FreeRepeat;
-    CastPropagationPolicy propagation = CastPropagationPolicy::SuppressUltimateRules;
+    std::optional<BattleCastId> parentCastId;
 };
 
 struct BattleCastStart
@@ -238,11 +210,22 @@ struct BattleAttackReservationRequest
     bool mainProjectile = true;
     SharedHitGroupId sharedHitGroupId{ };
     std::optional<CastPropagationPolicy> propagation;
+
+    static BattleAttackReservationRequest followUp(const BattleAttackProvenance& source)
+    {
+        return {
+            .parentAttackId = source.attackId,
+            .origin = BattleAttackOriginKind::FollowUp,
+            .mainProjectile = false,
+            .sharedHitGroupId = source.sharedHitGroupId,
+            .propagation = derivedAttackPropagation(source.propagation),
+        };
+    }
 };
 
 struct BattleAttackReservation
 {
-    BattlePendingAttackProvenance provenance;
+    BattleAttackProvenance provenance;
     CastWorkToken work;
 };
 
@@ -256,11 +239,10 @@ struct BattleCastLifecycleEvent
 {
     BattleCastLifecycleEventType type = BattleCastLifecycleEventType::CastContinuation;
     BattleCastProvenance provenance;
-    CastAggregate aggregate;
-    int dispatchFrame{ };
+    int distinctTargetCount{};
 };
 
-struct BattleCastWorkSnapshot
+struct BattleCastWork
 {
     CastWorkToken token;
     CastWorkKind kind = CastWorkKind::CommitBarrier;
@@ -268,142 +250,45 @@ struct BattleCastWorkSnapshot
     std::optional<int> attackOrdinal;
 };
 
-struct BattleCastSnapshot
-{
-    BattleCastRuntime runtime;
-    int nextAttackOrdinal{ };
-    bool rootAttackReserved = false;
-    std::optional<CastWorkToken> parentChildWork;
-    bool continuationWindowOpen = false;
-};
-
-enum class BattleCastLifecycleTerminalState
-{
-    Running,
-    BattleEnded,
-};
-
-struct BattleCastLifecycleSnapshot
-{
-    BattleCastLifecycleTerminalState terminalState = BattleCastLifecycleTerminalState::Running;
-    std::optional<int> battleEndedFrame;
-    std::uint64_t nextCastId = 1;
-    std::uint64_t nextWorkId = 1;
-    std::vector<BattleCastSnapshot> activeCasts;
-    std::vector<BattleCastRuntime> retiredCasts;
-    std::vector<BattleCastWorkSnapshot> work;
-};
-
-// Value boundary for prediction covering all executable state; report history is held separately by lifecycle.
-class BattleCastExecutionState
-{
-public:
-    BattleCastExecutionState() = default;
-
-    BattleCastExecutionState(
-        const BattleCastExecutionState& source,
-        std::pmr::memory_resource* memoryResource) : nextCastId_(source.nextCastId_),
-                                                     nextWorkId_(source.nextWorkId_),
-                                                     casts_(source.casts_, memoryResource),
-                                                     work_(source.work_, memoryResource),
-                                                     liveAttackWork_(source.liveAttackWork_, memoryResource),
-                                                     battleEndedFrame_(source.battleEndedFrame_)
-    {
-    }
-
-private:
-    friend class BattleCastLifecycle;
-
-    struct WorkRecord
-    {
-        CastWorkToken token;
-        CastWorkKind kind = CastWorkKind::CommitBarrier;
-        std::optional<BattleAttackId> attackId;
-        std::optional<int> attackOrdinal;
-    };
-
-    struct RuntimeRecord
-    {
-        BattleCastRuntime runtime;
-        int nextAttackOrdinal{ };
-        bool rootAttackReserved = false;
-        std::optional<CastWorkToken> parentChildWork;
-        bool continuationWindowOpen = false;
-    };
-
-    std::uint64_t nextCastId_ = 1;
-    std::uint64_t nextWorkId_ = 1;
-    std::pmr::map<BattleCastId, RuntimeRecord> casts_;
-    std::pmr::map<BattleCastWorkId, WorkRecord> work_;
-    std::pmr::map<BattleAttackId, BattleCastWorkId> liveAttackWork_;
-    std::optional<int> battleEndedFrame_;
-};
-
 class BattleCastLifecycle
 {
 public:
-    BattleCastLifecycle() = default;
-
-    explicit BattleCastLifecycle(BattleCastExecutionState execution) : execution_(std::move(execution))
-    {
-    }
-
-    const BattleCastExecutionState& executionState() const { return execution_; }
-
-    BattleCastStart beginRootCast(const BattleRootCastRequest& request);
-    BattleCastStart beginChildCast(
-        BattleCastId parentCastId,
-        const BattleChildCastRequest& request);
+    BattleCastStart beginCast(const BattleCastRequest& request);
     void cancelPlannedCast(const BattleCastStart& start, int frame);
-    // Attacks and cross-frame queues should complete their tokens first; this cancels remaining work and permanently discards events.
     void cancelOutstandingForBattleEnd(int frame);
 
-    BattleAttackReservation reserveAttack(
-        BattleCastId castId,
-        const BattleAttackReservationRequest& request = { });
+    BattleAttackReservation reserveAttack(BattleCastId castId, const BattleAttackReservationRequest& request = {});
     CastWorkToken reserveDelayedEffectCommand(BattleCastId castId);
-    void transferToLiveAttack(CastWorkToken token, BattleAttackId attackId);
-    void completeWork(CastWorkToken token, CastWorkResult result = { });
+    BattleAttackProvenance activateAttack(BattleAttackReservation reservation, BattleAttackId attackId);
+    void completeWork(CastWorkToken token, std::optional<AttackFinishReason> reason = {});
 
     void recordHit(const BattleAttackProvenance& provenance, int targetUnitId);
     bool tryGrantMeleeGuard(BattleCastId castId);
-    void recordActualHpDamage(
-        const BattleAttackProvenance& provenance,
-        int targetUnitId,
-        int actualHpDamage);
+    void suppressContacts(BattleCastId id) { cast(id).contactsSuppressed = true; }
+    void recordActualHpDamage(const BattleAttackProvenance& provenance, int targetUnitId, int actualHpDamage);
+    std::vector<BattleCastLifecycleEvent> drainReadyEvents(int frame);
 
-    std::vector<BattleCastLifecycleEvent> drainReadyEvents(int dispatchFrame);
-
-    const BattleCastRuntime& runtime(BattleCastId castId) const;
-    int outstandingWork(BattleCastId castId) const;
-    CastWorkKind workKind(CastWorkToken token) const;
-    bool containsCast(BattleCastId castId) const;
-    std::size_t activeCastCount() const;
-    std::size_t trackedWorkCount() const;
-    BattleCastLifecycleSnapshot snapshot() const;
+    // Cast IDs start at one. Retain each record in ID order for reports and replay digests.
+    const BattleCastRuntime& runtime(BattleCastId id) const { return casts_.at(id.value() - 1); }
+    bool containsCast(BattleCastId id) const;
+    const auto& casts() const { return casts_; }
+    const auto& activeCastIds() const { return active_; }
+    const auto& work() const { return work_; }
+    std::optional<int> battleEndedFrame() const { return battleEndedFrame_; }
+    std::uint64_t nextWorkId() const { return nextWorkId_; }
 
 private:
-    using WorkRecord = BattleCastExecutionState::WorkRecord;
-    using RuntimeRecord = BattleCastExecutionState::RuntimeRecord;
+    BattleCastRuntime& cast(BattleCastId id);
+    BattleCastWork& reserveWork(BattleCastId id, CastWorkKind kind);
+    void releaseParent(BattleCastRuntime& child);
 
-    BattleCastId allocateCastId();
-    CastWorkToken reserveWork(BattleCastId castId, CastWorkKind kind);
-    RuntimeRecord& requireRuntime(BattleCastId castId);
-    const RuntimeRecord& requireRuntime(BattleCastId castId) const;
-    WorkRecord& requireWork(CastWorkToken token);
-    const WorkRecord& requireWork(CastWorkToken token) const;
-    void assertMayCreateTrackedWork(const RuntimeRecord& record) const;
-    void completeParentChildWork(RuntimeRecord& child);
-    void recordAttackWorkFinished(
-        RuntimeRecord& cast,
-        const WorkRecord& work,
-        AttackFinishReason reason);
-    void retireCast(BattleCastId castId);
-
-    BattleCastExecutionState execution_;
-    std::deque<BattleCastRuntime> retiredCasts_;
+    std::deque<BattleCastRuntime> casts_;
+    std::vector<BattleCastId> active_;
+    std::map<BattleCastWorkId, BattleCastWork> work_;
+    std::uint64_t nextWorkId_ = 1;
+    std::optional<int> battleEndedFrame_;
 };
 
-}    // namespace KysChess::Battle
+}  // namespace KysChess::Battle
 
 #endif // KYS_SRC_BATTLE_BATTLE_CAST_LIFECYCLE_H

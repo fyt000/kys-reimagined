@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <limits>
+#include <map>
 
 namespace KysChess::Battle::CoreDetail
 {
@@ -13,135 +15,63 @@ namespace KysChess::Battle::CoreDetail
 namespace
 {
 
-BattleLogEvent makeAntiComboTransferLog(int sourceUnitId, int targetUnitId)
+BattleRuntimeUnitRecord* nextOwner(BattleRuntimeState& state, int team, int comboId)
 {
-    BattleLogEvent log;
-    log.type = BattleLogEventType::Status;
-    log.sourceUnitId = sourceUnitId;
-    log.targetUnitId = targetUnitId;
-    log.segments = battleLogText("獨行轉移", BattleLogTextTone::SkillName);
-    return log;
-}
-
-BattleRuntimeUnit* findAntiComboTransferTarget(
-    BattleRuntimeState& state,
-    int deadUnitId,
-    int comboId)
-{
-    const auto& dead = state.units.requireCore(deadUnitId);
-    BattleRuntimeUnit* best = nullptr;
-    for (auto& candidateRecord : state.units.live())
+    BattleRuntimeUnitRecord* best = nullptr;
+    for (auto& candidate : state.units.live())
     {
-        auto& candidate = candidateRecord.core;
-        if (candidate.id == dead.id || candidate.team != dead.team)
-        {
+        if (candidate.team != team || !candidate.comboFacts.isMember(comboId)
+            || candidate.comboFacts.hasApplied(comboId))
             continue;
-        }
-        if (!candidateRecord.comboFacts.isMember(comboId))
-        {
-            continue;
-        }
-        if (candidateRecord.comboFacts.hasApplied(comboId))
-        {
-            continue;
-        }
         if (!best || candidate.cost > best->cost)
-        {
             best = &candidate;
-        }
     }
     return best;
 }
 
-void applyRuntimeAntiComboTransfer(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame,
-    int deadUnitId,
-    std::vector<BattleLogEvent>& logEvents)
+void transferOpeningEffects(BattleRuntimeState& state, BattleFrameContext& frame,
+    int sourceId, BattleRuntimeUnitRecord& target, int comboId)
 {
-    const auto& deadRecord = state.units.require(deadUnitId);
-    // Clones retain active bonds for selectors and their own runtime rules, but are not
-    // roster members and must not transfer the same reverse-bond effect again on death.
-    if (deadRecord.core.cloneSourceUnitId >= 0)
+    EffectCommands commands;
+    std::map<BattleAttribute, std::int64_t> liveBonuses;
+    for (auto& effect : state.antiCombo.openingEffects)
     {
-        return;
+        auto& metadata = effect.metadata;
+        if (metadata.binding.sourceId != comboId || metadata.binding.ownerUnitId != sourceId)
+            continue;
+
+        metadata.binding.ownerUnitId = target.id;
+        metadata.binding.sourceTeam = target.team;
+        metadata.binding.runtimeInstanceId = 0;
+        metadata.targetUnitId = target.id;
+        if (metadata.eventSourceUnitId == sourceId) metadata.eventSourceUnitId = target.id;
+
+        if (const auto* attribute = std::get_if<ModifyAttributeEffectCommand>(&effect.value))
+        {
+            // Preserve the live bonus while combining all opening grants before rounding.
+            auto& basis = state.antiCombo.attributes.at({target.id, attribute->attribute});
+            const auto current = static_cast<std::int64_t>(*target.coreAttribute(attribute->attribute));
+            liveBonuses.try_emplace(attribute->attribute, current - basis.value());
+            basis.add(*attribute);
+        }
+        else
+        {
+            commands.push_back({metadata, effect.value, {.frame = state.movement.frame}});
+        }
     }
-    for (int comboId : deadRecord.comboFacts.appliedComboIds())
+    for (const auto& [attribute, bonus] : liveBonuses)
     {
-        if (!state.antiComboIds.contains(comboId))
+        const auto value = state.antiCombo.attributes.at({target.id, attribute}).value() + bonus;
+        *target.coreAttribute(attribute) = static_cast<int>(std::clamp<std::int64_t>(
+            value, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+        if (attribute == BattleAttribute::MaxHp)
         {
-            continue;
+            auto& vitals = target.vitals;
+            vitals.hp = std::min(vitals.hp, vitals.maxHp);
         }
-
-        auto* target = findAntiComboTransferTarget(state, deadUnitId, comboId);
-        if (!target)
-        {
-            continue;
-        }
-
-        auto& targetRecord = state.units.require(target->id);
-        auto antiComboTransfer =
-            BattleEffectCommandSystem::transferAntiComboInitialization(
-                state.effectCommands,
-                deadUnitId,
-                target->id,
-                target->team,
-                comboId,
-                state.movement.frame,
-                &targetRecord.status.effects.nextNegativeEffectSequence);
-        for (const auto& attributeDelta : antiComboTransfer.coreAttributeDeltas)
-        {
-            int* value = nullptr;
-            switch (attributeDelta.attribute)
-            {
-            case BattleAttribute::MaxHp:
-                value = &targetRecord.core.vitals.maxHp;
-                break;
-            case BattleAttribute::Attack:
-                value = &targetRecord.core.stats.attack;
-                break;
-            case BattleAttribute::Defence:
-                value = &targetRecord.core.stats.defence;
-                break;
-            case BattleAttribute::Speed:
-                value = &targetRecord.core.stats.speed;
-                break;
-            case BattleAttribute::GuaranteedHit:
-            case BattleAttribute::CriticalChance:
-            case BattleAttribute::CriticalDamage:
-            case BattleAttribute::DodgeChance:
-            case BattleAttribute::MissChance:
-            case BattleAttribute::BlockChance:
-            case BattleAttribute::DamageReduction:
-            case BattleAttribute::SkillDamage:
-            case BattleAttribute::AttackSpeed:
-            case BattleAttribute::MpRecoveryBonus:
-            case BattleAttribute::StaggerResistance:
-            case BattleAttribute::ProjectileReflectChance:
-            case BattleAttribute::SkillReflectPercent:
-            case BattleAttribute::CounterUltimateBlockChance:
-            case BattleAttribute::CriticalAfterDodge:
-            case BattleAttribute::DashChance:
-                break;
-            }
-            assert(value);
-            *value += attributeDelta.delta;
-            if (attributeDelta.attribute == BattleAttribute::MaxHp)
-            {
-                targetRecord.core.vitals.hp = std::min(
-                    targetRecord.core.vitals.hp,
-                    targetRecord.core.vitals.maxHp);
-            }
-        }
-        frame.queueEffectCommands(std::move(antiComboTransfer.commands));
-        state.effectRules.appendAntiComboTransferredRules(
-            deadUnitId,
-            target->id,
-            target->team,
-            comboId);
-        targetRecord.comboFacts.addApplied(comboId);
-        logEvents.push_back(makeAntiComboTransferLog(deadUnitId, target->id));
     }
+    state.effectCommands.inheritModifiers(sourceId, target, comboId);
+    frame.queueEffectCommands(std::move(commands));
 }
 
 }  // namespace
@@ -152,9 +82,27 @@ void applyRuntimeDeathComboConsequences(
     const std::vector<int>& deadUnitIds,
     std::vector<BattleLogEvent>& logEvents)
 {
-    for (int deadUnitId : deadUnitIds)
+    for (int id : deadUnitIds)
     {
-        applyRuntimeAntiComboTransfer(state, frame, deadUnitId, logEvents);
+        const auto& dead = state.units.require(id);
+        // A clone inherits the benefits but never passes them on a second time.
+        if (dead.cloneSourceUnitId >= 0) continue;
+        for (int comboId : dead.comboFacts.appliedComboIds())
+        {
+            if (!state.antiCombo.ids.contains(comboId)) continue;
+            auto* target = nextOwner(state, dead.team, comboId);
+            if (!target) continue;
+            transferOpeningEffects(state, frame, id, *target, comboId);
+            state.effectRules.inheritRules(id, target->id, target->team, comboId);
+            target->comboFacts.addApplied(comboId);
+
+            BattleLogEvent log;
+            log.type = BattleLogEventType::Status;
+            log.sourceUnitId = id;
+            log.targetUnitId = target->id;
+            log.segments = battleLogText("獨行轉移", BattleLogTextTone::SkillName);
+            logEvents.push_back(std::move(log));
+        }
     }
 }
 

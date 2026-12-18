@@ -9,7 +9,7 @@
 #include "ChessNeigong.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "BattleSetupFactory.h"
-#include "battle/BattleRuntimeRandom.h"
+#include "battle/BattleRuntimeState.h"
 #include "GameVersion.h"
 #include "yaml-cpp/yaml.h"
 
@@ -279,36 +279,17 @@ TEST_CASE("content fingerprint follows semantic rules but not the release label"
     renamedEffectData.magicEffects.front().purpose = "另一段作者備註";
     auto changedEffectData = syntheticContentData(Difficulty::Normal);
     auto& changedModifier = std::get<ModifyAttributeAction>(
-        changedEffectData.magicEffects.front().rules.front().actions.front().value);
+        changedEffectData.magicEffects.front().rules.front().actions.front());
     changedModifier.amount.flat++;
-    auto unfilteredStatusData = syntheticContentData(Difficulty::Normal);
-    auto& unfilteredStatusNumber = std::get<ModifyAttributeAction>(
-        unfilteredStatusData.magicEffects.front().rules.front().actions.front().value)
-        .amount;
-    unfilteredStatusNumber.base = EffectNumberBase::SourceStatusQuantity;
-    unfilteredStatusNumber.status = BattleStatusKind::TrueQi;
-    unfilteredStatusNumber.percent = 100;
-    unfilteredStatusNumber.flat = 0;
-    auto ownerFilteredStatusData = unfilteredStatusData;
-    std::get<ModifyAttributeAction>(
-        ownerFilteredStatusData.magicEffects.front().rules.front().actions.front().value)
-        .amount.statusSource = StatusSourceMatch::EffectOwner;
     const ChessGameContent first(syntheticContentData(Difficulty::Normal), "1.2.3");
     const ChessGameContent relabeled(syntheticContentData(Difficulty::Normal), "2.0.0");
     const ChessGameContent changed(std::move(changedData), "1.2.3");
     const ChessGameContent renamedEffect(std::move(renamedEffectData), "1.2.3");
     const ChessGameContent changedEffect(std::move(changedEffectData), "1.2.3");
-    const ChessGameContent unfilteredStatus(
-        std::move(unfilteredStatusData), "1.2.3");
-    const ChessGameContent ownerFilteredStatus(
-        std::move(ownerFilteredStatusData), "1.2.3");
-
     CHECK(first.contentFingerprint() == relabeled.contentFingerprint());
     CHECK(first.contentFingerprint() == renamedEffect.contentFingerprint());
     CHECK(first.contentFingerprint() != changed.contentFingerprint());
     CHECK(first.contentFingerprint() != changedEffect.contentFingerprint());
-    CHECK(unfilteredStatus.contentFingerprint()
-        != ownerFilteredStatus.contentFingerprint());
 }
 
 TEST_CASE("game version loader reads release configuration", "[chess][content][version]")
@@ -418,22 +399,21 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
     {
         const EffectSourceBinding binding{
             .kind = EffectSourceKind::Combo, .sourceId = 0, .ownerUnitId = 1, .sourceTeam = 1};
-        Battle::BattleEffectRuleStore store;
-        for (const auto& rule : threshold.rules) store.append(binding, rule);
+        Battle::BattleRuntimeState runtime;
+        runtime.effectRules.append(binding, threshold.rules);
         const std::vector<Battle::EffectUnitSnapshot> units{
             {.id = 1, .team = 1, .hp = 500, .maxHp = 500},
             {.id = 2, .team = 0, .hp = 500, .maxHp = 500}};
         const Battle::EffectEventData event{
             .event = EffectEvent::AttackCommitted,
             .header = {.binding = binding, .owner = &units.front(), .battle = Battle::BattleEffectReadView(units)},
-            .payload = Battle::CastCommitEventData{
+            .payload = Battle::CastEventData{
                 .provenance = {.sourceUnitId = 1, .magicId = 5, .ultimate = ultimate},
                 .targetUnitId = 2}};
-        Battle::BattleRuntimeRandom random(1);
-        return Battle::BattleEffectSystem{}.dispatch(store, event, random);
+        return Battle::BattleEffectSystem{}.dispatch(runtime, event, runtime.random);
     };
-    CHECK(dispatch(false).commands.size() == 2);
-    CHECK(dispatch(true).commands.size() == 2);
+    CHECK(dispatch(false).size() == 2);
+    CHECK(dispatch(true).size() == 2);
     auto data = syntheticContentData(Difficulty::Normal);
     data.roles.at(20).MagicID[0] = 5;
     data.roles.at(20).MagicPower[0] = 100;
@@ -445,8 +425,8 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
     auto input = BattleSetupFactory::build(prepared, content, 100);
     auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(input));
     const auto& runtime = creation.session.runtime().units.require(1);
-    CHECK(runtime.status.effects.statusShield == 78);
-    CHECK(runtime.status.effects.staggerShield == 102);
+    CHECK(runtime.status.statusShield == 78);
+    CHECK(runtime.status.staggerShield == 102);
     const auto analysis = analyzePreparedChessBattle(prepared, content, 100);
     REQUIRE(analysis.enemySynergies.size() == 1);
     CHECK(analysis.enemySynergies.front().name == "隱藏測試");

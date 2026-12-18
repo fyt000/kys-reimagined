@@ -2,9 +2,9 @@
 #include "BattleVariantUtil.h"
 
 #include "../ChessBattleEffectSemantics.h"
-#include "../ChessBattleEffectValidation.h"
 #include "BattleEffectCommandSystem.h"
-#include "BattleRuntimeRandom.h"
+#include "BattleMath.h"
+#include "BattleRuntimeState.h"
 #include "BattleStatusSystem.h"
 #include "BattleUnitValues.h"
 
@@ -20,148 +20,55 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace KysChess::Battle
 {
-int effectSourcePrecedence(EffectSourceKind kind)
+const BattleCastProvenance* triggeringCast(const EffectTrigger& trigger)
 {
-    switch (kind)
-    {
-    case EffectSourceKind::Combo: return 0;
-    case EffectSourceKind::Equipment: return 1;
-    case EffectSourceKind::EquipmentSynergy: return 2;
-    case EffectSourceKind::Neigong: return 3;
-    case EffectSourceKind::Magic: return 4;
-    }
-    assert(false);
-    return 0;
+    if (const auto* attack = std::get_if<BattleAttackProvenance>(&trigger)) return &attack->cast;
+    return std::get_if<BattleCastProvenance>(&trigger);
 }
 
-bool effectSourceRuleOrderLess(
-    EffectSourceKind lhsSource,
-    std::uint32_t lhsOrder,
-    EffectSourceKind rhsSource,
-    std::uint32_t rhsOrder)
+const BattleAttackProvenance* effectDamageAttackProvenance(const EffectDamageOrigin& origin)
 {
-    const int lhsPrecedence = effectSourcePrecedence(lhsSource);
-    const int rhsPrecedence = effectSourcePrecedence(rhsSource);
-    return lhsPrecedence != rhsPrecedence
-        ? lhsPrecedence < rhsPrecedence
-        : lhsOrder < rhsOrder;
+    if (const auto* rule = std::get_if<EffectRuleDamageOrigin>(&origin))
+        return std::get_if<BattleAttackProvenance>(&rule->trigger);
+    return std::get_if<BattleAttackProvenance>(&origin);
 }
 
-EffectDamageOrigin makeEffectDamageOrigin(
-    EffectSourceBinding binding,
-    EffectRuleId ruleId,
-    std::uint32_t authoredActionOrder,
-    std::optional<EffectStatusContributionContext> statusContribution,
-    std::optional<BattleCastProvenance> triggeringCast,
-    std::optional<BattleAttackProvenance> triggeringAttack)
+const BattleCastProvenance* effectDamageCastProvenance(const EffectDamageOrigin& origin)
 {
+    if (const auto* rule = std::get_if<EffectRuleDamageOrigin>(&origin)) return triggeringCast(rule->trigger);
+    if (const auto* attack = std::get_if<BattleAttackProvenance>(&origin)) return &attack->cast;
+    return nullptr;
+}
+
+BattleStatusSource EffectCommandMetadata::statusSource() const
+{
+    BattleStatusSource source{binding, ruleId, ruleOrder, actionOrder};
+    source.familyRuleId = statusProducerFamilyRuleId.value_or(ruleId);
     if (statusContribution)
     {
-        return EffectStatusDamageOrigin{
-            .binding = std::move(binding),
-            .contribution = std::move(*statusContribution),
-            .behaviorActionOrder = authoredActionOrder,
-            .triggeringCast = std::move(triggeringCast),
-            .triggeringAttack = std::move(triggeringAttack),
-        };
+        source.actionOrder = statusContribution->producerActionOrder;
+        source.behaviorRuleOrder = statusContribution->behaviorRuleOrder;
+        source.behaviorActionOrder = actionOrder;
     }
-    return EffectRuleDamageOrigin{
-        .ruleId = ruleId,
-        .binding = std::move(binding),
-        .actionOrder = authoredActionOrder,
-        .triggeringCast = std::move(triggeringCast),
-        .triggeringAttack = std::move(triggeringAttack),
-    };
-}
-
-const BattleAttackProvenance* effectDamageAttackProvenance(
-    const EffectDamageOrigin& origin)
-{
-    if (const auto* attack = std::get_if<EffectAttackDamageOrigin>(&origin))
-    {
-        return &attack->provenance;
-    }
-    if (const auto* status = std::get_if<EffectStatusDamageOrigin>(&origin))
-    {
-        return status->triggeringAttack ? &*status->triggeringAttack : nullptr;
-    }
-    if (const auto* rule = std::get_if<EffectRuleDamageOrigin>(&origin))
-    {
-        return rule->triggeringAttack ? &*rule->triggeringAttack : nullptr;
-    }
-    return nullptr;
-}
-
-const BattleCastProvenance* effectDamageCastProvenance(
-    const EffectDamageOrigin& origin)
-{
-    if (const auto* attack = effectDamageAttackProvenance(origin))
-    {
-        return &attack->cast;
-    }
-    if (const auto* status = std::get_if<EffectStatusDamageOrigin>(&origin))
-    {
-        return status->triggeringCast ? &*status->triggeringCast : nullptr;
-    }
-    if (const auto* rule = std::get_if<EffectRuleDamageOrigin>(&origin))
-    {
-        return rule->triggeringCast ? &*rule->triggeringCast : nullptr;
-    }
-    return nullptr;
-}
-
-EffectExecutionOrderKey effectExecutionOrderKey(
-    const EffectCommandMetadata& metadata)
-{
-    auto result = EffectExecutionOrderKey{
-        .sourcePrecedence = effectSourcePrecedence(metadata.binding.kind),
-        .producerRuleOrder = metadata.ruleOrder,
-        .lane = metadata.executionLane,
-        .producerActionOrder = metadata.producerActionOrder,
-        .behaviorRuleOrder = metadata.behaviorRuleOrder,
-        .contributionSequence = metadata.statusContribution
-            ? metadata.statusContribution->appliedSequence
-            : std::uint64_t{},
-        .actionOrder = metadata.actionOrder,
-        .targetOrder = metadata.targetOrder,
-        .commandOrdinal = metadata.commandOrdinal,
-    };
-    if (metadata.statusContribution)
-    {
-        result = statusBehaviorExecutionOrderKey(
-            metadata.binding,
-            metadata.ruleOrder,
-            metadata.producerActionOrder,
-            metadata.behaviorRuleOrder,
-            metadata.statusContribution->holderUnitId,
-            metadata.statusContribution->appliedSequence,
-            metadata.actionOrder);
-        result.targetOrder = metadata.targetOrder;
-        result.commandOrdinal = metadata.commandOrdinal;
-    }
-    return result;
+    return source;
 }
 
 EffectExecutionOrderKey statusBehaviorExecutionOrderKey(
-    const EffectSourceBinding& binding,
-    std::uint32_t producerRuleOrder,
-    std::uint32_t producerActionOrder,
-    std::uint32_t behaviorRuleOrder,
-    int holderUnitId,
-    std::uint64_t contributionSequence,
-    std::uint32_t actionOrder)
+    const BattleStatusContribution& status, std::uint32_t ruleOrder,
+    std::uint32_t actionOrder, int holderUnitId)
 {
     return {
-        .sourcePrecedence = effectSourcePrecedence(binding.kind),
-        .producerRuleOrder = producerRuleOrder,
-        .lane = EffectExecutionLane::StatusBehavior,
-        .producerActionOrder = producerActionOrder,
-        .behaviorRuleOrder = behaviorRuleOrder,
+        .sourceKind = status.source.binding.kind,
+        .producerRuleOrder = status.source.ruleOrder,
+        .statusBehavior = true,
+        .producerActionOrder = status.source.actionOrder,
+        .behaviorRuleOrder = ruleOrder,
         .holderUnitId = holderUnitId,
-        .contributionSequence = contributionSequence,
+        .contributionSequence = status.appliedSequence,
         .actionOrder = actionOrder,
     };
 }
@@ -169,77 +76,10 @@ EffectExecutionOrderKey statusBehaviorExecutionOrderKey(
 namespace
 {
 
-void appendDispatchResult(BattleEffectDispatchResult& destination,
-                          BattleEffectDispatchResult source)
-{
-    std::uint64_t nextCommandOrdinal{};
-    for (const auto& command : destination.commands)
-    {
-        assert(command.metadata.commandOrdinal
-            < std::numeric_limits<std::uint64_t>::max());
-        nextCommandOrdinal = std::max(
-            nextCommandOrdinal,
-            command.metadata.commandOrdinal + 1);
-    }
-    for (auto& command : source.commands)
-    {
-        assert(command.metadata.commandOrdinal
-            <= std::numeric_limits<std::uint64_t>::max() - nextCommandOrdinal);
-        command.metadata.commandOrdinal += nextCommandOrdinal;
-    }
-    destination.activations.insert(
-        destination.activations.end(),
-        std::make_move_iterator(source.activations.begin()),
-        std::make_move_iterator(source.activations.end()));
-    destination.commands.insert(
-        destination.commands.end(),
-        std::make_move_iterator(source.commands.begin()),
-        std::make_move_iterator(source.commands.end()));
-}
-
-EffectRuleRuntimeKey runtimeKey(const EffectSourceBinding& binding, EffectRuleId ruleId)
-{
-    return {
-        .ownerUnitId = binding.ownerUnitId,
-        .sourceKind = binding.kind,
-        .sourceId = binding.sourceId,
-        .sourceInstanceId = binding.runtimeInstanceId,
-        .ruleId = ruleId,
-    };
-}
-
 bool ruleActivationAvailable(const EffectRule& rule, const EffectRuleRuntimeState& runtime, int frame)
 {
     return (rule.maxActivations <= 0 || runtime.activationCount < rule.maxActivations)
         && (rule.sharedCooldownFrames <= 0 || frame >= runtime.sharedCooldownUntilFrame);
-}
-
-std::pmr::vector<std::size_t> orderedRuleIndices(
-    std::span<const BoundEffectRule> rules,
-    std::span<const std::size_t> indices,
-    std::pmr::memory_resource* memoryResource)
-{
-    std::pmr::vector<std::size_t> ordered(memoryResource);
-    ordered.reserve(indices.size());
-    for (const auto index : indices)
-    {
-        if (index >= rules.size())
-        {
-            throw std::out_of_range("效果規則索引超出範圍");
-        }
-        ordered.push_back(index);
-    }
-    std::ranges::stable_sort(ordered, [&](std::size_t lhsIndex, std::size_t rhsIndex)
-    {
-        const auto& lhs = rules[lhsIndex];
-        const auto& rhs = rules[rhsIndex];
-        return effectSourceRuleOrderLess(
-            lhs.binding.kind,
-            lhs.order,
-            rhs.binding.kind,
-            rhs.order);
-    });
-    return ordered;
 }
 
 int& activationEvaluation(
@@ -262,156 +102,39 @@ int& activationEvaluation(
     return runtime.activationEvaluations.back().count;
 }
 
-EffectStateKey stateKey(const EffectSourceBinding& binding,
-                        EffectStateSlot slot,
-                        std::uint64_t scopeId)
+const DamageEventData* resolvedDamage(const EffectEventContext& context)
 {
-    return {
-        .ownerUnitId = binding.ownerUnitId,
-        .sourceKind = binding.kind,
-        .sourceId = binding.sourceId,
-        .sourceInstanceId = binding.runtimeInstanceId,
-        .slot = slot,
-        .scopeId = scopeId,
-    };
-}
-
-std::int64_t saturatingMultiply(std::int64_t lhs, std::int64_t rhs)
-{
-    if (lhs == 0 || rhs == 0)
-    {
-        return 0;
-    }
-    if (lhs == -1 && rhs == std::numeric_limits<std::int64_t>::min())
-    {
-        return std::numeric_limits<std::int64_t>::max();
-    }
-    if (rhs == -1 && lhs == std::numeric_limits<std::int64_t>::min())
-    {
-        return std::numeric_limits<std::int64_t>::max();
-    }
-    if (lhs > 0)
-    {
-        if (rhs > 0 && lhs > std::numeric_limits<std::int64_t>::max() / rhs)
-        {
-            return std::numeric_limits<std::int64_t>::max();
-        }
-        if (rhs < 0 && rhs < std::numeric_limits<std::int64_t>::min() / lhs)
-        {
-            return std::numeric_limits<std::int64_t>::min();
-        }
-    }
-    else
-    {
-        if (rhs > 0 && lhs < std::numeric_limits<std::int64_t>::min() / rhs)
-        {
-            return std::numeric_limits<std::int64_t>::min();
-        }
-        if (rhs < 0 && lhs < std::numeric_limits<std::int64_t>::max() / rhs)
-        {
-            return std::numeric_limits<std::int64_t>::max();
-        }
-    }
-    return lhs * rhs;
-}
-
-std::int64_t saturatingAdd(std::int64_t lhs, std::int64_t rhs)
-{
-    if (rhs > 0 && lhs > std::numeric_limits<std::int64_t>::max() - rhs)
-    {
-        return std::numeric_limits<std::int64_t>::max();
-    }
-    if (rhs < 0 && lhs < std::numeric_limits<std::int64_t>::min() - rhs)
-    {
-        return std::numeric_limits<std::int64_t>::min();
-    }
-    return lhs + rhs;
-}
-
-int clampToInt(std::int64_t value)
-{
-    return static_cast<int>(std::clamp(
-        value,
-        static_cast<std::int64_t>(std::numeric_limits<int>::min()),
-        static_cast<std::int64_t>(std::numeric_limits<int>::max())));
-}
-
-const EffectDamageOrigin* damageOrigin(const EffectEventContext& context)
-{
-    return std::visit(Overloaded{
-        [](const DamageResultEventData& data) -> const EffectDamageOrigin* { return &data.origin; },
-        [](const ShieldBreakEventData& data) -> const EffectDamageOrigin* { return &data.cause; },
-        [](const DeathEventData& data) -> const EffectDamageOrigin* { return &data.cause; },
-        [](const auto&) -> const EffectDamageOrigin* { return nullptr; },
-    }, context.payload);
-}
-
-std::optional<BattleDamageKind> damageKind(const EffectEventContext& context)
-{
-    return std::visit(Overloaded{
-        [](const AttackEventData& data) -> std::optional<BattleDamageKind> { return data.damageKind; },
-        [](const HitEventData& data) -> std::optional<BattleDamageKind> { return data.damageKind; },
-        [](const DamageResultEventData& data) -> std::optional<BattleDamageKind> { return data.damageKind; },
-        [](const auto&) -> std::optional<BattleDamageKind> { return std::nullopt; },
-    }, context.payload);
-}
-
-std::optional<BattleHealKind> healKind(const EffectEventContext& context)
-{
-    return std::visit(Overloaded{
-        [](const HealRequestEventData& data) -> std::optional<BattleHealKind> { return data.kind; },
-        [](const HealResultEventData& data) -> std::optional<BattleHealKind> { return data.request.kind; },
-        [](const auto&) -> std::optional<BattleHealKind> { return std::nullopt; },
-    }, context.payload);
+    if (context.event != EffectEvent::DamageResolved) return nullptr;
+    return &std::get<DamageEventData>(context.payload);
 }
 
 const EffectUnitSnapshot* transactionTargetSnapshot(const EffectEventContext& context)
 {
     return std::visit(Overloaded{
-        [&context](const HitEventData& data)
+        [&context](const AttackEventData& data) -> const EffectUnitSnapshot*
         {
+            if (data.targetUnitId < 0) return nullptr;
             const auto* target = context.header.battle.findUnit(data.targetUnitId);
             assert(target);
             return target;
         },
-        [](const DamageResultEventData& data) { return &data.defenderBefore; },
-        [](const HealRequestEventData& data) { return &data.targetBefore; },
-        [](const HealResultEventData& data) { return &data.request.targetBefore; },
-        [](const ShieldBreakEventData& data) { return &data.targetBefore; },
-        [](const DeathEventData& data) { return &data.deadBefore; },
+        [](const DamageEventData& data) { return &data.defenderBefore; },
         [](const auto&) -> const EffectUnitSnapshot* { return nullptr; },
     }, context.payload);
 }
 
 const EffectUnitSnapshot* sourceSnapshot(const EffectEventContext& context)
 {
-    return std::visit(Overloaded{
-        [&context](const AttackEventData& data)
-        {
-            const auto* source = context.header.battle.findUnit(
-                data.provenance.cast.sourceUnitId);
-            assert(source);
-            return source;
-        },
-        [&context](const HitEventData& data)
-        {
-            const auto* source = context.header.battle.findUnit(
-                data.provenance.cast.sourceUnitId);
-            assert(source);
-            return source;
-        },
-        [](const DamageResultEventData& data) -> const EffectUnitSnapshot*
-        {
-            return data.attackerBefore ? &*data.attackerBefore : nullptr;
-        },
-        [](const HealRequestEventData& data) { return &data.sourceBefore; },
-        [](const HealResultEventData& data) { return &data.request.sourceBefore; },
-        [](const DeathEventData& data) -> const EffectUnitSnapshot*
-        {
-            return data.killer ? &*data.killer : nullptr;
-        },
-        [&context](const auto&) -> const EffectUnitSnapshot* { return context.scope.owner; },
-    }, context.payload);
+    if (context.event == EffectEvent::ShieldBroken) return context.scope.owner;
+    if (const auto* damage = std::get_if<DamageEventData>(&context.payload))
+        return damage->attackerBefore ? &*damage->attackerBefore : nullptr;
+    if (const auto* attack = effectEventAttackProvenance(context.payload))
+    {
+        const auto* source = context.header.battle.findUnit(attack->cast.sourceUnitId);
+        assert(source);
+        return source;
+    }
+    return context.scope.owner;
 }
 
 const EffectUnitSnapshot* snapshotForTarget(const EffectEventContext& context, int unitId)
@@ -448,52 +171,18 @@ std::optional<int> sourceUnitId(const EffectEventContext& context)
 std::optional<int> originalTargetUnitId(const EffectEventContext& context)
 {
     return std::visit(Overloaded{
-        [](const CastPlanEventData& data) -> std::optional<int> { return data.preferredTargetUnitId; },
-        [](const CastCommitEventData& data) -> std::optional<int> { return data.targetUnitId; },
+        [](const CastEventData& data) -> std::optional<int> { return data.targetUnitId; },
         [](const AttackEventData& data) -> std::optional<int> { return data.originalTargetUnitId; },
-        [](const HitEventData& data) -> std::optional<int> { return data.originalTargetUnitId; },
         [](const CastAggregateEventData& data) -> std::optional<int> { return data.originalTargetUnitId; },
         [](const auto&) -> std::optional<int> { return std::nullopt; },
     }, context.payload);
 }
 
-const EffectUnitSnapshot* requiredTargetSnapshot(EffectRequiredTarget requiredTarget,
-                                                 const EffectEventContext& context)
-{
-    switch (requiredTarget)
-    {
-    case EffectRequiredTarget::Self:
-        return context.scope.owner;
-    case EffectRequiredTarget::SourceUnit:
-        return sourceSnapshot(context);
-    case EffectRequiredTarget::TransactionTarget:
-    case EffectRequiredTarget::HitTarget:
-        return transactionTargetSnapshot(context);
-    case EffectRequiredTarget::OriginalAttackTarget:
-        if (const auto unitId = originalTargetUnitId(context))
-        {
-            return snapshotForTarget(context, *unitId);
-        }
-        return nullptr;
-    }
-    assert(false);
-    return nullptr;
-}
-
 Pointf selectorCenter(const EffectEventContext& context)
 {
     return std::visit(Overloaded{
-        [](const AttackEventData& data) { return data.spawnPosition; },
-        [](const HitEventData& data) { return data.contactPosition; },
-        [&context](const CastPlanEventData& data)
-        {
-            if (const auto* target = context.header.battle.findUnit(data.preferredTargetUnitId))
-            {
-                return target->position;
-            }
-            return context.scope.owner->position;
-        },
-        [&context](const CastCommitEventData& data)
+        [](const AttackEventData& data) { return data.position; },
+        [&context](const CastEventData& data)
         {
             if (const auto* target = context.header.battle.findUnit(data.targetUnitId))
             {
@@ -503,93 +192,6 @@ Pointf selectorCenter(const EffectEventContext& context)
         },
         [&context](const auto&) { return context.scope.owner->position; },
     }, context.payload);
-}
-
-std::optional<int> finalHpDamage(const EffectEventContext& context)
-{
-    if (const auto* data = std::get_if<DamageResultEventData>(&context.payload))
-    {
-        return data->finalHpDamage;
-    }
-    return std::nullopt;
-}
-
-std::optional<int> targetMpBeforeCast(const EffectEventContext& context, int unitId)
-{
-    auto findResource = [unitId](const EffectResourcesBeforeCastSnapshot& snapshot)
-        -> std::optional<int>
-    {
-        const auto resources = snapshot.values();
-        const auto it = std::find_if(resources.begin(), resources.end(), [unitId](const auto& resource)
-        {
-            return resource.unitId == unitId;
-        });
-        return it != resources.end() ? std::optional<int>{ it->mp } : std::nullopt;
-    };
-
-    return std::visit(Overloaded{
-        [&](const CastPlanEventData& data) -> std::optional<int>
-        {
-            if (const auto value = findResource(data.resourcesBeforeCast))
-            {
-                return value;
-            }
-            return unitId == data.provenance.sourceUnitId ? std::optional<int>{ data.mpBefore } : std::nullopt;
-        },
-        [&](const CastCommitEventData& data) -> std::optional<int>
-        {
-            if (const auto value = findResource(data.resourcesBeforeCast))
-            {
-                return value;
-            }
-            return unitId == data.provenance.sourceUnitId ? std::optional<int>{ data.mpBefore } : std::nullopt;
-        },
-        [&](const CastAggregateEventData& data) { return findResource(data.resourcesBeforeCast); },
-        [](const auto&) -> std::optional<int> { return std::nullopt; },
-    }, context.payload);
-}
-
-std::optional<int> targetMaxMpBeforeCast(const EffectEventContext& context, int unitId)
-{
-    auto findResource = [unitId](const EffectResourcesBeforeCastSnapshot& snapshot)
-        -> std::optional<int>
-    {
-        const auto resources = snapshot.values();
-        const auto it = std::find_if(resources.begin(), resources.end(), [unitId](const auto& resource)
-        {
-            return resource.unitId == unitId;
-        });
-        return it != resources.end() ? std::optional<int>{ it->maxMp } : std::nullopt;
-    };
-
-    return std::visit(Overloaded{
-        [&](const CastPlanEventData& data) { return findResource(data.resourcesBeforeCast); },
-        [&](const CastCommitEventData& data) { return findResource(data.resourcesBeforeCast); },
-        [&](const CastAggregateEventData& data) { return findResource(data.resourcesBeforeCast); },
-        [](const auto&) -> std::optional<int> { return std::nullopt; },
-    }, context.payload);
-}
-
-bool isAttackDamageOrigin(const EffectEventContext& context)
-{
-    const auto* origin = damageOrigin(context);
-    return origin && std::holds_alternative<EffectAttackDamageOrigin>(*origin);
-}
-
-bool ratioLess(int lhsValue, int lhsMaximum, int rhsValue, int rhsMaximum)
-{
-    assert(lhsMaximum > 0);
-    assert(rhsMaximum > 0);
-    return static_cast<std::int64_t>(lhsValue) * rhsMaximum <
-           static_cast<std::int64_t>(rhsValue) * lhsMaximum;
-}
-
-bool ratioEqual(int lhsValue, int lhsMaximum, int rhsValue, int rhsMaximum)
-{
-    assert(lhsMaximum > 0);
-    assert(rhsMaximum > 0);
-    return static_cast<std::int64_t>(lhsValue) * rhsMaximum ==
-           static_cast<std::int64_t>(rhsValue) * lhsMaximum;
 }
 
 double distanceSquared(Pointf lhs, Pointf rhs)
@@ -641,7 +243,7 @@ bool matchesSelectorMembership(const EffectUnitSnapshot& unit,
     switch (selector.kind)
     {
     case EffectSelectorKind::ComboMembers:
-        return std::ranges::contains(unit.comboIds, context.scope.binding.sourceId);
+        return unit.hasCombo(context.scope.binding.sourceId);
     case EffectSelectorKind::Allies:
     case EffectSelectorKind::LowestHpAllies:
     case EffectSelectorKind::LowestMpAllies:
@@ -657,12 +259,10 @@ bool matchesSelectorMembership(const EffectUnitSnapshot& unit,
             && unit.martialCategory == selector.requiredMartialCategory;
     case EffectSelectorKind::Self:
     case EffectSelectorKind::SourceUnit:
-    case EffectSelectorKind::TransactionTarget:
     case EffectSelectorKind::HitTarget:
     case EffectSelectorKind::OriginalAttackTarget:
     case EffectSelectorKind::AllLivingUnits:
     case EffectSelectorKind::UnitsInRadius:
-    case EffectSelectorKind::UnitsInSquare:
         return true;
     case EffectSelectorKind::StatusHolder:
         break;
@@ -671,282 +271,127 @@ bool matchesSelectorMembership(const EffectUnitSnapshot& unit,
     return false;
 }
 
-enum class SelectorOrdering
+std::pair<std::int64_t, int> strengthScore(const EffectUnitSnapshot& unit)
 {
-    UnitId,
-    LowestHpRatio,
-    LowestMp,
-    HighestMp,
-    Strongest,
-    Nearest,
-    Farthest,
-};
+    std::int64_t score = unit.cost > 0 ? 1 : 0;
+    for (int i = 0; i < unit.star; ++i)
+        score = battleSaturatedMultiply64(score, unit.cost);
+    return { score, unit.maxHp };
+}
 
-void randomizeTieGroups(std::span<const EffectUnitSnapshot*> candidates,
-                        SelectorOrdering ordering,
-                        Pointf center,
-                        BattleRuntimeRandom& random)
+// The same rank comparison defines both deterministic ordering and random tie groups.
+std::partial_ordering compareTargets(EffectSelectorKind kind, Pointf center,
+    const EffectUnitSnapshot& lhs, const EffectUnitSnapshot& rhs)
 {
-    auto tied = [&](const EffectUnitSnapshot& lhs, const EffectUnitSnapshot& rhs)
+    using enum EffectSelectorKind;
+    switch (kind)
     {
-        switch (ordering)
-        {
-        case SelectorOrdering::UnitId: return true;
-        case SelectorOrdering::LowestHpRatio:
-            return ratioEqual(lhs.hp, lhs.maxHp, rhs.hp, rhs.maxHp);
-        case SelectorOrdering::LowestMp:
-        case SelectorOrdering::HighestMp:
-            return lhs.mp == rhs.mp;
-        case SelectorOrdering::Strongest:
-        {
-            const auto score = [](const EffectUnitSnapshot& unit)
-            {
-                std::int64_t result = unit.cost > 0 ? 1 : 0;
-                for (int index = 0; index < unit.star; ++index)
-                {
-                    result = saturatingMultiply(result, unit.cost);
-                }
-                return result;
-            };
-            return score(lhs) == score(rhs) && lhs.maxHp == rhs.maxHp;
-        }
-        case SelectorOrdering::Nearest:
-        case SelectorOrdering::Farthest:
-            return distanceSquared(lhs.position, center) == distanceSquared(rhs.position, center);
-        }
-        return false;
-    };
-
-    for (std::size_t begin = 0; begin < candidates.size();)
-    {
-        std::size_t end = begin + 1;
-        while (end < candidates.size() && tied(*candidates[begin], *candidates[end]))
-        {
-            ++end;
-        }
-        for (std::size_t index = end; index > begin + 1; --index)
-        {
-            const auto swapIndex = begin + static_cast<std::size_t>(
-                random.nextInt(static_cast<int>(index - begin)));
-            std::swap(candidates[index - 1], candidates[swapIndex]);
-        }
-        begin = end;
+    case LowestHpAllies:
+        assert(lhs.maxHp > 0 && rhs.maxHp > 0);
+        return std::int64_t{ lhs.hp } * rhs.maxHp <=> std::int64_t{ rhs.hp } * lhs.maxHp;
+    case LowestMpAllies: return lhs.mp <=> rhs.mp;
+    case HighestMpEnemy: return rhs.mp <=> lhs.mp;
+    case StrongestEnemies: return strengthScore(rhs) <=> strengthScore(lhs);
+    case NearestEnemies: return distanceSquared(lhs.position, center) <=> distanceSquared(rhs.position, center);
+    case FarthestEnemy: return distanceSquared(rhs.position, center) <=> distanceSquared(lhs.position, center);
+    default: return std::partial_ordering::equivalent;
     }
 }
 
-bool matchesHealKindLabel(BattleHealKind kind, std::string_view label)
+bool checkEffect(EffectCheck check, const EffectEventContext& context, const EffectUnitSnapshot& target)
 {
-    assert(kind != BattleHealKind::Count);
-    return label == effectHealKindAuthorLabel(kind);
-}
-
-bool conditionSatisfied(const EffectCondition& condition,
-                        const EffectEventContext& context,
-                        const EffectUnitSnapshot& target,
-                        bool selectionAvailable)
-{
-    return std::visit(Overloaded{
-        [&](const IsUltimateCondition& value)
+    using enum EffectCheck;
+    const auto& owner = *context.scope.owner;
+    const auto& binding = context.scope.binding;
+    const auto* damage = resolvedDamage(context);
+    switch (check)
+    {
+    case MainProjectile:
+    case RootAttack:
+    {
+        const auto* attack = effectAttackProvenance(context);
+        if (!attack) return false;
+        if (check == MainProjectile) return attack->mainProjectile;
+        return attack->rootAttack;
+    }
+    case LastLivingAlly:
+    case LastLivingComboMember:
+    {
+        const bool comboOnly = check == LastLivingComboMember;
+        if (!owner.alive) return false;
+        if (comboOnly && (binding.kind != EffectSourceKind::Combo || !owner.hasCombo(binding.sourceId))) return false;
+        return std::ranges::count_if(context.header.battle.units, [&](const auto& unit)
         {
-            const auto* cast = effectCastProvenance(context);
-            return cast && cast->ultimate == value.expected;
-        },
-        [&](const CastUsesEffectSourceMagicCondition&)
-        {
-            const auto* cast = effectCastProvenance(context);
-            return cast && cast->magicId == context.scope.binding.sourceId;
-        },
-        [&](const IsMainProjectileCondition&)
-        {
-            const auto* attack = effectAttackProvenance(context);
-            return attack && attack->mainProjectile;
-        },
-        [&](const IsRootAttackCondition&)
-        {
-            const auto* attack = effectAttackProvenance(context);
-            return attack && attack->rootAttack;
-        },
-        [&](const SourceHpRatioAtMostCondition& value)
-        {
-            return context.scope.owner->maxHp > 0 &&
-                   static_cast<std::int64_t>(context.scope.owner->hp) * 100 <=
-                       static_cast<std::int64_t>(context.scope.owner->maxHp) * value.percent;
-        },
-        [&](const SourceHpRatioBelowCondition& value)
-        {
-            return context.scope.owner->maxHp > 0 &&
-                   static_cast<std::int64_t>(context.scope.owner->hp) * 100 <
-                       static_cast<std::int64_t>(context.scope.owner->maxHp) * value.percent;
-        },
-        [&](const SourceIsLastAliveCondition&)
-        {
-            return context.scope.owner->alive
-                && std::ranges::count_if(
-                    context.header.battle.units(),
-                    [&](const EffectUnitSnapshot& unit)
-                    {
-                        return unit.alive && unit.team == context.scope.owner->team;
-                    }) == 1;
-        },
-        [&](const SourceIsLastAliveComboMemberCondition&)
-        {
-            return context.scope.binding.kind == EffectSourceKind::Combo
-                && context.scope.owner->alive
-                && std::ranges::contains(context.scope.owner->comboIds, context.scope.binding.sourceId)
-                && std::ranges::count_if(
-                    context.header.battle.units(),
-                    [&](const EffectUnitSnapshot& unit)
-                    {
-                        return unit.alive && unit.team == context.scope.owner->team
-                            && std::ranges::contains(unit.comboIds, context.scope.binding.sourceId);
-                    }) == 1;
-        },
-        [&](const TargetHpRatioAtMostCondition& value)
-        {
-            return target.maxHp > 0 &&
-                   static_cast<std::int64_t>(target.hp) * 100 <=
-                       static_cast<std::int64_t>(target.maxHp) * value.percent;
-        },
-        [&](const TargetNotInvincibleCondition&)
-        {
-            return !target.invincible;
-        },
-        [&](const SourceHasStateCondition& value)
-        {
-            return context.scope.owner->hasState(value.state);
-        },
-        [&](const TargetHasStateCondition& value)
-        {
-            return target.hasState(value.state);
-        },
-        [&](const EventTargetHasNegativeStatusCondition&)
-        {
-            const auto& damage = std::get<DamageResultEventData>(context.payload);
-            return damage.defenderBefore.team != context.scope.owner->team
-                && std::ranges::any_of(damage.defenderBefore.statusDetails, [](const auto& status)
-                {
-                    return isNegativeBattleStatus(status.state);
-                });
-        },
-        [&](const TargetHasStateFromEffectOwnerCondition& value)
-        {
-            return target.hasStateFromSource(
-                value.state,
-                context.scope.binding.ownerUnitId);
-        },
-        [&](const SourceStackAtLeastCondition& value)
-        {
-            return context.scope.owner->stackCount(value.stack) >= value.count;
-        },
-        [&](const OtherLivingAllyUsesBoundMagicCondition&)
-        {
-            return std::ranges::any_of(context.header.battle.units(), [&](const EffectUnitSnapshot& unit)
-            {
-                return unit.alive && unit.id != context.scope.owner->id &&
-                       unit.team == context.scope.owner->team
-                       && unit.usesMagic(context.scope.binding.sourceId);
-            });
-        },
-        [&](const CastDistinctTargetCountAtLeastCondition& value)
-        {
-            const auto* aggregate = std::get_if<CastAggregateEventData>(&context.payload);
-            return aggregate && static_cast<int>(aggregate->aggregate.distinctHitUnitIds.size()) >= value.count;
-        },
-        [&](const AttackOrdinalEqualsCondition& value)
-        {
-            const auto* attack = effectAttackProvenance(context);
-            return attack && attack->attackOrdinal == value.ordinal;
-        },
-        [&](const HealKindInCondition& value)
-        {
-            const auto kind = healKind(context);
-            return kind && std::ranges::any_of(value.kinds, [&](const std::string& label)
-            {
-                return matchesHealKindLabel(*kind, label);
-            });
-        },
-        [&](const DamageOriginIsAttackCondition&) { return isAttackDamageOrigin(context); },
-        [&](const PoisonTickCondition&)
-        {
-            const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
-            if (!damage || damage->damageKind != BattleDamageKind::Poison) return false;
-            const auto* origin = std::get_if<EffectStatusDamageOrigin>(&damage->origin);
-            return origin && origin->contribution.kind == BattleStatusKind::Poison;
-        },
-        [&](const DamageKilledTargetCondition&)
-        {
-            const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
-            return damage && damage->killed;
-        },
-        [&](const AcceptedHitCondition& value)
-        {
-            const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
-            if (!damage
-                || damage->blocked
-                || !std::holds_alternative<EffectAttackDamageOrigin>(damage->origin))
-            {
-                return false;
-            }
-            if (value.requirePositiveDamage && damage->finalHpDamage <= 0)
-            {
-                return false;
-            }
-            return true;
-        },
-        [&](const EventTargetBelongsToBoundSourceCondition&)
-        {
-            if (context.scope.binding.kind != EffectSourceKind::Combo)
-            {
-                return false;
-            }
-            const auto* target = transactionTargetSnapshot(context);
-            return target
-                && std::ranges::contains(target->comboIds, context.scope.binding.sourceId);
-        },
-        [&](const DamagePerspectiveCondition& value)
-        {
-            const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
-            if (!damage)
-            {
-                return false;
-            }
-            return value.perspective == DamagePerspective::Dealt
-                ? damage->attackerBefore && damage->attackerBefore->id == context.scope.owner->id
-                : damage->defenderBefore.id == context.scope.owner->id;
-        },
-        [&](const DamageKindInCondition& value)
-        {
-            const auto kind = damageKind(context);
-            return kind && std::ranges::contains(value.kinds, *kind);
-        },
-        [&](const TargetMpWasFullBeforeCastCondition&)
-        {
-            const auto mp = targetMpBeforeCast(context, target.id);
-            const auto maxMp = targetMaxMpBeforeCast(context, target.id);
-            if (mp && maxMp)
-            {
-                return *mp >= *maxMp;
-            }
-            return target.maxMp > 0 && target.mp >= target.maxMp;
-        },
-        [&](const RandomSelectionAvailableCondition&) { return selectionAvailable; },
-        [&](const TargetIsStatusHolderCondition&)
-        {
-            return context.scope.statusContribution
-                && target.id == context.scope.statusContribution->holderUnitId;
-        },
-    }, condition);
+            return unit.alive && unit.team == owner.team && (!comboOnly || unit.hasCombo(binding.sourceId));
+        }) == 1;
+    }
+    case TargetNotInvincible: return !target.invincible;
+    case TargetPoisoned: return target.poisoned;
+    case TargetIsStatusHolder:
+        return context.scope.statusContribution && target.id == context.scope.statusContribution->holderUnitId;
+    case EnemyHadNegativeStatus:
+        return damage && damage->defenderBefore.team != owner.team && damage->defenderBefore.hasNegativeStatus;
+    case EventTargetInCombo:
+    {
+        const auto* hit = transactionTargetSnapshot(context);
+        return binding.kind == EffectSourceKind::Combo && hit && hit->hasCombo(binding.sourceId);
+    }
+    case OwnerDealtDamage:
+        return damage && damage->attackerBefore && damage->attackerBefore->id == owner.id;
+    case OwnerReceivedDamage: return damage && damage->defenderBefore.id == owner.id;
+    case KilledTarget: return damage && damage->killed;
+    case AttackDamage:
+    {
+        // Death observers also carry a damage origin.
+        const auto* hit = std::get_if<DamageEventData>(&context.payload);
+        return hit && std::holds_alternative<BattleAttackProvenance>(hit->origin);
+    }
+    case AcceptedHit:
+    case PositiveHit:
+        return damage && !damage->blocked && std::holds_alternative<BattleAttackProvenance>(damage->origin)
+            && (check == AcceptedHit || damage->finalHpDamage > 0);
+    case PoisonTick:
+    {
+        if (!damage || damage->damageKind != BattleDamageKind::Poison) return false;
+        const auto* origin = std::get_if<EffectRuleDamageOrigin>(&damage->origin);
+        return origin && origin->statusContribution && origin->statusContribution->kind == BattleStatusKind::Poison;
+    }
+    }
+    std::unreachable();
 }
 
 bool conditionsSatisfied(std::span<const EffectCondition> conditions,
                          const EffectEventContext& context,
-                         const EffectUnitSnapshot& target,
-                         bool selectionAvailable)
+                         const EffectUnitSnapshot& target)
 {
-    return std::ranges::all_of(conditions, [&](const EffectCondition& condition)
-    {
-        return conditionSatisfied(condition, context, target, selectionAvailable);
-    });
+    const auto satisfies = Overloaded{
+        [&](EffectCheck check) { return checkEffect(check, context, target); },
+        [&](IsUltimateCondition value)
+        {
+            const auto* cast = effectCastProvenance(context);
+            return cast && cast->ultimate == value.expected;
+        },
+        [&](SourceHpRatioBelowCondition value)
+        {
+            const auto& owner = *context.scope.owner;
+            return owner.maxHp > 0 && std::int64_t{owner.hp} * 100 < std::int64_t{owner.maxHp} * value.percent;
+        },
+        [&](TargetHpRatioAtMostCondition value)
+        {
+            return target.maxHp > 0 && std::int64_t{target.hp} * 100 <= std::int64_t{target.maxHp} * value.percent;
+        },
+        [&](CastDistinctTargetCountAtLeastCondition value)
+        {
+            const auto* aggregate = std::get_if<CastAggregateEventData>(&context.payload);
+            return aggregate && aggregate->distinctTargetCount >= value.count;
+        },
+        [&](AttackOrdinalEqualsCondition value)
+        {
+            const auto* attack = effectAttackProvenance(context);
+            return attack && attack->attackOrdinal == value.ordinal;
+        },
+    };
+    return std::ranges::all_of(conditions, [&](const auto& condition) { return std::visit(satisfies, condition); });
 }
 
 std::optional<CastPropagationPolicy> propagationPolicy(const EffectEventContext& context)
@@ -969,11 +414,10 @@ struct BoundEffectRuleView
     const EffectRule& rule() const { return definition; }
     std::uint32_t order{};
     std::optional<BattleCastId> castScope;
-    CastPropagationPolicy scopedPropagation = CastPropagationPolicy::SourceRules;
 
     BoundEffectRuleView(const BoundEffectRule& bound)
         : binding(bound.binding), definition(bound.rule()), order(bound.order)
-        , castScope(bound.castScope), scopedPropagation(bound.scopedPropagation) {}
+        , castScope(bound.castScope) {}
     BoundEffectRuleView(const EffectSourceBinding& binding, const EffectRule& rule,
                        std::uint32_t order)
         : binding(binding), definition(rule), order(order) {}
@@ -982,28 +426,9 @@ struct BoundEffectRuleView
 bool isOwnerObservation(const BoundEffectRuleView& bound,
                         const EffectEventContext& context)
 {
-    if (const auto* hit = std::get_if<HitEventData>(&context.payload);
-        hit && hit->targetUnitId == bound.binding.ownerUnitId)
-    {
-        return true;
-    }
-    if (const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
-        damage && damage->defenderBefore.id == bound.binding.ownerUnitId)
-    {
-        return true;
-    }
-    if (const auto* death = std::get_if<DeathEventData>(&context.payload);
-        death && (death->deadBefore.id == bound.binding.ownerUnitId
-            || death->allyOfOwner))
-    {
-        return true;
-    }
-    if (const auto* shield = std::get_if<ShieldBreakEventData>(&context.payload);
-        shield && shield->targetBefore.id == bound.binding.ownerUnitId)
-    {
-        return true;
-    }
-    return false;
+    if (context.event == EffectEvent::AllyDied) return true;
+    const auto* target = transactionTargetSnapshot(context);
+    return target && target->id == bound.binding.ownerUnitId;
 }
 
 bool ruleObservesEvent(const BoundEffectRuleView& bound,
@@ -1015,6 +440,7 @@ bool ruleObservesEvent(const BoundEffectRuleView& bound,
         return bound.binding.ownerUnitId < 0
             || bound.binding.ownerUnitId == context.scope.owner->id;
     case EffectObservationScope::OwnerTeamEventSource:
+    case EffectObservationScope::SourceOwnerTeamEventSource:
     {
         const auto* source = sourceSnapshot(context);
         return source && source->team == bound.binding.sourceTeam;
@@ -1027,7 +453,7 @@ bool ruleObservesEvent(const BoundEffectRuleView& bound,
         assert(owner && source);
         return owner->alive && source->alive
             && source->team == bound.binding.sourceTeam
-            && std::ranges::contains(source->comboIds, bound.binding.sourceId);
+            && source->hasCombo(bound.binding.sourceId);
     }
     case EffectObservationScope::EventTarget:
     {
@@ -1052,95 +478,9 @@ bool ruleObservesEvent(const BoundEffectRuleView& bound,
     case EffectObservationScope::StatusSourceEventSource:
         return context.scope.statusContribution
             && sourceUnitId(context) == context.scope.statusContribution->sourceUnitId;
-    case EffectObservationScope::SourceOwnerTeamEventSource:
-    {
-        const auto* source = sourceSnapshot(context);
-        return source && source->team == bound.binding.sourceTeam;
-    }
     }
     assert(false);
     return false;
-}
-
-void rewriteObservedOwner(const BoundEffectRuleView& bound,
-                          EffectEventContext& context)
-{
-    if (bound.rule().observation == EffectObservationScope::Owner)
-    {
-        return;
-    }
-    const auto* owner = context.header.battle.findUnit(bound.binding.ownerUnitId);
-    if (!owner)
-    {
-        throw std::logic_error(std::format(
-            "觀察規則的效果擁有者 {} 不存在",
-            bound.binding.ownerUnitId));
-    }
-    context.scope.owner = owner;
-}
-
-int effectOwnerLuckChancePct(const BoundEffectRuleView& bound, const EffectEventContext& context)
-{
-    const auto* owner = context.scope.owner;
-    return bound.binding.ownerUnitId >= 0 && owner ? owner->luckChancePct : 0;
-}
-
-bool castScopeMatches(const BoundEffectRuleView& bound,
-                      const EffectEventContext& context)
-{
-    if (!bound.castScope)
-    {
-        return true;
-    }
-    const auto* cast = effectCastProvenance(context);
-    if (cast)
-    {
-        return cast->castId == *bound.castScope
-            || isOwnerObservation(bound, context);
-    }
-    // Frame, non-attack damage and other owner events have no cast provenance;
-    // the alias lifetime itself defines their temporary availability.
-    return true;
-}
-
-void rewriteBorrowedCast(BattleCastProvenance& cast,
-                         const BoundEffectRuleView& bound)
-{
-    assert(bound.castScope);
-    assert(cast.castId == *bound.castScope);
-    cast.magicId = bound.binding.sourceId;
-    cast.origin = CastOriginKind::BorrowedEffect;
-    cast.propagation = bound.scopedPropagation;
-}
-
-void rewriteBorrowedAttack(BattleAttackProvenance& attack,
-                           const BoundEffectRuleView& bound)
-{
-    rewriteBorrowedCast(attack.cast, bound);
-    attack.propagation = bound.scopedPropagation;
-}
-
-void rewriteScopedRuleContext(const BoundEffectRuleView& bound,
-                              EffectEventContext& context)
-{
-    context.scope.binding = bound.binding;
-    if (!bound.castScope)
-    {
-        return;
-    }
-    const auto* cast = effectCastProvenance(context);
-    if (!cast || cast->castId != *bound.castScope)
-    {
-        return;
-    }
-
-    if (const auto* attack = effectAttackProvenance(context))
-    {
-        context.scope.attack = *attack;
-        rewriteBorrowedAttack(*context.scope.attack, bound);
-    }
-    context.scope.cast = *cast;
-    rewriteBorrowedCast(*context.scope.cast, bound);
 }
 
 bool isHitRuleEvent(EffectEvent event)
@@ -1224,10 +564,6 @@ bool ruleMatchesMagicCast(const BoundEffectRuleView& bound,
         // to the incoming attacker's selected magic.
         return true;
     }
-    if (bound.rule().castMatch == EffectCastMatch::OwnerAnyCast)
-    {
-        return cast->sourceUnitId == bound.binding.ownerUnitId;
-    }
     if (cast->propagation == CastPropagationPolicy::BorrowedUltimateRules)
     {
         return true;
@@ -1235,307 +571,127 @@ bool ruleMatchesMagicCast(const BoundEffectRuleView& bound,
     return cast->ultimate && cast->magicId == bound.binding.sourceId;
 }
 
-bool stateMachineAllowedByPropagation(const StateMachineAction& action,
-                                      const EffectEventContext& context)
+// Check eligibility against the original event before rebinding the observer.
+// Commands retain the real trigger even when the rule sees a borrowed skill.
+bool observeRule(const BoundEffectRuleView& bound, EffectEventContext& context)
 {
-    const auto propagation = propagationPolicy(context);
-    if (propagation != CastPropagationPolicy::BorrowedUltimateRules
-        && propagation != CastPropagationPolicy::SuppressUltimateRules)
+    if (!ruleObservesEvent(bound, context)) return false;
+    auto& scope = context.scope;
+    if (bound.castScope)
     {
-        return true;
-    }
-    return !std::holds_alternative<BorrowEffectRulesAction>(action) &&
-           !std::holds_alternative<CopyAttackDefinitionAction>(action);
-}
-
-bool actionContainsRecursiveRuleTransfer(const EffectAction& action)
-{
-    if (const auto* conditional = std::get_if<std::shared_ptr<ConditionalEffectAction>>(
-            &action.value))
-    {
-        assert(*conditional);
-        const auto contains = [](const std::vector<EffectAction>& actions)
+        const auto* cast = effectCastProvenance(context);
+        if (cast && cast->castId == *bound.castScope)
         {
-            return std::ranges::any_of(actions, actionContainsRecursiveRuleTransfer);
-        };
-        return contains((*conditional)->whenTrue)
-            || contains((*conditional)->whenFalse);
-    }
-    const auto* machine = std::get_if<StateMachineAction>(&action.value);
-    return machine
-        && (std::holds_alternative<BorrowEffectRulesAction>(*machine)
-            || std::holds_alternative<CopyAttackDefinitionAction>(*machine));
-}
-
-std::optional<BorrowedRuleActionCategory> borrowedActionCategory(
-    const EffectAction& action)
-{
-    return std::visit(Overloaded{
-        [](const ModifyAttributeAction&) { return std::optional{ BorrowedRuleActionCategory::AttributeModifier }; },
-        [](const ModifyDamageAction&) { return std::optional{ BorrowedRuleActionCategory::DamageModifier }; },
-        [](const ChangeResourceAction&) { return std::optional{ BorrowedRuleActionCategory::ResourceChange }; },
-        [](const ModifyHealTransactionAction&) { return std::optional{ BorrowedRuleActionCategory::HealTransactionModifier }; },
-        [](const ApplyStatusAction&) { return std::optional{ BorrowedRuleActionCategory::Status }; },
-        [](const ConsumeStatusAction&) { return std::optional{ BorrowedRuleActionCategory::Status }; },
-        [](const ConsumeThisStatusAction&)
-            -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-        [](const RemoveStatusAction&) { return std::optional{ BorrowedRuleActionCategory::Status }; },
-        [](const SuppressCurrentCastContactsAction&)
-            -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-        [](const MakeIncomingAttackMissAction&)
-            -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-        [](const BlockPositiveDamageAction&)
-            -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-        [](const DealDamageAction&) { return std::optional{ BorrowedRuleActionCategory::Damage }; },
-        [](const ModifyAttackAction&) { return std::optional{ BorrowedRuleActionCategory::Attack }; },
-        [](const ForceMoveAction&) { return std::optional{ BorrowedRuleActionCategory::ForcedMovement }; },
-        [](const CreateAreaAction&) { return std::optional{ BorrowedRuleActionCategory::Area }; },
-        [](const ModifyCastAction&) { return std::optional{ BorrowedRuleActionCategory::Cast }; },
-        [](const StateMachineAction& machine) -> std::optional<BorrowedRuleActionCategory>
-        {
-            return std::visit(Overloaded{
-                [](const ChangeStateValueAction&) { return std::optional{ BorrowedRuleActionCategory::StateValue }; },
-                [](const TransferStateValueAction&) { return std::optional{ BorrowedRuleActionCategory::DamageMemory }; },
-                [](const RecordMaximumDamageAction&) { return std::optional{ BorrowedRuleActionCategory::DamageMemory }; },
-                [](const ConsumeRecordedMaximumAction&) { return std::optional{ BorrowedRuleActionCategory::DamageMemory }; },
-                [](const StartDamageAbsorptionAction&) { return std::optional{ BorrowedRuleActionCategory::DamageAbsorption }; },
-                [](const SettleDamageAbsorptionAction&) { return std::optional{ BorrowedRuleActionCategory::DamageAbsorption }; },
-                [](const SettleRemainingStatusDamageAction&) { return std::optional{ BorrowedRuleActionCategory::StatusDamageSettlement }; },
-                [](const BorrowEffectRulesAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const CopyAttackDefinitionAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const GenerateClonesAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const PreventDeathAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const FeignDeathAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const ConfigureRescueRepositionAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const OpeningRangedRepositionAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const ConfigureGuardChargesAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const ConfigurePoisonConversionAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-                [](const SpreadPoisonAction&) -> std::optional<BorrowedRuleActionCategory> { return BorrowedRuleActionCategory::Status; },
-                [](const HealAttackerByMissingMpAction&) -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-            }, machine);
-        },
-        [](const std::shared_ptr<ConditionalEffectAction>&)
-            -> std::optional<BorrowedRuleActionCategory> { return std::nullopt; },
-    }, action.value);
-}
-
-bool actionAllowedByBorrowFilter(
-    const EffectAction& action,
-    const BorrowedRuleFilter& filter)
-{
-    if (const auto* conditional = std::get_if<std::shared_ptr<ConditionalEffectAction>>(
-            &action.value))
-    {
-        assert(*conditional);
-        const auto allowed = [&](const std::vector<EffectAction>& actions)
-        {
-            return std::ranges::all_of(actions, [&](const auto& nested)
+            BattleCastProvenance* borrowed;
+            if (const auto* attack = effectAttackProvenance(context))
             {
-                return actionAllowedByBorrowFilter(nested, filter);
-            });
-        };
-        return allowed((*conditional)->whenTrue)
-            && allowed((*conditional)->whenFalse);
+                auto& copy = scope.borrowed.emplace<BattleAttackProvenance>(*attack);
+                copy.propagation = CastPropagationPolicy::BorrowedUltimateRules;
+                borrowed = &copy.cast;
+            }
+            else
+                borrowed = &scope.borrowed.emplace<BattleCastProvenance>(*cast);
+            borrowed->magicId = bound.binding.sourceId;
+            borrowed->origin = CastOriginKind::BorrowedEffect;
+            borrowed->propagation = CastPropagationPolicy::BorrowedUltimateRules;
+        }
+        else if (cast && !isOwnerObservation(bound, context))
+            return false;
     }
-    const auto category = borrowedActionCategory(action);
-    return category
-        && std::ranges::contains(filter.allowedActionCategories, *category);
+
+    scope.binding = bound.binding;
+    if (bound.rule().observation != EffectObservationScope::Owner)
+    {
+        scope.owner = context.header.battle.findUnit(bound.binding.ownerUnitId);
+        if (!scope.owner)
+            throw std::logic_error(std::format("觀察規則的效果擁有者 {} 不存在", bound.binding.ownerUnitId));
+    }
+    return ruleAllowedByPropagation(bound, context) && ruleMatchesMagicCast(bound, context);
 }
 
-bool ruleAllowedByBorrowFilter(
-    const EffectRule& rule,
-    const BorrowedRuleFilter& filter)
+bool transfersRules(const EffectAction& action)
 {
-    return std::ranges::all_of(rule.actions, [&](const auto& action)
+    return std::holds_alternative<BorrowEffectRulesAction>(action)
+        || std::holds_alternative<CopyAttackDefinitionAction>(action);
+}
+
+// Borrow combat effects only. Setup, revival and status-internal actions stay
+// with their owner, and a borrowed rule cannot start another copy or borrow.
+bool canBorrow(const EffectAction& action)
+{
+    return std::visit([]<class T>(const T&)
     {
-        return actionAllowedByBorrowFilter(action, filter);
+        return std::is_same_v<T, ModifyAttributeAction> || std::is_same_v<T, ModifyDamageAction>
+            || std::is_same_v<T, ChangeResourceAction>
+            || std::is_same_v<T, ApplyStatusAction>
+            || std::is_same_v<T, RemoveStatusAction> || std::is_same_v<T, SpreadPoisonAction>
+            || std::is_same_v<T, DealDamageAction> || std::is_same_v<T, ModifyAttackAction>
+            || std::is_same_v<T, ForceMoveAction> || std::is_same_v<T, CreateAreaAction>
+            || std::is_same_v<T, CastDeliveryAction> || std::is_same_v<T, SetCastMpCostAction>
+            || std::is_same_v<T, FreeRepeatAction> || std::is_same_v<T, AutoUltimateCastRequest>
+            || std::is_same_v<T, AddStunLayersAction> || std::is_same_v<T, GrowingStunAction>
+            || std::is_same_v<T, ChargeCastFromDamageAction> || std::is_same_v<T, RecordMaximumDamageAction>
+            || std::is_same_v<T, ConsumeRecordedMaximumAction> || std::is_same_v<T, StartDamageAbsorptionAction>
+            || std::is_same_v<T, SettleRemainingStatusDamageAction>;
+    }, action);
+}
+
+bool canCopyAttack(std::span<const BoundEffectRule> rules, const EffectUnitSnapshot& unit)
+{
+    return unit.ultimateMagicId >= 0 && std::ranges::none_of(rules, [&](const auto& bound)
+    {
+        return !bound.castScope && bound.binding.kind == EffectSourceKind::Magic
+            && bound.binding.ownerUnitId == unit.id && bound.binding.sourceId == unit.ultimateMagicId
+            && std::ranges::any_of(bound.rule().actions, transfersRules);
     });
 }
 
-template<class Rules>
-bool copiedMagicMatchesFilter(
-    const Rules& rules,
-    const EffectUnitSnapshot& unit,
-    const CopiedMagicFilter& filter)
-{
-    for (const auto condition : filter.conditions)
-    {
-        switch (condition)
-        {
-        case CopiedMagicCondition::HasUltimateAttackDefinition:
-            if (unit.ultimateMagicId < 0)
-            {
-                return false;
-            }
-            break;
-        case CopiedMagicCondition::ExcludesRecursiveEffects:
-            if (std::ranges::any_of(rules, [&](const auto& bound)
-                {
-                    return !bound.castScope
-                        && bound.binding.kind == EffectSourceKind::Magic
-                        && bound.binding.ownerUnitId == unit.id
-                        && bound.binding.sourceId == unit.ultimateMagicId
-                        && std::ranges::any_of(
-                            bound.rule().actions,
-                            actionContainsRecursiveRuleTransfer);
-                }))
-            {
-                return false;
-            }
-            break;
-        }
-    }
-    return true;
-}
-
-std::uint64_t stateScopeId(EffectStateSlot slot, const EffectEventContext& context)
-{
-    if (slot != EffectStateSlot::CastMaximumHpDamage)
-    {
-        return 0;
-    }
-    const auto* cast = effectCastProvenance(context);
-    if (!cast)
-    {
-        throw std::logic_error("本次施放狀態槽需要 cast provenance");
-    }
-    return cast->castId.value();
-}
-
-bool requiresExactRuntimePhaseQuery(const EffectRule& rule)
+bool isCastTrait(const EffectRule& rule)
 {
     return std::ranges::any_of(rule.actions, [](const EffectAction& action)
     {
-        if (const auto* attack = std::get_if<ModifyAttackAction>(&action.value))
+        if (const auto* attack = std::get_if<ModifyAttackAction>(&action))
         {
             return !std::holds_alternative<std::monostate>(attack->runtimeBehavior)
                 && !std::holds_alternative<ExpandingSpiralAttackBehavior>(
                     attack->runtimeBehavior);
         }
-        if (const auto* movement = std::get_if<ForceMoveAction>(&action.value))
+        if (const auto* movement = std::get_if<ForceMoveAction>(&action))
         {
             return movement->distancePixels > 0;
         }
-        if (const auto* cast = std::get_if<ModifyCastAction>(&action.value))
-        {
-            return (cast->rangeMode && cast->rangeMode != CastRangeMode::Preserve)
-                || cast->projectileSpeedPct > 0
-                || cast->selectDistanceOverride > 0
-                || cast->travelPct > 0
-                || cast->additionalProjectiles > 0
-                || cast->mobility != CastMobilityPolicy::Preserve;
-        }
-        return false;
+        return std::holds_alternative<CastDeliveryAction>(action);
     });
 }
 
 bool isMainProjectileCondition(const EffectCondition& condition)
 {
-    return std::holds_alternative<IsMainProjectileCondition>(condition);
+    const auto* check = std::get_if<EffectCheck>(&condition);
+    return check && *check == EffectCheck::MainProjectile;
 }
 
-bool actionsContainExecute(std::span<const EffectAction> actions, bool mainProjectile);
-
-bool actionContainsExecute(const EffectAction& action, bool mainProjectile)
+bool isExecute(const EffectAction& action)
 {
-    if (const auto* damage = std::get_if<DealDamageAction>(&action.value))
+    if (const auto* damage = std::get_if<DealDamageAction>(&action))
     {
         return damage->kind == BattleDamageKind::Execute;
     }
-    if (const auto* modifier = std::get_if<ModifyDamageAction>(&action.value))
+    if (const auto* modifier = std::get_if<ModifyDamageAction>(&action))
     {
         return modifier->operation == DamageModifierOperation::ExecuteBelowMaxHpPercent;
     }
-    const auto* conditional = std::get_if<std::shared_ptr<ConditionalEffectAction>>(
-        &action.value);
-    if (!conditional)
-    {
-        return false;
-    }
-    assert(*conditional);
-    const auto& branch = **conditional;
-    const bool failsMainCondition = !mainProjectile
-        && std::ranges::any_of(branch.conditions, isMainProjectileCondition);
-    const bool canTakeFalse = failsMainCondition
-        || !std::ranges::all_of(branch.conditions, isMainProjectileCondition);
-    return (!failsMainCondition && actionsContainExecute(branch.whenTrue, mainProjectile))
-        || (canTakeFalse && actionsContainExecute(branch.whenFalse, mainProjectile));
+    return false;
 }
-
-bool actionsContainExecute(std::span<const EffectAction> actions, bool mainProjectile)
-{
-    return std::ranges::any_of(actions, [&](const EffectAction& action)
-    {
-        return actionContainsExecute(action, mainProjectile);
-    });
-}
-
-std::uint64_t authoredActionLeafCount(const EffectAction& action)
-{
-    const auto* conditional = std::get_if<std::shared_ptr<ConditionalEffectAction>>(
-        &action.value);
-    if (!conditional) return 1;
-    assert(*conditional);
-    const auto branchCount = [](const std::vector<EffectAction>& actions)
-    {
-        return std::accumulate(
-            actions.begin(), actions.end(), std::uint64_t{},
-            [](std::uint64_t count, const EffectAction& nested)
-            {
-                return saturatingAdd(count, authoredActionLeafCount(nested));
-            });
-    };
-    return saturatingAdd(
-        branchCount((*conditional)->whenTrue),
-        branchCount((*conditional)->whenFalse));
-}
-
-std::int64_t percentOf(std::int64_t value, int percent)
-{
-    return roundEffectRatio(
-        saturatingMultiply(value, percent),
-        100,
-        EffectRounding::TowardZero);
-}
-
-std::int64_t effectStateValue(const std::pmr::map<EffectStateKey, std::int64_t>& values,
-    const EffectSourceBinding& binding, EffectStateSlot slot, std::uint64_t scope)
-{
-    const auto found = values.find(stateKey(binding, slot, scope));
-    return found == values.end() ? 0 : found->second;
-}
-
-void setEffectStateValue(std::pmr::map<EffectStateKey, std::int64_t>& values,
-    const EffectSourceBinding& binding, EffectStateSlot slot, std::int64_t value,
-    std::uint64_t scope)
-{
-    values[stateKey(binding, slot, scope)] = value;
-}
-
-struct EffectStateAccess
-{
-    std::pmr::map<EffectStateKey, std::int64_t>& values;
-    std::int64_t stateValue(const EffectSourceBinding& binding, EffectStateSlot slot,
-                            std::uint64_t scope = 0) const
-    {
-        return effectStateValue(values, binding, slot, scope);
-    }
-    void setStateValue(const EffectSourceBinding& binding, EffectStateSlot slot,
-                       std::int64_t value, std::uint64_t scope = 0)
-    {
-        setEffectStateValue(values, binding, slot, value, scope);
-    }
-};
 
 EffectExecutionInputs executionInputs(const EffectEventContext& context)
 {
     EffectExecutionInputs inputs{
         .frame = context.header.executionFrame.value_or(context.header.frame),
     };
-    if (const auto* cast = effectEventCastProvenance(context.payload)) inputs.cast = *cast;
-    if (const auto* attack = effectEventAttackProvenance(context.payload)) inputs.attack = *attack;
-    if (const auto* hit = std::get_if<HitEventData>(&context.payload); hit && hit->acceptedHit)
-        inputs.hitDamageCredit = EffectHitDamageCredit{ hit->provenance, hit->targetUnitId };
+    if (const auto* attack = effectEventAttackProvenance(context.payload)) inputs.trigger = *attack;
+    else if (const auto* cast = effectEventCastProvenance(context.payload)) inputs.trigger = *cast;
+    if (const auto* hit = std::get_if<AttackEventData>(&context.payload))
+        inputs.acceptedTargetId = hit->targetUnitId;
     inputs.retainCastUntilDamageDescendants = context.header.retainCastUntilDamageDescendants
         && context.event != EffectEvent::CastSettled;
     return inputs;
@@ -1544,222 +700,108 @@ EffectExecutionInputs executionInputs(const EffectEventContext& context)
 int areaTeamDomain(const EffectEventContext& context)
 {
     return std::visit(Overloaded{
-        [&](const HitEventData& hit) { return context.header.battle.findUnit(hit.targetUnitId)->team; },
-        [&](const AttackEventData& attack) { return context.header.battle.findUnit(attack.provenance.cast.sourceUnitId)->team; },
-        [&](const HealRequestEventData& heal) { return heal.targetBefore.team; },
-        [&](const HealResultEventData& heal) { return heal.request.targetBefore.team; },
-        [&](const ShieldBreakEventData& broken) { return broken.targetAfter.team; },
-        [&](const DeathEventData& death) { return death.deadAfter.team; },
+        [&](const AttackEventData& attack) {
+            const int id = attack.targetUnitId >= 0 ? attack.targetUnitId : attack.provenance.cast.sourceUnitId;
+            return context.header.battle.findUnit(id)->team;
+        },
+        [&](const DamageEventData& hit) {
+            return context.event == EffectEvent::DamageResolved ? context.header.owner->team : hit.defenderBefore.team;
+        },
         [&](const auto&) { return context.header.owner->team; },
     }, context.payload);
 }
 
 struct CommandEmitter
 {
-    EffectStateAccess state;
+    EffectCounterMap& counters;
     std::span<const BoundEffectRule> rules;
     const BoundEffectRuleView& bound;
     const EffectEventContext& context;
     BattleRuntimeRandom& random;
     std::vector<EffectCommand>& commands;
-    std::uint64_t& nextCommandOrdinal;
 
     void append(const EffectCommandMetadata& metadata, EffectCommandValue value)
     {
         commands.push_back({ metadata, std::move(value), executionInputs(context) });
     }
 
-    int evaluate(const EffectNumber& number,
-                 const EffectUnitSnapshot& target) const
+    void appendDamage(const EffectCommandMetadata& metadata, std::int64_t amount,
+        BattleDamageKind kind, std::vector<int> targets)
     {
-        const bool needsStoredState = number.base == EffectNumberBase::StoredStateValue
-            || number.multiplierBase == EffectNumberBase::StoredStateValue;
-        if (!needsStoredState)
-        {
-            return BattleEffectSystem::evaluateNumber(number, context, target);
-        }
-        assert(number.stateSlot);
-        auto stateContext = context;
-        stateContext.scope.formulaInputs.storedStateValue = state.stateValue(
-            bound.binding,
-            *number.stateSlot,
-            stateScopeId(*number.stateSlot, context));
-        return BattleEffectSystem::evaluateNumber(number, stateContext, target);
+        if (amount <= 0 || targets.empty()) return;
+        assert(amount <= std::numeric_limits<int>::max());
+        DealDamageEffectCommand damage;
+        damage.amount = static_cast<int>(amount);
+        damage.kind = kind;
+        damage.delivery.statusTickPresentation = false;
+        damage.delivery.targetUnitIds = std::move(targets);
+        append(metadata, std::move(damage));
     }
 
-    std::pair<std::int64_t, std::int64_t> applicationBaseRatio(
-        const EffectNumber& number,
-        EffectNumberBase base,
-        const EffectUnitSnapshot& target) const
+    int evaluate(const EffectNumber& number, const EffectUnitSnapshot& target) const
     {
-        assert(statusNumberBindingPhase(base)
-            == StatusNumberBindingPhase::ApplicationBound);
-        switch (applicationBaseBindingKind(base))
-        {
-        case ApplicationBaseBindingKind::SourceStar:
-            return { context.scope.owner->star, 1 };
-        case ApplicationBaseBindingKind::SourceComboPoints:
-            assert(context.scope.binding.kind == EffectSourceKind::Combo);
-            assert(context.scope.binding.comboPoints > 0);
-            return { context.scope.binding.comboPoints, 1 };
-        case ApplicationBaseBindingKind::SourceAttack:
-            return { context.scope.owner->attack, 1 };
-        case ApplicationBaseBindingKind::SourceMaxHp:
-            return { context.scope.owner->maxHp, 1 };
-        case ApplicationBaseBindingKind::SourceMissingHpRatio:
-            assert(context.scope.owner->maxHp > 0);
-            return {
-                std::clamp(
-                    context.scope.owner->maxHp - context.scope.owner->hp,
-                    0,
-                    context.scope.owner->maxHp),
-                context.scope.owner->maxHp,
-            };
-        case ApplicationBaseBindingKind::SourceCurrentMpRatio:
-            assert(context.scope.owner->maxMp > 0);
-            return {
-                std::clamp(context.scope.owner->mp, 0, context.scope.owner->maxMp),
-                context.scope.owner->maxMp,
-            };
-        case ApplicationBaseBindingKind::SourceStatusQuantity:
-        {
-            assert(number.status);
-            return {
-                context.scope.owner->stackCount(
-                    *number.status,
-                    resolveStatusContributionFilter(
-                        number.statusSource,
-                        bound.binding,
-                        context.scope.statusContribution)),
-                1,
-            };
-        }
-        case ApplicationBaseBindingKind::StoredStateValue:
-            assert(number.stateSlot);
-            return {
-                state.stateValue(
-                    bound.binding,
-                    *number.stateSlot,
-                    stateScopeId(*number.stateSlot, context)),
-                1,
-            };
-        case ApplicationBaseBindingKind::ApplicationTargetMaxHp:
-            return { target.maxHp, 1 };
-        case ApplicationBaseBindingKind::None:
-            break;
-        }
-        std::unreachable();
+        return BattleEffectSystem::evaluateNumber(number, context, target);
     }
 
-    void bindStatusNumber(
-        EffectNumber& number,
-        const EffectUnitSnapshot& target) const
+    int& maximumHit(bool perCast) const
     {
-        const bool bindBase = statusNumberBindingPhase(number.base)
-            == StatusNumberBindingPhase::ApplicationBound;
-        const bool bindMultiplier = number.multiplierBase
-            && statusNumberBindingPhase(*number.multiplierBase)
-                == StatusNumberBindingPhase::ApplicationBound;
-        if (!bindBase && !bindMultiplier) return;
-
-        if (bindBase && bindMultiplier)
-        {
-            const auto lhs = applicationBaseRatio(number, number.base, target);
-            const auto rhs = applicationBaseRatio(number, *number.multiplierBase, target);
-            number.base = EffectNumberBase::BoundRatio;
-            number.multiplierBase.reset();
-            number.boundNumerator = saturatingMultiply(lhs.first, rhs.first);
-            number.boundDenominator = saturatingMultiply(lhs.second, rhs.second);
-        }
-        else
-        {
-            const auto base = bindBase ? number.base : *number.multiplierBase;
-            const auto captured = applicationBaseRatio(number, base, target);
-            if (bindBase)
-                number.base = EffectNumberBase::BoundRatio;
-            else
-                number.multiplierBase = EffectNumberBase::BoundRatio;
-            number.boundNumerator = captured.first;
-            number.boundDenominator = captured.second;
-        }
-
+        if (!perCast) return counters[{bound.binding}].maximumHit;
+        const auto* cast = effectCastProvenance(context);
+        assert(cast);
+        return counters[{bound.binding, cast->castId}].maximumHit;
     }
 
-    std::shared_ptr<const StatusBehaviorDefinition> bindStatusBehavior(
-        const std::shared_ptr<const StatusBehaviorDefinition>& source,
-        const EffectUnitSnapshot& target) const
+    ApplyStatusAction prepareApplication(ApplyStatusAction application, const EffectUnitSnapshot& target) const
     {
-        if (!source) return {};
-        auto result = std::make_shared<StatusBehaviorDefinition>(*source);
-        for (auto& rule : result->rules)
+        // Most applications can share the immutable definition. Copy only when
+        // an amount captures the producer or the recipient's initial maximum HP.
+        if (!application.behavior) return application;
+        std::shared_ptr<StatusBehaviorDefinition> captured;
+        const auto& behaviorRules = application.behavior->rules;
+        for (std::size_t i = 0; i < behaviorRules.size(); ++i)
         {
-            forEachEffectNumber(rule, [&](EffectNumber& number)
+            const auto& actions = behaviorRules[i].actions;
+            for (std::size_t j = 0; j < actions.size(); ++j)
             {
-                bindStatusNumber(number, target);
-            });
-        }
-        return result;
-    }
-
-    void emit(const EffectAction& effectAction,
-              const EffectUnitSnapshot& target,
-              std::uint32_t actionOrder,
-              std::uint32_t authoredActionOrder,
-              std::uint32_t targetOrder)
-    {
-        if (const auto* conditional = std::get_if<std::shared_ptr<ConditionalEffectAction>>(
-                &effectAction.value))
-        {
-            if (!*conditional)
-            {
-                throw std::logic_error("條件分支 action 不可為空");
-            }
-            const auto& branch = conditionsSatisfied(
-                (*conditional)->conditions, context, target, true)
-                ? (*conditional)->whenTrue
-                : (*conditional)->whenFalse;
-            std::uint64_t nestedOffset = &branch == &(*conditional)->whenTrue
-                ? 0
-                : std::accumulate(
-                    (*conditional)->whenTrue.begin(),
-                    (*conditional)->whenTrue.end(),
-                    std::uint64_t{},
-                    [](std::uint64_t count, const EffectAction& nested)
+                std::visit([&]<class T>(const T& action)
+                {
+                    if constexpr (requires { action.amount; })
                     {
-                        return saturatingAdd(
-                            count,
-                            authoredActionLeafCount(nested));
-                    });
-            for (const auto& nested : branch)
-            {
-                assert(nestedOffset <= std::numeric_limits<std::uint32_t>::max());
-                assert(static_cast<std::uint64_t>(actionOrder) + nestedOffset
-                    <= std::numeric_limits<std::uint32_t>::max());
-                assert(static_cast<std::uint64_t>(authoredActionOrder) + nestedOffset
-                    <= std::numeric_limits<std::uint32_t>::max());
-                emit(
-                    nested,
-                    target,
-                    actionOrder + static_cast<std::uint32_t>(nestedOffset),
-                    authoredActionOrder + static_cast<std::uint32_t>(nestedOffset),
-                    targetOrder);
-                nestedOffset = saturatingAdd(
-                    nestedOffset,
-                    authoredActionLeafCount(nested));
+                        int value{};
+                        switch (action.amount.base)
+                        {
+                        case EffectNumberBase::SourceStar: value = context.scope.owner->star; break;
+                        case EffectNumberBase::ApplicationTargetMaxHp: value = target.maxHp; break;
+                        default: return;
+                        }
+                        if (!captured) captured = std::make_shared<StatusBehaviorDefinition>(*application.behavior);
+                        auto& amount = std::get<T>(captured->rules[i].actions[j]).amount;
+                        amount.base = EffectNumberBase::Captured;
+                        amount.capturedValue = value;
+                    }
+                }, actions[j]);
             }
-            return;
         }
+        if (captured) application.behavior = std::move(captured);
+        return application;
+    }
 
+    void emit(const EffectAction& effectAction, const EffectUnitSnapshot& target, std::uint32_t actionOrder)
+    {
+        if (transfersRules(effectAction))
+        {
+            const auto policy = propagationPolicy(context);
+            if (bound.castScope || policy == CastPropagationPolicy::BorrowedUltimateRules
+                || policy == CastPropagationPolicy::SuppressUltimateRules)
+                return;
+        }
         auto metadata = EffectCommandMetadata{
             .binding = bound.binding,
             .ruleId = bound.rule().id,
             .statusProducerFamilyRuleId = bound.rule().statusProducerFamilyRuleId,
             .event = context.event,
             .ruleOrder = bound.order,
-            .authoredActionOrder = authoredActionOrder,
             .actionOrder = actionOrder,
-            .targetOrder = targetOrder,
-            .commandOrdinal = nextCommandOrdinal++,
             .targetUnitId = target.id,
             .eventSourceUnitId = sourceUnitId(context).value_or(-1),
         };
@@ -1767,117 +809,54 @@ struct CommandEmitter
         {
             metadata.ruleId = context.scope.statusContribution->producerRuleId;
             metadata.ruleOrder = context.scope.statusContribution->producerRuleOrder;
-            metadata.executionLane = EffectExecutionLane::StatusBehavior;
-            metadata.producerActionOrder =
-                context.scope.statusContribution->producerActionOrder;
-            metadata.behaviorRuleOrder =
-                context.scope.statusContribution->behaviorRuleOrder;
             metadata.statusContribution = context.scope.statusContribution;
         }
 
-        const auto prepareApplication = [&](const ApplyStatusAction& application)
-        {
-            auto behavior = bindStatusBehavior(application.behavior, target);
-            const int duration = application.duration
-                ? evaluate(*application.duration, target) : application.durationFrames;
-            return prepareStatusApplication(application, duration, std::move(behavior));
-        };
-        const auto prepareDepletion = [&](const std::optional<ApplyStatusAction>& application)
-            -> std::optional<ApplyStatusEffectCommand>
-        {
-            if (!application) return std::nullopt;
-            return prepareApplication(*application);
-        };
         std::visit(Overloaded{
-            [&](const ModifyAttributeAction& action)
-            {
-                append(metadata, prepareModifyAttribute(action,
-                    evaluate(action.amount, target)));
-            },
-            [&](const ModifyDamageAction& action)
-            {
-                append(metadata, prepareModifyDamage(action,
-                    evaluate(action.amount, target)));
-            },
+            [&](const ModifyAttributeAction& action) { append(metadata, action.resolved(evaluate(action.amount, target))); },
+            [&](const ModifyDamageAction& action) { append(metadata, action.resolved(evaluate(action.amount, target))); },
             [&](const ChangeResourceAction& action)
             {
-                auto destinations = action.transferDestination
-                    ? BattleEffectSystem::selectTargets(*action.transferDestination, context, random)
-                    : std::vector<int>{};
+                int destinationId = -1;
+                if (action.transferDestination)
+                {
+                    const auto targets = BattleEffectSystem::selectTargets(*action.transferDestination, context, random);
+                    assert(targets.size() == 1);
+                    destinationId = targets.front();
+                }
+                auto primary = action.amount;
+                if (action.distinctHitLimit > 0)
+                {
+                    const int hits = std::get<CastAggregateEventData>(context.payload).distinctTargetCount;
+                    // Multiply before rounding so one cast produces one heal.
+                    primary.percent *= std::min(action.distinctHitLimit, hits);
+                }
                 ResourceEffectAmount amount = context.event == EffectEvent::BattleInitialized
                     ? ResourceEffectAmount{ InitializationResourceAmount{ action.amount, action.additionalAmount } }
-                    : ResourceEffectAmount{ sumResourceAmounts(evaluate(action.amount, target),
+                    : ResourceEffectAmount{ battleSaturatedAdd(evaluate(primary, target),
                         action.additionalAmount ? evaluate(*action.additionalAmount, target) : 0) };
                 append(metadata, prepareChangeResource(action,
-                    std::move(amount), std::move(destinations)));
+                    std::move(amount), destinationId));
             },
-            [&](const ModifyHealTransactionAction& action)
-            {
-                append(metadata, ModifyHealTransactionEffectCommand{ action });
-            },
+            [](const HealingReceivedAction&) { assert(false); }, // Passive modifiers never dispatch.
             [&](const ApplyStatusAction& action)
             {
-                append(metadata, prepareApplication(action));
-            },
-            [&](const ConsumeStatusAction& action)
-            {
-                append(metadata, ConsumeStatusEffectCommand{
-                    .request = {
-                        .kind = action.status,
-                        .stacks = action.quantity,
-                        .filter = resolveStatusContributionFilter(
-                            action.source, metadata.binding, metadata.statusContribution),
-                    },
-                    .whenDepleted = prepareDepletion(action.whenDepleted),
-                });
+                append(metadata, prepareApplication(action, target));
             },
             [&](const ConsumeThisStatusAction& action)
             {
                 assert(context.scope.statusContribution);
-                append(metadata, ConsumeThisStatusEffectCommand{
-                    .request = {
-                        .kind = context.scope.statusContribution->kind,
-                        .stacks = action.quantity,
-                        .filter = resolveStatusContributionFilter(
-                            StatusSourceMatch::CurrentContribution,
-                            metadata.binding, metadata.statusContribution),
-                    },
-                    .whenDepleted = prepareDepletion(action.whenDepleted),
-                });
+                append(metadata, action);
             },
-            [&](const RemoveStatusAction& action)
-            {
-                append(metadata, prepareStatusRemoval(action, metadata));
-            },
-            [&](const SuppressCurrentCastContactsAction& action)
-            {
-                assert(context.scope.statusContribution);
-                append(metadata, SuppressCurrentCastContactsEffectCommand{
-                    .originalTargetShield = action.originalTargetShield
-                        ? evaluate(*action.originalTargetShield, target)
-                        : 0,
-                });
-            },
-            [&](const MakeIncomingAttackMissAction&)
-            {
-                assert(context.scope.statusContribution);
-                append(metadata, MakeIncomingAttackMissEffectCommand{});
-            },
-            [&](const BlockPositiveDamageAction&)
-            {
-                throw std::logic_error("抵擋非處決正傷害只能在已綁定的狀態行為中執行");
-            },
+            [](PreventContactAction) { assert(false); }, // Checked before hit effects.
+            [](const BlockPositiveDamageAction&) { assert(false); },
             [&](const DealDamageAction& action)
             {
-                append(metadata, prepareDealDamage(action,
-                    evaluate(action.amount, target),
-                    action.transactionCount
-                        ? evaluate(*action.transactionCount, target)
-                        : 1));
+                append(metadata, prepareDealDamage(action, evaluate(action.amount, target)));
             },
             [&](const ModifyAttackAction& action)
             {
-                std::optional<ResolvedEffectAttackSource> source;
+                ModifyAttackEffectCommand attack{action};
                 if (action.source)
                 {
                     const auto sourceUnitIds = BattleEffectSystem::selectTargets(
@@ -1886,48 +865,46 @@ struct CommandEmitter
                         random);
                     if (sourceUnitIds.empty())
                     {
+                        if (action.soloStrengthPct)
+                        {
+                            attack.strengthPct = *action.soloStrengthPct;
+                            attack.mainProjectile = false;
+                            append(metadata, std::move(attack));
+                        }
                         return;
                     }
                     assert(sourceUnitIds.size() == 1);
                     const auto* selected = snapshotForTarget(context, sourceUnitIds.front());
                     assert(selected);
-                    source = ResolvedEffectAttackSource{
+                    attack.source = ResolvedEffectAttackSource{
                         .unitId = selected->id,
                         .position = selected->position,
                         .attack = selected->attack,
                     };
                 }
-                append(metadata, prepareModifyAttack(action,
-                    action.damageOverride
-                        ? std::optional<int>{ evaluate(*action.damageOverride, target) }
-                        : std::nullopt,
-                    source));
+                if (action.damageOverride) attack.damageOverride = evaluate(*action.damageOverride, target);
+                append(metadata, std::move(attack));
             },
             [&](const ForceMoveAction& action)
             {
-                append(metadata, ForceMoveEffectCommand{ action });
+                append(metadata, action);
             },
             [&](const CreateAreaAction& action)
             {
-                BattleAreaCreateRequest request{
+                const int start = context.header.executionFrame.value_or(context.header.frame);
+                BattleAreaEffect request{
                     .source = metadata.binding,
                     .ruleId = metadata.ruleId,
                     .targetTeamDomain = areaTeamDomain(context),
-                    .geometry = { action.shape, evaluate(action.radiusTiles, target), action.squareSideTiles },
-                    .currentFrame = context.header.executionFrame.value_or(context.header.frame),
-                    .durationFrames = evaluate(action.durationFrames, target),
+                    .geometry = {action.shape, evaluate(action.radiusTiles, target), action.squareSideTiles},
+                    .createdFrame = start,
+                    .expiresFrameExclusive = start + evaluate(action.durationFrames, target),
                     .sourceDeath = action.sourceDeath,
                     .merge = action.merge,
                     .modifiers = action.modifiers,
                 };
-                if (action.anchor == AreaAnchor::FollowSourceUnit)
-                    request.anchor = { BattleAreaAnchorKind::FollowSourceUnit, {}, metadata.binding.ownerUnitId };
-                else
-                {
-                    const auto* hit = std::get_if<HitEventData>(&context.payload);
-                    assert(hit);
-                    request.anchor = { BattleAreaAnchorKind::FixedWorldPosition, hit->contactPosition, -1 };
-                }
+                if (action.anchor == AreaAnchor::HitPosition)
+                    request.fixedPosition = std::get<AttackEventData>(context.payload).position;
                 for (auto& modifier : request.modifiers)
                 {
                     if (modifier.kind == AreaModifierKind::Attribute
@@ -1940,347 +917,122 @@ struct CommandEmitter
                         modifier.targetMaxHpPercent = {.flat = evaluate(modifier.targetMaxHpPercent, target)};
                     }
                 }
-                append(metadata, CreateAreaEffectCommand{ std::move(request) });
+                append(metadata, std::move(request));
             },
-            [&](const ModifyCastAction& action)
+            [](const CastDeliveryAction&) { assert(false); }, // Read by the caster, never dispatched.
+            [&](const AddStunLayersAction& action)
             {
-                append(metadata, prepareModifyCast(action,
-                    action.mpCost
-                        ? std::optional<int>{ evaluate(*action.mpCost, target) }
-                        : std::nullopt));
+                auto& layers = counters[{bound.binding}].stunLayers;
+                layers = std::min(layers + action.layers, action.limit);
             },
-            [&](const StateMachineAction& action)
+            [&](const GrowingStunAction& action)
             {
-                if ((bound.castScope
-                        && (std::holds_alternative<BorrowEffectRulesAction>(action)
-                            || std::holds_alternative<CopyAttackDefinitionAction>(action)))
-                    || !stateMachineAllowedByPropagation(action, context))
+                const std::int64_t layers = counters[{bound.binding}].stunLayers;
+                const auto frames = action.baseFrames + layers * action.framesPerLayer;
+                append(metadata, ApplyStatusAction{
+                    .status = BattleStatusKind::Stun,
+                    .durationFrames = static_cast<int>(std::min<std::int64_t>(frames, action.maximumFrames)),
+                    .stack = EffectStackPolicy::Refresh,
+                });
+            },
+            [&](const ChargeCastFromDamageAction&)
+            {
+                maximumHit(true) = std::exchange(maximumHit(false), 0);
+            },
+            [&](const RecordMaximumDamageAction& action)
+            {
+                const auto& damage = std::get<DamageEventData>(context.payload);
+                if (!matchesDamageChannel(DamageChannel::Strike, battleDamageChannel(damage.damageKind))) return;
+                auto& maximum = maximumHit(action.perCast);
+                maximum = std::max(maximum, damage.finalHpDamage);
+            },
+            [&](const ConsumeRecordedMaximumAction& action)
+            {
+                const int maximum = std::exchange(maximumHit(action.perCast), 0);
+                const auto amount = std::int64_t{maximum} * action.percent / 100;
+                if (amount <= 0) return;
+                assert(amount <= std::numeric_limits<int>::max());
+                if (action.asShield)
                 {
-                    return;
+                    append(metadata, ChangeResourceEffectCommand{
+                        .resource = BattleResource::Shield,
+                        .amount = static_cast<int>(amount),
+                        .kind = ResourceChangeKind::Grant,
+                    });
                 }
-
-                std::visit(Overloaded{
-                    [&](const ChangeStateValueAction& value)
-                    {
-                        const auto scope = stateScopeId(value.slot, context);
-                        auto after = saturatingAdd(state.stateValue(bound.binding, value.slot, scope), value.delta);
-                        if (value.minimum) after = std::max(after, *value.minimum);
-                        if (value.maximum) after = std::min(after, *value.maximum);
-                        state.setStateValue(bound.binding, value.slot, after, scope);
-                        append(metadata, StateMachineEffectCommand{ EvaluatedStateEffectCommand{} });
-                    },
-                    [&](const TransferStateValueAction& value)
-                    {
-                        const auto sourceScope = stateScopeId(value.sourceSlot, context);
-                        const auto destinationScope = stateScopeId(value.destinationSlot, context);
-                        const auto amount = state.stateValue(bound.binding, value.sourceSlot, sourceScope);
-                        state.setStateValue(bound.binding, value.sourceSlot, 0, sourceScope);
-                        state.setStateValue(bound.binding, value.destinationSlot, amount, destinationScope);
-                        append(metadata, StateMachineEffectCommand{ EvaluatedStateEffectCommand{} });
-                    },
-                    [&](const RecordMaximumDamageAction& value)
-                    {
-                        const auto scope = stateScopeId(value.slot, context);
-                        const auto& damage = std::get<DamageResultEventData>(context.payload);
-                        const auto observed = matchesDamageChannel(value.channel, battleDamageChannel(damage.damageKind))
-                            ? damage.finalHpDamage : 0;
-                        const auto after = std::max(state.stateValue(bound.binding, value.slot, scope),
-                            static_cast<std::int64_t>(observed));
-                        state.setStateValue(bound.binding, value.slot, after, scope);
-                        append(metadata, StateMachineEffectCommand{ EvaluatedStateEffectCommand{} });
-                    },
-                    [&](const ConsumeRecordedMaximumAction& value)
-                    {
-                        const auto scope = stateScopeId(value.slot, context);
-                        const auto before = state.stateValue(bound.binding, value.slot, scope);
-                        const auto amount = percentOf(before, value.percent);
-                        state.setStateValue(bound.binding, value.slot, value.clearAfterConsume ? 0 : before, scope);
-                        if (amount <= 0)
-                        {
-                            append(metadata, StateMachineEffectCommand{ EvaluatedStateEffectCommand{} });
-                            return;
-                        }
-                        assert(amount <= std::numeric_limits<int>::max());
-                        if (value.destination == StateValueDestination::ShieldAmount)
-                        {
-                            ChangeResourceEffectCommand grant;
-                            grant.resource = BattleResource::Shield;
-                            grant.kind = ResourceChangeKind::Grant;
-                            grant.amount = static_cast<int>(amount);
-                            append(metadata, std::move(grant));
-                        }
-                        else
-                        {
-                            append(metadata, StateMachineEffectCommand{ StateDamageEffectCommand{
-                                static_cast<int>(amount), BattleDamageKind::Pure, { target.id } } });
-                        }
-                    },
-                    [&](const StartDamageAbsorptionAction& value)
-                    {
-                        const auto scope = stateScopeId(value.slot, context);
-                        state.setStateValue(bound.binding, value.slot, 0, scope);
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const SettleDamageAbsorptionAction& value)
-                    {
-                        const auto scope = stateScopeId(value.slot, context);
-                        const auto before = state.stateValue(bound.binding, value.slot, scope);
-                        const auto amount = percentOf(before, value.returnedPct);
-                        state.setStateValue(bound.binding, value.slot, value.clearAfterSettle ? 0 : before, scope);
-                        auto targets = BattleEffectSystem::selectTargets(value.target, context, random);
-                        if (amount <= 0)
-                        {
-                            append(metadata, StateMachineEffectCommand{ EvaluatedStateEffectCommand{} });
-                            return;
-                        }
-                        assert(amount <= std::numeric_limits<int>::max());
-                        append(metadata, StateMachineEffectCommand{ StateDamageEffectCommand{
-                            static_cast<int>(amount), value.damageKind, std::move(targets) } });
-                    },
-                    [&](const BorrowEffectRulesAction& value)
-                    {
-                        auto sources = BattleEffectSystem::selectTargets(value.sourceUnits, context, random);
-                        const auto desired = std::max(0, evaluate(value.sourceCount, target));
-                        if (static_cast<int>(sources.size()) > desired)
-                            sources.resize(static_cast<std::size_t>(desired));
-                        append(metadata, StateMachineEffectCommand{ BorrowEffectRulesCommand{
-                            std::move(sources), value.filter, value.propagation } });
-                    },
-                    [&](const CopyAttackDefinitionAction& value)
-                    {
-                        auto sources = BattleEffectSystem::selectTargets(value.sourceUnits, context, random,
-                            [&](const EffectUnitSnapshot& candidate)
-                            {
-                                if (context.scope.statusContribution)
-                                    return copiedMagicMatchesFilter(std::array{ bound }, candidate, value.filter);
-                                return copiedMagicMatchesFilter(rules, candidate, value.filter);
-                            });
-                        if (static_cast<int>(sources.size()) > value.copyCount)
-                            sources.resize(static_cast<std::size_t>(value.copyCount));
-                        append(metadata, StateMachineEffectCommand{ CopyAttackDefinitionCommand{
-                            std::move(sources), value.propagation } });
-                    },
-                    [&](const SettleRemainingStatusDamageAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const SpreadPoisonAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const HealAttackerByMissingMpAction& value)
-                    {
-                        const auto* attacker = sourceSnapshot(context);
-                        const auto* victim = transactionTargetSnapshot(context);
-                        assert(attacker && victim);
-                        auto healMetadata = metadata;
-                        healMetadata.targetUnitId = attacker->id;
-                        ChangeResourceAction heal;
-                        heal.healKind = EffectHealKind::OnHit;
-                        heal.healSourcePolicy = EffectHealSourcePolicy::AllowDead;
-                        const int amount = clampToInt(static_cast<std::int64_t>(
-                            std::max(0, value.mpCeiling - victim->mp)) * attacker->star / 2);
-                        append(healMetadata, prepareChangeResource(heal, amount, {}));
-                    },
-                    [&](const GenerateClonesAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const PreventDeathAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const FeignDeathAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const ConfigureRescueRepositionAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const OpeningRangedRepositionAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const ConfigureGuardChargesAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                    [&](const ConfigurePoisonConversionAction& value)
-                    {
-                        append(metadata, StateMachineEffectCommand{ value });
-                    },
-                }, action);
+                else appendDamage(metadata, amount, BattleDamageKind::Pure, { target.id });
             },
-            [&](const std::shared_ptr<ConditionalEffectAction>& conditional)
+            [&](const BorrowEffectRulesAction& value)
             {
-                (void)conditional;
-                assert(false);
+                auto sources = BattleEffectSystem::selectTargets(value.sourceUnits, context, random);
+                // One source for each pair of stars, rounding up, with at most two sources.
+                const int desired = std::clamp((context.scope.owner->star + 1) / 2, 1, 2);
+                if (static_cast<int>(sources.size()) > desired)
+                    sources.resize(static_cast<std::size_t>(desired));
+                append(metadata, BorrowEffectRulesCommand{std::move(sources)});
             },
-        }, effectAction.value);
+            [&](const CopyAttackDefinitionAction& value)
+            {
+                auto sources = BattleEffectSystem::selectTargets(value.sourceUnits, context, random,
+                    [&](const EffectUnitSnapshot& candidate) { return canCopyAttack(rules, candidate); });
+                if (static_cast<int>(sources.size()) > value.copyCount)
+                    sources.resize(static_cast<std::size_t>(value.copyCount));
+                append(metadata, CopyAttackDefinitionCommand{std::move(sources)});
+            },
+            [&](const HealAttackerByMissingMpAction& value)
+            {
+                const auto* attacker = sourceSnapshot(context);
+                const auto* victim = transactionTargetSnapshot(context);
+                assert(attacker && victim);
+                auto healMetadata = metadata;
+                healMetadata.targetUnitId = attacker->id;
+                ChangeResourceAction heal;
+                heal.healSourcePolicy = EffectHealSourcePolicy::AllowDead;
+                const int amount = battleSaturatedInt(static_cast<std::int64_t>(
+                    std::max(0, value.mpCeiling - victim->mp)) * attacker->star / 2);
+                append(healMetadata, prepareChangeResource(heal, amount));
+            },
+            [&](const auto& value) { append(metadata, value); },
+        }, effectAction);
     }
 };
 
 }  // namespace
 
-bool effectHealKindMatchesLabels(
-    BattleHealKind kind,
-    std::span<const std::string> labels)
-{
-    return std::ranges::any_of(labels, [&](const auto& label)
-    {
-        return matchesHealKindLabel(kind, label);
-    });
-}
-
-StatusContributionFilter resolveStatusContributionFilter(
-    StatusSourceMatch match,
-    const EffectSourceBinding& binding,
-    const std::optional<EffectStatusContributionContext>& contribution)
-{
-    switch (match)
-    {
-    case StatusSourceMatch::Any:
-        return {};
-    case StatusSourceMatch::EffectOwner:
-        return { .sourceUnitId = binding.ownerUnitId };
-    case StatusSourceMatch::EffectBinding:
-        return { .producerBinding = binding };
-    case StatusSourceMatch::CurrentContribution:
-        assert(contribution);
-        return {
-            .holderUnitId = contribution->holderUnitId,
-            .appliedSequence = contribution->appliedSequence,
-        };
-    }
-    std::unreachable();
-}
-
-bool EffectUnitSnapshot::hasState(BattleStatusKind state) const
-{
-    return stackCount(state) > 0;
-}
-
-bool EffectUnitSnapshot::hasStateFromSource(BattleStatusKind state,
-                                            int sourceUnitId) const
-{
-    return std::ranges::any_of(statusDetails, [&](const auto& status)
-    {
-        return status.state == state
-            && status.sourceUnitId == sourceUnitId
-            && status.stacks > 0;
-    });
-}
-
-int EffectUnitSnapshot::stackCount(
-    BattleStatusKind stack,
-    const StatusContributionFilter& filter) const
-{
-    std::int64_t total{};
-    for (const auto& status : statusDetails)
-    {
-        if (status.state != stack
-            || (filter.holderUnitId && id != *filter.holderUnitId)
-            || (filter.sourceUnitId
-                && status.sourceUnitId != *filter.sourceUnitId)
-            || (filter.producerBinding
-                && status.producerBinding != filter.producerBinding)
-            || (filter.appliedSequence
-                && status.appliedSequence != *filter.appliedSequence)) continue;
-        total = std::min<std::int64_t>(
-            std::numeric_limits<int>::max(),
-            total + status.stacks);
-    }
-    return static_cast<int>(total);
-}
-
-bool EffectUnitSnapshot::usesMagic(int magicId) const
-{
-    return std::ranges::contains(magicIds, magicId);
-}
-
-BattleEffectReadView::BattleEffectReadView(std::span<const EffectUnitSnapshot> units,
-                                           float tileWidth)
-    : units_(units)
-    , tileWidth_(tileWidth)
-{
-    assert(tileWidth > 0.0f);
-}
-
-std::span<const EffectUnitSnapshot> BattleEffectReadView::units() const
-{
-    return units_;
-}
-
 const EffectUnitSnapshot* BattleEffectReadView::findUnit(int unitId) const
 {
-    const auto it = std::find_if(units_.begin(), units_.end(), [unitId](const auto& unit)
-    {
-        return unit.id == unitId;
-    });
-    return it != units_.end() ? &*it : nullptr;
+    const auto it = std::ranges::find(units, unitId, &EffectUnitSnapshot::id);
+    return it == units.end() ? nullptr : &*it;
 }
 
-float BattleEffectReadView::tileWidth() const
+std::size_t BattleEffectRuleStore::append(EffectSourceBinding binding, const EffectRule& rule)
 {
-    return tileWidth_;
+    return bind(binding, std::make_shared<const EffectRule>(rule));
 }
 
-void BattleEffectRuleStore::clear()
+std::size_t BattleEffectRuleStore::bind(EffectSourceBinding binding,
+    std::shared_ptr<const EffectRule> definition, std::optional<BattleCastId> cast)
 {
-    rules_.clear();
-    for (auto& indices : ruleIndicesByEvent_)
-    {
-        indices.clear();
-    }
-    ruleIndexByKey_.clear();
-    stateValues_.clear();
-    blinkAttackWeakestTargetByOwner_.clear();
-    nextRuntimeInstanceId_ = 1;
-    nextRuleOrder_ = 0;
-}
-
-std::uint32_t BattleEffectRuleStore::allocateRuleOrder()
-{
-    assert(nextRuleOrder_ < std::numeric_limits<std::uint32_t>::max());
-    return nextRuleOrder_++;
-}
-
-std::size_t BattleEffectRuleStore::append(
-    EffectSourceBinding binding,
-    const EffectRule& rule,
-    EffectRuleAuthoringContext context)
-{
-    std::string validationError;
-    if (!validateEffectRule(rule, validationError, context))
-    {
-        throw std::invalid_argument(validationError);
-    }
-    if (rule.castMatch == EffectCastMatch::OwnerAnyCast
-        && binding.kind != EffectSourceKind::Magic)
-    {
-        throw std::invalid_argument("效果擁有者任意施放匹配只支援武功效果來源");
-    }
+    const auto& rule = *definition;
     if (rule.observation == EffectObservationScope::ComboMemberEventSource
         && binding.kind != EffectSourceKind::Combo)
     {
         throw std::invalid_argument("同門出招觀察只支援羈絆效果來源");
     }
-    const auto key = runtimeKey(binding, rule.id);
-    if (ruleIndexByKey_.contains(key))
-    {
-        throw std::invalid_argument("同一效果來源不可有重複的 EffectRuleId");
-    }
-
+    assert(nextRuleOrder_ < std::numeric_limits<std::uint32_t>::max());
     const auto index = rules_.size();
+    assert(std::ranges::none_of(rules_, [&](const auto& existing)
+    {
+        return existing.binding == binding && existing.rule().id == rule.id;
+    }));
     rules_.push_back({
         .binding = binding,
-        .definition = std::make_shared<const EffectRule>(rule),
-        .order = allocateRuleOrder(),
+        .definition = std::move(definition),
+        .order = nextRuleOrder_++,
+        .castScope = cast,
         .runtime = { .intervalFramesRemaining = rule.initialIntervalFrames > 0 ? rule.initialIntervalFrames : rule.intervalFrames },
     });
-    ruleIndicesByEvent_[static_cast<std::size_t>(rule.event)].push_back(index);
-    ruleIndexByKey_.emplace(key, index);
+    indexRule(index);
     return index;
 }
 
@@ -2293,67 +1045,23 @@ void BattleEffectRuleStore::append(EffectSourceBinding binding,
     }
 }
 
-void BattleEffectRuleStore::appendClonedOwnerRules(
-    int sourceOwnerUnitId,
-    int cloneOwnerUnitId,
-    int cloneTeam)
+void BattleEffectRuleStore::inheritRules(int sourceId, int targetId, int team, std::optional<int> comboId)
 {
-    assert(sourceOwnerUnitId >= 0);
-    assert(cloneOwnerUnitId >= 0);
-    std::vector<BoundEffectRule> inherited;
-    for (const auto& bound : rules_)
+    const auto count = rules_.size();
+    for (std::size_t i = 0; i < count; ++i)
     {
-        if (bound.binding.ownerUnitId != sourceOwnerUnitId
-            || bound.rule().event == EffectEvent::BattleInitialized
-            || bound.castScope)
-        {
-            continue;
-        }
-        inherited.push_back(bound);
-    }
-    for (const auto& bound : inherited)
-    {
+        const auto& bound = rules_[i];
         auto binding = bound.binding;
-        binding.ownerUnitId = cloneOwnerUnitId;
-        binding.sourceTeam = cloneTeam;
-        binding.runtimeInstanceId = 0;
-        const auto index = append(binding, bound.rule());
-        if (bound.rule().observation == EffectObservationScope::ComboMemberEventSource)
-        {
-            rules_[index].runtime.eligibleEventCount
-                = runtime(bound.binding, bound.rule().id).eligibleEventCount;
-        }
-    }
-}
-
-void BattleEffectRuleStore::appendAntiComboTransferredRules(
-    int sourceOwnerUnitId,
-    int targetOwnerUnitId,
-    int targetTeam,
-    int comboId)
-{
-    assert(sourceOwnerUnitId >= 0);
-    assert(targetOwnerUnitId >= 0);
-    std::vector<BoundEffectRule> transferred;
-    for (const auto& bound : rules_)
-    {
-        if (bound.binding.ownerUnitId != sourceOwnerUnitId
-            || bound.binding.kind != EffectSourceKind::Combo
-            || bound.binding.sourceId != comboId
-            || bound.rule().event == EffectEvent::BattleInitialized
-            || bound.castScope)
-        {
+        if (binding.ownerUnitId != sourceId || bound.castScope || bound.rule().event == EffectEvent::BattleInitialized)
             continue;
-        }
-        transferred.push_back(bound);
-    }
-    for (const auto& bound : transferred)
-    {
-        auto binding = bound.binding;
-        binding.ownerUnitId = targetOwnerUnitId;
-        binding.sourceTeam = targetTeam;
+        if (comboId && (binding.kind != EffectSourceKind::Combo || binding.sourceId != *comboId))
+            continue;
+        binding.ownerUnitId = targetId;
+        binding.sourceTeam = team;
         binding.runtimeInstanceId = 0;
-        append(binding, bound.rule());
+        const auto index = bind(binding, bound.definition);
+        if (!comboId && rules_[i].rule().observation == EffectObservationScope::ComboMemberEventSource)
+            rules_[index].runtime.eligibleEventCount = rules_[i].runtime.eligibleEventCount;
     }
 }
 
@@ -2362,70 +1070,29 @@ std::span<const BoundEffectRule> BattleEffectRuleStore::rules() const
     return rules_;
 }
 
-std::vector<std::size_t> BattleEffectRuleStore::bindBorrowedUltimateRules(
-    BattleCastId castId,
-    int ownerUnitId,
-    int ownerTeam,
-    std::span<const int> sourceUnitIds,
-    const BorrowedRuleFilter& filter,
-    CastPropagationPolicy propagation)
+void BattleEffectRuleStore::bindBorrowedUltimateRules(BattleCastId castId,
+    int ownerUnitId, int ownerTeam, std::span<const int> sourceUnitIds)
 {
-    assert(castId.valid());
-    assert(ownerUnitId >= 0);
-    assert(propagation == CastPropagationPolicy::BorrowedUltimateRules);
-
-    struct SourceRuleGroup
+    assert(castId.valid() && ownerUnitId >= 0);
+    const auto count = rules_.size();
+    for (const int sourceId : sourceUnitIds)
     {
-        std::vector<BoundEffectRule> rules;
-    };
-    std::vector<SourceRuleGroup> groups;
-    groups.reserve(sourceUnitIds.size());
-    for (const int sourceUnitId : sourceUnitIds)
-    {
-        SourceRuleGroup group;
-        for (const auto& bound : rules_)
+        // Each source with eligible rules gets one shared instance for this cast.
+        std::uint64_t instance{};
+        for (std::size_t i = 0; i < count; ++i)
         {
-            if (bound.castScope
-                || bound.binding.kind != EffectSourceKind::Magic
-                || bound.binding.ownerUnitId != sourceUnitId
-                || !ruleAllowedByBorrowFilter(bound.rule(), filter))
-            {
-                continue;
-            }
-            group.rules.push_back(bound);
-        }
-        if (!group.rules.empty())
-        {
-            groups.push_back(std::move(group));
-        }
-    }
-
-    std::vector<std::size_t> addedIndices;
-    for (const auto& group : groups)
-    {
-        const std::uint64_t instanceId = nextRuntimeInstanceId_++;
-        for (const auto& source : group.rules)
-        {
+            const auto& source = rules_[i];
             auto binding = source.binding;
+            if (source.castScope || binding.kind != EffectSourceKind::Magic || binding.ownerUnitId != sourceId
+                || !std::ranges::all_of(source.rule().actions, canBorrow))
+                continue;
+            if (!instance) instance = nextRuntimeInstanceId_++;
             binding.ownerUnitId = ownerUnitId;
             binding.sourceTeam = ownerTeam;
-            binding.runtimeInstanceId = instanceId;
-
-            const std::size_t index = rules_.size();
-            rules_.push_back({
-                .binding = binding,
-                .definition = source.definition,
-                .order = allocateRuleOrder(),
-                .castScope = castId,
-                .scopedPropagation = propagation,
-                .runtime = { .intervalFramesRemaining = source.rule().initialIntervalFrames > 0 ? source.rule().initialIntervalFrames : source.rule().intervalFrames },
-            });
-            ruleIndicesByEvent_[static_cast<std::size_t>(source.rule().event)].push_back(index);
-            ruleIndexByKey_.emplace(runtimeKey(binding, source.rule().id), index);
-            addedIndices.push_back(index);
+            binding.runtimeInstanceId = instance;
+            bind(binding, source.definition, castId);
         }
     }
-    return addedIndices;
 }
 
 void BattleEffectRuleStore::removeCastScopedRules(BattleCastId castId)
@@ -2448,10 +1115,10 @@ void BattleEffectRuleStore::removeCastScopedRules(BattleCastId castId)
             return entry.castId == castId.value();
         });
     }
-    std::erase_if(stateValues_, [&](const auto& entry)
+    std::erase_if(counters_, [&](const auto& entry)
     {
-        return entry.first.scopeId == castId.value()
-            || removedInstances.contains(entry.first.sourceInstanceId);
+        return entry.first.castId == castId
+            || removedInstances.contains(entry.first.source.runtimeInstanceId);
     });
     if (removedInstances.empty())
     {
@@ -2462,7 +1129,8 @@ void BattleEffectRuleStore::removeCastScopedRules(BattleCastId castId)
     {
         return bound.castScope == castId;
     });
-    rebuildEventIndices();
+    byEvent_ = {};
+    for (std::size_t index = 0; index < rules_.size(); ++index) indexRule(index);
 }
 
 std::size_t BattleEffectRuleStore::castScopedRuleCount(BattleCastId castId) const
@@ -2473,104 +1141,37 @@ std::size_t BattleEffectRuleStore::castScopedRuleCount(BattleCastId castId) cons
     }));
 }
 
-void BattleEffectRuleStore::rebuildEventIndices()
+void BattleEffectRuleStore::indexRule(std::size_t index)
 {
-    ruleIndexByKey_.clear();
-    for (auto& indices : ruleIndicesByEvent_)
+    const auto& bound = rules_[index];
+    const auto& rule = bound.rule();
+    auto& event = byEvent_[static_cast<std::size_t>(rule.event)];
+    const bool trait = isCastTrait(rule);
+    if (trait)
     {
-        indices.clear();
-    }
-    for (std::size_t index = 0; index < rules_.size(); ++index)
-    {
-        const auto& bound = rules_[index];
-        ruleIndicesByEvent_[static_cast<std::size_t>(bound.rule().event)].push_back(index);
-        ruleIndexByKey_.emplace(runtimeKey(bound.binding, bound.rule().id), index);
-    }
-}
-
-const EffectRuleRuntimeState& BattleEffectRuleStore::runtime(
-    const EffectSourceBinding& binding,
-    EffectRuleId ruleId) const
-{
-    return rules_[ruleIndexByKey_.at(runtimeKey(binding, ruleId))].runtime;
-}
-
-int BattleEffectRuleStore::activationCount(const EffectSourceBinding& binding,
-                                           EffectRuleId ruleId) const
-{
-    const auto it = ruleIndexByKey_.find(runtimeKey(binding, ruleId));
-    return it != ruleIndexByKey_.end() ? rules_[it->second].runtime.activationCount : 0;
-}
-
-int BattleEffectRuleStore::activationEvaluationCount(const EffectSourceBinding& binding,
-                                                      EffectRuleId ruleId,
-                                                      BattleCastId castId,
-                                                      int targetUnitId) const
-{
-    const auto index = ruleIndexByKey_.find(runtimeKey(binding, ruleId));
-    if (index == ruleIndexByKey_.end()) return 0;
-    const auto& runtime = rules_[index->second].runtime;
-    const auto found = std::ranges::find_if(
-        runtime.activationEvaluations,
-        [&](const auto& entry)
+        assert(rule.observation == EffectObservationScope::Owner && rule.actions.size() == 1);
+        assert(rule.selector == EffectSelector{} || rule.selector == EffectSelector{EffectSelectorKind::HitTarget});
+        assert(!rule.maxActivations && !rule.sharedCooldownFrames && !rule.activationLimit);
+        assert(!rule.chancePct || rule.event == EffectEvent::MainProjectileBeforeDamage);
+        assert(std::ranges::all_of(rule.conditions, [](const auto& condition)
         {
-            return entry.castId == castId.value()
-                && entry.targetUnitId == targetUnitId;
-        });
-    return found != runtime.activationEvaluations.end()
-        ? found->count
-        : 0;
+            return std::holds_alternative<IsUltimateCondition>(condition);
+        }));
+    }
+    // Bind order breaks ties within a source. Borrowed rules append in the same order.
+    auto& indices = trait ? event.traits : event.triggers;
+    const auto position = std::ranges::upper_bound(indices, bound.binding.kind,
+        {}, [&](std::size_t i) { return rules_[i].binding.kind; });
+    indices.insert(position, index);
 }
 
-bool BattleEffectRuleStore::canActivateRuntimeRule(
-    const EffectSourceBinding& binding,
-    EffectRuleId ruleId,
-    int frame) const
+int BattleEffectRuleStore::activationCount(const EffectSourceBinding& binding, EffectRuleId ruleId) const
 {
-    assert(frame >= 0);
-    const auto index = ruleIndexByKey_.find(runtimeKey(binding, ruleId));
-    if (index == ruleIndexByKey_.end())
+    const auto found = std::ranges::find_if(rules_, [&](const auto& bound)
     {
-        return false;
-    }
-    const auto& bound = rules_[index->second];
-    return ruleActivationAvailable(bound.rule(), bound.runtime, frame);
-}
-
-bool BattleEffectRuleStore::tryActivateRuntimeRule(
-    const EffectSourceBinding& binding,
-    EffectRuleId ruleId,
-    int frame,
-    int luckChancePct,
-    BattleRuntimeRandom& random)
-{
-    if (!canActivateRuntimeRule(binding, ruleId, frame))
-    {
-        return false;
-    }
-    const auto& bound = rules_[ruleIndexByKey_.at(runtimeKey(binding, ruleId))];
-    if (!random.combatChance(bound.rule().chancePct.value_or(100), luckChancePct))
-    {
-        return false;
-    }
-    recordRuntimeRuleActivation(binding, ruleId, frame);
-    return true;
-}
-
-void BattleEffectRuleStore::recordRuntimeRuleActivation(
-    const EffectSourceBinding& binding,
-    EffectRuleId ruleId,
-    int frame)
-{
-    assert(canActivateRuntimeRule(binding, ruleId, frame));
-    auto& bound = rules_[ruleIndexByKey_.at(runtimeKey(binding, ruleId))];
-    auto& runtime = bound.runtime;
-    ++runtime.activationCount;
-    if (bound.rule().sharedCooldownFrames > 0)
-    {
-        runtime.sharedCooldownUntilFrame =
-            static_cast<std::int64_t>(frame) + bound.rule().sharedCooldownFrames;
-    }
+        return bound.binding == binding && bound.rule().id == ruleId;
+    });
+    return found == rules_.end() ? 0 : found->runtime.activationCount;
 }
 
 void BattleEffectRuleStore::resetOwnerBattleActivationCounts(int ownerUnitId)
@@ -2588,78 +1189,40 @@ void BattleEffectRuleStore::resetOwnerBattleActivationCounts(int ownerUnitId)
     }
 }
 
-bool BattleEffectRuleStore::blinkAttackUsesWeakestTarget(int ownerUnitId) const
-{
-    assert(ownerUnitId >= 0);
-    const auto it = blinkAttackWeakestTargetByOwner_.find(ownerUnitId);
-    return it != blinkAttackWeakestTargetByOwner_.end() && it->second;
-}
-
-void BattleEffectRuleStore::advanceBlinkAttackTargetMode(int ownerUnitId)
-{
-    assert(ownerUnitId >= 0);
-    auto& useWeakest = blinkAttackWeakestTargetByOwner_[ownerUnitId];
-    useWeakest = !useWeakest;
-}
-
-std::int64_t BattleEffectRuleStore::stateValue(const EffectSourceBinding& binding,
-                                               EffectStateSlot slot,
-                                               std::uint64_t scopeId) const
-{
-    return effectStateValue(stateValues_, binding, slot, scopeId);
-}
-
-void BattleEffectRuleStore::setStateValue(const EffectSourceBinding& binding,
-                                          EffectStateSlot slot,
-                                          std::int64_t value,
-                                          std::uint64_t scopeId)
-{
-    setEffectStateValue(stateValues_, binding, slot, value, scopeId);
-}
-
 bool BattleEffectSystem::eventPayloadMatches(const EffectEventContext& context)
 {
     switch (context.event)
     {
     case EffectEvent::BattleInitialized:
-        return std::holds_alternative<InitializationEventData>(context.payload);
+        return std::holds_alternative<std::monostate>(context.payload);
     case EffectEvent::FrameAdvanced:
         return std::holds_alternative<FrameTickEventData>(context.payload);
     case EffectEvent::CastPlanned:
-        return std::holds_alternative<CastPlanEventData>(context.payload);
     case EffectEvent::AttackCommitted:
-        return std::holds_alternative<CastCommitEventData>(context.payload);
+        return std::holds_alternative<CastEventData>(context.payload);
     case EffectEvent::UltimateCommitted:
     {
-        const auto* data = std::get_if<CastCommitEventData>(&context.payload);
+        const auto* data = std::get_if<CastEventData>(&context.payload);
         return data && data->provenance.ultimate;
     }
     case EffectEvent::AttackSpawned:
-        return std::holds_alternative<AttackEventData>(context.payload);
     case EffectEvent::MainProjectileBeforeDamage:
-    {
-        const auto* data = std::get_if<HitEventData>(&context.payload);
-        return data && data->provenance.mainProjectile;
-    }
     case EffectEvent::HitBeforeDamage:
-        return std::holds_alternative<HitEventData>(context.payload);
-    case EffectEvent::DamageResolved:
-        return std::holds_alternative<DamageResultEventData>(context.payload);
-    case EffectEvent::HealAttempted:
-        return std::holds_alternative<HealRequestEventData>(context.payload);
-    case EffectEvent::HealApplied:
     {
-        const auto* data = std::get_if<HealResultEventData>(&context.payload);
-        return data && data->appliedAmount > 0;
+        const auto* data = std::get_if<AttackEventData>(&context.payload);
+        if (!data) return false;
+        if (context.event == EffectEvent::AttackSpawned) return data->targetUnitId < 0;
+        return data->targetUnitId >= 0
+            && (context.event != EffectEvent::MainProjectileBeforeDamage || data->provenance.mainProjectile);
     }
     case EffectEvent::CastContinuation:
     case EffectEvent::CastSettled:
         return std::holds_alternative<CastAggregateEventData>(context.payload);
+    case EffectEvent::DamageResolved:
     case EffectEvent::ShieldBroken:
-        return std::holds_alternative<ShieldBreakEventData>(context.payload);
     case EffectEvent::UnitDied:
     case EffectEvent::AllyDied:
-        return std::holds_alternative<DeathEventData>(context.payload);
+        return std::holds_alternative<DamageEventData>(context.payload);
     case EffectEvent::StatusPersistent:
         // Persistent rules are evaluated from status state without an event payload.
         return false;
@@ -2671,153 +1234,59 @@ int BattleEffectSystem::evaluateNumber(const EffectNumber& number,
                                        const EffectEventContext& context,
                                        const EffectUnitSnapshot& target)
 {
-    auto baseValue = [&](EffectNumberBase base) -> std::int64_t
-    {
-        switch (effectNumberEvaluationKind(base))
-        {
-        case EffectNumberEvaluationKind::Constant: return 0;
-        case EffectNumberEvaluationKind::SourceStar: return context.scope.owner->star;
-        case EffectNumberEvaluationKind::SourceComboPoints:
-            assert(context.scope.binding.kind == EffectSourceKind::Combo);
-            assert(context.scope.binding.comboPoints > 0);
-            return context.scope.binding.comboPoints;
-        case EffectNumberEvaluationKind::SourceAttack: return context.scope.owner->attack;
-        case EffectNumberEvaluationKind::SourceMaxHp: return context.scope.owner->maxHp;
-        case EffectNumberEvaluationKind::SourceMissingHpRatio:
-            assert(context.scope.owner->maxHp > 0);
-            return std::clamp(
-                context.scope.owner->maxHp - context.scope.owner->hp,
-                0,
-                context.scope.owner->maxHp);
-        case EffectNumberEvaluationKind::SourceCurrentMpRatio:
-            assert(context.scope.owner->maxMp > 0);
-            return std::clamp(
-                context.scope.owner->mp,
-                0,
-                context.scope.owner->maxMp);
-        case EffectNumberEvaluationKind::TargetMaxHp: return target.maxHp;
-        case EffectNumberEvaluationKind::TargetCurrentHp: return target.hp;
-        case EffectNumberEvaluationKind::TargetCurrentShield: return target.shield;
-        case EffectNumberEvaluationKind::TargetCurrentCooldown: return target.activeCooldown;
-        case EffectNumberEvaluationKind::FinalHpDamage:
-            if (const auto value = finalHpDamage(context))
-            {
-                return *value;
-            }
-            throw std::logic_error("實際生命傷害公式需要 DamageResolved payload");
-        case EffectNumberEvaluationKind::SourceStatusQuantity:
-        {
-            assert(number.status);
-            return context.scope.owner->stackCount(
-                *number.status,
-                resolveStatusContributionFilter(
-                    number.statusSource,
-                    context.scope.binding,
-                    context.scope.statusContribution));
-        }
-        case EffectNumberEvaluationKind::CurrentContributionQuantity:
-            assert(context.scope.statusContribution);
-            assert(context.scope.statusContribution->quantity > 0);
-            return context.scope.statusContribution->quantity;
-        case EffectNumberEvaluationKind::StoredStateValue:
-            if (context.scope.formulaInputs.storedStateValue)
-            {
-                return *context.scope.formulaInputs.storedStateValue;
-            }
-            throw std::logic_error("狀態槽公式缺少 typed input");
-        case EffectNumberEvaluationKind::ApplicationTargetMaxHp:
-            return target.maxHp;
-        case EffectNumberEvaluationKind::BoundRatio:
-            return number.boundNumerator;
-        case EffectNumberEvaluationKind::Count:
-            break;
-        }
-        throw std::logic_error("未知 EffectNumberBase");
-    };
-
-    const auto baseDenominator = [&](EffectNumberBase base) -> std::int64_t
-    {
-        const auto evaluation = effectNumberEvaluationKind(base);
-        if (evaluation == EffectNumberEvaluationKind::SourceMissingHpRatio)
-        {
-            assert(context.scope.owner->maxHp > 0);
-            return context.scope.owner->maxHp;
-        }
-        if (evaluation == EffectNumberEvaluationKind::SourceCurrentMpRatio)
-        {
-            assert(context.scope.owner->maxMp > 0);
-            return context.scope.owner->maxMp;
-        }
-        if (evaluation == EffectNumberEvaluationKind::BoundRatio)
-        {
-            assert(number.boundDenominator > 0);
-            return number.boundDenominator;
-        }
-        return 1;
-    };
-
-    std::int64_t value = baseValue(number.base);
-    auto denominator = baseDenominator(number.base);
-    if (number.multiplierBase)
-    {
-        value = saturatingMultiply(value, baseValue(*number.multiplierBase));
-        denominator = saturatingMultiply(
-            denominator,
-            baseDenominator(*number.multiplierBase));
-    }
-    const auto percentageDenominator = saturatingMultiply(denominator, 100);
+    using enum EffectNumberBase;
+    const auto& scope = context.scope;
+    const auto& owner = *scope.owner;
+    int layers = 1;
     if (number.statusScale == StatusNumberScale::PerContributionLayer)
+        layers = scope.statusContribution->quantity;
+    const auto scaled = [&](std::int64_t value, int divisor = 1)
     {
-        assert(context.scope.statusContribution);
-        assert(context.scope.statusContribution->quantity > 0);
-        const auto percentageNumerator = saturatingMultiply(value, number.percent);
-        const auto flatNumerator = saturatingMultiply(
-            number.flat,
-            percentageDenominator);
-        value = roundEffectRatio(
-            saturatingMultiply(
-                saturatingAdd(percentageNumerator, flatNumerator),
-                context.scope.statusContribution->quantity),
-            percentageDenominator,
-            number.rounding);
-    }
-    else
+        return scaleEffectAmount(number, value, divisor, layers);
+    };
+    switch (number.base)
     {
-        value = roundEffectRatio(
-            saturatingMultiply(value, number.percent),
-            percentageDenominator,
-            number.rounding);
-        value = saturatingAdd(value, number.flat);
-    }
-    if (number.minimum)
+    case Constant:
+    case Captured: return passiveEffectAmount(number, layers);
+    case SourceStar: return scaled(owner.star);
+    case SourceComboPoints:
+        assert(scope.binding.kind == EffectSourceKind::Combo && scope.binding.comboPoints > 0);
+        return scaled(scope.binding.comboPoints);
+    case SourceMaxHp: return scaled(owner.maxHp);
+    case AttackByMissingHp:
+    case SourceMissingHpRatio:
     {
-        value = std::max(value, static_cast<std::int64_t>(*number.minimum));
+        std::int64_t missing = std::clamp(owner.maxHp - owner.hp, 0, owner.maxHp);
+        if (number.base == AttackByMissingHp) missing *= owner.attack;
+        return scaled(missing, owner.maxHp);
     }
-    if (number.maximum)
-    {
-        value = std::min(value, static_cast<std::int64_t>(*number.maximum));
+    case SourceCurrentMpRatio: return scaled(std::clamp(owner.mp, 0, owner.maxMp), owner.maxMp);
+    case ApplicationTargetMaxHp:
+    case TargetMaxHp: return scaled(target.maxHp);
+    case TargetCurrentHp: return scaled(target.hp);
+    case TargetCurrentCooldown: return scaled(target.activeCooldown);
+    case FinalHpDamage: return scaled(std::get<DamageEventData>(context.payload).finalHpDamage);
     }
-    return clampToInt(value);
+    std::unreachable();
 }
 
 namespace
 {
 
-std::pmr::vector<int> selectTargetsWithResource(const EffectSelector& selector,
+std::pmr::vector<const EffectUnitSnapshot*> selectTargetsWithResource(const EffectSelector& selector,
     const EffectEventContext& context,
     BattleRuntimeRandom& random,
     const std::function<bool(const EffectUnitSnapshot&)>& candidateFilter,
     std::pmr::memory_resource* memoryResource)
 {
     std::pmr::vector<const EffectUnitSnapshot*> candidates(memoryResource);
-    SelectorOrdering ordering = SelectorOrdering::UnitId;
     const Pointf center = selector.kind == EffectSelectorKind::NearestEnemies ||
                                   selector.kind == EffectSelectorKind::FarthestEnemy
         ? context.scope.owner->position
         : selectorCenter(context);
-    const EffectUnitSnapshot* requiredTarget = selector.requiredTarget
-        ? requiredTargetSnapshot(*selector.requiredTarget, context)
-        : nullptr;
+    const EffectUnitSnapshot* requiredTarget = nullptr;
+    if (selector.requiredTarget == EffectRequiredTarget::HitTarget) requiredTarget = transactionTargetSnapshot(context);
+    if (selector.requiredTarget == EffectRequiredTarget::Self) requiredTarget = context.scope.owner;
     if (selector.requiredTarget
         && (!requiredTarget
             || !requiredTarget->alive
@@ -2852,7 +1321,6 @@ std::pmr::vector<int> selectTargetsWithResource(const EffectSelector& selector,
     case EffectSelectorKind::SourceUnit:
         addDirect(sourceSnapshot(context));
         break;
-    case EffectSelectorKind::TransactionTarget:
     case EffectSelectorKind::HitTarget:
         addDirect(transactionTargetSnapshot(context));
         break;
@@ -2862,21 +1330,9 @@ std::pmr::vector<int> selectTargetsWithResource(const EffectSelector& selector,
             addDirect(snapshotForTarget(context, *unitId));
         }
         break;
-    case EffectSelectorKind::ComboMembers:
-    case EffectSelectorKind::AllLivingUnits:
-    case EffectSelectorKind::Allies:
-    case EffectSelectorKind::Enemies:
-    case EffectSelectorKind::LowestHpAllies:
-    case EffectSelectorKind::LowestMpAllies:
-    case EffectSelectorKind::HighestMpEnemy:
-    case EffectSelectorKind::StrongestEnemies:
-    case EffectSelectorKind::NearestEnemies:
-    case EffectSelectorKind::FarthestEnemy:
-    case EffectSelectorKind::UnitsInRadius:
-    case EffectSelectorKind::UnitsInSquare:
-    case EffectSelectorKind::AlliesUsingMartialCategory:
-        candidates.reserve(context.header.battle.units().size());
-        for (const auto& unit : context.header.battle.units())
+    default:
+        candidates.reserve(context.header.battle.units.size());
+        for (const auto& unit : context.header.battle.units)
         {
             if (!unit.alive
                 || (candidateFilter && !candidateFilter(unit))
@@ -2886,30 +1342,10 @@ std::pmr::vector<int> selectTargetsWithResource(const EffectSelector& selector,
                 continue;
             }
 
-            switch (selector.kind)
+            if (selector.kind == EffectSelectorKind::UnitsInRadius)
             {
-            case EffectSelectorKind::UnitsInRadius:
-            {
-                const double radius = static_cast<double>(selector.radiusTiles) * context.header.battle.tileWidth();
-                if (distanceSquared(unit.position, center) > radius * radius)
-                {
-                    continue;
-                }
-                break;
-            }
-            case EffectSelectorKind::UnitsInSquare:
-            {
-                const double halfSide = static_cast<double>(selector.squareSideTiles) *
-                                        context.header.battle.tileWidth() / 2.0;
-                if (std::abs(static_cast<double>(unit.position.x) - center.x) > halfSide
-                    || std::abs(static_cast<double>(unit.position.y) - center.y) > halfSide)
-                {
-                    continue;
-                }
-                break;
-            }
-            default:
-                break;
+                const double radius = static_cast<double>(selector.radiusTiles) * context.header.battle.tileWidth;
+                if (distanceSquared(unit.position, center) > radius * radius) continue;
             }
             candidates.push_back(&unit);
         }
@@ -2924,96 +1360,57 @@ std::pmr::vector<int> selectTargetsWithResource(const EffectSelector& selector,
         });
     }
 
-    switch (selector.kind)
+    const auto rank = [&](const auto* lhs, const auto* rhs)
     {
-    case EffectSelectorKind::LowestHpAllies: ordering = SelectorOrdering::LowestHpRatio; break;
-    case EffectSelectorKind::LowestMpAllies: ordering = SelectorOrdering::LowestMp; break;
-    case EffectSelectorKind::HighestMpEnemy: ordering = SelectorOrdering::HighestMp; break;
-    case EffectSelectorKind::StrongestEnemies: ordering = SelectorOrdering::Strongest; break;
-    case EffectSelectorKind::NearestEnemies: ordering = SelectorOrdering::Nearest; break;
-    case EffectSelectorKind::FarthestEnemy: ordering = SelectorOrdering::Farthest; break;
-    default: ordering = SelectorOrdering::UnitId; break;
-    }
-
+        return compareTargets(selector.kind, center, *lhs, *rhs);
+    };
     std::ranges::sort(candidates, [&](const auto* lhs, const auto* rhs)
     {
-        bool lhsFirst = false;
-        bool tied = false;
-        switch (ordering)
-        {
-        case SelectorOrdering::UnitId:
-            tied = true;
-            break;
-        case SelectorOrdering::LowestHpRatio:
-            tied = ratioEqual(lhs->hp, lhs->maxHp, rhs->hp, rhs->maxHp);
-            lhsFirst = ratioLess(lhs->hp, lhs->maxHp, rhs->hp, rhs->maxHp);
-            break;
-        case SelectorOrdering::LowestMp:
-            tied = lhs->mp == rhs->mp;
-            lhsFirst = lhs->mp < rhs->mp;
-            break;
-        case SelectorOrdering::HighestMp:
-            tied = lhs->mp == rhs->mp;
-            lhsFirst = lhs->mp > rhs->mp;
-            break;
-        case SelectorOrdering::Strongest:
-        {
-            const auto score = [](const EffectUnitSnapshot& unit)
-            {
-                std::int64_t result = unit.cost > 0 ? 1 : 0;
-                for (int index = 0; index < unit.star; ++index)
-                {
-                    result = saturatingMultiply(result, unit.cost);
-                }
-                return result;
-            };
-            const auto lhsScore = score(*lhs);
-            const auto rhsScore = score(*rhs);
-            tied = lhsScore == rhsScore && lhs->maxHp == rhs->maxHp;
-            lhsFirst = lhsScore != rhsScore
-                ? lhsScore > rhsScore
-                : lhs->maxHp > rhs->maxHp;
-            break;
-        }
-        case SelectorOrdering::Nearest:
-            tied = distanceSquared(lhs->position, center) == distanceSquared(rhs->position, center);
-            lhsFirst = distanceSquared(lhs->position, center) < distanceSquared(rhs->position, center);
-            break;
-        case SelectorOrdering::Farthest:
-            tied = distanceSquared(lhs->position, center) == distanceSquared(rhs->position, center);
-            lhsFirst = distanceSquared(lhs->position, center) > distanceSquared(rhs->position, center);
-            break;
-        }
-        return tied ? lhs->id < rhs->id : lhsFirst;
+        const auto order = rank(lhs, rhs);
+        return order == 0 ? lhs->id < rhs->id : order < 0;
     });
-
-    if (selector.tieBreak == EffectTieBreak::BattleRandom && candidates.size() > 1)
+    if (selector.tieBreak == EffectTieBreak::BattleRandom)
     {
-        randomizeTieGroups(candidates, ordering, center, random);
+        for (std::size_t begin = 0; begin < candidates.size();)
+        {
+            std::size_t end = begin + 1;
+            while (end < candidates.size() && rank(candidates[begin], candidates[end]) == 0) ++end;
+            for (auto index = end; index > begin + 1; --index)
+            {
+                const auto offset = random.nextInt(static_cast<int>(index - begin));
+                std::swap(candidates[index - 1], candidates[begin + offset]);
+            }
+            begin = end;
+        }
     }
     const int targetCount = selector.kind == EffectSelectorKind::HighestMpEnemy ||
             selector.kind == EffectSelectorKind::FarthestEnemy
         ? 1
         : selector.count;
-    const int remainingTargetCount = targetCount > 0
-        ? std::max(0, targetCount - (requiredTarget ? 1 : 0))
-        : 0;
-    if (targetCount > 0 && candidates.size() > static_cast<std::size_t>(remainingTargetCount))
+    if (targetCount > 0)
     {
-        candidates.resize(static_cast<std::size_t>(remainingTargetCount));
+        const auto slots = static_cast<std::size_t>(targetCount) - (requiredTarget != nullptr);
+        if (candidates.size() > slots) candidates.resize(slots);
     }
+    if (requiredTarget) candidates.insert(candidates.begin(), requiredTarget);
+    return candidates;
+}
 
-    std::pmr::vector<int> result(memoryResource);
-    result.reserve(candidates.size() + (requiredTarget ? 1 : 0));
-    if (requiredTarget)
+std::pmr::vector<const EffectUnitSnapshot*> eligibleTargets(const EffectRule& rule,
+    const EffectEventContext& context, BattleRuntimeRandom& random, std::pmr::memory_resource* memory)
+{
+    auto targets = selectTargetsWithResource(rule.selector, context, random, {}, memory);
+    // Selection uses the board. Conditions and amounts see the event's before-state for its participants.
+    for (auto& target : targets)
     {
-        result.push_back(requiredTarget->id);
+        target = snapshotForTarget(context, target->id);
+        assert(target);
     }
-    for (const auto* unit : candidates)
+    std::erase_if(targets, [&](const auto* target)
     {
-        result.push_back(unit->id);
-    }
-    return result;
+        return !conditionsSatisfied(rule.conditions, context, *target);
+    });
+    return targets;
 }
 
 }  // namespace
@@ -3026,293 +1423,40 @@ std::vector<int> BattleEffectSystem::selectTargets(const EffectSelector& selecto
     std::array<std::byte, 4096> buffer;
     std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
     const auto targets = selectTargetsWithResource(selector, context, random, candidateFilter, &memory);
-    // Public results may be retained by commands; do not leak the query's short-lived arena past this boundary.
-    return { targets.begin(), targets.end() };
-}
-
-namespace
-{
-
-EffectNumber& canonicalPoisonDamageNumber(StatusBehaviorDefinition& behavior)
-{
-    const auto capability = canonicalPoisonDamageCapability(behavior);
-    assert(capability && capability->damage);
-    const auto* canonicalNumber = &capability->damage->amount;
-    for (auto& rule : behavior.rules)
-    {
-        for (auto& action : rule.actions)
-        {
-            auto* damage = std::get_if<DealDamageAction>(&action.value);
-            if (damage && &damage->amount == canonicalNumber)
-                return damage->amount;
-        }
-    }
-    std::unreachable();
-}
-
-void normalizeNestedStatusBehaviorIdentity(EffectAction& action);
-
-void normalizeStatusBehaviorIdentity(StatusBehaviorDefinition& behavior)
-{
-    for (std::size_t ruleIndex = 0; ruleIndex < behavior.rules.size(); ++ruleIndex)
-    {
-        auto& rule = behavior.rules[ruleIndex];
-        rule.id = EffectRuleId{ ruleIndex + 1 };
-        for (auto& action : rule.actions)
-            normalizeNestedStatusBehaviorIdentity(action);
-    }
-}
-
-void normalizeNestedApplicationBehavior(ApplyStatusAction& application)
-{
-    if (!application.behavior) return;
-    auto normalized = std::make_shared<StatusBehaviorDefinition>(
-        *application.behavior);
-    normalizeStatusBehaviorIdentity(*normalized);
-    application.behavior = std::move(normalized);
-}
-
-void normalizeNestedStatusBehaviorIdentity(EffectAction& action)
-{
-    std::visit(
-        [](auto& typed)
-        {
-            using T = std::decay_t<decltype(typed)>;
-            if constexpr (std::is_same_v<T, ApplyStatusAction>)
-            {
-                normalizeNestedApplicationBehavior(typed);
-            }
-            else if constexpr (std::is_same_v<T, ConsumeStatusAction>
-                || std::is_same_v<T, ConsumeThisStatusAction>)
-            {
-                if (typed.whenDepleted)
-                    normalizeNestedApplicationBehavior(*typed.whenDepleted);
-            }
-            else if constexpr (std::is_same_v<T,
-                std::shared_ptr<ConditionalEffectAction>>)
-            {
-                assert(typed);
-                auto normalized = std::make_shared<ConditionalEffectAction>(*typed);
-                for (auto& nested : normalized->whenTrue)
-                    normalizeNestedStatusBehaviorIdentity(nested);
-                for (auto& nested : normalized->whenFalse)
-                    normalizeNestedStatusBehaviorIdentity(nested);
-                typed = std::move(normalized);
-            }
-        },
-        action.value);
-}
-
-std::shared_ptr<const StatusBehaviorDefinition> normalizedPoisonMergeBehavior(
-    const StatusBehaviorDefinition& behavior)
-{
-    auto normalized = std::make_shared<StatusBehaviorDefinition>(behavior);
-    normalizeStatusBehaviorIdentity(*normalized);
-    canonicalPoisonDamageNumber(*normalized).percent = 0;
-    return normalized;
-}
-
-bool poisonMergeBehaviorsEquivalent(
-    const StatusBehaviorDefinition& lhs,
-    const StatusBehaviorDefinition& rhs)
-{
-    return statusBehaviorsEquivalent(
-        normalizedPoisonMergeBehavior(lhs),
-        normalizedPoisonMergeBehavior(rhs));
-}
-
-bool sumsSameEventPoisonDamage(const ApplyStatusEffectCommand& command)
-{
-    return command.status == BattleStatusKind::Poison
-        && command.poisonSameEventMerge
-            == PoisonSameEventMerge::SumDamagePercent;
-}
-
-void aggregateEventPoisonDamagePercent(std::vector<EffectCommand>& commands)
-{
-    if (commands.empty()
-        || std::ranges::none_of(commands, [](const EffectCommand& command)
-        {
-            const auto* status = std::get_if<ApplyStatusEffectCommand>(&command.value);
-            return status && sumsSameEventPoisonDamage(*status);
-        }))
-    {
-        return;
-    }
-    std::ranges::stable_sort(commands, [](const auto& lhs, const auto& rhs)
-    {
-        return effectExecutionOrderKey(lhs.metadata)
-            < effectExecutionOrderKey(rhs.metadata);
-    });
-    std::vector<EffectCommand> aggregated;
-    aggregated.reserve(commands.size());
-    for (auto& command : commands)
-    {
-        auto* status = std::get_if<ApplyStatusEffectCommand>(&command.value);
-        if (!status || !sumsSameEventPoisonDamage(*status))
-        {
-            aggregated.push_back(std::move(command));
-            continue;
-        }
-
-        assert(status->status == BattleStatusKind::Poison);
-        assert(status->stack == EffectStackPolicy::KeepStrongest);
-        const auto sameAggregateTarget = [&](EffectCommand& candidate)
-        {
-            const auto* existing = std::get_if<ApplyStatusEffectCommand>(&candidate.value);
-            return existing
-                && sumsSameEventPoisonDamage(*existing)
-                && candidate.metadata.targetUnitId == command.metadata.targetUnitId
-                && candidate.metadata.binding.ownerUnitId == command.metadata.binding.ownerUnitId
-                && existing->behavior
-                && status->behavior
-                && poisonMergeBehaviorsEquivalent(
-                    *existing->behavior,
-                    *status->behavior);
-        };
-        const auto existingCommand = std::find_if(
-            aggregated.begin(), aggregated.end(), sameAggregateTarget);
-        if (existingCommand == aggregated.end())
-        {
-            aggregated.push_back(std::move(command));
-            continue;
-        }
-
-        auto& existing = std::get<ApplyStatusEffectCommand>(existingCommand->value);
-        assert(existing.behavior);
-        assert(status->behavior);
-        auto combinedBehavior = std::make_shared<StatusBehaviorDefinition>(
-            *existing.behavior);
-        auto& existingDamage = canonicalPoisonDamageNumber(*combinedBehavior);
-        auto addedBehavior = *status->behavior;
-        const auto& addedDamage = canonicalPoisonDamageNumber(addedBehavior);
-        existingDamage.percent = clampToInt(saturatingAdd(
-            existingDamage.percent,
-            addedDamage.percent));
-        existing.behavior = std::move(combinedBehavior);
-        existing.durationFrames = std::max(existing.durationFrames, status->durationFrames);
-        existing.stacks = std::max(existing.stacks, status->stacks);
-    }
-
-    for (auto& command : aggregated)
-    {
-        if (auto* status = std::get_if<ApplyStatusEffectCommand>(&command.value);
-            status && sumsSameEventPoisonDamage(*status))
-        {
-            status->poisonSameEventMerge = PoisonSameEventMerge::None;
-        }
-    }
-    commands = std::move(aggregated);
-}
-
-}  // namespace
-
-ModifyAttributeEffectCommand prepareModifyAttribute(
-    const ModifyAttributeAction& action, int amount)
-{
-    return {
-        .attribute = action.attribute,
-        .amount = amount,
-        .operation = action.operation,
-        .durationFrames = action.durationFrames,
-        .stack = action.stack,
-        .stackLimit = action.stackLimit,
-        .stackScope = action.stackScope,
-    };
-}
-
-ModifyDamageEffectCommand prepareModifyDamage(
-    const ModifyDamageAction& action, int amount)
-{
-    return {
-        .perspective = action.perspective,
-        .stage = action.stage,
-        .channel = action.channel,
-        .amount = amount,
-        .operation = action.operation,
-        .durationFrames = action.durationFrames,
-        .stack = action.stack,
-        .stackLimit = action.stackLimit,
-        .stackScope = action.stackScope,
-    };
+    std::vector<int> ids;
+    ids.reserve(targets.size());
+    for (const auto* target : targets) ids.push_back(target->id);
+    return ids;
 }
 
 ChangeResourceEffectCommand prepareChangeResource(
     const ChangeResourceAction& action, ResourceEffectAmount amount,
-    std::vector<int> destinations)
+    int transferDestinationId)
 {
     return {
         .resource = action.resource,
         .amount = std::move(amount),
         .kind = action.kind,
-        .healKind = action.healKind,
         .healSourcePolicy = action.healSourcePolicy,
         .healRequiresFullMp = action.healRequiresFullMp,
-        .transferDestinationUnitIds = std::move(destinations),
+        .transferDestinationId = transferDestinationId,
         .sourceShieldMaxHpPct = action.sourceShieldMaxHpPct,
         .activationLog = action.activationLog,
     };
 }
 
-ModifyAttackEffectCommand prepareModifyAttack(
-    const ModifyAttackAction& action, std::optional<int> damageOverride,
-    std::optional<ResolvedEffectAttackSource> source)
-{
-    return {
-        .pattern = action.pattern,
-        .strengthPct = action.strengthPct,
-        .through = action.through,
-        .tracking = action.tracking,
-        .mainProjectile = action.mainProjectile,
-        .sameTargetHitLimit = action.sameTargetHitLimit,
-        .projectileClearRadiusPct = action.projectileClearRadiusPct,
-        .targets = action.targets,
-        .propagation = action.propagation,
-        .addToBaseAttack = action.addToBaseAttack,
-        .source = source,
-        .damageOverride = damageOverride,
-        .damageKind = action.damageKind,
-        .runtimeBehavior = action.runtimeBehavior,
-        .independentProjectile = action.independentProjectile,
-        .activationLog = action.activationLog,
-    };
-}
-
-ModifyCastEffectCommand prepareModifyCast(
-    const ModifyCastAction& action, std::optional<int> mpCost)
-{
-    return {
-        .mpCost = mpCost,
-        .rangeMode = action.rangeMode,
-        .projectileSpeedPct = action.projectileSpeedPct,
-        .selectDistanceOverride = action.selectDistanceOverride,
-        .travelPct = action.travelPct,
-        .additionalProjectiles = action.additionalProjectiles,
-        .mobility = action.mobility,
-        .autoUltimate = action.autoUltimate,
-        .replacementPattern = action.replacementPattern,
-        .freeAdditionalCast = action.freeAdditionalCast,
-        .propagation = action.propagation,
-    };
-}
-
 DealDamageEffectCommand prepareDealDamage(
-    const DealDamageAction& action, int amount, int transactionCount)
+    const DealDamageAction& action, int amount)
 {
     EffectDamageDelivery delivery{
-        .area = action.area,
-        .perCast = action.perCast,
+        .squareSideTiles = action.squareSideTiles,
         .areaProjectiles = action.areaProjectiles,
     };
-    if (action.areaProjectiles && action.amount.base == EffectNumberBase::SourceMaxHp)
-    {
-        delivery.projectileSourceMaxHpPercent = action.amount.percent;
-        if (!action.amount.multiplierBase && action.amount.flat == 0 && action.amount.percent > 0)
-            delivery.displayedSourceMaxHpPercent = action.amount.percent;
-    }
+    if (action.areaProjectiles && action.amount.base == EffectNumberBase::SourceMaxHp
+        && action.amount.flat == 0 && action.amount.percent > 0)
+        delivery.displayedSourceMaxHpPercent = action.amount.percent;
     return {
         .amount = amount,
-        .transactionCount = transactionCount,
         .kind = action.kind,
         .modifierPass = action.appliesDamageModifiers ? DamageModifierPass::Full : DamageModifierPass::None,
         .triggersHurtInvincibility = action.triggersHurtInvincibility,
@@ -3320,85 +1464,14 @@ DealDamageEffectCommand prepareDealDamage(
     };
 }
 
-ApplyStatusEffectCommand prepareStatusApplication(
-    const ApplyStatusAction& action,
-    int durationFrames,
-    std::shared_ptr<const StatusBehaviorDefinition> behavior)
-{
-    ApplyStatusEffectCommand command;
-    command.status = action.status;
-    command.durationFrames = durationFrames;
-    command.behavior = std::move(behavior);
-    command.poisonSameEventMerge = action.poisonSameEventMerge;
-    const auto quantity = lowerStatusQuantity(action);
-    command.stacks = quantity.stacks;
-    command.stack = lowerStatusReapplication(action);
-    command.stackLimit = quantity.stackLimit;
-    const auto storage = statusCatalogEntry(action.status).storage;
-    if (storage == StatusStorageModel::SharedLayerDebuff)
-    {
-        command.targetTotalLimit = command.stackLimit;
-        command.stackLimit.reset();
-    }
-    else if (storage != StatusStorageModel::ProducerOwnedContributions)
-    {
-        command.stackLimit.reset();
-    }
-    if (action.status == BattleStatusKind::Poison)
-    {
-        // Poison is governed by its explicit strongest/same-event group
-        // reducer. Trigger charges describe the winning group clock rather
-        // than a producer-family capacity and therefore do not participate in
-        // family-limit identity.
-        command.stackLimit.reset();
-    }
-    if (std::holds_alternative<NoStatusQuantity>(action.quantity)
-        && command.behavior
-        && statusCatalogEntry(action.status).storage
-            == StatusStorageModel::ProducerOwnedContributions)
-    {
-        // Duration-only authored behaviors still need a finite holder-local
-        // producer-family allocation. A runtime alias or a newly bound value
-        // can refresh the existing immutable generation's duration, but cannot
-        // accumulate another active copy or replace its bound behavior values.
-        command.stackLimit = 1;
-    }
-    return command;
-}
-
-RemoveStatusEffectCommand prepareStatusRemoval(
-    const RemoveStatusAction& action, const EffectCommandMetadata& metadata)
-{
-    return { {
-        .statuses = action.statuses,
-        .filter = resolveStatusContributionFilter(
-            action.source, metadata.binding, metadata.statusContribution),
-        .negativeOnly = action.negativeOnly,
-        .controlOnly = action.controlOnly,
-        .clearCurrentActionStagger = action.clearCurrentActionStagger,
-        .count = action.count,
-        .order = action.order,
-    } };
-}
-
 const BattleCastProvenance* effectEventCastProvenance(const EffectEventPayload& payload)
 {
     return std::visit(Overloaded{
-        [](const CastPlanEventData& data) { return &data.provenance; },
-        [](const CastCommitEventData& data) { return &data.provenance; },
+        [](const CastEventData& data) { return &data.provenance; },
         [](const AttackEventData& data) { return &data.provenance.cast; },
-        [](const HitEventData& data) { return &data.provenance.cast; },
         [](const CastAggregateEventData& data) { return &data.provenance; },
-        [](const HealRequestEventData& data) { return data.cast ? &*data.cast : nullptr; },
-        [](const HealResultEventData& data) { return data.request.cast ? &*data.request.cast : nullptr; },
-        [&](const DamageResultEventData& data) {
+        [&](const DamageEventData& data) {
             return effectDamageCastProvenance(data.origin);
-        },
-        [&](const ShieldBreakEventData& data) {
-            return effectDamageCastProvenance(data.cause);
-        },
-        [&](const DeathEventData& data) {
-            return effectDamageCastProvenance(data.cause);
         },
         [](const auto&) -> const BattleCastProvenance* { return nullptr; },
     }, payload);
@@ -3406,10 +1479,7 @@ const BattleCastProvenance* effectEventCastProvenance(const EffectEventPayload& 
 
 const BattleCastProvenance* effectCastProvenance(const EffectEventContext& context)
 {
-    if (context.scope.cast) return &*context.scope.cast;
-    // Cast provenance on heals is only for downstream command attribution and does not restrict the healed unit's skill rules.
-    if (std::holds_alternative<HealRequestEventData>(context.payload)
-        || std::holds_alternative<HealResultEventData>(context.payload)) return nullptr;
+    if (const auto* cast = triggeringCast(context.scope.borrowed)) return cast;
     return effectEventCastProvenance(context.payload);
 }
 
@@ -3417,15 +1487,8 @@ const BattleAttackProvenance* effectEventAttackProvenance(const EffectEventPaylo
 {
     return std::visit(Overloaded{
         [](const AttackEventData& data) { return &data.provenance; },
-        [](const HitEventData& data) { return &data.provenance; },
-        [&](const DamageResultEventData& data) {
+        [&](const DamageEventData& data) {
             return effectDamageAttackProvenance(data.origin);
-        },
-        [&](const ShieldBreakEventData& data) {
-            return effectDamageAttackProvenance(data.cause);
-        },
-        [&](const DeathEventData& data) {
-            return effectDamageAttackProvenance(data.cause);
         },
         [](const auto&) -> const BattleAttackProvenance* { return nullptr; },
     }, payload);
@@ -3433,144 +1496,15 @@ const BattleAttackProvenance* effectEventAttackProvenance(const EffectEventPaylo
 
 const BattleAttackProvenance* effectAttackProvenance(const EffectEventContext& context)
 {
-    if (context.scope.attack) return &*context.scope.attack;
+    if (const auto* attack = std::get_if<BattleAttackProvenance>(&context.scope.borrowed)) return attack;
     return effectEventAttackProvenance(context.payload);
 }
 
-void BattleEffectSystem::finalizeEventDispatch(
-    BattleEffectRuleStore& store,
-    const EffectEventContext& context,
-    BattleEffectDispatchResult& result) const
+bool BattleEffectRuleStore::traitApplies(const BoundEffectRule& bound, const EffectEventContext& event)
 {
-    if (context.event == EffectEvent::CastSettled)
-    {
-        const auto* cast = effectCastProvenance(context);
-        assert(cast);
-        for (auto& bound : store.rules_)
-        {
-            std::erase_if(bound.runtime.activationEvaluations, [&](const auto& entry)
-            {
-                return entry.castId == cast->castId.value();
-            });
-        }
-    }
-    aggregateEventPoisonDamagePercent(result.commands);
-    std::ranges::stable_sort(result.commands, [](const auto& lhs, const auto& rhs)
-    {
-        return effectExecutionOrderKey(lhs.metadata)
-            < effectExecutionOrderKey(rhs.metadata);
-    });
-    for (std::uint64_t ordinal = 0; ordinal < result.commands.size(); ++ordinal)
-        result.commands[ordinal].metadata.commandOrdinal = ordinal;
-}
-
-namespace
-{
-
-bool exactRuntimeRuleAvailable(
-    const BoundEffectRule& bound,
-    const EffectEventContext& context)
-{
-    if (!requiresExactRuntimePhaseQuery(bound.rule())
-        || !castScopeMatches(bound, context)) return false;
-    auto ruleContext = context;
-    rewriteScopedRuleContext(bound, ruleContext);
-    return ruleAllowedByPropagation(bound, ruleContext)
-        && ruleMatchesMagicCast(bound, ruleContext)
-        && ruleActivationAvailable(bound.rule(), bound.runtime, context.header.frame);
-}
-
-}  // namespace
-
-bool BattleEffectSystem::hasExactRuntimeRuleCandidates(
-    const BattleEffectRuleStore& store,
-    EffectEvent event,
-    int ownerUnitId) const
-{
-    const auto& indices = store.ruleIndicesByEvent_[static_cast<std::size_t>(event)];
-    return std::ranges::any_of(indices, [&](std::size_t index)
-    {
-        const auto& bound = store.rules_[index];
-        return (bound.rule().observation != EffectObservationScope::Owner
-                || bound.binding.ownerUnitId < 0
-                || bound.binding.ownerUnitId == ownerUnitId)
-            && requiresExactRuntimePhaseQuery(bound.rule());
-    });
-}
-
-bool BattleEffectSystem::hasExactRuntimeRuleCandidates(
-    const BattleEffectRuleStore& store,
-    const EffectEventData& event,
-    int ownerUnitId) const
-{
-    const auto& indices = store.ruleIndicesByEvent_[static_cast<std::size_t>(event.event)];
-    const EffectEventContext context(event);
-    return std::ranges::any_of(indices, [&](std::size_t index)
-    {
-        const auto& bound = store.rules_[index];
-        return (bound.rule().observation != EffectObservationScope::Owner
-                || bound.binding.ownerUnitId < 0
-                || bound.binding.ownerUnitId == ownerUnitId)
-            && exactRuntimeRuleAvailable(bound, context);
-    });
-}
-
-std::pmr::vector<EffectExactRuntimeRuleMatch> BattleEffectSystem::queryExactRuntimeRules(
-    const BattleEffectRuleStore& store,
-    const EffectEventContext& context,
-    BattleRuntimeRandom& random,
-    std::pmr::memory_resource* memoryResource) const
-{
-    if (!eventPayloadMatches(context))
-    {
-        throw std::invalid_argument("EffectEvent 與 typed payload 不相符");
-    }
-
-    const auto& indices = store.ruleIndicesByEvent_[static_cast<std::size_t>(context.event)];
-    std::array<std::byte, 4096> buffer;
-    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-    const auto ordered = orderedRuleIndices(store.rules_, indices, &memory);
-
-    std::pmr::vector<EffectExactRuntimeRuleMatch> result(memoryResource);
-    result.reserve(ordered.size());
-    for (const auto index : ordered)
-    {
-        const auto* bound = &store.rules_[index];
-        if (!requiresExactRuntimePhaseQuery(bound->rule())
-            || !ruleObservesEvent(*bound, context)
-            || !exactRuntimeRuleAvailable(*bound, context))
-        {
-            continue;
-        }
-
-        auto ruleContext = context;
-        rewriteObservedOwner(*bound, ruleContext);
-        rewriteScopedRuleContext(*bound, ruleContext);
-        const auto selectedIds = selectTargetsWithResource(bound->rule().selector, ruleContext, random, {}, &memory);
-        EffectExactRuntimeRuleMatch match{
-            .bound = bound,
-            .luckChancePct = effectOwnerLuckChancePct(*bound, ruleContext),
-            .targetUnitIds = std::pmr::vector<int>{ memoryResource },
-        };
-        match.targetUnitIds.reserve(selectedIds.size());
-        for (const auto unitId : selectedIds)
-        {
-            const auto* target = snapshotForTarget(ruleContext, unitId);
-            if (!target)
-            {
-                throw std::logic_error("selector 傳回了 read view 中不存在的單位");
-            }
-            if (conditionsSatisfied(bound->rule().conditions, ruleContext, *target, true))
-            {
-                match.targetUnitIds.push_back(unitId);
-            }
-        }
-        if (!match.targetUnitIds.empty())
-        {
-            result.push_back(std::move(match));
-        }
-    }
-    return result;
+    auto context = event;
+    return observeRule(bound, context)
+        && conditionsSatisfied(bound.rule().conditions, context, *context.scope.owner);
 }
 
 BattleExecuteContact BattleEffectSystem::executeContactForAttack(
@@ -3588,25 +1522,14 @@ BattleExecuteContact BattleEffectSystem::executeContactForAttack(
         {
             continue;
         }
-        const bool mainHit = !contact.mainHit && actionsContainExecute(rule.actions, true);
+        if (!std::ranges::any_of(rule.actions, isExecute)) continue;
+        const bool mainHit = !contact.mainHit;
         const bool secondaryHit = !contact.secondaryHit
             && rule.event == EffectEvent::HitBeforeDamage
-            && !std::ranges::any_of(rule.conditions, isMainProjectileCondition)
-            && actionsContainExecute(rule.actions, false);
-        if ((!mainHit && !secondaryHit) || !ruleObservesEvent(bound, context)
-            || !castScopeMatches(bound, context))
-        {
-            continue;
-        }
-
-        auto ruleContext = context;
-        rewriteObservedOwner(bound, ruleContext);
-        rewriteScopedRuleContext(bound, ruleContext);
-        if (!ruleAllowedByPropagation(bound, ruleContext)
-            || !ruleMatchesMagicCast(bound, ruleContext))
-        {
-            continue;
-        }
+            && !std::ranges::any_of(rule.conditions, isMainProjectileCondition);
+        if (!mainHit && !secondaryHit) continue;
+        auto observer = context;
+        if (!observeRule(bound, observer)) continue;
         contact.mainHit |= mainHit;
         contact.secondaryHit |= secondaryHit;
         if (contact.mainHit && contact.secondaryHit) break;
@@ -3614,77 +1537,38 @@ BattleExecuteContact BattleEffectSystem::executeContactForAttack(
     return contact;
 }
 
-BattleEffectDispatchResult BattleEffectSystem::dispatch(BattleEffectRuleStore& store,
-                                                        const EffectEventContext& context,
-                                                        BattleRuntimeRandom& random) const
-{
-    if (!eventPayloadMatches(context))
-    {
-        throw std::invalid_argument("EffectEvent 與 typed payload 不相符");
-    }
-    const auto& indices = store.ruleIndicesByEvent_[static_cast<std::size_t>(context.event)];
-    return dispatchRuleIndices(store, context, random, indices);
-}
-
 namespace
 {
 double effectActivationChancePct(const EffectRule& rule, const EffectEventContext& context)
 {
     if (!rule.chancePct) return 100.0;
-    if (const auto* hit = std::get_if<HitEventData>(&context.payload);
-        hit && hit->provenance.cast.sourceUnitId == context.scope.owner->id)
+    if (const auto* hit = std::get_if<AttackEventData>(&context.payload);
+        hit && hit->targetUnitId >= 0 && hit->provenance.cast.sourceUnitId == context.scope.owner->id)
     {
         return hit->provenance.hitProcChancePct(rule.chancePct);
     }
-    if (const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
+    if (const auto* damage = resolvedDamage(context);
         damage && damage->attackerBefore && damage->attackerBefore->id == context.scope.owner->id)
     {
-        if (const auto* attack = std::get_if<EffectAttackDamageOrigin>(&damage->origin))
-            return attack->provenance.hitProcChancePct(rule.chancePct);
+        if (const auto* attack = std::get_if<BattleAttackProvenance>(&damage->origin))
+            return attack->hitProcChancePct(rule.chancePct);
     }
     return *rule.chancePct;
 }
 
 void evaluateOrdinaryRule(
-    EffectStateAccess state,
+    EffectCounterMap& counters,
     std::span<const BoundEffectRule> rules,
     const BoundEffectRuleView& bound,
     EffectRuleRuntimeState& runtime,
-    const EffectEventContext& context,
+    EffectEventContext& context,
     BattleRuntimeRandom& random,
-    BattleEffectDispatchResult& result,
-    std::uint64_t& nextCommandOrdinal)
+    EffectCommands& result)
 {
-    if (bound.rule().event != context.event
-        || !ruleObservesEvent(bound, context)
-        || !castScopeMatches(bound, context))
-    {
-        return;
-    }
-
-    const EffectEventContext* ruleContext = &context;
-    std::optional<EffectEventContext> rewrittenContext;
-    if (bound.rule().observation != EffectObservationScope::Owner
-        || bound.castScope
-        || context.scope.binding != bound.binding)
-    {
-        rewrittenContext.emplace(context);
-        rewriteObservedOwner(bound, *rewrittenContext);
-        rewriteScopedRuleContext(bound, *rewrittenContext);
-        ruleContext = &*rewrittenContext;
-    }
-    if (!ruleAllowedByPropagation(bound, *ruleContext)
-        || !ruleMatchesMagicCast(bound, *ruleContext))
-    {
-        return;
-    }
-    if (requiresExactRuntimePhaseQuery(bound.rule()))
-    {
-        return;
-    }
-
-    if (!ruleActivationAvailable(bound.rule(), runtime, context.header.frame)) return;
-    if (bound.rule().intervalFrames > 0)
+    const auto& rule = bound.rule();
+    assert(rule.event == context.event);
+    if (!observeRule(bound, context) || !ruleActivationAvailable(rule, runtime, context.header.frame)) return;
+    if (rule.intervalFrames > 0)
     {
         assert(context.event == EffectEvent::FrameAdvanced);
         const auto& tick = std::get<FrameTickEventData>(context.payload);
@@ -3695,719 +1579,321 @@ void evaluateOrdinaryRule(
         {
             return;
         }
-        runtime.intervalFramesRemaining = bound.rule().intervalFrames;
+        runtime.intervalFramesRemaining = rule.intervalFrames;
     }
 
     std::array<std::byte, 4096> buffer;
     std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-    const auto selectedIds = selectTargetsWithResource(bound.rule().selector, *ruleContext, random, {}, &memory);
-    if (selectedIds.empty())
+    auto targets = eligibleTargets(rule, context, random, &memory);
+    if (targets.empty()) return;
+    if (rule.naturalCastsOnly)
     {
-        return;
-    }
-
-    std::pmr::vector<const EffectUnitSnapshot*> eligibleTargets(&memory);
-    eligibleTargets.reserve(selectedIds.size());
-    for (const auto unitId : selectedIds)
-    {
-        const auto* target = snapshotForTarget(*ruleContext, unitId);
-        if (!target)
-        {
-            throw std::logic_error("selector 傳回了 read view 中不存在的單位");
-        }
-        if (conditionsSatisfied(bound.rule().conditions, *ruleContext, *target, true))
-        {
-            eligibleTargets.push_back(target);
-        }
-    }
-    if (eligibleTargets.empty())
-    {
-        return;
-    }
-    if (bound.rule().naturalCastsOnly)
-    {
-        const auto* cast = effectCastProvenance(*ruleContext);
+        const auto* cast = effectCastProvenance(context);
         if (!cast || (cast->origin != CastOriginKind::Normal && cast->origin != CastOriginKind::Ultimate))
             return;
     }
-    if (bound.rule().scheduledMpBarReleaseOnly)
+    if (rule.scheduledMpBarReleaseOnly)
     {
-        const auto* commit = std::get_if<CastCommitEventData>(&context.payload);
+        const auto* commit = std::get_if<CastEventData>(&context.payload);
         if (!commit || !commit->scheduledMpBarRelease)
             return;
     }
-    if (bound.rule().everyNthEvent > 0)
+    if (rule.everyNthEvent > 0)
     {
         ++runtime.eligibleEventCount;
-        if ((runtime.eligibleEventCount + bound.rule().eventOrdinalOffset) % bound.rule().everyNthEvent != 0)
+        if ((runtime.eligibleEventCount + rule.eventOrdinalOffset) % rule.everyNthEvent != 0)
         {
             return;
         }
     }
 
-    std::pmr::vector<const EffectUnitSnapshot*> activationTargets(&memory);
-    activationTargets.reserve(eligibleTargets.size());
-    const int luckChancePct = effectOwnerLuckChancePct(bound, *ruleContext);
-    const double chancePct = effectActivationChancePct(bound.rule(), *ruleContext);
-    if (bound.rule().activationLimit)
+    const int luckChancePct = bound.binding.ownerUnitId >= 0 ? context.scope.owner->luckChancePct : 0;
+    const double chancePct = effectActivationChancePct(rule, context);
+    if (const auto& limit = rule.activationLimit)
     {
-        const auto* cast = effectCastProvenance(*ruleContext);
-        if (!cast)
+        const auto* cast = effectCastProvenance(context);
+        assert(cast);
+        std::erase_if(targets, [&](const auto* target)
         {
-            throw std::logic_error("施放範圍觸發限制需要 cast provenance");
-        }
-        activationTargets.reserve(eligibleTargets.size());
-        for (const auto* target : eligibleTargets)
-        {
-            switch (bound.rule().activationLimit->scope)
-            {
-            case EffectActivationScope::PerCast:
-            case EffectActivationScope::PerCastPerTarget:
-            {
-                auto& evaluationCount = activationEvaluation(
-                    runtime,
-                    cast->castId,
-                    bound.rule().activationLimit->scope == EffectActivationScope::PerCast
-                        ? -1 : target->id);
-                if (evaluationCount >= bound.rule().activationLimit->maxEvaluations)
-                {
-                    continue;
-                }
-                // The initial roll and luck retry share a single evaluation quota.
-                ++evaluationCount;
-                break;
-            }
-            }
-            if (random.combatChance(chancePct, luckChancePct))
-            {
-                activationTargets.push_back(target);
-            }
-        }
+            const int targetId = limit->scope == EffectActivationScope::PerCast ? -1 : target->id;
+            auto& evaluations = activationEvaluation(runtime, cast->castId, targetId);
+            if (evaluations >= limit->maxEvaluations) return true;
+            ++evaluations; // An initial roll and its luck retry share one evaluation.
+            return !random.combatChance(chancePct, luckChancePct);
+        });
+        if (targets.empty()) return;
     }
-    else
-    {
-        if (!random.combatChance(chancePct, luckChancePct))
-        {
-            return;
-        }
-        activationTargets = eligibleTargets;
-    }
-    if (activationTargets.empty())
-    {
-        return;
-    }
+    else if (!random.combatChance(chancePct, luckChancePct)) return;
 
     ++runtime.activationCount;
-    if (bound.rule().sharedCooldownFrames > 0)
+    if (rule.sharedCooldownFrames > 0)
     {
         runtime.sharedCooldownUntilFrame =
             static_cast<std::int64_t>(context.header.frame)
-            + bound.rule().sharedCooldownFrames;
+            + rule.sharedCooldownFrames;
     }
-    EffectRuleActivation activation{
-        .binding = bound.binding,
-        .ruleId = bound.rule().id,
-    };
-    activation.targetUnitIds.reserve(activationTargets.size());
-    for (const auto* target : activationTargets)
-    {
-        activation.targetUnitIds.push_back(target->id);
-    }
-    result.activations.push_back(std::move(activation));
-
     CommandEmitter emitter{
-        .state = state,
+        .counters = counters,
         .rules = rules,
         .bound = bound,
-        .context = *ruleContext,
+        .context = context,
         .random = random,
-        .commands = result.commands,
-        .nextCommandOrdinal = nextCommandOrdinal,
+        .commands = result,
     };
-    const int repetitionCount = bound.rule().repetitionCount
-        ? emitter.evaluate(*bound.rule().repetitionCount, *ruleContext->scope.owner)
-        : 1;
-    assert(repetitionCount > 0);
-    const auto authoredLeafCount = std::accumulate(
-        bound.rule().actions.begin(),
-        bound.rule().actions.end(),
-        std::uint64_t{},
-        [](std::uint64_t count, const EffectAction& action)
-        {
-            return saturatingAdd(count, authoredActionLeafCount(action));
-        });
-    const auto emittedActionCount = saturatingMultiply(
-        static_cast<std::uint64_t>(repetitionCount),
-        authoredLeafCount);
-    assert(emittedActionCount <= std::numeric_limits<std::uint32_t>::max());
-    for (int repetition = 0; repetition < repetitionCount; ++repetition)
+    const auto& actions = rule.actions;
+    for (std::uint32_t action = 0; action < actions.size(); ++action)
     {
-        std::uint64_t authoredActionOffset{};
-        for (const auto& action : bound.rule().actions)
-        {
-            const auto actionOrder = static_cast<std::uint32_t>(repetition)
-                * static_cast<std::uint32_t>(authoredLeafCount)
-                + static_cast<std::uint32_t>(authoredActionOffset);
-            for (std::uint32_t targetOrder = 0;
-                 targetOrder < static_cast<std::uint32_t>(activationTargets.size());
-                 ++targetOrder)
-            {
-                emitter.emit(action,
-                             *activationTargets[targetOrder],
-                             actionOrder,
-                             static_cast<std::uint32_t>(authoredActionOffset),
-                             targetOrder);
-            }
-            authoredActionOffset = saturatingAdd(
-                authoredActionOffset,
-                authoredActionLeafCount(action));
-        }
+        for (const auto* target : targets)
+            emitter.emit(actions[action], *target, action);
     }
 }
+
+struct PendingRule
+{
+    EffectExecutionOrderKey order;
+    std::size_t index{};
+    BattleStatusContribution* status{};
+    std::size_t insertionOrder{};
+
+    BoundEffectRuleView bound(std::span<const BoundEffectRule> rules) const
+    {
+        if (!status) return rules[index];
+        return { status->source.binding, status->behavior->rules[order.behaviorRuleOrder], order.producerRuleOrder };
+    }
+
+    EffectRuleRuntimeState& runtime(std::span<BoundEffectRule> rules) const
+    {
+        return status ? status->behaviorRuntime[order.behaviorRuleOrder] : rules[index].runtime;
+    }
+
+    EffectEventContext observation(const EffectEventContext& event, const BoundEffectRuleView& rule) const
+    {
+        auto context = event;
+        if (status)
+        {
+            context.scope.statusContribution = EffectStatusContributionContext{
+                .holderUnitId = order.holderUnitId,
+                .sourceUnitId = status->source.binding.ownerUnitId,
+                .kind = status->kind,
+                .quantity = status->stacks,
+                .appliedSequence = status->appliedSequence,
+                .producerRuleId = *status->source.ruleId,
+                .producerRuleOrder = order.producerRuleOrder,
+                .producerActionOrder = order.producerActionOrder,
+                .behaviorRuleOrder = order.behaviorRuleOrder,
+            };
+        }
+        else if (event.event == EffectEvent::FrameAdvanced)
+            context.scope.owner = event.header.battle.findUnit(rule.binding.ownerUnitId);
+        return context;
+    }
+};
+
+bool changesStatus(const EffectCommand& command)
+{
+    const auto& value = command.value;
+    if (const auto* resource = std::get_if<ChangeResourceEffectCommand>(&value))
+        return resource->resource == BattleResource::StatusShield || resource->resource == BattleResource::StaggerShield
+            || resource->resource == BattleResource::ControlImmunityFrames;
+    if (const auto* damage = std::get_if<ModifyDamageEffectCommand>(&value))
+        return damage->persistent();
+    // Timed modifiers can consume shields and take a slot in a limited cleanse.
+    return std::holds_alternative<ModifyAttributeEffectCommand>(value)
+        || std::holds_alternative<ApplyStatusAction>(value)
+        || std::holds_alternative<ConsumeThisStatusAction>(value)
+        || std::holds_alternative<RemoveStatusAction>(value)
+        || std::holds_alternative<SpreadPoisonAction>(value);
+}
+
+void predictStatusChanges(const BattleRuntimeState& state, std::unique_ptr<BattleRuntimeState>& prediction,
+    std::span<const EffectCommand> commands)
+{
+    if (std::ranges::none_of(commands, changesStatus)) return;
+    if (!prediction)
+    {
+        // Only actual commands can invalidate a later status. The reducer needs
+        // the roster and modifiers, never the live casts, rules or attack world.
+        prediction = std::make_unique<BattleRuntimeState>();
+        prediction->units = state.units;
+        prediction->gridTransform = state.gridTransform;
+        prediction->movement.frame = state.movement.frame;
+        prediction->effectCommands = state.effectCommands;
+    }
+    // A damage action defers the rest of its rule until damage has been resolved.
+    while (!commands.empty())
+    {
+        const auto action = commands.front().metadata.actionOrder;
+        bool delayed = false;
+        do
+        {
+            delayed |= CoreDetail::reduceEffectCommand(*prediction, commands.front());
+            commands = commands.subspan(1);
+        } while (!commands.empty() && commands.front().metadata.actionOrder == action);
+        if (delayed) break;
+    }
+}
+
+bool isHitPoison(const EffectRule& rule)
+{
+    if (rule.event != EffectEvent::HitBeforeDamage || rule.actions.size() != 1) return false;
+    const auto* status = std::get_if<ApplyStatusAction>(&rule.actions.front());
+    return status && status->status == BattleStatusKind::Poison
+        && status->stack == EffectStackPolicy::KeepStrongest;
+}
+
+// All on-hit poison belongs to this attacker and contact. Keep the first
+// producer's credit, the longest clock, and the sum of the damage percentages.
+void mergeHitPoison(EffectCommand& first, const EffectCommand& next)
+{
+    assert(first.metadata.binding.ownerUnitId == next.metadata.binding.ownerUnitId);
+    assert(first.metadata.targetUnitId == next.metadata.targetUnitId);
+    auto& poison = std::get<ApplyStatusAction>(first.value);
+    const auto& added = std::get<ApplyStatusAction>(next.value);
+    poison.durationFrames = std::max(poison.durationFrames, added.durationFrames);
+    poison.stacks = std::max(poison.stacks, added.stacks);
+    poison.behavior = poisonStatusBehavior(battleSaturatedAdd(
+        poisonDamagePercent(poison.behavior), poisonDamagePercent(added.behavior)));
+}
+
 }  // namespace
 
-BattleEffectDispatchResult BattleEffectSystem::dispatchRuleIndices(
-    BattleEffectRuleStore& store,
-    const EffectEventContext& context,
-    BattleRuntimeRandom& random,
-    std::span<const std::size_t> ruleIndices,
-    bool finalizeEvent) const
+EffectCommands BattleEffectSystem::dispatch(BattleRuntimeState& state, const EffectEventContext& context,
+    BattleRuntimeRandom& random) const
 {
-    if (!eventPayloadMatches(context))
-    {
-        throw std::invalid_argument("EffectEvent 與 typed payload 不相符");
-    }
-
-    BattleEffectDispatchResult result;
-    std::uint64_t nextCommandOrdinal{};
-    const auto evaluate = [&](BoundEffectRule& bound)
-    {
-        evaluateOrdinaryRule(
-            { store.stateValues_ }, store.rules_, bound,
-            bound.runtime,
-            context, random, result, nextCommandOrdinal);
-    };
-    if (ruleIndices.size() == 1)
-    {
-        const auto index = ruleIndices.front();
-        if (index >= store.rules_.size())
-            throw std::out_of_range("效果規則索引超出範圍");
-        evaluate(store.rules_[index]);
-    }
-    else if (!ruleIndices.empty())
-    {
-        std::array<std::byte, 4096> buffer;
-        std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-        for (const auto index : orderedRuleIndices(store.rules_, ruleIndices, &memory)) evaluate(store.rules_[index]);
-    }
-    if (finalizeEvent) finalizeEventDispatch(store, context, result);
-    return result;
-}
-
-bool BattleEffectSystem::statusBehaviorRuleMatchesEvent(
-    const EffectRule& rule,
-    EffectEvent event,
-    StatusBehaviorDispatchFilter filter)
-{
-    if (rule.event != event || event == EffectEvent::StatusPersistent) return false;
-    if (filter == StatusBehaviorDispatchFilter::All) return true;
-    const auto actionContains = [&]<typename Action>(
-                                    const auto& self,
-                                    const EffectAction& action) -> bool
-    {
-        if (std::holds_alternative<Action>(action.value))
-            return true;
-        const auto* conditional = std::get_if<std::shared_ptr<ConditionalEffectAction>>(
-            &action.value);
-        if (!conditional) return false;
-        assert(*conditional);
-        const auto contains = [&](const std::vector<EffectAction>& actions)
-        {
-            return std::ranges::any_of(actions, [&](const auto& nested)
-            {
-                return self.template operator()<Action>(self, nested);
-            });
-        };
-        return contains((*conditional)->whenTrue)
-            || contains((*conditional)->whenFalse);
-    };
-    const bool suppressesOutgoingCast = std::ranges::any_of(
-        rule.actions,
-        [&](const auto& action)
-        {
-            return actionContains.template operator()<
-                SuppressCurrentCastContactsAction>(actionContains, action);
-        });
-    const bool makesIncomingAttackMiss = std::ranges::any_of(
-        rule.actions,
-        [&](const auto& action)
-        {
-            return actionContains.template operator()<
-                MakeIncomingAttackMissAction>(actionContains, action);
-        });
-    const bool attackInterceptor = suppressesOutgoingCast || makesIncomingAttackMiss;
-    switch (filter)
-    {
-    case StatusBehaviorDispatchFilter::All: return true;
-    case StatusBehaviorDispatchFilter::AttackInterceptorsOnly: return attackInterceptor;
-    case StatusBehaviorDispatchFilter::OutgoingCastSuppressorsOnly: return suppressesOutgoingCast;
-    case StatusBehaviorDispatchFilter::IncomingAttackMissOnly: return makesIncomingAttackMiss;
-    case StatusBehaviorDispatchFilter::ExcludeAttackInterceptors: return !attackInterceptor;
-    }
-    assert(false);
-    return false;
-}
-
-bool BattleEffectSystem::rulesNeedStatusPrediction(
-    const BattleEffectRuleStore& store,
-    const EffectEventContext& context,
-    std::span<const ActiveStatusBehaviorView> behaviors,
-    BattleRuntimeRandom& random,
-    bool includeAllFrameOwners) const
-{
-    assert(!includeAllFrameOwners || context.event == EffectEvent::FrameAdvanced);
-    const auto* tick = std::get_if<FrameTickEventData>(&context.payload);
-    std::array<std::byte, 4096> buffer;
-    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-    const auto couldEmit = [&](const EffectRule& rule, const EffectRuleRuntimeState& runtime)
-    {
-        if (rule.event != context.event) return false;
-        assert(rule.intervalFrames <= 0 || tick);
-        return !requiresExactRuntimePhaseQuery(rule)
-            && ruleActivationAvailable(rule, runtime, context.header.frame)
-            && (rule.intervalFrames <= 0 || runtime.intervalFramesRemaining <= tick->deltaFrames)
-            && std::ranges::any_of(rule.actions, BattleEffectCommandSystem::actionMayAffectStatusLiveness);
-    };
-    const auto hasEligibleTarget = [&](const BoundEffectRuleView& bound, EffectEventContext ruleContext)
-    {
-        if (!ruleObservesEvent(bound, ruleContext)) return false;
-        rewriteObservedOwner(bound, ruleContext);
-        rewriteScopedRuleContext(bound, ruleContext);
-        if (!ruleAllowedByPropagation(bound, ruleContext) || !ruleMatchesMagicCast(bound, ruleContext))
-            return false;
-        // Treat random tie-breaks conservatively as potentially executable; preflight must not consume RNG or mutate rule timers.
-        if (bound.rule().selector.tieBreak == EffectTieBreak::BattleRandom) return true;
-        const auto drawsBefore = random.rawDrawCount();
-        const auto targets = selectTargetsWithResource(bound.rule().selector, ruleContext, random, {}, &memory);
-        assert(random.rawDrawCount() == drawsBefore);
-        (void)drawsBefore;
-        return std::ranges::any_of(targets, [&](int unitId)
-        {
-            const auto* target = snapshotForTarget(ruleContext, unitId);
-            assert(target);
-            return conditionsSatisfied(bound.rule().conditions, ruleContext, *target, true);
-        });
-    };
-    std::optional<EffectExecutionOrderKey> maxBehaviorOrder;
-    for (const auto& behavior : behaviors)
-    {
-        if (!behavior.behavior || behavior.quantity <= 0) continue;
-        if (context.event == EffectEvent::FrameAdvanced)
-        {
-            const auto* holder = context.header.battle.findUnit(behavior.holderUnitId);
-            if (!holder || !holder->alive) continue;
-        }
-        assert(behavior.runtime);
-        assert(behavior.runtime->size() == behavior.behavior->rules.size());
-        for (std::uint32_t index = 0; index < behavior.behavior->rules.size(); ++index)
-        {
-            const auto& rule = behavior.behavior->rules[index];
-            if (rule.event != context.event || context.event == EffectEvent::StatusPersistent) continue;
-            const auto order = statusBehaviorExecutionOrderKey(
-                behavior.binding,
-                behavior.producerRuleOrder,
-                behavior.producerActionOrder,
-                index,
-                behavior.holderUnitId,
-                behavior.appliedSequence,
-                0);
-            if (!maxBehaviorOrder || *maxBehaviorOrder < order)
-            {
-                maxBehaviorOrder = order;
-            }
-        }
-    }
-    // Only rules executing strictly before the last live status behavior can alter a later behavior's liveness.
-    if (!maxBehaviorOrder) return false;
-
-    for (const auto index : store.ruleIndicesByEvent_[static_cast<std::size_t>(context.event)])
-    {
-        const auto& bound = store.rules_[index];
-        const EffectExecutionOrderKey ruleOrder{
-            .sourcePrecedence = effectSourcePrecedence(bound.binding.kind),
-            .producerRuleOrder = bound.order,
-            .lane = EffectExecutionLane::Configured,
-        };
-        if (!(ruleOrder < *maxBehaviorOrder)) continue;
-        if (!couldEmit(bound.rule(), bound.runtime)) continue;
-        auto ruleContext = context;
-        if (includeAllFrameOwners)
-        {
-            const auto* owner = context.header.battle.findUnit(bound.binding.ownerUnitId);
-            if (!owner || !owner->alive) continue;
-            ruleContext.scope.owner = owner;
-        }
-        if (hasEligibleTarget(bound, ruleContext)) return true;
-    }
-    for (const auto& behavior : behaviors)
-    {
-        if (!behavior.behavior || behavior.quantity <= 0) continue;
-        if (context.event == EffectEvent::FrameAdvanced)
-        {
-            const auto* holder = context.header.battle.findUnit(behavior.holderUnitId);
-            if (!holder || !holder->alive) continue;
-        }
-        assert(behavior.runtime);
-        assert(behavior.runtime->size() == behavior.behavior->rules.size());
-        for (std::uint32_t index = 0; index < behavior.behavior->rules.size(); ++index)
-        {
-            const auto& rule = behavior.behavior->rules[index];
-            const auto order = statusBehaviorExecutionOrderKey(
-                behavior.binding,
-                behavior.producerRuleOrder,
-                behavior.producerActionOrder,
-                index,
-                behavior.holderUnitId,
-                behavior.appliedSequence,
-                0);
-            if (!(order < *maxBehaviorOrder)) continue;
-            if (!couldEmit(rule, (*behavior.runtime)[index])) continue;
-            auto statusContext = context;
-            statusContext.scope.statusContribution = EffectStatusContributionContext{
-                .holderUnitId = behavior.holderUnitId,
-                .sourceUnitId = behavior.sourceUnitId,
-                .kind = behavior.kind,
-                .quantity = behavior.quantity,
-                .appliedSequence = behavior.appliedSequence,
-                .producerRuleId = behavior.producerRuleId,
-                .producerRuleOrder = behavior.producerRuleOrder,
-                .producerActionOrder = behavior.producerActionOrder,
-                .behaviorRuleOrder = index,
-            };
-            if (hasEligibleTarget({ behavior.binding, rule, behavior.producerRuleOrder }, statusContext))
-                return true;
-        }
-    }
-    return false;
-}
-
-BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
-    BattleEffectRuleStore& store,
-    const EffectEventContext& context,
-    BattleRuntimeRandom& random,
-    std::span<const ActiveStatusBehaviorView> behaviors,
-    StatusBehaviorDispatchFilter filter,
-    bool includeAllFrameOwners,
-    const StatusBehaviorDispatchLiveness* reducerLiveness) const
-{
-    assert(!includeAllFrameOwners || context.event == EffectEvent::FrameAdvanced);
-    assert(behaviors.empty() || reducerLiveness);
-    assert(!reducerLiveness
-        || (reducerLiveness->contributionQuantity
-            && reducerLiveness->reduceRuleCommands));
-    struct PendingRule
-    {
-        std::optional<std::size_t> configuredRuleIndex;
-        const ActiveStatusBehaviorView* behavior{};
-        std::uint32_t behaviorRuleOrder{};
-        EffectExecutionOrderKey order;
-        std::size_t insertionOrder{};
-        std::optional<BattleEffectDispatchResult> precomputed;
-    };
+    assert(eventPayloadMatches(context));
+    auto& store = state.effectRules;
+    const auto& indices = store.byEvent_[static_cast<std::size_t>(context.event)].triggers;
     std::array<std::byte, 8192> buffer;
     std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-    std::pmr::vector<PendingRule> pendingRules(&memory);
-    const auto& configuredIndices =
-        store.ruleIndicesByEvent_[static_cast<std::size_t>(context.event)];
-    auto pendingCapacity = configuredIndices.size();
-    for (const auto& behavior : behaviors)
+    std::pmr::vector<PendingRule> pending(&memory);
+    const auto addRule = [&](std::size_t index)
     {
-        if (behavior.behavior && behavior.quantity > 0)
-            pendingCapacity += behavior.behavior->rules.size();
-    }
-    pendingRules.reserve(pendingCapacity);
-    // Explicitly preserve insertion order for equal orders so sorting avoids stable_sort's temporary allocation.
-    const auto pendingOrderLess = [](const PendingRule& lhs, const PendingRule& rhs)
-    {
-        return std::tie(lhs.order, lhs.insertionOrder) < std::tie(rhs.order, rhs.insertionOrder);
-    };
-    const auto addConfiguredRule = [&](std::size_t ruleIndex)
-    {
-        if (ruleIndex >= store.rules_.size())
-            throw std::out_of_range("效果規則索引超出範圍");
-        const auto& bound = store.rules_[ruleIndex];
-        if (bound.rule().event != context.event) return;
-        if (context.event == EffectEvent::FrameAdvanced
-            && includeAllFrameOwners)
-        {
-            const auto* owner = context.header.battle.findUnit(
-                bound.binding.ownerUnitId);
-            if (!owner || !owner->alive) return;
-        }
-        pendingRules.push_back({
-            .configuredRuleIndex = ruleIndex,
-            .order = {
-                .sourcePrecedence = effectSourcePrecedence(bound.binding.kind),
-                .producerRuleOrder = bound.order,
-                .lane = EffectExecutionLane::Configured,
-            },
-            .insertionOrder = pendingRules.size(),
-        });
-    };
-    for (const auto ruleIndex : configuredIndices) addConfiguredRule(ruleIndex);
-
-    for (const auto& behavior : behaviors)
-    {
-        if (!behavior.behavior || behavior.quantity <= 0) continue;
+        const auto& bound = store.rules_[index];
         if (context.event == EffectEvent::FrameAdvanced)
         {
-            const auto* holder = context.header.battle.findUnit(
-                behavior.holderUnitId);
-            if (!holder || !holder->alive) continue;
+            const auto* owner = context.header.battle.findUnit(bound.binding.ownerUnitId);
+            if (!owner || !owner->alive) return;
         }
-        assert(behavior.runtime);
-        assert(behavior.runtime->size() == behavior.behavior->rules.size());
-        for (std::uint32_t ruleOrder = 0;
-             ruleOrder < behavior.behavior->rules.size();
-             ++ruleOrder)
-        {
-            const auto& rule = behavior.behavior->rules[ruleOrder];
-            if (!statusBehaviorRuleMatchesEvent(rule, context.event, filter))
-                continue;
-
-            pendingRules.push_back({
-                .behavior = &behavior,
-                .behaviorRuleOrder = ruleOrder,
-                .order = statusBehaviorExecutionOrderKey(
-                    behavior.binding,
-                    behavior.producerRuleOrder,
-                    behavior.producerActionOrder,
-                    ruleOrder,
-                    behavior.holderUnitId,
-                    behavior.appliedSequence,
-                    0),
-                .insertionOrder = pendingRules.size(),
-            });
-        }
-    }
-    std::ranges::sort(pendingRules, pendingOrderLess);
-
-    const auto isPoisonMergePreflightRule = [&](const PendingRule& pending)
-    {
-        if (!pending.configuredRuleIndex) return false;
-        const auto& rule = store.rules_[*pending.configuredRuleIndex].rule();
-        if (rule.actions.size() != 1) return false;
-        const auto* application = std::get_if<ApplyStatusAction>(
-            &rule.actions.front().value);
-        return application
-            && application->status == BattleStatusKind::Poison
-            && application->poisonSameEventMerge
-                == PoisonSameEventMerge::SumDamagePercent;
-    };
-    std::vector<EffectCommand> poisonMergeCommands;
-    for (auto& pending : pendingRules)
-    {
-        if (!isPoisonMergePreflightRule(pending)) continue;
-        const std::array ruleIndices{ *pending.configuredRuleIndex };
-        pending.precomputed = dispatchRuleIndices(
-            store,
-            context,
-            random,
-            ruleIndices,
-            false);
-        poisonMergeCommands.insert(
-            poisonMergeCommands.end(),
-            std::make_move_iterator(pending.precomputed->commands.begin()),
-            std::make_move_iterator(pending.precomputed->commands.end()));
-        pending.precomputed->commands.clear();
-    }
-    aggregateEventPoisonDamagePercent(poisonMergeCommands);
-    for (auto& command : poisonMergeCommands)
-    {
-        const auto pending = std::ranges::find_if(pendingRules, [&](const auto& candidate)
-        {
-            if (!candidate.configuredRuleIndex) return false;
-            const auto& bound = store.rules_[*candidate.configuredRuleIndex];
-            return bound.binding == command.metadata.binding
-                && bound.rule().id == command.metadata.ruleId;
+        pending.push_back({
+            .order = { bound.binding.kind, bound.order },
+            .index = index,
+            .insertionOrder = pending.size(),
         });
-        assert(pending != pendingRules.end());
-        assert(pending->precomputed);
-        pending->precomputed->commands.push_back(std::move(command));
-    }
-
-    const auto currentContributionQuantity = [&](const ActiveStatusBehaviorView& behavior)
-        -> std::optional<int>
-    {
-        assert(reducerLiveness);
-        const auto quantity = reducerLiveness->contributionQuantity(
-            behavior.holderUnitId, behavior.appliedSequence, behavior.kind);
-        if (!quantity) return std::nullopt;
-        // While shared layers remain live, use the event-start count; newly added layers must not retroactively trigger existing ticks.
-        if (statusCatalogEntry(behavior.kind).storage == StatusStorageModel::SharedLayerDebuff)
-            return behavior.quantity;
-        return quantity;
     };
-
-    BattleEffectDispatchResult result;
-    std::uint64_t nextCommandOrdinal{};
-    std::size_t nextPendingRule{};
-    while (nextPendingRule < pendingRules.size())
+    pending.reserve(indices.size());
+    for (auto index : indices) addRule(index);
+    const auto triggerCount = pending.size();
+    for (auto& holder : state.units.all())
     {
-        auto pending = std::move(pendingRules[nextPendingRule++]);
-        const std::size_t firstCommand = result.commands.size();
-        if (pending.precomputed)
+        if (context.event == EffectEvent::FrameAdvanced && !holder.alive) continue;
+        for (auto& status : holder.status.statuses)
         {
-            appendDispatchResult(result, std::move(*pending.precomputed));
-            for (const auto& command : std::span(result.commands).subspan(firstCommand))
+            if (!status.behavior || status.stacks <= 0) continue;
+            if (context.event == EffectEvent::HitBeforeDamage && status.behavior->contactGuard()) continue;
+            assert(status.source.ruleId);
+            const auto& rules = status.behavior->rules;
+            assert(status.behaviorRuntime.size() == rules.size());
+            for (std::uint32_t i = 0; i < rules.size(); ++i)
             {
-                assert(command.metadata.commandOrdinal
-                    < std::numeric_limits<std::uint64_t>::max());
-                nextCommandOrdinal = std::max(
-                    nextCommandOrdinal,
-                    command.metadata.commandOrdinal + 1);
-            }
-        }
-        else if (pending.configuredRuleIndex)
-        {
-            if (!eventPayloadMatches(context))
-            {
-                throw std::invalid_argument("EffectEvent 與 typed payload 不相符");
-            }
-            const auto ruleIndex = *pending.configuredRuleIndex;
-            if (ruleIndex >= store.rules_.size())
-            {
-                throw std::out_of_range("效果規則索引超出範圍");
-            }
-            auto configuredContext = context;
-            auto& bound = store.rules_[ruleIndex];
-            if (context.event == EffectEvent::FrameAdvanced
-                && includeAllFrameOwners)
-            {
-                const auto* owner = context.header.battle.findUnit(
-                    bound.binding.ownerUnitId);
-                assert(owner && owner->alive);
-                configuredContext.scope.owner = owner;
-            }
-            evaluateOrdinaryRule(
-                { store.stateValues_ }, store.rules_, bound,
-                bound.runtime,
-                configuredContext, random, result, nextCommandOrdinal);
-        }
-        else
-        {
-            assert(pending.behavior);
-            const auto& behavior = *pending.behavior;
-            const auto currentQuantity = currentContributionQuantity(behavior);
-            if (!currentQuantity) continue;
-            const auto ruleOrder = pending.behaviorRuleOrder;
-            const auto& rule = behavior.behavior->rules[ruleOrder];
-
-            // Status behavior activation state belongs to the contribution; state slots keep their per-rule-evaluation lifetime.
-            std::pmr::map<EffectStateKey, std::int64_t> statusStateValues(&memory);
-            auto& statusRuntime = (*behavior.runtime)[ruleOrder];
-            auto statusContext = context;
-            statusContext.scope.statusContribution = EffectStatusContributionContext{
-                .holderUnitId = behavior.holderUnitId,
-                .sourceUnitId = behavior.sourceUnitId,
-                .kind = behavior.kind,
-                .quantity = *currentQuantity,
-                .appliedSequence = behavior.appliedSequence,
-                .producerRuleId = behavior.producerRuleId,
-                .producerRuleOrder = behavior.producerRuleOrder,
-                .producerActionOrder = behavior.producerActionOrder,
-                .behaviorRuleOrder = ruleOrder,
-            };
-            evaluateOrdinaryRule(
-                { statusStateValues }, {},
-                { behavior.binding, rule, behavior.producerRuleOrder },
-                statusRuntime, statusContext, random, result, nextCommandOrdinal);
-            if (context.event == EffectEvent::CastSettled)
-            {
-                const auto* cast = effectCastProvenance(context);
-                assert(cast);
-                std::erase_if(statusRuntime.activationEvaluations, [&](const auto& entry)
-                {
-                    return entry.castId == cast->castId.value();
+                if (rules[i].event != context.event) continue;
+                pending.push_back({
+                    .order = statusBehaviorExecutionOrderKey(status, i, 0, holder.id),
+                    .status = &status,
+                    .insertionOrder = pending.size(),
                 });
             }
         }
+    }
+    const auto sortPending = [&](std::size_t first)
+    {
+        std::sort(pending.begin() + first, pending.end(), [](const auto& lhs, const auto& rhs)
+        {
+            return std::tie(lhs.order, lhs.insertionOrder) < std::tie(rhs.order, rhs.insertionOrder);
+        });
+    };
+    auto remainingStatuses = pending.size() - triggerCount;
+    if (remainingStatuses) sortPending(0);
+    std::unique_ptr<BattleRuntimeState> prediction;
 
-        const auto emittedCommands = std::span(result.commands).subspan(firstCommand);
-        const bool resolvesInterceptor = std::ranges::any_of(
-            emittedCommands,
-            [](const EffectCommand& command)
+    // Roll poison first, including chance scaled by hit potency. A shield
+    // absorbs one combined application before later status rules are evaluated.
+    EffectCommands poison;
+    std::optional<std::size_t> firstPoison;
+    if (context.event == EffectEvent::HitBeforeDamage)
+    {
+        for (const auto& item : pending)
+        {
+            if (item.status) continue;
+            auto& bound = store.rules_[item.index];
+            if (!isHitPoison(bound.rule())) continue;
+            auto observation = context;
+            evaluateOrdinaryRule(store.counters_, store.rules_, bound, bound.runtime, observation, random, poison);
+            if (poison.empty()) continue;
+            if (!firstPoison) firstPoison = item.index;
+            if (poison.size() == 2)
             {
-                return std::holds_alternative<SuppressCurrentCastContactsEffectCommand>(
-                        command.value)
-                    || std::holds_alternative<MakeIncomingAttackMissEffectCommand>(
-                        command.value);
-            });
-        if (reducerLiveness && !emittedCommands.empty())
-        {
-            reducerLiveness->reduceRuleCommands(emittedCommands);
-        }
-
-        std::pmr::vector<std::size_t> addedRuleIndices(&memory);
-        for (const auto& command : emittedCommands)
-        {
-            const auto* stateMachine = std::get_if<StateMachineEffectCommand>(
-                &command.value);
-            if (!stateMachine) continue;
-            const auto* borrow = std::get_if<BorrowEffectRulesCommand>(
-                &stateMachine->value);
-            if (!borrow) continue;
-            const auto* cast = effectCastProvenance(context);
-            if (!cast)
-                throw std::logic_error("借用效果規則需要 cast provenance");
-            assert(borrow->propagation == CastPropagationPolicy::BorrowedUltimateRules);
-            auto added = store.bindBorrowedUltimateRules(
-                cast->castId,
-                context.scope.owner->id,
-                context.scope.owner->team,
-                borrow->sourceUnitIds,
-                borrow->filter,
-                borrow->propagation);
-            addedRuleIndices.insert(
-                addedRuleIndices.end(),
-                added.begin(),
-                added.end());
-        }
-        if ((filter == StatusBehaviorDispatchFilter::AttackInterceptorsOnly
-                || filter == StatusBehaviorDispatchFilter::IncomingAttackMissOnly)
-            && resolvesInterceptor)
-            break;
-
-        if (!addedRuleIndices.empty())
-        {
-            for (const auto ruleIndex : addedRuleIndices)
-                addConfiguredRule(ruleIndex);
-            std::sort(
-                pendingRules.begin() + static_cast<std::ptrdiff_t>(nextPendingRule),
-                pendingRules.end(),
-                pendingOrderLess);
+                mergeHitPoison(poison.front(), poison.back());
+                poison.pop_back();
+            }
         }
     }
-    finalizeEventDispatch(store, context, result);
-    return result;
-}
 
-BattleEffectDispatchResult BattleEffectSystem::dispatchStatusBehaviors(
-    const EffectEventContext& context,
-    BattleRuntimeRandom& random,
-    std::span<const ActiveStatusBehaviorView> behaviors,
-    StatusBehaviorDispatchFilter filter,
-    const StatusBehaviorDispatchLiveness* reducerLiveness) const
-{
-    BattleEffectRuleStore emptyStore;
-    return dispatchMerged(
-        emptyStore,
-        context,
-        random,
-        behaviors,
-        filter,
-        false,
-        reducerLiveness);
+    EffectCommands result;
+    for (std::size_t index = 0; index < pending.size(); ++index)
+    {
+        const auto& item = pending[index];
+        const auto firstCommand = result.size();
+        const auto bound = item.bound(store.rules_);
+        auto observation = item.observation(context, bound);
+        auto& runtime = item.runtime(store.rules_);
+        if (item.status)
+        {
+            --remainingStatuses;
+            if (prediction)
+            {
+                const auto& status = prediction->units.require(item.order.holderUnitId).status;
+                const auto remaining = BattleEffectCommandSystem::contributionQuantity(
+                    status, item.status->appliedSequence, item.status->kind);
+                if (!remaining) continue;
+                if (statusCatalogEntry(item.status->kind).storage != StatusStorageModel::SharedLayerDebuff)
+                    observation.scope.statusContribution->quantity = *remaining;
+            }
+            evaluateOrdinaryRule(store.counters_, {}, bound, runtime, observation, random, result);
+            if (context.event == EffectEvent::CastSettled)
+            {
+                const auto castId = effectCastProvenance(context)->castId.value();
+                std::erase_if(runtime.activationEvaluations, [=](const auto& entry) { return entry.castId == castId; });
+            }
+        }
+        else if (isHitPoison(bound.rule()))
+        {
+            if (firstPoison != item.index) continue;
+            result.push_back(std::move(poison.front()));
+        }
+        else
+            evaluateOrdinaryRule(store.counters_, store.rules_, bound, runtime, observation, random, result);
+
+        const auto commands = std::span(result).subspan(firstCommand);
+        if (commands.empty()) continue;
+        if (remainingStatuses) predictStatusChanges(state, prediction, commands);
+        const auto sizeBefore = pending.size();
+        for (const auto& command : commands)
+        {
+            const auto* borrow = std::get_if<BorrowEffectRulesCommand>(&command.value);
+            if (!borrow) continue;
+            const auto* cast = effectCastProvenance(context);
+            assert(cast);
+            const auto& owner = *context.scope.owner;
+            const auto first = indices.size();
+            store.bindBorrowedUltimateRules(cast->castId, owner.id, owner.team, borrow->sourceUnitIds);
+            // Borrowing adds only magic rules, the final source in the precedence order.
+            for (auto added = first; added < indices.size(); ++added) addRule(indices[added]);
+        }
+        if (pending.size() != sizeBefore) sortPending(index + 1);
+    }
+    if (context.event == EffectEvent::CastSettled)
+        store.removeCastScopedRules(effectCastProvenance(context)->castId);
+    return result;
 }
 
 }  // namespace KysChess::Battle

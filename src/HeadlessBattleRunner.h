@@ -22,7 +22,7 @@ struct HeadlessBattleResult
 class HeadlessBattleRunner
 {
 public:
-    static HeadlessBattleResult run(Battle::BattleRuntimeSessionCreationInput input);
+    static HeadlessBattleResult run(Battle::BattleSetup input);
     static ChessSha256 digest(const HeadlessBattleResult& result);
 };
 

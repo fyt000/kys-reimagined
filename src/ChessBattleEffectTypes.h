@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -37,20 +38,13 @@ struct EffectSourceBinding
     std::uint64_t runtimeInstanceId{ };
     int comboPoints{ };
 
-    bool operator==(const EffectSourceBinding&) const = default;
-};
+    bool sameBinding(const EffectSourceBinding& other) const
+    {
+        return kind == other.kind && sourceId == other.sourceId && ownerUnitId == other.ownerUnitId
+            && sourceTeam == other.sourceTeam && runtimeInstanceId == other.runtimeInstanceId;
+    }
 
-// Empty means the complete status group.  Runtime command emission resolves
-// the authored relationship into one of these concrete contribution keys so
-// query, consumption, and removal all share the same matching contract.
-struct StatusContributionFilter
-{
-    std::optional<int> holderUnitId;
-    std::optional<int> sourceUnitId;
-    std::optional<EffectSourceBinding> producerBinding;
-    std::optional<std::uint64_t> appliedSequence;
-
-    bool operator==(const StatusContributionFilter&) const = default;
+    auto operator<=>(const EffectSourceBinding&) const = default;
 };
 
 // C++ battle instructions: gameplay definitions compose events, targets, conditions, and actions here.
@@ -66,9 +60,7 @@ enum class EffectEvent
     MainProjectileBeforeDamage,
     HitBeforeDamage,
     DamageResolved,
-    HealAttempted,
-    HealApplied,
-    CastContinuation,
+    CastContinuation = 11, // Preserve the content IDs after the two retired heal events.
     CastSettled,
     ShieldBroken,
     UnitDied,
@@ -80,8 +72,7 @@ enum class EffectSelectorKind
 {
     Self,
     SourceUnit,
-    TransactionTarget,
-    HitTarget,
+    HitTarget = 3,
     OriginalAttackTarget,
     ComboMembers,
     AllLivingUnits,
@@ -94,8 +85,7 @@ enum class EffectSelectorKind
     NearestEnemies,
     FarthestEnemy,
     UnitsInRadius,
-    UnitsInSquare,
-    AlliesUsingMartialCategory,
+    AlliesUsingMartialCategory = 17,
     StatusHolder,
 };
 
@@ -115,10 +105,7 @@ enum class EffectTieBreak
 enum class EffectRequiredTarget
 {
     Self,
-    SourceUnit,
-    TransactionTarget,
-    HitTarget,
-    OriginalAttackTarget,
+    HitTarget = 3,
 };
 
 enum class EffectMartialCategory
@@ -135,7 +122,6 @@ struct EffectSelector
     EffectSelectorKind kind = EffectSelectorKind::Self;
     int count = 0;
     int radiusTiles = 0;
-    int squareSideTiles = 0;
     EffectTeamFilter team = EffectTeamFilter::Any;
     EffectTieBreak tieBreak = EffectTieBreak::UnitId;
     bool excludeOwner = false;
@@ -144,14 +130,6 @@ struct EffectSelector
     std::optional<EffectRequiredTarget> requiredTarget;
 
     bool operator==(const EffectSelector&) const = default;
-};
-
-enum class EffectStateSlot
-{
-    MaximumSkillHpDamage,
-    CastMaximumHpDamage,
-    AbsorbedDamage,
-    PermanentCastProgress,
 };
 
 enum class BattleStatusKind
@@ -185,22 +163,17 @@ enum class EffectNumberBase
 {
     Constant,
     SourceStar,
-    SourceAttack,
+    AttackByMissingHp,
     SourceMaxHp,
     SourceMissingHpRatio,
     SourceCurrentMpRatio,
     TargetMaxHp,
     TargetCurrentHp,
-    TargetCurrentShield,
-    TargetCurrentCooldown,
+    TargetCurrentCooldown = 9,
     FinalHpDamage,
-    SourceStatusQuantity,
-    CurrentContributionQuantity,
-    StoredStateValue,
-    ApplicationTargetMaxHp,
-    BoundRatio,
+    ApplicationTargetMaxHp = 14,
+    Captured,
     SourceComboPoints,
-    Count,
 };
 
 enum class StatusNumberScale
@@ -209,39 +182,37 @@ enum class StatusNumberScale
     PerContributionLayer,
 };
 
-enum class EffectRounding
-{
-    TowardZero,
-    Floor,
-    Ceil,
-    Nearest,
-};
-
-enum class StatusSourceMatch
-{
-    Any,
-    EffectOwner,
-    EffectBinding,
-    CurrentContribution,
-};
-
 struct EffectNumber
 {
     EffectNumberBase base = EffectNumberBase::Constant;
-    std::optional<EffectNumberBase> multiplierBase;
-    std::optional<BattleStatusKind> status;
-    StatusSourceMatch statusSource = StatusSourceMatch::Any;
-    std::optional<EffectStateSlot> stateSlot;
     int flat = 0;
     int percent = 0;
-    EffectRounding rounding = EffectRounding::TowardZero;
     std::optional<int> minimum;
-    std::optional<int> maximum;
     StatusNumberScale statusScale = StatusNumberScale::Once;
-    std::int64_t boundNumerator{ };
-    std::int64_t boundDenominator = 1;
+    int capturedValue{};
 
     bool operator==(const EffectNumber&) const = default;
+};
+
+// Predicates without arguments need no separate payload or allocation.
+enum class EffectCheck
+{
+    MainProjectile,
+    RootAttack,
+    LastLivingAlly,
+    LastLivingComboMember,
+    TargetNotInvincible,
+    TargetPoisoned,
+    AttackDamage,
+    PoisonTick,
+    KilledTarget,
+    AcceptedHit,
+    PositiveHit,
+    EventTargetInCombo,
+    OwnerDealtDamage,
+    OwnerReceivedDamage,
+    TargetIsStatusHolder,
+    EnemyHadNegativeStatus,
 };
 
 struct IsUltimateCondition
@@ -249,167 +220,29 @@ struct IsUltimateCondition
     bool expected = true;
 };
 
-struct CastUsesEffectSourceMagicCondition
-{
-};
-
-struct IsMainProjectileCondition
-{
-};
-
-struct IsRootAttackCondition
-{
-};
-
-struct SourceHpRatioAtMostCondition
-{
-    int percent = 100;
-};
-
 struct SourceHpRatioBelowCondition
 {
-    int percent = 100;
-};
-
-struct SourceIsLastAliveCondition
-{
+    int percent;
 };
 
 struct TargetHpRatioAtMostCondition
 {
-    int percent = 100;
-};
-
-struct TargetNotInvincibleCondition
-{
-};
-
-struct SourceHasStateCondition
-{
-    BattleStatusKind state{ };
-};
-
-struct TargetHasStateCondition
-{
-    BattleStatusKind state{ };
-};
-
-struct TargetHasStateFromEffectOwnerCondition
-{
-    BattleStatusKind state{ };
-};
-
-struct SourceStackAtLeastCondition
-{
-    BattleStatusKind stack{ };
-    int count = 1;
-};
-
-struct OtherLivingAllyUsesBoundMagicCondition
-{
+    int percent;
 };
 
 struct CastDistinctTargetCountAtLeastCondition
 {
-    int count = 1;
+    int count;
 };
 
 struct AttackOrdinalEqualsCondition
 {
-    int ordinal = 0;
+    int ordinal;
 };
 
-struct HealKindInCondition
-{
-    std::vector<std::string> kinds;
-};
-
-struct DamageOriginIsAttackCondition
-{
-};
-
-struct PoisonTickCondition
-{
-};
-
-struct DamageKilledTargetCondition
-{
-};
-
-struct AcceptedHitCondition
-{
-    bool requirePositiveDamage = false;
-};
-
-struct EventTargetBelongsToBoundSourceCondition
-{
-};
-enum class DamagePerspective
-{
-    Dealt,
-    Received,
-};
-
-struct DamagePerspectiveCondition
-{
-    DamagePerspective perspective{ };
-};
-
-struct DamageKindInCondition
-{
-    std::vector<BattleDamageKind> kinds;
-};
-
-struct TargetMpWasFullBeforeCastCondition
-{
-};
-
-struct RandomSelectionAvailableCondition
-{
-};
-
-struct TargetIsStatusHolderCondition
-{
-};
-
-struct SourceIsLastAliveComboMemberCondition
-{
-};
-
-struct EventTargetHasNegativeStatusCondition
-{
-};
-
-using EffectCondition = std::variant<
-    IsUltimateCondition,
-    CastUsesEffectSourceMagicCondition,
-    IsMainProjectileCondition,
-    IsRootAttackCondition,
-    SourceHpRatioAtMostCondition,
-    SourceHpRatioBelowCondition,
-    SourceIsLastAliveCondition,
-    TargetHpRatioAtMostCondition,
-    TargetNotInvincibleCondition,
-    SourceHasStateCondition,
-    TargetHasStateCondition,
-    TargetHasStateFromEffectOwnerCondition,
-    SourceStackAtLeastCondition,
-    OtherLivingAllyUsesBoundMagicCondition,
-    CastDistinctTargetCountAtLeastCondition,
-    AttackOrdinalEqualsCondition,
-    HealKindInCondition,
-    DamageOriginIsAttackCondition,
-    DamageKilledTargetCondition,
-    AcceptedHitCondition,
-    EventTargetBelongsToBoundSourceCondition,
-    DamagePerspectiveCondition,
-    DamageKindInCondition,
-    TargetMpWasFullBeforeCastCondition,
-    RandomSelectionAvailableCondition,
-    TargetIsStatusHolderCondition,
-    SourceIsLastAliveComboMemberCondition,
-    EventTargetHasNegativeStatusCondition,
-    PoisonTickCondition>;
+using EffectCondition = std::variant<EffectCheck, IsUltimateCondition,
+    SourceHpRatioBelowCondition, TargetHpRatioAtMostCondition,
+    CastDistinctTargetCountAtLeastCondition, AttackOrdinalEqualsCondition>;
 
 enum class BattleAttribute
 {
@@ -461,16 +294,26 @@ enum class EffectStackPolicy
     AddStack,
 };
 
-struct ModifyAttributeAction
+// The catalog supplies a formula. Dispatch freezes it to an integer before
+// another action can change the source or target.
+template<class Amount>
+struct AttributeModifier
 {
-    BattleAttribute attribute{ };
-    EffectNumber amount;
-    AttributeOperation operation{ };
+    BattleAttribute attribute{};
+    Amount amount{};
+    AttributeOperation operation{};
     int durationFrames = 0;
     EffectStackPolicy stack = EffectStackPolicy::Independent;
     std::optional<int> stackLimit;
     EffectStackScope stackScope = EffectStackScope::Shared;
+
+    AttributeModifier<int> resolved(int value) const
+    {
+        return {attribute, value, operation, durationFrames, stack, stackLimit, stackScope};
+    }
 };
+
+using ModifyAttributeAction = AttributeModifier<EffectNumber>;
 
 enum class DamageModifierStage
 {
@@ -504,18 +347,28 @@ enum class DamageModifierPerspective
     Incoming,
 };
 
-struct ModifyDamageAction
+template<class Amount>
+struct DamageModifier
 {
     DamageModifierPerspective perspective = DamageModifierPerspective::Outgoing;
-    DamageModifierStage stage{ };
-    DamageChannel channel{ };
-    EffectNumber amount;
-    DamageModifierOperation operation{ };
+    DamageModifierStage stage{};
+    DamageChannel channel{};
+    Amount amount{};
+    DamageModifierOperation operation{};
     int durationFrames = 0;
     EffectStackPolicy stack = EffectStackPolicy::Independent;
     std::optional<int> stackLimit;
     EffectStackScope stackScope = EffectStackScope::Shared;
+
+    DamageModifier<int> resolved(int value) const
+    {
+        return {perspective, stage, channel, value, operation, durationFrames, stack, stackLimit, stackScope};
+    }
+
+    bool persistent() const { return durationFrames > 0 || stack != EffectStackPolicy::Independent; }
 };
+
+using ModifyDamageAction = DamageModifier<EffectNumber>;
 
 enum class BattleResource
 {
@@ -570,150 +423,42 @@ struct ChangeResourceAction
     bool healRequiresFullMp = false;
     std::optional<EffectNumber> additionalAmount;
     std::optional<int> sourceShieldMaxHpPct;
+    int distinctHitLimit{};
     std::string activationLog;
 };
 
-enum class HealModifierOperation
+struct HealingReceivedAction
 {
-    Block,
-    MultiplyReceived,
-};
-
-struct ModifyHealTransactionAction
-{
-    HealModifierOperation operation{ };
-    std::vector<std::string> kinds;
-    int percent = 100;
-};
-
-struct NoStatusQuantity
-{
-    bool operator==(const NoStatusQuantity&) const = default;
-};
-
-struct AddStatusLayers
-{
-    int count{ };
-    int limit{ };
-
-    bool operator==(const AddStatusLayers&) const = default;
-};
-
-struct AddSharedStatusLayers
-{
-    int count{ };
-    int targetTotalLimit{ };
-
-    bool operator==(const AddSharedStatusLayers&) const = default;
-};
-
-struct SetStatusMarks
-{
-    int count{ };
-
-    bool operator==(const SetStatusMarks&) const = default;
-};
-
-struct AddDamageBlockCharges
-{
-    int count{ };
-    int limit{ };
-
-    bool operator==(const AddDamageBlockCharges&) const = default;
-};
-
-struct SetDamageBlockCharges
-{
-    int count{ };
-
-    bool operator==(const SetDamageBlockCharges&) const = default;
-};
-
-struct SetStatusTriggerCharges
-{
-    int count{ };
-
-    bool operator==(const SetStatusTriggerCharges&) const = default;
-};
-
-using StatusQuantityOperation = std::variant<
-    NoStatusQuantity,
-    AddStatusLayers,
-    AddSharedStatusLayers,
-    SetStatusMarks,
-    AddDamageBlockCharges,
-    SetDamageBlockCharges,
-    SetStatusTriggerCharges>;
-
-enum class StatusReapplicationPolicy
-{
-    Implicit,
-    ExtendDuration,
-    KeepLongerDuration,
-    RefreshDuration,
-    KeepHigherDamage,
-    ReplaceExistingPoison,
-    Count,
-};
-
-enum class PoisonSameEventMerge
-{
-    None,
-    SumDamagePercent,
+    int percent{};
 };
 
 struct StatusBehaviorDefinition;
 
 struct ApplyStatusAction
 {
-    BattleStatusKind status{ };
-    int durationFrames = 0;
-    std::optional<EffectNumber> duration;
-    StatusQuantityOperation quantity;
-    StatusReapplicationPolicy reapplication = StatusReapplicationPolicy::Implicit;
-    PoisonSameEventMerge poisonSameEventMerge = PoisonSameEventMerge::None;
-    std::optional<EffectNumber> neutralizeMpRecovery;
+    BattleStatusKind status{};
+    int durationFrames{};
+    int stacks = 1;
+    EffectStackPolicy stack = EffectStackPolicy::Replace;
+    std::optional<int> stackLimit;
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
 
-    bool operator==(const ApplyStatusAction&) const;
-};
-
-struct ConsumeStatusAction
-{
-    BattleStatusKind status{ };
-    int quantity = 1;
-    StatusSourceMatch source = StatusSourceMatch::Any;
-    std::optional<ApplyStatusAction> whenDepleted;
-};
-
-enum class StatusRemovalOrder
-{
-    LongestRemaining,
-    Oldest,
-    Newest,
+    bool operator==(const ApplyStatusAction&) const = default;
 };
 
 struct RemoveStatusAction
 {
     std::vector<BattleStatusKind> statuses;
-    StatusSourceMatch source = StatusSourceMatch::Any;
     bool negativeOnly = false;
     bool controlOnly = false;
     bool clearCurrentActionStagger = false;
     int count = 0;
-    StatusRemovalOrder order = StatusRemovalOrder::LongestRemaining;
 };
 
-struct SuppressCurrentCastContactsAction
+enum class PreventContactAction
 {
-    std::optional<EffectNumber> originalTargetShield;
-
-    bool operator==(const SuppressCurrentCastContactsAction&) const = default;
-};
-
-struct MakeIncomingAttackMissAction
-{
-    bool operator==(const MakeIncomingAttackMissAction&) const = default;
+    OutgoingCast,
+    IncomingHit,
 };
 
 struct BlockPositiveDamageAction
@@ -727,25 +472,6 @@ struct ConsumeThisStatusAction
     std::optional<ApplyStatusAction> whenDepleted;
 
     bool operator==(const ConsumeThisStatusAction&) const = default;
-};
-
-enum class DamageAreaKind
-{
-    SingleTarget,
-    Circle,
-    Square,
-};
-
-struct DamageArea
-{
-    DamageAreaKind kind = DamageAreaKind::SingleTarget;
-    int radiusTiles = 0;
-    int squareSideTiles = 0;
-};
-
-struct PerCastHitPolicy
-{
-    int perTargetLimit = 0;
 };
 
 enum class AreaProjectileVisual
@@ -766,12 +492,10 @@ struct AreaProjectileDamageDelivery
 struct DealDamageAction
 {
     EffectNumber amount;
-    std::optional<EffectNumber> transactionCount;
     BattleDamageKind kind{ };
     bool appliesDamageModifiers = true;
     bool triggersHurtInvincibility = true;
-    DamageArea area;
-    PerCastHitPolicy perCast;
+    int squareSideTiles{};
     std::optional<AreaProjectileDamageDelivery> areaProjectiles;
 };
 
@@ -866,7 +590,7 @@ struct IndependentProjectile
     bool operator==(const IndependentProjectile&) const = default;
 };
 
-struct ModifyAttackAction
+struct AttackModification
 {
     AttackPattern pattern;
     int strengthPct = 100;
@@ -878,33 +602,26 @@ struct ModifyAttackAction
     AttackTargetPolicy targets = AttackTargetPolicy::Preserve;
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
     bool addToBaseAttack = false;
-    std::optional<EffectSelector> source;
-    std::optional<EffectNumber> damageOverride;
     std::optional<BattleDamageKind> damageKind;
     AttackRuntimeBehavior runtimeBehavior;
     std::optional<IndependentProjectile> independentProjectile;
     std::string activationLog;
 
-    bool operator==(const ModifyAttackAction&) const = default;
+    bool operator==(const AttackModification&) const = default;
+};
+
+// Source choice and damage are resolved once, against the triggering event.
+struct ModifyAttackAction : AttackModification
+{
+    std::optional<EffectSelector> source;
+    std::optional<int> soloStrengthPct;
+    std::optional<EffectNumber> damageOverride;
 };
 
 enum class ForceMoveDirection
 {
     AwayFromSource,
     TowardSource,
-    TowardPoint,
-};
-
-enum class ForceMoveCollision
-{
-    StopBeforeOccupied,
-    StopBeforeBlocked,
-};
-
-enum class ForceMoveBlockedResult
-{
-    Stop,
-    Shorten,
 };
 
 struct ForceMoveAction
@@ -913,8 +630,6 @@ struct ForceMoveAction
     int distanceTiles = 0;
     int distancePixels = 0;
     int lockFrames = 1;
-    ForceMoveCollision collision{ };
-    ForceMoveBlockedResult blocked{ };
 };
 
 enum class AreaShape
@@ -1010,125 +725,72 @@ struct AutoUltimateCastRequest
     bool announce = false;
 };
 
-struct ModifyCastAction
+struct SetCastMpCostAction
 {
-    std::optional<EffectNumber> mpCost;
+    int mpCost{};
+};
+
+struct FreeRepeatAction {};
+
+struct CastDeliveryAction
+{
     std::optional<CastRangeMode> rangeMode;
     int projectileSpeedPct = 0;
     int selectDistanceOverride = 0;
     int travelPct = 0;
     int additionalProjectiles = 0;
     CastMobilityPolicy mobility = CastMobilityPolicy::Preserve;
-    std::optional<AutoUltimateCastRequest> autoUltimate;
-    std::optional<AttackPattern> replacementPattern;
-    bool freeAdditionalCast = false;
-    CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
 };
 
-struct ChangeStateValueAction
+struct AddStunLayersAction
 {
-    EffectStateSlot slot{ };
-    int delta{ };
-    std::optional<std::int64_t> minimum;
-    std::optional<std::int64_t> maximum;
+    int layers{};
+    int limit{};
 };
 
-struct TransferStateValueAction
+struct GrowingStunAction
 {
-    EffectStateSlot sourceSlot{ };
-    EffectStateSlot destinationSlot{ };
+    int baseFrames{};
+    int framesPerLayer{};
+    int maximumFrames{};
 };
+
+struct ChargeCastFromDamageAction {};
 
 struct RecordMaximumDamageAction
 {
-    EffectStateSlot slot{ };
-    DamageChannel channel = DamageChannel::Strike;
-};
-
-enum class StateValueDestination
-{
-    DamageAmount,
-    ShieldAmount,
+    bool perCast{};
 };
 
 struct ConsumeRecordedMaximumAction
 {
-    EffectStateSlot slot{ };
-    StateValueDestination destination{ };
-    int percent = 100;
-    bool clearAfterConsume = true;
+    int percent{};
+    bool asShield{};
+    bool perCast = true;
 };
 
 struct StartDamageAbsorptionAction
 {
-    EffectStateSlot slot{ };
     int absorbedPct{ };
     int durationFrames{ };
-    bool settleOnSourceDeath = false;
-    EffectSelector settlementTarget;
-    BattleDamageKind settlementDamageKind = BattleDamageKind::Pure;
+    int enemyCount{};
     int returnedPct = 100;
-};
 
-struct SettleDamageAbsorptionAction
-{
-    EffectStateSlot slot{ };
-    EffectSelector target;
-    BattleDamageKind damageKind = BattleDamageKind::Pure;
-    int returnedPct = 100;
-    bool clearAfterSettle = true;
-};
-
-// Safe action categories permitted in borrowed rules. Copy and borrow actions are intentionally excluded
-// from this closed set so filters cannot allow recursive state machines.
-enum class BorrowedRuleActionCategory
-{
-    AttributeModifier,
-    DamageModifier,
-    ResourceChange,
-    HealTransactionModifier,
-    Status,
-    Damage,
-    Attack,
-    ForcedMovement,
-    Area,
-    Cast,
-    StateValue,
-    DamageMemory,
-    DamageAbsorption,
-    StatusDamageSettlement,
-};
-
-struct BorrowedRuleFilter
-{
-    std::vector<BorrowedRuleActionCategory> allowedActionCategories;
-};
-
-enum class CopiedMagicCondition
-{
-    HasUltimateAttackDefinition,
-    ExcludesRecursiveEffects,
-};
-
-struct CopiedMagicFilter
-{
-    std::vector<CopiedMagicCondition> conditions;
+    EffectSelector returnTargets() const
+    {
+        return {.kind = EffectSelectorKind::Enemies, .count = enemyCount, .tieBreak = EffectTieBreak::BattleRandom};
+    }
 };
 
 struct BorrowEffectRulesAction
 {
     EffectSelector sourceUnits;
-    EffectNumber sourceCount;
-    BorrowedRuleFilter filter;
-    CastPropagationPolicy propagation = CastPropagationPolicy::BorrowedUltimateRules;
 };
 
 struct CopyAttackDefinitionAction
 {
     EffectSelector sourceUnits;
-    CopiedMagicFilter filter;
     int copyCount = 1;
-    CastPropagationPolicy propagation = CastPropagationPolicy::SuppressUltimateRules;
 };
 
 struct SettleRemainingStatusDamageAction
@@ -1200,13 +862,27 @@ struct ConfigurePoisonConversionAction
     int healingMaxHpPct{ };
 };
 
-using StateMachineAction = std::variant<
-    ChangeStateValueAction,
-    TransferStateValueAction,
+using EffectAction = std::variant<
+    ModifyAttributeAction,
+    ModifyDamageAction,
+    ChangeResourceAction,
+    HealingReceivedAction,
+    ApplyStatusAction,
+    RemoveStatusAction,
+    DealDamageAction,
+    ModifyAttackAction,
+    ForceMoveAction,
+    CreateAreaAction,
+    CastDeliveryAction,
+    SetCastMpCostAction,
+    FreeRepeatAction,
+    AutoUltimateCastRequest,
+    AddStunLayersAction,
+    GrowingStunAction,
+    ChargeCastFromDamageAction,
     RecordMaximumDamageAction,
     ConsumeRecordedMaximumAction,
     StartDamageAbsorptionAction,
-    SettleDamageAbsorptionAction,
     BorrowEffectRulesAction,
     CopyAttackDefinitionAction,
     SettleRemainingStatusDamageAction,
@@ -1218,59 +894,16 @@ using StateMachineAction = std::variant<
     SpreadPoisonAction,
     HealAttackerByMissingMpAction,
     FeignDeathAction,
-    OpeningRangedRepositionAction>;
-
-struct EffectAction;
-
-struct ConditionalEffectAction
-{
-    std::vector<EffectCondition> conditions;
-    std::vector<EffectAction> whenTrue;
-    std::vector<EffectAction> whenFalse;
-};
-
-using EffectActionValue = std::variant<
-    ModifyAttributeAction,
-    ModifyDamageAction,
-    ChangeResourceAction,
-    ModifyHealTransactionAction,
-    ApplyStatusAction,
-    ConsumeStatusAction,
-    RemoveStatusAction,
-    DealDamageAction,
-    ModifyAttackAction,
-    ForceMoveAction,
-    CreateAreaAction,
-    ModifyCastAction,
-    StateMachineAction,
+    OpeningRangedRepositionAction,
     ConsumeThisStatusAction,
-    SuppressCurrentCastContactsAction,
-    MakeIncomingAttackMissAction,
-    BlockPositiveDamageAction,
-    std::shared_ptr<ConditionalEffectAction>>;
-
-struct EffectAction
-{
-    EffectActionValue value;
-};
+    PreventContactAction,
+    BlockPositiveDamageAction>;
 
 struct EffectRuleId
 {
     std::uint64_t value{ };
     auto operator<=>(const EffectRuleId&) const = default;
 };
-
-inline constexpr std::uint64_t IntrinsicEffectRuleIdMask = std::uint64_t{ 1 } << 63;
-
-constexpr bool isIntrinsicEffectRuleId(EffectRuleId id)
-{
-    return (id.value & IntrinsicEffectRuleIdMask) != 0;
-}
-
-constexpr EffectRuleId intrinsicStatusEffectRuleId(EffectRuleId producer)
-{
-    return EffectRuleId{ producer.value | IntrinsicEffectRuleIdMask };
-}
 
 enum class EffectActivationScope
 {
@@ -1290,12 +923,6 @@ enum class EffectObservationScope
     ComboMemberEventSource,
 };
 
-enum class EffectCastMatch
-{
-    BoundMagic,
-    OwnerAnyCast,
-};
-
 struct EffectActivationLimit
 {
     EffectActivationScope scope{ };
@@ -1309,7 +936,6 @@ struct EffectRule
     std::optional<EffectRuleId> statusProducerFamilyRuleId;
     EffectEvent event{ };
     EffectObservationScope observation = EffectObservationScope::Owner;
-    EffectCastMatch castMatch = EffectCastMatch::BoundMagic;
     EffectSelector selector;
     std::vector<EffectCondition> conditions;
     // Unset means guaranteed execution; an explicit 100% chance is still affected by hit-chance potency.
@@ -1320,8 +946,7 @@ struct EffectRule
     // This preserves group triggers such as one combo member starting a buff
     // window for every member without collapsing per-owner activation counts.
     int sharedCooldownFrames = 0;
-    // Periodic rules share the battle frame ordinal used by regeneration and aura effects, triggering when periodOrdinal
-    // is divisible by the interval.
+    // Each periodic rule counts down from application or its last trigger.
     int intervalFrames = 0;
     int initialIntervalFrames = 0;
     // Every-N activation counts otherwise eligible observed events per bound
@@ -1332,9 +957,6 @@ struct EffectRule
     bool naturalCastsOnly = false;
     bool scheduledMpBarReleaseOnly = false;
     std::optional<EffectActivationLimit> activationLimit;
-    // Ordered repetition replays the complete action list. Unlike an action's
-    // transaction/application count, later actions settle between repetitions.
-    std::optional<EffectNumber> repetitionCount;
     std::vector<EffectAction> actions;
 };
 
@@ -1361,19 +983,21 @@ struct EffectRuleRuntimeState
 struct StatusBehaviorDefinition
 {
     std::vector<EffectRule> rules;
+
+    const PreventContactAction* contactGuard() const
+    {
+        if (rules.size() != 1 || rules.front().actions.size() != 1) return nullptr;
+        return std::get_if<PreventContactAction>(&rules.front().actions.front());
+    }
+
+    std::span<const EffectAction> passiveActions() const
+    {
+        if (rules.empty() || rules.front().event != EffectEvent::StatusPersistent) return {};
+        assert(rules.size() == 1);
+        return rules.front().actions;
+    }
 };
 
-inline bool ApplyStatusAction::operator==(const ApplyStatusAction& other) const
-{
-    return status == other.status
-        && durationFrames == other.durationFrames
-        && duration == other.duration
-        && quantity == other.quantity
-        && reapplication == other.reapplication
-        && poisonSameEventMerge == other.poisonSameEventMerge
-        && neutralizeMpRecovery == other.neutralizeMpRecovery
-        && behavior == other.behavior;
-}
 class GameplayEffectDefinition;
 using GameplayEffect = std::shared_ptr<const GameplayEffectDefinition>;
 

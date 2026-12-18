@@ -98,7 +98,7 @@ struct ApplierFixture
         clearBattleVfxCache();
     }
 
-    static BattleSetupUnitInput namedUnit(int id, int team, std::string name, Pointf position)
+    static BattleSetupUnit namedUnit(int id, int team, std::string name, Pointf position)
     {
         auto unit = BattleSceneTest::makeSetupUnit(id, team, id, 0, position);
         unit.realRoleId = 100 + id;

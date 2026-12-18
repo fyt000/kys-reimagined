@@ -4,14 +4,13 @@
 #include "../ChessBattleEffectTypes.h"
 #include "../Point.h"
 #include "BattleAttackSystem.h"
-#include "BattleDamageSystem.h"
+#include "BattleDamageQueue.h"
 #include "BattleOperation.h"
 #include "BattleLogEvent.h"
-#include "BattleVisualEvent.h"
 #include "BattlePresentationStyle.h"
-#include "BattleProjectileTargetingSystem.h"
 #include "BattleUnitValues.h"
 
+#include <memory_resource>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,111 +23,6 @@ namespace KysChess::Battle
 class BattleRuntimeRandom;
 class BattleRuntimeUnits;
 struct BattleRuntimeUnit;
-
-struct BattleHitUnitSnapshot
-{
-    int id = -1;
-    int team = 0;
-    bool alive = true;
-    BattleUnitVitals vitals;
-    BattleUnitStats stats;
-    BattleUnitMotion motion;
-    BattleUnitAnimationState animation;
-    int invincible = 0;
-    bool haveAction = false;
-    BattleOperationType operationType = BattleOperationType::None;
-    int luckChancePct{};
-};
-
-struct BattleHitSkillSnapshot
-{
-    int id = -1;
-    std::string name;
-    int hurtType = 0;
-    int magicType = 0;
-    int effectId = -1;
-    int attackerActProperty = 0;
-    int defenderActProperty = 0;
-    int magicPower = 0;
-    int resolvedBaseDamage = 0;
-    std::optional<BattleAttackPotencySnapshot> potency;
-};
-
-struct BattleProjectileReflectionRequest
-{
-    int incomingAttackId{};
-    int reflectorUnitId{};
-    int originalAttackerUnitId{};
-    Pointf contactPosition;
-    std::optional<BattleAttackPotencySnapshot> potency;
-
-    BattleProjectileReflectionRequest(
-        int incomingAttackId,
-        int reflectorUnitId,
-        int originalAttackerUnitId,
-        Pointf contactPosition,
-        std::optional<BattleAttackPotencySnapshot> potency)
-        : incomingAttackId(incomingAttackId)
-        , reflectorUnitId(reflectorUnitId)
-        , originalAttackerUnitId(originalAttackerUnitId)
-        , contactPosition(contactPosition)
-        , potency(potency)
-    {
-    }
-};
-
-struct BattleHpDamageCommand
-{
-    int sourceUnitId{};
-    int targetUnitId{};
-    int damage{};
-    bool critical{};
-    int executeThresholdPct{};
-    bool canTriggerDefenderBlock{};
-    int frozenFrames{};
-    std::string skillName;
-    std::vector<BattleLogTextSegment> segments;
-    DamageModifierPass modifierPass = DamageModifierPass::None;
-    bool triggersDefenseEffects = true;
-    int criticalMultiplier{};
-    int skillId = -1;
-    BattleAttackProvenance provenance;
-    BattleDamageKind damageKind = BattleDamageKind::Physical;
-    int combinedDamageReductionBasisPoints{};
-    int finalDamageReductionPct{};
-    bool primaryMeleeContact{};
-    std::optional<EffectSourceBinding> damageSource;
-    Pointf projectileImpactDirection;
-};
-
-struct BattleMpDamageCommand
-{
-    BattleDamageRequest damage;
-    bool canTriggerDefenderBlock{};
-    BattleAttackProvenance provenance;
-};
-
-struct BattleAcceptedHitSideEffectCommand
-{
-    BattleDamageRequest damage;
-    BattleAttackProvenance provenance;
-};
-
-struct BattleProjectileSpawnCommand
-{
-    BattleAttackSpawnRequest request;
-    std::optional<BattleAttackProvenance> sourceAttack;
-    std::string reason;
-};
-
-struct BattleNearbyTrackingProjectilesCommand
-{
-    BattleAttackEvent prototype;
-    int centerTargetUnitId{};
-    int rangePixels{};
-    int damagePct{};
-    double projectileSpeed{};
-};
 
 struct BattleAutoUltimateCommand
 {
@@ -145,16 +39,8 @@ struct BattleKnockbackCommand
     double distance = 0.0;
     int lockFrames = 1;
     ForceMoveDirection semanticDirection = ForceMoveDirection::AwayFromSource;
-    ForceMoveCollision collision = ForceMoveCollision::StopBeforeOccupied;
-    ForceMoveBlockedResult blocked = ForceMoveBlockedResult::Shorten;
+    bool ignoreUnitCollision = false;
     std::optional<EffectSourceBinding> effectSource;
-};
-
-struct BattleRumbleCommand
-{
-    int lowFrequency{};
-    int highFrequency{};
-    int durationMs{};
 };
 
 struct BattleAreaProjectileFollowUp
@@ -163,37 +49,12 @@ struct BattleAreaProjectileFollowUp
     std::optional<BattleAttackProvenance> sourceAttack;
     CastWorkToken expansionWork;
     bool ownsRootCast = false;
-    int sourceUnitId{};
     int areaSize{};
     int trackedTargetUnitId = -1;
     int maxTargets{};
-    int visualEffectId = -1;
-    std::optional<BattleCommonVfx> commonVfx;
-    int damage{};
-    int damagePct{};
-    BattleDamageKind damageKind = BattleDamageKind::Physical;
-    bool appliesDamageModifiers{};
-    bool triggersDefenseEffects{};
-    int stunFrames{};
-    std::string reason;
+    BattleAttackPayload projectile{BattleAttackDelivery::Projectile,
+        BattleProjectilePayloadKind::ScriptedDamage, BattleAttackReflectionLineageKind::Ordinary};
     std::string logText;
-    std::optional<EffectSourceBinding> damageSource;
-};
-
-using BattleGameplayCommand = std::variant<
-    BattleHpDamageCommand,
-    BattleMpDamageCommand,
-    BattleAcceptedHitSideEffectCommand,
-    BattleProjectileSpawnCommand,
-    BattleNearbyTrackingProjectilesCommand,
-    BattleAutoUltimateCommand,
-    BattleKnockbackCommand,
-    BattleRumbleCommand>;
-
-struct BattleRuntimeEffectRuleHandle
-{
-    EffectSourceBinding binding;
-    EffectRuleId ruleId;
 };
 
 struct BattleKnockbackProcDescriptor
@@ -205,7 +66,6 @@ struct BattleKnockbackProcDescriptor
 
 struct BattleNearbyTrackingProcDescriptor
 {
-    BattleRuntimeEffectRuleHandle rule;
     double chancePct{};
     int luckChancePct{};
     NearbyTrackingAttackBehavior behavior;
@@ -218,53 +78,56 @@ struct BattleHitDamageModifier
     int stackCount = 1;
 };
 
-struct BattleHitDamageModifierPhases
+struct BattleHitDamageStages
 {
-    std::vector<BattleHitDamageModifier> outgoingBeforeCritical;
-    std::vector<BattleHitDamageModifier> outgoingAfterCritical;
-    std::vector<BattleHitDamageModifier> incomingBase;
-    std::vector<BattleHitDamageModifier> incomingAfterBase;
-    std::vector<BattleHitDamageModifier> outgoingFinal;
-    std::vector<BattleHitDamageModifier> incomingFinal;
+    std::vector<BattleHitDamageModifier> beforeDefense;
+    std::vector<BattleHitDamageModifier> afterDefense;
+    std::vector<BattleHitDamageModifier> final;
+
+    void add(DamageModifierStage stage, BattleHitDamageModifier modifier)
+    {
+        switch (stage)
+        {
+        case DamageModifierStage::BeforeDefense: beforeDefense.push_back(modifier); break;
+        case DamageModifierStage::AfterDefense: afterDefense.push_back(modifier); break;
+        case DamageModifierStage::Final: final.push_back(modifier); break;
+        }
+    }
 };
 
 struct BattleHitResolutionInput
 {
-    BattleAttackEvent attackEvent;
-    BattleHitUnitSnapshot attacker;
-    BattleHitUnitSnapshot defender;
-    BattleHitSkillSnapshot skill;
+    Pointf attackerPosition;
+    Pointf defenderPosition;
+    Pointf defenderFacing;
+    int defenderMaxHp{};
+    int attackerLuck{};
+    int defenderLuck{};
+    int attackerActProperty{};
+    int defenderActProperty{};
+    int resolvedBaseDamage{};
     int attackerCriticalChancePct = 0;
     int attackerCriticalMultiplierPct = 150;
     bool forceCritical = false;
     int defenderProjectileReflectChancePct = 0;
     int defenderSkillReflectPercent = 0;
-    BattleHitDamageModifierPhases damageModifiers;
-    int sharedBleedMaxStacks = 1;
+    BattleHitDamageStages outgoing;
+    BattleHitDamageStages incoming;
     int randomDamageVariance = 0;
     std::vector<BattleKnockbackProcDescriptor> knockbackProcs;
     std::vector<BattleNearbyTrackingProcDescriptor> nearbyTrackingProcs;
+
+    BattleFixed shapeDamage(const BattleAttackHit& event) const;
 };
 
 struct BattleHitResolutionResult
 {
-    int attackerUnitId{};
-    int defenderUnitId{};
-    std::vector<BattleGameplayCommand> commands;
+    std::vector<BattlePendingDamageIntent> damage;
+    std::vector<BattleKnockbackCommand> knockbacks;
+    std::vector<BattleNearbyTrackingProcDescriptor> tracking;
     std::vector<BattleLogEvent> logEvents;
-    std::vector<BattleVisualEvent> visualEvents;
-    bool dodged = false;
-    std::optional<BattleProjectileReflectionRequest> reflection;
-    bool critical = false;
-    int criticalMultiplier = 0;
-    double shapedHpDamage = 0.0;
-    int finalHpDamage = 0;
-    int finalMpDamage = 0;
-    std::vector<BattleRuntimeEffectRuleHandle> activatedRuntimeRules;
+    bool reflected{};
 };
-
-BattleProjectileReflectionRequest makeBattleProjectileReflectionRequest(
-    const BattleHitResolutionInput& input);
 
 struct BattleProjectileFollowUpContext
 {
@@ -273,30 +136,26 @@ struct BattleProjectileFollowUpContext
     int nearbyProjectileFramePadding = 18;
     int areaProjectileFramePadding = 15;
     double areaSpawnDistance = 54.0;
-    int nextSharedHitGroupId = 1;
 };
 
-struct BattleProjectileFollowUpExpansion
-{
-    std::vector<BattleGameplayCommand> commands;
-    std::vector<BattleLogEvent> logEvents;
-    std::vector<BattleVisualEvent> visualEvents;
-};
+std::pmr::vector<BattleAttackSpawnRequest> nearbyProjectiles(
+    const BattleAttackHit& hit,
+    const NearbyTrackingAttackBehavior& behavior,
+    const BattleProjectileFollowUpContext& context,
+    const BattleRuntimeUnits& units,
+    std::pmr::memory_resource* memory = std::pmr::get_default_resource());
 
-BattleProjectileFollowUpExpansion expandBattleProjectileFollowUpCommands(
-    std::span<const BattleGameplayCommand> commands,
-    BattleProjectileFollowUpContext& context,
-    const BattleRuntimeUnits& units);
-
-BattleProjectileFollowUpExpansion expandBattleAreaProjectileFollowUp(
+std::pmr::vector<BattleAttackSpawnRequest> areaProjectiles(
     const BattleAreaProjectileFollowUp& followUp,
-    BattleProjectileFollowUpContext& context,
-    const BattleRuntimeUnits& units);
+    const BattleProjectileFollowUpContext& context,
+    const BattleRuntimeUnits& units,
+    std::pmr::memory_resource* memory = std::pmr::get_default_resource());
 
 class BattleHitResolver
 {
 public:
     BattleHitResolutionResult resolve(
+        const BattleAttackHit& event,
         const BattleHitResolutionInput& input,
         BattleRuntimeRandom& random) const;
 };

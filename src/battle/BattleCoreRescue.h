@@ -11,10 +11,7 @@ namespace KysChess::Battle::CoreDetail
 {
 
 void applyRescueRepositionForDamage(
-    BattleRuntimeState& state,
-    const BattleDamageTransactionResult& transaction,
-    std::vector<BattleLogEvent>& logEvents,
-    std::vector<BattleVisualEvent>& visualEvents);
+    BattleRuntimeState& state, const DamageEventData& hit, int hpAfterHit, BattleFrameContext& frame);
 
 std::optional<BattleRescueTeleportDelta> applyOpeningRangedReposition(
     BattleRuntimeState& state,

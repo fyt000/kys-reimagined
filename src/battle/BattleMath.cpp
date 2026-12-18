@@ -441,19 +441,6 @@ Point battleIsometricGridPosition(Pointf position, int coordCount, double tileWi
     };
 }
 
-Point battleCartesianGridPosition(Pointf position, Pointf origin, double tileWidth)
-{
-    assert(tileWidth > 0.0);
-    const auto fixedPosition = fixedPoint(position);
-    const auto fixedOrigin = fixedPoint(origin);
-    const std::int64_t fixedTileWidth = fixedGeometryValue(tileWidth);
-    assert(fixedTileWidth > 0);
-    return {
-        roundedQuotient(fixedPosition.x - fixedOrigin.x, fixedTileWidth),
-        roundedQuotient(fixedPosition.y - fixedOrigin.y, fixedTileWidth),
-    };
-}
-
 int battleTravelFrames2d(Pointf start, Pointf end, double speed)
 {
     const auto fixedStart = fixedPoint(start);

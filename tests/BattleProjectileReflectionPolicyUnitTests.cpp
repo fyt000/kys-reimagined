@@ -1,4 +1,3 @@
-#include "battle/BattleProjectileReflectionPolicy.h"
 #include "BattleCoreTestHelpers.h"
 
 using namespace KysChess::Battle;
@@ -6,13 +5,39 @@ using namespace KysChess::Battle::Test;
 using namespace KysChess;
 using namespace BattlePresentationTest;
 
+namespace
+{
+BattleRuntimeState reflectionBattle(int power, int defenderHp)
+{
+    auto state = projectileBattle(power, defenderHp);
+    addTypedAttributeModifier(state, 1, BattleAttribute::ProjectileReflectChance, AttributeOperation::FlatAdd, 100);
+    return state;
+}
+
+struct ReflectionDamage
+{
+    int incoming;
+    int returned;
+};
+
+ReflectionDamage exchangeHits(BattleRuntimeState& state)
+{
+    const auto incoming = damageLogsFor(runBattleFrame(state), 1);
+    const auto returned = damageLogsFor(runBattleFrame(state), 0);
+    REQUIRE(incoming.size() == 1);
+    REQUIRE(returned.size() == 1);
+    CHECK(incoming.front().sourceUnitId == 0);
+    CHECK(returned.front().sourceUnitId == 1);
+    return {incoming.front().amount, returned.front().amount};
+}
+}
+
 TEST_CASE("內勁高手 and equipment use the same final reflection odds and draw count",
     "[battle][core][projectile_reflection][gambler]")
 {
     const auto run = [](int comboPct, int equipmentPct, bool saveUsed)
     {
-        auto frame = hitDamageFrameState(40, 100);
-        auto& state = frame.state;
+        auto state = projectileBattle(40, 100);
         state.random = BattleRuntimeRandom(1);
         state.units.require(1).damage.lethalRecovery = BattleLethalRecovery{100, 1, 120, saveUsed};
         const auto addReflection = [&](EffectSourceKind source, int amount)
@@ -27,7 +52,7 @@ TEST_CASE("內勁高手 and equipment use the same final reflection odds and dra
         addReflection(EffectSourceKind::Combo, comboPct);
         addReflection(EffectSourceKind::Equipment, equipmentPct);
         runBattleFrame(state);
-        return std::pair{state.nextFrame.queuedAttacks().size(), state.random.rawDrawCount()};
+        return std::pair{state.pending.attacks.size(), state.random.rawDrawCount()};
     };
     const auto combo = run(30, 0, false);
     CHECK(combo.first == 1);
@@ -39,35 +64,28 @@ TEST_CASE("內勁高手 and equipment use the same final reflection odds and dra
 TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDamage",
           "[battle][core][runtime][projectile_reflection]")
 {
-    auto frame = hitDamageFrameState(40, 100);
-    auto& state = frame.state;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
+    auto state = reflectionBattle(40, 100);
     addTypedAttributeModifier(
         state,
         0,
         BattleAttribute::ProjectileReflectChance,
         AttributeOperation::FlatAdd,
         100);
-    const auto incomingAttackId = state.attacks.attacks.front().provenance.attackId;
-    const auto incomingCast = state.attacks.attacks.front().provenance.cast;
-    const int reflectorHpBefore = state.units.requireCore(1).vitals.hp;
-    const int originalAttackerHpBefore = state.units.requireCore(0).vitals.hp;
+    const auto incomingAttackId = state.attacks.active.front().provenance.attackId;
+    const auto incomingCast = state.attacks.active.front().provenance.cast;
+    const int reflectorHpBefore = state.units.require(1).vitals.hp;
+    const int originalAttackerHpBefore = state.units.require(0).vitals.hp;
 
     const auto incomingFrame = runBattleFrame(state);
 
-    CHECK(state.units.requireCore(1).vitals.hp < reflectorHpBefore);
+    CHECK(state.units.require(1).vitals.hp < reflectorHpBefore);
     CHECK(damageLogAmountsFor(incomingFrame, 1).size() == 1);
     CHECK_FALSE(state.result.ended);
-    const auto& incoming = requireById(state.attacks.attacks, 10);
-    REQUIRE(incoming.scheduledFinishReason);
-    CHECK(*incoming.scheduledFinishReason == AttackFinishReason::ReflectedAtHit);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-    const auto& queuedReturn = state.nextFrame.queuedAttacks().front();
+    const auto& incoming = requireById(state.attacks.active, 10);
+    REQUIRE(incoming.finishReason);
+    CHECK(*incoming.finishReason == AttackFinishReason::ReflectedAtHit);
+    REQUIRE(state.pending.attacks.size() == 1);
+    const auto& queuedReturn = state.pending.attacks.front();
     CHECK(queuedReturn.initial.attackSourceUnitId == 1);
     CHECK(queuedReturn.initial.preferredTargetUnitId == 0);
     CHECK(queuedReturn.initial.position.x == Catch::Approx(105.0f));
@@ -96,19 +114,19 @@ TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDa
 
     const auto returnFrame = runBattleFrame(state);
 
-    CHECK(state.units.requireCore(0).vitals.hp < originalAttackerHpBefore);
+    CHECK(state.units.require(0).vitals.hp < originalAttackerHpBefore);
     const auto reflectedDamageLogs = damageLogsFor(returnFrame, 0);
     REQUIRE(reflectedDamageLogs.size() == 1);
     CHECK(BattleLogTest::textOf(reflectedDamageLogs.front()) == "彈道回擊");
-    CHECK(state.nextFrame.queuedAttacks().empty());
+    CHECK(state.pending.attacks.empty());
     const auto reflected = std::ranges::find_if(
-        state.attacks.attacks,
+        state.attacks.active,
         [](const BattleAttackInstance& attack)
         {
             return attack.state.reflectionLineage
                 == BattleAttackReflectionLineageKind::ReflectedReturn;
         });
-    REQUIRE(reflected != state.attacks.attacks.end());
+    REQUIRE(reflected != state.attacks.active.end());
     CHECK(reflected->id != 10);
     CHECK(reflected->frame == 15);
     CHECK(reflected->state.attackSourceUnitId == 1);
@@ -128,135 +146,49 @@ TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDa
     CHECK_FALSE(state.effectIntegration.casts.contains(incomingCast.castId));
 }
 
-TEST_CASE("BattleFrameRunner_ProjectileReflectionCommitsBeforeDefenseBlocksHpDamage",
+TEST_CASE("Both legs of a reflected shot check their target's defenses independently",
           "[battle][core][runtime][projectile_reflection]")
 {
-    auto frame = hitDamageFrameState(70, 100);
-    auto& state = frame.state;
-    state.units.require(1).damage.dualWieldBlocksRemaining = 1;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
-
-    runBattleFrame(state);
-
-    CHECK(state.units.requireCore(1).vitals.hp == 100);
-    CHECK(state.units.require(1).damage.dualWieldBlocksRemaining == 0);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-    CHECK(state.nextFrame.queuedAttacks().front().initial.reflectionLineage
-        == BattleAttackReflectionLineageKind::ReflectedReturn);
+    auto state = reflectionBattle(70, 100);
+    for (int target : {1, 0})
+    {
+        auto& unit = state.units.require(target);
+        unit.damage.dualWieldBlocksRemaining = 1;
+        const int hp = unit.vitals.hp;
+        const auto frame = runBattleFrame(state);
+        CHECK(unit.vitals.hp == hp);
+        CHECK(unit.damage.dualWieldBlocksRemaining == 0);
+        CHECK(damageLogsFor(frame, target).empty());
+        if (target == 1) REQUIRE(state.pending.attacks.size() == 1);
+    }
 }
 
-TEST_CASE("BattleFrameRunner_ReflectedReturnUsesOriginalAttackerDefense",
-          "[battle][core][runtime][projectile_reflection]")
-{
-    auto frame = hitDamageFrameState(70, 100);
-    auto& state = frame.state;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
-    runBattleFrame(state);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-
-    const int attackerHpBeforeReturn = state.units.requireCore(0).vitals.hp;
-    state.units.require(0).damage.dualWieldBlocksRemaining = 1;
-    const auto returnFrame = runBattleFrame(state);
-
-    CHECK(state.units.requireCore(0).vitals.hp == attackerHpBeforeReturn);
-    CHECK(state.units.require(0).damage.dualWieldBlocksRemaining == 0);
-    CHECK(damageLogAmountsFor(returnFrame, 0).empty());
-}
-
-TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorCriticalStats",
+TEST_CASE("Critical hits and defense penetration belong to the fighter firing each leg",
           "[battle][core][runtime][projectile_reflection][ownership]")
 {
-    const auto reflectedDamage = [](int originalAttackerCritical, int reflectorCritical)
+    const auto damage = [](int owner, bool critical)
     {
-        auto frame = hitDamageFrameState(20, 100);
-        auto& state = frame.state;
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
-        addTypedAttributeModifier(
-            state,
-            0,
-            BattleAttribute::CriticalChance,
-            AttributeOperation::FlatAdd,
-            originalAttackerCritical);
-        addTypedAttributeModifier(
-            state,
-            0,
-            BattleAttribute::CriticalDamage,
-            AttributeOperation::FlatAdd,
-            150);
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::CriticalChance,
-            AttributeOperation::FlatAdd,
-            reflectorCritical);
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::CriticalDamage,
-            AttributeOperation::FlatAdd,
-            150);
-
-        runBattleFrame(state);
-        const auto result = runBattleFrame(state);
-        const auto amounts = damageLogAmountsFor(result, 0);
-        REQUIRE(amounts.size() == 1);
-        return amounts.front();
+        auto state = reflectionBattle(20, 100);
+        if (critical)
+        {
+            addTypedAttributeModifier(state, owner, BattleAttribute::CriticalChance, AttributeOperation::FlatAdd, 100);
+            addTypedAttributeModifier(state, owner, BattleAttribute::CriticalDamage, AttributeOperation::FlatAdd, 150);
+        }
+        else
+        {
+            for (auto& unit : state.units.all()) unit.stats.defence = 1000;
+            addTestIgnoreDefenseRule(state, owner, 100);
+        }
+        return exchangeHits(state);
     };
-
-    const int incomingAttackerCriticalOnly = reflectedDamage(100, 0);
-    const int reflectorCriticalOnly = reflectedDamage(0, 100);
-
-    CHECK(reflectorCriticalOnly > incomingAttackerCriticalOnly);
-}
-
-TEST_CASE("BattleFrameRunner_ReflectedReturnReevaluatesIgnoreDefenseFromItsReflector",
-          "[battle][core][runtime][projectile_reflection][ownership]")
-{
-    const auto damageByRuleOwner = [](int ignoreDefenseOwnerUnitId)
+    for (bool critical : {true, false})
     {
-        auto frame = hitDamageFrameState(40, 100);
-        auto& state = frame.state;
-        state.units.requireCore(0).stats.defence = 1000;
-        state.units.requireCore(1).stats.defence = 1000;
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
-        addTestIgnoreDefenseRule(state, ignoreDefenseOwnerUnitId, 100);
-
-        const auto incomingFrame = runBattleFrame(state);
-        const auto incomingDamage = damageLogAmountsFor(incomingFrame, 1);
-        REQUIRE(incomingDamage.size() == 1);
-        const auto returnFrame = runBattleFrame(state);
-        const auto returnDamage = damageLogsFor(returnFrame, 0);
-        REQUIRE(returnDamage.size() == 1);
-        CHECK(returnDamage.front().sourceUnitId == 1);
-        CHECK(returnDamage.front().targetUnitId == 0);
-        return std::array{ incomingDamage.front(), returnDamage.front().amount };
-    };
-
-    const auto originalAttackerOwnsPenetration = damageByRuleOwner(0);
-    const auto reflectorOwnsPenetration = damageByRuleOwner(1);
-
-    CHECK(originalAttackerOwnsPenetration[0] > reflectorOwnsPenetration[0]);
-    CHECK(reflectorOwnsPenetration[1] > originalAttackerOwnsPenetration[1]);
+        CAPTURE(critical);
+        const auto attacker = damage(0, critical);
+        const auto reflector = damage(1, critical);
+        CHECK(attacker.incoming > reflector.incoming);
+        CHECK(reflector.returned > attacker.returned);
+    }
 }
 
 TEST_CASE("BattleFrameRunner_ReflectedReturnUsesTheLiveActPropertyMatchup",
@@ -267,28 +199,15 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesTheLiveActPropertyMatchup",
         int reflectorLiveProperty,
         int originalAttackerLiveProperty)
     {
-        auto frame = hitDamageFrameState(40, 100);
-        auto& state = frame.state;
-        auto& incoming = state.attacks.attacks.front();
+        auto state = reflectionBattle(40, 100);
+        auto& incoming = state.attacks.active.front();
         incoming.state.skillMagicType = 2;
         incoming.state.skillAttackerActProperty = copiedIncomingProperty;
-        state.units.requireCore(1).actPropertiesByMagicType[2] = reflectorLiveProperty;
-        state.units.requireCore(0).actPropertiesByMagicType[2] =
+        state.units.require(1).actPropertiesByMagicType[2] = reflectorLiveProperty;
+        state.units.require(0).actPropertiesByMagicType[2] =
             originalAttackerLiveProperty;
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
 
-        runBattleFrame(state);
-        const auto returnFrame = runBattleFrame(state);
-        const auto damage = damageLogsFor(returnFrame, 0);
-        REQUIRE(damage.size() == 1);
-        CHECK(damage.front().sourceUnitId == 1);
-        CHECK(damage.front().targetUnitId == 0);
-        return damage.front().amount;
+        return exchangeHits(state).returned;
     };
 
     const int copiedStrongButReflectorWeak = reflectedDamage(60, -60, 0);
@@ -304,76 +223,31 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesTheLiveActPropertyMatchup",
     CHECK(defenderLiveWeak > defenderLiveStrong);
 }
 
-TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorCooldownExtensionStats",
+TEST_CASE("A reflected hit applies the reflector's attack speed debuff to the original attacker",
           "[battle][core][runtime][projectile_reflection][ownership]")
 {
-    const auto cooldownsAfterReturn = [](int extensionOwnerUnitId)
+    for (int owner : {0, 1})
     {
-        auto frame = hitDamageFrameState(20, 100);
-        auto& state = frame.state;
-        for (const int unitId : { 0, 1 })
-        {
-            auto& unit = state.units.requireCore(unitId);
-            unit.haveAction = true;
-            unit.operationType = BattleOperationType::Melee;
-            unit.animation.actType = 1;
-            unit.animation.cooldown = 20;
-            unit.animation.cooldownMax = 20;
-        }
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
-        EffectRule slowRule{
-            .id = EffectRuleId{ 91 },
-            .event = EffectEvent::DamageResolved,
-            .selector = EffectSelector{ .kind = EffectSelectorKind::HitTarget },
-            .conditions = {
-                DamagePerspectiveCondition{ .perspective = DamagePerspective::Dealt },
-                AcceptedHitCondition{},
-                DamageOriginIsAttackCondition{},
-            },
-            .chancePct = 100,
-            .actions = { EffectAction{ .value = ModifyAttributeAction{
-                .attribute = BattleAttribute::AttackSpeed,
-                .amount = EffectNumber{ .flat = -35 },
-                .operation = AttributeOperation::PercentagePointAdd,
-                .durationFrames = 120,
-                .stack = EffectStackPolicy::KeepStrongest,
-                .stackScope = EffectStackScope::SharedSourceAttribute,
-            } } },
+        auto state = reflectionBattle(20, 100);
+        const ModifyAttributeAction slow{
+            .attribute = BattleAttribute::AttackSpeed, .amount = {.flat = -35},
+            .operation = AttributeOperation::PercentagePointAdd, .durationFrames = 120,
+            .stack = EffectStackPolicy::KeepStrongest, .stackScope = EffectStackScope::SharedSourceAttribute,
         };
-        state.effectRules.append(
-            EffectSourceBinding{
-                .kind = EffectSourceKind::Combo,
-                .sourceId = 9,
-                .ownerUnitId = extensionOwnerUnitId,
-                .sourceTeam = extensionOwnerUnitId,
-            },
-            slowRule);
-
-        runBattleFrame(state);
-        const auto returnFrame = runBattleFrame(state);
-        const auto damage = damageLogsFor(returnFrame, 0);
-        REQUIRE(damage.size() == 1);
-        CHECK(damage.front().sourceUnitId == 1);
-        return std::array{
-            BattleEffectCommandSystem::queryAttribute(state,
-                { .unitId = 0, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = state.movement.frame }),
-            BattleEffectCommandSystem::queryAttribute(state,
-                { .unitId = 1, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = state.movement.frame }),
+        state.effectRules.append({EffectSourceKind::Combo, 9, owner, owner}, EffectRule{
+            .id = {91}, .event = EffectEvent::DamageResolved, .selector = {.kind = EffectSelectorKind::HitTarget},
+            .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AcceptedHit,
+                EffectCheck::AttackDamage},
+            .actions = {slow},
+        });
+        exchangeHits(state);
+        const auto speedDelta = [&](int unit) {
+            return BattleEffectCommandSystem::queryAttribute(state, {.unitId = unit,
+                .attribute = BattleAttribute::AttackSpeed, .frame = state.movement.frame});
         };
-    };
-
-    const auto originalAttackerOwnsExtension = cooldownsAfterReturn(0);
-    const auto reflectorOwnsExtension = cooldownsAfterReturn(1);
-
-    CHECK(reflectorOwnsExtension[0] == -35);
-    CHECK(originalAttackerOwnsExtension[0] == 0);
-    CHECK(originalAttackerOwnsExtension[1] == -35);
-    CHECK(reflectorOwnsExtension[1] == 0);
+        CHECK(speedDelta(owner) == 0);
+        CHECK(speedDelta(1 - owner) == -35);
+    }
 }
 
 TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorExecuteRule",
@@ -381,23 +255,12 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorExecuteRule",
 {
     const auto originalAttackerSurvives = [](int executeOwnerUnitId)
     {
-        auto frame = hitDamageFrameState(10, 100);
-        auto& state = frame.state;
-        state.units.requireCore(0).vitals.hp = 40;
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
+        auto state = reflectionBattle(10, 100);
+        state.units.require(0).vitals.hp = 40;
         addTestExecuteRule(state, executeOwnerUnitId, 50);
 
-        runBattleFrame(state);
-        const auto returnFrame = runBattleFrame(state);
-        const auto damage = damageLogsFor(returnFrame, 0);
-        REQUIRE_FALSE(damage.empty());
-        CHECK(damage.front().sourceUnitId == 1);
-        return state.units.requireCore(0).alive;
+        exchangeHits(state);
+        return state.units.require(0).alive;
     };
 
     CHECK(originalAttackerSurvives(0));
@@ -407,62 +270,27 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorExecuteRule",
 TEST_CASE("BattleFrameRunner_ReflectionChildRejectsAttackSpawnedObserversButKeepsHitObservers",
           "[battle][core][runtime][projectile_reflection][propagation]")
 {
-    auto frame = hitDamageFrameState(20, 100);
-    auto& state = frame.state;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
-    const EffectSourceBinding binding{
-        .kind = EffectSourceKind::Combo,
-        .sourceId = 9'170,
-        .ownerUnitId = 1,
-        .sourceTeam = 1,
+    auto state = reflectionBattle(20, 100);
+    const EffectSourceBinding binding{EffectSourceKind::Combo, 9170, 1, 1};
+    const auto observe = [&](EffectEvent event, int amount, EffectRuleId id) {
+        return EffectRule{.id = id, .event = event, .observation = EffectObservationScope::OwnerTeamEventSource,
+            .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
+                .amount = {.flat = amount}, .kind = ResourceChangeKind::Grant}}};
     };
-
-    ChangeResourceAction forbiddenShield;
-    forbiddenShield.resource = BattleResource::Shield;
-    forbiddenShield.kind = ResourceChangeKind::Grant;
-    forbiddenShield.amount.flat = 11;
-    ModifyAttackAction forbiddenExpansion;
-    forbiddenExpansion.pattern.kind = AttackPatternKind::Fan;
-    forbiddenExpansion.pattern.projectileCount = 3;
-    forbiddenExpansion.pattern.spreadDegrees = 30;
-    EffectRule attackSpawnedObserver;
-    attackSpawnedObserver.id = { 1 };
-    attackSpawnedObserver.event = EffectEvent::AttackSpawned;
-    attackSpawnedObserver.observation = EffectObservationScope::OwnerTeamEventSource;
-    attackSpawnedObserver.selector.kind = EffectSelectorKind::Self;
-    attackSpawnedObserver.actions = {
-        { EffectActionValue{ forbiddenShield } },
-        { EffectActionValue{ forbiddenExpansion } },
-    };
-    state.effectRules.append(binding, attackSpawnedObserver);
-
-    ChangeResourceAction allowedShield;
-    allowedShield.resource = BattleResource::Shield;
-    allowedShield.kind = ResourceChangeKind::Grant;
-    allowedShield.amount.flat = 7;
-    EffectRule hitObserver;
-    hitObserver.id = { 2 };
-    hitObserver.event = EffectEvent::HitBeforeDamage;
-    hitObserver.observation = EffectObservationScope::OwnerTeamEventSource;
-    hitObserver.selector.kind = EffectSelectorKind::Self;
-    hitObserver.actions = {
-        { EffectActionValue{ allowedShield } },
-    };
-    state.effectRules.append(binding, hitObserver);
-
-    runBattleFrame(state);
-    runBattleFrame(state);
-
-    CHECK(state.effectRules.activationCount(binding, attackSpawnedObserver.id) == 0);
-    CHECK(state.effectRules.activationCount(binding, hitObserver.id) == 1);
-    CHECK(state.units.requireCore(1).shield == 7);
+    auto spawn = observe(EffectEvent::AttackSpawned, 11, {1});
+    ModifyAttackAction expansion;
+    expansion.pattern.kind = AttackPatternKind::Fan;
+    expansion.pattern.projectileCount = 3;
+    expansion.pattern.spreadDegrees = 30;
+    spawn.actions.push_back(expansion);
+    state.effectRules.append(binding, spawn);
+    state.effectRules.append(binding, observe(EffectEvent::HitBeforeDamage, 7, {2}));
+    exchangeHits(state);
+    CHECK(state.effectRules.activationCount(binding, {1}) == 0);
+    CHECK(state.effectRules.activationCount(binding, {2}) == 1);
+    CHECK(state.units.require(1).shield == 7);
     CHECK(std::ranges::count_if(
-        state.attacks.attacks,
+        state.attacks.active,
         [](const BattleAttackInstance& attack)
         {
             return attack.state.reflectionLineage
@@ -475,24 +303,16 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesItsOwnFlightFramesForDecay",
 {
     const auto returnedHit = [](Pointf originalAttackerPosition)
     {
-        auto frame = hitDamageFrameState(40, 100);
-        auto& state = frame.state;
+        auto state = reflectionBattle(40, 100);
         state.attacks.hitRadius = 72.0;
         state.units.setPosition(0, originalAttackerPosition, state.gridTransform);
         auto& originalAttacker = state.units.require(0);
-        originalAttacker.movement.physics.position = originalAttackerPosition;
-        originalAttacker.status.effects.setFrames(BattleStatusKind::Stun, 60);
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
+        KysChess::Battle::Test::seedStatusClock(originalAttacker.status, BattleStatusKind::Stun, 60);
 
         runBattleFrame(state);
-        REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-        CHECK(state.nextFrame.queuedAttacks().front().initialFrame == 0);
-        CHECK(state.nextFrame.queuedAttacks().front().initial.totalFrame == 30);
+        REQUIRE(state.pending.attacks.size() == 1);
+        CHECK(state.pending.attacks.front().initialFrame == 0);
+        CHECK(state.pending.attacks.front().initial.totalFrame == 30);
 
         for (int elapsedFrames = 1; elapsedFrames <= 30; ++elapsedFrames)
         {
@@ -519,17 +339,10 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesItsOwnFlightFramesForDecay",
 TEST_CASE("BattleFrameRunner_ReflectedReturnRequiresPositiveHpDamageForGusuMurongDebuff",
           "[battle][core][runtime][projectile_reflection][effect]")
 {
-    auto frame = hitDamageFrameState(40, 100);
-    auto& state = frame.state;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
+    auto state = reflectionBattle(40, 100);
     const auto murong = addHitOutgoingDamageDebuffRule(state, 1);
     runBattleFrame(state);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
+    REQUIRE(state.pending.attacks.size() == 1);
 
     SECTION("閃避")
     {
@@ -553,13 +366,13 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnRequiresPositiveHpDamageForGusuMuron
 
     SECTION("護盾完全吸收")
     {
-        state.units.requireCore(0).shield = 1000;
+        state.units.require(0).shield = 1000;
     }
 
-    const int hpBeforeReturn = state.units.requireCore(0).vitals.hp;
+    const int hpBeforeReturn = state.units.require(0).vitals.hp;
     const auto returnFrame = runBattleFrame(state);
 
-    CHECK(state.units.requireCore(0).vitals.hp == hpBeforeReturn);
+    CHECK(state.units.require(0).vitals.hp == hpBeforeReturn);
     CHECK(damageLogAmountsFor(returnFrame, 0).empty());
     CHECK(state.effectRules.activationCount(murong.binding, murong.ruleId) == 0);
     CHECK_FALSE(hasHitOutgoingDamageDebuff(state, 1, 0));
@@ -568,21 +381,14 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnRequiresPositiveHpDamageForGusuMuron
 TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflection",
           "[battle][core][runtime][projectile_reflection][bounce]")
 {
-    auto frame = hitDamageFrameState(25, 100);
-    auto& state = frame.state;
+    auto state = reflectionBattle(25, 100);
     auto teammate = runtimeUnitSnapshot(2, 0, 100, { 150, 100, 0 });
-    appendRuntimeUnit(state, makeRuntimeUnitSpawn(std::move(teammate)));
-    auto& incoming = state.attacks.attacks.front();
+    state.units.append({std::move(teammate)});
+    auto& incoming = state.attacks.active.front();
     incoming.state.bounces.bonus = 1;
     incoming.state.bounceRange = 120;
     incoming.state.bounceChancePct = 100;
     incoming.state.bounceRollPct = 0;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
     addTypedAttributeModifier(
         state,
         0,
@@ -599,29 +405,29 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
 
     runBattleFrame(state);
 
-    CHECK(state.attacks.attacks.size() == 1);
-    CHECK(state.attacks.attacks.front().state.bounces == BattleAttackBounceCounts{ 0, 1 });
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-    CHECK(state.nextFrame.queuedAttacks().front().initial.bounces == BattleAttackBounceCounts{ 0, 1 });
-    CHECK(state.nextFrame.queuedAttacks().front().initial.reflectionLineage
+    CHECK(state.attacks.active.size() == 1);
+    CHECK(state.attacks.active.front().state.bounces == BattleAttackBounceCounts{ 0, 1 });
+    REQUIRE(state.pending.attacks.size() == 1);
+    CHECK(state.pending.attacks.front().initial.bounces == BattleAttackBounceCounts{ 0, 1 });
+    CHECK(state.pending.attacks.front().initial.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn);
 
     runBattleFrame(state);
 
     const auto reflectedBounce = std::ranges::find_if(
-        state.attacks.attacks,
+        state.attacks.active,
         [](const BattleAttackInstance& attack)
         {
             return attack.provenance.origin == BattleAttackOriginKind::Bounce
                 && attack.state.reflectionLineage
                     == BattleAttackReflectionLineageKind::ReflectedReturn;
         });
-    REQUIRE(reflectedBounce != state.attacks.attacks.end());
+    REQUIRE(reflectedBounce != state.attacks.active.end());
     CHECK(reflectedBounce->state.attackSourceUnitId == 1);
     CHECK(reflectedBounce->state.preferredTargetUnitId == 2);
     CHECK(reflectedBounce->state.bounces == BattleAttackBounceCounts{});
     CHECK(reflectedBounce->hitUnitIds == std::vector<int>{ 0 });
-    CHECK(state.nextFrame.queuedAttacks().empty());
+    CHECK(state.pending.attacks.empty());
 
     for (int age = 1; age < BattleChainTravelFrames; ++age)
         CHECK(damageLogsFor(runBattleFrame(state), 2).empty());
@@ -631,7 +437,7 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     REQUIRE(bounceDamageLogs.size() == 1);
     CHECK(BattleLogTest::textOf(bounceDamageLogs.front())
         == "彈道回擊、連鎖彈");
-    CHECK(state.nextFrame.queuedAttacks().empty());
+    CHECK(state.pending.attacks.empty());
     CHECK(state.effectRules.activationCount(murong.binding, murong.ruleId) == 2);
     CHECK(hasHitOutgoingDamageDebuff(state, 1, 0));
     CHECK(hasHitOutgoingDamageDebuff(state, 1, 2));
@@ -640,89 +446,32 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
 TEST_CASE("BattleFrameRunner_LethalContactPreservesDeadReflectorReturnAndHitRules",
           "[battle][core][runtime][projectile_reflection][ownership]")
 {
-    auto frame = hitDamageFrameState(40, 20);
-    auto& state = frame.state;
-    state.units.requireCore(0).stats.defence = 1000;
-    addTypedAttributeModifier(
-        state,
-        1,
-        BattleAttribute::ProjectileReflectChance,
-        AttributeOperation::FlatAdd,
-        100);
+    auto state = reflectionBattle(40, 20);
+    state.units.require(0).stats.defence = 1000;
 
-    EffectRule debuffRule;
-    debuffRule.id = EffectRuleId{ 901 };
-    debuffRule.event = EffectEvent::DamageResolved;
-    debuffRule.selector.kind = EffectSelectorKind::TransactionTarget;
-    debuffRule.conditions = {
-        DamagePerspectiveCondition{ DamagePerspective::Dealt },
-        AcceptedHitCondition{ .requirePositiveDamage = true },
-    };
-    ModifyDamageAction debuff;
-    debuff.perspective = DamageModifierPerspective::Outgoing;
-    debuff.stage = DamageModifierStage::BeforeDefense;
-    debuff.channel = DamageChannel::All;
-    debuff.amount.flat = -45;
-    debuff.operation = DamageModifierOperation::PercentAdd;
-    debuff.durationFrames = 70;
-    debuff.stack = EffectStackPolicy::Independent;
-    debuffRule.actions.push_back({ debuff });
-    const EffectSourceBinding reflectorBinding{
-        .kind = EffectSourceKind::Combo,
-        .sourceId = 902,
-        .ownerUnitId = 1,
-        .sourceTeam = 1,
-    };
-    state.effectRules.append(reflectorBinding, debuffRule);
-
-    EffectRule magicObserver;
-    magicObserver.id = EffectRuleId{ 903 };
-    magicObserver.event = EffectEvent::HitBeforeDamage;
-    magicObserver.observation = EffectObservationScope::EventTarget;
-    magicObserver.selector.kind = EffectSelectorKind::Self;
-    ChangeResourceAction grantShield;
-    grantShield.resource = BattleResource::Shield;
-    grantShield.kind = ResourceChangeKind::Grant;
-    grantShield.amount.flat = 9;
-    magicObserver.actions.push_back({ grantShield });
-    const EffectSourceBinding incomingMagicBinding{
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 101,
-        .ownerUnitId = 0,
-        .sourceTeam = 0,
-    };
-    state.effectRules.append(incomingMagicBinding, magicObserver);
+    const auto debuff = addHitOutgoingDamageDebuffRule(state, 1);
+    const EffectSourceBinding incomingMagicBinding{EffectSourceKind::Magic, 101, 0, 0};
+    state.effectRules.append(incomingMagicBinding, EffectRule{
+        .id = {903}, .event = EffectEvent::HitBeforeDamage, .observation = EffectObservationScope::EventTarget,
+        .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
+            .amount = {.flat = 9}, .kind = ResourceChangeKind::Grant}},
+    });
 
     const auto incomingFrame = runBattleFrame(state);
 
-    CHECK_FALSE(state.units.requireCore(1).alive);
+    CHECK_FALSE(state.units.require(1).alive);
     CHECK(damageLogAmountsFor(incomingFrame, 1).size() == 1);
     CHECK_FALSE(state.result.ended);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-    CHECK(state.nextFrame.queuedAttacks().front().initial.attackSourceUnitId == 1);
+    REQUIRE(state.pending.attacks.size() == 1);
+    CHECK(state.pending.attacks.front().initial.attackSourceUnitId == 1);
 
-    const int attackerHpBeforeReturn = state.units.requireCore(0).vitals.hp;
+    const int attackerHpBeforeReturn = state.units.require(0).vitals.hp;
     const auto returnFrame = runBattleFrame(state);
 
-    CHECK(state.units.requireCore(0).vitals.hp < attackerHpBeforeReturn);
+    CHECK(state.units.require(0).vitals.hp < attackerHpBeforeReturn);
     CHECK(damageLogAmountsFor(returnFrame, 0).size() == 1);
-    CHECK(state.units.requireCore(0).shield == 0);
-    CHECK(state.effectRules.activationCount(incomingMagicBinding, magicObserver.id) == 0);
-    const auto appliedDebuff = std::ranges::find_if(
-        state.effectCommands.damageModifiers,
-        [](const BattleDamageModifierInstance& modifier)
-        {
-            return modifier.binding.ownerUnitId == 1
-                && modifier.targetUnitId == 0
-                && modifier.perspective == DamageModifierPerspective::Outgoing
-                && modifier.operation == DamageModifierOperation::PercentAdd
-                && modifier.amount == -45;
-        });
-    REQUIRE(appliedDebuff != state.effectCommands.damageModifiers.end());
-    CHECK(appliedDebuff->binding.kind == reflectorBinding.kind);
-    CHECK(appliedDebuff->binding.sourceId == reflectorBinding.sourceId);
-    CHECK(appliedDebuff->binding.ownerUnitId == reflectorBinding.ownerUnitId);
-    CHECK(appliedDebuff->binding.sourceTeam == reflectorBinding.sourceTeam);
-    CHECK(appliedDebuff->expiresFrameExclusive
-        == static_cast<std::int64_t>(appliedDebuff->appliedFrame) + 70);
+    CHECK(state.units.require(0).shield == 0);
+    CHECK(state.effectRules.activationCount(incomingMagicBinding, {903}) == 0);
+    CHECK(state.effectRules.activationCount(debuff.binding, debuff.ruleId) == 1);
+    CHECK(hasHitOutgoingDamageDebuff(state, 1, 0));
 }

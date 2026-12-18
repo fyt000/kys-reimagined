@@ -6,43 +6,28 @@
 namespace KysChess::Battle
 {
 
-const BattleUnitMotion& motionSnapshotForUnit(
-    const UnitMotionSnapshotList& snapshots,
-    const BattleRuntimeUnit& fallback)
+BattleFrameContext::BattleFrameContext(
+    BattleRuntimeState& state, BattlePresentationFrame recycled, std::span<std::byte> storage)
+    : memory(storage.data(), storage.size()), output(std::move(recycled)), spawns(state.pending.beginSpawns())
 {
-    const auto snapshotIt = std::find_if(
-        snapshots.begin(),
-        snapshots.end(),
-        [&](const UnitMotionSnapshot& snapshot)
-        {
-            return snapshot.unitId == fallback.id;
-        });
-    if (snapshotIt != snapshots.end())
-    {
-        return snapshotIt->motion;
-    }
-    return fallback.motion;
+    output.gameplayEvents.clear();
+    output.logEvents.clear();
+    output.visualEvents.clear();
+    output.areas.clear();
+    output.attackSoundIds.clear();
+    output.rumbles.clear();
+    output.blinkSoundCount = 0;
+
+    poses.reserve(state.units.size());
+    for (const auto& unit : state.units.all())
+        poses.push_back({unit.id, unit.motion});
 }
 
-BattlePresentationFrame consumeBattleFrameContext(BattleFrameContext&& frame)
+const BattleUnitMotion& BattleFrameContext::initialMotion(int unitId) const
 {
-    assert(frame.drainCommands().empty());
-    return std::move(frame.result);
+    const auto pose = std::ranges::find(poses, unitId, &StartingPose::id);
+    assert(pose != poses.end());
+    return pose->motion;
 }
-
-UnitMotionSnapshotList makeUnitMotionSnapshot(
-    const BattleRuntimeUnits& units,
-    std::pmr::memory_resource* frameMemoryResource)
-{
-    UnitMotionSnapshotList snapshots(frameMemoryResource);
-    snapshots.reserve(units.size());
-    for (const auto& record : units.all())
-    {
-        const auto& unit = record.core;
-        snapshots.push_back({ unit.id, unit.motion });
-    }
-    return snapshots;
-}
-
 
 }  // namespace KysChess::Battle

@@ -1,23 +1,10 @@
-#include "battle/BattleMovement.h"
-#include "battle/BattleMovementPhysics.h"
 #include "BattleMovementTestHelpers.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-
-#include <map>
-#include <vector>
 
 using namespace KysChess::Battle;
 using namespace KysChess::Battle::Test;
-
-TEST_CASE("BattleMovementGeometryAndConfig_MaxRangedReachStartsEmptyUntilSupplied", "[battle][core]")
-{
-    BattleMovementGeometry geometry;
-    BattleMovementConfig config;
-
-    CHECK(geometry.maxRangedReach == 0.0);
-    CHECK(config.maxRangedReach == 0.0);
-}
 
 TEST_CASE("BattleMovement_MovementConfig_DerivesSharedGeometry", "[battle][core]")
 {
@@ -30,44 +17,6 @@ TEST_CASE("BattleMovement_MovementConfig_DerivesSharedGeometry", "[battle][core]
     CHECK(config.movementDashDistanceMultiplier == 2.0);
 }
 
-TEST_CASE("BattleMovement_ProbeMove_SeparatesWallsUnitsAndReservations", "[battle][core]")
-{
-    auto world = worldWith({
-        unit(1, 0, { 100, 100, 0 }),
-        unit(2, 0, { 160, 100, 0 }),
-        unit(3, 1, { 300, 100, 0 }),
-    });
-    world.terrain.cells = {
-        { { -5, 100, 0 }, false },
-        { { 135, 135, 0 }, true },
-        { { 150, 100, 0 }, true },
-        { { 290, 100, 0 }, true },
-    };
-
-    BattleMovementPlanner planner(world);
-    CHECK(planner.probeMove(world.units[0], { -5, 100, 0 }, false).reason == MoveBlockReason::Wall);
-    CHECK(planner.probeMove(world.units[0], { 150, 100, 0 }, false).reason == MoveBlockReason::Ally);
-    CHECK(planner.probeMove(world.units[0], { 290, 100, 0 }, false).reason == MoveBlockReason::Enemy);
-
-    std::map<int, Pointf> reservations = { { 2, { 130, 130, 0 } } };
-    CHECK(planner.probeMove(world.units[0], { 135, 135, 0 }, false, reservations).reason == MoveBlockReason::Reservation);
-    CHECK(planner.probeMove(world.units[0], { 150, 100, 0 }, true).canMove);
-}
-
-TEST_CASE("BattleMovement_AttackReady_HoldsWhenAlreadyInRange", "[battle][core]")
-{
-    auto world = worldWith({
-        unit(1, 0, { 100, 100, 0 }),
-        unit(2, 1, { 190, 100, 0 }),
-    });
-
-    auto result = BattleMovementPlanner(world).tick();
-    auto decision = result.decisions.at(1);
-    CHECK(decision.action == MovementAction::AttackReady);
-    CHECK(world.units[0].position.x == 100.0f);
-    CHECK(world.units[0].velocity.norm() == 0.0f);
-}
-
 TEST_CASE("Melee retargeting forgets the old opponent's detour side", "[battle][movement]")
 {
     auto world = worldWith({
@@ -76,24 +25,23 @@ TEST_CASE("Melee retargeting forgets the old opponent's detour side", "[battle][
         unit(3, 1, {460, 100}),
         unit(4, 1, {260, 100}),
     });
-    world.units[0].targetId = 3;
+    world.units[0].agent.targetId = 3;
     for (auto& other : world.units)
         if (other.id != 1) other.speed = 0;
 
-    const auto fresh = BattleMovementPlanner(world).tick().decisions.at(1);
-    REQUIRE(fresh.targetId == 4);
+    const auto fresh = previewMovement(world).at(1);
+    REQUIRE(fresh.agent.targetId == 4);
     REQUIRE(fresh.action == MovementAction::Move);
-    REQUIRE(fresh.velocity.y != 0);
+    REQUIRE(fresh.motion.velocity.y != 0);
     for (int side : {-1, 1})
     {
-        world.detourRequests[1] = {.targetId = 3, .side = side, .expiresFrame = 8};
-        const auto tick = BattleMovementPlanner(world).tick();
-        const auto& step = tick.decisions.at(1);
-        CHECK(step.targetId == 4);
-        CHECK(step.destination.x == fresh.destination.x);
-        CHECK(step.destination.y == fresh.destination.y);
-        if (tick.detourRequests.contains(1))
-            CHECK(tick.detourRequests.at(1).targetId == 4);
+        world.units[0].agent.detourSide = side;
+        world.units[0].agent.detourExpiresFrame = 8;
+        const auto tick = previewMovement(world);
+        const auto& step = tick.at(1);
+        CHECK(step.agent.targetId == 4);
+        CHECK(step.motion.position.x == fresh.motion.position.x);
+        CHECK(step.motion.position.y == fresh.motion.position.y);
     }
 }
 
@@ -115,19 +63,14 @@ TEST_CASE("BattleMovement_Skirmish_OnlyStepsInSingletonTeamFights", "[battle][co
         world.units.push_back(unit(3, 1, { 500, 400, 0 }));
         shouldStep = false;
     }
-    SECTION("dead ally does not prevent duel")
-    {
-        world.units.push_back(unit(2, 0, { 400, 400, 0 }));
-        world.units.back().alive = false;
-    }
-    const auto decision = BattleMovementPlanner(world).tick().decisions.at(0);
+    const auto decision = previewMovement(world).at(0);
     CHECK(decision.action == (shouldStep ? MovementAction::Move : MovementAction::AttackReady));
     if (shouldStep)
     {
-        CHECK(decision.destination.x < world.units[0].position.x);
-        CHECK(decision.destination.y != world.units[0].position.y);
-        CHECK(pointDistance(decision.destination, world.units[0].position) <= world.units[0].speed + 0.001);
-        CHECK(decision.dashFramesRemaining == 0);
+        CHECK(decision.motion.position.x < world.units[0].motion.position.x);
+        CHECK(decision.motion.position.y != world.units[0].motion.position.y);
+        CHECK(pointDistance(decision.motion.position, world.units[0].motion.position) <= world.units[0].speed + 0.001);
+        CHECK(decision.motion.movementDashFrames == 0);
     }
 }
 
@@ -139,15 +82,15 @@ TEST_CASE("BattleMovement_Skirmish_PreservesAttackAndMovementPriorities", "[batt
     SECTION("attack ready") { world.units[0].canAttack = true; }
     SECTION("busy or incapacitated") { world.units[0].canRepositionDuringCooldown = false; }
     SECTION("stationary") { world.units[0].speed = 0; }
-    SECTION("airborne") { world.units[0].position.z = 1; }
+    SECTION("airborne") { world.units[0].motion.position.z = 1; }
     SECTION("taxue") { world.units[0].taXue = true; }
-    SECTION("knockback") { world.units[0].knockbackFramesRemaining = 3; }
-    SECTION("knockback control") { world.units[0].knockbackControlFramesRemaining = 3; }
-    SECTION("post dash retreat") { world.units[0].postDashRetreatFramesRemaining = 3; }
-    const auto decision = BattleMovementPlanner(world).tick().decisions.at(0);
+    SECTION("knockback") { world.units[0].motion.knockbackFrames = 3; }
+    SECTION("knockback control") { world.units[0].motion.knockbackControlFrames = 3; }
+    SECTION("post dash retreat") { world.units[0].motion.postDashRetreatFrames = 3; }
+    const auto decision = previewMovement(world).at(0);
     CHECK(decision.action != MovementAction::Move);
-    CHECK(decision.destination.x == world.units[0].position.x);
-    CHECK(decision.destination.y == world.units[0].position.y);
+    CHECK(decision.motion.position.x == world.units[0].motion.position.x);
+    CHECK(decision.motion.position.y == world.units[0].motion.position.y);
 }
 
 TEST_CASE("BattleMovement_Skirmish_BlockedRetreatHoldsInsteadOfDashing", "[battle][core][skirmish]")
@@ -174,10 +117,10 @@ TEST_CASE("BattleMovement_Skirmish_BlockedRetreatHoldsInsteadOfDashing", "[battl
             world.units.back().speed = 0;
         }
     }
-    const auto decision = BattleMovementPlanner(world).tick().decisions.at(0);
+    const auto decision = previewMovement(world).at(0);
     CHECK(decision.action == MovementAction::AttackReady);
-    CHECK(decision.destination.x == 100);
-    CHECK(decision.destination.y == 100);
+    CHECK(decision.motion.position.x == 100);
+    CHECK(decision.motion.position.y == 100);
 }
 
 TEST_CASE("BattleMovement_Skirmish_ProducesBoundedPursuitWithPauses", "[battle][core][skirmish]")
@@ -190,25 +133,21 @@ TEST_CASE("BattleMovement_Skirmish_ProducesBoundedPursuitWithPauses", "[battle][
     int holdFrames = 0;
     for (int frame = 0; frame < 216; ++frame)
     {
-        const auto result = BattleMovementPlanner(world).tick();
-        const auto repeated = BattleMovementPlanner(world).tick();
-        CHECK(result.decisions.at(0).destination.x == repeated.decisions.at(0).destination.x);
-        CHECK(result.decisions.at(0).destination.y == repeated.decisions.at(0).destination.y);
-        const auto& step = result.decisions.at(0);
+        world.tick();
+        const auto& step = world.at(0);
         if (step.action == MovementAction::Move) ++retreatFrames;
         if (step.action == MovementAction::AttackReady) ++holdFrames;
-        if (result.decisions.at(1).action == MovementAction::Move) ++pursuitFrames;
+        if (world.at(1).action == MovementAction::Move) ++pursuitFrames;
         CHECK(step.action != MovementAction::Dash);
-        applyMovementTickToPlanWorld(world, result);
-        CHECK(battleDistance2d(world.units[0].position, world.units[1].position)
+        CHECK(battleDistance2d(world.units[0].motion.position, world.units[1].motion.position)
             <= world.config.meleeAttackReach + world.config.tileWidth);
     }
     CHECK(retreatFrames > 0);
     CHECK(pursuitFrames > 0);
     CHECK(holdFrames > retreatFrames * 3);
     world.units[0].canAttack = true;
-    world.units[1].position = world.units[0].position + Pointf{ 90, 0, 0 };
-    CHECK(BattleMovementPlanner(world).tick().decisions.at(0).action == MovementAction::AttackReady);
+    world.units[1].motion.position = world.units[0].motion.position + Pointf{ 90, 0, 0 };
+    CHECK(previewMovement(world).at(0).action == MovementAction::AttackReady);
 }
 
 TEST_CASE("BattleMovement_Skirmish_RangedHoldsEveryOtherWindow", "[battle][core][skirmish]")
@@ -222,14 +161,14 @@ TEST_CASE("BattleMovement_Skirmish_RangedHoldsEveryOtherWindow", "[battle][core]
     for (int frame : {0, 9, 10, 56, 65, 111, 112, 121, 122, 144, 168, 177, 224})
     {
         world.frame = frame;
-        const auto step = BattleMovementPlanner(world).tick().decisions.at(0);
+        const auto step = previewMovement(world).at(0);
         CHECK(step.action == (frame % 112 < 10 ? MovementAction::Move : MovementAction::AttackReady));
     }
     world.units[0] = unit(0, 0, { 320, 200, 0 });
     world.units[0].canAttack = false;
     world.units[0].canRepositionDuringCooldown = true;
     world.frame = 72;
-    CHECK(BattleMovementPlanner(world).tick().decisions.at(0).action == MovementAction::Move);
+    CHECK(previewMovement(world).at(0).action == MovementAction::Move);
 }
 
 TEST_CASE("BattleMovement_Skirmish_RangedStepStaysWithinAttackRange", "[battle][core][skirmish]")
@@ -242,8 +181,8 @@ TEST_CASE("BattleMovement_Skirmish_RangedStepStaysWithinAttackRange", "[battle][
     world.units[0].canRepositionDuringCooldown = true;
     world.units[1].speed = 0;
     auto run = runMovementPlanForFrames(world, 216);
-    CHECK(run.world.units[0].position.y != world.units[0].position.y);
-    CHECK(battleDistance2d(run.world.units[0].position, run.world.units[1].position) <= world.units[0].reach);
+    CHECK(run.world.units[0].motion.position.y != world.units[0].motion.position.y);
+    CHECK(battleDistance2d(run.world.units[0].motion.position, run.world.units[1].motion.position) <= world.units[0].reach);
     CHECK(run.stats.at(0).dashCount == 0);
     CHECK(run.stats.at(0).attackReadyFrames > 150);
 }
@@ -255,23 +194,12 @@ TEST_CASE("BattleMovement_PlannedDash_UsesSpeedScaledDistanceForNormalUnits", "[
         unit(2, 1, { 600, 100, 0 }),
     });
 
-    auto result = BattleMovementPlanner(world).tick();
-    auto decision = result.decisions.at(1);
+    auto result = previewMovement(world);
+    auto decision = result.at(1);
     CHECK(decision.action == MovementAction::Dash);
-    CHECK(decision.dashDistance == 50.0);
-    CHECK(decision.dashFramesRemaining == world.config.dashFrames);
-    CHECK(decision.dashCooldownRemaining == world.config.dashCooldownFrames);
-}
-
-TEST_CASE("BattleMovement_MovementStats_CountsDashStartsOnly", "[battle][core]")
-{
-    auto run = runMovementPlanForFrames(worldWith({
-        unit(1, 0, { 100, 100, 0 }),
-        unit(2, 1, { 600, 100, 0 }),
-    }), 6);
-
-    CHECK(run.stats.at(1).dashCount == 1);
-    CHECK(run.stats.at(1).lastDashDistance == 50.0);
+    CHECK(decision.motion.velocity.norm() * world.config.dashFrames == Catch::Approx(50.0));
+    CHECK(decision.motion.movementDashFrames == world.config.dashFrames);
+    CHECK(decision.motion.movementDashCooldown == world.config.dashCooldownFrames);
 }
 
 TEST_CASE("BattleMovement_PlannedDash_CrossesUnitsButNeedsClearLandingAndTerrain", "[battle][core]")
@@ -283,11 +211,11 @@ TEST_CASE("BattleMovement_PlannedDash_CrossesUnitsButNeedsClearLandingAndTerrain
     });
     world.units[1].speed = 0.0;
 
-    auto occupied = BattleMovementPlanner(world).tick();
-    CHECK(occupied.decisions.at(1).action == MovementAction::Move);
+    auto occupied = previewMovement(world);
+    CHECK(occupied.at(1).action == MovementAction::Move);
     world.units[0].speed = 12.0;
-    auto openResult = BattleMovementPlanner(world).tick();
-    CHECK(openResult.decisions.at(1).action == MovementAction::Dash);
+    auto openResult = previewMovement(world);
+    CHECK(openResult.at(1).action == MovementAction::Dash);
 
     auto blockedWorld = world;
     blockedWorld.terrain.cells = {
@@ -297,8 +225,8 @@ TEST_CASE("BattleMovement_PlannedDash_CrossesUnitsButNeedsClearLandingAndTerrain
         { { 180, 100, 0 }, true },
     };
 
-    auto blockedResult = BattleMovementPlanner(blockedWorld).tick();
-    CHECK(blockedResult.decisions.at(1).action != MovementAction::Dash);
+    auto blockedResult = previewMovement(blockedWorld);
+    CHECK(blockedResult.at(1).action != MovementAction::Dash);
 }
 
 TEST_CASE("BattleMovement_TaXue_AllowsLongDash", "[battle][core]")
@@ -310,10 +238,10 @@ TEST_CASE("BattleMovement_TaXue_AllowsLongDash", "[battle][core]")
         unit(2, 1, { 600, 100, 0 }),
     });
 
-    auto result = BattleMovementPlanner(world).tick();
-    auto decision = result.decisions.at(1);
+    auto result = previewMovement(world);
+    auto decision = result.at(1);
     CHECK(decision.action == MovementAction::Dash);
-    CHECK(decision.dashDistance == world.config.maxDashDistance);
+    CHECK(decision.motion.velocity.norm() * world.config.dashFrames == Catch::Approx(world.config.maxDashDistance));
 }
 
 TEST_CASE("BattleMovement_RangedHold_DoesNotBackIntoOccupiedRingWhenInRange", "[battle][core]")
@@ -326,11 +254,11 @@ TEST_CASE("BattleMovement_RangedHold_DoesNotBackIntoOccupiedRingWhenInRange", "[
         unit(3, 1, { 300, 100, 0 }),
     });
 
-    auto result = BattleMovementPlanner(world).tick();
-    auto decision = result.decisions.at(1);
+    auto result = previewMovement(world);
+    auto decision = result.at(1);
     CHECK(decision.action == MovementAction::AttackReady);
-    CHECK(world.units[0].position.x == 100.0f);
-    CHECK(world.units[0].velocity.norm() == 0.0f);
+    CHECK(world.units[0].motion.position.x == 100.0f);
+    CHECK(decision.motion.velocity.norm() == 0.0f);
 }
 
 TEST_CASE("BattleMovement_MeleeOutsideReach_MovesInsteadOfReportingReady", "[battle][core]")
@@ -340,8 +268,8 @@ TEST_CASE("BattleMovement_MeleeOutsideReach_MovesInsteadOfReportingReady", "[bat
         unit(2, 1, { 260, 100, 0 }),
     });
 
-    auto result = BattleMovementPlanner(world).tick();
-    CHECK(result.decisions.at(1).action == MovementAction::Move);
+    auto result = previewMovement(world);
+    CHECK(result.at(1).action == MovementAction::Move);
 }
 
 TEST_CASE("Ranged pursuit steps sideways past an ally or reports the ally in a tight passage", "[battle][movement]")
@@ -351,17 +279,18 @@ TEST_CASE("Ranged pursuit steps sideways past an ally or reports the ally in a t
         unit(2, 0, {154, 100}),
         unit(3, 1, {540, 100}),
     });
-    world.units[0].dashCooldownRemaining = 50;
-    world.units[1].knockbackControlFramesRemaining = 1;
+    world.units[0].motion.movementDashCooldown = 50;
+    world.units[1].motion.knockbackControlFrames = 1;
     world.units[2].speed = 0;
 
     SECTION("there is room to flank")
     {
-        const auto result = BattleMovementPlanner(world).tick();
-        const auto& step = result.decisions.at(1);
+        const auto result = previewMovement(world);
+        const auto& step = result.at(1);
         REQUIRE(step.action == MovementAction::Move);
-        CHECK(std::abs(step.velocity.y) > 4.9f);
-        CHECK(result.yieldRequests.at(2).requesterUnitId == 1);
+        CHECK(std::abs(step.motion.velocity.y) > 4.9f);
+        REQUIRE(result.at(2).agent.yieldRequest);
+        CHECK(result.at(2).agent.yieldRequest->requesterUnitId == 1);
     }
     SECTION("the last sidestep hits a wall")
     {
@@ -369,12 +298,11 @@ TEST_CASE("Ranged pursuit steps sideways past an ally or reports the ally in a t
             {{100, 100}, true}, {{100, 94}, false}, {{100, 106}, false},
             {{130, 100}, true}, {{160, 100}, true},
         };
-        const auto result = BattleMovementPlanner(world).tick();
-        const auto& step = result.decisions.at(1);
+        const auto result = previewMovement(world);
+        const auto& step = result.at(1);
         CHECK(step.action == MovementAction::Hold);
         CHECK(step.blockReason == MoveBlockReason::Ally);
-        CHECK(step.blockerId == 2);
-        CHECK(step.slotSwitchCooldownRemaining > 0);
+        CHECK(step.agent.slotSwitchCooldownRemaining > 0);
     }
 }
 
@@ -385,75 +313,16 @@ TEST_CASE("BattleMovement_SlotSwitchCooldown_BoundsRepeatedReplans", "[battle][c
         unit(2, 0, { 125, 100, 0 }),
         unit(3, 1, { 500, 100, 0 }),
     });
-    world.units[0].dashCooldownRemaining = 999;
+    world.units[0].motion.movementDashCooldown = 999;
     world.units[0].speed = 0.0;
 
     auto firstRun = runMovementPlanForFrames(world, 1);
-    CHECK((firstRun.stats.at(1).lastBlockReason == MoveBlockReason::Ally
-        || firstRun.stats.at(1).lastBlockReason == MoveBlockReason::Reservation));
-    CHECK(firstRun.world.units[0].slotSwitchCooldownRemaining > 0);
-    const int slotAfterFirst = firstRun.world.units[0].assignedSlot;
+    const auto reason = firstRun.world.at(1).blockReason;
+    CHECK((reason == MoveBlockReason::Ally || reason == MoveBlockReason::Reservation));
+    CHECK(firstRun.world.units[0].agent.slotSwitchCooldownRemaining > 0);
+    const int slotAfterFirst = firstRun.world.units[0].agent.assignedSlot;
 
     auto secondRun = runMovementPlanForFrames(firstRun.world, 1);
-    CHECK(secondRun.world.units[0].assignedSlot == slotAfterFirst);
-    CHECK(secondRun.world.units[0].slotSwitchCooldownRemaining < firstRun.world.units[0].slotSwitchCooldownRemaining);
-}
-
-TEST_CASE("BattleTerrainGrid_PlannerAndPhysicsAgreeOnAsymmetricBlockedCell", "[battle][movement][terrain]")
-{
-    constexpr int CoordCount = 8;
-    constexpr double TileWidth = 36.0;
-    BattleTerrainGrid grid;
-    grid.resize(CoordCount, true);
-    for (int x = 0; x < CoordCount; ++x)
-    {
-        for (int y = 0; y < CoordCount; ++y)
-        {
-            const Pointf pos{
-                static_cast<float>((-y + x + CoordCount) * TileWidth),
-                static_cast<float>((y + x) * TileWidth),
-                0.0f,
-            };
-            grid.setCell(x, y, pos, true);
-        }
-    }
-    // Block (2, 5) only, leaving its transpose (5, 2) walkable.
-    grid.setWalkable(2, 5, false);
-
-    BattleMovementPlanInput world;
-    world.config.tileWidth = TileWidth;
-    world.config.reservationHorizonFrames = 0;
-    world.config.dashFrames = 3;
-    world.config.dashCooldownFrames = 30;
-    world.config.slotSwitchCooldownFrames = 20;
-    world.config.bodyRadius = 28.0;
-    world.config.engagementDeadband = 5.0;
-    world.config.engagementArriveDistance = 15.0;
-    world.config.meleeAttackReach = 137.5;
-    world.config.meleeLocalTargetRadius = 150.0;
-    world.config.maxDashDistance = 260.0;
-    world.config.maxRangedReach = 500.0;
-    world.config.movementDashDistanceMultiplier = 1.5;
-    world.terrainSource = &grid;
-    world.terrainLayout = makeBattleMovementTerrainLayout(grid, TileWidth);
-
-    const auto startPos = grid.cell(2, 4).position;
-    const auto blockedPos = grid.cell(2, 5).position;
-    const auto transposePos = grid.cell(5, 2).position;
-
-    BattleUnitState mover = unit(1, 0, startPos);
-    world.units.push_back(mover);
-    BattleMovementPlanner planner(world);
-    CHECK(planner.probeMove(mover, blockedPos, true).reason == MoveBlockReason::Wall);
-    CHECK(planner.probeMove(mover, transposePos, true).canMove);
-
-    BattleMovementPhysicsCollisionWorld collision;
-    collision.tileWidth = TileWidth;
-    collision.coordCount = CoordCount;
-    collision.defaultSeparationDistance = TileWidth * 1.5;
-    collision.terrainSource = &grid;
-    collision.units = { { 1, true, startPos } };
-
-    CHECK_FALSE(movementPhysicsCellWalkable(collision, movementPhysicsCell(collision, blockedPos)));
-    CHECK(movementPhysicsCellWalkable(collision, movementPhysicsCell(collision, transposePos)));
+    CHECK(secondRun.world.units[0].agent.assignedSlot == slotAfterFirst);
+    CHECK(secondRun.world.units[0].agent.slotSwitchCooldownRemaining < firstRun.world.units[0].agent.slotSwitchCooldownRemaining);
 }

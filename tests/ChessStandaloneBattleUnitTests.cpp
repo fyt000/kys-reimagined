@@ -24,7 +24,7 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
     action.attribute = attribute;
     action.amount.flat = amount;
     action.operation = AttributeOperation::FlatAdd;
-    rule.actions.push_back({ EffectActionValue{ action } });
+    rule.actions.push_back({ action });
     return rule;
 }
 
@@ -145,10 +145,9 @@ TEST_CASE("standalone setup preserves the opening strengthening of both teams", 
     CHECK(built->preparedBattle.units[0].openingStrengthening == (Battle::BattleStrengthening{3, 1, 50}));
     CHECK(built->preparedBattle.units[1].openingStrengthening == (Battle::BattleStrengthening{2, 4, 37}));
     const auto input = BattleSetupFactory::build(built->preparedBattle, *built->content, kChessBattleFrameLimit);
-    REQUIRE(input.setup.allyRoster.size() == 1);
-    REQUIRE(input.setup.enemyRoster.size() == 1);
-    CHECK(input.setup.allyRoster[0].openingStrengthening == (Battle::BattleStrengthening{3, 1, 50}));
-    CHECK(input.setup.enemyRoster[0].openingStrengthening == (Battle::BattleStrengthening{2, 4, 37}));
+    REQUIRE(input.units.size() == 2);
+    CHECK(input.units[0].openingStrengthening == (Battle::BattleStrengthening{3, 1, 50}));
+    CHECK(input.units[1].openingStrengthening == (Battle::BattleStrengthening{2, 4, 37}));
 }
 
 TEST_CASE("ChessStandaloneBattle_EmptySkillSlotDoesNotEquipMagicZero", "[chess][standalone]")
@@ -280,8 +279,8 @@ TEST_CASE("standalone battle keeps both teams' pieces and inner powers independe
     CHECK(input.units[0].fightsWon == 4);
     CHECK(input.units[1].star == 3);
     CHECK(input.units[1].fightsWon == 8);
-    CHECK(input.setup.obtainedNeigongMagicIdsByTeam[0] == std::vector<int>{701});
-    CHECK(input.setup.obtainedNeigongMagicIdsByTeam[1] == std::vector<int>{702});
+    CHECK(input.obtainedNeigongMagicIdsByTeam[0] == std::vector<int>{701});
+    CHECK(input.obtainedNeigongMagicIdsByTeam[1] == std::vector<int>{702});
 
     auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(input));
     const auto baselineAlly = std::ranges::find(

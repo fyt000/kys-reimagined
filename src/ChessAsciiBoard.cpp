@@ -26,17 +26,17 @@ std::string ChessAsciiBoard::render(
     int minY = BattlefieldData::CoordinateCount - 1;
     int maxX = 0;
     int maxY = 0;
-    for (const auto& unit : input.units)
+    for (const auto& seed : input.units)
     {
-        const std::string token = unit.team == 0
+        const std::string token = seed.team == 0
             ? std::format("A{}", ++ally)
             : std::format("E{}", ++enemy);
-        tokenByUnit.emplace(unit.unitId, token);
-        tokens.emplace(std::pair{unit.gridX, unit.gridY}, token);
-        minX = std::min(minX, unit.gridX);
-        minY = std::min(minY, unit.gridY);
-        maxX = std::max(maxX, unit.gridX);
-        maxY = std::max(maxY, unit.gridY);
+        tokenByUnit.emplace(seed.id, token);
+        tokens.emplace(std::pair{seed.grid.x, seed.grid.y}, token);
+        minX = std::min(minX, seed.grid.x);
+        minY = std::min(minY, seed.grid.y);
+        maxX = std::max(maxX, seed.grid.x);
+        maxY = std::max(maxY, seed.grid.y);
     }
     minX = std::max(0, minX - 2);
     minY = std::max(0, minY - 2);
@@ -75,17 +75,17 @@ std::string ChessAsciiBoard::render(
         text += "\n";
     }
     text += "圖例：\n";
-    for (const auto& unit : input.units)
+    for (const auto& seed : input.units)
     {
-        const auto* role = content.role(unit.realRoleId);
+        const auto* role = content.role(seed.realRoleId);
         text += std::format(
             "{} {} {} ★{} ({},{})\n",
-            tokenByUnit.at(unit.unitId),
+            tokenByUnit.at(seed.id),
             role ? role->Name : "未知角色",
-            unit.team == 0 ? "我方" : "敵方",
-            unit.star,
-            unit.gridX,
-            unit.gridY);
+            seed.team == 0 ? "我方" : "敵方",
+            seed.star,
+            seed.grid.x,
+            seed.grid.y);
     }
     return text;
 }

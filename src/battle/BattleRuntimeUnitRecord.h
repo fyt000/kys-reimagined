@@ -2,8 +2,7 @@
 
 #include "../ChessBattleEffectTypes.h"
 #include "BattleDamageSystem.h"
-#include "BattleRescueRepositionSystem.h"
-#include "BattleRuntimeActions.h"
+#include "BattleEffectSystem.h"
 #include "BattleStatusSystem.h"
 #include "BattleTypes.h"
 #include "BattleUnitStore.h"
@@ -19,26 +18,6 @@
 
 namespace KysChess::Battle
 {
-
-struct BattleRuntimeUnitFrameTickConfig
-{
-    int frame{ };
-    int mpRegenIntervalFrames = 3;
-    int physicalPowerRegenIntervalFrames = 3;
-    int mpRecoveryBonusPct{ };
-};
-
-struct BattleRuntimeUnitFrameTickResult
-{
-    bool skillFinished{ };
-};
-
-struct BattleRuntimeUnitActionState
-{
-    std::optional<BattleActionPlanSeed> planSeed;
-    std::optional<BattlePendingCastAction> pendingCast;
-    bool ultimateCaster = false;
-};
 
 struct BattleRescueUnitRuntime
 {
@@ -63,12 +42,6 @@ class BattleComboRuntimeFacts
     }
 
 public:
-    void reserve(std::size_t memberCount, std::size_t appliedCount)
-    {
-        memberComboIds_.reserve(memberCount);
-        appliedComboIds_.reserve(appliedCount);
-    }
-
     void addMember(int comboId) { insertId(memberComboIds_, comboId); }
 
     void addApplied(int comboId) { insertId(appliedComboIds_, comboId); }
@@ -103,54 +76,87 @@ struct BattleMeleeGuard
     int expiresFrameExclusive{};
 };
 
-struct BattleRuntimeUnitRecord
+struct BattleGuardCharges
 {
-    BattleRuntimeUnit core;
+    ConfigureGuardChargesAction config{};
+    int charges{};
+    int lastRecoveryFrame{};
+
+    void advanceTo(int frame);
+};
+
+struct BattlePoisonConversion
+{
+    ConfigurePoisonConversionAction config{};
+    EffectSourceBinding binding;
+    // The healing budget is shared across all victims of this wearer's poison.
+    std::vector<std::pair<int, int>> healingHistory;
+};
+
+struct BattlePendingCastAction
+{
+    int targetUnitId = -1;
+    int castFrame{};
+    Pointf dashVelocity;
+    BattleCastSkillState skillPlan;
+    BattleCastStart effectCast{};
+    EffectCommands plannedAttackEffectCommands;
+};
+
+struct BattleRuntimeUnitRecord final : BattleRuntimeUnit
+{
     BattleComboRuntimeFacts comboFacts;
-    BattleStatusRuntimeUnit status;
-    BattleDamageRuntimeUnit damage;
+    BattleStatusEffectState status;
+    BattleDefenses damage;
     BattleMovementAgentState movement;
     BattleRescueUnitRuntime rescue;
-    BattleRuntimeUnitActionState action;
+    std::optional<BattlePendingCastAction> pendingCast;
+    bool blinkTargetsWeakest{};
     std::vector<BattleSourceShield> sourceShields;
     std::optional<BattleMeleeGuard> meleeGuard;
+    std::optional<BattleGuardCharges> guardCharges;
+    std::optional<BattlePoisonConversion> poisonConversion;
 
-    int id() const { return core.id; }
+    void resetMovement();
 
-    bool alive() const { return core.alive; }
+    int* coreAttribute(BattleAttribute attribute)
+    {
+        switch (attribute)
+        {
+        case BattleAttribute::MaxHp: return &vitals.maxHp;
+        case BattleAttribute::Attack: return &stats.attack;
+        case BattleAttribute::Defence: return &stats.defence;
+        case BattleAttribute::Speed: return &stats.speed;
+        default: return nullptr;
+        }
+    }
 
     void setShield(int amount)
     {
         assert(amount >= 0);
-        int consumed = std::max(0, core.shield - amount);
+        int consumed = std::max(0, shield - amount);
         // Capped source shields absorb damage first and can be replenished by their source after depletion.
-        for (auto& shield : sourceShields)
+        for (auto& layer : sourceShields)
         {
-            const int absorbed = std::min(consumed, shield.amount);
-            shield.amount -= absorbed;
+            const int absorbed = std::min(consumed, layer.amount);
+            layer.amount -= absorbed;
             consumed -= absorbed;
-            if (consumed == 0)
-            {
-                break;
-            }
+            if (consumed == 0) break;
         }
-        std::erase_if(sourceShields, [](const auto& shield)
-            {
-                return shield.amount == 0;
-            });
-        core.shield = amount;
+        std::erase_if(sourceShields, [](const auto& layer) { return layer.amount == 0; });
+        shield = amount;
     }
 
     int grantSourceShield(const EffectSourceBinding& binding, EffectRuleId ruleId, int amount, int limit)
     {
         assert(amount >= 0 && limit >= 0);
-        auto found = std::ranges::find_if(sourceShields, [&](const auto& shield)
+        auto found = std::ranges::find_if(sourceShields, [&](const auto& layer)
             {
-                return shield.binding == binding && shield.ruleId == ruleId;
+                return layer.binding == binding && layer.ruleId == ruleId;
             });
         const int existing = found == sourceShields.end() ? 0 : found->amount;
         const int granted = std::min({ amount, std::max(0, limit - existing),
-            std::numeric_limits<int>::max() - core.shield });
+            std::numeric_limits<int>::max() - shield });
         if (granted == 0)
         {
             return 0;
@@ -163,148 +169,42 @@ struct BattleRuntimeUnitRecord
         {
             found->amount += granted;
         }
-        core.shield += granted;
+        shield += granted;
         return granted;
-    }
-
-    BattleRuntimeUnitFrameTickResult advanceFrameTick(const BattleRuntimeUnitFrameTickConfig& config);
-
-    const BattleActionPlanSeed* actionPlan() const
-    {
-        return action.planSeed ? &*action.planSeed : nullptr;
-    }
-
-    void setActionPlan(BattleActionPlanSeed seed)
-    {
-        action.planSeed = std::move(seed);
-    }
-
-    auto pendingCast(this auto& self)
-    {
-        return self.action.pendingCast ? &*self.action.pendingCast : nullptr;
     }
 
     void setPendingCast(BattlePendingCastAction pending)
     {
+        assert(animation.acting());
         assert(pending.effectCast.provenance.valid());
-        assert(pending.effectCast.provenance.sourceUnitId == id());
-        assert(pending.skillPlan.id == -1);
-        action.pendingCast = std::move(pending);
-    }
-
-    void clearPendingCast()
-    {
-        action.pendingCast.reset();
+        assert(pending.effectCast.provenance.sourceUnitId == id);
+        assert(pending.skillPlan.id == pending.effectCast.provenance.magicId);
+        pendingCast = std::move(pending);
     }
 
     BattlePendingCastAction takePendingCast()
     {
-        assert(action.pendingCast);
-        auto pending = std::move(*action.pendingCast);
-        action.pendingCast.reset();
-        return pending;
+        assert(pendingCast);
+        auto cast = std::move(*pendingCast);
+        pendingCast.reset();
+        return cast;
     }
 
-    void markUltimateCaster()
-    {
-        action.ultimateCaster = true;
-    }
+    bool frozen() const { return status.has(BattleStatusKind::Stun); }
 
-    void clearUltimateCaster()
-    {
-        action.ultimateCaster = false;
-    }
+    int frozenFrames() const { return status.remainingFrames(BattleStatusKind::Stun); }
 
-    bool isUltimateCaster() const
-    {
-        return action.ultimateCaster;
-    }
-
-    void clearActionOwners()
-    {
-        clearPendingCast();
-        clearUltimateCaster();
-    }
-
-    const BattleStatusEffectState& statusEffects() const { return status.effects; }
-
-    bool frozen() const { return status.effects.has(BattleStatusKind::Stun); }
-
-    int frozenFrames() const { return status.effects.remainingFrames(BattleStatusKind::Stun); }
-
-    bool mpBlocked() const { return status.effects.has(BattleStatusKind::MpBlocked); }
+    bool mpBlocked() const { return status.has(BattleStatusKind::MpBlocked); }
 
     void clearFrozen()
     {
-        status.effects.clear(BattleStatusKind::Stun);
+        status.clear(BattleStatusKind::Stun);
     }
 
-    void setMpBlockFrames(int frames)
+    void tickFrozenMotion()
     {
-        status.effects.setFrames(BattleStatusKind::MpBlocked, frames);
-    }
-
-    void commitFrozenPhysicsFrames(int frozenFrames)
-    {
-        assert(frozenFrames >= 0);
-        if (frozenFrames == 0)
-        {
-            clearFrozen();
-            return;
-        }
-        auto* stun = status.effects.find(BattleStatusKind::Stun);
-        assert(stun);
-        stun->remainingFrames = frozenFrames;
-    }
-
-    BattleStatusUnitState statusDamageState() const
-    {
-        return makeBattleStatusUnitState(status, core);
-    }
-
-    void writeStatusDamageResult(const BattleStatusUnitState& unit)
-    {
-        writeBattleStatusRuntimeUnit(status, unit);
-    }
-
-    BattleDamageUnitState damageState(int mpRecoveryBonusPct) const
-    {
-        assert(mpRecoveryBonusPct >= 0);
-        auto unit = makeBattleDamageUnitState(core, &damage);
-        unit.mpBlocked = mpBlocked();
-        unit.mpRecoveryBonusPct = mpRecoveryBonusPct;
-        return unit;
-    }
-
-    void writeDamageResult(const BattleDamageUnitState& unit)
-    {
-        writeBattleDamageRuntimeUnit(damage, unit);
-    }
-
-    int forcePullProtectRemaining() const
-    {
-        return rescue.forcePullProtectRemaining;
-    }
-
-    int forcePullExecuteRemaining() const
-    {
-        return rescue.forcePullExecuteRemaining;
-    }
-
-    void clearForcePullProtect()
-    {
-        rescue.forcePullProtectRemaining = 0;
-    }
-
-    void applyRescueCounterDelta(const BattleRescueCounterDelta& delta)
-    {
-        assert(delta.unitId == id());
-        rescue.forcePullProtectRemaining = std::max(
-            0,
-            rescue.forcePullProtectRemaining + delta.protectRemainingDelta);
-        rescue.forcePullExecuteRemaining = std::max(
-            0,
-            rescue.forcePullExecuteRemaining + delta.executeRemainingDelta);
+        if (auto* stun = status.find(BattleStatusKind::Stun))
+            if (--stun->remainingFrames == 0) clearFrozen();
     }
 };
 

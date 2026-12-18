@@ -8,40 +8,25 @@
 namespace KysChess::Battle
 {
 
-namespace
+BattleMovementConfig makeBattleMovementConfig(double tileWidth, double maxRangedReach,
+    double meleeAttackEffectOffset, double meleeAttackHitRadius)
 {
-
-BattleMovementConfig deriveMovementConfig(const BattleMovementGeometry& geometry)
-{
-    assert(geometry.tileWidth > 0.0);
-    assert(geometry.reservationHorizonFrames >= 0);
-    assert(geometry.dashFrames > 0);
-    assert(geometry.dashCooldownFrames >= 0);
-    assert(geometry.slotSwitchCooldownFrames >= 0);
-    assert(geometry.maxRangedReach > 0.0);
-    assert(geometry.meleeAttackEffectOffset > 0.0);
-    assert(geometry.meleeAttackHitRadius > 0.0);
-
+    assert(tileWidth > 0.0 && maxRangedReach > 0.0);
+    assert(meleeAttackEffectOffset > 0.0 && meleeAttackHitRadius > 0.0);
     BattleMovementConfig config;
-    config.tileWidth = geometry.tileWidth;
-    config.reservationHorizonFrames = geometry.reservationHorizonFrames;
-    config.dashFrames = geometry.dashFrames;
-    config.dashCooldownFrames = geometry.dashCooldownFrames;
-    config.slotSwitchCooldownFrames = geometry.slotSwitchCooldownFrames;
-    config.bodyRadius = geometry.tileWidth * 1.5;
-    config.engagementDeadband = geometry.tileWidth / 2.0;
-    config.engagementArriveDistance = geometry.tileWidth - config.engagementDeadband / 2.0;
+    config.tileWidth = tileWidth;
+    config.bodyRadius = tileWidth * 1.5;
+    config.engagementDeadband = tileWidth / 2.0;
+    config.engagementArriveDistance = tileWidth - config.engagementDeadband / 2.0;
     // Keep half the hit radius beyond cast range for movement during the windup.
-    config.meleeAttackReach = geometry.meleeAttackEffectOffset + geometry.meleeAttackHitRadius / 2.0;
-    config.meleeLocalTargetRadius = geometry.meleeAttackEffectOffset + geometry.meleeAttackHitRadius
+    config.meleeAttackReach = meleeAttackEffectOffset + meleeAttackHitRadius / 2.0;
+    config.meleeLocalTargetRadius = meleeAttackEffectOffset + meleeAttackHitRadius
         + config.engagementArriveDistance;
     config.maxDashDistance = config.meleeLocalTargetRadius;
-    config.maxRangedReach = geometry.maxRangedReach;
-    config.movementDashDistanceMultiplier = geometry.meleeAttackEffectOffset / geometry.tileWidth;
+    config.maxRangedReach = maxRangedReach;
+    config.movementDashDistanceMultiplier = meleeAttackEffectOffset / tileWidth;
     return config;
 }
-
-}  // namespace
 
 double battleAttackReach(
     BattleAttackForm form,
@@ -60,12 +45,6 @@ double battleAttackReach(
     const double reach = std::max(movement.tileWidth * 2.0,
         cast.projectileSpawnOffset + battleProjectileTravelDistance(cast, selectDistance) - safetyMargin);
     return std::min(movement.maxRangedReach, reach);
-}
-
-BattleGeometry::BattleGeometry(BattleMovementGeometry geometry)
-    : source_(geometry),
-      movementConfig_(deriveMovementConfig(source_))
-{
 }
 
 }  // namespace KysChess::Battle

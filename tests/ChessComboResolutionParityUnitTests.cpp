@@ -4,6 +4,7 @@
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessSessionTypes.h"
 #include "battle/BattleInitialization.h"
+#include "battle/BattleRuntimeState.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -45,7 +46,7 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
     action.attribute = attribute;
     action.amount.flat = amount;
     action.operation = AttributeOperation::FlatAdd;
-    rule.actions.push_back({ EffectActionValue{ action } });
+    rule.actions.push_back({ action });
     return rule;
 }
 
@@ -138,13 +139,13 @@ BattleSetupComboDefinition battleCombo(const ComboDef& combo)
     return result;
 }
 
-std::vector<BattleRuntimeUnitSpawn> initializedBattleSpawns(
+BattleRuntimeUnits initializedUnits(
     const std::vector<TestPiece>& pieces,
     const ComboDef& combo,
     const std::vector<EquipmentDef>& equipment = {},
     const std::vector<EquipmentSynergyDef>& equipmentSynergies = {})
 {
-    BattleRuntimeSetupSeed setup;
+    BattleSetup setup;
     setup.comboDefinitions.push_back(battleCombo(combo));
     for (const auto& definition : equipment)
     {
@@ -165,55 +166,22 @@ std::vector<BattleRuntimeUnitSpawn> initializedBattleSpawns(
         });
     }
 
-    std::vector<BattleRuntimeUnitSpawn> spawns;
+    BattleRuntimeState runtime;
+    runtime.gridTransform = {36.0, 18};
     for (const auto& piece : pieces)
     {
-        BattleInitializationUnitSeed seed;
-        seed.unitId = piece.instanceId;
-        seed.realRoleId = piece.roleId;
-        seed.team = 0;
-        seed.star = piece.star;
-        seed.cost = piece.cost;
-        seed.baseMaxHp = 100;
-        setup.units.push_back(seed);
-
-        BattleSetupRosterUnit roster;
-        roster.unitId = piece.instanceId;
-        roster.realRoleId = piece.roleId;
-        roster.team = 0;
-        roster.star = piece.star;
-        roster.cost = piece.cost;
-        roster.weaponId = piece.weaponItemId;
-        roster.armorId = piece.armorItemId;
-        roster.chessInstanceId = piece.instanceId;
-        roster.sourceOrder = piece.instanceId;
-        setup.allyRoster.push_back(roster);
-
-        BattleRuntimeUnit unit;
+        auto& unit = setup.units.emplace_back();
         unit.id = piece.instanceId;
         unit.realRoleId = piece.roleId;
-        unit.team = 0;
-        unit.alive = true;
         unit.vitals = {100, 100, 0, 0};
         unit.star = piece.star;
         unit.cost = piece.cost;
-        spawns.push_back(makeRuntimeUnitSpawn(std::move(unit), {}));
+        unit.weaponId = piece.weaponItemId;
+        unit.armorId = piece.armorItemId;
+        unit.chessInstanceId = piece.instanceId;
     }
-    return BattleStartInitializer(
-        std::move(spawns),
-        setup,
-        BattleInitializationContext{{36.0, 18}, 0}).initialize().spawns;
-}
-
-const BattleRuntimeUnitSpawn& requireSpawn(
-    const std::vector<BattleRuntimeUnitSpawn>& spawns,
-    int unitId)
-{
-    const auto found = std::ranges::find(spawns, unitId, [](const auto& spawn) {
-        return spawn.unit.id;
-    });
-    REQUIRE(found != spawns.end());
-    return *found;
+    initializeBattle(runtime, setup);
+    return std::move(runtime.units);
 }
 
 }
@@ -242,9 +210,9 @@ TEST_CASE("combo resolution preserves last-instance star ordering for duplicate 
     CHECK(progress.effectiveCount == 1);
     CHECK(progress.activeThresholdIndex == -1);
 
-    const auto spawns = initializedBattleSpawns(pieces, combo);
-    CHECK(requireSpawn(spawns, 1).unit.stats.attack == 15);
-    CHECK(requireSpawn(spawns, 2).unit.stats.attack == 0);
+    const auto units = initializedUnits(pieces, combo);
+    CHECK(units.require(1).stats.attack == 15);
+    CHECK(units.require(2).stats.attack == 0);
 }
 
 TEST_CASE("equipment combo substitution resolves the same role-restricted members in both paths",
@@ -284,10 +252,10 @@ TEST_CASE("equipment combo substitution resolves the same role-restricted member
     CHECK(equippedContribution->physicalPoints == 1);
     CHECK(equippedContribution->starBonusPoints == 0);
 
-    const auto spawns = initializedBattleSpawns(pieces, combo, equipment, synergies);
-    CHECK(requireSpawn(spawns, 1).unit.stats.defence == 11);
-    CHECK(requireSpawn(spawns, 2).unit.stats.defence == 11);
-    CHECK(requireSpawn(spawns, 3).unit.stats.defence == 0);
+    const auto units = initializedUnits(pieces, combo, equipment, synergies);
+    CHECK(units.require(1).stats.defence == 11);
+    CHECK(units.require(2).stats.defence == 11);
+    CHECK(units.require(3).stats.defence == 0);
 }
 
 TEST_CASE("equipment combo substitution does not double-count an existing member",
@@ -352,14 +320,14 @@ TEST_CASE("equipment membership and star points only use qualifying duplicate in
         CHECK(progress.contributions[1].starBonusPoints == 1);
         CHECK(progress.contributions[1].equipmentItemIds == std::vector<int>{500});
 
-        const auto spawns = initializedBattleSpawns(pieces, combo, equipment, synergies);
+        const auto units = initializedUnits(pieces, combo, equipment, synergies);
         for (const int id : {1, 2, 3})
-            CHECK(requireSpawn(spawns, id).comboFacts.hasApplied(7));
-        CHECK(requireSpawn(spawns, 1).unit.stats.defence == 11);
-        CHECK(requireSpawn(spawns, 2).unit.stats.defence == 11);
-        CHECK(requireSpawn(spawns, 3).unit.stats.defence == 21);
-        CHECK_FALSE(requireSpawn(spawns, 4).comboFacts.hasApplied(7));
-        CHECK(requireSpawn(spawns, 4).unit.stats.defence == 10 * (plainStar - 1));
+            CHECK(units.require(id).comboFacts.hasApplied(7));
+        CHECK(units.require(1).stats.defence == 11);
+        CHECK(units.require(2).stats.defence == 11);
+        CHECK(units.require(3).stats.defence == 21);
+        CHECK_FALSE(units.require(4).comboFacts.hasApplied(7));
+        CHECK(units.require(4).stats.defence == 10 * (plainStar - 1));
     }
 }
 
@@ -411,10 +379,10 @@ TEST_CASE("anti-combo resolution selects the same highest-cost deterministic mem
     CHECK(progress.effectiveCount == 1);
     CHECK(progress.activeThresholdIndex == 0);
 
-    const auto spawns = initializedBattleSpawns(pieces, combo);
-    CHECK(requireSpawn(spawns, 1).unit.vitals.maxHp == 100);
-    CHECK(requireSpawn(spawns, 2).unit.vitals.maxHp == 117);
-    CHECK(requireSpawn(spawns, 3).unit.vitals.maxHp == 100);
+    const auto units = initializedUnits(pieces, combo);
+    CHECK(units.require(1).vitals.maxHp == 100);
+    CHECK(units.require(2).vitals.maxHp == 117);
+    CHECK(units.require(3).vitals.maxHp == 100);
 }
 
 TEST_CASE("one surviving member earns victory gold at the highest deployed member's star",

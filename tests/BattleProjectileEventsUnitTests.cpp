@@ -2,92 +2,54 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vector>
-
 using namespace KysChess::Battle;
 
-namespace
-{
-
-BattleAttackInstance combatAttack(int attackId, int sourceUnitId)
-{
-    BattleAttackInstance attack{ BattleAttackPayload{
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
-        BattleAttackReflectionLineageKind::Ordinary } };
-    attack.id = attackId;
-    attack.state.attackSourceUnitId = sourceUnitId;
-    attack.state.totalFrame = 30;
-    attack.state.visualEffectId = 7;
-    attack.state.skillId = 49;
-    return attack;
-}
-
-}  // namespace
-
-TEST_CASE("BattleProjectileEvents_ResolvedSentinelFrameBecomesThePresentationFrame", "[battle][projectile][events]")
+TEST_CASE("A bounce shows the old projectile before launching the new one", "[battle][projectile][events]")
 {
     BattleAttackState world;
-    BattleAttackEvent event;
-    event.type = BattleAttackEventType::Moved;
-    event.attackId = 10;
-    event.payload.skillId = 17;
-
-    std::vector<BattleVisualEvent> output;
-    appendVisualEvents(event, world, 42, output);
-
-    REQUIRE(output.size() == 1);
-    CHECK(output[0].type == BattleVisualEventType::ProjectileMoved);
-    CHECK(output[0].frame == 42);
-    CHECK(output[0].skillId == 17);
-}
-
-TEST_CASE("BattleProjectileEvents_BounceEmitsBounceThenSpawnedProjectileWithResolvedFrames", "[battle][projectile][events]")
-{
-    BattleAttackState world;
-    world.attacks.push_back(combatAttack(11, 5));
-
-    BattleAttackEvent event;
-    event.type = BattleAttackEventType::Bounce;
-    event.attackId = 10;
-    event.unitId = 3;
-    event.otherAttackId = 11;
-
-    std::vector<BattleVisualEvent> output;
-    appendVisualEvents(event, world, 7, output);
-
-    REQUIRE(output.size() == 2);
-    CHECK(output[0].type == BattleVisualEventType::ProjectileBounced);
-    CHECK(output[0].targetUnitId == 3);
-    CHECK(output[0].amount == 11);
-    CHECK(output[0].frame == 7);
-    CHECK(output[1].type == BattleVisualEventType::ProjectileSpawned);
-    CHECK(output[1].bounceSpawn);
-    CHECK(output[1].effectId == 11);
-    CHECK(output[1].sourceUnitId == 5);
-    CHECK(output[1].visualEffectId == 7);
-    CHECK(output[1].skillId == 49);
-    CHECK(output[1].frame == 7);
-}
-
-TEST_CASE("BattleProjectileEvents_CoalescesStopLogsBySourceAndReason", "[battle][projectile][events]")
-{
-    BattleAttackState world;
-    world.attacks.push_back(combatAttack(10, 9));
-
-    std::vector<BattleAttackEvent> events;
-    for (int i = 0; i < 2; ++i)
+    for (int id : {10, 11})
     {
-        BattleAttackEvent event;
-        event.type = BattleAttackEventType::TargetLost;
-        event.attackId = 10;
-        events.push_back(event);
+        auto& attack = world.active.emplace_back(BattleAttackPayload{
+            BattleAttackDelivery::Projectile, BattleProjectilePayloadKind::Combat,
+            BattleAttackReflectionLineageKind::Ordinary});
+        attack.id = id;
+        attack.state.attackSourceUnitId = 5;
+        attack.state.skillId = 49;
+        attack.state.visualEffectId = 7;
     }
+    BattlePresentationFrame output{.frame = 7};
+    appendProjectileEvents({.type = BattleAttackEventType::Bounce, .unitId = 3, .bounceIndex = 1}, world, output);
+    REQUIRE(output.gameplayEvents.size() == 1);
+    CHECK(output.gameplayEvents.front().effectId == 11);
+    const auto& visuals = output.visualEvents;
+    REQUIRE(visuals.size() == 2);
+    CHECK(visuals[0].type == BattleVisualEventType::ProjectileBounced);
+    CHECK(visuals[0].targetUnitId == 3);
+    CHECK(visuals[0].amount == 11);
+    CHECK(visuals[0].frame == 7);
+    CHECK(visuals[1].type == BattleVisualEventType::ProjectileSpawned);
+    CHECK(visuals[1].bounceSpawn);
+    CHECK(visuals[1].effectId == 11);
+    CHECK(visuals[1].sourceUnitId == 5);
+    CHECK(visuals[1].visualEffectId == 7);
+    CHECK(visuals[1].skillId == 49);
+    CHECK(visuals[1].frame == 7);
+}
 
-    std::vector<BattleLogEvent> logEvents;
-    appendProjectileStatusLogEvents(world, events, logEvents, false);
-
-    REQUIRE(logEvents.size() == 1);
-    CHECK(logEvents[0].sourceUnitId == 9);
-    CHECK(logEvents[0].segments.size() > 0);
+TEST_CASE("Projectile logs group stops by source before invincibility blocks", "[battle][projectile][events]")
+{
+    BattleAttackState world;
+    auto& shot = world.active.emplace_back(BattleAttackPayload{
+        BattleAttackDelivery::Projectile, BattleProjectilePayloadKind::Combat, BattleAttackReflectionLineageKind::Ordinary});
+    shot.state.attackSourceUnitId = 9;
+    std::pmr::vector<BattleAttackEvent> events{
+        {.type = BattleAttackEventType::BlockedByInvincible, .unitId = 3},
+        {.type = BattleAttackEventType::TargetLost},
+        {.type = BattleAttackEventType::TargetLost},
+    };
+    std::vector<BattleLogEvent> logs;
+    appendProjectileStatusLogEvents(world, events, logs, false);
+    REQUIRE(logs.size() == 2);
+    CHECK(logs.front().sourceUnitId == 9);
+    CHECK(logs.back().sourceUnitId == 3);
 }

@@ -88,14 +88,14 @@ bool alwaysAppliesOnCast(const EffectRule& rule, bool ultimate)
         });
 }
 
-const ModifyCastAction* castRangeOverride(std::span<const EffectRule> rules, bool ultimate)
+const CastDeliveryAction* castRangeOverride(std::span<const EffectRule> rules, bool ultimate)
 {
     for (const auto& rule : rules)
     {
         if (!alwaysAppliesOnCast(rule, ultimate)) continue;
         for (const auto& action : rule.actions)
         {
-            const auto* cast = std::get_if<ModifyCastAction>(&action.value);
+            const auto* cast = std::get_if<CastDeliveryAction>(&action);
             if (cast && cast->rangeMode && cast->rangeMode != CastRangeMode::Preserve) return cast;
         }
     }
@@ -110,7 +110,7 @@ int castTravelPct(std::span<const EffectRule> rules, bool ultimate)
         if (!alwaysAppliesOnCast(rule, ultimate)) continue;
         for (const auto& action : rule.actions)
         {
-            const auto* cast = std::get_if<ModifyCastAction>(&action.value);
+            const auto* cast = std::get_if<CastDeliveryAction>(&action);
             if (cast && cast->travelPct > 0) pct = pct * cast->travelPct / 100;
         }
     }
@@ -118,7 +118,7 @@ int castTravelPct(std::span<const EffectRule> rules, bool ultimate)
 }
 
 Battle::BattleSkillDeliverySettings abilityDeliverySettings(const ChessMagicDefinition& magic,
-    const ChessMagicEffectDefinition* effects, const ModifyCastAction* rangeOverride = nullptr)
+    const ChessMagicEffectDefinition* effects, const CastDeliveryAction* rangeOverride = nullptr)
 {
     if (!rangeOverride && effects)
         rangeOverride = castRangeOverride(effects->rules, true);
@@ -138,7 +138,7 @@ const ModifyAttackAction* replacingProjectileFan(std::span<const EffectRule> rul
         if (!alwaysAppliesOnCast(rule, ultimate)) continue;
         for (const auto& action : rule.actions)
         {
-            const auto* attack = std::get_if<ModifyAttackAction>(&action.value);
+            const auto* attack = std::get_if<ModifyAttackAction>(&action);
             if (attack && attack->pattern.kind == AttackPatternKind::Fan
                 && !attack->addToBaseAttack && !attack->independentProjectile)
                 return attack;
@@ -166,7 +166,7 @@ void accumulateStaticCastProfile(std::span<const EffectRule> rules, StaticLoadou
             && rule.sharedCooldownFrames == 0 && !rule.activationLimit;
         for (const auto& action : rule.actions)
         {
-            if (const auto* modify = std::get_if<ModifyAttributeAction>(&action.value))
+            if (const auto* modify = std::get_if<ModifyAttributeAction>(&action))
             {
                 if (!unconditional || rule.event != EffectEvent::BattleInitialized
                     || rule.selector.excludeOwner
@@ -196,7 +196,7 @@ void accumulateStaticCastProfile(std::span<const EffectRule> rules, StaticLoadou
                     }
                 }
             }
-            else if (const auto* cast = std::get_if<ModifyCastAction>(&action.value))
+            else if (const auto* cast = std::get_if<CastDeliveryAction>(&action))
             {
                 if (rule.event == EffectEvent::CastPlanned && cast->mobility == CastMobilityPolicy::DashAttack)
                 {
@@ -243,7 +243,7 @@ StaticLoadoutCastProfile loadoutStaticCastProfile(
     return profile;
 }
 
-const ModifyCastAction* loadoutRangeOverride(
+const CastDeliveryAction* loadoutRangeOverride(
     const ChessGameContent& content, int roleId, const ChessAbilityLoadout& loadout, bool ultimate)
 {
     // Matches battle effect-source priority, previewing only unconditional range conversions.
@@ -560,7 +560,7 @@ ChessAbilityMetadata abilityMetadata(
     const ChessGameContent& content,
     const ChessMagicDefinition& magic,
     std::vector<ChessAbilityStarPower> powerByStar,
-    EffectDescriptionStyle descriptionStyle, bool ultimate, const ModifyCastAction* rangeOverride,
+    EffectDescriptionStyle descriptionStyle, bool ultimate, const CastDeliveryAction* rangeOverride,
     std::optional<ChessCalculatedStats> stats = std::nullopt,
     StaticLoadoutCastProfile castProfile = {})
 {
@@ -582,11 +582,11 @@ ChessAbilityMetadata abilityMetadata(
     const auto operation = Battle::battleSkillOperation(delivery.form);
     const int effectiveSpeed = !stats ? 0
         : castProfile.statsIncludeLoadoutBonuses ? stats->speed
-        : Battle::BattleEffectCommandSystem::antiComboAttributeValue({
+        : Battle::BattleOpeningAttribute{
               .baseValue = stats->speed,
               .flatTotal = castProfile.speedFlatBonus,
               .percentTotal = castProfile.speedPercentBonus,
-          });
+          }.value();
     const int proficiency = stats ? chessWeaponProficiency(*stats, magic.MagicType) : 0;
     const int intervalFrames = Battle::battleActionCooldownFrames(
         rules.castConfig, operation, effectiveSpeed, proficiency, castProfile.attackSpeedBonusPct);

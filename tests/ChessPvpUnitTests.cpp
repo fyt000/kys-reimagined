@@ -493,14 +493,14 @@ TEST_CASE("PvP standalone build uses explicit formation and isolated campaign st
         *build->content,
         kChessBattleFrameLimit);
     REQUIRE(input.units.size() == 2);
-    CHECK(input.units[0].gridX == ChessPvpMapLayout::localFormation()[9].x);
-    CHECK(input.units[0].gridY == ChessPvpMapLayout::localFormation()[9].y);
-    CHECK(input.units[1].gridX == ChessPvpMapLayout::opponentFormation()[0].x);
-    CHECK(input.units[1].gridY == ChessPvpMapLayout::opponentFormation()[0].y);
-    CHECK(std::ranges::count_if(input.setup.cloneCells, [](const auto& cell) {
+    CHECK(input.units[0].grid.x == ChessPvpMapLayout::localFormation()[9].x);
+    CHECK(input.units[0].grid.y == ChessPvpMapLayout::localFormation()[9].y);
+    CHECK(input.units[1].grid.x == ChessPvpMapLayout::opponentFormation()[0].x);
+    CHECK(input.units[1].grid.y == ChessPvpMapLayout::opponentFormation()[0].y);
+    CHECK(std::ranges::count_if(input.cloneCells, [](const auto& cell) {
         return cell.team == 0;
     }) == 3);
-    CHECK(std::ranges::count_if(input.setup.cloneCells, [](const auto& cell) {
+    CHECK(std::ranges::count_if(input.cloneCells, [](const auto& cell) {
         return cell.team == 1;
     }) == 3);
 

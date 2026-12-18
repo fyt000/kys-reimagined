@@ -1,3 +1,4 @@
+#include "BattleRuntimeStateTestHelpers.h"
 #include "BattlePieceInspector.h"
 #include "ChessBattleTerms.h"
 #include "battle/BattleCastSystem.h"
@@ -14,15 +15,15 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
 {
     BattleRuntimeState runtime;
     BattleRuntimeUnitRecord first;
-    first.core.id = 3;
-    first.core.name = "同名棋子";
-    first.core.shield = 200;
-    first.status.effects.setFrames(BattleStatusKind::Stun, 18, 30, 3);
+    first.id = 3;
+    first.name = "同名棋子";
+    first.shield = 200;
+    KysChess::Battle::Test::seedStatusClock(first.status, BattleStatusKind::Stun, 18, 30, 3);
     runtime.units.append(std::move(first));
     BattleRuntimeUnitRecord clone;
-    clone.core.id = 9;
-    clone.core.cloneSourceUnitId = 3;
-    clone.core.name = "同名棋子";
+    clone.id = 9;
+    clone.cloneSourceUnitId = 3;
+    clone.name = "同名棋子";
     runtime.units.append(std::move(clone));
 
     auto rows = battlePieceEffectRows(runtime, 3);
@@ -40,9 +41,9 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
     CHECK(rows[0].source == "同名棋子");
     CHECK(battlePieceEffectRows(runtime, 9).empty());
 
-    runtime.units.require(3).status.effects.clear(BattleStatusKind::Stun);
-    runtime.units.requireCore(3).shield = 0;
-    runtime.units.requireCore(3).alive = false;
+    runtime.units.require(3).status.clear(BattleStatusKind::Stun);
+    runtime.units.require(3).shield = 0;
+    runtime.units.require(3).alive = false;
     CHECK(battlePieceEffectRows(runtime, 3).empty());
 }
 
@@ -50,8 +51,8 @@ TEST_CASE("Battle piece inspector excludes expired modifiers and describes opera
 {
     BattleRuntimeState runtime;
     BattleRuntimeUnitRecord record;
-    record.core.id = 0;
-    record.core.name = "測試棋子";
+    record.id = 0;
+    record.name = "測試棋子";
     runtime.units.append(std::move(record));
     runtime.movement.frame = 100;
     BattleAttributeModifierInstance modifier;
@@ -82,10 +83,10 @@ TEST_CASE("Battle inspector prioritizes temporary effects over ongoing bonuses a
 {
     BattleRuntimeState runtime;
     BattleRuntimeUnitRecord record;
-    record.core.id = 0;
-    record.core.invincible = 24;
-    record.core.shield = 80;
-    record.status.effects.setFrames(BattleStatusKind::Stun, 18, 30);
+    record.id = 0;
+    record.invincible = 24;
+    record.shield = 80;
+    KysChess::Battle::Test::seedStatusClock(record.status, BattleStatusKind::Stun, 18, 30);
     runtime.units.append(std::move(record));
     runtime.movement.frame = 100;
 
@@ -117,8 +118,8 @@ TEST_CASE("Battle inspector prioritizes temporary effects over ongoing bonuses a
     CHECK_FALSE(rows[4].remainingFrames);
 
     runtime.movement.frame = 112;
-    runtime.units.requireCore(0).invincible = 0;
-    runtime.units.require(0).status.effects.clear(BattleStatusKind::Stun);
+    runtime.units.require(0).invincible = 0;
+    runtime.units.require(0).status.clear(BattleStatusKind::Stun);
     const auto expired = battlePieceEffectRows(runtime, 0);
     REQUIRE(expired.size() == 2);
     CHECK(expired[0].lifetime == BattleEffectLifetime::Consumable);
@@ -129,10 +130,10 @@ TEST_CASE("Battle inspector distinguishes timed charges from durationless charge
 {
     BattleRuntimeState runtime;
     BattleRuntimeUnitRecord record;
-    record.core.id = 0;
-    record.status.effects.statuses.push_back({.kind = BattleStatusKind::BattleSpirit, .stacks = 3});
-    record.status.effects.statuses.push_back({.kind = BattleStatusKind::Blinded, .stacks = 2});
-    record.status.effects.statuses.push_back({.kind = BattleStatusKind::NextAttackMiss,
+    record.id = 0;
+    record.status.statuses.push_back({.kind = BattleStatusKind::BattleSpirit, .stacks = 3});
+    record.status.statuses.push_back({.kind = BattleStatusKind::Blinded, .stacks = 2});
+    record.status.statuses.push_back({.kind = BattleStatusKind::NextAttackMiss,
         .remainingFrames = 30, .maximumFrames = 30, .stacks = 1});
     runtime.units.append(std::move(record));
     const auto rows = battlePieceEffectRows(runtime, 0);
@@ -158,9 +159,9 @@ TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays sta
 
     BattleRuntimeState runtime;
     BattleRuntimeUnitRecord record;
-    record.core.id = 0;
-    record.status.effects.statusShield = 100;
-    record.status.effects.staggerShield = 120;
+    record.id = 0;
+    record.status.statusShield = 100;
+    record.status.staggerShield = 120;
     runtime.units.append(std::move(record));
 
     const auto rows = battlePieceEffectRows(runtime, 0);
@@ -180,34 +181,34 @@ TEST_CASE("Battle inspector attack speed uses resolved pending operation and idl
     const auto rules = makeHadesBattleRuntimeRules(50.0, 64, {});
     runtime.gridTransform.tileWidth = 50.0;
     runtime.gridTransform.coordCount = 64;
-    runtime.action.castConfig = rules.castConfig;
-    runtime.action.castGeometry = rules.castGeometry;
+    runtime.castConfig = rules.castConfig;
+    runtime.castGeometry = rules.castGeometry;
     runtime.movement.config = rules.movementConfig;
 
     BattleRuntimeUnitRecord record;
-    record.core.id = 0;
-    record.core.alive = true;
-    record.core.vitals.mp = 0;
-    record.core.vitals.maxMp = 100;
-    record.core.stats.speed = 50;
-    record.core.actPropertiesByMagicType[1] = 100;
-    record.core.actPropertiesByMagicType[2] = 200;
+    record.id = 0;
+    record.alive = true;
+    record.vitals.mp = 0;
+    record.vitals.maxMp = 100;
+    record.stats.speed = 50;
+    record.actPropertiesByMagicType[1] = 100;
+    record.actPropertiesByMagicType[2] = 200;
 
     BattleActionPlanSeed plan;
     plan.normalSkill.id = 10;
     plan.normalSkill.magicType = 1;
-    plan.normalSkill.attackForm = BattleAttackForm::Ranged;
+    plan.normalSkill.form = BattleAttackForm::Ranged;
     plan.normalSkill.selectDistance = 4;
     plan.ultimateSkill.id = 20;
     plan.ultimateSkill.magicType = 2;
-    plan.ultimateSkill.attackForm = BattleAttackForm::Ranged;
+    plan.ultimateSkill.form = BattleAttackForm::Ranged;
     plan.ultimateSkill.selectDistance = 4;
-    record.action.planSeed = plan;
+    record.actionPlan = plan;
     runtime.units.append(std::move(record));
 
     // Baseline idle normal ranged skill: speed=50, prof(fist)=100.
     const double expectedRangedNormal = battleEffectiveAttackSpeed(
-        runtime.action.castConfig, BattleOperationType::RangedProjectile, 50, 100, 0);
+        runtime.castConfig, BattleOperationType::RangedProjectile, 50, 100, 0);
     CHECK(CoreDetail::battleRuntimeUnitAttackSpeed(runtime, 0) == Catch::Approx(expectedRangedNormal));
 
     // Add 空手套-style CastPlanned melee conversion for normal attacks: idle inspector switches to melee cadence.
@@ -217,22 +218,22 @@ TEST_CASE("Battle inspector attack speed uses resolved pending operation and idl
             .id = EffectRuleId{ 1 },
             .event = EffectEvent::CastPlanned,
             .conditions = { IsUltimateCondition{ .expected = false } },
-            .actions = { EffectAction{ .value = ModifyCastAction{ .rangeMode = CastRangeMode::Melee } } },
+            .actions = { CastDeliveryAction{ .rangeMode = CastRangeMode::Melee } },
         });
     const double expectedMeleeNormal = battleEffectiveAttackSpeed(
-        runtime.action.castConfig, BattleOperationType::Melee, 50, 100, 0);
+        runtime.castConfig, BattleOperationType::Melee, 50, 100, 0);
     CHECK(expectedMeleeNormal != Catch::Approx(expectedRangedNormal));
     CHECK(CoreDetail::battleRuntimeUnitAttackSpeed(runtime, 0) == Catch::Approx(expectedMeleeNormal));
 
     // Full MP while idle selects ultimate skill (unconverted ranged, sword prof=200).
-    runtime.units.requireCore(0).vitals.mp = 100;
+    runtime.units.require(0).vitals.mp = 100;
     const double expectedRangedUltimate = battleEffectiveAttackSpeed(
-        runtime.action.castConfig, BattleOperationType::RangedProjectile, 50, 200, 0);
+        runtime.castConfig, BattleOperationType::RangedProjectile, 50, 200, 0);
     CHECK(CoreDetail::battleRuntimeUnitAttackSpeed(runtime, 0) == Catch::Approx(expectedRangedUltimate));
 
     // Active pending Dash cast reports Dash cadence rather than ordinary skill cadence.
     BattlePendingCastAction pendingDash;
-    pendingDash.operationType = BattleOperationType::Dash;
+    runtime.units.require(0).animation.operation = BattleOperationType::Dash;
     pendingDash.skillPlan.magicType = 1;
     pendingDash.skillPlan.form = BattleAttackForm::Melee;
     pendingDash.effectCast.provenance = {
@@ -244,6 +245,6 @@ TEST_CASE("Battle inspector attack speed uses resolved pending operation and idl
     };
     runtime.units.require(0).setPendingCast(pendingDash);
     const double expectedDash = battleEffectiveAttackSpeed(
-        runtime.action.castConfig, BattleOperationType::Dash, 50, 100, 0);
+        runtime.castConfig, BattleOperationType::Dash, 50, 100, 0);
     CHECK(CoreDetail::battleRuntimeUnitAttackSpeed(runtime, 0) == Catch::Approx(expectedDash));
 }

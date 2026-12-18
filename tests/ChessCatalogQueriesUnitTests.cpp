@@ -177,16 +177,16 @@ ChessGameContent catalogContent(Battle::BattleAttackForm attackForm = Battle::Ba
         data.magics.at(100).AttackForm = Battle::BattleAttackForm::Melee;
         data.magics.at(101).AttackForm = Battle::BattleAttackForm::Melee;
         data.magicEffects.back().rules.push_back({.id = EffectRuleId{54}, .event = EffectEvent::CastPlanned,
-            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}});
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged}}});
         data.equipment.front().rules.push_back({.id = EffectRuleId{51}, .event = EffectEvent::CastPlanned,
             .conditions = {IsUltimateCondition{false}},
-            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Melee}}}});
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Melee}}});
         data.equipmentSynergies.front().rules.push_back({.id = EffectRuleId{52}, .event = EffectEvent::CastPlanned,
-            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged,
-                .projectileSpeedPct = 200, .selectDistanceOverride = 5}}}});
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
+                .projectileSpeedPct = 200, .selectDistanceOverride = 5}}});
         data.combos.front().thresholds.front().rules.push_back({.id = EffectRuleId{53}, .event = EffectEvent::CastPlanned,
-            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged,
-                .projectileSpeedPct = 300, .selectDistanceOverride = 7}}}});
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
+                .projectileSpeedPct = 300, .selectDistanceOverride = 7}}});
     }
     return ChessGameContent(std::move(data));
 }
@@ -493,12 +493,12 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     ChessMagicEffectDefinition radiusBonus;
     radiusBonus.magicId = 24;
     radiusBonus.rules.push_back({.event = EffectEvent::CastPlanned,
-        .actions = {{.value = ModifyCastAction{.travelPct = 120}}}});
+        .actions = {CastDeliveryAction{.travelPct = 120}}});
     data.magicEffects.push_back(std::move(radiusBonus));
     ChessMagicEffectDefinition conversion;
     conversion.magicId = 23;
     conversion.rules.push_back({.event = EffectEvent::CastPlanned,
-        .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}});
+        .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged}}});
     data.magicEffects.push_back(std::move(conversion));
     const ChessGameContent content(std::move(data));
     magic.AttackForm = Ring;
@@ -566,7 +566,7 @@ TEST_CASE("chess pool ranged normals require a ranged ultimate at every star", "
         data.magics.emplace(magic.ID, std::move(magic));
     }
     data.magicEffects.push_back({.magicId = 6, .rules = {{.id = EffectRuleId{1},
-        .event = EffectEvent::CastPlanned, .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}}}});
+        .event = EffectEvent::CastPlanned, .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged}}}}});
 
     ChessRoleDefinition mismatched;
     mismatched.ID = 10;
@@ -722,7 +722,7 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
     magic.SelectDistance = 4;
     ChessGameContentData data;
     data.magicEffects.push_back({.magicId = magic.ID, .rules = {{.id = EffectRuleId{1},
-        .event = EffectEvent::CastPlanned, .actions = {{.value = ModifyAttackAction{
+        .event = EffectEvent::CastPlanned, .actions = {ModifyAttackAction{{
             .pattern = {.kind = AttackPatternKind::Fan, .projectileCount = 5, .spreadDegrees = 180},
             .strengthPct = 25, .through = true, .sameTargetHitLimit = 1}}}}}});
     const ChessGameContent content(std::move(data));
@@ -999,11 +999,11 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
     synergy.rules.push_back(EffectRule{
         .id = EffectRuleId{ 99 },
         .event = EffectEvent::BattleInitialized,
-        .actions = { EffectAction{ .value = ModifyAttributeAction{
+        .actions = { ModifyAttributeAction{
             .attribute = BattleAttribute::AttackSpeed,
             .amount = EffectNumber{ .flat = 30 },
             .operation = AttributeOperation::PercentagePointAdd,
-        } } },
+        } },
     });
     data.equipmentSynergies.push_back(synergy);
 
@@ -1037,11 +1037,11 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
     CHECK(rows[3].text == "加成 +30%");
 
     // Large valid flat + percent speed modifiers must widen before multiplying and not overflow int.
-    CHECK(Battle::BattleEffectCommandSystem::antiComboAttributeValue({
+    CHECK(Battle::BattleOpeningAttribute{
         .baseValue = 50,
         .flatTotal = 3000,
         .percentTotal = 1'000'000,
-    }) == 30'503'050);
+    }.value() == 30'503'050);
 
     // DashAttack policy advertises dashAttackSpeed only for melee skills, not ranged skills.
     ChessGameContentData dashData;
@@ -1066,7 +1066,7 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
     const EffectRule dashRule{
         .id = EffectRuleId{ 1 },
         .event = EffectEvent::CastPlanned,
-        .actions = { EffectAction{ .value = ModifyCastAction{ .mobility = CastMobilityPolicy::DashAttack } } },
+        .actions = { CastDeliveryAction{ .mobility = CastMobilityPolicy::DashAttack } },
     };
     const std::array<EffectRule, 1> dashRules{ dashRule };
     ChessAbilityLoadout dashLoadout{

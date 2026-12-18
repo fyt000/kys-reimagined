@@ -3,9 +3,9 @@
 #include "BattleLogTestHelpers.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 #include "battle/BattleRuntimeRandom.h"
-#include "battle/BattleProjectileReflectionPolicy.h"
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -18,19 +18,22 @@ using namespace KysChess::Battle;
 namespace
 {
 
-BattleHitResolutionInput hitInput()
+struct Hit : BattleHitResolutionInput
 {
-    BattleHitResolutionInput input;
-    input.attackEvent.type = BattleAttackEventType::Hit;
-    input.attackEvent.attackId = 0;
+    BattleAttackHit attackEvent;
+};
+
+Hit hitInput()
+{
+    Hit input;
     input.attackEvent.payload.attackSourceUnitId = 1;
     input.attackEvent.unitId = 2;
     input.attackEvent.frame = 0;
     input.attackEvent.payload.totalFrame = 10;
     input.attackEvent.payload.position = { 1.0f, 0.0f, 0.0f };
     input.attackEvent.payload.operationType = BattleOperationType::Melee;
-    input.attackEvent.payload.delivery = BattleAttackDelivery::contact();
-    input.attackEvent.payload.payloadClass = BattleProjectilePayloadClass::combat();
+    input.attackEvent.payload.delivery = BattleAttackDelivery::Contact;
+    input.attackEvent.payload.payloadClass = BattleProjectilePayloadKind::Combat;
     input.attackEvent.payload.reflectionLineage = BattleAttackReflectionLineageKind::Ordinary;
     input.attackEvent.payload.strengthPct = 100;
     input.attackEvent.provenance = {
@@ -44,53 +47,24 @@ BattleHitResolutionInput hitInput()
         .rootAttack = true,
         .mainProjectile = true,
     };
-    input.attacker.id = 1;
-    input.attacker.team = 0;
-    input.attacker.vitals = { 80, 100, 50, 100 };
-    input.attacker.motion.position = { -1.0f, 0.0f, 0.0f };
-    input.defender.id = 2;
-    input.defender.team = 1;
-    input.defender.vitals = { 100, 100, 20, 100 };
-    input.defender.motion.position = { 0.0f, 0.0f, 0.0f };
-    input.defender.motion.facing = { 1.0f, 0.0f, 0.0f };
-    input.skill.id = 101;
-    input.skill.resolvedBaseDamage = 50;
-    input.skill.potency.emplace(100, 50);
+    input.attackEvent.payload.skillId = 101;
+    input.attackerPosition = { -1, 0 };
+    input.defenderFacing = { 1, 0 };
+    input.defenderMaxHp = 100;
+    input.resolvedBaseDamage = 50;
     return input;
 }
 
-BattleHitResolutionResult resolveHit(const BattleHitResolutionInput& input)
+BattleHitResolutionResult resolveHit(const Hit& input)
 {
     BattleRuntimeRandom random(1u);
-    return BattleHitResolver().resolve(input, random);
+    return BattleHitResolver().resolve(input.attackEvent, input, random);
 }
 
-const BattleHpDamageCommand* firstHpDamageCommand(
-    const BattleHitResolutionResult& result)
+const BattlePendingDamageIntent& primaryHit(const BattleHitResolutionResult& result)
 {
-    const auto command = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& value)
-        {
-            return std::holds_alternative<BattleHpDamageCommand>(value);
-        });
-    return command == result.commands.end()
-        ? nullptr
-        : &std::get<BattleHpDamageCommand>(*command);
-}
-
-const BattleAcceptedHitSideEffectCommand* firstAcceptedHitCommand(
-    const BattleHitResolutionResult& result)
-{
-    const auto command = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& value)
-        {
-            return std::holds_alternative<BattleAcceptedHitSideEffectCommand>(value);
-        });
-    return command == result.commands.end()
-        ? nullptr
-        : &std::get<BattleAcceptedHitSideEffectCommand>(*command);
+    REQUIRE_FALSE(result.damage.empty());
+    return result.damage.back();
 }
 
 BattleRuntimeUnit runtimeUnit(int id, int team, Pointf position)
@@ -107,13 +81,6 @@ BattleRuntimeUnit runtimeUnit(int id, int team, Pointf position)
 BattleNearbyTrackingProcDescriptor nearbyTrackingProc()
 {
     BattleNearbyTrackingProcDescriptor proc;
-    proc.rule.binding = {
-        .kind = KysChess::EffectSourceKind::Equipment,
-        .sourceId = 56,
-        .ownerUnitId = 1,
-        .sourceTeam = 0,
-    };
-    proc.rule.ruleId = KysChess::EffectRuleId{ 77 };
     proc.chancePct = 100;
     proc.behavior = KysChess::NearbyTrackingAttackBehavior{ 80, 45 };
     return proc;
@@ -121,70 +88,47 @@ BattleNearbyTrackingProcDescriptor nearbyTrackingProc()
 
 }  // namespace
 
-TEST_CASE("BattleHitResolver ignores non-hit attack events", "[battle][hit_resolver][unit]")
-{
-    auto input = hitInput();
-    input.attackEvent.type = BattleAttackEventType::Moved;
-
-    const auto result = resolveHit(input);
-
-    CHECK(result.commands.empty());
-    CHECK(result.logEvents.empty());
-}
-
-TEST_CASE("BattleHitResolver uses the resolved skill base damage", "[battle][hit_resolver][unit]")
-{
-    auto input = hitInput();
-    input.skill.resolvedBaseDamage = 70;
-
-    const auto result = resolveHit(input);
-
-    CHECK(result.shapedHpDamage == Catch::Approx(70.0));
-    CHECK(result.finalHpDamage == 70);
-}
-
 TEST_CASE("Conduction reduces final damage after flat modifiers and shares the reduction cap",
           "[battle][hit_resolver][conduction]")
 {
     for (const int reduction : {0, 25, 50})
     {
         auto input = hitInput();
-        input.skill.resolvedBaseDamage = 500;
-        input.damageModifiers.incomingAfterBase.push_back({KysChess::DamageModifierOperation::FlatAdd, -100});
+        input.resolvedBaseDamage = 500;
+        input.incoming.afterDefense.push_back({KysChess::DamageModifierOperation::FlatAdd, -100});
         input.attackEvent.payload.bounceDamageReductionPct = reduction;
         auto result = resolveHit(input);
-        CHECK(result.finalHpDamage == 400 * (100 - reduction) / 100);
-        REQUIRE(firstHpDamageCommand(result));
-        CHECK(firstHpDamageCommand(result)->combinedDamageReductionBasisPoints == reduction * 100);
+        CHECK(primaryHit(result).request.baseDamage == 400 * (100 - reduction) / 100);
+        CHECK(primaryHit(result).request.preResolvedDamageReductionBasisPoints == reduction * 100);
     }
     auto input = hitInput();
-    input.skill.resolvedBaseDamage = 400;
-    input.damageModifiers.incomingBase.push_back({KysChess::DamageModifierOperation::Multiply, 30});
+    input.resolvedBaseDamage = 400;
+    input.incoming.beforeDefense.push_back({KysChess::DamageModifierOperation::Multiply, 30});
     input.attackEvent.payload.bounceDamageReductionPct = 50;
     const auto result = resolveHit(input);
-    CHECK(result.finalHpDamage == 80);
-    CHECK(firstHpDamageCommand(result)->combinedDamageReductionBasisPoints == 8000);
+    CHECK(primaryHit(result).request.baseDamage == 80);
+    CHECK(primaryHit(result).request.preResolvedDamageReductionBasisPoints == 8000);
 
-    input.skill.hurtType = 1;
-    CHECK(resolveHit(input).finalMpDamage == 80);
+    input.attackEvent.payload.skillHurtType = 1;
+    CHECK(primaryHit(resolveHit(input)).request.mpDamage == 80);
 }
 
 TEST_CASE("BattleHitResolver applies typed damage modifiers in phase order", "[battle][hit_resolver][damage][unit]")
 {
     auto input = hitInput();
-    input.skill.resolvedBaseDamage = 100;
-    input.damageModifiers.outgoingBeforeCritical.push_back({
+    input.resolvedBaseDamage = 100;
+    input.outgoing.beforeDefense.push_back({
         KysChess::DamageModifierOperation::PercentAdd,
         20,
     });
-    input.damageModifiers.incomingAfterBase.push_back({
+    input.incoming.afterDefense.push_back({
         KysChess::DamageModifierOperation::FlatAdd,
         -10,
     });
 
     const auto result = resolveHit(input);
 
-    CHECK(result.finalHpDamage == 110);
+    CHECK(primaryHit(result).request.baseDamage == 110);
 }
 
 TEST_CASE("BattleHitResolver saturates extreme additive damage modifiers",
@@ -193,8 +137,8 @@ TEST_CASE("BattleHitResolver saturates extreme additive damage modifiers",
     SECTION("positive percentage totals saturate instead of narrowing negative")
     {
         auto input = hitInput();
-        input.skill.resolvedBaseDamage = 100;
-        input.damageModifiers.outgoingBeforeCritical = {
+        input.resolvedBaseDamage = 100;
+        input.outgoing.beforeDefense = {
             {
                 KysChess::DamageModifierOperation::PercentAdd,
                 std::numeric_limits<int>::max(),
@@ -209,16 +153,14 @@ TEST_CASE("BattleHitResolver saturates extreme additive damage modifiers",
 
         const auto result = resolveHit(input);
 
-        CHECK(result.finalHpDamage == std::numeric_limits<int>::max());
-        CHECK(result.shapedHpDamage
-            == Catch::Approx(static_cast<double>(std::numeric_limits<int>::max())));
+        CHECK(primaryHit(result).request.baseDamage == std::numeric_limits<int>::max());
     }
 
     SECTION("negative percentage totals retain the global reduction cap")
     {
         auto input = hitInput();
-        input.skill.resolvedBaseDamage = 100;
-        input.damageModifiers.incomingBase = {
+        input.resolvedBaseDamage = 100;
+        input.incoming.beforeDefense = {
             {
                 KysChess::DamageModifierOperation::PercentAdd,
                 std::numeric_limits<int>::min(),
@@ -231,14 +173,14 @@ TEST_CASE("BattleHitResolver saturates extreme additive damage modifiers",
 
         const auto result = resolveHit(input);
 
-        CHECK(result.finalHpDamage == 20);
+        CHECK(primaryHit(result).request.baseDamage == 20);
     }
 
     SECTION("flat additions saturate at the battle integer boundary")
     {
         auto input = hitInput();
-        input.skill.resolvedBaseDamage = 100;
-        input.damageModifiers.incomingAfterBase = {
+        input.resolvedBaseDamage = 100;
+        input.incoming.afterDefense = {
             {
                 KysChess::DamageModifierOperation::FlatAdd,
                 std::numeric_limits<int>::max(),
@@ -248,7 +190,7 @@ TEST_CASE("BattleHitResolver saturates extreme additive damage modifiers",
 
         const auto result = resolveHit(input);
 
-        CHECK(result.finalHpDamage == std::numeric_limits<int>::max());
+        CHECK(primaryHit(result).request.baseDamage == std::numeric_limits<int>::max());
     }
 }
 
@@ -258,23 +200,22 @@ TEST_CASE("BattleHitResolver caps stacked multipliers in every damage phase", "[
     {
         CAPTURE(phase);
         auto input = hitInput();
-        input.skill.resolvedBaseDamage = 100;
+        input.resolvedBaseDamage = 100;
         const std::array phases{
-            &input.damageModifiers.outgoingBeforeCritical,
-            &input.damageModifiers.outgoingAfterCritical,
-            &input.damageModifiers.incomingBase,
-            &input.damageModifiers.incomingAfterBase,
-            &input.damageModifiers.outgoingFinal,
-            &input.damageModifiers.incomingFinal,
+            &input.outgoing.beforeDefense,
+            &input.outgoing.afterDefense,
+            &input.incoming.beforeDefense,
+            &input.incoming.afterDefense,
+            &input.outgoing.final,
+            &input.incoming.final,
         };
         phases[phase]->push_back({KysChess::DamageModifierOperation::Multiply, 50, 3});
 
         const auto result = resolveHit(input);
 
-        CHECK(result.finalHpDamage == 20);
-        const auto* damage = firstHpDamageCommand(result);
-        REQUIRE(damage);
-        CHECK(damage->combinedDamageReductionBasisPoints == 8000);
+        CHECK(primaryHit(result).request.baseDamage == 20);
+        const auto& damage = primaryHit(result);
+        CHECK(damage.request.preResolvedDamageReductionBasisPoints == 8000);
     }
 }
 
@@ -282,23 +223,23 @@ TEST_CASE("BattleHitResolver shares the percentage cap across phases and exclude
           "[battle][hit_resolver][damage][reduction][unit]")
 {
     auto input = hitInput();
-    input.skill.resolvedBaseDamage = 100;
+    input.resolvedBaseDamage = 100;
     int expectedDamage = 20;
     SECTION("percentage and multiplier reductions share one budget")
     {
-        input.damageModifiers.outgoingBeforeCritical = {{KysChess::DamageModifierOperation::PercentAdd, -50}};
-        input.damageModifiers.incomingBase = {{KysChess::DamageModifierOperation::Multiply, 50}};
-        input.damageModifiers.incomingAfterBase = {{KysChess::DamageModifierOperation::PercentAdd, -50}};
-        input.damageModifiers.outgoingFinal = {{KysChess::DamageModifierOperation::Multiply, 50}};
-        input.damageModifiers.incomingFinal = {{KysChess::DamageModifierOperation::PercentAdd, -50}};
+        input.outgoing.beforeDefense = {{KysChess::DamageModifierOperation::PercentAdd, -50}};
+        input.incoming.beforeDefense = {{KysChess::DamageModifierOperation::Multiply, 50}};
+        input.incoming.afterDefense = {{KysChess::DamageModifierOperation::PercentAdd, -50}};
+        input.outgoing.final = {{KysChess::DamageModifierOperation::Multiply, 50}};
+        input.incoming.final = {{KysChess::DamageModifierOperation::PercentAdd, -50}};
     }
     SECTION("a zero multiplier still leaves twenty percent")
     {
-        input.damageModifiers.incomingFinal = {{KysChess::DamageModifierOperation::Multiply, 0}};
+        input.incoming.final = {{KysChess::DamageModifierOperation::Multiply, 0}};
     }
     SECTION("flat deduction stays outside the percentage budget")
     {
-        input.damageModifiers.incomingBase = {
+        input.incoming.beforeDefense = {
             {KysChess::DamageModifierOperation::FlatAdd, -90},
             {KysChess::DamageModifierOperation::PercentAdd, -100},
         };
@@ -307,57 +248,55 @@ TEST_CASE("BattleHitResolver shares the percentage cap across phases and exclude
 
     const auto result = resolveHit(input);
 
-    CHECK(result.finalHpDamage == expectedDamage);
-    const auto* damage = firstHpDamageCommand(result);
-    REQUIRE(damage);
-    CHECK(damage->combinedDamageReductionBasisPoints == 8000);
+    CHECK(primaryHit(result).request.baseDamage == expectedDamage);
+    const auto& damage = primaryHit(result);
+    CHECK(damage.request.preResolvedDamageReductionBasisPoints == 8000);
 }
 
 TEST_CASE("BattleHitResolver applies final damage modifiers after random variance", "[battle][hit_resolver][damage][unit]")
 {
     auto input = hitInput();
-    input.skill.resolvedBaseDamage = 50;
+    input.resolvedBaseDamage = 50;
     input.randomDamageVariance = 10;
-    input.damageModifiers.incomingFinal.push_back({
+    input.incoming.final.push_back({
         KysChess::DamageModifierOperation::PercentAdd,
         25,
     });
 
     const auto result = resolveHit(input);
 
-    CHECK(result.shapedHpDamage == Catch::Approx(75.0));
-    CHECK(result.finalHpDamage == 75);
+    CHECK(primaryHit(result).request.baseDamage == 75);
 }
 
 TEST_CASE("BattleHitResolver applies the typed single-hit cap", "[battle][hit_resolver][damage][unit]")
 {
     auto input = hitInput();
-    input.skill.resolvedBaseDamage = 100;
-    input.defender.vitals.maxHp = 100;
-    input.damageModifiers.incomingFinal.push_back({
+    input.resolvedBaseDamage = 100;
+    input.defenderMaxHp = 100;
+    input.incoming.final.push_back({
         KysChess::DamageModifierOperation::CapSingleHitAtMaxHpPercent,
         25,
     });
 
     const auto result = resolveHit(input);
 
-    CHECK(result.finalHpDamage == 25);
+    CHECK(primaryHit(result).request.baseDamage == 25);
 }
 
 TEST_CASE("BattleHitResolver widens typed single-hit cap arithmetic",
           "[battle][hit_resolver][damage][unit][boundary]")
 {
     auto input = hitInput();
-    input.skill.resolvedBaseDamage = 100;
-    input.defender.vitals.maxHp = std::numeric_limits<int>::max();
-    input.damageModifiers.incomingFinal.push_back({
+    input.resolvedBaseDamage = 100;
+    input.defenderMaxHp = std::numeric_limits<int>::max();
+    input.incoming.final.push_back({
         KysChess::DamageModifierOperation::CapSingleHitAtMaxHpPercent,
         100,
     });
 
     const auto result = resolveHit(input);
 
-    CHECK(result.finalHpDamage == 100);
+    CHECK(primaryHit(result).request.baseDamage == 100);
 }
 
 TEST_CASE("BattleHitResolver returns dash hitstun as an accepted-hit command", "[battle][hit_resolver][unit]")
@@ -365,49 +304,40 @@ TEST_CASE("BattleHitResolver returns dash hitstun as an accepted-hit command", "
     auto input = hitInput();
     input.attackEvent.payload.operationType = BattleOperationType::Dash;
     input.attackEvent.payload.totalFrame = 20;
-    input.skill.resolvedBaseDamage = 90;
+    input.resolvedBaseDamage = 90;
 
     const auto result = resolveHit(input);
 
-    const auto* command = firstAcceptedHitCommand(result);
-    REQUIRE(command);
-    CHECK(command->damage.attackerUnitId == 1);
-    CHECK(command->damage.defenderUnitId == 2);
-    CHECK(command->damage.acceptedHit);
-    CHECK(command->damage.hitstunFrames == 5);
+    REQUIRE(result.damage.size() == 2);
+    const auto& status = result.damage.front().request;
+    CHECK(status.attackerUnitId == 1);
+    CHECK(status.defenderUnitId == 2);
+    CHECK(status.acceptedHit);
+    CHECK(status.hitstunFrames == 5);
 }
 
 TEST_CASE("BattleHitResolver emits baseline and configured knockback commands", "[battle][hit_resolver][unit]")
 {
     auto input = hitInput();
-    input.attacker.motion.position = input.defender.motion.position;
-    input.defender.motion.facing = { -1.0f, 0.0f, 0.0f };
+    input.attackerPosition = input.defenderPosition;
+    input.defenderFacing = { -1.0f, 0.0f, 0.0f };
     BattleKnockbackProcDescriptor proc;
     proc.chancePct = 100;
     proc.action.direction = KysChess::ForceMoveDirection::AwayFromSource;
     proc.action.distancePixels = 7;
     proc.action.lockFrames = 4;
-    proc.action.collision = KysChess::ForceMoveCollision::StopBeforeBlocked;
-    proc.action.blocked = KysChess::ForceMoveBlockedResult::Stop;
     input.knockbackProcs.push_back(proc);
 
     const auto result = resolveHit(input);
 
-    std::vector<BattleKnockbackCommand> knockbacks;
-    for (const auto& command : result.commands)
-    {
-        if (const auto* knockback = std::get_if<BattleKnockbackCommand>(&command))
-        {
-            knockbacks.push_back(*knockback);
-        }
-    }
+    const auto& knockbacks = result.knockbacks;
     REQUIRE(knockbacks.size() == 2);
     CHECK(knockbacks[0].direction.x == Catch::Approx(-1.0f));
     CHECK(knockbacks[0].distance == Catch::Approx(1.0));
     CHECK(knockbacks[1].distance == Catch::Approx(7.0));
     CHECK(knockbacks[1].lockFrames == 4);
-    CHECK(knockbacks[1].collision == KysChess::ForceMoveCollision::StopBeforeBlocked);
-    CHECK(knockbacks[1].blocked == KysChess::ForceMoveBlockedResult::Stop);
+    CHECK_FALSE(knockbacks[0].ignoreUnitCollision);
+    CHECK(knockbacks[1].ignoreUnitCollision);
 }
 
 TEST_CASE("BattleHitResolver consumes typed critical attributes", "[battle][hit_resolver][typed-attribute]")
@@ -418,13 +348,11 @@ TEST_CASE("BattleHitResolver consumes typed critical attributes", "[battle][hit_
 
     const auto result = resolveHit(input);
 
-    CHECK(result.critical);
-    CHECK(result.criticalMultiplier == 185);
-    CHECK(result.shapedHpDamage == Catch::Approx(92.5));
-    const auto* damage = firstHpDamageCommand(result);
-    REQUIRE(damage);
-    CHECK(damage->criticalMultiplier == 185);
-    CHECK(BattleLogTest::joinSegments(damage->segments) == "暴擊 x1.85");
+    const auto& damage = primaryHit(result);
+    CHECK(damage.request.baseDamage == 92);
+    CHECK(damage.presentation.number == BattleDamagePresentation::Number::Emphasized);
+    CHECK(damage.presentation.criticalMultiplier == 185);
+    CHECK(BattleLogTest::joinSegments(damage.presentation.segments) == "暴擊 x1.85");
 }
 
 TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
@@ -440,9 +368,8 @@ TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
     SECTION("初始回程")
     {
         const auto result = resolveHit(input);
-        const auto* damage = firstHpDamageCommand(result);
-        REQUIRE(damage);
-        CHECK(BattleLogTest::joinSegments(damage->segments) == "彈道回擊");
+        const auto& damage = primaryHit(result);
+        CHECK(BattleLogTest::joinSegments(damage.presentation.segments) == "彈道回擊");
     }
 
     SECTION("回程彈射後代保留兩種來源資訊")
@@ -451,9 +378,8 @@ TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
         input.attackEvent.provenance.sharedHitGroupId = 9;
 
         const auto result = resolveHit(input);
-        const auto* damage = firstHpDamageCommand(result);
-        REQUIRE(damage);
-        CHECK(BattleLogTest::joinSegments(damage->segments)
+        const auto& damage = primaryHit(result);
+        CHECK(BattleLogTest::joinSegments(damage.presentation.segments)
             == "彈道回擊、連鎖彈");
     }
 }
@@ -471,9 +397,8 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
         input.attackEvent.payload.track = true;
 
         const auto result = resolveHit(input);
-        const auto* damage = firstHpDamageCommand(result);
-        REQUIRE(damage);
-        CHECK(BattleLogTest::joinSegments(damage->segments) == "追蹤彈");
+        const auto& damage = primaryHit(result);
+        CHECK(BattleLogTest::joinSegments(damage.presentation.segments) == "追蹤彈");
     }
 
     SECTION("普通共享命中群組沿用既有連鎖彈標籤")
@@ -481,97 +406,54 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
         input.attackEvent.provenance.sharedHitGroupId = 9;
 
         const auto result = resolveHit(input);
-        const auto* damage = firstHpDamageCommand(result);
-        REQUIRE(damage);
-        CHECK(BattleLogTest::joinSegments(damage->segments) == "連鎖彈");
+        const auto& damage = primaryHit(result);
+        CHECK(BattleLogTest::joinSegments(damage.presentation.segments) == "連鎖彈");
     }
 
     SECTION("絕招的實體彈射與同一彈體的追加擊分開顯示")
     {
         input.attackEvent.provenance.cast.ultimate = true;
         input.attackEvent.payload.attackForm = BattleAttackForm::Chain;
-        input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
+        input.attackEvent.payload.delivery = BattleAttackDelivery::Projectile;
         input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::SkillHit;
         const auto bounce = resolveHit(input);
-        const auto* bounceDamage = firstHpDamageCommand(bounce);
-        REQUIRE(bounceDamage);
-        CHECK(BattleLogTest::joinSegments(bounceDamage->segments) == "連鎖彈");
+        const auto& bounceDamage = primaryHit(bounce);
+        CHECK(BattleLogTest::joinSegments(bounceDamage.presentation.segments) == "連鎖彈");
 
-        input.attackEvent.payload.delivery = BattleAttackDelivery::contact();
+        input.attackEvent.payload.delivery = BattleAttackDelivery::Contact;
         input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
         const auto repeat = resolveHit(input);
-        const auto* repeatDamage = firstHpDamageCommand(repeat);
-        REQUIRE(repeatDamage);
-        CHECK(BattleLogTest::joinSegments(repeatDamage->segments) == "絕招追加彈");
+        const auto& repeatDamage = primaryHit(repeat);
+        CHECK(BattleLogTest::joinSegments(repeatDamage.presentation.segments) == "絕招追加彈");
     }
 }
 
-TEST_CASE("BattleHitResolver builds payload-dependent projectile reflection requests",
-          "[battle][hit_resolver][projectile_reflection][policy]")
-{
-    auto input = hitInput();
-
-    SECTION("戰鬥彈道攜帶命中時凍結的威力")
-    {
-        const auto request = makeBattleProjectileReflectionRequest(input);
-        REQUIRE(request.potency);
-        CHECK(*request.potency == BattleAttackPotencySnapshot{ 100, 50 });
-    }
-
-    SECTION("腳本彈道不要求戰鬥威力")
-    {
-        input.attackEvent.payload.payloadClass =
-            BattleProjectilePayloadClass::scriptedControl();
-        input.attackEvent.payload.scriptedStunFrames = 7;
-        input.skill.potency.reset();
-
-        const auto request = makeBattleProjectileReflectionRequest(input);
-        CHECK_FALSE(request.potency);
-    }
-}
-
-TEST_CASE("BattleHitResolver reflects ranged projectiles through typed attributes", "[battle][hit_resolver][typed-attribute]")
+TEST_CASE("Projectile reflection and skill damage return are independent", "[battle][hit_resolver][projectile_reflection]")
 {
     auto input = hitInput();
     input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
-    input.defenderProjectileReflectChancePct = 100;
+    input.attackEvent.payload.delivery = BattleAttackDelivery::Projectile;
+    input.defenderProjectileReflectChancePct = GENERATE(0, 100);
+    input.defenderSkillReflectPercent = GENERATE(0, 20);
 
     const auto result = resolveHit(input);
 
-    REQUIRE(result.reflection);
-    CHECK(result.reflection->incomingAttackId == 0);
-    CHECK(result.reflection->reflectorUnitId == 2);
-    CHECK(result.reflection->originalAttackerUnitId == 1);
-    REQUIRE(result.reflection->potency);
-    CHECK(*result.reflection->potency == BattleAttackPotencySnapshot{ 100, 50 });
-    const auto* damage = firstHpDamageCommand(result);
-    REQUIRE(damage);
-    CHECK(damage->sourceUnitId == 1);
-    CHECK(damage->targetUnitId == 2);
-    CHECK(damage->damageKind == KysChess::BattleDamageKind::Physical);
-    CHECK(damage->provenance.attackId == input.attackEvent.provenance.attackId);
-    CHECK(damage->provenance.cast.castId == input.attackEvent.provenance.cast.castId);
-}
-
-TEST_CASE("BattleHitResolver emits typed skill-reflect damage without defence side effects", "[battle][hit_resolver][typed-attribute]")
-{
-    auto input = hitInput();
-    input.defenderSkillReflectPercent = 20;
-
-    const auto result = resolveHit(input);
-
-    const auto reflected = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& command)
-        {
-            const auto* damage = std::get_if<BattleHpDamageCommand>(&command);
-            return damage && damage->sourceUnitId == 2 && damage->targetUnitId == 1;
-        });
-    REQUIRE(reflected != result.commands.end());
-    const auto& damage = std::get<BattleHpDamageCommand>(*reflected);
-    CHECK(damage.damage == 10);
-    CHECK_FALSE(damage.triggersDefenseEffects);
+    CHECK(result.reflected == (input.defenderProjectileReflectChancePct == 100));
+    const auto& primary = primaryHit(result);
+    CHECK(primary.request.attackerUnitId == 1);
+    CHECK(primary.request.defenderUnitId == 2);
+    REQUIRE(primary.creditedAttack());
+    CHECK(primary.creditedAttack()->attackId == input.attackEvent.provenance.attackId);
+    if (input.defenderSkillReflectPercent > 0)
+    {
+        REQUIRE(result.damage.size() == 2);
+        const auto& returned = result.damage.front().request;
+        CHECK(returned.attackerUnitId == 2);
+        CHECK(returned.defenderUnitId == 1);
+        CHECK(returned.baseDamage == 10);
+        CHECK_FALSE(returned.triggersDefenseEffects);
+    }
+    else CHECK(result.damage.size() == 1);
 }
 
 TEST_CASE("內勁高手 reflection retries only with the reflector's luck and an eligible projectile",
@@ -579,169 +461,69 @@ TEST_CASE("內勁高手 reflection retries only with the reflector's luck and an
 {
     auto input = hitInput();
     input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
+    input.attackEvent.payload.delivery = BattleAttackDelivery::Projectile;
     input.defenderProjectileReflectChancePct = 30;
-    input.attacker.luckChancePct = 100;
+    input.attackerLuck = 100;
     BattleRuntimeRandom rng(1);
     rng.restore(1);
-    CHECK_FALSE(BattleHitResolver().resolve(input, rng).reflection);
+    CHECK_FALSE(BattleHitResolver().resolve(input.attackEvent, input, rng).reflected);
     CHECK(rng.rawDrawCount() == 2);
 
-    input.attacker.luckChancePct = 0;
-    input.defender.luckChancePct = 100;
+    input.attackerLuck = 0;
+    input.defenderLuck = 100;
     rng.restore(1);
-    const auto reflected = BattleHitResolver().resolve(input, rng).reflection;
+    const auto reflected = BattleHitResolver().resolve(input.attackEvent, input, rng).reflected;
     REQUIRE(reflected);
-    CHECK(reflected->reflectorUnitId == input.defender.id);
     CHECK(rng.rawDrawCount() == 3);
 
     input.attackEvent.payload.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
     rng.restore(1);
-    CHECK_FALSE(BattleHitResolver().resolve(input, rng).reflection);
+    CHECK_FALSE(BattleHitResolver().resolve(input.attackEvent, input, rng).reflected);
     CHECK(rng.rawDrawCount() == 1);
 }
 
-TEST_CASE("BattleHitResolver commits projectile and skill reflection independently",
-          "[battle][hit_resolver][typed-attribute][projectile_reflection]")
-{
-    auto input = hitInput();
-    input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
-    input.defenderProjectileReflectChancePct = 100;
-    input.defenderSkillReflectPercent = 20;
-
-    const auto result = resolveHit(input);
-
-    REQUIRE(result.reflection);
-    const auto normalHit = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& command)
-        {
-            const auto* damage = std::get_if<BattleHpDamageCommand>(&command);
-            return damage && damage->sourceUnitId == 1 && damage->targetUnitId == 2;
-        });
-    REQUIRE(normalHit != result.commands.end());
-    const auto skillReflection = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& command)
-        {
-            const auto* damage = std::get_if<BattleHpDamageCommand>(&command);
-            return damage && damage->sourceUnitId == 2 && damage->targetUnitId == 1;
-        });
-    REQUIRE(skillReflection != result.commands.end());
-    CHECK(std::get<BattleHpDamageCommand>(*skillReflection).damage == 10);
-}
-
-TEST_CASE("BattleHitResolver emits typed nearby tracking follow-up and activation", "[battle][hit_resolver][typed-effect]")
-{
-    auto input = hitInput();
-    input.attackEvent.payload.attackForm = BattleAttackForm::Ring;
-    input.attackEvent.payload.velocity = { 3.2f, 0.0f, 0.0f };
-    input.attackEvent.trackingProjectileSpeed = 4.0;
-    input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
-
-    const auto result = resolveHit(input);
-
-    const auto nearby = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& command)
-        {
-            return std::holds_alternative<BattleNearbyTrackingProjectilesCommand>(command);
-        });
-    REQUIRE(nearby != result.commands.end());
-    const auto& command = std::get<BattleNearbyTrackingProjectilesCommand>(*nearby);
-    CHECK(command.centerTargetUnitId == 2);
-    CHECK(command.rangePixels == 80);
-    CHECK(command.damagePct == 45);
-    CHECK(command.projectileSpeed == Catch::Approx(4.0));
-    REQUIRE(result.activatedRuntimeRules.size() == 1);
-    CHECK(result.activatedRuntimeRules.front().ruleId == KysChess::EffectRuleId{ 77 });
-}
-
-TEST_CASE("BattleHitResolver suppresses typed nearby tracking follow-up when requested", "[battle][hit_resolver][typed-effect]")
-{
-    auto input = hitInput();
-    input.attackEvent.payload.suppressNearbyTrackingProjectileProc = true;
-    input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
-
-    const auto result = resolveHit(input);
-
-    CHECK(std::ranges::none_of(
-        result.commands,
-        [](const BattleGameplayCommand& command)
-        {
-            return std::holds_alternative<BattleNearbyTrackingProjectilesCommand>(command);
-        }));
-    CHECK(result.activatedRuntimeRules.empty());
-}
-
-TEST_CASE("BattleProjectileFollowUpResolver expands nearby tracking targets", "[battle][hit_resolver][projectile]")
+TEST_CASE("Nearby tracking targets the impact first and cannot retrigger itself", "[battle][hit_resolver][projectile]")
 {
     auto units = KysChess::Battle::Test::runtimeRecords({
-        runtimeUnit(0, 0, { 0.0f, 0.0f, 0.0f }),
-        runtimeUnit(1, 1, { 40.0f, 0.0f, 0.0f }),
-        runtimeUnit(2, 1, { 80.0f, 0.0f, 0.0f }),
+        runtimeUnit(1, 0, { 0, 0 }),
+        runtimeUnit(2, 1, { 80, 0 }),
+        runtimeUnit(3, 1, { 40, 0 }),
     });
-    units.requireCore(1).grid = { 1, 0 };
-    units.requireCore(2).grid = { 2, 0 };
+    auto input = hitInput();
+    auto& event = input.attackEvent;
+    event.payload.attackForm = BattleAttackForm::Ring;
+    event.payload.skillProjectileSpeed = 4.0;
+    input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
+    const auto result = resolveHit(input);
+    REQUIRE(result.tracking.size() == 1);
+    const auto& tracked = result.tracking.front();
 
-    BattleAttackEvent prototype;
-    prototype.payload.attackSourceUnitId = 0;
-    prototype.unitId = 1;
-    prototype.payload.skillId = 101;
-    prototype.payload.visualEffectId = 44;
-    prototype.payload.position = { 0, 0, 0 };
-    prototype.payload.velocity = { 5, 0, 0 };
-    prototype.payload.totalFrame = 30;
-    prototype.payload.operationType = BattleOperationType::RangedProjectile;
-    prototype.provenance = {
-        .cast = {
-            .rootCastId = BattleCastId{ 1 },
-            .castId = BattleCastId{ 1 },
-            .sourceUnitId = 0,
-            .magicId = 101,
-        },
-        .attackId = BattleAttackId{ 1 },
-        .rootAttack = true,
-        .mainProjectile = true,
-    };
-    std::vector<BattleGameplayCommand> commands{
-        BattleNearbyTrackingProjectilesCommand{
-            prototype,
-            2,
-            100,
-            40,
-        },
-    };
-    BattleProjectileFollowUpContext context;
-    context.projectileSpeed = 10.0;
-
-    const auto expanded = expandBattleProjectileFollowUpCommands(
-        commands,
-        context,
-        units);
-
-    REQUIRE(expanded.commands.size() == 2);
-    const auto* first = std::get_if<BattleProjectileSpawnCommand>(&expanded.commands[0]);
-    const auto* second = std::get_if<BattleProjectileSpawnCommand>(&expanded.commands[1]);
-    REQUIRE(first);
-    REQUIRE(second);
-    CHECK(first->request.initial.preferredTargetUnitId == 2);
-    CHECK(second->request.initial.preferredTargetUnitId == 1);
-    CHECK(first->request.initial.suppressNearbyTrackingProjectileProc);
-    CHECK_FALSE(first->request.provenance.mainProjectile);
-    CHECK(first->request.initial.strengthPct == 40);
+    const auto attacks = nearbyProjectiles(event, tracked.behavior, {}, units);
+    REQUIRE(attacks.size() == 2);
+    CHECK(attacks[0].initial.preferredTargetUnitId == 2);
+    CHECK(attacks[1].initial.preferredTargetUnitId == 3);
+    CHECK(attacks[0].initial.suppressNearbyTrackingProjectileProc);
+    CHECK(attacks[0].initial.strengthPct == 45);
+    CHECK(attacks[0].initial.velocity.norm() == Catch::Approx(4.0));
+    units.require(2).alive = false;
+    const auto survivors = nearbyProjectiles(event, tracked.behavior, {}, units);
+    REQUIRE(survivors.size() == 1);
+    CHECK(survivors.front().initial.preferredTargetUnitId == 3);
+    event.payload = attacks[0].initial;
+    CHECK(resolveHit(input).tracking.empty());
 }
 
-TEST_CASE("BattleProjectileFollowUpResolver applies the configured minimum to area projectiles",
+TEST_CASE("Area projectiles respect minimum travel time and keep the tracked target outside the area",
           "[battle][hit_resolver][projectile]")
 {
     auto units = KysChess::Battle::Test::runtimeRecords({
         runtimeUnit(0, 0, { 0.0f, 0.0f, 0.0f }),
         runtimeUnit(1, 1, { 40.0f, 0.0f, 0.0f }),
+        runtimeUnit(2, 1, { 300.0f, 0.0f, 0.0f }),
     });
-    units.requireCore(0).grid = { 0, 0 };
-    units.requireCore(1).grid = { 1, 0 };
+    units.require(2).grid = {9, 9};
+    units.require(0).grid = { 0, 0 };
+    units.require(1).grid = { 1, 0 };
 
     BattleAreaProjectileFollowUp followUp;
     followUp.cast = {
@@ -754,11 +536,10 @@ TEST_CASE("BattleProjectileFollowUpResolver applies the configured minimum to ar
         .id = BattleCastWorkId{ 1 },
         .castId = BattleCastId{ 1 },
     };
-    followUp.sourceUnitId = 0;
     followUp.areaSize = 1;
     followUp.trackedTargetUnitId = 1;
     followUp.maxTargets = 1;
-    followUp.damage = 20;
+    followUp.projectile.scriptedDamage = 20;
 
     BattleProjectileFollowUpContext context;
     context.projectileSpeed = 10.0;
@@ -766,63 +547,30 @@ TEST_CASE("BattleProjectileFollowUpResolver applies the configured minimum to ar
     context.areaProjectileFramePadding = 0;
     context.areaSpawnDistance = 0.0;
 
-    const auto expanded = expandBattleAreaProjectileFollowUp(
-        followUp,
-        context,
-        units);
+    const auto projectiles = areaProjectiles(followUp, context, units);
+    REQUIRE(projectiles.size() == 1);
+    CHECK(projectiles.front().initial.totalFrame == 37);
+    CHECK(projectiles.front().initial.skillId == 101);
 
-    REQUIRE(expanded.commands.size() == 1);
-    const auto* projectile = std::get_if<BattleProjectileSpawnCommand>(
-        &expanded.commands.front());
-    REQUIRE(projectile);
-    CHECK(projectile->request.initial.totalFrame == 37);
-    CHECK(projectile->request.initial.skillId == 101);
+    followUp.trackedTargetUnitId = 2;
+    const auto withTracked = areaProjectiles(followUp, context, units);
+    REQUIRE(withTracked.size() == 2);
+    CHECK(withTracked.front().initial.preferredTargetUnitId == 1);
+    CHECK(withTracked.back().initial.preferredTargetUnitId == 2);
 }
 
-TEST_CASE("BattleHitResolver emits MP damage for non-HP skills", "[battle][hit_resolver][unit]")
+TEST_CASE("Afterimages deal MP damage without granting MP recovery", "[battle][hit_resolver]")
 {
     auto input = hitInput();
-    input.skill.hurtType = 1;
+    input.attackEvent.payload.skillHurtType = 1;
+    const bool echo = GENERATE(false, true);
+    if (echo) input.attackEvent.provenance.origin = BattleAttackOriginKind::Echo;
 
     const auto result = resolveHit(input);
-
-    const auto command = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& value)
-        {
-            return std::holds_alternative<BattleMpDamageCommand>(value);
-        });
-    REQUIRE(command != result.commands.end());
-    CHECK(result.finalHpDamage == 0);
-    CHECK(result.finalMpDamage == 50);
-    const auto& request = std::get<BattleMpDamageCommand>(*command).damage;
-    CHECK(request.attackerUnitId == input.attacker.id);
-    CHECK(request.defenderUnitId == input.defender.id);
-    CHECK(request.mpOnHit == 40);
-}
-
-TEST_CASE("BattleHitResolver suppresses MP recovery for afterimage attacks",
-          "[battle][hit_resolver][unit][ultimate-effect]")
-{
-    auto input = hitInput();
-    input.skill.hurtType = 1;
-    input.attackEvent.provenance.origin = BattleAttackOriginKind::Echo;
-    input.attackEvent.provenance.propagation = CastPropagationPolicy::NoEffectRules;
-    input.attackEvent.provenance.parentAttackId = BattleAttackId{ 2 };
-    input.attackEvent.provenance.rootAttack = false;
-    input.attackEvent.provenance.mainProjectile = false;
-
-    const auto result = resolveHit(input);
-
-    const auto command = std::ranges::find_if(
-        result.commands,
-        [](const BattleGameplayCommand& value)
-        {
-            return std::holds_alternative<BattleMpDamageCommand>(value);
-        });
-    REQUIRE(command != result.commands.end());
-    CHECK(result.finalMpDamage == 50);
-    CHECK(std::get<BattleMpDamageCommand>(*command).damage.mpOnHit == 0);
+    const auto& request = primaryHit(result).request;
+    CHECK(request.baseDamage == 0);
+    CHECK(request.mpDamage == 50);
+    CHECK(request.mpOnHit == (echo ? 0 : 40));
 }
 
 TEST_CASE("BattleHitResolver keeps scripted status and damage payloads", "[battle][hit_resolver][scripted]")
@@ -833,119 +581,52 @@ TEST_CASE("BattleHitResolver keeps scripted status and damage payloads", "[battl
     input.attackEvent.payload.scriptedDamageTriggersDefenseEffects = true;
     input.attackEvent.payload.scriptedStunFrames = 7;
     input.attackEvent.payload.scriptedBleedStacks = 2;
-    input.attackEvent.payload.scriptedBleedProducer = makeBattleStatusProducerProvenance(
+    input.attackEvent.payload.scriptedBleedProducer = BattleStatusSource{
         {
             .kind = KysChess::EffectSourceKind::Combo,
             .sourceId = 31,
-            .ownerUnitId = input.attacker.id,
+            .ownerUnitId = input.attackEvent.payload.attackSourceUnitId,
         },
         KysChess::EffectRuleId{ 31 },
-        2);
+        2};
     input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
-    input.attackEvent.payload.payloadClass = BattleProjectilePayloadClass::scriptedControl();
+    input.attackEvent.payload.delivery = BattleAttackDelivery::Projectile;
+    input.attackEvent.payload.payloadClass = BattleProjectilePayloadKind::ScriptedControl;
     input.defenderProjectileReflectChancePct = 100;
-    input.sharedBleedMaxStacks = 5;
 
     const auto result = resolveHit(input);
-
-    const auto* accepted = firstAcceptedHitCommand(result);
-    REQUIRE(accepted);
-    CHECK(accepted->damage.attackerUnitId == input.attacker.id);
-    CHECK(accepted->damage.defenderUnitId == input.defender.id);
-    CHECK(accepted->damage.acceptedHit);
-    CHECK(accepted->damage.stunFrames == 7);
-    CHECK(accepted->damage.bleedStacks == 2);
-    CHECK(accepted->damage.bleedMaxStacks == 5);
-    const auto* damage = firstHpDamageCommand(result);
-    REQUIRE(damage);
-    CHECK(damage->damage == 24);
-    CHECK(damage->modifierPass == KysChess::DamageModifierPass::Full);
-    CHECK(damage->triggersDefenseEffects);
-    CHECK(result.finalHpDamage == 24);
-    CHECK_FALSE(result.reflection);
+    REQUIRE(result.damage.size() == 2);
+    const auto& status = result.damage.front();
+    CHECK(status.request.acceptedHit);
+    CHECK(status.request.stunFrames == 7);
+    CHECK(status.request.bleedStacks == 2);
+    CHECK(status.request.bleedMaxStacks == 2);
+    CHECK_FALSE(status.creditedAttack());
+    CHECK(std::holds_alternative<BattleAttackProvenance>(status.effectOrigin));
+    const auto& damage = result.damage.back().request;
+    CHECK(damage.baseDamage == 24);
+    CHECK(damage.modifierPass == KysChess::DamageModifierPass::Full);
+    CHECK(damage.triggersDefenseEffects);
+    CHECK_FALSE(result.reflected);
 }
 
-TEST_CASE("BattleProjectileReflectionPolicy preserves P01 through P15 eligibility", "[battle][projectile_reflection][policy]")
+TEST_CASE("Only ordinary ranged combat projectiles can reflect", "[battle][projectile_reflection]")
 {
-    struct PolicyCase
+    auto hit = hitInput();
+    auto& payload = hit.attackEvent.payload;
+    payload.operationType = BattleOperationType::RangedProjectile;
+    payload.delivery = BattleAttackDelivery::Projectile;
+    CHECK(payload.canReflect());
+    SECTION("a return stays ineligible after bouncing")
     {
-        const char* id;
-        BattleAttackDelivery delivery;
-        BattleProjectilePayloadClass payloadClass;
-        BattleOperationType operationType;
-        BattleAttackCastSubrequestKind subrequestKind;
-        BattleAttackOriginKind origin;
-        BattleAttackReflectionLineageKind lineage;
-        bool allowed;
-    };
-
-    const std::array cases{
-        PolicyCase{ "P01", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit, BattleAttackOriginKind::Initial, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P02", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit, BattleAttackOriginKind::Initial, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P03", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit, BattleAttackOriginKind::CastDerived, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P04", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::CastDerived, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P05", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::CastDerived, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P06", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::FollowUp, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P07", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit, BattleAttackOriginKind::Bounce, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P08", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::FollowUp, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P09", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::Echo, BattleAttackReflectionLineageKind::Ordinary, true },
-        PolicyCase{ "P10", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::Melee, BattleAttackCastSubrequestKind::MeleeSplash, BattleAttackOriginKind::CastDerived, BattleAttackReflectionLineageKind::Ordinary, false },
-        PolicyCase{ "P11", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::combat(), BattleOperationType::Melee, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::CastDerived, BattleAttackReflectionLineageKind::Ordinary, false },
-        PolicyCase{ "P12", BattleAttackDelivery::contact(), BattleProjectilePayloadClass::combat(), BattleOperationType::Melee, BattleAttackCastSubrequestKind::SkillHit, BattleAttackOriginKind::Initial, BattleAttackReflectionLineageKind::Ordinary, false },
-        PolicyCase{ "P13", BattleAttackDelivery::contact(), BattleProjectilePayloadClass::combat(), BattleOperationType::Dash, BattleAttackCastSubrequestKind::DashHit, BattleAttackOriginKind::Initial, BattleAttackReflectionLineageKind::Ordinary, false },
-        PolicyCase{ "P14", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::scriptedDamage(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::Scripted, BattleAttackReflectionLineageKind::Ordinary, false },
-        PolicyCase{ "P15", BattleAttackDelivery::projectile(), BattleProjectilePayloadClass::scriptedControl(), BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::ExtraProjectile, BattleAttackOriginKind::Scripted, BattleAttackReflectionLineageKind::Ordinary, false },
-    };
-
-    const BattleProjectileReflectionPolicy policy;
-    for (const auto& test : cases)
-    {
-        CAPTURE(test.id);
-        CHECK(policy.allows({
-            test.delivery,
-            test.payloadClass,
-            test.operationType,
-            test.subrequestKind,
-            test.origin,
-            test.lineage,
-        }) == test.allowed);
+        hit.attackEvent.provenance.origin = BattleAttackOriginKind::Bounce;
+        payload.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
     }
-}
-
-TEST_CASE("BattleProjectileReflectionPolicy rejects the full reflected-return lineage", "[battle][projectile_reflection][policy]")
-{
-    const BattleProjectileReflectionPolicy policy;
-    CHECK_FALSE(policy.allows({
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
-        BattleOperationType::RangedProjectile,
-        BattleAttackCastSubrequestKind::SkillHit,
-        BattleAttackOriginKind::Bounce,
-        BattleAttackReflectionLineageKind::ReflectedReturn,
-    }));
-}
-
-static_assert(!std::is_default_constructible_v<BattleAttackDelivery>);
-static_assert(!std::is_default_constructible_v<BattleProjectilePayloadClass>);
-static_assert(!std::is_default_constructible_v<BattleProjectileReflectionDescriptor>);
-static_assert(!std::is_default_constructible_v<BattleAttackPayload>);
-static_assert(!std::is_default_constructible_v<BattleAttackSpawnRequest>);
-
-TEST_CASE("BattleHitResolver_UsesGroupedUnitSnapshotFields", "[battle][hit]")
-{
-    BattleHitUnitSnapshot attacker;
-    attacker.id = 1;
-    attacker.team = 0;
-    attacker.alive = true;
-    attacker.vitals = { 80, 100, 10, 20 };
-    attacker.stats = { 30, 12, 9 };
-    attacker.motion.position = { 1, 2, 0 };
-    attacker.motion.facing = { 1, 0, 0 };
-    attacker.animation = { 0, 5, 2, 1 };
-
-    CHECK(attacker.vitals.hp == 80);
-    CHECK(attacker.stats.attack == 30);
-    CHECK(attacker.motion.position.x == 1);
-    CHECK(attacker.animation.actType == 1);
+    SECTION("melee splash") { payload.operationType = BattleOperationType::Melee; }
+    SECTION("contact") { payload.delivery = BattleAttackDelivery::Contact; }
+    SECTION("scripted payload")
+    {
+        payload.payloadClass = GENERATE(BattleProjectilePayloadKind::ScriptedDamage, BattleProjectilePayloadKind::ScriptedControl);
+    }
+    CHECK_FALSE(payload.canReflect());
 }

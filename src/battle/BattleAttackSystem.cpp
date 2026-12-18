@@ -2,13 +2,13 @@
 #include "BattleAttackForm.h"
 #include "BattleWaveGeometry.h"
 
-#include "../Find.h"
 #include "BattleMath.h"
 #include "BattleRuntimeUnits.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -17,22 +17,29 @@ namespace KysChess::Battle
 
 namespace
 {
-bool isProjectileOperation(BattleOperationType operationType)
+bool canAttack(const BattleRuntimeUnit& source, const BattleAttackPayload& attack)
 {
-    return operationType == BattleOperationType::RangedProjectile;
+    return source.alive || attack.operationType == BattleOperationType::RangedProjectile;
 }
 
-void applyAttackInstance(BattleAttackEvent& event, const BattleAttackInstance& attack)
+bool blockedByInvincibility(const BattleAttackInstance& attack, const BattleRuntimeUnit& target)
 {
-    assert(attack.provenance.valid());
-    event.provenance = attack.provenance;
-    event.payload = attack.state;
-    event.executeCanHitInvincible = attack.state.executeContact.allows(event.provenance.mainProjectile);
+    return target.invincible > 0 && !attack.state.executeContact.allows(attack.provenance.mainProjectile);
 }
 
-bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
+const BattleRuntimeUnit* nearestTarget(const BattleRuntimeUnits& units, int team, Pointf origin,
+    auto eligible, std::uint64_t rangeSquared = std::numeric_limits<std::uint64_t>::max())
 {
-    return isProjectileOperation(attack.operationType);
+    const BattleRuntimeUnit* best = nullptr;
+    for (const auto& enemy : units.enemiesOf(team))
+    {
+        if (!eligible(enemy)) continue;
+        const auto distance = battleDistanceSquared2d(enemy.motion.position, origin);
+        if (distance > rangeSquared || (best && distance == rangeSquared && enemy.id > best->id)) continue;
+        best = &enemy;
+        rangeSquared = distance;
+    }
+    return best;
 }
 
 Pointf projectileEntryPoint(Pointf start, Pointf end, Pointf center, double radius)
@@ -53,75 +60,77 @@ Pointf projectileEntryPoint(Pointf start, Pointf end, Pointf center, double radi
 }  // namespace
 
 BattleAttackEvent BattleAttackState::makeAttackEvent(
-    BattleAttackEventType type,
-    const BattleAttackInstance& attack,
-    int unitId) const
+    BattleAttackEventType type, const BattleAttackInstance& attack, int unitId) const
 {
-    BattleAttackEvent event;
-    event.type = type;
-    event.attackId = attack.id;
-    event.unitId = unitId;
-    applyAttackInstance(event, attack);
-    event.travelDecayPct = tagConfig.travelDecayPct(event.payload.attackForm);
-    event.frame = attack.frame;
-    if (type == BattleAttackEventType::Hit)
-    {
-        event.trackingProjectileSpeed = attack.state.derivedProjectileSpeed();
-    }
-    return event;
+    assert(attack.provenance.valid());
+    return {
+        .type = type,
+        .attackIndex = static_cast<std::size_t>(&attack - active.data()),
+        .unitId = unitId,
+        .position = attack.state.position,
+        .velocity = attack.state.velocity,
+    };
 }
 
-BattleAttackEvent BattleAttackState::makeHitEvent(
-    const BattleAttackInstance& attack,
-    const BattleRuntimeUnit& target) const
+BattleAttackHit BattleAttackState::contact(const BattleAttackEvent& event) const
 {
-    auto event = makeAttackEvent(BattleAttackEventType::Hit, attack, target.id);
-    if (attack.state.delivery == BattleAttackDelivery::projectile())
+    assert(event.type == BattleAttackEventType::Hit);
+    const auto& attack = active[event.attackIndex];
+    BattleAttackHit hit{
+        .unitId = event.unitId,
+        .frame = attack.frame,
+        .travelDecayPct = tagConfig.travelDecayPct(attack.state.attackForm),
+        .provenance = attack.provenance,
+        .payload = attack.state,
+    };
+    hit.payload.position = event.position;
+    if (hit.payload.delivery == BattleAttackDelivery::Projectile)
     {
-        // Tracking has already steered velocity for the next step. Use the segment that actually hit.
-        event.projectileImpactDirection = isBattleWave(attack.state.attackForm)
-            ? target.motion.position - attack.state.travelOrigin
-            : attack.state.position - attack.previousPosition;
+        // Tracking may have steered velocity. Use the segment that actually hit.
+        hit.projectileImpactDirection = event.position - attack.previousPosition;
+        if (isBattleWave(hit.payload.attackForm))
+            hit.projectileImpactDirection = event.position - hit.payload.travelOrigin;
     }
-    if (isBattleWave(attack.state.attackForm))
+    if (hit.payload.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.front() == event.unitId
+        && hit.provenance.cast.ultimate && hit.provenance.mainProjectile
+        && hit.payload.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
     {
-        event.payload.position = target.motion.position;
+        // The opening bonus belongs to this hit and never carries into a bounce.
+        hit.payload.strengthPct = hit.payload.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
     }
-    else if (attack.state.attackForm == BattleAttackForm::Ranged
-        && attack.state.delivery == BattleAttackDelivery::projectile())
-    {
-        event.projectileContact = projectileEntryPoint(
-            attack.previousPosition, attack.state.position, target.motion.position, hitRadius);
-    }
-    if (attack.state.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.empty()
-        && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
-        && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
-    {
-        // Boost only the first contact event's potency; subsequent bounces use the projectile's original potency and per-bounce decay.
-        event.payload.strengthPct = event.payload.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
-    }
-    return event;
+    return hit;
 }
 
-std::optional<BattleAttackEvent> BattleAttackState::dequeueNextContact(
-    BattleAttackInstance& attack,
-    const BattleRuntimeUnits& units)
+void BattleAttackState::publishNextContact(BattleAttackInstance& attack, const BattleRuntimeUnits& units,
+    std::pmr::vector<BattleAttackEvent>& events)
 {
     while (!attack.contactQueue.empty())
     {
-        const int id = attack.contactQueue.front();
-        attack.contactQueue.erase(attack.contactQueue.begin());
-        const auto& nextTarget = units.requireCore(id);
-        if (!canHit(units, attack, nextTarget))
+        const int id = attack.contactQueue.back();
+        const auto& target = units.require(id);
+        // Earlier hits in this frame may have moved the target or made it immune.
+        if (blockedByInvincibility(attack, target) || !canContactTarget(units, attack, target))
         {
+            attack.contactQueue.pop_back();
             continue;
         }
-        auto hit = makeHitEvent(attack, nextTarget);
-        markHit(attack, id);
-        attack.pendingContact = BattlePendingAttackContact{ id };
-        return hit;
+        auto& event = events.emplace_back(makeAttackEvent(BattleAttackEventType::Hit, attack, id));
+        if (isBattleWave(attack.state.attackForm))
+            event.position = target.motion.position;
+        else if (attack.state.attackForm == BattleAttackForm::Ranged
+            && attack.state.delivery == BattleAttackDelivery::Projectile)
+            event.projectileContact = projectileEntryPoint(
+                attack.previousPosition, attack.state.position, target.motion.position, hitRadius);
+        attack.hitUnitIds.push_back(id);
+        if (const int group = attack.provenance.sharedHitGroupId; group > 0)
+            sharedHitGroupTargets[group].push_back(id);
+        return;
     }
-    return std::nullopt;
+    if (attack.frame >= attack.state.totalFrame)
+    {
+        if (!attack.finishReason) attack.finishReason = AttackFinishReason::Expired;
+        events.push_back(makeAttackEvent(BattleAttackEventType::Expired, attack));
+    }
 }
 
 void BattleAttackPayload::aimChainAt(Pointf target)
@@ -137,64 +146,31 @@ double BattleAttackPayload::derivedProjectileSpeed() const
     return Point_<double>{velocity.x, velocity.y, velocity.z}.norm();
 }
 
-std::int64_t BattleAttackEvent::hitPotencyBasisPoints() const
+std::int64_t BattleAttackHit::hitPotencyBasisPoints() const
 {
     const int bounceStrengthPct = 100 - payload.bounceDamageReductionPct;
-    if (isScriptedImpact()) return 100 * bounceStrengthPct;
+    if (payload.isScriptedImpact()) return 100 * bounceStrengthPct;
     return battleTravelStrength(static_cast<std::int64_t>(payload.strengthPct) * bounceStrengthPct,
         travelDecayPct, frame, payload.totalFrame);
 }
 
-void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
-{
-    assert(request.initial.attackSourceUnitId >= 0);
-    assert(request.initial.bounces.bonus >= 0);
-    assert(prime.count > 0);
-    assert(prime.chancePct >= 0 && prime.chancePct <= 100);
-    assert(prime.rollPct >= 0 && prime.rollPct < 100);
-    assert(prime.range > 0);
-
-    request.initial.bounces.bonus += prime.count;
-    request.initial.bounceChancePct = std::max(request.initial.bounceChancePct, prime.chancePct);
-    request.initial.bounceRollPct = prime.rollPct;
-    request.initial.bounceRange = std::max(request.initial.bounceRange, prime.range);
-}
-
 bool tryApplyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
 {
-    assert(request.initial.attackSourceUnitId >= 0);
-    assert(prime.count > 0);
+    auto& attack = request.initial;
+    assert(attack.attackSourceUnitId >= 0 && attack.bounces.bonus >= 0);
+    assert(prime.count > 0 && prime.range > 0);
     assert(prime.chancePct >= 0 && prime.chancePct <= 100);
     assert(prime.rollPct >= 0 && prime.rollPct < 100);
-    assert(prime.range > 0);
 
-    const auto& attack = request.initial;
-    const bool eligible = (attack.delivery == BattleAttackDelivery::projectile()
-            || isBattleWave(attack.attackForm))
-        && attack.scriptedDamage == 0
-        && (attack.track
-            || attack.operationType == BattleOperationType::RangedProjectile);
-    if (!eligible)
-    {
+    if (attack.delivery != BattleAttackDelivery::Projectile && !isBattleWave(attack.attackForm)) return false;
+    if (attack.scriptedDamage || (!attack.track && attack.operationType != BattleOperationType::RangedProjectile))
         return false;
-    }
 
-    applyProjectileBouncePrime(request, prime);
+    attack.bounces.bonus += prime.count;
+    attack.bounceChancePct = std::max(attack.bounceChancePct, prime.chancePct);
+    attack.bounceRollPct = prime.rollPct;
+    attack.bounceRange = std::max(attack.bounceRange, prime.range);
     return true;
-}
-
-bool attackSpawnDelayElapsed(BattleAttackSpawnRequest& request)
-{
-    assert(request.provenance.valid());
-    assert(request.castWork.valid());
-    assert(request.castWork.castId == request.provenance.cast.castId);
-    assert(request.spawnDelayFrames >= 0);
-    if (request.spawnDelayFrames == 0)
-    {
-        return true;
-    }
-    --request.spawnDelayFrames;
-    return false;
 }
 
 BattleAttackEvent BattleAttackState::spawn(
@@ -211,76 +187,31 @@ BattleAttackEvent BattleAttackState::spawn(
     assert(request.initial.bounceRollPct >= 0 && request.initial.bounceRollPct < 100);
     assert(request.initial.projectileClearRadiusPct == 0
         || request.initial.projectileClearRadiusPct >= 100);
-    assert(request.provenance.valid());
-    assert(request.castWork.valid());
-    assert(request.castWork.castId == request.provenance.cast.castId);
+    assert(request.reserved());
 
-    BattleAttackInstance attack(std::move(request.initial));
+    auto& attack = active.emplace_back(std::move(request.initial));
     attack.state.travelOrigin = attack.state.position;
-    attack.id = allocateAttackId();
+    attack.id = nextAttackId++;
     attack.castWork = std::exchange(request.castWork, {});
-    attack.provenance = completeAttackProvenance(
-        request.provenance,
-        battleAttackIdFromRuntimeId(attack.id));
-    request.provenance = {};
-    attack.contactsSuppressed = castContactsSuppressed(
-        attack.provenance.cast.castId);
-    castLifecycle.transferToLiveAttack(
-        attack.castWork,
-        attack.provenance.attackId);
+    attack.provenance = castLifecycle.activateAttack(
+        {std::exchange(request.provenance, {}), attack.castWork}, battleAttackIdFromRuntimeId(attack.id));
     attack.previousPosition = attack.state.position;
     attack.frame = request.initialFrame;
-    attack.acceleration = request.acceleration;
-    attack.spiralMotion = request.spiralMotion;
-    attack.spiralCenter = request.spiralCenter;
-    attack.spiralRadius = request.spiralRadius;
-    attack.spiralRadiusGrowth = request.spiralRadiusGrowth;
-    attack.spiralAngle = request.spiralAngle;
-    attack.spiralAngularVelocity = request.spiralAngularVelocity;
-    attacks.push_back(std::move(attack));
-    const auto& spawned = attacks.back();
-
-    auto event = makeAttackEvent(BattleAttackEventType::AttackSpawned, spawned, spawned.state.preferredTargetUnitId);
-    event.frame = 0;
-    return event;
+    attack.spiral = request.spiral;
+    return makeAttackEvent(BattleAttackEventType::AttackSpawned, attack, attack.state.preferredTargetUnitId);
 }
 
-std::pmr::vector<BattleAttackEvent> BattleAttackState::tick(
-    const BattleRuntimeUnits& units,
-    BattleCastLifecycle& castLifecycle,
-    std::pmr::memory_resource* memoryResource)
-{
-    std::pmr::vector<BattleAttackEvent> events(memoryResource);
-    tick(units, castLifecycle, events);
-    return events;
-}
-
-void BattleAttackState::tick(
-    const BattleRuntimeUnits& units,
-    BattleCastLifecycle& castLifecycle,
-    std::pmr::vector<BattleAttackEvent>& events)
+void BattleAttackState::tick(const BattleRuntimeUnits& units, std::pmr::vector<BattleAttackEvent>& events)
 {
     assert(hitRadius > 0.0);
     assert(minimumVectorNorm > 0.0);
-    assert(bounceSpawnDistance > 0.0);
     assert(defaultProjectileSpeed > 0.0);
-    assert(minimumBounceTotalFrame > 0);
 
-    const size_t initialAttackCount = attacks.size();
-    for (size_t i = 0; i < initialAttackCount; ++i)
+    for (auto& attack : active)
     {
-        auto& attack = attacks[i];
-        assert(attack.id >= 0);
-        assert(attack.state.totalFrame > 0);
-        assert(attack.state.bounces.native >= 0 && attack.state.bounces.bonus >= 0);
-        assert(attack.state.bounceRange >= 0);
-        assert(attack.state.bounceChancePct >= 0 && attack.state.bounceChancePct <= 100);
-        assert(attack.state.bounceRollPct >= 0 && attack.state.bounceRollPct < 100);
-        assert(attack.provenance.valid());
-        assert(attack.castWork.valid());
+        assert(attack.provenance.valid() && attack.castWork.valid());
         assert(attack.provenance.attackId == battleAttackIdFromRuntimeId(attack.id));
-        assert(!attack.pendingContact);
-
+        assert(attack.contactQueue.empty());
         ++attack.frame;
         moveAttack(attack);
     }
@@ -288,551 +219,241 @@ void BattleAttackState::tick(
     // Resolve sweeping interception after all movement, before any unit contact.
     clearProjectilesAlongPaths(units);
 
-    for (size_t i = 0; i < initialAttackCount; ++i)
+    for (auto& attack : active)
     {
-        auto& attack = attacks[i];
         events.push_back(makeAttackEvent(BattleAttackEventType::Moved, attack));
 
-        if (attack.scheduledFinishReason == AttackFinishReason::ProjectileCleared)
+        if (attack.finishReason == AttackFinishReason::ProjectileCleared)
         {
             events.push_back(makeAttackEvent(BattleAttackEventType::ProjectileCleared, attack));
             continue;
         }
 
-        const bool wave = isBattleWave(attack.state.attackForm);
-        const BattleRuntimeUnit* target = (!wave || attack.state.requirePreferredTarget)
-            ? selectTarget(units, attack)
-            : nullptr;
-        const bool usePreferredOnly = attack.state.requirePreferredTarget
-            || (!wave && !attack.state.through
-                && attack.state.preferredTargetUnitId != OptionalPreferredTargetUnitId
-                && target && target->id == attack.state.preferredTargetUnitId);
-        const bool scanAllEnemies = !usePreferredOnly;
-        if (!target && attack.state.requirePreferredTarget)
+        const auto& payload = attack.state;
+        const bool wave = isBattleWave(payload.attackForm);
+        const BattleRuntimeUnit* target = nullptr;
+        if (!wave || payload.requirePreferredTarget) target = selectTarget(units, attack);
+        if (!target && payload.requirePreferredTarget)
         {
-            attack.noHurt = true;
-            attack.frame = std::max(attack.state.totalFrame - 5, attack.frame);
-            if (!attack.scheduledFinishReason)
+            attack.frame = std::max(payload.totalFrame - 5, attack.frame);
+            if (!attack.finishReason)
             {
-                attack.scheduledFinishReason = AttackFinishReason::TargetLost;
+                attack.finishReason = AttackFinishReason::TargetLost;
                 events.push_back(makeAttackEvent(BattleAttackEventType::TargetLost, attack));
             }
         }
-        if (!wave && target && attack.state.track && attack.hitUnitIds.empty())
-        {
-            trackTarget(attack, *target);
-        }
+        if (!wave && target && payload.track && attack.hitUnitIds.empty()) trackTarget(attack, *target);
 
-        const Pointf contactOrigin = wave ? attack.state.travelOrigin : attack.previousPosition;
-        struct Candidate
+        auto& contacts = attack.contactQueue;
+        const auto inspect = [&](const BattleRuntimeUnit& unit)
         {
-            int id;
-            std::uint64_t distSq;
-        };
-        std::vector<Candidate> hitCandidates;
-        const auto inspectCandidate = [&](const BattleRuntimeUnit& unit) {
-            if (!wave && contactBlockedByInvincible(units, attack, unit))
+            if (!canContactTarget(units, attack, unit)) return;
+            if (!blockedByInvincibility(attack, unit))
+                contacts.push_back(unit.id);
+            else if (!wave && !std::ranges::contains(attack.invincibleBlockedUnitIds, unit.id))
             {
-                markInvincibleBlocked(attack, unit.id);
+                attack.invincibleBlockedUnitIds.push_back(unit.id);
                 events.push_back(makeAttackEvent(BattleAttackEventType::BlockedByInvincible, attack, unit.id));
             }
-            else if (canHit(units, attack, unit))
-            {
-                hitCandidates.push_back({
-                    unit.id,
-                    battleDistanceSquared2d(unit.motion.position, contactOrigin),
-                });
-            }
         };
-        if (scanAllEnemies)
+        if (payload.requirePreferredTarget || (!payload.through && target && target->id == payload.preferredTargetUnitId))
         {
-            for (const auto& record : units.live())
-            {
-                inspectCandidate(record.core);
-            }
+            if (target) inspect(*target);
         }
-        else if (target)
+        else if (!attack.finishReason)
         {
-            inspectCandidate(*target);
+            const auto& source = units.require(payload.attackSourceUnitId);
+            for (const auto& unit : units.enemiesOf(source.team)) inspect(unit);
         }
 
-        std::ranges::sort(hitCandidates, [](const Candidate& lhs, const Candidate& rhs) {
-            return lhs.distSq < rhs.distSq || (lhs.distSq == rhs.distSq && lhs.id < rhs.id);
-        });
-        if (!attack.state.through && hitCandidates.size() > 1)
+        if (contacts.size() > 1)
         {
-            hitCandidates.resize(1);
-        }
-        for (const auto& candidate : hitCandidates)
-        {
-            attack.contactQueue.push_back(candidate.id);
-        }
-        if (auto hit = dequeueNextContact(attack, units))
-        {
-            events.push_back(std::move(*hit));
-        }
-
-        if (attack.frame >= attack.state.totalFrame && !attack.pendingContact)
-        {
-            if (!attack.scheduledFinishReason)
+            const Pointf origin = wave ? payload.travelOrigin : attack.previousPosition;
+            const auto order = [&](int id)
             {
-                attack.scheduledFinishReason = AttackFinishReason::Expired;
-            }
-            events.push_back(makeAttackEvent(BattleAttackEventType::Expired, attack));
+                return std::pair{battleDistanceSquared2d(units.require(id).motion.position, origin), id};
+            };
+            if (payload.through)
+                std::ranges::sort(contacts, std::ranges::greater{}, order);
+            else
+                contacts.assign(1, std::ranges::min(contacts, {}, order));
         }
+        publishNextContact(attack, units, events);
     }
-
 }
 
-BattleHitSettlementResult BattleAttackState::settleHit(
-    const BattleHitSettlement& settlement,
-    const BattleRuntimeUnits& units,
-    BattleCastLifecycle& castLifecycle)
+std::optional<BattleAttackSpawnRequest> BattleAttackState::settleHit(std::size_t attackIndex,
+    const BattleRuntimeUnits& units, BattleCastLifecycle& castLifecycle,
+    std::pmr::vector<BattleAttackEvent>& events, bool reflected)
 {
-    assert(settlement.attackId >= 0);
-    assert(settlement.targetUnitId >= 0);
-    auto& attack = requireById(attacks, settlement.attackId);
-    assert(attack.pendingContact);
-    assert(attack.pendingContact->targetUnitId == settlement.targetUnitId);
-    assert(!attack.finishReason);
-
-    BattleHitSettlementResult result;
-    std::optional<BattleAttackInstance> spawnedBounce;
-    const auto& hitTarget = units.requireCore(settlement.targetUnitId);
-    if (settlement.continuation == BattleHitContinuation::Reflected)
+    auto& attack = active[attackIndex];
+    assert(!attack.contactQueue.empty() && !attack.finishReason);
+    const auto& target = units.require(attack.contactQueue.back());
+    attack.contactQueue.pop_back();
+    const auto spend = [&](AttackFinishReason reason)
     {
-        assert(settlement.accepted);
-        BattleProjectilePropertiesSnapshot snapshot(attack.state);
-        snapshot.acceleration = attack.acceleration;
-        snapshot.spiralMotion = attack.spiralMotion;
-        snapshot.spiralCenter = attack.spiralCenter;
-        snapshot.spiralRadius = attack.spiralRadius;
-        snapshot.spiralRadiusGrowth = attack.spiralRadiusGrowth;
-        snapshot.spiralAngle = attack.spiralAngle;
-        snapshot.spiralAngularVelocity = attack.spiralAngularVelocity;
-        result.reflectedProjectile = std::move(snapshot);
-
-        attack.noHurt = true;
         attack.contactQueue.clear();
         attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
-        attack.scheduledFinishReason = AttackFinishReason::ReflectedAtHit;
-    }
-    else
-    {
-        const bool bounceAttack = attack.provenance.origin == BattleAttackOriginKind::Bounce;
-        if (bounceAttack && attack.state.bounces.total() == 0)
-        {
-            if (!attack.scheduledFinishReason)
-            {
-                attack.scheduledFinishReason = AttackFinishReason::ChainEnded;
-            }
-            result.events.push_back(makeAttackEvent(
-                BattleAttackEventType::ChainEnded,
-                attack,
-                hitTarget.id));
-        }
-        else if (attack.state.bounces.total() > 0)
-        {
-            const bool wave = isBattleWave(attack.state.attackForm);
-            auto bounceSource = attack;
-            const auto* nextTarget = attack.state.bounceChancePct > 0
-                && attack.state.bounceRollPct < attack.state.bounceChancePct
-                ? selectBounceTarget(units, attack, hitTarget)
-                : nullptr;
-            attack.state.bounces = {};
-            if (!wave)
-            {
-                attack.noHurt = true;
-                attack.contactQueue.clear();
-                attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
-            }
-            if (nextTarget)
-            {
-                const int bounceAttackId = allocateAttackId();
-                auto bounce = makeBounceAttack(
-                    bounceSource,
-                    hitTarget,
-                    *nextTarget,
-                    bounceAttackId,
-                    castLifecycle);
-                auto event = makeAttackEvent(
-                    BattleAttackEventType::Bounce,
-                    attack,
-                    nextTarget->id);
-                event.otherAttackId = bounceAttackId;
-                event.otherProvenance = bounce.provenance;
-                result.events.push_back(std::move(event));
-                if (!wave && !attack.scheduledFinishReason)
-                {
-                    attack.scheduledFinishReason = AttackFinishReason::SpentOnHit;
-                }
-                spawnedBounce = std::move(bounce);
-            }
-            else if (!wave)
-            {
-                if (!attack.scheduledFinishReason)
-                {
-                    attack.scheduledFinishReason = AttackFinishReason::NoBounceTarget;
-                }
-                result.events.push_back(makeAttackEvent(
-                    BattleAttackEventType::ChainNoTargetInRange,
-                    attack,
-                    hitTarget.id));
-            }
-        }
+        if (!attack.finishReason) attack.finishReason = reason;
+    };
 
-        if (spendNonThroughOnHit && !attack.state.through)
-        {
-            attack.noHurt = true;
-            attack.contactQueue.clear();
-            attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
-            if (!attack.scheduledFinishReason)
-            {
-                attack.scheduledFinishReason = AttackFinishReason::SpentOnHit;
-            }
-        }
+    if (reflected)
+    {
+        // Copy the projectile at contact. The event can contain a target-specific
+        // position or an opening damage bonus that must not carry over.
+        BattleAttackSpawnRequest request(attack.state);
+        request.spiral = attack.spiral;
+        spend(AttackFinishReason::ReflectedAtHit);
+        publishNextContact(attack, units, events);
+        return request;
     }
 
-    attack.pendingContact.reset();
-    if (auto nextHit = dequeueNextContact(attack, units))
+    std::optional<BattleAttackInstance> bounce;
+    if (attack.state.bounces.total() > 0)
     {
-        result.events.push_back(std::move(*nextHit));
-    }
-    else if (attack.frame >= attack.state.totalFrame)
-    {
-        if (!attack.scheduledFinishReason)
+        const bool wave = isBattleWave(attack.state.attackForm);
+        if (attack.state.bounceRollPct < attack.state.bounceChancePct)
         {
-            attack.scheduledFinishReason = AttackFinishReason::Expired;
+            const auto& source = units.require(attack.state.attackSourceUnitId);
+            const auto range = battleDistanceSquared2d({}, {static_cast<float>(attack.state.bounceRange), 0, 0});
+            const auto* next = nearestTarget(units, source.team, target.motion.position,
+                [&](const auto& enemy) { return !alreadyHit(attack, enemy.id); }, range);
+            if (next) bounce = makeBounceAttack(attack, target, *next, nextAttackId++, castLifecycle);
         }
-        result.events.push_back(makeAttackEvent(
-            BattleAttackEventType::Expired,
-            attack));
+        attack.state.bounces = {};
+        if (!wave) spend(bounce ? AttackFinishReason::SpentOnHit : AttackFinishReason::NoBounceTarget);
+        if (bounce)
+        {
+            auto event = makeAttackEvent(BattleAttackEventType::Bounce, attack, bounce->state.preferredTargetUnitId);
+            event.bounceIndex = active.size();
+            events.push_back(std::move(event));
+        }
+        else if (!wave)
+            events.push_back(makeAttackEvent(BattleAttackEventType::ChainNoTargetInRange, attack, target.id));
     }
-    if (spawnedBounce)
+    else if (attack.provenance.origin == BattleAttackOriginKind::Bounce)
     {
-        attacks.push_back(std::move(*spawnedBounce));
+        if (!attack.finishReason) attack.finishReason = AttackFinishReason::ChainEnded;
+        events.push_back(makeAttackEvent(BattleAttackEventType::ChainEnded, attack, target.id));
     }
-    return result;
+    if (!attack.state.through) spend(AttackFinishReason::SpentOnHit);
+    publishNextContact(attack, units, events);
+    if (bounce) active.push_back(std::move(*bounce));
+    return std::nullopt;
 }
 
 void BattleAttackState::clearProjectilesAlongPaths(const BattleRuntimeUnits& units)
 {
-    std::set<size_t> cleared;
-    for (const auto& sweep : attacks)
+    // A sweep intercepted in this pass can still intercept its opponent.
+    const auto flying = [](const BattleAttackInstance& attack)
     {
-        if (sweep.noHurt || sweep.state.projectileClearRadiusPct == 0
-            || sweep.state.delivery != BattleAttackDelivery::projectile())
-        {
-            continue;
-        }
-        const int team = units.requireCore(sweep.state.attackSourceUnitId).team;
+        return attack.state.delivery == BattleAttackDelivery::Projectile
+            && (!attack.finishReason || attack.finishReason == AttackFinishReason::ProjectileCleared);
+    };
+    for (const auto& sweep : active)
+    {
+        if (!sweep.state.projectileClearRadiusPct || !flying(sweep)) continue;
+        const int team = units.require(sweep.state.attackSourceUnitId).team;
         const double radius = hitRadius * sweep.state.projectileClearRadiusPct / 100.0;
-        for (size_t i = 0; i < attacks.size(); ++i)
+        for (auto& target : active)
         {
-            const auto& target = attacks[i];
-            if (target.noHurt || target.state.delivery != BattleAttackDelivery::projectile()
-                || units.requireCore(target.state.attackSourceUnitId).team == team)
-            {
-                continue;
-            }
-            if (battleSegmentsWithinRadius(
-                    sweep.previousPosition, sweep.state.position,
+            if (!flying(target) || units.require(target.state.attackSourceUnitId).team == team) continue;
+            if (battleSegmentsWithinRadius(sweep.previousPosition, sweep.state.position,
                     target.previousPosition, target.state.position, radius, true))
             {
-                cleared.insert(i);
+                target.frame = target.state.totalFrame;
+                target.finishReason = AttackFinishReason::ProjectileCleared;
             }
         }
     }
-    // Collect intercepted projectiles first so sweeps on both sides are independent of spawn order.
-    for (const size_t i : cleared)
-    {
-        auto& target = attacks[i];
-        target.noHurt = true;
-        target.frame = target.state.totalFrame;
-        target.scheduledFinishReason = AttackFinishReason::ProjectileCleared;
-    }
-}
-
-bool BattleAttackState::contactsSuppressed(int attackId) const
-{
-    assert(attackId >= 0);
-    return requireById(attacks, attackId).contactsSuppressed;
-}
-
-void BattleAttackState::suppressContacts(int attackId)
-{
-    assert(attackId >= 0);
-    requireById(attacks, attackId).contactsSuppressed = true;
-
-    // Existing continuation descendants must inherit suppression even when
-    // the originating attack is suppressed after an earlier settlement.
-    // makeBounceAttack() carries the state to any later descendants.
-    bool changed;
-    do
-    {
-        changed = false;
-        for (auto& attack : attacks)
-        {
-            if (attack.contactsSuppressed || !attack.provenance.parentAttackId)
-            {
-                continue;
-            }
-            const auto parent = std::ranges::find_if(
-                attacks,
-                [&attack](const BattleAttackInstance& candidate)
-                {
-                    return candidate.provenance.attackId
-                        == *attack.provenance.parentAttackId;
-                });
-            if (parent != attacks.end() && parent->contactsSuppressed)
-            {
-                attack.contactsSuppressed = true;
-                changed = true;
-            }
-        }
-    } while (changed);
-}
-
-bool BattleAttackState::castContactsSuppressed(BattleCastId castId) const
-{
-    assert(castId.valid());
-    return suppressedContactCastIds.contains(castId);
-}
-
-void BattleAttackState::suppressContactsForCast(BattleCastId castId)
-{
-    assert(castId.valid());
-    suppressedContactCastIds.insert(castId);
-    for (auto& attack : attacks)
-    {
-        if (attack.provenance.cast.castId == castId)
-        {
-            attack.contactsSuppressed = true;
-        }
-    }
-}
-
-void BattleAttackState::releaseCastContactSuppression(BattleCastId castId)
-{
-    assert(castId.valid());
-    suppressedContactCastIds.erase(castId);
-}
-
-void BattleAttackState::clearCastContactSuppressions()
-{
-    suppressedContactCastIds.clear();
 }
 
 void BattleAttackState::completeFinished(BattleCastLifecycle& castLifecycle)
 {
-    for (auto& attack : attacks)
+    for (auto& attack : active)
     {
-        if (attack.frame < attack.state.totalFrame)
-        {
-            continue;
-        }
-        assert(attack.scheduledFinishReason);
-        finishAttack(attack, *attack.scheduledFinishReason, castLifecycle);
+        if (attack.frame < attack.state.totalFrame) continue;
+        assert(attack.finishReason && attack.castWork.valid());
+        castLifecycle.completeWork(std::exchange(attack.castWork, {}), *attack.finishReason);
     }
 }
 
 void BattleAttackState::eraseFinished()
 {
-    attacks.erase(
-        std::remove_if(
-            attacks.begin(),
-            attacks.end(),
-            [](const BattleAttackInstance& attack)
-            {
-                if (attack.frame < attack.state.totalFrame)
-                {
-                    assert(attack.provenance.valid());
-                    assert(attack.castWork.valid());
-                    return false;
-                }
-                assert(attack.provenance.valid());
-                assert(attack.finishReason);
-                assert(!attack.castWork.valid());
-                return true;
-            }),
-        attacks.end());
-}
-
-void BattleAttackState::pruneFinished(BattleCastLifecycle& castLifecycle)
-{
-    completeFinished(castLifecycle);
-    eraseFinished();
+    std::erase_if(active, [](const auto& attack) { return !attack.castWork.valid(); });
 }
 
 void BattleAttackState::cancelAllForBattleEnd(BattleCastLifecycle& castLifecycle)
 {
-    for (auto& attack : attacks)
-    {
-        if (attack.finishReason)
-        {
-            assert(!attack.castWork.valid());
-            continue;
-        }
-        finishAttack(attack, AttackFinishReason::BattleEnded, castLifecycle);
-    }
-    attacks.clear();
+    for (auto& attack : active)
+        if (attack.castWork.valid()) castLifecycle.completeWork(attack.castWork, AttackFinishReason::BattleEnded);
+    active.clear();
     sharedHitGroupTargets.clear();
 }
 
-int BattleAttackState::allocateAttackId()
+bool BattleAttackState::alreadyHit(const BattleAttackInstance& attack, int unitId) const
 {
-    assert(nextAttackId >= 0);
-    if (nextAttackId == 0 && !attacks.empty())
-    {
-        auto maxId = attacks.front().id;
-        for (const auto& attack : attacks)
-        {
-            assert(attack.id >= 0);
-            maxId = std::max(maxId, attack.id);
-        }
-        nextAttackId = maxId + 1;
-    }
-    return nextAttackId++;
+    if (std::ranges::contains(attack.hitUnitIds, unitId)) return true;
+    const int group = attack.provenance.sharedHitGroupId;
+    if (group <= 0) return false;
+    const auto found = sharedHitGroupTargets.find(group);
+    return found != sharedHitGroupTargets.end() && std::ranges::contains(found->second, unitId);
 }
 
 const BattleRuntimeUnit* BattleAttackState::selectTarget(
-    const BattleRuntimeUnits& units,
-    const BattleAttackInstance& attack) const
+    const BattleRuntimeUnits& units, const BattleAttackInstance& attack) const
 {
-    const auto& attacker = units.requireCore(attack.state.attackSourceUnitId);
-    if (!attacker.alive && !canResolveContactFromDefeatedSource(attack.state))
-    {
-        return nullptr;
-    }
+    const auto& payload = attack.state;
+    const auto& source = units.require(payload.attackSourceUnitId);
+    if (!canAttack(source, payload)) return nullptr;
 
-    const auto alreadyHandled = [&](int unitId) {
-        return hasHitUnit(attack, unitId)
-            || hasSharedHit(attack.provenance.sharedHitGroupId, unitId)
-            || hasInvincibleBlockedUnit(attack, unitId);
+    const auto eligible = [&](const BattleRuntimeUnit& enemy)
+    {
+        if (!payload.through || payload.requirePreferredTarget) return true;
+        return !alreadyHit(attack, enemy.id) && !std::ranges::contains(attack.invincibleBlockedUnitIds, enemy.id);
     };
-    const bool skipHandled = attack.state.through && !attack.state.requirePreferredTarget;
-
-    if (attack.state.preferredTargetUnitId != OptionalPreferredTargetUnitId)
+    if (payload.preferredTargetUnitId >= 0)
     {
-        assert(attack.state.preferredTargetUnitId >= 0);
-        const auto& preferred = units.requireCore(attack.state.preferredTargetUnitId);
-        if (preferred.alive && preferred.team != attacker.team
-            && (!skipHandled || !alreadyHandled(preferred.id)))
-        {
-            return &preferred;
-        }
-        if (attack.state.requirePreferredTarget)
-        {
-            return nullptr;
-        }
+        const auto& preferred = units.require(payload.preferredTargetUnitId);
+        if (preferred.alive && preferred.team != source.team && eligible(preferred)) return &preferred;
+        if (payload.requirePreferredTarget) return nullptr;
     }
-
-    const BattleRuntimeUnit* best = nullptr;
-    std::uint64_t bestDistanceSquared{};
-    for (const auto& unitRecord : units.live())
-    {
-        const auto& unit = unitRecord.core;
-        if (unit.team == attacker.team)
-        {
-            continue;
-        }
-        if (skipHandled && alreadyHandled(unit.id))
-        {
-            continue;
-        }
-        const std::uint64_t candidateDistanceSquared = battleDistanceSquared2d(
-            unit.motion.position,
-            attack.state.position);
-        if (!best
-            || candidateDistanceSquared < bestDistanceSquared
-            || (candidateDistanceSquared == bestDistanceSquared && unit.id < best->id))
-        {
-            best = &unit;
-            bestDistanceSquared = candidateDistanceSquared;
-        }
-    }
-    return best;
-}
-
-bool BattleAttackState::hasHitUnit(const BattleAttackInstance& attack, int unitId) const
-{
-    return std::find(attack.hitUnitIds.begin(), attack.hitUnitIds.end(), unitId) != attack.hitUnitIds.end();
-}
-
-bool BattleAttackState::hasInvincibleBlockedUnit(const BattleAttackInstance& attack, int unitId) const
-{
-    return std::find(
-        attack.invincibleBlockedUnitIds.begin(),
-        attack.invincibleBlockedUnitIds.end(),
-        unitId) != attack.invincibleBlockedUnitIds.end();
-}
-
-bool BattleAttackState::hasSharedHit(
-    int sharedHitGroupId,
-    int unitId) const
-{
-    if (sharedHitGroupId <= 0)
-    {
-        return false;
-    }
-    auto it = sharedHitGroupTargets.find(sharedHitGroupId);
-    if (it == sharedHitGroupTargets.end())
-    {
-        return false;
-    }
-    return std::find(it->second.begin(), it->second.end(), unitId) != it->second.end();
-}
-
-void BattleAttackState::markHit(BattleAttackInstance& attack, int unitId)
-{
-    assert(unitId >= 0);
-    assert(!hasHitUnit(attack, unitId));
-    attack.hitUnitIds.push_back(unitId);
-    const auto sharedHitGroupId = attack.provenance.sharedHitGroupId;
-    if (sharedHitGroupId > 0)
-    {
-        auto& sharedHits = sharedHitGroupTargets[sharedHitGroupId];
-        assert(std::find(sharedHits.begin(), sharedHits.end(), unitId) == sharedHits.end());
-        sharedHits.push_back(unitId);
-    }
-}
-
-void BattleAttackState::markInvincibleBlocked(BattleAttackInstance& attack, int unitId) const
-{
-    assert(unitId >= 0);
-    assert(!hasInvincibleBlockedUnit(attack, unitId));
-    attack.invincibleBlockedUnitIds.push_back(unitId);
+    // Untargeted projectiles only need a fallback for steering.
+    if (!payload.track && !payload.requirePreferredTarget) return nullptr;
+    return nearestTarget(units, source.team, payload.position, eligible);
 }
 
 void BattleAttackState::moveAttack(BattleAttackInstance& attack) const
 {
     const Pointf positionBeforeMove = attack.state.position;
-    if (attack.spiralMotion)
+    if (auto& spiral = attack.spiral)
     {
-        attack.spiralRadius += attack.spiralRadiusGrowth;
-        attack.spiralAngle += attack.spiralAngularVelocity;
-        const auto [sine, cosine] = deterministicSinCos(attack.spiralAngle);
-        attack.state.position = attack.spiralCenter + Pointf{
-            static_cast<float>(cosine * attack.spiralRadius),
-            static_cast<float>(sine * attack.spiralRadius),
+        spiral->radius += spiral->radiusGrowth;
+        spiral->angle += spiral->angularVelocity;
+        const auto [sine, cosine] = deterministicSinCos(spiral->angle);
+        attack.state.position = spiral->center + Pointf{
+            static_cast<float>(cosine * spiral->radius),
+            static_cast<float>(sine * spiral->radius),
             0.0f,
         };
         attack.state.velocity = {
-            static_cast<float>(cosine * attack.spiralRadiusGrowth),
-            static_cast<float>(sine * attack.spiralRadiusGrowth),
+            static_cast<float>(cosine * spiral->radiusGrowth),
+            static_cast<float>(sine * spiral->radiusGrowth),
             0.0f,
         };
         attack.previousPosition = positionBeforeMove;
         return;
     }
 
-    attack.state.velocity += attack.acceleration;
+    // Preserve the zero-acceleration step's positive zero on stationary axes.
+    // The launch event still carries the original signed velocity.
+    attack.state.velocity += Pointf{};
     attack.state.position += attack.state.velocity;
     attack.previousPosition = positionBeforeMove;
     if (attack.frame == 1
         && !isBattleWave(attack.state.attackForm)
         && attack.state.preferredTargetUnitId >= 0
-        && isProjectileOperation(attack.state.operationType))
+        && attack.state.operationType == BattleOperationType::RangedProjectile)
     {
         attack.previousPosition = positionBeforeMove - attack.state.velocity;
     }
@@ -857,19 +478,9 @@ bool BattleAttackState::canContactTarget(
     const BattleAttackInstance& attack,
     const BattleRuntimeUnit& target) const
 {
-    if (attack.noHurt
-        || !target.alive
-        || hasHitUnit(attack, target.id)
-        || hasSharedHit(attack.provenance.sharedHitGroupId, target.id))
-    {
-        return false;
-    }
-
-    const auto& attacker = units.requireCore(attack.state.attackSourceUnitId);
-    if ((!attacker.alive && !canResolveContactFromDefeatedSource(attack.state)) || attacker.team == target.team)
-    {
-        return false;
-    }
+    if (attack.finishReason || !target.alive || alreadyHit(attack, target.id)) return false;
+    const auto& source = units.require(attack.state.attackSourceUnitId);
+    if (!canAttack(source, attack.state) || source.team == target.team) return false;
 
     if (isBattleWave(attack.state.attackForm))
     {
@@ -890,74 +501,6 @@ bool BattleAttackState::canContactTarget(
         hitRadius);
 }
 
-bool BattleAttackState::contactBlockedByInvincible(
-    const BattleRuntimeUnits& units,
-    const BattleAttackInstance& attack,
-    const BattleRuntimeUnit& target) const
-{
-    return target.invincible > 0
-        && !attack.state.executeContact.allows(attack.provenance.mainProjectile)
-        && !hasInvincibleBlockedUnit(attack, target.id)
-        && canContactTarget(units, attack, target);
-}
-
-bool BattleAttackState::canHit(
-    const BattleRuntimeUnits& units,
-    const BattleAttackInstance& attack,
-    const BattleRuntimeUnit& target) const
-{
-    if (target.invincible > 0 && !attack.state.executeContact.allows(attack.provenance.mainProjectile))
-    {
-        return false;
-    }
-
-    return canContactTarget(units, attack, target);
-}
-
-const BattleRuntimeUnit* BattleAttackState::selectBounceTarget(
-    const BattleRuntimeUnits& units,
-    const BattleAttackInstance& attack,
-    const BattleRuntimeUnit& hitTarget) const
-{
-    assert(attack.state.bounces.total() > 0);
-    assert(attack.state.bounceRange > 0);
-
-    const auto& attacker = units.requireCore(attack.state.attackSourceUnitId);
-
-    const BattleRuntimeUnit* best = nullptr;
-    const std::uint64_t maximumDistanceSquared = battleDistanceSquared2d(
-        {},
-        {static_cast<float>(attack.state.bounceRange), 0.0f, 0.0f});
-    std::uint64_t bestDistanceSquared = maximumDistanceSquared;
-    for (const auto& unitRecord : units.live())
-    {
-        const auto& unit = unitRecord.core;
-        if (unit.team == attacker.team
-            || unit.id == hitTarget.id
-            || hasHitUnit(attack, unit.id)
-            || hasSharedHit(attack.provenance.sharedHitGroupId, unit.id))
-        {
-            continue;
-        }
-
-        const std::uint64_t candidateDistanceSquared = battleDistanceSquared2d(
-            hitTarget.motion.position,
-            unit.motion.position);
-        if (candidateDistanceSquared > maximumDistanceSquared)
-        {
-            continue;
-        }
-        if (!best
-            || candidateDistanceSquared < bestDistanceSquared
-            || (candidateDistanceSquared == bestDistanceSquared && unit.id < best->id))
-        {
-            best = &unit;
-            bestDistanceSquared = candidateDistanceSquared;
-        }
-    }
-    return best;
-}
-
 BattleAttackInstance BattleAttackState::makeBounceAttack(
     const BattleAttackInstance& source,
     const BattleRuntimeUnit& hitTarget,
@@ -968,15 +511,13 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     assert(attackId >= 0);
     assert(source.state.bounces.total() > 0);
 
-    auto bounce = source;
+    BattleAttackInstance bounce(source.state);
+    bounce.spiral = source.spiral;
+    bounce.hitUnitIds = source.hitUnitIds;
+    bounce.invincibleBlockedUnitIds = source.invincibleBlockedUnitIds;
     assert(source.state.bounceDamageReductionPerBouncePct >= 0
         && source.state.bounceDamageReductionPerBouncePct <= 100);
     bounce.id = attackId;
-    bounce.provenance = {};
-    bounce.castWork = {};
-    bounce.scheduledFinishReason.reset();
-    bounce.finishReason.reset();
-    bounce.pendingContact.reset();
     assert(source.provenance.valid());
     assert(source.castWork.valid());
     // Consume the skill's native chain bounces first; effect-granted bounces count as secondary hits.
@@ -985,39 +526,25 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
         --bounce.state.bounces.native;
     else
         --bounce.state.bounces.bonus;
-    BattleAttackReservationRequest request;
-    request.parentAttackId = source.provenance.attackId;
-    request.origin = BattleAttackOriginKind::Bounce;
-    request.mainProjectile = nativeBounce && source.provenance.mainProjectile;
-    request.sharedHitGroupId = source.provenance.sharedHitGroupId;
-    request.propagation = source.provenance.propagation
-            == CastPropagationPolicy::SourceRules
-        ? CastPropagationPolicy::SourceHitRulesOnly
-        : source.provenance.propagation;
-    const auto reservation = castLifecycle.reserveAttack(
-        source.provenance.cast.castId,
-        request);
-    bounce.provenance = completeAttackProvenance(
-        reservation.provenance,
-        battleAttackIdFromRuntimeId(attackId));
+    const auto reservation = castLifecycle.reserveAttack(source.provenance.cast.castId, {
+        .parentAttackId = source.provenance.attackId,
+        .origin = BattleAttackOriginKind::Bounce,
+        .mainProjectile = nativeBounce && source.provenance.mainProjectile,
+        .sharedHitGroupId = source.provenance.sharedHitGroupId,
+        .propagation = derivedAttackPropagation(source.provenance.propagation),
+    });
+    bounce.provenance = castLifecycle.activateAttack(reservation, battleAttackIdFromRuntimeId(attackId));
     bounce.castWork = reservation.work;
-    castLifecycle.transferToLiveAttack(
-        reservation.work,
-        bounce.provenance.attackId);
     bounce.state.preferredTargetUnitId = nextTarget.id;
     bounce.state.requirePreferredTarget = true;
     bounce.state.track = false;
     bounce.state.through = false;
-    bounce.noHurt = false;
-    bounce.contactsSuppressed = source.contactsSuppressed;
-    bounce.frame = 0;
     // Accumulate percentage points against base damage (100%, 75%, 50%), rather than compounding per bounce.
     bounce.state.bounceDamageReductionPct = std::min(100,
         source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
 
     // Native and bonus bounces use the same travel clock as the initial cast.
-    bounce.contactQueue.clear();
-    bounce.state.delivery = BattleAttackDelivery::projectile();
+    bounce.state.delivery = BattleAttackDelivery::Projectile;
     bounce.state.attackForm = BattleAttackForm::Chain;
     bounce.state.skillProjectileSpeed.reset();
     bounce.state.travelOrigin = hitTarget.motion.position;
@@ -1025,25 +552,6 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.previousPosition = bounce.state.position;
     bounce.state.aimChainAt(nextTarget.motion.position);
     return bounce;
-}
-
-void BattleAttackState::finishAttack(
-    BattleAttackInstance& attack,
-    AttackFinishReason reason,
-    BattleCastLifecycle& castLifecycle)
-{
-    assert(attack.id >= 0);
-    assert(attack.provenance.valid());
-    assert(attack.provenance.attackId == battleAttackIdFromRuntimeId(attack.id));
-    assert(attack.castWork.valid());
-    assert(attack.castWork.castId == attack.provenance.cast.castId);
-    assert(!attack.finishReason);
-
-    attack.finishReason = reason;
-    castLifecycle.completeWork(
-        attack.castWork,
-        CastWorkResult::attackFinished(reason));
-    attack.castWork = {};
 }
 
 }  // namespace KysChess::Battle

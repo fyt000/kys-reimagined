@@ -12,12 +12,12 @@ using namespace KysChess::Battle;
 BattleStatusVfxUnit snapshotBattleStatusVfx(const BattleRuntimeUnitRecord& record)
 {
     BattleStatusVfxUnit result;
-    result.unitId = record.core.id;
-    result.alive = record.core.alive;
-    result.shield = record.core.shield;
-    result.statusShield = record.status.effects.statusShield;
-    result.staggerShield = record.status.effects.staggerShield;
-    for (const auto& status : record.status.effects.statuses)
+    result.unitId = record.id;
+    result.alive = record.alive;
+    result.shield = record.shield;
+    result.statusShield = record.status.statusShield;
+    result.staggerShield = record.status.staggerShield;
+    for (const auto& status : record.status.statuses)
     {
         if (status.kind == BattleStatusKind::NextAttackCritical) continue;
         const auto quantity = statusCatalogEntry(status.kind).quantity;
@@ -97,10 +97,10 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
             {
                 const auto kind = static_cast<BattleStatusKind>(i);
                 if (snapshot.marks[i] > unit.current.marks[i])
-                    pulse(unit, statusCatalogEntry(kind).negative ? BattleCommonVfx::StatusApplied
+                    pulse(unit, statusCatalogEntry(kind).negative() ? BattleCommonVfx::StatusApplied
                         : kind == BattleStatusKind::SwordGuard ? BattleCommonVfx::CueSword : BattleCommonVfx::CuePositive);
                 if (snapshot.marks[i] == 0 && unit.current.marks[i] > 0
-                    && statusCatalogEntry(kind).negative) pulse(unit, BattleCommonVfx::StatusRemoved);
+                    && statusCatalogEntry(kind).negative()) pulse(unit, BattleCommonVfx::StatusRemoved);
             }
             if (snapshot.shield > unit.current.shield || snapshot.statusShield > unit.current.statusShield
                 || snapshot.staggerShield > unit.current.staggerShield) pulse(unit, BattleCommonVfx::StatusGuard);

@@ -314,7 +314,7 @@ TEST_CASE("Ratio descriptions reflect the actual integer combat result", "[chess
         CHECK(effect->describe(EffectDescriptionStyle::Compact).find(sample.descriptionFragment) != std::string::npos);
         CHECK(effect->describe(EffectDescriptionStyle::Full).find(sample.descriptionFragment) != std::string::npos);
         const auto rules = effect->buildRules();
-        const auto& amount = std::get<ModifyDamageAction>(rules.front().actions.front().value).amount;
+        const auto& amount = std::get<ModifyDamageAction>(rules.front().actions.front()).amount;
         owner.hp = 100;
         owner.mp = 0;
         CHECK(BattleEffectSystem::evaluateNumber(amount, context, owner) == sample.emptyResult);

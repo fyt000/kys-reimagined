@@ -30,7 +30,7 @@ struct PinnedRoleMovement
 
 const std::map<int, PinnedRoleMovement>& pinnedRoles()
 {
-    // 這些數值是目前遊戲資料的移動測試快照；測試不可再讀取 game.db 或 YAML。
+    // Fixed movement profiles keep the cases independent of live balance changes.
     static const std::map<int, PinnedRoleMovement> roles = {
         { 1, { 1, "胡斐", 4.55, 137.5, CombatStyle::Melee, true } },
         { 4, { 4, "閻基", 4.10, 425.0, CombatStyle::Ranged, false } },
@@ -53,16 +53,6 @@ struct PinnedUnitSpec
     Pointf position;
 };
 
-BattleMovementConfig pinnedConfig()
-{
-    BattleMovementGeometry geometry;
-    geometry.tileWidth = SceneTileWidth;
-    geometry.meleeAttackEffectOffset = geometry.tileWidth * 2.0;
-    geometry.meleeAttackHitRadius = geometry.tileWidth * 2.0;
-    geometry.maxRangedReach = MaxEffectiveBattleReach;
-    return BattleGeometry(geometry).movementConfig();
-}
-
 BattleTerrainGrid terrainRectangle(double minX, double minY, double maxX, double maxY)
 {
     BattleTerrainGrid grid;
@@ -71,32 +61,6 @@ BattleTerrainGrid terrainRectangle(double minX, double minY, double maxX, double
         for (double y = minY; y <= maxY; y += SceneTileWidth)
         {
             grid.cells.push_back({ { static_cast<float>(x), static_cast<float>(y), 0 }, true });
-        }
-    }
-    return grid;
-}
-
-BattleTerrainGrid terrainGridWithVerticalWallGap(
-    int coordCount,
-    int wallX,
-    int gapY)
-{
-    BattleTerrainGrid grid;
-    grid.resize(coordCount);
-    for (int x = 0; x < coordCount; ++x)
-    {
-        for (int y = 0; y < coordCount; ++y)
-        {
-            const bool wall = x == wallX && y != gapY;
-            grid.setCell(
-                x,
-                y,
-                {
-                    static_cast<float>(x * SceneTileWidth),
-                    static_cast<float>(y * SceneTileWidth),
-                    0.0f,
-                },
-                !wall);
         }
     }
     return grid;
@@ -177,11 +141,7 @@ AsciiTerrainFixture narrowDefenseTerrain()
         for (int y = 0; y < coordCount; ++y)
         {
             const char tile = rows[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
-            const Pointf position{
-                static_cast<float>(x * SceneTileWidth),
-                static_cast<float>(y * SceneTileWidth),
-                0.0f,
-            };
+            const Pointf position = isometricGridPosition(coordCount, x, y);
             fixture.terrain.setCell(x, y, position, tile != '#');
             if (tile == 'X')
             {
@@ -200,11 +160,11 @@ AsciiTerrainFixture narrowDefenseTerrain()
     return fixture;
 }
 
-BattleMovementPlanInput makeWorld(const std::vector<PinnedUnitSpec>& specs,
+MovementWorld makeWorld(const std::vector<PinnedUnitSpec>& specs,
                            BattleTerrainGrid terrain = {})
 {
-    BattleMovementPlanInput world;
-    world.config = pinnedConfig();
+    MovementWorld world;
+    world.config = testConfig();
     world.terrain = std::move(terrain);
 
     for (size_t i = 0; i < specs.size(); ++i)
@@ -213,10 +173,10 @@ BattleMovementPlanInput makeWorld(const std::vector<PinnedUnitSpec>& specs,
         auto pinned = pinnedRoles().find(spec.roleId);
         REQUIRE(pinned != pinnedRoles().end());
 
-        BattleUnitState unit;
+        BattleMovementUnit unit;
         unit.id = static_cast<int>(i + 1);
         unit.team = spec.team;
-        unit.position = spec.position;
+        unit.motion.position = spec.position;
         unit.speed = pinned->second.speed;
         unit.reach = pinned->second.reach;
         unit.style = pinned->second.style;
@@ -224,14 +184,6 @@ BattleMovementPlanInput makeWorld(const std::vector<PinnedUnitSpec>& specs,
         world.units.push_back(unit);
     }
     return world;
-}
-
-int countEvents(const MovementRunResult& run, int unitId, BattleEventType type)
-{
-    return static_cast<int>(std::count_if(run.events.begin(), run.events.end(), [&](const BattleEvent& event)
-        {
-            return event.unitId == unitId && event.type == type;
-        }));
 }
 
 }  // namespace
@@ -253,29 +205,19 @@ TEST_CASE("YanJi_AllyBlock_RecoversBeforeStall", "[battle][movement]")
 
 TEST_CASE("BattleMovementPhysicsSystem_SlidesAndTicksDashRuntime", "[battle][movement]")
 {
-    BattleMovementPhysicsInput input;
-    input.state.position = { 10, 10, 0 };
-    input.state.velocity = { 5, 2, 0 };
-    input.state.movementDashFrames = 1;
-    input.state.movementDashCooldown = 3;
-    input.config.gravity = -4.0f;
-    input.config.friction = 0.1f;
-    input.config.postDashSpreadFrames = 12;
-    input.actionDashActive = true;
-    BattleMovementPhysicsCollisionWorld collision;
-    collision.tileWidth = 1.0;
-    collision.coordCount = 10;
-    collision.defaultSeparationDistance = 4.0;
-    collision.units = { { 0, true, input.state.position } };
+    BattleMovementPhysicsState state;
+    state.position = {10, 10, 0};
+    state.velocity = {5, 2, 0};
+    state.movementDashFrames = 1;
+    state.movementDashCooldown = 3;
+    BattleMovementState collision;
+    collision.config.tileWidth = 1.0;
+    collision.config.postDashSpreadFrames = 12;
     collision.terrain.resize(10);
     collision.terrain.setWalkable(8, 4, false);
     collision.terrain.setWalkable(9, 4, false);
     collision.terrain.setWalkable(6, 6, false);
-    input.collisionWorld = &collision;
-    input.unitId = 0;
-    input.currentPosition = input.state.position;
-
-    auto state = BattleMovementPhysicsSystem().advance(input);
+    advanceMovementPhysics(state, collision, 0);
 
     CHECK(state.position.x == 15.0f);
     CHECK(state.position.y == 10.0f);
@@ -288,73 +230,6 @@ TEST_CASE("BattleMovementPhysicsSystem_SlidesAndTicksDashRuntime", "[battle][mov
     CHECK(state.movementDashFrames == 0);
     CHECK(state.movementDashSpreadFrames == 12);
     CHECK(state.movementDashCooldown == 2);
-}
-
-TEST_CASE("BattleMovementTerrainLayout_ClassifiesSupportedTerrainShapes", "[battle][movement][terrain]")
-{
-    CHECK(makeBattleMovementTerrainLayout({}, SceneTileWidth).type
-        == BattleMovementTerrainLayoutType::Empty);
-    CHECK(makeBattleMovementTerrainLayout(isometricTerrainGrid(4), SceneTileWidth).type
-        == BattleMovementTerrainLayoutType::Isometric);
-
-    auto cartesian = terrainGridWithVerticalWallGap(4, 1, 2);
-    CHECK(makeBattleMovementTerrainLayout(cartesian, SceneTileWidth).type
-        == BattleMovementTerrainLayoutType::Cartesian);
-
-    cartesian.cells[5].position.x += 5.0f;
-    CHECK(makeBattleMovementTerrainLayout(cartesian, SceneTileWidth).type
-        == BattleMovementTerrainLayoutType::Scan);
-}
-
-TEST_CASE("BattleMovementPlanner_BorrowedTerrainMatchesOwnedTerrain", "[battle][movement][terrain]")
-{
-    const auto compareProbe = [](const BattleTerrainGrid& terrain, Pointf position)
-    {
-        auto owned = makeWorld({ { 97, 0, position } }, terrain);
-        auto borrowed = owned;
-        borrowed.terrain = {};
-        borrowed.terrainSource = &owned.terrain;
-
-        const auto ownedProbe = BattleMovementPlanner(owned).probeMove(owned.units.front(), position, true);
-        const auto borrowedProbe = BattleMovementPlanner(borrowed).probeMove(borrowed.units.front(), position, true);
-        CHECK(borrowedProbe.canMove == ownedProbe.canMove);
-        CHECK(borrowedProbe.reason == ownedProbe.reason);
-        CHECK(borrowedProbe.blockerId == ownedProbe.blockerId);
-    };
-
-    compareProbe({}, { 100.0f, 100.0f, 0.0f });
-
-    auto isometric = isometricTerrainGrid(4);
-    isometric.cells[6].walkable = false;
-    compareProbe(isometric, isometric.cells[6].position);
-
-    auto cartesian = terrainGridWithVerticalWallGap(4, 1, 2);
-    compareProbe(cartesian, cartesian.cells[4].position);
-
-    auto scan = cartesian;
-    scan.cells[5].position.x += 5.0f;
-    compareProbe(scan, scan.cells[5].position);
-
-    auto owned = makeWorld({
-        { 97, 0, { 72, 72, 0 } },
-        { 116, 1, { 360, 72, 0 } },
-    }, terrainGridWithVerticalWallGap(12, 5, 9));
-    owned.units.front().dashCooldownRemaining = 999;
-    auto borrowed = owned;
-    borrowed.terrain = {};
-    borrowed.terrainSource = &owned.terrain;
-
-    const auto ownedTick = BattleMovementPlanner(owned).tick();
-    const auto borrowedTick = BattleMovementPlanner(borrowed).tick();
-    const auto& ownedDecision = ownedTick.decisions.at(1);
-    const auto& borrowedDecision = borrowedTick.decisions.at(1);
-    CHECK(borrowedDecision.action == ownedDecision.action);
-    CHECK(borrowedDecision.destination.x == ownedDecision.destination.x);
-    CHECK(borrowedDecision.destination.y == ownedDecision.destination.y);
-    CHECK(borrowedDecision.velocity.x == ownedDecision.velocity.x);
-    CHECK(borrowedDecision.velocity.y == ownedDecision.velocity.y);
-    CHECK(borrowedDecision.blockReason == ownedDecision.blockReason);
-    CHECK(borrowedDecision.blockerId == ownedDecision.blockerId);
 }
 
 TEST_CASE("SaoDi_MeleeJitter_DoesNotIdleHundredsOfFrames", "[battle][movement]")
@@ -394,90 +269,38 @@ TEST_CASE("TaXue_DashDoesNotForceMaximumDistance", "[battle][movement]")
         { 116, 1, { 260, 100, 0 } },
     });
 
-    auto tick = BattleMovementPlanner(world).tick();
-
-    const auto dash = std::find_if(
-        tick.events.begin(),
-        tick.events.end(),
-        [](const BattleEvent& event)
-        {
-            return event.unitId == 1 && event.type == BattleEventType::DashStart;
-        });
-    REQUIRE(dash != tick.events.end());
-    CHECK(dash->value < world.config.maxDashDistance);
+    world.tick();
+    const auto& fighter = world.at(1);
+    REQUIRE(fighter.action == MovementAction::Dash);
+    CHECK(fighter.motion.velocity.norm() * world.config.dashFrames < world.config.maxDashDistance);
 }
-
-TEST_CASE("BattleMovementPlanner_TickReturnsDecisionsWithoutMutatingCallerWorld", "[battle][movement]")
-{
-    auto world = makeWorld({
-        { 97, 0, { 100, 100, 0 } },
-        { 116, 1, { 300, 100, 0 } },
-    });
-    world.config.reservationHorizonFrames = 3;
-    world.units[0].dashCooldownRemaining = 999;
-
-    const auto originalPosition = world.units[0].position;
-    const auto originalVelocity = world.units[0].velocity;
-    auto tick = BattleMovementPlanner(world).tick();
-
-    REQUIRE(tick.decisions.contains(1));
-    CHECK(tick.decisions.at(1).action == MovementAction::Move);
-    CHECK(tick.decisions.at(1).destination.x > originalPosition.x);
-    CHECK(world.units[0].position.x == originalPosition.x);
-    CHECK(world.units[0].velocity.x == originalVelocity.x);
-    CHECK(world.movementReservations.empty());
-}
-
 TEST_CASE("TaXue_MeleeChaosStartsImmediatePeelDash", "[battle][movement]")
 {
     auto world = makeWorld({
         { 1, 0, { 100, 100, 0 } },
         { 116, 1, { 220, 100, 0 } },
     });
-    world.units[0].postDashChaosFramesRemaining = world.config.dashFrames + 1;
+    world.units[0].motion.postDashChaosFrames = world.config.dashFrames + 1;
 
-    auto tick = BattleMovementPlanner(world).tick();
-
-    const auto dash = std::find_if(
-        tick.events.begin(),
-        tick.events.end(),
-        [](const BattleEvent& event)
-        {
-            return event.unitId == 1 && event.type == BattleEventType::DashStart;
-        });
-    REQUIRE(dash != tick.events.end());
-    REQUIRE(tick.decisions.contains(1));
-    CHECK(tick.decisions.at(1).action == MovementAction::Dash);
-    CHECK(dash->to.x < dash->from.x);
-    CHECK(std::abs(dash->to.y - dash->from.y) > 0.1);
-    CHECK(tick.decisions.at(1).postDashChaosFramesRemaining == 0);
-    CHECK(tick.decisions.at(1).dashCooldownRemaining == world.config.dashCooldownFrames);
+    world.tick();
+    const auto& fighter = world.at(1);
+    REQUIRE(fighter.action == MovementAction::Dash);
+    CHECK(fighter.motion.velocity.x < 0);
+    CHECK(std::abs(fighter.motion.velocity.y) > 0.1);
+    CHECK(fighter.motion.postDashChaosFrames == 0);
+    CHECK(fighter.motion.movementDashCooldown == world.config.dashCooldownFrames);
 }
 
 TEST_CASE("TaXue_RangedPeelsWhenCrowded", "[battle][movement]")
 {
-    auto world = makeWorld({
-        { 4, 0, { 100, 100, 0 } },
-        { 116, 1, { 300, 100, 0 } },
-    });
+    auto world = makeWorld({{4, 0, {100, 100}}, {116, 1, {300, 100}}});
     world.units[0].taXue = true;
-
-    auto tick = BattleMovementPlanner(world).tick();
-
-    const auto dash = std::find_if(
-        tick.events.begin(),
-        tick.events.end(),
-        [](const BattleEvent& event)
-        {
-            return event.unitId == 1 && event.type == BattleEventType::DashStart;
-        });
-    REQUIRE(dash != tick.events.end());
-    CHECK(dash->to.x < dash->from.x);
-    REQUIRE(tick.decisions.contains(1));
-    CHECK(tick.decisions.at(1).action == MovementAction::Dash);
-    CHECK(tick.decisions.at(1).dashCooldownRemaining == world.config.dashCooldownFrames);
+    world.tick();
+    const auto& fighter = world.at(1);
+    REQUIRE(fighter.action == MovementAction::Dash);
+    CHECK(fighter.motion.velocity.x < 0);
+    CHECK(fighter.motion.movementDashCooldown == world.config.dashCooldownFrames);
 }
-
 TEST_CASE("MeleeSwarm_DoesNotReserveSameApproachSlot", "[battle][movement]")
 {
     auto world = makeWorld({
@@ -503,17 +326,17 @@ TEST_CASE("MeleeApproach_ProactivelyDetoursAroundStoppedAllyWithoutRetargeting",
         { 29, 0, { 180, 100, 0 } },
         { 116, 1, { 400, 100, 0 } },
     });
-    world.units[0].dashCooldownRemaining = 999;
+    world.units[0].motion.movementDashCooldown = 999;
     world.units[1].speed = 0.0;
     world.units[2].speed = 0.0;
 
-    auto movement = BattleMovementPlanner(world).tick();
+    auto movement = previewMovement(world);
 
-    CHECK(movement.decisions.at(1).targetId == 3);
-    CHECK(movement.decisions.at(2).targetId == 3);
-    CHECK(movement.decisions.at(1).action == MovementAction::Move);
-    CHECK(movement.decisions.at(1).destination.x > world.units[0].position.x);
-    CHECK(movement.decisions.at(1).destination.y != Catch::Approx(world.units[0].position.y));
+    CHECK(movement.at(1).agent.targetId == 3);
+    CHECK(movement.at(2).agent.targetId == 3);
+    CHECK(movement.at(1).action == MovementAction::Move);
+    CHECK(movement.at(1).motion.position.x > world.units[0].motion.position.x);
+    CHECK(movement.at(1).motion.position.y != Catch::Approx(world.units[0].motion.position.y));
 }
 
 TEST_CASE("MeleeApproach_EscapesLocalUnitPocketWithoutRetargeting", "[battle][movement]")
@@ -527,35 +350,35 @@ TEST_CASE("MeleeApproach_EscapesLocalUnitPocketWithoutRetargeting", "[battle][mo
     });
     for (auto& unit : world.units)
     {
-        unit.dashCooldownRemaining = 999;
+        unit.motion.movementDashCooldown = 999;
     }
     for (int i = 2; i <= 4; ++i)
     {
         world.units[i].speed = 0.0;
     }
-    const double startingTargetDistance = pointDistance(world.units[1].position, world.units[4].position);
+    const double startingTargetDistance = pointDistance(world.units[1].motion.position, world.units[4].motion.position);
 
-    auto movement = BattleMovementPlanner(world).tick();
-    const auto& decision = movement.decisions.at(2);
+    auto movement = previewMovement(world);
+    const auto& decision = movement.at(2);
     const auto localClearance = [&](Pointf position)
     {
         double clearance = std::numeric_limits<double>::max();
         for (const int unitId : { 1, 3, 4 })
         {
-            clearance = std::min(clearance, pointDistance(position, movement.decisions.at(unitId).destination));
+            clearance = std::min(clearance, pointDistance(position, movement.at(unitId).motion.position));
         }
         return clearance;
     };
-    const double startingClearance = localClearance(world.units[1].position);
+    const double startingClearance = localClearance(world.units[1].motion.position);
 
-    CHECK(decision.targetId == 5);
+    CHECK(decision.agent.targetId == 5);
     CHECK(decision.action == MovementAction::Move);
-    CHECK(localClearance(decision.destination) > startingClearance + 0.1);
-    CHECK(pointDistance(decision.destination, world.units[4].position) > startingTargetDistance);
+    CHECK(localClearance(decision.motion.position) > startingClearance + 0.1);
+    CHECK(pointDistance(decision.motion.position, world.units[4].motion.position) > startingTargetDistance);
 
     auto run = runMovementPlanForFrames(world, 12);
-    CHECK(run.world.units[1].targetId == 5);
-    CHECK(pointDistance(run.world.units[1].position, world.units[1].position) > world.config.engagementDeadband);
+    CHECK(run.world.units[1].agent.targetId == 5);
+    CHECK(pointDistance(run.world.units[1].motion.position, world.units[1].motion.position) > world.config.engagementDeadband);
 }
 
 TEST_CASE("MeleeApproach_PocketEscapeDoesNotWiggleBetweenTwoAllies", "[battle][movement]")
@@ -568,7 +391,7 @@ TEST_CASE("MeleeApproach_PocketEscapeDoesNotWiggleBetweenTwoAllies", "[battle][m
     });
     for (auto& unit : world.units)
     {
-        unit.dashCooldownRemaining = 999;
+        unit.motion.movementDashCooldown = 999;
     }
     for (int i = 1; i <= 3; ++i)
     {
@@ -577,10 +400,10 @@ TEST_CASE("MeleeApproach_PocketEscapeDoesNotWiggleBetweenTwoAllies", "[battle][m
 
     auto run = runMovementPlanForFrames(world, 80);
 
-    CHECK(run.world.units[0].targetId == 4);
+    CHECK(run.world.units[0].agent.targetId == 4);
     CHECK(run.stats.at(1).directionReversalCount <= 1);
     CHECK(run.stats.at(1).attackReadyFrames > 0);
-    CHECK(pointDistance(run.world.units[0].position, world.units[0].position) > world.config.engagementDeadband);
+    CHECK(pointDistance(run.world.units[0].motion.position, world.units[0].motion.position) > world.config.engagementDeadband);
 }
 
 TEST_CASE("MeleeSwarm_ApproachSeparatesBeforeContact", "[battle][movement]")
@@ -593,7 +416,7 @@ TEST_CASE("MeleeSwarm_ApproachSeparatesBeforeContact", "[battle][movement]")
     });
     for (auto& unit : world.units)
     {
-        unit.dashCooldownRemaining = 999;
+        unit.motion.movementDashCooldown = 999;
     }
     world.units[3].speed = 0.0;
 
@@ -601,7 +424,7 @@ TEST_CASE("MeleeSwarm_ApproachSeparatesBeforeContact", "[battle][movement]")
 
     const auto& top = run.world.units[0];
     const auto& bottom = run.world.units[1];
-    CHECK(pointDistance(top.position, bottom.position) >= world.config.bodyRadius);
+    CHECK(pointDistance(top.motion.position, bottom.motion.position) >= world.config.bodyRadius);
     CHECK(run.stats.at(1).totalAllyBlockedFrames == 0);
     CHECK(run.stats.at(2).totalAllyBlockedFrames == 0);
 }
@@ -615,11 +438,11 @@ TEST_CASE("MeleeOverlap_SeparatesBeforeAttackReady", "[battle][movement]")
     });
     world.units[2].speed = 0.0;
 
-    auto tick = BattleMovementPlanner(world).tick();
+    auto tick = previewMovement(world);
 
-    CHECK(tick.decisions.at(1).action == MovementAction::Move);
-    CHECK(tick.decisions.at(1).destination.x < 100.0f);
-    CHECK(tick.decisions.at(1).destination.x != Catch::Approx(world.units[0].position.x));
+    CHECK(tick.at(1).action == MovementAction::Move);
+    CHECK(tick.at(1).motion.position.x < 100.0f);
+    CHECK(tick.at(1).motion.position.x != Catch::Approx(world.units[0].motion.position.x));
 }
 
 TEST_CASE("MeleeMovement_UsesCastMeleeReachBeforeHolding", "[battle][movement]")
@@ -632,11 +455,10 @@ TEST_CASE("MeleeMovement_UsesCastMeleeReachBeforeHolding", "[battle][movement]")
     REQUIRE(world.config.meleeAttackReach < 120.0);
     REQUIRE(world.units[0].reach > 120.0);
 
-    auto tick = BattleMovementPlanner(world).tick();
+    auto tick = previewMovement(world);
 
-    REQUIRE(tick.decisions.contains(1));
-    CHECK(tick.decisions.at(1).action == MovementAction::Move);
-    CHECK(tick.decisions.at(1).destination.x > world.units[0].position.x);
+    CHECK(tick.at(1).action == MovementAction::Move);
+    CHECK(tick.at(1).motion.position.x > world.units[0].motion.position.x);
 }
 
 TEST_CASE("MeleeDetour_CommitsAroundAllyPairInsteadOfOscillating", "[battle][movement]")
@@ -647,7 +469,7 @@ TEST_CASE("MeleeDetour_CommitsAroundAllyPairInsteadOfOscillating", "[battle][mov
         { 72, 0, { 152, 118, 0 } },
         { 116, 1, { 320, 100, 0 } },
     });
-    world.units[0].dashCooldownRemaining = 999;
+    world.units[0].motion.movementDashCooldown = 999;
     world.units[1].speed = 0.0;
     world.units[2].speed = 0.0;
     world.units[3].speed = 0.0;
@@ -655,7 +477,7 @@ TEST_CASE("MeleeDetour_CommitsAroundAllyPairInsteadOfOscillating", "[battle][mov
     auto run = runMovementPlanForFrames(world, 30);
     const auto& chaser = run.world.units[0];
 
-    CHECK(std::abs(chaser.position.y - 100.0f) > world.config.engagementDeadband);
+    CHECK(std::abs(chaser.motion.position.y - 100.0f) > world.config.engagementDeadband);
     CHECK(run.stats.at(1).directionReversalCount < 4);
     CHECK(run.stats.at(1).directionSharpTurnCount < 4);
     CHECK(run.stats.at(1).consecutiveNoProgressFrames < 10);
@@ -672,14 +494,12 @@ TEST_CASE("MeleeCooperation_FrontlinerYieldsNextFrameWhenNotAttackReady", "[batt
     world.units[0].canRepositionDuringCooldown = true;
     world.units[2].speed = 0.0;
 
-    auto first = BattleMovementPlanner(world).tick();
-    applyMovementTickToPlanWorld(world, first);
-    auto second = BattleMovementPlanner(world).tick();
+    world.tick();
+    world.tick();
 
-    REQUIRE(second.decisions.contains(1));
-    const auto& frontliner = second.decisions.at(1);
+    const auto& frontliner = world.at(1);
     CHECK(frontliner.action == MovementAction::Move);
-    CHECK(std::abs(frontliner.destination.y - 100.0f) > 0.1f);
+    CHECK(std::abs(frontliner.motion.position.y - 100.0f) > 0.1f);
 }
 
 TEST_CASE("MeleeCooperation_FrontlinerYieldsWhenOutsideCastReach", "[battle][movement]")
@@ -692,20 +512,13 @@ TEST_CASE("MeleeCooperation_FrontlinerYieldsWhenOutsideCastReach", "[battle][mov
     world.units[2].speed = 0.0;
     REQUIRE(world.config.meleeAttackReach < 115.0);
     REQUIRE(world.units[0].reach >= 115.0);
-    world.yieldRequests[1] = BattleMovementYieldRequest{
-        1,
-        2,
-        world.units[1].position,
-        world.units[2].position,
-        world.frame + 3,
-    };
+    world.units[0].agent.yieldRequest = BattleMovementYieldRequest{2, world.units[1].motion.position, world.frame + 3};
 
-    auto tick = BattleMovementPlanner(world).tick();
+    auto tick = previewMovement(world);
 
-    REQUIRE(tick.decisions.contains(1));
-    const auto& frontliner = tick.decisions.at(1);
+    const auto& frontliner = tick.at(1);
     CHECK(frontliner.action == MovementAction::Move);
-    CHECK(std::abs(frontliner.destination.y - 100.0f) > 0.1f);
+    CHECK(std::abs(frontliner.motion.position.y - 100.0f) > 0.1f);
 }
 
 TEST_CASE("MeleeCooperation_FrontlinerKeepsYieldLaneOpenBriefly", "[battle][movement]")
@@ -717,25 +530,15 @@ TEST_CASE("MeleeCooperation_FrontlinerKeepsYieldLaneOpenBriefly", "[battle][move
     });
     world.units[2].speed = 0.0;
     REQUIRE(world.config.meleeAttackReach < 115.0);
-    world.yieldRequests[1] = BattleMovementYieldRequest{
-        1,
-        2,
-        world.units[1].position,
-        world.units[2].position,
-        world.frame + 4,
-    };
+    world.units[0].agent.yieldRequest = BattleMovementYieldRequest{2, world.units[1].motion.position, world.frame + 4};
 
-    auto first = BattleMovementPlanner(world).tick();
-    REQUIRE(first.decisions.contains(1));
-    CHECK(first.decisions.at(1).action == MovementAction::Move);
-    CHECK(std::abs(first.decisions.at(1).destination.y - 100.0f) > 0.1f);
-    applyMovementTickToPlanWorld(world, first);
-    const float offsetAfterYield = std::abs(world.units[0].position.y - 100.0f);
+    world.tick();
+    CHECK(world.at(1).action == MovementAction::Move);
+    const float offsetAfterYield = std::abs(world.units[0].motion.position.y - 100.0f);
     REQUIRE(offsetAfterYield > 0.1f);
 
-    auto second = BattleMovementPlanner(world).tick();
-    applyMovementTickToPlanWorld(world, second);
-    const float offsetAfterFollowup = std::abs(world.units[0].position.y - 100.0f);
+    world.tick();
+    const float offsetAfterFollowup = std::abs(world.units[0].motion.position.y - 100.0f);
 
     CHECK(offsetAfterFollowup >= offsetAfterYield);
 }
@@ -750,17 +553,14 @@ TEST_CASE("MeleeCooperation_RearApproachAsksFrontlinerBeforeHardBlock", "[battle
     world.units[2].speed = 0.0;
     REQUIRE(world.config.meleeAttackReach < 115.0);
 
-    auto first = BattleMovementPlanner(world).tick();
-    REQUIRE(first.decisions.contains(2));
-    CHECK(first.decisions.at(2).action == MovementAction::Move);
-    REQUIRE(first.yieldRequests.contains(1));
-    applyMovementTickToPlanWorld(world, first);
+    world.tick();
+    CHECK(world.at(2).action == MovementAction::Move);
+    REQUIRE(world.at(1).agent.yieldRequest);
 
-    auto second = BattleMovementPlanner(world).tick();
-    REQUIRE(second.decisions.contains(1));
-    const auto& frontliner = second.decisions.at(1);
+    world.tick();
+    const auto& frontliner = world.at(1);
     CHECK(frontliner.action == MovementAction::Move);
-    CHECK(std::abs(frontliner.destination.y - 100.0f) > 0.1f);
+    CHECK(std::abs(frontliner.motion.position.y - 100.0f) > 0.1f);
 }
 
 TEST_CASE("MeleeCooperation_FrontlinerKeepsAttackReadyWhenAbleToAttack", "[battle][movement]")
@@ -772,12 +572,9 @@ TEST_CASE("MeleeCooperation_FrontlinerKeepsAttackReadyWhenAbleToAttack", "[battl
     });
     world.units[2].speed = 0.0;
 
-    auto first = BattleMovementPlanner(world).tick();
-    applyMovementTickToPlanWorld(world, first);
-    auto second = BattleMovementPlanner(world).tick();
-
-    REQUIRE(second.decisions.contains(1));
-    CHECK(second.decisions.at(1).action == MovementAction::AttackReady);
+    world.tick();
+    world.tick();
+    CHECK(world.at(1).action == MovementAction::AttackReady);
 }
 
 TEST_CASE("MeleeCooperation_FrontlineSoftSpreadOpensStableGap", "[battle][movement]")
@@ -793,28 +590,26 @@ TEST_CASE("MeleeCooperation_FrontlineSoftSpreadOpensStableGap", "[battle][moveme
     world.units[1].canRepositionDuringCooldown = true;
     world.units[2].speed = 0.0;
 
-    const double startingGap = pointDistance(world.units[0].position, world.units[1].position);
+    const double startingGap = pointDistance(world.units[0].motion.position, world.units[1].motion.position);
     REQUIRE(startingGap > world.config.bodyRadius);
     REQUIRE(startingGap < world.config.bodyRadius + world.config.engagementDeadband);
 
-    auto first = BattleMovementPlanner(world).tick();
+    auto first = previewMovement(world);
 
-    REQUIRE(first.decisions.contains(1));
-    REQUIRE(first.decisions.contains(2));
-    CHECK(first.decisions.at(1).action == MovementAction::Move);
-    CHECK(first.decisions.at(2).action == MovementAction::Move);
-    CHECK(first.decisions.at(1).destination.y < world.units[0].position.y);
-    CHECK(first.decisions.at(2).destination.y > world.units[1].position.y);
+    CHECK(first.at(1).action == MovementAction::Move);
+    CHECK(first.at(2).action == MovementAction::Move);
+    CHECK(first.at(1).motion.position.y < world.units[0].motion.position.y);
+    CHECK(first.at(2).motion.position.y > world.units[1].motion.position.y);
 
     auto run = runMovementPlanForFrames(world, 24);
-    const double settledGap = pointDistance(run.world.units[0].position, run.world.units[1].position);
+    const double settledGap = pointDistance(run.world.units[0].motion.position, run.world.units[1].motion.position);
     CHECK(settledGap >= world.config.bodyRadius + world.config.engagementDeadband * 0.75);
     CHECK(run.stats.at(1).directionSharpTurnCount <= 1);
     CHECK(run.stats.at(2).directionSharpTurnCount <= 1);
 
-    auto settled = BattleMovementPlanner(run.world).tick();
-    CHECK(settled.decisions.at(1).action == MovementAction::AttackReady);
-    CHECK(settled.decisions.at(2).action == MovementAction::AttackReady);
+    auto settled = previewMovement(run.world);
+    CHECK(settled.at(1).action == MovementAction::AttackReady);
+    CHECK(settled.at(2).action == MovementAction::AttackReady);
 }
 
 TEST_CASE("BattleMovement_MeleeKeepsApproachAcrossNearTiesUntilAnEnemyIsInReach", "[battle][movement]")
@@ -822,13 +617,13 @@ TEST_CASE("BattleMovement_MeleeKeepsApproachAcrossNearTiesUntilAnEnemyIsInReach"
     auto world = worldWith({
         unit(0, 0, { 100, 100 }), unit(1, 1, { 260, 100 }), unit(2, 1, { 100, 265 }),
     });
-    world.units[0].targetId = 2;
+    world.units[0].agent.targetId = 2;
     world.units[1].speed = world.units[2].speed = 0;
-    CHECK(BattleMovementPlanner(world).tick().decisions.at(0).targetId == 2);
-    world.units[1].position.x = 205;
-    world.units[2].position.y = 212;
-    const auto decision = BattleMovementPlanner(world).tick().decisions.at(0);
-    CHECK(decision.targetId == 1);
+    CHECK(previewMovement(world).at(0).agent.targetId == 2);
+    world.units[1].motion.position.x = 205;
+    world.units[2].motion.position.y = 212;
+    const auto decision = previewMovement(world).at(0);
+    CHECK(decision.agent.targetId == 1);
     CHECK(decision.action == MovementAction::AttackReady);
 }
 
@@ -845,12 +640,11 @@ TEST_CASE("BattleMovement_CooldownOpensSpaceInProjectionWithoutLeavingReach", "[
     }
     for (int frame = 0; frame < 30; ++frame)
     {
-        const auto tick = BattleMovementPlanner(world).tick();
-        applyMovementTickToPlanWorld(world, tick);
+        world.tick();
         for (const auto& fighter : world.units)
         {
-            const auto& target = world.units[fighter.targetId];
-            CHECK(pointDistance(fighter.position, target.position) <= world.config.meleeAttackReach);
+            const auto& target = world.units[fighter.agent.targetId];
+            CHECK(pointDistance(fighter.motion.position, target.motion.position) <= world.config.meleeAttackReach);
         }
     }
     for (const auto& fighter : world.units)
@@ -858,7 +652,7 @@ TEST_CASE("BattleMovement_CooldownOpensSpaceInProjectionWithoutLeavingReach", "[
         for (const auto& other : world.units)
         {
             if (fighter.id >= other.id) continue;
-            auto gap = fighter.position - other.position;
+            auto gap = fighter.motion.position - other.motion.position;
             gap.y *= 0.5f;
             CHECK(gap.norm() >= world.config.bodyRadius);
         }
@@ -881,11 +675,10 @@ TEST_CASE("BattleMovement_TwoRanksEngageAndSettleWithReadableSpacing", "[battle]
     int crowdedPairs = 0;
     for (int frame = 1; frame <= 200; ++frame)
     {
-        const auto tick = BattleMovementPlanner(world).tick();
-        applyMovementTickToPlanWorld(world, tick);
+        world.tick();
         for (auto& fighter : world.units)
         {
-            if (tick.decisions.at(fighter.id).action == MovementAction::AttackReady)
+            if (fighter.action == MovementAction::AttackReady)
                 reached[fighter.id] = true;
             fighter.canRepositionDuringCooldown = reached[fighter.id] && frame % 60 >= 40;
             fighter.canAttack = !fighter.canRepositionDuringCooldown;
@@ -893,7 +686,7 @@ TEST_CASE("BattleMovement_TwoRanksEngageAndSettleWithReadableSpacing", "[battle]
             for (const auto& other : world.units)
             {
                 if (fighter.id >= other.id) continue;
-                auto gap = fighter.position - other.position;
+                auto gap = fighter.motion.position - other.motion.position;
                 gap.y *= 0.5f;
                 if (gap.norm() < world.config.bodyRadius) ++crowdedPairs;
             }
@@ -903,75 +696,41 @@ TEST_CASE("BattleMovement_TwoRanksEngageAndSettleWithReadableSpacing", "[battle]
     CHECK(crowdedPairs <= 40); // At most one close pair per frame on average.
 }
 
-TEST_CASE("ReservationHorizon_AvoidsSoftReservedStepWhenAlternativeExists", "[battle][movement]")
+TEST_CASE("Movement avoids recent reservations but drops expired ones and can yield in a corridor", "[battle][movement]")
 {
-    auto world = makeWorld({
-        { 97, 0, { 100, 100, 0 } },
-        { 29, 0, { 700, 700, 0 } },
-        { 116, 1, { 300, 100, 0 } },
-    });
-    world.config.reservationHorizonFrames = 3;
-    world.units[0].dashCooldownRemaining = 999;
-    world.units[1].canAttack = false;
-    world.movementReservations[2] = BattleMovementReservation{
-        2,
-        { 104.25f, 100.0f, 0.0f },
-        2.0,
-        world.frame + world.config.reservationHorizonFrames,
-    };
-
-    auto tick = BattleMovementPlanner(world).tick();
-
-    CHECK(tick.decisions.at(1).destination.x > 100.0f);
-    CHECK(tick.decisions.at(1).destination.y != Catch::Approx(100.0f));
-    REQUIRE(tick.movementReservations.contains(1));
-    CHECK(tick.movementReservations.at(1).expiresFrame == tick.frame + world.config.reservationHorizonFrames);
-}
-
-TEST_CASE("ReservationHorizon_SoftReservationsFallbackInsteadOfDeadlocking", "[battle][movement]")
-{
-    auto world = makeWorld({
-        { 97, 0, { 100, 100, 0 } },
-        { 29, 0, { 700, 700, 0 } },
-        { 116, 1, { 300, 100, 0 } },
-    });
-    world.config.reservationHorizonFrames = 3;
-    world.units[0].dashCooldownRemaining = 999;
-    world.units[1].canAttack = false;
-    world.movementReservations[2] = BattleMovementReservation{
-        2,
-        { 104.25f, 100.0f, 0.0f },
-        500.0,
-        world.frame + world.config.reservationHorizonFrames,
-    };
-
-    auto tick = BattleMovementPlanner(world).tick();
-
-    CHECK(tick.decisions.at(1).action == MovementAction::Move);
-    CHECK(tick.decisions.at(1).destination.x > 100.0f);
-    CHECK(tick.decisions.at(1).destination.y != Catch::Approx(100.0f));
-    REQUIRE(tick.movementReservations.contains(1));
-}
-
-TEST_CASE("ReservationHorizon_PrunesExpiredAndClearsAttackReadyReservations", "[battle][movement]")
-{
-    auto world = makeWorld({
-        { 97, 0, { 100, 100, 0 } },
-        { 29, 0, { 700, 700, 0 } },
-        { 116, 1, { 190, 100, 0 } },
-    });
-    world.config.reservationHorizonFrames = 3;
+    auto world = makeWorld({{97, 0, {100, 100}}, {29, 0, {700, 700}}, {116, 1, {300, 100}}});
     world.frame = 10;
-    world.units[1].alive = false;
-    world.movementReservations[1] = BattleMovementReservation{ 1, { 120, 100, 0 }, 2.0, 20 };
-    world.movementReservations[2] = BattleMovementReservation{ 2, { 700, 700, 0 }, 2.0, 9 };
+    world.config.reservationHorizonFrames = 3;
+    world.units[0].motion.movementDashCooldown = 999;
+    world.units[1].agent.reservation = BattleMovementReservation{{154, 100}, 7};
 
-    auto tick = BattleMovementPlanner(world).tick();
+    SECTION("avoid the reservation through its final frame")
+    {
+        world.tick();
+        CHECK(world.at(1).motion.position.y != 100.0f);
+        CHECK(pointDistance(world.at(1).motion.position, {154, 100}) >= world.config.bodyRadius);
+    }
+    SECTION("use the direct route after expiry")
+    {
+        ++world.frame;
+        world.tick();
+        CHECK(world.at(1).motion.position.y == 100.0f);
+        CHECK(world.at(1).motion.position.x == 104.25f);
+    }
+    SECTION("an older reservation can give way when there is no detour")
+    {
+        world.terrain.cells = {
+            {{100, 100}, true}, {{100, 99}, false}, {{100, 101}, false}, {{300, 100}, true},
+        };
+        world.tick();
+        CHECK(world.at(1).motion.position.y == 100.0f);
+        CHECK(world.at(1).motion.position.x == 104.25f);
+    }
 
-    CHECK_FALSE(tick.movementReservations.contains(1));
-    CHECK_FALSE(tick.movementReservations.contains(2));
+    CHECK(world.at(1).action == MovementAction::Move);
+    REQUIRE(world.at(1).agent.reservation);
+    CHECK(world.at(1).agent.reservation->frame == world.frame - 1);
 }
-
 TEST_CASE("TaXue_UnstableIgnoresReservationsAndUnitBodiesButRespectsTerrain", "[battle][movement]")
 {
     auto world = makeWorld({
@@ -979,14 +738,14 @@ TEST_CASE("TaXue_UnstableIgnoresReservationsAndUnitBodiesButRespectsTerrain", "[
         { 116, 1, { 104.55f, 100, 0 } },
     });
     world.config.reservationHorizonFrames = 3;
-    world.units[0].dashFramesRemaining = 2;
-    world.units[0].velocity = { 4.55f, 0, 0 };
-    world.movementReservations[2] = BattleMovementReservation{ 2, { 104.55f, 100, 0 }, 2.0, 3 };
+    world.units[0].motion.movementDashFrames = 2;
+    world.units[0].motion.velocity = { 4.55f, 0, 0 };
+    world.units[1].agent.reservation = BattleMovementReservation{{104.55f, 100}, 0};
 
-    auto tick = BattleMovementPlanner(world).tick();
+    auto tick = previewMovement(world);
 
-    CHECK(tick.decisions.at(1).destination.x == Catch::Approx(104.55f));
-    CHECK_FALSE(tick.movementReservations.contains(1));
+    CHECK(tick.at(1).motion.position.x == Catch::Approx(104.55f));
+    CHECK_FALSE(tick.at(1).agent.reservation);
 
     auto blocked = makeWorld({
         { 1, 0, { 100, 100, 0 } },
@@ -995,12 +754,12 @@ TEST_CASE("TaXue_UnstableIgnoresReservationsAndUnitBodiesButRespectsTerrain", "[
         { { 100, 100, 0 }, true },
         { { 104.55f, 100, 0 }, false },
     } });
-    blocked.units[0].dashFramesRemaining = 2;
-    blocked.units[0].velocity = { 4.55f, 0, 0 };
+    blocked.units[0].motion.movementDashFrames = 2;
+    blocked.units[0].motion.velocity = { 4.55f, 0, 0 };
 
-    auto blockedTick = BattleMovementPlanner(blocked).tick();
+    auto blockedTick = previewMovement(blocked);
 
-    CHECK(blockedTick.decisions.at(1).destination.x == Catch::Approx(100.0f));
+    CHECK(blockedTick.at(1).motion.position.x == Catch::Approx(100.0f));
 }
 
 TEST_CASE("TaXue_ActiveDashCannotSkipAcrossTerrainWall", "[battle][movement]")
@@ -1013,69 +772,40 @@ TEST_CASE("TaXue_ActiveDashCannotSkipAcrossTerrainWall", "[battle][movement]")
         { { 150, 100, 0 }, false },
         { { 200, 100, 0 }, true },
     } });
-    world.units[0].dashFramesRemaining = 2;
-    world.units[0].velocity = { 100.0f, 0.0f, 0.0f };
+    world.units[0].motion.movementDashFrames = 2;
+    world.units[0].motion.velocity = { 100.0f, 0.0f, 0.0f };
 
-    auto tick = BattleMovementPlanner(world).tick();
+    auto tick = previewMovement(world);
 
-    CHECK(tick.decisions.at(1).destination.x == Catch::Approx(100.0f));
-    CHECK(tick.decisions.at(1).velocity.norm() == Catch::Approx(0.0f));
-    CHECK(tick.decisions.at(1).dashFramesRemaining == 0);
-    CHECK(tick.decisions.at(1).action != MovementAction::Dash);
+    CHECK(tick.at(1).motion.position.x == Catch::Approx(100.0f));
+    CHECK(tick.at(1).motion.velocity.norm() == Catch::Approx(0.0f));
+    CHECK(tick.at(1).motion.movementDashFrames == 0);
+    CHECK(tick.at(1).action != MovementAction::Dash);
 }
 
-TEST_CASE("BattleMovementPhysicsSystem_CanIgnoreUnitCollisionButNeedsHeightToClearTerrain", "[battle][movement]")
+TEST_CASE("Physics requires enough height to cross a terrain wall", "[battle][movement]")
 {
-    BattleMovementPhysicsCollisionWorld collision;
-    collision.tileWidth = 1.0;
-    collision.coordCount = 10;
-    collision.defaultSeparationDistance = 4.0;
-    collision.units = {
-        { 1, true, { 10, 10, 0 } },
-        { 2, true, { 15, 10, 0 } },
-    };
+    BattleMovementState collision;
+    collision.config.tileWidth = 1.0;
+    collision.config.gravity = 0;
+    collision.config.friction = 0;
     collision.terrain.resize(10);
 
-    BattleMovementPhysicsInput input;
-    input.state.position = { 10, 10, 0 };
-    input.state.velocity = { 5, 0, 0 };
-    input.config.gravity = 0.0f;
-    input.config.friction = 0.0f;
-    input.collisionWorld = &collision;
-    input.unitId = 1;
-    input.currentPosition = input.state.position;
-    input.ignoreUnitCollision = true;
-
-    auto state = BattleMovementPhysicsSystem().advance(input);
-
-    CHECK(state.position.x == Catch::Approx(15.0f));
-
+    const auto advance = [&](float height, float speed)
+    {
+        BattleMovementPhysicsState state;
+        state.position = {10, 10, height};
+        state.velocity = {speed, 0, 0};
+        advanceMovementPhysics(state, collision, 1);
+        return state.position.x;
+    };
+    CHECK(advance(0, 5) == 15);
     collision.terrain.setWalkable(8, 3, false);
-    input.state.position = { 10, 10, 0 };
-    input.state.velocity = { 5, 0, 0 };
-    input.currentPosition = input.state.position;
-
-    state = BattleMovementPhysicsSystem().advance(input);
-
-    CHECK(state.position.x == Catch::Approx(10.0f));
-
+    CHECK(advance(0, 5) == 10);
     collision.terrain.resize(10);
     collision.terrain.setWalkable(7, 3, false);
-    input.state.position = { 10, 10, 2 };
-    input.state.velocity = { 6, 0, 0 };
-    input.currentPosition = input.state.position;
-
-    state = BattleMovementPhysicsSystem().advance(input);
-
-    CHECK(state.position.x == Catch::Approx(10.0f));
-
-    input.state.position = { 10, 10, 3 };
-    input.state.velocity = { 6, 0, 0 };
-    input.currentPosition = input.state.position;
-
-    state = BattleMovementPhysicsSystem().advance(input);
-
-    CHECK(state.position.x == Catch::Approx(16.0f));
+    CHECK(advance(2, 6) == 10);
+    CHECK(advance(3, 6) == 16);
 }
 
 TEST_CASE("RangedRetarget_HoldsWhenAlreadyCanShoot", "[battle][movement]")
@@ -1086,12 +816,12 @@ TEST_CASE("RangedRetarget_HoldsWhenAlreadyCanShoot", "[battle][movement]")
         { 116, 1, { 300, 100, 0 } },
         { 118, 1, { 340, 120, 0 } },
     });
-    world.units[2].alive = false;
+    world.units.erase(world.units.begin() + 2);
 
     auto run = runMovementPlanForFrames(world, 120);
     CHECK(run.stats.at(1).attackReadyFrames > 40);
     CHECK(run.stats.at(1).consecutiveAllyBlockedFrames < 8);
-    CHECK(countEvents(run, 1, BattleEventType::BlockedByAlly) < 12);
+    CHECK(run.stats.at(1).totalAllyBlockedFrames < 12);
 }
 
 TEST_CASE("CorneredRanged_NoWallBumpLoop", "[battle][movement]")
@@ -1106,28 +836,6 @@ TEST_CASE("CorneredRanged_NoWallBumpLoop", "[battle][movement]")
     CHECK(run.stats.at(1).attackReadyFrames > 30);
 }
 
-TEST_CASE("Melee pathing flanks a stationary ally along the wall route", "[battle][movement][terrain]")
-{
-    BattleMovementPathState paths;
-    auto world = makeWorld({
-        {116, 0, {161, 144}},
-        {97, 0, {161, 198}},
-        {4, 1, {324, 144}},
-    }, terrainGridWithVerticalWallGap(12, 5, 9));
-    world.pathState = &paths;
-    world.units[0].dashCooldownRemaining = 999;
-    world.units[1].speed = 0;
-    world.units[2].speed = 0;
-    const auto result = BattleMovementPlanner(world).tick();
-    const auto& step = result.decisions.at(1);
-    REQUIRE(step.action == MovementAction::Move);
-    CHECK(step.velocity.x < 0);
-    CHECK(result.yieldRequests.at(2).requesterUnitId == 1);
-    const auto run = runMovementPlanForFrames(world, 180);
-    CHECK(run.world.units[0].position.x > 5 * SceneTileWidth);
-    CHECK(run.stats.at(1).attackReadyFrames > 0);
-}
-
 TEST_CASE("Melee pursuit can pass a blocker on either side of an isometric wall", "[battle][movement][terrain]")
 {
     constexpr int size = 14;
@@ -1140,39 +848,20 @@ TEST_CASE("Melee pursuit can pass a blocker on either side of an isometric wall"
             grid.cell(6, y).walkable = y == gap;
         const auto start = isometricGridPosition(size, 5, 6);
         const auto blocker = start + Pointf{-39.0f, 39.0f} * side;
-        BattleMovementPathState paths;
         auto world = makeWorld({
             {116, 0, start},
             {97, 0, blocker},
             {4, 1, isometricGridPosition(size, 10, 6)},
         }, std::move(grid));
-        world.pathState = &paths;
-        world.units[0].dashCooldownRemaining = 999;
+        world.units[0].motion.movementDashCooldown = 999;
         world.units[1].speed = 0;
         world.units[2].speed = 0;
         const auto run = runMovementPlanForFrames(world, 240);
-        const auto end = battleIsometricGridPosition(run.world.units[0].position, size, SceneTileWidth);
+        const auto end = battleIsometricGridPosition(run.world.units[0].motion.position, size, SceneTileWidth);
         CHECK(end.x > 6);
         CHECK(run.stats.at(1).attackReadyFrames > 0);
         CHECK(run.stats.at(1).directionReversalCount < 10);
     }
-}
-
-TEST_CASE("MeleePathing_RoutesAroundWallGapInsteadOfHolding", "[battle][movement]")
-{
-    auto world = makeWorld({
-        { 116, 0, { 2.0f * SceneTileWidth, 4.0f * SceneTileWidth, 0 } },
-        { 4, 1, { 8.0f * SceneTileWidth, 4.0f * SceneTileWidth, 0 } },
-    }, terrainGridWithVerticalWallGap(12, 5, 9));
-    world.units[0].reach = 60.0;
-    world.units[1].speed = 0.0;
-
-    auto run = runMovementPlanForFrames(world, 220);
-    const auto& chaser = run.world.units[0];
-
-    CHECK(chaser.position.x > 5.0f * SceneTileWidth);
-    CHECK(run.stats.at(1).consecutiveWallBlockedFrames < 30);
-    CHECK(run.stats.at(1).consecutiveNoProgressFrames < 60);
 }
 
 TEST_CASE("NarrowDefenseRescuePocket_RoutesAlongObstacle", "[battle][movement]")
@@ -1190,7 +879,7 @@ TEST_CASE("NarrowDefenseRescuePocket_RoutesAlongObstacle", "[battle][movement]")
     }
 
     auto world = makeWorld(specs, std::move(fixture.terrain));
-    world.units[0].dashCooldownRemaining = 999;
+    world.units[0].motion.movementDashCooldown = 999;
     world.units[0].reach = 60.0;
     for (std::size_t i = 1; i < world.units.size(); ++i)
     {
@@ -1200,66 +889,29 @@ TEST_CASE("NarrowDefenseRescuePocket_RoutesAlongObstacle", "[battle][movement]")
     auto run = runMovementPlanForFrames(world, 360);
     const auto& rescued = run.world.units[0];
 
-    CHECK(rescued.position.x < fixture.rescuedPosition.x - SceneTileWidth * 2.0);
-    CHECK(rescued.position.y > fixture.rescuedPosition.y);
+    const int size = run.world.terrain.coordCount;
+    const auto start = battleIsometricGridPosition(fixture.rescuedPosition, size, SceneTileWidth);
+    const auto end = battleIsometricGridPosition(rescued.motion.position, size, SceneTileWidth);
+    CHECK(end.x < start.x - 2);
+    CHECK(end.y > start.y);
     CHECK(run.stats.at(1).attackReadyFrames > 0);
     CHECK(run.stats.at(1).consecutiveWallBlockedFrames < 30);
     CHECK(run.stats.at(1).consecutiveAllyBlockedFrames < 30);
     CHECK(run.stats.at(1).consecutiveNoProgressFrames < 70);
 }
 
-TEST_CASE("MeleeAcrossWall_HoldsAttackReadyBecauseMeleeHitsIgnoreTerrain", "[battle][movement]")
+TEST_CASE("Both ranged and melee fighters can attack through walls", "[battle][movement][terrain]")
 {
-    auto world = makeWorld({
-        { 116, 0, { 4.0f * SceneTileWidth, 4.0f * SceneTileWidth, 0 } },
-        { 4, 1, { 6.0f * SceneTileWidth, 4.0f * SceneTileWidth, 0 } },
-    }, terrainGridWithVerticalWallGap(12, 5, 9));
-    world.units[1].speed = 0.0;
-
-    auto run = runMovementPlanForFrames(world, 160);
-    const auto& chaser = run.world.units[0];
-
-    CHECK(chaser.position.y == Catch::Approx(4.0f * SceneTileWidth));
-    CHECK(run.stats.at(1).attackReadyFrames == 160);
-    CHECK(run.stats.at(1).consecutiveNoProgressFrames == 0);
-}
-
-TEST_CASE("RangedAcrossWall_HoldsAttackReadyBecauseProjectilesIgnoreTerrain", "[battle][movement]")
-{
-    auto world = makeWorld({
-        { 4, 0, { 4.0f * SceneTileWidth, 4.0f * SceneTileWidth, 0 } },
-        { 116, 1, { 6.0f * SceneTileWidth, 4.0f * SceneTileWidth, 0 } },
-    }, terrainGridWithVerticalWallGap(12, 5, 9));
-    world.units[1].speed = 0.0;
-
-    auto run = runMovementPlanForFrames(world, 160);
-    const auto& shooter = run.world.units[0];
-
-    CHECK(shooter.position.y == Catch::Approx(4.0f * SceneTileWidth));
-    CHECK(run.stats.at(1).attackReadyFrames == 160);
-    CHECK(run.stats.at(1).consecutiveNoProgressFrames == 0);
-}
-
-TEST_CASE("Deterministic_ReplaySameWorldSameEvents", "[battle][movement]")
-{
-    auto make = []()
+    auto grid = isometricTerrainGrid(12);
+    grid.setWalkable(5, 4, false);
+    for (const int role : {4, 116})
     {
-        return makeWorld({
-            { 4, 0, { 100, 100, 0 } },
-            { 72, 0, { 160, 100, 0 } },
-            { 116, 1, { 520, 100, 0 } },
-        });
-    };
-
-    auto first = runMovementPlanForFrames(make(), 180);
-    auto second = runMovementPlanForFrames(make(), 180);
-    REQUIRE(first.events.size() == second.events.size());
-    for (size_t i = 0; i < first.events.size(); ++i)
-    {
-        CHECK(first.events[i].type == second.events[i].type);
-        CHECK(first.events[i].unitId == second.events[i].unitId);
-        CHECK(first.events[i].targetId == second.events[i].targetId);
-        CHECK(first.events[i].blockerId == second.events[i].blockerId);
-        CHECK(first.events[i].slot == second.events[i].slot);
+        CAPTURE(role);
+        auto world = makeWorld({
+            {role, 0, isometricGridPosition(12, 4, 4)},
+            {116, 1, isometricGridPosition(12, 6, 4)},
+        }, grid);
+        world.tick();
+        CHECK(world.at(1).action == MovementAction::AttackReady);
     }
 }

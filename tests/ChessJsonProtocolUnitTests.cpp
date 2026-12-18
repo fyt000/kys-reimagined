@@ -1108,7 +1108,7 @@ TEST_CASE("JSON previews compute equipment and combo changes without altering li
     attackBonus.attribute = BattleAttribute::Attack;
     attackBonus.amount.flat = 25;
     attackBonus.operation = AttributeOperation::FlatAdd;
-    equipmentRule.actions.push_back({EffectActionValue{attackBonus}});
+    equipmentRule.actions.push_back({attackBonus});
     ChessJsonProtocol protocol(configuredMapChoiceContent({equipmentRule}));
     REQUIRE(parseResponse(protocol.handleLine(R"({"method":"new"})")).ok);
     REQUIRE(parseResponse(protocol.handleLine(R"({"method":"act","params":{"action":{"type":"buy_shop_slot","slot":0}}})")).ok);

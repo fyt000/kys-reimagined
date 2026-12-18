@@ -61,29 +61,28 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
     std::vector<int> addedUnitIds;
     for (const auto& record : runtime_session_->runtime().units.all())
     {
-        const auto& runtimeUnit = record.core;
-        assert(runtimeUnit.id >= 0);
-        const auto requiredSize = static_cast<std::size_t>(runtimeUnit.id + 1);
+        assert(record.id >= 0);
+        const auto requiredSize = static_cast<std::size_t>(record.id + 1);
         if (presentation_.size() < requiredSize)
         {
             presentation_.resize(requiredSize);
         }
-        auto& state = presentation_[static_cast<std::size_t>(runtimeUnit.id)];
+        auto& state = presentation_[static_cast<std::size_t>(record.id)];
         if (state.unitId == -1)
         {
-            state = makeInitializedScenePresentationState(runtimeUnit);
-            addedUnitIds.push_back(runtimeUnit.id);
+            state = makeInitializedScenePresentationState(record);
+            addedUnitIds.push_back(record.id);
         }
         else
         {
-            assert(state.unitId == runtimeUnit.id);
+            assert(state.unitId == record.id);
         }
         // The commit consumes the pending cast, then advances actFrame before
         // publishing the tick. Keep its exact release through recovery.
         using KysChess::Battle::BattleOperationType;
-        if (runtimeUnit.operationType != BattleOperationType::Melee && runtimeUnit.operationType != BattleOperationType::Dash)
+        if (record.animation.operation != BattleOperationType::Melee && record.animation.operation != BattleOperationType::Dash)
             state.meleeReleaseFrame.reset();
-        else if (const auto* cast = record.pendingCast())
+        else if (const auto& cast = record.pendingCast)
             state.meleeReleaseFrame = cast->castFrame + 1;
     }
     return addedUnitIds;
@@ -122,33 +121,14 @@ void BattleSceneUnitStore::advancePostBattleMotion()
     using namespace KysChess::Battle;
     assert(runtime_session_ && runtime_session_->runtime().result.ended);
     const auto& runtime = runtime_session_->runtime();
-    const auto& physics = runtime.movementPhysics;
-    BattleMovementPhysicsCollisionWorld collision;
-    collision.tileWidth = physics.terrain.tileWidth;
-    collision.coordCount = runtime.movement.terrain.coordCount;
-    collision.terrainSource = &runtime.movement.terrain;
     for (const auto& unit : runtimeUnits())
     {
         // Living and feigned-death units hold the ending frame; only truly dead corpses continue knockback physics.
         if (unit.alive || unit.feignedDeathFrames > 0) continue;
         auto& motion = requirePresentation(unit.id).postBattleMotion;
-        if (!motion)
-        {
-            motion.emplace();
-            motion->position = unit.motion.position;
-            motion->velocity = unit.motion.velocity;
-            motion->acceleration = unit.motion.acceleration;
-        }
-        if (!needsCorpsePhysics(false, motion->position, motion->velocity)) continue;
-        BattleMovementPhysicsInput input;
-        input.state = *motion;
-        input.config = physics.config;
-        input.collisionWorld = &collision;
-        input.unitId = unit.id;
-        input.currentPosition = motion->position;
-        input.ignoreUnitCollision = true;
-        input.unitAlive = false;
-        *motion = BattleMovementPhysicsSystem().advance(input);
+        if (!motion) motion = BattleMovementPhysicsState{static_cast<const BattleUnitMotion&>(unit.motion)};
+        if (!needsCorpsePhysics(*motion)) continue;
+        advanceMovementPhysics(*motion, runtime.movement, unit.id);
     }
 }
 
@@ -218,17 +198,17 @@ void BattleSceneUnitStore::updateCombatVisibility(
     const auto& runtime = runtime_session_->runtime();
     for (const auto& record : runtime.units.all())
     {
-        if (!record.core.alive) continue;
-        if (record.core.animation.actType >= 0) reveal(record.core.id);
-        if (record.action.pendingCast)
+        if (!record.alive) continue;
+        if (record.animation.actType >= 0) reveal(record.id);
+        if (record.pendingCast)
         {
-            reveal(record.core.id);
-            if (record.core.team == 0) reveal(record.action.pendingCast->targetUnitId);
+            reveal(record.id);
+            if (record.team == 0) reveal(record.pendingCast->targetUnitId);
         }
     }
-    for (const auto& attack : runtime.attacks.attacks)
+    for (const auto& attack : runtime.attacks.active)
     {
-        if (attack.finishReason || attack.frame < 0 || attack.noHurt) continue;
+        if (attack.finishReason || attack.frame < 0) continue;
         reveal(attack.state.attackSourceUnitId);
         if (requireRuntimeUnit(attack.state.attackSourceUnitId).team == 0)
             reveal(attack.state.preferredTargetUnitId);

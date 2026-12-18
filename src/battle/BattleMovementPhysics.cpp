@@ -14,106 +14,31 @@ namespace
 
 constexpr double AirborneTerrainClearanceTileFactor = 3.0;
 
-bool movementPhysicsSegmentWalkable(
-    const BattleMovementPhysicsCollisionWorld& world,
-    Pointf currentPosition,
-    Pointf nextPosition)
+bool segmentWalkable(const BattleMovementState& world, Pointf from, Pointf to)
 {
-    const int steps = std::max(
-        1,
-        battleTravelFrames2d(
-            currentPosition,
-            nextPosition,
-            std::max(1.0, world.tileWidth / 4.0)));
+    const double tileWidth = world.config.tileWidth;
+    if (std::min(from.z, to.z) >= tileWidth * AirborneTerrainClearanceTileFactor) return true;
+    const int steps = std::max(1, battleTravelFrames2d(from, to, std::max(1.0, tileWidth / 4.0)));
     for (int step = 1; step <= steps; ++step)
     {
-        const auto probe = currentPosition + (nextPosition - currentPosition) * (static_cast<double>(step) / steps);
-        if (!movementPhysicsCellWalkable(world, movementPhysicsCell(world, probe)))
-        {
-            return false;
-        }
+        const auto probe = from + (to - from) * (static_cast<double>(step) / steps);
+        const auto cell = battleIsometricGridPosition(probe, world.terrain.coordCount, tileWidth);
+        if (!world.terrain.isWalkable(cell.x, cell.y)) return false;
     }
     return true;
 }
 
 }  // namespace
 
-Point movementPhysicsCell(const BattleMovementPhysicsCollisionWorld& world, Pointf position)
+void advanceMovementPhysics(BattleMovementPhysicsState& state, const BattleMovementState& world,
+    int unitId, std::span<const BattleMovementUnit> obstacles)
 {
-    assert(world.tileWidth > 0.0);
-    assert(world.coordCount > 0);
-    return battleIsometricGridPosition(position, world.coordCount, world.tileWidth);
-}
-
-bool movementPhysicsCellWalkable(const BattleMovementPhysicsCollisionWorld& world, Point cell)
-{
-    return world.resolvedTerrain().isWalkable(cell.x, cell.y);
-}
-
-bool canMoveInPhysicsSnapshot(
-    const BattleMovementPhysicsCollisionWorld& world,
-    int unitId,
-    Pointf currentPosition,
-    Pointf nextPosition,
-    int separationDistance,
-    bool ignoreUnitCollision)
-{
-    if (currentPosition.z <= 1.0f && !ignoreUnitCollision)
-    {
-        const double separation = separationDistance == -1
-            ? world.defaultSeparationDistance
-            : static_cast<double>(separationDistance);
-        for (const auto& unit : world.units)
-        {
-            if (!unit.alive || unit.id == unitId)
-            {
-                continue;
-            }
-            const double nextDistance = battleDistance2d(nextPosition, unit.position);
-            if (nextDistance < separation)
-            {
-                const double currentDistance = battleDistance2d(currentPosition, unit.position);
-                if (currentDistance >= nextDistance)
-                {
-                    return false;
-                }
-            }
-        }
-    }
-
-    if (std::min(currentPosition.z, nextPosition.z) >= world.tileWidth * AirborneTerrainClearanceTileFactor)
-    {
-        return true;
-    }
-
-    return movementPhysicsSegmentWalkable(world, currentPosition, nextPosition);
-}
-
-BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMovementPhysicsInput& input) const
-{
-    assert(input.collisionWorld);
-    assert(input.unitId >= 0);
-
-    auto state = input.state;
-    // A forced move cancels the dash and takes over its velocity and collision rules.
+    const auto& config = world.config;
+    assert(config.tileWidth > 0 && world.terrain.coordCount > 0);
     assert(state.knockbackFrames == 0 || state.movementDashFrames == 0);
-    auto canMove = [&](Pointf position, int separationDistance)
-    {
-        return canMoveInPhysicsSnapshot(
-            *input.collisionWorld,
-            input.unitId,
-            state.position,
-            position,
-            separationDistance,
-            // Movement dashes may cross a body between launch and the reserved landing.
-            input.ignoreUnitCollision || state.movementDashFrames > 1);
-    };
-
-    const auto startPosition = state.position;
-    const auto startVelocity = state.velocity;
     const bool movementDashActive = state.movementDashFrames > 0;
     const bool movementDashEnding = state.movementDashFrames == 1;
-    const bool actionDashActive = input.actionDashActive || state.actionDashFrames > 0;
+    const bool actionDashActive = state.actionDashFrames > 0;
     const bool postDashRetreatActive = state.postDashRetreatFrames > 0;
     const bool knockbackActive = state.knockbackFrames > 0;
     if (state.actionDashFrames > 0 && !knockbackActive && !movementDashActive)
@@ -124,11 +49,27 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     {
         state.velocity = state.postDashRetreatVelocity;
     }
-    const int separationDistance = actionDashActive || movementDashActive || postDashRetreatActive || knockbackActive ? 1 : -1;
+    const double separation = actionDashActive || movementDashActive || postDashRetreatActive || knockbackActive
+        ? 1.0 : config.bodyRadius;
+    const auto canMove = [&](Pointf next)
+    {
+        // A dash may cross a body on the way to the reserved landing.
+        if (state.position.z <= 1.0f && state.movementDashFrames <= 1)
+        {
+            for (const auto& other : obstacles)
+            {
+                if (other.id == unitId) continue;
+                const double distance = battleDistance2d(next, other.motion.position);
+                if (distance < separation && distance <= battleDistance2d(state.position, other.motion.position))
+                    return false;
+            }
+        }
+        return segmentWalkable(world, state.position, next);
+    };
     const auto velocity = state.velocity;
     const double velocityNorm = velocity.norm();
     const double stepDistance = knockbackActive
-        ? std::max(1.0, input.collisionWorld->tileWidth / 4.0)
+        ? std::max(1.0, config.tileWidth / 4.0)
         : std::max(velocityNorm, 1.0);
     const int stepCount = knockbackActive
         ? std::max(1, battleTravelFrames3d({}, velocity, stepDistance))
@@ -138,7 +79,7 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     for (int step = 1; step <= stepCount; ++step)
     {
         auto nextPosition = state.position + velocity * (1.0 / stepCount);
-        if (canMove(nextPosition, separationDistance))
+        if (canMove(nextPosition))
         {
             appliedVelocity += nextPosition - state.position;
             state.position = nextPosition;
@@ -148,7 +89,7 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
         bool canSlide = false;
         auto xOnly = state.position;
         xOnly.x = nextPosition.x;
-        if (!knockbackActive && canMove(xOnly, separationDistance))
+        if (!knockbackActive && canMove(xOnly))
         {
             appliedVelocity += xOnly - state.position;
             state.position = xOnly;
@@ -157,7 +98,7 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
         }
         auto yOnly = state.position;
         yOnly.y = nextPosition.y;
-        if (!knockbackActive && !canSlide && canMove(yOnly, separationDistance))
+        if (!knockbackActive && !canSlide && canMove(yOnly))
         {
             appliedVelocity += yOnly - state.position;
             state.position = yOnly;
@@ -180,7 +121,6 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
         state.postDashRetreatFrames = 0;
         state.knockbackFrames = 0;
         state.knockbackControlFrames = 0;
-        state.knockbackVelocity = {};
     }
     else if (knockbackActive)
     {
@@ -191,7 +131,6 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     {
         --state.knockbackFrames;
     }
-    state.knockbackVelocity = state.knockbackFrames > 0 ? state.velocity : Pointf{};
     if (state.knockbackControlFrames > 0)
     {
         --state.knockbackControlFrames;
@@ -219,7 +158,7 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     }
     if (movementDashEnding)
     {
-        state.movementDashSpreadFrames = input.config.postDashSpreadFrames;
+        state.movementDashSpreadFrames = config.postDashSpreadFrames;
     }
     else if (!movementDashActive && state.movementDashSpreadFrames > 0)
     {
@@ -236,12 +175,12 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     if (state.position.z == 0 && state.velocity.norm() != 0 && state.movementDashFrames == 0)
     {
         auto friction = -state.velocity;
-        friction.normTo(input.config.friction);
-        state.acceleration = { friction.x, friction.y, input.config.gravity };
+        friction.normTo(config.friction);
+        state.acceleration = { friction.x, friction.y, config.gravity };
     }
     else
     {
-        state.acceleration = { 0, 0, input.config.gravity };
+        state.acceleration = { 0, 0, config.gravity };
     }
     state.velocity += state.acceleration;
     if (state.position.z == 0)
@@ -253,7 +192,6 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
         state.velocity.x = 0;
         state.velocity.y = 0;
     }
-    return state;
 }
 
 double deathKickSpeed(int committedHpDamage)
@@ -279,9 +217,9 @@ Pointf deathKickVelocity(Pointf direction, int committedHpDamage)
     return direction;
 }
 
-bool needsCorpsePhysics(bool alive, Pointf position, Pointf velocity)
+bool needsCorpsePhysics(const BattleUnitMotion& motion)
 {
-    return !alive && (position.z > 0.0f || velocity.norm() > 0.01);
+    return motion.position.z > 0.0f || motion.velocity.norm() > 0.01;
 }
 
 }  // namespace KysChess::Battle

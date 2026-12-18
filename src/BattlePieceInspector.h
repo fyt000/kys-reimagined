@@ -125,32 +125,15 @@ inline std::string_view battleInspectorAttributeLabel(BattleAttribute attribute)
     switch (attribute)
     {
     case BattleAttribute::MaxHp: return "生命上限";
-    case BattleAttribute::Attack: return "攻擊";
-    case BattleAttribute::Defence: return "防禦";
     case BattleAttribute::Speed: return "輕功";
-    case BattleAttribute::CriticalChance: return "暴擊率";
-    case BattleAttribute::CriticalDamage: return "暴擊傷害";
-    case BattleAttribute::DodgeChance: return "閃避率";
-    case BattleAttribute::MissChance: return "落空率";
-    case BattleAttribute::BlockChance: return "格擋率";
-    case BattleAttribute::DamageReduction: return "減傷";
-    case BattleAttribute::SkillDamage: return "武功傷害";
-    case BattleAttribute::AttackSpeed: return "攻速";
-    case BattleAttribute::MpRecoveryBonus: return "回內加成";
-    case BattleAttribute::StaggerResistance: return "硬直抗性";
-    case BattleAttribute::ProjectileReflectChance: return BattleTerms::projectileCounterChance;
-    case BattleAttribute::SkillReflectPercent: return BattleTerms::skillDamageReturnRatio;
-    case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
     case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊";
-    case BattleAttribute::DashChance: return "突進率";
-    case BattleAttribute::GuaranteedHit: return "必中";
+    default: return battleAttributeInfo(attribute).label;
     }
-    std::unreachable();
 }
 
 inline std::string battleInspectorAttributeAmount(BattleAttribute attribute, AttributeOperation operation, int amount)
 {
-    const bool rate = battleAttributeUsesPercentagePoints(attribute);
+    const bool rate = battleAttributeInfo(attribute).percentagePoints;
     const auto unit = rate ? "%" : "";
     switch (operation)
     {
@@ -172,7 +155,6 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
 {
     using namespace Battle;
     const auto& record = runtime.units.require(unitId);
-    const auto& unit = record.core;
     std::vector<BattlePieceEffectRow> rows;
     const auto source = [&](int id) -> std::string
     {
@@ -180,7 +162,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         {
             return { };
         }
-        return runtime.units.requireCore(id).name;
+        return runtime.units.require(id).name;
     };
     const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon, bool durationBudget = false)
     {
@@ -194,20 +176,20 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
                 .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable });
         }
     };
-    protection("護盾", unit.shield, false, BattleEffectIcon::Shield);
-    protection("無敵", unit.invincible, true, BattleEffectIcon::DamageBlock);
-    protection("假死復甦", unit.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
-    protection("狀態護盾", record.status.effects.statusShield, false, BattleEffectIcon::DamageBlock, true);
-    protection("硬直護盾", record.status.effects.staggerShield, false, BattleEffectIcon::SingleHitCap, true);
-    protection("控制免疫", record.status.effects.controlImmunityFrames, true, BattleEffectIcon::SwordGuard);
+    protection("護盾", record.shield, false, BattleEffectIcon::Shield);
+    protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
+    protection("假死復甦", record.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
+    protection("狀態護盾", record.status.statusShield, false, BattleEffectIcon::DamageBlock, true);
+    protection("硬直護盾", record.status.staggerShield, false, BattleEffectIcon::SingleHitCap, true);
+    protection("控制免疫", record.status.controlImmunityFrames, true, BattleEffectIcon::SwordGuard);
     protection("雙持格擋次數", record.damage.dualWieldBlocksRemaining, false, BattleEffectIcon::SwordGuard);
-    for (const auto& status : record.status.effects.statuses)
+    for (const auto& status : record.status.statuses)
     {
         const auto& catalog = statusCatalogEntry(status.kind);
         const bool charges = catalog.quantity == StatusQuantityModel::TriggerCharges
             || catalog.quantity == StatusQuantityModel::DamageBlockCharges;
         const auto quantity = catalog.quantity == StatusQuantityModel::None || catalog.quantity == StatusQuantityModel::Internal ? std::string{ } : std::format("{}{}", status.stacks, charges ? "次" : "層");
-        rows.push_back({ .name = std::string(catalog.label), .quantity = quantity, .remainingFrames = status.remainingFrames > 0 ? std::optional{status.remainingFrames} : std::nullopt, .source = source(status.sourceUnitId), .icon = battleInspectorStatusIcon(status.kind), .negative = catalog.negative, .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed : charges ? BattleEffectLifetime::Consumable :
+        rows.push_back({ .name = std::string(catalog.label), .quantity = quantity, .remainingFrames = status.remainingFrames > 0 ? std::optional{status.remainingFrames} : std::nullopt, .source = source(status.source.binding.ownerUnitId), .icon = battleInspectorStatusIcon(status.kind), .negative = catalog.negative(), .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed : charges ? BattleEffectLifetime::Consumable :
                                                                                                                                                                                                                                                                                                                                                                                                                                BattleEffectLifetime::Ongoing });
     }
     const auto remaining = [&](const auto& modifier) -> std::optional<int>
@@ -231,7 +213,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
             .quantity = modifier.stackCount > 1 ? std::format("{}層", modifier.stackCount) : std::string{},
             .remainingFrames = remaining(modifier),
             .source = source(modifier.binding.ownerUnitId),
-            .detail = modifier.eventSourceUnitId >= 0 ? "限定對象：" + runtime.units.requireCore(modifier.eventSourceUnitId).name : "",
+            .detail = modifier.eventSourceUnitId >= 0 ? "限定對象：" + runtime.units.require(modifier.eventSourceUnitId).name : "",
             .icon = battleInspectorAttributeIcon(modifier.attribute),
             .negative = modifier.negative,
             .lifetime = modifier.expiresFrameExclusive ? BattleEffectLifetime::Timed : BattleEffectLifetime::Ongoing });
@@ -275,7 +257,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         }
         rows.push_back({ .name = "傷害吸收", .value = std::format("{}%", absorption.absorbedPct),
             .remainingFrames = static_cast<int>(absorption.expiresFrameExclusive - runtime.movement.frame),
-            .source = source(absorption.binding.ownerUnitId), .detail = std::format("已吸收 {}", absorption.accumulatedDamage),
+            .source = source(absorption.source.binding.ownerUnitId), .detail = std::format("已吸收 {}", absorption.accumulatedDamage),
             .icon = BattleEffectIcon::Shield, .lifetime = BattleEffectLifetime::Timed });
     }
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b)

@@ -1,6 +1,5 @@
 #include "ChessGameplayEffect.h"
 
-#include "ChessBattleEffectValidation.h"
 #include "ChessGameplayEffectsAttribute.h"
 #include "ChessGameplayEffectsAttack.h"
 #include "ChessGameplayEffectsStatus.h"
@@ -39,10 +38,7 @@ std::vector<EffectRule> doubledGameplayEffectRules(
     std::vector<EffectRule> result;
     for (const auto& effect : effects)
     {
-        const auto catalog = gameplayEffectCatalog();
-        const auto found = std::ranges::find(catalog, effect->name(), &GameplayEffectRegistration::name);
-        assert(found != catalog.end());
-        auto compiled = found->doubled(*effect)->buildRules();
+        auto compiled = effect->doubledRules();
         result.insert(result.end(), std::make_move_iterator(compiled.begin()), std::make_move_iterator(compiled.end()));
     }
     assert(result.size() == originalRules.size());
@@ -74,8 +70,8 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
             if (!entry.IsMap() || !entry["類型"]) { return fail("效果需要「類型」"); }
             const auto name = entry["類型"].as<std::string>();
             const auto catalog = gameplayEffectCatalog();
-            const auto found = std::ranges::find(catalog, name, &GameplayEffectRegistration::name);
-            if (found == catalog.end()) { return fail(std::format("未知效果「{}」", name)); }
+            const auto found = std::ranges::lower_bound(catalog, name, {}, &GameplayEffectRegistration::name);
+            if (found == catalog.end() || found->name != name) { return fail(std::format("未知效果「{}」", name)); }
             std::set<std::string> keys;
             for (const auto& field : entry)
             {
@@ -126,6 +122,8 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
                 values.push_back(value);
             }
             auto effect = found->create(values);
+            if (const auto error = effect->parameterError(); !error.empty())
+                return fail(std::format("「{}」{}", name, error));
             auto compiled = effect->buildRules();
             assert(!compiled.empty());
             // Gameplay definitions use effect-local rule IDs; remap capacity references to global rule IDs before binding.
@@ -144,8 +142,6 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
             parsedEffects.push_back(std::move(effect));
         }
     } catch (const YAML::Exception& ex) { return fail(std::format("參數格式錯誤：{}", ex.what())); }
-    std::string error;
-    if (!validateEffectRules(parsedRules, error)) { return fail(error); }
     effects = std::move(parsedEffects);
     rules = std::move(parsedRules);
     nextRuleId = id;

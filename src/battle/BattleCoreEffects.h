@@ -9,37 +9,16 @@
 namespace KysChess::Battle::CoreDetail
 {
 
-void applyRuntimeUnitMpDelta(BattleRuntimeState& state, BattleRuntimeUnit& unit, int mpDelta);
-
 void advanceRuntimeUnits(BattleRuntimeState& state);
-
-EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCast(
-    const BattleRuntimeState& state);
-
-EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCastBorrowed(
-    const BattleRuntimeState& state,
-    std::pmr::vector<EffectUnitResourceBeforeCast>& storage);
 
 BattleEffectEventHeaderInput nextEffectEventHeader(
     BattleRuntimeState& state,
-    int ownerUnitId,
-    EffectFormulaInputs formulaInputs = { });
+    int ownerUnitId);
 
 BattleCastProvenance plannedEffectCastProvenance(
     int sourceUnitId,
     int magicId,
     bool ultimate);
-
-BattleEffectDispatchResult dispatchCastPlannedEffects(
-    BattleRuntimeState& state,
-    const BattleCastInput& input,
-    bool ultimate,
-    const EffectResourcesBeforeCastSnapshot& resourcesBeforeCast,
-    const BattleCastProvenance& provenance);
-
-void applyEffectAttackDirectives(
-    std::span<BattleAttackSpawnRequest> requests,
-    const BattleEffectAttackApplyResult& result);
 
 BattleCastStart beginEffectRootCast(
     BattleCastLifecycle& lifecycle,
@@ -61,23 +40,10 @@ void reserveEffectRootCastAttacks(
     const BattleCastStart& start,
     std::span<BattleAttackSpawnRequest> requests);
 
-std::vector<BattleEffectDispatchResult> dispatchCastCommittedEffects(
-    BattleRuntimeState& state,
-    const BattlePendingCastAction& pending,
-    const BattleCastResult& cast,
-    bool scheduledMpBarRelease = false);
-
-void reduceCommandsBeforeMovement(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame);
-
-void reduceCommandsBeforeAttacks(BattleRuntimeState& state, BattleFrameContext& frame);
+void reduceFrameCommands(BattleRuntimeState& state, BattleFrameContext& frame,
+    std::vector<BattleAttackSpawnRequest>& attackSpawns);
 
 void appendAreaDamagePulses(BattleRuntimeState& state, BattleFrameContext& frame);
-
-void reduceCommandsAfterAttackHits(BattleRuntimeState& state, BattleFrameContext& frame);
-
-void reduceCommandsAfterDamageLifecycle(BattleRuntimeState& state, BattleFrameContext& frame);
 
 void completeCastCommitBarriers(
     BattleRuntimeState& state,
@@ -86,44 +52,24 @@ void completeCastCommitBarriers(
 void reduceEffectCommandBatches(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
-    std::vector<BattlePendingDamageIntent>& pendingDamage,
-    std::uint64_t reductionReceiptId = 0,
-    BattleEffectCommandReduction* reductionReceipt = nullptr);
-
-void reduceEffectCommand(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame,
-    std::vector<BattlePendingDamageIntent>& pendingDamage,
-    const EffectCommand& command,
-    BattleEffectCommandReduction* reductionReceipt = nullptr);
+    std::span<EffectCommand> immediate = {},
+    std::vector<BattleHitEffectModifier>* hitModifiers = nullptr);
 
 void completeEffectDamageContinuation(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
-    std::vector<BattlePendingDamageIntent>& pendingDamage,
     std::uint64_t continuationId);
 
-std::vector<BattleFrameEffectCommandBatch> dispatchFrameAdvancedEffects(
+std::vector<EffectCommand> dispatchFrameAdvancedEffects(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
     int upcomingFrame);
-
-void applyLateFrameMpRestores(BattleRuntimeState& state, BattleFrameContext& frame);
-
-std::vector<BattleStatusEvent> advanceStatus(
-    BattleRuntimeState& state,
-    std::vector<BattlePendingDamageIntent>& pendingDamage);
 
 void dispatchReadyCastLifecycleEffects(
     BattleRuntimeState& state,
     BattleFrameContext& frame);
 
-void emitPresentationFrame(BattleRuntimeState& state, BattleFrameContext& frame);
-
-int mpRecoveryBonusPct(BattleRuntimeState& state, int unitId);
-
-CastPropagationPolicy derivedAttackPropagation(
-    const BattleAttackProvenance& sourceAttack);
+BattlePresentationFrame finishPresentation(BattleRuntimeState& state, BattleFrameContext& frame);
 
 }    // namespace KysChess::Battle::CoreDetail
 

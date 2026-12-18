@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <ranges>
 #include <vector>
@@ -18,54 +19,22 @@ class BattleRuntimeUnits
     std::vector<BattleRuntimeUnitRecord> records_;
     std::vector<std::size_t> recordIndexById_;
 
-    auto recordById(this auto& self, int unitId)
-    {
-        using RecordPointer = decltype(self.records_.data());
-        if (unitId < 0 || static_cast<std::size_t>(unitId) >= self.recordIndexById_.size())
-        {
-            return RecordPointer{ };
-        }
-        const auto index = self.recordIndexById_[unitId];
-        if (index == MissingRecordIndex)
-        {
-            return RecordPointer{ };
-        }
-        assert(index < self.records_.size());
-        assert(self.records_[index].id() == unitId);
-        return &self.records_[index];
-    }
-
 public:
     void reserve(std::size_t count);
     void append(BattleRuntimeUnitRecord record);
+    const BattleRuntimeUnit* castTarget(const BattleRuntimeUnit& source, int preferredId = -1) const;
 
     decltype(auto) require(this auto& self, int unitId)
     {
-        auto* record = self.recordById(unitId);
-        assert(record != nullptr);
-        return *record;
-    }
-
-    decltype(auto) requireCore(this auto& self, int unitId)
-    {
-        return (self.require(unitId).core);
-    }
-
-    void writeDamageUnit(const BattleDamageUnitState& source)
-    {
-        auto& record = require(source.id);
-        auto& unit = record.core;
-        unit.alive = source.alive;
-        unit.feignedDeathFrames = source.feignedDeathFrames;
-        unit.vitals = source.vitals;
-        unit.stats.attack = source.attack;
-        unit.invincible = source.invincible;
-        record.setShield(source.shield);
+        assert(unitId >= 0 && static_cast<std::size_t>(unitId) < self.recordIndexById_.size());
+        const auto index = self.recordIndexById_[unitId];
+        assert(index < self.records_.size() && self.records_[index].id == unitId);
+        return (self.records_[index]);
     }
 
     void setPosition(int unitId, Pointf position, const BattleGridTransform& gridTransform)
     {
-        auto& unit = requireCore(unitId);
+        auto& unit = require(unitId);
         unit.motion.position = position;
         unit.grid = gridTransform.toGrid(position);
     }
@@ -76,22 +45,7 @@ public:
 
     std::size_t pendingCastCount() const
     {
-        return static_cast<std::size_t>(std::ranges::count_if(
-            records_,
-            [](const BattleRuntimeUnitRecord& record)
-            {
-                return record.pendingCast() != nullptr;
-            }));
-    }
-
-    std::size_t ultimateCasterCount() const
-    {
-        return static_cast<std::size_t>(std::ranges::count_if(
-            records_,
-            [](const BattleRuntimeUnitRecord& record)
-            {
-                return record.isUltimateCaster();
-            }));
+        return std::ranges::count_if(records_, [](const auto& unit) { return unit.pendingCast.has_value(); });
     }
 
     auto all(this auto& self)
@@ -99,32 +53,28 @@ public:
         return self.records_ | std::views::all;
     }
 
-    auto cores(this auto& self)
+    // Effect observers and guard recovery use stable unit ID order even for a
+    // sparse or unsorted roster. Movement and attacks keep the simulation order.
+    auto inIdOrder(this auto& self)
     {
-        return self.records_
-            | std::views::transform(
-                [](auto& record) -> decltype(auto)
-                {
-                    return (record.core);
-                });
+        return self.recordIndexById_
+            | std::views::filter([](auto index) { return index != MissingRecordIndex; })
+            | std::views::transform([&self](auto index) -> auto& { return self.records_[index]; });
+    }
+
+    auto enemiesOf(int team) const
+    {
+        return all() | std::views::filter([team](const auto& unit) { return unit.alive && unit.team != team; });
     }
 
     auto live(this auto& self)
     {
-        return self.records_
-            | std::views::filter([](const BattleRuntimeUnitRecord& record)
-                {
-                    return record.core.alive;
-                });
+        return self.records_ | std::views::filter(&BattleRuntimeUnit::alive);
     }
 
     auto dead(this auto& self)
     {
-        return self.records_
-            | std::views::filter([](const BattleRuntimeUnitRecord& record)
-                {
-                    return !record.core.alive;
-                });
+        return self.records_ | std::views::filter(std::not_fn(&BattleRuntimeUnit::alive));
     }
 };
 

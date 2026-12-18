@@ -33,74 +33,114 @@ inline std::string compactAttributeDescription(BattleAttribute attribute, int am
     }
 }
 
-// Fields describe only numeric values and bounded gameplay options, never exposing runtime triggers, conditions, or state machines.
-template <class T>
-struct Parameter
+// Each effect declares its inputs once. Catalog registration records the
+// fields in declaration order. Compiling or describing an effect reads the
+// validated values in the same order. Only the effect type can vary the schema.
+struct EffectFields
 {
-    GameplayEffectParameter info;
-    int T::* member;
-    // Marks effect magnitude only; trigger thresholds, intervals, and options are not scaled by neigong doubling.
-    bool doubled = false;
+    std::vector<GameplayEffectParameter>* schema{};
+    std::span<const int> values;
+    bool doubleMagnitudes{};
+
+    int field(GameplayEffectParameter parameter, bool enabled = true)
+    {
+        if (!enabled) return 0;
+        if (schema)
+        {
+            schema->push_back(parameter);
+            return parameter.defaultValue.value_or(parameter.minimum);
+        }
+        assert(!values.empty());
+        const int value = values.front();
+        values = values.subspan(1);
+        return value;
+    }
+
+    // Neigong doubling changes magnitudes only, leaving intervals and triggers alone.
+    int magnitude(GameplayEffectParameter parameter)
+    {
+        const int value = field(parameter);
+        if (!doubleMagnitudes) return value;
+        return std::clamp(value * 2, parameter.minimum, parameter.maximum);
+    }
+
+    std::string_view parameterError() const { return {}; }
+    std::string describeWithGlossary(EffectDescriptionContext) const { return {}; }
 };
 
-template <class T>
+template<class T>
+class NamedEffect final : public GameplayEffectDefinition
+{
+public:
+    explicit NamedEffect(std::span<const int> values) : values_(values.begin(), values.end()) {}
+
+    std::vector<EffectRule> buildRules() const override { return read().buildRules(); }
+    std::vector<EffectRule> doubledRules() const override { return read(true).buildRules(); }
+    std::string_view parameterError() const override { return read().parameterError(); }
+    std::string describe(EffectDescriptionContext context) const override { return read().describe(context); }
+    std::string describeWithGlossary(EffectDescriptionContext context) const override
+    {
+        return read().describeWithGlossary(context);
+    }
+
+private:
+    T read(bool doubleMagnitudes = false) const
+    {
+        T result{EffectFields{.values = values_, .doubleMagnitudes = doubleMagnitudes}};
+        assert(result.values.empty());
+        return result;
+    }
+
+    std::vector<int> values_;
+};
+
+template<class T>
 GameplayEffectRegistration registration()
 {
-    // Each effect type has a single registration entry.
-    static constexpr auto parameters = []
-    {
-        std::array<GameplayEffectParameter, T::Parameters.size()> result{ };
-        for (std::size_t i = 0; i < result.size(); ++i) { result[i] = T::Parameters[i].info; }
-        return result;
-    }();
-    return { T::Name,
-        parameters,
-        [](std::span<const int> values) -> GameplayEffect
-        {
-            assert(values.size() == T::Parameters.size());
-            auto effect = std::make_shared<T>();
-            for (std::size_t i = 0; i < T::Parameters.size(); ++i) { effect.get()->*T::Parameters[i].member = values[i]; }
-            return effect;
-        },
-        [](const GameplayEffectDefinition& original) -> GameplayEffect
-        {
-            auto effect = std::make_shared<T>(static_cast<const T&>(original));
-            for (const auto& parameter : T::Parameters)
-            {
-                if (parameter.doubled)
-                {
-                    auto& value = effect.get()->*parameter.member;
-                    value = std::clamp(value * 2, parameter.info.minimum, parameter.info.maximum);
-                }
-            }
-            return effect;
-        } };
+    GameplayEffectRegistration entry{T::Name};
+    T{EffectFields{.schema = &entry.parameters}};
+    entry.create = [](std::span<const int> values) { return std::make_shared<NamedEffect<T>>(values); };
+    return entry;
+}
+
+inline ApplyStatusAction stackingStatus(BattleStatusKind status, int stacks, int limit,
+    std::shared_ptr<const StatusBehaviorDefinition> behavior)
+{
+    return {.status = status, .stacks = stacks, .stack = EffectStackPolicy::AddStack,
+        .stackLimit = limit, .behavior = std::move(behavior)};
 }
 
 inline std::vector<EffectAction> berserkActions(
     int criticalPercent, int attackSpeedPercent, int lifestealPercent, int frames, bool appliedBeforeStatusTick = false)
 {
-    auto behavior = std::make_shared<StatusBehaviorDefinition>();
-    behavior->rules = { EffectRule{
-        .id = EffectRuleId{ 1 },
+    auto behavior = statusBehavior({{
         .event = EffectEvent::DamageResolved,
         .observation = EffectObservationScope::StatusHolderEventSource,
-        .selector = EffectSelector{ .kind = EffectSelectorKind::StatusHolder },
-        .conditions = { DamagePerspectiveCondition{ }, DamageOriginIsAttackCondition{ } },
-        .actions = { EffectAction{ .value = ChangeResourceAction{
-                                       .amount = EffectNumber{ .base = EffectNumberBase::FinalHpDamage, .percent = lifestealPercent },
-                                       .healKind = EffectHealKind::Lifesteal } } } } };
-    return {
-        EffectAction{ .value = ChangeResourceAction{
-                          .resource = BattleResource::ActiveCooldown,
-                          .amount = EffectNumber{ .base = EffectNumberBase::TargetCurrentCooldown, .percent = 100 },
-                          .kind = ResourceChangeKind::Remove } },
-        EffectAction{ .value = RemoveStatusAction{ .statuses = { BattleStatusKind::Stun } } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CriticalChance, .amount = EffectNumber{ .flat = criticalPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::AttackSpeed, .amount = EffectNumber{ .flat = attackSpeedPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ApplyStatusAction{ .status = BattleStatusKind::Berserk,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        // Frame-start effects decrement status timers on the same frame; add 1 tick back so expiry matches the attribute modifier.
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        .durationFrames = frames + (appliedBeforeStatusTick ? 1 : 0),
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        .reapplication = StatusReapplicationPolicy::RefreshDuration,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        .behavior = std::move(behavior) } }
-    };
+        .selector = {EffectSelectorKind::StatusHolder},
+        .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AttackDamage},
+        .actions = {ChangeResourceAction{
+            .amount = {.base = EffectNumberBase::FinalHpDamage, .percent = lifestealPercent},
+            .healKind = EffectHealKind::Lifesteal}},
+    }});
+    return {ChangeResourceAction{.resource = BattleResource::ActiveCooldown,
+                .amount = EffectNumber{.base = EffectNumberBase::TargetCurrentCooldown, .percent = 100},
+                .kind = ResourceChangeKind::Remove},
+        RemoveStatusAction{.statuses = {BattleStatusKind::Stun}},
+        ModifyAttributeAction{.attribute = BattleAttribute::CriticalChance,
+            .amount = EffectNumber{.flat = criticalPercent},
+            .operation = AttributeOperation::PercentagePointAdd,
+            .durationFrames = frames},
+        ModifyAttributeAction{.attribute = BattleAttribute::AttackSpeed,
+            .amount = EffectNumber{.flat = attackSpeedPercent},
+            .operation = AttributeOperation::PercentagePointAdd,
+            .durationFrames = frames},
+        ApplyStatusAction{.status = BattleStatusKind::Berserk,
+            // Frame-start effects decrement status timers on the same frame; add 1 tick back so expiry matches the
+            // attribute modifier.
+            .durationFrames = frames + (appliedBeforeStatusTick ? 1 : 0),
+            .stack = EffectStackPolicy::Refresh,
+            .stackLimit = 1,
+            .behavior = std::move(behavior)}};
 }
 
 inline std::string berserkDescription(EffectDescriptionContext context,
@@ -125,57 +165,34 @@ inline ChangeResourceAction recoveryAmount(BattleResource resource, int flat, in
     return action;
 }
 
-inline std::string recoveryDescription(int flat, int perStar, int maxHpPercent)
+inline std::string describeScaledAmount(int flat, int perStar, int maxHpPercent, auto formatAmount)
 {
     std::string result;
     const auto append = [&](std::string term)
     {
-        if (!result.empty())
-        {
-            result += "+";
-        }
+        if (!result.empty()) result += "+";
         result += term;
     };
-    if (flat != 0)
-    {
-        append(std::to_string(flat));
-    }
-    if (perStar != 0)
-    {
-        append(std::format("{}×星級", perStar));
-    }
-    if (maxHpPercent != 0)
-    {
-        append(std::format("血上限{}%", maxHpPercent));
-    }
-    return result.empty() ? "0" : result;
+    if (flat) append(formatAmount(flat));
+    if (perStar) append(std::format("{}×星級", formatAmount(perStar)));
+    if (maxHpPercent) append(std::format("血上限{}%", maxHpPercent));
+    if (result.empty()) return formatAmount(0);
+    return result;
+}
+
+inline std::string recoveryDescription(int flat, int perStar, int maxHpPercent)
+{
+    return describeScaledAmount(flat, perStar, maxHpPercent, [](int amount) { return std::to_string(amount); });
 }
 
 inline std::string recoveryDurationDescription(EffectDescriptionContext context, int flatTicks, int perStarTicks)
 {
-    std::string result;
-    const auto append = [&](std::string term)
-    {
-        if (!result.empty())
-        {
-            result += "+";
-        }
-        result += term;
-    };
-    if (flatTicks != 0)
-    {
-        append(context.duration(flatTicks));
-    }
-    if (perStarTicks != 0)
-    {
-        append(std::format("{}×星級", context.duration(perStarTicks)));
-    }
-    return result.empty() ? context.duration(0) : result;
+    return describeScaledAmount(flatTicks, perStarTicks, 0, [&](int frames) { return context.duration(frames); });
 }
 
-inline ApplyStatusAction catalogStatus(ApplyStatusAction action)
+inline ApplyStatusAction catalogStatus(ApplyStatusAction action, EffectNumber neutralizeRecovery = {})
 {
-    action.behavior = makeCatalogOwnedStatusBehavior(action);
+    action.behavior = catalogStatusBehavior(action.status, neutralizeRecovery);
     return action;
 }
 

@@ -3,17 +3,16 @@
 #include "BattleAreaEffectSystem.h"
 #include "BattleAttackSystem.h"
 #include "BattleCastLifecycle.h"
+#include "BattleCastSystem.h"
 #include "BattleDamageQueue.h"
 #include "BattleEffectCommandSystem.h"
 #include "BattleEffectIntegrationState.h"
-#include "BattleHealSystem.h"
 #include "BattleHitResolver.h"
 #include "BattleLimits.h"
 #include "BattleMovementPhysics.h"
 #include "BattleOutcome.h"
 #include "BattleRescueCounterAttackConfig.h"
 #include "BattleRescueRepositionSystem.h"
-#include "BattleRuntimeActions.h"
 #include "BattleRuntimeQueues.h"
 #include "BattleRuntimeRandom.h"
 #include "BattleRuntimeUnits.h"
@@ -38,7 +37,6 @@ struct BattleRuntimeState
     BattleMovementState movement;
     BattleAttackState attacks;
     BattleCastLifecycle castLifecycle;
-    BattleHealRuntimeState heals;
     BattleRuntimeRandom random;
     BattleRuntimeRandom talentRandom;
     BattleAreaEffectState areas;
@@ -46,18 +44,12 @@ struct BattleRuntimeState
     BattleEffectCommandRuntimeState effectCommands;
     BattleEffectIntegrationRuntimeState effectIntegration;
     std::map<std::pair<EffectSourceKind, int>, std::string> effectSourceNames;
-    std::set<int> antiComboIds;
-
-    struct DamageState
+    struct AntiComboState
     {
-        bool sortPendingDamageByDefenderMagnitude = false;
-        std::map<int, BattleDamagePresentationStyle> presentationStylesByDefender;
-    } damage;
-
-    struct StatusState
-    {
-        BattleStatusSystemConfig config;
-    } status;
+        std::set<int> ids;
+        std::map<std::pair<int, BattleAttribute>, BattleOpeningAttribute> attributes;
+        EffectCommands openingEffects;
+    } antiCombo;
 
     struct RescueState
     {
@@ -77,16 +69,11 @@ struct BattleRuntimeState
 
     int maximumFrames = kBattleFrameLimit;
 
-    struct MovementPhysicsState
-    {
-        BattleMovementPhysicsConfig config;
-        BattleMovementPhysicsTerrain terrain;
-    } movementPhysics;
-
-    BattleRuntimeActions action;
+    BattleCastConfig castConfig;
+    BattleCastGeometry castGeometry;
 
     BattleProjectileFollowUpContext projectileFollowUps;
-    BattleNextFrameQueues nextFrame;
+    BattlePendingWork pending;
 };
 
 }

@@ -1,9 +1,6 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_RESCUE_REPOSITION_SYSTEM_H
 #define KYS_SRC_BATTLE_BATTLE_RESCUE_REPOSITION_SYSTEM_H
 
-#include "BattleHealSystem.h"
-#include "BattleLogEvent.h"
-#include "BattleVisualEvent.h"
 #include "../Point.h"
 
 #include <optional>
@@ -18,19 +15,7 @@ enum class BattleRescuePullMode
     Execute,
 };
 
-struct BattleRescueUnitSnapshot
-{
-    int id = -1;
-    int team = 0;
-    bool alive = true;
-    bool isSummonedClone = false;
-    int hp = 0;
-    int maxHp = 0;
-    int forcePullProtectRemaining = 0;
-    int forcePullExecuteRemaining = 0;
-    Point cell;
-    BattleHealModifierState healModifiers;
-};
+class BattleRuntimeUnits;
 
 struct BattleRescueCellSnapshot
 {
@@ -50,60 +35,15 @@ struct BattleRescueTeleportDelta
     Pointf destinationPosition;
 };
 
-struct BattleRescueCounterDelta
-{
-    int unitId = -1;
-    int protectRemainingDelta{};
-    int executeRemainingDelta{};
-};
-
-struct BattleRescueHealDelta
-{
-    int targetUnitId = -1;
-    int amount{};
-    std::optional<BattleHealRequest> request;
-};
-
-struct BattleRescueInvincibilityDelta
-{
-    int targetUnitId = -1;
-    int frames{};
-};
-
-struct BattleRescueBasicCounterAttackCommand
-{
-    int attackerUnitId{};
-    int targetUnitId{};
-};
-
-struct BattleRescueRepositionInput
-{
-    BattleRescuePullMode mode = BattleRescuePullMode::Protect;
-    int pulledUnitId = -1;
-    int pullerTeam = 0;
-    std::vector<BattleRescueUnitSnapshot> units;
-};
-
-struct BattleRescueRepositionResult
-{
-    std::optional<BattleRescueTeleportDelta> teleport;
-    BattleRescueCounterDelta counterDelta;
-    BattleRescueHealDelta heal;
-    BattleRescueInvincibilityDelta invincibility;
-    std::optional<BattleRescueBasicCounterAttackCommand> basicCounterAttack;
-    std::vector<BattleLogEvent> logEvents;
-    std::vector<BattleVisualEvent> visualEvents;
-};
-
 class BattleRescueRepositionSystem
 {
 public:
     BattleRescueRepositionSystem() = default;
     explicit BattleRescueRepositionSystem(std::vector<BattleRescueCellSnapshot> cells);
 
-    BattleRescueRepositionResult resolve(const BattleRescueRepositionInput& input);
-    BattleRescueRepositionResult resolveAdjacent(
-        const BattleRescueRepositionInput& input, int pullerUnitId);
+    std::optional<BattleRescueTeleportDelta> destination(
+        const BattleRuntimeUnits& units, int pulledUnitId, BattleRescuePullMode mode,
+        std::optional<int> openingPuller = {});
 
 private:
     struct SearchSpace;

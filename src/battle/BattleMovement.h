@@ -3,39 +3,64 @@
 
 #include "BattleGeometry.h"
 
-#include <cstddef>
-#include <cstdint>
-#include <map>
 #include <memory_resource>
-#include <vector>
+#include <span>
 
 namespace KysChess::Battle
 {
 
-struct BattleMovementPhysicsState;
+enum class MoveBlockReason
+{
+    None,
+    Wall,
+    Ally,
+    Enemy,
+    Reservation,
+};
 
-bool battleMovementTaXueUnstable(const BattleUnitState& unit);
+enum class MovementAction
+{
+    Hold,
+    Move,
+    Dash,
+    AttackReady,
+};
+
+enum class MovementPhysicsStep
+{
+    Pending,
+    Advanced,
+    MovementDash,
+};
+
+// A frame starts with all living fighters in roster order. Physics updates
+// their poses first, then tactical movement runs in engagement order.
+struct BattleMovementUnit
+{
+    int id = -1;
+    int team{};
+    Pointf startPosition;
+    bool wasKnockedBack{};
+    bool wasActionDashing{};
+    BattleMovementPhysicsState motion;
+    BattleMovementAgentState agent;
+    double speed{};
+    double reach{};
+    CombatStyle style = CombatStyle::Melee;
+    bool taXue{};
+    bool canAttack = true;
+    bool canRepositionDuringCooldown{};
+    MovementPhysicsStep physicsStep = MovementPhysicsStep::Pending;
+    MovementAction action = MovementAction::Hold;
+    MoveBlockReason blockReason = MoveBlockReason::None;
+    bool approachingTarget{};
+    std::optional<BattleMovementYieldRequest> pendingYield;
+};
+
 bool battleMovementTaXueUnstable(bool taXue, const BattleMovementPhysicsState& physics);
 
-BattleMovementTerrainLayout makeBattleMovementTerrainLayout(
-    const BattleTerrainGrid& terrain,
-    double tileWidth);
-
-class BattleMovementPlanner
-{
-public:
-    explicit BattleMovementPlanner(BattleMovementPlanInput world);
-
-    BattleTickResult tick();
-    MoveProbe probeMove(const BattleUnitState& unit,
-        Pointf nextPosition,
-        bool ignoreUnits,
-        const std::map<int, Pointf>& reservations = { }) const;
-
-private:
-    BattleMovementPathState localPathState_;
-    BattleMovementPlanInput world_;
-};
+void planMovement(BattleMovementState& state, std::span<BattleMovementUnit> units,
+    std::pmr::memory_resource* memory = std::pmr::get_default_resource());
 
 }    // namespace KysChess::Battle
 

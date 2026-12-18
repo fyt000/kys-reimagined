@@ -454,7 +454,7 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     CHECK(input.units[0].actionPlan->ultimateSkill.id == 102);
     CHECK(input.units[0].skillNames == "平招 絕招");
 
-    const auto resolved = Battle::resolveBattleSetupCombos(input.setup.allyRoster, input.setup);
+    const auto resolved = Battle::resolveBattleSetupCombos(input, 0);
     REQUIRE(resolved.size() == 1);
     const auto progress = chessComboProgress(content.combos().front(), resolved.front());
     CHECK(progress.physicalCount == 1);
@@ -569,10 +569,10 @@ TEST_CASE("incremental GUI drain and headless runner consume identical shared in
     rule.chancePct = 30;
     rule.actions = {{shield}};
     combo.thresholds.push_back({.count = 1, .rules = {rule}});
-    input.setup.comboDefinitions.push_back(combo);
+    input.comboDefinitions.push_back(combo);
 
     const auto headless = HeadlessBattleRunner::run(input);
-    CHECK(headless.finalRuntime.units.requireCore(1).shield
+    CHECK(headless.finalRuntime.units.require(1).shield
         == (prepared.units.front().lethalRecovery ? 10 : 0));
     auto creation = Battle::BattleRuntimeSession::createInitialized(input);
     BattleReportCollector collector;

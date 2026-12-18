@@ -9,33 +9,27 @@ namespace KysChess::GameplayEffects
 namespace
 {
 
-struct SideAttacks final : GameplayEffectDefinition
+struct SideAttacks : EffectFields
 {
-    int 側翼數{};
-    int 展開角度{};
-    int 傷害百分比{};
-    int 側翼起點偏移像素{};
     static constexpr std::string_view Name = "追加側翼攻擊";
-    static constexpr auto Parameters = std::array<Parameter<SideAttacks>, 4>{
-        {Parameter<SideAttacks>{{"側翼數", 0, 1000000}, &SideAttacks::側翼數},
-         Parameter<SideAttacks>{{"展開角度", 0, 1000000}, &SideAttacks::展開角度},
-         Parameter<SideAttacks>{{"傷害百分比", 0, 1000000}, &SideAttacks::傷害百分比},
-         Parameter<SideAttacks>{{"側翼起點偏移像素", 0, 1000000, {}, 0}, &SideAttacks::側翼起點偏移像素}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 側翼數 = field({"側翼數", 1, 1000000});
+    int 展開角度 = field({"展開角度", 0, 1000000});
+    int 傷害百分比 = field({"傷害百分比", 0, 1000000});
+    int 側翼起點偏移像素 = field({"側翼起點偏移像素", 0, 1000000, {}, 0});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
-                           .actions = {EffectAction{
-                               .value = ModifyAttackAction{.pattern = AttackPattern{.kind = AttackPatternKind::Flanks,
-                                                                                    .projectileCount = 側翼數,
-                                                                                    .spreadDegrees = 展開角度,
-                                                                                    .flankSpawnOffsetPixels = 側翼起點偏移像素},
-                                                           .strengthPct = 傷害百分比,
-                                                           .propagation = CastPropagationPolicy::SourceHitRulesOnly,
-                                                           .addToBaseAttack = true}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
+            .actions = {ModifyAttackAction{{.pattern = AttackPattern{.kind = AttackPatternKind::Flanks,
+                                               .projectileCount = 側翼數,
+                                               .spreadDegrees = 展開角度,
+                                               .flankSpawnOffsetPixels = 側翼起點偏移像素},
+                .strengthPct = 傷害百分比,
+                .propagation = CastPropagationPolicy::SourceHitRulesOnly,
+                .addToBaseAttack = true}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         const auto launchNote = 側翼起點偏移像素 > 0 ? "，從身側發出" : "";
         if (style == EffectDescriptionStyle::Full)
@@ -51,32 +45,27 @@ struct SideAttacks final : GameplayEffectDefinition
     }
 };
 
-struct PiercingFan final : GameplayEffectDefinition
+struct PiercingFan : EffectFields
 {
-    int 彈道數{};
-    int 展開角度{};
-    int 傷害百分比{};
     static constexpr std::string_view Name = "扇形貫穿攻擊";
-    static constexpr auto Parameters = std::array<Parameter<PiercingFan>, 3>{
-        {Parameter<PiercingFan>{{"彈道數", 1, 1000}, &PiercingFan::彈道數},
-         Parameter<PiercingFan>{{"展開角度", 0, 1000000}, &PiercingFan::展開角度},
-         Parameter<PiercingFan>{{"傷害百分比", 0, 1000000}, &PiercingFan::傷害百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 彈道數 = field({"彈道數", 1, 1000});
+    int 展開角度 = field({"展開角度", 0, 1000000});
+    int 傷害百分比 = field({"傷害百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
-                           .actions = {EffectAction{.value = ModifyAttackAction{
-                                                        .pattern = AttackPattern{.kind = AttackPatternKind::Fan,
-                                                                                 .projectileCount = 彈道數,
-                                                                                 .spreadDegrees = 展開角度},
-                                                        .strengthPct = 傷害百分比,
-                                                        .through = true,
-                                                        .tracking = false,
-                                                        .sameTargetHitLimit = 1,
-                                                        .propagation = CastPropagationPolicy::SourceHitRulesOnly}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
+            .actions = {ModifyAttackAction{{.pattern = AttackPattern{.kind = AttackPatternKind::Fan,
+                                               .projectileCount = 彈道數,
+                                               .spreadDegrees = 展開角度},
+                .strengthPct = 傷害百分比,
+                .through = true,
+                .tracking = false,
+                .sameTargetHitLimit = 1,
+                .propagation = CastPropagationPolicy::SourceHitRulesOnly}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -89,27 +78,21 @@ struct PiercingFan final : GameplayEffectDefinition
     }
 };
 
-struct CopyLivingAttack final : GameplayEffectDefinition
+struct CopyLivingAttack : EffectFields
 {
-    int 來源數{};
     static constexpr std::string_view Name = "複製存活角色攻擊";
-    static constexpr auto Parameters = std::array<Parameter<CopyLivingAttack>, 1>{
-        {Parameter<CopyLivingAttack>{{"來源數", 1, 1000000}, &CopyLivingAttack::來源數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 來源數 = field({"來源數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::UltimateCommitted,
-            .actions = {EffectAction{
-                .value = StateMachineAction{CopyAttackDefinitionAction{
-                    .sourceUnits = EffectSelector{.kind = EffectSelectorKind::AllLivingUnits,
-                                                  .tieBreak = EffectTieBreak::BattleRandom,
-                                                  .excludeOwner = true},
-                    .filter = CopiedMagicFilter{.conditions = {CopiedMagicCondition::HasUltimateAttackDefinition,
-                                                               CopiedMagicCondition::ExcludesRecursiveEffects}},
-                    .copyCount = 來源數}}}}}};
+        return {EffectRule{.event = EffectEvent::UltimateCommitted,
+            .actions = {
+                CopyAttackDefinitionAction{.sourceUnits = EffectSelector{.kind = EffectSelectorKind::AllLivingUnits,
+                                               .tieBreak = EffectTieBreak::BattleRandom,
+                                               .excludeOwner = true},
+                    .copyCount = 來源數}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -122,93 +105,83 @@ struct CopyLivingAttack final : GameplayEffectDefinition
     }
 };
 
-struct WaveRadiusBonus final : GameplayEffectDefinition
+struct WaveRadiusBonus : EffectFields
 {
-    int 百分比{};
     static constexpr std::string_view Name = "擴散半徑加成";
-    static constexpr auto Parameters = std::array<Parameter<WaveRadiusBonus>, 1>{
-        {Parameter<WaveRadiusBonus>{{"百分比", 1, 1000}, &WaveRadiusBonus::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 百分比 = field({"百分比", 1, 1000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::CastPlanned,
-                           .actions = {EffectAction{.value = ModifyCastAction{.travelPct = 100 + 百分比}}}}};
+        return {
+            EffectRule{.event = EffectEvent::CastPlanned, .actions = {CastDeliveryAction{.travelPct = 100 + 百分比}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("擴散半徑+{}%", 百分比);
     }
 };
 
-struct RangedAttack final : GameplayEffectDefinition
+struct RangedAttack : EffectFields
 {
     static constexpr std::string_view Name = "武功遠程化";
-    static constexpr auto Parameters = std::array<Parameter<RangedAttack>, 0>{{}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::CastPlanned,
-                           .actions = {EffectAction{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}}};
+        return {EffectRule{
+            .event = EffectEvent::CastPlanned, .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return "改用遠距出招";
     }
 };
 
-struct MeleeNormalAttack final : GameplayEffectDefinition
+struct MeleeNormalAttack : EffectFields
 {
     static constexpr std::string_view Name = "普攻近戰化";
-    static constexpr auto Parameters = std::array<Parameter<MeleeNormalAttack>, 0>{};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
             .conditions = {IsUltimateCondition{.expected = false}},
-            .actions = {EffectAction{.value = ModifyCastAction{.rangeMode = CastRangeMode::Melee}}}}};
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Melee}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return "普攻改為近戰";
     }
 };
 
-struct HitIgnoreDefence final : GameplayEffectDefinition
+struct HitIgnoreDefence : EffectFields
 {
-    int 忽略防禦百分比{};
     static constexpr std::string_view Name = "命中忽略防禦";
-    static constexpr auto Parameters = std::array<Parameter<HitIgnoreDefence>, 1>{
-        {Parameter<HitIgnoreDefence>{{"忽略防禦百分比", 0, 1000000}, &HitIgnoreDefence::忽略防禦百分比, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 忽略防禦百分比 = magnitude({"忽略防禦百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .actions = {EffectAction{.value = ModifyDamageAction{
-                                                        .amount = EffectNumber{.flat = 忽略防禦百分比},
-                                                        .operation = DamageModifierOperation::IgnoreDefensePercent}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {ModifyDamageAction{.amount = EffectNumber{.flat = 忽略防禦百分比},
+                .operation = DamageModifierOperation::IgnoreDefensePercent}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("主彈命中時忽略目標{}%防禦", 忽略防禦百分比);
     }
 };
 
-struct HitFlatSkillDamage final : GameplayEffectDefinition
+struct HitFlatSkillDamage : EffectFields
 {
-    int 傷害點數{};
     static constexpr std::string_view Name = "命中技能固定加傷";
-    static constexpr auto Parameters = std::array<Parameter<HitFlatSkillDamage>, 1>{
-        {Parameter<HitFlatSkillDamage>{{"傷害點數", 0, 1000000}, &HitFlatSkillDamage::傷害點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 傷害點數 = field({"傷害點數", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .actions
-                           = {EffectAction{.value = ModifyDamageAction{.amount = EffectNumber{.flat = 傷害點數}}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {ModifyDamageAction{.amount = EffectNumber{.flat = 傷害點數}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("主擊命中：傷害+{}點", 傷害點數);
@@ -216,25 +189,20 @@ struct HitFlatSkillDamage final : GameplayEffectDefinition
     }
 };
 
-struct MissingHealthPureDamage final : GameplayEffectDefinition
+struct MissingHealthPureDamage : EffectFields
 {
-    int 攻擊轉換百分比{};
     static constexpr std::string_view Name = "失血追加純粹傷害";
-    static constexpr auto Parameters = std::array<Parameter<MissingHealthPureDamage>, 1>{
-        {Parameter<MissingHealthPureDamage>{{"攻擊轉換百分比", 0, 1000000}, &MissingHealthPureDamage::攻擊轉換百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 攻擊轉換百分比 = field({"攻擊轉換百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .actions = {EffectAction{
-                               .value = DealDamageAction{
-                                   .amount = EffectNumber{.base = EffectNumberBase::SourceAttack,
-                                                          .multiplierBase = EffectNumberBase::SourceMissingHpRatio,
-                                                          .percent = 攻擊轉換百分比},
-                                   .kind = BattleDamageKind::Pure}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {DealDamageAction{.amount = EffectNumber{.base = EffectNumberBase::AttackByMissingHp,
+                                             .percent = 攻擊轉換百分比},
+                .kind = BattleDamageKind::Pure}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("主擊命中：追加純粹傷害=攻擊×失血比例×{}%", 攻擊轉換百分比);
@@ -242,29 +210,24 @@ struct MissingHealthPureDamage final : GameplayEffectDefinition
     }
 };
 
-struct ReceivedDamageCharge final : GameplayEffectDefinition
+struct ReceivedDamageCharge : EffectFields
 {
-    int 傷害轉換百分比{};
     static constexpr std::string_view Name = "承傷蓄力加傷";
-    static constexpr auto Parameters = std::array<Parameter<ReceivedDamageCharge>, 1>{
-        {Parameter<ReceivedDamageCharge>{{"傷害轉換百分比", 0, 1000000}, &ReceivedDamageCharge::傷害轉換百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 傷害轉換百分比 = field({"傷害轉換百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
-                           .conditions = {DamagePerspectiveCondition{.perspective = DamagePerspective::Received},
-                                          DamageOriginIsAttackCondition{}},
-                           .actions = {EffectAction{.value = StateMachineAction{RecordMaximumDamageAction{}}}}},
-                EffectRule{.event = EffectEvent::AttackCommitted,
-                           .actions = {EffectAction{.value = StateMachineAction{TransferStateValueAction{
-                                                        .destinationSlot = EffectStateSlot::CastMaximumHpDamage}}}}},
-                EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .actions = {EffectAction{
-                               .value = StateMachineAction{ConsumeRecordedMaximumAction{
-                                   .slot = EffectStateSlot::CastMaximumHpDamage, .percent = 傷害轉換百分比}}}}}};
+                    .conditions = {EffectCheck::OwnerReceivedDamage,
+                        EffectCheck::AttackDamage},
+                    .actions = {RecordMaximumDamageAction{}}},
+            EffectRule{.event = EffectEvent::AttackCommitted,
+                .actions = {ChargeCastFromDamageAction{}}},
+            EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+                .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+                .actions = {ConsumeRecordedMaximumAction{.percent = 傷害轉換百分比}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -277,30 +240,25 @@ struct ReceivedDamageCharge final : GameplayEffectDefinition
     }
 };
 
-struct ChanceExecuteWounded final : GameplayEffectDefinition
+struct ChanceExecuteWounded : EffectFields
 {
-    int 機率百分比{};
-    int 生命門檻百分比{};
-    int 處決生命百分比{};
     static constexpr std::string_view Name = "低血機率處決";
-    static constexpr auto Parameters = std::array<Parameter<ChanceExecuteWounded>, 3>{
-        {Parameter<ChanceExecuteWounded>{{"機率百分比", 0, 100}, &ChanceExecuteWounded::機率百分比},
-         Parameter<ChanceExecuteWounded>{{"生命門檻百分比", 0, 1000000}, &ChanceExecuteWounded::生命門檻百分比},
-         Parameter<ChanceExecuteWounded>{{"處決生命百分比", 0, 1000000}, &ChanceExecuteWounded::處決生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 生命門檻百分比 = field({"生命門檻百分比", 0, 100});
+    int 處決生命百分比 = field({"處決生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .conditions = {TargetHpRatioAtMostCondition{.percent = 生命門檻百分比}},
-                           .chancePct = 機率百分比,
-                           .activationLimit = EffectActivationLimit{.maxEvaluations = 1},
-                           .actions = {EffectAction{
-                               .value = DealDamageAction{.amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp,
-                                                                                .percent = 處決生命百分比},
-                                                         .kind = BattleDamageKind::Execute}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .conditions = {TargetHpRatioAtMostCondition{.percent = 生命門檻百分比}},
+            .chancePct = 機率百分比,
+            .activationLimit = EffectActivationLimit{.maxEvaluations = 1},
+            .actions = {DealDamageAction{
+                .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 處決生命百分比},
+                .kind = BattleDamageKind::Execute}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         auto text = std::format("主擊命中：敵人生命≤{}%時，{}%機率處決", 生命門檻百分比, 機率百分比);
         if (style == EffectDescriptionStyle::Full)
@@ -309,28 +267,28 @@ struct ChanceExecuteWounded final : GameplayEffectDefinition
     }
 };
 
-struct TargetSquarePureDamage final : GameplayEffectDefinition
+struct TargetSquarePureDamage : EffectFields
 {
-    int 每星傷害{};
-    int 方形邊長{};
     static constexpr std::string_view Name = "目標周圍純粹傷害";
-    static constexpr auto Parameters = std::array<Parameter<TargetSquarePureDamage>, 2>{
-        {Parameter<TargetSquarePureDamage>{{"每星傷害", 0, 1000000}, &TargetSquarePureDamage::每星傷害},
-         Parameter<TargetSquarePureDamage>{{"方形邊長", 1, 1000000}, &TargetSquarePureDamage::方形邊長}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 每星傷害 = field({"每星傷害", 0, 1000000});
+    int 方形邊長 = field({"方形邊長", 1, 1000000});
+
+    std::string_view parameterError() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
-            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
-            .actions
-            = {EffectAction{.value = DealDamageAction{
-                                .amount = EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100},
-                                .kind = BattleDamageKind::Pure,
-                                .area = DamageArea{.kind = DamageAreaKind::Square, .squareSideTiles = 方形邊長},
-                                .perCast = PerCastHitPolicy{.perTargetLimit = 1}}}}}};
+        if (方形邊長 % 2 == 0) return "方形邊長必須是奇數";
+        return {};
     }
-    std::string describe(EffectDescriptionContext style) const override
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
+            .actions = {DealDamageAction{
+                .amount = EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100},
+                .kind = BattleDamageKind::Pure,
+                .squareSideTiles = 方形邊長}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -342,22 +300,18 @@ struct TargetSquarePureDamage final : GameplayEffectDefinition
     }
 };
 
-struct ClearEnemyProjectiles final : GameplayEffectDefinition
+struct ClearEnemyProjectiles : EffectFields
 {
-    int 清除半徑百分比{};
     static constexpr std::string_view Name = "貫穿清除敵彈";
-    static constexpr auto Parameters = std::array<Parameter<ClearEnemyProjectiles>, 1>{
-        {Parameter<ClearEnemyProjectiles>{{"清除半徑百分比", 1, 1000000}, &ClearEnemyProjectiles::清除半徑百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 清除半徑百分比 = field({"清除半徑百分比", 100, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::AttackCommitted,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
-                       .actions = {EffectAction{
-                           .value = ModifyAttackAction{.through = true, .projectileClearRadiusPct = 清除半徑百分比}}}}};
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
+            .actions = {ModifyAttackAction{{.through = true, .projectileClearRadiusPct = 清除半徑百分比}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -368,32 +322,26 @@ struct ClearEnemyProjectiles final : GameplayEffectDefinition
     }
 };
 
-struct DelayedSameTargetAttacks final : GameplayEffectDefinition
+struct DelayedSameTargetAttacks : EffectFields
 {
-    int 追加次數{};
-    int 間隔幀數{};
-    int 傷害百分比{};
     static constexpr std::string_view Name = "延遲追加連擊";
-    static constexpr auto Parameters = std::array<Parameter<DelayedSameTargetAttacks>, 3>{
-        {Parameter<DelayedSameTargetAttacks>{{"追加次數", 1, 1000}, &DelayedSameTargetAttacks::追加次數},
-         Parameter<DelayedSameTargetAttacks>{{"間隔幀數", 1, 1000000}, &DelayedSameTargetAttacks::間隔幀數},
-         Parameter<DelayedSameTargetAttacks>{{"傷害百分比", 0, 1000000}, &DelayedSameTargetAttacks::傷害百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 追加次數 = field({"追加次數", 1, 1000});
+    int 間隔幀數 = field({"間隔幀數", 1, 1000000});
+    int 傷害百分比 = field({"傷害百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
-            .actions = {EffectAction{
-                .value = ModifyAttackAction{.pattern = AttackPattern{.kind = AttackPatternKind::SamePointSequence,
-                                                                     .projectileCount = 追加次數,
-                                                                     .intervalFrames = 間隔幀數},
-                                            .strengthPct = 傷害百分比,
-                                            .targets = AttackTargetPolicy::SamePoint,
-                                            .propagation = CastPropagationPolicy::SourceHitRulesOnly,
-                                            .addToBaseAttack = true}}}}};
+            .actions = {ModifyAttackAction{{.pattern = AttackPattern{.kind = AttackPatternKind::SamePointSequence,
+                                               .projectileCount = 追加次數,
+                                               .intervalFrames = 間隔幀數},
+                .strengthPct = 傷害百分比,
+                .targets = AttackTargetPolicy::SamePoint,
+                .propagation = CastPropagationPolicy::SourceHitRulesOnly,
+                .addToBaseAttack = true}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -408,27 +356,22 @@ struct DelayedSameTargetAttacks final : GameplayEffectDefinition
     }
 };
 
-struct AttackOrdinalStun final : GameplayEffectDefinition
+struct AttackOrdinalStun : EffectFields
 {
-    int 第幾道攻擊{};
-    int 持續幀數{};
     static constexpr std::string_view Name = "指定連擊眩暈";
-    static constexpr auto Parameters = std::array<Parameter<AttackOrdinalStun>, 2>{
-        {Parameter<AttackOrdinalStun>{{"第幾道攻擊", 1, 1000}, &AttackOrdinalStun::第幾道攻擊},
-         Parameter<AttackOrdinalStun>{{"持續幀數", 1, 1000000}, &AttackOrdinalStun::持續幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 第幾道攻擊 = field({"第幾道攻擊", 1, 1000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                       .conditions = {AttackOrdinalEqualsCondition{.ordinal = 第幾道攻擊 - 1}},
-                       .actions = {EffectAction{.value = ApplyStatusAction{
-                                                    .status = BattleStatusKind::Stun,
-                                                    .durationFrames = 持續幀數,
-                                                    .reapplication = StatusReapplicationPolicy::KeepLongerDuration}}}}};
+        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .conditions = {AttackOrdinalEqualsCondition{.ordinal = 第幾道攻擊 - 1}},
+            .actions = {ApplyStatusAction{.status = BattleStatusKind::Stun,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::Refresh}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -439,40 +382,24 @@ struct AttackOrdinalStun final : GameplayEffectDefinition
     }
 };
 
-struct MatchingAllyFollowup final : GameplayEffectDefinition
+struct MatchingAllyFollowup : EffectFields
 {
-    int 友軍傷害百分比{};
-    int 自身傷害百分比{};
     static constexpr std::string_view Name = "同武功友軍合擊";
-    static constexpr auto Parameters = std::array<Parameter<MatchingAllyFollowup>, 2>{
-        {Parameter<MatchingAllyFollowup>{{"友軍傷害百分比", 0, 1000000}, &MatchingAllyFollowup::友軍傷害百分比},
-         Parameter<MatchingAllyFollowup>{{"自身傷害百分比", 0, 1000000}, &MatchingAllyFollowup::自身傷害百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 友軍傷害百分比 = field({"友軍傷害百分比", 0, 1000000});
+    int 自身傷害百分比 = field({"自身傷害百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
-            .actions = {EffectAction{
-                .value = std::make_shared<ConditionalEffectAction>(ConditionalEffectAction{
-                    .conditions = {OtherLivingAllyUsesBoundMagicCondition{}},
-                    .whenTrue = {EffectAction{
-                        .value = ModifyAttackAction{.strengthPct = 友軍傷害百分比,
-                                                    .targets = AttackTargetPolicy::SameTarget,
-                                                    .propagation = CastPropagationPolicy::SuppressUltimateRules,
-                                                    .addToBaseAttack = true,
-                                                    .source = EffectSelector{.kind = EffectSelectorKind::Allies,
-                                                                             .count = 1,
-                                                                             .excludeOwner = true,
-                                                                             .requiredBoundMagic = true}}}},
-                    .whenFalse = {EffectAction{
-                        .value = ModifyAttackAction{.strengthPct = 自身傷害百分比,
-                                                    .mainProjectile = false,
-                                                    .targets = AttackTargetPolicy::SameTarget,
-                                                    .propagation = CastPropagationPolicy::SuppressUltimateRules,
-                                                    .addToBaseAttack = true}}}})}}}};
+            .actions = {ModifyAttackAction{
+                {.strengthPct = 友軍傷害百分比, .targets = AttackTargetPolicy::SameTarget,
+                    .propagation = CastPropagationPolicy::SuppressUltimateRules, .addToBaseAttack = true},
+                EffectSelector{.kind = EffectSelectorKind::Allies, .count = 1, .excludeOwner = true,
+                    .requiredBoundMagic = true},
+                自身傷害百分比}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -488,22 +415,18 @@ struct MatchingAllyFollowup final : GameplayEffectDefinition
     }
 };
 
-struct HitKnockback final : GameplayEffectDefinition
+struct HitKnockback : EffectFields
 {
-    int 距離格數{};
     static constexpr std::string_view Name = "主彈命中擊退";
-    static constexpr auto Parameters = std::array<Parameter<HitKnockback>, 1>{ { { { "距離格數", 0, 1000000 }, &HitKnockback::距離格數 } } };
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 距離格數 = field({"距離格數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return { EffectRule{ .event = EffectEvent::MainProjectileBeforeDamage,
-            .selector = EffectSelector{ .kind = EffectSelectorKind::HitTarget },
-            .actions
-            = { EffectAction{ .value = ForceMoveAction{ .distanceTiles = 距離格數,
-                                  .collision = ForceMoveCollision::StopBeforeBlocked,
-                                  .blocked = ForceMoveBlockedResult::Shorten } } } } };
+        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {ForceMoveAction{.distanceTiles = 距離格數}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("命中：擊退{}格", 距離格數);
@@ -512,20 +435,17 @@ struct HitKnockback final : GameplayEffectDefinition
     }
 };
 
-struct FixedCastMpCost final : GameplayEffectDefinition
+struct FixedCastMpCost : EffectFields
 {
-    int 消耗內力{};
     static constexpr std::string_view Name = "設定出招耗內";
-    static constexpr auto Parameters = std::array<Parameter<FixedCastMpCost>, 1>{
-        {Parameter<FixedCastMpCost>{{"消耗內力", 0, 1000000}, &FixedCastMpCost::消耗內力}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 消耗內力 = field({"消耗內力", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::CastPlanned,
-                       .actions = {EffectAction{.value = ModifyCastAction{.mpCost = EffectNumber{.flat = 消耗內力}}}}}};
+        return {EffectRule{.event = EffectEvent::CastPlanned,
+            .actions = {SetCastMpCostAction{消耗內力}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：耗{}內", 消耗內力);
@@ -533,29 +453,22 @@ struct FixedCastMpCost final : GameplayEffectDefinition
     }
 };
 
-struct FarthestPureTracking final : GameplayEffectDefinition
+struct FarthestPureTracking : EffectFields
 {
-    int 每星傷害{};
     static constexpr std::string_view Name = "最遠敵人追蹤純粹傷害";
-    static constexpr auto Parameters = std::array<Parameter<FarthestPureTracking>, 1>{
-        {Parameter<FarthestPureTracking>{{"每星傷害", 0, 1000000}, &FarthestPureTracking::每星傷害}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 每星傷害 = field({"每星傷害", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::FarthestEnemy},
-            .actions = {EffectAction{
-                .value = ModifyAttackAction{
-                    .tracking = true,
-                    .mainProjectile = false,
-                    .targets = AttackTargetPolicy::SelectedTargets,
-                    .propagation = CastPropagationPolicy::SuppressUltimateRules,
-                    .addToBaseAttack = true,
-                    .damageOverride = EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100},
-                    .damageKind = BattleDamageKind::Pure}}}}};
+            .actions = {ModifyAttackAction{
+                {.tracking = true, .mainProjectile = false, .targets = AttackTargetPolicy::SelectedTargets,
+                    .propagation = CastPropagationPolicy::SuppressUltimateRules, .addToBaseAttack = true,
+                    .damageKind = BattleDamageKind::Pure},
+                {}, {}, EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -565,38 +478,29 @@ struct FarthestPureTracking final : GameplayEffectDefinition
     }
 };
 
-struct HitPullStunGroup final : GameplayEffectDefinition
+struct HitPullStunGroup : EffectFields
 {
-    int 敵人數{};
-    int 半徑格數{};
-    int 牽引格數{};
-    int 眩暈幀數{};
     static constexpr std::string_view Name = "命中牽引眩暈";
-    static constexpr auto Parameters = std::array<Parameter<HitPullStunGroup>, 4>{
-        {Parameter<HitPullStunGroup>{{"敵人數", 1, 1000}, &HitPullStunGroup::敵人數},
-         Parameter<HitPullStunGroup>{{"半徑格數", 1, 1000000}, &HitPullStunGroup::半徑格數},
-         Parameter<HitPullStunGroup>{{"牽引格數", 0, 1000000}, &HitPullStunGroup::牽引格數},
-         Parameter<HitPullStunGroup>{{"眩暈幀數", 1, 1000000}, &HitPullStunGroup::眩暈幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 敵人數 = field({"敵人數", 1, 1000});
+    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 牽引格數 = field({"牽引格數", 1, 1000000});
+    int 眩暈幀數 = field({"眩暈幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
-                                       .count = 敵人數,
-                                       .radiusTiles = 半徑格數,
-                                       .team = EffectTeamFilter::Enemy,
-                                       .requiredTarget = EffectRequiredTarget::HitTarget},
-            .actions = {EffectAction{.value = ForceMoveAction{.direction = ForceMoveDirection::TowardSource,
-                                                              .distanceTiles = 牽引格數,
-                                                              .collision = ForceMoveCollision::StopBeforeBlocked,
-                                                              .blocked = ForceMoveBlockedResult::Shorten}},
-                        EffectAction{.value = ApplyStatusAction{.status = BattleStatusKind::Stun,
-                                                                .durationFrames = 眩暈幀數,
-                                                                .reapplication
-                                                                = StatusReapplicationPolicy::KeepLongerDuration}}}}};
+                .count = 敵人數,
+                .radiusTiles = 半徑格數,
+                .team = EffectTeamFilter::Enemy,
+                .requiredTarget = EffectRequiredTarget::HitTarget},
+            .actions = {ForceMoveAction{.direction = ForceMoveDirection::TowardSource,
+                            .distanceTiles = 牽引格數},
+                ApplyStatusAction{.status = BattleStatusKind::Stun,
+                    .durationFrames = 眩暈幀數,
+                    .stack = EffectStackPolicy::Refresh}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -611,41 +515,17 @@ struct HitPullStunGroup final : GameplayEffectDefinition
     }
 };
 
-struct BorrowEnemyEffects final : GameplayEffectDefinition
+struct BorrowEnemyEffects : EffectFields
 {
     static constexpr std::string_view Name = "借用敵方絕招效果";
-    static constexpr auto Parameters = std::array<Parameter<BorrowEnemyEffects>, 0>{{}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::CastPlanned,
-            .actions = {EffectAction{
-                .value = StateMachineAction{BorrowEffectRulesAction{
-                    .sourceUnits
-                    = EffectSelector{.kind = EffectSelectorKind::Enemies, .tieBreak = EffectTieBreak::BattleRandom},
-                    .sourceCount = EffectNumber{.base = EffectNumberBase::SourceStar,
-                                                .percent = 50,
-                                                .rounding = EffectRounding::Ceil,
-                                                .minimum = 1,
-                                                .maximum = 2},
-                    .filter = BorrowedRuleFilter{.allowedActionCategories
-                                                 = {BorrowedRuleActionCategory::AttributeModifier,
-                                                    BorrowedRuleActionCategory::DamageModifier,
-                                                    BorrowedRuleActionCategory::ResourceChange,
-                                                    BorrowedRuleActionCategory::HealTransactionModifier,
-                                                    BorrowedRuleActionCategory::Status,
-                                                    BorrowedRuleActionCategory::Damage,
-                                                    BorrowedRuleActionCategory::Attack,
-                                                    BorrowedRuleActionCategory::ForcedMovement,
-                                                    BorrowedRuleActionCategory::Area,
-                                                    BorrowedRuleActionCategory::Cast,
-                                                    BorrowedRuleActionCategory::StateValue,
-                                                    BorrowedRuleActionCategory::DamageMemory,
-                                                    BorrowedRuleActionCategory::DamageAbsorption,
-                                                    BorrowedRuleActionCategory::StatusDamageSettlement}}}}}}}};
+        return {EffectRule{.event = EffectEvent::CastPlanned,
+            .actions = {BorrowEffectRulesAction{
+                .sourceUnits = {.kind = EffectSelectorKind::Enemies, .tieBreak = EffectTieBreak::BattleRandom}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -656,24 +536,19 @@ struct BorrowEnemyEffects final : GameplayEffectDefinition
     }
 };
 
-struct ChanceRepeatCast final : GameplayEffectDefinition
+struct ChanceRepeatCast : EffectFields
 {
-    int 機率百分比{};
     static constexpr std::string_view Name = "機率免費再出招";
-    static constexpr auto Parameters = std::array<Parameter<ChanceRepeatCast>, 1>{
-        {Parameter<ChanceRepeatCast>{{"機率百分比", 0, 100}, &ChanceRepeatCast::機率百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::CastContinuation,
+        return {EffectRule{.event = EffectEvent::CastContinuation,
             .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
             .chancePct = 機率百分比,
-            .actions
-            = {EffectAction{.value = ModifyCastAction{.freeAdditionalCast = true,
-                                                      .propagation = CastPropagationPolicy::SuppressUltimateRules}}}}};
+            .actions = {FreeRepeatAction{}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -683,199 +558,163 @@ struct ChanceRepeatCast final : GameplayEffectDefinition
     }
 };
 
-struct DelayedAlternateFollowup final : GameplayEffectDefinition
+struct DelayedAlternateFollowup : EffectFields
 {
-    int 延遲幀數{};
-    int 傷害百分比{};
-    int 抵擋機率百分比{};
     static constexpr std::string_view Name = "延遲追擊並抵擋";
-    static constexpr auto Parameters = std::array<Parameter<DelayedAlternateFollowup>, 3>{
-        {Parameter<DelayedAlternateFollowup>{{"延遲幀數", 1, 1000000}, &DelayedAlternateFollowup::延遲幀數},
-         Parameter<DelayedAlternateFollowup>{{"傷害百分比", 0, 1000000}, &DelayedAlternateFollowup::傷害百分比},
-         Parameter<DelayedAlternateFollowup>{{"抵擋機率百分比", 0, 100}, &DelayedAlternateFollowup::抵擋機率百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 延遲幀數 = field({"延遲幀數", 1, 1000000});
+    int 傷害百分比 = field({"傷害百分比", 1, 1000000});
+    int 抵擋機率百分比 = field({"抵擋機率百分比", 0, 100});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
-            .actions = {EffectAction{.value = ModifyAttackAction{.runtimeBehavior = DelayedAlternateAttackBehavior{
-                                                                     .delayFrames = 延遲幀數,
-                                                                     .damagePct = 傷害百分比,
-                                                                     .attackerBlockGainChancePct = 抵擋機率百分比}}}}}};
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .actions = {ModifyAttackAction{{.runtimeBehavior = DelayedAlternateAttackBehavior{.delayFrames = 延遲幀數,
+                                               .damagePct = 傷害百分比,
+                                               .attackerBlockGainChancePct = 抵擋機率百分比}}}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("出招{}後以{}%傷害追擊，優先選附近其他敵人。追擊有{}%機率獲得傷害抵擋，限存1次",
             context.duration(延遲幀數), 傷害百分比, 抵擋機率百分比);
     }
 };
 
-struct ChanceHitKnockback final : GameplayEffectDefinition
+struct ChanceHitKnockback : EffectFields
 {
-    int 機率百分比{};
-    int 距離像素{};
-    int 鎖定幀數{};
     static constexpr std::string_view Name = "機率命中擊退";
-    static constexpr auto Parameters = std::array<Parameter<ChanceHitKnockback>, 3>{
-        {Parameter<ChanceHitKnockback>{{"機率百分比", 0, 100}, &ChanceHitKnockback::機率百分比, true},
-         Parameter<ChanceHitKnockback>{{"距離像素", 0, 1000000}, &ChanceHitKnockback::距離像素, true},
-         Parameter<ChanceHitKnockback>{{"鎖定幀數", 1, 1000000}, &ChanceHitKnockback::鎖定幀數, true}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = magnitude({"機率百分比", 0, 100});
+    int 距離像素 = magnitude({"距離像素", 1, 1000000});
+    int 鎖定幀數 = magnitude({"鎖定幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .chancePct = 機率百分比,
-                           .actions
-                           = {EffectAction{.value = ForceMoveAction{.distancePixels = 距離像素,
-                                                                    .lockFrames = 鎖定幀數,
-                                                                    .collision = ForceMoveCollision::StopBeforeBlocked,
-                                                                    .blocked = ForceMoveBlockedResult::Shorten}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .chancePct = 機率百分比,
+            .actions = {ForceMoveAction{.distancePixels = 距離像素,
+                .lockFrames = 鎖定幀數}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("主擊命中時有{}%機率擊退敵人{}像素，限制移動{}",
             機率百分比, 距離像素, context.duration(鎖定幀數));
     }
 };
 
-struct EveryNthHitDamage final : GameplayEffectDefinition
+struct EveryNthHitDamage : EffectFields
 {
-    int 命中次數{};
-    int 傷害百分比{};
     static constexpr std::string_view Name = "每數次命中倍傷";
-    static constexpr auto Parameters = std::array<Parameter<EveryNthHitDamage>, 2>{
-        {Parameter<EveryNthHitDamage>{{"命中次數", 1, 1000}, &EveryNthHitDamage::命中次數},
-         Parameter<EveryNthHitDamage>{{"傷害百分比", 0, 1000000}, &EveryNthHitDamage::傷害百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 命中次數 = field({"命中次數", 2, 1000});
+    int 傷害百分比 = field({"傷害百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::HitBeforeDamage,
+        return {EffectRule{.event = EffectEvent::HitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .everyNthEvent = 命中次數,
-            .actions = {EffectAction{.value = ModifyDamageAction{.stage = DamageModifierStage::AfterDefense,
-                                                                 .amount = EffectNumber{.flat = 傷害百分比},
-                                                                 .operation = DamageModifierOperation::Multiply}}}}};
+            .actions = {ModifyDamageAction{.stage = DamageModifierStage::AfterDefense,
+                .amount = EffectNumber{.flat = 傷害百分比},
+                .operation = DamageModifierOperation::Multiply}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("每命中{}次，該次傷害為原本的{}%", 命中次數, 傷害百分比);
     }
 };
 
-struct PoisonedTargetDamage final : GameplayEffectDefinition
+struct PoisonedTargetDamage : EffectFields
 {
-    int 百分比{};
     static constexpr std::string_view Name = "對中毒敵人增傷";
-    static constexpr auto Parameters = std::array<Parameter<PoisonedTargetDamage>, 1>{
-        {Parameter<PoisonedTargetDamage>{{"百分比", -1000000, 1000000}, &PoisonedTargetDamage::百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 百分比 = field({"百分比", -1000000, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::HitBeforeDamage,
+        return {EffectRule{.event = EffectEvent::HitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .conditions = {TargetHasStateCondition{}},
-            .actions = {EffectAction{.value = ModifyDamageAction{.stage = DamageModifierStage::Final,
-                                                                 .channel = DamageChannel::All,
-                                                                 .amount = EffectNumber{.flat = 百分比},
-                                                                 .operation = DamageModifierOperation::PercentAdd}}}}};
+            .conditions = {EffectCheck::TargetPoisoned},
+            .actions = {ModifyDamageAction{.stage = DamageModifierStage::Final,
+                .channel = DamageChannel::All,
+                .amount = EffectNumber{.flat = 百分比},
+                .operation = DamageModifierOperation::PercentAdd}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("對中毒敵人造成的傷害{:+}%", 百分比);
     }
 };
 
-struct FlatDamageBonus final : GameplayEffectDefinition
+struct FlatDamageBonus : EffectFields
 {
-    int 點數{};
     static constexpr std::string_view Name = "固定傷害加成";
-    static constexpr auto Parameters = std::array<Parameter<FlatDamageBonus>, 1>{
-        {Parameter<FlatDamageBonus>{{"點數", -1000000, 1000000}, &FlatDamageBonus::點數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 點數 = field({"點數", -1000000, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.actions = {EffectAction{.value = ModifyDamageAction{.channel = DamageChannel::All,
-                                                                            .amount = EffectNumber{.flat = 點數}}}}}};
+        return {EffectRule{
+            .actions = {ModifyDamageAction{.channel = DamageChannel::All, .amount = EffectNumber{.flat = 點數}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("造成傷害{:+}點", 點數);
     }
 };
 
-struct ChanceExecuteAfterDamage final : GameplayEffectDefinition
+struct ChanceExecuteAfterDamage : EffectFields
 {
-    int 機率百分比{};
-    int 生命門檻百分比{};
     static constexpr std::string_view Name = "傷害後低血處決";
-    static constexpr auto Parameters = std::array<Parameter<ChanceExecuteAfterDamage>, 2>{
-        {Parameter<ChanceExecuteAfterDamage>{{"機率百分比", 0, 100}, &ChanceExecuteAfterDamage::機率百分比},
-         Parameter<ChanceExecuteAfterDamage>{{"生命門檻百分比", 0, 1000000},
-                                             &ChanceExecuteAfterDamage::生命門檻百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 生命門檻百分比 = field({"生命門檻百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                       .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                       .chancePct = 機率百分比,
-                       .actions = {EffectAction{.value = ModifyDamageAction{
-                                                    .stage = DamageModifierStage::Final,
-                                                    .channel = DamageChannel::All,
-                                                    .amount = EffectNumber{.flat = 生命門檻百分比},
-                                                    .operation = DamageModifierOperation::ExecuteBelowMaxHpPercent}}}}};
+        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .chancePct = 機率百分比,
+            .actions = {ModifyDamageAction{.stage = DamageModifierStage::Final,
+                .channel = DamageChannel::All,
+                .amount = EffectNumber{.flat = 生命門檻百分比},
+                .operation = DamageModifierOperation::ExecuteBelowMaxHpPercent}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("若主擊會使敵人生命低於{}%，有{}%機率處決", 生命門檻百分比, 機率百分比);
     }
 };
 
-struct ChanceCastEnemyHealthDamage final : GameplayEffectDefinition
+struct ChanceCastEnemyHealthDamage : EffectFields
 {
-    int 機率百分比{};
-    int 生命百分比{};
     static constexpr std::string_view Name = "出招全敵生命傷害";
-    static constexpr auto Parameters = std::array<Parameter<ChanceCastEnemyHealthDamage>, 2>{
-        {Parameter<ChanceCastEnemyHealthDamage>{{"機率百分比", 0, 100}, &ChanceCastEnemyHealthDamage::機率百分比},
-         Parameter<ChanceCastEnemyHealthDamage>{{"生命百分比", 0, 1000000}, &ChanceCastEnemyHealthDamage::生命百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 生命百分比 = field({"生命百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::Enemies},
             .chancePct = 機率百分比,
-            .actions
-            = {EffectAction{.value = DealDamageAction{.amount = EffectNumber{.base = EffectNumberBase::TargetCurrentHp,
-                                                                             .percent = 生命百分比,
-                                                                             .minimum = 1},
-                                                      .kind = BattleDamageKind::Effect,
-                                                      .appliesDamageModifiers = false,
-                                                      .triggersHurtInvincibility = false}}}}};
+            .actions = {DealDamageAction{
+                .amount =
+                    EffectNumber{.base = EffectNumberBase::TargetCurrentHp, .percent = 生命百分比, .minimum = 1},
+                .kind = BattleDamageKind::Effect,
+                .appliesDamageModifiers = false,
+                .triggersHurtInvincibility = false}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招時有{}%機率對所有敵人各造成其當前生命{}%的效果傷害", 機率百分比, 生命百分比);
     }
 };
 
-struct SlidingAttack final : GameplayEffectDefinition
+struct SlidingAttack : EffectFields
 {
     static constexpr std::string_view Name = "滑步攻擊";
-    static constexpr auto Parameters = std::array<Parameter<SlidingAttack>, 0>{{}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
-                           .actions
-                           = {EffectAction{.value = ModifyCastAction{.mobility = CastMobilityPolicy::DashAttack}}}}};
+            .actions = {CastDeliveryAction{.mobility = CastMobilityPolicy::DashAttack}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
             return "近戰滑步追擊並追加一招，遠程遇近敵滑步後撤";
@@ -883,55 +722,42 @@ struct SlidingAttack final : GameplayEffectDefinition
     }
 };
 
-struct MissingHealthAttackDamage final : GameplayEffectDefinition
+struct MissingHealthAttackDamage : EffectFields
 {
-    int 攻擊百分比{};
     static constexpr std::string_view Name = "失血增加技能傷害";
-    static constexpr auto Parameters = std::array<Parameter<MissingHealthAttackDamage>, 1>{
-        {Parameter<MissingHealthAttackDamage>{{"攻擊百分比", 0, 1000000}, &MissingHealthAttackDamage::攻擊百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 攻擊百分比 = field({"攻擊百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::HitBeforeDamage,
-                           .actions = {EffectAction{
-                               .value = ModifyDamageAction{
-                                   .amount = EffectNumber{.base = EffectNumberBase::SourceAttack,
-                                                          .multiplierBase = EffectNumberBase::SourceMissingHpRatio,
-                                                          .percent = 攻擊百分比}}}}}};
+            .actions = {ModifyDamageAction{.amount = EffectNumber{.base = EffectNumberBase::AttackByMissingHp,
+                                               .percent = 攻擊百分比}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("依失血比例增加打擊傷害，最高追加攻擊的{}%", 攻擊百分比);
     }
 };
 
-struct ChanceSpiralBleedAttack final : GameplayEffectDefinition
+struct ChanceSpiralBleedAttack : EffectFields
 {
-    int 機率百分比{};
-    int 彈道數{};
-    int 流血層數{};
-    int 基礎幀數{};
-    int 每星幀數{};
     static constexpr std::string_view Name = "機率螺旋流血攻擊";
-    static constexpr auto Parameters = std::array<Parameter<ChanceSpiralBleedAttack>, 5>{
-        {Parameter<ChanceSpiralBleedAttack>{{"機率百分比", 0, 100}, &ChanceSpiralBleedAttack::機率百分比},
-         Parameter<ChanceSpiralBleedAttack>{{"彈道數", 1, 1000}, &ChanceSpiralBleedAttack::彈道數},
-         Parameter<ChanceSpiralBleedAttack>{{"流血層數", 1, 1000}, &ChanceSpiralBleedAttack::流血層數},
-         Parameter<ChanceSpiralBleedAttack>{{"基礎幀數", 1, 1000000}, &ChanceSpiralBleedAttack::基礎幀數},
-         Parameter<ChanceSpiralBleedAttack>{{"每星幀數", 1, 1000000}, &ChanceSpiralBleedAttack::每星幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 彈道數 = field({"彈道數", 1, 1000});
+    int 流血層數 = field({"流血層數", 1, 1000});
+    int 基礎幀數 = field({"基礎幀數", 1, 1000000});
+    int 每星幀數 = field({"每星幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-                           .chancePct = 機率百分比,
-                           .actions = {EffectAction{
-                               .value = ModifyAttackAction{.runtimeBehavior = ExpandingSpiralAttackBehavior{
-                                                               .projectileCount = 彈道數,
-                                                               .bleedStacks = 流血層數,
-                                                               .baseFrames = 基礎幀數,
-                                                               .framesPerStar = 每星幀數}}}}}};
+            .chancePct = 機率百分比,
+            .actions = {ModifyAttackAction{{.runtimeBehavior = ExpandingSpiralAttackBehavior{.projectileCount = 彈道數,
+                                               .bleedStacks = 流血層數,
+                                               .baseFrames = 基礎幀數,
+                                               .framesPerStar = 每星幀數}}}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("出招時有{}%機率追加{}道螺旋攻擊，持續{}＋星級×{}，每次命中施加{}層流血",
             機率百分比, 彈道數, context.duration(基礎幀數),
@@ -939,241 +765,203 @@ struct ChanceSpiralBleedAttack final : GameplayEffectDefinition
     }
 };
 
-struct FastRangedAttack final : GameplayEffectDefinition
+struct FastRangedAttack : EffectFields
 {
-    int 彈速百分比{};
-    int 射程格數{};
     static constexpr std::string_view Name = "高速遠程攻擊";
-    static constexpr auto Parameters = std::array<Parameter<FastRangedAttack>, 2>{
-        {Parameter<FastRangedAttack>{{"彈速百分比", 0, 1000000}, &FastRangedAttack::彈速百分比},
-         Parameter<FastRangedAttack>{{"射程格數", 1, 1000000}, &FastRangedAttack::射程格數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 彈速百分比 = field({"彈速百分比", 0, 1000000});
+    int 射程格數 = field({"射程格數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {
-            EffectRule{.event = EffectEvent::CastPlanned,
-                       .actions = {EffectAction{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged,
-                                                                          .projectileSpeedPct = 彈速百分比,
-                                                                          .selectDistanceOverride = 射程格數}}}}};
+        return {EffectRule{.event = EffectEvent::CastPlanned,
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
+                .projectileSpeedPct = 彈速百分比,
+                .selectDistanceOverride = 射程格數}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("普攻與絕招改為遠程，射程{}格，彈速為原本的{}%", 射程格數, 彈速百分比);
     }
 };
 
-struct FanWaveCast final : GameplayEffectDefinition
+struct FanWaveCast : EffectFields
 {
-    int 彈速百分比{};
     static constexpr std::string_view Name = "扇形氣浪";
-    static constexpr auto Parameters = std::array<Parameter<FanWaveCast>, 1>{
-        {Parameter<FanWaveCast>{{"彈速百分比", 1, 1000000}, &FanWaveCast::彈速百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 彈速百分比 = field({"彈速百分比", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
-            .actions = {EffectAction{.value = ModifyCastAction{
-                .rangeMode = CastRangeMode::Fan, .projectileSpeedPct = 彈速百分比}}}}};
+            .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Fan, .projectileSpeedPct = 彈速百分比}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("普攻與絕招改為扇形氣浪，沿用各招射程，波速為基礎彈速的{}%", 彈速百分比);
     }
 };
 
-struct ChanceHitTrackingAttack final : GameplayEffectDefinition
+struct ChanceHitTrackingAttack : EffectFields
 {
-    int 機率百分比{};
-    int 範圍像素{};
-    int 傷害百分比{};
     static constexpr std::string_view Name = "命中追加追蹤攻擊";
-    static constexpr auto Parameters = std::array<Parameter<ChanceHitTrackingAttack>, 3>{
-        {Parameter<ChanceHitTrackingAttack>{{"機率百分比", 0, 100}, &ChanceHitTrackingAttack::機率百分比},
-         Parameter<ChanceHitTrackingAttack>{{"範圍像素", 0, 1000000}, &ChanceHitTrackingAttack::範圍像素},
-         Parameter<ChanceHitTrackingAttack>{{"傷害百分比", 0, 1000000}, &ChanceHitTrackingAttack::傷害百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 範圍像素 = field({"範圍像素", 1, 1000000});
+    int 傷害百分比 = field({"傷害百分比", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-                           .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                           .chancePct = 機率百分比,
-                           .actions = {EffectAction{
-                               .value = ModifyAttackAction{.runtimeBehavior = NearbyTrackingAttackBehavior{
-                                                               .rangePixels = 範圍像素, .damagePct = 傷害百分比}}}}}};
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .chancePct = 機率百分比,
+            .actions = {ModifyAttackAction{{
+                .runtimeBehavior = NearbyTrackingAttackBehavior{.rangePixels = 範圍像素, .damagePct = 傷害百分比}}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("主擊命中時有{}%機率追擊命中點{}像素內的敵人，各{}%威力", 機率百分比, 範圍像素, 傷害百分比);
     }
 };
 
-struct BlinkAttack final : GameplayEffectDefinition
+struct BlinkAttack : EffectFields
 {
     static constexpr std::string_view Name = "閃擊";
-    static constexpr auto Parameters = std::array<Parameter<BlinkAttack>, 0>{{}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
-                           .actions
-                           = {EffectAction{.value = ModifyCastAction{.mobility = CastMobilityPolicy::BlinkAttack}}}}};
+            .actions = {CastDeliveryAction{.mobility = CastMobilityPolicy::BlinkAttack}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return "出招時瞬移到敵人身旁，交替攻擊隨機敵人與最大生命、防禦綜合最低的敵人";
     }
 };
 
-struct CastClones final : GameplayEffectDefinition
+struct CastClones : EffectFields
 {
-    int 分身數{};
     static constexpr std::string_view Name = "出招生成分身";
-    static constexpr auto Parameters
-        = std::array<Parameter<CastClones>, 1>{{Parameter<CastClones>{{"分身數", 1, 1000}, &CastClones::分身數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
-    {
-        return {
-            EffectRule{.actions = {EffectAction{.value = StateMachineAction{GenerateClonesAction{.count = 分身數}}}}}};
-    }
-    std::string describe(EffectDescriptionContext) const override
+    int 分身數 = field({"分身數", 1, 1000});
+
+    std::vector<EffectRule> buildRules() const
+    { return {EffectRule{.actions = {GenerateClonesAction{.count = 分身數}}}}; }
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("開場時全隊最多生成{}個羈絆成員的分身，優先複製高星成員", 分身數);
     }
 };
 
-struct MpRatioDamage final : GameplayEffectDefinition
+struct MpRatioDamage : EffectFields
 {
-    int 滿內增傷百分比{};
     static constexpr std::string_view Name = "內力比例技能增傷";
-    static constexpr auto Parameters = std::array<Parameter<MpRatioDamage>, 1>{
-        {Parameter<MpRatioDamage>{{"滿內增傷百分比", 0, 1000000}, &MpRatioDamage::滿內增傷百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 滿內增傷百分比 = field({"滿內增傷百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::HitBeforeDamage,
-            .actions = {EffectAction{
-                .value = ModifyDamageAction{.amount = EffectNumber{.base = EffectNumberBase::SourceCurrentMpRatio,
-                                                                   .flat = 100,
-                                                                   .percent = 滿內增傷百分比 * 100},
-                                            .operation = DamageModifierOperation::Multiply}}}}};
+        return {EffectRule{.event = EffectEvent::HitBeforeDamage,
+            .actions = {ModifyDamageAction{.amount = EffectNumber{.base = EffectNumberBase::SourceCurrentMpRatio,
+                                               .flat = 100,
+                                               .percent = 滿內增傷百分比 * 100},
+                .operation = DamageModifierOperation::Multiply}}}};
     }
-    std::string describe(EffectDescriptionContext style) const override
+    std::string describe(EffectDescriptionContext style) const
     {
         return std::format("打擊傷害隨內力比例提高，最多+{}%", 滿內增傷百分比);
     }
 };
 
-struct BouncingAttacks final : GameplayEffectDefinition
+struct BouncingAttacks : EffectFields
 {
-    int 追加命中次數{};
-    int 機率百分比{};
-    int 範圍像素{};
     static constexpr std::string_view Name = "攻擊機率彈射";
-    static constexpr auto Parameters = std::array<Parameter<BouncingAttacks>, 3>{
-        {Parameter<BouncingAttacks>{{"追加命中次數", 1, 1000}, &BouncingAttacks::追加命中次數},
-         Parameter<BouncingAttacks>{{"機率百分比", 0, 100}, &BouncingAttacks::機率百分比},
-         Parameter<BouncingAttacks>{{"範圍像素", 0, 1000000}, &BouncingAttacks::範圍像素}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 追加命中次數 = field({"追加命中次數", 1, 1000});
+    int 機率百分比 = field({"機率百分比", 0, 100});
+    int 範圍像素 = field({"範圍像素", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::AttackCommitted,
-            .actions = {EffectAction{
-                .value = ModifyAttackAction{
-                    .runtimeBehavior = ProjectileBounceAttackBehavior{
-                        .additionalHits = 追加命中次數, .chancePct = 機率百分比, .rangePixels = 範圍像素}}}}}};
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .actions = {ModifyAttackAction{{
+                .runtimeBehavior = ProjectileBounceAttackBehavior{
+                    .additionalHits = 追加命中次數, .chancePct = 機率百分比, .rangePixels = 範圍像素}}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招時有{}%機率獲得彈射；命中後彈向{}像素內最近的未命中敵人，最多追加{}跳", 機率百分比, 範圍像素, 追加命中次數);
     }
 };
 
-struct AdditionalUltimateProjectiles final : GameplayEffectDefinition
+struct AdditionalUltimateProjectiles : EffectFields
 {
-    int 彈道數{};
     static constexpr std::string_view Name = "絕招追加彈道";
-    static constexpr auto Parameters = std::array<Parameter<AdditionalUltimateProjectiles>, 1>{
-        {Parameter<AdditionalUltimateProjectiles>{{"彈道數", 1, 1000}, &AdditionalUltimateProjectiles::彈道數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 彈道數 = field({"彈道數", 1, 1000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
-                           .conditions = {IsUltimateCondition{}},
-                           .actions = {EffectAction{.value = ModifyCastAction{.additionalProjectiles = 彈道數}}}}};
+            .conditions = {IsUltimateCondition{}},
+            .actions = {CastDeliveryAction{.additionalProjectiles = 彈道數}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("遠程絕招命中時追加{0}擊，近戰絕招追加{0}份傷害，由命中點附近的敵人分攤",
             彈道數);
     }
 };
 
-struct DeathExplosionTracking final : GameplayEffectDefinition
+struct DeathExplosionTracking : EffectFields
 {
-    int 生命傷害百分比{};
-    int 範圍格數{};
-    int 目標數{};
-    int 眩暈幀數{};
     static constexpr std::string_view Name = "陣亡追蹤爆炸";
-    static constexpr auto Parameters = std::array<Parameter<DeathExplosionTracking>, 4>{
-        {Parameter<DeathExplosionTracking>{{"生命傷害百分比", 0, 1000000}, &DeathExplosionTracking::生命傷害百分比},
-         Parameter<DeathExplosionTracking>{{"範圍格數", 0, 1000000}, &DeathExplosionTracking::範圍格數},
-         Parameter<DeathExplosionTracking>{{"目標數", 0, 1000000}, &DeathExplosionTracking::目標數},
-         Parameter<DeathExplosionTracking>{{"眩暈幀數", 1, 1000000}, &DeathExplosionTracking::眩暈幀數}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 生命傷害百分比 = field({"生命傷害百分比", 0, 1000000});
+    int 範圍格數 = field({"範圍格數", 1, 1000000});
+    int 目標數 = field({"目標數", 0, 1000000});
+    int 眩暈幀數 = field({"眩暈幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{
-            .event = EffectEvent::UnitDied,
-            .actions = {EffectAction{
-                .value = DealDamageAction{
-                    .amount
-                    = EffectNumber{.base = EffectNumberBase::SourceMaxHp, .percent = 生命傷害百分比, .minimum = 1},
-                    .appliesDamageModifiers = false,
-                    .triggersHurtInvincibility = false,
-                    .areaProjectiles = AreaProjectileDamageDelivery{.rangeTiles = 範圍格數,
-                                                                    .maximumTargets = 目標數,
-                                                                    .stunFrames = 眩暈幀數,
-                                                                    .trackEventSource = true}}}}}};
+        return {EffectRule{.event = EffectEvent::UnitDied,
+            .actions = {DealDamageAction{
+                .amount =
+                    EffectNumber{.base = EffectNumberBase::SourceMaxHp, .percent = 生命傷害百分比, .minimum = 1},
+                .appliesDamageModifiers = false,
+                .triggersHurtInvincibility = false,
+                .areaProjectiles = AreaProjectileDamageDelivery{.rangeTiles = 範圍格數,
+                    .maximumTargets = 目標數,
+                    .stunFrames = 眩暈幀數,
+                    .trackEventSource = true}}}}};
     }
-    std::string describe(EffectDescriptionContext context) const override
+    std::string describe(EffectDescriptionContext context) const
     {
         return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的打擊傷害，無視防禦並眩暈{}",
             範圍格數, 目標數, 生命傷害百分比, context.duration(眩暈幀數));
     }
 };
 
-struct FiveWheelVolley final : GameplayEffectDefinition
+struct FiveWheelVolley : EffectFields
 {
-    int 出招次數{};
-    int 目標數{};
-    int 傷害百分比{};
     static constexpr std::string_view Name = "五輪齊發";
-    static constexpr auto Parameters = std::array<Parameter<FiveWheelVolley>, 3>{{
-        {{"出招次數", 1, 1000}, &FiveWheelVolley::出招次數},
-        {{"目標數", 1, 1000}, &FiveWheelVolley::目標數},
-        {{"傷害百分比", 0, 1000000}, &FiveWheelVolley::傷害百分比}}};
-    std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    int 出招次數 = field({"出招次數", 1, 1000});
+    int 目標數 = field({"目標數", 1, 1000});
+    int 傷害百分比 = field({"傷害百分比", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::NearestEnemies, .count = 目標數},
             .everyNthEvent = 出招次數 == 1 ? 0 : 出招次數,
             .naturalCastsOnly = true,
-            .actions = {EffectAction{.value = ModifyAttackAction{
+            .actions = {ModifyAttackAction{{
                 .pattern = AttackPattern{.kind = AttackPatternKind::MultiTarget, .projectileCount = 目標數},
-                .strengthPct = 傷害百分比, .through = false, .tracking = true,
-                .sameTargetHitLimit = 1, .targets = AttackTargetPolicy::SelectedTargets,
-                .propagation = CastPropagationPolicy::NoEffectRules, .addToBaseAttack = true,
-                .source = EffectSelector{.kind = EffectSelectorKind::Self},
-                .independentProjectile = IndependentProjectile{
-                    .visualEffectId = VFX_FIVE_WHEEL, .speed = 18, .lifetimeFrames = 90, .magicPower = 0},
-                .activationLog = "五輪齊發"}}}}};
+                .strengthPct = 傷害百分比,
+                .through = false,
+                .tracking = true,
+                .sameTargetHitLimit = 1,
+                .targets = AttackTargetPolicy::SelectedTargets,
+                .propagation = CastPropagationPolicy::NoEffectRules,
+                .addToBaseAttack = true,
+                .independentProjectile =
+                    IndependentProjectile{
+                        .visualEffectId = VFX_FIVE_WHEEL, .speed = 18, .lifetimeFrames = 90, .magicPower = 0},
+                .activationLog = "五輪齊發"}, EffectSelector{.kind = EffectSelectorKind::Self}}}}};
     }
-    std::string describe(EffectDescriptionContext) const override
+    std::string describe(EffectDescriptionContext) const
     {
         return std::format("每自主出招{}次，向最近的{}名敵人各發一輪，每輪按自身攻擊與目標防禦計算打擊傷害，倍率{}%", 出招次數, 目標數, 傷害百分比);
     }

@@ -21,11 +21,6 @@ inline bool isBattleOperation(BattleOperationType operation)
         || operation == BattleOperationType::Dash;
 }
 
-inline int battleOperationDamagePct(BattleOperationType)
-{
-    return 100;
-}
-
 inline int battleOperationIndex(BattleOperationType operation)
 {
     assert(isBattleOperation(operation));
