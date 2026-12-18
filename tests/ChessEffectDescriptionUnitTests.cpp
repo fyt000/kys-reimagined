@@ -260,8 +260,8 @@ TEST_CASE("Compound effects describe their complete lifecycle without runtime re
     const auto full = effects.front()->describe(EffectDescriptionStyle::Full);
     CHECK(compact.find("單次受擊損失生命的最高值") != std::string::npos);
     CHECK(compact.find("75%") != std::string::npos);
-    CHECK(full.find("首次命中後消耗") != std::string::npos);
-    CHECK(full.find("各來源獨立記錄") != std::string::npos);
+    CHECK(full.find("主擊首次命中") != std::string::npos);
+    CHECK(full.find("自上次施放絕招以來") != std::string::npos);
     CHECK(full.find("狀態槽") == std::string::npos);
     CHECK(full.find("太極") == std::string::npos);
 }

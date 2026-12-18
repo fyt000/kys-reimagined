@@ -757,16 +757,12 @@ struct GrowingStunAction
 
 struct ChargeCastFromDamageAction {};
 
-struct RecordMaximumDamageAction
-{
-    bool perCast{};
-};
+struct RecordMaximumDamageAction {};
 
 struct ConsumeRecordedMaximumAction
 {
     int percent{};
     bool asShield{};
-    bool perCast = true;
 };
 
 struct StartDamageAbsorptionAction

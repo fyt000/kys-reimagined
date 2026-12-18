@@ -530,6 +530,10 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     }
 
     auto event = CastEventData{pending.effectCast.provenance, input.target.id};
+    // All effects of this ultimate share the same history, including borrowed ones.
+    // Normal attacks, cancelled windups and child casts never spend it.
+    if (input.ultimate)
+        event.highestReceivedHit = std::exchange(record.damage.highestHitSinceLastUltimate, 0);
     // These draws are part of the replay sequence even when the corresponding effects are absent.
     const int targetRoll = state.random.nextInt(std::numeric_limits<int>::max());
     const int cellRoll = state.random.nextInt(std::numeric_limits<int>::max());

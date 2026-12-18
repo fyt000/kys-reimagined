@@ -38,6 +38,7 @@ struct BattleFeignedDeath
 
 struct BattleDefenses
 {
+    int highestHitSinceLastUltimate{};
     int hurtInvincFrames = 0;
     int dualWieldBlocksRemaining = 0;
     BattleStrengthening strengthening{ };

@@ -217,11 +217,7 @@ struct ReceivedDamageCharge : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::DamageResolved,
-                    .conditions = {EffectCheck::OwnerReceivedDamage,
-                        EffectCheck::AttackDamage},
-                    .actions = {RecordMaximumDamageAction{}}},
-            EffectRule{.event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
                 .actions = {ChargeCastFromDamageAction{}}},
             EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
                 .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
@@ -232,11 +228,11 @@ struct ReceivedDamageCharge : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "記下單次受擊損失生命的最高值，下次出招命中時追加記錄值{}%"
-                "的純粹傷害；出招時取走記錄，此次出招首次命中後消耗；護盾吸收的傷害不計入；各來源獨立記錄",
+                "記下自上次施放絕招以來單次受擊損失生命的最高值，施放絕招時結算並重新記錄。"
+                "本次絕招主擊首次命中時，追加記錄值{}%的純粹傷害。護盾吸收的傷害不計入",
                 傷害轉換百分比);
         }
-        return std::format("記下單次受擊損失生命的最高值，下次出招首次命中時追加其{}%的純粹傷害", 傷害轉換百分比);
+        return std::format("記下單次受擊損失生命的最高值，下次絕招主擊首次命中時追加其{}%的純粹傷害", 傷害轉換百分比);
     }
 };
 

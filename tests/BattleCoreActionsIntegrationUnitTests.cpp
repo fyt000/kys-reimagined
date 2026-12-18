@@ -306,6 +306,57 @@ TEST_CASE("Melee normal conversion changes approach and attack delivery while pr
     }
 }
 
+TEST_CASE("Borrowed damage and shield share the caster's highest strike from before planning",
+    "[battle][core][borrow]")
+{
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 1000, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 1000, {300, 100}),
+        runtimeUnitSnapshot(2, 1, 1000, {400, 100}),
+    });
+    auto& caster = state.units.require(0);
+    caster.vitals = {1000, 1000, 100, 100};
+    caster.star = 3;
+    caster.animation.cooldown = 0;
+    auto& ultimate = configureActionPlan(state).ultimateSkill;
+    ultimate.id = 43;
+    ultimate.selectDistance = 4;
+    const auto bind = [&](int owner, int skill, const char* effects) {
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = skill,
+            .ownerUnitId = owner, .sourceTeam = state.units.require(owner).team}, namedRules(effects));
+    };
+    bind(0, 43, "[{類型: 借用敵方絕招效果}]");
+    bind(1, 16, "[{類型: 承傷蓄力加傷, 傷害轉換百分比: 50}]");
+    bind(2, 36, "[{類型: 承傷蓄力護盾, 護盾轉換百分比: 25}]");
+    const auto receive = [&](int amount, BattleDamageKind kind, bool direct = true) {
+        BattleDamageSystem::apply(state, {.attackerUnitId = 1, .defenderUnitId = 0,
+            .baseDamage = amount, .damageKind = kind}, {.directAttack = direct});
+    };
+    caster.setShield(20);
+    receive(100, BattleDamageKind::Skill);
+    receive(120, BattleDamageKind::Pure);
+    receive(150, BattleDamageKind::Skill, false);
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    receive(40, BattleDamageKind::Physical);
+    runToRelease(state);
+    CHECK(caster.shield == 20);
+    CHECK(caster.damage.highestHitSinceLastUltimate == 0);
+
+    receive(140, BattleDamageKind::Physical);
+    int bonus{};
+    for (int frame = 0; frame < 30 && !bonus; ++frame)
+    {
+        const auto result = runBattleFrame(state);
+        for (const auto& log : result.logEvents)
+            if (log.type == BattleLogEventType::Damage && log.damageKind == BattleDamageKind::Pure
+                && log.sourceUnitId == 0)
+                bonus += log.amount;
+    }
+    CHECK(bonus == 40);
+    CHECK(caster.damage.highestHitSinceLastUltimate == 120);
+}
+
 TEST_CASE("Borrowed rules follow the planned cast through release",
           "[battle][core][runtime][borrow][exact-runtime]")
 {
@@ -642,6 +693,7 @@ TEST_CASE("Losing the caster or the last target during windup releases borrowed 
     configureActionPlan(state);
     auto& caster = state.units.require(0);
     caster.operationCount = 1;
+    caster.damage.highestHitSinceLastUltimate = 83;
     state.effectRules.append({ .kind = EffectSourceKind::Magic, .sourceId = 18, .ownerUnitId = 1, .sourceTeam = 1 },
         namedRules("[{類型: 命中眩暈, 持續幀數: 10}]"));
     setTrackedPendingCast(state, 0);
@@ -658,6 +710,7 @@ TEST_CASE("Losing the caster or the last target during windup releases borrowed 
     const auto frame = runBattleFrame(state);
     CHECK(state.units.pendingCastCount() == 0);
     CHECK(caster.operationCount == 1);
+    CHECK(caster.damage.highestHitSinceLastUltimate == 83);
     CHECK(caster.vitals.mp == 20);
     CHECK_FALSE(caster.animation.acting());
     CHECK(caster.animation.actType == -1);
@@ -916,15 +969,18 @@ TEST_CASE("Release emits one projectile and sound and settles the correct MP cos
 {
     auto state = rangedDuel();
     auto& caster = state.units.require(0);
+    caster.damage.highestHitSinceLastUltimate = 19;
     configureActionPlan(state).normalSkill.id = 101;
     auto pending = framePendingCastAction();
     pending.skillPlan.soundId = 55;
     caster.vitals.maxMp = 100;
     int expectedMp{};
+    int expectedHighestHit{};
     SECTION("normal cast adds MP after regeneration")
     {
         caster.vitals.mp = 0;
         expectedMp = state.castConfig.normalCastMpDelta + 1;
+        expectedHighestHit = 19;
         setTrackedPendingCast(state, 0, pending);
     }
     SECTION("ultimate spends its full bar")
@@ -936,6 +992,7 @@ TEST_CASE("Release emits one projectile and sound and settles the correct MP cos
     const auto frame = runBattleFrame(state);
     CHECK_FALSE(caster.pendingCast);
     CHECK(caster.vitals.mp == expectedMp);
+    CHECK(caster.damage.highestHitSinceLastUltimate == expectedHighestHit);
     CHECK(frame.attackSoundIds == std::vector<int>{55});
     CHECK(findVisualEvent(frame, BattleVisualEventType::ProjectileSpawned, 0));
     REQUIRE(state.attacks.active.size() == 1);

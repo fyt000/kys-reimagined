@@ -213,15 +213,14 @@ TEST_CASE("Named effects bind parameters to ordered runtime rules", "[chess][eff
 - 類型: 命中回血
   生命: 23
 )"), effects, rules, id, "可重用效果"));
-    REQUIRE(rules.size() == 4);
-    CHECK(rules[0].event == EffectEvent::DamageResolved);
-    CHECK(rules[1].event == EffectEvent::AttackCommitted);
-    CHECK(rules[2].event == EffectEvent::MainProjectileBeforeDamage);
-    CHECK(rules[3].event == EffectEvent::DamageResolved);
+    REQUIRE(rules.size() == 3);
+    CHECK(rules[0].event == EffectEvent::AttackCommitted);
+    CHECK(rules[1].event == EffectEvent::MainProjectileBeforeDamage);
+    CHECK(rules[2].event == EffectEvent::DamageResolved);
     for (std::size_t i = 0; i < rules.size(); ++i) CHECK(rules[i].id.value == 200 + i);
-    const auto& action = rules[2].actions.front();
+    const auto& action = rules[1].actions.front();
     CHECK(std::get<ConsumeRecordedMaximumAction>(action).percent == 75);
-    CHECK(std::get<ChangeResourceAction>(rules[3].actions.front()).amount.flat == 23);
+    CHECK(std::get<ChangeResourceAction>(rules[2].actions.front()).amount.flat == 23);
     CHECK(effects[0]->describe(EffectDescriptionStyle::Compact).find("75%") != std::string::npos);
 }
 

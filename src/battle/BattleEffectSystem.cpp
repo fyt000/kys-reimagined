@@ -743,9 +743,8 @@ struct CommandEmitter
         return BattleEffectSystem::evaluateNumber(number, context, target);
     }
 
-    int& maximumHit(bool perCast) const
+    int& castMaximumHit() const
     {
-        if (!perCast) return counters[{bound.binding}].maximumHit;
         const auto* cast = effectCastProvenance(context);
         assert(cast);
         return counters[{bound.binding, cast->castId}].maximumHit;
@@ -937,18 +936,20 @@ struct CommandEmitter
             },
             [&](const ChargeCastFromDamageAction&)
             {
-                maximumHit(true) = std::exchange(maximumHit(false), 0);
+                castMaximumHit() = std::get<CastEventData>(context.payload).highestReceivedHit;
             },
-            [&](const RecordMaximumDamageAction& action)
+            [&](const RecordMaximumDamageAction&)
             {
                 const auto& damage = std::get<DamageEventData>(context.payload);
                 if (!matchesDamageChannel(DamageChannel::Strike, battleDamageChannel(damage.damageKind))) return;
-                auto& maximum = maximumHit(action.perCast);
+                auto& maximum = castMaximumHit();
                 maximum = std::max(maximum, damage.finalHpDamage);
             },
             [&](const ConsumeRecordedMaximumAction& action)
             {
-                const int maximum = std::exchange(maximumHit(action.perCast), 0);
+                const int maximum = context.event == EffectEvent::AttackCommitted
+                    ? std::get<CastEventData>(context.payload).highestReceivedHit
+                    : std::exchange(castMaximumHit(), 0);
                 const auto amount = std::int64_t{maximum} * action.percent / 100;
                 if (amount <= 0) return;
                 assert(amount <= std::numeric_limits<int>::max());

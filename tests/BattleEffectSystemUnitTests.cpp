@@ -1083,65 +1083,30 @@ TEST_CASE("BattleEffectSystem does not suppress defender and death-owner rules w
     CHECK(death.front().metadata.binding.ownerUnitId == defender.id);
 }
 
-TEST_CASE("承傷蓄力 commits the highest received strike once and keeps later hits for the next cast", "[battle][effect]")
+TEST_CASE("承傷蓄力 keeps each ultimate's charge until its first main hit", "[battle][effect]")
 {
     auto state = effectDuel();
-    bool shield{};
-    SECTION("shield on release")
-    {
-        shield = true;
-        state.effectRules.append(magicBinding(88), namedRules("[{類型: 承傷蓄力護盾, 護盾轉換百分比: 50}]"));
-    }
-    SECTION("extra damage on contact")
-    {
-        state.effectRules.append(magicBinding(88), namedRules("[{類型: 承傷蓄力加傷, 傷害轉換百分比: 50}]"));
-    }
-    const BattleEffectEventHeaderInput owner{ .ownerUnitId = 1 };
-    auto incoming = attackProvenance(3);
-    incoming.cast.sourceUnitId = 2;
-    const auto receive = [&](int amount, EffectDamageOrigin origin)
-    {
-        dispatchEffects(state, owner, EffectEvent::DamageResolved, DamageEventData{
-            .origin = std::move(origin), .attackerBefore = makeUnit(2, 1, 1000, 1000),
-            .defenderBefore = makeUnit(1, 0, 1000, 1000),
-            .finalHpDamage = amount, .damageKind = BattleDamageKind::Skill,
-        });
-    };
+    state.effectRules.append(magicBinding(88), namedRules("[{類型: 承傷蓄力加傷, 傷害轉換百分比: 50}]"));
+    const BattleEffectEventHeaderInput owner{.ownerUnitId = 1};
     auto attack = attackProvenance(88);
-    const auto release = [&]
+    for (int id : {1, 2})
     {
-        return dispatchEffects(state, owner, EffectEvent::AttackCommitted, CastEventData{.provenance = attack.cast});
-    };
-    const auto hit = [&]
-    {
-        return dispatchEffects(state, owner, EffectEvent::MainProjectileBeforeDamage,
-            AttackEventData{.provenance = attack, .targetUnitId = 2});
-    };
-
-    receive(900, EffectRuleDamageOrigin{});
-    receive(420, incoming);
-    receive(100, incoming);
-    if (shield)
-    {
-        const auto commands = release();
-        REQUIRE(commands.size() == 1);
-        const auto& gain = std::get<ChangeResourceEffectCommand>(commands.front().value);
-        CHECK(gain.resource == BattleResource::Shield);
-        CHECK(gain.resolvedAmount() == 210);
-        CHECK(release().empty());
-        return;
+        attack.cast.castId = BattleCastId(id);
+        dispatchEffects(state, owner, EffectEvent::AttackCommitted,
+            CastEventData{.provenance = attack.cast, .highestReceivedHit = id * 100});
     }
-    CHECK(release().empty());
-    receive(700, incoming);
-    auto first = hit();
-    REQUIRE(first.size() == 1);
-    CHECK(std::get<DealDamageEffectCommand>(first.front().value).amount == 210);
-    CHECK(hit().empty());
-    attack.cast.castId = BattleCastId(2);
-    release();
-    auto second = hit();
-    REQUIRE(second.size() == 1);
-    CHECK(std::get<DealDamageEffectCommand>(second.front().value).amount == 350);
+    for (int id : {2, 1})
+    {
+        attack.cast.castId = BattleCastId(id);
+        const auto hit = [&] {
+            return dispatchEffects(state, owner, EffectEvent::MainProjectileBeforeDamage,
+                AttackEventData{.provenance = attack, .targetUnitId = 2});
+        };
+        const auto first = hit();
+        REQUIRE(first.size() == 1);
+        CHECK(std::get<DealDamageEffectCommand>(first.front().value).amount == id * 50);
+        CHECK(hit().empty());
+    }
 }
 
 TEST_CASE("出招傷害轉盾 uses the highest damage of each overlapping cast", "[battle][effect]")

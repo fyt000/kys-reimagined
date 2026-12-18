@@ -99,6 +99,7 @@ struct CastEventData
     BattleCastProvenance provenance;
     int targetUnitId = -1;
     bool scheduledMpBarRelease{};
+    int highestReceivedHit{};
 };
 
 struct AttackEventData

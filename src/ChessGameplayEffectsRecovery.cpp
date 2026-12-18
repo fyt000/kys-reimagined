@@ -220,7 +220,7 @@ struct CastDamageShield : EffectFields
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
                     .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AttackDamage},
-                    .actions = {RecordMaximumDamageAction{.perCast = true}}},
+                    .actions = {RecordMaximumDamageAction{}}},
             EffectRule{.event = EffectEvent::CastSettled,
                 .actions = {ConsumeRecordedMaximumAction{.percent = 護盾轉換百分比, .asShield = true}}}};
     }
@@ -264,23 +264,19 @@ struct ReceivedDamageShield : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::DamageResolved,
-                    .conditions = {EffectCheck::OwnerReceivedDamage,
-                        EffectCheck::AttackDamage},
-                    .actions = {RecordMaximumDamageAction{}}},
-            EffectRule{.event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
                 .actions = {ConsumeRecordedMaximumAction{
-                    .percent = 護盾轉換百分比, .asShield = true, .perCast = false}}}};
+                    .percent = 護盾轉換百分比, .asShield = true}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "記下單次受擊損失生命的最高值，下次出招時將記錄值的{}%轉為護盾；結算後清空，護盾吸收的傷害不計入",
+                "記下自上次施放絕招以來單次受擊損失生命的最高值，施放絕招時將記錄值的{}%轉為護盾並重新記錄。護盾吸收的傷害不計入",
                 護盾轉換百分比);
         }
-        return std::format("記下單次受擊損失生命的最高值，下次出招時將其{}%轉為護盾", 護盾轉換百分比);
+        return std::format("記下單次受擊損失生命的最高值，下次施放絕招時將其{}%轉為護盾", 護盾轉換百分比);
     }
 };
 

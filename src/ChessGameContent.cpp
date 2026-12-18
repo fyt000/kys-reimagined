@@ -482,9 +482,9 @@ ChessSha256 actionContentHash(const EffectAction& action)
             else if constexpr (std::is_same_v<T, ChargeCastFromDamageAction>)
                 return stateHash(1, 0, 1);
             else if constexpr (std::is_same_v<T, RecordMaximumDamageAction>)
-                return stateHash(2, int{typed.perCast}, static_cast<int>(DamageChannel::Strike));
+                return stateHash(2, 1, static_cast<int>(DamageChannel::Strike));
             else if constexpr (std::is_same_v<T, ConsumeRecordedMaximumAction>)
-                return stateHash(3, int{typed.perCast}, int{typed.asShield}, typed.percent, true);
+                return stateHash(3, 1, int{typed.asShield}, typed.percent, true);
             else if constexpr (std::is_same_v<T, StartDamageAbsorptionAction>)
                 return stateHash(4, 2, typed.absorbedPct, typed.durationFrames,
                     true, selectorContentHash(typed.returnTargets()),

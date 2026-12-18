@@ -421,6 +421,11 @@ BattleDamageResult BattleDamageSystem::apply(
         const int before = vitals.hp;
         loseHp(defender, hpDamage, request.triggersDefenseEffects, state.talentRandom, result);
         result.finalHpDamage = std::max(0, before - vitals.hp);
+        if (modifiers.directAttack && attacker != &defender && isStrikeDamage(result.damageKind))
+        {
+            auto& highest = defender.damage.highestHitSinceLastUltimate;
+            highest = std::max(highest, result.finalHpDamage);
+        }
     }
     result.finalMpDamage = std::min(request.mpDamage, std::max(0, vitals.mp));
     vitals.mp -= result.finalMpDamage;
