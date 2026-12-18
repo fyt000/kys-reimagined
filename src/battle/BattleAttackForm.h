@@ -70,7 +70,8 @@ struct BattleAttackTagConfig
     {
         double castReachPixels = 135.0;
         int travelDecayPct = 67;
-        int normalSpeedPct = 80;
+        double normalRadiusPixels = 240.0;
+        double ultimateRadiusPixels = 290.0;
         int ultimateBonusPct = 30;
     } ring;
 
@@ -114,12 +115,6 @@ inline constexpr double battleAttackExtraTravelPixels(const BattleAttackTagConfi
 {
     if (form == BattleAttackForm::Fan) return ultimate ? tags.fan.ultimateExtraTravelPixels : tags.fan.normalExtraTravelPixels;
     return 0.0;
-}
-
-inline constexpr double battleAttackTravelSpeed(const BattleAttackTagConfig& tags, BattleAttackForm form,
-    bool ultimate, double projectileSpeed)
-{
-    return form == BattleAttackForm::Ring && !ultimate ? projectileSpeed * (tags.ring.normalSpeedPct / 100.0) : projectileSpeed;
 }
 
 inline constexpr std::int64_t battleTravelStrength(std::int64_t strength, int decayPct, int frame, int totalFrames)

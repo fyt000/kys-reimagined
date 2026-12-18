@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <ranges>
 #include <vector>
 
@@ -88,13 +89,22 @@ double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int se
         + (selectDistance - 1) * geometry.projectileTravelPerSelectDistance;
 }
 
-int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed,
-    double extraTravelPixels, int travelPct)
+BattleAttackTravel battleAttackTravel(const BattleCastGeometry& geometry, const BattleAttackTagConfig& tags,
+    BattleAttackForm form, bool ultimate, int selectDistance, double speed, int travelPct)
 {
     assert(speed > 0.0);
+    if (form == BattleAttackForm::Ring)
+    {
+        const double radius = (ultimate ? tags.ring.ultimateRadiusPixels : tags.ring.normalRadiusPixels)
+            * travelPct / 100.0;
+        // Fit the wave to whole simulation frames without shortening its radius.
+        const int frames = std::max(1, static_cast<int>(std::round(radius / speed)));
+        return {radius / frames, frames};
+    }
+    const double extraTravelPixels = battleAttackExtraTravelPixels(tags, form, ultimate);
     const double travel = std::max(0.0, battleProjectileTravelDistance(geometry, selectDistance) + extraTravelPixels)
         * travelPct / 100.0;
-    return std::max(1, static_cast<int>(travel / speed));
+    return {speed, std::max(1, static_cast<int>(travel / speed))};
 }
 
 int advanceOperationCountAfterCommittedCast(int operationCount,
@@ -241,9 +251,10 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
     {
         const double speed = projectileSpeedForSkill(input.state.castGeometry, selectedSkill);
         hit.skillProjectileSpeed = speed;
-        hit.velocity = scaled(facing, battleAttackTravelSpeed(tags, form, ultimate, speed));
-        hit.totalFrame = projectileFramesForSelectDistance(input.state.castGeometry, selectedSkill.selectDistance, speed,
-            battleAttackExtraTravelPixels(tags, form, ultimate), selectedSkill.travelPct);
+        const auto travel = battleAttackTravel(input.state.castGeometry, tags, form, ultimate,
+            selectedSkill.selectDistance, speed, selectedSkill.travelPct);
+        hit.velocity = scaled(facing, travel.speed);
+        hit.totalFrame = travel.frames;
         hit.through = form == BattleAttackForm::Ranged;
         if (isBattleWave(hit.attackForm))
         {

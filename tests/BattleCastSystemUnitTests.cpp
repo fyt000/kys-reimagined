@@ -148,6 +148,26 @@ TEST_CASE("Melee strengthens on the third normal strike and resets after an ulti
     CHECK(advanceOperationCountAfterCommittedCast(1, false, BattleOperationType::Dash, 2) == 1);
 }
 
+TEST_CASE("Ring radius is independent of skill range and speed", "[battle][cast]")
+{
+    auto state = castingDuel(BattleOperationType::RangedProjectile);
+    state.attacks.tagConfig.ring.normalRadiusPixels = 247;
+    state.castGeometry.projectileBaseTravel = 500;
+    const auto cast = [&](int range, int speedPct, int travelPct = 100) {
+        auto input = duelCast(state, {.id = 1, .selectDistance = range, .projectileSpeedMultiplierPct = speedPct,
+            .travelPct = travelPct, .form = BattleAttackForm::Ring}, false);
+        return input.release(BattleOperationType::RangedProjectile).front().initial;
+    };
+    const auto slow = cast(1, 100);
+    const auto fast = cast(7, 200);
+    CHECK(slow.totalFrame == 21);
+    CHECK(fast.totalFrame == 10);
+    CHECK(slow.velocity.norm() * slow.totalFrame == Catch::Approx(247));
+    CHECK(fast.velocity.norm() * fast.totalFrame == Catch::Approx(247));
+    const auto expanded = cast(7, 200, 120);
+    CHECK(expanded.velocity.norm() * expanded.totalFrame == Catch::Approx(296.4));
+}
+
 TEST_CASE("The delivered attack determines the ultimate bonus after range conversion", "[battle][cast]")
 {
     using enum BattleAttackForm;
@@ -168,13 +188,13 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         CHECK(fan.additionalHitStrengthPcts.empty());
         const auto ring = cast(operation, Ring, true);
         CHECK(ring.totalFrame == 24);
+        CHECK(ring.velocity.norm() * ring.totalFrame == Catch::Approx(290));
         CHECK(ring.strengthPct == 130);
         CHECK(ring.additionalHitStrengthPcts.empty());
         const auto normalRing = cast(operation, Ring, false);
         CHECK(normalRing.strengthPct == 100);
-        CHECK(ring.velocity.norm() == Catch::Approx(state.castGeometry.projectileSpeed));
-        CHECK(normalRing.totalFrame == ring.totalFrame);
-        CHECK(normalRing.velocity.norm() == Catch::Approx(0.8 * state.castGeometry.projectileSpeed));
+        CHECK(normalRing.totalFrame == 20);
+        CHECK(normalRing.velocity.norm() * normalRing.totalFrame == Catch::Approx(240));
         const auto chain = cast(operation, Chain, true);
         const auto ordinaryChain = cast(operation, Chain, false);
         CHECK(chain.bounces.native == ordinaryChain.bounces.native + 1);

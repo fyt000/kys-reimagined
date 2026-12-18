@@ -352,9 +352,8 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
         const bool fan = form == Fan;
         const auto& cast = rules.castGeometry;
         const double speed = cast.projectileSpeed * settings.projectileSpeedPct / 100.0;
-        const double extraTravel = Battle::battleAttackExtraTravelPixels(tags, form, ultimate);
-        const double waveSpeed = Battle::battleAttackTravelSpeed(tags, form, ultimate, speed);
-        const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, extraTravel, travelPct);
+        const auto travel = Battle::battleAttackTravel(cast, tags, form, ultimate, settings.selectDistance, speed, travelPct);
+        const double radius = travel.speed * travel.frames;
         result.shape = fan ? "fan_wave" : "ring_wave";
         const int edgeStrength = 100 - tags.travelDecayPct(form);
         result.geometry.text += std::format("，{}約{:.0f}像素", fan ? "向前掃" : "向外擴散", radius);

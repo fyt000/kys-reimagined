@@ -916,7 +916,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
     {
         configureCasting(state);
         state.castGeometry.projectileSpeed = 10;
-        state.castGeometry.projectileBaseTravel = 100;
+        state.attacks.tagConfig.ring.normalRadiusPixels = 82;
         BattleCastInput input{state, state.units.require(0), state.units.require(1),
             {.id = 301, .magicType = 1, .visualEffectId = 77, .magicPower = 480, .form = BattleAttackForm::Ring}};
         auto attacks = input.release(input.skill.operation());
@@ -927,9 +927,9 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
         const auto moved = std::ranges::find(result.visualEvents, BattleVisualEventType::ProjectileMoved,
             &BattleVisualEvent::type);
         REQUIRE(moved != result.visualEvents.end());
-        CHECK(moved->velocity.x == Catch::Approx(8));
-        CHECK(moved->position.x == Catch::Approx(108));
-        CHECK(moved->travelTarget.x == Catch::Approx(180));
+        CHECK(moved->velocity.x == Catch::Approx(10.25));
+        CHECK(moved->position.x == Catch::Approx(110.25));
+        CHECK(moved->travelTarget.x == Catch::Approx(182));
         expectedTrackingSpeed = 10;
     }
 

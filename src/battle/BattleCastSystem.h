@@ -35,8 +35,14 @@ struct BattleCastGeometry
 };
 
 double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance);
-int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed,
-    double extraTravelPixels = 0.0, int travelPct = 100);
+struct BattleAttackTravel
+{
+    double speed;
+    int frames;
+};
+
+BattleAttackTravel battleAttackTravel(const BattleCastGeometry& geometry, const BattleAttackTagConfig& tags,
+    BattleAttackForm form, bool ultimate, int selectDistance, double speed, int travelPct);
 
 struct BattleCastConfig
 {

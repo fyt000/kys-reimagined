@@ -779,10 +779,11 @@ TEST_CASE("BattleFrameRunner_TypedSpiralBleedCarriesCastLineageAndWork", "[battl
     pending.skillPlan.id = 301;
     bool ultimate = true;
     SECTION("ultimate projectile") {}
-    SECTION("a normal ring shrinks its wavefront and preserves spiral growth")
+    SECTION("fitting a normal ring to whole frames preserves spiral growth")
     {
         ultimate = false;
         state.castGeometry.projectileSpeed = 10;
+        state.attacks.tagConfig.ring.normalRadiusPixels = 82;
         cast.normalSkill.form = BattleAttackForm::Ring;
         pending.skillPlan = cast.normalSkill;
     }
@@ -808,7 +809,7 @@ TEST_CASE("BattleFrameRunner_TypedSpiralBleedCarriesCastLineageAndWork", "[battl
             return attack.state.attackForm == BattleAttackForm::Ring;
         });
         REQUIRE(wave != attacks.end());
-        CHECK(wave->state.velocity.norm() == Catch::Approx(8));
+        CHECK(wave->state.velocity.norm() == Catch::Approx(10.25));
     }
     REQUIRE(spiralIt->provenance.valid());
     CHECK(spiralIt->provenance.cast.magicId == 301);

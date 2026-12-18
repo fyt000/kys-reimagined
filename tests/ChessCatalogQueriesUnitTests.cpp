@@ -485,6 +485,8 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     magic.BattleProjectileSpeedPct = 180;
     ChessGameContentData data;
     data.attackTags.ring.travelDecayPct = 67;
+    data.attackTags.ring.normalRadiusPixels = 218;
+    data.attackTags.ring.ultimateRadiusPixels = 275;
     data.attackTags.chain.normalBounces = 3;
     data.attackTags.chain.ultimateBounces = 4;
     data.attackTags.chain.bounceRangePixels = 173;
@@ -508,7 +510,7 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     CHECK(ring.geometry.text.contains("向外擴散約218像素"));
     CHECK(ring.geometry.text.contains("威力漸降至33%"));
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry.text.contains("向外擴散約272像素"));
+    CHECK(ultimateRing.geometry.text.contains("向外擴散約275像素"));
     CHECK(ultimateRing.geometry.text.contains("威力漸降至33%"));
     CHECK(ultimateRing.geometry.text.contains("主擊威力+30%"));
     auto expandedRingMagic = magic;
