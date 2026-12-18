@@ -10,7 +10,7 @@ from pathlib import Path
 from .delivery import verify_movie
 from .media import sha256, verify_file
 
-BIN = Path("build/windows-ninja-debug/src")
+BIN = Path("x64/Debug")
 GAME = Path("work/game-dev")
 
 
@@ -22,7 +22,7 @@ def add_commands(commands):
     demo.add_argument("--output", type=Path, default=Path("output/studio/demo"))
     take = commands.add_parser("capture", help="Record a YAML take using the developer-only native host")
     take.add_argument("script", type=Path)
-    take.add_argument("--host", type=Path, default=BIN / "kys_capture.exe")
+    take.add_argument("--host", type=Path, default=BIN / "kys_studio.exe")
     take.add_argument("--output", type=Path, required=True, help="Lossless .mkv destination")
     take.add_argument("--save", type=Path, required=True)
     take.add_argument("--opponent", type=Path, help="Second hard-mode save for offline PvP")
@@ -233,7 +233,7 @@ def capture(args):
     if path.exists() or sidecar.exists():
         raise ValueError("Take already exists. Choose a new name for the MKV and JSON")
     if not args.host.is_file():
-        raise ValueError("Build the kys_capture CMake target or pass --host")
+        raise ValueError("Build the kys_studio desktop target or pass --host")
     if not (args.data_root / "resource").is_dir():
         raise ValueError("Pass --data-root pointing to staged game assets")
     job["data"] = args.data_root.resolve().as_posix()
@@ -297,7 +297,7 @@ def capture(args):
                 code = native.wait()
             if code:
                 detail = (scratch / "log").read_text(encoding="utf-8", errors="replace")
-                raise RuntimeError(f"kys_capture exited with {code}\n{detail[-1600:]}")
+                raise RuntimeError(f"kys_studio exited with {code}\n{detail[-1600:]}")
             result.check_returncode()
             report = yaml.safe_load((scratch / "report.yaml").read_text(encoding="utf-8"))
             verify_movie(clip, report["frames"] if job["until_end"] else job["frames"])

@@ -202,16 +202,19 @@ if [ ! -f "${INSTALL_DIR}/include/stb_vorbis.c" ]; then
         -o "${INSTALL_DIR}/include/stb_vorbis.c"
 fi
 
+cmake -DDESTINATION="${INSTALL_DIR}/include" -DWORK_DIR="${DEPS_DIR}" \
+    -P "${SCRIPT_DIR}/InstallTinySoundFont.cmake"
+
 # ============================================================
 # 8. SDL3_mixer (sound effects and post-mix output)
 # ============================================================
 echo "--- Building SDL3_mixer ---"
-SDLMIXER_DIR="${DEPS_DIR}/SDL_mixer"
-if [ ! -f "${INSTALL_DIR}/lib/libSDL3_mixer.a" ]; then
+SDLMIXER_DIR="${DEPS_DIR}/SDL_mixer-3.2.6"
+if [ ! -f "${INSTALL_DIR}/lib/libSDL3_mixer.a" ] || [ ! -f "${SDLMIXER_DIR}/build_wasm/install_manifest.txt" ]; then
     if [ ! -d "${SDLMIXER_DIR}" ]; then
         cd "${DEPS_DIR}"
-        git clone --depth 1 --branch prerelease-3.1.2 \
-            https://github.com/libsdl-org/SDL_mixer.git
+        git clone --depth 1 --branch release-3.2.6 \
+            https://github.com/libsdl-org/SDL_mixer.git "${SDLMIXER_DIR}"
     fi
     mkdir -p "${SDLMIXER_DIR}/build_wasm"
     cd "${SDLMIXER_DIR}/build_wasm"

@@ -28,6 +28,7 @@
           ]
         },
         "sdl3-mixer",
+        "tinysoundfont",
         "sdl3-ttf"
       ]
     },

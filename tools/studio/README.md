@@ -12,15 +12,14 @@ uv sync --frozen --extra studio --extra test
 python -m tools studio --help
 ```
 
-For Chinese titles and captions, the editor reads `NotoSerifSC-VF.ttf`, `NotoSansSC-VF.ttf` and `simkai.ttf` from the Windows Fonts directory. Set `KYS_STUDIO_FONTS` to another directory containing those files if needed. Capture, inspection, SRT export and review sheets need no title fonts. Ordinary game builds and tools installs have no studio dependency.
+For Chinese titles and captions, the editor reads `NotoSerifSC-VF.ttf`, `NotoSansSC-VF.ttf` and `simkai.ttf` from the Windows Fonts directory. Set `KYS_STUDIO_FONTS` to another directory containing those files if needed. Capture, inspection, SRT export and review sheets need no title fonts. Desktop builds include the native capture host without requiring Python Studio packages or FFmpeg.
 
 ## Record a new take
 
-Start with [staged game assets](../../assets/README.md#fresh-checkout-or-worktree). Build the two desktop targets from the same checkout. The [capture host](native/main.cpp) is excluded from default CMake builds and release packages. It starts the real SDL game renderer in a hidden window. It needs a working desktop video driver. Python passes a validated job and private copies of the saves into an isolated temporary working directory. FFmpeg receives BGRA pixels over a pipe. No raw video is staged on disk.
+Start with [staged game assets](../../assets/README.md#fresh-checkout-or-worktree). Build the CLI and [capture host](../../studio/StudioMain.cpp) from the same checkout. Normal desktop solution and CMake builds include both. Release packages omit the capture host. It starts the real SDL game renderer in a hidden window. It needs a working desktop video driver. Python passes a validated job and private copies of the saves into an isolated temporary working directory. FFmpeg receives BGRA pixels over a pipe. No raw video is staged on disk.
 
 ```powershell
-pwsh -NoProfile -File tools/Build-Cached.ps1 -Target kys_chess_cli
-pwsh -NoProfile -File tools/Build-Cached.ps1 -Target kys_capture
+pwsh -NoProfile -File .github/build-command.ps1
 python -m tools studio demo
 $local = 'output/studio/demo/local.json'
 $opponent = 'output/studio/demo/opponent.json'
@@ -35,10 +34,10 @@ python -m tools studio capture tools/studio/examples/paper.yaml --save $local --
 `demo` plays two seeded hard-mode starts through the JSONL CLI, buys two pieces per team and exports checkpoints. It also exports the three opening choices before any decision in `backbone.json`, `alliance.json` and `gambler.json`. For `lineup.json` it plays three Easy campaign fights and stops at equipment selection with a deployed team. Substitute a private save or a checkpoint from a later decision to record a themed hub, challenge or final encounter. To reconstruct an earlier decision from a compatible replay, use the CLI's sequence number and choose a fresh output path.
 
 ```powershell
-.\build\windows-ninja-debug\src\kys_chess_cli.exe replay-prefix $local --sequence 1 --output output/studio/demo/first-purchase.json --data-root work/game-dev --config-root config
+.\x64\Debug\kys_chess_cli.exe replay-prefix $local --sequence 1 --output output/studio/demo/first-purchase.json --data-root work/game-dev --config-root config
 ```
 
-Use `--host`, `demo --cli` and `--data-root` to override the cached Windows executables and staged `work/game-dev` directory. Match the rules, assets and executable. The recorder audits the journal and compares the reconstructed state, randomness and snapshot hash. Offline takes use the game's hard-mode verifier on **both** saves and the same arena setup as the game. A rules mismatch stops the take. Keep verified historical footage or use the matching historical build when simulation changes invalidate a replay.
+Use `--host`, `demo --cli` and `--data-root` to override the default Windows executables in `x64/Debug/` and staged `work/game-dev` directory. For cached CMake builds, point both executable options to the corresponding binaries under `build/windows-ninja-debug/src/`. Match the rules, assets and executable. The recorder audits the journal and compares the reconstructed state, randomness and snapshot hash. Offline takes use the game's hard-mode verifier on **both** saves and the same arena setup as the game. A rules mismatch stops the take. Keep verified historical footage or use the matching historical build when simulation changes invalidate a replay.
 
 ### Take scripts
 
@@ -61,7 +60,7 @@ Each new take writes a lossless RGB MKV and a JSON file of the same name. Keep t
 
 ### Native UI regression checks
 
-Record the relevant scripts before editing. Use the demo local checkpoint for ordinary takes. For each `reward` scene, use the matching demo save. Both `conversion.yaml` and `keyboard.yaml` use `backbone.json`. For example, `alliance.yaml` takes `--save output/studio/demo/alliance.json`. After rebuilding `kys_capture`, repeat with a fresh output path. Use the same save, staged assets and renderer. The suggested sample counts show the checkpoints in each script about every five frames.
+Record the relevant scripts before editing. Use the demo local checkpoint for ordinary takes. For each `reward` scene, use the matching demo save. Both `conversion.yaml` and `keyboard.yaml` use `backbone.json`. For example, `alliance.yaml` takes `--save output/studio/demo/alliance.json`. After rebuilding `kys_studio`, repeat with a fresh output path. Use the same save, staged assets and renderer. The suggested sample counts show the checkpoints in each script about every five frames.
 
 | Take | Frames | Samples | What to check |
 | --- | ---: | ---: | --- |

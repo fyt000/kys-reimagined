@@ -26,7 +26,6 @@ list(REMOVE_ITEM SRC_LIST ${MUSIC_SOURCES})
 include_directories(
     ../src
     ../include
-    ../others
     ${WASM_DEPS_DIR}/include
 )
 

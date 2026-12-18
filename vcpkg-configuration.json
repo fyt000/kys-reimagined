@@ -1,6 +1,6 @@
 {
   "overlay-ports": [
-    "ports/boost-cobalt"
+    "ports"
   ],
   "registries": [
     {

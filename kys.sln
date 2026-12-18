@@ -20,6 +20,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys_protocol", "src\kys_pro
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys_game_support", "src\kys_game_support.vcxproj", "{44133787-FACA-4636-8C55-B941EF0259CD}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys_studio", "studio\kys_studio.vcxproj", "{E827FC48-9E04-4318-9FB9-A033CF2D63D7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -30,6 +32,10 @@ Global
 		{44133787-FACA-4636-8C55-B941EF0259CD}.Debug|x64.Build.0 = Debug|x64
 		{44133787-FACA-4636-8C55-B941EF0259CD}.Release|x64.ActiveCfg = Release|x64
 		{44133787-FACA-4636-8C55-B941EF0259CD}.Release|x64.Build.0 = Release|x64
+		{E827FC48-9E04-4318-9FB9-A033CF2D63D7}.Debug|x64.ActiveCfg = Debug|x64
+		{E827FC48-9E04-4318-9FB9-A033CF2D63D7}.Debug|x64.Build.0 = Debug|x64
+		{E827FC48-9E04-4318-9FB9-A033CF2D63D7}.Release|x64.ActiveCfg = Release|x64
+		{E827FC48-9E04-4318-9FB9-A033CF2D63D7}.Release|x64.Build.0 = Release|x64
 		{224251AB-9818-4FFB-A060-2C21373C9891}.Debug|x64.ActiveCfg = Debug|x64
 		{224251AB-9818-4FFB-A060-2C21373C9891}.Debug|x64.Build.0 = Debug|x64
 		{224251AB-9818-4FFB-A060-2C21373C9891}.Release|x64.ActiveCfg = Release|x64

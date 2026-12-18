@@ -25,7 +25,7 @@ if ([string]::IsNullOrWhiteSpace($DepsDir))
     else
     {
         $DepsDir = $paths.VcpkgWasm
-        if ($Development -and !(Test-Path (Join-Path $DepsDir 'lib'))) {
+        if ($Development -and !(Test-Path (Join-Path $DepsDir 'include/tinysoundfont/tsf.h'))) {
             Install-WasmDependencies -Paths $paths
         }
     }

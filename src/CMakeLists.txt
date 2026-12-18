@@ -8,8 +8,6 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-link_directories("${KYS_ROOT}/local/lib/x64")
-
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(libzip CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
@@ -36,8 +34,6 @@ set(KYS_COMMON_INCLUDES
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${KYS_ROOT}/include"
     "${KYS_ROOT}/mod"
-    "${KYS_ROOT}/others"
-    "${KYS_ROOT}/local/include"
 )
 
 set(KYS_COMMON_DEFINITIONS WITH_NETWORK)
@@ -154,14 +150,14 @@ endif()
 
 if(KYS_BUILD_GRAPHICAL_COMPONENTS)
     find_package(Boost CONFIG REQUIRED COMPONENTS cobalt)
-    kys_collect_support_sources(KYS_GAME_SUPPORT_SOURCES "${KYS_ROOT}")
+    find_path(TINYSOUNDFONT_INCLUDE_DIR tinysoundfont/tsf.h REQUIRED)
     kys_collect_top_level_sources(KYS_GAME_LIB_SOURCES "${KYS_ROOT}")
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES ${KYS_CHESS_CORE_SOURCES})
     get_filename_component(KYS_ENTRY_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/kys.cpp" REALPATH)
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES "${KYS_ENTRY_SOURCE}")
 
-    add_library(kys_game_lib STATIC ${KYS_GAME_LIB_SOURCES} ${KYS_GAME_SUPPORT_SOURCES})
-    target_include_directories(kys_game_lib PUBLIC ${KYS_COMMON_INCLUDES})
+    add_library(kys_game_lib STATIC ${KYS_GAME_LIB_SOURCES})
+    target_include_directories(kys_game_lib PUBLIC ${KYS_COMMON_INCLUDES} PRIVATE "${TINYSOUNDFONT_INCLUDE_DIR}")
     target_compile_definitions(kys_game_lib PUBLIC ${KYS_COMMON_DEFINITIONS})
     target_link_libraries(kys_game_lib PUBLIC
         Boost::cobalt
@@ -212,10 +208,10 @@ if(KYS_BUILD_GAME)
     target_link_libraries(kys PRIVATE kys_game_lib)
 
     if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
-        add_executable(kys_capture EXCLUDE_FROM_ALL "${KYS_ROOT}/tools/studio/native/main.cpp")
-        target_link_libraries(kys_capture PRIVATE kys_game_lib)
+        add_executable(kys_studio "${KYS_ROOT}/studio/StudioMain.cpp")
+        target_link_libraries(kys_studio PRIVATE kys_game_lib)
         if(WIN32)
-            target_sources(kys_capture PRIVATE kys_utf8.manifest)
+            target_sources(kys_studio PRIVATE kys_utf8.manifest)
         endif()
     endif()
 
@@ -267,8 +263,8 @@ if(TARGET kys)
         endforeach()
     endif()
     add_dependencies(kys kys_game_config)
-    if(TARGET kys_capture)
-        add_dependencies(kys_capture kys_game_config)
+    if(TARGET kys_studio)
+        add_dependencies(kys_studio kys_game_config)
     endif()
 endif()
 
@@ -434,7 +430,7 @@ if(KYS_STAGE_DEBUG_DLLS)
         DEPENDS ${runtime_dlls}
         VERBATIM)
     add_custom_target(kys_runtime_dlls DEPENDS ${staged_dlls})
-    foreach(executable IN ITEMS kys_effect_schema_codegen kys kys_capture kys_tests kys_chess_cli)
+    foreach(executable IN ITEMS kys_effect_schema_codegen kys kys_studio kys_tests kys_chess_cli)
         if(TARGET ${executable})
             add_dependencies(${executable} kys_runtime_dlls)
         endif()
@@ -443,7 +439,7 @@ endif()
 
 if(MSVC)
     foreach(target IN ITEMS kys_battle_core kys_chess_core kys_protocol kys_effect_schema_codegen
-                            kys_game_lib kys kys_capture kys_chess_cli kys_tests)
+                            kys_game_lib kys kys_studio kys_chess_cli kys_tests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /Zc:preprocessor /utf-8)
             if(CMAKE_GENERATOR MATCHES "Visual Studio")

@@ -1,0 +1,3 @@
+# Shared by the vcpkg port and the standalone WASM dependency build.
+set(TSF_REV a3621a19c6504885cd9583e6e26c35bc954fc8ec)
+set(TSF_SHA512 0b457f174b2fdd23a8df62d4d7164116457ace9c2b74f46ac9e2e5f64019d0ccd3004d04a9f7a24628e8a0483578bdca63176bce24576a16331a08757527db3a)

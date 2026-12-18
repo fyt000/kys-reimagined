@@ -2,3 +2,4 @@ assets/cc/*.txt text eol=lf
 assets/**/*.png binary
 assets/**/*.webp binary
 assets/**/*.zip binary
+ports/tinysoundfont/*.patch -text whitespace=-blank-at-eol,-space-before-tab

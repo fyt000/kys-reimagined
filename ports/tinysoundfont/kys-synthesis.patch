@@ -1,0 +1,202 @@
+--- a/tsf.h
++++ b/tsf.h
+@@ -14,10 +14,12 @@
+    [OPTIONAL] #define TSF_MEMCPY, TSF_MEMSET to avoid string.h
+    [OPTIONAL] #define TSF_POW, TSF_POWF, TSF_EXPF, TSF_LOG, TSF_TAN, TSF_LOG10, TSF_SQRT to avoid math.h
+ 
++   KYS local changes: expose generators 15 and 16, accept per-channel
++   vibrato depth, and apply the shipped bank's two velocity filter routes.
++
+    NOT YET IMPLEMENTED
+-     - Support for ChorusEffectsSend and ReverbEffectsSend generators
+      - Better low-pass filter without lowering performance too much
+-     - Support for modulators
++     - General support for modulators
+ 
+    LICENSE (MIT)
+ 
+@@ -431,8 +433,10 @@
+ 	unsigned int group, offset, end, loop_start, loop_end;
+ 	int transpose, tune, pitch_keycenter, pitch_keytrack;
+ 	float attenuation, pan;
++	float chorusSend, reverbSend;
+ 	struct tsf_envelope ampenv, modenv;
+ 	int initialFilterQ, initialFilterFc;
++	tsf_s16 velocityToCutoff, velocityToResonance;
+ 	int modEnvToPitch, modEnvToFilterFc, modLfoToFilterFc, modLfoToVolume;
+ 	float delayModLFO;
+ 	int freqModLFO, modLfoToPitch;
+@@ -454,7 +458,7 @@
+ 	struct tsf_region* region;
+ 	double pitchInputTimecents, pitchOutputFactor;
+ 	double sourceSamplePosition;
+-	float  noteGainDB, panFactorLeft, panFactorRight;
++	float  noteGainDB, panFactorLeft, panFactorRight, initialFilterFc;
+ 	unsigned int playIndex, loopStart, loopEnd;
+ 	struct tsf_voice_envelope ampenv, modenv;
+ 	struct tsf_voice_lowpass lowpass;
+@@ -567,8 +571,8 @@
+ 		{ GEN_UINT_ADD15                   , _TSFREGIONOFFSET(unsigned int, end                  ) }, //12 EndAddrsCoarseOffset
+ 		{ GEN_INT   | GEN_INT_LIMIT960     , _TSFREGIONOFFSET(         int, modLfoToVolume       ) }, //13 ModLfoToVolume
+ 		{ 0                                , (0                                                  ) }, //   Unused
+-		{ 0                                , (0                                                  ) }, //15 ChorusEffectsSend (unsupported)
+-		{ 0                                , (0                                                  ) }, //16 ReverbEffectsSend (unsupported)
++		{ GEN_FLOAT | GEN_FLOAT_MAX1000    , _TSFREGIONOFFSET(       float, chorusSend           ) }, //15 ChorusEffectsSend
++		{ GEN_FLOAT | GEN_FLOAT_MAX1000    , _TSFREGIONOFFSET(       float, reverbSend           ) }, //16 ReverbEffectsSend
+ 		{ GEN_FLOAT | GEN_FLOAT_LIMITPAN   , _TSFREGIONOFFSET(       float, pan                  ) }, //17 Pan
+ 		{ 0                                , (0                                                  ) }, //   Unused
+ 		{ 0                                , (0                                                  ) }, //   Unused
+@@ -705,6 +709,25 @@
+ 	else p->sustain = 1.0f - (p->sustain / 1000.0f);
+ }
+ 
++// KYS: resolve only the instrument routes used by the bundled SoundFont.
++// The bank also disables the default linear velocity cutoff on some zones.
++// TSF has no implicit velocity filter, so those zero amounts need no action.
++static void tsf_region_filter_modulators(struct tsf_region* region, const struct tsf_hydra* hydra, const struct tsf_hydra_ibag* bag)
++{
++	int i;
++	for (i = bag->instModNdx; i < bag[1].instModNdx && i < hydra->imodNum; ++i)
++	{
++		const struct tsf_hydra_imod* m = &hydra->imods[i];
++		if (m->modTransOper != 0) continue;
++		// Negative concave note velocity -> cutoff in cents.
++		if (m->modSrcOper == 0x0502 && m->modDestOper == 8 && m->modAmtSrcOper == 0)
++			region->velocityToCutoff = m->modAmount;
++		// Positive concave velocity -> resonance in cB, gated by the low half of velocity.
++		if (m->modSrcOper == 0x0402 && m->modDestOper == 9 && m->modAmtSrcOper == 0x0d02)
++			region->velocityToResonance = m->modAmount;
++	}
++}
++
+ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int fontSampleCount)
+ {
+ 	enum { GenInstrument = 41, GenKeyRange = 43, GenVelRange = 44, GenSampleID = 53 };
+@@ -795,6 +818,7 @@
+ 						// Generators.
+ 						struct tsf_region zoneRegion = instRegion;
+ 						int hadSampleID = 0;
++						tsf_region_filter_modulators(&zoneRegion, hydra, pibag);
+ 						for (pigen = hydra->igens + pibag->instGenNdx, pigenEnd = hydra->igens + pibag[1].instGenNdx; pigen != pigenEnd; pigen++)
+ 						{
+ 							if (pigen->genOper == GenSampleID)
+@@ -844,9 +868,6 @@
+ 						// Handle instrument's global zone.
+ 						if (pibag == hydra->ibags + pinst->instBagNdx && !hadSampleID)
+ 							instRegion = zoneRegion;
+-
+-						// Modulators (TODO)
+-						//if (ibag->instModNdx < ibag[1].instModNdx) addUnsupportedOpcode("any modulator");
+ 					}
+ 					hadGenInstrument = 1;
+ 				}
+@@ -1217,9 +1238,10 @@
+ 	v->pitchOutputFactor = v->region->sample_rate / (tsf_timecents2Secsd(v->region->pitch_keycenter * 100.0) * outSampleRate);
+ }
+ 
+-static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, int numSamples)
++static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, int numSamples, float channelVibrato)
+ {
+ 	struct tsf_region* region = v->region;
++	const float vibratoDepth = region->vibLfoToPitch + channelVibrato;
+ 	float* input = f->fontSamples;
+ 	float* outL = outputBuffer;
+ 	float* outR = (f->outputmode == TSF_STEREO_UNWEAVED ? outL + numSamples : TSF_NULL);
+@@ -1227,7 +1249,6 @@
+ 	// Cache some values, to give them at least some chance of ending up in registers.
+ 	TSF_BOOL updateModEnv = (region->modEnvToPitch || region->modEnvToFilterFc);
+ 	TSF_BOOL updateModLFO = (v->modlfo.delta && (region->modLfoToPitch || region->modLfoToFilterFc || region->modLfoToVolume));
+-	TSF_BOOL updateVibLFO = (v->viblfo.delta && (region->vibLfoToPitch));
+ 	TSF_BOOL isLooping    = (v->loopStart < v->loopEnd);
+ 	unsigned int tmpLoopStart = v->loopStart, tmpLoopEnd = v->loopEnd;
+ 	double tmpSampleEndDbl = (double)region->end, tmpLoopEndDbl = (double)tmpLoopEnd + 1.0;
+@@ -1237,18 +1258,18 @@
+ 	TSF_BOOL dynamicLowpass = (region->modLfoToFilterFc || region->modEnvToFilterFc);
+ 	float tmpSampleRate = f->outSampleRate, tmpInitialFilterFc, tmpModLfoToFilterFc, tmpModEnvToFilterFc;
+ 
+-	TSF_BOOL dynamicPitchRatio = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch);
++	TSF_BOOL dynamicPitchRatio = (region->modLfoToPitch || region->modEnvToPitch || vibratoDepth);
+ 	double pitchRatio;
+-	float tmpModLfoToPitch, tmpVibLfoToPitch, tmpModEnvToPitch;
++	float tmpModLfoToPitch, tmpModEnvToPitch;
+ 
+ 	TSF_BOOL dynamicGain = (region->modLfoToVolume != 0);
+ 	float noteGain = 0, tmpModLfoToVolume;
+ 
+-	if (dynamicLowpass) tmpInitialFilterFc = (float)region->initialFilterFc, tmpModLfoToFilterFc = (float)region->modLfoToFilterFc, tmpModEnvToFilterFc = (float)region->modEnvToFilterFc;
++	if (dynamicLowpass) tmpInitialFilterFc = v->initialFilterFc, tmpModLfoToFilterFc = (float)region->modLfoToFilterFc, tmpModEnvToFilterFc = (float)region->modEnvToFilterFc;
+ 	else tmpInitialFilterFc = 0, tmpModLfoToFilterFc = 0, tmpModEnvToFilterFc = 0;
+ 
+-	if (dynamicPitchRatio) pitchRatio = 0, tmpModLfoToPitch = (float)region->modLfoToPitch, tmpVibLfoToPitch = (float)region->vibLfoToPitch, tmpModEnvToPitch = (float)region->modEnvToPitch;
+-	else pitchRatio = tsf_timecents2Secsd(v->pitchInputTimecents) * v->pitchOutputFactor, tmpModLfoToPitch = 0, tmpVibLfoToPitch = 0, tmpModEnvToPitch = 0;
++	if (dynamicPitchRatio) pitchRatio = 0, tmpModLfoToPitch = (float)region->modLfoToPitch, tmpModEnvToPitch = (float)region->modEnvToPitch;
++	else pitchRatio = tsf_timecents2Secsd(v->pitchInputTimecents) * v->pitchOutputFactor, tmpModLfoToPitch = 0, tmpModEnvToPitch = 0;
+ 
+ 	if (dynamicGain) tmpModLfoToVolume = (float)region->modLfoToVolume * 0.1f;
+ 	else noteGain = tsf_decibelsToGain(v->noteGainDB), tmpModLfoToVolume = 0;
+@@ -1268,7 +1289,7 @@
+ 		}
+ 
+ 		if (dynamicPitchRatio)
+-			pitchRatio = tsf_timecents2Secsd(v->pitchInputTimecents + (v->modlfo.level * tmpModLfoToPitch + v->viblfo.level * tmpVibLfoToPitch + v->modenv.level * tmpModEnvToPitch)) * v->pitchOutputFactor;
++			pitchRatio = tsf_timecents2Secsd(v->pitchInputTimecents + (v->modlfo.level * tmpModLfoToPitch + v->viblfo.level * vibratoDepth + v->modenv.level * tmpModEnvToPitch)) * v->pitchOutputFactor;
+ 
+ 		if (dynamicGain)
+ 			noteGain = tsf_decibelsToGain(v->noteGainDB + (v->modlfo.level * tmpModLfoToVolume));
+@@ -1281,7 +1302,8 @@
+ 
+ 		// Update LFOs.
+ 		if (updateModLFO) tsf_voice_lfo_process(&v->modlfo, blockSamples);
+-		if (updateVibLFO) tsf_voice_lfo_process(&v->viblfo, blockSamples);
++		// Pressure can arrive or return mid-note. Keep phase even at zero depth.
++		tsf_voice_lfo_process(&v->viblfo, blockSamples);
+ 
+ 		switch (f->outputmode)
+ 		{
+@@ -1550,6 +1572,13 @@
+ 	return 1;
+ }
+ 
++// SF2 concave unipolar curve, evaluated only at note-on for matching regions.
++static float tsf_concave_velocity(int value)
++{
++	if (value >= 127) return 127.0f / 128.0f;
++	return (float)(-40.0 / 96.0 * TSF_LOG10((127 - value) / 127.0));
++}
++
+ TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
+ {
+ 	short midiVelocity = (short)(vel * 127);
+@@ -1643,8 +1672,22 @@
+ 		tsf_voice_envelope_setup(&voice->modenv, &region->modenv, key, midiVelocity, TSF_FALSE, f->outSampleRate);
+ 
+ 		// Setup lowpass filter.
+-		lowpassFc = (region->initialFilterFc <= 13500 ? tsf_cents2Hertz((float)region->initialFilterFc) / f->outSampleRate : 1.0f);
++		// Keep velocity offsets on this voice, including under a moving filter envelope.
++		voice->initialFilterFc = (float)region->initialFilterFc;
++		if (region->velocityToCutoff)
++		{
++			voice->initialFilterFc += region->velocityToCutoff * tsf_concave_velocity(127 - midiVelocity);
++			if (voice->initialFilterFc < 1500) voice->initialFilterFc = 1500;
++			if (voice->initialFilterFc > 13500) voice->initialFilterFc = 13500;
++		}
++		lowpassFc = tsf_cents2Hertz(voice->initialFilterFc) / f->outSampleRate;
+ 		lowpassFilterQDB = region->initialFilterQ / 10.0f;
++		if (region->velocityToResonance && midiVelocity < 64)
++		{
++			lowpassFilterQDB += region->velocityToResonance * tsf_concave_velocity(midiVelocity) / 10.0f;
++			if (lowpassFilterQDB < 0) lowpassFilterQDB = 0;
++			if (lowpassFilterQDB > 96) lowpassFilterQDB = 96;
++		}
+ 		voice->lowpass.QInv = 1.0 / TSF_POW(10.0, (lowpassFilterQDB / 20.0));
+ 		voice->lowpass.z1 = voice->lowpass.z2 = 0;
+ 		voice->lowpass.active = (lowpassFc < 0.499f);
+@@ -1741,7 +1784,7 @@
+ 	if (!flag_mixing) TSF_MEMSET(buffer, 0, (f->outputmode == TSF_MONO ? 1 : 2) * sizeof(float) * samples);
+ 	for (; v != vEnd; v++)
+ 		if (v->playingPreset != -1)
+-			tsf_voice_render(f, v, buffer, samples);
++			tsf_voice_render(f, v, buffer, samples, 0.0f);
+ }
+ 
+ static void tsf_channel_setup_voice(tsf* f, struct tsf_voice* v)

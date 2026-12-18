@@ -1,4 +1,5 @@
 {
+  "overlay-ports": ["../ports/tinysoundfont"],
   "registries": [
     {
       "kind": "git",

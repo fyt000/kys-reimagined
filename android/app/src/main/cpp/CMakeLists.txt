@@ -35,7 +35,6 @@ add_library(main SHARED ${KYS_SRC})
 target_include_directories(main PRIVATE
     "${KYS_ROOT}/src"
     "${KYS_ROOT}/include"
-    "${KYS_ROOT}/others"
 )
 
 # Match the Android vcpkg triplet for Boost.Asio's inline allocation functions.

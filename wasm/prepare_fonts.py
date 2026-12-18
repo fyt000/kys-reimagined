@@ -92,14 +92,10 @@ def yaml_text(value):
 
 def collect_characters(project_dir, game_dir):
     characters = ASCII.copy()  # Numbers, timestamps, keys and generated filenames.
-    for directory in ('src', 'others'):
-        directory_path = project_dir / directory
-        if not directory_path.is_dir():
-            continue
-        for path in sorted(directory_path.rglob('*')):
-            if path.suffix in SOURCE_SUFFIXES and 'unit_test' not in path.parts:
-                for text in cpp_text(path.read_text(encoding='utf-8-sig')):
-                    characters.update(text)
+    for path in sorted((project_dir / "src").rglob("*")):
+        if path.suffix in SOURCE_SUFFIXES and 'unit_test' not in path.parts:
+            for text in cpp_text(path.read_text(encoding='utf-8-sig')):
+                characters.update(text)
 
     # Canonical configuration (including chess_roles/magics/items/submaps) plus staged config and changelog.
     for directory in (project_dir / 'config', game_dir / 'config'):

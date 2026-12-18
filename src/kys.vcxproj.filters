@@ -1,180 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <ClCompile Include="UiSdlDriver.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="ChessSelectionScreen.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="ChessBattleOverview.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="ChessExpeditionSummary.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="AtlasManager.cpp">
-      <Filter>texture</Filter>
-    </ClCompile>
-    <ClCompile Include="Application.cpp">
-      <Filter>application</Filter>
-    </ClCompile>
-    <ClCompile Include="UISave.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="Button.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="SubScene.cpp">
-      <Filter>scene</Filter>
-    </ClCompile>
-    <ClCompile Include="TitleScene.cpp">
-      <Filter>scene</Filter>
-    </ClCompile>
-    <ClCompile Include="GameUtil.cpp">
-      <Filter>util</Filter>
-    </ClCompile>
-    <ClCompile Include="SubMapData.cpp" />
-    <ClCompile Include="Save.cpp">
-      <Filter>save</Filter>
-    </ClCompile>
-    <ClCompile Include="GameSave.cpp">
-      <Filter>save</Filter>
-    </ClCompile>
-    <ClCompile Include="ScenePreloader.cpp">
-      <Filter>scene</Filter>
-    </ClCompile>
-    <ClCompile Include="Scene.cpp">
-      <Filter>scene</Filter>
-    </ClCompile>
-    <ClCompile Include="Talk.cpp">
-      <Filter>event</Filter>
-    </ClCompile>
-    <ClCompile Include="ParticleSystem.cpp">
-      <Filter>particle</Filter>
-    </ClCompile>
-    <ClCompile Include="ParticleExample.cpp">
-      <Filter>particle</Filter>
-    </ClCompile>
-    <ClCompile Include="InputBox.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="Console.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="ChessGuiSessionAdapter.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="ChessSystemSettingsMenu.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="PaperSky.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="..\others\Hanz2Piny.cpp">
-      <Filter>hanzi2pinyin</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneHades.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleStatsView.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneMapState.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleScenePauseControl.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneFrameApplier.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattlePositionSwap.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneHud.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneRenderCommon.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneClassicRenderer.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleScenePaperRenderer.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneUnitStore.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleAtmosphere.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="CaveArt.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleAtmosphereRenderer.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleFogOfWar.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleLogPresenter.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="Font.cpp">
-      <Filter>font</Filter>
-    </ClCompile>
-    <ClCompile Include="UIRenderer.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="Engine.cpp">
-      <Filter>engine</Filter>
-    </ClCompile>
-    <ClCompile Include="PointerInput.cpp">
-      <Filter>engine</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneControls.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleScenePaperCameraTouch.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="PaperCameraControlMath.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="Point.cpp">
-      <Filter>point</Filter>
-    </ClCompile>
-    <ClCompile Include="TextureManager.cpp">
-      <Filter>texture</Filter>
-    </ClCompile>
-    <ClCompile Include="SpriteDecodeJob.cpp">
-      <Filter>texture</Filter>
-    </ClCompile>
-    <ClCompile Include="Audio.cpp">
-      <Filter>audio</Filter>
-    </ClCompile>
-    <ClCompile Include="MusicSynth.cpp">
-      <Filter>audio</Filter>
-    </ClCompile>
-    <ClCompile Include="MidiSequence.cpp">
-      <Filter>audio</Filter>
-    </ClCompile>
-    <ClCompile Include="Weather.cpp">
-      <Filter>weather</Filter>
-    </ClCompile>
     <ClCompile Include="kys.cpp" />
-    <ClCompile Include="Camera.cpp">
-      <Filter>camera</Filter>
-    </ClCompile>
-    <ClCompile Include="ChessUiCommon.cpp" />
-    <ClCompile Include="ChessGlossaryUi.cpp" />
-    <ClCompile Include="UIRoleStatusMenu.cpp" />
-    <ClCompile Include="TempStore.cpp" />
-    <ClCompile Include="SystemSettings.cpp">
-      <Filter>engine</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AtlasManager.h">
@@ -234,9 +61,6 @@
     </ClInclude>
     <ClInclude Include="Console.h">
       <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="..\others\Hanz2Piny.h">
-      <Filter>hanzi2pinyin</Filter>
     </ClInclude>
     <ClInclude Include="resource.h">
       <Filter>_Resources</Filter>
@@ -429,9 +253,6 @@
     </Filter>
     <Filter Include="font">
       <UniqueIdentifier>{8aa821af-94ac-4543-89e2-43d37b3fa90c}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="hanzi2pinyin">
-      <UniqueIdentifier>{36f35be4-3d2e-449c-a190-2d755a70d4bb}</UniqueIdentifier>
     </Filter>
     <Filter Include="types">
       <UniqueIdentifier>{b73723e8-c4d0-44c3-98c8-bbbe7cf111ca}</UniqueIdentifier>

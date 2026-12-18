@@ -17,167 +17,9 @@
     <ProjectName>kys</ProjectName>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-    <CharacterSet>MultiByte</CharacterSet>
-  </PropertyGroup>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ImportGroup Label="ExtensionSettings">
-  </ImportGroup>
-  <ImportGroup Label="Shared">
-  </ImportGroup>
-  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="PropertySheets">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
-  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="PropertySheets">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <LinkIncremental>true</LinkIncremental>
-    <LinkIncremental Condition="'$(KysProfile)'=='true'">false</LinkIncremental>
-    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>$(Platform)\$(Configuration)\</IntDir>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <LinkIncremental>false</LinkIncremental>
-    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>$(Platform)\$(Configuration)\</IntDir>
-  </PropertyGroup>
-  <PropertyGroup Label="Vcpkg">
-    <VcpkgEnableManifest>true</VcpkgEnableManifest>
-    <VcpkgAutoLink>true</VcpkgAutoLink>
-    <VcpkgXUseBuiltInApplocalDeps>false</VcpkgXUseBuiltInApplocalDeps>
-    <VcpkgApplocalDeps>false</VcpkgApplocalDeps>
-  </PropertyGroup>
-  <PropertyGroup Label="Vcpkg" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <VcpkgTriplet>
-    </VcpkgTriplet>
-  </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <ClCompile>
-      <PrecompiledHeader>
-      </PrecompiledHeader>
-      <WarningLevel>Level3</WarningLevel>
-      <Optimization>Disabled</Optimization>
-      <DebugInformationFormat Condition="'$(KysProfile)'=='true'">ProgramDatabase</DebugInformationFormat>
-      <PreprocessorDefinitions>WIN32;WITH_NETWORK;_DEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>../mod;.;../local/include</AdditionalIncludeDirectories>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <LanguageStandard>stdcpplatest</LanguageStandard>
-      <AdditionalOptions>/Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
-      <TranslateIncludes>false</TranslateIncludes>
-    </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;yaml-cppd.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <PrecompiledHeader>
-      </PrecompiledHeader>
-      <Optimization>MaxSpeed</Optimization>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>WITH_NETWORK;WIN32;NDEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>../mod;.;../local/include</AdditionalIncludeDirectories>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <LanguageStandard>stdcpplatest</LanguageStandard>
-      <AdditionalOptions>/Zc:preprocessor /source-charset:utf-8 /execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
-      <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
-      <TranslateIncludes>false</TranslateIncludes>
-    </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <EnableCOMDATFolding>true</EnableCOMDATFolding>
-      <OptimizeReferences>true</OptimizeReferences>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
-    </Link>
-    <PreBuildEvent>
-      <Command>
-      </Command>
-    </PreBuildEvent>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(KysProfile)'=='true'">
-    <Link>
-      <Profile>true</Profile>
-      <EnableCOMDATFolding>false</EnableCOMDATFolding>
-    </Link>
-  </ItemDefinitionGroup>
+  <Import Project="KysDesktop.props" />
   <ItemGroup>
-    <ClCompile Include="UiSdlDriver.cpp" />
-    <ClCompile Include="AtlasManager.cpp" />
-    <ClCompile Include="ChessApplicationSessionHost.cpp" />
-    <ClCompile Include="ChessGuiSessionAdapter.cpp" />
-    <ClCompile Include="ChessPreparationScreen.cpp" />
-    <ClCompile Include="ChessProgressionScreen.cpp" />
-    <ClCompile Include="ChessSelectionScreen.cpp" />
-    <ClCompile Include="ChessBattleOverview.cpp" />
-    <ClCompile Include="ChessExpeditionSummary.cpp" />
-    <ClCompile Include="ChessPresentationHelpers.cpp" />
-    <ClCompile Include="ChessSystemSettingsMenu.cpp" />
-    <ClCompile Include="ChessUiCommon.cpp" />
-    <ClCompile Include="ChessGlossaryUi.cpp" />
-    <ClCompile Include="Engine.cpp" />
-    <ClCompile Include="..\others\Hanz2Piny.cpp" />
-    <ClCompile Include="Application.cpp" />
-    <ClCompile Include="Audio.cpp" />
-    <ClCompile Include="BattlePositionSwap.cpp" />
-    <ClCompile Include="BattleSceneHud.cpp" />
-    <ClCompile Include="BattleSceneRenderCommon.cpp" />
-    <ClCompile Include="BattleSceneClassicRenderer.cpp" />
-    <ClCompile Include="BattleScenePaperRenderer.cpp" />
-    <ClCompile Include="BattleSceneMapState.cpp" />
-    <ClCompile Include="BattleLogView.cpp" />
-    <ClCompile Include="ChangelogView.cpp" />
-    <ClCompile Include="BattleSceneHades.cpp" />
-    <ClCompile Include="BattleAtmosphereRenderer.cpp" />
-    <ClCompile Include="BattleGroundSlam.cpp" />
-    <ClCompile Include="BattleVfxRenderer.cpp" />
-    <ClCompile Include="BattleSceneInspector.cpp" />
-    <ClCompile Include="BattleStatsView.cpp" />
-    <ClCompile Include="Button.cpp" />
-    <ClCompile Include="Console.cpp" />
-    <ClCompile Include="ExternalJsonFileTransfer.cpp" />
-    <ClCompile Include="InputBox.cpp" />
-    <ClCompile Include="PaperSky.cpp" />
-    <ClCompile Include="ParticleExample.cpp" />
-    <ClCompile Include="ParticleSystem.cpp" />
-    <ClCompile Include="ChessModHook.cpp" />
-    <ClCompile Include="GameUtil.cpp" />
-    <ClCompile Include="SystemSettings.cpp" />
-    <ClCompile Include="Talk.cpp" />
-    <ClCompile Include="Font.cpp" />
-    <ClCompile Include="UIRenderer.cpp" />
-    <ClCompile Include="SubScene.cpp" />
-    <ClCompile Include="TitleScene.cpp" />
     <ClCompile Include="kys.cpp" />
-    <ClCompile Include="Point.cpp" />
-    <ClCompile Include="Save.cpp" />
-    <ClCompile Include="GameSave.cpp" />
-    <ClCompile Include="ScenePreloader.cpp" />
-    <ClCompile Include="Scene.cpp" />
-    <ClCompile Include="TextureManager.cpp" />
-    <ClCompile Include="UISave.cpp" />
-    <ClCompile Include="Weather.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AtlasManager.h" />
@@ -229,7 +71,6 @@
     <ClInclude Include="BattleSceneControls.h" />
     <ClInclude Include="BattleScenePaperCameraTouch.h" />
     <ClInclude Include="PaperCameraControlMath.h" />
-    <ClInclude Include="..\others\Hanz2Piny.h" />
     <ClInclude Include="BattleSceneHades.h" />
     <ClInclude Include="BattleFogOfWar.h" />
     <ClInclude Include="BattleAirTearing.h" />
@@ -369,13 +210,6 @@
     <ProjectReference Include="..\tools\windows_launcher\kys_launcher.vcxproj">
       <Project>{B7EEBD15-7E02-4B53-A70B-130B90DBB77D}</Project>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
-    </ProjectReference>
-    <ProjectReference Include="kys_game_support.vcxproj"><Project>{44133787-FACA-4636-8C55-B941EF0259CD}</Project></ProjectReference>
-    <ProjectReference Include="kys_battle_core.vcxproj">
-      <Project>{A5BBAA12-11B7-4FE9-B2B7-55DC2A08E401}</Project>
-    </ProjectReference>
-    <ProjectReference Include="kys_chess_core.vcxproj">
-      <Project>{7A398F58-3406-4937-B9F8-64A7123144E3}</Project>
     </ProjectReference>
     <ProjectReference Include="..\tools\kys_effect_schema_codegen\kys_effect_schema_codegen.vcxproj">
       <Project>{C8E84F1A-9349-45D9-9D18-1F3B2AF0E661}</Project>

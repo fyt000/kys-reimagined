@@ -9,7 +9,7 @@ Read the [studio guide](../../../tools/studio/README.md) for commands and [examp
 
 ## Choose the material
 
-- For a new film, use matching staged content, CLI and `kys_capture`. Rehearse with `studio demo`, then capture the requested current checkpoints. Use a private temporary directory for any replay prefixes. Keep source saves unchanged.
+- For a new film, use matching staged content, CLI and `kys_studio`. Rehearse with `studio demo`, then capture the requested current checkpoints. Use a private temporary directory for any replay prefixes. Keep source saves unchanged.
 - For an existing edit, verify the external archive with `studio sources`. The 0.2.23 [timeline](../../../tools/studio/projects/promo_0223/timeline.py) edits historical RGB footage independently of current rules. If a save fails audit, report the incompatible build and use verified footage or the corresponding historical renderer. Preserve replay checks.
 - Keep lossless takes and their JSON together outside Git. Retain approved exports and checksums. Commit reusable tools, shot recipes and creative decisions. Avoid personal paths and private logs in recipes.
 

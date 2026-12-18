@@ -13,10 +13,9 @@
 #include <SDL3/SDL_iostream.h>
 #endif
 
-// https://github.com/schellingb/TinySoundFont/tree/a3621a19c6504885cd9583e6e26c35bc954fc8ec
 #define TSF_NO_STDIO
 #define TSF_IMPLEMENTATION
-#include "../others/tsf.h"
+#include <tinysoundfont/tsf.h>
 
 namespace Music
 {

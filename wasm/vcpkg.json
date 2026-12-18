@@ -30,6 +30,7 @@
       ]
     },
     "stb",
+    "tinysoundfont",
     "sdl3-mixer"
   ]
 }

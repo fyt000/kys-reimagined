@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "SDL3_mixer/SDL_mixer.h"
+#include <SDL3_mixer/SDL_mixer.h>
 
 using WAV = MIX_Audio*;
 enum class AssetReadiness;

@@ -17,6 +17,7 @@
       ]
     },
     "sdl3-mixer",
+    "tinysoundfont",
     "sdl3-ttf",
     "unordered-dense",
     "yaml-cpp"

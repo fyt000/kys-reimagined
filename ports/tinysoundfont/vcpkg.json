@@ -1,0 +1,7 @@
+{
+  "name": "tinysoundfont",
+  "version-string": "a3621a19",
+  "description": "TinySoundFont with KYS effects sends, vibrato and velocity filters",
+  "homepage": "https://github.com/schellingb/TinySoundFont",
+  "license": "MIT"
+}

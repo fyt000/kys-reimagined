@@ -15,7 +15,7 @@
       <ForcedIncludeFiles>$(KysPchFile);%(ForcedIncludeFiles)</ForcedIncludeFiles>
     </ClCompile>
   </ItemGroup>
-  <Target Name="CopyKysRuntimeLibraries" AfterTargets="Build" Condition="'$(VcpkgEnabled)' == 'true' And ('$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_tests')">
+  <Target Name="CopyKysRuntimeLibraries" AfterTargets="Build" Condition="'$(VcpkgEnabled)' == 'true' And ('$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_studio' Or '$(TargetName)' == 'kys_tests')">
     <PropertyGroup>
       <KysRuntimeBinDir>$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\</KysRuntimeBinDir>
     </PropertyGroup>

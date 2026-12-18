@@ -44,7 +44,6 @@ exclude = [
     "tools/tournament",
     "tools/windows_launcher",
     "tools/promo/shots",
-    "tools/studio/native",
     "*.ps1",
     "*.sh",
 ]
