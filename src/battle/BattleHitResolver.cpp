@@ -440,13 +440,14 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     }
 
     const bool usingSkill = payload.skillId >= 0;
+    const auto hitstunStack = provenance.cast.ultimate ? EffectStackPolicy::Independent : EffectStackPolicy::Refresh;
     const int impactFrozenFrames = provenance.mainProjectile
         ? (provenance.cast.ultimate ? 10 : 5)
         : 0;
 
     BattleDamageAmount hit{input.shapeDamage(event)};
     if (payload.operationType == BattleOperationType::Dash)
-        hitDamage(result, event, {.acceptedHit = true, .hitstunFrames = 5});
+        hitDamage(result, event, {.acceptedHit = true, .hitstunFrames = 5, .hitstunStack = hitstunStack});
 
     auto hitVelocity = knockbackDirection(input);
     hitVelocity.normTo(1.0f);
@@ -558,6 +559,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
 
     BattleDamageRequest request;
     request.hitstunFrames = impactFrozenFrames;
+    request.hitstunStack = hitstunStack;
     if (usingHpDamage)
     {
         request.baseDamage = damage;

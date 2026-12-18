@@ -106,6 +106,7 @@ struct BattleDamageRequest
     int mpDrain = 0;
 
     int hitstunFrames = 0;
+    EffectStackPolicy hitstunStack = EffectStackPolicy::Refresh;
     int stunFrames = 0;
     int bleedStacks = 0;
     int bleedMaxStacks = 0;

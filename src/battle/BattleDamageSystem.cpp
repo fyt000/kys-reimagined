@@ -328,16 +328,16 @@ void applyHitStatuses(BattleRuntimeUnitRecord& target, const BattleDamageRequest
             result.bleedLimit = *target.status.find(BattleStatusKind::Bleed)->stackLimit;
         }
     }
-    const auto control = [&](int frames)
+    const auto control = [&](int frames, EffectStackPolicy stack)
     {
         if (frames <= 0) return 0;
         const auto applied = BattleStatusSystem::apply(target,
-            {.status = BattleStatusKind::Stun, .durationFrames = frames, .stack = EffectStackPolicy::Independent},
+            {.status = BattleStatusKind::Stun, .durationFrames = frames, .stack = stack},
             {.binding = {.ownerUnitId = request.attackerUnitId}});
         return applied.applied ? applied.value : 0;
     };
-    result.hitstunFrames = control(request.hitstunFrames);
-    result.stunFrames = control(request.stunFrames);
+    result.hitstunFrames = control(request.hitstunFrames, request.hitstunStack);
+    result.stunFrames = control(request.stunFrames, EffectStackPolicy::Independent);
 }
 
 int convertPoisonDamage(BattleRuntimeState& state, BattleRuntimeUnitRecord& owner, int damage)

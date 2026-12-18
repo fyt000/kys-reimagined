@@ -97,6 +97,23 @@ TEST_CASE("BattleDamageSystem_ExecuteThreshold_UsesProjectedHpAfterPendingDamage
     CHECK(request.wouldExecute({2'000'000'000, 2'000'000'000}, 1'600'000'001));
 }
 
+TEST_CASE("Normal hitstun credits only the extension and leaves longer skill stuns intact", "[battle][damage][hitstun]")
+{
+    auto state = duel();
+    auto& target = state.units.require(1);
+    const BattleDamageRequest hit{.attackerUnitId = 0, .defenderUnitId = 1, .acceptedHit = true, .hitstunFrames = 5};
+    CHECK(BattleDamageSystem::apply(state, hit, {}).hitstunFrames == 5);
+    target.tickFrozenMotion();
+    target.tickFrozenMotion();
+    CHECK(BattleDamageSystem::apply(state, hit, {}).hitstunFrames == 2);
+    CHECK(target.frozenFrames() == 5);
+
+    const BattleDamageRequest stun{.attackerUnitId = 0, .defenderUnitId = 1, .acceptedHit = true, .stunFrames = 28};
+    CHECK(BattleDamageSystem::apply(state, stun, {}).stunFrames == 28);
+    CHECK(BattleDamageSystem::apply(state, hit, {}).hitstunFrames == 0);
+    CHECK(target.frozenFrames() == 33);
+}
+
 TEST_CASE("Damage kinds select skill bonuses and flat defense independently", "[battle][damage]")
 {
     using enum BattleDamageKind;

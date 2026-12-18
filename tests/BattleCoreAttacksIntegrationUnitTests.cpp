@@ -956,6 +956,24 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesMainProjectileImpactFreezeInCor
     CHECK(state.units.require(1).status.find(BattleStatusKind::Stun)->maximumFrames == 5);
 }
 
+TEST_CASE("Overlapping normal hits refresh hitstun while ultimate hits add duration", "[battle][core][hitstun]")
+{
+    for (bool ultimate : {false, true})
+    {
+        CAPTURE(ultimate);
+        auto state = projectileBattle(20, 1000, ultimate);
+        BattleAttackInstance second{state.attacks.active.front().state};
+        second.id = 11;
+        appendTrackedAttack(state, std::move(second), std::nullopt, ultimate);
+
+        const auto frame = runBattleFrame(state);
+        REQUIRE(damageLogAmountsFor(frame, 1).size() == 2);
+        CHECK(state.units.require(1).frozenFrames() == (ultimate ? 20 : 5));
+        CHECK(std::ranges::count(frame.logEvents, BattleStatusSemanticId::Hitstun, &BattleLogEvent::statusId)
+            == (ultimate ? 2 : 1));
+    }
+}
+
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotApplyImpactFreezeForNonMainProjectile", "[battle][core][breakthrough]")
 {
     auto state = projectileBattle(70, 100);
