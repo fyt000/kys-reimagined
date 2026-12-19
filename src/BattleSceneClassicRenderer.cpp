@@ -550,6 +550,19 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             : 0;
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
+        if (const auto* pose = animatedActor ? tex->fighterPose() : nullptr)
+        {
+            const auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, altitude);
+            const auto& r = shadow.region;
+            classic_shadow_casters_.push_back({
+                .texture = rawTex, .srcRect = shadow.source,
+                .footX = footX + pose->feet[0].x, .footY = footY + pose->feet[0].y,
+                .dx = -r.x, .dy = -r.y, .scaledW = r.w, .scaledH = r.h,
+                .opacity = opacity, .contact = shadow.contact, .clampRootToGround = true,
+                .altitude = shadow.lift,
+            });
+            return;
+        }
         const Rect src = tex->sourceRect(frameIdx);
         const auto& footprint = tex->shadowFootprint(frameIdx);
         const float texelScale = scale / tex->pixelsPerUnit;
@@ -666,9 +679,10 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         ClassicDrawInfo info;
         info.unitId = actor.castsShadow ? unit.id : -1;
         info.tex = actor.tex;
+        if (const auto* pose = actor.tex->fighterPose(); pose && actor.castsShadow) info.scale = pose->scale;
         info.p = actor.position;
         info.color = actor.color;
-        info.alpha = 255;
+        info.alpha = ctx.common.fighterView && ctx.common.fighterView->shadowOnly ? 0 : 255;
         info.white = actor.white;
         if (!actor.castsShadow)
         {
@@ -701,6 +715,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             continue;
         }
         info.color = battleRoleEchoTint();
+        if (const auto* pose = info.tex->fighterPose()) info.scale = pose->scale;
         info.alpha = static_cast<uint8_t>(std::clamp(battleRoleEchoRenderAlpha(echo), 0, 255));
         draw_infos.emplace_back(std::move(info));
     }
@@ -802,6 +817,16 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                         scaley);
                     shadowRenderPosition.y += static_cast<int>(d.tex->dy * CORPSE_SHADOW_Y_OFFSET_RATIO);
                 }
+                else if (const auto* pose = d.tex->fighterPose())
+                {
+                    const auto anchor = pose->anchor(d.tex->dx, d.tex->dy);
+                    const auto foot = pose->feet[0];
+                    shadowRenderPosition.x = renderWorldX(d.p.x) + d.tex->dx - int(std::round(anchor.x));
+                    shadowRenderPosition.y = renderWorldY(d.p.y / 2.0) + d.tex->dy
+                        + int(std::round(foot.y - scaley * (anchor.y + foot.y)));
+                    scalex *= pose->scale;
+                    scaley *= pose->scale;
+                }
                 TextureManager::getInstance()->renderTexture(d.tex, shadowRenderPosition.x, shadowRenderPosition.y,
                     TextureManager::RenderInfo{ { 32, 32, 32, 255 }, uint8_t(d.alpha / 2), scalex, scaley, double(d.rot) });
             }
@@ -883,6 +908,12 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             scalex,
             zoomY,
             d.rot);
+        if (const auto* pose = d.corpse ? nullptr : d.tex->fighterPose())
+        {
+            const auto anchor = pose->anchor(d.tex->dx, d.tex->dy);
+            renderPosition.x += d.tex->dx - int(std::round(anchor.x));
+            renderPosition.y += d.tex->dy - int(std::round(anchor.y));
+        }
         if (d.emissive)
         {
             const auto anchored = BattleSceneRenderMath::directionalSpriteRenderPosition(
@@ -898,8 +929,14 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             fighters.markDrawn(d.unitId);
             const auto solid = d.tex->logicalBounds(d.tex->shadowFootprint().solidBounds);
             const auto r = BattleSceneRenderMath::fighterTorso(solid, float(d.tex->dx), float(d.tex->dy));
-            const SDL_FRect torso{renderPosition.x + r.x, renderPosition.y - r.y - r.h, r.w, r.h};
-            if (torso.x < w && torso.x + r.w > 0 && torso.y < h && torso.y + r.h > 0)
+            SDL_FRect torso{renderPosition.x + r.x, renderPosition.y - r.y - r.h, r.w, r.h};
+            if (const auto* pose = d.tex->fighterPose())
+            {
+                const auto body = pose->torso();
+                torso = {renderWorldX(d.p.x) + body.x,
+                    renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)) - body.y - body.h, body.w, body.h};
+            }
+            if (torso.x < w && torso.x + torso.w > 0 && torso.y < h && torso.y + torso.h > 0)
                 torsos.add(torso);
         }
         else if (d.structuralWall)
@@ -1071,12 +1108,14 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     {
         if (info.unitId < 0) continue;
         const auto anchor = overlay.worldToUi(info.p.x, BattleSceneRenderCommon::renderGroundY(info.p));
+        if (auto* view = ctx.common.fighterView)
+            view->classic(anchor, overlay.scale, activeSceneSource, w, h, ctx.atmosphere.sunLight(),
+                classic_shadow_casters_.back());
         // Action sprites contain large transparent margins and weapon VFX; hit bounds cover only the unit body.
-        const float height = std::min(128.0f, float(info.tex->dy));
+        const auto box = BattleSceneRenderMath::fighterSelection(info.tex->fighterPose(), float(info.tex->dy));
         ctx.pieceHitTargets.push_back({info.unitId,
-            {anchor.x - 36 * overlay.scale.x,
-                anchor.y - height * overlay.scale.y,
-                72 * overlay.scale.x, (height + 8) * overlay.scale.y}});
+            {anchor.x + box.x * overlay.scale.x, anchor.y + box.y * overlay.scale.y,
+                box.w * overlay.scale.x, box.h * overlay.scale.y}});
     }
 
     // Text effects (damage numbers etc.) - deferred for crisp rendering

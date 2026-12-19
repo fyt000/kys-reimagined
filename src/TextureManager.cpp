@@ -767,6 +767,9 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     }
 
     const std::size_t requiredSize = std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1));
+    info_.fighterPoses.clear();
+    if (isFightGroup(info_.path) && hasRootFile(files, "fighter-pose.txt"))
+        info_.fighterPoses = KysChess::readFighterPoses(readRootTextFile(info_, "fighter-pose.txt"), requiredSize);
     if (requiredSize > group_.size())
     {
         const std::size_t oldSize = group_.size();

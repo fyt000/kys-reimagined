@@ -286,6 +286,7 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/UiActionsUnitTests.cpp"
     "${KYS_ROOT}/tests/UiHoverUnitTests.cpp"
     "${KYS_ROOT}/tests/TextureUploadUnitTests.cpp"
+    "${KYS_ROOT}/tests/FighterEditorUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleAttackSystemUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleMathUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleCastSystemUnitTests.cpp"

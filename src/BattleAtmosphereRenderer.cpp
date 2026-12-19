@@ -3,6 +3,26 @@
 #include <cassert>
 #include <string_view>
 
+namespace
+{
+void collectPaperContacts(std::span<const KysChess::BattlePaperSilhouetteCaster> casters,
+    bool mask, std::vector<KysChess::BattleGroundQuad>& quads)
+{
+    quads.clear();
+    for (const auto& caster : casters)
+    {
+        if (caster.contact.strength <= 0 || caster.opacity <= 0) continue;
+        auto quad = KysChess::BattleAtmosphere::paperContactShadow(caster, mask);
+        quads.push_back(quad);
+        const auto other = caster.contact.otherGround;
+        if (other.x == 0 && other.y == 0) continue;
+        for (auto& x : quad.wx) x += other.x;
+        for (auto& y : quad.wy90) y += other.y;
+        quads.push_back(quad);
+    }
+}
+}
+
 void BattleAtmosphereRenderer::configure(
     const KysChess::ChessBattlefieldDefinition& battlefield,
     KysChess::BiomeThemeOverride theme,
@@ -408,14 +428,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     // Subtle sole grounding crease in Paper 2.5D so characters remain readable inside deep wall shadows.
     if (soft_shadow_tex_ && !paperCasters.empty())
     {
-        ground_quads_.clear();
-        for (const auto& caster : paperCasters)
-        {
-            if (caster.contact.strength > 0.0f && caster.opacity > 0.0f)
-            {
-                ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster, false));
-            }
-        }
+        collectPaperContacts(paperCasters, false, ground_quads_);
         if (!ground_quads_.empty())
         {
             appendQuads(ground_quads_, 0.85f, 2);
@@ -629,25 +642,15 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                         batchTexW = static_cast<float>(texture->w);
                         batchTexH = static_cast<float>(texture->h);
                     }
-                    KysChess::BattleGroundQuad quad{};
-                    if (KysChess::BattleAtmosphere::buildPaperSilhouetteQuad(sunLight(), caster, radial, batchTexW, batchTexH, quad))
-                    {
-                        ground_quads_.push_back(quad);
-                    }
+                    KysChess::BattleAtmosphere::appendPaperSilhouette(
+                        sunLight(), caster, radial, batchTexW, batchTexH, ground_quads_);
                 }
             }
             flushPaperSilhouetteBatch();
             // Merge tight foot grounding ellipses into the non-stacking shadow mask for seamless tint matching.
             if (soft_shadow_tex_)
             {
-                ground_quads_.clear();
-                for (const auto& caster : silhouetteCasters)
-                {
-                    if (caster.contact.strength > 0.0f && caster.opacity > 0.0f)
-                    {
-                        ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster, true));
-                    }
-                }
+                collectPaperContacts(silhouetteCasters, true, ground_quads_);
                 if (!ground_quads_.empty())
                 {
                     batchTex = soft_shadow_tex_.get();

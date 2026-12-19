@@ -81,6 +81,7 @@ python -m tools pack-vfx --help
 | --- | --- | --- |
 | [Game data](content/) | `check-pool`, `check-equipment`, `export-pool`, `export-synergies` | Read top-level YAML. CSVs go under `output/`. Pass `--config-dir` for a fixture. Use the native CLI’s `validate-content` for complete game rules. |
 | [Fighters and effects](art/) | `audit-fighters`, `view-fighter`, `view-vfx` | Audit JSON reports the selected directory. Full stages include legacy substitute candidates. `--game-dir assets` reads the tracked roster directly. The viewers open a Tk window. |
+| [Fighter calibration](#fighter-calibration) | `kys.exe --fighter-editor`, `fighter-sheet`, `capture-fighters` | Drag contact points and framing in the game, inspect source pivots and compare native renders. |
 | [Art packing](art/) | `pack-vfx`, `pack-status`, `pack-utility`, `pack-strips` | These can replace tracked ZIPs. Provide original art with `--source` or `--atlas`. Defaults look under `tmp/asset-sources/`. For review use `--destination` for VFX or `--output` for the others. |
 | [Archive maintenance](art/) | `convert-index`, `scale-index`, `midi` | Use scratch copies. Offset commands update files in place. MIDI is read-only until `--fix`. Keep private audio outside Git. |
 | [Maps](maps/) | `compile-maps`, `analyze-maps`, `render-map`, `pack-smap`, `pack-atlas` | Read map YAML from `config/`. `compile-maps` builds the compact runtime catalog `chess_maps.bin` (also run automatically by builds, bootstrap, and packaging). The optional historical preview and packing commands require original SMAP artwork. Previews and candidate archives go under `output/`. |
@@ -97,6 +98,52 @@ For directional melee art, run `python -m tools.art.pack_strikes` after the base
 For procedural rings and chains, run `python -m tools.art.pack_forms` on the existing packages using the same Node setup as melee. A full run checks coverage against the configured attack forms. Use `--eft 370 489` to repaint selected packages or `--destination` with a directory of copied ZIPs for review. The [ring painter](art/paint_forms.cjs) and [chain painter](art/paint_chains.cjs) supply looping ribbons, tips, contact bursts and the lion cast. The [packer](art/pack_forms.py) sets world widths, signed turns, cycles per expansion, light colors and contact durations. Packages shared with other attacks use a separate `chainImpact` clip. Base sheet updates retain the procedural layers. Run `./bootstrap.ps1 -Profile full` after regenerating the tracked ZIPs.
 
 Every ring, including 小無相功 (`--eft 529`), has a 16-frame `wave` clip. Each frame uses a single 128 × 2048 WebP marked in `sprites@2x`, just like the 2× hand and chain frames. Its logical strip stays 64 × 1024 with the pivot at (32, 512). SDL scales the same texture for every display.
+
+## Fighter calibration
+
+### Edit in the desktop game
+
+After a desktop build, launch the Debug editor from the checkout root in PowerShell.
+
+```powershell
+Start-Process -FilePath (Resolve-Path .\x64\Debug\kys.exe) -WorkingDirectory .\work\game-dev -ArgumentList '.', '--fighter-editor', '000'
+```
+
+The optional fighter ID defaults to 000. Click the ID at the top to choose another pack with a [calibration file](../assets/fighter-calibration/). The editor opens a separate arena without advancing a match or loading a player save. Pick a facing, action and thumbnail, then pause on the frame to edit. The coordinates on the right are readouts.
+
+| To adjust | Drag on the stage with 標記 enabled |
+| --- | --- |
+| Ground contact | Drag the gold **1** or coral **2** marker or its label to the center of the corresponding sole. Hover over the 腳部特寫 close-up to drag the same points there. Use 雙腳 for two planted feet, select the foot to keep for a one-foot stance, or choose 騰空 for flight. |
+| Position and size | Drag the fighter relative to the fixed cross. Select 站位 and drag the purple handle above the head to scale the **entire pack**. |
+| Selection | Drag the cyan edge to move the fixed 72 × 120 click target. Combat geometry stays unchanged. |
+| Shadow | Choose 投影範圍 and drag the green corners to exclude effects from the shadow. Drag inside to move the rectangle. 自動 removes the crop. |
+
+Use the wheel to zoom, drag empty ground to pan and press **F** to fit the pose and its shadow. **M** swaps left and right at the same animation frame. **Q/E** rotate the 3D camera. **A/D** step through frames and **Space** plays or pauses. **G** toggles guides and **H** isolates the shadow. Compare against **已儲存** with **B** or choose **未校準** to see the original rendering.
+
+Edits default to **僅此格**. **同姿勢** applies the edit to the displayed frame range. **Z/Y** undo and redo. **S** saves the source JSON in `assets/fighter-calibration/`. Reopening the editor reads the saved source immediately. For ordinary battles and Studio captures, close the game and run `.\bootstrap.ps1 -RefreshDesktop` or the next desktop build to bake the updated packs.
+
+### Inspect the source art
+
+Use an upright pose from each facing to choose one uniform scale for the pack. Compare head-to-sole height with the standing lineup, ignoring weapons, hair ornaments and sparks. Keep that scale through squats and attacks. Inspect the source ZIP before baking. The grid shows the root in cyan and planted soles in yellow. The pointer reports source coordinates even when zoomed.
+
+```powershell
+python -m tools fighter-sheet assets/resource/fight/fight089.zip --frames 0 20 40 60 --columns 2 --zoom 2 --calibration assets/fighter-calibration/fight089.json --output tmp/089.html
+```
+
+The [089 example](../assets/fighter-calibration/fight089.json) covers every numbered WebP exactly once with inclusive `frames` ranges. Measure `root` and `feet` from the original `index.txt` pivot in 1× units, positive right and down. The root places the art at the unit position. Keep it stable through intentional travel. Mark the lower sole first, then the far sole at its own height. Check adjacent frames and opposite facings before calling a foot raised. For example, frame 20 has two contacts ten units apart vertically. Frame 21 lifts the far leg. Use `"feet": []` for flight. Review single-foot calls with `--contacts 1`.
+
+An optional `pick` shifts the fixed 72 × 120 selection target in **scaled game units** for a lunge or leap. An optional `shadow` rectangle `[x,y,width,height]` in source units limits the caster when effects extend beyond the body. Movement and combat still use the simulation geometry.
+
+### Compare battle captures
+
+With current desktop assets and FFmpeg on PATH, create the [Studio demo checkpoints](studio/README.md#record-a-new-take) once and choose a fresh output directory per comparison.
+
+```powershell
+python -m tools studio demo
+python -m tools capture-fighters tools/art/examples/fighters-feet.json tools/art/examples/fighters-paper.json tools/art/examples/fighters-classic.json --output output/fighters/check
+```
+
+Open the generated `index.html` locally. Each plan supplies a camera `[x,y]` for Classic or `[x,y,distance,height,azimuthDegrees]` for Paper. Each fighter is `[head,facing,style,frame,right,towardCamera]`, with offsets from the camera target, facing 0–3 and a zero-based frame within the style. Use style −1 and frame 0 for idle. Both captures use the same renderer and private save copies. The before process ignores the baked poses. Use the click overlay, mirrored stances and opposing light directions to check alignment. Stepping through poses does not simulate attack timing.
 
 ## Role data
 

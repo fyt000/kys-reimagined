@@ -3,6 +3,7 @@
 
 #include "AtlasManager.h"
 #include "Engine.h"
+#include "FighterCalibration.h"
 #include "InMemZipReader.h"
 #include "StringUtil.h"
 #include "TextureUpload.h"
@@ -26,6 +27,7 @@ struct GroupInfo
     AtlasManager atlas;
     std::string path;
     int pixelsPerUnit = 1;
+    std::vector<KysChess::FighterPose> fighterPoses;
     // Normalized lowercase filenames from the active zip or atlas, cached once per open/refresh for O(1) lookup.
     std::unordered_set<std::string> archiveEntries;
 };
@@ -106,6 +108,11 @@ struct TextureWarpper
 
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;
+    const KysChess::FighterPose* fighterPose() const
+    {
+        if (!group_info_ || group_info_->fighterPoses.empty()) return nullptr;
+        return &group_info_->fighterPoses[num_];
+    }
 
     using RawCandidate = SpriteRawCandidate;
     using RawSource = SpriteRawSource;

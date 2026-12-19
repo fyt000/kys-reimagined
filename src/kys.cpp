@@ -7,7 +7,9 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL_main.h>
 
+#include <charconv>
 #include <filesystem>
+#include <string_view>
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -34,7 +36,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     SetConsoleCP(CP_UTF8);
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    if (argc >= 2)
+    const auto editorFlag = [&](int i) { return i < argc && std::string_view(argv[i]) == "--fighter-editor"; };
+    const bool hasPath = argc >= 2 && !editorFlag(1);
+    if (hasPath)
     {
         GameUtil::PATH() = gamePathText(argv[1]);
     }
@@ -47,9 +51,27 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     }
 #endif
     LOG("Game path is {}\n", GameUtil::PATH());
+    std::optional<int> fighter;
+#ifndef __EMSCRIPTEN__
+    const int option = hasPath ? 2 : 1;
+    if (editorFlag(option))
+    {
+        fighter = 0;
+        if (argc > option + 1)
+        {
+            const std::string_view id(argv[option + 1]);
+            auto result = std::from_chars(id.data(), id.data() + id.size(), *fighter);
+            if (result.ec != std::errc{} || result.ptr != id.data() + id.size() || *fighter < 0 || *fighter > 999)
+            {
+                SDL_Log("--fighter-editor expects a fighter ID between 000 and 999");
+                return SDL_APP_FAILURE;
+            }
+        }
+    }
+#endif
     auto* app = new Application;
     *appstate = app;
-    app->start();
+    app->start(fighter);
     return SDL_APP_CONTINUE;
 }
 

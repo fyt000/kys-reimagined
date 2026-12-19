@@ -226,6 +226,14 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
             {
                 idle->load();
                 const auto bounds = idle->alphaBounds();
+                if (const auto* pose = idle->fighterPose())
+                {
+                    const float top = (BattleSceneRenderMath::classicRoleInfoAnchorZ(idle->dy, bounds)
+                        + pose->root.y) * pose->scale;
+                    presentation.classicRoleInfoAnchorZ = std::max(presentation.classicRoleInfoAnchorZ, top);
+                    presentation.paperRoleInfoAnchorZ = presentation.classicRoleInfoAnchorZ;
+                    continue;
+                }
                 presentation.classicRoleInfoAnchorZ = std::max(presentation.classicRoleInfoAnchorZ,
                     BattleSceneRenderMath::classicRoleInfoAnchorZ(idle->dy, bounds));
                 presentation.paperRoleInfoAnchorZ = std::max(presentation.paperRoleInfoAnchorZ,
@@ -930,6 +938,41 @@ void BattleSceneHades::beginPreview()
 
     initializeFormationPreviewRuntime();
     setVisible(true);
+}
+
+// Studio and the interactive calibration screen both use the formation scene.
+// Keep the same on-screen facing while orbiting the stage.
+void BattleSceneHades::previewFighters(const Framing& frame, std::span<const PreviewFighter> poses, BattleFighterView* view)
+{
+    using namespace KysChess::Battle;
+    assert(frame.center);
+    if (paperView() != frame.lens.has_value()) switchBattleViewMode(frame.lens.has_value());
+    const float angle = frame.lens ? frame.lens->radians : 0;
+    const Pointf right = paperView() ? Pointf{-std::sin(angle), std::cos(angle)} : Pointf{1, 0};
+    const Pointf toward = paperView() ? Pointf{std::cos(angle), std::sin(angle)} : Pointf{0, 1};
+    BattleRuntimeState state;
+    for (const auto& pose : poses)
+    {
+        auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", pose.head));
+        const auto counts = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
+        if (pose.facing < 0 || pose.facing >= Towards_None || !group->getTextureCount()
+            || pose.style < -1 || pose.style >= int(counts.size())
+            || pose.frame < 0 || pose.frame >= (pose.style < 0 ? 1 : counts[pose.style]))
+            throw std::runtime_error("Invalid fighter preview animation");
+        BattleRuntimeUnitRecord unit;
+        unit.id = int(state.units.size());
+        unit.headId = pose.head;
+        const auto dir = KysChess::Battle::realTowardsFromFaceTowards(pose.facing);
+        unit.motion.facing = right * dir.x + toward * dir.y;
+        unit.motion.position = *frame.center + right * pose.x + toward * pose.y;
+        unit.animation.actType = pose.style;
+        unit.animation.actFrame = pose.frame;
+        state.units.append(std::move(unit));
+    }
+    render_common_.fighterView = view;
+    formation_preview_runtime_.emplace(std::move(state));
+    initializeScenePresentationUnits(initializeSceneRuntime(*formation_preview_runtime_));
+    setFraming(frame);
 }
 
 void BattleSceneHades::revealFighters(int head)

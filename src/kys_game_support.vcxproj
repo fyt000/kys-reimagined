@@ -62,6 +62,8 @@
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Engine.cpp" />
     <ClCompile Include="ExternalJsonFileTransfer.cpp" />
+    <ClCompile Include="FighterDocument.cpp" />
+    <ClCompile Include="FighterEditor.cpp" />
     <ClCompile Include="Font.cpp" />
     <ClCompile Include="GameSave.cpp" />
     <ClCompile Include="GameUtil.cpp" />
