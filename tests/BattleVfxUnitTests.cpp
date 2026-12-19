@@ -83,6 +83,20 @@ constexpr std::string_view kSignatureWithStrikeJson = R"({
 })";
 } // namespace
 
+TEST_CASE("Optional melee contact is checked against its own sprite range", "[battle][vfx]")
+{
+    auto json = std::string(kSignatureWithStrikeJson);
+    json.insert(json.find("\"strike\""), R"("meleeImpact":{"start":52,"count":12,"scale":[0.7,0.8]},)");
+    CHECK_FALSE(parseBattleVfxProfile(1, json, 63));
+    const auto profile = parseBattleVfxProfile(1, json, 64);
+    REQUIRE(profile);
+    REQUIRE(profile->meleeImpact);
+    CHECK(profile->meleeImpact->start == 52);
+    CHECK(profile->meleeImpact->count == 12);
+    CHECK(profile->meleeImpact->scale.y == .8f);
+    CHECK(profile->impact.start == 16);
+}
+
 TEST_CASE("Melee hand azimuth follows the projected direction and never rolls", "[battle][vfx]")
 {
     auto json = std::string(kSignatureWithStrikeJson);

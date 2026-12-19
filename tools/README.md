@@ -98,6 +98,12 @@ For procedural rings and chains, run `python -m tools.art.pack_forms` on the exi
 
 Every ring, including 小無相功 (`--eft 529`), has a 16-frame `wave` clip. Each frame uses a single 128 × 2048 WebP marked in `sprites@2x`, just like the 2× hand and chain frames. Its logical strip stays 64 × 1024 with the pivot at (32, 512). SDL scales the same texture for every display.
 
+For projectile hits, run `python -m tools.art.pack_impacts` after updating the base sheets, using the same Node setup. Use `--eft 226 285` for selected effects or `--destination` with a copy of the ZIPs. The [impact painter](art/paint_impacts.cjs) renders along +X at 4× and exports 2× frames. It reuses the contact canvas, pivot and duration.
+
+Run `python -m tools.art.pack_impacts --melee` for all melee hits configured in [chess_magics.yaml](../config/chess_magics.yaml). Use `--eft 241 513` to select individual effects. The [melee painter](art/paint_melee_impacts.cjs) uses the same [brushes](art/impact_brushes.cjs) as the projectile painter. Textured hits also need the original transparent `contact-forms-a.png` and `contact-forms-b.png` sheets in the same `--source` directory as `pack-vfx`.
+
+Each melee effect has its own `meleeImpact` clip at the existing pivot. Projectile and fan attacks, including equipment conversions, still use `impact`. Chains can supply `chainImpact`. A base sheet refresh preserves the separate melee layer. Run `./bootstrap.ps1 -Profile full` to stage the results.
+
 ## Role data
 
 Edit [chess_roles.yaml](../config/chess_roles.yaml) for role definitions. Builds and bootstrap run [the role compiler](content/compile_roles.py) to generate `chess_roles.bin`. Packaged games use the compiled catalog. Development runs can read the YAML directly when the catalog is missing or older than the source.

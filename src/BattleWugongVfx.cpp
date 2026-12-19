@@ -38,6 +38,7 @@ struct WugongPhasesJson
     std::optional<ClipJson> wave;
     std::optional<ClipJson> link;
     std::optional<ClipJson> spark;
+    std::optional<ClipJson> meleeImpact;
     std::optional<ClipJson> chainImpact;
 };
 
@@ -161,6 +162,7 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
     if (subject && (!raw.phases.strike || !validClipRange(*subject, frameCount))) return std::nullopt;
     if (raw.phases.wave && !validClipRange(*raw.phases.wave, frameCount)) return std::nullopt;
     if (raw.ring && (!raw.phases.wave || raw.ring->width <= 0 || raw.ring->cycles <= 0)) return std::nullopt;
+    if (raw.phases.meleeImpact && !validClipRange(*raw.phases.meleeImpact, frameCount)) return std::nullopt;
     if (raw.chainImpactFrames < 0 || (raw.chainImpactFrames && !raw.phases.link)) return std::nullopt;
     if (raw.phases.chainImpact && (!raw.chainImpactFrames || !validClipRange(*raw.phases.chainImpact, frameCount)))
         return std::nullopt;
@@ -183,6 +185,7 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
     profile.chainImpactFrames = raw.chainImpactFrames;
     if (raw.phases.link) profile.link = toClip(*raw.phases.link);
     if (raw.phases.spark) profile.spark = toClip(*raw.phases.spark);
+    if (raw.phases.meleeImpact) profile.meleeImpact = toClip(*raw.phases.meleeImpact);
     if (raw.phases.chainImpact) profile.chainImpact = toClip(*raw.phases.chainImpact);
     profile.sparkTurns = raw.sparkTurns;
     if (raw.shadow == "shaft") profile.shadow = BattleVfxShadow::Shaft;

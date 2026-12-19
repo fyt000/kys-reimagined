@@ -25,7 +25,7 @@ PHASES = ('cast', 'flight', 'impact', 'dissipate')
 STRIKE_SUBJECTS = frozenset(('pose', 'emblem'))
 QUALITY = 80
 WEBP_METHOD = 6
-FAN, CHAIN, RING = 1, 2, 3  # magic.攻擊形態
+FAN, CHAIN, RING, MELEE = 1, 2, 3, 4  # magic.攻擊形態
 
 DEFAULT_PHASE_STYLE = {
     'cast':      ((0.62, 0.62), 0.90),
@@ -39,6 +39,7 @@ DEFAULT_PHASE_STYLE = {
     'link':      ((1.00, 1.00), 1.00),
     'spark':     ((1.00, 1.00), 1.00),
     'chainImpact': ((1.15, 1.15), 1.00),
+    'meleeImpact': ((0.74, 0.74), 1.00),
 }
 
 # Each pair is registered in pixels on its 1254px master. The last value is
@@ -757,6 +758,9 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
         # Signature masters predate the directional layers in the runtime packs.
         if target.exists():
             runtime_meta, runtime = read_packaged_clips(target)
+            if 'meleeImpact' in runtime:
+                existing_clips['meleeImpact'] = runtime['meleeImpact']
+                existing_meta['phases']['meleeImpact'] = runtime_meta['phases']['meleeImpact']
             subjects = STRIKE_SUBJECTS.intersection(runtime)
             if subjects:
                 for phase in STRIKE_SUBJECTS - subjects:

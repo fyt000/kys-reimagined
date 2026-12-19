@@ -434,6 +434,8 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     impact.WugongVfx = profile;
     if (hasBattleChainBurst(effect) && profile.chainImpact)
         impact.WugongVfx->impact = *profile.chainImpact;
+    else if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Melee && profile.meleeImpact)
+        impact.WugongVfx->impact = *profile.meleeImpact;
     impact.TotalEffectFrame = impact.WugongVfx->impact.count;
     impact.TotalFrame = strong ? 14 : 8;
     if (hasBattleChainBurst(effect))

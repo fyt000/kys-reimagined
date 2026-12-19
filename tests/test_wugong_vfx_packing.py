@@ -11,12 +11,14 @@ from PIL import Image
 from tools.art.bake_sprites import CHUNK, bake_pack, effect_sprites
 from tools.art.vfx_viewer import discover_groups, load_animations, resolve_vfx_root
 from tools.art.pack_forms import check_coverage, pack as pack_form
+from tools.art.pack_impacts import contact_brush, layout, melee_ids, pack as pack_impact, projectile_ids
 from tools.art.pack_strikes import pack as pack_strike
 from tools.art.pack_battle_vfx import (
     CHAIN,
     COMMON_CLIPS,
     FAN,
     HiDpiFrames,
+    MELEE,
     PHASES,
     RING,
     build_common_package,
@@ -41,6 +43,104 @@ def contact_sheet():
 
 
 class WugongPackingTests(unittest.TestCase):
+    def test_projectile_selection_includes_shared_and_independent_art_once(self):
+        forms = [{'特效ID': eft, '攻擊形態': form} for eft, form in
+                 [(1, 0), (1, CHAIN), (2, RING), (3, 4), (-1, 0), (4, 0), (4, 0)]]
+        self.assertEqual(projectile_ids(forms, {5}), {1, 4, 5})
+
+    def test_melee_selection_includes_shared_art_but_skips_other_delivery_forms(self):
+        forms = [{'特效ID': eft, '攻擊形態': form} for eft, form in
+                 [(1, 0), (1, MELEE), (2, FAN), (3, MELEE), (3, MELEE), (4, CHAIN), (-1, MELEE)]]
+        self.assertEqual(melee_ids(forms), {1, 3})
+
+    def test_contact_brush_uses_the_bright_key_from_its_own_row(self):
+        with TemporaryDirectory() as temp:
+            source = Path(temp)
+            sheet = Image.new('RGBA', (256, 384))
+            sheet.paste('red', (8, 134, 52, 189))
+            sheet.paste('blue', (72, 134, 116, 189))
+            sheet.paste('green', (74, 202, 123, 242))
+            sheet.save(source / 'contact-forms-b.png')
+            with patch('tools.art.pack_impacts.CONTACT_ROWS', {'fixture': ('b', 2)}):
+                brush = contact_brush(source, 'fixture')
+            self.assertEqual(brush.getpixel((32, 32)), (0, 0, 255, 255))
+            self.assertEqual(brush.getpixel((0, 0))[3], 0)
+
+    def test_projectile_repaint_keeps_the_hand_painted_flight_and_separate_hits(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / '42.zip'
+            source = Image.new('RGBA', (32, 24), 'blue')
+            original = {phase: encode_clip([source], (5, 6), 2)
+                        for phase in (*PHASES, 'link', 'spark', 'chainImpact', 'meleeImpact')}
+            original['impact'] = encode_clip([source] * 3, (5, 6), 2)
+            build_wugong_package(target, 42, original, chain_impact_frames=9, signature=True,
+                                 light=[2, 17, 83], styles={'impact': ((.82, .82), .78)})
+            meta, clips = read_packaged_clips(target)
+            self.assertEqual(layout(clips['impact']), [16, 12, 5, 6, 3])
+            for i in range(3):
+                frame = Image.new('RGBA', source.size)
+                frame.paste('gold', (7 + i, 10, 14 + i, 17))
+                frame.save(directory / f'42-{i}.png')
+            pack_impact(directory, target, meta, clips)
+            after, repainted = read_packaged_clips(target)
+            self.assertEqual(after, meta)
+            impact, pivots = repainted.pop('impact')
+            self.assertEqual(pivots, original.pop('impact')[1])
+            self.assertIsInstance(impact, HiDpiFrames)
+            self.assertEqual(len(set(impact)), 3)
+            self.assertEqual(repainted, original)
+
+    def test_melee_contact_inherits_the_original_pivot_and_survives_base_repacking(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / '42.zip'
+            source = Image.new('RGBA', (40, 32), 'blue')
+            original = {phase: encode_clip([source], (5, 6), 2)
+                        for phase in (*PHASES, 'strike', 'link', 'spark', 'chainImpact')}
+            original['impact'] = encode_clip([source] * 3, (5, 6), 2)
+            build_wugong_package(target, 42, original, chain_impact_frames=9,
+                                 styles={'impact': ((.65, .72), .85)})
+            meta, clips = read_packaged_clips(target)
+            for i in range(3):
+                frame = Image.new('RGBA', source.size)
+                frame.paste('white', (6 + i, 8, 18, 16))
+                frame.save(directory / f'42-{i}.png')
+            pack_impact(directory, target, meta, clips, 'meleeImpact')
+            updated, layers = read_packaged_clips(target)
+            info = updated['phases']['meleeImpact']
+            self.assertEqual(info, dict(updated['phases']['impact'], start=10))
+            self.assertIn(info['start'], effect_sprites(updated))
+            melee = layers.pop('meleeImpact')
+            self.assertEqual(layers, original)
+            self.assertIsInstance(melee[0], HiDpiFrames)
+            self.assertEqual(melee[1], original['impact'][1])
+            self.assertNotEqual(melee[0], original['impact'][0])
+            pack_impact(directory, target, *read_packaged_clips(target), 'meleeImpact')
+            self.assertEqual(read_packaged_clips(target), (updated, dict(original, meleeImpact=melee)))
+            replacement = encode_clip([source], (7, 9), 2)
+            with patch('tools.art.pack_battle_vfx.painted_clips', return_value={'impact': replacement}):
+                martial(directory, directory, 42, {0, 4, CHAIN}, impact_only=True)
+            repacked, layers = read_packaged_clips(target)
+            self.assertEqual(layers['impact'], replacement)
+            self.assertEqual(layers['meleeImpact'], melee)
+            self.assertEqual(repacked['phases']['meleeImpact'], dict(info, start=8))
+
+    def test_projectile_painter_checks_both_first_display_samples_before_writing(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / '42.zip'
+            source = Image.new('RGBA', (16, 16), 'blue')
+            build_wugong_package(target, 42, {phase: encode_clip([source] * 2, (8, 8)) for phase in PHASES})
+            before = target.read_bytes()
+            for i in range(2):
+                frame = Image.new('RGBA', (32, 32))
+                frame.paste('red', (13 + i * 8, 12, 19 + i * 8, 21))
+                frame.save(directory / f'42-{i}.png')
+            with self.assertRaisesRegex(ValueError, 'missing contact at the pivot'):
+                pack_impact(directory, target, *read_packaged_clips(target))
+            self.assertEqual(target.read_bytes(), before)
+
     def test_full_form_pack_reports_missing_art_by_attack_form(self):
         fixture = [{'名稱': '甲', '特效ID': 245, '攻擊形態': CHAIN},
                    {'名稱': '乙', '特效ID': 269, '攻擊形態': RING},
@@ -414,13 +514,19 @@ class WugongSheetTests(unittest.TestCase):
                 with self.subTest(subject=subject):
                     layered = dict(base, strike=encode_clip([art], (6, 5), 2))
                     layered[subject] = encode_clip([art], (4, 4), 2)
-                    build_wugong_package(target, 224, layered, signature=True, styles={subject: ((1.3, 1.3), 1.)})
-                    martial(source, source, 224, {4})
+                    layered['meleeImpact'] = encode_clip([art] * 3, (4, 3), 2)
+                    styles = {subject: ((1.3, 1.3), 1.), 'meleeImpact': ((1.2, 1.2), .8)}
+                    build_wugong_package(target, 224, layered, signature=True, styles=styles)
+                    martial(source, source, 224, {MELEE})
                     meta, clips = read_packaged_clips(target)
                     self.assertTrue(meta['signature'])
                     self.assertEqual(meta['phases'][subject]['scale'], [1.3, 1.3])
                     self.assertEqual(clips[subject], layered[subject])
                     self.assertEqual(clips['strike'], layered['strike'])
+                    self.assertEqual(clips['meleeImpact'], layered['meleeImpact'])
+                    self.assertIsInstance(clips['meleeImpact'][0], HiDpiFrames)
+                    self.assertEqual(meta['phases']['meleeImpact']['scale'], [1.2, 1.2])
+                    self.assertEqual(meta['phases']['meleeImpact']['alpha'], .8)
 
     def test_signature_packs_from_source_without_a_seeded_output(self):
         with TemporaryDirectory() as temp:

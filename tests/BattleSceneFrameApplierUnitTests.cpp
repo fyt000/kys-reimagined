@@ -445,6 +445,38 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
     }
 }
 
+TEST_CASE("Shared contacts select melee art without moving the hit or changing its duration", "[battle][scene_frame_applier][vfx]")
+{
+    ApplierFixture fixture;
+    auto profile = battleWugongVfxProfile(KysChess::VFX_DEFAULT_WUGONG).value();
+    const bool separate = GENERATE(false, true);
+    const bool melee = GENERATE(false, true);
+    if (separate) profile.meleeImpact = BattleVfxClip{52, 12};
+    registerBattleVfxProfile(profile);
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.effectId = 42;
+    hit.sourceUnitId = 0;
+    hit.targetUnitId = 1;
+    hit.visualEffectId = profile.id;
+    hit.attackForm = melee ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
+    hit.position = hit.travelTarget = {80, 20};
+    hit.velocity = {5, 0};
+    hit.durationFrames = 10;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {hit};
+    fixture.applyFrame(frame);
+    const auto& contact = fixture.attackEffects.back();
+    REQUIRE(contact.WugongPhase == BattleVfxPhase::Impact);
+    REQUIRE(contact.WugongVfx);
+    CHECK(contact.WugongVfx->impact.start == (separate && melee ? 52 : profile.impact.start));
+    CHECK(contact.TotalEffectFrame == (separate && melee ? 12 : profile.impact.count));
+    CHECK(contact.TotalFrame == (melee ? 8 : profile.impact.count));
+    CHECK(contact.Pos.x == hit.position.x);
+    CHECK(contact.Pos.y == hit.position.y);
+    CHECK(battleWugongVfxProfile(profile.id)->impact.start == profile.impact.start);
+}
+
 TEST_CASE("Melee hands, strokes and contacts share the incoming direction", "[battle][scene_frame_applier][vfx]")
 {
     ApplierFixture fixture;

@@ -53,7 +53,9 @@ struct BattleVfxProfile
     std::optional<BattleRingVfx> ring;
     std::optional<BattleVfxClip> link;
     std::optional<BattleVfxClip> spark;
-    // Shared packages keep their ordinary melee, projectile or pull contact.
+    // Shared packages can pair a distinct contact with each strike or chain
+    // while retaining the ordinary projectile or pull impact.
+    std::optional<BattleVfxClip> meleeImpact;
     std::optional<BattleVfxClip> chainImpact;
     // A separate material burst takes over from the moving tip at contact.
     int chainImpactFrames{};
