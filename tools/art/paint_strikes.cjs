@@ -2,6 +2,7 @@
 const { createCanvas: canvas } = require("@napi-rs/canvas");
 const { writeFileSync } = require("node:fs");
 const { join } = require("node:path");
+const { dot } = require("./paint_brushes.cjs");
 const PI = Math.PI,
   TAU = 2 * PI,
   rad = PI / 180,
@@ -158,6 +159,21 @@ function hand(pose) {
         [0.99, 1, 0.32, 0.37],
         [1, 1, 0, 0],
       ];
+      if (pose === "pluck" && i === 0) {
+        // The index bends back toward the raised thumb to pinch a plum stem.
+        loft(
+          finger.map(([t, b, u, v]) => [
+            0.04 + 0.79 * (1 - cos(t * 3.18)) / 2,
+            y - 0.09 * t,
+            0.29 + 0.54 * sin(t * 3.18) + 0.21 * t,
+            r * u,
+            r * v,
+          ]),
+          Y,
+          i + 1,
+        );
+        continue;
+      }
       if (pose === "grasp") {
         // Bend each phalanx over a vortex. Shorter outer fingers cup its edges.
         const reach = (h - 0.29) * 0.86;
@@ -178,8 +194,8 @@ function hand(pose) {
       }
       // Fan the fingers for the radiating palms. The poisoned palm hooks
       // forward, while the silk palm leads with the index and middle fingers.
-      const spread = pose === "fan" ? 0.72 : pose === "hook" ? 0.53 : 0;
-      const curl = pose === "hook" ? 0.48 : pose === "flow" ? 0.09 * i : 0;
+      const spread = pose === "fan" ? 0.72 : pose === "hook" ? 0.53 : pose === "pluck" ? 0.38 : 0;
+      const curl = pose === "hook" ? 0.48 : pose === "flow" ? 0.09 * i : pose === "pluck" ? 0.14 * (i - 1) : 0;
       loft(
         finger.map(([t, b, u, v]) => [
           0.115 - 0.625 * t + 0.464 * t * t - 0.03 * b + 0.041 * (i - 1) * t + (0.054 + curl) * t ** 3,
@@ -209,7 +225,22 @@ function hand(pose) {
       0.87,
       14,
     );
-    if (pose === "grasp")
+    if (pose === "pluck")
+      loft(
+        [
+          [-0.36, -0.12, -0.42, 0, 0],
+          [-0.12, -0.28, -0.34, 0.22, 0.22],
+          [0.16, -0.43, -0.26, 0.27, 0.25],
+          [0.43, -0.56, -0.18, 0.21, 0.2],
+          [0.68, -0.62, -0.03, 0.17, 0.16],
+          [0.78, -0.61, 0.14, 0.16, 0.15],
+          [0.82, -0.59, 0.31, 0.12, 0.12],
+          [0.82, -0.58, 0.41, 0, 0],
+        ],
+        Y,
+        5,
+      );
+    else if (pose === "grasp")
       loft(
         [
           [-0.39, -0.17, -0.46, 0, 0],
@@ -522,6 +553,8 @@ const styles = {
   224: ["palm", "sun", "411905 9e4206 ffa10b ffdc58 fffff0"],
   281: ["hook", "venom", "17091f 392345 789722 d1fc21 f8ffba"],
   334: ["fan", "crystals", "04143c 163f91 159cfe 98f5ff ffffff"],
+  346: ["fan", "sixSuns", "481009 b8380b ff8724 ffea73 fffff2"],
+  441: ["pluck", "plum", "370f2c 95194a ed547c ffd4e2 fffffb"],
   501: ["flow", "mist", "150f3f 4f257f 955bf8 e4a6ff fff4ff"],
   513: ["palm", "iron", "330c06 8b2510 fc5a05 ffb512 fff7c0"],
   517: ["fan", "peaks", "34140b 884812 f1a522 ffea89 ffffff"],
@@ -653,6 +686,21 @@ function wake(style, frame) {
       for (let i = 0; i < 3; i++)
         stroke(i, 9, (t) => [-length * t, (i - 1) * 9 + 17 * sin(4 * t + 2 * time + i) * t], 0.56);
       break;
+    case "plum": {
+      // A crooked twig breaks at the wrist. A blossom rides the cut and
+      // the loose petals curl past the fingertips as the hand closes.
+      const x = -23 - 10 * time, y = -14 - 4 * pulse;
+      stroke(0, 4.8, (t) => [x * 1.65 * t, y * t + 5 * sin(6 * t)]);
+      stroke(1, 2.8, (t) => [x * (0.57 + 0.48 * t), -6 + t * (y + 1) + 3 * sin(PI * t)]);
+      stroke(2, 3.6, (t) => [-42 + 60 * t, 4 + (15 + 4 * pulse) * sin(PI * t)]);
+      for (let k = 0; k < 5; k++) petal(ctx, x, y, k * TAU / 5 - time, 6 + 2 * pulse);
+      bloom(ctx, x, y, 4, 1);
+      for (let i = 0; i < 5; i++) {
+        const a = (i - 2) * 0.88 + time * 1.1, r = 15 + 11 * time + (i % 2) * 5;
+        petal(ctx, r * cos(a), r * sin(a), a + 2.4 * time, 4.5 - (i % 2));
+      }
+      break;
+    }
     case "blossoms":
       stroke(0, 4, (t) => [-length * t, 11 * sin(5 * t - 3 * time)]);
       for (const j of [-1, 1]) {
@@ -677,6 +725,22 @@ function wake(style, frame) {
         ctx.lineWidth = 0.9;
         ctx.stroke();
         bloom(ctx, x - r * 0.3, y - r * 0.3, r * 0.8, 1);
+      }
+      break;
+    case "sixSuns":
+      // Six hot cores flare out from the open palm on individual curls.
+      for (let i = 0; i < 6; i++) {
+        const a = i * TAU / 6 + 1.12 * time, r = 19 + 6 * pulse + 3 * time;
+        const x = r * cos(a), y = r * sin(a);
+        stroke(i, 5.2, (t) => {
+          const d = r - 13 * (1 - t) ** 2, angle = a - 0.94 * (1 - t);
+          return [d * cos(angle), d * sin(angle)];
+        });
+        bloom(ctx, x, y, 9 + pulse * 3, 0.95);
+        dot(ctx, x, y, 3.6, "#a43206");
+        dot(ctx, x, y, 2.8, "#ffbd21");
+        dot(ctx, x - 0.5, y - 0.5, 2.2, "#fffde6");
+        fleck(ctx, x * 1.22, y * 1.22, cos(a), sin(a), 7, 1.2, "#fffcca");
       }
       break;
     case "sun":

@@ -1,4 +1,5 @@
 #include "SpriteAtlas.h"
+#include "BattleMirrorRing.h"
 #include "SpriteDecodeJob.h"
 #include "UiLoop.h"
 #include "UiTestDriver.h"
@@ -159,6 +160,62 @@ void checkUpload(UploadFixture& fixture, SDL_Surface* surface)
         }
     }
 }
+}
+
+TEST_CASE("Preloaded mirror rings reuse one transparent 2x atlas and restore the battle target", "[render][texture][vfx]")
+{
+    UploadFixture fixture;
+    auto* renderer = fixture.renderer.get();
+    TexturePtr previous{SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_TARGET, 16, 16), SDL_DestroyTexture};
+    REQUIRE(previous);
+    REQUIRE(SDL_SetRenderTarget(renderer, previous.get()));
+    REQUIRE(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD));
+    REQUIRE(SDL_SetRenderDrawColor(renderer, 29, 33, 77, 99));
+    BattleMirrorRing ring;
+    REQUIRE_FALSE(ring.atlas());
+    REQUIRE(ring.preload(renderer));
+    auto* atlas = ring.atlas();
+    REQUIRE(atlas);
+    REQUIRE(ring.preload(renderer));
+    CHECK(ring.atlas() == atlas);
+    CHECK(SDL_GetRenderTarget(renderer) == previous.get());
+    SDL_BlendMode blend;
+    REQUIRE(SDL_GetRenderDrawBlendMode(renderer, &blend));
+    CHECK(blend == SDL_BLENDMODE_ADD);
+    REQUIRE(SDL_GetTextureBlendMode(atlas, &blend));
+    CHECK(blend == SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    Uint8 r, g, b, a;
+    REQUIRE(SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a));
+    CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{29, 33, 77, 99}));
+    CHECK(atlas->w == 16 * 128);
+    CHECK(atlas->h == 2048);
+    REQUIRE(SDL_SetRenderTarget(renderer, atlas));
+    SurfacePtr pixels{SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface};
+    REQUIRE(pixels);
+    REQUIRE(pixels->w == atlas->w);
+    REQUIRE(pixels->h == atlas->h);
+    std::array<int, BattleMirrorRing::FrameCount> profile{};
+    for (int i = 0; i < BattleMirrorRing::FrameCount; ++i)
+    {
+        const auto frame = BattleMirrorRing::frameRect(i);
+        CHECK(frame.x == 128 * i);
+        // The outer ribbon flexes while the center line remains continuous.
+        for (int x = 70; x < frame.w; ++x)
+        {
+            REQUIRE(SDL_ReadSurfacePixel(pixels.get(), frame.x + x, 170, &r, &g, &b, &a));
+            if (a > 128) profile[i] = x;
+        }
+        for (const int y : {0, 200, 2047})
+        {
+            REQUIRE(SDL_ReadSurfacePixel(pixels.get(), frame.x, y, &r, &g, &b, &a));
+            CHECK(a == 0);
+            REQUIRE(SDL_ReadSurfacePixel(pixels.get(), frame.x + 64, y, &r, &g, &b, &a));
+            CHECK(a > 128);
+        }
+    }
+    CHECK(std::ranges::max(profile) - std::ranges::min(profile) > 5);
+    REQUIRE(SDL_SetRenderTarget(renderer, nullptr));
 }
 
 TEST_CASE("New world targets clear to opaque black and preserve the renderer draw color", "[render][texture]")

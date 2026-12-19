@@ -20,6 +20,7 @@
     <ClCompile Include="BattleAtmosphereRenderer.cpp" />
     <ClCompile Include="BattleFogOfWar.cpp" />
     <ClCompile Include="BattleGroundSlam.cpp" />
+    <ClCompile Include="BattleMirrorRing.cpp" />
     <ClCompile Include="BattleLogPresenter.cpp" />
     <ClCompile Include="BattleLogView.cpp" />
     <ClCompile Include="BattlePositionSwap.cpp" />

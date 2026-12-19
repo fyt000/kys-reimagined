@@ -23,7 +23,7 @@ Compare stats, moves and save references before retiring any of these older reco
 | Legacy role → current role | Artwork |
 | --- | --- |
 | 30 → 55 郭靖, 591 → 14 韋一笑, 592 → 13 謝遜, 595 → 82 宋青書 | Each pair already shares a head. Keep the shared art. |
-| 597 → 171 宋遠橋, 598 → 609 俞蓮舟 | Heads 105 and 16 have identical originals, including timing, pivots and portrait pixels, to 171 and 609 respectively. |
+| 597 → 171 宋遠橋, 598 → 609 俞蓮舟 | Legacy roles 597 and 598 are now named 無用. Heads 105 and 16 have identical originals, including timing, pivots and portrait pixels, to 171 and 609 respectively. |
 | 599 → 610 俞岱巖 | Head 227 matches the face of 610 but uses different canvases and pivots. Its legacy frame images also occur under 228 and 606. |
 | 596 → 607 黛綺絲 | Head 126 has 48 frames, head 607 has 80. Keep the alternate motion available. |
 | 594 → 605 趙敏 | Head 209 shares the legacy face of 605. Resolve the ten other owners below first. |

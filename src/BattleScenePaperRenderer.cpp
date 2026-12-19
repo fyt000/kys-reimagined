@@ -1641,12 +1641,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         ctx.attackEffects,
         ctx.groundSlams,
         ctx.isFormationPreview,
+        direct,
         [&](Pointf p) -> std::optional<Pointf> {
             const auto point = camera.project(p);
             if (point.z <= camera.getNearPlane()) return {};
             return Pointf{point.x, point.y};
-        },
-        frameMemory);
+        }, frameMemory);
 
     auto& dynamicSprites = paper_dynamic_sprites_;
     dynamicSprites.clear();

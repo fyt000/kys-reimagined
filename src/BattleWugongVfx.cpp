@@ -160,7 +160,9 @@ std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view j
     const auto& subject = raw.phases.pose ? raw.phases.pose : raw.phases.emblem;
     if (subject && (!raw.phases.strike || !validClipRange(*subject, frameCount))) return std::nullopt;
     if (raw.phases.wave && !validClipRange(*raw.phases.wave, frameCount)) return std::nullopt;
-    if (raw.ring && (!raw.phases.wave || raw.ring->width <= 0 || raw.ring->cycles <= 0)) return std::nullopt;
+    // The mirror geometry replaces the entire wave strip.
+    if (raw.ring && (raw.ring->mirror == raw.phases.wave.has_value()
+        || raw.ring->width <= 0 || raw.ring->cycles <= 0)) return std::nullopt;
     if (raw.chainImpactFrames < 0 || (raw.chainImpactFrames && !raw.phases.link)) return std::nullopt;
     if (raw.phases.chainImpact && (!raw.chainImpactFrames || !validClipRange(*raw.phases.chainImpact, frameCount)))
         return std::nullopt;

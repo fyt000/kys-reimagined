@@ -432,10 +432,11 @@ function inkWave(c, id, time) {
 
 function paint(id, phase, index, frames) {
   const oneShot = phase === "impact" || phase === "cast";
-  const canvas = phase === "wave" ? createCanvas(64, circumference) :
+  const canvas = phase === "wave" ? createCanvas(128, 2 * circumference) :
     oneShot ? createCanvas(320, 320) : createCanvas(phase === "link" ? 512 : 128, 96);
   const c = canvas.getContext("2d");
   if (phase === "wave") {
+    c.scale(2, 2);
     c.translate(32, 0);
     c.rotate(PI / 2);
   } else {

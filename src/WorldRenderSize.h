@@ -8,6 +8,7 @@ namespace WorldRender
 // Use eighths to keep common desktop modes pixel-exact and avoid reallocating
 // two large textures for every pixel while the user drags a window edge.
 constexpr int StepsPerUnit = 8;
+constexpr int QhdSteps = 2 * StepsPerUnit;
 
 inline bool initializeTarget(SDL_Renderer* renderer, SDL_Texture* target, int logicalW, int logicalH)
 {
@@ -28,10 +29,15 @@ constexpr int scaleSteps(int logicalW, int logicalH, SDL_Rect output, int textur
     if (software) return StepsPerUnit;
     const int desired = std::max((output.w * StepsPerUnit + logicalW - 1) / logicalW,
         (output.h * StepsPerUnit + logicalH - 1) / logicalH);
-    const int maxSteps = textureLimit > 0
-        ? textureLimit * StepsPerUnit / std::max(logicalW, logicalH)
-        : 2 * StepsPerUnit;
-    return std::max(StepsPerUnit, std::min({desired, maxSteps, 2 * StepsPerUnit}));
+    int cap = QhdSteps;
+    if (textureLimit > 0)
+        cap = std::min(cap, textureLimit * StepsPerUnit / std::max(logicalW, logicalH));
+    return std::clamp(desired, StepsPerUnit, std::max(StepsPerUnit, cap));
+}
+
+constexpr bool needsNativeLayer(SDL_Rect output, int worldW, int worldH, bool software)
+{
+    return !software && (output.w > worldW || output.h > worldH);
 }
 
 // Crop rectangles come from the logical camera. Transform both edges together

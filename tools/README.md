@@ -96,6 +96,14 @@ For directional melee art, run `python -m tools.art.pack_strikes` after the base
 
 For procedural rings and chains, run `python -m tools.art.pack_forms` on the existing packages using the same Node setup as melee. A full run checks coverage against the configured attack forms. Use `--eft 370 489` to repaint selected packages or `--destination` with a directory of copied ZIPs for review. The [ring painter](art/paint_forms.cjs) and [chain painter](art/paint_chains.cjs) supply looping ribbons, tips, contact bursts and the lion cast. The [packer](art/pack_forms.py) sets world widths, signed turns, cycles per expansion, light colors and contact durations. Packages shared with other attacks use a separate `chainImpact` clip. Base sheet updates retain the procedural layers. Run `./bootstrap.ps1 -Profile full` after regenerating the tracked ZIPs.
 
+Each baked ring frame uses a single 128 × 2048 WebP marked in `sprites@2x`, just like the 2× hand and chain frames. Its logical strip stays 64 × 1024 with the pivot at (32, 512). SDL scales the same texture for every display.
+
+小無相功 uses [procedural ring geometry](../src/BattleMirrorRing.cpp). Run `python -m tools.art.pack_forms --eft 529` to refresh its light and motion settings without Node. The package uses `ring.mirror` in place of a `wave` clip. Compare the three 環形特效繪製方式 options on a 3840 × 2160 display. The battlefield stays at 2560 × 1440 in all three modes.
+
+- 預繪 2× is the default. It draws 16 strips into a single 2048 × 2048 texture during battle preparation when the ring is needed. If allocation fails, the renderer uses live geometry.
+- 跟隨場景 draws live geometry at the scene resolution.
+- 螢幕原生 draws the ring at display resolution between the ground and the actors. Whole-scene crops, refraction, tinting and software rendering keep the effect in the scene pass.
+
 ## Role data
 
 Edit [chess_roles.yaml](../config/chess_roles.yaml) for role definitions. Builds and bootstrap run [the role compiler](content/compile_roles.py) to generate `chess_roles.bin`. Packaged games use the compiled catalog. Development runs can read the YAML directly when the catalog is missing or older than the source.

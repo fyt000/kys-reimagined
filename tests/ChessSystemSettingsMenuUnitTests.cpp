@@ -9,6 +9,7 @@ TEST_CASE("Settings preserve defaults in older saves and round-trip edited prefe
     SystemSettingsData settings;
     REQUIRE_FALSE(glz::read_json(settings, R"({"musicVolume":37})"));
     CHECK(settings.battleFogOfWar);
+    CHECK(settings.ringRendering == RingRendering::Preload);
     CHECK(settings.positionSwapEnabled);
     CHECK_FALSE(settings.preBattleTapAnywhere);
     CHECK_FALSE(settings.borderlessFullscreen);
@@ -17,6 +18,7 @@ TEST_CASE("Settings preserve defaults in older saves and round-trip edited prefe
     for (bool enabled : {true, false})
     {
         settings.battleFogOfWar = settings.positionSwapEnabled = enabled;
+        settings.ringRendering = enabled ? RingRendering::Native : RingRendering::Preload;
         settings.preBattleTapAnywhere = settings.borderlessFullscreen = enabled;
         settings.preparationGuideSeen = settings.preparationSingleClick = enabled;
         std::string payload;

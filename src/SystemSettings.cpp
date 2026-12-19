@@ -6,6 +6,7 @@
 #include "GameUtil.h"
 #include "FileUtil.h"
 
+#include <algorithm>
 #include <cassert>
 #include <format>
 #include <glaze/json.hpp>
@@ -59,6 +60,7 @@ void SystemSettings::clamp(SystemSettingsData& data)
     data.musicVolume = GameUtil::limit(data.musicVolume, 0, 100);
     data.soundVolume = GameUtil::limit(data.soundVolume, 0, 100);
     data.battleSpeed = GameUtil::limit(data.battleSpeed, 0, 2);
+    data.ringRendering = std::clamp(data.ringRendering, RingRendering::Preload, RingRendering::Native);
 }
 
 void SystemSettings::applyRuntime()

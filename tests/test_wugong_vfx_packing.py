@@ -96,16 +96,42 @@ class WugongPackingTests(unittest.TestCase):
                 self.assertEqual(clips['flight'], original['flight'])
                 for phase, count in phases.items():
                     self.assertEqual(len(clips[phase][0]), count)
-                    self.assertEqual(isinstance(clips[phase][0], HiDpiFrames), phase != 'wave')
+                    self.assertIsInstance(clips[phase][0], HiDpiFrames)
                 if form == RING:
                     self.assertGreater(meta['ring']['width'], 0)
                     self.assertEqual(clips['wave'][1][0], (32, 512))
+                    baked = directory / 'baked.zip'
+                    bake_pack(target, baked, fighter=False)
+                    with ZipFile(baked) as archive:
+                        start = meta['phases']['wave']['start']
+                        hd = set(map(int, archive.read('sprites@2x').split()))
+                        self.assertTrue(set(range(start, start + 16)) <= hd)
+                        for i, frame in enumerate(clips['wave'][0], start):
+                            self.assertEqual(archive.read(f'{i}.webp'), frame)
+                        self.assertEqual(sum(n.endswith('.webp') for n in archive.namelist()),
+                                         sum(len(frames) for frames, _ in clips.values()))
                 else:
                     self.assertGreater(meta['chainImpactFrames'], 0)
                     self.assertEqual(clips['link'][1][0], (255, 24))
                 with patch('tools.art.pack_battle_vfx.painted_clips', return_value=dict(original)):
                     martial(directory, directory, eft, {form}, brushes_only=True)
                 self.assertEqual(read_packaged_clips(target), (meta, clips))
+
+    def test_mirror_ring_replaces_the_strip_and_survives_a_repaint(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sprite = Image.new('RGBA', (16, 16), 'gold')
+            original = {name: encode_clip([sprite], (4, 4)) for name in (*PHASES, 'wave')}
+            target = directory / '529.zip'
+            build_wugong_package(target, 529, original)
+            pack_form(directory, directory, 529)
+            meta, clips = read_packaged_clips(target)
+            self.assertTrue(meta['ring']['mirror'])
+            self.assertEqual(set(clips), set(PHASES))
+            self.assertEqual(clips['impact'], original['impact'])
+            with patch('tools.art.pack_battle_vfx.painted_clips', return_value=dict(original)):
+                martial(directory, directory, 529, {RING}, brushes_only=True)
+            self.assertEqual(read_packaged_clips(target), (meta, clips))
 
     def test_directional_pack_keeps_time_and_view_indices_separate(self):
         with TemporaryDirectory() as temp:

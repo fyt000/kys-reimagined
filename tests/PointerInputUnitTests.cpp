@@ -145,9 +145,20 @@ TEST_CASE("World targets follow the fitted pixel area and respect texture limits
     CHECK(steps(3440, 1080) == 12);
     CHECK(steps(1920, 1440) == 12);
     CHECK(steps(2560, 1440) == 16);
+    CHECK(steps(3200, 1800) == 16);
     CHECK(steps(3840, 2160) == 16);
+    CHECK(steps(5120, 2880) == 16);
     CHECK(steps(3840, 2160, 2048) == 12);
     CHECK(steps(3840, 2160, 16384, true) == 8);
+}
+
+TEST_CASE("Only a larger fitted hardware output needs a separate native layer", "[pointer_input][render]")
+{
+    CHECK(WorldRender::needsNativeLayer({0, 0, 3840, 2160}, 2560, 1440, false));
+    CHECK(WorldRender::needsNativeLayer({120, 0, 3200, 1800}, 2560, 1440, false));
+    CHECK_FALSE(WorldRender::needsNativeLayer({640, 0, 2560, 1440}, 2560, 1440, false));
+    CHECK_FALSE(WorldRender::needsNativeLayer({0, 0, 1920, 1080}, 1920, 1080, false));
+    CHECK_FALSE(WorldRender::needsNativeLayer({0, 0, 3840, 2160}, 1280, 720, true));
 }
 
 TEST_CASE("World zoom crops use texels without changing pointer geometry", "[pointer_input]")

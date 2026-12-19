@@ -794,7 +794,11 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
     # Keep procedural layers and their playback settings together when refreshing base sheets.
     ring = existing_meta.get('ring') if existing_meta else None
     chain_impact_frames = existing_meta.get('chainImpactFrames') if existing_meta else None
-    if ring:
+    if ring and ring.get('mirror'):
+        # The runtime builds the complete ribbon. Never reintroduce a strip from the base sheet.
+        wave = False
+        painted.pop('wave', None)
+    elif ring:
         painted['wave'] = existing_clips['wave']
         if flight == 269:
             painted['cast'] = existing_clips['cast']
