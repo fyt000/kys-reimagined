@@ -1,31 +1,10 @@
 #include "ChineseConverter.h"
 
 #include "Utf8Path.h"
+#include "Utf8Text.h"
 
 #include <fstream>
 #include <algorithm>
-
-std::size_t ChineseConverter::utf8CharLength(unsigned char leadByte)
-{
-    if (leadByte < 0x80) return 1;
-    if ((leadByte & 0xE0) == 0xC0) return 2;
-    if ((leadByte & 0xF0) == 0xE0) return 3;
-    if ((leadByte & 0xF8) == 0xF0) return 4;
-    return 1;
-}
-
-void ChineseConverter::insert(std::string_view key, std::string_view value)
-{
-    TrieNode* node = &root_;
-    std::size_t pos = 0;
-    while (pos < key.size())
-    {
-        const std::size_t len = std::min(utf8CharLength(static_cast<unsigned char>(key[pos])), key.size() - pos);
-        node = &node->children[std::string(key.substr(pos, len))];
-        pos += len;
-    }
-    node->value = std::string(value);
-}
 
 bool ChineseConverter::init(const std::vector<std::string>& files)
 {
@@ -58,7 +37,8 @@ bool ChineseConverter::init(const std::vector<std::string>& files)
             }
             if (!value.empty())
             {
-                parsed.insert(key, value);
+                parsed.dictionary_[key] = {std::string(value), key.size()};
+                parsed.longestKey_ = std::max(parsed.longestKey_, key.size());
                 hasEntries = true;
             }
         }
@@ -67,58 +47,28 @@ bool ChineseConverter::init(const std::vector<std::string>& files)
             return false;
         }
     }
-    root_ = std::move(parsed.root_);
-    return !files.empty();
+    if (files.empty()) return false;
+    *this = std::move(parsed);
+    return true;
 }
 
 std::string ChineseConverter::convert(std::string_view src) const
 {
-    if (root_.children.empty() || src.empty())
-    {
-        return std::string(src);
-    }
-
+    if (dictionary_.empty()) return std::string(src);
     std::string dst;
     dst.reserve(src.size());
-    std::size_t pos = 0;
-    while (pos < src.size())
+    for (std::size_t pos = 0; pos < src.size();)
     {
-        const TrieNode* node = &root_;
-        std::size_t cursor = pos;
-        std::size_t bestLen = 0;
-        const std::string* bestVal = nullptr;
-
-        while (cursor < src.size())
+        // Bound the suffix hashed by HAT-trie even for long passages.
+        const auto match = dictionary_.longest_prefix(src.substr(pos, longestKey_));
+        if (match == dictionary_.end())
         {
-            const std::size_t len = std::min(
-                utf8CharLength(static_cast<unsigned char>(src[cursor])),
-                src.size() - cursor);
-            const auto it = node->children.find(std::string(src.substr(cursor, len)));
-            if (it == node->children.end())
-            {
-                break;
-            }
-            cursor += len;
-            node = &it->second;
-            if (!node->value.empty())
-            {
-                bestLen = cursor - pos;
-                bestVal = &node->value;
-            }
-        }
-
-        if (bestVal != nullptr)
-        {
-            dst.append(*bestVal);
-            pos += bestLen;
+            dst.append(KysChess::nextDisplayGlyph(src, pos));
         }
         else
         {
-            const std::size_t len = std::min(
-                utf8CharLength(static_cast<unsigned char>(src[pos])),
-                src.size() - pos);
-            dst.append(src.substr(pos, len));
-            pos += len;
+            dst.append(match.value().text);
+            pos += match.value().bytes;
         }
     }
     return dst;

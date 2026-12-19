@@ -961,7 +961,7 @@ void BattleSceneHades::swapFormationPositions(int first, int second)
 UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation)
 {
     auto& view = *this;
-    UiScopeExit cleanup([&]
+    boost::scope::scope_exit cleanup([&]
         {
             Engine::getInstance()->destroyTexture("earth_base");
         });

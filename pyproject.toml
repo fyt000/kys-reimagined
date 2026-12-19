@@ -9,6 +9,7 @@ description = "Checkout-local development tools for KYS Reimagined"
 readme = "tools/README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "Jinja2>=3.1.6",
     "numpy>=1.26",
     "opencc-python-reimplemented>=0.1.7",
     "Pillow>=10.0",

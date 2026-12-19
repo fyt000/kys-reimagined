@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_DISPLAY_TEXT_H
 #define KYS_SRC_DISPLAY_TEXT_H
 
+#include "Utf8Text.h"
 #include <algorithm>
 #include <span>
 #include <string>
@@ -23,34 +24,6 @@ struct DisplayTextRange
     std::size_t end;
 };
 
-inline int utf8DisplayTextCharacterLength(unsigned char value)
-{
-    if (value < 0x80)
-    {
-        return 1;
-    }
-    if ((value & 0xE0) == 0xC0)
-    {
-        return 2;
-    }
-    if ((value & 0xF0) == 0xE0)
-    {
-        return 3;
-    }
-    if ((value & 0xF8) == 0xF0)
-    {
-        return 4;
-    }
-    return 1;
-}
-
-inline std::string_view nextDisplayGlyph(std::string_view text, std::size_t& offset)
-{
-    const auto glyph = text.substr(offset, utf8DisplayTextCharacterLength(static_cast<unsigned char>(text[offset])));
-    offset += glyph.size();
-    return glyph;
-}
-
 inline int utf8DisplayTextCharacterWidth(unsigned char value)
 {
     // Font::renderText advances half a cell for ASCII and a full cell for all other characters (including '·').
@@ -63,14 +36,9 @@ inline int displayTextWidth(std::string_view text)
     for (std::size_t index = 0; index < text.size();)
     {
         const auto value = static_cast<unsigned char>(text[index]);
-        const int characterLength = utf8DisplayTextCharacterLength(value);
-        if (value >= 0x80 && characterLength == 1)
-        {
-            ++index;
-            continue;
-        }
-        result += utf8DisplayTextCharacterWidth(value);
-        index += characterLength;
+        const auto glyph = nextDisplayGlyph(text, index);
+        if (value < 0x80 || glyph.size() > 1)
+            result += utf8DisplayTextCharacterWidth(value);
     }
     return result;
 }
@@ -82,7 +50,7 @@ inline int displayTextAdvance(std::string_view text, int size)
     {
         const auto byte = static_cast<unsigned char>(text[index]);
         result += byte < 128 ? size / 2 : size;
-        index += utf8DisplayTextCharacterLength(byte);
+        nextDisplayGlyph(text, index);
     }
     return result;
 }
@@ -114,7 +82,7 @@ inline std::vector<std::string> wrapDisplayText(
 
     struct Glyph
     {
-        std::string text;
+        std::string_view text;
         int width{ };
         bool preferredBreakAfter = false;
         bool cannotStartLine{ };
@@ -125,13 +93,11 @@ inline std::vector<std::string> wrapDisplayText(
     for (std::size_t index = 0; index < text.size();)
     {
         const auto value = static_cast<unsigned char>(text[index]);
-        const int characterLength = utf8DisplayTextCharacterLength(value);
-        auto glyph = text.substr(index, characterLength);
         const bool insideTerm = std::ranges::any_of(unbreakable, [index](DisplayTextRange range)
         {
             return index > range.start && index < range.end;
         });
-        index += characterLength;
+        auto glyph = nextDisplayGlyph(text, index);
         const bool preferredBreak = glyph == " " || glyph == ":" || glyph == "："
             || glyph == "(" || glyph == ")" || glyph == "（" || glyph == "）"
             || glyph == "," || glyph == ";" || glyph == "/"
@@ -142,7 +108,7 @@ inline std::vector<std::string> wrapDisplayText(
             || glyph == "," || glyph == "." || glyph == ";" || glyph == ":"
             || glyph == "!" || glyph == "?" || glyph == ")" || glyph == "%";
         glyphs.push_back({
-            .text = std::move(glyph),
+            .text = glyph,
             .width = utf8DisplayTextCharacterWidth(value),
             .preferredBreakAfter = preferredBreak,
             .cannotStartLine = cannotStartLine,

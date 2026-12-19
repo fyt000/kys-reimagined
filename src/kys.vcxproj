@@ -25,7 +25,7 @@
     <ClInclude Include="AtlasManager.h" />
     <ClInclude Include="ChineseConverter.h" />
     <ClInclude Include="FileUtil.h" />
-    <ClInclude Include="StringUtil.h" />
+    <ClInclude Include="Utf8Text.h" />
     <ClInclude Include="VisualRandom.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="ChessApplicationSessionHost.h" />

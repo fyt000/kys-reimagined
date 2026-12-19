@@ -143,6 +143,9 @@ This inventory uses the vcpkg SPDX metadata, Windows DLL imports, Android build 
 | OpenSSL | Apache-2.0 | Android static link inputs | License included, check upstream NOTICE |
 | Boost incl. Cobalt, yaml-cpp | BSL-1.0, MIT | All, Boost also headers | Notices included |
 | Glaze, PicoSHA2, unordered-dense, GCEM | MIT, GCEM Apache-2.0 | All headers | Notices included |
+| UTF8-CPP, Tessil HAT-trie, GLM | BSL-1.0, MIT, MIT | Headers, GLM only in graphics | Notices collected from vcpkg |
+| CLI11 | BSD-3-Clause | Native CLI headers | Notice collected from vcpkg |
+| Jinja2, MarkupSafe | BSD-3-Clause | Promo page generator only | No runtime linkage |
 | Catch2, vcpkg CMake helpers, Mido | BSL-1.0, MIT, MIT | Windows tests, build and authoring only | No runtime linkage |
 | Cocos2d-x particle port | MIT | All source | Cocos notice included |
 | Cascadia Mono, LXGW ZhenKai, FluidR3 GM, OpenCC tables | OFL-1.1, OFL-1.1, MIT, Apache-2.0 | All assets | Notices included. [FluidR3 provenance](../licenses/FluidR3-MIT.txt) covers contributor recordings and public-domain material collectively. LXGW and OpenCC upstream revisions need confirmation |

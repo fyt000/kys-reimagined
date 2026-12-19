@@ -1,28 +1,18 @@
 #include "GameVersion.h"
 
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/trim.hpp>
 #include <fstream>
 #include <string_view>
 
 namespace KysChess
 {
-namespace
-{
-
-std::string_view trim(std::string_view text)
-{
-    const auto first = text.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos)
-    {
-        return {};
-    }
-    const auto last = text.find_last_not_of(" \t\r\n");
-    return text.substr(first, last - first + 1);
-}
-
-}
 
 std::string loadGameVersion(const std::filesystem::path& dataRoot)
 {
+    const auto trim = [](std::string_view text) {
+        return boost::trim_copy_if(text, boost::is_any_of(" \t\r\n"));
+    };
     std::ifstream input(dataRoot / "config" / "release.ini", std::ios::binary);
     std::string line;
     bool releaseSection = false;

@@ -1,4 +1,5 @@
 #include "ChessTournament.h"
+#include "ChessTournamentTasks.h"
 
 #include "BattleSetupFactory.h"
 #include "ChessRunRandom.h"
@@ -8,15 +9,10 @@
 
 #include <glaze/json.hpp>
 
-#include <boost/asio/post.hpp>
-#include <boost/asio/thread_pool.hpp>
-
 #include <algorithm>
 #include <cassert>
 #include <climits>
 #include <format>
-#include <future>
-#include <mutex>
 #include <ranges>
 #include <utility>
 
@@ -237,55 +233,23 @@ std::optional<ChessTournamentRoundRobinResult> runRoundRobin(
     const auto battlesPerPairing = result.battleSeeds.size() * 2;
     const auto battleCount = result.pairings.size() * battlesPerPairing;
     result.battles.resize(battleCount);
-    std::mutex resultMutex;
-    std::size_t completed{};
-    boost::asio::thread_pool pool(std::min(
-        static_cast<std::size_t>(options.workerCount), battleCount));
-    std::vector<std::future<std::string>> battles;
-    battles.reserve(battleCount);
-    for (std::size_t index = 0; index < battleCount; ++index)
-    {
+    const auto execute = [&](std::size_t index, std::string& taskError) {
         const auto pairingIndex = static_cast<int>(index / battlesPerPairing);
         const auto seedIndex = static_cast<int>(index % battlesPerPairing / 2);
         const auto leg = static_cast<int>(index % 2);
         const auto& pairing = result.pairings[pairingIndex];
-        auto execute = [content, &submissions, &result, &resultMutex, &completed,
-            &progress, index, rootSeed = options.seed,
-            first = pairing.firstEntrantIndex, second = pairing.secondEntrantIndex,
-            pairingIndex, seedIndex, seed = result.battleSeeds[seedIndex], leg]
-        {
-            std::string taskError;
-            auto battle = executeBattle(
-                content, submissions, first, second, rootSeed,
-                pairingIndex, seedIndex, seed, leg, taskError);
-            if (!battle)
-            {
-                return taskError;
-            }
-            // Run battles outside the lock, write results into fixed slots on completion, and serialize progress callbacks.
-            const std::lock_guard lock(resultMutex);
-            result.battles[index] = std::move(*battle);
-            ++completed;
-            if (progress)
-            {
-                progress(completed, result.battles[index]);
-            }
-            return std::string{};
-        };
-        std::packaged_task<std::string()> task(std::move(execute));
-        battles.push_back(task.get_future());
-        boost::asio::post(pool, std::move(task));
-    }
-    for (auto& future : battles)
+        return executeBattle(content, submissions, pairing.firstEntrantIndex, pairing.secondEntrantIndex,
+            options.seed, pairingIndex, seedIndex, result.battleSeeds[seedIndex], leg, taskError);
+    };
+    auto taskError = runTournamentTasks(result.battles, options.workerCount, execute,
+        [&](std::size_t completed, const ChessTournamentBattleRecord& battle) {
+            if (progress) progress(completed, battle);
+        });
+    if (!taskError.empty())
     {
-        auto taskError = future.get();
-        if (!taskError.empty())
-        {
-            error = std::move(taskError);
-            return std::nullopt;
-        }
+        error = std::move(taskError);
+        return std::nullopt;
     }
-    pool.join();
     for (const auto& battle : result.battles)
     {
         addBattleScore(result.pairings[battle.pairingIndex], battle);

@@ -291,7 +291,7 @@ bool loadRoleCatalog(const std::filesystem::path& configRoot, ChessGameContentDa
     {
         const auto bytes = BinaryCatalog::readCatalog(bin, {'K', 'R', 'O', 'L'});
         BinaryCatalog::BinaryReader reader(bytes);
-        const auto count = reader.readU32();
+        const auto count = reader.read<std::uint32_t>();
         static_assert(ROLE_MAGIC_COUNT == 6);
         for (std::uint32_t i = 0; i < count; ++i)
         {
@@ -300,14 +300,14 @@ bool loadRoleCatalog(const std::filesystem::path& configRoot, ChessGameContentDa
                      &r.Attack, &r.Speed, &r.Defence, &r.Medicine, &r.UsePoison, &r.Detoxification,
                      &r.AntiPoison, &r.Fist, &r.Sword, &r.Knife, &r.Unusual, &r.HiddenWeapon,
                      &r.Knowledge, &r.Morality, &r.AttackWithPoison, &r.AttackTwice, &r.Fame, &r.IQ})
-                *field = reader.readI32();
+                *field = reader.read<std::int32_t>();
             for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
             {
-                r.MagicID[slot] = reader.readI32();
-                r.MagicPower[slot] = reader.readI32();
+                r.MagicID[slot] = reader.read<std::int32_t>();
+                r.MagicPower[slot] = reader.read<std::int32_t>();
             }
-            r.Name = reader.readString(reader.readU16());
-            r.Nick = reader.readString(reader.readU16());
+            r.Name = reader.readString(reader.read<std::uint16_t>());
+            r.Nick = reader.readString(reader.read<std::uint16_t>());
             if (!data.roles.emplace(r.ID, std::move(r)).second)
                 throw std::runtime_error("角色 ID 重複");
         }

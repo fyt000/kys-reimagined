@@ -1,3 +1,4 @@
+#include "FileUtil.h"
 #include "SpriteAtlas.h"
 #include "SpriteDecodeJob.h"
 #include "UiLoop.h"
@@ -14,6 +15,13 @@
 #include <chrono>
 #include <memory>
 #include <vector>
+
+TEST_CASE("Asset keys and frame metadata preserve UTF-8 paths and signed offsets", "[texture]")
+{
+    CHECK(FileUtil::normalizeAssetPath("Fight\\武功/ABC.WebP") == "fight/武功/abc.webp");
+    CHECK(FileUtil::findIntegers("frame-12, +004, --7\r\n0") == std::vector<int>{-12, 4, -7, 0});
+    CHECK(FileUtil::findIntegers("no-id").empty());
+}
 
 TEST_CASE("Fight sprite density keeps atlas sampling separate from anchored layout", "[texture]")
 {

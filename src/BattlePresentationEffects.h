@@ -11,13 +11,13 @@
 #include "battle/BattleWaveGeometry.h"
 
 #include <algorithm>
-#include <array>
+#include <boost/circular_buffer.hpp>
+#include <boost/container/static_vector.hpp>
 #include <cassert>
 #include <deque>
 #include <format>
 #include <numbers>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <vector>
 
@@ -78,7 +78,7 @@ struct BattleAttackEffect
     Pointf TravelOrigin;
     Pointf TravelTarget;
     Pointf LaunchMuzzle;
-    std::deque<BattleProjectileTrailSample> Trail;
+    boost::circular_buffer<BattleProjectileTrailSample> Trail{BattleMaxTrailSamples};
     Pointf ImpactPosition;
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
@@ -220,7 +220,6 @@ inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf po
     {
         const auto head = effect.Pos;
         effect.Trail.push_front({head, {}, effect.RenderDirection, battleProjectileReveal(effect, head)});
-        if (effect.Trail.size() > BattleMaxTrailSamples) effect.Trail.pop_back();
     }
 }
 
@@ -412,8 +411,7 @@ inline auto battleAttackSpriteSamples(const BattleAttackEffect& effect, Pointf p
     const bool fadeIn = effect.HasLaunchPose && !usesOrdinaryRangedArt(effect);
     const auto alpha = static_cast<std::uint8_t>(battleAttackRenderAlpha(effect)
         * (fadeIn ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f));
-    std::array<BattleAttackSpriteSample, BattleMaxTrailSamples + 1> samples;
-    int count{};
+    boost::container::static_vector<BattleAttackSpriteSample, BattleMaxTrailSamples + 1> samples;
     const auto head = battleStrikePosition(effect, position);
     if (effect.WugongPhase == BattleVfxPhase::Strike)
     {
@@ -428,24 +426,23 @@ inline auto battleAttackSpriteSamples(const BattleAttackEffect& effect, Pointf p
             const auto reach = head - effect.LaunchMuzzle;
             const float offset = std::min(22.f, .5f * (reach.x * axis.x + reach.y * axis.y));
             if (offset > 1.f)
-                samples[count++] = {head - axis * offset,
+                samples.push_back({head - axis * offset,
                     static_cast<std::uint8_t>(alpha * .36f * (trailEnd - effect.Frame) / (trailEnd - lag)),
-                    true, axis, 1.f, lag};
+                    true, axis, 1.f, lag});
         }
     }
     else if (!effect.WugongVfx)
     {
         // Use actual positions so a bouncing projectile never trails through a wall.
-        assert(effect.Trail.size() <= BattleMaxTrailSamples);
         for (const auto& trail : effect.Trail)
-            samples[count++] = {trail.position, static_cast<std::uint8_t>(alpha
+            samples.push_back({trail.position, static_cast<std::uint8_t>(alpha
                 * (battleAttackUsesDirectionalSprite(effect) ? 0.045f : 0.22f)
-                * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal};
+                * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal});
     }
-    samples[count++] = {head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)};
+    samples.push_back({head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)});
     if (battleAttackUsesDirectionalSprite(effect))
-        for (int i = 0; i < count; ++i) samples[i].position.z += battleAttackHeight(effect);
-    return std::views::take(std::move(samples), count);
+        for (auto& sample : samples) sample.position.z += battleAttackHeight(effect);
+    return samples;
 }
 
 inline std::uint8_t battleTextRenderAlpha(const BattleTextEffect& effect)
@@ -507,7 +504,8 @@ inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& eff
             && effect.WugongPhase == BattleVfxPhase::Flight;
         if (effect.ImpactFrames > 0) --effect.ImpactFrames;
         for (auto& sample : effect.Trail) ++sample.age;
-        std::erase_if(effect.Trail, [](const auto& sample) { return sample.age >= BattleProjectileTrailFrames; });
+        while (!effect.Trail.empty() && effect.Trail.back().age >= BattleProjectileTrailFrames)
+            effect.Trail.pop_back();
     }
     std::erase_if(effects, [](const BattleAttackEffect& effect)
         {

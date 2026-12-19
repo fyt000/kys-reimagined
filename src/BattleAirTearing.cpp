@@ -102,7 +102,7 @@ void BattleAirTearing::clear()
 void BattleAirTearing::advance()
 {
     for (auto& wave : waves_) ++wave.ageFrames;
-    std::erase_if(waves_, [](const auto& wave) { return wave.ageFrames >= wave.durationFrames; });
+    boost::container::erase_if(waves_, [](const auto& wave) { return wave.ageFrames >= wave.durationFrames; });
 }
 
 void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position)
@@ -136,8 +136,7 @@ void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& even
             return;
         }
     }
-    constexpr size_t MaxWaves = 8;
-    if (waves_.size() == MaxWaves) waves_.erase(waves_.begin());
+    if (waves_.size() == waves_.capacity()) waves_.erase(waves_.begin());
     waves_.push_back(incoming);
 }
 

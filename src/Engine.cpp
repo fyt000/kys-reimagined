@@ -3,7 +3,10 @@
 #include "SystemSettings.h"
 #include "TextureUpload.h"
 #include "WorldRenderSize.h"
-#include "StringUtil.h"
+#ifdef _WIN32
+#include <boost/algorithm/string/predicate.hpp>
+#include <ranges>
+#endif
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
@@ -54,21 +57,11 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     inited_ = true;
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 #ifdef _WIN32
-    std::string renderer_turn = "direct3d11,opengl,direct3d12,vulkan,direct3d,opengles2,opengles,metal,gpu,software";
-    if (!str.empty())
-    {
-        auto str1 = StringUtil::toLowerCase(str);
-        for (auto s : StringUtil::split(renderer_turn, ","))
-        {
-            s = StringUtil::trim(s);
-            if (s == str1)
-            {
-                renderer_turn = str1;
-                break;
-            }
-        }
-    }
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, renderer_turn.c_str());
+    static constexpr std::array<std::string_view, 10> renderers{
+        "direct3d11", "opengl", "direct3d12", "vulkan", "direct3d", "opengles2", "opengles", "metal", "gpu", "software"};
+    static const auto defaults = renderers | std::views::join_with(',') | std::ranges::to<std::string>();
+    const auto driver = std::ranges::find_if(renderers, [&](auto name) { return boost::iequals(name, str); });
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver == renderers.end() ? defaults.c_str() : driver->data());
 #endif
 #ifdef __ANDROID__
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");

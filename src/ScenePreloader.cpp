@@ -303,7 +303,7 @@ UiTask<bool> loadAnimation(LoadQueue& loads, TextureWarpper& texture, bool white
     co_await loads.forEach(frames, frames, [&](std::size_t slot) -> UiTask<void> {
         auto& decoder = UiLoop::current().spriteDecoder();
         co_await decoder.acquire();
-        UiScopeExit release([&] { decoder.release(); });
+        boost::scope::scope_exit release([&] { decoder.release(); });
         co_await loads.checkpoint();
         if (!loads.running() || textureReady(texture, whiteMask)) co_return;
         SpriteDecodeJob job(std::move((*sources)[slot]));
@@ -375,14 +375,14 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
             }
             else shared->decoding = true;
         }
-        UiScopeExit publish([&] {
+        boost::scope::scope_exit publish([&] {
             if (!shared) return;
             shared->owner = textureReady(texture, false) ? &texture : nullptr;
             shared->decoding = false;
             shared->staged.notify();
         });
         co_await decoder.acquire();
-        UiScopeExit release([&] { decoder.release(); });
+        boost::scope::scope_exit release([&] { decoder.release(); });
         co_await loads.checkpoint();
         if (!loads.running() || textureReady(texture, mask)) co_return true;
         SpriteDecodeJob job(std::move(*source));

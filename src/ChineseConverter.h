@@ -3,7 +3,7 @@
 
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <tsl/htrie_map.h>
 #include <vector>
 
 // Project-owned UTF-8 phrase/character dictionary converter for OpenCC-format TSV tables.
@@ -14,16 +14,13 @@ public:
     std::string convert(std::string_view src) const;
 
 private:
-    struct TrieNode
+    struct Translation
     {
-        std::string value;
-        std::unordered_map<std::string, TrieNode> children;
+        std::string text;
+        std::size_t bytes{};
     };
-
-    void insert(std::string_view key, std::string_view value);
-    static std::size_t utf8CharLength(unsigned char leadByte);
-
-    TrieNode root_;
+    tsl::htrie_map<char, Translation> dictionary_;
+    std::size_t longestKey_{};
 };
 
 #endif // KYS_SRC_CHINESE_CONVERTER_H

@@ -3,7 +3,8 @@
 #include "BiomeKit.h"
 #include "FileUtil.h"
 #include "GameUtil.h"
-#include "StringUtil.h"
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/split.hpp>
 #include <filesystem>
 
 #ifdef __EMSCRIPTEN__
@@ -17,13 +18,6 @@ EM_JS(void, prefetch_texture, (int encounter, const char* path, int id, int loos
 
 namespace
 {
-std::string normalizeGroupFilename(const std::string& filename)
-{
-    auto normalized = StringUtil::toLowerCase(filename);
-    StringUtil::replaceAllInPlace(normalized, "\\", "/");
-    return normalized;
-}
-
 bool isRootGroupFile(const std::string& filename)
 {
     return filename.find('/') == std::string::npos;
@@ -37,10 +31,10 @@ bool isSupportedTextureFile(const std::string& filename)
 
 bool hasRootFile(const std::vector<std::string>& files, const std::string& filename)
 {
-    const auto normalized_target = normalizeGroupFilename(filename);
+    const auto normalized_target = FileUtil::normalizeAssetPath(filename);
     for (const auto& file : files)
     {
-        const auto normalized = normalizeGroupFilename(file);
+        const auto normalized = FileUtil::normalizeAssetPath(file);
         if (isRootGroupFile(normalized) && normalized == normalized_target)
         {
             return true;
@@ -54,14 +48,14 @@ std::vector<bool> textureIndices(const std::vector<std::string>& files)
     std::vector<bool> indices;
     for (const auto& file : files)
     {
-        const auto normalized = normalizeGroupFilename(file);
+        const auto normalized = FileUtil::normalizeAssetPath(file);
         if (!isRootGroupFile(normalized) || !isSupportedTextureFile(normalized))
         {
             continue;
         }
 
         auto name = FileUtil::getFileMainNameWithoutPath(normalized);
-        auto numbers = StringUtil::findNumbers<int>(name);
+        auto numbers = FileUtil::findIntegers(name);
         if (!numbers.empty() && numbers.front() >= 0)
         {
             const auto index = static_cast<std::size_t>(numbers.front());
@@ -126,10 +120,12 @@ std::vector<TextOffsetEntry> parseIndexTxt(const std::string& content, int& max_
 {
     std::vector<TextOffsetEntry> entries;
     max_index = -1;
-    for (auto line : StringUtil::split(content, "\n", false))
+    std::vector<std::string> lines;
+    boost::split(lines, content, boost::is_any_of("\n"));
+    for (auto& line : lines)
     {
-        StringUtil::replaceAllInPlace(line, "\r", "");
-        auto numbers = StringUtil::findNumbers<int>(line);
+        std::erase(line, '\r');
+        auto numbers = FileUtil::findIntegers(line);
         if (numbers.size() < 3)
         {
             continue;
@@ -728,7 +724,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
         info_.archiveEntries.reserve(files.size());
         for (const auto& entry : files)
         {
-            info_.archiveEntries.insert(normalizeGroupFilename(entry));
+            info_.archiveEntries.insert(FileUtil::normalizeAssetPath(entry));
         }
     }
     else
@@ -739,7 +735,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             info_.archiveEntries.reserve(files.size());
             for (const auto& entry : files)
             {
-                info_.archiveEntries.insert(normalizeGroupFilename(entry));
+                info_.archiveEntries.insert(FileUtil::normalizeAssetPath(entry));
             }
         }
         // Root entries already carry their filename and cached type from directory enumeration.

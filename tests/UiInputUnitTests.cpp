@@ -32,12 +32,12 @@ TEST_CASE("Navigation maps device inputs, repeats only while held and skips disa
 TEST_CASE("Gamepad hotplug tracks the SDL instance ID and releases it once", "[ui][interactions][gamepad]")
 {
     REQUIRE(SDL_InitSubSystem(SDL_INIT_GAMEPAD));
-    UiScopeExit quit([] { SDL_QuitSubSystem(SDL_INIT_GAMEPAD); });
+    boost::scope::scope_exit quit([] { SDL_QuitSubSystem(SDL_INIT_GAMEPAD); });
     SDL_VirtualJoystickDesc desc{.version = sizeof(SDL_VirtualJoystickDesc), .type = SDL_JOYSTICK_TYPE_GAMEPAD,
         .naxes = SDL_GAMEPAD_AXIS_COUNT, .nbuttons = SDL_GAMEPAD_BUTTON_COUNT};
     const auto id = SDL_AttachVirtualJoystick(&desc);
     REQUIRE(id);
-    UiScopeExit cleanup([&] { SDL_DetachVirtualJoystick(id); });
+    boost::scope::scope_exit cleanup([&] { SDL_DetachVirtualJoystick(id); });
     Engine::Gamepads pads;
     pads.connect(id);
     pads.connect(id);
@@ -82,7 +82,7 @@ TEST_CASE("Posted input detaches before delivery and cancellation preserves comp
     bool cleaned{ };
     auto start = [&](boost::asio::executor_arg_t, boost::asio::any_io_executor) -> boost::cobalt::promise<void>
     {
-        UiScopeExit cleanup([&] { cleaned = true; });
+        boost::scope::scope_exit cleanup([&] { cleaned = true; });
         result = co_await input;
     };
     auto running = start(boost::asio::executor_arg, context.get_executor());

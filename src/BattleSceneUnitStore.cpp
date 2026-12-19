@@ -1,7 +1,8 @@
 #include "BattleSceneUnitStore.h"
 
 #include "BattleSceneRenderMath.h"
-#include "StringUtil.h"
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/split.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -140,8 +141,11 @@ void BattleSceneUnitStore::setUnitShake(int unitId, int shake)
 void BattleSceneUnitStore::setFightFrames(int unitId, std::array<int, 5> fightFrames, std::string_view meleeContacts)
 {
     std::array<int, BattleSceneRenderMath::FightStyleCount> contacts{};
-    for (const auto& row : StringUtil::split(meleeContacts, "\r\n"))
+    std::vector<std::string> rows;
+    boost::split(rows, meleeContacts, boost::is_any_of("\r\n"), boost::token_compress_on);
+    for (const auto& row : rows)
     {
+        if (row.empty()) continue;
         std::istringstream pair(row);
         int style{}, contact{};
         char comma{}, extra{};

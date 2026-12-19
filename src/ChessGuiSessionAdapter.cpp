@@ -545,7 +545,7 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         },
     });
 
-    UiScopeExit restorePrefetch([this] {
+    boost::scope::scope_exit restorePrefetch([this] {
         if (!battleEncounterActive_)
         {
             clearManagementFighterPrefetch();
@@ -571,7 +571,7 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         battleEncounterActive_ = true;
         encounterStarted_.notify();
         clearManagementFighterPrefetch();
-        UiScopeExit restore([this] {
+        boost::scope::scope_exit restore([this] {
             battleEncounterActive_ = false;
             syncManagementFighterPrefetch();
         });
@@ -748,7 +748,7 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
     battleEncounterActive_ = true;
     encounterStarted_.notify();
     clearManagementFighterPrefetch();
-    UiScopeExit restoreManagementPrefetch([this]
+    boost::scope::scope_exit restoreManagementPrefetch([this]
     {
         battleEncounterActive_ = false;
         syncManagementFighterPrefetch();

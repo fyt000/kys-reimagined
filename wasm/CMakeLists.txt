@@ -15,7 +15,7 @@ if(WASM_DEPS_DIR)
     set(unordered_dense_DIR "${WASM_DEPS_DIR}/share/unordered_dense")
 endif()
 
-find_package(Boost CONFIG REQUIRED COMPONENTS cobalt)
+find_package(Boost CONFIG REQUIRED COMPONENTS algorithm container endian scope circular_buffer cobalt)
 find_package(unordered_dense CONFIG REQUIRED)
 
 kys_collect_all_game_sources(SRC_LIST "${KYS_ROOT}")
@@ -51,6 +51,7 @@ add_compile_options(
 # A dedicated, self-contained Worker keeps Vorbis decoding and synthesis off
 # the Asyncify game stack. No pthread pool or cross-origin isolation required.
 add_executable(music-worker music-worker.cpp ${MUSIC_SOURCES})
+target_link_libraries(music-worker PRIVATE Boost::endian)
 target_link_options(music-worker PRIVATE
     --no-entry ${KYS_LINK_OPTIMIZATION} -fexceptions -sENVIRONMENT=worker -sSINGLE_FILE=1
     -sEXPORTED_FUNCTIONS=_malloc,_free
@@ -85,6 +86,11 @@ kys_enable_deterministic_floating_point(kyschess)
 
 # Link libraries: all from vcpkg wasm32-emscripten
 target_link_libraries(kyschess
+    Boost::algorithm
+    Boost::container
+    Boost::endian
+    Boost::scope
+    Boost::circular_buffer
     Boost::cobalt
     unordered_dense::unordered_dense
     SDL3_mixer

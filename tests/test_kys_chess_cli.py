@@ -30,6 +30,30 @@ class ChessCliTests(unittest.TestCase):
         self.assertEqual(seed.returncode, 2)
         self.assertEqual(talent.returncode, 2)
 
+    def test_shared_options_may_precede_the_command(self):
+        first = run_cli(["--seed", "0x10", "new", "--json"])
+        second = run_cli(["new", "--json", "--seed", "16"])
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+
+    def test_duplicate_conflicting_and_incomplete_arguments_are_rejected(self):
+        for args in (["--seed", "1", "new", "--seed", "2"], ["new", "--json", "--json"],
+                     ["new", "--compact", "--json"], ["--mcp", "--jsonl"], ["verify"],
+                     ["replay-prefix", "save", "--sequence", "1"], ["tournament", "saves"],
+                     ["tournament-battle", "a", "b", "--seed", "0", "--leg", "1"]):
+            with self.subTest(args=args):
+                completed = run_cli(args)
+                self.assertEqual(completed.returncode, 2)
+                self.assertEqual(completed.stdout, "")
+                self.assertTrue(completed.stderr)
+
+    def test_tournament_finds_json_extensions_case_insensitively(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("a.JSON", "b.JsOn", "c.json.bak"):
+                (Path(directory) / name).write_text("{}", encoding="utf-8")
+            result = run_cli(["tournament", directory, "--seed", "1", "--jobs", "1"])
+            self.assertIn("正在驗證 2 份存檔", result.stderr)
+
     def test_tournament_jobs_requires_a_positive_integer(self):
         for jobs in ("0", "-1", "no", "2147483648"):
             with self.subTest(jobs=jobs):

@@ -3,11 +3,19 @@
   "version-string": "0.1.0",
   "builtin-baseline": "d90a9b159c08169f39adcd1b0f1ac0ca12c4b96c",
   "dependencies": [
+    "boost-algorithm",
+    "boost-container",
+    "boost-endian",
+    "boost-scope",
+    "boost-tokenizer",
     "boost-asio",
+    "cli11",
     "glaze",
     "libzip",
     "picosha2",
+    "tsl-hat-trie",
     "unordered-dense",
+    "utfcpp",
     "yaml-cpp"
   ],
   "default-features": [
@@ -18,7 +26,9 @@
     "graphics": {
       "description": "Desktop rendering, UI coroutines and audio",
       "dependencies": [
+        "boost-circular-buffer",
         "boost-cobalt",
+        "glm",
         "sdl3",
         {
           "name": "sdl3-image",

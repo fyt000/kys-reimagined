@@ -1,5 +1,7 @@
 #pragma once
 
+#include <boost/endian/conversion.hpp>
+#include <boost/scope/scope_exit.hpp>
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -23,41 +25,14 @@ class BinaryReader
 public:
     explicit BinaryReader(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
 
-    std::uint8_t readU8()
+    template<class T>
+    T read()
     {
-        require(1);
-        return bytes_[offset_++];
-    }
-
-    std::uint16_t readU16()
-    {
-        require(2);
-        const auto v = static_cast<std::uint16_t>(
-            static_cast<std::uint16_t>(bytes_[offset_])
-            | (static_cast<std::uint16_t>(bytes_[offset_ + 1]) << 8));
-        offset_ += 2;
-        return v;
-    }
-
-    std::int16_t readI16()
-    {
-        return static_cast<std::int16_t>(readU16());
-    }
-
-    std::uint32_t readU32()
-    {
-        require(4);
-        const auto v = static_cast<std::uint32_t>(bytes_[offset_])
-            | (static_cast<std::uint32_t>(bytes_[offset_ + 1]) << 8)
-            | (static_cast<std::uint32_t>(bytes_[offset_ + 2]) << 16)
-            | (static_cast<std::uint32_t>(bytes_[offset_ + 3]) << 24);
-        offset_ += 4;
-        return v;
-    }
-
-    std::int32_t readI32()
-    {
-        return static_cast<std::int32_t>(readU32());
+        require(sizeof(T));
+        const auto value = boost::endian::endian_load<T, sizeof(T), boost::endian::order::little>(
+            bytes_.data() + offset_);
+        offset_ += sizeof(T);
+        return value;
     }
 
     std::string readString(std::size_t length)
@@ -107,11 +82,11 @@ inline std::vector<std::uint8_t> readCatalog(const std::filesystem::path& path, 
         throw std::runtime_error("二進位目錄檔案格式標記無效");
 
     BinaryReader header(fileBytes.subspan(4, kBinaryHeaderSize - 4));
-    const auto version = header.readU32();
+    const auto version = header.read<std::uint32_t>();
     if (version != kBinaryVersion)
         throw std::runtime_error(std::format("不支援的二進位目錄版本 {}", version));
-    const auto uncompressedSize = header.readU32();
-    const auto compressedSize = header.readU32();
+    const auto uncompressedSize = header.read<std::uint32_t>();
+    const auto compressedSize = header.read<std::uint32_t>();
     if (compressedSize != fileBytes.size() - kBinaryHeaderSize)
         throw std::runtime_error("二進位目錄壓縮長度不符");
     if (uncompressedSize == 0 || uncompressedSize > kMaxUncompressedBytes)
@@ -125,11 +100,7 @@ inline std::vector<std::uint8_t> readCatalog(const std::filesystem::path& path, 
     stream.avail_out = static_cast<uInt>(uncompressedSize);
     if (inflateInit(&stream) != Z_OK)
         throw std::runtime_error("無法初始化目錄資料解壓縮器");
-    struct InflateGuard
-    {
-        z_stream* target;
-        ~InflateGuard() { inflateEnd(target); }
-    } guard{&stream};
+    boost::scope::scope_exit cleanup([&] { inflateEnd(&stream); });
 
     const int status = inflate(&stream, Z_FINISH);
     if (status != Z_STREAM_END || stream.avail_in != 0 || stream.avail_out != 0

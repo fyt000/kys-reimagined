@@ -385,7 +385,7 @@ namespace
 {
 UiTask<void> playGame(UiFlow& ui)
 {
-    UiScopeExit restoreMusic([] { Audio::getInstance()->playMusic(16); });
+    boost::scope::scope_exit restoreMusic([] { Audio::getInstance()->playMusic(16); });
     SubScene location;
     auto gameUi = ui.gameFlow(location);
     co_await gameUi.runGame(location.run(gameUi));

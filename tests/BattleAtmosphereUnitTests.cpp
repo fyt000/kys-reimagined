@@ -1243,6 +1243,17 @@ TEST_CASE("Only substantial wall coverage fades a previously drawn torso", "[che
     CHECK(paperWallOpacity(beneathCap, cap) < partial);
 }
 
+TEST_CASE("Camera projection has a stable basis for coincident and vertical targets", "[chess][atmosphere]")
+{
+    const Camera fallback({}, {}, 200, 100, 90, 1);
+    CHECK(fallback.sameProjection(Camera({}, {0, 1, 0}, 200, 100, 90, 1)));
+    const Camera vertical({}, {0, 0, -1}, 200, 100, 90, 1);
+    const auto projected = vertical.project({1, 1, -5});
+    CHECK(std::abs(projected.x - 110) < .001f);
+    CHECK(std::abs(projected.y - 40) < .001f);
+    CHECK(projected.z == 5);
+}
+
 TEST_CASE("Paper bounds keep straddling walls with hidden bases and reject disjoint boxes", "[chess][atmosphere]")
 {
     const Camera camera({0, 0, 50}, {0, 100, 50}, 200, 100, 90, 8);
@@ -1403,6 +1414,17 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
         == static_cast<std::size_t>(BattleAtmosphere::kWeatherAtlasW * BattleAtmosphere::kWeatherAtlasH * 4));
 }
 
+TEST_CASE("Near-plane clipping handles all four edge crossings and fully hidden quads", "[chess][atmosphere]")
+{
+    std::array<PaperClipVertex, 4> quad{};
+    quad[0].depth = quad[2].depth = 2.f;
+    const auto clipped = clipQuadToNearPlane(quad, 1.f);
+    REQUIRE(clipped.size() == 6);
+    for (std::size_t i = 0; i < clipped.size(); ++i)
+        CHECK(clipped[i].depth == (i % 3 == 0 ? 2.f : 1.f));
+    CHECK(clipQuadToNearPlane(quad, 3.f).empty());
+}
+
 TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-plane cliff faces accurately",
     "[chess][atmosphere]")
 {
@@ -1529,9 +1551,8 @@ TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-pl
         REQUIRE(behindCount == 1);
         REQUIRE(behindIdx >= 0);
 
-        std::array<PaperClipVertex, 6> clipped{};
-        const std::size_t outCount = clipQuadToNearPlane(input, clipDepth, clipped);
-        REQUIRE(outCount == 5);
+        const auto clipped = clipQuadToNearPlane(input, clipDepth);
+        REQUIRE(clipped.size() == 5);
 
         // Verify both near-plane intersection vertices carry the exact linearly interpolated UVs along their clipped edges.
         const auto& prevV = input[static_cast<std::size_t>((behindIdx + 3) % 4)];
@@ -1546,7 +1567,7 @@ TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-pl
 
         bool matchedEnter = false;
         bool matchedExit = false;
-        for (std::size_t k = 0; k < outCount; ++k)
+        for (std::size_t k = 0; k < clipped.size(); ++k)
         {
             CHECK(clipped[k].depth >= clipDepth - 1e-4f);
             if (std::abs(clipped[k].depth - clipDepth) < 1e-3f)

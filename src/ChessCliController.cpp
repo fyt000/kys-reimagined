@@ -10,6 +10,7 @@
 #include "ChessReplayArchive.h"
 #include "ChessReplayJson.h"
 
+#include <boost/tokenizer.hpp>
 #include <glaze/json.hpp>
 
 #include <charconv>
@@ -52,13 +53,11 @@ bool atEnd(std::istringstream& stream)
     return stream.eof();
 }
 
-std::optional<std::vector<int>> parseIdList(std::string text)
+std::optional<std::vector<int>> parseIdList(const std::string& text)
 {
     std::vector<int> result;
-    std::ranges::replace(text, ',', ' ');
-    std::istringstream stream(text);
-    std::string token;
-    while (stream >> token)
+    const boost::char_separator<char> delimiters(", \t\r\n\v\f");
+    for (const auto& token : boost::tokenizer<boost::char_separator<char>>(text, delimiters))
     {
         const auto id = parseInt(token);
         if (!id)

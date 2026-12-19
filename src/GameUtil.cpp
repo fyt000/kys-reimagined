@@ -1,7 +1,8 @@
 ﻿#include "GameUtil.h"
 
 #include "GameVersion.h"
-#include "StringUtil.h"
+#include <boost/algorithm/string/case_conv.hpp>
+#include <boost/algorithm/string/trim.hpp>
 
 #include <charconv>
 #include <fstream>
@@ -43,18 +44,20 @@ void GameUtil::loadRuntimeConfig()
     std::string line;
     while (std::getline(input, line))
     {
-        const auto trimmed = StringUtil::trim(line);
-        if (trimmed.empty() || trimmed.front() == '#' || trimmed.front() == ';' || trimmed.front() == '[')
+        boost::trim(line);
+        if (line.empty() || line.front() == '#' || line.front() == ';' || line.front() == '[')
         {
             continue;
         }
-        const auto eq = trimmed.find('=');
+        const auto eq = line.find('=');
         if (eq == std::string::npos)
         {
             continue;
         }
-        const auto key = StringUtil::toLowerCase(StringUtil::trim(std::string_view(trimmed).substr(0, eq)));
-        const auto val = StringUtil::trim(std::string_view(trimmed).substr(eq + 1));
+        auto key = line.substr(0, eq);
+        boost::trim_right(key);
+        boost::to_lower(key);
+        const auto val = boost::trim_left_copy(std::string_view(line).substr(eq + 1));
         if (key == "title" && !val.empty()) runtimeConfig_.title = val;
         else if (key == "walk_speed") runtimeConfig_.walkIntervalMs = parseInt(val, runtimeConfig_.walkIntervalMs);
         else if (key == "renderer") runtimeConfig_.renderer = val;

@@ -81,7 +81,7 @@ UiTask<ExternalJsonTransferResult> runWebDialog(UiFlow& ui,
     Widget blocker(UiLayer::Overlay);
     auto screen = ui.open(blocker);
     openWebDialog(title, text, importMode, filename);
-    UiScopeExit close([]
+    boost::scope::scope_exit close([]
                       {
                           closeWebDialog();
                       });

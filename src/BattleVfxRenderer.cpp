@@ -7,6 +7,7 @@
 #include "BattlePresentationEffects.h"
 #include "Camera.h"
 
+#include <boost/container/static_vector.hpp>
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -39,8 +40,7 @@ void drawBattleWugongSprite(const TextureGroup& group, const BattleVfxProfile& p
 template<int Capacity>
 struct Flecks
 {
-    std::array<SDL_Vertex, Capacity * 4> vertices;
-    int count{};
+    boost::container::static_vector<SDL_Vertex, Capacity * 4> vertices;
     static constexpr auto indices = [] {
         std::array<int, Capacity * 6> result{};
         for (int i = 0; i < Capacity; ++i)
@@ -51,18 +51,17 @@ struct Flecks
 
     void add(Pointf center, float angle, float length, float width, Color color, float alpha)
     {
-        assert(count < vertices.size());
         const Pointf axis{std::cos(angle), std::sin(angle)};
         const Pointf normal{-axis.y, axis.x};
         for (const auto p : {center + axis * length, center + normal * width,
                              center - axis * length, center - normal * width})
-            vertices[count++] = {{p.x, p.y}, {color.r / 255.f, color.g / 255.f, color.b / 255.f, alpha}, {}};
+            vertices.push_back({{p.x, p.y}, {color.r / 255.f, color.g / 255.f, color.b / 255.f, alpha}, {}});
     }
 
     void draw() const
     {
-        if (count) Engine::getInstance()->renderColoredMesh(std::span(vertices).first(count),
-            std::span(indices).first(count / 4 * 6));
+        if (!vertices.empty()) Engine::getInstance()->renderColoredMesh({vertices.data(), vertices.size()},
+            std::span(indices).first(vertices.size() / 4 * 6));
     }
 };
 
@@ -701,23 +700,15 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
     if (alpha <= 0.0f || scale <= 0.0f || durationFrames <= 0) return;
     const float t = std::clamp(static_cast<float>(frame) / static_cast<float>(std::max(1, durationFrames - 1)), 0.0f, 1.0f);
 
-    std::array<SDL_Vertex, 32> vertices{};
-    std::array<int, 48> indices{};
-    std::size_t vertexCount = 0;
-    std::size_t indexCount = 0;
-
+    boost::container::static_vector<SDL_Vertex, 32> vertices;
+    boost::container::static_vector<int, 48> indices;
     auto pushQuad = [&](float x0, float y0, float x1, float y1, SDL_FColor c0, SDL_FColor c1) {
-        const int base = static_cast<int>(vertexCount);
-        vertices[vertexCount++] = {{x0, y0}, c0, {}};
-        vertices[vertexCount++] = {{x1, y0}, c0, {}};
-        vertices[vertexCount++] = {{x1, y1}, c1, {}};
-        vertices[vertexCount++] = {{x0, y1}, c1, {}};
-        indices[indexCount++] = base;
-        indices[indexCount++] = base + 1;
-        indices[indexCount++] = base + 2;
-        indices[indexCount++] = base;
-        indices[indexCount++] = base + 2;
-        indices[indexCount++] = base + 3;
+        const int base = static_cast<int>(vertices.size());
+        vertices.push_back({{x0, y0}, c0, {}});
+        vertices.push_back({{x1, y0}, c0, {}});
+        vertices.push_back({{x1, y1}, c1, {}});
+        vertices.push_back({{x0, y1}, c1, {}});
+        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     };
 
     // Let the authored swirl carry the motion. Two offset crosses stay legible
@@ -760,10 +751,10 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
         pushQuad(cx - thick * 0.5f, cy - arm, cx + thick * 0.5f, cy + arm, core, core);
     }
 
-    if (indexCount > 0)
+    if (!indices.empty())
     {
         Engine::getInstance()->renderColoredMesh(
-            std::span(vertices).first(vertexCount), std::span(indices).first(indexCount));
+            {vertices.data(), vertices.size()}, {indices.data(), indices.size()});
     }
 }
 

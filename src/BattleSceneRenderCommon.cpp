@@ -3,9 +3,9 @@
 
 #include "BattleSceneRenderMath.h"
 #include "BattleVfxRenderer.h"
+#include "FileUtil.h"
 #include "Font.h"
 #include "SystemSettings.h"
-#include "StringUtil.h"
 #include "WorldRenderSize.h"
 
 #include <algorithm>
@@ -442,7 +442,7 @@ std::array<int, 5> BattleSceneRenderCommon::readBattleFightFramesForGroup(Textur
     std::array<int, 5> fightFrames{};
     if (!group) return fightFrames;
     const auto frameText = group->getFileContent("fightframe.txt");
-    const auto frames = StringUtil::findNumbers<int>(frameText);
+    const auto frames = FileUtil::findIntegers(frameText);
     for (int index = 0; index < static_cast<int>(frames.size()) / 2; ++index)
     {
         fightFrames[frames[index * 2]] = frames[index * 2 + 1];

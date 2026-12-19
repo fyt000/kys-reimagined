@@ -90,7 +90,7 @@ TEST_CASE_METHOD(MemoryUi, "Closing, failure and shutdown join cleanup before de
     TestView view(*this);
     bool cleaned{};
     auto suspend = [&]() -> UiTask<> {
-        UiScopeExit cleanup([&] {
+        boost::scope::scope_exit cleanup([&] {
             CHECK(ui.ownsInput(view));
             cleaned = true;
         });

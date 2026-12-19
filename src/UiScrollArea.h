@@ -57,7 +57,7 @@ public:
     [[nodiscard]] auto clipContent() const
     {
         UIRenderer::getInstance()->pushClip(viewport());
-        return UiScopeExit([this] {
+        return boost::scope::scope_exit([this] {
             UIRenderer::getInstance()->popClip();
             drawScrollbars();
         });

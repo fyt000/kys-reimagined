@@ -110,7 +110,7 @@ UiTask<> UiSession::serveInput()
             {
                 assert(!Widget::dispatching_);
                 Widget::dispatching_ = true;
-                UiScopeExit finish([] { Widget::dispatching_ = false; });
+                boost::scope::scope_exit finish([] { Widget::dispatching_ = false; });
                 driver_.dispatchInput(*this, interactive() ? owner_ : nullptr, inputCutoff_.value_or(0));
             }
             updateTextInput();

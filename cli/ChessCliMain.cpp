@@ -1,8 +1,3 @@
-#ifndef __EMSCRIPTEN__
-#include <boost/asio/post.hpp>
-#include <boost/asio/thread_pool.hpp>
-#endif
-
 #include "BattleSetupFactory.h"
 #include "ChessCliCommands.h"
 #include "ChessCliController.h"
@@ -15,27 +10,27 @@
 #include "ChessSaveFile.h"
 #include "ChessStandaloneBattle.h"
 #include "ChessTournament.h"
+#include "ChessTournamentTasks.h"
 #include "ConsoleErrorReporting.h"
 #include "HeadlessBattleRunner.h"
 #include "Utf8Path.h"
 
+#include <CLI/CLI.hpp>
+#include <boost/algorithm/string/predicate.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cctype>
 #include <charconv>
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <future>
 #include <iostream>
 #include <iterator>
 #include <limits>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -69,18 +64,8 @@ struct Arguments
     KysChess::ChessCliOutputMode mode = KysChess::ChessCliOutputMode::Human;
     bool jsonl{};
     bool mcp{};
-    bool commandExplicit{};
     bool difficultySpecified{};
-    bool seedSpecified{};
-    bool battleSeedCountSpecified{};
-    bool seedSequenceIndexSpecified{};
-    bool legSpecified{};
-    bool replaySequenceSpecified{};
-    bool outputPathSpecified{};
-    bool jsonOutputPathSpecified{};
     bool autosaveFileSpecified{};
-    bool compactSpecified{};
-    bool jsonSpecified{};
 };
 
 struct ArgumentParseResult
@@ -89,44 +74,6 @@ struct ArgumentParseResult
     bool help{};
     std::string error;
 };
-
-struct CommandDefinition
-{
-    std::string_view name;
-    std::size_t positionalCount{};
-};
-
-inline constexpr std::array<CommandDefinition, 9> kCommandDefinitions{{
-    {"play", 0},
-    {"new", 0},
-    {"validate-content", 0},
-    {"verify", 1},
-    {"replay-prefix", 1},
-    {"verify-pvp", 1},
-    {"tournament", 1},
-    {"tournament-battle", 2},
-    {"pvp-battle", 2},
-}};
-
-std::optional<int> parseNonnegativeInt(std::string_view text)
-{
-    int value{};
-    const auto result = std::from_chars(
-        text.data(),
-        text.data() + text.size(),
-        value);
-    return result.ec == std::errc{}
-        && result.ptr == text.data() + text.size()
-        && value >= 0
-        ? std::optional(value)
-        : std::nullopt;
-}
-
-const CommandDefinition* commandDefinition(std::string_view name)
-{
-    const auto found = std::ranges::find(kCommandDefinitions, name, &CommandDefinition::name);
-    return found == kCommandDefinitions.end() ? nullptr : &*found;
-}
 
 void printUsage(std::ostream& output)
 {
@@ -154,425 +101,141 @@ void printUsage(std::ostream& output)
 ArgumentParseResult parseArguments(int argc, char** argv)
 {
     ArgumentParseResult result;
+    auto& args = result.arguments;
+    CLI::App app{"金群自走棋"};
+    // Shared options can precede or follow the command. No command means interactive play.
+    app.fallthrough()->require_subcommand(0, 1);
+    auto* play = app.add_subcommand("play");
+    auto* create = app.add_subcommand("new");
+    auto* validate = app.add_subcommand("validate-content");
+    auto* verify = app.add_subcommand("verify");
+    auto* prefix = app.add_subcommand("replay-prefix");
+    auto* verifyPvp = app.add_subcommand("verify-pvp");
+    auto* tournament = app.add_subcommand("tournament");
+    auto* battle = app.add_subcommand("tournament-battle");
+    auto* pvp = app.add_subcommand("pvp-battle");
+    for (auto* command : {verify, prefix, verifyPvp})
+        command->add_option("存檔", args.replayPath)->required();
+    tournament->add_option("存檔目錄", args.tournamentPaths)->expected(1)->required();
+    for (auto* command : {battle, pvp})
+        command->add_option("雙方存檔", args.tournamentPaths)->expected(2)->required();
 
-    std::vector<std::filesystem::path> positionals;
-    std::set<std::string> seenOptions;
-    int index = 1;
-    const auto optionValue = [&](std::string_view option) -> std::optional<std::string_view>
-    {
-        if (index >= argc)
-        {
-            result.error = std::format("選項 {} 缺少值", option);
-            return std::nullopt;
-        }
-        return argv[index++];
+    auto flag = [&](const char* name, bool& value) {
+        return app.add_flag(name, value)->disable_flag_override()->multi_option_policy(CLI::MultiOptionPolicy::Throw);
     };
-    while (index < argc)
-    {
-        const std::string_view value = argv[index++];
-        if (!value.starts_with('-'))
-        {
-            if (!result.arguments.commandExplicit)
-            {
-                if (!commandDefinition(value))
-                {
-                    result.error = std::format("未知指令：{}", value);
-                    return result;
-                }
-                result.arguments.command = value;
-                result.arguments.commandExplicit = true;
-            }
-            else
-            {
-                positionals.emplace_back(value);
-            }
-            continue;
-        }
-        const std::string canonicalOption = value == "-h" ? "--help" : std::string(value);
-        if (!seenOptions.insert(canonicalOption).second)
-        {
-            result.error = std::format("選項重複：{}", canonicalOption);
-            return result;
-        }
-        if (value == "--help" || value == "-h")
-        {
-            result.help = true;
-            continue;
-        }
-        if (value == "--jsonl")
-        {
-            result.arguments.jsonl = true;
-        }
-        else if (value == "--mcp")
-        {
-            result.arguments.mcp = true;
-        }
-        else if (value == "--compact")
-        {
-            if (result.arguments.jsonSpecified)
-            {
-                result.error = "--compact 與 --json 不可同時使用";
-                return result;
-            }
-            result.arguments.compactSpecified = true;
-            result.arguments.mode = KysChess::ChessCliOutputMode::Compact;
-        }
-        else if (value == "--json")
-        {
-            if (result.arguments.compactSpecified)
-            {
-                result.error = "--compact 與 --json 不可同時使用";
-                return result;
-            }
-            result.arguments.jsonSpecified = true;
-            result.arguments.mode = KysChess::ChessCliOutputMode::Json;
-        }
-        else if (value == "--data-root")
-        {
-            const auto path = optionValue(value);
-            if (!path)
-            {
-                return result;
-            }
-            result.arguments.dataRoot = *path;
-        }
-        else if (value == "--config-root")
-        {
-            const auto path = optionValue(value);
-            if (!path)
-            {
-                return result;
-            }
-            result.arguments.configRoot = *path;
-        }
-        else if (value == "--autosave-file")
-        {
-            const auto path = optionValue(value);
-            if (!path)
-            {
-                return result;
-            }
-            result.arguments.autosaveFile = *path;
-            result.arguments.autosaveFileSpecified = true;
-        }
-        else if (value == "--trace-output")
-        {
-            const auto path = optionValue(value);
-            if (!path) return result;
-            result.arguments.traceOutputPath = *path;
-        }
-        else if (value == "--output")
-        {
-            const auto path = optionValue(value);
-            if (!path)
-            {
-                return result;
-            }
-            result.arguments.outputPath = *path;
-            result.arguments.outputPathSpecified = true;
-        }
-        else if (value == "--json-output")
-        {
-            const auto path = optionValue(value);
-            if (!path)
-            {
-                return result;
-            }
-            result.arguments.jsonOutputPath = *path;
-            result.arguments.jsonOutputPathSpecified = true;
-        }
-        else if (value == "--difficulty")
-        {
-            const auto difficultyText = optionValue(value);
-            if (!difficultyText)
-            {
-                return result;
-            }
-            const auto difficulty = KysChess::parseChessCliDifficulty(*difficultyText);
-            if (!difficulty)
-            {
-                result.error = "--difficulty 必須是 easy、normal 或 hard";
-                return result;
-            }
-            result.arguments.difficulty = *difficulty;
-            result.arguments.difficultySpecified = true;
-        }
-        else if (value == "--talent")
-        {
-            const auto talentText = optionValue(value);
-            if (!talentText) return result;
-            const auto talent = KysChess::parseChessTalent(*talentText);
-            if (!talent)
-            {
-                result.error = "--talent 必須是 divine_arms、late_bloomer、gambler、backbone 或 alliance";
-                return result;
-            }
-            result.arguments.talent = talent;
-        }
-        else if (value == "--seed")
-        {
-            const auto seedText = optionValue(value);
-            if (!seedText)
-            {
-                return result;
-            }
-            const auto seed = KysChess::parseChessCliSeed(*seedText);
-            if (!seed)
-            {
-                result.error = "--seed 必須是十進位整數或 0x 十六進位整數";
-                return result;
-            }
-            result.arguments.seed = *seed;
-            result.arguments.seedSpecified = true;
-        }
-        else if (value == "--battle-seeds")
-        {
-            const auto countText = optionValue(value);
-            if (!countText)
-            {
-                return result;
-            }
-            const auto count = parseNonnegativeInt(*countText);
-            if (!count || *count == 0)
-            {
-                result.error = "--battle-seeds 必須是大於零的整數";
-                return result;
-            }
-            result.arguments.battleSeedCount = *count;
-            result.arguments.battleSeedCountSpecified = true;
-        }
-        else if (value == "--jobs")
-        {
-            const auto countText = optionValue(value);
-            if (!countText)
-            {
-                return result;
-            }
-            const auto count = parseNonnegativeInt(*countText);
-            if (!count || *count == 0)
-            {
-                result.error = "--jobs 必須是大於零的整數";
-                return result;
-            }
-            result.arguments.workerCount = *count;
-        }
-        else if (value == "--seed-index")
-        {
-            const auto seedIndexText = optionValue(value);
-            if (!seedIndexText)
-            {
-                return result;
-            }
-            const auto seedIndex = parseNonnegativeInt(*seedIndexText);
-            if (!seedIndex)
-            {
-                result.error = "--seed-index 必須是非負整數";
-                return result;
-            }
-            result.arguments.seedSequenceIndex = *seedIndex;
-            result.arguments.seedSequenceIndexSpecified = true;
-        }
-        else if (value == "--sequence")
-        {
-            const auto sequenceText = optionValue(value);
-            if (!sequenceText)
-            {
-                return result;
-            }
-            const auto sequence = parseNonnegativeInt(*sequenceText);
-            if (!sequence)
-            {
-                result.error = "--sequence 必須是非負整數";
-                return result;
-            }
-            result.arguments.replaySequence = static_cast<std::size_t>(*sequence);
-            result.arguments.replaySequenceSpecified = true;
-        }
-        else if (value == "--leg")
-        {
-            const auto legText = optionValue(value);
-            if (!legText)
-            {
-                return result;
-            }
-            const auto leg = parseNonnegativeInt(*legText);
-            if (!leg || (*leg != 0 && *leg != 1))
-            {
-                result.error = "--leg 必須是 0 或 1";
-                return result;
-            }
-            result.arguments.leg = *leg;
-            result.arguments.legSpecified = true;
-        }
-        else
-        {
-            result.error = std::format("未知選項：{}", value);
-            return result;
-        }
-    }
+    bool compact{}, json{};
+    auto* jsonl = flag("--jsonl", args.jsonl);
+    auto* mcp = flag("--mcp", args.mcp)->excludes(jsonl);
+    auto* compactOption = flag("--compact", compact);
+    auto* jsonOption = flag("--json", json)->excludes(compactOption);
+    auto* dataRoot = app.add_option("--data-root", args.dataRoot);
+    auto* configRoot = app.add_option("--config-root", args.configRoot);
+    auto* autosave = app.add_option("--autosave-file", args.autosaveFile);
+    auto* trace = app.add_option("--trace-output", args.traceOutputPath);
+    auto* output = app.add_option("--output", args.outputPath);
+    auto* jsonOutput = app.add_option("--json-output", args.jsonOutputPath);
 
-    if (result.help)
+    auto* difficulty = app.add_option_function<std::string>("--difficulty", [&](const std::string& text) {
+        const auto parsed = KysChess::parseChessCliDifficulty(text);
+        if (!parsed) throw CLI::ValidationError("--difficulty 必須是 easy、normal 或 hard");
+        args.difficulty = *parsed;
+    });
+    auto* talent = app.add_option_function<std::string>("--talent", [&](const std::string& text) {
+        args.talent = KysChess::parseChessTalent(text);
+        if (!args.talent)
+            throw CLI::ValidationError("--talent 必須是 divine_arms、late_bloomer、gambler、backbone 或 alliance");
+    });
+    auto* seed = app.add_option_function<std::string>("--seed", [&](const std::string& text) {
+        const auto parsed = KysChess::parseChessCliSeed(text);
+        if (!parsed) throw CLI::ValidationError("--seed 必須是十進位整數或 0x 十六進位整數");
+        args.seed = *parsed;
+    });
+    // Counts use decimal even with leading zeros. Only seeds accept hexadecimal.
+    auto number = [&](const char* name, auto& target, int minimum, int maximum = std::numeric_limits<int>::max()) {
+        return app.add_option_function<std::string>(name, [=, &target](const std::string& text) {
+            int value{};
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (error != std::errc{} || end != text.data() + text.size() || value < minimum || value > maximum)
+                throw CLI::ValidationError(std::format("{} 必須是 {} 到 {} 之間的整數", name, minimum, maximum));
+            target = value;
+        });
+    };
+    auto* battleSeeds = number("--battle-seeds", args.battleSeedCount, 1);
+    auto* jobs = number("--jobs", args.workerCount, 1);
+    auto* seedIndex = number("--seed-index", args.seedSequenceIndex, 0);
+    auto* sequence = number("--sequence", args.replaySequence, 0);
+    auto* leg = number("--leg", args.leg, 0, 1);
+    tournament->needs(seed);
+    pvp->needs(seed);
+    battle->needs(seed)->needs(seedIndex)->needs(leg);
+    prefix->needs(sequence)->needs(output);
+
+    try
     {
+        app.parse(argc, argv);
+    }
+    catch (const CLI::CallForHelp&)
+    {
+        result.help = true;
+        return result;
+    }
+    catch (const CLI::ParseError& error)
+    {
+        result.error = error.what();
         return result;
     }
 
-    const auto roots = seenOptions.contains("--data-root")
-        ? KysChess::chessContentRootsForDataRoot(result.arguments.dataRoot)
+    const auto selected = app.get_subcommands();
+    auto* command = selected.empty() ? play : selected.front();
+    args.command = command->get_name();
+    args.mode = json ? KysChess::ChessCliOutputMode::Json
+        : compact ? KysChess::ChessCliOutputMode::Compact : KysChess::ChessCliOutputMode::Human;
+    args.difficultySpecified = difficulty->count() != 0;
+    args.autosaveFileSpecified = autosave->count() != 0;
+    const auto roots = dataRoot->count()
+        ? KysChess::chessContentRootsForDataRoot(args.dataRoot)
         : KysChess::discoverChessContentRoots(KysChess::currentExecutablePath());
-    result.arguments.dataRoot = roots.dataRoot;
-    if (!seenOptions.contains("--config-root"))
-    {
-        result.arguments.configRoot = roots.configRoot;
-    }
+    args.dataRoot = roots.dataRoot;
+    if (!configRoot->count()) args.configRoot = roots.configRoot;
 
-    const auto& command = result.arguments.command;
-    if (result.arguments.workerCount && command != "tournament")
+    if (args.jsonl || args.mcp)
     {
-        result.error = "--jobs 只適用於 tournament";
-        return result;
-    }
-    const auto* definition = commandDefinition(command);
-    assert(definition);
-    if (positionals.size() != definition->positionalCount)
-    {
-        result.error = std::format(
-            "指令 {} 需要 {} 個位置參數，實際收到 {} 個",
-            command,
-            definition->positionalCount,
-            positionals.size());
-        return result;
-    }
-    if (command == "verify"
-        || command == "replay-prefix"
-        || command == "verify-pvp")
-    {
-        result.arguments.replayPath = positionals.front();
-    }
-    else if (command == "tournament" || command == "tournament-battle" || command == "pvp-battle")
-    {
-        result.arguments.tournamentPaths = std::move(positionals);
-    }
-
-    if (result.arguments.jsonl || result.arguments.mcp)
-    {
-        if (result.arguments.jsonl && result.arguments.mcp)
-        {
-            result.error = "--jsonl 與 --mcp 不可同時使用";
-        }
-        else if (result.arguments.commandExplicit
-            || result.arguments.compactSpecified
-            || result.arguments.jsonSpecified
-            || result.arguments.difficultySpecified
-            || result.arguments.seedSpecified
-            || result.arguments.battleSeedCountSpecified
-            || result.arguments.seedSequenceIndexSpecified
-            || result.arguments.legSpecified
-            || result.arguments.replaySequenceSpecified
-            || result.arguments.outputPathSpecified
-            || result.arguments.traceOutputPath.has_value()
-            || result.arguments.jsonOutputPathSpecified)
-        {
-            result.error = result.arguments.mcp
-                ? "--mcp 只可搭配 --data-root、--config-root 與 --autosave-file"
-                : "--jsonl 只可搭配 --data-root、--config-root 與 --autosave-file";
-        }
+        if (!selected.empty() || std::ranges::any_of(app.get_options(), [&](const CLI::Option* option) {
+            return option->count() && option != jsonl && option != mcp && option != dataRoot
+                && option != configRoot && option != autosave;
+        }))
+            result.error = std::format("{} 只可搭配 --data-root、--config-root 與 --autosave-file",
+                args.mcp ? "--mcp" : "--jsonl");
         return result;
     }
 
-    if (result.arguments.autosaveFileSpecified)
-    {
-        result.error = "--autosave-file 只支援 JSONL 或 MCP 模式";
-        return result;
-    }
-
-    if (result.arguments.traceOutputPath && command != "verify-pvp")
-    {
-        result.error = "--trace-output 只適用於 verify-pvp";
-    }
-    else if (result.arguments.traceOutputPath
-        && (std::filesystem::weakly_canonical(*result.arguments.traceOutputPath)
-                == std::filesystem::weakly_canonical(result.arguments.replayPath)
-            || (std::filesystem::exists(*result.arguments.traceOutputPath)
-                && std::filesystem::exists(result.arguments.replayPath)
-                && std::filesystem::equivalent(*result.arguments.traceOutputPath, result.arguments.replayPath))))
-    {
-        result.error = "決策快照輸出不可覆寫原始存檔";
-    }
-    else if (result.arguments.difficultySpecified
-        && command != "play"
-        && command != "new"
-        && command != "validate-content")
-    {
-        result.error = std::format("指令 {} 不支援 --difficulty", command);
-    }
-    else if (result.arguments.seedSpecified
-        && command != "play"
-        && command != "new"
-        && command != "tournament"
-        && command != "tournament-battle"
-        && command != "pvp-battle")
-    {
-        result.error = std::format("指令 {} 不支援 --seed", command);
-    }
-    else if (result.arguments.compactSpecified && command != "play" && command != "new")
-    {
-        result.error = std::format("指令 {} 不支援 --compact", command);
-    }
-    else if (result.arguments.jsonSpecified
-        && command != "new"
-        && command != "tournament"
-        && command != "tournament-battle"
-        && command != "pvp-battle")
-    {
-        result.error = command == "play"
-            ? "互動模式不支援 --json；機器通訊請使用 --jsonl，單次建立請使用 new --json"
-            : std::format("指令 {} 不支援 --json", command);
-    }
-    else if ((result.arguments.battleSeedCountSpecified
-                 || result.arguments.jsonOutputPathSpecified)
-        && command != "tournament")
-    {
-        result.error = std::format("指令 {} 不支援賽事輸出選項", command);
-    }
-    else if (result.arguments.outputPathSpecified
-        && command != "tournament"
-        && command != "replay-prefix")
-    {
-        result.error = std::format("指令 {} 不支援 --output", command);
-    }
-    else if ((result.arguments.seedSequenceIndexSpecified || result.arguments.legSpecified)
-        && command != "tournament-battle")
-    {
-        result.error = std::format("指令 {} 不支援單場賽事選項", command);
-    }
-    else if (command == "tournament" && !result.arguments.seedSpecified)
-    {
-        result.error = "tournament 必須指定 --seed";
-    }
-    else if (command == "pvp-battle"
-        && (!result.arguments.seedSpecified
-            || result.arguments.seed > std::numeric_limits<std::uint32_t>::max()))
-    {
+    auto allow = [&](CLI::Option* option, std::initializer_list<CLI::App*> commands) {
+        if (option->count() && !std::ranges::contains(commands, command) && result.error.empty())
+            result.error = std::format("指令 {} 不支援 {}", args.command, option->get_name());
+    };
+    if (args.autosaveFileSpecified) result.error = "--autosave-file 只支援 JSONL 或 MCP 模式";
+    else if (jobs->count() && command != tournament) result.error = "--jobs 只適用於 tournament";
+    else if (command == play && json) result.error = "互動模式不支援 --json；機器通訊請使用 --jsonl，單次建立請使用 new --json";
+    else if (command == pvp && args.seed > std::numeric_limits<std::uint32_t>::max())
         result.error = "pvp-battle 必須指定 32 位元無號整數的 --seed";
-    }
-    else if (command == "tournament-battle"
-        && (!result.arguments.seedSpecified
-            || !result.arguments.seedSequenceIndexSpecified
-            || !result.arguments.legSpecified))
-    {
-        result.error = "tournament-battle 必須指定 --seed、--seed-index 與 --leg";
-    }
-    else if (result.arguments.replaySequenceSpecified
-        && command != "replay-prefix")
-    {
-        result.error = std::format("指令 {} 不支援 --sequence", command);
-    }
-    else if (command == "replay-prefix"
-        && (!result.arguments.replaySequenceSpecified
-            || !result.arguments.outputPathSpecified))
-    {
-        result.error = "replay-prefix 必須指定 --sequence 與 --output";
-    }
+    allow(difficulty, {play, create, validate});
+    allow(talent, {play, create});
+    allow(seed, {play, create, tournament, battle, pvp});
+    allow(compactOption, {play, create});
+    allow(jsonOption, {create, tournament, battle, pvp});
+    allow(battleSeeds, {tournament});
+    allow(jsonOutput, {tournament});
+    allow(output, {tournament, prefix});
+    allow(seedIndex, {battle});
+    allow(leg, {battle});
+    allow(sequence, {prefix});
+    allow(trace, {verifyPvp});
+
+    if (command == verifyPvp && args.traceOutputPath
+        && (std::filesystem::weakly_canonical(*args.traceOutputPath) == std::filesystem::weakly_canonical(args.replayPath)
+            || (std::filesystem::exists(*args.traceOutputPath) && std::filesystem::exists(args.replayPath)
+                && std::filesystem::equivalent(*args.traceOutputPath, args.replayPath))))
+        result.error = "決策快照輸出不可覆寫原始存檔";
     return result;
 }
 
@@ -616,11 +279,7 @@ std::vector<std::filesystem::path> tournamentSavePaths(
         {
             continue;
         }
-        auto extension = entry.path().extension().string();
-        std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
-            return static_cast<char>(std::tolower(value));
-        });
-        if (extension == ".json")
+        if (boost::iequals(entry.path().extension().string(), ".json"))
         {
             result.push_back(entry.path());
         }
@@ -1289,51 +948,17 @@ int main(int argc, char** argv)
         std::vector<ChessTournamentSubmission> submissions(savePaths.size());
         std::cerr << "正在驗證 " << savePaths.size() << " 份存檔，使用 "
                   << options.workerCount << " 個工作執行緒\n";
+        const auto verificationError = runTournamentTasks(submissions, options.workerCount,
+            [&](std::size_t index, std::string& error) {
+                return loadTournamentSubmission(content, savePaths[index], error);
+            },
+            [&](std::size_t verified, const ChessTournamentSubmission& submission) {
+                std::cerr << "已驗證 " << verified << '/' << savePaths.size() << "：" << submission.name << '\n';
+            });
+        if (!verificationError.empty())
         {
-            std::mutex progressMutex;
-            std::size_t verified{};
-#ifndef __EMSCRIPTEN__
-            boost::asio::thread_pool pool(std::min(
-                static_cast<std::size_t>(options.workerCount), savePaths.size()));
-#endif
-            std::vector<std::future<std::string>> verifications;
-            verifications.reserve(savePaths.size());
-            for (std::size_t index = 0; index < savePaths.size(); ++index)
-            {
-                auto verify = [&, index]
-                {
-                    std::string error;
-                    auto submission = loadTournamentSubmission(content, savePaths[index], error);
-                    if (!submission)
-                    {
-                        return error;
-                    }
-                    submissions[index] = std::move(*submission);
-                    const std::lock_guard lock(progressMutex);
-                    std::cerr << "已驗證 " << ++verified << '/' << savePaths.size()
-                              << "：" << submissions[index].name << '\n';
-                    return std::string{};
-                };
-#ifndef __EMSCRIPTEN__
-                std::packaged_task<std::string()> task(std::move(verify));
-                verifications.push_back(task.get_future());
-                boost::asio::post(pool, std::move(task));
-#else
-                verifications.push_back(std::async(std::launch::deferred, std::move(verify)));
-#endif
-            }
-            for (auto& future : verifications)
-            {
-                const auto error = future.get();
-                if (!error.empty())
-                {
-                    std::cerr << error << '\n';
-                    return 2;
-                }
-            }
-#ifndef __EMSCRIPTEN__
-            pool.join();
-#endif
+            std::cerr << verificationError << '\n';
+            return 2;
         }
         std::cerr << "開始賽事戰鬥，使用 " << options.workerCount << " 個工作執行緒\n";
         std::string error;

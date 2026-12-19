@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DisplayText.h"
+#include "Utf8Text.h"
 #include "UiTypes.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
@@ -52,9 +52,9 @@ struct TextInputState
         if (key != SDLK_BACKSPACE || !down) return false;
         if (!text.empty())
         {
-            auto last = text.size() - 1;
-            while (last && (text[last] & 0xC0) == 0x80) --last;
-            text.erase(last);
+            auto last = text.end();
+            utf8::prior(last, text.begin());
+            text.erase(last, text.end());
         }
         return true;
     }
@@ -72,7 +72,7 @@ private:
     std::size_t byteOffset(int count, std::size_t offset = 0) const
     {
         while (count-- > 0 && offset < composition.size())
-            offset += KysChess::utf8DisplayTextCharacterLength(static_cast<unsigned char>(composition[offset]));
+            KysChess::nextDisplayGlyph(composition, offset);
         return offset;
     }
 

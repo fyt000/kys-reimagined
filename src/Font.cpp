@@ -26,16 +26,6 @@ UiRect Font::getBoxSize(int textLen, int size, int x, int y)
     return { x - 10, y - 3, size * textLen / 2 + 20, size + 6 };
 }
 
-int Font::utf8CharLength(unsigned char c)
-{
-    return KysChess::utf8DisplayTextCharacterLength(c);
-}
-
-int Font::utf8DisplayWidth(unsigned char c)
-{
-    return KysChess::utf8DisplayTextCharacterWidth(c);
-}
-
 // Accepts UTF-8 only and queues draw calls for deferred rendering.
 // Returns the estimated line count.
 int Font::draw(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)

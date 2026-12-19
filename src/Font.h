@@ -19,8 +19,6 @@ public:
         return &f;
     }
 
-    static int utf8CharLength(unsigned char c);
-    static int utf8DisplayWidth(unsigned char c);
     static UiRect getBoxSize(int textLen, int size, int x, int y);
 
     void setStatMessage(int s) { stat_message_ = s; }

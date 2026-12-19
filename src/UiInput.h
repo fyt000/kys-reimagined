@@ -79,7 +79,7 @@ public:
     {
         UiInput<bool> ready;
         waiters_.push_back(&ready);
-        UiScopeExit unregister([&] { std::erase(waiters_, &ready); });
+        boost::scope::scope_exit unregister([&] { std::erase(waiters_, &ready); });
         co_await ready;
     }
 

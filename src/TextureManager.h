@@ -3,8 +3,8 @@
 
 #include "AtlasManager.h"
 #include "Engine.h"
+#include "FileUtil.h"
 #include "InMemZipReader.h"
-#include "StringUtil.h"
 #include "TextureUpload.h"
 #include <array>
 #include <cassert>
@@ -226,7 +226,7 @@ public:
             frame->hasImage = i < indices.size() && indices[i];
             frame->loaded = false;
         }
-        for (int id : StringUtil::findNumbers<int>(hdFrameIds))
+        for (int id : FileUtil::findIntegers(hdFrameIds))
         {
             if (id < 0 || static_cast<std::size_t>(id) >= frames.size()) continue;
             auto* frame = frames[id];

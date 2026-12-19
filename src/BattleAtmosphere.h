@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_render.h>
+#include <boost/container/static_vector.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -232,60 +233,39 @@ struct PaperClipVertex
     float alphaScale = 1.0f;
 };
 
-// Zero-allocation Sutherland-Hodgman clip of a 3D quad against linear depth >= clipDepth with exact linear 3D UV interpolation.
-inline std::size_t clipQuadToNearPlane(
-    const std::array<PaperClipVertex, 4>& input,
-    float clipDepth,
-    std::array<PaperClipVertex, 6>& out)
+// Clip triangles and quads in edge order, interpolating each payload at the near plane.
+template<class Vertex, std::size_t N, class Interpolate>
+auto clipToNearPlane(const std::array<Vertex, N>& input, float clipDepth, Interpolate interpolate)
 {
-    int insideCount = 0;
-    for (const auto& v : input)
-    {
-        if (v.depth >= clipDepth)
-        {
-            ++insideCount;
-        }
-    }
-    if (insideCount == 0)
-    {
-        return 0;
-    }
-    if (insideCount == 4)
-    {
-        for (std::size_t k = 0; k < 4; ++k)
-        {
-            out[k] = input[k];
-        }
-        return 4;
-    }
-    std::size_t outCount = 0;
-    for (std::size_t k = 0; k < 4; ++k)
+    // An alternating inside/outside quad can emit two corners and four intersections.
+    boost::container::static_vector<Vertex, N + N / 2> output;
+    for (std::size_t k = 0; k < N; ++k)
     {
         const auto& a = input[k];
-        const auto& b = input[(k + 1) % 4];
-        const bool aIn = a.depth >= clipDepth;
-        const bool bIn = b.depth >= clipDepth;
-        if (aIn)
-        {
-            out[outCount++] = a;
-        }
-        if (aIn != bIn)
-        {
-            const float t = (clipDepth - a.depth) / (b.depth - a.depth);
-            out[outCount++] = {
-                {
-                    a.world.x + (b.world.x - a.world.x) * t,
-                    a.world.y + (b.world.y - a.world.y) * t,
-                    a.world.z + (b.world.z - a.world.z) * t,
-                },
-                a.u + (b.u - a.u) * t,
-                a.v + (b.v - a.v) * t,
-                clipDepth,
-                std::lerp(a.alphaScale, b.alphaScale, t),
-            };
-        }
+        const auto& b = input[(k + 1) % N];
+        const bool inside = a.depth >= clipDepth;
+        if (inside) output.push_back(a);
+        if (inside != (b.depth >= clipDepth))
+            output.push_back(interpolate(a, b, (clipDepth - a.depth) / (b.depth - a.depth)));
     }
-    return outCount >= 3 ? outCount : 0;
+    return output;
+}
+
+inline auto clipQuadToNearPlane(const std::array<PaperClipVertex, 4>& input, float clipDepth)
+{
+    return clipToNearPlane(input, clipDepth, [clipDepth](const auto& a, const auto& b, float t) {
+        return PaperClipVertex{
+            {
+                a.world.x + (b.world.x - a.world.x) * t,
+                a.world.y + (b.world.y - a.world.y) * t,
+                a.world.z + (b.world.z - a.world.z) * t,
+            },
+            a.u + (b.u - a.u) * t,
+            a.v + (b.v - a.v) * t,
+            clipDepth,
+            std::lerp(a.alphaScale, b.alphaScale, t),
+        };
+    });
 }
 
 struct PaperScreenBounds
@@ -316,9 +296,8 @@ inline std::optional<PaperScreenBounds> projectClippedPaperQuadBounds(
     {
         input[k] = { corners[k], 0.0f, 0.0f, depthOfPoint(corners[k]) };
     }
-    std::array<PaperClipVertex, 6> clipped{};
-    const std::size_t outCount = clipQuadToNearPlane(input, clipDepth, clipped);
-    if (outCount == 0)
+    const auto clipped = clipQuadToNearPlane(input, clipDepth);
+    if (clipped.empty())
     {
         return std::nullopt;
     }
@@ -326,7 +305,7 @@ inline std::optional<PaperScreenBounds> projectClippedPaperQuadBounds(
     float maxX = -1e30f;
     float minY = 1e30f;
     float maxY = -1e30f;
-    for (std::size_t k = 0; k < outCount; ++k)
+    for (std::size_t k = 0; k < clipped.size(); ++k)
     {
         const Pointf p = projectPoint(clipped[k].world);
         minX = std::min(minX, p.x);
@@ -389,7 +368,6 @@ inline void clipLitMeshToNearPlane(
         };
     };
 
-    std::array<LitClipVertex, 4> clipped{};
     for (std::size_t t = 0; t + 2 < indices.size(); t += 3)
     {
         const std::array<std::size_t, 3> tri{
@@ -402,70 +380,31 @@ inline void clipLitMeshToNearPlane(
             LitClipVertex{ world[tri[1]], source[tri[1]], diffuse[tri[1]], scatter[tri[1]], depths[tri[1]] },
             LitClipVertex{ world[tri[2]], source[tri[2]], diffuse[tri[2]], scatter[tri[2]], depths[tri[2]] },
         };
-        int insideCount = 0;
-        for (const auto& v : input)
-        {
-            if (v.depth >= clipDepth) ++insideCount;
-        }
-        if (insideCount == 0)
-        {
-            continue;
-        }
-
-        std::size_t outCount = 0;
-        if (insideCount == 3)
-        {
-            clipped[0] = input[0];
-            clipped[1] = input[1];
-            clipped[2] = input[2];
-            outCount = 3;
-        }
-        else
-        {
-            for (std::size_t k = 0; k < 3; ++k)
-            {
-                const auto& a = input[k];
-                const auto& b = input[(k + 1) % 3];
-                const bool aIn = a.depth >= clipDepth;
-                const bool bIn = b.depth >= clipDepth;
-                if (aIn)
+        const auto clipped = clipToNearPlane(input, clipDepth, [&](const auto& a, const auto& b, float frac) {
+            return LitClipVertex{
                 {
-                    clipped[outCount++] = a;
-                }
-                if (aIn != bIn)
+                    a.world.x + (b.world.x - a.world.x) * frac,
+                    a.world.y + (b.world.y - a.world.y) * frac,
+                    a.world.z + (b.world.z - a.world.z) * frac,
+                },
                 {
-                    const float frac = (clipDepth - a.depth) / (b.depth - a.depth);
-                    clipped[outCount++] = {
-                        {
-                            a.world.x + (b.world.x - a.world.x) * frac,
-                            a.world.y + (b.world.y - a.world.y) * frac,
-                            a.world.z + (b.world.z - a.world.z) * frac,
-                        },
-                        {
-                            a.uv.x + (b.uv.x - a.uv.x) * frac,
-                            a.uv.y + (b.uv.y - a.uv.y) * frac,
-                        },
-                        lerpColor(a.diffuse, b.diffuse, frac),
-                        lerpColor(a.scatter, b.scatter, frac),
-                        clipDepth,
-                    };
-                }
-            }
-        }
-        if (outCount < 3)
-        {
-            continue;
-        }
-
+                    a.uv.x + (b.uv.x - a.uv.x) * frac,
+                    a.uv.y + (b.uv.y - a.uv.y) * frac,
+                },
+                lerpColor(a.diffuse, b.diffuse, frac),
+                lerpColor(a.scatter, b.scatter, frac),
+                clipDepth,
+            };
+        });
         const int base = static_cast<int>(outDestination.size());
-        for (std::size_t k = 0; k < outCount; ++k)
+        for (std::size_t k = 0; k < clipped.size(); ++k)
         {
             outDestination.push_back(projectPoint(clipped[k].world));
             outSource.push_back(clipped[k].uv);
             outDiffuse.push_back(clipped[k].diffuse);
             outScatter.push_back(clipped[k].scatter);
         }
-        for (std::size_t k = 1; k + 1 < outCount; ++k)
+        for (std::size_t k = 1; k + 1 < clipped.size(); ++k)
         {
             outIndices.push_back(base);
             outIndices.push_back(base + static_cast<int>(k));
@@ -695,10 +634,9 @@ public:
                 continue;
             }
 
-            std::array<PaperClipVertex, 6> clipped{};
-            const auto boundaryCount = clipQuadToNearPlane(boundary, clipDepth, clipped);
+            const auto clipped = clipQuadToNearPlane(boundary, clipDepth);
             int commonOutside = 15;
-            for (std::size_t k = 0; k < boundaryCount && commonOutside; ++k)
+            for (std::size_t k = 0; k < clipped.size() && commonOutside; ++k)
             {
                 const auto p = projectPoint(clipped[k].world);
                 commonOutside &= (p.x < 0 ? 1 : 0) | (p.x > viewW ? 2 : 0)
@@ -791,9 +729,8 @@ public:
                         grid[cell[0]], grid[cell[1]], grid[cell[2]], grid[cell[3]]
                     };
                     const bool inside = std::ranges::all_of(subQuad, [&](const auto& p) { return p.depth >= clipDepth; });
-                    const auto* polygon = inside ? subQuad.data() : clipped.data();
-                    const std::size_t outCount = inside ? 4 : clipQuadToNearPlane(subQuad, clipDepth, clipped);
-                    if (outCount == 0)
+                    const auto polygon = clipQuadToNearPlane(subQuad, clipDepth);
+                    if (polygon.empty())
                     {
                         continue;
                     }
@@ -801,7 +738,7 @@ public:
                     float maxX = -1e30f;
                     float minY = 1e30f;
                     float maxY = -1e30f;
-                    for (std::size_t k = 0; k < outCount; ++k)
+                    for (std::size_t k = 0; k < polygon.size(); ++k)
                     {
                         if (inside)
                             screen[k] = projected[cell[k]];
@@ -821,13 +758,13 @@ public:
                         continue;
                     }
                     const int base = static_cast<int>(vertices.size());
-                    for (std::size_t k = 0; k < outCount; ++k)
+                    for (std::size_t k = 0; k < polygon.size(); ++k)
                     {
                         auto color = q.color;
                         color.a *= polygon[k].alphaScale;
                         vertices.push_back({ screen[k], color, { polygon[k].u, polygon[k].v } });
                     }
-                    for (std::size_t k = 1; k + 1 < outCount; ++k)
+                    for (std::size_t k = 1; k + 1 < polygon.size(); ++k)
                     {
                         indices.push_back(base);
                         indices.push_back(base + static_cast<int>(k));

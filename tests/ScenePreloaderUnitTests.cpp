@@ -111,7 +111,7 @@ TEST_CASE("cancellation releases all shared decode slots", "[chess][loading]")
         queue.addIndependent("frames", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
             co_await loads.forEach(SpriteDecoder::capacity(), SpriteDecoder::capacity(), [&](std::size_t) -> UiTask<void> {
                 co_await decoder.acquire();
-                UiScopeExit release([&] { --active; decoder.release(); });
+                boost::scope::scope_exit release([&] { --active; decoder.release(); });
                 peak = std::max(peak, ++active);
                 co_await uiTestTimeout();
             });
@@ -170,7 +170,7 @@ TEST_CASE("concurrent group failures preserve the first error and stop schedulin
     failed.addIndependent("blocked frames", [&](LoadQueue& loads, std::size_t) -> UiTask<void> {
         co_await loads.forEach(2, 2, [&](std::size_t) -> UiTask<void> {
             ++active;
-            UiScopeExit release([&] { --active; });
+            boost::scope::scope_exit release([&] { --active; });
             co_await blocked.wait();
         });
     });

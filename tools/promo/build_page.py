@@ -1,21 +1,6 @@
 #!/usr/bin/env python3
 """建構《金群自走棋》宣傳單 + 玩法指南單頁（簡體 / 繁體切換）。
 
-從 tools/promo/page_template.html 生成自包含的 HTML 頁面：
-- %%SHOT:key%%      → tools/promo/shots/key.webp 的 base64 內嵌（保留已壓縮內容）
-- %%ICON%%          → assets/app_icon.png 的遊戲圖示
-- %%ICON_URI%%      → 共用圖示的 WebP data URI（頁籤圖示）
-- %%HEAD:id%%       → <game-dir>/resource/head/id.webp 角色頭像（壓縮至 120px webp）
-- %%TIP:id%%        → config/chess_roles.yaml 與 chess_magics.yaml 角色四圍/武功 + chess_combos.yaml 羈絆的 hover 懸浮卡片
-- %%Y:eb|nb|hb:路徑%% → config/chess_balance_{easy,normal,hard}.yaml 中的純量
-- %%Y:ng:路徑%%      → config/chess_neigong.yaml 中的純量
-- %%Y:talents:路徑%% → config/chess_talents.yaml 中的純量
-- %%C:pool|pool_easy|combos|equip|neigong|challenge%% → 各設定的條目計數
-- %%GEN:STATS%%     → 頭版資料速覽條（由上述計數生成）
-- %%GEN:TALENTS|TALENT_CHOICES|EQUIPMENT_REWARDS|ULTIMATE_CATALOG%% → 配置與遊戲目錄
-- %%ULTIMATE:id%%   → 與遊戲共用的絕招效果描述
-- %%PLAY_URL%%      → 網頁版遊戲網址
-
 繁體正文為來源，簡體版本由 OpenCC t2s 自動轉換；兩個版本同頁內嵌、前端切換。
 先以 .github/build-command.ps1 建構 kys_chess_cli，再執行本工具。
 用法：python tools/promo/build_page.py --cli x64/Debug/kys_chess_cli.exe [--game-dir 路徑] [--config-dir 路徑] [--output 路徑] [--play-url 網址]
@@ -31,6 +16,9 @@ from html import escape as html_escape
 from pathlib import Path
 
 import yaml
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2.ext import Extension
+from jinja2.lexer import Token
 from opencc import OpenCC
 from PIL import Image
 
@@ -40,7 +28,7 @@ else:  # The Windows and WASM packaging scripts run this file directly.
     from traditional_text import PROMO_TRADITIONAL_REPLACEMENTS, to_traditional
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "tools/promo/page_template.html"
+TEMPLATES = Path(__file__).parent
 SHOTS_DIR = ROOT / "tools/promo/shots"
 APP_ICON = ROOT / "assets/app_icon.png"
 
@@ -70,15 +58,10 @@ def format_battle_seconds(frames: int) -> str:
     return f"{sign}{whole}.{frac:02d}秒"
 
 
-def render_shot(key: str, convert_ui_text) -> str:
+def load_shot(key):
     path = SHOTS_DIR / f"{key}.webp"
     with Image.open(path) as im:
-        width, height = im.size
-    return (
-        f'<button type="button" class="shot-zoom" aria-label="{convert_ui_text("放大遊戲截圖")}">'
-        f'<img src="{data_uri("image/webp", path.read_bytes())}" alt="{convert_ui_text("遊戲實機畫面")}" '
-        f'width="{width}" height="{height}" loading="lazy"></button>'
-    )
+        return {"uri": data_uri("image/webp", path.read_bytes()), "width": im.width, "height": im.height}
 
 
 def render_icon_uri() -> str:
@@ -89,20 +72,13 @@ def render_icon_uri() -> str:
     return data_uri("image/webp", buf.getvalue())
 
 
-def render_icon(icon_uri: str, convert_ui_text) -> str:
-    return f'<img src="{icon_uri}" alt="{convert_ui_text("遊戲圖示")}">'
-
-
-def render_head(role_id: str, heads_dir: Path, convert_ui_text) -> str:
-    path = heads_dir / f"{role_id}.webp"
-    im = Image.open(path).convert("RGBA")
+def head_uri(role_id: int, heads_dir: Path) -> str:
+    with Image.open(heads_dir / f"{role_id}.webp") as source:
+        im = source.convert("RGBA")
     im.thumbnail((HEAD_SIZE, HEAD_SIZE), Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, "WEBP", quality=HEAD_QUALITY)
-    return (
-        f'<img src="{data_uri("image/webp", buf.getvalue())}" '
-        f'alt="{convert_ui_text("角色頭像")}{role_id}" loading="lazy">'
-    )
+    return data_uri("image/webp", buf.getvalue())
 
 
 def load_role_table(config_dir: Path):
@@ -123,40 +99,8 @@ def load_role_table(config_dir: Path):
     return roles, magics
 
 
-def render_tip(role_id: str, roles, magics, id2combo, convert_ui_text, convert_db_text, convert_yaml_text) -> str:
-    r = roles[int(role_id)]
-    skills = []
-    for m in r["skills"]:
-        if m <= 0:
-            continue
-        name = html_escape(convert_db_text(magics[m]))
-        if name and name not in skills:
-            skills.append(name)
-    parts = [
-        f'<span><span class="lb">{convert_ui_text("四圍")}</span>　'
-        f'{convert_ui_text("生命")} {r["hp"]} · {convert_ui_text("攻擊")} {r["atk"]} · '
-        f'{convert_ui_text("防禦")} {r["def"]} · {convert_ui_text("輕功")} {r["spd"]}</span>'
-    ]
-    if skills:
-        parts.append(f'<span><span class="lb">{convert_ui_text("武功")}</span>　{"、".join(skills)}</span>')
-    own = id2combo.get(int(role_id))
-    if own:
-        combo_names = [html_escape(convert_yaml_text(name)) for name in own]
-        parts.append(f'<span><span class="lb">{convert_ui_text("羈絆")}</span>　{"、".join(combo_names)}</span>')
-    return '<div class="tip">' + "".join(parts) + "</div>"
-
-
 def load_yaml(config_dir: Path, name: str):
     return yaml.safe_load((config_dir / name).read_text(encoding="utf-8"))
-
-
-def dig(data, dotted: str):
-    cur = data
-    for part in dotted.split("."):
-        cur = cur[part]
-    if isinstance(cur, list):
-        return "、".join(str(x) for x in cur)
-    return str(cur)
 
 
 def load_catalog(cli: Path, game_dir: Path, config_dir: Path, role_ids):
@@ -359,21 +303,22 @@ def render_equipment_rewards(balances, convert_text):
     return "".join(schedules)
 
 
-def assemble_page(template, body_s, body_t, play_url):
-    marker = re.search(r"<!--SBODY-->(.*)<!--EBODY-->", template, re.S)
-    assert marker, "模板缺少 SBODY/EBODY 標記"
-    final = (template[:marker.start(1)] + '<div id="body-s">' + body_s
-             + '</div>\n<div id="body-t" hidden>' + body_t + '</div>' + template[marker.end(1):])
-    final = final.replace("%%PLAY_URL%%", html_escape(play_url, quote=True))
-    unresolved = re.findall(r"%%[^%]+%%", final)
-    if unresolved:
-        raise ValueError(f"模板存在未解析欄位：{', '.join(unresolved)}")
-    return final
+class LocalizeCopy(Extension):
+    """Translate literal HTML without changing Jinja expressions or canonical YAML keys."""
+
+    def filter_stream(self, stream):
+        ui = self.environment.globals["ui"]
+        for token in stream:
+            yield Token(token.lineno, "data", ui(token.value)) if token.type == "data" else token
 
 
-def convert_preserving_placeholders(text: str, converter) -> str:
-    parts = re.split(r"(%%[^%]+%%)", text)
-    return "".join(part if part.startswith("%%") else converter(part) for part in parts)
+def page_environment(ui, convert_data):
+    env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
+                      keep_trailing_newline=True, extensions=[LocalizeCopy])
+    env.globals["ui"] = ui
+    env.filters["localize"] = lambda value: convert_data(
+        "、".join(map(str, value)) if isinstance(value, list) else str(value))
+    return env
 
 
 def main(argv=None) -> None:
@@ -406,7 +351,6 @@ def main(argv=None) -> None:
                             dict.fromkeys(pool["角色"] + pool_easy["角色"]))
     abilities = ultimate_abilities(catalogs["compact"]["roles"])
     owners = ultimate_owners(catalogs["full"]["roles"])
-    ultimate_by_id = {entry["武功"]: entry for entry in ultimates}
 
     counts = {
         "pool": len(pool["角色"]),
@@ -419,21 +363,9 @@ def main(argv=None) -> None:
         "ultimates": len(ultimates),
     }
 
-    stats_data = [
-            (counts["pool"], "名群俠棋子"),
-            (counts["talents"], "種棋手天賦"),
-            (counts["ultimates"], "門特色絕招"),
-            (counts["combos"], "種羈絆"),
-            (counts["neigong"], "種內功"),
-            (counts["equip"], "件裝備"),
-            (counts["challenge"], "關遠征挑戰"),
-            (f'{balances["nb"]["進度"]["總關卡數"]}~{balances["hb"]["進度"]["總關卡數"]}', "關主線棋局"),
-    ]
-
-    html = TEMPLATE.read_text(encoding="utf-8")
+    shots = {key: load_shot(key) for key in ("shop", "battle")}
     roles, magics = load_role_table(config_dir)
     icon_uri = render_icon_uri()
-    html = html.replace("%%ICON_URI%%", icon_uri)
     simplified = OpenCC("t2s")
     traditional = OpenCC("s2t")
     id2combo = {}
@@ -441,52 +373,30 @@ def main(argv=None) -> None:
         for member in c["成員"]:
             id2combo.setdefault(member, []).append(c["名稱"])
 
-    m = re.search(r"<!--SBODY-->(.*)<!--EBODY-->", html, re.S)
-    assert m, "模板缺少 SBODY/EBODY 標記"
+    def render_language(ui, convert_data):
+        def skills_for(role_id):
+            names = (convert_data(magics[mid]) for mid in roles[role_id]["skills"] if mid > 0)
+            return list(dict.fromkeys(name for name in names if name))
 
-    def render_language(source, convert_ui_text, convert_db_text, convert_yaml_text):
-        def sub_y(match):
-            scope, dotted = match.group(1), match.group(2)
-            data = {"ng": neigong, "talents": talents, **balances}[scope]
-            return html_escape(convert_yaml_text(dig(data, dotted)))
-
-        stats = "".join(
-            f'<div class="stat"><b>{num}</b><i>{convert_ui_text(label)}</i></div>'
-            for num, label in stats_data
+        template = page_environment(ui, convert_data).get_template("page_template.html")
+        return template.render(
+            **balances, ng=neigong, talents=talents, counts=counts, roles=roles, combos=id2combo,
+            shots=shots, icon_uri=icon_uri, play_url=args.play_url, skills_for=skills_for,
+            head=lambda role_id: head_uri(role_id, heads_dir),
+            talents_html=render_talents(talents, balances, convert_data),
+            talent_choices_html=render_talent_choices(balances, convert_data),
+            equipment_rewards_html=render_equipment_rewards(balances, convert_data),
+            ultimate_catalog_html="".join(render_ultimate(entry, abilities, owners, convert_data) for entry in ultimates),
         )
-        body = convert_preserving_placeholders(source, convert_ui_text)
-        body = body.replace("%%ICON%%", render_icon(icon_uri, convert_ui_text))
-        body = re.sub(r"%%SHOT:([\w-]+)%%", lambda match: render_shot(match.group(1), convert_ui_text), body)
-        body = re.sub(
-            r"%%HEAD:(\d+)%%",
-            lambda match: render_head(match.group(1), heads_dir, convert_ui_text),
-            body,
-        )
-        body = re.sub(r"%%TIP:(\d+)%%", lambda match: render_tip(
-            match.group(1), roles, magics, id2combo, convert_ui_text, convert_db_text, convert_yaml_text
-        ), body)
-        body = re.sub(r"%%Y:(eb|nb|hb|ng|talents):([\w.]+)%%", sub_y, body)
-        body = re.sub(r"%%C:(\w+)%%", lambda match: str(counts[match.group(1)]), body)
-        body = re.sub(r"%%ULTIMATE:(\d+)%%", lambda match: render_ultimate(
-            ultimate_by_id[int(match.group(1))], abilities, owners, convert_yaml_text), body)
-        generated = {
-            "STATS": stats,
-            "TALENTS": render_talents(talents, balances, convert_yaml_text),
-            "TALENT_CHOICES": render_talent_choices(balances, convert_yaml_text),
-            "EQUIPMENT_REWARDS": render_equipment_rewards(balances, convert_yaml_text),
-            "ULTIMATE_CATALOG": "".join(render_ultimate(entry, abilities, owners, convert_yaml_text) for entry in ultimates),
-        }
-        return re.sub(r"%%GEN:(\w+)%%", lambda match: generated[match.group(1)], body)
 
-    body_t = render_language(
-        m.group(1),
-        lambda text: text,
-        lambda text: to_traditional(text, traditional, PROMO_TRADITIONAL_REPLACEMENTS),
-        lambda text: to_traditional(text, traditional, PROMO_TRADITIONAL_REPLACEMENTS),
+    shell = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=True, undefined=StrictUndefined,
+                        keep_trailing_newline=True).get_template("page_shell.html")
+    final = shell.render(
+        icon_uri=icon_uri,
+        simplified=render_language(simplified.convert, simplified.convert),
+        traditional=render_language(
+            lambda text: text, lambda text: to_traditional(text, traditional, PROMO_TRADITIONAL_REPLACEMENTS)),
     )
-    body_s = render_language(m.group(1), simplified.convert, simplified.convert, simplified.convert)
-
-    final = assemble_page(html, body_s, body_t, args.play_url)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(final, encoding="utf-8", newline="\n")
     print(f"OK {output}: {output.stat().st_size // 1024} KB")

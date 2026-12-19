@@ -1,7 +1,6 @@
 #include "AtlasManager.h"
 
 #include "FileUtil.h"
-#include "StringUtil.h"
 
 #include <glaze/json.hpp>
 
@@ -40,16 +39,6 @@ struct Data
     std::vector<Record> records;
 };
 }    // namespace AtlasManifestFormat
-
-namespace
-{
-std::string normalizeAtlasPath(const std::string& filename)
-{
-    auto normalized = StringUtil::toLowerCase(filename);
-    StringUtil::replaceAllInPlace(normalized, "\\", "/");
-    return normalized;
-}
-}    // namespace
 
 class AtlasManager::Storage
 {
@@ -303,7 +292,7 @@ bool AtlasManager::openRead(const std::string& base_path)
             return false;
         }
 
-        parsed_entries[normalizeAtlasPath(record.path)] = Entry{record.offset, record.size};
+        parsed_entries[FileUtil::normalizeAssetPath(record.path)] = Entry{record.offset, record.size};
     }
 
     if (parsed_entries.empty())
@@ -323,7 +312,7 @@ std::string AtlasManager::readFile(const std::string& filename) const
         return {};
     }
 
-    const auto it = entries_.find(normalizeAtlasPath(filename));
+    const auto it = entries_.find(FileUtil::normalizeAssetPath(filename));
     if (it == entries_.end())
     {
         return {};

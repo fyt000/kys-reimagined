@@ -332,20 +332,17 @@ inline void collectLitTriangles(std::span<const Color> colors, std::span<const i
     std::vector<int>& litIndices)
 {
     assert(indices.size() % 3 == 0);
-    litIndices.resize(indices.size());
-    std::size_t litIndexCount{};
+    litIndices.clear();
+    litIndices.reserve(indices.size());
     for (std::size_t i = 0; i < indices.size(); i += 3)
     {
         const int a = indices[i], b = indices[i + 1], c = indices[i + 2];
         // Preserve interpolation between lit and shadowed areas; skip only triangles where all three vertices are unlit.
         if (hasLightColor(colors[a]) || hasLightColor(colors[b]) || hasLightColor(colors[c]))
         {
-            litIndices[litIndexCount++] = a;
-            litIndices[litIndexCount++] = b;
-            litIndices[litIndexCount++] = c;
+            litIndices.insert(litIndices.end(), {a, b, c});
         }
     }
-    litIndices.resize(litIndexCount);
 }
 
 constexpr void writeGridIndices(int columns, int rows, std::span<int> indices, int base = 0)

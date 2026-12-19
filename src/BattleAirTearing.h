@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL_rect.h>
 #include <memory_resource>
+#include <boost/container/static_vector.hpp>
 #include <span>
 #include <vector>
 
@@ -44,7 +45,7 @@ public:
     void clear();
     void advance();
     void addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position);
-    std::span<const BattleAirTearingWave> waves() const { return waves_; }
+    std::span<const BattleAirTearingWave> waves() const { return {waves_.data(), waves_.size()}; }
 
     static BattleAirTearingRing project(
         const BattleAirTearingWave& wave, Pointf center, float worldToScreenScale);
@@ -52,7 +53,7 @@ public:
         Pointf destination, Pointf canvas, std::span<const BattleAirTearingRing> rings);
 
 private:
-    std::vector<BattleAirTearingWave> waves_;
+    boost::container::static_vector<BattleAirTearingWave, 8> waves_;
 };
 
 #endif // KYS_SRC_BATTLE_AIR_TEARING_H

@@ -37,7 +37,7 @@ TEST_CASE("Animation and timer waits unwind on cancellation without speeding up 
     UiLoop loop([&] { ++frames; }, 1h);
     UiInput<bool> stop;
     auto child = [&]() -> UiTask<> {
-        UiScopeExit cleanup([&] { destroyed = true; });
+        boost::scope::scope_exit cleanup([&] { destroyed = true; });
         if (timer) co_await uiTestTimeout();
         else for (;;)
         {
@@ -65,7 +65,7 @@ TEST_CASE("Frame and application failures propagate after cleanup and leave the 
     SECTION("task") {}
     UiLoop loop([&] { if (frameFails) throw std::runtime_error("frame failed"); });
     auto flow = [&]() -> UiTask<> {
-        UiScopeExit cleanup([&] { destroyed = true; });
+        boost::scope::scope_exit cleanup([&] { destroyed = true; });
         co_await loop.nextAnimationTick();
         throw std::runtime_error("task failed");
     };

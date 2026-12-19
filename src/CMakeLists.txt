@@ -12,6 +12,9 @@ find_package(yaml-cpp CONFIG REQUIRED)
 find_package(libzip CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
+find_package(utf8cpp CONFIG REQUIRED)
+find_package(Boost CONFIG REQUIRED COMPONENTS algorithm container endian scope)
+find_path(HAT_TRIE_INCLUDE_DIR tsl/htrie_map.h REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 set(KYS_BUILD_GRAPHICAL_COMPONENTS OFF)
@@ -52,10 +55,15 @@ kys_enable_deterministic_floating_point(kys_battle_core)
 
 kys_collect_chess_core_sources(KYS_CHESS_CORE_SOURCES "${KYS_ROOT}")
 add_library(kys_chess_core STATIC ${KYS_CHESS_CORE_SOURCES})
-target_include_directories(kys_chess_core PUBLIC ${KYS_COMMON_INCLUDES})
+target_include_directories(kys_chess_core PUBLIC ${KYS_COMMON_INCLUDES} "${HAT_TRIE_INCLUDE_DIR}")
 target_compile_definitions(kys_chess_core PRIVATE KYS_HEADLESS_CORE NOMINMAX)
 target_link_libraries(kys_chess_core PUBLIC
     kys_battle_core
+    utf8cpp::utf8cpp
+    Boost::algorithm
+    Boost::container
+    Boost::endian
+    Boost::scope
     yaml-cpp::yaml-cpp
     libzip::zip
     ZLIB::ZLIB
@@ -63,10 +71,11 @@ target_link_libraries(kys_chess_core PUBLIC
 kys_enable_deterministic_floating_point(kys_chess_core)
 
 if(KYS_BUILD_CHESS_CLI OR BUILD_TESTING)
+    find_package(Boost CONFIG REQUIRED COMPONENTS tokenizer)
     kys_collect_protocol_sources(KYS_PROTOCOL_SOURCES "${KYS_ROOT}")
     add_library(kys_protocol STATIC ${KYS_PROTOCOL_SOURCES})
     target_compile_definitions(kys_protocol PRIVATE KYS_HEADLESS_CORE NOMINMAX)
-    target_link_libraries(kys_protocol PUBLIC kys_chess_core)
+    target_link_libraries(kys_protocol PUBLIC kys_chess_core PRIVATE Boost::tokenizer)
     kys_enable_deterministic_floating_point(kys_protocol)
 endif()
 
@@ -149,7 +158,8 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT ANDROID AND NOT EMSCRIPTEN)
 endif()
 
 if(KYS_BUILD_GRAPHICAL_COMPONENTS)
-    find_package(Boost CONFIG REQUIRED COMPONENTS cobalt)
+    find_package(Boost CONFIG REQUIRED COMPONENTS circular_buffer cobalt)
+    find_package(glm CONFIG REQUIRED)
     find_path(TINYSOUNDFONT_INCLUDE_DIR tinysoundfont/tsf.h REQUIRED)
     kys_collect_top_level_sources(KYS_GAME_LIB_SOURCES "${KYS_ROOT}")
     list(REMOVE_ITEM KYS_GAME_LIB_SOURCES ${KYS_CHESS_CORE_SOURCES})
@@ -160,6 +170,8 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
     target_include_directories(kys_game_lib PUBLIC ${KYS_COMMON_INCLUDES} PRIVATE "${TINYSOUNDFONT_INCLUDE_DIR}")
     target_compile_definitions(kys_game_lib PUBLIC ${KYS_COMMON_DEFINITIONS})
     target_link_libraries(kys_game_lib PUBLIC
+        glm::glm-header-only
+        Boost::circular_buffer
         Boost::cobalt
         kys_battle_core
         kys_chess_core
@@ -225,13 +237,14 @@ if(KYS_BUILD_GAME)
 endif()
 
 if(KYS_BUILD_CHESS_CLI)
+    find_package(CLI11 CONFIG REQUIRED)
     add_executable(kys_chess_cli "${KYS_ROOT}/cli/ChessCliMain.cpp")
     if(WIN32)
         target_sources(kys_chess_cli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/kys_utf8.manifest")
     endif()
     target_include_directories(kys_chess_cli PRIVATE ${KYS_COMMON_INCLUDES})
     target_compile_definitions(kys_chess_cli PRIVATE KYS_HEADLESS_CORE NOMINMAX)
-    target_link_libraries(kys_chess_cli PRIVATE kys_protocol)
+    target_link_libraries(kys_chess_cli PRIVATE kys_protocol CLI11::CLI11)
     kys_enable_deterministic_floating_point(kys_chess_cli)
 endif()
 

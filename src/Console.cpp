@@ -9,7 +9,7 @@
 #include "InputBox.h"
 #include "Save.h"
 #include "TextureManager.h"
-#include "StringUtil.h"
+#include <boost/algorithm/string/trim.hpp>
 #include "yaml-cpp/yaml.h"
 #include <algorithm>
 #include <chrono>
@@ -150,18 +150,14 @@ UiTask<void> Console::run(UiFlow& ui)
         }
         code = std::move(*text);
     }
-    code = StringUtil::trim(code);
-    auto splits = StringUtil::split(code, " ");
-    if (splits.empty())
-    {
-        splits.push_back("");
-    }
+    boost::trim(code);
+    const auto command = std::string_view(code).substr(0, code.find(' '));
     if (code == "showmethemoney")
     {
         KysChess::applicationChessSession().grantUnjournaledCheatMoney(kShowMeTheMoneyGold);
         std::print("金幣增加{}。\n", kShowMeTheMoneyGold);
     }
-    else if (splits[0] == "item" || splits[0] == "裝備" || splits[0] == "物品")
+    else if (command == "item" || command == "裝備" || command == "物品")
     {
         std::print("此代碼會改寫可驗證遊戲狀態，現已停用；請使用獨立測試戰鬥。\n");
     }

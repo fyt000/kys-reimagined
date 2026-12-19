@@ -7,6 +7,7 @@
 #include "ChessGameplayEffectsTactical.h"
 #include <yaml-cpp/yaml.h>
 
+#include <boost/container/small_vector.hpp>
 #include <algorithm>
 #include <cassert>
 #include <format>
@@ -84,7 +85,7 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
                     return fail(std::format("「{}」未知參數「{}」", name, key));
                 }
             }
-            std::vector<int> values;
+            boost::container::small_vector<int, 8> values;
             for (const auto& parameter : found->parameters)
             {
                 const auto valueNode = entry[std::string(parameter.name)];
@@ -121,7 +122,7 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
                 }
                 values.push_back(value);
             }
-            auto effect = found->create(values);
+            auto effect = found->create({values.data(), values.size()});
             if (const auto error = effect->parameterError(); !error.empty())
                 return fail(std::format("「{}」{}", name, error));
             auto compiled = effect->buildRules();

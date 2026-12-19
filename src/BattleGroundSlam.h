@@ -3,8 +3,8 @@
 
 #include "BattleWugongVfx.h"
 
+#include <boost/container/static_vector.hpp>
 #include <span>
-#include <vector>
 
 inline constexpr int BattleGroundSlamDurationFrames = 20;
 
@@ -28,12 +28,12 @@ public:
     void clear();
     void advance();
     void addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position);
-    std::span<const BattleGroundSlamWave> waves() const { return waves_; }
+    std::span<const BattleGroundSlamWave> waves() const { return {waves_.data(), waves_.size()}; }
 
     static BattleVfxSprite sprite(const BattleGroundSlamWave& wave);
 
 private:
-    std::vector<BattleGroundSlamWave> waves_;
+    boost::container::static_vector<BattleGroundSlamWave, 8> waves_;
 };
 
 #endif // KYS_SRC_BATTLE_GROUND_SLAM_H

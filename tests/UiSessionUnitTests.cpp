@@ -48,7 +48,7 @@ TEST_CASE_METHOD(MemoryUi, "Session joins both workflows on return or failure", 
     int destroyed{};
     onPresent = [&] { if (source == Exit::Frame) throw std::runtime_error("frame failed"); };
     auto workflow = [&](Exit role) -> UiTask<> {
-        UiScopeExit cleanup([&] { ++destroyed; });
+        boost::scope::scope_exit cleanup([&] { ++destroyed; });
         Widget overlay;
         auto screen = ui.open(role == Exit::App ? view : overlay);
         if (source != role) co_await idle();
@@ -67,7 +67,7 @@ TEST_CASE_METHOD(MemoryUi, "Termination before the first tick unwinds deferred w
     int started{}, destroyed{};
     auto app = [&]() -> UiTask<> {
         ++started;
-        UiScopeExit cleanup([&] { ++destroyed; });
+        boost::scope::scope_exit cleanup([&] { ++destroyed; });
         co_await idle();
     };
     session.start(app(), app());

@@ -8,6 +8,7 @@
 
 #include "../wasm/SpriteWorkerProtocol.h"
 #include "FileUtil.h"
+#include <boost/container/small_vector.hpp>
 #include <emscripten.h>
 #include <algorithm>
 #include <cstring>
@@ -45,7 +46,7 @@ int submitRequest(SpriteRawSource& source)
         source.extractWhiteAlpha, source.pixelsPerUnit, static_cast<std::uint32_t>(source.candidates.size())};
     // The JS bridge gathers these borrowed wasm32 spans into one transferable
     // buffer before returning. Keep the original candidates for crash fallback.
-    std::vector<unsigned> parts;
+    boost::container::small_vector<unsigned, 8> parts;
     parts.reserve(2 * source.candidates.size());
     for (auto& candidate : source.candidates)
     {

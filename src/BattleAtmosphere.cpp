@@ -426,54 +426,48 @@ struct GridClipVertex
     float v{};
 };
 
-void appendClippedGridQuad(std::array<GridClipVertex, 8> polyA, SDL_FColor col, std::vector<BattleGroundQuad>& outQuads)
+using GridPolygon = boost::container::static_vector<GridClipVertex, 8>;
+
+void appendClippedGridQuad(GridPolygon polyA, SDL_FColor col, std::vector<BattleGroundQuad>& outQuads)
 {
-    std::array<GridClipVertex, 8> polyB{};
-    auto clipAgainstPlane = [](auto signedDist,
-                               const std::array<GridClipVertex, 8>& src,
-                               std::size_t srcCount,
-                               std::array<GridClipVertex, 8>& dst) -> std::size_t {
-        if (srcCount < 3)
-        {
-            return 0;
-        }
-        std::size_t dstCount = 0;
-        for (std::size_t i = 0; i < srcCount; ++i)
+    GridPolygon polyB;
+    auto clipAgainstPlane = [](auto signedDist, const GridPolygon& src, GridPolygon& dst) {
+        dst.clear();
+        if (src.size() < 3) return;
+        for (std::size_t i = 0; i < src.size(); ++i)
         {
             const auto& a = src[i];
-            const auto& b = src[(i + 1) % srcCount];
+            const auto& b = src[(i + 1) % src.size()];
             const float da = signedDist(a);
             const float db = signedDist(b);
             const bool aIn = da >= 0.0f;
             const bool bIn = db >= 0.0f;
             if (aIn)
             {
-                dst[dstCount++] = a;
+                dst.push_back(a);
             }
             // Skip emitting a duplicate vertex when either endpoint already sits on the clip plane.
             if (aIn != bIn && da != 0.0f && db != 0.0f)
             {
                 const float denom = da - db;
                 const float t = (std::abs(denom) > 1e-12f) ? std::clamp(da / denom, 0.0f, 1.0f) : 0.0f;
-                dst[dstCount++] = GridClipVertex{
+                dst.push_back({
                     a.gx + (b.gx - a.gx) * t,
                     a.gy + (b.gy - a.gy) * t,
                     a.u + (b.u - a.u) * t,
                     a.v + (b.v - a.v) * t,
-                };
+                });
             }
         }
-        return dstCount;
     };
 
-    std::size_t polyCount = 4;
-    polyCount = clipAgainstPlane([](const GridClipVertex& v) { return v.gx; }, polyA, polyCount, polyB);
-    polyCount = clipAgainstPlane([](const GridClipVertex& v) { return kGridF - v.gx; }, polyB, polyCount, polyA);
-    polyCount = clipAgainstPlane([](const GridClipVertex& v) { return v.gy; }, polyA, polyCount, polyB);
-    polyCount = clipAgainstPlane([](const GridClipVertex& v) { return kGridF - v.gy; }, polyB, polyCount, polyA);
+    clipAgainstPlane([](const GridClipVertex& v) { return v.gx; }, polyA, polyB);
+    clipAgainstPlane([](const GridClipVertex& v) { return kGridF - v.gx; }, polyB, polyA);
+    clipAgainstPlane([](const GridClipVertex& v) { return v.gy; }, polyA, polyB);
+    clipAgainstPlane([](const GridClipVertex& v) { return kGridF - v.gy; }, polyB, polyA);
 
     float twiceArea = 0.0f;
-    for (std::size_t i = 1; i + 1 < polyCount; ++i)
+    for (std::size_t i = 1; i + 1 < polyA.size(); ++i)
     {
         const float ax = polyA[i].gx - polyA[0].gx;
         const float ay = polyA[i].gy - polyA[0].gy;
@@ -481,15 +475,15 @@ void appendClippedGridQuad(std::array<GridClipVertex, 8> polyA, SDL_FColor col, 
         const float by = polyA[i + 1].gy - polyA[0].gy;
         twiceArea += std::abs(ax * by - ay * bx);
     }
-    if (polyCount >= 3 && twiceArea > 1e-6f)
+    if (polyA.size() >= 3 && twiceArea > 1e-6f)
     {
-        for (std::size_t i = 1; i + 1 < polyCount; i += 2)
+        for (std::size_t i = 1; i + 1 < polyA.size(); i += 2)
         {
             const std::array<std::size_t, 4> idx{
                 0,
                 i,
                 i + 1,
-                (i + 2 < polyCount) ? (i + 2) : (i + 1),
+                (i + 2 < polyA.size()) ? (i + 2) : (i + 1),
             };
             BattleGroundQuad q{};
             for (std::size_t k = 0; k < 4; ++k)
@@ -1248,13 +1242,12 @@ void BattleAtmosphere::buildCastShadows(
                 const float yStart = sy > 0 ? v.y1 : v.y0, yEnd = sy > 0 ? v.y0 : v.y1;
                 const float xStart = sx > 0 ? h.x0 : h.x1, xEnd = sx > 0 ? h.x1 : h.x0;
                 struct Edge { SDL_FPoint a, b; std::uint8_t alpha; };
-                std::array<Edge, 8> edges;
-                int count = 0;
+                boost::container::static_vector<Edge, 8> edges;
                 auto addFace = [&](bool vertical, float face, float start, float end) {
                     auto segment = [&](float a, float b) {
                         if (a == b) return;
-                        edges[count++] = vertical ? Edge{ {face, a}, {face, b}, alphaX }
-                                                  : Edge{ {a, face}, {b, face}, alphaY };
+                        edges.push_back(vertical ? Edge{ {face, a}, {face, b}, alphaX }
+                                                  : Edge{ {a, face}, {b, face}, alphaY });
                     };
                     if (start == end) return;
                     const int nx = x + (vertical ? sx : 0), ny = y + (vertical ? 0 : sy);
@@ -1284,7 +1277,7 @@ void BattleAtmosphere::buildCastShadows(
                     const int mask = cell.paperRail.spriteId - RiversideKitSprite::kPaperRailBase;
                     const float left = gx - (mask & 8 ? 0.5f : 0.1f);
                     const float right = gx + (mask & 2 ? 0.5f : 0.1f);
-                    edges[count++] = { {left, gy}, {right, gy}, profile.lowWallShadowAlpha };
+                    edges.push_back({ {left, gy}, {right, gy}, profile.lowWallShadowAlpha });
                 }
                 // Trace the downstream boundary of the union of the two rectangular bars.
                 if (!rail && ray.x != 0)
@@ -1309,7 +1302,7 @@ void BattleAtmosphere::buildCastShadows(
                         addFace(false, faceY, faceX, xEnd);
                     }
                 }
-                if (!count) continue;
+                if (edges.empty()) continue;
                 collectNearbyBlockers(x, y, ray);
                 if (cross)
                 {
@@ -1318,7 +1311,7 @@ void BattleAtmosphere::buildCastShadows(
                 }
                 // Clip each slice, then reconcile the tips of edges sharing a corner.
                 std::array<std::array<float, kSlices>, 8> scales{};
-                for (int i = 0; i < count; ++i)
+                for (std::size_t i = 0; i < edges.size(); ++i)
                 {
                     const auto& [a, b, alpha] = edges[i];
                     for (int k = 0; k < kSlices; ++k)
@@ -1328,7 +1321,7 @@ void BattleAtmosphere::buildCastShadows(
                         scales[i][k] = slabScaleAgainstBlockers(std::lerp(a.x, b.x, u), std::lerp(a.y, b.y, u),
                             std::lerp(a.x, b.x, uEnd), std::lerp(a.y, b.y, uEnd), ray.x, ray.y);
                     }
-                    for (int j = 0; j < i; ++j)
+                    for (std::size_t j = 0; j < i; ++j)
                     {
                         auto share = [](SDL_FPoint p, SDL_FPoint q, float& first, float& second) {
                             if (p.x == q.x && p.y == q.y) first = second = std::min(first, second);
@@ -1337,7 +1330,7 @@ void BattleAtmosphere::buildCastShadows(
                         share(b, edges[j].a, scales[i].back(), scales[j].front());
                     }
                 }
-                for (int i = 0; i < count; ++i)
+                for (std::size_t i = 0; i < edges.size(); ++i)
                 {
                     const auto& [a, b, alpha] = edges[i];
                     if (cross)
@@ -1512,7 +1505,7 @@ void BattleAtmosphere::buildCastShadowQuads(
         else
         {
             const float tipU = s.uniformBaseAlpha ? kStripUBase : kStripUTip;
-            std::array<GridClipVertex, 8> polyA{
+            GridPolygon polyA{
                 GridClipVertex{ s.edgeX0, s.edgeY0, kStripUBase, 0.5f },
                 GridClipVertex{ s.edgeX0 + s.castDx * s.tipScale0, s.edgeY0 + s.castDy * s.tipScale0, std::lerp(kStripUBase, tipU, s.tipScale0), 0.5f },
                 GridClipVertex{ s.edgeX1 + s.castDx * s.tipScale1, s.edgeY1 + s.castDy * s.tipScale1, std::lerp(kStripUBase, tipU, s.tipScale1), 0.5f },
@@ -1695,8 +1688,7 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
 
     struct SpriteClipVert { float x; float y; float u; float v; };
-    std::array<SpriteClipVert, 5> poly{};
-    std::size_t polyCount = 4;
+    boost::container::static_vector<SpriteClipVert, 5> poly;
     const std::array<SpriteClipVert, 4> rectVerts{{
         { left, top, u0, v0 },
         { right, top, u1, v0 },
@@ -1711,7 +1703,6 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     if (caster.clampRootToGround)
     {
         // Clip sprite geometry to y <= groundY(x) so baked ground shadows below feet/legs never project backward.
-        polyCount = 0;
         for (std::size_t i = 0; i < 4; ++i)
         {
             const auto& a = rectVerts[i];
@@ -1720,28 +1711,28 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
             const float db = groundYAt(b.x) - b.y;
             const bool aIn = da >= 0.0f;
             const bool bIn = db >= 0.0f;
-            if (aIn) poly[polyCount++] = a;
+            if (aIn) poly.push_back(a);
             if (aIn != bIn)
             {
                 const float t = da / (da - db);
-                poly[polyCount++] = {
+                poly.push_back({
                     std::lerp(a.x, b.x, t),
                     std::lerp(a.y, b.y, t),
                     std::lerp(a.u, b.u, t),
                     std::lerp(a.v, b.v, t),
-                };
+                });
             }
         }
-        if (polyCount < 3) return;
+        if (poly.size() < 3) return;
     }
     else
     {
-        for (std::size_t i = 0; i < 4; ++i) poly[i] = rectVerts[i];
+        poly.assign(rectVerts.begin(), rectVerts.end());
     }
 
     std::array<SDL_FPoint, 5> projected{};
     float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f;
-    for (std::size_t i = 0; i < polyCount; ++i)
+    for (std::size_t i = 0; i < poly.size(); ++i)
     {
         const float gy = groundYAt(poly[i].x);
         const float h = gy - poly[i].y + caster.altitude;
@@ -1760,14 +1751,14 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     }
 
     const int base = static_cast<int>(vertices.size());
-    for (std::size_t i = 0; i < polyCount; ++i)
+    for (std::size_t i = 0; i < poly.size(); ++i)
     {
         auto color = maskCol;
         const float height = groundYAt(poly[i].x) - poly[i].y;
         color.a *= std::lerp(1.0f, kSilhouetteTipAlpha, std::clamp(height / effectiveH, 0.0f, 1.0f));
         vertices.push_back({ projected[i], color, { poly[i].u, poly[i].v } });
     }
-    for (std::size_t i = 1; i + 1 < polyCount; ++i)
+    for (std::size_t i = 1; i + 1 < poly.size(); ++i)
     {
         indices.push_back(base);
         indices.push_back(base + static_cast<int>(i));

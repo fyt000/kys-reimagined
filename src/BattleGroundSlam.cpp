@@ -11,7 +11,7 @@ void BattleGroundSlam::clear()
 void BattleGroundSlam::advance()
 {
     for (auto& wave : waves_) ++wave.ageFrames;
-    std::erase_if(waves_, [](const auto& wave) { return wave.ageFrames >= wave.durationFrames; });
+    boost::container::erase_if(waves_, [](const auto& wave) { return wave.ageFrames >= wave.durationFrames; });
 }
 
 void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position)
@@ -38,8 +38,7 @@ void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& even
     wave.clip = event.ultimateCast ? BattleCommonVfx::GroundSlam
         : BattleCommonVfx::MeleeContact;
     wave.durationFrames = event.ultimateCast ? BattleGroundSlamDurationFrames : 12;
-    constexpr size_t MaxWaves = 8;
-    if (waves_.size() == MaxWaves) waves_.erase(waves_.begin());
+    if (waves_.size() == waves_.capacity()) waves_.erase(waves_.begin());
     waves_.push_back(wave);
 }
 

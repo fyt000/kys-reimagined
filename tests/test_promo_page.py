@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from jinja2 import UndefinedError
+
 from tools.promo import build_page as promo
 
 
@@ -12,17 +14,17 @@ def identity(text):
 
 
 class PromoPageTests(unittest.TestCase):
-    def test_config_paths_use_canonical_keys_and_render_lists(self):
-        config = {"棋手天賦": {"可選": ["神兵", "晚成"]}, "經濟": {"刷新費用": 7}}
-        self.assertEqual(promo.dig(config, "棋手天賦.可選"), "神兵、晚成")
-        self.assertEqual(promo.dig(config, "經濟.刷新費用"), "7")
-        with self.assertRaises(KeyError):
-            promo.dig(config, "经济.刷新费用")
+    def test_localization_preserves_config_keys_and_escapes_values(self):
+        convert = lambda text: text.replace("天賦", "天赋").replace("劍", "剑")
+        env = promo.page_environment(convert, convert)
+        template = env.from_string('天賦 {{ hb.棋手天賦.可選 | localize }} <a href="{{ play_url }}">')
+        result = template.render(hb={"棋手天賦": {"可選": ["<劍>", "晚成"]}}, play_url='?a=1&b="天賦"')
+        self.assertEqual(result, '天赋 &lt;剑&gt;、晚成 <a href="?a=1&amp;b=&#34;天賦&#34;">')
 
-    def test_language_conversion_preserves_config_and_asset_placeholders(self):
-        source = '天賦 %%Y:hb:棋手天賦.可選%% %%HEAD:123%% %%ULTIMATE:7%%'
-        converted = promo.convert_preserving_placeholders(source, lambda text: text.replace("天賦", "天赋"))
-        self.assertEqual(converted, '天赋 %%Y:hb:棋手天賦.可選%% %%HEAD:123%% %%ULTIMATE:7%%')
+    def test_unresolved_template_value_stops_generation(self):
+        env = promo.page_environment(identity, identity)
+        with self.assertRaises(UndefinedError):
+            env.from_string("{{ config.未知 | localize }}").render(config={})
 
     def test_catalog_queries_use_explicit_roots_and_both_description_styles(self):
         def run(command, **kwargs):
@@ -129,17 +131,12 @@ class PromoPageTests(unittest.TestCase):
         self.assertIn('<td>9</td><td>全體天賦</td><td>2～4</td><td>6</td><td>13</td>', result)
         self.assertLess(result.index('<td>5</td>'), result.index('<td>9</td>'))
 
-    def test_assembly_embeds_both_languages_and_escapes_play_url(self):
-        template = '<html><!--SBODY-->source<!--EBODY--><script>script</script></html>'
-        result = promo.assemble_page(template, '<a href="%%PLAY_URL%%">天赋</a>', '天賦', 'https://example.test/?a=1&b="2"')
-        self.assertIn('<div id="body-s">', result)
-        self.assertIn('<div id="body-t" hidden>天賦</div>', result)
-        self.assertIn('https://example.test/?a=1&amp;b=&quot;2&quot;', result)
-        self.assertIn('<script>script</script>', result)
-
-    def test_unresolved_placeholder_stops_generation(self):
-        with self.assertRaisesRegex(ValueError, "%%UNKNOWN%%"):
-            promo.assemble_page('<!--SBODY-->source<!--EBODY-->', '%%UNKNOWN%%', '', 'https://example.test/')
+    def test_shell_embeds_both_languages_and_retains_script(self):
+        shell = promo.page_environment(identity, identity).get_template("page_shell.html")
+        result = shell.render(icon_uri="fixture", simplified="<p>天赋</p>", traditional="<p>天賦</p>")
+        self.assertIn('<div id="body-s"><p>天赋</p></div>', result)
+        self.assertIn('<div id="body-t" hidden><p>天賦</p></div>', result)
+        self.assertIn('<script>', result)
 
 
 if __name__ == "__main__":

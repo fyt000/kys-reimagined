@@ -1,5 +1,6 @@
 #include "MidiSequence.h"
 
+#include <boost/endian/conversion.hpp>
 #include <algorithm>
 #include <stdexcept>
 
@@ -21,11 +22,10 @@ struct Reader
 
     uint8_t byte() { return take(1).data.front(); }
 
-    uint32_t number(int count)
+    template<size_t Bytes>
+    uint32_t number()
     {
-        uint32_t value = 0;
-        for (auto b : take(count).data) value = (value << 8) | b;
-        return value;
+        return boost::endian::endian_load<uint32_t, Bytes, boost::endian::order::big>(take(Bytes).data.data());
     }
 
     uint32_t delta()
@@ -43,7 +43,7 @@ struct Reader
     Reader chunk(const char* tag)
     {
         if (!std::equal(tag, tag + 4, take(4).data.begin())) throw std::runtime_error("Invalid MIDI chunk");
-        return take(number(4));
+        return take(number<4>());
     }
 };
 
@@ -73,7 +73,7 @@ void track(Reader in, std::vector<Timed>& events)
             if (type == 0x2f) break;
             if (type == 0x51)
             {
-                auto tempo = meta.number(3);
+                auto tempo = meta.number<3>();
                 if (!tempo) throw std::runtime_error("Invalid MIDI tempo");
                 events.push_back({tick, {}, tempo});
             }
@@ -105,7 +105,7 @@ std::vector<Event> sequence(std::span<const uint8_t> bytes, int rate)
 {
     Reader file{bytes};
     auto header = file.chunk("MThd");
-    auto format = header.number(2), count = header.number(2), division = header.number(2);
+    auto format = header.number<2>(), count = header.number<2>(), division = header.number<2>();
     if (format > 1 || !division || division >= 0x8000) throw std::runtime_error("Unsupported MIDI format");
     std::vector<Timed> events;
     for (uint32_t i = 0; i < count; ++i) track(file.chunk("MTrk"), events);

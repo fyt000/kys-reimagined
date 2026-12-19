@@ -21,6 +21,7 @@
 #include "TitleScene.h"
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
+#include <boost/scope/scope_exit.hpp>
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
 #include <cstdio>
@@ -279,7 +280,7 @@ struct Recorder final : Engine::FrameSink
             report["battle_seed"] = prepared.battleSeed;
             BattleAssetPreparation assets(game, scene != "formation");
             preparation = &assets;
-            UiScopeExit clear([this] { preparation = nullptr; });
+            boost::scope::scope_exit clear([this] { preparation = nullptr; });
             BattleSceneHades battle(game);
             battle.setFraming(camera.front());
             co_await battle.run(ui, assets);
@@ -386,14 +387,14 @@ int main(int argc, char** argv)
         SDL_SetMainReady();
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
         Engine::setFrameSink(&take);
-        UiScopeExit releaseSink([] { Engine::setFrameSink(nullptr); });
+        boost::scope::scope_exit releaseSink([] { Engine::setFrameSink(nullptr); });
         Application app;
         app.config();
         auto* engine = Engine::getInstance();
         engine->setUISize(1280, 720);
         if (engine->init(nullptr, 0, 0, app.renderer_) != 0) throw std::runtime_error(SDL_GetError());
         SDL_SetRenderVSync(engine->getRenderer(), 0);
-        UiScopeExit releaseAudio([] {
+        boost::scope::scope_exit releaseAudio([] {
             auto* audio = Audio::getInstance();
             audio->onBattleSound = {};
             audio->shutdown();

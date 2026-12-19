@@ -1,5 +1,8 @@
 #include "ChessEffectDescription.h"
 
+#include <boost/algorithm/string/join.hpp>
+#include <boost/range/iterator_range.hpp>
+#include <algorithm>
 #include <format>
 #include <cassert>
 #include <charconv>
@@ -119,13 +122,10 @@ std::vector<std::string> effectDescriptionTextRows(const RenderedEffectDescripti
 
 std::string joinEffectDescriptionRows(const RenderedEffectDescription& rendered, std::string_view separator)
 {
-    std::string result;
-    for (const auto& row : effectDescriptionTextRows(rendered))
-    {
-        if (!result.empty()) { result += separator; }
-        result += row;
-    }
-    return result;
+    const auto rows = effectDescriptionTextRows(rendered);
+    // Leading empty rows never add a separator. Preserve later empty rows.
+    const auto first = std::ranges::find_if(rows, [](const auto& row) { return !row.empty(); });
+    return boost::algorithm::join(boost::make_iterator_range(first, rows.end()), separator);
 }
 
 }    // namespace KysChess

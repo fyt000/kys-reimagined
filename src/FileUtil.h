@@ -13,6 +13,8 @@
 namespace FileUtil
 {
 
+std::string normalizeAssetPath(std::string path);
+std::vector<int> findIntegers(std::string_view text);
 bool fileExist(std::string_view path);
 std::vector<char> readFile(std::string_view path);
 std::string readFileToString(std::string_view path);

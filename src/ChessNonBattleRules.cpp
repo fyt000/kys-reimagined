@@ -2,6 +2,8 @@
 
 #include "yaml-cpp/yaml.h"
 
+#include <boost/algorithm/string/join.hpp>
+#include <boost/container/static_vector.hpp>
 #include <algorithm>
 #include <array>
 #include <format>
@@ -36,7 +38,9 @@ bool rejectUnknownFields(
     return true;
 }
 
-void appendGrowthPart(std::vector<std::string>& parts, std::string_view name, int value)
+using GrowthParts = boost::container::static_vector<std::string, 3>;
+
+void appendGrowthPart(GrowthParts& parts, std::string_view name, int value)
 {
     if (value != 0)
     {
@@ -44,19 +48,6 @@ void appendGrowthPart(std::vector<std::string>& parts, std::string_view name, in
     }
 }
 
-std::string joinParts(const std::vector<std::string>& parts, std::string_view separator)
-{
-    std::string result;
-    for (const auto& part : parts)
-    {
-        if (!result.empty())
-        {
-            result += separator;
-        }
-        result += part;
-    }
-    return result;
-}
 
 }
 
@@ -261,11 +252,11 @@ std::string chessNonBattleRuleDescription(const ChessNonBattleRule& rule)
             }
             if constexpr (std::is_same_v<T, FightWinGrowthRule>)
             {
-                std::vector<std::string> parts;
+                GrowthParts parts;
                 appendGrowthPart(parts, "最大生命", value.maxHp);
                 appendGrowthPart(parts, "攻擊", value.attack);
                 appendGrowthPart(parts, "防禦", value.defence);
-                return std::format("本羈絆成員依各自勝場獲得加成，每勝一場{}", joinParts(parts, "、"));
+                return std::format("本羈絆成員依各自勝場獲得加成，每勝一場{}", boost::algorithm::join(parts, "、"));
             }
             if constexpr (std::is_same_v<T, HighTierNeigongDoublingRule>)
             {

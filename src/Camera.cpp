@@ -2,41 +2,27 @@
 #include <algorithm>
 
 #include <cmath>
-#include <numbers>
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 
 namespace
 {
-float dot(const Pointf& a, const Pointf& b)
+glm::vec3 vectorOf(Pointf p)
 {
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-Pointf cross(const Pointf& a, const Pointf& b)
-{
-    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
-}
-
-Pointf normalized(Pointf p)
-{
-    const auto n = p.norm();
-    if (n > 0)
-    {
-        p *= 1.0 / n;
-    }
-    return p;
+    return {p.x, p.y, p.z};
 }
 }
 
 Camera::Camera(Pointf position, Pointf center, float width, float height, float fov, float nearPlane)
-    : position_(position), forward_(normalized(center - position)),
+    : position_(vectorOf(position)), forward_(vectorOf(center) - position_),
       halfWidth_(width * 0.5f), halfHeight_(height * 0.5f), near_plane_(nearPlane)
 {
-    if (forward_.norm() == 0) forward_ = {0, 1, 0};
-    right_ = normalized(cross(forward_, {0, 0, 1}));
-    if (right_.norm() == 0) right_ = normalized(cross(forward_, {0, 1, 0}));
-    up_ = cross(right_, forward_);
-    const float fovRadians = fov * std::numbers::pi_v<float> / 180.0f;
-    focal_ = halfHeight_ / std::tan(fovRadians * 0.5f);
+    forward_ = forward_ == glm::vec3(0) ? glm::vec3(0, 1, 0) : glm::normalize(forward_);
+    const glm::vec3 axis = forward_.x == 0 && forward_.y == 0 ? glm::vec3(0, 1, 0) : glm::vec3(0, 0, 1);
+    right_ = glm::normalize(glm::cross(forward_, axis));
+    up_ = glm::cross(right_, forward_);
+    focal_ = halfHeight_ / std::tan(glm::radians(fov) * 0.5f);
     const auto horizontal = forward_ * (halfWidth_ / focal_);
     const auto vertical = forward_ * (halfHeight_ / focal_);
     sides_ = {horizontal + right_, horizontal - right_, vertical + up_, vertical - up_};
@@ -50,16 +36,16 @@ float Camera::horizonY() const
 
 float Camera::getDepth(const Pointf& p) const
 {
-    return dot(p - position_, forward_);
+    return glm::dot(vectorOf(p) - position_, forward_);
 }
 
 Pointf Camera::project(Pointf point) const
 {
-    const auto relative = point - position_;
-    const float z = std::max(dot(relative, forward_), near_plane_);
+    const auto relative = vectorOf(point) - position_;
+    const float z = std::max(glm::dot(relative, forward_), near_plane_);
     const float scale = focal_ / z;
-    return {halfWidth_ + dot(relative, right_) * scale,
-        halfHeight_ - dot(relative, up_) * scale, z};
+    return {halfWidth_ + glm::dot(relative, right_) * scale,
+        halfHeight_ - glm::dot(relative, up_) * scale, z};
 }
 
 std::vector<Pointf> Camera::getProj(const std::vector<Pointf>& points) const
@@ -72,24 +58,20 @@ std::vector<Pointf> Camera::getProj(const std::vector<Pointf>& points) const
 
 bool Camera::boxMayBeVisible(Pointf minimum, Pointf maximum) const
 {
-    const auto center = (minimum + maximum) * .5f - position_;
-    const float halfX = (maximum.x - minimum.x) * .5f;
-    const float halfY = (maximum.y - minimum.y) * .5f;
-    const float halfZ = (maximum.z - minimum.z) * .5f;
+    const auto center = (vectorOf(minimum) + vectorOf(maximum)) * .5f - position_;
+    const auto extent = (vectorOf(maximum) - vectorOf(minimum)) * .5f;
     // Discard only when the entire region lies outside a single clipping plane; regions straddling the near plane or viewport edge are still processed.
-    const auto outside = [&](Pointf normal, float boundary) {
+    const auto outside = [&](glm::vec3 normal, float boundary) {
         constexpr float tolerance = .01f;
-        const float farthest = dot(center, normal) + halfX * std::abs(normal.x)
-            + halfY * std::abs(normal.y) + halfZ * std::abs(normal.z);
+        const float farthest = glm::dot(center, normal) + glm::dot(extent, glm::abs(normal));
         return farthest < boundary - tolerance;
     };
-    return !outside(forward_, near_plane_) && std::ranges::none_of(sides_, [&](Pointf side) { return outside(side, 0); });
+    return !outside(forward_, near_plane_) && std::ranges::none_of(sides_, [&](glm::vec3 side) { return outside(side, 0); });
 }
 
 bool Camera::sameProjection(const Camera& other) const
 {
-    const auto samePoint = [](Pointf a, Pointf b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-    return samePoint(position_, other.position_) && samePoint(forward_, other.forward_)
+    return position_ == other.position_ && forward_ == other.forward_
         && halfWidth_ == other.halfWidth_ && halfHeight_ == other.halfHeight_ && focal_ == other.focal_
         && near_plane_ == other.near_plane_;
 }

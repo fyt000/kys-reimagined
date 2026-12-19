@@ -34,15 +34,15 @@ using BinaryCatalog::BinaryReader;
 std::vector<ChessBattleMapPosition> readBinaryPositions(
     BinaryReader& reader, int battleId, const char* key, bool optional = false)
 {
-    const auto count = reader.readU16();
+    const auto count = reader.read<std::uint16_t>();
     if (!optional && count == 0)
         throw std::runtime_error(std::format("戰場 {} 缺少「{}」座標", battleId, key));
     std::vector<ChessBattleMapPosition> result;
     result.reserve(count);
     for (std::uint16_t i = 0; i < count; ++i)
     {
-        const int x = reader.readU8();
-        const int y = reader.readU8();
+        const int x = reader.read<std::uint8_t>();
+        const int y = reader.read<std::uint8_t>();
         if (x >= gridSize || y >= gridSize)
             throw std::runtime_error(std::format("戰場 {}「{}」座標 [{}, {}] 超出地圖", battleId, key, x, y));
         result.push_back({x, y});
@@ -55,11 +55,11 @@ void loadBinaryCatalog(const std::filesystem::path& path, ChessGameContentData& 
     const auto payload = BinaryCatalog::readCatalog(path, {'K', 'M', 'A', 'P'});
     BinaryReader reader(payload);
 
-    const auto storedGridSize = reader.readU16();
+    const auto storedGridSize = reader.read<std::uint16_t>();
     if (storedGridSize != gridSize)
         throw std::runtime_error(std::format("二進位戰場格線尺寸 {} 與預期 {} 不符", storedGridSize, gridSize));
-    const auto fieldCount = reader.readU32();
-    const auto battleCount = reader.readU32();
+    const auto fieldCount = reader.read<std::uint32_t>();
+    const auto battleCount = reader.read<std::uint32_t>();
     if (fieldCount == 0 || battleCount == 0)
         throw std::runtime_error("二進位戰場目錄不得為空");
 
@@ -67,11 +67,11 @@ void loadBinaryCatalog(const std::filesystem::path& path, ChessGameContentData& 
     for (std::uint32_t i = 0; i < fieldCount; ++i)
     {
         ChessBattlefieldDefinition field;
-        field.id = reader.readI32();
+        field.id = reader.read<std::int32_t>();
         field.layers.resize(cellsPerField);
         for (std::size_t cell = 0; cell < cellsPerField; ++cell)
         {
-            const std::int16_t value = reader.readI16();
+            const std::int16_t value = reader.read<std::int16_t>();
             if (value < 0 || (value & 1) != 0)
                 throw std::runtime_error(std::format("地形 {} 的圖塊值 {} 無效", field.id, value));
             field.layers[cell] = value;
@@ -84,14 +84,14 @@ void loadBinaryCatalog(const std::filesystem::path& path, ChessGameContentData& 
     for (std::uint32_t i = 0; i < battleCount; ++i)
     {
         ChessBattleMapDefinition map;
-        map.id = reader.readI32();
-        map.battlefieldId = reader.readI32();
-        map.musicId = reader.readI32();
-        const auto flags = reader.readU8();
+        map.id = reader.read<std::int32_t>();
+        map.battlefieldId = reader.read<std::int32_t>();
+        map.musicId = reader.read<std::int32_t>();
+        const auto flags = reader.read<std::uint8_t>();
         if ((flags & ~1u) != 0)
             throw std::runtime_error(std::format("戰場 {} 的旗標 0x{:x} 無效", map.id, flags));
         map.inRotation = (flags & 1u) != 0;
-        const auto nameLen = reader.readU16();
+        const auto nameLen = reader.read<std::uint16_t>();
         map.name = reader.readString(nameLen);
         map.teammatePositions = readBinaryPositions(reader, map.id, "我方站位");
         map.enemyPositions = readBinaryPositions(reader, map.id, "敵方站位");

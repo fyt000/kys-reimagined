@@ -299,8 +299,8 @@ TEST_CASE("game version loader reads release configuration", "[chess][content][v
         "config/release.ini",
         "[其他]\n"
         "version=ignored\n"
-        "[release]\n"
-        "version = 1.2.3 \n");
+        "  [ release\t] \r\n"
+        "\tversion \t= 1.2.3 \r\n");
 
     CHECK(loadGameVersion(files.path()) == "1.2.3");
 }
@@ -515,6 +515,11 @@ TEST_CASE("Chinese conversion requires every dictionary and chooses the longest 
     CHECK(converter.convert("头发") == "头发");
     REQUIRE(converter.init({phrases, characters}));
     CHECK(converter.convert("头发发") == "頭髮發");
+    const auto overrideFile = pathToUtf8(files.write("override.txt", "发\t髮 發"));
+    REQUIRE(converter.init({phrases, characters, overrideFile}));
+    CHECK(converter.convert("😀头发发ABC") == "😀頭髮髮ABC");
+    CHECK_FALSE(converter.init({characters, invalid}));
+    CHECK(converter.convert("发") == "髮");
 }
 
 TEST_CASE("content roots discover repository and packaged layouts from the executable", "[chess][content][path]")

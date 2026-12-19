@@ -13,11 +13,11 @@
 #include "ChessStandaloneBattle.h"
 #include "ChessTalent.h"
 #include "InputBox.h"
-#include "StringUtil.h"
 #include "UiFlow.h"
 #include "UiRegion.h"
 
 #include <SDL3/SDL.h>
+#include <boost/algorithm/string/trim.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -277,10 +277,10 @@ void ChessOfflineBattleScreen::setStatus(std::string message, bool negativeTone)
 
 UiTask<> ChessOfflineBattleScreen::setSeed(std::string value, const char* message)
 {
-    const auto text = StringUtil::trim(value);
+    boost::trim(value);
     std::uint32_t parsed{};
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (error != std::errc{} || end != text.data() + text.size())
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (error != std::errc{} || end != value.data() + value.size())
     {
         co_await showChessMessage(ui_, std::format("戰鬥種子必須是 0 至 {} 的整數", std::numeric_limits<std::uint32_t>::max()));
         co_return;

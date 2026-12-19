@@ -241,7 +241,7 @@ TEST_CASE("Melee timing uses the resolved strip's contact marker and leaves othe
     "[battle][scene_unit_store]")
 {
     StoreFixture fixture({makeSetupUnit(0, 0, 0, 0, {})});
-    fixture.store.setFightFrames(0, {0, 0, 0, 0, 7}, "4, 4");
+    fixture.store.setFightFrames(0, {0, 0, 0, 0, 7}, "\r\n\n4, 4\r\n");
     auto& pose = fixture.store.requirePresentation(0);
     auto actor = fixture.store.requireRuntimeUnit(0);
     actor.animation.actType = 1;

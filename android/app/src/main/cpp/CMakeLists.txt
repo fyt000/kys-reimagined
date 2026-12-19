@@ -19,7 +19,7 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
 find_package(SDL3_mixer CONFIG REQUIRED)
 find_package(SDL3_ttf CONFIG REQUIRED)
-find_package(Boost REQUIRED COMPONENTS cobalt)
+find_package(Boost REQUIRED COMPONENTS algorithm container endian scope circular_buffer cobalt)
 find_package(unordered_dense CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 
@@ -47,6 +47,11 @@ target_link_libraries(main
     SDL3_mixer::SDL3_mixer
     SDL3_image::SDL3_image
     SDL3_ttf::SDL3_ttf
+    Boost::algorithm
+    Boost::container
+    Boost::endian
+    Boost::scope
+    Boost::circular_buffer
     Boost::cobalt
     unordered_dense::unordered_dense
     yaml-cpp::yaml-cpp

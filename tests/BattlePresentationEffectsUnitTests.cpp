@@ -14,7 +14,8 @@ TEST_CASE("Projectile cores stay readable and trails fade without extending life
     effect.Tint.a = 200;
     effect.Frame = 45;
     effect.Pos = {80, 40};
-    effect.Trail = {{{60, 40}, 1}, {{40, 40}, 4}};
+    effect.Trail.push_back({{60, 40}, 1});
+    effect.Trail.push_back({{40, 40}, 4});
     auto samples = battleAttackSpriteSamples(effect, effect.Pos);
     REQUIRE(samples.size() == 3);
     CHECK(samples.back().alpha == 200);
@@ -25,6 +26,24 @@ TEST_CASE("Projectile cores stay readable and trails fade without extending life
     CHECK(battleAttackRenderAlpha(effect) < 50);
     effect.Frame = 60;
     CHECK(battleAttackRenderAlpha(effect) == 0);
+}
+
+TEST_CASE("A copied projectile keeps only its two most recent trail positions", "[battle][presentation]")
+{
+    BattleAttackEffect original;
+    original.AttackForm = BattleAttackForm::Ranged;
+    original.Pos = {10, 40};
+    recordBattleProjectilePosition(original, {20, 40});
+    auto copy = original;
+    copy.Pos = {20, 40};
+    recordBattleProjectilePosition(copy, {30, 40});
+    copy.Pos = {30, 40};
+    recordBattleProjectilePosition(copy, {40, 40});
+    REQUIRE(copy.Trail.size() == 2);
+    CHECK(copy.Trail.front().position.x == 30);
+    CHECK(copy.Trail.back().position.x == 20);
+    REQUIRE(original.Trail.size() == 1);
+    CHECK(original.Trail.front().position.x == 10);
 }
 
 TEST_CASE("Battle text retains semantic opacity and fades out at the end", "[battle][presentation]")

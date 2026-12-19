@@ -6,6 +6,8 @@
 #include "TextureManager.h"
 #include "battle/BattlePresentationVisuals.h"
 
+#include <boost/container/static_vector.hpp>
+#include <boost/container/small_vector.hpp>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -414,8 +416,7 @@ void BattleScenePaperRenderer::drawPaperFog(const Context& ctx, const Camera& ca
         constexpr int extDivs = 6;
         const auto metrics = computePaperGroundMetrics(earth);
         auto buildAxis = [&](float minVal, float maxVal) {
-            std::vector<float> coords;
-            coords.reserve(divisions + extDivs * 2 + 1);
+            boost::container::static_vector<float, divisions + extDivs * 2 + 1> coords;
             if (minVal < -0.5f)
             {
                 for (int i = 0; i < extDivs; ++i)
@@ -592,8 +593,7 @@ void BattleScenePaperRenderer::renderPaperGroundMesh(const Camera& camera, Textu
 
         auto makeGroundMeshLines = [](float minValue, float maxValue, float originalSize)
         {
-            std::vector<float> lines;
-            lines.reserve(PAPER_GROUND_MESH_TARGET_DIVISIONS + PAPER_GROUND_MESH_EXTENSION_DIVISIONS_PER_SIDE * 2 + 8);
+            boost::container::small_vector<float, PAPER_GROUND_MESH_TARGET_DIVISIONS + 8> lines;
             auto addLine = [&](float value)
             {
                 lines.push_back(std::clamp(value, minValue, maxValue));
@@ -629,19 +629,11 @@ void BattleScenePaperRenderer::renderPaperGroundMesh(const Camera& camera, Textu
             addSegment(originalMax, maxValue, PAPER_GROUND_MESH_EXTENSION_DIVISIONS_PER_SIDE);
 
             std::sort(lines.begin(), lines.end());
-            std::vector<float> uniqueLines;
-            uniqueLines.reserve(lines.size());
+            decltype(lines) uniqueLines;
             for (float value : lines)
-            {
                 if (uniqueLines.empty() || std::abs(value - uniqueLines.back()) > 0.25f)
-                {
                     uniqueLines.push_back(value);
-                }
-            }
-            if (uniqueLines.size() < 2)
-            {
-                uniqueLines = { minValue, maxValue };
-            }
+            if (uniqueLines.size() < 2) uniqueLines = {minValue, maxValue};
             return uniqueLines;
         };
 
@@ -852,7 +844,6 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
         };
 
         bool anyEmitted = false;
-        std::array<KysChess::PaperClipVertex, 6> clipped{};
         std::array<FPoint, 6> screen{};
         for (int row = 0; row < subRows; ++row)
         {
@@ -864,10 +855,10 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                     evalVertex(col + 1, row + 1),
                     evalVertex(col, row + 1),
                 };
-                const std::size_t outCount = KysChess::clipQuadToNearPlane(subQuad, clipDepth, clipped);
-                if (outCount == 0) continue;
+                const auto clipped = KysChess::clipQuadToNearPlane(subQuad, clipDepth);
+                if (clipped.empty()) continue;
                 float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
-                for (std::size_t k = 0; k < outCount; ++k)
+                for (std::size_t k = 0; k < clipped.size(); ++k)
                 {
                     const auto p = camera.project(clipped[k].world);
                     screen[k] = { p.x, p.y };
@@ -879,7 +870,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                 if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH) continue;
                 const int batchBase = static_cast<int>(batch.vertices.size());
                 const int planeBase = static_cast<int>(paper_plane_destination_.size());
-                for (std::size_t k = 0; k < outCount; ++k)
+                for (std::size_t k = 0; k < clipped.size(); ++k)
                 {
                     const auto tint = wallStyle ? wallStyle->sample(fcolor, screen[k],
                         (clipped[k].u - source[0].x) / (source[2].x - source[0].x),
@@ -892,7 +883,7 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
                         paper_plane_source_.push_back({ clipped[k].u, clipped[k].v });
                     }
                 }
-                for (std::size_t k = 1; k + 1 < outCount; ++k)
+                for (std::size_t k = 1; k + 1 < clipped.size(); ++k)
                 {
                     batch.indices.push_back(batchBase);
                     batch.indices.push_back(batchBase + static_cast<int>(k));

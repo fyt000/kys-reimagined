@@ -19,6 +19,17 @@ TEST_CASE("glyph warmup consumes only the remaining bytes of a truncated UTF-8 s
     CHECK(offset == text.size());
 }
 
+TEST_CASE("UTF-8 display traversal resumes after malformed bytes", "[font]")
+{
+    const std::string_view text = "\xff甲😀";
+    std::size_t offset{};
+    CHECK(nextDisplayGlyph(text, offset) == "\xff");
+    CHECK(nextDisplayGlyph(text, offset) == "甲");
+    CHECK(nextDisplayGlyph(text, offset) == "😀");
+    CHECK(offset == text.size());
+    CHECK(displayTextWidth(text) == 4);
+}
+
 namespace
 {
 
