@@ -759,6 +759,7 @@ TEST_CASE("JSON protocol distinguishes omitted equipment metadata and assigned c
     CHECK(equipJson.contains("\"assigned_chess_instance_id\":-1"));
     CHECK(equipJson.contains("\"assigned_chess_instance_id\":1"));
     CHECK(equipJson.contains("\"assigned_to\":\"裝備測試棋子（棋子實例 1）\""));
+    CHECK(equipJson.contains("\"id\":-1,\"value\":\"-1\",\"label\":\"行囊\""));
     CHECK(equipJson.contains("\"example\":{\"type\":\"equip\",\"equipment_instance_id\":2"));
 
     auto assignedOnly = ChessSessionCheckpoint::capture(*session, 2);

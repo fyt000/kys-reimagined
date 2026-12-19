@@ -974,9 +974,19 @@ void ChessPreparationScreen::pieceInspector()
     ChessInspectorActions actions{.place = panelButtons(piece),
         .combo = [this](int id) { return comboAction(id); },
         .refresh = [this](std::string focus) { rebuild(std::move(focus)); }, .favoriteChanged = [this] { rebuild(); }};
-    if (piece) actions.equip = [this](int slot) {
-        navigate({.view = View::Equipment, .selection = page_.selection, .equipmentType = slot});
-    };
+    if (piece)
+    {
+        actions.equip = [this, pieceId = piece->instanceId](int slot) {
+            const auto& current = session_.state().roster.at(pieceId);
+            const int wornId = slot == 0 ? current.weaponInstanceId : current.armorInstanceId;
+            navigate({.view = View::Equipment, .selection = page_.selection, .equipmentId = wornId, .equipmentType = slot});
+        };
+        actions.unequip = [this, pieceId = piece->instanceId](int slot) -> UiAction {
+            const auto& current = session_.state().roster.at(pieceId);
+            const int wornId = slot == 0 ? current.weaponInstanceId : current.armorInstanceId;
+            return equip(wornId, -1);
+        };
+    }
     page_.character.layout(character, {inspector_.x, inspector_.y, inspector_.w, inspector_.h - 64},
         std::format("character:{}", roleId), actions, navigationFrame);
     const int bottom = inspector_.y + inspector_.h - 64;
@@ -1121,18 +1131,21 @@ void ChessPreparationScreen::equipmentInspector()
             { .tooltip = item->name, .selected = page_.equipmentId == equipment.instanceId, .treatment = Treatment::Surface });
         equipmentControl.equipmentId = equipment.instanceId;
         if (target && equipment.assignedChessInstanceId != target->instanceId)
-            equipmentControl.shortcut = equip(equipment.instanceId);
+            equipmentControl.shortcut = equip(equipment.instanceId, page_.selection.instanceId);
         auto recording = equipmentControl.record();
         asset("item", item->id, {frame.x + 8, frame.y + 4, frame.w - 16, 28}, true);
         label(item->name, 16, frame.x + 4, frame.y + 34, color, frame.w - 8);
         fill({ frame.x + 2, frame.y + 6, 2, frame.h - 12 }, color);
         if (equipment.assignedChessInstanceId >= 0)
-            label("裝", 16, frame.x + frame.w - 19, frame.y + 5, context);
+        {
+            const bool onTarget = target && equipment.assignedChessInstanceId == target->instanceId;
+            label(onTarget ? "已" : "裝", 16, frame.x + frame.w - 19, frame.y + 5, onTarget ? gold : context);
+        }
     }
     if (pages.count() > 1)
         pager(pagination, pages, "page", std::format("{}–{} / {} 件", pages.first() + 1, pages.end(), inventory.size()));
     else if (!inventory.empty())
-        label(std::format("{} 件 · 選擇後按{}", inventory.size(), target ? "下方裝備" : "棋子以裝備"), 17, x, pagination.y + 14, muted, width);
+        label(std::format("{} 件 · 選擇後可裝備、轉交或卸下", inventory.size()), 17, x, pagination.y + 14, muted, width);
     const auto* equipment = equipmentInstance(session_.state(), page_.equipmentId);
     if (equipment)
     {
@@ -1157,13 +1170,32 @@ void ChessPreparationScreen::equipmentInspector()
                     x, std::min(body.y, equipFrame.y - 22), muted, width);
         }
         const bool equipped = wearer && target && wearer->instanceId == target->instanceId;
-        button("equip", equipFrame, equipped ? "已裝備" : target ? std::format("{}給{}", wearer ? "轉交" : "裝備", session_.content().role(target->roleId)->Name) :
-                                                              "先選擇持有人",
-            equip(page_.equipmentId),
-            { .tooltip = equipped ? "" : wearer ? "轉交給所選棋子" :
-                                                  "裝備給所選棋子",
-                .enabled = target && !equipped,
-                .treatment = Treatment::Action });
+        if (!wearer)
+        {
+            button("equip", equipFrame, target ? std::format("裝備給{}", session_.content().role(target->roleId)->Name) : "先選擇持有人",
+                equip(page_.equipmentId, page_.selection.instanceId),
+                { .tooltip = target ? "裝備給所選棋子" : "", .enabled = target != nullptr, .treatment = Treatment::Action });
+        }
+        else if (equipped || !target)
+        {
+            button("unequip", equipFrame, "卸回行囊",
+                equip(page_.equipmentId, -1),
+                { .tooltip = std::format("從{}卸下並放回行囊", session_.content().role(wearer->roleId)->Name),
+                    .treatment = Treatment::Action, .icon = Icon::Bag, .iconSize = 24 });
+        }
+        else
+        {
+            const int unequipWidth = std::max(96, (equipFrame.w - 8) * 34 / 100);
+            const UiRect transferFrame{ equipFrame.x, equipFrame.y, equipFrame.w - unequipWidth - 8, equipFrame.h };
+            const UiRect unequipFrame{ transferFrame.x + transferFrame.w + 8, equipFrame.y, unequipWidth, equipFrame.h };
+            button("equip", transferFrame, std::format("轉交給{}", session_.content().role(target->roleId)->Name),
+                equip(page_.equipmentId, page_.selection.instanceId),
+                { .tooltip = "轉交給所選棋子", .treatment = Treatment::Action });
+            button("unequip", unequipFrame, "卸下",
+                equip(page_.equipmentId, -1),
+                { .tooltip = std::format("從{}卸下並放回行囊", session_.content().role(wearer->roleId)->Name),
+                    .treatment = Treatment::Surface, .icon = Icon::Bag, .iconSize = 22 });
+        }
     }
 }
 
@@ -1474,10 +1506,14 @@ void ChessPreparationScreen::inspect(ChessPreparationSelection selection)
     rebuild();
 }
 
-UiAction ChessPreparationScreen::equip(int equipmentId)
+UiAction ChessPreparationScreen::equip(int equipmentId, int targetInstanceId)
 {
-    return command({.type = ChessActionType::Equip, .targetChessInstanceId = page_.selection.instanceId,
-        .equipmentInstanceId = equipmentId}, "已裝備");
+    const auto* item = equipmentInstance(session_.state(), equipmentId);
+    const char* message = targetInstanceId < 0 ? "已卸回行囊"
+        : item && item->assignedChessInstanceId >= 0 ? "已轉交"
+        : "已裝備";
+    return command({.type = ChessActionType::Equip, .targetChessInstanceId = targetInstanceId,
+        .equipmentInstanceId = equipmentId}, message);
 }
 
 template<class T>
@@ -1562,7 +1598,15 @@ void ChessPreparationScreen::requestAction(UiFlow& ui, const ChessAction& action
             origins.emplace(*destination, offer->bounds());
         }
     }
-    rebuild();
+    std::string focus;
+    if (result.accepted && action.type == ChessActionType::Equip && action.targetChessInstanceId < 0)
+    {
+        if (page_.view == View::Equipment)
+            focus = page_.selection.instanceId >= 0 ? "equip" : std::format("equipment:{}", action.equipmentInstanceId);
+        else if (const auto* piece = rosterPiece(session_.state(), page_.selection.instanceId))
+            focus = std::format("character:{}:equip", piece->roleId);
+    }
+    rebuild(std::move(focus));
     if (animate) animateCardsFrom(origins);
 }
 

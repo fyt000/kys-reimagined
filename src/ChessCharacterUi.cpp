@@ -361,8 +361,22 @@ struct ChessCharacterInspector::Layout
 
         body.h -= 8; // Space above the footer.
         if (tab == Equipment && actions.equip)
-            bind("equip", UiGeometry::takeBottom(body, 44, 8), selected.id < 0 ? "選擇裝備" : "更換裝備",
-                equipmentAction(index), {.icon = Icon::Bag, .action = true, .equipmentSlot = index});
+        {
+            const auto equipFrame = UiGeometry::takeBottom(body, 44, 8);
+            if (selected.id >= 0 && actions.unequip)
+            {
+                const int unequipWidth = std::max(88, (equipFrame.w - 8) * 34 / 100);
+                const UiRect changeFrame{equipFrame.x, equipFrame.y, equipFrame.w - unequipWidth - 8, equipFrame.h};
+                const UiRect unequipFrame{changeFrame.x + changeFrame.w + 8, equipFrame.y, unequipWidth, equipFrame.h};
+                bind("equip", changeFrame, "更換裝備",
+                    equipmentAction(index), {.icon = Icon::Bag, .action = true, .equipmentSlot = index});
+                bind("unequip", unequipFrame, "卸下",
+                    actions.unequip(index), {.icon = Icon::Bag, .tooltip = "卸下並放回行囊"});
+            }
+            else
+                bind("equip", equipFrame, selected.id < 0 ? "選擇裝備" : "更換裝備",
+                    equipmentAction(index), {.icon = Icon::Bag, .action = true, .equipmentSlot = index});
+        }
         if (tab == Synergies)
             bind("combos", UiGeometry::takeBottom(body, 44, 8), "羈絆一覽", actions.combo(selected.id),
                 {.icon = Icon::Link, .action = true});

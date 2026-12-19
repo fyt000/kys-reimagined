@@ -77,11 +77,14 @@ ChessSelection chessLegendarySelection(const ChessGameSession& session)
     return data;
 }
 
-ChessSelection chessEquipTargetSelection(const ChessGameSession& session)
+ChessSelection chessEquipTargetSelection(const ChessGameSession& session, bool* unequip)
 {
     ChessSelection data{.title = "選擇棋子", .actionLabel = "裝備"};
     for (const auto& [id, piece] : session.state().roster)
         data.cards.emplace_back(chessRoleCard(session.content(), session.state(), piece.roleId, piece.star, id)).choiceId = id;
+    if (unequip)
+        data.headerTabs.push_back({.label = "卸回行囊",
+            .choose = [unequip] { *unequip = true; }, .icon = ChessUiStyle::Icon::Bag});
     return data;
 }
 

@@ -655,3 +655,47 @@ TEST_CASE("reward lineup model summarizes formation order, equipment names, and 
     CHECK(lineup.synergies[0].count == "2/3");
     CHECK(lineup.synergies[0].memberRoleIds == std::vector<int>{1, 2});
 }
+
+TEST_CASE("equip with target -1 unequips gear back to the bag", "[chess][equipment][management]")
+{
+    auto data = capacityTestData();
+    data.items.emplace(502, ChessItemDefinition{ .id = 502, .name = "軟蝟甲" });
+    data.equipment.push_back({ .itemId = 502, .tier = 2, .equipType = 1 });
+    const ChessGameContent content(std::move(data));
+
+    ChessSessionState state;
+    state.roster[1] = { .instanceId = 1, .roleId = 1, .star = 1, .deployed = true, .weaponInstanceId = 1, .armorInstanceId = 2 };
+    state.equipmentInventory[1] = { .instanceId = 1, .itemId = 500, .assignedChessInstanceId = 1 };
+    state.equipmentInventory[2] = { .instanceId = 2, .itemId = 502, .assignedChessInstanceId = 1 };
+    state.nextChessInstanceId = 2;
+    state.nextEquipmentInstanceId = 3;
+    ChessManagementRules::maintainFormation(state);
+    ChessRunRandom random(7);
+
+    const ChessAction unequipWeapon{ .type = ChessActionType::Equip, .targetChessInstanceId = -1, .equipmentInstanceId = 1 };
+    REQUIRE(ChessManagementRules::validate(state, content, unequipWeapon) == ChessRuleErrorCode::None);
+    std::vector<ChessSemanticEvent> events;
+    ChessManagementRules::apply(state, content, random, unequipWeapon, events);
+    CHECK(state.roster.at(1).weaponInstanceId == -1);
+    CHECK(state.equipmentInventory.at(1).assignedChessInstanceId == -1);
+    CHECK(state.roster.at(1).armorInstanceId == 2);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].type == ChessSemanticEventType::EquipmentAssigned);
+    CHECK(events[0].primaryId == 1);
+    CHECK(events[0].secondaryId == -1);
+
+    // Repeating on an already unassigned item is a valid no-op.
+    events.clear();
+    REQUIRE(ChessManagementRules::validate(state, content, unequipWeapon) == ChessRuleErrorCode::None);
+    ChessManagementRules::apply(state, content, random, unequipWeapon, events);
+    CHECK(state.equipmentInventory.at(1).assignedChessInstanceId == -1);
+
+    const ChessAction unequipArmor{ .type = ChessActionType::Equip, .targetChessInstanceId = -1, .equipmentInstanceId = 2 };
+    REQUIRE(ChessManagementRules::validate(state, content, unequipArmor) == ChessRuleErrorCode::None);
+    ChessManagementRules::apply(state, content, random, unequipArmor, events);
+    CHECK(state.roster.at(1).armorInstanceId == -1);
+    CHECK(state.equipmentInventory.at(2).assignedChessInstanceId == -1);
+
+    const ChessAction missingItem{ .type = ChessActionType::Equip, .targetChessInstanceId = -1, .equipmentInstanceId = 99 };
+    CHECK(ChessManagementRules::validate(state, content, missingItem) == ChessRuleErrorCode::UnknownEquipmentInstance);
+}

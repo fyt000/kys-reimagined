@@ -381,10 +381,13 @@ UiTask<> ChessGuiSessionAdapter::showEquipmentInventory(UiFlow& ui)
             continue;
         }
 
-        const int target = co_await runChessSelection(ui, chessEquipTargetSelection(session_));
-        if (target < 0) continue;
+        const bool worn = session_.state().equipmentInventory.at(selected).assignedChessInstanceId >= 0;
+        bool unequip{};
+        const int target = co_await runChessSelection(ui,
+            chessEquipTargetSelection(session_, worn ? &unequip : nullptr));
+        if (target < 0 && !unequip) continue;
         const auto result = submitGuiAction(ui, {.type = ChessActionType::Equip,
-            .targetChessInstanceId = target, .equipmentInstanceId = selected});
+            .targetChessInstanceId = unequip ? -1 : target, .equipmentInstanceId = selected});
         if (!result.accepted) co_await showChessMessage(ui, result.description);
     }
 }

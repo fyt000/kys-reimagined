@@ -104,6 +104,10 @@ std::string actionDescription(
                 equipment = std::format("「{}」", item->name);
             }
         }
+        if (action.targetChessInstanceId == -1)
+        {
+            return std::format("卸下{}並放回行囊", equipment);
+        }
         return std::format(
             "將{}交給{}",
             equipment,

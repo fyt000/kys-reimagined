@@ -21,7 +21,7 @@ inline std::string_view chessActionDescription(ChessActionType type)
     case ChessActionType::BuyExp: return "購買經驗值";
     case ChessActionType::AddBan: return "禁用指定角色；只影響之後生成或刷新的商店，目前商店既有棋子仍可購買";
     case ChessActionType::SkipForcedBans: return "放棄目前獨佔禁棋決策階段的剩餘次數；放棄後不會保留";
-    case ChessActionType::Equip: return "將裝備實例交給指定棋子實例；已分配裝備會從原持有者移動";
+    case ChessActionType::Equip: return "將裝備實例交給指定棋子實例（已分配裝備會從原持有者移動）；目標設為 -1 則卸回行囊";
     case ChessActionType::BuyLegendaryEquipment: return "購買指定神兵";
     case ChessActionType::SetPositionSwapEnabled: return "設定戰前是否允許交換站位";
     case ChessActionType::RerollEnemySeed: return "付費重抽下一戰敵方規劃";

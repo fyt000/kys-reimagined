@@ -53,6 +53,7 @@ struct ChessInspectorActions
     ChessPanelPlacement place;
     std::function<UiAction(int)> combo;
     std::function<void(int)> equip;
+    std::function<UiAction(int)> unequip;
     ChessPanelRefresh refresh;
     std::function<void()> favoriteChanged;
 };

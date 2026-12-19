@@ -222,7 +222,7 @@ private:
     void requestAction(UiFlow& ui, const ChessAction& action, const std::string& message);
     void buy(UiFlow& ui, int slot, ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic);
     void movePiece(UiFlow& ui, int id);
-    UiAction equip(int equipmentId);
+    UiAction equip(int equipmentId, int targetInstanceId);
     std::string focusKey();
 
     Control& button(std::string key, UiRect frame, std::optional<std::string> label, UiAction action,

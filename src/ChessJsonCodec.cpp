@@ -1278,7 +1278,7 @@ std::string legalActionExampleJson(
             });
         action.targetChessInstanceId = alternateTarget != session.state().roster.end()
             ? alternateTarget->first
-            : session.state().roster.begin()->first;
+            : -1;
         break;
     }
     case ChessActionType::BuyLegendaryEquipment:
@@ -1379,7 +1379,7 @@ LegalActionDto legalActionDto(
         {
             dto.example_note = state.roster.size() > 1
                 ? "範例會把目前已裝備的項目移給另一名棋子"
-                : "目前沒有未分配裝備或其他棋子；範例合法，但不會改變持有者";
+                : "範例會把目前已裝備的項目卸回行囊";
         }
     }
     std::vector<LegalActionDto::Candidate> primaryCandidates;
@@ -1572,6 +1572,7 @@ LegalActionDto legalActionDto(
     {
         LegalActionDto::FieldCandidates targets;
         targets.field = "target_chess_instance_id";
+        targets.candidates.push_back({ -1, "-1", "行囊", "卸下裝備並放回行囊" });
         for (const auto& [instanceId, piece] : state.roster)
         {
             const auto* role = content.role(piece.roleId);

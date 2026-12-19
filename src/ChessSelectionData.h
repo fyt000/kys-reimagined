@@ -126,7 +126,7 @@ ChessSelection chessChallengeSelection(const ChessGameSession& session);
 ChessSelection chessBanSelection(const ChessGameSession& session);
 ChessSelection chessEquipmentSelection(const ChessGameSession& session, bool& visitShop);
 ChessSelection chessLegendarySelection(const ChessGameSession& session);
-ChessSelection chessEquipTargetSelection(const ChessGameSession& session);
+ChessSelection chessEquipTargetSelection(const ChessGameSession& session, bool* unequip = nullptr);
 ChessSelection chessLineupSelection(const ChessGameSession& session, const ChessRewardLineupContext& lineup,
     int tab, bool includeBench = true);
 ChessCharacterPresentation chessLineupCharacter(const ChessGameSession& session, int id);

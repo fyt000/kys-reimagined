@@ -602,7 +602,7 @@ ChessRuleErrorCode ChessManagementRules::validate(
         {
             return ChessRuleErrorCode::UnknownEquipmentInstance;
         }
-        if (!state.roster.contains(action.targetChessInstanceId))
+        if (action.targetChessInstanceId != -1 && !state.roster.contains(action.targetChessInstanceId))
         {
             return ChessRuleErrorCode::UnknownChessInstance;
         }
@@ -797,21 +797,25 @@ void ChessManagementRules::apply(
                 ? oldPiece.weaponInstanceId
                 : oldPiece.armorInstanceId;
             oldSlot = -1;
+            equipment.assignedChessInstanceId = -1;
         }
-        auto& target = state.roster.at(action.targetChessInstanceId);
-        auto& targetSlot = definition->equipType == 0
-            ? target.weaponInstanceId
-            : target.armorInstanceId;
-        if (targetSlot >= 0)
+        if (action.targetChessInstanceId >= 0)
         {
-            state.equipmentInventory.at(targetSlot).assignedChessInstanceId = -1;
+            auto& target = state.roster.at(action.targetChessInstanceId);
+            auto& targetSlot = definition->equipType == 0
+                ? target.weaponInstanceId
+                : target.armorInstanceId;
+            if (targetSlot >= 0)
+            {
+                state.equipmentInventory.at(targetSlot).assignedChessInstanceId = -1;
+            }
+            targetSlot = equipment.instanceId;
+            equipment.assignedChessInstanceId = target.instanceId;
         }
-        targetSlot = equipment.instanceId;
-        equipment.assignedChessInstanceId = target.instanceId;
         events.push_back({
             ChessSemanticEventType::EquipmentAssigned,
             equipment.instanceId,
-            target.instanceId,
+            action.targetChessInstanceId,
             equipment.itemId,
         });
         return;
