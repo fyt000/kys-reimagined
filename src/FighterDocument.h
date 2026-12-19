@@ -35,7 +35,7 @@ struct FighterEdit
 class FighterDocument
 {
 public:
-    explicit FighterDocument(std::filesystem::path path, int frameCount);
+    explicit FighterDocument(std::filesystem::path path, int frameCount, std::vector<int> pairs = {});
     const FighterMarks& marks(int index) const { return current_.frames.at(index); }
     const FighterMarks& savedMarks(int index) const { return saved_.frames.at(index); }
     float scale() const { return current_.scale; }
@@ -67,6 +67,7 @@ private:
     std::string source_;
     Sheet current_, saved_;
     std::vector<int> groups_;
+    std::vector<int> pairs_;
     std::vector<FighterEdit> edits_;
     int cursor_{};
     std::optional<int> savedCursor_ = 0;

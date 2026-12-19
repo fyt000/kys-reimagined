@@ -55,6 +55,7 @@ DecodedSpriteSurface decodeSpriteCandidate(const SpriteRawSource& source, std::s
     const std::string& filename = {});
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source);
 SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface);
+void mirrorFighterSurface(DecodedSpriteSurface& decoded);
 
 SDL_Palette* whiteAlphaPalette();
 bool rendererSupportsNativeIndex8(SDL_Renderer* renderer);

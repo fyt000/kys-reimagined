@@ -43,7 +43,7 @@ bool hasRootFile(const std::vector<std::string>& files, const std::string& filen
     return false;
 }
 
-std::vector<bool> textureIndices(const std::vector<std::string>& files)
+std::vector<bool> textureIndices(const std::vector<std::string>& files, bool numberedOnly)
 {
     std::vector<bool> indices;
     for (const auto& file : files)
@@ -55,6 +55,7 @@ std::vector<bool> textureIndices(const std::vector<std::string>& files)
         }
 
         auto name = FileUtil::getFileMainNameWithoutPath(normalized);
+        if (numberedOnly && name.find_first_not_of("0123456789") != std::string::npos) continue;
         auto numbers = FileUtil::findIntegers(name);
         if (!numbers.empty() && numbers.front() >= 0)
         {
@@ -436,6 +437,7 @@ std::shared_ptr<TextureWarpper> TextureWarpper::stageAnimation() const
         delete sprite;
     });
     staged->group_info_ = group_info_;
+    staged->num_ = num_;
     staged->pixelsPerUnit = pixelsPerUnit;
     staged->setFrameAnchor(authoredAnchor_.x, authoredAnchor_.y);
     return staged;
@@ -453,6 +455,7 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
         // faint trails and thin strokes. No texture reads are needed on hit.
         auto runs = std::make_shared<std::vector<KysChess::FighterRun>>();
         const auto& surface = *decoded.rgba;
+        const int sampleX = mirrored() ? pixelsPerUnit - 1 - pixelsPerUnit / 2 : pixelsPerUnit / 2;
         runs->reserve(h);
         for (int y = 0; y < h; ++y)
         {
@@ -461,7 +464,7 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
             int left{};
             for (int x = 0; x <= w; ++x)
             {
-                if (x < w && row[(x * pixelsPerUnit + pixelsPerUnit / 2) * 4 + 3] >= 160) continue;
+                if (x < w && row[(x * pixelsPerUnit + sampleX) * 4 + 3] >= 160) continue;
                 if (x - left >= 4) runs->push_back({int16_t(y), int16_t(left), int16_t(x)});
                 left = x + 1;
             }
@@ -526,9 +529,9 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
     if (!group_info_) return std::nullopt;
     // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
     if (minimumFrames() > 1) return std::nullopt;
-    auto source = readFrameSource(*group_info_, std::to_string(num_));
+    auto source = readFrameSource(*group_info_, std::to_string(sourceIndex()));
     if (!source && whiteMask && count == 1 && (tex[0] || pendingColorPages[0]))
-        source = readFrameSource(*group_info_, std::to_string(num_) + "_0");
+        source = readFrameSource(*group_info_, std::to_string(sourceIndex()) + "_0");
     if (source)
     {
         source->pixelsPerUnit = pixelsPerUnit;
@@ -537,9 +540,10 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
     return source;
 }
 
-void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional)
+void TextureWarpper::applyPrimaryDecoded(DecodedSpriteSurface& decoded, bool optional)
 {
     if (!decoded.rgba) return;
+    if (mirrored()) mirrorFighterSurface(decoded);
     if (tex[0] || isUploadPending())
     {
         if ((tex[0] || pendingColorPages[0]) && !tex_white && !pendingWhitePage && !decoded.whiteAlpha.empty())
@@ -584,11 +588,8 @@ void TextureWarpper::load(bool optional, bool whiteMask)
         {
             if (auto singleSource = readPrimarySource(whiteMask))
             {
-                const auto decoded = decodeRawSource(*singleSource);
-                if (decoded.rgba && uploadSlot(decoded, 0, whiteMask || fightSprite))
-                {
-                    count = 1;
-                }
+                auto decoded = decodeRawSource(*singleSource);
+                applyPrimaryDecoded(decoded, optional);
             }
         }
         if (count <= 1 && !tex[0] && !isUploadPending())
@@ -655,14 +656,11 @@ void TextureWarpper::createWhiteTexture()
     }
     if (tex_white == nullptr && !isUploadPending() && group_info_)
     {
-        auto source = readFrameSource(*group_info_, std::to_string(num_));
-        if (!source && count == 1)
-            source = readFrameSource(*group_info_, std::to_string(num_) + "_0");
+        auto source = readPrimarySource(true);
         if (!source) return;
-        source->pixelsPerUnit = pixelsPerUnit;
-        source->extractWhiteAlpha = true;
-        const auto decoded = decodeRawSource(*source);
+        auto decoded = decodeRawSource(*source);
         if (!decoded.rgba) return;
+        if (mirrored()) mirrorFighterSurface(decoded);
         uploadWhiteMask(*this, decoded, allowSpriteAtlasGroup(group_info_->path), false);
         if (pendingWhitePage) Engine::getInstance()->spriteAtlas().flushPageFor(pendingWhitePage);
     }
@@ -770,7 +768,14 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     const bool has_index_ka = hasRootFile(files, "index.ka");
     info_.pixelsPerUnit = isCharacterGroup(info_.path) && hasRootFile(files, "sprites@2x") ? 2 : 1;
 
-    const auto indices = textureIndices(files);
+    const bool paired = isFightGroup(info_.path) && hasRootFile(files, "mirror-x");
+    auto indices = textureIndices(files, paired);
+    info_.fighterPairs.clear();
+    if (paired)
+    {
+        info_.fighterPairs = KysChess::pairedFighterFrames(indices);
+        indices.assign(info_.fighterPairs.size(), true);
+    }
     int max_index_num = -1;
     std::vector<TextOffsetEntry> text_offsets;
     std::vector<short> binary_offsets;
@@ -786,13 +791,13 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     }
 
     // Legacy pivot tables can have dangling offsets past the last sprite.
-    // Calibrated fighters have one pose for each numbered image in the pack.
+    // Paired fighters have one logical slot per facing, including virtual frames.
     const bool calibrated = isFightGroup(info_.path) && hasRootFile(files, "fighter-pose.txt");
-    const std::size_t requiredSize = calibrated ? indices.size()
+    const std::size_t requiredSize = calibrated || paired ? indices.size()
         : std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1));
     info_.fighterPoses.clear();
     if (calibrated)
-        info_.fighterPoses = KysChess::readFighterPoses(readRootTextFile(info_, "fighter-pose.txt"), requiredSize);
+        info_.fighterPoses = KysChess::readFighterPoses(readRootTextFile(info_, "fighter-pose.txt"), requiredSize, info_.fighterPairs);
     if (requiredSize > group_.size())
     {
         const std::size_t oldSize = group_.size();
@@ -817,11 +822,11 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             {
                 continue;
             }
-            if (group_[entry.index]->tex[0] || group_[entry.index]->isUploadPending())
-            {
-                continue;
-            }
-            group_[entry.index]->setFrameAnchor(entry.dx, entry.dy);
+            const auto set = [&](TextureWarpper* tex) {
+                if (!tex->tex[0] && !tex->isUploadPending()) tex->setFrameAnchor(entry.dx, entry.dy);
+            };
+            set(group_[entry.index]);
+            if (!info_.fighterPairs.empty()) set(group_[info_.fighterPairs[entry.index]]);
         }
     }
     else

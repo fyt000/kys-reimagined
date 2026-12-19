@@ -37,6 +37,28 @@ TEST_CASE("Fighter calibration preserves pivot-relative contacts through croppin
     CHECK_THROWS_AS(KysChess::readFighterPoses("1\n0 0 0 0 0 0 0 0 0\n", 0), std::invalid_argument);
 }
 
+TEST_CASE("Sparse fighter banks preserve action IDs and mirror calibrated geometry", "[battle][scene_render_math][fighter]")
+{
+    using namespace KysChess;
+    const auto pairs = pairedFighterFrames({true, true, false, false, true, true, true, true});
+    REQUIRE(pairs == std::vector<int>{2, 3, 0, 1, 8, 9, 10, 11, 4, 5, 6, 7});
+    CHECK_THROWS_AS(pairedFighterFrames({true}), std::invalid_argument);
+    CHECK_THROWS_AS(pairedFighterFrames({true, true, false, true, true}), std::invalid_argument);
+    const auto poses = readFighterPoses(
+        "1.25\n-4 -8 12 0 2 -10 -4 7 -12 -24 -108 52 110\n0 0 0 -96 0 0 0 0 0\n"
+        "1 0 0 0 0 0 0 0 0\n2 0 0 0 0 0 0 0 0\n3 0 0 0 0 0 0 0 0\n4 0 0 0 1 2 3 0 0 0 0\n", pairs.size(), pairs);
+    CHECK(poses[2].root.x == 4);
+    CHECK(poses[2].feet[0].x == 7.5f);
+    CHECK(poses[2].feet[1].x == -13.75f);
+    CHECK(poses[2].feet[1].y == -5);
+    CHECK(poses[2].shadow.x == -28);
+    CHECK(poses[2].selection().x + poses[0].selection().x == -72);
+    CHECK(poses[3].pick.y == -96);
+    CHECK(poses[8].root.x == -1);
+    CHECK(poses[11].feet[0].x == 2.5f);
+    CHECK(poses[11].footCount == 1);
+}
+
 TEST_CASE("Paper projects both painted soles back to ground at every azimuth", "[battle][scene_render_math][fighter]")
 {
     const Pointf actor{118, 254, 0};

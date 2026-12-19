@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from tools.content.chess_yaml_data import load_roles
 
+from .bake_sprites import fighter_mirrors
 from .sprite_archive import ArchiveAccessor, load_image_variants, load_offsets
 
 APP_TITLE = "KYS Fight Frame Viewer"
@@ -268,6 +269,11 @@ def load_fight_pack(source_path: Path) -> FightPack:
             if not variants:
                 continue
             frames[index] = LoadedFrame(index=index, dx=dx, dy=dy, image=variants[0], pixels_per_unit=density)
+
+        for index, source in fighter_mirrors(accessor.root_names(), accessor.read_bytes).items():
+            right = frames[source]
+            frames[index] = LoadedFrame(index, right.image.width // density - right.dx, right.dy,
+                                        right.image.transpose(Image.Transpose.FLIP_LEFT_RIGHT), density)
 
         return FightPack(source_path=source_path, frame_counts=frame_counts, frames=frames)
     finally:

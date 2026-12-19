@@ -28,6 +28,7 @@ struct GroupInfo
     std::string path;
     int pixelsPerUnit = 1;
     std::vector<KysChess::FighterPose> fighterPoses;
+    std::vector<int> fighterPairs;
     // Normalized lowercase filenames from the active zip or atlas, cached once per open/refresh for O(1) lookup.
     std::unordered_set<std::string> archiveEntries;
 };
@@ -61,7 +62,9 @@ struct TextureWarpper
     // Layout and anchors use game units. Atlas rectangles and shadow footprints use texels.
     int w = 0, h = 0, dx = 0, dy = 0;
     int pixelsPerUnit = 1;
-    int cropLeft() const { return authoredAnchor_.x - dx; }
+    bool mirrored() const { return group_info_ && !group_info_->fighterPairs.empty() && group_info_->fighterPairs[num_] < num_; }
+    int sourceIndex() const { return mirrored() ? group_info_->fighterPairs[num_] : num_; }
+    int cropLeft() const { return authoredAnchor_.x - (mirrored() ? w - dx : dx); }
     void setFrameAnchor(int x, int y)
     {
         authoredAnchor_ = {x, y};
@@ -74,6 +77,7 @@ struct TextureWarpper
         w = decoded.rgba->w / pixelsPerUnit;
         h = decoded.rgba->h / pixelsPerUnit;
         dx = authoredAnchor_.x - decoded.cropOrigin.x;
+        if (mirrored()) dx = w - dx;
         dy = authoredAnchor_.y - decoded.cropOrigin.y;
     }
     bool loaded = false;
@@ -131,16 +135,18 @@ struct TextureWarpper
     // Read all ordered frame candidates on the main thread (webp->png, archive/atlas->loose file) for thread-safe decoding.
     std::optional<RawSource> readPrimarySource(bool whiteMask = false) const;
     static DecodedSpriteSurface decodeRawSource(const RawSource& source) { return decodeSpriteCandidates(source); }
-    void applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional = false);
+    void applyPrimaryDecoded(DecodedSpriteSurface& decoded, bool optional = false);
 
     // One immutable battle frame can appear at several indices and pivots.
     // Only the original owns the uploaded pixels.
     void sharePixels(TextureWarpper& source)
     {
         assert(!tex[0] && !tex_white && !isUploadPending() && pixelsPerUnit == source.pixelsPerUnit);
+        assert(mirrored() == source.mirrored());
         w = source.w;
         h = source.h;
         dx = authoredAnchor_.x - source.cropLeft();
+        if (mirrored()) dx = w - dx;
         dy = authoredAnchor_.y - (source.authoredAnchor_.y - source.dy);
         alpha_bounds_ = source.alpha_bounds_;
         fighter_runs_ = source.fighter_runs_;

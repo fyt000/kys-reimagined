@@ -126,6 +126,8 @@ The optional fighter ID defaults to 000. Click the ID at the top to choose anoth
 
 Use the wheel to zoom, drag empty ground to pan and press **F** to fit the pose and its shadow. **M** swaps left and right at the same animation frame. **Q/E** rotate the 3D camera. **A/D** step through frames and **Space** plays or pauses. **G** toggles guides and **H** isolates the shadow. Compare against **已儲存** with **B** or choose **未校準** to see the original rendering.
 
+**同步** shows the linked frame. Edit either side once. A drag on a left-facing pose updates the right-facing source with the reflected coordinates. Both sides share one undo step, including **同姿勢** edits. The up and down views are still independent.
+
 Edits default to **僅此格**. **同姿勢** applies the edit to the displayed frame range. Each drag, nudge, range edit or scale change counts as one step. **Z/Y** undo and redo. Open **編輯紀錄** with **L** to scroll through the last 128 steps for this fighter. Click a row to return to that state and frame. Editing from an earlier step replaces the later steps.
 
 Choose **試擊** (**T**) and use the arrows beside it to test eight incoming directions. **R** replays a standard ranged shot in slow motion. **J/K** step one frame at a time. **命中** returns to contact and **原落點** shows the unadjusted burst. The pose stays fixed. Only the contact effect can move toward an opaque edge inside the selection box. A three-unit margin avoids small shifts and a bounded correction allows extreme poses to miss visually. Projectile travel, penetration, timing and battle collision remain unchanged.
@@ -135,6 +137,8 @@ Choose **試擊** (**T**) and use the arrows beside it to test eight incoming di
 ### Inspect the source art
 
 Use an upright pose from each facing to choose one uniform scale for the pack. Compare head-to-sole height with the standing lineup, ignoring weapons, hair ornaments and sparks. Keep that scale through squats and attacks. Inspect the source ZIP before baking. The grid shows the root in cyan and planted soles in yellow. The pointer reports source coordinates even when zoomed.
+
+For a [mirrored pack](../assets/README.md), author only right-up and right-down. Keep the gaps between actions in the JSON. For example, a 20-frame action at ID 0 stores frames 0–39. The game, `fighter-sheet` and `view-fighter` reconstruct 40–79. The next action starts at 80. Reflection negates the horizontal root, sole and selection offsets and maps the shadow crop's left edge to `-x-width`. The far foot keeps its own height.
 
 ```powershell
 python -m tools fighter-sheet assets/resource/fight/fight089.zip --frames 0 20 40 60 --columns 2 --zoom 2 --calibration assets/fighter-calibration/fight089.json --output tmp/089.html

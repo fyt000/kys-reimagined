@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 from shutil import copy2
 import struct
 import tempfile
@@ -122,12 +123,46 @@ def fighter_poses(metadata):
     return poses
 
 
-def bake_calibration(data, frames):
+def fighter_mirrors(names, read):
+    """Map virtual left frames to stored right frames, retaining the game's IDs."""
+    if "mirror-x" not in names:
+        return {}
+    if not {"fightframe.txt", "index.txt"}.issubset(names):
+        raise ValueError("Mirrored fighters require fightframe.txt and index.txt")
+    styles = {}
+    for line in read("fightframe.txt").decode("utf-8-sig").splitlines():
+        if not line.strip():
+            continue
+        style, count = map(int, line.split(","))
+        if style in styles or style not in range(5) or count < 0:
+            raise ValueError(f"Invalid fighter strip {line}")
+        styles[style] = count
+    stored = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
+    counts = [styles[k] for k in sorted(styles)]
+    # Some packs keep one unused four-direction strip after the active actions.
+    extra = len(stored) - 2 * sum(counts)
+    if not sum(counts) or extra < 0 or extra % 2:
+        raise ValueError("Incomplete mirrored fighter strips")
+    mirrors = {}
+    start = 0
+    for n in [*counts, extra // 2]:
+        for i in range(start, start + 2 * n):
+            mirrors[i + 2 * n] = i
+        start += 4 * n
+    offsets = [int(m[1]) for m in re.finditer(rb"(?m)^\s*(\d+)\s*:", read("index.txt"))]
+    if sorted(stored) != list(mirrors.values()) or sorted(offsets) != sorted(stored):
+        raise ValueError("Expected exactly one WebP and offset per right-facing fighter frame")
+    return mirrors
+
+
+def bake_calibration(data, frames, mirrors=None):
     poses = fighter_poses(json.loads(data))
-    if not poses or poses.keys() != set(frames) or poses.keys() != set(range(len(poses))):
+    virtual = set(mirrors or {})
+    if (not poses or poses.keys() != set(frames) or len(frames) != len(poses)
+            or poses.keys() | virtual != set(range(len(poses) + len(virtual)))):
         raise ValueError("Calibration must cover each sprite exactly once")
     rows = []
-    for i in range(len(poses)):
+    for i in sorted(poses):
         pose = poses[i]
         row = [*pose["root"], *pose.get("pick", [0, 0]), len(pose["feet"])]
         for foot in pose["feet"]:
@@ -144,10 +179,12 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
     try:
         with ZipFile(source) as original, ZipFile(path, "w") as baked:
             effects = set() if fighter else effect_sprites(json.loads(original.read("vfx.json")))
-            hd = fighter and "sprites@2x" in original.namelist()
+            names = original.namelist()
+            hd = fighter and "sprites@2x" in names
+            mirrors = fighter_mirrors(names, original.read) if fighter else {}
             if calibration:
-                frames = [int(n[:-5]) for n in original.namelist() if n.endswith(".webp") and n[:-5].isdecimal()]
-                baked.writestr("fighter-pose.txt", bake_calibration(calibration, frames))
+                frames = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
+                baked.writestr("fighter-pose.txt", bake_calibration(calibration, frames, mirrors))
             for entry in original.infolist():
                 data = original.read(entry)
                 if entry.filename.endswith(".webp") and entry.filename[:-5].isdecimal():

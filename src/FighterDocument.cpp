@@ -51,9 +51,10 @@ FighterPose FighterMarks::resolve(float scale) const
     return pose;
 }
 
-FighterDocument::FighterDocument(std::filesystem::path path, int frameCount)
-    : path_(std::move(path)), source_(readSource(path_)), groups_(frameCount, -1)
+FighterDocument::FighterDocument(std::filesystem::path path, int frameCount, std::vector<int> pairs)
+    : path_(std::move(path)), source_(readSource(path_)), groups_(frameCount, -1), pairs_(std::move(pairs))
 {
+    assert(pairs_.empty() || int(pairs_.size()) == frameCount);
     const auto data = YAML::Load(source_);
     current_.scale = data["scale"].as<float>();
     if (!std::isfinite(current_.scale) || current_.scale <= 0 || !data["poses"].IsSequence() || data.size() != 2)
@@ -81,6 +82,12 @@ FighterDocument::FighterDocument(std::filesystem::path path, int frameCount)
             if (groups_[i] >= 0) throw std::runtime_error("影格重複");
             groups_[i] = first;
             current_.frames[i] = marks;
+            if (!pairs_.empty())
+            {
+                if (pairs_[i] < i) throw std::runtime_error("鏡像影格不可重複校準");
+                groups_[pairs_[i]] = pairs_[first];
+                current_.frames[pairs_[i]] = mirrorFighterPose(marks);
+            }
         }
     }
     if (std::ranges::contains(groups_, -1)) throw std::runtime_error("校準檔缺少影格");
@@ -129,8 +136,13 @@ void FighterDocument::resize(float scale, int index)
 void FighterDocument::apply(const FighterEdit& edit, bool forward)
 {
     if (edit.isScale()) current_.scale = forward ? edit.newScale : edit.oldScale;
-    else std::fill_n(current_.frames.begin() + edit.first, edit.last - edit.first + 1,
-        forward ? edit.after : edit.before);
+    else
+    {
+        const auto& m = forward ? edit.after : edit.before;
+        const int count = edit.last - edit.first + 1;
+        std::fill_n(current_.frames.begin() + edit.first, count, m);
+        if (!pairs_.empty()) std::fill_n(current_.frames.begin() + pairs_[edit.first], count, mirrorFighterPose(m));
+    }
 }
 
 int FighterDocument::undo()
@@ -163,6 +175,11 @@ std::string FighterDocument::serialize() const
     for (int i = 0; i < int(current_.frames.size());)
     {
         const auto [first, last] = range(i);
+        if (!pairs_.empty() && pairs_[i] < i)
+        {
+            i = last + 1;
+            continue;
+        }
         const auto& m = marks(i);
         if (i) text += ",\n";
         text += std::format("    {{\"frames\": [{},{}], \"root\": {}, \"feet\": [", first, last, pairText(m.root));

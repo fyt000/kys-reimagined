@@ -28,6 +28,47 @@ struct SheetFile
     ~SheetFile() { std::filesystem::remove(path); }
 };
 
+TEST_CASE("A drag on either facing saves one source and undoes both sides together", "[fighter][editor]")
+{
+    SheetFile file;
+    const auto pairs = pairedFighterFrames({true, true, true, true, true, true});
+    FighterDocument doc(file.path, 12, pairs);
+    auto left = doc.marks(7);
+    CHECK(left.root.x == 3);
+    CHECK(left.feet[0].x == 4);
+    CHECK(left.feet[1].x == -15);
+    CHECK(left.pick.x == -7);
+    CHECK(left.shadow.x == -50);
+    CHECK(doc.range(7) == std::pair{6, 8});
+    left.feet[1] = {-18, -15};
+    left.pick = {0, 1};
+    doc.change(7, left, true);
+    REQUIRE(doc.edits().size() == 1);
+    CHECK(doc.marks(0).feet[1].x == 18);
+    CHECK(doc.marks(2).feet[1].y == -15);
+    CHECK(doc.marks(6) == left);
+    CHECK(doc.marks(9) != left);
+    CHECK(doc.undo() == 7);
+    CHECK_FALSE(doc.dirty());
+    CHECK(doc.redo() == 7);
+    auto right = doc.marks(1);
+    right.root.x = 4;
+    doc.change(1, right, false);
+    CHECK(doc.marks(7).root.x == -4);
+    CHECK(doc.marks(8) == left);
+    CHECK(doc.undo() == 1);
+    CHECK(doc.marks(7) == left);
+    doc.redo();
+    doc.save();
+    const FighterDocument reopened(file.path, 12, pairs);
+    CHECK(reopened.marks(7) == mirrorFighterPose(right));
+    CHECK(reopened.marks(1) == right);
+    CHECK(reopened.marks(8) == left);
+    CHECK(reopened.marks(11).feet.empty());
+    CHECK_NOTHROW(FighterDocument(file.path, 6));
+    CHECK_THROWS(FighterDocument(file.path, 8, pairedFighterFrames({true, true, true, true})));
+}
+
 TEST_CASE("Saving a dragged foot isolates a single frame and retains adjacent source poses", "[fighter][editor]")
 {
     SheetFile file;
