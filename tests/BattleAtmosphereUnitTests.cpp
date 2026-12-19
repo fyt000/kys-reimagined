@@ -17,6 +17,133 @@
 
 using namespace KysChess;
 
+TEST_CASE("Two planted soles stay in the cast mesh as the sun turns", "[battle][atmosphere][fighter]")
+{
+    int token{};
+    auto* texture = reinterpret_cast<SDL_Texture*>(&token);
+    const SDL_Rect src{10, 20, 160, 208};
+    for (float dx : {-26.f, 26.f})
+    {
+        BattleFootContact feet{0, 15, 1, .4f, {dx, -15}, {dx, -15}};
+        BattleSilhouetteCaster classic{
+            .texture = texture, .srcRect = src, .footX = 200, .footY = 300,
+            .dx = 40, .dy = 100, .scaledW = 80, .scaledH = 104, .contact = feet, .clampRootToGround = true};
+        feet.otherGround = {dx + 4, -37};
+        BattlePaperSilhouetteCaster paper{
+            .texture = texture, .srcRect = src, .anchor = {200, 300}, .paperRight = {1, 0},
+            .left = -40, .right = 40, .top = 100, .bottom = -4, .contact = feet, .clampRootToGround = true};
+        for (const BattleSunLight sun : {BattleSunLight{135, 45}, BattleSunLight{225, 35}})
+        {
+            std::vector<SDL_Vertex> vertices;
+            std::vector<int> indices;
+            BattleAtmosphere::appendClassicSilhouetteQuad(sun, classic, false, 256, 256, 720, 480, vertices, indices);
+            std::vector<BattleGroundQuad> quads;
+            BattleAtmosphere::appendPaperSilhouette(sun, paper, false, 256, 256, quads);
+            for (const bool rear : {false, true})
+            {
+                const float u = (90 + (rear ? dx * 2 : 0)) / 256;
+                const float v = (rear ? 190.f : 220.f) / 256;
+                const auto matches = [&](float x, float y) {
+                    return std::abs(x - u) < .0001f && std::abs(y - v) < .0001f;
+                };
+                bool foundClassic{}, foundPaper{};
+                for (const auto& p : vertices)
+                {
+                    if (!matches(p.tex_coord.x, p.tex_coord.y)) continue;
+                    CHECK(std::abs(p.position.x - (rear ? 200 + dx : 200)) < .001f);
+                    CHECK(std::abs(p.position.y - (rear ? 285 : 300)) < .001f);
+                    foundClassic = true;
+                }
+                for (const auto& q : quads)
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        if (!matches(q.u[i], q.v[i])) continue;
+                        CHECK(std::abs(q.wx[i] - (rear ? 204 + dx : 200)) < .001f);
+                        CHECK(std::abs(q.wy90[i] - (rear ? 263 : 300)) < .001f);
+                        foundPaper = true;
+                    }
+                CHECK(foundClassic);
+                CHECK(foundPaper);
+            }
+            auto offscreen = classic;
+            offscreen.footX = -1000;
+            vertices.clear();
+            indices.clear();
+            BattleAtmosphere::appendClassicSilhouetteQuad(sun, offscreen, false, 256, 256, 720, 480, vertices, indices);
+            CHECK(vertices.empty());
+            CHECK(indices.empty());
+        }
+        // Edge-on sunlight uses the soft proxy. Both ends must still meet the ground.
+        const BattleSunLight sideLight{0, 45};
+        std::vector<SDL_Vertex> vertices;
+        std::vector<int> indices;
+        BattleAtmosphere::appendClassicSilhouetteQuad(sideLight, classic, true, 128, 64, 720, 480, vertices, indices);
+        std::vector<BattleGroundQuad> quads;
+        BattleAtmosphere::appendPaperSilhouette(sideLight, paper, true, 128, 64, quads);
+        REQUIRE(vertices.size() == 12);
+        REQUIRE(quads.size() == 3);
+        for (int leg = 0; leg < 2; ++leg)
+        {
+            const auto a = vertices[4 * leg + 2].position;
+            const auto b = vertices[4 * leg + 3].position;
+            CHECK(std::abs((a.x + b.x) * .5f - (leg ? 200 + dx : 200)) < .001f);
+            CHECK(std::abs((a.y + b.y) * .5f - (leg ? 285 : 300)) < .001f);
+            const auto& q = quads[leg];
+            CHECK(std::abs((q.wx[2] + q.wx[3]) * .5f - (leg ? 204 + dx : 200)) < .001f);
+            CHECK(std::abs((q.wy90[2] + q.wy90[3]) * .5f - (leg ? 263 : 300)) < .001f);
+        }
+    }
+}
+
+TEST_CASE("A cropped two-foot cast clips at the ground and at the visible hem", "[battle][atmosphere][fighter]")
+{
+    int token{};
+    BattleSilhouetteCaster caster{
+        .texture = reinterpret_cast<SDL_Texture*>(&token), .srcRect = {0, 0, 80, 40},
+        .footX = 200, .footY = 300, .dx = 40, .dy = -2, .scaledW = 80, .scaledH = 40,
+        .contact = {0, 12, 1, .72f, {20, -8}, {20, -8}}, .clampRootToGround = true};
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    BattleAtmosphere::appendClassicSilhouetteQuad({225, 45}, caster, false, 80, 40, 720, 480, vertices, indices);
+    CHECK(vertices.empty());
+    CHECK(indices.empty());
+    // A crop completely above both knees still casts its upper part.
+    caster.dy = 118;
+    BattleAtmosphere::appendClassicSilhouetteQuad({225, 45}, caster, false, 80, 40, 720, 480, vertices, indices);
+    REQUIRE(vertices.size() == 4);
+    CHECK(indices.size() == 6);
+    CHECK(vertices[0].tex_coord.y == 0);
+    CHECK(vertices[2].tex_coord.y == 1);
+}
+
+TEST_CASE("Far shoe keeps its width at ground contact in both facings", "[battle][atmosphere][fighter]")
+{
+    int token{};
+    for (float dx : {-20.f, 20.f})
+    {
+        const BattleFootContact feet{0, 12, 1, .72f, {dx, -18}, {dx, -42}};
+        const BattlePaperSilhouetteCaster caster{
+            .texture = reinterpret_cast<SDL_Texture*>(&token), .srcRect = {0, 0, 80, 100},
+            .anchor = {200, 300}, .paperRight = {1, 0}, .left = -40, .right = 40, .top = 100, .bottom = 0,
+            .contact = feet, .clampRootToGround = true};
+        std::vector<BattleGroundQuad> quads;
+        BattleAtmosphere::appendPaperSilhouette({225, 45}, caster, false, 80, 100, quads);
+        // At least one interior mesh cut on the heel side must touch the same
+        // ground row as the toe, instead of stretching diagonally to the other foot.
+        bool heel{};
+        for (const auto& q : quads)
+            for (int i = 0; i < 4; ++i)
+            {
+                const float x = q.u[i] * 80 - 40;
+                if (std::abs(q.v[i] - .82f) > .001f || x / dx > .75f || x / dx < .55f) continue;
+                CHECK(std::abs(q.wx[i] - (200 + x)) < .001f);
+                CHECK(std::abs(q.wy90[i] - 258) < .001f);
+                heel = true;
+            }
+        CHECK(heel);
+    }
+}
+
 TEST_CASE("Paper sky follows the atmosphere preset", "[chess][atmosphere]")
 {
     using enum BattleAtmospherePreset;

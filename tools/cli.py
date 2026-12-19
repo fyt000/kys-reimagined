@@ -16,6 +16,8 @@ GROUPS = {
     "Art and sound": {
         "audit-fighters": ("art.audit_chess_fight_frames", "Report missing fighter frames and styles as JSON"),
         "view-fighter": ("art.fight_frame_viewer", "Inspect fighter frames and offsets in Tk"),
+        "capture-fighters": ("art.capture_fighters", "Render fixed fighter poses and selection boxes in Studio"),
+        "fighter-sheet": ("art.fighter_sheet", "Inspect fighter poses on a common pivot grid"),
         "view-vfx": ("art.vfx_viewer", "Inspect battle effect clips in Tk"),
         "pack-vfx": ("art.pack_battle_vfx", "Build battle effect ZIPs from source sheets"),
         "pack-status": ("art.pack_chess_status_icons", "Build the status icon archive"),

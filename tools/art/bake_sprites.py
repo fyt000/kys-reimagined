@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 import json
+import math
 import os
 from pathlib import Path
 from shutil import copy2
@@ -92,7 +93,51 @@ def effect_sprites(metadata: dict) -> set[int]:
     return sprites - stretched
 
 
-def bake_pack(source: Path, output: Path, fighter: bool) -> None:
+def fighter_poses(metadata):
+    """Expand inclusive frame ranges. A pick offset is applied after scaling."""
+    scale = metadata["scale"]
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("Expected a positive fighter scale")
+    poses = {}
+    for pose in metadata["poses"]:
+        first, last = pose["frames"]
+        feet = pose["feet"]
+        if first < 0 or last < first or len(feet) > 2:
+            raise ValueError(f"Invalid fighter pose {pose}")
+        pairs = [pose["root"], pose.get("pick", [0, 0]), *feet]
+        if any(len(pair) != 2 or not all(map(math.isfinite, pair)) for pair in pairs):
+            raise ValueError(f"Invalid fighter coordinates {pose}")
+        if len(feet) == 2 and (feet[0][1] < feet[1][1] or feet[0][0] == feet[1][0]):
+            raise ValueError(f"Mark separate soles with the lower one first in {pose}")
+        if "shadow" in pose:
+            x, y, w, h = pose["shadow"]
+            if w <= 0 or h <= 0 or not all(isinstance(v, int) for v in (x, y, w, h)):
+                raise ValueError(f"Invalid shadow crop {pose}")
+            if any(not (x <= fx <= x + w and y <= fy <= y + h) for fx, fy in feet):
+                raise ValueError(f"Shadow crop excludes a planted sole in {pose}")
+        for index in range(first, last + 1):
+            if index in poses:
+                raise ValueError(f"Duplicate fighter pose {index}")
+            poses[index] = dict(pose, scale=scale)
+    return poses
+
+
+def bake_calibration(data, frames):
+    poses = fighter_poses(json.loads(data))
+    if not poses or poses.keys() != set(frames) or poses.keys() != set(range(len(poses))):
+        raise ValueError("Calibration must cover each sprite exactly once")
+    rows = []
+    for i in range(len(poses)):
+        pose = poses[i]
+        row = [*pose["root"], *pose.get("pick", [0, 0]), len(pose["feet"])]
+        for foot in pose["feet"]:
+            row.extend(foot)
+        row.extend(pose.get("shadow", [0, 0, 0, 0]))
+        rows.append(" ".join(map(str, row)))
+    return (str(poses[0]["scale"]) + "\n" + "\n".join(rows) + "\n").encode("ascii")
+
+
+def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"") -> None:
     # Publish complete archives only. Different worktrees may populate the same cache.
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
         path = Path(tmp.name)
@@ -100,6 +145,9 @@ def bake_pack(source: Path, output: Path, fighter: bool) -> None:
         with ZipFile(source) as original, ZipFile(path, "w") as baked:
             effects = set() if fighter else effect_sprites(json.loads(original.read("vfx.json")))
             hd = fighter and "sprites@2x" in original.namelist()
+            if calibration:
+                frames = [int(n[:-5]) for n in original.namelist() if n.endswith(".webp") and n[:-5].isdecimal()]
+                baked.writestr("fighter-pose.txt", bake_calibration(calibration, frames))
             for entry in original.infolist():
                 data = original.read(entry)
                 if entry.filename.endswith(".webp") and entry.filename[:-5].isdecimal():
@@ -122,10 +170,12 @@ def main():
 
     def prepare(source):
         folder = source.parent.name
-        key = sha256(version + folder.encode() + source.read_bytes()).hexdigest()
+        sidecar = args.source.parent / "fighter-calibration" / (source.stem + ".json")
+        calibration = sidecar.read_bytes() if folder == "fight" and sidecar.is_file() else b""
+        key = sha256(version + folder.encode() + source.read_bytes() + calibration).hexdigest()
         cached = args.cache / (key + ".zip")
         if not cached.exists():
-            bake_pack(source, cached, folder == "fight")
+            bake_pack(source, cached, folder == "fight", calibration)
         target = args.stage / folder / source.name
         if (not target.exists() or target.stat().st_mtime_ns != cached.stat().st_mtime_ns
                 or target.stat().st_size != cached.stat().st_size):

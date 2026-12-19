@@ -2,6 +2,7 @@
 #include "ScenePreloader.h"
 
 #include "BattleSceneRenderMath.h"
+#include "Camera.h"
 #include "BattleVfxRenderer.h"
 #include "FileUtil.h"
 #include "Font.h"
@@ -14,6 +15,87 @@
 #include <cstring>
 #include <stdexcept>
 #include <utility>
+
+UiPoint BattleFighterView::project(UiPoint local) const
+{
+    const float w = 1 + depth * local.y;
+    return origin + UiPoint{(scale.x * local.x + shear * local.y) / w, scale.y * local.y / w};
+}
+
+UiPoint BattleFighterView::unproject(UiPoint screen) const
+{
+    const auto delta = screen - origin;
+    const float y = delta.y / (scale.y - depth * delta.y);
+    return {(delta.x * (1 + depth * y) - shear * y) / scale.x, y};
+}
+
+void BattleFighterView::paper(const Camera& camera, Pointf anchor, const KysChess::BattleSunLight& sun,
+    const KysChess::BattlePaperSilhouetteCaster& caster)
+{
+    // On an upright billboard only the vertical coordinate changes depth.
+    // Sample the actual camera so drags undo perspective even off-center.
+    const auto p = camera.project(anchor);
+    const auto x = camera.project(anchor + camera.right() * 64);
+    const auto y = camera.project(anchor - Pointf{0, 0, 64});
+    origin = {p.x, p.y};
+    depth = (y.z / p.z - 1) / 64;
+    shear = (y.x - p.x) * y.z / p.z / 64;
+    scale = {(x.x - p.x) / 64, (y.y - p.y) * y.z / p.z / 64};
+    shadow.clear();
+    std::vector<KysChess::BattleGroundQuad> quads;
+    for (bool radial : {false, true})
+        KysChess::BattleAtmosphere::appendPaperSilhouette(sun, caster, radial, float(caster.texture->w),
+            float(caster.texture->h), quads);
+    for (const auto& q : quads)
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto v = camera.project({q.wx[i], q.wy90[i], 0});
+            shadow.push_back({v.x, v.y});
+        }
+}
+
+void BattleFighterView::classic(FPoint anchor, FPoint factor, Rect source, int w, int h,
+    const KysChess::BattleSunLight& sun, const KysChess::BattleSilhouetteCaster& caster)
+{
+    origin = {anchor.x, anchor.y};
+    scale = {factor.x, factor.y};
+    shear = depth = 0;
+    shadow.clear();
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    for (bool radial : {false, true})
+        KysChess::BattleAtmosphere::appendClassicSilhouetteQuad(sun, caster, radial, float(caster.texture->w),
+            float(caster.texture->h), float(w), float(h), vertices, indices);
+    for (const auto& v : vertices)
+        shadow.push_back({(v.position.x - source.x) * scale.x, (v.position.y - source.y) * scale.y});
+}
+
+BattleFighterShadow BattleSceneRenderCommon::fighterShadow(
+    const TextureWarpper& tex, const KysChess::FighterPose& pose, float altitude)
+{
+    const auto crop = pose.shadowBounds(tex.logicalBounds(tex.shadowFootprint().solidBounds), tex.dx, tex.dy);
+    const auto anchor = pose.anchor(tex.dx, tex.dy);
+    const auto foot = pose.feet[0];
+    // A painted leap already has clearance in the frame. Separate that distance
+    // from the local silhouette, including when the light uses its radial proxy.
+    const float lift = pose.footCount ? 0.f : std::max(0.f, anchor.y - (crop.y + crop.h) * pose.scale);
+    // Each calibrated mark belongs to one sole. Keep the crease narrower
+    // than the estimated footprint so it reads clearly under a single boot.
+    KysChess::BattleFootContact contact{0, 12.f,
+        pose.footCount ? std::clamp(1.f - altitude / 40.f, 0.f, 1.f) : 0.f, .72f};
+    if (pose.footCount == 2)
+    {
+        contact.otherSole = {pose.feet[1].x - foot.x, pose.feet[1].y - foot.y};
+        contact.otherGround = contact.otherSole;
+    }
+    return {
+        .source = tex.sourceCrop(crop),
+        .region = {crop.x * pose.scale - anchor.x - foot.x, crop.y * pose.scale - anchor.y - foot.y + lift,
+            crop.w * pose.scale, crop.h * pose.scale},
+        .lift = altitude + lift,
+        .contact = contact,
+    };
+}
 
 bool BattleSceneRenderCommon::fogOfWarActive() const
 {

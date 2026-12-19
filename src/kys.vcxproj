@@ -91,6 +91,9 @@
     <ClInclude Include="BattleScenePauseControl.h" />
     <ClInclude Include="BattlePlaybackPacing.h" />
     <ClInclude Include="BattleSceneRenderMath.h" />
+    <ClInclude Include="FighterCalibration.h" />
+    <ClInclude Include="FighterDocument.h" />
+    <ClInclude Include="FighterEditor.h" />
     <ClInclude Include="BattleSceneUnitStore.h" />
     <ClInclude Include="BattlePostBattleSummary.h" />
     <ClInclude Include="BattleUnitIdentity.h" />

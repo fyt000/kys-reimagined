@@ -127,6 +127,7 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
     <ClCompile Include="TestMain.cpp" />
     <ClCompile Include="SubMapDataUnitTests.cpp" />
     <ClCompile Include="TextureUploadUnitTests.cpp" />
+    <ClCompile Include="FighterEditorUnitTests.cpp" />
     <ClCompile Include="BattleAttackSystemUnitTests.cpp" />
     <ClCompile Include="BattleMathUnitTests.cpp" />
     <ClCompile Include="BattleInitializationUnitTests.cpp" />

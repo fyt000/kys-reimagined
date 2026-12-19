@@ -13,6 +13,7 @@
 #include "ChessSubSceneCatalog.h"
 #include "ConsoleErrorReporting.h"
 #include "Engine.h"
+#include "FighterEditor.h"
 #include "GameUtil.h"
 #include "Save.h"
 #include "ScenePreloader.h"
@@ -27,6 +28,7 @@
 #include <cstdio>
 #include <fstream>
 #include <numbers>
+#include <cmath>
 #include <stdexcept>
 #ifdef _WIN32
 #include <fcntl.h>
@@ -34,6 +36,32 @@
 #else
 #include <unistd.h>
 #endif
+
+// Reuse the real formation renderer and its hit targets without advancing a battle.
+struct StudioFighterPreview
+{
+    static void place(BattleSceneHades& scene, const YAML::Node& job, int index, const BattleSceneHades::Framing& frame)
+    {
+        std::vector<BattleSceneHades::PreviewFighter> poses;
+        for (const auto& pose : job["poses"][index])
+        {
+            const auto head = pose["head"].as<int>();
+            if (job["baseline"].as<bool>())
+                TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head))->info_.fighterPoses.clear();
+            poses.push_back({head, pose["facing"].as<int>(), pose["style"].as<int>(-1), pose["frame"].as<int>(0),
+                pose["x"].as<float>(), pose["y"].as<float>()});
+        }
+        scene.previewFighters(frame, poses);
+    }
+
+    static void record(const BattleSceneHades& scene, YAML::Node report)
+    {
+        YAML::Node boxes(YAML::NodeType::Sequence);
+        for (const auto& [id, rect] : scene.pieceHitTargets())
+            boxes.push_back(std::array<float, 5>{float(id), rect.x, rect.y, rect.w, rect.h});
+        report["boxes"].push_back(boxes);
+    }
+};
 
 namespace
 {
@@ -217,6 +245,7 @@ struct Recorder final : Engine::FrameSink
 
     bool ready(Widget* owner) const
     {
+        if (scene == "fighter-editor") return owner;
         if (scene == "title") return owner && !dynamic_cast<TitleScene*>(owner);
         if (scene == "hub") return dynamic_cast<SubScene*>(owner);
         if (scene == "shop") return dynamic_cast<ChessPreparationScreen*>(owner);
@@ -236,6 +265,7 @@ struct Recorder final : Engine::FrameSink
         }
         auto* battle = dynamic_cast<BattleSceneHades*>(owner);
         if (battle && battle->paperView() != paper) throw std::runtime_error("Requested view unavailable");
+        if (battle && scene == "fighters") StudioFighterPreview::record(*battle, report);
         using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
         Surface pixels(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
         if (!pixels) throw std::runtime_error(SDL_GetError());
@@ -251,7 +281,9 @@ struct Recorder final : Engine::FrameSink
         }
         ++frame;
         milliseconds = 1000 + frame * 1000.0 / 60;
-        if (battle && frame < camera.size()) battle->setFraming(camera[frame]);
+        if (battle && scene == "fighters" && frame < count)
+            StudioFighterPreview::place(*battle, job, frame, camera.at(frame));
+        else if (battle && frame < camera.size()) battle->setFraming(camera[frame]);
         while (nextEvent < events.size() && events[nextEvent][0].as<int>() == frame)
             input(events[nextEvent++]);
     }
@@ -259,6 +291,8 @@ struct Recorder final : Engine::FrameSink
     UiTask<void> play()
     {
         UiFlow ui(*session);
+        if (scene == "fighter-editor")
+            co_return co_await runFighterEditor(*session, job["head"].as<int>(), "calibration");
         if (scene == "title")
         {
             // Keep asynchronous icon publication out of the comparison.
@@ -272,7 +306,7 @@ struct Recorder final : Engine::FrameSink
             co_return co_await title.run(ui);
         }
         auto& game = applicationChessSession();
-        if (scene == "battle" || scene == "offline" || scene == "formation")
+        if (scene == "battle" || scene == "offline" || scene == "formation" || scene == "fighters")
         {
             prepareBattle(game, job);
             const auto& prepared = *game.state().preparedBattle;
@@ -282,6 +316,15 @@ struct Recorder final : Engine::FrameSink
             preparation = &assets;
             boost::scope::scope_exit clear([this] { preparation = nullptr; });
             BattleSceneHades battle(game);
+            if (scene == "fighters")
+            {
+                if (camera.size() != count || job["poses"].size() != count || !camera.front().center)
+                    throw std::runtime_error("Fighter preview requires a camera and poses per frame");
+                co_await assets.run(ui, game, battle);
+                StudioFighterPreview::place(battle, job, 0, camera.front());
+                co_await ui.run(battle);
+                co_return;
+            }
             battle.setFraming(camera.front());
             co_await battle.run(ui, assets);
             finished = battle.completedSceneRun();
@@ -345,7 +388,7 @@ struct Recorder final : Engine::FrameSink
         if (std::fflush(pipe)) throw std::runtime_error("Cannot flush frame stream");
         report["version"] = GameUtil::VERSION();
         report["frames"] = frame;
-        if (scene != "title") reportGame();
+        if (scene != "title" && scene != "fighter-editor") reportGame();
         report["renderer"] = SDL_GetRendererName(Engine::getInstance()->getRenderer());
         std::ofstream metadata("report.yaml");
         metadata << report;
@@ -406,7 +449,7 @@ int main(int argc, char** argv)
         prefs.preparationGuideSeen = true;
         prefs.simplifiedChinese = take.job["simplified"].as<bool>();
         SystemSettings::getInstance()->update(prefs, false);
-        if (take.scene != "title") restore(take.job);
+        if (take.scene != "title" && take.scene != "fighter-editor") restore(take.job);
         take.run();
         return 0;
     }

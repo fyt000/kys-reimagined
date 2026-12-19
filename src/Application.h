@@ -2,12 +2,13 @@
 #define KYS_SRC_APPLICATION_H
 
 #include "UiSdlDriver.h"
+#include <optional>
 #include <string>
 
 class Application
 {
 public:
-    void start();
+    void start(std::optional<int> fighter = {});
 
     bool iterate();
 

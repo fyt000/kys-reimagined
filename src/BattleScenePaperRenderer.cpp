@@ -26,7 +26,7 @@ constexpr float PAPER_CAMERA_MIN_DISTANCE = 220.0f;
 constexpr float PAPER_CAMERA_MAX_DISTANCE = 1200.0f;
 constexpr float PAPER_CAMERA_ZOOM_SPEED = 1440.0f;
 constexpr float PAPER_CAMERA_MOUSE_WHEEL_ZOOM_STEP = 80.0f;
-constexpr float PAPER_CAMERA_MIN_HEIGHT = 80.0f;
+constexpr float PAPER_CAMERA_MIN_HEIGHT = BattleSceneRenderMath::PaperCameraMinHeight;
 constexpr float PAPER_CAMERA_MAX_HEIGHT = 520.0f;
 constexpr float PAPER_AUTO_CENTER_DEAD_ZONE = 18.0f;
 constexpr float PAPER_AUTO_CENTER_MAX_STEP = 16.0f;
@@ -1549,6 +1549,28 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             : 0;
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
+        if (const auto* pose = clampRootToGround ? nullptr : tex->fighterPose())
+        {
+            auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, anchor.z);
+            const auto& r = shadow.region;
+            const auto ground = [&](int i) {
+                return BattleSceneRenderMath::paperSoleOnGround(cameraPosition, anchor, paperRight, pose->feet[i]);
+            };
+            const auto base = ground(0);
+            if (pose->footCount == 2)
+            {
+                const auto delta = ground(1) - base;
+                shadow.contact.otherGround = {delta.x, delta.y};
+            }
+            paper_shadow_casters_.push_back({
+                .texture = rawTex, .srcRect = shadow.source,
+                .anchor = base + Pointf{0, 0, shadow.lift}, .paperRight = paperRight,
+                .left = r.x, .right = r.x + r.w, .top = -r.y, .bottom = -r.y - r.h,
+                .opacity = opacity, .contentW = r.w, .contentH = r.h,
+                .contact = shadow.contact, .clampRootToGround = true,
+            });
+            return;
+        }
         const Rect frame{0, 0, tex->w, tex->h};
         const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds(frame, tex->alphaBounds(),
             clampRootToGround ? &tex->shadowFootprint(frameIdx) : nullptr);
@@ -1588,6 +1610,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     {
         if (!actor.castsShadow) continue;
         appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt, false);
+        if (auto* view = ctx.common.fighterView)
+            view->paper(camera, actor.position, ctx.atmosphere.sunLight(), paper_shadow_casters_.back());
     }
     ctx.atmosphere.updateCastShadows(
         ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
@@ -1653,7 +1677,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.sortAnchor = actor.sortPosition;
         sprite.isRoleSprite = true;
         sprite.unitId = actor.castsShadow ? unit.id : -1;
-        sprite.alpha = 255;
+        sprite.alpha = ctx.common.fighterView && ctx.common.fighterView->shadowOnly ? 0 : 255;
         sprite.color = actor.color;
         sprite.white = actor.white;
         if (actor.castsShadow)
@@ -1888,13 +1912,17 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             : 0;
         auto* texture = sprite.tex->getTexture(frameIdx);
         if (!texture) return;
-        const float scaledW = static_cast<float>(sprite.tex->w) * sprite.spriteScale;
-        const float scaledH = static_cast<float>(sprite.tex->h) * sprite.spriteScale;
-        const float left = -static_cast<float>(sprite.tex->dx);
-        const float right = scaledW - static_cast<float>(sprite.tex->dx);
-        float top = static_cast<float>(sprite.tex->dy);
+        const auto* pose = sprite.rot == 0 ? sprite.tex->fighterPose() : nullptr;
+        const auto pivot = pose ? pose->anchor(sprite.tex->dx, sprite.tex->dy)
+                                : FPoint{float(sprite.tex->dx), float(sprite.tex->dy)};
+        const float scale = pose ? pose->scale : sprite.spriteScale;
+        const float scaledW = static_cast<float>(sprite.tex->w) * scale;
+        const float scaledH = static_cast<float>(sprite.tex->h) * scale;
+        const float left = -pivot.x;
+        const float right = scaledW - pivot.x;
+        float top = pivot.y;
         const bool prop = sprite.silhouetteOpacity > 0 || (sprite.selfLit && sprite.animationPhase.has_value());
-        if (prop || (sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera))
+        if (prop || (!pose && sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera))
         {
             const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds({0, 0, sprite.tex->w, sprite.tex->h},
                 sprite.tex->alphaBounds(), prop ? &sprite.tex->shadowFootprint(frameIdx) : nullptr);
@@ -1972,7 +2000,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 {
                     fighters.markDrawn(sprite.unitId);
                     const auto solid = sprite.tex->logicalBounds(sprite.tex->shadowFootprint().solidBounds);
-                    const auto r = BattleSceneRenderMath::fighterTorso(solid, float(sprite.tex->dx), top);
+                    const auto r = pose ? pose->torso()
+                                        : BattleSceneRenderMath::fighterTorso(solid, float(sprite.tex->dx), top);
                     const auto a = camera.project(localPoint(r.x, r.y + r.h));
                     const auto b = camera.project(localPoint(r.x + r.w, r.y));
                     if (a.z > camera.getNearPlane() && b.z > camera.getNearPlane()
@@ -1980,10 +2009,10 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                         torsos.add({a.x, a.y, b.x - a.x, b.y - a.y});
                 }
                 // Share the 2D body bounds, excluding transparent margins, and clip against the near plane before projecting.
-                const float bodyTop = std::min(128.0f, top);
+                const auto body = BattleSceneRenderMath::fighterSelection(pose, top);
                 const std::array<Pointf, 4> corners{
-                    localPoint(-36, bodyTop), localPoint(36, bodyTop),
-                    localPoint(36, -8), localPoint(-36, -8)
+                    localPoint(body.x, -body.y), localPoint(body.x + body.w, -body.y),
+                    localPoint(body.x + body.w, -body.y - body.h), localPoint(body.x, -body.y - body.h)
                 };
                 if (const auto bounds = KysChess::projectClippedPaperQuadBounds(
                         corners,

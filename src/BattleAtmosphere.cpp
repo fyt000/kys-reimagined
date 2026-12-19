@@ -221,6 +221,80 @@ constexpr float kRadialU1 = 61.5f / 128.0f;
 constexpr float kRadialBehindFeet = 0.28f;
 constexpr float kSilhouetteTipAlpha = 0.55f;
 
+// When sunlight grazes the billboard, the silhouette fades to a soft oval.
+// Center it between the supports and connect both soles to the projected hips
+// with the soft middle rows of the same texture.
+void projectRadialStance(const BattleFootContact& feet, SDL_FPoint base, BattleGroundQuad body, auto&& emit)
+{
+    const auto delta = feet.otherGround;
+    if (feet.otherSole.x != 0)
+    {
+        for (auto& x : body.wx) x += delta.x * .5f;
+        for (auto& y : body.wy90) y += delta.y * .5f;
+        const float x = (body.wx[0] + body.wx[2]) * .5f;
+        const float y = (body.wy90[0] + body.wy90[2]) * .5f;
+        for (const auto foot : {base, SDL_FPoint{base.x + delta.x, base.y + delta.y}})
+        {
+            const float dx = x - foot.x, dy = y - foot.y;
+            const float scale = feet.halfWidth / std::max(1.f, std::hypot(dx, dy));
+            const float a = -dy * scale, b = dx * scale;
+            emit(BattleGroundQuad{
+                .wx = {x-a, x+a, foot.x+a, foot.x-a}, .wy90 = {y-b, y+b, foot.y+b, foot.y-b},
+                .u = {kRadialU0, kRadialU1, kRadialU1, kRadialU0}, .v = {.5f, .5f, .65f, .65f},
+                .color = body.color,
+            });
+        }
+    }
+    emit(body);
+}
+
+// Keep each shoe rigid across its width. Interpolating depth from toe to toe
+// shears the far heel toward the near foot, pinching its shadow into a line.
+// Blend between the legs and ease back into the original torso above the shins.
+void projectStance(const BattleFootContact& feet, SDL_FPoint base, SDL_FPoint right, SDL_FPoint ray,
+    float left, float width, float top, float bottom, SDL_FPoint uv0, SDL_FPoint uv1, SDL_FColor color,
+    auto&& emit)
+{
+    const float dx = feet.otherSole.x;
+    const float height = -feet.otherSole.y;
+    const SDL_FPoint adjust{feet.otherGround.x - dx * right.x - height * ray.x,
+        feet.otherGround.y - dx * right.y - height * ray.y};
+    const float knee = std::clamp(std::max(52.f, height + 32.f), bottom, top);
+    const float edge = std::min(.38f, feet.halfWidth / std::abs(dx));
+    const auto project = [&](float x, float z) {
+        const float across = std::clamp((x / dx - edge) / (1 - 2 * edge), 0.f, 1.f);
+        const float weight = across * std::clamp((knee - z) / std::max(1.f, knee - height), 0.f, 1.f);
+        return SDL_FPoint{base.x + x * right.x + z * ray.x + weight * adjust.x,
+            base.y + x * right.y + z * ray.y + weight * adjust.y};
+    };
+    auto strip = [&](float x0, float x1, float z0, float z1) {
+        if (x1 <= x0 || z0 <= z1) return;
+        const auto a = project(x0, z0), b = project(x1, z0), c = project(x1, z1), d = project(x0, z1);
+        const float u0 = std::lerp(uv0.x, uv1.x, (x0 - left) / width);
+        const float u1 = std::lerp(uv0.x, uv1.x, (x1 - left) / width);
+        const float t0 = (top - z0) / (top - bottom), t1 = (top - z1) / (top - bottom);
+        const float v0 = std::lerp(uv0.y, uv1.y, t0), v1 = std::lerp(uv0.y, uv1.y, t1);
+        const float opacity = std::lerp(kSilhouetteTipAlpha, 1.f, t1);
+        auto tint = color;
+        tint.a *= opacity;
+        emit(BattleGroundQuad{
+            .wx = {a.x, b.x, c.x, d.x}, .wy90 = {a.y, b.y, c.y, d.y},
+            .u = {u0, u1, u1, u0}, .v = {v0, v0, v1, v1}, .color = tint,
+            .topAlphaScale = std::lerp(kSilhouetteTipAlpha, 1.f, t0) / opacity,
+        });
+    };
+    strip(left, left + width, top, knee);
+    const auto cut = [&](float x) { return std::clamp(x, left, left + width); };
+    const float a = std::min(0.f, dx), b = std::max(0.f, dx);
+    const float xs[] = {left, cut(a), cut(std::lerp(a, b, edge)), cut(std::lerp(a, b, 1 - edge)), cut(b), left + width};
+    const float split = std::clamp(height, bottom, knee);
+    for (int i = 0; i < 5; ++i)
+    {
+        strip(xs[i], xs[i + 1], knee, split);
+        strip(xs[i], xs[i + 1], split, bottom);
+    }
+}
+
 float relativeOpacity(std::uint8_t alpha, const BattleAtmosphereProfile& profile)
 {
     // The final multiply already contains the tall-wall strength and sunlight factor.
@@ -1643,6 +1717,20 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     if (weight == 0) return;
 
     const SDL_FColor maskCol{ 0.0f, 0.0f, 0.0f, weight * std::clamp(caster.opacity, 0.0f, 1.0f) };
+    const auto emit = [&](const BattleGroundQuad& quad) {
+        const auto [minX, maxX] = std::ranges::minmax(quad.wx);
+        const auto [minY, maxY] = std::ranges::minmax(quad.wy90);
+        if (maxX < 0 || minX > viewW || maxY < 0 || minY > viewH) return;
+        const int base = int(vertices.size());
+        for (int i = 0; i < 4; ++i)
+        {
+            auto color = quad.color;
+            if (i < 2) color.a *= quad.topAlphaScale;
+            vertices.push_back({{quad.wx[i], quad.wy90[i]}, color, {quad.u[i], quad.v[i]}});
+        }
+        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    };
+    const SDL_FPoint support{caster.footX + caster.altitude * offset.x, caster.footY + caster.altitude * offset.y};
     if (radial)
     {
         // Keep full width for character-sized sprites while capping tall wide trees so isometric radial canopies stay grounded.
@@ -1665,16 +1753,10 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
         const SDL_FPoint pTR = projectRadial(right, top);
         const SDL_FPoint pBR = projectRadial(right, bottom);
         const SDL_FPoint pBL = projectRadial(left, bottom);
-        const float minX = std::min({ pTL.x, pTR.x, pBR.x, pBL.x });
-        const float maxX = std::max({ pTL.x, pTR.x, pBR.x, pBL.x });
-        const float minY = std::min({ pTL.y, pTR.y, pBR.y, pBL.y });
-        const float maxY = std::max({ pTL.y, pTR.y, pBR.y, pBL.y });
-        if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH) return;
-        pushQuad(
-            vertices, indices,
-            pTL, pTR, pBR, pBL,
-            { kRadialU0, 0.0f }, { kRadialU1, 0.0f }, { kRadialU1, 1.0f }, { kRadialU0, 1.0f },
-            maskCol);
+        projectRadialStance(caster.contact, support, {
+            .wx = {pTL.x, pTR.x, pBR.x, pBL.x}, .wy90 = {pTL.y, pTR.y, pBR.y, pBL.y},
+            .u = {kRadialU0, kRadialU1, kRadialU1, kRadialU0}, .v = {0, 0, 1, 1}, .color = maskCol,
+        }, emit);
         return;
     }
 
@@ -1686,6 +1768,16 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     const float v0 = static_cast<float>(caster.srcRect.y) / texH;
     const float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
     const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
+
+    if (caster.contact.otherSole.x != 0)
+    {
+        const float bottom = std::max(0.f, caster.dy - caster.scaledH);
+        if (caster.dy <= bottom) return;
+        const float endV = std::lerp(v0, v1, (caster.dy - bottom) / caster.scaledH);
+        projectStance(caster.contact, support, {1, 0}, offset, -caster.dx,
+            caster.scaledW, caster.dy, bottom, {u0, v0}, {u1, endV}, maskCol, emit);
+        return;
+    }
 
     struct SpriteClipVert { float x; float y; float u; float v; };
     boost::container::static_vector<SpriteClipVert, 5> poly;
@@ -1777,19 +1869,18 @@ void BattleAtmosphere::appendClassicContactShadowQuad(
     if (caster.contact.strength <= 0.0f || caster.opacity <= 0.0f) return;
     const float rx = caster.contact.halfWidth * (maskMode ? 1.85f / 1.60f : 1.f);
     const float ry = maskMode ? 6.05f : 4.4f;
-    const float x0 = caster.footX + caster.contact.offset - rx;
-    const float x1 = caster.footX + caster.contact.offset + rx;
-    const float y0 = caster.footY - ry;
-    const float y1 = caster.footY + ry;
-    if (x1 < 0.0f || x0 > viewW || y1 < 0.0f || y0 > viewH) return;
     const float alpha = caster.contact.strength * caster.opacity;
     const SDL_FColor col = maskMode ? SDL_FColor{0, 0, 0, .68f * alpha}
                                     : SDL_FColor{.04f, .05f, .08f, caster.contact.opacity * alpha};
-    pushQuad(
-        vertices, indices,
-        { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 },
-        { kRadialU0, 0.0f }, { kRadialU1, 0.0f }, { kRadialU1, 1.0f }, { kRadialU0, 1.0f },
-        col);
+    auto contact = [&](float x, float y) {
+        if (x + rx < 0.f || x - rx > viewW || y + ry < 0.f || y - ry > viewH) return;
+        pushQuad(vertices, indices,
+            {x - rx, y - ry}, {x + rx, y - ry}, {x + rx, y + ry}, {x - rx, y + ry},
+            {kRadialU0, 0.f}, {kRadialU1, 0.f}, {kRadialU1, 1.f}, {kRadialU0, 1.f}, col);
+    };
+    contact(caster.footX + caster.contact.offset, caster.footY);
+    const auto other = caster.contact.otherGround;
+    if (other.x != 0 || other.y != 0) contact(caster.footX + other.x, caster.footY + other.y);
 }
 
 BattleGroundQuad BattleAtmosphere::paperContactShadow(const BattlePaperSilhouetteCaster& caster, bool maskMode)
@@ -1880,6 +1971,29 @@ bool BattleAtmosphere::buildPaperSilhouetteQuad(
     outQuad.color = { 0.0f, 0.0f, 0.0f, weight * std::clamp(caster.opacity, 0.0f, 1.0f) };
     outQuad.topAlphaScale = radial ? 1.0f : kSilhouetteTipAlpha;
     return true;
+}
+
+void BattleAtmosphere::appendPaperSilhouette(const BattleSunLight& sun, const BattlePaperSilhouetteCaster& caster,
+    bool radial, float texW, float texH, std::vector<BattleGroundQuad>& quads)
+{
+    BattleGroundQuad quad{};
+    if (!buildPaperSilhouetteQuad(sun, caster, radial, texW, texH, quad)) return;
+    if (caster.contact.otherSole.x == 0)
+    {
+        quads.push_back(quad);
+        return;
+    }
+    const auto ray = sun.worldShadowPerZ();
+    const SDL_FPoint support{caster.anchor.x + caster.anchor.z * ray.x, caster.anchor.y + caster.anchor.z * ray.y};
+    const auto emit = [&](const BattleGroundQuad& part) { quads.push_back(part); };
+    if (radial)
+    {
+        projectRadialStance(caster.contact, support, quad, emit);
+        return;
+    }
+    projectStance(caster.contact, support,
+        {caster.paperRight.x, caster.paperRight.y}, ray, caster.left, caster.right - caster.left, caster.top,
+        std::max(caster.bottom, 0.f), {quad.u[0], quad.v[0]}, {quad.u[2], quad.v[2]}, quad.color, emit);
 }
 
 // Offset from the support cell in world pixels. Paper wall boxes start at the

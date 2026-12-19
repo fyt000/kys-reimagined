@@ -184,6 +184,9 @@ struct BattleFootContact
     float halfWidth{};
     float strength{};
     float opacity{};
+    // The other sole relative to the support, in the source plane and on the floor.
+    SDL_FPoint otherSole{};
+    SDL_FPoint otherGround{};
 };
 
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
@@ -564,6 +567,8 @@ public:
         float texW,
         float texH,
         BattleGroundQuad& outQuad);
+    static void appendPaperSilhouette(const BattleSunLight& sun, const BattlePaperSilhouetteCaster& caster,
+        bool radial, float texW, float texH, std::vector<BattleGroundQuad>& quads);
 
     static StageLight fixtureLight(BiomeKitSpriteRef ref);
     static Pointf beaconAnchor(const BiomeKitCellLayers& support, Point spill, BattleShadowLayout layout);

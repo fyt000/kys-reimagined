@@ -1,7 +1,66 @@
 #include "BattleSceneRenderMath.h"
+#include "Camera.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+
+TEST_CASE("Fighter calibration preserves pivot-relative contacts through cropping", "[battle][scene_render_math][fighter]")
+{
+    const auto poses = KysChess::readFighterPoses(
+        "1.25\n-4 -8 12 0 2 -10 -4 7 -12 -24 -108 48 110\n0 0 0 -96 0 0 0 0 0\n", 2);
+    const auto& stance = poses[0];
+    const auto original = stance.anchor(50, 140);
+    const auto cropped = stance.anchor(38, 132);
+    CHECK(original.x == cropped.x + 12 * stance.scale);
+    CHECK(original.y == cropped.y + 8 * stance.scale);
+    CHECK(stance.feet[0].x == -7.5f);
+    CHECK(stance.feet[0].y == 5.f);
+    CHECK(stance.feet[1].x == 13.75f);
+    CHECK(stance.feet[1].y == -5.f);
+    const auto crop = stance.shadowBounds({0, 0, 200, 300}, 38, 132);
+    CHECK(crop.x == 14);
+    CHECK(crop.y == 24);
+    CHECK(crop.w == 48);
+    CHECK(crop.h == 110);
+    const auto ground = BattleSceneRenderMath::fighterSelection(&stance, 172);
+    const auto air = BattleSceneRenderMath::fighterSelection(&poses[1], 48);
+    CHECK(ground.x - air.x == 12);
+    CHECK(ground.y - air.y == 96);
+    CHECK(ground.w == air.w);
+    CHECK(ground.h == air.h);
+    CHECK(ground.w == 72);
+    CHECK(ground.h == 120);
+    CHECK(BattleSceneRenderMath::fighterSelection(nullptr, 160).h == 136);
+    CHECK(BattleSceneRenderMath::fighterSelection(nullptr, 85).h == 93);
+    CHECK_THROWS_AS(KysChess::readFighterPoses("1\n0 0 0 0 3\n", 1), std::invalid_argument);
+    CHECK_THROWS_AS(KysChess::readFighterPoses("1\n0 0 0 0 1 1 2\n", 1), std::invalid_argument);
+    CHECK_THROWS_AS(KysChess::readFighterPoses("1\n0 0 0 0 0 0 0 0 0\n", 0), std::invalid_argument);
+}
+
+TEST_CASE("Paper projects both painted soles back to ground at every azimuth", "[battle][scene_render_math][fighter]")
+{
+    const Pointf actor{118, 254, 0};
+    for (const float angle : {-2.2f, -.5f, 0.f, 1.57f, 2.5f})
+    {
+        for (const float height : {80.f, 190.f, 520.f})
+        {
+            const Pointf eye{actor.x + 380 * std::cos(angle), actor.y + 380 * std::sin(angle), height};
+            const Camera camera(eye, actor, 1280, 720, 60, 8);
+            for (const FPoint foot : {FPoint{-31, 9}, FPoint{17, -12}})
+            {
+                const auto ground = BattleSceneRenderMath::paperSoleOnGround(eye, actor, camera.right(), foot);
+                const auto sole = actor + camera.right() * foot.x - Pointf{0, 0, foot.y};
+                CHECK(ground.z == 0);
+                CHECK(camera.project(ground).x == Catch::Approx(camera.project(sole).x).margin(.002));
+                CHECK(camera.project(ground).y == Catch::Approx(camera.project(sole).y).margin(.002));
+                const auto lifted = BattleSceneRenderMath::paperSoleOnGround(
+                    eye, actor + Pointf{0, 0, 50}, camera.right(), foot);
+                CHECK(ground.x == lifted.x);
+                CHECK(ground.y == lifted.y);
+            }
+        }
+    }
+}
 
 TEST_CASE("Strike culling uses the revealed mesh even when its pivot is offscreen", "[battle][scene_render_math]")
 {

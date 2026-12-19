@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_SCENE_RENDER_COMMON_H
 
 #include "BattleAirTearing.h"
+#include "BattleAtmosphere.h"
 #include "BattleFogOfWar.h"
 #include "BattleGroundSlam.h"
 #include "BattlePresentationEffects.h"
@@ -26,6 +27,23 @@
 #include <vector>
 
 namespace ScenePreloader { class LoadQueue; }
+class Camera;
+
+// Optional feedback for a single fighter in the calibration screen. All
+// positions are on the UI canvas before the editor pans or magnifies it.
+struct BattleFighterView
+{
+    bool shadowOnly{};
+    UiPoint origin, scale;
+    float shear{}, depth{};
+    std::vector<UiPoint> shadow;
+    UiPoint project(UiPoint local) const;
+    UiPoint unproject(UiPoint screen) const;
+    void paper(const Camera& camera, Pointf anchor, const KysChess::BattleSunLight& sun,
+        const KysChess::BattlePaperSilhouetteCaster& caster);
+    void classic(FPoint anchor, FPoint factor, Rect source, int w, int h,
+        const KysChess::BattleSunLight& sun, const KysChess::BattleSilhouetteCaster& caster);
+};
 
 struct BattleFloatingTextDraw
 {
@@ -54,9 +72,21 @@ struct BattlePreparedActorSprite
     bool castsShadow{};
 };
 
+struct BattleFighterShadow
+{
+    Rect source;
+    // Source area in game units relative to the support point, y down.
+    SDL_FRect region;
+    float lift{};
+    KysChess::BattleFootContact contact;
+};
+
 class BattleSceneRenderCommon
 {
 public:
+    BattleFighterView* fighterView{};
+    static BattleFighterShadow fighterShadow(const TextureWarpper& tex, const KysChess::FighterPose& pose,
+        float altitude);
     static std::pmr::vector<Pointf> fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors);
     void resetFogOfWar(BattleSceneMapState& map, int coordCount, int tileW);
     void updateFogOfWar(

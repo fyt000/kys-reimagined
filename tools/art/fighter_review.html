@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fighter calibration review</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 2560px; padding: 16px; color-scheme: dark; color: #f3f2ee;
+       background: #161a20; font: 14px/1.5 system-ui, sans-serif }
+nav, footer, label { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+nav { margin-bottom: 15px }
+button, select { padding: 7px 11px; font: inherit; border: 1px solid #515861; background: #272e37;
+                 color: inherit; border-radius: 6px; cursor: pointer; max-width: 100% }
+button:hover, select:hover { border-color: #93e9ef }
+label { cursor: pointer; gap: 5px }
+input { accent-color: #83e5ec }
+main { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+body:has(#stack:checked) main { grid-template-columns: 1fr; max-width: 1280px; margin: auto }
+figure { margin: 0; min-width: 0 }
+figcaption { margin: 0 0 6px; font-size: 15px; font-weight: 600 }
+a { color: inherit; text-underline-offset: 3px }
+.frame { overflow: hidden; position: relative; aspect-ratio: 16/9; border-radius: 7px }
+.scene { position: absolute; inset: 0; transform-origin: 0 0 }
+img { width: 100%; display: block }
+i { position: absolute; outline: 1px solid #16202d; border: 2px solid #6df7ff }
+body:not(:has(#boxes:checked)) i { display: none }
+footer { margin: 15px 0 10px }
+#step { flex: 1; min-width: 110px }
+output { font-family: ui-monospace, monospace }
+p { margin: 6px 0; color: #c2c9d0 }
+@media(max-width: 800px) { main { grid-template-columns: 1fr } body { padding: 8px } }
+</style>
+<nav>
+  <select id="plan" aria-label="Capture plan"></select>
+  <select id="shot" aria-label="Pose"></select>
+  <select id="focus" aria-label="Zoom to fighter"></select>
+  <label><input id="boxes" type="checkbox">Click targets</label>
+  <label><input id="stack" type="checkbox">Stack views</label>
+</nav>
+<main>
+  <figure><figcaption><a target="_blank">Before</a></figcaption><div class="frame"><div class="scene"></div></div></figure>
+  <figure><figcaption><a target="_blank">Calibrated</a></figcaption><div class="frame"><div class="scene"></div></div></figure>
+</main>
+<footer>
+  <button id="prev" type="button" aria-label="Previous pose">←</button>
+  <button id="play" type="button">Play at 5 fps</button>
+  <button id="next" type="button" aria-label="Next pose">→</button>
+  <input id="step" type="range" min="0" value="0" aria-label="Pose number">
+  <output id="counter"></output>
+</footer>
+<p id="details"></p>
+<p>Both views use the same camera and poses. The outlines show selection rectangles recorded by the game.
+   Use the arrows to step through poses. Playback uses a fixed review speed.</p>
+<script>
+const groups = /*CAPTURES*/;
+const byId = id => document.getElementById(id);
+const plan = byId("plan"), shot = byId("shot"), focusUnit = byId("focus"), step = byId("step");
+const pad = value => String(value).padStart(3, "0");
+let timer;
+function show(index) {
+    const group = groups[plan.selectedIndex], n = group.plan.shots.length;
+    index = (index + n) % n;
+    step.value = shot.selectedIndex = index;
+    byId("counter").value = (index + 1) + " / " + n;
+    const { fighters, camera } = group.plan.shots[index];
+    const selected = focusUnit.value;
+    focusUnit.replaceChildren(new Option("Full frame", -1));
+    fighters.forEach(([head], i) => focusUnit.add(new Option((i + 1) + " · " + pad(head), i)));
+    if (selected && Number(selected) < fighters.length) focusUnit.value = selected;
+    const id = Number(focusUnit.value);
+    let transform = "";
+    if (id >= 0) {
+        // Use a single crop for both sides, even when the target travels during a jump.
+        const pair = group.boxes.map(rows => rows[index].find(row => row[0] === id));
+        const bounds = axis => [Math.min(...pair.map(r => r[axis])),
+                               Math.max(...pair.map(r => r[axis] + r[axis + 2]))];
+        const [l, r] = bounds(1), [t, b] = bounds(2);
+        const zoom = Math.min(4, 1280 / (r-l+220), 720 / (b-t+180));
+        const shift = x => 100 * Math.min(0, Math.max(1-zoom, .5-x*zoom)) + "%";
+        transform = "translate(" + shift((l+r)/2560) + "," + shift((t+b)/1440) + ") scale(" + zoom + ")";
+    }
+    document.querySelectorAll("figure").forEach((figure, side) => {
+        const scene = figure.querySelector(".scene"), image = new Image();
+        image.src = plan.selectedIndex + (side ? "/after/" : "/before/") + pad(index) + ".png";
+        image.alt = figure.textContent + " " + shot.value;
+        figure.querySelector("a").href = image.src;
+        scene.style.transform = transform;
+        scene.replaceChildren(image);
+        for (const [unit, x, y, w, h] of group.boxes[side][index]) {
+            const rect = document.createElement("i");
+            rect.title = pad(fighters[unit][0]) + " · " + w.toFixed(1) + " × " + h.toFixed(1) + " px";
+            Object.assign(rect.style, {left: x/12.8+"%", top: y/7.2+"%", width: w/12.8+"%", height: h/7.2+"%"});
+            scene.append(rect);
+        }
+    });
+    byId("details").textContent = group.plan.view + " · camera " + camera.join(", ") + " · " +
+        fighters.map(([head, facing, style, frame]) => pad(head) + " (" + facing + ", " +
+            (style < 0 ? "idle" : "style " + style + ", frame " + frame) + ")").join("   ·   ");
+}
+function pause() {
+    clearInterval(timer);
+    timer = undefined;
+    byId("play").textContent = "Play at 5 fps";
+}
+groups.forEach(({plan: p}) => plan.add(new Option(p.name || p.view)));
+plan.onchange = () => {
+    pause();
+    const rows = groups[plan.selectedIndex].plan.shots;
+    shot.replaceChildren(...rows.map((r, i) => new Option(pad(i) + (r.label ? " · " + r.label : ""))));
+    step.max = rows.length - 1;
+    focusUnit.replaceChildren();
+    show(0);
+};
+function advance(index) { pause(); show(index); }
+shot.onchange = () => advance(shot.selectedIndex);
+focusUnit.onchange = () => show(shot.selectedIndex);
+step.oninput = () => advance(Number(step.value));
+byId("prev").onclick = () => advance(shot.selectedIndex - 1);
+byId("next").onclick = () => advance(shot.selectedIndex + 1);
+byId("play").onclick = () => {
+    if (timer) return pause();
+    timer = setInterval(() => show(shot.selectedIndex + 1), 200);
+    byId("play").textContent = "Pause";
+};
+document.onkeydown = event => {
+    if (event.target.matches("input,select")) return;
+    if (event.key === "ArrowLeft") byId("prev").click();
+    if (event.key === "ArrowRight") byId("next").click();
+};
+plan.onchange();
+</script>
+</html>

@@ -2,6 +2,7 @@
 #include "Audio.h"
 #include "BattleWugongVfx.h"
 #include "Engine.h"
+#include "FighterEditor.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "Button.h"
@@ -22,7 +23,7 @@ UiTask<void> runTitle(UiSession& session)
 }
 }    //namespace
 
-void Application::start()
+void Application::start(std::optional<int> fighter)
 {
     config();
 
@@ -37,6 +38,21 @@ void Application::start()
     SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
 #endif
 
+#ifndef __EMSCRIPTEN__
+    if (fighter)
+    {
+        // Debug uses work/game-dev. Executable-relative discovery may select
+        // build/content/game first. Both must edit the same checkout's source.
+        auto root = std::filesystem::canonical(GameUtil::PATH());
+        while (root != root.root_path() && !std::filesystem::exists(root / ".git")
+            && !std::filesystem::is_directory(root / "assets" / "fighter-calibration"))
+            root = root.parent_path();
+        const auto folder = root / "assets" / "fighter-calibration";
+        engine->setWindowTitle(title_ + " · 武者校準");
+        session_.start(KysChess::runFighterEditor(session_, *fighter, folder), KysChess::serveEditorClose(session_));
+        return;
+    }
+#endif
     session_.start(runTitle(session_), serveSystemRequests());
 }
 

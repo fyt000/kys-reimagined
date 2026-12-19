@@ -4,6 +4,7 @@
 #include "BiomeKit.h"
 #include "BattleWugongVfx.h"
 #include "Engine.h"
+#include "FighterCalibration.h"
 #include "Point.h"
 #include "TextureUpload.h"
 #include "Types.h"
@@ -27,6 +28,24 @@ namespace BattleSceneRenderMath
 {
 inline constexpr int ClassicActorLightCellSize = 16;
 inline constexpr int PaperActorLightCellSize = 16;
+inline constexpr float PaperCameraMinHeight = 80.f;
+
+// A sole in a painted stance may be in front of or behind the upright billboard.
+// Intersect its view ray with the ground. Leave simulation altitude out of the
+// intersection so knockback lifts the sprite away from its shadow.
+inline Pointf paperSoleOnGround(Pointf camera, Pointf actor, Pointf right, FPoint sole)
+{
+    const Pointf point = Pointf{actor.x, actor.y, -sole.y} + right * sole.x;
+    const float t = camera.z / (camera.z - point.z);
+    return {std::lerp(camera.x, point.x, t), std::lerp(camera.y, point.y, t), 0};
+}
+
+inline SDL_FRect fighterSelection(const KysChess::FighterPose* pose, float top)
+{
+    if (pose) return pose->selection();
+    const float height = std::min(128.f, top);
+    return {-36, -height, 72, height + 8};
+}
 
 // Use the same frame-local bounds for billboard grounding and shadow projection.
 // Kit props have a Classic pivot offset and a faint painted oval below the solid base.

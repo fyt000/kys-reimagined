@@ -56,6 +56,13 @@ public:
     };
     void setFraming(const Framing& frame) { framing_ = frame; }
     bool paperView() const { return active_paper_battle_view_; }
+    struct PreviewFighter
+    {
+        int head, facing, style, frame;
+        float x{}, y{};
+    };
+    void previewFighters(const Framing& frame, std::span<const PreviewFighter> poses, BattleFighterView* view = nullptr);
+    const auto& pieceHitTargets() const { return piece_hit_targets_; }
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
 

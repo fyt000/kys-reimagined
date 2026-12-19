@@ -33,6 +33,70 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_fighter_pose_bake_and_sheet_share_the_uncropped_pivot(self):
+        from PIL import Image
+        from tools.art.bake_sprites import bake_pack, bake_calibration
+
+        original = self.folder / "fight001.zip"
+        image = io.BytesIO()
+        Image.new("RGBA", (64, 96), (100, 50, 30, 255)).save(image, "WEBP", lossless=True)
+        with zipfile.ZipFile(original, "w") as archive:
+            archive.writestr("sprites@2x", b"")
+            archive.writestr("index.txt", "0: 12, 42\n1: 12, 42\n")
+            for i in range(2):
+                archive.writestr(f"{i}.webp", image.getvalue())
+        metadata = {"scale": 1.25, "poses": [
+            {"frames": [0, 1], "root": [2, -2], "feet": [[-2, 1], [4, -5]], "pick": [8, 0]}
+        ]}
+        calibration = self.write("calibration.json", json.dumps(metadata))
+        baked = self.folder / "baked.zip"
+        bake_pack(original, baked, True, calibration.read_bytes())
+        with zipfile.ZipFile(baked) as archive:
+            rows = archive.read("fighter-pose.txt").decode().splitlines()
+            self.assertEqual(rows, ["1.25"] + ["2 -2 8 0 2 -2 1 4 -5 0 0 0 0"] * 2)
+            self.assertEqual(archive.read("0.webp")[8:len(image.getvalue())], image.getvalue()[8:])
+        with zipfile.ZipFile(original) as archive:
+            self.assertNotIn("fighter-pose.txt", archive.namelist())
+        output = self.folder / "sheet.html"
+        self.assertEqual(cli.main(["fighter-sheet", str(original), "--calibration", str(calibration),
+                                   "--output", str(output), "--frames", "0", "--contacts", "2"]), 0)
+        html = output.read_text(encoding="utf-8")
+        self.assertIn("data:image/webp;base64,", html)
+        self.assertIn("scale(0.625)", html)
+        self.assertEqual(html.count("<i style="), 2)
+        with self.assertRaisesRegex(ValueError, "cover"):
+            bake_calibration(calibration.read_bytes(), [0, 1, 2])
+        for changes, expected in ((dict(feet=[[4, -5], [-2, 1]]), "lower"),
+                                  (dict(feet=[[4, 1], [4, -5]]), "separate"),
+                                  (dict(shadow=[-2, -5, 4, 10]), "excludes")):
+            bad = dict(metadata, poses=[dict(metadata["poses"][0], **changes)])
+            with self.assertRaisesRegex(ValueError, expected):
+                bake_calibration(json.dumps(bad), [0, 1])
+        metadata["poses"] *= 2
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            bake_calibration(json.dumps(metadata), [0, 1])
+
+    def test_fighter_capture_validates_camera_and_banks_without_launching_studio(self):
+        from tools.art.capture_fighters import make_job, verify_targets
+
+        shot = {"camera": [10, 20, 320, 200, -20], "fighters": [[123, 3, 2, 5, -150, 0]]}
+        plan = {"view": "paper", "shots": [shot]}
+        job = make_job(plan, self.folder)
+        self.assertEqual(job["frames"], 1)
+        self.assertEqual(job["poses"][0][0]["frame"], 5)
+        self.assertFalse(job["fog"])
+        with self.assertRaisesRegex(ValueError, "Invalid fighter"):
+            make_job({"view": "paper", "shots": [dict(shot, fighters=[[1, 4, 0, 0, 0, 0]])]}, self.folder)
+        with self.assertRaisesRegex(ValueError, "Classic"):
+            make_job(dict(plan, view="classic"), self.folder)
+        poses = [job["poses"][0] * 2]
+        boxes = [[1, 120, 100, 80, 110], [0, 20, 100, 80, 110]]
+        verify_targets(poses, [boxes])
+        with self.assertRaisesRegex(ValueError, "target"):
+            verify_targets(poses, [[boxes[0], boxes[0]]])
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            verify_targets(poses, [])
+
     def test_studio_inspects_the_project_without_media_or_native_build(self):
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(cli.main(["studio", "inspect", "promo-0.2.23"]), 0)

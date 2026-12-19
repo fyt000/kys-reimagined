@@ -1,0 +1,188 @@
+#include "FighterDocument.h"
+
+#include <yaml-cpp/yaml.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <fstream>
+
+namespace KysChess
+{
+namespace
+{
+std::string readSource(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("無法讀取校準檔");
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+UiPoint point(const YAML::Node& pair)
+{
+    const auto xy = pair.as<std::array<float, 2>>();
+    return {xy[0], xy[1]};
+}
+
+std::string pairText(UiPoint p)
+{
+    return std::format("[{},{}]", p.x, p.y);
+}
+}
+
+bool FighterMarks::valid() const
+{
+    auto finite = [](UiPoint p) { return std::isfinite(p.x) && std::isfinite(p.y); };
+    if (!finite(root) || !finite(pick) || feet.size() > 2 || !std::ranges::all_of(feet, finite)) return false;
+    if (feet.size() == 2 && (feet[0].y < feet[1].y || feet[0].x == feet[1].x)) return false;
+    if (shadow == UiRect{}) return true;
+    return shadow.w > 0 && shadow.h > 0 && std::ranges::all_of(feet, [&](UiPoint p) {
+        return p.x >= shadow.x && p.x <= float(shadow.x) + shadow.w
+            && p.y >= shadow.y && p.y <= float(shadow.y) + shadow.h;
+    });
+}
+
+FighterPose FighterMarks::resolve(float scale) const
+{
+    FighterPose pose{scale, {root.x, root.y}, {pick.x, pick.y}, int(feet.size())};
+    for (size_t i = 0; i < feet.size(); ++i) pose.feet[i] = pose.local({feet[i].x, feet[i].y});
+    pose.shadow = {shadow.x, shadow.y, shadow.w, shadow.h};
+    return pose;
+}
+
+FighterDocument::FighterDocument(std::filesystem::path path, int frameCount)
+    : path_(std::move(path)), source_(readSource(path_)), groups_(frameCount, -1)
+{
+    const auto data = YAML::Load(source_);
+    current_.scale = data["scale"].as<float>();
+    if (!std::isfinite(current_.scale) || current_.scale <= 0 || !data["poses"].IsSequence() || data.size() != 2)
+        throw std::runtime_error("校準比例或格式錯誤");
+    current_.frames.resize(frameCount);
+    for (const auto& pose : data["poses"])
+    {
+        const auto [first, last] = pose["frames"].as<std::array<int, 2>>();
+        FighterMarks marks;
+        marks.root = point(pose["root"]);
+        if (pose["pick"]) marks.pick = point(pose["pick"]);
+        if (pose["shadow"])
+        {
+            const auto [x, y, w, h] = pose["shadow"].as<std::array<int, 4>>();
+            if (w <= 0 || h <= 0) throw std::runtime_error("投影範圍錯誤");
+            marks.shadow = {x, y, w, h};
+        }
+        if (!pose["feet"].IsSequence() || pose.size() != 3 + size_t(!!pose["pick"]) + size_t(!!pose["shadow"]))
+            throw std::runtime_error("無法辨識校準欄位");
+        for (const auto& foot : pose["feet"]) marks.feet.push_back(point(foot));
+        if (first < 0 || last < first || last >= frameCount || !marks.valid())
+            throw std::runtime_error("校準座標或影格範圍錯誤");
+        for (int i = first; i <= last; ++i)
+        {
+            if (groups_[i] >= 0) throw std::runtime_error("影格重複");
+            groups_[i] = first;
+            current_.frames[i] = marks;
+        }
+    }
+    if (std::ranges::contains(groups_, -1)) throw std::runtime_error("校準檔缺少影格");
+    saved_ = current_;
+}
+
+std::pair<int, int> FighterDocument::range(int index) const
+{
+    // Keep authored divisions even when neighboring poses happen to match.
+    auto same = [&](int i) { return groups_[i] == groups_[index] && marks(i) == marks(index); };
+    int first = index, last = index;
+    while (first > 0 && same(first - 1)) --first;
+    while (last + 1 < int(groups_.size()) && same(last + 1)) ++last;
+    return {first, last};
+}
+
+void FighterDocument::remember(int index)
+{
+    if (undo_.size() == 128) undo_.erase(undo_.begin());
+    undo_.push_back({index, current_});
+    redo_.clear();
+}
+
+void FighterDocument::change(int index, FighterMarks next, bool wholeRange)
+{
+    if (marks(index) == next) return;
+    if (!next.valid()) throw std::invalid_argument("請分開兩腳並將落點留在投影範圍內");
+    auto [first, last] = wholeRange ? range(index) : std::pair{index, index};
+    remember(index);
+    std::fill_n(current_.frames.begin() + first, last - first + 1, next);
+}
+
+void FighterDocument::resize(float scale, int index)
+{
+    if (scale == current_.scale) return;
+    if (!std::isfinite(scale) || scale <= 0) throw std::invalid_argument("校準比例錯誤");
+    remember(index);
+    current_.scale = scale;
+}
+
+int FighterDocument::restore(std::vector<Edit>& from, std::vector<Edit>& to)
+{
+    auto& edit = from.back();
+    const auto index = edit.index;
+    to.push_back({index, std::move(current_)});
+    current_ = std::move(edit.sheet);
+    from.pop_back();
+    return index;
+}
+
+int FighterDocument::undo() { return restore(undo_, redo_); }
+int FighterDocument::redo() { return restore(redo_, undo_); }
+
+std::string FighterDocument::serialize() const
+{
+    auto text = std::format("{{\n  \"scale\": {},\n  \"poses\": [\n", scale());
+    for (int i = 0; i < int(current_.frames.size());)
+    {
+        const auto [first, last] = range(i);
+        const auto& m = marks(i);
+        if (i) text += ",\n";
+        text += std::format("    {{\"frames\": [{},{}], \"root\": {}, \"feet\": [", first, last, pairText(m.root));
+        if (!m.feet.empty()) text += pairText(m.feet[0]);
+        if (m.feet.size() == 2) text += "," + pairText(m.feet[1]);
+        text += "]";
+        if (m.pick != UiPoint{}) text += ", \"pick\": " + pairText(m.pick);
+        if (m.shadow.w)
+        {
+            const auto [x, y, w, h] = m.shadow;
+            text += std::format(", \"shadow\": [{},{},{},{}]", x, y, w, h);
+        }
+        text += "}";
+        i = last + 1;
+    }
+    return text + "\n  ]\n}\n";
+}
+
+void FighterDocument::save()
+{
+    if (!dirty()) return;
+    auto text = serialize();
+    if (source_.contains("\r\n"))
+        for (size_t pos{}; (pos = text.find('\n', pos)) != std::string::npos; pos += 2)
+            text.insert(pos, "\r");
+
+    auto temp = path_;
+    temp += std::format(".{}.tmp", std::chrono::steady_clock::now().time_since_epoch().count());
+    try
+    {
+        std::ofstream out(temp, std::ios::binary);
+        out << text;
+        out.close();
+        if (!out) throw std::runtime_error("無法寫入校準檔");
+        if (readSource(path_) != source_) throw std::runtime_error("檔案已在外部變更，請重新開啟");
+        std::filesystem::rename(temp, path_);
+    }
+    catch (...)
+    {
+        std::error_code ignored;
+        std::filesystem::remove(temp, ignored);
+        throw;
+    }
+    source_ = std::move(text);
+    saved_ = current_;
+}
+}
