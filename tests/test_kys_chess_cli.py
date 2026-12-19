@@ -47,11 +47,13 @@ class ChessCliTests(unittest.TestCase):
                 self.assertEqual(completed.stdout, "")
                 self.assertTrue(completed.stderr)
 
-    def test_tournament_finds_json_extensions_case_insensitively(self):
+    def test_tournament_uses_literal_directory_and_matches_json_case_insensitively(self):
         with tempfile.TemporaryDirectory() as directory:
+            submissions = Path(directory) / "[finals]"
+            submissions.mkdir()
             for name in ("a.JSON", "b.JsOn", "c.json.bak"):
-                (Path(directory) / name).write_text("{}", encoding="utf-8")
-            result = run_cli(["tournament", directory, "--seed", "1", "--jobs", "1"])
+                (submissions / name).write_text("{}", encoding="utf-8")
+            result = run_cli(["tournament", submissions.name, "--seed", "1", "--jobs", "1"], cwd=directory)
             self.assertIn("正在驗證 2 份存檔", result.stderr)
 
     def test_tournament_jobs_requires_a_positive_integer(self):

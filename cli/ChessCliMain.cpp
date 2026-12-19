@@ -46,7 +46,9 @@ struct Arguments
 {
     std::string command = "play";
     std::filesystem::path replayPath;
-    std::vector<std::filesystem::path> tournamentPaths;
+    std::filesystem::path tournamentDirectory;
+    std::filesystem::path firstSave;
+    std::filesystem::path secondSave;
     std::filesystem::path outputPath;
     std::filesystem::path jsonOutputPath;
     std::filesystem::path dataRoot;
@@ -116,9 +118,13 @@ ArgumentParseResult parseArguments(int argc, char** argv)
     auto* pvp = app.add_subcommand("pvp-battle");
     for (auto* command : {verify, prefix, verifyPvp})
         command->add_option("存檔", args.replayPath)->required();
-    tournament->add_option("存檔目錄", args.tournamentPaths)->expected(1)->required();
+    // Vector options interpret bracketed filenames as lists.
+    tournament->add_option("存檔目錄", args.tournamentDirectory)->required();
     for (auto* command : {battle, pvp})
-        command->add_option("雙方存檔", args.tournamentPaths)->expected(2)->required();
+    {
+        command->add_option("甲方存檔", args.firstSave)->required();
+        command->add_option("乙方存檔", args.secondSave)->required();
+    }
 
     auto flag = [&](const char* name, bool& value) {
         return app.add_flag(name, value)->disable_flag_override()->multi_option_policy(CLI::MultiOptionPolicy::Throw);
@@ -819,21 +825,14 @@ int main(int argc, char** argv)
         }
         if (arguments.command == "tournament-battle" || arguments.command == "pvp-battle")
         {
-            assert(arguments.tournamentPaths.size() == 2);
             std::string error;
-            auto first = loadTournamentSubmission(
-                content,
-                arguments.tournamentPaths[0],
-                error);
+            auto first = loadTournamentSubmission(content, arguments.firstSave, error);
             if (!first)
             {
                 std::cerr << error << '\n';
                 return 2;
             }
-            auto second = loadTournamentSubmission(
-                content,
-                arguments.tournamentPaths[1],
-                error);
+            auto second = loadTournamentSubmission(content, arguments.secondSave, error);
             if (!second)
             {
                 std::cerr << error << '\n';
@@ -897,14 +896,8 @@ int main(int argc, char** argv)
             return 0;
         }
 
-        if (arguments.tournamentPaths.size() != 1)
-        {
-            std::cerr << "用法：kys_chess_cli tournament <存檔目錄> --seed N [--battle-seeds N] [--jobs N] [--output 報告.md] [--json-output 結果.json] [--json]\n";
-            return 2;
-        }
-        auto savePaths = tournamentSavePaths(arguments.tournamentPaths.front());
-        const auto saveDirectory = std::filesystem::absolute(
-            arguments.tournamentPaths.front()).lexically_normal();
+        auto savePaths = tournamentSavePaths(arguments.tournamentDirectory);
+        const auto saveDirectory = std::filesystem::absolute(arguments.tournamentDirectory).lexically_normal();
         const std::array outputPaths{
             arguments.outputPath,
             arguments.jsonOutputPath,
