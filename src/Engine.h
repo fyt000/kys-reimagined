@@ -148,8 +148,6 @@ public:
     SpriteAtlas& spriteAtlas() { return sprite_atlas_; }
 
     bool beginWorldFrame();
-    bool canDrawNativeLayer() const;
-    void drawNativeLayer(const std::function<void(float, float)>& draw);
     Texture* closeUpTarget();
     void createAssistTexture(const std::string& name, int w, int h);
     void setPresentPosition();
@@ -447,7 +445,6 @@ private:
     Renderer* renderer_ = nullptr;
     Texture* tex_ = nullptr;
     int requested_world_steps_{};
-    bool has_native_layer_{};
     int max_texture_size_{};
     Rect rect_;
     uint64_t present_geometry_revision_{ };
@@ -484,7 +481,6 @@ private:
     PresentLayoutInput makePresentLayoutInput() const;
     void commitCurrentPresentPosition();
     bool createWorldTargets(int steps);
-    void drawWindowBackground(Texture* texture);
     void commitPresentLayout(PresentLayoutInput input);
     void ensureQuadIndices(std::size_t quads) const;
 

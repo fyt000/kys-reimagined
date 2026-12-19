@@ -2,12 +2,11 @@
 #define KYS_SRC_BATTLE_VFX_RENDERER_H
 
 #include "BattleFogOfWar.h"
-#include "BattleMirrorRing.h"
 #include "BattleSceneRenderMath.h"
 #include "BattleWugongVfx.h"
 
 #include <functional>
-#include <vector>
+#include <memory_resource>
 
 struct TextureWarpper;
 struct BattleGroundSlamWave;
@@ -18,12 +17,13 @@ class Camera;
 class BattleWaveRenderer
 {
 public:
-    bool preloadMirror(SDL_Renderer* renderer) { return mirror_.preload(renderer); }
+    explicit BattleWaveRenderer(std::pmr::memory_resource* frameMemory)
+        : destination_(frameMemory), source_(frameMemory) {}
+
     void draw(const BattleAttackEffect& effect, const std::function<std::optional<Pointf>(Pointf)>& project);
 
 private:
-    std::vector<FPoint> destination_, source_;
-    BattleMirrorRing mirror_;
+    std::pmr::vector<FPoint> destination_, source_;
 };
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,

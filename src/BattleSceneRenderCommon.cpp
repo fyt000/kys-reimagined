@@ -4,7 +4,6 @@
 #include "BattleSceneRenderMath.h"
 #include "BattleVfxRenderer.h"
 #include "Font.h"
-#include "GameUtil.h"
 #include "SystemSettings.h"
 #include "StringUtil.h"
 #include "WorldRenderSize.h"
@@ -15,15 +14,6 @@
 #include <cstring>
 #include <stdexcept>
 #include <utility>
-
-void BattleSceneRenderCommon::preloadWugong(int id)
-{
-    const auto profile = battleWugongVfxProfile(id);
-    if (profile && profile->ring && profile->ring->mirror
-        && SystemSettings::getInstance()->data().ringRendering == RingRendering::Preload
-        && !wave_renderer_.preloadMirror(Engine::getInstance()->getRenderer()))
-        LOG("Cannot create mirror ring atlas, using live geometry: {}\n", SDL_GetError());
-}
 
 bool BattleSceneRenderCommon::fogOfWarActive() const
 {
@@ -228,14 +218,11 @@ void BattleSceneRenderCommon::drawGroundSlams(
     const BattleSceneUnitStore& units,
     const std::deque<BattleAttackEffect>& attackEffects,
     const BattleGroundSlam& groundSlams,
-    bool isFormationPreview, bool allowNativeLayer,
+    bool isFormationPreview,
     const std::function<std::optional<Pointf>(Pointf)>& project,
     std::pmr::memory_resource* frameMemory) const
 {
-    auto* engine = Engine::getInstance();
-    const bool native = allowNativeLayer && SystemSettings::getInstance()->data().ringRendering == RingRendering::Native
-        && engine->canDrawNativeLayer();
-    std::pmr::vector<const BattleAttackEffect*> rings(frameMemory);
+    BattleWaveRenderer waveRenderer(frameMemory);
     for (const auto& effect : attackEffects)
     {
         if (!effect.WugongVfx || effect.WugongPhase != BattleVfxPhase::Flight) continue;
@@ -246,12 +233,7 @@ void BattleSceneRenderCommon::drawGroundSlams(
         }
         else if (KysChess::Battle::isBattleWave(effect.AttackForm)
             && effectVisibleInFog(units, effect, effect.Pos, isFormationPreview))
-        {
-            if (native && effect.WugongVfx->ring && effect.WugongVfx->ring->mirror)
-                rings.push_back(&effect);
-            else
-                wave_renderer_.draw(effect, project);
-        }
+            waveRenderer.draw(effect, project);
     }
     for (const auto& wave : groundSlams.waves())
     {
@@ -260,16 +242,6 @@ void BattleSceneRenderCommon::drawGroundSlams(
             && (wave.targetUnitId < 0 || !unitVisibleInFog(units, wave.targetUnitId, isFormationPreview))) continue;
         drawBattleGroundSlam(wave, project);
     }
-    if (rings.empty()) return;
-
-    engine->drawNativeLayer([&](float sx, float sy) {
-        const auto atOutput = [&](Pointf position) -> std::optional<Pointf> {
-            const auto point = project(position);
-            if (!point) return {};
-            return Pointf{point->x * sx, point->y * sy};
-        };
-        for (const auto* ring : rings) wave_renderer_.draw(*ring, atOutput);
-    });
 }
 
 void BattleSceneRenderCommon::drawWugongEffects(

@@ -19,7 +19,7 @@ using namespace ChessUiStyle;
 constexpr UiRect panelFrame{ 260, 24, 760, 672 };
 constexpr int rowX = panelFrame.x + 36;
 constexpr int rowWidth = panelFrame.w - 72;
-constexpr int rowHeight = 34;
+constexpr int rowHeight = 36;
 constexpr int rowGap = 4;
 constexpr int trackInset = 250;
 constexpr int trackWidth = rowWidth - 340;
@@ -27,7 +27,7 @@ constexpr Color trackBackground{ 59, 54, 45, 230 };
 
 constexpr int displayHeaderY = panelFrame.y + 62;
 constexpr int displayRowsY = displayHeaderY + 24;
-constexpr int audioHeaderY = displayRowsY + 6 * (rowHeight + rowGap) + 12;
+constexpr int audioHeaderY = displayRowsY + 5 * (rowHeight + rowGap) + 12;
 constexpr int audioRowsY = audioHeaderY + 24;
 constexpr int systemHeaderY = audioRowsY + 2 * (rowHeight + rowGap) + 12;
 constexpr int systemRowsY = systemHeaderY + 24;
@@ -136,8 +136,6 @@ struct SettingsMenu : UiScreen<bool>
         toggle(2, "紙片3D戰場", data.paperBattleView);
         toggle(3, "戰場迷霧與光照", data.battleFogOfWar);
         toggle(4, "戰前點擊空白處繼續", data.preBattleTapAnywhere);
-        addChild<Segments>(sectionRowFrame(displayRowsY, 5), "環形特效繪製方式", std::vector<std::string>{"預繪 2×", "跟隨場景", "螢幕原生"},
-            int(data.ringRendering), [&](int i) { data.ringRendering = RingRendering(i); preview.apply(); });
         addChild<Volume>(sectionRowFrame(audioRowsY, 0), "音樂", data.musicVolume, preview);
         addChild<Volume>(sectionRowFrame(audioRowsY, 1), "音效", data.soundVolume, preview);
 

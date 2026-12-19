@@ -1,5 +1,4 @@
 #include "BattleWugongVfx.h"
-#include "BattleMirrorRing.h"
 #include "ChessGameContentData.h"
 #include "battle/BattlePresentation.h"
 #include "BattleSceneRenderMath.h"
@@ -333,43 +332,6 @@ TEST_CASE("Painted rings follow traveled distance, independently of the fan cloc
     REQUIRE(shared->chainImpact);
     CHECK(shared->chainImpact->start == 80);
     CHECK(shared->impact.start == 26);
-}
-
-TEST_CASE("Mirror rings use continuous travel without a baked wave clip", "[battle][vfx][wave]")
-{
-    constexpr auto mirror = R"("ring":{"mirror":true,"width":58,"turns":-0.12,"cycles":2},)";
-    CHECK_FALSE(parseBattleVfxProfile(1, std::string(kSampleWugongJson).insert(1, mirror)));
-    BattleAttackEffect effect;
-    effect.WugongVfx = parseBattleVfxProfile(1, std::string(kSignatureWithStrikeJson).insert(1, mirror));
-    REQUIRE(effect.WugongVfx);
-    REQUIRE(effect.WugongVfx->ring);
-    CHECK_FALSE(effect.WugongVfx->wave);
-    effect.AttackForm = BattleAttackForm::Ring;
-    effect.TravelTarget = {400, 0};
-    const auto wave = battleRingSample(effect, 100);
-    CHECK(wave.progress == .25f);
-    CHECK(wave.phase == std::numbers::pi_v<float>);
-    CHECK(battleRingSample(effect, 100.5f).phase > wave.phase);
-
-    BattleMirrorRing mesh;
-    const auto project = [](Pointf p) { return std::optional{p}; };
-    REQUIRE(mesh.build({}, 100, wave, .75f, project));
-    const auto vertices = mesh.vertices();
-    REQUIRE_FALSE(vertices.empty());
-    REQUIRE_FALSE(mesh.indices().empty());
-    CHECK(std::ranges::all_of(mesh.indices(), [&](int i) { return i >= 0 && std::size_t(i) < vertices.size(); }));
-    CHECK(std::ranges::all_of(vertices, [](const SDL_Vertex& vertex) {
-        const auto r = std::hypot(vertex.position.x, vertex.position.y);
-        return r > 65 && r < 135 && vertex.color.a >= 0 && vertex.color.a <= .75f;
-    }));
-    // The luminous ridge follows the simulation radius even while the reflections diverge.
-    const auto crest = vertices[2].position;
-    CHECK(std::abs(std::hypot(crest.x, crest.y) - 100) < .001f);
-    CHECK_FALSE(mesh.build({}, 100, wave, 1, [](Pointf) { return std::nullopt; }));
-    REQUIRE(mesh.build({}, 100, wave, .75f, project));
-    CHECK(mesh.vertices().data() == vertices.data());
-    CHECK(mesh.vertices()[2].position.x == crest.x);
-    CHECK(mesh.vertices()[2].position.y == crest.y);
 }
 
 TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")

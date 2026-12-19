@@ -232,44 +232,23 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     using namespace KysChess::Battle;
     if (!effect.WugongVfx || !isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight) return;
     const float radius = (effect.Pos - effect.TravelOrigin).norm();
-    const bool ring = effect.AttackForm == BattleAttackForm::Ring;
-    const bool painted = ring && effect.WugongVfx->ring;
-    const auto origin = effect.TravelOrigin + Pointf{0, 0, 2};
-    const bool mirror = painted && effect.WugongVfx->ring->mirror;
-    Texture* ribbon = mirror ? mirror_.atlas() : nullptr;
-    if (mirror && !ribbon)
-    {
-        const auto wave = battleRingSample(effect, radius);
-        const float alpha = effect.Tint.a / 255.f * wave.ringOpacity();
-        if (alpha <= 0 || !mirror_.build(origin, radius, wave, alpha, project)) return;
-        Engine::getInstance()->renderColoredMesh(mirror_.vertices(), mirror_.indices());
-        drawRingDetails(effect, wave, origin, radius, alpha, project);
-        return;
-    }
     const bool ownWave = effect.WugongVfx->wave.has_value();
-    const BattleVfxClip clip = mirror ? BattleVfxClip{.count = BattleMirrorRing::FrameCount}
-        : ownWave ? *effect.WugongVfx->wave : battleCommonVfxClip(BattleCommonVfx::DefaultWave);
+    const BattleVfxClip clip = ownWave ? *effect.WugongVfx->wave : battleCommonVfxClip(BattleCommonVfx::DefaultWave);
     if (clip.count <= 0 || clip.alpha <= 0.0f) return;
+    const bool ring = effect.AttackForm == BattleAttackForm::Ring;
     const auto wave = battleWaveSample(effect, clip, radius);
-    const float envelope = painted ? wave.ringOpacity() : 1.f;
+    const bool painted = ring && effect.WugongVfx->ring;
+    const float envelope = painted ? std::min({1.f, wave.progress * 9, (1 - wave.progress) * 9}) : 1.f;
     const auto waveAlpha = static_cast<uint8_t>(std::round((painted ? effect.Tint.a : battleAttackRenderAlpha(effect))
         * envelope * std::clamp(clip.alpha, 0.0f, 1.0f)));
     if (waveAlpha == 0) return;
-    Rect src;
-    if (mirror)
-        src = BattleMirrorRing::frameRect(wave.frame);
-    else
-    {
-        auto* textures = TextureManager::getInstance();
-        const int frameIndex = clip.start + wave.frame;
-        auto* texture = ownWave ? textures->getTexture(battleVfxGroupPath(effect.WugongVfx->id), frameIndex)
-                                : textures->getTexture(BattleCommonVfxGroup, frameIndex);
-        if (!texture) return;
-        texture->load();
-        ribbon = texture->getTexture();
-        if (!ribbon) return;
-        src = texture->sourceRect();
-    }
+    auto* textures = TextureManager::getInstance();
+    const int frameIndex = clip.start + wave.frame;
+    auto* texture = ownWave ? textures->getTexture(battleVfxGroupPath(effect.WugongVfx->id), frameIndex)
+                            : textures->getTexture(BattleCommonVfxGroup, frameIndex);
+    if (!texture) return;
+    texture->load();
+    if (!texture->getTexture()) return;
     // The ribbon texture's bright ridge sits at u=0.5; the world mesh center matches the authoritative arc wavefront.
     constexpr int Columns = 4;
     constexpr int RingRows = 96;
@@ -285,19 +264,20 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
             directions[row] = battleWaveFrontDirection(BattleAttackForm::Ring, {}, float(row) / RingRows, 0);
         return directions;
     }();
-    const float width = mirror ? BattleMirrorRing::widthAt(wave.width, radius) : wave.width;
+    const auto src = texture->sourceRect();
     std::array<float, Columns + 1> radii, sourceX;
     for (int column = 0; column <= Columns; ++column)
     {
         const float u = float(column) / Columns;
-        radii[column] = std::max(0.0f, radius + (u - .5f) * width);
+        radii[column] = std::max(0.0f, radius + (u - .5f) * wave.width);
         // Give the painted crest more pixels while keeping its center on the collision radius.
-        const float sample = mirror ? u : column == 1 ? .36f : column == 3 ? .64f : u;
+        const float sample = column == 1 ? .36f : column == 3 ? .64f : u;
         sourceX[column] = src.x + sample * src.w;
     }
     const int vertexCount = (rows + 1) * (Columns + 1);
     destination_.resize(vertexCount);
     source_.resize(vertexCount);
+    const auto origin = effect.TravelOrigin + Pointf{0, 0, 2};
     // Rotate the geometry so UVs stay continuous across the texture seam in either direction.
     const float c = std::cos(wave.rotation), s = std::sin(wave.rotation);
     for (int row = 0; row <= rows; ++row)
@@ -318,9 +298,8 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
         }
     }
     const auto indexCount = static_cast<std::size_t>(rows * Columns * 6);
-    // The generated atlas contains premultiplied pixels, so its RGB must fade with its alpha.
-    const auto tint = mirror ? Color{waveAlpha, waveAlpha, waveAlpha, waveAlpha} : Color{255, 255, 255, waveAlpha};
-    Engine::getInstance()->renderTextureMesh(ribbon, destination_, source_, tint, std::span{indices}.first(indexCount));
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_,
+        Color{255, 255, 255, waveAlpha}, std::span{indices}.first(indexCount));
     if (painted) drawRingDetails(effect, wave, origin, radius, waveAlpha / 255.f, project);
 }
 

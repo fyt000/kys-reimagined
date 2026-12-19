@@ -626,18 +626,15 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     }
 
     drawClassicFog(ctx, baseRect0, rect1);
-    // Camera crops and refraction transform the whole scene, including any ground effects.
     ctx.common.drawGroundSlams(
         ctx.sceneUnits,
         ctx.attackEffects,
         ctx.groundSlams,
         ctx.isFormationPreview,
-        !ctx.closeUpActive && ctx.airTearing.waves().empty(),
         [&](Pointf p) -> std::optional<Pointf> {
-            // Retain subpixel positions for fine strokes on high-density targets.
-            return Pointf{p.x + (rect1.x - baseRect0.x),
-                float(BattleSceneRenderCommon::renderGroundY(p) + (rect1.y - baseRect0.y))};
-        }, frameMemory);
+            return Pointf{float(renderWorldX(p.x)), float(renderWorldY(BattleSceneRenderCommon::renderGroundY(p)))};
+        },
+        frameMemory);
 
     auto& draw_infos = classic_draw_infos_;
     draw_infos.clear();
@@ -1051,8 +1048,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         const auto center = overlay.worldToUi(wave.position.x, BattleSceneRenderCommon::renderGroundY(wave.position));
         rings.push_back(BattleAirTearing::project(wave, {center.x, center.y}, sizeScale));
     }
-    if (engine->getRenderTarget() == scene)
-        BattleSceneRenderCommon::renderRefractedBattleScene(scene, rings, ctx.airTearingMesh, frameMemory, zoomSource);
+    BattleSceneRenderCommon::renderRefractedBattleScene(scene, rings, ctx.airTearingMesh, frameMemory, zoomSource);
 
     const auto projectUiPoint = [&](Pointf position) -> Pointf
     {

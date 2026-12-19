@@ -320,28 +320,19 @@ struct BattleWaveSample
     int frame;
     float progress{};
     float rotation{};
-    float phase{};
 
-    float ringOpacity() const { return std::min({1.f, progress * 9, (1 - progress) * 9}); }
     float sunAngle() const { return rotation - 2 * std::numbers::pi_v<float> * progress; }
 };
-
-inline BattleWaveSample battleRingSample(const BattleAttackEffect& effect, float radius)
-{
-    const auto& ring = *effect.WugongVfx->ring;
-    const float range = (effect.TravelTarget - effect.TravelOrigin).norm();
-    const float t = range > 0 ? std::min(1.f, radius / range) : 0;
-    constexpr float tau = 2 * std::numbers::pi_v<float>;
-    return {ring.width, 0, t, -tau * ring.turns * t, tau * ring.cycles * t};
-}
 
 inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const BattleVfxClip& clip, float radius)
 {
     if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ring || !effect.WugongVfx->ring)
         return {28 * battleFormVfxScale(effect.AttackForm), std::max(0, effect.Frame) % clip.count};
-    auto wave = battleRingSample(effect, radius);
-    wave.frame = int(wave.progress * effect.WugongVfx->ring->cycles * clip.count) % clip.count;
-    return wave;
+    const auto& ring = *effect.WugongVfx->ring;
+    const float range = (effect.TravelTarget - effect.TravelOrigin).norm();
+    const float t = range > 0 ? std::min(1.f, radius / range) : 0;
+    return {ring.width, int(t * ring.cycles * clip.count) % clip.count, t,
+        -2 * std::numbers::pi_v<float> * ring.turns * t};
 }
 
 inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const BattleAttackEffect& effect, Pointf position)
@@ -356,7 +347,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         if (effect.AttackForm == BattleAttackForm::Ring && effect.WugongVfx && effect.WugongVfx->ring
             && effect.VisualEffectId == KysChess::VFX_NINE_SUNS)
         {
-            const float angle = battleRingSample(effect, radius).sunAngle();
+            const float angle = battleWaveSample(effect, *effect.WugongVfx->wave, radius).sunAngle();
             lights.push_back({effect.TravelOrigin + Pointf{radius * std::cos(angle), radius * std::sin(angle), 12},
                 95, color, alpha * .8f, alpha});
         }

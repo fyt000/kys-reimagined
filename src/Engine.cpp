@@ -1372,56 +1372,13 @@ void Engine::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, in
     }
 }
 
-bool Engine::canDrawNativeLayer() const
-{
-    if (!WorldRender::needsNativeLayer(rect_, tex_->w, tex_->h, software_renderer_)) return false;
-    // A whole-scene tint needs the original single composite.
-    auto* target = getRenderTarget();
-    Uint8 r, g, b, a;
-    return SDL_GetTextureColorMod(target, &r, &g, &b) && SDL_GetTextureAlphaMod(target, &a)
-        && r == 255 && g == 255 && b == 255 && a == 255;
-}
-
-void Engine::drawWindowBackground(Texture* texture)
+void Engine::renderMainTextureToWindow()
 {
     resetRenderTarget();
     setPresentPosition();
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
-    renderTexture(texture);
-}
-
-void Engine::drawNativeLayer(const std::function<void(float, float)>& draw)
-{
-    // Present the ground early. The window itself is the high resolution target.
-    assert(!has_native_layer_);
-    drawWindowBackground(getRenderTarget());
-    SDL_SetRenderViewport(renderer_, &rect_);
-    draw(float(rect_.w) / ui_w_, float(rect_.h) / ui_h_);
-    SDL_SetRenderViewport(renderer_, nullptr);
-
-    // Render actors, scenery and bars over transparent black at the usual world scale.
-    setRenderMainTexture();
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 0);
-    SDL_RenderClear(renderer_);
-    has_native_layer_ = true;
-}
-
-void Engine::renderMainTextureToWindow()
-{
-    if (!has_native_layer_)
-    {
-        drawWindowBackground(tex_);
-        return;
-    }
-    // Ordinary source-over drawing into a transparent target already multiplied RGB by alpha.
-    resetRenderTarget();
-    SDL_BlendMode previous;
-    SDL_GetTextureBlendMode(tex_, &previous);
-    SDL_SetTextureBlendMode(tex_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
     renderTexture(tex_);
-    SDL_SetTextureBlendMode(tex_, previous);
-    has_native_layer_ = false;
 }
 
 void Engine::createRenderedTexture(const std::string& name, int w, int h)

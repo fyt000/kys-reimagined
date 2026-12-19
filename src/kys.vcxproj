@@ -82,7 +82,6 @@
     <ClInclude Include="BattleAtmosphereRenderer.h" />
     <ClInclude Include="CaveArt.h" />
     <ClInclude Include="BattleGroundSlam.h" />
-    <ClInclude Include="BattleMirrorRing.h" />
     <ClInclude Include="BattleWugongVfx.h" />
     <ClInclude Include="BattleStatusVfx.h" />
     <ClInclude Include="BattleVfxRenderer.h" />

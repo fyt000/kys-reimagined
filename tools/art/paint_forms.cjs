@@ -181,6 +181,47 @@ function roarWave(c, time) {
   ridge(c, "#d9a253a3", "#fff4ca", 1.45, time);
 }
 
+function mirrorWave(c, time) {
+  const violet = "#854fff", ice = "#33bfff";
+  function glint(x, y, r, ink) {
+    glow(c, x, y, 2.4*r, 1.65*r, ink);
+    dot(c, x, y, .54*r, ink);
+    dot(c, x, y, .31*r, "#fffaff");
+    c.save();
+    c.translate(x, y);
+    brush(c, -1.6*r, 3.2*r, "#fcf5ff", () => 0, u => .16*r * sin(PI*u)**3);
+    c.rotate(PI/2);
+    brush(c, -r, 2*r, "#fcf5ff", () => 0, u => .16*r * sin(PI*u)**3);
+    c.restore();
+  }
+
+  // The wave mesh maps the middle half of the band onto 28% of the strip.
+  // Place the reflections in world units so they curve smoothly across that join.
+  const quarter = 58 / 4;
+  const strip = d => 64 * (.14 * Math.min(d, quarter) + .36 * Math.max(d - quarter, 0)) / quarter;
+  function reflection(step, side, color, center, width) {
+    const inner = u => strip(center(u) - width(u));
+    const outer = u => strip(center(u) + width(u));
+    brush(c, 0, step, color, u => side * (inner(u) + outer(u)) / 2, u => (outer(u) - inner(u)) / 2, 80);
+  }
+  const pulse = phase => .5 + .5*cos(2*phase - time);
+  repeat(c, 6, time, (step, phase) => {
+    const span = 7 + 10*pulse(phase);
+    const pearl = .5 + .34*sin(phase);
+    const depth = u => span * sin(PI*u) * (1 + .23*cos(tau*u + phase));
+    for (const [side, ink, edge] of [[-1, violet, "#e8c2ff"], [1, ice, "#baffff"]]) {
+      reflection(step, side, edge + "bd", u => 1.2*depth(u) + 2, u => 1.05*sin(PI*u));
+      for (const [weight, color] of [[3.3, ink+"35"], [2.3, ink+"78"], [1.4, ink+"dc"],
+                                    [.92, edge], [.48, "#fffcff"]]) {
+        reflection(step, side, color, depth, u => weight * (.55 + 1.45*sin(PI*u)));
+      }
+      glint(pearl * step, side * strip(depth(pearl)), 3.8, ink);
+    }
+  });
+  ridge(c, "#854fffc0", "#f3dfff", .78, time);
+  repeat(c, 6, time, (step, phase) => glint(0, 0, 9 - 3*pulse(phase), violet));
+}
+
 function featherWave(c, time) {
   repeat(c, 8, time, (step, phase, j) => {
     const k = j % 2 ? -1 : 1;
@@ -379,7 +420,7 @@ function sinewWave(c,time) {
 
 const waves = {
   269: roarWave, 297: sinewWave, 350: waterWave, 362: (c, t) => inkWave(c, 362, t),
-  366: scaleWave, 390: solarWave, 505: starWave, 533: featherWave,
+  366: scaleWave, 390: solarWave, 505: starWave, 529: mirrorWave, 533: featherWave,
   537: silkWave, 593: venomWave, 613: blossomWave, 617: rosaryWave, 657: reversalWave,
 };
 

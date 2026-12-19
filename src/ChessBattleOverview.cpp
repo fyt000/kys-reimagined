@@ -615,8 +615,8 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     for (int id : effects)
     {
         if (id < 0) continue;
-        loads_.add("武學特效資料", [id, &battle](LoadQueue&) -> UiTask<void> {
-            battle.preloadWugong(id);
+        loads_.add("武學特效資料", [id](LoadQueue&) -> UiTask<void> {
+            battleWugongVfxProfile(id);
             co_return;
         });
     }

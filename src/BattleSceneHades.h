@@ -60,7 +60,6 @@ public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
 
     void beginPreview();
-    void preloadWugong(int id) { render_common_.preloadWugong(id); }
     void revealFighters(int head);
     UiTask<void> editFormation(UiFlow& ui);
     void swapFormationPositions(int first, int second);

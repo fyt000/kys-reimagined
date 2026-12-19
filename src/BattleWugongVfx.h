@@ -32,7 +32,6 @@ struct BattleRingVfx
     float width{};
     float turns{};
     int cycles = 1;
-    bool mirror{};
 };
 
 struct BattleVfxProfile

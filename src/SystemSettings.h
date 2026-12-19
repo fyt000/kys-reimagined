@@ -3,8 +3,6 @@
 
 #include <string>
 
-enum class RingRendering { Preload, Scene, Native };
-
 struct SystemSettingsData
 {
     bool operator==(const SystemSettingsData&) const = default;
@@ -16,7 +14,6 @@ struct SystemSettingsData
     bool simplifiedChinese = true;
     bool showBattleLog = true;
     bool paperBattleView = false;
-    RingRendering ringRendering = RingRendering::Preload;
     bool battleFogOfWar = true;
     bool debugLatencyLog = false;
     bool borderlessFullscreen = false;

@@ -33,13 +33,12 @@ CHAINS = {
 }
 # The regular impact is also used by other attack forms or a bell pull.
 SHARED_CONTACTS = {241, 245, 285, 489}
-MIRROR_RING = 529  # 小無相功
 # EFT: (light colour, world width, turns per cast, animation cycles)
 RINGS = {
     390: ([255, 126, 34], 58, .19, 1),
     362: ([124, 192, 217], 87 * .75, .41, 2),
     269: ([217, 175, 107], 45, 0, 2),
-    MIRROR_RING: ([177, 152, 255], 58, -.12, 2),
+    529: ([177, 152, 255], 58, -.12, 2),  # 小無相功
     533: ([72, 207, 166], 58, .26, 2),
     537: ([196, 138, 240], 55, -.16, 2),
     350: ([95, 193, 255], 57, .08, 2),
@@ -54,8 +53,6 @@ RINGS = {
 
 
 def layers(eft):
-    if eft == MIRROR_RING:
-        return {}
     if eft in RINGS:
         return {'wave': 16, **({'cast': 16} if eft == 269 else {})}
     return {'link': 12, 'impact': 16, **({'spark': 12} if eft != 481 else {})}
@@ -67,10 +64,6 @@ def pack(scratch, destination, eft):
     if eft in RINGS:
         meta['light'], width, turns, cycles = RINGS[eft]
         meta['ring'] = dict(width=width, turns=turns, cycles=cycles)
-        if eft == MIRROR_RING:
-            meta['ring']['mirror'] = True
-            clips.pop('wave', None)
-            meta['phases'].pop('wave', None)
     else:
         light, meta['chainImpactFrames'] = CHAINS[eft]
         if light:
@@ -118,9 +111,8 @@ def main():
     manifest = {eft: layers(eft) for eft in ids}
     (ROOT / 'tmp').mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / 'tmp') as scratch:
-        if any(manifest.values()):
-            subprocess.run(['node', Path(__file__).with_name('paint_forms.cjs'), scratch,
-                            json.dumps(manifest)], check=True)
+        subprocess.run(['node', Path(__file__).with_name('paint_forms.cjs'), scratch,
+                        json.dumps(manifest)], check=True)
         with ThreadPoolExecutor(max_workers=4) as pool:
             jobs = [pool.submit(pack, Path(scratch), args.destination, eft) for eft in manifest]
             for job in jobs:

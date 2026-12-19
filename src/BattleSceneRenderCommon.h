@@ -8,7 +8,6 @@
 #include "BattleSceneMapState.h"
 #include "BattleSceneUnitStore.h"
 #include "BattleStatusVfx.h"
-#include "BattleVfxRenderer.h"
 #include "BattleWugongVfx.h"
 #include "Engine.h"
 #include "Point.h"
@@ -58,7 +57,6 @@ struct BattlePreparedActorSprite
 class BattleSceneRenderCommon
 {
 public:
-    void preloadWugong(int id);
     static std::pmr::vector<Pointf> fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors);
     void resetFogOfWar(BattleSceneMapState& map, int coordCount, int tileW);
     void updateFogOfWar(
@@ -93,7 +91,7 @@ public:
         const BattleSceneUnitStore& units,
         const std::deque<BattleAttackEffect>& attackEffects,
         const BattleGroundSlam& groundSlams,
-        bool isFormationPreview, bool allowNativeLayer,
+        bool isFormationPreview,
         const std::function<std::optional<Pointf>(Pointf)>& project,
         std::pmr::memory_resource* frameMemory) const;
 
@@ -128,7 +126,6 @@ public:
         const Color& baseColor);
 
 private:
-    mutable BattleWaveRenderer wave_renderer_;
     BattleFogOfWar fog_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
     std::vector<Pointf> fog_allies_;
