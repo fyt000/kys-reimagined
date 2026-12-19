@@ -22,6 +22,19 @@
 
 namespace KysChess
 {
+Color progressionThemeAccent(ChessStageThemeId theme, std::uint8_t alpha)
+{
+    const auto& info = chessStageThemeInfo(theme);
+    return { info.accentR, info.accentG, info.accentB, alpha };
+}
+
+void drawProgressionStageStrip(ChessStageThemeId theme, UiRect frame)
+{
+    UIRenderer::getInstance()->pushClip(frame);
+    ChessUiStyle::asset("chess-stage-strips", static_cast<int>(theme), frame, false);
+    UIRenderer::getInstance()->popClip();
+}
+
 std::string progressionEnemyArmedDetail(const ChessProgressionNode& node)
 {
     return std::format("敵方 {} 人持械，最高 {} 階{}",
@@ -41,12 +54,6 @@ void fillRect(UiRect frame, Color color, int radius = 0)
 void outlineRect(UiRect frame, Color color, int radius = 0)
 {
     UIRenderer::getInstance()->drawRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
-}
-
-Color themeAccentColor(ChessStageThemeId theme, std::uint8_t alpha = 255)
-{
-    const auto& info = chessStageThemeInfo(theme);
-    return { info.accentR, info.accentG, info.accentB, alpha };
 }
 
 constexpr Color currentStage{118, 216, 255, 255};
@@ -81,6 +88,22 @@ StageTag rewardVisual(ChessProgressionRewardKind kind)
     std::unreachable();
 }
 
+} // namespace
+
+ChessProgressionTagVisual progressionRewardTagVisual(ChessProgressionRewardKind kind)
+{
+    const auto visual = rewardVisual(kind);
+    return { visual.icon, visual.tint };
+}
+
+ChessProgressionTagVisual progressionEnemyArmedTagVisual()
+{
+    return { armed.icon, armed.tint };
+}
+
+namespace
+{
+
 class ChessProgressionScreen final : public UiScreen<>
 {
     struct NodeControl final : UiRegion
@@ -113,7 +136,7 @@ class ChessProgressionScreen final : public UiScreen<>
                 : node.isMilestone ? Color{56, 44, 34, 170}
                 : completed ? Color{28, 34, 28, 130} : quietFill;
             const Color accent = current ? currentStage : node.isFinal ? negative
-                : node.isMilestone ? gold : completed ? positive : themeAccentColor(node.theme, 180);
+                : node.isMilestone ? gold : completed ? positive : progressionThemeAccent(node.theme, 180);
             fillRect(frame, bg, Spacing::controlCorner);
             fillRect({frame.x + 1, frame.y + 3, 3, frame.h - 6}, accent);
             if (current) attentionOutline(frame, currentStage, 3);
@@ -190,14 +213,12 @@ private:
     void drawAct(const ChessProgressionAct& act, UiRect row)
     {
         const bool current = !roadmap_.campaignComplete && &act == roadmap_.currentAct();
-        UIRenderer::getInstance()->pushClip(row);
-        asset("chess-stage-strips", static_cast<int>(act.theme), row, false);
-        UIRenderer::getInstance()->popClip();
+        drawProgressionStageStrip(act.theme, row);
         fillRect(row, current ? Color{38, 32, 24, 96} : Color{16, 15, 14, 128}, 4);
         if (current) outlineRect(row, {gold.r, gold.g, gold.b, 130}, 4);
-        fillRect({row.x + 2, row.y + 6, 4, row.h - 12}, themeAccentColor(act.theme), 2);
+        fillRect({row.x + 2, row.y + 6, 4, row.h - 12}, progressionThemeAccent(act.theme), 2);
         label(act.title, 16, row.x + 14, row.y + (row.h > 64 ? 13 : 9), current ? gold : ink, 162);
-        label(act.venueName, 14, row.x + 14, row.y + (row.h > 64 ? 36 : 30), themeAccentColor(act.theme), 162);
+        label(act.venueName, 14, row.x + 14, row.y + (row.h > 64 ? 36 : 30), progressionThemeAccent(act.theme), 162);
     }
 
     void drawConnectors(const std::vector<UiRect>& frames, int right)
@@ -312,7 +333,7 @@ private:
         const UiRect venueCard{ x, y, innerW, 64 };
         asset("chess-stage-strips", static_cast<int>(node->theme), venueCard, false);
         fillRect(venueCard, { 24, 21, 18, 135 }, 4);
-        label(act.title, Type::body, x + 14, y + 9, themeAccentColor(node->theme), innerW - 28);
+        label(act.title, Type::body, x + 14, y + 9, progressionThemeAccent(node->theme), innerW - 28);
         label(act.venueName, Type::metadata, x + 14, y + 35, ink, innerW - 28);
         y += venueCard.h + 20;
 

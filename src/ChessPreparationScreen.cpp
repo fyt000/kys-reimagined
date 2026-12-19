@@ -346,28 +346,18 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
     stage.tooltipBelow = true;
     auto& rows = stage.tooltipRows;
     const auto roadmap = buildChessProgressionRoadmap(session_.state(), session_.content());
+    const auto& node = *roadmap.currentNode();
+    const auto& act = *roadmap.currentAct();
     const auto difficulty = chessDifficultyDisplayName(observation_.difficulty);
     const Color difficultyColor = observation_.difficulty == Difficulty::Hard ? negative
         : observation_.difficulty == Difficulty::Easy ? positive : gold;
 
-    auto recording = stage.record();
-    const int left = frame.x + 42;
-    const int titleY = frame.y + (frame.h - Type::body) / 2 - 1;
-    icon(Icon::Mountain, { frame.x + 8, frame.y + 8, 28, 28 });
-    icon(Icon::Right, { frame.x + frame.w - 20, frame.y + 16, 12, 12 }, muted);
-    label(difficulty, Type::body, frame.x + frame.w - 32 - displayTextAdvance(difficulty, Type::body), titleY, difficultyColor);
     if (roadmap.campaignComplete)
     {
-        label("已通關", Type::body, left, titleY, positive);
         rows.push_back({ .text = "本局已通關 · 遠征模式開放", .spacingAfter = 4, .tone = PanelTextTone::Heading });
     }
     else
     {
-        const auto& node = *roadmap.currentNode();
-        const auto& act = *roadmap.currentAct();
-        const auto number = std::to_string(node.fightNumber);
-        label(number, 20, left, titleY - 1, ink);
-        label(std::format(" / {} 關", roadmap.nodes.size()), Type::body, left + displayTextAdvance(number, 20), titleY, muted);
         rows.push_back({
             .text = std::format("第{}卷 · {} · 第 {} 關{}", act.actIndex + 1, act.venueName, node.fightNumber,
                 node.isFinal ? " · 終局決戰" : node.isMilestone ? " · 關隘試煉" : ""),
@@ -377,7 +367,6 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
             .text = std::format("敵方 {} 名（{}–{}★） · 基礎賞金 +{} 金 · +{} 經驗",
                 node.enemyCount, node.enemyMinStar, node.enemyMaxStar, node.baseGold, node.experience),
         });
-
         if (node.enemyEquipmentCount > 0)
         {
             rows.push_back({ .text = progressionEnemyArmedDetail(node) });
@@ -388,66 +377,207 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
         }
     }
     rows.push_back({ .text = "點擊開啟完整賽程圖", .tone = PanelTextTone::Inactive });
+
+    const Color stageAccent = node.isFinal ? negative : node.isMilestone ? gold : ink;
+    const Color accent = roadmap.campaignComplete ? positive
+        : (node.isFinal || node.isMilestone) ? stageAccent
+        : progressionThemeAccent(act.theme);
+
+    // Draw the painted backdrop directly onto the header layer so button hover tint and focus outlines render above it.
+    drawProgressionStageStrip(act.theme, frame);
+    fill(frame, { 18, 16, 14, 108 }, Spacing::controlCorner);
+    outline(frame, { accent.r, accent.g, accent.b, 115 }, Spacing::controlCorner);
+    fill({ frame.x + 1, frame.y + 4, 3, frame.h - 8 }, accent, 1);
+
+    auto recording = stage.record();
+    int x = frame.x + 12;
+    if (roadmap.campaignComplete)
+    {
+        label("已通關", Type::body, x, frame.y + (frame.h - Type::body) / 2 - 1, positive);
+        x += displayTextAdvance("已通關", Type::body) + 10;
+    }
+    else
+    {
+        const auto number = std::to_string(node.fightNumber);
+        const auto total = std::format("/{}", roadmap.nodes.size());
+        label(number, 22, x, frame.y + (frame.h - 22) / 2, stageAccent);
+        x += displayTextAdvance(number, 22) + 1;
+        label(total, 15, x, frame.y + (frame.h - 15) / 2 + 2, muted);
+        x += displayTextAdvance(total, 15) + 10;
+        if (node.isMilestone || node.isFinal)
+        {
+            const char* mark = node.isFinal ? "決" : "關";
+            const UiRect pill{ x, frame.y + (frame.h - 22) / 2, 22, 22 };
+            fill(pill, { stageAccent.r, stageAccent.g, stageAccent.b, 50 }, 3);
+            outline(pill, { stageAccent.r, stageAccent.g, stageAccent.b, 140 }, 3);
+            label(mark, 14, pill.x + 4, pill.y + 4, stageAccent);
+            x += 28;
+        }
+    }
+    label(difficulty, 15, x, frame.y + (frame.h - 15) / 2, difficultyColor);
+    const int minIconX = x + displayTextAdvance(difficulty, 15) + 8;
+
+    // Right-aligned icon-only enemy counts and rewards; reserve enemy counts first so rewards overflow to +N.
+    int rx = frame.x + frame.w - 20;
+    icon(Icon::Right, { rx, frame.y + (frame.h - 12) / 2, 12, 12 }, muted);
+    rx -= 8;
+    if (!roadmap.campaignComplete)
+    {
+        struct CountBadge
+        {
+            Icon glyph;
+            std::string text;
+            int textWidth;
+            Color iconColor;
+            Color textColor;
+        };
+        std::vector<CountBadge> counts;
+        const auto addCount = [&](Icon glyph, int count, Color iconColor, Color textColor)
+        {
+            auto text = std::to_string(count);
+            const int textWidth = displayTextAdvance(text, 14);
+            counts.push_back({ glyph, std::move(text), textWidth, iconColor, textColor });
+        };
+        if (node.enemyCount > 0)
+        {
+            addCount(Icon::Character, node.enemyCount, muted, ink);
+        }
+        if (node.enemyEquipmentCount > 0)
+        {
+            const auto armed = progressionEnemyArmedTagVisual();
+            addCount(armed.icon, node.enemyEquipmentCount, armed.tint, negative);
+        }
+
+        int countsWidth = 0;
+        for (std::size_t i = 0; i < counts.size(); ++i)
+        {
+            countsWidth += 21 + counts[i].textWidth + (i > 0 ? 8 : 0);
+        }
+        const int rewardArea = rx - minIconX - (countsWidth > 0 ? countsWidth + 8 : 0);
+        const int rewardCount = static_cast<int>(node.rewards.size());
+        constexpr int glyphStep = 26;
+        int visibleRewards = rewardCount;
+        std::string overflowText;
+        int overflowWidth = 0;
+        if (rewardCount > 0 && rewardCount * glyphStep - 4 > rewardArea)
+        {
+            visibleRewards = 0;
+            for (int shown = rewardCount - 1; shown >= 0; --shown)
+            {
+                const auto text = std::format("+{}", rewardCount - shown);
+                const int textW = displayTextAdvance(text, 14);
+                if (shown * glyphStep + textW <= rewardArea || shown == 0)
+                {
+                    visibleRewards = shown;
+                    overflowText = text;
+                    overflowWidth = textW;
+                    break;
+                }
+            }
+        }
+        if (!overflowText.empty())
+        {
+            rx -= overflowWidth;
+            label(overflowText, 14, rx, frame.y + (frame.h - 14) / 2, muted);
+            rx -= 4;
+        }
+        for (int i = visibleRewards - 1; i >= 0; --i)
+        {
+            const auto visual = progressionRewardTagVisual(node.rewards[i].kind);
+            rx -= 22;
+            icon(visual.icon, { rx, frame.y + (frame.h - 22) / 2, 22, 22 }, visual.tint);
+            rx -= 4;
+        }
+        if (!overflowText.empty() || visibleRewards > 0)
+        {
+            rx -= 4;
+        }
+        for (auto it = counts.rbegin(); it != counts.rend(); ++it)
+        {
+            rx -= it->textWidth;
+            label(it->text, 14, rx, frame.y + (frame.h - 14) / 2, it->textColor);
+            rx -= 21;
+            icon(it->glyph, { rx, frame.y + (frame.h - 20) / 2, 20, 20 }, it->iconColor);
+            rx -= 8;
+        }
+    }
 }
 
 void ChessPreparationScreen::header()
 {
     panel({ 16, 10, bounds().w - 32, 52 });
-    constexpr UiRect stageFrame{ 24, 14, 220, 44 };
-    stageSummary(stageFrame);
-    constexpr int gap = 12;
-    constexpr UiRect economyFrame{ stageFrame.x + stageFrame.w + gap, 14, 112, 44 };
+    stageSummary({ 24, 14, 374, 44 });
+
+    constexpr UiRect economyFrame{ 406, 14, 130, 44 };
     const auto moneyText = std::to_string(observation_.money);
     auto& economy = button("economy", economyFrame, "", openPage(View::Economy),
         { .tooltip = "查看金幣、利息與勝利收入" });
     {
         auto recording = economy.record();
-        icon(Icon::Coin, { economyFrame.x + 10, 22, 28, 28 });
-        label(moneyText, 20, economyFrame.x + 46, 25, gold);
-        icon(Icon::Right, { economyFrame.x + 94, 30, 12, 12 }, muted);
+        icon(Icon::Coin, { economyFrame.x + 10, economyFrame.y + 8, 28, 28 });
+        label(moneyText, 20, economyFrame.x + 44, economyFrame.y + 11, gold);
+        if (!observation_.campaignComplete && observation_.interestGold > 0)
+        {
+            const auto interest = std::format("+{}", observation_.interestGold);
+            label(interest, 14, economyFrame.x + economyFrame.w - 22 - displayTextAdvance(interest, 14),
+                economyFrame.y + 15, positive);
+        }
+        icon(Icon::Right, { economyFrame.x + economyFrame.w - 18, economyFrame.y + 16, 12, 12 }, muted);
     }
 
-    constexpr int levelX = economyFrame.x + economyFrame.w + gap;
-    auto& level = button("level", { levelX, 14, 244, 44 }, "", openPage(View::Level),
+    constexpr UiRect levelFrame{ 544, 14, 190, 44 };
+    auto& level = button("level", levelFrame, "", openPage(View::Level),
         { .tooltip = "查看經驗、修練與商店機率" });
     {
         auto recording = level.record();
-        icon(Icon::Cultivation, { levelX + 8, 23, 26, 26 });
-        label(std::format("等級 {}", observation_.level + 1), 20, levelX + 44, 25, context);
-        label(observation_.level < session_.content().balance().maxLevel ? std::format("經驗 {} / {}", observation_.experience, observation_.experienceForNextLevel) : "已滿級", 16, levelX + 130, 28, positive);
-        icon(Icon::Right, { levelX + 230, 30, 12, 12 }, muted);
+        const bool maxLevel = observation_.level >= session_.content().balance().maxLevel;
+        icon(Icon::Cultivation, { levelFrame.x + 8, levelFrame.y + 9, 26, 26 });
+        const int contentX = levelFrame.x + 40;
+        const int contentW = levelFrame.w - 62;
+        label(std::format("等級 {}", observation_.level + 1), 17, contentX, levelFrame.y + 8, context);
+        const auto expText = maxLevel ? std::string("滿級")
+            : std::format("{}/{}", observation_.experience, observation_.experienceForNextLevel);
+        label(expText, 14, contentX + contentW - displayTextAdvance(expText, 14), levelFrame.y + 10, positive);
+        const int barY = levelFrame.y + 32;
+        fill({ contentX, barY, contentW, 4 }, { 12, 11, 10, 160 }, 2);
+        if (maxLevel)
+        {
+            fill({ contentX, barY, contentW, 4 }, positive, 2);
+        }
+        else if (observation_.experienceForNextLevel > 0 && observation_.experience > 0)
+        {
+            const int fillW = std::max(4, contentW * std::clamp(observation_.experience, 0, observation_.experienceForNextLevel)
+                / observation_.experienceForNextLevel);
+            fill({ contentX, barY, fillW, 4 }, context, 2);
+        }
+        icon(Icon::Right, { levelFrame.x + levelFrame.w - 18, levelFrame.y + 16, 12, 12 }, muted);
     }
 
-    UiRect remaining{ 24, 14, bounds().w - 48, 44 };
-    const auto systemFrame = UiGeometry::takeRight(remaining, 44, 6);
-    const auto collapseFrame = UiGeometry::takeRight(remaining, 44, 6);
-    const auto guideFrame = UiGeometry::takeRight(remaining, 44, 56);
-    const auto bansFrame = UiGeometry::takeRight(remaining, 128, 16);
-    const auto neigongsFrame = UiGeometry::takeRight(remaining, 80, 16);
-    const auto talentFrame = UiGeometry::takeRight(remaining, 128);
-    auto& talent = button("talent", talentFrame, observation_.talentName, openPage(View::Talent),
-        { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark, .iconSize = 28 });
+    fill({ 745, 21, 1, 30 }, { line.r, line.g, line.b, 112 });
+    fill({ 1097, 21, 1, 30 }, { line.r, line.g, line.b, 112 });
 
+    auto& talent = button("talent", { 756, 14, 134, 44 }, observation_.talentName, openPage(View::Talent),
+        { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark, .iconSize = 26 });
     if (chessTalentNeedsAttention(session_.state(), session_.content()))
         talent.attention = chessShopRowOutlineStyle(ChessShopRowEmphasis::Owned).color;
 
-    button("neigongs", neigongsFrame, std::to_string(observation_.obtainedNeigongIds.size()), openPage(View::Neigongs),
-        { .tooltip = "已獲得內功與效果", .icon = Icon::Book, .iconSize = 28 });
+    button("neigongs", { 896, 14, 78, 44 }, std::to_string(observation_.obtainedNeigongIds.size()), openPage(View::Neigongs),
+        { .tooltip = "已獲得內功與效果", .icon = Icon::Book, .iconSize = 26 });
 
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
-    button("bans", bansFrame, std::format("禁({})", remainingBans), menu(&Controller::showBanManagement),
-        { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban, .iconSize = 28 });
+    button("bans", { 980, 14, 106, 44 }, std::format("禁({})", remainingBans), menu(&Controller::showBanManagement),
+        { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban, .iconSize = 26 });
 
-    button("guide", guideFrame, "", [this]
+    button("guide", { 1108, 14, 44, 44 }, "", [this]
         {
             clearPointerInteraction();
             guideStep_ = 0;
             rebuild();
         },
         { .tooltip = "重看操作導覽", .icon = Icon::Help, .iconSize = 24 });
-    button("collapse", collapseFrame, "", resultAction(0),
+    button("collapse", { 1158, 14, 44, 44 }, "", resultAction(0),
         { .tooltip = "收起整備，欣賞場景；Q 再次開啟", .icon = Icon::Collapse, .iconSize = 24 });
-    button("system", systemFrame, "", menu(&Controller::runSystemMenu),
+    button("system", { 1208, 14, 44, 44 }, "", menu(&Controller::runSystemMenu),
         { .tooltip = "系統選單", .icon = Icon::Sliders, .iconSize = 24 });
 }
 
