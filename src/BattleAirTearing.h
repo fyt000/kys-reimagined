@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL_rect.h>
 #include <memory_resource>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -17,6 +18,8 @@ struct BattleAirTearingWave
     int durationFrames{};
     float maxRadius{};
     float strength{};
+    Pointf direction;
+    std::optional<Pointf> displayPosition;
 };
 
 struct BattleAirTearingRing
@@ -45,6 +48,7 @@ public:
     void advance();
     void addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position);
     std::span<const BattleAirTearingWave> waves() const { return waves_; }
+    std::span<BattleAirTearingWave> waves() { return waves_; }
 
     static BattleAirTearingRing project(
         const BattleAirTearingWave& wave, Pointf center, float worldToScreenScale);

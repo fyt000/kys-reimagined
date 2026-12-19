@@ -114,6 +114,7 @@ void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& even
     BattleAirTearingWave incoming;
     incoming.position = position;
     incoming.position.z += BattleQiHeight;
+    incoming.direction = event.velocity;
     incoming.targetUnitId = event.targetUnitId;
     incoming.durationFrames = strong ? 24 : 18;
     incoming.maxRadius = strong ? (event.through ? 100.0f : 160.0f) : (event.through ? 72.0f : 96.0f);

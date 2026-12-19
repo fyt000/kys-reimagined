@@ -80,6 +80,9 @@ struct BattleAttackEffect
     Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
     Pointf ImpactPosition;
+    // Resolve on the first displayed frame, once the camera and exact sprite
+    // bank are known. The physical event and projectile path stay intact.
+    std::optional<Pointf> ContactOffset;
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
     int ImpactFrames{ };
@@ -290,6 +293,7 @@ inline std::optional<BattleProjectileShadow> battleProjectileShadow(const Battle
 
 inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf position)
 {
+    if (effect.WugongPhase == BattleVfxPhase::Impact && effect.ContactOffset) return position + *effect.ContactOffset;
     if (effect.WugongPhase != BattleVfxPhase::Strike) return position;
     // A point-blank strike can resolve on release. Its brush and light must
     // reach the contact on the same tick as the hit and damage number.
@@ -388,9 +392,9 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         const float radius = effect.AttackForm == BattleAttackForm::Chain ? 68.0f
             : usesOrdinaryRangedArt(effect) ? 80.0f : 100.0f;
         const float flash = effect.UltimateCast ? .90f : .56f;
-        lights.push_back({effect.ImpactPosition, radius, color, flash * fade * fade, 0});
+        lights.push_back({effect.ImpactPosition + effect.ContactOffset.value_or(Pointf{}), radius, color, flash * fade * fade, 0});
     }
-    if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan ? 24 : battleAttackHeight(effect);
+    if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan && !impact ? 24 : battleAttackHeight(effect);
     const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
     if (effect.AttackForm == BattleAttackForm::Ranged && effect.WugongVfx && effect.WugongPhase == BattleVfxPhase::Flight)
     {

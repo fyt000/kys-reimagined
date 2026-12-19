@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <numbers>
 #include <numeric>
 
@@ -26,7 +27,9 @@ using Icon = Ui::Icon;
 using Mode = BattleSceneHades::Framing;
 constexpr UiRect Stage{0, 60, 924, 440};
 constexpr int StripCount = 10;
+constexpr int LogRows = 8;
 constexpr int Inspector = 942;
+constexpr UiRect LogArea{Inspector, 164, 320, 448};
 constexpr Color Near{255, 205, 103, 255}, Far{255, 143, 109, 255}, Root{221, 181, 255, 255};
 constexpr Color Pick{108, 229, 236, 255}, Crop{188, 222, 149, 255};
 constexpr std::array Colors{Near, Far, Root, Pick, Crop};
@@ -45,6 +48,49 @@ UiPoint constrainSole(UiPoint p, UiRect r)
 {
     // The outsole can touch the bottom edge of the last opaque texel.
     return {std::clamp(p.x, float(r.x), float(r.x + r.w)), std::clamp(p.y, float(r.y), float(r.y + r.h))};
+}
+
+struct EditLabel
+{
+    std::string title, value;
+    Color color = Ui::ink;
+};
+
+EditLabel describeEdit(const FighterEdit& edit)
+{
+    if (edit.isScale())
+        return {"整套比例", std::format("{:.1f}% → {:.1f}%", edit.oldScale * 100, edit.newScale * 100), Root};
+    const auto& a = edit.before;
+    const auto& b = edit.after;
+    const auto movement = [](Tool t, UiPoint from, UiPoint to) -> EditLabel {
+        return {Names[t], std::format("({}, {}) → ({}, {})", from.x, from.y, to.x, to.y), Colors[t]};
+    };
+    const int fields = (a.root != b.root) + (a.pick != b.pick) + (a.feet != b.feet) + (a.shadow != b.shadow);
+    if (fields > 1) return {"還原本格", "套用已儲存的標記"};
+    if (a.root != b.root) return movement(Position, a.root, b.root);
+    if (a.pick != b.pick) return movement(Selection, a.pick, b.pick);
+    if (a.feet.size() != b.feet.size())
+    {
+        constexpr std::array names{"騰空", "單腳", "雙腳"};
+        return {"接地方式", std::format("{} → {}", names[a.feet.size()], names[b.feet.size()]), Near};
+    }
+    if (a.shadow != b.shadow)
+    {
+        const auto rect = [](UiRect r) {
+            return r.w ? std::format("{},{}  {}×{}", r.x, r.y, r.w, r.h) : std::string("自動");
+        };
+        return {Names[CropBox], std::format("{} → {}", rect(a.shadow), rect(b.shadow)), Crop};
+    }
+    // The near and far labels swap when a sole crosses the other's depth.
+    for (int i = 0; i < int(a.feet.size()); ++i)
+        if (!std::ranges::contains(b.feet, a.feet[i]))
+        {
+            if (a.feet.size() == 1) return movement(NearFoot, a.feet[i], b.feet[i]);
+            const auto fixed = a.feet[1 - i];
+            if (!std::ranges::contains(b.feet, fixed)) return {"還原雙腳", "套用已儲存的兩個落點", Near};
+            return movement(Tool(i), a.feet[i], b.feet[fixed == b.feet[0] ? 1 : 0]);
+        }
+    return {"調換雙腳", "交換近腳與遠腳的落點", Near};
 }
 
 class FighterPicker : public UiScreen<int>
@@ -74,7 +120,7 @@ public:
         {
             const int pages = (int(heads.size()) + PageSize - 1) / PageSize;
             for (int step : {-1, 1})
-                addChild<Button>("", UiRect{884 + step * 34, 194, 52, 42}, 18, false, step < 0 ? Icon::Left : Icon::Right)
+                addChild<Button>("", UiRect{878 + step * 86, frame_.y + 14, 48, 42}, 18, false, step < 0 ? Icon::Left : Icon::Right)
                     ->onClick([this, step, pages] { page_ = (page_ + pages + step) % pages; });
         }
     }
@@ -94,6 +140,9 @@ private:
     void draw() override
     {
         Ui::modalShell(frame_, "選擇武者", true, Ui::detailFill);
+        if (int(heads_.size()) > PageSize)
+            Ui::controlLabel({842, frame_.y + 14, 120, 42},
+                std::format("{} / {}", page_ + 1, (heads_.size() + PageSize - 1) / PageSize), 18, Ui::gold);
         for (int i = 0; i < PageSize && page_ * PageSize + i < int(heads_.size()); ++i)
         {
             const auto r = cards_[i]->bounds();
@@ -157,6 +206,7 @@ private:
     int head_{}, facing_ = Towards_RightUp, style_{}, frame_{}, index_{};
     std::array<int, 5> counts_{};
     std::optional<FighterDocument> doc_;
+    std::map<int, FighterDocument> historyByHead_;
     TextureGroup* group_{};
     std::vector<FighterPose> staged_;
     FighterMarks live_;
@@ -171,12 +221,23 @@ private:
     int angle_ = 45;
     bool paper_ = true, fit_ = true, guides_ = true, detail_ = true, wholeRange_{}, playing_{};
     bool manual_{}, checkFrame_{};
+    bool showLog_{};
+    int logStart_{};
+    bool testHit_{}, rawHit_{};
+    int hitFrom_ = 4;
+    int shotStep_{};
+    bool replaying_{};
     float distance_{};
     std::string notice_;
     Uint64 noticeUntil_{};
 
     Button *headButton_{}, *play_{}, *save_{}, *undo_{}, *redo_{}, *reset_{}, *resetScale_{}, *autoCrop_{};
     Button *guidesButton_{}, *shadowButton_{}, *detailButton_{}, *paperButton_{}, *classicButton_{};
+    Button *logButton_{}, *older_{}, *newer_{};
+    Button *testHitButton_{}, *rawHitButton_{};
+    std::array<Button*, 2> hitTurns_{};
+    Button *shotPlay_{}, *shotBack_{}, *shotNext_{}, *shotContact_{};
+    std::array<UiRegion*, LogRows> logRows_{};
     std::array<Button*, 2> turns_{}, scope_{}, size_{};
     std::array<Button*, 3> contact_{}, comparison_{};
     std::array<Button*, 4> directions_{}, nudge_{};
@@ -191,6 +252,7 @@ private:
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void drawStage();
     void drawInspector();
+    void drawLog();
     void drawStrip();
     void drawGuides();
     void drawDetail();
@@ -203,6 +265,7 @@ private:
     void reframe();
     void update();
     void step(int delta);
+    void showShot(int step);
     void seek(int index);
     void comparison(Compare mode);
     void use(Tool tool);
@@ -213,6 +276,8 @@ private:
     void commit();
     void nudge(int dx, int dy);
     void history(bool redo);
+    void scrollLog(int rows);
+    void revealStep();
     void save();
     void zoom(float multiplier, UiPoint pivot);
     void fit();
@@ -261,11 +326,20 @@ void FighterEditor::load(int head)
 {
     auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head));
     const auto counts = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
-    if (!group->getTextureCount() || std::accumulate(counts.begin(), counts.end(), 0) * 4 != group->getTextureCount())
+    // Some packs also contain an unused tail of legacy poses. Keep those
+    // marks on save, but follow the same animation strips as the battle.
+    const auto active = std::accumulate(counts.begin(), counts.end(), 0) * 4;
+    if (!active || active > group->getTextureCount())
         throw std::runtime_error("動作與影格數量不同，請更新遊戲素材");
     FighterDocument document(sheetPath(folder_, head), group->getTextureCount());
+    if (auto previous = historyByHead_.extract(head); previous && previous.mapped().matchesSource(document))
+        document = std::move(previous.mapped());
+    if (doc_ && !doc_->dirty() && !doc_->edits().empty())
+        historyByHead_.emplace(head_, std::move(*doc_));
     release();
     doc_ = std::move(document);
+    logStart_ = 0;
+    revealStep();
     group_ = group;
     staged_ = std::move(group_->info_.fighterPoses);
     counts_ = counts;
@@ -275,6 +349,8 @@ void FighterEditor::load(int head)
     compare_ = Edit;
     playing_ = false;
     wholeRange_ = false;
+    replaying_ = false;
+    shotStep_ = 0;
     noticeUntil_ = 0;
     tool_ = FarFoot;
     fit_ = true;
@@ -322,7 +398,13 @@ void FighterEditor::reframe()
         distance_ = distance;
         mode.lens = BattleScenePaperRenderer::Lens{distance, distance * .492f, angle_ * std::numbers::pi_v<float> / 180};
     }
-    const BattleSceneHades::PreviewFighter actor{head_, facing_, style_, frame_};
+    BattleSceneHades::PreviewFighter actor{head_, facing_, style_, frame_};
+    if (testHit_ && !plane_.shadowOnly)
+    {
+        actor.impactFrom = float(hitFrom_ * 45);
+        actor.rawImpact = rawHit_;
+        actor.impactStep = shotStep_;
+    }
     scene_.previewFighters(mode, std::span(&actor, 1), &plane_);
     paper_ = scene_.paperView();
     checkFrame_ = true;
@@ -341,8 +423,17 @@ void FighterEditor::update()
 
 void FighterEditor::step(int delta)
 {
+    replaying_ = false;
     frame_ = (frame_ + counts_[style_] + delta) % counts_[style_];
     pose();
+}
+
+void FighterEditor::showShot(int step)
+{
+    if (!testHit_ || plane_.shadowOnly) return;
+    playing_ = replaying_ = false;
+    shotStep_ = std::clamp(step, -17, 12);
+    reframe();
 }
 
 void FighterEditor::seek(int index)
@@ -402,8 +493,36 @@ void FighterEditor::controls()
         comparison_[i] = button({16 + i * 86, 507, 80, 36}, modes[i], [this, i] { comparison(Compare(i)); });
     UiAction toggle = [this] { guides_ = !guides_; };
     guidesButton_ = button({300, 507, 90, 36}, "標記", toggle, Icon::Eye);
-    shadowButton_ = button({396, 507, 102, 36}, "只看影子", [this] { plane_.shadowOnly = !plane_.shadowOnly; });
+    UiAction shadow = [this] { replaying_ = false; plane_.shadowOnly = !plane_.shadowOnly; reframe(); };
+    shadowButton_ = button({396, 507, 102, 36}, "只看影子", shadow);
     detailButton_ = button({504, 507, 102, 36}, "腳部特寫", [this] { detail_ = !detail_; });
+    UiAction testHit = [this] {
+        testHit_ = !testHit_;
+        if (testHit_) plane_.shadowOnly = false;
+        playing_ = replaying_ = false;
+        shotStep_ = 0;
+        rawHit_ = false;
+        reframe();
+    };
+    testHitButton_ = button({612, 507, 66, 36}, "試擊", testHit);
+    for (int i = 0; i < 2; ++i)
+        hitTurns_[i] = button({684 + i * 106, 507, 36, 36}, "", [this, i] {
+            hitFrom_ = (hitFrom_ + (i ? 1 : 7)) % 8;
+            reframe();
+        }, i ? Icon::Right : Icon::Left);
+    rawHitButton_ = button({832, 507, 76, 36}, "原落點", [this] { rawHit_ = !rawHit_; reframe(); });
+    UiAction replay = [this] {
+        if (!testHit_ || plane_.shadowOnly) return;
+        playing_ = false;
+        replaying_ = !replaying_;
+        if (replaying_ && shotStep_ >= 0) shotStep_ = -17;
+        reframe();
+    };
+    UiAction earlier = [this] { showShot(shotStep_ - 1); }, later = [this] { showShot(shotStep_ + 1); };
+    shotBack_ = button({646, 76, 40, 36}, "", earlier, Icon::Left);
+    shotPlay_ = button({690, 76, 86, 36}, "重播", replay);
+    shotNext_ = button({780, 76, 40, 36}, "", later, Icon::Right);
+    shotContact_ = button({824, 76, 82, 36}, "命中", [this] { showShot(0); });
     for (int i = 0; i < 4; ++i)
     {
         const int dir = Facings[i];
@@ -420,7 +539,7 @@ void FighterEditor::controls()
             pose();
         });
     UiAction prev = [this] { playing_ = false; step(-1); }, next = [this] { playing_ = false; step(1); };
-    UiAction play = [this] { playing_ = !playing_; };
+    UiAction play = [this] { replaying_ = false; playing_ = !playing_; };
     button({710, 558, 42, 36}, "", prev, Icon::Left);
     play_ = button({758, 558, 96, 36}, "播放", play);
     button({860, 558, 46, 36}, "", next, Icon::Right);
@@ -431,6 +550,21 @@ void FighterEditor::controls()
             playing_ = false;
             frame_ = stripStart() + i;
             pose();
+        });
+    }
+    UiAction toggleLog = [this] {
+        showLog_ = !showLog_;
+        revealStep();
+    };
+    logButton_ = button({1050, 70, 114, 36}, "編輯紀錄", toggleLog, Icon::List);
+    older_ = button({1158, 116, 48, 36}, "", [this] { scrollLog(-LogRows); }, Icon::Up);
+    newer_ = button({1214, 116, 48, 36}, "", [this] { scrollLog(LogRows); }, Icon::Down);
+    for (int i = 0; i < LogRows; ++i)
+    {
+        logRows_[i] = addChild<UiRegion>(UiGeometry::gridCell(LogArea, i, 1, LogRows, {0, 4}));
+        logRows_[i]->onClick([this, i] {
+            playing_ = false;
+            seek(doc_->jump(logStart_ + i));
         });
     }
     constexpr std::array contacts{"騰空", "單腳", "雙腳"};
@@ -455,6 +589,7 @@ void FighterEditor::controls()
                                     : doc_->savedScale();
             if (!canResize(next)) return;
             doc_->resize(next, index_);
+            revealStep();
             update();
             reframe();
         };
@@ -466,6 +601,7 @@ void FighterEditor::controls()
         scope_[i] = button({Inspector + i * 132, 530, i ? 188 : 126, 38}, "僅此格", [this, i] { wholeRange_ = i; });
     reset_ = button({Inspector, 578, 320, 36}, "還原本格", [this] {
         doc_->change(index_, doc_->savedMarks(index_), false);
+        revealStep();
         pose();
     }, Icon::Refresh);
 
@@ -474,9 +610,14 @@ void FighterEditor::controls()
     onShortcut(SDLK_D, next);
     onShortcut(SDLK_Z, undo);
     onShortcut(SDLK_Y, redo);
+    onShortcut(SDLK_L, toggleLog);
     onShortcut(SDLK_S, write);
     onShortcut(SDLK_G, toggle);
-    onShortcut(SDLK_H, [this] { plane_.shadowOnly = !plane_.shadowOnly; });
+    onShortcut(SDLK_H, shadow);
+    onShortcut(SDLK_T, testHit);
+    onShortcut(SDLK_R, replay);
+    onShortcut(SDLK_J, earlier);
+    onShortcut(SDLK_K, later);
     onShortcut(SDLK_F, fit);
     onShortcut(SDLK_Q, camera(true, -15));
     onShortcut(SDLK_E, camera(true, 15));
@@ -491,6 +632,23 @@ void FighterEditor::controls()
 
 void FighterEditor::layout()
 {
+    logButton_->text = showLog_ ? "回到工具" : "編輯紀錄";
+    logButton_->selected = showLog_;
+    for (const auto* group : {&scope_, &size_})
+        for (auto* b : *group) b->setVisible(!showLog_);
+    for (auto* b : {reset_, autoCrop_, resetScale_}) b->setVisible(!showLog_);
+    for (auto* b : tools_) b->setVisible(!showLog_);
+    for (auto* b : contact_) b->setVisible(!showLog_);
+    for (auto* b : nudge_) b->setVisible(!showLog_);
+    older_->setVisible(showLog_);
+    newer_->setVisible(showLog_);
+    older_->setEnabled(logStart_ > 0);
+    newer_->setEnabled(logStart_ + LogRows <= int(doc_->edits().size()));
+    for (int i = 0; i < LogRows; ++i)
+    {
+        logRows_[i]->setVisible(showLog_ && logStart_ + i <= int(doc_->edits().size()));
+        logRows_[i]->setEnabled(compare_ == Edit && !doc_->edits().empty());
+    }
     headButton_->text = std::format("{:03}", head_);
     paperButton_->selected = paper_;
     classicButton_->selected = !paper_;
@@ -509,6 +667,16 @@ void FighterEditor::layout()
     }
     contact_[1]->text = live_.feet.size() == 2 ? (tool_ == FarFoot ? "只留遠腳" : "只留近腳") : "單腳";
     shadowButton_->selected = plane_.shadowOnly;
+    testHitButton_->selected = testHit_;
+    rawHitButton_->setVisible(testHit_ && !plane_.shadowOnly);
+    rawHitButton_->selected = rawHit_;
+    for (auto* b : hitTurns_) b->setVisible(testHit_ && !plane_.shadowOnly);
+    for (auto* b : {shotBack_, shotPlay_, shotNext_, shotContact_}) b->setVisible(testHit_ && !plane_.shadowOnly);
+    shotPlay_->text = replaying_ ? "暫停" : shotStep_ < 0 ? "播放" : "重播";
+    shotPlay_->selected = replaying_;
+    shotBack_->setEnabled(shotStep_ > -17);
+    shotNext_->setEnabled(shotStep_ < 12);
+    shotContact_->selected = shotStep_ == 0;
     guidesButton_->selected = guides_;
     detailButton_->selected = detail_;
     for (int i = 0; i < int(tools_.size()); ++i)
@@ -584,8 +752,11 @@ UiTask<> FighterEditor::help(UiFlow ui)
         "選「投影範圍」拖動綠框四角，排除不該投影的特效。\n"
         "數字 1–5 選工具，方向鍵微調。拖曳空地平移，滾輪縮放。\n\n"
         "M 左右換向　Q / E 旋轉　F 全景　G 標記　H 只看影子\n"
+        "T 試擊，左右按鈕切換來向。按「原落點」比對修正前後。\n"
+        "試擊時按 R 慢速重播，J / K 逐格查看飛行和命中。\n"
         "A / D 前後格　空白鍵 播放　B 比對存檔　Z 復原　Y 重做\n\n"
         "調整比例會影響整套動作。點擊百分比可還原已儲存的比例。\n"
+        "L 開啟編輯紀錄，點選步驟可往返最近 128 步。\n"
         "按 S 儲存至原始校準檔，重新打包後套用到一般戰鬥。";
     co_await showChessMessage(ui, text, 18);
 }
@@ -596,7 +767,16 @@ UiTask<> FighterEditor::tick(UiFlow ui)
     for (;;)
     {
         co_await ui.nextAnimationTick();
-        if (!playing_ || !isInputOwner() || drag_) ticks = 0;
+        if ((!playing_ && !replaying_) || !isInputOwner() || drag_) ticks = 0;
+        else if (replaying_)
+        {
+            if (++ticks >= 4)
+            {
+                ticks = 0;
+                if (++shotStep_ > 12) showShot(0);
+                else reframe();
+            }
+        }
         else if (++ticks == 6)
         {
             ticks = 0;
@@ -669,7 +849,11 @@ void FighterEditor::commit()
         live_ = doc_->marks(index_);
         message("兩腳需分開，落點必須留在投影範圍內");
     }
-    else doc_->change(index_, live_, wholeRange_);
+    else
+    {
+        doc_->change(index_, live_, wholeRange_);
+        revealStep();
+    }
     update();
     checkFrame_ = true;
 }
@@ -679,6 +863,19 @@ void FighterEditor::history(bool redo)
     if (compare_ != Edit || !(redo ? doc_->canRedo() : doc_->canUndo())) return;
     playing_ = false;
     seek(redo ? doc_->redo() : doc_->undo());
+    revealStep();
+}
+
+void FighterEditor::scrollLog(int rows)
+{
+    const int last = std::max(0, int(doc_->edits().size()) + 1 - LogRows);
+    logStart_ = std::clamp(logStart_ + rows, 0, last);
+}
+
+void FighterEditor::revealStep()
+{
+    logStart_ = std::clamp(logStart_, doc_->cursor() - LogRows + 1, doc_->cursor());
+    scrollLog(0);
 }
 
 void FighterEditor::save()
@@ -839,6 +1036,11 @@ Widget::PointerResult FighterEditor::onPointerEvent(const PointerEvent& event)
 {
     using enum PointerPhase;
     const auto p = event.uiPosition;
+    if (event.phase == Wheel && showLog_ && LogArea.contains(p))
+    {
+        scrollLog(event.wheel.y > 0 ? -1 : 1);
+        return PointerResult::Handled;
+    }
     if (event.phase == Cancel)
     {
         if (drag_)
@@ -886,7 +1088,11 @@ Widget::PointerResult FighterEditor::onPointerEvent(const PointerEvent& event)
     if (event.phase == ButtonUp)
     {
         const auto tool = g.handle.tool;
-        if (g.handle.tool == Resize) doc_->resize(g.scale, index_);
+        if (g.handle.tool == Resize)
+        {
+            doc_->resize(g.scale, index_);
+            revealStep();
+        }
         else if (g.handle.tool != Pan) commit();
         drag_.reset();
         if (tool == Resize || tool == Position || tool == Selection) reframe();
@@ -1072,6 +1278,13 @@ void FighterEditor::drawStage()
     const auto label = std::format("影格 {:03}  ·  {}", index_, FacingNames[facing_]);
     Ui::panel(16, 76, 174, 36, {25, 23, 22, 212});
     Ui::label(label, 16, 30, 86, Ui::ink);
+    if (testHit_ && !plane_.shadowOnly)
+    {
+        Ui::panel(518, 76, 124, 36, {25, 23, 22, 212});
+        const auto phase = shotStep_ == 0 ? std::string("命中當格")
+            : std::format("命中{} {} 格", shotStep_ < 0 ? "前" : "後", std::abs(shotStep_));
+        Ui::controlLabel({518, 76, 124, 36}, phase, 16, Ui::gold);
+    }
     if (Engine::getTicks() < noticeUntil_)
     {
         Ui::panel(278, 450, 410, 36, Ui::detailFill);
@@ -1109,11 +1322,46 @@ void FighterEditor::drawStrip()
     }
 }
 
+void FighterEditor::drawLog()
+{
+    const auto edits = doc_->edits();
+    const auto cursor = doc_->cursor();
+    Ui::label(std::format("目前第 {} / {} 步", cursor, edits.size()), 18, Inspector, 125, Ui::gold);
+    for (int i = 0; i < LogRows && logStart_ + i <= int(edits.size()); ++i)
+    {
+        const auto step = logStart_ + i;
+        const auto r = logRows_[i]->bounds();
+        auto state = logRows_[i]->interaction();
+        state.selected = cursor == step;
+        Ui::controlSurface(r, state);
+        const auto label = step ? describeEdit(edits[step - 1]) : EditLabel{"起點", "編輯紀錄的起始狀態"};
+        const auto color = step > cursor ? Ui::muted : label.color;
+        Ui::label(std::format("{:03}", step), 16, r.x + 9, r.y + 7, state.selected ? Ui::gold : Ui::muted);
+        Ui::label(label.title, 16, r.x + 54, r.y + 7, color);
+        if (step && !edits[step - 1].isScale())
+        {
+            const auto& e = edits[step - 1];
+            const auto frames = e.first == e.last ? std::format("格 {:03}", e.first)
+                : std::format("格 {:03}–{:03}", e.first, e.last);
+            Ui::label(frames, 15, r.x + 142, r.y + 7, Ui::muted);
+        }
+        if (doc_->savedCursor() == step) Ui::label("已存", 15, r.x + 267, r.y + 7, Ui::positive);
+        else if (step > cursor) Ui::label("重做", 15, r.x + 267, r.y + 7, Ui::muted);
+        Ui::label(label.value, 16, r.x + 54, r.y + 28, step > cursor ? Ui::muted : Ui::ink, r.w - 60);
+    }
+    const auto tip = compare_ != Edit ? "比對中。選「編輯」返回工作版本。"
+        : edits.empty() ? "拖曳一次記為一步。\n本次開啟最多保留 128 步。"
+        : "點選紀錄回到該步。Z 復原，Y 重做。\n回到先前步驟再編輯會取代後續紀錄。";
+    Ui::label(tip, 16, Inspector, 632, Ui::context, 320, 3, 6);
+}
+
 void FighterEditor::drawInspector()
 {
     auto* ui = UIRenderer::getInstance();
-    Ui::label("腳底接地", 22, Inspector, 78, Ui::gold);
+    Ui::label(showLog_ ? "編輯紀錄" : "腳底接地", 22, Inspector, 78, Ui::gold);
     Ui::label(doc_->dirty() ? "尚未儲存" : "已儲存", 16, 1184, 82, doc_->dirty() ? Near : Ui::positive);
+    Ui::label(std::format("fight{:03}.json", head_), 16, Inspector, 688, Ui::muted);
+    if (showLog_) return drawLog();
     for (int i = 0; i < 5; ++i)
     {
         auto* row = tools_[i];
@@ -1149,7 +1397,6 @@ void FighterEditor::drawInspector()
     const auto tip = compare_ != Edit ? "比對中。選「編輯」返回工作版本。"
         : playing_ ? "播放中。按空白鍵暫停後可進行編輯。" : tips[tool_];
     Ui::label(tip, 16, Inspector, 636, Ui::context, 320, 3, 6);
-    Ui::label(std::format("fight{:03}.json", head_), 16, Inspector, 688, Ui::muted);
 }
 
 void FighterEditor::draw()
@@ -1170,7 +1417,12 @@ void FighterEditor::draw()
         : pointer.hasMouseHover() && Stage.contains(point) ? hitAt(point).tool : Pan;
     constexpr std::array hints{"拖曳近腳落點", "拖曳遠腳落點", "拖曳人物調整站位", "拖曳藍框移動點選區",
         "拖曳綠框調整投影範圍", "拖曳調整整套比例", "滾輪縮放 · 拖曳平移 · M 換向"};
-    Ui::label(hints[tool], 16, 636, 517, tool == Pan ? Ui::muted : Ui::context);
+    if (testHit_ && !plane_.shadowOnly)
+    {
+        constexpr std::array from{"右", "右下", "下", "左下", "左", "左上", "上", "右上"};
+        Ui::controlLabel({720, 507, 70, 36}, std::format("從{}", from[hitFrom_]), 16, Ui::context);
+    }
+    else Ui::label(hints[tool], 16, 690, 517, tool == Pan ? Ui::muted : Ui::context, 220);
     drawStrip();
     drawInspector();
 }

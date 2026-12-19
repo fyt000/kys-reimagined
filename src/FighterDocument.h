@@ -4,6 +4,7 @@
 #include "UiTypes.h"
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -21,6 +22,16 @@ struct FighterMarks
     FighterPose resolve(float scale) const;
 };
 
+// An authored range contains identical marks. One pair is enough to undo
+// the entire gesture even when it changes several held frames.
+struct FighterEdit
+{
+    int index{}, first{}, last{};
+    FighterMarks before, after;
+    float oldScale{}, newScale{};
+    bool isScale() const { return oldScale != newScale; }
+};
+
 class FighterDocument
 {
 public:
@@ -33,11 +44,17 @@ public:
     std::pair<int, int> range(int index) const;
     void change(int index, FighterMarks marks, bool wholeRange);
     void resize(float scale, int index);
-    bool canUndo() const { return !undo_.empty(); }
-    bool canRedo() const { return !redo_.empty(); }
+    static constexpr int HistoryLimit = 128;
+    std::span<const FighterEdit> edits() const { return edits_; }
+    int cursor() const { return cursor_; }
+    std::optional<int> savedCursor() const { return savedCursor_; }
+    bool canUndo() const { return cursor_ > 0; }
+    bool canRedo() const { return cursor_ < int(edits_.size()); }
+    int jump(int step);
     int undo();
     int redo();
     void save();
+    bool matchesSource(const FighterDocument& other) const { return source_ == other.source_; }
 
 private:
     struct Sheet
@@ -46,14 +63,15 @@ private:
         std::vector<FighterMarks> frames;
         bool operator==(const Sheet&) const = default;
     };
-    struct Edit { int index; Sheet sheet; };
     std::filesystem::path path_;
     std::string source_;
     Sheet current_, saved_;
     std::vector<int> groups_;
-    std::vector<Edit> undo_, redo_;
-    void remember(int index);
-    int restore(std::vector<Edit>& from, std::vector<Edit>& to);
+    std::vector<FighterEdit> edits_;
+    int cursor_{};
+    std::optional<int> savedCursor_ = 0;
+    void record(FighterEdit edit);
+    void apply(const FighterEdit& edit, bool forward);
     std::string serialize() const;
 };
 }

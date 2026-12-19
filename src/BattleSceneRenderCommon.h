@@ -81,6 +81,16 @@ struct BattleFighterShadow
     KysChess::BattleFootContact contact;
 };
 
+// Classic is orthographic. Paper uses upright billboards facing the camera.
+struct BattleFighterProjection
+{
+    std::optional<Pointf> eye;
+    Pointf right{1, 0};
+    Pointf forward() const { return {-right.y, right.x}; }
+    Pointf contactOffset(const KysChess::FighterPose& pose, std::span<const KysChess::FighterRun> runs,
+        int dx, int dy, Pointf actor, Pointf contact, Pointf direction) const;
+};
+
 class BattleSceneRenderCommon
 {
 public:
@@ -89,12 +99,7 @@ public:
         float altitude);
     static std::pmr::vector<Pointf> fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors);
     void resetFogOfWar(BattleSceneMapState& map, int coordCount, int tileW);
-    void updateFogOfWar(
-        const BattleSceneUnitStore& units,
-        const std::deque<BattleAttackEffect>& attackEffects,
-        const BattleGroundSlam& groundSlams,
-        const BattleAreaEffectSnapshot& areaEffects,
-        bool isFormationPreview);
+    void updateFogOfWar(const BattleSceneUnitStore& units);
 
     bool fogOfWarActive() const;
     bool visibleInFog(Pointf position, bool isFormationPreview) const;
@@ -112,10 +117,16 @@ public:
         std::pmr::vector<BattlePreparedActorSprite>& out,
         const BattleSceneUnitStore& units,
         const std::unordered_map<int, int>& hurtFlashTimers,
+        std::deque<BattleAttackEffect>& attackEffects,
+        BattleAirTearing& airTearing,
+        const BattleGroundSlam& groundSlams,
+        const BattleAreaEffectSnapshot& areaEffects,
         bool isFormationPreview,
         bool battleEnded,
-        std::optional<Pointf> paperViewDir = std::nullopt,
-        std::optional<Pointf> paperRight = std::nullopt) const;
+        BattleFighterProjection view = {});
+
+    static void resolveContacts(std::span<const BattlePreparedActorSprite> actors,
+        std::deque<BattleAttackEffect>& effects, BattleAirTearing& airTearing, BattleFighterProjection view);
 
     void drawGroundSlams(
         const BattleSceneUnitStore& units,
@@ -156,6 +167,8 @@ public:
         const Color& baseColor);
 
 private:
+    void prepareLights(const BattleSceneUnitStore& units, const std::deque<BattleAttackEffect>& attackEffects,
+        const BattleGroundSlam& groundSlams, const BattleAreaEffectSnapshot& areaEffects, bool isFormationPreview);
     BattleFogOfWar fog_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
     std::vector<Pointf> fog_allies_;

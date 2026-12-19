@@ -147,24 +147,13 @@ void BattleSceneRenderCommon::resetFogOfWar(BattleSceneMapState& map, int coordC
     fog_.reset(cells, static_cast<float>(tileW), std::move(blockers));
 }
 
-void BattleSceneRenderCommon::updateFogOfWar(
+void BattleSceneRenderCommon::prepareLights(
     const BattleSceneUnitStore& units,
     const std::deque<BattleAttackEffect>& attackEffects,
     const BattleGroundSlam& groundSlams,
     const BattleAreaEffectSnapshot& areaEffects,
     bool isFormationPreview)
 {
-    constexpr float sightRadius = 36.0f * 10.0f;
-    bool sightChanged{};
-    if (fogOfWarActive())
-    {
-        fog_allies_.clear();
-        for (const auto& unit : units.runtimeUnits())
-            if (unit.team == 0 && unit.alive) fog_allies_.push_back(unit.motion.position);
-        // Compute this frame's shared vision first before deciding which effects can illuminate the ground.
-        constexpr float FogPositionTolerance = 4.0f;
-        sightChanged = fog_.updateVisibility(fog_allies_, sightRadius, FogPositionTolerance);
-    }
     battle_lights_.clear();
     for (const auto& effect : attackEffects)
     {
@@ -188,7 +177,17 @@ void BattleSceneRenderCommon::updateFogOfWar(
                 {255, 148, 58, 255}, 0.35f, .55f});
     }
     fog_.setLights(battle_lights_);
-    if (!sightChanged) return;
+}
+
+void BattleSceneRenderCommon::updateFogOfWar(const BattleSceneUnitStore& units)
+{
+    if (!fogOfWarActive()) return;
+    constexpr float sightRadius = 36.0f * 10.0f;
+    constexpr float FogPositionTolerance = 4.0f;
+    fog_allies_.clear();
+    for (const auto& unit : units.runtimeUnits())
+        if (unit.team == 0 && unit.alive) fog_allies_.push_back(unit.motion.position);
+    if (!fog_.updateVisibility(fog_allies_, sightRadius, FogPositionTolerance)) return;
     const int size = fog_.textureSize();
     auto* engine = Engine::getInstance();
     if (!fog_texture_)
@@ -227,19 +226,70 @@ std::pmr::vector<Pointf> BattleSceneRenderCommon::fighterFeet(const std::pmr::ve
     return feet;
 }
 
+Pointf BattleFighterProjection::contactOffset(const KysChess::FighterPose& pose,
+    std::span<const KysChess::FighterRun> runs, int dx, int dy, Pointf actor, Pointf contact, Pointf direction) const
+{
+    const auto dot = [](Pointf a, Pointf b) { return a.x * b.x + a.y * b.y; };
+    auto relative = contact - actor;
+    float depthRatio = 1;
+    if (eye)
+    {
+        // Intersect the camera ray with the actual billboard, including the
+        // fighter's lift and shake. Project the tangent onto the same plane.
+        const auto ray = contact - *eye;
+        const auto normal = forward();
+        const float distance = dot(ray, normal);
+        const float depth = dot(actor - *eye, normal);
+        if (distance <= 0 || depth <= 0) return {};
+        depthRatio = depth / distance;
+        relative = *eye + ray * depthRatio - actor;
+        direction = direction - ray * (dot(direction, normal) / distance);
+    }
+    const auto local = [&](Pointf p) -> SDL_FPoint {
+        return {dot(p, right), (eye ? 0.f : p.y * .5f) - p.z};
+    };
+    const auto shift = KysChess::fighterContactOffset(pose, runs, dx, dy, local(relative), local(direction));
+    // Keep the effect at its own depth and scale when applying the correction.
+    return (right * shift.x - Pointf{0, 0, shift.y}) * (1.f / depthRatio);
+}
+
+void BattleSceneRenderCommon::resolveContacts(std::span<const BattlePreparedActorSprite> actors,
+    std::deque<BattleAttackEffect>& effects, BattleAirTearing& airTearing, BattleFighterProjection view)
+{
+    const auto offset = [&](int id, Pointf contact, Pointf direction) -> Pointf {
+        const auto actor = std::ranges::find_if(actors, [=](const auto& a) { return a.unit->id == id && a.castsShadow; });
+        if (actor == actors.end()) return {};
+        const auto& tex = *actor->tex;
+        const auto* pose = tex.fighterPose();
+        if (!pose) return {};
+        return view.contactOffset(*pose, tex.fighterRuns(), tex.dx, tex.dy, actor->position, contact, direction);
+    };
+    for (auto& effect : effects)
+    {
+        if (effect.WugongPhase != BattleVfxPhase::Impact || effect.ContactOffset) continue;
+        effect.ContactOffset = offset(effect.TargetUnitId,
+            effect.ImpactPosition + Pointf{0, 0, battleAttackHeight(effect)}, effect.RenderDirection);
+    }
+    for (auto& wave : airTearing.waves())
+        if (!wave.displayPosition)
+            wave.displayPosition = wave.position + offset(wave.targetUnitId, wave.position, wave.direction);
+}
+
 void BattleSceneRenderCommon::prepareActorSprites(
     std::pmr::vector<BattlePreparedActorSprite>& out,
     const BattleSceneUnitStore& units,
     const std::unordered_map<int, int>& hurtFlashTimers,
+    std::deque<BattleAttackEffect>& attackEffects,
+    BattleAirTearing& airTearing,
+    const BattleGroundSlam& groundSlams,
+    const BattleAreaEffectSnapshot& areaEffects,
     bool isFormationPreview,
     bool battleEnded,
-    std::optional<Pointf> paperViewDir,
-    std::optional<Pointf> paperRight) const
+    BattleFighterProjection view)
 {
     out.clear();
     out.reserve(units.runtimeUnits().size());
-    const bool fogActive = fogOfWarActive();
-    const bool isPaper = paperViewDir.has_value() && paperRight.has_value();
+    const bool isPaper = view.eye.has_value();
 
     for (const auto& unit : units.runtimeUnits())
     {
@@ -247,7 +297,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
         const auto& presentation = units.requirePresentation(unit.id);
         const auto facing = unit.spriteFacing();
         const int faceTowards = isPaper
-            ? presentation.paperFacing.update(facing, *paperViewDir, *paperRight,
+            ? presentation.paperFacing.update(facing, view.forward(), view.right,
                 unit.alive ? unit.animation.actType : -1, unit.animation.actFrame)
             : realTowardsToFaceTowards(facing);
         const int renderActType = unit.alive ? unit.animation.actType : -1;
@@ -263,7 +313,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
                 renderActType,
                 renderActFrame));
         if (!tex) continue;
-        if (isPaper)
+        if (isPaper || tex->fighterPose())
         {
             tex->load();
             if (!tex->getTexture()) continue;
@@ -276,24 +326,24 @@ void BattleSceneRenderCommon::prepareActorSprites(
             pos.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
         }
 
-        Color color = calculateHurtFlashColor(hurtFlashTimers, unit.id, {255, 255, 255, 255});
-        if (fogActive)
-        {
-            color = fog_.spriteLight(isPaper ? sortPos : pos, color, units.combatVisible(unit.id));
-        }
-
         out.push_back({
             .unit = &unit,
             .tex = tex,
             .position = pos,
             .sortPosition = sortPos,
-            .color = color,
+            .color = calculateHurtFlashColor(hurtFlashTimers, unit.id, {255, 255, 255, 255}),
             .white = static_cast<std::uint8_t>(unit.feignedDeathFrames > 0 ? 255 : 0),
             .faceTowards = faceTowards,
             .roleInfoAnchorZ = isPaper ? presentation.paperRoleInfoAnchorZ : presentation.classicRoleInfoAnchorZ,
             .castsShadow = unit.alive || unit.feignedDeathFrames > 0,
         });
     }
+    resolveContacts(out, attackEffects, airTearing, view);
+    prepareLights(units, attackEffects, groundSlams, areaEffects, isFormationPreview);
+    if (fogOfWarActive())
+        for (auto& actor : out)
+            actor.color = fog_.spriteLight(isPaper ? actor.sortPosition : actor.position,
+                actor.color, units.combatVisible(actor.unit->id));
 }
 
 void BattleSceneRenderCommon::drawGroundSlams(

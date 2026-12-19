@@ -2,6 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <format>
@@ -96,11 +97,18 @@ std::pair<int, int> FighterDocument::range(int index) const
     return {first, last};
 }
 
-void FighterDocument::remember(int index)
+void FighterDocument::record(FighterEdit edit)
 {
-    if (undo_.size() == 128) undo_.erase(undo_.begin());
-    undo_.push_back({index, current_});
-    redo_.clear();
+    if (savedCursor_ && *savedCursor_ > cursor_) savedCursor_.reset();
+    edits_.resize(cursor_);
+    if (cursor_ == HistoryLimit)
+    {
+        edits_.erase(edits_.begin());
+        --cursor_;
+        if (savedCursor_ && --*savedCursor_ < 0) savedCursor_.reset();
+    }
+    edits_.push_back(std::move(edit));
+    redo();
 }
 
 void FighterDocument::change(int index, FighterMarks next, bool wholeRange)
@@ -108,30 +116,46 @@ void FighterDocument::change(int index, FighterMarks next, bool wholeRange)
     if (marks(index) == next) return;
     if (!next.valid()) throw std::invalid_argument("請分開兩腳並將落點留在投影範圍內");
     auto [first, last] = wholeRange ? range(index) : std::pair{index, index};
-    remember(index);
-    std::fill_n(current_.frames.begin() + first, last - first + 1, next);
+    record({index, first, last, marks(index), std::move(next)});
 }
 
 void FighterDocument::resize(float scale, int index)
 {
     if (scale == current_.scale) return;
     if (!std::isfinite(scale) || scale <= 0) throw std::invalid_argument("校準比例錯誤");
-    remember(index);
-    current_.scale = scale;
+    record({.index = index, .oldScale = current_.scale, .newScale = scale});
 }
 
-int FighterDocument::restore(std::vector<Edit>& from, std::vector<Edit>& to)
+void FighterDocument::apply(const FighterEdit& edit, bool forward)
 {
-    auto& edit = from.back();
-    const auto index = edit.index;
-    to.push_back({index, std::move(current_)});
-    current_ = std::move(edit.sheet);
-    from.pop_back();
-    return index;
+    if (edit.isScale()) current_.scale = forward ? edit.newScale : edit.oldScale;
+    else std::fill_n(current_.frames.begin() + edit.first, edit.last - edit.first + 1,
+        forward ? edit.after : edit.before);
 }
 
-int FighterDocument::undo() { return restore(undo_, redo_); }
-int FighterDocument::redo() { return restore(redo_, undo_); }
+int FighterDocument::undo()
+{
+    assert(canUndo());
+    const auto& edit = edits_[--cursor_];
+    apply(edit, false);
+    return edit.index;
+}
+
+int FighterDocument::redo()
+{
+    assert(canRedo());
+    const auto& edit = edits_[cursor_++];
+    apply(edit, true);
+    return edit.index;
+}
+
+int FighterDocument::jump(int step)
+{
+    assert(!edits_.empty() && step >= 0 && step <= int(edits_.size()));
+    while (cursor_ > step) undo();
+    while (cursor_ < step) redo();
+    return edits_[std::max(step - 1, 0)].index;
+}
 
 std::string FighterDocument::serialize() const
 {
@@ -184,5 +208,6 @@ void FighterDocument::save()
     }
     source_ = std::move(text);
     saved_ = current_;
+    savedCursor_ = cursor_;
 }
 }

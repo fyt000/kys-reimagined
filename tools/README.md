@@ -120,7 +120,11 @@ The optional fighter ID defaults to 000. Click the ID at the top to choose anoth
 
 Use the wheel to zoom, drag empty ground to pan and press **F** to fit the pose and its shadow. **M** swaps left and right at the same animation frame. **Q/E** rotate the 3D camera. **A/D** step through frames and **Space** plays or pauses. **G** toggles guides and **H** isolates the shadow. Compare against **已儲存** with **B** or choose **未校準** to see the original rendering.
 
-Edits default to **僅此格**. **同姿勢** applies the edit to the displayed frame range. **Z/Y** undo and redo. **S** saves the source JSON in `assets/fighter-calibration/`. Reopening the editor reads the saved source immediately. For ordinary battles and Studio captures, close the game and run `.\bootstrap.ps1 -RefreshDesktop` or the next desktop build to bake the updated packs.
+Edits default to **僅此格**. **同姿勢** applies the edit to the displayed frame range. Each drag, nudge, range edit or scale change counts as one step. **Z/Y** undo and redo. Open **編輯紀錄** with **L** to scroll through the last 128 steps for this fighter. Click a row to return to that state and frame. Editing from an earlier step replaces the later steps.
+
+Choose **試擊** (**T**) and use the arrows beside it to test eight incoming directions. **R** replays a standard ranged shot in slow motion. **J/K** step one frame at a time. **命中** returns to contact and **原落點** shows the unadjusted burst. The pose stays fixed. Only the contact effect can move toward an opaque edge inside the selection box. A three-unit margin avoids small shifts and a bounded correction allows extreme poses to miss visually. Projectile travel, penetration, timing and battle collision remain unchanged.
+
+**S** saves the source JSON in `assets/fighter-calibration/` and marks that step in the log. Saving keeps undo available. You can switch fighters and return to a saved history during this session. Discarding unsaved changes, changing the file externally or exiting the editor clears that history. Reopening the editor reads the saved source immediately. For ordinary battles and Studio captures, close the game and run `.\bootstrap.ps1 -RefreshDesktop` or the next desktop build to bake the updated packs.
 
 ### Inspect the source art
 
@@ -144,6 +148,8 @@ python -m tools capture-fighters tools/art/examples/fighters-feet.json tools/art
 ```
 
 Open the generated `index.html` locally. Each plan supplies a camera `[x,y]` for Classic or `[x,y,distance,height,azimuthDegrees]` for Paper. Each fighter is `[head,facing,style,frame,right,towardCamera]`, with offsets from the camera target, facing 0–3 and a zero-based frame within the style. Use style −1 and frame 0 for idle. Both captures use the same renderer and private save copies. The before process ignores the baked poses. Use the click overlay, mirrored stances and opposing light directions to check alignment. Stepping through poses does not simulate attack timing.
+
+For impact comparisons, set `impactFrom` on every shot in a plan. The angle starts at screen right and turns toward the camera at 90°. The optional `impactStep` runs from −32 to 12, with 0 at contact and 2 as the default. In these comparisons both sides use the same calibrated art. The before side keeps the physical contact position.
 
 ## Role data
 

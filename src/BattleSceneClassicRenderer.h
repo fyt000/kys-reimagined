@@ -30,17 +30,17 @@ class BattleSceneClassicRenderer
 public:
     struct Context
     {
-        const BattleSceneRenderCommon& common;
+        BattleSceneRenderCommon& common;
         BattleSceneMapState& battleMap;
         const BattleSceneUnitStore& sceneUnits;
         BattleLightingRenderer& lightingRenderer;
         BattleAtmosphereRenderer& atmosphere;
         const BattleAreaEffectSnapshot& areaEffects;
         const BattleGroundSlam& groundSlams;
-        const BattleAirTearing& airTearing;
+        BattleAirTearing& airTearing;
         BattleAirTearingMesh& airTearingMesh;
         const BattleStatusVfx& statusVfx;
-        const std::deque<BattleAttackEffect>& attackEffects;
+        std::deque<BattleAttackEffect>& attackEffects;
         const std::deque<BattleRoleEchoEffect>& roleEchoEffects;
         const std::deque<BattleTextEffect>& textEffects;
         const std::unordered_map<int, int>& hurtFlashTimers;

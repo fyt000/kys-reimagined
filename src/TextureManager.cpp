@@ -450,7 +450,28 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
     shadow_footprints_[slot] = decoded.shadowFootprint;
     if (slot != 0) return;
     setFrameGeometry(decoded);
-    if (TextureGroup::isFightGroup(group_info_->path)) alpha_bounds_ = logicalBounds(decoded.alphaBounds);
+    if (TextureGroup::isFightGroup(group_info_->path))
+    {
+        alpha_bounds_ = logicalBounds(decoded.alphaBounds);
+        // Sample the same image as the white flash once during upload. Ignore
+        // faint trails and thin strokes. No texture reads are needed on hit.
+        auto runs = std::make_shared<std::vector<KysChess::FighterRun>>();
+        const auto& surface = *decoded.rgba;
+        runs->reserve(h);
+        for (int y = 0; y < h; ++y)
+        {
+            const auto* row = static_cast<const Uint8*>(surface.pixels)
+                + (y * pixelsPerUnit + pixelsPerUnit / 2) * surface.pitch;
+            int left{};
+            for (int x = 0; x <= w; ++x)
+            {
+                if (x < w && row[(x * pixelsPerUnit + pixelsPerUnit / 2) * 4 + 3] >= 160) continue;
+                if (x - left >= 4) runs->push_back({int16_t(y), int16_t(left), int16_t(x)});
+                left = x + 1;
+            }
+        }
+        fighter_runs_ = std::move(runs);
+    }
     if (isBiomeKitPath(group_info_->path) && decoded.shadowFootprint.valid)
     {
         // Cache the shape of painted Classic walls, including open corners and gaps.
@@ -490,6 +511,7 @@ bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool w
         shadow_footprints_[i] = staged.shadow_footprints_[i];
     }
     alpha_bounds_ = staged.alpha_bounds_;
+    fighter_runs_ = std::move(staged.fighter_runs_);
     kit_solid_rows_ = staged.kit_solid_rows_;
     tex_white = staged.tex_white;
     tex_white_rect = staged.tex_white_rect;
@@ -653,6 +675,7 @@ void TextureWarpper::createWhiteTexture()
 void TextureWarpper::destory()
 {
     alpha_bounds_.reset();
+    fighter_runs_.reset();
     kit_solid_rows_ = {};
     for (int i = 0; i < SUB_TEXTURE_COUNT; i++)
     {
@@ -766,9 +789,13 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
         max_index_num = static_cast<int>(binary_offsets.size() / 2) - 1;
     }
 
-    const std::size_t requiredSize = std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1));
+    // Legacy pivot tables can have dangling offsets past the last sprite.
+    // Calibrated fighters have one pose for each numbered image in the pack.
+    const bool calibrated = isFightGroup(info_.path) && hasRootFile(files, "fighter-pose.txt");
+    const std::size_t requiredSize = calibrated ? indices.size()
+        : std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1));
     info_.fighterPoses.clear();
-    if (isFightGroup(info_.path) && hasRootFile(files, "fighter-pose.txt"))
+    if (calibrated)
         info_.fighterPoses = KysChess::readFighterPoses(readRootTextFile(info_, "fighter-pose.txt"), requiredSize);
     if (requiredSize > group_.size())
     {

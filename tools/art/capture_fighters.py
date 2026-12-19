@@ -3,6 +3,7 @@
 import argparse
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,16 +14,24 @@ def make_job(plan, data):
     if view not in ("classic", "paper"):
         raise ValueError("Choose classic or paper")
     camera, poses = [], []
+    impacts = any("impactFrom" in shot for shot in plan["shots"])
     for shot in plan["shots"]:
         row = shot["camera"]
         if len(row) != (5 if view == "paper" else 2):
             raise ValueError("Use [x,y] for Classic or [x,y,distance,height,angle] for Paper")
         camera.append(row)
         group = []
+        if impacts and not math.isfinite(shot.get("impactFrom", math.nan)):
+            raise ValueError("Supply a finite impactFrom angle for every shot in an impact comparison")
+        if "impactStep" in shot and (not impacts or shot["impactStep"] not in range(-32, 13)):
+            raise ValueError("Use impactStep -32 through 12 with impactFrom")
         for head, facing, style, frame, x, y in shot["fighters"]:
             if head < 0 or facing not in range(4) or style not in range(-1, 5) or frame < 0 or (style < 0 and frame):
                 raise ValueError("Invalid fighter pose")
             group.append(dict(head=head, facing=facing, style=style, frame=frame, x=x, y=y))
+            if impacts:
+                group[-1]["impactFrom"] = shot["impactFrom"]
+                group[-1]["impactStep"] = shot.get("impactStep", 2)
         if not group:
             raise ValueError("Expected at least one fighter in each shot")
         poses.append(group)
