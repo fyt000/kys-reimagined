@@ -74,6 +74,7 @@ struct BattlePreparedActorSprite
 
 struct BattleFighterShadow
 {
+    Texture* texture{};
     Rect source;
     // Source area in game units relative to the support point, y down.
     SDL_FRect region;

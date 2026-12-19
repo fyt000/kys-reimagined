@@ -9,9 +9,11 @@
 #include "WorldRenderSize.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <zlib.h>
 #include <array>
 #include <cstdlib>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -35,6 +37,11 @@ TEST_CASE("Fight sprite density keeps atlas sampling separate from anchored layo
     CHECK(crop.w == 116);
     CHECK(crop.h == 208);
     CHECK(fighter.whiteSourceRect().h == 220);
+    const auto physical = fighter.atlasCrop(fighter.whiteSourceRect(), bounds);
+    CHECK(physical.x == 54);
+    CHECK(physical.y == 206);
+    CHECK(physical.w == crop.w);
+    CHECK(physical.h == crop.h);
 
     TextureWarpper original;
     original.tex_rect[0] = {21, 36, 60, 110};
@@ -1013,6 +1020,55 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
     for (int y = 0; y < 8; ++y)
         for (int x = 0; x < 8; ++x)
             CHECK(decoded.whiteAlpha[y * 8 + x] == ((x >= 2 && x < 6 && y >= 2 && y < 6) ? 255 : 0));
+
+    // The leftmost column of the square represents a painted trail. It can
+    // stay bright or fade while the adjacent blade stays solid in both planes.
+    auto difference = [](Uint8 amount) {
+        std::array<Uint8, 64> plane{};
+        for (int y = 2; y < 6; ++y) plane[8 * y + 2] = amount;
+        constexpr auto count = static_cast<uLong>(plane.size());
+        uLongf length = compressBound(count);
+        std::string data(length, '\0');
+        REQUIRE(compress(reinterpret_cast<Bytef*>(data.data()), &length, plane.data(), count) == Z_OK);
+        data.resize(length);
+        return data;
+    };
+    for (const Uint8 removed : {0, 170})
+    {
+        auto masked = source;
+        const auto fade = removed ? difference(removed) : std::string{};
+        const auto solid = difference(255 - removed);
+        auto& bytes = masked.candidates[0].bytes;
+        auto little = [](size_t size) {
+            const auto n = static_cast<Uint32>(size);
+            return std::string(reinterpret_cast<const char*>(&n), sizeof(n));
+        };
+        auto chunk = "KYSA" + little(4 + fade.size() + solid.size()) + little(fade.size()) + fade + solid;
+        if (chunk.size() % 2) chunk += '\0';
+        bytes.insert(sizeof(image) - 48, chunk);
+        bytes.replace(4, 4, little(bytes.size() - 8));
+        CHECK(estimateSpritePixelBytes(masked) == 8 * 8 * 5);
+        auto frame = decodeSpriteCandidates(masked);
+        REQUIRE(frame.rgba);
+        REQUIRE(frame.whiteAlpha.size() == 64);
+        CHECK(frame.cropOrigin.x == 2);
+        CHECK(frame.cropOrigin.y == 2);
+        for (int x : {2, 5})
+        {
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(frame.rgba.get(), x, 3, &r, &g, &b, &a));
+            CHECK(a == 255 - removed);
+            CHECK(frame.whiteAlpha[3 * 8 + x] == 0);
+            CHECK(frame.whiteAlpha[3 * 8 + (7 - x)] == 255);
+            mirrorFighterSurface(frame);
+        }
+        // A corrupt mask falls back to the intact color WebP.
+        bytes[sizeof(image) - 48 + 12 + fade.size()] = 0;
+        const auto recovered = decodeSpriteCandidates(masked);
+        REQUIRE(recovered.rgba);
+        CHECK(recovered.whiteAlpha == decoded.whiteAlpha);
+        CHECK(snapshot(recovered.rgba.get()) == snapshot(decoded.rgba.get()));
+    }
 
     // An authored reference point distinguishes the baked path from the fallback.
     source.candidates[0].bytes[sizeof(image) - 10] = 64; // 3.0f

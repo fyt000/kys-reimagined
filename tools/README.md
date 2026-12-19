@@ -116,7 +116,7 @@ The optional fighter ID defaults to 000. Click the ID at the top to choose anoth
 | Ground contact | Drag the gold **1** or coral **2** marker or its label to the center of the corresponding sole. Hover over the 腳部特寫 close-up to drag the same points there. Use 雙腳 for two planted feet, select the foot to keep for a one-foot stance, or choose 騰空 for flight. |
 | Position and size | Drag the fighter relative to the fixed cross. Select 站位 and drag the purple handle above the head to scale the **entire pack**. |
 | Selection | Drag the cyan edge to move the fixed 72 × 120 click target. Combat geometry stays unchanged. |
-| Shadow | Choose 投影範圍 and drag the green corners to exclude effects from the shadow. Drag inside to move the rectangle. 自動 removes the crop. |
+| Shadow | **H** isolates the cast. Prefer 自動 to keep the whole weapon. If a manual crop is needed, choose 投影範圍 and drag the green corners. Drag inside to move the rectangle. 自動 removes the crop. |
 
 Use the wheel to zoom, drag empty ground to pan and press **F** to fit the pose and its shadow. **M** swaps left and right at the same animation frame. **Q/E** rotate the 3D camera. **A/D** step through frames and **Space** plays or pauses. **G** toggles guides and **H** isolates the shadow. Compare against **已儲存** with **B** or choose **未校準** to see the original rendering.
 
@@ -140,7 +140,27 @@ python -m tools fighter-sheet assets/resource/fight/fight089.zip --frames 0 20 4
 
 The [089 example](../assets/fighter-calibration/fight089.json) covers every numbered WebP exactly once with inclusive `frames` ranges. Measure `root` and `feet` from the original `index.txt` pivot in 1× units, positive right and down. The root places the art at the unit position. Keep it stable through intentional travel. Mark the lower sole first, then the far sole at its own height. Check adjacent frames and opposite facings before calling a foot raised. For example, frame 20 has two contacts ten units apart vertically. Frame 21 lifts the far leg. Use `"feet": []` for flight. Review single-foot calls with `--contacts 1`.
 
-An optional `pick` shifts the fixed 72 × 120 selection target in **scaled game units** for a lunge or leap. An optional `shadow` rectangle `[x,y,width,height]` in source units limits the caster when effects extend beyond the body. Movement and combat still use the simulation geometry.
+An optional `pick` shifts the fixed 72 × 120 selection target in **scaled game units** for a lunge or leap. An optional `shadow` rectangle `[x,y,width,height]` in pivot-relative source units clips the physical silhouette. A low blade can project past the soles without adding a ground contact. Movement and combat still use the simulation geometry.
+
+### Separate held weapons from painted effects
+
+Keep the fighter, clothing, held weapons and mounts in the physical silhouette. The shadow, white flash and visual contact search share this coverage. Short glints, sparks and swing cues stay visible by default. For oversized trails or detached spells that overlap the move's own VFX, limit the affected source frames in [trails.json](../assets/fighter-calibration/trails.json). Each range is inclusive, uses 1× source units and applies automatically to the mirrored facing.
+
+| Range | Effect on the painted layer |
+| --- | --- |
+| `[first,last,keep,end]` | Keep the effect up to `keep` units from the nearest physical pixel, then fade it out by `end`. |
+| `[first,last,x,y,width,height]` | Keep the effect only inside this window relative to the tight silhouette's top left. Use this for a hand spark beside a detached ground effect. |
+
+The physical layer always survives. Removing a range restores the original effect. The [baker](art/bake_sprites.py) stores lossless alpha differences in the staged WebP's `KYSA` chunk and keeps the compressed color stream intact. `fighter-sheet` and `view-fighter` show the original art. Refresh desktop assets and use the editor or Studio to inspect the result. Check **H** at several **Q/E** angles and use **M** to verify the other facing.
+
+To prepare replacement coverage, run [fighter_masks](art/fighter_masks.py) with the matching [layer archive](../assets/README.md) or with verified identical poses in a flattened revision. Only combine held frames whose body and weapon line up after applying their pivots.
+
+```powershell
+python -m tools.art.fighter_masks assets/resource/fight/fight058.zip --layers "$env:LOCALAPPDATA/kys-reimagined/asset-cache/fighter-sources-v1/kys-hd-fighter-sources-v2.zip" --output tmp/coverage
+python -m tools.art.fighter_masks assets/resource/fight/fight057.zip --held 5 12 --held 18 25 --output tmp/coverage
+```
+
+Review the candidate before replacing the file in [coverage](../assets/fighter-calibration/coverage/). **000** has manually separated sword arcs and **607** restores the snake head of the staff from the effects layer. Preserve these corrections when re-exporting. Each NPZ contains shared 2× uint8 alpha planes and a uint32 `frames` table with rows `[sourceID,planeID,x,y,WebPCRC]`. The offsets place the plane in the original 2× canvas. The baker rejects stale frames and coverage outside the painted alpha. Frames without a mask use the full original alpha.
 
 ### Compare battle captures
 

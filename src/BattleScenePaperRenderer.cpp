@@ -1565,21 +1565,28 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         {
             auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, anchor.z);
             const auto& r = shadow.region;
-            const auto ground = [&](int i) {
-                return BattleSceneRenderMath::paperSoleOnGround(cameraPosition, anchor, paperRight, pose->feet[i]);
+            const auto ground = [&](FPoint p) {
+                return BattleSceneRenderMath::paperSoleOnGround(cameraPosition, anchor, paperRight, p);
             };
-            const auto base = ground(0);
+            const auto foot = pose->feet[0];
+            const auto base = ground(foot);
+            if (pose->footCount)
+            {
+                const float depth = std::max(1.f, r.y + r.h);
+                const auto delta = ground({foot.x, foot.y + depth}) - base;
+                shadow.contact.groundDown = {delta.x / depth, delta.y / depth};
+            }
             if (pose->footCount == 2)
             {
-                const auto delta = ground(1) - base;
+                const auto delta = ground(pose->feet[1]) - base;
                 shadow.contact.otherGround = {delta.x, delta.y};
             }
             paper_shadow_casters_.push_back({
-                .texture = rawTex, .srcRect = shadow.source,
+                .texture = shadow.texture, .srcRect = shadow.source,
                 .anchor = base + Pointf{0, 0, shadow.lift}, .paperRight = paperRight,
                 .left = r.x, .right = r.x + r.w, .top = -r.y, .bottom = -r.y - r.h,
                 .opacity = opacity, .contentW = r.w, .contentH = r.h,
-                .contact = shadow.contact, .clampRootToGround = true,
+                .contact = shadow.contact, .clampRootToGround = !pose->footCount,
             });
             return;
         }

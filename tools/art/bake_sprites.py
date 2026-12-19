@@ -11,6 +11,7 @@ import re
 from shutil import copy2
 import struct
 import tempfile
+import zlib
 from zipfile import ZipFile
 
 
@@ -57,13 +58,123 @@ def shadow_geometry(alpha):
     return left, top, width, height, foot_left, foot_right + 1, *ref
 
 
-def bake_frame(data: bytes, fighter: bool) -> bytes:
+def fighter_masks(data, original):
+    """One 2x coverage plane per physical pose, shared by all its effect frames."""
+    if not data:
+        return {}
+    import numpy as np
+
+    with np.load(BytesIO(data), allow_pickle=False) as pack:
+        planes = {k: pack[k] for k in pack.files if k != "frames"}
+        result = {}
+        frames = pack["frames"]
+        if frames.dtype != np.uint32 or frames.ndim != 2 or frames.shape[1] != 5:
+            raise ValueError(f"Invalid fighter coverage index at {original.filename}")
+        names = set(original.namelist())
+        for i, key, x, y, crc in frames.tolist():
+            if f"{i}.webp" not in names or str(key) not in planes:
+                raise ValueError(f"Missing fighter or silhouette at {original.filename}:{i}")
+            if original.getinfo(f"{i}.webp").CRC != crc:
+                raise ValueError(f"Stale fighter silhouette at {original.filename}:{i}")
+            plane = planes[str(key)]
+            if i in result or plane.dtype != np.uint8 or plane.ndim != 2 or not plane.any():
+                raise ValueError(f"Invalid fighter silhouette at frame {i}")
+            result[i] = (plane, x, y)
+        return result
+
+
+def trail_limits(source, masks, trails):
+    """Expand the inclusive fade or keep-window ranges, once per source frame."""
+    limits = {}
+    for first, last, *trail in trails:
+        if not all(type(v) is int for v in (first, last, *trail)) or first > last:
+            raise ValueError(f"Invalid trail range in {source}")
+        fade = len(trail) == 2 and 0 <= trail[0] < trail[1]
+        window = len(trail) == 4 and min(trail[2:]) > 0
+        if not (fade or window):
+            raise ValueError(f"Invalid trail fade or window in {source}")
+        for i in range(first, last + 1):
+            if i in limits or i not in masks:
+                raise ValueError(f"Expected a single masked trail at {source}:{i}")
+            limits[i] = trail
+    return limits
+
+
+def trail_distance(body, radius):
+    """Euclidean distance in 2x pixels, capped at the end of the fade."""
+    import numpy as np
+
+    # Find the nearest covered pixel in each row, then compare neighboring
+    # rows within the fade radius. Keep the regular build free of studio deps.
+    x = np.arange(body.shape[1], dtype=np.int32)
+    solid = body >= 64
+    left = np.maximum.accumulate(np.where(solid, x, -radius), axis=1)
+    right = np.minimum.accumulate(np.where(solid, x, x.size + radius)[:, ::-1], axis=1)[:, ::-1]
+    dx2 = np.minimum(np.minimum(x - left, right - x), radius) ** 2
+    d2 = dx2.copy()
+    for dy in range(1, min(radius, body.shape[0])):
+        np.minimum(d2[dy:], dx2[:-dy] + dy * dy, out=d2[dy:])
+        np.minimum(d2[:-dy], dx2[dy:] + dy * dy, out=d2[:-dy])
+    return np.sqrt(d2)
+
+
+def fighter_coverage(alpha, mask, trail):
+    """Keep solid artwork at full coverage, even outside a shortened swing."""
+    import numpy as np
+    from PIL import Image
+
+    plane, x, y = mask
+    h, w = plane.shape
+    if x < 0 or y < 0 or x + w > alpha.width or y + h > alpha.height:
+        raise ValueError("Fighter silhouette outside its canvas")
+    painted = np.asarray(alpha)
+    body = np.zeros_like(painted)
+    body[y:y+h, x:x+w] = plane
+    if (body > painted).any():
+        raise ValueError("Fighter silhouette no longer matches the art")
+    if not trail:
+        return Image.fromarray(body), alpha
+    if len(trail) == 4:
+        # Detached spell fields can come closer to the boots than a small
+        # hand glint. Keep the glint whole in a window relative to the pose.
+        left, top, width, height = trail
+        left, top = x + left * 2, y + top * 2
+        box = np.s_[max(0, top):max(0, top + height * 2), max(0, left):max(0, left + width * 2)]
+        visible = body.copy()
+        visible[box] = painted[box]
+        return Image.fromarray(body), Image.fromarray(visible)
+    # Measure from the held artwork, not the effect canvas or combat body.
+    # A smooth fade keeps the end of a long streak from looking cut off.
+    keep, end = trail
+    distance = trail_distance(body, end * 2)
+    t = np.clip((end * 2 - distance) / ((end - keep) * 2), 0, 1)
+    visible = body + np.rint((painted - body) * t * t * (3 - 2 * t)).astype(np.uint8)
+    return Image.fromarray(body), Image.fromarray(visible)
+
+
+def mask_chunk(original, visible, body):
+    # Only the sparse differences need storage. The decoder subtracts them
+    # in order, reusing the white flash buffer for both. RIFF uses even padding.
+    import numpy as np
+
+    painted, shown, solid = map(np.asarray, (original, visible, body))
+    display = b"" if np.array_equal(painted, shown) else zlib.compress((painted - shown).tobytes())
+    raw = struct.pack("<I", len(display)) + display + zlib.compress((shown - solid).tobytes())
+    return struct.pack("<4sI", b"KYSA", len(raw)) + raw + bytes(len(raw) % 2)
+
+
+def bake_frame(data: bytes, fighter: bool, mask=None, trail=None) -> bytes:
     from PIL import Image
 
     with Image.open(BytesIO(data)) as image:
         if image.format != "WEBP" or image.is_animated or "A" not in image.getbands():
+            if mask is not None:
+                raise ValueError("Fighter coverage requires a single WebP frame with alpha")
             return data
         alpha = image.getchannel("A")
+    body = original = alpha
+    if mask is not None:
+        body, alpha = fighter_coverage(alpha, mask, trail)
     bounds = alpha.getbbox()
     if not bounds and fighter:
         return data
@@ -76,9 +187,12 @@ def bake_frame(data: bytes, fighter: bool) -> bytes:
     end_y = min(alpha.height, ((bottom + 1) // 2 + 1) * 2)
     if not fighter and (left, top, end_x, end_y) == (0, 0, alpha.width, alpha.height):
         return data
-    shadow = shadow_geometry(alpha.crop((left, top, end_x, end_y))) if fighter else (0,) * 9
+    crop = (left, top, end_x, end_y)
+    shadow = shadow_geometry(body.crop(crop)) if fighter else (0,) * 9
     chunk = CHUNK.pack(b"KYS1" if fighter else b"KYSV", CHUNK.size - 8, left, top, end_x - left, end_y - top,
                        x - left, y - top, right - x, bottom - y, *shadow)
+    if mask is not None:
+        chunk = mask_chunk(original.crop(crop), alpha.crop(crop), body.crop(crop)) + chunk
     return data[:4] + struct.pack("<I", len(data) + len(chunk) - 8) + data[8:] + chunk
 
 
@@ -172,7 +286,8 @@ def bake_calibration(data, frames, mirrors=None):
     return (str(poses[0]["scale"]) + "\n" + "\n".join(rows) + "\n").encode("ascii")
 
 
-def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"") -> None:
+def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"",
+              silhouettes: bytes = b"", trails=()) -> None:
     # Publish complete archives only. Different worktrees may populate the same cache.
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
         path = Path(tmp.name)
@@ -182,14 +297,19 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
             names = original.namelist()
             hd = fighter and "sprites@2x" in names
             mirrors = fighter_mirrors(names, original.read) if fighter else {}
+            masks = fighter_masks(silhouettes, original)
+            if masks and not hd:
+                raise ValueError(f"Fighter silhouettes require a 2x pack at {source}")
+            limits = trail_limits(source, masks, trails)
             if calibration:
                 frames = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
                 baked.writestr("fighter-pose.txt", bake_calibration(calibration, frames, mirrors))
             for entry in original.infolist():
                 data = original.read(entry)
                 if entry.filename.endswith(".webp") and entry.filename[:-5].isdecimal():
-                    if hd or int(entry.filename[:-5]) in effects:
-                        data = bake_frame(data, fighter)
+                    index = int(entry.filename[:-5])
+                    if hd or index in effects:
+                        data = bake_frame(data, fighter, masks.get(index), limits.get(index))
                 baked.writestr(entry, data)
         os.replace(path, output)
     finally:
@@ -204,15 +324,22 @@ def main():
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     version = sha256(Path(__file__).read_bytes()).digest()
+    calibration_dir = args.source.parent / "fighter-calibration"
+    trail_file = calibration_dir / "trails.json"
+    limits = json.loads(trail_file.read_bytes()) if trail_file.is_file() else {}
 
     def prepare(source):
         folder = source.parent.name
-        sidecar = args.source.parent / "fighter-calibration" / (source.stem + ".json")
+        sidecar = calibration_dir / (source.stem + ".json")
         calibration = sidecar.read_bytes() if folder == "fight" and sidecar.is_file() else b""
-        key = sha256(version + folder.encode() + source.read_bytes() + calibration).hexdigest()
+        planes = calibration_dir / "coverage" / (source.stem + ".npz")
+        masks = planes.read_bytes() if folder == "fight" and planes.is_file() else b""
+        trails = limits.get(source.stem, ()) if folder == "fight" else ()
+        key = sha256(version + folder.encode() + source.read_bytes() + calibration
+                     + masks + json.dumps(trails).encode()).hexdigest()
         cached = args.cache / (key + ".zip")
         if not cached.exists():
-            bake_pack(source, cached, folder == "fight", calibration)
+            bake_pack(source, cached, folder == "fight", calibration, masks, trails)
         target = args.stage / folder / source.name
         if (not target.exists() or target.stat().st_mtime_ns != cached.stat().st_mtime_ns
                 or target.stat().st_size != cached.stat().st_size):

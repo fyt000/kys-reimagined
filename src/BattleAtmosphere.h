@@ -186,6 +186,12 @@ struct BattleFootContact
     // The other sole relative to the support, in the source plane and on the floor.
     SDL_FPoint otherSole{};
     SDL_FPoint otherGround{};
+    // How one painted unit below a sole advances along the floor toward the camera.
+    SDL_FPoint groundDown{};
+    bool needsStance(float bottom) const
+    {
+        return otherSole.x != 0 || (bottom < 0 && (groundDown.x != 0 || groundDown.y != 0));
+    }
 };
 
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.

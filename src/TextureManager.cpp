@@ -455,20 +455,20 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
     if (TextureGroup::isFightGroup(group_info_->path))
     {
         alpha_bounds_ = logicalBounds(decoded.alphaBounds);
-        // Sample the same image as the white flash once during upload. Ignore
-        // faint trails and thin strokes. No texture reads are needed on hit.
+        // The physical mask includes held objects and excludes spell effects.
+        // Ignore thin strokes. No texture reads are needed on hit.
         auto runs = std::make_shared<std::vector<KysChess::FighterRun>>();
         const auto& surface = *decoded.rgba;
+        assert(decoded.whiteAlpha.size() == size_t(surface.w) * surface.h);
         const int sampleX = mirrored() ? pixelsPerUnit - 1 - pixelsPerUnit / 2 : pixelsPerUnit / 2;
         runs->reserve(h);
         for (int y = 0; y < h; ++y)
         {
-            const auto* row = static_cast<const Uint8*>(surface.pixels)
-                + (y * pixelsPerUnit + pixelsPerUnit / 2) * surface.pitch;
+            const auto* row = decoded.whiteAlpha.data() + (y * pixelsPerUnit + pixelsPerUnit / 2) * surface.w;
             int left{};
             for (int x = 0; x <= w; ++x)
             {
-                if (x < w && row[(x * pixelsPerUnit + sampleX) * 4 + 3] >= 160) continue;
+                if (x < w && row[x * pixelsPerUnit + sampleX] >= 160) continue;
                 if (x - left >= 4) runs->push_back({int16_t(y), int16_t(left), int16_t(x)});
                 left = x + 1;
             }

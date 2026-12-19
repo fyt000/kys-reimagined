@@ -83,13 +83,18 @@ BattleFighterShadow BattleSceneRenderCommon::fighterShadow(
     // than the estimated footprint so it reads clearly under a single boot.
     KysChess::BattleFootContact contact{0, 12.f,
         pose.footCount ? std::clamp(1.f - altitude / 40.f, 0.f, 1.f) : 0.f, .72f};
+    if (pose.footCount) contact.groundDown = {0, 1};
     if (pose.footCount == 2)
     {
         contact.otherSole = {pose.feet[1].x - foot.x, pose.feet[1].y - foot.y};
         contact.otherGround = contact.otherSole;
     }
+    // The color frame can contain an extra painted arc. Only the physical
+    // plane includes the weapon without also casting that arc on the floor.
+    const auto atlas = tex.tex_white ? tex.whiteSourceRect() : tex.sourceRect();
     return {
-        .source = tex.sourceCrop(crop),
+        .texture = tex.tex_white ? tex.tex_white : tex.tex[0],
+        .source = tex.atlasCrop(atlas, crop),
         .region = {crop.x * pose.scale - anchor.x - foot.x, crop.y * pose.scale - anchor.y - foot.y + lift,
             crop.w * pose.scale, crop.h * pose.scale},
         .lift = altitude + lift,

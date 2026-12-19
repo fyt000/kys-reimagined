@@ -556,10 +556,10 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             const auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, altitude);
             const auto& r = shadow.region;
             classic_shadow_casters_.push_back({
-                .texture = rawTex, .srcRect = shadow.source,
+                .texture = shadow.texture, .srcRect = shadow.source,
                 .footX = footX + pose->feet[0].x, .footY = footY + pose->feet[0].y,
                 .dx = -r.x, .dy = -r.y, .scaledW = r.w, .scaledH = r.h,
-                .opacity = opacity, .contact = shadow.contact, .clampRootToGround = true,
+                .opacity = opacity, .contact = shadow.contact, .clampRootToGround = !pose->footCount,
                 .altitude = shadow.lift,
             });
             return;
