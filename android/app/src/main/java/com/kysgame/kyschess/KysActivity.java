@@ -114,6 +114,8 @@ public class KysActivity extends SDLActivity {
     private String buildAssetExtractionMarker(String packagedVersion) {
         try {
             PackageInfo packageInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            // API 21–27 only expose the legacy versionCode field.
+            @SuppressWarnings("deprecation")
             long versionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                     ? packageInfo.getLongVersionCode()
                     : packageInfo.versionCode;

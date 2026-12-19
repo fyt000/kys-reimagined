@@ -98,7 +98,8 @@ template<class T>
 GameplayEffectRegistration registration()
 {
     GameplayEffectRegistration entry{T::Name};
-    T{EffectFields{.schema = &entry.parameters}};
+    // Construct the effect once so its field initializers populate the schema.
+    static_cast<void>(T{EffectFields{.schema = &entry.parameters}});
     entry.create = [](std::span<const int> values) { return std::make_shared<NamedEffect<T>>(values); };
     return entry;
 }
