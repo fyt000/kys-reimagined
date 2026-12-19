@@ -1022,6 +1022,59 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
     CHECK(decodeSpriteCandidates(source).shadowFootprint.refX == 3.5f);
 }
 
+TEST_CASE("Fighter mirrors align trimmed color, mask, shadow and independently anchored copies", "[texture][fighter]")
+{
+    DecodedSpriteSurface frame;
+    frame.rgba.reset(SDL_CreateSurface(8, 2, SDL_PIXELFORMAT_RGBA32));
+    REQUIRE(frame.rgba);
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 8; ++x)
+        {
+            const auto alpha = Uint8(8 * y + x);
+            frame.whiteAlpha.push_back(alpha);
+            REQUIRE(SDL_WriteSurfacePixel(frame.rgba.get(), x, y, 37, 55, Uint8(x), alpha));
+        }
+    frame.cropOrigin = {3, 6};
+    frame.alphaBounds = {1, 0, 4, 2};
+    frame.shadowFootprint = {{1, 0, 3, 2}, 2.5f, 2, .4f, true, 1, 4};
+    const auto original = snapshot(frame.rgba.get());
+    mirrorFighterSurface(frame);
+    Uint8 r{}, g{}, b{}, a{};
+    REQUIRE(SDL_ReadSurfacePixel(frame.rgba.get(), 1, 1, &r, &g, &b, &a));
+    CHECK(b == 6);
+    CHECK(a == 14);
+    CHECK(frame.whiteAlpha[1] == 6);
+    CHECK(frame.whiteAlpha[9] == a);
+    CHECK(frame.alphaBounds.x == 3);
+    CHECK(frame.shadowFootprint.solidBounds.x == 4);
+    CHECK(frame.shadowFootprint.refX == 4.5f);
+    CHECK(frame.shadowFootprint.slope == -.4f);
+    CHECK(frame.shadowFootprint.footLeft == 4);
+    CHECK(frame.shadowFootprint.footRight == 7);
+
+    GroupInfo group;
+    group.fighterPairs = {2, 3, 0, 1};
+    TextureWarpper owner, copy;
+    owner.group_info_ = copy.group_info_ = &group;
+    owner.num_ = 2;
+    copy.num_ = 3;
+    owner.pixelsPerUnit = copy.pixelsPerUnit = 2;
+    owner.setFrameAnchor(4, 12);
+    owner.setFrameGeometry(frame);
+    CHECK(owner.sourceIndex() == 0);
+    CHECK(owner.dx == 3);
+    CHECK(owner.dy == 6);
+    CHECK(owner.cropLeft() == 3);
+    copy.setFrameAnchor(8, 14);
+    copy.sharePixels(owner);
+    CHECK(copy.dx == -1);
+    CHECK(copy.dy == 8);
+    CHECK(copy.cropLeft() == 3);
+    mirrorFighterSurface(frame);
+    CHECK(snapshot(frame.rgba.get()) == original);
+    CHECK(frame.whiteAlpha[9] == 9);
+}
+
 TEST_CASE("shared battle pixels retain separate pivots across atlas publication", "[texture][loading]")
 {
     TextureWarpper owner, early, partial, late;

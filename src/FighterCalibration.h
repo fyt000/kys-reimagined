@@ -3,6 +3,7 @@
 #include <SDL3/SDL_rect.h>
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -13,6 +14,42 @@
 
 namespace KysChess
 {
+// Each strip stores right-up and right-down at their original IDs. The same
+// number of left-facing slots immediately after them have no image on disk.
+inline std::vector<int> pairedFighterFrames(const std::vector<bool>& stored)
+{
+    std::vector<int> pairs;
+    for (int start = 0; start < int(stored.size());)
+    {
+        int end = start;
+        while (end < int(stored.size()) && stored[end]) ++end;
+        const int count = end - start;
+        if (!count || count % 2) throw std::invalid_argument("Incomplete right-facing fighter strip");
+        for (int i = start; i < end; ++i)
+        {
+            if (i + count < int(stored.size()) && stored[i + count])
+                throw std::invalid_argument("Overlapping mirrored fighter frames");
+            pairs.push_back(i + count);
+        }
+        for (int i = start; i < end; ++i) pairs.push_back(i);
+        start = end + count;
+    }
+    return pairs;
+}
+
+// Both raw authoring coordinates and resolved battle coordinates use the
+// fighter's pivot as x = 0. Preserve which sole is nearer the camera.
+template<class Pose>
+Pose mirrorFighterPose(Pose pose)
+{
+    // Subtract from positive zero to keep zero-valued editor readouts unsigned.
+    pose.root.x = 0.f - pose.root.x;
+    pose.pick.x = 0.f - pose.pick.x;
+    for (auto& p : pose.feet) p.x = 0.f - p.x;
+    pose.shadow.x = -pose.shadow.x - pose.shadow.w;
+    return pose;
+}
+
 // Root and crop are relative to the pack's original pivot, in game units.
 // Contacts and the selection offset are resolved once into the new pivot's space.
 struct FighterPose
@@ -117,14 +154,21 @@ inline SDL_FPoint fighterContactOffset(const FighterPose& pose, std::span<const 
     return {shift.x - excess * direction.y, shift.y + excess * direction.x};
 }
 
-inline std::vector<FighterPose> readFighterPoses(const std::string& data, size_t count)
+inline std::vector<FighterPose> readFighterPoses(const std::string& data, size_t count, std::span<const int> pairs = {})
 {
+    assert(pairs.empty() || pairs.size() == count);
     std::istringstream in(data);
     float scale{};
     if (!(in >> scale) || scale <= 0) throw std::invalid_argument("Invalid fighter scale");
     std::vector<FighterPose> poses(count);
-    for (auto& pose : poses)
+    for (int index = 0; index < int(count); ++index)
     {
+        auto& pose = poses[index];
+        if (!pairs.empty() && pairs[index] < index)
+        {
+            pose = mirrorFighterPose(poses[pairs[index]]);
+            continue;
+        }
         pose.scale = scale;
         if (!(in >> pose.root.x >> pose.root.y >> pose.pick.x >> pose.pick.y >> pose.footCount)
             || pose.footCount < 0 || pose.footCount > 2)

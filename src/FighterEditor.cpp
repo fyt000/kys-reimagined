@@ -331,7 +331,7 @@ void FighterEditor::load(int head)
     const auto active = std::accumulate(counts.begin(), counts.end(), 0) * 4;
     if (!active || active > group->getTextureCount())
         throw std::runtime_error("動作與影格數量不同，請更新遊戲素材");
-    FighterDocument document(sheetPath(folder_, head), group->getTextureCount());
+    FighterDocument document(sheetPath(folder_, head), group->getTextureCount(), group->info_.fighterPairs);
     if (auto previous = historyByHead_.extract(head); previous && previous.mapped().matchesSource(document))
         document = std::move(previous.mapped());
     if (doc_ && !doc_->dirty() && !doc_->edits().empty())
@@ -418,6 +418,8 @@ void FighterEditor::update()
     {
         poses.resize(group_->getTextureCount());
         poses[index_] = live_.resolve(scale());
+        const auto& pairs = group_->info_.fighterPairs;
+        if (!pairs.empty()) poses[pairs[index_]] = mirrorFighterPose(poses[index_]);
     }
 }
 
@@ -751,7 +753,7 @@ UiTask<> FighterEditor::help(UiFlow ui)
         "拖曳藍框邊緣移動固定大小的點選區。腳部特寫也能拖曳。\n"
         "選「投影範圍」拖動綠框四角，排除不該投影的特效。\n"
         "數字 1–5 選工具，方向鍵微調。拖曳空地平移，滾輪縮放。\n\n"
-        "M 左右換向　Q / E 旋轉　F 全景　G 標記　H 只看影子\n"
+        "M 左右換向，兩側同步編輯。Q / E 旋轉　F 全景　G 標記　H 只看影子\n"
         "T 試擊，左右按鈕切換來向。按「原落點」比對修正前後。\n"
         "試擊時按 R 慢速重播，J / K 逐格查看飛行和命中。\n"
         "A / D 前後格　空白鍵 播放　B 比對存檔　Z 復原　Y 重做\n\n"
@@ -1275,8 +1277,10 @@ void FighterEditor::drawStage()
     handles_.clear();
     if (guides_) drawGuides();
     if (detail_) drawDetail();
-    const auto label = std::format("影格 {:03}  ·  {}", index_, FacingNames[facing_]);
-    Ui::panel(16, 76, 174, 36, {25, 23, 22, 212});
+    auto label = std::format("影格 {:03}  ·  {}", index_, FacingNames[facing_]);
+    const auto& pairs = group_->info_.fighterPairs;
+    if (!pairs.empty()) label += std::format("  ·  同步 {:03}", pairs[index_]);
+    Ui::panel(16, 76, pairs.empty() ? 174 : 286, 36, {25, 23, 22, 212});
     Ui::label(label, 16, 30, 86, Ui::ink);
     if (testHit_ && !plane_.shadowOnly)
     {
@@ -1416,7 +1420,7 @@ void FighterEditor::draw()
     const auto tool = drag_ ? drag_->handle.tool
         : pointer.hasMouseHover() && Stage.contains(point) ? hitAt(point).tool : Pan;
     constexpr std::array hints{"拖曳近腳落點", "拖曳遠腳落點", "拖曳人物調整站位", "拖曳藍框移動點選區",
-        "拖曳綠框調整投影範圍", "拖曳調整整套比例", "滾輪縮放 · 拖曳平移 · M 換向"};
+        "拖曳綠框調整投影範圍", "拖曳調整整套比例", "滾輪縮放  拖曳平移  M 換向"};
     if (testHit_ && !plane_.shadowOnly)
     {
         constexpr std::array from{"右", "右下", "下", "左下", "左", "左上", "上", "右上"};

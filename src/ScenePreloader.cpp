@@ -328,7 +328,8 @@ SpriteDecoder::SharedFrame* sharedFrame(SpriteDecoder& decoder, TextureWarpper& 
     if (!texture.group_info_->zip.opened() || source.candidates.size() != 1 ||
         (!source.fightSprite && !TextureGroup::isBattleVfxGroup(texture.group_info_->path))) return nullptr;
     const auto& bytes = source.candidates.front().bytes;
-    return &decoder.frame(std::hash<std::string_view>{}(bytes));
+    const auto hash = std::hash<std::string_view>{}(bytes);
+    return &decoder.frame(texture.mirrored() ? ~hash : hash);
 }
 
 bool sameFrame(const TextureWarpper& owner, const SpriteRawSource& source)
@@ -366,7 +367,7 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
             if (!loads.running() || textureReady(texture, mask)) co_return true;
             if (shared->owner && textureReady(*shared->owner, false))
             {
-                if (sameFrame(*shared->owner, *source))
+                if (texture.mirrored() == shared->owner->mirrored() && sameFrame(*shared->owner, *source))
                 {
                     texture.sharePixels(*shared->owner);
                     co_return true;

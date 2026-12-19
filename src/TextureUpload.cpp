@@ -11,6 +11,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <vector>
 
 namespace
@@ -333,6 +334,30 @@ bool rendererSupportsNativeIndex8(SDL_Renderer* renderer)
         if (formats[i] == SDL_PIXELFORMAT_INDEX8) return true;
     }
     return false;
+}
+
+void mirrorFighterSurface(DecodedSpriteSurface& decoded)
+{
+    // Flip after trimming, once, before the upload to either atlas. Keep the
+    // source crop origin so shared pixels can resolve different pivot offsets.
+    auto& surface = *decoded.rgba;
+    if (!SDL_FlipSurface(&surface, SDL_FLIP_HORIZONTAL)) throw std::runtime_error(SDL_GetError());
+    const int w = surface.w;
+    for (auto it = decoded.whiteAlpha.begin(); it != decoded.whiteAlpha.end(); it += w)
+        std::reverse(it, it + w);
+    auto flip = [w](SDL_Rect& r) { r.x = w - r.x - r.w; };
+    flip(decoded.alphaBounds);
+    auto& shadow = decoded.shadowFootprint;
+    if (shadow.valid)
+    {
+        flip(shadow.solidBounds);
+        // The reference follows pixel indices, unlike the half-open foot span.
+        shadow.refX = (w - 1) - shadow.refX;
+        shadow.slope = -shadow.slope;
+        const auto left = shadow.footLeft;
+        shadow.footLeft = Uint16(w - shadow.footRight);
+        shadow.footRight = Uint16(w - left);
+    }
 }
 
 SpriteShadowFootprint computeSpriteShadowFootprint(const SDL_Surface& surface)

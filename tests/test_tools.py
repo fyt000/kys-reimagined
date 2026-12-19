@@ -76,6 +76,50 @@ class ToolTests(FileFixture):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             bake_calibration(json.dumps(metadata), [0, 1])
 
+    def test_sparse_fighter_sources_keep_original_ids_without_baking_the_other_side(self):
+        from PIL import Image
+        from tools.art.bake_sprites import bake_pack, fighter_mirrors, fighter_poses
+        from tools.art.fighter_sheet import sheet
+
+        pack = self.folder / "fighter.zip"
+        stored = [0, 1, 4, 5, 6, 7, 12, 13]
+        image = io.BytesIO()
+        Image.new("RGBA", (64, 96), (100, 50, 30, 255)).save(image, "WEBP", lossless=True)
+        with zipfile.ZipFile(pack, "w") as archive:
+            archive.writestr("mirror-x", b"")
+            archive.writestr("sprites@2x", b"")
+            archive.writestr("fightframe.txt", "1, 1\n3, 2\n")
+            archive.writestr("index.txt", "".join(f"{i}: 12, 42\n" for i in stored))
+            for i in stored:
+                archive.writestr(f"{i}.webp", image.getvalue())
+        metadata = {"scale": 1.25, "poses": [
+            {"frames": [0, 1], "root": [2, -2], "feet": [[-2, 1]]},
+            {"frames": [4, 7], "root": [5, -6], "feet": [[-1, 0], [3, -2]]},
+            {"frames": [12, 13], "root": [0, 0], "feet": []},
+        ]}
+        baked = self.folder / "baked.zip"
+        bake_pack(pack, baked, True, json.dumps(metadata).encode())
+        with zipfile.ZipFile(baked) as archive:
+            names = archive.namelist()
+            self.assertEqual(fighter_mirrors(names, archive.read),
+                             {2: 0, 3: 1, 8: 4, 9: 5, 10: 6, 11: 7, 14: 12, 15: 13})
+            self.assertEqual(len(archive.read("fighter-pose.txt").splitlines()), 1 + len(stored))
+            self.assertEqual([n for n in names if n.endswith(".webp")], [f"{i}.webp" for i in stored])
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                fighter_mirrors([n for n in names if n != "5.webp"], archive.read)
+            with self.assertRaisesRegex(ValueError, "right-facing"):
+                fighter_mirrors([n if n != "4.webp" else "2.webp" for n in names], archive.read)
+        poses = fighter_poses(metadata)
+        self.assertEqual(sheet(pack, None, 1, 4, poses).count("<article>"), 16)
+        html = sheet(pack, [0, 2, 8], 1, 2, poses, contacts=1)
+        self.assertEqual(html.count("<article>"), 2)
+        self.assertIn('data-pose="1.25,-2,-2"', html)
+        self.assertIn("scale(-0.625,0.625)", html)
+        self.assertIn('<i style="left:95.0px;', html)
+        metadata["poses"][0]["frames"][1] = 3
+        with self.assertRaisesRegex(ValueError, "cover"):
+            bake_pack(pack, baked, True, json.dumps(metadata).encode())
+
     def test_fighter_capture_validates_camera_and_banks_without_launching_studio(self):
         from tools.art.capture_fighters import make_job, verify_targets
 
