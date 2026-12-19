@@ -6,10 +6,12 @@ import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
 import zipfile
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -33,6 +35,127 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_fighter_layers_cast_the_blade_and_only_shorten_selected_glare(self):
+        import numpy as np
+        from PIL import Image
+        from tools.art.bake_sprites import CHUNK, bake_frame, bake_pack, fighter_masks, shadow_geometry
+        from tools.art.fighter_masks import export
+
+        # Two layers on a padded frame. The knife ends well outside the torso.
+        body = np.zeros((32, 64), dtype=np.uint8)
+        body[8:28, 8:16] = 255
+        body[11:14, 16:35] = 255
+        body[12, 34] = 186
+        painted = body.copy()
+        painted[12, 34:56] = 255
+        painted[20, 18] = 120
+        original = self.folder / "fight002.zip"
+
+        def encode(plane, fmt):
+            image = Image.new("RGBA", (plane.shape[1], plane.shape[0]), (123, 78, 34, 255))
+            image.putalpha(Image.fromarray(plane))
+            output = io.BytesIO()
+            image.save(output, fmt, lossless=True)
+            return output.getvalue()
+
+        color = encode(painted, "WEBP")
+        with zipfile.ZipFile(original, "w") as z:
+            z.writestr("sprites@2x", b"")
+            z.writestr("index.txt", "0: 12, 14\n1: 12, 14\n2: 12, 14\n")
+            for i in range(3):
+                z.writestr(f"{i}.webp", color)
+        layers = io.BytesIO()
+        with zipfile.ZipFile(layers, "w") as z:
+            z.writestr("body/7.png", encode(body[8:28, 8:35], "PNG"))
+            for i in range(3):
+                z.writestr(f"fx/{i}.png", encode(painted - body, "PNG"))
+        root = "hd-fighter-sources-v2/fight002/"
+        with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+            archive.writestr(root + "layers.zip", layers.getvalue())
+            archive.writestr(root + "report.json", json.dumps({"poses": [{"k": 7, "offset": [-8, -10]}]}))
+            archive.writestr(root + "playback.json", "[7,7,7]")
+            self.assertEqual(export(original, self.folder, archive), (3, 1))
+        masks = (self.folder / "fight002.npz").read_bytes()
+        with zipfile.ZipFile(original) as z:
+            indexed = fighter_masks(masks, z)
+            self.assertIs(indexed[0][0], indexed[1][0])
+            self.assertEqual(indexed[0][1:], (8, 8))
+        with self.assertRaisesRegex(ValueError, "single WebP"):
+            bake_frame(encode(painted, "PNG"), True, indexed[0])
+        baked = self.folder / "out.zip"
+        bake_pack(original, baked, True, silhouettes=masks, trails=[[1, 1, 2, 5], [2, 2, -5, 0, 22, 4]])
+        with zipfile.ZipFile(baked) as z:
+            for i in range(3):
+                data = z.read(f"{i}.webp")
+                self.assertEqual(data[8:len(color)], color[8:])
+                self.assertEqual(struct.unpack_from("<I", data, 4)[0], len(data) - 8)
+                tag, size, x, y, w, h, *geometry = CHUNK.unpack(data[-CHUNK.size:])
+                self.assertEqual(tag, b"KYS1")
+                chunk = data[len(color):-CHUNK.size]
+                tag, length, fade = struct.unpack_from("<4sII", chunk)
+                self.assertEqual(tag, b"KYSA")
+                self.assertEqual(len(chunk), 8 + length + length % 2)
+                self.assertEqual(bool(fade), i != 0)
+                visible = np.zeros_like(body)
+                crop = np.s_[y:y+h, x:x+w]
+                visible[crop] = painted[crop]
+                if fade:
+                    delta = zlib.decompress(chunk[12:12+fade])
+                    visible[crop] -= np.frombuffer(delta, np.uint8).reshape(h, w)
+                solid = visible.copy()
+                delta = zlib.decompress(chunk[12+fade:8+length])
+                solid[crop] -= np.frombuffer(delta, np.uint8).reshape(h, w)
+                np.testing.assert_array_equal(solid, body)
+                np.testing.assert_allclose(geometry[4:], shadow_geometry(Image.fromarray(solid[crop])))
+                self.assertTrue(np.all((solid <= visible) & (visible <= painted)))
+                self.assertEqual(visible[12, 36], 255)
+                if i == 0:
+                    np.testing.assert_array_equal(visible, painted)
+                elif i == 1:
+                    self.assertEqual(visible[20, 18], 120)
+                    self.assertEqual(visible[12, 41], 128)
+                    self.assertEqual(visible[12, 52], 0)
+                else:
+                    self.assertEqual(visible[20, 18], 0)
+                    self.assertEqual(visible[12, 41], 255)
+                    self.assertEqual(visible[12, 42], 0)
+        for invalid in ([[0, 0, 3, 3]], [[0, 0, 0, 0, 0, 2]], [[0, 0, 1, 3], [0, 1, 2, 4]],
+                        [[3, 3, 1, 2]], [[1, 0, 1, 2]], [[0, 0, 0, 1.5]]):
+            with self.assertRaises(ValueError):
+                bake_pack(original, baked, True, silhouettes=masks, trails=invalid)
+        changed = self.folder / "changed.zip"
+        with zipfile.ZipFile(changed, "w") as z:
+            z.writestr("sprites@2x", b"")
+            z.writestr("0.webp", encode(body, "WEBP"))
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            bake_pack(changed, baked, True, silhouettes=masks)
+
+    def test_flattened_fighter_masks_align_held_poses_and_reject_motion(self):
+        import numpy as np
+        from PIL import Image
+        from tools.art.bake_sprites import fighter_masks
+        from tools.art.fighter_masks import export
+
+        pack = self.folder / "fight001.zip"
+        with zipfile.ZipFile(pack, "w") as z:
+            z.writestr("index.txt", "0: 0, 0\n1: 2, 0\n2: 2, 0\n")
+            for i, x in enumerate((2, 6, 11)):
+                image = Image.new("RGBA", (24, 20))
+                image.paste((0, 0, 0, 255), (x, 6, x+9, 17))
+                image.putpixel((x, i), (255, 255, 255, 255))
+                data = io.BytesIO()
+                image.save(data, "WEBP", lossless=True)
+                z.writestr(f"{i}.webp", data.getvalue())
+        self.assertEqual(export(pack, self.folder, held=[(0, 1)]), (2, 1))
+        with zipfile.ZipFile(pack) as z:
+            masks = fighter_masks((self.folder / "fight001.npz").read_bytes(), z)
+        self.assertEqual(masks[0][1:], (2, 6))
+        self.assertEqual(masks[1][1:], (6, 6))
+        np.testing.assert_array_equal(masks[0][0], np.full((11, 9), 255, np.uint8))
+        for bad in ([(1, 2)], [(0, 0)], [(0, 1), (1, 2)], [(2, 3)]):
+            with self.assertRaises(ValueError):
+                export(pack, self.folder, held=bad)
+
     def test_fighter_pose_bake_and_sheet_share_the_uncropped_pivot(self):
         from PIL import Image
         from tools.art.bake_sprites import bake_pack, bake_calibration

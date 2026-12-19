@@ -3,6 +3,7 @@
 #include <SDL3_image/SDL_image.h>
 #include <png.h>
 #include <webp/decode.h>
+#include <zlib.h>
 
 #include <algorithm>
 #include <array>
@@ -188,6 +189,55 @@ bool readBakedGeometry(std::span<const char> bytes, const SpriteRawSource& sourc
     return true;
 }
 
+// KYSA contains two lossless differences on the baked crop. First remove
+// excessive trails from the display alpha, then all remaining FX from the
+// existing white flash mask. No additional surface or GPU texture is needed.
+bool readFighterCoverage(std::span<const char> bytes, DecodedSpriteSurface& decoded)
+{
+    auto& surface = *decoded.rgba;
+    auto& alpha = decoded.whiteAlpha;
+    bytes = bytes.subspan(12); // RIFF size and WEBP tag
+    while (bytes.size() >= 8)
+    {
+        Uint32 length{};
+        std::memcpy(&length, bytes.data() + 4, sizeof(length));
+        const auto padding = length & 1;
+        if (length > bytes.size() - 8 || padding > bytes.size() - 8 - length) return false;
+        if (std::memcmp(bytes.data(), "KYSA", 4) == 0)
+        {
+            if (length < 4) return false;
+            Uint32 display{};
+            std::memcpy(&display, bytes.data() + 8, sizeof(display));
+            if (display >= length - 4) return false;
+            const auto* src = reinterpret_cast<const Bytef*>(bytes.data() + 12);
+            alpha.resize(size_t(surface.w) * surface.h);
+            const auto subtract = [&](const Bytef* data, Uint32 size, bool changeDisplay) {
+                auto count = static_cast<uLongf>(alpha.size());
+                if (uncompress(alpha.data(), &count, data, size) != Z_OK || count != alpha.size()) return false;
+                for (int y = 0; y < surface.h; ++y)
+                {
+                    auto* row = static_cast<Uint8*>(surface.pixels) + y * surface.pitch;
+                    auto* mask = alpha.data() + y * surface.w;
+                    for (int x = 0; x < surface.w; ++x)
+                    {
+                        auto& pixel = row[x * 4 + 3];
+                        if (mask[x] > pixel) return false;
+                        const auto remaining = Uint8(pixel - mask[x]);
+                        if (changeDisplay) pixel = remaining;
+                        else mask[x] = remaining;
+                    }
+                }
+                return true;
+            };
+            if (display && !subtract(src, display, true)) return false;
+            return subtract(src + display, length - 4 - display, false);
+        }
+        bytes = bytes.subspan(8 + size_t(length) + padding);
+    }
+    analyzeRgbaAlpha(surface, nullptr, &alpha);
+    return true;
+}
+
 DecodedSpriteSurface decodeBakedSprite(std::span<const char> bytes, const SpriteRawSource& source)
 {
     WebPDecoderConfig config{};
@@ -213,7 +263,11 @@ DecodedSpriteSurface decodeBakedSprite(std::span<const char> bytes, const Sprite
 
     decoded.cropOrigin = {frame.x / source.pixelsPerUnit, frame.y / source.pixelsPerUnit};
     decoded.alphaBounds = {frame.alphaX, frame.alphaY, frame.alphaWidth, frame.alphaHeight};
-    if (source.fightSprite || source.extractWhiteAlpha) analyzeRgbaAlpha(surface, nullptr, &decoded.whiteAlpha);
+    if (source.fightSprite)
+    {
+        if (!readFighterCoverage(bytes, decoded)) return {};
+    }
+    else if (source.extractWhiteAlpha) analyzeRgbaAlpha(surface, nullptr, &decoded.whiteAlpha);
     if (source.computeShadowFootprint && frame.solidWidth)
         decoded.shadowFootprint = {{frame.solidX, frame.solidY, frame.solidWidth, frame.solidHeight},
             frame.refX, frame.refY, frame.slope, true, frame.footLeft, frame.footRight};

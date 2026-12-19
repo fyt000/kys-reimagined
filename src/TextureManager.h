@@ -103,12 +103,12 @@ struct TextureWarpper
         return {x, y, (pixels.x + pixels.w + pixelsPerUnit - 1) / pixelsPerUnit - x,
             (pixels.y + pixels.h + pixelsPerUnit - 1) / pixelsPerUnit - y};
     }
-    Rect sourceCrop(Rect logical, int i = 0) const
+    Rect atlasCrop(Rect src, Rect logical) const
     {
-        const auto src = sourceRect(i);
         return {src.x + logical.x * pixelsPerUnit, src.y + logical.y * pixelsPerUnit,
             logical.w * pixelsPerUnit, logical.h * pixelsPerUnit};
     }
+    Rect sourceCrop(Rect logical, int i = 0) const { return atlasCrop(sourceRect(i), logical); }
 
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;

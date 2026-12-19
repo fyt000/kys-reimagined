@@ -95,6 +95,64 @@ TEST_CASE("Two planted soles stay in the cast mesh as the sun turns", "[battle][
     }
 }
 
+TEST_CASE("A low blade continues along the floor without adding a contact", "[battle][atmosphere][fighter]")
+{
+    int token{};
+    auto* texture = reinterpret_cast<SDL_Texture*>(&token);
+    for (const float dx : {-22.f, 0.f, 22.f})
+    {
+        BattleFootContact feet{0, 12, 1, .72f};
+        if (dx) feet.otherSole = feet.otherGround = {dx, -9};
+        feet.groundDown = {0, 1};
+        const SDL_Rect src{12, 6, 160, 220};
+        const BattleSilhouetteCaster classic{
+            .texture = texture, .srcRect = src, .footX = 180, .footY = 240,
+            .dx = 40, .dy = 95, .scaledW = 80, .scaledH = 110, .contact = feet};
+        feet.groundDown = {.25f, 2};
+        if (dx) feet.otherGround = {dx - 2.25f, -18};
+        const BattlePaperSilhouetteCaster paper{
+            .texture = texture, .srcRect = src, .anchor = {180, 240}, .paperRight = {1, 0},
+            .left = -40, .right = 40, .top = 95, .bottom = -15, .contact = feet};
+        for (const BattleSunLight sun : {BattleSunLight{135, 45}, BattleSunLight{225, 35}})
+        {
+            std::vector<SDL_Vertex> vertices;
+            std::vector<int> indices;
+            BattleAtmosphere::appendClassicSilhouetteQuad(sun, classic, false, 256, 256, 720, 480, vertices, indices);
+            std::vector<BattleGroundQuad> quads;
+            BattleAtmosphere::appendPaperSilhouette(sun, paper, false, 256, 256, quads);
+            // The final source row survives on both sides of the stance. It
+            // maps to the same floor position even when the sun changes.
+            for (float x : {-40.f, 40.f})
+            {
+                const float u = (92 + 2 * x) / 256;
+                const float v = 226.f / 256;
+                bool foundClassic{}, foundPaper{};
+                for (const auto& p : vertices)
+                {
+                    if (p.tex_coord.x != u || p.tex_coord.y != v) continue;
+                    CHECK(std::abs(p.position.x - (180 + x)) < .001f);
+                    CHECK(std::abs(p.position.y - 255) < .001f);
+                    foundClassic = true;
+                }
+                for (const auto& q : quads)
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        if (q.u[i] != u || q.v[i] != v) continue;
+                        CHECK(std::abs(q.wx[i] - (183.75f + x)) < .001f);
+                        CHECK(std::abs(q.wy90[i] - 270) < .001f);
+                        foundPaper = true;
+                    }
+                CHECK(foundClassic);
+                CHECK(foundPaper);
+            }
+            vertices.clear();
+            indices.clear();
+            BattleAtmosphere::appendClassicContactShadowQuad(classic, 720, 480, vertices, indices, true);
+            CHECK(vertices.size() == (dx ? 8 : 4));
+        }
+    }
+}
+
 TEST_CASE("A cropped two-foot cast clips at the ground and at the visible hem", "[battle][atmosphere][fighter]")
 {
     int token{};

@@ -260,12 +260,15 @@ void projectStance(const BattleFootContact& feet, SDL_FPoint base, SDL_FPoint ri
     const SDL_FPoint adjust{feet.otherGround.x - dx * right.x - height * ray.x,
         feet.otherGround.y - dx * right.y - height * ray.y};
     const float knee = std::clamp(std::max(52.f, height + 32.f), bottom, top);
-    const float edge = std::min(.38f, feet.halfWidth / std::abs(dx));
+    const float edge = dx ? std::min(.38f, feet.halfWidth / std::abs(dx)) : 0.f;
     const auto project = [&](float x, float z) {
-        const float across = std::clamp((x / dx - edge) / (1 - 2 * edge), 0.f, 1.f);
+        const float across = dx ? std::clamp((x / dx - edge) / (1 - 2 * edge), 0.f, 1.f) : 0.f;
         const float weight = across * std::clamp((knee - z) / std::max(1.f, knee - height), 0.f, 1.f);
-        return SDL_FPoint{base.x + x * right.x + z * ray.x + weight * adjust.x,
-            base.y + x * right.y + z * ray.y + weight * adjust.y};
+        // A low blade can extend past both boots. Past the local sole, its
+        // painted depth lies on the floor and must never cast back at the sun.
+        const float below = std::max(0.f, weight * height - z);
+        return SDL_FPoint{base.x + x * right.x + (z + below) * ray.x + weight * adjust.x + below * feet.groundDown.x,
+            base.y + x * right.y + (z + below) * ray.y + weight * adjust.y + below * feet.groundDown.y};
     };
     auto strip = [&](float x0, float x1, float z0, float z1) {
         if (x1 <= x0 || z0 <= z1) return;
@@ -283,6 +286,13 @@ void projectStance(const BattleFootContact& feet, SDL_FPoint base, SDL_FPoint ri
             .topAlphaScale = std::lerp(kSilhouetteTipAlpha, 1.f, t0) / opacity,
         });
     };
+    const float sole = std::clamp(0.f, bottom, top);
+    if (!dx)
+    {
+        strip(left, left + width, top, sole);
+        strip(left, left + width, sole, bottom);
+        return;
+    }
     strip(left, left + width, top, knee);
     const auto cut = [&](float x) { return std::clamp(x, left, left + width); };
     const float a = std::min(0.f, dx), b = std::max(0.f, dx);
@@ -291,7 +301,8 @@ void projectStance(const BattleFootContact& feet, SDL_FPoint base, SDL_FPoint ri
     for (int i = 0; i < 5; ++i)
     {
         strip(xs[i], xs[i + 1], knee, split);
-        strip(xs[i], xs[i + 1], split, bottom);
+        strip(xs[i], xs[i + 1], split, sole);
+        strip(xs[i], xs[i + 1], sole, bottom);
     }
 }
 
@@ -1769,9 +1780,10 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     const float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
     const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
 
-    if (caster.contact.otherSole.x != 0)
+    if (caster.contact.needsStance(caster.dy - caster.scaledH))
     {
-        const float bottom = std::max(0.f, caster.dy - caster.scaledH);
+        const float bottom = caster.clampRootToGround ? std::max(0.f, caster.dy - caster.scaledH)
+                                                     : caster.dy - caster.scaledH;
         if (caster.dy <= bottom) return;
         const float endV = std::lerp(v0, v1, (caster.dy - bottom) / caster.scaledH);
         projectStance(caster.contact, support, {1, 0}, offset, -caster.dx,
@@ -1978,7 +1990,7 @@ void BattleAtmosphere::appendPaperSilhouette(const BattleSunLight& sun, const Ba
 {
     BattleGroundQuad quad{};
     if (!buildPaperSilhouetteQuad(sun, caster, radial, texW, texH, quad)) return;
-    if (caster.contact.otherSole.x == 0)
+    if (!caster.contact.needsStance(caster.bottom))
     {
         quads.push_back(quad);
         return;
@@ -1993,7 +2005,8 @@ void BattleAtmosphere::appendPaperSilhouette(const BattleSunLight& sun, const Ba
     }
     projectStance(caster.contact, support,
         {caster.paperRight.x, caster.paperRight.y}, ray, caster.left, caster.right - caster.left, caster.top,
-        std::max(caster.bottom, 0.f), {quad.u[0], quad.v[0]}, {quad.u[2], quad.v[2]}, quad.color, emit);
+        caster.clampRootToGround ? std::max(caster.bottom, 0.f) : caster.bottom,
+        {quad.u[0], quad.v[0]}, {quad.u[2], quad.v[2]}, quad.color, emit);
 }
 
 // Offset from the support cell in world pixels. Paper wall boxes start at the
