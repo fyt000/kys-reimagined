@@ -1534,10 +1534,13 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         preparedActors,
         ctx.sceneUnits,
         ctx.hurtFlashTimers,
+        ctx.attackEffects,
+        ctx.airTearing,
+        ctx.groundSlams,
+        ctx.areaEffects,
         ctx.isFormationPreview,
         ctx.battleEnded,
-        viewDir,
-        paperRight);
+        {cameraPosition, paperRight});
 
     paper_shadow_casters_.clear();
     auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity,
@@ -2158,15 +2161,16 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
         for (const auto& wave : ctx.airTearing.waves())
         {
+            const auto p = *wave.displayPosition;
             if ((!ctx.common.visibleInFog(wave.position, ctx.isFormationPreview)
                     && (wave.targetUnitId < 0
                         || !ctx.common.unitVisibleInFog(ctx.sceneUnits, wave.targetUnitId, ctx.isFormationPreview)))
-                || camera.getDepth(wave.position) <= camera.getNearPlane())
+                || camera.getDepth(p) <= camera.getNearPlane())
             {
                 continue;
             }
-            const auto p0 = camera.project(wave.position);
-            const auto p1 = camera.project(wave.position + paperRight * 24.0f);
+            const auto p0 = camera.project(p);
+            const auto p1 = camera.project(p + paperRight * 24.0f);
             const float worldToScreen = std::hypot((p1.x - p0.x) * scale.x, (p1.y - p0.y) * scale.y) / 24.0f;
             rings.push_back(BattleAirTearing::project(wave, {p0.x * scale.x, p0.y * scale.y}, worldToScreen));
         }

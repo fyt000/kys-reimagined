@@ -113,6 +113,11 @@ struct TextureWarpper
         if (!group_info_ || group_info_->fighterPoses.empty()) return nullptr;
         return &group_info_->fighterPoses[num_];
     }
+    std::span<const KysChess::FighterRun> fighterRuns() const
+    {
+        return fighter_runs_ ? std::span<const KysChess::FighterRun>(*fighter_runs_)
+                             : std::span<const KysChess::FighterRun>{};
+    }
 
     using RawCandidate = SpriteRawCandidate;
     using RawSource = SpriteRawSource;
@@ -138,6 +143,7 @@ struct TextureWarpper
         dx = authoredAnchor_.x - source.cropLeft();
         dy = authoredAnchor_.y - (source.authoredAnchor_.y - source.dy);
         alpha_bounds_ = source.alpha_bounds_;
+        fighter_runs_ = source.fighter_runs_;
         shadow_footprints_[0] = source.shadow_footprints_[0];
         copyRegions(source);
         if (source.isUploadPending())
@@ -186,6 +192,7 @@ private:
     void recordFrameGeometry(int slot, const DecodedSpriteSurface& decoded);
     void destory();
     std::optional<Rect> alpha_bounds_;
+    std::shared_ptr<const std::vector<KysChess::FighterRun>> fighter_runs_;
     std::array<Uint16, 16> kit_solid_rows_{}; // Primary Classic tile, one bit per sampled texel.
     SpriteShadowFootprint shadow_footprints_[SUB_TEXTURE_COUNT]{};
 };

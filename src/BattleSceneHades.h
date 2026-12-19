@@ -60,6 +60,9 @@ public:
     {
         int head, facing, style, frame;
         float x{}, y{};
+        std::optional<float> impactFrom;
+        bool rawImpact{};
+        int impactStep = 2;
     };
     void previewFighters(const Framing& frame, std::span<const PreviewFighter> poses, BattleFighterView* view = nullptr);
     const auto& pieceHitTargets() const { return piece_hit_targets_; }

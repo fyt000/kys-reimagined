@@ -114,6 +114,128 @@ TEST_CASE("Editor rejects malformed contacts, incomplete sheets and conflicting 
     CHECK(line == "edited externally");
 }
 
+TEST_CASE("The editable history walks held poses, frame changes and pack scale one step at a time", "[fighter][editor]")
+{
+    SheetFile file;
+    FighterDocument doc(file.path, 6);
+    const auto original = doc.marks(1);
+    auto next = original;
+    next.feet[1].y -= 2;
+    doc.change(1, next, true);
+    doc.change(1, next, false);
+    doc.resize(doc.scale(), 2);
+    REQUIRE(doc.edits().size() == 1);
+    const auto& first = doc.edits().front();
+    CHECK(first.index == 1);
+    CHECK(first.first == 0);
+    CHECK(first.last == 2);
+    CHECK(first.before == original);
+    CHECK(first.after == next);
+    CHECK(doc.cursor() == 1);
+    doc.save();
+    CHECK(doc.savedCursor() == 1);
+    doc.resize(1.5f, 4);
+    auto picked = doc.marks(5);
+    picked.pick = {7, -50};
+    doc.change(5, picked, false);
+    CHECK(doc.undo() == 5);
+    CHECK(doc.marks(5).pick == UiPoint{});
+    CHECK(doc.undo() == 4);
+    CHECK_FALSE(doc.dirty());
+    CHECK(doc.undo() == 1);
+    CHECK(doc.marks(2) == original);
+    CHECK(doc.dirty());
+    CHECK(doc.redo() == 1);
+    CHECK(doc.redo() == 4);
+    CHECK(doc.redo() == 5);
+    CHECK(doc.marks(5) == picked);
+    CHECK(doc.jump(0) == 1);
+    CHECK(doc.marks(1) == original);
+    CHECK(doc.jump(3) == 5);
+    CHECK(doc.marks(1) == next);
+    CHECK(doc.scale() == 1.5f);
+    CHECK(doc.jump(0) == 1);
+    doc.resize(1.1f, 3);
+    CHECK_FALSE(doc.savedCursor().has_value());
+    CHECK_FALSE(doc.canRedo());
+    CHECK(doc.edits().size() == 1);
+    CHECK(doc.savedMarks(1) == next);
+    CHECK(doc.dirty());
+}
+
+TEST_CASE("The oldest recorded step advances when the history fills", "[fighter][editor]")
+{
+    SheetFile file;
+    FighterDocument doc(file.path, 6);
+    for (int i = 1; i <= FighterDocument::HistoryLimit + 4; ++i)
+    {
+        auto m = doc.marks(5);
+        m.pick.x = float(i);
+        doc.change(5, m, false);
+        if (i == 6) doc.save();
+    }
+    REQUIRE(doc.edits().size() == FighterDocument::HistoryLimit);
+    CHECK(doc.cursor() == FighterDocument::HistoryLimit);
+    CHECK(doc.savedCursor() == 2);
+    doc.jump(0);
+    CHECK_FALSE(doc.canUndo());
+    CHECK(doc.marks(5).pick.x == 4);
+    doc.jump(2);
+    CHECK_FALSE(doc.dirty());
+    doc.jump(FighterDocument::HistoryLimit);
+    CHECK_FALSE(doc.canRedo());
+    CHECK(doc.marks(5).pick.x == FighterDocument::HistoryLimit + 4);
+}
+
+TEST_CASE("Only the contact burst can move toward a visible edge", "[fighter][battle][vfx]")
+{
+    FighterPose pose{1};
+    std::vector<FighterRun> runs;
+    for (int16_t y = 0; y < 92; ++y) runs.push_back({y, 10, 40});
+    const Pointf anchor{320, 256, 12};
+    const BattleFighterProjection flat;
+    const auto approach = [&](float x, float y) {
+        return flat.contactOffset(pose, runs, 25, 100, anchor, anchor + Pointf{x, 0, -y}, {1, 0});
+    };
+    CHECK(approach(7, -70).norm() == 0);
+    CHECK(approach(-17, -36).norm() == 0);
+    CHECK(approach(-54, -68).x == Catch::Approx(36).margin(.02));
+    CHECK(approach(54, -68).x == Catch::Approx(-36).margin(.02));
+    CHECK(approach(200, -68).norm() <= 52.01f);
+    CHECK(std::abs(approach(-54, 100).z) <= 16.01f);
+    CHECK(flat.contactOffset(pose, {}, 25, 100, anchor, {150, 100}, {1, 0}).norm() == 0);
+    for (const float angle : {0.f, .75f, 2.4f, -1.8f})
+    {
+        const auto eye = anchor + Pointf{420 * std::cos(angle), 420 * std::sin(angle), 210};
+        const Camera camera(eye, anchor, 1280, 720, 60, 8);
+        const BattleFighterProjection paper{eye, camera.right()};
+        const auto hit = anchor + Pointf{0, 0, 68} - camera.right() * 54;
+        const auto contact = eye + (hit - eye) * .85f;
+        const auto shift = paper.contactOffset(pose, runs, 25, 100, anchor, contact, camera.right());
+        const auto expected = camera.project(hit + camera.right() * 36);
+        const auto actual = camera.project(contact + shift);
+        CHECK(actual.x == Catch::Approx(expected.x).margin(.05));
+        CHECK(actual.y == Catch::Approx(expected.y).margin(1));
+    }
+    BattleAttackEffect shot;
+    shot.AttackForm = Battle::BattleAttackForm::Ranged;
+    shot.WugongVfx = BattleVfxProfile{};
+    shot.Through = 1;
+    shot.ImpactFrames = BattleImpactLightFrames;
+    shot.Pos = shot.ImpactPosition = {16, 4};
+    const auto raw = battleAttackSpriteSamples(shot, shot.Pos).back().position;
+    shot.ContactOffset = Pointf{30, 0, -5};
+    CHECK((battleAttackSpriteSamples(shot, shot.Pos).back().position - raw).norm() == 0);
+    shot.WugongPhase = BattleVfxPhase::Impact;
+    const auto burst = battleAttackSpriteSamples(shot, shot.Pos).back().position;
+    CHECK((burst - raw - *shot.ContactOffset).norm() == 0);
+    std::vector<BattleFogLight> lights;
+    appendBattleAttackLights(lights, shot, shot.Pos);
+    REQUIRE(lights.size() == 2);
+    CHECK((lights.back().position - burst).norm() == 0);
+    CHECK(shot.ImpactPosition.x == 16);
+}
+
 TEST_CASE("Direct edits round trip between the billboard and the canvas in both views", "[fighter][editor]")
 {
     BattleFighterView view;

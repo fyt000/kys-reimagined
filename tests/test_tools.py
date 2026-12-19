@@ -84,6 +84,10 @@ class ToolTests(FileFixture):
         job = make_job(plan, self.folder)
         self.assertEqual(job["frames"], 1)
         self.assertEqual(job["poses"][0][0]["frame"], 5)
+        impacts = make_job({"view": "paper", "shots": [dict(shot, impactFrom=180)]}, self.folder)
+        self.assertEqual(impacts["poses"][0][0]["impactFrom"], 180)
+        with self.assertRaisesRegex(ValueError, "impactFrom"):
+            make_job({"view": "paper", "shots": [shot, dict(shot, impactFrom=0)]}, self.folder)
         self.assertFalse(job["fog"])
         with self.assertRaisesRegex(ValueError, "Invalid fighter"):
             make_job({"view": "paper", "shots": [dict(shot, fighters=[[1, 4, 0, 0, 0, 0]])]}, self.folder)

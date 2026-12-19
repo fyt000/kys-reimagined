@@ -52,6 +52,7 @@ public:
     };
 
     explicit BattleSceneFrameApplier(Bindings bindings);
+    void applyVisualEvent(const KysChess::Battle::BattleVisualEvent& event) const;
 
     void apply(
         const KysChess::Battle::BattlePresentationFrame& frame,
@@ -71,7 +72,7 @@ private:
         const KysChess::Battle::BattlePresentationFrame& frame,
         BattleSceneCameraBounds cameraBounds,
         bool manualCameraEnabled) const;
-    void applyVisualEvent(const KysChess::Battle::BattleVisualEvent& event) const;
+    void spawnContact(const BattleAttackEffect& projectile, int targetUnitId, bool strong) const;
     void applyImpactEvent(const KysChess::Battle::BattleVisualEvent& event, BattleSceneFrameEffects& effects) const;
     void spawnFloatingText(const KysChess::Battle::BattleVisualEvent& event) const;
     void spawnRoleEffect(const KysChess::Battle::BattleVisualEvent& event) const;
@@ -80,7 +81,6 @@ private:
     void spawnProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
     void moveProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
     void impactProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
-    void spawnContact(const BattleAttackEffect& projectile, int targetUnitId, bool strong) const;
     void expireProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
     void dissipateProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
     void bounceProjectile(const KysChess::Battle::BattleVisualEvent& event) const;

@@ -1,6 +1,7 @@
 #include "BattleSceneHades.h"
 #include "ChessBattleMapDefinition.h"
 #include "battle/BattlePresentation.h"
+#include "battle/BattleRuntimeRules.h"
 #include "ChessAutomaticAdvanceResult.h"
 #include "ChessProgressionPlan.h"
 #include "GameUtil.h"
@@ -32,6 +33,7 @@
 #include <cstdint>
 #include <format>
 #include <memory_resource>
+#include <numbers>
 #include <utility>
 
 namespace
@@ -293,8 +295,7 @@ void BattleSceneHades::drawBackground()
     bar_hit_targets_.clear();
     status_bar_draws_.clear();
     const bool isFormationPreview = formation_preview_runtime_.has_value();
-    render_common_.updateFogOfWar(
-        scene_units_, attack_effects_, ground_slams_, area_effects_, isFormationPreview);
+    render_common_.updateFogOfWar(scene_units_);
     if (focus_.unitId() >= 0 && !render_common_.unitVisibleInFog(scene_units_, focus_.unitId(), isFormationPreview))
         dismissPieceInspector();
     if (const auto position = focus_.followPosition(scene_units_))
@@ -951,6 +952,7 @@ void BattleSceneHades::previewFighters(const Framing& frame, std::span<const Pre
     const Pointf right = paperView() ? Pointf{-std::sin(angle), std::cos(angle)} : Pointf{1, 0};
     const Pointf toward = paperView() ? Pointf{std::cos(angle), std::sin(angle)} : Pointf{0, 1};
     BattleRuntimeState state;
+    const auto rules = makeHadesBattleRuntimeRules(TILE_W, COORD_COUNT);
     for (const auto& pose : poses)
     {
         auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", pose.head));
@@ -972,6 +974,39 @@ void BattleSceneHades::previewFighters(const Framing& frame, std::span<const Pre
     render_common_.fighterView = view;
     formation_preview_runtime_.emplace(std::move(state));
     initializeScenePresentationUnits(initializeSceneRuntime(*formation_preview_runtime_));
+    attack_effects_.clear();
+    for (const auto& unit : scene_units_.runtimeUnits())
+    {
+        const auto& pose = poses[unit.id];
+        if (!pose.impactFrom) continue;
+        const float from = *pose.impactFrom * std::numbers::pi_v<float> / 180;
+        // Reproduce a radial approach at the match's standard speed and hit
+        // radius. Feed the same events as combat, with a fixed target pose.
+        const auto towardTarget = right * -std::cos(from) + toward * -std::sin(from);
+        BattleVisualEvent shot;
+        shot.type = pose.impactStep < 0 ? BattleVisualEventType::ProjectileMoved : BattleVisualEventType::ProjectileHit;
+        shot.attackForm = BattleAttackForm::Ranged;
+        shot.visualEffectId = KysChess::VFX_DEFAULT_WUGONG;
+        shot.targetUnitId = shot.effectId = unit.id;
+        shot.velocity = towardTarget * rules.castGeometry.projectileSpeed;
+        shot.position = unit.motion.position - towardTarget * rules.meleeAttackHitRadius
+            + shot.velocity * std::min(pose.impactStep, 0);
+        shot.durationFrames = 48;
+        const auto first = attack_effects_.size();
+        frame_applier_.applyVisualEvent(shot);
+        for (size_t i = first; i < attack_effects_.size(); ++i)
+        {
+            auto& effect = attack_effects_[i];
+            if (pose.impactStep < 0) effect.Frame = 32 + pose.impactStep;
+            else
+            {
+                effect.Frame += pose.impactStep;
+                effect.ImpactFrames = std::max(0, effect.ImpactFrames - pose.impactStep);
+            }
+            if (pose.rawImpact) effect.ContactOffset = Pointf{};
+        }
+    }
+    std::erase_if(attack_effects_, [](const BattleAttackEffect& effect) { return effect.Frame >= effect.TotalFrame; });
     setFraming(frame);
 }
 

@@ -46,10 +46,13 @@ struct StudioFighterPreview
         for (const auto& pose : job["poses"][index])
         {
             const auto head = pose["head"].as<int>();
-            if (job["baseline"].as<bool>())
+            const bool before = job["baseline"].as<bool>();
+            std::optional<float> impact;
+            if (pose["impactFrom"]) impact = pose["impactFrom"].as<float>();
+            if (before && !impact)
                 TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head))->info_.fighterPoses.clear();
             poses.push_back({head, pose["facing"].as<int>(), pose["style"].as<int>(-1), pose["frame"].as<int>(0),
-                pose["x"].as<float>(), pose["y"].as<float>()});
+                pose["x"].as<float>(), pose["y"].as<float>(), impact, before, pose["impactStep"].as<int>(2)});
         }
         scene.previewFighters(frame, poses);
     }
