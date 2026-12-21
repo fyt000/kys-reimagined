@@ -28,7 +28,19 @@ $options = @(
     '-DCMAKE_CONFIGURATION_TYPES=Release', '-DBUILD_TESTING=OFF', '-DKYS_BUILD_CHESS_CLI=OFF',
     "-DKYS_IOS_VERSION=$Version", "-DKYS_IOS_BUILD=$BuildNumber"
 )
-cmake @options
+try {
+    cmake @options
+} catch {
+    # vcpkg reports local log paths which disappear when the runner is recycled.
+    Get-ChildItem "$env:VCPKG_ROOT/buildtrees" -File -Recurse -Filter '*.log' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Length -and $_.Name -match '-(out|err)\.log$' } |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 4 |
+        ForEach-Object {
+            Write-Host $_.FullName
+            Get-Content -LiteralPath $_.FullName -Tail 40
+        }
+    throw
+}
 cmake --build $build --config Release --target kys --parallel 3
 
 $app = (Get-Content -Raw -LiteralPath "$build/app-Release.txt").Trim()

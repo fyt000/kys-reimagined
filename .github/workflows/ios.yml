@@ -50,6 +50,8 @@ jobs:
         with:
           repository: microsoft/vcpkg
           ref: ${{ steps.tools.outputs.baseline }}
+          # The pinned registry can select older port trees, e.g. boost-unordered.
+          fetch-depth: 0
           path: build/vcpkg
           persist-credentials: false
       - uses: actions/cache/restore@v5
