@@ -3,7 +3,6 @@
 #include "yaml-cpp/yaml.h"
 #include <algorithm>
 #include <format>
-#include <print>
 
 namespace KysChess
 {

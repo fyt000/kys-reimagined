@@ -3,6 +3,9 @@
 #include "SystemSettings.h"
 #include "TextureUpload.h"
 #include "WorldRenderSize.h"
+#ifdef SDL_PLATFORM_IOS
+#include "IOSPlatform.h"
+#endif
 #ifdef _WIN32
 #include <boost/algorithm/string/predicate.hpp>
 #include <ranges>
@@ -63,10 +66,10 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     const auto driver = std::ranges::find_if(renderers, [&](auto name) { return boost::iequals(name, str); });
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver == renderers.end() ? defaults.c_str() : driver->data());
 #endif
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS) || defined(__EMSCRIPTEN__)
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     SDL_SetHint(SDL_HINT_PEN_TOUCH_EVENTS, "0");
@@ -89,7 +92,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     {
         return -1;
     }
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS) || defined(__EMSCRIPTEN__)
     SDL_SetEventEnabled(SDL_EVENT_PINCH_BEGIN, false);
     SDL_SetEventEnabled(SDL_EVENT_PINCH_UPDATE, false);
     SDL_SetEventEnabled(SDL_EVENT_PINCH_END, false);
@@ -112,6 +115,10 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     else
     {
         Prop props;
+#ifdef SDL_PLATFORM_IOS
+        props.set(SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+        props.set(SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true);
+#endif
         props.set(SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
         props.set(SDL_PROP_WINDOW_CREATE_MAXIMIZED_BOOLEAN, maximized);
         props.set(SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, frame_sink_ != nullptr);
@@ -130,7 +137,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     }
 #endif
     renderer_ = SDL_GetRenderer(window_);
-    std::print("{}\n", SDL_GetError());
+    LOG("{}\n", SDL_GetError());
     if (renderer_ == nullptr)
     {
         Prop props;
@@ -143,7 +150,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     const char* rendererName = SDL_GetRendererName(renderer_);
     software_renderer_ = rendererName && std::string_view(rendererName) == SDL_SOFTWARE_RENDERER;
     SDL_SetDefaultTextureScaleMode(renderer_, SDL_SCALEMODE_PIXELART);
-    std::print("Renderer name: {}\n", rendererName);
+    LOG("Renderer name: {}\n", rendererName);
 
     int count{};
     auto* ids = SDL_GetGamepads(&count);
@@ -153,7 +160,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     int num_touch = 0;
     auto touch_devices = SDL_GetTouchDevices(&num_touch);
 
-    std::print("Found {} touch(es)\n", num_touch);
+    LOG("Found {} touch(es)\n", num_touch);
     SDL_free(touch_devices);
 
     rect_ = { 0, 0, ui_w_, ui_h_ };
@@ -178,8 +185,9 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     max_x_ = r.right - w;
     max_y_ = r.bottom - h;
 #else
-    Rect r;
-    SDL_GetDisplayBounds(0, &r);
+    Rect r{};
+    if (!SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window_), &r))
+        getWindowSize(r.w, r.h);
     min_x_ = r.x;
     min_y_ = r.y;
     max_x_ = r.w + r.x;
@@ -189,7 +197,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     square_ = createRectTexture(100, 100, 0);
     SDL_SetTextureScaleMode(square_, SDL_SCALEMODE_PIXELART);
 
-    std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
+    LOG("maximum width and height are: {}, {}\n", max_x_, max_y_);
 
     max_texture_size_ = getMaxTextureSize();
     if (supportsDesktopFullscreen())
@@ -197,8 +205,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         auto* settings = SystemSettings::getInstance();
         settings->setBorderlessFullscreen(settings->data().borderlessFullscreen, false);
     }
-    setPresentPosition();
     commitCurrentPresentPosition();
+    setPresentPosition();
     return beginWorldFrame() ? 0 : -1;
 }
 
@@ -256,7 +264,6 @@ void Engine::setWindowSize(int w, int h)
     ratio = std::min(1.0 * win_w_ / w, 1.0 * win_h_ / h);
     win_w_ = static_cast<int>(w * ratio);
     win_h_ = static_cast<int>(h * ratio);
-    //std::print("{}, {}, {}, {}, {}\n", win_w_, win_h_, w, h, ratio);
     if (!window_)
     {
         return;
@@ -268,7 +275,6 @@ void Engine::setWindowSize(int w, int h)
     SDL_ShowWindow(window_);
     SDL_RaiseWindow(window_);
     SDL_GetWindowSize(window_, &win_w_, &win_h_);
-    //std::print("{}, {}, {}, {}, {}\n", win_w_, win_h_, w, h, ratio);
     //resetWindowsPosition();
     //renderPresent();
 }
@@ -397,9 +403,13 @@ void Engine::setPresentPosition()
     if (!renderer_) return;
     auto input = makePresentLayoutInput();
     // The backbuffer is in pixels. Window events and input stay in window units.
-    if (SDL_GetRenderOutputSize(renderer_, &input.windowWidth, &input.windowHeight)
-        && input.windowWidth > 0 && input.windowHeight > 0)
-        rect_ = computePresentLayout(input, 0).presentRect;
+    if (!SDL_GetRenderOutputSize(renderer_, &input.windowWidth, &input.windowHeight)
+        || input.windowWidth <= 0 || input.windowHeight <= 0) return;
+#ifdef SDL_PLATFORM_IOS
+    rect_ = KysIOS::pixelRect(committed_present_geometry_, input.windowWidth, input.windowHeight);
+#else
+    rect_ = computePresentLayout(input, 0).presentRect;
+#endif
 }
 
 void Engine::commitPresentLayout(PresentLayoutInput input)
@@ -408,7 +418,14 @@ void Engine::commitPresentLayout(PresentLayoutInput input)
     {
         return;
     }
+#ifdef SDL_PLATFORM_IOS
+    SDL_Rect safe;
+    if (!SDL_GetWindowSafeArea(window_, &safe) || safe.w <= 0 || safe.h <= 0)
+        safe = {0, 0, input.windowWidth, input.windowHeight};
+    auto geometry = KysIOS::layout(input, safe, present_geometry_revision_ + 1);
+#else
     auto geometry = computePresentLayout(input, present_geometry_revision_ + 1);
+#endif
     if (committed_present_geometry_.windowWidth == geometry.windowWidth
         && committed_present_geometry_.windowHeight == geometry.windowHeight
         && committed_present_geometry_.presentRect.x == geometry.presentRect.x
@@ -436,8 +453,13 @@ void Engine::commitCurrentPresentPosition()
 
 void Engine::commitPresentPosition(const SDL_Event& event)
 {
+#ifdef SDL_PLATFORM_IOS
+    // Query size and safe area together, including when only the insets changed.
+    commitCurrentPresentPosition();
+#else
     auto input = makePresentLayoutInput();
     if (applyWindowResizeToPresentLayout(input, event)) commitPresentLayout(input);
+#endif
 }
 
 Texture* Engine::createTexture(PixelFormat pix_fmt, TextureAccess a, int w, int h) const
@@ -1006,8 +1028,8 @@ Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, b
 bool Engine::setKeepRatio(bool b)
 {
     keep_ratio_ = b;
-    setPresentPosition();
     commitCurrentPresentPosition();
+    setPresentPosition();
     return keep_ratio_;
 }
 
@@ -1016,15 +1038,15 @@ void Engine::setUISize(int w, int h)
     requested_world_steps_ = 0;
     ui_w_ = w;
     ui_h_ = h;
-    setPresentPosition();
     commitCurrentPresentPosition();
+    setPresentPosition();
 }
 
 double Engine::setRotation(double r)
 {
     rotation_ = r;
-    setPresentPosition();
     commitCurrentPresentPosition();
+    setPresentPosition();
     return rotation_;
 }
 
@@ -1032,8 +1054,8 @@ void Engine::setRatio(double x, double y)
 {
     ratio_x_ = x;
     ratio_y_ = y;
-    setPresentPosition();
     commitCurrentPresentPosition();
+    setPresentPosition();
 }
 
 Texture* Engine::transRGBABitmapToTexture(const uint8_t* src, uint32_t color, int w, int h, int stride) const
@@ -1419,7 +1441,7 @@ int Engine::openAudio(int& freq, int& channels, int& size, int minsize, AudioCal
     SDL_AudioSpec want;
     SDL_zero(want);
 
-    std::print("\naudio freq/channels: stream {}/{}, ", freq, channels);
+    LOG("\naudio freq/channels: stream {}/{}, ", freq, channels);
     if (channels <= 2)
     {
         channels = 2;
@@ -1452,14 +1474,14 @@ int Engine::openAudio(int& freq, int& channels, int& size, int minsize, AudioCal
     channels = audio_spec_.channels;
     audio_format_ = audio_spec_.format;
 
-    std::print("device {}/{}\n", audio_spec_.freq, audio_spec_.channels);
+    LOG("device {}/{}\n", audio_spec_.freq, audio_spec_.channels);
     if (audio_device_)
     {
         SDL_ResumeAudioDevice(audio_device_);
     }
     else
     {
-        std::print("failed to open audio: {}\n", SDL_GetError());
+        LOG("failed to open audio: {}\n", SDL_GetError());
     }
 
     return 0;

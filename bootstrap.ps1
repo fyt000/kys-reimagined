@@ -48,13 +48,13 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = $PSScriptRoot
-$ManifestPath = Join-Path $RepoRoot 'assets\external-runtime-assets.json'
+$ManifestPath = Join-Path $RepoRoot 'assets/external-runtime-assets.json'
 if (-not (Test-Path -LiteralPath $ManifestPath)) {
     throw "External runtime asset manifest not found: $ManifestPath"
 }
 
 if ([string]::IsNullOrWhiteSpace($ContentDir)) {
-    $ContentDir = Join-Path $RepoRoot 'build\content\game'
+    $ContentDir = Join-Path $RepoRoot 'build/content/game'
 }
 $ContentDir = [IO.Path]::GetFullPath($ContentDir)
 
@@ -62,15 +62,15 @@ if ([string]::IsNullOrWhiteSpace($CacheDir)) {
     if (-not [string]::IsNullOrWhiteSpace($env:KYS_ASSET_CACHE)) {
         $CacheDir = $env:KYS_ASSET_CACHE
     } elseif (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-        $CacheDir = Join-Path $env:LOCALAPPDATA 'kys-reimagined\asset-cache'
+        $CacheDir = Join-Path $env:LOCALAPPDATA 'kys-reimagined/asset-cache'
     } else {
-        $CacheDir = Join-Path $HOME '.cache\kys-reimagined\asset-cache'
+        $CacheDir = Join-Path $HOME '.cache/kys-reimagined/asset-cache'
     }
 }
 $CacheDir = [IO.Path]::GetFullPath($CacheDir)
 
 $shouldSyncGameDev = ($Profile -eq 'full' -and -not $NoSyncGameDev) -or $SyncGameDev
-$gameDevDir = Join-Path $RepoRoot 'work\game-dev'
+$gameDevDir = Join-Path $RepoRoot 'work/game-dev'
 $stampPath = Join-Path $ContentDir '.bootstrap-stamp.json'
 $previous = if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
     Get-Content -LiteralPath $stampPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -302,10 +302,10 @@ foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter 'chess_*.y
 }
 if ((Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battlefields.yaml') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battle_maps.yaml') -PathType Leaf)) {
-    . (Join-Path $RepoRoot 'tools\GameConfigCommon.ps1')
+    . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
     Invoke-CompileBattleMaps -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir -OutputPath (Get-StagingPath 'config/chess_maps.bin') -IfStale
 }
-$changelogSrc = Join-Path $RepoRoot 'docs\更新日志.md'
+$changelogSrc = Join-Path $RepoRoot 'docs/更新日志.md'
 if (Test-Path -LiteralPath $changelogSrc) {
     [IO.File]::Copy($changelogSrc, (Get-StagingPath 'config/changelog.md'), $true)
 }

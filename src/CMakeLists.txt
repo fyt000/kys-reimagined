@@ -218,6 +218,9 @@ if(KYS_BUILD_GAME)
 
     add_executable(kys kys.cpp ${KYS_PLATFORM_SOURCES})
     target_link_libraries(kys PRIVATE kys_game_lib)
+    if(IOS)
+        include("${KYS_ROOT}/ios/Bundle.cmake")
+    endif()
 
     if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
         add_executable(kys_studio "${KYS_ROOT}/studio/StudioMain.cpp")
@@ -248,7 +251,7 @@ if(KYS_BUILD_CHESS_CLI)
     kys_enable_deterministic_floating_point(kys_chess_cli)
 endif()
 
-if(TARGET kys)
+if(TARGET kys AND NOT IOS)
     # Content-only edits must reach the game even when the linker has no work.
     add_custom_target(kys_game_config DEPENDS kys_battle_maps_catalog)
     if(WIN32)

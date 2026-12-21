@@ -65,6 +65,9 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, const SDL_Event& event)
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
         PointerInput::instance().clearMouseHover();
         return true;
+#ifdef SDL_PLATFORM_IOS
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+#endif
     case SDL_EVENT_WINDOW_RESIZED:
         Engine::getInstance()->commitPresentPosition(event);
         [[fallthrough]];

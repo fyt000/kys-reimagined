@@ -1,6 +1,7 @@
 #include "BattleSceneCamera.h"
 #include "UiControls.h"
 #include "WorldRenderSize.h"
+#include "../ios/IOSPlatform.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -46,6 +47,44 @@ TEST_CASE("Window, pointer and text area conversions use the same letterbox", "[
     CHECK_FALSE(geometry.insidePresent({159, 540}));
     CHECK(geometry.insidePresent({160, 90}));
     CHECK_FALSE(geometry.insidePresent({1760, 990}));
+}
+
+TEST_CASE("iOS waits for a usable UIKit layout before scaling the canvas", "[pointer_input][ios]")
+{
+    const auto empty = KysIOS::pixelRect({}, 2532, 1170);
+    CHECK(empty.w == 0);
+    CHECK(empty.h == 0);
+    const auto small = KysIOS::layout({44, 44, 1280, 720, 1280, 720}, {0, 0, 44, 44}, 1);
+    CHECK(small.presentRect.w == 44);
+    CHECK(small.presentRect.h > 0);
+}
+
+TEST_CASE("iOS maps Retina pixels and touch to the same safe canvas beside Back", "[pointer_input][ios]")
+{
+    const auto verify = [](int width, int height, SDL_Rect safe, int scale) {
+        const auto geometry = KysIOS::layout({width, height, 1280, 720, 1280, 720}, safe, 7);
+        const auto rect = geometry.presentRect;
+        CHECK(geometry.windowWidth == width);
+        CHECK(geometry.windowHeight == height);
+        CHECK(geometry.revision == 7);
+        CHECK(rect.x >= safe.x);
+        CHECK(rect.y >= safe.y);
+        CHECK(rect.x + rect.w <= safe.x + safe.w);
+        CHECK(rect.y + rect.h <= safe.y + safe.h);
+        const SDL_Rect back{safe.x + safe.w - KysIOS::BackButtonSize, safe.y + safe.h - KysIOS::BackButtonSize,
+            KysIOS::BackButtonSize, KysIOS::BackButtonSize};
+        CHECK_FALSE(SDL_HasRectIntersection(&rect, &back));
+        const auto pixels = KysIOS::pixelRect(geometry, width * scale, height * scale);
+        CHECK(geometry.toUiPosition({float(pixels.x / scale), float(pixels.y / scale)}) == UiPoint{0, 0});
+        const auto center = geometry.toUiPosition({(pixels.x + pixels.w * .5f) / scale, (pixels.y + pixels.h * .5f) / scale});
+        CHECK(center.x == Approx(640));
+        CHECK(center.y == Approx(360));
+        return rect;
+    };
+    const auto letterbox = computePresentLayout({750, 369, 1280, 720, 1280, 720}, 0);
+    CHECK(verify(844, 390, {47, 0, 750, 369}, 3).h == letterbox.presentRect.h);
+    CHECK(verify(1024, 768, {0, 0, 1024, 748}, 2).w == 1024);
+    CHECK(verify(667, 375, {0, 0, 667, 375}, 2).w == 667 - KysIOS::BackButtonSize);
 }
 
 TEST_CASE("Direct touch includes all real contacts, normalized to the last pixel", "[pointer_input]")

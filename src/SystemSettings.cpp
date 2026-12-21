@@ -96,6 +96,9 @@ void SystemSettings::load()
     std::string path = filename();
     FileUtil::makePath(FileUtil::getParentPath(path));
 
+#ifdef SDL_PLATFORM_IOS
+    if (!FileUtil::fileExist(path)) path = GameUtil::PATH() + "config/default-setting.json";
+#endif
     readSettingsJson(path, data_);
 
     clamp(data_);

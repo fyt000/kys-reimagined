@@ -1,0 +1,79 @@
+name: Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Game version (major.minor.patch)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GAME_VERSION: ${{ inputs.version }}
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/build/ios-cache
+      VCPKG_DISABLE_METRICS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check inputs and toolchain
+        id: tools
+        run: |
+          if ($env:GAME_VERSION -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected major.minor.patch' }
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          "baseline=$baseline" >> $env:GITHUB_OUTPUT
+          "sdk=$(xcrun --sdk iphoneos --show-sdk-build-version)" >> $env:GITHUB_OUTPUT
+          xcodebuild -version
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Prepare release content
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install uv
+          uv run --frozen pwsh -NoProfile -File ./bootstrap.ps1 -Profile release -ContentDir build/ios-game
+
+      - uses: actions/checkout@v6
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ steps.tools.outputs.baseline }}
+          path: build/vcpkg
+          persist-credentials: false
+      - uses: actions/cache/restore@v5
+        id: dependencies
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ios-${{ steps.tools.outputs.sdk }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'ios/triplets/**') }}
+      - name: Bootstrap vcpkg
+        run: |
+          [IO.Directory]::CreateDirectory($env:VCPKG_DEFAULT_BINARY_CACHE)
+          ./build/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - name: Build and verify the unsigned device app
+        run: |
+          uv run --frozen pwsh -NoProfile -File ./ios/Build.ps1 -Version $env:GAME_VERSION -BuildNumber $env:GITHUB_RUN_NUMBER
+      # CMake writes the bundle path after resolving all native dependencies.
+      # Reuse those packages even if compilation or packaging subsequently fails.
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.dependencies.outputs.cache-hit != 'true' && hashFiles('build/ios/app-Release.txt') != '' }}
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/ios/KYSChess-*-unsigned.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 3

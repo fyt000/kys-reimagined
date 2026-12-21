@@ -38,6 +38,16 @@ ctest --preset windows-msvc-x64-debug
 
 可依[變更範圍選擇測試](tools/README.md#choosing-tests)。只修改單一 Python 工具時，可直接執行對應的測試，無須建置遊戲。局部修改 C++ 時，建置受影響的目標並執行相關的 Catch2 測試。若改動涉及多個系統或影響範圍不明，請執行完整的 C++ 與 Python 測試。
 
+### 手動建置未簽名的 iOS 版
+
+[Unsigned iOS IPA](.github/workflows/ios.yml) 使用標準 macOS 執行器與 Xcode，為 iOS／iPadOS 17.0 以上的 ARM64 裝置建置原生遊戲。工作流程只接受手動觸發，推送程式碼、建立標籤或開啟 PR 都不會啟動建置。
+
+1. 工作流程進入預設分支後，有寫入權限的成員可在 GitHub 選 **Actions → Unsigned iOS IPA → Run workflow**。
+2. 選擇要建置的分支，輸入與其他平台相同的遊戲版本（例如 `0.2.23`），再按 **Run workflow**。
+3. 成功後，在該次執行的 **Artifacts** 下載 `KYSChess-<版本>-unsigned.ipa`。檔案保留三天。公開儲存庫中，已登入且有讀取權限的使用者都能下載。
+
+[建置腳本](ios/Build.ps1)沿用原生 CMake 目標與 vcpkg 相依套件。[封裝工具](ios/package.py)將發行版資源、預設設定及授權聲明放入 App。建置無須 Apple 憑證，不會建立 GitHub Release 或提交至 App Store。安裝前需自行處理簽名。
+
 ### 相關文件
 
 - [資源、相依套件與工作目錄設定](assets/README.md)說明首次下載、離線快取、命令列模式與可選的無損原稿。

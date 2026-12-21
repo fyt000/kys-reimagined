@@ -4,12 +4,17 @@
 #include "FileUtil.h"
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <format>
-#include <print>
 #include <string>
+
+#ifdef __APPLE__
+#include <SDL3/SDL_platform_defines.h>
+#endif
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <print>
 #endif
 
 #ifdef __ANDROID__
@@ -140,7 +145,7 @@ public:
             std::print("Mobile device is {}\n", cached);
         }
         return cached == 1;
-#elif defined(__ANDROID__)
+#elif defined(__ANDROID__) || defined(SDL_PLATFORM_IOS)
         return true;
 #else
         return false;

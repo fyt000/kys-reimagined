@@ -12,11 +12,11 @@
 #include <algorithm>
 #include <chrono>
 #include <concepts>
+#include <format>
 #include <functional>
 #include <span>
 #include <map>
 #include <memory>
-#include <print>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -231,7 +231,7 @@ public:
 
     static constexpr bool supportsDesktopFullscreen()
     {
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS) || defined(__EMSCRIPTEN__)
         return false;
 #else
         return true;
@@ -351,7 +351,7 @@ public:
     {
         if (getTicks() != time_)
         {
-            std::print("{}\n", getTicks() - time_);
+            SDL_Log("%f", getTicks() - time_);
         }
     }
 
@@ -376,7 +376,7 @@ public:
             // Startup enumeration and the first SDL event can share a device.
             if (devices_.contains(id)) return;
             if (auto* pad = SDL_OpenGamepad(id)) devices_.emplace(id, Device(pad, SDL_CloseGamepad));
-            else std::print("Unable to open gamepad {}: {}\n", id, SDL_GetError());
+            else SDL_Log("Unable to open gamepad %u: %s", id, SDL_GetError());
         }
 
         void disconnect(SDL_JoystickID id)

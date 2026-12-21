@@ -9,6 +9,9 @@
 
 #include <filesystem>
 
+#ifdef SDL_PLATFORM_IOS
+#include "IOSPlatform.h"
+#else
 #ifdef _WIN32
 #include <Windows.h>
 #endif
@@ -27,6 +30,7 @@ std::string gamePathText(const std::filesystem::path& path)
 }
 
 }    //namespace
+#endif
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
 {
@@ -34,6 +38,14 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     SetConsoleCP(CP_UTF8);
     SetConsoleOutputCP(CP_UTF8);
 #endif
+#ifdef SDL_PLATFORM_IOS
+    // UIKit can supply launch arguments unrelated to game content.
+    if (!KysIOS::initializePaths())
+    {
+        SDL_Log("Cannot initialize game paths: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+#else
     if (argc >= 2)
     {
         GameUtil::PATH() = gamePathText(argv[1]);
@@ -46,10 +58,14 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
         GameUtil::PATH() = gamePathText(roots.dataRoot.filename());
     }
 #endif
+#endif
     LOG("Game path is {}\n", GameUtil::PATH());
     auto* app = new Application;
     *appstate = app;
     app->start();
+#ifdef SDL_PLATFORM_IOS
+    KysIOS::installBackButton(Engine::getInstance()->getWindow());
+#endif
     return SDL_APP_CONTINUE;
 }
 
@@ -66,6 +82,7 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 
 void SDL_AppQuit(void* appstate, SDL_AppResult)
 {
+    if (!appstate) return; // SDL also calls this when path initialization fails.
     delete static_cast<Application*>(appstate);
     Audio::getInstance()->shutdown();
 }

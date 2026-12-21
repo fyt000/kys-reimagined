@@ -17,7 +17,6 @@
 #include <format>
 #include <functional>
 #include <iostream>
-#include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -38,7 +37,7 @@ bool loadStandaloneTeam(
 {
     if (!node || !node.IsSequence())
     {
-        std::print("【測試】「{}」必須是棋子列表\n", label);
+        LOG("【測試】「{}」必須是棋子列表\n", label);
         return false;
     }
     for (const auto& entry : node)
@@ -74,7 +73,7 @@ bool loadStandaloneTeam(
     }
     catch (const YAML::Exception& error)
     {
-        std::print("【測試】無法讀取 {}：{}\n", path, error.what());
+        LOG("【測試】無法讀取 {}：{}\n", path, error.what());
         co_return;
     }
 
@@ -90,7 +89,7 @@ bool loadStandaloneTeam(
     const int mapId = mapNode ? mapNode.as<int>(-2) : -1;
     if (mapId < -1)
     {
-        std::print("【測試】戰場 ID 必須是非負整數，或以 -1 隨機選擇\n");
+        LOG("【測試】戰場 ID 必須是非負整數，或以 -1 隨機選擇\n");
         co_return;
     }
     if (mapId >= 0)
@@ -125,7 +124,7 @@ bool loadStandaloneTeam(
         error);
     if (!standalone)
     {
-        std::print("【測試】無法準備戰鬥：{}\n", error);
+        LOG("【測試】無法準備戰鬥：{}\n", error);
         co_return;
     }
 
@@ -133,7 +132,7 @@ bool loadStandaloneTeam(
     co_await KysChess::ChessGuiSessionAdapter(*session).runPreparedBattle(ui);
     const bool victory = session->state().lastBattleOutcome
         == KysChess::Battle::BattleOutcome::PlayerVictory;
-    std::print("【測試】戰鬥結束，結果：{}\n", victory ? "勝利" : "失敗");
+    LOG("【測試】戰鬥結束，結果：{}\n", victory ? "勝利" : "失敗");
 }
 
 }
@@ -155,11 +154,11 @@ UiTask<void> Console::run(UiFlow& ui)
     if (code == "showmethemoney")
     {
         KysChess::applicationChessSession().grantUnjournaledCheatMoney(kShowMeTheMoneyGold);
-        std::print("金幣增加{}。\n", kShowMeTheMoneyGold);
+        LOG("金幣增加{}。\n", kShowMeTheMoneyGold);
     }
     else if (command == "item" || command == "裝備" || command == "物品")
     {
-        std::print("此代碼會改寫可驗證遊戲狀態，現已停用；請使用獨立測試戰鬥。\n");
+        LOG("此代碼會改寫可驗證遊戲狀態，現已停用；請使用獨立測試戰鬥。\n");
     }
     else if (code == "test")
     {
@@ -167,6 +166,6 @@ UiTask<void> Console::run(UiFlow& ui)
     }
     else
     {
-        std::print("未知神秘代碼：{}\n", code);
+        LOG("未知神秘代碼：{}\n", code);
     }
 }
