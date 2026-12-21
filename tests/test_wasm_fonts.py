@@ -2,6 +2,7 @@
 import gzip
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,20 @@ class WasmFontTests(unittest.TestCase):
                 self.assertEqual((game / 'font' / name).read_bytes(), content)
                 generated = game / 'font/wasm' / name
                 self.assertEqual(gzip.decompress(generated.with_suffix('.ttf.gz').read_bytes()), generated.read_bytes())
+
+    def test_windows_stage_uses_the_same_subsets_without_web_sidecars(self):
+        (ROOT / 'tmp').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            project, game = game_fixture(Path(directory))
+            windows = shutil.copytree(game, Path(directory) / 'windows')
+            prepare_fonts(project, game)
+            prepare_fonts(project, windows, windows=True)
+            names = {'chinese.ttf', 'english.ttf'}
+            self.assertEqual({p.name for p in (windows / 'font').iterdir()}, names)
+            for name in names:
+                packaged = (windows / 'font' / name).read_bytes()
+                self.assertEqual(packaged, (game / 'font/wasm' / name).read_bytes())
+                self.assertNotEqual(packaged, (game / 'font' / name).read_bytes())
 
     def test_repeated_generation_is_stable_and_content_changes_refresh_subsets(self):
         with tempfile.TemporaryDirectory() as directory:

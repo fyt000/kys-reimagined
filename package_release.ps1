@@ -138,6 +138,7 @@ try {
 # Step 4: Copy resources
 Write-Host "[4/5] Copying resources..."
 Copy-ReleaseGameAssets -SourceGameDir $GameDir -DestinationGameDir "$PkgDir\game" -Version $Version
+Compress-ReleaseGameAssets -StagedGameDir (Join-Path $PkgDir 'game') -Target Windows
 
 # Step 5: Generate the guide and copy the changelog
 Write-Host "[5/5] Finalizing package..."

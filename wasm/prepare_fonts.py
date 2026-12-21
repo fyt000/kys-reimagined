@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Subset WASM fonts from game text and the game's own Chinese dictionaries."""
+"""Subset release fonts from game text and the game's own Chinese dictionaries."""
 import argparse
 import gzip
 import io
@@ -157,7 +157,7 @@ def write_if_changed(path, content):
     temporary.replace(path)
 
 
-def subset_font(source, output, characters):
+def subset_font(source, output, characters, *, web):
     options = subset.Options()
     options.recalc_timestamp = False
     options.notdef_outline = True
@@ -181,29 +181,33 @@ def subset_font(source, output, characters):
         stream = io.BytesIO()
         font.save(stream)
     content = stream.getvalue()
+    original_size = source.stat().st_size
     write_if_changed(output, content)
-    compressed = gzip.compress(content, compresslevel=9, mtime=0)
-    write_if_changed(output.with_name(output.name + '.gz'), compressed)
+    if web:
+        compressed = gzip.compress(content, compresslevel=9, mtime=0)
+        write_if_changed(output.with_name(output.name + '.gz'), compressed)
     print(f'{source.name}: {len(wanted):,}/{len(original_characters):,} characters; '
-          f'{source.stat().st_size:,} -> {len(content):,} bytes '
-          f'({1 - len(content) / source.stat().st_size:.1%} smaller; gzip {len(compressed):,})')
+          f'{original_size:,} -> {len(content):,} bytes ({1 - len(content) / original_size:.1%} smaller)')
 
 
-def prepare_fonts(project_dir, game_dir):
+def prepare_fonts(project_dir, game_dir, *, windows=False):
     characters = include_translations(collect_characters(project_dir, game_dir), conversion_rules(game_dir))
-    print(f'WASM text alphabet: {len(characters):,} characters including both Chinese translations')
+    print(f'Game text alphabet: {len(characters):,} characters including both Chinese translations')
+    fonts = game_dir / 'font'
+    output = fonts if windows else fonts / 'wasm'
     for name in ('chinese.ttf', 'english.ttf'):
         # Include ASCII in the Chinese font subset as well.
         wanted = characters | CJK_AUTOHINT if name == 'chinese.ttf' else ASCII
-        subset_font(game_dir / 'font' / name, game_dir / 'font/wasm' / name, wanted)
+        subset_font(fonts / name, output / name, wanted, web=not windows)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-dir', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--game-dir', type=Path, required=True)
+    parser.add_argument('--windows', action='store_true', help='Replace the staged Windows fonts in place')
     args = parser.parse_args()
-    prepare_fonts(args.project_dir, args.game_dir)
+    prepare_fonts(args.project_dir, args.game_dir, windows=args.windows)
 
 
 if __name__ == '__main__':

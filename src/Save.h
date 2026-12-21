@@ -10,12 +10,18 @@ class Save
 {
 public:
     static constexpr int AutoSlot = 4;
+    static constexpr int RecoverySlot = 5;
+#ifdef __EMSCRIPTEN__
+    static constexpr bool UseRecovery = true;
+#else
+    static constexpr bool UseRecovery = false;
+#endif
 
     KysChess::ChessSaveSceneState scene;
 
     static std::optional<KysChess::ParsedChessSavePayload> readSlot(int num);
     bool restoreSlot(KysChess::ParsedChessSavePayload&& slot);
-    bool save(int num);
+    static bool writeSlot(int num, const KysChess::ChessSaveSlotData& data);
     bool exportSlotJson(int num, std::string& payload);
     bool importSlotJson(int num, const std::string& payload);
     bool prepareChessMode();

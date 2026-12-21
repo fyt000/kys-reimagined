@@ -73,6 +73,9 @@ ChessMod::~ChessMod() = default;
 
 void ChessModHook::startNewGame(Difficulty difficulty, ChessTalentId talent)
 {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ Module.kysSaves.forget(); });
+#endif
     resetApplicationChessSession(difficulty, talent);
     needIntro_ = true;
 }

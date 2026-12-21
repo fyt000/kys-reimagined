@@ -84,10 +84,9 @@
             text-align: center;
             width: 100%;
         }
-        #overlay:not(.waiting) #startup-details { visibility: hidden; }
+        #overlay:not(.waiting) #startup-details, #overlay.choosing #startup-details { visibility: hidden; }
         @media (max-height: 420px) {
             #startup-details { top: auto; bottom: 3px; }
-            #overlay:has(#reload-game:not([hidden])) #title { visibility: hidden; }
         }
         #status { font-size: 0.9rem; }
         #startup-progress {
@@ -107,16 +106,77 @@
             font-variant-numeric: tabular-nums;
             color: #aaa;
         }
-        #reload-game {
-            margin: 1rem;
-            padding: .7rem 1.5rem;
-            border: none;
-            border-radius: 4px;
-            color: #211d18;
-            background: #dfbd78;
-            font: inherit;
+        #overlay.choosing {
+            padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+                     max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+            overflow: auto;
+            touch-action: pan-y;
+            justify-content: flex-start;
+        }
+        .choosing #crest { position: static; width: min(52vw, 29vh); flex-shrink: 0; margin-top: auto; }
+        .choosing:has(#apple-help[open]) #crest { width: min(38vw, 21vh); }
+        .choosing #title { position: static; font-size: clamp(24px, 7vmin, 36px); margin: 8px 0 22px; }
+        #game-source { width: min(100%, 23rem); margin-bottom: auto; flex-shrink: 0; text-align: center; }
+        #game-source button, #recovery button {
+            min-height: 46px; padding: 10px 18px;
+            border: 1px solid #dfbd78;
+            border-radius: 6px;
+            color: #dfbd78;
+            background: #211e1b;
+            font: 600 1rem/1.4 system-ui, sans-serif;
             cursor: pointer;
         }
+        #source-actions, #last-pack:not([hidden]) { display: grid; gap: 10px; }
+        #last-pack:not([hidden]) { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 10px; }
+        #game-source #play-recent { min-width: 0; }
+        #recent-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: .82rem/1.45 system-ui, sans-serif; }
+        #game-source #forget-pack { border-color: #76644a; padding: 8px 12px; font-size: .9rem; }
+        #last-pack[hidden] + #source-actions #play-online, #game-source #play-recent,
+        #recovery #export-recovery, #export-recovery[hidden] + #recovery-action {
+            color: #211d18;
+            background: #dfbd78;
+        }
+        #game-source button:disabled, #recovery button:disabled { opacity: .55; }
+        #remember-option:not([hidden]) {
+            display: flex; justify-content: center; align-items: center; gap: 8px;
+            min-height: 44px; margin-top: 6px; cursor: pointer; font-size: .92rem;
+        }
+        #remember-pack { width: 18px; height: 18px; accent-color: #dfbd78; color-scheme: dark; }
+        #source-note { min-height: 1.5em; margin-top: 5px; color: #c7bfae; font: .92rem/1.5 system-ui, sans-serif; }
+        #source-note strong { color: #ece8d6; font-weight: 600; user-select: text; }
+        #apple-help { margin-top: 14px; border-top: 1px solid #534635; text-align: left; font: .92rem/1.55 system-ui, sans-serif; }
+        #apple-help summary { padding: 12px 0; text-align: center; color: #dfbd78; font-weight: 600; cursor: pointer; }
+        #apple-help ol { padding-left: 1.45rem; }
+        #apple-help li + li { margin-top: 6px; }
+        #apple-help li::marker { color: #dfbd78; }
+        #apple-help svg { width: 1.2em; height: 1.2em; vertical-align: -.15em; color: #dfbd78; }
+        @media (max-height: 480px) {
+            .choosing #crest { width: 23vh; }
+            .choosing #title { margin: 4px 0 14px; }
+            #game-source { width: min(100%, 32rem); }
+            #source-actions { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-height: 370px) {
+            .choosing #crest { display: none; }
+            .choosing #title { margin-top: auto; }
+        }
+        #recovery {
+            position: fixed; z-index: 20; left: 50%; transform: translateX(-50%);
+            top: max(12px, env(safe-area-inset-top)); width: min(90%, 30rem);
+            max-height: calc(100% - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+            background: #211e1b; color: #ece8d6; border: 1px solid #dfbd78;
+            font: 1rem/1.5 system-ui, sans-serif; border-radius: 10px;
+            text-align: center; padding: 16px; overflow: auto; overflow-wrap: anywhere;
+        }
+        #recovery.terminal {
+            top: 50%; transform: translate(-50%, -50%);
+            box-shadow: 0 0 0 150vmax #121110f5;
+            width: min(80%, 34rem);
+        }
+        #recovery-title { font-size: 1.3rem; color: #dfbd78; }
+        #recovery-detail { color: #c7bfae; font-size: .9rem; white-space: pre-line; }
+        #recovery-status { margin: 8px 0 12px; }
+        #recovery-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
         #context-menu-btn, #fs-btn {
             position: fixed;
             width: 44px; height: 44px;
@@ -230,13 +290,48 @@
             <path d="M0-96V-61 M0-13L-6-4 0 5 6-4Z M-46 94H46 M20-54C45-48 34-24 51-12M20-54C40-40 29-19 46-5"/>
         </svg>
         <div id="title">金群自走棋</div>
+        <section id="game-source" hidden aria-labelledby="title">
+            <div id="last-pack" hidden>
+                <button id="play-recent">使用上次的資源包<span id="recent-name"></span></button>
+                <button id="forget-pack"></button>
+            </div>
+            <div id="source-actions">
+                <button id="play-online">連線遊玩</button>
+                <button id="play-local">選擇離線資源包</button>
+            </div>
+            <input id="game-pack" type="file" accept=".zip,application/zip" hidden>
+            <label id="remember-option" hidden>
+                <input id="remember-pack" type="checkbox">
+                <span id="remember-label"></span>
+            </label>
+            <p id="source-note" role="status">選取同版 Windows ZIP，無需解壓縮或上傳。<br>需要 ZIP？請向 QQ 群 <strong>910723737</strong> 詢問。</p>
+            <details id="apple-help" hidden>
+                <summary>iPhone／iPad 加入主畫面，隱藏 Safari 工具列</summary>
+                <ol>
+                    <li>用 Safari 開啟此頁，點選
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M8 9H4v13h16V9h-4M12 15V2m-5 5 5-5 5 5"/>
+                        </svg>「分享」。若沒看到，先點「⋯」。</li>
+                    <li>選「加入主畫面」。若有「打開為網頁 App」，請開啟，再點「加入」。</li>
+                    <li>從主畫面開啟「金群自走棋」即可隱藏工具列。初次離線設定時，請保持連線並從「檔案」選取 ZIP。</li>
+                </ol>
+            </details>
+        </section>
         <div id="startup-details">
             <div id="status" role="status">正在啟動…</div>
             <progress id="startup-progress" aria-labelledby="status" aria-describedby="startup-bytes"></progress>
             <div id="startup-bytes"></div>
-            <button id="reload-game" hidden onclick="location.reload()">重新載入遊戲</button>
         </div>
     </div>
+    <section id="recovery" hidden role="alert" aria-labelledby="recovery-title">
+        <h2 id="recovery-title"></h2>
+        <p id="recovery-detail"></p>
+        <p id="recovery-status"></p>
+        <div id="recovery-actions">
+            <button id="export-recovery" hidden>匯出存檔</button>
+            <button id="recovery-action"></button>
+        </div>
+    </section>
     <div id="wrap">
         <canvas id="canvas" width="1280" height="720" oncontextmenu="event.preventDefault()" tabindex="0"
             aria-label="金群自走棋" aria-keyshortcuts="Shift+Escape"></canvas>
@@ -246,6 +341,8 @@
     <script src="wasm-loader.js"></script>
     <script src="music-loader.js"></script>
     <script src="sprite-loader.js"></script>
+    <script src="offline.js"></script>
+    <script src="saves.js"></script>
     <script>
         var statusEl = document.getElementById('status');
         var startupProgress = document.getElementById('startup-progress');
@@ -370,11 +467,15 @@
                 return false;
             },
             instantiateWasm: function(imports, receiveInstance) {
-                setStartupStage(globalThis.kysStandalone ? '正在讀取遊戲…' : '正在下載遊戲…');
-                loadGzipWasm('kyschess.wasm.gz', imports, {
-                    fetchAsset: globalThis.kysStandalone?.fetch,
-                    onProgress: showStartupBytes,
-                    onDownloadComplete: function() { setStartupStage('正在啟動遊戲引擎…'); },
+                chooseGameSource(globalThis.KYS_MANIFEST).then(function(pack) {
+                    if (!globalThis.KYS_MANIFEST) throw new Error('Missing kys_manifest.js');
+                    Module.kysLocal = pack || globalThis.kysStandalone;
+                    setStartupStage(Module.kysLocal ? '正在讀取遊戲…' : '正在下載遊戲…');
+                    return loadGzipWasm('kyschess.wasm.gz', imports, {
+                        fetchAsset: globalThis.kysStandalone?.fetch,
+                        onProgress: showStartupBytes,
+                        onDownloadComplete: function() { setStartupStage('正在啟動遊戲引擎…'); },
+                    });
                 }).then(function(result) {
                     receiveInstance(result.instance, result.module);
                 }).catch(function(error) {
@@ -400,21 +501,21 @@
                     }, 500);
                 });
             },
-            onAbort: function(what) {
+            kysAssetFailure: function(asset) {
+                if (prerequisiteFailed) return;
                 prerequisiteFailed = true;
-                startupProgress.hidden = true;
-                overlay.classList.add('waiting');
-                overlay.classList.remove('hidden');
-                overlay.style.display = '';
-                statusEl.textContent = '遊戲發生錯誤';
-                statusEl.style.color = '#f88';
-                startupBytes.textContent = globalThis.kysStandalone
-                    ? '請使用支援 WebAssembly 的瀏覽器開啟完整的 HTML 檔案。'
-                    : '請檢查網路連線。尚未儲存的進度將會遺失。';
-                var reload = document.getElementById('reload-game');
-                reload.hidden = false;
-                reload.focus();
+                var instruction = globalThis.kysStandalone ? '請確認 HTML 檔案完整。'
+                    : Module.kysLocal ? '請確認 ZIP 已儲存在裝置上，重新載入後再次選取。'
+                    : '請檢查網路連線後重新載入遊戲。';
+                recovery.failedLoad('遊戲資源載入失敗', asset + '\n' + instruction);
+            },
+            onAbort: function(what) {
                 console.error('[kys-diag] WASM aborted:', what);
+                if (prerequisiteFailed) return;
+                prerequisiteFailed = true;
+                recovery.failedLoad('遊戲發生錯誤', globalThis.kysStandalone
+                    ? '請使用支援 WebAssembly 的瀏覽器開啟完整的 HTML 檔案。'
+                    : '請重新載入遊戲。');
             },
             printErr: function() {
                 var text = Array.prototype.slice.call(arguments).join(' ');
@@ -430,10 +531,6 @@
                 setStartupStage('正在載入字型與語言資料…');
             },
             preRun: [function() {
-                if (typeof KYS_MANIFEST === 'undefined') {
-                    console.error('[kys] kys_manifest.js not loaded');
-                    return;
-                }
                 var m = KYS_MANIFEST;
                 // GameUtil and Font open these files before the first canvas frame.
                 var startupPaths = new Set([
@@ -473,7 +570,7 @@
                 var startupFilesRemaining = startupReads.size;
                 // Monkey-patch FS.open: first open() of a lazy file fetches
                 // its content via fetch + Asyncify, pausing wasm until done.
-                var offline = globalThis.kysStandalone;
+                var offline = Module.kysLocal;
                 var fetchAsset = offline?.fetch ?? createManifestFetch(m);
                 var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS, fetchAsset, function(node) {
                     if (!startupReads.has(node)) return;
@@ -498,7 +595,7 @@
                             Asyncify.handleAsync(function() {
                                 var loading = lazyAssets.load(node);
                                 return loading.catch(function(error) {
-                                    Module.onAbort(error.message);
+                                    Module.kysAssetFailure(node._lazyUrl);
                                     throw error;
                                 });
                             });
@@ -515,13 +612,14 @@
                 FS.mount(IDBFS, {}, '/persist');
                 // Sync IndexedDB → MEMFS before main() runs
                 addRunDependency('idbfs-sync');
-                FS.syncfs(true, function(err) {
-                    if (err) console.error('[kys] IDBFS sync error:', err);
+                Module.kysSaves = createSaveStorage(FS, recovery.storageChanged);
+                Module.kysSaves.restore().then(function() {
                     removeRunDependency('idbfs-sync');
                 });
                 console.log('[kys] manifest: ' + m.dirs.length + ' dirs, ' + files + ' deferred files');
             }]
         };
+        var recovery = bindRecovery(Module);
 
         Module.kysOpenExternalSaveDialog = function(title, initialText, importMode, filename) {
             var state = Module.kysExternalSave;
@@ -755,7 +853,8 @@
             var inDialog = dialog && dialog.root.style.display === 'flex' && dialog.root.contains(event.target);
             var contextMenu = document.getElementById('context-menu-btn');
             var fullscreen = document.getElementById('fs-btn');
-            return inDialog || (contextMenu && contextMenu.contains(event.target)) ||
+            return inDialog || overlay.contains(event.target) || document.getElementById('recovery').contains(event.target) ||
+                (contextMenu && contextMenu.contains(event.target)) ||
                 (fullscreen && fullscreen.contains(event.target));
         };
 

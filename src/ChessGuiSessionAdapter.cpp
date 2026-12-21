@@ -296,9 +296,19 @@ void autoSavePostBattleGuiState(UiFlow& ui, const ChessGameSession& session, Che
 ChessActionResult ChessGuiSessionAdapter::submitGuiAction(UiFlow& ui, const ChessAction& action)
 {
     const auto previousPhase = session_.state().phase;
+#ifdef __EMSCRIPTEN__
+    // Capture the continuable state, but only publish it for an accepted battle.
+    std::optional<ChessSaveSlotData> recovery;
+    if (previousPhase == ChessSessionPhase::Management &&
+        (action.type == ChessActionType::PrepareBattle || action.type == ChessActionType::StartChallenge))
+        recovery.emplace(captureGame(ui));
+#endif
     auto result = submitAction(action);
     if (result.accepted)
     {
+#ifdef __EMSCRIPTEN__
+        if (recovery) Save::writeSlot(Save::RecoverySlot, *recovery);
+#endif
         if (preparation_) preparation_->refreshRoster(&action);
         autoSavePostBattleGuiState(ui, session_, previousPhase);
         syncManagementFighterPrefetch();

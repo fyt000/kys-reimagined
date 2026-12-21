@@ -15,7 +15,7 @@ class StandaloneTests(unittest.TestCase):
             build = Path(directory)
             game = build / "kys/game"
             game.mkdir(parents=True)
-            for name in ("wasm-loader.js", "sprite-loader.js", "music-loader.js",
+            for name in ("wasm-loader.js", "sprite-loader.js", "music-loader.js", "offline.js", "saves.js",
                          "kys_manifest.js", "kyschess.js"):
                 (build / name).write_text(f'/* {name} */ const tag = "</script>";')
             (build / "LICENSES.txt").write_text("Notice <text>")

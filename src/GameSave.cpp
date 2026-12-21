@@ -2,6 +2,7 @@
 #include "ChessApplicationSessionHost.h"
 #include "ChessContentLoader.h"
 #include "ChessGameContent.h"
+#include "ChessModHook.h"
 #include "ChessUiCommon.h"
 #include "GameUtil.h"
 #include "Save.h"
@@ -49,23 +50,43 @@ void enqueueGameRules(ScenePreloader::LoadQueue& loads, const KysChess::ChessCon
     });
 }
 
-UiTask<bool> loadGame(UiFlow& ui, int slot)
+namespace
 {
-    auto data = Save::readSlot(slot);
-    bool loaded{};
-    if (data)
+UiTask<bool> restoreGame(UiFlow& ui, KysChess::ParsedChessSavePayload& data, [[maybe_unused]] int slot)
+{
+    auto& host = KysChess::ChessApplicationSessionHost::instance();
+    const auto difficulty = host.checkpointDifficulty(data.checkpoint);
+    if (!difficulty) co_return false;
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ Module.kysSaves.remember(UTF8ToString($0)); }, Save::getInstance()->getFilename(slot).c_str());
+#endif
+    const auto roots = KysChess::chessContentRootsForDataRoot(GameUtil::PATH());
+    ScenePreloader::LoadQueue loads;
+    loads.addFiles("場景資料", {KysChess::ChessContentLoader::subMapFile(roots)});
+    enqueueGameRules(loads, roots, *difficulty);
+    co_await ScenePreloader::finishLoading(ui, loads, "正在讀取存檔…");
+    co_return host.hasContentFor(*difficulty) && Save::getInstance()->restoreSlot(std::move(data));
+}
+}
+
+UiTask<bool> loadGame(UiFlow& ui, int slot, bool includeRecovery)
+{
+    auto* save = Save::getInstance();
+    auto data = save->checkSaveFileExist(slot) ? Save::readSlot(slot) : std::nullopt;
+    std::optional<KysChess::ParsedChessSavePayload> fallback;
+    int other = Save::RecoverySlot;
+    if (includeRecovery)
     {
-        auto& host = KysChess::ChessApplicationSessionHost::instance();
-        if (const auto difficulty = host.checkpointDifficulty(data->checkpoint))
+        assert(slot == Save::AutoSlot);
+        if (save->checkSaveFileExist(other)) fallback = Save::readSlot(other);
+        if (fallback && (!data || fallback->checkpoint.saveRevision > data->checkpoint.saveRevision))
         {
-            const auto roots = KysChess::chessContentRootsForDataRoot(GameUtil::PATH());
-            ScenePreloader::LoadQueue loads;
-            loads.addFiles("場景資料", {KysChess::ChessContentLoader::subMapFile(roots)});
-            enqueueGameRules(loads, roots, *difficulty);
-            co_await ScenePreloader::finishLoading(ui, loads, "正在讀取存檔…");
-            loaded = host.hasContentFor(*difficulty) && Save::getInstance()->restoreSlot(std::move(*data));
+            data.swap(fallback);
+            std::swap(slot, other);
         }
     }
+    bool loaded = data && (co_await restoreGame(ui, *data, slot));
+    if (!loaded && fallback) loaded = co_await restoreGame(ui, *fallback, other);
     if (!loaded)
     {
         co_await KysChess::showChessMessage(ui, "存檔讀取失敗！");
@@ -79,7 +100,7 @@ UiTask<bool> loadGame(UiFlow& ui, int slot)
     co_return true;
 }
 
-bool saveGame(UiFlow& ui, int slot)
+KysChess::ChessSaveSlotData captureGame(UiFlow& ui)
 {
     auto* location = ui.location();
     assert(location);
@@ -87,5 +108,11 @@ bool saveGame(UiFlow& ui, int slot)
     location->getManPosition(save->scene.subMapX, save->scene.subMapY);
     save->scene.inSubMap = location->getMapId();
     save->scene.faceTowards = location->getTowards();
-    return save->save(slot);
+    return {.scene = save->scene, .checkpoint = KysChess::ChessModHook::exportCheckpoint().toData()};
+}
+
+bool saveGame(UiFlow& ui, int slot)
+{
+    if (!KysChess::ChessModHook::canSaveCheckpoint()) return false;
+    return Save::writeSlot(slot, captureGame(ui));
 }

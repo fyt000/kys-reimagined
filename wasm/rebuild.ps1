@@ -32,6 +32,7 @@ Initialize-WasmGameAssets `
     -ManifestPath (Join-Path $paths.BuildDir (Get-WasmManifestFileName))
 
 Invoke-WasmConfigureBuild -WasmDir $paths.WasmDir -BuildDir $paths.BuildDir -DepsDir $paths.VcpkgWasm
+New-WasmLauncher $paths $paths.BuildDir
 
 Copy-Item -Force (Join-Path $paths.WasmDir 'serve.py') (Join-Path $paths.BuildDir 'serve.py')
 

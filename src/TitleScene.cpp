@@ -398,7 +398,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, Action action)
 {
     if (action == Action::ContinueAutoSave)
     {
-        if (co_await loadGame(ui, Save::AutoSlot))
+        if (co_await loadGame(ui, Save::AutoSlot, Save::UseRecovery))
         {
             co_await playGame(ui);
         }
@@ -479,7 +479,8 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
         using Icon = Button::Icon;
         struct Entry { const char* label; Action action; Icon icon; };
         std::vector<Entry> hero;
-        if (Save::getInstance()->checkSaveFileExist(Save::AutoSlot))
+        if (Save::getInstance()->checkSaveFileExist(Save::AutoSlot)
+            || (Save::UseRecovery && Save::getInstance()->checkSaveFileExist(Save::RecoverySlot)))
             hero.push_back({"繼續棋局", Action::ContinueAutoSave, Icon::Play});
         hero.push_back({"開始新局", Action::NewGame, Icon::Formation});
         hero.push_back({"載入進度", Action::LoadSave, Icon::Load});

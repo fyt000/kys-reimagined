@@ -18,18 +18,11 @@ using SlotData = KysChess::ChessSaveSlotData;
 std::string slotJsonFilename(int slot)
 {
 #ifdef __EMSCRIPTEN__
+    if (slot == Save::RecoverySlot) return "/persist/recovery.json";
     return std::format("/persist/{}.json", slot);
 #else
     return std::format("{}{}.json", GameUtil::saveDirectory(), slot);
 #endif
-}
-
-SlotData captureSlotData(const Save& save)
-{
-    SlotData data;
-    data.scene = save.scene;
-    data.checkpoint = KysChess::ChessModHook::exportCheckpoint().toData();
-    return data;
 }
 
 std::optional<KysChess::ChessSessionCheckpoint> parseSlotCheckpoint(
@@ -145,27 +138,26 @@ bool Save::toggleChessFavorite(int roleId)
     return true;
 }
 
-bool Save::save(int num)
+bool Save::writeSlot(int num, const KysChess::ChessSaveSlotData& slotData)
 {
-    if (!KysChess::ChessModHook::canSaveCheckpoint())
-    {
-        LOG("[存檔寫入] 槽位 {} 失敗（步驟 1/2：檢查可存檔狀態）\n", num);
-        return false;
-    }
     auto slotPath = SavePersistence::slotJsonFilename(num);
-    auto slotData = SavePersistence::captureSlotData(*this);
     const auto written = KysChess::writeChessSaveSlotFile(slotPath, slotData);
     if (!written)
     {
+#ifdef __EMSCRIPTEN__
+        // Even a failed filesystem write can leave a perfectly exportable snapshot.
+        auto payload = KysChess::serializeChessSaveSlotJson(slotData);
+        EM_ASM({ Module.kysSaves.writeFailed(UTF8ToString($0)); }, payload ? payload->c_str() : "");
+#endif
         LOG(
-            "[存檔寫入] 槽位 {} 失敗（步驟 2/2：序列化並寫入 JSON）：{}；檔案 '{}'\n",
+            "[存檔寫入] 槽位 {} 失敗：{}；檔案 '{}'\n",
             num,
             written.error(),
             slotPath);
         return false;
     }
 
-    GameUtil::syncPersistentStorage();
+    GameUtil::syncPersistentStorage(slotPath.c_str());
     return true;
 }
 
@@ -244,18 +236,5 @@ bool Save::importSlotJson(int num, const std::string& payload)
         return false;
     }
 
-    auto slotPath = SavePersistence::slotJsonFilename(num);
-    const auto written = KysChess::writeChessSaveSlotFile(slotPath, slotData);
-    if (!written)
-    {
-        LOG(
-            "[外部存檔匯入] 槽位 {} 失敗（步驟 3/3：寫入存檔）：{}；檔案 '{}'\n",
-            num,
-            written.error(),
-            slotPath);
-        return false;
-    }
-
-    GameUtil::syncPersistentStorage();
-    return true;
+    return writeSlot(num, slotData);
 }

@@ -213,6 +213,7 @@ private:
     int top_, delay_;
 };
 
+#ifndef __EMSCRIPTEN__
 class LoadFailure : public UiScreen<bool>
 {
 public:
@@ -220,13 +221,7 @@ public:
     {
         action_ = addChild<UiRegion>();
         action_->setFrame({526, 406, 228, 46});
-        action_->onClick([&ui] {
-#ifdef __EMSCRIPTEN__
-            EM_ASM({ window.location.reload(); });
-#else
-            ui.requestShutdown();
-#endif
-        });
+        action_->onClick([&ui] { ui.requestShutdown(); });
         action_->focus();
     }
 
@@ -236,13 +231,8 @@ public:
         popupSurface({300, 240, 680, 240});
         label("遊戲資源載入失敗", Type::pageTitle, 328, 266, negative, 624);
         label(asset_, Type::metadata, 328, 310, muted, 624);
-#ifdef __EMSCRIPTEN__
-        constexpr auto message = "請檢查網路連線後重新載入遊戲。尚未儲存的進度將會遺失。";
-        constexpr auto action = "重新載入遊戲";
-#else
         constexpr auto message = "請檢查遊戲檔案後重新啟動遊戲。尚未儲存的進度將會遺失。";
         constexpr auto action = "結束遊戲";
-#endif
         label(message, Type::body, 328, 354, ink, 624);
         auto state = action_->interaction();
         state.primary = true;
@@ -254,13 +244,20 @@ private:
     std::string asset_;
     UiRegion* action_{};
 };
+#endif
 }
 
 UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset)
 {
     LOG("Required asset failed: {}\n", asset);
     // This terminal screen can only be cancelled by shutdown or page reload.
+#ifdef __EMSCRIPTEN__
+    // The web shell can export a checkpoint even if a required UI asset failed.
+    EM_ASM({ Module.kysAssetFailure(UTF8ToString($0)); }, asset.c_str());
+    UiScreen<> failure(UiLayer::Overlay);
+#else
     LoadFailure failure(ui, asset);
+#endif
     co_await ui.run(failure);
 }
 

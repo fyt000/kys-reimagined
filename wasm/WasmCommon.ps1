@@ -228,6 +228,22 @@ function Invoke-WasmConfigureBuild
     }
 }
 
+function New-WasmLauncher($Paths, $SiteDir)
+{
+    Invoke-ProjectPython -ProjectDir $Paths.ProjectDir -ArgumentList @(
+        (Join-Path $Paths.WasmDir 'offline.py'), $SiteDir
+    )
+}
+
+function New-WasmAssetPack($ZipPath, $Version)
+{
+    $name = if ($Version) { "KYSChess-$Version-assets.zip" } else { 'KYSChess-assets.zip' }
+    $archive = (Resolve-Path -LiteralPath $ZipPath).Path
+    Invoke-ProjectPython -ProjectDir (Split-Path -Parent $PSScriptRoot) -ArgumentList @(
+        (Join-Path $PSScriptRoot 'offline.py'), $archive, (Join-Path (Split-Path -Parent $archive) $name)
+    )
+}
+
 function Get-WasmMainHtmlFileName
 {
     'kyschess.html'
@@ -236,12 +252,6 @@ function Get-WasmMainHtmlFileName
 function Get-WasmManifestFileName
 {
     'kys_manifest.js'
-}
-
-function Get-WasmTextureFolders
-{
-    'resource/cloud'
-    'resource/item'
 }
 
 function Initialize-WasmGameAssets
@@ -273,14 +283,7 @@ function Initialize-WasmGameAssets
     }
 
     Copy-ReleaseGameAssets -SourceGameDir $SourceGameDir -DestinationGameDir $DestinationGameDir -Version $Version
-    Write-Host '=== Packing WASM textures ==='
-    $folders = Get-WasmTextureFolders | ForEach-Object { Join-Path $DestinationGameDir $_ }
-    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
-        (Join-Path $WasmDir 'pack_textures.py')
-        $folders
-    )
-    # Only remove the staged copies once every archive has been verified.
-    Remove-Item -LiteralPath $folders -Recurse
+    Compress-ReleaseGameAssets -StagedGameDir $DestinationGameDir -Target Wasm
 
     foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
     {
@@ -288,14 +291,6 @@ function Initialize-WasmGameAssets
         Ensure-PathExists -Path $requiredPath -Message "Required WASM game asset missing: $requiredPath"
     }
 
-    Write-Host '=== Subsetting WASM fonts ==='
-    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
-        (Join-Path $WasmDir 'prepare_fonts.py'),
-        '--project-dir',
-        $ProjectDir,
-        '--game-dir',
-        $DestinationGameDir
-    )
     $musicDir = (Resolve-Path -LiteralPath (Join-Path $DestinationGameDir 'music')).Path
     Push-Location $ProjectDir
     try {
@@ -335,6 +330,8 @@ function Get-WasmBuildArtifactNames
 function Get-WasmSiteAssetNames
 {
     @(
+        'offline.js'
+        'saves.js'
         'wasm-loader.js'
         'music-loader.js'
         'sprite-loader.js'
@@ -348,7 +345,7 @@ function Get-WasmSiteAssetNames
 
 function Get-WasmRequiredGameAssetNames
 {
-    Get-WasmTextureFolders | ForEach-Object { "$_.zip" }
+    Get-ReleaseTextureFolders | ForEach-Object { "$_.zip" }
     @(
         'resource/chess-walk.zip'
         'resource/kit-palace-estate.zip'
@@ -364,6 +361,7 @@ function Get-WasmRequiredGameAssetNames
 function Get-WasmDeploymentArtifactNames
 {
     'index.html'
+    'kys-sw.js'
     'LICENSES.txt'
     Get-WasmBuildArtifactNames | ForEach-Object {
         if ($_ -eq 'kyschess.wasm') { "$_.gz" } else { $_ }
@@ -393,7 +391,7 @@ function Get-WasmRequiredManifestGameAssetNames
 
 function Get-WasmExcludedGameAssetNames
 {
-    Get-WasmTextureFolders
+    Get-ReleaseTextureFolders
     'config/chess_battle_maps.yaml'
     'config/chess_battlefields.yaml'
     'config/chess_roles.yaml'

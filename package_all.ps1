@@ -79,7 +79,7 @@ Copy-ReleaseGameAssets -SourceGameDir $GameDir -DestinationGameDir $preparedGame
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 
 Write-Host '[2/5] Packaging Windows release...'
-& (Join-Path $PSScriptRoot 'package_release.ps1') -PkgDir $windowsPackageDir -GameDir $preparedGameDir -Version $Version -ZipPath $windowsZipPath
+& (Join-Path $PSScriptRoot 'package_release.ps1') -PkgDir $windowsPackageDir -GameDir $preparedGameDir -Version $Version
 
 if ($WasmPackagePath)
 {
@@ -90,8 +90,13 @@ else
 {
     Write-Host '[3/5] Building and packaging WASM release...'
     & (Join-Path $PSScriptRoot 'wasm\rebuild.ps1') -GameDir $preparedGameDir
-    & (Join-Path $PSScriptRoot 'wasm\package.ps1') -GameDir $preparedGameDir -Version $Version -ZipPath $wasmZipPath
+    & (Join-Path $PSScriptRoot 'wasm\package.ps1') -GameDir $preparedGameDir -Version $Version -ZipPath $wasmZipPath -SiteOnly
 }
+
+Write-Host 'Packaging one Windows and offline web ZIP...'
+Invoke-ProjectPython -ProjectDir $PSScriptRoot -ArgumentList @(
+    (Join-Path $PSScriptRoot 'wasm/offline.py'), $wasmZipPath, $windowsZipPath, '--windows', $windowsPackageDir
+)
 
 Write-Host 'Bundling standalone HTML from the versioned WASM archive...'
 Invoke-ProjectPython -ProjectDir $PSScriptRoot -ArgumentList @(
@@ -140,7 +145,7 @@ $apkInfo = Get-Item $apkOutputPath
 
 Write-Host ''
 Write-Host 'Artifacts:'
-Write-Host "  Windows: $windowsZipPath ($(Format-FileSize -Bytes $windowsZipInfo.Length))"
+Write-Host "  Windows + offline web: $windowsZipPath ($(Format-FileSize -Bytes $windowsZipInfo.Length))"
 Write-Host "  WASM:    $wasmZipPath ($(Format-FileSize -Bytes $wasmZipInfo.Length))"
 Write-Host "  Offline: $standalonePath ($(Format-FileSize -Bytes $standaloneInfo.Length))"
 Write-Host "  Android: $apkOutputPath ($(Format-FileSize -Bytes $apkInfo.Length))"

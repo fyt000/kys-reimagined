@@ -45,6 +45,7 @@ if ($CodeOnly) {
 }
 
 Invoke-WasmConfigureBuild -WasmDir $paths.WasmDir -BuildDir $paths.BuildDir -DepsDir $DepsDir -Development:$Development
+New-WasmLauncher $paths $paths.BuildDir
 
 Write-Host ''
 Write-Host '=== Build complete ==='

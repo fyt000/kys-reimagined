@@ -168,18 +168,10 @@ public:
     }
 
     // Flush IDBFS persistent storage to IndexedDB (no-op on non-WASM).
-    static void syncPersistentStorage()
+    static void syncPersistentStorage([[maybe_unused]] const char* savePath = nullptr)
     {
 #ifdef __EMSCRIPTEN__
-        // clang-format off
-        EM_ASM({
-            if (typeof FS !== 'undefined' && FS.syncfs) {
-                FS.syncfs(false, function(err) {
-                    if (err) console.error('[kys] IDBFS flush error:', err);
-                });
-            }
-        });
-        // clang-format on
+        EM_ASM({ Module.kysSaves.flush($0 ? UTF8ToString($0) : null); }, savePath);
 #endif
     }
 

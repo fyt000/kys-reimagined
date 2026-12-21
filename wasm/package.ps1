@@ -2,7 +2,8 @@
 param(
     [string]$GameDir,
     [string]$Version,
-    [string]$ZipPath
+    [string]$ZipPath,
+    [switch]$SiteOnly
 )
 
 Set-StrictMode -Version Latest
@@ -73,9 +74,11 @@ Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir $distGameDir -OutputP
 # Copy-Item -Force (Join-Path $paths.WasmDir 'edgeone.json') $distDir
 
 Write-ReleaseNotices -DestinationDir $distDir -ManifestDir $PSScriptRoot -TripletDir $paths.VcpkgWasm
+New-WasmLauncher $paths $distDir
 Assert-WasmDeploymentDirectory -DistDir $distDir
 New-ZipFromDirectory -SourceDir $distDir -ZipPath $ZipPath
 Assert-WasmDeploymentArchive -PackagePath $ZipPath -ExpectedVersion $Version
+if (!$SiteOnly) { New-WasmAssetPack $ZipPath $Version }
 
 $zipInfo = Get-Item $ZipPath
 Write-Host "  Created $ZipPath ($(Format-FileSize -Bytes $zipInfo.Length))"

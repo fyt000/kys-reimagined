@@ -284,6 +284,37 @@ function Copy-ReleaseGameAssets
     }
 }
 
+function Get-ReleaseTextureFolders
+{
+    'resource/cloud'
+    'resource/item'
+}
+
+function Compress-ReleaseGameAssets
+{
+    param(
+        [Parameter(Mandatory)][string]$StagedGameDir,
+        [Parameter(Mandatory)][ValidateSet('Windows', 'Wasm')][string]$Target
+    )
+
+    $project = Split-Path -Parent $PSScriptRoot
+    $folders = Get-ReleaseTextureFolders | ForEach-Object { Join-Path $StagedGameDir $_ }
+    Invoke-ProjectPython -ProjectDir $project -ArgumentList @(
+        (Join-Path $project 'wasm/pack_textures.py')
+        $folders
+    )
+    # The packer checks every archive member against its staged original.
+    Remove-Item -LiteralPath $folders -Recurse
+
+    $fontArgs = @(
+        (Join-Path $project 'wasm/prepare_fonts.py'),
+        '--project-dir', $project,
+        '--game-dir', $StagedGameDir
+    )
+    if ($Target -eq 'Windows') { $fontArgs += '--windows' }
+    Invoke-ProjectPython -ProjectDir $project -ArgumentList $fontArgs
+}
+
 function New-ZipFromDirectory
 {
     param(
