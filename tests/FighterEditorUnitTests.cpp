@@ -28,6 +28,51 @@ struct SheetFile
     ~SheetFile() { std::filesystem::remove(path); }
 };
 
+TEST_CASE("Shared fighter art resolves to one editor entry", "[fighter][editor]")
+{
+    SheetFile file;
+    std::ofstream(file.path) << R"({"aliases":{"9":21,"37":21}})";
+    CHECK(readFighterAliases(file.path) == std::map<int, int>{{9, 21}, {37, 21}});
+}
+
+TEST_CASE("Repeated fighter moves edit, undo and save one set of marks across both facings", "[fighter][editor]")
+{
+    SheetFile file;
+    std::ofstream(file.path) << R"({"scale":1, "repeatAfter":8, "poses":[
+        {"frames":[0,1],"root":[1,2],"feet":[[-7,1],[9,-3]]},
+        {"frames":[2,3],"root":[2,3],"feet":[]}
+    ]})";
+    const auto pairs = pairedFighterFrames({true, true, true, true, false, false, false, false, true, true, true, true});
+    FighterDocument doc(file.path, 16, pairs);
+    CHECK(doc.range(13) == std::pair{12, 13});
+    auto left = doc.marks(13);
+    left.feet[1].x = -15;
+    doc.change(13, left, true);
+    REQUIRE(doc.edits().size() == 1);
+    for (int i : {0, 1, 8, 9})
+    {
+        CHECK(doc.marks(i) == mirrorFighterPose(left));
+        CHECK(doc.marks(i + 4) == left);
+    }
+    CHECK(doc.undo() == 13);
+    CHECK_FALSE(doc.dirty());
+    CHECK(doc.redo() == 13);
+    auto right = doc.marks(1);
+    right.pick = {14, 0};
+    doc.change(1, right, false);
+    CHECK(doc.marks(13).pick.x == -14);
+    CHECK(doc.marks(12) == left);
+    doc.save();
+    const FighterDocument reopened(file.path, 16, pairs);
+    for (int i = 0; i < 16; ++i) CHECK(reopened.marks(i) == doc.marks(i));
+    CHECK(doc.undo() == 1);
+    CHECK(doc.marks(13) == left);
+    CHECK(doc.redo() == 1);
+    CHECK_FALSE(doc.dirty());
+    CHECK_THROWS(FighterDocument(file.path, 12));
+    CHECK_THROWS(FighterDocument(file.path, 16, pairedFighterFrames(std::vector<bool>(8, true))));
+}
+
 TEST_CASE("A drag on either facing saves one source and undoes both sides together", "[fighter][editor]")
 {
     SheetFile file;

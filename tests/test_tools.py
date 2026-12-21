@@ -33,6 +33,28 @@ class FileFixture(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    @staticmethod
+    def fighter_pack(pivot=4, changed=None, contact=False, moves="0,1\n2,1\n", slots=(0, 1, 4, 5)):
+        from PIL import Image
+
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("sprites@2x", b"")
+            archive.writestr("mirror-x", b"")
+            archive.writestr("fightframe.txt", moves)
+            archive.writestr("index.txt", "".join(f"{i}: {pivot if i == 4 else 4}, 13\n" for i in slots))
+            if contact:
+                archive.writestr("melee-contact.txt", "2,0\n")
+            for i in slots:
+                frame = Image.new("RGBA", (24, 32))
+                x = 5 if changed == i else 4
+                frame.paste((70, 90, 10, 255), (x, 6, x + 8, 26))
+                frame.putpixel((21, 12), (255, 255, 255, 255))
+                image = io.BytesIO()
+                frame.save(image, "WEBP", lossless=True)
+                archive.writestr(f"{i}.webp", image.getvalue())
+        return data.getvalue()
+
 
 class ToolTests(FileFixture):
     def test_fighter_layers_cast_the_blade_and_only_shorten_selected_glare(self):
@@ -138,6 +160,7 @@ class ToolTests(FileFixture):
 
         pack = self.folder / "fight001.zip"
         with zipfile.ZipFile(pack, "w") as z:
+            z.writestr("sprites@2x", b"")
             z.writestr("index.txt", "0: 0, 0\n1: 2, 0\n2: 2, 0\n")
             for i, x in enumerate((2, 6, 11)):
                 image = Image.new("RGBA", (24, 20))
@@ -155,6 +178,47 @@ class ToolTests(FileFixture):
         for bad in ([(1, 2)], [(0, 0)], [(0, 1), (1, 2)], [(2, 3)]):
             with self.assertRaises(ValueError):
                 export(pack, self.folder, held=bad)
+
+    def test_shared_fighter_moves_and_aliases_require_identical_art_and_pivots(self):
+        import numpy as np
+        from tools.art.bake_sprites import bake_pack, check_alias, fighter_mirrors
+        from tools.art.fighter_masks import export, save_masks
+
+        source = io.BytesIO(self.fighter_pack())
+        check_alias(source, io.BytesIO(self.fighter_pack(contact=True)))
+        metadata = {"scale": 1, "repeatAfter": 4, "poses": [
+            {"frames": [0, 1], "root": [0, 2], "feet": [[-1, 4]]}
+        ]}
+        calibration = json.dumps(metadata).encode()
+        pack = self.write("assets/resource/fight/fight001.zip", "")
+        pack.write_bytes(source.getvalue())
+        self.write("assets/fighter-calibration/fight001.json", calibration.decode())
+        self.write("assets/fighter-calibration/catalog.json", '{"aliases":{"2":1}}')
+        with self.assertRaisesRegex(ValueError, "fight001.zip"):
+            export(pack.with_name("fight002.zip"), self.folder)
+        with self.assertRaisesRegex(ValueError, "held pose"):
+            export(pack, self.folder, held=[(4, 5)])
+        baked = self.folder / "out.zip"
+        mask = self.folder / "mask.npz"
+        with zipfile.ZipFile(source) as z:
+            save_masks(z, [(0, 4, 6, np.full((20, 8), 255, np.uint8))], mask)
+        bake_pack(source, baked, True, calibration, mask.read_bytes(), [[0, 0, 0, 2]])
+        with zipfile.ZipFile(baked) as z:
+            rows = z.read("fighter-pose.txt").splitlines()
+            self.assertEqual(rows[1:3], rows[3:5])
+            self.assertIn(b"KYSA", z.read("0.webp"))
+            self.assertEqual(z.read("0.webp"), z.read("4.webp"))
+        for changed in (self.fighter_pack(changed=4), self.fighter_pack(pivot=5)):
+            with self.assertRaisesRegex(ValueError, "Split"):
+                check_alias(source, io.BytesIO(changed))
+            with self.assertRaisesRegex(ValueError, "changed"):
+                bake_pack(io.BytesIO(changed), baked, True, calibration)
+        for period in (0, 3, 8):
+            with self.assertRaises(ValueError):
+                bake_pack(source, baked, True, json.dumps(dict(metadata, repeatAfter=period)).encode())
+        inactive = self.fighter_pack(moves="0,0\n", slots=[0, 1, 2, 3, 8, 9])
+        with zipfile.ZipFile(io.BytesIO(inactive)) as z, self.assertRaisesRegex(ValueError, "assignment"):
+            fighter_mirrors(z.namelist(), z.read)
 
     def test_fighter_pose_bake_and_sheet_share_the_uncropped_pivot(self):
         from PIL import Image
@@ -211,7 +275,7 @@ class ToolTests(FileFixture):
         with zipfile.ZipFile(pack, "w") as archive:
             archive.writestr("mirror-x", b"")
             archive.writestr("sprites@2x", b"")
-            archive.writestr("fightframe.txt", "1, 1\n3, 2\n")
+            archive.writestr("fightframe.txt", "1, 1\n3, 2\n4, 1\n")
             archive.writestr("index.txt", "".join(f"{i}: 12, 42\n" for i in stored))
             for i in stored:
                 archive.writestr(f"{i}.webp", image.getvalue())
@@ -383,6 +447,30 @@ class BootstrapTests(FileFixture):
             "repository": "test/fixture", "releaseTag": "test", "packages": [],
         }))
         self.write("assets/cc/sample.txt", "cc")
+
+    def test_shared_hd_fighter_changes_reach_both_packs_on_desktop_refresh(self):
+        for name in ("tools/GameConfigCommon.ps1", "tools/art/bake_sprites.py"):
+            shutil.copyfile(ROOT / name, self.write(name, ""))
+        self.write("config/chess_submaps.yaml", "{}")
+        cache = self.folder / "cache"
+        for head in (1, 2):
+            path = self.write(f"assets/resource/fight/fight{head:03}.zip", "")
+            path.write_bytes(self.fighter_pack(contact=head == 2))
+        self.write("assets/fighter-calibration/catalog.json", '{"aliases":{"2":1}}')
+        metadata = {"repeatAfter": 4, "poses": [{"frames": [0, 1], "root": [0, 0], "feet": []}]}
+        for scale, args in [(1, ["-Offline"]), (1.125, ["-RefreshDesktop"])]:
+            self.write("assets/fighter-calibration/fight001.json", json.dumps(dict(metadata, scale=scale)))
+            staged = subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), "-CacheDir", str(cache), *args],
+                                    capture_output=True)
+            self.assertEqual(staged.returncode, 0, staged.stderr)
+            for root in ("build/content/game", "work/game-dev"):
+                for head in (1, 2):
+                    with zipfile.ZipFile(self.folder / root / f"resource/fight/fight{head:03}.zip") as pack:
+                        self.assertEqual("melee-contact.txt" in pack.namelist(), head == 2)
+                        self.assertIn("mirror-x", pack.namelist())
+                        self.assertNotIn("2.webp", pack.namelist())
+                        self.assertEqual(pack.read("fighter-pose.txt").splitlines()[0], str(scale).encode())
+                        self.assertEqual(pack.read("0.webp").count(b"KYS1"), 1)
 
     def test_bootstrap_retires_only_owned_assets_after_profile_change(self):
         self.write("assets/resource/kit.zip", "art")

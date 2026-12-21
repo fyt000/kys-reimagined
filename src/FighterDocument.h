@@ -3,6 +3,7 @@
 #include "FighterCalibration.h"
 #include "UiTypes.h"
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -10,6 +11,8 @@
 
 namespace KysChess
 {
+std::map<int, int> readFighterAliases(const std::filesystem::path& catalog);
+
 // Authoring coordinates stay in the original sheet, independent of runtime
 // atlas trimming and the scaled, root-relative positions used in combat.
 struct FighterMarks
@@ -41,6 +44,7 @@ public:
     float scale() const { return current_.scale; }
     float savedScale() const { return saved_.scale; }
     bool dirty() const { return current_ != saved_; }
+    std::optional<int> repeatedFrame(int index) const;
     std::pair<int, int> range(int index) const;
     void change(int index, FighterMarks marks, bool wholeRange);
     void resize(float scale, int index);
@@ -68,6 +72,7 @@ private:
     Sheet current_, saved_;
     std::vector<int> groups_;
     std::vector<int> pairs_;
+    int repeatAfter_{};
     std::vector<FighterEdit> edits_;
     int cursor_{};
     std::optional<int> savedCursor_ = 0;

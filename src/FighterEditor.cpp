@@ -6,6 +6,7 @@
 #include "Button.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessBattleOverview.h"
+#include "ChessCatalogQueries.h"
 #include "ChessRoleDefinition.h"
 #include "ChessStandaloneBattle.h"
 #include "ChessUiCommon.h"
@@ -96,10 +97,13 @@ EditLabel describeEdit(const FighterEdit& edit)
 class FighterPicker : public UiScreen<int>
 {
 public:
-    FighterPicker(const std::vector<int>& heads, int selected, const ChessGameContent& content)
+    FighterPicker(const std::vector<int>& heads, int selected, const ChessGameContent& content,
+        const std::map<int, int>& aliases)
         : UiScreen(UiLayer::Dialog), heads_(heads), selected_(selected)
     {
         for (const auto& [id, role] : content.roles()) names_.try_emplace(role.HeadID, role.Name);
+        for (int head : heads) labels_[head] = std::format("{:03}", head);
+        for (const auto& [alias, head] : aliases) labels_[head] += std::format(" / {:03}", alias);
         const int index = int(std::ranges::find(heads, selected) - heads.begin());
         page_ = index / PageSize;
         const int rows = (std::min(int(heads.size()), PageSize) + 3) / 4;
@@ -130,7 +134,7 @@ private:
     static constexpr int PageSize = 12;
     const std::vector<int>& heads_;
     int selected_, page_{};
-    std::map<int, std::string> names_;
+    std::map<int, std::string> names_, labels_;
     std::array<UiRegion*, PageSize> cards_{};
     void layout() override
     {
@@ -151,8 +155,8 @@ private:
             state.selected = head == selected_;
             Ui::controlSurface(r, state);
             Ui::asset("head", head, {r.x + 8, r.y + 8, 72, 72});
-            Ui::label(std::format("{:03}", head), 16, r.x + 94, r.y + 15, Ui::gold);
-            Ui::label(names_[head], 18, r.x + 94, r.y + 45, Ui::ink, r.w - 98);
+            Ui::label(labels_.at(head), 16, r.x + 94, r.y + 15, Ui::gold);
+            Ui::label(names_.contains(head) ? names_.at(head) : "未指派角色", 18, r.x + 94, r.y + 45, Ui::ink, r.w - 98);
         }
     }
 };
@@ -203,6 +207,7 @@ private:
     const ChessGameContent& content_;
     std::filesystem::path folder_;
     std::vector<int> heads_;
+    std::map<int, int> aliases_;
     int head_{}, facing_ = Towards_RightUp, style_{}, frame_{}, index_{};
     std::array<int, 5> counts_{};
     std::optional<FighterDocument> doc_;
@@ -311,6 +316,8 @@ FighterEditor::FighterEditor(BattleSceneHades& scene, const ChessGameContent& co
             heads_.push_back(std::stoi(name.substr(5, 3)));
     }
     std::ranges::sort(heads_);
+    aliases_ = readFighterAliases(folder_ / "catalog.json");
+    if (const auto alias = aliases_.find(head); alias != aliases_.end()) head = alias->second;
     if (!std::ranges::contains(heads_, head))
         throw std::runtime_error(std::format("找不到武者 {:03} 的校準檔", head));
     controls();
@@ -326,10 +333,7 @@ void FighterEditor::load(int head)
 {
     auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head));
     const auto counts = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
-    // Some packs also contain an unused tail of legacy poses. Keep those
-    // marks on save, but follow the same animation strips as the battle.
-    const auto active = std::accumulate(counts.begin(), counts.end(), 0) * 4;
-    if (!active || active > group->getTextureCount())
+    if (!group->getTextureCount() || std::accumulate(counts.begin(), counts.end(), 0) * 4 != group->getTextureCount())
         throw std::runtime_error("動作與影格數量不同，請更新遊戲素材");
     FighterDocument document(sheetPath(folder_, head), group->getTextureCount(), group->info_.fighterPairs);
     if (auto previous = historyByHead_.extract(head); previous && previous.mapped().matchesSource(document))
@@ -534,7 +538,7 @@ void FighterEditor::controls()
         });
     }
     for (int i = 0; i < 5; ++i)
-        styles_[i] = button({326 + i * 46, 558, 42, 36}, std::to_string(i + 1), [this, i] {
+        styles_[i] = button({326 + i * 46, 558, 42, 36}, chessMagicTypeLabel(i), [this, i] {
             frame_ = 0;
             style_ = i;
             fit_ = true;
@@ -725,7 +729,7 @@ UiTask<> FighterEditor::switchPack(UiFlow ui, int delta)
     }
     else
     {
-        FighterPicker list(heads_, head_, content_);
+        FighterPicker list(heads_, head_, content_, aliases_);
         next = co_await ui.run(list);
     }
     if (next == head_) co_return;
@@ -1280,7 +1284,12 @@ void FighterEditor::drawStage()
     auto label = std::format("影格 {:03}  ·  {}", index_, FacingNames[facing_]);
     const auto& pairs = group_->info_.fighterPairs;
     if (!pairs.empty()) label += std::format("  ·  同步 {:03}", pairs[index_]);
-    Ui::panel(16, 76, pairs.empty() ? 174 : 286, 36, {25, 23, 22, 212});
+    if (const auto repeat = doc_->repeatedFrame(index_))
+    {
+        label += std::format("{}{:03}", pairs.empty() ? "  ·  同步 " : " / ", *repeat);
+        if (!pairs.empty()) label += std::format(" / {:03}", pairs[*repeat]);
+    }
+    Ui::panel(16, 76, displayTextAdvance(label, 16) + 28, 36, {25, 23, 22, 212});
     Ui::label(label, 16, 30, 86, Ui::ink);
     if (testHit_ && !plane_.shadowOnly)
     {
@@ -1364,7 +1373,10 @@ void FighterEditor::drawInspector()
     auto* ui = UIRenderer::getInstance();
     Ui::label(showLog_ ? "編輯紀錄" : "腳底接地", 22, Inspector, 78, Ui::gold);
     Ui::label(doc_->dirty() ? "尚未儲存" : "已儲存", 16, 1184, 82, doc_->dirty() ? Near : Ui::positive);
-    Ui::label(std::format("fight{:03}.json", head_), 16, Inspector, 688, Ui::muted);
+    auto file = std::format("fight{:03}.json", head_);
+    for (const auto& [alias, shared] : aliases_)
+        if (shared == head_) file += std::format("  ·  與 {:03} 共用", alias);
+    Ui::label(file, 16, Inspector, 688, Ui::muted, 320);
     if (showLog_) return drawLog();
     for (int i = 0; i < 5; ++i)
     {
