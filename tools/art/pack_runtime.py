@@ -223,6 +223,21 @@ def optimize(source, notes):
     return subset_bank(source, notes, repair=True)[0]
 
 
+def playlist_audio(files, fluid, src):
+    # Use the same tracks for the archive and for SoundFont note coverage.
+    tracks = {f'music/{int(track)}.mid'
+              for pool in ('Chess', 'Battle')
+              for track in (src / f'{pool}Music.inc').read_text(encoding='utf-8').split(',')}
+    missing = tracks - files.keys()
+    if missing:
+        raise ValueError(f"Missing playlist tracks: {', '.join(sorted(missing))}")
+    songs = {name: files[name] for name in tracks}
+    audio = {name: data for name, data in files.items() if not name.endswith('.mid')}
+    audio.update(songs)
+    audio['music/mid.sf2'] = optimize(fluid, usage(songs))
+    return audio
+
+
 def package(path, files):
     with ZipFile(path, 'x') as archive:
         for name, data in sorted(files.items()):
@@ -248,11 +263,11 @@ def main(argv=None):
         with ZipFile(io.BytesIO(checked(args.archives / f'kys-runtime-{name}-v1.zip', digest))) as z:
             files = {entry.filename: z.read(entry) for entry in z.infolist() if not entry.is_dir()}
         if name == 'audio':
-            files['music/mid.sf2'] = optimize(fluid, usage({k: v for k, v in files.items() if k.endswith('.mid')}))
+            files = playlist_audio(files, fluid, Path('src'))
         else:
             files['font/english.ttf'] = font
         notices = ['FluidR3-MIT'] if name == 'audio' else ['CascadiaMono-OFL', 'LXGW-ZhenKai-OFL']
         for notice in notices:
             files[f'licenses/{notice}.txt'] = Path(f'licenses/{notice}.txt').read_text(encoding='utf-8').encode()
-        version = 3 if name == 'audio' else 2
+        version = 4 if name == 'audio' else 2
         package(args.output / f'kys-runtime-{name}-v{version}.zip', files)

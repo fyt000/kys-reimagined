@@ -7,7 +7,7 @@ import unittest
 import mido
 import numpy as np
 
-from tools.art.pack_runtime import extend_ranges, layers, package, reachable, usage, optimize, zones
+from tools.art.pack_runtime import extend_ranges, layers, optimize, package, playlist_audio, reachable, usage, zones
 from wasm.prepare_soundfont import SAMPLE_HEADER, chunk, chunks, convert_sf2, soundfont_codec
 
 
@@ -38,6 +38,31 @@ def fixture():
 
 
 class RuntimeAssetTests(unittest.TestCase):
+    def test_playlist_limits_both_midi_files_and_soundfont_samples(self):
+        def midi(note):
+            song = mido.MidiFile()
+            song.add_track().append(mido.Message('note_on', note=note))
+            stream = io.BytesIO()
+            song.save(file=stream)
+            return stream.getvalue()
+
+        files = {'music/2.mid': midi(60), 'music/7.mid': midi(75), 'music/9.mid': midi(30),
+                 'music/mid.sf2': b'old bank', 'sound/hit.wav': b'effect'}
+        Path('tmp').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir='tmp') as folder:
+            src = Path(folder)
+            (src / 'ChessMusic.inc').write_text('2\n')
+            (src / 'BattleMusic.inc').write_text('2, 7')
+            audio = playlist_audio(files, fixture(), src)
+            bank = audio.pop('music/mid.sf2')
+            self.assertEqual(audio, {k: files[k] for k in ('music/2.mid', 'music/7.mid', 'sound/hit.wav')})
+            # Only track 9 needs the low sample. Preserve the high stereo pair.
+            self.assertEqual(bank, optimize(fixture(), {(0, 0): {(60, 64), (75, 64)}}))
+
+            (src / 'BattleMusic.inc').write_text('9, 11')
+            with self.assertRaisesRegex(ValueError, 'music/11.mid'):
+                playlist_audio(files, fixture(), src)
+
     def test_range_repairs_preserve_stereo_and_pitch(self):
         for name, lo, hi, key in [(b'Violin', 95, 96, 94), (b'Violin', 97, 101, 102),
                                   (b'Palm Muted Guitar', 66, 84, 96), (b'Orchestral Harp', 102, 108, 112),

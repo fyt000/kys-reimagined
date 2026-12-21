@@ -9,11 +9,11 @@
         "full",
         "release"
       ],
-      "description": "MIDI music, FluidR3 GM subset (mid.sf2), and sound effects.",
-      "file": "kys-runtime-audio-v3.zip",
-      "size": 63454830,
-      "sha256": "06ee1b5d457e293cf0e2c78f349264b3cf51bdc48fe1bbd30947d5f404306a93",
-      "fileCount": 205
+      "description": "Chess playlist MIDI files, matching FluidR3 GM subset (mid.sf2), and sound effects.",
+      "file": "kys-runtime-audio-v4.zip",
+      "size": 58067661,
+      "sha256": "1fc5e9ae296eb747ff456adc4f358f9cda1984cee890b1f051489296666d623f",
+      "fileCount": 173
     },
     {
       "id": "fonts",
