@@ -84,8 +84,19 @@ def save_masks(sprites, masks, path):
 
 
 def export(source, destination, archive=None, held=()):
+    folder = source.parent.parent.parent / "fighter-calibration"
+    catalog = folder / "catalog.json"
+    if catalog.is_file():
+        canonical = json.loads(catalog.read_bytes())["aliases"].get(str(int(source.stem.removeprefix("fight"))))
+        if canonical is not None:
+            raise ValueError(f"Export shared coverage from fight{canonical:03}.zip instead of {source.name}")
+    sidecar = folder / (source.stem + ".json")
+    period = json.loads(sidecar.read_bytes()).get("repeatAfter") if sidecar.is_file() else None
     with ZipFile(source) as sprites:
-        offsets = {i: (x, y) for i, x, y in parse_index_txt(sprites.read("index.txt"))}
+        if "sprites@2x" not in sprites.namelist():
+            raise ValueError(f"Fighter coverage requires a 2x pack at {source}")
+        offsets = {i: (x, y) for i, x, y in parse_index_txt(sprites.read("index.txt"))
+                   if period is None or i < period}
         masks = layered_masks(source, archive, offsets) if archive else held_masks(sprites, held, offsets)
         return save_masks(sprites, masks, destination / (source.stem + ".npz"))
 

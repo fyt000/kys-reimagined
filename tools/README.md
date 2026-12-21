@@ -120,7 +120,7 @@ The optional fighter ID defaults to 000. Click the ID at the top to choose anoth
 
 Use the wheel to zoom, drag empty ground to pan and press **F** to fit the pose and its shadow. **M** swaps left and right at the same animation frame. **Q/E** rotate the 3D camera. **A/D** step through frames and **Space** plays or pauses. **G** toggles guides and **H** isolates the shadow. Compare against **已儲存** with **B** or choose **未校準** to see the original rendering.
 
-**同步** shows the linked frame. Edit either side once. A drag on a left-facing pose updates the right-facing source with the reflected coordinates. Both sides share one undo step, including **同姿勢** edits. The up and down views are still independent.
+**同步** lists every linked frame. Edit either side once. A drag on a left-facing pose updates the right-facing source with the reflected coordinates. Mirrored frames and repeated actions share one undo step, including **同姿勢** edits. The up and down views are still independent. An entry such as **609 / 016** opens the same calibration from either ID.
 
 Edits default to **僅此格**. **同姿勢** applies the edit to the displayed frame range. Each drag, nudge, range edit or scale change counts as one step. **Z/Y** undo and redo. Open **編輯紀錄** with **L** to scroll through the last 128 steps for this fighter. Click a row to return to that state and frame. Editing from an earlier step replaces the later steps.
 
@@ -133,6 +133,10 @@ Choose **試擊** (**T**) and use the arrows beside it to test eight incoming di
 Use an upright pose from each facing to choose one uniform scale for the pack. Compare head-to-sole height with the standing lineup, ignoring weapons, hair ornaments and sparks. Keep that scale through squats and attacks. Inspect the source ZIP before baking. The grid shows the root in cyan and planted soles in yellow. The pointer reports source coordinates even when zoomed.
 
 For a [mirrored pack](../assets/README.md), author only right-up and right-down. Keep the gaps between actions in the JSON. For example, a 20-frame action at ID 0 stores frames 0–39. The game, `fighter-sheet` and `view-fighter` reconstruct 40–79. The next action starts at 80. Reflection negates the horizontal root, sole and selection offsets and maps the shadow crop's left edge to `-x-width`. The far foot keeps its own height.
+
+Check [catalog.json](../assets/fighter-calibration/catalog.json) before changing art. An alias uses the named head's JSON, masks and trail ranges. Keep the numbered WebPs, offsets and action declarations identical in both ZIPs. Each pack retains its own melee contact data. To give a head distinct art, remove its alias and author its own calibration.
+
+For identical consecutive moves, `repeatAfter` is the logical length of the first move across four facings. For example, [055](../assets/fighter-calibration/fight055.json) keeps both moves in its ZIP and shares the first move's marks and coverage with the second. Edit both copies of a drawing together. To split the moves, remove `repeatAfter` and give the second move its own poses and masks. The baker compares the original pixels and pivots before sharing.
 
 ```powershell
 python -m tools fighter-sheet assets/resource/fight/fight089.zip --frames 0 20 40 60 --columns 2 --zoom 2 --calibration assets/fighter-calibration/fight089.json --output tmp/089.html
@@ -153,7 +157,7 @@ Keep the fighter, clothing, held weapons and mounts in the physical silhouette. 
 
 The physical layer always survives. Removing a range restores the original effect. The [baker](art/bake_sprites.py) stores lossless alpha differences in the staged WebP's `KYSA` chunk and keeps the compressed color stream intact. `fighter-sheet` and `view-fighter` show the original art. Refresh desktop assets and use the editor or Studio to inspect the result. Check **H** at several **Q/E** angles and use **M** to verify the other facing.
 
-To prepare replacement coverage, run [fighter_masks](art/fighter_masks.py) with the matching [layer archive](../assets/README.md) or with verified identical poses in a flattened revision. Only combine held frames whose body and weapon line up after applying their pivots.
+For clean art with no painted effects the whole alpha already casts a shadow. For a painted effect, prepare candidate coverage with [fighter_masks](art/fighter_masks.py) and the matching [layer archive](../assets/README.md) or with verified identical poses in a flattened revision. Use the canonical pack for aliases. The exporter reads only the first strip of repeated moves. Only combine held frames whose body and weapon line up after applying their pivots.
 
 ```powershell
 python -m tools.art.fighter_masks assets/resource/fight/fight058.zip --layers "$env:LOCALAPPDATA/kys-reimagined/asset-cache/fighter-sources-v1/kys-hd-fighter-sources-v2.zip" --output tmp/coverage

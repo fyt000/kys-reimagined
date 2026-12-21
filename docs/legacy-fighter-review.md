@@ -2,6 +2,20 @@
 
 This is a review list for the non-pool HD pass. All role IDs and files remain in place. Check [role definitions](../config/chess_roles.yaml) before removing anything. Both the portrait and fight archive use `頭像ID`, which can differ from `角色ID`. A retired role can still share its artwork with a live one.
 
+## HD action assignments
+
+Use the equipped skill's 武功類型 to select a strip. 攻擊形態 controls delivery independently. These counts are per facing. All 11,020 logical HD frames now have declared strips.
+
+| Head | Animation and frame count | Basis |
+| --- | --- | --- |
+| 017 王難姑 | 醫療 10, 拳掌 7 | Confirmed by the RPG's `fight017.zip` and the first five motion counts in its role table. This role has no current skill. |
+| 038 石破天 | 拳掌 20, 耍刀 13 | 太玄神功 and 羅漢伏魔功 both use 拳掌. The redrawn saber strip is available for a future blade skill. |
+| 053 段譽 | 拳掌 14, 御劍 17 | 一陽指 and 六脈神劍 respectively. The RPG labeled the second strip 4. The current 六脈神劍 uses type 2, so that is where the redrawn two-hand cast plays. |
+| 088 祖千秋 | 拳掌 11 | 五毒神掌 |
+| 101 朱丹臣 | 奇門 11 | 毒龍鞭法. The existing pose is a hand strike. |
+| 149 方證 | 御劍 14 | 金蛇劍法. The existing artwork shows a staff. |
+| 205 番僧 | 奇門 8 | Roles 251–260 use 中平槍法. |
+
 ## Marked for possible deletion
 
 The four strongest candidates are the duplicate 李沅芷 and three entries named 無用. The other 92 belong to crossover content. Retiring those is an editorial choice. All 96 are outside the [standard pool](../config/chess_pool.yaml), [easy pool](../config/chess_pool_easy.yaml) and active [expedition lineups](../config/chess_challenge.yaml). Keep IDs reserved for existing saves until references and compatibility have been checked.
@@ -37,8 +51,6 @@ Compare stats, moves and save references before retiring any of these older reco
 | 209 | 全真教徒 (291–300) share 趙敏’s appearance. The standing sprite sits roughly 34 game units above the pivot. | Retain the old variant for comparison. Give the disciples their own appearance and check the ground line. |
 | 216 | 大鱷魚 (311–319) and 火蟾 (440) share a toad. | Preserve unassigned crocodile art 214 for the crocodiles. Review the red sprite and blue portrait for 火蟾 separately. |
 | 211 | 莽牯朱蛤 (190) declares 44 frames but has no numbered images or index. | Restore the portrait only. Keep the missing animation visible in the inventory. |
-
-Keep the unused motion data for heads 17, 88, 101, 149 and 205. Each has images with empty timing metadata. Do not invent move assignments.
 
 ## Shared art that stays
 

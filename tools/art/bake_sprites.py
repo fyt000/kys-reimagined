@@ -234,15 +234,15 @@ def fighter_poses(metadata):
             if index in poses:
                 raise ValueError(f"Duplicate fighter pose {index}")
             poses[index] = dict(pose, scale=scale)
+    if "repeatAfter" in metadata:
+        period = metadata["repeatAfter"]
+        if type(period) is not int or period <= 0 or period % 4 or max(poses, default=0) >= period:
+            raise ValueError("Invalid repeated fighter strip")
+        poses.update({i + period: pose for i, pose in poses.items()})
     return poses
 
 
-def fighter_mirrors(names, read):
-    """Map virtual left frames to stored right frames, retaining the game's IDs."""
-    if "mirror-x" not in names:
-        return {}
-    if not {"fightframe.txt", "index.txt"}.issubset(names):
-        raise ValueError("Mirrored fighters require fightframe.txt and index.txt")
+def fighter_counts(read):
     styles = {}
     for line in read("fightframe.txt").decode("utf-8-sig").splitlines():
         if not line.strip():
@@ -251,22 +251,48 @@ def fighter_mirrors(names, read):
         if style in styles or style not in range(5) or count < 0:
             raise ValueError(f"Invalid fighter strip {line}")
         styles[style] = count
-    stored = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
-    counts = [styles[k] for k in sorted(styles)]
-    # Some packs keep one unused four-direction strip after the active actions.
-    extra = len(stored) - 2 * sum(counts)
-    if not sum(counts) or extra < 0 or extra % 2:
-        raise ValueError("Incomplete mirrored fighter strips")
+    return [styles[k] for k in sorted(styles) if styles[k]]
+
+
+def mirror_slots(counts):
     mirrors = {}
     start = 0
-    for n in [*counts, extra // 2]:
+    for n in counts:
         for i in range(start, start + 2 * n):
             mirrors[i + 2 * n] = i
         start += 4 * n
+    return mirrors
+
+
+def fighter_mirrors(names, read):
+    """Map virtual left frames to stored right frames, retaining the game's IDs."""
+    if "mirror-x" not in names:
+        return {}
+    if not {"fightframe.txt", "index.txt"}.issubset(names):
+        raise ValueError("Mirrored fighters require fightframe.txt and index.txt")
+    stored = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
+    counts = fighter_counts(read)
+    if not counts or len(stored) != 2 * sum(counts):
+        raise ValueError("Incomplete mirrored fighter strips or missing move assignment")
+    mirrors = mirror_slots(counts)
     offsets = [int(m[1]) for m in re.finditer(rb"(?m)^\s*(\d+)\s*:", read("index.txt"))]
     if sorted(stored) != list(mirrors.values()) or sorted(offsets) != sorted(stored):
         raise ValueError("Expected exactly one WebP and offset per right-facing fighter frame")
     return mirrors
+
+
+def check_repeat(original, period, frames, masks):
+    # Each move retains its own style and timing. Only the artwork, contact
+    # marks and effects are shared. Require identical original frame pivots.
+    offsets = {int(i): (int(x), int(y)) for i, x, y in re.findall(
+        rb"(?m)^\s*(\d+)\s*:\s*(-?\d+)\s*,\s*(-?\d+)", original.read("index.txt"))}
+    if (fighter_counts(original.read) != [period // 4] * 2
+            or set(frames) != offsets.keys() or any(i >= period for i in masks)):
+        raise ValueError("Expected two identical fighter strips with one set of masks")
+    for i in frames:
+        if i < period and (offsets[i] != offsets[i + period]
+                           or original.read(f"{i}.webp") != original.read(f"{i + period}.webp")):
+            raise ValueError(f"Repeated fighter artwork changed at frame {i + period}")
 
 
 def bake_calibration(data, frames, mirrors=None):
@@ -301,19 +327,35 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
             if masks and not hd:
                 raise ValueError(f"Fighter silhouettes require a 2x pack at {source}")
             limits = trail_limits(source, masks, trails)
+            period = None
             if calibration:
                 frames = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
                 baked.writestr("fighter-pose.txt", bake_calibration(calibration, frames, mirrors))
+                period = json.loads(calibration).get("repeatAfter")
+                if period:
+                    check_repeat(original, period, frames, masks)
             for entry in original.infolist():
                 data = original.read(entry)
                 if entry.filename.endswith(".webp") and entry.filename[:-5].isdecimal():
                     index = int(entry.filename[:-5])
                     if hd or index in effects:
-                        data = bake_frame(data, fighter, masks.get(index), limits.get(index))
+                        slot = index % period if period else index
+                        data = bake_frame(data, fighter, masks.get(slot), limits.get(slot))
                 baked.writestr(entry, data)
         os.replace(path, output)
     finally:
         path.unlink(missing_ok=True)
+
+
+def check_alias(alias, canonical):
+    # Share calibration only. Auxiliary data such as melee-contact.txt belongs
+    # to the original head and must stay independent.
+    with ZipFile(alias) as a, ZipFile(canonical) as b:
+        def artwork(pack):
+            return {n: pack.read(n) for n in pack.namelist()
+                    if n in ("sprites@2x", "mirror-x", "index.txt", "fightframe.txt") or re.fullmatch(r"\d+\.webp", n)}
+        if artwork(a) != artwork(b):
+            raise ValueError(f"Fighter alias {alias} differs from {canonical}. Split its calibration.")
 
 
 def main():
@@ -328,13 +370,25 @@ def main():
     trail_file = calibration_dir / "trails.json"
     limits = json.loads(trail_file.read_bytes()) if trail_file.is_file() else {}
 
+    catalog_path = calibration_dir / "catalog.json"
+    catalog = json.loads(catalog_path.read_bytes()) if catalog_path.is_file() else {}
+    aliases = {f"fight{int(k):03}": f"fight{v:03}" for k, v in catalog.get("aliases", {}).items()}
+    folder = args.source / "fight"
+    for alias, canonical in aliases.items():
+        if (canonical in aliases or alias in limits or (calibration_dir / (alias + ".json")).exists()
+                or (calibration_dir / "coverage" / (alias + ".npz")).exists()
+                or not (calibration_dir / (canonical + ".json")).is_file()):
+            raise ValueError(f"Expected one calibration for {alias} at {canonical}")
+        check_alias(folder / (alias + ".zip"), folder / (canonical + ".zip"))
+
     def prepare(source):
         folder = source.parent.name
-        sidecar = calibration_dir / (source.stem + ".json")
+        stem = aliases.get(source.stem, source.stem)
+        sidecar = calibration_dir / (stem + ".json")
         calibration = sidecar.read_bytes() if folder == "fight" and sidecar.is_file() else b""
-        planes = calibration_dir / "coverage" / (source.stem + ".npz")
+        planes = calibration_dir / "coverage" / (stem + ".npz")
         masks = planes.read_bytes() if folder == "fight" and planes.is_file() else b""
-        trails = limits.get(source.stem, ()) if folder == "fight" else ()
+        trails = limits.get(stem, ()) if folder == "fight" else ()
         key = sha256(version + folder.encode() + source.read_bytes() + calibration
                      + masks + json.dumps(trails).encode()).hexdigest()
         cached = args.cache / (key + ".zip")

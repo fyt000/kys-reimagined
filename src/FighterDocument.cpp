@@ -31,6 +31,11 @@ std::string pairText(UiPoint p)
 }
 }
 
+std::map<int, int> readFighterAliases(const std::filesystem::path& catalog)
+{
+    return YAML::Load(readSource(catalog))["aliases"].as<std::map<int, int>>();
+}
+
 bool FighterMarks::valid() const
 {
     auto finite = [](UiPoint p) { return std::isfinite(p.x) && std::isfinite(p.y); };
@@ -57,7 +62,18 @@ FighterDocument::FighterDocument(std::filesystem::path path, int frameCount, std
     assert(pairs_.empty() || int(pairs_.size()) == frameCount);
     const auto data = YAML::Load(source_);
     current_.scale = data["scale"].as<float>();
-    if (!std::isfinite(current_.scale) || current_.scale <= 0 || !data["poses"].IsSequence() || data.size() != 2)
+    if (data["repeatAfter"])
+    {
+        repeatAfter_ = data["repeatAfter"].as<int>();
+        if (repeatAfter_ <= 0 || repeatAfter_ % 4 || frameCount % 2 || repeatAfter_ != frameCount / 2)
+            throw std::runtime_error("重複動作的影格數量不同");
+        const int half = repeatAfter_ / 2;
+        for (int i = 0; i < int(pairs_.size()); ++i)
+            if (pairs_[i] != (i % repeatAfter_ < half ? i + half : i - half))
+                throw std::runtime_error("重複動作的鏡像影格不一致");
+    }
+    if (!std::isfinite(current_.scale) || current_.scale <= 0 || !data["poses"].IsSequence()
+        || data.size() != 2 + size_t(repeatAfter_ != 0))
         throw std::runtime_error("校準比例或格式錯誤");
     current_.frames.resize(frameCount);
     for (const auto& pose : data["poses"])
@@ -75,7 +91,7 @@ FighterDocument::FighterDocument(std::filesystem::path path, int frameCount, std
         if (!pose["feet"].IsSequence() || pose.size() != 3 + size_t(!!pose["pick"]) + size_t(!!pose["shadow"]))
             throw std::runtime_error("無法辨識校準欄位");
         for (const auto& foot : pose["feet"]) marks.feet.push_back(point(foot));
-        if (first < 0 || last < first || last >= frameCount || !marks.valid())
+        if (first < 0 || last < first || last >= (repeatAfter_ ? repeatAfter_ : frameCount) || !marks.valid())
             throw std::runtime_error("校準座標或影格範圍錯誤");
         for (int i = first; i <= last; ++i)
         {
@@ -90,8 +106,22 @@ FighterDocument::FighterDocument(std::filesystem::path path, int frameCount, std
             }
         }
     }
+    if (repeatAfter_)
+    {
+        for (int i = 0; i < repeatAfter_; ++i)
+        {
+            groups_[i + repeatAfter_] = groups_[i] + repeatAfter_;
+            current_.frames[i + repeatAfter_] = current_.frames[i];
+        }
+    }
     if (std::ranges::contains(groups_, -1)) throw std::runtime_error("校準檔缺少影格");
     saved_ = current_;
+}
+
+std::optional<int> FighterDocument::repeatedFrame(int index) const
+{
+    if (!repeatAfter_) return std::nullopt;
+    return index < repeatAfter_ ? index + repeatAfter_ : index - repeatAfter_;
 }
 
 std::pair<int, int> FighterDocument::range(int index) const
@@ -140,8 +170,12 @@ void FighterDocument::apply(const FighterEdit& edit, bool forward)
     {
         const auto& m = forward ? edit.after : edit.before;
         const int count = edit.last - edit.first + 1;
-        std::fill_n(current_.frames.begin() + edit.first, count, m);
-        if (!pairs_.empty()) std::fill_n(current_.frames.begin() + pairs_[edit.first], count, mirrorFighterPose(m));
+        const auto set = [&](int first) {
+            std::fill_n(current_.frames.begin() + first, count, m);
+            if (!pairs_.empty()) std::fill_n(current_.frames.begin() + pairs_[first], count, mirrorFighterPose(m));
+        };
+        set(edit.first);
+        if (const auto repeat = repeatedFrame(edit.first)) set(*repeat);
     }
 }
 
@@ -171,8 +205,11 @@ int FighterDocument::jump(int step)
 
 std::string FighterDocument::serialize() const
 {
-    auto text = std::format("{{\n  \"scale\": {},\n  \"poses\": [\n", scale());
-    for (int i = 0; i < int(current_.frames.size());)
+    auto text = std::format("{{\n  \"scale\": {},\n", scale());
+    if (repeatAfter_) text += std::format("  \"repeatAfter\": {},\n", repeatAfter_);
+    text += "  \"poses\": [\n";
+    const int count = repeatAfter_ ? repeatAfter_ : int(current_.frames.size());
+    for (int i = 0; i < count;)
     {
         const auto [first, last] = range(i);
         if (!pairs_.empty() && pairs_[i] < i)
