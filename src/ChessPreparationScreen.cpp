@@ -1272,28 +1272,128 @@ void ChessPreparationScreen::informationInspector()
     }
     if (page_.view == View::Talent)
     {
-        label("天賦 · " + observation_.talentName, 22, x, y + 8, gold, width - 88);
+        auto* renderer = UIRenderer::getInstance();
         const auto& content = session_.content();
-        if (observation_.talent == ChessTalentId::Alliance)
+        const auto& state = session_.state();
+        const UiRect thumb{x, y + 4, 48, 48};
+        renderer->fillRoundedRect(detailFill, thumb.x, thumb.y, thumb.w, thumb.h, Spacing::controlCorner);
+        asset("chess-talents", static_cast<int>(observation_.talent), {thumb.x + 1, thumb.y + 1, thumb.w - 2, thumb.h - 2});
+        renderer->drawRoundedRect({gold.r, gold.g, gold.b, 130}, thumb.x, thumb.y, thumb.w, thumb.h, Spacing::controlCorner);
+
+        label(observation_.talentName, 22, x + 58, y + 4, gold, width - 154);
+        label(chessTalentTagline(observation_.talent), 14, x + 58, y + 32, muted, width - 154);
+
+        // Live run status banner tailored to the active talent.
+        std::string statusText;
+        Color statusColor = context;
+        const bool shopUnlocked = ChessManagementRules::legendaryShopUnlocked(state, content);
+        const bool canChoose = chessAllianceChoiceAvailable(state, content);
+        switch (observation_.talent)
         {
-            const int id = observation_.selectedTalentComboId;
-            label(id < 0 ? "尚未選擇加點羈絆" : "已加點 · " + comboDefinition(content, id).name, Type::body,
-                x, y + 38, id < 0 ? muted : context, width);
+        case ChessTalentId::DivineArms:
+            if (shopUnlocked)
+            {
+                statusText = std::format("神兵商店已開放 · 每件 {} 金", cfg.legendaryShop.price);
+                statusColor = gold;
+            }
+            else if (cfg.legendaryShop.unlockFight > 0)
+            {
+                statusText = std::format("神兵商店 · 第 {} 關後開放", cfg.legendaryShop.unlockFight);
+                statusColor = muted;
+            }
+            break;
+        case ChessTalentId::LateBloomer:
+        {
+            const auto& def = cfg.talent(ChessTalentId::LateBloomer);
+            const ChessSessionPiece* chosen = nullptr;
+            for (const auto& [_, piece] : state.roster)
+                if (piece.lateBloomerChosen) { chosen = &piece; break; }
+            if (chosen)
+            {
+                const auto& name = content.role(chosen->roleId)->Name;
+                if (chosen->star >= 4)
+                {
+                    statusText = std::format("已突破四星 · {}", name);
+                    statusColor = positive;
+                }
+                else
+                {
+                    statusText = std::format("培養中 · {}（{}★ · {}/{}勝）", name, chosen->star, chosen->fightsWon, def.evolutionWins);
+                    statusColor = context;
+                }
+            }
+            else if (state.lateBloomerSelectionUsed)
+            {
+                statusText = "培養對象已離隊";
+                statusColor = muted;
+            }
+            else
+            {
+                statusText = "尚未選定 · 點選持有棋子設定培養";
+                statusColor = gold;
+            }
+            break;
         }
-        if (observation_.talent == ChessTalentId::Backbone)
+        case ChessTalentId::Gambler:
+        {
+            const int cutoff = cfg.talent(ChessTalentId::Gambler).luckLastFight;
+            const int currentFight = state.fight + 1;
+            if (currentFight <= cutoff)
+                statusText = std::format("賭運累積中 · 第 {} / {} 關", currentFight, cutoff);
+            else
+            {
+                statusText = std::format("賭運累積已截止（前 {} 關）", cutoff);
+                statusColor = muted;
+            }
+            break;
+        }
+        case ChessTalentId::Backbone:
         {
             const int id = observation_.backboneConvertedRoleId;
-            label(id < 0 ? "已維持原棋池" : std::format("已轉換 · {}  {} → {}費",
-                content.role(id)->Name, content.role(id)->Cost, content.effectiveTier(id, id)), Type::body,
-                x, y + 38, context, width);
+            if (id < 0)
+            {
+                statusText = "已維持原棋池";
+                statusColor = muted;
+            }
+            else
+                statusText = std::format("已轉費 · {}  {}→{}費",
+                    content.role(id)->Name, content.role(id)->Cost, content.effectiveTier(id, id));
+            break;
         }
+        case ChessTalentId::Alliance:
+        {
+            const int id = observation_.selectedTalentComboId;
+            if (id < 0)
+            {
+                statusText = "尚未選擇加點羈絆";
+                statusColor = gold;
+            }
+            else
+                statusText = "已加點 · " + comboDefinition(content, id).name;
+            break;
+        }
+        }
+
+        int bodyTop = y + 60;
+        if (!statusText.empty())
+        {
+            const UiRect bar{x, bodyTop, width, 32};
+            renderer->fillRoundedRect({statusColor.r, statusColor.g, statusColor.b, 24},
+                bar.x, bar.y, bar.w, bar.h, Spacing::controlCorner);
+            renderer->drawRoundedRect({statusColor.r, statusColor.g, statusColor.b, 70},
+                bar.x, bar.y, bar.w, bar.h, Spacing::controlCorner);
+            label(statusText, 15, bar.x + 10, bar.y + 8, statusColor, bar.w - 20);
+            bodyTop += 40;
+        }
+
         const auto presentation = buildChessTalentPresentation(cfg, observation_.talent);
-        const bool shopUnlocked = ChessManagementRules::legendaryShopUnlocked(session_.state(), content);
-        const bool canChoose = chessAllianceChoiceAvailable(session_.state(), content);
-        UiRect table{x, y + 64, width, inspector_.h - 92 - (shopUnlocked || canChoose ? 64 : 0)};
+        const int actionReserve = (shopUnlocked || canChoose) ? 64 : 0;
+        const int tableBottom = inspector_.y + inspector_.h - 12 - actionReserve;
+        UiRect table{x, bodyTop, width, std::max(80, tableBottom - bodyTop)};
         const ChessTalentTable facts(presentation, width, Type::body, table.h, 52);
         page_.pages.layout(int(facts.pages.size()));
-        pager(UiGeometry::takeBottom(table, 44), page_.pages);
+        if (facts.pages.size() > 1)
+            pager(UiGeometry::takeBottom(table, 44), page_.pages);
         facts.draw(x, table.y, page_.pages.index());
         if (canChoose)
             button("talent-combo", { x, inspector_.y + inspector_.h - 64, width, 52 }, "選擇加點羈絆", menu(&Controller::chooseReward),

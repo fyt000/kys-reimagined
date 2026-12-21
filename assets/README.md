@@ -90,7 +90,7 @@ For the Windows and WASM guides, install `tools/promo/requirements.txt` and buil
 
 ## Optional artwork sources
 
-For art edits, download the original [fighter](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1), [battle VFX](https://github.com/fyt000/kys-reimagined/releases/tag/battle-vfx-sources-v1), [biome](https://github.com/fyt000/kys-reimagined/releases/tag/biome-sources-v1) or [UI](https://github.com/fyt000/kys-reimagined/releases/tag/ui-sources-v1) artwork from GitHub Releases.
+For art edits, download the original [fighter](https://github.com/fyt000/kys-reimagined/releases/tag/fighter-sources-v1), [battle VFX](https://github.com/fyt000/kys-reimagined/releases/tag/battle-vfx-sources-v1), [biome](https://github.com/fyt000/kys-reimagined/releases/tag/biome-sources-v1) or [UI](https://github.com/fyt000/kys-reimagined/releases/tag/ui-sources-v1) artwork from GitHub Releases. The [UI sources v2 archive](https://github.com/fyt000/kys-reimagined/releases/download/ui-sources-v1/kys-ui-sources-v2.zip) updates `chess-talents/` with the five 1024×1024 wuxia talent masters and runtime manifest.
 
 The [battle VFX v2 sources](https://github.com/fyt000/kys-reimagined/releases/download/battle-vfx-sources-v1/kys-battle-vfx-sources-v2.zip) include the painted masters and procedural tools for directional strikes, rings, chains and 2× contacts. See the [VFX packing guide](../tools/README.md#common-tasks) for selective updates. The matching [December 19 runtime archive](https://github.com/fyt000/kys-reimagined/releases/download/runtime-assets-v2/kys-battle-vfx-20261219.zip) mirrors the tracked `resource/battle_vfx/` files. Keep the individual ZIPs intact. Separate melee hits require a build with `meleeImpact` support.
 

@@ -945,8 +945,8 @@ TEST_CASE("talent tables paginate long cells without shrinking or dropping text"
         for (const auto& page : table.pages)
         {
             CHECK(page.height <= height);
-            for (const auto& row : page.rows)
-                for (const auto& line : table.text(row)) recovered += line[2];
+            for (const auto& card : page.cards)
+                for (const auto& line : table.text(card)) recovered += line;
         }
         CHECK(recovered == effect);
     }

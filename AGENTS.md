@@ -37,3 +37,4 @@
 ## Temporary Files
 
 - Put temp files in `tmp/` (never `work/`) so they can be removed with one delete; clean up one-off files and avoid over-documenting.
+- Keep review screenshots and preview media in `tmp/` until after commit or user sign-off so embedded previews remain viewable.

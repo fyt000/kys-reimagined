@@ -276,76 +276,74 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     };
 
     const auto divinePresentation = buildChessTalentPresentation(balance, ChessTalentId::DivineArms);
-    CHECK(divinePresentation.description.contains("神兵說明來自設定"));
-    CHECK(divinePresentation.description.contains("\n神兵商店：第9關後開放，每件27金"));
+    CHECK(divinePresentation.tagline == chessTalentTagline(ChessTalentId::DivineArms));
+    CHECK(divinePresentation.description == "神兵說明來自設定");
     REQUIRE(divinePresentation.facts.size() == 5);
-    CHECK(divinePresentation.facts[0].category == "基本");
+    CHECK(divinePresentation.facts[0].category == "基本獎勵");
     CHECK(divinePresentation.facts[0].label == "第3關");
-    CHECK(divinePresentation.facts[0].value == "1～2階|免費3選1");
+    CHECK(divinePresentation.facts[0].value == "1～2階 · 免費3選1");
     CHECK(divinePresentation.facts[0].kind == ChessTalentFactKind::Equipment);
     CHECK(divinePresentation.facts[1].category == "天賦額外");
     CHECK(divinePresentation.facts[1].label == "第7關");
-    CHECK(divinePresentation.facts[1].value == "2～3階|免費4選1");
+    CHECK(divinePresentation.facts[1].value == "2～3階 · 免費4選1");
     CHECK(divinePresentation.facts[1].kind == ChessTalentFactKind::TalentEquipment);
     CHECK(divinePresentation.facts[2].category == "神兵商店");
     CHECK(divinePresentation.facts[2].label == "第9關後");
-    CHECK(divinePresentation.facts[2].value == "每件27金");
+    CHECK(divinePresentation.facts[2].value == "直購傳說裝備，每件27金");
     CHECK(divinePresentation.facts[2].kind == ChessTalentFactKind::Shop);
     CHECK(divinePresentation.facts[3].label == "第11關");
     CHECK(divinePresentation.facts[4].label == "第15關");
+    CHECK(chessTalentDescription(balance, ChessTalentId::DivineArms).contains("第9關後：直購傳說裝備，每件27金"));
     CHECK_FALSE(divinePresentation.description.contains("追加4金"));
-    CHECK_FALSE(divinePresentation.description.contains("神兵商店：不可用"));
     CHECK(chessTalentPresentationUsesEquipmentTable(divinePresentation));
 
     const auto latePresentation = buildChessTalentPresentation(balance, ChessTalentId::LateBloomer);
-    CHECK(latePresentation.description.contains("晚成說明來自設定"));
-    REQUIRE(latePresentation.facts.size() == 7);
-    CHECK(fact(latePresentation, "突破四星", "條件").value.contains("三星與29勝"));
-    CHECK(fact(latePresentation, "培養對象", "每局一次").value.contains("不限費用與星級"));
-    CHECK(fact(latePresentation, "四星開場", "1費棋子").value.contains("狀態護盾 1.35秒"));
+    CHECK(latePresentation.description == "晚成說明來自設定");
+    REQUIRE(latePresentation.facts.size() == 4);
+    CHECK(fact(latePresentation, "選定培養", "每局一次").value.contains("不限費用與星級"));
+    CHECK(fact(latePresentation, "突破四星", "三星 + 29勝").value.contains("突破四星"));
+    CHECK(fact(latePresentation, "合成繼承", "保留資格").value.contains("最高勝場"));
+    CHECK(fact(latePresentation, "低費護盾", "四星開場").value.contains("1費 1.35秒"));
     CHECK(chessTalentPresentationUsesEquipmentTable(latePresentation) == false);
     CHECK_FALSE(latePresentation.description.contains("神兵商店"));
 
     const auto gamblerPresentation = buildChessTalentPresentation(balance, ChessTalentId::Gambler);
-    REQUIRE(gamblerPresentation.facts.size() == 5);
-    CHECK(fact(gamblerPresentation, "開局", "額外禁棋").value == "8枚（1～4費）");
-    CHECK(fact(gamblerPresentation, "賭運", "付費刷新").value
-        == "前19關，隨機為一枚未滿層的2～5費棋子增加3層。優先從出戰棋子中選擇");
-    CHECK(fact(gamblerPresentation, "賭運", "層數與機率").value
-        == "升星合併賭運，最多7層。每層增加11個百分點，最高77%");
-    CHECK(fact(gamblerPresentation, "戰鬥重擲", "機率判定失敗").value
-        == "先依賭運判定能否重擲。若能重擲，以原成功率再判定一次");
-    CHECK(fact(gamblerPresentation, "免死", "致命傷害").value
-        == "每戰判定一次，成功保留2生命、無敵2.02秒，並嘗試施放絕招");
+    REQUIRE(gamblerPresentation.facts.size() == 4);
+    CHECK(fact(gamblerPresentation, "開局禁棋", "額外8名").value == "開局額外封禁 8 名1～4費棋子");
+    CHECK(fact(gamblerPresentation, "累積賭運", "前19關 · 付費刷新").value
+        == "付費刷新隨機使一名未滿層的2～5費棋子 +3 層（優先出戰）。每層 +11% 機率，上限 7 層（77%），升星合併");
+    CHECK(fact(gamblerPresentation, "機率重擲", "判定失敗時").value
+        == "戰鬥中機率效果失敗時，依賭運機率獲得重擲機會，以原成功率再判一次");
+    CHECK(fact(gamblerPresentation, "致命免死", "每戰一次").value
+        == "受致命傷害時依賭運判定，成功保留 2 生命、無敵 2.02秒，並立即嘗試施放絕招");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(gamblerPresentation));
     CHECK(ChessTalentTable(gamblerPresentation, chessTalentSelectionTableFrame.w,
         chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
 
     const auto backbonePresentation = buildChessTalentPresentation(balance, ChessTalentId::Backbone);
-    REQUIRE(backbonePresentation.facts.size() == 7);
-    CHECK(fact(backbonePresentation, "開場內力", "適用對象").value
-        == "3費棋子；只計算非3費友軍的額外星級");
-    CHECK(fact(backbonePresentation, "開場內力", "計算方式").value
-        == "非3費友軍每多1星 +12，最多計6星，最高 +72");
-    CHECK(fact(backbonePresentation, "攻防強化", "開場次數").value
-        == "同開場內力的星級計算；攻防各自每多1星 +2次，各最多12次");
-    CHECK(fact(backbonePresentation, "攻防強化", "獨立消耗").value
-        == "造成直接傷害 +37%、受到傷害 -37%，各自消耗1次");
-    CHECK(fact(backbonePresentation, "定向增援", "觸發時機").value
-        == "未封禁的3費棋子由1星升至2星時，下次刷新保證2枚同名棋子");
-    CHECK(fact(backbonePresentation, "定向增援", "取消條件").value
-        == "封禁或升至3星後，取消尚未出現的保證棋子");
+    REQUIRE(backbonePresentation.facts.size() == 4);
+    CHECK(fact(backbonePresentation, "開局轉費", "改為3費").value.contains("永久轉為3費"));
+    CHECK(fact(backbonePresentation, "開場內力", "3費友軍").value
+        == "出戰的非3費友軍每高出 1 星，所有3費友軍開場 +12 內力（最多計 6 星，最高 +72）");
+    CHECK(fact(backbonePresentation, "攻防強化", "3費友軍").value
+        == "同上星級，每星攻防各 +2 次（各最多 12 次）：直接傷害 +37%、受擊減傷 -37%，攻防獨立消耗");
+    CHECK(fact(backbonePresentation, "定向增援", "升至2星時").value
+        == "未封禁的3費棋子升至2星後，下次刷新必出 2 枚同名棋子（封禁或升至 3 星時取消）");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(backbonePresentation));
-    CHECK(chessTalentDescription(balance, ChessTalentId::Backbone).contains("每多1星 +12"));
+    CHECK(chessTalentDescription(balance, ChessTalentId::Backbone).contains("+12 內力"));
+    CHECK(ChessTalentTable(backbonePresentation, chessTalentSelectionTableFrame.w,
+        chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
     balance.talents.emplace(ChessTalentId::Alliance, ChessTalentDefinition{
         .description = "合縱設定說明", .selectedComboBonus = 1,
         .reducedThresholdMinimum = 7, .thresholdReduction = 2});
     const auto alliance = buildChessTalentPresentation(balance, ChessTalentId::Alliance);
     CHECK(alliance.description == "合縱設定說明");
-    CHECK(fact(alliance, "開局結盟", "選擇羈絆").value.contains("+1人"));
-    CHECK(fact(alliance, "高階羈絆", "降低門檻").value.contains("達7人"));
-    CHECK(fact(alliance, "高階羈絆", "降低門檻").value.contains("降低2人"));
+    CHECK(fact(alliance, "開局結盟", "永久 +1 計點").value.contains("+1 人計點"));
+    CHECK(fact(alliance, "高階降檻", "門檻 -2 人").value.contains("達 7 人"));
+    CHECK(fact(alliance, "高階降檻", "門檻 -2 人").value.contains("降低 2 人"));
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(alliance));
+    CHECK(ChessTalentTable(alliance, chessTalentSelectionTableFrame.w,
+        chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
 }
 
 TEST_CASE("panel text wrapping reserves indentation inside the right boundary", "[chess][ui][wrapping]")

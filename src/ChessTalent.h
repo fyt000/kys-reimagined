@@ -59,6 +59,19 @@ inline const char* chessTalentId(ChessTalentId id)
     std::unreachable();
 }
 
+inline const char* chessTalentTagline(ChessTalentId id)
+{
+    switch (id)
+    {
+    case ChessTalentId::DivineArms: return "裝備專精 · 終局神裝";
+    case ChessTalentId::LateBloomer: return "專精培養 · 突破四星";
+    case ChessTalentId::Gambler: return "疊加賭運 · 重擲免死";
+    case ChessTalentId::Backbone: return "三費核心 · 隊友供能";
+    case ChessTalentId::Alliance: return "羈絆加點 · 提前成型";
+    }
+    std::unreachable();
+}
+
 inline std::optional<ChessTalentId> parseChessTalent(std::string_view text)
 {
     for (const auto id : kChessTalentIds)

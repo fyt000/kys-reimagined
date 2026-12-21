@@ -236,6 +236,7 @@ struct NewGameWarmup
             auto presentation = KysChess::buildChessTalentPresentation(balance, id);
             KysChess::ChessSelectionItem card{
                 .title = KysChess::chessTalentName(id),
+                .subtitle = std::move(presentation.tagline),
                 .image = { "chess-talents", static_cast<int>(id) },
                 .summary = std::move(presentation.description),
             };
@@ -320,6 +321,7 @@ struct NewGameWarmup
                 const auto selectedTalent = std::ranges::find(balance->availableTalents, balance->defaultTalent);
                 KysChess::ChessSelectionScreen menu({.title = "選擇棋手天賦", .cards = talentCards(*balance),
                     .layout = KysChess::ChessSelectionLayout::Talent, .actionLabel = "開始棋局",
+                    .headerNote = "每局擇一專屬規則 · 決定配隊與養成節奏",
                     .initialItem = int(selectedTalent - balance->availableTalents.begin())});
                 const int selected = co_await ui.run(menu, warmTalents(balance->availableTalents));
                 if (selected < 0)

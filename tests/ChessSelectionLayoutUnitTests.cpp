@@ -97,8 +97,9 @@ TEST_CASE("Selection grids share card geometry across input and rendering", "[ch
     CHECK(chessSelectionGrid(Overview).rowStep == 50);
     CHECK(chessSelectionGrid(Overview, true).rowStep == 60);
     CHECK(chessSelectionGrid(Talent).columns == 1);
+    CHECK(chessSelectionGrid(Talent).scrollable);
+    CHECK(6 * chessSelectionGrid(Talent).rowStep - chessSelectionGrid(Talent).gap.h <= 600);
     CHECK(chessSelectionGrid(ShortChoice).columns == 3);
-    CHECK_FALSE(chessSelectionGrid(Talent).scrollable);
     CHECK_FALSE(chessSelectionGrid(ShortChoice).scrollable);
 }
 

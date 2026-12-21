@@ -216,6 +216,7 @@ struct ChessTalentFactRow
 
 struct ChessTalentPresentation
 {
+    std::string tagline;
     std::string description;
     std::vector<ChessTalentFactRow> facts;
 };
@@ -233,6 +234,13 @@ inline std::string formatChessTalentPercent(double ratio)
     }
     result += '%';
     return result;
+}
+
+inline std::string formatChessTalentRange(int minValue, int maxValue, std::string_view unit)
+{
+    return minValue == maxValue
+        ? std::format("{}{}", minValue, unit)
+        : std::format("{}～{}{}", minValue, maxValue, unit);
 }
 
 inline int chessEquipmentRewardFreeChoices(
@@ -266,9 +274,8 @@ inline void appendChessTalentEquipmentFacts(
             category,
             std::format("第{}關", reward.fight),
             std::format(
-                "{}～{}階|免費{}選1",
-                reward.minTier,
-                reward.maxTier,
+                "{} · 免費{}選1",
+                formatChessTalentRange(reward.minTier, reward.maxTier, "階"),
                 chessEquipmentRewardFreeChoices(reward, talent, kind == ChessTalentFactKind::TalentEquipment)),
             kind,
             reward.fight,
@@ -282,15 +289,8 @@ inline ChessTalentPresentation buildChessTalentPresentation(
 {
     const auto& talent = balance.talent(id);
     ChessTalentPresentation result{
+        .tagline = chessTalentTagline(id),
         .description = talent.description,
-    };
-    const auto appendDescriptionLine = [&result](std::string text)
-    {
-        if (!result.description.empty())
-        {
-            result.description += '\n';
-        }
-        result.description += std::move(text);
     };
     const auto appendMechanic = [&result](
                                     std::string category,
@@ -308,7 +308,7 @@ inline ChessTalentPresentation buildChessTalentPresentation(
     {
         appendChessTalentEquipmentFacts(
             result.facts,
-            "基本",
+            "基本獎勵",
             balance.playerEquipmentRewards,
             ChessTalentFactKind::Equipment,
             id);
@@ -334,15 +334,10 @@ inline ChessTalentPresentation buildChessTalentPresentation(
         }
         if (talent.legendaryShop)
         {
-            const auto shopUnlock = balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後開放", balance.legendaryShop.unlockFight) : "目前未開放";
-            appendDescriptionLine(std::format(
-                "神兵商店：{}，每件{}金",
-                shopUnlock,
-                balance.legendaryShop.price));
             result.facts.push_back({
                 "神兵商店",
-                balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後", balance.legendaryShop.unlockFight) : "—",
-                std::format("每件{}金", balance.legendaryShop.price),
+                balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後", balance.legendaryShop.unlockFight) : "未開放",
+                std::format("直購傳說裝備，每件{}金", balance.legendaryShop.price),
                 ChessTalentFactKind::Shop,
                 balance.legendaryShop.unlockFight > 0 ? balance.legendaryShop.unlockFight : std::numeric_limits<int>::max(),
             });
@@ -361,109 +356,70 @@ inline ChessTalentPresentation buildChessTalentPresentation(
     case ChessTalentId::DivineArms:
         break;
     case ChessTalentId::LateBloomer:
-        appendMechanic("培養對象", "每局一次", "在出戰或候補棋子的面板選定一枚；不限費用與星級，選定後不可更換");
-        appendMechanic("突破四星", "條件", std::format("選定棋子達到三星與{}勝；四星沿用一般升星加成", talent.evolutionWins));
-        appendMechanic("勝場", "正常累積", "計入已有勝場、主線勝利與遠征首次通關；須出戰，合成取最高勝場");
-        appendMechanic("合成", "繼承選擇", "培養資格隨合成保留；第二枚同名棋子不會獲得資格，出售不退還選擇機會");
+    {
+        appendMechanic("選定培養", "每局一次", "在持有棋子面板選定對象，不限費用與星級。選定後不可更換，出售不退還名額");
+        appendMechanic("突破四星", std::format("三星 + {}勝", talent.evolutionWins),
+            "達成條件自動突破四星並套用升星加成。勝場計入既有勝場、出戰主線勝利與遠征首勝");
+        appendMechanic("合成繼承", "保留資格", "合成時保留培養資格並取最高勝場；第二枚同名棋子不會獲得資格");
+        std::string shields;
         for (int tier = 0; tier < 5; ++tier)
         {
-            if (talent.evolutionStatusShields[tier] > 0)
-            {
-                appendMechanic("四星開場", std::format("{}費棋子", tier + 1),
-                    std::format("狀態護盾 {}，可抵銷負面狀態的持續時間", BattleTerms::formatBattleSeconds(talent.evolutionStatusShields[tier])));
-            }
+            if (talent.evolutionStatusShields[tier] <= 0) continue;
+            if (!shields.empty()) shields += "、";
+            shields += std::format("{}費 {}", tier + 1, BattleTerms::formatBattleSeconds(talent.evolutionStatusShields[tier]));
         }
+        if (!shields.empty())
+            appendMechanic("低費護盾", "四星開場", std::format("突破後開場獲得狀態護盾（{}），可抵銷負面狀態時間", shields));
         break;
+    }
     case ChessTalentId::Gambler:
-        appendMechanic(
-            "開局",
-            "額外禁棋",
-            std::format(
-                "{}枚（{}～{}費）",
-                talent.openingBans,
-                talent.banMinTier,
-                talent.banMaxTier));
-        appendMechanic(
-            "賭運",
-            "付費刷新",
-            std::format(
-                "前{}關，隨機為一枚未滿層的{}～{}費棋子增加{}層。優先從出戰棋子中選擇",
-                talent.luckLastFight,
-                talent.luckMinTier,
-                talent.luckMaxTier,
-                talent.luckPerRefresh));
-        appendMechanic(
-            "賭運",
-            "層數與機率",
-            std::format(
-                "升星合併賭運，最多{}層。每層增加{}個百分點，最高{}%",
-                talent.luckStackCap,
+        appendMechanic("開局禁棋", std::format("額外{}名", talent.openingBans),
+            std::format("開局額外封禁 {} 名{}棋子",
+                talent.openingBans, formatChessTalentRange(talent.banMinTier, talent.banMaxTier, "費")));
+        appendMechanic("累積賭運", std::format("前{}關 · 付費刷新", talent.luckLastFight),
+            std::format("付費刷新隨機使一名未滿層的{}棋子 +{} 層（優先出戰）。每層 +{}% 機率，上限 {} 層（{}%），升星合併",
+                formatChessTalentRange(talent.luckMinTier, talent.luckMaxTier, "費"),
+                talent.luckPerRefresh,
                 talent.luckChancePerStack,
+                talent.luckStackCap,
                 talent.luckChance(talent.luckStackCap)));
-        appendMechanic(
-            "戰鬥重擲",
-            "機率判定失敗",
-            "先依賭運判定能否重擲。若能重擲，以原成功率再判定一次");
-        appendMechanic(
-            "免死",
-            "致命傷害",
-            std::format(
-                "每戰判定一次，成功保留{}生命、無敵{}，並嘗試施放絕招",
+        appendMechanic("機率重擲", "判定失敗時",
+            "戰鬥中機率效果失敗時，依賭運機率獲得重擲機會，以原成功率再判一次");
+        appendMechanic("致命免死", "每戰一次",
+            std::format("受致命傷害時依賭運判定，成功保留 {} 生命、無敵 {}，並立即嘗試施放絕招",
                 talent.luckSurvivalHp,
                 BattleTerms::formatBattleSeconds(talent.luckInvincibleFrames)));
         break;
     case ChessTalentId::Backbone:
-        appendMechanic("開局轉換", "棋池選擇",
-            std::format("任選一名非{}費棋子轉為{}費，調整基礎屬性與武功威力；也可維持原棋池",
+        appendMechanic("開局轉費", std::format("改為{}費", talent.targetTier),
+            std::format("任選一名非{}費棋子永久轉為{}費，並調整基礎屬性與武功威力；亦可維持原棋池",
                 talent.targetTier, talent.targetTier));
-        appendMechanic(
-            "開場內力",
-            "適用對象",
-            std::format(
-                "{}費棋子；只計算非{}費友軍的額外星級",
+        appendMechanic("開場內力", std::format("{}費友軍", talent.targetTier),
+            std::format("出戰的非{}費友軍每高出 1 星，所有{}費友軍開場 +{} 內力（最多計 {} 星，最高 +{}）",
                 talent.targetTier,
-                talent.targetTier));
-        appendMechanic(
-            "開場內力",
-            "計算方式",
-            std::format(
-                "非{}費友軍每多1星 +{}，最多計{}星，最高 +{}",
                 talent.targetTier,
                 talent.mpPerExtraStar,
                 talent.extraStarCap,
                 talent.mpPerExtraStar * talent.extraStarCap));
-        appendMechanic(
-            "攻防強化",
-            "開場次數",
-            std::format(
-                "同開場內力的星級計算；攻防各自每多1星 +{}次，各最多{}次",
+        appendMechanic("攻防強化", std::format("{}費友軍", talent.targetTier),
+            std::format("同上星級，每星攻防各 +{} 次（各最多 {} 次）：直接傷害 +{}%、受擊減傷 -{}%，攻防獨立消耗",
                 talent.strengtheningChargesPerExtraStar,
-                talent.strengtheningChargesPerExtraStar * talent.extraStarCap));
-        appendMechanic(
-            "攻防強化",
-            "獨立消耗",
-            std::format(
-                "造成直接傷害 +{}%、受到傷害 -{}%，各自消耗1次",
+                talent.strengtheningChargesPerExtraStar * talent.extraStarCap,
                 talent.strengtheningDamagePercent,
                 talent.strengtheningDamagePercent));
-        appendMechanic(
-            "定向增援",
-            "觸發時機",
-            std::format(
-                "未封禁的{}費棋子由1星升至2星時，下次刷新保證{}枚同名棋子",
-                talent.targetTier,
-                talent.guaranteeCount));
-        appendMechanic(
-            "定向增援",
-            "取消條件",
-            "封禁或升至3星後，取消尚未出現的保證棋子");
+        appendMechanic("定向增援", std::format("升至{}星時", talent.guaranteeStar),
+            std::format("未封禁的{}費棋子升至{}星後，下次刷新必出 {} 枚同名棋子（封禁或升至 3 星時取消）",
+                talent.targetTier, talent.guaranteeStar, talent.guaranteeCount));
         break;
     case ChessTalentId::Alliance:
-        appendMechanic("開局結盟", "選擇羈絆",
-            std::format("任選一個一般羈絆，永久 +{}人；不需要額外上場棋子", talent.selectedComboBonus));
-        appendMechanic("高階羈絆", "降低門檻",
-            std::format("所有原始門檻達{}人以上的羈絆，降低{}人", talent.reducedThresholdMinimum, talent.thresholdReduction));
-        appendMechanic("結盟加點", "計算方式", "與成員、星級及裝備計點共同計算，可與高階門檻降低疊加；獨行羈絆不適用");
+        appendMechanic("開局結盟", std::format("永久 +{} 計點", talent.selectedComboBonus),
+            std::format("任選一個一般羈絆永久 +{} 人計點，無需額外上場，亦可稍後於整備介面補選；獨行羈絆不適用",
+                talent.selectedComboBonus));
+        appendMechanic("高階降檻", std::format("門檻 -{} 人", talent.thresholdReduction),
+            std::format("所有原始門檻達 {} 人以上的羈絆，啟用需求永久降低 {} 人",
+                talent.reducedThresholdMinimum, talent.thresholdReduction));
+        appendMechanic("疊加規則", "共通計算",
+            "結盟加點與成員、星級及裝備計點合併計算，並可與高階降檻同時生效");
         break;
     }
     return result;
@@ -475,10 +431,6 @@ inline std::string chessTalentDescription(const BalanceConfig& balance, ChessTal
     std::string description = presentation.description;
     for (const auto& fact : presentation.facts)
     {
-        if (fact.kind == ChessTalentFactKind::Shop)
-        {
-            continue;
-        }
         description += std::format("\n{}｜{}：{}", fact.category, fact.label, fact.value);
     }
     return description;

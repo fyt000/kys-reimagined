@@ -703,18 +703,54 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
 
 void ChessSelectionScreen::drawTalent()
 {
-    // Fixed 1280x720 canvas; talent details overflowing the viewport are scrollable.
-    panel(16, 80, 288, 624);
-    drawCards({28, 96, 264, 592}, [&](const ChessSelectionItem& item, UiRect frame, int index) {
-        loadedAsset(item.image.group, item.image.id, {frame.x + 12, frame.y + 12, 72, 72});
-        label(item.title, 28, frame.x + 104, frame.y + 30, selected_ == index ? gold : ink, 148);
+    // Fixed 1280x720 canvas; 5-6 talents fit cleanly without scrolling and 7+ scroll smoothly.
+    auto* renderer = UIRenderer::getInstance();
+    panel(16, 80, 336, 624);
+    const bool listOverflows = int(visible_.size()) * grid_.rowStep - grid_.gap.h > 600;
+    const UiRect listViewport{28, 92, listOverflows ? 296 : 312, 600};
+    drawCards(listViewport, [&](const ChessSelectionItem& item, UiRect frame, int index) {
+        const bool isSelected = selected_ == index;
+        const UiRect thumb{frame.x + 12, frame.y + 10, 68, 68};
+        renderer->fillRoundedRect(detailFill, thumb.x, thumb.y, thumb.w, thumb.h, Spacing::controlCorner);
+        loadedAsset(item.image.group, item.image.id, {thumb.x + 1, thumb.y + 1, thumb.w - 2, thumb.h - 2});
+        renderer->drawRoundedRect(isSelected ? Color{gold.r, gold.g, gold.b, 160} : line,
+            thumb.x, thumb.y, thumb.w, thumb.h, Spacing::controlCorner);
+        const int textX = frame.x + 92;
+        const int textW = frame.w - (isSelected ? 118 : 102);
+        label(item.title, 22, textX, frame.y + 16, isSelected ? gold : ink, textW);
+        if (!item.subtitle.empty())
+            label(item.subtitle, 15, textX, frame.y + 48, isSelected ? ink : muted, textW);
+        if (isSelected)
+            asset("chess-preparation", iconId(Icon::Right), {frame.x + frame.w - 24, frame.y + 36, 16, 16}, false, gold);
     });
 
     const auto& item = current();
-    panel(316, 80, 948, 624);
-    loadedAsset(item.image.group, item.image.id, {336, 100, 144, 144});
-    label(item.title, 32, 504, 104, gold, 720);
-    label(item.summary, 21, 504, 154, ink, 736, 4, 6);
+    panel(364, 80, 900, 624);
+    // Hero banner header with framed emblem, archetype pill, and plain-language summary.
+    renderer->fillRoundedRect({38, 33, 28, 120}, 365, 81, 898, 174, Spacing::panelCorner);
+    renderer->fillColor(line, 388, 255, 852, 1);
+
+    const UiRect heroArt{388, 98, 138, 138};
+    renderer->fillRoundedRect(detailFill, heroArt.x, heroArt.y, heroArt.w, heroArt.h, Spacing::controlCorner);
+    loadedAsset(item.image.group, item.image.id, {heroArt.x + 2, heroArt.y + 2, heroArt.w - 4, heroArt.h - 4});
+    renderer->drawRoundedRect({gold.r, gold.g, gold.b, 145}, heroArt.x, heroArt.y, heroArt.w, heroArt.h, Spacing::controlCorner);
+
+    label(item.title, 30, 550, 102, gold, 320);
+    if (!item.subtitle.empty())
+    {
+        const int titleW = Font::getTextDrawSize(item.title) * 30 / 2;
+        const int pillX = 550 + titleW + 16;
+        const int pillTextW = Font::getTextDrawSize(item.subtitle) * 15 / 2;
+        const int pillW = std::min(1240 - pillX, pillTextW + 20);
+        if (pillW > 36)
+        {
+            renderer->fillRoundedRect({gold.r, gold.g, gold.b, 26}, pillX, 106, pillW, 28, Spacing::controlCorner);
+            renderer->drawRoundedRect({gold.r, gold.g, gold.b, 90}, pillX, 106, pillW, 28, Spacing::controlCorner);
+            label(item.subtitle, 15, pillX + 10, 112, gold, pillW - 20);
+        }
+    }
+    label(item.summary, 19, 550, 150, ink, 690, 3, 8);
+
     if (item.talent)
     {
         const auto frame = chessTalentSelectionTableFrame;
@@ -729,7 +765,9 @@ void ChessSelectionScreen::drawTalent()
         }
     }
 
-    confirmationButton({936, 646, 312, 48}, selected_);
+    renderer->fillColor(line, 388, 630, 852, 1);
+    label("↑↓ 切換天賦 · 選定後本局生效", 16, 388, 658, muted, 520);
+    confirmationButton({936, 642, 304, 48}, selected_);
 }
 
 void ChessSelectionScreen::drawChoice()
@@ -906,10 +944,10 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     }
     if (navigation.isPage() || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last)
     {
-        if (focusedChild() == cards_) return cards_->scroll(navigation);
+        if (focusedChild() == cards_ && cards_->maximum().y > 0) return cards_->scroll(navigation);
         if (inspector_.navigate(navigation)) return true;
         if (details_->getVisible() && details_->maximum().y > 0) return details_->scroll(navigation);
-        if (grid_.scrollable) return cards_->scroll(navigation);
+        if (grid_.scrollable && cards_->maximum().y > 0) return cards_->scroll(navigation);
         return expanded() || navigation.isPage();
     }
     if (expanded()) return true;
