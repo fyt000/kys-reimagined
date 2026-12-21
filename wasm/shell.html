@@ -925,21 +925,34 @@
             }
         });
 
-        // Mute audio when page goes to background
         document.addEventListener('visibilitychange', function() {
-            if (Module.SDL3 && Module.SDL3.audioContext) {
-                if (document.hidden) {
-                    Module.SDL3.audioContext.suspend();
-                } else {
-                    Module.SDL3.audioContext.resume();
-                }
-            }
             // Restore buttons when page becomes visible again
             if (!document.hidden && isMobileDevice) {
                 contextMenuBtn.style.display = 'flex';
                 fsBtn.style.display = 'flex';
             }
         });
+    </script>
+    <script id="audio-lifecycle">
+        function resumeGameAudio() {
+            const context = Module.SDL3?.audioContext;
+            if (document.hidden || !context || context.state === 'closed' || context.state === 'running') return;
+            context.resume().catch(error => console.warn('[kys] Web Audio resume failed', error));
+        }
+
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) return resumeGameAudio();
+            const context = Module.SDL3?.audioContext;
+            if (!context || context.state === 'closed') return;
+            // A quick return can make the page visible before suspend finishes.
+            context.suspend().then(resumeGameAudio, error => console.warn('[kys] Web Audio suspend failed', error));
+        });
+        window.addEventListener('pageshow', resumeGameAudio);
+        window.addEventListener('focus', resumeGameAudio);
+        // Foregrounding can precede audio availability or require fresh user activation.
+        for (const event of ['pointerup', 'touchend', 'keydown']) {
+            window.addEventListener(event, resumeGameAudio, true);
+        }
     </script>
     <script src="kys_manifest.js"></script>
     {{{ SCRIPT }}}
