@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cassert>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace KysChess
@@ -76,6 +77,46 @@ inline std::vector<ChessPreparationCombo> chessPreparationCombos(
         return std::pair{combo.progress.active, combo.progress.effectiveCount};
     });
     return result;
+}
+
+struct ChessCapacityTarget
+{
+    int id;
+    std::string name;
+    int points;
+    int required;
+    int missing() const { return required - points; }
+};
+
+// Capacity is a single, non-stacking slot. Use the closest upcoming threshold
+// and its resolved cost, including talent adjustments.
+inline std::optional<ChessCapacityTarget> chessCapacityTarget(std::span<const ChessPreparationCombo> combos)
+{
+    std::optional<ChessCapacityTarget> target;
+    for (const auto& [combo, progress] : combos)
+    {
+        if (progress.isAntiCombo) continue;
+        for (int i = progress.activeThresholdIndex + 1; i < int(combo->thresholds.size()); ++i)
+        {
+            const auto& rules = combo->thresholds[i].managementRules;
+            if (!std::ranges::any_of(rules, [](const auto& rule) { return std::holds_alternative<DeploymentCapacityRule>(rule); }))
+                continue;
+            ChessCapacityTarget candidate{combo->id, combo->name, progress.effectiveCount, progress.requiredCounts[i]};
+            if (!target || candidate.missing() < target->missing()) target = std::move(candidate);
+            break;
+        }
+    }
+    return target;
+}
+
+inline std::string chessDeploymentAdvice(int overflow, int benchCount, int benchSize)
+{
+    if (overflow == 0)
+        return benchCount ? "選擇候補棋子，點「上陣」即可出戰。" : "先在商店招募一名棋子即可出戰。";
+    const int needed = overflow - (benchSize - benchCount);
+    if (needed > 0)
+        return std::format("先騰出 {} 格候補，再讓 {} 人下陣。", needed, overflow);
+    return std::format("讓 {} 名棋子下陣即可出戰。", overflow);
 }
 
 // Management stores only stable IDs; selling, merging, or refreshing never transfers an old selection to a new unit in the same slot.

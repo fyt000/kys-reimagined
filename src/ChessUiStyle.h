@@ -25,6 +25,7 @@ inline constexpr Color actionHoverFill{ 132, 111, 69, 235 };
 inline constexpr Color disabledFill{ 69, 62, 49, 190 };
 inline constexpr Color positive{ 184, 204, 164, 255 };
 inline constexpr Color negative{ 218, 159, 146, 255 };
+inline constexpr Color warningFill{ 83, 45, 38, 205 };
 // Battlefield health bars also distinguish teams, so keep more vivid green/red than general UI cues.
 inline constexpr Color allyHealth{ 56, 230, 103, 255 };
 inline constexpr Color enemyHealth{ 253, 66, 56, 255 };
@@ -145,6 +146,7 @@ struct ControlState
     bool primary{ };
     bool action{ };
     bool destructive{ };
+    bool warning{};
     bool quiet{};
 };
 
@@ -158,6 +160,10 @@ inline void controlSurface(UiRect frame, ControlState state)
     else if (state.destructive)
     {
         fill = destructiveFill;
+    }
+    else if (state.warning)
+    {
+        fill = state.hovered ? destructiveFill : warningFill;
     }
     else if (state.primary)
     {
@@ -202,7 +208,7 @@ inline Color controlText(ControlState state)
     {
         return darkLabel;
     }
-    if (state.destructive)
+    if (state.destructive || state.warning)
     {
         return negative;
     }
@@ -361,7 +367,7 @@ inline void controlButton(UiRect frame, const std::string& caption, int fontSize
         controlSurface(frame, state);
     }
     auto symbolColor = iconColor.value_or(gold);
-    if (state.disabled || state.primary || state.destructive)
+    if (state.disabled || state.primary || state.destructive || state.warning)
     {
         color = controlText(state);
         symbolColor = color;

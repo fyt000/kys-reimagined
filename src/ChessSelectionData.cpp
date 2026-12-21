@@ -1,4 +1,5 @@
 #include "ChessSelectionData.h"
+#include "ChessMenuFormatting.h"
 #include "ChessRewardRules.h"
 
 #include <algorithm>
@@ -59,19 +60,23 @@ ChessSelection chessEquipmentSelection(const ChessGameSession& session, bool& vi
         card.choiceId = row.instanceId();
     }
     if (ChessManagementRules::legendaryShopUnlocked(session.state(), session.content()))
-        data.headerTabs.push_back({.label = std::format("神兵商店 ${}", session.content().balance().legendaryShop.price),
+        data.headerTabs.push_back({.label = std::format("神兵商店 {} 金", session.content().balance().legendaryShop.price),
             .choose = [&visitShop] { visitShop = true; }, .icon = ChessUiStyle::Icon::Sword});
     return data;
 }
 
 ChessSelection chessLegendarySelection(const ChessGameSession& session)
 {
-    ChessSelection data{.title = std::format("神兵商店　${}", session.state().money), .shopMode = true};
+    const int money = session.state().money;
+    const int price = session.content().balance().legendaryShop.price;
+    ChessSelection data{.title = std::format("神兵商店　持有 {} 金", money), .shopMode = true};
     for (const auto& gear : session.content().equipment())
     {
         if (gear.tier != 4) continue;
         auto& card = data.cards.emplace_back(equipmentCard(session, gear));
-        card.subtitle = std::format("{} 金", session.content().balance().legendaryShop.price);
+        card.subtitle = std::format("{} 金", price);
+        card.actionEnabled = money >= price;
+        card.actionLabel = card.actionEnabled ? "購買" : chessGoldShortfall(price, money);
         card.choiceId = gear.itemId;
     }
     return data;
@@ -321,9 +326,13 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
     const bool reopening = state.phase == ChessSessionPhase::Management;
     auto pending = reopening ? ChessRewardRules::talentComboChoice(content) : state.pendingRewards.front();
     auto& options = pending.options;
+    std::optional<int> hiddenPrice;
     if (!reopening)
         std::erase_if(options, [&](const auto& option) {
-            return session.validateAction({.type = ChessActionType::ChooseReward, .rewardId = option.id}) != ChessRuleErrorCode::None;
+            const auto error = session.validateAction({.type = ChessActionType::ChooseReward, .rewardId = option.id});
+            if (error == ChessRuleErrorCode::InsufficientGold && (!hiddenPrice || option.goldCost < *hiddenPrice))
+                hiddenPrice = option.goldCost;
+            return error != ChessRuleErrorCode::None;
         });
 
     ChessSelection data{.actionLabel = "領取", .headerNote = std::format("持有 {} 金", state.money), .backLabel = {}};
@@ -372,8 +381,10 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
         const int tab = pending.kind == Equipment || pending.kind == InternalSkill ? 2 : pending.kind == Synergy ? 1 : 0;
         data.lineup = lineupPanel(session, tab);
     }
-    if (std::ranges::any_of(options, [](const auto& option) { return option.goldCost > 0; }))
-        data.headerNote += " · 免費候選不扣款，額外候選需付費";
+    if (hiddenPrice)
+        data.headerNote += " · 解鎖額外候選" + chessGoldShortfall(*hiddenPrice, state.money);
+    else if (std::ranges::any_of(options, [](const auto& option) { return option.goldCost > 0; }))
+        data.headerNote += " · 額外候選需付費";
     for (const auto& option : options)
     {
         auto& card = data.cards.emplace_back(rewardCard(session, option));
@@ -428,7 +439,7 @@ ChessSelection chessBanSelection(const ChessGameSession& session)
             .accept = std::format("確認放棄剩餘{}次（不會保留）", remaining), .cancel = "繼續選擇", .destructive = true};
     }
     else data.headerNote = std::format("已禁 {}/{} · 剩餘 {}", used, maximum, remaining);
-    data.headerNote += " · 雙擊棋子或選取後按封禁 · 本局永久";
+    data.headerNote += remaining ? " · 雙擊棋子或選取後按封禁 · 本局永久" : " · 封禁名額已滿";
     auto add = [&](int id) {
         auto& card = data.cards.emplace_back(chessRoleCard(session.content(), state, id, 1, -1, ChessCharacterContext::RunPool));
         card.choiceId = id;

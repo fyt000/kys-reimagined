@@ -39,6 +39,21 @@ using namespace ChessUiStyle;
 
 constexpr int luckFeedbackDurationMs = 1440;
 
+std::string movementWarning(ChessRuleErrorCode error)
+{
+    if (error == ChessRuleErrorCode::BenchFull) return "候補已滿 · 選擇候補棋子替換出戰";
+    if (error == ChessRuleErrorCode::DeploymentLimitExceeded) return "出戰已滿 · 可用「替換出戰」";
+    return {};
+}
+
+std::string purchaseWarning(ChessRuleErrorCode error, int price, int money)
+{
+    if (error == ChessRuleErrorCode::InsufficientGold) return chessGoldShortfall(price, money);
+    if (error == ChessRuleErrorCode::BenchFull) return "候補已滿";
+    if (error == ChessRuleErrorCode::DeploymentLimitExceeded) return "出戰已滿";
+    return {};
+}
+
 // Engine UI is fixed at 1280x720; the shared presentation layer scales canvas and touch coordinates.
 void fill(UiRect frame, Color color, int radius = 0)
 {
@@ -250,6 +265,14 @@ ChessPreparationScreen::Control& ChessPreparationScreen::button(std::string key,
 {
     if (replacementIncomingId_ >= 0 && label && key != "replace-cancel") options.enabled = false;
     if (guideStep_ >= 0 && !guideAllows(key)) options.enabled = false;
+    if (!options.blockedReason.empty())
+    {
+        if (options.treatment == Treatment::Action) options.treatment = Treatment::Warning;
+        options.touchConfirmation = false;
+        options.confirmationLabel.clear();
+        options.tooltip += " · " + options.blockedReason;
+        action = [this, frame, reason = options.blockedReason] { showNotice(frame, reason, Notice::Warning); };
+    }
     auto& control = *(parent ? parent : controls_)->addChild<Control>(*this, std::move(key));
     control.tooltip = std::move(options.tooltip);
     control.label = std::move(label);
@@ -280,6 +303,7 @@ void ChessPreparationScreen::Control::draw()
         state.selected = options.selected;
         state.primary = options.treatment == Treatment::Primary;
         state.action = options.treatment == Treatment::Action;
+        state.warning = options.treatment == Treatment::Warning;
         state.quiet = options.treatment == Treatment::Quiet;
         state.destructive = armed && !options.confirmationLabel.empty();
         const auto& caption = state.destructive ? options.confirmationLabel : *label;
@@ -323,7 +347,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     shopCards_.clear();
     constexpr int gutter = 8;
     UiRect main{ 16, 70, bounds().w - 32, bounds().h - 70 - 12 };
-    footer_ = UiGeometry::takeBottom(main, 52 + (observation_.deploymentOverflow > 0 ? 24 : 0), gutter);
+    footer_ = UiGeometry::takeBottom(main, 52, gutter);
     inspector_ = UiGeometry::takeRight(main, std::max(300, bounds().w * 28 / 100), gutter);
     shop_ = UiGeometry::takeBottom(main, 172, gutter);
     bench_ = UiGeometry::takeBottom(main, 112, gutter);
@@ -331,10 +355,10 @@ void ChessPreparationScreen::rebuild(std::string focus)
     {
         auto recording = UIRenderer::getInstance()->record(content_);
         header();
-        roster();
+        auto deploymentHelp = roster();
         shop();
         inspector();
-        footer();
+        footer(deploymentHelp);
     }
     if (inspectorScroll_)
     {
@@ -580,7 +604,8 @@ void ChessPreparationScreen::header()
 
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
     button("bans", { 980, 14, 106, 44 }, std::format("禁({})", remainingBans), menu(&Controller::showBanManagement),
-        { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban, .iconSize = 26 });
+        {.tooltip = remainingBans ? "管理已見角色的永久封禁，括號內為剩餘名額" : "封禁名額已滿 · 查看已封禁角色",
+            .color = remainingBans ? ink : muted, .icon = Icon::Ban, .iconSize = 26});
 
     button("guide", { 1108, 14, 44, 44 }, "", [this]
         {
@@ -761,37 +786,58 @@ UiAction ChessPreparationScreen::comboAction(int comboId)
     };
 }
 
-void ChessPreparationScreen::roster()
+std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::roster()
 {
     panel(team_);
     panel(bench_);
-    const int deployed = int(rosterOrder_.deployed.size());
+    const int deployed = observation_.deployedCount;
+    const auto& bench = rosterOrder_.bench;
+    const int benchSize = session_.content().balance().benchSize;
     const auto deployedLabel = std::format("出戰 {}/", deployed);
     const auto capacityLabel = std::to_string(observation_.maximumDeployment);
     const int capacityX = team_.x + 12 + Font::getTextDrawSize(deployedLabel) * 12;
     const int capacityWidth = Font::getTextDrawSize(capacityLabel) * 12;
-    const Color deploymentColor = observation_.deploymentOverflow > 0 ? negative : gold;
-    const Color capacityColor = observation_.deploymentOverflow > 0 ? negative
-        : observation_.deploymentBonus > 0 ? positive : gold;
-    auto& capacityControl = button("deployment-info", { team_.x + 6, team_.y + 4, capacityX + capacityWidth - team_.x, 40 }, "", openPage(View::Level));
-    auto& capacityTooltip = capacityControl.tooltipRows;
-    capacityTooltip.push_back({.text = std::format("等級名額 {}", observation_.baseDeployment)});
-    if (observation_.deploymentBonus > 0 || observation_.deploymentOverflow > 0)
-        capacityControl.touchOpenLabel = "查看等級";
-    if (observation_.deploymentBonus > 0)
-    {
-        capacityTooltip.push_back({.text = std::format("{} +{} · 出戰上限 {}",
-            observation_.deploymentBonusSources.front(), observation_.deploymentBonus, observation_.maximumDeployment),
-            .tone = PanelTextTone::Effect});
-    }
-    if (observation_.deploymentOverflow > 0)
-        capacityTooltip.push_back({.text = std::format("超出 {} 名；恢復羈絆或減少出戰人數後即可開戰", observation_.deploymentOverflow)});
-    {
-        auto recording = capacityControl.record();
-        label(deployedLabel, 24, team_.x + 12, team_.y + 14, deploymentColor);
-        label(capacityLabel, 24, capacityX, team_.y + 14, capacityColor);
-    }
+    const UiRect counter{team_.x + 6, team_.y + 4, capacityX + capacityWidth - team_.x, 40};
     auto combos = chessPreparationCombos(session_.state(), session_.content());
+    std::optional<DeploymentHelp> help;
+    if (!observation_.deploymentReadinessReason.empty())
+    {
+        const int overflow = observation_.deploymentOverflow;
+        help.emplace().counter = counter;
+        auto& card = help->card;
+        card.title = overflow ? "出戰人數超過上限" : "尚未派出棋子";
+        card.titleColor = negative;
+        if (overflow)
+            card.description = std::format("目前出戰 {} 人，上限 {} 人。", deployed, observation_.maximumDeployment);
+        card.rows.push_back({.text = chessDeploymentAdvice(overflow, int(bench.size()), benchSize),
+            .wrapping = DisplayTextWrapping::Prose});
+        const auto target = overflow && !observation_.deploymentBonus ? chessCapacityTarget(combos) : std::nullopt;
+        if (target)
+        {
+            card.rows.push_back({.text = std::format("{} {}/{} · 再 {} 點，出戰上限 +1",
+                target->name, target->points, target->required, target->missing()), .spacingBefore = 8, .tone = PanelTextTone::Effect});
+            help->label = std::format("查看{}羈絆", target->name);
+            help->open = comboAction(target->id);
+        }
+    }
+    auto& counterControl = button("deployment-info", counter, "", help ? help->preview(counter) : openPage(View::Level),
+        {.treatment = help ? Treatment::Warning : Treatment::Quiet});
+    if (help) counterControl.infoCard = help->card;
+    else
+    {
+        counterControl.tooltipRows.push_back({.text = std::format("等級名額 {}", observation_.baseDeployment)});
+        if (observation_.deploymentBonus > 0)
+        {
+            counterControl.touchOpenLabel = "查看等級";
+            counterControl.tooltipRows.push_back({.text = std::format("{} · 出戰上限 +{}", observation_.deploymentBonusSources.front(),
+                observation_.deploymentBonus), .tone = PanelTextTone::Effect});
+        }
+    }
+    {
+        auto recording = counterControl.record();
+        label(deployedLabel, 24, team_.x + 12, team_.y + 14, help ? negative : gold);
+        label(capacityLabel, 24, capacityX, team_.y + 14, help ? negative : observation_.deploymentBonus ? positive : gold);
+    }
     std::erase_if(combos, [](const auto& combo) { return !combo.progress.active; });
     constexpr int columns = 8;
     constexpr int capacity = columns * 2;
@@ -832,8 +878,19 @@ void ChessPreparationScreen::roster()
         if (i < deployed) pieceCard(session_.state().roster.at(rosterOrder_.deployed[i]), frame, false);
         else fill(frame, {12, 11, 10, 32}, 4);
     }
-    const auto& bench = rosterOrder_.bench;
-    label(std::format("候補  {}/{}", bench.size(), session_.content().balance().benchSize), 24, bench_.x + 12, bench_.y + 14, gold);
+    const auto benchLabel = std::format("候補  {}/{}", bench.size(), benchSize);
+    if (int(bench.size()) == benchSize)
+    {
+        const UiRect frame{bench_.x + 6, bench_.y + 4, Font::getTextDrawSize(benchLabel) * 12 + 12, 40};
+        ChessInfoCardContent card{"候補已滿", "先騰出候補空位，才能讓棋子下陣。", negative};
+        if (deployed)
+            card.rows.push_back({.text = "也可選擇候補棋子，點「替換出戰」。", .wrapping = DisplayTextWrapping::Prose});
+        auto& control = button("bench-info", frame, "", chessPreviewAction(frame, card), {.treatment = Treatment::Warning});
+        control.infoCard = std::move(card);
+        auto recording = control.record();
+        label(benchLabel, 24, bench_.x + 12, bench_.y + 14, negative);
+    }
+    else label(benchLabel, 24, bench_.x + 12, bench_.y + 14, gold);
     button("single-click", { bench_.x + 190, bench_.y + 4, 46, 40 }, "", [this]
         {
             singleClickMovement_ = !singleClickMovement_;
@@ -858,15 +915,18 @@ void ChessPreparationScreen::roster()
         if (index < benchPages_.end()) pieceCard(session_.state().roster.at(bench[index]), frame, true);
         else fill(frame, {12, 11, 10, 24}, 4);
     }
+    return help;
 }
 
 void ChessPreparationScreen::shop()
 {
     panel(shop_);
     label("商店", 24, shop_.x + 12, shop_.y + 16, gold);
-    auto& refresh = button("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, observation_.freeShopRefreshAvailable ? "免費" : std::format("${}", session_.content().balance().refreshCost),
+    const int cost = observation_.freeShopRefreshAvailable ? 0 : session_.content().balance().refreshCost;
+    auto& refresh = button("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, cost ? std::format("{} 金", cost) : "免費",
         command({.type = ChessActionType::RefreshShop}, "商店已刷新"),
-        {.tooltip = "刷新商店", .icon = Icon::Refresh, .touchConfirmation = true});
+        {.tooltip = "刷新商店", .color = cost > observation_.money ? negative : ink, .icon = Icon::Refresh, .touchConfirmation = true,
+            .blockedReason = chessGoldShortfall(cost, observation_.money)});
     if (observation_.freeShopRefreshAvailable)
     {
         refresh.attention = chessShopRowOutlineStyle(ChessShopRowEmphasis::Merge).color;
@@ -898,8 +958,11 @@ void ChessPreparationScreen::shop()
         const auto emphasisStyle = chessShopRowOutlineStyle(emphasis);
         const bool banned = session_.state().bannedRoleIds.contains(offer.roleId);
         const Color tier = chessPieceTierColor(offer.tier);
+        const auto warning = purchaseWarning(analysis.purchaseError, analysis.goldCost, observation_.money);
         auto& offerControl = button(std::format("offer:{}:{}", slot, offer.roleId), { frame.x, frame.y, frame.w, frame.h - 40 }, "", [this, slot, id = offer.roleId] { inspect({.shopSlot = slot, .shopRoleId = id}); },
-            { .tooltip = std::format("{} · {}；雙擊購買，或拖曳至出戰／候補", role->Name, chessPieceCostLabel(role->Cost, offer.tier)), .selected = page_.selection.shopSlot == slot, .treatment = Treatment::Surface });
+            {.tooltip = std::format("{} · {} · {}", role->Name, chessPieceCostLabel(role->Cost, offer.tier),
+                warning.empty() ? "雙擊購買，或拖曳至出戰／候補" : warning),
+                .selected = page_.selection.shopSlot == slot, .treatment = Treatment::Surface});
         offerControl.avatarSource = AvatarSource{AvatarSource::Kind::Shop, slot, role->HeadID};
         offerControl.shortcut = [this, slot](UiFlow ui)
         {
@@ -922,15 +985,26 @@ void ChessPreparationScreen::shop()
                 icon(Icon::Up, { frame.x + frame.w - 24, frame.y + 5, 18, 18 }, gold);
         }
         shopCards_.push_back({ frame, tier, emphasisStyle, banned });
-        const std::string reason = analysis.purchaseError == ChessRuleErrorCode::InsufficientGold ? "金錢不足"
-            : analysis.purchaseError == ChessRuleErrorCode::BenchFull ? "候補已滿" : "購買";
-        const bool affordable = analysis.purchaseError == ChessRuleErrorCode::None;
-        button(std::format("buy:{}", slot), { frame.x, frame.y + frame.h - 40, frame.w, 40 }, std::to_string(analysis.goldCost), [this, slot](UiFlow ui)
-            {
-                buy(ui, slot);
-            },
-            { .tooltip = reason == "購買" ? "購買此棋子" : reason, .enabled = affordable, .color = gold, .icon = Icon::Coin, .iconSize = 24 });
+        buyButton({frame.x, frame.y + frame.h - 40, frame.w, 40}, analysis, true);
     }
+}
+
+void ChessPreparationScreen::buyButton(UiRect frame, const ChessShopSlotAnalysis& offer, bool compact)
+{
+    const auto reason = purchaseWarning(offer.purchaseError, offer.goldCost, observation_.money);
+    const auto price = std::format("購買 {} 金", offer.goldCost);
+    ChessPreparationButtonOptions options{.tooltip = price,
+        .enabled = offer.purchaseError == ChessRuleErrorCode::None || !reason.empty(),
+        .treatment = compact ? Treatment::Quiet : Treatment::Action, .blockedReason = reason};
+    if (compact)
+    {
+        options.color = offer.purchaseError == ChessRuleErrorCode::InsufficientGold ? negative : reason.empty() ? gold : muted;
+        options.icon = Icon::Coin;
+        options.iconSize = 24;
+    }
+    button(compact ? std::format("buy:{}", offer.slot) : "inspector-buy", frame,
+        compact ? std::to_string(offer.goldCost) : reason.empty() ? price : reason,
+        [this, slot = offer.slot](UiFlow ui) { buy(ui, slot); }, std::move(options));
 }
 
 void ChessPreparationScreen::inspector()
@@ -1022,9 +1096,11 @@ void ChessPreparationScreen::pieceInspector()
         }
         const int price = ChessManagementRules::pieceValue(session_.state(), session_.content(), piece->roleId, piece->star);
         const int actionWidth = piece->deployed ? width - 136 : (width - 16) / 3;
+        const auto move = chessPreparationDeployment(session_.state(), piece->instanceId);
+        const auto error = ChessManagementRules::validate(session_.state(), session_.content(), move);
         button("deployment", { x, bottom, actionWidth, 52 }, piece->deployed ? "下陣" : "上陣",
-            command(chessPreparationDeployment(session_.state(), piece->instanceId), piece->deployed ? "棋子已撤回候補" : "棋子已上陣"),
-            { .treatment = Treatment::Action });
+            command(move, piece->deployed ? "棋子已撤回候補" : "棋子已上陣"),
+            {.tooltip = piece->deployed ? "下陣" : "上陣", .treatment = Treatment::Action, .blockedReason = movementWarning(error)});
         if (!piece->deployed)
             button("replace", { x + actionWidth + 8, bottom, actionWidth, 52 }, "替換出戰", [this, id = piece->instanceId]
                 {
@@ -1042,18 +1118,16 @@ void ChessPreparationScreen::pieceInspector()
     else
     {
         const auto analysis = queryChessShopSlot(session_.state(), session_.content(), page_.selection.shopSlot);
-        button("inspector-buy", { x + 116, bottom, width - 116, 52 }, std::format("購買 {} 金", analysis.goldCost), [this, slot = page_.selection.shopSlot](UiFlow ui)
-            {
-                buy(ui, slot);
-            },
-            { .tooltip = "購買此棋子", .enabled = analysis.purchaseError == ChessRuleErrorCode::None, .treatment = Treatment::Action });
+        buyButton({x + 116, bottom, width - 116, 52}, analysis, false);
         const ChessAction action{.type = ChessActionType::AddBan, .roleId = roleId};
         const auto error = ChessManagementRules::validate(session_.state(), session_.content(), action);
-        button(std::format("inspector-ban:{}", roleId), { x, bottom, 108, 52 }, "封禁", command(action),
-            { .tooltip = error == ChessRuleErrorCode::RoleAlreadyBanned ? "本局已封禁此角色" : error == ChessRuleErrorCode::BanLimitReached ? "封禁名額已滿；升級可增加名額" :
-                                                                                                                                              "再點一次永久封禁",
-                .enabled = error == ChessRuleErrorCode::None,
-                .treatment = Treatment::Action, .confirmationLabel = "確認封禁" });
+        const bool full = error == ChessRuleErrorCode::BanLimitReached;
+        const bool banned = error == ChessRuleErrorCode::RoleAlreadyBanned;
+        button(std::format("inspector-ban:{}", roleId), { x, bottom, 108, 52 },
+            banned ? "已封禁" : full ? "名額已滿" : "封禁", command(action),
+            {.tooltip = banned ? "本局已封禁此角色" : full ? "封禁" : "再點一次永久封禁",
+                .enabled = error == ChessRuleErrorCode::None || full,
+                .treatment = Treatment::Action, .confirmationLabel = "確認封禁", .blockedReason = full ? "封禁名額已滿" : ""});
     }
 }
 
@@ -1363,7 +1437,9 @@ void ChessPreparationScreen::informationInspector()
         {
             button("experience", { x, buyBtnTop, width, 48 }, std::format("{} 金 → +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount),
                 command({.type = ChessActionType::BuyExp}, "已購買經驗"),
-                {.tooltip = "購買經驗", .icon = Icon::Cultivation, .touchConfirmation = true});
+                {.tooltip = "購買經驗", .color = cfg.buyExpCost > observation_.money ? negative : ink,
+                    .icon = Icon::Cultivation, .touchConfirmation = true,
+                    .blockedReason = chessGoldShortfall(cfg.buyExpCost, observation_.money)});
         }
         return;
     }
@@ -1535,33 +1611,35 @@ void ChessPreparationScreen::neigongInspector()
     inspectorBody().setText({x, y + 152, width, inspector_.h - 180}, rows, 19);
 }
 
-void ChessPreparationScreen::footer()
+void ChessPreparationScreen::footer(const std::optional<DeploymentHelp>& help)
 {
-    const int warningHeight = observation_.deploymentOverflow > 0 ? 24 : 0;
-    const int y = footer_.y + warningHeight + (footer_.h - warningHeight - 52) / 2;
+    const int y = footer_.y;
     panel(footer_);
-    if (warningHeight > 0)
-        label("出戰加成已失效；恢復羈絆或減少出戰人數後即可開戰", 16, footer_.x + 16, footer_.y + 4, negative);
     constexpr int navigationWidth = 88;
     const auto slot = [x = footer_.x + 96, y](int index)
     {
         return UiRect{ x + index * (navigationWidth + 10), y + 4, navigationWidth, 44 };
     };
-    const auto& readinessReason = observation_.deploymentReadinessReason;
-    const bool ready = readinessReason.empty();
     const bool cleared = chessExpeditionProgress(session_.state(), session_.content()).allComplete();
     const bool earlySummary = cleared && !observation_.campaignComplete;
-    button("expedition", slot(0), "遠征", menu(earlySummary ? &Controller::openExpeditionSummary : &Controller::chooseChallenge),
-        { .tooltip = earlySummary ? "遠征戰績與再戰" : ready ? "遠征挑戰" : "遠征挑戰 · " + readinessReason,
-          .enabled = earlySummary || ready, .icon = earlySummary ? Icon::Victory : Icon::Expedition, .iconSize = 24 });
+    const bool challengeBlocked = help && !earlySummary;
+    auto& expedition = button("expedition", slot(0), "遠征", challengeBlocked ? help->preview(slot(0))
+        : menu(earlySummary ? &Controller::openExpeditionSummary : &Controller::chooseChallenge),
+        {.tooltip = earlySummary ? "遠征戰績與再戰" : "遠征挑戰", .color = challengeBlocked ? muted : ink,
+            .icon = earlySummary ? Icon::Victory : Icon::Expedition, .iconSize = 24});
+    if (challengeBlocked) expedition.infoCard = help->card;
     button("equipment", slot(1), "包", openPage(View::Equipment),
         { .tooltip = "裝備行囊", .icon = Icon::Bag, .iconSize = 24 });
     button("overview", slot(2), "鑑", menu(&Controller::showOverviewMenu),
         { .tooltip = "圖鑑 · 羈絆、棋子、內功與效果", .icon = Icon::Catalog, .iconSize = 24 });
-    button("offline", slot(3), "演", menu(&Controller::showOfflineBattle),
-        { .tooltip = ready ? "離線對戰" : "離線對戰 · " + readinessReason, .enabled = ready, .icon = Icon::Duel, .iconSize = 24 });
+    auto& offline = button("offline", slot(3), "演", help ? help->preview(slot(3)) : menu(&Controller::showOfflineBattle),
+        {.tooltip = "離線對戰", .color = help ? muted : ink, .icon = Icon::Duel, .iconSize = 24});
+    if (help) offline.infoCard = help->card;
+    const int cost = session_.content().balance().enemyRerollCost;
     button("reroll-enemy", slot(4), "改", menu(&Controller::showEnemyReroll),
-        { .tooltip = "逆天改命：重抽下場敵軍，地圖可能不變", .icon = Icon::Dice, .iconSize = 24 });
+        {.tooltip = std::format("逆天改命 · {} 金重抽下場敵軍，地圖可能不變", cost),
+            .color = cost > observation_.money ? negative : ink, .icon = Icon::Dice, .iconSize = 24,
+            .blockedReason = chessGoldShortfall(cost, observation_.money)});
     button("save", slot(5), "存", menu(&Controller::saveProgress),
         { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
     button("load", slot(6), "讀", menu(&Controller::loadProgress),
@@ -1573,8 +1651,16 @@ void ChessPreparationScreen::footer()
             { .tooltip = "查看遠征戰績與目前陣容", .treatment = Treatment::Primary, .icon = Icon::Victory, .iconSize = 24 });
         return;
     }
-    button("battle", primary, observation_.campaignComplete ? "已通關 · 遠征" : "進入戰鬥", menu(observation_.campaignComplete ? &Controller::chooseChallenge : &Controller::enterBattle),
-        { .tooltip = ready ? "使用目前陣容出戰" : readinessReason, .enabled = ready, .treatment = Treatment::Primary });
+    if (help)
+    {
+        const auto caption = observation_.deploymentOverflow ? std::format("超出 {} 人", observation_.deploymentOverflow) : help->card.title;
+        button("battle", primary, caption, help->preview(primary),
+            {.treatment = Treatment::Warning, .icon = Icon::Help, .iconSize = 22}).infoCard = help->card;
+        return;
+    }
+    button("battle", primary, observation_.campaignComplete ? "已通關 · 遠征" : "進入戰鬥",
+        menu(observation_.campaignComplete ? &Controller::chooseChallenge : &Controller::enterBattle),
+        {.tooltip = "使用目前陣容出戰", .treatment = Treatment::Primary});
 }
 
 bool ChessPreparationScreen::guideAllows(const std::string& key) const
@@ -1611,7 +1697,7 @@ void ChessPreparationScreen::guide()
     constexpr std::array descriptions{
         "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
         "單擊查看、雙擊移動；點候補列箭頭開啟單擊模式後，點棋子即可移動\n出戰或候補已滿時無法移入；先騰出目的地空位，再移動棋子",
-        "刷新圖示旁的 $ 是花費；手機點兩下確認刷新；鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
+        "刷新圖示旁顯示花費，手機再點一次確認刷新。鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
         "下方「包」開啟裝備行囊，「鑑」開啟圖鑑，「存」「讀」可存檔與讀檔\n手機長按圖示查看說明，放開不執行；右側「進入戰鬥」開始出戰，右上角可重看導覽" };
     label(titles[guideStep_], 24, popup.x + 24, popup.y + 18, gold);
     label(std::format("{} / 4", guideStep_ + 1), 18, popup.x + popup.w - 118, popup.y + 22, muted);
@@ -1721,7 +1807,7 @@ UiAction ChessPreparationScreen::menu(UiTask<T> (Controller::*open)(UiFlow&))
             complete(0);
             co_return;
         }
-        rebuild();
+        rebuildAfterAction();
     };
 }
 
@@ -1735,15 +1821,19 @@ UiAction ChessPreparationScreen::command(ChessAction action, std::string message
 void ChessPreparationScreen::requestAction(UiFlow& ui, const ChessAction& action, const std::string& message)
 {
     const auto result = controller_.submitGuiAction(ui, action);
-    notice_ = result.accepted ? message : result.description;
-    if (action.type == ChessActionType::SetDeployment || action.type == ChessActionType::BuyShopSlot)
-    {
-        if (result.error == ChessRuleErrorCode::BenchFull) notice_ = "候補已滿，請先騰出候補空位";
-        if (result.error == ChessRuleErrorCode::DeploymentLimitExceeded) notice_ = "出戰已滿，請先讓出戰棋子下陣或提高出戰上限";
-    }
     const auto* control = findControl(focusKey());
-    noticeAnchor_ = control ? control->bounds() : inspector_;
-    noticeUntil_ = Engine::getTicks() + (result.accepted ? 2080 : 4000);
+    std::string warning;
+    if (!result.accepted && action.type == ChessActionType::SetDeployment)
+        warning = movementWarning(result.error);
+    if (!result.accepted && action.type == ChessActionType::BuyShopSlot)
+    {
+        const int role = observation_.shop[action.shopSlot].roleId;
+        const int price = ChessManagementRules::pieceValue(session_.state(), session_.content(), role, 1);
+        warning = purchaseWarning(result.error, price, observation_.money);
+    }
+    if (!result.accepted && warning.empty()) warning = result.description;
+    showNotice(control ? control->bounds() : inspector_, result.accepted ? message : warning,
+        result.accepted ? Notice::Success : Notice::Warning);
     if (result.accepted)
     {
         std::erase_if(luckFeedback_, [](const auto& feedback) { return Engine::getTicks() >= feedback.until; });
@@ -1803,8 +1893,24 @@ void ChessPreparationScreen::requestAction(UiFlow& ui, const ChessAction& action
         else if (const auto* piece = rosterPiece(session_.state(), page_.selection.instanceId))
             focus = std::format("character:{}:equip", piece->roleId);
     }
-    rebuild(std::move(focus));
+    rebuildAfterAction(std::move(focus));
     if (animate) animateCardsFrom(origins);
+}
+
+void ChessPreparationScreen::rebuildAfterAction(std::string focus)
+{
+    // Submenus can change capacity through equipment or a deferred talent choice.
+    const int previousBonus = observation_.deploymentBonus;
+    const auto previousSources = std::move(observation_.deploymentBonusSources);
+    rebuild(std::move(focus));
+    if (previousBonus != observation_.deploymentBonus)
+    {
+        const bool gained = observation_.deploymentBonus > previousBonus;
+        const auto& sources = gained ? observation_.deploymentBonusSources : previousSources;
+        const int change = std::abs(observation_.deploymentBonus - previousBonus);
+        showNotice(findControl("deployment-info")->bounds(),
+            std::format("{} · 出戰上限 {}{}", sources.front(), gained ? "+" : "-", change), gained ? Notice::Gain : Notice::Warning);
+    }
 }
 
 void ChessPreparationScreen::buy(UiFlow& ui, int slot, ChessPurchaseDestination destination)
@@ -2118,6 +2224,15 @@ void ChessPreparationScreen::clearPreview()
     dismissedPopoverId_ = -1;
 }
 
+void ChessPreparationScreen::showNotice(UiRect anchor, std::string message, Notice kind)
+{
+    tooltip_.reset();
+    notice_ = std::move(message);
+    noticeAnchor_ = anchor;
+    noticeColor_ = kind == Notice::Warning ? negative : kind == Notice::Gain ? positive : gold;
+    noticeUntil_ = Engine::getTicks() + (kind == Notice::Warning ? 4000 : 2080);
+}
+
 void ChessPreparationScreen::drawActionFeedback()
 {
     const auto* armed = confirmation_.armedKey.empty() ? nullptr : findControl(confirmation_.armedKey);
@@ -2133,7 +2248,8 @@ void ChessPreparationScreen::drawActionFeedback()
     // Place feedback next to the source action; success toasts fade quickly while touch two-tap confirmations stay until resolved.
     const double opacity = confirming ? 1.0 : std::clamp((noticeUntil_ - Engine::getTicks()) / 360.0, 0.0, 1.0);
     fill(frame, { 29, 26, 23, static_cast<uint8_t>(246 * opacity) }, 5);
-    const Color color{gold.r, gold.g, gold.b, static_cast<uint8_t>(255 * opacity)};
+    auto color = confirming ? gold : noticeColor_;
+    color.a = static_cast<uint8_t>(255 * opacity);
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)
         Font::getInstance()->draw(rows[i], 16, frame.x + 12, frame.y + 8 + i * 20, color);
 }

@@ -89,6 +89,8 @@ std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalL
 void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor);
 void drawChessInfoPreview(const ChessInfoCardContent& content, UiRect anchor);
 UiAction chessInfoPopoverAction(UiRect anchor, ChessInfoCardContent content);
+UiAction chessPreviewAction(UiRect anchor, ChessInfoCardContent content, std::string label = {}, UiAction open = {},
+    std::optional<UiRect> related = {});
 UiAction chessGlossaryAction(UiRect anchor, ChessGlossaryTopic topic);
 }
 

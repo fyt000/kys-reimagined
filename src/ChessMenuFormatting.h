@@ -23,6 +23,11 @@
 namespace KysChess
 {
 
+inline std::string chessGoldShortfall(int price, int money)
+{
+    return price > money ? std::format("還差 {} 金", price - money) : "";
+}
+
 inline std::string chessStarUpgradeRewardTitle(
     const ChessSessionState& state,
     const ChessPendingReward& pending)

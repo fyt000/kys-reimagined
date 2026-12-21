@@ -104,6 +104,43 @@ TEST_CASE("GUI adapter and JSONL playthrough export identical replays", "[chess]
     CHECK(serializeChessReplayJsonl(*guiReplay) == serializeChessReplayJsonl(*jsonlReplay));
 }
 
+TEST_CASE("Full ban list distinguishes existing bans from unavailable choices", "[chess][gui][preparation]")
+{
+    auto data = configuredMapChoiceData();
+    data.balance.banBaseCount = 1;
+    ChessGameSession session(std::make_shared<const ChessGameContent>(std::move(data)), 17);
+    auto state = session.state();
+    state.seenRoleIds = {10, 20};
+    state.bannedRoleIds = {10};
+    restoreTestState(session, state);
+
+    const auto menu = chessBanSelection(session);
+    CHECK(menu.headerNote.contains("封禁名額已滿"));
+    REQUIRE(menu.cards.size() == 2);
+    CHECK(menu.cards[0].subtitle.contains("已封禁"));
+    CHECK_FALSE(menu.cards[0].actionEnabled);
+    CHECK(menu.cards[1].subtitle == "封禁名額已滿");
+    CHECK_FALSE(menu.cards[1].actionEnabled);
+}
+
+TEST_CASE("Legendary shop keeps the item visible and shows the exact gold shortfall", "[chess][gui][preparation]")
+{
+    ChessGameSession session(syntheticContent(), 17);
+    auto state = session.state();
+    state.money = 27;
+    restoreTestState(session, state);
+    const auto shortfall = chessLegendarySelection(session);
+    REQUIRE(shortfall.cards.size() == 1);
+    CHECK_FALSE(shortfall.cards.front().actionEnabled);
+    CHECK(shortfall.cards.front().actionLabel == "還差 3 金");
+    state.money = 30;
+    restoreTestState(session, state);
+    const auto affordable = chessLegendarySelection(session);
+    REQUIRE(affordable.cards.size() == 1);
+    CHECK(affordable.cards.front().actionEnabled);
+    CHECK(affordable.cards.front().actionLabel == "購買");
+}
+
 TEST_CASE("Reward cards submit the displayed option after filtering and sorting", "[chess][gui][reward]")
 {
     ChessGameSession session(syntheticContent(), 17);
@@ -122,6 +159,8 @@ TEST_CASE("Reward cards submit the displayed option after filtering and sorting"
     CHECK(menu.selection.cards[0].key == "lower");
     CHECK(menu.selection.cards[1].key == "free");
     CHECK(menu.selection.cards[2].key == "paid");
+    CHECK(menu.selection.headerNote.contains("還差 1 金"));
+    CHECK(menu.selection.cards[2].actionLabel == "支付 3 金");
     for (int i : {0, 1, 2}) CHECK(menu.selection.cards[i].key == menu.pending.options[i].id);
     REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = menu.pending.options[2].id}).accepted);
     CHECK(session.state().money == 0);

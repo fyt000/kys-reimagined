@@ -78,6 +78,49 @@ void restoreRoster(ChessGameSession& session, int deployed, int total)
 
 }
 
+TEST_CASE("Preparation warnings use resolved capacity points and available bench space", "[chess][preparation][capacity]")
+{
+    auto data = capacityTestData();
+    data.combos.front().thresholds.front().count = 6;
+    const ChessGameContent content(std::move(data));
+    auto state = capacityTestState(3);
+    state.talent = ChessTalentId::Alliance;
+    state.selectedTalentComboId = 0;
+    const auto target = chessCapacityTarget(chessPreparationCombos(state, content));
+    REQUIRE(target);
+    CHECK(target->name == "容量測試羈絆");
+    CHECK(target->id == 0);
+    CHECK(target->points == 4);
+    CHECK(target->required == 5);
+    CHECK(target->missing() == 1);
+    state.roster.emplace(4, ChessSessionPiece{.instanceId = 4, .roleId = 4, .deployed = true});
+    CHECK_FALSE(chessCapacityTarget(chessPreparationCombos(state, content)));
+    CHECK(chessDeploymentAdvice(0, 0, 10).contains("招募"));
+    CHECK(chessDeploymentAdvice(0, 1, 10).contains("上陣"));
+    CHECK(chessDeploymentAdvice(1, 10, 10).contains("先騰出 1 格候補"));
+    CHECK_FALSE(chessDeploymentAdvice(1, 9, 10).contains("騰出"));
+    CHECK(chessGoldShortfall(5, 2) == "還差 3 金");
+    CHECK(chessGoldShortfall(5, 5).empty());
+}
+
+TEST_CASE("Capacity advice prefers the closest threshold over the highest current count", "[chess][preparation][capacity]")
+{
+    auto data = capacityTestData();
+    data.combos.front().thresholds.front().count = 7;
+    auto& closer = data.combos.emplace_back(data.combos.front());
+    closer.id = 1;
+    closer.name = "次要羈絆";
+    closer.memberRoleIds = {1, 2, 3, 5};
+    closer.thresholds.front().count = 4;
+    const ChessGameContent content(std::move(data));
+    const auto combos = chessPreparationCombos(capacityTestState(4), content);
+    REQUIRE(combos.front().definition->id == 0);
+    const auto target = chessCapacityTarget(combos);
+    REQUIRE(target);
+    CHECK(target->id == 1);
+    CHECK(target->missing() == 1);
+}
+
 TEST_CASE("deployment capacity uses the resulting lineup and alliance points", "[chess][preparation][capacity]")
 {
     const ChessGameContent content(capacityTestData());

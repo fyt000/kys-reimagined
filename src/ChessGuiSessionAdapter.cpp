@@ -412,8 +412,8 @@ UiTask<> ChessGuiSessionAdapter::chooseLegendary(UiFlow& ui)
         const int id = co_await runChessSelection(ui, chessLegendarySelection(session_), &position);
         if (id < 0) co_return;
         const auto result = submitGuiAction(ui, {.type = ChessActionType::BuyLegendaryEquipment, .itemId = id});
-        if (!result.accepted) co_await showChessMessage(ui, "金錢不足，無法購買神兵");
-        else co_await showChessMessage(ui, std::format("消費${}，獲得神兵：{}", price, chessItemDisplayName(content, id)));
+        if (!result.accepted) co_await showChessMessage(ui, result.description);
+        else co_await showChessMessage(ui, std::format("花費 {} 金 · 獲得{}", price, chessItemDisplayName(content, id)));
     }
 }
 
@@ -659,18 +659,18 @@ UiTask<void> ChessGuiSessionAdapter::showEnemyReroll(UiFlow& ui)
 {
     const int cost = session_.content().balance().enemyRerollCost;
     if (co_await confirmChessAction(ui, {.title = "逆天改命 · 重抽下場敵軍，地圖可能不變",
-        .accept = std::format("花費 ${} 重抽", cost)}))
+        .accept = std::format("花費 {} 金重抽", cost)}))
     {
         ChessAction action;
         action.type = ChessActionType::RerollEnemySeed;
         const auto result = submitGuiAction(ui, action);
         if (!result.accepted)
         {
-            co_await showChessMessage(ui, std::format("金幣不足，需要${}！", cost));
+            co_await showChessMessage(ui, result.description);
         }
         else
         {
-            co_await showChessMessage(ui, std::format("花費${}逆天改命！下場戰鬥的敵人陣容和隨機種子已改變（地圖不保證改變）", cost));
+            co_await showChessMessage(ui, std::format("花費 {} 金 · 已重抽下場敵軍，地圖可能不變。", cost));
         }
     }
 }
@@ -715,7 +715,7 @@ UiTask<> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui)
         const auto result = submitGuiAction(ui, {.type = ChessActionType::StartChallenge, .challengeName = challenges[choice].name});
         if (!result.accepted)
         {
-            co_await showChessMessage(ui, result.error == ChessRuleErrorCode::DeploymentRequired ? "請先選擇出戰棋子" : result.description);
+            co_await showChessMessage(ui, result.error == ChessRuleErrorCode::DeploymentRequired ? "尚未派出棋子" : result.description);
             continue;
         }
         co_await runPreparedBattle(ui);

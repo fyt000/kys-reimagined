@@ -114,13 +114,13 @@ struct CardButton final : UiRegion
     }
 };
 
-// The source stays visible and is itself an Open target. Waiting, reading or
-// scrolling the preview never starts a double-click timer.
-class TouchPreview final : public UiScreen<bool>
+// When an action is available, the source remains a second Open target
+// without a double-click timer.
+class ActionPreview final : public UiScreen<bool>
 {
 public:
-    TouchPreview(UiRect anchor, const ChessInfoCardContent& content, const std::string& openLabel)
-        : UiScreen(UiLayer::Overlay), anchor_(anchor), title_(content.title), titleColor_(content.titleColor)
+    ActionPreview(UiRect anchor, const ChessInfoCardContent& content, const std::string& openLabel, std::optional<UiRect> related)
+        : UiScreen(UiLayer::Overlay), anchor_(anchor), related_(related), title_(content.title), titleColor_(content.titleColor)
     {
         constexpr UiRect canvas{16, 16, 1248, 688};
         constexpr int width = 408, padding = 16, footer = 44, gap = 12;
@@ -139,7 +139,7 @@ public:
 
         onBack(resultAction(false));
         addChild<UiCanvasRegion>()->onClick(backAction());
-        addChild<UiRegion>(anchor)->onClick(resultAction(true));
+        if (!openLabel.empty()) addChild<UiRegion>(anchor)->onClick(resultAction(true));
         addChild<Widget>()->setFrame(frame_); // Absorb taps on the card's padding.
         auto* controls = addChild<UiFocusGroup>();
         if (!text.lines.empty())
@@ -147,8 +147,14 @@ public:
             body_ = controls->addChild<ChessInspectorBody>();
             body_->setText(body, std::move(text));
         }
-        controls->addChild<Button>("關閉", UiRect{actions.x, actions.y, 112, footer},
-            Type::body, false, Icon::Close)->onClick(backAction());
+        auto* close = controls->addChild<Button>("關閉", openLabel.empty() ? actions : UiRect{actions.x, actions.y, 112, footer},
+            Type::body, false, Icon::Close);
+        close->onClick(backAction());
+        if (openLabel.empty())
+        {
+            close->focus();
+            return;
+        }
         auto* open = controls->addChild<Button>(openLabel,
             UiRect{actions.x + 124, actions.y, actions.w - 124, footer}, Type::body, false, Icon::Right);
         open->action = true;
@@ -160,6 +166,7 @@ private:
     void draw() override
     {
         auto* renderer = UIRenderer::getInstance();
+        if (related_ && *related_ != anchor_) attentionOutline(*related_, titleColor_, 2);
         renderer->drawRoundedRect(gold, anchor_.x - 1, anchor_.y - 1, anchor_.w + 2, anchor_.h + 2, Spacing::controlCorner);
         renderer->fillColor(gold, anchor_.x + 4, anchor_.y + anchor_.h - 3, anchor_.w - 8, 3);
         popupSurface(frame_);
@@ -174,6 +181,7 @@ private:
 
     ChessInspectorBody* body_{};
     UiRect anchor_, frame_;
+    std::optional<UiRect> related_;
     std::string title_;
     Color titleColor_;
 };
@@ -374,11 +382,17 @@ bool ChessPanelControl::activateTap(const PointerEvent& event)
 {
     if (touchOpenLabel.empty() || (event.source != PointerSource::Touch && !GameUtil::isMobileDevice()))
         return activate();
-    return activate([anchor = bounds(), content = touchContent(), label = touchOpenLabel, open = clickAction()]
-        (UiFlow ui) -> UiTask<> {
-        TouchPreview preview(anchor, content, label);
+    return activate(chessPreviewAction(bounds(), touchContent(), touchOpenLabel, clickAction()));
+}
+
+UiAction chessPreviewAction(UiRect anchor, ChessInfoCardContent content, std::string label, UiAction open,
+    std::optional<UiRect> related)
+{
+    assert(label.empty() == !open);
+    return [anchor, related, content = std::move(content), label = std::move(label), open = std::move(open)](UiFlow ui) -> UiTask<> {
+        ActionPreview preview(anchor, content, label, related);
         if (co_await ui.run(preview)) co_await open(ui);
-    });
+    };
 }
 
 bool ChessPanelControl::drawPreview() const

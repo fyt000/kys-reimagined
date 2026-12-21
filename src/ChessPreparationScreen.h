@@ -21,6 +21,7 @@ namespace KysChess
 {
 
 class ChessGuiSessionAdapter;
+struct ChessShopSlotAnalysis;
 
 struct ChessPreparationButtonOptions
 {
@@ -29,6 +30,7 @@ struct ChessPreparationButtonOptions
         Quiet,
         Surface,
         Action,
+        Warning,
         Primary
     };
 
@@ -41,6 +43,7 @@ struct ChessPreparationButtonOptions
     int iconSize = 36;
     bool touchConfirmation{};
     std::string confirmationLabel;
+    std::string blockedReason;
 };
 
 class ChessPreparationScreen : public UiScreen<int>
@@ -174,6 +177,7 @@ private:
     UiLongPress previewPress_;
     UiClickSequence clicks_;
     std::string notice_;
+    Color noticeColor_ = ChessUiStyle::gold;
     UiRect noticeAnchor_{ };
     double noticeUntil_{ };
     std::vector<int> arrivalIds_;
@@ -196,17 +200,27 @@ private:
     int replacementIncomingId_ = -1;
 
     void rebuild(std::string focus = { });
+    void rebuildAfterAction(std::string focus = {});
     void header();
     void stageSummary(UiRect frame);
     UiAction comboAction(int comboId = -1);
-    void roster();
+    struct DeploymentHelp
+    {
+        UiRect counter;
+        ChessInfoCardContent card;
+        std::string label;
+        UiAction open;
+        UiAction preview(UiRect source) const { return chessPreviewAction(source, card, label, open, counter); }
+    };
+    std::optional<DeploymentHelp> roster();
     void shop();
+    void buyButton(UiRect frame, const ChessShopSlotAnalysis& offer, bool compact);
     void inspector();
     void pieceInspector();
     void equipmentInspector();
     void informationInspector();
     void neigongInspector();
-    void footer();
+    void footer(const std::optional<DeploymentHelp>& help);
     void guide();
     void finishGuide();
     bool guideAllows(const std::string& key) const;
@@ -255,6 +269,8 @@ private:
     ChessInfoCardContent equipmentInfo(int equipmentId) const;
     void pinEquipment(int equipmentId);
     void drawActionFeedback();
+    enum class Notice { Success, Gain, Warning };
+    void showNotice(UiRect anchor, std::string message, Notice kind);
     void dismissEquipmentPopover();
 };
 }    // namespace KysChess
