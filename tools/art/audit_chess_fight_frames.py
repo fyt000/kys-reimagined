@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import json
 import re
 import zipfile
@@ -86,7 +87,55 @@ def hash_distance(lhs: list[int] | None, rhs: list[int] | None) -> int | None:
     return sum(1 for a, b in zip(lhs, rhs) if a != b)
 
 
-def audit_roles(pool: Path, config_dir: Path, game_dir: Path) -> dict[str, Any]:
+def archived_roles(path: Path) -> list[tuple[int, int, str]]:
+    """Read an isolated copy. The RPG and chess databases order the name column differently."""
+    import sqlite3
+
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            entries = [name for name in archive.namelist() if name.lower().endswith(".db")]
+            if len(entries) != 1:
+                raise ValueError(f"Expected a single role database in {path}")
+            data = archive.read(entries[0])
+    else:
+        data = path.read_bytes()
+    if not data.startswith(b"SQLite format 3\0"):
+        raise ValueError(f"Expected a SQLite database in {path}")
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.deserialize(data)
+        return db.execute("SELECT 编号, 头像, 名字 FROM role ORDER BY 编号").fetchall()
+
+
+def fighter_ownership(fights: Path, roles: dict, legacy_archive: Path | None = None, databases=()) -> dict:
+    """Compare physical packs to every role, including roles outside the chess pools."""
+    heads = {int(m[1]) for f in fights.glob("fight*.zip") if (m := re.fullmatch(r"fight(\d+)\.zip", f.name))}
+    if legacy_archive:
+        with zipfile.ZipFile(legacy_archive) as archive:
+            heads.update(int(m[1]) for name in archive.namelist()
+                         if (m := re.fullmatch(r"resource/fight/fight(\d+)\.zip", name)))
+    owners = {}
+    for role_id, row in roles.items():
+        owners.setdefault(row["頭像ID"], {})[role_id] = row["名稱"]
+    unassigned = heads - owners.keys()
+    result = {
+        "pack_count": len(heads),
+        "unassigned": sorted(unassigned),
+        "placeholder_only": {str(h): sorted(owners[h]) for h in sorted(heads & owners.keys())
+                             if set(owners[h].values()) == {"無用"}},
+    }
+    if databases:
+        history = []
+        remaining = unassigned.copy()
+        for path in databases:
+            rows = archived_roles(path)
+            matches = [{"head_id": h, "role_id": i, "name": name} for i, h, name in rows if h in unassigned]
+            remaining.difference_update(h for _, h, _ in rows)
+            history.append({"source": path.name, "role_count": len(rows), "former_owners": matches})
+        result.update(history=history, unassigned_in_all=sorted(remaining))
+    return result
+
+
+def audit_roles(pool: Path, config_dir: Path, game_dir: Path, legacy_archive=None, databases=()) -> dict[str, Any]:
     pool_roles = [(row.role_id, row.comment_name) for row in parse_pool_entries(pool)]
     if not pool_roles:
         raise ValueError(f"No roles found in {pool}")
@@ -190,6 +239,7 @@ def audit_roles(pool: Path, config_dir: Path, game_dir: Path) -> dict[str, Any]:
         )
 
     summary = {
+        "ownership": fighter_ownership(fights, work_roles, legacy_archive, databases),
         "pool_count": len(audits),
         "missing_fight_zip": [a.role_id for a in audits if not a.fight_zip_exists],
         "empty_fightframe": [a.role_id for a in audits if a.empty],
@@ -233,12 +283,16 @@ def main(argv=None) -> None:
     parser.add_argument("--pool", type=Path, help="Defaults to chess_pool.yaml under --config-dir.")
     parser.add_argument("--config-dir", type=Path, default=ROOT / "config")
     parser.add_argument("--game-dir", type=Path, help="Defaults to build/content/game when full, otherwise assets.")
+    parser.add_argument("--legacy-archive", type=Path, help="Include fight packs in a legacy sprite ZIP in the ownership check.")
+    parser.add_argument("--legacy-db", type=Path, action="append", default=[],
+                        help="Check former owners in a game.db, 0.db or single-DB ZIP. Repeat for other revisions.")
     args = parser.parse_args(argv)
     stage = ROOT / "build/content/game"
     game_dir = args.game_dir or (stage if (stage / "resource/fight").is_dir() else ROOT / "assets")
     if not (game_dir / "resource/fight").is_dir():
         parser.error(f"No resource/fight directory in {game_dir}")
-    result = audit_roles(args.pool or args.config_dir / "chess_pool.yaml", args.config_dir, game_dir)
+    result = audit_roles(args.pool or args.config_dir / "chess_pool.yaml", args.config_dir, game_dir,
+                         args.legacy_archive, args.legacy_db)
     result["game_dir"] = str(game_dir)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

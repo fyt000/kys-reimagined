@@ -57,6 +57,41 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_fighter_ownership_distinguishes_archived_heads_and_placeholder_roles(self):
+        import sqlite3
+        from tools.art.audit_chess_fight_frames import fighter_ownership
+
+        roles = {1: {"頭像ID": 3, "名稱": "甲"}, 2: {"頭像ID": 4, "名稱": "無用"},
+                 5: {"頭像ID": 3, "名稱": "無用"}}
+        self.write("fight/fight003.zip", "")
+        sprites = self.folder / "legacy.zip"
+        with zipfile.ZipFile(sprites, "w") as archive:
+            for head in (1, 3, 4, 5):
+                archive.writestr(f"resource/fight/fight{head:03}.zip", b"")
+            archive.writestr("resource/head/2.webp", b"")
+        rpg = self.folder / "0.zip"
+        chess = self.folder / "game.db"
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute("CREATE TABLE role (编号, 头像, 生命成长, 无用, 名字)")
+            db.execute("INSERT INTO role VALUES(77, 1, 20, 0, '乙')")
+            with zipfile.ZipFile(rpg, "w") as archive:
+                archive.writestr("1.db", db.serialize())
+            db.execute("DROP TABLE role")
+            db.execute("CREATE TABLE role (编号, 头像, 名字)")
+            db.execute("INSERT INTO role VALUES(5, 3, '丙')")
+            chess.write_bytes(db.serialize())
+        finally:
+            db.close()
+        result = fighter_ownership(self.folder / "fight", roles, sprites, [rpg, chess])
+        self.assertEqual(result["pack_count"], 4)
+        self.assertEqual(result["placeholder_only"], {"4": [2]})
+        self.assertEqual(result["unassigned"], [1, 5])
+        self.assertEqual(result["unassigned_in_all"], [5])
+        self.assertEqual(result["history"][0]["former_owners"], [{"head_id": 1, "role_id": 77, "name": "乙"}])
+        self.assertFalse(result["history"][1]["former_owners"])
+        self.assertEqual(fighter_ownership(self.folder / "fight", roles)["unassigned"], [])
+
     def test_fighter_layers_cast_the_blade_and_only_shorten_selected_glare(self):
         import numpy as np
         from PIL import Image
@@ -447,6 +482,33 @@ class BootstrapTests(FileFixture):
             "repository": "test/fixture", "releaseTag": "test", "packages": [],
         }))
         self.write("assets/cc/sample.txt", "cc")
+
+    def test_legacy_fight_packs_follow_every_role_head_including_desktop_refresh(self):
+        for name in ("tools/GameConfigCommon.ps1", "tools/content/chess_yaml_data.py", "tools/content/compile_roles.py"):
+            shutil.copyfile(ROOT / name, self.write(name, ""))
+        self.write("assets/resource/kit.zip", "art")
+        archive = self.write("cache/test/sprites.zip", "")
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for head in (0, 3, 5):
+                bundle.writestr(f"resource/fight/fight{head:03}.zip", f"pack {head}")
+            bundle.writestr("resource/head/5.webp", "portrait")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.write("assets/external-runtime-assets.json", json.dumps({
+            "repository": "test/fixture", "releaseTag": "test",
+            "packages": [{"id": "legacy-sprites", "profiles": ["full", "release"], "file": archive.name,
+                          "sha256": digest}],
+        }))
+        command = ["pwsh", "-NoProfile", "-File", str(self.script), "-Offline", "-CacheDir", str(self.folder / "cache")]
+        role = {"名稱": "甲", "費用": 1, "生命": 1, "內力": 1, "攻擊": 1, "輕功": 1, "防禦": 1}
+        for head, options in ((3, []), (5, ["-RefreshDesktop"]), (3, ["-Profile", "release"])):
+            records = [dict(role, 角色ID=i, 頭像ID=h) for i, h in [(3, 0), (5, head), (7, head)]]
+            self.write("config/chess_roles.yaml", json.dumps({"角色列表": records}))
+            subprocess.run(command + options, check=True, capture_output=True)
+            for root in (["build/content/game"] if "release" in options else ["build/content/game", "work/game-dev"]):
+                resources = self.folder / root / "resource"
+                self.assertEqual({p.name for p in (resources / "fight").iterdir()}, {"fight000.zip", f"fight{head:03}.zip"})
+                self.assertEqual((resources / "head/5.webp").read_text(), "portrait")
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
 
     def test_shared_hd_fighter_changes_reach_both_packs_on_desktop_refresh(self):
         for name in ("tools/GameConfigCommon.ps1", "tools/art/bake_sprites.py"):

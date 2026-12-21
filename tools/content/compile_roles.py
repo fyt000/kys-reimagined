@@ -50,15 +50,21 @@ def serialize_roles(entries: list) -> bytes:
     return struct.pack("<4sIII", b"KROL", 1, len(payload), len(compressed)) + compressed
 
 
-def compile_roles(config_dir: Path, output: Path, only_if_stale: bool = False) -> None:
+def compile_roles(config_dir: Path, output: Path, only_if_stale: bool = False, print_heads: bool = False) -> None:
     source = config_dir / "chess_roles.yaml"
-    if only_if_stale and output.exists() and output.stat().st_mtime_ns >= max(
+    current = only_if_stale and output.exists() and output.stat().st_mtime_ns >= max(
         source.stat().st_mtime_ns, Path(__file__).stat().st_mtime_ns,
         Path(__file__).with_name("chess_yaml_data.py").stat().st_mtime_ns,
-    ):
+    )
+    if current and not print_heads:
         return
-    doc = yaml.safe_load(source.read_text(encoding="utf8"))
-    write_atomic(output, serialize_roles(doc["角色列表"]))
+    entries = yaml.safe_load(source.read_text(encoding="utf8"))["角色列表"]
+    data = serialize_roles(entries)
+    if not current or output.read_bytes() != data:
+        write_atomic(output, data)
+    if print_heads:
+        for head in sorted({row["頭像ID"] for row in entries}):
+            print(head)
 
 
 if __name__ == "__main__":
@@ -66,5 +72,6 @@ if __name__ == "__main__":
     parser.add_argument("--config-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--if-stale", action="store_true")
+    parser.add_argument("--print-heads", action="store_true", help="List all assigned fighter IDs for asset staging")
     args = parser.parse_args()
-    compile_roles(args.config_dir, args.output, args.if_stale)
+    compile_roles(args.config_dir, args.output, args.if_stale, args.print_heads)
