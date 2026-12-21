@@ -7,13 +7,17 @@ on:
         description: Game version (major.minor.patch)
         required: true
         type: string
+      intel:
+        description: Use a standard Intel Mac if Apple Silicon runners are busy
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 120
     defaults:
       run:
@@ -58,7 +62,7 @@ jobs:
         id: dependencies
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: ios-${{ steps.tools.outputs.sdk }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'ios/triplets/**') }}
+          key: ios-${{ runner.arch }}-${{ steps.tools.outputs.sdk }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**', 'ios/triplets/**') }}
       - name: Bootstrap vcpkg
         run: |
           [IO.Directory]::CreateDirectory($env:VCPKG_DEFAULT_BINARY_CACHE)
