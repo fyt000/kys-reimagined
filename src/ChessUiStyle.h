@@ -17,6 +17,7 @@ inline constexpr Color ink{ 236, 232, 214, 255 };
 inline constexpr Color muted{ 183, 179, 166, 255 };
 inline constexpr Color gold{ 221, 200, 141, 255 };
 inline constexpr Color line{ 177, 158, 120, 40 };
+inline constexpr Color scrollRail{ line.r, line.g, line.b, 76 };
 inline constexpr Color panelFill{ 25, 23, 22, 180 };
 inline constexpr Color activeFill{ 115, 98, 67, 90 };
 inline constexpr Color actionFill{ 88, 75, 53, 220 };

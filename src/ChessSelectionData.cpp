@@ -456,11 +456,7 @@ void challengeOverview(ChessSelectionItem& card, const ChessGameContent& content
     auto& heading = enemies.rows.emplace_back(std::format("{} 人", battle->units.size()), context, true);
     auto& badges = heading.synergies.emplace();
     for (const auto& synergy : battle->enemySynergies)
-    {
-        const auto& combo = comboDefinition(content, synergy.comboId);
-        badges.push_back({.id = combo.id, .value = chessComboCountWithoutStatus(synergy),
-            .imageGroup = "chess-synergies", .imageId = combo.iconId, .active = synergy.active, .tooltip = combo.name});
-    }
+        badges.push_back(chessCharacterSynergyEntry(comboDefinition(content, synergy.comboId), synergy));
     for (const auto& unit : battle->units)
     {
         auto& enemy = enemies.rows.emplace_back();

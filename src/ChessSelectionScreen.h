@@ -46,6 +46,8 @@ private:
     std::vector<std::string> categories_;
     ChessTextArea* details_;
     UiGrid* cards_;
+    ChessInspectorBody* inspectorBody_;
+    UiRect inspectorFrame_{};
     ChessPanelControls controls_;
     bool detailsUsed_{ };
     std::optional<ChessSelectionPosition> restore_;

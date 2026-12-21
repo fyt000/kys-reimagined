@@ -37,7 +37,6 @@ using ChessPanelRefresh = std::function<void(std::string)>;
 std::string chessPageKey(const std::string& key, int step);
 void drawChessPager(UiRect frame, UiPages& pages, const std::string& key, const ChessPanelPlacement& place,
     const ChessPanelRefresh& refresh, const std::string& caption = {});
-void bindChessTerms(std::span<const ChessTermMark> marks, const std::string& key, const ChessPanelPlacement& place);
 
 class ChessPanelControls : public UiKeyedControls<ChessPanelControl>
 {
@@ -50,6 +49,7 @@ public:
 
 struct ChessInspectorActions
 {
+    ChessInspectorBody& body;
     ChessPanelPlacement place;
     std::function<UiAction(int)> combo;
     std::function<void(int)> equip;
@@ -64,9 +64,6 @@ public:
     bool expanded() const { return section_ != Summary; }
     void reset(bool expanded = false) { show(expanded ? Stats : Summary); }
     void showEquipment(int slot) { show(Equipment, slot); }
-    std::string pageButton(int step) const { return chessPageKey(key_ + ":page", step); }
-    bool navigate(UiNavigation navigation);
-    bool wheel(const PointerEvent& event);
     void layout(const ChessCharacterPresentation& character, UiRect frame, const std::string& key,
         const ChessInspectorActions& actions,
         std::optional<UiRect> navigationFrame = std::nullopt);
@@ -77,8 +74,7 @@ private:
     void show(Section section, int entry = 0);
     Section section_ = Summary;
     int entry_{};
-    UiPages pages_;
-    UiRect frame_{};
+    bool resetScroll_{};
     std::string key_;
 };
 

@@ -71,6 +71,8 @@ public:
     void onHover(std::function<void()> preview, std::chrono::milliseconds delay = {});
     bool activate(const UiAction& action);
     bool activate() { return activate(click_action_); }
+    // Called only after a click or a scrolling parent has accepted a tap.
+    virtual bool activateTap(const PointerEvent&) { return activate(); }
     bool actionRunning() const;
     bool hasPointerCapture() const { return captured_ == this; }
     bool isInputOwner() const { return input_root_ == this; }
@@ -91,6 +93,7 @@ protected:
     enum class PointerBehavior { Passive, Click, Gesture };
     void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
     bool usesKeyboardFocus() const { return keyboard_; }
+    const UiAction& clickAction() const { return click_action_; }
     bool pointerOver() const;
     bool drawHoverPreview();
     static void invalidatePointerOwnership();
@@ -136,7 +139,7 @@ private:
     void drawTree();
     std::shared_ptr<TextInputState> textInputTarget() const;
     virtual bool awaitingResult() const { return false; }
-    void confirm(Widget* target);
+    void confirm(Widget* target, const PointerEvent* tap = nullptr);
     void updateHover(Clock::time_point now);
     Widget* hoverTarget();
     Widget* focusedLeaf();

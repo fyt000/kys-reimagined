@@ -3,6 +3,7 @@
 #include "UiControls.h"
 #include "UiTestSupport.h"
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
 
 using namespace UiTests;
 using enum PointerPhase;
@@ -10,6 +11,18 @@ using enum PointerPhase;
 namespace
 {
 constexpr UiRect frame{10, 20, 200, 100};
+
+void touch(Widget& view, PointerPhase phase, UiPoint at, std::uint64_t timestamp = 0)
+{
+    view.dispatchPointerEvent({.phase = phase, .source = PointerSource::Touch, .pointerId = 1,
+        .button = SDL_BUTTON_LEFT, .uiPosition = at, .insidePresent = true, .timestamp = timestamp});
+}
+
+void tap(Widget& view, UiPoint at, std::uint64_t timestamp = 0)
+{
+    touch(view, ButtonDown, at, timestamp);
+    touch(view, ButtonUp, at, timestamp + 1);
+}
 }
 
 TEST_CASE("List drags, cancellations and scrolling between press and release never select a row", "[ui][interactions]")
@@ -102,6 +115,32 @@ TEST_CASE_METHOD(MemoryUi, "Grid shortcuts need two releases on the same enabled
     CHECK(show(screen) == 0);
 }
 
+TEST_CASE_METHOD(MemoryUi, "Choice lists retain grid shortcuts after selecting an item", "[ui][interactions]")
+{
+    TestView screen(*this);
+    auto* list = screen.addChild<UiChoiceList>();
+    list->layoutChoices(frame, 9, 50, 2);
+    list->onDoubleClick([&](int i) { return screen.resultAction(i); });
+    onInput = [&](Widget& view) {
+        const auto point = list->itemFrame(3).center();
+        tap(view, point);
+        CHECK(list->selected() == 3);
+        CHECK_FALSE(view.actionRunning());
+        tap(view, point);
+        REQUIRE(view.actionRunning());
+    };
+    CHECK(show(screen) == 3);
+}
+
+TEST_CASE("Scrolling a rebuilt equipment grid cancels a pending double-click", "[ui][interactions][preparation]")
+{
+    UiClickSequence clicks;
+    CHECK_FALSE(clicks.releaseInGrid("equipment:7", 36, 1, 1'000'000'000, false));
+    CHECK_FALSE(clicks.releaseInGrid("equipment:7", 40, 2, 1'100'000'000, false));
+    CHECK_FALSE(clicks.releaseInGrid("equipment:7", 40, 1, 2'000'000'000, false));
+    CHECK(clicks.releaseInGrid("equipment:7", 40, 2, 2'100'000'000, false));
+}
+
 TEST_CASE("Keyboard navigation moves by whole rows in a multi-column choice list", "[ui][interactions]")
 {
     UiChoiceList list;
@@ -192,6 +231,214 @@ TEST_CASE("Scrollbars clamp, re-anchor on resize and tolerate a track shorter th
     pointer(area, Motion, {222, 40});
     pointer(area, ButtonUp, {222, 40});
     CHECK(area.offset() == UiPoint{0, 900});
+}
+
+TEST_CASE_METHOD(MemoryUi, "Only overflowing axes reserve a scrollbar hit area", "[ui][scrollbar]")
+{
+    TestView screen(*this);
+    auto* right = screen.addChild<UiRegion>(UiRect{210, 20, 44, 100});
+    auto* below = screen.addChild<UiRegion>(UiRect{10, 120, 200, 44});
+    right->onClick(screen.resultAction(1));
+    below->onClick(screen.resultAction(2));
+    auto* area = screen.addChild<UiScrollArea>();
+    area->layout(frame, {200, 100});
+    CHECK(area->bounds() == frame);
+    bool vertical = true;
+    SECTION("vertical") {}
+    SECTION("horizontal") { vertical = false; }
+    area->layout(frame, vertical ? UiSize{200, 500} : UiSize{500, 100});
+    CHECK(area->viewport() == frame);
+    onInput = [&](Widget& view) {
+        // Hit the very first pixel of the gutter, outside the visible handle.
+        tap(view, vertical ? UiPoint{210, 119} : UiPoint{209, 120});
+        CHECK(area->offset() == area->maximum());
+        CHECK_FALSE(view.actionRunning());
+        tap(view, vertical ? below->bounds().center() : right->bounds().center());
+    };
+    CHECK(show(screen) == (vertical ? 2 : 1));
+}
+
+TEST_CASE("Touch drags over a multi-column inventory never commit a selection", "[ui][interactions]")
+{
+    UiChoiceList grid;
+    grid.layoutChoices({10, 20, 320, 234}, 17, 60, 3, {6, 6});
+    touch(grid, ButtonDown, {35, 200});
+    touch(grid, Motion, {35, 48});
+    touch(grid, ButtonUp, {35, 48});
+    CHECK(grid.offset().y == 120);
+    CHECK(grid.selected() == 0);
+    CHECK(grid.indexAt({250, 220}) == -1);
+    tap(grid, {150, 220});
+    CHECK(grid.selected() == 16);
+    // A release can carry the entire movement when no motion event is delivered.
+    touch(grid, ButtonDown, {35, 30});
+    touch(grid, ButtonUp, {35, 58});
+    CHECK(grid.offset().y == 92);
+    CHECK(grid.selected() == 16);
+}
+
+TEST_CASE_METHOD(MemoryUi, "A forwarded End key focuses the last choice before confirmation", "[ui][interactions]")
+{
+    TestView screen(*this);
+    auto* header = screen.addChild<UiRegion>(UiRect{10, 0, 200, 20});
+    header->onClick([] { FAIL("Header retained focus"); });
+    auto* list = screen.addChild<UiChoiceList>();
+    list->layoutChoices(frame, 19, 40);
+    list->onClick([&] { screen.complete(list->selected()); });
+    header->focus();
+    onInput = [&](Widget& view) {
+        REQUIRE(list->routeScrollKey({UiNavigation::Last}));
+        CHECK(list->offset() == list->maximum());
+        key(view);
+    };
+    CHECK(show(screen) == 18);
+}
+
+TEST_CASE("Inspector scrolling releases arrow focus at the header and footer", "[ui][interactions][focus]")
+{
+    UiFocusGroup panel;
+    auto* header = panel.addChild<UiRegion>(UiRect{10, 0, 200, 20});
+    auto* body = panel.addChild<KysChess::ChessInspectorBody>();
+    auto* footer = panel.addChild<UiRegion>(UiRect{10, 120, 200, 40});
+    body->setContent(frame, frame.h, [](auto&) {});
+    header->focus();
+    CHECK_FALSE(body->routeScrollKey({UiNavigation::Last}));
+    CHECK(panel.focusedChild() == header);
+    body->focus();
+    key(panel, SDLK_DOWN, SDL_EVENT_KEY_DOWN);
+    CHECK(panel.focusedChild() == footer);
+    body->setContent(frame, frame.h + 25, [](auto&) {});
+    CHECK(body->routeScrollKey({UiNavigation::Last}));
+    CHECK(body->offset().y == 25);
+    CHECK(body->routeScrollKey({UiNavigation::First}));
+    CHECK(panel.focusedChild() == footer);
+    body->focus();
+    key(panel, SDLK_DOWN, SDL_EVENT_KEY_DOWN);
+    CHECK(body->offset().y == 25);
+    CHECK(panel.focusedChild() == body);
+    key(panel, SDLK_DOWN, SDL_EVENT_KEY_DOWN);
+    CHECK(panel.focusedChild() == footer);
+    body->focus();
+    key(panel, SDLK_UP, SDL_EVENT_KEY_DOWN);
+    CHECK(body->offset().y == 0);
+    CHECK(panel.focusedChild() == body);
+    key(panel, SDLK_UP, SDL_EVENT_KEY_DOWN);
+    CHECK(panel.focusedChild() == header);
+}
+
+TEST_CASE("Arrow keys visit short inspector links before moving to adjacent controls", "[ui][interactions][focus]")
+{
+    UiFocusGroup panel;
+    auto* body = panel.addChild<KysChess::ChessInspectorBody>();
+    auto* footer = panel.addChild<UiRegion>(UiRect{10, 120, 200, 40});
+    body->setContent(frame, frame.h, [](auto&) {});
+    body->links.beginLayout();
+    auto& first = body->link("first", {20, 25, 80, 24}, [] {});
+    auto& last = body->link("last", {20, 65, 80, 24}, [] {});
+    body->links.endLayout();
+    body->focus();
+    key(panel, SDLK_DOWN, SDL_EVENT_KEY_DOWN);
+    CHECK(body->focusedChild() == &first);
+    key(panel, SDLK_DOWN, SDL_EVENT_KEY_DOWN);
+    CHECK(body->focusedChild() == &last);
+    key(panel, SDLK_DOWN, SDL_EVENT_KEY_DOWN);
+    CHECK(panel.focusedChild() == footer);
+}
+
+TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preserve the source", "[ui][preview]")
+{
+    // Font needs only the tracked conversion dictionaries. No game configuration or display is loaded.
+    const auto assets = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets";
+    const auto oldPath = std::exchange(GameUtil::PATH(), assets.generic_string() + "/");
+    boost::scope::scope_exit restore([&] { GameUtil::PATH() = oldPath; });
+    UIRenderer::Drawing drawing;
+    auto recording = UIRenderer::getInstance()->record(drawing);
+    TestView screen(*this);
+    auto* behind = screen.addChild<UiRegion>(UiRect{740, 350, 60, 60});
+    behind->onClick([] { FAIL("Tap leaked through preview"); });
+    auto* area = screen.addChild<KysChess::ChessTextArea>();
+    area->layout(frame, {200, 500});
+    area->links.beginLayout();
+    auto& badge = area->link("badge", {20, 30, 100, 60}, screen.resultAction(7));
+    badge.tooltip = "羈絆效果";
+    badge.touchOpenLabel = "查看羈絆";
+    auto& name = area->link("name", {125, 30, 80, 60}, screen.resultAction(3));
+    name.tooltip = "成員";
+    area->links.endLayout();
+    auto* direct = screen.addChild<KysChess::ChessPanelControl>("direct");
+    direct->setFrame({960, 615, 180, 52});
+    direct->onClick(screen.resultAction(7));
+    direct->tooltip = badge.tooltip;
+    direct->touchOpenLabel = badge.touchOpenLabel;
+    auto* source = &badge;
+    enum { Same, Open, Scroll, Outside, Back, Ordinary, Mouse, Keyboard } mode = Same;
+    SECTION("second tap much later on a scrolling link") {}
+    SECTION("visible open action for a standalone control") { source = direct; mode = Open; }
+    SECTION("a long preview scrolls independently of its source")
+    {
+        badge.infoCard.emplace().rows.assign(36, {.text = "羈絆效果"});
+        mode = Scroll;
+    }
+    SECTION("outside tap only dismisses") { mode = Outside; }
+    SECTION("back returns to the same control") { mode = Back; }
+    SECTION("ordinary touch link") { mode = Ordinary; }
+    SECTION("mouse click") { mode = Mouse; }
+    SECTION("keyboard confirmation") { mode = Keyboard; }
+    bool previewed{};
+    onInput = [&](Widget& view) {
+        if (&view == &screen)
+        {
+            if (previewed)
+            {
+                CHECK(area->focusedChild() == &badge);
+                CHECK(area->offset().y == 0);
+                screen.answer(2);
+                return;
+            }
+            const auto point = source->bounds().center();
+            if (mode == Mouse) return click(view, point);
+            if (mode == Keyboard) { source->focus(); return key(view); }
+            if (mode == Ordinary) return tap(view, name.bounds().center());
+            touch(view, ButtonDown, point);
+            touch(view, Cancel, point);
+            CHECK_FALSE(view.actionRunning());
+            if (source == &badge)
+            {
+                touch(view, ButtonDown, point);
+                touch(view, ButtonUp, {point.x, point.y - 20});
+                CHECK(area->offset().y == 20);
+                CHECK_FALSE(view.actionRunning());
+                area->scroll({UiNavigation::First});
+            }
+            tap(view, point);
+            return;
+        }
+        previewed = true;
+        if (mode == Outside) return tap(view, behind->bounds().center());
+        if (mode == Back) return key(view, SDLK_ESCAPE);
+        if (mode == Open) return tap(view, view.focusedChild()->focusedChild()->bounds().center());
+        if (mode == Scroll)
+        {
+            auto* body = dynamic_cast<KysChess::ChessInspectorBody*>(view.focusedChild()->getChild(0));
+            REQUIRE(body);
+            auto* open = view.focusedChild()->focusedChild();
+            key(view, SDLK_END, SDL_EVENT_KEY_DOWN);
+            CHECK(body->offset().y == body->maximum().y);
+            CHECK(view.focusedChild()->focusedChild() == open);
+            key(view, SDLK_HOME, SDL_EVENT_KEY_DOWN);
+            CHECK(body->offset().y == 0);
+            const auto center = body->viewport().center();
+            touch(view, ButtonDown, center);
+            touch(view, Motion, {center.x, center.y - 72});
+            touch(view, ButtonUp, {center.x, center.y - 72});
+            CHECK(body->offset().y == 72);
+            CHECK(area->offset().y == 0);
+            CHECK_FALSE(view.actionRunning());
+        }
+        tap(view, source->bounds().center(), 10'000'000'000);
+    };
+    CHECK(show(screen) == (mode == Outside || mode == Back ? 2 : mode == Ordinary ? 3 : 7));
+    CHECK(previewed == (mode == Same || mode == Open || mode == Scroll || mode == Outside || mode == Back));
 }
 
 TEST_CASE_METHOD(MemoryUi, "An outside click restores focus without activating the background", "[ui][coroutine][focus][pointer]")

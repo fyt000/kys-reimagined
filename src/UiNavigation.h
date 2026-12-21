@@ -12,6 +12,7 @@ struct UiNavigation
     int dx() const { return action == Left ? -1 : action == Right ? 1 : 0; }
     int dy() const { return action == Up ? -1 : action == Down ? 1 : 0; }
     bool isPage() const { return action == PageUp || action == PageDown; }
+    bool isScrollKey() const { return isPage() || action == First || action == Last; }
     int step(int columns = 1) const
     {
         if (dy()) return dy() * columns;

@@ -94,14 +94,13 @@ TEST_CASE("Exact frame counts follow converted durations through glossary layout
     auto description = describeGameplayEffects(effects, EffectDescriptionStyle::Full);
     appendStandaloneDescriptionRow(description, "每秒1次");
     const auto rows = panelTextRowsForEffectDescription(description);
-    const auto pages = paginatePanelText(layoutPanelText(rows, 160, 18, true), 54);
-    REQUIRE(pages.size() > 1);
+    const auto layout = layoutPanelText(rows, 160, 18, true);
+    REQUIRE(layout.height > 54);
     std::vector<std::pair<int, std::string>> durations;
-    for (const auto& page : pages)
-        for (const auto& line : page)
-            for (const auto& link : line.terms)
-                if (const auto* duration = std::get_if<ChessDurationLink>(&link.topic))
-                    durations.emplace_back(duration->frames, line.text.substr(link.start, link.end - link.start));
+    for (const auto& line : layout.lines)
+        for (const auto& link : line.terms)
+            if (const auto* duration = std::get_if<ChessDurationLink>(&link.topic))
+                durations.emplace_back(duration->frames, line.text.substr(link.start, link.end - link.start));
 
     const std::vector<std::pair<int, std::string>> expected{
         {17, "0.28秒"}, {2, "0.03秒"}, {60, "1秒"}, {17, "0.28秒"}, {2, "0.03秒"}};

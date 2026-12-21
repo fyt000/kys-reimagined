@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <limits>
 #include <span>
 #include <string>
 #include <utility>
@@ -40,7 +39,7 @@ inline bool chessTalentPresentationUsesEquipmentTable(const ChessTalentPresentat
 
 struct ChessTalentTable
 {
-    struct CardSlice
+    struct Card
     {
         ChessTalentFactKind kind{};
         std::string category;
@@ -53,12 +52,6 @@ struct ChessTalentTable
         int w{};
         int h{};
     };
-    struct Page
-    {
-        int height{};
-        bool showScheduleLegend{};
-        std::vector<CardSlice> cards;
-    };
 
     int fontSize{};
     int bodySize{};
@@ -66,10 +59,10 @@ struct ChessTalentTable
     bool equipment{};
     bool wide{};
     std::vector<std::string> lines;
-    std::vector<Page> pages;
+    int height{};
+    std::vector<Card> cards;
 
-    ChessTalentTable(const ChessTalentPresentation& presentation, int tableWidth, int size,
-        int viewportHeight = std::numeric_limits<int>::max(), int pagerHeight = 0)
+    ChessTalentTable(const ChessTalentPresentation& presentation, int tableWidth, int size)
         : fontSize(size),
           bodySize(std::max(14, size - (tableWidth >= 680 ? 1 : 2))),
           width(tableWidth),
@@ -93,7 +86,7 @@ struct ChessTalentTable
         };
 
         auto makeCard = [&](const ChessTalentFactRow& fact, int cardW, bool allowCompact) {
-            CardSlice slice{
+            Card card{
                 .kind = fact.kind,
                 .category = fact.category,
                 .label = fact.label,
@@ -107,171 +100,65 @@ struct ChessTalentTable
                 && Font::getTextDrawSize(fact.value) * compactValueSize / 2 <= compactValueMaxW;
             if (fitsCompact)
             {
-                slice.compactRow = true;
-                slice.first = int(lines.size());
-                slice.count = 1;
+                card.compactRow = true;
+                card.first = int(lines.size());
+                card.count = 1;
                 lines.push_back(fact.value);
-                slice.h = wide ? (fact.kind == ChessTalentFactKind::Shop ? 52 : 46) : 36;
-                return slice;
+                card.h = wide ? (fact.kind == ChessTalentFactKind::Shop ? 52 : 46) : 36;
+                return card;
             }
             const auto [first, count] = wrapValue(fact.value, cardW - (wide ? 32 : 24));
-            slice.first = first;
-            slice.count = count;
-            slice.h = headerH + cardBodyPad + count * lineStep;
-            return slice;
+            card.first = first;
+            card.count = count;
+            card.h = headerH + cardBodyPad + count * lineStep;
+            return card;
         };
 
-        if (wide && viewportHeight == std::numeric_limits<int>::max())
-        {
-            auto& page = pages.emplace_back();
-            int cursorY = 0;
-            if (equipment)
+        cards.reserve(presentation.facts.size());
+        auto addRows = [&](const std::vector<const ChessTalentFactRow*>& rows, int columns) {
+            const int cardW = (width - (columns - 1) * colGap) / columns;
+            for (int i = 0; i < int(rows.size()); i += columns)
             {
-                page.showScheduleLegend = true;
-                cursorY = 28;
-                std::vector<const ChessTalentFactRow*> stages;
-                std::vector<const ChessTalentFactRow*> shops;
-                for (const auto& fact : presentation.facts)
+                const auto first = cards.size();
+                int rowHeight = 0;
+                for (int col = 0; col < columns && i + col < int(rows.size()); ++col)
                 {
-                    if (fact.kind == ChessTalentFactKind::Shop) shops.push_back(&fact);
-                    else stages.push_back(&fact);
+                    const auto& fact = *rows[i + col];
+                    const bool compact = wide ? equipment : fact.kind == ChessTalentFactKind::Equipment
+                        || fact.kind == ChessTalentFactKind::TalentEquipment;
+                    auto& card = cards.emplace_back(makeCard(fact, cardW, compact));
+                    card.x = col * (cardW + colGap);
+                    card.y = height;
+                    rowHeight = std::max(rowHeight, card.h);
                 }
-                const int halfW = (width - colGap) / 2;
-                for (std::size_t i = 0; i < stages.size(); i += 2)
-                {
-                    auto left = makeCard(*stages[i], halfW, true);
-                    left.x = 0;
-                    left.y = cursorY;
-                    int rowH = left.h;
-                    if (i + 1 < stages.size())
-                    {
-                        auto right = makeCard(*stages[i + 1], halfW, true);
-                        right.x = halfW + colGap;
-                        right.y = cursorY;
-                        rowH = std::max(left.h, right.h);
-                        left.h = right.h = rowH;
-                        page.cards.push_back(std::move(left));
-                        page.cards.push_back(std::move(right));
-                    }
-                    else
-                    {
-                        page.cards.push_back(std::move(left));
-                    }
-                    cursorY += rowH + rowGap;
-                }
-                if (!shops.empty())
-                {
-                    if (!stages.empty()) cursorY += 4;
-                    for (const auto* shop : shops)
-                    {
-                        auto card = makeCard(*shop, width, true);
-                        card.x = 0;
-                        card.y = cursorY;
-                        cursorY += card.h + rowGap;
-                        page.cards.push_back(std::move(card));
-                    }
-                }
-                page.height = std::max(0, cursorY - rowGap);
-                return;
+                for (auto& card : std::span(cards).subspan(first)) card.h = rowHeight;
+                height += rowHeight + rowGap;
             }
+        };
 
-            const int cols = presentation.facts.size() >= 4 ? 2 : 1;
-            const int cardW = cols == 2 ? (width - colGap) / 2 : width;
-            for (std::size_t i = 0; i < presentation.facts.size(); i += cols)
-            {
-                auto left = makeCard(presentation.facts[i], cardW, false);
-                left.x = 0;
-                left.y = cursorY;
-                int rowH = left.h;
-                if (cols == 2 && i + 1 < presentation.facts.size())
-                {
-                    auto right = makeCard(presentation.facts[i + 1], cardW, false);
-                    right.x = cardW + colGap;
-                    right.y = cursorY;
-                    rowH = std::max(left.h, right.h);
-                    left.h = right.h = rowH;
-                    page.cards.push_back(std::move(left));
-                    page.cards.push_back(std::move(right));
-                }
-                else
-                {
-                    page.cards.push_back(std::move(left));
-                }
-                cursorY += rowH + rowGap;
-            }
-            page.height = std::max(0, cursorY - rowGap);
-            return;
-        }
-
-        // Single-column layout with whole-card or line-slice pagination for inspector and bounded views.
-        std::vector<CardSlice> items;
-        items.reserve(presentation.facts.size());
-        int fullHeight = 0;
+        // The wide schedule pairs reward cards and keeps the shop rows full width.
+        std::vector<const ChessTalentFactRow*> facts, shops;
         for (const auto& fact : presentation.facts)
-        {
-            const bool allowCompact = fact.kind == ChessTalentFactKind::Equipment
-                || fact.kind == ChessTalentFactKind::TalentEquipment;
-            auto card = makeCard(fact, width, allowCompact);
-            if (!items.empty()) fullHeight += rowGap;
-            card.x = 0;
-            card.y = fullHeight;
-            fullHeight += card.h;
-            items.push_back(std::move(card));
-        }
-        if (fullHeight <= viewportHeight)
-        {
-            pages.push_back({.height = fullHeight, .cards = std::move(items)});
-            return;
-        }
-
-        const int limit = viewportHeight - pagerHeight;
-        const int maxLines = (limit - headerH - cardBodyPad) / lineStep;
-        assert(maxLines > 0);
-        pages.emplace_back();
-        auto appendToPage = [&](CardSlice slice) {
-            auto& page = pages.back();
-            const int needed = page.cards.empty() ? slice.h : rowGap + slice.h;
-            if (!page.cards.empty() && page.height + needed > limit)
-                pages.emplace_back();
-            auto& target = pages.back();
-            slice.x = 0;
-            slice.y = target.cards.empty() ? 0 : target.height + rowGap;
-            target.height = slice.y + slice.h;
-            target.cards.push_back(std::move(slice));
-        };
-        for (const auto& card : items)
-        {
-            if (card.h <= limit)
-            {
-                appendToPage(card);
-                continue;
-            }
-            for (int start = 0; start < card.count; start += maxLines)
-            {
-                const int count = std::min(maxLines, card.count - start);
-                CardSlice part = card;
-                part.compactRow = false;
-                part.first = card.first + start;
-                part.count = count;
-                part.h = headerH + cardBodyPad + count * lineStep;
-                appendToPage(std::move(part));
-            }
-        }
+            (wide && fact.kind == ChessTalentFactKind::Shop ? shops : facts).push_back(&fact);
+        if (wide && equipment) height = 28;
+        addRows(facts, wide && (equipment || facts.size() >= 4) ? 2 : 1);
+        if (!shops.empty() && !facts.empty()) height += 4;
+        addRows(shops, 1);
+        height -= rowGap;
     }
 
-    std::span<const std::string> text(const CardSlice& card) const
+    std::span<const std::string> text(const Card& card) const
     {
         return std::span(lines).subspan(card.first, card.count);
     }
 
-    void draw(int x, int y, int index = 0) const
+    void draw(int x, int y) const
     {
         using namespace ChessUiStyle;
-        const auto& page = pages[index];
         auto* renderer = UIRenderer::getInstance();
         auto* font = Font::getInstance();
 
-        if (page.showScheduleLegend)
+        if (wide && equipment)
         {
             font->draw("裝備獎勵時程", 15, x, y + 3, muted);
             const std::array legend{
@@ -293,9 +180,9 @@ struct ChessTalentTable
 
         const int lineStep = bodySize + (wide ? 6 : 5);
         const int headerH = fontSize + (wide ? 18 : 12);
-        const int tagSize = std::max(13, fontSize - (wide ? 4 : 4));
+        const int tagSize = std::max(13, fontSize - 4);
 
-        for (const auto& card : page.cards)
+        for (const auto& card : cards)
         {
             const int cx = x + card.x;
             const int cy = y + card.y;

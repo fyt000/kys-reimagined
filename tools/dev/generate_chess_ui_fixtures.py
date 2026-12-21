@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 from copy import deepcopy
+from itertools import cycle, islice
 from pathlib import Path
 
 import yaml
@@ -168,11 +169,11 @@ def main(argv=None):
                 "weaponInstanceId": -1, "armorInstanceId": -1, "fightsWon": 12,
                 "luckStacks": 0, "lateBloomerChosen": False}
         if slug == "equipment-dense":
-            # 雙類型皆超過一頁，並保留換裝提示、已分配標記與超員底列。
+            # Overflow both four-row grids with a partial last row, including duplicate item types.
             inventory = state["equipmentInventory"] = {}
             for equipment_type, field in ((0, "weaponInstanceId"), (1, "armorInstanceId")):
-                entries = [entry for entry in equipment if entry["裝備類型"] == equipment_type][:10]
-                for index, entry in enumerate(entries):
+                entries = [entry for entry in equipment if entry["裝備類型"] == equipment_type]
+                for index, entry in enumerate(islice(cycle(entries), 17)):
                     instance_id = len(inventory) + 1
                     wearer = index + 1 if index < 2 else -1
                     inventory[str(instance_id)] = {
@@ -181,6 +182,8 @@ def main(argv=None):
                     if wearer >= 0:
                         state["roster"][str(wearer)][field] = instance_id
             state["nextEquipmentInstanceId"] = len(inventory) + 1
+            neigong = yaml.safe_load((ROOT / "config/chess_neigong.yaml").read_text(encoding="utf-8"))
+            state["obtainedNeigongIds"] = [magic for tier in neigong["層級分配"] for magic in tier["武功"]]
             state["completedChallengeNames"] = [challenges[0]["名稱"]]
         # 重新保存，讓狀態雜湊、重播 footer 與序列化欄位由目前的原生程式產生。
         observed, checkpoint = native_checkpoint(args, source=checkpoint, label=f"UI 合成測試：{slug}")

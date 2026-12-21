@@ -11,6 +11,18 @@ struct UiClickSequence
     std::string key;
     std::uint64_t lastTimestamp{};
     bool consumed{};
+    float scrollY{};
+
+    bool releaseInGrid(const std::string& target, float offset, std::uint8_t clicks, std::uint64_t timestamp, bool touch)
+    {
+        // The selection may rebuild the grid between releases, so keep the offset with the sequence.
+        if (scrollY != offset)
+        {
+            reset();
+            scrollY = offset;
+        }
+        return release(target, clicks, timestamp, touch);
+    }
 
     bool release(const std::string& target, std::uint8_t clicks, std::uint64_t timestamp, bool touch, bool single = false)
     {

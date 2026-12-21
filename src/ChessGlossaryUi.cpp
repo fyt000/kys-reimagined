@@ -1,5 +1,6 @@
 #include "ChessGlossaryUi.h"
 
+#include "Button.h"
 #include "ChessPresentationHelpers.h"
 #include "GameUtil.h"
 #include "UiFlow.h"
@@ -55,6 +56,21 @@ ChessInfoCardContent topicInfo(ChessGlossaryTopic topic)
         std::format("{}（每秒 {} 幀）", BattleTerms::formatBattleFrames(frames), BattleTerms::battleTicksPerSecond)};
 }
 
+std::vector<PanelTextSourceRow> cardRows(const ChessInfoCardContent& content,
+    std::span<const ChessGlossaryTopic> visited = {})
+{
+    auto rows = content.rows;
+    if (!content.description.empty())
+        rows.insert(rows.begin(), {.text = content.description, .spacingAfter = 5,
+            .wrapping = DisplayTextWrapping::Prose});
+    for (auto& row : rows)
+    {
+        if (row.terms.empty() && row.glossary.text.empty()) row.terms = chessEffectTerms(row.text);
+        std::erase_if(row.terms, [&](const auto& term) { return std::ranges::contains(visited, term.topic); });
+    }
+    return rows;
+}
+
 struct DefinitionCard
 {
     UiRect frame;
@@ -65,15 +81,7 @@ struct DefinitionCard
         std::span<const ChessGlossaryTopic> visited = {}, bool closable = false, bool hasBack = false)
     {
         constexpr int width = 360;
-        auto rows = content.rows;
-        if (!content.description.empty())
-            rows.insert(rows.begin(), {.text = content.description, .spacingAfter = 5,
-                .wrapping = DisplayTextWrapping::Prose});
-        for (auto& row : rows)
-        {
-            if (row.terms.empty()) row.terms = chessEffectTerms(row.text);
-            std::erase_if(row.terms, [&](const auto& term) { return std::ranges::contains(visited, term.topic); });
-        }
+        const auto rows = cardRows(content, visited);
         const auto body = layoutPanelText(rows, width - 2 * Spacing::gutter, Type::body, true);
         const int bodyOffset = body.lines.empty() ? 0 : Spacing::gap + body.height;
         frame = UiGeometry::placeNear(anchor,
@@ -104,6 +112,70 @@ struct CardButton final : UiRegion
         state.quiet = true;
         controlButton(bounds(), {}, Type::body, state, icon, ink, 18, muted);
     }
+};
+
+// The source stays visible and is itself an Open target. Waiting, reading or
+// scrolling the preview never starts a double-click timer.
+class TouchPreview final : public UiScreen<bool>
+{
+public:
+    TouchPreview(UiRect anchor, const ChessInfoCardContent& content, const std::string& openLabel)
+        : UiScreen(UiLayer::Overlay), anchor_(anchor), title_(content.title), titleColor_(content.titleColor)
+    {
+        constexpr UiRect canvas{16, 16, 1248, 688};
+        constexpr int width = 408, padding = 16, footer = 44, gap = 12;
+        const int heading = title_.empty() ? 0 : Type::sectionTitle + gap;
+        const auto rows = cardRows(content);
+        const int room = std::max(anchor.y - canvas.y, canvas.y + canvas.h - anchor.y - anchor.h) - 8;
+        const int fixedHeight = 2 * padding + heading + gap + footer;
+        const int maxHeight = std::min(room, 400);
+        auto text = ChessInspectorBody::measureText({width - 2 * padding, maxHeight - fixedHeight}, rows, Type::body);
+        const int height = std::min(maxHeight, fixedHeight + text.scrollHeight());
+        frame_ = UiGeometry::placeNear(anchor, {width, height}, canvas,
+            UiGeometry::Side::Below, UiGeometry::Alignment::Center);
+        auto body = UiGeometry::inset(frame_, padding);
+        UiGeometry::takeTop(body, heading);
+        const auto actions = UiGeometry::takeBottom(body, footer, gap);
+
+        onBack(resultAction(false));
+        addChild<UiCanvasRegion>()->onClick(backAction());
+        addChild<UiRegion>(anchor)->onClick(resultAction(true));
+        addChild<Widget>()->setFrame(frame_); // Absorb taps on the card's padding.
+        auto* controls = addChild<UiFocusGroup>();
+        if (!text.lines.empty())
+        {
+            body_ = controls->addChild<ChessInspectorBody>();
+            body_->setText(body, std::move(text));
+        }
+        controls->addChild<Button>("關閉", UiRect{actions.x, actions.y, 112, footer},
+            Type::body, false, Icon::Close)->onClick(backAction());
+        auto* open = controls->addChild<Button>(openLabel,
+            UiRect{actions.x + 124, actions.y, actions.w - 124, footer}, Type::body, false, Icon::Right);
+        open->action = true;
+        open->onClick(resultAction(true));
+        open->focus();
+    }
+
+private:
+    void draw() override
+    {
+        auto* renderer = UIRenderer::getInstance();
+        renderer->drawRoundedRect(gold, anchor_.x - 1, anchor_.y - 1, anchor_.w + 2, anchor_.h + 2, Spacing::controlCorner);
+        renderer->fillColor(gold, anchor_.x + 4, anchor_.y + anchor_.h - 3, anchor_.w - 8, 3);
+        popupSurface(frame_);
+        if (!title_.empty())
+            label(title_, Type::sectionTitle, frame_.x + 16, frame_.y + 16, titleColor_, frame_.w - 32);
+    }
+    void drawTopmostOverlay() override { drawHoverPreview(); }
+    bool onNavigate(UiNavigation nav) override
+    {
+        return nav.isScrollKey() && body_ && body_->routeScrollKey(nav);
+    }
+
+    ChessInspectorBody* body_{};
+    UiRect anchor_, frame_;
+    std::string title_;
+    Color titleColor_;
 };
 
 class GlossaryView : public UiScreen<>
@@ -255,6 +327,58 @@ void ChessTextArea::drawText(std::span<const PanelTextPhysicalLine> lines, std::
     while (!lines.empty() && lines.front().y + lines.front().fontSize <= top) lines = lines.subspan(1);
     while (!lines.empty() && lines.back().y >= top + view.h) lines = lines.first(lines.size() - 1);
     addTerms(drawChessTermLines(lines, view.x, view.y - top), scope);
+}
+
+void ChessInspectorBody::setContent(UiRect frame, int height, std::function<void(ChessTextArea&)> paint)
+{
+    if (height > frame.h) frame.w -= gutter;
+    UiScrollArea::layout(frame, {frame.w, height});
+    paint_ = std::move(paint);
+    setVisible(true);
+}
+
+PanelTextLayout ChessInspectorBody::measureText(UiSize available, std::span<const PanelTextSourceRow> rows, int size, bool glossary)
+{
+    auto text = layoutPanelText(rows, available.w, size, glossary);
+    if (text.scrollHeight() > available.h) return layoutPanelText(rows, available.w - gutter, size, glossary);
+    return text;
+}
+
+void ChessInspectorBody::setText(UiRect frame, std::span<const PanelTextSourceRow> rows, int size)
+{
+    setText(frame, measureText({frame.w, frame.h}, rows, size));
+}
+
+void ChessInspectorBody::setText(UiRect frame, PanelTextLayout text)
+{
+    const int height = text.scrollHeight();
+    setContent(frame, height, [lines = std::move(text.lines)](ChessTextArea& area) { area.drawText(lines); });
+}
+
+void ChessInspectorBody::layout()
+{
+    links.beginLayout();
+    drawing_ = {};
+    auto recording = UIRenderer::getInstance()->record(drawing_);
+    paint_(*this);
+    links.endLayout();
+}
+
+ChessInfoCardContent ChessPanelControl::touchContent() const
+{
+    if (infoCard) return *infoCard;
+    return {.description = tooltip};
+}
+
+bool ChessPanelControl::activateTap(const PointerEvent& event)
+{
+    if (touchOpenLabel.empty() || (event.source != PointerSource::Touch && !GameUtil::isMobileDevice()))
+        return activate();
+    return activate([anchor = bounds(), content = touchContent(), label = touchOpenLabel, open = clickAction()]
+        (UiFlow ui) -> UiTask<> {
+        TouchPreview preview(anchor, content, label);
+        if (co_await ui.run(preview)) co_await open(ui);
+    });
 }
 
 bool ChessPanelControl::drawPreview() const

@@ -98,7 +98,7 @@ TEST_CASE("card prose wrapping preserves punctuation and avoids orphaned introdu
     CHECK(layout.lines.front().text == wrapDisplayText(text, 24, true, DisplayTextWrapping::Prose).front());
 }
 
-TEST_CASE("Glossary marks survive card wrapping and pagination without repeating", "[chess][ui][glossary]")
+TEST_CASE("Glossary marks survive wrapping in a continuous panel without repeating", "[chess][ui][glossary]")
 {
     const std::string text = "ABC 武功傷害返還+32%\n必中、狀態護盾";
     const std::string later = "必中、護盾、殘影、非處決傷害、處決";
@@ -110,13 +110,11 @@ TEST_CASE("Glossary marks survive card wrapping and pagination without repeating
     CHECK(layout.terms == std::vector{
         ChessTerm::DamageReturn, ChessTerm::GuaranteedHit, ChessTerm::StatusShield,
         ChessTerm::Shield, ChessTerm::Afterimage, ChessTerm::ExecuteDamage});
-    const auto pages = paginatePanelText(layout, 38);
-    REQUIRE(pages.size() > 1);
+    REQUIRE(layout.height > 38);
     std::vector<std::string> marked;
-    for (const auto& page : pages)
-        for (const auto& row : page)
-            for (const auto& term : row.terms)
-                marked.push_back(row.text.substr(term.start, term.end - term.start));
+    for (const auto& row : layout.lines)
+        for (const auto& term : row.terms)
+            marked.push_back(row.text.substr(term.start, term.end - term.start));
     CHECK(marked == std::vector<std::string>{
         "武功傷害返還", "必中", "狀態護盾", "護盾", "殘影", "處決傷害"});
 }
@@ -206,7 +204,7 @@ TEST_CASE("talent selection can scroll facts that exceed its logical viewport",
         ChessTalentFactKind::Mechanic});
     const auto frame = chessTalentSelectionTableFrame;
     const ChessTalentTable table(presentation, frame.w, chessTalentSelectionTableFontSize);
-    const int height = table.pages.front().height;
+    const int height = table.height;
     REQUIRE(height > frame.h);
 
     UiScrollArea scroll;
@@ -318,7 +316,7 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
         == "受致命傷害時依賭運判定，成功保留 2 生命、無敵 2.02秒，並立即嘗試施放絕招");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(gamblerPresentation));
     CHECK(ChessTalentTable(gamblerPresentation, chessTalentSelectionTableFrame.w,
-        chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
+        chessTalentSelectionTableFontSize).height <= chessTalentSelectionTableFrame.h);
 
     const auto backbonePresentation = buildChessTalentPresentation(balance, ChessTalentId::Backbone);
     REQUIRE(backbonePresentation.facts.size() == 4);
@@ -332,7 +330,7 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(backbonePresentation));
     CHECK(chessTalentDescription(balance, ChessTalentId::Backbone).contains("+12 內力"));
     CHECK(ChessTalentTable(backbonePresentation, chessTalentSelectionTableFrame.w,
-        chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
+        chessTalentSelectionTableFontSize).height <= chessTalentSelectionTableFrame.h);
     balance.talents.emplace(ChessTalentId::Alliance, ChessTalentDefinition{
         .description = "合縱設定說明", .selectedComboBonus = 1,
         .reducedThresholdMinimum = 7, .thresholdReduction = 2});
@@ -343,7 +341,7 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     CHECK(fact(alliance, "高階降檻", "門檻 -2 人").value.contains("降低 2 人"));
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(alliance));
     CHECK(ChessTalentTable(alliance, chessTalentSelectionTableFrame.w,
-        chessTalentSelectionTableFontSize).pages.front().height <= chessTalentSelectionTableFrame.h);
+        chessTalentSelectionTableFontSize).height <= chessTalentSelectionTableFrame.h);
 }
 
 TEST_CASE("panel text wrapping reserves indentation inside the right boundary", "[chess][ui][wrapping]")

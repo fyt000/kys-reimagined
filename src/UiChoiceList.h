@@ -53,6 +53,7 @@ public:
     }
 
 protected:
+    virtual void onItemTap(int index, const PointerEvent&) { pick_(index); }
     int count_{}, columns_ = 1;
     UiSize step_{1, 1}, gap_{};
 
@@ -75,19 +76,18 @@ private:
             resetClicks();
             return false;
         }
-        pick_(index);
+        onItemTap(index, event);
         if (!shortcut_) return false;
         auto action = shortcut_(index);
-        if (!action || std::exchange(clickOffset_, offset().y) != offset().y) resetClicks();
         const bool touch = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
-        if (action && clicks_.release(std::to_string(index), event.clicks, event.timestamp, touch)) activate(action);
+        if (!action) resetClicks();
+        else if (clicks_.releaseInGrid(std::to_string(index), offset().y, event.clicks, event.timestamp, touch)) activate(action);
         return false;
     }
 
     std::function<void(int)> pick_;
     std::function<UiAction(int)> shortcut_;
     UiClickSequence clicks_;
-    float clickOffset_{};
 };
 
 class UiChoiceList : public UiGrid
@@ -102,17 +102,21 @@ public:
         reveal(i);
     }
 
-private:
+protected:
     bool onNavigate(UiNavigation nav) override
     {
         using enum UiNavigation::Action;
         if (!count_) return false;
         int step = nav.step(columns_);
+        // A forwarded shortcut moves the selection. Return should activate that choice.
+        if (nav.isScrollKey()) focus();
         if (nav.action == First || nav.action == Last) step *= count_;
         else if (nav.isPage()) step *= columns_ * std::max(1, viewport().h / step_.h);
         else if (keys_ == Keys::Vertical && !nav.dy()) return false;
         select(std::clamp(selected_ + step, 0, count_ - 1));
         return true;
     }
+
+private:
     int selected_{};
 };

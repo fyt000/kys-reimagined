@@ -2,6 +2,7 @@
 #include "ChessGameContentData.h"
 #include "ChessCharacterPresentation.h"
 #include "ChessTalentUi.h"
+#include "ChessGlossaryUi.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessUiCommon.h"
 #include "battle/BattleCastSystem.h"
@@ -768,7 +769,7 @@ TEST_CASE("Effect cards distinguish block, dodge and counterattack glossary link
     CHECK(terms[2].topic == ChessGlossaryTopic{ChessTerm::BlockCounter});
 }
 
-TEST_CASE("effect pages retain every line and semantic color within their height", "[chess][ui][panel-text]")
+TEST_CASE("continuous effects retain every row, tone and indent through the last scroll position", "[chess][ui][panel-text]")
 {
     const std::vector<PanelTextSourceRow> rows{
         {.text = "特殊效果：", .fontSizeDelta = 2, .spacingAfter = 4, .tone = PanelTextTone::Heading},
@@ -779,22 +780,43 @@ TEST_CASE("effect pages retain every line and semantic color within their height
     for (const int width : {112, 336, 672})
     {
         const auto layout = layoutPanelText(rows, width, 18);
-        const auto pages = paginatePanelText(layout, 76);
-        REQUIRE(pages.size() > 1);
-        std::size_t index{};
-        for (const auto& page : pages)
-            for (const auto& line : page)
-            {
-                REQUIRE(index < layout.lines.size());
-                CHECK(line.text == layout.lines[index].text);
-                CHECK(line.tone == layout.lines[index].tone);
-                CHECK(line.indentPixels == layout.lines[index].indentPixels);
-                CHECK(line.y >= 0);
-                CHECK(line.y + line.fontSize <= 76);
-                ++index;
-            }
-        CHECK(index == layout.lines.size());
+        REQUIRE(layout.height > 76);
+        std::vector<std::string> recovered(rows.size());
+        int bottom = 0;
+        for (const auto& line : layout.lines)
+        {
+            const auto& row = rows.at(line.sourceRow);
+            recovered[line.sourceRow] += line.text;
+            CHECK(line.tone == row.tone);
+            CHECK(line.indentPixels == row.indentUnits * line.fontSize / 2);
+            CHECK(line.y >= bottom);
+            bottom = line.y + line.fontSize;
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i) CHECK(recovered[i] == rows[i].text);
+        CHECK(bottom == layout.height);
+        ChessInspectorBody area;
+        area.setText({12, 20, width + UiScrollArea::gutter, 76}, rows, 18);
+        CHECK(area.viewport().w == width);
+        REQUIRE(area.scroll({UiNavigation::Last}));
+        CHECK(bottom - area.offset().y == 76);
     }
+}
+
+TEST_CASE("Inspector text reserves the final underline only for a linked last line", "[chess][ui][panel-text]")
+{
+    std::array rows{PanelTextSourceRow{.text = "護盾"}};
+    ChessInspectorBody area;
+    constexpr UiRect frame{12, 20, 334, 18};
+    area.setText(frame, rows, 18);
+    CHECK(area.viewport() == frame);
+    CHECK(area.maximum().y == 0);
+    rows.back().terms = chessEffectTerms(rows.back().text);
+    area.setText(frame, rows, 18);
+    CHECK(area.maximum().y == 2);
+    CHECK(area.viewport().w == frame.w - UiScrollArea::gutter);
+    area.setText({12, 20, 334, 20}, rows, 18);
+    CHECK(area.maximum().y == 0);
+    CHECK(area.viewport().w == frame.w);
 }
 
 TEST_CASE("enemy character inspector shares equipment and skills while using enemy stats and synergies", "[chess][ui][catalog]")
@@ -930,7 +952,7 @@ TEST_CASE("character synergy detail selects one threshold and distinguishes acti
     CHECK(inactive.details[1].tone == PanelTextTone::Inactive);
 }
 
-TEST_CASE("talent tables paginate long cells without shrinking or dropping text", "[chess][ui][catalog]")
+TEST_CASE("scrolling talent tables retain long cells at their original type size", "[chess][ui][catalog]")
 {
     ChessTalentPresentation presentation;
     std::string effect;
@@ -938,16 +960,17 @@ TEST_CASE("talent tables paginate long cells without shrinking or dropping text"
     presentation.facts.push_back({.category = "賭運", .label = "觸發條件", .value = effect, .kind = ChessTalentFactKind::Mechanic});
     for (const auto& [width, height, size] : std::array<std::array<int, 3>, 2>{{{334, 280, 18}, {672, 236, 26}}})
     {
-        const ChessTalentTable table(presentation, width, size, height);
-        REQUIRE(table.pages.size() > 1);
+        const ChessTalentTable table(presentation, width, size);
+        REQUIRE(table.cards.size() == 1);
         CHECK(table.fontSize == size);
+        CHECK(table.cards.front().h == table.height);
+        REQUIRE(table.height > height);
+        UiScrollArea scroll;
+        scroll.layout({0, 0, width, height}, {width, table.height});
+        scroll.scroll({UiNavigation::Last});
+        CHECK(table.height - scroll.offset().y == height);
         std::string recovered;
-        for (const auto& page : table.pages)
-        {
-            CHECK(page.height <= height);
-            for (const auto& card : page.cards)
-                for (const auto& line : table.text(card)) recovered += line;
-        }
+        for (const auto& line : table.text(table.cards.front())) recovered += line;
         CHECK(recovered == effect);
     }
 }

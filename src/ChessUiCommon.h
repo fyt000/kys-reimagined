@@ -174,10 +174,12 @@ struct PanelTextPhysicalLine
 
 struct PanelTextLayout
 {
-    int baseFontSize{ };
     int height{ };
     std::vector<PanelTextPhysicalLine> lines;
     std::vector<ChessTerm> terms;
+
+    // Only a final glossary link draws below the last text line.
+    int scrollHeight() const { return height + (!lines.empty() && !lines.back().terms.empty() ? 2 : 0); }
 };
 
 inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
@@ -342,7 +344,7 @@ inline PanelTextLayout layoutPanelText(
     int baseFontSize, bool glossary = false, std::vector<ChessTerm>* sharedTerms = nullptr)
 {
     assert(pixelWidth > 0 && baseFontSize > 0);
-    PanelTextLayout result{.baseFontSize = baseFontSize};
+    PanelTextLayout result;
     auto& linked = sharedTerms ? *sharedTerms : result.terms;
     for (std::size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex)
     {
@@ -422,25 +424,6 @@ inline PanelTextLayout layoutPanelText(
             result.height += row.spacingAfter;
     }
     return result;
-}
-
-inline std::vector<std::vector<PanelTextPhysicalLine>> paginatePanelText(
-    const PanelTextLayout& layout, int pageHeight)
-{
-    assert(pageHeight >= layout.baseFontSize);
-    std::vector<std::vector<PanelTextPhysicalLine>> pages(1);
-    int origin{ };
-    for (auto line : layout.lines)
-    {
-        if (!pages.back().empty() && line.y + line.fontSize - origin > pageHeight)
-        {
-            pages.emplace_back();
-            origin = line.y;
-        }
-        line.y -= origin;
-        pages.back().push_back(std::move(line));
-    }
-    return pages;
 }
 
 }    // namespace KysChess

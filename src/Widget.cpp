@@ -83,12 +83,14 @@ bool Widget::actionRunning() const
     return presentation_ && (!awaitingResult() || !presentation_->input_.waiting());
 }
 
-void Widget::confirm(Widget* target)
+void Widget::confirm(Widget* target, const PointerEvent* tap)
 {
     // A tap and a keyboard confirmation bubble to the same first binding. Custom gestures own their taps.
     while (target != this && !target->click_action_ && target->pointer_behavior_ != PointerBehavior::Gesture)
         target = target->parent_;
-    if (target->enabled_) activate(target->click_action_);
+    if (!target->enabled_) return;
+    if (tap) target->activateTap(*tap);
+    else target->activate();
 }
 
 bool Widget::pointerOver() const
@@ -300,7 +302,7 @@ void Widget::dispatchPointerEvent(const PointerEvent& event)
         if (phase == Cancel) return cancelPointerCapture();
         if (phase == ButtonUp) captured_ = nullptr;
         if (target->handlePointerEvent(event) == PointerResult::Clicked && phase == ButtonUp)
-            confirm(target);
+            confirm(target, &event);
         return;
     }
     if (phase == ButtonUp || phase == Cancel) return;

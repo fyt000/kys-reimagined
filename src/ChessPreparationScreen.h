@@ -67,7 +67,7 @@ private:
         View view = View::Piece;
         ChessPreparationSelection selection;
         ChessCharacterInspector character;
-        UiPages pages;
+        std::optional<float> scrollY;
         int equipmentId = -1;
         int equipmentType{};
         int neigongId = -1;
@@ -114,6 +114,7 @@ private:
         std::optional<Color> attention;
 
         PointerResult onPointerEvent(const PointerEvent& event) override;
+        ChessInfoCardContent touchContent() const override;
         void draw() override;
         // Other previews use the preparation screen's long-press and hover timers.
         bool drawPreview() const override { return ChessTermRegion::drawPreview(); }
@@ -124,6 +125,8 @@ private:
     Control* findControl(std::string_view key) const;
     std::unordered_map<std::string_view, Control*> controlsByKey_;
     UiFocusGroup* controls_{ };
+    UiScrollArea* inspectorScroll_{};
+    struct InspectorGrid;
     struct Cards;
     struct Guide;
     Guide* guide_{ };
@@ -233,10 +236,11 @@ private:
     std::map<int, UiRect> cardFrames() const;
     void animateCardsFrom(const std::map<int, UiRect>& previous);
     ChessPanelPlacement panelButtons(const ChessSessionPiece* piece = nullptr);
-    void pager(UiRect frame, UiPages& pages, const std::string& key = "page", const std::string& caption = {});
-    bool turnPage(UiPoint at, int step, bool keyboard = false);
-    void prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame);
+    void pager(UiRect frame, UiPages& pages, const std::string& key);
+    bool turnPage(UiPoint at, int step);
+    ChessInspectorBody& inspectorBody();
     void previewControl(const Control& control);
+    void previewEquipment(int id);
     void clearPreview();
     void showTooltip(const Control& control);
 
@@ -248,6 +252,7 @@ private:
     };
 
     std::optional<Tooltip> tooltip_;
+    ChessInfoCardContent equipmentInfo(int equipmentId) const;
     void pinEquipment(int equipmentId);
     void drawActionFeedback();
     void dismissEquipmentPopover();

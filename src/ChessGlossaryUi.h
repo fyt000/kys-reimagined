@@ -37,6 +37,8 @@ struct ChessPanelControl : ChessTermRegion
     const Key key;
     std::string tooltip;
     std::optional<ChessInfoCardContent> infoCard;
+    // Opt in only when the preview and the destination convey different information.
+    std::string touchOpenLabel;
 
     [[nodiscard]] auto record()
     {
@@ -45,6 +47,10 @@ struct ChessPanelControl : ChessTermRegion
     }
     void draw() override { UIRenderer::getInstance()->draw(content_); }
     bool drawPreview() const override;
+    bool activateTap(const PointerEvent& event) override;
+
+protected:
+    virtual ChessInfoCardContent touchContent() const;
 
 private:
     UIRenderer::Drawing content_;
@@ -58,6 +64,24 @@ public:
     ChessPanelControl& link(std::string key, UiRect frame, UiAction activate);
     void addTerms(std::span<const ChessTermMark> marks, std::string_view scope);
     void drawText(std::span<const PanelTextPhysicalLine> lines, std::string_view scope = {});
+};
+
+// Preparation rebuilds its surrounding controls only on actions. This body keeps the
+// drawing and the clipped links in sync with the live scroll position every frame.
+class ChessInspectorBody : public ChessTextArea
+{
+public:
+    ChessInspectorBody() : ChessTextArea(Keys::Vertical) { setVisible(false); }
+    void setContent(UiRect frame, int height, std::function<void(ChessTextArea&)> paint);
+    static PanelTextLayout measureText(UiSize available, std::span<const PanelTextSourceRow> rows, int size, bool glossary = true);
+    void setText(UiRect frame, PanelTextLayout text);
+    void setText(UiRect frame, std::span<const PanelTextSourceRow> rows, int size);
+
+private:
+    void layout() override;
+    void draw() override { UIRenderer::getInstance()->draw(drawing_); }
+    std::function<void(ChessTextArea&)> paint_;
+    UIRenderer::Drawing drawing_;
 };
 
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color);
