@@ -1,6 +1,27 @@
 # Legacy fighter cleanup
 
-This is a review list for the non-pool HD pass. All role IDs and files remain in place. Check [role definitions](../config/chess_roles.yaml) before removing anything. Both the portrait and fight archive use `頭像ID`, which can differ from `角色ID`. A retired role can still share its artwork with a live one.
+Both the portrait and fight archive use `頭像ID`, which can differ from `角色ID`. Check the entire [role catalog](../config/chess_roles.yaml), including roles outside the chess pools. Challenge NPCs inherit their appearance from a role.
+
+## Unassigned fight archives
+
+All 219 tracked HD packs have an owner. Of the 31 external v3 packs, 12 have owners and 19 are omitted from desktop and release staging. Those 19 contain 1,052 frames (5,011,128 bytes in the inner ZIPs). The source archive and portraits remain available. Assign a head in the role catalog and refresh the stage to restore its ZIP.
+
+| Head IDs | Archived ownership |
+| --- | --- |
+| 104, 172, 214, 226, 228, 229, 310 | No matching `头像` in the checked 320-role RPG or 615-role chess databases, or in current YAML. These seven packs contain 328 frames. |
+| 001, 002, 004, 009, 011, 012, 013, 014, 019, 028 | The RPG assigned these to 胡斐, 程靈素, 閻基, 張無忌, 楊逍, 殷天正, 謝遜, 韋一笑, 岳不群 and 平一指 respectively. Their current heads are 144, 141, 179, 128, 123, 124, 127, 125, 024 and 612. |
+| 072, 082 | RPG head 072 was 孔八拉, with no corresponding fight ZIP in that copy. Head 082 was 衡山弟子 (171–180). Its old ZIP has 36 frames and the later one has 44. The ID alone cannot identify the artwork. |
+
+The 615-role SQLite releases (0.2.19 and 0.2.20) and the pre-YAML snapshot have the same 19 unassigned IDs as current YAML. The RPG check used both `save/0.db` and `1.db` inside `save/0.zip`. Read the columns `编号, 头像, 名字` by name because their order differs. The audit reports roles named 無用 separately. Heads 016, 105, 106 and 995 still have those owners.
+
+Artwork crossed IDs between versions. Comparing all poses against the RPG sprites identifies the crocodile motion in 214 under RPG head 100 (大鱷魚, roles 311–319). The motion in 104 resembles RPG 005 張三丰, and 172 resembles RPG 068 丘處機. In v3 the numbered images and pivots match exactly for 226/229 and 227/228. The first pair also shares 24 of 36 original drawings with pre-HD 608. No clear match surfaced for 310. These comparisons do not change any character assignment.
+
+Run with the local sprite cache and any available historical databases. The optional database arguments accept a single-DB ZIP or an extracted database. Only the audit reads SQLite, using an in-memory copy.
+
+```powershell
+$sprites = Join-Path $env:LOCALAPPDATA 'kys-reimagined/asset-cache/runtime-assets-v2/kys-runtime-legacy-sprites-v3.zip'
+uv run --frozen python -m tools audit-fighters --game-dir assets --legacy-archive $sprites --legacy-db tmp/0.zip --legacy-db tmp/game.db | ConvertFrom-Json | Select-Object -ExpandProperty ownership
+```
 
 ## HD action assignments
 
@@ -49,7 +70,7 @@ Compare stats, moves and save references before retiring any of these older reco
 | 20 | 莫大 has a portrait and motion that appear to depict a different character. | Find an appropriate likeness and motion reference before restoration. |
 | 140 | 游駒 (111) and 風清揚 (140) share a fan animation. | Separate the identities. There is a spare portrait 111 but no matching fight archive. |
 | 209 | 全真教徒 (291–300) share 趙敏’s appearance. The standing sprite sits roughly 34 game units above the pivot. | Retain the old variant for comparison. Give the disciples their own appearance and check the ground line. |
-| 216 | 大鱷魚 (311–319) and 火蟾 (440) share a toad. | Preserve unassigned crocodile art 214 for the crocodiles. Review the red sprite and blue portrait for 火蟾 separately. |
+| 216 | 大鱷魚 (311–319) and 火蟾 (440) share a toad. | Use archived 214 as the crocodile reference. Review the red sprite and blue portrait for 火蟾 separately. |
 | 211 | 莽牯朱蛤 (190) declares 44 frames but has no numbered images or index. | Restore the portrait only. Keep the missing animation visible in the inventory. |
 
 ## Shared art that stays

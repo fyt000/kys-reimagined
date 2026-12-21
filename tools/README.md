@@ -80,7 +80,7 @@ python -m tools pack-vfx --help
 | Area | Commands | Inputs and effects |
 | --- | --- | --- |
 | [Game data](content/) | `check-pool`, `check-equipment`, `export-pool`, `export-synergies` | Read top-level YAML. CSVs go under `output/`. Pass `--config-dir` for a fixture. Use the native CLI’s `validate-content` for complete game rules. |
-| [Fighters and effects](art/) | `audit-fighters`, `view-fighter`, `view-vfx` | Audit JSON reports the selected directory. Full stages include legacy substitute candidates. `--game-dir assets` reads the tracked roster directly. The viewers open a Tk window. |
+| [Fighters and effects](art/) | `audit-fighters`, `view-fighter`, `view-vfx` | `--game-dir assets` audits the tracked roster. The `ownership` section checks all roles. Use [archive options](../docs/legacy-fighter-review.md#unassigned-fight-archives) to include unstaged packs and older SQLite rosters. The viewers open a Tk window. |
 | [Fighter calibration](#fighter-calibration) | `kys.exe --fighter-editor`, `fighter-sheet`, `capture-fighters` | Drag contact points and framing in the game, inspect source pivots and compare native renders. |
 | [Art packing](art/) | `pack-vfx`, `pack-status`, `pack-utility`, `pack-strips` | These can replace tracked ZIPs. Provide original art with `--source` or `--atlas`. Defaults look under `tmp/asset-sources/`. For review use `--destination` for VFX or `--output` for the others. |
 | [Archive maintenance](art/) | `convert-index`, `scale-index`, `midi` | Use scratch copies. Offset commands update files in place. MIDI is read-only until `--fix`. Keep private audio outside Git. |

@@ -71,12 +71,15 @@ function Invoke-CompileRoles
     param(
         [Parameter(Mandatory = $true)][string]$ProjectDir,
         [string]$ConfigDir = (Join-Path $ProjectDir 'config'),
-        [string]$OutputPath = (Join-Path $ConfigDir 'chess_roles.bin')
+        [string]$OutputPath = (Join-Path $ConfigDir 'chess_roles.bin'),
+        [switch]$PrintHeads
     )
-    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
+    $arguments = @(
         (Join-Path $ProjectDir 'tools/content/compile_roles.py'),
         '--config-dir', $ConfigDir, '--output', $OutputPath, '--if-stale'
     )
+    if ($PrintHeads) { $arguments += '--print-heads' }
+    Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList $arguments
 }
 
 function Update-GameCatalogs

@@ -222,6 +222,12 @@ $trackedAssets = @(
 # Additions, removals and changes to external packages need the normal bootstrap
 # below to update ownership and retire old files. In-place art edits do not.
 $assetPaths = ($trackedAssets | ForEach-Object Path | Sort-Object) -join "`n"
+$sourceConfigDir = Join-Path $RepoRoot 'config'
+$roleSource = Join-Path $sourceConfigDir 'chess_roles.yaml'
+# An appearance change can add or retire a legacy fight ZIP on desktop refresh.
+if ($Profile -ne 'headless' -and (Test-Path -LiteralPath $roleSource)) {
+    $assetPaths += "`n$(Get-FileSha256Lower $roleSource)"
+}
 $inventory = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
     [Text.Encoding]::UTF8.GetBytes("$(Get-FileSha256Lower $ManifestPath)`n$assetPaths")))
 # A stage from before KROL needs one full sync to retire the YAML and update its stamp.
@@ -253,6 +259,13 @@ Write-Host "Packages   : $(($selectedPackages | ForEach-Object { $_.id }) -join 
 New-Item -ItemType Directory -Path $ContentDir -Force | Out-Null
 $stagedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 
+$listHeads = ($selectedPackages | ForEach-Object { $_.id }) -contains 'legacy-sprites'
+if ($listHeads -or (Test-Path -LiteralPath $roleSource)) {
+    . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
+    $fighterHeads = @(Invoke-CompileRoles -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir `
+        -OutputPath (Get-StagingPath 'config/chess_roles.bin') -PrintHeads:$listHeads)
+}
+
 # 1. Extract verified external runtime packages first (so tracked custom assets in assets/ always take precedence)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $verifiedSummary = @()
@@ -270,6 +283,8 @@ foreach ($pkg in $selectedPackages) {
             # Standalone archives carry notices. Releases bundle them in LICENSES.txt.
             if ($relative -like 'licenses/*.txt') { continue }
             if ($pkg.id -eq 'audio' -and $relative -like 'music/*.mid' -and $relative -notin $musicFiles) { continue }
+            if ($pkg.id -eq 'legacy-sprites' -and $relative -match '^resource/fight/fight(\d+)\.zip$' -and
+                [int]$Matches[1] -notin $fighterHeads) { continue }
             $destPath = Get-StagingPath $relative
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
         }
@@ -290,12 +305,7 @@ foreach ($asset in $trackedAssets) {
 }
 
 # 3. Sync canonical configuration, compiled catalogs, and changelog
-$sourceConfigDir = Join-Path $RepoRoot 'config'
 $compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
-if (Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_roles.yaml') -PathType Leaf) {
-    . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
-    Invoke-CompileRoles -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir -OutputPath (Get-StagingPath 'config/chess_roles.bin')
-}
 foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter 'chess_*.yaml' -File) {
     if ($yaml.Name -in $compiledSources) { continue }
     [IO.File]::Copy($yaml.FullName, (Get-StagingPath "config/$($yaml.Name)"), $true)
