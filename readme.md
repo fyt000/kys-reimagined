@@ -44,9 +44,9 @@ ctest --preset windows-msvc-x64-debug
 
 1. 工作流程進入預設分支後，有寫入權限的成員可在 GitHub 選 **Actions → Unsigned iOS IPA → Run workflow**。
 2. 選擇要建置的分支，輸入與其他平台相同的遊戲版本（例如 `0.2.23`），再按 **Run workflow**。若 Apple Silicon 執行器排隊過久，可勾選使用 Intel Mac，產出的遊戲仍適用於 ARM64 裝置。
-3. 成功後，在該次執行的 **Artifacts** 下載 `KYSChess-<版本>-unsigned.ipa`。檔案保留三天。公開儲存庫中，已登入且有讀取權限的使用者都能下載。
+3. 在執行紀錄中查看建置與驗證結果。工作流程只在執行器上封裝並驗證 IPA，不會上傳檔案供下載。
 
-[建置腳本](ios/Build.ps1)沿用原生 CMake 目標與 vcpkg 相依套件。[封裝工具](ios/package.py)將發行版資源、預設設定及授權聲明放入 App。建置無須 Apple 憑證，不會建立 GitHub Release 或提交至 App Store。安裝前需自行處理簽名。
+[建置腳本](ios/Build.ps1)沿用原生 CMake 目標與 vcpkg 相依套件。[封裝工具](ios/package.py)將發行版資源、預設設定及授權聲明放入 App。建置無須 Apple 憑證，不會建立 GitHub Release 或提交至 App Store。
 
 ### 相關文件
 

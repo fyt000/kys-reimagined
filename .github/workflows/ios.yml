@@ -77,9 +77,3 @@ jobs:
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
           key: ${{ steps.dependencies.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v7
-        with:
-          path: build/ios/KYSChess-*-unsigned.ipa
-          archive: false
-          if-no-files-found: error
-          retention-days: 3
