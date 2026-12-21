@@ -16,8 +16,11 @@ $game = Join-Path $root 'build/ios-game'
 . (Join-Path $root 'tools/ReleasePackagingCommon.ps1')
 
 $env:VCPKG_ROOT = (Resolve-Path -LiteralPath $VcpkgRoot).Path
+# setup-python exports Python3_ROOT_DIR, which can take precedence over uv's venv.
+$python = python -c 'import sys, yaml; print(sys.executable)'
 $options = @(
     '-S', $root, '-B', $build, '-G', 'Xcode',
+    "-DPython3_EXECUTABLE:FILEPATH=$python",
     "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake",
     "-DVCPKG_OVERLAY_TRIPLETS=$PSScriptRoot/triplets",
     '-DVCPKG_TARGET_TRIPLET=arm64-ios',
@@ -59,4 +62,4 @@ foreach ($line in (xcrun otool -L $binary | Select-Object -Skip 1)) {
 Write-ReleaseNotices -DestinationDir $build -TripletDir "$build/vcpkg_installed/arm64-ios" -ManifestDir $root
 Set-Utf8NoBomFileContent -Path "$build/default-setting.json" -Content (Get-DefaultReleaseSettingsJson)
 Set-Utf8NoBomFileContent -Path "$build/release.ini" -Content (Get-ReleaseVersionConfigContent -Version $Version)
-python "$PSScriptRoot/package.py" $app $game $build
+& $python "$PSScriptRoot/package.py" $app $game $build
