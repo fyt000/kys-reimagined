@@ -30,7 +30,7 @@ def item(path):
     return data
 
 
-def portrait(art, game, head, asset, changed, *, approved=None, exported=None):
+def portrait(art, game, head, asset, changed, *, exported=None):
     from PIL import Image
 
     original = art / asset["original"]
@@ -58,12 +58,8 @@ def portrait(art, game, head, asset, changed, *, approved=None, exported=None):
         else:
             if image.size != (340, 340):
                 raise ValueError(f"Expected a 340x340 portrait master in {master}.")
-        if original == master and approved and approved[png_name] == png:
-            # Re-encoding some early masters changes the approved pixels.
-            webp = approved[webp_name]
-        else:
-            runtime = image.resize((256, 256), Image.Resampling.LANCZOS)
-            webp = encode(runtime, "WEBP", quality=80, method=4 if original != master else 6)
+        runtime = image.resize((256, 256), Image.Resampling.LANCZOS)
+        webp = encode(runtime, "WEBP", quality=80, method=4 if original != master else 6)
         return {
             master: png,
             game / png_name: png,

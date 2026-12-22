@@ -113,7 +113,7 @@ Each melee effect has its own `meleeImpact` clip at the existing pivot. Projecti
 
 The optional [art command](art/art.py) matches game exports to fighter drawings, portrait masters and item icons in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
 
-Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH. Set `portraitBaseline` to the full Git commit ID of the approved historical portraits. For an unchanged native master the exporter reuses that revision's WebP exactly. Without a baseline it uses Q80 encoding.
+Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH.
 
 ```powershell
 python -m tools art status

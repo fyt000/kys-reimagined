@@ -51,15 +51,6 @@ def game_files(game, ref, kind, head, scope):
     return archive_files(game, ref, present)
 
 
-def approved_portrait(game, revision, head):
-    """Retrieve the approved legacy pair without trusting the branch being checked."""
-    if not revision:
-        return {}
-    paths = game_paths("portrait", head, ())
-    present = git(game, "ls-tree", "-r", "--name-only", revision, "--", *paths).splitlines()
-    return archive_files(game, revision, paths) if len(present) == 2 else {}
-
-
 def snapshot(folder, files):
     for name, data in files.items():
         dest = folder / name

@@ -576,24 +576,19 @@ class WorkingCopyTests(unittest.TestCase):
         self.assertIn("0 changes.", self.command(self.other, "check", draft.name))
         self.command(self.other, "release", draft.name)
 
-    def test_legacy_webp_comes_from_approved_pair_even_after_a_preview(self):
+    def test_portrait_uses_original_png_even_after_a_preview_on_an_older_branch(self):
         game_webp = self.game / "assets/resource/head/123.webp"
-        approved = picture("red", 256, "WEBP", 0)
-        self.assertNotEqual(approved, game_webp.read_bytes())
-        game_webp.write_bytes(approved)
-        self.git("-C", self.game, "commit", "-qam", "approved legacy encoder")
-        path = self.root / "config.json"
-        settings = json.loads(path.read_bytes())
-        settings["portraitBaseline"] = sources.commit(self.game, "HEAD")
-        path.write_text(json.dumps(settings))
-        game_webp.write_bytes(picture("blue", 256, "WEBP"))
-        self.git("-C", self.game, "commit", "-qam", "mismatched portrait")
+        expected = game_webp.read_bytes()
+        old = picture("red", 256, "WEBP", 0)
+        self.assertNotEqual(old, expected)
+        game_webp.write_bytes(old)
+        self.git("-C", self.game, "commit", "-qam", "older portrait encoding")
         self.assertIn("Game WebP differs", self.command(self.game, "inspect", "portrait", "123"))
         folder = self.checkout(self.game, "portrait", "123")
         with self.assertRaisesRegex(ValueError, "Stale exports"):
             self.command(self.game, "check", folder.name)
         self.command(self.game, "export", folder.name)
-        self.assertEqual(game_webp.read_bytes(), approved)
+        self.assertEqual(game_webp.read_bytes(), expected)
         master = folder / "Art/Portraits/123/master.png"
         before = master.read_bytes()
         master.write_bytes(picture("green", 340))
@@ -601,7 +596,7 @@ class WorkingCopyTests(unittest.TestCase):
         self.assertEqual(game_webp.read_bytes(), picture("green", 256, "WEBP", 6))
         master.write_bytes(before)
         self.command(self.game, "export", folder.name)
-        self.assertEqual(game_webp.read_bytes(), approved)
+        self.assertEqual(game_webp.read_bytes(), expected)
         self.assertIn("0 changes.", self.command(self.game, "check", folder.name))
 
     def test_undo_aliased_export_restores_both_raw_sources_and_zips(self):

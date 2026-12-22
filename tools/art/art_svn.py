@@ -40,7 +40,7 @@ def config(game, path=None, *, optional=False):
     svn = str(path.parent / settings["svn"]) if "svn" in settings else "svn"
     # Isolate settlement even if a different worktree's checkout is incomplete.
     key = sha256(os.path.normcase(str(game.resolve())).encode()).hexdigest()[:16]
-    return Library(url, checkouts / key, svn, settings.get("portraitBaseline"))
+    return Library(url, checkouts / key, svn)
 
 
 def write_file(path, data):
@@ -61,7 +61,6 @@ class Library:
     url: str
     checkouts: Path
     svn: str = "svn"
-    portrait_baseline: str | None = None
 
     def run(self, *args, cwd=None, message=None):
         command = [self.svn, "--non-interactive", *map(str, args)]

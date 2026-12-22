@@ -125,8 +125,7 @@ def prepare(library, game, args):
             )
         if args.kind == "portrait":
             asset = assets[scope[0]]
-            approved = sources.approved_portrait(game, library.portrait_baseline, args.number)
-            outputs = art_export.portrait(root, game, args.number, asset, set(), approved=approved)
+            outputs = art_export.portrait(root, game, args.number, asset, set())
             runtime = f"assets/resource/head/{args.number}.webp"
             asset["runtimeSame"] = files.get(runtime) == outputs[game / runtime]
         print(f"Art r{revision} | Game {commit[:10]} | committed files only")
@@ -151,7 +150,7 @@ def prepare(library, game, args):
         sources.snapshot(staging / "Game", files)
         metadata = dict(game=str(game), game_commit=commit, art_revision=revision,
                         kind=args.kind, head=args.number, assets=assets,
-                        snapshot=snapshot_digest(staging / "Game"), portrait_baseline=library.portrait_baseline)
+                        snapshot=snapshot_digest(staging / "Game"))
         (staging / "Game/sources.json").write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
@@ -205,9 +204,7 @@ def review(folder, game, record, changed, *, export):
         previous = record["assets"][scope[0]]
         if previous["original"] != previous["master"] and asset["original"] == asset["master"]:
             raise ValueError("Keep the full-size portrait original.")
-        approved = sources.approved_portrait(game, record.get("portrait_baseline"), record["head"])
-        updates = art_export.portrait(art, game, record["head"], asset, changed,
-                                      approved=approved, exported=record.get("exports"))
+        updates = art_export.portrait(art, game, record["head"], asset, changed, exported=generated)
         asset["runtimeSame"] = files.get(paths[1]) == updates[game / paths[1]]
     else:
         updates = art_export.fighters(art, game, assets, record, changed)
