@@ -2,9 +2,30 @@
 
 import os
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
-from .art_svn import config
+from .art_svn import config, git, write_file
+
+
+def install_settle(game):
+    """Keep the worktree's unlock command available across Git branch switches."""
+    hook = game / git(game, "rev-parse", "--git-path", "kys-art-settle.pyz")
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.writestr("art/__init__.py", "")
+        for name in ("art_svn.py", "settle.py"):
+            archive.write(Path(__file__).with_name(name), f"art/{name}")
+        archive.writestr("__main__.py", (
+            "import sys\n"
+            "from pathlib import Path\n"
+            "from art.settle import settle\n"
+            "for stream in (sys.stdout, sys.stderr):\n"
+            "    stream.reconfigure(encoding='utf-8', errors='replace')\n"
+            "settle(Path.cwd().resolve())\n"
+        ))
+    write_file(hook, data.getvalue())
 
 
 def settle(game, *, dry_run=False):
@@ -25,14 +46,20 @@ def settle(game, *, dry_run=False):
             record = library.working_copy(folder, game)
             if record is None:
                 continue
-            count = library.release(art, dry_run=dry_run)
+            try:
+                count = library.release(art, dry_run=dry_run)
+            except (OSError, ValueError) as error:
+                if not dry_run:
+                    write_file(folder / "recovery.txt",
+                               f"Unlock incomplete for {game}. Check locks in {art}.\n{error}\n".encode())
+                raise
             if not count:
                 continue
             total += count
             print(f"  {art} | locks {count}")
             if dry_run:
                 continue
-            changes = library.run("status", "--ignore-externals", cwd=art).decode("utf-8", "replace")
+            changes = "".join(f"{wc.get('item')} {path}\n" for path, wc, _ in library.entries(art))
             note = (
                 f"Settled {datetime.now(timezone.utc).isoformat()}\n"
                 f"Game {game} at checkout {record['game_commit']}\n"
@@ -42,7 +69,7 @@ def settle(game, *, dry_run=False):
                 f"python -m tools art checkout {record['kind']} {record['head']:03}\n\n"
                 f"{changes or 'No local SVN changes.'}\n"
             )
-            (folder / "recovery.txt").write_text(note, encoding="utf-8")
+            write_file(folder / "recovery.txt", note.encode())
         except (OSError, ValueError, KeyError, TypeError) as error:
             # One damaged draft must not prevent the other working copies from settling.
             errors.append(f"{folder.name} | {error}")

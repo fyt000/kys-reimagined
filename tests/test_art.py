@@ -1,11 +1,15 @@
 """Test game-to-art matching and local SVN isolation without using private artwork."""
 
 import json
+import os
 import shutil
+import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import chdir, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
@@ -13,11 +17,19 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from tools.art import art, art_sources as sources
-from tools.art.art_svn import config
+from PIL import Image
+
+from tools.art import art, art_export, art_sources as sources
+from tools.art.art_svn import Library, config
 
 
-def pack(ids, *, mirrored=True, binary=False):
+def picture(color, size=16, fmt="PNG", method=4):
+    raw = BytesIO()
+    Image.new("RGBA", (size, size), color).save(raw, fmt, quality=80, method=method)
+    return raw.getvalue()
+
+
+def pack(ids, *, mirrored=True, binary=False, webps=None):
     data = BytesIO()
     with ZipFile(data, "w") as z:
         z.writestr("fightframe.txt", "1, 1\n3, 1\n")
@@ -29,7 +41,7 @@ def pack(ids, *, mirrored=True, binary=False):
         else:
             z.writestr("index.txt", "".join(f"{i}: {-i}, 12\n" for i in ids))
         for i in ids:
-            z.writestr(f"{i}.webp", bytes([i]))
+            z.writestr(f"{i}.webp", webps[i] if webps else bytes([i]))
         z.writestr("ignored-copy.webp", b"extra")
     return data.getvalue()
 
@@ -124,16 +136,136 @@ class ArtTests(unittest.TestCase):
             self.assertFalse(sources.matched(result))
         library.earlier.assert_called_once()
 
+    def test_nested_sources_and_latest_edit_differ_from_historical_lookup(self):
+        folder = "Fighters/123"
+        older = folder + "/base"
+        newer = folder + "/edits/custom"
+        metadata = {
+            older + "/source.json": '{"webpSha256":{"1":"old"}}',
+            newer + "/source.json": '{"priority":12,"webpSha256":{"1":"new"}}',
+            newer + "/playback.json": '{"1.webp":{"png":"frames/2.png"}}',
+        }
+        records = sources.source_records(folder, metadata)
+        names = {older + "/frames/1.png", newer + "/frames/2.png"}
+        frame = {"id": 1, "stored": 1, "sha256": "old"}
+        self.assertEqual(sources.drawing(folder, frame, records, names)["part"], "base")
+        self.assertEqual(sources.drawing(folder, frame, records, names, latest=True)["body"],
+                         newer + "/frames/2.png")
+        metadata[newer + "/source.json"] = '{"priority":true}'
+        with self.assertRaisesRegex(ValueError, "integer priority"):
+            sources.source_records(folder, metadata)
+
     def test_settle_skips_clones_without_private_art(self):
         with patch("tools.art.art_svn.git", return_value=""), redirect_stdout(StringIO()) as output:
             with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(Path.cwd())):
                 art.main(["settle"])
         self.assertIn("No private artwork", output.getvalue())
 
+    def test_svn_target_file_uses_client_encoding(self):
+        library = Library("file:///example", Path("copies"))
+        with patch.object(Library, "run", return_value=b"character encoding: CP1252"):
+            self.assertEqual(library.target_bytes("été.png"), b"\xe9t\xe9.png")
+            with self.assertRaisesRegex(ValueError, "CP1252"):
+                library.target_bytes("老孫.png")
 
-@unittest.skipUnless(shutil.which("svn") and shutil.which("svnadmin"), "optional SVN command-line tools")
+    def test_alias_check_normalizes_head_numbers(self):
+        files = {"assets/fighter-calibration/catalog.json": b'{"aliases":{"016":609}}'}
+        art.check_group(["Fighters/609", "Fighters/016"], files)
+        with self.assertRaisesRegex(ValueError, "aliases differ"):
+            art.check_group(["Fighters/016"], files)
+
+    def test_shared_native_pose_follows_its_packed_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owners = ("Fighters/456", "Fighters/123")
+            assets = {}
+            for owner in owners:
+                frame = {"native": f"{owner}/base/poses/0.png", "body": f"{owner}/base/layers/body/0.png"}
+                assets[owner] = {"frames": {0: frame}}
+                for name in frame.values():
+                    (root / name).parent.mkdir(parents=True)
+                    (root / name).write_bytes(picture("red"))
+            pose = assets[owners[0]]["frames"][0]
+            (root / pose["native"]).write_bytes(picture("orange", 32))
+            (root / pose["body"]).write_bytes(picture("blue"))
+            updates = art_export.shared_layers(root, assets, set(pose.values()), {})
+            for key, twin in assets[owners[1]]["frames"][0].items():
+                self.assertEqual(updates[root / twin], (root / pose[key]).read_bytes())
+
+    def test_repeat_after_requires_identical_art_and_offsets_even_for_previews(self):
+        files = {"assets/fighter-calibration/fight055.json": b'{"repeatAfter":4}'}
+        ids = (0, 1, 4, 5)
+        data = pack(ids, webps={i: bytes([i % 4]) for i in ids})
+        data = art_export.repack(data, {"index.txt": b"0: 0,12\n1: -1,12\n4: 0,12\n5: -1,12\n"})
+        art_export.validate_fighter("055", data, files, preview=False)
+        edited = art_export.repack(data, {"1.webp": b"one strip only"})
+        for preview in (True, False):
+            with self.assertRaisesRegex(ValueError, "Repeated fighter artwork changed at frame 5"):
+                art_export.validate_fighter("055", edited, files, preview=preview)
+
+    def test_export_rebuilds_held_layers_and_keeps_mirrors_virtual(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scope = ["Fighters/123"]
+            part = root / "Fighters/123/base"
+            pack_path = root / "assets/resource/fight/fight123.zip"
+            pack_path.parent.mkdir(parents=True)
+            body = part / "layers/body/0.png"
+            body.parent.mkdir(parents=True)
+            body.write_bytes(picture("green", 4))
+            fx = part / "layers/fx/1.png"
+            fx.parent.mkdir()
+            overlay = Image.new("RGBA", (16, 16))
+            overlay.paste("blue", (0, 0, 2, 2))
+            overlay.save(fx)
+            (part / "playback.json").write_text("[0,0,0,0,0,0]")
+            (part / "report.json").write_text('{"poses":[{"k":0,"offset":[5,-10]}]}')
+            ids = (0, 1, 4, 5)
+            webps = {i: picture("green", fmt="WEBP") for i in ids}
+            source = {"webpSha256": {str(i): sha256(webps[i]).hexdigest() for i in ids}}
+            (part / "source.json").write_text(json.dumps(source))
+            pack_path.write_bytes(pack(ids, webps=webps))
+            assets = sources.lookup(root, scope, {"assets/resource/fight/fight123.zip": pack_path.read_bytes()})
+            record = {"assets": json.loads(json.dumps(assets))}
+            body.write_bytes(picture("red", 4))
+            changes = art_export.fighters(root, root, assets, record, {body.relative_to(root).as_posix()})
+            hashes = json.loads(changes[part / "source.json"])["webpSha256"]
+            with ZipFile(BytesIO(changes[pack_path])) as result:
+                self.assertNotIn("2.webp", result.namelist())
+                for i in ids:
+                    blob = result.read(f"{i}.webp")
+                    self.assertEqual(hashes[str(i)], sha256(blob).hexdigest())
+                    self.assertNotEqual(blob, webps[i])
+                with Image.open(BytesIO(result.read("1.webp"))) as frame:
+                    self.assertEqual(frame.getpixel((0, 0))[-1], 255)
+                    self.assertEqual(frame.getpixel((8, 4))[-1], 255)
+                    self.assertEqual(frame.getpixel((7, 4))[-1], 0)
+            fx.write_bytes(picture("blue", 2))
+            with self.assertRaisesRegex(ValueError, "layers/fx/1.png"):
+                art_export.fighters(root, root, assets, record, {fx.relative_to(root).as_posix()})
+            body.write_bytes(picture("red", 20))
+            with self.assertRaisesRegex(ValueError, "layers/body/0.png.*would clip"):
+                art_export.fighters(root, root, assets, record, {body.relative_to(root).as_posix()})
+            body.write_bytes(picture("red", 4))
+            assets[scope[0]]["frames"][0]["offset"] = [-1, 0]
+            with self.assertRaisesRegex(ValueError, "would clip"):
+                art_export.fighters(root, root, assets, record, {body.relative_to(root).as_posix()})
+
+
 class WorkingCopyTests(unittest.TestCase):
     """Two linked game worktrees, one SVN account and a throwaway file repository."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not (shutil.which("svn") and shutil.which("svnadmin")):
+            # Discover just the portable executables. All repositories are fixtures.
+            game = Path(__file__).resolve().parents[1]
+            local = config(game, optional=True) if (game / ".git").exists() else None
+            if local:
+                path = str(Path(local.svn).parent) + os.pathsep + os.environ["PATH"]
+                cls.enterClassContext(patch.dict(os.environ, PATH=path))
+            if not (shutil.which("svn") and shutil.which("svnadmin")):
+                raise unittest.SkipTest("optional SVN command-line tools")
 
     def setUp(self):
         scratch = Path(__file__).resolve().parents[1] / "tmp"
@@ -147,17 +279,20 @@ class WorkingCopyTests(unittest.TestCase):
         self.run_cli("svnadmin", "create", svn_repo)
         self.run_cli("svn", "checkout", "-q", svn_repo.as_uri(), seed)
         self.write(seed / "Metadata/shared-art.json", b'{"123":"456"}')
-        self.write(seed / "Portraits/123/master.png", b"portrait")
-        self.write(self.game / "assets/avatar-masters/123.png", b"portrait")
+        self.write(seed / "Portraits/123/master.png", picture("red", 340))
+        self.write(self.game / "assets/avatar-masters/123.png", picture("red", 340))
+        self.write(self.game / "assets/resource/head/123.webp", picture("red", 256, "WEBP", 6))
+        self.write(self.game / "assets/fighter-calibration/catalog.json", b'{"aliases":{"123":456}}')
         ids = (0, 1, 4, 5)
-        source = {"webpSha256": {str(i): sha256(bytes([i])).hexdigest() for i in ids}}
+        webps = {i: picture((30, i, 80, 255), fmt="WEBP") for i in ids}
+        source = {"webpSha256": {str(i): sha256(webps[i]).hexdigest() for i in ids}}
         for number in ("123", "456"):
-            self.write(self.game / f"assets/resource/fight/fight{number}.zip", pack(ids))
+            self.write(self.game / f"assets/resource/fight/fight{number}.zip", pack(ids, webps=webps))
             part = seed / f"Fighters/{number}/base"
             self.write(part / "source.json", json.dumps(source).encode())
             self.write(part / "runtime/sprites@2x", b"")
             for i in ids:
-                self.write(part / f"frames/{i}.png", bytes([i]))
+                self.write(part / f"frames/{i}.png", picture((30, i, 80, 255)))
         self.run_cli("svn", "add", "-q", seed / "Fighters", seed / "Portraits", seed / "Metadata")
         self.run_cli("svn", "propset", "svn:auto-props", "* = svn:needs-lock=*", seed / "Fighters")
         self.run_cli("svn", "propset", "svn:needs-lock", "yes", *seed.rglob("*.png"))
@@ -189,9 +324,10 @@ class WorkingCopyTests(unittest.TestCase):
         return output.getvalue()
 
     def checkout(self, game, kind, head):
-        before = set(self.lib.checkouts.glob("*"))
+        copies = config(game).checkouts
+        before = set(copies.glob("*"))
         self.command(game, "checkout", kind, head, "--owner", "test")
-        folder, = set(self.lib.checkouts.iterdir()) - before
+        folder, = set(copies.iterdir()) - before
         return folder
 
     def test_alias_competition_release_and_unrelated_commit(self):
@@ -206,11 +342,18 @@ class WorkingCopyTests(unittest.TestCase):
         self.assertIn("mirrored", self.command(self.other, "inspect", "fighter", "123"))
         portrait = self.checkout(self.other, "portrait", "123")
         master = portrait / "Art/Portraits/123/master.png"
-        master.write_bytes(b"new")
-        self.write(self.other / "assets/avatar-masters/123.png", b"new")
+        master.write_bytes(picture("blue", 340))
+        with self.assertRaisesRegex(ValueError, "Stale exports"):
+            self.command(self.other, "commit", portrait.name, "-m", "out of sync")
+        self.command(self.other, "export", portrait.name)
         self.command(self.other, "commit", portrait.name, "-m", "another edit")
         self.assertEqual(self.lib.latest(), 2)
         self.assertIn("Art r1", self.command(self.game, "inspect", "portrait", "123"))
+        behind = self.checkout(self.game, "portrait", "123")
+        self.assertEqual((behind / "Art/Portraits/123/master.png").read_bytes(), picture("blue", 340))
+        self.command(self.game, "export", behind.name)
+        self.assertEqual((self.game / "assets/avatar-masters/123.png").read_bytes(), picture("blue", 340))
+        self.command(self.game, "release", behind.name)
         self.assertIn("locks are current", self.command(self.game, "check", folder.name))
         draft = folder / "Art/Fighters/123/base/frames/0.png"
         draft.write_bytes(b"draft")
@@ -283,14 +426,15 @@ class WorkingCopyTests(unittest.TestCase):
         self.assertFalse((second / "recovery.txt").exists())
         self.assertIn("locks are current", self.command(self.game, "check", second.name))
         next_copy = self.checkout(self.game, "fighter", "456")
-        self.assertEqual((next_copy / "Art/Fighters/123/base/frames/0.png").read_bytes(), bytes([0]))
+        self.assertEqual((next_copy / "Art/Fighters/123/base/frames/0.png").read_bytes(),
+                         picture((30, 0, 80, 255)))
         with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(self.game)):
             self.assertIn("Released 13", self.command(self.game, "settle"))
         self.assertFalse(self.lib.locks())
 
     def test_settle_reports_broken_checkout_but_releases_other_owned_locks(self):
         folder = self.checkout(self.other, "portrait", "123")
-        broken = self.lib.checkouts / "broken"
+        broken = folder.parent / "broken"
         (broken / "Art/.svn").mkdir(parents=True)
         self.write(broken / "Game/sources.json", b"not valid json")
         with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(self.other)):
@@ -299,6 +443,304 @@ class WorkingCopyTests(unittest.TestCase):
         self.assertTrue((folder / "recovery.txt").is_file())
         self.assertFalse((broken / "recovery.txt").exists())
         self.assertFalse(self.lib.locks())
+
+    def test_settle_ignores_a_damaged_foreign_manifest_and_preserves_missing_files(self):
+        folder = self.checkout(self.other, "fighter", "123")
+        second = self.checkout(self.game, "portrait", "123")
+        self.write(second / "Game/sources.json", b"{")
+        path = folder / "Art/Fighters/123/base/frames/1.png"
+        path.unlink()
+        with patch.dict(os.environ, T3CODE_WORKTREE_PATH=str(self.other)):
+            self.assertIn("Would release 12", self.command(self.other, "settle", "--dry-run"))
+            self.assertIn("Released 12", self.command(self.other, "settle"))
+        self.assertFalse(path.exists())
+        self.assertIn("1.png", (folder / "recovery.txt").read_text(encoding="utf-8"))
+        self.assertEqual(sum(self.lib.locks().values()), 1)
+        self.assertEqual(self.lib.release(second / "Art"), 1)
+
+    def test_settle_recovers_an_interrupted_working_copy(self):
+        folder = self.checkout(self.game, "portrait", "123")
+        root = folder / "Art"
+        draft = root / "Portraits/123/master.png"
+        draft.write_bytes(b"preserve draft")
+        with sqlite3.connect(root / ".svn/wc.db") as db:
+            db.execute("INSERT INTO WC_LOCK SELECT id, '', -1 FROM WCROOT")
+        db.close()
+        with patch.dict(os.environ, T3CODE_WORKTREE_PATH=str(self.game)):
+            self.assertIn("Released 1", self.command(self.game, "settle"))
+        self.assertEqual(draft.read_bytes(), b"preserve draft")
+        self.assertTrue((folder / "recovery.txt").exists())
+        self.assertFalse(self.lib.locks())
+
+    def test_failed_checkout_leaves_no_folder_or_locks(self):
+        with patch.object(type(self.lib), "changes", side_effect=ValueError("lost race")):
+            with self.assertRaisesRegex(ValueError, "lost race"):
+                self.checkout(self.other, "fighter", "123")
+        self.assertFalse(list(config(self.other).checkouts.iterdir()))
+        self.assertFalse(self.lib.locks())
+
+    def test_concurrent_checkout_and_settlement_without_the_tools_on_the_branch(self):
+        def attempt(game):
+            env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]))
+            return game, subprocess.run(
+                [sys.executable, "-c", "from tools.art.art import main; main(['checkout', 'fighter', '123'])"],
+                cwd=game, env=env, capture_output=True,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = list(pool.map(attempt, [self.game, self.other]))
+        winners = [game for game, p in attempts if p.returncode == 0]
+        self.assertEqual(len(winners), 1, [(p.stderr, p.stdout) for _, p in attempts])
+        winner, = winners
+        loser = self.other if winner == self.game else self.game
+        self.assertFalse(list(config(loser).checkouts.glob("*")))
+        self.assertEqual(sum(self.lib.locks().values()), 12)
+        self.checkout(loser, "portrait", "123")
+        hook = sources.git(winner, "rev-parse", "--git-path", "kys-art-settle.pyz")
+        self.assertFalse((winner / "tools").exists())
+        result = subprocess.run([sys.executable, "-I", hook], cwd=winner, check=True,
+                                env=dict(os.environ, T3CODE_WORKTREE_PATH=str(winner)), capture_output=True)
+        self.assertIn(b"Released 12", result.stdout)
+        self.assertEqual(sum(self.lib.locks().values()), 1)
+
+    def test_full_size_portrait_is_the_source_for_both_exports(self):
+        folder = self.checkout(self.game, "portrait", "123")
+        root = folder / "Art"
+        original = root / "Portraits/123/reference.png"
+        image = Image.linear_gradient("L").convert("RGBA").resize((1024, 1024))
+        image.save(original)
+        self.lib.run("add", "Portraits/123/reference.png", cwd=root)
+        self.command(self.game, "export", folder.name)
+        master = self.game / "assets/avatar-masters/123.png"
+        webp = self.game / "assets/resource/head/123.webp"
+        with Image.open(master) as exported:
+            self.assertEqual(exported.tobytes(), image.resize((340, 340), Image.Resampling.LANCZOS).tobytes())
+        self.assertEqual(master.read_bytes(), (root / "Portraits/123/master.png").read_bytes())
+        expected = BytesIO()
+        image.resize((256, 256), Image.Resampling.LANCZOS).save(expected, "WEBP", quality=80, method=4)
+        self.assertEqual(webp.read_bytes(), expected.getvalue())
+        webp.write_bytes(b"unrelated local edit")
+        with self.assertRaisesRegex(ValueError, "Stale exports"):
+            self.command(self.game, "commit", folder.name, "-m", "outdated WebP")
+        with self.assertRaisesRegex(ValueError, "Preserve local changes"):
+            self.command(self.game, "export", folder.name)
+        self.assertEqual(webp.read_bytes(), b"unrelated local edit")
+        webp.write_bytes(expected.getvalue())
+        self.command(self.game, "commit", folder.name, "-m", "full-size portrait")
+        other = self.checkout(self.other, "portrait", "123")
+        source = other / "Art/Portraits/123/reference.png"
+        before = source.read_bytes()
+        source.write_bytes(picture("purple", 1024))
+        self.command(self.other, "export", other.name)
+        source.write_bytes(before)
+        self.command(self.other, "export", other.name)
+        self.assertIn("0 changes.", self.command(self.other, "check", other.name))
+        self.assertEqual((self.other / "assets/resource/head/123.webp").read_bytes(), expected.getvalue())
+        (other / "Art/Portraits/123/master.png").write_bytes(picture("yellow", 340))
+        with self.assertRaisesRegex(ValueError, "full-size painting"):
+            self.command(self.other, "export", other.name)
+        (self.other / "assets/avatar-masters/123.png").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing game portrait"):
+            self.command(self.other, "check", other.name)
+
+    def test_legacy_webp_comes_from_approved_pair_even_after_a_preview(self):
+        game_webp = self.game / "assets/resource/head/123.webp"
+        approved = picture("red", 256, "WEBP", 0)
+        self.assertNotEqual(approved, game_webp.read_bytes())
+        game_webp.write_bytes(approved)
+        self.git("-C", self.game, "commit", "-qam", "approved legacy encoder")
+        path = self.root / "config.json"
+        settings = json.loads(path.read_bytes())
+        settings["portraitBaseline"] = sources.commit(self.game, "HEAD")
+        path.write_text(json.dumps(settings))
+        game_webp.write_bytes(picture("blue", 256, "WEBP"))
+        self.git("-C", self.game, "commit", "-qam", "mismatched portrait")
+        self.assertIn("Game WebP differs", self.command(self.game, "inspect", "portrait", "123"))
+        folder = self.checkout(self.game, "portrait", "123")
+        with self.assertRaisesRegex(ValueError, "Stale exports"):
+            self.command(self.game, "check", folder.name)
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(game_webp.read_bytes(), approved)
+        master = folder / "Art/Portraits/123/master.png"
+        before = master.read_bytes()
+        master.write_bytes(picture("green", 340))
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(game_webp.read_bytes(), picture("green", 256, "WEBP", 6))
+        master.write_bytes(before)
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(game_webp.read_bytes(), approved)
+        self.assertIn("0 changes.", self.command(self.game, "check", folder.name))
+
+    def test_undo_aliased_export_restores_both_raw_sources_and_zips(self):
+        folder = self.checkout(self.game, "fighter", "456")
+        drawing = folder / "Art/Fighters/456/base/frames/0.png"
+        original = drawing.read_bytes()
+        drawing.write_bytes(picture("orange"))
+        self.command(self.game, "export", folder.name)
+        drawing.write_bytes(original)
+        self.command(self.game, "export", folder.name)
+        self.assertIn("0 changes.", self.command(self.game, "check", folder.name))
+        self.assertEqual((folder / "Art/Fighters/123/base/frames/0.png").read_bytes(), original)
+        for head in (123, 456):
+            name = f"assets/resource/fight/fight{head}.zip"
+            self.assertEqual((self.game / name).read_bytes(), (folder / "Game" / name).read_bytes())
+
+    def test_revert_original_after_interrupted_first_alias_copy(self):
+        folder = self.checkout(self.game, "fighter", "456")
+        root = folder / "Art"
+        name = "Fighters/456/base/frames/0.png"
+        twin = root / "Fighters/123/base/frames/0.png"
+        original = (root / name).read_bytes()
+        (root / name).write_bytes(picture("orange"))
+        real_write = art.write_file
+
+        def interrupt_after_twin(path, data):
+            real_write(path, data)
+            if path == twin:
+                raise OSError("after twin")
+
+        with patch.object(art, "write_file", side_effect=interrupt_after_twin), self.assertRaisesRegex(
+            OSError, "after twin"
+        ):
+            self.command(self.game, "export", folder.name)
+        self.assertEqual(twin.read_bytes(), picture("orange"))
+        self.lib.run("revert", name, cwd=root)
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(twin.read_bytes(), original)
+        self.assertEqual((root / name).read_bytes(), original)
+        self.assertIn("0 changes.", self.command(self.game, "check", folder.name))
+        self.assertEqual(sources.git(self.game, "status", "--porcelain"), "")
+
+    def test_interrupted_export_accepts_its_own_files_only(self):
+        folder = self.checkout(self.game, "fighter", "456")
+        drawing = folder / "Art/Fighters/456/base/frames/0.png"
+        drawing.write_bytes(picture("orange"))
+        real_write = art.write_file
+
+        def fail_before_drawing(path, data):
+            if path.suffix == ".png":
+                raise OSError("before first copy")
+            real_write(path, data)
+
+        def fail_after_pack(path, data):
+            real_write(path, data)
+            if path.suffix == ".zip":
+                raise OSError("after first pack")
+
+        for step in (fail_before_drawing, fail_after_pack):
+            with patch.object(art, "write_file", side_effect=step), self.assertRaises(OSError):
+                self.command(self.game, "export", folder.name)
+        drawing.write_bytes(picture("blue"))
+        self.command(self.game, "export", folder.name)
+        self.command(self.game, "check", folder.name)
+        self.assertNotIn("writing", json.loads((folder / "Game/sources.json").read_bytes()))
+        archive = self.game / "assets/resource/fight/fight456.zip"
+        with ZipFile(archive, "a") as z:
+            z.writestr("unrelated", b"manual edit")
+        drawing.write_bytes(picture("green"))
+        with self.assertRaisesRegex(ValueError, "Preserve local changes"):
+            self.command(self.game, "export", folder.name)
+        with ZipFile(archive) as z:
+            self.assertEqual(z.read("unrelated"), b"manual edit")
+
+    def test_undo_single_edit_with_and_without_playback(self):
+        seed = self.root / "seed"
+        (seed / "Metadata/shared-art.json").write_bytes(b"{}")
+        base = seed / "Fighters/123/base"
+        hashes = json.loads((base / "source.json").read_bytes())["webpSha256"]
+        playback = {f"{i}.webp": {"png": f"frames/{i}.png", "sha256": h} for i, h in hashes.items()}
+        (base / "playback.json").write_text(json.dumps(playback))
+        self.lib.run("add", "Fighters/123/base/playback.json", cwd=seed)
+        self.lib.run("commit", "-m", "independent fighters", cwd=seed)
+        (self.game / "assets/fighter-calibration/catalog.json").write_bytes(b"{}")
+        self.git("-C", self.game, "commit", "-qam", "independent fighters")
+        for head in ("123", "456"):
+            folder = self.checkout(self.game, "fighter", head)
+            root = folder / "Art"
+            name = f"Fighters/{head}/base/frames/0.png"
+            (root / name).write_bytes(picture("red"))
+            self.command(self.game, "export", folder.name)
+            self.lib.run("revert", name, cwd=root)
+            self.command(self.game, "export", folder.name)
+            self.assertIn("0 changes.", self.command(self.game, "check", folder.name))
+            if head == "123":
+                # Only the playback hash is left from the preview.
+                mapping = root / "Fighters/123/base/playback.json"
+                before = mapping.read_bytes()
+                (root / name).write_bytes(picture("blue"))
+                self.command(self.game, "export", folder.name)
+                self.lib.run("revert", name, "Fighters/123/base/source.json", cwd=root)
+                self.git("-C", self.game, "restore", "--", "assets/resource/fight/fight123.zip")
+                self.assertNotEqual(mapping.read_bytes(), before)
+                with self.assertRaisesRegex(ValueError, "Stale exports"):
+                    self.command(self.game, "check", folder.name)
+                self.command(self.game, "export", folder.name)
+                self.assertEqual(mapping.read_bytes(), before)
+                self.assertIn("0 changes.", self.command(self.game, "check", folder.name))
+            self.command(self.game, "release", folder.name)
+
+    def test_stale_coverage_allows_preview_but_blocks_publication(self):
+        import numpy as np
+
+        path = self.game / "assets/resource/fight/fight456.zip"
+        mask = self.game / "assets/fighter-calibration/coverage/fight456.npz"
+        mask.parent.mkdir()
+
+        def calibrate():
+            with ZipFile(path) as pack:
+                crc = pack.getinfo("0.webp").CRC
+            frames = np.array([[0, 0, 0, 0, crc]], dtype=np.uint32)
+            np.savez(mask, frames=frames, **{"0": np.ones((16, 16), dtype=np.uint8)})
+
+        calibrate()
+        folder = self.checkout(self.game, "fighter", "456")
+        (folder / "Art/Fighters/456/base/frames/0.png").write_bytes(picture("red"))
+        self.assertIn("Review coverage", self.command(self.game, "export", folder.name))
+        for op in (["check", folder.name], ["commit", folder.name, "-m", "stale"]):
+            with self.assertRaisesRegex(ValueError, "Stale fighter silhouette at fight456.zip:0"):
+                self.command(self.game, *op)
+        self.assertEqual(self.lib.latest(), 1)
+        calibrate()
+        self.command(self.game, "check", folder.name)
+        with patch.object(art, "discard", side_effect=PermissionError("viewer open")):
+            output = self.command(self.game, "commit", folder.name, "-m", "reviewed")
+        self.assertIn("SVN commit succeeded", output)
+        self.assertEqual(self.lib.latest(), 2)
+        self.assertFalse(self.lib.locks())
+
+    def test_repeated_exports_and_alias_drift(self):
+        folder = self.checkout(self.game, "fighter", "456")
+        first = folder / "Art/Fighters/456/base/frames/0.png"
+        twin = folder / "Art/Fighters/123/base/frames/0.png"
+        first.write_bytes(picture("green"))
+        twin.write_bytes(picture("red"))
+        with self.assertRaisesRegex(ValueError, "Conflicting shared"):
+            self.command(self.game, "export", folder.name)
+        for color in ("red", "blue"):
+            first.write_bytes(picture(color))
+            self.command(self.game, "export", folder.name)
+            self.assertEqual(twin.read_bytes(), first.read_bytes())
+            self.command(self.game, "check", folder.name)
+        catalog = self.game / "assets/fighter-calibration/catalog.json"
+        catalog.write_bytes(b'{"aliases":{}}')
+        with self.assertRaisesRegex(ValueError, "aliases differ"):
+            self.command(self.game, "commit", folder.name, "-m", "wrong group")
+        self.assertEqual(self.lib.latest(), 1)
+
+    def test_unicode_comments_and_directory_changes(self):
+        msg = "重繪老孫姿勢"
+        self.command(self.game, "checkout", "fighter", "123", "--owner", msg)
+        folder, = self.lib.checkouts.iterdir()
+        self.assertIn(msg, self.command(self.game, "status"))
+        art = folder / "Art"
+        note = folder / "Game/notes.txt"
+        note.write_text("keep this")
+        self.lib.run("propset", "art:test", "yes", "Fighters/123", cwd=art)
+        self.lib.run("rm", "Fighters/123/base/runtime", cwd=art)
+        self.command(self.game, "commit", folder.name, "-m", msg)
+        self.assertIn(msg, self.lib.run("log", "--xml", self.lib.url).decode())
+        self.assertFalse(self.lib.locks())
+        self.assertEqual(note.read_text(), "keep this")
 
     def test_settle_leaves_standalone_svn_checkouts_alone(self):
         native = self.lib.checkouts / "manual/Art"
@@ -314,17 +756,30 @@ class WorkingCopyTests(unittest.TestCase):
         folder = self.checkout(self.game, "fighter", "456")
         root = folder / "Art"
         filename = "Fighters/456/base/frames/0.png"
-        (root / filename).write_bytes(b"changed")
+        (root / filename).write_bytes(picture("red"))
         self.write(root / "Fighters/456/sheets/new.png", b"new")
         self.lib.run("add", "Fighters/456/sheets", cwd=root)
         self.assertEqual(self.lib.run("propget", "svn:needs-lock", "Fighters/456/sheets/new.png",
                                       cwd=root).strip(), b"*")
+        with self.assertRaisesRegex(ValueError, "Stale exports"):
+            self.command(self.game, "commit", folder.name, "-m", "forgot to export")
+        self.command(self.game, "export", folder.name)
+        self.command(self.game, "check", folder.name)
         self.command(self.game, "commit", folder.name, "-m", "change one pose")
         self.assertFalse(self.lib.locks())
-        self.assertEqual(self.lib.run("cat", f"{self.lib.url}/{filename}"), b"changed")
-        self.assertEqual(self.lib.run("cat", f"{self.lib.url}/{filename}@1"), bytes([0]))
+        self.assertFalse(root.exists())
+        self.assertEqual(self.lib.run("cat", f"{self.lib.url}/{filename}"), picture("red"))
+        self.assertEqual(self.lib.run("cat", f"{self.lib.url}/{filename}@1"), picture((30, 0, 80, 255)))
         second = self.checkout(self.other, "fighter", "123")
         self.assertEqual(sum(self.lib.locks().values()), 13)
+        self.assertIn("Art r1", self.command(self.other, "inspect", "fighter", "123"))
+        self.command(self.other, "export", second.name)
+        for head in (123, 456):
+            name = f"assets/resource/fight/fight{head}.zip"
+            with ZipFile(self.other / name) as latest, ZipFile(second / "Game" / name) as old:
+                self.assertEqual(latest.read("0.webp"), picture("red", fmt="WEBP"))
+                for member in set(old.namelist()) - {"0.webp"}:
+                    self.assertEqual(latest.read(member), old.read(member))
         self.command(self.other, "release", second.name)
 
     def test_review_blocks_untracked_and_out_of_scope_changes(self):

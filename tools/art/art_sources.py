@@ -4,26 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 from functools import cache
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
+from .art_svn import git
 from .bake_sprites import fighter_mirrors
 from .convert_index_ka_to_txt import parse_index_pairs
-
-
-def git(root, *args, binary=False):
-    result = subprocess.run(
-        ["git", "--no-optional-locks", "-C", str(root), *args],
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode:
-        raise ValueError((result.stderr or result.stdout).decode("utf8", "replace").strip())
-    return result.stdout if binary else result.stdout.decode("utf8").strip()
 
 
 def commit(root, ref):
@@ -58,6 +47,15 @@ def game_files(game, ref, kind, head, scope):
     if required not in present:
         raise ValueError(f"{required} is absent from this game revision.")
     return archive_files(game, ref, present)
+
+
+def approved_portrait(game, revision, head):
+    """Retrieve the approved legacy pair without trusting the branch being checked."""
+    if not revision:
+        return {}
+    paths = game_paths("portrait", head, ())
+    present = git(game, "ls-tree", "-r", "--name-only", revision, "--", *paths).splitlines()
+    return archive_files(game, revision, paths) if len(present) == 2 else {}
 
 
 def snapshot(folder, files):
@@ -137,11 +135,11 @@ def source_records(folder, files):
     for name, raw in files.items():
         if not name.startswith(folder + "/") or not name.endswith("/source.json"):
             continue
-        part = name.split("/")[-2]
-        base = f"{folder}/{part}"
+        base = name.removesuffix("/source.json")
+        part = base.removeprefix(folder + "/")
         source = json.loads(raw)
-        priority = source.get("priority", {"base": 0, "edits": 10, "moves": 20}.get(part))
-        if not isinstance(priority, int):
+        priority = source.get("priority", {"base": 0, "edits": 10, "moves": 20}.get(Path(part).name))
+        if type(priority) is not int:
             raise ValueError(f"Set an integer priority in {name}.")
         playback = json.loads(files.get(base + "/playback.json", b"null"))
         report = json.loads(files.get(base + "/report.json", b"{}"))
@@ -150,17 +148,18 @@ def source_records(folder, files):
     return sorted(records, key=lambda record: record[:2], reverse=True)
 
 
-def drawing(folder, frame, records, names):
+def drawing(folder, frame, records, names, *, latest=False):
     i = frame["stored"]
     for _, part, source, playback, poses in records:
-        if source["webpSha256"].get(str(i)) != frame["sha256"]:
+        digest = source["webpSha256"].get(str(i))
+        if not digest or (not latest and digest != frame["sha256"]):
             continue
         base = f"{folder}/{part}/"
         key = i
         reflect = frame.get("facing", "").startswith("left") and source.get("mirrorSource")
         if reflect:
             key = frame["right"]
-        result = {"part": part, "mirror": i != frame["id"] or bool(reflect)}
+        result = {"part": part, "mirror": i != frame["id"] or bool(reflect), "sourceSha256": digest}
         if isinstance(playback, list):
             if key >= len(playback):
                 # Unused strips in old packs can have export hashes and no editable layers.
@@ -171,6 +170,8 @@ def drawing(folder, frame, records, names):
             if layer in names:
                 result["fx"] = layer
             pose = poses.get(k, {})
+            if "offset" in pose:
+                result["offset"] = pose["offset"]
             if "native" in pose:
                 result["native"] = base + pose["native"]
             if "goldFrom" in pose:
@@ -186,14 +187,14 @@ def drawing(folder, frame, records, names):
     return {"part": "unmatched"}
 
 
-def resolve_fighter(folder, pack, records, names):
+def resolve_fighter(folder, pack, records, names, *, latest=False):
     matches, frames = {}, {}
     for i, position in pack["frames"].items():
         stored = position["stored"]
         frame = dict(
             position, id=i, sha256=pack["hashes"][stored], storedPivot=pack["pivots"][stored]
         )
-        frame.update(drawing(folder, frame, records, names))
+        frame.update(drawing(folder, frame, records, names, latest=latest))
         if stored == i:
             matches.setdefault(frame["part"], []).append(i)
         frames[i] = frame
@@ -202,10 +203,12 @@ def resolve_fighter(folder, pack, records, names):
         "density": pack["density"],
         "matches": matches,
         "frames": frames,
+        "different": [i for i, f in frames.items() if i == f["stored"]
+                      and f.get("sourceSha256") != f["sha256"]],
     }
 
 
-def lookup(root, scope, files):
+def lookup(root, scope, files, *, latest=False):
     """Read only source files under the selected paths, in an export or working copy."""
     @cache
     def drawing_hash(name):
@@ -218,8 +221,14 @@ def lookup(root, scope, files):
             name = folder + "/master.png"
             if not (root / name).is_file():
                 raise ValueError(f"Missing portrait {name}")
-            same = (root / name).read_bytes() == files[f"assets/avatar-masters/{int(head)}.png"]
-            result[folder] = {"master": name, "same": same}
+            game_master = f"assets/avatar-masters/{int(head)}.png"
+            if game_master not in files:
+                raise ValueError(f"Missing game portrait {game_master}.")
+            original = folder + "/reference.png"
+            result[folder] = {
+                "master": name, "same": (root / name).read_bytes() == files[game_master],
+                "original": original if (root / original).is_file() else name,
+            }
             continue
         pack = files.get(f"assets/resource/fight/fight{head}.zip")
         if pack is None:
@@ -233,7 +242,7 @@ def lookup(root, scope, files):
         parts = source_records(folder, metadata)
         if not parts:
             raise ValueError(f"Missing source records in {folder}")
-        asset = resolve_fighter(folder, layout(pack), parts, paths)
+        asset = resolve_fighter(folder, layout(pack), parts, paths, latest=latest)
         # Several distinct pose names may be byte-identical held drawings.
         for frame in asset["frames"].values():
             if "body" in frame:
@@ -244,7 +253,9 @@ def lookup(root, scope, files):
 
 def matched(result):
     return bool(result) and all(
-        item.get("same", True) and "unmatched" not in item.get("matches", {})
+        item.get("same", True) and item.get("runtimeSame", True)
+        and not item.get("absent") and not item.get("different")
+        and "unmatched" not in item.get("matches", {})
         for item in result.values()
     )
 
@@ -252,7 +263,11 @@ def matched(result):
 def show_sources(result):
     for folder, item in result.items():
         if "same" in item:
-            print(" ", folder, "matching master" if item["same"] else "REFERENCE ONLY, master differs")
+            print(" ", folder, "matching master" if item["same"] else "game master differs")
+            if "runtimeSame" in item:
+                print("  Matching game WebP" if item["runtimeSame"] else "  Game WebP differs")
+            label = "Full-size original" if item["original"] != item["master"] else "Original painting"
+            print(f"  {label}  {item['original']}")
         elif item.get("absent"):
             print(" ", folder, "absent from this game commit")
         else:
@@ -263,6 +278,8 @@ def show_sources(result):
                   f"{mirrored} mirrored | {counts}")
             if "unmatched" in item["matches"]:
                 print("  REFERENCE ONLY for unmatched frames. Use the game reference.")
+            elif item.get("different"):
+                print("  Game WebPs differ from the latest originals at", *item["different"])
 
 
 def show_frame(asset, number):

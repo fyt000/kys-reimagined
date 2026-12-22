@@ -5,13 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import tempfile
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
-from . import art_sources as sources
-from .art_svn import config
-from .settle import settle
+from . import art_export, art_sources as sources
+from .art_svn import config, write_file
+from .settle import install_settle, settle
 
 
 def number(text):
@@ -27,6 +28,32 @@ def status(library, game):
     for (owner, message), count in locks.items():
         print(f"  {count} | {owner} | {message}")
     print("Locked files", sum(locks.values()))
+
+
+def discard(folder):
+    # TemporaryDirectory handles SVN's read-only pristine files on Windows.
+    with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+        folder.rename(Path(tmp) / "discarded")
+
+
+def snapshot_digest(folder):
+    digest = sha256()
+    for path in sorted(folder.rglob("*")):
+        if path.is_file() and path != folder / "sources.json":
+            digest.update(path.relative_to(folder).as_posix().encode())
+            digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def check_group(scope, files):
+    if not scope[0].startswith("Fighters/"):
+        return
+    catalog = json.loads(files.get("assets/fighter-calibration/catalog.json", b"{}"))
+    aliases = {int(k): v for k, v in catalog.get("aliases", {}).items()}
+    head = int(Path(scope[0]).name)
+    group = [head] + sorted(int(a) for a, owner in aliases.items() if owner == head)
+    if head in aliases or [f"Fighters/{i:03}" for i in group] != scope:
+        raise ValueError("Game aliases differ from SVN shared-art.json for " + scope[0])
 
 
 def find_reference(library, scope, files, latest, pinned, temp):
@@ -78,20 +105,30 @@ def prepare(library, game, args):
     editing = args.command == "checkout"
     key = f"{args.kind}-{Path(scope[0]).name}"
     if editing:
+        check_group(scope, files)
         for owner, message in library.locks(scope):
             raise ValueError(f"{key} already locked by {owner} | {message}. For review, run\n"
                              f"python -m tools art reference {args.kind} {args.number:03}")
     library.checkouts.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=library.checkouts) as tmp:
+        staging = Path(tmp) / "draft"
         if editing:
+            install_settle(game)
             revision = latest
-            root = Path(tmp) / "Art"
+            root = staging / "Art"
+            staging.mkdir()
             library.checkout(root, scope, revision)
-            assets = sources.lookup(root, scope, files)
+            assets = sources.lookup(root, scope, files, latest=True)
         else:
             revision, root, assets = find_reference(
                 library, scope, files, latest, args.art_rev, Path(tmp)
             )
+        if args.kind == "portrait":
+            asset = assets[scope[0]]
+            approved = sources.approved_portrait(game, library.portrait_baseline, args.number)
+            outputs = art_export.portrait(root, game, args.number, asset, set(), approved=approved)
+            runtime = f"assets/resource/head/{args.number}.webp"
+            asset["runtimeSame"] = files.get(runtime) == outputs[game / runtime]
         print(f"Art r{revision} | Game {commit[:10]} | committed files only")
         sources.show_sources(assets)
         if args.command == "inspect":
@@ -99,29 +136,121 @@ def prepare(library, game, args):
                 sources.show_frame(assets[f"Fighters/{args.number:03}"], args.frame)
             return
         if editing and not sources.matched(assets):
-            raise ValueError("Latest SVN sources differ. Use 'art reference' to inspect older art.")
-        folder = Path(tempfile.mkdtemp(prefix=key + "-" if editing else "reference-" + key + "-",
-                                       dir=library.checkouts))
-        art = folder / "Art"
-        root.rename(art)
-    sources.snapshot(folder / "Game", files)
-    metadata = dict(game=str(game), game_commit=commit, art_revision=revision,
-                    kind=args.kind, head=args.number, assets=assets)
-    (folder / "Game/sources.json").write_text(
-        json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+            print("Latest SVN artwork differs from this branch. Review before exporting. "
+                  "Use 'art reference' for the historical drawings.")
+        if not editing:
+            staging.mkdir()
+            root.rename(staging / "Art")
+        else:
+            # Preserve the exact bytes (including PNG and JSON formatting) for
+            # generated sidecars when an artist restores the original drawing.
+            for owner in scope:
+                for path in (root / owner).rglob("*"):
+                    if path.name in ("master.png", "source.json", "playback.json"):
+                        files["Original/" + path.relative_to(root).as_posix()] = path.read_bytes()
+        sources.snapshot(staging / "Game", files)
+        metadata = dict(game=str(game), game_commit=commit, art_revision=revision,
+                        kind=args.kind, head=args.number, assets=assets,
+                        snapshot=snapshot_digest(staging / "Game"), portrait_baseline=library.portrait_baseline)
+        (staging / "Game/sources.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        # Publish the complete manifest before the first lock can be taken.
+        destination = library.checkouts if editing else library.checkouts / "references"
+        destination.mkdir(exist_ok=True)
+        folder = destination / f"{key}-{Path(tmp).name}"
+        staging.rename(folder)
+    art = folder / "Art"
     print("Game reference and sources.json", folder / "Game")
     if sources.git(game, "status", "--porcelain", "--", *sources.game_paths(args.kind, args.number, scope)):
         print("Uncommitted game changes are excluded from the reference.")
     if editing:
-        library.lock(art, scope, f"{folder.name} | {game.name} | {args.owner}")
+        try:
+            library.lock(art, scope, f"{folder.name} | {game.name} | {args.owner}")
+        except (ValueError, OSError, KeyboardInterrupt):
+            # The checkout is fresh. Keep it for recovery if rollback was incomplete.
+            if not library.release(art, dry_run=True):
+                discard(folder)
+            raise
         print("Locked for editing", art)
+        print(f"  python -m tools art export {folder.name}  # Generate game files after editing")
         print(f"  python -m tools art check {folder.name}  # Review")
         print(f"  python -m tools art release {folder.name}  # Pause and keep draft")
     else:
         print("Reference only, no locks", art)
         if args.layers:
             layers(folder, scope[0], assets[scope[0]])
+
+
+def review(folder, game, record, changed, *, export):
+    art = folder / "Art"
+    generated = record.setdefault("exports", {})
+    # A previous export may have stopped between two atomic file replacements.
+    # Adopt only the planned writes that actually reached disk.
+    for name, digest in record.pop("writing", {}).items():
+        path = (game if name.startswith("assets/") else art) / name
+        if path.is_file() and sha256(path.read_bytes()).hexdigest() == digest:
+            generated[name] = digest
+    scope = list(record["assets"])
+    paths = sources.game_paths(record["kind"], record["head"], scope)
+    files = {name: (game / name).read_bytes() for name in paths if (game / name).is_file()}
+    check_group(scope, files)
+    assets = sources.lookup(art, scope, files, latest=True)
+    if any(a.get("absent") or "unmatched" in a.get("matches", {}) for a in assets.values()):
+        raise ValueError("Missing pack or source mapping. Review the game and SVN frame IDs.")
+    if record["kind"] == "portrait":
+        asset = assets[scope[0]]
+        previous = record["assets"][scope[0]]
+        if previous["original"] != previous["master"] and asset["original"] == asset["master"]:
+            raise ValueError("Keep the full-size portrait original.")
+        approved = sources.approved_portrait(game, record.get("portrait_baseline"), record["head"])
+        updates = art_export.portrait(art, game, record["head"], asset, changed,
+                                      approved=approved, exported=record.get("exports"))
+        asset["runtimeSame"] = files.get(paths[1]) == updates[game / paths[1]]
+    else:
+        updates = art_export.fighters(art, game, assets, record, changed)
+        candidate = updates.get(game / paths[0], files[paths[0]])
+        art_export.validate_fighter(Path(scope[0]).name, candidate, files, preview=export)
+    sources.show_sources(assets)
+    pending = {p: data for p, data in updates.items() if not p.is_file() or p.read_bytes() != data}
+    if not export:
+        if pending or not sources.matched(assets):
+            raise ValueError(f"Stale exports. Run python -m tools art export {folder.name}")
+        return
+    # Keep the original snapshot immutable. Only replace game files from that
+    # snapshot or a previous export of this draft, never unrelated local edits.
+    planned = {}
+    writing = {}
+    for path, data in updates.items():
+        if path.is_relative_to(art):
+            name = path.relative_to(art).as_posix()
+        elif path in pending:
+            name = path.relative_to(game).as_posix()
+            snapshot = folder / "Game" / name
+            if (snapshot.is_file() and name not in files) or (
+                name in files and (not snapshot.exists() or files[name] != snapshot.read_bytes())
+                and sha256(files[name]).hexdigest() != generated.get(name)
+            ):
+                raise ValueError(f"Preserve local changes to {name} before exporting.")
+        else:
+            continue
+        planned[name] = sha256(data).hexdigest()
+        if path in pending:
+            writing[name] = planned[name]
+
+    def save():
+        manifest = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+        write_file(folder / "Game/sources.json", manifest.encode())
+
+    if writing:
+        record["writing"] = writing
+        save()
+    for path, data in pending.items():
+        write_file(path, data)
+        print("  Exported", path)
+    generated.update(planned)
+    record.pop("writing", None)
+    save()
 
 
 def finish(library, game, args):
@@ -140,11 +269,10 @@ def finish(library, game, args):
     print(f"Art r{record['art_revision']} | Game {record['game_commit'][:10]} | {art}")
     for item, path in changed:
         print(f"  {item} {path}")
-    if changed:
-        paths = sources.game_paths(record["kind"], record["head"], scope)
-        files = {name: (game / name).read_bytes() for name in paths if (game / name).is_file()}
-        print("Comparing draft source records with this game worktree, including uncommitted exports.")
-        sources.show_sources(sources.lookup(art, scope, files))
+    review(folder, game, record, {path for _, path in changed}, export=args.command == "export")
+    if args.command == "export":
+        print(f"Review the game changes and run python -m tools art check {folder.name}")
+        return
     if args.command == "check":
         print(len(changed), "changes. SVN locks are current.")
         if changed:
@@ -153,7 +281,15 @@ def finish(library, game, args):
         return
     if not changed or not args.message.strip():
         raise ValueError("Provide changes and a commit message.")
-    print(library.run("commit", "-m", args.message, "--", *scope, cwd=art).decode().strip())
+    print(library.run("commit", "--", *scope, cwd=art, message=args.message)
+          .decode("utf-8", "replace").strip())
+    try:
+        if (not library.run("status", "--no-ignore", "--ignore-externals", cwd=art).strip()
+                and set(folder.iterdir()) == {art, folder / "Game"}
+                and snapshot_digest(folder / "Game") == record["snapshot"]):
+            discard(folder)
+    except (OSError, ValueError) as exc:
+        print(f"SVN commit succeeded. Could not finish cleaning {folder}: {exc}")
     print("Validate and commit the game exports in Git, then check the source match.")
     print(f"  python -m tools art inspect {record['kind']} {record['head']:03}")
 
@@ -180,10 +316,11 @@ def main(argv=None):
     for command in (view, ref):
         command.add_argument("--art-rev", type=int, help="Pin SVN revision instead of searching history")
     check = commands.add_parser("check", help="Review local changes, scope and active SVN locks")
+    export = commands.add_parser("export", help="Update game files and hashes from the locked artwork")
     commit = commands.add_parser("commit", help="Commit the reviewed SVN changes and release locks")
     commit.add_argument("-m", "--message", required=True)
     release = commands.add_parser("release", help="Release this working copy's locks and keep the draft")
-    for command in (check, commit, release):
+    for command in (check, commit, release, export):
         command.add_argument("folder", help="Working copy folder name printed by checkout")
     args = parser.parse_args(argv)
     game = Path.cwd().resolve()

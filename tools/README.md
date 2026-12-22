@@ -113,7 +113,7 @@ Each melee effect has its own `meleeImpact` clip at the existing pivot. Projecti
 
 The optional [art command](art/art.py) matches game exports to fighter drawings and portrait masters in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
 
-Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH.
+Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH. Set `portraitBaseline` to the full Git commit ID of the approved historical portraits. For an unchanged native master the exporter reuses that revision's WebP exactly. Without a baseline it uses Q80 encoding.
 
 ```powershell
 python -m tools art status
@@ -124,11 +124,21 @@ python -m tools art checkout portrait 058 --owner portrait-revision
 
 `inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. A reference export can include a compatible layer ZIP for [fighter_masks](art/fighter_masks.py).
 
-`checkout` locks the current source files in a new sparse SVN working copy, including any other heads in the same `Metadata/shared-art.json` group. Edit only `Art/`. The sibling `Game/sources.json` records the game commit, SVN revision, stored frame numbers, pivots and source paths. Use `svn add` on reviewed new paths. Run `python -m tools art check FOLDER` with the folder name printed by checkout. Finish with `python -m tools art commit FOLDER -m "Describe the source change"` or `python -m tools art release FOLDER` to keep an unpublished draft. Game exports need a separate Git commit.
+`checkout` locks the latest SVN drawings for the whole shared group. It warns when the branch has older artwork. Edit only the locked `Art/` copy. For portraits, edit the printed original. When `reference.png` exists it is the full-size painting for both sizes. For fighters, `Game/sources.json` maps each stored frame to its packed body and optional FX. Update the body layer when revising a native painting. Use `svn add` for reviewed new files.
 
-Before retiring a worktree, `python -m tools art settle --dry-run` lists its remaining locks. Run `python -m tools art settle` to release them. It keeps the private working copies and writes `recovery.txt` next to each released draft. Only checkouts associated with this worktree by `art checkout` are included. Settlement never commits artwork.
+Use the folder name printed by checkout. The [exporter](art/art_export.py) uses Pillow to rebuild changed Q80 frames, held uses and aliases or both portrait sizes. Review branch differences before exporting. Export also brings older game files up to date from SVN and protects unrelated local edits. To undo a preview, restore the original drawing and export again.
 
-Run `python -m unittest discover -s tests -p 'test_art.py'` for the [art fixtures](../tests/test_art.py). With both `svn` and `svnadmin` on PATH the tests also exercise two linked Git worktrees against a temporary SVN repository.
+```powershell
+python -m tools art export FOLDER
+python -m tools art check FOLDER
+python -m tools art commit FOLDER -m "Describe the reviewed art"
+```
+
+Keep repeated moves identical. A preview can have outdated [coverage](#separate-held-weapons-from-painted-effects). Resolve the reported masks and trails before `check` or `commit`. The latter checks the exports again, commits SVN and removes clean completed copies. Commit approved game exports separately in Git. To keep a draft and unlock it, use `python -m tools art release FOLDER`.
+
+Before retiring a worktree, `python -m tools art settle --dry-run` lists its locks. Run `python -m tools art settle` to release them and retain drafts with a `recovery.txt` note. Settlement never commits artwork. Checkout also saves this command at `git rev-parse --git-path kys-art-settle.pyz` so T3 can still run it after a branch switch.
+
+Run `python -m unittest discover -s tests -p 'test_art.py'` for the [art fixtures](../tests/test_art.py). With `svn` and `svnadmin` on PATH or in the configured client directory, the tests exercise two linked Git worktrees against a temporary SVN repository.
 
 ## Fighter calibration
 
