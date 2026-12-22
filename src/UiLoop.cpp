@@ -41,7 +41,7 @@ void UiLoop::start(UiTask<> task)
     assert(!active_ && "UI event loops cannot nest; use co_await");
     active_ = this;
     context_.restart();
-    frameStart_ = Clock::now();
+    frameStart_ = workStart_ = Clock::now();
     nextAnimationTick_ = fixedStep_ ? frameStart_ + interval_ : frameStart_;
     running_.emplace(supervise(std::move(task), boost::asio::executor_arg, executor()));
 }
@@ -88,7 +88,8 @@ UiTask<> UiLoop::pump()
     {
         co_await frameRequested_;
         frame_();
-        frameStart_ = fixedStep_ ? nextAnimationTick_ : Clock::now();
+        workStart_ = Clock::now();
+        frameStart_ = fixedStep_ ? nextAnimationTick_ : workStart_;
         if (frameStart_ >= nextAnimationTick_)
         {
             nextAnimationTick_ += interval_;

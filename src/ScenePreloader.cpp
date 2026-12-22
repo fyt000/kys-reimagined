@@ -461,7 +461,7 @@ UiTask<void> LoadQueue::checkpoint() const
     const auto budget = priority_ == Priority::Background || input == PendingInput::Motion ? MotionBudget : IdleBudget;
     if (input == PendingInput::Action) co_await loop.nextAnimationTick();
     // Other consumers woken on the same tick may have spent this frame's budget.
-    while (running() && std::chrono::steady_clock::now() - loop.frameStart() + StepReserve >= budget)
+    while (running() && loop.elapsedWork() + StepReserve >= budget)
         co_await loop.nextAnimationTick();
 }
 

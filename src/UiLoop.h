@@ -26,6 +26,9 @@ public:
     UiTask<> nextAnimationTick() { return animationTick_.wait(); }
     UiTask<> nextDisplayFrame() { return displayFrame_.wait(); }
     auto frameStart() const { return frameStart_; }
+    // Studio advances presentation by a fixed step even when writing a frame
+    // takes longer. Loading budgets still measure real work in this frame.
+    auto elapsedWork() const { return Clock::now() - workStart_; }
     bool inputPending() const { return inputPending_(); }
     boost::asio::any_io_executor executor() { return context_.get_executor(); }
 #ifndef __EMSCRIPTEN__
@@ -50,7 +53,7 @@ private:
     std::function<bool()> inputPending_;
     Clock::duration interval_;
     bool fixedStep_;
-    Clock::time_point nextAnimationTick_, frameStart_;
+    Clock::time_point nextAnimationTick_, frameStart_, workStart_;
     UiInput<bool> frameRequested_;
     std::optional<boost::cobalt::promise<void>> running_;
 

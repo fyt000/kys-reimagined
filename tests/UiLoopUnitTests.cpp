@@ -58,6 +58,18 @@ TEST_CASE("Animation and timer waits unwind on cancellation without speeding up 
     CHECK(frames == 11);
 }
 
+TEST_CASE("Fixed presentation time is independent of the asset loading budget", "[ui][coroutine]")
+{
+    UiLoop loop([] {}, 1h, true);
+    auto flow = [&]() -> UiTask<> {
+        const auto start = loop.frameStart();
+        co_await loop.nextDisplayFrame();
+        CHECK(loop.frameStart() - start == 1h);
+        CHECK(loop.elapsedWork() >= 0ns);
+    };
+    runUi(loop, flow());
+}
+
 TEST_CASE("Frame and application failures propagate after cleanup and leave the loop reusable", "[ui][coroutine]")
 {
     bool frameFails{}, destroyed{};
