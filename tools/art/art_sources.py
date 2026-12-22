@@ -20,6 +20,8 @@ def commit(root, ref):
 
 
 def game_paths(kind, head, scope):
+    if kind == "item":
+        return [f"assets/resource/item/{head}.webp"]
     if kind == "portrait":
         return [f"assets/avatar-masters/{head}.png", f"assets/resource/head/{head}.webp"]
     result = ["assets/resource/fight/fight" + s.split("/")[-1] + ".zip" for s in scope]
@@ -43,7 +45,7 @@ def archive_files(repo, ref, names):
 def game_files(game, ref, kind, head, scope):
     paths = game_paths(kind, head, scope)
     present = git(game, "ls-tree", "-r", "--name-only", ref, "--", *paths).splitlines()
-    required = paths[0] if kind == "portrait" else f"assets/resource/fight/fight{head:03}.zip"
+    required = f"assets/resource/fight/fight{head:03}.zip" if kind == "fighter" else paths[0]
     if required not in present:
         raise ValueError(f"{required} is absent from this game revision.")
     return archive_files(game, ref, present)
@@ -217,17 +219,18 @@ def lookup(root, scope, files, *, latest=False):
     result = {}
     for folder in scope:
         head = folder.split("/")[-1]
-        if folder.startswith("Portraits/"):
-            name = folder + "/master.png"
+        if folder.startswith(("Portraits/", "Items/")):
+            kind = "item" if folder.startswith("Items/") else "portrait"
+            name = folder + ("/master.webp" if kind == "item" else "/master.png")
             if not (root / name).is_file():
-                raise ValueError(f"Missing portrait {name}")
-            game_master = f"assets/avatar-masters/{int(head)}.png"
+                raise ValueError(f"Missing {kind} {name}")
+            game_master = game_paths(kind, int(head), scope)[0]
             if game_master not in files:
-                raise ValueError(f"Missing game portrait {game_master}.")
+                raise ValueError(f"Missing game {kind} {game_master}.")
             original = folder + "/reference.png"
             result[folder] = {
                 "master": name, "same": (root / name).read_bytes() == files[game_master],
-                "original": original if (root / original).is_file() else name,
+                "original": original if kind == "portrait" and (root / original).is_file() else name,
             }
             continue
         pack = files.get(f"assets/resource/fight/fight{head}.zip")
@@ -266,7 +269,7 @@ def show_sources(result):
             print(" ", folder, "matching master" if item["same"] else "game master differs")
             if "runtimeSame" in item:
                 print("  Matching game WebP" if item["runtimeSame"] else "  Game WebP differs")
-            label = "Full-size original" if item["original"] != item["master"] else "Original painting"
+            label = "Full-size original" if item["original"] != item["master"] else "Original"
             print(f"  {label}  {item['original']}")
         elif item.get("absent"):
             print(" ", folder, "absent from this game commit")

@@ -283,6 +283,8 @@ foreach ($pkg in $selectedPackages) {
             # Standalone archives carry notices. Releases bundle them in LICENSES.txt.
             if ($relative -like 'licenses/*.txt') { continue }
             if ($pkg.id -eq 'audio' -and $relative -like 'music/*.mid' -and $relative -notin $musicFiles) { continue }
+            # Git owns the complete item group, including its index. Don't restore retired icons.
+            if ($pkg.id -eq 'legacy-sprites' -and $relative -like 'resource/item/*') { continue }
             if ($pkg.id -eq 'legacy-sprites' -and $relative -match '^resource/fight/fight(\d+)\.zip$' -and
                 [int]$Matches[1] -notin $fighterHeads) { continue }
             $destPath = Get-StagingPath $relative

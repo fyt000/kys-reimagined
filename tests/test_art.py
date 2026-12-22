@@ -279,6 +279,9 @@ class WorkingCopyTests(unittest.TestCase):
         self.run_cli("svnadmin", "create", svn_repo)
         self.run_cli("svn", "checkout", "-q", svn_repo.as_uri(), seed)
         self.write(seed / "Metadata/shared-art.json", b'{"123":"456"}')
+        icon = picture("green", 80, "WEBP", 0)
+        self.write(seed / "Items/037/master.webp", icon)
+        self.write(self.game / "assets/resource/item/37.webp", icon)
         self.write(seed / "Portraits/123/master.png", picture("red", 340))
         self.write(self.game / "assets/avatar-masters/123.png", picture("red", 340))
         self.write(self.game / "assets/resource/head/123.webp", picture("red", 256, "WEBP", 6))
@@ -293,9 +296,10 @@ class WorkingCopyTests(unittest.TestCase):
             self.write(part / "runtime/sprites@2x", b"")
             for i in ids:
                 self.write(part / f"frames/{i}.png", picture((30, i, 80, 255)))
-        self.run_cli("svn", "add", "-q", seed / "Fighters", seed / "Portraits", seed / "Metadata")
+        self.run_cli("svn", "add", "-q", seed / "Fighters", seed / "Portraits", seed / "Items", seed / "Metadata")
         self.run_cli("svn", "propset", "svn:auto-props", "* = svn:needs-lock=*", seed / "Fighters")
         self.run_cli("svn", "propset", "svn:needs-lock", "yes", *seed.rglob("*.png"))
+        self.run_cli("svn", "propset", "svn:needs-lock", "yes", seed / "Items/037/master.webp")
         self.run_cli("svn", "commit", "-q", "-m", "seed", seed)
         path = self.root / "config.json"
         path.write_text(json.dumps({"repository": svn_repo.as_uri(), "checkouts": "copies"}))
@@ -542,6 +546,35 @@ class WorkingCopyTests(unittest.TestCase):
         (self.other / "assets/avatar-masters/123.png").unlink()
         with self.assertRaisesRegex(ValueError, "Missing game portrait"):
             self.command(self.other, "check", other.name)
+
+    def test_item_export_preserves_webp_bytes_and_locks_only_that_icon(self):
+        self.assertIn("Items/037/master.webp", self.command(self.game, "inspect", "item", "37"))
+        folder = self.checkout(self.game, "item", "037")
+        self.assertEqual(sum(self.lib.locks().values()), 1)
+        with self.assertRaisesRegex(ValueError, "already locked"):
+            self.checkout(self.other, "item", "37")
+        icon = folder / "Art/Items/037/master.webp"
+        path = self.game / "assets/resource/item/37.webp"
+        before = path.read_bytes()
+        icon.write_bytes(picture("red", 80))
+        with self.assertRaisesRegex(ValueError, "Invalid WebP"):
+            self.command(self.game, "export", folder.name)
+        self.assertEqual(path.read_bytes(), before)
+        replacement = picture("red", 80, "WEBP", 0)
+        icon.write_bytes(replacement)
+        with self.assertRaisesRegex(ValueError, "Stale exports"):
+            self.command(self.game, "check", folder.name)
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(path.read_bytes(), replacement)
+        self.command(self.game, "commit", folder.name, "-m", "redraw item")
+        self.assertFalse(self.lib.locks())
+        self.assertEqual(self.lib.run("cat", self.lib.url + "/Items/037/master.webp"), replacement)
+        self.assertIn("Art r1", self.command(self.other, "inspect", "item", "37"))
+        draft = self.checkout(self.other, "item", "37")
+        self.command(self.other, "export", draft.name)
+        self.assertEqual((self.other / "assets/resource/item/37.webp").read_bytes(), replacement)
+        self.assertIn("0 changes.", self.command(self.other, "check", draft.name))
+        self.command(self.other, "release", draft.name)
 
     def test_legacy_webp_comes_from_approved_pair_even_after_a_preview(self):
         game_webp = self.game / "assets/resource/head/123.webp"

@@ -15,6 +15,21 @@ def encode(image, format, **options):
     return data.getvalue()
 
 
+def item(path):
+    """Verify the single-frame icon and preserve its compressed bytes."""
+    from PIL import Image
+
+    data = path.read_bytes()
+    try:
+        with Image.open(BytesIO(data), formats=["WEBP"]) as icon:
+            if icon.n_frames != 1:
+                raise ValueError(f"Expected a single-frame WebP item icon in {path}.")
+            icon.load()
+    except OSError as exc:
+        raise ValueError(f"Invalid WebP item icon in {path}.") from exc
+    return data
+
+
 def portrait(art, game, head, asset, changed, *, approved=None, exported=None):
     from PIL import Image
 

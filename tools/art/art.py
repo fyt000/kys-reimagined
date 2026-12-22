@@ -1,4 +1,4 @@
-"""Find, check out and commit private fighter and portrait sources in SVN."""
+"""Find, check out and commit private fighters, portraits and item icons in SVN."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .settle import install_settle, settle
 
 def number(text):
     if not text.isascii() or not text.isdecimal() or len(text) > 3:
-        raise argparse.ArgumentTypeError("Use a head ID such as 058.")
+        raise argparse.ArgumentTypeError("Use a head or item ID such as 058.")
     return int(text)
 
 
@@ -96,7 +96,7 @@ def layers(folder, owner, asset):
 
 
 def prepare(library, game, args):
-    if args.kind == "portrait" and (args.frame is not None or args.layers):
+    if args.kind != "fighter" and (args.frame is not None or args.layers):
         raise ValueError("--frame and --layers apply to fighters only.")
     latest = library.latest()
     scope = library.group(args.kind, args.number, latest)
@@ -198,7 +198,9 @@ def review(folder, game, record, changed, *, export):
     assets = sources.lookup(art, scope, files, latest=True)
     if any(a.get("absent") or "unmatched" in a.get("matches", {}) for a in assets.values()):
         raise ValueError("Missing pack or source mapping. Review the game and SVN frame IDs.")
-    if record["kind"] == "portrait":
+    if record["kind"] == "item":
+        updates = {game / paths[0]: art_export.item(art / assets[scope[0]]["master"])}
+    elif record["kind"] == "portrait":
         asset = assets[scope[0]]
         previous = record["assets"][scope[0]]
         if previous["original"] != previous["master"] and asset["original"] == asset["master"]:
@@ -310,8 +312,8 @@ def main(argv=None):
     edit = commands.add_parser("checkout", help="Check out and lock the entire shared art group")
     edit.add_argument("--owner", default="agent", help="Short description for the lock comment")
     for command in (view, ref, edit):
-        command.add_argument("kind", choices=("fighter", "portrait"))
-        command.add_argument("number", type=number, help="Head ID, e.g. 058")
+        command.add_argument("kind", choices=("fighter", "portrait", "item"))
+        command.add_argument("number", type=number, help="Head or item ID, e.g. 058")
         command.add_argument("--game-ref", default="HEAD", help="Game Git revision (default HEAD)")
     for command in (view, ref):
         command.add_argument("--art-rev", type=int, help="Pin SVN revision instead of searching history")

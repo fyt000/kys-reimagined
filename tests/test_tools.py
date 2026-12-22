@@ -487,11 +487,16 @@ class BootstrapTests(FileFixture):
         for name in ("tools/GameConfigCommon.ps1", "tools/content/chess_yaml_data.py", "tools/content/compile_roles.py"):
             shutil.copyfile(ROOT / name, self.write(name, ""))
         self.write("assets/resource/kit.zip", "art")
+        self.write("assets/resource/item/37.webp", "current icon")
+        self.write("assets/resource/item/index.ka", "current index")
         archive = self.write("cache/test/sprites.zip", "")
         with zipfile.ZipFile(archive, "w") as bundle:
             for head in (0, 3, 5):
                 bundle.writestr(f"resource/fight/fight{head:03}.zip", f"pack {head}")
             bundle.writestr("resource/head/5.webp", "portrait")
+            bundle.writestr("resource/item/37.webp", "old icon")
+            bundle.writestr("resource/item/38.webp", "retired icon")
+            bundle.writestr("resource/item/index.ka", "old index")
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         self.write("assets/external-runtime-assets.json", json.dumps({
             "repository": "test/fixture", "releaseTag": "test",
@@ -508,6 +513,9 @@ class BootstrapTests(FileFixture):
                 resources = self.folder / root / "resource"
                 self.assertEqual({p.name for p in (resources / "fight").iterdir()}, {"fight000.zip", f"fight{head:03}.zip"})
                 self.assertEqual((resources / "head/5.webp").read_text(), "portrait")
+                self.assertEqual((resources / "item/37.webp").read_text(), "current icon")
+                self.assertEqual((resources / "item/index.ka").read_text(), "current index")
+                self.assertFalse((resources / "item/38.webp").exists())
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
 
     def test_shared_hd_fighter_changes_reach_both_packs_on_desktop_refresh(self):

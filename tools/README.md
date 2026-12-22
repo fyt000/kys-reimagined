@@ -111,7 +111,7 @@ Each melee effect has its own `meleeImpact` clip at the existing pivot. Projecti
 
 ## Private art library
 
-The optional [art command](art/art.py) matches game exports to fighter drawings and portrait masters in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
+The optional [art command](art/art.py) matches game exports to fighter drawings, portrait masters and item icons in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
 
 Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH. Set `portraitBaseline` to the full Git commit ID of the approved historical portraits. For an unchanged native master the exporter reuses that revision's WebP exactly. Without a baseline it uses Q80 encoding.
 
@@ -120,11 +120,14 @@ python -m tools art status
 python -m tools art inspect fighter 058 --frame 0
 python -m tools art reference fighter 058 --layers
 python -m tools art checkout portrait 058 --owner portrait-revision
+python -m tools art checkout item 037 --owner sword-icon
 ```
 
 `inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. A reference export can include a compatible layer ZIP for [fighter_masks](art/fighter_masks.py).
 
 `checkout` locks the latest SVN drawings for the whole shared group. It warns when the branch has older artwork. Edit only the locked `Art/` copy. For portraits, edit the printed original. When `reference.png` exists it is the full-size painting for both sizes. For fighters, `Game/sources.json` maps each stored frame to its packed body and optional FX. Update the body layer when revising a native painting. Use `svn add` for reviewed new files.
+
+For items, use the 物品ID from [chess_items.yaml](../config/chess_items.yaml). Edit `Items/037/master.webp` in the locked copy. Export validates the WebP and copies its bytes to `assets/resource/item/37.webp`. The shared `index.ka` stays untouched.
 
 Use the folder name printed by checkout. The [exporter](art/art_export.py) uses Pillow to rebuild changed Q80 frames, held uses and aliases or both portrait sizes. Review branch differences before exporting. Export also brings older game files up to date from SVN and protects unrelated local edits. To undo a preview, restore the original drawing and export again.
 

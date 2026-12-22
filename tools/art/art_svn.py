@@ -91,6 +91,8 @@ class Library:
 
     def group(self, kind, number, revision):
         head = f"{number:03}"
+        if kind == "item":
+            return [f"Items/{head}"]
         if kind == "portrait":
             return [f"Portraits/{head}"]
         aliases = self.aliases(revision)
