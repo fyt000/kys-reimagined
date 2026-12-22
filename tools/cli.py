@@ -14,6 +14,7 @@ GROUPS = {
         "export-synergies": ("content.generate_synergy_csvs", "Export both directions of pool membership"),
     },
     "Art and sound": {
+        "art": ("art.art", "Inspect or check out private SVN artwork for this worktree"),
         "audit-fighters": ("art.audit_chess_fight_frames", "Report missing fighter frames and styles as JSON"),
         "view-fighter": ("art.fight_frame_viewer", "Inspect fighter frames and offsets in Tk"),
         "capture-fighters": ("art.capture_fighters", "Render fixed fighter poses and selection boxes in Studio"),

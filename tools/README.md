@@ -109,6 +109,25 @@ Run `python -m tools.art.pack_impacts --melee` for all melee hits configured in 
 
 Each melee effect has its own `meleeImpact` clip at the existing pivot. Projectile and fan attacks, including equipment conversions, still use `impact`. Chains can supply `chainImpact`. A base sheet refresh preserves the separate melee layer. Run `./bootstrap.ps1 -Profile full` to stage the results.
 
+## Private art library
+
+The optional [art command](art/art.py) matches game exports to fighter drawings and portrait masters in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
+
+Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH.
+
+```powershell
+python -m tools art status
+python -m tools art inspect fighter 058 --frame 0
+python -m tools art reference fighter 058 --layers
+python -m tools art checkout portrait 058 --owner portrait-revision
+```
+
+`inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. A reference export can include a compatible layer ZIP for [fighter_masks](art/fighter_masks.py).
+
+`checkout` locks the current source files in a new sparse SVN working copy, including any other heads in the same `Metadata/shared-art.json` group. Edit only `Art/`. The sibling `Game/sources.json` records the game commit, SVN revision, stored frame numbers, pivots and source paths. Use `svn add` on reviewed new paths. Run `python -m tools art check FOLDER` with the folder name printed by checkout. Finish with `python -m tools art commit FOLDER -m "Describe the source change"` or `python -m tools art release FOLDER` to keep an unpublished draft. Game exports need a separate Git commit.
+
+Run `python -m unittest discover -s tests -p 'test_art.py'` for the [art fixtures](../tests/test_art.py). With both `svn` and `svnadmin` on PATH the tests also exercise two linked Git worktrees against a temporary SVN repository.
+
 ## Fighter calibration
 
 ### Edit in the desktop game
