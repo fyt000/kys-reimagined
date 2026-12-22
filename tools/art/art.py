@@ -11,6 +11,7 @@ from zipfile import BadZipFile, ZipFile
 
 from . import art_sources as sources
 from .art_svn import config
+from .settle import settle
 
 
 def number(text):
@@ -124,16 +125,11 @@ def prepare(library, game, args):
 
 
 def finish(library, game, args):
-    folder = (library.checkouts / args.folder).resolve()
-    if folder.parent != library.checkouts:
-        raise ValueError("Use the checkout folder printed by 'art checkout'.")
-    record = json.loads((folder / "Game/sources.json").read_bytes())
+    folder = library.checkouts / args.folder
+    record = library.working_copy(folder, game)
     art = folder / "Art"
-    if Path(record["game"]) != game or not (art / ".svn").is_dir():
+    if record is None:
         raise ValueError("Expected an SVN art working copy from this game worktree.")
-    url = library.run("info", "--show-item", "url", cwd=art).decode().strip()
-    if url != library.url:
-        raise ValueError("The working copy belongs to another art repository.")
     if args.command == "release":
         print(f"Released {library.release(art)} locks. Draft retained at {art}")
         return
@@ -169,6 +165,8 @@ def main(argv=None):
     setup = commands.add_parser("setup", help="Connect this clone and its worktrees to a private library")
     setup.add_argument("config", type=Path, help="Path to the private art configuration JSON")
     commands.add_parser("status", help="Show active SVN locks across all worktrees")
+    cleanup = commands.add_parser("settle", help="Release this worktree's art locks and retain its drafts")
+    cleanup.add_argument("--dry-run", action="store_true", help="List affected drafts without unlocking")
     view = commands.add_parser("inspect", help="Match committed game art without taking locks")
     view.add_argument("--frame", type=int, help="Show the drawing and held poses for one frame")
     ref = commands.add_parser("reference", help="Export matching sources without a working copy")
@@ -190,6 +188,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     game = Path.cwd().resolve()
     try:
+        if args.command == "settle":
+            return settle(game, dry_run=args.dry_run)
         if args.command == "setup":
             library = config(game, args.config)
             revision = library.latest()

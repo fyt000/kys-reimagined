@@ -10,7 +10,7 @@ from contextlib import chdir, redirect_stdout
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from tools.art import art, art_sources as sources
@@ -123,6 +123,12 @@ class ArtTests(unittest.TestCase):
             self.assertEqual(rev, 2)
             self.assertFalse(sources.matched(result))
         library.earlier.assert_called_once()
+
+    def test_settle_skips_clones_without_private_art(self):
+        with patch("tools.art.art_svn.git", return_value=""), redirect_stdout(StringIO()) as output:
+            with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(Path.cwd())):
+                art.main(["settle"])
+        self.assertIn("No private artwork", output.getvalue())
 
 
 @unittest.skipUnless(shutil.which("svn") and shutil.which("svnadmin"), "optional SVN command-line tools")
@@ -246,6 +252,63 @@ class WorkingCopyTests(unittest.TestCase):
             self.command(self.game, "check", folder.name)
         self.command(self.game, "release", folder.name)
         self.assertFalse(self.lib.locks())
+
+    def test_settle_preserves_drafts_and_only_releases_the_settling_worktree(self):
+        folder = self.checkout(self.other, "fighter", "123")
+        second = self.checkout(self.game, "portrait", "123")
+        self.command(self.other, "reference", "portrait", "123")
+        draft = folder / "Art/Fighters/123/base/frames/0.png"
+        draft.write_bytes(b"unfinished")
+        added = draft.with_name("candidate.png")
+        added.write_bytes(b"new drawing")
+        note = folder / "recovery.txt"
+        with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(self.other)):
+            with self.assertRaisesRegex(ValueError, "settling worktree"):
+                self.command(self.game, "settle")
+            preview = self.command(self.other, "settle", "--dry-run")
+            self.assertIn("Would release 12", preview)
+            self.assertNotIn(second.name, preview)
+            self.assertFalse(note.exists())
+            self.assertEqual(sum(self.lib.locks().values()), 13)
+            self.assertIn("Released 12", self.command(self.other, "settle"))
+            saved = note.read_text(encoding="utf-8")
+            self.assertIn("candidate.png", saved)
+            self.assertIn("0.png", saved)
+            self.assertIn("art checkout fighter 123", saved)
+            self.assertIn("Released 0", self.command(self.other, "settle"))
+            self.assertEqual(note.read_text(encoding="utf-8"), saved)
+        self.assertEqual(self.lib.latest(), 1)
+        self.assertEqual(draft.read_bytes(), b"unfinished")
+        self.assertEqual(added.read_bytes(), b"new drawing")
+        self.assertFalse((second / "recovery.txt").exists())
+        self.assertIn("locks are current", self.command(self.game, "check", second.name))
+        next_copy = self.checkout(self.game, "fighter", "456")
+        self.assertEqual((next_copy / "Art/Fighters/123/base/frames/0.png").read_bytes(), bytes([0]))
+        with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(self.game)):
+            self.assertIn("Released 13", self.command(self.game, "settle"))
+        self.assertFalse(self.lib.locks())
+
+    def test_settle_reports_broken_checkout_but_releases_other_owned_locks(self):
+        folder = self.checkout(self.other, "portrait", "123")
+        broken = self.lib.checkouts / "broken"
+        (broken / "Art/.svn").mkdir(parents=True)
+        self.write(broken / "Game/sources.json", b"not valid json")
+        with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(self.other)):
+            with self.assertRaisesRegex(ValueError, "broken"):
+                self.command(self.other, "settle")
+        self.assertTrue((folder / "recovery.txt").is_file())
+        self.assertFalse((broken / "recovery.txt").exists())
+        self.assertFalse(self.lib.locks())
+
+    def test_settle_leaves_standalone_svn_checkouts_alone(self):
+        native = self.lib.checkouts / "manual/Art"
+        native.parent.mkdir(parents=True)
+        self.lib.run("checkout", self.lib.url + "/Portraits/123", native)
+        self.lib.run("lock", "master.png", "-m", "manual", cwd=native)
+        with patch.dict("os.environ", T3CODE_WORKTREE_PATH=str(self.other)):
+            self.assertIn("Released 0", self.command(self.other, "settle"))
+        self.assertEqual(sum(self.lib.locks().values()), 1)
+        self.lib.run("unlock", "master.png", cwd=native)
 
     def test_commit_releases_unchanged_files_and_locks_new_art_next_time(self):
         folder = self.checkout(self.game, "fighter", "456")

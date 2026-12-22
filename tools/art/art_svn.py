@@ -13,12 +13,14 @@ from pathlib import Path
 from .art_sources import git
 
 
-def config(game, path=None):
+def config(game, path=None, *, optional=False):
     if path is None:
-        try:
-            path = Path(git(game, "config", "--local", "--path", "--get", "kys.artConfig"))
-        except ValueError as error:
-            raise ValueError("Run 'python -m tools art setup <private-config.json>' once for this clone.") from error
+        setting = git(game, "config", "--local", "--default", "", "--get", "kys.artConfig")
+        if not setting:
+            if optional:
+                return None
+            raise ValueError("Run 'python -m tools art setup <private-config.json>' once for this clone.")
+        path = Path(setting).expanduser()
     path = path.resolve()
     settings = json.loads(path.read_bytes())
     url = settings["repository"].rstrip("/")
@@ -27,6 +29,11 @@ def config(game, path=None):
         raise ValueError("Keep private art settings and working copies outside the game checkout.")
     svn = str(path.parent / settings["svn"]) if "svn" in settings else "svn"
     return Library(url, checkouts, svn)
+
+
+def owns_lock(wc, remote):
+    token = wc.findtext("lock/token")
+    return bool(token and remote is not None and remote.findtext("lock/token") == token)
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,20 @@ class Library:
         self.run("update", "-q", "--parents", "--set-depth", "infinity", "--ignore-externals",
                  "-r", revision, *scope, cwd=root)
 
+    def working_copy(self, folder, game):
+        """Return the record only for a private SVN copy belonging to this game worktree."""
+        art = folder / "Art"
+        if folder.parent != self.checkouts or folder != folder.resolve() or art != art.resolve():
+            raise ValueError("Expected a checkout inside the private working copy directory.")
+        if not (art / ".svn").is_dir():
+            return None
+        record = json.loads((folder / "Game/sources.json").read_bytes())
+        if Path(record["game"]) != game:
+            return None
+        if self.run("info", "--show-item", "url", cwd=art).decode().strip() != self.url:
+            raise ValueError("The working copy belongs to another art repository.")
+        return record
+
     def locks(self, scope=()):
         targets = [f"{self.url}/{folder}" for folder in scope] or [self.url]
         tree = ET.fromstring(self.run("list", "-R", "--xml", *targets))
@@ -115,9 +136,9 @@ class Library:
             self.release(root)
             raise
 
-    def release(self, root):
-        paths = [p for p, wc, _ in self.entries(root) if wc.find("lock") is not None]
-        if paths:
+    def release(self, root, *, dry_run=False):
+        paths = [p for p, wc, remote in self.entries(root, remote=True) if owns_lock(wc, remote)]
+        if paths and not dry_run:
             self.targets(root, "unlock", paths)
         return len(paths)
 
@@ -147,8 +168,7 @@ class Library:
                 changed.append((item, path))
             if item == "added" or (root / path).is_dir():
                 continue
-            token = wc.findtext("lock/token")
-            if not token or remote is None or remote.findtext("lock/token") != token:
+            if not owns_lock(wc, remote):
                 raise ValueError(f"This working copy does not hold the SVN lock on {path}.")
             locked += 1
         if not locked:

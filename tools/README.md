@@ -126,6 +126,8 @@ python -m tools art checkout portrait 058 --owner portrait-revision
 
 `checkout` locks the current source files in a new sparse SVN working copy, including any other heads in the same `Metadata/shared-art.json` group. Edit only `Art/`. The sibling `Game/sources.json` records the game commit, SVN revision, stored frame numbers, pivots and source paths. Use `svn add` on reviewed new paths. Run `python -m tools art check FOLDER` with the folder name printed by checkout. Finish with `python -m tools art commit FOLDER -m "Describe the source change"` or `python -m tools art release FOLDER` to keep an unpublished draft. Game exports need a separate Git commit.
 
+Before retiring a worktree, `python -m tools art settle --dry-run` lists its remaining locks. Run `python -m tools art settle` to release them. It keeps the private working copies and writes `recovery.txt` next to each released draft. Only checkouts associated with this worktree by `art checkout` are included. Settlement never commits artwork.
+
 Run `python -m unittest discover -s tests -p 'test_art.py'` for the [art fixtures](../tests/test_art.py). With both `svn` and `svnadmin` on PATH the tests also exercise two linked Git worktrees against a temporary SVN repository.
 
 ## Fighter calibration
