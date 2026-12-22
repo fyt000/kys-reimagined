@@ -18,6 +18,9 @@ enum class BattleControlId
     Log,
     Pause,
     Surrender,
+    ReplayTimeline,
+    ReplayRestart,
+    ReplayAutoSkip,
     InspectorPrevious,
     InspectorNext,
     InspectorBody,
@@ -37,7 +40,8 @@ private:
     std::array<std::optional<UiRect>, static_cast<size_t>(BattleControlId::Count)> rects_{};
 };
 
-BattleControlLayout makeBattleControlLayout(int uiWidth);
+enum class BattleReplayToolbar { Hidden, Manual, AutoSkip };
+BattleControlLayout makeBattleControlLayout(int uiWidth, BattleReplayToolbar replay = BattleReplayToolbar::Hidden);
 
 inline constexpr int battleClockTop = 16;
 inline constexpr int battleClockHeight = 32;

@@ -102,7 +102,7 @@ TEST_CASE("usage traces retain the final PvP validation result after all observe
     std::ostringstream output;
     ChessReplayTraceWriter writer(output, *fixture.content);
     ChessPvpSaveVerifier verifier(fixture.content, fixture.checkpoint.serializeJson(),
-        [&](std::size_t sequence, const ChessGameSession& session) { writer.observe(sequence, session); });
+        [&](const ChessReplayObservation& step) { writer.observe(step.sequence, step.session); });
     while (!verifier.finished()) verifier.step(1, 10000);
     const auto result = verifier.takeResult();
     CHECK(result.valid == !corruptSnapshot);

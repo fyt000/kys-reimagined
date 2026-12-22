@@ -10,6 +10,7 @@
 #include "BattleLogView.h"
 #include "BattlePositionSwap.h"
 #include "BattleReport.h"
+#include "Button.h"
 #include "ChessBattleOverview.h"
 #include "BattleSceneHud.h"
 #include "BattleScenePauseControl.h"
@@ -44,6 +45,30 @@ bool supportsPaperBattleView()
 {
     return KysChess::supportsFullMapEarthCanvas(Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
 }
+
+class ReplayBattleLoading final : public UiScreen<bool>
+{
+public:
+    explicit ReplayBattleLoading(const KysChess::BattleAssetPreparation& assets)
+        : UiScreen(UiLayer::Overlay), assets_(assets)
+    {
+        auto* skip = addChild<Button>("跳過本戰", UiRect{758, 578, 148, 44}, 18);
+        skip->onClick(resultAction(false));
+        onShortcut(SDLK_S, resultAction(false));
+    }
+
+    void draw() override
+    {
+        using namespace KysChess::ChessUiStyle;
+        popupSurface({352, 562, 576, 76});
+        label(assets_.loading() ? "正在載入戰場 · " + assets_.activeLabel() : "正在準備戰鬥", 18, 376, 578, ink, 364);
+        panel(376, 612, 356, 6, scrollRail);
+        panel(376, 612, int(356 * assets_.fraction()), 6, gold);
+    }
+
+private:
+    const KysChess::BattleAssetPreparation& assets_;
+};
 
 struct BattleSceneRuntimeFrameEffects final : BattleSceneFrameEffects
 {
@@ -410,6 +435,7 @@ void BattleSceneHades::draw()
         .paused = battle_paused_,
         .canPause = canToggleBattlePause(),
         .battleEnded = result_ >= 0,
+        .replay = replaying(),
     });
     if (!formation_preview_runtime_) drawPieceInspector();
 }
@@ -463,7 +489,7 @@ Widget::PointerResult BattleSceneHades::handleControlInput(
         if (event.phase == PointerPhase::ButtonUp)
         {
             auto press = *std::exchange(control_press_, std::nullopt);
-            if (press.matches(controls, event.uiPosition)) activateBattleControl(owner, press, event.uiPosition);
+            if (press.matches(controls, event.uiPosition)) owner.activate(battleControlAction(press, event.uiPosition));
         }
         return PointerResult::Handled;
     }
@@ -556,7 +582,7 @@ void BattleSceneHades::onDirectTouch(const PointerEvent& sample)
     switch (action.type)
     {
     case Tap: selectPiece(touch_unit_id_); break;
-    case ControlActivated: activateBattleControl(*this, action.press, sample.uiPosition); break;
+    case ControlActivated: activate(battleControlAction(action.press, sample.uiPosition)); break;
     case PanActivated:
         focus_.setAutoCenter(false);
         [[fallthrough]];
@@ -645,6 +671,7 @@ void BattleSceneHades::togglePaperBattleView()
     if (!supportsPaperBattleView()) return;
     const bool nextPaperView = !active_paper_battle_view_;
     switchBattleViewMode(nextPaperView);
+    if (replaying()) return;
     auto* settings = SystemSettings::getInstance();
     auto updated = settings->snapshot();
     if (updated.paperBattleView != active_paper_battle_view_)
@@ -677,9 +704,9 @@ void BattleSceneHades::toggleCameraMode()
     }
 }
 
-void BattleSceneHades::activateBattleControl(Widget& owner, BattleControlPress press, UiPoint release)
+UiAction BattleSceneHades::battleControlAction(BattleControlPress press, UiPoint release)
 {
-    owner.activate([this, press, release](UiFlow ui) -> UiTask<> {
+    return [this, press, release](UiFlow ui) -> UiTask<> {
         switch (press.control)
         {
         case BattleControlId::InspectorPrevious:
@@ -710,11 +737,15 @@ void BattleSceneHades::activateBattleControl(Widget& owner, BattleControlPress p
             co_await openBattleLog(std::move(ui));
             break;
         case BattleControlId::Surrender:
-            co_await confirmBattleSurrender(ui);
+            if (replaying()) leaveReplayBattle(ReplayExit::Skip);
+            else co_await confirmBattleSurrender(ui);
             break;
+        case BattleControlId::ReplayTimeline: leaveReplayBattle(ReplayExit::Timeline); break;
+        case BattleControlId::ReplayRestart: leaveReplayBattle(ReplayExit::Restart); break;
+        case BattleControlId::ReplayAutoSkip: leaveReplayBattle(ReplayExit::AutoSkip); break;
         default: std::unreachable();
         }
-    });
+    };
 }
 
 int BattleSceneHades::getPlaybackUpdatesThisRender()
@@ -1036,7 +1067,15 @@ void BattleSceneHades::swapFormationPositions(int first, int second)
     if (formation_preview_runtime_) formation_preview_runtime_->swapSetupUnitPositions(first, second);
 }
 
-UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation)
+void BattleSceneHades::leaveReplayBattle(ReplayExit action)
+{
+    // The viewer owns a disposable session. Leaving it must never issue a surrender.
+    replayExit_ = action;
+    complete(-1);
+}
+
+UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation,
+    const KysChess::ChessAction* recorded, bool autoSkip)
 {
     auto& view = *this;
     boost::scope::scope_exit cleanup([&]
@@ -1049,10 +1088,38 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, KysChess::BattleAssetPreparation& 
         // Keep drawing the hub until the battlefield is ready to be previewed.
         auto preview = ui.openWithoutInput(view);
         view.setVisible(false);
-        co_await preparation.run(ui, *view.session_transition_source_, view);
+        if (recorded)
+        {
+            ReplayBattleLoading progress(preparation);
+            auto load = [&]() -> UiTask<> {
+                co_await preparation.run(ui, *view.session_transition_source_, view);
+                progress.complete(true);
+            };
+            if (!co_await ui.run(progress, load()))
+            {
+                replayExit_ = ReplayExit::Skip;
+                co_return -1;
+            }
+        }
+        else co_await preparation.run(ui, *view.session_transition_source_, view);
     }
 
-    const auto started = view.session_transition_source_->beginAction({.type = KysChess::ChessActionType::StartBattle});
+    if (recorded)
+    {
+        replayToolbar_ = autoSkip ? BattleReplayToolbar::AutoSkip : BattleReplayToolbar::Manual;
+        // Direct touch uses the HUD layout instead of the widget tree.
+        const auto layout = battleControlLayout();
+        auto command = [&](BattleControlId id, const char* text) {
+            if (auto rect = layout.rect(id))
+                addChild<Button>(text, *rect, 17)->onClick(battleControlAction({id, {}}, {}));
+        };
+        command(BattleControlId::ReplayTimeline, "重播 · 時間軸");
+        command(BattleControlId::ReplayRestart, "重播本戰");
+        command(BattleControlId::ReplayAutoSkip, "自動跳戰");
+        onShortcut(SDLK_S, [this] { leaveReplayBattle(ReplayExit::Skip); });
+    }
+    const auto started = view.session_transition_source_->beginAction(
+        recorded ? *recorded : KysChess::ChessAction{.type = KysChess::ChessActionType::StartBattle});
     assert(started.accepted && started.transitionPending);
     view.initializeSessionBattleRuntime();
     view.formation_preview_runtime_.reset();
@@ -1107,7 +1174,7 @@ UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
 
 BattleControlLayout BattleSceneHades::battleControlLayout() const
 {
-    auto layout = makeBattleControlLayout(Engine::getInstance()->getUIWidth());
+    auto layout = makeBattleControlLayout(Engine::getInstance()->getUIWidth(), replayToolbar_);
     if (focus_.unitId() >= 0 && !formation_preview_runtime_)
         addBattleInspectorControls(layout, inspector_layout_);
     return layout;

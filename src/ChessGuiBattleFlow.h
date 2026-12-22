@@ -13,6 +13,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -21,6 +22,14 @@ namespace KysChess
 {
 
 enum class BattleOverviewAction { Start, Map };
+
+inline std::string chessBattleReportContext(const PreparedChessBattle& battle, int fight)
+{
+    if (battle.layout == PreparedChessBattleLayout::PvpArena) return "演武";
+    if (battle.kind == PreparedChessBattleKind::Challenge) return std::format("挑戰 · {}", battle.stableBattleId);
+    if (battle.kind == PreparedChessBattleKind::Standalone) return "獨立戰鬥";
+    return std::format("第 {} 關", fight + 1);
+}
 
 // Each row stays at its deployment slot, even when the map editor changes its occupant.
 template <typename Unit>

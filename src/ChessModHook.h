@@ -42,6 +42,9 @@ public:
         const ChessSessionCheckpoint& checkpoint,
         std::string& error);
     static bool importCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save);
+    static bool resumeVerifiedReplay(const ChessSessionCheckpoint& checkpoint, ::Save& save);
+private:
+    static bool restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save);
 };
 
 }    // namespace KysChess

@@ -50,6 +50,8 @@
     <ClCompile Include="ChessExpeditionSummary.cpp" />
     <ClCompile Include="ChessGlossaryUi.cpp" />
     <ClCompile Include="ChessGuiSessionAdapter.cpp" />
+    <ClCompile Include="ChessReplayTimeline.cpp" />
+    <ClCompile Include="ChessReplayScreen.cpp" />
     <ClCompile Include="ChessModHook.cpp" />
     <ClCompile Include="ChessOfflineBattleScreen.cpp" />
     <ClCompile Include="ChessPreparationScreen.cpp" />

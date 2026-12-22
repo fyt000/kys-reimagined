@@ -151,6 +151,17 @@ bool ChessModHook::importCheckpoint(
         return false;
     }
 
+    return restoreCheckpoint(checkpoint, save);
+}
+
+bool ChessModHook::resumeVerifiedReplay(const ChessSessionCheckpoint& checkpoint, ::Save& save)
+{
+    assert(checkpoint.state.phase != ChessSessionPhase::BattleResolution && checkpoint.state.phase != ChessSessionPhase::Complete);
+    return restoreCheckpoint(checkpoint, save);
+}
+
+bool ChessModHook::restoreCheckpoint(const ChessSessionCheckpoint& checkpoint, ::Save& save)
+{
     ChessCheckpointError error;
     std::unique_ptr<ChessGameSession> replacement;
     try

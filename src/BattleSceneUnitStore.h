@@ -65,6 +65,8 @@ public:
     void updateCombatVisibility(std::span<const KysChess::Battle::BattleGameplayEvent> events);
     bool combatVisible(int unitId) const;
     BattlePostBattleSummary makePostBattleSummary(int battleResult) const;
+    static BattlePostBattleSummary makePostBattleSummary(
+        const KysChess::Battle::BattleRuntimeSession& runtime, int battleResult);
 
 private:
     const KysChess::Battle::BattleRuntimeSession* runtime_session_ = nullptr;

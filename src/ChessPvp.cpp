@@ -290,22 +290,16 @@ void ChessPvpSaveVerifier::finishAudit()
         fail(ChessPvpSaveError::UnrepresentableSnapshot, "存檔不在可驗證的穩定決策邊界");
         return;
     }
-    if (reconstructed.state() != checkpoint_->state)
+    switch (checkpoint_->compareSnapshot(reconstructed))
     {
+    case ChessSnapshotMismatch::None: break;
+    case ChessSnapshotMismatch::State:
         fail(ChessPvpSaveError::SnapshotStateMismatch, "最終存檔快照與重播結果不相符");
         return;
-    }
-    if (reconstructed.random().state() != checkpoint_->random)
-    {
+    case ChessSnapshotMismatch::Random:
         fail(ChessPvpSaveError::SnapshotRandomMismatch, "最終隨機狀態與重播結果不相符");
         return;
-    }
-    const auto freshHash = chessStateHash(reconstructed.state(), reconstructed.random());
-    const auto checkpointHash = chessStateHash(checkpoint_->state, checkpoint_->random);
-    if (freshHash != checkpointHash
-        || freshHash != checkpoint_->snapshotHash
-        || freshHash != checkpoint_->replay.footer.finalStateHash)
-    {
+    case ChessSnapshotMismatch::Hash:
         fail(
             ChessPvpSaveError::SnapshotHashMismatch,
             "存檔的完整性記錄與重播最終局面不一致");

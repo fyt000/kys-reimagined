@@ -785,8 +785,8 @@ int main(int argc, char** argv)
                 return 2;
             }
             traceWriter.emplace(traceOutput, *content);
-            observer = [&](std::size_t sequence, const ChessGameSession& session) {
-                traceWriter->observe(sequence, session);
+            observer = [&](const ChessReplayObservation& step) {
+                traceWriter->observe(step.sequence, step.session);
             };
         }
         ChessPvpSaveVerifier verifier(content, *payload, std::move(observer));

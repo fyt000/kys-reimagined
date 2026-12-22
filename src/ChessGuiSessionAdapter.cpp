@@ -597,7 +597,9 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
 UiTask<bool> ChessGuiSessionAdapter::loadProgress(UiFlow& ui)
 {
     UISave slots(UISave::Mode::Load);
-    co_return co_await ui.run(slots);
+    const bool loaded = co_await ui.run(slots);
+    resumeReplay_ = slots.tookOver();
+    co_return loaded;
 }
 
 UiTask<> ChessGuiSessionAdapter::saveProgress(UiFlow& ui)
@@ -791,12 +793,7 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
             {
                 talents[0] = session_.state().talent;
             }
-            const auto context = prepared.layout == PreparedChessBattleLayout::PvpArena ?
-                std::string("演武") :
-                prepared.kind == PreparedChessBattleKind::Challenge ?
-                std::format("挑戰 · {}", prepared.stableBattleId) :
-                prepared.kind == PreparedChessBattleKind::Standalone ? std::string("獨立戰鬥") :
-                                                                       std::format("第 {} 關", battleFight + 1);
+            const auto context = chessBattleReportContext(prepared, battleFight);
             BattleStatsView stats(
                 battle.makePostBattleSummary(), session_.presentationBattleReport(), session_.content(), prepared, talents,
                 std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
@@ -893,6 +890,18 @@ UiTask<> ChessGuiSessionAdapter::openExpeditionSummary(UiFlow& ui)
 }
 
 UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
+{
+    do
+    {
+        resumeReplay_ = false;
+        if (session_.state().phase == ChessSessionPhase::BattlePreparation)
+            co_await runPreparedBattle(ui);
+        co_await showManagement(ui);
+        if (resumeReplay_) preparation_.reset();
+    } while (resumeReplay_);
+}
+
+UiTask<void> ChessGuiSessionAdapter::showManagement(UiFlow& ui)
 {
     // A checkpoint may resume in the last challenge's nested reward choice.
     const auto progress = chessExpeditionProgress(session_.state(), session_.content());

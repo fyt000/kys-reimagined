@@ -18,6 +18,8 @@ namespace KysChess
 class ChessGameContent;
 class ChessGameSession;
 
+enum class ChessSnapshotMismatch { None, State, Random, Hash };
+
 enum class ChessCheckpointError
 {
     None,
@@ -56,6 +58,7 @@ struct ChessSessionCheckpoint
         std::uint64_t saveRevision,
         std::string label = {});
     ChessCheckpointError restore(ChessGameSession& session) const;
+    ChessSnapshotMismatch compareSnapshot(const ChessGameSession& reconstructed) const;
 
     ChessSessionCheckpointData toData() const;
     static std::optional<ChessSessionCheckpoint> fromData(

@@ -47,6 +47,15 @@ ChessSessionCheckpoint ChessSessionCheckpoint::capture(
     return result;
 }
 
+ChessSnapshotMismatch ChessSessionCheckpoint::compareSnapshot(const ChessGameSession& reconstructed) const
+{
+    if (reconstructed.state() != state) return ChessSnapshotMismatch::State;
+    if (reconstructed.random().state() != random) return ChessSnapshotMismatch::Random;
+    const auto hash = chessStateHash(state, random);
+    if (hash != snapshotHash || hash != replay.footer.finalStateHash) return ChessSnapshotMismatch::Hash;
+    return ChessSnapshotMismatch::None;
+}
+
 ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) const
 {
     if (!session.isStableDecisionBoundary())

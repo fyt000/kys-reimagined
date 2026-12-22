@@ -208,7 +208,7 @@ ChessReplayAudit::ChessReplayAudit(
         replay_.header.rootSeed,
         replay_.header.options,
         ChessSessionExecutionMode::ReplayVerification);
-    if (observer_) observer_(0, *session_);
+    if (observer_) observer_({0, *session_});
 }
 
 void ChessReplayAudit::fail(
@@ -236,7 +236,7 @@ bool ChessReplayAudit::completeDecision(const ChessActionResult& actual)
         return false;
     }
     ++nextDecision_;
-    if (observer_) observer_(nextDecision_, *session_);
+    if (observer_) observer_({nextDecision_, *session_, &actual, currentActionDescription_});
     return true;
 }
 

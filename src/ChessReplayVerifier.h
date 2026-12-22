@@ -35,7 +35,14 @@ struct ChessReplayAuditResult
 
 // Index 0 is the initial state; subsequent callbacks fire only after each action's proof passes verification.
 // Overall validity of the full replay and save snapshot is determined by the final verification result.
-using ChessReplayObserver = std::function<void(std::size_t, const ChessGameSession&)>;
+struct ChessReplayObservation
+{
+    std::size_t sequence;
+    const ChessGameSession& session;
+    const ChessActionResult* result{};
+    std::string_view description;
+};
+using ChessReplayObserver = std::function<void(const ChessReplayObservation&)>;
 
 class ChessReplayAudit
 {

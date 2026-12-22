@@ -32,7 +32,7 @@ BattleControlId BattleControlLayout::hitTest(UiPoint point) const
     return BattleControlId::None;
 }
 
-BattleControlLayout makeBattleControlLayout(int uiWidth)
+BattleControlLayout makeBattleControlLayout(int uiWidth, BattleReplayToolbar replay)
 {
     assert(uiWidth > 0);
     BattleControlLayout layout;
@@ -48,6 +48,13 @@ BattleControlLayout makeBattleControlLayout(int uiWidth)
     layout.set(BattleControlId::Surrender, button(0, 1));
     layout.set(BattleControlId::CameraMode, button(1, 1));
     layout.set(BattleControlId::PaperView, button(2, 1));
+    if (replay != BattleReplayToolbar::Hidden)
+    {
+        layout.set(BattleControlId::ReplayTimeline, {414, 10, 140, 44});
+        layout.set(BattleControlId::ReplayRestart, {562, 10, 140, 44});
+        if (replay == BattleReplayToolbar::Manual)
+            layout.set(BattleControlId::ReplayAutoSkip, {710, 10, 140, 44});
+    }
     return layout;
 }
 

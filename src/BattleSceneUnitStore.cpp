@@ -239,8 +239,14 @@ bool BattleSceneUnitStore::combatVisible(int unitId) const
 BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(int battleResult) const
 {
     assert(runtime_session_);
+    return makePostBattleSummary(*runtime_session_, battleResult);
+}
+
+BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(
+    const KysChess::Battle::BattleRuntimeSession& runtime, int battleResult)
+{
     BattlePostBattleSummary summary;
-    summary.outcome = runtime_session_->runtime().result.outcome;
+    summary.outcome = runtime.runtime().result.outcome;
     summary.battleResult = battleResult;
 
     const auto append = [](const KysChess::Battle::BattleRuntimeUnit& source, std::vector<BattlePostBattleUnitSummary>& target)
@@ -264,7 +270,7 @@ BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(int battleRe
         target.push_back(std::move(unit));
     };
 
-    for (const auto& unit : runtime_session_->runtimeUnits())
+    for (const auto& unit : runtime.runtimeUnits())
     {
         if (unit.team == 0)
         {

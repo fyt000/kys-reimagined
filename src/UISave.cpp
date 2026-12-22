@@ -1,6 +1,7 @@
 #include "UISave.h"
 #include "Button.h"
 #include "ChessSaveFile.h"
+#include "ChessReplayScreen.h"
 #include "ChessTalent.h"
 #include "ChessUiCommon.h"
 #include "ExternalJsonFileTransfer.h"
@@ -23,12 +24,14 @@ struct Slot : UiRegion
     int number;
     std::string title, timestamp, status;
     Button* exportButton{};
+    Button* replayButton{};
 
     void refresh()
     {
         const auto file = Save::getInstance()->getFilename(number);
         timestamp = FileUtil::getFileTime(file);
         exportButton->setEnabled(!timestamp.empty());
+        if (replayButton) replayButton->setEnabled(!timestamp.empty());
         status = timestamp.empty() ? "空檔" : "已儲存";
         if (auto slot = KysChess::readChessSaveSlotFile(file))
             if (auto talent = KysChess::parseChessTalent(slot->checkpoint.replay.header.talent))
@@ -42,8 +45,8 @@ struct Slot : UiRegion
         const auto frame = bounds();
         controlSurface(frame, state);
         label(title, 24, frame.x + 14, frame.y + 18, ink, 170);
-        label(status, 20, frame.x + 194, frame.y + 20, timestamp.empty() ? muted : ink, 240);
-        label(timestamp, 16, frame.x + 454, frame.y + 23, muted, 270);
+        label(status, 20, frame.x + 164, frame.y + 20, timestamp.empty() ? muted : ink, 240);
+        label(timestamp, 16, frame.x + 412, frame.y + 23, muted, frame.w - 426);
     }
 
     UiTask<> exportJson(UiFlow ui)
@@ -73,6 +76,31 @@ struct Slot : UiRegion
 };
 }
 
+UiTask<> UISave::replay(UiFlow ui, int slot)
+{
+    std::optional<KysChess::ParsedChessSavePayload> data;
+    if (slot) data = Save::readSlot(slot);
+    else
+    {
+        auto file = co_await ExternalJsonFileTransfer::importJson(ui, "開啟重播檔");
+        if (file.status == ExternalJsonTransferStatus::Cancelled) co_return;
+        if (file.status == ExternalJsonTransferStatus::Error)
+        {
+            co_await KysChess::showChessMessage(ui, "開啟失敗：" + file.error);
+            co_return;
+        }
+        KysChess::ChessCheckpointError error;
+        data = KysChess::parseChessSavePayload(file.text, error);
+    }
+    if (!data)
+    {
+        co_await KysChess::showChessMessage(ui, "無法讀取重播，請選擇完整的棋局存檔 JSON。");
+        co_return;
+    }
+    tookOver_ = co_await KysChess::watchChessReplay(ui, std::move(*data), slot == Save::AutoSlot);
+    if (tookOver_) complete(true);
+}
+
 UISave::UISave(Mode mode) : mode_(mode)
 {
     setFocusNavigation(UiFocusDirection::Vertical);
@@ -97,10 +125,20 @@ UISave::UISave(Mode mode) : mode_(mode)
             button->onClick([slot, action](UiFlow ui) { return (slot->*action)(ui); });
             return button;
         };
+        if (mode == Mode::Load)
+        {
+            slot->setFrame({176, y, 640, 60});
+            slot->replayButton = row->addChild<Button>("重播", UiRect{824, y + 10, 88, 40}, Type::metadata);
+            slot->replayButton->action = true;
+            slot->replayButton->onClick([this, i](UiFlow ui) { return replay(ui, i); });
+        }
         slot->exportButton = transfer("匯出", 920, &Slot::exportJson);
         transfer("匯入", 1016, &Slot::importJson);
         slot->refresh();
     }
+    if (mode == Mode::Load)
+        addChild<Button>("開啟重播檔", UiRect{176, 418, 200, 48}, 20, false, Icon::Play)
+            ->onClick([this](UiFlow ui) { return replay(ui, 0); });
     addChild<Button>("返回", UiRect{Engine::getInstance()->getUIWidth() - 152, 16, 120, 44}, 20, false, Icon::Left)
         ->onClick(backAction());
 }
@@ -109,4 +147,5 @@ void UISave::draw()
 {
     page(mode_ == Mode::Save ? "儲存進度" : "載入進度", "選擇存檔，或直接匯出／匯入 JSON", Type::pageTitle);
     panel(160, 96, 960, 496);
+    if (mode_ == Mode::Load) label("直接觀看 JSON 存檔，不會匯入或覆蓋進度", 18, 400, 433, muted);
 }

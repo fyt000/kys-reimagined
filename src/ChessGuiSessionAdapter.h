@@ -35,6 +35,7 @@ class ChessGuiSessionAdapter
 
 private:
     [[nodiscard]] UiTask<> enterBattle(UiFlow& ui);
+    [[nodiscard]] UiTask<> showManagement(UiFlow& ui);
     [[nodiscard]] UiTask<> openExpeditionSummary(UiFlow& ui);
     [[nodiscard]] UiTask<> saveProgress(UiFlow& ui);
     [[nodiscard]] UiTask<bool> loadProgress(UiFlow& ui);
@@ -64,6 +65,7 @@ private:
     std::vector<int> managementPrefetchedHeadIds_;
     UiSignal encounterStarted_;
     bool battleEncounterActive_{};
+    bool resumeReplay_{};
 };
 
 }    //namespace KysChess

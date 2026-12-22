@@ -23,6 +23,7 @@ struct BattleSceneHudControlState
     bool paused = false;
     bool canPause = false;
     bool battleEnded = false;
+    bool replay{};
 };
 
 class BattleSceneUnitStore;

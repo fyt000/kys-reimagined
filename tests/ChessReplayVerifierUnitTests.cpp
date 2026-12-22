@@ -77,9 +77,9 @@ TEST_CASE("replay observers see only verified decision boundaries", "[chess][rep
     std::vector<std::size_t> sequences;
     std::vector<std::size_t> rosterSizes;
     ChessReplayAudit audit(managementContent(), replay,
-        [&](std::size_t sequence, const ChessGameSession& session) {
-            sequences.push_back(sequence);
-            rosterSizes.push_back(session.state().roster.size());
+        [&](const ChessReplayObservation& step) {
+            sequences.push_back(step.sequence);
+            rosterSizes.push_back(step.session.state().roster.size());
         });
     while (!audit.finished()) audit.step(1, 10000);
     const auto result = audit.takeResult();

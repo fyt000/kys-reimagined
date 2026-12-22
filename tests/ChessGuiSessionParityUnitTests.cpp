@@ -4,8 +4,11 @@
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessJsonProtocol.h"
 #include "ChessReplayJson.h"
+#include "ChessReplayScreen.h"
+#include "ChessReplayTimeline.h"
 #include "ChessRewardRules.h"
 #include "ChessSelectionData.h"
+#include "HeadlessBattleRunner.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -14,6 +17,160 @@
 
 using namespace KysChess;
 using namespace KysChess::Test;
+
+TEST_CASE("Replay takeover keeps the source slot's favorites without carrying over hub coordinates", "[chess][gui][replay]")
+{
+    const ChessSaveSceneState live{.favoriteRoleIds = std::set{11, 23}};
+    const ChessSaveSceneState slot{.inSubMap = 53, .favoriteRoleIds = std::set{9}};
+    CHECK(chessReplayFavorites(slot, &live) == slot.favoriteRoleIds);
+    CHECK(chessReplayFavorites(slot, nullptr) == slot.favoriteRoleIds);
+    CHECK_FALSE(chessReplayFavorites(ChessSaveSceneState{}, &live));
+    CHECK(chessReplayFavorites(std::nullopt, &live) == live.favoriteRoleIds);
+    CHECK_FALSE(chessReplayFavorites(std::nullopt, nullptr));
+}
+
+TEST_CASE("Replay and live reports use the battle identity even after the campaign", "[chess][gui][replay]")
+{
+    PreparedChessBattle battle;
+    CHECK(chessBattleReportContext(battle, 9) == "第 10 關");
+    battle.kind = PreparedChessBattleKind::Challenge;
+    battle.stableBattleId = "單騎遠征";
+    CHECK(chessBattleReportContext(battle, 10) == "挑戰 · 單騎遠征");
+    battle.kind = PreparedChessBattleKind::Standalone;
+    CHECK(chessBattleReportContext(battle, 10) == "獨立戰鬥");
+    battle.layout = PreparedChessBattleLayout::PvpArena;
+    CHECK(chessBattleReportContext(battle, 10) == "演武");
+}
+
+TEST_CASE("Replay seeks restore the same playable prefix as replay-prefix", "[chess][gui][replay]")
+{
+    const auto content = configuredMapChoiceContent();
+    ChessGameSession original(content, 0x1234);
+    for (int i = 0; i < 70; ++i)
+        REQUIRE(original.submitAndDrain({.type = ChessActionType::SetShopLocked, .value = i % 2 == 0}).accepted);
+    prepareMapChoice(original);
+    REQUIRE(original.submitAndDrain(firstMap(original)).accepted);
+    REQUIRE(original.submitAndDrain({ChessActionType::StartBattle}).accepted);
+    const auto save = ChessSessionCheckpoint::capture(original, 15);
+    ChessReplayTimeline timeline(content, save);
+    timeline.advanceVerification();
+    CHECK_FALSE(timeline.ready());
+    REQUIRE(timeline.verifying());
+    while (timeline.verifying()) timeline.advanceVerification();
+    INFO(timeline.error());
+    REQUIRE(timeline.ready());
+    const int end = timeline.count();
+    REQUIRE(end == 77);
+    CHECK(timeline.step(73).upgrade);
+    CHECK(timeline.jump(0, 1) == 74);
+    CHECK(timeline.jump(end, -1) == 74);
+    CHECK(timeline.jump(74, 1) == end);
+    CHECK(timeline.jump(74, -1) == 0);
+    for (int k = end; k >= 0; --k)
+    {
+        CAPTURE(k);
+        const auto expected = ChessReplayVerifier::reconstructPrefix(content, save.replay, k);
+        REQUIRE(expected.verification.valid);
+        const auto actual = timeline.restore(k);
+        REQUIRE(actual);
+        CHECK(actual->state() == expected.reconstructedSession->state());
+        CHECK(actual->random().state() == expected.reconstructedSession->random().state());
+        CHECK(actual->exportReplay() == expected.reconstructedSession->exportReplay());
+    }
+
+    const auto& battle = timeline.step(end).battle;
+    REQUIRE(battle);
+    const auto& report = original.lastBattleResult()->report;
+    CHECK(battle->summary.outcome == original.state().lastBattleOutcome);
+    CHECK(battle->report.battleEndFrame() == report.battleEndFrame());
+    CHECK(battle->report.events().empty());
+    REQUIRE(battle->report.stats().size() == report.stats().size());
+    for (const auto& [id, stats] : report.stats())
+        CHECK(battle->report.stats().at(id).damageDealt == stats.damageDealt);
+
+    // Continue from a map choice that normal GUI save slots cannot load.
+    const auto atMap = timeline.restore(end - 2);
+    REQUIRE(atMap);
+    REQUIRE_FALSE(isChessGuiStateContinuable(atMap->state()));
+    const auto prefix = ChessSessionCheckpoint::capture(*atMap, 0);
+    ChessGameSession live(content, prefix.random.rootSeed, prefix.state.options);
+    REQUIRE(prefix.restore(live) == ChessCheckpointError::None);
+    const auto& maps = live.state().preparedBattle->mapCandidates;
+    REQUIRE(maps.size() > 1);
+    REQUIRE(live.submitAndDrain({.type = ChessActionType::ChooseMap, .mapId = maps.back()}).accepted);
+    REQUIRE(live.submitAndDrain({ChessActionType::StartBattle}).accepted);
+    REQUIRE(live.exportReplay());
+    CHECK(live.exportReplay() != original.exportReplay());
+    CHECK(ChessReplayVerifier::verify(content, *live.exportReplay()).valid);
+    CHECK(timeline.restore(end)->exportReplay() == original.exportReplay());
+}
+
+TEST_CASE("Replay chapters distinguish repeated fights and retain recorded surrender frames", "[chess][gui][replay]")
+{
+    const auto content = singlePieceChallengeContent();
+    ChessGameSession session(content, 31);
+    buyAndDeploy(session);
+    for (int frame : {0, 7})
+    {
+        REQUIRE(session.submitAndDrain({.type = ChessActionType::StartChallenge, .challengeName = "單騎遠征"}).accepted);
+        REQUIRE(session.submitAndDrain({.type = ChessActionType::StartBattle, .surrenderFrame = frame}).accepted);
+    }
+    ChessReplayTimeline timeline(content, ChessSessionCheckpoint::capture(session, 1));
+    while (timeline.verifying()) timeline.advanceVerification();
+    INFO(timeline.error());
+    REQUIRE(timeline.ready());
+    CHECK(timeline.jump(0, 1) == 2);
+    CHECK(timeline.jump(2, 1) == 4);
+    CHECK(timeline.jump(6, -1) == 4);
+    for (int k : {4, 6})
+    {
+        REQUIRE(timeline.step(k).battle);
+        const auto& recorded = timeline.decision(k);
+        CHECK(timeline.step(k).battle->report.battleEndFrame() == recorded.action.surrenderFrame);
+        auto watch = timeline.restore(k - 1);
+        REQUIRE(watch);
+        REQUIRE(watch->beginAction(recorded.action).transitionPending);
+        while (watch->transitionPending()) watch->advanceAutomatic(1);
+        CHECK(watch->journal().evidenceHash() == recorded.evidenceHash);
+        const auto skipped = timeline.restore(k);
+        REQUIRE(skipped);
+        CHECK(watch->state() == skipped->state());
+        CHECK(watch->random().state() == skipped->random().state());
+        CHECK(watch->exportReplay() == skipped->exportReplay());
+    }
+}
+
+TEST_CASE("Replay requires a valid recording and matching snapshot even at the opening", "[chess][gui][replay]")
+{
+    const auto content = managementContent();
+    ChessGameSession session(content, 84);
+    auto save = ChessSessionCheckpoint::capture(session, 1);
+    SECTION("No decisions")
+    {
+        ChessReplayTimeline timeline(content, save);
+        while (timeline.verifying()) timeline.advanceVerification();
+        REQUIRE(timeline.ready());
+        CHECK(timeline.count() == 0);
+        REQUIRE(timeline.restore(0));
+        CHECK(timeline.restore(0)->exportReplay() == session.exportReplay());
+        return;
+    }
+    SECTION("Incompatible rules") { save.replay.header.contentFingerprint.front() ^= 1; }
+    SECTION("Wrong terminal evidence") { save.replay.footer.terminalEvidenceHash.front() ^= 1; }
+    SECTION("Wrong decision evidence")
+    {
+        buyAndDeploy(session);
+        save = ChessSessionCheckpoint::capture(session, 2);
+        save.replay.decisions.front().evidenceHash.front() ^= 1;
+    }
+    SECTION("Wrong snapshot state") { ++save.state.money; }
+    SECTION("Wrong RNG") { save.random.streams.front().words.front() ^= 1; }
+    SECTION("Wrong snapshot hash") { save.snapshotHash.front() ^= 1; }
+    ChessReplayTimeline timeline(content, std::move(save));
+    while (timeline.verifying()) timeline.advanceVerification();
+    CHECK_FALSE(timeline.ready());
+    CHECK_FALSE(timeline.error().empty());
+}
 
 TEST_CASE("GUI adapter and direct session calls produce identical evidence", "[chess][gui][parity][determinism]")
 {
@@ -190,6 +347,35 @@ TEST_CASE("Back from a talent choice distinguishes keep, defer and leave unchang
     const auto reopened = chessRewardMenu(alliance);
     CHECK(reopened.alternate.empty());
     CHECK(reopened.pending.options == first.pending.options);
+}
+
+TEST_CASE("Replay can reopen a pending choice and continue without the original deferral", "[chess][gui][replay][reward]")
+{
+    auto data = configuredMapChoiceData();
+    data.balance.availableTalents = {ChessTalentId::Alliance};
+    data.balance.talents[ChessTalentId::Alliance].selectedComboBonus = 1;
+    const auto content = std::make_shared<const ChessGameContent>(std::move(data));
+    ChessGameSession session(content, 91, {.talent = ChessTalentId::Alliance});
+    const auto opening = chessRewardMenu(session);
+    REQUIRE_FALSE(opening.selection.cards.empty());
+    const auto& choice = opening.selection.cards.front();
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = opening.alternate}).accepted);
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = choice.key}).accepted);
+    ChessReplayTimeline timeline(content, ChessSessionCheckpoint::capture(session, 2));
+    while (timeline.verifying()) timeline.advanceVerification();
+    INFO(timeline.error());
+    REQUIRE(timeline.ready());
+    CHECK(timeline.step(1).description.contains(opening.selection.backLabel));
+    CHECK(timeline.step(2).description.contains(choice.title));
+    auto initial = timeline.restore(0);
+    REQUIRE(initial);
+    CHECK(initial->state().phase == ChessSessionPhase::RewardChoice);
+    CHECK_FALSE(canPersistChessGuiState(*initial));
+    REQUIRE(initial->submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = choice.key}).accepted);
+    CHECK(initial->state().selectedTalentComboId == session.state().selectedTalentComboId);
+    CHECK(initial->journal().decisions().size() == 1);
+    CHECK(ChessReplayVerifier::verify(content, *initial->exportReplay()).valid);
+    CHECK(timeline.restore(2)->exportReplay() == session.exportReplay());
 }
 
 TEST_CASE("Opening a challenge shares the enemy analysis across inspections", "[chess][gui][challenge]")

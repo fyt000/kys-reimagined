@@ -230,6 +230,7 @@ void drawBattleControls(const BattleSceneHudControlState& state)
     drawControl(BattleControlId::CameraMode, cameraModeText, state.cameraAutoCenter ? Icon::CameraFollow : Icon::CameraFree, true, ControlTier::Secondary);
     drawControl(BattleControlId::Log, "日誌", Icon::List);
     drawControl(BattleControlId::Pause, state.paused ? "繼續" : "暫停", state.paused ? Icon::Play : Icon::Pause, state.canPause || state.paused);
-    drawControl(BattleControlId::Surrender, "投降", Icon::Flag, !state.battleEnded, ControlTier::Destructive);
+    if (state.replay) drawControl(BattleControlId::Surrender, "跳過", Icon::Right);
+    else drawControl(BattleControlId::Surrender, "投降", Icon::Flag, !state.battleEnded, ControlTier::Destructive);
 }
 }    // namespace BattleSceneHud

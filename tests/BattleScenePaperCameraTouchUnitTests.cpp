@@ -35,6 +35,26 @@ TEST_CASE_METHOD(CameraInput, "Only a single uninterrupted camera tap selects a 
     CHECK(send(ButtonUp, 1, 400).type == None);
 }
 
+TEST_CASE_METHOD(CameraInput, "Replay toolbar taps use HUD gestures in paper view", "[paper_camera_touch][replay]")
+{
+    using enum BattleControlId;
+    CHECK(layout.hitTest({480, 32}) == BattleControlId::None);
+    layout = makeBattleControlLayout(1280, BattleReplayToolbar::Manual);
+    for (const auto [x, expected] : {std::pair{480.f, ReplayTimeline}, {630.f, ReplayRestart}, {780.f, ReplayAutoSkip}})
+    {
+        send(ButtonDown, 1, x, 32);
+        const auto tap = send(ButtonUp, 1, x, 32);
+        REQUIRE(tap.type == ControlActivated);
+        CHECK(tap.press.control == expected);
+    }
+    send(ButtonDown, 1, 480, 32);
+    CHECK(send(ButtonUp, 1, 630, 32).type == PaperCameraTouchAction::Type::None);
+    layout = makeBattleControlLayout(1280, BattleReplayToolbar::AutoSkip);
+    CHECK(layout.hitTest({780, 32}) == BattleControlId::None);
+    CHECK(layout.hitTest({630, 32}) == ReplayRestart);
+    CHECK(layout.hitTest({480, 32}) == ReplayTimeline);
+}
+
 TEST_CASE_METHOD(CameraInput, "Pan accumulates to threshold, then uses incremental movement", "[paper_camera_touch]")
 {
     CHECK(send(ButtonDown, 1, 400).type == None);

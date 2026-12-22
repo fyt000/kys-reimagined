@@ -67,7 +67,10 @@ public:
     void previewFighters(const Framing& frame, std::span<const PreviewFighter> poses, BattleFighterView* view = nullptr);
     const auto& pieceHitTargets() const { return piece_hit_targets_; }
 
-    [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation);
+    enum class ReplayExit { Finished, Skip, AutoSkip, Restart, Timeline };
+    ReplayExit replayExit() const { return replayExit_; }
+    [[nodiscard]] UiTask<int> run(UiFlow& ui, KysChess::BattleAssetPreparation& preparation,
+        const KysChess::ChessAction* recorded = nullptr, bool autoSkip = false);
 
     void beginPreview();
     void revealFighters(int head);
@@ -84,6 +87,10 @@ public:
     BattlePostBattleSummary makePostBattleSummary() const;
 
 private:
+    BattleReplayToolbar replayToolbar_ = BattleReplayToolbar::Hidden;
+    bool replaying() const { return replayToolbar_ != BattleReplayToolbar::Hidden; }
+    ReplayExit replayExit_ = ReplayExit::Finished;
+    void leaveReplayBattle(ReplayExit action);
     friend class BattlePositionSwap;
     PointerResult handleControlInput(Widget& owner, const PointerEvent& event, const BattleControlLayout& controls);
     void setID(int id);
@@ -107,7 +114,7 @@ private:
     [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui, bool extraPlaybackStep);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
-    void activateBattleControl(Widget& owner, BattleControlPress press, UiPoint release);
+    UiAction battleControlAction(BattleControlPress press, UiPoint release);
     UiTask<void> playback(UiFlow ui);
     UiTask<void> refreshLog(UiFlow ui, BattleLogView& log);
     void drawPieceInspector();
