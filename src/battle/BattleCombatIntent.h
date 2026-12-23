@@ -12,17 +12,17 @@ struct CastDeliveryAction;
 
 namespace KysChess::Battle
 {
-inline constexpr int DefaultForcedRangedSelectDistance = 6;
+inline constexpr int DefaultForcedRangedTravelUnits = 360;
 
 struct BattleSkillDeliverySettings
 {
     BattleAttackForm form{};
-    int selectDistance{};
+    int travelUnits{};
     int projectileSpeedPct{};
 };
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const CastDeliveryAction* rangeOverride);
+    BattleAttackForm form, int travelUnits, int projectileSpeedPct, const CastDeliveryAction* rangeOverride);
 
 }  // namespace KysChess::Battle
 

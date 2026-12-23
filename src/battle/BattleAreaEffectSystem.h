@@ -14,13 +14,6 @@ struct BattleRuntimeState;
 struct BattleRuntimeUnit;
 class BattleRuntimeUnits;
 
-struct BattleAreaGeometry
-{
-    AreaShape shape{};
-    int radiusTiles{};
-    int squareSideTiles{};
-};
-
 // Dispatch resolves amounts, time and impact position. An aura has no fixed
 // position and follows its owner, including after a teleport.
 struct BattleAreaEffect
@@ -29,7 +22,7 @@ struct BattleAreaEffect
     EffectSourceBinding source;
     EffectRuleId ruleId;
     int targetTeamDomain = -1;
-    BattleAreaGeometry geometry;
+    int radiusUnits{};
     std::optional<Pointf> fixedPosition;
     int createdFrame{};
     int expiresFrameExclusive{};

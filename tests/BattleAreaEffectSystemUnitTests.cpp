@@ -67,16 +67,15 @@ TEST_CASE("Recasting an area refreshes, replaces or stacks it according to the s
 TEST_CASE("Area edges are included and the expiration frame is excluded", "[battle][area][geometry]")
 {
     const BattleGridTransform grid{10.0, 64};
-    const Pointf center = areaGridWorldPosition(grid, 10, 10);
+    const Pointf center{100, 100};
     auto state = testBattle({
         runtimeUnitSnapshot(0, 0, 100, center),
         runtimeUnitSnapshot(1, 1, 100, {center.x + 60, center.y}),
         runtimeUnitSnapshot(2, 1, 100, {center.x + 60.1f, center.y}),
-        runtimeUnitSnapshot(3, 1, 100, areaGridWorldPosition(grid, 12, 12)),
-        runtimeUnitSnapshot(4, 1, 100, areaGridWorldPosition(grid, 13, 12)),
     });
     state.gridTransform = grid;
     auto area = fixedCircleArea(0, 0, {1}, center, 10, 100);
+    area.radiusUnits = 60;
     const auto inside = [&](int id) { return area.contains(state, state.units.require(id)); };
     CHECK_FALSE(inside(0));
     state.movement.frame = 10;
@@ -84,11 +83,11 @@ TEST_CASE("Area edges are included and the expiration frame is excluded", "[batt
     state.movement.frame = 109;
     CHECK(inside(1));
     CHECK_FALSE(inside(2));
-    area.geometry = {AreaShape::GridSquare, 0, 5};
-    CHECK(inside(3));
-    CHECK_FALSE(inside(4));
+    state.gridTransform.tileWidth = 36;
+    CHECK(inside(1));
+    CHECK_FALSE(inside(2));
     state.movement.frame = 110;
-    CHECK_FALSE(inside(3));
+    CHECK_FALSE(inside(1));
 }
 
 TEST_CASE("Overlapping wards and sand apply the strongest matching modifier to each side", "[battle][area]")

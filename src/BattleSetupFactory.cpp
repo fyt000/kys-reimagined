@@ -50,7 +50,8 @@ Battle::BattleCastSkillState skillSeed(
     result.hurtType = magic->HurtType;
     result.magicType = magic->MagicType;
     result.visualEffectId = magic->BattleVisualEffectID;
-    result.selectDistance = magic->SelectDistance;
+    result.travelUnits = magic->TravelUnits;
+    result.melee = magic->Melee;
     result.actProperty = actProperty(role, magic->MagicType);
     result.magicPower = power;
     result.form = magic->AttackForm;

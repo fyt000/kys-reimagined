@@ -155,7 +155,7 @@ TEST_CASE("Synergy and rescue descriptions expose their actual durations and sha
     CHECK(durations == std::vector{45, 240, 60, 240, 90, 120, 10, 50});
     CHECK(rows[0].text.contains("滿3層"));
     CHECK(rows[1].text.contains("滿2層"));
-    CHECK(rows[1].text.contains("3格內"));
+    CHECK(rows[1].text.contains("108單位內"));
     CHECK(rows[2].text.contains("自己的兩卷"));
     CHECK(rows[3].text.contains("全體成員的兩卷"));
     for (const auto i : {2, 3})
@@ -203,14 +203,14 @@ TEST_CASE("Only attacker hit chances link to the power explanation", "[chess][ef
 TEST_CASE("Bounce and ultimate projectile descriptions distinguish their triggers", "[chess][effects][description][bounce]")
 {
     const auto effects = configured(R"(
-- {類型: 攻擊機率彈射, 追加命中次數: 2, 機率百分比: 37, 範圍像素: 160}
+- {類型: 攻擊機率彈射, 追加命中次數: 2, 機率百分比: 37, 半徑單位: 160}
 - {類型: 絕招追加彈道, 彈道數: 3}
 )");
     for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
     {
         const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, style));
         REQUIRE(rows.size() == 2);
-        CHECK(rows[0].text == "主擊命中原目標時，有37%機率彈射，最多2跳\n每跳選160像素內最近的敵人，不重複命中");
+        CHECK(rows[0].text == "主擊命中原目標時，有37%機率彈射，最多2跳\n每跳選160單位內最近的敵人，不重複命中");
         CHECK(std::ranges::contains(rows[0].terms, ChessGlossaryTopic{ChessTerm::MainHit}, &ChessTermSpan::topic));
         CHECK_FALSE(std::ranges::contains(rows[0].terms, ChessGlossaryTopic{ChessTerm::Chance}, &ChessTermSpan::topic));
         CHECK(rows[1].text == "施放絕招時，向主目標多射出3枚貫穿彈，不算主擊");
@@ -280,7 +280,7 @@ TEST_CASE("Descriptions distinguish damage channels and explain debuff consequen
 {
     auto effects = configured(R"(
 - {類型: 固定傷害加成, 點數: 15}
-- {類型: 目標周圍純粹傷害, 每星傷害: 100, 方形邊長: 5}
+- {類型: 目標周圍純粹傷害, 每星傷害: 100, 半徑單位: 125}
 - {類型: 命中禁療減速, 持續幀數: 90}
 - {類型: 命中易傷減療, 持續幀數: 120}
 )");
@@ -413,12 +413,12 @@ TEST_CASE("Short compact descriptions preserve full explanations and area qualif
 {
     auto effects = configured(R"(
 - {類型: 出招全隊回內, 回復內力: 30}
-- {類型: 目標周圍純粹傷害, 每星傷害: 100, 方形邊長: 5}
+- {類型: 目標周圍純粹傷害, 每星傷害: 100, 半徑單位: 125}
 )");
     const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact));
     REQUIRE(rows.size() == 2);
     CHECK(rows[0] == "出招：全隊回30內");
-    CHECK(rows[1] == "出招：目標周圍方形邊長5格，每星100純粹傷害");
+    CHECK(rows[1] == "出招：目標周圍半徑125單位，每星100純粹傷害");
     CHECK(effects[0]->describe(EffectDescriptionStyle::Full) == "出招時全隊回復30內力");
     CHECK(effects[1]->describe(EffectDescriptionStyle::Full).find("同次出招對每名目標最多生效一次") != std::string::npos);
 }

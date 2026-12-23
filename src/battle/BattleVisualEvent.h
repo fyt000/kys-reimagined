@@ -102,7 +102,7 @@ struct BattleAreaPresentation
     int sourceUnitId = -1;
     int sourceTeam = -1;
     Pointf center;
-    int radiusTiles{};
+    int radiusUnits{};
     double tileWidth{};
     BattleAreaVisualStyle style{};
     int createdFrame{};

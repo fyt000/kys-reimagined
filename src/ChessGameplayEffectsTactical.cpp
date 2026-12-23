@@ -138,14 +138,14 @@ struct MultiTargetTeamHaste : EffectFields
 struct ShareAllyDamageArea : EffectFields
 {
     static constexpr std::string_view Name = "友軍傷害分擔區域";
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 持續幀數 = field({"持續幀數", 1, 1000000});
     int 轉移減傷百分比 = field({"轉移減傷百分比", 0, 100});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-            .actions = {CreateAreaAction{.radiusTiles = {.flat = 半徑格數},
+            .actions = {CreateAreaAction{.radiusUnits = {.flat = 半徑單位},
                 .anchor = AreaAnchor::FollowSourceUnit,
                 .durationFrames = {.flat = 持續幀數},
                 .sourceDeath = AreaSourceDeathPolicy::RemoveImmediately,
@@ -159,14 +159,14 @@ struct ShareAllyDamageArea : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招建立半徑{}格的區域，持續{}；替區域內友軍承受傷害，轉移傷害減少{}%"
+                "出招建立半徑{}單位的區域，持續{}；替區域內友軍承受傷害，轉移傷害減少{}%"
                 "；不替自身分擔，分擔傷害不再連鎖分擔；來源死亡時區域消失",
-                半徑格數,
+                半徑單位,
                 style.duration(持續幀數),
                 轉移減傷百分比);
         }
-        return std::format("出招：半徑{}格，{}；代友軍承傷，轉移傷害-{}%",
-                           半徑格數,
+        return std::format("出招：半徑{}單位，{}；代友軍承傷，轉移傷害-{}%",
+                           半徑單位,
                            style.duration(持續幀數),
                            轉移減傷百分比);
     }
@@ -175,7 +175,7 @@ struct ShareAllyDamageArea : EffectFields
 struct HitDisruptionArea : EffectFields
 {
     static constexpr std::string_view Name = "命中減速干擾區域";
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 持續幀數 = field({"持續幀數", 1, 1000000});
     int 速度百分比 = field({"速度百分比", -1000000, 1000000});
     int 彈速百分比 = field({"彈速百分比", -1000000, 1000000});
@@ -185,7 +185,7 @@ struct HitDisruptionArea : EffectFields
     {
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .actions = {CreateAreaAction{.radiusTiles = {.flat = 半徑格數},
+            .actions = {CreateAreaAction{.radiusUnits = {.flat = 半徑單位},
                 .durationFrames = {.flat = 持續幀數},
                 .merge = AreaMergePolicy::RefreshSameSource,
                 .modifiers = {AreaModifier{.relation = EffectTeamFilter::Enemy,
@@ -209,12 +209,12 @@ struct HitDisruptionArea : EffectFields
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format(
-                "主擊命中：半徑{}格，{}內敵人輕功{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
-                半徑格數, style.duration(持續幀數), 速度百分比, 彈速百分比, 落空機率百分比);
+                "主擊命中：半徑{}單位，{}內敵人輕功{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
+                半徑單位, style.duration(持續幀數), 速度百分比, 彈速百分比, 落空機率百分比);
 
         return std::format(
-            "主擊命中建立半徑{}格的區域，持續{}。區域內敵人輕功{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
-            半徑格數,
+            "主擊命中建立半徑{}單位的區域，持續{}。區域內敵人輕功{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
+            半徑單位,
             style.duration(持續幀數),
             速度百分比,
             彈速百分比,
@@ -225,7 +225,7 @@ struct HitDisruptionArea : EffectFields
 struct ProtectiveArea : EffectFields
 {
     static constexpr std::string_view Name = "格擋抗退護陣";
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 持續幀數 = field({"持續幀數", 1, 1000000});
     int 格擋百分比 = field({"格擋百分比", -1000000, 1000000});
     int 敵方傷害百分比 = field({"敵方傷害百分比", -1000000, 1000000});
@@ -233,7 +233,7 @@ struct ProtectiveArea : EffectFields
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-            .actions = {CreateAreaAction{.radiusTiles = {.flat = 半徑格數},
+            .actions = {CreateAreaAction{.radiusUnits = {.flat = 半徑單位},
                 .anchor = AreaAnchor::FollowSourceUnit,
                 .durationFrames = {.flat = 持續幀數},
                 .sourceDeath = AreaSourceDeathPolicy::RemoveImmediately,
@@ -254,14 +254,14 @@ struct ProtectiveArea : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招建立半徑{}格的護陣，持續{}；友軍格擋率{:+}%且免疫擊退，敵人造成傷害{:+}%；來源死亡時護陣消失",
-                半徑格數,
+                "出招建立半徑{}單位的護陣，持續{}；友軍格擋率{:+}%且免疫擊退，敵人造成傷害{:+}%；來源死亡時護陣消失",
+                半徑單位,
                 style.duration(持續幀數),
                 格擋百分比,
                 敵方傷害百分比);
         }
-        return std::format("出招：護陣半徑{}格，{}；友軍格擋{:+}%、免擊退，敵人傷害{:+}%",
-                           半徑格數,
+        return std::format("出招：護陣半徑{}單位，{}；友軍格擋{:+}%、免擊退，敵人傷害{:+}%",
+                           半徑單位,
                            style.duration(持續幀數),
                            格擋百分比,
                            敵方傷害百分比);
@@ -509,8 +509,8 @@ struct SynergyTier
             auto text = std::format("主擊命中使敵人累積1層寒氣，每招對同一敵人限一次。滿{}層冰封{}，另造成目標最大生命{}%的效果傷害（最多{}點）。{}內不再累積寒氣",
                 rule.layers, context.duration(rule.iceFrames), rule.damagePerThousand / 10.0, rule.damageCap,
                 context.duration(rule.cooldownFrames));
-            if (rule.spreadTiles)
-                text += std::format("。冰封到期時，{}格內其他敵人各加1層寒氣", rule.spreadTiles);
+            if (rule.spreadRadiusUnits)
+                text += std::format("。冰封到期時，{}單位內其他敵人各加1層寒氣", rule.spreadRadiusUnits);
             return text;
         }
         case NineYin:
@@ -534,8 +534,8 @@ struct SynergyTier
             return text;
         }
         case ReturnWind:
-            return std::format("每第{}次出招（含自動絕招），主擊命中原目標時，勁風從目標後方3格捲回出招處。對沿途敵人造成自身輕功30%的效果傷害，以出招時為準",
-                SynergyRules::windInterval(tier));
+            return std::format("每第{}次出招（含自動絕招），主擊命中原目標時，勁風從目標後方最多{}單位捲回出招處。對沿途敵人造成自身輕功30%的效果傷害，以出招時為準",
+                SynergyRules::windInterval(tier), SynergyRules::windExtensionUnits);
         }
         std::unreachable();
     }

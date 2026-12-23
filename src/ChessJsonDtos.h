@@ -320,8 +320,8 @@ struct AbilityDto
     std::optional<int> power;
     std::optional<std::vector<StarPower>> power_by_star;
     std::string shape;
-    int select_distance{ };
-    double attack_reach_pixels{};
+    int travel_units{ };
+    double attack_reach_units{};
     std::optional<std::string> geometry;
     std::optional<EffectDescriptionDto> effects;
     std::optional<std::string> effect_note;

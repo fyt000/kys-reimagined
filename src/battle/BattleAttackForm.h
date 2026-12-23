@@ -26,6 +26,12 @@ inline constexpr BattleOperationType battleSkillOperation(BattleAttackForm form)
 // Three visible travel steps per targeted hop at double playback speed.
 inline constexpr int BattleChainTravelFrames = 6;
 
+struct BattleMeleeSettings
+{
+    double pursuitSpeed = 0.5;
+    int blinkReachUnits = 108;
+};
+
 struct BattleConductionConfig
 {
     int bounceCount = 2;
@@ -57,8 +63,6 @@ struct BattleAttackTagConfig
 
     struct Ranged
     {
-        double baseTravelPixels = 180.0;
-        double travelPerTilePixels = 36.0;
         int travelDecayPct = 30;
         BattleAttackFollowUpConfig ultimateFollowUp{3, 35};
     } ranged;
@@ -66,17 +70,17 @@ struct BattleAttackTagConfig
     struct Fan
     {
         int travelDecayPct = 30;
-        double normalExtraTravelPixels = 0.0;
-        double ultimateExtraTravelPixels = 144.0;
+        double normalExtraTravelUnits = 0.0;
+        double ultimateExtraTravelUnits = 144.0;
         float slope = 0.36f;
     } fan;
 
     struct Ring
     {
-        double castReachPixels = 135.0;
+        double castReachUnits = 135.0;
         int travelDecayPct = 67;
-        double normalRadiusPixels = 240.0;
-        double ultimateRadiusPixels = 290.0;
+        double normalRadiusUnits = 240.0;
+        double ultimateRadiusUnits = 290.0;
         int ultimateBonusPct = 30;
     } ring;
 
@@ -85,7 +89,7 @@ struct BattleAttackTagConfig
         int travelDecayPct = 30;
         int normalBounces = 2;
         int ultimateBounces = 3;
-        int bounceRangePixels = 220;
+        int bounceRangeUnits = 220;
         int normalFalloffPct = 25;
         int ultimateFalloffPct = 15;
         int ultimateOpeningStrengthPct = 130;
@@ -121,9 +125,9 @@ inline constexpr bool isBattleWave(BattleAttackForm style)
     return style == BattleAttackForm::Fan || style == BattleAttackForm::Ring;
 }
 
-inline constexpr double battleAttackExtraTravelPixels(const BattleAttackTagConfig& tags, BattleAttackForm form, bool ultimate)
+inline constexpr double battleAttackExtraTravelUnits(const BattleAttackTagConfig& tags, BattleAttackForm form, bool ultimate)
 {
-    if (form == BattleAttackForm::Fan) return ultimate ? tags.fan.ultimateExtraTravelPixels : tags.fan.normalExtraTravelPixels;
+    if (form == BattleAttackForm::Fan) return ultimate ? tags.fan.ultimateExtraTravelUnits : tags.fan.normalExtraTravelUnits;
     return 0.0;
 }
 
@@ -141,7 +145,7 @@ inline constexpr BattleConductionConfig battleChainDelivery(const BattleAttackTa
 {
     return {
         ultimate ? tags.ultimateBounces : tags.normalBounces,
-        tags.bounceRangePixels,
+        tags.bounceRangeUnits,
         ultimate ? tags.ultimateFalloffPct : tags.normalFalloffPct,
     };
 }

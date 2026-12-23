@@ -47,7 +47,6 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
         .minimumFacingNorm = 0.0001,
         .meleeHitTotalFrame = 10,
         .strengthenedMeleeTotalFrame = 30,
-        .strengthenedMeleeSelectDistanceDivisor = 2.0,
         .strengthenedMeleeStrengthPct = attackTags.melee.strengthenedStrengthPct,
         .strengthenedMeleeOperationCountThreshold = attackTags.melee.strengthenedInterval - 1,
         .blinkWeakTargetDefWeight = 4.0,
@@ -56,8 +55,6 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
         .meleeAttackEffectOffset = meleeAttackEffectOffset,
         .projectileSpeed = projectileSpeed,
         .projectileSpawnOffset = tileWidth * 2.0,
-        .projectileBaseTravel = attackTags.ranged.baseTravelPixels,
-        .projectileTravelPerSelectDistance = attackTags.ranged.travelPerTilePixels,
     };
 
     rules.projectileFollowUps.projectileSpeed = projectileSpeed;

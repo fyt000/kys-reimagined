@@ -12,7 +12,7 @@ enum class BattleAttackForm;
 
 double battleAttackReach(
     BattleAttackForm form,
-    int selectDistance,
+    int travelUnits,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
     const BattleAttackTagConfig& tags,

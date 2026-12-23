@@ -393,9 +393,7 @@ void BattleStart::dispatchBattleInitializedRules()
 
     std::vector<EffectCommand> commands;
     BattleRuntimeRandom random(0);
-    const BattleEffectReadView readView(
-        snapshots,
-        static_cast<float>(runtime_.gridTransform.tileWidth));
+    const BattleEffectReadView readView(snapshots);
     std::uint64_t eventOrdinal = 1;
     for (const auto& owner : snapshots)
     {

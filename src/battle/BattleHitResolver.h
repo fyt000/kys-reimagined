@@ -49,7 +49,7 @@ struct BattleAreaProjectileFollowUp
     std::optional<BattleAttackProvenance> sourceAttack;
     CastWorkToken expansionWork;
     bool ownsRootCast = false;
-    int areaSize{};
+    int radiusUnits{};
     int trackedTargetUnitId = -1;
     int maxTargets{};
     BattleAttackPayload projectile{BattleAttackDelivery::Projectile,

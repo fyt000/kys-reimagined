@@ -15,24 +15,24 @@ TEST_CASE("High-speed ranged attack uses an explicit positive range", "[chess][e
     std::vector<EffectRule> rules;
     std::uint64_t id{};
     REQUIRE(parseGameplayEffects(YAML::Load(
-        "[{類型: 高速遠程攻擊, 彈速百分比: 275, 射程格數: 4}]"),
+        "[{類型: 高速遠程攻擊, 彈速百分比: 275, 行程單位: 288}]"),
         effects, rules, id, "固定射程測試"));
     REQUIRE(effects.size() == 1);
     REQUIRE(rules.size() == 1);
     const auto& action = std::get<CastDeliveryAction>(rules.front().actions.front());
     CHECK(action.rangeMode == CastRangeMode::Ranged);
-    CHECK(action.selectDistanceOverride == 4);
+    CHECK(action.travelUnitsOverride == 288);
     CHECK(action.projectileSpeedPct == 275);
     const auto compact = effects.front()->describe(EffectDescriptionStyle::Compact);
     CHECK(compact.contains("普攻與絕招改為遠程"));
-    CHECK(compact.contains("射程4格"));
+    CHECK(compact.contains("行程288單位"));
     CHECK(compact.contains("275%"));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Full) == compact);
 
     effects.clear();
     rules.clear();
     REQUIRE_FALSE(parseGameplayEffects(YAML::Load(
-        "[{類型: 高速遠程攻擊, 彈速百分比: 275, 射程格數: 0}]"),
+        "[{類型: 高速遠程攻擊, 彈速百分比: 275, 行程單位: 0}]"),
         effects, rules, id, "無效固定射程"));
 }
 
@@ -97,18 +97,18 @@ TEST_CASE("假死復甦 exposes its delay, restored HP, and revival stun", "[che
     std::vector<EffectRule> rules;
     std::uint64_t id{};
     REQUIRE(parseGameplayEffects(YAML::Load(
-        "[{類型: 假死復甦, 假死幀數: 73, 復甦生命百分比: 41, 眩暈範圍格數: 4, 眩暈幀數: 51}]"),
+        "[{類型: 假死復甦, 假死幀數: 73, 復甦生命百分比: 41, 眩暈半徑單位: 80, 眩暈幀數: 51}]"),
         effects, rules, id, "假死測試"));
     REQUIRE(effects.size() == 1);
     REQUIRE(rules.size() == 1);
     CHECK(rules.front().event == EffectEvent::BattleInitialized);
     const auto& machine = rules.front().actions.front();
-    CHECK(std::get<FeignDeathAction>(machine) == (FeignDeathAction{73, 41, 4, 51}));
+    CHECK(std::get<FeignDeathAction>(machine) == (FeignDeathAction{73, 41, 80, 51}));
     const auto description = effects.front()->describe(EffectDescriptionStyle::Full);
     CHECK(description.contains("1.22秒"));
     CHECK(description.contains("41%生命"));
     CHECK(description.contains("全滿內力"));
-    CHECK(description.contains("4×4格"));
+    CHECK(description.contains("半徑80單位"));
     CHECK(description.contains("0.85秒"));
 }
 
@@ -138,9 +138,9 @@ TEST_CASE("Named effect loading rejects malformed parameters atomically", "[ches
     const std::string_view invalid[]{
         R"([{類型: 不存在的效果}])",
         R"([{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 0}])",
-        R"([{類型: 目標周圍純粹傷害, 每星傷害: 40, 方形邊長: 2}])",
+        R"([{類型: 目標周圍純粹傷害, 每星傷害: 40, 半徑單位: 0}])",
         R"([{類型: 命中使敵攻擊回內, 觸發次數: 2, 固定回內: 0, 每星回內: 0}])",
-        R"([{類型: 蓄積死亡毒爆, 每次層數: 1, 層數上限: 1000, 半徑格數: 1, 每星每層傷害: 1000000, 中毒次數: 5, 中毒生命百分比: 1}])",
+        R"([{類型: 蓄積死亡毒爆, 每次層數: 1, 層數上限: 1000, 半徑單位: 1, 每星每層傷害: 1000000, 中毒次數: 5, 中毒生命百分比: 1}])",
         R"([{類型: 技能增傷}])",
         R"([{類型: 技能增傷, 百分比: abc}])",
         R"([{類型: 技能增傷, 百分比: 15, 時機: 開場}])",
@@ -178,7 +178,7 @@ TEST_CASE("Named poison effects own the canonical interval", "[chess][effects][n
 - 類型: 蓄積死亡毒爆
   每次層數: 1
   層數上限: 5
-  半徑格數: 5
+  半徑單位: 5
   每星每層傷害: 60
   中毒次數: 4
   中毒生命百分比: 10
@@ -370,7 +370,7 @@ TEST_CASE("Authored star-scaled spiral lifetime and target fire area preserve th
     REQUIRE(parseGameplayEffects(
         YAML::Load(R"(
 - {類型: 機率螺旋流血攻擊, 機率百分比: 10, 彈道數: 3, 流血層數: 1, 基礎幀數: 20, 每星幀數: 15}
-- {類型: 持續傷害區域, 基礎半徑格數: 2, 每星半徑格數: 3, 基礎持續幀數: 40, 每星持續幀數: 20, 每星傷害: 25, 每星目標生命上限百分比: 2, 間隔幀數: 20}
+- {類型: 持續傷害區域, 基礎半徑單位: 2, 每星半徑單位: 3, 基礎持續幀數: 40, 每星持續幀數: 20, 每星傷害: 25, 每星目標生命上限百分比: 2, 間隔幀數: 20}
 )"),
         effects,
         rules,
@@ -386,9 +386,9 @@ TEST_CASE("Authored star-scaled spiral lifetime and target fire area preserve th
     CHECK(rules[1].event == EffectEvent::MainHitBeforeDamage);
     const auto& area = std::get<CreateAreaAction>(rules[1].actions[0]);
     CHECK(area.anchor == AreaAnchor::HitPosition);
-    CHECK(area.radiusTiles.base == EffectNumberBase::SourceStar);
-    CHECK(area.radiusTiles.flat == 2);
-    CHECK(area.radiusTiles.percent == 300);
+    CHECK(area.radiusUnits.base == EffectNumberBase::SourceStar);
+    CHECK(area.radiusUnits.flat == 2);
+    CHECK(area.radiusUnits.percent == 300);
     CHECK(area.durationFrames.base == EffectNumberBase::SourceStar);
     CHECK(area.durationFrames.flat == 40);
     CHECK(area.durationFrames.percent == 2000);
@@ -448,7 +448,7 @@ TEST_CASE("Neigong doubling scales magnitudes once while preserving original def
 - {類型: 固定承傷修正, 點數: -59}
 - {類型: 擊殺回血, 生命百分比: 61}
 - {類型: 命中忽略防禦, 忽略防禦百分比: 67}
-- {類型: 機率命中擊退, 機率百分比: 71, 距離像素: 73, 鎖定幀數: 79}
+- {類型: 機率命中擊退, 機率百分比: 71, 距離單位: 73, 鎖定幀數: 79}
 )"), effects, rules, nextRuleId, "內功強度測試"));
     const auto doubled = doubledGameplayEffectRules(effects, rules);
     REQUIRE(doubled.size() == rules.size());
@@ -464,7 +464,7 @@ TEST_CASE("Neigong doubling scales magnitudes once while preserving original def
     CHECK(doubled[14].chancePct == 100);
     CHECK(rules[14].chancePct == 71);
     const auto& movement = std::get<ForceMoveAction>(doubled[14].actions.front());
-    CHECK(movement.distancePixels == 146);
+    CHECK(movement.distanceUnits == 146);
     CHECK(movement.lockFrames == 158);
     for (std::size_t i = 0; i < rules.size(); ++i)
     {

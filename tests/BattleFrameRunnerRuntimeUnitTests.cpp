@@ -205,7 +205,7 @@ TEST_CASE("A refreshed ward follows its caster until expiry or death", "[battle]
     {
         BattleAreaEffect area{
             .source = source.binding, .ruleId = source.ruleId,
-            .geometry = {.shape = AreaShape::Circle, .radiusTiles = 5},
+            .radiusUnits = 180,
             .createdFrame = state.movement.frame + 1, .expiresFrameExclusive = state.movement.frame + 4,
             .sourceDeath = AreaSourceDeathPolicy::RemoveImmediately, .merge = AreaMergePolicy::RefreshSameSource,
             .modifiers = {{.kind = AreaModifierKind::ForcedMoveImmunity, .relation = EffectTeamFilter::Ally}},
@@ -228,7 +228,7 @@ TEST_CASE("A refreshed ward follows its caster until expiry or death", "[battle]
     CHECK(second.areas.front().style == BattleAreaVisualStyle::ProtectiveWard);
     CHECK(second.areas.front().center.x == 180);
     CHECK(second.areas.front().center.y == 210);
-    CHECK(second.areas.front().radiusTiles == 5);
+    CHECK(second.areas.front().radiusUnits == 180);
 
     SECTION("expiry")
     {
@@ -256,7 +256,7 @@ TEST_CASE("A fixed sand area stays at the impact point", "[battle][frame_runner]
     state.areas.active.push_back({
         .id = {10},
         .source = {.kind = EffectSourceKind::Magic, .sourceId = YellowSandWhipMagicId, .ownerUnitId = 0, .sourceTeam = 0},
-        .geometry = {.radiusTiles = 6},
+        .radiusUnits = 216,
         .fixedPosition = Pointf{240, 270},
         .createdFrame = state.movement.frame, .expiresFrameExclusive = state.movement.frame + 100,
     });
@@ -269,7 +269,7 @@ TEST_CASE("A fixed sand area stays at the impact point", "[battle][frame_runner]
         CHECK(sand.style == BattleAreaVisualStyle::Sand);
         CHECK(sand.center.x == 240);
         CHECK(sand.center.y == 270);
-        CHECK(sand.radiusTiles == 6);
+        CHECK(sand.radiusUnits == 216);
         CHECK(sand.tileWidth == SceneTileWidth);
     }
 }
@@ -418,13 +418,13 @@ TEST_CASE("Forced movement logs only applied impulses", "[battle][logging][force
     if (immune)
     {
         createArea(state, {
-            .source = metadata.binding, .geometry = {.shape = AreaShape::Circle, .radiusTiles = 100},
+            .source = metadata.binding, .radiusUnits = 3600,
             .createdFrame = state.movement.frame, .expiresFrameExclusive = state.movement.frame + 100,
             .modifiers = {{.kind = AreaModifierKind::ForcedMoveImmunity,
                 .relation = EffectTeamFilter::Any, .blockedDirection = direction}},
         });
     }
-    const ForceMoveAction move{.direction = direction, .distanceTiles = 3, .lockFrames = 10};
+    const ForceMoveAction move{.direction = direction, .distanceUnits = 108, .lockFrames = 10};
     const auto logs = effectLogs(presentEffects(state, {{metadata, move}}), BattleStatusSemanticId::Knockback);
     REQUIRE(logs.size() == (immune ? 0 : 1));
     if (!immune) CHECK(logs.front().amount == 3 * SceneTileWidth);
@@ -577,7 +577,7 @@ TEST_CASE("Skill knockback interrupts a dash and travels through units over the 
     motion.movementDashFrames = 5;
     motion.movementDashCooldown = 18;
     motion.velocity = {0, 10};
-    presentEffects(state, {{cueEffectMetadata(state), ForceMoveAction{.distanceTiles = 1, .lockFrames = 3}}});
+    presentEffects(state, {{cueEffectMetadata(state), ForceMoveAction{.distanceUnits = 36, .lockFrames = 3}}});
 
     runBattleFrame(state);
     CHECK(motion.movementDashFrames == 0);
@@ -603,7 +603,7 @@ TEST_CASE("Hit impulses combine with skill knockback once and preserve facing th
     SECTION("A second impulse extends control and adds its remaining travel")
     {
         appendOwnerEffectRule(state, 0, 9001, Test::namedRules(
-            "[{類型: 機率命中擊退, 機率百分比: 100, 距離像素: 7, 鎖定幀數: 4}]").front());
+            "[{類型: 機率命中擊退, 機率百分比: 100, 距離單位: 7, 鎖定幀數: 4}]").front());
         duration = 4;
         speed = 2.15f;
         distance = 8;
@@ -1357,7 +1357,7 @@ TEST_CASE("Hongyan ally attack speed pulses immediately, never stacks and expire
     "[battle][frame-runner][hongyan][aura][regression]")
 {
     const auto aura = Test::namedRules(
-        "[{類型: 友軍攻速光環, 半徑格數: 6, 間隔幀數: 60, 持續幀數: 90, 攻速百分比: 20}]").front();
+        "[{類型: 友軍攻速光環, 半徑單位: 216, 間隔幀數: 60, 持續幀數: 90, 攻速百分比: 20}]").front();
     auto state = runtimeFrameState();
     for (int ally : {2, 3})
     {

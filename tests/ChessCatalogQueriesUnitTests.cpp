@@ -81,7 +81,7 @@ ChessGameContentData catalogData(Battle::BattleAttackForm attackForm, bool twoAb
     magic.ID = 100;
     magic.Name = "共用掌法";
     magic.AttackForm = attackForm;
-    magic.SelectDistance = 4;
+    magic.TravelUnits = 288;
     data.magics.emplace(magic.ID, magic);
     if (twoAbilities)
     {
@@ -184,10 +184,10 @@ ChessGameContentData catalogData(Battle::BattleAttackForm attackForm, bool twoAb
             .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Melee}}});
         data.equipmentSynergies.front().rules.push_back({.id = EffectRuleId{52}, .event = EffectEvent::CastPlanned,
             .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
-                .projectileSpeedPct = 200, .selectDistanceOverride = 5}}});
+                .projectileSpeedPct = 200, .travelUnitsOverride = 324}}});
         data.combos.front().thresholds.front().rules.push_back({.id = EffectRuleId{53}, .event = EffectEvent::CastPlanned,
             .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
-                .projectileSpeedPct = 300, .selectDistanceOverride = 7}}});
+                .projectileSpeedPct = 300, .travelUnitsOverride = 396}}});
     }
     return data;
 }
@@ -487,15 +487,15 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     ChessMagicDefinition magic;
     magic.ID = 22;
     magic.AttackForm = Ranged;
-    magic.SelectDistance = 4;
+    magic.TravelUnits = 288;
     magic.BattleProjectileSpeedPct = 180;
     ChessGameContentData data;
     data.attackTags.ring.travelDecayPct = 67;
-    data.attackTags.ring.normalRadiusPixels = 218;
-    data.attackTags.ring.ultimateRadiusPixels = 275;
+    data.attackTags.ring.normalRadiusUnits = 218;
+    data.attackTags.ring.ultimateRadiusUnits = 275;
     data.attackTags.chain.normalBounces = 3;
     data.attackTags.chain.ultimateBounces = 3;
-    data.attackTags.chain.bounceRangePixels = 173;
+    data.attackTags.chain.bounceRangeUnits = 173;
     data.attackTags.chain.normalFalloffPct = 12;
     data.attackTags.chain.ultimateFalloffPct = 25;
     data.attackTags.chain.ultimateOpeningStrengthPct = 120;
@@ -514,23 +514,23 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry.text.contains("向外擴散約218像素"));
+    CHECK(ring.geometry.text.contains("向外擴散約218單位"));
     CHECK(ring.geometry.text.contains("威力漸降至33%"));
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry.text.contains("向外擴散約275像素"));
+    CHECK(ultimateRing.geometry.text.contains("向外擴散約275單位"));
     CHECK(ultimateRing.geometry.text.contains("威力漸降至33%"));
     CHECK(ultimateRing.geometry.text.contains("主擊威力+30%"));
     auto expandedRingMagic = magic;
     expandedRingMagic.ID = 24;
     const auto expandedRing = chessAbilityMetadata(content, expandedRingMagic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(expandedRing.geometry.text.contains("向外擴散約330像素"));
+    CHECK(expandedRing.geometry.text.contains("向外擴散約330單位"));
     magic.AttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
     CHECK(fan.geometry.text.contains("向前掃"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateFan.geometry.text.contains("向前掃約428像素"));
+    CHECK(ultimateFan.geometry.text.contains("向前掃約428單位"));
     CHECK(ultimateFan.geometry.text.contains("威力漸降至70%"));
     magic.AttackForm = Chain;
     const auto normalChain = chessAbilityMetadata(content, magic, {});
@@ -544,7 +544,7 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     REQUIRE(chainLayout.lines.size() == 3);
     CHECK(chainLayout.lines[0].text == "打擊傷害，最多3跳");
     CHECK(chainLayout.lines[1].text == "威力 120% → 95% → 70% → 45%");
-    CHECK(chainLayout.lines[2].text == "跳向173像素內最近的敵人，不重複命中");
+    CHECK(chainLayout.lines[2].text == "跳向173單位內最近的敵人，不重複命中");
     magic.AttackForm = Melee;
     const auto melee = chessAbilityMetadata(content, magic, {});
     CHECK(melee.shape == "melee");
@@ -558,7 +558,7 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto converted = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     CHECK(converted.form == Ranged);
     CHECK(converted.shape == "piercing");
-    CHECK(converted.selectDistance == Battle::DefaultForcedRangedSelectDistance);
+    CHECK(converted.travelUnits == Battle::DefaultForcedRangedTravelUnits);
     CHECK(converted.geometry.text.starts_with("打擊傷害，直線貫穿"));
     const auto fullConverted = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(fullConverted.geometry.text == converted.geometry.text);
@@ -629,7 +629,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         const int reach = style == Melee ? 108 : 306;
         for (const auto& ability : character.abilities)
         {
-            CHECK(ability.attackReachPixels == reach);
+            CHECK(ability.attackReachUnits == reach);
             CHECK_FALSE(ability.tooltip.contains("出招距離"));
             CHECK(ability.attackGeometry.text.contains("近戰護身") == (style == Melee));
             const PanelTextSourceRow geometry{.text = ability.attackGeometry.text, .spacingAfter = 5,
@@ -693,7 +693,7 @@ TEST_CASE("attack form previews honor equipment and active combo casting priorit
     REQUIRE(ultimate != catalog.abilities.end());
     CHECK(normal->form == Melee);
     CHECK(ultimate->form == Ranged);
-    CHECK(ultimate->selectDistance == Battle::DefaultForcedRangedSelectDistance);
+    CHECK(ultimate->travelUnits == Battle::DefaultForcedRangedTravelUnits);
 
     ChessSessionState state;
     state.roster.emplace(1, ChessSessionPiece{.instanceId = 1, .roleId = 10, .weaponInstanceId = 2});
@@ -702,13 +702,13 @@ TEST_CASE("attack form previews honor equipment and active combo casting priorit
     REQUIRE(equipped.abilities.size() == 2);
     CHECK(equipped.abilities.front().attackForm == Melee);
     CHECK(equipped.abilities.back().attackForm == Ranged);
-    CHECK(*equipped.abilities.back().attackReachPixels < ultimate->attackReachPixels);
+    CHECK(*equipped.abilities.back().attackReachUnits < ultimate->attackReachUnits);
 
     state.roster.at(1).deployed = true;
     const auto deployed = buildChessCharacterPresentation(content, state, 10, 1, 1);
     CHECK(deployed.abilities.front().attackForm == Ranged);
     CHECK(deployed.abilities.back().attackForm == Ranged);
-    CHECK(*deployed.abilities.back().attackReachPixels > ultimate->attackReachPixels);
+    CHECK(*deployed.abilities.back().attackReachUnits > ultimate->attackReachUnits);
     CHECK(deployed.abilities.front().tooltip.contains("遠程"));
 
     PreparedChessBattle prepared;
@@ -721,8 +721,8 @@ TEST_CASE("attack form previews honor equipment and active combo casting priorit
     {
         const auto& ability = analysis.units.front().abilities[i];
         CHECK(ability.form == deployed.abilities[i].attackForm);
-        CHECK(ability.attackReachPixels == *deployed.abilities[i].attackReachPixels);
-        CHECK(ability.selectDistance == 7);
+        CHECK(ability.attackReachUnits == *deployed.abilities[i].attackReachUnits);
+        CHECK(ability.travelUnits == 396);
     }
 }
 
@@ -731,7 +731,7 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
     ChessMagicDefinition magic;
     magic.ID = 22;
     magic.AttackForm = Battle::BattleAttackForm::Ranged;
-    magic.SelectDistance = 4;
+    magic.TravelUnits = 288;
     ChessGameContentData data;
     data.magicEffects.push_back({.magicId = magic.ID, .rules = {{.id = EffectRuleId{1},
         .event = EffectEvent::CastPlanned, .actions = {ModifyAttackAction{{
@@ -1160,8 +1160,8 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
     dashRole.MagicID[1] = 202;
     dashRole.MagicPower[1] = 500;
     dashData.roles[dashRole.ID] = dashRole;
-    dashData.magics[201] = ChessMagicDefinition{ .ID = 201, .Name = "近戰招", .MagicType = 1, .SelectDistance = 1, .AttackForm = Battle::BattleAttackForm::Melee };
-    dashData.magics[202] = ChessMagicDefinition{ .ID = 202, .Name = "遠程招", .MagicType = 2, .SelectDistance = 4, .AttackForm = Battle::BattleAttackForm::Ranged };
+    dashData.magics[201] = ChessMagicDefinition{ .ID = 201, .Name = "近戰招", .MagicType = 1, .TravelUnits = 180, .AttackForm = Battle::BattleAttackForm::Melee };
+    dashData.magics[202] = ChessMagicDefinition{ .ID = 202, .Name = "遠程招", .MagicType = 2, .TravelUnits = 288, .AttackForm = Battle::BattleAttackForm::Ranged };
     const ChessGameContent dashContent(std::move(dashData));
     const EffectRule dashRule{
         .id = EffectRuleId{ 1 },

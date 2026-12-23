@@ -150,7 +150,7 @@ TEST_CASE("battle digest includes persistent area runtime state", "[battle][head
         .ownerUnitId = 7,
         .sourceTeam = 0,
     };
-    area.geometry = { .shape = AreaShape::Circle, .radiusTiles = 5 };
+    area.radiusUnits = 180;
     area.fixedPosition = Pointf{100, 200, 0};
     area.createdFrame = 10;
     area.expiresFrameExclusive = 100;

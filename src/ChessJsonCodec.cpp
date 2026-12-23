@@ -278,8 +278,8 @@ AbilityDto abilityDto(
         }
     }
     dto.shape = metadata.shape;
-    dto.select_distance = metadata.selectDistance;
-    dto.attack_reach_pixels = metadata.attackReachPixels;
+    dto.travel_units = metadata.travelUnits;
+    dto.attack_reach_units = metadata.attackReachUnits;
     if (!compact)
     {
         dto.geometry = metadata.geometry.text;

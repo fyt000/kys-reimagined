@@ -19,9 +19,9 @@ BattleEffectOwnedEvent::BattleEffectOwnedEvent(
     for (const auto& record : runtime.units.inIdOrder())
         units_.push_back(makeEffectUnitSnapshot(runtime, record));
 
-    const BattleEffectReadView battle{units_, static_cast<float>(runtime.gridTransform.tileWidth)};
+    const BattleEffectReadView battle{units_};
     const auto* owner = battle.findUnit(header.ownerUnitId);
-    assert(owner && battle.tileWidth > 0);
+    assert(owner);
     data_.header = {
         .frame = header.frame,
         .eventOrdinal = header.eventOrdinal,

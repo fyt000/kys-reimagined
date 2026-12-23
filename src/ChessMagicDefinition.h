@@ -12,7 +12,8 @@ struct ChessMagicDefinition
     std::string Name;
     int MagicType = 0;    // 1-Fist, 2-Sword, 3-Blade, 4-Special
     int HurtType = 0;     // 0-Normal, 1-Drain MP
-    int SelectDistance = 0;
+    int TravelUnits{};
+    Battle::BattleMeleeSettings Melee;
     Battle::BattleAttackForm AttackForm = Battle::BattleAttackForm::Melee;
     int BattleProjectileSpeedPct = 100;
     int BattleVisualEffectID = -1;

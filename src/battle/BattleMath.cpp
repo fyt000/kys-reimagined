@@ -458,6 +458,13 @@ std::uint64_t battleDistanceSquared2d(Pointf lhs, Pointf rhs)
     return distanceSquared2d(fixedPoint(lhs), fixedPoint(rhs));
 }
 
+bool battleWithinRadius(Pointf point, Pointf center, double radius)
+{
+    assert(radius >= 0.0);
+    const auto fixedRadius = unsignedMagnitude(fixedGeometryValue(radius));
+    return battleDistanceSquared2d(point, center) <= fixedRadius * fixedRadius;
+}
+
 std::uint64_t battleDistanceSquared3d(Pointf lhs, Pointf rhs)
 {
     return distanceSquared3d(fixedPoint(lhs), fixedPoint(rhs));

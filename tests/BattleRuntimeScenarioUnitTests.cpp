@@ -51,7 +51,7 @@ BattleCastSkillState scenarioRangedSkill()
     skill.form = BattleAttackForm::Ranged;
     skill.magicType = 1;
     skill.visualEffectId = 77;
-    skill.selectDistance = 4;
+    skill.travelUnits = 288;
     skill.actProperty = 40;
     skill.magicPower = 80;
     return skill;
@@ -103,7 +103,7 @@ BattleCastSkillState verticalSliceSkill(int magicId, int magicType = 1)
     skill.form = BattleAttackForm::Ranged;
     skill.magicType = magicType;
     skill.visualEffectId = magicId;
-    skill.selectDistance = 12;
+    skill.travelUnits = 576;
     skill.actProperty = 40;
     skill.magicPower = 80;
     return skill;
@@ -251,9 +251,9 @@ BattleRuntimeState divineFlickBattle(
         .ultimateSkill = verticalSliceSkill(DivineFlickMagicId),
     };
     caster.actionPlan->normalSkill.form = BattleAttackForm::Melee;
-    caster.actionPlan->normalSkill.selectDistance = 1;
+    caster.actionPlan->normalSkill.travelUnits = 180;
     caster.actionPlan->ultimateSkill.form = BattleAttackForm::Melee;
-    caster.actionPlan->ultimateSkill.selectDistance = 1;
+    caster.actionPlan->ultimateSkill.travelUnits = 180;
     input.units.push_back(caster);
 
     auto target = verticalSliceUnit(
@@ -379,7 +379,7 @@ TEST_CASE("Battle digest distinguishes a pending revival and an already spent re
     input.rules.maximumFrames = 2;
     auto battle = HeadlessBattleRunner::run(std::move(input));
     auto& record = battle.finalRuntime.units.require(0);
-    record.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 4, 50}};
+    record.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 80, 50}};
     const auto available = HeadlessBattleRunner::digest(battle);
     record.damage.feignedDeath->used = true;
     const auto spent = HeadlessBattleRunner::digest(battle);
@@ -1109,7 +1109,7 @@ TEST_CASE("An assisted blade contact identifies both attackers", "[battle][scena
 TEST_CASE("The bell cord snaps when the pull impulse is accepted", "[battle][scenario][runtime][ultimate-effect]")
 {
     auto state = startScenario(singleUltimateInput(parsedMagicDefinition(79,
-        "[{類型: 命中牽引眩暈, 敵人數: 3, 半徑格數: 3, 牽引格數: 3, 眩暈幀數: 5}]"), 1, 3, {220, 100, 0}));
+        "[{類型: 命中牽引眩暈, 敵人數: 3, 半徑單位: 108, 牽引距離單位: 108, 眩暈幀數: 5}]"), 1, 3, {220, 100, 0}));
     REQUIRE(runUntil(state, 180, [](const auto&, const auto& frame) {
         return std::ranges::any_of(frame.visualEvents, [](const auto& e) {
             return e.type == BattleVisualEventType::PullContact && e.skillId == 79
@@ -1294,7 +1294,7 @@ TEST_CASE("A fan rolls once when a middle blade reaches the original target", "[
 {
     auto input = singleUltimateInput(parsedMagicDefinition(59, R"(
         - {類型: 扇形貫穿攻擊, 彈道數: 5, 展開角度: 180, 傷害百分比: 60}
-        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 範圍像素: 180}
+        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 半徑單位: 180}
         - {類型: 絕招追加彈道, 彈道數: 1}
     )"), 1, 3, {300, 100});
     input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {300, 250}));
@@ -1337,7 +1337,7 @@ TEST_CASE("A melee ultimate launches two piercing shots and only its direct hit 
 {
     auto input = singleUltimateInput(parsedMagicDefinition(42, R"(
         - {類型: 絕招追加彈道, 彈道數: 2}
-        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 範圍像素: 150}
+        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 半徑單位: 150}
     )"), 1, 1, {200, 100});
     input.units.front().actionPlan->ultimateSkill.form = BattleAttackForm::Melee;
     input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {320, 100}));

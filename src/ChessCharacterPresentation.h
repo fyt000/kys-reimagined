@@ -38,7 +38,7 @@ struct ChessCharacterEntry
     bool active{ };
     int magicType{ };
     std::optional<Battle::BattleAttackForm> attackForm;
-    std::optional<double> attackReachPixels;
+    std::optional<double> attackReachUnits;
     std::optional<double> attackSpeed;
     ChessAnnotatedText attackGeometry;
     std::vector<PanelTextSourceRow> attackSpeedDetails;
@@ -166,7 +166,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
             .value = std::to_string(ability.powerByStar.front().power), .ultimate = ability.ultimate,
             .magicType = ability.magicType,
             .attackForm = ability.form,
-            .attackReachPixels = ability.attackReachPixels,
+            .attackReachUnits = ability.attackReachUnits,
             .attackSpeed = ability.attackSpeed,
             .attackGeometry = ability.geometry,
             .attackSpeedDetails = chessAbilityAttackSpeedDetails(ability, stats),

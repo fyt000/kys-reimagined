@@ -62,7 +62,7 @@ inline void enableFastTestBattle(
     magic.Name = "快速測試武學";
     magic.MagicType = 1;
     magic.AttackForm = Battle::BattleAttackForm::Melee;
-    magic.SelectDistance = 4;
+    magic.TravelUnits = 288;
     data.magics.try_emplace(magic.ID, std::move(magic));
 }
 
@@ -373,7 +373,7 @@ inline std::shared_ptr<const ChessGameContent> syntheticContent(
     stackingMagic.Name = "合成疊層武學";
     stackingMagic.MagicType = 1;
     stackingMagic.AttackForm = Battle::BattleAttackForm::Melee;
-    stackingMagic.SelectDistance = 4;
+    stackingMagic.TravelUnits = 288;
     data.magics.try_emplace(stackingMagic.ID, std::move(stackingMagic));
 
     Detail::appendEquipment(

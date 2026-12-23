@@ -147,10 +147,10 @@ void applyPatternGeometry(
         {
             auto& launch = attack.initial;
             const double angle = spreadAngleRadians(action.pattern, projectileIndex, projectileCount);
-            if (action.pattern.flankSpawnOffsetPixels > 0)
+            if (action.pattern.flankSpawnOffsetUnits > 0)
             {
                 const auto origin = action.source ? action.source->position : input.position;
-                const double offset = std::copysign(action.pattern.flankSpawnOffsetPixels, angle);
+                const double offset = std::copysign(action.pattern.flankSpawnOffsetUnits, angle);
                 const Pointf perpendicular{-launch.velocity.y, launch.velocity.x, 0.0f};
                 launch.position = origin + rotateBattlePoint(launch.position - origin, angle)
                     + normalizedTo(perpendicular, offset, input.state.castConfig.minimumFacingNorm);

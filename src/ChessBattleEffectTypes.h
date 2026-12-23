@@ -121,7 +121,7 @@ struct EffectSelector
 {
     EffectSelectorKind kind = EffectSelectorKind::Self;
     int count = 0;
-    int radiusTiles = 0;
+    int radiusUnits = 0;
     EffectTeamFilter team = EffectTeamFilter::Any;
     EffectTieBreak tieBreak = EffectTieBreak::UnitId;
     bool excludeOwner = false;
@@ -482,7 +482,7 @@ enum class AreaProjectileVisual
 
 struct AreaProjectileDamageDelivery
 {
-    int rangeTiles{ };
+    int radiusUnits{ };
     int maximumTargets{ };
     int stunFrames{ };
     bool trackEventSource{ };
@@ -495,7 +495,6 @@ struct DealDamageAction
     BattleDamageKind kind{ };
     bool appliesDamageModifiers = true;
     bool triggersHurtInvincibility = true;
-    int squareSideTiles{};
     std::optional<AreaProjectileDamageDelivery> areaProjectiles;
 };
 
@@ -515,7 +514,7 @@ struct AttackPattern
     int projectileCount = 1;
     int spreadDegrees = 0;
     int intervalFrames = 0;
-    int flankSpawnOffsetPixels = 0;
+    int flankSpawnOffsetUnits = 0;
 
     bool operator==(const AttackPattern&) const = default;
 };
@@ -532,14 +531,14 @@ struct ProjectileBounceAttackBehavior
 {
     int additionalHits{ };
     int chancePct{ };
-    int rangePixels{ };
+    int radiusUnits{ };
 
     bool operator==(const ProjectileBounceAttackBehavior&) const = default;
 };
 
 struct NearbyTrackingAttackBehavior
 {
-    int rangePixels{ };
+    int radiusUnits{ };
     int damagePct{ };
 
     bool operator==(const NearbyTrackingAttackBehavior&) const = default;
@@ -627,15 +626,9 @@ enum class ForceMoveDirection
 struct ForceMoveAction
 {
     ForceMoveDirection direction{ };
-    int distanceTiles = 0;
-    int distancePixels = 0;
+    int distanceUnits{};
+    bool resolveOnAttackHit{};
     int lockFrames = 1;
-};
-
-enum class AreaShape
-{
-    Circle,
-    GridSquare,
 };
 
 enum class AreaAnchor
@@ -694,9 +687,7 @@ struct AreaModifier
 
 struct CreateAreaAction
 {
-    AreaShape shape{ };
-    EffectNumber radiusTiles;
-    int squareSideTiles = 0;
+    EffectNumber radiusUnits;
     AreaAnchor anchor{ };
     EffectNumber durationFrames;
     AreaSourceDeathPolicy sourceDeath{ };
@@ -736,7 +727,7 @@ struct CastDeliveryAction
 {
     std::optional<CastRangeMode> rangeMode;
     int projectileSpeedPct = 0;
-    int selectDistanceOverride = 0;
+    int travelUnitsOverride = 0;
     int travelPct = 0;
     int additionalProjectiles = 0;
     CastMobilityPolicy mobility = CastMobilityPolicy::Preserve;
@@ -796,7 +787,7 @@ struct SettleRemainingStatusDamageAction
 
 struct SpreadPoisonAction
 {
-    int radiusTiles{ };
+    int radiusUnits{ };
     int targetCount{ };
 };
 
@@ -819,7 +810,7 @@ struct FeignDeathAction
 {
     int delayFrames{ };
     int hpPercent{ };
-    int stunWidthTiles{ };
+    int stunRadiusUnits{ };
     int stunFrames{ };
 
     bool operator==(const FeignDeathAction&) const = default;

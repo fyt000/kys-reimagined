@@ -178,7 +178,7 @@ void BattleSceneRenderCommon::prepareLights(
     for (const auto& area : areaEffects.areas)
     {
         if (area.style == KysChess::Battle::BattleAreaVisualStyle::Fire && visibleInFog(area.center, isFormationPreview))
-            battle_lights_.push_back({area.center, static_cast<float>((area.radiusTiles + 2) * area.tileWidth),
+            battle_lights_.push_back({area.center, static_cast<float>(area.radiusUnits + 2 * area.tileWidth),
                 {255, 148, 58, 255}, 0.35f, .55f});
     }
     fog_.setLights(battle_lights_);

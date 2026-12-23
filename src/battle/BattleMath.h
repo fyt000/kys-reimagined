@@ -85,6 +85,7 @@ inline double battleDistance2d(Pointf a, Pointf b)
     return EuclidDis(a.x - b.x, a.y - b.y);
 }
 
+bool battleWithinRadius(Pointf point, Pointf center, double radius);
 std::uint64_t battleDistanceSquared3d(Pointf lhs, Pointf rhs);
 BattleFacingArc classifyBattleFacing(Pointf attackVector, Pointf defenderFacing);
 bool battlePointSegmentWithinRadius(

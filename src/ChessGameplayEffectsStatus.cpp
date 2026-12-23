@@ -188,7 +188,7 @@ struct StackDeathPoisonExplosion : EffectFields
     static constexpr std::string_view Name = "蓄積死亡毒爆";
     int 每次層數 = field({"每次層數", 1, 1000});
     int 層數上限 = field({"層數上限", 1, 1000});
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 每星每層傷害 = field({"每星每層傷害", 1, 1000000});
     int 中毒次數 = field({"中毒次數", 1, 1000});
     int 中毒生命百分比 = field({"中毒生命百分比", 1, 1000000});
@@ -204,7 +204,7 @@ struct StackDeathPoisonExplosion : EffectFields
         auto explosion = statusBehavior({{
             .event = EffectEvent::UnitDied,
             .observation = EffectObservationScope::StatusHolderEventTarget,
-            .selector = {.kind = EffectSelectorKind::UnitsInRadius, .radiusTiles = 半徑格數,
+            .selector = {.kind = EffectSelectorKind::UnitsInRadius, .radiusUnits = 半徑單位,
                 .team = EffectTeamFilter::Enemy},
             .actions = {
                 DealDamageAction{.amount = {.base = EffectNumberBase::SourceStar, .percent = 每星每層傷害 * 100,
@@ -220,21 +220,21 @@ struct StackDeathPoisonExplosion : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "每次出招累積{}層，最多{}層；死亡時逐層引爆，對{}格內敵人每層造成每星{}純粹傷害並施毒；中毒持續{}，共{}"
+                "每次出招累積{}層，最多{}層；死亡時逐層引爆，對{}單位內敵人每層造成每星{}純粹傷害並施毒；中毒持續{}，共{}"
                 "次，每{}造成目標當前生命{}%的中毒傷害",
                 每次層數,
                 層數上限,
-                半徑格數,
+                半徑單位,
                 每星每層傷害,
                 style.duration(中毒次數 * CanonicalPoisonIntervalFrames),
                 中毒次數,
                 style.duration(CanonicalPoisonIntervalFrames),
                 中毒生命百分比);
         }
-        return std::format("出招：疊{}層，上限{}層；陣亡：逐層引爆{}格，每層每星{}純粹傷害並施毒",
+        return std::format("出招：疊{}層，上限{}層；陣亡：逐層引爆{}單位，每層每星{}純粹傷害並施毒",
                            每次層數,
                            層數上限,
-                           半徑格數,
+                           半徑單位,
                            每星每層傷害);
     }
 };
@@ -668,7 +668,7 @@ struct HitSpreadPoison : EffectFields
     static constexpr std::string_view Name = "命中傳毒";
     int 中毒次數 = field({"中毒次數", 1, 1000});
     int 生命傷害百分比 = field({"生命傷害百分比", 1, 1000000});
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 敵人數 = field({"敵人數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
@@ -677,16 +677,16 @@ struct HitSpreadPoison : EffectFields
         rules.push_back(EffectRule{.event = EffectEvent::HitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .activationLimit = EffectActivationLimit{EffectActivationScope::PerCast, 1},
-            .actions = {SpreadPoisonAction{半徑格數, 敵人數}}});
+            .actions = {SpreadPoisonAction{半徑單位, 敵人數}}});
         return rules;
     }
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：中毒傷害為當前生命{}%×{}次，每招傳至{}格內最近{}名敵人，已有中毒取較強者，不連鎖",
-                生命傷害百分比, 中毒次數, 半徑格數, 敵人數);
-        return std::format("命中施毒{}%×{}次；每次出招首次命中，將目標中毒傳至{}格內最近{}名其他敵人，沿用中毒傷害比例、剩餘次數及下次發作時間；已有中毒取較強，不連鎖",
-            生命傷害百分比, 中毒次數, 半徑格數, 敵人數);
+            return std::format("命中：中毒傷害為當前生命{}%×{}次，每招傳至{}單位內最近{}名敵人，已有中毒取較強者，不連鎖",
+                生命傷害百分比, 中毒次數, 半徑單位, 敵人數);
+        return std::format("命中施毒{}%×{}次；每次出招首次命中，將目標中毒傳至{}單位內最近{}名其他敵人，沿用中毒傷害比例、剩餘次數及下次發作時間；已有中毒取較強，不連鎖",
+            生命傷害百分比, 中毒次數, 半徑單位, 敵人數);
     }
 };
 
@@ -913,22 +913,22 @@ struct FeignedDeathRecovery : EffectFields
     static constexpr std::string_view Name = "假死復甦";
     int 假死幀數 = field({"假死幀數", 1, 1000000});
     int 復甦生命百分比 = field({"復甦生命百分比", 1, 100});
-    int 眩暈範圍格數 = field({"眩暈範圍格數", 1, 100});
+    int 眩暈半徑單位 = field({"眩暈半徑單位", 1, 1000000});
     int 眩暈幀數 = field({"眩暈幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.actions = {FeignDeathAction{.delayFrames = 假死幀數,
                                .hpPercent = 復甦生命百分比,
-                               .stunWidthTiles = 眩暈範圍格數,
+                               .stunRadiusUnits = 眩暈半徑單位,
                                .stunFrames = 眩暈幀數}}}};
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("每戰首次受到致命傷害時假死{0}，隨後以{1}%生命及全滿內力復甦，使周圍{2}×{2}格的敵人眩暈{3}",
+        return std::format("每戰首次受到致命傷害時假死{0}，隨後以{1}%生命及全滿內力復甦，使半徑{2}單位內的敵人眩暈{3}",
             context.duration(假死幀數),
             復甦生命百分比,
-            眩暈範圍格數,
+            眩暈半徑單位,
             context.duration(眩暈幀數));
     }
 };

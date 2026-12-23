@@ -345,7 +345,7 @@ BattlePresentationFrame finishPresentation(BattleRuntimeState& state, BattleFram
             .sourceUnitId = area.source.ownerUnitId,
             .sourceTeam = area.source.sourceTeam,
             .center = area.center(state.units),
-            .radiusTiles = area.geometry.radiusTiles,
+            .radiusUnits = area.radiusUnits,
             .tileWidth = state.gridTransform.tileWidth,
             .style = *style,
             .createdFrame = area.createdFrame,

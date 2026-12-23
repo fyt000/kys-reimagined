@@ -27,19 +27,16 @@ struct BattleCastGeometry
     double meleeAttackEffectOffset{ };
     double projectileSpeed{ };
     double projectileSpawnOffset{ };
-    double projectileBaseTravel{ };
-    double projectileTravelPerSelectDistance{ };
 };
 
-double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance);
 struct BattleAttackTravel
 {
     double speed;
     int frames;
 };
 
-BattleAttackTravel battleAttackTravel(const BattleCastGeometry& geometry, const BattleAttackTagConfig& tags,
-    BattleAttackForm form, bool ultimate, int selectDistance, double speed, int travelPct);
+BattleAttackTravel battleAttackTravel(const BattleAttackTagConfig& tags,
+    BattleAttackForm form, bool ultimate, int travelUnits, double speed, int travelPct);
 
 struct BattleCastConfig
 {
@@ -57,7 +54,6 @@ struct BattleCastConfig
     double minimumFacingNorm{ };
     int meleeHitTotalFrame{ };
     int strengthenedMeleeTotalFrame{ };
-    double strengthenedMeleeSelectDistanceDivisor{ };
     int strengthenedMeleeStrengthPct{ };
     int strengthenedMeleeOperationCountThreshold{ };
     double blinkWeakTargetDefWeight{};

@@ -55,7 +55,7 @@ std::shared_ptr<const ChessGameContent> scriptedContent()
     magic.MagicType = 0;
     magic.HurtType = 0;
     magic.AttackForm = Battle::BattleAttackForm::Melee;
-    magic.SelectDistance = 4;
+    magic.TravelUnits = 288;
     data.magics.emplace(magic.ID, magic);
     data.poolRoleIds.push_back(role.ID);
     Test::addCampaignTestMaps(data);

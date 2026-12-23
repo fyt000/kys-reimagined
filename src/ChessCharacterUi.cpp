@@ -354,10 +354,10 @@ struct ChessCharacterInspector::Layout
         const int textWidth = selected.attackSpeed ? displayTextAdvance(speedText, Type::metadata) : 0;
         const int speedWidth = selected.attackSpeed ? textWidth + 10 : 0;
         drawEntry(selected, heading, 20, true, speedWidth + 4, [&](UiRect formTag) {
-            assert(selected.attackReachPixels);
+            assert(selected.attackReachUnits);
             auto geometry = formatEffectSentences(selected.attackGeometry);
             info("form", formTag, {.title = chessAttackFormLabel(*selected.attackForm), .titleColor = attackFormColor, .rows = {
-                {.text = std::format("{} · 出招距離 {:.0f} 像素", chessMagicTypeLabel(selected.magicType), *selected.attackReachPixels),
+                {.text = std::format("{} · 出招距離 {:.0f} 單位", chessMagicTypeLabel(selected.magicType), *selected.attackReachUnits),
                     .spacingAfter = 8},
                 {.text = std::move(geometry.text), .spacingAfter = 5,
                     .wrapping = DisplayTextWrapping::Prose, .terms = std::move(geometry.terms)},

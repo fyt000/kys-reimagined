@@ -446,7 +446,7 @@ TEST_CASE("BattleEffectSystem reserves one target slot for a required hit target
     EffectSelector selector;
     selector.kind = EffectSelectorKind::UnitsInRadius;
     selector.count = 3;
-    selector.radiusTiles = 3;
+    selector.radiusUnits = 3;
     selector.team = EffectTeamFilter::Enemy;
     selector.requiredTarget = EffectRequiredTarget::HitTarget;
     BattleRuntimeRandom random(1);
@@ -882,6 +882,36 @@ TEST_CASE("琴棋書畫 shares a team roll and retains independent per-target ch
     const auto result = BattleEffectSystem().dispatch(runtime, context, rng);
     CHECK(result.size() == expectedRecipients);
     CHECK(rng.rawDrawCount() == expectedDraws);
+}
+
+TEST_CASE("Committed pure damage hits each enemy in the target circle once", "[battle][effect][area]")
+{
+    auto owner = makeUnit(1, 0, 100, 100);
+    owner.star = 2;
+    const std::vector units{
+        owner,
+        makeUnit(2, 1, 100, 100, 0, 100, {500, 500}),
+        makeUnit(3, 1, 100, 100, 0, 100, {554, 572}),
+        makeUnit(4, 1, 100, 100, 0, 100, {572, 572}),
+        makeUnit(5, 0, 100, 100, 0, 100, {500, 501}),
+        makeUnit(6, 1, 100, 100, 0, 100, {1, 0}),
+    };
+    const auto binding = magicBinding();
+    BattleRuntimeState runtime;
+    runtime.effectRules.append(binding, namedRules("[{類型: 目標周圍純粹傷害, 每星傷害: 12, 半徑單位: 90}]"));
+    const auto context = makeContext(EffectEvent::AttackCommitted, binding, owner, units,
+        CastEventData{.provenance = castProvenance(59), .targetUnitId = 2});
+    BattleRuntimeRandom random(1);
+    const auto commands = BattleEffectSystem{}.dispatch(runtime, context, random);
+    REQUIRE(commands.size() == 2);
+    CHECK(commands[0].metadata.targetUnitId == 2);
+    CHECK(commands[1].metadata.targetUnitId == 3);
+    for (const auto& command : commands)
+    {
+        const auto& damage = std::get<DealDamageEffectCommand>(command.value);
+        CHECK(damage.amount == 24);
+        CHECK(damage.kind == BattleDamageKind::Pure);
+    }
 }
 
 TEST_CASE("Direct outgoing hit rolls scale with potency and preserve unconditional effects", "[battle][effect][potency]")
@@ -1491,8 +1521,8 @@ TEST_CASE("Seven star volley counts allied combo casts and fires once per living
 TEST_CASE("Separate aura components keep their configured periods and exclude their owner", "[battle][effect][composition]")
 {
     const auto rules = namedRules(R"(
-- {類型: 友軍治療光環, 半徑格數: 6, 間隔幀數: 3, 治療點數: 25}
-- {類型: 友軍攻速光環, 半徑格數: 6, 間隔幀數: 3, 持續幀數: 5, 攻速百分比: 20}
+- {類型: 友軍治療光環, 半徑單位: 6, 間隔幀數: 3, 治療點數: 25}
+- {類型: 友軍攻速光環, 半徑單位: 6, 間隔幀數: 3, 持續幀數: 5, 攻速百分比: 20}
 )");
     const auto owner = makeUnit(1, 0, 100, 100);
     auto ally = makeUnit(2, 0, 50, 100);

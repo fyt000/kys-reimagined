@@ -622,7 +622,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             continue;
         }
-        const double diameter = 2.0 * area.radiusTiles * area.tileWidth;
+        const double diameter = 2.0 * area.radiusUnits;
         const double centerY = area.center.y / 2.0;
         const int left = renderWorldX(area.center.x - diameter / 2.0);
         const int right = renderWorldX(area.center.x + diameter / 2.0);

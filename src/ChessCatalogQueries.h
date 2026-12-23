@@ -71,12 +71,12 @@ struct ChessAbilityMetadata
     std::string name;
     std::vector<ChessAbilityStarPower> powerByStar;
     std::string shape;
-    int selectDistance{};
+    int travelUnits{};
     ChessAnnotatedText geometry;
     RenderedEffectDescription effects;
     std::string effectNote;
     Battle::BattleAttackForm form{};
-    double attackReachPixels{};
+    double attackReachUnits{};
     bool ultimate{};
     int magicType{};
     int attackIntervalFrames{};

@@ -146,7 +146,7 @@ auto areaDigestState(const Battle::BattleAreaEffectState& state)
                 area.id,
                 area.source,
                 area.source.sourceTeam,
-                area.geometry,
+                area.radiusUnits,
                 anchor,
                 position.x,
                 position.y,

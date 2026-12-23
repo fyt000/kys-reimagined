@@ -97,7 +97,7 @@ double windExtension(const BattleGridTransform& grid, Pointf target, Pointf dire
     const double tile = grid.tileWidth;
     const double x = target.x - grid.coordCount * tile;
     const double farEdge = (2 * grid.coordCount - 1) * tile;
-    double extension = 3 * tile;
+    double extension = SynergyRules::windExtensionUnits;
     for (int sign : {-1, 1})
     {
         const double position = target.y + sign * x;
@@ -146,7 +146,7 @@ void tickSynergies(BattleRuntimeState& state, BattleFrameContext& frame, int upc
     {
         const auto& owner = state.units.require(ownerId);
         const auto& center = state.units.require(id);
-        const double radius = SynergyRules::frost(owner.synergy.frostTier).spreadTiles * state.gridTransform.tileWidth;
+        const double radius = SynergyRules::frost(owner.synergy.frostTier).spreadRadiusUnits;
         frame.output.visualEvents.push_back({.type = BattleVisualEventType::FrostBreak,
             .sourceUnitId = ownerId, .targetUnitId = id, .position = center.motion.position,
             .frostSpreadRadius = static_cast<float>(radius)});
@@ -155,7 +155,7 @@ void tickSynergies(BattleRuntimeState& state, BattleFrameContext& frame, int upc
         for (auto& unit : state.units.inIdOrder())
         {
             if (!unit.alive || unit.team != center.team || unit.id == id || unit.invincible > 0) continue;
-            if (battlePointSegmentWithinRadius(unit.motion.position, center.motion.position, center.motion.position, radius))
+            if (battleWithinRadius(unit.motion.position, center.motion.position, radius))
                 addChill(state, frame, owner, unit, upcomingFrame);
         }
     }
@@ -253,7 +253,6 @@ std::optional<BattleContactEffects> qualifyContact(BattleRuntimeState& state, Ba
         if (length < 0.01) direction = release.releaseFacing;
         if (direction.norm() < 0.01) direction = {1, 0, 0};
         direction.normTo(1.0f);
-        const double tile = state.gridTransform.tileWidth;
         const double reach = length + windExtension(state.gridTransform, victim.motion.position, direction);
         effects.windStart = effects.windEnd + direction * reach;
         for (const auto& enemy : state.units.enemiesOf(owner.team))
@@ -261,7 +260,7 @@ std::optional<BattleContactEffects> qualifyContact(BattleRuntimeState& state, Ba
             const auto offset = enemy.motion.position - effects.windEnd;
             const double along = offset.x * direction.x + offset.y * direction.y;
             const double side = offset.x * direction.y - offset.y * direction.x;
-            if (along >= -0.001 && along <= reach + 0.001 && std::abs(side) <= tile + 0.001)
+            if (along >= -0.001 && along <= reach + 0.001 && std::abs(side) <= SynergyRules::windHalfWidthUnits + 0.001)
                 effects.windTargets.push_back(enemy.id);
         }
     }

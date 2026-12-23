@@ -431,7 +431,8 @@ class ChessProtocolTests(unittest.TestCase):
 
         ultimate = next(ability for ability in role["abilities"] if ability["ultimate"])
         self.assertTrue(ultimate["attack_form"])
-        self.assertGreater(ultimate["attack_reach_pixels"], 0)
+        self.assertGreater(ultimate["attack_reach_units"], 0)
+        self.assertGreater(ultimate["travel_units"], 0)
         assert_structured_description(ultimate["effects"])
         self.assertNotIn("effect_note", ultimate)
         self.assertIn("power_by_star", ultimate)

@@ -131,7 +131,7 @@ TEST_CASE("Melee strengthens on the third normal strike and resets after an ulti
 {
     auto state = castingDuel(BattleOperationType::Melee);
     auto& caster = state.units.require(0);
-    auto input = duelCast(state, { .id = 7, .selectDistance = 4 }, false);
+    auto input = duelCast(state, { .id = 7, .melee = {.pursuitSpeed = 2.0} }, false);
     for (int i = 0; i < 4; ++i)
     {
         const auto requests = input.release(BattleOperationType::Melee);
@@ -151,20 +151,19 @@ TEST_CASE("Melee strengthens on the third normal strike and resets after an ulti
 TEST_CASE("Ring radius is independent of skill range and speed", "[battle][cast]")
 {
     auto state = castingDuel(BattleOperationType::RangedProjectile);
-    state.attacks.tagConfig.ring.normalRadiusPixels = 247;
-    state.castGeometry.projectileBaseTravel = 500;
+    state.attacks.tagConfig.ring.normalRadiusUnits = 247;
     const auto cast = [&](int range, int speedPct, int travelPct = 100) {
-        auto input = duelCast(state, {.id = 1, .selectDistance = range, .projectileSpeedMultiplierPct = speedPct,
+        auto input = duelCast(state, {.id = 1, .travelUnits = range, .projectileSpeedMultiplierPct = speedPct,
             .travelPct = travelPct, .form = BattleAttackForm::Ring}, false);
         return input.release(BattleOperationType::RangedProjectile).front().initial;
     };
-    const auto slow = cast(1, 100);
-    const auto fast = cast(7, 200);
+    const auto slow = cast(180, 100);
+    const auto fast = cast(396, 200);
     CHECK(slow.totalFrame == 21);
     CHECK(fast.totalFrame == 10);
     CHECK(slow.velocity.norm() * slow.totalFrame == Catch::Approx(247));
     CHECK(fast.velocity.norm() * fast.totalFrame == Catch::Approx(247));
-    const auto expanded = cast(7, 200, 120);
+    const auto expanded = cast(396, 200, 120);
     CHECK(expanded.velocity.norm() * expanded.totalFrame == Catch::Approx(296.4));
 }
 
@@ -173,7 +172,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
     using enum BattleAttackForm;
     auto state = castingDuel(BattleOperationType::RangedProjectile);
     const auto cast = [&](BattleOperationType operation, BattleAttackForm style, bool ultimate) {
-        auto input = duelCast(state, { .id = 1, .selectDistance = 4, .form = style }, ultimate);
+        auto input = duelCast(state, { .id = 1, .travelUnits = 288, .form = style }, ultimate);
         auto requests = input.release(operation);
         REQUIRE(requests.size() == 1);
         return requests.front().initial;
@@ -218,7 +217,7 @@ TEST_CASE("Every ultimate form can launch separate piercing shots at its target"
     for (auto form : {Melee, Ranged, Fan, Ring, Chain})
     {
         CAPTURE(static_cast<int>(form));
-        auto input = duelCast(state, {.id = 1, .selectDistance = 5, .projectileSpeedMultiplierPct = 150,
+        auto input = duelCast(state, {.id = 1, .travelUnits = 324, .projectileSpeedMultiplierPct = 150,
             .form = form}, true);
         auto requests = input.release(input.skill.operation());
         input.appendUltimateProjectiles(requests, 2);
@@ -268,7 +267,7 @@ TEST_CASE("Blink recalculates chain flight for the primary and the alternate tar
         runtimeUnitSnapshot(3, 1, 20, { 500, 0 }),
     });
     configureCasting(state);
-    auto input = duelCast(state, { .id = 116, .selectDistance = 6, .form = BattleAttackForm::Chain }, false);
+    auto input = duelCast(state, { .id = 116, .travelUnits = 360, .form = BattleAttackForm::Chain }, false);
     auto attacks = input.release(BattleOperationType::RangedProjectile);
     appendDualWieldFollowUp(input, { 6, 45, 50 }, 7, attacks);
     REQUIRE(attacks.size() == 2);

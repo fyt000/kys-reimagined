@@ -8,15 +8,15 @@ namespace KysChess::Battle
 {
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const CastDeliveryAction* rangeOverride)
+    BattleAttackForm form, int travelUnits, int projectileSpeedPct, const CastDeliveryAction* rangeOverride)
 {
-    BattleSkillDeliverySettings settings{form, selectDistance, projectileSpeedPct};
+    BattleSkillDeliverySettings settings{form, travelUnits, projectileSpeedPct};
     if (!rangeOverride)
         return settings;
     if (rangeOverride->rangeMode == CastRangeMode::Melee)
     {
         settings.form = BattleAttackForm::Melee;
-        settings.selectDistance = 1;
+        settings.travelUnits = 180;
     }
     else if (rangeOverride->rangeMode == CastRangeMode::Fan)
     {
@@ -25,10 +25,10 @@ BattleSkillDeliverySettings battleSkillDeliverySettings(
     else if (rangeOverride->rangeMode == CastRangeMode::Ranged)
     {
         settings.form = BattleAttackForm::Ranged;
-        if (rangeOverride->selectDistanceOverride > 0)
-            settings.selectDistance = rangeOverride->selectDistanceOverride;
+        if (rangeOverride->travelUnitsOverride > 0)
+            settings.travelUnits = rangeOverride->travelUnitsOverride;
         else if (form == BattleAttackForm::Melee || form == BattleAttackForm::Ring)
-            settings.selectDistance = std::max(selectDistance, DefaultForcedRangedSelectDistance);
+            settings.travelUnits = std::max(travelUnits, DefaultForcedRangedTravelUnits);
     }
     if (rangeOverride->projectileSpeedPct > 0)
         settings.projectileSpeedPct = rangeOverride->projectileSpeedPct;

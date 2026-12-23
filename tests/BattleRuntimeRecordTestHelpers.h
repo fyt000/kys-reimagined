@@ -46,7 +46,7 @@ inline void appendDeathBlastRule(
     damage.appliesDamageModifiers = false;
     damage.triggersHurtInvincibility = false;
     damage.areaProjectiles = AreaProjectileDamageDelivery{
-        .rangeTiles = 7,
+        .radiusUnits = 430,
         .maximumTargets = maximumTargets,
         .stunFrames = stunFrames,
         .trackEventSource = true,

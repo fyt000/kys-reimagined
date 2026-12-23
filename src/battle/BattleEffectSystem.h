@@ -69,7 +69,6 @@ struct EffectUnitSnapshot
 struct BattleEffectReadView
 {
     std::span<const EffectUnitSnapshot> units;
-    float tileWidth = 1.0f;
 
     const EffectUnitSnapshot* findUnit(int unitId) const;
 };
@@ -282,7 +281,6 @@ ChangeResourceEffectCommand prepareChangeResource(
 
 struct EffectDamageDelivery
 {
-    int squareSideTiles{};
     std::optional<AreaProjectileDamageDelivery> areaProjectiles;
     std::optional<int> displayedSourceMaxHpPercent;
     bool statusTickPresentation = true;

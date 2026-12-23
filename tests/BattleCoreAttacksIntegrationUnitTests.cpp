@@ -399,7 +399,7 @@ TEST_CASE("Area effect projectiles borrow only a retained cast owned by their so
             DealDamageEffectCommand damage;
             damage.amount = 12;
             damage.kind = BattleDamageKind::Pure;
-            damage.delivery.areaProjectiles = AreaProjectileDamageDelivery{ .rangeTiles = 2, .maximumTargets = 1 };
+            damage.delivery.areaProjectiles = AreaProjectileDamageDelivery{ .radiusUnits = 100, .maximumTargets = 1 };
             EffectExecutionInputs inputs{ .trigger = attack,
                 .retainCastUntilDamageDescendants = retainCast };
             CoreDetail::reduceEffectCommand(state, {metadata, damage, inputs}, &frame);
@@ -524,14 +524,14 @@ TEST_CASE("A disruption area can make enemy attacks miss", "[battle][core][area]
         attack.state.delivery = BattleAttackDelivery::Contact;
     }
     const auto definition = parsedMagicDefinition(74,
-        "[{類型: 命中減速干擾區域, 半徑格數: 1, 持續幀數: 100, 速度百分比: -25, 彈速百分比: -35, 落空機率百分比: 100}]");
+        "[{類型: 命中減速干擾區域, 半徑單位: 36, 持續幀數: 100, 速度百分比: -25, 彈速百分比: -35, 落空機率百分比: 100}]");
     const auto& effect = std::get<CreateAreaAction>(definition.rules.front().actions.front());
     BattleAreaEffect area;
     area.source = { .kind = EffectSourceKind::Magic, .sourceId = 74, .ownerUnitId = areaOwner,
         .sourceTeam = state.units.require(areaOwner).team };
     area.createdFrame = state.movement.frame;
     area.expiresFrameExclusive = area.createdFrame + effect.durationFrames.flat;
-    area.geometry = { .shape = AreaShape::Circle, .radiusTiles = effect.radiusTiles.flat };
+    area.radiusUnits = effect.radiusUnits.flat;
     area.fixedPosition = center;
     area.modifiers = effect.modifiers;
     createArea(state, std::move(area));
@@ -566,7 +566,7 @@ TEST_CASE("A piercing fire cast places one zone at its first hit", "[battle][cor
         state.units.require(id).vitals.hp = state.units.require(id).vitals.maxHp = 10000;
 
     const auto definition = parsedMagicDefinition(66,
-        "[{類型: 持續傷害區域, 基礎半徑格數: 2, 每星半徑格數: 0, 基礎持續幀數: 80, 每星持續幀數: 0, "
+        "[{類型: 持續傷害區域, 基礎半徑單位: 72, 每星半徑單位: 0, 基礎持續幀數: 80, 每星持續幀數: 0, "
         "每星傷害: 25, 每星目標生命上限百分比: 0, 間隔幀數: 40}]");
     state.effectRules.append({ .kind = EffectSourceKind::Magic, .sourceId = definition.magicId,
         .ownerUnitId = 0, .sourceTeam = 0 }, definition.rules.front());
@@ -748,9 +748,9 @@ TEST_CASE("Only the intended target starts independent bounce paths on a piercin
     });
     state.attacks.hitRadius = 2;
     const auto definition = parsedMagicDefinition(101, R"(
-        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 範圍像素: 65}
-        - {類型: 攻擊機率彈射, 追加命中次數: 2, 機率百分比: 100, 範圍像素: 150}
-        - {類型: 攻擊機率彈射, 追加命中次數: 3, 機率百分比: 0, 範圍像素: 300}
+        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 半徑單位: 65}
+        - {類型: 攻擊機率彈射, 追加命中次數: 2, 機率百分比: 100, 半徑單位: 150}
+        - {類型: 攻擊機率彈射, 追加命中次數: 3, 機率百分比: 0, 半徑單位: 300}
     )");
     int sourceId = 9100;
     for (const auto& rule : definition.rules)
@@ -951,7 +951,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
     });
     ModifyAttackAction nearbyTracking;
     nearbyTracking.runtimeBehavior = NearbyTrackingAttackBehavior{
-        .rangePixels = 80,
+        .radiusUnits = 80,
         .damagePct = 45,
     };
     addTestOwnerRule(
@@ -983,7 +983,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
     {
         configureCasting(state);
         state.castGeometry.projectileSpeed = 10;
-        state.attacks.tagConfig.ring.normalRadiusPixels = 82;
+        state.attacks.tagConfig.ring.normalRadiusUnits = 82;
         BattleCastInput input{state, state.units.require(0), state.units.require(1),
             {.id = 301, .magicType = 1, .visualEffectId = 77, .magicPower = 480, .form = BattleAttackForm::Ring}};
         auto attacks = input.release(input.skill.operation());

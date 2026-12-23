@@ -66,7 +66,7 @@ std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4)
         magic.Name = std::format("測試武學{}", id);
         magic.MagicType = 1;
         magic.AttackForm = Battle::BattleAttackForm::Melee;
-        magic.SelectDistance = 4;
+        magic.TravelUnits = 288;
         data.magics.emplace(id, std::move(magic));
     }
 

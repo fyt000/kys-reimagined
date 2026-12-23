@@ -15,7 +15,7 @@ struct SideAttacks : EffectFields
     int 側翼數 = field({"側翼數", 1, 1000000});
     int 展開角度 = field({"展開角度", 0, 1000000});
     int 傷害百分比 = field({"傷害百分比", 0, 1000000});
-    int 側翼起點偏移像素 = field({"側翼起點偏移像素", 0, 1000000, {}, 0});
+    int 側翼起點偏移單位 = field({"側翼起點偏移單位", 0, 1000000, {}, 0});
 
     std::vector<EffectRule> buildRules() const
     {
@@ -24,14 +24,14 @@ struct SideAttacks : EffectFields
             .actions = {ModifyAttackAction{{.pattern = AttackPattern{.kind = AttackPatternKind::Flanks,
                                                .projectileCount = 側翼數,
                                                .spreadDegrees = 展開角度,
-                                               .flankSpawnOffsetPixels = 側翼起點偏移像素},
+                                               .flankSpawnOffsetUnits = 側翼起點偏移單位},
                 .strengthPct = 傷害百分比,
                 .propagation = CastPropagationPolicy::SourceHitRulesOnly,
                 .addToBaseAttack = true}}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        const auto launchNote = 側翼起點偏移像素 > 0 ? "，從身側發出" : "";
+        const auto launchNote = 側翼起點偏移單位 > 0 ? "，從身側發出" : "";
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
@@ -263,36 +263,30 @@ struct ChanceExecuteWounded : EffectFields
     }
 };
 
-struct TargetSquarePureDamage : EffectFields
+struct TargetAreaPureDamage : EffectFields
 {
     static constexpr std::string_view Name = "目標周圍純粹傷害";
     int 每星傷害 = field({"每星傷害", 0, 1000000});
-    int 方形邊長 = field({"方形邊長", 1, 1000000});
-
-    std::string_view parameterError() const
-    {
-        if (方形邊長 % 2 == 0) return "方形邊長必須是奇數";
-        return {};
-    }
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
+            .selector = {.kind = EffectSelectorKind::UnitsInRadius, .radiusUnits = 半徑單位,
+                .team = EffectTeamFilter::Enemy},
             .actions = {DealDamageAction{
                 .amount = EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100},
-                .kind = BattleDamageKind::Pure,
-                .squareSideTiles = 方形邊長}}}};
+                .kind = BattleDamageKind::Pure}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("出招對目標周圍邊長{}格的方形區域造成每星{}純粹傷害；同次出招對每名目標最多生效一次",
-                               方形邊長,
+            return std::format("出招對目標周圍半徑{}單位內的敵人造成每星{}純粹傷害；同次出招對每名目標最多生效一次",
+                               半徑單位,
                                每星傷害);
         }
-        return std::format("出招：目標周圍方形邊長{}格，每星{}純粹傷害", 方形邊長, 每星傷害);
+        return std::format("出招：目標周圍半徑{}單位，每星{}純粹傷害", 半徑單位, 每星傷害);
     }
 };
 
@@ -414,20 +408,20 @@ struct MatchingAllyFollowup : EffectFields
 struct HitKnockback : EffectFields
 {
     static constexpr std::string_view Name = "主擊命中擊退";
-    int 距離格數 = field({"距離格數", 1, 1000000});
+    int 距離單位 = field({"距離單位", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .actions = {ForceMoveAction{.distanceTiles = 距離格數}}}};
+            .actions = {ForceMoveAction{.distanceUnits = 距離單位}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("主擊命中：擊退{}格", 距離格數);
+            return std::format("主擊命中：擊退{}單位", 距離單位);
 
-        return std::format("主擊命中：擊退{}格，遇障礙停止", 距離格數);
+        return std::format("主擊命中：擊退{}單位，遇障礙停止", 距離單位);
     }
 };
 
@@ -478,8 +472,8 @@ struct HitPullStunGroup : EffectFields
 {
     static constexpr std::string_view Name = "命中牽引眩暈";
     int 敵人數 = field({"敵人數", 1, 1000});
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
-    int 牽引格數 = field({"牽引格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
+    int 牽引距離單位 = field({"牽引距離單位", 1, 1000000});
     int 眩暈幀數 = field({"眩暈幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
@@ -487,11 +481,11 @@ struct HitPullStunGroup : EffectFields
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
                 .count = 敵人數,
-                .radiusTiles = 半徑格數,
+                .radiusUnits = 半徑單位,
                 .team = EffectTeamFilter::Enemy,
                 .requiredTarget = EffectRequiredTarget::HitTarget},
             .actions = {ForceMoveAction{.direction = ForceMoveDirection::TowardSource,
-                            .distanceTiles = 牽引格數},
+                            .distanceUnits = 牽引距離單位},
                 ApplyStatusAction{.status = BattleStatusKind::Stun,
                     .durationFrames = 眩暈幀數,
                     .stack = EffectStackPolicy::Refresh}}}};
@@ -500,14 +494,14 @@ struct HitPullStunGroup : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("主擊命中：牽引{}格內最多{}名敵人{}格，並眩暈{}。含原目標，遇障礙停止",
-                               半徑格數,
+            return std::format("主擊命中：牽引{}單位內最多{}名敵人{}單位，並眩暈{}。含原目標，遇障礙停止",
+                               半徑單位,
                                敵人數,
-                               牽引格數,
+                               牽引距離單位,
                                style.duration(眩暈幀數));
         }
-        return std::format("主擊命中：牽引{}格內至多{}敵{}格，眩暈{}",
-            半徑格數, 敵人數, 牽引格數, style.duration(眩暈幀數));
+        return std::format("主擊命中：牽引{}單位內至多{}敵{}單位，眩暈{}",
+            半徑單位, 敵人數, 牽引距離單位, style.duration(眩暈幀數));
     }
 };
 
@@ -579,7 +573,7 @@ struct ChanceHitKnockback : EffectFields
 {
     static constexpr std::string_view Name = "機率命中擊退";
     int 機率百分比 = magnitude({"機率百分比", 0, 100});
-    int 距離像素 = magnitude({"距離像素", 1, 1000000});
+    int 距離單位 = magnitude({"距離單位", 1, 1000000});
     int 鎖定幀數 = magnitude({"鎖定幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
@@ -587,13 +581,13 @@ struct ChanceHitKnockback : EffectFields
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .chancePct = 機率百分比,
-            .actions = {ForceMoveAction{.distancePixels = 距離像素,
+            .actions = {ForceMoveAction{.distanceUnits = 距離單位, .resolveOnAttackHit = true,
                 .lockFrames = 鎖定幀數}}}};
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("主擊命中時有{}擊退敵人{}像素，限制移動{}",
-            context.hitChance(機率百分比), 距離像素, context.duration(鎖定幀數));
+        return std::format("主擊命中時有{}擊退敵人{}單位，限制移動{}",
+            context.hitChance(機率百分比), 距離單位, context.duration(鎖定幀數));
     }
 };
 
@@ -765,18 +759,18 @@ struct FastRangedAttack : EffectFields
 {
     static constexpr std::string_view Name = "高速遠程攻擊";
     int 彈速百分比 = field({"彈速百分比", 0, 1000000});
-    int 射程格數 = field({"射程格數", 1, 1000000});
+    int 行程單位 = field({"行程單位", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
             .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
                 .projectileSpeedPct = 彈速百分比,
-                .selectDistanceOverride = 射程格數}}}};
+                .travelUnitsOverride = 行程單位}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("普攻與絕招改為遠程，射程{}格，彈速為原本的{}%", 射程格數, 彈速百分比);
+        return std::format("普攻與絕招改為遠程，基礎行程{}單位，彈速為原本的{}%", 行程單位, 彈速百分比);
     }
 };
 
@@ -792,7 +786,7 @@ struct FanWaveCast : EffectFields
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("普攻與絕招改為扇形氣浪，沿用各招射程，波速為基礎彈速的{}%", 彈速百分比);
+        return std::format("普攻與絕招改為扇形氣浪，沿用各招行程，波速為基礎彈速的{}%", 彈速百分比);
     }
 };
 
@@ -800,7 +794,7 @@ struct ChanceHitTrackingAttack : EffectFields
 {
     static constexpr std::string_view Name = "命中追加追蹤攻擊";
     int 機率百分比 = field({"機率百分比", 0, 100});
-    int 範圍像素 = field({"範圍像素", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 傷害百分比 = field({"傷害百分比", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
@@ -809,11 +803,11 @@ struct ChanceHitTrackingAttack : EffectFields
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .chancePct = 機率百分比,
             .actions = {ModifyAttackAction{{
-                .runtimeBehavior = NearbyTrackingAttackBehavior{.rangePixels = 範圍像素, .damagePct = 傷害百分比}}}}}};
+                .runtimeBehavior = NearbyTrackingAttackBehavior{.radiusUnits = 半徑單位, .damagePct = 傷害百分比}}}}}};
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("主擊命中時有{}追擊命中點{}像素內的敵人，各{}%威力", context.hitChance(機率百分比), 範圍像素, 傷害百分比);
+        return std::format("主擊命中時有{}追擊命中點{}單位內的敵人，各{}%威力", context.hitChance(機率百分比), 半徑單位, 傷害百分比);
     }
 };
 
@@ -869,19 +863,19 @@ struct BouncingAttacks : EffectFields
     static constexpr std::string_view Name = "攻擊機率彈射";
     int 追加命中次數 = field({"追加命中次數", 1, 1000});
     int 機率百分比 = field({"機率百分比", 0, 100});
-    int 範圍像素 = field({"範圍像素", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .actions = {ModifyAttackAction{{
                 .runtimeBehavior = ProjectileBounceAttackBehavior{
-                    .additionalHits = 追加命中次數, .chancePct = 機率百分比, .rangePixels = 範圍像素}}}}}};
+                    .additionalHits = 追加命中次數, .chancePct = 機率百分比, .radiusUnits = 半徑單位}}}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("主擊命中原目標時，有{}%機率彈射，最多{}跳。每跳選{}像素內最近的敵人，不重複命中",
-            機率百分比, 追加命中次數, 範圍像素);
+        return std::format("主擊命中原目標時，有{}%機率彈射，最多{}跳。每跳選{}單位內最近的敵人，不重複命中",
+            機率百分比, 追加命中次數, 半徑單位);
     }
 };
 
@@ -906,7 +900,7 @@ struct DeathExplosionTracking : EffectFields
 {
     static constexpr std::string_view Name = "陣亡追蹤爆炸";
     int 生命傷害百分比 = field({"生命傷害百分比", 0, 1000000});
-    int 範圍格數 = field({"範圍格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 目標數 = field({"目標數", 0, 1000000});
     int 眩暈幀數 = field({"眩暈幀數", 1, 1000000});
 
@@ -918,15 +912,15 @@ struct DeathExplosionTracking : EffectFields
                     EffectNumber{.base = EffectNumberBase::SourceMaxHp, .percent = 生命傷害百分比, .minimum = 1},
                 .appliesDamageModifiers = false,
                 .triggersHurtInvincibility = false,
-                .areaProjectiles = AreaProjectileDamageDelivery{.rangeTiles = 範圍格數,
+                .areaProjectiles = AreaProjectileDamageDelivery{.radiusUnits = 半徑單位,
                     .maximumTargets = 目標數,
                     .stunFrames = 眩暈幀數,
                     .trackEventSource = true}}}}};
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的打擊傷害，無視防禦並眩暈{}",
-            範圍格數, 目標數, 生命傷害百分比, context.duration(眩暈幀數));
+        return std::format("陣亡時追擊半徑{}單位內最近{}名敵人及擊殺者，造成自身最大生命{}%的打擊傷害，無視防禦並眩暈{}",
+            半徑單位, 目標數, 生命傷害百分比, context.duration(眩暈幀數));
     }
 };
 
@@ -979,7 +973,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<MissingHealthPureDamage>());
     entries.push_back(registration<ReceivedDamageCharge>());
     entries.push_back(registration<ChanceExecuteWounded>());
-    entries.push_back(registration<TargetSquarePureDamage>());
+    entries.push_back(registration<TargetAreaPureDamage>());
     entries.push_back(registration<ClearEnemyProjectiles>());
     entries.push_back(registration<DelayedSameTargetAttacks>());
     entries.push_back(registration<AttackOrdinalStun>());

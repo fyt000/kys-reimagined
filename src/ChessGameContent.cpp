@@ -69,7 +69,9 @@ auto magicContentView(const ChessMagicDefinition& magic)
         magic.Name,
         magic.MagicType,
         magic.HurtType,
-        magic.SelectDistance,
+        magic.TravelUnits,
+        magic.Melee.pursuitSpeed,
+        magic.Melee.blinkReachUnits,
         magic.AttackForm,
         magic.BattleProjectileSpeedPct,
     };
@@ -127,7 +129,7 @@ ChessSha256 selectorContentHash(const EffectSelector& selector)
         "KYS_EFFECT_SELECTOR",
         static_cast<int>(selector.kind),
         selector.count,
-        selector.radiusTiles,
+        selector.radiusUnits,
         0,
         static_cast<int>(selector.team),
         static_cast<int>(selector.tieBreak),
@@ -145,7 +147,7 @@ ChessSha256 attackPatternContentHash(const AttackPattern& pattern)
         pattern.projectileCount,
         pattern.spreadDegrees,
         pattern.intervalFrames,
-        pattern.flankSpawnOffsetPixels);
+        pattern.flankSpawnOffsetUnits);
 }
 
 ChessSha256 attackRuntimeBehaviorContentHash(const AttackRuntimeBehavior& behavior)
@@ -158,10 +160,10 @@ ChessSha256 attackRuntimeBehaviorContentHash(const AttackRuntimeBehavior& behavi
                 return chessBeveSha256("KYS_EFFECT_ATTACK_RUNTIME", behavior.index());
             else if constexpr (std::is_same_v<T, ProjectileBounceAttackBehavior>)
                 return chessBeveSha256("KYS_EFFECT_ATTACK_RUNTIME", behavior.index(),
-                    typed.additionalHits, typed.chancePct, typed.rangePixels);
+                    typed.additionalHits, typed.chancePct, typed.radiusUnits);
             else if constexpr (std::is_same_v<T, NearbyTrackingAttackBehavior>)
                 return chessBeveSha256("KYS_EFFECT_ATTACK_RUNTIME", behavior.index(),
-                    typed.rangePixels, typed.damagePct);
+                    typed.radiusUnits, typed.damagePct);
             else if constexpr (std::is_same_v<T, DelayedAlternateAttackBehavior>)
                 return chessBeveSha256("KYS_EFFECT_ATTACK_RUNTIME", behavior.index(),
                     typed.delayFrames, typed.damagePct, typed.attackerBlockGainChancePct);
@@ -418,13 +420,11 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 return hash(16);
             else if constexpr (std::is_same_v<T, DealDamageAction>)
             {
-                // V1 described square damage as an area with a one-hit limit.
-                const bool square = typed.squareSideTiles > 0;
                 return hash(7, effectNumberContentHash(typed.amount), std::optional<ChessSha256>{},
                     static_cast<int>(typed.kind), typed.appliesDamageModifiers,
-                    typed.triggersHurtInvincibility, square ? 2 : 0, 0, typed.squareSideTiles, int{square},
+                    typed.triggersHurtInvincibility,
                     typed.areaProjectiles ? std::optional{ chessBeveSha256("KYS_EFFECT_AREA_PROJECTILES",
-                        typed.areaProjectiles->rangeTiles, typed.areaProjectiles->maximumTargets,
+                        typed.areaProjectiles->radiusUnits, typed.areaProjectiles->maximumTargets,
                         typed.areaProjectiles->stunFrames, typed.areaProjectiles->trackEventSource,
                         static_cast<int>(typed.areaProjectiles->visual)) } : std::nullopt);
             }
@@ -445,11 +445,11 @@ ChessSha256 actionContentHash(const EffectAction& action)
             }
             else if constexpr (std::is_same_v<T, ForceMoveAction>)
                 return hash(9,
-                    static_cast<int>(typed.direction), typed.distanceTiles, typed.distancePixels,
+                    static_cast<int>(typed.direction), typed.distanceUnits, typed.resolveOnAttackHit,
                     typed.lockFrames, 1, 1); // V1 terrain-only collision and partial travel.
             else if constexpr (std::is_same_v<T, CreateAreaAction>)
                 return hash(10,
-                    static_cast<int>(typed.shape), effectNumberContentHash(typed.radiusTiles), typed.squareSideTiles,
+                    effectNumberContentHash(typed.radiusUnits),
                     static_cast<int>(typed.anchor), effectNumberContentHash(typed.durationFrames),
                     static_cast<int>(typed.sourceDeath), static_cast<int>(typed.merge),
                     areaModifierContentHashes(typed.modifiers));
@@ -466,7 +466,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     automatic = chessBeveSha256("KYS_EFFECT_AUTO_CAST", typed.consumeMp, typed.announce);
                 constexpr bool repeat = std::is_same_v<T, FreeRepeatAction>;
                 constexpr auto propagation = repeat ? CastPropagationPolicy::SuppressUltimateRules : CastPropagationPolicy::SourceRules;
-                return hash(11, cost, delivery.rangeMode, delivery.projectileSpeedPct, delivery.selectDistanceOverride,
+                return hash(11, cost, delivery.rangeMode, delivery.projectileSpeedPct, delivery.travelUnitsOverride,
                     delivery.travelPct, delivery.additionalProjectiles, static_cast<int>(delivery.mobility),
                     automatic, std::optional<ChessSha256>{}, repeat, static_cast<int>(propagation));
             }
@@ -505,7 +505,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 return stateHash(8, static_cast<int>(typed.status));
             else if constexpr (std::is_same_v<T, SpreadPoisonAction>)
                 return stateHash(14,
-                    typed.radiusTiles, typed.targetCount);
+                    typed.radiusUnits, typed.targetCount);
             else if constexpr (std::is_same_v<T, HealAttackerByMissingMpAction>)
                 return stateHash(15, typed.mpCeiling);
             else if constexpr (std::is_same_v<T, GenerateClonesAction>)
@@ -516,7 +516,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 return stateHash(17, 1);
             else if constexpr (std::is_same_v<T, FeignDeathAction>)
                 return stateHash(16,
-                    typed.delayFrames, typed.hpPercent, typed.stunWidthTiles, typed.stunFrames);
+                    typed.delayFrames, typed.hpPercent, typed.stunRadiusUnits, typed.stunFrames);
             else if constexpr (std::is_same_v<T, ConfigureGuardChargesAction>)
                 return stateHash(12,
                     typed.initialCharges, typed.maximumCharges, typed.reductionPct,

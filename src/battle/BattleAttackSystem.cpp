@@ -493,7 +493,7 @@ bool BattleAttackState::tryBounce(std::size_t attackIndex, const BattleRuntimeUn
 {
     const auto& source = active[attackIndex];
     const int count = newPath ? newPath->additionalHits : source.state.remainingBounces;
-    const int range = newPath ? newPath->rangePixels : source.state.bounceRange;
+    const int range = newPath ? newPath->radiusUnits : source.state.bounceRange;
     assert(count > 0 && range > 0);
     const int team = units.require(source.state.attackSourceUnitId).team;
     const auto* next = nearestTarget(units, team, hitTarget.motion.position, [&](const auto& enemy)

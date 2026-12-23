@@ -181,7 +181,7 @@ TEST_CASE("Outward flank launches clear a close target centered on the main proj
     std::vector<EffectRule> rules;
     std::uint64_t nextId{};
     REQUIRE(parseGameplayEffects(YAML::Load(R"(
-- {類型: 追加側翼攻擊, 側翼數: 3, 展開角度: 120, 傷害百分比: 60, 側翼起點偏移像素: 40}
+- {類型: 追加側翼攻擊, 側翼數: 3, 展開角度: 120, 傷害百分比: 60, 側翼起點偏移單位: 40}
 )"), effects, rules, nextId, "測試"));
     REQUIRE(rules.size() == 1);
     const auto& flanks = std::get<ModifyAttackAction>(rules.front().actions.front());

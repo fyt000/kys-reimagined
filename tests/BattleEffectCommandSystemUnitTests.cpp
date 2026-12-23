@@ -548,7 +548,7 @@ TEST_CASE("Area projectile execution preserves captured damage and formula-deriv
     action.appliesDamageModifiers = false;
     action.triggersHurtInvincibility = false;
     action.areaProjectiles = AreaProjectileDamageDelivery{
-        .rangeTiles = 2,
+        .radiusUnits = 100,
         .maximumTargets = 1,
         .visual = AreaProjectileVisual::DeathBlast,
     };
@@ -615,7 +615,7 @@ TEST_CASE("Chilian spreads to the nearest three enemies with canonical poison me
     seedPoison(state, 5, 20, 60, 20);
     seedPoison(state, 6, 7, 90, 30);
     const auto rules = namedRules(
-        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑格數: 3, 敵人數: 3}]");
+        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑單位: 30, 敵人數: 3}]");
     state.effectRules.append(metadata(137, 3).binding, rules);
     const auto hit = [&](int target, int castId)
     {
@@ -653,7 +653,7 @@ TEST_CASE("Chilian seeds clean enemies and respects status protection", "[battle
     auto state = makeState();
     state.units.append({makeUnit(4, 1, 1000, 1000)});
     const auto rules = namedRules(
-        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑格數: 3, 敵人數: 3}]");
+        "[{類型: 命中傳毒, 中毒次數: 3, 生命傷害百分比: 7, 半徑單位: 30, 敵人數: 3}]");
     state.effectRules.append(metadata(137, 3).binding, rules);
     bool primaryBlocked{};
     bool secondaryBlocked{};

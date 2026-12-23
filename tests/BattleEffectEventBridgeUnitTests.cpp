@@ -337,9 +337,8 @@ TEST_CASE("BattleEffectEventBridge preserves hit positions during status livenes
     CoreDetail::reduceEffectCommand(runtime, KysChess::Battle::Test::commandFixture(status, { .frame = 0 }));
 
     CreateAreaAction area;
-    area.shape = AreaShape::Circle;
     runtime.units.require(1).star = 3;
-    area.radiusTiles = {.base = EffectNumberBase::SourceStar, .flat = 2, .percent = 300};
+    area.radiusUnits = {.base = EffectNumberBase::SourceStar, .flat = 2, .percent = 300};
     area.anchor = AreaAnchor::HitPosition;
     area.durationFrames = {.base = EffectNumberBase::SourceStar, .flat = 40, .percent = 2000};
     area.sourceDeath = AreaSourceDeathPolicy::PersistUntilExpiry;
@@ -392,7 +391,7 @@ TEST_CASE("BattleEffectEventBridge preserves hit positions during status livenes
     CHECK(runtime.areas.active.front().fixedPosition->x == contactPosition.x);
     CHECK(runtime.areas.active.front().fixedPosition->y == contactPosition.y);
     CHECK(runtime.areas.active.front().expiresFrameExclusive == 107);
-    CHECK(runtime.areas.active.front().geometry.radiusTiles == 11);
+    CHECK(runtime.areas.active.front().radiusUnits == 11);
 }
 
 TEST_CASE("A shield granted earlier on the same hit protects an active mark from replacement",

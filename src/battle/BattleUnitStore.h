@@ -61,7 +61,8 @@ struct BattleCastSkillState
     int hurtType = 0;
     int magicType = -1;
     int visualEffectId = -1;
-    int selectDistance = 1;
+    int travelUnits = 180;
+    BattleMeleeSettings melee;
     int projectileSpeedMultiplierPct = 100;
     int travelPct = 100;
     int actProperty = 0;

@@ -58,7 +58,7 @@ BattleSetupComboThreshold gameplayThreshold(
 
 BattleCastSkillState makeHadesTestSkillSeed(
     int attackAreaType = 0,
-    int selectDistance = 1,
+    int travelUnits = 180,
     std::string name = "普通攻擊",
     int soundId = 55,
     int visualEffectId = 44)
@@ -69,7 +69,7 @@ BattleCastSkillState makeHadesTestSkillSeed(
     seed.soundId = soundId;
     seed.form = attackAreaType == 0 ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
     seed.magicType = 1;
-    seed.selectDistance = selectDistance;
+    seed.travelUnits = travelUnits;
     seed.visualEffectId = visualEffectId;
     seed.actProperty = 40;
     seed.magicPower = 40;
@@ -153,7 +153,7 @@ TEST_CASE("Opening shields and protection carry over to clones with new source i
         { ConfigureGuardChargesAction{2, 5, 30, 10, 1} },
         { ConfigurePoisonConversionAction{30, 10, 4} },
         { PreventDeathAction{90} },
-        { FeignDeathAction{90, 40, 4, 50} },
+        { FeignDeathAction{90, 40, 80, 50} },
         { ConfigureSynergyAction{ SynergyMechanic::Feud, 4 } },
     };
 
@@ -178,7 +178,7 @@ TEST_CASE("Opening shields and protection carry over to clones with new source i
     CHECK(source.damage.deathPrevention);
     CHECK(source.damage.deathPreventionFrames == 90);
     CHECK_FALSE(source.damage.deathPreventionUsed);
-    CHECK(source.damage.feignedDeath->config == (FeignDeathAction{90, 40, 4, 50}));
+    CHECK(source.damage.feignedDeath->config == (FeignDeathAction{90, 40, 80, 50}));
     CHECK(source.synergy.feudTier == 4);
     CHECK(source.shield == expectedShield);
     CHECK(source.status.statusShield == 80);

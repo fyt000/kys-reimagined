@@ -431,7 +431,7 @@ void spreadPoison(
     if (!active) return; // The primary target may have blocked poison with a status shield.
     const auto poison = *active;
     const auto center = primary.motion.position;
-    const double radius = action.radiusTiles * state.gridTransform.tileWidth;
+    const double radius = action.radiusUnits;
     std::vector<std::pair<double, int>> candidates;
     for (const auto& unit : state.units.live())
     {
@@ -793,8 +793,7 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
             frame->commands.emplace_back(BattleKnockbackCommand{
                 .targetUnitId = target.id,
                 .direction = direction,
-                .distance = move.distancePixels > 0 ? static_cast<double>(move.distancePixels)
-                    : move.distanceTiles * state.gridTransform.tileWidth,
+                .distance = static_cast<double>(move.distanceUnits),
                 .lockFrames = move.lockFrames,
                 .semanticDirection = move.direction,
                 .ignoreUnitCollision = true,

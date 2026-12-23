@@ -96,20 +96,12 @@ std::array<EffectCommands, 2> committedEffects(const BattleCastInput& input, Cas
     return effects;
 }
 
-double runtimeBattleBlinkReach(
-    const BattleSkillDeliverySettings& delivery,
-    const BattleMovementConfig& movementConfig,
-    const BattleCastGeometry& geometry)
+double runtimeBattleBlinkReach(const BattleCastSkillState& skill, const BattleRuntimeState& state)
 {
-    if (delivery.form == BattleAttackForm::Melee)
-    {
-        return std::max(
-            movementConfig.tileWidth * 3.0,
-            static_cast<double>(delivery.selectDistance) * movementConfig.tileWidth);
-    }
-    const double reach = geometry.projectileSpawnOffset
-        + battleProjectileTravelDistance(geometry, delivery.selectDistance);
-    return std::min(movementConfig.maxRangedReach, reach - 10.0);
+    if (skill.form == BattleAttackForm::Melee) return skill.melee.blinkReachUnits;
+    if (skill.form == BattleAttackForm::Ring) return skill.reach;
+    const double reach = state.castGeometry.projectileSpawnOffset + skill.travelUnits;
+    return std::min(state.movement.config.maxRangedReach, reach - 10.0);
 }
 
 struct UpcomingCast
@@ -130,13 +122,13 @@ UpcomingCast upcomingCast(const BattleRuntimeState& state, const BattleRuntimeUn
 
 BattleSkillDeliverySettings deliveryFor(const BattleCastSkillState& seed, const RuntimeCastPolicies& policies)
 {
-    return battleSkillDeliverySettings(seed.form, seed.selectDistance, seed.projectileSpeedMultiplierPct,
+    return battleSkillDeliverySettings(seed.form, seed.travelUnits, seed.projectileSpeedMultiplierPct,
         policies.rangeOverride);
 }
 
 double skillReach(const BattleRuntimeState& state, const BattleSkillDeliverySettings& delivery)
 {
-    return battleAttackReach(delivery.form, delivery.selectDistance, state.movement.config,
+    return battleAttackReach(delivery.form, delivery.travelUnits, state.movement.config,
         state.castGeometry, state.attacks.tagConfig, state.attacks.hitRadius);
 }
 
@@ -145,14 +137,15 @@ void resolveSkill(BattleCastInput& input, const RuntimeCastPolicies& policies)
     const auto& state = input.state;
     auto& skill = input.skill;
     const auto delivery = deliveryFor(skill, policies);
+    if (policies.rangeOverride && policies.rangeOverride->rangeMode == CastRangeMode::Melee)
+        skill.melee = {};
     skill.form = delivery.form;
-    skill.selectDistance = delivery.selectDistance;
+    skill.travelUnits = delivery.travelUnits;
     skill.projectileSpeedMultiplierPct = delivery.projectileSpeedPct;
     skill.travelPct = policies.travelPct;
     skill.actProperty = input.unit.proficiency(skill.magicType, skill.actProperty);
     skill.reach = skillReach(state, delivery);
-    skill.blinkReach = skill.form == BattleAttackForm::Ring ? skill.reach :
-        runtimeBattleBlinkReach(delivery, state.movement.config, state.castGeometry);
+    skill.blinkReach = runtimeBattleBlinkReach(skill, state);
 }
 
 RuntimeCastPolicies refreshMobility(BattleCastInput& input, const BattleCastProvenance& provenance)

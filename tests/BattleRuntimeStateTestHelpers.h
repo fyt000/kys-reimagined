@@ -159,7 +159,7 @@ inline BattleAreaEffect fixedCircleArea(int ownerUnitId, int sourceTeam, EffectR
     return {
         .source = {EffectSourceKind::Magic, 1000 + ownerUnitId, ownerUnitId, sourceTeam},
         .ruleId = ruleId,
-        .geometry = {.radiusTiles = 6},
+        .radiusUnits = 216,
         .fixedPosition = center,
         .createdFrame = currentFrame,
         .expiresFrameExclusive = currentFrame + durationFrames,

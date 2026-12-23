@@ -65,7 +65,7 @@ TEST_CASE("Blink teleports at release and flanks follow the new facing", "[battl
         cast.normalSkill.form = BattleAttackForm::Ranged;
         ModifyAttackAction flanks;
         flanks.pattern = {.kind = AttackPatternKind::Flanks, .projectileCount = 2,
-            .spreadDegrees = 60, .flankSpawnOffsetPixels = 40};
+            .spreadDegrees = 60, .flankSpawnOffsetUnits = 40};
         flanks.addToBaseAttack = true;
         addTestOwnerRule(state, 0, 9300, 2, EffectEvent::AttackCommitted, flanks);
     }
@@ -193,19 +193,19 @@ TEST_CASE("Ranged conversion applies the selected range to movement, aim and pro
     };
     using enum BattleAttackForm;
     for (const auto& [form, original, range, speed, reach, flight] : {
-        Conversion{Melee, 1, 4, 250, 306, 9},
-        Conversion{Ranged, 8, 5, 300, 342, 9},
-        Conversion{Chain, 8, 6, 200, 378, 15},
-        Conversion{Ring, 1, 7, 150, 414, 22},
-        Conversion{Melee, 1, 10, 500, 480, 8}})
+        Conversion{Melee, 180, 288, 250, 306, 9},
+        Conversion{Ranged, 432, 324, 300, 342, 9},
+        Conversion{Chain, 432, 360, 200, 378, 15},
+        Conversion{Ring, 180, 396, 150, 414, 22},
+        Conversion{Melee, 180, 504, 500, 480, 8}})
     {
         CAPTURE(form, original, range);
         auto state = rangedDuel({260, 20}, {10, 20});
         auto& skill = configureActionPlan(state).normalSkill;
         skill.form = form;
-        skill.selectDistance = original;
+        skill.travelUnits = original;
         state.effectRules.append(testOwnerRuleBinding(state, 0, 9300), namedRules(std::format(
-            "[{{類型: 高速遠程攻擊, 彈速百分比: {}, 射程格數: {}}}]", speed, range)));
+            "[{{類型: 高速遠程攻擊, 彈速百分比: {}, 行程單位: {}}}]", speed, range)));
         auto& caster = state.units.require(0);
         caster.animation.cooldown = 0;
         const auto start = runBattleFrame(state);
@@ -217,7 +217,7 @@ TEST_CASE("Ranged conversion applies the selected range to movement, aim and pro
         REQUIRE(pending);
         CHECK(caster.animation.operation == BattleOperationType::RangedProjectile);
         CHECK(pending->skillPlan.form == Ranged);
-        CHECK(pending->skillPlan.selectDistance == range);
+        CHECK(pending->skillPlan.travelUnits == range);
         runToRelease(state);
         REQUIRE(state.attacks.active.size() == 1);
         const auto& projectile = state.attacks.active.front().state;
@@ -239,8 +239,8 @@ TEST_CASE("Equipment fan waves keep the selected skill's range through cast comm
         runtimeUnitSnapshot(1, 1, 100, {260, 20}),
     });
     auto& cast = configureActionPlan(state);
-    cast.normalSkill.selectDistance = 3;
-    cast.ultimateSkill.selectDistance = 4;
+    cast.normalSkill.travelUnits = 252;
+    cast.ultimateSkill.travelUnits = 288;
 
     state.effectRules.append({.kind = EffectSourceKind::Equipment, .sourceId = 900, .ownerUnitId = 0, .sourceTeam = 0},
         namedRules("[{類型: 扇形氣浪, 彈速百分比: 250}]"));
@@ -253,7 +253,7 @@ TEST_CASE("Equipment fan waves keep the selected skill's range through cast comm
     REQUIRE(pending.has_value());
     CHECK(caster.animation.operation == BattleOperationType::RangedProjectile);
     CHECK(pending->skillPlan.form == BattleAttackForm::Fan);
-    CHECK(pending->skillPlan.selectDistance == (ultimate ? 4 : 3));
+    CHECK(pending->skillPlan.travelUnits == (ultimate ? 288 : 252));
     CHECK(pending->skillPlan.projectileSpeedMultiplierPct == 250);
 
     runToRelease(state);
@@ -263,6 +263,25 @@ TEST_CASE("Equipment fan waves keep the selected skill's range through cast comm
     CHECK(attack.delivery == BattleAttackDelivery::Effect);
     CHECK(attack.velocity.norm() == Catch::Approx(30.0));
     CHECK(attack.totalFrame == (ultimate ? 14 : 8));
+}
+
+TEST_CASE("Melee blink and pursuit use their own settings independently of travel", "[battle][core][runtime]")
+{
+    auto state = rangedDuel({82, 20}, {10, 20});
+    auto& skill = configureActionPlan(state).normalSkill;
+    skill.form = BattleAttackForm::Melee;
+    skill.travelUnits = 333;
+    skill.melee = {.pursuitSpeed = 2.25, .blinkReachUnits = 169};
+    auto& caster = state.units.require(0);
+    caster.animation.cooldown = 0;
+    caster.vitals.mp = 0;
+    caster.operationCount = state.castConfig.strengthenedMeleeOperationCountThreshold;
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    CHECK(caster.pendingCast->skillPlan.blinkReach == 169);
+    runToRelease(state);
+    REQUIRE(state.attacks.active.size() == 1);
+    CHECK(state.attacks.active.front().state.velocity.norm() == Catch::Approx(2.25));
 }
 
 TEST_CASE("Melee normal conversion changes approach and attack delivery while preserving ultimates",
@@ -277,7 +296,7 @@ TEST_CASE("Melee normal conversion changes approach and attack delivery while pr
     auto state = rangedDuel({2304 + distance, 720}, {2304, 720});
     auto& cast = configureActionPlan(state);
     cast.normalSkill.form = BattleAttackForm::Ranged;
-    cast.normalSkill.selectDistance = 6;
+    cast.normalSkill.travelUnits = 360;
 
     if (state.movement.terrain.empty()) state.movement.terrain.resize(BattleCoordCount);
     auto& caster = state.units.require(0);
@@ -368,7 +387,7 @@ TEST_CASE("Borrowed damage and shield share the caster's highest strike from bef
     caster.animation.cooldown = 0;
     auto& ultimate = configureActionPlan(state).ultimateSkill;
     ultimate.id = 43;
-    ultimate.selectDistance = 4;
+    ultimate.travelUnits = 288;
     const auto bind = [&](int owner, int skill, const char* effects) {
         state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = skill,
             .ownerUnitId = owner, .sourceTeam = state.units.require(owner).team}, namedRules(effects));
@@ -416,7 +435,7 @@ TEST_CASE("Borrowed rules follow the planned cast through release",
     auto& cast = configureActionPlan(state);
     cast.ultimateSkill.id = 43;
     cast.ultimateSkill.form = BattleAttackForm::Melee;
-    cast.ultimateSkill.selectDistance = 1;
+    cast.ultimateSkill.travelUnits = 180;
 
     auto& caster = state.units.require(0);
     caster.animation.cooldown = 0;
@@ -464,7 +483,7 @@ TEST_CASE("Ring casters approach beyond projectile range and stop outside melee"
     state.movement.config.meleeAttackReach = 99;
     state.movement.config.meleeLocalTargetRadius = 276;
     cast.normalSkill.form = BattleAttackForm::Ring;
-    cast.normalSkill.selectDistance = 6;
+    cast.normalSkill.travelUnits = 360;
     state.units.require(0).animation.cooldown = 0;
 
     runBattleFrame(state);
@@ -483,11 +502,11 @@ TEST_CASE("BattleFrameRunner_FastRangedAdvancesWhenOutsideExplicitRange", "[batt
     });
     auto& cast = configureActionPlan(state);
     cast.normalSkill.form = BattleAttackForm::Ranged;
-    cast.normalSkill.selectDistance = 8;
+    cast.normalSkill.travelUnits = 432;
     if (state.movement.terrain.empty()) state.movement.terrain.resize(BattleCoordCount);
     state.units.require(0).animation.cooldown = 0;
     state.effectRules.append(testOwnerRuleBinding(state, 0, 9300),
-        namedRules("[{類型: 高速遠程攻擊, 彈速百分比: 300, 射程格數: 5}]"));
+        namedRules("[{類型: 高速遠程攻擊, 彈速百分比: 300, 行程單位: 324}]"));
 
     runBattleFrame(state);
 
@@ -501,7 +520,7 @@ TEST_CASE("BattleFrameRunner_AreaSkillUsesHeavyReachForMovementAndCast", "[battl
     auto state = rangedDuel({152, 20}, {10, 20});
     auto& cast = configureActionPlan(state);
     cast.ultimateSkill.form = BattleAttackForm::Ranged;
-    cast.ultimateSkill.selectDistance = 1;
+    cast.ultimateSkill.travelUnits = 180;
     auto& caster = state.units.require(0);
     caster.animation.cooldown = 0;
     caster.vitals.mp = caster.vitals.maxMp;
@@ -531,7 +550,7 @@ TEST_CASE("A heavy ranged ultimate keeps all contact hits on one straight projec
     caster.animation.cooldown = 0;
     caster.vitals.mp = caster.vitals.maxMp;
     state.units.require(3).alive = false;
-    configureActionPlan(state).ultimateSkill.selectDistance = 4;
+    configureActionPlan(state).ultimateSkill.travelUnits = 288;
 
     CHECK_FALSE(hasProjectilePresentationEvent(runBattleFrame(state)));
     const auto release = runToRelease(state);
@@ -828,7 +847,7 @@ TEST_CASE("BattleFrameRunner_TypedSpiralBleedCarriesCastLineageAndWork", "[battl
     {
         ultimate = false;
         state.castGeometry.projectileSpeed = 10;
-        state.attacks.tagConfig.ring.normalRadiusPixels = 82;
+        state.attacks.tagConfig.ring.normalRadiusUnits = 82;
         cast.normalSkill.form = BattleAttackForm::Ring;
         pending.skillPlan = cast.normalSkill;
     }
@@ -1314,7 +1333,7 @@ TEST_CASE("Scheduled MP-bar ultimate heal fires once on scheduled release and ig
         runtimeUnitSnapshot(1, 1, 100, {140, 100}),
         runtimeUnitSnapshot(2, 0, 50, {80, 120}),
     });
-    configureActionPlan(state).ultimateSkill.selectDistance = 4;
+    configureActionPlan(state).ultimateSkill.travelUnits = 288;
     auto& caster = state.units.require(0);
     auto& ally = state.units.require(2);
     caster.vitals.mp = caster.vitals.maxMp;
@@ -1370,7 +1389,7 @@ TEST_CASE("Dynamic weapon proficiency uses copier stats and preserves explicit z
     cast.normalSkill.magicType = 2; // Sword
     cast.normalSkill.actProperty = 90; // Stale seed value that must NOT override unit proficiency.
     cast.normalSkill.form = BattleAttackForm::Ranged;
-    cast.normalSkill.selectDistance = 4;
+    cast.normalSkill.travelUnits = 288;
     state.units.require(0).animation.cooldown = 0;
     state.units.require(1).canAttack = false;
 

@@ -325,7 +325,7 @@ TEST_CASE("BattleHitResolver emits baseline and configured knockback commands", 
     BattleKnockbackProcDescriptor proc;
     proc.chancePct = 100;
     proc.action.direction = KysChess::ForceMoveDirection::AwayFromSource;
-    proc.action.distancePixels = 7;
+    proc.action.distanceUnits = 7;
     proc.action.lockFrames = 4;
     input.knockbackProcs.push_back(proc);
 
@@ -561,10 +561,8 @@ TEST_CASE("Area projectiles respect minimum travel time and keep the tracked tar
         runtimeUnit(0, 0, { 0.0f, 0.0f, 0.0f }),
         runtimeUnit(1, 1, { 40.0f, 0.0f, 0.0f }),
         runtimeUnit(2, 1, { 300.0f, 0.0f, 0.0f }),
+        runtimeUnit(3, 1, { 32.0f, 32.0f, 0.0f }),
     });
-    units.require(2).grid = {9, 9};
-    units.require(0).grid = { 0, 0 };
-    units.require(1).grid = { 1, 0 };
 
     BattleAreaProjectileFollowUp followUp;
     followUp.cast = {
@@ -577,9 +575,9 @@ TEST_CASE("Area projectiles respect minimum travel time and keep the tracked tar
         .id = BattleCastWorkId{ 1 },
         .castId = BattleCastId{ 1 },
     };
-    followUp.areaSize = 1;
+    followUp.radiusUnits = 40;
     followUp.trackedTargetUnitId = 1;
-    followUp.maxTargets = 1;
+    followUp.maxTargets = 2;
     followUp.projectile.scriptedDamage = 20;
 
     BattleProjectileFollowUpContext context;
@@ -593,6 +591,7 @@ TEST_CASE("Area projectiles respect minimum travel time and keep the tracked tar
     CHECK(projectiles.front().initial.totalFrame == 37);
     CHECK(projectiles.front().initial.skillId == 101);
 
+    followUp.maxTargets = 1;
     followUp.trackedTargetUnitId = 2;
     const auto withTracked = areaProjectiles(followUp, context, units);
     REQUIRE(withTracked.size() == 2);

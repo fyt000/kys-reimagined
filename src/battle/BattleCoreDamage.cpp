@@ -157,7 +157,7 @@ void queueAreaProjectiles(
         followUp.expansionWork = root.commitBarrier;
         followUp.ownsRootCast = true;
     }
-    followUp.areaSize = delivery.rangeTiles;
+    followUp.radiusUnits = delivery.radiusUnits;
     if (delivery.trackEventSource) followUp.trackedTargetUnitId = command.metadata.eventSourceUnitId;
     followUp.maxTargets = delivery.maximumTargets;
     followUp.logText = areaProjectileLogText(damage, presentation.reason, delivery.stunFrames);
@@ -958,25 +958,7 @@ void queueEffectDamage(
         for (int target : damage.delivery.targetUnitIds) append(target);
         return;
     }
-    if (!damage.delivery.squareSideTiles)
-    {
-        append(command.metadata.targetUnitId);
-        return;
-    }
-
-    // Square damage is emitted once at commitment around the original target.
-    // Visiting each living enemy once makes the result independent of projectile count.
-    const auto center = state.units.require(command.metadata.targetUnitId).grid;
-    const int halfSide = damage.delivery.squareSideTiles / 2;
-    std::pmr::vector<int> targets(&frame.memory);
-    for (const auto& record : state.units.live())
-    {
-        if (record.team != source.sourceTeam && std::abs(record.grid.x - center.x) <= halfSide
-            && std::abs(record.grid.y - center.y) <= halfSide)
-            targets.push_back(record.id);
-    }
-    std::ranges::sort(targets);
-    for (int target : targets) append(target);
+    append(command.metadata.targetUnitId);
 }
 
 }  // namespace CoreDetail

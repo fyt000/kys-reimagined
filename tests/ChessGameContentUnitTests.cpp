@@ -65,7 +65,7 @@ ChessGameContentData syntheticContentData(Difficulty difficulty)
     magic.Name = "測試武功";
     magic.MagicType = 1;
     magic.AttackForm = Battle::BattleAttackForm::Ranged;
-    magic.SelectDistance = 4;
+    magic.TravelUnits = 288;
     data.magics.emplace(magic.ID, magic);
 
     data.items.emplace(9, ChessItemDefinition{9, -1, 0, 1, "測試裝備"});
@@ -255,7 +255,7 @@ TEST_CASE("conduction configuration participates in the content fingerprint", "[
         auto data = syntheticContentData(Difficulty::Normal);
         auto& chain = data.attackTags.chain;
         if (field == 0) ++chain.normalBounces;
-        if (field == 1) ++chain.bounceRangePixels;
+        if (field == 1) ++chain.bounceRangeUnits;
         if (field == 2) ++chain.normalFalloffPct;
         CHECK(ChessGameContent(std::move(data)).contentFingerprint() != original.contentFingerprint());
     }

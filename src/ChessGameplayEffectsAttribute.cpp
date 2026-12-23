@@ -312,8 +312,8 @@ struct CastTeamBonus : EffectFields
 struct BurningArea : EffectFields
 {
     static constexpr std::string_view Name = "持續傷害區域";
-    int 基礎半徑格數 = field({"基礎半徑格數", 1, 1000000});
-    int 每星半徑格數 = field({"每星半徑格數", 0, 1000000});
+    int 基礎半徑單位 = field({"基礎半徑單位", 1, 1000000});
+    int 每星半徑單位 = field({"每星半徑單位", 0, 1000000});
     int 基礎持續幀數 = field({"基礎持續幀數", 1, 1000000});
     int 每星持續幀數 = field({"每星持續幀數", 0, 1000000});
     int 每星傷害 = field({"每星傷害", 0, 1000000});
@@ -324,9 +324,9 @@ struct BurningArea : EffectFields
     {
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCast, .maxEvaluations = 1},
-            .actions = {CreateAreaAction{.radiusTiles = {.base = EffectNumberBase::SourceStar,
-                                             .flat = 基礎半徑格數,
-                                             .percent = 每星半徑格數 * 100},
+            .actions = {CreateAreaAction{.radiusUnits = {.base = EffectNumberBase::SourceStar,
+                                             .flat = 基礎半徑單位,
+                                             .percent = 每星半徑單位 * 100},
                 .anchor = AreaAnchor::HitPosition,
                 .durationFrames = {.base = EffectNumberBase::SourceStar,
                     .flat = 基礎持續幀數,
@@ -343,18 +343,18 @@ struct BurningArea : EffectFields
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        const auto radius = recoveryDescription(基礎半徑格數, 每星半徑格數, 0);
+        const auto radius = recoveryDescription(基礎半徑單位, 每星半徑單位, 0);
         const auto duration = recoveryDurationDescription(style, 基礎持續幀數, 每星持續幀數);
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("每招主擊首次命中時在目標位置建立半徑（{}）格的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
+            return std::format("每招主擊首次命中時在目標位置建立半徑（{}）單位的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
                                radius,
                                duration,
                                style.duration(間隔幀數),
                                每星傷害, 每星目標生命上限百分比);
         }
         return std::format(
-            "主擊首次命中：火區半徑（{}）格，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
+            "主擊首次命中：火區半徑（{}）單位，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
             radius, duration, style.duration(間隔幀數), 每星傷害, 每星目標生命上限百分比);
     }
 };

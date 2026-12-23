@@ -1640,7 +1640,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         texture->load();
         auto* rawTexture = texture->getTexture();
         if (!rawTexture) continue;
-        const float radius = static_cast<float>(area.radiusTiles * area.tileWidth);
+        const float radius = static_cast<float>(area.radiusUnits);
         constexpr float GroundOffset = 1.25f;
         const std::array<Pointf, 4> world{
             Pointf{ area.center.x - radius, area.center.y - radius, GroundOffset },

@@ -431,7 +431,7 @@ struct KillHeal : EffectFields
 struct HealingAura : EffectFields
 {
     static constexpr std::string_view Name = "友軍治療光環";
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 間隔幀數 = field({"間隔幀數", 1, 1000000});
     int 治療點數 = field({"治療點數", 0, 1000000});
 
@@ -439,7 +439,7 @@ struct HealingAura : EffectFields
     {
         return {EffectRule{.event = EffectEvent::FrameAdvanced,
             .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
-                .radiusTiles = 半徑格數,
+                .radiusUnits = 半徑單位,
                 .team = EffectTeamFilter::Ally,
                 .excludeOwner = true},
             .intervalFrames = 間隔幀數,
@@ -448,14 +448,14 @@ struct HealingAura : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("每{}為{}格內的其他友軍回復{}生命", context.duration(間隔幀數), 半徑格數, 治療點數);
+        return std::format("每{}為{}單位內的其他友軍回復{}生命", context.duration(間隔幀數), 半徑單位, 治療點數);
     }
 };
 
 struct AttackSpeedAura : EffectFields
 {
     static constexpr std::string_view Name = "友軍攻速光環";
-    int 半徑格數 = field({"半徑格數", 1, 1000000});
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
     int 間隔幀數 = field({"間隔幀數", 1, 1000000});
     int 持續幀數 = field({"持續幀數", 1, 1000000});
     int 攻速百分比 = field({"攻速百分比", 0, 1000000});
@@ -464,7 +464,7 @@ struct AttackSpeedAura : EffectFields
     {
         return {EffectRule{.event = EffectEvent::FrameAdvanced,
             .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
-                .radiusTiles = 半徑格數,
+                .radiusUnits = 半徑單位,
                 .team = EffectTeamFilter::Ally,
                 .excludeOwner = true},
             .intervalFrames = 間隔幀數,
@@ -477,7 +477,7 @@ struct AttackSpeedAura : EffectFields
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("使{}格內其他友軍攻速+{}%（同來源不疊加）", 半徑格數, 攻速百分比);
+        return std::format("使{}單位內其他友軍攻速+{}%（同來源不疊加）", 半徑單位, 攻速百分比);
     }
 };
 

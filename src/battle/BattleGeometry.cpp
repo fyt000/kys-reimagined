@@ -30,7 +30,7 @@ BattleMovementConfig makeBattleMovementConfig(double tileWidth, double maxRanged
 
 double battleAttackReach(
     BattleAttackForm form,
-    int selectDistance,
+    int travelUnits,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
     const BattleAttackTagConfig& tags,
@@ -38,12 +38,12 @@ double battleAttackReach(
 {
     // Rings expand from around the caster; cast range uses the configured ring reach while the wave front can pass over the frontline.
     if (form == BattleAttackForm::Ring)
-        return std::min(movement.maxRangedReach, tags.ring.castReachPixels);
+        return std::min(movement.maxRangedReach, tags.ring.castReachUnits);
     if (form == BattleAttackForm::Melee)
         return std::min(movement.maxRangedReach, movement.meleeAttackReach);
     const double safetyMargin = meleeAttackHitRadius - movement.tileWidth / 2.0;
     const double reach = std::max(movement.tileWidth * 2.0,
-        cast.projectileSpawnOffset + battleProjectileTravelDistance(cast, selectDistance) - safetyMargin);
+        cast.projectileSpawnOffset + travelUnits - safetyMargin);
     return std::min(movement.maxRangedReach, reach);
 }
 

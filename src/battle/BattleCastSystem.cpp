@@ -78,29 +78,20 @@ double battleEffectiveAttackSpeed(const BattleCastConfig& config, BattleOperatio
     return 60.0 / static_cast<double>(interval);
 }
 
-double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance)
-{
-    assert(selectDistance > 0);
-    assert(geometry.projectileBaseTravel > 0.0);
-    assert(geometry.projectileTravelPerSelectDistance >= 0.0);
-    return geometry.projectileBaseTravel
-        + (selectDistance - 1) * geometry.projectileTravelPerSelectDistance;
-}
-
-BattleAttackTravel battleAttackTravel(const BattleCastGeometry& geometry, const BattleAttackTagConfig& tags,
-    BattleAttackForm form, bool ultimate, int selectDistance, double speed, int travelPct)
+BattleAttackTravel battleAttackTravel(const BattleAttackTagConfig& tags,
+    BattleAttackForm form, bool ultimate, int travelUnits, double speed, int travelPct)
 {
     assert(speed > 0.0);
     if (form == BattleAttackForm::Ring)
     {
-        const double radius = (ultimate ? tags.ring.ultimateRadiusPixels : tags.ring.normalRadiusPixels)
+        const double radius = (ultimate ? tags.ring.ultimateRadiusUnits : tags.ring.normalRadiusUnits)
             * travelPct / 100.0;
         // Fit the wave to whole simulation frames without shortening its radius.
         const int frames = std::max(1, static_cast<int>(std::round(radius / speed)));
         return {radius / frames, frames};
     }
-    const double extraTravelPixels = battleAttackExtraTravelPixels(tags, form, ultimate);
-    const double travel = std::max(0.0, battleProjectileTravelDistance(geometry, selectDistance) + extraTravelPixels)
+    const double extraTravelUnits = battleAttackExtraTravelUnits(tags, form, ultimate);
+    const double travel = std::max(0.0, static_cast<double>(travelUnits) + extraTravelUnits)
         * travelPct / 100.0;
     return {speed, std::max(1, static_cast<int>(travel / speed))};
 }
@@ -156,13 +147,11 @@ double projectileSpeedForSkill(const BattleCastGeometry& geometry, const BattleC
     return geometry.projectileSpeed * skill.projectileSpeedMultiplierPct / 100.0;
 }
 
-double strengthenedMeleeSpeed(const BattleCastConfig& config, const BattleCastSkillState& skill)
+double strengthenedMeleeSpeed(const BattleCastSkillState& skill)
 {
-    assert(skill.selectDistance > 0);
+    assert(skill.melee.pursuitSpeed > 0.0);
     assert(skill.projectileSpeedMultiplierPct > 0);
-    assert(config.strengthenedMeleeSelectDistanceDivisor > 0.0);
-    return skill.selectDistance / config.strengthenedMeleeSelectDistanceDivisor
-        * skill.projectileSpeedMultiplierPct / 100.0;
+    return skill.melee.pursuitSpeed * skill.projectileSpeedMultiplierPct / 100.0;
 }
 
 BattlePresentationColor ultimateTextColor()
@@ -226,7 +215,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
         {
             hit.totalFrame = config.strengthenedMeleeTotalFrame;
             hit.track = true;
-            hit.velocity = scaled(facing, strengthenedMeleeSpeed(config, selectedSkill));
+            hit.velocity = scaled(facing, strengthenedMeleeSpeed(selectedSkill));
             hit.strengthPct = config.strengthenedMeleeStrengthPct;
         }
         hit.sharedMeleeSplashCount = ultimate ? 1 : 0;
@@ -244,8 +233,8 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
     {
         const double speed = projectileSpeedForSkill(input.state.castGeometry, selectedSkill);
         hit.skillProjectileSpeed = speed;
-        const auto travel = battleAttackTravel(input.state.castGeometry, tags, form, ultimate,
-            selectedSkill.selectDistance, speed, selectedSkill.travelPct);
+        const auto travel = battleAttackTravel(tags, form, ultimate,
+            selectedSkill.travelUnits, speed, selectedSkill.travelPct);
         hit.velocity = scaled(facing, travel.speed);
         hit.totalFrame = travel.frames;
         hit.through = form == BattleAttackForm::Ranged;

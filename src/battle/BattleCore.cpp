@@ -1,4 +1,5 @@
 #include "BattleCore.h"
+#include "BattleMath.h"
 #include "BattleMovement.h"
 #include "BattleRuntimeState.h"
 #include "BattlePresentation.h"
@@ -153,8 +154,8 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
         log.statusId = BattleStatusSemanticId::Revived;
         log.amount = record.vitals.hp;
         log.secondaryAmount = record.vitals.mp;
-        log.segments = battleLogText(std::format("假死復甦：恢復{}生命及全滿內力，周圍{}×{}格眩暈{}",
-            record.vitals.hp, config.stunWidthTiles, config.stunWidthTiles, BattleTerms::formatBattleSeconds(config.stunFrames)),
+        log.segments = battleLogText(std::format("假死復甦：恢復{}生命及全滿內力，半徑{}單位內眩暈{}",
+            record.vitals.hp, config.stunRadiusUnits, BattleTerms::formatBattleSeconds(config.stunFrames)),
             BattleLogTextTone::Positive);
         frame.output.logEvents.push_back(std::move(log));
         frame.output.gameplayEvents.push_back({.type = BattleGameplayEventType::StatusApplied,
@@ -166,13 +167,11 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
         const auto& record = state.units.require(unitId);
         const auto& recovery = *record.damage.feignedDeath;
         const auto& config = recovery.config;
-        const double halfSide = config.stunWidthTiles * state.gridTransform.tileWidth / 2.0;
         std::vector<EffectCommand> commands;
         for (const auto& target : state.units.live())
         {
             if (target.team == record.team
-                || std::abs(target.motion.position.x - record.motion.position.x) > halfSide
-                || std::abs(target.motion.position.y - record.motion.position.y) > halfSide) continue;
+                || !battleWithinRadius(target.motion.position, record.motion.position, config.stunRadiusUnits)) continue;
             const ApplyStatusAction stun{.status = BattleStatusKind::Stun,
                 .durationFrames = config.stunFrames,
                 .stack = EffectStackPolicy::Refresh};

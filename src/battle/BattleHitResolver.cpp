@@ -265,7 +265,7 @@ std::pmr::vector<BattleAttackSpawnRequest> nearbyProjectiles(const BattleAttackH
     const BattleRuntimeUnits& units, std::pmr::memory_resource* memory)
 {
     const auto& center = units.require(hit.unitId);
-    const double radius = behavior.rangePixels;
+    const double radius = behavior.radiusUnits;
     std::pmr::vector<std::pair<double, int>> targets(memory);
     for (const auto& enemy : units.enemiesOf(units.require(hit.payload.attackSourceUnitId).team))
     {
@@ -317,7 +317,7 @@ std::pmr::vector<BattleAttackSpawnRequest> areaProjectiles(const BattleAreaProje
     const BattleProjectileFollowUpContext& context, const BattleRuntimeUnits& units, std::pmr::memory_resource* memory)
 {
     assert(context.projectileSpeed > 0.0 && context.minimumProjectileFrames > 0);
-    assert(followUp.areaSize > 0 && followUp.maxTargets >= 0);
+    assert(followUp.radiusUnits > 0 && followUp.maxTargets >= 0);
     assert(followUp.cast.valid() && followUp.expansionWork.valid());
     assert(!followUp.sourceAttack || followUp.sourceAttack->cast.castId == followUp.cast.castId);
 
@@ -325,8 +325,7 @@ std::pmr::vector<BattleAttackSpawnRequest> areaProjectiles(const BattleAreaProje
     std::pmr::vector<int> targets(memory);
     for (const auto& enemy : units.enemiesOf(source.team))
     {
-        if (std::abs(source.grid.x - enemy.grid.x) <= followUp.areaSize
-            && std::abs(source.grid.y - enemy.grid.y) <= followUp.areaSize)
+        if (battleWithinRadius(enemy.motion.position, source.motion.position, followUp.radiusUnits))
             targets.push_back(enemy.id);
     }
     std::ranges::stable_sort(targets, {}, [&](int id) { return projectileDistanceSquared(source, units.require(id)); });
@@ -475,12 +474,12 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 continue;
             }
             assert(proc.action.direction == ForceMoveDirection::AwayFromSource);
-            assert(proc.action.distancePixels > 0);
+            assert(proc.action.distanceUnits > 0);
             assert(proc.action.lockFrames > 0);
             result.knockbacks.push_back({
                 .targetUnitId = defenderId,
                 .direction = hitVelocity,
-                .distance = static_cast<double>(proc.action.distancePixels),
+                .distance = static_cast<double>(proc.action.distanceUnits),
                 .lockFrames = proc.action.lockFrames,
                 .semanticDirection = proc.action.direction,
                 .ignoreUnitCollision = true,
@@ -490,10 +489,10 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 defenderId,
                 std::format(
                     "擊退（{}距離·{}）",
-                    proc.action.distancePixels,
+                    proc.action.distanceUnits,
                     BattleTerms::formatBattleSeconds(proc.action.lockFrames)));
             knockbackLog.statusId = BattleStatusSemanticId::Knockback;
-            knockbackLog.amount = proc.action.distancePixels;
+            knockbackLog.amount = proc.action.distanceUnits;
             knockbackLog.secondaryAmount = proc.action.lockFrames;
             result.logEvents.push_back(std::move(knockbackLog));
         }
@@ -552,7 +551,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             {
                 continue;
             }
-            assert(proc.behavior.rangePixels > 0);
+            assert(proc.behavior.radiusUnits > 0);
             assert(proc.behavior.damagePct > 0);
             result.tracking.push_back(proc);
         }

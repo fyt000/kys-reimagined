@@ -22,19 +22,7 @@ bool BattleAreaEffect::contains(const BattleRuntimeState& state, const BattleRun
 {
     if (!activeAt(state.movement.frame)) return false;
 
-    const auto origin = center(state.units);
-    const auto& grid = state.gridTransform;
-    if (geometry.shape == AreaShape::GridSquare)
-    {
-        const auto centerCell = grid.toGrid(origin);
-        const auto cell = grid.toGrid(unit.motion.position);
-        const int halfSide = (geometry.squareSideTiles - 1) / 2;
-        return std::abs(cell.x - centerCell.x) <= halfSide && std::abs(cell.y - centerCell.y) <= halfSide;
-    }
-    // Measure both distances in the same fixed-point representation, including the boundary.
-    auto edge = origin;
-    edge.x += static_cast<float>(geometry.radiusTiles * grid.tileWidth);
-    return battleDistanceSquared2d(unit.motion.position, origin) <= battleDistanceSquared2d(origin, edge);
+    return battleWithinRadius(unit.motion.position, center(state.units), radiusUnits);
 }
 
 int createArea(BattleRuntimeState& state, BattleAreaEffect area, std::vector<BattleLogEvent>* logs)
@@ -42,9 +30,7 @@ int createArea(BattleRuntimeState& state, BattleAreaEffect area, std::vector<Bat
     assert(area.source.ownerUnitId >= 0 && area.source.sourceTeam >= 0);
     assert(area.createdFrame >= 0 && area.expiresFrameExclusive > area.createdFrame);
     assert(!area.modifiers.empty());
-    const auto& geometry = area.geometry;
-    assert((geometry.shape == AreaShape::Circle && geometry.radiusTiles > 0 && !geometry.squareSideTiles)
-        || (geometry.shape == AreaShape::GridSquare && !geometry.radiusTiles && geometry.squareSideTiles % 2 == 1));
+    assert(area.radiusUnits > 0);
 
     auto& areas = state.areas;
     const auto frame = area.createdFrame;

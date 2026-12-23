@@ -9,13 +9,13 @@ struct Frost
     int iceFrames;
     int damagePerThousand;
     int damageCap;
-    int spreadTiles;
+    int spreadRadiusUnits;
     static constexpr int cooldownFrames = 240;
 };
 
 constexpr Frost frost(int tier)
 {
-    return tier == 5 ? Frost{2, 60, 100, 200, 3} : Frost{3, 45, 75, 150, 0};
+    return tier == 5 ? Frost{2, 60, 100, 200, 108} : Frost{3, 45, 75, 150, 0};
 }
 
 struct NineYin
@@ -34,6 +34,8 @@ constexpr NineYin nineYin(int tier)
 
 constexpr int protectorBlockPct(int tier) { return tier == 4 ? 25 : tier == 2 ? 15 : 0; }
 constexpr int windInterval(int tier) { return tier == 6 ? 2 : 3; }
+inline constexpr int windExtensionUnits = 108;
+inline constexpr int windHalfWidthUnits = 36;
 constexpr int ensembleMp(int tier) { return tier == 2 ? 9 : 16; }
 inline constexpr int ensembleInterval = 4;
 inline constexpr int rescueInvincibleFrames = 10;

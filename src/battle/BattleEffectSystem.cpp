@@ -658,7 +658,7 @@ bool isCastTrait(const EffectRule& rule)
         }
         if (const auto* movement = std::get_if<ForceMoveAction>(&action))
         {
-            return movement->distancePixels > 0;
+            return movement->resolveOnAttackHit;
         }
         return std::holds_alternative<CastDeliveryAction>(action);
     });
@@ -895,7 +895,7 @@ struct CommandEmitter
                     .source = metadata.binding,
                     .ruleId = metadata.ruleId,
                     .targetTeamDomain = areaTeamDomain(context),
-                    .geometry = {action.shape, evaluate(action.radiusTiles, target), action.squareSideTiles},
+                    .radiusUnits = evaluate(action.radiusUnits, target),
                     .createdFrame = start,
                     .expiresFrameExclusive = start + evaluate(action.durationFrames, target),
                     .sourceDeath = action.sourceDeath,
@@ -1343,11 +1343,8 @@ std::pmr::vector<const EffectUnitSnapshot*> selectTargetsWithResource(const Effe
                 continue;
             }
 
-            if (selector.kind == EffectSelectorKind::UnitsInRadius)
-            {
-                const double radius = static_cast<double>(selector.radiusTiles) * context.header.battle.tileWidth;
-                if (distanceSquared(unit.position, center) > radius * radius) continue;
-            }
+            if (selector.kind == EffectSelectorKind::UnitsInRadius
+                && !battleWithinRadius(unit.position, center, selector.radiusUnits)) continue;
             candidates.push_back(&unit);
         }
         break;
@@ -1450,7 +1447,6 @@ DealDamageEffectCommand prepareDealDamage(
     const DealDamageAction& action, int amount)
 {
     EffectDamageDelivery delivery{
-        .squareSideTiles = action.squareSideTiles,
         .areaProjectiles = action.areaProjectiles,
     };
     if (action.areaProjectiles && action.amount.base == EffectNumberBase::SourceMaxHp

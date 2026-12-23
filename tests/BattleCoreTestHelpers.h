@@ -664,7 +664,6 @@ inline BattleCastConfig frameCastConfig()
     config.minimumFacingNorm = TestMinimumVectorNorm;
     config.meleeHitTotalFrame = 10;
     config.strengthenedMeleeTotalFrame = 30;
-    config.strengthenedMeleeSelectDistanceDivisor = 2.0;
     config.strengthenedMeleeStrengthPct = 200;
     config.strengthenedMeleeOperationCountThreshold = 2;
     return config;
@@ -677,8 +676,6 @@ inline void configureCasting(BattleRuntimeState& state)
         .meleeAttackEffectOffset = SceneTileWidth * 2.0,
         .projectileSpeed = SceneProjectileSpeed,
         .projectileSpawnOffset = SceneTileWidth * 2.0,
-        .projectileBaseTravel = SceneTileWidth * 5.0,
-        .projectileTravelPerSelectDistance = SceneTileWidth,
     };
     state.attacks.hitRadius = SceneAttackHitRadius;
 }

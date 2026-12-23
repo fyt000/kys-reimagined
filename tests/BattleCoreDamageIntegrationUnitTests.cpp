@@ -584,7 +584,7 @@ TEST_CASE("Feigned death excludes the unit from victory checks immediately", "[b
     if (ally != Ally::None) units.push_back(runtimeUnitSnapshot(2, losingTeam, 100, {300, 100}));
     auto state = testBattle(std::move(units));
     auto& defender = state.units.require(1);
-    defender.damage.feignedDeath = BattleFeignedDeath{.config = {30, 40, 4, 50}};
+    defender.damage.feignedDeath = BattleFeignedDeath{.config = {30, 40, 80, 50}};
     if (ally == Ally::FeignsDeath) state.units.require(2).damage.feignedDeath = defender.damage.feignedDeath;
 
     queueDamage(state, 0, 1, 1000);
@@ -678,7 +678,7 @@ TEST_CASE("Immediate lethal saves precede feigned death and remain spent after r
     defender.damage.deathPrevention = true;
     defender.damage.deathPreventionFrames = 30;
     defender.damage.lethalRecovery = BattleLethalRecovery{recoveryChance, 1, 120};
-    defender.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 4, 50}};
+    defender.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 80, 50}};
     const auto lethalHit = [&]()
     {
         state.pending.damage.push_back({.request = {.attackerUnitId = 0, .defenderUnitId = 1,
@@ -733,13 +733,13 @@ TEST_CASE("Immediate lethal saves precede feigned death and remain spent after r
     CHECK(gameplayEventsFor(finalDeath, BattleGameplayEventType::UnitDied, 1).size() == 1);
 }
 
-TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns only the revival square",
+TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns only enemies within the revival radius",
     "[battle][core][feigned-death]")
 {
     BattleRuntimeState state;
     configureRuntimeMovement(state, worldWith({
-        unit(0, 0, {300, 300, 0}), unit(1, 1, {371, 371, 0}),
-        unit(2, 1, {373, 300, 0}), unit(3, 1, {300, 227, 0}),
+        unit(0, 0, {300, 300, 0}), unit(1, 1, {380, 300, 0}),
+        unit(2, 1, {371, 371, 0}), unit(3, 1, {300, 219, 0}),
         unit(4, 0, {310, 310, 0}), unit(5, 1, {300, 230, 0}),
     }));
     state.attacks = attackWorld();
@@ -752,7 +752,7 @@ TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns 
     auto& defender = state.units.require(0);
     defender.vitals = {10, 1000, 3, 100};
     defender.motion.velocity = {5, 8, 2};
-    defender.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 4, 50},
+    defender.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 80, 50},
         .binding = {.kind = EffectSourceKind::Combo, .sourceId = 9001, .ownerUnitId = 0}, .ruleId = {9001}};
     state.units.require(5).status.controlShield = 300;
     state.pending.damage.push_back({.request = {.attackerUnitId = 1, .defenderUnitId = 0,
@@ -831,7 +831,7 @@ TEST_CASE("Feigned death revival refreshes Shendiao and Mizong battle activation
     state.effectRules.append(allyBinding, rules);
     state.units.require(2).vitals.maxHp = 1000;
     auto& defender = state.units.require(0);
-    defender.damage.feignedDeath = BattleFeignedDeath{.config = {2, 40, 4, 50}};
+    defender.damage.feignedDeath = BattleFeignedDeath{.config = {2, 40, 80, 50}};
     const auto activations = [&](const EffectSourceBinding& binding, int ruleIndex)
     {
         return state.effectRules.activationCount(binding, rules[ruleIndex].id);
@@ -909,7 +909,7 @@ TEST_CASE("Simultaneous feigned death revivals stun both teams while their allie
     for (int id : {0, 1})
     {
         auto& record = state.units.require(id);
-        record.damage.feignedDeath = BattleFeignedDeath{.config = {2, 40, 4, 50},
+        record.damage.feignedDeath = BattleFeignedDeath{.config = {2, 40, 80, 50},
             .binding = {.kind = EffectSourceKind::Combo, .sourceId = 9001,
                 .ownerUnitId = record.id, .sourceTeam = record.team}, .ruleId = {9001}};
         state.pending.damage.push_back({.request = {.attackerUnitId = 1 - record.id,

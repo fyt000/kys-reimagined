@@ -165,7 +165,13 @@ bool loadStaticMagics(
             definition.Name = entry["名稱"].as<std::string>();
             definition.MagicType = entry["武功類型"].as<int>();
             definition.HurtType = entry["傷害類型"].as<int>();
-            definition.SelectDistance = entry["射程"].as<int>();
+            definition.TravelUnits = entry["行程單位"].as<int>();
+            if (definition.TravelUnits < 0 || (!definition.Name.empty() && definition.TravelUnits == 0))
+            {
+                emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                    std::format("武功 {} 行程單位無效：{}", definition.ID, definition.TravelUnits));
+                return false;
+            }
             const int attackForm = entry["攻擊形態"].as<int>();
             if (attackForm < 0 || attackForm > static_cast<int>(Battle::BattleAttackForm::Melee)
                 || attackForm == static_cast<int>(Battle::BattleAttackForm::Fan))
@@ -178,6 +184,17 @@ bool loadStaticMagics(
                 return false;
             }
             definition.AttackForm = static_cast<Battle::BattleAttackForm>(attackForm);
+            if (definition.AttackForm == Battle::BattleAttackForm::Melee)
+            {
+                definition.Melee.pursuitSpeed = entry["近戰追擊基礎速度"].as<double>();
+                definition.Melee.blinkReachUnits = entry["近戰閃擊距離單位"].as<int>();
+                if (!(definition.Melee.pursuitSpeed > 0.0) || definition.Melee.blinkReachUnits <= 0)
+                {
+                    emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                        std::format("武功 {} 近戰追擊速度或閃擊距離無效", definition.ID));
+                    return false;
+                }
+            }
             definition.BattleProjectileSpeedPct = entry["彈速"].as<int>();
             definition.BattleVisualEffectID = entry["特效ID"].as<int>();
             definition.AttackSoundID = entry["出招音效"].as<int>();
@@ -575,27 +592,25 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
         read("近戰", "末段衰減百分比", tags.melee.travelDecayPct, 0, 100);
         read("近戰", "強化追擊間隔", tags.melee.strengthenedInterval, 1, 1000);
         read("近戰", "強化追擊威力百分比", tags.melee.strengthenedStrengthPct, 0, 1000);
-        read("近戰", "濺射半徑像素", tags.melee.splashRadius, 0, 10000);
+        read("近戰", "濺射半徑單位", tags.melee.splashRadius, 0, 10000);
         read("近戰", "護身幀數", tags.melee.guardFrames, 0, 10000);
         read("近戰", "護身減傷百分比", tags.melee.guardReductionPct, 0, 100);
-        read("遠程", "基礎射程像素", tags.ranged.baseTravelPixels, 1.0, 10000.0);
-        read("遠程", "每格射程像素", tags.ranged.travelPerTilePixels, 0.0, 10000.0);
         read("遠程", "末段衰減百分比", tags.ranged.travelDecayPct, 0, 100);
         read("遠程", "絕招追加擊數", tags.ranged.ultimateFollowUp.count, 0, 100);
         read("遠程", "絕招追加每擊威力百分比", tags.ranged.ultimateFollowUp.strengthPct, 0, 1000);
         read("扇形", "末段衰減百分比", tags.fan.travelDecayPct, 0, 100);
-        read("扇形", "普攻額外行程像素", tags.fan.normalExtraTravelPixels, -10000.0, 10000.0);
-        read("扇形", "絕招額外行程像素", tags.fan.ultimateExtraTravelPixels, -10000.0, 10000.0);
+        read("扇形", "普攻額外行程單位", tags.fan.normalExtraTravelUnits, -10000.0, 10000.0);
+        read("扇形", "絕招額外行程單位", tags.fan.ultimateExtraTravelUnits, -10000.0, 10000.0);
         read("扇形", "半寬與距離比", tags.fan.slope, 0.0f, 10.0f);
-        read("環形", "出招距離像素", tags.ring.castReachPixels, 1.0, 10000.0);
+        read("環形", "出招距離單位", tags.ring.castReachUnits, 1.0, 10000.0);
         read("環形", "末段衰減百分比", tags.ring.travelDecayPct, 0, 100);
-        read("環形", "普攻半徑像素", tags.ring.normalRadiusPixels, 1.0, 10000.0);
-        read("環形", "絕招半徑像素", tags.ring.ultimateRadiusPixels, 1.0, 10000.0);
+        read("環形", "普攻半徑單位", tags.ring.normalRadiusUnits, 1.0, 10000.0);
+        read("環形", "絕招半徑單位", tags.ring.ultimateRadiusUnits, 1.0, 10000.0);
         read("環形", "絕招主擊威力加成百分比", tags.ring.ultimateBonusPct, 0, 1000);
         read("連鎖", "末段衰減百分比", tags.chain.travelDecayPct, 0, 100);
         read("連鎖", "普攻跳數", tags.chain.normalBounces, 0, 100);
         read("連鎖", "絕招跳數", tags.chain.ultimateBounces, 0, 100);
-        read("連鎖", "跳躍距離像素", tags.chain.bounceRangePixels, 1, 10000);
+        read("連鎖", "跳躍距離單位", tags.chain.bounceRangeUnits, 1, 10000);
         read("連鎖", "普攻每跳衰減百分點", tags.chain.normalFalloffPct, 0, 100);
         read("連鎖", "絕招每跳衰減百分點", tags.chain.ultimateFalloffPct, 0, 100);
         read("連鎖", "絕招首擊威力百分比", tags.chain.ultimateOpeningStrengthPct, 0, 1000);

@@ -214,11 +214,11 @@ TEST_CASE("Battle inspector attack speed uses resolved pending operation and idl
     plan.normalSkill.id = 10;
     plan.normalSkill.magicType = 1;
     plan.normalSkill.form = BattleAttackForm::Ranged;
-    plan.normalSkill.selectDistance = 4;
+    plan.normalSkill.travelUnits = 288;
     plan.ultimateSkill.id = 20;
     plan.ultimateSkill.magicType = 2;
     plan.ultimateSkill.form = BattleAttackForm::Ranged;
-    plan.ultimateSkill.selectDistance = 4;
+    plan.ultimateSkill.travelUnits = 288;
     record.actionPlan = plan;
     runtime.units.append(std::move(record));
 
