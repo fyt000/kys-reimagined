@@ -45,6 +45,7 @@ struct StatusCatalogEntry
     std::string_view label;
     StatusQuantityModel quantity;
     StatusStorageModel storage = StatusStorageModel::ProducerOwnedContributions;
+    std::string_view detail{};
 
     constexpr bool negative() const { return storage != StatusStorageModel::ProducerOwnedContributions; }
     constexpr bool control() const { return status == BattleStatusKind::Stun || status == BattleStatusKind::Ice; }
@@ -59,12 +60,12 @@ inline constexpr auto statusCatalog = []
         {Poison, "中毒", TriggerCharges, SelectedDebuffInstance},
         {Bleed, "流血", SharedLayers, SharedLayerDebuff},
         {Stun, "眩暈", None, SharedDurationDebuff},
-        {MpBlocked, "封內", None, SharedDurationDebuff},
-        {ColdPoison, "寒毒", None, SelectedDebuffInstance},
-        {WitheredBone, "枯骨", None, SelectedDebuffInstance},
-        {SevenStarMark, "七星", Marks, SelectedDebuffInstance},
-        {NeutralizeForce, "化勁", TriggerCharges, SelectedDebuffInstance},
-        {Blinded, "刺目", TriggerCharges, SelectedDebuffInstance},
+        {MpBlocked, "封內", None, SharedDurationDebuff, "無法回復內力"},
+        {ColdPoison, "無法回復生命", None, SelectedDebuffInstance, "輕功降低25%"},
+        {WitheredBone, "受到的傷害+25%", None, SelectedDebuffInstance, "生命回復量-75%"},
+        {SevenStarMark, "穿甲印記", Marks, SelectedDebuffInstance},
+        {NeutralizeForce, "替對手回復內力", TriggerCharges, SelectedDebuffInstance, "命中時觸發"},
+        {Blinded, "出招落空", TriggerCharges, SelectedDebuffInstance},
         {NextAttackMiss, "下一次受到攻擊必定落空", TriggerCharges},
         {DamageBlockLayer, "傷害抵擋", DamageBlockCharges},
         {SingleHitCapLayer, "下次承傷上限", TriggerCharges},
@@ -77,7 +78,7 @@ inline constexpr auto statusCatalog = []
         {Berserk, "狂暴", None},
         {Huagong, "化功", None, SelectedDebuffInstance},
         {Ice, "冰封", None, SharedDurationDebuff},
-        {InternalInjury, "內傷", None, SelectedDebuffInstance},
+        {InternalInjury, "內傷", None, SelectedDebuffInstance, "下次出招後受傷"},
     });
 }();
 

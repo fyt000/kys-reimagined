@@ -108,7 +108,7 @@ BattleAttackProvenance attackProvenance(const BattleCastProvenance& cast)
         .attackId = BattleAttackId(91),
         .attackOrdinal = 0,
         .rootAttack = true,
-        .mainProjectile = true,
+        .mainHit = true,
     };
 }
 

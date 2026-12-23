@@ -61,7 +61,6 @@ struct BattleCastConfig
     int strengthenedMeleeStrengthPct{ };
     int strengthenedMeleeOperationCountThreshold{ };
     double blinkWeakTargetDefWeight{};
-    int projectileBounceRange{};
 };
 
 int battleActionCooldownFloor(const BattleCastConfig& config, BattleOperationType operationType);
@@ -88,7 +87,7 @@ struct BattleCastInput
     BattleOperationType selectOperation() const;
     void emitStart(BattleFrameContext& frame, BattleOperationType operation, bool announceUltimate) const;
     std::vector<BattleAttackSpawnRequest> release(BattleOperationType operation) const;
-    void primeProjectileBounces(std::span<BattleAttackSpawnRequest> requests, const BattleAttackBouncePrime& prime) const;
+    void appendUltimateProjectiles(std::vector<BattleAttackSpawnRequest>& requests, int count) const;
 };
 
 void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternateAttackBehavior& behavior,

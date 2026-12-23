@@ -109,7 +109,7 @@ TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDa
     REQUIRE(queuedReturn.provenance.parentAttackId);
     CHECK(*queuedReturn.provenance.parentAttackId == incomingAttackId);
     CHECK_FALSE(queuedReturn.provenance.rootAttack);
-    CHECK_FALSE(queuedReturn.provenance.mainProjectile);
+    CHECK_FALSE(queuedReturn.provenance.mainHit);
     const auto reflectionCastId = queuedReturn.provenance.cast.castId;
 
     const auto returnFrame = runBattleFrame(state);
@@ -135,7 +135,7 @@ TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDa
     REQUIRE(reflected->provenance.parentAttackId);
     CHECK(*reflected->provenance.parentAttackId == incomingAttackId);
     CHECK(reflected->provenance.origin == BattleAttackOriginKind::Reflection);
-    CHECK_FALSE(reflected->provenance.mainProjectile);
+    CHECK_FALSE(reflected->provenance.mainHit);
 
     for (int frameIndex = 0; frameIndex < 15; ++frameIndex)
     {
@@ -385,10 +385,8 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     auto teammate = runtimeUnitSnapshot(2, 0, 100, { 150, 100, 0 });
     state.units.append({std::move(teammate)});
     auto& incoming = state.attacks.active.front();
-    incoming.state.bounces.bonus = 1;
+    incoming.state.remainingBounces = 1;
     incoming.state.bounceRange = 120;
-    incoming.state.bounceChancePct = 100;
-    incoming.state.bounceRollPct = 0;
     addTypedAttributeModifier(
         state,
         0,
@@ -406,9 +404,9 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     runBattleFrame(state);
 
     CHECK(state.attacks.active.size() == 1);
-    CHECK(state.attacks.active.front().state.bounces == BattleAttackBounceCounts{ 0, 1 });
+    CHECK(state.attacks.active.front().state.remainingBounces == 1);
     REQUIRE(state.pending.attacks.size() == 1);
-    CHECK(state.pending.attacks.front().initial.bounces == BattleAttackBounceCounts{ 0, 1 });
+    CHECK(state.pending.attacks.front().initial.remainingBounces == 1);
     CHECK(state.pending.attacks.front().initial.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn);
 
@@ -425,7 +423,7 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     REQUIRE(reflectedBounce != state.attacks.active.end());
     CHECK(reflectedBounce->state.attackSourceUnitId == 1);
     CHECK(reflectedBounce->state.preferredTargetUnitId == 2);
-    CHECK(reflectedBounce->state.bounces == BattleAttackBounceCounts{});
+    CHECK(reflectedBounce->state.remainingBounces == 0);
     CHECK(reflectedBounce->hitUnitIds == std::vector<int>{ 0 });
     CHECK(state.pending.attacks.empty());
 

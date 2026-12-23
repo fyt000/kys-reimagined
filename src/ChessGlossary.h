@@ -20,17 +20,20 @@ namespace KysChess
 enum class ChessTerm
 {
     DamageReturn, ProjectileCounter, BlockCounter, SkillDamage, GuaranteedHit, PureDamage,
-    Shield, StatusShield, StaggerShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
-    PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, ControlResistance, Stun, Ice, Injury, ClearControl, AttackInterval, ReadyNext,
-    Block, Dodge, AttackSpeed, WeaponProficiency,
+    Shield, StatusShield, ControlShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
+    PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, ControlResistance, Stun, Ice, Injury, AttackInterval, ReadyNext,
+    Block, Dodge, AttackSpeed, WeaponProficiency, MainHit, Chance,
     Count
 };
 
+enum class ChessTermCategory { Mechanic, Damage, Benefit, Debuff };
+
 struct ChessTermDefinition
 {
+    ChessTermCategory category;
     std::string_view label;
     std::string_view description;
-    std::string_view alternate{};
+    std::array<std::string_view, 2> alternates{};
 };
 
 inline const std::string meleeGuardDescription =
@@ -45,37 +48,38 @@ inline const std::string blockDescription = std::format(
     Battle::kBattleBlockChanceCapPct);
 
 inline const std::array chessGlossary{
-    ChessTermDefinition{"武功傷害返還", "受到普攻或絕招時，按武功傷害的一定比例反傷。返還的傷害屬於打擊傷害。"},
-    ChessTermDefinition{"彈道回擊", "受符合條件的彈道命中時，向攻擊者發出回擊彈道。來襲命中照常結算。", "回擊彈道"},
-    ChessTermDefinition{"格擋反擊", "有機率格擋可格擋的攻擊，並嘗試施放絕招反擊。", "格擋並嘗試施放絕招反擊"},
-    ChessTermDefinition{"武功傷害", "普攻與絕招直接命中的傷害。武功增傷不會提高返還傷害、中毒或流血傷害。"},
-    ChessTermDefinition{"必中", "略過閃避與格擋判定。無敵與護盾仍可保護目標。"},
-    ChessTermDefinition{"純粹傷害", "略過固定防禦扣減的效果傷害，仍受百分比減傷與護盾影響。"},
-    ChessTermDefinition{"護盾", "優先吸收傷害，剩餘傷害由生命承受。"},
-    ChessTermDefinition{"狀態護盾", "可抵銷負面效果的持續時間。無時限的負面效果每次需約 0.83 秒額度才能抵擋；額度不足時會耗盡，效果仍會生效。"},
-    ChessTermDefinition{"控制護盾", "消耗護盾額度，抵銷新受到的眩暈與冰封時間。"},
-    ChessTermDefinition{"吸血", "依目標實際損失的生命回復自身。遭護盾吸收的部分不計入。"},
-    ChessTermDefinition{"貫穿", "命中後繼續飛行，可擊中後方敵人。"},
-    ChessTermDefinition{"清除彈道", "移除招式範圍內符合條件的敵方彈道。", "清除敵方彈道"},
-    ChessTermDefinition{"處決傷害", "觸發時扣盡目標剩餘生命，略過護盾、傷害抵擋與無敵。", "處決"},
-    ChessTermDefinition{"打擊傷害", "包含普攻、絕招、劍氣追擊與返還傷害。中毒、流血與火區傷害另計。"},
-    ChessTermDefinition{"中毒傷害", "中毒後定期發作的傷害。威力與次數依施毒效果而定。"},
-    ChessTermDefinition{"流血傷害", "流血時定期扣血，仍受減傷與護盾影響。"},
-    ChessTermDefinition{"效果傷害", "由附加效果另行結算，例如火焰刀法留下的火區。"},
-    ChessTermDefinition{"近戰護身", meleeGuardDescription},
-    ChessTermDefinition{"持續傷害", "中毒傷害與流血傷害的統稱。通常按固定間隔結算，也有招式能使中毒提前發作。"},
-    ChessTermDefinition{"殘影", "出手時一同發出的額外攻擊，沿用原招式的特效。命中時不觸發攻擊者的追加效果。"},
-    ChessTermDefinition{"控制抗性", "按比例縮短新受到的眩暈與冰封時間。"},
-    ChessTermDefinition{"眩暈", "無法自行移動或開始出招，出招間隔暫停計時。受擊與招式造成的眩暈共用同一段時間。"},
-    ChessTermDefinition{"冰封", "無法自行移動或開始出招，出招間隔暫停計時。已起手的招式照常發出。實際回復生命時立即解凍，提前解凍不散發寒氣。"},
-    ChessTermDefinition{"內傷", "下次普攻或絕招發出後，按該招威力受到一次反噬傷害。可淨化，不能疊加。"},
-    ChessTermDefinition{"解除控制", "解除眩暈與冰封。", "解除全隊的控制效果"},
-    ChessTermDefinition{"出招間隔", "從開始出招到能再次出招所需的時間，由攻速決定。"},
-    ChessTermDefinition{"立即準備下次出招", "免去本次出招間隔剩餘的等待時間。已起手的招式照常發出，攻速不變。"},
-    ChessTermDefinition{"格擋", blockDescription, "格擋率"},
-    ChessTermDefinition{"閃避", dodgeDescription, "閃避率"},
-    ChessTermDefinition{"攻速", "每秒出招次數，普攻與絕招共用。輕功與對應兵器熟練度各每 25 點增加 0.10 次/秒。"},
-    ChessTermDefinition{"兵器熟練度", "拳掌、御劍、耍刀、奇門統稱。一方面提升對應類別武學的攻速，另一方面在施放或承受同類武學時比較雙方數值，每差 4 點增減 1% 傷害（上限 ±15%）。"},
+    ChessTermDefinition{ChessTermCategory::Damage, "武功傷害返還", "受到普攻或絕招時，按武功傷害的一定比例反傷。返還的傷害屬於打擊傷害。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "彈道回擊", "受符合條件的彈道命中時，向攻擊者發出回擊彈道。來襲命中照常結算。", {"回擊彈道", "彈道回擊機率"}},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "格擋反擊", "有機率格擋可格擋的攻擊，並嘗試施放絕招反擊。", {"格擋並嘗試施放絕招反擊", "格擋反擊機率"}},
+    ChessTermDefinition{ChessTermCategory::Damage, "武功傷害", "普攻與絕招直接命中的傷害。武功增傷不會提高返還傷害、中毒或流血傷害。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "必中", "略過閃避與格擋判定。無敵與護盾仍可保護目標。"},
+    ChessTermDefinition{ChessTermCategory::Damage, "純粹傷害", "略過固定防禦扣減的效果傷害，仍受百分比減傷與護盾影響。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "護盾", "優先吸收傷害，剩餘傷害由生命承受。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "狀態護盾", "可抵銷負面效果的持續時間。無時限的負面效果每次需約 0.83 秒額度才能抵擋；額度不足時會耗盡，效果仍會生效。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "控制護盾", "消耗護盾額度，抵銷新受到的眩暈與冰封時間。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "吸血", "依目標實際損失的生命回復自身。遭護盾吸收的部分不計入。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "貫穿", "命中後繼續飛行，可擊中後方敵人。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "清除彈道", "移除招式範圍內符合條件的敵方彈道。", {"清除敵方彈道"}},
+    ChessTermDefinition{ChessTermCategory::Damage, "處決傷害", "觸發時扣盡目標剩餘生命，略過護盾、傷害抵擋與無敵。", {"處決"}},
+    ChessTermDefinition{ChessTermCategory::Damage, "打擊傷害", "包含普攻、絕招、劍氣追擊與返還傷害。中毒、流血與火區傷害另計。"},
+    ChessTermDefinition{ChessTermCategory::Damage, "中毒傷害", "中毒後定期發作的傷害。威力與次數依施毒效果而定。"},
+    ChessTermDefinition{ChessTermCategory::Damage, "流血傷害", "流血時定期扣血，仍受減傷與護盾影響。"},
+    ChessTermDefinition{ChessTermCategory::Damage, "效果傷害", "由附加效果另行結算，例如火焰刀法留下的火區。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "近戰護身", meleeGuardDescription},
+    ChessTermDefinition{ChessTermCategory::Damage, "持續傷害", "中毒傷害與流血傷害的統稱。通常按固定間隔結算，也有招式能使中毒提前發作。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "殘影", "出手時一同發出的額外攻擊，沿用原招式的特效。命中時不觸發攻擊者的追加效果。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "控制抗性", "按比例縮短新受到的眩暈與冰封時間。"},
+    ChessTermDefinition{ChessTermCategory::Debuff, "眩暈", "無法自行移動或開始出招，出招間隔暫停計時。受擊與招式造成的眩暈共用同一段時間。"},
+    ChessTermDefinition{ChessTermCategory::Debuff, "冰封", "行動限制同眩暈，兩者分開計時。回復生命時立即解凍。"},
+    ChessTermDefinition{ChessTermCategory::Debuff, "內傷", "下次出招後，依該招威力受傷一次。可淨化，不能疊加。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "出招間隔", "從開始出招到能再次出招所需的時間，由攻速決定。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "立即準備下次出招", "免去本次出招間隔剩餘的等待時間。已起手的招式照常發出，攻速不變。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "格擋", blockDescription, {"格擋率"}},
+    ChessTermDefinition{ChessTermCategory::Benefit, "閃避", dodgeDescription, {"閃避率"}},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "攻速", "每秒出招次數，普攻與絕招共用。輕功與對應兵器熟練度各每 25 點增加 0.10 次/秒。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "兵器熟練度", "拳掌、御劍、耍刀、奇門統稱。一方面提升對應類別武學的攻速，另一方面在施放或承受同類武學時比較雙方數值，每差 4 點增減 1% 傷害（上限 ±15%）。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "主擊", "普攻或絕招直接打中的每一擊。一箭貫穿三人，三人都算。連鎖每跳也算。追加攻擊、額外彈射和濺射不算。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "機率", "威力低於100%時，命中效果的機率按比例降低。威力減半，100%機率也降至50%。必定觸發的效果不受影響。"},
 };
 static_assert(chessGlossary.size() == static_cast<std::size_t>(ChessTerm::Count));
 
@@ -142,7 +146,9 @@ inline std::vector<ChessTermSpan> chessEffectTerms(std::string_view text)
         for (std::size_t index = 0; index < chessGlossary.size(); ++index)
         {
             const auto& entry = chessGlossary[index];
-            for (const auto name : {entry.label, entry.alternate})
+            // Hit chances are linked explicitly by the effect that rolls them.
+            if (static_cast<ChessTerm>(index) == ChessTerm::Chance) continue;
+            for (const auto name : {entry.label, entry.alternates[0], entry.alternates[1]})
             {
                 if (name.empty()) continue;
                 const auto start = text.find(name, cursor);

@@ -61,8 +61,6 @@ struct UnitCombatAggregate
     int poisonTicks{};
     int poisonDamage{};
     int bleedApplications{};
-    int hitstunApplications{};
-    int hitstunDurationFrames{};
     int stunApplications{};
     int stunDurationFrames{};
     int knockbackApplications{};
@@ -153,7 +151,6 @@ std::string battleEffectType(const BattleReportEvent& event)
     }
     switch (event.statusId)
     {
-    case Battle::BattleStatusSemanticId::Hitstun: return "hitstun_applied";
     case Battle::BattleStatusSemanticId::Stun: return "stun_applied";
     case Battle::BattleStatusSemanticId::Poison: return "poison_applied";
     case Battle::BattleStatusSemanticId::Bleed: return "bleed_applied";
@@ -188,8 +185,7 @@ std::string battleEffectType(const BattleReportEvent& event)
         {
         case Battle::BattleResourceSemanticId::Shield: return "shield_changed";
         case Battle::BattleResourceSemanticId::StatusShield: return "status_shield_changed";
-        case Battle::BattleResourceSemanticId::StaggerShield: return "stagger_shield_changed";
-        case Battle::BattleResourceSemanticId::ControlImmunity: return "control_immunity_changed";
+        case Battle::BattleResourceSemanticId::ControlShield: return "control_shield_changed";
         case Battle::BattleResourceSemanticId::Invincibility: return "invincibility_changed";
         case Battle::BattleResourceSemanticId::Cooldown: return "cooldown_changed";
         case Battle::BattleResourceSemanticId::None:
@@ -282,11 +278,6 @@ void addCombatEffect(UnitCombatAggregate& aggregate, const BattleReportEvent& ev
         ++aggregate.magicPointsDrainEvents;
     }
     if (event.statusId == Battle::BattleStatusSemanticId::Bleed) ++aggregate.bleedApplications;
-    if (event.statusId == Battle::BattleStatusSemanticId::Hitstun)
-    {
-        ++aggregate.hitstunApplications;
-        aggregate.hitstunDurationFrames += eventDurationFrames(event);
-    }
     if (event.statusId == Battle::BattleStatusSemanticId::Stun)
     {
         ++aggregate.stunApplications;
@@ -490,8 +481,6 @@ ChessBattleResultAnalysis analyzeChessBattleResult(
         stats.poisonTicks = aggregate.poisonTicks;
         stats.poisonDamage = aggregate.poisonDamage;
         stats.bleedApplications = aggregate.bleedApplications;
-        stats.hitstunApplications = aggregate.hitstunApplications;
-        stats.hitstunDurationFrames = aggregate.hitstunDurationFrames;
         stats.stunApplications = aggregate.stunApplications;
         stats.stunDurationFrames = aggregate.stunDurationFrames;
         stats.knockbackApplications = aggregate.knockbackApplications;

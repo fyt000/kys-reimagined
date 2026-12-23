@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_BATTLE_BATTLE_ATTACK_SYSTEM_H
 #define KYS_SRC_BATTLE_BATTLE_ATTACK_SYSTEM_H
 
+#include "../ChessBattleEffectTypes.h"
 #include "../Point.h"
 #include "BattleAttackDelivery.h"
 #include "BattleCastLifecycle.h"
@@ -11,6 +12,7 @@
 #include <cassert>
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -23,15 +25,6 @@ inline constexpr int OptionalPreferredTargetUnitId = -1;
 
 struct BattleRuntimeUnit;
 class BattleRuntimeUnits;
-
-struct BattleAttackBounceCounts
-{
-    int native{};
-    int bonus{};
-
-    int total() const { return native + bonus; }
-    bool operator==(const BattleAttackBounceCounts&) const = default;
-};
 
 struct BattleAttackPayload
 {
@@ -56,12 +49,10 @@ struct BattleAttackPayload
     bool through = false;
     bool orderSimultaneousHitsById{};
     BattleExecuteContact executeContact;
-    BattleAttackBounceCounts bounces;
-    int bounceRange = 0;
-    int bounceChancePct = 0;
-    int bounceRollPct = 0;
+    int remainingBounces{};
+    int bounceRange{};
     int bounceDamageReductionPerBouncePct = 25;
-    int bounceDamageReductionPct{};
+    int totalBounceFalloffPct{};
     int visualEffectId = -1;
     std::optional<BattleCommonVfx> commonVfx;
     BattleOperationType operationType = BattleOperationType::None;
@@ -76,7 +67,7 @@ struct BattleAttackPayload
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
     int roleAttackEchoActType = -1;
     int strengthPct = 100;
-    // Resolved sequentially on the same projectile's contact instead of spawning scattered projectiles.
+    // Built-in follow-up hits resolve on this contact. Extra projectiles have their own payloads.
     std::vector<int> additionalHitStrengthPcts;
     int sharedMeleeSplashCount{};
     BattleAttackForm attackForm{};
@@ -128,6 +119,8 @@ struct BattleAttackInstance
     BattleAttackPayload state;
     CastWorkToken castWork;
     int frame = 0;
+    // Independent paths from an ultimate chain keep its opening power on secondary hits.
+    bool continuesUltimateChain{};
     std::vector<int> hitUnitIds;
     std::vector<int> invincibleBlockedUnitIds;
     Pointf previousPosition;
@@ -171,16 +164,6 @@ struct BattleAttackSpawnRequest
     }
 };
 
-struct BattleAttackBouncePrime
-{
-    int count = 0;
-    int chancePct = 0;
-    int rollPct = 0;
-    int range = 0;
-};
-
-bool tryApplyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime);
-
 enum class BattleAttackEventType
 {
     AttackSpawned,
@@ -217,6 +200,7 @@ struct BattleAttackHit
     int unitId = -1;
     int frame{};
     int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
+    int bounceDamageReductionPct{};
     BattleAttackProvenance provenance;
     BattleAttackPayload payload{
         BattleAttackDelivery::Contact,
@@ -245,7 +229,8 @@ struct BattleAttackState
     void tick(const BattleRuntimeUnits& units, std::pmr::vector<BattleAttackEvent>& events);
     BattleAttackHit contact(const BattleAttackEvent& event) const;
     std::optional<BattleAttackSpawnRequest> settleHit(std::size_t attackIndex, const BattleRuntimeUnits& units,
-        BattleCastLifecycle& castLifecycle, std::pmr::vector<BattleAttackEvent>& events, bool reflected = false);
+        BattleCastLifecycle& castLifecycle, std::pmr::vector<BattleAttackEvent>& events, bool reflected = false,
+        std::span<const ProjectileBounceAttackBehavior> extraPaths = {});
     void completeFinished(BattleCastLifecycle& castLifecycle);
     void eraseFinished();
     void cancelAllForBattleEnd(BattleCastLifecycle& castLifecycle);
@@ -261,14 +246,10 @@ private:
     void trackTarget(BattleAttackInstance& attack, const BattleRuntimeUnit& target) const;
     bool canContactTarget(const BattleRuntimeUnits& units, const BattleAttackInstance& attack,
         const BattleRuntimeUnit& target) const;
-    BattleAttackInstance makeBounceAttack(
-        const BattleAttackInstance& source,
-        const BattleRuntimeUnit& hitTarget,
-        const BattleRuntimeUnit& nextTarget,
-        int attackId,
-        BattleCastLifecycle& castLifecycle) const;
+    bool tryBounce(std::size_t attackIndex, const BattleRuntimeUnit& hitTarget, const BattleRuntimeUnits& units,
+        BattleCastLifecycle& castLifecycle, std::pmr::vector<BattleAttackEvent>& events,
+        const ProjectileBounceAttackBehavior* newPath);
 };
-
 
 }    // namespace KysChess::Battle
 

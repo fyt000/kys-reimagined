@@ -15,7 +15,7 @@ struct HitArmorBreakMarks : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {catalogStatus(ApplyStatusAction{.status = BattleStatusKind::SevenStarMark,
                 .durationFrames = 持續幀數,
@@ -26,14 +26,14 @@ struct HitArmorBreakMarks : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "命中施加{}枚穿甲印記，持續{}；我方攻擊命中時忽略50%"
-                "防禦並消耗1枚，耗盡時眩暈{}；再次施加會取代原有印記",
+                "主擊施加{}枚穿甲印記，持續{}。我方每次命中忽略50%"
+                "防禦並消耗1枚，耗盡時眩暈{}。新印記取代舊印記",
                 印記數,
                 style.duration(持續幀數),
                 style.duration(30));
         }
         return std::format(
-            "命中：穿甲印記{}枚，{}；我方攻擊命中：忽略50%防禦、消耗1枚；耗盡：眩暈{}",
+            "主擊命中：穿甲印記{}枚，{}；我方攻擊命中：忽略50%防禦、消耗1枚；耗盡：眩暈{}",
             印記數,
             style.duration(持續幀數),
             style.duration(30));
@@ -120,7 +120,7 @@ struct HitSilence : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {ApplyStatusAction{.status = BattleStatusKind::MpBlocked,
                 .durationFrames = 持續幀數, .stack = EffectStackPolicy::Refresh}}}};
@@ -130,21 +130,21 @@ struct HitSilence : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "命中使目標封內{}，期間無法恢復內力；再次施加保留較長持續時間",
+                "主擊命中封內{}，期間無法回復內力，重複命中取較長時間",
                 style.duration(持續幀數));
         }
-        return std::format("命中：封內{}", style.duration(持續幀數));
+        return std::format("主擊命中：封內{}", style.duration(持續幀數));
     }
 };
 
-struct HitStun : EffectFields
+struct StunOnHit : EffectFields
 {
     static constexpr std::string_view Name = "命中眩暈";
     int 持續幀數 = field({"持續幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {ApplyStatusAction{.status = BattleStatusKind::Stun,
                 .durationFrames = 持續幀數,
@@ -281,7 +281,7 @@ struct CastAfterimages : EffectFields
         const ModifyAttackAction echo{{
             .pattern = {.kind = AttackPatternKind::EchoNearestOthers, .projectileCount = 殘影數},
             .strengthPct = 殘影傷害百分比,
-            .mainProjectile = false,
+            .mainHit = false,
             .targets = AttackTargetPolicy::SelectedTargets,
             .propagation = CastPropagationPolicy::NoEffectRules,
             .addToBaseAttack = true,
@@ -309,27 +309,23 @@ struct CastAfterimages : EffectFields
     }
 };
 
-struct HitHealingBlockSlow : EffectFields
+template <BattleStatusKind Kind>
+struct HitTimedDebuff : EffectFields
 {
-    static constexpr std::string_view Name = "命中禁療減速";
+    static constexpr std::string_view Name = Kind == BattleStatusKind::ColdPoison ? "命中禁療減速" : "命中易傷減療";
     int 持續幀數 = field({"持續幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {catalogStatus(
-                ApplyStatusAction{.status = BattleStatusKind::ColdPoison, .durationFrames = 持續幀數})}}};
+                ApplyStatusAction{.status = Kind, .durationFrames = 持續幀數})}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "命中使目標無法恢復生命且速度降低25%，持續{}；再次施加取代剩餘時間，兩項效果一同移除",
-                style.duration(持續幀數));
-        }
-        return std::format("命中：禁療、速度-25%，{}", style.duration(持續幀數));
+        const auto& status = statusCatalogEntry(Kind);
+        return std::format("主擊命中後，目標{}、{}，持續{}", status.label, status.detail, style.duration(持續幀數));
     }
 };
 
@@ -381,7 +377,7 @@ struct HitRestoreVictimMp : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {catalogStatus(ApplyStatusAction{.status = BattleStatusKind::NeutralizeForce,
                 .stacks = 觸發次數}, EffectNumber{
@@ -392,12 +388,12 @@ struct HitRestoreVictimMp : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "命中使敵人之後{}次命中為其攻擊目標回復內力；回復量為{}加每星{}內力；再次施加取代原有效果",
+                "主擊命中後，敵人接下來{}次命中會替對手回復內力，每次{}加每星{}點",
                 觸發次數,
                 固定回內,
                 每星回內);
         }
-        return std::format("命中：敵人下{}次命中替目標回內", 觸發次數);
+        return std::format("主擊命中：敵人接下來{}次命中會替對手回復內力", 觸發次數);
     }
 };
 
@@ -437,7 +433,7 @@ struct AbsorbAndReturnDamage : EffectFields
     }
 };
 
-struct GrowingHitStun : EffectFields
+struct GrowingStunOnHit : EffectFields
 {
     static constexpr std::string_view Name = "出招累積眩暈時間";
     int 每次層數 = field({"每次層數", 1, 1000});
@@ -450,7 +446,7 @@ struct GrowingHitStun : EffectFields
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
                     .actions = {AddStunLayersAction{每次層數, 層數上限}}},
-            EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            EffectRule{.event = EffectEvent::MainHitBeforeDamage,
                 .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
                 .actions = {GrowingStunAction{基礎幀數, 每層延長幀數, 最長幀數}}}};
     }
@@ -459,14 +455,14 @@ struct GrowingHitStun : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "每次出招增加{}層，最多{}層；命中眩暈時間為{}，每層再延長{}，最長{}；再次眩暈保留較長持續時間",
+                "每次出招增加{}層，最多{}層；主擊命中眩暈{}，每層再延長{}，最長{}；再次眩暈保留較長持續時間",
                 每次層數,
                 層數上限,
                 style.duration(基礎幀數),
                 style.duration(每層延長幀數),
                 style.duration(最長幀數));
         }
-        return std::format("出招：疊{}層，上限{}層；命中：眩暈{}，每層+{}，上限{}",
+        return std::format("出招：疊{}層，上限{}層；主擊命中：眩暈{}，每層+{}，上限{}",
                            每次層數,
                            層數上限,
                            style.duration(基礎幀數),
@@ -541,30 +537,6 @@ struct CastStackDamageAndReduction : EffectFields
     }
 };
 
-struct HitVulnerableHealingPenalty : EffectFields
-{
-    static constexpr std::string_view Name = "命中易傷減療";
-    int 持續幀數 = field({"持續幀數", 1, 1000000});
-
-    std::vector<EffectRule> buildRules() const
-    {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
-            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .actions = {catalogStatus(
-                ApplyStatusAction{.status = BattleStatusKind::WitheredBone, .durationFrames = 持續幀數})}}};
-    }
-    std::string describe(EffectDescriptionContext style) const
-    {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "命中使目標承受傷害增加25%、受到治療減少75%，持續{}；再次施加取代剩餘時間，兩項效果一同移除",
-                style.duration(持續幀數));
-        }
-        return std::format("命中：目標承傷+25%、受療-75%，{}", style.duration(持續幀數));
-    }
-};
-
 struct HitCancelNextCast : EffectFields
 {
     static constexpr std::string_view Name = "命中使下次出招落空";
@@ -572,7 +544,7 @@ struct HitCancelNextCast : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {catalogStatus(ApplyStatusAction{
                 .status = BattleStatusKind::Blinded, .stacks = 次數})}}};
@@ -581,13 +553,13 @@ struct HitCancelNextCast : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中使目標之後{}次出招落空；再次施加取代原有效果", 次數);
+            return std::format("主擊命中使目標接下來{}次出招落空，次數不疊加", 次數);
         }
-        return std::format("命中：目標下{}次出招落空", 次數);
+        return std::format("主擊命中：目標下{}次出招落空", 次數);
     }
 };
 
-struct ReceivedHitStunAttacker : EffectFields
+struct StunAttackerOnHit : EffectFields
 {
     static constexpr std::string_view Name = "受擊眩暈攻擊者";
     int 機率百分比 = field({"機率百分比", 0, 100});
@@ -686,8 +658,8 @@ struct ChanceHitPoison : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("命中施毒基礎機率{}%（依命中威力調整），每{}造成目標當前生命{}%的中毒傷害，共{}次",
-            機率百分比, context.duration(CanonicalPoisonIntervalFrames), 生命傷害百分比, 中毒次數);
+        return std::format("命中有{}施毒，每{}造成目標當前生命{}%的中毒傷害，共{}次",
+            context.hitChance(機率百分比), context.duration(CanonicalPoisonIntervalFrames), 生命傷害百分比, 中毒次數);
     }
 };
 
@@ -743,11 +715,11 @@ struct HitHuagong : EffectFields
                 .actions = {HealAttackerByMissingMpAction{治療內力基準}}},
         });
         auto poison = HitPoison::rule(中毒次數, 生命傷害百分比);
-        poison.conditions = {EffectCheck::MainProjectile};
+        poison.conditions = {EffectCheck::MainHit};
         return {std::move(poison), EffectRule{
             .event = EffectEvent::HitBeforeDamage,
             .selector = {EffectSelectorKind::HitTarget},
-            .conditions = {EffectCheck::MainProjectile},
+            .conditions = {EffectCheck::MainHit},
             .actions = {ApplyStatusAction{.status = BattleStatusKind::Huagong,
                 .durationFrames = 持續幀數, .stack = EffectStackPolicy::Refresh, .behavior = std::move(behavior)}},
         }};
@@ -798,11 +770,11 @@ struct ChanceHitSilence : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("命中時有{}%機率使目標封內，{}內無法回復內力", 機率百分比, context.duration(持續幀數));
+        return std::format("命中時有{}使目標封內，{}內無法回復內力", context.hitChance(機率百分比), context.duration(持續幀數));
     }
 };
 
-struct ChanceHitStun : EffectFields
+struct ChanceStunOnHit : EffectFields
 {
     static constexpr std::string_view Name = "機率命中眩暈";
     int 機率百分比 = field({"機率百分比", 0, 100});
@@ -814,7 +786,7 @@ struct ChanceHitStun : EffectFields
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .conditions = {EffectCheck::OwnerDealtDamage,
                 EffectCheck::AttackDamage,
-                EffectCheck::MainProjectile,
+                EffectCheck::MainHit,
                 EffectCheck::AcceptedHit,
                 EffectCheck::TargetNotInvincible},
             .chancePct = 機率百分比,
@@ -824,7 +796,7 @@ struct ChanceHitStun : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("主擊命中時有{}%機率使目標眩暈{}", 機率百分比, context.duration(持續幀數));
+        return std::format("主擊命中時有{}使目標眩暈{}", context.hitChance(機率百分比), context.duration(持續幀數));
     }
 };
 
@@ -849,8 +821,8 @@ struct ChanceHitBleed : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("攻擊使目標損失生命時，有{}%機率施加{}層流血，上限{}層。每層每{}造成目標最大生命1%的流血傷害",
-            機率百分比, 層數, 目標層數上限, context.duration(10));
+        return std::format("攻擊使目標損失生命時，有{}施加{}層流血，上限{}層。每層每{}造成目標最大生命1%的流血傷害",
+            context.hitChance(機率百分比), 層數, 目標層數上限, context.duration(10));
     }
 };
 
@@ -969,23 +941,23 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<ProtectLowestHealth>());
     entries.push_back(registration<SwordAlliesGuard>());
     entries.push_back(registration<HitSilence>());
-    entries.push_back(registration<HitStun>());
+    entries.push_back(registration<StunOnHit>());
     entries.push_back(registration<CastStunEnemies>());
     entries.push_back(registration<StackDeathPoisonExplosion>());
     entries.push_back(registration<CastStackDamageBlocks>());
     entries.push_back(registration<CastAfterimages>());
-    entries.push_back(registration<HitHealingBlockSlow>());
+    entries.push_back(registration<HitTimedDebuff<BattleStatusKind::ColdPoison>>());
     entries.push_back(registration<DetonateAndPoisonEnemies>());
     entries.push_back(registration<HitRestoreVictimMp>());
     entries.push_back(registration<AbsorbAndReturnDamage>());
-    entries.push_back(registration<GrowingHitStun>());
+    entries.push_back(registration<GrowingStunOnHit>());
     entries.push_back(registration<ProtectNextAttack>());
     entries.push_back(registration<CastStackDamageAndReduction>());
-    entries.push_back(registration<HitVulnerableHealingPenalty>());
+    entries.push_back(registration<HitTimedDebuff<BattleStatusKind::WitheredBone>>());
     entries.push_back(registration<HitCancelNextCast>());
-    entries.push_back(registration<ReceivedHitStunAttacker>());
+    entries.push_back(registration<StunAttackerOnHit>());
     entries.push_back(registration<InitialShield<BattleResource::StatusShield>>());
-    entries.push_back(registration<InitialShield<BattleResource::StaggerShield>>());
+    entries.push_back(registration<InitialShield<BattleResource::ControlShield>>());
     entries.push_back(registration<CastInvincibility>());
     entries.push_back(registration<HitPoison>());
     entries.push_back(registration<ChanceHitPoison>());
@@ -993,7 +965,7 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<HitHuagong>());
     entries.push_back(registration<KillInvincibility>());
     entries.push_back(registration<ChanceHitSilence>());
-    entries.push_back(registration<ChanceHitStun>());
+    entries.push_back(registration<ChanceStunOnHit>());
     entries.push_back(registration<ChanceHitBleed>());
     entries.push_back(registration<DamageInvincibility>());
     entries.push_back(registration<InitialDamageBlocks>());

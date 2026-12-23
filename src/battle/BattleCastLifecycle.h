@@ -102,7 +102,8 @@ struct BattleAttackProvenance
     std::optional<BattleAttackId> parentAttackId;
     int attackOrdinal{ };
     bool rootAttack = false;
-    bool mainProjectile = true;
+    // Native chain hops still count as main hits even though they have a parent attack.
+    bool mainHit = true;
     SharedHitGroupId sharedHitGroupId{ };
     // Resolved on hit; melee splash splits potency first, then caps the proc multiplier at 1x.
     std::int64_t hitPotencyBasisPoints = 10'000;
@@ -208,7 +209,7 @@ struct BattleAttackReservationRequest
     std::optional<BattleAttackId> parentAttackId;
     std::optional<BattleAttackOriginKind> origin;
     bool rootAttack = false;
-    bool mainProjectile = true;
+    bool mainHit = true;
     SharedHitGroupId sharedHitGroupId{ };
     std::optional<CastPropagationPolicy> propagation;
 
@@ -217,7 +218,7 @@ struct BattleAttackReservationRequest
         return {
             .parentAttackId = source.attackId,
             .origin = BattleAttackOriginKind::FollowUp,
-            .mainProjectile = false,
+            .mainHit = false,
             .sharedHitGroupId = source.sharedHitGroupId,
             .propagation = derivedAttackPropagation(source.propagation),
         };

@@ -340,7 +340,7 @@ class ChessProtocolTests(unittest.TestCase):
             self.assertIn("initial_combat_stats", unit)
             self.assertIn("initial_stat_delta_from_special_effects", unit)
             self.assertIn("enemy_attack_debuff", unit)
-            self.assertIn("hitstun_applications", unit)
+            self.assertIn("stun_duration_frames", unit)
             self.assertIn("stun_applications", unit)
         self.assertTrue(battle["summary"])
         self.assertIn(

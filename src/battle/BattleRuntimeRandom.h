@@ -20,23 +20,17 @@ public:
     bool chance(double chancePct);
     bool combatChance(double chancePct, int luckChancePct);
 
-    template <typename Result, typename Retry>
-    Result combatChanceRetry(int luckChancePct, Result original, Retry retry)
-    {
-        return chance(luckChancePct) ? retry() : original;
-    }
-
-    template <typename Retry>
-    bool combatChanceAfterRoll(bool succeeded, int luckChancePct, Retry retry)
-    {
-        return succeeded || combatChanceRetry(luckChancePct, false, retry);
-    }
-
     bool defensiveChance(double chancePct, int luckChancePct, double firstRoll);
 
     int symmetricInt(int exclusiveBound);
 
 private:
+    template <typename Retry>
+    bool combatChanceAfterRoll(bool succeeded, int luckChancePct, Retry retry)
+    {
+        return succeeded || (chance(luckChancePct) && retry());
+    }
+
     unsigned int seed_ = 1;
     std::uint64_t rawDrawCount_ = 0;
     std::mt19937 rand_;

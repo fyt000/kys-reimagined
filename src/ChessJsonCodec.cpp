@@ -2381,8 +2381,6 @@ BattleUnitStatsDto battleUnitStatsDto(
     assignMetric(dto.poison_ticks, analysis.poisonTicks);
     assignMetric(dto.poison_damage, analysis.poisonDamage);
     assignMetric(dto.bleed_applications, analysis.bleedApplications);
-    assignMetric(dto.hitstun_applications, analysis.hitstunApplications);
-    assignMetric(dto.hitstun_duration_frames, analysis.hitstunDurationFrames);
     assignMetric(dto.stun_applications, analysis.stunApplications);
     assignMetric(dto.stun_duration_frames, analysis.stunDurationFrames);
     assignMetric(dto.knockback_applications, analysis.knockbackApplications);

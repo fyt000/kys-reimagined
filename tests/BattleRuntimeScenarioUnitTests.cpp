@@ -661,23 +661,26 @@ TEST_CASE("BattleRuntimeScenario_GlobalStunTargetsEveryLivingEnemyAndLogsEachApp
 
     const auto logs = runUntilCollectingLogs(state, 180, [](const auto& runtime, const auto&)
     {
-        return runtime.units.require(1).frozen()
-            && runtime.units.require(3).frozen();
+        return runtime.units.require(1).controlled()
+            && runtime.units.require(3).controlled();
     });
 
-    CHECK(state.units.require(1).frozen());
-    CHECK(state.units.require(3).frozen());
-    CHECK_FALSE(state.units.require(2).frozen());
-    CHECK_FALSE(state.units.require(4).frozen());
+    CHECK(state.units.require(1).controlled());
+    CHECK(state.units.require(3).controlled());
+    CHECK_FALSE(state.units.require(2).controlled());
+    CHECK_FALSE(state.units.require(4).controlled());
 
     std::vector<const BattleLogEvent*> stunLogs;
+    int impactFrames{};
     for (const auto& log : logs)
     {
-        if (log.statusId == BattleStatusSemanticId::Stun)
-        {
+        if (log.statusId != BattleStatusSemanticId::Stun) continue;
+        if (log.semanticSourceKind == "magic")
             stunLogs.push_back(&log);
-        }
+        else
+            impactFrames += log.amount;
     }
+    CHECK(impactFrames == 10);
     REQUIRE(stunLogs.size() == 2);
     CHECK(std::ranges::all_of(stunLogs, [](const auto* log)
     {
@@ -1046,7 +1049,7 @@ TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][
         if (attack.state.skillId != 59) continue;
         ++blades;
         CHECK(attack.state.through);
-        CHECK(attack.provenance.mainProjectile);
+        CHECK(attack.provenance.mainHit);
         CHECK(attack.state.strengthPct == 60);
         CHECK(attack.state.additionalHitStrengthPcts.empty());
         CHECK(attack.provenance.sharedHitGroupId > 0);
@@ -1148,7 +1151,7 @@ TEST_CASE("BattleRuntimeScenario_AfterimagesSpawnWithTheRootAttack", "[battle][s
         return attack.state.skillId == 105 && attack.provenance.rootAttack;
     });
     REQUIRE(root != attacks.end());
-    CHECK(root->provenance.mainProjectile);
+    CHECK(root->provenance.mainHit);
     CHECK(root->provenance.propagation == CastPropagationPolicy::SourceRules);
     CHECK(root->state.strengthPct == 100);
     std::vector<int> echoTargets;
@@ -1160,7 +1163,7 @@ TEST_CASE("BattleRuntimeScenario_AfterimagesSpawnWithTheRootAttack", "[battle][s
         }));
         if (attack.id == root->id) continue;
         CHECK(attack.provenance.origin == BattleAttackOriginKind::Echo);
-        CHECK_FALSE(attack.provenance.mainProjectile);
+        CHECK_FALSE(attack.provenance.mainHit);
         CHECK(attack.state.strengthPct == 50);
         CHECK(attack.provenance.parentAttackId == root->provenance.attackId);
         CHECK(attack.provenance.propagation == CastPropagationPolicy::NoEffectRules);
@@ -1287,7 +1290,102 @@ TEST_CASE("A copy with no eligible ultimate produces only the original cast and 
     settleCopyBattle(state, 1);
 }
 
-TEST_CASE("Free repeats inherit the skill without the original ultimate's release roll", "[battle][scenario][cast]")
+TEST_CASE("A fan rolls once when a middle blade reaches the original target", "[battle][scenario][cast][bounce]")
+{
+    auto input = singleUltimateInput(parsedMagicDefinition(59, R"(
+        - {類型: 扇形貫穿攻擊, 彈道數: 5, 展開角度: 180, 傷害百分比: 60}
+        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 範圍像素: 180}
+        - {類型: 絕招追加彈道, 彈道數: 1}
+    )"), 1, 3, {300, 100});
+    input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {300, 250}));
+    auto state = startScenario(std::move(input));
+    stunOthers(state);
+    REQUIRE(runUntil(state, 90, [](const auto& runtime, const auto&)
+    {
+        return std::ranges::any_of(runtime.attacks.active, [](const auto& attack)
+        {
+            return attack.provenance.sharedHitGroupId && std::ranges::contains(attack.hitUnitIds, 1);
+        });
+    }));
+    const auto& active = state.attacks.active;
+    CHECK(active.front().hitUnitIds.empty());
+    const auto isBounce = [](const auto& shot) { return shot.provenance.origin == BattleAttackOriginKind::Bounce; };
+    REQUIRE(std::ranges::count_if(active, isBounce) == 1);
+    const auto path = std::ranges::find_if(active, isBounce);
+    CHECK(path->provenance.parentAttackId == active.at(2).provenance.attackId);
+    CHECK(path->state.preferredTargetUnitId == 2);
+
+    REQUIRE(runUntil(state, 20, [](const auto& runtime, const auto&)
+    {
+        return std::ranges::any_of(runtime.attacks.active, [](const auto& shot)
+        {
+            return shot.state.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile
+                && shot.hitUnitIds == std::vector{1};
+        });
+    }));
+    const auto shot = std::ranges::find_if(active, [](const auto& attack)
+    {
+        return attack.state.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile;
+    });
+    REQUIRE(shot != active.end());
+    CHECK(shot->provenance.sharedHitGroupId == 0);
+    CHECK_FALSE(shot->provenance.mainHit);
+    CHECK(shot->state.strengthPct == 100);
+}
+
+TEST_CASE("A melee ultimate launches two piercing shots and only its direct hit starts a bounce", "[battle][scenario][cast][bounce]")
+{
+    auto input = singleUltimateInput(parsedMagicDefinition(42, R"(
+        - {類型: 絕招追加彈道, 彈道數: 2}
+        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 範圍像素: 150}
+    )"), 1, 1, {200, 100});
+    input.units.front().actionPlan->ultimateSkill.form = BattleAttackForm::Melee;
+    input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {320, 100}));
+    auto state = startScenario(std::move(input));
+    stunOthers(state);
+    const auto release = runUntil(state, 90, [](const auto& runtime, const auto&)
+    {
+        return !runtime.attacks.active.empty();
+    });
+    REQUIRE(release);
+    const auto& active = state.attacks.active;
+    REQUIRE(active.size() == 2);
+    CHECK(active[0].state.attackForm == BattleAttackForm::Melee);
+    CHECK(active[0].state.sharedMeleeSplashCount == 1);
+    CHECK(active[1].provenance.origin == BattleAttackOriginKind::Bounce);
+    CHECK(active[1].provenance.parentAttackId == active[0].provenance.attackId);
+    CHECK_FALSE(active[1].provenance.mainHit);
+    CHECK(active[1].state.sharedMeleeSplashCount == 0);
+    CHECK(active[1].state.preferredTargetUnitId == 2);
+    for (int delay : {6, 12})
+    {
+        const auto launch = runUntil(state, 12, [](const auto&, const auto& frame)
+        {
+            return std::ranges::any_of(frame.visualEvents, [](const auto& event)
+            {
+                return event.type == BattleVisualEventType::ProjectileSpawned
+                    && event.launch == BattleProjectileLaunch::FollowUp;
+            });
+        });
+        REQUIRE(launch);
+        CHECK(launch->frame == release->frame + delay);
+        const auto& shot = active.back();
+        CHECK(shot.state.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
+        CHECK(shot.state.primaryTargetUnitId == 1);
+        CHECK(shot.hitUnitIds == std::vector{1});
+        CHECK_FALSE(shot.provenance.mainHit);
+    }
+    REQUIRE(runUntil(state, 20, [](const auto& runtime, const auto&)
+    {
+        return std::ranges::count_if(runtime.attacks.active, [](const auto& shot)
+        {
+            return shot.state.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile
+                && shot.hitUnitIds == std::vector{1, 2};
+        }) == 2;
+    }));
+}
+
+TEST_CASE("Free repeats keep the skill's own hits without the extra ultimate projectiles", "[battle][scenario][cast]")
 {
     auto input = singleUltimateInput(parsedMagicDefinition(42, R"(
         - { 類型: 機率免費再出招, 機率百分比: 100 }
@@ -1299,15 +1397,20 @@ TEST_CASE("Free repeats inherit the skill without the original ultimate's releas
     for (int i = 0; i < 180; ++i)
     {
         runBattleFrame(state);
-        for (const auto& attack : state.attacks.active)
+        sawBonus |= std::ranges::count_if(state.attacks.active, [](const auto& attack)
         {
-            if (attack.provenance.cast.origin == CastOriginKind::Ultimate)
-                sawBonus |= attack.state.additionalHitStrengthPcts == std::vector<int>{ 100, 100, 35, 35, 35 };
-        }
+            return attack.provenance.cast.origin == CastOriginKind::Ultimate
+                && attack.state.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile
+                && !attack.provenance.mainHit && attack.state.additionalHitStrengthPcts.empty();
+        }) == 2;
         for (const auto& attack : state.pending.attacks)
         {
             if (attack.provenance.cast.origin != CastOriginKind::FreeRepeat) continue;
             REQUIRE(sawBonus);
+            CHECK(std::ranges::count_if(state.pending.attacks, [](const auto& shot)
+            {
+                return shot.provenance.cast.origin == CastOriginKind::FreeRepeat;
+            }) == 1);
             CHECK(attack.initial.additionalHitStrengthPcts == std::vector<int>{ 35, 35, 35 });
             return;
         }

@@ -30,7 +30,7 @@ struct BattleStatusVfxUnit
     std::array<int, static_cast<size_t>(KysChess::BattleStatusKind::Count)> marks{};
     int shield{};
     int statusShield{};
-    int staggerShield{};
+    int controlShield{};
     std::optional<BattleFrost> ice;
 };
 

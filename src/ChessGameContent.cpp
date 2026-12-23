@@ -187,7 +187,7 @@ ChessSha256 conditionContentHash(const EffectCondition& condition)
             using enum EffectCheck;
             switch (value)
             {
-            case MainProjectile: return hash(2);
+            case MainHit: return hash(2);
             case RootAttack: return hash(3);
             case LastLivingAlly: return hash(6);
             case TargetNotInvincible: return hash(8);
@@ -350,7 +350,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
         const auto ally = actionContentHash({followup});
         followup.source.reset();
         followup.strengthPct = *attack->soloStrengthPct;
-        followup.mainProjectile = false;
+        followup.mainHit = false;
         return alternativeHash(chessBeveSha256("KYS_EFFECT_CONDITION", std::size_t{13}),
             ally, {actionContentHash({followup})});
     }
@@ -404,10 +404,11 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     typed.quantity,
                     typed.whenDepleted ? std::optional{ applyStatusContentHash(*typed.whenDepleted) } : std::nullopt);
             else if constexpr (std::is_same_v<T, RemoveStatusAction>)
+                // The content fingerprint encodes the team cleanse in both control slots.
                 return hash(6,
                     typed.statuses, 0,
                     typed.negativeOnly, typed.controlOnly,
-                    typed.clearCurrentActionStagger, typed.count, 0);
+                    typed.controlOnly, typed.count, 0);
             else if constexpr (std::is_same_v<T, PreventContactAction>)
             {
                 if (typed == PreventContactAction::OutgoingCast) return hash(14, std::optional<ChessSha256>{});
@@ -431,7 +432,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
             {
                 const auto attackHash = hash(8,
                     attackPatternContentHash(typed.pattern), typed.strengthPct,
-                    typed.through, typed.tracking, typed.mainProjectile,
+                    typed.through, typed.tracking, typed.mainHit,
                     typed.sameTargetHitLimit, typed.projectileClearRadiusPct, static_cast<int>(typed.targets),
                     static_cast<int>(typed.propagation), typed.addToBaseAttack,
                     typed.source ? std::optional{ selectorContentHash(*typed.source) } : std::nullopt,

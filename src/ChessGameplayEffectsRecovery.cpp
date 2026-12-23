@@ -66,15 +66,13 @@ struct CastCleanse : EffectFields
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self},
-            .actions = {Team ? RemoveStatusAction{.controlOnly = true, .clearCurrentActionStagger = true} :
+            .actions = {Team ? RemoveStatusAction{.controlOnly = true} :
                                RemoveStatusAction{.negativeOnly = true}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return Team ? "出招時解除全隊的控制效果" : "出招：清除負面";
-
-        return Team ? "出招時解除全隊的控制效果" : "出招清除自身所有負面效果";
+        if constexpr (Team) return "出招解除全隊的眩暈與冰封";
+        return style == EffectDescriptionStyle::Compact ? "出招：清除負面" : "出招清除自身所有負面效果";
     }
 };
 
@@ -607,9 +605,9 @@ struct ChanceHitTeamHeal : EffectFields
                 .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
                 .healKind = EffectHealKind::Team}}}};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("命中時有{}%機率使全隊各回復自身最大生命的{}%", 機率百分比, 生命百分比);
+        return std::format("命中時有{}使全隊各回復自身最大生命的{}%", context.hitChance(機率百分比), 生命百分比);
     }
 };
 
@@ -788,8 +786,8 @@ void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<CastSelfHeal>());
     entries.push_back(registration<CastShield<BattleResource::Shield>>());
     entries.push_back(registration<CastShield<BattleResource::StatusShield>>());
-    entries.push_back(registration<CastShield<BattleResource::StaggerShield>>());
-    entries.push_back(registration<CastShield<BattleResource::StaggerShield, true>>());
+    entries.push_back(registration<CastShield<BattleResource::ControlShield>>());
+    entries.push_back(registration<CastShield<BattleResource::ControlShield, true>>());
     entries.push_back(registration<CastCleanse<false>>());
     entries.push_back(registration<CastCleanse<true>>());
     entries.push_back(registration<CastRestoreAndHeal>());

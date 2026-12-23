@@ -655,6 +655,40 @@ TEST_CASE("A chain carries its own final contact and never lights a cancelled ho
     }
 }
 
+TEST_CASE("Staggered ultimate shots keep the original hand position without replaying the cast", "[battle][scene_frame_applier][vfx][cast]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent shot;
+    shot.type = BattleVisualEventType::ProjectileSpawned;
+    shot.sourceUnitId = 0;
+    shot.skillId = 28;
+    shot.visualEffectId = KysChess::VFX_THUNDER_SWORD;
+    shot.attackForm = BattleAttackForm::Ranged;
+    shot.launch = BattleProjectileLaunch::FollowUp;
+    shot.durationFrames = 20;
+    // The caster is now at (0, 0), facing diagonally, well ahead of both delayed shots.
+    const Pointf release{-200, -40};
+    shot.position = shot.travelOrigin = release + Pointf{fixture.fixture.store.projectileSpawnOffset(), 0};
+    shot.velocity = {18, 0};
+    shot.through = true;
+    for (int id : {40, 41})
+    {
+        shot.effectId = id;
+        BattlePresentationFrame frame;
+        frame.visualEvents.push_back(shot);
+        fixture.applyFrame(frame);
+        const auto& projectile = fixture.attackEffects.back();
+        CHECK(projectile.HasLaunchPose);
+        CHECK(projectile.LaunchMuzzle.x == release.x + BattleQiHandReach);
+        CHECK(projectile.LaunchMuzzle.y == release.y);
+        CHECK(battleProjectileReveal(projectile, projectile.Pos) > 0);
+        CHECK(projectile.WugongPhase == BattleVfxPhase::Flight);
+        CHECK(projectile.VisualEffectId == shot.visualEffectId);
+        for (int i = 0; i < 6; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    }
+    CHECK(fixture.attackEffects.size() == 2);
+}
+
 TEST_CASE("Only the first chain link releases from the caster", "[battle][scene_frame_applier][vfx]")
 {
     ApplierFixture fixture;
@@ -680,7 +714,7 @@ TEST_CASE("Only the first chain link releases from the caster", "[battle][scene_
     advanceBattlePresentationEffects(fixture.attackEffects, true);
 
     auto& hop = frame.visualEvents.front();
-    hop.bounceSpawn = true;
+    hop.launch = BattleProjectileLaunch::Bounce;
     hop.effectId++;
     hop.travelOrigin = spawn.travelTarget;
     hop.travelTarget = {288, 0};
@@ -1570,7 +1604,7 @@ TEST_CASE("Ordinary damage merges across attackers and replaces stale text witho
     CHECK(fixture.textEffects[0].Frame == 0);
 }
 
-TEST_CASE("Bouncing waves stay on their current frame while non-wave projectiles finish", "[battle][scene_frame_applier][wave][bounce]")
+TEST_CASE("Starting another bounce path keeps waves and piercing projectiles in flight", "[battle][scene_frame_applier][wave][bounce]")
 {
     ApplierFixture fixture;
     BattleVisualEvent waveSpawn;
@@ -1578,7 +1612,8 @@ TEST_CASE("Bouncing waves stay on their current frame while non-wave projectiles
     waveSpawn.effectId = 200;
     waveSpawn.sourceUnitId = 0;
     waveSpawn.targetUnitId = 1;
-    waveSpawn.attackForm = BattleAttackForm::Ring;
+    SECTION("Ring wave") { waveSpawn.attackForm = BattleAttackForm::Ring; }
+    SECTION("Piercing projectile") { waveSpawn.attackForm = BattleAttackForm::Ranged; }
     waveSpawn.through = true;
     waveSpawn.durationFrames = 40;
     waveSpawn.position = { 0, 0 };

@@ -148,7 +148,7 @@ BattleAttackReservation BattleCastLifecycle::reserveAttack(
         .parentAttackId = request.parentAttackId,
         .attackOrdinal = *pending.attackOrdinal,
         .rootAttack = request.rootAttack,
-        .mainProjectile = request.mainProjectile,
+        .mainHit = request.mainHit,
         .sharedHitGroupId = request.sharedHitGroupId,
     }, pending.token};
 }

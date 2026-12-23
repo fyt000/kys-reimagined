@@ -330,11 +330,16 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
     {
         const auto chain = Battle::battleChainDelivery(tags.chain, ultimate);
         result.shape = "conduction";
-        result.geometry.text += std::format("，最多{}跳，威力每跳累減{}個百分點",
-            chain.bounceCount, chain.damageReductionPerBouncePct);
-        if (ultimate && tags.chain.ultimateOpeningStrengthPct != 100)
-            result.geometry.text += std::format("，首擊威力{:+}%", tags.chain.ultimateOpeningStrengthPct - 100);
-        result.geometry.text += std::format("。跳向{}像素內最近的未命中敵人", chain.bounceRange);
+        if (chain.bounceCount > 0)
+            result.geometry.text += std::format("，最多{}跳", chain.bounceCount);
+        result.geometry.text += "。威力";
+        for (int hop = 0; hop <= chain.bounceCount; ++hop)
+        {
+            const int power = tags.chain.strengthPct(ultimate, hop * chain.damageReductionPerBouncePct);
+            result.geometry.text += std::format("{}{}%", hop == 0 ? " " : " → ", power);
+        }
+        if (chain.bounceCount > 0)
+            result.geometry.text += std::format("。跳向{}像素內最近的敵人，不重複命中", chain.bounceRange);
         break;
     }
     case Fan:

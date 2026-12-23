@@ -10,7 +10,6 @@ inline constexpr int BattlePresentationCurrentFrame = -1;
 enum class BattleStatusSemanticId : std::int16_t
 {
     None = -1,
-    Hitstun = 1,
     Stun = 2,
     Poison = 3,
     Bleed = 4,
@@ -57,8 +56,7 @@ enum class BattleResourceSemanticId : std::int16_t
     Attack = 5,
     Invincibility = 6,
     StatusShield = 7,
-    StaggerShield = 8,
-    ControlImmunity = 9,
+    ControlShield = 8,
 };
 
 }

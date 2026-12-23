@@ -40,6 +40,13 @@ enum class BattleRoleEffectType : std::uint8_t
     FireCue,
 };
 
+enum class BattleProjectileLaunch : std::uint8_t
+{
+    Cast,
+    FollowUp,
+    Bounce,
+};
+
 struct BattleVisualEvent
 {
     BattleVisualEventType type = BattleVisualEventType::FloatingText;
@@ -72,7 +79,7 @@ struct BattleVisualEvent
     int skillMagicType = -1;
     bool ultimateCast{};
     bool fixedWorldPosition{};
-    bool bounceSpawn{};
+    BattleProjectileLaunch launch = BattleProjectileLaunch::Cast;
     int jointCasterId = -1;
     float meleeSplashRadius{};
     float frostSpreadRadius{};

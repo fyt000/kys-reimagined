@@ -57,6 +57,8 @@ void ChessCharacterInspector::show(Section section, int entry)
 
 namespace
 {
+constexpr auto attackFormColor = chessTermColor(ChessTermCategory::Mechanic);
+
 void drawIdentity(const ChessCharacterPresentation& unit, UiRect area, bool bookmark)
 {
     const UiRect portrait{area.x, area.y, area.h, area.h};
@@ -137,12 +139,12 @@ void drawEntry(const ChessCharacterEntry& entry, UiRect frame, int size,
     {
         if (bindForm) bindForm({valueX, valueY - 3, styleWidth, formIconSize + 6});
         asset("chess-preparation", iconId(attackFormIcon(*entry.attackForm)),
-            {valueX, valueY, formIconSize, formIconSize}, false, stacked ? context : ink);
+            {valueX, valueY, formIconSize, formIconSize}, false, stacked ? attackFormColor : ink);
         label(formText, valueSize, valueX + formIconSpace, valueY,
-            stacked ? context : muted, std::max(0, styleWidth - formIconSpace));
+            stacked ? attackFormColor : muted, std::max(0, styleWidth - formIconSpace));
         if (stacked && formTextWidth > 0)
         {
-            drawClickableUnderline(valueX + formIconSpace, valueY + valueSize, formTextWidth, context);
+            drawClickableUnderline(valueX + formIconSpace, valueY + valueSize, formTextWidth, attackFormColor);
         }
     }
     const int availableValueWidth = stacked
@@ -353,11 +355,12 @@ struct ChessCharacterInspector::Layout
         const int speedWidth = selected.attackSpeed ? textWidth + 10 : 0;
         drawEntry(selected, heading, 20, true, speedWidth + 4, [&](UiRect formTag) {
             assert(selected.attackReachPixels);
-            info("form", formTag, {.title = chessAttackFormLabel(*selected.attackForm), .rows = {
+            auto geometry = formatEffectSentences(selected.attackGeometry);
+            info("form", formTag, {.title = chessAttackFormLabel(*selected.attackForm), .titleColor = attackFormColor, .rows = {
                 {.text = std::format("{} · 出招距離 {:.0f} 像素", chessMagicTypeLabel(selected.magicType), *selected.attackReachPixels),
-                    .spacingAfter = 8, .tone = PanelTextTone::Context},
-                {.text = selected.attackGeometry.text, .spacingAfter = 5,
-                    .wrapping = DisplayTextWrapping::Prose, .terms = selected.attackGeometry.terms},
+                    .spacingAfter = 8},
+                {.text = std::move(geometry.text), .spacingAfter = 5,
+                    .wrapping = DisplayTextWrapping::Prose, .terms = std::move(geometry.terms)},
             }});
         });
 

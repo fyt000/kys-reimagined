@@ -100,7 +100,7 @@ BattleSemanticCueFamily modifierCueFamily(const BattleAttributeModifierInstance&
     case BattleAttribute::DodgeChance:
     case BattleAttribute::BlockChance:
     case BattleAttribute::DamageReduction:
-    case BattleAttribute::StaggerResistance:
+    case BattleAttribute::ControlResistance:
     case BattleAttribute::ProjectileReflectChance:
     case BattleAttribute::SkillReflectPercent:
     case BattleAttribute::CounterUltimateBlockChance:
@@ -142,7 +142,7 @@ void queueStatusApplyCue(
     switch (result.outcome)
     {
     case BattleStatusApplyOutcome::BlockedByStatusShield:
-    case BattleStatusApplyOutcome::BlockedByStaggerShield:
+    case BattleStatusApplyOutcome::BlockedByControlShield:
     case BattleStatusApplyOutcome::BlockedByControlImmunity:
         frame.queueSemanticCue(metadata.targetUnitId, BattleSemanticCueFamily::Protection);
         return;
@@ -408,8 +408,8 @@ bool applyStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadat
     const ApplyStatusAction& command, int frame, BattleFrameContext* frameContext)
 {
     auto& record = state.units.require(metadata.targetUnitId);
-    record.status.freezeReductionPct = BattleEffectCommandSystem::queryAttribute(state, {
-        .unitId = metadata.targetUnitId, .attribute = BattleAttribute::StaggerResistance, .frame = frame,
+    record.status.controlResistancePct = BattleEffectCommandSystem::queryAttribute(state, {
+        .unitId = metadata.targetUnitId, .attribute = BattleAttribute::ControlResistance, .frame = frame,
     });
     const auto result = BattleStatusSystem::apply(record, command, metadata.statusSource());
     if (frameContext)
@@ -578,11 +578,6 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
         clear(runtime.attributeModifiers, Storage::Attribute);
         clear(runtime.damageModifiers, Storage::Damage);
     }
-    if (request.clearCurrentActionStagger && effects.has(BattleStatusKind::Stun))
-    {
-        effects.clear(BattleStatusKind::Stun);
-        if (frameContext) report("眩暈");
-    }
 }
 
 int remainingPoisonDamage(const BattleRuntimeState& state, int targetUnitId)
@@ -625,9 +620,8 @@ BattleResourceDelta BattleEffectCommandSystem::changeResource(
         case BattleResource::Mp: return unit.vitals.mp;
         case BattleResource::Shield: return unit.shield;
         case BattleResource::StatusShield: return unit.status.statusShield;
-        case BattleResource::StaggerShield: return unit.status.staggerShield;
+        case BattleResource::ControlShield: return unit.status.controlShield;
         case BattleResource::ActiveCooldown: return unit.animation.cooldown;
-        case BattleResource::ControlImmunityFrames: return unit.status.controlImmunityFrames;
         case BattleResource::InvincibilityFrames: return unit.invincible;
         case BattleResource::Hp: std::unreachable(); // HP changes go through damage and healing.
         }

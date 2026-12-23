@@ -89,6 +89,11 @@ struct BattleAttackTagConfig
         int normalFalloffPct = 25;
         int ultimateFalloffPct = 15;
         int ultimateOpeningStrengthPct = 130;
+
+        constexpr int strengthPct(bool ultimate, int totalFalloffPct) const
+        {
+            return std::max(0, (ultimate ? ultimateOpeningStrengthPct : 100) - totalFalloffPct);
+        }
     } chain;
 
     constexpr int travelDecayPct(BattleAttackForm form) const

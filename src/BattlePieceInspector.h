@@ -4,6 +4,7 @@
 #include "ChessBattleEffectSemantics.h"
 #include "ChessBattleTerms.h"
 #include "ChessGlossary.h"
+#include "ChessSynergyRules.h"
 #include "battle/BattleRuntimeEffects.h"
 #include "battle/BattleRuntimeSession.h"
 
@@ -108,7 +109,7 @@ inline BattleEffectIcon battleInspectorAttributeIcon(BattleAttribute attribute)
     case BattleAttribute::MissChance: return BattleEffectIcon::Shadowless;
     case BattleAttribute::BlockChance:
     case BattleAttribute::DamageReduction:
-    case BattleAttribute::StaggerResistance: return BattleEffectIcon::Shield;
+    case BattleAttribute::ControlResistance: return BattleEffectIcon::Shield;
     case BattleAttribute::SkillDamage: return BattleEffectIcon::BattleSpirit;
     case BattleAttribute::MpRecoveryBonus: return BattleEffectIcon::TrueQi;
     case BattleAttribute::ProjectileReflectChance:
@@ -182,8 +183,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
     protection("假死復甦", record.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
     protection("狀態護盾", record.status.statusShield, false, BattleEffectIcon::DamageBlock, true);
-    protection("控制護盾", record.status.staggerShield, false, BattleEffectIcon::SingleHitCap, true);
-    protection("控制免疫", record.status.controlImmunityFrames, true, BattleEffectIcon::SwordGuard);
+    protection("控制護盾", record.status.controlShield, false, BattleEffectIcon::SingleHitCap, true);
     protection("雙持格擋次數", record.damage.dualWieldBlocksRemaining, false, BattleEffectIcon::SwordGuard);
     const auto& synergy = record.synergy;
     const auto ongoing = [&](std::string name, std::string value, BattleEffectIcon icon, bool negative = false)
@@ -191,35 +191,45 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         rows.push_back({.name = std::move(name), .value = std::move(value), .icon = icon,
             .negative = negative, .lifetime = BattleEffectLifetime::Ongoing});
     };
-    if (synergy.markedByComboId >= 0) ongoing("仇印", "不可淨化", BattleEffectIcon::SevenStarMark, true);
+    if (synergy.markedByComboId >= 0) ongoing("飛狐恩仇", "已標記 · 不可淨化", BattleEffectIcon::SevenStarMark, true);
     if (synergy.chill) ongoing("寒氣", std::format("{}層", synergy.chill), BattleEffectIcon::ColdPoison, true);
     if (synergy.chillReadyFrame > runtime.movement.frame)
         protection("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, true, BattleEffectIcon::ColdPoison);
     if (synergy.yinTier)
     {
-        ongoing("九陰傳人", synergy.upperVolume ? "上卷" : "下卷", BattleEffectIcon::SwordGuard);
+        const auto yin = SynergyRules::nineYin(synergy.yinTier);
+        ongoing(synergy.upperVolume ? "上卷" : "下卷",
+            synergy.upperVolume ? std::format("受到的武功傷害-{}%", yin.reductionPct) : "主擊命中使敵人受內傷", BattleEffectIcon::SwordGuard);
         if (synergy.combined(runtime.movement.frame))
-            protection("雙卷合璧", synergy.combinedUntil - runtime.movement.frame, true, BattleEffectIcon::SwordGuard);
+            protection("兩卷同時生效", synergy.combinedUntil - runtime.movement.frame, true, BattleEffectIcon::SwordGuard);
     }
     if (synergy.protectorTier)
-        ongoing("首徒守護", synergy.protectorTier == 4 ? "格擋+25% · 免方位加成" : "格擋+15%", BattleEffectIcon::Defence);
+        ongoing("首徒守護", std::format("格擋率+{}%{}", SynergyRules::protectorBlockPct(synergy.protectorTier),
+            synergy.protectorTier == 4 ? "，免受側擊和背擊的額外傷害" : ""), BattleEffectIcon::Defence);
     if (synergy.escape && record.vitals.hp * 2 <= record.vitals.maxHp)
         ongoing("避禍", "免受波及", BattleEffectIcon::Shadowless);
     if (synergy.ensembleTier)
-        ongoing("合奏", std::format("{}/4", runtime.teamSynergies[record.team].beats), BattleEffectIcon::TrueQi);
+        ongoing("合奏", std::format("成員合計 {}/{} 招", runtime.teamSynergies[record.team].beats,
+            SynergyRules::ensembleInterval), BattleEffectIcon::TrueQi);
     if (synergy.windTier)
     {
-        const int interval = synergy.windTier == 4 ? 3 : 2;
-        ongoing("回風", std::format("{}/{}", synergy.windReleases % interval, interval), BattleEffectIcon::Shadowless);
+        const int interval = SynergyRules::windInterval(synergy.windTier);
+        ongoing("回風", std::format("自身 {}/{} 招", synergy.windReleases % interval, interval), BattleEffectIcon::Shadowless);
     }
     for (const auto& status : record.status.statuses)
     {
         const auto& catalog = statusCatalogEntry(status.kind);
         const bool charges = catalog.quantity == StatusQuantityModel::TriggerCharges
             || catalog.quantity == StatusQuantityModel::DamageBlockCharges;
-        const auto quantity = catalog.quantity == StatusQuantityModel::None || catalog.quantity == StatusQuantityModel::Internal ? std::string{ } : std::format("{}{}", status.stacks, charges ? "次" : "層");
-        rows.push_back({ .name = std::string(catalog.label), .quantity = quantity, .remainingFrames = status.remainingFrames > 0 ? std::optional{status.remainingFrames} : std::nullopt, .source = source(status.source.binding.ownerUnitId), .icon = battleInspectorStatusIcon(status.kind), .negative = catalog.negative(), .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed : charges ? BattleEffectLifetime::Consumable :
-                                                                                                                                                                                                                                                                                                                                                                                                                               BattleEffectLifetime::Ongoing });
+        const auto counter = statusQuantityCounter(catalog.quantity);
+        const bool injury = status.kind == BattleStatusKind::InternalInjury;
+        rows.push_back({.name = std::string(catalog.label),
+            .value = std::string(catalog.detail),
+            .quantity = counter.empty() ? std::string{} : std::format("{}{}", status.stacks, counter),
+            .remainingFrames = status.remainingFrames > 0 ? std::optional{status.remainingFrames} : std::nullopt,
+            .source = source(status.source.binding.ownerUnitId), .icon = battleInspectorStatusIcon(status.kind),
+            .negative = catalog.negative(), .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed :
+                charges || injury ? BattleEffectLifetime::Consumable : BattleEffectLifetime::Ongoing});
     }
     const auto remaining = [&](const auto& modifier) -> std::optional<int>
     {

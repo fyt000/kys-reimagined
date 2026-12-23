@@ -57,12 +57,10 @@ struct BattleStatusContribution
 
 struct BattleStatusEffectState
 {
-    int freezeReductionPct = 0;
-    int shieldFreezeResPct = 0;
-    int controlImmunityFrames = 0;
+    int controlResistancePct = 0;
 
     int statusShield = 0;
-    int staggerShield = 0;
+    int controlShield = 0;
 
     std::uint64_t nextStatusSequence = 1;
     std::uint64_t nextNegativeEffectSequence = 1;
@@ -91,7 +89,7 @@ enum class BattleStatusApplyOutcome
     Replaced,
     StackChanged,
     BlockedByStatusShield,
-    BlockedByStaggerShield,
+    BlockedByControlShield,
     BlockedByControlImmunity,
     KeptStronger,
     TargetDead,

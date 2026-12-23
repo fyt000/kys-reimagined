@@ -75,7 +75,7 @@ std::size_t prototypeIndex(const std::vector<BattleAttackSpawnRequest>& attacks)
 {
     const auto main = std::ranges::find_if(attacks, [](const BattleAttackSpawnRequest& attack)
     {
-        return attack.provenance.mainProjectile;
+        return attack.provenance.mainHit;
     });
     return main == attacks.end()
         ? 0
@@ -189,7 +189,7 @@ void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& c
     provenance.origin = origin;
     provenance.parentAttackId = parentAttackId;
     provenance.rootAttack = rootAttack;
-    provenance.mainProjectile = action.mainProjectile;
+    provenance.mainHit = action.mainHit;
     provenance.sharedHitGroupId = sharedHitGroupId;
 }
 

@@ -136,7 +136,7 @@ BattleAttributeInfo battleAttributeInfo(BattleAttribute attribute)
     case MaxHp: return {"最大生命"};
     case Attack: return {"攻擊"};
     case Defence: return {"防禦"};
-    case Speed: return {"速度"};
+    case Speed: return {"輕功"};
     case GuaranteedHit: return {"必中"};
     case CriticalChance: return {"暴擊率", true};
     case CriticalDamage: return {"暴擊傷害", true};
@@ -147,7 +147,7 @@ BattleAttributeInfo battleAttributeInfo(BattleAttribute attribute)
     case SkillDamage: return {"武功傷害", true};
     case AttackSpeed: return {"攻速", true};
     case MpRecoveryBonus: return {"回內加成", true};
-    case StaggerResistance: return {"控制抗性", true};
+    case ControlResistance: return {"控制抗性", true};
     case ProjectileReflectChance: return {BattleTerms::projectileCounterChance, true};
     case SkillReflectPercent: return {BattleTerms::skillDamageReturnRatio, true};
     case CounterUltimateBlockChance: return {"格擋反擊機率", true};

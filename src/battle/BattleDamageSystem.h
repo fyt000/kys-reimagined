@@ -110,9 +110,8 @@ struct BattleDamageRequest
     int hpOnHit = 0;
     int mpDrain = 0;
 
-    int hitstunFrames = 0;
-    EffectStackPolicy hitstunStack = EffectStackPolicy::Refresh;
     int stunFrames = 0;
+    EffectStackPolicy stunStack = EffectStackPolicy::Independent;
     int bleedStacks = 0;
     int bleedMaxStacks = 0;
     std::optional<BattleStatusSource> bleedProducer;
@@ -183,7 +182,6 @@ struct BattleDamageResult
     int mpDrained{};
     int bleedStacks{};
     int bleedLimit{};
-    int hitstunFrames{};
     int stunFrames{};
     int hpRestored{};
     std::optional<BattleStatusConsumptionReceipt> defenseStatusConsumed;

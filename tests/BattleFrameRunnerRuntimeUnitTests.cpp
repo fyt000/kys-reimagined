@@ -298,11 +298,24 @@ TEST_CASE("Cleansing logs each removed effect and flashes once only on success",
     const auto cues = semanticCueEvents(frame);
     REQUIRE(cues.size() == 1);
     CHECK(cues.front()->commonVfx == BattleCommonVfx::CueCleanse);
-    CHECK_FALSE(state.units.require(1).frozen());
+    CHECK_FALSE(state.units.require(1).controlled());
     CHECK(state.effectCommands.attributeModifiers.empty());
     const auto empty = presentEffects(state, {cleanse});
     CHECK(semanticCueEvents(empty).empty());
     CHECK(effectLogs(empty, BattleStatusSemanticId::StatusRemoved).empty());
+}
+
+TEST_CASE("Refreshing an impact stun credits the skill only for time added", "[battle][logging][status]")
+{
+    auto state = runtimeFrameState();
+    auto& target = state.units.require(1);
+    KysChess::Battle::Test::seedStatusClock(target.status, BattleStatusKind::Stun, 5);
+    const ApplyStatusAction stun{.status = BattleStatusKind::Stun, .durationFrames = 30, .stack = EffectStackPolicy::Refresh};
+    const auto frame = presentEffects(state, {{cueEffectMetadata(state), stun}});
+    const auto logs = effectLogs(frame, BattleStatusSemanticId::Stun);
+    REQUIRE(logs.size() == 1);
+    CHECK(logs.front().amount == 25);
+    CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == 30);
 }
 
 TEST_CASE("The last mark stuns once and reports the consumed stack", "[battle][logging][status]")
@@ -321,7 +334,7 @@ TEST_CASE("The last mark stuns once and reports the consumed stack", "[battle][l
     CHECK(consumed.front().previousAmount == 1);
     CHECK(consumed.front().newAmount == 0);
     CHECK(effectLogs(frame, BattleStatusSemanticId::Stun).size() == 1);
-    CHECK(state.units.require(1).frozen());
+    CHECK(state.units.require(1).controlled());
     const auto noop = presentEffects(state, {command});
     CHECK(effectLogs(noop, BattleStatusSemanticId::StatusConsumed).empty());
     CHECK(effectLogs(noop, BattleStatusSemanticId::Stun).empty());
@@ -577,7 +590,7 @@ TEST_CASE("Skill knockback interrupts a dash and travels through units over the 
     CHECK(motion.movementDashCooldown > 0);
 }
 
-TEST_CASE("Hit impulses combine with skill knockback once and preserve facing through hitstun",
+TEST_CASE("Hit impulses combine with skill knockback once and preserve facing through stun",
     "[battle][runtime_session][ownership][force_move]")
 {
     auto state = knockbackDuel();
@@ -622,7 +635,7 @@ TEST_CASE("Hit impulses combine with skill knockback once and preserve facing th
     CHECK(motion.velocity.x == Catch::Approx(speed));
     CHECK(motion.knockbackFrames == duration);
     CHECK(motion.knockbackControlFrames == duration + 1);
-    CHECK(target.frozenFrames() == 5);
+    CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == 5);
 
     for (int step = 1; step <= duration; ++step)
     {
@@ -632,7 +645,7 @@ TEST_CASE("Hit impulses combine with skill knockback once and preserve facing th
         CHECK(motion.knockbackControlFrames == duration + 1 - step);
         CHECK(motion.facing.x == Catch::Approx(-1));
         CHECK(motion.facing.y == 0);
-        CHECK(target.frozenFrames() == 5 - step);
+        CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == 5 - step);
         if (step == 1)
         {
             CHECK(motion.position.x == Catch::Approx(start + speed));

@@ -592,14 +592,13 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     };
     constexpr int headingHeight = 34, gap = 8;
     int headingSpace{}, contentHeight{};
-    std::vector<ChessTerm> linked;
     std::vector<Column> columns;
     for (const auto& column : item.overview)
     {
         auto& layout = columns.emplace_back(std::min(column.width - Spacing::padding, frame.w - Spacing::gap));
         for (const auto& row : column.rows)
         {
-            if (row.heading && !layout.rows.empty()) layout.height += gap;
+            if (row.heading && !layout.rows.empty()) layout.height += Spacing::gap;
             auto& cell = layout.rows.emplace_back(layout.height);
             if (row.synergies)
             {
@@ -611,13 +610,13 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 auto detail = row.detail;
                 if (!row.cells && detail.text.empty()) detail.text = row.text;
                 detail.wrapping = DisplayTextWrapping::Prose;
-                detail.spacingAfter = row.cells ? 4 : 6;
+                detail.spacingAfter = row.cells ? 4 : gap;
                 const int width = row.cells ? overviewCells(layout.tableWidth).width(1) - 8 : column.width - (row.inspect ? 48 : 16);
                 const int size = row.cells ? (row.heading ? Type::metadata : Type::body) : fontSize;
                 if (!detail.text.empty())
-                    cell.text = layoutPanelText(std::span(&detail, 1), width, size, !row.cells && !inspection_, &linked);
+                    cell.text = layoutPanelText(std::span(&detail, 1), width, size, !row.cells && !inspection_);
                 cell.height = row.cells ? (row.heading ? headingHeight : std::max(52, cell.text.height + 12))
-                                        : int(cell.text.lines.size()) * (fontSize + 6);
+                                        : cell.text.height + (row.heading ? 2 : 6);
             }
             layout.height += cell.height + gap;
             if (row.cells && row.heading && layout.rows.size() == 1) headingSpace = layout.height;

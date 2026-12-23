@@ -82,11 +82,10 @@ auto statusDigest(int unitId, const Battle::BattleStatusEffectState& status)
 {
     return std::tuple(
         unitId,
-        status.freezeReductionPct,
-        status.shieldFreezeResPct,
-        status.controlImmunityFrames,
+        status.controlResistancePct,
+        0, 0, // V1 reserved two unused control protection fields.
         status.statusShield,
-        status.staggerShield,
+        status.controlShield,
         status.nextStatusSequence,
         projectRange(status.statuses, [](const auto& contribution)
         {
@@ -200,7 +199,7 @@ auto attackProvenanceDigest(const Battle::BattleAttackProvenance& provenance)
             : std::nullopt,
         provenance.attackOrdinal,
         provenance.rootAttack,
-        provenance.mainProjectile,
+        provenance.mainHit,
         provenance.sharedHitGroupId,
         provenance.hitPotencyBasisPoints);
 }
@@ -301,13 +300,14 @@ auto attackPayloadDigest(const Battle::BattleAttackPayload& payload)
         payload.through,
         payload.executeContact.mainHit,
         payload.executeContact.secondaryHit,
-        payload.bounces.native,
-        payload.bounces.bonus,
+        // Preserve the V1 tuple slots for pooled bonus jumps and the cast-time roll.
+        payload.remainingBounces,
+        0,
         payload.bounceRange,
-        payload.bounceChancePct,
-        payload.bounceRollPct,
+        payload.bounceRange > 0 ? 100 : 0,
+        0,
         payload.bounceDamageReductionPerBouncePct,
-        payload.bounceDamageReductionPct,
+        payload.totalBounceFalloffPct,
         payload.visualEffectId,
         payload.operationType,
         payload.scriptedDamage,

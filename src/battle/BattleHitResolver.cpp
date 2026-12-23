@@ -87,6 +87,8 @@ std::string appendDetail(std::string detail, const std::string& text)
 
 std::string projectileVariantLabel(const BattleAttackHit& event)
 {
+    if (event.payload.castSubrequestKind == BattleAttackCastSubrequestKind::AdditionalHit)
+        return "追加攻擊";
     if (event.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
     {
         return "左右互搏";
@@ -95,29 +97,29 @@ std::string projectileVariantLabel(const BattleAttackHit& event)
     {
         return "滑步";
     }
-    if (event.provenance.origin == BattleAttackOriginKind::Bounce
-        && (event.payload.reflectionLineage == BattleAttackReflectionLineageKind::ReflectedReturn
-            || (!event.provenance.mainProjectile && event.payload.delivery == BattleAttackDelivery::Projectile
-                && event.payload.attackForm == BattleAttackForm::Chain)))
+    if (event.provenance.origin == BattleAttackOriginKind::Bounce)
     {
-        return "連鎖彈";
+        if (event.payload.reflectionLineage == BattleAttackReflectionLineageKind::ReflectedReturn)
+            return "連鎖彈";
+        if (!event.provenance.mainHit && event.payload.attackForm == BattleAttackForm::Chain)
+            return "彈射";
     }
     if (event.provenance.cast.ultimate
         && event.payload.track
-        && !event.provenance.mainProjectile)
+        && !event.provenance.mainHit)
     {
         return "絕招追蹤彈";
     }
-    if (event.provenance.cast.ultimate && !event.provenance.mainProjectile)
+    if (event.provenance.cast.ultimate && !event.provenance.mainHit)
     {
         return "絕招追加彈";
     }
-    if (event.payload.track && !event.provenance.mainProjectile)
+    if (event.payload.track && !event.provenance.mainHit)
     {
         return "追蹤彈";
     }
     if (event.provenance.sharedHitGroupId > 0
-        && !event.provenance.mainProjectile)
+        && !event.provenance.mainHit)
     {
         return "連鎖彈";
     }
@@ -304,7 +306,7 @@ std::pmr::vector<BattleAttackSpawnRequest> nearbyProjectiles(const BattleAttackH
     for (const auto& [distance, id] : targets)
     {
         auto& request = attacks.emplace_back(shot);
-        request.provenance.mainProjectile = false;
+        request.provenance.mainHit = false;
         aimTrackingProjectile(request.initial, units.require(id), speed,
             context.minimumProjectileFrames, context.nearbyProjectileFramePadding);
     }
@@ -408,13 +410,6 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             request.bleedProducer = payload.scriptedBleedProducer;
             request.acceptedHit = true;
             hitDamage(result, event, std::move(request));
-            if (payload.scriptedStunFrames > 0)
-            {
-                result.logEvents.push_back(statusEvent(
-                    attackerId,
-                    defenderId,
-                    logStatusFrames("眩暈", payload.scriptedStunFrames)));
-            }
             if (payload.scriptedBleedStacks > 0)
             {
                 result.logEvents.push_back(statusEvent(
@@ -429,7 +424,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .baseDamage = payload.scriptedDamage,
                 .damageKind = payload.damageKind,
                 .modifierPass = payload.scriptedDamageAppliesModifiers ? DamageModifierPass::Full : DamageModifierPass::None,
-                .finalDamageReductionPct = payload.bounceDamageReductionPct,
+                .finalDamageReductionPct = event.bounceDamageReductionPct,
                 .triggersDefenseEffects = payload.scriptedDamageTriggersDefenseEffects,
             });
             intent.presentation.skillName = payload.skillName;
@@ -440,14 +435,14 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     }
 
     const bool usingSkill = payload.skillId >= 0;
-    const auto hitstunStack = provenance.cast.ultimate ? EffectStackPolicy::Independent : EffectStackPolicy::Refresh;
-    const int impactFrozenFrames = provenance.mainProjectile
+    const auto stunStack = provenance.cast.ultimate ? EffectStackPolicy::Independent : EffectStackPolicy::Refresh;
+    const int impactStunFrames = provenance.mainHit
         ? (provenance.cast.ultimate ? 10 : 5)
         : 0;
 
     BattleDamageAmount hit{input.shapeDamage(event)};
     if (payload.operationType == BattleOperationType::Dash)
-        hitDamage(result, event, {.acceptedHit = true, .hitstunFrames = 5, .hitstunStack = hitstunStack});
+        hitDamage(result, event, {.acceptedHit = true, .stunFrames = 5, .stunStack = stunStack});
 
     auto hitVelocity = knockbackDirection(input);
     hitVelocity.normTo(1.0f);
@@ -471,7 +466,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
 
     applyOrderedModifiers(hit, input.outgoing.afterDefense, MultiplierOrder::First);
 
-    if (provenance.mainProjectile)
+    if (provenance.mainHit)
     {
         for (const auto& proc : input.knockbackProcs)
         {
@@ -514,7 +509,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     applyOrderedModifiers(hit, input.incoming.final);
     const int capPct = singleHitCapPct(input.incoming.final);
     const bool capped = hit.capAtMaxHpPercent(input.defenderMaxHp, capPct);
-    hit.reduce(payload.bounceDamageReductionPct);
+    hit.reduce(event.bounceDamageReductionPct);
     if (capped)
     {
         result.logEvents.push_back(statusEvent(
@@ -524,6 +519,15 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     }
 
     tryCommitProjectileReflection();
+
+    if (!result.reflected && provenance.mainHit && provenance.origin == BattleAttackOriginKind::Initial
+        && provenance.cast.natural()
+        && defenderId == payload.primaryTargetUnitId)
+    {
+        for (const auto& proc : input.bounceProcs)
+            if (random.combatChance(proc.chancePct, input.attackerLuck))
+                result.bouncePaths.push_back(proc);
+    }
 
     const int skillReflectPct = input.defenderSkillReflectPercent;
     if (usingSkill && skillReflectPct > 0)
@@ -558,8 +562,8 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     if (damage <= 0) return result;
 
     BattleDamageRequest request;
-    request.hitstunFrames = impactFrozenFrames;
-    request.hitstunStack = hitstunStack;
+    request.stunFrames = impactStunFrames;
+    request.stunStack = stunStack;
     if (usingHpDamage)
     {
         request.baseDamage = damage;
@@ -567,7 +571,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         request.modifierPass = DamageModifierPass::None;
         request.executeThresholdPct = executeThresholdPct(input.outgoing.final);
         request.preResolvedDamageReductionBasisPoints = 10'000 - hit.remainingBasisPoints;
-        request.grantsMeleeGuardOnHpDamage = provenance.mainProjectile
+        request.grantsMeleeGuardOnHpDamage = provenance.mainHit
             && provenance.cast.natural()
             && provenance.rootAttack
             && payload.delivery == BattleAttackDelivery::Contact

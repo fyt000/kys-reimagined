@@ -43,11 +43,11 @@ BattleMovementUnit movementPlanUnit(const BattleRuntimeState& state, BattleRunti
         .motion = record.motion,
         .agent = record.movement,
         .speed = speed,
-        .immobilized = record.frozen(),
+        .immobilized = record.controlled(),
         .retreat = retreat.has_value(),
         .retreatWithin = retreat && !retreat->closeRange ? retreat->reach * 0.65 : 0.0,
         .canAttack = record.animation.cooldown == 0,
-        .canRepositionDuringCooldown = record.animation.cooldown > 0 && record.canAttack && !record.animation.acting() && !record.frozen(),
+        .canRepositionDuringCooldown = record.animation.cooldown > 0 && record.canAttack && !record.animation.acting() && !record.controlled(),
     };
     plan.taXue = CoreDetail::refreshMovementProfile(state, record, plan);
     plan.style = record.style;
@@ -76,7 +76,7 @@ void commitMovement(BattleRuntimeState& state, const BattleMovementUnit& plan)
     // Action dashes keep their physical displacement, even on the last step.
     auto& motion = record.motion;
     if (!motion.knockbackFrames && !motion.knockbackControlFrames && !motion.actionDashFrames
-        && (!plan.wasActionDashing || record.frozen()))
+        && (!plan.wasActionDashing || record.controlled()))
     {
         motion = plan.motion;
         if (plan.action == MovementAction::Move) motion.velocity = {0, 0, motion.velocity.z};
@@ -105,10 +105,8 @@ void advanceMotionFrame(BattleRuntimeState& state, std::pmr::memory_resource* me
         auto& motion = record.motion;
         if (movement.terrain.empty() || record.feignedDeathFrames || !needsCorpsePhysics(motion))
             continue;
-        if (!record.frozen() || motion.knockbackFrames || motion.knockbackControlFrames)
-            advanceMovementPhysics(motion, movement, record.id);
+        advanceMovementPhysics(motion, movement, record.id);
         record.grid = state.gridTransform.toGrid(motion.position);
-        record.tickFrozenMotion();
     }
 
     // Each collision sees the positions already reached by earlier fighters.
@@ -116,7 +114,7 @@ void advanceMotionFrame(BattleRuntimeState& state, std::pmr::memory_resource* me
     {
         if (plan.physicsStep == MovementPhysicsStep::Pending) continue;
         auto& record = state.units.require(plan.id);
-        if (record.frozen() && !plan.wasKnockedBack) continue;
+        if (record.controlled() && !plan.wasKnockedBack) continue;
         auto& motion = record.motion;
         const bool ignoreUnits = motion.knockbackFrames > 0
             ? motion.knockbackIgnoresUnitCollision
@@ -148,7 +146,6 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
             static_cast<std::int64_t>(record.vitals.maxHp) * config.hpPercent / 100));
         record.vitals.mp = record.vitals.maxMp;
         record.animation = {};
-        record.clearFrozen();
         // Reset only effect rule activation counts; preserve per-battle usage state for luck retry and feign death.
         state.effectRules.resetOwnerBattleActivationCounts(record.id);
 

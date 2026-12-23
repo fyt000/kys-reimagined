@@ -24,7 +24,7 @@ inline std::string compactAttributeDescription(BattleAttribute attribute, int am
     {
     case BattleAttribute::Attack: return std::format("{:+}{}攻", amount, unit);
     case BattleAttribute::Defence: return std::format("{:+}{}防", amount, unit);
-    case BattleAttribute::Speed: return std::format("速度{:+}{}", amount, unit);
+    case BattleAttribute::Speed: return std::format("輕功{:+}{}", amount, unit);
     case BattleAttribute::BlockChance: return std::format("格擋{:+}{}", amount, unit);
     case BattleAttribute::DodgeChance: return std::format("閃避{:+}{}", amount, unit);
     case BattleAttribute::CriticalChance: return std::format("暴擊{:+}{}", amount, unit);

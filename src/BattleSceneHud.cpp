@@ -78,7 +78,7 @@ void appendStatusBar(
         renderBar(extraBarY, CooldownBarHeight, maximum - unit.animation.cooldown,
             maximum, {228, 179, 103, 255});
 
-        if (session && session->runtime().units.require(unit.id).frozen())
+        if (session && session->runtime().units.require(unit.id).controlled())
         {
             // The simulation pauses cooldown. Keep the full fill visible beside a small pause glyph.
             const int x = barLeft + StatusBarWidth + 2;

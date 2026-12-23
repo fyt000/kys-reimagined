@@ -148,11 +148,11 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
     REQUIRE(execute.size() == 1);
     CHECK(execute.front().topic == ChessGlossaryTopic{chessDamageTerm(Execute)});
 
-    const auto stagger = chessEffectTerms("控制護盾可抵銷冰封與眩暈");
-    REQUIRE(stagger.size() == 3);
-    CHECK(stagger[0].topic == ChessGlossaryTopic{ChessTerm::StaggerShield});
-    CHECK(stagger[1].topic == ChessGlossaryTopic{ChessTerm::Ice});
-    CHECK(stagger[2].topic == ChessGlossaryTopic{ChessTerm::Stun});
+    const auto control = chessEffectTerms("控制護盾可抵銷冰封與眩暈");
+    REQUIRE(control.size() == 3);
+    CHECK(control[0].topic == ChessGlossaryTopic{ChessTerm::ControlShield});
+    CHECK(control[1].topic == ChessGlossaryTopic{ChessTerm::Ice});
+    CHECK(control[2].topic == ChessGlossaryTopic{ChessTerm::Stun});
 }
 
 TEST_CASE("Piece tiers follow complete names across wrapped panel lines", "[chess][ui][reward]")
@@ -193,6 +193,7 @@ TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][gl
     const auto annotated = layoutPanelText(rows, 600, 18, true);
     CHECK(annotated.terms == std::vector{ChessTerm::ProjectileCounter});
     REQUIRE(annotated.lines.front().terms.size() == 1);
+    CHECK(annotated.lines.front().terms.front().end == std::string_view("彈道回擊機率").size());
     CHECK(annotated.lines.front().text == "彈道回擊機率+15%");
 }
 

@@ -28,5 +28,4 @@ TEST_CASE("BattleRuntimeRules_HadesRulesDeriveCurrentSceneValuesFromGrid")
     REQUIRE(rules.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Melee)] == 4);
     REQUIRE(rules.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Dash)] == 5);
     REQUIRE(rules.movementConfig.dashFrames == 5);
-    REQUIRE(rules.castConfig.projectileBounceRange == 90);
 }

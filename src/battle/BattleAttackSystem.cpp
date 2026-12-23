@@ -24,7 +24,14 @@ bool canAttack(const BattleRuntimeUnit& source, const BattleAttackPayload& attac
 
 bool blockedByInvincibility(const BattleAttackInstance& attack, const BattleRuntimeUnit& target)
 {
-    return target.invincible > 0 && !attack.state.executeContact.allows(attack.provenance.mainProjectile);
+    return target.invincible > 0 && !attack.state.executeContact.allows(attack.provenance.mainHit);
+}
+
+bool usesUltimateChainPower(const BattleAttackInstance& attack)
+{
+    return attack.continuesUltimateChain
+        || (attack.state.attackForm == BattleAttackForm::Chain && attack.provenance.cast.ultimate
+            && attack.provenance.mainHit && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary);
 }
 
 const BattleRuntimeUnit* nearestTarget(const BattleRuntimeUnits& units, int team, Pointf origin,
@@ -91,12 +98,16 @@ BattleAttackHit BattleAttackState::contact(const BattleAttackEvent& event) const
         if (isBattleWave(hit.payload.attackForm))
             hit.projectileImpactDirection = event.position - hit.payload.travelOrigin;
     }
-    if (hit.payload.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.front() == event.unitId
-        && hit.provenance.cast.ultimate && hit.provenance.mainProjectile
-        && hit.payload.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
+    if (hit.payload.attackForm == BattleAttackForm::Chain)
     {
-        // The opening bonus belongs to this hit and never carries into a bounce.
-        hit.payload.strengthPct = hit.payload.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
+        const bool ultimateChain = usesUltimateChainPower(attack)
+            && (!hit.payload.through || attack.hitUnitIds.front() == event.unitId);
+        const int power = tagConfig.chain.strengthPct(ultimateChain, hit.payload.totalBounceFalloffPct);
+        // Bonuses scale base strength. Bounce reductions still apply after flat damage modifiers.
+        if (power < 100 && hit.payload.totalBounceFalloffPct > 0)
+            hit.bounceDamageReductionPct = 100 - power;
+        else if (power != 100)
+            hit.payload.strengthPct = static_cast<int>(std::int64_t{hit.payload.strengthPct} * power / 100);
     }
     return hit;
 }
@@ -148,29 +159,10 @@ double BattleAttackPayload::derivedProjectileSpeed() const
 
 std::int64_t BattleAttackHit::hitPotencyBasisPoints() const
 {
-    const int bounceStrengthPct = 100 - payload.bounceDamageReductionPct;
+    const int bounceStrengthPct = 100 - bounceDamageReductionPct;
     if (payload.isScriptedImpact()) return 100 * bounceStrengthPct;
     return battleTravelStrength(static_cast<std::int64_t>(payload.strengthPct) * bounceStrengthPct,
         travelDecayPct, frame, payload.totalFrame);
-}
-
-bool tryApplyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
-{
-    auto& attack = request.initial;
-    assert(attack.attackSourceUnitId >= 0 && attack.bounces.bonus >= 0);
-    assert(prime.count > 0 && prime.range > 0);
-    assert(prime.chancePct >= 0 && prime.chancePct <= 100);
-    assert(prime.rollPct >= 0 && prime.rollPct < 100);
-
-    if (attack.delivery != BattleAttackDelivery::Projectile && !isBattleWave(attack.attackForm)) return false;
-    if (attack.scriptedDamage || (!attack.track && attack.operationType != BattleOperationType::RangedProjectile))
-        return false;
-
-    attack.bounces.bonus += prime.count;
-    attack.bounceChancePct = std::max(attack.bounceChancePct, prime.chancePct);
-    attack.bounceRollPct = prime.rollPct;
-    attack.bounceRange = std::max(attack.bounceRange, prime.range);
-    return true;
 }
 
 BattleAttackEvent BattleAttackState::spawn(
@@ -181,10 +173,8 @@ BattleAttackEvent BattleAttackState::spawn(
     assert(request.initialFrame >= 0);
     assert(request.spawnDelayFrames == 0);
     assert(request.initial.totalFrame > 0);
-    assert(request.initial.bounces.native >= 0 && request.initial.bounces.bonus >= 0);
+    assert(request.initial.remainingBounces >= 0);
     assert(request.initial.bounceRange >= 0);
-    assert(request.initial.bounceChancePct >= 0 && request.initial.bounceChancePct <= 100);
-    assert(request.initial.bounceRollPct >= 0 && request.initial.bounceRollPct < 100);
     assert(request.initial.projectileClearRadiusPct == 0
         || request.initial.projectileClearRadiusPct >= 100);
     assert(request.reserved());
@@ -286,11 +276,22 @@ void BattleAttackState::tick(const BattleRuntimeUnits& units, std::pmr::vector<B
 
 std::optional<BattleAttackSpawnRequest> BattleAttackState::settleHit(std::size_t attackIndex,
     const BattleRuntimeUnits& units, BattleCastLifecycle& castLifecycle,
-    std::pmr::vector<BattleAttackEvent>& events, bool reflected)
+    std::pmr::vector<BattleAttackEvent>& events, bool reflected,
+    std::span<const ProjectileBounceAttackBehavior> extraPaths)
 {
+    assert(!active[attackIndex].contactQueue.empty() && !active[attackIndex].finishReason);
+    const auto& target = units.require(active[attackIndex].contactQueue.back());
+    bool continued{};
+    if (!reflected)
+    {
+        if (active[attackIndex].state.remainingBounces > 0)
+            continued = tryBounce(attackIndex, target, units, castLifecycle, events, nullptr);
+        for (const auto& path : extraPaths)
+            tryBounce(attackIndex, target, units, castLifecycle, events, &path);
+    }
+
+    // Each new path can reallocate active. Only a continuing chain consumes its source.
     auto& attack = active[attackIndex];
-    assert(!attack.contactQueue.empty() && !attack.finishReason);
-    const auto& target = units.require(attack.contactQueue.back());
     attack.contactQueue.pop_back();
     const auto spend = [&](AttackFinishReason reason)
     {
@@ -310,27 +311,11 @@ std::optional<BattleAttackSpawnRequest> BattleAttackState::settleHit(std::size_t
         return request;
     }
 
-    std::optional<BattleAttackInstance> bounce;
-    if (attack.state.bounces.total() > 0)
+    if (attack.state.remainingBounces > 0)
     {
-        const bool wave = isBattleWave(attack.state.attackForm);
-        if (attack.state.bounceRollPct < attack.state.bounceChancePct)
-        {
-            const auto& source = units.require(attack.state.attackSourceUnitId);
-            const auto range = battleDistanceSquared2d({}, {static_cast<float>(attack.state.bounceRange), 0, 0});
-            const auto* next = nearestTarget(units, source.team, target.motion.position,
-                [&](const auto& enemy) { return !alreadyHit(attack, enemy.id); }, range);
-            if (next) bounce = makeBounceAttack(attack, target, *next, nextAttackId++, castLifecycle);
-        }
-        attack.state.bounces = {};
-        if (!wave) spend(bounce ? AttackFinishReason::SpentOnHit : AttackFinishReason::NoBounceTarget);
-        if (bounce)
-        {
-            auto event = makeAttackEvent(BattleAttackEventType::Bounce, attack, bounce->state.preferredTargetUnitId);
-            event.bounceIndex = active.size();
-            events.push_back(std::move(event));
-        }
-        else if (!wave)
+        attack.state.remainingBounces = 0;
+        spend(continued ? AttackFinishReason::SpentOnHit : AttackFinishReason::NoBounceTarget);
+        if (!continued)
             events.push_back(makeAttackEvent(BattleAttackEventType::ChainNoTargetInRange, attack, target.id));
     }
     else if (attack.provenance.origin == BattleAttackOriginKind::Bounce)
@@ -340,7 +325,6 @@ std::optional<BattleAttackSpawnRequest> BattleAttackState::settleHit(std::size_t
     }
     if (!attack.state.through) spend(AttackFinishReason::SpentOnHit);
     publishNextContact(attack, units, events);
-    if (bounce) active.push_back(std::move(*bounce));
     return std::nullopt;
 }
 
@@ -503,47 +487,54 @@ bool BattleAttackState::canContactTarget(
         hitRadius);
 }
 
-BattleAttackInstance BattleAttackState::makeBounceAttack(
-    const BattleAttackInstance& source,
-    const BattleRuntimeUnit& hitTarget,
-    const BattleRuntimeUnit& nextTarget,
-    int attackId,
-    BattleCastLifecycle& castLifecycle) const
+bool BattleAttackState::tryBounce(std::size_t attackIndex, const BattleRuntimeUnit& hitTarget,
+    const BattleRuntimeUnits& units, BattleCastLifecycle& castLifecycle,
+    std::pmr::vector<BattleAttackEvent>& events, const ProjectileBounceAttackBehavior* newPath)
 {
-    assert(attackId >= 0);
-    assert(source.state.bounces.total() > 0);
+    const auto& source = active[attackIndex];
+    const int count = newPath ? newPath->additionalHits : source.state.remainingBounces;
+    const int range = newPath ? newPath->rangePixels : source.state.bounceRange;
+    assert(count > 0 && range > 0);
+    const int team = units.require(source.state.attackSourceUnitId).team;
+    const auto* next = nearestTarget(units, team, hitTarget.motion.position, [&](const auto& enemy)
+    {
+        return newPath ? enemy.id != hitTarget.id : !alreadyHit(source, enemy.id);
+    }, battleDistanceSquared2d({}, {static_cast<float>(range), 0, 0}));
+    if (!next) return false;
 
     BattleAttackInstance bounce(source.state);
-    bounce.spiral = source.spiral;
-    bounce.hitUnitIds = source.hitUnitIds;
-    bounce.invincibleBlockedUnitIds = source.invincibleBlockedUnitIds;
-    assert(source.state.bounceDamageReductionPerBouncePct >= 0
-        && source.state.bounceDamageReductionPerBouncePct <= 100);
-    bounce.id = attackId;
-    assert(source.provenance.valid());
-    assert(source.castWork.valid());
-    // Consume the skill's native chain bounces first; effect-granted bounces count as secondary hits.
-    const bool nativeBounce = bounce.state.bounces.native > 0;
-    if (nativeBounce)
-        --bounce.state.bounces.native;
+    bounce.id = nextAttackId++;
+    bounce.continuesUltimateChain = usesUltimateChainPower(source);
+    bounce.state.remainingBounces = count - 1;
+    bounce.state.bounceRange = range;
+    if (newPath)
+    {
+        // Collateral hits and other paths do not spend this path's targets.
+        bounce.hitUnitIds.push_back(hitTarget.id);
+        bounce.state.operationType = BattleOperationType::RangedProjectile;
+        bounce.state.additionalHitStrengthPcts.clear();
+        bounce.state.sharedMeleeSplashCount = 0;
+    }
     else
-        --bounce.state.bounces.bonus;
+    {
+        bounce.spiral = source.spiral;
+        bounce.hitUnitIds = source.hitUnitIds;
+        bounce.invincibleBlockedUnitIds = source.invincibleBlockedUnitIds;
+    }
     const auto reservation = castLifecycle.reserveAttack(source.provenance.cast.castId, {
         .parentAttackId = source.provenance.attackId,
         .origin = BattleAttackOriginKind::Bounce,
-        .mainProjectile = nativeBounce && source.provenance.mainProjectile,
-        .sharedHitGroupId = source.provenance.sharedHitGroupId,
+        .mainHit = !newPath && source.provenance.mainHit,
+        .sharedHitGroupId = newPath ? 0 : source.provenance.sharedHitGroupId,
         .propagation = derivedAttackPropagation(source.provenance.propagation),
     });
-    bounce.provenance = castLifecycle.activateAttack(reservation, battleAttackIdFromRuntimeId(attackId));
+    bounce.provenance = castLifecycle.activateAttack(reservation, battleAttackIdFromRuntimeId(bounce.id));
     bounce.castWork = reservation.work;
-    bounce.state.preferredTargetUnitId = nextTarget.id;
+    bounce.state.preferredTargetUnitId = next->id;
     bounce.state.requirePreferredTarget = true;
     bounce.state.track = false;
     bounce.state.through = false;
-    // Accumulate percentage points against base damage (100%, 75%, 50%), rather than compounding per bounce.
-    bounce.state.bounceDamageReductionPct = std::min(100,
-        source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
+    bounce.state.totalBounceFalloffPct += source.state.bounceDamageReductionPerBouncePct;
 
     // Native and bonus bounces use the same travel clock as the initial cast.
     bounce.state.delivery = BattleAttackDelivery::Projectile;
@@ -552,8 +543,13 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.state.travelOrigin = hitTarget.motion.position;
     bounce.state.position = hitTarget.motion.position;
     bounce.previousPosition = bounce.state.position;
-    bounce.state.aimChainAt(nextTarget.motion.position);
-    return bounce;
+    bounce.state.aimChainAt(next->motion.position);
+
+    auto event = makeAttackEvent(BattleAttackEventType::Bounce, source, next->id);
+    event.bounceIndex = active.size();
+    events.push_back(std::move(event));
+    active.push_back(std::move(bounce));
+    return true;
 }
 
 }  // namespace KysChess::Battle

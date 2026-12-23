@@ -427,7 +427,7 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
     auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(input));
     const auto& runtime = creation.session.runtime().units.require(1);
     CHECK(runtime.status.statusShield == 78);
-    CHECK(runtime.status.staggerShield == 102);
+    CHECK(runtime.status.controlShield == 102);
     const auto analysis = analyzePreparedChessBattle(prepared, content, 100);
     REQUIRE(analysis.enemySynergies.size() == 1);
     CHECK(analysis.enemySynergies.front().name == "隱藏測試");

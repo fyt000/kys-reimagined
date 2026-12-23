@@ -136,16 +136,15 @@ BattleStatusApplyResult BattleStatusSystem::apply(
         const auto& vitals = target.vitals;
         if (std::int64_t{vitals.hp} * 4 < vitals.maxHp)
             return {.outcome = Outcome::BlockedByControlImmunity};
-        std::int64_t resistance = effects.freezeReductionPct;
-        if (target.shield > 0) resistance += effects.shieldFreezeResPct;
-        frames = static_cast<int>(frames * (100 - std::clamp<std::int64_t>(resistance, 0, 100)) / 100);
-        if (spendFrames(effects.controlImmunityFrames, frames))
+        const int resistance = std::clamp(effects.controlResistancePct, 0, 100);
+        frames = static_cast<int>(std::int64_t{frames} * (100 - resistance) / 100);
+        if (frames == 0)
             return {.outcome = Outcome::BlockedByControlImmunity};
     }
     if (catalog.negative() && blockWithStatusShield(effects, frames))
         return {.outcome = Outcome::BlockedByStatusShield};
-    if (catalog.control() && spendFrames(effects.staggerShield, frames))
-        return {.outcome = Outcome::BlockedByStaggerShield};
+    if (catalog.control() && spendFrames(effects.controlShield, frames))
+        return {.outcome = Outcome::BlockedByControlShield};
 
     BattleStatusApplyResult result{.appliedDurationFrames = frames};
     const auto accept = [&](const BattleStatusContribution& status, Outcome outcome, int value, bool applied = true)
@@ -228,6 +227,8 @@ BattleStatusApplyResult BattleStatusSystem::apply(
             clock->maximumFrames = std::max(previousMaximum, after);
         }
         auto outcome = before > 0 ? Outcome::Refreshed : Outcome::Applied;
+        // A refresh only contributes the time it adds to the shared control timer.
+        if (catalog.control()) result.appliedDurationFrames = std::max(0, after - before);
         if (catalog.control() && request.stack == EffectStackPolicy::AddStack) outcome = Outcome::StackChanged;
         return accept(*clock, outcome, after - before, after > before);
     }

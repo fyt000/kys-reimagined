@@ -290,7 +290,7 @@ TEST_CASE("Battle initialization preserves status producer identity for all clon
                 .origin = BattleAttackOriginKind::Initial,
                 .attackId = BattleAttackId(100 + cloneIndex),
                 .rootAttack = true,
-                .mainProjectile = true,
+                .mainHit = true,
             };
             const auto dispatched = dispatchEffects(
                 runtime,

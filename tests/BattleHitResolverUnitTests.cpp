@@ -43,9 +43,10 @@ Hit hitInput()
             .sourceUnitId = 1,
             .magicId = 101,
         },
+        .origin = BattleAttackOriginKind::Initial,
         .attackId = BattleAttackId{ 1 },
         .rootAttack = true,
-        .mainProjectile = true,
+        .mainHit = true,
     };
     input.attackEvent.payload.skillId = 101;
     input.attackerPosition = { -1, 0 };
@@ -96,7 +97,7 @@ TEST_CASE("Conduction reduces final damage after flat modifiers and shares the r
         auto input = hitInput();
         input.resolvedBaseDamage = 500;
         input.incoming.afterDefense.push_back({KysChess::DamageModifierOperation::FlatAdd, -100});
-        input.attackEvent.payload.bounceDamageReductionPct = reduction;
+        input.attackEvent.bounceDamageReductionPct = reduction;
         auto result = resolveHit(input);
         CHECK(primaryHit(result).request.baseDamage == 400 * (100 - reduction) / 100);
         CHECK(primaryHit(result).request.preResolvedDamageReductionBasisPoints == reduction * 100);
@@ -104,7 +105,7 @@ TEST_CASE("Conduction reduces final damage after flat modifiers and shares the r
     auto input = hitInput();
     input.resolvedBaseDamage = 400;
     input.incoming.beforeDefense.push_back({KysChess::DamageModifierOperation::Multiply, 30});
-    input.attackEvent.payload.bounceDamageReductionPct = 50;
+    input.attackEvent.bounceDamageReductionPct = 50;
     const auto result = resolveHit(input);
     CHECK(primaryHit(result).request.baseDamage == 80);
     CHECK(primaryHit(result).request.preResolvedDamageReductionBasisPoints == 8000);
@@ -299,7 +300,7 @@ TEST_CASE("BattleHitResolver widens typed single-hit cap arithmetic",
     CHECK(primaryHit(result).request.baseDamage == 100);
 }
 
-TEST_CASE("BattleHitResolver returns dash hitstun as an accepted-hit command", "[battle][hit_resolver][unit]")
+TEST_CASE("BattleHitResolver returns dash stun as an accepted-hit command", "[battle][hit_resolver][unit]")
 {
     auto input = hitInput();
     input.attackEvent.payload.operationType = BattleOperationType::Dash;
@@ -313,7 +314,7 @@ TEST_CASE("BattleHitResolver returns dash hitstun as an accepted-hit command", "
     CHECK(status.attackerUnitId == 1);
     CHECK(status.defenderUnitId == 2);
     CHECK(status.acceptedHit);
-    CHECK(status.hitstunFrames == 5);
+    CHECK(status.stunFrames == 5);
 }
 
 TEST_CASE("BattleHitResolver emits baseline and configured knockback commands", "[battle][hit_resolver][unit]")
@@ -363,7 +364,7 @@ TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
         BattleAttackReflectionLineageKind::ReflectedReturn;
     input.attackEvent.provenance.origin = BattleAttackOriginKind::Reflection;
     input.attackEvent.provenance.rootAttack = false;
-    input.attackEvent.provenance.mainProjectile = false;
+    input.attackEvent.provenance.mainHit = false;
 
     SECTION("初始回程")
     {
@@ -389,7 +390,7 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
 {
     auto input = hitInput();
     input.attackEvent.provenance.rootAttack = false;
-    input.attackEvent.provenance.mainProjectile = false;
+    input.attackEvent.provenance.mainHit = false;
     input.attackEvent.provenance.origin = BattleAttackOriginKind::Bounce;
 
     SECTION("普通彈射後代沿用既有追蹤彈標籤")
@@ -410,7 +411,7 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
         CHECK(BattleLogTest::joinSegments(damage.presentation.segments) == "連鎖彈");
     }
 
-    SECTION("絕招的實體彈射與同一彈體的追加擊分開顯示")
+    SECTION("彈射、額外彈道和同一彈道的追加攻擊分開顯示")
     {
         input.attackEvent.provenance.cast.ultimate = true;
         input.attackEvent.payload.attackForm = BattleAttackForm::Chain;
@@ -418,14 +419,54 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
         input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::SkillHit;
         const auto bounce = resolveHit(input);
         const auto& bounceDamage = primaryHit(bounce);
-        CHECK(BattleLogTest::joinSegments(bounceDamage.presentation.segments) == "連鎖彈");
+        CHECK(BattleLogTest::joinSegments(bounceDamage.presentation.segments) == "彈射");
+
+        input.attackEvent.provenance.origin = BattleAttackOriginKind::FollowUp;
+        input.attackEvent.payload.attackForm = BattleAttackForm::Ranged;
+        input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
+        const auto shot = resolveHit(input);
+        CHECK(BattleLogTest::joinSegments(primaryHit(shot).presentation.segments) == "絕招追加彈");
 
         input.attackEvent.payload.delivery = BattleAttackDelivery::Contact;
-        input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
+        input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::AdditionalHit;
         const auto repeat = resolveHit(input);
         const auto& repeatDamage = primaryHit(repeat);
-        CHECK(BattleLogTest::joinSegments(repeatDamage.presentation.segments) == "絕招追加彈");
+        CHECK(BattleLogTest::joinSegments(repeatDamage.presentation.segments) == "追加攻擊");
     }
+}
+
+TEST_CASE("Bounce chances roll separately only on the original attack's primary hit", "[battle][hit_resolver][bounce]")
+{
+    auto input = hitInput();
+    auto& hit = input.attackEvent;
+    hit.payload.primaryTargetUnitId = hit.unitId;
+    input.bounceProcs = {{1, 60, 100}, {2, 60, 140}};
+    bool eligible = false;
+    SECTION("Melee hit") { eligible = true; }
+    SECTION("A native chain hop is still a main hit but cannot roll again")
+    {
+        hit.provenance.rootAttack = false;
+        hit.provenance.origin = BattleAttackOriginKind::Bounce;
+    }
+    SECTION("A collateral hit") { hit.payload.primaryTargetUnitId = 3; }
+    SECTION("A secondary hit") { hit.provenance.mainHit = false; }
+    SECTION("A free repeat") { hit.provenance.cast.origin = CastOriginKind::FreeRepeat; }
+    SECTION("A reflected shot")
+    {
+        hit.payload.delivery = BattleAttackDelivery::Projectile;
+        hit.payload.operationType = BattleOperationType::RangedProjectile;
+        input.defenderProjectileReflectChancePct = 100;
+    }
+    BattleRuntimeRandom random(1u);
+    const auto result = BattleHitResolver().resolve(hit, input, random);
+    CHECK(random.rawDrawCount() == (eligible ? 2 : 0));
+    if (eligible)
+    {
+        // This seed rolls 58.45 and 61.39. A shared roll would have launched both paths.
+        REQUIRE(result.bouncePaths.size() == 1);
+        CHECK(result.bouncePaths.front() == input.bounceProcs.front());
+    }
+    else CHECK(result.bouncePaths.empty());
 }
 
 TEST_CASE("Projectile reflection and skill damage return are independent", "[battle][hit_resolver][projectile_reflection]")

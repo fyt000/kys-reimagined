@@ -213,22 +213,12 @@ struct BattleRuntimeUnitRecord final : BattleRuntimeUnit
         return cast;
     }
 
-    bool frozen() const { return status.has(BattleStatusKind::Stun) || status.has(BattleStatusKind::Ice); }
-
-    int frozenFrames() const { return status.remainingFrames(BattleStatusKind::Stun); }
+    bool controlled() const
+    {
+        return std::ranges::any_of(status.statuses, isControlBattleStatus, &BattleStatusContribution::kind);
+    }
 
     bool mpBlocked() const { return status.has(BattleStatusKind::MpBlocked); }
-
-    void clearFrozen()
-    {
-        status.clear(BattleStatusKind::Stun);
-    }
-
-    void tickFrozenMotion()
-    {
-        if (auto* stun = status.find(BattleStatusKind::Stun))
-            if (--stun->remainingFrames == 0) clearFrozen();
-    }
 };
 
 }

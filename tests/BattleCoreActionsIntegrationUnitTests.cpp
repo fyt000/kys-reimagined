@@ -344,7 +344,7 @@ TEST_CASE("Transfer selects at commitment, even with no landing, and a borrowed 
     const auto frame = runToRelease(state);
     CHECK(caster.vitals.hp == 35);
     CHECK(caster.invincible == 10);
-    CHECK(state.units.require(2).frozenFrames() == 50);
+    CHECK(state.units.require(2).status.remainingFrames(BattleStatusKind::Stun) == 50);
     CHECK(state.teamSynergies[0].pulled);
     CHECK_FALSE(state.teamSynergies[1].pulled);
     CHECK(std::ranges::count_if(frame.logEvents, [](const auto& log) {
@@ -704,7 +704,7 @@ TEST_CASE("BattleFrameRunner_DualWieldUltimateRetainsCastIdentityWhileSuppressin
           == CastPropagationPolicy::SuppressUltimateRules);
     CHECK(followUp->provenance.origin == BattleAttackOriginKind::FollowUp);
     CHECK_FALSE(followUp->provenance.rootAttack);
-    CHECK_FALSE(followUp->provenance.mainProjectile);
+    CHECK_FALSE(followUp->provenance.mainHit);
     CHECK_FALSE(std::ranges::any_of(release.logEvents, [](const BattleLogEvent& event)
         {
             return event.resourceId == BattleResourceSemanticId::Shield;
@@ -1248,7 +1248,7 @@ TEST_CASE("BattleFrameRunner launches allied seven star swords without interrupt
         REQUIRE(attack.state.potencySnapshot);
         CHECK(attack.state.potencySnapshot->magicPower == 300);
         CHECK(attack.castWork.valid());
-        CHECK_FALSE(attack.provenance.mainProjectile);
+        CHECK_FALSE(attack.provenance.mainHit);
     }
     CHECK(shooters == std::set<int>{0, 2});
     CHECK(state.units.require(2).animation.cooldown >= 98);
@@ -1283,7 +1283,7 @@ TEST_CASE("Assisted effect attacks keep source hit rules without dispatching cas
         request.initial.attackSourceUnitId = 2;
         request.initial.skillId = 301;
         request.provenance.rootAttack = false;
-        request.provenance.mainProjectile = false;
+        request.provenance.mainHit = false;
         request.provenance.propagation = propagation;
 
         CoreDetail::reserveEffectAttack(lifecycle, parent.provenance, request);

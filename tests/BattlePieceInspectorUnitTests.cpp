@@ -47,6 +47,22 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
     CHECK(battlePieceEffectRows(runtime, 3).empty());
 }
 
+TEST_CASE("Battle piece inspector explains both parts of a timed debuff", "[battle_inspector]")
+{
+    BattleRuntimeState runtime;
+    BattleRuntimeUnitRecord record;
+    record.id = 0;
+    for (auto status : {BattleStatusKind::ColdPoison, BattleStatusKind::WitheredBone})
+        record.status.statuses.push_back({.kind = status, .remainingFrames = 30, .maximumFrames = 30});
+    runtime.units.append(std::move(record));
+    const auto rows = battlePieceEffectRows(runtime, 0);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].name == "無法回復生命");
+    CHECK(rows[0].value == "輕功降低25%");
+    CHECK(rows[1].name == "受到的傷害+25%");
+    CHECK(rows[1].value == "生命回復量-75%");
+}
+
 TEST_CASE("Battle piece inspector excludes expired modifiers and describes operations faithfully", "[battle_inspector]")
 {
     BattleRuntimeState runtime;
@@ -147,7 +163,7 @@ TEST_CASE("Battle inspector distinguishes timed charges from durationless charge
     CHECK(rows[2].quantity == "3層");
 }
 
-TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays status/stagger shields in seconds",
+TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays status/control shields in seconds",
           "[battle_inspector][seconds]")
 {
     CHECK(BattleTerms::formatBattleSeconds(0) == "0秒");
@@ -161,7 +177,7 @@ TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays sta
     BattleRuntimeUnitRecord record;
     record.id = 0;
     record.status.statusShield = 100;
-    record.status.staggerShield = 120;
+    record.status.controlShield = 120;
     runtime.units.append(std::move(record));
 
     const auto rows = battlePieceEffectRows(runtime, 0);

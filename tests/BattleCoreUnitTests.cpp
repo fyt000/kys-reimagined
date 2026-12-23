@@ -335,15 +335,16 @@ TEST_CASE("Only an unblocked hit grants and displays on-hit healing", "[battle][
     if (blocked) CHECK(defender.animation.cooldown == 19);
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathClearsFrozenStatusAuthority", "[battle][core][ownership]")
+TEST_CASE("Death clears both control timers before corpse physics", "[battle][core][ownership]")
 {
     auto state = duel(10);
     queueDamage(state, 0, 1, 20);
     KysChess::Battle::Test::seedStatusClock(state.units.require(1).status, BattleStatusKind::Stun, 5, 8);
+    KysChess::Battle::Test::seedStatusClock(state.units.require(1).status, BattleStatusKind::Ice, 5, 8);
 
     runBattleFrame(state);
 
-    CHECK_FALSE(state.units.require(1).frozen());
+    CHECK_FALSE(state.units.require(1).controlled());
 }
 
 namespace
@@ -359,7 +360,7 @@ BattleRuntimeState motionDuel()
 }
 }
 
-TEST_CASE("The final dash step moves before spread while a frozen opponent stays put", "[battle][core][movement]")
+TEST_CASE("The final dash step moves before spread while a stunned opponent stays put", "[battle][core][movement]")
 {
     auto state = motionDuel();
     auto& motion = state.units.require(0).motion;
@@ -370,7 +371,7 @@ TEST_CASE("The final dash step moves before spread while a frozen opponent stays
     CHECK(motion.position.x == 105);
     CHECK(motion.movementDashFrames == 0);
     CHECK(motion.movementDashSpreadFrames == 6);
-    CHECK(state.units.require(1).frozenFrames() == 1);
+    CHECK(state.units.require(1).status.remainingFrames(BattleStatusKind::Stun) == 1);
     CHECK(state.units.require(1).motion.position.x == 200);
 }
 

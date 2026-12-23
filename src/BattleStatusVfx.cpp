@@ -16,7 +16,7 @@ BattleStatusVfxUnit snapshotBattleStatusVfx(const BattleRuntimeUnitRecord& recor
     result.alive = record.alive;
     result.shield = record.shield;
     result.statusShield = record.status.statusShield;
-    result.staggerShield = record.status.staggerShield;
+    result.controlShield = record.status.controlShield;
     for (const auto& status : record.status.statuses)
     {
         if (status.kind == BattleStatusKind::NextAttackCritical) continue;
@@ -126,7 +126,7 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
                     && statusCatalogEntry(kind).negative()) pulse(unit, BattleCommonVfx::StatusRemoved);
             }
             if (snapshot.shield > unit.current.shield || snapshot.statusShield > unit.current.statusShield
-                || snapshot.staggerShield > unit.current.staggerShield) pulse(unit, BattleCommonVfx::StatusGuard);
+                || snapshot.controlShield > unit.current.controlShield) pulse(unit, BattleCommonVfx::StatusGuard);
             if (unit.current.shield > 0 && snapshot.shield == 0) pulse(unit, BattleCommonVfx::StatusBreak);
             // Blocks and misses reuse existing hit presentation rather than stacking a large barrier on every charge spent.
         }

@@ -57,7 +57,7 @@ enum class EffectEvent
     AttackCommitted,
     UltimateCommitted,
     AttackSpawned,
-    MainProjectileBeforeDamage,
+    MainHitBeforeDamage,
     HitBeforeDamage,
     DamageResolved,
     CastContinuation = 11, // Preserve the content IDs after the two retired heal events.
@@ -199,7 +199,7 @@ struct EffectNumber
 // Predicates without arguments need no separate payload or allocation.
 enum class EffectCheck
 {
-    MainProjectile,
+    MainHit,
     RootAttack,
     LastLivingAlly,
     LastLivingComboMember,
@@ -260,7 +260,7 @@ enum class BattleAttribute
     SkillDamage,
     AttackSpeed,
     MpRecoveryBonus,
-    StaggerResistance,
+    ControlResistance,
     ProjectileReflectChance,
     SkillReflectPercent,
     CounterUltimateBlockChance,
@@ -378,10 +378,9 @@ enum class BattleResource
     Mp,
     Shield,
     StatusShield,
-    StaggerShield,
+    ControlShield,
     ActiveCooldown,
-    ControlImmunityFrames,
-    InvincibilityFrames,
+    InvincibilityFrames = 7,
 };
 
 enum class ResourceChangeKind
@@ -453,7 +452,6 @@ struct RemoveStatusAction
     std::vector<BattleStatusKind> statuses;
     bool negativeOnly = false;
     bool controlOnly = false;
-    bool clearCurrentActionStagger = false;
     int count = 0;
 };
 
@@ -598,7 +596,7 @@ struct AttackModification
     int strengthPct = 100;
     std::optional<bool> through;
     std::optional<bool> tracking;
-    bool mainProjectile = true;
+    bool mainHit = true;
     int sameTargetHitLimit = 0;
     int projectileClearRadiusPct = 0;
     AttackTargetPolicy targets = AttackTargetPolicy::Preserve;

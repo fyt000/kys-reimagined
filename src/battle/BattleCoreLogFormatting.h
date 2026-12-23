@@ -16,12 +16,11 @@ namespace KysChess::Battle::CoreDetail
 {
 
 // Perspective override for consumption logs. Status consumption often results from the holder's own action
-// (e.g., Blind blocking a cast); logs default to the effect source, so override source, target, and action text to attribute the actor.
+// (e.g., Blind blocking a cast), so the holder can take the place of the effect source.
 struct StatusConsumptionLogOverride
 {
     std::optional<int> sourceUnitId;
     std::optional<int> targetUnitId;
-    std::string actionPrefix;
 };
 
 void appendExecuteStatusLog(

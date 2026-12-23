@@ -491,8 +491,6 @@ struct BattleUnitStatsDto
     std::optional<int> poison_ticks;
     std::optional<int> poison_damage;
     std::optional<int> bleed_applications;
-    std::optional<int> hitstun_applications;
-    std::optional<int> hitstun_duration_frames;
     std::optional<int> stun_applications;
     std::optional<int> stun_duration_frames;
     std::optional<int> knockback_applications;

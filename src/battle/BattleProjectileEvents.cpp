@@ -99,6 +99,9 @@ void appendProjectileEvents(const BattleAttackEvent& event, const BattleAttackSt
         visual.type = BattleVisualEventType::ProjectileSpawned;
         visual.position = event.position;
         visual.velocity = event.velocity;
+        if (payload.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile
+            && attack.provenance.origin == BattleAttackOriginKind::FollowUp)
+            visual.launch = BattleProjectileLaunch::FollowUp;
         if (payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
         {
             assert(payload.roleAttackEchoActType >= 0);
@@ -161,7 +164,7 @@ void appendProjectileEvents(const BattleAttackEvent& event, const BattleAttackSt
         visual.amount = next.id;
         auto& hop = addProjectile(output, next, world.tagConfig);
         hop.type = BattleVisualEventType::ProjectileSpawned;
-        hop.bounceSpawn = true;
+        hop.launch = BattleProjectileLaunch::Bounce;
         break;
     }
     case BattleAttackEventType::BlockedByInvincible: std::unreachable();

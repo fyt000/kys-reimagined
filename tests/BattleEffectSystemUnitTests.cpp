@@ -78,7 +78,7 @@ BattleAttackProvenance attackProvenance(int magicId,
         .attackId = BattleAttackId(1),
         .attackOrdinal = ordinal,
         .rootAttack = true,
-        .mainProjectile = true,
+        .mainHit = true,
     };
 }
 
@@ -432,7 +432,7 @@ TEST_CASE("BattleEffectSystem reserves one target slot for a required hit target
     const auto hitTarget = makeUnit(9, 1, 1000, 1000, 0, 100, Pointf{ 0.0f, 0.0f });
     const std::vector units{ owner, enemy2, enemy3, enemy4, hitTarget };
     const auto context = makeContext(
-        EffectEvent::MainProjectileBeforeDamage,
+        EffectEvent::MainHitBeforeDamage,
         magicBinding(79),
         owner,
         units,
@@ -576,7 +576,7 @@ TEST_CASE("BattleEffectSystem gates rules by conditions chance propagation and m
     auto target = makeUnit(2, 1, 200, 1000);
     const std::vector units{ owner, target };
     auto context = makeContext(
-        EffectEvent::MainProjectileBeforeDamage,
+        EffectEvent::MainHitBeforeDamage,
         magicBinding(77),
         owner,
         units,
@@ -591,12 +591,12 @@ TEST_CASE("BattleEffectSystem gates rules by conditions chance propagation and m
     modifier.amount.flat = 25;
     auto rule = makeRule(
         1,
-        EffectEvent::MainProjectileBeforeDamage,
+        EffectEvent::MainHitBeforeDamage,
         hitTargetSelector(),
         { effectAction(modifier) },
         {
             IsUltimateCondition{},
-            EffectCheck::MainProjectile,
+            EffectCheck::MainHit,
             EffectCheck::RootAttack,
             SourceHpRatioBelowCondition{ 50 },
             TargetHpRatioAtMostCondition{ 25 },
@@ -747,7 +747,7 @@ TEST_CASE("BattleEffectSystem limits chance evaluation once per cast and target 
     execute.kind = BattleDamageKind::Execute;
     auto rule = makeRule(
         1,
-        EffectEvent::MainProjectileBeforeDamage,
+        EffectEvent::MainHitBeforeDamage,
         hitTargetSelector(),
         { effectAction(execute) },
         { TargetHpRatioAtMostCondition{ 50 } });
@@ -772,7 +772,7 @@ TEST_CASE("BattleEffectSystem limits chance evaluation once per cast and target 
         provenance.cast.castId = castId;
         provenance.attackId = attackId;
         return makeContext(
-            EffectEvent::MainProjectileBeforeDamage,
+            EffectEvent::MainHitBeforeDamage,
             binding,
             owner,
             units,
@@ -1099,7 +1099,7 @@ TEST_CASE("承傷蓄力 keeps each ultimate's charge until its first main hit", 
     {
         attack.cast.castId = BattleCastId(id);
         const auto hit = [&] {
-            return dispatchEffects(state, owner, EffectEvent::MainProjectileBeforeDamage,
+            return dispatchEffects(state, owner, EffectEvent::MainHitBeforeDamage,
                 AttackEventData{.provenance = attack, .targetUnitId = 2});
         };
         const auto first = hit();
@@ -1148,7 +1148,7 @@ TEST_CASE("Growing stun counts casts and caps the resulting duration", "[battle]
     for (const int expected : {11, 19, 22, 22})
     {
         dispatchEffects(state, owner, EffectEvent::AttackCommitted, CastEventData{.provenance = castProvenance(36)});
-        const auto result = dispatchEffects(state, owner, EffectEvent::MainProjectileBeforeDamage,
+        const auto result = dispatchEffects(state, owner, EffectEvent::MainHitBeforeDamage,
             AttackEventData{.provenance = attackProvenance(36), .targetUnitId = 2});
         REQUIRE(result.size() == 1);
         CHECK(std::get<ApplyStatusAction>(result.front().value).durationFrames == expected);
@@ -1183,7 +1183,7 @@ TEST_CASE("BattleEffectSystem couple-blade branch replaces its solo fallback",
     CHECK(combinedCommand.source->unitId == ally.id);
     CHECK(combinedCommand.source->position.x == ally.position.x);
     CHECK(combinedCommand.strengthPct == 100);
-    CHECK(combinedCommand.mainProjectile);
+    CHECK(combinedCommand.mainHit);
 
     ally.alive = false;
     const auto solo = dispatch({ owner, ally, enemy });
@@ -1192,7 +1192,7 @@ TEST_CASE("BattleEffectSystem couple-blade branch replaces its solo fallback",
         solo.front().value);
     CHECK_FALSE(fallbackCommand.source);
     CHECK(fallbackCommand.strengthPct == 50);
-    CHECK_FALSE(fallbackCommand.mainProjectile);
+    CHECK_FALSE(fallbackCommand.mainHit);
 }
 
 
@@ -1213,7 +1213,7 @@ TEST_CASE("BattleEffectSystem binds neutralize-force MP recovery to its producer
             "[{類型: 命中使敵攻擊回內, 觸發次數: 1, 固定回內: 40, 每星回內: 10}]"));
         BattleRuntimeRandom random(1);
         const auto result = BattleEffectSystem{}.dispatch(runtime,
-            makeContext(EffectEvent::MainProjectileBeforeDamage, source, owner, units,
+            makeContext(EffectEvent::MainHitBeforeDamage, source, owner, units,
                         AttackEventData{
                             .provenance = attackProvenance(7),
                             .targetUnitId = target.id,
@@ -1417,13 +1417,13 @@ TEST_CASE("Independent cast attributes preserve refresh duration and stacking ca
 TEST_CASE("Decoupled hit weakening retains its original event and modifier stage", "[battle][effect][composition]")
 {
     const auto rules = namedRules(R"(
-- {類型: 主彈命中弱化傷害, 傷害百分比: -20, 持續幀數: 90}
+- {類型: 主擊命中弱化傷害, 傷害百分比: -20, 持續幀數: 90}
 - {類型: 命中削弱敵方傷害, 傷害百分比: -45, 持續幀數: 70}
 )");
     REQUIRE(rules.size() == 2);
     const auto& before = std::get<ModifyDamageAction>(rules[0].actions.front());
     const auto& after = std::get<ModifyDamageAction>(rules[1].actions.front());
-    CHECK(rules[0].event == EffectEvent::MainProjectileBeforeDamage);
+    CHECK(rules[0].event == EffectEvent::MainHitBeforeDamage);
     CHECK(rules[0].conditions.empty());
     CHECK(before.stage == DamageModifierStage::Final);
     CHECK(before.stack == EffectStackPolicy::Refresh);

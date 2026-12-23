@@ -96,9 +96,12 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         if (!effect.quantity.empty()) value.text += (value.text.empty() ? "" : " · ") + effect.quantity;
         std::vector<PanelTextSourceRow> rows;
         if (!value.text.empty())
-            rows.push_back({.text = std::move(value.text), .terms = std::move(value.terms)});
+        {
+            annotateChessGlossaryTerms(value);
+            rows.push_back({.text = std::move(value.text), .terms = std::move(value.terms), .highlightValues = true});
+        }
         if (!effect.detail.empty())
-            rows.push_back({.text = effect.detail});
+            rows.push_back({.text = effect.detail, .terms = chessEffectTerms(effect.detail), .highlightValues = true});
         auto lines = layoutPanelText(rows, 224, 16, true).lines;
 
         ChessAnnotatedText metadata{.text = effect.source.empty() ? "" : "來源 " + effect.source};
@@ -212,7 +215,11 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         Ui::panel(28, y, 252, card.height, Ui::quietFill);
         UIRenderer::getInstance()->fillColor(color, 28, y + 8, 2, card.height - 16);
         Ui::asset("chess-status", int(effect.icon), {36, y + 6, 24, 24}, false, color);
-        Ui::label(effect.name, 18, 68, y + 6, Ui::ink, 144);
+        if (displayTextAdvance(effect.name, 18) > 144)
+            Ui::label(effect.name, 18, 68, y + 6, Ui::ink, 144);
+        else
+            drawText({.text = effect.name, .fontSize = 18, .terms = chessEffectTerms(effect.name),
+                .highlightValues = true}, 68, y + 6, Ui::ink);
         if (!(effect.lifetime == BattleEffectLifetime::Timed && effect.remainingFrames))
         {
             const Color lifetimeColor = effect.lifetime == BattleEffectLifetime::Timed ? Ui::context : Ui::muted;

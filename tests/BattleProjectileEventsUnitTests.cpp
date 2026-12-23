@@ -28,7 +28,7 @@ TEST_CASE("A bounce shows the old projectile before launching the new one", "[ba
     CHECK(visuals[0].amount == 11);
     CHECK(visuals[0].frame == 7);
     CHECK(visuals[1].type == BattleVisualEventType::ProjectileSpawned);
-    CHECK(visuals[1].bounceSpawn);
+    CHECK(visuals[1].launch == BattleProjectileLaunch::Bounce);
     CHECK(visuals[1].effectId == 11);
     CHECK(visuals[1].sourceUnitId == 5);
     CHECK(visuals[1].visualEffectId == 7);

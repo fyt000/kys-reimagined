@@ -283,7 +283,7 @@ inline void queueTrackedAttack(
         cast.provenance.castId,
         {
             .rootAttack = true,
-            .mainProjectile = request.provenance.mainProjectile,
+            .mainHit = request.provenance.mainHit,
             .sharedHitGroupId = request.provenance.sharedHitGroupId,
         });
     request.provenance = reservation.provenance;
@@ -681,7 +681,6 @@ inline void configureCasting(BattleRuntimeState& state)
         .projectileTravelPerSelectDistance = SceneTileWidth,
     };
     state.attacks.hitRadius = SceneAttackHitRadius;
-    state.castConfig.projectileBounceRange = 90;
 }
 
 inline BattleActionPlanSeed& configureActionPlan(BattleRuntimeState& state, int unitId = 0)

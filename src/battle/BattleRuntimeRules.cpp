@@ -51,7 +51,6 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
         .strengthenedMeleeStrengthPct = attackTags.melee.strengthenedStrengthPct,
         .strengthenedMeleeOperationCountThreshold = attackTags.melee.strengthenedInterval - 1,
         .blinkWeakTargetDefWeight = 4.0,
-        .projectileBounceRange = 90,
     };
     rules.castGeometry = {
         .meleeAttackEffectOffset = meleeAttackEffectOffset,

@@ -306,12 +306,12 @@ bool checkEffect(EffectCheck check, const EffectEventContext& context, const Eff
     const auto* damage = resolvedDamage(context);
     switch (check)
     {
-    case MainProjectile:
+    case MainHit:
     case RootAttack:
     {
         const auto* attack = effectAttackProvenance(context);
         if (!attack) return false;
-        if (check == MainProjectile) return attack->mainProjectile;
+        if (check == MainHit) return attack->mainHit;
         return attack->rootAttack;
     }
     case LastLivingAlly:
@@ -487,7 +487,7 @@ bool isHitRuleEvent(EffectEvent event)
 {
     switch (event)
     {
-    case EffectEvent::MainProjectileBeforeDamage:
+    case EffectEvent::MainHitBeforeDamage:
     case EffectEvent::HitBeforeDamage:
     case EffectEvent::DamageResolved:
     case EffectEvent::ShieldBroken:
@@ -664,10 +664,10 @@ bool isCastTrait(const EffectRule& rule)
     });
 }
 
-bool isMainProjectileCondition(const EffectCondition& condition)
+bool isMainHitCondition(const EffectCondition& condition)
 {
     const auto* check = std::get_if<EffectCheck>(&condition);
-    return check && *check == EffectCheck::MainProjectile;
+    return check && *check == EffectCheck::MainHit;
 }
 
 bool isExecute(const EffectAction& action)
@@ -867,7 +867,7 @@ struct CommandEmitter
                         if (action.soloStrengthPct)
                         {
                             attack.strengthPct = *action.soloStrengthPct;
-                            attack.mainProjectile = false;
+                            attack.mainHit = false;
                             append(metadata, std::move(attack));
                         }
                         return;
@@ -1153,7 +1153,7 @@ void BattleEffectRuleStore::indexRule(std::size_t index)
         assert(rule.observation == EffectObservationScope::Owner && rule.actions.size() == 1);
         assert(rule.selector == EffectSelector{} || rule.selector == EffectSelector{EffectSelectorKind::HitTarget});
         assert(!rule.maxActivations && !rule.sharedCooldownFrames && !rule.activationLimit);
-        assert(!rule.chancePct || rule.event == EffectEvent::MainProjectileBeforeDamage);
+        assert(!rule.chancePct || rule.event == EffectEvent::MainHitBeforeDamage);
         assert(std::ranges::all_of(rule.conditions, [](const auto& condition)
         {
             return std::holds_alternative<IsUltimateCondition>(condition);
@@ -1207,14 +1207,14 @@ bool BattleEffectSystem::eventPayloadMatches(const EffectEventContext& context)
         return data && data->provenance.ultimate;
     }
     case EffectEvent::AttackSpawned:
-    case EffectEvent::MainProjectileBeforeDamage:
+    case EffectEvent::MainHitBeforeDamage:
     case EffectEvent::HitBeforeDamage:
     {
         const auto* data = std::get_if<AttackEventData>(&context.payload);
         if (!data) return false;
         if (context.event == EffectEvent::AttackSpawned) return data->targetUnitId < 0;
         return data->targetUnitId >= 0
-            && (context.event != EffectEvent::MainProjectileBeforeDamage || data->provenance.mainProjectile);
+            && (context.event != EffectEvent::MainHitBeforeDamage || data->provenance.mainHit);
     }
     case EffectEvent::CastContinuation:
     case EffectEvent::CastSettled:
@@ -1518,7 +1518,7 @@ BattleExecuteContact BattleEffectSystem::executeContactForAttack(
     for (const auto& bound : store.rules_)
     {
         const auto& rule = bound.rule();
-        if (rule.event != EffectEvent::MainProjectileBeforeDamage
+        if (rule.event != EffectEvent::MainHitBeforeDamage
             && rule.event != EffectEvent::HitBeforeDamage)
         {
             continue;
@@ -1527,7 +1527,7 @@ BattleExecuteContact BattleEffectSystem::executeContactForAttack(
         const bool mainHit = !contact.mainHit;
         const bool secondaryHit = !contact.secondaryHit
             && rule.event == EffectEvent::HitBeforeDamage
-            && !std::ranges::any_of(rule.conditions, isMainProjectileCondition);
+            && !std::ranges::any_of(rule.conditions, isMainHitCondition);
         if (!mainHit && !secondaryHit) continue;
         auto observer = context;
         if (!observeRule(bound, observer)) continue;
@@ -1694,8 +1694,7 @@ bool changesStatus(const EffectCommand& command)
 {
     const auto& value = command.value;
     if (const auto* resource = std::get_if<ChangeResourceEffectCommand>(&value))
-        return resource->resource == BattleResource::StatusShield || resource->resource == BattleResource::StaggerShield
-            || resource->resource == BattleResource::ControlImmunityFrames;
+        return resource->resource == BattleResource::StatusShield || resource->resource == BattleResource::ControlShield;
     if (const auto* damage = std::get_if<ModifyDamageEffectCommand>(&value))
         return damage->persistent();
     // Timed modifiers can consume shields and take a slot in a limited cleanse.

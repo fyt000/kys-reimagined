@@ -277,7 +277,7 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
 {
     assert(unit.initializedCombatStats);
     auto result = buildChessCharacterContent(content, unit.roleId, unit.star,
-        {unit.weaponItemId, unit.armorItemId}, unit.abilities, *unit.initializedCombatStats);
+        {unit.weaponItemId, unit.armorItemId}, unit.abilities, *unit.initializedCombatStats, -1, unit.disguised);
     result.cost = unit.tier;
     result.showCost = false;
     result.context = unit.team == 0 ? "我方陣容" : "敵方陣容";

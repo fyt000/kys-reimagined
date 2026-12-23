@@ -438,7 +438,7 @@ TEST_CASE("BattleFrameRunner_DispatchesTypedDeathRulesForStatusDamage", "[battle
         },
         .attackId = BattleAttackId{ 11 },
         .rootAttack = true,
-        .mainProjectile = true,
+        .mainHit = true,
     };
 
     state.pending.damage.push_back({
@@ -754,7 +754,7 @@ TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns 
     defender.motion.velocity = {5, 8, 2};
     defender.damage.feignedDeath = BattleFeignedDeath{.config = {100, 40, 4, 50},
         .binding = {.kind = EffectSourceKind::Combo, .sourceId = 9001, .ownerUnitId = 0}, .ruleId = {9001}};
-    state.units.require(5).status.controlImmunityFrames = 300;
+    state.units.require(5).status.controlShield = 300;
     state.pending.damage.push_back({.request = {.attackerUnitId = 1, .defenderUnitId = 0,
         .baseDamage = 100, .modifierPass = DamageModifierPass::None}});
 
@@ -988,8 +988,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathAoeProjectileDamagesOnNextFrame",
     CHECK(second.provenance.attackOrdinal == 1);
     CHECK(first.provenance.rootAttack);
     CHECK_FALSE(second.provenance.rootAttack);
-    CHECK_FALSE(first.provenance.mainProjectile);
-    CHECK_FALSE(second.provenance.mainProjectile);
+    CHECK_FALSE(first.provenance.mainHit);
+    CHECK_FALSE(second.provenance.mainHit);
     CHECK(first.provenance.propagation == CastPropagationPolicy::NoEffectRules);
     CHECK(second.provenance.propagation == CastPropagationPolicy::NoEffectRules);
     CHECK(first.castWork.valid());
@@ -1110,7 +1110,7 @@ TEST_CASE("Returned damage keeps its trigger without reopening the original atta
     auto state = duel();
     BattleAttackProvenance attack{
         .cast = {.rootCastId = BattleCastId{31}, .castId = BattleCastId{31}, .sourceUnitId = 0, .magicId = 97, .ultimate = true},
-        .attackId = BattleAttackId{32}, .rootAttack = true, .mainProjectile = true};
+        .attackId = BattleAttackId{32}, .rootAttack = true, .mainHit = true};
     const bool statusOwned = GENERATE(false, true);
     auto& layer = state.effectCommands.damageAbsorptions.emplace_back();
     layer.source.binding = {EffectSourceKind::Magic, 97, 0, 0};

@@ -11,30 +11,38 @@ namespace KysChess
 {
 namespace
 {
-// Delimit exact frame counts while composing effect descriptions with std::format.
-// Resolve the tokens to ordinary seconds text and spans before exposing the descriptions.
-constexpr char durationDelimiter = '\x1f';
+// Preserve exact durations and hit-specific links while composing descriptions with std::format.
+constexpr char tokenDelimiter = '\x1f';
+constexpr std::string_view hitChanceToken = "\x1fhitChance\x1f";
 
 std::string durationToken(int frames)
 {
-    return std::format("{}{}{}", durationDelimiter, frames, durationDelimiter);
+    return std::format("{}{}{}", tokenDelimiter, frames, tokenDelimiter);
 }
 
 ChessAnnotatedText annotateEffectText(std::string_view source)
 {
     ChessAnnotatedText result;
     std::size_t cursor = 0;
-    for (auto start = source.find(durationDelimiter); start != std::string_view::npos;
-         start = source.find(durationDelimiter, cursor))
+    for (auto start = source.find(tokenDelimiter); start != std::string_view::npos;
+         start = source.find(tokenDelimiter, cursor))
     {
-        const auto end = source.find(durationDelimiter, start + 1);
+        result.text += source.substr(cursor, start - cursor);
+        if (source.substr(start).starts_with(hitChanceToken))
+        {
+            const auto offset = result.text.size();
+            result.text += chessTermDefinition(ChessTerm::Chance).label;
+            result.terms.push_back({ChessTerm::Chance, offset, result.text.size()});
+            cursor = start + hitChanceToken.size();
+            continue;
+        }
+        const auto end = source.find(tokenDelimiter, start + 1);
         assert(end != std::string_view::npos);
         int frames{};
         [[maybe_unused]] const auto parsed =
             std::from_chars(source.data() + start + 1, source.data() + end, frames);
         assert(parsed.ec == std::errc{} && parsed.ptr == source.data() + end);
 
-        result.text += source.substr(cursor, start - cursor);
         appendChessDuration(result, frames);
         cursor = end + 1;
     }
@@ -49,7 +57,7 @@ RenderedEffectDescription describeGameplayEffects(std::span<const GameplayEffect
     RenderedEffectDescription result;
     if (effects.empty()) { return result; }
     RenderedEffectDescriptionSection section;
-    const EffectDescriptionContext context{style, durationToken};
+    const EffectDescriptionContext context{style, durationToken, hitChanceToken};
     for (const auto& effect : effects)
     {
         assert(effect);

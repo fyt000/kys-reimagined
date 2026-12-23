@@ -139,6 +139,7 @@ struct PanelTextSourceRow
     std::vector<ChessTermSpan> terms;
     ChessAnnotatedText glossary;
     std::vector<PanelPieceName> pieces;
+    bool highlightValues{};
 
     void appendPiece(std::string_view name, int tier)
     {
@@ -170,6 +171,7 @@ struct PanelTextPhysicalLine
     std::vector<ChessTermSpan> terms;
     std::size_t sourceOffset{};
     std::vector<PanelPieceName> pieces;
+    bool highlightValues{};
 };
 
 struct PanelTextLayout
@@ -182,6 +184,25 @@ struct PanelTextLayout
     int scrollHeight() const { return height + (!lines.empty() && !lines.back().terms.empty() ? 2 : 0); }
 };
 
+inline ChessAnnotatedText formatEffectSentences(ChessAnnotatedText row)
+{
+    for (const std::string_view separator : {"。", "；"})
+    {
+        for (auto pos = row.text.find(separator); pos != std::string::npos; pos = row.text.find(separator, pos))
+        {
+            row.text.replace(pos, separator.size(), "\n");
+            for (auto& term : row.terms)
+            {
+                if (term.start <= pos) continue;
+                term.start -= separator.size() - 1;
+                term.end -= separator.size() - 1;
+            }
+        }
+    }
+    while (row.text.ends_with('\n')) row.text.pop_back();
+    return row;
+}
+
 inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
     const RenderedEffectDescription& rendered,
     int fontSizeDelta = 0,
@@ -190,23 +211,6 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
 {
     std::vector<PanelTextSourceRow> result;
     bool firstRow = true;
-    const auto formatEffectRow = [](ChessAnnotatedText row) {
-        for (const std::string_view separator : {"。", "；"})
-        {
-            for (auto pos = row.text.find(separator); pos != std::string::npos; pos = row.text.find(separator, pos))
-            {
-                row.text.replace(pos, separator.size(), "\n");
-                for (auto& term : row.terms)
-                {
-                    if (term.start <= pos) continue;
-                    term.start -= separator.size() - 1;
-                    term.end -= separator.size() - 1;
-                }
-            }
-        }
-        while (row.text.ends_with('\n')) row.text.pop_back();
-        return row;
-    };
     for (const auto& section : rendered.sections)
     {
         if (section.heading)
@@ -224,7 +228,7 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
         {
             for (const auto& row : block.rows)
             {
-                auto annotated = formatEffectRow({row.text, row.terms});
+                auto annotated = formatEffectSentences({row.text, row.terms});
                 result.push_back({
                     .text = std::move(annotated.text),
                     .fontSizeDelta = fontSizeDelta,
@@ -236,7 +240,8 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
                     .spacingAfter = extraSpacing,
                     .wrapping = row.wrapping,
                     .terms = std::move(annotated.terms),
-                    .glossary = formatEffectRow(row.glossary),
+                    .glossary = formatEffectSentences(row.glossary),
+                    .highlightValues = true,
                 });
                 firstRow = false;
             }
@@ -343,11 +348,10 @@ inline int displayTextUnitsForPixelWidth(int fontSize, int pixelWidth, int inden
 inline PanelTextLayout layoutPanelText(
     std::span<const PanelTextSourceRow> rows,
     int pixelWidth,
-    int baseFontSize, bool glossary = false, std::vector<ChessTerm>* sharedTerms = nullptr)
+    int baseFontSize, bool glossary = false)
 {
     assert(pixelWidth > 0 && baseFontSize > 0);
     PanelTextLayout result;
-    auto& linked = sharedTerms ? *sharedTerms : result.terms;
     for (std::size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex)
     {
         const auto& row = rows[rowIndex];
@@ -366,8 +370,8 @@ inline PanelTextLayout layoutPanelText(
             {
                 if (const auto* conceptTerm = std::get_if<ChessTerm>(&term.topic))
                 {
-                    if (std::ranges::contains(linked, *conceptTerm)) continue;
-                    linked.push_back(*conceptTerm);
+                    if (std::ranges::contains(result.terms, *conceptTerm)) continue;
+                    result.terms.push_back(*conceptTerm);
                 }
                 links.push_back(term);
                 unbreakable.push_back({term.start, term.end});
@@ -402,6 +406,7 @@ inline PanelTextLayout layoutPanelText(
                     .y = result.height,
                     .tone = row.tone,
                     .sourceOffset = start,
+                    .highlightValues = row.highlightValues,
                 });
                 for (const auto& occurrence : links)
                 {

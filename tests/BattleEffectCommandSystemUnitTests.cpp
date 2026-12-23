@@ -87,17 +87,17 @@ void applyAt(BattleRuntimeState& state, int frame, EffectCommand command)
     CoreDetail::reduceEffectCommand(state, command);
 }
 
-TEST_CASE("Clearing stagger preserves the active cast, motion and protection", "[battle][effect][command][control]")
+TEST_CASE("Clearing control preserves the active cast, motion and protection", "[battle][effect][command][control]")
 {
     auto state = makeState();
     auto& target = state.units.require(2);
     target.status.statusShield = 31;
-    target.status.staggerShield = 37;
-    target.status.controlImmunityFrames = 41;
+    target.status.controlShield = 37;
     target.status.statuses = {
         { .kind = BattleStatusKind::Stun, .remainingFrames = 19, .appliedSequence = 1 },
         { .kind = BattleStatusKind::Poison, .remainingFrames = 29, .appliedSequence = 2 },
         { .kind = BattleStatusKind::NextAttackMiss, .remainingFrames = 60, .appliedSequence = 3 },
+        { .kind = BattleStatusKind::Ice, .remainingFrames = 40, .appliedSequence = 4 },
     };
     target.animation.operation = BattleOperationType::Melee;
     target.animation.actFrame = 11;
@@ -108,11 +108,10 @@ TEST_CASE("Clearing stagger preserves the active cast, motion and protection", "
     SECTION("Clear control only")
     {
         action.controlOnly = true;
-        action.clearCurrentActionStagger = true;
     }
-    SECTION("Clear current stagger only")
+    SECTION("Clear stun only")
     {
-        action.clearCurrentActionStagger = true;
+        action.statuses = {BattleStatusKind::Stun};
     }
     SECTION("Cleanse all negatives")
     {
@@ -121,11 +120,12 @@ TEST_CASE("Clearing stagger preserves the active cast, motion and protection", "
     }
     applyAt(state, 20, {metadata(2, 2), action});
     CHECK_FALSE(target.status.has(BattleStatusKind::Stun));
+    CHECK(target.status.has(BattleStatusKind::Ice) == !action.statuses.empty());
+    CHECK(target.controlled() == target.status.has(BattleStatusKind::Ice));
     CHECK(target.status.has(BattleStatusKind::Poison) == !clearPoison);
     CHECK(target.status.has(BattleStatusKind::NextAttackMiss));
     CHECK(target.status.statusShield == 31);
-    CHECK(target.status.staggerShield == 37);
-    CHECK(target.status.controlImmunityFrames == 41);
+    CHECK(target.status.controlShield == 37);
     CHECK(target.animation.acting());
     CHECK(target.animation.actFrame == 11);
     CHECK(target.motion.knockbackFrames == 23);
@@ -145,7 +145,7 @@ TEST_CASE("Status shields spend duration on each harmful application in order", 
     SECTION("Friendly evasions bypass shields. Stun spends the general shield first.")
     {
         target.statusShield = 10;
-        target.staggerShield = 20;
+        target.controlShield = 20;
         ApplyStatusAction evade;
         evade.status = BattleStatusKind::NextAttackMiss;
         evade.durationFrames = 120;
@@ -164,7 +164,7 @@ TEST_CASE("Status shields spend duration on each harmful application in order", 
         vitals.hp = 250;
         apply(control);
         CHECK(target.statusShield == 0);
-        CHECK(target.staggerShield == 5);
+        CHECK(target.controlShield == 5);
         CHECK_FALSE(target.has(BattleStatusKind::Stun));
     }
     SECTION("Repeated poison retains the unabsorbed duration and the stronger subsequent dose")
@@ -584,7 +584,7 @@ BattleAttackProvenance poisonTestAttack(int owner, int magicId, int castId = 1)
                  .sourceUnitId = owner, .magicId = magicId, .ultimate = true,
                  .origin = CastOriginKind::Ultimate},
         .attackId = BattleAttackId{static_cast<std::uint64_t>(castId)},
-        .rootAttack = true, .mainProjectile = true};
+        .rootAttack = true, .mainHit = true};
 }
 
 void seedPoison(BattleRuntimeState& state, int unitId, int percent, int frames, int nextTick)
@@ -674,17 +674,17 @@ TEST_CASE("Huagong merges its poison with other hit poison only on the main proj
         "[{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 5},"
         " {類型: 命中化功, 中毒次數: 3, 生命傷害百分比: 7, 持續幀數: 100, 每次扣內: 12, 治療內力基準: 100}]");
     state.effectRules.append(metadata(87, 3).binding, rules);
-    bool mainProjectile{};
-    SECTION("主彈合併施毒") { mainProjectile = true; }
+    bool mainHit{};
+    SECTION("主擊合併施毒") { mainHit = true; }
     SECTION("副彈僅保留其他施毒") {}
     auto provenance = poisonTestAttack(1, 87);
-    provenance.mainProjectile = mainProjectile;
+    provenance.mainHit = mainHit;
     dispatchPoisonTestEvent(state, 1, EffectEvent::HitBeforeDamage,
         AttackEventData{.provenance = provenance, .targetUnitId = 3});
     const auto* poison = state.units.require(3).status.find(BattleStatusKind::Poison);
     REQUIRE(poison);
-    CHECK(poisonDamagePercent(poison->behavior) == (mainProjectile ? 12 : 5));
-    CHECK(state.units.require(3).status.has(BattleStatusKind::Huagong) == mainProjectile);
+    CHECK(poisonDamagePercent(poison->behavior) == (mainHit ? 12 : 5));
+    CHECK(state.units.require(3).status.has(BattleStatusKind::Huagong) == mainHit);
 }
 
 TEST_CASE("Huagong drains poison ticks and heals the actual attacker without blocking MP",
@@ -697,10 +697,10 @@ TEST_CASE("Huagong drains poison ticks and heals the actual attacker without blo
     const auto rules = namedRules(
         "[{類型: 命中化功, 中毒次數: 3, 生命傷害百分比: 7, 持續幀數: 100, 每次扣內: 12, 治療內力基準: 100}]");
     state.effectRules.append(metadata(87, 3).binding, rules);
-    const auto apply = [&](bool mainProjectile = true)
+    const auto apply = [&](bool mainHit = true)
     {
         auto provenance = poisonTestAttack(1, 87);
-        provenance.mainProjectile = mainProjectile;
+        provenance.mainHit = mainHit;
         return dispatchPoisonTestEvent(state, 1, EffectEvent::HitBeforeDamage,
             AttackEventData{.provenance = provenance, .targetUnitId = 3});
     };

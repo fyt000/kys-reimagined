@@ -47,9 +47,9 @@ TEST_CASE("Stun and MP block give credit only to a longer clock", "[battle][stat
         if (kind == BattleStatusKind::Stun)
         {
             CHECK(apply(caster, 4, EffectStackPolicy::Independent).value == 4);
-            CHECK(target.frozenFrames() == 84);
+            CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == 84);
             apply(caster, std::numeric_limits<int>::max(), EffectStackPolicy::Independent);
-            CHECK(target.frozenFrames() == std::numeric_limits<int>::max());
+            CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == std::numeric_limits<int>::max());
         }
     }
 }
@@ -256,7 +256,7 @@ TEST_CASE("A blinded piercing cast spends once and records every contact", "[bat
     CHECK(consumed->sourceUnitId == 0);
     CHECK(consumed->targetUnitId == 1);
     REQUIRE(consumed->segments.size() == 1);
-    CHECK(consumed->segments.front().text == "出招落空，消耗刺目 1（剩餘1）");
+    CHECK(consumed->segments.front().text == "消耗「出招落空」1次（剩餘1）");
     CHECK(std::ranges::none_of(first.visualEvents, [](const BattleVisualEvent& visual)
     {
         return visual.type == BattleVisualEventType::RoleEffect
@@ -453,10 +453,8 @@ TEST_CASE("BattleFrameRunner_SourceSuppressionPropagatesThroughBounceDescendants
     request.initial.preferredTargetUnitId = 1;
     request.initial.requirePreferredTarget = true;
     request.initial.through = false;
-    request.initial.bounces.native = 1;
+    request.initial.remainingBounces = 1;
     request.initial.bounceRange = 120;
-    request.initial.bounceChancePct = 100;
-    request.initial.bounceRollPct = 0;
     const auto source = spawnTrackedAttack(state, std::move(request));
 
     advanceUntilAttackContacts(state, source.attackId, 1);

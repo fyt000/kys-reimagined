@@ -316,7 +316,7 @@ void appendSpiralProjectiles(const BattleCastInput& input, const EffectCommandMe
         payload.scriptedBleedProducer = producer.statusSource();
         payload.through = true;
         request.provenance.rootAttack = false;
-        request.provenance.mainProjectile = false;
+        request.provenance.mainHit = false;
         request.provenance.sharedHitGroupId = group;
         request.provenance.origin = BattleAttackOriginKind::CastDerived;
         request.provenance.propagation = CastPropagationPolicy::SourceHitRulesOnly;
@@ -400,13 +400,7 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
 {
     auto& state = input.state;
     auto& record = input.unit;
-    const int plannedProjectiles = input.skill.extraProjectileCount;
-    if (!automatic)
-    {
-        const auto policies = refreshMobility(input, pending.effectCast.provenance);
-        if (input.ultimate) input.skill.extraProjectileCount = policies.extraProjectiles;
-    }
-
+    const auto policies = refreshMobility(input, pending.effectCast.provenance);
     auto requests = input.release(operation);
     int mpDelta = input.ultimate ? -record.vitals.maxMp : state.castConfig.normalCastMpDelta;
     for (const auto& command : pending.plannedAttackEffectCommands)
@@ -422,8 +416,6 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         }
     }
     BattleEffectAttackCastSystem::applyAttackCommands(input, requests, pending.plannedAttackEffectCommands);
-    // A free repeat inherits the planned skill, excluding bonuses added at release.
-    input.skill.extraProjectileCount = plannedProjectiles;
     if (automatic)
     {
         input.emitStart(frame, operation, false);
@@ -446,24 +438,14 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     // These draws are part of the replay sequence even when the corresponding effects are absent.
     const int targetRoll = state.random.nextInt(std::numeric_limits<int>::max());
     const int cellRoll = state.random.nextInt(std::numeric_limits<int>::max());
-    BattleAttackBouncePrime bounce{
-        .rollPct = state.random.nextInt(100),
-        .range = state.castConfig.projectileBounceRange,
-    };
+    state.random.nextInt(100); // Former cast-time bounce roll.
     const DelayedAlternateAttackBehavior* alternate{};
     state.effectRules.visitCastTraits(EffectEvent::AttackCommitted, event.provenance, [&](const EffectRule& rule)
     {
         const auto& behavior = std::get<ModifyAttackAction>(rule.actions.front()).runtimeBehavior;
-        if (const auto* extra = std::get_if<ProjectileBounceAttackBehavior>(&behavior))
-        {
-            bounce.count += extra->additionalHits;
-            bounce.chancePct = std::min(100, bounce.chancePct + extra->chancePct);
-            bounce.range = std::max(bounce.range, extra->rangePixels);
-        }
-        else if (!alternate) alternate = &std::get<DelayedAlternateAttackBehavior>(behavior);
+        if (!alternate) alternate = &std::get<DelayedAlternateAttackBehavior>(behavior);
     });
     if (!automatic) record.motion.facing = input.facing();
-    input.primeProjectileBounces(requests, bounce);
     if (alternate)
     {
         const int actType = automatic ? record.actionPlan->normalSkill.magicType : input.skill.magicType;
@@ -496,13 +478,20 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         }
         frame.queueEffectCommands(std::move(batch));
     }
+    const auto main = std::ranges::find_if(requests, [](const auto& shot) { return shot.provenance.rootAttack; });
+    const int target = main != requests.end() && main->initial.primaryTargetUnitId >= 0
+        ? main->initial.primaryTargetUnitId : blink ? blink->target.id : input.target.id;
+    if (input.ultimate && policies.extraProjectiles > 0)
+    {
+        // Use the final aim after blink and cast patterns. Only the original skill gets those patterns.
+        BattleCastInput shots{state, record, state.units.require(target), input.skill, true,
+            blink ? blink->position : input.position};
+        shots.appendUltimateProjectiles(requests, policies.extraProjectiles);
+    }
     registerCast(input, pending.effectCast, operation, requests);
     for (const auto& copy : copies)
         queueCopiedAttack(state, frame, pending.effectCast.provenance, input.target.id, copy);
     frame.commitBarriers.push_back(pending.effectCast.commitBarrier);
-    const auto main = std::ranges::find_if(requests, [](const auto& shot) { return shot.provenance.rootAttack; });
-    const int target = main != requests.end() && main->initial.primaryTargetUnitId >= 0
-        ? main->initial.primaryTargetUnitId : blink ? blink->target.id : input.target.id;
     attackSpawns.append_range(requests | std::views::as_rvalue);
     if (blink) finishBlink(frame, record, *blink, !automatic);
     record.operationCount = advanceOperationCountAfterCommittedCast(record.operationCount,
@@ -533,8 +522,6 @@ bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRunti
     // Planning may borrow another unit's rules for this cast only.
     const auto policies = refreshMobility(input, pending.effectCast.provenance);
     resolveSkill(input, policies);
-    if (automatic && record.vitals.mp == record.vitals.maxMp)
-        input.skill.extraProjectileCount = policies.extraProjectiles;
     if (automatic && input.skill.form != BattleAttackForm::Fan)
         input.skill.form = seed.form;
     const auto operation = automatic ? input.skill.operation() : input.selectOperation();
@@ -668,7 +655,7 @@ void advanceActionFrameUnits(BattleRuntimeState& state, BattleFrameContext& fram
         auto& animation = record.animation;
         if (!animation.acting())
         {
-            if (!record.actionPlan || !record.canAttack || animation.cooldown != 0 || record.frozen()
+            if (!record.actionPlan || !record.canAttack || animation.cooldown != 0 || record.controlled()
                 || record.motion.movementDashFrames > 0)
                 continue;
             if (const auto* target = state.units.castTarget(record, record.movement.targetId))

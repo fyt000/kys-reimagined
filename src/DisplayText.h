@@ -156,6 +156,13 @@ inline std::vector<std::string> wrapDisplayText(
         }
         if (wrapping == DisplayTextWrapping::Prose && lineEnd < glyphs.size())
         {
+            // Keep a short ending together instead of leaving one or two characters on their own.
+            constexpr std::size_t minimumTail = 4;
+            if (glyphs.size() - lineEnd < minimumTail && lineEnd - start >= 2 * minimumTail)
+            {
+                const auto tail = glyphs.size() - minimumTail;
+                lineEnd = preferredBreak <= tail && preferredWidth * 3 >= maximumWidth ? preferredBreak : tail;
+            }
             // Line wrapping handles layout only: keep punctuation with the preceding character, and do not split short quotes into headings.
             while (lineEnd > start + 1 && glyphs[lineEnd].cannotStartLine)
             {

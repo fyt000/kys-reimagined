@@ -97,21 +97,22 @@ TEST_CASE("BattleDamageSystem_ExecuteThreshold_UsesProjectedHpAfterPendingDamage
     CHECK(request.wouldExecute({2'000'000'000, 2'000'000'000}, 1'600'000'001));
 }
 
-TEST_CASE("Normal hitstun credits only the extension and leaves longer skill stuns intact", "[battle][damage][hitstun]")
+TEST_CASE("Normal stun credits only the extension and leaves longer skill stuns intact", "[battle][damage][stun]")
 {
     auto state = duel();
     auto& target = state.units.require(1);
-    const BattleDamageRequest hit{.attackerUnitId = 0, .defenderUnitId = 1, .acceptedHit = true, .hitstunFrames = 5};
-    CHECK(BattleDamageSystem::apply(state, hit, {}).hitstunFrames == 5);
-    target.tickFrozenMotion();
-    target.tickFrozenMotion();
-    CHECK(BattleDamageSystem::apply(state, hit, {}).hitstunFrames == 2);
-    CHECK(target.frozenFrames() == 5);
+    const BattleDamageRequest hit{.attackerUnitId = 0, .defenderUnitId = 1, .acceptedHit = true,
+        .stunFrames = 5, .stunStack = EffectStackPolicy::Refresh};
+    CHECK(BattleDamageSystem::apply(state, hit, {}).stunFrames == 5);
+    BattleStatusSystem::tick(state.units);
+    BattleStatusSystem::tick(state.units);
+    CHECK(BattleDamageSystem::apply(state, hit, {}).stunFrames == 2);
+    CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == 5);
 
     const BattleDamageRequest stun{.attackerUnitId = 0, .defenderUnitId = 1, .acceptedHit = true, .stunFrames = 28};
     CHECK(BattleDamageSystem::apply(state, stun, {}).stunFrames == 28);
-    CHECK(BattleDamageSystem::apply(state, hit, {}).hitstunFrames == 0);
-    CHECK(target.frozenFrames() == 33);
+    CHECK(BattleDamageSystem::apply(state, hit, {}).stunFrames == 0);
+    CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == 33);
 }
 
 TEST_CASE("Damage kinds select skill bonuses and flat defense independently", "[battle][damage]")
@@ -469,15 +470,13 @@ TEST_CASE("Only accepted hits heal and drain, MP damage ignores HP defenses", "[
     }
 }
 
-TEST_CASE("An accepted status hit uses pre-hit HP and remaining shield for immunity", "[battle][damage][status]")
+TEST_CASE("Low HP prevents control before resistance and control shield are applied", "[battle][damage][status]")
 {
     const bool lowHp = GENERATE(false, true);
     auto state = duel(lowHp ? 20 : 100);
     auto& target = state.units.require(1);
-    target.setShield(1);
-    target.status.freezeReductionPct = 20;
-    target.status.shieldFreezeResPct = 30;
-    target.status.controlImmunityFrames = 3;
+    target.status.controlResistancePct = 50;
+    target.status.controlShield = 3;
     BattleDamageRequest hit{ 0, 1 };
     hit.acceptedHit = true;
     hit.stunFrames = 10;
@@ -488,6 +487,6 @@ TEST_CASE("An accepted status hit uses pre-hit HP and remaining shield for immun
     CHECK(result.bleedStacks == 1);
     CHECK(result.bleedLimit == 3);
     CHECK(target.status.has(BattleStatusKind::Bleed));
-    CHECK(target.status.controlImmunityFrames == (lowHp ? 3 : 0));
+    CHECK(target.status.controlShield == (lowHp ? 3 : 0));
     CHECK(target.status.remainingFrames(BattleStatusKind::Stun) == (lowHp ? 0 : 2));
 }

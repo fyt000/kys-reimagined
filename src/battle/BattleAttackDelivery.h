@@ -10,7 +10,7 @@ enum class BattleAttackCastSubrequestKind
 {
     None,
     SkillHit,
-    MeleeSplash,
+    AdditionalHit,
     ExtraProjectile,
     DualWieldFollowUp,
 };
@@ -27,7 +27,7 @@ struct BattleExecuteContact
     bool mainHit{};
     bool secondaryHit{};
 
-    bool allows(bool mainProjectile) const { return mainProjectile ? mainHit : secondaryHit; }
+    bool allows(bool isMainHit) const { return isMainHit ? mainHit : secondaryHit; }
     bool operator==(const BattleExecuteContact&) const = default;
 };
 

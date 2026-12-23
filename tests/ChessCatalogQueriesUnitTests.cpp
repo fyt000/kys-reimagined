@@ -41,7 +41,7 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
     return rule;
 }
 
-ChessGameContent catalogContent(Battle::BattleAttackForm attackForm = Battle::BattleAttackForm::Ranged, bool twoAbilities = false, bool rangeEffects = false)
+ChessGameContentData catalogData(Battle::BattleAttackForm attackForm, bool twoAbilities, bool rangeEffects)
 {
     ChessGameContentData data;
     data.attackTags.melee.guardFrames = 31;
@@ -189,7 +189,12 @@ ChessGameContent catalogContent(Battle::BattleAttackForm attackForm = Battle::Ba
             .actions = {CastDeliveryAction{.rangeMode = CastRangeMode::Ranged,
                 .projectileSpeedPct = 300, .selectDistanceOverride = 7}}});
     }
-    return ChessGameContent(std::move(data));
+    return data;
+}
+
+ChessGameContent catalogContent(Battle::BattleAttackForm attackForm = Battle::BattleAttackForm::Ranged, bool twoAbilities = false, bool rangeEffects = false)
+{
+    return ChessGameContent(catalogData(attackForm, twoAbilities, rangeEffects));
 }
 
 }  // namespace
@@ -231,7 +236,7 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     CHECK(ultimate.geometry.text.contains("追加3擊，每擊35%威力"));
     CHECK(ultimate.effectNote.empty());
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("攻擊+4"));
-    CHECK(joinEffectDescriptionRows(ultimate.effects).contains("速度+5"));
+    CHECK(joinEffectDescriptionRows(ultimate.effects).contains("輕功+5"));
     CHECK(role.combos == std::vector<std::string>{"共用羈絆", "隱藏羈絆"});
 
     const auto equipment = chessEquipmentMetadata(content, 500);
@@ -250,7 +255,7 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     CHECK(equipment.characterBonuses.front().roleIds == std::vector<int>{10});
     CHECK(equipment.characterBonuses.front().roles == std::vector<std::string>{"共用查詢棋子"});
     CHECK(effectDescriptionTextRows(equipment.characterBonuses.front().effects)
-        == std::vector<std::string>{"速度+5"});
+        == std::vector<std::string>{"輕功+5"});
     CHECK(equipment.characterBonuses.front().countsAsCombos == std::vector<std::string>{"角色羈絆"});
 }
 
@@ -302,7 +307,7 @@ TEST_CASE("equipment panel excludes SQLite bonuses and retains compact configure
     CHECK(text.contains("裝備者計作「共用羈絆」羈絆成員"));
     CHECK(text.contains("共用查詢棋子專屬"));
     CHECK(text.contains("裝備者計作「角色羈絆」羈絆成員"));
-    CHECK(text.contains("速度+5"));
+    CHECK(text.contains("輕功+5"));
 }
 
 TEST_CASE("equipment hover uses configured effects and marks recipient-only bonuses after wrapping",
@@ -332,7 +337,7 @@ TEST_CASE("equipment hover uses configured effects and marks recipient-only bonu
         for (const auto& row : rows) text += row.text;
         CHECK_FALSE(text.contains("攻擊+8"));
         CHECK_FALSE(text.contains("生命+25"));
-        CHECK(text.contains("速度+5"));
+        CHECK(text.contains("輕功+5"));
         // 長專屬標題及羈絆規則換行後，仍須保留適用性與語意色彩。
         const auto layout = layoutPanelText(rows, 112, 17);
         CHECK(layout.lines.size() > rows.size());
@@ -389,7 +394,7 @@ TEST_CASE("public effect catalog covers player rules by source and excludes NPC 
     CHECK(synergy->sourceName == "共用寶劍");
     CHECK(synergy->sourceContext.contains("共用查詢棋子專屬"));
     CHECK(effectDescriptionTextRows(synergy->effects)
-        == std::vector<std::string>{"速度+5"});
+        == std::vector<std::string>{"輕功+5"});
 
     const auto combo = std::ranges::find(
         catalog,
@@ -489,10 +494,11 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     data.attackTags.ring.normalRadiusPixels = 218;
     data.attackTags.ring.ultimateRadiusPixels = 275;
     data.attackTags.chain.normalBounces = 3;
-    data.attackTags.chain.ultimateBounces = 4;
+    data.attackTags.chain.ultimateBounces = 3;
     data.attackTags.chain.bounceRangePixels = 173;
     data.attackTags.chain.normalFalloffPct = 12;
-    data.attackTags.chain.ultimateFalloffPct = 7;
+    data.attackTags.chain.ultimateFalloffPct = 25;
+    data.attackTags.chain.ultimateOpeningStrengthPct = 120;
     ChessMagicEffectDefinition radiusBonus;
     radiusBonus.magicId = 24;
     radiusBonus.rules.push_back({.event = EffectEvent::CastPlanned,
@@ -529,13 +535,16 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     magic.AttackForm = Chain;
     const auto normalChain = chessAbilityMetadata(content, magic, {});
     CHECK(normalChain.shape == "conduction");
-    CHECK(normalChain.geometry.text.contains("最多3跳，威力每跳累減12個百分點"));
+    CHECK(normalChain.geometry.text.contains("最多3跳。威力 100% → 88% → 76% → 64%"));
     const auto piercingChain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    const PanelTextSourceRow chainRow{.text = piercingChain.geometry.text, .wrapping = DisplayTextWrapping::Prose,
-        .terms = piercingChain.geometry.terms};
+    const auto geometry = formatEffectSentences(piercingChain.geometry);
+    const PanelTextSourceRow chainRow{.text = geometry.text, .wrapping = DisplayTextWrapping::Prose,
+        .terms = geometry.terms};
     const auto chainLayout = layoutPanelText(std::span(&chainRow, 1), 326, ChessUiStyle::Type::body, true);
-    REQUIRE(chainLayout.lines.size() <= 4);
-    CHECK(piercingChain.geometry.text.contains("跳向173像素內最近的未命中敵人"));
+    REQUIRE(chainLayout.lines.size() == 3);
+    CHECK(chainLayout.lines[0].text == "打擊傷害，最多3跳");
+    CHECK(chainLayout.lines[1].text == "威力 120% → 95% → 70% → 45%");
+    CHECK(chainLayout.lines[2].text == "跳向173像素內最近的敵人，不重複命中");
     magic.AttackForm = Melee;
     const auto melee = chessAbilityMetadata(content, magic, {});
     CHECK(melee.shape == "melee");
@@ -752,10 +761,49 @@ TEST_CASE("Effect cards put sentence breaks on separate lines and keep glossary 
     CHECK(layout.lines[1].text == "主擊命中：眩暈17幀");
     CHECK(layout.lines[2].text == "出招回復內力");
     CHECK(layout.lines[3].text == "防禦+15");
-    REQUIRE(layout.lines[1].terms.size() == 1);
-    const auto& mark = layout.lines[1].terms.front();
+    CHECK(std::ranges::all_of(layout.lines, &PanelTextPhysicalLine::highlightValues));
+    CHECK(layout.lines[3].terms.empty());
+    REQUIRE(layout.lines[1].terms.size() == 2);
+    CHECK(layout.lines[1].terms.front().topic == ChessGlossaryTopic{ChessTerm::MainHit});
+    const auto& mark = layout.lines[1].terms.back();
     CHECK(mark.topic == ChessGlossaryTopic{ChessTerm::Stun});
     CHECK(layout.lines[1].text.substr(mark.start, mark.end - mark.start) == "眩暈");
+}
+
+TEST_CASE("Prose keeps short endings together without losing links", "[chess][ui][panel-text]")
+{
+    const std::string text = "獲得護盾並回復內力";
+    PanelTextSourceRow row{.text = text, .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(text)};
+    const auto layout = layoutPanelText(std::span(&row, 1), 160, 20, true);
+    REQUIRE(layout.lines.size() == 2);
+    CHECK(layout.lines.back().text == "回復內力");
+    CHECK(layout.lines.front().text + layout.lines.back().text == text);
+    REQUIRE(layout.lines.front().terms.size() == 1);
+    CHECK(layout.lines.front().terms.front().topic == ChessGlossaryTopic{ChessTerm::Shield});
+}
+
+TEST_CASE("Effect values use the duration color without turning numbers into links", "[chess][ui][glossary]")
+{
+    std::string_view remaining = "輕功-12.5%、防禦+15，回復0.25，共3次，30%";
+    std::vector<std::string_view> values;
+    while (const auto value = nextChessValue(remaining))
+    {
+        values.push_back(remaining.substr(value->start, value->end - value->start));
+        remaining.remove_prefix(value->end);
+    }
+    CHECK(values == std::vector<std::string_view>{"-12.5%", "+15", "0.25", "3", "30%"});
+    CHECK_FALSE(nextChessValue("出招、命中和受擊"));
+
+    const auto rgb = [](Color c) { return std::array{c.r, c.g, c.b}; };
+    CHECK(rgb(chessTopicColor(ChessDurationLink{30})) == rgb(chessValueColor));
+    CHECK(rgb(chessTopicColor(ChessTerm::Chance)) == rgb(ChessUiStyle::gold));
+    CHECK(rgb(chessTopicColor(ChessTerm::MainHit)) == rgb(ChessUiStyle::gold));
+    CHECK(rgb(chessTopicColor(ChessTerm::Shield)) == rgb(ChessUiStyle::positive));
+    CHECK(rgb(chessTopicColor(ChessTerm::Ice)) == rgb(ChessUiStyle::negative));
+    CHECK(rgb(chessTopicColor(ChessTerm::Stun)) == rgb(ChessUiStyle::negative));
+    CHECK(rgb(chessTopicColor(ChessTerm::PoisonDamage)) == rgb(ChessUiStyle::exclusive));
+    for (std::size_t i = 0; i < chessGlossary.size(); ++i)
+        CHECK(rgb(chessTopicColor(static_cast<ChessTerm>(i))) != rgb(chessValueColor));
 }
 
 TEST_CASE("Effect cards distinguish block, dodge and counterattack glossary links", "[chess][ui][glossary]")
@@ -767,6 +815,8 @@ TEST_CASE("Effect cards distinguish block, dodge and counterattack glossary link
     CHECK(text.substr(terms[0].start, terms[0].end - terms[0].start) == "格擋率");
     CHECK(terms[1].topic == ChessGlossaryTopic{ChessTerm::Dodge});
     CHECK(terms[2].topic == ChessGlossaryTopic{ChessTerm::BlockCounter});
+    CHECK(text.substr(terms[2].start, terms[2].end - terms[2].start) == "格擋反擊機率");
+    CHECK(chessEffectTerms("查看經驗、修練與商店機率").empty());
 }
 
 TEST_CASE("continuous effects retain every row, tone and indent through the last scroll position", "[chess][ui][panel-text]")
@@ -817,6 +867,31 @@ TEST_CASE("Inspector text reserves the final underline only for a linked last li
     area.setText({12, 20, 334, 20}, rows, 18);
     CHECK(area.maximum().y == 0);
     CHECK(area.viewport().w == frame.w);
+}
+
+TEST_CASE("Battle inspection marks borrowed equipment effects while leaving exclusive points inactive", "[chess][ui][catalog]")
+{
+    auto data = catalogData(Battle::BattleAttackForm::Ranged, true, false);
+    auto owner = data.roles.at(10);
+    owner.ID = 20;
+    owner.Name = "裝備原主";
+    data.roles.emplace(owner.ID, owner);
+    data.equipmentSynergies.front().roleIds = {owner.ID};
+    data.combos.front().thresholds.front().rules.push_back({.id = EffectRuleId{77},
+        .actions = {ConfigureSynergyAction{SynergyMechanic::Disguise, 2}}});
+    const ChessGameContent content(std::move(data));
+    const auto analysis = analyzeChessChallengeEnemies(content, content.balance().challenges.front());
+    REQUIRE(analysis.units.size() == 1);
+    const auto& unit = analysis.units.front();
+    REQUIRE(unit.disguised);
+    const auto enemy = buildChessBattleCharacterPresentation(content, unit, analysis.enemySynergies);
+    const auto& rows = enemy.equipment[0].details;
+    CHECK(std::ranges::any_of(rows, [](const auto& row) {
+        return row.text.contains("千面借用") && row.tone == PanelTextTone::Exclusive;
+    }));
+    CHECK(std::ranges::any_of(rows, [](const auto& row) {
+        return row.text.contains("角色羈絆") && row.tone == PanelTextTone::Inactive;
+    }));
 }
 
 TEST_CASE("enemy character inspector shares equipment and skills while using enemy stats and synergies", "[chess][ui][catalog]")

@@ -1,6 +1,7 @@
 #include "ChessGameplayEffectsTactical.h"
 
 #include "ChessGameplayEffectInternal.h"
+#include "ChessSynergyRules.h"
 
 namespace KysChess::GameplayEffects
 {
@@ -22,7 +23,7 @@ struct SevenStarVolley : EffectFields
             .everyNthEvent = 出招次數,
             .actions = {ModifyAttackAction{{.through = false,
                 .tracking = true,
-                .mainProjectile = false,
+                .mainHit = false,
                 .targets = AttackTargetPolicy::SelectedTargets,
                 .propagation = CastPropagationPolicy::NoEffectRules,
                 .addToBaseAttack = true,
@@ -125,12 +126,12 @@ struct MultiTargetTeamHaste : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("一次出招命中至少{}名敵人後，全隊速度{:+}%，持續{}；重複觸發刷新持續時間",
+            return std::format("一次出招命中至少{}名敵人後，全隊輕功{:+}%，持續{}；重複觸發刷新持續時間",
                                命中人數,
                                速度百分比,
                                style.duration(持續幀數));
         }
-        return std::format("單次出招命中≥{}敵：全隊速度{:+}%，{}", 命中人數, 速度百分比, style.duration(持續幀數));
+        return std::format("單次出招命中≥{}敵：全隊輕功{:+}%，{}", 命中人數, 速度百分比, style.duration(持續幀數));
     }
 };
 
@@ -182,7 +183,7 @@ struct HitDisruptionArea : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {CreateAreaAction{.radiusTiles = {.flat = 半徑格數},
                 .durationFrames = {.flat = 持續幀數},
@@ -208,11 +209,11 @@ struct HitDisruptionArea : EffectFields
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format(
-                "命中：半徑{}格，{}內敵人速度{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
+                "主擊命中：半徑{}格，{}內敵人輕功{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
                 半徑格數, style.duration(持續幀數), 速度百分比, 彈速百分比, 落空機率百分比);
 
         return std::format(
-            "命中建立半徑{}格的區域，持續{}。區域內敵人速度{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
+            "主擊命中建立半徑{}格的區域，持續{}。區域內敵人輕功{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
             半徑格數,
             style.duration(持續幀數),
             速度百分比,
@@ -298,7 +299,7 @@ struct LowHealthMemberTeamAttack : EffectFields
 template <bool BeforeDamage>
 struct HitOutgoingDamagePenalty : EffectFields
 {
-    static constexpr std::string_view Name = BeforeDamage ? "主彈命中弱化傷害" : "命中削弱敵方傷害";
+    static constexpr std::string_view Name = BeforeDamage ? "主擊命中弱化傷害" : "命中削弱敵方傷害";
     int 傷害百分比 = field({"傷害百分比", -1000000, 1000000});
     int 持續幀數 = field({"持續幀數", 1, 1000000});
 
@@ -310,7 +311,7 @@ struct HitOutgoingDamagePenalty : EffectFields
         {
             penalty.stage = DamageModifierStage::Final;
             penalty.stack = EffectStackPolicy::Refresh;
-            return {{.event = EffectEvent::MainProjectileBeforeDamage,
+            return {{.event = EffectEvent::MainHitBeforeDamage,
                 .selector = {EffectSelectorKind::HitTarget}, .actions = {penalty}}};
         }
         return {{.event = EffectEvent::DamageResolved,
@@ -390,8 +391,10 @@ struct AttackSpeedPenalty : EffectFields
 
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("{}時有{}%機率使{}攻速-{}%，持續{}（同來源不疊加）",
-            Trigger.eventLabel, 機率百分比, Trigger.targetLabel, 攻速降低百分比, context.duration(持續幀數));
+        const auto chance = Trigger.condition == EffectCheck::OwnerDealtDamage
+            ? context.hitChance(機率百分比) : std::format("{}%機率", 機率百分比);
+        return std::format("{}時有{}使{}攻速-{}%，持續{}（同來源不疊加）",
+            Trigger.eventLabel, chance, Trigger.targetLabel, 攻速降低百分比, context.duration(持續幀數));
     }
 };
 
@@ -472,9 +475,11 @@ struct TransferRescue : EffectFields
     {
         return {EffectRule{.event = EffectEvent::UltimateCommitted, .actions = {TransferRescueAction{}}}};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext context) const
     {
-        return "將生命比例最低且不高於25%的友軍挪至安全處（自身留在原地），我方首次救援另回復10%最大生命並無敵0.17秒。牽引生命比例最低的敵人至身旁再發出環形氣勁，我方首次施展另使其眩暈0.83秒";
+        return std::format("將生命比例最低的友軍移至安全處（生命≤25%，自己不移動）。我方首次救援時，該友軍回復10%最大生命並無敵{}。"
+            "將生命比例最低的敵人拉到身旁，再發出環形氣勁。我方首次拉人時，該敵人眩暈{}",
+            context.duration(SynergyRules::rescueInvincibleFrames), context.duration(SynergyRules::pullStunFrames));
     }
 };
 
@@ -483,7 +488,57 @@ struct SynergyTier
     SynergyMechanic mechanic;
     int tier;
     std::string_view name;
-    std::string_view description;
+
+    std::string describe(EffectDescriptionContext context) const
+    {
+        using enum SynergyMechanic;
+        switch (mechanic)
+        {
+        case Disguise:
+            return "啟用裝備的所有角色專屬戰鬥效果，不獲得專屬羈絆點數";
+        case Feud:
+        {
+            std::string text = "成員被武功擊傷時，生命比例最低的另一名成員也回復等量內力，每招限一次";
+            if (tier == 4)
+                text += "。標記以武功擊傷成員的敵人，我方擊殺其中一人時，清除所有標記，並讓生命比例最低的兩名成員各回復22%最大生命";
+            return text;
+        }
+        case Frost:
+        {
+            const auto rule = SynergyRules::frost(tier);
+            auto text = std::format("主擊命中使敵人累積1層寒氣，每招對同一敵人限一次。滿{}層冰封{}，另造成目標最大生命{}%的效果傷害（最多{}點）。{}內不再累積寒氣",
+                rule.layers, context.duration(rule.iceFrames), rule.damagePerThousand / 10.0, rule.damageCap,
+                context.duration(rule.cooldownFrames));
+            if (rule.spreadTiles)
+                text += std::format("。冰封到期時，{}格內其他敵人各加1層寒氣", rule.spreadTiles);
+            return text;
+        }
+        case NineYin:
+        {
+            const auto rule = SynergyRules::nineYin(tier);
+            return std::format("普攻為近戰或環形者先持上卷，受到的武功傷害降低{}%。其餘先持下卷，主擊使敵人受內傷（每招限1人，跳過已有內傷者）。"
+                "敵人下次出招後受到該招威力{}%的效果傷害（至少{}點）。施放絕招時換卷，{}兩卷同時生效{}", rule.reductionPct, rule.injuryPct, rule.minimumDamage,
+                rule.share ? "全體成員的" : "自己的", context.duration(rule.combinedFrames));
+        }
+        case Protector:
+            return std::format("首徒及與其共同啟用其他羈絆的友軍格擋率+{}%{}，不疊加",
+                SynergyRules::protectorBlockPct(tier), tier == 4 ? "，免受側擊、背擊的額外傷害" : "");
+        case Escape:
+            return "生命≤50%時，敵人的普攻與絕招若瞄準別人，就不會波及自己";
+        case Ensemble:
+        {
+            auto text = std::format("普攻或內力滿時施放絕招，有25%機率讓全隊回復{}點內力。成員合計每出招{}次（含自動絕招），所有敵人各受到當前生命2%的效果傷害",
+                SynergyRules::ensembleMp(tier), SynergyRules::ensembleInterval);
+            if (tier >= 4) text += "，全隊護盾至少補至50點";
+            if (tier == 6) text += "。同時，生命比例最低的兩名友軍立即準備下次出招，各淨化1項負面效果";
+            return text;
+        }
+        case ReturnWind:
+            return std::format("每第{}次出招（含自動絕招），主擊命中原目標時，勁風從目標後方3格捲回出招處。對沿途敵人造成自身輕功30%的效果傷害，以出招時為準",
+                SynergyRules::windInterval(tier));
+        }
+        std::unreachable();
+    }
 };
 
 template <const SynergyTier& Tier>
@@ -494,39 +549,24 @@ struct SynergyEffect : EffectFields
     {
         return {EffectRule{.actions = {ConfigureSynergyAction{Tier.mechanic, Tier.tier}}}};
     }
-    std::string describe(EffectDescriptionContext) const { return std::string(Tier.description); }
+    std::string describe(EffectDescriptionContext context) const { return Tier.describe(context); }
 };
 
-constexpr SynergyTier Disguise2{SynergyMechanic::Disguise, 2, "冒名頂替",
-    "穿戴裝備時可冒充原主，啟動該裝備所有角色專屬戰鬥效果，不借用專屬羈絆點數"};
-constexpr SynergyTier Feud2{SynergyMechanic::Feud, 2, "患難與共",
-    "成員被敵方武功擊傷時，生命比例最低的另一名成員也獲得該次基礎受傷回內，每招限首次擊傷"};
-constexpr SynergyTier Feud4{SynergyMechanic::Feud, 4, "恩仇了斷",
-    "保留患難與共。敵人以武功擊傷成員時獲得仇印。我方擊殺任一仇敵時，生命比例最低的兩名成員各回復22%最大生命，清除所有仇印"};
-constexpr SynergyTier Frost3{SynergyMechanic::Frost, 3, "寒氣入體",
-    "主擊命中疊加寒氣，每招每敵限一次。滿3層嘗試冰封0.75秒，另造成最大生命7.5%的效果傷害（上限150），4秒內不再累積"};
-constexpr SynergyTier Frost5{SynergyMechanic::Frost, 5, "冰封連環",
-    "主擊命中疊加寒氣，每招每敵限一次。滿2層嘗試冰封1秒，另造成最大生命10%的效果傷害（上限200），4秒內不再累積。冰封自然結束時向3格內其他敵人散發1層寒氣"};
-constexpr SynergyTier NineYin2{SynergyMechanic::NineYin, 2, "分卷同修",
-    "原有近戰或環形普攻持上卷，武功承傷降低30%。其餘持下卷，每招首名命中且無內傷的敵人，下次出招反噬威力6%（至少20）。施展絕招時換卷並雙卷合璧1.5秒"};
-constexpr SynergyTier NineYin4{SynergyMechanic::NineYin, 4, "雙卷合璧",
-    "原有近戰或環形普攻持上卷，武功承傷降低35%。其餘持下卷，每招首名命中且無內傷的敵人，下次出招反噬威力9%（至少30）。施展絕招時自身換卷，全體傳人雙卷合璧2秒"};
-constexpr SynergyTier Protector2{SynergyMechanic::Protector, 2, "同門相護",
-    "首徒及與其共同啟用其他羈絆的友軍，格擋率提高15個百分點，不疊加"};
-constexpr SynergyTier Protector4{SynergyMechanic::Protector, 4, "守望相助",
-    "首徒及與其共同啟用其他羈絆的友軍，格擋率提高25個百分點，免受側擊與背擊的方位加成傷害，不疊加"};
-constexpr SynergyTier Escape2{SynergyMechanic::Escape, 2, "避禍",
-    "生命不高於50%時免受敵方普攻與絕招的波及。直接指定該成員的攻擊仍可命中"};
-constexpr SynergyTier Ensemble2{SynergyMechanic::Ensemble, 2, "博學多才",
-    "和聲：自主出招時有25%機率使全隊回復9內力。合奏：成員每合計出招4次（含自動絕招），對所有敵人造成其當前生命2%的效果傷害"};
-constexpr SynergyTier Ensemble4{SynergyMechanic::Ensemble, 4, "藝絕當世",
-    "和聲：自主出招時有25%機率使全隊回復16內力。合奏：成員每合計出招4次（含自動絕招），對所有敵人造成其當前生命2%的效果傷害，全隊護盾至少提高至50點"};
-constexpr SynergyTier Ensemble6{SynergyMechanic::Ensemble, 6, "四藝合鳴",
-    "和聲：自主出招時有25%機率使全隊回復16內力。合奏：成員每合計出招4次（含自動絕招），對所有敵人造成其當前生命2%的效果傷害，全隊護盾至少提高至50點。生命比例最低的兩名友軍立即準備下次出招，各淨化1項負面效果"};
-constexpr SynergyTier ReturnWind4{SynergyMechanic::ReturnWind, 4, "回風",
-    "每第3招附帶回風（含自動絕招）。主擊命中主目標時，勁風從目標後方3格捲回發招處，對沿途敵人各造成發招時自身速度30%的效果傷害，每招限一次"};
-constexpr SynergyTier ReturnWind6{SynergyMechanic::ReturnWind, 6, "無痕",
-    "每第2招附帶回風（含自動絕招）。主擊命中主目標時，勁風從目標後方3格捲回發招處，對沿途敵人各造成發招時自身速度30%的效果傷害，每招限一次"};
+constexpr SynergyTier Disguise2{SynergyMechanic::Disguise, 2, "冒名頂替"};
+constexpr SynergyTier Feud2{SynergyMechanic::Feud, 2, "患難與共"};
+constexpr SynergyTier Feud4{SynergyMechanic::Feud, 4, "恩仇了斷"};
+constexpr SynergyTier Frost3{SynergyMechanic::Frost, 3, "寒氣入體"};
+constexpr SynergyTier Frost5{SynergyMechanic::Frost, 5, "冰封連環"};
+constexpr SynergyTier NineYin2{SynergyMechanic::NineYin, 2, "分卷同修"};
+constexpr SynergyTier NineYin4{SynergyMechanic::NineYin, 4, "雙卷合璧"};
+constexpr SynergyTier Protector2{SynergyMechanic::Protector, 2, "同門相護"};
+constexpr SynergyTier Protector4{SynergyMechanic::Protector, 4, "守望相助"};
+constexpr SynergyTier Escape2{SynergyMechanic::Escape, 2, "避禍"};
+constexpr SynergyTier Ensemble2{SynergyMechanic::Ensemble, 2, "博學多才"};
+constexpr SynergyTier Ensemble4{SynergyMechanic::Ensemble, 4, "藝絕當世"};
+constexpr SynergyTier Ensemble6{SynergyMechanic::Ensemble, 6, "四藝合鳴"};
+constexpr SynergyTier ReturnWind4{SynergyMechanic::ReturnWind, 4, "回風"};
+constexpr SynergyTier ReturnWind6{SynergyMechanic::ReturnWind, 6, "無痕"};
 
 struct RevolvingGuard : EffectFields
 {

@@ -44,12 +44,12 @@ constexpr AttributeBonus attributeBonuses[]{
     {"生命上限加成", "最大生命", BattleAttribute::MaxHp, doubledPoints},
     {"攻擊加成", "攻擊", BattleAttribute::Attack, doubledPoints},
     {"防禦加成", "防禦", BattleAttribute::Defence, doubledPoints},
-    {"速度加成", "速度", BattleAttribute::Speed, doubledPoints},
+    {"速度加成", "輕功", BattleAttribute::Speed, doubledPoints},
     {"生命上限百分比加成", "最大生命", BattleAttribute::MaxHp, doubledPercentage, AttributeOperation::PercentAdd},
     {"攻擊百分比加成", "攻擊", BattleAttribute::Attack, doubledPercentage, AttributeOperation::PercentAdd},
     {"防禦百分比加成", "防禦", BattleAttribute::Defence, doubledPercentage, AttributeOperation::PercentAdd},
-    {"速度百分比加成", "速度", BattleAttribute::Speed, percentage, AttributeOperation::PercentAdd},
-    {"控制抗性加成", "控制抗性", BattleAttribute::StaggerResistance, doubledPercentage, AttributeOperation::PercentagePointAdd},
+    {"速度百分比加成", "輕功", BattleAttribute::Speed, percentage, AttributeOperation::PercentAdd},
+    {"控制抗性加成", "控制抗性", BattleAttribute::ControlResistance, doubledPercentage, AttributeOperation::PercentagePointAdd},
     {"攻速加成", "攻速", BattleAttribute::AttackSpeed, percentage, AttributeOperation::PercentagePointAdd},
     {"回內加成", "內力回復量", BattleAttribute::MpRecoveryBonus, percentage, AttributeOperation::PercentagePointAdd},
     {"閃避率加成", "閃避率", BattleAttribute::DodgeChance, doubledPercentage},
@@ -161,7 +161,7 @@ struct CastTemporaryAttribute : EffectFields
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：{}{}，{}", Team ? "全隊" : "", compactAttributeDescription(Attributes[屬性], 百分比, true), style.duration(持續幀數));
 
-        return std::format("出招：{}{}{:+}%，持續{}{}", Team ? "全隊" : "", AttributeNames[屬性],
+        return std::format("出招：{}{}{:+}%，持續{}{}", Team ? "全隊" : "", battleAttributeInfo(Attributes[屬性]).label,
             百分比, style.duration(持續幀數), style == EffectDescriptionStyle::Full ? "；重複施加刷新時間" : "");
     }
 };
@@ -185,7 +185,7 @@ struct CastStackAttribute : EffectFields
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：{}，上限{}層", compactAttributeDescription(Attributes[屬性], 每層百分比, true), 層數上限);
 
-        return std::format("出招：{}{:+}%，上限{}層", AttributeNames[屬性], 每層百分比, 層數上限);
+        return std::format("出招：{}{:+}%，上限{}層", battleAttributeInfo(Attributes[屬性]).label, 每層百分比, 層數上限);
     }
 };
 
@@ -197,7 +197,7 @@ struct HitDefencePenalty : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {ModifyAttributeAction{.attribute = BattleAttribute::Defence,
                 .amount = EffectNumber{.flat = 防禦百分比},
@@ -209,9 +209,9 @@ struct HitDefencePenalty : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中使目標防禦{:+}%，持續{}；重複施加刷新持續時間", 防禦百分比, style.duration(持續幀數));
+            return std::format("主擊命中使目標防禦{:+}%，持續{}，重複命中刷新時間", 防禦百分比, style.duration(持續幀數));
         }
-        return std::format("命中：目標{:+}%防，{}", 防禦百分比, style.duration(持續幀數));
+        return std::format("主擊命中：目標{:+}%防，{}", 防禦百分比, style.duration(持續幀數));
     }
 };
 
@@ -322,7 +322,7 @@ struct BurningArea : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCast, .maxEvaluations = 1},
             .actions = {CreateAreaAction{.radiusTiles = {.base = EffectNumberBase::SourceStar,
                                              .flat = 基礎半徑格數,
@@ -347,14 +347,14 @@ struct BurningArea : EffectFields
         const auto duration = recoveryDurationDescription(style, 基礎持續幀數, 每星持續幀數);
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("每次出招首次命中時在目標位置建立半徑（{}）格的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
+            return std::format("每招主擊首次命中時在目標位置建立半徑（{}）格的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
                                radius,
                                duration,
                                style.duration(間隔幀數),
                                每星傷害, 每星目標生命上限百分比);
         }
         return std::format(
-            "首次命中：火區半徑（{}）格，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
+            "主擊首次命中：火區半徑（{}）格，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
             radius, duration, style.duration(間隔幀數), 每星傷害, 每星目標生命上限百分比);
     }
 };

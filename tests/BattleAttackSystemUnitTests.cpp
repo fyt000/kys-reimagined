@@ -1,4 +1,6 @@
 #include "battle/BattleAttackSystem.h"
+#include "battle/BattleHitResolver.h"
+#include "battle/BattleRuntimeRandom.h"
 #include "battle/BattleRuntimeUnits.h"
 #include "battle/BattlePresentation.h"
 #include "battle/BattleProjectileEvents.h"
@@ -9,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <initializer_list>
 #include <iterator>
@@ -70,7 +73,7 @@ struct TestAttackWorld : BattleAttackState
         const auto reservation = lifecycle.reserveAttack(cast.provenance.castId, {
             .origin = pending.origin,
             .rootAttack = pending.origin != BattleAttackOriginKind::Bounce,
-            .mainProjectile = pending.mainProjectile,
+            .mainHit = pending.mainHit,
             .sharedHitGroupId = pending.sharedHitGroupId,
             .propagation = pending.propagation,
         });
@@ -102,12 +105,13 @@ struct TestAttackWorld : BattleAttackState
         return events;
     }
 
-    std::pmr::vector<BattleAttackEvent> settle(int attackId, const BattleRuntimeUnits& units)
+    std::pmr::vector<BattleAttackEvent> settle(int attackId, const BattleRuntimeUnits& units,
+        std::span<const KysChess::ProjectileBounceAttackBehavior> paths = {})
     {
         std::pmr::vector<BattleAttackEvent> events;
         auto match = std::ranges::find(active, attackId, &BattleAttackInstance::id);
         REQUIRE(match != active.end());
-        settleHit(match - active.begin(), units, lifecycle, events);
+        settleHit(match - active.begin(), units, lifecycle, events, false, paths);
         return events;
     }
 
@@ -249,13 +253,13 @@ TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff bef
     hit.travelDecayPct = 30;
     hit.frame = 10;
     hit.payload.strengthPct = 20;
-    hit.payload.bounceDamageReductionPct = 25;
+    hit.bounceDamageReductionPct = 25;
     CHECK(hit.hitPotencyBasisPoints() == 1275);
     hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
     CHECK(hit.provenance.hitProcChancePct(150) == Catch::Approx(12.75));
     CHECK(hit.provenance.hitProcChancePct(-10) == 0.0);
     hit.payload.strengthPct = 30'000'000;
-    hit.payload.bounceDamageReductionPct = 0;
+    hit.bounceDamageReductionPct = 0;
     hit.frame = 1;
     hit.payload.totalFrame = 10;
     hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
@@ -311,68 +315,60 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
             CHECK(world.contact(event).hitPotencyBasisPoints() == 2300);
 }
 
-TEST_CASE("BattleAttackSystem_AppliesBouncePrimeOnlyToEligibleRequests", "[battle][attack][unit]")
+TEST_CASE("Each bounce effect starts at the original target alongside the native chain", "[battle][attack][conduction][bounce]")
 {
-    BattleAttackSpawnRequest request = spawnRequest();
-    request.initial.scriptedDamage = 10;
-    request.initial.payloadClass = BattleProjectilePayloadKind::ScriptedDamage;
-
-    CHECK_FALSE(tryApplyProjectileBouncePrime(request, { 2, 80, 30, 120 }));
-
-    CHECK(request.initial.bounces == BattleAttackBounceCounts{});
-    CHECK(request.initial.bounceChancePct == 0);
-    CHECK(request.initial.bounceRollPct == 0);
-    CHECK(request.initial.bounceRange == 0);
-}
-
-TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionAndPrimesWaves", "[battle][attack][wave]")
-{
+    auto world = attackWorld();
+    world.tagConfig.chain.travelDecayPct = 0;
+    world.tagConfig.chain.ultimateOpeningStrengthPct = 120;
     auto request = spawnRequest();
     request.initial.attackForm = BattleAttackForm::Chain;
-    request.initial.bounces.native = 2;
-    request.initial.bounceChancePct = 100;
-    request.initial.bounceRange = 220;
-    CHECK(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
-    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 2, 2 });
-    CHECK(request.initial.bounceChancePct == 100);
-    CHECK(request.initial.bounceRange == 220);
-    request.initial.delivery = BattleAttackDelivery::Effect;
-    request.initial.attackForm = BattleAttackForm::Fan;
-    CHECK(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
-    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 2, 4 });
-}
-
-TEST_CASE("Effect-added bounces resolve as secondary hits after native chain hops", "[battle][attack][conduction]")
-{
-    auto request = spawnRequest();
-    request.initial.position = { 0, 0, 0 };
-    request.initial.velocity = { 10, 0, 0 };
-    request.provenance.mainProjectile = true;
-    std::vector<bool> expectedMainHits{ true, false, false };
-    SECTION("Only bonus bounces") {}
-    SECTION("Native chain extended by bonus bounces")
-    {
-        request.initial.attackForm = BattleAttackForm::Chain;
-        request.initial.aimChainAt({20, 0});
-        request.initial.bounces.native = 2;
-        expectedMainHits = { true, true, true, false, false };
-    }
-    REQUIRE(tryApplyProjectileBouncePrime(request, { 2, 100, 0, 70 }));
-
-    auto world = attackWorld();
+    request.initial.position = {0, 0};
+    request.initial.aimChainAt({20, 0});
+    request.initial.remainingBounces = 2;
+    request.initial.bounceRange = 110;
+    request.initial.bounceDamageReductionPerBouncePct = 25;
+    request.provenance.cast.ultimate = true;
+    request.provenance.sharedHitGroupId = 7;
     world.spawn(std::move(request));
-    const auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0),
-        unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0), unit(6, 1, 260, 0) });
-    std::vector<bool> mainHits;
-    for (int frame = 0; frame < 5 * BattleChainTravelFrames; ++frame)
+    const auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0),
+        unit(3, 1, 80, 0), unit(4, 1, 150, 0), unit(5, 1, 200, 0)});
+    for (int frame = 1; frame < BattleChainTravelFrames; ++frame) world.tick(units);
+    REQUIRE(world.hasEvent(world.startFrame(units), BattleAttackEventType::Hit, 0, 2));
+    const std::array<KysChess::ProjectileBounceAttackBehavior, 3> paths{{
+        {3, 100, 59}, {1, 100, 60}, {2, 100, 70},
+    }};
+    const auto events = world.settle(0, units, paths);
+    CHECK(std::ranges::count(events, BattleAttackEventType::Bounce, &BattleAttackEvent::type) == 3);
+    REQUIRE(world.active.size() == 4);
+    CHECK(world.active[1].state.bounceRange == 110);
+    CHECK(world.active[2].state.bounceRange == 60);
+    CHECK(world.active[3].state.bounceRange == 70);
+    CHECK(world.active[1].state.remainingBounces == 1);
+    CHECK(world.active[2].state.remainingBounces == 0);
+    CHECK(world.active[3].state.remainingBounces == 1);
+    for (int i = 1; i <= 3; ++i)
     {
+        const auto& hop = world.active[i];
+        CHECK(hop.provenance.parentAttackId == world.active[0].provenance.attackId);
+        CHECK(hop.provenance.sharedHitGroupId == (i == 1 ? 7 : 0));
+        CHECK(hop.provenance.mainHit == (i == 1));
+        CHECK(hop.state.preferredTargetUnitId == 3);
+        CHECK(hop.state.position.x == 20);
+        CHECK(hop.hitUnitIds == std::vector{2});
+    }
+
+    std::vector<int> power;
+    std::vector<bool> mainHits;
+    for (int frame = 0; frame < 3 * BattleChainTravelFrames; ++frame)
         for (const auto& event : world.tick(units))
         {
-            if (event.type == BattleAttackEventType::Hit)
-                mainHits.push_back(world.active[event.attackIndex].provenance.mainProjectile);
+            if (event.type != BattleAttackEventType::Hit) continue;
+            const auto hit = world.contact(event);
+            power.push_back(static_cast<int>(hit.hitPotencyBasisPoints() / 100));
+            mainHits.push_back(hit.provenance.mainHit);
         }
-    }
-    CHECK(mainHits == expectedMainHits);
+    CHECK(power == std::vector{95, 95, 95, 70, 70});
+    CHECK(mainHits == std::vector{true, false, false, true, false});
 }
 
 TEST_CASE("Spawns assign sequential IDs and transfer the reserved attack to the live cast", "[battle][attack][lineage]")
@@ -741,9 +737,8 @@ TEST_CASE("A bounce opens work on the same cast only after settlement", "[battle
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 80, 0), unit(4, 1, 130, 0)});
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.velocity = {10, 0, 0};
-    projectile.state.bounces.native = 2;
+    projectile.state.remainingBounces = 2;
     projectile.state.bounceRange = 120;
-    projectile.state.bounceChancePct = 100;
     world.addAttack(std::move(projectile));
     auto events = world.startFrame(units);
     REQUIRE(world.hasEvent(events, BattleAttackEventType::Hit, 10, 2));
@@ -759,13 +754,13 @@ TEST_CASE("A bounce opens work on the same cast only after settlement", "[battle
     const auto& bounce = world.active.back();
     CHECK(source.finishReason);
     CHECK(source.contactQueue.empty());
-    CHECK(source.state.bounces.total() == 0);
+    CHECK(source.state.remainingBounces == 0);
     CHECK(bounce.id == 20);
     CHECK(bounce.state.preferredTargetUnitId == 3);
     CHECK(bounce.state.requirePreferredTarget);
     CHECK(bounce.state.totalFrame == BattleChainTravelFrames);
-    CHECK(bounce.state.bounces.native == 1);
-    CHECK(bounce.state.bounceDamageReductionPct == 25);
+    CHECK(bounce.state.remainingBounces == 1);
+    CHECK(bounce.state.totalBounceFalloffPct == 25);
     CHECK(bounce.state.position.x == Catch::Approx(20.0f));
     CHECK(bounce.state.velocity.x > 0.0f);
     CHECK(bounce.provenance.parentAttackId == source.provenance.attackId);
@@ -776,36 +771,54 @@ TEST_CASE("A bounce opens work on the same cast only after settlement", "[battle
     CHECK(world.active[events.front().bounceIndex].id == bounce.id);
 }
 
-TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attack][conduction]")
+TEST_CASE("Chain damage and hit potency fall by a fixed amount from the opening strength", "[battle][attack][conduction]")
 {
-    bool ultimate = false;
-    SECTION("Ordinary opening") {}
-    SECTION("Ultimate opening") { ultimate = true; }
     auto world = attackWorld();
+    world.tagConfig.chain.travelDecayPct = 0;
+    bool ultimate = false;
+    std::vector<int> expected{100, 75, 50, 25};
+    SECTION("Ordinary opening") {}
+    SECTION("Ultimate opening")
+    {
+        ultimate = true;
+        world.tagConfig.chain.ultimateOpeningStrengthPct = 120;
+        expected = {120, 95, 70, 45};
+    }
+    SECTION("A jump can still be stronger than an ordinary hit")
+    {
+        ultimate = true;
+        world.tagConfig.chain.ultimateOpeningStrengthPct = 140;
+        expected = {140, 115, 90, 65};
+    }
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0),
-        unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0)});
+        unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0), unit(6, 1, 260, 0)});
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.attackForm = BattleAttackForm::Chain;
-    projectile.state.bounceDamageReductionPerBouncePct = ultimate ? 15 : 25;
+    projectile.state.bounceDamageReductionPerBouncePct = 25;
     projectile.state.preferredTargetUnitId = 2;
     projectile.state.aimChainAt({20, 0});
-    projectile.state.bounces.native = 3;
+    projectile.state.remainingBounces = 3;
     projectile.state.bounceRange = 70;
-    projectile.state.bounceChancePct = 100;
     world.addAttack(std::move(projectile), {.cast = {.ultimate = ultimate}});
-    std::vector<int> reductions;
-    std::vector<int> strengths;
-    for (int frame = 1; frame <= 4 * BattleChainTravelFrames; ++frame)
+    BattleRuntimeRandom random(1u);
+    const BattleHitResolutionInput input{
+        .ignoreFacing = true, .attackerPosition = {-1, 0}, .defenderFacing = {1, 0},
+        .defenderMaxHp = 1000, .resolvedBaseDamage = 100,
+    };
+    std::vector<int> damage;
+    for (int frame = 1; frame <= 5 * BattleChainTravelFrames; ++frame)
         for (const auto& event : world.tick(units))
             if (event.type == BattleAttackEventType::Hit)
             {
-                CHECK(frame == (int(reductions.size()) + 1) * BattleChainTravelFrames);
-                const auto hit = world.contact(event);
-                reductions.push_back(hit.payload.bounceDamageReductionPct);
-                strengths.push_back(hit.payload.strengthPct);
+                CHECK(frame == (int(damage.size()) + 1) * BattleChainTravelFrames);
+                auto hit = world.contact(event);
+                const auto result = BattleHitResolver().resolve(hit, input, random);
+                REQUIRE_FALSE(result.damage.empty());
+                damage.push_back(result.damage.back().request.baseDamage);
+                CHECK(hit.hitPotencyBasisPoints() == damage.back() * 100);
+                CHECK(hit.provenance.mainHit);
             }
-    CHECK(reductions == (ultimate ? std::vector<int>{0, 15, 30, 45} : std::vector<int>{0, 25, 50, 75}));
-    CHECK(strengths == std::vector<int>{ultimate ? 130 : 100, 100, 100, 100});
+    CHECK(damage == expected);
 }
 
 TEST_CASE("Reflection returns the moving projectile and suppresses pending hits and bounces", "[battle][attack][projectile_reflection]")
@@ -814,9 +827,8 @@ TEST_CASE("Reflection returns the moving projectile and suppresses pending hits 
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 30, 0)});
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.through = true;
-    projectile.state.bounces = {2, 1};
+    projectile.state.remainingBounces = 3;
     projectile.state.bounceRange = 140;
-    projectile.state.bounceChancePct = 100;
     projectile.state.strengthPct = 175;
     projectile.spiral = BattleSpiralMotion{.center = {10, 0, 0}, .radius = 1, .radiusGrowth = 0.5f};
     world.addAttack(std::move(projectile));
@@ -828,7 +840,7 @@ TEST_CASE("Reflection returns the moving projectile and suppresses pending hits 
     CHECK(events.empty());
     REQUIRE(world.active.size() == 1);
     CHECK(world.active.front().finishReason == AttackFinishReason::ReflectedAtHit);
-    CHECK(reflected->initial.bounces == BattleAttackBounceCounts{2, 1});
+    CHECK(reflected->initial.remainingBounces == 3);
     CHECK(reflected->initial.strengthPct == 175);
     REQUIRE(reflected->spiral);
     CHECK(reflected->spiral->radius == Catch::Approx(1.5f));
@@ -840,8 +852,6 @@ TEST_CASE("BattleAttackSystem_BounceLastHitReportsChainEnded", "[battle][attack]
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0) });
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.bounceRange = 120;
-    projectile.state.bounceChancePct = 100;
-    projectile.state.bounceRollPct = 0;
     world.addAttack(std::move(projectile), {
         .origin = BattleAttackOriginKind::Bounce,
     });
@@ -857,21 +867,15 @@ TEST_CASE("A failed bounce consumes the projectile and reports no next target", 
     auto world = attackWorld();
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 80, 0)});
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounces.native = 2;
+    projectile.state.remainingBounces = 2;
     projectile.state.bounceRange = 120;
-    projectile.state.bounceChancePct = 100;
     SECTION("out of range") { projectile.state.bounceRange = 50; }
     SECTION("already hit") { projectile.hitUnitIds = {3}; }
-    SECTION("roll exactly at threshold")
-    {
-        projectile.state.bounceChancePct = 30;
-        projectile.state.bounceRollPct = 30;
-    }
     world.addAttack(std::move(projectile));
     auto events = world.tick(units);
     REQUIRE(world.active.size() == 1);
     CHECK(world.active.front().finishReason);
-    CHECK(world.active.front().state.bounces.total() == 0);
+    CHECK(world.active.front().state.remainingBounces == 0);
     CHECK(world.hasEvent(events, BattleAttackEventType::ChainNoTargetInRange, 10, 2));
 }
 
@@ -884,10 +888,8 @@ TEST_CASE("BattleAttackSystem_BounceCannotTriggerWithoutHitEvent", "[battle][att
         unit(3, 1, SceneHitRadius + SceneBounceSpawnDistance, 0),
     });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounces.native = 1;
+    projectile.state.remainingBounces = 1;
     projectile.state.bounceRange = static_cast<int>(SceneTileWidth * 4);
-    projectile.state.bounceChancePct = 100;
-    projectile.state.bounceRollPct = 0;
     world.addAttack(std::move(projectile));
 
     auto events = world.tick(units);
@@ -895,7 +897,7 @@ TEST_CASE("BattleAttackSystem_BounceCannotTriggerWithoutHitEvent", "[battle][att
     CHECK(!world.hasEvent(events, BattleAttackEventType::Hit, 10, 2));
     CHECK(!world.hasEvent(events, BattleAttackEventType::Bounce, 10, 3));
     REQUIRE(world.active.size() == 1);
-    CHECK(world.active[0].state.bounces.native == 1);
+    CHECK(world.active[0].state.remainingBounces == 1);
     CHECK_FALSE(world.active[0].finishReason);
 }
 
@@ -984,7 +986,7 @@ TEST_CASE("BattleAttackSystem_NonThroughWaveFollowUpStopsAfterOneSameFrameContac
     CHECK_FALSE(world.hasEvent(settle, BattleAttackEventType::Hit, 10, 3));
 }
 
-TEST_CASE("BattleAttackSystem_PrimedRingWaveSpawnsBounceSparkAndKeepsSweeping", "[battle][attack][unit][wave][bounce]")
+TEST_CASE("BattleAttackSystem_RingWaveSpawnsBounceAndKeepsSweeping", "[battle][attack][unit][wave][bounce]")
 {
     auto world = attackWorld();
     world.waveTargetRadius = 15.0;
@@ -1001,7 +1003,7 @@ TEST_CASE("BattleAttackSystem_PrimedRingWaveSpawnsBounceSparkAndKeepsSweeping", 
     request.initial.velocity = { 40.0f, 0.0f, 0.0f };
     request.initial.totalFrame = 10;
     request.initial.bounceDamageReductionPerBouncePct = 25;
-    REQUIRE(tryApplyProjectileBouncePrime(request, { .count = 2, .chancePct = 100, .rollPct = 0, .range = 120 }));
+    const std::array paths{KysChess::ProjectileBounceAttackBehavior{2, 100, 120}};
 
     auto wave = BattleAttackInstance{ std::move(request.initial) };
     wave.id = 10;
@@ -1010,14 +1012,14 @@ TEST_CASE("BattleAttackSystem_PrimedRingWaveSpawnsBounceSparkAndKeepsSweeping", 
 
     const auto tick1 = world.startFrame(units);
     REQUIRE(world.hasEvent(tick1, BattleAttackEventType::Hit, 10, 2));
-    const auto settle1 = world.settle(10, units);
+    const auto settle1 = world.settle(10, units, paths);
     CHECK(world.hasEvent(settle1, BattleAttackEventType::Bounce, 10, 4));
     REQUIRE(world.active.size() == 2);
     CHECK_FALSE(world.active[0].finishReason);
-    CHECK(world.active[0].state.bounces == BattleAttackBounceCounts{});
+    CHECK(world.active[0].state.remainingBounces == 0);
     CHECK(world.active[1].state.delivery == BattleAttackDelivery::Projectile);
     CHECK(world.active[1].state.attackForm == BattleAttackForm::Chain);
-    CHECK(world.active[1].state.bounceDamageReductionPct == 25);
+    CHECK(world.active[1].state.totalBounceFalloffPct == 25);
 
     const auto tick2 = world.tick(units);
     CHECK(world.hasEvent(tick2, BattleAttackEventType::Hit, 10, 4));
@@ -1068,7 +1070,7 @@ TEST_CASE("BattleAttackSystem_PiercingChainUltimateKeepsOpeningHitMultiplier", "
     projectile.state.strengthPct = 100;
     projectile.state.velocity = { 40.0f, 0.0f, 0.0f };
     projectile.state.totalFrame = 10;
-    world.addAttack(std::move(projectile), { .cast = { .ultimate = true }, .mainProjectile = true });
+    world.addAttack(std::move(projectile), { .cast = { .ultimate = true }, .mainHit = true });
 
     const auto tickEvents = world.startFrame(units);
     const auto firstHit = std::ranges::find_if(tickEvents, [](const auto& event) {
@@ -1102,17 +1104,14 @@ TEST_CASE("BattleAttackSystem_WaveOrdersSimultaneousContactsByDistanceBeforeUnit
     wave.state.velocity = { 40.0f, 0.0f, 0.0f };
     wave.state.totalFrame = 10;
     wave.state.travelOrigin = { 0.0f, 0.0f, 0.0f };
-    wave.state.bounces.bonus = 1;
-    wave.state.bounceRange = 120;
-    wave.state.bounceChancePct = 100;
-    wave.state.bounceRollPct = 0;
+    const std::array paths{KysChess::ProjectileBounceAttackBehavior{1, 100, 120}};
     world.addAttack(std::move(wave));
 
     const auto tickEvents = world.startFrame(units);
     REQUIRE(world.hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 3));
     CHECK_FALSE(world.hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 2));
 
-    const auto settle = world.settle(10, units);
+    const auto settle = world.settle(10, units, paths);
     CHECK(world.hasEvent(settle, BattleAttackEventType::Bounce, 10, 2));
     CHECK(world.hasEvent(settle, BattleAttackEventType::Hit, 10, 2));
     REQUIRE(world.active.size() == 2);

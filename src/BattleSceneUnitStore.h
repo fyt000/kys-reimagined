@@ -58,6 +58,11 @@ public:
         return runtime_session_->runtimeUnits();
     }
 
+    float projectileSpawnOffset() const
+    {
+        assert(runtime_session_);
+        return static_cast<float>(runtime_session_->runtime().castGeometry.projectileSpawnOffset);
+    }
 
     void setUnitShake(int unitId, int shake);
     void setFightFrames(int unitId, std::array<int, 5> fightFrames, std::string_view meleeContacts);

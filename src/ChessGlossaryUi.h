@@ -7,6 +7,41 @@
 
 namespace KysChess
 {
+inline constexpr auto chessValueColor = ChessUiStyle::context;
+
+inline constexpr Color chessTermColor(ChessTermCategory category)
+{
+    using namespace ChessUiStyle;
+    switch (category)
+    {
+    case ChessTermCategory::Mechanic: return gold;
+    case ChessTermCategory::Damage: return exclusive;
+    case ChessTermCategory::Benefit: return positive;
+    case ChessTermCategory::Debuff: return negative;
+    }
+    std::unreachable();
+}
+
+inline Color chessTopicColor(ChessGlossaryTopic topic)
+{
+    if (const auto* term = std::get_if<ChessTerm>(&topic))
+        return chessTermColor(chessTermDefinition(*term).category);
+    return chessValueColor;
+}
+
+inline std::optional<DisplayTextRange> nextChessValue(std::string_view text)
+{
+    constexpr std::string_view digits = "0123456789";
+    auto start = text.find_first_of(digits);
+    if (start == std::string_view::npos) return {};
+    auto end = text.find_first_not_of(digits, start);
+    if (start && (text[start - 1] == '+' || text[start - 1] == '-')) --start;
+    if (end < text.size() && text[end] == '.' && end + 1 < text.size() && digits.contains(text[end + 1]))
+        end = text.find_first_not_of(digits, end + 1);
+    if (end < text.size() && text[end] == '%') ++end;
+    return DisplayTextRange{start, std::min(end, text.size())};
+}
+
 struct ChessTermMark
 {
     ChessGlossaryTopic topic;

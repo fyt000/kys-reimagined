@@ -1,4 +1,5 @@
 #include "BattleCoreRescue.h"
+#include "../ChessSynergyRules.h"
 #include "BattleSynergies.h"
 #include "BattleCoreLogFormatting.h"
 
@@ -39,7 +40,7 @@ void applyTransferRescue(BattleRuntimeState& state, BattleFrameContext& frame, c
                 reduceEffectCommand(state, {metadata, ChangeResourceEffectCommand{.resource = BattleResource::Hp,
                     .amount = ally.vitals.maxHp / 10, .kind = ResourceChangeKind::Restore}, command.execution}, &frame);
                 reduceEffectCommand(state, {metadata, ChangeResourceEffectCommand{.resource = BattleResource::InvincibilityFrames,
-                    .amount = 10, .kind = ResourceChangeKind::Grant}, command.execution}, &frame);
+                    .amount = SynergyRules::rescueInvincibleFrames, .kind = ResourceChangeKind::Grant}, command.execution}, &frame);
             }
         }
     }
@@ -51,7 +52,7 @@ void applyTransferRescue(BattleRuntimeState& state, BattleFrameContext& frame, c
         const auto aim = [&](auto& requests)
         {
             for (auto& shot : requests)
-                if (shot.provenance.cast.castId == cast.castId && shot.provenance.mainProjectile)
+                if (shot.provenance.cast.castId == cast.castId && shot.provenance.mainHit)
                     shot.initial.primaryTargetUnitId = target;
         };
         aim(frame.spawns);
@@ -63,7 +64,7 @@ void applyTransferRescue(BattleRuntimeState& state, BattleFrameContext& frame, c
     {
         metadata.targetUnitId = target;
         reduceEffectCommand(state, {metadata, ApplyStatusAction{.status = BattleStatusKind::Stun,
-            .durationFrames = 50, .stack = EffectStackPolicy::Refresh}, command.execution}, &frame);
+            .durationFrames = SynergyRules::pullStunFrames, .stack = EffectStackPolicy::Refresh}, command.execution}, &frame);
     }
 }
 

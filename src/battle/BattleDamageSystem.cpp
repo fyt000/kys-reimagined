@@ -315,7 +315,7 @@ void loseHp(BattleRuntimeUnitRecord& target, int damage, bool triggerDefense,
 
 void applyHitStatuses(BattleRuntimeUnitRecord& target, const BattleDamageRequest& request, BattleDamageResult& result)
 {
-    // Immunity uses HP at contact, but shield resistance sees the shield left by protection.
+    // Control immunity uses HP at contact.
     if (target.invincible > 0) return;
     if (request.bleedStacks > 0)
     {
@@ -328,16 +328,13 @@ void applyHitStatuses(BattleRuntimeUnitRecord& target, const BattleDamageRequest
             result.bleedLimit = *target.status.find(BattleStatusKind::Bleed)->stackLimit;
         }
     }
-    const auto control = [&](int frames, EffectStackPolicy stack)
+    if (request.stunFrames > 0)
     {
-        if (frames <= 0) return 0;
         const auto applied = BattleStatusSystem::apply(target,
-            {.status = BattleStatusKind::Stun, .durationFrames = frames, .stack = stack},
+            {.status = BattleStatusKind::Stun, .durationFrames = request.stunFrames, .stack = request.stunStack},
             {.binding = {.ownerUnitId = request.attackerUnitId}});
-        return applied.applied ? applied.value : 0;
-    };
-    result.hitstunFrames = control(request.hitstunFrames, request.hitstunStack);
-    result.stunFrames = control(request.stunFrames, EffectStackPolicy::Independent);
+        if (applied.applied) result.stunFrames = applied.value;
+    }
 }
 
 int convertPoisonDamage(BattleRuntimeState& state, BattleRuntimeUnitRecord& owner, int damage)

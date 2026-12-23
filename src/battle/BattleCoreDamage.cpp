@@ -5,6 +5,7 @@
 #include "BattleCoreEffects.h"
 #include "BattleCoreLogFormatting.h"
 #include "BattleSynergies.h"
+#include "../ChessSynergyRules.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessVfxIds.h"
 #include "BattleAreaEffectSystem.h"
@@ -76,7 +77,7 @@ void applyDefeatMotion(
         record.motion.velocity = deathKickVelocity(projectileImpactDirection, damage.finalHpDamage);
         record.motion.acceleration = { 0, 0, state.movement.config.gravity };
     }
-    record.clearFrozen();
+    std::erase_if(record.status.statuses, [](const auto& status) { return isControlBattleStatus(status.kind); });
     record.meleeGuard.reset();
 }
 
@@ -237,8 +238,8 @@ BattleDamageModifiers damageModifiers(BattleRuntimeState& state, const BattleDam
     BattleDamageModifiers modifiers;
     auto& defender = state.units.require(request.defenderUnitId);
     collectDirectDamageModifiers(state, request, modifiers);
-    defender.status.freezeReductionPct = effectAdjustedAttribute(
-        state, defender.id, BattleAttribute::StaggerResistance, 0, request.attackerUnitId);
+    defender.status.controlResistancePct = effectAdjustedAttribute(
+        state, defender.id, BattleAttribute::ControlResistance, 0, request.attackerUnitId);
     if (request.attackerUnitId != OptionalDamageAttackerUnitId)
     {
         const auto& attacker = state.units.require(request.attackerUnitId);
@@ -371,7 +372,6 @@ void appendDamageEvents(
         frame.output.logEvents.push_back(std::move(log));
     };
     applied(Status::Bleed, "流血", damage.bleedStacks);
-    applied(Status::Hitstun, "眩暈（受擊）", damage.hitstunFrames);
     applied(Status::Stun, "眩暈", damage.stunFrames);
 
     if (damage.block == BattleDamageBlock::DualWield)
@@ -467,7 +467,7 @@ void expandFrameDamageFollowUpCommands(BattleRuntimeState& state, BattleFrameCon
         BattleAttackReservationRequest reservation{
             .origin = BattleAttackOriginKind::FollowUp,
             .rootAttack = followUp.ownsRootCast,
-            .mainProjectile = false,
+            .mainHit = false,
             .propagation = derivedAttackPropagation(followUp.cast.propagation),
         };
         if (followUp.sourceAttack)
@@ -504,7 +504,7 @@ bool applyFrameDefenderBlockCommands(
     const int luck = state.units.require(defender).damage.luckChancePct();
     const bool counter = state.random.combatChance(chance(BattleAttribute::CounterUltimateBlockChance), luck);
     const int protection = state.units.require(defender).synergy.protectorTier;
-    const int bonus = protection == 4 ? 25 : protection == 2 ? 15 : 0;
+    const int bonus = SynergyRules::protectorBlockPct(protection);
     const int blockChance = combineBattleBlockChancePct(chance(BattleAttribute::BlockChance) + bonus,
         areaAttributeDelta(state, defender, BattleAttribute::BlockChance));
     const bool blocked = blockChance > 0 && state.random.defensiveChance(blockChance, luck, state.random.nextPercent());
@@ -727,7 +727,7 @@ void applyDamageAndLifecycle(
         }
         const auto& hit = pendingDamage[pendingIndex];
         // Splash and follow-up hits from the same melee strike must resolve after the primary hit, even if their damage is higher.
-        if (const auto* attack = hit.creditedAttack(); attack && !attack->mainProjectile)
+        if (const auto* attack = hit.creditedAttack(); attack && !attack->mainHit)
         {
             for (std::size_t i = 0; i < pendingIndex; ++i)
             {

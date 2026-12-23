@@ -64,8 +64,6 @@ struct ChessBattleUnitAnalysis
     int poisonTicks{};
     int poisonDamage{};
     int bleedApplications{};
-    int hitstunApplications{};
-    int hitstunDurationFrames{};
     int stunApplications{};
     int stunDurationFrames{};
     int knockbackApplications{};

@@ -66,7 +66,6 @@ struct BattleCastSkillState
     int travelPct = 100;
     int actProperty = 0;
     int magicPower = 0;
-    int extraProjectileCount = 0;
     double reach{ };
     double blinkReach = 0.0;
     BattleAttackForm form = BattleAttackForm::Melee;

@@ -44,7 +44,7 @@ BattleAttackSpawnRequest baseAttack()
         BattleProjectilePayloadKind::Combat,
         BattleAttackReflectionLineageKind::Ordinary) };
     request.provenance.rootAttack = true;
-    request.provenance.mainProjectile = true;
+    request.provenance.mainHit = true;
     request.initial.attackSourceUnitId = 1;
     request.initial.skillId = 20;
     request.initial.totalFrame = 30;
@@ -105,7 +105,7 @@ TEST_CASE("BattleEffectAttackCastSystem expands Wuhu Shanxing into one shared-hi
     action.pattern.spreadDegrees = 180;
     action.strengthPct = 60;
     action.through = true;
-    action.mainProjectile = true;
+    action.mainHit = true;
     action.sameTargetHitLimit = 1;
     action.propagation = CastPropagationPolicy::SourceHitRulesOnly;
     const std::array commands{ attackCommand(action) };
@@ -143,7 +143,7 @@ TEST_CASE("BattleEffectAttackCastSystem appends Sanfen yu Liumai ceyi zhu dan",
         action.pattern.kind = AttackPatternKind::Flanks;
         action.pattern.projectileCount = projectileCount;
         action.pattern.spreadDegrees = 30;
-        action.mainProjectile = true;
+        action.mainHit = true;
         action.addToBaseAttack = true;
         action.propagation = CastPropagationPolicy::SourceHitRulesOnly;
         const std::array commands{ attackCommand(action) };
@@ -166,7 +166,7 @@ TEST_CASE("BattleEffectAttackCastSystem appends Sanfen yu Liumai ceyi zhu dan",
         REQUIRE(requests.size() == 4);
         for (std::size_t index = 1; index < requests.size(); ++index)
         {
-            CHECK(requests[index].provenance.mainProjectile);
+            CHECK(requests[index].provenance.mainHit);
         }
         checkVelocity(requests[1].initial.velocity, 9.914449, -1.305262);
         checkVelocity(requests[2].initial.velocity, 9.914449, 1.305262);
@@ -289,7 +289,7 @@ TEST_CASE("BattleEffectAttackCastSystem resolves selected multi-target and echo 
         action.pattern.kind = AttackPatternKind::EchoNearestOthers;
         action.pattern.projectileCount = 2;
         action.strengthPct = 50;
-        action.mainProjectile = false;
+        action.mainHit = false;
         action.targets = AttackTargetPolicy::SelectedTargets;
         action.addToBaseAttack = true;
         action.propagation = CastPropagationPolicy::NoEffectRules;
@@ -299,9 +299,9 @@ TEST_CASE("BattleEffectAttackCastSystem resolves selected multi-target and echo 
         BattleEffectAttackCastSystem::applyAttackCommands(input, requests, commands);
 
         REQUIRE(requests.size() == 3);
-        CHECK(requests[0].provenance.mainProjectile);
-        CHECK_FALSE(requests[1].provenance.mainProjectile);
-        CHECK_FALSE(requests[2].provenance.mainProjectile);
+        CHECK(requests[0].provenance.mainHit);
+        CHECK_FALSE(requests[1].provenance.mainHit);
+        CHECK_FALSE(requests[2].provenance.mainHit);
         CHECK(requests[1].initial.preferredTargetUnitId == 3);
         CHECK(requests[2].initial.preferredTargetUnitId == 4);
         for (int index : { 1, 2 })
@@ -323,7 +323,7 @@ TEST_CASE("BattleEffectAttackCastSystem attributes damage overrides to the corre
     action.pattern.projectileCount = 1;
     action.strengthPct = 80;
     action.tracking = true;
-    action.mainProjectile = false;
+    action.mainHit = false;
     action.sameTargetHitLimit = 2;
     action.targets = AttackTargetPolicy::SameTarget;
     action.propagation = CastPropagationPolicy::SuppressUltimateRules;
@@ -338,7 +338,7 @@ TEST_CASE("BattleEffectAttackCastSystem attributes damage overrides to the corre
     CHECK(extra.initial.preferredTargetUnitId == 4);
     CHECK(extra.initial.requirePreferredTarget);
     CHECK(extra.initial.track);
-    CHECK_FALSE(extra.provenance.mainProjectile);
+    CHECK_FALSE(extra.provenance.mainHit);
     CHECK(extra.initial.strengthPct == 80);
     CHECK(extra.initial.scriptedDamage == 800);
     CHECK(extra.initial.payloadClass
@@ -381,7 +381,7 @@ TEST_CASE("BattleEffectAttackCastSystem rebases Fuqi Daofa projectile to its sel
     action.pattern.kind = AttackPatternKind::Preserve;
     action.pattern.projectileCount = 1;
     action.strengthPct = 100;
-    action.mainProjectile = true;
+    action.mainHit = true;
     action.targets = AttackTargetPolicy::SameTarget;
     action.propagation = CastPropagationPolicy::SuppressUltimateRules;
     action.addToBaseAttack = true;
@@ -411,7 +411,7 @@ TEST_CASE("BattleEffectAttackCastSystem rebases Fuqi Daofa projectile to its sel
     CHECK_FALSE(allyAttack.provenance.cast.valid());
     CHECK(allyAttack.provenance.attackOrdinal == 0);
     CHECK_FALSE(allyAttack.provenance.rootAttack);
-    CHECK(allyAttack.provenance.mainProjectile);
+    CHECK(allyAttack.provenance.mainHit);
     CHECK(allyAttack.provenance.origin == BattleAttackOriginKind::CastDerived);
     REQUIRE(allyAttack.provenance.parentAttackId);
     CHECK(*allyAttack.provenance.parentAttackId == BattleAttackId{ 34 });
@@ -430,7 +430,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     auto input = ultimateCast(state);
     auto original = baseAttack();
     original.initial.delivery = BattleAttackDelivery::Contact;
-    original.initial.bounces = { 3, 1 };
+    original.initial.remainingBounces = 4;
     original.initial.scriptedBleedStacks = 3;
     original.initial.through = true;
     original.initial.strengthPct = 300;
@@ -439,7 +439,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     std::vector<BattleAttackSpawnRequest> requests{original};
     AttackModification action{
         .tracking = true,
-        .mainProjectile = false,
+        .mainHit = false,
         .targets = AttackTargetPolicy::SelectedTargets,
         .propagation = CastPropagationPolicy::NoEffectRules,
         .addToBaseAttack = true,
@@ -450,7 +450,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     BattleEffectAttackCastSystem::applyAttackCommands(input, requests, commands);
     REQUIRE(requests.size() == 2);
     const auto& shot = requests[1];
-    CHECK(requests[0].initial.bounces == BattleAttackBounceCounts{ 3, 1 });
+    CHECK(requests[0].initial.remainingBounces == 4);
     CHECK(shot.initial.delivery == BattleAttackDelivery::Projectile);
     CHECK(shot.initial.attackSourceUnitId == 5);
     CHECK(shot.initial.preferredTargetUnitId == 2);
@@ -463,7 +463,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     REQUIRE(shot.initial.potencySnapshot);
     CHECK(shot.initial.potencySnapshot->effectiveAttack == 240);
     CHECK(shot.initial.potencySnapshot->magicPower == 300);
-    CHECK(shot.initial.bounces == BattleAttackBounceCounts{});
+    CHECK(shot.initial.remainingBounces == 0);
     CHECK(shot.initial.scriptedBleedStacks == 0);
     CHECK_FALSE(shot.initial.through);
     CHECK_FALSE(shot.spiral);
@@ -485,7 +485,7 @@ TEST_CASE("Five wheel projectiles stay independent and do not concentrate on few
     auto state = castBattle();
     auto input = ultimateCast(state);
     auto original = baseAttack();
-    original.initial.bounces = { 2, 1 };
+    original.initial.remainingBounces = 3;
     original.initial.scriptedBleedStacks = 4;
     original.initial.strengthPct = 300;
     std::vector<BattleAttackSpawnRequest> requests{original};
@@ -501,7 +501,7 @@ TEST_CASE("Five wheel projectiles stay independent and do not concentrate on few
         const auto& shot = requests[i];
         CHECK(shot.initial.strengthPct == 40);
         CHECK(shot.initial.visualEffectId == KysChess::VFX_FIVE_WHEEL);
-        CHECK(shot.initial.bounces == BattleAttackBounceCounts{});
+        CHECK(shot.initial.remainingBounces == 0);
         CHECK(shot.initial.scriptedBleedStacks == 0);
         REQUIRE(shot.initial.potencySnapshot);
         CHECK(shot.initial.potencySnapshot->effectiveAttack == 200);

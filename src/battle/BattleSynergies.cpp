@@ -1,4 +1,5 @@
 #include "BattleSynergies.h"
+#include "../ChessSynergyRules.h"
 
 #include "BattleCoreDamage.h"
 #include "BattleMath.h"
@@ -61,12 +62,12 @@ void ensemble(BattleRuntimeState& state, BattleFrameContext& frame, const Battle
     const int tier = actor.synergy.ensembleTier;
     const auto source = sourceOf(actor, actor.synergy.ensembleComboId);
     auto& beats = state.teamSynergies[actor.team].beats;
-    const bool chorus = ++beats == 4;
+    const bool chorus = ++beats == SynergyRules::ensembleInterval;
     if (chorus) beats = 0;
     const bool harmony = !automatic && state.random.combatChance(25, actor.damage.luckChancePct());
     if (!harmony && !chorus) return;
-    if (harmony) appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, "和聲");
-    if (chorus) appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, tier == 6 ? "四藝合鳴" : "合奏");
+    if (harmony) appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, "全隊回內");
+    if (chorus) appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, "合奏");
     for (const auto& unit : state.units.live())
     {
         if (unit.team != actor.team)
@@ -76,7 +77,7 @@ void ensemble(BattleRuntimeState& state, BattleFrameContext& frame, const Battle
         }
         if (harmony)
             apply(state, frame, source, unit.id, ChangeResourceEffectCommand{.resource = BattleResource::Mp,
-                .amount = tier == 2 ? 9 : 16, .kind = ResourceChangeKind::Restore});
+                .amount = SynergyRules::ensembleMp(tier), .kind = ResourceChangeKind::Restore});
         if (chorus && tier >= 4)
             apply(state, frame, source, unit.id, ChangeResourceEffectCommand{.resource = BattleResource::Shield,
                 .amount = 50, .kind = ResourceChangeKind::RefreshToAtLeast});
@@ -112,19 +113,19 @@ void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const Battle
 {
     auto& facts = target.synergy;
     if (!target.alive || at < facts.chillReadyFrame) return;
-    const bool high = owner.synergy.frostTier == 5;
-    if (++facts.chill < (high ? 2 : 3))
+    const auto frost = SynergyRules::frost(owner.synergy.frostTier);
+    if (++facts.chill < frost.layers)
     {
         appendStatusEventLog(frame.output.logEvents, owner.id, target.id, std::format("寒氣{}層", facts.chill));
         return;
     }
     facts.chill = 0;
-    facts.chillReadyFrame = at + 240;
+    facts.chillReadyFrame = at + frost.cooldownFrames;
     const auto source = sourceOf(owner, owner.synergy.frostComboId);
     apply(state, frame, source, target.id, ApplyStatusAction{
-        .status = BattleStatusKind::Ice, .durationFrames = high ? 60 : 45}, at);
-    const int damage = static_cast<int>(std::int64_t{target.vitals.maxHp} * (high ? 100 : 75) / 1000);
-    effectDamage(state, frame, source, target.id, std::min(damage, high ? 200 : 150), "玄陰寒勁");
+        .status = BattleStatusKind::Ice, .durationFrames = frost.iceFrames}, at);
+    const int damage = static_cast<int>(std::int64_t{target.vitals.maxHp} * frost.damagePerThousand / 1000);
+    effectDamage(state, frame, source, target.id, std::min(damage, frost.damageCap), "玄陰寒勁");
 }
 
 }
@@ -145,7 +146,7 @@ void tickSynergies(BattleRuntimeState& state, BattleFrameContext& frame, int upc
     {
         const auto& owner = state.units.require(ownerId);
         const auto& center = state.units.require(id);
-        const double radius = owner.synergy.frostTier == 5 ? 3 * state.gridTransform.tileWidth : 0;
+        const double radius = SynergyRules::frost(owner.synergy.frostTier).spreadTiles * state.gridTransform.tileWidth;
         frame.output.visualEvents.push_back({.type = BattleVisualEventType::FrostBreak,
             .sourceUnitId = ownerId, .targetUnitId = id, .position = center.motion.position,
             .frostSpreadRadius = static_cast<float>(radius)});
@@ -173,15 +174,15 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
         if (cast.ultimate)
         {
             facts.upperVolume = !facts.upperVolume;
-            const bool team = facts.yinTier == 4;
+            const auto yin = SynergyRules::nineYin(facts.yinTier);
             for (auto& unit : state.units.live())
-                if (unit.id == actor.id || (team && unit.team == actor.team && unit.synergy.yinTier))
-                    unit.synergy.combinedUntil = state.movement.frame + (team ? 120 : 90);
-            appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, "雙卷合璧");
+                if (unit.id == actor.id || (yin.share && unit.team == actor.team && unit.synergy.yinTier))
+                    unit.synergy.combinedUntil = state.movement.frame + yin.combinedFrames;
+            appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, "兩卷同時生效");
         }
         release.lowerVolume = !facts.upperVolume || facts.combined(state.movement.frame);
     }
-    if (facts.windTier && ++facts.windReleases % (facts.windTier == 6 ? 2 : 3) == 0)
+    if (facts.windTier && ++facts.windReleases % SynergyRules::windInterval(facts.windTier) == 0)
     {
         release.windReady = true;
         release.windDamage = effectAndAreaAdjustedSpeed(state, actor.id, actor.stats.speed) * 3 / 10;
@@ -193,9 +194,9 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
     if (const auto* wound = actor.status.find(BattleStatusKind::InternalInjury))
     {
         const auto source = wound->source.binding;
-        const bool high = state.units.require(source.ownerUnitId).synergy.yinTier == 4;
+        const auto yin = SynergyRules::nineYin(state.units.require(source.ownerUnitId).synergy.yinTier);
         actor.status.clear(BattleStatusKind::InternalInjury);
-        const int amount = std::max(high ? 30 : 20, input.skill.magicPower * (high ? 9 : 6) / 100);
+        const int amount = std::max(yin.minimumDamage, input.skill.magicPower * yin.injuryPct / 100);
         effectDamage(state, frame, source, actor.id, amount, "內傷反噬");
         appendStatusEventLog(frame.output.logEvents, source.ownerUnitId, actor.id, "反噬");
     }
@@ -220,7 +221,7 @@ std::optional<BattleContactEffects> qualifyContact(BattleRuntimeState& state, Ba
 {
     const auto& attack = hit.provenance;
     auto& victim = state.units.require(hit.unitId);
-    if (!attack.mainProjectile || victim.invincible > 0 || hit.payload.isScriptedImpact()
+    if (!attack.mainHit || victim.invincible > 0 || hit.payload.isScriptedImpact()
         || !isStrikeDamage(hit.payload.damageKind)
         || !attack.cast.natural())
         return {};
@@ -306,12 +307,11 @@ void settleFeud(BattleRuntimeState& state, BattleFrameContext& frame, const Batt
             if (facts.feudTier == 4 && attacker.alive && attacker.synergy.markedByComboId < 0)
             {
                 attacker.synergy.markedByComboId = facts.feudComboId;
-                appendStatusEventLog(frame.output.logEvents, victim.id, attacker.id, "仇印");
+                appendStatusEventLog(frame.output.logEvents, victim.id, attacker.id, "標記仇敵");
             }
         }
     }
     if (victim.alive) return;
-    victim.status.clear(BattleStatusKind::Ice);
     victim.status.clear(BattleStatusKind::InternalInjury);
     facts.chill = 0;
     const int combo = std::exchange(facts.markedByComboId, -1);

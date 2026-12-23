@@ -264,8 +264,8 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
     {
         effects.rows.push_back({std::format("{}點 · {} · {}", threshold.requiredCount, threshold.name,
             threshold.active ? "已啟動" : "未啟動"), threshold.active ? positive : gold, true});
-        for (const auto& line : panelTextRowsForEffectDescription(threshold.effects))
-            effects.rows.push_back({.detail = {.text = line.text, .terms = line.terms, .glossary = line.glossary}});
+        for (auto& line : panelTextRowsForEffectDescription(threshold.effects))
+            effects.rows.push_back({.detail = std::move(line)});
     }
     item.overview = {std::move(members), std::move(effects)};
     return item;

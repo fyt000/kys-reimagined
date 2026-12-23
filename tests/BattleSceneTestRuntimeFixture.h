@@ -42,6 +42,7 @@ inline KysChess::Battle::BattleSetup makeSessionInput(
     input.units = std::move(units);
     input.rules.gridTransform = { 100.0, TestBattleCoordCount };
     input.rules.movementConfig.tileWidth = 100.0;
+    input.rules.castGeometry.projectileSpawnOffset = 72.0;
     return input;
 }
 

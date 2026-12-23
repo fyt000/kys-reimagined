@@ -371,8 +371,9 @@ void BattleSceneFrameApplier::spawnProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event);
-    // A bounce starts at the previous contact, not back at the caster's hand.
-    if (!existing && !event.bounceSpawn && event.attackForm != KysChess::Battle::BattleAttackForm::Melee && event.skillId >= 0)
+    // Delayed shots share the original release cue. Bounces start at the previous contact.
+    if (!existing && event.launch == KysChess::Battle::BattleProjectileLaunch::Cast
+        && event.attackForm != KysChess::Battle::BattleAttackForm::Melee && event.skillId >= 0)
     {
         const bool hasRelease = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
             { return active.FollowUnitId == event.sourceUnitId
@@ -496,6 +497,7 @@ void BattleSceneFrameApplier::expireProjectile(
 void BattleSceneFrameApplier::bounceProjectile(
     const KysChess::Battle::BattleVisualEvent& event) const
 {
+    if (event.through) return;
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event);
@@ -634,19 +636,30 @@ BattleAttackEffect* BattleSceneFrameApplier::findProjectile(int projectileAttack
 BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
     const KysChess::Battle::BattleVisualEvent& event) const
 {
+    using KysChess::Battle::BattleProjectileLaunch;
     assert(event.effectId >= 0);
 
     BattleAttackEffect effect;
     effect.VisualAttackId = event.effectId;
     effect.Frame = 0;
-    if (event.sourceUnitId >= 0)
+    if (event.launch == BattleProjectileLaunch::FollowUp)
+    {
+        // The caster may have moved or turned since release. Trace back from the saved spawn point.
+        assert(event.velocity.norm() > 0.01f);
+        auto direction = event.velocity;
+        direction.normTo(1.0f);
+        effect.HasLaunchPose = true;
+        effect.LaunchMuzzle = event.travelOrigin + direction * (BattleQiHandReach - bindings_.units.projectileSpawnOffset());
+    }
+    else if (event.sourceUnitId >= 0)
     {
         const auto& source = bindings_.units.requireRuntimeUnit(event.sourceUnitId);
         const bool melee = event.attackForm == KysChess::Battle::BattleAttackForm::Melee;
         auto direction = melee ? strikeDirection(event, source.motion) : source.motion.facing;
         if (melee) effect.RenderDirection = direction;
         else direction.normXYTo(1.0f);
-        effect.HasLaunchPose = !melee && !event.bounceSpawn && event.velocity.norm() > 0.01f;
+        effect.HasLaunchPose = !melee && event.launch != BattleProjectileLaunch::Bounce
+            && event.velocity.norm() > 0.01f;
         effect.LaunchMuzzle = source.motion.position + direction * BattleQiHandReach;
     }
     bindings_.attackEffects.push_back(std::move(effect));

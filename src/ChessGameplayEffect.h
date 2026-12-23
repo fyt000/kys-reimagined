@@ -5,10 +5,12 @@
 #include "ChessBattleTerms.h"
 #include "ChessDiagnostics.h"
 
+#include <format>
 #include <functional>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace YAML
@@ -31,16 +33,18 @@ public:
     using DurationFormatter = std::string (*)(int);
 
     EffectDescriptionContext(EffectDescriptionStyle style,
-        DurationFormatter formatDuration = BattleTerms::formatBattleSeconds)
-        : style_(style), formatDuration_(formatDuration) {}
+        DurationFormatter formatDuration = BattleTerms::formatBattleSeconds, std::string_view hitChanceLabel = "機率")
+        : style_(style), formatDuration_(formatDuration), hitChanceLabel_(hitChanceLabel) {}
 
     bool operator==(EffectDescriptionStyle style) const { return style_ == style; }
     std::string duration(int frames) const { return formatDuration_(frames); }
-    EffectDescriptionContext withStyle(EffectDescriptionStyle style) const { return {style, formatDuration_}; }
+    std::string hitChance(int percent) const { return std::format("{}%{}", percent, hitChanceLabel_); }
+    EffectDescriptionContext withStyle(EffectDescriptionStyle style) const { return {style, formatDuration_, hitChanceLabel_}; }
 
 private:
     EffectDescriptionStyle style_;
     DurationFormatter formatDuration_;
+    std::string_view hitChanceLabel_;
 };
 
 // Immutable gameplay definition. Compiled rules feed the existing battle scheduler; descriptions read only this definition.

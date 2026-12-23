@@ -82,7 +82,7 @@ TEST_CASE("battle analysis exports raw frame durations from seconds-formatted st
         BattleStatusSemanticId::AttributeModifier, BattleResourceSemanticId::None, 35);
     builder.recordStatus(&source, &target, BattleLogCategory::Status,
         BattleLogPerspective::Targeted, logStatusFrames("眩暈", 12), 2,
-        BattleStatusSemanticId::Hitstun);
+        BattleStatusSemanticId::Stun);
     battle.report = builder.report();
 
     const auto dto = ProtocolDetail::battleResultDto(*content, prepared, battle,

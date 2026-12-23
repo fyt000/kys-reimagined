@@ -99,6 +99,7 @@ void populateAbilities(const ChessGameContent& content, const PreparedChessBattl
             assert(combo != content.combos().end());
             loadout.activeComboRules.push_back(combo->thresholds[synergy.activeThresholdIndex].rules);
         }
+        unit.disguised = loadout.disguised();
         unit.abilities = chessAbilitiesForRoleStar(content, *content.role(unit.roleId),
             unit.star, descriptionStyle, loadout, unit.tier);
     }

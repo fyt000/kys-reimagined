@@ -452,7 +452,7 @@ void advanceRuntimeUnits(BattleRuntimeState& state)
     for (auto& record : state.units.live())
     {
         assert(record.animation.cooldown >= 0 && record.physicalPower >= 0);
-        if (record.animation.cooldown > 0 && !record.frozen()) --record.animation.cooldown;
+        if (record.animation.cooldown > 0 && !record.controlled()) --record.animation.cooldown;
         if (record.animation.cooldown == 0)
         {
             record.animation = {};
@@ -544,7 +544,7 @@ void reserveEffectAttack(
             .parentAttackId = request.provenance.parentAttackId,
             .origin = request.provenance.origin,
             .rootAttack = request.provenance.rootAttack,
-            .mainProjectile = request.provenance.mainProjectile,
+            .mainHit = request.provenance.mainHit,
             .sharedHitGroupId = request.provenance.sharedHitGroupId,
             .propagation = request.provenance.propagation,
         });
@@ -557,8 +557,17 @@ void reserveEffectRootCastAttacks(
     const BattleCastStart& start,
     std::span<BattleAttackSpawnRequest> requests)
 {
+    // Only the first blade reserves the root, but any blade sharing its hit limit
+    // can deliver the initial attack to the intended target.
+    SharedHitGroupId rootGroup{};
     for (auto& request : requests)
+    {
+        auto& attack = request.provenance;
+        if (attack.rootAttack) rootGroup = attack.sharedHitGroupId;
+        else if (rootGroup && attack.sharedHitGroupId == rootGroup)
+            attack.origin = BattleAttackOriginKind::Initial;
         reserveEffectAttack(lifecycle, start.provenance, request);
+    }
 }
 
 void completeEffectDamageContinuation(

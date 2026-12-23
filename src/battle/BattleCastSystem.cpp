@@ -2,10 +2,8 @@
 #include "BattleAttackForm.h"
 
 #include "BattleLogSegments.h"
-#include "../Find.h"
 #include "BattleMath.h"
 #include "BattleCombatIntent.h"
-#include "BattleRuntimeRandom.h"
 #include "BattleRuntimeState.h"
 #include "BattleFrameContext.h"
 
@@ -213,35 +211,34 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
     const auto facing = input.facing();
     auto request = makeBaseRequest(input, operationType, kind, facing);
     auto& hit = request.initial;
-    const auto form = deliveredForm(selectedSkill, operationType);
+    const bool primary = kind == BattleAttackCastSubrequestKind::SkillHit;
+    const auto form = primary ? deliveredForm(selectedSkill, operationType) : BattleAttackForm::Ranged;
     hit.attackForm = form;
     const bool ultimate = input.ultimate;
-    const bool primary = kind == BattleAttackCastSubrequestKind::SkillHit;
     const auto& tags = input.state.attacks.tagConfig;
     const auto& config = input.state.castConfig;
+    hit.bounceDamageReductionPerBouncePct = tags.chain.normalFalloffPct;
     if (form == BattleAttackForm::Melee)
     {
         const bool strengthened = input.unit.operationCount >= config.strengthenedMeleeOperationCountThreshold;
         hit.totalFrame = config.meleeHitTotalFrame;
-        if (ultimate || (primary && strengthened))
+        if (ultimate || strengthened)
         {
             hit.totalFrame = config.strengthenedMeleeTotalFrame;
             hit.track = true;
             hit.velocity = scaled(facing, strengthenedMeleeSpeed(config, selectedSkill));
             hit.strengthPct = config.strengthenedMeleeStrengthPct;
         }
-        hit.sharedMeleeSplashCount = (ultimate ? 1 : 0) + (primary ? selectedSkill.extraProjectileCount : 0);
+        hit.sharedMeleeSplashCount = ultimate ? 1 : 0;
         return request;
     }
-    hit.bounceDamageReductionPerBouncePct = tags.chain.normalFalloffPct;
     if (form == BattleAttackForm::Chain)
     {
         const auto chain = battleChainDelivery(tags.chain, ultimate);
         hit.aimChainAt(input.target.motion.position);
-        hit.bounces.native = chain.bounceCount;
+        hit.remainingBounces = chain.bounceCount;
         hit.bounceDamageReductionPerBouncePct = chain.damageReductionPerBouncePct;
         hit.bounceRange = chain.bounceRange;
-        hit.bounceChancePct = 100;
     }
     else
     {
@@ -262,11 +259,13 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
                 if (ultimate) hit.strengthPct += tags.ring.ultimateBonusPct;
             }
         }
-        if (primary) hit.preferredTargetUnitId = -1;
+        hit.preferredTargetUnitId = OptionalPreferredTargetUnitId;
     }
-    if (primary) hit.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
-    const auto followUp = tags.followUp(form, ultimate);
-    hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), followUp.count, followUp.strengthPct);
+    if (primary)
+    {
+        const auto followUp = tags.followUp(form, ultimate);
+        hit.additionalHitStrengthPcts.assign(followUp.count, followUp.strengthPct);
+    }
     return request;
 }
 
@@ -445,7 +444,7 @@ void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternat
         requests,
         [](const BattleAttackSpawnRequest& request)
         {
-            return request.provenance.mainProjectile;
+            return request.provenance.mainHit;
         });
     assert(prototype != requests.end());
 
@@ -454,16 +453,14 @@ void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternat
     followUp.initial.roleAttackEchoActType = normalAttackActType;
     followUp.initial.skillName = "左右互搏";
     followUp.provenance.rootAttack = false;
-    followUp.provenance.mainProjectile = false;
+    followUp.provenance.mainHit = false;
     followUp.provenance.propagation = CastPropagationPolicy::SuppressUltimateRules;
     followUp.provenance.origin = BattleAttackOriginKind::FollowUp;
     followUp.provenance.parentAttackId.reset();
     followUp.provenance.sharedHitGroupId = 0;
     followUp.initial.suppressNearbyTrackingProjectileProc = true;
-    followUp.initial.bounces = {};
+    followUp.initial.remainingBounces = 0;
     followUp.initial.bounceRange = 0;
-    followUp.initial.bounceChancePct = 0;
-    followUp.initial.bounceRollPct = 0;
     followUp.initial.strengthPct = followUp.initial.strengthPct * behavior.damagePct / 100;
     followUp.initialFrame = 0;
     followUp.spawnDelayFrames = behavior.delayFrames;
@@ -474,37 +471,20 @@ void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternat
     requests.push_back(std::move(followUp));
 }
 
-void BattleCastInput::primeProjectileBounces(std::span<BattleAttackSpawnRequest> requests,
-    const BattleAttackBouncePrime& prime) const
+void BattleCastInput::appendUltimateProjectiles(std::vector<BattleAttackSpawnRequest>& requests, int count) const
 {
-    if (prime.count <= 0) return;
-    auto& random = state.random;
-    std::optional<int> retryRoll;
-    for (auto& request : requests)
-    {
-        if (!tryApplyProjectileBouncePrime(request, prime))
-        {
-            continue;
-        }
-        const int chancePct = request.initial.bounceChancePct;
-        if (chancePct <= 0 || prime.rollPct < chancePct)
-        {
-            continue;
-        }
-        // Draw one retry sample per cast; each projectile tests against its own probability threshold.
-        if (!retryRoll)
-        {
-            retryRoll = random.combatChanceRetry(
-                unit.damage.luckChancePct(), prime.rollPct, [&]
-                {
-                    return random.nextInt(100);
-                });
-        }
-        if (*retryRoll < chancePct)
-        {
-            request.initial.bounceRollPct = *retryRoll;
-        }
-    }
+    assert(ultimate && count > 0);
+    auto shot = makeSkillRequest(*this, BattleOperationType::RangedProjectile,
+        BattleAttackCastSubrequestKind::ExtraProjectile);
+    shot.provenance.mainHit = false;
+    shot.provenance.origin = BattleAttackOriginKind::FollowUp;
+    shot.provenance.propagation = CastPropagationPolicy::SourceHitRulesOnly;
+    shot.initial.suppressNearbyTrackingProjectileProc = true;
+    // Keep the release aim and leave three playback frames between shots at 2x.
+    constexpr int intervalFrames = 6;
+    requests.reserve(requests.size() + count);
+    for (int i = 1; i <= count; ++i)
+        requests.emplace_back(shot).spawnDelayFrames = i * intervalFrames;
 }
 
 }  // namespace KysChess::Battle

@@ -118,6 +118,7 @@ struct BattleHitResolutionInput
     int randomDamageVariance = 0;
     std::vector<BattleKnockbackProcDescriptor> knockbackProcs;
     std::vector<BattleNearbyTrackingProcDescriptor> nearbyTrackingProcs;
+    std::vector<ProjectileBounceAttackBehavior> bounceProcs;
 
     BattleFixed shapeDamage(const BattleAttackHit& event) const;
 };
@@ -127,6 +128,7 @@ struct BattleHitResolutionResult
     std::vector<BattlePendingDamageIntent> damage;
     std::vector<BattleKnockbackCommand> knockbacks;
     std::vector<BattleNearbyTrackingProcDescriptor> tracking;
+    std::vector<ProjectileBounceAttackBehavior> bouncePaths;
     std::vector<BattleLogEvent> logEvents;
     bool reflected{};
 };

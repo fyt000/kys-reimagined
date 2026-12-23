@@ -73,7 +73,7 @@ TEST_CASE("Chill qualifies once per cast and freezes independently from burst da
     {
         target.vitals.hp = 180;
         settleContact(fight.state, fight.frame, 0, 1, *contact);
-        CHECK_FALSE(target.frozen());
+        CHECK_FALSE(target.controlled());
         applyDamageAndLifecycle(fight.state, fight.frame);
         CHECK(target.vitals.hp == 100);
     }
@@ -138,7 +138,7 @@ TEST_CASE("Ice expires separately from stun and only natural thaw spreads within
         CHECK(fight.state.pending.damage.empty());
     }
     CHECK_FALSE(center.status.has(BattleStatusKind::Ice));
-    CHECK(center.frozenFrames() == 30);
+    CHECK(center.status.remainingFrames(BattleStatusKind::Stun) == 30);
 }
 
 TEST_CASE("The lower volume snapshots on release and backlash consumes one cleansable wound", "[battle][synergy]")
@@ -210,8 +210,8 @@ TEST_CASE("Automatic releases advance the same ensemble beat without harmony rol
     CHECK(fight.unit(0).animation.cooldown == 10);
     CHECK(fight.unit(1).animation.cooldown == 0);
     CHECK(fight.unit(2).animation.cooldown == 0);
-    CHECK(fight.unit(0).frozen());
-    CHECK(fight.unit(1).frozen());
+    CHECK(fight.unit(0).controlled());
+    CHECK(fight.unit(1).controlled());
     CHECK_FALSE(fight.unit(1).status.has(BattleStatusKind::InternalInjury));
     REQUIRE(fight.state.pending.damage.size() == 1);
     CHECK(fight.state.pending.damage.back().request.baseDamage == 1);

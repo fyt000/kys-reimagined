@@ -136,6 +136,89 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }
 
+TEST_CASE("Synergy and rescue descriptions expose their actual durations and shared terms", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured(R"(
+- {類型: 寒氣入體}
+- {類型: 冰封連環}
+- {類型: 分卷同修}
+- {類型: 雙卷合璧}
+- {類型: 乾坤救援}
+- {類型: 出招全隊解控}
+)");
+    const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, EffectDescriptionStyle::Compact));
+    REQUIRE(rows.size() == 6);
+    std::vector<int> durations;
+    for (const auto& row : rows)
+        for (const auto& term : row.terms)
+            if (const auto* link = std::get_if<ChessDurationLink>(&term.topic)) durations.push_back(link->frames);
+    CHECK(durations == std::vector{45, 240, 60, 240, 90, 120, 10, 50});
+    CHECK(rows[0].text.contains("滿3層"));
+    CHECK(rows[1].text.contains("滿2層"));
+    CHECK(rows[1].text.contains("3格內"));
+    CHECK(rows[2].text.contains("自己的兩卷"));
+    CHECK(rows[3].text.contains("全體成員的兩卷"));
+    for (const auto i : {2, 3})
+        CHECK(std::ranges::contains(rows[i].terms, ChessGlossaryTopic{ChessTerm::EffectDamage}, &ChessTermSpan::topic));
+    CHECK(rows[5].text.contains("眩暈與冰封"));
+    REQUIRE(rows[5].terms.size() == 2);
+    CHECK(rows[5].terms[0].topic == ChessGlossaryTopic{ChessTerm::Stun});
+    CHECK(rows[5].terms[1].topic == ChessGlossaryTopic{ChessTerm::Ice});
+}
+
+TEST_CASE("Poison puts the hit chance explanation on the linked word", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured("[{類型: 機率命中施毒, 機率百分比: 100, 中毒次數: 3, 生命傷害百分比: 7}]");
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+    {
+        const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, style));
+        REQUIRE(rows.size() == 1);
+        const auto& row = rows.front();
+        CHECK(row.text == "命中有100%機率施毒，每0.5秒造成目標當前生命7%的中毒傷害，共3次");
+        auto link = std::ranges::find(row.terms, ChessGlossaryTopic{ChessTerm::Chance}, &ChessTermSpan::topic);
+        REQUIRE(link != row.terms.end());
+        CHECK(row.text.substr(link->start, link->end - link->start) == "機率");
+    }
+}
+
+TEST_CASE("Only attacker hit chances link to the power explanation", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured(R"(
+- {類型: 命中降低敵方攻速, 機率百分比: 35, 攻速降低百分比: 15, 持續幀數: 60}
+- {類型: 受擊降低敵方攻速, 機率百分比: 35, 攻速降低百分比: 15, 持續幀數: 60}
+- {類型: 機率出招全隊回內, 機率百分比: 35, 內力: 10}
+)");
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+    {
+        const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, style));
+        REQUIRE(rows.size() == effects.size());
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            CHECK(rows[i].text.contains("35%機率"));
+            CHECK(std::ranges::contains(rows[i].terms, ChessGlossaryTopic{ChessTerm::Chance}, &ChessTermSpan::topic) == (i == 0));
+        }
+    }
+}
+
+TEST_CASE("Bounce and ultimate projectile descriptions distinguish their triggers", "[chess][effects][description][bounce]")
+{
+    const auto effects = configured(R"(
+- {類型: 攻擊機率彈射, 追加命中次數: 2, 機率百分比: 37, 範圍像素: 160}
+- {類型: 絕招追加彈道, 彈道數: 3}
+)");
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+    {
+        const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, style));
+        REQUIRE(rows.size() == 2);
+        CHECK(rows[0].text == "主擊命中原目標時，有37%機率彈射，最多2跳\n每跳選160像素內最近的敵人，不重複命中");
+        CHECK(std::ranges::contains(rows[0].terms, ChessGlossaryTopic{ChessTerm::MainHit}, &ChessTermSpan::topic));
+        CHECK_FALSE(std::ranges::contains(rows[0].terms, ChessGlossaryTopic{ChessTerm::Chance}, &ChessTermSpan::topic));
+        CHECK(rows[1].text == "施放絕招時，向主目標多射出3枚貫穿彈，不算主擊");
+        for (auto term : {ChessTerm::Pierce, ChessTerm::MainHit})
+            CHECK(std::ranges::contains(rows[1].terms, ChessGlossaryTopic{term}, &ChessTermSpan::topic));
+    }
+}
+
 TEST_CASE("Reflection descriptions distinguish the damage ratio from the projectile chance", "[chess][effects][description]")
 {
     const auto effects = configured(R"(
@@ -204,8 +287,8 @@ TEST_CASE("Descriptions distinguish damage channels and explain debuff consequen
     const auto text = joinEffectDescriptionRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
     CHECK(text.find("傷害+15點") != std::string::npos);
     CHECK(text.find("每星100純粹傷害") != std::string::npos);
-    CHECK(text.find("無法恢復生命且速度降低25%") != std::string::npos);
-    CHECK(text.find("承受傷害增加25%、受到治療減少75%") != std::string::npos);
+    CHECK(text.contains("主擊命中後，目標無法回復生命、輕功降低25%"));
+    CHECK(text.contains("主擊命中後，目標受到的傷害+25%、生命回復量-75%"));
     CHECK(text.find("寒毒") == std::string::npos);
     CHECK(text.find("枯骨") == std::string::npos);
 }
@@ -221,11 +304,11 @@ TEST_CASE("Compact cards omit terminal punctuation and retain mechanical qualifi
     REQUIRE(rows.size() == 3);
     for (const auto& row : rows) CHECK_FALSE(row.ends_with("。"));
     CHECK(rows[0] == "每次承受傷害-15點");
-    CHECK(rows[1] == "命中：禁療、速度-25%，1.5秒");
+    CHECK(rows[1] == "主擊命中後，目標無法回復生命、輕功降低25%，持續1.5秒");
     CHECK(rows[2] == "出招：血比最低5名友軍，下次承傷≤血上限15%");
     const auto full = joinEffectDescriptionRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
     CHECK(full.contains(rows[0]));
-    CHECK(full.find("無法恢復生命且速度降低25%") != std::string::npos);
+    CHECK(full.contains(rows[1]));
     CHECK(full.find("每人抵擋一次傷害") != std::string::npos);
 }
 

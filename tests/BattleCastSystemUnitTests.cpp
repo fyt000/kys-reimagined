@@ -197,7 +197,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         CHECK(normalRing.velocity.norm() * normalRing.totalFrame == Catch::Approx(240));
         const auto chain = cast(operation, Chain, true);
         const auto ordinaryChain = cast(operation, Chain, false);
-        CHECK(chain.bounces.native == ordinaryChain.bounces.native + 1);
+        CHECK(chain.remainingBounces == ordinaryChain.remainingBounces + 1);
         CHECK(ordinaryChain.bounceDamageReductionPerBouncePct == 25);
         CHECK(chain.bounceDamageReductionPerBouncePct == 15);
         CHECK(chain.additionalHitStrengthPcts.empty());
@@ -208,27 +208,55 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
     CHECK(cast(BattleOperationType::RangedProjectile, Ring, true).additionalHitStrengthPcts.empty());
     const auto melee = cast(BattleOperationType::Melee, Chain, true);
     CHECK(melee.sharedMeleeSplashCount == 1);
-    CHECK(melee.bounces == BattleAttackBounceCounts{});
+    CHECK(melee.remainingBounces == 0);
 }
 
-TEST_CASE("Ranged contact bonuses stay on one projectile at either speed", "[battle][cast]")
+TEST_CASE("Every ultimate form can launch separate piercing shots at its target", "[battle][cast][bounce]")
 {
+    using enum BattleAttackForm;
     auto state = castingDuel(BattleOperationType::RangedProjectile);
-    auto input = duelCast(state, { .id = 1, .selectDistance = 5, .extraProjectileCount = 2,
-        .form = BattleAttackForm::Ranged }, true);
-    for (int speed : { 100, 200 })
+    for (auto form : {Melee, Ranged, Fan, Ring, Chain})
     {
-        input.skill.projectileSpeedMultiplierPct = speed;
-        const auto requests = input.release(BattleOperationType::RangedProjectile);
-        REQUIRE(requests.size() == 1);
-        const auto& projectile = requests.front().initial;
-        CHECK(projectile.position.x == input.position.x + 72);
-        CHECK(projectile.velocity.norm() == Catch::Approx(12 * speed / 100));
-        CHECK(projectile.totalFrame == (speed == 100 ? 27 : 13));
-        CHECK(projectile.additionalHitStrengthPcts == std::vector<int>{ 100, 100, 35, 35, 35 });
+        CAPTURE(static_cast<int>(form));
+        auto input = duelCast(state, {.id = 1, .selectDistance = 5, .projectileSpeedMultiplierPct = 150,
+            .form = form}, true);
+        auto requests = input.release(input.skill.operation());
+        input.appendUltimateProjectiles(requests, 2);
+        REQUIRE(requests.size() == 3);
+        const auto& main = requests.front();
+        CHECK(main.initial.attackForm == form);
+        CHECK(main.spawnDelayFrames == 0);
+        CHECK(main.provenance.mainHit);
+        CHECK(main.initial.sharedMeleeSplashCount == (form == Melee ? 1 : 0));
+        CHECK(main.initial.additionalHitStrengthPcts.size() == (form == Ranged ? 3 : 0));
+        CHECK((main.initial.remainingBounces > 0) == (form == Chain));
+
+        input.skill.form = Ranged;
+        const auto standard = input.release(BattleOperationType::RangedProjectile).front().initial;
+        for (int i : {1, 2})
+        {
+            const auto& shot = requests[i];
+            CHECK(shot.spawnDelayFrames == i * 6);
+            CHECK_FALSE(shot.provenance.mainHit);
+            CHECK_FALSE(shot.provenance.rootAttack);
+            CHECK(shot.provenance.propagation == CastPropagationPolicy::SourceHitRulesOnly);
+            CHECK(shot.initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
+            CHECK(shot.initial.primaryTargetUnitId == input.target.id);
+            CHECK(shot.initial.preferredTargetUnitId == OptionalPreferredTargetUnitId);
+            CHECK(shot.initial.attackForm == Ranged);
+            CHECK(shot.initial.operationType == BattleOperationType::RangedProjectile);
+            CHECK(shot.initial.delivery == BattleAttackDelivery::Projectile);
+            CHECK(shot.initial.through);
+            CHECK_FALSE(shot.initial.track);
+            CHECK(shot.initial.totalFrame == standard.totalFrame);
+            CHECK(shot.initial.velocity.x == standard.velocity.x);
+            CHECK(shot.initial.velocity.y == standard.velocity.y);
+            CHECK(shot.initial.strengthPct == 100);
+            CHECK(shot.initial.additionalHitStrengthPcts.empty());
+            CHECK(shot.initial.sharedMeleeSplashCount == 0);
+            CHECK(shot.initial.remainingBounces == 0);
+        }
     }
-    const auto melee = input.release(BattleOperationType::Melee);
-    CHECK(melee.front().initial.sharedMeleeSplashCount == 3);
 }
 
 TEST_CASE("Blink recalculates chain flight for the primary and the alternate target", "[battle][cast][blink]")
@@ -260,26 +288,6 @@ TEST_CASE("Blink recalculates chain flight for the primary and the alternate tar
         const auto end = hit.position + hit.velocity * float(hit.totalFrame);
         CHECK(end.x == Catch::Approx(expected.x).margin(0.0001));
         CHECK(end.y == Catch::Approx(expected.y).margin(0.0001));
-    }
-}
-
-TEST_CASE("One luck retry is shared across projectiles with different bounce thresholds", "[battle][cast][gambler]")
-{
-    for (int higherIndex : { 0, 1 })
-    for (int roll : { 80, 55 })
-    {
-        auto state = castingDuel(BattleOperationType::RangedProjectile);
-        state.units.require(0).damage.lethalRecovery = BattleLethalRecovery{ 100, 1, 120 };
-        BattleAttackSpawnRequest projectile{ ordinaryProjectilePayload() };
-        projectile.initial.attackSourceUnitId = 0;
-        projectile.initial.operationType = BattleOperationType::RangedProjectile;
-        std::array attacks{ projectile, projectile };
-        attacks[higherIndex].initial.bounceChancePct = 60;
-        duelCast(state, { .id = 1 }, false).primeProjectileBounces(attacks, { .count = 2, .chancePct = 30, .rollPct = roll, .range = 100 });
-        CHECK(attacks[1 - higherIndex].initial.bounceRollPct == roll);
-        CHECK(attacks[higherIndex].initial.bounceRollPct == (roll == 55 ? 55 : 45));
-        CHECK(attacks[higherIndex].initial.bounces == BattleAttackBounceCounts{ 0, 2 });
-        CHECK(state.random.rawDrawCount() == 1);
     }
 }
 
@@ -380,7 +388,7 @@ TEST_CASE("BattleCastLifecycle_ReflectionChildOwnsCrossUnitAttackWithoutMergingA
     });
     const auto incoming = lifecycle.reserveAttack(parent.provenance.castId, {
         .rootAttack = true,
-        .mainProjectile = true,
+        .mainHit = true,
     });
     const BattleAttackId incomingAttackId{ 81 };
     const auto incomingProvenance = lifecycle.activateAttack(incoming, incomingAttackId);
@@ -398,7 +406,7 @@ TEST_CASE("BattleCastLifecycle_ReflectionChildOwnsCrossUnitAttackWithoutMergingA
         .parentAttackId = incomingAttackId,
         .origin = BattleAttackOriginKind::Reflection,
         .rootAttack = false,
-        .mainProjectile = false,
+        .mainHit = false,
         .propagation = CastPropagationPolicy::SourceHitRulesOnly,
     });
     const BattleAttackId reflectedAttackId{ 82 };

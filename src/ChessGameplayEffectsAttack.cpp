@@ -159,14 +159,14 @@ struct HitIgnoreDefence : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {ModifyDamageAction{.amount = EffectNumber{.flat = 忽略防禦百分比},
                 .operation = DamageModifierOperation::IgnoreDefensePercent}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("主彈命中時忽略目標{}%防禦", 忽略防禦百分比);
+        return std::format("主擊命中時忽略目標{}%防禦", 忽略防禦百分比);
     }
 };
 
@@ -177,7 +177,7 @@ struct HitFlatSkillDamage : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {ModifyDamageAction{.amount = EffectNumber{.flat = 傷害點數}}}}};
     }
@@ -196,7 +196,7 @@ struct MissingHealthPureDamage : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {DealDamageAction{.amount = EffectNumber{.base = EffectNumberBase::AttackByMissingHp,
                                              .percent = 攻擊轉換百分比},
@@ -219,7 +219,7 @@ struct ReceivedDamageCharge : EffectFields
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
                 .actions = {ChargeCastFromDamageAction{}}},
-            EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+            EffectRule{.event = EffectEvent::MainHitBeforeDamage,
                 .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
                 .actions = {ConsumeRecordedMaximumAction{.percent = 傷害轉換百分比}}}};
     }
@@ -245,7 +245,7 @@ struct ChanceExecuteWounded : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .conditions = {TargetHpRatioAtMostCondition{.percent = 生命門檻百分比}},
             .chancePct = 機率百分比,
@@ -256,7 +256,7 @@ struct ChanceExecuteWounded : EffectFields
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        auto text = std::format("主擊命中：敵人生命≤{}%時，{}%機率處決", 生命門檻百分比, 機率百分比);
+        auto text = std::format("主擊命中：敵人生命≤{}%時，{}處決", 生命門檻百分比, style.hitChance(機率百分比));
         if (style == EffectDescriptionStyle::Full)
             text += "。每招對每名敵人只判定一次";
         return text;
@@ -360,7 +360,7 @@ struct AttackOrdinalStun : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .conditions = {AttackOrdinalEqualsCondition{.ordinal = 第幾道攻擊 - 1}},
             .actions = {ApplyStatusAction{.status = BattleStatusKind::Stun,
@@ -413,21 +413,21 @@ struct MatchingAllyFollowup : EffectFields
 
 struct HitKnockback : EffectFields
 {
-    static constexpr std::string_view Name = "主彈命中擊退";
+    static constexpr std::string_view Name = "主擊命中擊退";
     int 距離格數 = field({"距離格數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .actions = {ForceMoveAction{.distanceTiles = 距離格數}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：擊退{}格", 距離格數);
+            return std::format("主擊命中：擊退{}格", 距離格數);
 
-        return std::format("命中：擊退{}格，遇障礙停止", 距離格數);
+        return std::format("主擊命中：擊退{}格，遇障礙停止", 距離格數);
     }
 };
 
@@ -459,7 +459,7 @@ struct FarthestPureTracking : EffectFields
         return {EffectRule{.event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{.kind = EffectSelectorKind::FarthestEnemy},
             .actions = {ModifyAttackAction{
-                {.tracking = true, .mainProjectile = false, .targets = AttackTargetPolicy::SelectedTargets,
+                {.tracking = true, .mainHit = false, .targets = AttackTargetPolicy::SelectedTargets,
                     .propagation = CastPropagationPolicy::SuppressUltimateRules, .addToBaseAttack = true,
                     .damageKind = BattleDamageKind::Pure},
                 {}, {}, EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100}}}}};
@@ -484,7 +484,7 @@ struct HitPullStunGroup : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::UnitsInRadius,
                 .count = 敵人數,
                 .radiusTiles = 半徑格數,
@@ -500,13 +500,13 @@ struct HitPullStunGroup : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中時牽引{}格內最多{}名敵人{}格，並眩暈{}；包含原命中目標；牽引遇障礙停止",
+            return std::format("主擊命中：牽引{}格內最多{}名敵人{}格，並眩暈{}。含原目標，遇障礙停止",
                                半徑格數,
                                敵人數,
                                牽引格數,
                                style.duration(眩暈幀數));
         }
-        return std::format("命中：牽引{}格內至多{}敵{}格，眩暈{}",
+        return std::format("主擊命中：牽引{}格內至多{}敵{}格，眩暈{}",
             半徑格數, 敵人數, 牽引格數, style.duration(眩暈幀數));
     }
 };
@@ -584,7 +584,7 @@ struct ChanceHitKnockback : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .chancePct = 機率百分比,
             .actions = {ForceMoveAction{.distancePixels = 距離像素,
@@ -592,8 +592,8 @@ struct ChanceHitKnockback : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("主擊命中時有{}%機率擊退敵人{}像素，限制移動{}",
-            機率百分比, 距離像素, context.duration(鎖定幀數));
+        return std::format("主擊命中時有{}擊退敵人{}像素，限制移動{}",
+            context.hitChance(機率百分比), 距離像素, context.duration(鎖定幀數));
     }
 };
 
@@ -663,7 +663,7 @@ struct ChanceExecuteAfterDamage : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .chancePct = 機率百分比,
             .actions = {ModifyDamageAction{.stage = DamageModifierStage::Final,
@@ -671,9 +671,9 @@ struct ChanceExecuteAfterDamage : EffectFields
                 .amount = EffectNumber{.flat = 生命門檻百分比},
                 .operation = DamageModifierOperation::ExecuteBelowMaxHpPercent}}}};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("若主擊會使敵人生命低於{}%，有{}%機率處決", 生命門檻百分比, 機率百分比);
+        return std::format("若主擊會使敵人生命低於{}%，有{}處決", 生命門檻百分比, context.hitChance(機率百分比));
     }
 };
 
@@ -713,8 +713,8 @@ struct SlidingAttack : EffectFields
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return "近戰與環形可滑步切入，出招後滑步撤離，其他招式遇近敵先出招再後撤";
-        return "近戰與環形可滑步接敵，出招後滑步撤離。其他招式出招後，若敵人在射程的65%以內則滑步後撤。閃擊可代替切入，自動絕招不觸發滑步";
+            return "免疫擊退，近戰、環形滑步進退，其他招式遇近敵時出招後撤";
+        return "免疫擊退。近戰、環形滑步切入，出招後撤。其他招式在敵人進入65%射程時才後撤。閃擊可代替切入，自動絕招不滑步";
     }
 };
 
@@ -805,15 +805,15 @@ struct ChanceHitTrackingAttack : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::MainProjectileBeforeDamage,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .chancePct = 機率百分比,
             .actions = {ModifyAttackAction{{
                 .runtimeBehavior = NearbyTrackingAttackBehavior{.rangePixels = 範圍像素, .damagePct = 傷害百分比}}}}}};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("主擊命中時有{}%機率追擊命中點{}像素內的敵人，各{}%威力", 機率百分比, 範圍像素, 傷害百分比);
+        return std::format("主擊命中時有{}追擊命中點{}像素內的敵人，各{}%威力", context.hitChance(機率百分比), 範圍像素, 傷害百分比);
     }
 };
 
@@ -873,14 +873,15 @@ struct BouncingAttacks : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .actions = {ModifyAttackAction{{
                 .runtimeBehavior = ProjectileBounceAttackBehavior{
                     .additionalHits = 追加命中次數, .chancePct = 機率百分比, .rangePixels = 範圍像素}}}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("出招時有{}%機率獲得彈射；命中後彈向{}像素內最近的未命中敵人，最多追加{}跳", 機率百分比, 範圍像素, 追加命中次數);
+        return std::format("主擊命中原目標時，有{}%機率彈射，最多{}跳。每跳選{}像素內最近的敵人，不重複命中",
+            機率百分比, 追加命中次數, 範圍像素);
     }
 };
 
@@ -897,8 +898,7 @@ struct AdditionalUltimateProjectiles : EffectFields
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("遠程絕招命中時追加{0}擊，近戰絕招追加{0}份傷害，由命中點附近的敵人分攤",
-            彈道數);
+        return std::format("施放絕招時，向主目標多射出{}枚貫穿彈，不算主擊", 彈道數);
     }
 };
 

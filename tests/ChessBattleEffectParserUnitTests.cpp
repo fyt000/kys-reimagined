@@ -215,7 +215,7 @@ TEST_CASE("Named effects bind parameters to ordered runtime rules", "[chess][eff
 )"), effects, rules, id, "可重用效果"));
     REQUIRE(rules.size() == 3);
     CHECK(rules[0].event == EffectEvent::AttackCommitted);
-    CHECK(rules[1].event == EffectEvent::MainProjectileBeforeDamage);
+    CHECK(rules[1].event == EffectEvent::MainHitBeforeDamage);
     CHECK(rules[2].event == EffectEvent::DamageResolved);
     for (std::size_t i = 0; i < rules.size(); ++i) CHECK(rules[i].id.value == 200 + i);
     const auto& action = rules[1].actions.front();
@@ -383,7 +383,7 @@ TEST_CASE("Authored star-scaled spiral lifetime and target fire area preserve th
     CHECK(behavior.baseFrames == 20);
     CHECK(behavior.framesPerStar == 15);
 
-    CHECK(rules[1].event == EffectEvent::MainProjectileBeforeDamage);
+    CHECK(rules[1].event == EffectEvent::MainHitBeforeDamage);
     const auto& area = std::get<CreateAreaAction>(rules[1].actions[0]);
     CHECK(area.anchor == AreaAnchor::HitPosition);
     CHECK(area.radiusTiles.base == EffectNumberBase::SourceStar);

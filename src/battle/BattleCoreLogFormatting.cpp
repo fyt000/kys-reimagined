@@ -46,9 +46,8 @@ ResourceLabel resourceLabel(BattleResource resource)
     {
     case BattleResource::Shield: return {Shield, "護盾"};
     case BattleResource::StatusShield: return {StatusShield, "狀態護盾"};
-    case BattleResource::StaggerShield: return {StaggerShield, "控制護盾"};
+    case BattleResource::ControlShield: return {ControlShield, "控制護盾"};
     case BattleResource::ActiveCooldown: return {Cooldown, "下次出招等待時間"};
-    case BattleResource::ControlImmunityFrames: return {ControlImmunity, "控場免疫"};
     case BattleResource::InvincibilityFrames: return {Invincibility, "無敵"};
     case BattleResource::Hp:
     case BattleResource::Mp: return {None, {}};
@@ -471,9 +470,9 @@ void appendStatusConsumptionLog(
     log.amount = receipt.stacks;
     log.previousAmount = battleSaturatedAdd(receipt.remainingStacks, receipt.stacks);
     log.newAmount = receipt.remainingStacks;
-    log.segments = battleLogText(std::format("{}消耗{} {}（剩餘{}）",
-        logOverride.actionPrefix, battleStatusLabel(receipt.kind), receipt.stacks,
-        receipt.remainingStacks));
+    const auto counter = statusQuantityCounter(statusCatalogEntry(receipt.kind).quantity);
+    log.segments = battleLogText(std::format("消耗「{}」{}{}（剩餘{}）",
+        battleStatusLabel(receipt.kind), receipt.stacks, counter, receipt.remainingStacks));
     logs.push_back(std::move(log));
 }
 

@@ -256,7 +256,7 @@ TEST_CASE("True Qi and the base hit use the same damage priority", "[battle][cor
     SECTION("main projectile, status and strike resolve largest first")
     {
         state.effectRules.append(testOwnerRuleBinding(state, 0, 7100), EffectRule{
-            .id = EffectRuleId{7100}, .event = EffectEvent::MainProjectileBeforeDamage,
+            .id = EffectRuleId{7100}, .event = EffectEvent::MainHitBeforeDamage,
             .selector = {.kind = EffectSelectorKind::HitTarget},
             .actions = {DealDamageAction{.amount = {.flat = 5}, .kind = BattleDamageKind::Pure}}});
         expected = {35, 27, 5};
@@ -445,7 +445,7 @@ TEST_CASE("True Qi contributes once for both the initial projectile and its foll
     auto followUp = aimedAt(2, 200);
     const auto reservation = state.castLifecycle.reserveAttack(root.castId, {
         .parentAttackId = battleAttackIdFromRuntimeId(root.attackId),
-        .origin = BattleAttackOriginKind::FollowUp, .mainProjectile = false});
+        .origin = BattleAttackOriginKind::FollowUp, .mainHit = false});
     followUp.provenance = reservation.provenance;
     followUp.castWork = reservation.work;
     state.attacks.spawn(std::move(followUp), state.castLifecycle);
@@ -708,7 +708,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
     execute.kind = BattleDamageKind::Execute;
     EffectRule executeRule;
     executeRule.id = { 1 };
-    executeRule.event = EffectEvent::MainProjectileBeforeDamage;
+    executeRule.event = EffectEvent::MainHitBeforeDamage;
     executeRule.selector.kind = EffectSelectorKind::HitTarget;
     executeRule.conditions = { TargetHpRatioAtMostCondition{ 50 } };
     executeRule.actions = { execute };
@@ -721,7 +721,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
     request.initial.skillMagicPower = 240;
     request.initial.position = { 100, 100, 0 };
     request.initial.velocity = { 5, 0, 0 };
-    request.provenance.mainProjectile = true;
+    request.provenance.mainHit = true;
     queueTrackedAttack(state, std::move(request));
 
     auto result = runBattleFrame(state);
@@ -736,6 +736,61 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
         {
             return BattleLogTest::textOf(event).contains("彈道命中無敵");
         }));
+}
+
+TEST_CASE("Only the intended target starts independent bounce paths on a piercing attack", "[battle][core][bounce]")
+{
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, {100, 100}, CombatStyle::Ranged),
+        runtimeUnitSnapshot(1, 1, 100, {160, 100}),
+        runtimeUnitSnapshot(2, 1, 100, {220, 100}),
+        runtimeUnitSnapshot(3, 1, 100, {290, 100}),
+    });
+    state.attacks.hitRadius = 2;
+    const auto definition = parsedMagicDefinition(101, R"(
+        - {類型: 攻擊機率彈射, 追加命中次數: 1, 機率百分比: 100, 範圍像素: 65}
+        - {類型: 攻擊機率彈射, 追加命中次數: 2, 機率百分比: 100, 範圍像素: 150}
+        - {類型: 攻擊機率彈射, 追加命中次數: 3, 機率百分比: 0, 範圍像素: 300}
+    )");
+    int sourceId = 9100;
+    for (const auto& rule : definition.rules)
+        state.effectRules.append(testOwnerRuleBinding(state, 0, sourceId++), rule);
+
+    auto request = attackSpawnRequest();
+    request.initial.position = {100, 100};
+    request.initial.velocity = {65, 0};
+    request.initial.primaryTargetUnitId = 2;
+    request.initial.preferredTargetUnitId = OptionalPreferredTargetUnitId;
+    request.initial.track = false;
+    request.initial.additionalHitStrengthPcts = {35};
+    bool launchesPaths = false;
+    SECTION("Two effects can both bounce back to the earlier bystander") { launchesPaths = true; }
+    SECTION("An extra shot cannot start a path") { request.provenance.mainHit = false; }
+    SECTION("An invincible main target cannot start a path") { state.units.require(2).invincible = 10; }
+    queueTrackedAttack(state, std::move(request));
+
+    runBattleFrame(state);
+    REQUIRE(state.attacks.active.size() == 1);
+    CHECK(state.attacks.active.front().hitUnitIds == std::vector{1});
+    runBattleFrame(state);
+    REQUIRE(state.attacks.active.size() == (launchesPaths ? 3 : 1));
+    if (launchesPaths)
+    {
+        for (int i : {1, 2})
+        {
+            const auto& path = state.attacks.active[i];
+            CHECK(path.state.position.x == 220);
+            CHECK(path.state.preferredTargetUnitId == 1);
+            CHECK(path.hitUnitIds == std::vector{2});
+            CHECK(path.state.remainingBounces == i - 1);
+            CHECK(path.state.bounceRange == (i == 1 ? 65 : 150));
+            CHECK_FALSE(path.provenance.mainHit);
+            CHECK(path.state.additionalHitStrengthPcts.empty());
+        }
+    }
+    runBattleFrame(state);
+    CHECK(std::ranges::contains(state.attacks.active.front().hitUnitIds, 3));
+    CHECK(state.attacks.active.size() == (launchesPaths ? 3 : 1));
 }
 
 TEST_CASE("Bounces contact invincible targets only when their hit can execute", "[battle][core][execute]")
@@ -756,7 +811,7 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     execute.kind = BattleDamageKind::Execute;
     EffectRule rule;
     rule.id = { 1 };
-    rule.event = EffectEvent::MainProjectileBeforeDamage;
+    rule.event = EffectEvent::MainHitBeforeDamage;
     rule.selector.kind = EffectSelectorKind::HitTarget;
     rule.conditions = { TargetHpRatioAtMostCondition{ 50 } };
     rule.actions = { execute };
@@ -768,14 +823,14 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     request.initial.skillMagicPower = 240;
     request.initial.position = { 100, 100, 0 };
     request.initial.velocity = { 5, 0, 0 };
-    request.provenance.mainProjectile = true;
+    request.provenance.mainHit = true;
 
     bool expectContact{};
     SECTION("A main-hit execute cannot open a bonus bounce") {}
     SECTION("An explicit main-hit condition cannot open a bonus bounce")
     {
         rule.event = EffectEvent::HitBeforeDamage;
-        rule.conditions.push_back(EffectCheck::MainProjectile);
+        rule.conditions.push_back(EffectCheck::MainHit);
     }
     SECTION("An ordinary on-hit execute can open a bonus bounce")
     {
@@ -784,12 +839,18 @@ TEST_CASE("Bounces contact invincible targets only when their hit can execute", 
     }
     SECTION("A built-in bounce from the main hit can still execute")
     {
-        request.initial.bounces.native = 1;
+        request.initial.remainingBounces = 2;
+        request.initial.bounceRange = 80;
         expectContact = true;
     }
 
     state.effectRules.append(testOwnerRuleBinding(state, 0, 9150), std::move(rule));
-    REQUIRE(tryApplyProjectileBouncePrime(request, { 2, 100, 0, 80 }));
+    request.initial.primaryTargetUnitId = 1;
+    if (!request.initial.remainingBounces)
+        state.effectRules.append(testOwnerRuleBinding(state, 0, 9151), EffectRule{
+            .id = {2}, .event = EffectEvent::MainHitBeforeDamage,
+            .actions = {ModifyAttackAction{{.runtimeBehavior = ProjectileBounceAttackBehavior{2, 100, 80}}}},
+        });
     queueTrackedAttack(state, std::move(request));
 
     std::vector<int> targets;
@@ -898,7 +959,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
         0,
         9500,
         1,
-        EffectEvent::MainProjectileBeforeDamage,
+        EffectEvent::MainHitBeforeDamage,
         nearbyTracking);
 
     BattlePresentationFrame result;
@@ -951,18 +1012,18 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
     CHECK(state.pending.attacks[1].initial.suppressNearbyTrackingProjectileProc);
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesMainProjectileImpactFreezeInCore", "[battle][core][breakthrough]")
+TEST_CASE("Main hits apply stun", "[battle][core][breakthrough]")
 {
     auto state = projectileBattle(70, 100);
 
     auto result = runBattleFrame(state);
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK(state.units.require(1).frozenFrames() == 5);
+    CHECK(state.units.require(1).status.remainingFrames(BattleStatusKind::Stun) == 5);
     CHECK(state.units.require(1).status.find(BattleStatusKind::Stun)->maximumFrames == 5);
 }
 
-TEST_CASE("Overlapping normal hits refresh hitstun while ultimate hits add duration", "[battle][core][hitstun]")
+TEST_CASE("Overlapping normal hits refresh stun while ultimate hits add duration", "[battle][core][stun]")
 {
     for (bool ultimate : {false, true})
     {
@@ -974,21 +1035,21 @@ TEST_CASE("Overlapping normal hits refresh hitstun while ultimate hits add durat
 
         const auto frame = runBattleFrame(state);
         REQUIRE(damageLogAmountsFor(frame, 1).size() == 2);
-        CHECK(state.units.require(1).frozenFrames() == (ultimate ? 20 : 5));
-        CHECK(std::ranges::count(frame.logEvents, BattleStatusSemanticId::Hitstun, &BattleLogEvent::statusId)
+        CHECK(state.units.require(1).status.remainingFrames(BattleStatusKind::Stun) == (ultimate ? 20 : 5));
+        CHECK(std::ranges::count(frame.logEvents, BattleStatusSemanticId::Stun, &BattleLogEvent::statusId)
             == (ultimate ? 2 : 1));
     }
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotApplyImpactFreezeForNonMainProjectile", "[battle][core][breakthrough]")
+TEST_CASE("Secondary hits do not apply the main hit's stun", "[battle][core][breakthrough]")
 {
     auto state = projectileBattle(70, 100);
-    state.attacks.active.front().provenance.mainProjectile = false;
+    state.attacks.active.front().provenance.mainHit = false;
 
     auto result = runBattleFrame(state);
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
-    CHECK_FALSE(state.units.require(1).frozen());
+    CHECK_FALSE(state.units.require(1).controlled());
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_LabelsChainedProjectileTargetLost", "[battle][core]")
@@ -1090,10 +1151,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     projectile.state.totalFrame = 30;
     projectile.state.visualEffectId = 44;
     projectile.state.operationType = BattleOperationType::RangedProjectile;
-    projectile.state.bounces.native = 1;
+    projectile.state.remainingBounces = 1;
     projectile.state.bounceRange = 500;
-    projectile.state.bounceChancePct = 100;
-    projectile.state.bounceRollPct = 0;
     projectile.state.position = { 100, 100, 0 };
     projectile.state.velocity = { 5, 0, 0 };
 
@@ -1169,10 +1228,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_LogsBounceChainTerminalReasons", "[bat
     projectile.state.preferredTargetUnitId = 1;
     projectile.state.totalFrame = 30;
     projectile.state.operationType = BattleOperationType::RangedProjectile;
-    projectile.state.bounces.native = 2;
+    projectile.state.remainingBounces = 2;
     projectile.state.bounceRange = 90;
-    projectile.state.bounceChancePct = 100;
-    projectile.state.bounceRollPct = 0;
     projectile.state.position = { 100, 100, 0 };
     projectile.state.velocity = { 5, 0, 0 };
 
@@ -1225,7 +1282,7 @@ TEST_CASE("Seven star combat projectiles respect defence dodge and block", "[bat
         attack.state.damageKind = BattleDamageKind::Physical;
         attack.state.suppressNearbyTrackingProjectileProc = true;
         attack.provenance.propagation = CastPropagationPolicy::NoEffectRules;
-        attack.provenance.mainProjectile = false;
+        attack.provenance.mainHit = false;
         state.units.require(1).stats.defence = defence;
         if (immunity)
             addTypedAttributeModifier(state, 1, *immunity, AttributeOperation::FlatAdd, 100);
@@ -1276,9 +1333,8 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
         hit.attackForm = BattleAttackForm::Chain;
         hit.aimChainAt(state.units.require(1).motion.position);
         hit.strengthPct = 200;
-        hit.bounces.native = 1;
+        hit.remainingBounces = 1;
         hit.bounceRange = 100;
-        hit.bounceChancePct = 100;
         hit.bounceDamageReductionPerBouncePct = 100;
         expectBounce = true;
     }
@@ -1322,9 +1378,8 @@ TEST_CASE("Conduction settles each bounce and its additional hits with final dam
         projectile.state.preferredTargetUnitId = 1;
         projectile.state.totalFrame = 30;
         projectile.state.operationType = BattleOperationType::RangedProjectile;
-        projectile.state.bounces.native = 2;
+        projectile.state.remainingBounces = 2;
         projectile.state.bounceRange = 100;
-        projectile.state.bounceChancePct = 100;
         projectile.state.bounceDamageReductionPerBouncePct = step;
         projectile.state.additionalHitStrengthPcts = {100};
         projectile.state.position = {100, 100, 0};

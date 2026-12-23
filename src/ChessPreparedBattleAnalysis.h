@@ -51,6 +51,7 @@ struct ChessPreparedBattleUnitAnalysis
     std::optional<ChessCalculatedStats> initializedCombatStats;
     std::optional<ChessCalculatedStats> initializedStatDelta;
     std::vector<ChessAbilityMetadata> abilities;
+    bool disguised{};
 };
 
 struct ChessPreparedBattleAssetIds

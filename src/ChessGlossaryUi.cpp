@@ -12,50 +12,17 @@ namespace
 {
 using namespace ChessUiStyle;
 
-Color termColor(ChessTerm term)
-{
-    using enum ChessTerm;
-    switch (term)
-    {
-    case PhysicalDamage:
-    case SkillDamage: return gold;
-    case DamageOverTime:
-    case PoisonDamage:
-    case BleedDamage:
-    case Ice:
-    case Injury:
-    case Stun: return negative;
-    case EffectDamage:
-    case PureDamage:
-    case ExecuteDamage:
-    case Afterimage: return exclusive;
-    case Block:
-    case Dodge:
-    case MeleeGuard:
-    case Shield:
-    case StatusShield:
-    case StaggerShield:
-    case Lifesteal: return positive;
-    default: return context;
-    }
-}
-
-Color topicColor(ChessGlossaryTopic topic)
-{
-    const auto* term = std::get_if<ChessTerm>(&topic);
-    return term ? termColor(*term) : context;
-}
-
 ChessInfoCardContent topicInfo(ChessGlossaryTopic topic)
 {
     if (const auto* term = std::get_if<ChessTerm>(&topic))
     {
         const auto& definition = chessTermDefinition(*term);
-        return {std::string(definition.label), std::string(definition.description), termColor(*term)};
+        return {std::string(definition.label), std::string(definition.description), chessTopicColor(topic)};
     }
     const int frames = std::get<ChessDurationLink>(topic).frames;
     return {BattleTerms::formatBattleSeconds(frames),
-        std::format("{}（每秒 {} 幀）", BattleTerms::formatBattleFrames(frames), BattleTerms::battleTicksPerSecond)};
+        std::format("{}（每秒 {} 幀）", BattleTerms::formatBattleFrames(frames), BattleTerms::battleTicksPerSecond),
+        chessTopicColor(topic)};
 }
 
 std::vector<PanelTextSourceRow> cardRows(const ChessInfoCardContent& content,
@@ -67,6 +34,7 @@ std::vector<PanelTextSourceRow> cardRows(const ChessInfoCardContent& content,
             .wrapping = DisplayTextWrapping::Prose});
     for (auto& row : rows)
     {
+        row.highlightValues = true;
         if (row.terms.empty() && row.glossary.text.empty()) row.terms = chessEffectTerms(row.text);
         std::erase_if(row.terms, [&](const auto& term) { return std::ranges::contains(visited, term.topic); });
     }
@@ -252,7 +220,7 @@ private:
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color)
 {
     auto* font = Font::getInstance();
-    if (line.terms.empty() && line.pieces.empty())
+    if (line.terms.empty() && line.pieces.empty() && !line.highlightValues)
     {
         font->draw(line.text, line.fontSize, x, y, color);
         return {};
@@ -270,24 +238,38 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
             left += displayTextAdvance(run, line.fontSize);
         }
     };
+    // Links and piece names already have a color and must remain single runs.
+    const auto drawPlain = [&](std::string_view run)
+    {
+        if (line.highlightValues)
+        {
+            while (const auto value = nextChessValue(run))
+            {
+                drawRun(run.substr(0, value->start), color);
+                drawRun(run.substr(value->start, value->end - value->start), chessValueColor);
+                run.remove_prefix(value->end);
+            }
+        }
+        drawRun(run, color);
+    };
     auto piece = line.pieces.begin();
     const auto drawUntil = [&](std::size_t end)
     {
         while (piece != line.pieces.end() && piece->start < end)
         {
             assert(cursor <= piece->start && piece->end <= end);
-            drawRun(text.substr(cursor, piece->start - cursor), color);
+            drawPlain(text.substr(cursor, piece->start - cursor));
             drawRun(text.substr(piece->start, piece->end - piece->start), chessPieceTierColor(piece->tier));
             cursor = piece->end;
             ++piece;
         }
-        drawRun(text.substr(cursor, end - cursor), color);
+        drawPlain(text.substr(cursor, end - cursor));
     };
     for (const auto& term : line.terms)
     {
         drawUntil(term.start);
         const int start = left;
-        const auto accent = topicColor(term.topic);
+        const auto accent = chessTopicColor(term.topic);
         drawRun(text.substr(term.start, term.end - term.start), accent);
         const int bottom = y + line.fontSize;
         drawClickableUnderline(start, bottom, left - start, accent);
@@ -410,7 +392,7 @@ bool ChessPanelControl::drawPreview() const
     const auto frame = bounds();
     const int width = 360, size = 18;
     const PanelTextSourceRow row{.text = tooltip, .spacingAfter = 4,
-        .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(tooltip)};
+        .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(tooltip), .highlightValues = true};
     const auto layout = layoutPanelText(std::span(&row, 1), width - 24, size, true);
     const int height = layout.height + 24;
     const auto box = UiGeometry::placeNear(frame, { width, height }, { 12, 12, 1256, 696 });
