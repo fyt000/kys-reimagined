@@ -85,12 +85,181 @@ bool spendFrames(int& protection, int& duration)
 
 }  // namespace
 
+namespace
+{
+struct PoisonTickSchedule
+{
+    const BattleStatusContribution* status{};
+    int ticks{};
+    int percent{};
+    int firstTick{};
+};
+
+struct BleedTickSchedule
+{
+    const BattleStatusContribution* status{};
+    int ticks{};
+    int perTick{};
+    int firstTick{};
+    int interval{};
+};
+
+PoisonTickSchedule poisonTickSchedule(const BattleRuntimeUnitRecord& target)
+{
+    const auto* poison = target.status.find(BattleStatusKind::Poison);
+    if (!poison || target.vitals.hp <= 0) return {};
+
+    const int firstTick = poison->behaviorRuntime.front().intervalFramesRemaining;
+    if (firstTick > poison->remainingFrames) return {};
+    constexpr int interval = CanonicalPoisonIntervalFrames;
+    assert(firstTick > 0 && firstTick <= interval);
+    return {
+        .status = poison,
+        .ticks = std::min(poison->stacks, 1 + (poison->remainingFrames - firstTick) / interval),
+        .percent = poisonDamagePercent(poison->behavior),
+        .firstTick = firstTick,
+    };
+}
+
+BleedTickSchedule bleedTickSchedule(const BattleRuntimeUnitRecord& target, int horizonFrames)
+{
+    const auto* bleed = target.status.find(BattleStatusKind::Bleed);
+    if (!bleed || bleed->stacks <= 0 || target.vitals.hp <= 0 || horizonFrames <= 0) return {};
+
+    assert(bleed->behavior && !bleed->behavior->rules.empty() && !bleed->behaviorRuntime.empty());
+    const auto& tick = bleed->behavior->rules.front();
+    const int interval = tick.intervalFrames;
+    assert(interval > 0);
+    const int window = bleed->remainingFrames > 0
+        ? std::min(horizonFrames, bleed->remainingFrames)
+        : horizonFrames;
+    const int firstTick = bleed->behaviorRuntime.front().intervalFramesRemaining;
+    if (firstTick > window) return {};
+    const auto& deal = std::get<DealDamageAction>(tick.actions.front());
+    return {
+        .status = bleed,
+        .ticks = 1 + (window - firstTick) / interval,
+        .perTick = scaleEffectAmount(deal.amount, target.vitals.maxHp, 1, bleed->stacks),
+        .firstTick = firstTick,
+        .interval = interval,
+    };
+}
+}  // namespace
+
 int poisonDamagePercent(
     const std::shared_ptr<const StatusBehaviorDefinition>& behavior)
 {
     assert(behavior);
     const auto& tick = behavior->rules.front();
     return std::get<DealDamageAction>(tick.actions.front()).amount.percent;
+}
+
+int remainingPoisonDamage(const BattleRuntimeUnitRecord& target)
+{
+    // A holder has one poison clock. Project only ticks still due, recalculating
+    // the percentage on the HP left after each tick.
+    const auto schedule = poisonTickSchedule(target);
+    if (schedule.ticks <= 0) return 0;
+    std::int64_t hp = target.vitals.hp;
+    for (int i = 0; i < schedule.ticks && hp > 0; ++i)
+    {
+        const auto damage = hp * schedule.percent / 100;
+        if (damage <= 1)
+        {
+            hp -= std::min<std::int64_t>(hp, schedule.ticks - i);
+            break;
+        }
+        hp -= std::min(hp, damage);
+    }
+    return target.vitals.hp - static_cast<int>(hp);
+}
+
+int previewBleedDamage(const BattleRuntimeUnitRecord& target, int horizonFrames)
+{
+    const auto schedule = bleedTickSchedule(target, horizonFrames);
+    if (schedule.ticks <= 0) return 0;
+    const auto total = battleSaturatedMultiply64(schedule.perTick, schedule.ticks);
+    return static_cast<int>(std::min<std::int64_t>(std::numeric_limits<int>::max(), total));
+}
+
+BattleDotPreview previewDamageOverTimeHpLoss(const BattleRuntimeUnitRecord& target, int horizonFrames)
+{
+    const auto poison = poisonTickSchedule(target);
+    const auto bleed = bleedTickSchedule(target, horizonFrames);
+    if (poison.ticks <= 0 && bleed.ticks <= 0) return {};
+
+    const bool poisonBeforeBleed = poison.status && bleed.status
+        && statusBehaviorExecutionOrderKey(*poison.status, 0, 0, target.id)
+            < statusBehaviorExecutionOrderKey(*bleed.status, 0, 0, target.id);
+
+    std::int64_t hp = target.vitals.hp;
+    std::int64_t shield = std::max(0, target.shield);
+    std::int64_t poisonLoss = 0;
+    std::int64_t bleedLoss = 0;
+
+    int poisonRemaining = poison.ticks;
+    int bleedRemaining = bleed.ticks;
+    int nextPoisonFrame = poisonRemaining > 0 ? poison.firstTick : std::numeric_limits<int>::max();
+    int nextBleedFrame = bleedRemaining > 0 ? bleed.firstTick : std::numeric_limits<int>::max();
+
+    const auto absorbAndApply = [&](std::int64_t damage, std::int64_t& bucket)
+    {
+        const std::int64_t absorbed = std::min(shield, damage);
+        shield -= absorbed;
+        const std::int64_t hpHit = std::min(hp, damage - absorbed);
+        hp -= hpHit;
+        bucket += hpHit;
+    };
+
+    while (hp > 0 && (poisonRemaining > 0 || bleedRemaining > 0))
+    {
+        const int nextFrame = std::min(nextPoisonFrame, nextBleedFrame);
+        const bool firePoison = poisonRemaining > 0 && nextPoisonFrame == nextFrame;
+        const bool fireBleed = bleedRemaining > 0 && nextBleedFrame == nextFrame;
+        // Evaluate both tick amounts from the start-of-frame HP before applying damage,
+        // then apply shield absorption in runtime execution order.
+        const std::int64_t poisonDamage = firePoison ? std::max<std::int64_t>(1, hp * poison.percent / 100) : 0;
+        const std::int64_t bleedDamage = fireBleed ? bleed.perTick : 0;
+
+        if (firePoison && fireBleed)
+        {
+            if (poisonBeforeBleed)
+            {
+                absorbAndApply(poisonDamage, poisonLoss);
+                absorbAndApply(bleedDamage, bleedLoss);
+            }
+            else
+            {
+                absorbAndApply(bleedDamage, bleedLoss);
+                absorbAndApply(poisonDamage, poisonLoss);
+            }
+        }
+        else if (fireBleed)
+        {
+            absorbAndApply(bleedDamage, bleedLoss);
+        }
+        else
+        {
+            absorbAndApply(poisonDamage, poisonLoss);
+        }
+
+        if (fireBleed)
+        {
+            --bleedRemaining;
+            nextBleedFrame = bleedRemaining > 0
+                ? nextBleedFrame + bleed.interval
+                : std::numeric_limits<int>::max();
+        }
+        if (firePoison)
+        {
+            --poisonRemaining;
+            nextPoisonFrame = poisonRemaining > 0
+                ? nextPoisonFrame + CanonicalPoisonIntervalFrames
+                : std::numeric_limits<int>::max();
+        }
+    }
+
+    return {static_cast<int>(poisonLoss), static_cast<int>(bleedLoss)};
 }
 
 bool BattleStatusSystem::blockWithStatusShield(BattleStatusEffectState& status, int& durationFrames)

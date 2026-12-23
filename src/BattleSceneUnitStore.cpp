@@ -17,6 +17,9 @@ BattleSceneUnitPresentationState makeInitializedScenePresentationState(
 {
     BattleSceneUnitPresentationState unit;
     unit.unitId = runtimeUnit.id;
+    unit.previousHp = runtimeUnit.vitals.hp;
+    unit.hpTrail = static_cast<float>(runtimeUnit.vitals.hp);
+    unit.wasMpFull = runtimeUnit.vitals.maxMp > 0 && runtimeUnit.vitals.mp >= runtimeUnit.vitals.maxMp;
     return unit;
 }
 
@@ -77,6 +80,7 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
         else
         {
             assert(state.unitId == record.id);
+            state.updateHudMetrics(record.vitals.hp, record.vitals.maxHp, record.vitals.mp, record.vitals.maxMp);
         }
         // The commit consumes the pending cast, then advances actFrame before
         // publishing the tick. Keep its exact release through recovery.
@@ -181,11 +185,61 @@ int BattleSceneUnitPresentationState::fightFrame(const KysChess::Battle::BattleR
     return 1 + int((contact - 1) * t * (1.f + t) * .5f);
 }
 
+void BattleSceneUnitPresentationState::updateHudMetrics(int hp, int maxHp, int mp, int maxMp)
+{
+    if (hp < previousHp)
+    {
+        hpTrail = std::max(hpTrail, static_cast<float>(previousHp));
+        hpTrailHoldFrames = HpTrailHoldFrames;
+    }
+    else if (hp > previousHp)
+    {
+        hpTrail = static_cast<float>(hp);
+        hpTrailHoldFrames = 0;
+    }
+    hpTrail = std::min(hpTrail, static_cast<float>(std::max(0, maxHp)));
+    previousHp = hp;
+
+    const bool mpFull = maxMp > 0 && mp >= maxMp;
+    if (mpFull && !wasMpFull)
+        mpFullFlashFrames = MpFullFlashFrames;
+    else if (!mpFull)
+        mpFullFlashFrames = 0;
+    wasMpFull = mpFull;
+}
+
+void BattleSceneUnitPresentationState::advanceHudMetrics(int hp, int maxHp)
+{
+    BattleSceneRenderMath::decreaseToZero(mpFullFlashFrames);
+    const float currentHp = static_cast<float>(hp);
+    if (hpTrail > currentHp)
+    {
+        if (hpTrailHoldFrames > 0)
+        {
+            --hpTrailHoldFrames;
+        }
+        else
+        {
+            const float drain = std::max(1.0f, static_cast<float>(maxHp) * HpTrailDrainFractionPerFrame);
+            hpTrail = std::max(currentHp, hpTrail - drain);
+        }
+    }
+    else
+    {
+        hpTrail = currentHp;
+        hpTrailHoldFrames = 0;
+    }
+}
+
 void BattleSceneUnitStore::decreaseTransientPresentationState()
 {
+    assert(presentation_.empty() || runtime_session_ != nullptr);
     for (auto& state : presentation_)
     {
         BattleSceneRenderMath::decreaseToZero(state.shake);
+        if (state.unitId < 0) continue;
+        const auto& unit = requireRuntimeUnit(state.unitId);
+        state.advanceHudMetrics(unit.vitals.hp, unit.vitals.maxHp);
     }
 }
 

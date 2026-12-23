@@ -1,5 +1,6 @@
 #include "BattleSceneHud.h"
 #include "battle/BattleRuntimeSession.h"
+#include "battle/BattleStatusSystem.h"
 
 #include "BattleSceneControls.h"
 #include "BattleScenePauseControl.h"
@@ -12,6 +13,7 @@
 #include "UIRenderer.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -26,7 +28,9 @@ using BattleSceneRenderMath::BarLayer;
 using BattleSceneRenderMath::StatusBarWidth;
 
 void appendStatusBar(
-    const KysChess::Battle::BattleRuntimeUnit& unit, UiRect hp, BarLayer layer, bool inspected,
+    const KysChess::Battle::BattleRuntimeUnit& unit,
+    const BattleSceneUnitPresentationState& presentation,
+    UiRect hp, BarLayer layer, bool inspected, float opacity,
     const KysChess::Battle::BattleRuntimeSession* session, Rect source, UiSize canvas,
     std::vector<BattleScenePieceHitTarget>& hits,
     std::vector<Engine::SquareTextureDraw>& draws)
@@ -35,11 +39,16 @@ void appendStatusBar(
     const int barLeft = hp.x;
     const int hpBarY = hp.y;
     const int extraBarY = hpBarY + ActionOffset;
+    constexpr Color darkBorder{18, 16, 15, 255};
 
+    const auto scaleAlpha = [&](std::uint8_t alpha) -> std::uint8_t
+    {
+        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(alpha * opacity)), 0, 255));
+    };
     const auto addRectangle = [&](Rect rect, Color color, std::uint8_t alpha)
     {
-        if (rect.w <= 0) return;
-        color.a = alpha;
+        if (rect.w <= 0 || rect.h <= 0) return;
+        color.a = scaleAlpha(alpha);
         draws.push_back({rect, color});
     };
     const auto addOutline = [&](int bar_x, int bar_y, int width, int height, Color color, std::uint8_t alpha)
@@ -50,12 +59,14 @@ void appendStatusBar(
         addRectangle({bar_x + width, bar_y, 1, height}, color, alpha);
     };
 
-    const auto renderBar = [&](int y, int height, int value, int maximum, Color fill)
+    const auto renderBar = [&](int y, int height, int value, int maximum, Color fill,
+        std::uint8_t backingAlpha, std::uint8_t fillAlpha, bool bordered)
     {
         if (maximum <= 0) return 0;
         const int filled = statusBarFillWidth(value, maximum);
-        addRectangle({barLeft - 1, y - 1, StatusBarWidth + 2, height + 2}, KysChess::ChessUiStyle::panelFill, 245);
-        addRectangle({barLeft, y, filled, height}, fill, 255);
+        addRectangle({barLeft, y, StatusBarWidth, height}, KysChess::ChessUiStyle::panelFill, backingAlpha);
+        if (bordered) addOutline(barLeft, y, StatusBarWidth, height, darkBorder, 195);
+        addRectangle({barLeft, y, filled, height}, fill, fillAlpha);
         hits.push_back({unit.id, barHitBounds({barLeft, y, StatusBarWidth, height}, source, canvas)});
         return filled;
     };
@@ -67,30 +78,59 @@ void appendStatusBar(
         const auto& recovery = session->runtime().units.require(unit.id).damage.feignedDeath;
         assert(recovery && recovery->config.delayFrames > 0);
         renderBar(extraBarY, RecoveryBarHeight, unit.feignedDeathFrames, recovery->config.delayFrames,
-            KysChess::ChessUiStyle::ink);
+            KysChess::ChessUiStyle::ink, 160, 255, true);
         return;
     }
 
     if (layer == BarLayer::Action)
     {
+        const bool controlled = session && session->runtime().units.require(unit.id).controlled();
         // The runtime clears cooldownMax when ready, including before the first attack.
         const int maximum = std::max(1, unit.animation.cooldownMax);
+        const Color fill = controlled ? Color{145, 156, 168, 255} : Color{228, 179, 103, 255};
+        const std::uint8_t fillAlpha = controlled ? 225 : (inspected ? 245 : 205);
         renderBar(extraBarY, CooldownBarHeight, maximum - unit.animation.cooldown,
-            maximum, {228, 179, 103, 255});
-
+            maximum, fill, 105, fillAlpha, false);
+        return;
+    }
+    if (layer == BarLayer::Pause)
+    {
         if (session && session->runtime().units.require(unit.id).controlled())
         {
-            // The simulation pauses cooldown. Keep the full fill visible beside a small pause glyph.
-            const int x = barLeft + StatusBarWidth + 2;
-            addRectangle({x - 1, extraBarY - 2, 8, 7}, KysChess::ChessUiStyle::panelFill, 245);
-            for (int stroke : {x, x + 4})
-                addRectangle({stroke, extraBarY - 1, 2, 5}, KysChess::ChessUiStyle::context, 255);
+            // Drawn after all Mana bars and before all Health bars so neither this unit's
+            // nor an overlapping fighter's Mana bar can clip the centered pause glyph.
+            const int cx = barLeft + StatusBarWidth / 2 - 4;
+            addRectangle({cx, extraBarY - 1, 8, 6}, darkBorder, 225);
+            for (int stroke : {cx + 1, cx + 5})
+                addRectangle({stroke, extraBarY, 2, 4}, KysChess::ChessUiStyle::ink, 255);
         }
         return;
     }
     if (layer == BarLayer::Mana)
     {
-        renderBar(hpBarY + ManaOffset, ManaBarHeight, unit.vitals.mp, unit.vitals.maxMp, KysChess::ChessUiStyle::mana);
+        const int mpY = hpBarY + ManaOffset;
+        const bool mpBlocked = session && session->runtime().units.require(unit.id).mpBlocked();
+        if (mpBlocked)
+        {
+            renderBar(mpY, ManaBarHeight, unit.vitals.mp, unit.vitals.maxMp,
+                {112, 118, 128, 255}, 115, 235, false);
+            if (unit.vitals.maxMp > 0)
+            {
+                for (int x = barLeft + 1; x < barLeft + StatusBarWidth; x += 4)
+                    addRectangle({x, mpY, 1, ManaBarHeight}, darkBorder, 150);
+            }
+            return;
+        }
+        const bool mpFull = unit.vitals.maxMp > 0 && unit.vitals.mp >= unit.vitals.maxMp;
+        const Color fill = mpFull ? Color{118, 190, 255, 255} : KysChess::ChessUiStyle::mana;
+        const int filled = renderBar(mpY, ManaBarHeight, unit.vitals.mp, unit.vitals.maxMp, fill, 115, 255, false);
+        if (mpFull && filled > 0 && presentation.mpFullFlashFrames > 0)
+        {
+            const float progress = static_cast<float>(presentation.mpFullFlashFrames)
+                / static_cast<float>(BattleSceneUnitPresentationState::MpFullFlashFrames);
+            addRectangle({barLeft, mpY, filled, ManaBarHeight}, {255, 252, 240, 255},
+                static_cast<std::uint8_t>(std::lround(180.0f * progress)));
+        }
         return;
     }
 
@@ -115,16 +155,55 @@ void appendStatusBar(
         }
     }
 
-    const int hpFillWidth = renderBar(hpBarY, StatusBarHeight, unit.vitals.hp, unit.vitals.maxHp, teamColor);
-    if (inspected)
-        addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, KysChess::ChessUiStyle::ink, 255);
+    if (unit.vitals.maxHp <= 0) return;
+    addRectangle({barLeft, hpBarY, StatusBarWidth, StatusBarHeight}, KysChess::ChessUiStyle::panelFill, 160);
+    hits.push_back({unit.id, barHitBounds({barLeft, hpBarY, StatusBarWidth, StatusBarHeight}, source, canvas)});
+    const int hpFillWidth = statusBarFillWidth(unit.vitals.hp, unit.vitals.maxHp);
+
+    if (presentation.hpTrail > static_cast<float>(unit.vitals.hp))
+    {
+        const int trailHp = static_cast<int>(std::lround(presentation.hpTrail));
+        const int trailWidth = statusBarFillWidth(trailHp, unit.vitals.maxHp);
+        if (trailWidth > hpFillWidth)
+        {
+            addRectangle({barLeft + hpFillWidth, hpBarY, trailWidth - hpFillWidth, StatusBarHeight},
+                {255, 248, 228, 255}, 225);
+        }
+    }
+
+    addRectangle({barLeft, hpBarY, hpFillWidth, StatusBarHeight}, teamColor, 255);
+
+    bool hasDamageProtection = false;
+    Color protectionColor{};
     if (hpFillWidth > 0)
     {
         if (unit.shield > 0)
         {
-            const int shieldWidth = BattleSceneRenderMath::statusBarFillWidth(unit.shield, unit.vitals.maxHp);
+            const int shieldWidth = statusBarFillWidth(unit.shield, unit.vitals.maxHp);
             const int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
             addRectangle({barLeft, hpBarY, visibleShieldWidth, StatusBarHeight}, {250, 200, 0, 255}, 255);
+        }
+
+        if (session)
+        {
+            // Project tick-by-tick net HP loss after shield absorption so shielded units do not show
+            // false HP loss, while shield-breaking DoTs stay visible even under a full overlay shield.
+            const auto& record = session->runtime().units.require(unit.id);
+            const auto dot = KysChess::Battle::previewDamageOverTimeHpLoss(
+                record, KysChess::BattleTerms::battleTicksPerSecond);
+            int cursorRight = barLeft + hpFillWidth;
+            const auto drawDotSegment = [&](int damage, Color baseColor, Color ribColor)
+            {
+                if (damage <= 0 || cursorRight <= barLeft) return;
+                const int width = std::min(cursorRight - barLeft, statusBarFillWidth(damage, unit.vitals.maxHp));
+                const int startX = cursorRight - width;
+                addRectangle({startX, hpBarY, width, StatusBarHeight}, baseColor, 255);
+                for (int x = startX + 1; x < cursorRight; x += 3)
+                    addRectangle({x, hpBarY, 1, StatusBarHeight}, ribColor, 115);
+                cursorRight = startX;
+            };
+            drawDotSegment(dot.poisonHpLoss, {34, 152, 68, 255}, {14, 24, 16, 255});
+            drawDotSegment(dot.bleedHpLoss, {156, 28, 38, 255}, {28, 10, 12, 255});
         }
 
         const bool hasDamageBlocks = [&]()
@@ -140,20 +219,32 @@ void appendStatusBar(
                     return status.kind == KysChess::BattleStatusKind::DamageBlockLayer && status.stacks > 0;
                 });
         }();
-        const bool hasDamageProtection = unit.invincible > 0 || hasDamageBlocks;
+        hasDamageProtection = unit.invincible > 0 || hasDamageBlocks;
         if (hasDamageProtection)
         {
-            Color protectionColor = hasDamageBlocks
+            protectionColor = hasDamageBlocks
                 ? Color{ 135, 215, 255, 255 }
                 : Color{ 255, 170, 95, 255 };
-            addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, protectionColor, 255);
-            if (inspected)
-            {
-                // Keep the protection outline intact, with ivory end caps for the selected fighter.
-                for (int x : {barLeft - 3, barLeft + StatusBarWidth + 1})
-                    addRectangle({x, hpBarY - 1, 2, StatusBarHeight + 2}, KysChess::ChessUiStyle::ink, 255);
-            }
         }
+    }
+
+    if (hasDamageProtection)
+    {
+        addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, protectionColor, 255);
+        if (inspected)
+        {
+            // Keep the protection outline intact, with ivory end caps for the selected fighter.
+            for (int x : {barLeft - 3, barLeft + StatusBarWidth + 1})
+                addRectangle({x, hpBarY - 1, 2, StatusBarHeight + 2}, KysChess::ChessUiStyle::ink, 255);
+        }
+    }
+    else if (inspected)
+    {
+        addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, KysChess::ChessUiStyle::ink, 255);
+    }
+    else
+    {
+        addOutline(barLeft, hpBarY, StatusBarWidth, StatusBarHeight, darkBorder, 195);
     }
 }
 }    // namespace
@@ -168,11 +259,42 @@ void collectRoleStatusBars(
     std::vector<BattleScenePieceHitTarget>& hits,
     std::vector<Engine::SquareTextureDraw>& draws)
 {
-    BattleSceneRenderMath::forEachRoleBar(anchors, inspectedUnitId,
-        [&](const auto& anchor, BarLayer layer, bool inspected)
+    using namespace BattleSceneRenderMath;
+    sortRoleBarAnchors(anchors, inspectedUnitId);
+
+    std::vector<UiRect> hpRects;
+    std::vector<UiRect> stackBounds;
+    hpRects.reserve(anchors.size());
+    stackBounds.reserve(anchors.size());
+    for (const auto& anchor : anchors)
+    {
+        const auto& unit = units.requireRuntimeUnit(anchor.unitId);
+        const bool controlled = session && unit.feignedDeathFrames == 0
+            && session->runtime().units.require(anchor.unitId).controlled();
+        const auto hp = roleHealthBar(anchor.head, sceneSource.y);
+        hpRects.push_back(hp);
+        stackBounds.push_back(roleBarStackBounds(hp, unit.feignedDeathFrames > 0, controlled));
+    }
+
+    std::vector<float> opacities;
+    opacities.reserve(anchors.size());
+    for (std::size_t i = 0; i < anchors.size(); ++i)
+    {
+        const auto& anchor = anchors[i];
+        const auto& unit = units.requireRuntimeUnit(anchor.unitId);
+        const bool inspected = anchor.unitId == inspectedUnitId;
+        const bool keepFull = inspected || unit.feignedDeathFrames > 0
+            || isLowHealthForBarPriority(unit.vitals.hp, unit.vitals.maxHp);
+        opacities.push_back(!keepFull && isRoleBarOccludedByFront(stackBounds, i)
+            ? OverlapBackBarOpacity : 1.0f);
+    }
+
+    forEachSortedRoleBar(anchors, inspectedUnitId,
+        [&](std::size_t index, const RoleBarAnchor& anchor, BarLayer layer, bool inspected)
         {
-            const auto hp = BattleSceneRenderMath::roleHealthBar(anchor.head, sceneSource.y);
-            appendStatusBar(units.requireRuntimeUnit(anchor.unitId), hp, layer, inspected,
+            appendStatusBar(units.requireRuntimeUnit(anchor.unitId),
+                units.requirePresentation(anchor.unitId),
+                hpRects[index], layer, inspected, opacities[index],
                 session, sceneSource, canvas, hits, draws);
         });
 }

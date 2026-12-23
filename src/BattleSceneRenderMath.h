@@ -763,6 +763,7 @@ inline constexpr int RecoveryBarHeight = 4;
 inline constexpr int ManaOffset = StatusBarHeight + 1;
 inline constexpr int ActionOffset = ManaOffset + ManaBarHeight + 1;
 inline constexpr int StatusBarStackHeight = ActionOffset + RecoveryBarHeight;
+inline constexpr float OverlapBackBarOpacity = 0.62f;
 
 inline int statusBarFillWidth(int value, int maximum)
 {
@@ -779,7 +780,7 @@ struct RoleBarAnchor
     UiPoint head;
 };
 
-enum class BarLayer { Action, Mana, Health };
+enum class BarLayer { Action, Mana, Pause, Health };
 
 inline UiRect roleHealthBar(UiPoint head, int viewportTop)
 {
@@ -789,6 +790,35 @@ inline UiRect roleHealthBar(UiPoint head, int viewportTop)
         head.y >= viewportTop ? std::max(top, viewportTop + 3) : top, StatusBarWidth, StatusBarHeight};
 }
 
+inline constexpr UiRect roleBarStackBounds(UiRect hp, bool feignedDeath = false, bool controlled = false)
+{
+    if (feignedDeath)
+        return {hp.x - 1, hp.y + ActionOffset - 1, StatusBarWidth + 2, RecoveryBarHeight + 2};
+    // Controlled bars draw a 6 px pause backing starting at ActionOffset - 1 (extending to ActionOffset + 5).
+    const int height = controlled ? (ActionOffset + 6) : (ActionOffset + CooldownBarHeight + 2);
+    return {hp.x - 1, hp.y - 1, StatusBarWidth + 2, height};
+}
+
+inline constexpr bool roleBarsOverlap(UiRect a, UiRect b)
+{
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+inline constexpr bool isLowHealthForBarPriority(int hp, int maxHp)
+{
+    return maxHp > 0 && std::int64_t{hp} * 4 < maxHp;
+}
+
+inline bool isRoleBarOccludedByFront(std::span<const UiRect> sortedStackBounds, std::size_t index)
+{
+    const UiRect bounds = sortedStackBounds[index];
+    for (std::size_t front = index + 1; front < sortedStackBounds.size(); ++front)
+    {
+        if (roleBarsOverlap(bounds, sortedStackBounds[front])) return true;
+    }
+    return false;
+}
+
 inline UiFloatRect barHitBounds(UiRect bar, Rect source, UiSize canvas)
 {
     const float sx = float(canvas.w) / source.w;
@@ -796,20 +826,35 @@ inline UiFloatRect barHitBounds(UiRect bar, Rect source, UiSize canvas)
     return {(bar.x - 1 - source.x) * sx, (bar.y - 1 - source.y) * sy, (bar.w + 2) * sx, (bar.h + 2) * sy};
 }
 
-template<class Draw>
-void forEachRoleBar(std::span<RoleBarAnchor> anchors, int inspectedUnitId, Draw draw)
+inline void sortRoleBarAnchors(std::span<RoleBarAnchor> anchors, int inspectedUnitId)
 {
-    // Paint back to front in each layer. A nearby cooldown must never cover HP.
     std::ranges::sort(anchors, [inspectedUnitId](const auto& a, const auto& b)
     {
         if ((a.unitId == inspectedUnitId) != (b.unitId == inspectedUnitId)) return b.unitId == inspectedUnitId;
         if (a.head.y != b.head.y) return a.head.y < b.head.y;
         return a.unitId < b.unitId;
     });
-    constexpr std::array layers{BarLayer::Action, BarLayer::Mana, BarLayer::Health};
+}
+
+template<class Draw>
+void forEachSortedRoleBar(std::span<const RoleBarAnchor> sortedAnchors, int inspectedUnitId, Draw draw)
+{
+    // Paint back to front in each layer. Pause glyphs sit above Mana and below Health.
+    constexpr std::array layers{BarLayer::Action, BarLayer::Mana, BarLayer::Pause, BarLayer::Health};
     for (const auto layer : layers)
-        for (const auto& anchor : anchors)
-            draw(anchor, layer, anchor.unitId == inspectedUnitId);
+        for (std::size_t i = 0; i < sortedAnchors.size(); ++i)
+            draw(i, sortedAnchors[i], layer, sortedAnchors[i].unitId == inspectedUnitId);
+}
+
+template<class Draw>
+void forEachRoleBar(std::span<RoleBarAnchor> anchors, int inspectedUnitId, Draw draw)
+{
+    sortRoleBarAnchors(anchors, inspectedUnitId);
+    forEachSortedRoleBar(anchors, inspectedUnitId,
+        [&](std::size_t, const RoleBarAnchor& anchor, BarLayer layer, bool inspected)
+        {
+            draw(anchor, layer, inspected);
+        });
 }
 
 inline float paperFloatingTextAnchorZ()

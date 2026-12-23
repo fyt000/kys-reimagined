@@ -79,8 +79,17 @@ struct BattleStatusEffectState
     void clear(BattleStatusKind kind);
 };
 
+struct BattleDotPreview
+{
+    int poisonHpLoss{};
+    int bleedHpLoss{};
+};
+
 int poisonDamagePercent(
     const std::shared_ptr<const StatusBehaviorDefinition>& behavior);
+int remainingPoisonDamage(const BattleRuntimeUnitRecord& target);
+int previewBleedDamage(const BattleRuntimeUnitRecord& target, int horizonFrames);
+BattleDotPreview previewDamageOverTimeHpLoss(const BattleRuntimeUnitRecord& target, int horizonFrames);
 
 enum class BattleStatusApplyOutcome
 {

@@ -24,6 +24,10 @@ struct PaperFacingState
 
 struct BattleSceneUnitPresentationState
 {
+    static constexpr int HpTrailHoldFrames = 18;
+    static constexpr float HpTrailDrainFractionPerFrame = 0.025f;
+    static constexpr int MpFullFlashFrames = 12;
+
     int unitId = -1;
     int shake = 0;
     std::array<int, 5> fightFrames{ };
@@ -34,9 +38,16 @@ struct BattleSceneUnitPresentationState
     float paperRoleInfoAnchorZ{};
     mutable PaperFacingState paperFacing;
     int combatRevealFrames{ };
+    int previousHp{};
+    float hpTrail{};
+    int hpTrailHoldFrames = 0;
+    bool wasMpFull = false;
+    int mpFullFlashFrames = 0;
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
 
     int fightFrame(const KysChess::Battle::BattleRuntimeUnit& unit) const;
+    void updateHudMetrics(int hp, int maxHp, int mp, int maxMp);
+    void advanceHudMetrics(int hp, int maxHp);
 };
 
 class BattleSceneUnitStore

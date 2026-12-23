@@ -580,34 +580,6 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
     }
 }
 
-int remainingPoisonDamage(const BattleRuntimeState& state, int targetUnitId)
-{
-    const auto& target = state.units.require(targetUnitId);
-    const auto* poison = target.status.find(BattleStatusKind::Poison);
-    if (!poison) return 0;
-
-    // A holder has one poison clock. Project only ticks still due, recalculating
-    // the percentage on the HP left after each tick.
-    const int firstTick = poison->behaviorRuntime.front().intervalFramesRemaining;
-    if (firstTick > poison->remainingFrames) return 0;
-    constexpr int interval = CanonicalPoisonIntervalFrames;
-    assert(firstTick > 0 && firstTick <= interval);
-    const int ticks = std::min(poison->stacks, 1 + (poison->remainingFrames - firstTick) / interval);
-    const int percent = poisonDamagePercent(poison->behavior);
-    std::int64_t hp = target.vitals.hp;
-    for (int i = 0; i < ticks && hp > 0; ++i)
-    {
-        const auto damage = hp * percent / 100;
-        if (damage <= 1)
-        {
-            hp -= std::min<std::int64_t>(hp, ticks - i);
-            break;
-        }
-        hp -= std::min(hp, damage);
-    }
-    return target.vitals.hp - static_cast<int>(hp);
-}
-
 }  // namespace
 
 BattleResourceDelta BattleEffectCommandSystem::changeResource(
@@ -759,7 +731,7 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
         [&](const SettleRemainingStatusDamageAction& action)
         {
             assert(action.status == BattleStatusKind::Poison);
-            const int amount = remainingPoisonDamage(state, metadata.targetUnitId);
+            const int amount = remainingPoisonDamage(state.units.require(metadata.targetUnitId));
             if (amount > 0)
                 damage({.amount = amount, .kind = BattleDamageKind::Poison,
                     .modifierPass = DamageModifierPass::DefenderStatuses,

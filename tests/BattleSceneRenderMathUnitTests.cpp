@@ -382,9 +382,10 @@ TEST_CASE("HP paints above resources and the inspected fighter paints last in ea
         order.push_back(anchor.unitId);
         if (order.size() <= 3) CHECK(layer == BarLayer::Action);
         else if (order.size() <= 6) CHECK(layer == BarLayer::Mana);
+        else if (order.size() <= 9) CHECK(layer == BarLayer::Pause);
         else CHECK(layer == BarLayer::Health);
     });
-    CHECK((order == std::vector{7, 4, 2, 7, 4, 2, 7, 4, 2}));
+    CHECK((order == std::vector{7, 4, 2, 7, 4, 2, 7, 4, 2, 7, 4, 2}));
     order.clear();
     forEachRoleBar(anchors, -1, [&](const RoleBarAnchor& anchor, BarLayer layer, bool inspected)
     {
@@ -392,6 +393,37 @@ TEST_CASE("HP paints above resources and the inspected fighter paints last in ea
         if (layer == BarLayer::Health) order.push_back(anchor.unitId);
     });
     CHECK((order == std::vector{7, 2, 4}));
+}
+
+TEST_CASE("Role bar overlap helpers detect front occlusion and preserve low-HP priority", "[battle][scene_render_math]")
+{
+    using namespace BattleSceneRenderMath;
+    const UiRect backHp = roleHealthBar({100, 190}, 0);
+    const UiRect frontHp = roleHealthBar({120, 196}, 0);
+    const UiRect distantHp = roleHealthBar({220, 200}, 0);
+    const std::array bounds{
+        roleBarStackBounds(backHp),
+        roleBarStackBounds(frontHp),
+        roleBarStackBounds(distantHp),
+    };
+    CHECK(isRoleBarOccludedByFront(bounds, 0));
+    CHECK_FALSE(isRoleBarOccludedByFront(bounds, 1));
+    CHECK_FALSE(isRoleBarOccludedByFront(bounds, 2));
+
+    // A front bar 15 px below HP overlaps a controlled unit's extended pause backing (bottom exclusive = hp.y + 16),
+    // but clears a normal bar stack (bottom exclusive = hp.y + 14).
+    const UiRect pauseEdgeFront = roleHealthBar({100, 205}, 0);
+    CHECK(pauseEdgeFront.y - backHp.y == 15);
+    CHECK_FALSE(roleBarsOverlap(roleBarStackBounds(backHp, false, false), roleBarStackBounds(pauseEdgeFront)));
+    CHECK(roleBarsOverlap(roleBarStackBounds(backHp, false, true), roleBarStackBounds(pauseEdgeFront)));
+
+    const UiRect feignedBounds = roleBarStackBounds(frontHp, true);
+    CHECK(feignedBounds.y == frontHp.y + ActionOffset - 1);
+    CHECK(feignedBounds.h == RecoveryBarHeight + 2);
+
+    CHECK(isLowHealthForBarPriority(24, 100));
+    CHECK_FALSE(isLowHealthForBarPriority(25, 100));
+    CHECK_FALSE(isLowHealthForBarPriority(0, 0));
 }
 
 TEST_CASE("BattleSceneRenderMath_UsesStablePaperFloatingTextHeight", "[battle][scene_render_math]")
