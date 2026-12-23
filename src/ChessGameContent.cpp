@@ -511,8 +511,8 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 return stateHash(9, typed.count);
             else if constexpr (std::is_same_v<T, PreventDeathAction>)
                 return stateHash(10, typed.invincibilityFrames);
-            else if constexpr (std::is_same_v<T, OpeningRangedRepositionAction>)
-                return stateHash(17, typed.stunFrames);
+            else if constexpr (std::is_same_v<T, TransferRescueAction>)
+                return stateHash(17, 1);
             else if constexpr (std::is_same_v<T, FeignDeathAction>)
                 return stateHash(16,
                     typed.delayFrames, typed.hpPercent, typed.stunWidthTiles, typed.stunFrames);
@@ -523,9 +523,9 @@ ChessSha256 actionContentHash(const EffectAction& action)
             else if constexpr (std::is_same_v<T, ConfigurePoisonConversionAction>)
                 return stateHash(13,
                     typed.conversionPct, typed.healingWindowFrames, typed.healingMaxHpPct);
-            else if constexpr (std::is_same_v<T, ConfigureRescueRepositionAction>)
+            else if constexpr (std::is_same_v<T, ConfigureSynergyAction>)
                 return stateHash(11,
-                    static_cast<int>(typed.mode), typed.activations);
+                    static_cast<int>(typed.mechanic), typed.tier);
             else
                 static_assert(false, "Unhandled action hash");
         },

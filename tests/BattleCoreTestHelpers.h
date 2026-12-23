@@ -666,7 +666,6 @@ inline BattleCastConfig frameCastConfig()
     config.strengthenedMeleeTotalFrame = 30;
     config.strengthenedMeleeSelectDistanceDivisor = 2.0;
     config.strengthenedMeleeStrengthPct = 200;
-    config.dashHitTotalFrame = 30;
     config.strengthenedMeleeOperationCountThreshold = 2;
     return config;
 }
@@ -680,9 +679,6 @@ inline void configureCasting(BattleRuntimeState& state)
         .projectileSpawnOffset = SceneTileWidth * 2.0,
         .projectileBaseTravel = SceneTileWidth * 5.0,
         .projectileTravelPerSelectDistance = SceneTileWidth,
-        .dashHitPositionSpacing = 2.0,
-        .dashVelocityMagnitude = SceneTileWidth * 2.0 / 5.0,
-        .dashHitFrameStep = 3,
     };
     state.attacks.hitRadius = SceneAttackHitRadius;
     state.castConfig.projectileBounceRange = 90;
@@ -757,17 +753,12 @@ inline BattleRuntimeState rescueDamageFrameState(int defenderHp, int damage)
     state.units.require(0).grid = { 10, 10 };
     state.units.require(1).grid = { 5, 5 };
     state.units.require(2).grid = { 3, 2 };
-    state.rescue.reposition = BattleRescueRepositionSystem({
+    state.reposition = BattleRescueRepositionSystem({
         rescueCell(2, 2, true, true),
         rescueCell(2, 3),
         rescueCell(3, 2),
         rescueCell(5, 5),
     });
-    state.units.require(0).rescue = { 0, 0 };
-    state.units.require(1).rescue = { 0, 0 };
-    state.units.require(2).rescue = { 1, 0 };
-    state.rescue.executeUnattendedRadius = SceneTileWidth * 3.0;
-    state.rescue.counterAttack = makeHadesBattleRuntimeRules(SceneTileWidth, 64).rescueCounterAttack;
     return state;
 }
 

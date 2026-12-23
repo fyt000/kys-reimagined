@@ -12,6 +12,17 @@
 
 namespace KysChess::Battle { struct BattleRuntimeUnitRecord; }
 
+struct BattleFrost
+{
+    Pointf origin;
+    int age{};
+    int released = -1;
+    bool shattered{};
+    float spreadRadius{};
+    static constexpr int MeltFrames = 13;
+    static constexpr int BreakFrames = 24;
+};
+
 struct BattleStatusVfxUnit
 {
     int unitId = -1;
@@ -20,6 +31,7 @@ struct BattleStatusVfxUnit
     int shield{};
     int statusShield{};
     int staggerShield{};
+    std::optional<BattleFrost> ice;
 };
 
 BattleStatusVfxUnit snapshotBattleStatusVfx(const KysChess::Battle::BattleRuntimeUnitRecord& record);
@@ -34,6 +46,7 @@ public:
         std::span<const KysChess::Battle::BattleVisualEvent> visualEvents);
     std::pmr::vector<BattleVfxSprite> sprites(int unitId,
         std::pmr::memory_resource* memory = std::pmr::get_default_resource()) const;
+    const BattleFrost* frost(int unitId) const;
     static bool handlesRoleEffect(const KysChess::Battle::BattleVisualEvent& event);
 
 private:
@@ -54,6 +67,7 @@ private:
     struct Unit
     {
         BattleStatusVfxUnit current;
+        std::optional<BattleFrost> release;
         // Retain all event categories, but render at most one primary cue plus an independent heal so four layers never stack over a unit.
         std::array<std::optional<Pulse>, 4> pulses;
         std::array<int, static_cast<size_t>(BattleCommonVfx::Count)> nextAllowedFrames{};

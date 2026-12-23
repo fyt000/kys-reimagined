@@ -29,9 +29,6 @@ struct BattleCastGeometry
     double projectileSpawnOffset{ };
     double projectileBaseTravel{ };
     double projectileTravelPerSelectDistance{ };
-    double dashHitPositionSpacing{ };
-    double dashVelocityMagnitude{ };
-    int dashHitFrameStep{ };
 };
 
 double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance);
@@ -62,7 +59,6 @@ struct BattleCastConfig
     int strengthenedMeleeTotalFrame{ };
     double strengthenedMeleeSelectDistanceDivisor{ };
     int strengthenedMeleeStrengthPct{ };
-    int dashHitTotalFrame{ };
     int strengthenedMeleeOperationCountThreshold{ };
     double blinkWeakTargetDefWeight{};
     int projectileBounceRange{};
@@ -86,8 +82,6 @@ struct BattleCastInput
     Pointf position = unit.motion.position;
     bool dashAttackEnabled{};
     bool blinkAttackEnabled{};
-    int dashHitCount = 1;
-    Pointf dashVelocity;
 
     double targetDistance() const;
     Pointf facing() const;

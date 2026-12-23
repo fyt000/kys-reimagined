@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace
@@ -865,8 +866,14 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     };
     const bool hasCombatLights = fog.hasLights();
     BattleSceneRenderMath::VisibleTorsos torsos(frameMemory, preparedActors.size());
+    BattleSynergyVfx synergy(frameMemory, [&](Pointf p) {
+        return Pointf{p.x + rect1.x - baseRect0.x,
+            float(BattleSceneRenderCommon::renderGroundY(p)) + rect1.y - baseRect0.y, 1};
+    }, [](Pointf p) { return p.y; }, {1, 0});
+    synergy.prepare(ctx.common, ctx.sceneUnits, ctx.statusVfx, ctx.attackEffects, ctx.isFormationPreview);
     for (auto& d : draw_infos)
     {
+        synergy.drawThrough(d.p.y, flushSpriteBatch);
         d.tex->load();
         if (!d.tex->getTexture())
         {
@@ -1032,6 +1039,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         }
     }
     flushSpriteBatch();
+    synergy.drawThrough(std::numeric_limits<float>::max());
 
     ctx.atmosphere.drawSceneOverlay(
         engine,

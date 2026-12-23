@@ -85,6 +85,7 @@ struct BattleAttackEffect
     std::optional<Pointf> ContactOffset;
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
+    bool ReturnWind{};
     int ImpactFrames{ };
     bool HoldPiercingContact{};
 
@@ -341,6 +342,7 @@ inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const
 inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const BattleAttackEffect& effect, Pointf position)
 {
     using KysChess::Battle::BattleAttackForm;
+    if (effect.ReturnWind) return;
     const auto color = battleAttackLightColor(effect);
     const float alpha = battleAttackRenderAlpha(effect) / 255.0f * battleFormVfxScale(effect.AttackForm);
     if (alpha == 0) return;

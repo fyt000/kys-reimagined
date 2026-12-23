@@ -464,54 +464,69 @@ struct PeriodicFreeUltimate : EffectFields
     }
 };
 
-struct OpeningRangedReposition : EffectFields
+struct TransferRescue : EffectFields
 {
-    static constexpr std::string_view Name = "開場挪移遠程敵人";
-    int 眩暈幀數 = field({"眩暈幀數", 1, 1000000});
+    static constexpr std::string_view Name = "乾坤救援";
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::FrameAdvanced,
-            .maxActivations = 1,
-            .bindOncePerTeam = true,
-            .actions = {OpeningRangedRepositionAction{.stunFrames = 眩暈幀數}}}};
-    }
-    std::string describe(EffectDescriptionContext context) const
-    {
-        return std::format("開場時將一名隨機遠程敵人移至隨機羈絆成員身旁，並使其眩暈{}，全隊限一次", context.duration(眩暈幀數));
-    }
-};
-
-struct RescueReposition : EffectFields
-{
-    static constexpr std::string_view Name = "低血友軍挪移救援";
-    int 次數 = field({"次數", 1, 1000});
-
-    std::vector<EffectRule> buildRules() const
-    { return {EffectRule{.actions = {ConfigureRescueRepositionAction{.activations = 次數}}}}; }
-    std::string describe(EffectDescriptionContext context) const
-    {
-        return std::format("友軍受擊降至25%生命以下時，將其移至安全處，回復其最大生命的10%並使其無敵{}，每人每戰最多{}次",
-            context.duration(10), 次數);
-    }
-};
-
-struct ExecuteReposition : EffectFields
-{
-    static constexpr std::string_view Name = "低血敵人牽引追擊";
-    int 次數 = field({"次數", 1, 1000});
-
-    std::vector<EffectRule> buildRules() const
-    {
-        return {EffectRule{.actions = {ConfigureRescueRepositionAction{
-                               .mode = RescueRepositionMode::Execute, .activations = 次數}}}};
+        return {EffectRule{.event = EffectEvent::UltimateCommitted, .actions = {TransferRescueAction{}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("敵人受傷降至15%生命以下且附近無我方棋子時，將其拉到身旁並追加一次普攻，每人每戰最多{}次",
-            次數);
+        return "將生命比例最低且不高於25%的友軍挪至安全處（自身留在原地），我方首次救援另回復10%最大生命並無敵0.17秒。牽引生命比例最低的敵人至身旁再發出環形氣勁，我方首次施展另使其眩暈0.83秒";
     }
 };
+
+struct SynergyTier
+{
+    SynergyMechanic mechanic;
+    int tier;
+    std::string_view name;
+    std::string_view description;
+};
+
+template <const SynergyTier& Tier>
+struct SynergyEffect : EffectFields
+{
+    static constexpr auto Name = Tier.name;
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.actions = {ConfigureSynergyAction{Tier.mechanic, Tier.tier}}}};
+    }
+    std::string describe(EffectDescriptionContext) const { return std::string(Tier.description); }
+};
+
+constexpr SynergyTier Disguise2{SynergyMechanic::Disguise, 2, "冒名頂替",
+    "穿戴裝備時可冒充原主，啟動該裝備所有角色專屬戰鬥效果，不借用專屬羈絆點數"};
+constexpr SynergyTier Feud2{SynergyMechanic::Feud, 2, "患難與共",
+    "成員被敵方武功擊傷時，生命比例最低的另一名成員也獲得該次基礎受傷回內，每招限首次擊傷"};
+constexpr SynergyTier Feud4{SynergyMechanic::Feud, 4, "恩仇了斷",
+    "保留患難與共。敵人以武功擊傷成員時獲得仇印。我方擊殺任一仇敵時，生命比例最低的兩名成員各回復22%最大生命，清除所有仇印"};
+constexpr SynergyTier Frost3{SynergyMechanic::Frost, 3, "寒氣入體",
+    "主擊命中疊加寒氣，每招每敵限一次。滿3層嘗試冰封0.75秒，另造成最大生命7.5%的效果傷害（上限150），4秒內不再累積"};
+constexpr SynergyTier Frost5{SynergyMechanic::Frost, 5, "冰封連環",
+    "主擊命中疊加寒氣，每招每敵限一次。滿2層嘗試冰封1秒，另造成最大生命10%的效果傷害（上限200），4秒內不再累積。冰封自然結束時向3格內其他敵人散發1層寒氣"};
+constexpr SynergyTier NineYin2{SynergyMechanic::NineYin, 2, "分卷同修",
+    "原有近戰或環形普攻持上卷，武功承傷降低30%。其餘持下卷，每招首名命中且無內傷的敵人，下次出招反噬威力6%（至少20）。施展絕招時換卷並雙卷合璧1.5秒"};
+constexpr SynergyTier NineYin4{SynergyMechanic::NineYin, 4, "雙卷合璧",
+    "原有近戰或環形普攻持上卷，武功承傷降低35%。其餘持下卷，每招首名命中且無內傷的敵人，下次出招反噬威力9%（至少30）。施展絕招時自身換卷，全體傳人雙卷合璧2秒"};
+constexpr SynergyTier Protector2{SynergyMechanic::Protector, 2, "同門相護",
+    "首徒及與其共同啟用其他羈絆的友軍，格擋率提高15個百分點，不疊加"};
+constexpr SynergyTier Protector4{SynergyMechanic::Protector, 4, "守望相助",
+    "首徒及與其共同啟用其他羈絆的友軍，格擋率提高25個百分點，免受側擊與背擊的方位加成傷害，不疊加"};
+constexpr SynergyTier Escape2{SynergyMechanic::Escape, 2, "避禍",
+    "生命不高於50%時免受敵方普攻與絕招的波及。直接指定該成員的攻擊仍可命中"};
+constexpr SynergyTier Ensemble2{SynergyMechanic::Ensemble, 2, "博學多才",
+    "和聲：自主出招時有25%機率使全隊回復9內力。合奏：成員每合計出招4次（含自動絕招），對所有敵人造成其當前生命2%的效果傷害"};
+constexpr SynergyTier Ensemble4{SynergyMechanic::Ensemble, 4, "藝絕當世",
+    "和聲：自主出招時有25%機率使全隊回復16內力。合奏：成員每合計出招4次（含自動絕招），對所有敵人造成其當前生命2%的效果傷害，全隊護盾至少提高至50點"};
+constexpr SynergyTier Ensemble6{SynergyMechanic::Ensemble, 6, "四藝合鳴",
+    "和聲：自主出招時有25%機率使全隊回復16內力。合奏：成員每合計出招4次（含自動絕招），對所有敵人造成其當前生命2%的效果傷害，全隊護盾至少提高至50點。生命比例最低的兩名友軍立即準備下次出招，各淨化1項負面效果"};
+constexpr SynergyTier ReturnWind4{SynergyMechanic::ReturnWind, 4, "回風",
+    "每第3招附帶回風（含自動絕招）。主擊命中主目標時，勁風從目標後方3格捲回發招處，對沿途敵人各造成發招時自身速度30%的效果傷害，每招限一次"};
+constexpr SynergyTier ReturnWind6{SynergyMechanic::ReturnWind, 6, "無痕",
+    "每第2招附帶回風（含自動絕招）。主擊命中主目標時，勁風從目標後方3格捲回發招處，對沿途敵人各造成發招時自身速度30%的效果傷害，每招限一次"};
 
 struct RevolvingGuard : EffectFields
 {
@@ -562,9 +577,22 @@ void appendTacticalEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<AdaptDodgeToAttacker>());
     entries.push_back(registration<WeakenStrongestEnemies>());
     entries.push_back(registration<PeriodicFreeUltimate>());
-    entries.push_back(registration<RescueReposition>());
-    entries.push_back(registration<OpeningRangedReposition>());
-    entries.push_back(registration<ExecuteReposition>());
+    entries.push_back(registration<TransferRescue>());
+    entries.push_back(registration<SynergyEffect<Disguise2>>());
+    entries.push_back(registration<SynergyEffect<Feud2>>());
+    entries.push_back(registration<SynergyEffect<Feud4>>());
+    entries.push_back(registration<SynergyEffect<Frost3>>());
+    entries.push_back(registration<SynergyEffect<Frost5>>());
+    entries.push_back(registration<SynergyEffect<NineYin2>>());
+    entries.push_back(registration<SynergyEffect<NineYin4>>());
+    entries.push_back(registration<SynergyEffect<Protector2>>());
+    entries.push_back(registration<SynergyEffect<Protector4>>());
+    entries.push_back(registration<SynergyEffect<Escape2>>());
+    entries.push_back(registration<SynergyEffect<Ensemble2>>());
+    entries.push_back(registration<SynergyEffect<Ensemble4>>());
+    entries.push_back(registration<SynergyEffect<Ensemble6>>());
+    entries.push_back(registration<SynergyEffect<ReturnWind4>>());
+    entries.push_back(registration<SynergyEffect<ReturnWind6>>());
 }
 
 }    // namespace KysChess::GameplayEffects

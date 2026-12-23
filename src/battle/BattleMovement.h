@@ -48,6 +48,11 @@ struct BattleMovementUnit
     double reach{};
     CombatStyle style = CombatStyle::Melee;
     bool taXue{};
+    bool closeSlide{};
+    bool blink{};
+    bool immobilized{};
+    bool retreat{};
+    double retreatWithin{};
     bool canAttack = true;
     bool canRepositionDuringCooldown{};
     MovementPhysicsStep physicsStep = MovementPhysicsStep::Pending;

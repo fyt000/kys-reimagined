@@ -713,8 +713,8 @@ struct SlidingAttack : EffectFields
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return "近戰滑步追擊並追加一招，遠程遇近敵滑步後撤";
-        return "近戰滑步接敵，沿途攻擊並追加一招。遠程出招前，若敵人進入射程的65%以內且滑步已就緒，會先滑步拉開距離";
+            return "近戰與環形可滑步切入，出招後滑步撤離，其他招式遇近敵先出招再後撤";
+        return "近戰與環形可滑步接敵，出招後滑步撤離。其他招式出招後，若敵人在射程的65%以內則滑步後撤。閃擊可代替切入，自動絕招不觸發滑步";
     }
 };
 

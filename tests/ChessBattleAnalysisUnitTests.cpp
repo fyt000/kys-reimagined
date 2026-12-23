@@ -81,7 +81,7 @@ TEST_CASE("battle analysis exports raw frame durations from seconds-formatted st
         BattleLogPerspective::Targeted, logStatusFrames("攻速提升", 90), 1,
         BattleStatusSemanticId::AttributeModifier, BattleResourceSemanticId::None, 35);
     builder.recordStatus(&source, &target, BattleLogCategory::Status,
-        BattleLogPerspective::Targeted, logStatusFrames("僵直", 12), 2,
+        BattleLogPerspective::Targeted, logStatusFrames("眩暈", 12), 2,
         BattleStatusSemanticId::Hitstun);
     battle.report = builder.report();
 

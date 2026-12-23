@@ -367,6 +367,7 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
     TemporaryConfigDirectory files;
     const auto path = files.write("combos.yaml", R"(羈絆:
   - 名稱: 隱藏測試
+    羈絆ID: 0
     圖示: 9
     NPC專用: true
     成員: [20]
@@ -376,7 +377,7 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
         效果:
           - 類型: 開場狀態護盾
             護盾點數: 78
-          - 類型: 開場僵直護盾
+          - 類型: 開場控制護盾
             護盾點數: 102
           - 類型: 貫穿清除敵彈
             清除半徑百分比: 250
@@ -438,6 +439,7 @@ TEST_CASE("combo configuration requires explicit nonnegative icon IDs", "[chess]
     TemporaryConfigDirectory files;
     auto document = YAML::Load(R"(羈絆:
   - 名稱: 圖示測試
+    羈絆ID: 74
     圖示: 17
     成員: [20]
     閾值:
@@ -450,6 +452,9 @@ TEST_CASE("combo configuration requires explicit nonnegative icon IDs", "[chess]
     auto combo = document["羈絆"][0];
     SECTION("configured ID is independent of combo position") { valid = true; expected = 17; }
     SECTION("zero is a valid asset ID") { combo["圖示"] = 0; valid = true; }
+    SECTION("missing ID") { combo.remove("羈絆ID"); }
+    SECTION("negative ID") { combo["羈絆ID"] = -1; }
+    SECTION("duplicate ID") { document["羈絆"].push_back(YAML::Clone(combo)); }
     SECTION("missing icon") { combo.remove("圖示"); }
     SECTION("negative icon") { combo["圖示"] = -1; }
     SECTION("text icon") { combo["圖示"] = "蓮花"; }
@@ -464,7 +469,7 @@ TEST_CASE("combo configuration requires explicit nonnegative icon IDs", "[chess]
     if (valid)
     {
         REQUIRE(combos.size() == 1);
-        CHECK(combos.front().id == 0);
+        CHECK(combos.front().id == 74);
         CHECK(combos.front().iconId == expected);
     }
     else CHECK(combos.empty());

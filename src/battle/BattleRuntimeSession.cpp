@@ -41,9 +41,7 @@ void deriveRuntimeState(
     }
     appendRuntimeMagicEffectRules(runtime, input.magicEffectDefinitions);
 
-    runtime.rescue.reposition = BattleRescueRepositionSystem(std::move(input.rescueCells));
-    runtime.rescue.executeUnattendedRadius = input.rules.rescueExecuteUnattendedRadius;
-    runtime.rescue.counterAttack = input.rules.rescueCounterAttack;
+    runtime.reposition = BattleRescueRepositionSystem(std::move(input.rescueCells));
 
     runtime.castConfig = input.rules.castConfig;
     runtime.castGeometry = input.rules.castGeometry;

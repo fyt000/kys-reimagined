@@ -581,7 +581,7 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
     if (request.clearCurrentActionStagger && effects.has(BattleStatusKind::Stun))
     {
         effects.clear(BattleStatusKind::Stun);
-        if (frameContext) report("當前硬直");
+        if (frameContext) report("眩暈");
     }
 }
 
@@ -812,16 +812,9 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
             if (frame) frame->commands.emplace_back(BattleAutoUltimateCommand{
                 metadata.targetUnitId, automatic.consumeMp, automatic.announce});
         },
-        [&](const OpeningRangedRepositionAction& opening)
+        [&](const TransferRescueAction&)
         {
-            if (!frame) return;
-            const auto moved = applyOpeningRangedReposition(state, *frame, metadata.binding);
-            if (!moved) return;
-            auto stun = metadata;
-            stun.binding.ownerUnitId = moved->pullerUnitId;
-            stun.targetUnitId = moved->unitId;
-            reduceEffectCommand(state, {stun, ApplyStatusAction{.status = BattleStatusKind::Stun,
-                .durationFrames = opening.stunFrames, .stack = EffectStackPolicy::Refresh}, context}, frame);
+            if (frame) applyTransferRescue(state, *frame, effect);
         },
         [](const auto&) {}, // Other actions belong to initialization or cast planning.
     }, effect.value);

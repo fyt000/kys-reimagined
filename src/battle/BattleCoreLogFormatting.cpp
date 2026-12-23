@@ -46,8 +46,8 @@ ResourceLabel resourceLabel(BattleResource resource)
     {
     case BattleResource::Shield: return {Shield, "護盾"};
     case BattleResource::StatusShield: return {StatusShield, "狀態護盾"};
-    case BattleResource::StaggerShield: return {StaggerShield, "硬直護盾"};
-    case BattleResource::ActiveCooldown: return {Cooldown, "冷卻"};
+    case BattleResource::StaggerShield: return {StaggerShield, "控制護盾"};
+    case BattleResource::ActiveCooldown: return {Cooldown, "下次出招等待時間"};
     case BattleResource::ControlImmunityFrames: return {ControlImmunity, "控場免疫"};
     case BattleResource::InvincibilityFrames: return {Invincibility, "無敵"};
     case BattleResource::Hp:

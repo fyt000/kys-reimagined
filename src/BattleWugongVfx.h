@@ -17,6 +17,7 @@ namespace KysChess { class ChessGameContent; }
 enum class BattleVfxPhase { Cast, Flight, Impact, Dissipate, Strike };
 enum class BattleVfxShadow { None, Shaft, Blade };
 
+inline const std::string BattleSynergyVfxGroup = "battle_vfx/synergy";
 inline const std::string BattleCommonVfxGroup = "battle_vfx/common";
 
 struct BattleVfxClip

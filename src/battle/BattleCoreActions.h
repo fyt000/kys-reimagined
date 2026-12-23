@@ -28,7 +28,7 @@ bool tryCommitAutoUltimate(
     std::vector<BattleAttackSpawnRequest>& attackSpawns);
 
 // Reach, style and the returned dash flag come from the same planned skill.
-bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& unit);
+bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& unit, BattleMovementUnit& plan);
 
 void cancelDeadRuntimeActions(BattleRuntimeState& state);
 

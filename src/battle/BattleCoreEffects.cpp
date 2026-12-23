@@ -324,6 +324,11 @@ BattlePresentationFrame finishPresentation(BattleRuntimeState& state, BattleFram
 {
     auto& output = frame.output;
     output.frame = state.movement.frame;
+    for (auto& unit : state.units.all())
+        if (std::exchange(unit.synergy.melted, false))
+        {
+            appendStatusEventLog(output.logEvents, unit.id, unit.id, "回復生命，解除冰封");
+        }
     for (const auto& cue : frame.semanticCues)
         output.visualEvents.push_back(semanticCueEvent(cue));
     for (const auto& area : state.areas.active)

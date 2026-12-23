@@ -273,7 +273,9 @@ void BattleAttackState::tick(const BattleRuntimeUnits& units, std::pmr::vector<B
             {
                 return std::pair{battleDistanceSquared2d(units.require(id).motion.position, origin), id};
             };
-            if (payload.through)
+            if (payload.through && payload.orderSimultaneousHitsById)
+                std::ranges::sort(contacts, std::ranges::greater{});
+            else if (payload.through)
                 std::ranges::sort(contacts, std::ranges::greater{}, order);
             else
                 contacts.assign(1, std::ranges::min(contacts, {}, order));

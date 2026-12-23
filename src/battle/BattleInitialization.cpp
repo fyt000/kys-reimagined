@@ -43,25 +43,13 @@ struct TeamResolvedSetup
     std::map<int, FightWinGrowthRule> fightWinGrowthByUnitId;
     std::set<int> doubledNeigongUnitIds;
     std::vector<ActiveComboRules> activeComboRules;
+    std::set<int> disguised;
+    std::map<int, int> protectedUnits;
 };
 
 std::string shieldLogText(const char* prefix, int shield)
 {
     return std::format("{}{}護盾", prefix, shield);
-}
-
-bool equipmentSynergyActive(
-    const BattleSetupEquipmentSynergyDefinition& synergy,
-    int roleId,
-    int weaponId,
-    int armorId)
-{
-    if (synergy.equipmentId != weaponId && synergy.equipmentId != armorId)
-    {
-        return false;
-    }
-
-    return std::find(synergy.roleIds.begin(), synergy.roleIds.end(), roleId) != synergy.roleIds.end();
 }
 
 std::vector<ChessComboResolverEquipmentRule> comboResolverEquipmentRules(
@@ -110,7 +98,8 @@ std::vector<ChessComboResolverDefinition> comboResolverDefinitions(
 TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
 {
     TeamResolvedSetup resolved;
-    for (const auto& active : resolveBattleSetupCombos(setup, team))
+    const auto groups = resolveBattleSetupCombos(setup, team);
+    for (const auto& active : groups)
     {
         if (active.activeThresholdIndex < 0)
         {
@@ -134,6 +123,10 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
             }
         }
         std::ranges::sort(memberUnitIds);
+        if (synergyTier(threshold.rules, SynergyMechanic::Disguise))
+            resolved.disguised.insert_range(memberUnitIds);
+        if (const int tier = synergyTier(threshold.rules, SynergyMechanic::Protector))
+            for (int id : sharedComboBeneficiaries(groups, active)) resolved.protectedUnits[id] = tier;
         resolved.activeComboRules.push_back({
             .comboId = active.id,
             .isAntiCombo = active.isAntiCombo,
@@ -149,7 +142,7 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
 void applyEquipmentEffects(
     BattleEffectRuleStore& rules,
     const BattleSetup& setup,
-    const BattleRuntimeUnit& unit)
+    const BattleRuntimeUnit& unit, bool disguised)
 {
     auto applyDefinition = [&](int itemId)
     {
@@ -172,7 +165,8 @@ void applyEquipmentEffects(
     applyDefinition(unit.armorId);
     for (const auto& synergy : setup.equipmentSynergies)
     {
-        if (!equipmentSynergyActive(synergy, unit.realRoleId, unit.weaponId, unit.armorId))
+        if ((synergy.equipmentId != unit.weaponId && synergy.equipmentId != unit.armorId)
+            || !appliesExclusiveCombatBonus(synergy.roleIds, unit.realRoleId, disguised))
         {
             continue;
         }
@@ -311,7 +305,9 @@ void BattleStart::initializeSeededUnits()
                 record.comboFacts.addMember(combo.id);
         }
 
-        applyEquipmentEffects(runtime_.effectRules, setup_, record);
+        if (auto it = resolved.protectedUnits.find(record.id); it != resolved.protectedUnits.end())
+            record.synergy.protectorTier = it->second;
+        applyEquipmentEffects(runtime_.effectRules, setup_, record, resolved.disguised.contains(record.id));
         applyObtainedNeigongEffects(runtime_.effectRules, setup_, record.team, record.id,
             resolved.doubledNeigongUnitIds.contains(record.id));
 
@@ -453,13 +449,25 @@ void BattleStart::dispatchBattleInitializedRules()
                 death = BattleFeignedDeath{ .config = action, .binding = command.metadata.binding,
                     .ruleId = command.metadata.ruleId };
             },
-            [&](const ConfigureRescueRepositionAction& action)
+            [&](const ConfigureSynergyAction& action)
             {
-                auto& rescue = target.rescue;
-                auto& remaining = action.mode == RescueRepositionMode::Protect
-                    ? rescue.forcePullProtectRemaining
-                    : rescue.forcePullExecuteRemaining;
-                remaining += action.activations;
+                auto& facts = target.synergy;
+                const int id = command.metadata.binding.sourceId;
+                switch (action.mechanic)
+                {
+                case SynergyMechanic::Disguise:
+                case SynergyMechanic::Protector: break; // Resolved with the starting lineup.
+                case SynergyMechanic::Feud: facts.feudTier = action.tier; facts.feudComboId = id; break;
+                case SynergyMechanic::Frost: facts.frostTier = action.tier; facts.frostComboId = id; break;
+                case SynergyMechanic::NineYin:
+                    facts.yinTier = action.tier;
+                    facts.yinComboId = id;
+                    facts.upperVolume = target.actionPlan && isCloseSlideForm(target.actionPlan->normalSkill.form);
+                    break;
+                case SynergyMechanic::Escape: facts.escape = true; break;
+                case SynergyMechanic::Ensemble: facts.ensembleTier = action.tier; facts.ensembleComboId = id; break;
+                case SynergyMechanic::ReturnWind: facts.windTier = action.tier; facts.windComboId = id; break;
+                }
             },
             [&](const ConfigureGuardChargesAction& action)
             {

@@ -28,6 +28,8 @@ enum class BattleVisualEventType
     ProjectileCleared,
     ProjectileBounced,
     PullContact,
+    ReturnWind,
+    FrostBreak,
 };
 
 enum class BattleRoleEffectType : std::uint8_t
@@ -73,6 +75,7 @@ struct BattleVisualEvent
     bool bounceSpawn{};
     int jointCasterId = -1;
     float meleeSplashRadius{};
+    float frostSpreadRadius{};
     float fanSlope = BattleAttackTagConfig{}.fan.slope;
     BattleAttackForm attackForm{};
     Pointf travelOrigin;

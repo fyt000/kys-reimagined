@@ -140,14 +140,12 @@ inline std::vector<PanelTextSourceRow> chessAbilityAttackSpeedDetails(
     if (ability.attackSpeedBonusPct != 0)
         rows.push_back({.text = std::format("加成 {:+}%", ability.attackSpeedBonusPct), .spacingAfter = 5,
             .tone = ability.attackSpeedBonusPct > 0 ? PanelTextTone::Effect : PanelTextTone::Inactive});
-    if (ability.dashAttackSpeed)
-        rows.push_back({.text = std::format("衝刺 {:.2f}攻擊/s", *ability.dashAttackSpeed), .tone = PanelTextTone::Context});
     return rows;
 }
 
 inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameContent& content,
     int roleId, int star, const std::array<int, 2>& equipmentItemIds,
-    std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats, int convertedRoleId = -1)
+    std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats, int convertedRoleId = -1, bool disguised = false)
 {
     const auto* role = content.role(roleId);
     assert(role);
@@ -194,7 +192,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         entry.imageGroup = "item";
         entry.imageId = item->id;
         const auto metadata = chessEquipmentMetadata(content, item->id);
-        const auto effects = panelTextRowsForEquipment(content, metadata, roleId, convertedRoleId);
+        const auto effects = panelTextRowsForEquipment(content, metadata, roleId, convertedRoleId, disguised);
         entry.details.insert(entry.details.end(), effects.begin(), effects.end());
     }
     return result;
@@ -262,7 +260,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     loadout.stats = stats;
     const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout, tier);
     auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities, stats,
-        context == ChessCharacterContext::BackboneOpening ? roleId : state.backboneConvertedRoleId);
+        context == ChessCharacterContext::BackboneOpening ? roleId : state.backboneConvertedRoleId, loadout.disguised());
     result.cost = tier;
     result.synergies = std::move(synergies);
     result.banned = state.bannedRoleIds.contains(roleId);

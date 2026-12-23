@@ -10,8 +10,6 @@ enum class BattleAttackCastSubrequestKind
 {
     None,
     SkillHit,
-    DashHit,
-    DashFollowUpSkill,
     MeleeSplash,
     ExtraProjectile,
     DualWieldFollowUp,

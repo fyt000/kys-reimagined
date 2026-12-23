@@ -148,11 +148,11 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
     REQUIRE(execute.size() == 1);
     CHECK(execute.front().topic == ChessGlossaryTopic{chessDamageTerm(Execute)});
 
-    const auto stagger = chessEffectTerms("僵直護盾可抵銷僵直（受擊硬直）");
+    const auto stagger = chessEffectTerms("控制護盾可抵銷冰封與眩暈");
     REQUIRE(stagger.size() == 3);
     CHECK(stagger[0].topic == ChessGlossaryTopic{ChessTerm::StaggerShield});
-    CHECK(stagger[1].topic == ChessGlossaryTopic{ChessTerm::Stagger});
-    CHECK(stagger[2].topic == ChessGlossaryTopic{ChessTerm::Stagger});
+    CHECK(stagger[1].topic == ChessGlossaryTopic{ChessTerm::Ice});
+    CHECK(stagger[2].topic == ChessGlossaryTopic{ChessTerm::Stun});
 }
 
 TEST_CASE("Piece tiers follow complete names across wrapped panel lines", "[chess][ui][reward]")

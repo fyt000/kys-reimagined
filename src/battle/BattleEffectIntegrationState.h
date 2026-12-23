@@ -13,6 +13,13 @@ namespace KysChess::Battle
 struct BattleEffectCastRuntimeContext
 {
     int originalTargetUnitId = -1;
+    bool transferApplied{};
+    bool lowerVolume{};
+    bool windReady{};
+    int windDamage{};
+    Pointf releasePosition;
+    Pointf releaseFacing;
+    std::vector<int> chilledTargets;
     BattleCastSkillState skill;
     BattleOperationType operationType = BattleOperationType::None;
 };

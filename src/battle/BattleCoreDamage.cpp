@@ -4,7 +4,7 @@
 #include "BattleCoreAntiCombo.h"
 #include "BattleCoreEffects.h"
 #include "BattleCoreLogFormatting.h"
-#include "BattleCoreRescue.h"
+#include "BattleSynergies.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessVfxIds.h"
 #include "BattleAreaEffectSystem.h"
@@ -371,7 +371,7 @@ void appendDamageEvents(
         frame.output.logEvents.push_back(std::move(log));
     };
     applied(Status::Bleed, "流血", damage.bleedStacks);
-    applied(Status::Hitstun, "受擊硬直", damage.hitstunFrames);
+    applied(Status::Hitstun, "眩暈（受擊）", damage.hitstunFrames);
     applied(Status::Stun, "眩暈", damage.stunFrames);
 
     if (damage.block == BattleDamageBlock::DualWield)
@@ -503,9 +503,11 @@ bool applyFrameDefenderBlockCommands(
     // Both rolls and both cues are independent, even when the counter succeeds.
     const int luck = state.units.require(defender).damage.luckChancePct();
     const bool counter = state.random.combatChance(chance(BattleAttribute::CounterUltimateBlockChance), luck);
-    const int blockChance = combineBattleBlockChancePct(chance(BattleAttribute::BlockChance),
+    const int protection = state.units.require(defender).synergy.protectorTier;
+    const int bonus = protection == 4 ? 25 : protection == 2 ? 15 : 0;
+    const int blockChance = combineBattleBlockChancePct(chance(BattleAttribute::BlockChance) + bonus,
         areaAttributeDelta(state, defender, BattleAttribute::BlockChance));
-    const bool blocked = state.random.combatChance(blockChance, luck);
+    const bool blocked = blockChance > 0 && state.random.defensiveChance(blockChance, luck, state.random.nextPercent());
     if (counter)
     {
         block("格擋後釋放絕招");
@@ -744,6 +746,8 @@ void applyDamageAndLifecycle(
         auto intent = std::move(pendingDamage[pendingIndex]);
         const auto completeIntentDescendantWork = [&]
         {
+            if (intent.contactEffects)
+                settleContact(state, frame, intent.request.attackerUnitId, intent.request.defenderUnitId, *intent.contactEffects);
             completeEffectDamageContinuation(
                 state,
                 frame,
@@ -755,7 +759,7 @@ void applyDamageAndLifecycle(
         };
         auto& request = intent.request;
         auto& presentation = intent.presentation;
-        if (!state.units.require(request.defenderUnitId).alive || blockedBeforeDamage(state, frame, intent))
+        if (intent.contactOnly || !state.units.require(request.defenderUnitId).alive || blockedBeforeDamage(state, frame, intent))
         {
             completeIntentDescendantWork();
             continue;
@@ -775,8 +779,6 @@ void applyDamageAndLifecycle(
         if (redirect) modifiers.meleeGuardReductionPct = 0;
         modifiers.directAttack = std::holds_alternative<BattleAttackProvenance>(intent.effectOrigin);
         auto transaction = BattleDamageSystem::apply(state, request, modifiers);
-        // Rescue checks the HP crossing before on-damage effects heal or move the defender.
-        const int hpAfterHit = defender.vitals.hp;
         event.finalHpDamage = transaction.finalHpDamage;
         event.damageKind = transaction.damageKind;
         event.blocked = transaction.blocked();
@@ -870,12 +872,11 @@ void applyDamageAndLifecycle(
             if (transaction.recoverySucceeded)
                 frame.commands.emplace_back(BattleAutoUltimateCommand{transaction.defenderId, false, true, true});
         }
+        settleFeud(state, frame, intent, transaction);
         dispatchDamageEvents(state, frame, request, transaction, event);
         appendFrameDamageOutputEvents(state, frame, presentation, transaction, intent.effectOrigin);
         appendDamageEvents(state, frame, transaction, presentation.skillId, request.executeThresholdPct);
         if (transaction.feignedDeathFrames > 0) cancelDeadRuntimeActions(state);
-        if (hpAfterHit > 0)
-            applyRescueRepositionForDamage(state, event, hpAfterHit, frame);
         if (transaction.killed) deadUnitIds.push_back(request.defenderUnitId);
         completeIntentDescendantWork();
     }

@@ -610,7 +610,6 @@ TEST_CASE("Hit impulses combine with skill knockback once and preserve facing th
         CHECK(motion.velocity.x == 0);
         CHECK(motion.knockbackFrames == 0);
         CHECK(motion.knockbackControlFrames == 0);
-        CHECK(motion.postDashChaosFrames == 0);
         return;
     }
 

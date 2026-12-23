@@ -1068,7 +1068,7 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
         .percentTotal = 1'000'000,
     }.value() == 30'503'050);
 
-    // DashAttack policy advertises dashAttackSpeed only for melee skills, not ranged skills.
+    // Sliding preserves the normal interval of both attack forms.
     ChessGameContentData dashData;
     dashData.balance.starHPMult = 1.0;
     dashData.balance.starAtkMult = 1.0;
@@ -1102,7 +1102,7 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
         dashContent, *dashContent.role(700), 1, EffectDescriptionStyle::Compact, dashLoadout);
     REQUIRE(dashAbilities.size() == 2);
     CHECK(dashAbilities[0].form == Battle::BattleAttackForm::Melee);
-    CHECK(dashAbilities[0].dashAttackSpeed.has_value());
+    CHECK(dashAbilities[0].attackSpeed > 0);
     CHECK(dashAbilities[1].form == Battle::BattleAttackForm::Ranged);
-    CHECK_FALSE(dashAbilities[1].dashAttackSpeed.has_value());
+    CHECK(dashAbilities[1].attackSpeed > 0);
 }

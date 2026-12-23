@@ -245,6 +245,7 @@ std::expected<JsonValue, std::string> rootSchema(std::string_view kind)
         }, { "人數", "名稱" });
         const auto combo = objectSchema({
             { "名稱", object({{ "type", "string" }}) },
+            { "羈絆ID", object({{ "type", "integer" }, { "minimum", 0 }}) },
             { "圖示", object({{ "type", "integer" }, { "minimum", 0 }}) },
             { "成員", integerList },
             { "反向羈絆", object({{ "type", "boolean" }}) },
@@ -254,7 +255,7 @@ std::expected<JsonValue, std::string> rootSchema(std::string_view kind)
                 { "type", "array" },
                 { "items", threshold },
             }) },
-        }, { "名稱", "圖示", "成員", "閾值" });
+        }, { "名稱", "羈絆ID", "圖示", "成員", "閾值" });
         return objectSchema({{
             "羈絆", object({
                 { "type", "array" },

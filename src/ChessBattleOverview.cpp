@@ -63,12 +63,13 @@ void addFightIdleFrames(LoadQueue& queue, const std::string& group, std::functio
         }, std::move(onUploaded));
 }
 
-constexpr std::array sharedEffects{VFX_DEFAULT_WUGONG, VFX_SHIELD_BLAST, VFX_BLADE_PROJECTILE, VFX_RESCUE_COUNTER};
+constexpr std::array sharedEffects{VFX_DEFAULT_WUGONG, VFX_SHIELD_BLAST, VFX_BLADE_PROJECTILE};
 
 std::set<std::string> battleEffects(const std::set<int>& effects)
 {
     std::set<std::string> groups;
     groups.emplace(BattleCommonVfxGroup);
+    groups.emplace(BattleSynergyVfxGroup);
     for (const int id : effects) collectBattleVfxGroups(groups, id);
     return groups;
 }

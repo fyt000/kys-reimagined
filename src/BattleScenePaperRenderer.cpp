@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <utility>
 
@@ -2108,8 +2109,16 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         }
         static_ambient_generation_ = ctx.atmosphere.ambientGeneration();
     }
+    BattleSynergyVfx synergy(frameMemory, [&](Pointf p) -> std::optional<Pointf> {
+        const auto anchor = camera.project(p);
+        if (anchor.z <= camera.getNearPlane()) return {};
+        const auto edge = camera.project(p + paperRight * 24);
+        return Pointf{anchor.x, anchor.y, std::hypot(edge.x - anchor.x, edge.y - anchor.y) / 24};
+    }, [&](Pointf p) { return -sortDepth(p); }, paperRight);
+    synergy.prepare(ctx.common, ctx.sceneUnits, ctx.statusVfx, ctx.attackEffects, ctx.isFormationPreview);
     for (const auto& key : paper_sort_keys_)
     {
+        synergy.drawThrough(-key.depth, [this] { flushPaperMeshBatch(); });
         const std::size_t index = key.index;
         const auto& sprite = index < staticCount
             ? paper_static_sprites_[index]
@@ -2149,6 +2158,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         renderPaperTexture(sprite, index, drawColor);
     }
     flushPaperMeshBatch();
+    synergy.drawThrough(std::numeric_limits<float>::max());
 
     ctx.atmosphere.drawSceneOverlay(
         engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec);

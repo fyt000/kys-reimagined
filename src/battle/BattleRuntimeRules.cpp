@@ -30,14 +30,7 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
     rules.movementConfig.dashCooldownFrames = 18;
     rules.movementConfig.postDashSpreadFrames = 12;
 
-    rules.rescueExecuteUnattendedRadius = tileWidth * 3.0;
     rules.meleeAttackHitRadius = meleeAttackHitRadius;
-    rules.rescueCounterAttack.skillId = 1;
-    rules.rescueCounterAttack.visualEffectId = VFX_RESCUE_COUNTER;
-    rules.rescueCounterAttack.projectileSpeed = projectileSpeed;
-    rules.rescueCounterAttack.meleeAttackEffectOffset = meleeAttackEffectOffset;
-    rules.rescueCounterAttack.minimumTotalFrames = 20;
-    rules.rescueCounterAttack.totalFramePadding = 15;
 
     rules.castConfig = {
         .castFrames = { 25, 20, 25 },
@@ -56,7 +49,6 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
         .strengthenedMeleeTotalFrame = 30,
         .strengthenedMeleeSelectDistanceDivisor = 2.0,
         .strengthenedMeleeStrengthPct = attackTags.melee.strengthenedStrengthPct,
-        .dashHitTotalFrame = 30,
         .strengthenedMeleeOperationCountThreshold = attackTags.melee.strengthenedInterval - 1,
         .blinkWeakTargetDefWeight = 4.0,
         .projectileBounceRange = 90,
@@ -67,9 +59,6 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
         .projectileSpawnOffset = tileWidth * 2.0,
         .projectileBaseTravel = attackTags.ranged.baseTravelPixels,
         .projectileTravelPerSelectDistance = attackTags.ranged.travelPerTilePixels,
-        .dashHitPositionSpacing = 2.0,
-        .dashVelocityMagnitude = meleeAttackHitRadius / DASH_MOMENTUM_FRAMES,
-        .dashHitFrameStep = 3,
     };
 
     rules.projectileFollowUps.projectileSpeed = projectileSpeed;

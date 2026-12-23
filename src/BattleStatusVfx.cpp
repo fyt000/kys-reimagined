@@ -20,6 +20,11 @@ BattleStatusVfxUnit snapshotBattleStatusVfx(const BattleRuntimeUnitRecord& recor
     for (const auto& status : record.status.statuses)
     {
         if (status.kind == BattleStatusKind::NextAttackCritical) continue;
+        if (status.kind == BattleStatusKind::Ice)
+        {
+            result.ice = BattleFrost{record.motion.position, status.maximumFrames - status.remainingFrames};
+            continue;
+        }
         const auto quantity = statusCatalogEntry(status.kind).quantity;
         auto& count = result.marks[static_cast<size_t>(status.kind)];
         if (quantity == StatusQuantityModel::None) count = 1;
@@ -37,10 +42,28 @@ void BattleStatusVfx::clear()
 void BattleStatusVfx::advanceTo(int frame)
 {
     assert(frame >= frame_);
+    const int elapsed = frame - frame_;
     frame_ = frame;
     for (auto& [id, unit] : units_)
+    {
+        if (auto& ice = unit.release)
+        {
+            ice->released += elapsed;
+            if (ice->released >= (ice->shattered ? BattleFrost::BreakFrames : BattleFrost::MeltFrames))
+                ice.reset();
+        }
         for (auto& active : unit.pulses)
             if (active && frame_ - active->start >= appearance(active->clip).durationFrames) active.reset();
+    }
+}
+
+const BattleFrost* BattleStatusVfx::frost(int unitId) const
+{
+    const auto it = units_.find(unitId);
+    if (it == units_.end() || !it->second.current.alive) return nullptr;
+    const auto& unit = it->second;
+    const auto& ice = unit.current.ice ? unit.current.ice : unit.release;
+    return ice ? &*ice : nullptr;
 }
 
 BattleStatusVfx::Appearance BattleStatusVfx::appearance(BattleCommonVfx clip)
@@ -107,6 +130,13 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
             if (unit.current.shield > 0 && snapshot.shield == 0) pulse(unit, BattleCommonVfx::StatusBreak);
             // Blocks and misses reuse existing hit presentation rather than stacking a large barrier on every charge spent.
         }
+        // A missing status melts in place. Only a natural expiry carries a fracture event.
+        if (!snapshot.alive || snapshot.ice) unit.release.reset();
+        else if (unit.current.ice)
+        {
+            unit.release = unit.current.ice;
+            unit.release->released = 0;
+        }
         unit.current = snapshot;
         if (!snapshot.alive) unit.pulses = {};
     }
@@ -129,6 +159,17 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
     }
     for (const auto& event : visualEvents)
     {
+        if (event.type == BattleVisualEventType::FrostBreak)
+        {
+            auto& unit = units_.at(event.targetUnitId);
+            if (unit.release)
+            {
+                unit.release->origin = event.position;
+                unit.release->shattered = true;
+                unit.release->spreadRadius = event.frostSpreadRadius;
+            }
+            continue;
+        }
         if (!handlesRoleEffect(event)) continue;
         const auto it = units_.find(event.targetUnitId);
         assert(it != units_.end());

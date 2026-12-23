@@ -20,6 +20,11 @@ int restoreBattleHp(BattleRuntimeState& state, BattleRuntimeUnitRecord& target, 
     const int received = static_cast<int>(std::int64_t{amount} * modifiers.healingReceivedPct / 100);
     const int restored = std::min({received, limit, vitals.maxHp - vitals.hp});
     vitals.hp += restored;
+    if (restored > 0 && target.status.has(BattleStatusKind::Ice))
+    {
+        target.status.clear(BattleStatusKind::Ice);
+        target.synergy.melted = true;
+    }
 
     // Replay order counts eligible heal attempts and successful applications separately.
     ++state.effectIntegration.nextEventOrdinal;

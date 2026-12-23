@@ -45,7 +45,7 @@ Pointf normalizedFollowUpVelocity(Pointf from, Pointf to, double speed)
 void aimTrackingProjectile(BattleAttackPayload& shot, const BattleRuntimeUnit& target, double speed,
     int minimumFrames, int padding)
 {
-    shot.preferredTargetUnitId = target.id;
+    shot.primaryTargetUnitId = shot.preferredTargetUnitId = target.id;
     shot.track = true;
     shot.operationType = BattleOperationType::RangedProjectile;
     shot.velocity = normalizedFollowUpVelocity(shot.position, target.motion.position, speed);
@@ -361,15 +361,15 @@ BattleFixed BattleHitResolutionInput::shapeDamage(const BattleAttackHit& event) 
     auto damage = BattleFixed{resolvedBaseDamage}.scaled(hit.strengthPct, 100);
     damage = BattleFixed::fromRaw(battleTravelStrength(damage.raw(), event.travelDecayPct, event.frame, hit.totalFrame));
     const auto arc = classifyBattleFacing(hit.position - defenderPosition, defenderFacing);
-    if (arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);
-    if (arc == BattleFacingArc::Back) damage = damage.scaled(150, 100);
+    if (!ignoreFacing && arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);
+    if (!ignoreFacing && arc == BattleFacingArc::Back) damage = damage.scaled(150, 100);
     if (hit.operationType == BattleOperationType::Dash) damage = damage.scaled(2, 3);
     if (hit.skillId >= 0)
     {
         const int advantage = std::clamp(attackerActProperty - defenderActProperty, -60, 60);
         damage = damage.scaled(400 + advantage, 400);
     }
-    return damage;
+    return damage.scaled(100 - volumeReductionPct, 100);
 }
 
 BattleHitResolutionResult BattleHitResolver::resolve(
@@ -567,11 +567,9 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         request.modifierPass = DamageModifierPass::None;
         request.executeThresholdPct = executeThresholdPct(input.outgoing.final);
         request.preResolvedDamageReductionBasisPoints = 10'000 - hit.remainingBasisPoints;
-        const bool dashFollowUp = payload.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill
-            && provenance.origin == BattleAttackOriginKind::CastDerived;
         request.grantsMeleeGuardOnHpDamage = provenance.mainProjectile
-            && (provenance.cast.origin == CastOriginKind::Normal || provenance.cast.origin == CastOriginKind::Ultimate)
-            && (provenance.rootAttack || dashFollowUp)
+            && provenance.cast.natural()
+            && provenance.rootAttack
             && payload.delivery == BattleAttackDelivery::Contact
             && payload.operationType == BattleOperationType::Melee && payload.attackForm == BattleAttackForm::Melee;
     }

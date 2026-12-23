@@ -274,27 +274,30 @@ TEST_CASE("TaXue_DashDoesNotForceMaximumDistance", "[battle][movement]")
     REQUIRE(fighter.action == MovementAction::Dash);
     CHECK(fighter.motion.velocity.norm() * world.config.dashFrames < world.config.maxDashDistance);
 }
-TEST_CASE("TaXue_MeleeChaosStartsImmediatePeelDash", "[battle][movement]")
+TEST_CASE("TaXue_MeleeReleaseStartsOneRetreat", "[battle][movement]")
 {
     auto world = makeWorld({
         { 1, 0, { 100, 100, 0 } },
         { 116, 1, { 220, 100, 0 } },
     });
-    world.units[0].motion.postDashChaosFrames = world.config.dashFrames + 1;
+    world.units[0].retreat = true;
 
     world.tick();
     const auto& fighter = world.at(1);
     REQUIRE(fighter.action == MovementAction::Dash);
     CHECK(fighter.motion.velocity.x < 0);
     CHECK(std::abs(fighter.motion.velocity.y) > 0.1);
-    CHECK(fighter.motion.postDashChaosFrames == 0);
     CHECK(fighter.motion.movementDashCooldown == world.config.dashCooldownFrames);
 }
 
-TEST_CASE("TaXue_RangedPeelsWhenCrowded", "[battle][movement]")
+TEST_CASE("TaXue_RangedRetreatRequiresARelease", "[battle][movement]")
 {
     auto world = makeWorld({{4, 0, {100, 100}}, {116, 1, {300, 100}}});
     world.units[0].taXue = true;
+    world.tick();
+    CHECK(world.at(1).action == MovementAction::AttackReady);
+    world.units[0].retreat = true;
+    world.units[0].retreatWithin = 220;
     world.tick();
     const auto& fighter = world.at(1);
     REQUIRE(fighter.action == MovementAction::Dash);

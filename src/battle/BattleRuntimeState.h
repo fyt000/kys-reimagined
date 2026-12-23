@@ -11,7 +11,7 @@
 #include "BattleLimits.h"
 #include "BattleMovementPhysics.h"
 #include "BattleOutcome.h"
-#include "BattleRescueCounterAttackConfig.h"
+#include <array>
 #include "BattleRescueRepositionSystem.h"
 #include "BattleRuntimeQueues.h"
 #include "BattleRuntimeRandom.h"
@@ -51,12 +51,14 @@ struct BattleRuntimeState
         EffectCommands openingEffects;
     } antiCombo;
 
-    struct RescueState
+    BattleRescueRepositionSystem reposition;
+    struct TeamSynergies
     {
-        BattleRescueRepositionSystem reposition;
-        double executeUnattendedRadius = 0.0;
-        BattleFrameRescueCounterAttackConfig counterAttack;
-    } rescue;
+        bool rescued{};
+        bool pulled{};
+        int beats{};
+    };
+    std::array<TeamSynergies, 2> teamSynergies{};
 
     struct BattleResultState
     {

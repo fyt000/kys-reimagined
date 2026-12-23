@@ -106,12 +106,11 @@ void BattleStatusSystem::tick(BattleRuntimeUnits& records)
     {
         if (record.invincible > 0) --record.invincible;
 
-        // Physics advances stun. Other timed statuses expire after the last frame's effects.
+        // Both control timers expire before movement and cooldown checks, even without terrain.
         auto& statuses = record.status.statuses;
         for (auto it = statuses.begin(); it != statuses.end();)
         {
-            if (it->kind != BattleStatusKind::Stun && it->remainingFrames > 0
-                && --it->remainingFrames == 0)
+            if (it->remainingFrames > 0 && --it->remainingFrames == 0)
                 it = statuses.erase(it);
             else
                 ++it;

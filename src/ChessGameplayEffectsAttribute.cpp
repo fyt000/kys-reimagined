@@ -49,7 +49,7 @@ constexpr AttributeBonus attributeBonuses[]{
     {"攻擊百分比加成", "攻擊", BattleAttribute::Attack, doubledPercentage, AttributeOperation::PercentAdd},
     {"防禦百分比加成", "防禦", BattleAttribute::Defence, doubledPercentage, AttributeOperation::PercentAdd},
     {"速度百分比加成", "速度", BattleAttribute::Speed, percentage, AttributeOperation::PercentAdd},
-    {"僵直抗性加成", "僵直抗性", BattleAttribute::StaggerResistance, doubledPercentage, AttributeOperation::PercentagePointAdd},
+    {"控制抗性加成", "控制抗性", BattleAttribute::StaggerResistance, doubledPercentage, AttributeOperation::PercentagePointAdd},
     {"攻速加成", "攻速", BattleAttribute::AttackSpeed, percentage, AttributeOperation::PercentagePointAdd},
     {"回內加成", "內力回復量", BattleAttribute::MpRecoveryBonus, percentage, AttributeOperation::PercentagePointAdd},
     {"閃避率加成", "閃避率", BattleAttribute::DodgeChance, doubledPercentage},

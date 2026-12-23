@@ -204,7 +204,13 @@ std::vector<ComboDef> loadChessCombos(
             return {};
         }
         def.name = toTraditional(node["名稱"].as<std::string>());
-        def.id = idx;
+        def.id = node["羈絆ID"].as<int>(-1);
+        if (def.id < 0 || std::ranges::find(combos, def.id, &ComboDef::id) != combos.end())
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "羈絆配置",
+                std::format("「{}」需要唯一的非負整數「羈絆ID」", def.name));
+            return {};
+        }
         const auto icon = node["圖示"];
         if (!icon || !icon.IsScalar())
         {
@@ -352,7 +358,10 @@ std::vector<ChessComboProgress> evaluateChessComboProgresses(
     result.reserve(resolved.size());
     for (std::size_t index = 0; index < resolved.size(); ++index)
     {
-        result.push_back(chessComboProgress(content.combos()[index], resolved[index]));
+        const auto& combo = content.combos()[index];
+        auto& progress = result.emplace_back(chessComboProgress(combo, resolved[index]));
+        if (progress.active && synergyTier(combo.thresholds[progress.activeThresholdIndex].rules, SynergyMechanic::Protector))
+            progress.protectedUnitIds = sharedComboBeneficiaries(resolved, resolved[index]);
     }
     return result;
 }

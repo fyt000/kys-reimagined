@@ -272,11 +272,10 @@ TEST_CASE("Preloading uses numeric battle VFX packages directly", "[battle][vfx]
 
     collectBattleVfxGroups(groups, VFX_QI_PROJECTILE);
     collectBattleVfxGroups(groups, VFX_SHIELD_BLAST);
-    collectBattleVfxGroups(groups, VFX_RESCUE_COUNTER);
     collectBattleVfxGroups(groups, VFX_FIVE_WHEEL);
     collectBattleVfxGroups(groups, 390);
     CHECK(groups == std::set<std::string>{
-        "battle_vfx/221", "battle_vfx/297", "battle_vfx/358", "battle_vfx/390", "battle_vfx/621"});
+        "battle_vfx/221", "battle_vfx/297", "battle_vfx/390", "battle_vfx/621"});
 }
 
 TEST_CASE("mapBattleWugongVisuals resolves HitSoundID at the GUI boundary", "[battle][vfx]")
@@ -526,6 +525,52 @@ TEST_CASE("A long melee action has one short, pause-synchronous strike", "[battl
     std::vector<BattleFogLight> lights;
     appendBattleAttackLights(lights, effects.front(), {});
     CHECK(lights.empty());
+}
+
+TEST_CASE("Ice remains anchored at release and only shatters on expiry", "[battle][vfx][synergy]")
+{
+    BattleStatusVfx vfx;
+    std::array units{BattleStatusVfxUnit{.unitId = 1}};
+    vfx.synchronize(0, units, {}, {});
+    CHECK_FALSE(vfx.frost(1));
+    units[0].ice = BattleFrost{{40, 60}, 22};
+    vfx.synchronize(1, units, {}, {});
+    REQUIRE(vfx.frost(1));
+    CHECK(vfx.frost(1)->released == -1);
+    CHECK(vfx.sprites(1).empty());
+    units[0].ice.reset();
+    SECTION("Healing or cleansing melts the previous cluster without a wave")
+    {
+        vfx.synchronize(2, units, {}, {});
+        REQUIRE(vfx.frost(1));
+        CHECK(vfx.frost(1)->origin.x == 40);
+        CHECK_FALSE(vfx.frost(1)->shattered);
+        vfx.advanceTo(2 + BattleFrost::MeltFrames);
+        CHECK_FALSE(vfx.frost(1));
+    }
+    SECTION("Natural expiry uses the resolved position and simulation clock")
+    {
+        const std::array events{BattleVisualEvent{.type = BattleVisualEventType::FrostBreak,
+            .targetUnitId = 1, .position = {41, 60}, .frostSpreadRadius = 95}};
+        vfx.synchronize(2, units, {}, events);
+        vfx.synchronize(2, units, {}, events);
+        REQUIRE(vfx.frost(1));
+        CHECK(vfx.frost(1)->origin.x == 41);
+        CHECK(vfx.frost(1)->shattered);
+        CHECK(vfx.frost(1)->released == 0);
+        CHECK(vfx.frost(1)->spreadRadius == 95);
+        vfx.advanceTo(2 + BattleFrost::BreakFrames - 1);
+        REQUIRE(vfx.frost(1));
+        CHECK(vfx.frost(1)->released == BattleFrost::BreakFrames - 1);
+        vfx.advanceTo(2 + BattleFrost::BreakFrames);
+        CHECK_FALSE(vfx.frost(1));
+    }
+    SECTION("Death clears ice without playing a release")
+    {
+        units[0].alive = false;
+        vfx.synchronize(2, units, {}, {});
+        CHECK_FALSE(vfx.frost(1));
+    }
 }
 
 TEST_CASE("Status cues freeze with simulation frames and expire after real removal", "[battle][vfx]")

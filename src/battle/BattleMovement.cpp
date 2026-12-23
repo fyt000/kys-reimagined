@@ -922,23 +922,6 @@ void launchDash(const MovementFrame& world, BattleMovementUnit& unit, const Dash
     reserveDestination(world, unit, dash.landing);
 }
 
-Pointf meleeChaosDesiredPosition(const MovementFrame& world,
-                                 const BattleMovementUnit& unit,
-                                 const BattleMovementUnit& target)
-{
-    auto away = unit.motion.position - target.motion.position;
-    if (away.norm() <= 0.01f)
-    {
-        away = { 1.0f, 0.0f, 0.0f };
-    }
-    away = unitVector(away);
-    Pointf side{ -away.y, away.x, 0 };
-    side = side * static_cast<float>(deterministicSide(unit.id, unit.agent.assignedSlot));
-    return unit.motion.position
-        + side * static_cast<float>(world.config.tileWidth * 2.0)
-        + away * static_cast<float>(world.config.tileWidth * 1.5);
-}
-
 Pointf rangedPeelDashDirection(const MovementFrame& world,
                                const BattleMovementUnit& unit,
                                const BattleMovementUnit& target)
@@ -975,7 +958,7 @@ void planUnit(MovementFrame& world, BattleMovementUnit& unit, bool skirmish,
     auto& agent = unit.agent;
     auto& motion = unit.motion;
     const auto& config = world.config;
-    if (motion.postDashRetreatFrames || motion.knockbackFrames || motion.knockbackControlFrames)
+    if (unit.immobilized || motion.postDashRetreatFrames || motion.knockbackFrames || motion.knockbackControlFrames)
     {
         agent.reservation.reset();
         return;
@@ -1020,25 +1003,40 @@ void planUnit(MovementFrame& world, BattleMovementUnit& unit, bool skirmish,
         agent.detourSide = 0;
         agent.targetId = target.id;
     }
-    const bool meleeChaos = unit.style == CombatStyle::Melee && motion.postDashChaosFrames > 0;
-    const bool peel = unit.style == CombatStyle::Ranged && unit.canAttack
-        && unit.reach > 0 && nearest.distance <= unit.reach * 0.65;
-    if (unit.taXue && !motion.movementDashCooldown && (peel || meleeChaos))
+    if (unit.taXue)
     {
-        const auto away = peel ? rangedPeelDashDirection(world, unit, target)
-                               : meleeChaosDesiredPosition(world, unit, target) - motion.position;
-        if (auto dash = chooseDash(world, unit, away, config.maxDashDistance))
+        if (unit.retreat && (!unit.retreatWithin || nearest.distance <= unit.retreatWithin))
         {
-            launchDash(world, unit, *dash, config.dashCooldownFrames);
-            if (meleeChaos) motion.postDashChaosFrames = 0;
+            const auto away = rangedPeelDashDirection(world, unit, target);
+            if (auto dash = chooseDash(world, unit, away, config.maxDashDistance))
+            {
+                launchDash(world, unit, *dash, config.dashCooldownFrames);
+                return;
+            }
+        }
+        // A slide has no attack attached. Re-evaluate the skill and target after landing.
+        const double gap = nearest.distance - unit.reach;
+        if (unit.blink || gap <= 0 || (unit.closeSlide && !unit.canAttack && gap <= config.maxDashDistance))
+        {
+            motion.velocity = {};
+            agent.reservation.reset();
+            if (unit.canAttack && (unit.blink || gap <= 0)) unit.action = MovementAction::AttackReady;
             return;
         }
+        if (unit.closeSlide && unit.canAttack && gap <= config.maxDashDistance)
+        {
+            const auto direction = target.motion.position - motion.position;
+            if (auto dash = chooseDash(world, unit, direction, gap + config.engagementDeadband);
+                dash && battleDistance2d(dash->landing, target.motion.position) <= unit.reach)
+            {
+                launchDash(world, unit, *dash, config.dashCooldownFrames);
+                return;
+            }
+        }
     }
-
     const bool inRange = nearest.distance <= movementReach(config, unit);
     const bool bodyConflict = bodyConflicts(world, unit);
-    if (meleeChaos) --motion.postDashChaosFrames;
-    if (!meleeChaos && !bodyConflict)
+    if (!bodyConflict)
     {
         auto step = tryCooperativeYield(world, unit, target, unit.canAttack && inRange);
         if (!step && !unit.canAttack && inRange) step = trySpacingStep(world, unit, target);
@@ -1058,11 +1056,9 @@ void planUnit(MovementFrame& world, BattleMovementUnit& unit, bool skirmish,
     }
 
     const bool ignoreBodies = unstable(unit);
-    const bool approaching = unit.speed > 0 && !meleeChaos && !bodyConflict && !ignoreBodies && !inRange;
+    const bool approaching = unit.speed > 0 && !bodyConflict && !ignoreBodies && !inRange;
     Pointf desired = target.motion.position;
-    if (meleeChaos)
-        desired = meleeChaosDesiredPosition(world, unit, target);
-    else if (unit.style == CombatStyle::Ranged || bodyConflict)
+    if (unit.style == CombatStyle::Ranged || bodyConflict)
         desired = combatSlotPosition(world, unit, target, agent.assignedSlot);
 
     const bool directRoute = world.segmentClear(motion.position, desired);
@@ -1088,7 +1084,7 @@ void planUnit(MovementFrame& world, BattleMovementUnit& unit, bool skirmish,
     double dashThreshold = config.meleeLocalTargetRadius;
     if (unit.taXue) dashThreshold = config.meleeAttackReach * 1.1;
     else if (unit.style == CombatStyle::Ranged) dashThreshold = unit.reach + config.tileWidth * 2.0;
-    if (!motion.movementDashCooldown && !meleeChaos && nearest.distance > dashThreshold)
+    if (!motion.movementDashCooldown && (!unit.closeSlide || nearest.distance > unit.reach + config.maxDashDistance) && nearest.distance > dashThreshold)
     {
         const int cooldown = unit.taXue ? std::max(config.dashFrames, config.dashCooldownFrames / 2)
                                        : config.dashCooldownFrames;
@@ -1168,7 +1164,6 @@ bool battleMovementTaXueUnstable(bool taXue, const BattleMovementPhysicsState& p
         && (physics.movementDashFrames > 0
             || physics.movementDashSpreadFrames > 0
             || physics.postDashRetreatFrames > 0
-            || physics.postDashChaosFrames > 0
             || EuclidDis(physics.velocity.x, physics.velocity.y) > StopThreshold);
 }
 

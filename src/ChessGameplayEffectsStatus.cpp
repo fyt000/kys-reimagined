@@ -614,7 +614,7 @@ struct ReceivedHitStunAttacker : EffectFields
 template <BattleResource Resource>
 struct InitialShield : EffectFields
 {
-    static constexpr std::string_view Name = Resource == BattleResource::StatusShield ? "開場狀態護盾" : "開場僵直護盾";
+    static constexpr std::string_view Name = Resource == BattleResource::StatusShield ? "開場狀態護盾" : "開場控制護盾";
     int 護盾點數 = field({"護盾點數", 0, 1000000});
 
     std::vector<EffectRule> buildRules() const
@@ -625,7 +625,7 @@ struct InitialShield : EffectFields
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        const auto label = Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
+        const auto label = Resource == BattleResource::StatusShield ? "狀態護盾" : "控制護盾";
         return std::format("開場時{}至少為{}", label, context.duration(護盾點數));
     }
 };

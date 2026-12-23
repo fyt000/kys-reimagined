@@ -88,11 +88,17 @@ ChessInfoCardContent ChessPreparationScreen::equipmentInfo(int id) const
     const auto metadata = chessEquipmentMetadata(content, equipment.itemId);
     const auto* wearer = rosterPiece(state, equipment.assignedChessInstanceId);
     const auto* recipient = page_.view == View::Equipment ? rosterPiece(state, page_.selection.instanceId) : wearer;
+    const bool disguised = recipient && recipient->deployed && std::ranges::any_of(chessPreparationCombos(state, content),
+        [&](const auto& row)
+        {
+            return row.progress.active && row.progress.memberRoleIds.contains(recipient->roleId)
+                && synergyTier(row.definition->thresholds[row.progress.activeThresholdIndex].rules, SynergyMechanic::Disguise);
+        });
     const std::string owner = wearer ? content.role(wearer->roleId)->Name : "行囊";
     const auto description = recipient && recipient != wearer ? owner + " → " + content.role(recipient->roleId)->Name
         : wearer ? owner + " · 已裝備" : "未裝備";
     return {metadata.name, description, chessRewardTierColor(metadata.tier), panelTextRowsForEquipment(content, metadata,
-        recipient ? std::optional{recipient->roleId} : std::nullopt, state.backboneConvertedRoleId)};
+        recipient ? std::optional{recipient->roleId} : std::nullopt, state.backboneConvertedRoleId, disguised)};
 }
 
 struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup

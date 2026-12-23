@@ -109,14 +109,14 @@ TEST_CASE("Movement dash and cooldown both prevent starting an attack", "[battle
     CHECK_FALSE(caster.pendingCast);
 }
 
-TEST_CASE("Dash bridges a melee gap while blink bypasses normal reach", "[battle][cast]")
+TEST_CASE("A slide requires normal cast reach while blink bypasses it", "[battle][cast]")
 {
     using enum BattleOperationType;
     auto state = castingDuel(Dash);
     auto input = duelCast(state, { .id = 1, .reach = 180 }, false);
     CHECK(input.selectOperation() == None);
     input.dashAttackEnabled = true;
-    CHECK(input.selectOperation() == Dash);
+    CHECK(input.selectOperation() == None);
     input.skill.form = BattleAttackForm::Ranged;
     CHECK(input.selectOperation() == None);
     input.skill.reach = 200;
@@ -528,7 +528,7 @@ TEST_CASE("BattleCastSystem_B7FormulaExactIntegerArithmeticFloorsAndOverflowGuar
 TEST_CASE("BattleFrameRunner_MinimumFloorReleasesAcrossAllJitterValuesForMeleeRangedAndDash",
           "[battle][cast][b7][jitter][regression]")
 {
-    for (const auto op : { BattleOperationType::Melee, BattleOperationType::RangedProjectile, BattleOperationType::Dash })
+    for (const auto op : { BattleOperationType::Melee, BattleOperationType::RangedProjectile })
     {
         const int expectedFloor = battleActionCooldownFloor(frameCastConfig(), op);
         std::set<int> observedCastFrames;
@@ -584,67 +584,30 @@ TEST_CASE("BattleFrameRunner_ActiveCooldownResetOneTickBeforeReleasePreservesPen
     CHECK_FALSE(state.units.require(0).pendingCast);
 }
 
-TEST_CASE("BattleFrameRunner_CappedDashAndNearReleaseResetPreserveFiveStepForwardDisplacement",
-          "[battle][cast][dash][b7][regression]")
+TEST_CASE("An unavailable slide reserves neither a target nor a cast", "[battle][cast][dash]")
 {
-    for (const bool resetNearRelease : { false, true })
-    {
-        auto state = castingDuel(BattleOperationType::Dash);
-        addTypedAttributeModifier(state, 0, BattleAttribute::AttackSpeed, AttributeOperation::PercentagePointAdd, 300);
-        BattleFrameRunner runner;
-        runner.runFrame(state);
-        REQUIRE(state.units.require(0).animation.operation == BattleOperationType::Dash);
-        advanceToRelease(state, resetNearRelease);
-
-        const float startX = state.units.require(0).motion.position.x;
-        const Point startGrid = state.units.require(0).grid;
-        int dashCommitFrames = 0;
-        int forwardStepsObserved = 0;
-        bool crossedGridTile = false;
-        float prevX = startX;
-        float maxX = startX;
-        for (int step = 0; step < 10; ++step)
-        {
-            const auto frame = runner.runFrame(state);
-            bool spawnedThisFrame = false;
-            for (const auto& ev : frame.gameplayEvents)
-            {
-                if (ev.type == BattleGameplayEventType::AttackSpawned
-                    && ev.sourceUnitId == 0)
-                    spawnedThisFrame = true;
-            }
-            if (spawnedThisFrame) ++dashCommitFrames;
-            const auto& nowUnit = state.units.require(0);
-            const float nowX = nowUnit.motion.position.x;
-            const Point expectedGrid = state.gridTransform.toGrid(nowUnit.motion.position);
-            CHECK(nowUnit.grid.x == expectedGrid.x);
-            CHECK(nowUnit.grid.y == expectedGrid.y);
-            if (nowUnit.grid.x != startGrid.x || nowUnit.grid.y != startGrid.y) crossedGridTile = true;
-            if (nowX > prevX + 0.5f) ++forwardStepsObserved;
-            maxX = std::max(maxX, nowX);
-            prevX = nowX;
-        }
-        CHECK(dashCommitFrames == 1);
-        CHECK(forwardStepsObserved >= 5);
-        CHECK(crossedGridTile);
-        CHECK(maxX > startX + 10.0f);
-    }
+    auto state = castingDuel(BattleOperationType::Dash);
+    const auto& caster = state.units.require(0);
+    runBattleFrame(state);
+    REQUIRE_FALSE(caster.pendingCast);
+    CHECK(caster.motion.movementDashFrames == 0);
+    CHECK_FALSE(caster.slideRetreat);
+    CHECK(state.attacks.active.empty());
 }
 
 TEST_CASE("BattleFrameRunner_UnitKilledMidDashClearsDashMomentumAndFollowsDeathKick",
           "[battle][cast][dash][death][regression]")
 {
     auto state = castingDuel(BattleOperationType::Dash);
-    state.units.require(0).vitals.hp = 10;
+    auto& caster = state.units.require(0);
+    caster.vitals.hp = 10;
+    caster.motion.movementDashCooldown = 0;
+    caster.stats.speed = 100;
     BattleFrameRunner runner;
     runner.runFrame(state);
-    REQUIRE(state.units.require(0).pendingCast.has_value());
-    REQUIRE(state.units.require(0).animation.operation == BattleOperationType::Dash);
-
-    for (int f = 0; f < 40 && state.units.require(0).motion.actionDashFrames == 0; ++f)
-        runner.runFrame(state);
-    REQUIRE(state.units.require(0).motion.actionDashFrames > 1);
-    REQUIRE(state.units.require(0).motion.actionDashVelocity.x > 1.0f);
+    REQUIRE_FALSE(caster.pendingCast);
+    REQUIRE(caster.motion.movementDashFrames > 1);
+    REQUIRE(caster.motion.velocity.x > 1.0f);
 
     BattlePendingDamageIntent lethalIntent;
     lethalIntent.request.attackerUnitId = 1;
@@ -655,7 +618,7 @@ TEST_CASE("BattleFrameRunner_UnitKilledMidDashClearsDashMomentumAndFollowsDeathK
     state.pending.damage.push_back(std::move(lethalIntent));
     runner.runFrame(state);
     REQUIRE_FALSE(state.units.require(0).alive);
-    CHECK(state.units.require(0).motion.actionDashFrames == 0);
+    CHECK(state.units.require(0).motion.movementDashFrames == 0);
     CHECK(state.units.require(0).motion.postDashRetreatFrames == 0);
     const float deathX = state.units.require(0).motion.position.x;
 

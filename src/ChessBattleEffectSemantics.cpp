@@ -147,7 +147,7 @@ BattleAttributeInfo battleAttributeInfo(BattleAttribute attribute)
     case SkillDamage: return {"武功傷害", true};
     case AttackSpeed: return {"攻速", true};
     case MpRecoveryBonus: return {"回內加成", true};
-    case StaggerResistance: return {"硬直抗性", true};
+    case StaggerResistance: return {"控制抗性", true};
     case ProjectileReflectChance: return {BattleTerms::projectileCounterChance, true};
     case SkillReflectPercent: return {BattleTerms::skillDamageReturnRatio, true};
     case CounterUltimateBlockChance: return {"格擋反擊機率", true};

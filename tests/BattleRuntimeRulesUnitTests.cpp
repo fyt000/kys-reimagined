@@ -25,9 +25,6 @@ TEST_CASE("BattleRuntimeRules_HadesRulesDeriveCurrentSceneValuesFromGrid")
     REQUIRE(rules.projectileFollowUps.nearbyProjectileFramePadding == 18);
     REQUIRE(rules.projectileFollowUps.areaProjectileFramePadding == 15);
     REQUIRE(rules.projectileFollowUps.areaSpawnDistance == SceneTileWidth * 1.5);
-    REQUIRE(rules.rescueCounterAttack.skillId == 1);
-    REQUIRE(rules.rescueCounterAttack.projectileSpeed == SceneProjectileSpeed);
-    REQUIRE(rules.rescueCounterAttack.meleeAttackEffectOffset == SceneTileWidth * 2.0);
     REQUIRE(rules.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Melee)] == 4);
     REQUIRE(rules.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Dash)] == 5);
     REQUIRE(rules.movementConfig.dashFrames == 5);

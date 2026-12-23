@@ -1,6 +1,7 @@
 #include "ChessCatalogQueries.h"
 #include "ChessNeigong.h"
 #include "ChessCombo.h"
+#include "battle/ChessComboResolver.h"
 #include "ChessEquipment.h"
 #include "ChessBattleMapDefinition.h"
 #include "ChessItemDefinition.h"
@@ -153,7 +154,6 @@ struct StaticLoadoutCastProfile
     int speedFlatBonus{};
     int speedPercentBonus{};
     bool statsIncludeLoadoutBonuses{};
-    bool dashAttackEnabled{};
 };
 
 void accumulateStaticCastProfile(std::span<const EffectRule> rules, StaticLoadoutCastProfile& profile)
@@ -196,13 +196,6 @@ void accumulateStaticCastProfile(std::span<const EffectRule> rules, StaticLoadou
                     }
                 }
             }
-            else if (const auto* cast = std::get_if<CastDeliveryAction>(&action))
-            {
-                if (rule.event == EffectEvent::CastPlanned && cast->mobility == CastMobilityPolicy::DashAttack)
-                {
-                    profile.dashAttackEnabled = true;
-                }
-            }
         }
     }
 }
@@ -224,7 +217,7 @@ StaticLoadoutCastProfile loadoutStaticCastProfile(
     for (const auto& synergy : content.equipmentSynergies())
     {
         if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
-            && std::ranges::contains(synergy.roleIds, roleId))
+            && appliesExclusiveCombatBonus(synergy.roleIds, roleId, loadout.disguised()))
             accumulateStaticCastProfile(synergy.rules, profile);
     }
     if (loadout.neigongIds)
@@ -238,8 +231,6 @@ StaticLoadoutCastProfile loadoutStaticCastProfile(
     }
     if (loadout.attackSpeedBonusPct)
         profile.attackSpeedBonusPct = *loadout.attackSpeedBonusPct;
-    if (loadout.dashAttackEnabled)
-        profile.dashAttackEnabled = *loadout.dashAttackEnabled;
     return profile;
 }
 
@@ -259,7 +250,7 @@ const CastDeliveryAction* loadoutRangeOverride(
     for (const auto& synergy : content.equipmentSynergies())
     {
         if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
-            && std::ranges::contains(synergy.roleIds, roleId))
+            && appliesExclusiveCombatBonus(synergy.roleIds, roleId, loadout.disguised()))
             if (const auto* cast = castRangeOverride(synergy.rules, ultimate)) return cast;
     }
     if (loadout.neigongIds)
@@ -591,12 +582,6 @@ ChessAbilityMetadata abilityMetadata(
         rules.castConfig, operation, effectiveSpeed, proficiency, castProfile.attackSpeedBonusPct);
     const double attackSpeed = Battle::battleEffectiveAttackSpeed(
         rules.castConfig, operation, effectiveSpeed, proficiency, castProfile.attackSpeedBonusPct);
-    std::optional<double> dashAttackSpeed;
-    if (castProfile.dashAttackEnabled && delivery.form == Battle::BattleAttackForm::Melee)
-    {
-        dashAttackSpeed = Battle::battleEffectiveAttackSpeed(
-            rules.castConfig, Battle::BattleOperationType::Dash, 0, 0, castProfile.attackSpeedBonusPct);
-    }
     return {
         magic.ID,
         magic.Name,
@@ -615,7 +600,6 @@ ChessAbilityMetadata abilityMetadata(
         attackSpeed,
         effectiveSpeed,
         castProfile.attackSpeedBonusPct,
-        dashAttackSpeed,
     };
 }
 }  // namespace

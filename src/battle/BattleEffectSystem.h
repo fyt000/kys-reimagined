@@ -343,11 +343,11 @@ using EffectCommandValue = std::variant<
     StartDamageAbsorptionAction,
     SettleRemainingStatusDamageAction,
     SpreadPoisonAction,
-    OpeningRangedRepositionAction,
+    TransferRescueAction,
     GenerateClonesAction,
     PreventDeathAction,
     FeignDeathAction,
-    ConfigureRescueRepositionAction,
+    ConfigureSynergyAction,
     ConfigureGuardChargesAction,
     ConfigurePoisonConversionAction>;
 

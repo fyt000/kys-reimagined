@@ -12,7 +12,7 @@ namespace KysChess::Battle
 enum class BattleRescuePullMode
 {
     Protect,
-    Execute,
+    Pull,
 };
 
 class BattleRuntimeUnits;
@@ -43,7 +43,7 @@ public:
 
     std::optional<BattleRescueTeleportDelta> destination(
         const BattleRuntimeUnits& units, int pulledUnitId, BattleRescuePullMode mode,
-        std::optional<int> openingPuller = {});
+        int casterId);
 
 private:
     struct SearchSpace;

@@ -173,6 +173,21 @@ void BattleSceneFrameApplier::applyVisualEvent(
     case BattleVisualEventType::ProjectileHit:
         impactProjectile(event);
         break;
+    case BattleVisualEventType::FrostBreak:
+        // The status renderer synchronizes the fracture with the disappearing ice.
+        break;
+    case BattleVisualEventType::ReturnWind:
+    {
+        auto& wind = bindings_.attackEffects.emplace_back();
+        wind.ReturnWind = true;
+        wind.Pos = event.travelOrigin;
+        wind.TravelOrigin = event.travelOrigin;
+        wind.TravelTarget = event.travelTarget;
+        wind.SourceUnitId = event.sourceUnitId;
+        wind.VisualTeam = resolveVisualTeam(event.sourceUnitId);
+        wind.TotalFrame = event.durationFrames;
+        break;
+    }
     case BattleVisualEventType::PullContact:
     {
         BattleAttackEffect bell;

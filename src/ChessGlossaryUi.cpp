@@ -22,6 +22,8 @@ Color termColor(ChessTerm term)
     case DamageOverTime:
     case PoisonDamage:
     case BleedDamage:
+    case Ice:
+    case Injury:
     case Stun: return negative;
     case EffectDamage:
     case PureDamage:

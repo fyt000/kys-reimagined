@@ -4,7 +4,6 @@
 #include "BattleLimits.h"
 #include "BattleUnitStore.h"
 #include "BattleCastSystem.h"
-#include "BattleRescueCounterAttackConfig.h"
 #include "BattleHitResolver.h"
 #include "BattleMovement.h"
 
@@ -18,9 +17,7 @@ struct BattleRuntimeRulesConfig
     BattleCastConfig castConfig;
     BattleCastGeometry castGeometry;
     BattleAttackTagConfig attackTags;
-    BattleFrameRescueCounterAttackConfig rescueCounterAttack;
     BattleProjectileFollowUpContext projectileFollowUps;
-    double rescueExecuteUnattendedRadius = 0.0;
     double meleeAttackHitRadius = 0.0;
     int maximumFrames = kBattleFrameLimit;
 };

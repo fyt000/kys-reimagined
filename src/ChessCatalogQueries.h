@@ -5,6 +5,7 @@
 #include "ChessSessionTypes.h"
 #include "battle/BattleAttackForm.h"
 
+#include "battle/ChessComboResolver.h"
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -82,18 +83,20 @@ struct ChessAbilityMetadata
     double attackSpeed{};
     int attackSpeedEffectiveSpeed{};
     int attackSpeedBonusPct{};
-    std::optional<double> dashAttackSpeed;
 };
 
 struct ChessAbilityLoadout
 {
     std::array<int, 2> equipmentItemIds{-1, -1};
     std::vector<std::span<const EffectRule>> activeComboRules;
+    bool disguised() const
+    {
+        return std::ranges::any_of(activeComboRules, [](auto rules) { return synergyTier(rules, SynergyMechanic::Disguise) > 0; });
+    }
     const std::set<int>* neigongIds{};
     std::optional<ChessCalculatedStats> stats;
     bool statsIncludeLoadoutBonuses = false;
     std::optional<int> attackSpeedBonusPct;
-    std::optional<bool> dashAttackEnabled;
 };
 
 struct ChessRoleMetadata

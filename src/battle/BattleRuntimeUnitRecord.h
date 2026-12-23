@@ -19,12 +19,35 @@
 namespace KysChess::Battle
 {
 
-struct BattleRescueUnitRuntime
+struct BattleSynergyState
 {
-    int forcePullProtectRemaining = 0;
-    int forcePullExecuteRemaining = 0;
+    int protectorTier{};
+    int feudTier{};
+    int feudComboId = -1;
+    int markedByComboId = -1;
+    int frostTier{};
+    int frostComboId = -1;
+    int chill{};
+    int chillReadyFrame{};
+    bool melted{};
+    int yinTier{};
+    int yinComboId = -1;
+    bool upperVolume{};
+    int combinedUntil{};
+    bool escape{};
+    int ensembleTier{};
+    int ensembleComboId = -1;
+    int windTier{};
+    int windComboId = -1;
+    int windReleases{};
 
-    bool operator==(const BattleRescueUnitRuntime&) const = default;
+    bool combined(int frame) const { return frame < combinedUntil; }
+};
+
+struct SlideRetreat
+{
+    bool closeRange{};
+    double reach{};
 };
 
 class BattleComboRuntimeFacts
@@ -97,7 +120,6 @@ struct BattlePendingCastAction
 {
     int targetUnitId = -1;
     int castFrame{};
-    Pointf dashVelocity;
     BattleCastSkillState skillPlan;
     BattleCastStart effectCast{};
     EffectCommands plannedAttackEffectCommands;
@@ -109,7 +131,8 @@ struct BattleRuntimeUnitRecord final : BattleRuntimeUnit
     BattleStatusEffectState status;
     BattleDefenses damage;
     BattleMovementAgentState movement;
-    BattleRescueUnitRuntime rescue;
+    BattleSynergyState synergy;
+    std::optional<SlideRetreat> slideRetreat;
     std::optional<BattlePendingCastAction> pendingCast;
     bool blinkTargetsWeakest{};
     std::vector<BattleSourceShield> sourceShields;
@@ -190,7 +213,7 @@ struct BattleRuntimeUnitRecord final : BattleRuntimeUnit
         return cast;
     }
 
-    bool frozen() const { return status.has(BattleStatusKind::Stun); }
+    bool frozen() const { return status.has(BattleStatusKind::Stun) || status.has(BattleStatusKind::Ice); }
 
     int frozenFrames() const { return status.remainingFrames(BattleStatusKind::Stun); }
 

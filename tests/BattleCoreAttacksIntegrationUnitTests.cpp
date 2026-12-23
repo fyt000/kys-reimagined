@@ -53,6 +53,20 @@ TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][mel
             return std::ranges::any_of(e.segments, [](const auto& s) { return s.text.starts_with("近戰護身"); });
         }) == 1);
     }
+    SECTION("a protected bystander forfeits only its own share of a three-way splash")
+    {
+        attack.state.primaryTargetUnitId = attack.state.preferredTargetUnitId = 1;
+        attack.state.requirePreferredTarget = true;
+        state.units.append({runtimeUnitSnapshot(2, 1, 50, {105, 200})});
+        state.units.append({runtimeUnitSnapshot(3, 1, 50, {105, 250})});
+        state.units.require(2).synergy.escape = true;
+        const auto frame = runBattleFrame(state);
+        const auto damage = damageLogAmountsFor(frame, 1);
+        REQUIRE(damage.size() == 2);
+        CHECK(state.units.require(2).vitals.hp == 50);
+        CHECK(50 - state.units.require(3).vitals.hp == damage[0] * 2 / 3);
+        CHECK(50 - state.units.require(3).vitals.hp > 0);
+    }
     SECTION("a larger splash against a wounded target still follows the main strike")
     {
         state.units.require(1).vitals.hp = 30;
@@ -74,18 +88,10 @@ TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][mel
         CHECK(state.units.require(0).meleeGuard.has_value());
         CHECK_FALSE(state.units.require(1).meleeGuard.has_value());
     }
-    SECTION("the concluding melee strike of a dash can grant guard")
+    SECTION("a follow-up is not another guard-granting release")
     {
         attack.provenance.rootAttack = false;
         attack.provenance.origin = BattleAttackOriginKind::CastDerived;
-        attack.state.castSubrequestKind = BattleAttackCastSubrequestKind::DashFollowUpSkill;
-        runBattleFrame(state);
-        CHECK(state.units.require(0).meleeGuard.has_value());
-    }
-    SECTION("a contact along the dash path cannot grant guard")
-    {
-        attack.state.operationType = BattleOperationType::Dash;
-        attack.state.castSubrequestKind = BattleAttackCastSubrequestKind::DashHit;
         runBattleFrame(state);
         CHECK_FALSE(state.units.require(0).meleeGuard);
     }

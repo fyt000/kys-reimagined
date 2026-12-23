@@ -28,6 +28,26 @@ bool equipmentRuleApplies(
 
 }
 
+std::set<int> sharedComboBeneficiaries(std::span<const ResolvedChessCombo> groups,
+    const ResolvedChessCombo& protectors)
+{
+    std::set<int> members;
+    for (const auto& contribution : protectors.contributions)
+        members.insert_range(contribution.unitIds);
+    auto result = members;
+    for (const auto& group : groups)
+    {
+        if (group.activeThresholdIndex < 0 || group.id == protectors.id) continue;
+        const bool connected = std::ranges::any_of(group.contributions, [&](const auto& entry)
+        {
+            return std::ranges::any_of(entry.unitIds, [&](int id) { return members.contains(id); });
+        });
+        if (connected)
+            for (const auto& entry : group.contributions) result.insert_range(entry.unitIds);
+    }
+    return result;
+}
+
 std::vector<ResolvedChessCombo> resolveChessCombos(
     std::span<const ChessComboResolverUnit> units,
     std::span<const ChessComboResolverEquipmentRule> equipmentRules,

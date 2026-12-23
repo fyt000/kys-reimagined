@@ -127,7 +127,6 @@ struct BattleMovementPhysicsState : BattleUnitMotion
     int actionDashFrames = 0;
     Pointf postDashRetreatVelocity;
     int postDashRetreatFrames = 0;
-    int postDashChaosFrames = 0;
     int knockbackFrames = 0;
     int knockbackControlFrames = 0;
     bool knockbackIgnoresUnitCollision = false;

@@ -1,4 +1,5 @@
 #include "BattleCoreActions.h"
+#include "BattleSynergies.h"
 #include "BattleRuntimeState.h"
 #include "../ChessVfxIds.h"
 #include "BattleCoreEffects.h"
@@ -84,10 +85,10 @@ std::array<EffectCommands, 2> committedEffects(const BattleCastInput& input, Cas
         return dispatchEffects(state, CoreDetail::nextEffectEventHeader(state, input.unit.id), kind, event);
     };
     std::array<EffectCommands, 2> effects;
+    event.scheduledMpBarRelease = scheduledMpBarRelease;
     effects[0] = dispatch(EffectEvent::AttackCommitted);
     if (event.provenance.ultimate)
     {
-        event.scheduledMpBarRelease = scheduledMpBarRelease;
         effects[1] = dispatch(EffectEvent::UltimateCommitted);
     }
     for (const auto& batch : effects)
@@ -160,91 +161,6 @@ RuntimeCastPolicies refreshMobility(BattleCastInput& input, const BattleCastProv
     input.dashAttackEnabled = policies.dashAttack;
     input.blinkAttackEnabled = policies.blinkAttack;
     return policies;
-}
-
-Pointf plannedDashVelocity(const BattleCastInput& input)
-{
-    auto velocity = input.target.motion.position - input.position;
-    if (velocity.norm() > 0.01)
-        velocity.normTo(static_cast<float>(input.state.castGeometry.dashVelocityMagnitude));
-    return velocity;
-}
-
-int rollRuntimeDashHitCount(
-    BattleRuntimeState& state,
-    const BattleRuntimeUnitRecord& unit,
-    const BattleCastSkillState& selectedSkill)
-{
-    int dashHitCount = 1;
-    const int luckChancePct = unit.damage.luckChancePct();
-    const auto rollsExtraHit = [&](double threshold)
-    {
-        const auto roll = [&] { return state.random.nextPercent() / 100.0 < threshold; };
-        const bool succeeded = roll();
-        return threshold > 0.0 && state.random.combatChanceAfterRoll(succeeded, luckChancePct, roll);
-    };
-    const double multiHitScore = (unit.stats.speed + selectedSkill.actProperty) / 180.0;
-    if (rollsExtraHit(multiHitScore))
-    {
-        ++dashHitCount;
-    }
-    if (rollsExtraHit(multiHitScore * 0.5))
-    {
-        ++dashHitCount;
-    }
-    return dashHitCount;
-}
-
-Pointf runtimeDashAttackVelocity(const BattleCastInput& input)
-{
-    // Only a melee cast can select Dash. The target can move during the windup.
-    assert(input.skill.form == BattleAttackForm::Melee);
-    const auto& movement = input.state.movement.config;
-    const double advance = input.targetDistance() - movement.meleeAttackReach + movement.engagementDeadband;
-    const double step = std::clamp(advance, 0.0, movement.maxDashDistance) / movement.dashFrames;
-    return normalizedTo(input.facing(), step * 0.8, input.state.castConfig.minimumFacingNorm);
-}
-
-Pointf taXueMeleeRetreatVelocity(BattleRuntimeState& state, Pointf retreatVelocity)
-{
-    const double retreatSpeed = retreatVelocity.norm();
-    if (retreatSpeed <= state.castConfig.minimumFacingNorm)
-    {
-        return retreatVelocity;
-    }
-
-    auto backward = normalizedTo(retreatVelocity, 1.0, state.castConfig.minimumFacingNorm);
-    Pointf side{ -backward.y, backward.x, 0 };
-    if (state.random.nextPercent() < 50.0)
-    {
-        side = scaled(side, -1.0);
-    }
-
-    return normalizedTo(
-        scaled(backward, 0.65) + scaled(side, 0.35),
-        retreatSpeed,
-        state.castConfig.minimumFacingNorm);
-}
-
-void scheduleDash(const BattleCastInput& input)
-{
-    auto& state = input.state;
-    const int frames = state.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Dash)];
-    if (frames <= 0) return;
-    auto& physics = input.unit.motion;
-    physics.actionDashVelocity = input.dashVelocity;
-    physics.actionDashFrames = frames;
-    physics.velocity = input.dashVelocity;
-    physics.postDashRetreatVelocity = scaled(input.dashVelocity, -1.0);
-    physics.postDashRetreatFrames = frames;
-    physics.postDashChaosFrames = 0;
-    if (input.unit.style == CombatStyle::Melee)
-    {
-        physics.postDashRetreatVelocity = taXueMeleeRetreatVelocity(state, physics.postDashRetreatVelocity);
-        physics.postDashRetreatFrames += 6;
-        physics.postDashChaosFrames = state.movement.config.dashFrames + 1;
-    }
-    physics.movementDashSpreadFrames = 0;
 }
 
 Pointf positionForRuntimeGridCell(const BattleRuntimeState& state, int x, int y)
@@ -490,13 +406,6 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         const auto policies = refreshMobility(input, pending.effectCast.provenance);
         if (input.ultimate) input.skill.extraProjectileCount = policies.extraProjectiles;
     }
-    if (operation == BattleOperationType::Dash)
-    {
-        input.dashHitCount = rollRuntimeDashHitCount(state, record, input.skill);
-        input.dashVelocity = runtimeDashAttackVelocity(input);
-        if (input.dashVelocity.norm() <= state.castConfig.minimumFacingNorm)
-            input.dashVelocity = pending.dashVelocity;
-    }
 
     auto requests = input.release(operation);
     int mpDelta = input.ultimate ? -record.vitals.maxMp : state.castConfig.normalCastMpDelta;
@@ -566,7 +475,6 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         retargetBlinkAttacks(input, blink->target, blink->position, requests);
         if (!automatic) input.position = blink->position;
     }
-    if (operation == BattleOperationType::Dash) scheduleDash(input);
     if (input.skill.soundId >= 0) frame.output.attackSoundIds.push_back(input.skill.soundId);
 
     const bool spendMp = !automatic || automatic->consumeMp;
@@ -592,11 +500,18 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     for (const auto& copy : copies)
         queueCopiedAttack(state, frame, pending.effectCast.provenance, input.target.id, copy);
     frame.commitBarriers.push_back(pending.effectCast.commitBarrier);
+    const auto main = std::ranges::find_if(requests, [](const auto& shot) { return shot.provenance.rootAttack; });
+    const int target = main != requests.end() && main->initial.primaryTargetUnitId >= 0
+        ? main->initial.primaryTargetUnitId : blink ? blink->target.id : input.target.id;
     attackSpawns.append_range(requests | std::views::as_rvalue);
     if (blink) finishBlink(frame, record, *blink, !automatic);
     record.operationCount = advanceOperationCountAfterCommittedCast(record.operationCount,
         input.ultimate, operation, state.castConfig.strengthenedMeleeOperationCountThreshold);
     if (spendMp) changeBattleMp(state, record, mpDelta);
+    CoreDetail::releaseSynergies(state, frame, input, pending.effectCast.provenance, automatic != nullptr,
+        target, blink ? blink->position : input.position);
+    if (!automatic && input.dashAttackEnabled)
+        record.slideRetreat = SlideRetreat{isCloseSlideForm(input.skill.form), input.skill.reach};
 }
 
 bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRuntimeUnitRecord& record,
@@ -641,7 +556,6 @@ bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRunti
     record.motion.facing = input.facing();
     record.animation = {cooldown, cooldown, 0, input.skill.magicType, operation};
     pending.castFrame = jitteredActionCastFrame(state, operation);
-    if (operation == BattleOperationType::Dash) pending.dashVelocity = plannedDashVelocity(input);
     pending.skillPlan = std::move(input.skill);
     record.setPendingCast(std::move(pending));
     record.motion.movementDashSpreadFrames = 0;
@@ -675,11 +589,6 @@ void queueFreeChildCast(BattleRuntimeState& state, BattleFrameContext& frame, co
     }
 
     BattleCastInput input{state, caster, *target, parent.skill, provenance.ultimate};
-    if (parent.operationType == BattleOperationType::Dash)
-    {
-        refreshMobility(input, child.provenance);
-        input.dashVelocity = plannedDashVelocity(input);
-    }
     auto requests = input.release(parent.operationType);
     queueChildAttacks(input, child, parent.operationType, requests);
     auto log = makeEffectLogEvent(state, source.binding, target->id, state.movement.frame);
@@ -743,7 +652,6 @@ bool applyKnockbackImpulse(
     physics.actionDashFrames = 0;
     physics.actionDashVelocity = {};
     physics.postDashRetreatFrames = 0;
-    physics.postDashChaosFrames = 0;
     physics.movementDashSpreadFrames = 0;
     return true;
 }
@@ -807,7 +715,7 @@ bool tryCommitAutoUltimate(BattleRuntimeState& state, BattleFrameContext& frame,
     return target && startCast(state, frame, record, *target, attackSpawns, &command);
 }
 
-bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& unit)
+bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& unit, BattleMovementUnit& plan)
 {
     if (!unit.actionPlan) return false;
     const auto cast = upcomingCast(state, unit);
@@ -821,6 +729,8 @@ bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& 
     const auto reach = skillReach(state, delivery);
     unit.reach = reach > 0.0 ? reach : state.movement.config.meleeAttackReach;
     unit.style = delivery.form == BattleAttackForm::Melee ? CombatStyle::Melee : CombatStyle::Ranged;
+    plan.closeSlide = cast.policies.dashAttack && isCloseSlideForm(delivery.form);
+    plan.blink = cast.policies.blinkAttack;
     return cast.policies.dashAttack;
 }
 

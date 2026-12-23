@@ -143,10 +143,6 @@ BattleOperationType BattleCastInput::selectOperation() const
 {
     const auto& movement = state.movement.config;
     const auto distance = targetDistance();
-    if (skill.form == BattleAttackForm::Melee && dashAttackEnabled
-        && distance > movement.meleeAttackReach
-        && distance <= movement.meleeAttackReach + movement.meleeLocalTargetRadius)
-        return BattleOperationType::Dash;
     const double reach = skill.form == BattleAttackForm::Melee ? movement.meleeAttackReach : skill.reach;
     if (!blinkAttackEnabled && distance > reach) return BattleOperationType::None;
     return skill.operation();
@@ -203,7 +199,7 @@ BattleAttackSpawnRequest makeBaseRequest(const BattleCastInput& input, BattleOpe
     hit.skillEffectId = input.skill.visualEffectId;
     hit.operationType = operation;
     hit.visualEffectId = input.skill.visualEffectId;
-    hit.preferredTargetUnitId = input.target.id;
+    hit.primaryTargetUnitId = hit.preferredTargetUnitId = input.target.id;
     hit.position = input.position + scaled(facing, offset);
     hit.castSubrequestKind = kind;
     return request;
@@ -274,36 +270,6 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
     return request;
 }
 
-void appendDashRequests(const BattleCastInput& input, std::vector<BattleAttackSpawnRequest>& requests)
-{
-    const auto& selectedSkill = input.skill;
-    assert(input.dashHitCount > 0);
-    assert(input.state.castGeometry.dashHitPositionSpacing > 0.0);
-    assert(input.state.castGeometry.dashHitFrameStep > 0);
-    requests.reserve(input.dashHitCount + 1);
-    const auto base = makeBaseRequest(input, BattleOperationType::Dash,
-        BattleAttackCastSubrequestKind::DashHit, input.facing());
-    assert(input.dashVelocity.norm() > input.state.castConfig.minimumFacingNorm);
-    const auto dashHitOffset = normalizedTo(
-        input.dashVelocity,
-        input.state.castGeometry.dashHitPositionSpacing,
-        input.state.castConfig.minimumFacingNorm);
-    for (int i = 0; i < input.dashHitCount; ++i)
-    {
-        auto hit = base;
-        hit.initial.position = base.initial.position + scaled(dashHitOffset, i - 1);
-        hit.initial.velocity = input.dashVelocity;
-        hit.initialFrame = (i + 1) * input.state.castGeometry.dashHitFrameStep;
-        hit.initial.totalFrame = input.state.castConfig.dashHitTotalFrame;
-        requests.push_back(std::move(hit));
-    }
-
-    if (input.dashAttackEnabled)
-    {
-        requests.push_back(makeSkillRequest(input, selectedSkill.operation(), BattleAttackCastSubrequestKind::DashFollowUpSkill));
-    }
-}
-
 const BattleRuntimeUnit& dualWieldFollowUpTarget(
     const BattleRuntimeUnits& units, const BattleRuntimeUnit& source, const BattleRuntimeUnit& primary)
 {
@@ -344,7 +310,7 @@ void retargetDualWieldFollowUp(
 
     const double spawnOffset = pointDistance(source.motion.position, request.initial.position);
     request.initial.position = source.motion.position + normalizedTo(direction, spawnOffset, 0.01);
-    request.initial.preferredTargetUnitId = target.id;
+    request.initial.primaryTargetUnitId = request.initial.preferredTargetUnitId = target.id;
     request.initial.requirePreferredTarget = true;
     request.initial.track = true;
     request.initial.through = false;
@@ -423,16 +389,7 @@ std::vector<BattleAttackSpawnRequest> BattleCastInput::release(BattleOperationTy
 {
     assert(isBattleOperation(operation) && skill.id >= 0);
     std::vector<BattleAttackSpawnRequest> requests;
-    if (operation == BattleOperationType::Dash)
-        appendDashRequests(*this, requests);
-    else
-        requests.push_back(makeSkillRequest(*this, operation, BattleAttackCastSubrequestKind::SkillHit));
-
-    for (auto& request : requests)
-    {
-        request.provenance.origin = BattleAttackOriginKind::CastDerived;
-        request.provenance.propagation = CastPropagationPolicy::SourceHitRulesOnly;
-    }
+    requests.push_back(makeSkillRequest(*this, operation, BattleAttackCastSubrequestKind::SkillHit));
     auto& first = requests.front().provenance;
     first.rootAttack = true;
     first.origin = BattleAttackOriginKind::Initial;
@@ -455,9 +412,10 @@ void retargetBlinkAttacks(const BattleCastInput& input, const BattleRuntimeUnit&
         assert(request.initial.attackSourceUnitId == input.unit.id);
         const auto sourceOffset = request.initial.position - input.position;
         request.initial.position = destination + rotateBattlePoint(sourceOffset, rotation);
+        if (request.initial.primaryTargetUnitId == input.target.id) request.initial.primaryTargetUnitId = target.id;
         if (request.initial.preferredTargetUnitId == input.target.id)
         {
-            request.initial.preferredTargetUnitId = target.id;
+            request.initial.primaryTargetUnitId = request.initial.preferredTargetUnitId = target.id;
         }
         if (request.initial.attackForm == BattleAttackForm::Chain)
         {

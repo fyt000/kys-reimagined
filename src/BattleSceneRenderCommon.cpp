@@ -399,7 +399,7 @@ void BattleSceneRenderCommon::drawWugongEffects(
     }
     for (const auto& effect : attackEffects)
     {
-        if (!battleAttackUsesDirectionalSprite(effect)) continue;
+        if (effect.ReturnWind || !battleAttackUsesDirectionalSprite(effect)) continue;
         if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight) continue;
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)

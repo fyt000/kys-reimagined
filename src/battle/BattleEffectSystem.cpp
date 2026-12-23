@@ -632,7 +632,7 @@ bool canBorrow(const EffectAction& action)
             || std::is_same_v<T, AddStunLayersAction> || std::is_same_v<T, GrowingStunAction>
             || std::is_same_v<T, ChargeCastFromDamageAction> || std::is_same_v<T, RecordMaximumDamageAction>
             || std::is_same_v<T, ConsumeRecordedMaximumAction> || std::is_same_v<T, StartDamageAbsorptionAction>
-            || std::is_same_v<T, SettleRemainingStatusDamageAction>;
+            || std::is_same_v<T, TransferRescueAction> || std::is_same_v<T, SettleRemainingStatusDamageAction>;
     }, action);
 }
 
@@ -1590,7 +1590,7 @@ void evaluateOrdinaryRule(
     if (rule.naturalCastsOnly)
     {
         const auto* cast = effectCastProvenance(context);
-        if (!cast || (cast->origin != CastOriginKind::Normal && cast->origin != CastOriginKind::Ultimate))
+        if (!cast || !cast->natural())
             return;
     }
     if (rule.scheduledMpBarReleaseOnly)

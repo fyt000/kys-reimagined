@@ -122,6 +122,7 @@ void aimProjectile(BattleAttackSpawnRequest& attack, const BattleCastInput& inpu
         launch.preferredTargetUnitId = command.metadata.targetUnitId;
     else if (launch.preferredTargetUnitId < 0)
         launch.preferredTargetUnitId = input.target.id;
+    launch.primaryTargetUnitId = launch.preferredTargetUnitId;
     launch.requirePreferredTarget = true;
     const auto position = targetPosition(input, launch.preferredTargetUnitId);
     const double speed = launch.velocity.norm();

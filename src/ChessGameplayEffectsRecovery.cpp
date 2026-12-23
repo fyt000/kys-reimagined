@@ -32,8 +32,8 @@ struct CastShield : EffectFields
     static constexpr std::string_view Name = [] {
         if constexpr (Resource == BattleResource::Shield) return "出招護盾";
         if constexpr (Resource == BattleResource::StatusShield) return "出招狀態護盾";
-        if constexpr (Team) return "出招全隊僵直護盾";
-        return "出招僵直護盾";
+        if constexpr (Team) return "出招全隊控制護盾";
+        return "出招控制護盾";
     }();
     int 固定護盾 = field({"固定護盾", 0, 1000000, {}, 0});
     int 每星護盾 = field({"每星護盾", 0, 1000000, {}, 0});
@@ -49,7 +49,7 @@ struct CastShield : EffectFields
     std::string describe(EffectDescriptionContext context) const
     {
         const auto label = Resource == BattleResource::Shield ? "護盾"
-            : Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
+            : Resource == BattleResource::StatusShield ? "狀態護盾" : "控制護盾";
         const auto amount = Resource == BattleResource::Shield
             ? recoveryDescription(固定護盾, 每星護盾, 生命護盾百分比)
             : recoveryDurationDescription(context, 固定護盾, 每星護盾);
@@ -72,9 +72,9 @@ struct CastCleanse : EffectFields
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return Team ? "出招：全隊解控、解除僵直" : "出招：清除負面";
+            return Team ? "出招時解除全隊的控制效果" : "出招：清除負面";
 
-        return Team ? "出招解除全隊控制與當前僵直，保留當前位置與動作" : "出招清除自身所有負面效果";
+        return Team ? "出招時解除全隊的控制效果" : "出招清除自身所有負面效果";
     }
 };
 

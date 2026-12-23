@@ -13,6 +13,11 @@ namespace KysChess::Battle
 // Values map to the chess delivery column (棋戰投遞); Fan is applied by cast effects.
 enum class BattleAttackForm { Ranged = 0, Fan = 1, Chain = 2, Ring = 3, Melee = 4 };
 
+constexpr bool isCloseSlideForm(BattleAttackForm form)
+{
+    return form == BattleAttackForm::Melee || form == BattleAttackForm::Ring;
+}
+
 inline constexpr BattleOperationType battleSkillOperation(BattleAttackForm form)
 {
     return form == BattleAttackForm::Melee ? BattleOperationType::Melee : BattleOperationType::RangedProjectile;

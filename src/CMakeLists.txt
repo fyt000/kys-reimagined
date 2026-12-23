@@ -359,6 +359,7 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/BattleRuntimeRulesUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleRuntimeUnitsUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleStatusSystemUnitTests.cpp"
+    "${KYS_ROOT}/tests/BattleSynergiesUnitTests.cpp"
     "${KYS_ROOT}/tests/FindUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleDamageSystemUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleFrameRunnerRuntimeUnitTests.cpp"

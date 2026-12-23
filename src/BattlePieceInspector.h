@@ -69,6 +69,8 @@ inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
     {
     case BattleStatusKind::Poison: return BattleEffectIcon::Poison;
     case BattleStatusKind::Bleed: return BattleEffectIcon::Bleed;
+    case BattleStatusKind::Ice: return BattleEffectIcon::ColdPoison;
+    case BattleStatusKind::InternalInjury: return BattleEffectIcon::Bleed;
     case BattleStatusKind::Stun: return BattleEffectIcon::Stun;
     case BattleStatusKind::MpBlocked: return BattleEffectIcon::MpBlocked;
     case BattleStatusKind::ColdPoison: return BattleEffectIcon::ColdPoison;
@@ -180,9 +182,36 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     protection("無敵", record.invincible, true, BattleEffectIcon::DamageBlock);
     protection("假死復甦", record.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
     protection("狀態護盾", record.status.statusShield, false, BattleEffectIcon::DamageBlock, true);
-    protection("硬直護盾", record.status.staggerShield, false, BattleEffectIcon::SingleHitCap, true);
+    protection("控制護盾", record.status.staggerShield, false, BattleEffectIcon::SingleHitCap, true);
     protection("控制免疫", record.status.controlImmunityFrames, true, BattleEffectIcon::SwordGuard);
     protection("雙持格擋次數", record.damage.dualWieldBlocksRemaining, false, BattleEffectIcon::SwordGuard);
+    const auto& synergy = record.synergy;
+    const auto ongoing = [&](std::string name, std::string value, BattleEffectIcon icon, bool negative = false)
+    {
+        rows.push_back({.name = std::move(name), .value = std::move(value), .icon = icon,
+            .negative = negative, .lifetime = BattleEffectLifetime::Ongoing});
+    };
+    if (synergy.markedByComboId >= 0) ongoing("仇印", "不可淨化", BattleEffectIcon::SevenStarMark, true);
+    if (synergy.chill) ongoing("寒氣", std::format("{}層", synergy.chill), BattleEffectIcon::ColdPoison, true);
+    if (synergy.chillReadyFrame > runtime.movement.frame)
+        protection("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, true, BattleEffectIcon::ColdPoison);
+    if (synergy.yinTier)
+    {
+        ongoing("九陰傳人", synergy.upperVolume ? "上卷" : "下卷", BattleEffectIcon::SwordGuard);
+        if (synergy.combined(runtime.movement.frame))
+            protection("雙卷合璧", synergy.combinedUntil - runtime.movement.frame, true, BattleEffectIcon::SwordGuard);
+    }
+    if (synergy.protectorTier)
+        ongoing("首徒守護", synergy.protectorTier == 4 ? "格擋+25% · 免方位加成" : "格擋+15%", BattleEffectIcon::Defence);
+    if (synergy.escape && record.vitals.hp * 2 <= record.vitals.maxHp)
+        ongoing("避禍", "免受波及", BattleEffectIcon::Shadowless);
+    if (synergy.ensembleTier)
+        ongoing("合奏", std::format("{}/4", runtime.teamSynergies[record.team].beats), BattleEffectIcon::TrueQi);
+    if (synergy.windTier)
+    {
+        const int interval = synergy.windTier == 4 ? 3 : 2;
+        ongoing("回風", std::format("{}/{}", synergy.windReleases % interval, interval), BattleEffectIcon::Shadowless);
+    }
     for (const auto& status : record.status.statuses)
     {
         const auto& catalog = statusCatalogEntry(status.kind);

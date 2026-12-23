@@ -5,6 +5,7 @@
 #include "BattleSceneRenderMath.h"
 #include "BattleWugongVfx.h"
 
+#include <deque>
 #include <functional>
 #include <memory_resource>
 
@@ -13,6 +14,57 @@ struct BattleGroundSlamWave;
 struct BattleProjectileShadow;
 struct BattleAttackEffect;
 class Camera;
+
+class BattleSceneRenderCommon;
+class BattleSceneUnitStore;
+class BattleStatusVfx;
+struct BattleFrost;
+
+// Merge short sections of each gust and individual ice clusters into the scene's
+// painter order. Depth increases towards the camera in both views.
+class BattleSynergyVfx
+{
+public:
+    using Project = std::function<std::optional<Pointf>(Pointf)>;
+    using Depth = std::function<float(Pointf)>;
+
+    BattleSynergyVfx(std::pmr::memory_resource* memory, Project project, Depth depth, Pointf right);
+    void prepare(const BattleSceneRenderCommon& common, const BattleSceneUnitStore& units,
+        const BattleStatusVfx& status, const std::deque<BattleAttackEffect>& attacks, bool preview);
+    template<class Flush>
+    void drawThrough(float depth, Flush&& flush)
+    {
+        if (next_ == quads_.size() || quads_[next_].depth > depth) return;
+        flush();
+        drawThrough(depth);
+    }
+    void drawThrough(float depth);
+
+private:
+    struct Quad
+    {
+        float depth;
+        Texture* texture;
+        std::array<SDL_Vertex, 4> vertices;
+    };
+    struct Sample
+    {
+        Pointf point;
+        float width;
+        float alpha;
+    };
+    void stroke(std::span<const Sample> path, SDL_FColor color);
+    void frost(const BattleFrost& ice, Pointf origin);
+    void wind(const BattleAttackEffect& effect);
+
+    Project project_;
+    Depth depth_;
+    Pointf right_;
+    std::pmr::vector<Quad> quads_;
+    std::pmr::vector<SDL_Vertex> vertices_;
+    std::pmr::vector<int> indices_;
+    size_t next_{};
+};
 
 class BattleWaveRenderer
 {

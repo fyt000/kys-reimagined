@@ -1,6 +1,8 @@
 #ifndef KYS_SRC_BATTLE_CHESS_COMBO_RESOLVER_H
 #define KYS_SRC_BATTLE_CHESS_COMBO_RESOLVER_H
 
+#include "../ChessBattleEffectTypes.h"
+#include <algorithm>
 #include <optional>
 #include <span>
 #include <set>
@@ -72,6 +74,25 @@ struct ResolvedChessCombo
     std::vector<ResolvedChessComboContribution> contributions;
     std::vector<int> requiredCounts;
 };
+
+inline int synergyTier(std::span<const EffectRule> rules, SynergyMechanic mechanic)
+{
+    for (const auto& rule : rules)
+        for (const auto& action : rule.actions)
+            if (const auto* synergy = std::get_if<ConfigureSynergyAction>(&action);
+                synergy && synergy->mechanic == mechanic)
+                return synergy->tier;
+    return 0;
+}
+
+inline bool appliesExclusiveCombatBonus(std::span<const int> owners, int roleId, bool disguised)
+{
+    return disguised || std::ranges::contains(owners, roleId);
+}
+
+// Only original contributors can extend protection, never their beneficiaries.
+std::set<int> sharedComboBeneficiaries(std::span<const ResolvedChessCombo> groups,
+    const ResolvedChessCombo& protectors);
 
 std::vector<ResolvedChessCombo> resolveChessCombos(
     std::span<const ChessComboResolverUnit> units,

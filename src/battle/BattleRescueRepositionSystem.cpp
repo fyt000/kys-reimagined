@@ -149,7 +149,7 @@ struct BattleRescueRepositionSystem::SearchSpace
         return !snapshot.occupied || snapshot.occupantUnitId == pulled.id ? &snapshot : nullptr;
     }
 
-    const BattleRescueCellSnapshot* executeDestination(const BattleRuntimeUnit& puller) const
+    const BattleRescueCellSnapshot* pullDestination(const BattleRuntimeUnit& puller) const
     {
         const BattleRescueCellSnapshot* best = nullptr;
         int bestDistance = std::numeric_limits<int>::max();
@@ -275,64 +275,42 @@ auto protectionScore(const ProtectionContext& context, const BattleRuntimeUnit& 
 
 std::optional<BattleRescueTeleportDelta> BattleRescueRepositionSystem::destination(
     const BattleRuntimeUnits& units, int pulledUnitId, BattleRescuePullMode mode,
-    std::optional<int> openingPuller)
+    int casterId)
 {
     const auto& pulled = units.require(pulledUnitId);
-    assert(pulled.alive);
-    std::vector<const BattleRuntimeUnit*> candidates;
-    if (openingPuller)
-    {
-        candidates.push_back(&units.require(*openingPuller));
-    }
-    else
-    {
-        const bool execute = mode == BattleRescuePullMode::Execute;
-        const int team = execute ? 1 - pulled.team : pulled.team;
-        for (const auto& record : units.live())
-        {
-            if (record.team != team || record.cloneSourceUnitId >= 0) continue;
-            const int remaining = execute ? record.rescue.forcePullExecuteRemaining : record.rescue.forcePullProtectRemaining;
-            if (remaining > 0) candidates.push_back(&record);
-        }
-        if (candidates.empty()) return {};
-        std::ranges::sort(candidates, {}, [&](const auto* unit)
-        {
-            return std::pair{ distanceCells(unit->grid, pulled.grid), unit->id };
-        });
-    }
-
+    const auto& caster = units.require(casterId);
+    assert(pulled.alive && caster.alive);
+    if (casterId == pulledUnitId) return {};
     prepareTerrain();
     const SearchSpace search(*this, units, pulled);
     const auto teleport = [&](const BattleRuntimeUnit& puller, const BattleRescueCellSnapshot& cell)
     {
         return BattleRescueTeleportDelta{ pulled.id, puller.id, { cell.x, cell.y }, cell.position };
     };
-    if (mode == BattleRescuePullMode::Execute)
+    if (mode == BattleRescuePullMode::Pull)
     {
-        for (const auto* puller : candidates)
-            if (const auto* cell = search.executeDestination(*puller)) return teleport(*puller, *cell);
+        if (std::abs(caster.grid.x - pulled.grid.x) <= 1 && std::abs(caster.grid.y - pulled.grid.y) <= 1)
+            return {};
+        if (const auto* cell = search.pullDestination(caster)) return teleport(caster, *cell);
         return {};
     }
 
     const auto context = makeProtectionContext(units, pulled);
     std::optional<BattleRescueTeleportDelta> best;
     decltype(protectionScore(context, pulled, {})) bestScore;
-    for (const auto* puller : candidates)
+    for (int dx = -ProtectSearchRadius; dx <= ProtectSearchRadius; ++dx)
     {
-        for (int dx = -ProtectSearchRadius; dx <= ProtectSearchRadius; ++dx)
+        const int limit = ProtectSearchRadius - std::abs(dx);
+        for (int dy = -limit; dy <= limit; ++dy)
         {
-            const int limit = ProtectSearchRadius - std::abs(dx);
-            for (int dy = -limit; dy <= limit; ++dy)
+            const Point cell{ caster.grid.x + dx, caster.grid.y + dy };
+            const auto* legal = search.legalDestination(cell);
+            if (!legal) continue;
+            const auto score = protectionScore(context, caster, cell);
+            if (!best || score < bestScore)
             {
-                const Point cell{ puller->grid.x + dx, puller->grid.y + dy };
-                const auto* legal = search.legalDestination(cell);
-                if (!legal) continue;
-                const auto score = protectionScore(context, *puller, cell);
-                if (!best || score < bestScore)
-                {
-                    bestScore = score;
-                    best = teleport(*puller, *legal);
-                }
+                bestScore = score;
+                best = teleport(caster, *legal);
             }
         }
     }

@@ -1,5 +1,6 @@
 #include "BattleVfxRenderer.h"
 #include "BattleAtmosphere.h"
+#include "BattleSceneRenderCommon.h"
 #include "Engine.h"
 #include "TextureManager.h"
 #include "ChessVfxIds.h"
@@ -300,6 +301,241 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_,
         Color{255, 255, 255, waveAlpha}, std::span{indices}.first(indexCount));
     if (painted) drawRingDetails(effect, wave, origin, radius, waveAlpha / 255.f, project);
+}
+
+BattleSynergyVfx::BattleSynergyVfx(std::pmr::memory_resource* memory, Project project, Depth depth, Pointf right)
+    : project_(std::move(project)), depth_(std::move(depth)), right_(right),
+      quads_(memory), vertices_(memory), indices_(memory)
+{
+}
+
+void BattleSynergyVfx::prepare(const BattleSceneRenderCommon& common, const BattleSceneUnitStore& units,
+    const BattleStatusVfx& status, const std::deque<BattleAttackEffect>& attacks, bool preview)
+{
+    for (const auto& unit : units.runtimeUnits())
+    {
+        const auto* ice = status.frost(unit.id);
+        if (!ice) continue;
+        const auto origin = ice->released < 0 ? units.presentationPosition(unit.id) : ice->origin;
+        if (ice->released < 0 ? common.unitVisibleInFog(units, unit.id, preview) : common.visibleInFog(origin, preview))
+            frost(*ice, origin);
+    }
+    for (const auto& attack : attacks)
+        if (attack.ReturnWind && common.effectVisibleInFog(units, attack, attack.Pos, preview))
+            wind(attack);
+    std::ranges::stable_sort(quads_, {}, &Quad::depth);
+}
+
+void BattleSynergyVfx::drawThrough(float depth)
+{
+    auto* engine = Engine::getInstance();
+    while (next_ < quads_.size() && quads_[next_].depth <= depth)
+    {
+        const auto texture = quads_[next_].texture;
+        vertices_.clear();
+        indices_.clear();
+        do
+        {
+            const auto& quad = quads_[next_++];
+            const int base = static_cast<int>(vertices_.size());
+            vertices_.insert(vertices_.end(), quad.vertices.begin(), quad.vertices.end());
+            for (int i : {0, 1, 2, 0, 2, 3}) indices_.push_back(base + i);
+        } while (next_ < quads_.size() && quads_[next_].depth <= depth && quads_[next_].texture == texture);
+        if (texture) engine->renderTexturedGeometry(texture, vertices_, indices_);
+        else engine->renderColoredMesh(vertices_, indices_);
+    }
+}
+
+void BattleSynergyVfx::stroke(std::span<const Sample> path, SDL_FColor color)
+{
+    // Share projected cross sections so adjacent translucent segments meet without bright seams.
+    auto here = project_(path.front().point);
+    auto prev = here;
+    std::array<SDL_Vertex, 3> last{};
+    for (size_t i = 0; i < path.size(); ++i)
+    {
+        const auto next = i + 1 == path.size() ? here : project_(path[i + 1].point);
+        if (!here || !next) return;
+        auto normal = Pointf{prev->y - next->y, next->x - prev->x};
+        normal.normTo(path[i].width * here->z);
+        std::array<SDL_Vertex, 3> row;
+        for (int j = 0; j < 3; ++j)
+        {
+            const auto p = *here + normal * (j - 1);
+            row[j] = {{p.x, p.y}, {color.r, color.g, color.b, j == 1 ? path[i].alpha : 0.f}, {}};
+        }
+        if (i)
+        {
+            auto foot = (path[i - 1].point + path[i].point) * .5f;
+            foot.z = 0;
+            for (int j : {0, 1})
+                quads_.push_back({depth_(foot), nullptr, {last[j], last[j + 1], row[j + 1], row[j]}});
+        }
+        last = row;
+        prev = here;
+        here = next;
+    }
+}
+
+void BattleSynergyVfx::frost(const BattleFrost& ice, Pointf origin)
+{
+    auto* cluster = TextureManager::getInstance()->getTexture(BattleSynergyVfxGroup, 0);
+    if (!cluster) return;
+    cluster->load();
+    auto* texture = cluster->getTexture();
+    if (!texture) return;
+    const auto src = cluster->sourceRect();
+    const float u0 = float(src.x) / texture->w, u1 = float(src.x + src.w) / texture->w;
+    const float v0 = float(src.y) / texture->h, v1 = float(src.y + src.h) / texture->h;
+    auto nearAxis = Pointf{-right_.y, right_.x};
+    if (depth_(nearAxis) < 0) nearAxis = -nearAxis;
+    const auto saturate = [](float t) { return std::clamp(t, 0.f, 1.f); };
+    const float age = float(ice.age + 1);
+    const float release = float(std::max(0, ice.released));
+    const float fade = saturate(release / (ice.shattered ? 9.f : BattleFrost::MeltFrames));
+    const float growth = saturate(age / 9);
+    const float open = 1 - (1 - growth) * (1 - growth);
+
+    // A soft patch of rime holds the bases together. It stays underneath the feet.
+    std::array<Sample, 9> base;
+    for (int i = 0; i <= 8; ++i)
+    {
+        const float x = (i - 4) * .25f;
+        base[i] = {origin + right_ * (x * 44 * open) - nearAxis, 17 * open,
+            .55f * (1 - x * x) * (1 - fade) * open};
+    }
+    stroke(base, {.36f, .86f, 1.f, 1.f});
+
+    // Uneven shoulders behind the figure, with low outcrops on the camera side.
+    struct Cluster { float x, y, height, width, delay; };
+    constexpr Cluster clusters[]{{-21, -10, 43, 36, 0}, {12, -19, 31, 27, 3},
+        {27, -3, 36, 28, 1}, {-26, 10, 19, 24, 3}, {13, 17, 14, 21, 5}};
+    for (const auto& c : clusters)
+    {
+        const float t = saturate((age - c.delay) / 9);
+        const float rise = 1 - (1 - t) * (1 - t) * (1 - t);
+        const float collapse = ice.shattered ? saturate((release - c.delay * .4f) / 7) : fade;
+        const float size = rise * (1 - collapse);
+        if (size <= 0) continue;
+        const float kick = ice.shattered ? collapse * 12 : 0;
+        const float side = c.x < 0 ? -1.f : 1.f;
+        const auto foot = origin + right_ * (c.x + side * kick) + nearAxis * c.y;
+        const auto p = project_(foot);
+        if (!p) continue;
+        const float width = c.width * p->z * (.35f + .65f * size);
+        const float height = c.height * p->z * size;
+        const float tip = p->x + side * kick * p->z;
+        const float left = side < 0 ? u0 : u1, right = side < 0 ? u1 : u0;
+        const SDL_FColor tint{1, 1, 1, (.92f + .08f * (1 - growth)) * (1 - fade * fade) * rise};
+        const float y = p->y + height * .09f;
+        quads_.push_back({depth_(foot), texture, {{
+            {{tip - width / 2, y - height}, tint, {left, v0}},
+            {{tip + width / 2, y - height}, tint, {right, v0}},
+            {{p->x + width / 2, y}, tint, {right, v1}},
+            {{p->x - width / 2, y}, tint, {left, v1}}}}});
+    }
+    if (!ice.shattered) return;
+
+    // Short ballistic chips separate from the bases, then fall and disappear.
+    for (int i = 0; i < 8; ++i)
+    {
+        const float t = saturate((release - i % 3) / (13 + i % 4));
+        if (t <= 0 || t >= 1) continue;
+        const float a = i * 2.4f;
+        const Pointf radial{std::cos(a), std::sin(a)};
+        const auto foot = origin + radial * (19 + t * (17 + i * 3));
+        const auto center = foot + Pointf{0, 0, (1 - t) * (9 + t * (50 + (i % 3) * 19))};
+        const auto p = project_(center);
+        if (!p) continue;
+        const float angle = a + t * (i % 2 ? -3.f : 3.f);
+        const auto axis = Pointf{std::cos(angle), std::sin(angle)} * (p->z * (7 + i % 3) * (1 - t * t));
+        const auto edge = Pointf{-axis.y, axis.x} * (.32f + .08f * (i % 3));
+        // Sample the painted spire so the fragments retain the parent's facets.
+        const auto vertex = [&](Pointf offset, float u, float v) -> SDL_Vertex {
+            return {{p->x + offset.x, p->y + offset.y}, {1, 1, 1, 1 - t * t},
+                {std::lerp(u0, u1, u), std::lerp(v0, v1, v)}};
+        };
+        quads_.push_back({depth_(foot), texture, {
+            vertex(axis, .12f, .04f), vertex(edge, .47f, .40f),
+            vertex(-axis * .67f, .49f, .68f), vertex(-edge * .8f, .26f, .47f)}});
+    }
+    if (!ice.spreadRadius) return;
+    const float t = saturate(release / BattleFrost::BreakFrames);
+    const float travel = 1 - (1 - t) * (1 - t);
+    const float radius = std::lerp(20.f, ice.spreadRadius, travel);
+    // A few uneven fronts follow the gameplay radius and feather out across the ground.
+    for (int i = 0; i < 4; ++i)
+    {
+        std::array<Sample, 25> arc;
+        for (int j = 0; j <= 24; ++j)
+        {
+            const float f = j / 24.f;
+            const float a = i * std::numbers::pi_v<float> / 2 + f * 1.82f + .26f * t;
+            const float taper = 4 * f * (1 - f);
+            const auto p = origin + Pointf{std::cos(a), std::sin(a)} * (radius - (4 + 6 * std::sin(i + f * 5)) * (1 - t));
+            const float alpha = .59f * taper * saturate(release / 4) * (1 - t * t);
+            arc[j] = {p, (5 + 10 * t) * (.5f + .5f * taper), alpha};
+        }
+        stroke(arc, {.42f, .87f, 1, 1});
+        for (auto& sample : arc)
+        {
+            sample.width *= .24f;
+            sample.alpha *= .71f;
+        }
+        stroke(arc, {.88f, .99f, 1, 1});
+    }
+}
+
+void BattleSynergyVfx::wind(const BattleAttackEffect& effect)
+{
+    const auto path = effect.TravelTarget - effect.TravelOrigin;
+    Pointf across{-path.y, path.x};
+    const float length = across.norm();
+    across.normTo(1);
+    const float bend = std::min(1.f, length / 135);
+    const float clock = float(effect.Frame + 1) / effect.TotalFrame;
+    const auto ease = [](float t) {
+        t = std::clamp(t, 0.f, 1.f);
+        return t * t * (3 - 2 * t);
+    };
+    // The leading curl turns in at the far end. Thinner eddies trail at different
+    // speeds and lift as they arrive back at the original release point.
+    struct Wisp { float delay, duration, tail, width, side, phase, opacity; };
+    constexpr Wisp wisps[]{{0, .58f, .42f, 10, 1, .3f, .72f},
+        {.06f, .66f, .27f, 4.5f, -1, -.6f, .68f}, {.19f, .57f, .22f, 2.5f, 1, 1.8f, .60f}};
+    for (size_t lane = 0; lane < std::size(wisps); ++lane)
+    {
+        const auto& w = wisps[lane];
+        const float t = clock - w.delay;
+        if (t <= 0 || t >= w.duration + w.tail) continue;
+        const float head = ease(t / w.duration);
+        const float tail = ease((t - w.tail) / w.duration);
+        const float fade = ease(t / .16f) * ease((w.duration + w.tail - t) / .24f);
+        std::array<Sample, 25> ribbon;
+        for (int i = 0; i <= 24; ++i)
+        {
+            const float f = i / 24.f;
+            const float u = std::lerp(tail, head, f);
+            const float sweep = std::sin(std::numbers::pi_v<float> * u);
+            const float phase = 6.1f * u + w.phase + .95f * f;
+            const float offset = bend * w.side * (26 * std::cos(phase) + 7 * sweep)
+                * std::sqrt(std::max(0.f, sweep));
+            auto center = effect.TravelOrigin + path * u + across * offset;
+            center.z += 15 + 13 * sweep + 15 * std::sin(phase) * bend + 24 * u * u;
+            const float taper = f * f * (1 - f) * 6.75f;
+            ribbon[i] = {center, w.width * (.12f + taper), fade * w.opacity * std::sqrt(taper)};
+        }
+        stroke(ribbon, {.65f, .95f, .91f, 1.f});
+        if (lane == 0)
+        {
+            for (auto& sample : ribbon)
+            {
+                sample.point.z += sample.width * .3f;
+                sample.width *= .24f;
+            }
+            stroke(ribbon, {.95f, 1, 1, 1});
+        }
+    }
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,

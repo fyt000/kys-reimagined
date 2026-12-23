@@ -1,5 +1,7 @@
 #include "BattleRuntimeRandom.h"
 
+#include "BattleLimits.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 
@@ -65,6 +67,20 @@ bool BattleRuntimeRandom::combatChance(double chancePct, int luckChancePct)
     return combatChanceAfterRoll(chance(chancePct), luckChancePct, [&]
     {
         return chance(chancePct);
+    });
+}
+
+bool BattleRuntimeRandom::defensiveChance(double chancePct, int luckChancePct, double firstRoll)
+{
+    static_assert(kBattleBlockChanceCapPct == kBattleDodgeChanceCapPct);
+    constexpr double cap = kBattleDodgeChanceCapPct;
+    const auto base = std::min(chancePct, cap);
+    if (base <= 0) return false;
+    return combatChanceAfterRoll(firstRoll < base, luckChancePct, [&]
+    {
+        // Keep the luck draw and the retry draw, trimming only the successful retry interval.
+        const auto budget = (cap - base) * 10000.0 / ((100.0 - base) * luckChancePct);
+        return nextPercent() < std::min(base, budget);
     });
 }
 

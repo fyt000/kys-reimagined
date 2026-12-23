@@ -88,6 +88,11 @@ struct BattleAttackPotencySnapshot
     bool operator==(const BattleAttackPotencySnapshot&) const = default;
 };
 
+inline int injuryMp(int hpLost, int maxHp)
+{
+    return static_cast<int>(std::int64_t{hpLost} * 95 / maxHp);
+}
+
 struct BattleDamageRequest
 {
     int attackerUnitId = OptionalDamageAttackerUnitId;

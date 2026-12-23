@@ -154,6 +154,8 @@ enum class BattleStatusKind
     NextAttackCritical,
     Berserk,
     Huagong,
+    Ice,
+    InternalInjury,
     Count,
 };
 
@@ -825,22 +827,18 @@ struct FeignDeathAction
     bool operator==(const FeignDeathAction&) const = default;
 };
 
-enum class RescueRepositionMode
+enum class SynergyMechanic
 {
-    Protect,
-    Execute,
+    Disguise, Feud, Frost, NineYin, Protector, Escape, Ensemble, ReturnWind,
 };
 
-struct ConfigureRescueRepositionAction
+struct ConfigureSynergyAction
 {
-    RescueRepositionMode mode{ };
-    int activations{ };
+    SynergyMechanic mechanic{};
+    int tier{};
 };
 
-struct OpeningRangedRepositionAction
-{
-    int stunFrames{ };
-};
+struct TransferRescueAction {};
 
 struct ConfigureGuardChargesAction
 {
@@ -884,13 +882,13 @@ using EffectAction = std::variant<
     SettleRemainingStatusDamageAction,
     GenerateClonesAction,
     PreventDeathAction,
-    ConfigureRescueRepositionAction,
+    ConfigureSynergyAction,
     ConfigureGuardChargesAction,
     ConfigurePoisonConversionAction,
     SpreadPoisonAction,
     HealAttackerByMissingMpAction,
     FeignDeathAction,
-    OpeningRangedRepositionAction,
+    TransferRescueAction,
     ConsumeThisStatusAction,
     PreventContactAction,
     BlockPositiveDamageAction>;

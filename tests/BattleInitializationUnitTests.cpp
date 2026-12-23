@@ -103,100 +103,6 @@ void addInitializedRuntimeTestUnit(
 
 }  // namespace
 
-TEST_CASE("Opening reposition pulls one ranged enemy to a random combo member once per team",
-          "[battle][initialization][opening-reposition][regression]")
-{
-    for (const int team : {0, 1})
-    {
-        std::set<int> chosenMembers;
-        std::set<int> chosenEnemies;
-        for (unsigned int seed = 1; seed <= 12; ++seed)
-        {
-            for (int scenario = 0; scenario < 4; ++scenario)
-            {
-                CAPTURE(team, seed, scenario);
-                std::uint64_t nextRuleId{};
-                BattleSetup input;
-                input.randomSeed = seed;
-                input.rules = makeHadesBattleRuntimeRules(36.0, 18);
-                input.comboDefinitions.push_back({
-                    .id = 77, .name = "挪移測試", .memberRoleIds = {1001, 1002},
-                    .thresholds = {gameplayThreshold(2, R"([
-                        {類型: 開場挪移遠程敵人, 眩暈幀數: 37},
-                        {類型: 低血敵人牽引追擊, 次數: 2}
-                    ])", nextRuleId)}});
-                addInitializedRuntimeTestUnit(input, 0, 1001, team, 2, 2, Towards_RightDown);
-                addInitializedRuntimeTestUnit(input, 1, 1002, team, 2, 8, Towards_RightDown);
-                addInitializedRuntimeTestUnit(input, 2, 1003, team, 2, 14, Towards_RightDown);
-                for (int id = 3; id <= 5; ++id)
-                    addInitializedRuntimeTestUnit(input, id, 2000 + id, 1 - team, 14, 2 + (id - 3) * 6,
-                        Towards_LeftUp, makeHadesTestSkillSeed(id < 5 && scenario != 1 ? 1 : 0));
-                for (int x = 0; x < 18; ++x)
-                    for (int y = 0; y < 18; ++y)
-                        input.rescueCells.push_back({.x = x, .y = y, .walkable = scenario != 2,
-                            .position = areaGridWorldPosition(input.rules.gridTransform, x, y)});
-                auto created = BattleRuntimeSession::createInitialized(std::move(input));
-                auto runtime = created.session.runtime();
-                for (auto& record : runtime.units.all())
-                {
-                    record.stats.speed = 0;
-                    record.canAttack = false;
-                    if (scenario == 3) record.status.statusShield = 100;
-                }
-                CHECK(std::ranges::count_if(runtime.effectRules.rules(), [](const auto& bound)
-                {
-                    return bound.binding.sourceId == 77 && bound.rule().event == EffectEvent::FrameAdvanced;
-                }) == 1);
-                const auto frame = runBattleFrame(runtime);
-                const auto moved = std::ranges::find_if(frame.logEvents, [](const auto& log)
-                {
-                    return BattleLogTest::textOf(log) == "開場挪移";
-                });
-                if (scenario == 1 || scenario == 2)
-                {
-                    CHECK(moved == frame.logEvents.end());
-                }
-                else
-                {
-                    REQUIRE(moved != frame.logEvents.end());
-                    CHECK(std::ranges::count_if(frame.logEvents, [](const auto& log)
-                    {
-                        return BattleLogTest::textOf(log) == "開場挪移";
-                    }) == 1);
-                    CHECK((moved->sourceUnitId == 0 || moved->sourceUnitId == 1));
-                    CHECK((moved->targetUnitId == 3 || moved->targetUnitId == 4));
-                    chosenMembers.insert(moved->sourceUnitId);
-                    chosenEnemies.insert(moved->targetUnitId);
-                    const auto& source = runtime.units.require(moved->sourceUnitId);
-                    const auto& target = runtime.units.require(moved->targetUnitId);
-                    CHECK(std::abs(target.grid.x - source.grid.x) <= 1);
-                    CHECK(std::abs(target.grid.y - source.grid.y) <= 1);
-                    CHECK(target.status.has(BattleStatusKind::Stun) == (scenario == 0));
-                    if (scenario == 0)
-                    {
-                        REQUIRE(target.status.statuses.size() == 1);
-                        CHECK(target.status.statuses.front().remainingFrames == 37);
-                        CHECK(target.status.statuses.front().source.binding.ownerUnitId == source.id);
-                    }
-                }
-                CHECK_FALSE(runtime.units.require(5).status.has(BattleStatusKind::Stun));
-                CHECK(runtime.units.require(0).rescue.forcePullExecuteRemaining == 2);
-                CHECK(runtime.units.require(1).rescue.forcePullExecuteRemaining == 2);
-                for (int i = 0; i < 3; ++i)
-                {
-                    const auto later = runBattleFrame(runtime);
-                    CHECK(std::ranges::none_of(later.logEvents, [](const auto& log)
-                    {
-                        return BattleLogTest::textOf(log) == "開場挪移";
-                    }));
-                }
-            }
-        }
-        CHECK(chosenMembers == std::set<int>{0, 1});
-        CHECK(chosenEnemies == std::set<int>{3, 4});
-    }
-}
-
 TEST_CASE("Opening shields and protection carry over to clones with new source identities",
     "[battle][initialization][clone]")
 {
@@ -248,7 +154,7 @@ TEST_CASE("Opening shields and protection carry over to clones with new source i
         { ConfigurePoisonConversionAction{30, 10, 4} },
         { PreventDeathAction{90} },
         { FeignDeathAction{90, 40, 4, 50} },
-        { ConfigureRescueRepositionAction{ RescueRepositionMode::Protect, 2 } },
+        { ConfigureSynergyAction{ SynergyMechanic::Feud, 4 } },
     };
 
     BattleSetupComboDefinition combo;
@@ -273,7 +179,7 @@ TEST_CASE("Opening shields and protection carry over to clones with new source i
     CHECK(source.damage.deathPreventionFrames == 90);
     CHECK_FALSE(source.damage.deathPreventionUsed);
     CHECK(source.damage.feignedDeath->config == (FeignDeathAction{90, 40, 4, 50}));
-    CHECK(source.rescue.forcePullProtectRemaining == 2);
+    CHECK(source.synergy.feudTier == 4);
     CHECK(source.shield == expectedShield);
     CHECK(source.status.statusShield == 80);
 
@@ -281,7 +187,7 @@ TEST_CASE("Opening shields and protection carry over to clones with new source i
     rewriteBattleStatusSourceUnitId(expectedCloneStatus, 0, 1);
     CHECK(clone.status == expectedCloneStatus);
     CHECK(clone.damage == source.damage);
-    CHECK(clone.rescue == source.rescue);
+    CHECK(clone.synergy.feudTier == source.synergy.feudTier);
     REQUIRE(clone.guardCharges);
     CHECK(clone.guardCharges->charges == 2);
     REQUIRE(clone.poisonConversion);

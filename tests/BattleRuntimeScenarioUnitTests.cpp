@@ -1315,7 +1315,7 @@ TEST_CASE("Free repeats inherit the skill without the original ultimate's releas
     FAIL("Expected the guaranteed free repeat");
 }
 
-TEST_CASE("A free repeat preserves the original dash and its follow-up strike", "[battle][scenario][ultimate-effect][dash]")
+TEST_CASE("A free repeat of a sliding attack repeats only the ordinary strike", "[battle][scenario][ultimate-effect][dash]")
 {
     auto input = singleUltimateInput(parsedMagicDefinition(42, "[{類型: 機率免費再出招, 機率百分比: 100}]"));
     auto& plan = *input.units.front().actionPlan;
@@ -1337,5 +1337,5 @@ TEST_CASE("A free repeat preserves the original dash and its follow-up strike", 
             hits.push_back(request.initial.castSubrequestKind);
     }
     using enum BattleAttackCastSubrequestKind;
-    CHECK(hits == std::vector{DashHit, DashFollowUpSkill});
+    CHECK(hits == std::vector{SkillHit});
 }

@@ -306,6 +306,54 @@ TEST_CASE("Melee normal conversion changes approach and attack delivery while pr
     }
 }
 
+TEST_CASE("Transfer selects at commitment, even with no landing, and a borrowed one keeps the attack aim",
+    "[battle][synergy][borrow]")
+{
+    auto state = testBattle({runtimeUnitSnapshot(0, 0, 100, {100,100}),
+        runtimeUnitSnapshot(1, 1, 100, {200,100}), runtimeUnitSnapshot(2, 1, 50, {400,100})});
+    auto& caster = state.units.require(0);
+    caster.vitals = {25, 100, 100, 100};
+    caster.star = 3;
+    caster.animation.cooldown = 0;
+    auto& ultimate = configureActionPlan(state).ultimateSkill;
+    const auto bind = [&](int owner, int skill, const char* effects)
+    {
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = skill, .ownerUnitId = owner,
+            .sourceTeam = state.units.require(owner).team}, namedRules(effects));
+    };
+    int expectedTarget{};
+    SECTION("native ring")
+    {
+        ultimate.id = 97;
+        ultimate.form = BattleAttackForm::Ring;
+        bind(0, 97, "[{類型: 乾坤救援}]");
+        expectedTarget = 2;
+    }
+    SECTION("two opposing masters lend only one transfer")
+    {
+        ultimate.id = 43;
+        bind(0, 43, "[{類型: 借用敵方絕招效果}]");
+        bind(1, 97, "[{類型: 乾坤救援}]");
+        bind(2, 97, "[{類型: 乾坤救援}]");
+        expectedTarget = 1;
+    }
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    CHECK_FALSE(state.teamSynergies[0].rescued);
+    CHECK_FALSE(state.teamSynergies[0].pulled);
+    const auto frame = runToRelease(state);
+    CHECK(caster.vitals.hp == 35);
+    CHECK(caster.invincible == 10);
+    CHECK(state.units.require(2).frozenFrames() == 50);
+    CHECK(state.teamSynergies[0].pulled);
+    CHECK_FALSE(state.teamSynergies[1].pulled);
+    CHECK(std::ranges::count_if(frame.logEvents, [](const auto& log) {
+        return BattleLogTest::textOf(log) == "牽引";
+    }) == 1);
+    REQUIRE_FALSE(state.attacks.active.empty());
+    CHECK(state.attacks.active.front().state.primaryTargetUnitId == expectedTarget);
+}
+
 TEST_CASE("Borrowed damage and shield share the caster's highest strike from before planning",
     "[battle][core][borrow]")
 {
@@ -496,38 +544,35 @@ TEST_CASE("A heavy ranged ultimate keeps all contact hits on one straight projec
     CHECK(projectile.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
 }
 
-TEST_CASE("Melee dash keeps its planned hits and direction as the enemy moves", "[battle][core][runtime]")
+TEST_CASE("Sliding enters before windup and leaves after one ordinary release", "[battle][core][runtime]")
 {
     auto state = testBattle({
-        runtimeUnitSnapshot(0, 0, 100, {100, 100}),
-        runtimeUnitSnapshot(1, 1, 100, {300, 100}),
+        runtimeUnitSnapshot(0, 0, 100, {2304, 2304}),
+        runtimeUnitSnapshot(1, 1, 100, {2529, 2304}),
     });
     auto& caster = state.units.require(0);
-    caster.animation.cooldown = 0;
-    caster.stats.speed = 360;
+    caster.animation = {};
+    state.units.require(1).stats.speed = 0;
+    caster.stats.speed = 120;
     addTestCastMobilityRule(state, 0, CastMobilityPolicy::DashAttack);
-    configureActionPlan(state).normalSkill.form = BattleAttackForm::Melee;
-
-    CHECK_FALSE(hasProjectilePresentationEvent(runBattleFrame(state)));
+    auto& skill = configureActionPlan(state).normalSkill;
+    SECTION("melee") { skill.form = BattleAttackForm::Melee; }
+    SECTION("ring") { skill.form = BattleAttackForm::Ring; }
+    state.movement.terrain.resize(64);
+    state.movement.config.maxDashDistance = 180;
+    state.movement.config.dashCooldownFrames = 5;
+    runBattleFrame(state);
+    CHECK_FALSE(caster.pendingCast);
+    REQUIRE(caster.motion.movementDashFrames > 0);
+    for (int step = 0; step < 20 && !caster.pendingCast; ++step) runBattleFrame(state);
     REQUIRE(caster.pendingCast);
-    REQUIRE(caster.animation.operation == BattleOperationType::Dash);
-    SECTION("target stays still") {}
-    SECTION("target closes to melee range") { state.units.setPosition(1, {200, 100}, state.gridTransform); }
-
+    CHECK(caster.animation.operation == skill.operation());
     runToRelease(state);
-    REQUIRE(state.attacks.active.size() == 4);
-    for (int i = 0; i < 3; ++i)
-    {
-        const auto& hit = state.attacks.active[i].state;
-        CHECK(hit.operationType == BattleOperationType::Dash);
-        CHECK(hit.castSubrequestKind == BattleAttackCastSubrequestKind::DashHit);
-        CHECK(hit.velocity.x > TestMinimumVectorNorm);
-    }
-    CHECK(state.attacks.active.back().state.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill);
-    CHECK(caster.motion.postDashRetreatVelocity.x < -3.0f);
-    CHECK(std::abs(caster.motion.postDashRetreatVelocity.y) > 1.0f);
-    CHECK(caster.motion.postDashRetreatFrames == 11);
-    CHECK(caster.motion.postDashChaosFrames == 6);
+    CHECK(caster.slideRetreat.has_value());
+    CHECK(caster.motion.actionDashFrames == 0);
+    runBattleFrame(state);
+    CHECK_FALSE(caster.slideRetreat);
+    CHECK(caster.motion.movementDashFrames > 0);
 }
 
 TEST_CASE("Ranged attacks clear dash spread and release a projectile without dash hits", "[battle][core][runtime]")

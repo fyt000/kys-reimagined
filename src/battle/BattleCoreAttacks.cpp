@@ -2,6 +2,7 @@
 #include "BattleRuntimeState.h"
 #include "BattleCoreActions.h"
 #include "BattleCoreDamage.h"
+#include "BattleSynergies.h"
 #include "BattleCoreEffects.h"
 
 #include "BattleMath.h"
@@ -75,6 +76,10 @@ std::optional<BattleAttackPotencySnapshot> prepareHitResolution(
     input.attackerPosition = attacker.motion.position;
     input.defenderPosition = defender.motion.position;
     input.defenderFacing = defender.motion.facing;
+    input.ignoreFacing = defender.synergy.protectorTier == 4;
+    if (defender.synergy.yinTier && isStrikeDamage(payload.damageKind) && event.provenance.cast.origin != CastOriginKind::Reflection
+        && (defender.synergy.upperVolume || defender.synergy.combined(state.movement.frame)))
+        input.volumeReductionPct = defender.synergy.yinTier == 4 ? 35 : 30;
     input.defenderMaxHp = defender.vitals.maxHp;
     input.attackerLuck = attacker.damage.luckChancePct();
     input.defenderLuck = defender.damage.luckChancePct();
@@ -142,11 +147,7 @@ bool tryResolveDodgeHit(
         0,
         kBattleDodgeChanceCapPct);
     auto& defender = state.units.require(event.unitId);
-    if (dodgeChancePct <= 0 || !state.random.combatChanceAfterRoll(
-            roll < dodgeChancePct, defender.damage.luckChancePct(), [&]
-            {
-                return state.random.nextPercent() < dodgeChancePct;
-            }))
+    if (!state.random.defensiveChance(dodgeChancePct, defender.damage.luckChancePct(), roll))
     {
         return false;
     }
@@ -425,7 +426,7 @@ void queueReflectedReturnProjectile(
     assert(incoming.provenance.valid());
     auto& payload = request.initial;
     payload.attackSourceUnitId = incoming.unitId;
-    payload.preferredTargetUnitId = incoming.payload.attackSourceUnitId;
+    payload.primaryTargetUnitId = payload.preferredTargetUnitId = incoming.payload.attackSourceUnitId;
     payload.position = incoming.payload.position;
     payload.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
     if (payload.payloadClass == BattleProjectilePayloadKind::Combat)
@@ -470,7 +471,7 @@ void queueReflectedReturnProjectile(
 
 // Additional melee splash shares a single resolved single-target damage budget; integer remainders are distributed by unit ID.
 // Defense and crits are applied once to the budget so total damage does not scale with target count in range.
-void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackHit& event,
+void appendSharedMeleeSplash(BattleRuntimeState& state, BattleFrameContext& frame, const BattleAttackHit& event,
     BattleHitResolutionResult& result)
 {
     const auto& source = state.units.require(event.payload.attackSourceUnitId);
@@ -480,12 +481,16 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackHit& e
     for (const auto& record : state.units.live())
     {
         if (record.team != source.team && record.invincible <= 0
-            && battleDistanceSquared2d(record.motion.position, center) <= splashRadius * splashRadius)
+            && battlePointSegmentWithinRadius(record.motion.position, center, center, splashRadius))
             targets.push_back(record.id);
     }
     if (targets.empty()) return;
     std::ranges::sort(targets);
-    for (int target : targets) state.castLifecycle.recordHit(event.provenance, target);
+    for (int& target : targets)
+    {
+        if (CoreDetail::avoidsCollateral(state, frame, event, target)) target = -1;
+        else state.castLifecycle.recordHit(event.provenance, target);
+    }
     const auto share = [&](int damage, size_t index) {
         const int budget = damage * event.payload.sharedMeleeSplashCount;
         return budget / static_cast<int>(targets.size())
@@ -499,6 +504,7 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackHit& e
         if (result.damage[original].request.acceptedHit) continue;
         for (size_t i = 0; i < targets.size(); ++i)
         {
+            if (targets[i] < 0) continue;
             auto splash = result.damage[original];
             auto& request = splash.request;
             request.baseDamage = share(request.baseDamage, i);
@@ -543,7 +549,7 @@ TypedHitResult resolveTypedHitEvent(
         if (!attackIndex) return {};
         return state.attacks.settleHit(*attackIndex, state.units, state.castLifecycle, frame.attackEvents, reflected);
     };
-    if (preventContact(state, frame, event))
+    if (CoreDetail::avoidsCollateral(state, frame, event, event.unitId) || preventContact(state, frame, event))
     {
         settle();
         return TypedHitResult::NoFollowUp;
@@ -556,6 +562,7 @@ TypedHitResult resolveTypedHitEvent(
         settle();
         return areaMiss ? TypedHitResult::AreaMiss : TypedHitResult::NoFollowUp;
     }
+    auto contact = CoreDetail::qualifyContact(state, frame, event);
     const bool forceCritical = event.payload.scriptedDamage <= 0
         && consumeNextAttackCritical(state, frame, event.payload.attackSourceUnitId);
     state.castLifecycle.recordHit(event.provenance, event.unitId);
@@ -583,7 +590,24 @@ TypedHitResult resolveTypedHitEvent(
     if (auto reflected = settle(result.reflected))
         queueReflectedReturnProjectile(state, frame, event, potency, std::move(*reflected));
     if (!result.reflected && event.payload.sharedMeleeSplashCount > 0)
-        appendSharedMeleeSplash(state, event, result);
+        appendSharedMeleeSplash(state, frame, event, result);
+    if (contact)
+    {
+        // Even a fully mitigated hit must settle its qualified contact in damage order.
+        auto direct = std::ranges::find_if(result.damage, [&](const auto& intent)
+        {
+            return intent.canTriggerDefenderBlock && intent.request.defenderUnitId == event.unitId;
+        });
+        if (direct == result.damage.end())
+        {
+            auto& marker = result.damage.emplace_back();
+            marker.request.attackerUnitId = event.payload.attackSourceUnitId;
+            marker.request.defenderUnitId = event.unitId;
+            marker.contactOnly = true;
+            marker.contactEffects = std::move(contact);
+        }
+        else direct->contactEffects = std::move(contact);
+    }
     for (const auto& proc : result.tracking)
     {
         auto attacks = nearbyProjectiles(event, proc.behavior, state.projectileFollowUps, state.units, &frame.memory);
@@ -623,6 +647,15 @@ void advanceAttacksAndResolveHits(
             --request.spawnDelayFrames;
             state.pending.queueAttack(std::move(request));
             continue;
+        }
+        if (const int id = request.initial.primaryTargetUnitId; id >= 0 && state.units.require(id).synergy.escape)
+            appendStatusEventLog(logEvents, request.initial.attackSourceUnitId, id, "主目標");
+        // A lower-volume cast chooses the first eligible enemy by ID within a contact frame.
+        if (request.provenance.mainProjectile && request.initial.through)
+        {
+            const auto& casts = state.effectIntegration.casts;
+            const auto cast = casts.find(request.provenance.cast.castId);
+            request.initial.orderSimultaneousHitsById = cast != casts.end() && cast->second.lowerVolume;
         }
         applyAreaAttackSpawnModifiers(state, request);
         applyAttackSpawnAttackerDualWieldBlockGain(state, request, logEvents);

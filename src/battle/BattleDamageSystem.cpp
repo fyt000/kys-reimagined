@@ -436,8 +436,7 @@ BattleDamageResult BattleDamageSystem::apply(
     }
     if (result.finalHpDamage > 0 && vitals.maxHp > 0)
     {
-        constexpr int MpPerMaxHpLost = 95;
-        const int gain = static_cast<int>(static_cast<std::int64_t>(result.finalHpDamage) * MpPerMaxHpLost / vitals.maxHp);
+        const int gain = injuryMp(result.finalHpDamage, vitals.maxHp);
         changeBattleMp(state, defender, gain);
     }
     return result;

@@ -143,10 +143,12 @@ BattleRuntimeUnits initializedUnits(
     const std::vector<TestPiece>& pieces,
     const ComboDef& combo,
     const std::vector<EquipmentDef>& equipment = {},
-    const std::vector<EquipmentSynergyDef>& equipmentSynergies = {})
+    const std::vector<EquipmentSynergyDef>& equipmentSynergies = {},
+    std::span<const ComboDef> otherCombos = {})
 {
     BattleSetup setup;
     setup.comboDefinitions.push_back(battleCombo(combo));
+    for (const auto& other : otherCombos) setup.comboDefinitions.push_back(battleCombo(other));
     for (const auto& definition : equipment)
     {
         setup.equipmentDefinitions.push_back({
@@ -410,4 +412,47 @@ TEST_CASE("one surviving member earns victory gold at the highest deployed membe
     CHECK(calculateChessComboGoldBonus(state, *content, {5}) == 0);
     state.roster.at(3).deployed = false;
     CHECK(calculateChessComboGoldBonus(state, *content, {1, 5}) == 2);
+}
+
+TEST_CASE("Disguise borrows each weapon and armour effect once but never its exclusive points",
+          "[chess][battle][synergy]")
+{
+    const std::vector<TestPiece> pieces{{1, 10, 1, 1, 500, 501}, {2, 20, 1, 1, 500}, {3, 30, 1, 1, 500}};
+    const auto combo = testCombo(7, "千面", {10, 20}, 2,
+        EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::Disguise, 2}}});
+    const std::vector<EquipmentDef> items{{500, 1, 0}, {501, 1, 1}};
+    const std::vector<EquipmentSynergyDef> bonuses{
+        {{20, 40}, 500, {attributeRule(BattleAttribute::Defence, 11)}, {CountsAsComboRule{"劍客"}}},
+        {{50}, 501, {attributeRule(BattleAttribute::Attack, 19)}},
+    };
+    const std::array others{testCombo(9, "劍客", {30}, 2, attributeRule(BattleAttribute::Speed, 5))};
+    const auto units = initializedUnits(pieces, combo, items, bonuses, others);
+    CHECK(units.require(1).stats.attack == 19);
+    CHECK(units.require(1).stats.defence == 11);
+    CHECK_FALSE(units.require(1).comboFacts.hasApplied(9));
+    CHECK(units.require(2).stats.defence == 11);
+    CHECK(units.require(2).comboFacts.hasApplied(9));
+    CHECK(units.require(3).stats.defence == 0);
+}
+
+TEST_CASE("Preparation and combat resolve direct protection through active groups only",
+          "[chess][battle][synergy]")
+{
+    const std::vector<TestPiece> pieces{{1, 10}, {2, 20}, {3, 30}, {4, 40}, {5, 50, 1, 1, 500}};
+    ChessGameContentData data;
+    for (const auto& piece : pieces) data.roles.emplace(piece.roleId, testRole(piece.roleId, 1));
+    data.combos = {
+        testCombo(40, "首徒", {10,20}, 2, EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::Protector, 2}}}),
+        testCombo(41, "同門", {10,30}, 2, attributeRule(BattleAttribute::Attack, 1)),
+        testCombo(42, "同盟", {30,40}, 2, attributeRule(BattleAttribute::Attack, 1)),
+        testCombo(43, "奇門", {20,40}, 3, attributeRule(BattleAttribute::Attack, 1)),
+    };
+    data.equipment = {{500, 1, 0, {}, {CountsAsComboRule{"同門"}}}};
+    const auto units = initializedUnits(pieces, data.combos.front(), data.equipment, {},
+        std::span(data.combos).subspan(1));
+    const ChessGameContent content{std::move(data), "protector-parity"};
+    const auto preview = evaluateChessComboProgresses(sessionState(pieces), content);
+    REQUIRE(preview.front().protectedUnitIds == std::set<int>{1,2,3,5});
+    for (const auto& unit : units.all())
+        CHECK(unit.synergy.protectorTier == (preview.front().protectedUnitIds.contains(unit.id) ? 2 : 0));
 }

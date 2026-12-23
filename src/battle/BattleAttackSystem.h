@@ -47,11 +47,14 @@ struct BattleAttackPayload
     int skillEffectId = -1;
     std::optional<int> skillAttackerActProperty;
     int skillMagicPower = 0;
+    // Steering may be cleared or redirected after release. Collateral checks keep the original aim.
+    int primaryTargetUnitId = -1;
     int preferredTargetUnitId = OptionalPreferredTargetUnitId;
     bool requirePreferredTarget = false;
     int totalFrame = 1;
     bool track = false;
     bool through = false;
+    bool orderSimultaneousHitsById{};
     BattleExecuteContact executeContact;
     BattleAttackBounceCounts bounces;
     int bounceRange = 0;

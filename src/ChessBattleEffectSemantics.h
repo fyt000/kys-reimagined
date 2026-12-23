@@ -47,7 +47,7 @@ struct StatusCatalogEntry
     StatusStorageModel storage = StatusStorageModel::ProducerOwnedContributions;
 
     constexpr bool negative() const { return storage != StatusStorageModel::ProducerOwnedContributions; }
-    constexpr bool control() const { return status == BattleStatusKind::Stun; }
+    constexpr bool control() const { return status == BattleStatusKind::Stun || status == BattleStatusKind::Ice; }
 };
 
 inline constexpr auto statusCatalog = []
@@ -76,6 +76,8 @@ inline constexpr auto statusCatalog = []
         {NextAttackCritical, "下一次攻擊必定暴擊", Internal},
         {Berserk, "狂暴", None},
         {Huagong, "化功", None, SelectedDebuffInstance},
+        {Ice, "冰封", None, SharedDurationDebuff},
+        {InternalInjury, "內傷", None, SelectedDebuffInstance},
     });
 }();
 

@@ -290,7 +290,21 @@ ChessSelection chessComboSelection(const ChessComboBrowseData& source, int combo
             EffectDescriptionStyle::Full, row.progress.requiredCounts);
         const auto bonusNote = state.selectedTalentComboId == combo.id
             ? std::format("合縱 · 永久 +{}點", content.balance().talent(state.talent).selectedComboBonus) : std::string{};
-        data.cards.push_back(comboOverviewItem(source, metadata, deployedRoles, bonusNote));
+        auto item = comboOverviewItem(source, metadata, deployedRoles, bonusNote);
+        if (!row.progress.protectedUnitIds.empty())
+        {
+            auto& effects = item.overview.back().rows;
+            std::vector<ChessOverviewRow> rows;
+            for (int id : row.progress.protectedUnitIds)
+            {
+                const auto& name = content.role(state.roster.at(id).roleId)->Name;
+                if (rows.empty() || displayTextWidth(rows.back().text) + displayTextWidth(name) > 36)
+                    rows.push_back({"守護", ChessUiStyle::positive, true});
+                rows.back().text += "  " + name;
+            }
+            effects.insert(effects.begin(), rows.begin(), rows.end());
+        }
+        data.cards.push_back(std::move(item));
     }
     return data;
 }

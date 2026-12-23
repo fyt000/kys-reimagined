@@ -24,6 +24,15 @@ struct BattleDamagePresentation
     std::vector<BattleLogTextSegment> segments;
 };
 
+struct BattleContactEffects
+{
+    bool chill{};
+    int windDamage{};
+    Pointf windStart;
+    Pointf windEnd;
+    std::vector<int> windTargets;
+};
+
 struct BattlePendingDamageIntent
 {
     BattleDamageRequest request;
@@ -36,6 +45,8 @@ struct BattlePendingDamageIntent
     std::uint64_t effectCommandContinuationId{};
     // Belongs to this contact only. Redirects and secondary damage have their own launch fallback.
     Pointf projectileImpactDirection;
+    std::optional<BattleContactEffects> contactEffects;
+    bool contactOnly{};
 
     const BattleAttackProvenance* creditedAttack() const
     {

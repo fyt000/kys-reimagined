@@ -10,13 +10,7 @@
 namespace KysChess::Battle::CoreDetail
 {
 
-void applyRescueRepositionForDamage(
-    BattleRuntimeState& state, const DamageEventData& hit, int hpAfterHit, BattleFrameContext& frame);
-
-std::optional<BattleRescueTeleportDelta> applyOpeningRangedReposition(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame,
-    const EffectSourceBinding& binding);
+void applyTransferRescue(BattleRuntimeState& state, BattleFrameContext& frame, const EffectCommand& command);
 
 }    // namespace KysChess::Battle::CoreDetail
 

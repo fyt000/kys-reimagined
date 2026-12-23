@@ -169,7 +169,7 @@ TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays sta
     CHECK(rows[0].name == "狀態護盾");
     CHECK(rows[0].lifetime == BattleEffectLifetime::Consumable);
     CHECK(rows[0].durationBudgetFrames == 100);
-    CHECK(rows[1].name == "硬直護盾");
+    CHECK(rows[1].name == "控制護盾");
     CHECK(rows[1].lifetime == BattleEffectLifetime::Consumable);
     CHECK(rows[1].durationBudgetFrames == 120);
 }

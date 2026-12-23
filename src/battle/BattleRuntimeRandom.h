@@ -32,6 +32,8 @@ public:
         return succeeded || combatChanceRetry(luckChancePct, false, retry);
     }
 
+    bool defensiveChance(double chancePct, int luckChancePct, double firstRoll);
+
     int symmetricInt(int exclusiveBound);
 
 private:

@@ -22,7 +22,7 @@ class NamedEffectSchemaTests(unittest.TestCase):
 
     def test_combo_icon_is_required_and_must_be_a_nonnegative_integer(self):
         validator = jsonschema.Draft202012Validator(self.schemas["combos"])
-        combo = {"名稱": "圖示測試", "成員": [20], "閾值": []}
+        combo = {"羈絆ID": 71, "名稱": "圖示測試", "成員": [20], "閾值": []}
         self.assertTrue(list(validator.iter_errors({"羈絆": [combo]})))
         for icon in (0, 17):
             validator.validate({"羈絆": [{**combo, "圖示": icon}]})

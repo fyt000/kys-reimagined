@@ -11,6 +11,7 @@
 #include "BattleCoreAttacks.h"
 #include "BattleCoreDamage.h"
 #include "BattleCoreEffects.h"
+#include "BattleSynergies.h"
 #include "BattleMovementPhysics.h"
 #include "BattleRuntimeEffects.h"
 #include <algorithm>
@@ -29,7 +30,7 @@ namespace
 
 BattleMovementUnit movementPlanUnit(const BattleRuntimeState& state, BattleRuntimeUnitRecord& record)
 {
-    const bool dashAttack = CoreDetail::refreshMovementProfile(state, record);
+    const auto retreat = std::exchange(record.slideRetreat, std::nullopt);
     auto speed = static_cast<double>(effectAndAreaAdjustedSpeed(state, record.id, record.stats.speed))
         / BattleRuntimeMoveSpeedDivisor;
     if (speed <= 0 && record.stats.speed > 0) speed = record.stats.speed;
@@ -42,12 +43,15 @@ BattleMovementUnit movementPlanUnit(const BattleRuntimeState& state, BattleRunti
         .motion = record.motion,
         .agent = record.movement,
         .speed = speed,
-        .reach = record.reach,
-        .style = record.style,
-        .taXue = dashAttack,
+        .immobilized = record.frozen(),
+        .retreat = retreat.has_value(),
+        .retreatWithin = retreat && !retreat->closeRange ? retreat->reach * 0.65 : 0.0,
         .canAttack = record.animation.cooldown == 0,
         .canRepositionDuringCooldown = record.animation.cooldown > 0 && record.canAttack && !record.animation.acting() && !record.frozen(),
     };
+    plan.taXue = CoreDetail::refreshMovementProfile(state, record, plan);
+    plan.style = record.style;
+    plan.reach = record.reach;
     if (!state.movement.terrain.empty())
         plan.physicsStep = record.motion.movementDashFrames > 0 ? MovementPhysicsStep::MovementDash : MovementPhysicsStep::Advanced;
     return plan;
@@ -78,7 +82,6 @@ void commitMovement(BattleRuntimeState& state, const BattleMovementUnit& plan)
         if (plan.action == MovementAction::Move) motion.velocity = {0, 0, motion.velocity.z};
     }
     record.grid = state.gridTransform.toGrid(motion.position);
-    record.tickFrozenMotion();
 }
 
 void advanceMotionFrame(BattleRuntimeState& state, std::pmr::memory_resource* memory)
@@ -259,7 +262,7 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
         state,
         frame,
         upcomingFrame);
-    BattleStatusSystem::tick(state.units);
+    CoreDetail::tickSynergies(state, frame, upcomingFrame);
     advanceFeignedDeaths(state, frame, upcomingFrame);
     CoreDetail::advanceRuntimeUnits(state);
     CoreDetail::reduceEffectCommandBatches(state, frame);
