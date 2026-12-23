@@ -230,10 +230,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     {
         const auto& combo = content.combos()[i];
         const auto& progress = progressByCombo[i];
-        const bool contributes = piece && std::ranges::any_of(progress.contributions, [&](const auto& contribution)
-            {
-                return std::ranges::contains(contribution.unitIds, piece->instanceId);
-            });
+        const bool contributes = piece && comboHasContributor(progress, piece->instanceId);
         if (contributes && progress.active)
             loadout.activeComboRules.push_back(combo.thresholds[progress.activeThresholdIndex].rules);
         if (combo.isNpcOnly || (!contributes && !std::ranges::contains(combo.memberRoleIds, roleId)))
@@ -288,10 +285,7 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
     for (const auto& synergy : synergies)
     {
         const auto& combo = comboDefinition(content, synergy.comboId);
-        const bool contributes = std::ranges::any_of(synergy.contributions, [&](const auto& contribution)
-            {
-                return std::ranges::contains(contribution.unitIds, unit.unitId);
-            });
+        const bool contributes = comboHasContributor(synergy, unit.unitId);
         if (!contributes && !std::ranges::contains(combo.memberRoleIds, unit.roleId))
         {
             continue;

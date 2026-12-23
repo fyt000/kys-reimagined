@@ -91,7 +91,7 @@ ChessInfoCardContent ChessPreparationScreen::equipmentInfo(int id) const
     const bool disguised = recipient && recipient->deployed && std::ranges::any_of(chessPreparationCombos(state, content),
         [&](const auto& row)
         {
-            return row.progress.active && row.progress.memberRoleIds.contains(recipient->roleId)
+            return row.progress.active && comboHasContributor(row.progress, recipient->instanceId)
                 && synergyTier(row.definition->thresholds[row.progress.activeThresholdIndex].rules, SynergyMechanic::Disguise);
         });
     const std::string owner = wearer ? content.role(wearer->roleId)->Name : "行囊";

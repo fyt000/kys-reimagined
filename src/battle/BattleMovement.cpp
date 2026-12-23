@@ -665,10 +665,8 @@ std::optional<Pointf> trySkirmishStep(
 }
 
 std::optional<Pointf> trySpacingStep(const MovementFrame& world,
-                                               const BattleMovementUnit& unit,
-                                               const BattleMovementUnit& target)
+    const BattleMovementUnit& unit, const BattleMovementUnit& target)
 {
-    const double reach = movementReach(world.config, unit);
     if (!unit.canRepositionDuringCooldown || unit.speed <= 0 || unit.motion.position.z > 0
         || unstable(unit))
         return std::nullopt;
@@ -687,11 +685,15 @@ std::optional<Pointf> trySpacingStep(const MovementFrame& world,
         return result;
     }();
 
+    const double reach = movementReach(world.config, unit);
+    const double currentDistanceSq = distance2dSquared(unit.motion.position, target.motion.position);
     std::optional<Pointf> best;
     for (const auto direction : directions)
     {
         const auto next = unit.motion.position + direction * unit.speed;
-        if (distance2dSquared(next, target.motion.position) > reach * reach)
+        const double nextDistanceSq = distance2dSquared(next, target.motion.position);
+        // Ta Xue holds its gap during recovery, even when a slide landed on an ally.
+        if (unit.taXue ? nextDistanceSq < currentDistanceSq : nextDistanceSq > reach * reach)
             continue;
         const double cost = crowdingCost(world, unit.id, next);
         if (cost >= bestCost || !world.segmentClear(unit.motion.position, next)
@@ -1018,6 +1020,14 @@ void planUnit(MovementFrame& world, BattleMovementUnit& unit, bool skirmish,
         const double gap = nearest.distance - unit.reach;
         if (unit.blink || gap <= 0 || (unit.closeSlide && !unit.canAttack && gap <= config.maxDashDistance))
         {
+            if (!unit.canAttack && bodyConflicts(world, unit))
+            {
+                if (auto step = trySpacingStep(world, unit, target))
+                {
+                    applyStep(world, unit, *step);
+                    return;
+                }
+            }
             motion.velocity = {};
             agent.reservation.reset();
             if (unit.canAttack && (unit.blink || gap <= 0)) unit.action = MovementAction::AttackReady;

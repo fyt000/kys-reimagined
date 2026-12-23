@@ -482,9 +482,8 @@ ChessPieceStatBreakdown chessPieceStatBreakdown(
         for (std::size_t i = 0; i < progresses.size(); ++i)
         {
             const auto& progress = progresses[i];
-            if (!progress.active || !std::ranges::any_of(progress.contributions, [&](const auto& contribution) {
-                    return std::ranges::contains(contribution.unitIds, piece.instanceId);
-                })) continue;
+            if (!progress.active || !comboHasContributor(progress, piece.instanceId))
+                continue;
             // Matches battle initialization: use only the active threshold, including equipment-granted combo contributors.
             const auto growth = sumFightWinGrowth(content.combos()[i].thresholds[progress.activeThresholdIndex].managementRules);
             extraGrowth.maxHp += growth.maxHp;

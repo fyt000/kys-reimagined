@@ -75,6 +75,15 @@ struct ResolvedChessCombo
     std::vector<int> requiredCounts;
 };
 
+// Equipment can qualify just one of several copies of the same role.
+inline bool comboHasContributor(const auto& combo, int unitId)
+{
+    return std::ranges::any_of(combo.contributions, [unitId](const auto& contribution)
+    {
+        return std::ranges::contains(contribution.unitIds, unitId);
+    });
+}
+
 inline int synergyTier(std::span<const EffectRule> rules, SynergyMechanic mechanic)
 {
     for (const auto& rule : rules)

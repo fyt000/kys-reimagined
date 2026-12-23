@@ -229,6 +229,40 @@ TEST_CASE("BattleMovement_PlannedDash_CrossesUnitsButNeedsClearLandingAndTerrain
     CHECK(blockedResult.at(1).action != MovementAction::Dash);
 }
 
+TEST_CASE("Ta Xue separates overlapping allies during recovery without closing the gap", "[battle][movement]")
+{
+    auto world = worldWith({unit(1, 0, {100, 100}), unit(2, 0, {100, 100}), unit(3, 1, {190, 100})});
+    for (int i : {0, 1})
+    {
+        auto& fighter = world.units[i];
+        fighter.taXue = fighter.closeSlide = true;
+        fighter.canAttack = false;
+        fighter.canRepositionDuringCooldown = true;
+    }
+    world.units[2].immobilized = true;
+    SECTION("in reach") {}
+    SECTION("waiting within one slide of reach") { world.units[2].motion.position.x = 300; }
+    SECTION("ready fighters strike in place")
+    {
+        world.units[0].canAttack = true;
+        world.units[0].canRepositionDuringCooldown = false;
+        const auto step = previewMovement(world).at(1);
+        CHECK(step.action == MovementAction::AttackReady);
+        CHECK(step.motion.position.x == 100);
+        CHECK(step.motion.position.y == 100);
+        return;
+    }
+    const auto tick = previewMovement(world);
+    CHECK(pointDistance(tick.at(1).motion.position, tick.at(2).motion.position) > 0);
+    for (int id : {1, 2})
+    {
+        const auto& fighter = tick.at(id);
+        CHECK(fighter.action != MovementAction::Dash);
+        CHECK(pointDistance(fighter.motion.position, tick.at(3).motion.position)
+            >= pointDistance(world.at(id).motion.position, world.at(3).motion.position));
+    }
+}
+
 TEST_CASE("BattleMovement_TaXue_AllowsLongDash", "[battle][core]")
 {
     auto chaser = unit(1, 0, { 100, 100, 0 });

@@ -93,10 +93,8 @@ void populateAbilities(const ChessGameContent& content, const PreparedChessBattl
         }
         for (const auto& synergy : teamCombos[unit.team])
         {
-            if (synergy.activeThresholdIndex < 0
-                || !std::ranges::any_of(synergy.contributions, [&](const auto& contribution) {
-                    return std::ranges::contains(contribution.unitIds, unit.unitId);
-                })) continue;
+            if (synergy.activeThresholdIndex < 0 || !comboHasContributor(synergy, unit.unitId))
+                continue;
             const auto combo = std::ranges::find(content.combos(), synergy.id, &ComboDef::id);
             assert(combo != content.combos().end());
             loadout.activeComboRules.push_back(combo->thresholds[synergy.activeThresholdIndex].rules);

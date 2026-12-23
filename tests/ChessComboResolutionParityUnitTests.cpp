@@ -317,6 +317,8 @@ TEST_CASE("equipment membership and star points only use qualifying duplicate in
         CHECK(progress.contributions[0].unitIds == std::vector<int>{1, 2});
         CHECK(progress.contributions[0].naturalMember);
         CHECK(progress.contributions[1].unitIds == std::vector<int>{3});
+        CHECK(comboHasContributor(progress, 3));
+        CHECK_FALSE(comboHasContributor(progress, 4));
         CHECK_FALSE(progress.contributions[1].naturalMember);
         CHECK(progress.contributions[1].countedStar == 2);
         CHECK(progress.contributions[1].starBonusPoints == 1);

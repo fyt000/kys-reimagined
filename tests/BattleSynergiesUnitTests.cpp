@@ -217,6 +217,38 @@ TEST_CASE("Automatic releases advance the same ensemble beat without harmony rol
     CHECK(fight.state.pending.damage.back().request.baseDamage == 1);
 }
 
+TEST_CASE("Late automatic ultimates queue backlash and ensemble damage for the next damage pass",
+    "[battle][synergy][auto-ultimate]")
+{
+    auto state = rangedDuel({400, 100});
+    configureActionPlan(state).ultimateSkill.magicPower = 840;
+    addTestPeriodicAutoUltimateRule(state, 0, 2);
+    auto& caster = state.units.require(0);
+    auto& enemy = state.units.require(1);
+    caster.synergy = {.ensembleTier = 4, .ensembleComboId = 902};
+    state.teamSynergies[0].beats = 3;
+    seedStatusClock(caster.status, BattleStatusKind::InternalInjury, 0, 0, enemy.id);
+
+    runBattleFrame(state);
+    REQUIRE(state.pending.attacks.empty());
+    runBattleFrame(state);
+    REQUIRE(state.pending.attacks.size() == 1);
+    CHECK(state.pending.attacks.front().provenance.cast.ultimate);
+    CHECK_FALSE(caster.status.has(BattleStatusKind::InternalInjury));
+    CHECK(state.teamSynergies[0].beats == 0);
+    CHECK(caster.shield == 50);
+    CHECK(enemy.vitals.hp == 100);
+    REQUIRE(state.pending.damage.size() == 2);
+    CHECK(state.pending.damage[0].request.baseDamage == 50);
+    CHECK(state.pending.damage[1].request.baseDamage == 2);
+
+    runBattleFrame(state);
+    CHECK(state.pending.damage.empty());
+    CHECK(caster.shield == 0);
+    CHECK(caster.vitals.hp == 100);
+    CHECK(enemy.vitals.hp == 98);
+}
+
 TEST_CASE("Wind uses the original aim, release speed and contact positions even after a kill", "[battle][synergy]")
 {
     Fight fight{testBattle({runtimeUnitSnapshot(0, 0, 100, {100,100}), runtimeUnitSnapshot(1, 1, 100, {200,100}),
