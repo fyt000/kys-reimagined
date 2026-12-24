@@ -179,8 +179,8 @@ struct ChessPreparationConfirmation
     void reset() { armedKey.clear(); }
 };
 
-// Individual moves append to the destination. Replacements and explicit ordering follow the battle formation.
-// Battlefield placement remains managed by formationSlots and is unaffected by management animations.
+// Individual moves append to the destination. A swap keeps both display positions,
+// even when earlier moves filled gaps in a different order on the battlefield.
 struct ChessPreparationRosterOrder
 {
     std::vector<int> deployed;
@@ -188,9 +188,17 @@ struct ChessPreparationRosterOrder
 
     void applyFormationOrder(const ChessAction& action)
     {
-        if (action.type == ChessActionType::SetFormation
-            || (action.type == ChessActionType::SetDeployment && action.chessInstanceIds.size() == deployed.size()))
-            deployed.clear();
+        if (action.type == ChessActionType::SetFormation) deployed.clear();
+        if (action.type != ChessActionType::SetDeployment || action.chessInstanceIds.size() != deployed.size()) return;
+
+        const auto selected = [&](int id) { return std::ranges::contains(action.chessInstanceIds, id); };
+        for (int& id : deployed)
+        {
+            if (selected(id)) continue;
+            const auto incoming = std::ranges::find_if(bench, selected);
+            assert(incoming != bench.end());
+            std::swap(id, *incoming);
+        }
     }
 
     std::optional<ChessAction> reorder(const ChessSessionState& state, int instanceId, int targetSlot) const
@@ -227,6 +235,41 @@ struct ChessPreparationRosterOrder
             if (!piece.deployed && !std::ranges::contains(bench, id)) bench.push_back(id);
     }
 };
+
+struct ChessPreparationPieceCard
+{
+    ChessSessionPiece piece;
+    UiRect frame{};
+    bool compact{};
+};
+
+struct ChessPreparationDrop
+{
+    enum class Kind { Bench, Lineup, Reorder, Swap };
+    Kind kind;
+    UiRect frame;
+    int target{}; // Display index for reorder, piece instance ID for swap.
+};
+
+// Shop offers target a whole row. Only owned pieces can exchange with a visible card.
+inline std::optional<ChessPreparationDrop> chessPreparationTransferAt(const ChessSessionPiece* source,
+    UiPoint at, UiRect lineup, UiRect bench, std::span<const ChessPreparationPieceCard> cards)
+{
+    using enum ChessPreparationDrop::Kind;
+    const bool toBench = bench.contains(at);
+    if (!toBench && !lineup.contains(at)) return std::nullopt;
+    if (source)
+    {
+        if (source->deployed != toBench || source->protagonist) return std::nullopt;
+        for (const auto& card : cards)
+        {
+            if (!card.frame.contains(at)) continue;
+            if (card.piece.protagonist) return std::nullopt;
+            return ChessPreparationDrop{Swap, card.frame, card.piece.instanceId};
+        }
+    }
+    return toBench ? ChessPreparationDrop{Bench, bench} : ChessPreparationDrop{Lineup, lineup};
+}
 
 struct ChessPreparationCardMotion
 {
@@ -265,12 +308,17 @@ inline std::optional<int> chessPreparationPurchaseDestination(
     return std::nullopt;
 }
 
-// Toggle one piece, optionally freeing an occupied slot for the incoming piece.
-inline ChessAction chessPreparationDeployment(const ChessSessionState& state, int instanceId, int outgoingId = -1)
+// A drop onto another piece exchanges the pair in one action, in either drag direction.
+inline ChessAction chessPreparationDeployment(const ChessSessionState& state, int instanceId, int otherId = -1)
 {
+    if (otherId >= 0)
+    {
+        assert(state.roster.at(instanceId).deployed != state.roster.at(otherId).deployed);
+        if (state.roster.at(instanceId).deployed) std::swap(instanceId, otherId);
+    }
     ChessAction action{ChessActionType::SetDeployment};
     for (const auto& [id, piece] : state.roster)
-        if (piece.deployed && id != instanceId && id != outgoingId) action.chessInstanceIds.push_back(id);
+        if (piece.deployed && id != instanceId && id != otherId) action.chessInstanceIds.push_back(id);
     if (!state.roster.at(instanceId).deployed) action.chessInstanceIds.push_back(instanceId);
     return action;
 }

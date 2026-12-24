@@ -92,15 +92,10 @@ private:
         UiPoint position;
         bool active{ };
         bool insidePresent{ };
+        std::optional<UiRect> bonusSlot;
     };
 
-    struct AvatarDrop
-    {
-        enum class Kind { Bench, Lineup, Reorder };
-        Kind kind;
-        UiRect frame;
-        int slot{ };
-    };
+    using AvatarDrop = ChessPreparationDrop;
 
     struct Control : ChessPanelControl
     {
@@ -141,12 +136,7 @@ private:
     Page page_;
     std::vector<Page> history_;
 
-    struct PieceCard
-    {
-        ChessSessionPiece piece;
-        UiRect frame{ };
-        bool compact{ };
-    };
+    using PieceCard = ChessPreparationPieceCard;
 
     ChessPreparationRosterOrder rosterOrder_;
     std::vector<PieceCard> pieceCards_;
@@ -240,7 +230,7 @@ private:
     UiAction command(ChessAction action, std::string message = {});
     void requestAction(UiFlow& ui, const ChessAction& action, const std::string& message);
     void buy(UiFlow& ui, int slot, ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic);
-    void movePiece(UiFlow& ui, int id);
+    void movePiece(UiFlow& ui, int id, int swapId = -1);
     UiAction equip(int equipmentId, int targetInstanceId);
     std::string focusKey();
 

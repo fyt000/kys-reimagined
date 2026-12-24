@@ -150,6 +150,110 @@ TEST_CASE("deployment capacity uses the resulting lineup and alliance points", "
     CHECK(ChessManagementRules::maximumDeployment(state, content) == 6);
 }
 
+TEST_CASE("preparation drags distinguish occupied cards, open space and shop purchases", "[chess][preparation]")
+{
+    using enum ChessPreparationDrop::Kind;
+    const UiRect lineup{10, 10, 400, 100}, bench{10, 120, 400, 60};
+    std::array<ChessPreparationPieceCard, 2> cards{{
+        {{.instanceId = 7, .deployed = true}, {10, 10, 150, 100}},
+        {{.instanceId = 42}, {10, 120, 80, 60}, true},
+    }};
+    const auto drop = [&](const ChessSessionPiece* source, UiPoint at) {
+        return chessPreparationTransferAt(source, at, lineup, bench, cards);
+    };
+    auto& ally = cards[0].piece;
+    const auto& reserve = cards[1].piece;
+    const auto up = drop(&reserve, cards[0].frame.center());
+    const auto down = drop(&ally, cards[1].frame.center());
+    REQUIRE(up);
+    REQUIRE(down);
+    CHECK(up->kind == Swap);
+    CHECK(up->target == ally.instanceId);
+    CHECK(up->frame == cards[0].frame);
+    CHECK(down->kind == Swap);
+    CHECK(down->target == reserve.instanceId);
+    CHECK(down->frame == cards[1].frame);
+    CHECK(drop(&reserve, lineup.center()).value().kind == Lineup);
+    CHECK(drop(&ally, bench.center()).value().kind == Bench);
+    CHECK(drop(nullptr, cards[0].frame.center()).value().kind == Lineup);
+    CHECK(drop(nullptr, cards[1].frame.center()).value().kind == Bench);
+    CHECK_FALSE(drop(&reserve, cards[1].frame.center()));
+    CHECK_FALSE(drop(&ally, cards[0].frame.center()));
+    CHECK_FALSE(drop(&ally, {100, 115}));
+
+    ally.protagonist.emplace();
+    CHECK_FALSE(drop(&reserve, cards[0].frame.center()));
+    CHECK_FALSE(drop(&ally, cards[1].frame.center()));
+    CHECK_FALSE(drop(&ally, bench.center()));
+    CHECK(drop(&reserve, lineup.center()).value().kind == Lineup);
+}
+
+TEST_CASE("either drag direction swaps two full rows in one decision without shifting other cards", "[chess][preparation][capacity]")
+{
+    auto data = capacityTestData();
+    data.balance.benchSize = 12;
+    const auto content = std::make_shared<const ChessGameContent>(std::move(data));
+    ChessGameSession session(content, 42);
+    restoreRoster(session, 4, 16);
+    auto state = session.state();
+    state.level = 3;
+    std::swap(state.formationSlots[1], state.formationSlots[9]);
+    restoreTestState(session, std::move(state));
+    REQUIRE(session.observe().maximumDeployment == 4);
+    const auto before = session.state();
+    const auto decisions = session.journal().decisions().size();
+    ChessPreparationRosterOrder order;
+    order.reconcile(before);
+    // Earlier individual moves can leave the visual order different from formation order.
+    std::swap(order.deployed[0], order.deployed[3]);
+    std::swap(order.bench[0], order.bench[10]);
+    const auto original = order;
+    const auto exchange = [&](int source, int target) {
+        const auto action = chessPreparationDeployment(session.state(), source, target);
+        CHECK(action == chessPreparationDeployment(session.state(), target, source));
+        REQUIRE(session.submitAndDrain(action).accepted);
+        order.applyFormationOrder(action);
+        order.reconcile(session.state());
+    };
+    exchange(2, 5);
+    CHECK(session.journal().decisions().size() == decisions + 1);
+    auto slots = before.formationSlots;
+    slots[9] = 5;
+    CHECK(session.state().formationSlots == slots);
+    auto expected = original;
+    std::swap(expected.deployed[0], expected.bench[10]);
+    CHECK(order.deployed == expected.deployed);
+    CHECK(order.bench == expected.bench);
+    CHECK(session.observe().deploymentOverflow == 0);
+
+    exchange(2, 5);
+    CHECK(session.journal().decisions().size() == decisions + 2);
+    CHECK(session.state().formationSlots == before.formationSlots);
+    CHECK(session.state().roster == before.roster);
+    CHECK(order.deployed == original.deployed);
+    CHECK(order.bench == original.bench);
+}
+
+TEST_CASE("a swap can unlock capacity while a direct move uses the extra slot", "[chess][preparation][capacity]")
+{
+    const ChessGameContent content(capacityTestData());
+    auto state = capacityTestState(5);
+    state.level = 4;
+    state.roster.at(5).roleId = 6;
+    state.roster.emplace(6, ChessSessionPiece{.instanceId = 6, .roleId = 5});
+    REQUIRE(ChessManagementRules::maximumDeployment(state, content) == 5);
+    REQUIRE(ChessManagementRules::validate(state, content, chessPreparationDeployment(state, 6)) == ChessRuleErrorCode::None);
+    const auto swap = chessPreparationDeployment(state, 5, 6);
+    REQUIRE(ChessManagementRules::validate(state, content, swap) == ChessRuleErrorCode::None);
+    ChessRunRandom random(42);
+    std::vector<ChessSemanticEvent> events;
+    ChessManagementRules::apply(state, content, random, swap, events);
+    CHECK(ChessManagementRules::maximumDeployment(state, content) == 6);
+    CHECK(state.formationSlots[4] == 6);
+    CHECK_FALSE(state.roster.at(5).deployed);
+    CHECK(ChessManagementRules::validate(state, content, chessPreparationDeployment(state, 5)) == ChessRuleErrorCode::None);
+}
+
 TEST_CASE("full bench replacement preserves its slot and overflow can be saved and repaired", "[chess][preparation][capacity][save]")
 {
     const auto content = std::make_shared<const ChessGameContent>(capacityTestData());
@@ -171,6 +275,7 @@ TEST_CASE("full bench replacement preserves its slot and overflow can be saved a
     expectedSlots[1] = 20;
     CHECK(session.state().formationSlots == expectedSlots);
     CHECK(order.deployed[1] == 20);
+    CHECK(order.bench.front() == 5);
     const auto reorder = order.reorder(session.state(), 3, 3);
     REQUIRE(reorder);
     CHECK(reorder->chessInstanceIds[1] == 20);
@@ -183,7 +288,12 @@ TEST_CASE("full bench replacement preserves its slot and overflow can be saved a
         == ChessRuleErrorCode::DeploymentLimitExceeded);
     REQUIRE(roundTripCheckpoint(session, 2).restore(session) == ChessCheckpointError::None);
     CHECK(session.observe().deploymentOverflow == 1);
-    REQUIRE(session.submitAndDrain(chessPreparationDeployment(session.state(), 5, 20)).accepted);
+    const auto repair = chessPreparationDeployment(session.state(), 20, 5);
+    REQUIRE(session.submitAndDrain(repair).accepted);
+    order.applyFormationOrder(repair);
+    order.reconcile(session.state());
+    CHECK(order.bench.front() == 20);
+    CHECK(session.state().formationSlots == beforeSlots);
     CHECK(session.observe().deploymentOverflow == 0);
     REQUIRE(session.submitAndDrain({ChessActionType::PrepareBattle}).accepted);
     const auto prepared = session.state().preparedBattle;

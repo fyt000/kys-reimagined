@@ -42,8 +42,8 @@ constexpr int luckFeedbackDurationMs = 1440;
 
 std::string movementWarning(ChessRuleErrorCode error)
 {
-    if (error == ChessRuleErrorCode::BenchFull) return "候補已滿 · 選擇候補棋子替換出戰";
-    if (error == ChessRuleErrorCode::DeploymentLimitExceeded) return "出戰已滿 · 可用「替換出戰」";
+    if (error == ChessRuleErrorCode::BenchFull) return "候補已滿 · 拖到候補棋子上可交換";
+    if (error == ChessRuleErrorCode::DeploymentLimitExceeded) return "出戰已滿 · 拖到出戰棋子上可交換";
     if (error == ChessRuleErrorCode::ProtagonistRequired) return "小蝦米必須出戰，不可下陣";
     return {};
 }
@@ -638,8 +638,7 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
         auto& card = button(std::format("piece:{}", piece.instanceId), frame, std::nullopt,
             [this, outgoing = piece.instanceId](UiFlow ui)
             {
-                const int incoming = std::exchange(replacementIncomingId_, -1);
-                requestAction(ui, chessPreparationDeployment(session_.state(), incoming, outgoing), "已替換出戰");
+                movePiece(ui, std::exchange(replacementIncomingId_, -1), outgoing);
             });
         card.setEnabled(piece.deployed && !piece.protagonist);
         return;
@@ -651,7 +650,7 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
             ? std::format("{} {} · 必出戰、不可出售；拖曳調整站位", role->Name, chessStars(piece.star))
             : std::format("{} {} · {}；{}{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
                 singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣",
-                piece.deployed ? "，拖曳排序或移至候補" : "，或拖曳至出戰")});
+                piece.deployed ? "，拖曳排序或與候補交換" : "，拖到出戰棋子上可交換")});
     card.avatarSource = AvatarSource{
         piece.deployed ? AvatarSource::Kind::Lineup : AvatarSource::Kind::Bench, piece.instanceId, role->HeadID};
     if (!piece.protagonist)
@@ -833,6 +832,8 @@ std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::ro
         {
             card.rows.push_back({.text = std::format("{} {}/{} · 再 {} 點，出戰上限 +1",
                 target->name, target->points, target->required, target->missing()), .spacingBefore = 8, .tone = PanelTextTone::Effect});
+            if (!bench.empty())
+                card.rows.push_back({.text = "可拖曳候補與出戰棋子互換，湊齊羈絆恢復名額。", .wrapping = DisplayTextWrapping::Prose});
             help->label = std::format("查看{}羈絆", target->name);
             help->open = comboAction(target->id);
         }
@@ -901,7 +902,7 @@ std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::ro
         const UiRect frame{bench_.x + 6, bench_.y + 4, Font::getTextDrawSize(benchLabel) * 12 + 12, 40};
         ChessInfoCardContent card{"候補已滿", "先騰出候補空位，才能讓棋子下陣。", negative};
         if (deployed)
-            card.rows.push_back({.text = "也可選擇候補棋子，點「替換出戰」。", .wrapping = DisplayTextWrapping::Prose});
+            card.rows.push_back({.text = "可拖曳出戰與候補棋子互換，或選擇候補棋子，點「替換出戰」。", .wrapping = DisplayTextWrapping::Prose});
         auto& control = button("bench-info", frame, "", chessPreviewAction(frame, card), {.treatment = Treatment::Warning});
         control.infoCard = std::move(card);
         auto recording = control.record();
@@ -917,7 +918,7 @@ std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::ro
             SystemSettings::getInstance()->update(settings);
             rebuild();
         },
-        { .tooltip = "開啟後單擊上陣或下陣；目的地滿員時無法移動；關閉則單擊查看、雙擊移動", .selected = singleClickMovement_, .icon = Icon::Transfer });
+        { .tooltip = "開啟後單擊上陣或下陣；關閉則單擊查看、雙擊移動。兩種模式都可拖曳交換", .selected = singleClickMovement_, .icon = Icon::Transfer });
     button("bench-names", {bench_.x + bench_.w - 58, bench_.y + 4, 46, 40}, "", [this] {
         benchNames_ = !benchNames_;
         rebuild();
@@ -1821,7 +1822,7 @@ void ChessPreparationScreen::guide()
     constexpr std::array titles{"點商店的金幣購買", "在出戰與候補之間移動", "刷新與鎖定商店", "準備好，就出戰"};
     constexpr std::array descriptions{
         "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
-        "單擊查看、雙擊移動；點候補列箭頭開啟單擊模式後，點棋子即可移動\n出戰或候補已滿時無法移入；先騰出目的地空位，再移動棋子",
+        "單擊查看、雙擊移動；點候補列箭頭可切換為單擊移動\n拖到另一區的空位可移動，拖到棋子上可互換，兩區都滿也能交換",
         "刷新圖示旁顯示花費，手機再點一次確認刷新。鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
         "下方「包」開啟裝備行囊，「鑑」開啟圖鑑，「存」「讀」可存檔與讀檔\n手機長按圖示查看說明，放開不執行；右側「進入戰鬥」開始出戰，右上角可重看導覽" };
     label(titles[guideStep_], 24, popup.x + 24, popup.y + 18, gold);
@@ -2043,12 +2044,12 @@ void ChessPreparationScreen::buy(UiFlow& ui, int slot, ChessPurchaseDestination 
     requestAction(ui, {.type = ChessActionType::BuyShopSlot, .shopSlot = slot, .purchaseDestination = destination}, {});
 }
 
-void ChessPreparationScreen::movePiece(UiFlow& ui, int id)
+void ChessPreparationScreen::movePiece(UiFlow& ui, int id, int swapId)
 {
     page_.selection = {.instanceId = id};
     page_.character = {};
-    requestAction(ui, chessPreparationDeployment(session_.state(), id),
-        session_.state().roster.at(id).deployed ? "棋子已撤回候補" : "棋子已上陣");
+    requestAction(ui, chessPreparationDeployment(session_.state(), id, swapId),
+        swapId >= 0 ? "已替換出戰" : session_.state().roster.at(id).deployed ? "棋子已撤回候補" : "棋子已上陣");
 }
 
 void ChessPreparationScreen::draw()
@@ -2075,7 +2076,7 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
         return Handled;
     }
     screen.touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
-    if (avatarSource && screen.guideStep_ < 0 && screen.replacementIncomingId_ < 0)
+    if (avatarSource && (screen.guideStep_ < 0 || screen.guideStep_ == 1) && screen.replacementIncomingId_ < 0)
     {
         const auto result = screen.dragAvatar(event, *avatarSource);
         if (result != Ignored) return result;
@@ -2151,6 +2152,10 @@ Widget::PointerResult ChessPreparationScreen::dragAvatar(const PointerEvent& eve
         confirmation_.reset();
         clearPreview();
         drag.active = true;
+        // A benched piece can unlock its own slot even when every visible card is occupied.
+        if (source.kind == AvatarSource::Kind::Bench && observation_.deployedCount == observation_.maximumDeployment
+            && session_.validateAction(chessPreparationDeployment(session_.state(), source.id)) == ChessRuleErrorCode::None)
+            drag.bonusSlot = findControl("all-combos")->bounds();
     }
 
     if (event.phase == PointerPhase::ButtonUp)
@@ -2171,12 +2176,9 @@ Widget::PointerResult ChessPreparationScreen::dragAvatar(const PointerEvent& eve
 std::optional<ChessPreparationScreen::AvatarDrop> ChessPreparationScreen::avatarDropAt(const AvatarDrag& drag) const
 {
     if (!drag.insidePresent) return std::nullopt;
-    const bool lockedOnBoard = drag.source.kind == AvatarSource::Kind::Lineup
-        && session_.state().roster.at(drag.source.id).protagonist.has_value();
-    if (!lockedOnBoard && drag.source.kind != AvatarSource::Kind::Bench && benchDropArea_.contains(drag.position))
-        return AvatarDrop{AvatarDrop::Kind::Bench, benchDropArea_};
-    if (drag.source.kind != AvatarSource::Kind::Lineup && lineupDropArea_.contains(drag.position))
-        return AvatarDrop{AvatarDrop::Kind::Lineup, lineupDropArea_};
+    if (drag.bonusSlot && drag.bonusSlot->contains(drag.position))
+        return AvatarDrop{AvatarDrop::Kind::Lineup, *drag.bonusSlot};
+
     if (drag.source.kind == AvatarSource::Kind::Lineup)
     {
         const auto slot = std::ranges::find_if(lineupSlots_, [&](UiRect frame) { return frame.contains(drag.position); });
@@ -2188,7 +2190,8 @@ std::optional<ChessPreparationScreen::AvatarDrop> ChessPreparationScreen::avatar
                 return AvatarDrop{AvatarDrop::Kind::Reorder, *slot, index};
         }
     }
-    return std::nullopt;
+    const auto* source = drag.source.kind == AvatarSource::Kind::Shop ? nullptr : &session_.state().roster.at(drag.source.id);
+    return chessPreparationTransferAt(source, drag.position, lineupDropArea_, benchDropArea_, pieceCards_);
 }
 
 void ChessPreparationScreen::dropAvatar(UiFlow& ui, AvatarSource source, const AvatarDrop& drop)
@@ -2201,25 +2204,42 @@ void ChessPreparationScreen::dropAvatar(UiFlow& ui, AvatarSource source, const A
     }
     if (drop.kind != AvatarDrop::Kind::Reorder)
     {
-        movePiece(ui, source.id);
+        movePiece(ui, source.id, drop.kind == AvatarDrop::Kind::Swap ? drop.target : -1);
         return;
     }
-    if (auto action = rosterOrder_.reorder(session_.state(), source.id, drop.slot))
+    if (auto action = rosterOrder_.reorder(session_.state(), source.id, drop.target))
         requestAction(ui, std::move(*action), "出戰順序已更新");
 }
 
 void ChessPreparationScreen::drawAvatarDrag()
 {
     const auto& drag = *avatarDrag_;
-    if (const auto drop = avatarDropAt(drag))
-    {
-        const auto frame = drop->frame;
-        outline(frame, focusLine, Spacing::controlCorner);
-    }
     constexpr int size = 60;
     const UiRect frame{
         std::clamp(static_cast<int>(drag.position.x) - size / 2, 0, bounds().w - size),
         std::clamp(static_cast<int>(drag.position.y) - size / 2, 0, bounds().h - size), size, size };
+    if (drag.bonusSlot)
+    {
+        popupSurface(*drag.bonusSlot);
+        controlLabel(*drag.bonusSlot, "上陣 +1", 20, positive, Icon::Up, positive);
+        outline(*drag.bonusSlot, positive, Spacing::controlCorner);
+    }
+    if (const auto drop = avatarDropAt(drag))
+    {
+        if (drop->kind == AvatarDrop::Kind::Swap)
+        {
+            attentionOutline(drop->frame, context);
+            const auto& piece = session_.state().roster.at(drop->target);
+            const auto caption = std::format("交換 · {}", session_.content().role(piece.roleId)->Name);
+            auto hint = UiGeometry::placeNear(frame, {Font::getTextDrawSize(caption) * 9 + 24, 34},
+                UiGeometry::inset(bounds(), Spacing::gutter), UiGeometry::Side::Above, UiGeometry::Alignment::Center);
+            if (drag.bonusSlot && UiGeometry::intersection(hint, *drag.bonusSlot))
+                hint.x = drag.bonusSlot->x + drag.bonusSlot->w + Spacing::gap;
+            popupSurface(hint);
+            label(caption, 18, hint.x + 12, hint.y + 8, context);
+        }
+        else outline(drop->frame, focusLine, Spacing::controlCorner);
+    }
     popupSurface(frame);
     asset("head", drag.source.headId, UiGeometry::inset(frame, 4), true);
 }
@@ -2427,8 +2447,8 @@ void ChessPreparationScreen::previewEquipment(int id)
 void ChessPreparationScreen::drawTopmostOverlay()
 {
     drawActionFeedback();
-    if (guideStep_ >= 0) return;
     if (avatarDrag_ && avatarDrag_->active) return drawAvatarDrag();
+    if (guideStep_ >= 0) return;
     if (drawHoverPreview() || !tooltip_) return;
     const auto &[frame, layout, card] = *tooltip_;
     if (card) return drawChessInfoPreview(*card, frame);
