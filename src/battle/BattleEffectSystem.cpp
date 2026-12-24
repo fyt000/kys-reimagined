@@ -623,6 +623,7 @@ bool canBorrow(const EffectAction& action)
     {
         return std::is_same_v<T, ModifyAttributeAction> || std::is_same_v<T, ModifyDamageAction>
             || std::is_same_v<T, ChangeResourceAction>
+            || std::is_same_v<T, StarSiphonAction>
             || std::is_same_v<T, ApplyStatusAction>
             || std::is_same_v<T, RemoveStatusAction> || std::is_same_v<T, SpreadPoisonAction>
             || std::is_same_v<T, DealDamageAction> || std::is_same_v<T, ModifyAttackAction>
@@ -980,6 +981,13 @@ struct CommandEmitter
                     sources.resize(static_cast<std::size_t>(value.copyCount));
                 append(metadata, CopyAttackDefinitionCommand{std::move(sources)});
             },
+            [&](const StarSiphonAction& action)
+            {
+                const int rank = std::min(context.scope.owner->star, 3) - 1;
+                append(metadata, StarSiphonCommand{effectCastProvenance(context)->castId,
+                    action.drain[rank], action.restoreLimit[rank], action.hpPerMp[rank],
+                    action.attackPerMp[rank], action.attackLimit[rank]});
+            },
             [&](const HealAttackerByMissingMpAction& value)
             {
                 const auto* attacker = sourceSnapshot(context);
@@ -1094,6 +1102,11 @@ void BattleEffectRuleStore::bindBorrowedUltimateRules(BattleCastId castId,
             bind(binding, source.definition, castId);
         }
     }
+}
+
+int& BattleEffectRuleStore::siphonRecovery(const EffectSourceBinding& source, BattleCastId castId)
+{
+    return counters_[{source, castId}].siphonRecovery;
 }
 
 void BattleEffectRuleStore::removeCastScopedRules(BattleCastId castId)

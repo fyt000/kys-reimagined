@@ -389,6 +389,46 @@ struct LowHealthEmergencyHeal : EffectFields
     }
 };
 
+struct StarSiphon : EffectFields
+{
+    static constexpr std::string_view Name = "命中吸星";
+
+    std::array<int, 3> byStar(std::string_view one, std::string_view two, std::string_view three)
+    {
+        return {field({one, 1, 10000}), field({two, 1, 10000}), field({three, 1, 10000})};
+    }
+
+    StarSiphonAction siphon{
+        .drain = byStar("一星奪內", "二星奪內", "三星奪內"),
+        .restoreLimit = byStar("一星回內上限", "二星回內上限", "三星回內上限"),
+        .hpPerMp = byStar("一星每點回血", "二星每點回血", "三星每點回血"),
+        .attackPerMp = byStar("一星每點加攻", "二星每點加攻", "三星每點加攻"),
+        .attackLimit = byStar("一星攻擊上限", "二星攻擊上限", "三星攻擊上限"),
+    };
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {{.event = EffectEvent::HitBeforeDamage,
+            .selector = {EffectSelectorKind::HitTarget},
+            .conditions = {IsUltimateCondition{}},
+            .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCastPerTarget, .maxEvaluations = 1},
+            .actions = {siphon}}};
+    }
+
+    std::string describe(EffectDescriptionContext style) const
+    {
+        const auto ranks = [](const auto& v) { return std::format("{}/{}/{}", v[0], v[1], v[2]); };
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("每敵奪{}內，每招最多回{}內；每點回{}血、+{}攻，上限{}攻",
+                ranks(siphon.drain), ranks(siphon.restoreLimit), ranks(siphon.hpPerMp),
+                ranks(siphon.attackPerMp), ranks(siphon.attackLimit));
+        return std::format("每招首次命中各敵人時奪取{}點內力，每招最多回復{}點內力。"
+            "每實際奪取1點內力，回復{}點生命，攻擊增加{}點，整場最多增加{}點攻擊",
+            ranks(siphon.drain), ranks(siphon.restoreLimit), ranks(siphon.hpPerMp),
+            ranks(siphon.attackPerMp), ranks(siphon.attackLimit));
+    }
+};
+
 struct HitStealMp : EffectFields
 {
     static constexpr std::string_view Name = "命中奪內";
@@ -804,6 +844,7 @@ void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<LowHealthEmergencyHeal<>>());
     entries.push_back(registration<LowHealthEmergencyHeal<true>>());
     entries.push_back(registration<HitStealMp>());
+    entries.push_back(registration<StarSiphon>());
     entries.push_back(registration<KillHeal>());
     entries.push_back(registration<HealingAura>());
     entries.push_back(registration<AttackSpeedAura>());

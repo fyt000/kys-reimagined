@@ -332,6 +332,18 @@ struct BattleWaveSample
     float sunAngle() const { return rotation - 2 * std::numbers::pi_v<float> * progress; }
 };
 
+// The return arc follows the contact animation independently of the expanding collision crest.
+inline Pointf battleSiphonPosition(const BattleAttackEffect& impact, float t)
+{
+    const auto span = impact.Pos - impact.TravelOrigin;
+    const float turn = 1.16f * t;
+    const float r = 1 - t * t;
+    return impact.TravelOrigin + Pointf{
+        (span.x * std::cos(turn) - span.y * std::sin(turn)) * r,
+        (span.y * std::cos(turn) + span.x * std::sin(turn)) * r,
+        BattleQiHeight + 60 * t * (1 - t)};
+}
+
 inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const BattleVfxClip& clip, float radius)
 {
     if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ring || !effect.WugongVfx->ring)

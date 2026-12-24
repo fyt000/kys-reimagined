@@ -26,6 +26,7 @@ enum BattleVfxId : int
     VFX_FIVE_WHEEL = 621,
     VFX_WHITE_APE_SWORD = 669,
     VFX_YUE_SWORD = 673,
+    VFX_STAR_SIPHON = 677,
 };
 } // namespace KysChess
 

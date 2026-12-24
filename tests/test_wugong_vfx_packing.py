@@ -179,10 +179,38 @@ class WugongPackingTests(unittest.TestCase):
             self.assertEqual(repacked['chainImpact'], clips['chainImpact'])
             self.assertEqual(updated['chainImpactFrames'], meta['chainImpactFrames'])
 
+    def test_siphon_ring_reuses_star_collapse_without_modifying_shared_art(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sprite = Image.new('RGBA', (16, 16), 'purple')
+            source = directory / '285.zip'
+            clips = {name: encode_clip([sprite], (4, 4)) for name in (*PHASES, 'link', 'spark')}
+            clips['chainImpact'] = encode_clip([sprite], (7, 7))
+            build_wugong_package(source, 285, clips, chain_impact_frames=12)
+            original = source.read_bytes()
+            wave = Image.new('RGBA', (128, 2048), 'orchid')
+            for i in range(16):
+                wave.save(directory / f'677-wave-{i}.png')
+            for _ in range(2):
+                pack_form(directory, directory, 677)
+                meta, ring = read_packaged_clips(directory / '677.zip')
+                self.assertEqual(set(ring), {*PHASES, 'wave'})
+                self.assertEqual(ring['impact'], clips['chainImpact'])
+                self.assertNotIn('chainImpactFrames', meta)
+                self.assertNotIn('sparkTurns', meta)
+                self.assertEqual(len(ring['wave'][0]), 16)
+                self.assertIsInstance(ring['wave'][0], HiDpiFrames)
+                self.assertEqual(ring['wave'][1], [(32, 512)] * 16)
+                with Image.open(BytesIO(ring['wave'][0][0])) as frame:
+                    self.assertEqual(frame.size, (128, 2048))
+                self.assertGreater(meta['ring']['width'], 0)
+                self.assertEqual(source.read_bytes(), original)
+
     def test_procedural_forms_survive_base_sheet_updates(self):
         sprite = Image.new('RGBA', (16, 16), 'gold')
         for eft, form, phases in [(269, RING, {'cast': 16, 'wave': 16}),
                                   (529, RING, {'wave': 16}),
+                                  (677, RING, {'wave': 16}),
                                   (394, CHAIN, {'link': 12, 'spark': 12, 'impact': 16})]:
             with self.subTest(eft=eft), TemporaryDirectory() as temp:
                 directory = Path(temp)

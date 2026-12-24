@@ -511,6 +511,7 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     else if (!strong && profile.signature)
         impact.TotalFrame = std::min(10, impact.TotalEffectFrame);
     impact.Pos = effect.ImpactPosition;
+    impact.TravelOrigin = effect.TravelOrigin;
     impact.RenderDirection = effect.RenderDirection;
     impact.CrossCutDirection = effect.CrossCutDirection;
     impact.TautCord = effect.TautCord;

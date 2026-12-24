@@ -322,10 +322,21 @@ struct CopyAttackDefinitionCommand
     std::vector<int> sourceUnitIds;
 };
 
+struct StarSiphonCommand
+{
+    BattleCastId castId;
+    int drain;
+    int restoreLimit;
+    int hpPerMp;
+    int attackPerMp;
+    int attackLimit;
+};
+
 using EffectCommandValue = std::variant<
     ModifyAttributeEffectCommand,
     ModifyDamageEffectCommand,
     ChangeResourceEffectCommand,
+    StarSiphonCommand,
     ApplyStatusAction,
     ConsumeThisStatusAction,
     RemoveStatusAction,
@@ -385,6 +396,7 @@ struct EffectCounters
 {
     int stunLayers{};
     int maximumHit{};
+    int siphonRecovery{};
 };
 
 using EffectCounterMap = std::pmr::map<EffectCounterKey, EffectCounters>;
@@ -402,6 +414,7 @@ public:
     void bindBorrowedUltimateRules(BattleCastId castId, int ownerUnitId, int ownerTeam,
         std::span<const int> sourceUnitIds);
     void removeCastScopedRules(BattleCastId castId);
+    int& siphonRecovery(const EffectSourceBinding& source, BattleCastId castId);
     std::size_t castScopedRuleCount(BattleCastId castId) const;
     int activationCount(const EffectSourceBinding& binding, EffectRuleId ruleId) const;
 

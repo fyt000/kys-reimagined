@@ -13,7 +13,8 @@ int restoreBattleHp(BattleRuntimeState& state, BattleRuntimeUnitRecord& target, 
     int limit = std::numeric_limits<int>::max());
 
 // Positive deltas are recovery (subject to bonuses and MP block). Grants bypass recovery rules.
-int changeBattleMp(const BattleRuntimeState& state, BattleRuntimeUnitRecord& target, int delta);
+int changeBattleMp(const BattleRuntimeState& state, BattleRuntimeUnitRecord& target, int delta,
+    int recoveryLimit = std::numeric_limits<int>::max());
 
 }  // namespace KysChess::Battle
 

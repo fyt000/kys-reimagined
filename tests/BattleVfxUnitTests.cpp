@@ -302,6 +302,20 @@ TEST_CASE("mapBattleWugongVisuals resolves HitSoundID at the GUI boundary", "[ba
     CHECK(frame.visualEvents.front().impactEffectSoundId == 35);
 }
 
+TEST_CASE("Siphon stars leave the hit location and spiral back to the cast origin", "[battle][vfx][siphon]")
+{
+    BattleAttackEffect impact;
+    impact.TravelOrigin = {140, 220};
+    impact.Pos = {340, 220};
+    const Pointf height{0, 0, BattleQiHeight};
+    CHECK((battleSiphonPosition(impact, 0) - impact.Pos - height).norm() == 0);
+    const auto halfway = battleSiphonPosition(impact, .5f) - impact.TravelOrigin;
+    CHECK(halfway.norm() < 200);
+    CHECK(halfway.y > 0);
+    CHECK(halfway.z > BattleQiHeight);
+    CHECK((battleSiphonPosition(impact, 1) - impact.TravelOrigin - height).norm() == 0);
+}
+
 TEST_CASE("Painted rings follow traveled distance, independently of the fan clock", "[battle][vfx][wave]")
 {
     auto json = std::string(kSampleWugongJson);

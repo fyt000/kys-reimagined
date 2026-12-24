@@ -356,7 +356,8 @@ void applyDamageAbsorption(
 BattleResourceEffectResult changeDirectResource(
     BattleRuntimeState& state,
     const EffectCommandMetadata& metadata,
-    const ChangeResourceEffectCommand& command)
+    const ChangeResourceEffectCommand& command,
+    int mpRecoveryLimit = std::numeric_limits<int>::max())
 {
     auto& target = state.units.require(metadata.targetUnitId);
     if (!target.alive) return {};
@@ -366,7 +367,7 @@ BattleResourceEffectResult changeDirectResource(
         if (kind == ResourceChangeKind::Restore && command.resource == BattleResource::Mp)
         {
             const int before = unit.vitals.mp;
-            changeBattleMp(state, unit, amount);
+            changeBattleMp(state, unit, amount, mpRecoveryLimit);
             return BattleResourceDelta{unit.id, before, unit.vitals.mp};
         }
         return BattleEffectCommandSystem::changeResource(unit, command.resource, kind, amount);
@@ -674,6 +675,39 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
                 applyModifier(state, effect, command, runtime.damageModifiers, runtime.nextDamageSequence, frame);
             else if (hitModifiers)
                 hitModifiers->push_back({metadata, command});
+        },
+        [&](const StarSiphonCommand& siphon)
+        {
+            const auto& target = state.units.require(metadata.targetUnitId);
+            const auto& owner = state.units.require(metadata.binding.ownerUnitId);
+            if (!owner.alive || !target.alive || target.vitals.mp == 0) return;
+
+            // Settle against live MP, including changes made by earlier rules on this contact.
+            auto& recovered = state.effectRules.siphonRecovery(metadata.binding, siphon.castId);
+            const ChangeResourceEffectCommand drain{.resource = BattleResource::Mp,
+                .amount = siphon.drain, .kind = ResourceChangeKind::Drain};
+            const auto changes = changeDirectResource(state, metadata, drain, siphon.restoreLimit - recovered);
+            recovered += changes.back().after - changes.back().before;
+            if (frame) appendEffectResourceLogEvents(state, frame->output.logEvents, metadata, drain, changes, context.frame);
+            const int drained = changes.front().before - changes.front().after;
+            auto self = metadata;
+            self.targetUnitId = owner.id;
+            reduceEffectCommand(state, {self, ChangeResourceEffectCommand{.resource = BattleResource::Hp,
+                .amount = drained * siphon.hpPerMp}, context}, frame);
+
+            // Keep a single permanent bonus, including when this skill is borrowed again.
+            const auto& modifiers = runtime.attributeModifiers;
+            const auto found = std::ranges::find_if(modifiers, [&](const auto& modifier)
+            {
+                return modifier.targetUnitId == owner.id && modifier.attribute == BattleAttribute::Attack
+                    && !modifier.negative && sameStackSource(modifier.binding, metadata.binding);
+            });
+            const int current = found == modifiers.end() ? 0 : found->amount;
+            if (current < siphon.attackLimit)
+                reduceEffectCommand(state, {self, ModifyAttributeEffectCommand{.attribute = BattleAttribute::Attack,
+                    .amount = std::min(siphon.attackLimit, current + drained * siphon.attackPerMp),
+                    .stack = EffectStackPolicy::KeepStrongest, .stackScope = EffectStackScope::SharedSourceAttribute},
+                    context}, frame);
         },
         [&](const ChangeResourceEffectCommand& command)
         {

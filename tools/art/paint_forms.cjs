@@ -439,7 +439,31 @@ function sinewWave(c,time) {
   ridge(c,"#d7a75f88","#ffffdf",.8,time);
 }
 
+// Star siphon. Keep the contact line at y=0. Positive y curls back toward the caster.
+function siphonWave(c, time) {
+  repeat(c, 10, time, (step, phase, j) => {
+    const rng = random(669 + j); // Preserve the seed of the original ring artwork.
+    glow(c, step * .5, 1, step, 22, "#993ade");
+    const path = u => 3 + 19 * (1 - u) ** 2 + 2 * sin(7 * u + phase);
+    for (const [color, width, offset] of [["#170d26", 9, 3], ["#49116d", 6, 0], ["#ae48f1", 2, -3]]) {
+      brush(c, -15, step + 24, color, u => path(u) + offset, u => width * sin(PI * u));
+    }
+    for (let i = 0; i < 15; i++) {
+      const x = rng() * step, length = 12 + rng() * 60, bend = rng() * 21;
+      const w = .45 + rng() * 1.4;
+      brush(c, x - 26, length, ["#271032", "#7728bd", "#df95ff", "#f7dfff"][i % 4],
+        u => bend * (1 - u) ** 2 + 3 * sin(u * 5 + phase + i) + 3, u => w * sin(PI * u));
+    }
+    const x = step * .5 + 14 * sin(phase);
+    glow(c, x, 0, 29, 13, "#ce73ff");
+    brush(c, x - 25, 50, "#fff4ff", u => 1 - 2 * u, u => 1.55 * sin(PI * u));
+  });
+  for (const [width, color] of [[3, "#b365ffa0"], [1.5, "#eaaaff"], [.75, "#fffaff"]])
+    brush(c, 0, circumference, color, () => 0, () => width);
+}
+
 const waves = {
+  677: siphonWave,
   269: roarWave, 297: sinewWave, 350: waterWave, 362: (c, t) => inkWave(c, 362, t),
   366: scaleWave, 390: solarWave, 505: starWave, 529: mirrorWave, 533: featherWave,
   537: silkWave, 593: venomWave, 613: blossomWave, 617: rosaryWave, 657: reversalWave,

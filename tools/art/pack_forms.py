@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from tools.art.pack_battle_vfx import (
-    CHAIN, RING, ROOT, HiDpiFrames, encode, read_packaged_clips, set_spark_orientation, write_vfx_zip,
+    CHAIN, PHASES, RING, ROOT, HiDpiFrames, encode, read_packaged_clips, set_spark_orientation, write_vfx_zip,
 )
 from tools.content.chess_yaml_data import load_magics
 
@@ -24,7 +24,7 @@ CHAINS = {
     485: ([82, 232, 163], 12),   # 持瑤琴
     557: ([238, 78, 105], 10),   # 陰陽倒亂刃
     489: (None, 11),              # 銀索金鈴
-    285: (None, 12),              # 吸星大法
+    285: (None, 12),              # Shared star art and collapse for the siphon ring.
     241: (None, 10),              # 逆運真經
     493: ([180, 113, 255], 11),  # 九陰神功
     378: ([44, 222, 149], 11),   # 玉簫劍法
@@ -50,6 +50,7 @@ RINGS = {
     505: ([103, 129, 255], 61, -.14, 2),
     366: ([245, 167, 53], 58, .135, 2),
     297: ([237, 211, 141], 50, -.05, 2),
+    677: ([185, 105, 255], 68, .14, 1),  # 吸星大法
 }
 
 
@@ -61,7 +62,15 @@ def layers(eft):
 
 def pack(scratch, destination, eft):
     target = destination / f'{eft}.zip'
-    meta, clips = read_packaged_clips(target)
+    if eft == 677 and not target.exists():
+        # Retain the old star cast and collapse without carrying over the chain delivery.
+        meta, clips = read_packaged_clips(destination / '285.zip')
+        clips = {phase: clips['chainImpact' if phase == 'impact' else phase] for phase in PHASES}
+        meta['phases'] = {phase: meta['phases'][phase] for phase in PHASES}
+        meta.pop('sparkTurns', None)
+        meta.pop('chainImpactFrames', None)
+    else:
+        meta, clips = read_packaged_clips(target)
     if eft in RINGS:
         meta['light'], width, turns, cycles = RINGS[eft]
         meta['ring'] = dict(width=width, turns=turns, cycles=cycles)

@@ -32,7 +32,7 @@ int restoreBattleHp(BattleRuntimeState& state, BattleRuntimeUnitRecord& target, 
     return restored;
 }
 
-int changeBattleMp(const BattleRuntimeState& state, BattleRuntimeUnitRecord& target, int delta)
+int changeBattleMp(const BattleRuntimeState& state, BattleRuntimeUnitRecord& target, int delta, int recoveryLimit)
 {
     auto& vitals = target.vitals;
     if (delta > 0)
@@ -42,7 +42,7 @@ int changeBattleMp(const BattleRuntimeState& state, BattleRuntimeUnitRecord& tar
         assert(bonus >= 0);
         // Keep the original floating-point rounding, limiting the gain before narrowing.
         const double gain = delta * (1.0 + bonus / 100.0);
-        delta = static_cast<int>(std::min<double>(gain, vitals.maxMp - vitals.mp));
+        delta = static_cast<int>(std::min<double>(gain, std::min(recoveryLimit, vitals.maxMp - vitals.mp)));
     }
     const int before = vitals.mp;
     vitals.mp = std::max(0, before + delta);

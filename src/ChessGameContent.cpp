@@ -510,6 +510,8 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     typed.radiusUnits, typed.targetCount);
             else if constexpr (std::is_same_v<T, HealAttackerByMissingMpAction>)
                 return stateHash(15, typed.mpCeiling);
+            else if constexpr (std::is_same_v<T, StarSiphonAction>)
+                return stateHash(18, typed.drain, typed.restoreLimit, typed.hpPerMp, typed.attackPerMp, typed.attackLimit);
             else if constexpr (std::is_same_v<T, GenerateClonesAction>)
                 return stateHash(9, typed.count);
             else if constexpr (std::is_same_v<T, PreventDeathAction>)
