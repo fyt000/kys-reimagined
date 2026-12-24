@@ -5,6 +5,7 @@
 #include "BattleLogSegments.h"
 #include "BattleMath.h"
 #include "BattleResourceRules.h"
+#include "BattleRuntimeEffects.h"
 #include "BattleVariantUtil.h"
 #include "BattleRuntimeState.h"
 
@@ -416,6 +417,13 @@ bool applyStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadat
     {
         CoreDetail::appendEffectStatusLogEvents(state, frameContext->output.logEvents, metadata, command, result, frame);
         queueStatusApplyCue(*frameContext, metadata, command.status, command.stacks, result);
+        if (result.applied && command.status == BattleStatusKind::Blinded && isYueSwordEffect(state, metadata.binding))
+        {
+            frameContext->output.visualEvents.push_back({.type = BattleVisualEventType::Disarm,
+                .sourceUnitId = metadata.binding.ownerUnitId, .targetUnitId = record.id,
+                .durationFrames = 21, .position = record.motion.position,
+                .skillMagicType = record.actionPlan ? record.actionPlan->normalSkill.magicType : 1});
+        }
     }
     return result.applied;
 }

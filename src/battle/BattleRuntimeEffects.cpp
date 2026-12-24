@@ -1,4 +1,5 @@
 #include "BattleRuntimeEffects.h"
+#include "../ChessVfxIds.h"
 
 #include "BattleRuntimeState.h"
 #include "BattleAreaEffectSystem.h"
@@ -137,6 +138,13 @@ EffectUnitSnapshot makeEffectUnitSnapshot(const BattleRuntimeUnitRecord& record)
         return isNegativeBattleStatus(status.kind);
     });
     return result;
+}
+
+bool isYueSwordEffect(const BattleRuntimeState& state, const EffectSourceBinding& source)
+{
+    if (source.kind != EffectSourceKind::Magic) return false;
+    const auto& plan = state.units.require(source.ownerUnitId).actionPlan;
+    return plan && plan->ultimateSkill.id == source.sourceId && plan->ultimateSkill.visualEffectId == VFX_YUE_SWORD;
 }
 
 void appendRuntimeMagicEffectRules(

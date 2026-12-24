@@ -51,6 +51,8 @@ inline constexpr int BattleLionRoarFrames = 50;
 inline constexpr float BattleChainHeight = BattleQiHeight - 18;
 inline constexpr float BattleQiBodyLength = 150.0f;
 
+enum class BattleSwordCue { None, Departure, Arrival, FallingLeaf, Disarm, Miss, Intercept };
+
 struct BattleAttackEffect
 {
     Pointf Pos;
@@ -86,6 +88,8 @@ struct BattleAttackEffect
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
     bool ReturnWind{};
+    BattleSwordCue SwordCue{};
+    int WeaponType{};
     int ImpactFrames{ };
     bool HoldPiercingContact{};
 
@@ -342,7 +346,7 @@ inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const
 inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const BattleAttackEffect& effect, Pointf position)
 {
     using KysChess::Battle::BattleAttackForm;
-    if (effect.ReturnWind) return;
+    if (effect.ReturnWind || effect.SwordCue != BattleSwordCue::None) return;
     const auto color = battleAttackLightColor(effect);
     const float alpha = battleAttackRenderAlpha(effect) / 255.0f * battleFormVfxScale(effect.AttackForm);
     if (alpha == 0) return;
@@ -475,6 +479,10 @@ struct BattleRoleEchoEffect
     int TotalFrame = 1;
     int Alpha = BattleRoleEchoInitialAlpha;
     float Offset = BattleRoleEchoOffset;
+    std::optional<Pointf> FixedOrigin;
+    Pointf Facing;
+
+    Color tint() const { return FixedOrigin ? Color{115, 255, 198, 255} : battleRoleEchoTint(); }
 };
 
 inline int battleRoleEchoRenderAlpha(const BattleRoleEchoEffect& effect)

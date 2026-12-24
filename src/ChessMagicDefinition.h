@@ -19,6 +19,7 @@ struct ChessMagicDefinition
     int BattleVisualEffectID = -1;
     int AttackSoundID = -1;
     int HitSoundID = -1;
+    int UltimateOpeningMpPct{};
 };
 
 }

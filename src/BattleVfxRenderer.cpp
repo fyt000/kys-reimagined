@@ -187,8 +187,9 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
         }
         return result;
     }();
+    const bool bamboo = id == VFX_YUE_SWORD;
     const int count = ink ? maxFlecks : sun ? 46 : dust ? 28 : id == VFX_DIVINE_LIGHT ? 25 : 18;
-    const float length = petals ? 3.6f : (ink || sun || dust) ? 2.f : 1.f;
+    const float length = bamboo ? 5.f : petals ? 3.6f : (ink || sun || dust) ? 2.f : 1.f;
     const float width = petals ? 1.7f : dust ? .74f : 1.f;
     const auto baseColor = battleAttackLightColor(effect);
     Flecks<maxFlecks> flecks;
@@ -321,8 +322,12 @@ void BattleSynergyVfx::prepare(const BattleSceneRenderCommon& common, const Batt
             frost(*ice, origin);
     }
     for (const auto& attack : attacks)
+    {
         if (attack.ReturnWind && common.effectVisibleInFog(units, attack, attack.Pos, preview))
             wind(attack);
+        if (attack.SwordCue != BattleSwordCue::None && common.visibleInFog(attack.Pos, preview))
+            sword(attack);
+    }
     std::ranges::stable_sort(quads_, {}, &Quad::depth);
 }
 
@@ -483,6 +488,111 @@ void BattleSynergyVfx::frost(const BattleFrost& ice, Pointf origin)
             sample.alpha *= .71f;
         }
         stroke(arc, {.88f, .99f, 1, 1});
+    }
+}
+
+void BattleSynergyVfx::sword(const BattleAttackEffect& effect)
+{
+    constexpr SDL_FColor jade{.29f, .95f, .67f, 1}, ivory{1, 1, .86f, 1};
+    constexpr SDL_FColor gold{1, .76f, .34f, 1}, steel{.74f, .93f, 1, 1};
+    const float t = float(effect.Frame) / effect.TotalFrame;
+    const float fade = std::min(1.f, (1 - t) * 3);
+    const auto origin = effect.Pos;
+    const Pointf up{0, 0, 1};
+    const auto line = [&](Pointf from, Pointf to, float width, SDL_FColor color, float alpha)
+    {
+        stroke(std::array{Sample{from, width, alpha}, Sample{to, width, alpha}}, color);
+    };
+    const auto leaf = [&](Pointf p, float angle, float length)
+    {
+        const auto axis = right_ * std::cos(angle) + up * std::sin(angle);
+        const auto bend = up * std::cos(angle) - right_ * std::sin(angle);
+        const auto mid = p + bend * (length * .10f);
+        stroke(std::array{Sample{p - axis * (.5f * length), .2f, fade},
+            Sample{mid, length * .21f, fade}, Sample{p + axis * (.5f * length), .2f, fade}}, jade);
+        line(mid - axis * (.41f * length), mid + axis * (.35f * length), 1.4f, ivory, fade);
+    };
+    if (effect.SwordCue == BattleSwordCue::Intercept)
+    {
+        const auto p = origin + up * BattleQiHeight;
+        const auto cut = right_ * 18 + up * 15;
+        line(p - cut, p + cut, 3 * (1 - t), ivory, 1 - t);
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto axis = right_ * std::cos(i * 2.4f) + up * std::sin(i * 2.4f);
+            line(p + axis * (21 * t), p + axis * (21 * t + 6), 1.8f, gold, 1 - t);
+        }
+        return;
+    }
+    if (effect.SwordCue == BattleSwordCue::Miss)
+    {
+        leaf(origin + right_ * (54 * t - 27) + up * (62 - 21 * t), .7f - 2 * t, 27);
+        return;
+    }
+    if (effect.SwordCue != BattleSwordCue::Disarm)
+    {
+        const bool home = effect.SwordCue == BattleSwordCue::FallingLeaf;
+        const float radius = home ? 33 : 17 + 22 * t;
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto point = [&](int k) {
+                const float a = k * std::numbers::pi_v<float> * .5f;
+                return origin + Pointf{std::cos(a) * radius, std::sin(a) * radius, 2};
+            };
+            line(point(i), point(i + 1), 2.4f, gold, home ? .84f : 1 - t);
+            line(origin + (point(i) - origin) * .72f, origin + (point(i + 1) - origin) * .72f,
+                2, jade, home ? .95f : 1 - t);
+        }
+        if (home)
+            leaf(origin + up * (104 - 59 * t) + right_ * (16 * std::sin(t * 5)), .82f * std::sin(t * 8), 30);
+        else
+            for (int i = 0; i < 5; ++i)
+            {
+                const float a = i * 2.4f + t;
+                leaf(origin + right_ * (radius * std::cos(a)) + up * (28 + 25 * std::sin(a) + 31 * t), a, 16);
+            }
+        return;
+    }
+
+    // Toss the silhouette sideways so the weapon stays clear of the fighter's face.
+    const float side = effect.TargetUnitId % 2 ? -1.f : 1.f;
+    const float angle = side * (.4f + 4.5f * t);
+    const auto shaft = up * std::cos(angle) + right_ * std::sin(angle);
+    const auto cross = right_ * std::cos(angle) - up * std::sin(angle);
+    const auto p = origin + right_ * (side * (17 + 47 * t)) + up * (55 + 188 * t - 235 * t * t);
+    switch (effect.WeaponType)
+    {
+    case 2: // Straight sword
+    case 3: // Sabre
+    {
+        const bool curved = effect.WeaponType == 3;
+        const auto tip = p + shaft * 36 + cross * (curved ? 10 : 0);
+        const auto mid = p + shaft * 21;
+        stroke(std::array{Sample{p, 4, fade}, Sample{mid, curved ? 7.f : 4.f, fade}, Sample{tip, .2f, fade}}, steel);
+        line(p, mid, 1.7f, ivory, fade);
+        line(mid, tip, 1.7f, ivory, fade);
+        line(p - cross * 8, p + cross * 8, 3, gold, fade);
+        line(p, p - shaft * 11, 3, gold, fade);
+        break;
+    }
+    case 4:
+        line(p - shaft * 28, p + shaft * 28, 4, gold, fade);
+        for (int sign : {-1, 1}) line(p + shaft * (sign * 23), p + shaft * (sign * 29), 4, ivory, fade);
+        break;
+    case 5:
+        for (int i = -1; i <= 1; ++i)
+        {
+            const auto base = p + cross * (i * (4 + 16 * t));
+            line(base, base + shaft * 22 + cross * (i * 6), 2, steel, fade);
+        }
+        break;
+    default: // An unarmed strike breaks into five streaks.
+        for (int i = -2; i <= 2; ++i)
+        {
+            const auto base = p + cross * (i * (3 + 7 * t));
+            line(base, base + shaft * (23 - 4 * std::abs(i)) + cross * (i * 2), 3.5f, gold, fade);
+            line(base - shaft * 2, base - shaft * 11, 5, gold, fade * (1 - t));
+        }
     }
 }
 

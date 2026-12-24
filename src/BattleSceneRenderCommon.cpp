@@ -538,13 +538,13 @@ std::optional<BattleRoleEchoRenderState> BattleSceneRenderCommon::roleEchoRender
     const BattleRoleEchoEffect& effect)
 {
     assert(effect.SourceUnitId >= 0);
-    assert(effect.TargetUnitId >= 0);
 
     const auto& source = units.requireRuntimeUnit(effect.SourceUnitId);
     if (!source.alive)
     {
         return std::nullopt;
     }
+    if (effect.FixedOrigin) return BattleRoleEchoRenderState{&source, *effect.FixedOrigin, effect.Facing};
     const auto& target = units.requireRuntimeUnit(effect.TargetUnitId);
     auto facing = target.motion.position - source.motion.position;
     if (facing.norm() <= 0.01)

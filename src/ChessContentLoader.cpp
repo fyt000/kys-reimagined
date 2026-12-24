@@ -196,6 +196,16 @@ bool loadStaticMagics(
                 }
             }
             definition.BattleProjectileSpeedPct = entry["彈速"].as<int>();
+            if (const auto opening = entry["絕招開場內力百分比"])
+            {
+                definition.UltimateOpeningMpPct = opening.as<int>();
+                if (definition.UltimateOpeningMpPct < 0 || definition.UltimateOpeningMpPct > 100)
+                {
+                    emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                        std::format("武功 {} 絕招開場內力百分比須介於 0 至 100", definition.ID));
+                    return false;
+                }
+            }
             definition.BattleVisualEffectID = entry["特效ID"].as<int>();
             definition.AttackSoundID = entry["出招音效"].as<int>();
             definition.HitSoundID = entry["命中音效"].as<int>();

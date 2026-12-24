@@ -612,6 +612,38 @@ TEST_CASE("BattleAttackSystem_TrackingProjectileStopsSteeringAfterFirstThroughHi
     CHECK(world.active[0].state.velocity.y == Catch::Approx(0.0f));
 }
 
+TEST_CASE("Expanding rings intercept moving enemy shots only at the wavefront",
+    "[battle][attack][projectile_sweep][yue]")
+{
+    auto world = attackWorld();
+    const auto units = runtimeUnits({unit(1, 0, 500, 0), unit(2, 1, 600, 0)});
+    auto ring = attack(10, 1, 50, 0);
+    ring.state.delivery = BattleAttackDelivery::Effect;
+    ring.state.attackForm = BattleAttackForm::Ring;
+    ring.state.travelOrigin = {};
+    ring.state.velocity = {20, 0};
+    ring.state.projectileClearRadiusPct = 100;
+    world.addAttack(std::move(ring));
+    auto crossing = attack(11, 2, 0, -120);
+    crossing.state.velocity = {0, 240};
+    world.addAttack(std::move(crossing));
+    world.addAttack(attack(12, 2, 0, 40));
+    world.addAttack(attack(13, 2, 0, 71));
+    world.addAttack(attack(14, 1, 0, 60));
+    auto contact = attack(15, 2, 0, 60);
+    contact.state.delivery = BattleAttackDelivery::Contact;
+    world.addAttack(std::move(contact));
+    auto escaping = attack(16, 2, 0, 60);
+    escaping.state.velocity = {0, 30};
+    world.addAttack(std::move(escaping));
+    const auto frame = world.tick(units);
+    CHECK(world.hasEvent(frame, BattleAttackEventType::ProjectileCleared, 11));
+    REQUIRE(world.active[1].ringIntercept);
+    CHECK(world.active[1].ringIntercept->y == Catch::Approx(-120.0 + 240.0 * 70 / 260));
+    for (int id = 12; id <= 16; ++id)
+        CHECK_FALSE(world.hasEvent(frame, BattleAttackEventType::ProjectileCleared, id));
+}
+
 TEST_CASE("BattleAttackSystem_ProjectileSweepClearsEveryEnemyBeforeContact",
           "[battle][attack][unit][projectile_sweep]")
 {

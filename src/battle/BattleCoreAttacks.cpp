@@ -284,6 +284,10 @@ bool preventContact(BattleRuntimeState& state, BattleFrameContext& frame, const 
         if (guard == PreventContactAction::OutgoingCast)
         {
             state.castLifecycle.suppressContacts(attack.cast.castId);
+            if (isYueSwordEffect(state, spent->binding))
+                frame.output.visualEvents.push_back({.type = BattleVisualEventType::LeafMiss,
+                    .sourceUnitId = spent->binding.ownerUnitId, .targetUnitId = holderId,
+                    .durationFrames = 12, .position = holder.motion.position});
             log = {.sourceUnitId = holderId, .targetUnitId = event.unitId};
         }
         CoreDetail::appendStatusConsumptionLog(state, frame.output.logEvents, *spent, state.movement.frame, log);

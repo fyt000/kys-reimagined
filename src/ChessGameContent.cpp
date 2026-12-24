@@ -74,6 +74,7 @@ auto magicContentView(const ChessMagicDefinition& magic)
         magic.Melee.blinkReachUnits,
         magic.AttackForm,
         magic.BattleProjectileSpeedPct,
+        magic.UltimateOpeningMpPct,
     };
 }
 
@@ -467,7 +468,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 constexpr bool repeat = std::is_same_v<T, FreeRepeatAction>;
                 constexpr auto propagation = repeat ? CastPropagationPolicy::SuppressUltimateRules : CastPropagationPolicy::SourceRules;
                 return hash(11, cost, delivery.rangeMode, delivery.projectileSpeedPct, delivery.travelUnitsOverride,
-                    delivery.travelPct, delivery.additionalProjectiles, static_cast<int>(delivery.mobility),
+                    delivery.travelPct, delivery.additionalProjectiles, static_cast<int>(delivery.mobility), delivery.returnBlinkFrames,
                     automatic, std::optional<ChessSha256>{}, repeat, static_cast<int>(propagation));
             }
             else if constexpr (std::is_same_v<T, AddStunLayersAction>)

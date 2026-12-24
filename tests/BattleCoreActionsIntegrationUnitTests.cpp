@@ -2,6 +2,7 @@
 #include "battle/BattlePresentation.h"
 #include "EffectCommandTestHelpers.h"
 #include "battle/BattleCore.h"
+#include "ChessVfxIds.h"
 #include "battle/BattleCoreEffects.h"
 #include "battle/BattleMath.h"
 #include "BattleCoreTestHelpers.h"
@@ -102,6 +103,119 @@ TEST_CASE("Blink teleports at release and flanks follow the new facing", "[battl
             CHECK(direction.x * left.x + direction.y * left.y == Catch::Approx(side * 0.5));
         }
     }
+}
+
+TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave at release",
+    "[battle][core][blink][yue]")
+{
+    const Pointf start{2304, 720};
+    auto state = testBattle({runtimeUnitSnapshot(0, 0, 1000, start),
+        runtimeUnitSnapshot(1, 1, 10000, {2304, 1152}),
+        runtimeUnitSnapshot(2, 1, 10000, {2304, 2232}),
+        runtimeUnitSnapshot(3, 1, 10000, {2304, 2376})});
+    auto& plan = configureActionPlan(state);
+    plan.ultimateSkill.form = BattleAttackForm::Ring;
+    plan.ultimateSkill.visualEffectId = VFX_YUE_SWORD;
+    plan.ultimateSkill.projectileSpeedMultiplierPct = 220;
+    state.castGeometry.projectileSpeed = 10.8;
+    state.attacks.tagConfig.ring.ultimateRadiusUnits = 290;
+    state.movement.terrain.resize(64);
+    for (auto& unit : state.units.all()) unit.stats.speed = 0;
+    auto& caster = state.units.require(0);
+    caster.vitals.mp = caster.vitals.maxMp;
+    caster.animation = {};
+    const auto rules = namedRules("[{類型: 驚鴻一現, 擴散半徑加成百分比: 20, 返回幀數: 15}]");
+    state.effectRules.append(testOwnerRuleBinding(state, 0, 52), rules);
+    state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = plan.ultimateSkill.id,
+        .ownerUnitId = 0, .sourceTeam = 0}, namedRules("[{類型: 劍圈清除敵彈}, {類型: 命中使下次出招落空, 次數: 1}]"));
+    addTestCastMobilityRule(state, 0, CastMobilityPolicy::DashAttack);
+    bool occupied = false;
+    bool noLanding = false;
+    SECTION("normal return") {}
+    SECTION("an enemy occupies the origin") { occupied = true; }
+    SECTION("the weapon takes priority over regular blinks")
+    {
+        addTestCastMobilityRule(state, 0, CastMobilityPolicy::BlinkAttack);
+    }
+    SECTION("no cells near an enemy are walkable") { noLanding = true; }
+    SECTION("no cell is available at release")
+    {
+        noLanding = true;
+        occupied = true;
+    }
+    SECTION("automatic release leaves the opening unused")
+    {
+        caster.vitals.mp = 0;
+        addTestPeriodicAutoUltimateRule(state, 0);
+        const auto frame = runBattleFrame(state);
+        REQUIRE_FALSE(state.pending.attacks.empty());
+        CHECK_FALSE(caster.usedReturnBlink);
+        CHECK_FALSE(caster.blinkReturn);
+        CHECK_FALSE(hasVisualEvent(frame, BattleVisualEventType::BlinkDeparture));
+        return;
+    }
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    CHECK_FALSE(caster.usedReturnBlink);
+    CHECK(caster.pendingCast->skillPlan.travelPct == 120);
+    if (noLanding)
+    {
+        state.movement.terrain.resize(64, false);
+        if (!occupied)
+        {
+            state.movement.terrain.setWalkable(0, 0, true);
+            state.movement.terrain.setWalkable(caster.grid.x, caster.grid.y, true);
+        }
+    }
+    const auto release = runToRelease(state);
+    if (noLanding)
+    {
+        CHECK_FALSE(caster.blinkReturn);
+        CHECK_FALSE(caster.usedReturnBlink);
+        CHECK(caster.slideRetreat);
+        CHECK(caster.invincible == 0);
+        CHECK_FALSE(hasVisualEvent(release, BattleVisualEventType::BlinkDeparture));
+        CHECK(pointDistance(start, caster.motion.position) < 1);
+        return;
+    }
+    REQUIRE(caster.blinkReturn);
+    CHECK(caster.usedReturnBlink);
+    CHECK_FALSE(caster.blinkTargetsWeakest);
+    CHECK_FALSE(caster.slideRetreat);
+    CHECK(caster.invincible == 15);
+    CHECK(hasVisualEvent(release, BattleVisualEventType::BlinkDeparture));
+    CHECK(pointDistance(caster.motion.position, {2304, 2304}) < 1);
+    REQUIRE(state.attacks.active.size() == 1);
+    const auto center = state.attacks.active.front().state.travelOrigin;
+    CHECK(pointDistance(center, caster.motion.position) < 1);
+    CHECK(state.attacks.active.front().state.totalFrame == 15);
+    CHECK(state.attacks.active.front().state.projectileClearRadiusPct == 100);
+    if (occupied) state.units.setPosition(1, start, state.gridTransform);
+    int disarms = 0;
+    for (int i = 1; i < 15; ++i)
+    {
+        const auto frame = runBattleFrame(state);
+        disarms += static_cast<int>(std::ranges::count(frame.visualEvents, BattleVisualEventType::Disarm,
+            &BattleVisualEvent::type));
+        CHECK(pointDistance(caster.motion.position, center) < 1);
+        CHECK(caster.invincible == 15 - i);
+    }
+    CHECK(disarms == 2);
+    const auto returned = runBattleFrame(state);
+    CHECK(hasVisualEvent(returned, BattleVisualEventType::BlinkReturn));
+    CHECK_FALSE(caster.blinkReturn);
+    CHECK(caster.invincible == 0);
+    const auto distance = pointDistance(start, caster.motion.position);
+    CHECK(distance == Catch::Approx(occupied ? std::sqrt(2.0) * SceneTileWidth : 0.0));
+    caster.animation = {};
+    caster.vitals.mp = caster.vitals.maxMp;
+    state.units.setPosition(1, caster.motion.position + Pointf{90, 0}, state.gridTransform);
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    CHECK(caster.pendingCast->skillPlan.travelPct == 120);
+    const auto second = runToRelease(state);
+    CHECK_FALSE(hasVisualEvent(second, BattleVisualEventType::BlinkDeparture));
+    CHECK_FALSE(caster.blinkReturn);
 }
 
 TEST_CASE("Blink pursues the weakest vulnerable enemy on alternating casts", "[battle][core][blink]")

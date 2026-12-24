@@ -44,7 +44,7 @@ BattleMovementUnit movementPlanUnit(const BattleRuntimeState& state, BattleRunti
         .motion = record.motion,
         .agent = record.movement,
         .speed = speed,
-        .immobilized = record.controlled(),
+        .immobilized = record.controlled() || record.blinkReturn.has_value(),
         .retreat = retreat.has_value(),
         .retreatWithin = retreat && !retreat->closeRange ? retreat->reach * 0.65 : 0.0,
         .canAttack = record.animation.cooldown == 0,

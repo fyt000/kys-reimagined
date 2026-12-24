@@ -1312,6 +1312,43 @@ TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeath
     CHECK(fixture.areaEffects.areas.empty());
 }
 
+TEST_CASE("Blink echoes and sword cues stay at their event positions until their own expiry",
+    "[battle][scene_frame_applier][yue]")
+{
+    ApplierFixture fixture;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {
+        {.type = BattleVisualEventType::BlinkDeparture, .sourceUnitId = 0, .durationFrames = 15,
+            .position = {19, 25}, .velocity = {0, 1}, .travelTarget = {211, 302}},
+        {.type = BattleVisualEventType::Disarm, .sourceUnitId = 0, .targetUnitId = 1, .durationFrames = 21,
+            .position = {214, 301}, .skillMagicType = 3},
+        {.type = BattleVisualEventType::LeafMiss, .sourceUnitId = 0, .targetUnitId = 1, .durationFrames = 12,
+            .position = {88, 101}},
+    };
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.roleEchoEffects.size() == 1);
+    const auto& echo = fixture.roleEchoEffects.front();
+    REQUIRE(echo.FixedOrigin);
+    CHECK(echo.FixedOrigin->x == 19);
+    CHECK(echo.Facing.y == 1);
+    REQUIRE(fixture.attackEffects.size() == 4);
+    CHECK(fixture.attackEffects[0].SwordCue == BattleSwordCue::FallingLeaf);
+    CHECK(fixture.attackEffects[0].Pos.x == 19);
+    CHECK(fixture.attackEffects[1].SwordCue == BattleSwordCue::Arrival);
+    CHECK(fixture.attackEffects[1].Pos.x == 211);
+    CHECK(fixture.attackEffects[2].WeaponType == 3);
+    CHECK(fixture.attackEffects[3].SwordCue == BattleSwordCue::Miss);
+    for (int i = 0; i < 15; ++i)
+    {
+        advanceBattlePresentationEffects(fixture.attackEffects, true);
+        advanceBattleRoleEchoEffects(fixture.roleEchoEffects, true);
+    }
+    CHECK(fixture.roleEchoEffects.empty());
+    REQUIRE(fixture.attackEffects.size() == 1);
+    CHECK(fixture.attackEffects.front().SwordCue == BattleSwordCue::Disarm);
+    CHECK(fixture.attackEffects.front().Pos.y == 301);
+}
+
 TEST_CASE("BattleSceneFrameApplier_StoresRoleAttackEchoWithoutChangingRuntimeAnimation", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;

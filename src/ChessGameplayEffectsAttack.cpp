@@ -290,6 +290,22 @@ struct TargetAreaPureDamage : EffectFields
     }
 };
 
+struct RingClearProjectiles : EffectFields
+{
+    static constexpr std::string_view Name = "劍圈清除敵彈";
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.event = EffectEvent::AttackCommitted,
+            .selector = EffectSelector{.kind = EffectSelectorKind::OriginalAttackTarget},
+            .actions = {ModifyAttackAction{{.projectileClearRadiusPct = 100}}}}};
+    }
+    std::string describe(EffectDescriptionContext) const
+    {
+        return "劍圈向外擴散，清除沿途碰到的敵方彈道（含絕招）";
+    }
+};
+
 struct ClearEnemyProjectiles : EffectFields
 {
     static constexpr std::string_view Name = "貫穿清除敵彈";
@@ -811,6 +827,25 @@ struct ChanceHitTrackingAttack : EffectFields
     }
 };
 
+struct ReturningUltimateBlink : EffectFields
+{
+    static constexpr std::string_view Name = "驚鴻一現";
+    int 擴散半徑加成百分比 = field({"擴散半徑加成百分比", 1, 1000});
+    int 返回幀數 = field({"返回幀數", 1, 3600});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.event = EffectEvent::CastPlanned,
+            .conditions = {IsUltimateCondition{}},
+            .actions = {CastDeliveryAction{.travelPct = 100 + 擴散半徑加成百分比, .returnBlinkFrames = 返回幀數}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        return std::format("驚鴻一現：絕招擴散半徑+{}%。每場首次主動施放絕招時閃入敵人最密集處，{}後返回原位，期間無敵",
+            擴散半徑加成百分比, style.duration(返回幀數));
+    }
+};
+
 struct BlinkAttack : EffectFields
 {
     static constexpr std::string_view Name = "閃擊";
@@ -975,6 +1010,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<ChanceExecuteWounded>());
     entries.push_back(registration<TargetAreaPureDamage>());
     entries.push_back(registration<ClearEnemyProjectiles>());
+    entries.push_back(registration<RingClearProjectiles>());
     entries.push_back(registration<DelayedSameTargetAttacks>());
     entries.push_back(registration<AttackOrdinalStun>());
     entries.push_back(registration<MatchingAllyFollowup>());
@@ -998,6 +1034,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<FanWaveCast>());
     entries.push_back(registration<ChanceHitTrackingAttack>());
     entries.push_back(registration<BlinkAttack>());
+    entries.push_back(registration<ReturningUltimateBlink>());
     entries.push_back(registration<CastClones>());
     entries.push_back(registration<MpRatioDamage>());
     entries.push_back(registration<BouncingAttacks>());

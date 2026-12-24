@@ -338,18 +338,25 @@ void BattleAttackState::clearProjectilesAlongPaths(const BattleRuntimeUnits& uni
     };
     for (const auto& sweep : active)
     {
-        if (!sweep.state.projectileClearRadiusPct || !flying(sweep)) continue;
+        const bool ring = sweep.state.attackForm == BattleAttackForm::Ring && !sweep.finishReason;
+        if (!sweep.state.projectileClearRadiusPct || (!ring && !flying(sweep))) continue;
         const int team = units.require(sweep.state.attackSourceUnitId).team;
         const double radius = hitRadius * sweep.state.projectileClearRadiusPct / 100.0;
         for (auto& target : active)
         {
             if (!flying(target) || units.require(target.state.attackSourceUnitId).team == team) continue;
-            if (battleSegmentsWithinRadius(sweep.previousPosition, sweep.state.position,
-                    target.previousPosition, target.state.position, radius, true))
+            if (ring)
             {
-                target.frame = target.state.totalFrame;
-                target.finishReason = AttackFinishReason::ProjectileCleared;
+                const auto center = sweep.state.travelOrigin;
+                const auto hit = battleRingIntercept(center, (sweep.previousPosition - center).norm(),
+                    (sweep.state.position - center).norm(), target.previousPosition, target.state.position);
+                if (!hit) continue;
+                target.ringIntercept = hit;
             }
+            else if (!battleSegmentsWithinRadius(sweep.previousPosition, sweep.state.position,
+                    target.previousPosition, target.state.position, radius, true)) continue;
+            target.frame = target.state.totalFrame;
+            target.finishReason = AttackFinishReason::ProjectileCleared;
         }
     }
 }

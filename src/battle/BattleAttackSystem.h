@@ -127,6 +127,7 @@ struct BattleAttackInstance
     std::optional<BattleSpiralMotion> spiral;
     // Impact can end damage before the projectile's final presentation frame.
     std::optional<AttackFinishReason> finishReason;
+    std::optional<Pointf> ringIntercept;
     // Nearest contact at the back. Keep it there until its effects settle.
     std::vector<int> contactQueue;
 

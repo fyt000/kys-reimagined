@@ -1,6 +1,6 @@
 // A melee hit shares its origin with the hand or weapon. +X points into
 // the strike. The renderer rotates the finished layers together in battle.
-const { brush, dot, glow, shard } = require("./paint_brushes.cjs");
+const { brush, dot, glow, leaf, shard } = require("./paint_brushes.cjs");
 const {
   clamp, open, at, gradient, stroke, cut, arc, petal,
   jade, gold, pearl, steel, scarlet, ruby, ice, mist, surf,
@@ -559,6 +559,21 @@ function wujiFist(c, p) {
   });
 }
 
+function bambooTip(c, p) {
+  const t = open(p), width = 1 - p;
+  glow(c, 0, 0, 14 * width, 13 * width, "#ffcc68");
+  for (let i = 0; i < 4; ++i) {
+    at(c, 0, 0, -.43 + i * PI / 2, () => {
+      const reach = i % 2 ? 14 : 31;
+      brush(c, -1, reach * (1 - .48 * p), "#fff8c9", () => 0, u => 2.4 * width * (1 - u));
+    });
+  }
+  for (let i = -1; i <= 1; ++i) {
+    leaf(c, i * t * 23, -t * (16 - i * 5) + p * p * 26,
+      i * .86 - .52 + 2 * t, 20 - p * 8, 2.9 * width, ["#075347", "#88fbb7", "#fffed1"]);
+  }
+}
+
 module.exports = {
   224: vajraPalm,
   241: ironFist,
@@ -582,4 +597,5 @@ module.exports = {
   589: dissolve,
   601: scarletPalm,
   661: wujiFist,
+  669: bambooTip,
 };

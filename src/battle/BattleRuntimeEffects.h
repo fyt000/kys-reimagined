@@ -11,6 +11,8 @@ namespace KysChess::Battle
 struct BattleRuntimeState;
 struct BattleRuntimeUnitRecord;
 
+bool isYueSwordEffect(const BattleRuntimeState& state, const EffectSourceBinding& source);
+
 // Shared runtime attribute queries. effectAdjustedAttribute keeps the optional
 // event source so conditional rules evaluate in the caller's event context;
 // call sites without one use the -1 default.

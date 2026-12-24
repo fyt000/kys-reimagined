@@ -125,6 +125,14 @@ struct BattlePendingCastAction
     EffectCommands plannedAttackEffectCommands;
 };
 
+struct BattleBlinkReturn
+{
+    Point grid;
+    Pointf position;
+    Pointf facing;
+    int frame{};
+};
+
 struct BattleRuntimeUnitRecord final : BattleRuntimeUnit
 {
     BattleComboRuntimeFacts comboFacts;
@@ -135,6 +143,8 @@ struct BattleRuntimeUnitRecord final : BattleRuntimeUnit
     std::optional<SlideRetreat> slideRetreat;
     std::optional<BattlePendingCastAction> pendingCast;
     bool blinkTargetsWeakest{};
+    bool usedReturnBlink{};
+    std::optional<BattleBlinkReturn> blinkReturn;
     std::vector<BattleSourceShield> sourceShields;
     std::optional<BattleMeleeGuard> meleeGuard;
     std::optional<BattleGuardCharges> guardCharges;

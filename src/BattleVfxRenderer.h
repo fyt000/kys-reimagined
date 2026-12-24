@@ -56,6 +56,7 @@ private:
     void stroke(std::span<const Sample> path, SDL_FColor color);
     void frost(const BattleFrost& ice, Pointf origin);
     void wind(const BattleAttackEffect& effect);
+    void sword(const BattleAttackEffect& effect);
 
     Project project_;
     Depth depth_;

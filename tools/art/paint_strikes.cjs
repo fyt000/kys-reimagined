@@ -828,6 +828,8 @@ for (const pose of new Set(Object.values(styles).map(([kind]) => kind))) {
   }
 }
 // Tell the packer which layers to expect even if a rendered file is missing.
-console.log(JSON.stringify(Object.fromEntries(
-  Object.entries(styles).map(([id, [kind]]) => [id, kind === "emblem" ? "emblem" : "pose"]),
-)));
+require("./paint_yue_sword.cjs").strikes(process.argv[2]);
+console.log(JSON.stringify({
+  ...Object.fromEntries(Object.entries(styles).map(([id, [kind]]) => [id, kind === "emblem" ? "emblem" : "pose"])),
+  669: "pose",
+}));

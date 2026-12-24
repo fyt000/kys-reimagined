@@ -147,6 +147,11 @@ void appendProjectileEvents(const BattleAttackEvent& event, const BattleAttackSt
     case BattleAttackEventType::ProjectileCleared:
         gameplay.type = BattleGameplayEventType::ProjectileCleared;
         visual.type = BattleVisualEventType::ProjectileCleared;
+        if (attack.ringIntercept)
+        {
+            gameplay.position = visual.position = *attack.ringIntercept;
+            visual.fixedWorldPosition = true;
+        }
         break;
     case BattleAttackEventType::TargetLost:
         gameplay.type = BattleGameplayEventType::ProjectileTargetLost;

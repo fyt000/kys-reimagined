@@ -731,6 +731,7 @@ struct CastDeliveryAction
     int travelPct = 0;
     int additionalProjectiles = 0;
     CastMobilityPolicy mobility = CastMobilityPolicy::Preserve;
+    int returnBlinkFrames{};
 };
 
 struct AddStunLayersAction

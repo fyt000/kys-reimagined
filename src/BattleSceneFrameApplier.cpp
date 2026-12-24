@@ -148,6 +148,24 @@ void BattleSceneFrameApplier::applyVisualEvent(
     const KysChess::Battle::BattleVisualEvent& event) const
 {
     using KysChess::Battle::BattleVisualEventType;
+    const auto swordCue = [&](BattleSwordCue cue, Pointf position, int duration)
+    {
+        auto& effect = bindings_.attackEffects.emplace_back();
+        effect.SwordCue = cue;
+        effect.Pos = position;
+        effect.TotalFrame = duration;
+        effect.VisualTeam = resolveVisualTeam(event.sourceUnitId);
+        effect.SourceUnitId = event.sourceUnitId;
+        effect.TargetUnitId = event.targetUnitId;
+        if (cue == BattleSwordCue::Disarm)
+        {
+            // Hidden weapons have no magic category of their own. The two needle
+            // items take precedence over the fighter's normal attack silhouette.
+            constexpr int IceNeedles = 34, GoldNeedlePouch = 51;
+            const int weapon = bindings_.units.requireRuntimeUnit(event.targetUnitId).weaponId;
+            effect.WeaponType = weapon == IceNeedles || weapon == GoldNeedlePouch ? 5 : event.skillMagicType;
+        }
+    };
     switch (event.type)
     {
     case BattleVisualEventType::FloatingText:
@@ -163,6 +181,27 @@ void BattleSceneFrameApplier::applyVisualEvent(
         break;
     case BattleVisualEventType::RoleAttackEcho:
         spawnRoleAttackEcho(event);
+        break;
+    case BattleVisualEventType::BlinkDeparture:
+    case BattleVisualEventType::BlinkReturn:
+    {
+        auto& echo = bindings_.roleEchoEffects.emplace_back();
+        echo.SourceUnitId = event.sourceUnitId;
+        echo.FixedOrigin = event.position;
+        echo.Facing = event.velocity;
+        echo.TotalFrame = event.durationFrames;
+        echo.Alpha = 125;
+        swordCue(event.type == BattleVisualEventType::BlinkDeparture ? BattleSwordCue::FallingLeaf
+                                                                    : BattleSwordCue::Departure,
+            event.position, event.durationFrames);
+        swordCue(BattleSwordCue::Arrival, event.travelTarget, 10);
+        break;
+    }
+    case BattleVisualEventType::Disarm:
+        swordCue(BattleSwordCue::Disarm, event.position, event.durationFrames);
+        break;
+    case BattleVisualEventType::LeafMiss:
+        swordCue(BattleSwordCue::Miss, event.position, event.durationFrames);
         break;
     case BattleVisualEventType::ProjectileSpawned:
         spawnProjectile(event);
@@ -206,6 +245,8 @@ void BattleSceneFrameApplier::applyVisualEvent(
         break;
     case BattleVisualEventType::ProjectileTargetLost:
     case BattleVisualEventType::ProjectileCleared:
+        if (event.type == BattleVisualEventType::ProjectileCleared && event.fixedWorldPosition)
+            swordCue(BattleSwordCue::Intercept, event.position, 6);
         dissipateProjectile(event);
         break;
     case BattleVisualEventType::ProjectileBounced:
@@ -289,6 +330,12 @@ void BattleSceneFrameApplier::spawnRoleEffect(
         {
             effect.Pos = {};
             effect.TotalFrame = BattleLionRoarFrames;
+        }
+        else if (effect.VisualEffectId == KysChess::VFX_YUE_SWORD)
+        {
+            effect.Pos = {};
+            if (event.type == KysChess::Battle::BattleVisualEventType::RoleEffect && event.durationFrames > 0)
+                effect.TotalFrame = event.durationFrames;
         }
         effect.VisualTeam = unit->team;
         bindings_.attackEffects.push_back(std::move(effect));
@@ -675,6 +722,7 @@ void BattleSceneFrameApplier::dissipateProjectile(
     if (effect->WugongVfx)
     {
         auto dissipate = *effect;
+        if (event.fixedWorldPosition) dissipate.Pos = event.position;
         dissipate.WugongPhase = BattleVfxPhase::Dissipate;
         dissipate.Frame = 0;
         dissipate.TotalFrame = 6;

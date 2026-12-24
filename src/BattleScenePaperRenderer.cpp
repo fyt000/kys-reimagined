@@ -1708,7 +1708,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (const auto& echo : ctx.roleEchoEffects)
     {
         const auto render = BattleSceneRenderCommon::roleEchoRenderState(ctx.sceneUnits, echo);
-        if (!render || !ctx.common.unitVisibleInFog(ctx.sceneUnits, echo.SourceUnitId, ctx.isFormationPreview)) continue;
+        if (!render || !(echo.FixedOrigin ? ctx.common.visibleInFog(render->position, ctx.isFormationPreview)
+                : ctx.common.unitVisibleInFog(ctx.sceneUnits, echo.SourceUnitId, ctx.isFormationPreview))) continue;
         const auto& presentation = ctx.sceneUnits.requirePresentation(echo.SourceUnitId);
         auto echoFacing = presentation.paperFacing;
         const int faceTowards = echoFacing.update(render->facing, viewDir, paperRight, echo.ActType, echo.Frame);
@@ -1728,7 +1729,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.anchor = render->position;
         sprite.sortAnchor = render->position;
         sprite.alpha = static_cast<uint8_t>(std::clamp(battleRoleEchoRenderAlpha(echo), 0, 255));
-        sprite.color = battleRoleEchoTint();
+        sprite.color = echo.tint();
         dynamicSprites.push_back(sprite);
     }
 

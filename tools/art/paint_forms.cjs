@@ -222,6 +222,27 @@ function mirrorWave(c, time) {
   repeat(c, 6, time, (step, phase) => glint(0, 0, 9 - 3*pulse(phase), violet));
 }
 
+function bambooWave(c, time) {
+  // Leave dry-brush gaps behind a continuous, collision-aligned white edge.
+  ridge(c, "#54d9a831", "#44d79966", 6, time);
+  repeat(c, 9, time, (step, phase, j) => {
+    for (let i = 0; i < 4; ++i) {
+      const side = i % 2 ? -1 : 1;
+      brush(c, i * 9 - 24, step * (.92 - i * .11), ["#075347", "#64e7a0", "#b4ffcd", "#f5ffdf"][i],
+        u => side * (2 + i * 2.6 + 3 * sin(phase)) * sin(PI * u),
+        u => (i === 0 ? 5 : 1.2) * sin(PI * u));
+    }
+    c.translate(5 * cos(phase), 1.6 * sin(phase));
+    c.rotate(.06 * sin(phase));
+    const ink = ["#075347", "#52e4aa", "#ffffda"];
+    leaf(c, -22, 1, -.11, 58, 4.3, ink);
+    leaf(c, -8, 1, .36 + .12 * sin(phase), 39, 4, ink);
+    leaf(c, 1, -1, -.42 + .08 * cos(phase), 27, 2.8, ["#60dd95", "#ebffd9"]);
+    leaf(c, step * .53, 9 + 2 * sin(phase), -.2, 9 + j, 1.3, ["#c8ffb3"]);
+  });
+  ridge(c, "#8ffed6", "#fffde3", 1.28, time);
+}
+
 function featherWave(c, time) {
   repeat(c, 8, time, (step, phase, j) => {
     const k = j % 2 ? -1 : 1;
@@ -422,6 +443,7 @@ const waves = {
   269: roarWave, 297: sinewWave, 350: waterWave, 362: (c, t) => inkWave(c, 362, t),
   366: scaleWave, 390: solarWave, 505: starWave, 529: mirrorWave, 533: featherWave,
   537: silkWave, 593: venomWave, 613: blossomWave, 617: rosaryWave, 657: reversalWave,
+  673: bambooWave,
 };
 
 function wave(c, id, time) {

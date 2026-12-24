@@ -30,6 +30,10 @@ enum class BattleVisualEventType
     PullContact,
     ReturnWind,
     FrostBreak,
+    BlinkDeparture,
+    BlinkReturn,
+    Disarm,
+    LeafMiss,
 };
 
 enum class BattleRoleEffectType : std::uint8_t

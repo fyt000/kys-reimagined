@@ -343,6 +343,7 @@ Battle::BattleSetup BattleSetupFactory::build(
             unit.actionPlan->hasEquippedSkill = true;
             unit.actionPlan->normalSkill = skillSeed(*role, normal.first, normal.second);
             unit.actionPlan->ultimateSkill = skillSeed(*role, ultimate.first, ultimate.second);
+            unit.vitals.mp = unit.vitals.maxMp * ultimate.first->UltimateOpeningMpPct / 100;
         }
     }
 

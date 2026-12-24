@@ -150,6 +150,7 @@ const ModifyAttackAction* replacingProjectileFan(std::span<const EffectRule> rul
 
 struct StaticLoadoutCastProfile
 {
+    int ultimateTravelPct = 100;
     int attackSpeedBonusPct{};
     int speedFlatBonus{};
     int speedPercentBonus{};
@@ -158,6 +159,7 @@ struct StaticLoadoutCastProfile
 
 void accumulateStaticCastProfile(std::span<const EffectRule> rules, StaticLoadoutCastProfile& profile)
 {
+    profile.ultimateTravelPct = profile.ultimateTravelPct * castTravelPct(rules, true) / 100;
     for (const auto& rule : rules)
     {
         const bool unconditional = rule.conditions.empty()
@@ -567,11 +569,13 @@ ChessAbilityMetadata abilityMetadata(
         projectileFan = replacingProjectileFan(definition->rules, ultimate);
         accumulateStaticCastProfile(definition->rules, castProfile);
     }
+    if (ultimate && magic.UltimateOpeningMpPct > 0)
+        appendStandaloneDescriptionRow(effects, std::format("開場獲得內力上限的{}%", magic.UltimateOpeningMpPct));
     const auto settings = abilityDeliverySettings(magic, definition, rangeOverride);
     const bool hasConfiguredEffects = hasDescriptionRows(effects);
     const auto& tags = content.attackTags();
     const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount, tags);
-    const int travelPct = definition ? castTravelPct(definition->rules, ultimate) : 100;
+    const int travelPct = ultimate ? castProfile.ultimateTravelPct : 100;
     auto delivery = describeAttackDelivery(magic, settings, rules, tags, ultimate, travelPct, projectileFan);
     const auto operation = Battle::battleSkillOperation(delivery.form);
     const int effectiveSpeed = !stats ? 0

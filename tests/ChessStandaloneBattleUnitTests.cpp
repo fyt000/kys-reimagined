@@ -28,7 +28,7 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
     return rule;
 }
 
-std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4)
+std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4, int openingMpPct = 0)
 {
     ChessGameContentData data;
     data.difficulty = Difficulty::Normal;
@@ -67,6 +67,7 @@ std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4)
         magic.MagicType = 1;
         magic.AttackForm = Battle::BattleAttackForm::Melee;
         magic.TravelUnits = 288;
+        if (id == 101) magic.UltimateOpeningMpPct = openingMpPct;
         data.magics.emplace(id, std::move(magic));
     }
 
@@ -125,6 +126,17 @@ ChessStandaloneBattleRequest basicRequest()
     return request;
 }
 
+}
+
+TEST_CASE("Opening MP comes from the selected ultimate for either team", "[chess][standalone][yue]")
+{
+    std::string error;
+    auto built = ChessStandaloneBattle::prepare(standaloneContent(4, 75), basicRequest(), error);
+    REQUIRE(built);
+    const auto input = BattleSetupFactory::build(built->preparedBattle, *built->content, kChessBattleFrameLimit);
+    REQUIRE(input.units.size() == 2);
+    for (const auto& unit : input.units)
+        CHECK(unit.vitals.mp == unit.vitals.maxMp * 75 / 100);
 }
 
 TEST_CASE("standalone battle rejects a map backed by non-kit terrain", "[chess][standalone]")

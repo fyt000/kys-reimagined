@@ -49,6 +49,12 @@ struct RuntimeCastPolicies
     int extraProjectiles{};
     bool dashAttack{};
     bool blinkAttack{};
+    int returnBlinkFrames{};
+
+    int openingBlink(const BattleRuntimeUnitRecord& unit, BattleAttackForm form) const
+    {
+        return form == BattleAttackForm::Ring && !unit.usedReturnBlink ? returnBlinkFrames : 0;
+    }
 };
 
 RuntimeCastPolicies runtimeCastPolicies(const BattleRuntimeState& state, const BattleCastProvenance& cast)
@@ -63,6 +69,7 @@ RuntimeCastPolicies runtimeCastPolicies(const BattleRuntimeState& state, const B
         result.extraProjectiles += action.additionalProjectiles;
         result.dashAttack |= action.mobility == CastMobilityPolicy::DashAttack;
         result.blinkAttack |= action.mobility == CastMobilityPolicy::BlinkAttack;
+        result.returnBlinkFrames = std::max(result.returnBlinkFrames, action.returnBlinkFrames);
     });
     return result;
 }
@@ -177,6 +184,88 @@ struct Blink
     Pointf position;
 };
 
+// Walk cells in stable grid order, keeping the first cell on a tie.
+template<class Score>
+std::optional<Point> bestBlinkCell(const BattleRuntimeState& state, int casterId,
+    std::pmr::memory_resource* memory, Score score)
+{
+    const int size = state.gridTransform.coordCount;
+    std::pmr::vector<unsigned char> occupied(size * size, 0, memory);
+    for (const auto& unit : state.units.live())
+    {
+        const int x = unit.grid.x, y = unit.grid.y;
+        if (unit.id != casterId && x >= 0 && y >= 0 && x < size && y < size)
+            occupied[x * size + y] = 1;
+    }
+    std::optional<Point> best;
+    std::optional<decltype(score(Pointf{}))> bestScore;
+    for (int x = 0; x < size; ++x)
+        for (int y = 0; y < size; ++y)
+        {
+            if (occupied[x * size + y]) continue;
+            if (!state.movement.terrain.empty() && !state.movement.terrain.isWalkable(x, y)) continue;
+            const auto value = score(positionForRuntimeGridCell(state, x, y));
+            if (!bestScore || value < *bestScore)
+            {
+                best = Point{x, y};
+                bestScore = value;
+            }
+        }
+    return best;
+}
+
+std::optional<Blink> chooseRingBlink(const BattleCastInput& input, std::pmr::memory_resource* memory)
+{
+    const auto& state = input.state;
+    const double radius = state.attacks.tagConfig.ring.ultimateRadiusUnits * input.skill.travelPct / 100.0;
+    auto enemies = state.units.enemiesOf(input.unit.team);
+    const auto cell = bestBlinkCell(state, input.unit.id, memory, [&](Pointf position)
+    {
+        int hits = 0;
+        double total = 0;
+        for (const auto& enemy : enemies)
+        {
+            if (!battleWithinRadius(position, enemy.motion.position, radius)) continue;
+            ++hits;
+            total += battleDistance2d(position, enemy.motion.position);
+        }
+        return std::pair{-hits, total};
+    });
+    if (!cell) return std::nullopt;
+    const auto position = positionForRuntimeGridCell(state, cell->x, cell->y);
+    const auto& target = *std::ranges::min_element(enemies, {},
+        [&](const auto& unit) { return std::pair{battleDistanceSquared2d(position, unit.motion.position), unit.id}; });
+    // If every reachable cell scored zero hits, cast in place and keep the blink.
+    if (!battleWithinRadius(position, target.motion.position, radius)) return std::nullopt;
+    return Blink{target, false, *cell, position};
+}
+
+void teleport(BattleFrameContext& frame, BattleRuntimeUnitRecord& record, Point grid, Pointf position, Pointf facing)
+{
+    record.movement.reservation.reset();
+    record.motion.velocity = {};
+    record.motion.acceleration = {};
+    record.motion.position = position;
+    record.grid = grid;
+    record.motion.facing = facing;
+    ++frame.output.blinkSoundCount;
+}
+
+void returnFromBlink(BattleRuntimeState& state, BattleFrameContext& frame, BattleRuntimeUnitRecord& record)
+{
+    const auto home = *record.blinkReturn;
+    record.blinkReturn.reset();
+    const auto cell = bestBlinkCell(state, record.id, &frame.memory,
+        [&](Pointf position) { return battleDistanceSquared2d(home.position, position); });
+    if (!cell) return;
+    const auto position = cell->x == home.grid.x && cell->y == home.grid.y
+        ? home.position : positionForRuntimeGridCell(state, cell->x, cell->y);
+    frame.output.visualEvents.push_back({.type = BattleVisualEventType::BlinkReturn,
+        .sourceUnitId = record.id, .durationFrames = 9, .position = record.motion.position,
+        .velocity = record.motion.facing, .travelTarget = position});
+    teleport(frame, record, *cell, position, home.facing);
+}
+
 std::optional<Blink> chooseBlink(BattleCastInput& input, int targetRoll, int cellRoll,
     std::pmr::memory_resource* memory)
 {
@@ -235,23 +324,28 @@ std::optional<Blink> chooseBlink(BattleCastInput& input, int targetRoll, int cel
     return Blink{ *target, weakest, cell, positionForRuntimeGridCell(state, cell.x, cell.y) };
 }
 
-void finishBlink(BattleFrameContext& frame, BattleRuntimeUnitRecord& record, const Blink& blink, bool teleport)
+void finishBlink(BattleFrameContext& frame, BattleRuntimeUnitRecord& record, const Blink& blink, bool move,
+    int returnFrames, int currentFrame)
 {
-    if (teleport)
+    if (move)
     {
-        record.motion.position = blink.position;
-        record.grid = blink.grid;
-        record.motion.velocity = {};
-        record.motion.acceleration = {};
-        record.motion.facing = normalizedTo(blink.target.motion.position - blink.position, 1.0, 0.01);
-        record.movement.reservation.reset();
-        ++frame.output.blinkSoundCount;
+        if (returnFrames)
+        {
+            record.blinkReturn = BattleBlinkReturn{record.grid, record.motion.position, record.motion.facing,
+                currentFrame + returnFrames};
+            record.invincible = std::max(record.invincible, returnFrames);
+            frame.output.visualEvents.push_back({.type = BattleVisualEventType::BlinkDeparture,
+                .sourceUnitId = record.id, .durationFrames = returnFrames,
+                .position = record.motion.position, .velocity = record.motion.facing, .travelTarget = blink.position});
+        }
+        teleport(frame, record, blink.grid, blink.position,
+            normalizedTo(blink.target.motion.position - blink.position, 1.0, 0.01));
     }
     BattleLogEvent log;
     log.type = BattleLogEventType::Status;
     log.sourceUnitId = record.id;
     log.targetUnitId = blink.target.id;
-    log.segments = battleLogText(blink.weakest ? "閃擊追殺" : "閃擊突襲", BattleLogTextTone::SkillName);
+    log.segments = battleLogText(returnFrames ? "驚鴻一現" : blink.weakest ? "閃擊追殺" : "閃擊突襲", BattleLogTextTone::SkillName);
     frame.output.logEvents.push_back(std::move(log));
 }
 
@@ -444,7 +538,11 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         const int actType = automatic ? record.actionPlan->normalSkill.magicType : input.skill.magicType;
         appendDualWieldFollowUp(input, *alternate, actType, requests);
     }
-    const auto blink = chooseBlink(input, targetRoll, cellRoll, &frame.memory);
+    const int returnFrames = automatic ? 0 : policies.openingBlink(record, input.skill.form);
+    const auto blink = returnFrames ? chooseRingBlink(input, &frame.memory)
+                                    : chooseBlink(input, targetRoll, cellRoll, &frame.memory);
+    const bool returning = blink && returnFrames;
+    if (returning) record.usedReturnBlink = true;
     if (blink)
     {
         retargetBlinkAttacks(input, blink->target, blink->position, requests);
@@ -486,13 +584,13 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         queueCopiedAttack(state, frame, pending.effectCast.provenance, input.target.id, copy);
     frame.commitBarriers.push_back(pending.effectCast.commitBarrier);
     attackSpawns.append_range(requests | std::views::as_rvalue);
-    if (blink) finishBlink(frame, record, *blink, !automatic);
+    if (blink) finishBlink(frame, record, *blink, !automatic, returnFrames, state.movement.frame);
     record.operationCount = advanceOperationCountAfterCommittedCast(record.operationCount,
         input.ultimate, operation, state.castConfig.strengthenedMeleeOperationCountThreshold);
     if (spendMp) changeBattleMp(state, record, mpDelta);
     CoreDetail::releaseSynergies(state, frame, input, pending.effectCast.provenance, automatic != nullptr,
         target, blink ? blink->position : input.position);
-    if (!automatic && input.dashAttackEnabled)
+    if (!automatic && !returning && input.dashAttackEnabled)
         record.slideRetreat = SlideRetreat{isCloseSlideForm(input.skill.form), input.skill.reach};
 }
 
@@ -515,6 +613,7 @@ bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRunti
     // Planning may borrow another unit's rules for this cast only.
     const auto policies = refreshMobility(input, pending.effectCast.provenance);
     resolveSkill(input, policies);
+    if (policies.openingBlink(record, input.skill.form)) input.blinkAttackEnabled = true;
     if (automatic && input.skill.form != BattleAttackForm::Fan)
         input.skill.form = seed.form;
     const auto operation = automatic ? input.skill.operation() : input.selectOperation();
@@ -642,13 +741,16 @@ void advanceActionFrameUnits(BattleRuntimeState& state, BattleFrameContext& fram
     {
         if (!record.alive)
         {
+            record.blinkReturn.reset();
             cancelRuntimeAction(state, record);
             continue;
         }
+        if (record.blinkReturn && state.movement.frame >= record.blinkReturn->frame)
+            returnFromBlink(state, frame, record);
         auto& animation = record.animation;
         if (!animation.acting())
         {
-            if (!record.actionPlan || !record.canAttack || animation.cooldown != 0 || record.controlled()
+            if (!record.actionPlan || !record.canAttack || animation.cooldown != 0 || record.controlled() || record.blinkReturn
                 || record.motion.movementDashFrames > 0)
                 continue;
             if (const auto* target = state.units.castTarget(record, record.movement.targetId))
@@ -695,7 +797,7 @@ bool tryCommitAutoUltimate(BattleRuntimeState& state, BattleFrameContext& frame,
     return target && startCast(state, frame, record, *target, attackSpawns, &command);
 }
 
-bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& unit, BattleMovementUnit& plan)
+bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnitRecord& unit, BattleMovementUnit& plan)
 {
     if (!unit.actionPlan) return false;
     const auto cast = upcomingCast(state, unit);
@@ -710,7 +812,9 @@ bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnit& 
     unit.reach = reach > 0.0 ? reach : state.movement.config.meleeAttackReach;
     unit.style = delivery.form == BattleAttackForm::Melee ? CombatStyle::Melee : CombatStyle::Ranged;
     plan.closeSlide = cast.policies.dashAttack && isCloseSlideForm(delivery.form);
-    plan.blink = cast.policies.blinkAttack;
+    plan.blink = cast.policies.blinkAttack || cast.policies.openingBlink(unit, delivery.form);
+    // Hold the departure pose instead of walking towards the target during the windup.
+    if (cast.policies.openingBlink(unit, delivery.form)) plan.immobilized = true;
     return cast.policies.dashAttack;
 }
 

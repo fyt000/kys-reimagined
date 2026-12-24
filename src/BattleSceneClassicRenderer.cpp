@@ -698,7 +698,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     for (const auto& echo : ctx.roleEchoEffects)
     {
         const auto render = BattleSceneRenderCommon::roleEchoRenderState(ctx.sceneUnits, echo);
-        if (!render || !ctx.common.unitVisibleInFog(ctx.sceneUnits, echo.SourceUnitId, ctx.isFormationPreview))
+        if (!render || !(echo.FixedOrigin ? ctx.common.visibleInFog(render->position, ctx.isFormationPreview)
+                : ctx.common.unitVisibleInFog(ctx.sceneUnits, echo.SourceUnitId, ctx.isFormationPreview)))
         {
             continue;
         }
@@ -716,7 +717,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             continue;
         }
-        info.color = battleRoleEchoTint();
+        info.color = echo.tint();
         if (const auto* pose = info.tex->fighterPose()) info.scale = pose->scale;
         info.alpha = static_cast<uint8_t>(std::clamp(battleRoleEchoRenderAlpha(echo), 0, 255));
         draw_infos.emplace_back(std::move(info));
