@@ -55,6 +55,8 @@ RINGS = {
 
 
 def layers(eft):
+    if eft == 677:
+        return {'wave': 16, 'link': 12, 'spark': 12}
     if eft in RINGS:
         return {'wave': 16, **({'cast': 16} if eft == 269 else {})}
     return {'link': 12, 'impact': 16, **({'spark': 12} if eft != 481 else {})}
@@ -87,7 +89,7 @@ def pack(scratch, destination, eft):
             with Image.open(scratch / f'{eft}-{phase}-{i}.png') as frame:
                 frames.append(encode(frame))
         clips[slot] = frames, [anchor] * count
-        if phase == 'link':
+        if phase == 'link' and eft in CHAINS:
             info['scale'][1] = 1.65
         elif phase == 'impact':
             info['scale'] = [1.15, 1.15]

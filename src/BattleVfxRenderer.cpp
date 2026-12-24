@@ -166,36 +166,31 @@ void drawSunCrest(Pointf p, float size, float alpha)
 
 void drawSiphonTrail(const BattleAttackEffect& impact, const BattleVfxProjector& project)
 {
-    constexpr int segments = 18;
-    Flecks<segments * 2 + 4> trail;
+    const auto& profile = *impact.WugongVfx;
+    const auto& link = *profile.link;
+    const auto& spark = *profile.spark;
     const float age = float(impact.Frame) / (impact.TotalFrame - 2);
-    const auto head = project(battleSiphonPosition(impact, std::min(age, 1.f)), {1, 0});
-    if (!head) return;
-    const float scale = head->scale;
+    const float head = std::min(age, 1.f);
+    const float tail = std::max(0.f, age - .42f);
     const float alpha = std::min({1.f, age * 8, (impact.TotalFrame - impact.Frame) * .36f});
-    auto tip = head->anchor;
-    for (int j = 1; j <= segments; ++j)
-    {
-        const float u = float(j) / segments;
-        const float tail = age - .42f * u;
-        if (tail >= 1) continue;
-        const auto next = project(battleSiphonPosition(impact, std::max(0.f, tail)), {1, 0});
-        if (!next) break;
-        const auto delta = tip - next->anchor;
-        const float angle = std::atan2(delta.y, delta.x);
-        const float length = delta.norm() * 1.1f;
-        const float width = scale * (1.08f - u);
-        const auto middle = (tip + next->anchor) * .5f;
-        trail.add(middle, angle, length, width * 4.5f, {255, 142, 29}, alpha * .46f);
-        trail.add(middle, angle, length, width * 1.8f, {255, 239, 162}, alpha);
-        tip = next->anchor;
-        if (tail <= 0) break;
-    }
-    trail.add(head->anchor, .6f, 16 * scale, 13 * scale, {255, 152, 31}, alpha * .22f);
-    trail.add(head->anchor, .6f, 10 * scale, 8 * scale, {255, 187, 58}, alpha * .55f);
-    trail.add(head->anchor, 0, 9 * scale, 2.4f * scale, {255, 236, 158}, alpha);
-    trail.add(head->anchor, 0, 2.5f * scale, 8 * scale, {255, 255, 232}, alpha);
-    trail.draw();
+    if (alpha <= 0) return;
+    const auto group = battleVfxGroupPath(profile.id);
+    auto* textures = TextureManager::getInstance();
+    auto* texture = textures->getTexture(group, link.start + impact.Frame % link.count);
+    if (!texture) return;
+    texture->load();
+    if (!texture->getTexture()) return;
+    const auto src = texture->sourceRect();
+    BattleSceneRenderMath::ConductionMesh trail;
+    const auto sample = [&](float u) {
+        return project(battleSiphonPosition(impact, std::lerp(tail, head, u)), {1, 0});
+    };
+    if (!trail.buildRibbon(sample, texture->sourceOrigin(), {float(src.w), float(src.h)},
+        28 * link.scale.y, 255 * alpha * std::clamp(link.alpha, 0.f, 1.f), {.curved = true})) return;
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), trail.destination, trail.source,
+        trail.colors, trail.indices);
+    drawBattleVfxSpriteTexture(textures->getTexture(group, spark.start + impact.Frame % spark.count),
+        spark.scale, spark.alpha, trail.tip.anchor, trail.tip.scale, 0, 1, alpha);
 }
 
 void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Pointf origin,
@@ -695,7 +690,8 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     if (effect.WugongPhase == BattleVfxPhase::Cast) spriteScale *= .87f;
     if (effect.WugongPhase == BattleVfxPhase::Impact)
     {
-        if (effect.VisualEffectId == KysChess::VFX_STAR_SIPHON && effect.AttackForm == BattleAttackForm::Ring)
+        if (effect.VisualEffectId == KysChess::VFX_STAR_SIPHON && effect.AttackForm == BattleAttackForm::Ring
+            && effect.WugongVfx && effect.WugongVfx->spark)
             drawSiphonTrail(effect, project);
         if (usesOrdinaryRangedArt(effect)) spriteScale *= effect.UltimateCast ? .86f : .76f;
         else if (effect.AttackForm == BattleAttackForm::Chain)

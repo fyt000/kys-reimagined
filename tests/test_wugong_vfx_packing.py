@@ -188,21 +188,30 @@ class WugongPackingTests(unittest.TestCase):
             clips['chainImpact'] = encode_clip([sprite], (7, 7))
             build_wugong_package(source, 285, clips, chain_impact_frames=12)
             original = source.read_bytes()
-            wave = Image.new('RGBA', (128, 2048), 'orchid')
-            for i in range(16):
-                wave.save(directory / f'677-wave-{i}.png')
+            layers = {
+                'wave': (16, (128, 2048), (32, 512)),
+                'link': (12, (512, 96), (255, 24)),
+                'spark': (12, (128, 96), (32, 24)),
+            }
+            for phase, (count, size, _) in layers.items():
+                art = Image.new('RGBA', size, 'orchid' if phase == 'wave' else 'gold')
+                for i in range(count):
+                    art.save(directory / f'677-{phase}-{i}.png')
             for _ in range(2):
                 pack_form(directory, directory, 677)
                 meta, ring = read_packaged_clips(directory / '677.zip')
-                self.assertEqual(set(ring), {*PHASES, 'wave'})
+                self.assertEqual(set(ring), {*PHASES, *layers})
                 self.assertEqual(ring['impact'], clips['chainImpact'])
                 self.assertNotIn('chainImpactFrames', meta)
                 self.assertNotIn('sparkTurns', meta)
-                self.assertEqual(len(ring['wave'][0]), 16)
-                self.assertIsInstance(ring['wave'][0], HiDpiFrames)
-                self.assertEqual(ring['wave'][1], [(32, 512)] * 16)
-                with Image.open(BytesIO(ring['wave'][0][0])) as frame:
-                    self.assertEqual(frame.size, (128, 2048))
+                for phase, (count, size, anchor) in layers.items():
+                    frames, anchors = ring[phase]
+                    self.assertEqual(len(frames), count)
+                    self.assertIsInstance(frames, HiDpiFrames)
+                    self.assertEqual(anchors, [anchor] * count)
+                    with Image.open(BytesIO(frames[0])) as frame:
+                        self.assertEqual(frame.size, size)
+                self.assertEqual(meta['phases']['link']['scale'], [1, 1])
                 self.assertGreater(meta['ring']['width'], 0)
                 self.assertEqual(source.read_bytes(), original)
 
@@ -210,7 +219,7 @@ class WugongPackingTests(unittest.TestCase):
         sprite = Image.new('RGBA', (16, 16), 'gold')
         for eft, form, phases in [(269, RING, {'cast': 16, 'wave': 16}),
                                   (529, RING, {'wave': 16}),
-                                  (677, RING, {'wave': 16}),
+                                  (677, RING, {'wave': 16, 'link': 12, 'spark': 12}),
                                   (394, CHAIN, {'link': 12, 'spark': 12, 'impact': 16})]:
             with self.subTest(eft=eft), TemporaryDirectory() as temp:
                 directory = Path(temp)

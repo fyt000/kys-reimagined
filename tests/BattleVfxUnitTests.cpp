@@ -316,6 +316,31 @@ TEST_CASE("Siphon stars leave the hit location and spiral back to the cast origi
     CHECK((battleSiphonPosition(impact, 1) - impact.TravelOrigin - height).norm() == 0);
 }
 
+TEST_CASE("The siphon ribbon bends with its projected path and ends at the spark", "[battle][vfx][siphon]")
+{
+    BattleAttackEffect impact;
+    impact.TravelOrigin = {140, 220};
+    impact.Pos = {340, 220};
+    const auto sample = [&](float u) -> std::optional<BattleVfxProjection> {
+        const auto p = battleSiphonPosition(impact, .35f + u * .42f);
+        return BattleVfxProjection{{p.x, p.y * .5f - p.z}};
+    };
+    BattleSceneRenderMath::ConductionMesh mesh;
+    REQUIRE(mesh.buildRibbon(sample, {5, 7}, {512, 96}, 28, 255, {.curved = true}));
+    CHECK((mesh.tip.anchor - sample(1)->anchor).norm() < .001f);
+    CHECK(mesh.source.front().x == 5);
+    CHECK(mesh.source.back().x == 517);
+    CHECK(mesh.source.back().y == 103);
+    for (int i = 1; i < mesh.Steps; ++i)
+    {
+        const auto a = mesh.destination[2 * i], b = mesh.destination[2 * i + 1];
+        const auto at = [&](int row) { return sample(float(row) / mesh.Steps)->anchor; };
+        const auto tangent = at(i + 1) - at(i - 1);
+        CHECK((Pointf{a.x + b.x, a.y + b.y} * .5f - at(i)).norm() < .001f);
+        CHECK(std::abs((b.x - a.x) * tangent.x + (b.y - a.y) * tangent.y) < .005f);
+    }
+}
+
 TEST_CASE("Painted rings follow traveled distance, independently of the fan clock", "[battle][vfx][wave]")
 {
     auto json = std::string(kSampleWugongJson);

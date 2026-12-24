@@ -544,7 +544,7 @@ function ringBell(c, id, p) {
   bell(c, sin(p * 15) * (1 - p));
 }
 
-// 吸星大法. Starlight travels back toward the caster while the tip advances.
+// Shared star art. Starlight travels back toward the caster while the tip advances.
 const night = ["#100a36", "#39209b", "#9997ff"];
 function drain(c, id, t) {
   strand(c, () => 0, 7, night);
@@ -579,6 +579,47 @@ function collapse(c, id, p) {
     crescent(c, 0, 0, a + .43, r, .86, 2 * (1 - p), night.slice(1));
     glint(c, r * cos(a), r * sin(a), 7 * (1 - p), "#978aff");
   }
+}
+
+// 吸星大法. The mesh bends this taper along the return arc, with the spark at the right edge.
+function siphonTrail(c, id, t) {
+  const light = c.createLinearGradient(0, -17, 0, 17);
+  for (const [y, color] of [[0, "#ff820000"], [.28, "#ff95003a"], [.44, "#ffb126dd"],
+                            [.5, "#fffaba"], [.56, "#ffb126dd"], [.72, "#ff95003a"], [1, "#ff820000"]])
+    light.addColorStop(y, color);
+  c.fillStyle = light;
+  c.fillRect(0, -17, 256, 34);
+  for (const side of [-1, 1]) {
+    brush(c, 0, 256, "#ffcb57bb",
+      u => side * (5 + 3 * sin(8 * u - t)) * sin(PI * u), u => .85 * sin(PI * u), 72);
+  }
+  brush(c, 0, 256, "#fffbd4", () => 0, u => .25 + 1.35 * u);
+  for (let i = 0; i < 8; ++i) {
+    const u = (i + t / tau) / 8;
+    const y = (i % 2 ? 1 : -1) * (7 + 7 * sin(11 * i + t)) * sin(PI * u);
+    glow(c, u * 256, y, 4, 2.6, "#ffce63");
+    dot(c, u * 256, y, 1.3 * sin(PI * u), "#fff9c2");
+  }
+  c.globalCompositeOperation = "destination-in";
+  const fade = c.createLinearGradient(0, 0, 256, 0);
+  fade.addColorStop(0, "#ffffff00");
+  fade.addColorStop(.72, "#ffffff");
+  c.fillStyle = fade;
+  c.fillRect(0, -24, 256, 48);
+}
+
+function siphonStar(c, id, t) {
+  const pulse = 1 + .09 * sin(t);
+  c.scale(pulse, pulse);
+  glow(c, 0, 0, 20, 19, "#ff8b12");
+  glow(c, 0, 0, 11, 11, "#ffc336");
+  glow(c, 0, 0, 23, 3.2, "#ffe984");
+  at(c, 0, 0, PI / 4 + .15 * cos(t), () => {
+    glint(c, 0, 0, 6.4, "#ffb728");
+  });
+  shape(c, "M0 -13 Q1 -1 11 0 Q1 1 0 13 Q-1 1 -11 0 Q-1 -1 0 -13 Z", "#fff7af");
+  glow(c, 0, 0, 5, 5, "#ffffd7");
+  dot(c, 0, 0, 2.8, "#ffffff");
 }
 
 // 逆運真經. Reverse the flow through warm, seal-like meridian knots.
@@ -656,6 +697,7 @@ function rake(c, id, p) {
 }
 
 const families = {
+  677: [siphonTrail, siphonStar],
   489: [cord, chime, ringBell],
   285: [drain, vortex, collapse],
   241: [meridians, seal, unwind],

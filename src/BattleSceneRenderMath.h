@@ -394,16 +394,30 @@ struct ConductionMesh
         return result;
     }();
 
+    struct Ribbon
+    {
+        float textureStart{};
+        bool flip{};
+        bool curved{};
+    };
+
     bool build(const BattleConductionPath& path, const BattleVfxProjector& project,
         FPoint atlasOrigin, FPoint size, float width, float alpha)
     {
         auto direction = path.to - path.from;
         direction.normXYTo(1);
+        return buildRibbon([&](float t) { return project(path.at(std::lerp(path.tail, path.head, t)), direction); },
+            atlasOrigin, size, width, alpha, {.textureStart = path.tail, .flip = path.flip});
+    }
+
+    bool buildRibbon(const auto& sample, FPoint atlasOrigin, FPoint size, float width, float alpha,
+        Ribbon ribbon)
+    {
         // Project the whole visible span so a bolt cannot bridge an occluded interval.
         std::array<BattleVfxProjection, Steps + 1> points;
         for (int i = 0; i <= Steps; ++i)
         {
-            const auto p = project(path.at(std::lerp(path.tail, path.head, float(i) / Steps)), direction);
+            const auto p = sample(float(i) / Steps);
             if (!p) return false;
             points[i] = *p;
         }
@@ -412,21 +426,27 @@ struct ConductionMesh
         const float length = axis.norm();
         if (length < 1) return false;
         axis.normXYTo(1);
-        const Pointf normal{-axis.y, axis.x};
         for (int i = 0; i <= Steps; ++i)
         {
             const float t = float(i) / Steps;
+            // Adjacent strips share both edge vertices, including on a tight return arc.
+            if (ribbon.curved)
+            {
+                axis = points[std::min(i + 1, Steps)].anchor - points[std::max(i - 1, 0)].anchor;
+                axis.normXYTo(1);
+            }
+            const Pointf normal{-axis.y, axis.x};
             const float scale = std::clamp(points[i].scale, .65f, 1.6f);
             const float halfWidth = .5f * std::min(width * scale, length * .58f);
             // Unfold a complete bolt to the moving spark, then cut away its spent tail.
-            const float u = std::lerp(path.tail, 1.f, t);
+            const float u = std::lerp(ribbon.textureStart, 1.f, t);
             const auto opacity = static_cast<uint8_t>(alpha * std::min(t * 8, 1.f));
             for (int side = 0; side < 2; ++side)
             {
                 const int j = i * 2 + side;
                 const auto edge = points[i].anchor + normal * (side ? halfWidth : -halfWidth);
                 destination[j] = {edge.x, edge.y};
-                source[j] = {atlasOrigin.x + u * size.x, atlasOrigin.y + (path.flip ? 1 - side : side) * size.y};
+                source[j] = {atlasOrigin.x + u * size.x, atlasOrigin.y + (ribbon.flip ? 1 - side : side) * size.y};
                 colors[j] = {255, 255, 255, opacity};
             }
         }
