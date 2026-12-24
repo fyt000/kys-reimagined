@@ -4,7 +4,7 @@ Both the portrait and fight archive use `頭像ID`, which can differ from `角�
 
 ## Unassigned fight archives
 
-All 219 tracked HD packs have an owner. Of the 31 external v3 packs, 12 have owners and 19 are omitted from desktop and release staging. Those 19 contain 1,052 frames (5,011,128 bytes in the inner ZIPs). The source archive and portraits remain available. Assign a head in the role catalog and refresh the stage to restore its ZIP.
+All 220 tracked HD packs have an owner. Of the 31 external v3 packs, 12 have owners and 19 are omitted from desktop and release staging. Those 19 contain 1,052 frames (5,011,128 bytes in the inner ZIPs). The source archive and portraits remain available. Assign a head in the role catalog and refresh the stage to restore its ZIP.
 
 | Head IDs | Archived ownership |
 | --- | --- |
@@ -25,7 +25,7 @@ uv run --frozen python -m tools audit-fighters --game-dir assets --legacy-archiv
 
 ## HD action assignments
 
-Use the equipped skill's 武功類型 to select a strip. 攻擊形態 controls delivery independently. These counts are per facing. All 11,020 logical HD frames now have declared strips.
+Use the equipped skill's 武功類型 to select a strip. 攻擊形態 controls delivery independently. These counts are per facing. All 11,084 logical HD frames now have declared strips.
 
 | Head | Animation and frame count | Basis |
 | --- | --- | --- |
@@ -36,10 +36,11 @@ Use the equipped skill's 武功類型 to select a strip. 攻擊形態 controls d
 | 101 朱丹臣 | 奇門 11 | 毒龍鞭法. The existing pose is a hand strike. |
 | 149 方證 | 御劍 14 | 金蛇劍法. The existing artwork shows a staff. |
 | 205 番僧 | 奇門 8 | Roles 251–260 use 中平槍法. |
+| 695 阿青 | 御劍 16 | The 64 original frames show one bamboo sword sequence in four directions. Role 601 uses this strip for 柔雲劍術 and 御劍要術. |
 
 ## Marked for possible deletion
 
-The four strongest candidates are the duplicate 李沅芷 and three entries named 無用. The other 92 belong to crossover content. Retiring those is an editorial choice. All 96 are outside the [standard pool](../config/chess_pool.yaml), [easy pool](../config/chess_pool_easy.yaml) and active [expedition lineups](../config/chess_challenge.yaml). Keep IDs reserved for existing saves until references and compatibility have been checked.
+The three strongest candidates are the duplicate 李沅芷 and two entries named 無用. The other 92 belong to crossover content. Retiring those is an editorial choice. All 95 are outside the [standard pool](../config/chess_pool.yaml), [easy pool](../config/chess_pool_easy.yaml) and active [expedition lineups](../config/chess_challenge.yaml). Keep IDs reserved for existing saves until references and compatibility have been checked.
 
 | Role IDs | Head IDs | Reason and dependency |
 | --- | --- | --- |
@@ -47,7 +48,9 @@ The four strongest candidates are the duplicate 李沅芷 and three entries name
 | 497–515 | 93 | Crossover characters, several with damaged names, all using 李沅芷’s animation. |
 | 516–536, 537–557, 558–577 | 217, 219, 218 respectively | Three crossover groups with one shared appearance per group. Retire these assets only if dropping the groups. |
 | 578–588 | 201 | Footballer names attached to 五毒教徒. Keep head 201 for roles 221–230. |
-| 590, 601, 602 | 995, 230, 106 respectively | Named 無用. Head 995 duplicates 黃裳 (604). Keep head 230 for 莫聲谷 (172). Role 106 王元霸 uses head 690. |
+| 590, 602 | 995, 106 respectively | Named 無用. Head 995 duplicates 黃裳 (604). Role 106 王元霸 uses head 690. |
+
+Former placeholder 601 now belongs to 阿青 (head 695). 莫聲谷 (172) retains head 230.
 
 Only heads **93, 106, 217, 218, 219 and 995** would lose all owners if every candidate above were retired. Check the external legacy archive as well as tracked overrides. Removing an override alone can expose the old art again.
 
