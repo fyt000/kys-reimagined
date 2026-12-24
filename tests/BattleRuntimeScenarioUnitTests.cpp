@@ -1090,6 +1090,130 @@ TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][
     }
 }
 
+TEST_CASE("Melody heals once on each new enemy and compares allied health again at each bounce",
+          "[battle][scenario][runtime][ultimate-effect][melody]")
+{
+    const int star = GENERATE(1, 2, 3, 4);
+    auto input = singleUltimateInput(parsedMagicDefinition(73, "[{類型: 琴音療傷, 每星治療: 30}]"),
+        star, 4, {220, 100, 0});
+    input.units[0].actionPlan->ultimateSkill.form = BattleAttackForm::Chain;
+    input.units[0].vitals.hp = 200;
+    const int heal = 30 * star;
+    const int partnerHp = 2 * (200 + heal) + heal + 1;
+    input.units.push_back(verticalSliceUnit(2, 0, partnerHp, 2000, 0, {100, 200}));
+    for (int i = 0; i < 3; ++i)
+        input.units.push_back(verticalSliceUnit(3 + i, 1, 10000, 10000, 0, {300.0f + i * 80, 100}));
+    auto state = startScenario(std::move(input));
+    // Keep the same health ratio comparison after initial star growth.
+    state.units.require(2).vitals.maxHp = 2 * state.units.require(0).vitals.maxHp;
+    stunOthers(state);
+    std::vector<int> casterHealth, partnerHealth;
+    runUntil(state, 160, [&](const auto& runtime, const auto& frame) {
+        if (std::ranges::any_of(frame.logEvents, [](const auto& log) {
+            return log.type == BattleLogEventType::Damage && log.skillId == 73;
+        }))
+        {
+            casterHealth.push_back(runtime.units.require(0).vitals.hp);
+            partnerHealth.push_back(runtime.units.require(2).vitals.hp);
+        }
+        return casterHealth.size() == 4;
+    });
+    CHECK(casterHealth == std::vector<int>{200 + heal, 200 + 2 * heal, 200 + 2 * heal, 200 + 3 * heal});
+    CHECK(partnerHealth == std::vector<int>{partnerHp, partnerHp, partnerHp + heal, partnerHp + heal});
+}
+
+TEST_CASE("A charged ring deals the stored hit to each enemy it reaches and starts a new charge",
+          "[battle][scenario][runtime][ultimate-effect]")
+{
+    auto input = singleUltimateInput(parsedMagicDefinition(16,
+        "[{類型: 承傷蓄力加傷, 傷害轉換百分比: 100}]"), 1, 1, {200, 100});
+    input.units[0].actionPlan->ultimateSkill.form = BattleAttackForm::Ring;
+    input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {100, 300}));
+    input.units.push_back(verticalSliceUnit(3, 1, 10000, 10000, 0, {100, 540}));
+    auto state = startScenario(std::move(input));
+    stunOthers(state);
+    state.units.require(0).damage.highestHitSinceLastUltimate = 80;
+
+    const auto logs = runUntilCollectingLogs(state, 180, [](const auto& runtime, const auto&) {
+        return runtime.units.require(2).vitals.hp < 10000;
+    });
+    std::vector<std::pair<int, int>> bonuses;
+    for (const auto& event : logs)
+        if (event.type == BattleLogEventType::Damage && event.damageKind == BattleDamageKind::Pure)
+            bonuses.emplace_back(event.targetUnitId, event.amount);
+    const std::vector<std::pair<int, int>> expected{{1, 80}, {2, 80}};
+    CHECK(bonuses == expected);
+    CHECK(state.units.require(3).vitals.hp == 10000);
+    CHECK(state.units.require(0).damage.highestHitSinceLastUltimate == 0);
+}
+
+TEST_CASE("A piercing strike strips each enemy's shield before damage without spilling into HP",
+          "[battle][scenario][runtime][ultimate-effect]")
+{
+    const int star = GENERATE(1, 2, 3);
+    const auto fight = [&](int frontShield) {
+        auto input = singleUltimateInput(parsedMagicDefinition(59, R"(
+- {類型: 命中削減護盾, 每星削盾: 40}
+- {類型: 命中降低防禦, 防禦百分比: -20, 持續幀數: 75}
+)"), star, 3, {250, 100, 0});
+        input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {410, 100, 0}));
+        input.units.push_back(verticalSliceUnit(3, 1, 10000, 10000, 0, {250, 300, 0}));
+        auto state = startScenario(std::move(input));
+        stunOthers(state);
+        state.units.require(1).setShield(frontShield);
+        state.units.require(2).setShield(1000);
+        state.units.require(3).setShield(1000);
+        const auto logs = runUntilCollectingLogs(state, 180, [](const auto& runtime, const auto&) {
+            return runtime.units.require(2).shield < 1000;
+        });
+        std::vector<std::pair<int, int>> reductions;
+        for (const auto& log : logs)
+            if (log.resourceId == BattleResourceSemanticId::Shield && log.statusId == BattleStatusSemanticId::ResourceChanged)
+                reductions.emplace_back(log.targetUnitId, log.amount);
+        std::vector<std::pair<int, int>> expected;
+        if (frontShield) expected.emplace_back(1, -frontShield);
+        expected.emplace_back(2, -40 * star);
+        CHECK(reductions == expected);
+        CHECK(state.units.require(2).vitals.hp == 10000);
+        CHECK(state.units.require(3).shield == 1000);
+        const auto& modifiers = state.effectCommands.attributeModifiers;
+        REQUIRE(modifiers.size() == 2);
+        for (const auto& modifier : modifiers)
+        {
+            CHECK(modifier.attribute == BattleAttribute::Defence);
+            CHECK(modifier.amount == -20);
+            CHECK(modifier.expiresFrameExclusive == modifier.appliedFrame + 75);
+        }
+        return state.units.require(1).vitals.hp;
+    };
+    const int unshieldedHp = fight(0);
+    CHECK(unshieldedHp < 10000);
+    CHECK(fight(15) == unshieldedHp);
+}
+
+TEST_CASE("A ranged ultimate's tracking shot deals fixed damage once to the farthest enemy",
+          "[battle][scenario][runtime][ultimate-effect]")
+{
+    const int star = GENERATE(1, 2, 3);
+    auto input = singleUltimateInput(parsedMagicDefinition(40,
+        "[{類型: 最遠敵人追蹤純粹傷害, 每星傷害: 70}]"), star, 2, {260, 100, 0});
+    input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {100, 420, 0}));
+    auto state = startScenario(std::move(input));
+    stunOthers(state);
+
+    const auto logs = runUntilCollectingLogs(state, 180, [](const auto& runtime, const auto&) {
+        return runtime.units.require(2).vitals.hp < 10000;
+    });
+    CHECK(std::ranges::count_if(logs, [](const auto& event) {
+        return event.type == BattleLogEventType::Damage && event.skillId == 40
+            && event.damageKind == BattleDamageKind::Skill && event.targetUnitId == 1;
+    }) == 4);
+    CHECK(std::ranges::count_if(logs, [](const auto& event) {
+        return event.type == BattleLogEventType::Damage && event.damageKind == BattleDamageKind::Pure;
+    }) == 1);
+    CHECK(state.units.require(2).vitals.hp == 10000 - 70 * star);
+}
+
 TEST_CASE("An assisted blade contact identifies both attackers", "[battle][scenario][runtime][ultimate-effect]")
 {
     auto input = singleUltimateInput(parsedMagicDefinition(62,

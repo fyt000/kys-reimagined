@@ -168,6 +168,84 @@ TEST_CASE("Melee guard reduces only physical damage from other enemies during it
     CHECK(before - state.units.require(0).vitals.hp == expected);
 }
 
+TEST_CASE("Exposed guarantees one critical per later cast from the caster or an ally",
+          "[battle][core][exposed]")
+{
+    for (int star : {1, 2, 3, 4})
+    {
+        CAPTURE(star);
+        auto state = projectileBattle(20, 10000, true);
+        state.units.require(0).star = star;
+        state.units.append({runtimeUnitSnapshot(2, 0, 100, {100, 100})});
+        state.units.append({runtimeUnitSnapshot(3, 1, 100, {105, 250})});
+        state.units.append({runtimeUnitSnapshot(4, 1, 100, {105, 251})});
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 101, .ownerUnitId = 0, .sourceTeam = 0},
+            namedRules("[{類型: 命中施加破綻, 半徑單位: 150, 持續幀數: 180}]"));
+        auto& status = state.units.require(1).status;
+        auto& projectile = state.attacks.active.front().state;
+        projectile.additionalHitStrengthPcts = {50};
+        const auto shot = projectile;
+        const auto hit = [&](int multiplier)
+        {
+            const auto frame = runBattleFrame(state);
+            const auto hits = visualEventsFor(frame, BattleVisualEventType::DamageNumber, 1);
+            REQUIRE(hits.size() == 2);
+            CHECK(hits.front().criticalMultiplier == multiplier);
+            CHECK(hits.back().criticalMultiplier == 0);
+        };
+        hit(0);
+        CHECK_FALSE(state.units.require(2).status.has(BattleStatusKind::Exposed));
+        REQUIRE(state.units.require(3).status.has(BattleStatusKind::Exposed));
+        CHECK_FALSE(state.units.require(4).status.has(BattleStatusKind::Exposed));
+        REQUIRE(status.has(BattleStatusKind::Exposed));
+        CHECK(status.find(BattleStatusKind::Exposed)->stacks == star);
+        CHECK(status.remainingFrames(BattleStatusKind::Exposed) == 180);
+        const auto fire = [&](int source, bool ultimate = false, bool scripted = false)
+        {
+            BattleAttackInstance strike{shot};
+            strike.id = state.attacks.nextAttackId;
+            strike.state.attackSourceUnitId = source;
+            strike.state.position = state.units.require(1).motion.position;
+            if (scripted) strike.state.scriptedDamage = 10;
+            appendTrackedAttack(state, std::move(strike), std::nullopt, ultimate);
+        };
+        fire(2, false, true);
+        runBattleFrame(state);
+        REQUIRE(status.has(BattleStatusKind::Exposed));
+        REQUIRE(status.find(BattleStatusKind::Exposed)->stacks == star);
+        fire(0, true);
+        hit(150);
+        REQUIRE(status.has(BattleStatusKind::Exposed));
+        CHECK(status.find(BattleStatusKind::Exposed)->stacks == star);
+        CHECK(status.remainingFrames(BattleStatusKind::Exposed) == 180);
+        for (int i = 0; i < star; ++i)
+        {
+            fire(i % 2 == 0 ? 2 : 0);
+            hit(150);
+        }
+        CHECK_FALSE(status.has(BattleStatusKind::Exposed));
+        const auto* nearby = state.units.require(3).status.find(BattleStatusKind::Exposed);
+        REQUIRE(nearby);
+        CHECK(nearby->stacks == star);
+        fire(0);
+        hit(0);
+    }
+}
+
+TEST_CASE("Melody ignores extra hits on an enemy already hit by this cast", "[battle][core][melody]")
+{
+    auto state = projectileBattle(20, 1000, true);
+    auto& caster = state.units.require(0);
+    caster.star = 2;
+    caster.vitals = {100, 1000};
+    state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 101, .ownerUnitId = 0, .sourceTeam = 0},
+        namedRules("[{類型: 琴音療傷, 每星治療: 30}]"));
+    state.attacks.active.front().state.additionalHitStrengthPcts = {50, 50};
+    const auto frame = runBattleFrame(state);
+    CHECK(damageLogAmountsFor(frame, 1).size() == 3);
+    CHECK(caster.vitals.hp == 160);
+}
+
 TEST_CASE("Sword guard refreshes and is spent only on a direct hit", "[battle][core][sword-guard]")
 {
     auto state = projectileBattle(20, 100);

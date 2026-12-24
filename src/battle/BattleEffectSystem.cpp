@@ -326,6 +326,11 @@ bool checkEffect(EffectCheck check, const EffectEventContext& context, const Eff
         }) == 1;
     }
     case TargetNotInvincible: return !target.invincible;
+    case FirstHitOnEnemy:
+    {
+        const auto* hit = std::get_if<AttackEventData>(&context.payload);
+        return hit && hit->firstHitOnEnemy;
+    }
     case TargetPoisoned: return target.poisoned;
     case TargetIsStatusHolder:
         return context.scope.statusContribution && target.id == context.scope.statusContribution->holderUnitId;
@@ -632,7 +637,7 @@ bool canBorrow(const EffectAction& action)
             || std::is_same_v<T, FreeRepeatAction> || std::is_same_v<T, AutoUltimateCastRequest>
             || std::is_same_v<T, AddStunLayersAction> || std::is_same_v<T, GrowingStunAction>
             || std::is_same_v<T, ChargeCastFromDamageAction> || std::is_same_v<T, RecordMaximumDamageAction>
-            || std::is_same_v<T, ConsumeRecordedMaximumAction> || std::is_same_v<T, StartDamageAbsorptionAction>
+            || std::is_same_v<T, ApplyRecordedMaximumAction> || std::is_same_v<T, StartDamageAbsorptionAction>
             || std::is_same_v<T, TransferRescueAction> || std::is_same_v<T, SettleRemainingStatusDamageAction>;
     }, action);
 }
@@ -753,6 +758,12 @@ struct CommandEmitter
 
     ApplyStatusAction prepareApplication(ApplyStatusAction application, const EffectUnitSnapshot& target) const
     {
+        if (application.stacksPerStar)
+        {
+            application.stacks = battleSaturatedAdd(application.stacks,
+                battleSaturatedMultiply(application.stacksPerStar, context.scope.owner->star));
+            application.stacksPerStar = 0;
+        }
         // Most applications can share the immutable definition. Copy only when
         // an amount captures the producer or the recipient's initial maximum HP.
         if (!application.behavior) return application;
@@ -946,12 +957,12 @@ struct CommandEmitter
                 auto& maximum = castMaximumHit();
                 maximum = std::max(maximum, damage.finalHpDamage);
             },
-            [&](const ConsumeRecordedMaximumAction& action)
+            [&](const ApplyRecordedMaximumAction& action)
             {
                 const int maximum = context.event == EffectEvent::AttackCommitted
                     ? std::get<CastEventData>(context.payload).highestReceivedHit
-                    : std::exchange(castMaximumHit(), 0);
-                const auto amount = std::int64_t{maximum} * action.percent / 100;
+                    : castMaximumHit();
+                const auto amount = std::int64_t{maximum} * action.percentAtStar(context.scope.owner->star) / 100;
                 if (amount <= 0) return;
                 assert(amount <= std::numeric_limits<int>::max());
                 if (action.asShield)
@@ -1278,6 +1289,7 @@ int BattleEffectSystem::evaluateNumber(const EffectNumber& number,
     case ApplicationTargetMaxHp:
     case TargetMaxHp: return scaled(target.maxHp);
     case TargetCurrentHp: return scaled(target.hp);
+    case TargetMaxMp: return scaled(target.maxMp);
     case TargetCurrentCooldown: return scaled(target.activeCooldown);
     case FinalHpDamage: return scaled(std::get<DamageEventData>(context.payload).finalHpDamage);
     }

@@ -175,10 +175,9 @@ bool tryResolveDodgeHit(
     return true;
 }
 
-bool consumeNextAttackCritical(BattleRuntimeState& state, BattleFrameContext& frame, int attackerUnitId)
+bool consumeCriticalCharge(BattleRuntimeState& state, BattleFrameContext& frame, int unitId, BattleStatusKind kind)
 {
-    auto& attacker = state.units.require(attackerUnitId);
-    const auto consumed = BattleStatusSystem::consume(attacker, BattleStatusKind::NextAttackCritical);
+    const auto consumed = BattleStatusSystem::consume(state.units.require(unitId), kind);
     if (!consumed) return false;
     CoreDetail::appendStatusConsumptionLog(state, frame.output.logEvents, *consumed, state.movement.frame);
     return true;
@@ -371,7 +370,7 @@ int collectHitDamageModifiers(
 }
 
 BattleEffectOwnedEvent attackEffectEvent(BattleRuntimeState& state, EffectEvent trigger,
-    const BattleAttackProvenance& attack, const BattleAttackPayload& payload, int targetId)
+    const BattleAttackProvenance& attack, const BattleAttackPayload& payload, int targetId, bool firstHitOnEnemy = false)
 {
     const auto& casts = state.effectIntegration.casts;
     const auto cast = casts.find(attack.cast.castId);
@@ -380,6 +379,7 @@ BattleEffectOwnedEvent attackEffectEvent(BattleRuntimeState& state, EffectEvent 
         .originalTargetUnitId = cast == casts.end() ? targetId : cast->second.originalTargetUnitId,
         .position = payload.position,
         .damageKind = payload.damageKind,
+        .firstHitOnEnemy = firstHitOnEnemy,
     };
     if (trigger != EffectEvent::AttackSpawned) data.targetUnitId = targetId;
     return BattleEffectOwnedEvent(state, CoreDetail::nextEffectEventHeader(state, payload.attackSourceUnitId),
@@ -551,7 +551,12 @@ TypedHitResult resolveTypedHitEvent(
 {
     assert(event.provenance.valid());
     event.provenance.hitPotencyBasisPoints = event.hitPotencyBasisPoints();
-    const auto hitEvent = attackEffectEvent(state, EffectEvent::HitBeforeDamage, event.provenance, event.payload, event.unitId);
+    const int attackerId = event.payload.attackSourceUnitId;
+    const bool firstHitOnEnemy = !event.payload.isScriptedImpact()
+        && state.units.require(attackerId).team != state.units.require(event.unitId).team
+        && !state.castLifecycle.runtime(event.provenance.cast.castId).aggregate.distinctHitUnitIds.contains(event.unitId);
+    const auto hitEvent = attackEffectEvent(state, EffectEvent::HitBeforeDamage,
+        event.provenance, event.payload, event.unitId, firstHitOnEnemy);
     const auto settle = [&](bool reflected = false, std::span<const ProjectileBounceAttackBehavior> paths = {})
         -> std::optional<BattleAttackSpawnRequest>
     {
@@ -572,8 +577,11 @@ TypedHitResult resolveTypedHitEvent(
         return areaMiss ? TypedHitResult::AreaMiss : TypedHitResult::NoFollowUp;
     }
     auto contact = CoreDetail::qualifyContact(state, frame, event);
-    const bool forceCritical = event.payload.scriptedDamage <= 0
-        && consumeNextAttackCritical(state, frame, event.payload.attackSourceUnitId);
+    // Spend existing charges before the main hit can apply a fresh mark.
+    const bool personalCritical = event.payload.scriptedDamage <= 0
+        && consumeCriticalCharge(state, frame, attackerId, BattleStatusKind::NextAttackCritical);
+    const bool exposedCritical = firstHitOnEnemy
+        && consumeCriticalCharge(state, frame, event.unitId, BattleStatusKind::Exposed);
     state.castLifecycle.recordHit(event.provenance, event.unitId);
 
     std::vector<CoreDetail::BattleHitEffectModifier> hitModifiers;
@@ -586,7 +594,8 @@ TypedHitResult resolveTypedHitEvent(
     BattleHitResolutionInput input;
     if (event.provenance.mainHit)
     {
-        const auto owned = attackEffectEvent(state, EffectEvent::MainHitBeforeDamage, event.provenance, event.payload, event.unitId);
+        const auto owned = attackEffectEvent(state, EffectEvent::MainHitBeforeDamage,
+            event.provenance, event.payload, event.unitId, firstHitOnEnemy);
         collectMainHitProcs(input, state.effectRules, owned.context(), event.provenance);
         reduceDispatched(dispatchEffects(state, owned));
     }
@@ -594,7 +603,7 @@ TypedHitResult resolveTypedHitEvent(
 
     const int ignoreDefensePct = collectHitDamageModifiers(state, frame, event, hitModifiers, input);
     const auto potency = prepareHitResolution(state, event, ignoreDefensePct, input);
-    input.forceCritical = forceCritical;
+    input.forceCritical = personalCritical || exposedCritical;
     auto result = BattleHitResolver().resolve(event, input, state.random);
     if (auto reflected = settle(result.reflected, result.bouncePaths))
         queueReflectedReturnProjectile(state, frame, event, potency, std::move(*reflected));

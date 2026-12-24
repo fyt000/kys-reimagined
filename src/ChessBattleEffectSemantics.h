@@ -79,6 +79,7 @@ inline constexpr auto statusCatalog = []
         {Huagong, "化功", None, SelectedDebuffInstance},
         {Ice, "冰封", None, SharedDurationDebuff},
         {InternalInjury, "內傷", None, SelectedDebuffInstance, "下次出招後受傷"},
+        {Exposed, "破綻", TriggerCharges, SelectedDebuffInstance, "下次受擊必定暴擊，每招限一次"},
     });
 }();
 

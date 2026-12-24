@@ -181,6 +181,24 @@ TEST_CASE("Poison puts the hit chance explanation on the linked word", "[chess][
     }
 }
 
+TEST_CASE("Only chance-based forced misses link to the hit chance explanation", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured(R"(
+- {類型: 機率命中使下次出招落空, 機率百分比: 100, 次數: 1}
+- {類型: 命中使下次出招落空, 次數: 2}
+)");
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+    {
+        const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, style));
+        REQUIRE(rows.size() == 2);
+        CHECK(rows[0].text.contains("100%機率"));
+        CHECK(rows[0].text.contains("1次出招落空"));
+        CHECK(std::ranges::contains(rows[0].terms, ChessGlossaryTopic{ChessTerm::Chance}, &ChessTermSpan::topic));
+        CHECK_FALSE(rows[1].text.contains("機率"));
+        CHECK(rows[1].text.contains("2次出招落空"));
+    }
+}
+
 TEST_CASE("Only attacker hit chances link to the power explanation", "[chess][effects][description][glossary]")
 {
     const auto effects = configured(R"(
@@ -342,7 +360,9 @@ TEST_CASE("Compound effects describe their complete lifecycle without runtime re
     const auto full = effects.front()->describe(EffectDescriptionStyle::Full);
     CHECK(compact.find("單次受擊損失生命的最高值") != std::string::npos);
     CHECK(compact.find("75%") != std::string::npos);
-    CHECK(full.find("主擊首次命中") != std::string::npos);
+    CHECK(compact.find("每名敵人限一次") != std::string::npos);
+    CHECK(full.find("主擊命中的每名敵人") != std::string::npos);
+    CHECK(full.find("每名敵人限一次") != std::string::npos);
     CHECK(full.find("自上次施放絕招以來") != std::string::npos);
     CHECK(full.find("狀態槽") == std::string::npos);
     CHECK(full.find("太極") == std::string::npos);

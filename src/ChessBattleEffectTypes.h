@@ -157,6 +157,7 @@ enum class BattleStatusKind
     Huagong,
     Ice,
     InternalInjury,
+    Exposed,
     Count,
 };
 
@@ -172,6 +173,7 @@ enum class EffectNumberBase
     SourceCurrentMpRatio,
     TargetMaxHp,
     TargetCurrentHp,
+    TargetMaxMp,
     TargetCurrentCooldown = 9,
     FinalHpDamage,
     ApplicationTargetMaxHp = 14,
@@ -216,6 +218,7 @@ enum class EffectCheck
     OwnerReceivedDamage,
     TargetIsStatusHolder,
     EnemyHadNegativeStatus,
+    FirstHitOnEnemy,
 };
 
 struct IsUltimateCondition
@@ -441,6 +444,7 @@ struct ApplyStatusAction
     BattleStatusKind status{};
     int durationFrames{};
     int stacks = 1;
+    int stacksPerStar{};
     EffectStackPolicy stack = EffectStackPolicy::Replace;
     std::optional<int> stackLimit;
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
@@ -752,10 +756,13 @@ struct ChargeCastFromDamageAction {};
 
 struct RecordMaximumDamageAction {};
 
-struct ConsumeRecordedMaximumAction
+struct ApplyRecordedMaximumAction
 {
     int percent{};
+    int percentPerExtraStar{};
     bool asShield{};
+
+    int percentAtStar(int star) const { return percent + (star - 1) * percentPerExtraStar; }
 };
 
 struct StartDamageAbsorptionAction
@@ -875,7 +882,7 @@ using EffectAction = std::variant<
     GrowingStunAction,
     ChargeCastFromDamageAction,
     RecordMaximumDamageAction,
-    ConsumeRecordedMaximumAction,
+    ApplyRecordedMaximumAction,
     StartDamageAbsorptionAction,
     BorrowEffectRulesAction,
     CopyAttackDefinitionAction,

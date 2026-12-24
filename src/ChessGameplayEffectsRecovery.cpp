@@ -212,19 +212,31 @@ struct HealAndCleanseLowest : EffectFields
 struct CastDamageShield : EffectFields
 {
     static constexpr std::string_view Name = "出招傷害轉盾";
-    int 護盾轉換百分比 = field({"護盾轉換百分比", 0, 1000000});
+    int 一星護盾轉換百分比 = field({"一星護盾轉換百分比", 0, 1000000});
+    int 每升星增加百分點 = field({"每升星增加百分點", 0, 1000000});
+
+    ApplyRecordedMaximumAction conversion() const
+    {
+        return {.percent = 一星護盾轉換百分比, .percentPerExtraStar = 每升星增加百分點, .asShield = true};
+    }
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::DamageResolved,
                     .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::AttackDamage},
                     .actions = {RecordMaximumDamageAction{}}},
-            EffectRule{.event = EffectEvent::CastSettled,
-                .actions = {ConsumeRecordedMaximumAction{.percent = 護盾轉換百分比, .asShield = true}}}};
+            EffectRule{.event = EffectEvent::CastSettled, .actions = {conversion()}}};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext style) const
     {
-        return std::format("出招結束時，取本次命中使敵人損失生命的最高值，將其{}%轉為護盾", 護盾轉換百分比);
+        if (style == EffectDescriptionStyle::Compact)
+        {
+            const auto rate = conversion();
+            return std::format("出招結束：單次最高生命傷害的{}%／{}%／{}%轉為護盾",
+                rate.percentAtStar(1), rate.percentAtStar(2), rate.percentAtStar(3));
+        }
+        return std::format("出招結束時，取本次命中使敵人損失生命的最高值，按比例轉為護盾。一星為{}%，每升一星增加{}個百分點",
+            一星護盾轉換百分比, 每升星增加百分點);
     }
 };
 
@@ -263,7 +275,7 @@ struct ReceivedDamageShield : EffectFields
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::AttackCommitted,
-                .actions = {ConsumeRecordedMaximumAction{
+                .actions = {ApplyRecordedMaximumAction{
                     .percent = 護盾轉換百分比, .asShield = true}}}};
     }
     std::string describe(EffectDescriptionContext style) const
@@ -629,6 +641,27 @@ struct UltimateReleaseTeamHeal : EffectFields
     }
 };
 
+struct MelodyHealing : EffectFields
+{
+    static constexpr std::string_view Name = "琴音療傷";
+    int 每星治療 = field({"每星治療", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {{.event = EffectEvent::HitBeforeDamage,
+            .selector = {.kind = EffectSelectorKind::LowestHpAllies, .count = 1},
+            .conditions = {EffectCheck::FirstHitOnEnemy},
+            .actions = {recoveryAmount(BattleResource::Hp, 0, 每星治療, 0)}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("琴音療傷：每命中一名不同敵人，我方血比最低者回血{}×星級", 每星治療);
+        return std::format("琴音療傷：每命中一名不同敵人，立即為我方生命比例最低者回復{}×星級點生命。每招對每名敵人只觸發一次，可治療自身或重複治療同一人",
+            每星治療);
+    }
+};
+
 struct ChanceHitTeamHeal : EffectFields
 {
     static constexpr std::string_view Name = "命中機率全隊回血";
@@ -667,6 +700,24 @@ struct CastDrainEnemyMp : EffectFields
     std::string describe(EffectDescriptionContext) const
     {
         return std::format("出招時使所有敵人各失去{}內力", 內力);
+    }
+};
+
+struct OpeningMp : EffectFields
+{
+    static constexpr std::string_view Name = "開場內力";
+    int 內力百分比 = field({"內力百分比", 1, 100});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.event = EffectEvent::BattleInitialized,
+            .actions = {ChangeResourceAction{.resource = BattleResource::Mp,
+                .amount = {.base = EffectNumberBase::TargetMaxMp, .percent = 內力百分比},
+                .kind = ResourceChangeKind::Grant}}}};
+    }
+    std::string describe(EffectDescriptionContext) const
+    {
+        return std::format("開場獲得內力上限的{}%", 內力百分比);
     }
 };
 
@@ -854,8 +905,10 @@ void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<HitAfflictedShield>());
     entries.push_back(registration<DeathHealMembers>());
     entries.push_back(registration<UltimateReleaseTeamHeal>());
+    entries.push_back(registration<MelodyHealing>());
     entries.push_back(registration<ChanceHitTeamHeal>());
     entries.push_back(registration<CastDrainEnemyMp>());
+    entries.push_back(registration<OpeningMp>());
     entries.push_back(registration<InitialHealthShield>());
 }
 

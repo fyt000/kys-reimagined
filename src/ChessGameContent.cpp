@@ -207,6 +207,7 @@ ChessSha256 conditionContentHash(const EffectCondition& condition)
             case LastLivingComboMember: return hash(26);
             case EnemyHadNegativeStatus: return hash(27);
             case PoisonTick: return hash(28);
+            case FirstHitOnEnemy: return hash(29);
             }
             std::unreachable();
         }
@@ -250,6 +251,8 @@ ChessSha256 applyStatusContentHash(const ApplyStatusAction& action, std::optiona
                 return chessBeveSha256(tag, std::size_t{4}, action.stacks, *action.stackLimit);
             return chessBeveSha256(tag, std::size_t{5}, action.stacks);
         case StatusQuantityModel::TriggerCharges:
+            if (action.stacksPerStar)
+                return chessBeveSha256(tag, std::size_t{6}, action.stacks, action.stacksPerStar);
             return chessBeveSha256(tag, std::size_t{6}, action.stacks);
         default:
             return chessBeveSha256(tag, std::size_t{0});
@@ -486,8 +489,8 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 return stateHash(1, 0, 1);
             else if constexpr (std::is_same_v<T, RecordMaximumDamageAction>)
                 return stateHash(2, 1, static_cast<int>(DamageChannel::Strike));
-            else if constexpr (std::is_same_v<T, ConsumeRecordedMaximumAction>)
-                return stateHash(3, 1, int{typed.asShield}, typed.percent, true);
+            else if constexpr (std::is_same_v<T, ApplyRecordedMaximumAction>)
+                return stateHash(3, 1, int{typed.asShield}, typed.percent, typed.percentPerExtraStar, true);
             else if constexpr (std::is_same_v<T, StartDamageAbsorptionAction>)
                 return stateHash(4, 2, typed.absorbedPct, typed.durationFrames,
                     true, selectorContentHash(typed.returnTargets()),

@@ -225,6 +225,7 @@ TEST_CASE("BattleEffectAttackCastSystem schedules Taiyue tong luo dian san duan 
     auto state = castBattle();
     auto input = ultimateCast(state);
     std::vector<BattleAttackSpawnRequest> requests{baseAttack()};
+    requests.front().initial.additionalHitStrengthPcts = {30, 20};
 
     AttackModification action;
     action.pattern.kind = AttackPatternKind::SamePointSequence;
@@ -246,6 +247,7 @@ TEST_CASE("BattleEffectAttackCastSystem schedules Taiyue tong luo dian san duan 
     {
         const auto& request = requests[index];
         CHECK(request.initial.strengthPct == 50);
+        CHECK(request.initial.additionalHitStrengthPcts == std::vector<int>{15, 10});
         CHECK(request.initial.preferredTargetUnitId == -1);
         CHECK_FALSE(request.initial.requirePreferredTarget);
         checkVelocity(request.initial.velocity, 10.0, 0.0);
@@ -317,7 +319,19 @@ TEST_CASE("BattleEffectAttackCastSystem attributes damage overrides to the corre
 {
     auto state = castBattle();
     auto input = ultimateCast(state);
-    std::vector<BattleAttackSpawnRequest> requests{ baseAttack() };
+    auto prototype = baseAttack();
+    auto& original = prototype.initial;
+    SECTION("Ranged follow-ups")
+    {
+        original.additionalHitStrengthPcts = {35, 35, 35};
+    }
+    SECTION("Melee splash")
+    {
+        original.delivery = BattleAttackDelivery::Contact;
+        original.attackForm = BattleAttackForm::Melee;
+        original.sharedMeleeSplashCount = 1;
+    }
+    std::vector<BattleAttackSpawnRequest> requests{prototype};
     AttackModification action;
     action.pattern.kind = AttackPatternKind::Preserve;
     action.pattern.projectileCount = 1;
@@ -334,7 +348,11 @@ TEST_CASE("BattleEffectAttackCastSystem attributes damage overrides to the corre
     BattleEffectAttackCastSystem::applyAttackCommands(input, requests, commands);
 
     REQUIRE(requests.size() == 2);
+    CHECK(requests.front().initial.additionalHitStrengthPcts == original.additionalHitStrengthPcts);
+    CHECK(requests.front().initial.sharedMeleeSplashCount == original.sharedMeleeSplashCount);
     const auto& extra = requests[1];
+    CHECK(extra.initial.additionalHitStrengthPcts.empty());
+    CHECK(extra.initial.sharedMeleeSplashCount == 0);
     CHECK(extra.initial.preferredTargetUnitId == 4);
     CHECK(extra.initial.requirePreferredTarget);
     CHECK(extra.initial.track);

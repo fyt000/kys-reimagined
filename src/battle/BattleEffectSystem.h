@@ -109,6 +109,7 @@ struct AttackEventData
     int originalTargetUnitId = -1;
     Pointf position;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
+    bool firstHitOnEnemy{};
 };
 
 // A triggering attack already carries its cast. A rule can also run from a

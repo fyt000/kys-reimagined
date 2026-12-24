@@ -219,7 +219,7 @@ TEST_CASE("Named effects bind parameters to ordered runtime rules", "[chess][eff
     CHECK(rules[2].event == EffectEvent::DamageResolved);
     for (std::size_t i = 0; i < rules.size(); ++i) CHECK(rules[i].id.value == 200 + i);
     const auto& action = rules[1].actions.front();
-    CHECK(std::get<ConsumeRecordedMaximumAction>(action).percent == 75);
+    CHECK(std::get<ApplyRecordedMaximumAction>(action).percent == 75);
     CHECK(std::get<ChangeResourceAction>(rules[2].actions.front()).amount.flat == 23);
     CHECK(effects[0]->describe(EffectDescriptionStyle::Compact).find("75%") != std::string::npos);
 }

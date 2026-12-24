@@ -460,6 +460,38 @@ TEST_CASE("talent initialization amplifies complete growth and adds opening MP a
     CHECK(spawn.status.statusShield == 810);
 }
 
+TEST_CASE("Equipment opening MP scales with the matching wearer's MP cap on either team",
+          "[battle][initialization][lore-equipment][yue]")
+{
+    BattleSetup setup;
+    setup.units = {fighter(0, 1001), fighter(1, 1002), fighter(2, 1001, 1), fighter(3, 1001, 1)};
+    for (auto& unit : setup.units)
+    {
+        unit.vitals.maxMp = 160;
+        unit.openingMp = 20;
+    }
+    setup.units[0].weaponId = setup.units[1].weaponId = setup.units[2].weaponId = 777;
+    setup.equipmentDefinitions.push_back({.itemId = 777});
+    auto& bonus = setup.equipmentSynergies.emplace_back();
+    bonus.roleIds = {1001};
+    bonus.equipmentId = 777;
+    int expected = 160;
+    SECTION("full opening MP caps the combined grant")
+    {
+        bonus.rules = namedRules("[{類型: 開場內力, 內力百分比: 100}]");
+    }
+    SECTION("partial opening MP adds to other sources")
+    {
+        bonus.rules = namedRules("[{類型: 開場內力, 內力百分比: 25}]");
+        expected = 60;
+    }
+    const auto runtime = startBattle(setup);
+    CHECK(runtime.units.require(0).vitals.mp == expected);
+    CHECK(runtime.units.require(1).vitals.mp == 20);
+    CHECK(runtime.units.require(2).vitals.mp == expected);
+    CHECK(runtime.units.require(3).vitals.mp == 20);
+}
+
 TEST_CASE("Lore equipment initializes its configurable defense and conversion only for the bonded wearer",
           "[battle][initialization][lore-equipment]")
 {

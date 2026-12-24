@@ -7,6 +7,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <array>
 #include <limits>
@@ -947,6 +948,40 @@ TEST_CASE("Direct outgoing hit rolls scale with potency and preserve uncondition
     checkRolls(makeContext(EffectEvent::DamageResolved, binding, owner, units, postHit), 15, 15);
 }
 
+TEST_CASE("The chance-based forced miss rolls at each main hit's potency", "[battle][effect][potency]")
+{
+    const auto owner = makeUnit(1, 0, 1000, 1000);
+    const std::vector units{owner, makeUnit(2, 1, 1000, 1000), makeUnit(3, 1, 1000, 1000),
+        makeUnit(4, 1, 1000, 1000)};
+    const auto binding = magicBinding();
+    const bool chanceBased = GENERATE(true, false);
+    BattleRuntimeState state;
+    state.effectRules.append(binding, namedRules(chanceBased
+        ? "[{類型: 機率命中使下次出招落空, 機率百分比: 100, 次數: 1}]"
+        : "[{類型: 命中使下次出招落空, 次數: 2}]"));
+    BattleRuntimeRandom actual(1234), expected(1234);
+    auto hit = attackProvenance(binding.sourceId);
+    for (int cast = 1; cast <= 32; ++cast)
+    {
+        hit.cast.rootCastId = hit.cast.castId = BattleCastId(cast);
+        for (int target : {2, 3, 4})
+        {
+            hit.hitPotencyBasisPoints = target == 2 ? 13500 : 5400;
+            const auto result = BattleEffectSystem{}.dispatch(state, makeContext(
+                EffectEvent::MainHitBeforeDamage, binding, owner, units,
+                AttackEventData{.provenance = hit, .targetUnitId = target}), actual);
+            const bool applied = !chanceBased || target == 2 || expected.chance(54);
+            REQUIRE(result.size() == (applied ? 1 : 0));
+            if (!applied) continue;
+            CHECK(result.front().metadata.targetUnitId == target);
+            const auto& status = std::get<ApplyStatusAction>(result.front().value);
+            CHECK(status.status == BattleStatusKind::Blinded);
+            CHECK(status.stacks == (chanceBased ? 1 : 2));
+        }
+    }
+    CHECK(actual.rawDrawCount() == expected.rawDrawCount());
+}
+
 TEST_CASE("BattleEffectSystem distinguishes damage dealt from damage received", "[battle][effect]")
 {
     const auto owner = makeUnit(1, 0, 1000, 1000);
@@ -1113,36 +1148,48 @@ TEST_CASE("BattleEffectSystem does not suppress defender and death-owner rules w
     CHECK(death.front().metadata.binding.ownerUnitId == defender.id);
 }
 
-TEST_CASE("承傷蓄力 keeps each ultimate's charge until its first main hit", "[battle][effect]")
+TEST_CASE("承傷蓄力 applies each ultimate's charge once per enemy across overlapping casts", "[battle][effect]")
 {
-    auto state = effectDuel();
+    auto state = testBattle({runtimeUnitSnapshot(1, 0, 100), runtimeUnitSnapshot(2, 1, 100),
+        runtimeUnitSnapshot(3, 1, 100), runtimeUnitSnapshot(4, 0, 100)});
     state.effectRules.append(magicBinding(88), namedRules("[{類型: 承傷蓄力加傷, 傷害轉換百分比: 50}]"));
     const BattleEffectEventHeaderInput owner{.ownerUnitId = 1};
     auto attack = attackProvenance(88);
-    for (int id : {1, 2})
+    for (int id : {1, 2, 3})
     {
         attack.cast.castId = BattleCastId(id);
         dispatchEffects(state, owner, EffectEvent::AttackCommitted,
-            CastEventData{.provenance = attack.cast, .highestReceivedHit = id * 100});
+            CastEventData{.provenance = attack.cast, .highestReceivedHit = id == 3 ? 0 : id * 100});
     }
-    for (int id : {2, 1})
+    const auto hit = [&](int cast, int target) {
+        attack.cast.castId = BattleCastId(cast);
+        return dispatchEffects(state, owner, EffectEvent::MainHitBeforeDamage,
+            AttackEventData{.provenance = attack, .targetUnitId = target});
+    };
+    CHECK(hit(1, 4).empty());
+    for (int target : {2, 3})
     {
-        attack.cast.castId = BattleCastId(id);
-        const auto hit = [&] {
-            return dispatchEffects(state, owner, EffectEvent::MainHitBeforeDamage,
-                AttackEventData{.provenance = attack, .targetUnitId = 2});
-        };
-        const auto first = hit();
-        REQUIRE(first.size() == 1);
-        CHECK(std::get<DealDamageEffectCommand>(first.front().value).amount == id * 50);
-        CHECK(hit().empty());
+        CHECK(hit(3, target).empty());
+        for (int cast : {2, 1})
+        {
+            const auto first = hit(cast, target);
+            REQUIRE(first.size() == 1);
+            CHECK(first.front().metadata.targetUnitId == target);
+            const auto& damage = std::get<DealDamageEffectCommand>(first.front().value);
+            CHECK(damage.kind == BattleDamageKind::Pure);
+            CHECK(damage.amount == cast * 50);
+            CHECK(hit(cast, target).empty());
+        }
     }
 }
 
-TEST_CASE("出招傷害轉盾 uses the highest damage of each overlapping cast", "[battle][effect]")
+TEST_CASE("出招傷害轉盾 scales each overlapping cast's highest hit by the caster's star", "[battle][effect]")
 {
+    const int star = GENERATE(1, 2, 3, 4);
     auto state = effectDuel();
-    state.effectRules.append(magicBinding(36), namedRules("[{類型: 出招傷害轉盾, 護盾轉換百分比: 50}]"));
+    state.units.require(1).star = star;
+    state.effectRules.append(magicBinding(36), namedRules(
+        "[{類型: 出招傷害轉盾, 一星護盾轉換百分比: 50, 每升星增加百分點: 15}]"));
     const BattleEffectEventHeaderInput owner{.ownerUnitId = 1};
     auto attack = attackProvenance(36);
     const auto hit = [&](int cast, int amount)
@@ -1165,7 +1212,8 @@ TEST_CASE("出招傷害轉盾 uses the highest damage of each overlapping cast",
         REQUIRE(result.size() == 1);
         const auto& shield = std::get<ChangeResourceEffectCommand>(result.front().value);
         CHECK(shield.resource == BattleResource::Shield);
-        CHECK(shield.resolvedAmount() == (cast == 1 ? 120 : 150));
+        constexpr std::array percentages{50, 65, 80, 95};
+        CHECK(shield.resolvedAmount() == (cast == 1 ? 240 : 300) * percentages[star - 1] / 100);
     }
 }
 

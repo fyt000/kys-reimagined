@@ -171,16 +171,22 @@ void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& c
     const auto& action = std::get<ModifyAttackEffectCommand>(command.value);
     auto& launch = attack.initial;
     launch.strengthPct = scaledStrength(launch.strengthPct, action.strengthPct);
-    for (auto& strength : launch.additionalHitStrengthPcts)
-        strength = scaledStrength(strength, action.strengthPct);
     if (action.through) launch.through = *action.through;
     if (action.tracking) launch.track = *action.tracking;
     launch.projectileClearRadiusPct = std::max(launch.projectileClearRadiusPct, action.projectileClearRadiusPct);
     if (action.damageOverride && *action.damageOverride > 0)
     {
+        // Fixed damage is paid once per contact. Inherited hits would repeat the full amount.
+        launch.additionalHitStrengthPcts.clear();
+        launch.sharedMeleeSplashCount = 0;
         launch.scriptedDamage = *action.damageOverride;
         launch.scriptedDamageSource = command.metadata.binding;
         launch.payloadClass = BattleProjectilePayloadKind::ScriptedDamage;
+    }
+    else
+    {
+        for (auto& strength : launch.additionalHitStrengthPcts)
+            strength = scaledStrength(strength, action.strengthPct);
     }
     if (action.damageKind) launch.damageKind = *action.damageKind;
 

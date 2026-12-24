@@ -7,6 +7,31 @@ namespace KysChess::GameplayEffects
 namespace
 {
 
+struct ExposeOnHit : EffectFields
+{
+    static constexpr std::string_view Name = "命中施加破綻";
+    int 半徑單位 = field({"半徑單位", 1, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {{.event = EffectEvent::MainHitBeforeDamage,
+            .selector = {.kind = EffectSelectorKind::UnitsInRadius, .radiusUnits = 半徑單位,
+                .team = EffectTeamFilter::Enemy, .requiredTarget = EffectRequiredTarget::HitTarget},
+            .activationLimit = EffectActivationLimit{EffectActivationScope::PerCastPerTarget, 1},
+            .actions = {ApplyStatusAction{.status = BattleStatusKind::Exposed,
+                .durationFrames = 持續幀數, .stacks = 0, .stacksPerStar = 1}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("主擊命中：目標與命中點周圍{}單位內的敵人露出破綻{}，我方後續每招首擊必暴，每人次數等於星級",
+                半徑單位, style.duration(持續幀數));
+        return std::format("主擊使目標與命中點周圍{}單位內的敵人露出破綻，持續{}。我方後續每招首次命中該敵人必定暴擊。每名敵人分別計次，次數等於施術者星級。重複施加重置次數與時間",
+            半徑單位, style.duration(持續幀數));
+    }
+};
+
 struct HitArmorBreakMarks : EffectFields
 {
     static constexpr std::string_view Name = "命中穿甲印記";
@@ -537,15 +562,18 @@ struct CastStackDamageAndReduction : EffectFields
     }
 };
 
+template <bool ChanceBased>
 struct HitCancelNextCast : EffectFields
 {
-    static constexpr std::string_view Name = "命中使下次出招落空";
+    static constexpr std::string_view Name = ChanceBased ? "機率命中使下次出招落空" : "命中使下次出招落空";
+    int 機率百分比 = field({"機率百分比", 0, 100}, ChanceBased);
     int 次數 = field({"次數", 1, 1000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .chancePct = ChanceBased ? std::optional{機率百分比} : std::nullopt,
             .actions = {catalogStatus(ApplyStatusAction{
                 .status = BattleStatusKind::Blinded, .stacks = 次數})}}};
     }
@@ -553,9 +581,11 @@ struct HitCancelNextCast : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("主擊命中使目標接下來{}次出招落空，次數不疊加", 次數);
+            const auto chance = ChanceBased ? "時有" + style.hitChance(機率百分比) : "";
+            return std::format("主擊命中{}使目標接下來{}次出招落空，次數不疊加", chance, 次數);
         }
-        return std::format("主擊命中：目標下{}次出招落空", 次數);
+        const auto chance = ChanceBased ? style.hitChance(機率百分比) + "使" : "";
+        return std::format("主擊命中：{}目標下{}次出招落空", chance, 次數);
     }
 };
 
@@ -937,6 +967,7 @@ struct FeignedDeathRecovery : EffectFields
 
 void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
 {
+    entries.push_back(registration<ExposeOnHit>());
     entries.push_back(registration<HitArmorBreakMarks>());
     entries.push_back(registration<ProtectLowestHealth>());
     entries.push_back(registration<SwordAlliesGuard>());
@@ -954,7 +985,8 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<ProtectNextAttack>());
     entries.push_back(registration<CastStackDamageAndReduction>());
     entries.push_back(registration<HitTimedDebuff<BattleStatusKind::WitheredBone>>());
-    entries.push_back(registration<HitCancelNextCast>());
+    entries.push_back(registration<HitCancelNextCast<false>>());
+    entries.push_back(registration<HitCancelNextCast<true>>());
     entries.push_back(registration<StunAttackerOnHit>());
     entries.push_back(registration<InitialShield<BattleResource::StatusShield>>());
     entries.push_back(registration<InitialShield<BattleResource::ControlShield>>());

@@ -170,6 +170,28 @@ struct HitIgnoreDefence : EffectFields
     }
 };
 
+struct HitShieldReduction : EffectFields
+{
+    static constexpr std::string_view Name = "命中削減護盾";
+    int 每星削盾 = field({"每星削盾", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
+            .selector = {.kind = EffectSelectorKind::HitTarget},
+            .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCastPerTarget, .maxEvaluations = 1},
+            .actions = {ChangeResourceAction{.resource = BattleResource::Shield,
+                .amount = {.base = EffectNumberBase::SourceStar, .percent = 每星削盾 * 100},
+                .kind = ResourceChangeKind::Remove}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("主擊命中：先削減最多{}×星級點生命護盾", 每星削盾);
+        return std::format("主擊命中時，先削減目標最多{}×星級點生命護盾，再結算傷害。每次出招對每名敵人只生效一次", 每星削盾);
+    }
+};
+
 struct HitFlatSkillDamage : EffectFields
 {
     static constexpr std::string_view Name = "命中技能固定加傷";
@@ -220,19 +242,20 @@ struct ReceivedDamageCharge : EffectFields
         return {EffectRule{.event = EffectEvent::AttackCommitted,
                 .actions = {ChargeCastFromDamageAction{}}},
             EffectRule{.event = EffectEvent::MainHitBeforeDamage,
-                .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-                .actions = {ConsumeRecordedMaximumAction{.percent = 傷害轉換百分比}}}};
+                .selector = {.kind = EffectSelectorKind::HitTarget, .team = EffectTeamFilter::Enemy},
+                .activationLimit = EffectActivationLimit{.scope = EffectActivationScope::PerCastPerTarget, .maxEvaluations = 1},
+                .actions = {ApplyRecordedMaximumAction{.percent = 傷害轉換百分比}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "記下自上次施放絕招以來單次受擊損失生命的最高值，施放絕招時結算並重新記錄。"
-                "本次絕招主擊首次命中時，追加記錄值{}%的純粹傷害。護盾吸收的傷害不計入",
+                "記下自上次施放絕招以來單次受擊損失生命的最高值，護盾吸收的傷害不計入。"
+                "施放絕招時重新蓄力，並對本次絕招主擊命中的每名敵人追加記錄值{}%的純粹傷害，每名敵人限一次",
                 傷害轉換百分比);
         }
-        return std::format("記下單次受擊損失生命的最高值，下次絕招主擊首次命中時追加其{}%的純粹傷害", 傷害轉換百分比);
+        return std::format("記下單次受擊損失生命的最高值，下次絕招主擊追加其{}%的純粹傷害，每名敵人限一次", 傷害轉換百分比);
     }
 };
 
@@ -830,19 +853,18 @@ struct ChanceHitTrackingAttack : EffectFields
 struct ReturningUltimateBlink : EffectFields
 {
     static constexpr std::string_view Name = "驚鴻一現";
-    int 擴散半徑加成百分比 = field({"擴散半徑加成百分比", 1, 1000});
     int 返回幀數 = field({"返回幀數", 1, 3600});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::CastPlanned,
             .conditions = {IsUltimateCondition{}},
-            .actions = {CastDeliveryAction{.travelPct = 100 + 擴散半徑加成百分比, .returnBlinkFrames = 返回幀數}}}};
+            .actions = {CastDeliveryAction{.returnBlinkFrames = 返回幀數}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        return std::format("驚鴻一現：絕招擴散半徑+{}%。每場首次主動施放絕招時閃入敵人最密集處，{}後返回原位，期間無敵",
-            擴散半徑加成百分比, style.duration(返回幀數));
+        return std::format("驚鴻一現：每場首次主動施放絕招時閃入敵人最密集處，{}後返回原位，期間無敵",
+            style.duration(返回幀數));
     }
 };
 
@@ -1004,6 +1026,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<RangedAttack>());
     entries.push_back(registration<MeleeNormalAttack>());
     entries.push_back(registration<HitIgnoreDefence>());
+    entries.push_back(registration<HitShieldReduction>());
     entries.push_back(registration<HitFlatSkillDamage>());
     entries.push_back(registration<MissingHealthPureDamage>());
     entries.push_back(registration<ReceivedDamageCharge>());

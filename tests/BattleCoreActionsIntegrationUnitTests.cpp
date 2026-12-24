@@ -124,10 +124,11 @@ TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave
     auto& caster = state.units.require(0);
     caster.vitals.mp = caster.vitals.maxMp;
     caster.animation = {};
-    const auto rules = namedRules("[{類型: 驚鴻一現, 擴散半徑加成百分比: 20, 返回幀數: 15}]");
+    const auto rules = namedRules("[{類型: 驚鴻一現, 返回幀數: 15}]");
     state.effectRules.append(testOwnerRuleBinding(state, 0, 52), rules);
     state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = plan.ultimateSkill.id,
-        .ownerUnitId = 0, .sourceTeam = 0}, namedRules("[{類型: 劍圈清除敵彈}, {類型: 命中使下次出招落空, 次數: 1}]"));
+        .ownerUnitId = 0, .sourceTeam = 0}, namedRules(
+            "[{類型: 劍圈清除敵彈}, {類型: 機率命中使下次出招落空, 機率百分比: 100, 次數: 1}]"));
     addTestCastMobilityRule(state, 0, CastMobilityPolicy::DashAttack);
     bool occupied = false;
     bool noLanding = false;
@@ -157,7 +158,7 @@ TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave
     runBattleFrame(state);
     REQUIRE(caster.pendingCast);
     CHECK_FALSE(caster.usedReturnBlink);
-    CHECK(caster.pendingCast->skillPlan.travelPct == 120);
+    CHECK(caster.pendingCast->skillPlan.travelPct == 100);
     if (noLanding)
     {
         state.movement.terrain.resize(64, false);
@@ -188,7 +189,7 @@ TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave
     REQUIRE(state.attacks.active.size() == 1);
     const auto center = state.attacks.active.front().state.travelOrigin;
     CHECK(pointDistance(center, caster.motion.position) < 1);
-    CHECK(state.attacks.active.front().state.totalFrame == 15);
+    CHECK(state.attacks.active.front().state.totalFrame == 12);
     CHECK(state.attacks.active.front().state.projectileClearRadiusPct == 100);
     if (occupied) state.units.setPosition(1, start, state.gridTransform);
     int disarms = 0;
@@ -212,7 +213,7 @@ TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave
     state.units.setPosition(1, caster.motion.position + Pointf{90, 0}, state.gridTransform);
     runBattleFrame(state);
     REQUIRE(caster.pendingCast);
-    CHECK(caster.pendingCast->skillPlan.travelPct == 120);
+    CHECK(caster.pendingCast->skillPlan.travelPct == 100);
     const auto second = runToRelease(state);
     CHECK_FALSE(hasVisualEvent(second, BattleVisualEventType::BlinkDeparture));
     CHECK_FALSE(caster.blinkReturn);
