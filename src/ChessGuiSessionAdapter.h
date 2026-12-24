@@ -51,6 +51,7 @@ private:
     [[nodiscard]] UiTask<void> chooseChallenge(UiFlow& ui);
     [[nodiscard]] UiTask<bool> showExpeditionSummary(UiFlow& ui);
     [[nodiscard]] UiTask<void> chooseReward(UiFlow& ui);
+    [[nodiscard]] UiTask<std::string> chooseProtagonistLesson(UiFlow& ui, int focusTeacherInstanceId);
     [[nodiscard]] UiTask<void> chooseMap(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
     [[nodiscard]] UiTask<void> drainRewards(UiFlow& ui, bool stopBeforeForcedBan = false);
     void syncManagementFighterPrefetch();

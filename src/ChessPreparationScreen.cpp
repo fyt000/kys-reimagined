@@ -16,6 +16,7 @@
 #include "ChessPresentationHelpers.h"
 #include "ChessProgressionPlan.h"
 #include "ChessProgressionScreen.h"
+#include "ChessProtagonist.h"
 #include "ChessTalentUi.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
@@ -43,6 +44,7 @@ std::string movementWarning(ChessRuleErrorCode error)
 {
     if (error == ChessRuleErrorCode::BenchFull) return "候補已滿 · 選擇候補棋子替換出戰";
     if (error == ChessRuleErrorCode::DeploymentLimitExceeded) return "出戰已滿 · 可用「替換出戰」";
+    if (error == ChessRuleErrorCode::ProtagonistRequired) return "小蝦米必須出戰，不可下陣";
     return {};
 }
 
@@ -639,18 +641,21 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
                 const int incoming = std::exchange(replacementIncomingId_, -1);
                 requestAction(ui, chessPreparationDeployment(session_.state(), incoming, outgoing), "已替換出戰");
             });
-        card.setEnabled(piece.deployed);
+        card.setEnabled(piece.deployed && !piece.protagonist);
         return;
     }
     const int tier = session_.content().effectiveTier(piece.roleId, session_.state().backboneConvertedRoleId);
     auto& card = button(std::format("piece:{}", piece.instanceId), frame, std::nullopt,
         [this, id = piece.instanceId] { inspect({.instanceId = id}); },
-        {.tooltip = std::format("{} {} · {}；{}{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
-            singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣",
-            piece.deployed ? "，拖曳排序或移至候補" : "，或拖曳至出戰")});
+        {.tooltip = piece.protagonist
+            ? std::format("{} {} · 必出戰、不可出售；拖曳調整站位", role->Name, chessStars(piece.star))
+            : std::format("{} {} · {}；{}{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
+                singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣",
+                piece.deployed ? "，拖曳排序或移至候補" : "，或拖曳至出戰")});
     card.avatarSource = AvatarSource{
         piece.deployed ? AvatarSource::Kind::Lineup : AvatarSource::Kind::Bench, piece.instanceId, role->HeadID};
-    card.shortcut = [this, id = piece.instanceId](UiFlow ui) { movePiece(ui, id); };
+    if (!piece.protagonist)
+        card.shortcut = [this, id = piece.instanceId](UiFlow ui) { movePiece(ui, id); };
     for (const auto& [equipment, itemFrame] : pieceEquipmentFrames(pieceCards_.back(), frame))
     {
         const auto& item = session_.state().equipmentInventory.at(equipment);
@@ -698,7 +703,7 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
     state.hovered = !moving && state.hovered;
     state.selected = page_.selection.instanceId == piece.instanceId;
     controlSurface(frame, state);
-    if (replacementIncomingId_ >= 0 && piece.deployed)
+    if (replacementIncomingId_ >= 0 && piece.deployed && !piece.protagonist)
         attentionOutline(frame, context, state.hovered || state.focused ? 3 : 1);
     fill({frame.x + 1, frame.y + 3, 3, frame.h - 6}, tier);
     if (Engine::getTicks() < arrivalUntil_ && std::ranges::contains(arrivalIds_, piece.instanceId))
@@ -713,7 +718,13 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
     if (!compact)
     {
         label(role->Name, 18, frame.x + portraitSize + 10, portraitY + 6, ink, frame.w - portraitSize - 16);
-        if (cost != role->Cost)
+        if (piece.protagonist)
+        {
+            const int discId = piece.protagonist->disciplineId;
+            label(discId >= 0 ? comboDefinition(session_.content(), discId).name : "未選本門", 14,
+                frame.x + portraitSize + 10, portraitY + 27, discId >= 0 ? context : gold, frame.w - portraitSize - 16);
+        }
+        else if (cost != role->Cost)
             label(chessPieceCostLabel(role->Cost, cost), 14, frame.x + portraitSize + 10,
                 portraitY + 27, tier, frame.w - portraitSize - 16);
         // Keep stars along the bottom edge of the portrait and equipment in the bottom-right so 3-star badges and 2 items never overlap.
@@ -1032,6 +1043,35 @@ void ChessPreparationScreen::inspector()
     }
 }
 
+UiAction ChessPreparationScreen::openLesson(int teacherId)
+{
+    return [this, teacherId](UiFlow ui) -> UiTask<> {
+        const auto learned = co_await controller_.chooseProtagonistLesson(ui, teacherId);
+        rebuildAfterAction();
+        if (!learned.empty())
+            showNotice(findControl("talent")->bounds(), "小蝦米習得" + learned, Notice::Gain);
+    };
+}
+
+void ChessPreparationScreen::protagonistActions(UiRect frame, bool canDiscipline, bool canLesson)
+{
+    assert(canDiscipline || canLesson);
+    const auto lesson = canDiscipline && canLesson ? UiGeometry::takeRight(frame, (frame.w - 8) / 2, 8) : frame;
+    if (canDiscipline)
+        button("hero-discipline", frame, "選定本門", menu(&Controller::chooseReward),
+            { .tooltip = "任選劍客、拳師、奇門或刀客作為本門，選定後不可更改",
+              .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark, .iconSize = 24 });
+    if (canLesson)
+    {
+        const auto& hero = *chessProtagonistPiece(session_.state())->protagonist;
+        const char* title = hero.normal.teacherRoleId >= 0 ? "拜師學絕招"
+            : hero.ultimate.teacherRoleId >= 0 ? "拜師學普攻" : "拜師學藝";
+        button("hero-lesson", lesson, title, openLesson(),
+            { .tooltip = "向二星以上同伴學習招式與羈絆",
+              .treatment = Treatment::Action, .color = gold, .icon = Icon::Cultivation, .iconSize = 24 });
+    }
+}
+
 void ChessPreparationScreen::pieceInspector()
 {
     if (replacementIncomingId_ >= 0)
@@ -1067,8 +1107,11 @@ void ChessPreparationScreen::pieceInspector()
         piece ? piece->instanceId : -1, piece ? ChessCharacterContext::Owned : ChessCharacterContext::Shop);
     const bool showTraining = !page_.character.expanded() && piece && session_.state().talent == ChessTalentId::LateBloomer
         && (!session_.state().lateBloomerSelectionUsed || piece->lateBloomerChosen);
+    const bool showApprentice = !page_.character.expanded() && piece && !piece->protagonist
+        && chessProtagonistHasLessonChoice(session_.state(), session_.content(), piece->instanceId);
     const int detailWidth = (width - 12) / 2;
-    const std::optional<UiRect> navigationFrame = showTraining ? std::optional(UiRect{ x, inspector_.y + inspector_.h - 120, detailWidth, 44 }) : std::nullopt;
+    const std::optional<UiRect> navigationFrame = (showTraining || showApprentice)
+        ? std::optional(UiRect{ x, inspector_.y + inspector_.h - 120, detailWidth, 44 }) : std::nullopt;
     ChessInspectorActions actions{.body = inspectorBody(), .place = panelButtons(piece),
         .combo = [this](int id) { return comboAction(id); },
         .refresh = [this](std::string focus) { page_.scrollY.reset(); rebuild(std::move(focus)); }, .favoriteChanged = [this] { rebuild(); }};
@@ -1100,6 +1143,44 @@ void ChessPreparationScreen::pieceInspector()
                 [this, id = piece->instanceId](UiFlow ui) { return train(ui, id); },
                 { .tooltip = chessLateBloomerSelectionDescription(session_.content(), *piece), .enabled = !piece->lateBloomerChosen, .treatment = Treatment::Action });
         }
+        else if (showApprentice)
+        {
+            button("protagonist-apprentice", { x + detailWidth + 12, bottom - 56, width - detailWidth - 12, 44 }, "拜師學藝",
+                openLesson(piece->instanceId),
+                { .tooltip = std::format("讓小蝦米向{}學習普攻或絕招與非基礎羈絆（師父不會離隊）", role->Name),
+                    .treatment = Treatment::Action, .color = gold, .icon = Icon::Cultivation, .iconSize = 22 });
+        }
+        if (piece->protagonist)
+        {
+            const auto& hero = *piece->protagonist;
+            const bool canDiscipline = hero.disciplineId < 0;
+            const bool canLesson = chessProtagonistHasLessonChoice(session_.state(), session_.content());
+            if (canDiscipline || canLesson)
+                protagonistActions({x, bottom, width, 52}, canDiscipline, canLesson);
+            else if (hero.normal.teacherRoleId < 0 || hero.ultimate.teacherRoleId < 0)
+            {
+                button("hero-status", { x, bottom, width, 52 }, "需二星同伴方能拜師", {},
+                    { .tooltip = "小蝦米必出戰、不可出售；持有任一二星以上同伴（含候補）即可拜師學習普攻或絕招",
+                        .enabled = false, .color = muted });
+            }
+            else if (piece->star == 2)
+            {
+                const auto companions = chessProtagonistCompanionRoleIds(session_.state(), session_.content()).size();
+                const bool ready = observation_.deploymentReadinessReason.empty();
+                button("hero-trial", { x, bottom, width, 52 }, std::format("五絕論劍 · 同門 {}/2", companions),
+                    menu(&Controller::chooseChallenge),
+                    { .tooltip = "與兩名不同本門原生成員出戰並戰勝五絕論劍即可突破三星",
+                        .enabled = ready, .treatment = Treatment::Action,
+                        .color = companions >= 2 ? positive : gold, .icon = Icon::Expedition, .iconSize = 24 });
+            }
+            else
+            {
+                button("hero-status", { x, bottom, width, 52 },
+                    piece->star < 2 ? "必出戰 · 第 3 關升二星" : "必出戰 · 不可出售", {},
+                    { .tooltip = "小蝦米固定出戰、不可出售；個人勝場成長加倍", .enabled = false, .color = muted });
+            }
+            return;
+        }
         const int price = ChessManagementRules::pieceValue(session_.state(), session_.content(), piece->roleId, piece->star);
         const int actionWidth = piece->deployed ? width - 136 : (width - 16) / 3;
         const auto move = chessPreparationDeployment(session_.state(), piece->instanceId);
@@ -1108,13 +1189,22 @@ void ChessPreparationScreen::pieceInspector()
             command(move, piece->deployed ? "棋子已撤回候補" : "棋子已上陣"),
             {.tooltip = piece->deployed ? "下陣" : "上陣", .treatment = Treatment::Action, .blockedReason = movementWarning(error)});
         if (!piece->deployed)
-            button("replace", { x + actionWidth + 8, bottom, actionWidth, 52 }, "替換出戰", [this, id = piece->instanceId]
+        {
+            const auto replaceable = std::ranges::find_if(rosterOrder_.deployed, [&](int id) {
+                return !session_.state().roster.at(id).protagonist;
+            });
+            const bool canReplace = replaceable != rosterOrder_.deployed.end();
+            button("replace", { x + actionWidth + 8, bottom, actionWidth, 52 }, "替換出戰",
+                [this, id = piece->instanceId, target = canReplace ? *replaceable : -1]
                 {
                     replacementIncomingId_ = id;
                     clicks_.reset();
-                    rebuild(std::format("piece:{}", rosterOrder_.deployed.front()));
+                    rebuild(std::format("piece:{}", target));
                 },
-                { .enabled = observation_.deployedCount > 0, .treatment = Treatment::Action });
+                { .tooltip = "選擇一名可下陣的出戰棋子替換",
+                    .enabled = canReplace, .treatment = Treatment::Action,
+                    .blockedReason = !canReplace && observation_.deployedCount > 0 ? "小蝦米不可替換下陣" : "" });
+        }
         const int sellX = piece->deployed ? x + width - 124 : x + 2 * (actionWidth + 8);
         button(std::format("sell:{}", piece->instanceId), {sellX, bottom, x + width - sellX, 52}, std::format("出售 {}金", price),
             command({.type = ChessActionType::SellChess, .chessInstanceId = piece->instanceId}, "棋子已出售，裝備已回到行囊"),
@@ -1467,6 +1557,8 @@ void ChessPreparationScreen::informationInspector()
         Color statusColor = context;
         const bool shopUnlocked = ChessManagementRules::legendaryShopUnlocked(state, content);
         const bool canChoose = chessAllianceChoiceAvailable(state, content);
+        const bool canDiscipline = observation_.talent == ChessTalentId::Protagonist && chessProtagonistHasDisciplineChoice(state);
+        const bool canLesson = observation_.talent == ChessTalentId::Protagonist && chessProtagonistHasLessonChoice(state, content);
         switch (observation_.talent)
         {
         case ChessTalentId::DivineArms:
@@ -1551,6 +1643,31 @@ void ChessPreparationScreen::informationInspector()
                 statusText = "已加點 · " + comboDefinition(content, id).name;
             break;
         }
+        case ChessTalentId::Protagonist:
+        {
+            const auto& piece = *chessProtagonistPiece(state);
+            if (canDiscipline)
+            {
+                statusText = "尚未選定本門";
+                statusColor = gold;
+                break;
+            }
+            const auto& name = comboDefinition(content, piece.protagonist->disciplineId).name;
+            if (piece.star == 1)
+                statusText = std::format("{} · 第 3 關後升二星", name);
+            else if (piece.star == 2)
+            {
+                const auto count = chessProtagonistCompanionRoleIds(state, content).size();
+                statusText = std::format("{} · 五絕論劍同門 {}/2", name, count);
+                if (count >= 2) statusColor = positive;
+            }
+            else
+            {
+                statusText = std::format("{} · 已突破三星", name);
+                statusColor = positive;
+            }
+            break;
+        }
         }
 
         int bodyTop = y + 60;
@@ -1566,7 +1683,7 @@ void ChessPreparationScreen::informationInspector()
         }
 
         const auto presentation = buildChessTalentPresentation(cfg, observation_.talent);
-        const int actionReserve = (shopUnlocked || canChoose) ? 64 : 0;
+        const int actionReserve = (shopUnlocked || canChoose || canDiscipline || canLesson) ? 64 : 0;
         const int tableBottom = inspector_.y + inspector_.h - 12 - actionReserve;
         UiRect table{x, bodyTop, width, std::max(80, tableBottom - bodyTop)};
         ChessTalentTable facts(presentation, width, Type::body);
@@ -1586,6 +1703,8 @@ void ChessPreparationScreen::informationInspector()
         if (shopUnlocked)
             button("talent-shop", { x, inspector_.y + inspector_.h - 64, width, 52 }, "進入神兵商店", menu(&Controller::chooseLegendary),
                 { .tooltip = "購買傳說裝備", .treatment = Treatment::Action, .color = gold, .icon = Icon::Sword });
+        if (canDiscipline || canLesson)
+            protagonistActions({x, inspector_.y + inspector_.h - 64, width, 52}, canDiscipline, canLesson);
     }
 }
 
@@ -2052,7 +2171,9 @@ Widget::PointerResult ChessPreparationScreen::dragAvatar(const PointerEvent& eve
 std::optional<ChessPreparationScreen::AvatarDrop> ChessPreparationScreen::avatarDropAt(const AvatarDrag& drag) const
 {
     if (!drag.insidePresent) return std::nullopt;
-    if (drag.source.kind != AvatarSource::Kind::Bench && benchDropArea_.contains(drag.position))
+    const bool lockedOnBoard = drag.source.kind == AvatarSource::Kind::Lineup
+        && session_.state().roster.at(drag.source.id).protagonist.has_value();
+    if (!lockedOnBoard && drag.source.kind != AvatarSource::Kind::Bench && benchDropArea_.contains(drag.position))
         return AvatarDrop{AvatarDrop::Kind::Bench, benchDropArea_};
     if (drag.source.kind != AvatarSource::Kind::Lineup && lineupDropArea_.contains(drag.position))
         return AvatarDrop{AvatarDrop::Kind::Lineup, lineupDropArea_};

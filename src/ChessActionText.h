@@ -3,6 +3,7 @@
 
 #include "ChessSessionTypes.h"
 
+#include <format>
 #include <string_view>
 #include <utility>
 
@@ -17,7 +18,7 @@ inline std::string_view chessActionDescription(ChessActionType type)
     case ChessActionType::RefreshShop: return "刷新全部商店欄位";
     case ChessActionType::SetShopLocked: return "設定商店是否跨回合保留";
     case ChessActionType::SellChess: return "出售指定棋子實例";
-    case ChessActionType::SetDeployment: return "以棋子實例清單完整取代目前出戰陣容；空陣列代表全部下陣";
+    case ChessActionType::SetDeployment: return "以棋子實例清單完整取代目前出戰陣容";
     case ChessActionType::BuyExp: return "購買經驗值";
     case ChessActionType::AddBan: return "禁用指定角色；只影響之後生成或刷新的商店，目前商店既有棋子仍可購買";
     case ChessActionType::SkipForcedBans: return "放棄目前獨佔禁棋決策階段的剩餘次數；放棄後不會保留";
@@ -36,6 +37,15 @@ inline std::string_view chessActionDescription(ChessActionType type)
     case ChessActionType::ChooseLateBloomer: return "晚成每局選定一枚持有棋子；達到三星與指定勝場後突破四星，選擇不可更換";
     }
     std::unreachable();
+}
+
+inline std::string chessLegalActionDescription(const ChessLegalActionDescriptor& action)
+{
+    const auto description = chessActionDescription(action.type);
+    if (action.type != ChessActionType::SetDeployment) return std::string(description);
+    if (action.requiredInstanceId)
+        return std::format("{}，必須包含小蝦米（#{}）", description, *action.requiredInstanceId);
+    return std::format("{}；空陣列代表全部下陣", description);
 }
 
 }

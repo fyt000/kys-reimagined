@@ -97,6 +97,7 @@ struct ChessAbilityLoadout
     std::optional<ChessCalculatedStats> stats;
     bool statsIncludeLoadoutBonuses = false;
     std::optional<int> attackSpeedBonusPct;
+    const ChessProtagonist* protagonist{};
 };
 
 struct ChessRoleMetadata
@@ -260,7 +261,8 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
 ChessRoleMetadata chessRoleMetadata(
     const ChessGameContent& content,
     int roleId,
-    EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full);
+    EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full,
+    const ChessSessionPiece* piece = nullptr);
 ChessEquipmentMetadata chessEquipmentMetadata(
     const ChessGameContent& content,
     int itemId,
@@ -277,7 +279,8 @@ ChessComboMetadata chessComboMetadata(
     std::span<const int> requiredCounts = {});
 ChessChallengeMetadata chessChallengeMetadata(
     const ChessGameContent& content,
-    const BalanceConfig::ChallengeDef& challenge);
+    const BalanceConfig::ChallengeDef& challenge,
+    const ChessSessionState* state = nullptr);
 const char* chessEffectCatalogSourceLabel(ChessEffectCatalogSource source);
 std::vector<ChessEffectCatalogEntry> chessEffectCatalog(
     const ChessGameContent& content,

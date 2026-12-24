@@ -136,6 +136,12 @@ struct Options
         {
         case ChooseReward:
         {
+            if (recorded && recorded->rewardId.starts_with("learn:"))
+            {
+                menu = chessRecordedLessonSelection(before, recorded->rewardId);
+                key = recorded->rewardId;
+                break;
+            }
             auto reward = chessRewardMenu(before);
             menu = std::move(reward.selection);
             if (!reward.alternate.empty())

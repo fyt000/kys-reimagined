@@ -257,6 +257,47 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
                 return buildChessCharacterPresentation(content, ChessSessionState{}, id);
             }});
     }
+    if (state)
+    {
+        if (const auto* heroPiece = chessProtagonistPiece(*state); heroPiece && !std::ranges::contains(memberRoleIds, heroPiece->roleId))
+        {
+            const auto& hero = *heroPiece->protagonist;
+            const bool activeMember = comboHasContributor(metadata, heroPiece->instanceId);
+            const int pendingStar = !activeMember && heroPiece->star < 2 && hero.normal.comboId == combo.id ? 2
+                : !activeMember && heroPiece->star < 3 && hero.ultimate.comboId == combo.id ? 3 : 0;
+            if (activeMember || pendingStar > 0)
+            {
+                const auto* role = content.role(heroPiece->roleId);
+                const char* tag = hero.disciplineId == combo.id ? "本門"
+                    : hero.normal.comboId == combo.id || hero.ultimate.comboId == combo.id ? "習藝" : "裝備";
+                members.rows.push_back({
+                    .text = activeMember ? std::format("{} · {} ✓", role->Name, tag)
+                        : std::format("{} · {}★生效", role->Name, pendingStar),
+                    .color = activeMember ? gold : context,
+                    .inspect = [&content, state, id = heroPiece->roleId, star = heroPiece->star, instanceId = heroPiece->instanceId] {
+                        return buildChessCharacterPresentation(content, *state, id, star, instanceId, ChessCharacterContext::Owned);
+                    },
+                });
+            }
+        }
+    }
+    else
+    {
+        for (const auto& unit : source.units)
+        {
+            if (unit.team != source.team || std::ranges::contains(memberRoleIds, unit.roleId)
+                || !comboHasContributor(metadata, unit.unitId)) continue;
+            members.rows.push_back({
+                .text = std::format("{} · {}費 ✓", unit.name, unit.tier),
+                .color = unit.roleId == ChessProtagonist::roleId ? gold : chessPieceTierColor(unit.tier),
+                .inspect = [&content, &unit, combos = source.combos] {
+                    auto member = buildChessBattleCharacterPresentation(content, unit, combos);
+                    member.showCost = true;
+                    return member;
+                },
+            });
+        }
+    }
     ChessOverviewColumn effects{.width = 664};
     if (combo.starSynergyBonus) effects.rows.push_back({"★ 星級計點 · 每多一星增加一點", gold, true});
     if (!bonusNote.empty()) effects.rows.push_back({bonusNote, context, true});
@@ -288,8 +329,18 @@ ChessSelection chessComboSelection(const ChessComboBrowseData& source, int combo
         const auto metadata = chessComboMetadata(content, combo, row.progress.physicalCount, row.progress.effectiveCount,
             row.progress.activeThresholdIndex, row.progress.nextThresholdIndex, row.progress.contributions,
             EffectDescriptionStyle::Full, row.progress.requiredCounts);
-        const auto bonusNote = state.selectedTalentComboId == combo.id
-            ? std::format("合縱 · 永久 +{}點", content.balance().talent(state.talent).selectedComboBonus) : std::string{};
+        std::string bonusNote;
+        if (state.selectedTalentComboId == combo.id)
+            bonusNote = std::format("合縱 · 永久 +{}點", content.balance().talent(state.talent).selectedComboBonus);
+        else if (const auto* heroPiece = chessProtagonistPiece(state))
+        {
+            const auto& hero = *heroPiece->protagonist;
+            if (hero.disciplineId == combo.id) bonusNote = "入局 · 小蝦米本門（已生效）";
+            else if (hero.normal.comboId == combo.id)
+                bonusNote = heroPiece->star >= 2 ? "入局 · 小蝦米普攻習藝（已生效）" : "入局 · 小蝦米普攻習藝（二星生效）";
+            else if (hero.ultimate.comboId == combo.id)
+                bonusNote = heroPiece->star >= 3 ? "入局 · 小蝦米絕招習藝（已生效）" : "入局 · 小蝦米絕招習藝（三星生效）";
+        }
         auto item = comboOverviewItem(source, metadata, deployedRoles, bonusNote);
         if (!row.progress.protectedUnitIds.empty())
         {

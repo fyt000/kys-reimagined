@@ -6,6 +6,7 @@
 #include "ChessRoleDefinition.h"
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
+#include "ChessProtagonist.h"
 #include "ChessRewardRules.h"
 #include "UiGestures.h"
 #include "UiTypes.h"
@@ -27,9 +28,33 @@ inline bool chessAllianceChoiceAvailable(const ChessSessionState& state, const C
         });
 }
 
+inline const ChessSessionPiece* chessProtagonistPiece(const ChessSessionState& state)
+{
+    for (const auto& [_, piece] : state.roster)
+        if (piece.protagonist) return &piece;
+    return nullptr;
+}
+
+inline bool chessProtagonistHasDisciplineChoice(const ChessSessionState& state)
+{
+    const auto* piece = chessProtagonistPiece(state);
+    return piece && piece->protagonist->disciplineId < 0;
+}
+
+inline bool chessProtagonistHasLessonChoice(
+    const ChessSessionState& state, const ChessGameContent& content, int teacherInstanceId = -1)
+{
+    if (state.talent != ChessTalentId::Protagonist) return false;
+    return std::ranges::any_of(chessProtagonistChoices(state, content), [&](const auto& choice) {
+        return choice.teacherInstanceId >= 0
+            && (teacherInstanceId < 0 || choice.teacherInstanceId == teacherInstanceId);
+    });
+}
+
 inline bool chessTalentNeedsAttention(const ChessSessionState& state, const ChessGameContent& content)
 {
     if (state.talent == ChessTalentId::Alliance) return chessAllianceChoiceAvailable(state, content);
+    if (state.talent == ChessTalentId::Protagonist) return !chessProtagonistChoices(state, content).empty();
     return ChessManagementRules::legendaryShopUnlocked(state, content);
 }
 

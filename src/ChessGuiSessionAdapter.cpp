@@ -18,6 +18,8 @@
 #include "ChessBattleOverview.h"
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
+#include "ChessMagicDefinition.h"
+#include "ChessProtagonist.h"
 #include "ChessRewardRules.h"
 #include "ChessEffectDescription.h"
 #include "ChessVfxIds.h"
@@ -122,10 +124,42 @@ std::string lateBloomerBattleFeedback(const ChessGameSession& session, const Che
     return message;
 }
 
+std::string protagonistBattleFeedback(const ChessGameSession& session, const ChessActionResult& result)
+{
+    if (session.state().talent != ChessTalentId::Protagonist) return {};
+    const auto promoted = std::ranges::find_if(result.events, [](const ChessSemanticEvent& event) {
+        return event.type == ChessSemanticEventType::ChessMerged && event.secondaryId == ChessProtagonist::roleId;
+    });
+    if (promoted == result.events.end()) return {};
+    const auto* heroPiece = chessProtagonistPiece(session.state());
+    assert(heroPiece);
+    const auto& hero = *heroPiece->protagonist;
+    if (promoted->value == 2)
+    {
+        std::string text = "小蝦米升至二星！";
+        if (hero.normal.comboId >= 0)
+            text += std::format("\n普攻羈絆「{}」已生效！", comboDefinition(session.content(), hero.normal.comboId).name);
+        else
+            text += "\n此後可與兩名本門原生成員出戰「五絕論劍」突破三星。";
+        return text;
+    }
+    if (promoted->value == 3)
+    {
+        std::string text = "小蝦米突破三星！";
+        if (hero.ultimate.comboId >= 0)
+            text += std::format("\n絕招羈絆「{}」已生效！", comboDefinition(session.content(), hero.ultimate.comboId).name);
+        return text;
+    }
+    return {};
+}
+
 [[nodiscard]] UiTask<void> showBattleCompletionMessage(UiFlow& ui, const ChessGameSession& session, const ChessActionResult& result, std::string message)
 {
-    const auto feedback = lateBloomerBattleFeedback(session, result);
-    if (!feedback.empty()) message += "\n\n" + feedback;
+    const auto lateBloomer = lateBloomerBattleFeedback(session, result);
+    const auto protagonist = protagonistBattleFeedback(session, result);
+    if (!protagonist.empty()) playChessUpgradeSound();
+    if (!lateBloomer.empty()) message += "\n\n" + lateBloomer;
+    if (!protagonist.empty()) message += "\n\n" + protagonist;
     co_await showChessMessage(ui, message, 32, true);
 }
 
@@ -747,6 +781,61 @@ UiTask<> ChessGuiSessionAdapter::chooseReward(UiFlow& ui)
     }
 }
 
+UiTask<std::string> ChessGuiSessionAdapter::chooseProtagonistLesson(UiFlow& ui, int focusTeacherInstanceId)
+{
+    const auto& state = session_.state();
+    const auto& content = session_.content();
+    const auto& piece = *chessProtagonistPiece(state);
+    const auto& hero = *piece.protagonist;
+    const auto choices = chessProtagonistChoices(state, content);
+    const bool bothOpen = hero.normal.teacherRoleId < 0 && hero.ultimate.teacherRoleId < 0;
+    bool ultimate = hero.normal.teacherRoleId >= 0;
+    ChessSelectionPosition position;
+    for (;;)
+    {
+        auto menu = chessProtagonistLessonSelection(session_, choices, ultimate, focusTeacherInstanceId);
+        bool switchSlot{};
+        if (bothOpen)
+        {
+            menu.title = "拜師學藝";
+            const auto change = [&] { switchSlot = true; };
+            menu.headerTabs.push_back({"普攻", change, !ultimate, ChessUiStyle::Icon::LightStrike});
+            menu.headerTabs.push_back({"絕招", change, ultimate, ChessUiStyle::Icon::Ultimate});
+        }
+        const int picked = co_await runChessSelection(ui, std::move(menu), &position);
+        if (switchSlot)
+        {
+            ultimate = !ultimate;
+            continue;
+        }
+        if (picked < 0) co_return std::string{};
+
+        const auto& choice = choices[picked];
+        const auto& teacher = state.roster.at(choice.teacherInstanceId);
+        const auto& teacherName = content.role(teacher.roleId)->Name;
+        const auto& move = content.magic(choice.magicId)->Name;
+        const auto* slot = ultimate ? "絕招" : "普攻";
+        const auto bond = choice.comboId < 0 ? std::string("無新羈絆")
+            : std::format("{}（{}）", comboDefinition(content, choice.comboId).name, chessLessonTiming(piece.star, ultimate));
+
+        if (!co_await confirmChessAction(ui, {
+                .title = std::format("向{}學習「{}」？", teacherName, move),
+                .accept = "確認拜師",
+                .cancel = "再想想",
+                .description = std::format("傳承羈絆　{}\n{}僅能學習一次，確認後無法更改。", bond, slot),
+            }))
+            continue;
+        const auto result = submitGuiAction(ui, {.type = ChessActionType::ChooseReward, .rewardId = choice.id});
+        if (!result.accepted)
+        {
+            co_await showChessMessage(ui, result.description);
+            co_return std::string{};
+        }
+        playChessUpgradeSound();
+        co_return move;
+    }
+}
+
 UiTask<void> ChessGuiSessionAdapter::chooseMap(UiFlow& ui, const ChessLegalActionDescriptor& descriptor)
 {
     const int choice = co_await runChessSelection(ui, chessMapSelection(session_.content(), descriptor.candidateIds));
@@ -824,6 +913,36 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
         }
         if (prepared.kind == PreparedChessBattleKind::Challenge)
         {
+            if (session_.state().talent == ChessTalentId::Protagonist
+                && prepared.stableBattleId == ChessProtagonist::challenge)
+            {
+                if (!protagonistBattleFeedback(session_, actionResult).empty())
+                {
+                    co_await showBattleCompletionMessage(ui, session_, actionResult, "五絕論劍勝利！");
+                }
+                else
+                {
+                    const auto* heroPiece = chessProtagonistPiece(session_.state());
+                    assert(heroPiece);
+                    std::string message;
+                    if (heroPiece->star >= 3)
+                        message = "挑戰勝利！（小蝦米已突破三星）";
+                    else if (heroPiece->star < 2)
+                        message = "挑戰勝利！\n\n小蝦米須先通過第 3 關升至二星，再攜兩名不同本門原生成員出戰五絕論劍，方可突破三星（日後可重挑）。";
+                    else if (heroPiece->protagonist->disciplineId < 0)
+                        message = "挑戰勝利！\n\n小蝦米尚未選定本門。於整備選定本門並攜兩名不同本門原生成員出戰五絕論劍，即可突破三星（日後可重挑）。";
+                    else
+                    {
+                        const auto& disc = comboDefinition(session_.content(), heroPiece->protagonist->disciplineId).name;
+                        const auto companions = chessProtagonistCompanionRoleIds(session_.state(), session_.content()).size();
+                        message = std::format(
+                            "挑戰勝利！\n\n本場「{}」原生成員不足 2 名（目前 {}/2）。補齊兩名不同原生成員後可重挑五絕論劍突破三星。",
+                            disc, companions);
+                    }
+                    co_await showBattleCompletionMessage(ui, session_, actionResult, std::move(message));
+                }
+                continue;
+            }
             if (repeatedChallenge)
             {
                 co_await showBattleCompletionMessage(ui, session_, actionResult, "挑戰勝利！(已領取過獎勵)");

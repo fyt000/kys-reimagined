@@ -68,6 +68,7 @@ ChessPvpComposition extractChessPvpComposition(const ChessGameSession& session)
             .lethalRecovery = unit.lethalRecovery,
             .openingStatusShield = unit.openingStatusShield,
             .tier = unit.tier,
+            .protagonist = unit.protagonist,
         });
     }
     return result;

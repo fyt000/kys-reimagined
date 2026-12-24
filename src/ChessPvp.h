@@ -30,6 +30,7 @@ struct ChessPvpPiece
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
     int openingStatusShield{ };
     int tier{};
+    std::optional<ChessProtagonist> protagonist;
 
     auto operator<=>(const ChessPvpPiece&) const = default;
 };

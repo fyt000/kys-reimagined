@@ -793,6 +793,24 @@ ChessContentPreparation::ChessContentPreparation(ChessContentLoadOptions options
 std::optional<ChessGameContent> ChessContentPreparation::finish()
 {
     ChessGameContent content(std::move(data_), loadGameVersion(options_.dataRoot));
+    if (content.balance().allowsTalent(ChessTalentId::Protagonist))
+    {
+        const auto* hero = content.role(ChessProtagonist::roleId);
+        if (!hero || hero->Cost < 1 || hero->Cost > 5
+            || std::ranges::contains(content.poolRoleIds(), hero->ID)
+            || !std::ranges::contains(content.balance().challenges, ChessProtagonist::challenge, &BalanceConfig::ChallengeDef::name)
+            || !std::ranges::all_of(ChessProtagonist::disciplines, [&](int id) {
+                return std::ranges::contains(content.combos(), id, &ComboDef::id);
+            })
+            || !std::ranges::all_of(std::array{1, 2, 3}, [&](int star) {
+                return chessRoleMagicsForStar(content, *hero, star).size() == 2;
+            }))
+        {
+            emitChessDiagnostic(options_.diagnostics, ChessDiagnosticSeverity::Error, "入局",
+                "請檢查小蝦米的費用、各星武功、四種本門羈絆及五絕論劍設定。小蝦米不可加入棋池");
+            return std::nullopt;
+        }
+    }
     if (!validateChessBackboneConversions(content, options_.diagnostics)
         || !validateChessPoolAttackForms(content, options_.diagnostics))
         return std::nullopt;

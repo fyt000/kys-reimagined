@@ -50,6 +50,7 @@ std::vector<ChessComboResolverUnit> resolverUnits(
             equipmentItemId(state, piece.weaponInstanceId),
             equipmentItemId(state, piece.armorInstanceId),
             piece.instanceId,
+            chessLearnedCombos(piece),
         });
     }
     return result;

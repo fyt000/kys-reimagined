@@ -406,6 +406,18 @@ ChessProgressionRoadmap buildChessProgressionRoadmap(
             });
         }
 
+        if (state.talent == ChessTalentId::Protagonist && fightNumber == 3)
+        {
+            node.rewards.push_back({
+                .kind = ChessProgressionRewardKind::ProtagonistPromotion,
+                .minTier = 2,
+                .maxTier = 2,
+                .count = 1,
+                .shortLabel = "升星",
+                .detail = "小蝦米自動升至二星（解鎖普攻習藝羈絆）",
+            });
+        }
+
         roadmap.acts[static_cast<std::size_t>(actIndex)].nodeIds.push_back(node.id);
         roadmap.nodes.push_back(std::move(node));
     }

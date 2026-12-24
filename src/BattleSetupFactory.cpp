@@ -319,7 +319,8 @@ Battle::BattleSetup BattleSetupFactory::build(
         unit.weaponId = preparedUnit.weaponItemId;
         unit.armorId = preparedUnit.armorItemId;
         unit.chessInstanceId = preparedUnit.chessInstanceId;
-        unit.fightsWon = preparedUnit.fightsWon;
+        unit.fightsWon = chessGrowthWins(preparedUnit);
+        unit.learnedComboIds = chessLearnedCombos(preparedUnit);
         unit.hiddenWeapon = role->HiddenWeapon;
         unit.amplifiedGrowthPercent = preparedUnit.amplifiedGrowthPercent;
         unit.openingMp = preparedUnit.openingMp;
@@ -335,7 +336,8 @@ Battle::BattleSetup BattleSetupFactory::build(
             role->Unusual,
         };
         unit.actionPlan.emplace();
-        if (const auto slots = content.roleCastSlots(*role, preparedUnit.star, preparedUnit.tier))
+        if (const auto slots = content.roleCastSlots(*role, preparedUnit.star, preparedUnit.tier,
+            preparedUnit.protagonist ? &*preparedUnit.protagonist : nullptr))
         {
             const auto& [normal, ultimate, hasTwoAuthoredSkills] = *slots;
             unit.skillNames = normal.first->Name;

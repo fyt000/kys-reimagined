@@ -88,6 +88,8 @@ enum class ChessRuleErrorCode : std::uint16_t
     NoPreparedBattle,
     InvalidFormation,
     TalentSelectionUnavailable,
+    UnsellablePiece,
+    ProtagonistRequired,
 };
 
 enum class ChessSemanticEventType : std::uint16_t
@@ -229,6 +231,7 @@ struct ChessSessionPiece
     int fightsWon{};
     int luckStacks{};
     bool lateBloomerChosen = false;
+    std::optional<ChessProtagonist> protagonist;
 
     auto operator<=>(const ChessSessionPiece&) const = default;
 };
@@ -321,6 +324,8 @@ struct ChessLegalActionDescriptor
     std::vector<std::string> candidateStableIds;
     int minimumSelection{};
     int maximumSelection{};
+    std::map<std::string, std::string> candidateLabels;
+    std::optional<int> requiredInstanceId;
 };
 
 struct ChessObservedCombo

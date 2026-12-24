@@ -2,20 +2,25 @@
 
 #include "ChessCliController.h"
 #include "ChessGameSessionTestHelpers.h"
+#include "ChessProtagonist.h"
 #include "ConsoleErrorReporting.h"
 
+#include <format>
 #include <iostream>
 #include <string_view>
 
 namespace
 {
-std::shared_ptr<const KysChess::ChessGameContent> protocolContent()
+std::shared_ptr<const KysChess::ChessGameContent> protocolContent(KysChess::Difficulty difficulty)
 {
     using namespace KysChess;
     auto data = Test::configuredMapChoiceData();
-    data.balance.availableTalents.assign(kChessTalentIds.begin(), kChessTalentIds.end());
+    data.difficulty = difficulty;
+    data.balance.availableTalents.clear();
     for (const auto id : kChessTalentIds)
     {
+        if (id == ChessTalentId::Protagonist && difficulty != Difficulty::Hard) continue;
+        data.balance.availableTalents.push_back(id);
         data.balance.talents[id].description = chessTalentName(id);
     }
     data.balance.talents[ChessTalentId::Backbone].targetTier = kChessBackboneTargetTier;
@@ -28,6 +33,23 @@ std::shared_ptr<const KysChess::ChessGameContent> protocolContent()
     auto& threshold = data.combos.front().thresholds.front();
     threshold.rules = data.equipment.back().rules;
     threshold.effects = data.equipment.back().effects;
+    if (difficulty == Difficulty::Hard)
+    {
+        auto hero = data.roles.at(10);
+        hero.ID = ChessProtagonist::roleId;
+        hero.Cost = 2;
+        hero.Name = "測試主角";
+        data.roles.emplace(hero.ID, std::move(hero));
+        for (const int id : ChessProtagonist::disciplines)
+        {
+            data.combos.push_back({
+                .id = id,
+                .name = std::format("測試本門{}", id),
+                .memberRoleIds = {10, 20},
+                .thresholds = {{.count = 2, .name = "測試門派"}},
+            });
+        }
+    }
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
 }
@@ -43,8 +65,9 @@ int main(int argc, char* argv[])
         ChessJsonProtocolOptions options;
         if (argc == 4) options.autosaveFile = argv[3];
         ChessCliController controller(
-            [content = protocolContent()](Difficulty difficulty) {
-                return difficulty == Difficulty::Normal ? content : nullptr;
+            [normal = protocolContent(Difficulty::Normal), hard = protocolContent(Difficulty::Hard)](Difficulty difficulty) {
+                return difficulty == Difficulty::Normal ? normal
+                    : difficulty == Difficulty::Hard ? hard : nullptr;
             }, std::move(options));
         return controller.runJsonl(std::cin, std::cout);
     }

@@ -129,6 +129,7 @@ bool loadBalanceConfig(
         switch (*id)
         {
         case ChessTalentId::DivineArms: keys(n, {"說明", "可使用神兵商店"}); break;
+        case ChessTalentId::Protagonist: keys(n, {"說明"}); break;
         case ChessTalentId::LateBloomer: keys(n, {"說明", "突破勝場", "提醒剩餘戰鬥", "各費開場狀態護盾"}); break;
         case ChessTalentId::Gambler:
             keys(n, {"說明", "開局額外禁棋", "賭運"});
@@ -159,6 +160,7 @@ bool loadBalanceConfig(
         case ChessTalentId::DivineArms:
             def.legendaryShop = n["可使用神兵商店"].as<bool>();
             break;
+        case ChessTalentId::Protagonist: break;
         case ChessTalentId::LateBloomer:
             def.evolutionWins = number(n, "突破勝場", 1, 1000);
             def.evolutionWarningBattles = number(n, "提醒剩餘戰鬥", 1, 1000);

@@ -161,6 +161,8 @@ constexpr std::string_view talentsFixtureText = R"(棋手天賦:
     高階門檻:
       最低門檻: 7
       降低人數: 2
+  入局:
+    說明: 測試入局說明
 )";
 
 class TemporaryConfigDirectory
@@ -1065,13 +1067,15 @@ TEST_CASE("challenge configuration reads Traditional Chinese star and equipment 
 TEST_CASE("talent configuration reads the strengthening parameters for each pool", "[chess][content][talent][backbone]")
 {
     TemporaryConfigDirectory files;
-    const auto balance = files.write("balance.yaml", "棋手天賦: {預設: 中堅, 可選: [中堅]}\n玩家裝備獎勵: {基本: [], 天賦額外: {}}\n");
+    const auto balance = files.write("balance.yaml", "棋手天賦: {預設: 中堅, 可選: [中堅, 入局]}\n玩家裝備獎勵: {基本: [], 天賦額外: {}}\n");
     const auto challenge = files.write("challenge.yaml", "遠征挑戰: []\n");
     ChessDiagnosticCollector diagnostics;
     BalanceConfig result;
     REQUIRE(loadBalanceConfig(balance.generic_string(), challenge.generic_string(),
         [](std::string_view text) { return std::string(text); }, diagnostics.sink(), result));
 
+    CHECK(result.allowsTalent(ChessTalentId::Protagonist));
+    CHECK(result.availableTalents == std::vector{ChessTalentId::Backbone, ChessTalentId::Protagonist});
     const auto& talent = result.talent(ChessTalentId::Backbone);
     CHECK(talent.targetTier == 3);
     CHECK(talent.backbonePowerOffsets.front().normalPowerOffset == 5);
@@ -1273,6 +1277,7 @@ TEST_CASE("talent configuration rejects malformed identities ranges and legacy k
     auto talents = YAML::Load(std::string(talentsFixtureText));
     SECTION("unknown talent") { balance["棋手天賦"]["預設"] = "未知"; }
     SECTION("duplicate choice") { balance["棋手天賦"]["可選"].push_back("神兵"); }
+    SECTION("removed CLI only key is rejected") { balance["棋手天賦"]["CLI限定"].push_back("入局"); }
     SECTION("empty choice") { balance["棋手天賦"]["可選"] = YAML::Node(YAML::NodeType::Sequence); }
     SECTION("default outside choices") { balance["棋手天賦"]["可選"] = YAML::Load("[晚成]"); }
     SECTION("missing catalog entry") { talents["棋手天賦"].remove("賭徒"); }

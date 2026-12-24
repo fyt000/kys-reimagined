@@ -114,6 +114,49 @@ def backbone_fixtures(args, write, combos, pool_roles):
     return [{"case": "backbone-opening"}, {"case": "backbone-management", "role_id": role_id, "tier": tier}]
 
 
+def protagonist_fixtures(args, write, combos, pool_roles):
+    new_game = {**NEW_GAME, "seed": "0x0000000000000022", "talent": "protagonist"}
+    opening, checkpoint = native_checkpoint(args, new_game, label="UI 測試：入局開局")
+    write("protagonist-opening", checkpoint)
+    # Seed 34 Hard protagonist starts with 3 copies of 閻基 in slots 1, 3, 5.
+    _, teacher_cp = native_checkpoint(
+        args, new_game,
+        actions=[{"type": "buy_shop_slot", "slot": slot} for slot in (1, 3, 5)],
+        label="UI 測試：入局拜師",
+    )
+    write("protagonist-teacher", teacher_cp)
+
+    wujue_cp = deepcopy(teacher_cp)
+    state = wujue_cp["state"]
+    state["fight"] = 4
+    state["level"] = 3
+    hero = state["roster"]["1"]
+    hero["star"] = 2
+    hero["fightsWon"] = 4
+    hero["protagonist"]["disciplineId"] = 20
+    pool = set(pool_roles)
+    knife = next(combo for combo in combos if combo["羈絆ID"] == 20)
+    companions = [member for member in knife["成員"] if member in pool][:2]
+    state["roster"] = {"1": hero}
+    state["formationSlots"] = [1] + [-1] * (len(state["formationSlots"]) - 1)
+    for index, role_id in enumerate(companions, 2):
+        state["roster"][str(index)] = {
+            "instanceId": index, "roleId": role_id, "star": 2, "deployed": True,
+            "weaponInstanceId": -1, "armorInstanceId": -1, "fightsWon": 2,
+            "luckStacks": 0, "lateBloomerChosen": False,
+        }
+        state["formationSlots"][index - 1] = index
+    state["nextChessInstanceId"] = len(companions) + 2
+    state["seenRoleIds"] = sorted(set(state["seenRoleIds"] + companions))
+    _, wujue_cp = native_checkpoint(args, new_game, source=wujue_cp, label="UI 測試：入局五絕論劍")
+    write("protagonist-wujue", wujue_cp)
+    return [
+        {"case": "protagonist-opening"},
+        {"case": "protagonist-teacher"},
+        {"case": "protagonist-wujue"},
+    ]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kys-tools ui-fixtures", description=__doc__)
     parser.add_argument("--cli", type=Path, default=ROOT / "x64/Debug/kys_chess_cli.exe")
@@ -198,6 +241,7 @@ def main(argv=None):
                           "bonus_sources": observed["deployment_bonus_sources"]})
         print(f"{slug}: {deployed}/{capacity + bonus}, +{bonus}, 超員 {actual[3]}")
     summaries.extend(backbone_fixtures(args, write, combos, roles))
+    summaries.extend(protagonist_fixtures(args, write, combos, roles))
     glossary = deepcopy(base)
     glossary["state"]["obtainedNeigongIds"] = [97, 102]
     _, checkpoint = native_checkpoint(args, source=glossary, label="UI 合成測試：詞條說明")

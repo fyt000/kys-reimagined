@@ -26,11 +26,12 @@ enum class ChessTalentId : std::uint8_t
     LateBloomer,
     Gambler,
     Backbone,
-    Alliance
+    Alliance,
+    Protagonist
 };
 inline constexpr std::array kChessTalentIds{
     ChessTalentId::DivineArms, ChessTalentId::LateBloomer,
-    ChessTalentId::Gambler, ChessTalentId::Backbone, ChessTalentId::Alliance
+    ChessTalentId::Gambler, ChessTalentId::Backbone, ChessTalentId::Alliance, ChessTalentId::Protagonist
 };
 
 inline const char* chessTalentName(ChessTalentId id)
@@ -42,6 +43,7 @@ inline const char* chessTalentName(ChessTalentId id)
     case ChessTalentId::Gambler: return "賭徒";
     case ChessTalentId::Backbone: return "中堅";
     case ChessTalentId::Alliance: return "合縱";
+    case ChessTalentId::Protagonist: return "入局";
     }
     std::unreachable();
 }
@@ -55,6 +57,7 @@ inline const char* chessTalentId(ChessTalentId id)
     case ChessTalentId::Gambler: return "gambler";
     case ChessTalentId::Backbone: return "backbone";
     case ChessTalentId::Alliance: return "alliance";
+    case ChessTalentId::Protagonist: return "protagonist";
     }
     std::unreachable();
 }
@@ -68,6 +71,7 @@ inline const char* chessTalentTagline(ChessTalentId id)
     case ChessTalentId::Gambler: return "疊加賭運 · 重擲免死";
     case ChessTalentId::Backbone: return "三費核心 · 隊友供能";
     case ChessTalentId::Alliance: return "羈絆加點 · 提前成型";
+    case ChessTalentId::Protagonist: return "拜師學藝 · 五絕論劍";
     }
     std::unreachable();
 }

@@ -42,6 +42,12 @@ bool validatePiece(
         error = std::format("{}第{}名角色星級 {} 無效", team, index + 1, piece.star);
         return false;
     }
+    if (piece.protagonist && (piece.roleId != ChessProtagonist::roleId || piece.star > 3
+        || !content.balance().allowsTalent(ChessTalentId::Protagonist) || !piece.protagonist->valid(content)))
+    {
+        error = std::format("{}第{}名角色入局資料無效", team, index + 1);
+        return false;
+    }
     if (piece.amplifiedGrowthPercent < 0 || piece.amplifiedGrowthPercent > kChessMaximumGrowthAmplificationPercent || piece.openingMp < 0 || piece.openingStatusShield < 0
         || piece.openingStrengthening.attackCharges < 0 || piece.openingStrengthening.defenseCharges < 0
         || piece.openingStrengthening.damagePercent < 0 || piece.openingStrengthening.damagePercent > 100
@@ -89,6 +95,7 @@ void appendTeam(
         unit.lethalRecovery = piece.lethalRecovery;
         unit.openingStatusShield = piece.openingStatusShield;
         unit.tier = piece.tier.value_or(content.role(piece.roleId)->Cost);
+        unit.protagonist = piece.protagonist;
         if (source.formationSlots.empty())
         {
             unit.formationSlot = index;
@@ -192,6 +199,7 @@ ChessStandaloneBattleTeam chessStandaloneBattleTeam(
             piece.lethalRecovery,
             piece.openingStatusShield,
             piece.tier,
+            piece.protagonist,
         });
     }
     return result;

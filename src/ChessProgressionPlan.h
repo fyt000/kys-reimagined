@@ -45,6 +45,7 @@ enum class ChessProgressionRewardKind : std::uint8_t
     Neigong,
     ForcedBan,
     DivineWeaponShop,
+    ProtagonistPromotion,
 };
 
 struct ChessProgressionRewardTag

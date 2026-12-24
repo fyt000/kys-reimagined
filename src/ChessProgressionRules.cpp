@@ -168,6 +168,8 @@ void ChessProgressionRules::applyBattleResult(
                 events);
             ChessManagementRules::resolveLateBloomerEvolution(state, content, events);
         }
+        // A missed breakthrough may be earned on a replay without another win or reward.
+        promoteChessProtagonist(state, content, events);
         state.preparedBattle.reset();
         if (state.pendingRewards.empty())
         {
@@ -221,6 +223,7 @@ void ChessProgressionRules::applyBattleResult(
         events.push_back({ChessSemanticEventType::LevelChanged, {}, {}, state.level});
     }
     events.push_back({ChessSemanticEventType::FightAdvanced, {}, {}, state.fight});
+    promoteChessProtagonist(state, content, events);
     if (grantsFreeRefresh && !state.freeShopRefreshAvailable)
     {
         state.freeShopRefreshAvailable = true;

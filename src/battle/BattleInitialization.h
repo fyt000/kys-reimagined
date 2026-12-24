@@ -73,6 +73,7 @@ struct BattleSetupNeigongDefinition
 
 struct BattleSetupUnit final : BattleRuntimeUnit
 {
+    std::array<int, 3> learnedComboIds{-1, -1, -1};
     int hiddenWeapon{};
     int fightsWon{};
     int amplifiedGrowthPercent{ };

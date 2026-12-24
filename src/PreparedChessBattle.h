@@ -2,6 +2,7 @@
 #define KYS_SRC_PREPARED_CHESS_BATTLE_H
 
 #include "ChessRunRandom.h"
+#include "ChessProtagonist.h"
 #include "battle/ChessComboResolver.h"
 #include "battle/BattleLethalRecovery.h"
 #include "battle/BattleStrengthening.h"
@@ -49,6 +50,7 @@ struct PreparedChessBattleUnit
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
     int openingStatusShield{};
     int tier{};
+    std::optional<ChessProtagonist> protagonist;
 
     auto operator<=>(const PreparedChessBattleUnit&) const = default;
 };

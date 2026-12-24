@@ -149,7 +149,7 @@ ArgumentParseResult parseArguments(int argc, char** argv)
     auto* talent = app.add_option_function<std::string>("--talent", [&](const std::string& text) {
         args.talent = KysChess::parseChessTalent(text);
         if (!args.talent)
-            throw CLI::ValidationError("--talent 必須是 divine_arms、late_bloomer、gambler、backbone 或 alliance");
+            throw CLI::ValidationError("--talent 必須是 divine_arms、late_bloomer、gambler、backbone、alliance 或 protagonist");
     });
     auto* seed = app.add_option_function<std::string>("--seed", [&](const std::string& text) {
         const auto parsed = KysChess::parseChessCliSeed(text);

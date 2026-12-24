@@ -474,7 +474,7 @@ ChessCalculatedStats chessPieceStats(
 {
     const auto* role = content.role(piece.roleId);
     assert(role);
-    return chessRoleStats(*role, content, piece.star, piece.fightsWon, 0, {}, tier);
+    return chessRoleStats(*role, content, piece.star, chessGrowthWins(piece), 0, {}, tier);
 }
 
 ChessPieceStatBreakdown chessPieceStatBreakdown(
@@ -501,7 +501,7 @@ ChessPieceStatBreakdown chessPieceStatBreakdown(
     const auto* role = content.role(piece.roleId);
     assert(role);
     const int tier = content.effectiveTier(piece.roleId, state.backboneConvertedRoleId);
-    const auto total = chessRoleStats(*role, content, piece.star, piece.fightsWon, 0, extraGrowth, tier);
+    const auto total = chessRoleStats(*role, content, piece.star, chessGrowthWins(piece), 0, extraGrowth, tier);
     const auto withoutWins = chessRoleStats(*role, content, piece.star, 0, 0, extraGrowth, tier);
     return {total, chessStatDelta(total, withoutWins)};
 }
@@ -512,7 +512,7 @@ ChessCalculatedStats chessPreparedUnitBaselineStats(
 {
     const auto* role = content.role(unit.roleId);
     assert(role);
-    return chessRoleStats(*role, content, unit.star, unit.fightsWon, unit.amplifiedGrowthPercent, {}, unit.tier);
+    return chessRoleStats(*role, content, unit.star, chessGrowthWins(unit), unit.amplifiedGrowthPercent, {}, unit.tier);
 }
 
 ChessCalculatedStats chessInitializedCombatStats(
@@ -665,7 +665,7 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
 {
     std::vector<ChessAbilityMetadata> result;
     const int resolvedTier = tier.value_or(role.Cost);
-    const auto slots = content.roleCastSlots(role, star, resolvedTier);
+    const auto slots = content.roleCastSlots(role, star, resolvedTier, loadout.protagonist);
     if (!slots) return result;
     const auto stats = loadout.stats.value_or(chessRoleStats(role, content, star, 0, 0, {}, resolvedTier));
     const auto castProfile = loadoutStaticCastProfile(content, role.ID, loadout);
@@ -681,7 +681,8 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
 ChessRoleMetadata chessRoleMetadata(
     const ChessGameContent& content,
     int roleId,
-    EffectDescriptionStyle descriptionStyle)
+    EffectDescriptionStyle descriptionStyle,
+    const ChessSessionPiece* piece)
 {
     const auto* role = content.role(roleId);
     assert(role);
@@ -690,10 +691,12 @@ ChessRoleMetadata chessRoleMetadata(
     result.name = role->Name;
     result.cost = role->Cost;
     result.baseStats = chessBaseRoleStats(*role);
+    ChessAbilityLoadout loadout;
+    if (piece && piece->protagonist) loadout.protagonist = &*piece->protagonist;
     std::map<std::pair<int, bool>, std::size_t> abilityIndexes;
     for (int star = 1; star <= ROLE_MAGIC_COUNT / SLOTS_PER_STAR; ++star)
     {
-        for (auto& ability : chessAbilitiesForRoleStar(content, *role, star, descriptionStyle))
+        for (auto& ability : chessAbilitiesForRoleStar(content, *role, star, descriptionStyle, loadout))
         {
             const auto [index, inserted] = abilityIndexes.try_emplace(
                 std::pair{ability.magicId, ability.ultimate}, result.abilities.size());
@@ -705,7 +708,8 @@ ChessRoleMetadata chessRoleMetadata(
     }
     for (const auto& combo : content.combos())
     {
-        if (std::ranges::contains(combo.memberRoleIds, roleId))
+        if (std::ranges::contains(combo.memberRoleIds, roleId)
+            || (piece && std::ranges::contains(chessLearnedCombos(*piece), combo.id)))
         {
             result.combos.push_back(combo.name);
         }
@@ -818,6 +822,8 @@ ChessComboMetadata chessComboMetadata(
     {
         const auto* role = content.role(contribution.roleId);
         assert(role);
+        if (contribution.naturalMember && !std::ranges::contains(definition.memberRoleIds, contribution.roleId))
+            result.members.push_back(role->Name);
         ChessComboContributionMetadata metadata;
         metadata.roleId = contribution.roleId;
         metadata.roleName = role->Name;
@@ -860,7 +866,8 @@ ChessComboMetadata chessComboMetadata(
 
 ChessChallengeMetadata chessChallengeMetadata(
     const ChessGameContent& content,
-    const BalanceConfig::ChallengeDef& challenge)
+    const BalanceConfig::ChallengeDef& challenge,
+    const ChessSessionState* state)
 {
     ChessChallengeMetadata result;
     result.name = challenge.name;
@@ -883,7 +890,7 @@ ChessChallengeMetadata chessChallengeMetadata(
             : std::format("{}★至 {}★", minimumStar->star, maximumStar->star);
     }
     result.summaryDescription = std::format(
-        "{}；{} 名敵人；{}；武器 {}/{}、防具 {}/{}；獎勵擇一：",
+        "{}；{} 名敵人；{}；武器 {}/{}、防具 {}/{}",
         challenge.description,
         challenge.enemies.size(),
         starSummary,
@@ -909,6 +916,15 @@ ChessChallengeMetadata chessChallengeMetadata(
         }
         result.enemies.push_back(std::move(metadata));
     }
+    if (state && state->talent == ChessTalentId::Protagonist && challenge.name == ChessProtagonist::challenge)
+    {
+        const auto promotion = std::format("。入局限定：二星小蝦米與兩名不同的本門原生成員一同出戰勝利後升至三星（目前 {} 人）。無一般獎勵，可重挑",
+            chessProtagonistCompanionRoleIds(*state, content).size());
+        result.description += promotion;
+        result.summaryDescription += promotion;
+        return result;
+    }
+    result.summaryDescription += "；獎勵擇一：";
     for (std::size_t index = 0; index < challenge.rewards.size(); ++index)
     {
         auto description = chessChallengeRewardDescription(content, challenge.rewards[index]);

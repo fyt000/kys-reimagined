@@ -207,7 +207,9 @@ struct ChessCharacterInspector::Layout
         {
             const UiRect area{frame.x + frame.w - 64, frame.y + i * 32, 64, 30};
             auto recording = paint(std::format("growth:{}", i), area, section(Stats),
-                {.tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon)
+                {.tooltip = i == 0 ? (growth.doubleGrowth
+                    ? std::format("勝場 {} · 雙倍屬性成長（計 {} 勝）", growth.fightsWon, growth.fightsWon * 2)
+                    : std::format("勝場 {} · 已計入屬性成長", growth.fightsWon))
                     : std::format("賭運 {} 層 · 免死與戰鬥重擲機率 {}%", growth.luckStacks, growth.luckChance)}, "查看屬性");
             asset("chess-preparation", iconId(i == 0 ? Icon::Victory : Icon::Luck), {area.x, area.y + 3, 24, 24}, false, gold);
             label(std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks), 16, area.x + 28, area.y + 7, ink, area.w - 28);
@@ -281,13 +283,14 @@ struct ChessCharacterInspector::Layout
             for (const auto& stat : chessCharacterStats(character.growthSummary->stats))
                 if (stat.second) gains.push_back(stat);
         const bool growth = character.growthSummary.has_value();
+        const bool doubleGrowth = growth && character.growthSummary->doubleGrowth;
         const int gainsHeight = gains.empty() ? 16 : (int(gains.size()) - 1) / 4 * rowHeight + 32;
         const int contextHeight = growth ? headingHeight + gainsHeight : character.statsNote.empty() ? 0 : 48;
         body.h -= 8; // Keep the last value clear of the footer, even at maximum scroll.
         const int gap = contextHeight ? std::clamp(body.h - statsHeight - contextHeight, 4, 12) : 0;
         const int height = statsHeight + gap + contextHeight;
         actions.body.setContent(body, height, [values = chessCharacterStats(character.stats), active = character.activeMagicTypes,
-            growth, gap, gains = std::move(gains), note = character.statsNote](ChessTextArea& area) {
+            growth, doubleGrowth, gap, gains = std::move(gains), note = character.statsNote](ChessTextArea& area) {
             const auto clip = area.clipContent();
             auto frame = area.viewport();
             frame.y -= int(area.offset().y);
@@ -306,7 +309,7 @@ struct ChessCharacterInspector::Layout
             }
             const int top = frame.y + statsHeight + gap;
             if (!growth) return label(note, 15, frame.x, top, muted, frame.w, 2);
-            label("勝場加成", 18, frame.x, top, gold, frame.w);
+            label(doubleGrowth ? "勝場加成（雙倍）" : "勝場加成", 18, frame.x, top, gold, frame.w);
             if (gains.empty()) label("尚無加成", 16, frame.x, top + headingHeight, muted, frame.w);
             for (int i = 0; i < int(gains.size()); ++i)
             {

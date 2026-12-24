@@ -84,7 +84,8 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
                 }
                 equipmentItems.push_back(rule.equipmentItemId);
             }
-            const bool naturalMember = std::ranges::contains(definition.memberRoleIds, unit.roleId);
+            const bool naturalMember = std::ranges::contains(definition.memberRoleIds, unit.roleId)
+                || std::ranges::contains(unit.learnedComboIds, definition.id);
             if (!naturalMember && equipmentItems.empty())
             {
                 continue;

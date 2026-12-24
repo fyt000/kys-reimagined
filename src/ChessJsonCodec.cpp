@@ -3,6 +3,7 @@
 #include "ChessCombo.h"
 #include "ChessEquipment.h"
 #include "ChessItemDefinition.h"
+#include "ChessMagicDefinition.h"
 #include "ChessRoleDefinition.h"
 #include "HeadlessBattleRunner.h"
 #include "ChessManagementRules.h"
@@ -163,6 +164,36 @@ RoleStatsDto roleStatsDto(const ChessCalculatedStats& stats)
     };
 }
 
+ProtagonistDto protagonistDto(const ChessGameContent& content, const ChessSessionPiece& piece)
+{
+    const auto& hero = *piece.protagonist;
+    const auto& role = *content.role(piece.roleId);
+    const auto slots = content.roleCastSlots(role, piece.star, role.Cost, &hero);
+    const auto synergy = [&](int id) -> std::optional<NamedIdDto> {
+        if (id < 0) return std::nullopt;
+        return NamedIdDto{id, std::ranges::find(content.combos(), id, &ComboDef::id)->name};
+    };
+    const auto move = [&](const auto& slot, const ChessLesson& lesson, int unlockStar) {
+        ProtagonistDto::Move result;
+        result.magic = {slot.first->ID, slot.first->Name};
+        result.power = slot.second;
+        if (lesson.teacherRoleId >= 0)
+            result.teacher = NamedIdDto{lesson.teacherRoleId, content.role(lesson.teacherRoleId)->Name};
+        result.synergy = synergy(lesson.comboId);
+        result.synergy_unlock_star = unlockStar;
+        result.synergy_unlocked = result.synergy && piece.star >= unlockStar;
+        return result;
+    };
+    ProtagonistDto result;
+    result.discipline = synergy(hero.disciplineId);
+    result.normal = move(slots->normal, hero.normal, 2);
+    result.ultimate = move(slots->ultimate, hero.ultimate, 3);
+    result.opening_mp_percent = slots->ultimate.first->UltimateOpeningMpPct;
+    if (piece.star == 1) result.next_promotion = "通過第三關升至二星";
+    if (piece.star == 2) result.next_promotion = "與兩名不同的本門原生成員一同出戰並戰勝五絕論劍";
+    return result;
+}
+
 PieceDto pieceDto(
     const ChessGameContent& content,
     const ChessGameplayObservation& observation,
@@ -179,6 +210,7 @@ PieceDto pieceDto(
     dto.deployed = piece.deployed;
     dto.fights_won = piece.fightsWon;
     dto.late_bloomer_chosen = piece.lateBloomerChosen;
+    if (piece.protagonist) dto.protagonist = protagonistDto(content, piece);
     dto.cost = content.effectiveTier(piece.roleId, observation.backboneConvertedRoleId);
     if (full || observation.talent == ChessTalentId::Gambler)
     {
@@ -298,14 +330,15 @@ AbilityDto abilityDto(
 RoleDto roleDto(
     const ChessGameContent& content,
     int roleId,
-    CatalogDetail detail)
+    CatalogDetail detail,
+    const ChessSessionPiece* piece)
 {
     const auto metadata = chessRoleMetadata(
         content,
         roleId,
         detail == CatalogDetail::Compact
             ? EffectDescriptionStyle::Compact
-            : EffectDescriptionStyle::Full);
+            : EffectDescriptionStyle::Full, piece);
     RoleDto dto;
     dto.role_id = metadata.roleId;
     dto.name = metadata.name;
@@ -328,7 +361,11 @@ std::optional<RoleDto> inspectRoleDto(
     {
         return std::nullopt;
     }
-    return roleDto(session.content(), roleId, detail);
+    const auto& roster = session.state().roster;
+    const auto found = std::ranges::find_if(roster, [roleId](const auto& entry) {
+        return entry.second.roleId == roleId;
+    });
+    return roleDto(session.content(), roleId, detail, found == roster.end() ? nullptr : &found->second);
 }
 
 EquipmentInfoDto equipmentInfoDtoFromMetadata(const ChessEquipmentMetadata& metadata)
@@ -1109,7 +1146,9 @@ ObservationDto observationDto(
         dto.relevant_roles.emplace();
         for (const int roleId : observationRelevantRoleIds(observation))
         {
-            dto.relevant_roles->push_back(roleDto(content, roleId));
+            const auto found = std::ranges::find(observation.roster, roleId, &ChessSessionPiece::roleId);
+            dto.relevant_roles->push_back(roleDto(content, roleId, CatalogDetail::Full,
+                found == observation.roster.end() ? nullptr : &*found));
         }
     }
     if (full || observation.lastBattleOutcome != Battle::BattleOutcome::InProgress)
@@ -1143,6 +1182,8 @@ std::string ruleErrorId(ChessRuleErrorCode error)
     case ChessRuleErrorCode::InsufficientGold: return "insufficient_gold";
     case ChessRuleErrorCode::BenchFull: return "bench_full";
     case ChessRuleErrorCode::UnknownChessInstance: return "unknown_chess_instance";
+    case ChessRuleErrorCode::UnsellablePiece: return "unsellable_piece";
+    case ChessRuleErrorCode::ProtagonistRequired: return "protagonist_required";
     case ChessRuleErrorCode::DuplicateIdentifier: return "duplicate_identifier";
     case ChessRuleErrorCode::DeploymentLimitExceeded: return "deployment_limit_exceeded";
     case ChessRuleErrorCode::MaximumLevel: return "maximum_level";
@@ -1169,18 +1210,12 @@ std::string ruleErrorId(ChessRuleErrorCode error)
     std::unreachable();
 }
 
-std::string challengeDescription(
-    const ChessGameContent& content,
-    const BalanceConfig::ChallengeDef& challenge)
-{
-    return chessChallengeMetadata(content, challenge).summaryDescription;
-}
-
 ChallengeDto challengeDto(
-    const ChessGameContent& content,
+    const ChessGameSession& session,
     const BalanceConfig::ChallengeDef& challenge)
 {
-    const auto metadata = chessChallengeMetadata(content, challenge);
+    const auto& content = session.content();
+    const auto metadata = chessChallengeMetadata(content, challenge, &session.state());
     ChallengeDto dto;
     dto.name = metadata.name;
     dto.description = metadata.description;
@@ -1235,7 +1270,7 @@ std::optional<ChallengeDto> inspectChallengeDto(
     {
         return std::nullopt;
     }
-    return challengeDto(session.content(), *definition);
+    return challengeDto(session, *definition);
 }
 
 std::string legalActionExampleJson(
@@ -1316,7 +1351,7 @@ LegalActionDto legalActionDto(
 {
     LegalActionDto dto;
     dto.type = chessActionTypeId(descriptor.type);
-    dto.description = chessActionDescription(descriptor.type);
+    dto.description = chessLegalActionDescription(descriptor);
     dto.action_schema = glz::raw_json(chessActionPayloadSchema(descriptor.type));
     dto.example = glz::raw_json(legalActionExampleJson(session, descriptor));
     dto.minimum_selection = descriptor.minimumSelection;
@@ -1413,6 +1448,11 @@ LegalActionDto legalActionDto(
             candidate.description = std::format("棋子實例 {}；{}費；{}★{}", id,
                 content.effectiveTier(piece.roleId, state.backboneConvertedRoleId), piece.star,
                 piece.deployed ? "；目前出戰" : "");
+            if (descriptor.requiredInstanceId == id)
+            {
+                candidate.required = true;
+                candidate.description += "；必須出戰";
+            }
             if (descriptor.type == ChessActionType::SellChess)
             {
                 const int gain = ChessManagementRules::pieceValue(state, content, piece.roleId, piece.star);
@@ -1491,6 +1531,7 @@ LegalActionDto legalActionDto(
         primaryCandidates.push_back(std::move(candidate));
     }
     const auto deferredChoice = descriptor.type == ChessActionType::ChooseReward && state.pendingRewards.empty()
+        && state.talent == ChessTalentId::Alliance
         ? ChessRewardRules::talentComboChoice(content) : ChessPendingReward{};
     for (const auto& value : descriptor.candidateStableIds)
     {
@@ -1499,6 +1540,14 @@ LegalActionDto legalActionDto(
         candidate.label = value;
         if (descriptor.type == ChessActionType::ChooseReward)
         {
+            if (const auto label = descriptor.candidateLabels.find(value); label != descriptor.candidateLabels.end())
+            {
+                dto.description = "小蝦米可在整備時選定本門，向二星以上同伴學習普攻與絕招各一次";
+                candidate.label = label->second;
+                candidate.description = "選定後本局永久生效";
+                primaryCandidates.push_back(std::move(candidate));
+                continue;
+            }
             if (value == ChessRewardRules::deferSynergy)
             {
                 candidate.label = "稍後選擇羈絆";
@@ -1537,7 +1586,7 @@ LegalActionDto legalActionDto(
         {
             const auto challenge = std::ranges::find(content.balance().challenges, value, &BalanceConfig::ChallengeDef::name);
             assert(challenge != content.balance().challenges.end());
-            candidate.description = challengeDescription(content, *challenge);
+            candidate.description = chessChallengeMetadata(content, *challenge, &state).summaryDescription;
         }
         primaryCandidates.push_back(std::move(candidate));
     }
@@ -1779,6 +1828,12 @@ PlanDto planDto(const ChessGameSession& session, std::span<const int> roleIds)
         progress.cost = content.effectiveTier(roleId, state.backboneConvertedRoleId);
         progress.owned_copies = copies.ownedCopies;
         progress.highest_star = copies.highestStar;
+        if (state.talent == ChessTalentId::Protagonist && roleId == ChessProtagonist::roleId)
+        {
+            if (copies.highestStar < 3) progress.next_star = copies.highestStar + 1;
+            dto.roles.push_back(std::move(progress));
+            continue;
+        }
         progress.copies_to_three_star = std::max(0, 9 - copies.ownedCopies);
         if (copies.highestStar < 3)
         {
@@ -1857,6 +1912,7 @@ ChessInstanceInspectionDto chessInstanceInspectionDto(
     dto.chess.fights_won = analysis.piece.fightsWon;
     dto.chess.luck_stacks = analysis.piece.luckStacks;
     dto.chess.late_bloomer_chosen = analysis.piece.lateBloomerChosen;
+    if (piece.protagonist) dto.chess.protagonist = protagonistDto(session.content(), piece);
     dto.chess.luck_chance_percent = analysis.luckChancePercent;
     dto.chess.current_stats = roleStatsDto(analysis.currentStats);
     dto.chess.current_stats_note = "已計入星級與勝場成長；羈絆與裝備特殊效果於開戰時套用";

@@ -32,6 +32,7 @@ struct ChessStandaloneBattlePiece
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
     int openingStatusShield{};
     std::optional<int> tier;
+    std::optional<ChessProtagonist> protagonist;
 };
 
 struct ChessStandaloneBattleTeam

@@ -58,6 +58,7 @@ struct ChessCharacterGrowth
     int luckChance{ };
     ChessCalculatedStats stats;
     bool showLuck{ };
+    bool doubleGrowth{ };
 };
 
 struct ChessCharacterPresentation
@@ -223,7 +224,11 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
             }
         }
     }
-    if (piece) loadout.neigongIds = &state.obtainedNeigongIds;
+    if (piece)
+    {
+        loadout.neigongIds = &state.obtainedNeigongIds;
+        if (piece->protagonist) loadout.protagonist = &*piece->protagonist;
+    }
     std::vector<ChessCharacterEntry> synergies;
     const auto progressByCombo = evaluateChessComboProgresses(state, content);
     for (std::size_t i = 0; i < content.combos().size(); ++i)
@@ -231,14 +236,34 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
         const auto& combo = content.combos()[i];
         const auto& progress = progressByCombo[i];
         const bool contributes = piece && comboHasContributor(progress, piece->instanceId);
+        int pendingStar{};
+        if (piece && piece->protagonist && !contributes)
+        {
+            if (preview.star < 2 && piece->protagonist->normal.comboId == combo.id) pendingStar = 2;
+            else if (preview.star < 3 && piece->protagonist->ultimate.comboId == combo.id) pendingStar = 3;
+        }
         if (contributes && progress.active)
             loadout.activeComboRules.push_back(combo.thresholds[progress.activeThresholdIndex].rules);
-        if (combo.isNpcOnly || (!contributes && !std::ranges::contains(combo.memberRoleIds, roleId)))
+        if (combo.isNpcOnly || (!contributes && !pendingStar && !std::ranges::contains(combo.memberRoleIds, roleId)))
             continue;
         const auto metadata = chessComboMetadata(content, combo, progress.physicalCount, progress.effectiveCount,
             progress.activeThresholdIndex, progress.nextThresholdIndex, progress.contributions,
             EffectDescriptionStyle::Compact, progress.requiredCounts);
-        synergies.push_back(chessCharacterSynergyEntry(combo, metadata));
+        auto entry = chessCharacterSynergyEntry(combo, metadata);
+        if (pendingStar > 0)
+        {
+            entry.active = false;
+            entry.value = std::format("{}★生效", pendingStar);
+            entry.details.insert(entry.details.begin(), {
+                .text = std::format("已由{}習藝選定 · 小蝦米升至 {}★ 後生效",
+                    pendingStar == 2 ? "普攻" : "絕招", pendingStar),
+                .spacingAfter = 6,
+                .tone = PanelTextTone::Context,
+            });
+            entry.tooltip = entry.title + " · " + entry.value;
+            for (const auto& row : entry.details) entry.tooltip += "\n" + row.text;
+        }
+        synergies.push_back(std::move(entry));
     }
     ChessCalculatedStats stats;
     std::optional<ChessCharacterGrowth> growthSummary;
@@ -247,7 +272,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
         const auto breakdown = chessPieceStatBreakdown(content, state, preview);
         growthSummary = { piece->fightsWon, piece->luckStacks,
             content.balance().talent(state.talent).luckChance(piece->luckStacks), breakdown.fightWinGrowth,
-            state.talent == ChessTalentId::Gambler };
+            state.talent == ChessTalentId::Gambler, piece->protagonist.has_value() };
         stats = breakdown.total;
     }
     else
@@ -261,8 +286,9 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     result.cost = tier;
     result.synergies = std::move(synergies);
     result.banned = state.bannedRoleIds.contains(roleId);
-    result.context = piece                     ? (piece->star != star ? "升星預覽" : piece->deployed ? "出戰中" :
-                                                                                                       "候補") :
+    result.context = piece                     ? (piece->star != star ? "升星預覽"
+                                                  : piece->protagonist ? "必出戰 · 不可出售"
+                                                  : piece->deployed ? "出戰中" : "候補") :
         context == ChessCharacterContext::BackboneOpening ? "中堅轉換預覽" :
         context == ChessCharacterContext::Shop ? "商店預覽" :
                                                  "圖鑑預覽";

@@ -158,10 +158,17 @@ ChessSelectionScreen::ChessSelectionScreen(ChessSelection data, const ChessSelec
     }
     if (position && std::ranges::contains(categories_, position->category)) category_ = position->category;
     filter();
-    if (position)
+    if (position && !position->selected.empty())
     {
         const auto saved = std::ranges::find(visible_, position->selected, &ChessSelectionItem::key);
-        if (saved != visible_.end()) selected_ = int(saved - visible_.begin());
+        if (saved != visible_.end())
+        {
+            selected_ = int(saved - visible_.begin());
+            auto& item = **saved;
+            const auto option = std::ranges::find(item.options, position->optionKey, &ChessSelectionOption::key);
+            if (option != item.options.end()) item.choiceId = option->choiceId;
+            if (position->preview) previewOption();
+        }
         restore_ = saved == visible_.end() ? ChessSelectionPosition{.focus = position->focus} : *position;
     }
     else if (data_.initialItem)
@@ -188,7 +195,12 @@ ChessSelectionPosition ChessSelectionScreen::position() const
     if (target == details_ && details_->focusedChild()) target = details_->focusedChild();
     const auto focus = !target || target == inspectorBody_ ? "" : target == cards_ ? "cards" : target == details_ ? "details"
         : static_cast<const ChessPanelControl*>(target)->key;
-    return {category_, visible_.empty() ? "" : current().key, focus, cards_->offset().y, details_->offset().y};
+    ChessSelectionPosition saved{category_, visible_.empty() ? "" : current().key, focus, cards_->offset().y, details_->offset().y};
+    saved.preview = inspection_ && inspection_->projected;
+    if (!visible_.empty())
+        for (const auto& option : current().options)
+            if (option.choiceId == current().choiceId) saved.optionKey = option.key;
+    return saved;
 }
 
 void ChessSelectionScreen::filter()
@@ -206,6 +218,8 @@ void ChessSelectionScreen::filter()
 void ChessSelectionScreen::select(int index)
 {
     selected_ = index;
+    if (inspection_ && inspection_->projected && !visible_.empty() && !current().options.empty())
+        return previewOption();
     expand(!visible_.empty() && !inspection_ && expanded());
     inspection_.reset();
 }
@@ -222,7 +236,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
 {
     inspectorFrame_ = frame;
     ChessInspectorActions actions{.body = *inspectorBody_, .place = controls_.panelButtons(),
-        .combo = [this](int id) { return comboAction(id, inspection_ && inspection_->column < 0); }};
+        .combo = [this](int id) { return comboAction(id, inspection_ && data_.lineup); }};
     if (current().allowFavorite) actions.favoriteChanged = [this] { reloadFavorites(); };
     inspector_.layout(character, frame, "inspect:" + detailKey(), actions, navigationFrame);
 }
@@ -249,13 +263,14 @@ void ChessSelectionScreen::drawItemDetails(UiRect frame)
     const auto& item = current();
     auto contentFrame = frame;
     const UiRect footer{frame.x + 12, frame.y + frame.h - 60, frame.w - 24, 52};
-    if (!data_.browseOnly)
+    const bool confirmHere = !data_.browseOnly && item.options.empty();
+    if (confirmHere || inspection_)
     {
         takeBottom(contentFrame, 64);
         UIRenderer::getInstance()->fillColor(line, footer.x, footer.y - 6, footer.w, 1);
         if (inspection_)
         {
-            drawInspectedCharacter(contentFrame, footer, "返回獎勵", 8);
+            drawInspectedCharacter(contentFrame, footer, data_.inspectionBackLabel.c_str(), 8);
             return;
         }
     }
@@ -324,7 +339,7 @@ void ChessSelectionScreen::drawItemDetails(UiRect frame)
             }
         }
     }
-    if (!data_.browseOnly) confirmationButton(footer, selected_);
+    if (confirmHere) confirmationButton(footer, selected_);
 }
 
 void ChessSelectionScreen::layout()
@@ -416,7 +431,7 @@ void ChessSelectionScreen::compose()
     const bool showBack = nested || !data_.backLabel.empty();
     if (!visible_.empty() && !data_.headerNote.empty())
     {
-        const auto note = chessSelectionHeaderNoteBounds(headerCursorX - 24, showBack);
+        const auto note = chessSelectionHeaderNoteBounds(data_.headerTabs.empty() ? titleRight : headerCursorX - 8, showBack);
         if (note.w) label(data_.headerNote, Type::metadata, note.x, note.y, muted, note.w);
     }
     if (showBack)
@@ -506,6 +521,47 @@ void ChessSelectionScreen::compose()
     });
     drawItemDetails(inspectionFrame);
     if (data_.lineup) drawLineupStrip();
+    else if (!current().options.empty()) drawOptions();
+}
+
+void ChessSelectionScreen::previewOption()
+{
+    const auto& item = current();
+    const auto option = std::ranges::find(item.options, item.choiceId, &ChessSelectionOption::choiceId);
+    assert(option != item.options.end());
+    // Always project from the live lineup, including when switching options in the inspector.
+    auto projected = std::make_unique<ChessSessionState>(*item.comboSource.state);
+    auto character = option->project(*projected);
+    inspection_.emplace(std::format("preview:{}", item.choiceId), std::move(character), -1, std::move(projected));
+    inspector_.reset();
+}
+
+void ChessSelectionScreen::drawOptions()
+{
+    using namespace UiGeometry;
+    const auto& item = current();
+    const UiRect strip{16, 648, 1248, 64};
+    panel(strip.x, strip.y, strip.w, strip.h);
+    auto row = inset(strip, 12, 10);
+    const auto confirm = takeRight(row, 208, 12);
+    const auto preview = takeRight(row, 154, 16);
+    auto choices = takeRight(row, row.w - 200, 12);
+    label(item.optionLabel, Type::body, row.x, row.y + 13, ink, row.w);
+    const int count = int(item.options.size());
+    choices.w = std::min(choices.w, count * 160 - 8);
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& option = item.options[i];
+        controls_.button(std::format("option:{}", option.choiceId), gridCell(choices, i, count, 1, {8, 0}),
+            option.label, [this, id = option.choiceId] {
+                visible_[selected_]->choiceId = id;
+                if (inspection_) previewOption();
+            },
+            {.selected = option.choiceId == item.choiceId, .tooltip = option.tooltip});
+    }
+    if (!inspection_)
+        controls_.button("preview", preview, data_.previewLabel, [this] { previewOption(); }, {.icon = Icon::Eye});
+    confirmationButton(confirm, selected_);
 }
 
 void ChessSelectionScreen::drawOverview()
@@ -934,7 +990,7 @@ void ChessSelectionScreen::drawLineupStrip()
 
 void ChessSelectionScreen::confirmationButton(UiRect frame, int index)
 {
-    assert(!inspection_);
+    assert(!inspection_ || inspection_->projected);
     const auto& item = *visible_[index];
     auto label = item.actionLabel.empty() ? data_.actionLabel : item.actionLabel;
     if (data_.layout == ChessSelectionLayout::Talent && item.actionLabel.empty()) label += " · " + item.title;
@@ -982,7 +1038,7 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
 
 void ChessSelectionScreen::confirmSelection()
 {
-    if (visible_.empty() || expanded() || inspection_ || data_.layout == ChessSelectionLayout::Tabbed) return;
+    if (visible_.empty() || expanded() || (inspection_ && !inspection_->projected) || data_.layout == ChessSelectionLayout::Tabbed) return;
     const auto& item = current();
     if (!data_.browseOnly)
     {
@@ -1024,6 +1080,7 @@ UiAction ChessSelectionScreen::comboAction(int comboId, bool lineup)
 {
     auto source = lineup ? ChessComboBrowseData{&data_.lineup->session->content(), &data_.lineup->session->state()}
                          : current().comboSource;
+    if (inspection_ && inspection_->projected) source.state = inspection_->projected.get();
     assert(source.content);
     return [this, source, comboId](UiFlow ui) mutable -> UiTask<> {
         if (!data_.favoriteLineup)

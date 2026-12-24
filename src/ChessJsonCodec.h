@@ -74,7 +74,8 @@ std::string checkpointErrorId(ChessCheckpointError error);
 RoleDto roleDto(
     const ChessGameContent& content,
     int roleId,
-    CatalogDetail detail = CatalogDetail::Full);
+    CatalogDetail detail = CatalogDetail::Full,
+    const ChessSessionPiece* piece = nullptr);
 std::optional<RoleDto> inspectRoleDto(
     const ChessGameSession& session,
     int roleId,
@@ -98,9 +99,6 @@ std::optional<ComboDto> inspectComboDto(
     const ChessGameSession& session,
     std::string_view comboName,
     ComboInspectionDetail detail);
-ChallengeDto challengeDto(
-    const ChessGameContent& content,
-    const BalanceConfig::ChallengeDef& challenge);
 std::optional<EquipmentInfoDto> inspectEquipmentDto(
     const ChessGameSession& session,
     int itemId);

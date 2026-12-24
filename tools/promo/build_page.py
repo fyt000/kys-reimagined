@@ -262,6 +262,15 @@ def render_talents(talents, balances, convert_text):
                                       (f'-{thresholds["降低人數"]}人', "所有高階門檻")], text)
             content += render_flow(["開局選擇羈絆", "永久增加羈絆人數", "高階效果提前啟用"], text)
             content += f'<p class="talent-note">{text("兩項效果可以疊加；獨行羈絆不適用")}</p>'
+        elif name == "入局":
+            route = "拜師學藝"
+            content = render_metrics([("小蝦米", "必出戰 · 不可出售"),
+                                      ("2倍", "個人勝場成長"),
+                                      ("各1次", "普攻／絕招拜師")], text)
+            content += render_flow(["整備任選本門", "向二星以上同伴拜師學藝", "第3關升2★ · 五絕論劍破3★"], text)
+            content += render_chips(["立即換招保留威力", "普攻羈絆2★生效", "絕招羈絆3★生效"], text)
+            note = "二星後與兩名不同本門原生成員出戰並戰勝五絕論劍可升至三星（取代該關一般遠征獎勵，錯過可重挑）。"
+            content += f'<p class="talent-note">{text(note)}</p>'
         else:
             raise ValueError(f"未知天賦：{name}")
         cards.append(f'<article class="card talent-card"><h3>{text(name)}<span class="tag">{text(route)}</span></h3>'
@@ -346,6 +355,8 @@ def main(argv=None) -> None:
     equipment = load_yaml(config_dir, "chess_equipment.yaml")
     challenge = load_yaml(config_dir, "chess_challenge.yaml")
     talents = load_yaml(config_dir, "chess_talents.yaml")["棋手天賦"]
+    playable = {name for balance in balances.values() for name in balance["棋手天賦"]["可選"]}
+    talents = {name: definition for name, definition in talents.items() if name in playable}
     ultimates = load_yaml(config_dir, "chess_magic_effects.yaml")["絕招"]
     catalogs = load_catalog(args.cli.resolve(), game_dir, config_dir,
                             dict.fromkeys(pool["角色"] + pool_easy["角色"]))

@@ -163,7 +163,10 @@ struct BalanceConfig
 
     const ChessTalentDefinition& talent(ChessTalentId id) const { return talents.at(id); }
 
-    bool allowsTalent(ChessTalentId id) const { return std::ranges::contains(availableTalents, id); }
+    bool allowsTalent(ChessTalentId id) const
+    {
+        return std::ranges::contains(availableTalents, id);
+    }
 
     // Expedition challenges
     enum class ChallengeRewardType
@@ -410,6 +413,14 @@ inline ChessTalentPresentation buildChessTalentPresentation(
         appendMechanic("定向增援", std::format("升至{}星時", talent.guaranteeStar),
             std::format("未封禁的{}費棋子升至{}星後，下次刷新必出 {} 枚同名棋子（封禁或升至 3 星時取消）",
                 talent.targetTier, talent.guaranteeStar, talent.guaranteeCount));
+        break;
+    case ChessTalentId::Protagonist:
+        appendMechanic("初入江湖", "出戰勝場成長加倍",
+            "小蝦米固定出戰，佔一名額，可換位、不可出售。整備時選定劍客、拳師、奇門或刀客為本門，本局不變");
+        appendMechanic("拜師學藝", "普攻、絕招各一次",
+            "可分別向二星以上同伴拜師，立即換招，保留自身威力。各選一個非基礎羈絆（含人物關係）。普攻羈絆二星生效，絕招羈絆三星生效");
+        appendMechanic("五絕論劍", "取代一般遠征獎勵",
+            "通過第三關升至二星。與兩名不同的本門原生成員一同戰勝五絕論劍，升至三星。可重挑");
         break;
     case ChessTalentId::Alliance:
         appendMechanic("開局結盟", std::format("永久 +{} 計點", talent.selectedComboBonus),

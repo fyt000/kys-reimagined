@@ -1,6 +1,7 @@
 #include "ChessReplayTimeline.h"
 #include "BattleSceneUnitStore.h"
 #include "ChessGameContent.h"
+#include "ChessProtagonist.h"
 #include "ChessRoleDefinition.h"
 #include "ChessSelectionData.h"
 #include "HeadlessBattleRunner.h"
@@ -110,9 +111,18 @@ void ChessReplayTimeline::observe(const ChessReplayObservation& entry)
         const auto& next = decision(k + 1).action;
         if (session.validateAction(next) == ChessRuleErrorCode::None)
         {
-            const auto menu = chessRewardMenu(session);
-            const auto card = std::ranges::find(menu.selection.cards, next.rewardId, &ChessSelectionItem::key);
-            rewardTitle_ = card != menu.selection.cards.end() ? card->title : menu.selection.backLabel;
+            if (state.phase == ChessSessionPhase::Management && state.talent == ChessTalentId::Protagonist)
+            {
+                const auto choices = chessProtagonistChoices(state, session.content());
+                const auto choice = std::ranges::find(choices, next.rewardId, &ChessProtagonistChoice::id);
+                rewardTitle_ = choice != choices.end() ? choice->label(state, session.content()) : next.rewardId;
+            }
+            else
+            {
+                const auto menu = chessRewardMenu(session);
+                const auto card = std::ranges::find(menu.selection.cards, next.rewardId, &ChessSelectionItem::key);
+                rewardTitle_ = card != menu.selection.cards.end() ? card->title : menu.selection.backLabel;
+            }
         }
     }
     // Every seek starts on the same side of a battle as its destination.

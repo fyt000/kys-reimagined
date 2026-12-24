@@ -345,6 +345,30 @@ struct ShopSlotDto
     int cost{ };
 };
 
+struct NamedIdDto
+{
+    int id{ };
+    std::string name;
+};
+
+struct ProtagonistDto
+{
+    struct Move
+    {
+        NamedIdDto magic;
+        int power{};
+        std::optional<NamedIdDto> teacher;
+        std::optional<NamedIdDto> synergy;
+        int synergy_unlock_star{};
+        bool synergy_unlocked{};
+    };
+    std::optional<NamedIdDto> discipline;
+    Move normal;
+    Move ultimate;
+    int opening_mp_percent{};
+    std::string next_promotion;
+};
+
 struct PieceDto
 {
     int instance_id{ };
@@ -359,6 +383,7 @@ struct PieceDto
     std::optional<int> luck_chance_percent;
     std::optional<RoleStatsDto> current_stats;
     std::optional<std::string> current_stats_note;
+    std::optional<ProtagonistDto> protagonist;
 };
 
 struct EquipmentInfoDto
@@ -384,12 +409,6 @@ struct EquipmentDto
     int instance_id{ };
     EquipmentInfoDto equipment;
     int assigned_chess_instance_id = -1;
-};
-
-struct NamedIdDto
-{
-    int id{ };
-    std::string name;
 };
 
 struct RoleTierDto
@@ -915,6 +934,7 @@ struct LegalActionDto
         std::optional<int> gold_cost;
         std::optional<int> gold_gain;
         std::optional<int> projected_gold_after;
+        std::optional<bool> required;
     };
 
     struct FieldCandidates

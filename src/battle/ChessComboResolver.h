@@ -3,6 +3,7 @@
 
 #include "../ChessBattleEffectTypes.h"
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <span>
 #include <set>
@@ -30,6 +31,7 @@ struct ChessComboResolverUnit
     int weaponItemId = -1;
     int armorItemId = -1;
     int unitId = -1;
+    std::array<int, 3> learnedComboIds{-1, -1, -1};
 };
 
 struct ResolvedChessComboContribution

@@ -2,6 +2,7 @@
 #include "ChessNeigong.h"
 #include "ChessCombo.h"
 #include "ChessItemDefinition.h"
+#include "ChessMagicDefinition.h"
 #include "ChessRoleDefinition.h"
 
 #include "ChessActionText.h"
@@ -79,7 +80,7 @@ std::string ChessObservationText::formatLegalActions(
         text += std::format(
             "  {} — {}",
             chessCliActionSyntax(*command),
-            chessActionDescription(action.type));
+            chessLegalActionDescription(action));
         if (!action.candidateIds.empty())
         {
             text += "（可選：";
@@ -103,6 +104,8 @@ std::string ChessObservationText::formatLegalActions(
                     text += "、";
                 }
                 text += action.candidateStableIds[index];
+                if (const auto label = action.candidateLabels.find(action.candidateStableIds[index]);
+                    label != action.candidateLabels.end()) text += " " + label->second;
             }
             text += "）";
         }
@@ -231,6 +234,15 @@ std::string ChessObservationText::format(
             piece.weaponInstanceId,
             piece.armorInstanceId);
         if (piece.luckStacks > 0) text += std::format("    賭運 {} 層（{}%）\n", piece.luckStacks, content.balance().talent(observation.talent).luckChance(piece.luckStacks));
+        if (piece.protagonist)
+        {
+            const auto slots = content.roleCastSlots(*content.role(piece.roleId), piece.star,
+                content.role(piece.roleId)->Cost, &*piece.protagonist);
+            text += std::format("    普攻 {} · 絕招 {} · 已解鎖羈絆", slots->normal.first->Name, slots->ultimate.first->Name);
+            for (int id : chessLearnedCombos(piece))
+                if (id >= 0) text += " " + std::ranges::find(content.combos(), id, &ComboDef::id)->name;
+            text += "\n";
+        }
         if (piece.lateBloomerChosen)
             text += piece.star == 4 ? "    晚成：已突破四星\n"
                 : std::format("    晚成培養：{}/{}勝；需三星\n", piece.fightsWon, observation.evolutionWins);

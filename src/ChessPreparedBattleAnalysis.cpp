@@ -78,13 +78,16 @@ void populateAbilities(const ChessGameContent& content, const PreparedChessBattl
     EffectDescriptionStyle descriptionStyle, std::span<ChessPreparedBattleUnitAnalysis> units,
     const Battle::BattleRuntimeState* runtime = nullptr)
 {
-    for (auto& unit : units)
+    for (std::size_t index = 0; index < units.size(); ++index)
     {
+        auto& unit = units[index];
+        const auto& hero = prepared.units[index].protagonist;
         ChessAbilityLoadout loadout{
             .equipmentItemIds = {unit.weaponItemId, unit.armorItemId},
             .neigongIds = &prepared.obtainedNeigongIdsByTeam[unit.team],
             .stats = unit.initializedCombatStats.value_or(unit.baselineStats),
             .statsIncludeLoadoutBonuses = unit.initializedCombatStats.has_value(),
+            .protagonist = hero ? &*hero : nullptr,
         };
         if (runtime)
         {
@@ -226,7 +229,7 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
         std::array<std::vector<ChessComboResolverUnit>, 2> roster;
         for (const auto& unit : prepared.units)
             roster[unit.team].push_back({unit.roleId, unit.star, unit.tier,
-                unit.weaponItemId, unit.armorItemId, unit.unitId});
+                unit.weaponItemId, unit.armorItemId, unit.unitId, chessLearnedCombos(unit)});
         const std::array teamCombos{
             resolveChessRosterCombos(content, roster[0], prepared.comboModifiersByTeam[0]),
             resolveChessRosterCombos(content, roster[1], prepared.comboModifiersByTeam[1]),

@@ -28,17 +28,11 @@ int benchCount(const ChessSessionState& state)
     return static_cast<int>(state.roster.size()) - deployedCount(state);
 }
 
-std::set<int> deployedIds(const ChessSessionState& state)
+bool includesRequiredPieces(const ChessSessionState& state, const std::vector<int>& ids)
 {
-    std::set<int> result;
-    for (const auto& [id, piece] : state.roster)
-    {
-        if (piece.deployed)
-        {
-            result.insert(id);
-        }
-    }
-    return result;
+    return std::ranges::all_of(state.roster, [&](const auto& entry) {
+        return !entry.second.protagonist || std::ranges::contains(ids, entry.first);
+    });
 }
 
 void setDeployment(ChessSessionState& state, const std::vector<int>& ids)
@@ -430,7 +424,7 @@ bool ChessManagementRules::formationIsValid(
     const ChessSessionState& state,
     const std::vector<int>& formationSlots)
 {
-    if (formationSlots.size() != kChessFormationSlotCount)
+    if (formationSlots.size() != kChessFormationSlotCount || !includesRequiredPieces(state, formationSlots))
     {
         return false;
     }
@@ -453,7 +447,7 @@ bool ChessManagementRules::formationIsValid(
             return false;
         }
     }
-    return placed == deployedIds(state);
+    return static_cast<int>(placed.size()) == deployedCount(state);
 }
 
 void ChessManagementRules::maintainFormation(ChessSessionState& state)
@@ -527,9 +521,9 @@ ChessRuleErrorCode ChessManagementRules::validate(
         return resolvePurchase(projected, content, action.shopSlot, events, nullptr, action.purchaseDestination);
     }
     case ChessActionType::SellChess:
-        return state.roster.contains(action.chessInstanceId)
-            ? ChessRuleErrorCode::None
-            : ChessRuleErrorCode::UnknownChessInstance;
+        if (!state.roster.contains(action.chessInstanceId)) return ChessRuleErrorCode::UnknownChessInstance;
+        return state.roster.at(action.chessInstanceId).protagonist
+            ? ChessRuleErrorCode::UnsellablePiece : ChessRuleErrorCode::None;
     case ChessActionType::BuyExp:
         if (state.level >= balance.maxLevel)
         {
@@ -555,6 +549,7 @@ ChessRuleErrorCode ChessManagementRules::validate(
                 return ChessRuleErrorCode::UnknownChessInstance;
             }
         }
+        if (!includesRequiredPieces(state, ids)) return ChessRuleErrorCode::ProtagonistRequired;
         auto projected = state;
         setDeployment(projected, action.chessInstanceIds);
         if (ids.size() > static_cast<std::size_t>(deployedCount(state))

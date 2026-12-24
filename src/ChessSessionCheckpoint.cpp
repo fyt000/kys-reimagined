@@ -97,7 +97,8 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
                 || piece.fightsWon < session.content_->balance().talent(state.talent).evolutionWins)))
             return ChessCheckpointError::UnrepresentableSnapshot;
     }
-    if (chosenCount > 1 || (state.lateBloomerSelectionUsed && state.talent != ChessTalentId::LateBloomer))
+    if (!validChessProtagonist(state, content)
+        || chosenCount > 1 || (state.lateBloomerSelectionUsed && state.talent != ChessTalentId::LateBloomer))
         return ChessCheckpointError::UnrepresentableSnapshot;
     if (state.selectedTalentComboId != -1)
     {

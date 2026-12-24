@@ -235,6 +235,14 @@
           ],
           "additionalProperties": false
         },
+        "入局": {
+          "type": "object",
+          "properties": {
+            "說明": { "type": "string", "minLength": 1 }
+          },
+          "required": ["說明"],
+          "additionalProperties": false
+        },
         "合縱": {
           "type": "object",
           "properties": {
@@ -281,7 +289,8 @@
         "晚成",
         "賭徒",
         "中堅",
-        "合縱"
+        "合縱",
+        "入局"
       ],
       "additionalProperties": false
     }

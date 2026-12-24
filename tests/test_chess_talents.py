@@ -54,12 +54,24 @@ class ChessTalentTests(unittest.TestCase):
             self.assertEqual(game["talent"], talent)
             self.assertTrue(game["talent_description"])
 
+    def test_protagonist_talent_is_hard_only(self):
+        requests = [
+            {"id": 1, "method": "new", "params": {"difficulty": "normal", "seed": "0x0000000000000022", "talent": "protagonist"}},
+            {"id": 2, "method": "new", "params": {"difficulty": "hard", "seed": "0x0000000000000022", "talent": "protagonist", "detail": "full"}},
+        ]
+        completed = run_jsonl(requests, executable=protocol_path())
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        normal_resp, hard_resp = (json.loads(line) for line in completed.stdout.splitlines())
+        self.assertFalse(normal_resp["ok"])
+        self.assertTrue(hard_resp["ok"], hard_resp)
+        self.assertEqual(hard_resp["result"]["game_state"]["talent"], "protagonist")
+
     def test_mcp_new_game_schema_exposes_talents(self):
         completed = run_jsonl([{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}], protocol="--mcp")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         response = json.loads(completed.stdout.splitlines()[-1])
         new_game = next(tool for tool in response["result"]["tools"] if tool["name"] == "new_game")
-        self.assertEqual(new_game["inputSchema"]["properties"]["talent"]["enum"], list(TALENTS))
+        self.assertEqual(new_game["inputSchema"]["properties"]["talent"]["enum"], [*TALENTS, "protagonist"])
 
 
 if __name__ == "__main__":

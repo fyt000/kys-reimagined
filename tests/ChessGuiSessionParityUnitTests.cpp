@@ -3,6 +3,8 @@
 #include "ChessGuiSavePolicy.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessJsonProtocol.h"
+#include "ChessPreparationModel.h"
+#include "ChessProtagonist.h"
 #include "ChessReplayJson.h"
 #include "ChessReplayScreen.h"
 #include "ChessReplayTimeline.h"
@@ -395,4 +397,236 @@ TEST_CASE("Opening a challenge shares the enemy analysis across inspections", "[
     CHECK(enemy.roleId == 69);
     CHECK(enemy.star == 3);
     CHECK(session.state() == before);
+}
+
+TEST_CASE("Protagonist UI selections, character presentation, challenge overview, and replay stay aligned with backend rules",
+          "[chess][gui][protagonist][replay][challenge]")
+{
+    auto data = configuredMapChoiceData();
+    data.difficulty = Difficulty::Hard;
+    data.balance.minBattleSize = 4;
+    data.balance.availableTalents = {ChessTalentId::DivineArms, ChessTalentId::Protagonist};
+    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{.description = "測試入局"});
+    data.balance.challenges.push_back({ChessProtagonist::challenge, "五絕測試", {{20, 1}},
+        {{BalanceConfig::ChallengeRewardType::Gold, 30}}});
+    auto hero = data.roles.at(10);
+    hero.ID = ChessProtagonist::roleId;
+    hero.Cost = 2;
+    hero.Name = "小蝦米";
+    hero.MaxMP = 100;
+    for (int id = 2; id <= 4; ++id)
+    {
+        auto magic = data.magics.at(1);
+        magic.ID = id;
+        magic.Name = std::format("測試招{}", id);
+        data.magics.emplace(id, magic);
+    }
+    for (int i = 0; i < ROLE_MAGIC_COUNT; i += 2)
+    {
+        hero.MagicID[i] = 1;
+        hero.MagicPower[i] = 395;
+        hero.MagicID[i + 1] = 2;
+        hero.MagicPower[i + 1] = 800;
+        data.roles.at(10).MagicID[i] = 3;
+        data.roles.at(10).MagicPower[i] = 500;
+        data.roles.at(10).MagicID[i + 1] = 4;
+        data.roles.at(10).MagicPower[i + 1] = 950;
+    }
+    data.roles.emplace(hero.ID, hero);
+    data.combos.clear();
+    for (int id : ChessProtagonist::disciplines)
+        data.combos.push_back({.id = id, .name = std::format("本門{}", id), .memberRoleIds = {10, 20},
+            .thresholds = {{2, "二階"}}});
+    data.combos.push_back({.id = 5, .name = "獨門關係", .memberRoleIds = {10, 30}, .thresholds = {{2, "二階"}}});
+    data.combos.push_back({.id = 6, .name = "江湖同道", .memberRoleIds = {10, 20}, .thresholds = {{2, "二階"}}});
+    const auto content = std::make_shared<const ChessGameContent>(std::move(data));
+
+    ChessGameSession session(content, 77, {.talent = ChessTalentId::Protagonist});
+    CHECK(chessTalentNeedsAttention(session.state(), *content));
+    CHECK(chessProtagonistHasDisciplineChoice(session.state()));
+    CHECK_FALSE(chessProtagonistHasLessonChoice(session.state(), *content));
+
+    // Use the same synergy catalogue as Alliance without queuing an opening reward.
+    const auto before = session.state();
+    const auto discipline = chessRewardMenu(session);
+    CHECK(session.state() == before);
+    CHECK(discipline.pending.kind == ChessRewardKind::Synergy);
+    CHECK(discipline.alternate.empty());
+    CHECK(discipline.selection.layout == ChessSelectionLayout::Catalogue);
+    REQUIRE(discipline.selection.lineup);
+    CHECK(discipline.selection.lineup->defaultDrawerTab == 1);
+    REQUIRE(discipline.selection.cards.size() == ChessProtagonist::disciplines.size());
+    REQUIRE(discipline.pending.options.size() == discipline.selection.cards.size());
+    for (std::size_t i = 0; i < discipline.selection.cards.size(); ++i)
+    {
+        const auto& card = discipline.selection.cards[i];
+        CHECK(card.comboId == ChessProtagonist::disciplines[i]);
+        CHECK(card.key == std::format("discipline:{}", card.comboId));
+        CHECK(card.key == discipline.pending.options[i].id);
+        CHECK(card.comboSource.state == &session.state());
+        CHECK(card.badge == "0/2");
+        REQUIRE(card.facts.size() == 2);
+        CHECK(card.facts.front().first == "選定後");
+        CHECK(card.facts.front().second == "1 / 2");
+        CHECK(card.memberHeads.size() == 2);
+    }
+    // Deferring until a teacher is available must not mix lessons into the four disciplines.
+    ChessGameSession deferred(content, 77, {.talent = ChessTalentId::Protagonist});
+    auto lineup = before;
+    lineup.roster.emplace(2, ChessSessionPiece{.instanceId = 2, .roleId = 10, .star = 2, .deployed = true});
+    lineup.nextChessInstanceId = 3;
+    ChessManagementRules::maintainFormation(lineup);
+    restoreTestState(deferred, lineup);
+    REQUIRE(chessProtagonistHasLessonChoice(deferred.state(), *content));
+    const auto reopened = chessRewardMenu(deferred);
+    CHECK(reopened.pending.options == discipline.pending.options);
+    CHECK(reopened.selection.cards.at(3).badge == "1/2");
+    CHECK(reopened.selection.cards.at(3).facts.at(0).second == "2 / 2");
+    CHECK(chessProtagonistHasDisciplineChoice(deferred.state()));
+    REQUIRE(deferred.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = reopened.pending.options.at(3).id}).accepted);
+    CHECK(chessProtagonistPiece(deferred.state())->protagonist->disciplineId == 20);
+
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = discipline.pending.options[0].id}).accepted);
+    CHECK(session.state().selectedTalentComboId == -1);
+    CHECK(chessProtagonistPiece(session.state())->protagonist->disciplineId == 17);
+    CHECK_FALSE(chessProtagonistHasDisciplineChoice(session.state()));
+    CHECK_FALSE(chessTalentNeedsAttention(session.state(), *content));
+
+    // Add a benched 2-star teacher with 0 wins to test apprenticeship menus and pending bond presentation.
+    auto state = session.state();
+    state.roster.emplace(2, ChessSessionPiece{.instanceId = 2, .roleId = 10, .star = 2, .deployed = false, .fightsWon = 0});
+    state.nextChessInstanceId = 3;
+    restoreTestState(session, state);
+    CHECK(chessTalentNeedsAttention(session.state(), *content));
+    CHECK(chessProtagonistHasLessonChoice(session.state(), *content, 2));
+
+    const auto choices = chessProtagonistChoices(session.state(), *content);
+    const auto normalMenu = chessProtagonistLessonSelection(session, choices, false, 2);
+    REQUIRE(normalMenu.cards.size() == 1);
+    const auto& teacher = normalMenu.cards.front();
+    CHECK(normalMenu.layout == ChessSelectionLayout::Catalogue);
+    REQUIRE(teacher.character);
+    CHECK(teacher.subtitle == "測試招3");
+    REQUIRE(teacher.options.size() == 2);
+    CHECK(teacher.options[0].label == "獨門關係");
+    CHECK(teacher.options[1].label == "江湖同道");
+    CHECK(choices.at(teacher.choiceId).id == "learn:normal:2:5");
+    CHECK(choices.at(teacher.options[1].choiceId).id == "learn:normal:2:6");
+    // Project from the selected card's lineup so nested synergy details see the same choice.
+    for (const auto& option : teacher.options)
+    {
+        auto projected = *teacher.comboSource.state;
+        const auto preview = option.project(projected);
+        CHECK(preview.roleId == ChessProtagonist::roleId);
+        CHECK(preview.abilities.at(0).id == 3);
+        CHECK(preview.abilities.at(0).value == "395");
+        CHECK(chessProtagonistPiece(projected)->protagonist->normal.comboId == option.key);
+        CHECK(std::ranges::contains(preview.synergies, option.key, &ChessCharacterEntry::id));
+        CHECK(session.state() == state);
+    }
+    const auto ultimateMenu = chessProtagonistLessonSelection(session, choices, true);
+    REQUIRE(ultimateMenu.cards.size() == 1);
+    CHECK(ultimateMenu.cards[0].key == teacher.key);
+    CHECK(ultimateMenu.cards[0].subtitle == "測試招4");
+    CHECK(choices.at(ultimateMenu.cards[0].options.at(1).choiceId).id == "learn:ultimate:2:6");
+    auto projected = session.state();
+    const auto preview = ultimateMenu.cards[0].options.at(1).project(projected);
+    CHECK(preview.abilities.at(1).id == 4);
+    CHECK(preview.abilities.at(1).value == "800");
+    CHECK(chessProtagonistPiece(projected)->protagonist->ultimate.comboId == 6);
+    CHECK(session.state() == state);
+    const auto recordedMenu = chessRecordedLessonSelection(session, "learn:ultimate:2:6");
+    REQUIRE(recordedMenu.cards.size() == 1);
+    CHECK(recordedMenu.cards[0].key == "learn:ultimate:2:6");
+    CHECK(recordedMenu.cards[0].subtitle == "測試招4 · 江湖同道");
+
+    // A shortcut from a second teacher must still select that teacher when their only bond was taken.
+    ChessGameSession shortcut(content, 77, {.talent = ChessTalentId::Protagonist});
+    auto other = state;
+    other.roster.emplace(3, ChessSessionPiece{.instanceId = 3, .roleId = 20, .star = 2});
+    other.nextChessInstanceId = 4;
+    restoreTestState(shortcut, other);
+    REQUIRE(shortcut.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = "learn:normal:2:6"}).accepted);
+    const auto secondChoices = chessProtagonistChoices(shortcut.state(), *content);
+    const auto shortcutMenu = chessProtagonistLessonSelection(shortcut, secondChoices, true, 3);
+    REQUIRE(shortcutMenu.cards.size() == 2);
+    const auto& focused = shortcutMenu.cards.at(shortcutMenu.initialItem);
+    REQUIRE(focused.character);
+    CHECK(focused.character->roleId == 20);
+    REQUIRE(focused.options.size() == 1);
+    CHECK(focused.options.front().label == "無新羈絆");
+    CHECK(secondChoices.at(focused.choiceId).id == "learn:ultimate:3");
+
+    // Record canonical lesson choice and verify replay timeline + character presentation.
+    ChessGameSession replayable(content, 77, {.talent = ChessTalentId::Protagonist});
+    REQUIRE(replayable.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = "discipline:17"}).accepted);
+    ChessReplayTimeline timeline(content, ChessSessionCheckpoint::capture(replayable, 2));
+    while (timeline.verifying()) timeline.advanceVerification();
+    INFO(timeline.error());
+    REQUIRE(timeline.ready());
+    CHECK(timeline.step(1).description.contains("本門17"));
+
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = "learn:normal:2:5"}).accepted);
+    const auto* heroPiece = chessProtagonistPiece(session.state());
+    REQUIRE(heroPiece);
+    const auto heroPresentation = buildChessCharacterPresentation(
+        *content, session.state(), heroPiece->roleId, heroPiece->star, heroPiece->instanceId, ChessCharacterContext::Owned);
+    CHECK(heroPresentation.context == "必出戰 · 不可出售");
+    REQUIRE(heroPresentation.growthSummary);
+    CHECK(heroPresentation.growthSummary->doubleGrowth);
+    REQUIRE(heroPresentation.abilities.size() == 2);
+    CHECK(heroPresentation.abilities[0].id == 3);
+    CHECK(heroPresentation.abilities[0].value == "395"); // Keeps protagonist's own power.
+    const auto pendingCombo = std::ranges::find(heroPresentation.synergies, 5, &ChessCharacterEntry::id);
+    REQUIRE(pendingCombo != heroPresentation.synergies.end());
+    CHECK_FALSE(pendingCombo->active);
+    CHECK(pendingCombo->value == "2★生效");
+    const auto remaining = chessProtagonistChoices(session.state(), *content);
+    const auto afterLesson = chessProtagonistLessonSelection(session, remaining, true);
+    REQUIRE(afterLesson.cards.size() == 1);
+    REQUIRE(afterLesson.cards[0].options.size() == 1);
+    CHECK(afterLesson.cards[0].options[0].label == "江湖同道");
+
+    // Combo overview reflects both active discipline and pending learned membership for protagonist.
+    const auto combosMenu = chessComboSelection({content.get(), &session.state()});
+    const auto discCard = std::ranges::find(combosMenu.cards, "combo:17", &ChessSelectionItem::key);
+    REQUIRE(discCard != combosMenu.cards.end());
+    CHECK(std::ranges::any_of(discCard->overview[0].rows, [](const auto& r) { return r.text.contains("小蝦米") && r.text.contains("本門"); }));
+    const auto learnedCard = std::ranges::find(combosMenu.cards, "combo:5", &ChessSelectionItem::key);
+    REQUIRE(learnedCard != combosMenu.cards.end());
+    CHECK(std::ranges::any_of(learnedCard->overview[0].rows, [](const auto& r) { return r.text.contains("小蝦米") && r.text.contains("2★生效"); }));
+
+    // Challenge overview replaces regular rewards for 五絕論劍 and reflects retryable / ready states.
+    state = session.state();
+    state.fight = 3;
+    state.roster.at(heroPiece->instanceId).star = 2;
+    state.roster.at(2).deployed = true;
+    state.roster.emplace(3, ChessSessionPiece{.instanceId = 3, .roleId = 20, .star = 1, .deployed = true});
+    state.nextChessInstanceId = 4;
+    state.completedChallengeNames.insert(ChessProtagonist::challenge);
+    ChessManagementRules::maintainFormation(state);
+    restoreTestState(session, state);
+    auto challengeMenu = chessChallengeSelection(session);
+    const auto trial = std::ranges::find(challengeMenu.cards, ChessProtagonist::challenge, &ChessSelectionItem::key);
+    REQUIRE(trial != challengeMenu.cards.end());
+    CHECK(trial->badge == "可重挑");
+    CHECK(trial->actionLabel.contains("突破三星"));
+    trial->prepareOverview();
+    REQUIRE(trial->overview.size() == 2);
+    const auto& rewards = trial->overview[1].rows;
+    CHECK(rewards.front().text == "突破獎勵");
+    CHECK(std::ranges::any_of(rewards, [](const auto& r) { return r.text.contains("本門17同門出戰 2/2"); }));
+    CHECK(rewards.back().detail.text == content->role(10)->Name + "、" + content->role(20)->Name);
+    CHECK(rewards.back().detail.pieces.size() == 2);
+
+    state.roster.at(3).roleId = 10;
+    restoreTestState(session, state);
+    auto retryMenu = chessChallengeSelection(session);
+    const auto retry = std::ranges::find(retryMenu.cards, ChessProtagonist::challenge, &ChessSelectionItem::key);
+    REQUIRE(retry != retryMenu.cards.end());
+    CHECK(retry->actionLabel == "重挑");
+    retry->prepareOverview();
+    const auto& missing = retry->overview.at(1).rows;
+    CHECK(std::ranges::any_of(missing, [](const auto& r) { return r.text.contains("1/2"); }));
+    CHECK(std::ranges::any_of(missing, [&](const auto& r) { return r.detail.text == content->role(10)->Name; }));
 }

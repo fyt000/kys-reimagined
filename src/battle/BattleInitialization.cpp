@@ -301,7 +301,8 @@ void BattleStart::initializeSeededUnits()
         const auto& resolved = teams_[record.team];
         for (const auto& combo : setup_.comboDefinitions)
         {
-            if (std::ranges::contains(combo.memberRoleIds, record.realRoleId))
+            if (std::ranges::contains(combo.memberRoleIds, record.realRoleId)
+                || std::ranges::contains(seed.learnedComboIds, combo.id))
                 record.comboFacts.addMember(combo.id);
         }
 
@@ -699,7 +700,8 @@ std::vector<ResolvedChessCombo> resolveBattleSetupCombos(const BattleSetup& setu
     for (const auto& seed : setup.units)
     {
         if (seed.team == team)
-            roster.push_back({seed.realRoleId, seed.star, seed.cost, seed.weaponId, seed.armorId, seed.id});
+            roster.push_back({seed.realRoleId, seed.star, seed.cost, seed.weaponId, seed.armorId, seed.id,
+                seed.learnedComboIds});
     }
     return resolveChessCombos(roster, comboResolverEquipmentRules(setup), comboResolverDefinitions(setup),
         roster.empty() ? ChessComboModifiers{} : setup.comboModifiersByTeam[team]);

@@ -7,6 +7,7 @@
 #include "ChessSelectionData.h"
 #include "UiChoiceList.h"
 #include "ChessCharacterUi.h"
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,6 +19,8 @@ struct ChessSelectionPosition
 {
     std::string category, selected, focus;
     float cardScroll{}, detailScroll{};
+    int optionKey = -1;
+    bool preview{};
 };
 
 UiTask<int> runChessSelection(UiFlow& ui, ChessSelection data,
@@ -59,6 +62,7 @@ private:
         std::string key;
         ChessCharacterPresentation character;
         int column = -1;
+        std::unique_ptr<ChessSessionState> projected;
     };
     std::optional<Inspection> inspection_;
     const ChessSelectionItem& current() const { return *visible_[selected_]; }
@@ -91,6 +95,8 @@ private:
     void drawTabbed();
     void drawOverviewBody(UiRect frame, int fontSize);
     void drawLineupStrip();
+    void drawOptions();
+    void previewOption();
     void confirmationButton(UiRect frame, int index);
 };
 }    // namespace KysChess

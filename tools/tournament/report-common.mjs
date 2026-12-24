@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 
 export const talentNames = new Map([
   ['divine_arms', '神兵'], ['backbone', '中堅'], ['late_bloomer', '晚成'],
-  ['gambler', '賭徒'], ['alliance', '合縱'],
+  ['gambler', '賭徒'], ['alliance', '合縱'], ['protagonist', '入局'],
 ]);
 
 export const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));

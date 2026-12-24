@@ -73,6 +73,7 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/ChessNonBattleRules.cpp"
         "${kys_root_abs}/src/ChessProgressionPlan.cpp"
         "${kys_root_abs}/src/ChessProgressionRules.cpp"
+        "${kys_root_abs}/src/ChessProtagonist.cpp"
         "${kys_root_abs}/src/ChessSubSceneCatalog.cpp"
         "${kys_root_abs}/src/ChessPreparedBattleAnalysis.cpp"
         "${kys_root_abs}/src/ChessProceduralArenaGenerator.cpp"

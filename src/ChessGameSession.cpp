@@ -126,6 +126,14 @@ ChessGameSession::ChessGameSession(
     if (kind == PreparedChessBattleKind::Standalone) return;
 
     std::vector<ChessSemanticEvent> initialEvents;
+    if (state_.talent == ChessTalentId::Protagonist)
+    {
+        const int id = ChessManagementRules::grantPiece(state_, *content_, ChessProtagonist::roleId, initialEvents);
+        auto& piece = state_.roster.at(id);
+        piece.protagonist.emplace();
+        piece.deployed = true;
+        ChessManagementRules::maintainFormation(state_);
+    }
     if (state_.talent == ChessTalentId::Backbone)
     {
         ChessRewardRules::enqueueBackboneOpeningChoice(state_, *content_, initialEvents);
@@ -400,6 +408,16 @@ std::vector<ChessLegalActionDescriptor> ChessGameSession::legalActions() const
         return {};
     }
     std::vector<ChessLegalActionDescriptor> result;
+    if (state_.talent == ChessTalentId::Protagonist)
+    {
+        auto choose = selectionAction(ChessActionType::ChooseReward, 1, 1);
+        for (const auto& choice : chessProtagonistChoices(state_, *content_))
+        {
+            choose.candidateStableIds.push_back(choice.id);
+            choose.candidateLabels.emplace(choice.id, choice.label(state_, *content_));
+        }
+        if (!choose.candidateStableIds.empty()) result.push_back(std::move(choose));
+    }
     if (state_.talent == ChessTalentId::Alliance && state_.selectedTalentComboId < 0)
     {
         auto choose = selectionAction(ChessActionType::ChooseReward, 1, 1);
@@ -437,7 +455,12 @@ std::vector<ChessLegalActionDescriptor> ChessGameSession::legalActions() const
         kChessFormationSlotCount);
     for (const auto& [id, piece] : state_.roster)
     {
-        sell.candidateIds.push_back(id);
+        if (piece.protagonist)
+        {
+            deployment.requiredInstanceId = id;
+            deployment.minimumSelection = 1;
+        }
+        else sell.candidateIds.push_back(id);
         if (state_.talent == ChessTalentId::LateBloomer && !state_.lateBloomerSelectionUsed)
             lateBloomer.candidateIds.push_back(id);
         deployment.candidateIds.push_back(id);
@@ -573,6 +596,8 @@ std::string ChessGameSession::errorDescription(ChessRuleErrorCode error)
     case ChessRuleErrorCode::InsufficientGold: return "金幣不足";
     case ChessRuleErrorCode::BenchFull: return "備戰區已滿";
     case ChessRuleErrorCode::UnknownChessInstance: return "棋子實例不存在";
+    case ChessRuleErrorCode::UnsellablePiece: return "小蝦米不可出售";
+    case ChessRuleErrorCode::ProtagonistRequired: return "小蝦米必須出戰，請將他保留在陣容中";
     case ChessRuleErrorCode::DuplicateIdentifier: return "識別碼重複";
     case ChessRuleErrorCode::DeploymentLimitExceeded: return "出戰人數超過上限；恢復羈絆或減少出戰人數後即可開戰";
     case ChessRuleErrorCode::MaximumLevel: return "已達最高等級";
@@ -632,6 +657,9 @@ ChessRuleErrorCode ChessGameSession::validateAction(const ChessAction& action) c
                 ? ChessRuleErrorCode::None
                 : ChessRuleErrorCode::CampaignNotComplete;
         }
+        if (action.type == ChessActionType::ChooseReward && state_.talent == ChessTalentId::Protagonist)
+            return std::ranges::contains(chessProtagonistChoices(state_, *content_), action.rewardId,
+                &ChessProtagonistChoice::id) ? ChessRuleErrorCode::None : ChessRuleErrorCode::InvalidReward;
         if (action.type == ChessActionType::ChooseReward && state_.talent == ChessTalentId::Alliance
             && state_.selectedTalentComboId < 0)
             return std::ranges::contains(ChessRewardRules::talentComboChoice(*content_).options,
@@ -710,6 +738,11 @@ void ChessGameSession::applyAction(
     {
         if (action.type == ChessActionType::ChooseReward)
         {
+            if (state_.talent == ChessTalentId::Protagonist)
+            {
+                applyChessProtagonistChoice(state_, *content_, action.rewardId, events);
+                return;
+            }
             ChessRewardRules::enqueueTalentComboChoice(state_, *content_, events);
             ChessRewardRules::apply(state_, *content_, random_, action, events);
             return;

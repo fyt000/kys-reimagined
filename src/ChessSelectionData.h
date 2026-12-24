@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessCharacterPresentation.h"
+#include "ChessProtagonist.h"
 #include "ChessRewardLineupModel.h"
 #include "ChessSelectionLayout.h"
 #include "ChessTalentUi.h"
@@ -8,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,6 +53,16 @@ struct ChessOverviewColumn
     std::vector<ChessOverviewRow> rows;
 };
 
+// Alternatives on one catalogue card share its portrait and inspector.
+struct ChessSelectionOption
+{
+    int key{};
+    int choiceId{};
+    std::string label;
+    std::string tooltip;
+    std::function<ChessCharacterPresentation(ChessSessionState&)> project;
+};
+
 struct ChessSelectionItem
 {
     std::string title;
@@ -77,6 +89,8 @@ struct ChessSelectionItem
     int choiceId = -1; // Defaults to the card's unfiltered index.
     bool allowFavorite{};
     std::optional<ChessUiStyle::Icon> badgeIcon;
+    std::string optionLabel;
+    std::vector<ChessSelectionOption> options;
 
     void prepareOverview() { if (auto load = std::exchange(loadOverview, {})) load(*this); }
 };
@@ -111,6 +125,8 @@ struct ChessSelection
     std::unique_ptr<ChessSessionState> favoriteLineup;
     std::vector<ChessComboBadge> headerSynergies;
     std::optional<ChessSelectionLineupPanel> lineup;
+    std::string previewLabel;
+    std::string inspectionBackLabel = "返回獎勵";
 };
 
 // Keep the displayed order and its stable reward IDs together, independent of the live queue.
@@ -122,6 +138,10 @@ struct ChessRewardMenu
 };
 
 ChessRewardMenu chessRewardMenu(const ChessGameSession& session);
+ChessSelection chessProtagonistLessonSelection(
+    const ChessGameSession& session, std::span<const ChessProtagonistChoice> choices,
+    bool ultimate, int focusTeacherInstanceId = -1);
+ChessSelection chessRecordedLessonSelection(const ChessGameSession& session, std::string_view rewardId);
 ChessSelection chessChallengeSelection(const ChessGameSession& session);
 ChessSelection chessBanSelection(const ChessGameSession& session);
 ChessSelection chessEquipmentSelection(const ChessGameSession& session, bool& visitShop);

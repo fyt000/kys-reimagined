@@ -17,6 +17,7 @@
 #include "BattleSceneUnitStore.h"
 #include "BattleSetupFactory.h"
 #include "BattleStarStats.h"
+#include "HeadlessBattleRunner.h"
 #include "battle/BattleDamageSystem.h"
 
 #include <format>
@@ -87,6 +88,12 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
     data.balance.talents.emplace(ChessTalentId::Alliance, ChessTalentDefinition{
         .description = "測試合縱", .selectedComboBonus = 1,
         .reducedThresholdMinimum = 6, .thresholdReduction = 1});
+    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{.description = "測試入局"});
+    ChessRoleDefinition hero;
+    hero.ID = ChessProtagonist::roleId;
+    hero.Cost = 2;
+    Test::enableFastTestBattle(data, hero);
+    data.roles.emplace(hero.ID, hero);
     for (int tier = 1; tier <= 5; ++tier)
         for (int number = 0; number < 8; ++number)
         {
@@ -190,6 +197,49 @@ std::shared_ptr<const ChessGameContent> backboneConversionContent()
     return talentContent(1, true);
 }
 
+std::shared_ptr<const ChessGameContent> protagonistContent()
+{
+    auto data = Test::configuredMapChoiceData();
+    data.difficulty = Difficulty::Hard;
+    data.balance.minBattleSize = 4;
+    data.balance.availableTalents.push_back(ChessTalentId::Protagonist);
+    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{.description = "測試入局"});
+    data.balance.challenges.push_back({ChessProtagonist::challenge, "測試遠征", {{20, 1}},
+        {{BalanceConfig::ChallengeRewardType::Gold, 30}}});
+    auto hero = data.roles.at(10);
+    hero.ID = ChessProtagonist::roleId;
+    hero.Cost = 2;
+    hero.Name = "測試主角";
+    hero.MaxMP = 100;
+    for (int i = 2; i <= 4; ++i)
+    {
+        auto magic = data.magics.at(1);
+        magic.ID = i;
+        magic.Name = std::to_string(i);
+        if (i == 2) magic.UltimateOpeningMpPct = 50;
+        if (i == 3) magic.AttackForm = Battle::BattleAttackForm::Ranged;
+        data.magics.emplace(i, magic);
+    }
+    for (int i = 0; i < ROLE_MAGIC_COUNT; i += 2)
+    {
+        hero.MagicPower[i] = 300;
+        hero.MagicID[i + 1] = 2;
+        hero.MagicPower[i + 1] = 600;
+        data.roles.at(10).MagicID[i] = 3;
+        data.roles.at(10).MagicPower[i] = 400;
+        data.roles.at(20).MagicID[i + 1] = 4;
+        data.roles.at(20).MagicPower[i + 1] = 900;
+    }
+    data.roles.emplace(hero.ID, hero);
+    data.combos.clear();
+    for (int id : ChessProtagonist::disciplines)
+        data.combos.push_back({.id = id, .name = std::to_string(id), .memberRoleIds = {10, 20},
+            .thresholds = {{2, "測試本門"}}});
+    data.combos.push_back({.id = 5, .name = "雙俠", .memberRoleIds = {10, 30}, .thresholds = {{2, "雙俠"}}});
+    data.combos.push_back({.id = 6, .name = "同道", .memberRoleIds = {10, 20}, .thresholds = {{2, "同道"}}});
+    return std::make_shared<const ChessGameContent>(std::move(data));
+}
+
 ChessAction chooseReward(std::string id)
 {
     return {.type = ChessActionType::ChooseReward, .rewardId = std::move(id)};
@@ -223,6 +273,196 @@ TEST_CASE("talent header highlights shop unlock and stays quiet for late bloomer
     piece.lateBloomerChosen = true;
     piece.star = 4;
     CHECK_FALSE(chessTalentNeedsAttention(state, *content));
+}
+
+TEST_CASE("protagonist choices require two stars, persist after sale and replay without a battle",
+    "[chess][talent][protagonist][replay]")
+{
+    const auto content = protagonistContent();
+    ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
+    const auto& state = game.state();
+    REQUIRE(state.roster.size() == 1);
+    const auto& hero = state.roster.begin()->second;
+    CHECK(hero.deployed);
+    CHECK(state.money == content->balance().initialMoney);
+    CHECK_FALSE(game.submitAndDrain({.type = ChessActionType::SellChess, .chessInstanceId = hero.instanceId}).accepted);
+    CHECK(chessProtagonistChoices(state, *content).size() == 4);
+    REQUIRE(game.submitAndDrain(Test::buySlot(0)).accepted);
+    REQUIRE(game.submitAndDrain(chooseReward("discipline:17")).accepted);
+    CHECK_FALSE(game.submitAndDrain(chooseReward("discipline:18")).accepted);
+    CHECK(chessProtagonistChoices(state, *content).empty());
+    REQUIRE(game.submitAndDrain(Test::buySlot(1)).accepted);
+    REQUIRE(game.submitAndDrain(Test::buySlot(2)).accepted);
+    const auto& teacher = state.roster.rbegin()->second;
+    REQUIRE(teacher.star == 2);
+    CHECK(teacher.fightsWon == 0);
+    const auto normal = std::format("learn:normal:{}", teacher.instanceId);
+    CHECK_FALSE(game.submitAndDrain(chooseReward(normal)).accepted);
+    CHECK_FALSE(game.submitAndDrain(chooseReward(normal + ":17")).accepted);
+    const int money = state.money;
+    REQUIRE(game.submitAndDrain(chooseReward(normal + ":5")).accepted);
+    CHECK_FALSE(game.submitAndDrain(chooseReward(normal + ":6")).accepted);
+    const auto ultimate = std::format("learn:ultimate:{}", teacher.instanceId);
+    CHECK_FALSE(game.submitAndDrain(chooseReward(ultimate + ":5")).accepted);
+    REQUIRE(game.submitAndDrain(chooseReward(ultimate + ":6")).accepted);
+    CHECK(state.money == money);
+    REQUIRE(game.submitAndDrain({.type = ChessActionType::SellChess, .chessInstanceId = teacher.instanceId}).accepted);
+    ChessGameSession restored(content, 24);
+    Test::reloadCheckpoint(game, restored, 1);
+    const auto& saved = restored.state().roster.begin()->second;
+    REQUIRE(saved.protagonist);
+    CHECK(saved.protagonist->normal == ChessLesson{10, 3, 5});
+    CHECK(saved.protagonist->ultimate == ChessLesson{10, 1, 6});
+    CHECK(chessLearnedCombos(saved) == std::array{17, -1, -1});
+    CHECK(chessProtagonistChoices(restored.state(), *content).empty());
+    CHECK(ChessReplayVerifier::verify(content, *game.exportReplay()).valid);
+    auto bad = ChessSessionCheckpoint::capture(game, 2);
+    bad.state.roster.begin()->second.protagonist->normal.magicId = 4;
+    CHECK(bad.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+}
+
+TEST_CASE("protagonist must stay deployed but can move to another formation slot",
+    "[chess][talent][protagonist][deployment][checkpoint]")
+{
+    const auto content = protagonistContent();
+    ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
+    const auto& state = game.state();
+    REQUIRE(game.submitAndDrain(Test::buySlot(0)).accepted);
+    const int hero = state.roster.begin()->first;
+    const int friendId = state.roster.rbegin()->first;
+    const auto legal = game.legalActions();
+    const auto deployment = std::ranges::find(legal, ChessActionType::SetDeployment, &ChessLegalActionDescriptor::type);
+    REQUIRE(deployment != legal.end());
+    CHECK(deployment->minimumSelection == 1);
+    CHECK(deployment->requiredInstanceId == hero);
+    const auto dto = ProtocolDetail::legalActionDto(game, *deployment);
+    const auto& candidates = dto.candidates_by_field.at(0).candidates;
+    CHECK(candidates.at(0).required == true);
+    CHECK_FALSE(candidates.at(1).required.has_value());
+
+    const auto before = state;
+    for (const auto& ids : {std::vector<int>{}, std::vector{friendId}})
+    {
+        const auto rejected = game.submitAndDrain({.type = ChessActionType::SetDeployment, .chessInstanceIds = ids});
+        CHECK(rejected.error == ChessRuleErrorCode::ProtagonistRequired);
+        CHECK(state == before);
+    }
+    auto slots = state.formationSlots;
+    std::ranges::replace(slots, hero, -1);
+    CHECK_FALSE(game.submitAndDrain({.type = ChessActionType::SetFormation, .chessInstanceIds = slots}).accepted);
+    auto invalid = ChessSessionCheckpoint::capture(game, 1);
+    invalid.state.roster.at(hero).deployed = false;
+    invalid.state.formationSlots = slots;
+    CHECK(invalid.restore(game) == ChessCheckpointError::UnrepresentableSnapshot);
+    CHECK(state == before);
+
+    slots.back() = hero;
+    REQUIRE(game.submitAndDrain({.type = ChessActionType::SetFormation, .chessInstanceIds = slots}).accepted);
+    REQUIRE(game.submitAndDrain({.type = ChessActionType::SetDeployment, .chessInstanceIds = {hero}}).accepted);
+    CHECK(state.formationSlots.back() == hero);
+    CHECK_FALSE(state.roster.at(friendId).deployed);
+    CHECK(game.observe().deployedCount == 1);
+    CHECK(ChessReplayVerifier::verify(content, *game.exportReplay()).valid);
+}
+
+TEST_CASE("protagonist combines independent moves, natural bonds and personal growth in combat",
+    "[chess][talent][protagonist][battle]")
+{
+    const auto content = protagonistContent();
+    ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
+    auto state = game.state();
+    auto& hero = state.roster.begin()->second;
+    hero.star = 2;
+    hero.fightsWon = 3;
+    state.fight = 3;
+    state.roster.emplace(2, ChessSessionPiece{2, 10, 2, true});
+    state.roster.emplace(3, ChessSessionPiece{3, 20, 3, false});
+    state.nextChessInstanceId = 4;
+    ChessManagementRules::maintainFormation(state);
+    Test::restoreTestState(game, state);
+    ChessRunRandom random(7);
+    const auto prepare = [&] {
+        return ChessBattlePlanner::prepareChallenge(game.state(), *content, random,
+            content->balance().challenges.front());
+    };
+    REQUIRE(game.submitAndDrain(chooseReward("discipline:17")).accepted);
+    REQUIRE(game.submitAndDrain(chooseReward("learn:normal:2:5")).accepted);
+    const auto opening = BattleSetupFactory::build(prepare(), *content, kChessBattleFrameLimit);
+    CHECK(opening.units.front().vitals.mp == 50);
+    REQUIRE(game.submitAndDrain(chooseReward("learn:ultimate:3:6")).accepted);
+    const auto battle = prepare();
+    const auto setup = BattleSetupFactory::build(battle, *content, kChessBattleFrameLimit);
+    const auto& unit = setup.units.front();
+    CHECK(unit.vitals.mp == 0);
+    REQUIRE(unit.actionPlan);
+    CHECK(unit.actionPlan->normalSkill.id == 3);
+    CHECK(unit.actionPlan->ultimateSkill.id == 4);
+    const auto preview = analyzePreparedChessBattle(battle, *content, kChessBattleFrameLimit,
+        EffectDescriptionStyle::Full);
+    const auto& ally = preview.units.front();
+    REQUIRE(ally.abilities.size() == 2);
+    CHECK(ally.abilities[0].magicId == 3);
+    CHECK(ally.abilities[0].powerByStar.front().power == 300);
+    CHECK(ally.abilities[1].magicId == 4);
+    CHECK(ally.abilities[1].powerByStar.front().power == 600);
+    CHECK(ally.fightsWon == 3);
+    CHECK(ally.baselineStats.maxHp == chessRoleStats(*content->role(0), *content, 2, 6).maxHp);
+    CHECK(ally.initializedCombatStats->maxHp == ally.baselineStats.maxHp);
+    const auto combos = Battle::resolveBattleSetupCombos(setup, 0);
+    CHECK(combos.at(4).physicalMemberCount == 2);
+    CHECK(combos.at(4).activeThresholdIndex == 0);
+    CHECK(combos.at(4).contributions.front().naturalMember);
+    CHECK(combos.at(5).physicalMemberCount == 1);
+    CHECK(chessStandaloneBattleTeam(extractChessPvpComposition(game)).pieces.front().protagonist
+        == battle.units.front().protagonist);
+    REQUIRE(game.submitAndDrain({.type = ChessActionType::SetDeployment, .chessInstanceIds = {hero.instanceId}}).accepted);
+    CHECK(evaluateChessComboProgress(game.state(), *content, content->combos()[4]).physicalCount == 1);
+}
+
+TEST_CASE("protagonist replaces the challenge reward and can retry with two distinct companions",
+    "[chess][talent][protagonist][progression]")
+{
+    const auto content = protagonistContent();
+    ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
+    auto state = game.state();
+    auto& hero = state.roster.begin()->second;
+    hero.protagonist->disciplineId = 17;
+    hero.protagonist->ultimate = {20, 4, 6};
+    ChessRunRandom random(11);
+    std::vector<ChessSemanticEvent> events;
+    const auto finish = [&](PreparedChessBattleKind kind, Battle::BattleOutcome outcome) {
+        state.preparedBattle = PreparedChessBattle{.kind = kind, .stableBattleId = ChessProtagonist::challenge};
+        state.preparedBattle->preparationCheckpoint = random.checkpointPreparation();
+        HeadlessBattleResult result;
+        result.summary.outcome = outcome;
+        ChessProgressionRules::applyBattleResult(state, *content, random, result, events);
+    };
+    for (int i = 0; i < 3; ++i) finish(PreparedChessBattleKind::Campaign, Battle::BattleOutcome::PlayerVictory);
+    CHECK(hero.star == 2);
+    CHECK(hero.fightsWon == 3);
+    BalanceConfig::ChallengeDef other{"其他", "", {}, {{BalanceConfig::ChallengeRewardType::StarUp2to3, 5}}};
+    ChessRewardRules::enqueueChallengeReward(state, *content, other, events);
+    CHECK(state.pendingRewards.empty());
+    state.roster.emplace(2, ChessSessionPiece{2, 10, 2, true});
+    state.roster.emplace(3, ChessSessionPiece{3, 10, 1, true});
+    finish(PreparedChessBattleKind::Challenge, Battle::BattleOutcome::PlayerVictory);
+    CHECK(state.completedChallengeNames.contains(ChessProtagonist::challenge));
+    CHECK(state.pendingRewards.empty());
+    CHECK(hero.star == 2);
+    CHECK(hero.fightsWon == 4);
+    state.roster.at(3).roleId = 20;
+    finish(PreparedChessBattleKind::Challenge, Battle::BattleOutcome::PlayerDefeat);
+    CHECK(hero.star == 2);
+    state.roster.at(3).deployed = false;
+    finish(PreparedChessBattleKind::Challenge, Battle::BattleOutcome::PlayerVictory);
+    CHECK(hero.star == 2);
+    state.roster.at(3).deployed = true;
+    finish(PreparedChessBattleKind::Challenge, Battle::BattleOutcome::PlayerVictory);
+    CHECK(hero.star == 3);
+    CHECK(hero.fightsWon == 4);
+    CHECK(chessLearnedCombos(hero) == std::array{17, -1, 6});
+    CHECK(state.pendingRewards.empty());
+    CHECK(eventCount(events, ChessSemanticEventType::ChallengeCompleted) == 1);
 }
 
 TEST_CASE("alliance can defer through shopping and a checkpoint", "[chess][talent][alliance]")

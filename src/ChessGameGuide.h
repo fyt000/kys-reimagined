@@ -78,8 +78,13 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {std::format("商店有 {} 個欄位；價格為 {}", balance.shopSlotCount, prices), Tone::Highlight},
             {"電腦上懸停可預覽，點擊卡片可固定檢視；直接點金幣價格即可購買，也可使用檢視器的購買按鈕"},
             {"一般合成：三枚相同角色、相同星級自動合成下一星，通常可合成至三星；天賦額外升星依天賦規則"},
-            {std::format("出售價值按費用計算，每增加一星乘 {}；出售會歸還棋子所穿戴的裝備", balance.starCostMult)},
-            {"主線勝利或首次通關遠征時，所有出戰棋子勝場 +1；合成取最高勝場，不會把三枚的勝場相加", Tone::Information},
+            {talentId == ChessTalentId::Protagonist
+                ? "入局：小蝦米固定出戰且不可出售，勝場成長加倍；通過第 3 關自動升至二星，整備時可選定本門並向二星以上同伴拜師學藝"
+                : std::format("出售價值按費用計算，每增加一星乘 {}；出售會歸還棋子所穿戴的裝備", balance.starCostMult)},
+            {talentId == ChessTalentId::Protagonist
+                ? std::format("出售價值按費用計算，每增加一星乘 {}；出售會歸還棋子所穿戴的裝備（小蝦米不可出售）", balance.starCostMult)
+                : "主線勝利或首次通關遠征時，所有出戰棋子勝場 +1；合成取最高勝場，不會把三枚的勝場相加",
+                talentId == ChessTalentId::Protagonist ? Tone::Standard : Tone::Information},
             {std::format("基礎勝場成長：生命 +{}、攻擊 +{}、防禦 +{}、兵器熟練度 +{}、輕功 +{}；小數累計後取整，天賦可再調整成長",
                 balance.fightWinGrowthHP, balance.fightWinGrowthAtk, balance.fightWinGrowthDef, balance.fightWinGrowthWeapon, balance.fightWinGrowthSpeed)},
         }},
@@ -117,7 +122,9 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
         {"遠征與對戰", {
             {balance.challenges.empty() ? "本局沒有遠征挑戰"
                 : std::format("遠征共 {} 關，不推進主線；首次勝利可領取該關獎勵，重打不重複發獎或累加勝場", balance.challenges.size()), Tone::Highlight},
-            {"挑戰前可切換頁籤查看敵人、獎勵與戰場；不同關卡可能提供金幣、棋子、升星、內功或裝備"},
+            {talentId == ChessTalentId::Protagonist
+                ? "入局的「五絕論劍」會取代一般遠征獎勵：二星小蝦米與兩名不同的本門原生成員一同出戰並獲勝即可升至三星，錯過可重挑"
+                : "挑戰前可切換頁籤查看敵人、獎勵與戰場；不同關卡可能提供金幣、棋子、升星、內功或裝備"},
             {"離線對戰需使用困難模式、處於整備階段的進度；由整備底列進入", Tone::Information},
             {"匯出自己的對戰檢查點，或匯入對手存檔並驗證；確認雙方陣容及戰鬥種子後開戰"},
             {"離線對戰使用獨立戰鬥，不消耗主線進度、不改變金幣，也不累加主線勝場或獎勵"},

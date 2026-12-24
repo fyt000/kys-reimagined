@@ -18,6 +18,7 @@ enum class Difficulty : std::uint8_t;
 struct BalanceConfig;
 struct ChessGameContentData;
 struct ChessRoleDefinition;
+struct ChessProtagonist;
 struct ChessMagicDefinition;
 struct ChessItemDefinition;
 struct ChessBattleMapDefinition;
@@ -98,7 +99,8 @@ public:
     int effectiveTier(int roleId, int backboneConvertedRoleId) const;
     const ChessRoleCombatBase* backboneCombatBase(int roleId) const;
     ChessRoleCombatBase roleCombatBase(const ChessRoleDefinition& role, int tier) const;
-    std::optional<ChessRoleCastSlots> roleCastSlots(const ChessRoleDefinition& role, int star, int tier) const;
+    std::optional<ChessRoleCastSlots> roleCastSlots(const ChessRoleDefinition& role, int star, int tier,
+        const ChessProtagonist* protagonist = nullptr) const;
     const ChessMagicDefinition* magic(int magicId) const;
     const ChessMagicEffectDefinition* magicEffect(int magicId) const;
     const ChessItemDefinition* item(int itemId) const;

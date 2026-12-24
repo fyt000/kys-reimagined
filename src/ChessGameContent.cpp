@@ -1,4 +1,5 @@
 #include "ChessGameContent.h"
+#include "ChessProtagonist.h"
 #include "ChessGameContentData.h"
 #include "ChessBeveHash.h"
 #include "ChessBattleEffectSemantics.h"
@@ -1132,8 +1133,16 @@ ChessRoleCombatBase ChessGameContent::roleCombatBase(const ChessRoleDefinition& 
 }
 
 std::optional<ChessRoleCastSlots> ChessGameContent::roleCastSlots(
-    const ChessRoleDefinition& role, int star, int tier) const
+    const ChessRoleDefinition& role, int star, int tier, const ChessProtagonist* protagonist) const
 {
+    if (protagonist)
+    {
+        auto slots = authoredRoleCastSlots(*this, role, star);
+        assert(role.ID == ChessProtagonist::roleId && slots && slots->hasTwoAuthoredSkills);
+        if (protagonist->normal.magicId >= 0) slots->normal.first = magic(protagonist->normal.magicId);
+        if (protagonist->ultimate.magicId >= 0) slots->ultimate.first = magic(protagonist->ultimate.magicId);
+        return slots;
+    }
     if (tier == role.Cost) return authoredRoleCastSlots(*this, role, star);
     assert(tier == balance().talent(ChessTalentId::Backbone).targetTier);
     return backboneConversions_->at(role.ID).castSlots[RoleSave::normalizeMagicStar(star) - 1];

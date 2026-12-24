@@ -72,6 +72,7 @@ constexpr StageTag talentEquipment{Icon::Spark, gold, "天賦裝", "天賦裝備
 constexpr StageTag neigong{Icon::Book, positive, "內功", "內功獎勵", "過關後可習得一門內功心法"};
 constexpr StageTag ban{Icon::Ban, exclusive, "封禁", "封禁解鎖", "過關後增加可封禁的名額"};
 constexpr StageTag shop{Icon::Sword, gold, "神兵", "神兵商店", "過關後開放傳說裝備選購"};
+constexpr StageTag protagonistPromotion{Icon::Up, gold, "升星", "小蝦米升星", "通過第 3 關後小蝦米自動升至二星，並解鎖普攻習藝羈絆"};
 constexpr StageTag armed{Icon::Armor, negative, "敵械", "敵方持械", "本關敵方棋子攜帶裝備出戰"};
 
 StageTag rewardVisual(ChessProgressionRewardKind kind)
@@ -84,6 +85,7 @@ StageTag rewardVisual(ChessProgressionRewardKind kind)
     case Neigong: return neigong;
     case ForcedBan: return ban;
     case DivineWeaponShop: return shop;
+    case ProtagonistPromotion: return protagonistPromotion;
     }
     std::unreachable();
 }
@@ -178,7 +180,8 @@ public:
             : std::format("{} · 第 {}/{} 關", difficulty, roadmap_.currentNodeId + 1, roadmap_.nodes.size());
         label(progress, Type::metadata, titleRight + 24, 34, ink, 300);
         int right = back.x - 12;
-        for (const auto& tag : {armed, shop, ban, neigong, talentEquipment, equipment})
+        const auto fifthTag = session_.state().talent == ChessTalentId::Protagonist ? protagonistPromotion : shop;
+        for (const auto& tag : {armed, fifthTag, ban, neigong, talentEquipment, equipment})
         {
             const int width = 34 + Font::getTextDrawSize(tag.label) * 7;
             right -= width + 6;

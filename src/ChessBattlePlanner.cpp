@@ -676,7 +676,7 @@ bool ChessBattlePlanner::preparedRosterIsReady(const ChessSessionState& state, c
         else
         {
             const auto* role = content.role(unit.roleId);
-            if (unit.team != 1 || !role || unit.tier != role->Cost) return false;
+            if (unit.team != 1 || !role || unit.tier != role->Cost || unit.protagonist) return false;
         }
     }
     if (frozen != expected.units || battle.comboModifiersByTeam[0] != expected.comboModifiersByTeam[0]) return false;
@@ -703,6 +703,7 @@ void ChessBattlePlanner::applyPlayerTalents(PreparedChessBattle& battle,
     {
         if (unit.team != 0) continue;
         const auto& piece = state.roster.at(unit.chessInstanceId);
+        unit.protagonist = piece.protagonist;
         if (piece.lateBloomerChosen && piece.star == 4)
             unit.openingStatusShield = talent.evolutionStatusShields.at(unit.tier - 1);
         if (piece.luckStacks > 0)

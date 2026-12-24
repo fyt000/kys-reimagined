@@ -217,6 +217,8 @@ private:
     void buyButton(UiRect frame, const ChessShopSlotAnalysis& offer, bool compact);
     void inspector();
     void pieceInspector();
+    void protagonistActions(UiRect frame, bool canDiscipline, bool canLesson);
+    UiAction openLesson(int teacherId = -1);
     void equipmentInspector();
     void informationInspector();
     void neigongInspector();

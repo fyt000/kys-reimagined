@@ -235,7 +235,7 @@ bool challengeRewardAvailable(
     {
         const int fromStar = reward.type == RT::StarUp1to2 ? 1 : 2;
         return std::ranges::any_of(state.roster, [&](const auto& entry) {
-            return entry.second.star == fromStar
+            return !entry.second.protagonist && entry.second.star == fromStar
                 && content.effectiveTier(entry.second.roleId, state.backboneConvertedRoleId) <= reward.value;
         });
     }
@@ -310,7 +310,7 @@ bool enqueueNestedChallengeChoice(
         pending.kind = ChessRewardKind::StarUpgrade;
         for (const auto& [instanceId, piece] : state.roster)
         {
-            if (piece.star == fromStar
+            if (!piece.protagonist && piece.star == fromStar
                 && content.effectiveTier(piece.roleId, state.backboneConvertedRoleId) <= parameter)
             {
                 pending.options.push_back({
@@ -451,6 +451,11 @@ void ChessRewardRules::enqueueChallengeReward(
     const BalanceConfig::ChallengeDef& challenge,
     std::vector<ChessSemanticEvent>& events)
 {
+    if (state.talent == ChessTalentId::Protagonist && challenge.name == ChessProtagonist::challenge)
+    {
+        completeChallengeReward(state, challenge.name, events);
+        return;
+    }
     ChessPendingReward pending;
     pending.id = std::format("遠征獎勵：{}", challenge.name);
     pending.kind = ChessRewardKind::ChallengeReward;

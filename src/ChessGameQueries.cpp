@@ -22,7 +22,7 @@ ChessRoleCopiesAnalysis queryChessRoleCopies(const ChessSessionState& state, int
         if (piece.roleId == roleId)
         {
             ++result.copiesByStar.at(piece.star - 1);
-            result.ownedCopies += equivalents.at(piece.star - 1);
+            result.ownedCopies += piece.protagonist ? 1 : equivalents.at(piece.star - 1);
             result.highestStar = std::max(result.highestStar, piece.star);
         }
     }
@@ -162,7 +162,7 @@ ChessInstanceAnalysis queryChessInstance(
     const auto copies = queryChessRoleCopies(state, result.piece.roleId);
     result.oneStarEquivalentCopies = copies.ownedCopies;
     result.sameStarCopies = copies.copiesByStar.at(result.piece.star - 1);
-    result.copiesRequiredForNextStar = result.piece.star >= 3
+    result.copiesRequiredForNextStar = result.piece.protagonist || result.piece.star >= 3
         ? 0
         : std::max(0, 3 - result.sameStarCopies);
     for (const int equipmentInstanceId : {
