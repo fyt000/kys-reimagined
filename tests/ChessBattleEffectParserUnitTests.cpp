@@ -509,3 +509,24 @@ TEST_CASE("Low and mid tier neigong doubling is an explicit setup rule with a pl
     CHECK_FALSE(parseChessNonBattleRule(YAML::Load("{類型: 高階內功效果翻倍}"),
         [](std::string_view text) { return std::string(text); }, "舊規則測試", {}));
 }
+
+TEST_CASE("Win-scaling hit damage parses and describes per-win bonus damage",
+          "[chess][effects][named][attack]")
+{
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextRuleId = 200;
+    REQUIRE(parseGameplayEffects(
+        YAML::Load("[{類型: 命中依勝場加傷, 每勝傷害: 8}]"), effects, rules, nextRuleId, "野球拳測試"));
+    REQUIRE(effects.size() == 1);
+    REQUIRE(rules.size() == 1);
+    CHECK(rules.front().event == EffectEvent::MainHitBeforeDamage);
+    CHECK(rules.front().selector.kind == EffectSelectorKind::HitTarget);
+    REQUIRE(rules.front().actions.size() == 1);
+    const auto& damage = std::get<ModifyDamageAction>(rules.front().actions.front());
+    CHECK(damage.operation == DamageModifierOperation::FlatAdd);
+    CHECK(damage.amount.base == EffectNumberBase::SourceFightsWon);
+    CHECK(damage.amount.percent == 800);
+    CHECK(effects.front()->describe(EffectDescriptionStyle::Compact) == "主擊命中：每勝一場傷害+8點");
+    CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("每勝一場傷害+8點"));
+}

@@ -182,6 +182,7 @@ enum class EffectNumberBase
     ApplicationTargetMaxHp = 14,
     Captured,
     SourceComboPoints,
+    SourceFightsWon,
 };
 
 enum class StatusNumberScale

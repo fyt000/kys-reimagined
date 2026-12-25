@@ -822,7 +822,9 @@ UiTask<std::string> ChessGuiSessionAdapter::chooseProtagonistLesson(UiFlow& ui, 
                 .title = std::format("向{}學習「{}」？", teacherName, move),
                 .accept = "確認拜師",
                 .cancel = "再想想",
-                .description = std::format("傳承羈絆　{}\n{}僅能學習一次，確認後無法更改。", bond, slot),
+                .description = ultimate
+                    ? std::format("傳承羈絆　{}\n{}僅能學習一次，確認後無法更改。", bond, slot)
+                    : std::format("傳承羈絆　{}\n普攻無武功特效，僅繼承攻擊形態、射程與彈速。\n{}僅能學習一次，確認後無法更改。", bond, slot),
             }))
             continue;
         const auto result = submitGuiAction(ui, {.type = ChessActionType::ChooseReward, .rewardId = choice.id});

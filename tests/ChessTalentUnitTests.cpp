@@ -393,6 +393,8 @@ TEST_CASE("protagonist combines independent moves, natural bonds and personal gr
     const auto battle = prepare();
     const auto setup = BattleSetupFactory::build(battle, *content, kChessBattleFrameLimit);
     const auto& unit = setup.units.front();
+    CHECK(unit.fightsWon == 3);
+    CHECK(unit.doubleWinGrowth);
     CHECK(unit.vitals.mp == 0);
     REQUIRE(unit.actionPlan);
     CHECK(unit.actionPlan->normalSkill.id == 3);

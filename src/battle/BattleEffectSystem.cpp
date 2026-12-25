@@ -798,6 +798,7 @@ struct CommandEmitter
                         switch (action.amount.base)
                         {
                         case EffectNumberBase::SourceStar: value = context.scope.owner->star; break;
+                        case EffectNumberBase::SourceFightsWon: value = context.scope.owner->fightsWon; break;
                         case EffectNumberBase::ApplicationTargetMaxHp: value = target.maxHp; break;
                         default: return;
                         }
@@ -1302,6 +1303,7 @@ int BattleEffectSystem::evaluateNumber(const EffectNumber& number,
     case Constant:
     case Captured: return passiveEffectAmount(number, layers);
     case SourceStar: return scaled(owner.star);
+    case SourceFightsWon: return scaled(owner.fightsWon);
     case SourceComboPoints:
         assert(scope.binding.kind == EffectSourceKind::Combo && scope.binding.comboPoints > 0);
         return scaled(scope.binding.comboPoints);

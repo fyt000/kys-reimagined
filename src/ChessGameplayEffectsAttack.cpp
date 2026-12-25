@@ -211,6 +211,26 @@ struct HitFlatSkillDamage : EffectFields
     }
 };
 
+struct HitWinScalingDamage : EffectFields
+{
+    static constexpr std::string_view Name = "命中依勝場加傷";
+    int 每勝傷害 = field({"每勝傷害", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {ModifyDamageAction{
+                .amount = EffectNumber{.base = EffectNumberBase::SourceFightsWon, .percent = 每勝傷害 * 100}}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("主擊命中：每勝一場傷害+{}點", 每勝傷害);
+        return std::format("主擊命中依自身勝場附加傷害，每勝一場傷害+{}點", 每勝傷害);
+    }
+};
+
 struct MissingHealthPureDamage : EffectFields
 {
     static constexpr std::string_view Name = "失血追加純粹傷害";
@@ -1028,6 +1048,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<HitIgnoreDefence>());
     entries.push_back(registration<HitShieldReduction>());
     entries.push_back(registration<HitFlatSkillDamage>());
+    entries.push_back(registration<HitWinScalingDamage>());
     entries.push_back(registration<MissingHealthPureDamage>());
     entries.push_back(registration<ReceivedDamageCharge>());
     entries.push_back(registration<ChanceExecuteWounded>());

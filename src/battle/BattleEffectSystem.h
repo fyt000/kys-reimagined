@@ -38,6 +38,7 @@ struct EffectUnitSnapshot
     int team{ };
     int star = 1;
     int cost{ };
+    int fightsWon{};
     bool alive = true;
     int hp{ };
     int maxHp{ };

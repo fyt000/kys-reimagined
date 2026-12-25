@@ -316,11 +316,12 @@ void BattleStart::initializeSeededUnits()
         if (const auto it = resolved.fightWinGrowthByUnitId.find(record.id);
             it != resolved.fightWinGrowthByUnitId.end())
             growth = it->second;
+        const int statGrowthWins = seed.doubleWinGrowth ? seed.fightsWon * 2 : seed.fightsWon;
         const auto stats = computeStarBoostedStats(
             {record.vitals.maxHp, record.stats.attack, record.stats.defence, record.stats.speed,
                 record.proficiency(1), record.proficiency(2), record.proficiency(3), record.proficiency(4),
                 seed.hiddenWeapon},
-            setup_.starGrowth, record.star, seed.fightsWon, growth.maxHp, growth.attack, growth.defence,
+            setup_.starGrowth, record.star, statGrowthWins, growth.maxHp, growth.attack, growth.defence,
             seed.amplifiedGrowthPercent);
         starStatsByUnitId_[record.id] = stats;
         record.vitals.hp = record.vitals.maxHp = stats.hp;

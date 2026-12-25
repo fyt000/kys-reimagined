@@ -171,8 +171,11 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
             .attackSpeed = ability.attackSpeed,
             .attackGeometry = ability.geometry,
             .attackSpeedDetails = chessAbilityAttackSpeedDetails(ability, stats),
-            .tooltip = std::format("{} · {} · {:.2f}攻擊/s",
-                chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed),
+            .tooltip = ability.ultimate
+                ? std::format("{} · {} · {:.2f}攻擊/s",
+                    chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed)
+                : std::format("{} · {} · {:.2f}攻擊/s · 無武功特效",
+                    chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed),
             .details = panelTextRowsForEffectDescription(ability.effects, 0, 6) };
         result.abilities.push_back(std::move(entry));
     }

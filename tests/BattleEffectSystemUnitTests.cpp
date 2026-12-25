@@ -368,6 +368,10 @@ TEST_CASE("BattleEffectSystem evaluates formulas and deterministic selectors", "
     owner.hp = 1;
     owner.maxHp = 100;
     CHECK(evaluate({.base = EffectNumberBase::AttackByMissingHp, .percent = 45}) == 1);
+    owner.fightsWon = 0;
+    CHECK(evaluate({.base = EffectNumberBase::SourceFightsWon, .percent = 800}) == 0);
+    owner.fightsWon = 12;
+    CHECK(evaluate({.base = EffectNumberBase::SourceFightsWon, .percent = 800}) == 96);
 }
 
 TEST_CASE("BattleEffectSystem orders MP selectors by current MP with deterministic unit ID ties",

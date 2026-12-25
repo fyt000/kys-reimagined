@@ -319,7 +319,8 @@ Battle::BattleSetup BattleSetupFactory::build(
         unit.weaponId = preparedUnit.weaponItemId;
         unit.armorId = preparedUnit.armorItemId;
         unit.chessInstanceId = preparedUnit.chessInstanceId;
-        unit.fightsWon = chessGrowthWins(preparedUnit);
+        unit.fightsWon = preparedUnit.fightsWon;
+        unit.doubleWinGrowth = preparedUnit.protagonist.has_value();
         unit.learnedComboIds = chessLearnedCombos(preparedUnit);
         unit.hiddenWeapon = role->HiddenWeapon;
         unit.amplifiedGrowthPercent = preparedUnit.amplifiedGrowthPercent;

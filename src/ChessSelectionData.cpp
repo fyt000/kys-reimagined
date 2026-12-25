@@ -575,7 +575,9 @@ ChessSelection chessProtagonistLessonSelection(
     const auto timing = chessLessonTiming(hero.star, ultimate);
     ChessSelection data{
         .title = ultimate ? "拜師學藝 · 絕招" : "拜師學藝 · 普攻",
-        .headerNote = std::format("取代小蝦米的「{}」 · 保留威力 {}", oldMove->Name, power),
+        .headerNote = ultimate
+            ? std::format("取代小蝦米的「{}」 · 保留威力 {}", oldMove->Name, power)
+            : std::format("取代小蝦米的「{}」 · 保留威力 {} · 普攻無武功特效", oldMove->Name, power),
         .backLabel = "稍後決定",
         .previewLabel = "預覽小蝦米",
         .inspectionBackLabel = "返回師父",

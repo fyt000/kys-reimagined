@@ -396,7 +396,13 @@ struct ChessCharacterInspector::Layout
             label(speedText, Type::metadata, area.x + 5, area.y + 3, context, textWidth + 2);
             drawClickableUnderline(area.x + 5, area.y + 3 + Type::metadata, textWidth, context);
         }
-        actions.body.setText(body, selected.details, textSize);
+        static const std::array<PanelTextSourceRow, 1> normalAbilityNote{{
+            {.text = "普攻無武功特效，僅決定攻擊形態、射程與彈速", .spacingAfter = 6, .tone = PanelTextTone::Inactive},
+        }};
+        const auto rows = tab == Abilities && !selected.ultimate && selected.details.empty()
+            ? std::span<const PanelTextSourceRow>(normalAbilityNote)
+            : std::span<const PanelTextSourceRow>(selected.details);
+        actions.body.setText(body, rows, textSize);
     }
 };
 

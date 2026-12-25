@@ -503,6 +503,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     const auto choices = chessProtagonistChoices(session.state(), *content);
     const auto normalMenu = chessProtagonistLessonSelection(session, choices, false, 2);
     REQUIRE(normalMenu.cards.size() == 1);
+    CHECK(normalMenu.headerNote.contains("普攻無武功特效"));
     const auto& teacher = normalMenu.cards.front();
     CHECK(normalMenu.layout == ChessSelectionLayout::Catalogue);
     REQUIRE(teacher.character);
@@ -520,12 +521,15 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
         CHECK(preview.roleId == ChessProtagonist::roleId);
         CHECK(preview.abilities.at(0).id == 3);
         CHECK(preview.abilities.at(0).value == "395");
+        CHECK(preview.abilities.at(0).details.empty());
+        CHECK(preview.abilities.at(0).tooltip.contains("無武功特效"));
         CHECK(chessProtagonistPiece(projected)->protagonist->normal.comboId == option.key);
         CHECK(std::ranges::contains(preview.synergies, option.key, &ChessCharacterEntry::id));
         CHECK(session.state() == state);
     }
     const auto ultimateMenu = chessProtagonistLessonSelection(session, choices, true);
     REQUIRE(ultimateMenu.cards.size() == 1);
+    CHECK_FALSE(ultimateMenu.headerNote.contains("普攻無武功特效"));
     CHECK(ultimateMenu.cards[0].key == teacher.key);
     CHECK(ultimateMenu.cards[0].subtitle == "測試招4");
     CHECK(choices.at(ultimateMenu.cards[0].options.at(1).choiceId).id == "learn:ultimate:2:6");

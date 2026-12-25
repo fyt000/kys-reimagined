@@ -113,6 +113,7 @@ struct BattleRuntimeUnit
     int weaponId = -1;
     int armorId = -1;
     int chessInstanceId = -1;
+    int fightsWon{};
     std::optional<BattleActionPlanSeed> actionPlan;
 
     // Combat facing also determines hit shaping and cast aim. Only the sprite turns while walking.

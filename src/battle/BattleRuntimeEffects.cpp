@@ -113,6 +113,7 @@ EffectUnitSnapshot makeEffectUnitSnapshot(const BattleRuntimeUnitRecord& record)
     result.team = record.team;
     result.star = record.star;
     result.cost = record.cost;
+    result.fightsWon = record.fightsWon;
     result.alive = record.alive;
     result.hp = record.vitals.hp;
     result.maxHp = record.vitals.maxHp;
