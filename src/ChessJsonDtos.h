@@ -341,9 +341,10 @@ struct RoleDto
 struct ShopSlotDto
 {
     int slot{ };
-    int role_id = -1;
-    std::string name;
-    int cost{ };
+    bool occupied{ };
+    std::optional<int> role_id;
+    std::optional<std::string> name;
+    std::optional<int> cost;
 };
 
 struct NamedIdDto
@@ -628,6 +629,8 @@ struct RewardOptionDto
     std::optional<int> cost;
     std::optional<int> printed_cost;
     std::optional<EquipmentInfoDto> equipment;
+    std::optional<std::string> challenge_reward_type;
+    std::optional<int> challenge_reward_value;
 };
 
 struct ChallengeEnemyDto
@@ -642,6 +645,8 @@ struct ChallengeEnemyDto
 struct ChallengeRewardDto
 {
     std::string description;
+    std::string type;
+    int value{ };
 };
 
 struct ChallengeDto
@@ -700,9 +705,9 @@ struct ShopSlotInspectionDto
 
     int slot{ };
     bool occupied{ };
-    int role_id = -1;
-    std::string name;
-    int cost{ };
+    std::optional<int> role_id;
+    std::optional<std::string> name;
+    std::optional<int> cost;
     int shop_tier{ };
     int owned_copies{ };
     std::vector<CopiesByStar> copies_by_star;

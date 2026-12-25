@@ -100,7 +100,7 @@ std::optional<Difficulty> parseDifficulty(std::string_view value)
 
 std::optional<std::uint64_t> parseSeed(std::string_view value)
 {
-    if (value.size() != 18 || !value.starts_with("0x"))
+    if (value.size() < 3 || value.size() > 18 || !(value.starts_with("0x") || value.starts_with("0X")))
     {
         return std::nullopt;
     }
@@ -734,6 +734,22 @@ std::string rewardKindId(ChessRewardKind kind)
     std::unreachable();
 }
 
+std::string challengeRewardTypeId(BalanceConfig::ChallengeRewardType type)
+{
+    using RT = BalanceConfig::ChallengeRewardType;
+    switch (type)
+    {
+    case RT::Gold: return "gold";
+    case RT::GetPiece: return "get_piece";
+    case RT::GetNeigong: return "get_internal_skill";
+    case RT::StarUp1to2: return "star_up_1_to_2";
+    case RT::StarUp2to3: return "star_up_2_to_3";
+    case RT::GetEquipment: return "get_equipment";
+    case RT::GetSpecificEquipment: return "get_specific_equipment";
+    }
+    std::unreachable();
+}
+
 RewardOptionDto rewardOptionDto(
     const ChessGameContent& content,
     const ChessPendingReward& pending,
@@ -851,8 +867,20 @@ RewardOptionDto rewardOptionDto(
     else
     {
         assert(pending.kind == ChessRewardKind::ChallengeReward);
+        const auto rewardType = static_cast<BalanceConfig::ChallengeRewardType>(option.value);
         dto.label = option.id;
         dto.description = option.id;
+        dto.challenge_reward_type = challengeRewardTypeId(rewardType);
+        dto.challenge_reward_value = option.value2;
+        if (rewardType == BalanceConfig::ChallengeRewardType::GetSpecificEquipment)
+        {
+            dto.equipment = equipmentInfoDto(
+                content,
+                option.value2,
+                descriptionStyle == EffectDescriptionStyle::Full
+                    ? EquipmentProjection::Detailed
+                    : EquipmentProjection::Identity);
+        }
     }
     if (option.goldCost > 0)
     {
@@ -985,12 +1013,12 @@ ObservationDto observationDto(
         const auto& slot = observation.shop[index];
         if (slot.roleId < 0)
         {
-            dto.shop.push_back({index});
+            dto.shop.push_back({.slot = index, .occupied = false});
             continue;
         }
         const auto* role = content.role(slot.roleId);
         assert(role);
-        dto.shop.push_back({index, slot.roleId, role->Name, slot.tier});
+        dto.shop.push_back({.slot = index, .occupied = true, .role_id = slot.roleId, .name = role->Name, .cost = slot.tier});
     }
     for (const auto& piece : observation.roster)
     {
@@ -1237,9 +1265,15 @@ ChallengeDto challengeDto(
         }
         dto.enemies.push_back(std::move(enemyDto));
     }
-    for (const auto& reward : metadata.rewards)
+    assert(metadata.rewards.size() == challenge.rewards.size());
+    for (std::size_t index = 0; index < metadata.rewards.size(); ++index)
     {
-        dto.rewards.push_back({reward});
+        const auto& reward = challenge.rewards[index];
+        dto.rewards.push_back({
+            metadata.rewards[index],
+            challengeRewardTypeId(reward.type),
+            reward.value,
+        });
     }
     return dto;
 }

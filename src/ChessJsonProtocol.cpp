@@ -40,7 +40,7 @@ constexpr std::string_view kNewGameSchema = R"({
     "properties":{
         "talent":{"type":"string","enum":["divine_arms","late_bloomer","gambler","backbone","alliance","protagonist"],"description":"棋手天賦；入局僅限困難，省略時採用難度配置的預設值"},
         "difficulty":{"type":"string","enum":["easy","normal","hard"],"default":"normal"},
-        "seed":{"type":"string","pattern":"^0x[0-9a-fA-F]{16}$","default":"0x0000000000000001","description":"0x 前綴加上固定 16 位十六進位數字，例如 0x000000000000BEEF"},
+        "seed":{"type":"string","pattern":"^0[xX][0-9a-fA-F]{1,16}$","default":"0x0000000000000001","description":"0x 前綴加上 1 至 16 位十六進位數字，例如 0x2028 或 0x000000000000BEEF"},
         "position_swap_enabled":{"type":"boolean","default":true},
         "ban_completed_three_star":{"type":"boolean","default":true},
         "detail":{"type":"string","enum":["compact","full"],"default":"compact"}
@@ -434,12 +434,24 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
     if (request->method == "new")
     {
         const auto params = readJson<NewParams>(request->params.str);
-        const auto difficulty = params ? parseDifficulty(params->difficulty) : std::nullopt;
-        const auto seed = params ? parseSeed(params->seed) : std::nullopt;
-        const auto detail = params ? parseObservationDetail(params->detail) : std::nullopt;
-        if (!params || !difficulty || !seed || !detail)
+        if (!params)
         {
-            return response(request->id, false, {}, "invalid_params", "難度或種子格式無效");
+            return response(request->id, false, {}, "invalid_params", "建立棋局參數無效");
+        }
+        const auto difficulty = parseDifficulty(params->difficulty);
+        if (!difficulty)
+        {
+            return response(request->id, false, {}, "invalid_params", "難度無效，必須是 easy、normal 或 hard");
+        }
+        const auto seed = parseSeed(params->seed);
+        if (!seed)
+        {
+            return response(request->id, false, {}, "invalid_params", "種子格式無效，必須是 0x 開頭的 1 至 16 位十六進位數字");
+        }
+        const auto detail = parseObservationDetail(params->detail);
+        if (!detail)
+        {
+            return response(request->id, false, {}, "invalid_params", "detail 無效，必須是 compact 或 full");
         }
         auto content = loadContent(*difficulty);
         if (!content)
@@ -472,7 +484,7 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
         const auto detail = params ? parseObservationDetail(params->detail) : std::nullopt;
         if (!params || !detail)
         {
-            return response(request->id, false, {}, "invalid_params", "detail 無效");
+            return response(request->id, false, {}, "invalid_params", "detail 無效，必須是 compact 或 full");
         }
         if (!checkpoint)
         {

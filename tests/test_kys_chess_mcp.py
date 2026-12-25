@@ -135,7 +135,8 @@ class McpAdapterTests(unittest.TestCase):
             new_schema = definitions["new_game"]["inputSchema"]["properties"]
             self.assertEqual(new_schema["difficulty"]["enum"], ["easy", "normal", "hard"])
             self.assertEqual(new_schema["detail"]["enum"], ["compact", "full"])
-            self.assertEqual(new_schema["seed"]["pattern"], r"^0x[0-9a-fA-F]{16}$")
+            self.assertEqual(new_schema["seed"]["pattern"], r"^0[xX][0-9a-fA-F]{1,16}$")
+            self.assertTrue(new_schema["ban_completed_three_star"]["default"])
             self.assertEqual(
                 definitions["take_action"]["inputSchema"]["properties"]["detail"]["default"],
                 "summary",

@@ -1025,7 +1025,10 @@ TEST_CASE("JSON action deltas reconstruct purchases and recursive merges", "[che
             REQUIRE(cachedRoster.contains(id));
             CHECK(cachedRoster.at(id).star == piece.star);
         }
-        CHECK(delta->changes.shop->at(slot).role_id == -1);
+        CHECK_FALSE(delta->changes.shop->at(slot).occupied);
+        CHECK_FALSE(delta->changes.shop->at(slot).role_id.has_value());
+        CHECK_FALSE(delta->changes.shop->at(slot).name.has_value());
+        CHECK_FALSE(delta->changes.shop->at(slot).cost.has_value());
         REQUIRE(delta->changes.upgrade_progress);
         CHECK(delta->changes.upgrade_progress->front().owned_copies == slot + 1);
     }
@@ -1641,4 +1644,139 @@ TEST_CASE("JSON protocol exports and imports portable save files natively", "[ch
     CHECK(parseResponse(protocol.handleLine(
         R"({"id":5,"method":"inspect_save","params":{"slot":"copy"}})")).ok);
     std::filesystem::remove(path, ignored);
+}
+
+TEST_CASE("JSON protocol accepts short hex seeds and reports specific new-game parameter errors",
+          "[chess][protocol][new]")
+{
+    ChessJsonProtocol protocol(managementContent());
+    const auto shortHex = parseResponse(protocol.handleLine(
+        R"({"id":1,"method":"new","params":{"difficulty":"normal","seed":"0x2028"}})"));
+    REQUIRE(shortHex.ok);
+    REQUIRE(protocol.session());
+    CHECK(protocol.session()->journal().header().rootSeed == 0x2028ULL);
+
+    const auto upperPrefix = parseResponse(protocol.handleLine(
+        R"({"id":2,"method":"new","params":{"difficulty":"normal","seed":"0XAbCd"}})"));
+    REQUIRE(upperPrefix.ok);
+    CHECK(protocol.session()->journal().header().rootSeed == 0xABCDULL);
+
+    const auto maxHex = parseResponse(protocol.handleLine(
+        R"({"id":3,"method":"new","params":{"difficulty":"normal","seed":"0xFFFFFFFFFFFFFFFF"}})"));
+    REQUIRE(maxHex.ok);
+    CHECK(protocol.session()->journal().header().rootSeed == 0xFFFFFFFFFFFFFFFFULL);
+
+    const auto badDiff = parseResponse(protocol.handleLine(
+        R"({"id":4,"method":"new","params":{"difficulty":"nightmare","seed":"0x2028"}})"));
+    CHECK_FALSE(badDiff.ok);
+    CHECK(badDiff.error_code == "invalid_params");
+    REQUIRE(badDiff.error_message);
+    CHECK(badDiff.error_message->contains("難度無效"));
+
+    const auto badSeedEmpty = parseResponse(protocol.handleLine(
+        R"({"id":5,"method":"new","params":{"difficulty":"normal","seed":"0x"}})"));
+    CHECK_FALSE(badSeedEmpty.ok);
+    CHECK(badSeedEmpty.error_code == "invalid_params");
+    REQUIRE(badSeedEmpty.error_message);
+    CHECK(badSeedEmpty.error_message->contains("種子格式無效"));
+
+    const auto badSeedLong = parseResponse(protocol.handleLine(
+        R"({"id":6,"method":"new","params":{"difficulty":"normal","seed":"0x1234567890abcdef0"}})"));
+    CHECK_FALSE(badSeedLong.ok);
+    CHECK(badSeedLong.error_code == "invalid_params");
+    REQUIRE(badSeedLong.error_message);
+    CHECK(badSeedLong.error_message->contains("種子格式無效"));
+
+    const auto badDetail = parseResponse(protocol.handleLine(
+        R"({"id":7,"method":"new","params":{"difficulty":"normal","seed":"0x2028","detail":"summary"}})"));
+    CHECK_FALSE(badDetail.ok);
+    CHECK(badDetail.error_code == "invalid_params");
+    REQUIRE(badDetail.error_message);
+    CHECK(badDetail.error_message->contains("detail 無效"));
+}
+
+TEST_CASE("JSON protocol omits empty shop role metadata and exposes structured challenge reward types",
+          "[chess][protocol][shop][challenge]")
+{
+    ChessGameContentData data;
+    data.difficulty = Difficulty::Normal;
+    data.balance.initialMoney = 50;
+    data.balance.shopSlotCount = 2;
+    data.balance.minBattleSize = 1;
+    data.balance.totalFights = 2;
+    data.balance.enemyTable = {{{1, 1}}, {{1, 1}}};
+    for (auto& row : data.balance.shopWeights) row = {100, 0, 0, 0, 0};
+    ChessRoleDefinition hero;
+    hero.ID = 10;
+    hero.Name = "遠征測試角色";
+    hero.Cost = 1;
+    hero.MaxHP = 5000;
+    hero.Attack = 5000;
+    enableFastTestBattle(data, hero);
+    data.roles.emplace(hero.ID, hero);
+    auto foe = hero;
+    foe.ID = 20;
+    foe.MaxHP = 1;
+    foe.Attack = 1;
+    data.roles.emplace(foe.ID, foe);
+    data.poolRoleIds = {hero.ID};
+    data.items.emplace(500, ChessItemDefinition{.id = 500, .equipType = 0, .name = "指定獎勵劍"});
+    data.equipment.push_back({500, 1, 0});
+    BalanceConfig::ChallengeDef challenge;
+    challenge.name = "結構獎勵試煉";
+    challenge.enemies = {{foe.ID, 1}};
+    challenge.rewards = {
+        {BalanceConfig::ChallengeRewardType::Gold, 6},
+        {BalanceConfig::ChallengeRewardType::StarUp1to2, 1},
+        {BalanceConfig::ChallengeRewardType::GetPiece, 2},
+        {BalanceConfig::ChallengeRewardType::GetSpecificEquipment, 500},
+    };
+    data.balance.challenges.push_back(std::move(challenge));
+    addCampaignTestMaps(data);
+
+    ChessJsonProtocol protocol(std::make_shared<const ChessGameContent>(std::move(data)));
+    REQUIRE(parseResponse(protocol.handleLine(
+        R"({"id":1,"method":"new","params":{"difficulty":"normal","seed":"0x42"}})")).ok);
+
+    // Inspect challenge rewards expose structured type + value alongside description.
+    const auto inspected = parseResponse(protocol.handleLine(
+        R"({"id":2,"method":"inspect_challenge","params":{"challenge_name":"結構獎勵試煉"}})"));
+    REQUIRE(inspected.ok);
+    REQUIRE(inspected.result);
+    CHECK(inspected.result->str.contains(R"("type":"gold","value":6)"));
+    CHECK(inspected.result->str.contains(R"("type":"star_up_1_to_2","value":1)"));
+    CHECK(inspected.result->str.contains(R"("type":"get_piece","value":2)"));
+    CHECK(inspected.result->str.contains(R"("type":"get_specific_equipment","value":500)"));
+
+    // Buy slot 0 and verify empty slot omits role_id/name/cost and marks occupied=false.
+    REQUIRE(parseResponse(protocol.handleLine(
+        R"({"id":3,"method":"act","params":{"action":{"type":"buy_shop_slot","slot":0}}})")).ok);
+    const auto obsAfterBuy = parseResponse(protocol.handleLine(R"({"id":4,"method":"observe"})"));
+    REQUIRE(obsAfterBuy.ok);
+    REQUIRE(obsAfterBuy.result);
+    CHECK(obsAfterBuy.result->str.contains(R"({"slot":0,"occupied":false})"));
+    CHECK(obsAfterBuy.result->str.contains(R"({"slot":1,"occupied":true,"role_id":10)"));
+
+    const auto emptyInspect = parseResponse(protocol.handleLine(
+        R"({"id":5,"method":"inspect_shop_slot","params":{"slot":0}})"));
+    REQUIRE(emptyInspect.ok);
+    REQUIRE(emptyInspect.result);
+    CHECK(emptyInspect.result->str.contains(R"("slot":0,"occupied":false)"));
+    CHECK_FALSE(emptyInspect.result->str.contains(R"("role_id":-1)"));
+
+    // Win the challenge and verify pending_reward options carry structured challenge_reward_type/value.
+    REQUIRE(parseResponse(protocol.handleLine(
+        R"({"id":6,"method":"act","params":{"action":{"type":"set_deployment","chess_instance_ids":[1]}}})")).ok);
+    REQUIRE(parseResponse(protocol.handleLine(
+        R"({"id":7,"method":"act","params":{"action":{"type":"start_challenge","challenge_name":"結構獎勵試煉"}}})")).ok);
+    REQUIRE(parseResponse(protocol.handleLine(
+        R"({"id":8,"method":"act","params":{"action":{"type":"start_battle"}}})")).ok);
+    const auto rewardObs = parseResponse(protocol.handleLine(R"({"id":9,"method":"observe"})"));
+    REQUIRE(rewardObs.ok);
+    REQUIRE(rewardObs.result);
+    CHECK(rewardObs.result->str.contains(R"("challenge_reward_type":"gold","challenge_reward_value":6)"));
+    CHECK(rewardObs.result->str.contains(R"("challenge_reward_type":"star_up_1_to_2","challenge_reward_value":1)"));
+    CHECK(rewardObs.result->str.contains(R"("challenge_reward_type":"get_piece","challenge_reward_value":2)"));
+    CHECK(rewardObs.result->str.contains(R"("challenge_reward_type":"get_specific_equipment","challenge_reward_value":500)"));
+    CHECK(rewardObs.result->str.contains("指定獎勵劍"));
 }
