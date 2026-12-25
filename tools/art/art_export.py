@@ -110,13 +110,29 @@ def render(art, frame, before, updates):
     return data
 
 
+def render_dead(art, dead, updates):
+    from PIL import Image
+
+    path = art / dead["body"]
+    with Image.open(BytesIO(updates[path]) if path in updates else path) as image:
+        body = image.convert("RGBA")
+    if body.width % 2 != 0 or body.height % 2 != 0:
+        raise ValueError(f"Expected even 2x dimensions for {dead['body']}, found {body.size}.")
+    return encode(body, "WEBP", quality=80, method=6)
+
+
 def repack(data, replacements):
     output = BytesIO()
+    written = set()
     with ZipFile(BytesIO(data)) as source, ZipFile(output, "w") as target:
         target.comment = source.comment
         for entry in source.infolist():
             payload = replacements.get(entry.filename)
+            written.add(entry.filename)
             target.writestr(entry, source.read(entry) if payload is None else payload)
+        for name, payload in replacements.items():
+            if name not in written:
+                target.writestr(name, payload)
     return output.getvalue()
 
 
@@ -148,6 +164,8 @@ def shared_layers(art, assets, changed, exported):
     """Apply an edit once across an alias group, including subsequent revisions."""
     layers = {frame[name] for asset in assets.values() for frame in asset["frames"].values()
               for name in ("native", "body", "fx") if name in frame}
+    layers.update(asset["dead"][name] for asset in assets.values() if asset.get("dead")
+                  for name in ("native", "body") if name in asset["dead"])
     updates = {}
     # After an interrupted first export, only the written twin may be recorded.
     # A restored original disappears from SVN status, so visit the whole group.
@@ -223,6 +241,35 @@ def fighters(art, game, assets, record, changed):
                         row["sha256"] = digest
                 if digest != frame["sha256"]:
                     replaced[name] = blob
+            dead = asset.get("dead")
+            if dead and "body" in dead:
+                previous_dead = record["assets"][folder].get("dead", {})
+                if dead.get("native") in changed and dead["body"] not in changed:
+                    raise ValueError(f"Update the packed dead pose for {dead['native']}: {dead['body']}")
+                edited = dead["body"] in changed or any(
+                    dead.get(k) != previous_dead.get(k) for k in ("body", "part")
+                )
+                base = art / folder / dead["part"]
+                playback = base / "playback.json"
+                mapping = read(playback) if playback.is_file() else None
+                row = mapping.get("dead.webp") if isinstance(mapping, dict) else None
+                if row is not None and "sha256" in row:
+                    row["sha256"] = dead["sourceSha256"]
+                if (edited or dead["sha256"] != dead["sourceSha256"]
+                        or dead["sourceSha256"] != previous_dead.get("sourceSha256")):
+                    target = previous_dead.get("sourceSha256", dead["sourceSha256"])
+                    blob = render_dead(art, dead, updates)
+                    digest = sha256(blob).hexdigest()
+                    if digest != dead["sourceSha256"]:
+                        source = base / "source.json"
+                        generated = exported.get(source.relative_to(art).as_posix())
+                        if not edited and not (digest == target and generated == sha256(source.read_bytes()).hexdigest()):
+                            raise ValueError(f"Cannot reproduce {folder}/dead.webp. Review the matching Git export.")
+                        read(source)["webpSha256"]["dead"] = digest
+                        if row is not None and "sha256" in row:
+                            row["sha256"] = digest
+                    if digest != dead["sha256"]:
+                        replaced["dead.webp"] = blob
         if replaced:
             updates[path] = repack(data, replaced)
         packs.append(BytesIO(updates.get(path, data)))

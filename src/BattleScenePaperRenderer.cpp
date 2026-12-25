@@ -1632,6 +1632,46 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         paper_ground_grid_.receivers, paper_ground_receivers_generation_,
         paper_ground_grid_.indices, paper_shadow_casters_);
 
+    const auto paperDeadShadowCorners = [&](const TextureWarpper& tex, Pointf basePos, float scale, float spread) {
+        const float sx = scale * spread;
+        const float sy = scale * spread * 0.75f;
+        const float left = -static_cast<float>(tex.dx) * sx;
+        const float right = static_cast<float>(tex.w - tex.dx) * sx;
+        const float top = static_cast<float>(tex.dy) * sy;
+        const float bottom = -static_cast<float>(tex.h - tex.dy) * sy;
+        const Pointf base{basePos.x, basePos.y, 0.75f};
+        return std::array<Pointf, 4>{
+            base + paperRight * left + viewDir * top,
+            base + paperRight * right + viewDir * top,
+            base + paperRight * right + viewDir * bottom,
+            base + paperRight * left + viewDir * bottom,
+        };
+    };
+    const auto rectSourceCorners = [](Rect rect) {
+        const float l = static_cast<float>(rect.x), t = static_cast<float>(rect.y);
+        const float r = l + rect.w, b = t + rect.h;
+        return std::array<FPoint, 4>{FPoint{l, t}, FPoint{r, t}, FPoint{r, b}, FPoint{l, b}};
+    };
+    const uint8_t actorDrawAlpha = ctx.common.fighterView && ctx.common.fighterView->shadowOnly ? 0 : 255;
+    if (actorDrawAlpha > 0)
+    {
+        for (const auto& actor : preparedActors)
+        {
+            if (!actor.deadPose || !actor.tex) continue;
+            actor.tex->load();
+            auto* rawTex = actor.tex->getTexture(0);
+            if (!rawTex) continue;
+            const float altitude = std::max(0.0f, actor.position.z);
+            const float airFade = std::clamp(1.0f - altitude / 95.0f, 0.2f, 1.0f);
+            const float spread = 1.0f + altitude / 180.0f;
+            const Pointf shadowCenter = Pointf{actor.position.x, actor.position.y, 0.0f} - viewDir * 4.0f;
+            const auto world = paperDeadShadowCorners(*actor.tex, shadowCenter, 1.0f, spread);
+            const auto shadowAlpha = static_cast<uint8_t>(std::round(actorDrawAlpha * 0.44f * airFade));
+            renderPaperProjectedPlane(ctx.lightingRenderer, camera, rawTex, world,
+                rectSourceCorners(actor.tex->sourceRect(0)), 1, 1, {18, 16, 14, shadowAlpha});
+        }
+    }
+
     for (const auto& area : ctx.areaEffects.areas)
     {
         auto* texture = battleCommonVfxTexture(battleAreaCommonVfx(area.style),
@@ -1699,7 +1739,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         }
         else
         {
-            sprite.rot = actor.faceTowards >= 2 ? 90 : 270;
+            sprite.deadPose = actor.deadPose;
+            sprite.rot = actor.deadPose ? 0 : (actor.faceTowards >= 2 ? 90 : 270);
             sprite.turn = 0;
         }
         dynamicSprites.push_back(sprite);
@@ -1924,7 +1965,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             : 0;
         auto* texture = sprite.tex->getTexture(frameIdx);
         if (!texture) return;
-        const auto* pose = sprite.rot == 0 ? sprite.tex->fighterPose() : nullptr;
+        const auto* pose = sprite.rot == 0 && !sprite.deadPose ? sprite.tex->fighterPose() : nullptr;
         const auto pivot = pose ? pose->anchor(sprite.tex->dx, sprite.tex->dy)
                                 : FPoint{float(sprite.tex->dx), float(sprite.tex->dy)};
         const float scale = pose ? pose->scale : sprite.spriteScale;
@@ -1934,11 +1975,17 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const float right = scaledW - pivot.x;
         float top = pivot.y;
         const bool prop = sprite.silhouetteOpacity > 0 || (sprite.selfLit && sprite.animationPhase.has_value());
-        if (prop || (!pose && sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera))
+        if (prop || (!pose && sprite.isRoleSprite && sprite.rot == 0 && !sprite.deadPose && !sprite.faceCamera))
         {
             const auto bounds = BattleSceneRenderMath::paperSilhouetteBounds({0, 0, sprite.tex->w, sprite.tex->h},
                 sprite.tex->alphaBounds(), prop ? &sprite.tex->shadowFootprint(frameIdx) : nullptr);
             top = BattleSceneRenderMath::groundedSilhouetteTop(top, sprite.spriteScale, bounds);
+        }
+        if (sprite.deadPose)
+        {
+            // Keep the already-foreshortened isometric fallen sprite centered vertically over
+            // anchor (no deep XY floor stretch that would poke through foreground arena walls).
+            top = static_cast<float>(sprite.tex->dy) * scale;
         }
         const float bottom = top - scaledH;
         auto localPoint = [&](float x, float z)
@@ -1963,12 +2010,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             localPoint(right, bottom),
             localPoint(left, bottom),
         };
-        const auto sourceCorners = [](Rect rect) {
-            const float l = float(rect.x), t = float(rect.y);
-            const float r = l + rect.w, b = t + rect.h;
-            return std::array<FPoint, 4>{FPoint{l, t}, FPoint{r, t}, FPoint{r, b}, FPoint{l, b}};
-        };
-        const auto source = sourceCorners(sprite.tex->sourceRect(frameIdx));
+        const auto source = rectSourceCorners(sprite.tex->sourceRect(frameIdx));
         Color color = drawColor;
         color.a = sprite.alpha;
         if (sprite.isRoleSprite || sprite.usePerspectiveMesh)
@@ -1996,9 +2038,11 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             const bool rotated = sprite.rot == 90 || sprite.rot == 270;
             const int columnCount = sprite.faceCamera
                 ? 1
+                : sprite.deadPose ? 2
                 : std::clamp(static_cast<int>(std::ceil(scaledW / maxCellSize)), 1, 8);
             const int rowCount = (sprite.faceCamera || rotated)
                 ? 1
+                : sprite.deadPose ? 2
                 : std::clamp(static_cast<int>(std::ceil(scaledH / maxCellSize)), 1, 8);
             const BattleFogOfWar* surfaceLighting = propLit ? &fog : nullptr;
             const bool needsWhiteMask = sprite.white > 0;
@@ -2079,7 +2123,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 sprite.tex->createWhiteTexture();
                 if (sprite.tex->tex_white)
                 {
-                    const auto whiteSource = sourceCorners(sprite.tex->whiteSourceRect());
+                    const auto whiteSource = rectSourceCorners(sprite.tex->whiteSourceRect());
                     renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.tex->tex_white,
                         world, whiteSource, 1, 1, {255, 255, 255, sprite.white});
                 }

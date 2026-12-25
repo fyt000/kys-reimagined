@@ -70,6 +70,7 @@ struct BattlePreparedActorSprite
     int faceTowards{};
     float roleInfoAnchorZ{};
     bool castsShadow{};
+    bool deadPose{};
 };
 
 struct BattleFighterShadow

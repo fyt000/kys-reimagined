@@ -305,20 +305,36 @@ void BattleSceneRenderCommon::prepareActorSprites(
             ? presentation.paperFacing.update(facing, view.forward(), view.right,
                 unit.alive ? unit.animation.actType : -1, unit.animation.actFrame)
             : realTowardsToFaceTowards(facing);
-        const int renderActType = unit.alive ? unit.animation.actType : -1;
-        const int renderActFrame = unit.alive ? presentation.fightFrame(unit) : 0;
-        const Pointf picFacing = isPaper
-            ? BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards)
-            : facing;
-        auto* tex = fightGroupTexture(
-            presentation.fightGroup,
-            BattleSceneRenderMath::calRenderUnitPic(
-                presentation.fightFrames,
-                picFacing,
-                renderActType,
-                renderActFrame));
+        const bool isCorpse = !unit.alive && unit.feignedDeathFrames == 0;
+        TextureWarpper* tex{};
+        bool deadPose = false;
+        if (isCorpse && presentation.fightGroup)
+        {
+            const Pointf corpseDir = presentation.corpseDirection.value_or(Pointf{-facing.x, -facing.y, 0.0f});
+            const float alongRight = corpseDir.x * view.right.x + corpseDir.y * view.right.y;
+            if (auto* deadTex = presentation.fightGroup->deadSprite(alongRight > 0.0f))
+            {
+                tex = deadTex;
+                deadPose = true;
+            }
+        }
+        if (!tex)
+        {
+            const int renderActType = unit.alive ? unit.animation.actType : -1;
+            const int renderActFrame = unit.alive ? presentation.fightFrame(unit) : 0;
+            const Pointf picFacing = isPaper
+                ? BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards)
+                : facing;
+            tex = fightGroupTexture(
+                presentation.fightGroup,
+                BattleSceneRenderMath::calRenderUnitPic(
+                    presentation.fightFrames,
+                    picFacing,
+                    renderActType,
+                    renderActFrame));
+        }
         if (!tex) continue;
-        if (isPaper || tex->fighterPose())
+        if (isPaper || deadPose || tex->fighterPose())
         {
             tex->load();
             if (!tex->getTexture()) continue;
@@ -340,7 +356,8 @@ void BattleSceneRenderCommon::prepareActorSprites(
             .white = static_cast<std::uint8_t>(unit.feignedDeathFrames > 0 ? 255 : 0),
             .faceTowards = faceTowards,
             .roleInfoAnchorZ = isPaper ? presentation.paperRoleInfoAnchorZ : presentation.classicRoleInfoAnchorZ,
-            .castsShadow = unit.alive || unit.feignedDeathFrames > 0,
+            .castsShadow = !isCorpse,
+            .deadPose = deadPose,
         });
     }
     resolveContacts(out, attackEffects, airTearing, view);

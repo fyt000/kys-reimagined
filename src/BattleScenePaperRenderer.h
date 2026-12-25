@@ -130,6 +130,7 @@ private:
         bool faceCamera{};
         bool usePerspectiveMesh{};
         bool isRoleSprite{};
+        bool deadPose{};
         bool selfLit{};
         std::uint8_t white{};
         std::optional<int> animationPhase;

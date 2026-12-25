@@ -80,6 +80,7 @@ private:
         int shadow{};
         std::uint8_t white{};
         bool corpse{};
+        bool deadPose{};
         bool emissive{};
         bool selfLit{};
         bool meadowPlant{};

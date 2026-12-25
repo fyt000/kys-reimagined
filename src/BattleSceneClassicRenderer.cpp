@@ -689,7 +689,8 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         if (!actor.castsShadow)
         {
             info.corpse = true;
-            info.rot = actor.faceTowards >= 2 ? 90 : 270;
+            info.deadPose = actor.deadPose;
+            if (!actor.deadPose) info.rot = actor.faceTowards >= 2 ? 90 : 270;
         }
         info.shadow = 1;
         draw_infos.emplace_back(std::move(info));
@@ -769,6 +770,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             return p1.y < p2.y;
         }
+        if (d1.corpse != d2.corpse) return d1.corpse;
         if (p1.x != p2.x) return p1.x < p2.x;
         return d1.insertionOrder < d2.insertionOrder;
     };
@@ -782,6 +784,22 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             d.tex->load();
             if (d.tex->getTexture())
             {
+                if (d.corpse && d.deadPose)
+                {
+                    const float altitude = std::max(0.0f, d.p.z);
+                    const float airFade = std::clamp(1.0f - altitude / 95.0f, 0.2f, 1.0f);
+                    const double spread = 1.0 + altitude / 180.0;
+                    const double sx = spread * d.scale;
+                    const double sy = 0.92 * spread * d.scale;
+                    const int anchorX = renderWorldX(d.p.x);
+                    const int anchorY = renderWorldY(d.p.y / 2.0) + 4;
+                    const int shadowX = anchorX + static_cast<int>(std::round(d.tex->dx * (1.0 - sx)));
+                    const int shadowY = anchorY + static_cast<int>(std::round(d.tex->dy * (1.0 - sy)));
+                    const auto shadowAlpha = static_cast<uint8_t>(std::round(d.alpha * 0.44f * airFade));
+                    TextureManager::getInstance()->renderTexture(d.tex, shadowX, shadowY,
+                        TextureManager::RenderInfo{{18, 16, 14, 255}, shadowAlpha, sx, sy, 0.0});
+                    continue;
+                }
                 double scalex = 1, scaley = 0.3;
                 int yd = static_cast<int>(d.tex->dy * 0.7);
                 if (d.rot)

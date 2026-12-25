@@ -1213,3 +1213,45 @@ TEST_CASE("shared masks are visible before color and cannot hide a discarded col
         CHECK(frame->tex_white == mask);
     }
 }
+
+TEST_CASE("centered dead sprites anchor on visible bounds and preserve center across mirroring and sharing", "[texture][loading]")
+{
+    DecodedSpriteSurface decoded;
+    decoded.rgba.reset(SDL_CreateSurface(40, 24, SDL_PIXELFORMAT_RGBA32));
+    REQUIRE(decoded.rgba);
+    decoded.alphaBounds = {8, 4, 24, 16}; // logical (4, 2, 12, 8) -> center (10, 6)
+
+    TextureWarpper owner, mirrored, shared;
+    owner.pixelsPerUnit = 2;
+    owner.center_anchor_ = true;
+    owner.named_source_ = "dead";
+    owner.setFrameGeometry(decoded);
+    CHECK(owner.w == 20);
+    CHECK(owner.h == 12);
+    CHECK(owner.dx == 10);
+    CHECK(owner.dy == 6);
+    CHECK(owner.sourceBase() == "dead");
+
+    DecodedSpriteSurface flipped;
+    flipped.rgba.reset(SDL_CreateSurface(40, 24, SDL_PIXELFORMAT_RGBA32));
+    REQUIRE(flipped.rgba);
+    flipped.alphaBounds = {40 - 8 - 24, 4, 24, 16}; // mirrored visible x = 8..32 -> logical center (10, 6)
+    mirrored.pixelsPerUnit = 2;
+    mirrored.center_anchor_ = true;
+    mirrored.mirrored_override_ = true;
+    mirrored.named_source_ = "dead";
+    mirrored.setFrameGeometry(flipped);
+    CHECK(mirrored.mirrored());
+    CHECK(mirrored.dx == 10);
+    CHECK(mirrored.dy == 6);
+
+    owner.tex[0] = reinterpret_cast<SDL_Texture*>(&owner);
+    owner.tex_rect[0] = {10, 20, 40, 24};
+    owner.loaded = true;
+    shared.pixelsPerUnit = 2;
+    shared.center_anchor_ = true;
+    shared.sharePixels(owner);
+    CHECK(shared.dx == 10);
+    CHECK(shared.dy == 6);
+    CHECK(shared.loaded);
+}

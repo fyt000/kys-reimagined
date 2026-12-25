@@ -62,7 +62,7 @@ def snapshot(folder, files):
                 frames.mkdir()
                 for n in z.namelist():
                     if re.fullmatch(
-                        r"\d+\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
+                        r"\d+\.webp|dead\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
                         n,
                     ):
                         (frames / n).write_bytes(z.read(n))
@@ -79,6 +79,7 @@ def layout(data):
             for n in z.namelist()
             if re.fullmatch(r"[0-9]+\.webp", n)
         }
+        dead = sha256(z.read("dead.webp")).hexdigest() if "dead.webp" in z.namelist() else None
         pivots = {}
         if "index.txt" in z.namelist():
             for line in z.read("index.txt").decode("utf-8-sig").splitlines():
@@ -119,6 +120,7 @@ def layout(data):
         "hashes": hashes,
         "pivots": pivots,
         "frames": frames,
+        "dead": dead,
     }
 
 
@@ -131,7 +133,7 @@ def source_records(folder, files):
         base = name.removesuffix("/source.json")
         part = base.removeprefix(folder + "/")
         source = json.loads(raw)
-        priority = source.get("priority", {"base": 0, "edits": 10, "moves": 20}.get(Path(part).name))
+        priority = source.get("priority", {"base": 0, "edits": 10, "dead": 10, "moves": 20}.get(Path(part).name))
         if type(priority) is not int:
             raise ValueError(f"Set an integer priority in {name}.")
         playback = json.loads(files.get(base + "/playback.json", b"null"))
@@ -180,6 +182,26 @@ def drawing(folder, frame, records, names, *, latest=False):
     return {"part": "unmatched"}
 
 
+def dead_drawing(folder, digest, records, names, *, latest=False):
+    for _, part, source, playback, _ in records:
+        source_digest = source["webpSha256"].get("dead")
+        if not source_digest or (not latest and source_digest != digest):
+            continue
+        base = f"{folder}/{part}/"
+        if isinstance(playback, dict) and "dead.webp" in playback:
+            body = base + playback["dead.webp"]["png"]
+        else:
+            body = base + "dead.png"
+        if body not in names:
+            raise ValueError(f"Missing body in the art sources: {body}")
+        result = {"part": part, "body": body, "sourceSha256": source_digest}
+        native = base + "native.png"
+        if native in names:
+            result["native"] = native
+        return result
+    return {"part": "unmatched"}
+
+
 def resolve_fighter(folder, pack, records, names, *, latest=False):
     matches, frames = {}, {}
     for i, position in pack["frames"].items():
@@ -191,7 +213,7 @@ def resolve_fighter(folder, pack, records, names, *, latest=False):
         if stored == i:
             matches.setdefault(frame["part"], []).append(i)
         frames[i] = frame
-    return {
+    result = {
         "format": pack["format"],
         "density": pack["density"],
         "matches": matches,
@@ -199,6 +221,12 @@ def resolve_fighter(folder, pack, records, names, *, latest=False):
         "different": [i for i, f in frames.items() if i == f["stored"]
                       and f.get("sourceSha256") != f["sha256"]],
     }
+    has_dead_source = latest and any("dead" in source["webpSha256"] for _, _, source, _, _ in records)
+    if pack.get("dead") is not None or has_dead_source:
+        dead = {"sha256": pack.get("dead")}
+        dead.update(dead_drawing(folder, pack.get("dead"), records, names, latest=latest))
+        result["dead"] = dead
+    return result
 
 
 def lookup(root, scope, files, *, latest=False):
@@ -241,6 +269,9 @@ def lookup(root, scope, files, *, latest=False):
         for frame in asset["frames"].values():
             if "body" in frame:
                 frame["drawingSha256"] = drawing_hash(frame.get("native", frame["body"]))
+        if asset.get("dead") and "body" in asset["dead"]:
+            dead = asset["dead"]
+            dead["drawingSha256"] = drawing_hash(dead.get("native", dead["body"]))
         result[folder] = asset
     return result
 
@@ -250,6 +281,13 @@ def matched(result):
         item.get("same", True) and item.get("runtimeSame", True)
         and not item.get("absent") and not item.get("different")
         and "unmatched" not in item.get("matches", {})
+        and (
+            "dead" not in item
+            or (
+                item["dead"].get("part") != "unmatched"
+                and item["dead"].get("sourceSha256") == item["dead"].get("sha256")
+            )
+        )
         for item in result.values()
     )
 
@@ -268,12 +306,18 @@ def show_sources(result):
             counts = ", ".join(f"{key} {len(ids)}" for key, ids in item["matches"].items())
             stored = sum(map(len, item["matches"].values()))
             mirrored = len(item["frames"]) - stored
+            dead = item.get("dead")
+            dead_note = f" | dead {dead['part']}" if dead else ""
             print(f"  {folder} | {item['density']}x {item['format']} | {stored} stored, "
-                  f"{mirrored} mirrored | {counts}")
+                  f"{mirrored} mirrored | {counts}{dead_note}")
             if "unmatched" in item["matches"]:
                 print("  REFERENCE ONLY for unmatched frames. Use the game reference.")
             elif item.get("different"):
                 print("  Game WebPs differ from the latest originals at", *item["different"])
+            if dead and dead.get("part") == "unmatched":
+                print("  REFERENCE ONLY for unmatched dead pose. Use the game reference.")
+            elif dead and dead.get("sourceSha256") != dead.get("sha256"):
+                print("  Game dead.webp differs from the latest original")
 
 
 def show_frame(asset, number):

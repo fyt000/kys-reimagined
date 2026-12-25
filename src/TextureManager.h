@@ -62,8 +62,16 @@ struct TextureWarpper
     // Layout and anchors use game units. Atlas rectangles and shadow footprints use texels.
     int w = 0, h = 0, dx = 0, dy = 0;
     int pixelsPerUnit = 1;
-    bool mirrored() const { return group_info_ && !group_info_->fighterPairs.empty() && group_info_->fighterPairs[num_] < num_; }
-    int sourceIndex() const { return mirrored() ? group_info_->fighterPairs[num_] : num_; }
+    std::string named_source_;
+    bool mirrored_override_{};
+    bool center_anchor_{};
+    bool mirrored() const
+    {
+        return mirrored_override_
+            || (group_info_ && !group_info_->fighterPairs.empty() && num_ >= 0 && group_info_->fighterPairs[num_] < num_);
+    }
+    int sourceIndex() const { return mirrored() && num_ >= 0 ? group_info_->fighterPairs[num_] : num_; }
+    std::string sourceBase() const { return !named_source_.empty() ? named_source_ : std::to_string(sourceIndex()); }
     int cropLeft() const { return authoredAnchor_.x - (mirrored() ? w - dx : dx); }
     void setFrameAnchor(int x, int y)
     {
@@ -76,6 +84,13 @@ struct TextureWarpper
         assert(decoded.rgba->w % pixelsPerUnit == 0 && decoded.rgba->h % pixelsPerUnit == 0);
         w = decoded.rgba->w / pixelsPerUnit;
         h = decoded.rgba->h / pixelsPerUnit;
+        if (center_anchor_)
+        {
+            const Rect visible = decoded.alphaBounds.w > 0 ? logicalBounds(decoded.alphaBounds) : Rect{0, 0, w, h};
+            dx = visible.x + visible.w / 2;
+            dy = visible.y + visible.h / 2;
+            return;
+        }
         dx = authoredAnchor_.x - decoded.cropOrigin.x;
         if (mirrored()) dx = w - dx;
         dy = authoredAnchor_.y - decoded.cropOrigin.y;
@@ -114,7 +129,7 @@ struct TextureWarpper
     int num_ = -1;
     const KysChess::FighterPose* fighterPose() const
     {
-        if (!group_info_ || group_info_->fighterPoses.empty()) return nullptr;
+        if (!group_info_ || group_info_->fighterPoses.empty() || num_ < 0) return nullptr;
         return &group_info_->fighterPoses[num_];
     }
     std::span<const KysChess::FighterRun> fighterRuns() const
@@ -145,9 +160,17 @@ struct TextureWarpper
         assert(mirrored() == source.mirrored());
         w = source.w;
         h = source.h;
-        dx = authoredAnchor_.x - source.cropLeft();
-        if (mirrored()) dx = w - dx;
-        dy = authoredAnchor_.y - (source.authoredAnchor_.y - source.dy);
+        if (center_anchor_)
+        {
+            dx = source.dx;
+            dy = source.dy;
+        }
+        else
+        {
+            dx = authoredAnchor_.x - source.cropLeft();
+            if (mirrored()) dx = w - dx;
+            dy = authoredAnchor_.y - (source.authoredAnchor_.y - source.dy);
+        }
         alpha_bounds_ = source.alpha_bounds_;
         fighter_runs_ = source.fighter_runs_;
         shadow_footprints_[0] = source.shadow_footprints_[0];
@@ -209,6 +232,7 @@ struct TextureGroup
 
 public:
     std::vector<TextureWarpper*> group_;
+    std::array<TextureWarpper*, 2> dead_{};
     int inited_ = 0;
     GroupInfo info_;
     //ZipFile zip_;
@@ -218,6 +242,11 @@ public:
     std::string getFileContent(const std::string& filename);
 
     int getTextureCount() const { return static_cast<int>(group_.size()); }
+    TextureWarpper* deadSprite(bool mirror) const
+    {
+        auto* sprite = dead_[mirror ? 1 : 0];
+        return sprite && sprite->hasImage ? sprite : nullptr;
+    }
 
     static bool isFightGroup(std::string_view path)
     {

@@ -307,6 +307,10 @@ class ToolTests(FileFixture):
         stored = [0, 1, 4, 5, 6, 7, 12, 13]
         image = io.BytesIO()
         Image.new("RGBA", (64, 96), (100, 50, 30, 255)).save(image, "WEBP", lossless=True)
+        dead_img = Image.new("RGBA", (64, 40), (0, 0, 0, 0))
+        dead_img.paste((100, 50, 30, 255), (12, 8, 52, 32))
+        dead_bytes = io.BytesIO()
+        dead_img.save(dead_bytes, "WEBP", quality=80)
         with zipfile.ZipFile(pack, "w") as archive:
             archive.writestr("mirror-x", b"")
             archive.writestr("sprites@2x", b"")
@@ -314,6 +318,7 @@ class ToolTests(FileFixture):
             archive.writestr("index.txt", "".join(f"{i}: 12, 42\n" for i in stored))
             for i in stored:
                 archive.writestr(f"{i}.webp", image.getvalue())
+            archive.writestr("dead.webp", dead_bytes.getvalue())
         metadata = {"scale": 1.25, "poses": [
             {"frames": [0, 1], "root": [2, -2], "feet": [[-2, 1]]},
             {"frames": [4, 7], "root": [5, -6], "feet": [[-1, 0], [3, -2]]},
@@ -326,7 +331,10 @@ class ToolTests(FileFixture):
             self.assertEqual(fighter_mirrors(names, archive.read),
                              {2: 0, 3: 1, 8: 4, 9: 5, 10: 6, 11: 7, 14: 12, 15: 13})
             self.assertEqual(len(archive.read("fighter-pose.txt").splitlines()), 1 + len(stored))
-            self.assertEqual([n for n in names if n.endswith(".webp")], [f"{i}.webp" for i in stored])
+            self.assertEqual([n for n in names if n.endswith(".webp") and n[:-5].isdecimal()],
+                             [f"{i}.webp" for i in stored])
+            self.assertIn("dead.webp", names)
+            self.assertEqual(archive.read("dead.webp")[-48:-44], b"KYS1")
             with self.assertRaisesRegex(ValueError, "Incomplete"):
                 fighter_mirrors([n for n in names if n != "5.webp"], archive.read)
             with self.assertRaisesRegex(ValueError, "right-facing"):

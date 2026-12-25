@@ -89,6 +89,22 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
             state.meleeReleaseFrame.reset();
         else if (const auto& cast = record.pendingCast)
             state.meleeReleaseFrame = cast->castFrame + 1;
+        if (record.alive || record.feignedDeathFrames > 0)
+        {
+            state.corpseDirection.reset();
+        }
+        else if (!state.corpseDirection)
+        {
+            Pointf dir{record.motion.velocity.x, record.motion.velocity.y, 0.0f};
+            if (dir.norm() <= 0.01f)
+            {
+                const auto facing = record.spriteFacing();
+                dir = {-facing.x, -facing.y, 0.0f};
+            }
+            if (dir.norm() > 0.01f) dir.normTo(1.0f);
+            else dir = {-1.0f, 0.0f, 0.0f};
+            state.corpseDirection = dir;
+        }
     }
     return addedUnitIds;
 }

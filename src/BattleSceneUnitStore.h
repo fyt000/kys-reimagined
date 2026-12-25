@@ -43,6 +43,7 @@ struct BattleSceneUnitPresentationState
     int hpTrailHoldFrames = 0;
     bool wasMpFull = false;
     int mpFullFlashFrames = 0;
+    std::optional<Pointf> corpseDirection;
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
 
     int fightFrame(const KysChess::Battle::BattleRuntimeUnit& unit) const;

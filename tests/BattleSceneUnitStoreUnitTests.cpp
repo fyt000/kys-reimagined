@@ -807,3 +807,69 @@ TEST_CASE("BattleSceneHud draws pause above Mana, net DoTs, MP states, overlay s
     CHECK(unit10HasBleed);
     CHECK(unit10ShieldIdx < unit10BleedIdx);
 }
+
+TEST_CASE("Corpse orientation latches knockback direction and clears on revival", "[battle][scene_unit_store]")
+{
+    using namespace KysChess::Battle;
+    BattleRuntimeState runtime;
+    runtime.gridTransform = {100.0, 64};
+    runtime.movement.config = makeBattleMovementConfig(100.0, 480.0, 200.0, 200.0);
+    runtime.movement.config.friction = 12.0f;
+    runtime.movement.terrain.resize(64);
+    runtime.attacks.hitRadius = 100.0;
+    runtime.attacks.minimumVectorNorm = 0.0001;
+    runtime.attacks.defaultProjectileSpeed = 30.0;
+    for (int id = 0; id < 3; ++id)
+    {
+        BattleRuntimeUnitRecord record;
+        record.id = id;
+        record.team = id == 2 ? 1 : 0;
+        record.alive = id == 2;
+        record.vitals = {id == 2 ? 500 : 0, 500, 0, 100};
+        record.motion.position = {3200.0f + id * 200, 3200.0f, 0.0f};
+        record.motion.facing = {1.0f, 0.0f, 0.0f};
+        if (id == 0)
+        {
+            record.motion.velocity = {12.0f, 0.0f, 0.0f};
+        }
+        else if (id == 1)
+        {
+            record.feignedDeathFrames = 1;
+            record.damage.feignedDeath.emplace();
+            record.damage.feignedDeath->used = true;
+            record.damage.feignedDeath->config.hpPercent = 50;
+            record.damage.feignedDeath->config.delayFrames = 1;
+        }
+        runtime.units.append(std::move(record));
+    }
+    BattleRuntimeSession session(std::move(runtime));
+    BattleSceneUnitStore store;
+    store.initialize(session);
+
+    REQUIRE(store.requirePresentation(0).corpseDirection);
+    CHECK(store.requirePresentation(0).corpseDirection->x == Catch::Approx(1.0f));
+    CHECK(store.requirePresentation(0).corpseDirection->y == Catch::Approx(0.0f));
+    CHECK_FALSE(store.requirePresentation(1).corpseDirection);
+
+    // Friction stops the corpse, while its latched orientation remains unchanged.
+    session.runFrame();
+    store.synchronizeRuntimeUnits();
+    CHECK(session.requireRuntimeUnit(0).motion.velocity.norm() == Catch::Approx(0.0f));
+    REQUIRE(store.requirePresentation(0).corpseDirection);
+    CHECK(store.requirePresentation(0).corpseDirection->x == Catch::Approx(1.0f));
+    CHECK(session.requireRuntimeUnit(1).alive);
+    CHECK_FALSE(store.requirePresentation(1).corpseDirection);
+
+    // Fallback when a dead unit has no horizontal knockback velocity uses opposite facing.
+    BattleRuntimeState staticRuntime;
+    BattleRuntimeUnitRecord fallen;
+    fallen.id = 0;
+    fallen.alive = false;
+    fallen.motion.facing = {1.0f, 0.0f, 0.0f};
+    staticRuntime.units.append(std::move(fallen));
+    BattleRuntimeSession staticSession(std::move(staticRuntime));
+    BattleSceneUnitStore staticStore;
+    staticStore.initialize(staticSession);
+    REQUIRE(staticStore.requirePresentation(0).corpseDirection);
+    CHECK(staticStore.requirePresentation(0).corpseDirection->x == Catch::Approx(-1.0f));
+}

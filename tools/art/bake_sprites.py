@@ -336,11 +336,14 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
                     check_repeat(original, period, frames, masks)
             for entry in original.infolist():
                 data = original.read(entry)
-                if entry.filename.endswith(".webp") and entry.filename[:-5].isdecimal():
-                    index = int(entry.filename[:-5])
-                    if hd or index in effects:
-                        slot = index % period if period else index
-                        data = bake_frame(data, fighter, masks.get(slot), limits.get(slot))
+                if entry.filename.endswith(".webp"):
+                    if entry.filename[:-5].isdecimal():
+                        index = int(entry.filename[:-5])
+                        if hd or index in effects:
+                            slot = index % period if period else index
+                            data = bake_frame(data, fighter, masks.get(slot), limits.get(slot))
+                    elif hd and entry.filename == "dead.webp":
+                        data = bake_frame(data, True)
                 baked.writestr(entry, data)
         os.replace(path, output)
     finally:
@@ -353,7 +356,8 @@ def check_alias(alias, canonical):
     with ZipFile(alias) as a, ZipFile(canonical) as b:
         def artwork(pack):
             return {n: pack.read(n) for n in pack.namelist()
-                    if n in ("sprites@2x", "mirror-x", "index.txt", "fightframe.txt") or re.fullmatch(r"\d+\.webp", n)}
+                    if n in ("sprites@2x", "mirror-x", "index.txt", "fightframe.txt", "dead.webp")
+                    or re.fullmatch(r"\d+\.webp", n)}
         if artwork(a) != artwork(b):
             raise ValueError(f"Fighter alias {alias} differs from {canonical}. Split its calibration.")
 

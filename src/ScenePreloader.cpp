@@ -437,7 +437,7 @@ UiTask<void> LoadQueue::loadTextures(Milestone step, std::vector<TextureWarpper*
         if (!running()) co_return;
         if (!loaded && !optional)
         {
-            fail(std::format("{}/{}", texture.group_info_->path, texture.num_));
+            fail(std::format("{}/{}", texture.group_info_->path, texture.sourceBase()));
             co_return;
         }
         report(step, ++completed, total);
@@ -577,7 +577,13 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                 co_return;
             }
         }
-        co_await loads.loadTextures(step, filterGroupTextures(metadata->group_, spriteFilter), policy, whiteMasks);
+        auto selection = filterGroupTextures(metadata->group_, spriteFilter);
+        if (!spriteFilter)
+        {
+            for (bool mirror : {false, true})
+                if (auto* dead = metadata->deadSprite(mirror)) selection.push_back(dead);
+        }
+        co_await loads.loadTextures(step, std::move(selection), policy, whiteMasks);
         if (onUploaded && loads.running())
         {
             co_await flushTo(loads, 0);

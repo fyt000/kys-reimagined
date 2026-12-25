@@ -406,6 +406,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
 
 int TextureWarpper::minimumFrames() const
 {
+    if (num_ < 0) return 1;
     return requiredMultiFrameCount(*group_info_, num_);
 }
 
@@ -529,9 +530,10 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
     if (!group_info_) return std::nullopt;
     // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
     if (minimumFrames() > 1) return std::nullopt;
-    auto source = readFrameSource(*group_info_, std::to_string(sourceIndex()));
+    const auto base = sourceBase();
+    auto source = readFrameSource(*group_info_, base);
     if (!source && whiteMask && count == 1 && (tex[0] || pendingColorPages[0]))
-        source = readFrameSource(*group_info_, std::to_string(sourceIndex()) + "_0");
+        source = readFrameSource(*group_info_, base + "_0");
     if (source)
     {
         source->pixelsPerUnit = pixelsPerUnit;
@@ -841,6 +843,28 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
             group_[i]->setFrameAnchor(binary_offsets[i * 2], binary_offsets[i * 2 + 1]);
         }
     }
+
+    const bool hasDead = isFightGroup(info_.path) && (hasRootFile(files, "dead.webp") || hasRootFile(files, "dead.png"));
+    if (hasDead)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            if (!dead_[i]) dead_[i] = new TextureWarpper();
+            auto* sprite = dead_[i];
+            sprite->group_info_ = &info_;
+            sprite->num_ = -1;
+            sprite->named_source_ = "dead";
+            sprite->mirrored_override_ = (i == 1);
+            sprite->center_anchor_ = true;
+            if (!sprite->tex[0] && !sprite->isUploadPending())
+            {
+                sprite->setFrameAnchor(0, 0);
+                sprite->pixelsPerUnit = info_.pixelsPerUnit;
+                sprite->hasImage = true;
+                sprite->loaded = false;
+            }
+        }
+    }
 }
 
 void TextureGroup::init(const std::string& path, int load_from_path)
@@ -876,6 +900,10 @@ TextureManager::~TextureManager()
     for (auto& m : map_)
     {
         for (auto& t : m.second.group_)
+        {
+            delete t;
+        }
+        for (auto* t : m.second.dead_)
         {
             delete t;
         }
