@@ -1,5 +1,6 @@
 #include "BattleSetupFactory.h"
 #include "ChessGameContentData.h"
+#include "ChessGameplayEffect.h"
 #include "ChessAutomaticAdvanceResult.h"
 #include "HeadlessBattleRunner.h"
 #include "ChessProgressionRules.h"
@@ -8,13 +9,24 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <format>
 #include <memory>
+#include <ranges>
 
 using namespace KysChess;
 
 namespace
 {
+
+GameplayEffect attackEffect(int amount)
+{
+    const auto catalog = gameplayEffectCatalog();
+    const auto found = std::ranges::find(catalog, "攻擊加成", &GameplayEffectRegistration::name);
+    REQUIRE(found != catalog.end());
+    const std::array values{amount};
+    return found->create(values);
+}
 
 EffectRule attributeRule(BattleAttribute attribute, int amount)
 {
@@ -75,19 +87,23 @@ std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4,
     data.items.emplace(502, ChessItemDefinition{502, -1, 1, 1, "測試防具"});
     data.equipment.push_back({501, 1, 0});
     data.equipment.push_back({502, 2, 1});
+    const auto allyNeigongEffect = attackEffect(11);
     data.neigong.push_back({
         701,
         -1,
         1,
         "我方內功",
-        { attributeRule(BattleAttribute::Attack, 11) },
+        allyNeigongEffect->buildRules(),
+        { allyNeigongEffect },
     });
+    const auto enemyNeigongEffect = attackEffect(23);
     data.neigong.push_back({
         702,
         -1,
         1,
         "敵方內功",
-        { attributeRule(BattleAttribute::Attack, 23) },
+        enemyNeigongEffect->buildRules(),
+        { enemyNeigongEffect },
     });
 
     ComboDef combo;

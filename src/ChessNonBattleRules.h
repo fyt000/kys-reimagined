@@ -53,9 +53,9 @@ struct FightWinGrowthRule
     bool operator==(const FightWinGrowthRule&) const = default;
 };
 
-struct HighTierNeigongDoublingRule
+struct LowMidTierNeigongDoublingRule
 {
-    bool operator==(const HighTierNeigongDoublingRule&) const = default;
+    bool operator==(const LowMidTierNeigongDoublingRule&) const = default;
 };
 
 using ChessNonBattleRule = std::variant<
@@ -65,7 +65,7 @@ using ChessNonBattleRule = std::variant<
     BattleMapChoiceRule,
     DeploymentCapacityRule,
     FightWinGrowthRule,
-    HighTierNeigongDoublingRule>;
+    LowMidTierNeigongDoublingRule>;
 
 enum class ChessNonBattleRuleKind
 {
@@ -75,7 +75,7 @@ enum class ChessNonBattleRuleKind
     BattleMapChoice,
     DeploymentCapacity,
     FightWinGrowth,
-    HighTierNeigongDoubling,
+    LowMidTierNeigongDoubling,
 };
 
 ChessNonBattleRuleKind chessNonBattleRuleKind(const ChessNonBattleRule& rule);
@@ -92,7 +92,12 @@ std::vector<std::string> countsAsComboNames(std::span<const ChessNonBattleRule> 
 
 FightWinGrowthRule sumFightWinGrowth(std::span<const ChessNonBattleRule> rules);
 
-bool doublesHighTierNeigong(std::span<const ChessNonBattleRule> rules);
+bool doublesLowMidTierNeigong(std::span<const ChessNonBattleRule> rules);
+
+constexpr bool isLowMidTierNeigong(int tier)
+{
+    return tier == 1 || tier == 2;
+}
 
 }  // namespace KysChess
 

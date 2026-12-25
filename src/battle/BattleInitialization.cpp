@@ -115,7 +115,7 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
             for (const int unitId : contribution.unitIds)
             {
                 memberUnitIds.push_back(unitId);
-                if (threshold.doubleHighTierNeigong) resolved.doubledNeigongUnitIds.insert(unitId);
+                if (threshold.doubleLowMidTierNeigong) resolved.doubledNeigongUnitIds.insert(unitId);
                 auto& growth = resolved.fightWinGrowthByUnitId[unitId];
                 growth.maxHp += threshold.fightWinGrowth.maxHp;
                 growth.attack += threshold.fightWinGrowth.attack;
@@ -186,7 +186,7 @@ void applyObtainedNeigongEffects(
     const BattleSetup& setup,
     int team,
     int unitId,
-    bool doubleHighTierNeigong)
+    bool doubleLowMidTierNeigong)
 {
     assert(team >= 0 && team < static_cast<int>(setup.obtainedNeigongMagicIdsByTeam.size()));
     for (int magicId : setup.obtainedNeigongMagicIdsByTeam[team])
@@ -203,7 +203,7 @@ void applyObtainedNeigongEffects(
                 .ownerUnitId = unitId,
                 .sourceTeam = team,
             },
-            doubleHighTierNeigong && (definition->tier == 3 || definition->tier == 4)
+            doubleLowMidTierNeigong && isLowMidTierNeigong(definition->tier)
                 ? definition->doubledRules : definition->rules);
     }
 }

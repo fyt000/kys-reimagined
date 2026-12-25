@@ -50,13 +50,13 @@ constexpr AttributeBonus attributeBonuses[]{
     {"防禦百分比加成", "防禦", BattleAttribute::Defence, doubledPercentage, AttributeOperation::PercentAdd},
     {"速度百分比加成", "輕功", BattleAttribute::Speed, percentage, AttributeOperation::PercentAdd},
     {"控制抗性加成", "控制抗性", BattleAttribute::ControlResistance, doubledPercentage, AttributeOperation::PercentagePointAdd},
-    {"攻速加成", "攻速", BattleAttribute::AttackSpeed, percentage, AttributeOperation::PercentagePointAdd},
+    {"攻速加成", "攻速", BattleAttribute::AttackSpeed, doubledPercentage, AttributeOperation::PercentagePointAdd},
     {"回內加成", "內力回復量", BattleAttribute::MpRecoveryBonus, percentage, AttributeOperation::PercentagePointAdd},
     {"閃避率加成", "閃避率", BattleAttribute::DodgeChance, doubledPercentage},
     {"暴擊率加成", "暴擊率", BattleAttribute::CriticalChance, doubledPercentage},
     {"技能增傷", "武功傷害", BattleAttribute::SkillDamage, doubledPercentage},
-    {"技能反彈加成", BattleTerms::skillDamageReturnRatio, BattleAttribute::SkillReflectPercent, percentage},
-    {"格擋率加成", "格擋率", BattleAttribute::BlockChance, percentage},
+    {"技能反彈加成", BattleTerms::skillDamageReturnRatio, BattleAttribute::SkillReflectPercent, doubledPercentage},
+    {"格擋率加成", "格擋率", BattleAttribute::BlockChance, doubledPercentage},
     {"滑步機率加成", "滑步機率", BattleAttribute::DashChance, percentage},
     {"全隊生命加成", "全隊最大生命", BattleAttribute::MaxHp, points, AttributeOperation::FlatAdd, EffectSelectorKind::Allies},
     {"全隊攻擊加成", "全隊攻擊", BattleAttribute::Attack, points, AttributeOperation::FlatAdd, EffectSelectorKind::Allies},
@@ -469,7 +469,7 @@ struct LowHealthAttack : EffectFields
 struct ReceivedDamagePercent : EffectFields
 {
     static constexpr std::string_view Name = "承傷百分比修正";
-    int 百分比 = field({"百分比", -1000000, 1000000});
+    int 百分比 = magnitude({"百分比", -1000000, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {

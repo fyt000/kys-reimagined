@@ -445,25 +445,35 @@ TEST_CASE("Neigong doubling scales magnitudes once while preserving original def
 - {類型: 攻擊百分比加成, 百分比: 43}
 - {類型: 暴擊率加成, 百分比: 47}
 - {類型: 防禦百分比加成, 百分比: 53}
+- {類型: 攻速加成, 百分比: 15}
+- {類型: 技能反彈加成, 百分比: 21}
+- {類型: 格擋率加成, 百分比: 27}
 - {類型: 固定承傷修正, 點數: -59}
+- {類型: 承傷百分比修正, 百分比: -7}
 - {類型: 擊殺回血, 生命百分比: 61}
+- {類型: 定時生命回復, 間隔幀數: 75, 生命百分比: 3}
 - {類型: 命中忽略防禦, 忽略防禦百分比: 67}
 - {類型: 機率命中擊退, 機率百分比: 71, 距離單位: 73, 鎖定幀數: 79}
 )"), effects, rules, nextRuleId, "內功強度測試"));
     const auto doubled = doubledGameplayEffectRules(effects, rules);
     REQUIRE(doubled.size() == rules.size());
-    const std::array expected{123, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53};
+    const std::array expected{123, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 15, 21, 27};
     for (std::size_t i = 0; i < expected.size(); ++i)
     {
         CHECK(std::get<ModifyAttributeAction>(doubled[i].actions.front()).amount.flat == expected[i] * 2);
         CHECK(std::get<ModifyAttributeAction>(rules[i].actions.front()).amount.flat == expected[i]);
     }
-    CHECK(std::get<ModifyDamageAction>(doubled[11].actions.front()).amount.flat == -118);
-    CHECK(std::get<ChangeResourceAction>(doubled[12].actions.front()).amount.percent == 122);
-    CHECK(std::get<ModifyDamageAction>(doubled[13].actions.front()).amount.flat == 134);
-    CHECK(doubled[14].chancePct == 100);
-    CHECK(rules[14].chancePct == 71);
-    const auto& movement = std::get<ForceMoveAction>(doubled[14].actions.front());
+    CHECK(std::get<ModifyDamageAction>(doubled[14].actions.front()).amount.flat == -118);
+    CHECK(std::get<ModifyDamageAction>(doubled[15].actions.front()).amount.flat == -14);
+    CHECK(std::get<ModifyDamageAction>(rules[15].actions.front()).amount.flat == -7);
+    CHECK(std::get<ChangeResourceAction>(doubled[16].actions.front()).amount.percent == 122);
+    CHECK(std::get<ChangeResourceAction>(doubled[17].actions.front()).amount.percent == 6);
+    CHECK(std::get<ChangeResourceAction>(rules[17].actions.front()).amount.percent == 3);
+    CHECK(doubled[17].intervalFrames == 75);
+    CHECK(std::get<ModifyDamageAction>(doubled[18].actions.front()).amount.flat == 134);
+    CHECK(doubled[19].chancePct == 100);
+    CHECK(rules[19].chancePct == 71);
+    const auto& movement = std::get<ForceMoveAction>(doubled[19].actions.front());
     CHECK(movement.distanceUnits == 146);
     CHECK(movement.lockFrames == 158);
     for (std::size_t i = 0; i < rules.size(); ++i)
@@ -474,22 +484,28 @@ TEST_CASE("Neigong doubling scales magnitudes once while preserving original def
         CHECK(doubled[i].intervalFrames == rules[i].intervalFrames);
         CHECK(doubled[i].actions.size() == rules[i].actions.size());
     }
-    // 每次從不可變的原始定義編譯，另一隊與下一場不會再次翻倍。
+    // Recompiling from immutable definitions never double-scales across teams or subsequent battles.
     const auto again = doubledGameplayEffectRules(effects, rules);
     CHECK(std::get<ModifyAttributeAction>(again.front().actions.front()).amount.flat == 246);
     const auto plain = effects.front()->buildRules();
     CHECK(std::get<ModifyAttributeAction>(plain.front().actions.front()).amount.flat == 123);
 }
 
-TEST_CASE("High tier neigong doubling is an explicit setup rule with a player description",
+TEST_CASE("Low and mid tier neigong doubling is an explicit setup rule with a player description",
           "[chess][effects][named][neigong][management]")
 {
-    const auto rule = parseChessNonBattleRule(YAML::Load("{類型: 高階內功效果翻倍}"),
+    const auto rule = parseChessNonBattleRule(YAML::Load("{類型: 初階中階內功效果翻倍}"),
         [](std::string_view text) { return std::string(text); }, "內功規則測試", {});
     REQUIRE(rule);
-    CHECK(chessNonBattleRuleKind(*rule) == ChessNonBattleRuleKind::HighTierNeigongDoubling);
+    CHECK(chessNonBattleRuleKind(*rule) == ChessNonBattleRuleKind::LowMidTierNeigongDoubling);
     const std::array rules{*rule};
-    CHECK(doublesHighTierNeigong(rules));
-    CHECK_FALSE(doublesHighTierNeigong({}));
-    CHECK(chessNonBattleRuleDescription(*rule).contains("紫色／傳說內功效果翻倍"));
+    CHECK(doublesLowMidTierNeigong(rules));
+    CHECK_FALSE(doublesLowMidTierNeigong({}));
+    CHECK(isLowMidTierNeigong(1));
+    CHECK(isLowMidTierNeigong(2));
+    CHECK_FALSE(isLowMidTierNeigong(3));
+    CHECK_FALSE(isLowMidTierNeigong(4));
+    CHECK(chessNonBattleRuleDescription(*rule).contains("初階／中階內功效果翻倍"));
+    CHECK_FALSE(parseChessNonBattleRule(YAML::Load("{類型: 高階內功效果翻倍}"),
+        [](std::string_view text) { return std::string(text); }, "舊規則測試", {}));
 }

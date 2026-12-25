@@ -663,9 +663,9 @@ NonBattleRuleContentView nonBattleRuleContentView(const ChessNonBattleRule& rule
             {
                 return {static_cast<int>(ChessNonBattleRuleKind::DeploymentCapacity), {}, 1, 0, 0};
             }
-            else if constexpr (std::is_same_v<T, HighTierNeigongDoublingRule>)
+            else if constexpr (std::is_same_v<T, LowMidTierNeigongDoublingRule>)
             {
-                return {static_cast<int>(ChessNonBattleRuleKind::HighTierNeigongDoubling), {}, 0, 0, 0};
+                return {static_cast<int>(ChessNonBattleRuleKind::LowMidTierNeigongDoubling), {}, 0, 0, 0};
             }
             else
             {

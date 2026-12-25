@@ -34,7 +34,7 @@ struct BattleSetupComboThreshold
     int count = 0;
     std::vector<EffectRule> rules;
     FightWinGrowthRule fightWinGrowth;
-    bool doubleHighTierNeigong = false;
+    bool doubleLowMidTierNeigong = false;
 };
 
 struct BattleSetupComboDefinition

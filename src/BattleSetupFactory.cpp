@@ -147,7 +147,7 @@ void appendDefinitions(
                 threshold.count,
                 threshold.rules,
                 sumFightWinGrowth(threshold.managementRules),
-                doublesHighTierNeigong(threshold.managementRules),
+                doublesLowMidTierNeigong(threshold.managementRules),
             });
         }
         setup.comboDefinitions.push_back(std::move(definition));
@@ -176,7 +176,7 @@ void appendDefinitions(
             neigong.magicId,
             neigong.rules,
             neigong.tier,
-            (neigong.tier == 3 || neigong.tier == 4)
+            isLowMidTierNeigong(neigong.tier)
                 ? doubledGameplayEffectRules(neigong.effects, neigong.rules) : std::vector<EffectRule>{},
         });
     }

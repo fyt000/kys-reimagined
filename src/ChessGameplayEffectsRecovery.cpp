@@ -351,7 +351,7 @@ struct PeriodicHealthRecovery : EffectFields
 {
     static constexpr std::string_view Name = "定時生命回復";
     int 間隔幀數 = field({"間隔幀數", 1, 1000000});
-    int 生命百分比 = field({"生命百分比", 0, 1000000});
+    int 生命百分比 = magnitude({"生命百分比", 0, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {

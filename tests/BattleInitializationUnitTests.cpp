@@ -943,14 +943,14 @@ TEST_CASE("Shendiao low health buffs only other allied combo members including w
     }
 }
 
-TEST_CASE("Six member inner force synergy doubles only owned high tier neigong for its contributors",
+TEST_CASE("Six member inner force synergy doubles only owned low and mid tier neigong for its contributors",
           "[battle][initialization][neigong][regression]")
 {
     BattleSetup input;
     input.rules = makeHadesBattleRuntimeRules(36.0, 18);
     input.comboDefinitions.push_back({
         .id = 7, .name = "內勁測試", .memberRoleIds = {1001, 1002, 1003, 1004, 1005, 1006},
-        .thresholds = {{.count = 6, .doubleHighTierNeigong = true}}});
+        .thresholds = {{.count = 6, .doubleLowMidTierNeigong = true}}});
     input.equipmentDefinitions.push_back({.itemId = 777, .countsAsComboNames = {"內勁測試"}});
     const std::array<std::string, 4> configured{
         "[{類型: 攻擊加成, 點數: 7}]", "[{類型: 防禦加成, 點數: 11}]",
@@ -965,8 +965,8 @@ TEST_CASE("Six member inner force synergy doubles only owned high tier neigong f
         input.obtainedNeigongMagicIdsByTeam[0].push_back(9000 + tier);
         input.obtainedNeigongMagicIdsByTeam[1].push_back(9000 + tier);
     }
-    // 已定義但未獲得的高階內功不可套用。
-    auto unowned = input.neigongDefinitions.back();
+    // Defined but unowned low-tier neigong must not be applied.
+    auto unowned = input.neigongDefinitions.front();
     unowned.magicId = 9999;
     input.neigongDefinitions.push_back(std::move(unowned));
     for (int id = 1; id <= 13; ++id)
@@ -983,10 +983,10 @@ TEST_CASE("Six member inner force synergy doubles only owned high tier neigong f
         const auto& unit = runtime.units.require(id);
         const bool doubled = id <= 6 || id == 8;
         INFO("棋子 " << id);
-        CHECK(unit.stats.attack == 37);
-        CHECK(unit.stats.defence == 31);
-        CHECK(unit.stats.speed == (doubled ? 66 : 53));
-        CHECK(unit.vitals.maxHp == (doubled ? 154 : 137));
+        CHECK(unit.stats.attack == (doubled ? 44 : 37));
+        CHECK(unit.stats.defence == (doubled ? 42 : 31));
+        CHECK(unit.stats.speed == 53);
+        CHECK(unit.vitals.maxHp == 137);
         CHECK(unit.vitals.hp == unit.vitals.maxHp);
     }
 }
