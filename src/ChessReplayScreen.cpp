@@ -607,6 +607,8 @@ void Viewer::drawBoard()
     if (!enemies_.empty()) label(enemies_, 16, 104, 480, context, 610);
     if (move && move->type == Action::SetPositionSwapEnabled)
         label(state().options.positionSwapEnabled ? "戰前換位已開啟" : "戰前換位已關閉", 18, 596, 338, context);
+    if (move && move->type == Action::SetBanCompletedThreeStar)
+        label(state().options.banCompletedThreeStar ? "滿星不刷已開啟" : "滿星不刷已關閉", 18, 596, 338, context);
     const UiRect shopState{720, 468, 160, 40};
     controlLabel(shopState, state().shopLocked ? "已鎖定" : "未鎖定", 18,
         state().shopLocked ? gold : muted, Icon::Lock);

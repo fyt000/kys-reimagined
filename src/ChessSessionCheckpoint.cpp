@@ -153,9 +153,7 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
         if (!backbone || !content.role(roleId) || state.bannedRoleIds.contains(roleId)
             || !std::ranges::contains(content.poolRoleIds(), roleId)
             || content.effectiveTier(roleId, state.backboneConvertedRoleId) != talent.targetTier
-            || std::ranges::any_of(state.roster, [&](const auto& entry) {
-                return entry.second.roleId == roleId && entry.second.star == 3;
-            })) return ChessCheckpointError::UnrepresentableSnapshot;
+            || ChessManagementRules::hasCompletedThreeStar(state, roleId)) return ChessCheckpointError::UnrepresentableSnapshot;
     }
     if (state.phase == ChessSessionPhase::BattlePreparation
         && (!state.preparedBattle || state.preparedBattle->kind == PreparedChessBattleKind::Standalone

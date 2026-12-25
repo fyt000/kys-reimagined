@@ -37,10 +37,10 @@ ChessShopOddsAnalysis queryChessShopOdds(
     assert(level >= 0 && level < static_cast<int>(content.balance().shopWeights.size()));
     ChessShopOddsAnalysis result;
     result.level = level;
+    const auto candidatesByTier = ChessManagementRules::shopCandidatesByTier(state, content, level);
     for (int tier = 1; tier <= 5; ++tier)
     {
-        const auto candidates = ChessManagementRules::shopCandidatesForTier(state, content, tier);
-        if (!candidates.empty())
+        if (!candidatesByTier[tier - 1].empty())
         {
             result.totalEffectiveWeight += content.balance().shopWeights[level][tier - 1];
         }
@@ -50,7 +50,7 @@ ChessShopOddsAnalysis queryChessShopOdds(
         ChessShopTierOddsAnalysis tierAnalysis;
         tierAnalysis.tier = tier;
         tierAnalysis.configuredWeight = content.balance().shopWeights[level][tier - 1];
-        tierAnalysis.availableRoleIds = ChessManagementRules::shopCandidatesForTier(state, content, tier);
+        tierAnalysis.availableRoleIds = candidatesByTier[tier - 1];
         if (!tierAnalysis.availableRoleIds.empty() && result.totalEffectiveWeight > 0)
         {
             tierAnalysis.probability = static_cast<double>(tierAnalysis.configuredWeight)
@@ -58,7 +58,9 @@ ChessShopOddsAnalysis queryChessShopOdds(
         }
         result.tiers.push_back(std::move(tierAnalysis));
     }
-    result.poolNote = "機率只在目前仍有候選角色的費用層級間重新正規化；候選已排除禁棋及本次刷新避免立即重複的角色";
+    result.poolNote = state.options.banCompletedThreeStar
+        ? "機率只在目前仍有候選角色的費用層級間重新正規化；候選已排除禁棋、已滿三星角色及本次刷新避免立即重複的角色（若全數耗盡則依序放寬）"
+        : "機率只在目前仍有候選角色的費用層級間重新正規化；候選已排除禁棋及本次刷新避免立即重複的角色";
     return result;
 }
 

@@ -418,13 +418,14 @@ void ChessSelectionScreen::compose()
     {
         const int tabW = std::max(88, Font::getTextDrawSize(headerTab.label) * 9 + (headerTab.icon ? 44 : 28));
         const UiRect tabFrame{ headerCursorX, 20, tabW, 44 };
-        controls_.button("header:" + headerTab.label, tabFrame, headerTab.label, [this, &headerTab] {
-            if (!headerTab.selected)
+        auto& ctrl = controls_.button("header:" + headerTab.label, tabFrame, headerTab.label, [this, &headerTab] {
+            if (headerTab.toggle || !headerTab.selected)
             {
                 headerTab.choose();
                 complete(-1);
             }
         }, {.icon = headerTab.icon, .selected = headerTab.selected});
+        if (!headerTab.tooltip.empty()) ctrl.tooltip = headerTab.tooltip;
         headerCursorX += tabW + 8;
     }
     const bool nested = inspection_ || expanded();

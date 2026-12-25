@@ -673,3 +673,81 @@ TEST_CASE("experience purchase and selling use configured economy", "[chess][ses
     CHECK(session.state().roster.empty());
     CHECK(session.state().money == 95);
 }
+
+TEST_CASE("ban completed three-star option excludes 3-star and 4-star roles without using ban slots",
+          "[chess][management][shop][ban-three-star]")
+{
+    ChessGameContentData data;
+    data.balance.shopSlotCount = 2;
+    data.balance.banBaseCount = 2;
+    for (auto& row : data.balance.shopWeights) row = {100, 0, 0, 0, 0};
+    for (int id : {10, 20, 30})
+    {
+        ChessRoleDefinition role;
+        role.ID = id;
+        role.Name = std::format("棋子{}", id);
+        role.Cost = 1;
+        data.roles.emplace(id, role);
+        data.poolRoleIds.push_back(id);
+    }
+    const ChessGameContent content(std::move(data));
+
+    ChessSessionState state;
+    CHECK(state.options.banCompletedThreeStar);
+    state.roster.emplace(1, ChessSessionPiece{.instanceId = 1, .roleId = 10, .star = 3});
+    state.roster.emplace(2, ChessSessionPiece{.instanceId = 2, .roleId = 20, .star = 4});
+
+    // Only role 30 remains eligible while option is ON; manual ban list stays untouched.
+    CHECK(ChessManagementRules::shopCandidatesForTier(state, content, 1) == std::vector<int>{30});
+    CHECK(state.bannedRoleIds.empty());
+
+    // Toggling OFF immediately restores 3-star and 4-star roles to shop candidates.
+    ChessRunRandom random(7);
+    std::vector<ChessSemanticEvent> events;
+    ChessManagementRules::apply(state, content, random,
+        {.type = ChessActionType::SetBanCompletedThreeStar, .value = false}, events);
+    CHECK_FALSE(state.options.banCompletedThreeStar);
+    CHECK(ChessManagementRules::shopCandidatesForTier(state, content, 1) == std::vector<int>{10, 20, 30});
+
+    // Toggling back ON and selling the 3-star role restores only the sold role.
+    ChessManagementRules::apply(state, content, random,
+        {.type = ChessActionType::SetBanCompletedThreeStar, .value = true}, events);
+    state.roster.erase(1);
+    CHECK(ChessManagementRules::shopCandidatesForTier(state, content, 1) == std::vector<int>{10, 30});
+
+    // When all unbanned roles are >=3-star, fallback prevents an empty shop.
+    state.roster.emplace(3, ChessSessionPiece{.instanceId = 3, .roleId = 10, .star = 3});
+    state.roster.emplace(4, ChessSessionPiece{.instanceId = 4, .roleId = 30, .star = 3});
+    ChessManagementRules::refreshShop(state, content, random);
+    CHECK(state.shop.size() == 2);
+}
+
+TEST_CASE("ban completed three-star option round-trips through replay and checkpoint",
+          "[chess][session][replay][checkpoint][ban-three-star]")
+{
+    const auto content = managementContent();
+    ChessGameSession session(content, 42, ChessSessionOptions{.banCompletedThreeStar = false});
+    CHECK_FALSE(session.state().options.banCompletedThreeStar);
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::SetBanCompletedThreeStar, .value = true}).accepted);
+    CHECK(session.state().options.banCompletedThreeStar);
+
+    const auto exported = session.exportReplay();
+    REQUIRE(exported);
+    const std::string jsonl = serializeChessReplayJsonl(*exported);
+    ChessReplayJsonError jsonError;
+    const auto parsed = parseChessReplayJsonl(jsonl, jsonError);
+    REQUIRE(parsed);
+    CHECK_FALSE(parsed->header.options.banCompletedThreeStar);
+    const auto audit = ChessReplayVerifier::audit(content, *parsed);
+    CHECK(audit.verification.valid);
+
+    const auto checkpoint = ChessSessionCheckpoint::capture(session, 1, "toggle");
+    const std::string saved = checkpoint.serializeJson();
+    ChessCheckpointError loadError = ChessCheckpointError::None;
+    const auto loaded = ChessSessionCheckpoint::parseJson(saved, loadError);
+    REQUIRE(loaded);
+    CHECK(loadError == ChessCheckpointError::None);
+    ChessGameSession restored(content, 1);
+    CHECK(loaded->restore(restored) == ChessCheckpointError::None);
+    CHECK(restored.state().options.banCompletedThreeStar);
+}

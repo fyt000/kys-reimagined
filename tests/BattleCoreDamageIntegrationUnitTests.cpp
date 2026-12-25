@@ -1453,6 +1453,36 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_TransferredAntiComboDeathAoeUsesTypedR
     CHECK(state.pending.attacks[0].initial.scriptedStunFrames == 6);
 }
 
+TEST_CASE("BattleFrameRunner_AdvanceFrame_AntiComboTransferPrefersHigherCostThenHigherStarDuplicate",
+          "[battle][core][ownership][anti]")
+{
+    auto state = testBattle({
+        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
+        runtimeUnitSnapshot(1, 1, 10, { 120, 100, 0 }),
+        runtimeUnitSnapshot(2, 1, 80, { 140, 100, 0 }),
+        runtimeUnitSnapshot(3, 1, 80, { 160, 100, 0 }),
+        runtimeUnitSnapshot(4, 1, 80, { 180, 100, 0 }),
+    });
+    state.antiCombo.ids.insert(23);
+    state.units.require(1).cost = 5;
+    state.units.require(1).star = 3;
+    state.units.require(2).cost = 5;
+    state.units.require(2).star = 1;
+    state.units.require(3).cost = 5;
+    state.units.require(3).star = 2;
+    state.units.require(4).cost = 2;
+    state.units.require(4).star = 3;
+    for (int id : {1, 2, 3, 4}) state.units.require(id).comboFacts.addMember(23);
+    state.units.require(1).comboFacts.addApplied(23);
+    queueDamage(state, 0, 1, 20);
+
+    runBattleFrame(state);
+
+    CHECK_FALSE(state.units.require(2).comboFacts.hasApplied(23));
+    CHECK(state.units.require(3).comboFacts.hasApplied(23));
+    CHECK_FALSE(state.units.require(4).comboFacts.hasApplied(23));
+}
+
 TEST_CASE("BattleFrameRunner_SummonedCloneDoesNotTransferAntiComboOwnership", "[battle][core][ownership][clone]")
 {
     auto state = testBattle({

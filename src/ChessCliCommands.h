@@ -20,7 +20,7 @@ struct ChessCliActionCommand
     std::string_view arguments;
 };
 
-inline constexpr std::array<ChessCliActionCommand, 21> kChessCliActionCommands{{
+inline constexpr std::array<ChessCliActionCommand, 22> kChessCliActionCommands{{
     {ChessActionType::BuyShopSlot, "buy", "<商店欄位>"},
     {ChessActionType::RefreshShop, "refresh", {}},
     {ChessActionType::SetShopLocked, "lock", "<on|off>"},
@@ -32,6 +32,7 @@ inline constexpr std::array<ChessCliActionCommand, 21> kChessCliActionCommands{{
     {ChessActionType::Equip, "equip", "<裝備 ID> <棋子 ID>"},
     {ChessActionType::BuyLegendaryEquipment, "legendary", "<裝備項目 ID>"},
     {ChessActionType::SetPositionSwapEnabled, "position_swap", "<on|off>"},
+    {ChessActionType::SetBanCompletedThreeStar, "ban_three_star", "<on|off>"},
     {ChessActionType::RerollEnemySeed, "reroll_enemy", {}},
     {ChessActionType::PrepareBattle, "prepare", {}},
     {ChessActionType::ChooseMap, "map", "<地圖 ID>"},

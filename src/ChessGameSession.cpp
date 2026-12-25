@@ -492,6 +492,7 @@ std::vector<ChessLegalActionDescriptor> ChessGameSession::legalActions() const
         }
     }
     result.push_back({ChessActionType::SetPositionSwapEnabled});
+    result.push_back({ChessActionType::SetBanCompletedThreeStar});
     action = {};
     action.type = ChessActionType::RerollEnemySeed;
     if (validateAction(action) == ChessRuleErrorCode::None)

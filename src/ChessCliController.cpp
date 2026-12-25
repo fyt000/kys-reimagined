@@ -466,6 +466,7 @@ std::string ChessCliController::executeInteractive(
         break;
     case ChessActionType::SetShopLocked:
     case ChessActionType::SetPositionSwapEnabled:
+    case ChessActionType::SetBanCompletedThreeStar:
     {
         std::string valueText;
         stream >> valueText;

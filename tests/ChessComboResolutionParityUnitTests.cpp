@@ -188,7 +188,7 @@ BattleRuntimeUnits initializedUnits(
 
 }
 
-TEST_CASE("combo resolution preserves last-instance star ordering for duplicate roles in both paths",
+TEST_CASE("combo resolution preserves highest-star counting for duplicate roles in both paths",
           "[chess][combo][parity][battle]")
 {
     const std::vector<TestPiece> pieces{
@@ -209,12 +209,46 @@ TEST_CASE("combo resolution preserves last-instance star ordering for duplicate 
     const auto progress = evaluateChessComboProgress(state, *content, content->combos().front());
     CHECK(progress.memberRoleIds == std::set<int>{10});
     CHECK(progress.physicalCount == 1);
-    CHECK(progress.effectiveCount == 1);
-    CHECK(progress.activeThresholdIndex == -1);
+    CHECK(progress.effectiveCount == 2);
+    CHECK(progress.activeThresholdIndex == 0);
 
     const auto units = initializedUnits(pieces, combo);
-    CHECK(units.require(1).stats.attack == 15);
-    CHECK(units.require(2).stats.attack == 0);
+    CHECK(units.require(1).stats.attack == 24);
+    CHECK(units.require(2).stats.attack == 9);
+}
+
+TEST_CASE("anti-combo resolution grants only one highest-star duplicate unit initially",
+          "[chess][combo][parity][battle][anti][regression]")
+{
+    const std::vector<TestPiece> pieces{
+        {1, 20, 1, 4},
+        {2, 20, 3, 4},
+        {3, 10, 2, 2},
+    };
+    const auto combo = testCombo(
+        9,
+        "獨行",
+        {10, 20},
+        1,
+        attributeRule(BattleAttribute::MaxHp, 17),
+        true);
+    const auto content = testContent(pieces, combo);
+    const auto state = sessionState(pieces);
+
+    const auto progress = evaluateChessComboProgress(state, *content, content->combos().front());
+    CHECK(progress.memberRoleIds == std::set<int>{20});
+    CHECK(progress.physicalCount == 1);
+    CHECK(progress.effectiveCount == 1);
+    REQUIRE(progress.contributions.size() == 1);
+    CHECK(progress.contributions.front().unitIds == std::vector<int>{2});
+
+    const auto units = initializedUnits(pieces, combo);
+    CHECK_FALSE(units.require(1).comboFacts.hasApplied(9));
+    CHECK(units.require(2).comboFacts.hasApplied(9));
+    CHECK_FALSE(units.require(3).comboFacts.hasApplied(9));
+    CHECK(units.require(1).vitals.maxHp == 100);
+    CHECK(units.require(2).vitals.maxHp == 677);
+    CHECK(units.require(3).vitals.maxHp == 380);
 }
 
 TEST_CASE("equipment combo substitution resolves the same role-restricted members in both paths",

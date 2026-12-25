@@ -108,6 +108,8 @@ struct ChessSelectionHeaderTab
     std::function<void()> choose;
     bool selected{};
     std::optional<ChessUiStyle::Icon> icon;
+    bool toggle{};
+    std::string tooltip;
 };
 
 struct ChessSelection
@@ -143,7 +145,7 @@ ChessSelection chessProtagonistLessonSelection(
     bool ultimate, int focusTeacherInstanceId = -1);
 ChessSelection chessRecordedLessonSelection(const ChessGameSession& session, std::string_view rewardId);
 ChessSelection chessChallengeSelection(const ChessGameSession& session);
-ChessSelection chessBanSelection(const ChessGameSession& session);
+ChessSelection chessBanSelection(const ChessGameSession& session, bool* toggleBanThreeStar = nullptr);
 ChessSelection chessEquipmentSelection(const ChessGameSession& session, bool& visitShop);
 ChessSelection chessLegendarySelection(const ChessGameSession& session);
 ChessSelection chessEquipTargetSelection(const ChessGameSession& session, bool* unequip = nullptr);

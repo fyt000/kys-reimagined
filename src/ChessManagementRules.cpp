@@ -79,9 +79,7 @@ void resolveStarMilestones(ChessSessionState& state, const ChessGameContent& con
     if (state.talent != ChessTalentId::Backbone) return;
     const auto& talent = content.balance().talent(state.talent);
     const auto hasThreeStar = [&](int roleId) {
-        return std::ranges::any_of(state.roster, [&](const auto& entry) {
-            return entry.second.roleId == roleId && entry.second.star == 3;
-        });
+        return ChessManagementRules::hasCompletedThreeStar(state, roleId);
     };
     cancelShopGuarantees(state, hasThreeStar, events);
     for (const auto& milestone : milestones)
@@ -210,7 +208,9 @@ void mergeAvailablePieces(
 std::vector<int> candidatesForTier(
     const ChessSessionState& state,
     const ChessGameContent& content,
-    int tier)
+    int tier,
+    bool ignoreRejected = false,
+    bool ignoreCompletedThreeStar = false)
 {
     std::vector<int> preferred;
     for (const int roleId : content.poolRoleIds())
@@ -221,7 +221,12 @@ std::vector<int> candidatesForTier(
         {
             continue;
         }
-        if (tier <= 4 && state.rejectedRoleIds.contains(roleId))
+        if (!ignoreCompletedThreeStar && state.options.banCompletedThreeStar
+            && ChessManagementRules::hasCompletedThreeStar(state, roleId))
+        {
+            continue;
+        }
+        if (!ignoreRejected && tier <= 4 && state.rejectedRoleIds.contains(roleId))
         {
             continue;
         }
@@ -238,11 +243,10 @@ void generateShop(ChessSessionState& state, const ChessGameContent& content, Che
     state.shop.reserve(balance.shopSlotCount);
     for (int slot = 0; slot < balance.shopSlotCount; ++slot)
     {
-        std::array<std::vector<int>, 5> candidates;
+        const auto candidates = ChessManagementRules::shopCandidatesByTier(state, content, state.level);
         int totalWeight = 0;
         for (int tier = 1; tier <= 5; ++tier)
         {
-            candidates[tier - 1] = candidatesForTier(state, content, tier);
             if (!candidates[tier - 1].empty())
             {
                 totalWeight += balance.shopWeights[state.level][tier - 1];
@@ -399,13 +403,49 @@ int ChessManagementRules::maximumBanCount(const ChessSessionState& state, const 
     return count;
 }
 
+bool ChessManagementRules::hasCompletedThreeStar(const ChessSessionState& state, int roleId)
+{
+    return std::ranges::any_of(state.roster, [&](const auto& entry) {
+        return entry.second.roleId == roleId && entry.second.star >= 3;
+    });
+}
+
+std::array<std::vector<int>, 5> ChessManagementRules::shopCandidatesByTier(
+    const ChessSessionState& state,
+    const ChessGameContent& content,
+    int level)
+{
+    const auto& weights = content.balance().shopWeights[level];
+    const auto collect = [&](bool ignoreRejected, bool ignoreCompletedThreeStar) {
+        std::array<std::vector<int>, 5> result;
+        int totalWeight = 0;
+        for (int tier = 1; tier <= 5; ++tier)
+        {
+            result[tier - 1] = candidatesForTier(state, content, tier, ignoreRejected, ignoreCompletedThreeStar);
+            if (!result[tier - 1].empty())
+            {
+                totalWeight += weights[tier - 1];
+            }
+        }
+        return std::pair{std::move(result), totalWeight};
+    };
+
+    if (auto [strict, weight] = collect(false, false); weight > 0) return std::move(strict);
+    if (state.options.banCompletedThreeStar && collect(true, false).second == 0)
+    {
+        if (auto [relaxedThreeStar, weight] = collect(false, true); weight > 0) return std::move(relaxedThreeStar);
+        if (auto [relaxedAll, weight] = collect(true, true); weight > 0) return std::move(relaxedAll);
+    }
+    return {};
+}
+
 std::vector<int> ChessManagementRules::shopCandidatesForTier(
     const ChessSessionState& state,
     const ChessGameContent& content,
     int tier)
 {
     assert(tier >= 1 && tier <= 5);
-    return candidatesForTier(state, content, tier);
+    return shopCandidatesByTier(state, content, state.level)[tier - 1];
 }
 
 int ChessManagementRules::pieceValue(
@@ -621,6 +661,7 @@ ChessRuleErrorCode ChessManagementRules::validate(
             : ChessRuleErrorCode::None;
     }
     case ChessActionType::SetPositionSwapEnabled:
+    case ChessActionType::SetBanCompletedThreeStar:
         return ChessRuleErrorCode::None;
     case ChessActionType::RerollEnemySeed:
         return state.money < balance.enemyRerollCost
@@ -830,6 +871,10 @@ void ChessManagementRules::apply(
     case ChessActionType::SetPositionSwapEnabled:
         state.options.positionSwapEnabled = action.value;
         events.push_back({ChessSemanticEventType::PositionSwapOptionChanged, {}, {}, action.value ? 1 : 0, {}});
+        return;
+    case ChessActionType::SetBanCompletedThreeStar:
+        state.options.banCompletedThreeStar = action.value;
+        events.push_back({ChessSemanticEventType::BanCompletedThreeStarOptionChanged, {}, {}, action.value ? 1 : 0, {}});
         return;
     case ChessActionType::RerollEnemySeed:
     {

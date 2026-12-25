@@ -75,22 +75,17 @@ inline ChessShopRowEmphasis chessShopRowEmphasis(const ChessSessionState& state,
         return ChessShopRowEmphasis::Merge;
     }
 
-    int matchingPieces = 0;
-    bool hasOtherStarPiece = false;
+    bool hasUnfinishedCopy = false;
     for (const auto& entry : state.roster)
     {
         const auto& piece = entry.second;
-        if (piece.roleId == roleId)
+        if (piece.roleId == roleId && piece.star < 3)
         {
-            ++matchingPieces;
-            hasOtherStarPiece = hasOtherStarPiece || piece.star < 3;
+            hasUnfinishedCopy = true;
+            break;
         }
     }
-    if (matchingPieces == 0 || (matchingPieces == 1 && !hasOtherStarPiece))
-    {
-        return ChessShopRowEmphasis::None;
-    }
-    return ChessShopRowEmphasis::Owned;
+    return hasUnfinishedCopy ? ChessShopRowEmphasis::Owned : ChessShopRowEmphasis::None;
 }
 
 inline ChessMenuOutlineStyle chessShopRowOutlineStyle(ChessShopRowEmphasis emphasis)

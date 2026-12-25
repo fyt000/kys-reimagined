@@ -392,13 +392,23 @@ UiTask<> ChessGuiSessionAdapter::showBanManagement(UiFlow& ui)
     ChessSelectionPosition position;
     while (!forced || (state.phase == ChessSessionPhase::RewardChoice && state.pendingRewards.front().id == reward))
     {
-        auto menu = chessBanSelection(session_);
+        bool toggleBanThreeStar{};
+        auto menu = chessBanSelection(session_, forced ? nullptr : &toggleBanThreeStar);
         if (menu.cards.empty())
         {
             co_await showChessMessage(ui, "尚未遇到可封禁的棋子；商店出現的角色會收錄到封禁清單");
             co_return;
         }
         const int choice = co_await runChessSelection(ui, std::move(menu), &position);
+        if (toggleBanThreeStar)
+        {
+            const auto result = submitGuiAction(ui, {
+                .type = ChessActionType::SetBanCompletedThreeStar,
+                .value = !state.options.banCompletedThreeStar,
+            });
+            if (!result.accepted) co_await showChessMessage(ui, result.description);
+            continue;
+        }
         if (choice < 0 && !forced) co_return;
         const auto result = submitGuiAction(ui, choice < 0 ? ChessAction{.type = ChessActionType::SkipForcedBans}
             : ChessAction{.type = ChessActionType::AddBan, .roleId = choice});
@@ -910,7 +920,21 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
             }
             else
             {
-                co_await showBattleCompletionMessage(ui, session_, actionResult, prepared.kind == PreparedChessBattleKind::Challenge ? "挑戰失敗！請調整陣容後再試" : "戰鬥失敗！請調整陣容後再試");
+                std::string message = prepared.kind == PreparedChessBattleKind::Challenge
+                    ? "挑戰失敗！請調整陣容後再試"
+                    : "戰鬥失敗！請調整陣容後再試";
+                if (prepared.kind == PreparedChessBattleKind::Campaign && !session_.state().campaignComplete)
+                {
+                    const auto& challenges = session_.content().balance().challenges;
+                    const std::size_t earlyCount = std::min<std::size_t>(5, challenges.size());
+                    const bool hasEarlyChallenge = std::any_of(challenges.begin(), challenges.begin() + earlyCount,
+                        [&](const auto& ch) { return !session_.state().completedChallengeNames.contains(ch.name); });
+                    if (hasEarlyChallenge)
+                    {
+                        message += "\n\n提示：卡關時可先挑戰「遠征挑戰」中的早期關卡，首勝可領取金幣、內功、升星或裝備以強化陣容。";
+                    }
+                }
+                co_await showBattleCompletionMessage(ui, session_, actionResult, message);
             }
             continue;
         }

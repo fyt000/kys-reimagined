@@ -820,3 +820,21 @@ TEST_CASE("post-battle and loading tips match outcome, battle kind, and progress
     REQUIRE_FALSE(chessLoadingTips().empty());
     CHECK(std::ranges::any_of(chessLoadingTips(), [](std::string_view tip) { return tip.contains("天賦保底除外"); }));
 }
+
+TEST_CASE("shop row emphasis highlights owned roles only when an unfinished copy exists", "[chess][menu-formatting][shop]")
+{
+    ChessSessionState state;
+    CHECK(chessShopRowEmphasis(state, 10) == ChessShopRowEmphasis::None);
+
+    state.roster.emplace(1, ChessSessionPiece{.instanceId = 1, .roleId = 10, .star = 3});
+    CHECK(chessShopRowEmphasis(state, 10) == ChessShopRowEmphasis::None);
+
+    state.roster.emplace(2, ChessSessionPiece{.instanceId = 2, .roleId = 10, .star = 3});
+    CHECK(chessShopRowEmphasis(state, 10) == ChessShopRowEmphasis::None);
+
+    state.roster.emplace(3, ChessSessionPiece{.instanceId = 3, .roleId = 10, .star = 1});
+    CHECK(chessShopRowEmphasis(state, 10) == ChessShopRowEmphasis::Owned);
+
+    state.roster.emplace(4, ChessSessionPiece{.instanceId = 4, .roleId = 10, .star = 1});
+    CHECK(chessShopRowEmphasis(state, 10) == ChessShopRowEmphasis::Merge);
+}

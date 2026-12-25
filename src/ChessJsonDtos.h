@@ -129,6 +129,7 @@ struct NewParams
     std::string seed = "0x0000000000000001";
     std::string detail = "compact";
     std::optional<bool> position_swap_enabled;
+    std::optional<bool> ban_completed_three_star;
 };
 
 struct ResumeParams
@@ -877,6 +878,7 @@ struct ObservationDto
     int fight{ };
     bool campaign_complete{ };
     std::optional<bool> shop_locked;
+    std::optional<bool> ban_completed_three_star;
     std::optional<bool> free_shop_refresh_available;
     std::optional<int> free_shop_refresh_granted_fight;
     std::vector<ShopSlotDto> shop;

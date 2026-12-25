@@ -23,7 +23,8 @@ BattleRuntimeUnitRecord* nextOwner(BattleRuntimeState& state, int team, int comb
         if (candidate.team != team || !candidate.comboFacts.isMember(comboId)
             || candidate.comboFacts.hasApplied(comboId))
             continue;
-        if (!best || candidate.cost > best->cost)
+        if (!best || candidate.cost > best->cost
+            || (candidate.cost == best->cost && candidate.star > best->star))
             best = &candidate;
     }
     return best;

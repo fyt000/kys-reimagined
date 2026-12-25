@@ -176,7 +176,7 @@ std::vector<ChessTip> buildChessPreparationTips(
     if (bansEnabled)
     {
         tips.push_back({"bans", "禁棋壓縮棋池",
-            "點頂列「禁」或商店檢視器的「封禁」淘汰不要的角色，可永久壓縮棋池、提高抽到核心牌的機率。"});
+            "點頂列「禁」或商店檢視器的「封禁」淘汰不要的角色，可永久壓縮棋池；滿三星角色預設不刷出，也可於「禁」內切換。"});
     }
 
     if (!state.campaignComplete)

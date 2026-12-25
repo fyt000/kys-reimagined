@@ -42,6 +42,7 @@ constexpr std::string_view kNewGameSchema = R"({
         "difficulty":{"type":"string","enum":["easy","normal","hard"],"default":"normal"},
         "seed":{"type":"string","pattern":"^0x[0-9a-fA-F]{16}$","default":"0x0000000000000001","description":"0x 前綴加上固定 16 位十六進位數字，例如 0x000000000000BEEF"},
         "position_swap_enabled":{"type":"boolean","default":true},
+        "ban_completed_three_star":{"type":"boolean","default":true},
         "detail":{"type":"string","enum":["compact","full"],"default":"compact"}
     },
     "additionalProperties":false
@@ -455,6 +456,10 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
         if (params->position_swap_enabled)
         {
             options.positionSwapEnabled = *params->position_swap_enabled;
+        }
+        if (params->ban_completed_three_star)
+        {
+            options.banCompletedThreeStar = *params->ban_completed_three_star;
         }
         session_ = std::make_unique<ChessGameSession>(std::move(content), *seed, options);
         return response(request->id, true, writeJson(sessionObservationDto(*session_, saves_, *detail)));

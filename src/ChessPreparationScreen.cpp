@@ -684,9 +684,9 @@ void ChessPreparationScreen::header()
 
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
     const std::string banTooltip = remainingBans
-        ? std::format("管理已見角色的永久封禁，括號內為剩餘名額{}",
+        ? std::format("管理已見角色的永久封禁（括號內為剩餘名額{}）與「滿星不刷」開關",
             cfg.banCountPerLevel > 0 ? std::format(" · 每升級 +{}", cfg.banCountPerLevel) : "")
-        : std::format("封禁名額已滿 · 查看已封禁角色{}",
+        : std::format("封禁名額已滿 · 查看已封禁角色或切換「滿星不刷」{}",
             cfg.banCountPerLevel > 0 ? std::format(" · 升級可再 +{}", cfg.banCountPerLevel) : "");
     button("bans", { 980, 14, 106, 44 }, std::format("禁({})", remainingBans), menu(&Controller::showBanManagement),
         {.tooltip = banTooltip,
@@ -1057,6 +1057,10 @@ void ChessPreparationScreen::shop()
     pager({shop_.x + 150, shop_.y + 6, 200, 44}, shopPages_, "shop");
     auto offers = UiGeometry::inset(shop_, 12, 10);
     UiGeometry::takeTop(offers, 42);
+    if (count == 0)
+    {
+        label("目前無可刷新角色，可在頂列「禁」檢視封禁或關閉「滿星不刷」", 18, offers.x + 12, offers.y + offers.h / 2 - 9, muted, offers.w - 24);
+    }
     for (int slot = shopPages_.first(); slot < shopPages_.end(); ++slot)
     {
         const int column = slot - shopPages_.first();
@@ -2061,12 +2065,12 @@ void ChessPreparationScreen::guide()
     {
         step3Body += std::format("\n點上方「金幣」可看主線存款利息（{}%，上限 {} 金）",
             cfg.interestPercent, cfg.interestMax);
-        step3Body += hasBans ? "；結束導覽後點左上關卡看賽程圖，「禁」可永久封禁棋子"
+        step3Body += hasBans ? "；結束導覽後點左上關卡看賽程圖，「禁」可封禁棋子或切換滿星不刷"
             : "；結束導覽後點左上關卡可開賽程圖，預覽敵軍與獎勵";
     }
     else
     {
-        step3Body += hasBans ? "\n結束導覽後點左上關卡可開賽程圖預覽敵軍與獎勵，「禁」可永久封禁不要的棋子"
+        step3Body += hasBans ? "\n結束導覽後點左上關卡可開賽程圖預覽敵軍與獎勵，「禁」可封禁不要的棋子或切換滿星不刷"
             : "\n結束導覽後點左上關卡可開賽程圖，預覽各關敵軍與獎勵時程";
     }
     step3Body += step3InspectorOpen && page_.view == View::Level
@@ -2098,7 +2102,7 @@ void ChessPreparationScreen::guide()
             : "單擊查看、雙擊移動，點候補列箭頭可切單擊；拖到棋子上可互換，兩區都滿也能換\n"
               "僅出戰棋子計入羈絆與勝場成長；出售棋子會歸還穿戴中的裝備",
         "刷新圖示旁顯示花費，一般刷新時剛放棄的 1–4 費棋子下批不重複（天賦保底除外）；鎖頭亮起則下關保留商品\n"
-        "手機再點一次確認刷新；平時點角色右上書籤可收藏目標棋子，商店刷出時會標記提醒",
+        "手機再點一次確認刷新；已滿三星角色預設不刷出（可在頂列「禁」關閉），點書籤可收藏目標棋子",
         std::move(step3Body),
         std::move(step4Body),
     };

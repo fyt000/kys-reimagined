@@ -458,7 +458,7 @@ std::string chessRewardFeedback(const ChessGameContent& content, const ChessRewa
     return std::format("{}升星至{}★！", name, finalStar);
 }
 
-ChessSelection chessBanSelection(const ChessGameSession& session)
+ChessSelection chessBanSelection(const ChessGameSession& session, bool* toggleBanThreeStar)
 {
     const auto& state = session.state();
     const bool forced = state.phase == ChessSessionPhase::RewardChoice;
@@ -466,6 +466,18 @@ ChessSelection chessBanSelection(const ChessGameSession& session)
     const int used = int(state.bannedRoleIds.size());
     const int remaining = forced ? state.pendingRewards.front().parameter : std::max(0, maximum - used);
     ChessSelection data{.title = forced ? "禁棋選擇" : "封禁管理", .actionLabel = "封禁", .doubleClickConfirms = true};
+    if (!forced && toggleBanThreeStar)
+    {
+        const bool enabled = state.options.banCompletedThreeStar;
+        data.headerTabs.push_back({
+            .label = enabled ? "滿星不刷：開" : "滿星不刷：關",
+            .choose = [toggleBanThreeStar] { *toggleBanThreeStar = true; },
+            .selected = enabled,
+            .icon = ChessUiStyle::Icon::Ban,
+            .toggle = true,
+            .tooltip = "開啟後，已達三星（含四星）的角色不再於之後的刷新出現；不佔封禁名額，出售或關閉即恢復",
+        });
+    }
     if (forced)
     {
         const auto& pending = state.pendingRewards.front();
@@ -476,12 +488,16 @@ ChessSelection chessBanSelection(const ChessGameSession& session)
             .accept = std::format("確認放棄剩餘{}次（不會保留）", remaining), .cancel = "繼續選擇", .destructive = true};
     }
     else data.headerNote = std::format("已禁 {}/{} · 剩餘 {}", used, maximum, remaining);
-    data.headerNote += remaining ? " · 雙擊棋子或選取後按封禁 · 本局永久" : " · 封禁名額已滿";
+    data.headerNote += remaining ? " · 雙擊或點封禁永久禁用" : " · 封禁名額已滿";
     auto add = [&](int id) {
         auto& card = data.cards.emplace_back(chessRoleCard(session.content(), state, id, 1, -1, ChessCharacterContext::RunPool));
+        const bool autoExcluded = state.options.banCompletedThreeStar
+            && ChessManagementRules::hasCompletedThreeStar(state, id);
         card.choiceId = id;
         card.actionEnabled = !card.character->banned && remaining > 0;
-        card.subtitle = card.character->banned ? "已封禁 · 本局永久" : remaining ? "可封禁" : "封禁名額已滿";
+        card.subtitle = card.character->banned ? "已封禁 · 本局永久"
+            : autoExcluded ? "已滿星不刷 · 仍可永久封禁"
+            : remaining ? "可封禁" : "封禁名額已滿";
         card.character->context = card.subtitle;
     };
     if (forced)
@@ -644,9 +660,9 @@ ChessSelection chessChallengeSelection(const ChessGameSession& session)
     const auto progress = chessExpeditionProgress(state, content);
     ChessSelection data{.title = std::format("遠征挑戰　已完成 {}/{}", progress.completed, progress.total),
         .layout = ChessSelectionLayout::Overview, .actionLabel = "挑戰",
-        .headerNote = "不推進主線、戰敗無懲罰 · 僅首勝領獎與累計勝場 · 獎勵依條件提供"};
+        .headerNote = "不推進主線、戰敗無懲罰 · 僅首勝領獎與累計勝場 · 遇阻可先破早期遠征"};
     const auto* heroPiece = chessProtagonistPiece(state);
-    if (heroPiece) data.headerNote = "不推進主線、戰敗無懲罰 · 僅首勝累計勝場 · 五絕論劍可重挑突破";
+    if (heroPiece) data.headerNote = "不推進主線、戰敗無懲罰 · 僅首勝累計勝場 · 遇阻可先破早期遠征 · 五絕論劍可重挑突破";
     for (const auto& challenge : content.balance().challenges)
     {
         const bool complete = state.completedChallengeNames.contains(challenge.name);

@@ -966,6 +966,7 @@ ObservationDto observationDto(
     dto.maximum_ban_count = observation.maximumBanCount;
     dto.remaining_ban_capacity = std::max(0, observation.maximumBanCount - static_cast<int>(observation.bans.size()));
     dto.shop_locked = observation.shopLocked;
+    dto.ban_completed_three_star = observation.options.banCompletedThreeStar;
     dto.free_shop_refresh_available = observation.freeShopRefreshAvailable;
     if (full)
     {
@@ -1286,6 +1287,7 @@ std::string legalActionExampleJson(
         break;
     case ChessActionType::SetShopLocked:
     case ChessActionType::SetPositionSwapEnabled:
+    case ChessActionType::SetBanCompletedThreeStar:
         action.value = true;
         break;
     case ChessActionType::SellChess:
@@ -1993,6 +1995,7 @@ std::string semanticEventTypeId(ChessSemanticEventType type)
     case ChessSemanticEventType::DeploymentChanged: return "deployment_changed";
     case ChessSemanticEventType::RoleBanned: return "role_banned";
     case ChessSemanticEventType::PositionSwapOptionChanged: return "position_swap_option_changed";
+    case ChessSemanticEventType::BanCompletedThreeStarOptionChanged: return "ban_completed_three_star_option_changed";
     case ChessSemanticEventType::EnemyPlanRerolled: return "enemy_plan_rerolled";
     case ChessSemanticEventType::EquipmentAcquired: return "equipment_acquired";
     case ChessSemanticEventType::EquipmentAssigned: return "equipment_assigned";

@@ -54,6 +54,11 @@ public:
     static int maximumDeploymentAtLevel(const ChessGameContent& content, int level);
     static int maximumBanCount(const ChessSessionState& state, const ChessGameContent& content);
     static bool legendaryShopUnlocked(const ChessSessionState& state, const ChessGameContent& content);
+    static bool hasCompletedThreeStar(const ChessSessionState& state, int roleId);
+    static std::array<std::vector<int>, 5> shopCandidatesByTier(
+        const ChessSessionState& state,
+        const ChessGameContent& content,
+        int level);
     static std::vector<int> shopCandidatesForTier(
         const ChessSessionState& state,
         const ChessGameContent& content,

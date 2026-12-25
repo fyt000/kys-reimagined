@@ -16,6 +16,7 @@
 
 #include <array>
 #include <format>
+#include <set>
 #include <vector>
 
 namespace KysChess
@@ -283,10 +284,12 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
     }
     else
     {
+        std::set<int> seenExtraRoles;
         for (const auto& unit : source.units)
         {
             if (unit.team != source.team || std::ranges::contains(memberRoleIds, unit.roleId)
-                || !comboHasContributor(metadata, unit.unitId)) continue;
+                || !comboHasContributor(metadata, unit.unitId)
+                || !seenExtraRoles.insert(unit.roleId).second) continue;
             members.rows.push_back({
                 .text = std::format("{} · {}費 ✓", unit.name, unit.tier),
                 .color = unit.roleId == ChessProtagonist::roleId ? gold : chessPieceTierColor(unit.tier),
@@ -346,9 +349,12 @@ ChessSelection chessComboSelection(const ChessComboBrowseData& source, int combo
         {
             auto& effects = item.overview.back().rows;
             std::vector<ChessOverviewRow> rows;
+            std::set<int> seenProtectedRoles;
             for (int id : row.progress.protectedUnitIds)
             {
-                const auto& name = content.role(state.roster.at(id).roleId)->Name;
+                const int roleId = state.roster.at(id).roleId;
+                if (!seenProtectedRoles.insert(roleId).second) continue;
+                const auto& name = content.role(roleId)->Name;
                 if (rows.empty() || displayTextWidth(rows.back().text) + displayTextWidth(name) > 36)
                     rows.push_back({"守護", ChessUiStyle::positive, true});
                 rows.back().text += "  " + name;

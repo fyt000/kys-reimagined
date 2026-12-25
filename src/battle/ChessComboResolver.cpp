@@ -92,8 +92,8 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
             }
             auto& contribution = contributionsByRole[unit.roleId];
             contribution.roleId = unit.roleId;
-            contribution.countedStar = unit.star;
-            contribution.naturalMember = naturalMember;
+            contribution.countedStar = std::max(contribution.countedStar, unit.star);
+            contribution.naturalMember = contribution.naturalMember || naturalMember;
             contribution.equipmentItemIds.insert(
                 contribution.equipmentItemIds.end(), equipmentItems.begin(), equipmentItems.end());
             if (unit.unitId >= 0)
@@ -157,8 +157,27 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
                 resolved.effectiveMemberCount = 1;
                 resolved.activeThresholdIndex = 0;
                 assert(resolved.contributions.size() == 1);
-                resolved.contributions.front().physicalPoints = 1;
-                resolved.contributions.front().starBonusPoints = 0;
+                auto& chosen = resolved.contributions.front();
+                chosen.physicalPoints = 1;
+                chosen.starBonusPoints = 0;
+                if (chosen.unitIds.size() > 1)
+                {
+                    int winnerUnitId = -1;
+                    int winnerStar = -1;
+                    for (const auto& unit : units)
+                    {
+                        if (unit.roleId != selectedRoleId || unit.unitId < 0
+                            || !std::ranges::contains(chosen.unitIds, unit.unitId))
+                            continue;
+                        if (winnerUnitId < 0 || unit.star > winnerStar
+                            || (unit.star == winnerStar && unit.unitId < winnerUnitId))
+                        {
+                            winnerUnitId = unit.unitId;
+                            winnerStar = unit.star;
+                        }
+                    }
+                    if (winnerUnitId >= 0) chosen.unitIds = {winnerUnitId};
+                }
             }
             else
             {

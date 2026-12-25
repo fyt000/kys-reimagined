@@ -53,6 +53,7 @@ enum class ChessActionType : std::uint16_t
     FinishRun,
     SetFormation,
     ChooseLateBloomer,
+    SetBanCompletedThreeStar,
 };
 
 enum class ChessRuleErrorCode : std::uint16_t
@@ -104,6 +105,7 @@ enum class ChessSemanticEventType : std::uint16_t
     DeploymentChanged,
     RoleBanned,
     PositionSwapOptionChanged,
+    BanCompletedThreeStarOptionChanged,
     EnemyPlanRerolled,
     EquipmentAcquired,
     EquipmentAssigned,
@@ -153,6 +155,7 @@ enum class ChessRewardKind : std::uint16_t
 struct ChessSessionOptions
 {
     bool positionSwapEnabled = true;
+    bool banCompletedThreeStar = true;
     int battleFrameLimit = kChessBattleFrameLimit;
     std::optional<ChessTalentId> talent;
 
