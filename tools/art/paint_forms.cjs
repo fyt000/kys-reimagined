@@ -462,8 +462,72 @@ function siphonWave(c, time) {
     brush(c, 0, circumference, color, () => 0, () => width);
 }
 
+// 天山六陽掌. Six warm solar-palm crests braid with frost-jade 生死符 currents.
+function sixYangWave(c, time) {
+  repeat(c, 6, time, (step, phase, j) => {
+    const rng = random(346 + j);
+    const pulse = .5 + .5 * cos(phase);
+    glow(c, step * .5, -2, step * .68, 19 + 5 * pulse, "#ff7c24");
+    const yang = u => -2 + (9 + 4 * pulse) * sin(PI * u) * sin(tau * u + phase);
+    const yin = u => 3 + (10 + 3 * sin(phase)) * sin(PI * u) * cos(tau * u - phase);
+    for (const [color, width] of [["#7c1c0b", 7.2], ["#ff6c1e", 4.1], ["#ffd160", 1.7]])
+      brush(c, -16, step * 1.18, color, yang, u => width * sin(PI * u), 72);
+    for (const [color, width] of [["#0f5a75", 4.6], ["#52dcff", 2.2], ["#e2ffff", .9]])
+      brush(c, -12, step * 1.14, color, yin, u => width * sin(PI * u), 72);
+    const sealX = step * .5 + 10 * sin(phase);
+    const sealY = 1.5 * cos(phase);
+    glow(c, sealX, sealY, 22, 13, "#6be8ff");
+    glow(c, sealX, sealY, 15, 10, "#ffad38");
+    c.save();
+    c.translate(sealX, sealY);
+    c.rotate(PI / 4 + .22 * sin(phase));
+    c.fillStyle = "#52e4ff";
+    c.fillRect(-5.2, -5.2, 10.4, 10.4);
+    c.fillStyle = "#fff6c4";
+    c.fillRect(-2.7, -2.7, 5.4, 5.4);
+    c.restore();
+    for (let i = 0; i < 10; i++) {
+      const f = (rng() + phase / tau) % 1;
+      const x = f * step;
+      const y = (i % 2 ? -1 : 1) * (4 + 13 * rng()) * sin(PI * f);
+      dot(c, x, y, (.9 + 1.1 * (i % 2)) * sin(PI * f), i % 3 ? "#ffe79b" : "#98f4ff");
+    }
+  });
+  for (const [width, color] of [[3.2, "#ff993898"], [1.6, "#88f0ffcc"], [.85, "#fffbe0"]])
+    brush(c, 0, circumference, color, () => 0, () => width, 180);
+}
+
+// 北冥神功. Abyssal northern-sea indigo curls inward with cerulean-jade inner qi.
+function beimingWave(c, time) {
+  repeat(c, 8, time, (step, phase, j) => {
+    const rng = random(681 + j);
+    glow(c, step * .5, 2, step * .9, 22, "#1988cc");
+    const path = u => 2 + 18 * (1 - u) ** 2 + 2.4 * sin(6 * u - phase);
+    for (const [color, width, offset] of [["#071734", 9.5, 3.5], ["#0e4a84", 6.2, .5], ["#2ec8e8", 2.4, -2.5]]) {
+      brush(c, -18, step + 28, color, u => path(u) + offset, u => width * sin(PI * u), 72);
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = rng() * step, length = 14 + rng() * 58, bend = rng() * 20;
+      const w = .45 + rng() * 1.35;
+      brush(c, x - 24, length, ["#0c2856", "#1c80c4", "#66f2eb", "#e2fffc"][i % 4],
+        u => bend * (1 - u) ** 2 + 3 * sin(u * 5 - phase + i) + 2.5, u => w * sin(PI * u));
+    }
+    const x = step * .5 + 12 * cos(phase);
+    glow(c, x, 0, 26, 12, "#6cf6ee");
+    brush(c, x - 24, 48, "#ecffff", u => .8 - 1.6 * u, u => 1.5 * sin(PI * u));
+    for (let k = 0; k < 5; k++) {
+      const f = (k * .382 + phase / tau) % 1;
+      dot(c, f * step, 3 + 15 * (1 - f) ** 2, 1.35 * sin(PI * f), k % 2 ? "#c2ffff" : "#fff8cc");
+    }
+  });
+  for (const [width, color] of [[3.2, "#35bce8a8"], [1.6, "#9afcf4"], [.8, "#f4ffff"]])
+    brush(c, 0, circumference, color, () => 0, () => width, 180);
+}
+
 const waves = {
+  346: sixYangWave,
   677: siphonWave,
+  681: beimingWave,
   269: roarWave, 297: sinewWave, 350: waterWave, 362: (c, t) => inkWave(c, 362, t),
   366: scaleWave, 390: solarWave, 505: starWave, 529: mirrorWave, 533: featherWave,
   537: silkWave, 593: venomWave, 613: blossomWave, 617: rosaryWave, 657: reversalWave,

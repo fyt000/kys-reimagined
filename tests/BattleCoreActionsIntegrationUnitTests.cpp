@@ -168,6 +168,73 @@ TEST_CASE("Reversal returns a seal before it can stun regardless of which side b
     }
 }
 
+TEST_CASE("Yin-Yang reversal and Beiming transmission emit curved transfer trail visuals",
+    "[battle][core][reversal][transmission][vfx]")
+{
+    auto state = rangedDuel();
+    state.units.append({runtimeUnitSnapshot(2, 0, 100, {260, 120})});
+    const auto magic = configureActionPlan(state).ultimateSkill.id;
+    auto& caster = state.units.require(0);
+    caster.star = 2;
+
+    SECTION("Reversal emits one trail per cleansed ally toward their nearest enemy")
+    {
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = magic,
+            .ownerUnitId = 0, .sourceTeam = 0}, reversalRules());
+        seedStatusClock(caster.status, BattleStatusKind::MpBlocked, 40);
+        seedStatusClock(state.units.require(2).status, BattleStatusKind::MpBlocked, 40);
+        caster.vitals.mp = caster.vitals.maxMp;
+        caster.animation = {};
+        runBattleFrame(state);
+        const auto release = runToRelease(state);
+        std::vector<BattleVisualEvent> trails;
+        for (const auto& event : release.visualEvents)
+            if (event.type == BattleVisualEventType::TransferTrail) trails.push_back(event);
+        REQUIRE(trails.size() == 2);
+        for (const auto& trail : trails)
+        {
+            CHECK(trail.visualEffectId == KysChess::VFX_SIX_YANG_PALM);
+            CHECK(trail.targetUnitId == 1);
+            CHECK_FALSE(trail.ultimateCast);
+        }
+        CHECK(trails[0].sourceUnitId == 0);
+        CHECK(trails[1].sourceUnitId == 2);
+    }
+
+    SECTION("Beiming emits standard trails on full-MP cast and an emphasized trail on death inheritance")
+    {
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = magic,
+            .ownerUnitId = 0, .sourceTeam = 0}, namedRules("[{類型: 北冥傳功, 每星傳功上限: 1}]"));
+        caster.vitals.mp = caster.vitals.maxMp;
+        caster.animation = {};
+        runBattleFrame(state);
+        const auto release = runToRelease(state);
+        const auto castTrail = std::ranges::find(release.visualEvents, BattleVisualEventType::TransferTrail,
+            &BattleVisualEvent::type);
+        REQUIRE(castTrail != release.visualEvents.end());
+        CHECK(castTrail->visualEffectId == KysChess::VFX_BEIMING);
+        CHECK(castTrail->sourceUnitId == 0);
+        CHECK(castTrail->targetUnitId == 2);
+        CHECK_FALSE(castTrail->ultimateCast);
+
+        // Fatal damage triggers death inheritance and emits the emphasized inheritance trail.
+        auto death = projectileBattle(500, 10);
+        death.units.require(1).star = 2;
+        death.units.append({runtimeUnitSnapshot(2, 1, 90, {500, 100})});
+        death.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 777,
+            .ownerUnitId = 1, .sourceTeam = 1}, namedRules("[{類型: 北冥傳功, 每星傳功上限: 1}]", 710));
+        const auto deathFrame = runBattleFrame(death);
+        REQUIRE_FALSE(death.units.require(1).alive);
+        const auto deathTrail = std::ranges::find(deathFrame.visualEvents, BattleVisualEventType::TransferTrail,
+            &BattleVisualEvent::type);
+        REQUIRE(deathTrail != deathFrame.visualEvents.end());
+        CHECK(deathTrail->visualEffectId == KysChess::VFX_BEIMING);
+        CHECK(deathTrail->sourceUnitId == 1);
+        CHECK(deathTrail->targetUnitId == 2);
+        CHECK(deathTrail->ultimateCast);
+    }
+}
+
 TEST_CASE("Transmission picks a fresh living ally on paid casts and fills the healthiest ally on death",
     "[battle][core][transmission]")
 {

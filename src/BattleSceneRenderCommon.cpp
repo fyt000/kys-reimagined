@@ -271,7 +271,7 @@ void BattleSceneRenderCommon::resolveContacts(std::span<const BattlePreparedActo
     };
     for (auto& effect : effects)
     {
-        if (effect.WugongPhase != BattleVfxPhase::Impact || effect.ContactOffset) continue;
+        if (effect.WugongPhase != BattleVfxPhase::Impact || effect.ContactOffset || effect.TransferTrail) continue;
         effect.ContactOffset = offset(effect.TargetUnitId,
             effect.ImpactPosition + Pointf{0, 0, battleAttackHeight(effect)}, effect.RenderDirection);
     }

@@ -800,8 +800,8 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
     chain_impact_frames = existing_meta.get('chainImpactFrames') if existing_meta else None
     if ring:
         painted['wave'] = existing_clips['wave']
-        if flight == 677:
-            for phase in ('link', 'spark'):
+        for phase in ('link', 'spark'):
+            if phase in existing_clips:
                 painted[phase] = existing_clips[phase]
         if flight == 269:
             painted['cast'] = existing_clips['cast']

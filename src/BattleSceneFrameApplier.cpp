@@ -203,6 +203,25 @@ void BattleSceneFrameApplier::applyVisualEvent(
     case BattleVisualEventType::LeafMiss:
         swordCue(BattleSwordCue::Miss, event.position, event.durationFrames);
         break;
+    case BattleVisualEventType::TransferTrail:
+    {
+        const auto profile = battleWugongVfxProfile(event.visualEffectId);
+        if (!profile || !profile->link || !profile->spark) break;
+        auto& trail = bindings_.attackEffects.emplace_back();
+        trail.TransferTrail = true;
+        trail.WugongPhase = BattleVfxPhase::Impact;
+        trail.VisualEffectId = profile->id;
+        trail.WugongVfx = *profile;
+        trail.SourceUnitId = event.sourceUnitId;
+        trail.TargetUnitId = event.targetUnitId;
+        trail.Pos = event.travelOrigin;
+        trail.TravelOrigin = event.travelOrigin;
+        trail.TravelTarget = event.travelTarget;
+        trail.VisualTeam = resolveVisualTeam(event.sourceUnitId);
+        trail.UltimateCast = event.ultimateCast;
+        trail.TotalFrame = std::max(4, event.durationFrames);
+        break;
+    }
     case BattleVisualEventType::ProjectileSpawned:
         spawnProjectile(event);
         break;
@@ -482,7 +501,8 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     // Coalesce recent hits at the same spot into one primary contact so even mixed martial arts do not bury the unit.
     auto existingContact = std::ranges::find_if(bindings_.attackEffects, [&](const auto& active)
     {
-        if (active.TargetUnitId != targetUnitId || active.WugongPhase != BattleVfxPhase::Impact) return false;
+        if (active.TransferTrail || active.TargetUnitId != targetUnitId
+            || active.WugongPhase != BattleVfxPhase::Impact) return false;
         return (active.Pos - effect.ImpactPosition).norm() <= 48;
     });
     const bool sameVolley = existingContact != bindings_.attackEffects.end() && existingContact->Frame < 6;

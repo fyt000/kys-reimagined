@@ -1349,6 +1349,63 @@ TEST_CASE("Blink echoes and sword cues stay at their event positions until their
     CHECK(fixture.attackEffects.front().Pos.y == 301);
 }
 
+TEST_CASE("Transfer trails stay independent of contact flashes and survive source death",
+    "[battle][scene_frame_applier][transfer]")
+{
+    ApplierFixture fixture;
+    BattleVfxProfile transferProfile;
+    transferProfile.id = KysChess::VFX_BEIMING;
+    transferProfile.color = {86, 214, 245, 255};
+    transferProfile.cast = {0, 10, {0.62f, 0.62f}, 0.90f};
+    transferProfile.flight = {10, 8, {0.54f, 0.46f}, 1.0f};
+    transferProfile.impact = {18, 12, {0.74f, 0.74f}, 1.0f};
+    transferProfile.dissipate = {30, 10, {0.78f, 0.78f}, 0.85f};
+    transferProfile.link = BattleVfxClip{40, 12, {1.f, 1.f}, 1.f};
+    transferProfile.spark = BattleVfxClip{52, 12, {1.f, 1.f}, 1.f};
+    registerBattleVfxProfile(transferProfile);
+
+    BattlePresentationFrame frame;
+    frame.visualEvents.push_back({
+        .type = BattleVisualEventType::TransferTrail,
+        .sourceUnitId = 0,
+        .targetUnitId = 1,
+        .durationFrames = 22,
+        .visualEffectId = KysChess::VFX_BEIMING,
+        .ultimateCast = true,
+        .travelOrigin = {0.f, 0.f},
+        .travelTarget = {100.f, 0.f},
+    });
+    frame.gameplayEvents.push_back({
+        .type = BattleGameplayEventType::UnitDied,
+        .sourceUnitId = 1,
+        .targetUnitId = 0,
+    });
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.effectId = 900;
+    hit.sourceUnitId = 0;
+    hit.targetUnitId = 1;
+    hit.visualEffectId = 241;
+    hit.position = {0.f, 0.f};
+    frame.visualEvents.push_back(hit);
+
+    fixture.applyFrame(frame);
+    const auto trailCount = std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
+    {
+        return effect.TransferTrail;
+    });
+    REQUIRE(trailCount == 1);
+    const auto trail = std::ranges::find_if(fixture.attackEffects, [](const auto& effect)
+    {
+        return effect.TransferTrail;
+    });
+    CHECK(trail->VisualEffectId == KysChess::VFX_BEIMING);
+    CHECK(trail->TotalFrame == 22);
+    CHECK(trail->UltimateCast);
+    CHECK(trail->FollowUnitId == -1);
+    CHECK(trail->TravelTarget.x == 100.f);
+}
+
 TEST_CASE("BattleSceneFrameApplier_StoresRoleAttackEchoWithoutChangingRuntimeAnimation", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;

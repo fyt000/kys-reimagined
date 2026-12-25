@@ -215,11 +215,47 @@ class WugongPackingTests(unittest.TestCase):
                 self.assertGreater(meta['ring']['width'], 0)
                 self.assertEqual(source.read_bytes(), original)
 
+    def test_beiming_ring_seeds_from_water_art_without_modifying_shared_package(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sprite = Image.new('RGBA', (16, 16), 'deepskyblue')
+            source = directory / '350.zip'
+            clips = {name: encode_clip([sprite], (4, 4)) for name in (*PHASES, 'wave')}
+            build_wugong_package(source, 350, clips, light=[95, 193, 255])
+            original = source.read_bytes()
+            layers = {
+                'wave': (16, (128, 2048), (32, 512)),
+                'link': (12, (512, 96), (255, 24)),
+                'spark': (12, (128, 96), (32, 24)),
+            }
+            for phase, (count, size, _) in layers.items():
+                art = Image.new('RGBA', size, 'cyan')
+                for i in range(count):
+                    art.save(directory / f'681-{phase}-{i}.png')
+            for _ in range(2):
+                pack_form(directory, directory, 681)
+                meta, ring = read_packaged_clips(directory / '681.zip')
+                self.assertEqual(set(ring), {*PHASES, *layers})
+                for phase in PHASES:
+                    self.assertEqual(ring[phase], clips[phase])
+                for phase, (count, size, anchor) in layers.items():
+                    frames, anchors = ring[phase]
+                    self.assertEqual(len(frames), count)
+                    self.assertIsInstance(frames, HiDpiFrames)
+                    self.assertEqual(anchors, [anchor] * count)
+                    with Image.open(BytesIO(frames[0])) as frame:
+                        self.assertEqual(frame.size, size)
+                self.assertEqual(meta['phases']['link']['scale'], [1, 1])
+                self.assertGreater(meta['ring']['width'], 0)
+                self.assertEqual(source.read_bytes(), original)
+
     def test_procedural_forms_survive_base_sheet_updates(self):
         sprite = Image.new('RGBA', (16, 16), 'gold')
         for eft, form, phases in [(269, RING, {'cast': 16, 'wave': 16}),
+                                  (346, RING, {'wave': 16, 'link': 12, 'spark': 12}),
                                   (529, RING, {'wave': 16}),
                                   (677, RING, {'wave': 16, 'link': 12, 'spark': 12}),
+                                  (681, RING, {'wave': 16, 'link': 12, 'spark': 12}),
                                   (394, CHAIN, {'link': 12, 'spark': 12, 'impact': 16})]:
             with self.subTest(eft=eft), TemporaryDirectory() as temp:
                 directory = Path(temp)

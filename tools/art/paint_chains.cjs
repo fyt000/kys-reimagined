@@ -696,8 +696,95 @@ function rake(c, id, p) {
   }
 }
 
+// 天山六陽掌 陰陽逆轉. Warm Yang-gold and frost-cyan Yin strands braid along the transfer arc.
+function sixYangTrail(c, id, t) {
+  const light = c.createLinearGradient(0, -17, 0, 17);
+  for (const [y, color] of [[0, "#ff681400"], [.24, "#ff781c42"], [.42, "#ffae36dd"],
+                            [.5, "#fff8cf"], [.58, "#52dcffdd"], [.76, "#20a8d842"], [1, "#1480b800"]])
+    light.addColorStop(y, color);
+  c.fillStyle = light;
+  c.fillRect(0, -17, 256, 34);
+  brush(c, 0, 256, "#ffb844cc",
+    u => (5.2 + 3.2 * sin(8 * u - t)) * sin(PI * u), u => 1.05 * sin(PI * u), 72);
+  brush(c, 0, 256, "#72ecffcc",
+    u => -(5.2 + 3.2 * sin(8 * u - t)) * sin(PI * u), u => 1.05 * sin(PI * u), 72);
+  brush(c, 0, 256, "#fffbe0", () => 0, u => .3 + 1.35 * u);
+  for (let i = 0; i < 8; ++i) {
+    const u = (i + t / tau) / 8;
+    const yin = i % 2 === 1;
+    const y = (yin ? -1 : 1) * (6.5 + 6.5 * sin(11 * i + t)) * sin(PI * u);
+    glow(c, u * 256, y, 4.2, 2.7, yin ? "#68eaff" : "#ffba42");
+    dot(c, u * 256, y, 1.3 * sin(PI * u), yin ? "#e6ffff" : "#fff9c8");
+  }
+  c.globalCompositeOperation = "destination-in";
+  const fade = c.createLinearGradient(0, 0, 256, 0);
+  fade.addColorStop(0, "#ffffff00");
+  fade.addColorStop(.72, "#ffffff");
+  c.fillStyle = fade;
+  c.fillRect(0, -24, 256, 48);
+}
+
+function sixYangSeal(c, id, t) {
+  const pulse = 1 + .09 * sin(t);
+  c.scale(pulse, pulse);
+  glow(c, 0, 0, 21, 19, "#ff7e1c");
+  glow(c, 0, 0, 14, 14, "#4ae0ff");
+  glow(c, 0, 0, 22, 3.4, "#ffe488");
+  at(c, 0, 0, PI / 4 + .35 * t, () => {
+    shape(c, "M-8 -8 H8 V8 H-8 Z", "#2abbe8", "#d8ffff");
+  });
+  at(c, 0, 0, -.25 * t, () => {
+    shape(c, "M0 -13 Q1.3 -1.3 11 0 Q1.3 1.3 0 13 Q-1.3 1.3 -11 0 Q-1.3 -1.3 0 -13 Z", "#fff4a8");
+  });
+  glow(c, 0, 0, 5.5, 5.5, "#ffffff");
+  dot(c, 0, 0, 2.8, "#ffffff");
+}
+
+// 北冥神功 北冥傳功. Cerulean-jade inner qi streams along the transfer arc with a luminous star pearl.
+function beimingTrail(c, id, t) {
+  const light = c.createLinearGradient(0, -17, 0, 17);
+  for (const [y, color] of [[0, "#1268c400"], [.26, "#1f98e042"], [.44, "#4ce8efdd"],
+                            [.5, "#f0ffff"], [.56, "#4ce8efdd"], [.74, "#1f98e042"], [1, "#1268c400"]])
+    light.addColorStop(y, color);
+  c.fillStyle = light;
+  c.fillRect(0, -17, 256, 34);
+  for (const [side, color] of [[-1, "#84fff4cc"], [1, "#fff4b8b8"]]) {
+    brush(c, 0, 256, color,
+      u => side * (5 + 3.2 * sin(8 * u - t)) * sin(PI * u), u => .95 * sin(PI * u), 72);
+  }
+  brush(c, 0, 256, "#f4ffff", () => 0, u => .3 + 1.4 * u);
+  for (let i = 0; i < 8; ++i) {
+    const u = (i + t / tau) / 8;
+    const y = (i % 2 ? 1 : -1) * (7 + 7 * sin(11 * i + t)) * sin(PI * u);
+    glow(c, u * 256, y, 4.2, 2.8, i % 3 ? "#62f2f0" : "#ffe994");
+    dot(c, u * 256, y, 1.35 * sin(PI * u), "#f4ffff");
+  }
+  c.globalCompositeOperation = "destination-in";
+  const fade = c.createLinearGradient(0, 0, 256, 0);
+  fade.addColorStop(0, "#ffffff00");
+  fade.addColorStop(.72, "#ffffff");
+  c.fillStyle = fade;
+  c.fillRect(0, -24, 256, 48);
+}
+
+function beimingOrb(c, id, t) {
+  const pulse = 1 + .09 * sin(t);
+  c.scale(pulse, pulse);
+  glow(c, 0, 0, 21, 19, "#1c98e8");
+  glow(c, 0, 0, 12, 12, "#5ff4eb");
+  glow(c, 0, 0, 24, 3.2, "#c6ffff");
+  at(c, 0, 0, PI / 4 + .18 * cos(t), () => {
+    glint(c, 0, 0, 6.8, "#86f8ff");
+  });
+  shape(c, "M0 -13 Q1.1 -1.1 11.5 0 Q1.1 1.1 0 13 Q-1.1 1.1 -11.5 0 Q-1.1 -1.1 0 -13 Z", "#e6ffff");
+  glow(c, 0, 0, 5.5, 5.5, "#fffce0");
+  dot(c, 0, 0, 3.0, "#ffffff");
+}
+
 const families = {
+  346: [sixYangTrail, sixYangSeal],
   677: [siphonTrail, siphonStar],
+  681: [beimingTrail, beimingOrb],
   489: [cord, chime, ringBell],
   285: [drain, vortex, collapse],
   241: [meridians, seal, unwind],

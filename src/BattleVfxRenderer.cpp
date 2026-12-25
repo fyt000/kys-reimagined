@@ -164,33 +164,32 @@ void drawSunCrest(Pointf p, float size, float alpha)
     Engine::getInstance()->renderColoredMesh(vertices, indices);
 }
 
-void drawSiphonTrail(const BattleAttackEffect& impact, const BattleVfxProjector& project)
+void drawTransferTrail(const BattleAttackEffect& effect, const BattleVfxProjector& project)
 {
-    const auto& profile = *impact.WugongVfx;
+    const auto& profile = *effect.WugongVfx;
     const auto& link = *profile.link;
     const auto& spark = *profile.spark;
-    const float age = float(impact.Frame) / (impact.TotalFrame - 2);
-    const float head = std::min(age, 1.f);
-    const float tail = std::max(0.f, age - .42f);
-    const float alpha = std::min({1.f, age * 8, (impact.TotalFrame - impact.Frame) * .36f});
+    const auto path = battleTransferPath(effect);
+    const float widthScale = path.inheritance ? 1.3f : 1.f;
+    const float alpha = path.alpha;
     if (alpha <= 0) return;
     const auto group = battleVfxGroupPath(profile.id);
     auto* textures = TextureManager::getInstance();
-    auto* texture = textures->getTexture(group, link.start + impact.Frame % link.count);
+    auto* texture = textures->getTexture(group, link.start + effect.Frame % link.count);
     if (!texture) return;
     texture->load();
     if (!texture->getTexture()) return;
     const auto src = texture->sourceRect();
     BattleSceneRenderMath::ConductionMesh trail;
     const auto sample = [&](float u) {
-        return project(battleSiphonPosition(impact, std::lerp(tail, head, u)), {1, 0});
+        return project(path.at(u), {1, 0});
     };
     if (!trail.buildRibbon(sample, texture->sourceOrigin(), {float(src.w), float(src.h)},
-        28 * link.scale.y, 255 * alpha * std::clamp(link.alpha, 0.f, 1.f), {.curved = true})) return;
+        28 * link.scale.y * widthScale, 255 * alpha * std::clamp(link.alpha, 0.f, 1.f), {.curved = true})) return;
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), trail.destination, trail.source,
         trail.colors, trail.indices);
-    drawBattleVfxSpriteTexture(textures->getTexture(group, spark.start + impact.Frame % spark.count),
-        spark.scale, spark.alpha, trail.tip.anchor, trail.tip.scale, 0, 1, alpha);
+    drawBattleVfxSpriteTexture(textures->getTexture(group, spark.start + effect.Frame % spark.count),
+        {spark.scale.x * widthScale, spark.scale.y * widthScale}, spark.alpha, trail.tip.anchor, trail.tip.scale, 0, 1, alpha);
 }
 
 void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Pointf origin,
@@ -202,6 +201,7 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
     const float scale = (*up - *center).norm() / 32;
     const int id = effect.VisualEffectId;
     const bool ink = id == VFX_TAI_CHI, sun = id == VFX_NINE_SUNS, dust = id == VFX_LION_ROAR;
+    const bool sixYang = id == VFX_SIX_YANG_PALM, beiming = id == VFX_BEIMING;
     const bool petals = id == VFX_DIVINE_LIGHT || id == VFX_WANDERING;
     constexpr int maxFlecks = 190;
     // Distribute seeds around the ring once, independently of the simulation RNG.
@@ -217,8 +217,8 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
         return result;
     }();
     const bool bamboo = id == VFX_YUE_SWORD;
-    const int count = ink ? maxFlecks : sun ? 46 : dust ? 28 : id == VFX_DIVINE_LIGHT ? 25 : 18;
-    const float length = bamboo ? 5.f : petals ? 3.6f : (ink || sun || dust) ? 2.f : 1.f;
+    const int count = ink ? maxFlecks : sun ? 46 : (sixYang || beiming) ? 32 : dust ? 28 : id == VFX_DIVINE_LIGHT ? 25 : 18;
+    const float length = bamboo ? 5.f : petals ? 3.6f : (ink || sun || dust || sixYang || beiming) ? 2.f : 1.f;
     const float width = petals ? 1.7f : dust ? .74f : 1.f;
     const auto baseColor = battleAttackLightColor(effect);
     Flecks<maxFlecks> flecks;
@@ -240,6 +240,8 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
         Color color = baseColor;
         if (ink && i % 2) color = {14, 28, 52};
         else if ((ink || sun) && i % 3 == 0) color = {255, 246, 200};
+        else if (sixYang) color = i % 2 ? Color{118, 240, 255} : Color{255, 206, 112};
+        else if (beiming) color = i % 3 == 0 ? Color{255, 248, 208} : Color{116, 246, 242};
         else if (dust) color = {234, 210, 164};
         else if (petals) color = id == VFX_DIVINE_LIGHT ? Color{255, 180, 196} : Color{161, 255, 227};
         const float roll = sun ? 1.32f + .55f * std::sin(i + age) : seed.angle + 1.57f + (dust ? 0 : age * 4);
@@ -681,6 +683,12 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const BattleVfxProjector& project)
 {
     using KysChess::Battle::BattleAttackForm;
+    if (effect.TransferTrail)
+    {
+        if (effect.WugongVfx && effect.WugongVfx->link && effect.WugongVfx->spark)
+            drawTransferTrail(effect, project);
+        return;
+    }
     if (isBattleConductionLink(effect))
     {
         drawConduction(effect, project);
@@ -691,8 +699,8 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     if (effect.WugongPhase == BattleVfxPhase::Impact)
     {
         if (effect.VisualEffectId == KysChess::VFX_STAR_SIPHON && effect.AttackForm == BattleAttackForm::Ring
-            && effect.WugongVfx && effect.WugongVfx->spark)
-            drawSiphonTrail(effect, project);
+            && effect.WugongVfx && effect.WugongVfx->link && effect.WugongVfx->spark)
+            drawTransferTrail(effect, project);
         if (usesOrdinaryRangedArt(effect)) spriteScale *= effect.UltimateCast ? .86f : .76f;
         else if (effect.AttackForm == BattleAttackForm::Chain)
         {

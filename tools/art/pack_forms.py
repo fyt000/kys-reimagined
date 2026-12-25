@@ -50,12 +50,15 @@ RINGS = {
     505: ([103, 129, 255], 61, -.14, 2),
     366: ([245, 167, 53], 58, .135, 2),
     297: ([237, 211, 141], 50, -.05, 2),
+    346: ([255, 178, 88], 60, .16, 2),   # 天山六陽掌
     677: ([185, 105, 255], 68, .14, 1),  # 吸星大法
+    681: ([86, 214, 245], 66, -.15, 1),  # 北冥神功
 }
+TRANSFER_RINGS = {346, 677, 681}
 
 
 def layers(eft):
-    if eft == 677:
+    if eft in TRANSFER_RINGS:
         return {'wave': 16, 'link': 12, 'spark': 12}
     if eft in RINGS:
         return {'wave': 16, **({'cast': 16} if eft == 269 else {})}
@@ -71,6 +74,12 @@ def pack(scratch, destination, eft):
         meta['phases'] = {phase: meta['phases'][phase] for phase in PHASES}
         meta.pop('sparkTurns', None)
         meta.pop('chainImpactFrames', None)
+    elif eft == 681 and not target.exists():
+        # Seed 北冥神功's cast and contact layers from the cerulean water package.
+        meta, clips = read_packaged_clips(destination / '350.zip')
+        clips = {phase: clips[phase] for phase in PHASES}
+        meta['phases'] = {phase: meta['phases'][phase] for phase in PHASES}
+        meta.pop('ring', None)
     else:
         meta, clips = read_packaged_clips(target)
     if eft in RINGS:

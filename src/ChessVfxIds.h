@@ -13,6 +13,7 @@ enum BattleVfxId : int
     VFX_LION_ROAR = 269,
     VFX_SHIELD_BLAST = 297,
     VFX_THUNDER_SWORD = 338,
+    VFX_SIX_YANG_PALM = 346,
     VFX_TAI_CHI = 362,
     VFX_JADE_FLUTE = 378,
     VFX_BAMBOO_STAFF = 382,
@@ -27,6 +28,7 @@ enum BattleVfxId : int
     VFX_WHITE_APE_SWORD = 669,
     VFX_YUE_SWORD = 673,
     VFX_STAR_SIPHON = 677,
+    VFX_BEIMING = 681,
 };
 } // namespace KysChess
 

@@ -88,6 +88,7 @@ struct BattleAttackEffect
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
     bool ReturnWind{};
+    bool TransferTrail{};
     BattleSwordCue SwordCue{};
     int WeaponType{};
     int ImpactFrames{ };
@@ -332,16 +333,46 @@ struct BattleWaveSample
     float sunAngle() const { return rotation - 2 * std::numbers::pi_v<float> * progress; }
 };
 
-// The return arc follows the contact animation independently of the expanding collision crest.
-inline Pointf battleSiphonPosition(const BattleAttackEffect& impact, float t)
+// Curved energy arc from one fighter to another; self-transfers orbit overhead before settling.
+inline Pointf battleTransferPosition(Pointf from, Pointf to, float t, float lift = 60.f)
 {
-    const auto span = impact.Pos - impact.TravelOrigin;
+    const auto span = from - to;
+    if (span.x == 0 && span.y == 0 && span.z == 0)
+    {
+        const float wave = std::sin(std::numbers::pi_v<float> * t);
+        const float angle = 2.f * std::numbers::pi_v<float> * t;
+        const float radius = 44.f * wave;
+        return to + Pointf{radius * std::cos(angle), radius * std::sin(angle), BattleQiHeight + lift * wave};
+    }
     const float turn = 1.16f * t;
     const float r = 1 - t * t;
-    return impact.TravelOrigin + Pointf{
+    return to + Pointf{
         (span.x * std::cos(turn) - span.y * std::sin(turn)) * r,
         (span.y * std::cos(turn) + span.x * std::sin(turn)) * r,
-        BattleQiHeight + 60 * t * (1 - t)};
+        BattleQiHeight + span.z * (1 - t) + lift * t * (1 - t)};
+}
+
+struct BattleTransferPath
+{
+    Pointf from, to;
+    float head, tail, alpha;
+    bool inheritance;
+
+    Pointf at(float u) const
+    {
+        return battleTransferPosition(from, to, std::lerp(tail, head, u), inheritance ? 88.f : 60.f);
+    }
+};
+
+// Siphon follows the contact back to its cast origin. Explicit transfers travel from donor to recipient.
+inline BattleTransferPath battleTransferPath(const BattleAttackEffect& effect)
+{
+    const float age = float(effect.Frame) / (effect.TotalFrame - 2);
+    return {effect.TransferTrail ? effect.TravelOrigin : effect.Pos,
+        effect.TransferTrail ? effect.TravelTarget : effect.TravelOrigin,
+        std::min(age, 1.f), std::max(0.f, age - .42f),
+        std::min({1.f, age * 8, (effect.TotalFrame - effect.Frame) * .36f}),
+        effect.TransferTrail && effect.UltimateCast};
 }
 
 inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const BattleVfxClip& clip, float radius)
@@ -360,6 +391,17 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     using KysChess::Battle::BattleAttackForm;
     if (effect.ReturnWind || effect.SwordCue != BattleSwordCue::None) return;
     const auto color = battleAttackLightColor(effect);
+    if (effect.TransferTrail)
+    {
+        const auto path = battleTransferPath(effect);
+        if (path.alpha > 0)
+        {
+            const float radius = path.inheritance ? 135.f : 110.f;
+            const float energy = path.alpha * (path.inheritance ? 1.15f : .90f);
+            lights.push_back({path.at(1), radius, battleProjectileLightColor(color), energy, energy});
+        }
+        return;
+    }
     const float alpha = battleAttackRenderAlpha(effect) / 255.0f * battleFormVfxScale(effect.AttackForm);
     if (alpha == 0) return;
     if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight)

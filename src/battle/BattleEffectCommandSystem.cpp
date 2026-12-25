@@ -1,6 +1,7 @@
 #include "BattleEffectCommandSystem.h"
 
 #include "../ChessBattleEffectSemantics.h"
+#include "../ChessVfxIds.h"
 #include "BattleCoreDamage.h"
 #include "BattleLogSegments.h"
 #include "BattleMath.h"
@@ -425,6 +426,16 @@ bool applyStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadat
                 .durationFrames = 21, .position = record.motion.position,
                 .skillMagicType = record.actionPlan ? record.actionPlan->normalSkill.magicType : 1});
         }
+        if (result.applied && command.status == BattleStatusKind::TransmittedPower)
+        {
+            const auto& source = state.units.require(metadata.binding.ownerUnitId);
+            const bool inheritance = metadata.event == EffectEvent::UnitDied;
+            frameContext->output.visualEvents.push_back({.type = BattleVisualEventType::TransferTrail,
+                .sourceUnitId = source.id, .targetUnitId = record.id,
+                .durationFrames = inheritance ? 22 : 16,
+                .visualEffectId = VFX_BEIMING, .ultimateCast = inheritance,
+                .travelOrigin = source.motion.position, .travelTarget = record.motion.position});
+        }
     }
     return result.applied;
 }
@@ -636,6 +647,14 @@ void reverseDebuffs(BattleRuntimeState& state, const EffectCommandMetadata& meta
         auto to = metadata;
         to.targetUnitId = enemy->id;
         if (!removeStatus(state, from, {.negativeOnly = true, .count = 1}, frame, frameContext, &to)) continue;
+        if (frameContext)
+        {
+            frameContext->output.visualEvents.push_back({.type = BattleVisualEventType::TransferTrail,
+                .sourceUnitId = id, .targetUnitId = enemy->id, .durationFrames = 16,
+                .visualEffectId = VFX_SIX_YANG_PALM,
+                .travelOrigin = state.units.require(id).motion.position,
+                .travelTarget = enemy->motion.position});
+        }
         if (++cleansed == action.allyLimit) break;
     }
 }

@@ -305,24 +305,64 @@ TEST_CASE("mapBattleWugongVisuals resolves HitSoundID at the GUI boundary", "[ba
 TEST_CASE("Siphon stars leave the hit location and spiral back to the cast origin", "[battle][vfx][siphon]")
 {
     BattleAttackEffect impact;
-    impact.TravelOrigin = {140, 220};
-    impact.Pos = {340, 220};
+    impact.TravelOrigin = {140, 220, 3};
+    impact.Pos = {340, 220, 25};
+    impact.TotalFrame = 14;
+    impact.UltimateCast = true;
     const Pointf height{0, 0, BattleQiHeight};
-    CHECK((battleSiphonPosition(impact, 0) - impact.Pos - height).norm() == 0);
-    const auto halfway = battleSiphonPosition(impact, .5f) - impact.TravelOrigin;
+    CHECK((battleTransferPath(impact).at(1) - impact.Pos - height).norm() == 0);
+    impact.Frame = 6;
+    const auto halfway = battleTransferPath(impact).at(1) - impact.TravelOrigin;
     CHECK(halfway.norm() < 200);
     CHECK(halfway.y > 0);
-    CHECK(halfway.z > BattleQiHeight);
-    CHECK((battleSiphonPosition(impact, 1) - impact.TravelOrigin - height).norm() == 0);
+    CHECK(halfway.z == BattleQiHeight + 11 + 15);
+    impact.Frame = 12;
+    CHECK((battleTransferPath(impact).at(1) - impact.TravelOrigin - height).norm() == 0);
+}
+
+TEST_CASE("Transfer trails arc between units, loop overhead for self-transfers, and carry a moving light",
+    "[battle][vfx][siphon][transfer]")
+{
+    const Pointf origin{140, 220}, target{340, 220}, height{0, 0, BattleQiHeight};
+    CHECK((battleTransferPosition(origin, target, 0) - origin - height).norm() == 0);
+    CHECK((battleTransferPosition(origin, target, 1) - target - height).norm() == 0);
+    const auto mid = battleTransferPosition(origin, target, .5f, 88.f);
+    CHECK(mid.z > BattleQiHeight + 20.f);
+
+    CHECK((battleTransferPosition(origin, origin, 0) - origin - height).norm() == 0);
+    CHECK((battleTransferPosition(origin, origin, 1) - origin - height).norm() < .001f);
+    const auto soloApex = battleTransferPosition(origin, origin, .5f);
+    CHECK((soloApex - origin - height).norm() > 40.f);
+    CHECK(soloApex.z > BattleQiHeight + 50.f);
+
+    BattleAttackEffect trail;
+    trail.TransferTrail = true;
+    trail.WugongPhase = BattleVfxPhase::Impact;
+    trail.TravelOrigin = origin;
+    trail.TravelTarget = target;
+    trail.TotalFrame = 16;
+    trail.Frame = 7;
+    std::vector<BattleFogLight> lights;
+    appendBattleAttackLights(lights, trail, origin);
+    REQUIRE(lights.size() == 1);
+    const auto expectedPos = battleTransferPosition(origin, target, 7.f / 14.f);
+    CHECK((lights.front().position - expectedPos).norm() < .001f);
+    CHECK(lights.front().strength > 0.f);
+
+    trail.UltimateCast = true;
+    trail.TravelOrigin.z = 40.f;
+    lights.clear();
+    appendBattleAttackLights(lights, trail, origin);
+    REQUIRE(lights.size() == 1);
+    CHECK((lights.front().position - battleTransferPath(trail).at(1)).norm() < .001f);
+    CHECK(lights.front().position.z == BattleQiHeight + 20 + 22);
 }
 
 TEST_CASE("The siphon ribbon bends with its projected path and ends at the spark", "[battle][vfx][siphon]")
 {
-    BattleAttackEffect impact;
-    impact.TravelOrigin = {140, 220};
-    impact.Pos = {340, 220};
+    const BattleTransferPath path{{340, 220}, {140, 220}, .77f, .35f, 1.f, false};
     const auto sample = [&](float u) -> std::optional<BattleVfxProjection> {
-        const auto p = battleSiphonPosition(impact, .35f + u * .42f);
+        const auto p = path.at(u);
         return BattleVfxProjection{{p.x, p.y * .5f - p.z}};
     };
     BattleSceneRenderMath::ConductionMesh mesh;
