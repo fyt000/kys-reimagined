@@ -120,6 +120,7 @@ struct BattlePendingCastAction
 {
     int targetUnitId = -1;
     int castFrame{};
+    bool usesTransmittedPower{};
     BattleCastSkillState skillPlan;
     BattleCastStart effectCast{};
     EffectCommands plannedAttackEffectCommands;

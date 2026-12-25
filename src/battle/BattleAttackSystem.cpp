@@ -98,6 +98,11 @@ BattleAttackHit BattleAttackState::contact(const BattleAttackEvent& event) const
         if (isBattleWave(hit.payload.attackForm))
             hit.projectileImpactDirection = event.position - hit.payload.travelOrigin;
     }
+    if (hit.payload.attackForm == BattleAttackForm::Ring && hit.provenance.cast.ultimate
+        && hit.provenance.mainHit && hit.unitId == hit.payload.primaryTargetUnitId)
+    {
+        hit.targetStrengthPct = tagConfig.ring.ultimatePrimaryStrengthPct;
+    }
     if (hit.payload.attackForm == BattleAttackForm::Chain)
     {
         const bool ultimateChain = usesUltimateChainPower(attack)
@@ -144,6 +149,19 @@ void BattleAttackState::publishNextContact(BattleAttackInstance& attack, const B
     }
 }
 
+void BattleAttackPayload::scaleStrength(int percent)
+{
+    assert(percent >= 0);
+    const auto scale = [percent](int& strength)
+    {
+        const auto scaled = std::int64_t{strength} * percent / 100;
+        assert(strength >= 0 && scaled <= std::numeric_limits<int>::max());
+        strength = static_cast<int>(scaled);
+    };
+    scale(strengthPct);
+    for (auto& strength : additionalHitStrengthPcts) scale(strength);
+}
+
 void BattleAttackPayload::aimChainAt(Pointf target)
 {
     assert(attackForm == BattleAttackForm::Chain);
@@ -161,7 +179,7 @@ std::int64_t BattleAttackHit::hitPotencyBasisPoints() const
 {
     const int bounceStrengthPct = 100 - bounceDamageReductionPct;
     if (payload.isScriptedImpact()) return 100 * bounceStrengthPct;
-    return battleTravelStrength(static_cast<std::int64_t>(payload.strengthPct) * bounceStrengthPct,
+    return battleTravelStrength(strengthPct() * bounceStrengthPct,
         travelDecayPct, frame, payload.totalFrame);
 }
 

@@ -359,7 +359,7 @@ BattleFixed BattleHitResolutionInput::shapeDamage(const BattleAttackHit& event) 
     const auto& hit = event.payload;
     assert(resolvedBaseDamage >= 0 && hit.strengthPct >= 0);
     assert(event.frame >= 0 && hit.totalFrame > 0);
-    auto damage = BattleFixed{resolvedBaseDamage}.scaled(hit.strengthPct, 100);
+    auto damage = BattleFixed{resolvedBaseDamage}.scaled(event.strengthPct(), 100);
     damage = BattleFixed::fromRaw(battleTravelStrength(damage.raw(), event.travelDecayPct, event.frame, hit.totalFrame));
     const auto arc = classifyBattleFacing(hit.position - defenderPosition, defenderFacing);
     if (!ignoreFacing && arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);

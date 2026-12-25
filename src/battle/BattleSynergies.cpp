@@ -108,22 +108,21 @@ double windExtension(const BattleGridTransform& grid, Pointf target, Pointf dire
     return std::max(0.0, extension);
 }
 
-void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const BattleRuntimeUnitRecord& owner,
-    BattleRuntimeUnitRecord& target, int at)
+void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const EffectSourceBinding& source,
+    int tier, BattleRuntimeUnitRecord& target, int at)
 {
     auto& facts = target.synergy;
     if (!target.alive || at < facts.chillReadyFrame) return;
-    const auto frost = SynergyRules::frost(owner.synergy.frostTier);
+    const auto frost = SynergyRules::frost(tier);
     if (++facts.chill < frost.layers)
     {
-        appendStatusEventLog(frame.output.logEvents, owner.id, target.id, std::format("寒氣{}層", facts.chill));
+        appendStatusEventLog(frame.output.logEvents, source.ownerUnitId, target.id, std::format("寒氣{}層", facts.chill));
         return;
     }
     facts.chill = 0;
     facts.chillReadyFrame = at + frost.cooldownFrames;
-    const auto source = sourceOf(owner, owner.synergy.frostComboId);
     apply(state, frame, source, target.id, ApplyStatusAction{
-        .status = BattleStatusKind::Ice, .durationFrames = frost.iceFrames}, at);
+        .status = BattleStatusKind::Ice, .durationFrames = frost.iceFrames, .synergyTier = tier}, at);
     const int damage = static_cast<int>(std::int64_t{target.vitals.maxHp} * frost.damagePerThousand / 1000);
     effectDamage(state, frame, source, target.id, std::min(damage, frost.damageCap), "玄陰寒勁");
 }
@@ -132,21 +131,27 @@ void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const Battle
 
 void tickSynergies(BattleRuntimeState& state, BattleFrameContext& frame, int upcomingFrame)
 {
-    std::vector<std::pair<int, int>> thaw;
+    struct Thaw
+    {
+        int target;
+        EffectSourceBinding source;
+        int tier;
+    };
+    std::vector<Thaw> thaw;
     for (auto& unit : state.units.inIdOrder())
     {
         if (!unit.alive) continue;
         const auto* ice = unit.status.find(BattleStatusKind::Ice);
         if (ice && ice->remainingFrames == 1)
-            thaw.emplace_back(unit.id, ice->source.binding.ownerUnitId);
+            thaw.emplace_back(unit.id, ice->source.binding, ice->synergyTier);
     }
     BattleStatusSystem::tick(state.units);
     // Spread after every timer has advanced. A new freeze must keep its full duration.
-    for (const auto& [id, ownerId] : thaw)
+    for (const auto& [id, source, tier] : thaw)
     {
-        const auto& owner = state.units.require(ownerId);
+        const int ownerId = source.ownerUnitId;
         const auto& center = state.units.require(id);
-        const double radius = SynergyRules::frost(owner.synergy.frostTier).spreadRadiusUnits;
+        const double radius = SynergyRules::frost(tier).spreadRadiusUnits;
         frame.output.visualEvents.push_back({.type = BattleVisualEventType::FrostBreak,
             .sourceUnitId = ownerId, .targetUnitId = id, .position = center.motion.position,
             .frostSpreadRadius = static_cast<float>(radius)});
@@ -156,7 +161,7 @@ void tickSynergies(BattleRuntimeState& state, BattleFrameContext& frame, int upc
         {
             if (!unit.alive || unit.team != center.team || unit.id == id || unit.invincible > 0) continue;
             if (battleWithinRadius(unit.motion.position, center.motion.position, radius))
-                addChill(state, frame, owner, unit, upcomingFrame);
+                addChill(state, frame, source, tier, unit, upcomingFrame);
         }
     }
 }
@@ -194,7 +199,7 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
     if (const auto* wound = actor.status.find(BattleStatusKind::InternalInjury))
     {
         const auto source = wound->source.binding;
-        const auto yin = SynergyRules::nineYin(state.units.require(source.ownerUnitId).synergy.yinTier);
+        const auto yin = SynergyRules::nineYin(wound->synergyTier);
         actor.status.clear(BattleStatusKind::InternalInjury);
         const int amount = std::max(yin.minimumDamage, input.skill.magicPower * yin.injuryPct / 100);
         effectDamage(state, frame, source, actor.id, amount, "內傷反噬");
@@ -233,7 +238,7 @@ std::optional<BattleContactEffects> qualifyContact(BattleRuntimeState& state, Ba
     {
         release.lowerVolume = false;
         apply(state, frame, sourceOf(owner, owner.synergy.yinComboId), victim.id,
-            ApplyStatusAction{.status = BattleStatusKind::InternalInjury});
+            ApplyStatusAction{.status = BattleStatusKind::InternalInjury, .synergyTier = owner.synergy.yinTier});
     }
 
     BattleContactEffects effects;
@@ -272,7 +277,9 @@ void settleContact(BattleRuntimeState& state, BattleFrameContext& frame, int sou
     const BattleContactEffects& effects)
 {
     const auto& owner = state.units.require(source);
-    if (effects.chill) addChill(state, frame, owner, state.units.require(target), state.movement.frame);
+    if (effects.chill)
+        addChill(state, frame, sourceOf(owner, owner.synergy.frostComboId), owner.synergy.frostTier,
+            state.units.require(target), state.movement.frame);
     if (!effects.windDamage) return;
     frame.output.visualEvents.push_back({.type = BattleVisualEventType::ReturnWind,
         .sourceUnitId = source, .targetUnitId = target, .durationFrames = 27,

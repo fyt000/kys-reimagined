@@ -694,6 +694,7 @@ void advanceAttacksAndResolveHits(
         auto strengths = std::move(hit.payload.additionalHitStrengthPcts);
         hit.payload.sharedMeleeSplashCount = 0;
         hit.provenance.mainHit = false;
+        hit.targetStrengthPct = 100;
         hit.provenance.propagation = derivedAttackPropagation(hit.provenance.propagation);
         hit.payload.delivery = BattleAttackDelivery::Contact;
         hit.payload.castSubrequestKind = BattleAttackCastSubrequestKind::AdditionalHit;

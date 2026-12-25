@@ -81,7 +81,7 @@ struct BattleAttackTagConfig
         int travelDecayPct = 67;
         double normalRadiusUnits = 240.0;
         double ultimateRadiusUnits = 290.0;
-        int ultimateBonusPct = 30;
+        int ultimatePrimaryStrengthPct = 160;
     } ring;
 
     struct Chain

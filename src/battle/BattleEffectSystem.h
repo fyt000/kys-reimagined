@@ -353,6 +353,7 @@ using EffectCommandValue = std::variant<
     StartDamageAbsorptionAction,
     SettleRemainingStatusDamageAction,
     SpreadPoisonAction,
+    TransferDebuffsAction,
     TransferRescueAction,
     GenerateClonesAction,
     PreventDeathAction,

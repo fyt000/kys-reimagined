@@ -111,7 +111,8 @@ auto statusDigest(int unitId, const Battle::BattleStatusEffectState& status)
                 source.binding.ownerUnitId,
                 contribution.remainingFrames,
                 contribution.maximumFrames,
-                contribution.stacks,
+                // Ice and internal injury have no stack count. Their tier occupies the quantity slot.
+                contribution.synergyTier ? contribution.synergyTier : contribution.stacks,
                 origin,
                 contribution.appliedSequence);
         }));

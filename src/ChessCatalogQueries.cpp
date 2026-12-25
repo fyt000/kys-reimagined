@@ -355,9 +355,12 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
         result.shape = fan ? "fan_wave" : "ring_wave";
         const int edgeStrength = 100 - tags.travelDecayPct(form);
         result.geometry.text += std::format("，{}約{:.0f}單位", fan ? "向前掃" : "向外擴散", radius);
-        if (edgeStrength < 100) result.geometry.text += std::format("，威力漸降至{}%", edgeStrength);
-        if (!fan && ultimate && tags.ring.ultimateBonusPct > 0)
-            result.geometry.text += std::format("，主擊威力+{}%", tags.ring.ultimateBonusPct);
+        if (form == Ring && ultimate)
+        {
+            result.geometry.text += std::format("。主目標起始威力{}%，其餘目標100%", tags.ring.ultimatePrimaryStrengthPct);
+            if (edgeStrength < 100) result.geometry.text += std::format("，均隨距離衰減至各自的{}%", edgeStrength);
+        }
+        else if (edgeStrength < 100) result.geometry.text += std::format("，威力漸降至{}%", edgeStrength);
         break;
     }
     }

@@ -81,6 +81,7 @@ struct BattleAttackPayload
 
     double derivedProjectileSpeed() const;
     void aimChainAt(Pointf target);
+    void scaleStrength(int percent);
 
     bool isScriptedImpact() const
     {
@@ -202,6 +203,8 @@ struct BattleAttackHit
     int frame{};
     int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
     int bounceDamageReductionPct{};
+    // A target-specific multiplier must not pass to projectiles derived from the payload.
+    int targetStrengthPct = 100;
     BattleAttackProvenance provenance;
     BattleAttackPayload payload{
         BattleAttackDelivery::Contact,
@@ -210,6 +213,7 @@ struct BattleAttackHit
     };
     Pointf projectileImpactDirection;
 
+    std::int64_t strengthPct() const { return std::int64_t{payload.strengthPct} * targetStrengthPct / 100; }
     std::int64_t hitPotencyBasisPoints() const;
 };
 

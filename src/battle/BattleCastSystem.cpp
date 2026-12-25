@@ -242,11 +242,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastInput& input,
         {
             hit.delivery = BattleAttackDelivery::Effect;
             hit.through = true;
-            if (form == BattleAttackForm::Ring)
-            {
-                hit.position = input.position;
-                if (ultimate) hit.strengthPct += tags.ring.ultimateBonusPct;
-            }
+            if (form == BattleAttackForm::Ring) hit.position = input.position;
         }
         hit.preferredTargetUnitId = OptionalPreferredTargetUnitId;
     }
@@ -450,7 +446,7 @@ void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternat
     followUp.initial.suppressNearbyTrackingProjectileProc = true;
     followUp.initial.remainingBounces = 0;
     followUp.initial.bounceRange = 0;
-    followUp.initial.strengthPct = followUp.initial.strengthPct * behavior.damagePct / 100;
+    followUp.initial.scaleStrength(behavior.damagePct);
     followUp.initialFrame = 0;
     followUp.spawnDelayFrames = behavior.delayFrames;
     followUp.attackerDualWieldBlockGainChancePct = behavior.attackerBlockGainChancePct;

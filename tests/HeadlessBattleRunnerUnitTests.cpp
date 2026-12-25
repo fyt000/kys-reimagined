@@ -56,6 +56,19 @@ TEST_CASE("shared runtime emits one exact timeout event", "[battle][headless][de
     CHECK(result.finalRuntime.castLifecycle.drainReadyEvents(1).empty());
 }
 
+TEST_CASE("battle digest distinguishes the original tier of a reversed injury", "[battle][headless][determinism][reversal]")
+{
+    auto result = HeadlessBattleRunner::run(timeoutInput());
+    auto& unit = result.finalRuntime.units.require(1);
+    const auto injury = BattleStatusKind::InternalInjury;
+    BattleStatusSystem::apply(unit, {.status = injury, .synergyTier = 2},
+        {.binding = {.kind = EffectSourceKind::Magic, .sourceId = 777, .ownerUnitId = 2, .sourceTeam = 1}});
+    const auto lowTier = HeadlessBattleRunner::digest(result);
+    REQUIRE(unit.status.has(injury));
+    unit.status.find(injury)->synergyTier = 4;
+    CHECK(HeadlessBattleRunner::digest(result) != lowTier);
+}
+
 TEST_CASE("battle digest includes the remaining independent strengthening pools", "[battle][headless][determinism][backbone]")
 {
     auto result = HeadlessBattleRunner::run(timeoutInput());

@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <ranges>
 #include <tuple>
 
@@ -36,15 +35,6 @@ std::optional<Pointf> targetPosition(const BattleCastInput& input, int unitId)
             return candidate.motion.position;
     }
     return std::nullopt;
-}
-
-int scaledStrength(int strengthPct, int modifierPct)
-{
-    assert(strengthPct >= 0);
-    assert(modifierPct >= 0);
-    const auto scaled = static_cast<std::int64_t>(strengthPct) * modifierPct / 100;
-    assert(scaled <= std::numeric_limits<int>::max());
-    return static_cast<int>(scaled);
 }
 
 double spreadAngleRadians(const AttackPattern& pattern, int index, int count)
@@ -170,7 +160,6 @@ void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& c
 {
     const auto& action = std::get<ModifyAttackEffectCommand>(command.value);
     auto& launch = attack.initial;
-    launch.strengthPct = scaledStrength(launch.strengthPct, action.strengthPct);
     if (action.through) launch.through = *action.through;
     if (action.tracking) launch.track = *action.tracking;
     launch.projectileClearRadiusPct = std::max(launch.projectileClearRadiusPct, action.projectileClearRadiusPct);
@@ -183,11 +172,7 @@ void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& c
         launch.scriptedDamageSource = command.metadata.binding;
         launch.payloadClass = BattleProjectilePayloadKind::ScriptedDamage;
     }
-    else
-    {
-        for (auto& strength : launch.additionalHitStrengthPcts)
-            strength = scaledStrength(strength, action.strengthPct);
-    }
+    launch.scaleStrength(action.strengthPct);
     if (action.damageKind) launch.damageKind = *action.damageKind;
 
     auto& provenance = attack.provenance;

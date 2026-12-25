@@ -598,6 +598,160 @@ void seedPoison(BattleRuntimeState& state, int unitId, int percent, int frames, 
 }
 }
 
+TEST_CASE("Reversal reaches across the battlefield with the same ally limit at every star and preserves poison timing",
+    "[battle][effect][command][reversal]")
+{
+    for (const int star : {1, 2, 3})
+    {
+        CAPTURE(star);
+        auto state = makeState();
+        state.units.append({makeUnit(4, 1, 1000, 1000)});
+        for (int id = 5; id <= 10; ++id) state.units.append({makeUnit(id, 0, 900, 1000)});
+        auto& owner = state.units.require(1);
+        owner.star = star;
+        owner.motion.position = {100, 100};
+        state.units.require(2).vitals.hp = 900;
+        state.units.require(2).motion.position = {2200, 100};
+        state.units.require(3).motion.position = {80, 100};
+        state.units.require(4).motion.position = {1000, 100};
+        for (int id = 5; id <= 10; ++id)
+        {
+            state.units.require(id).motion.position = {static_cast<float>(id * 100 + 100), 100};
+            applyAt(state, 0, {metadata(11, id), ApplyStatusAction{.status = BattleStatusKind::Stun, .durationFrames = 30}});
+        }
+        state.units.require(5).alive = false;
+        applyAt(state, 0, {metadata(11, 2), ApplyStatusAction{.status = BattleStatusKind::Ice, .durationFrames = 60}});
+        seedPoison(state, 1, 7, 42, 12);
+        owner.status.find(BattleStatusKind::Poison)->stacks = 2;
+        applyAt(state, 0, {metadata(11, 1), ApplyStatusAction{.status = BattleStatusKind::MpBlocked, .durationFrames = 41}});
+        applyAt(state, 0, {metadata(77, 4), TransferDebuffsAction{3}});
+        CHECK_FALSE(owner.status.has(BattleStatusKind::Poison));
+        CHECK(owner.status.has(BattleStatusKind::MpBlocked));
+        const auto* poison = state.units.require(3).status.find(BattleStatusKind::Poison);
+        REQUIRE(poison);
+        CHECK(poison->remainingFrames == 42);
+        CHECK(poison->stacks == 2);
+        CHECK(poisonDamagePercent(poison->behavior) == 7);
+        CHECK(poison->behaviorRuntime.front().intervalFramesRemaining == 12);
+        CHECK(poison->source.binding.ownerUnitId == 1);
+        CHECK(state.units.require(2).status.has(BattleStatusKind::Ice));
+        CHECK(state.units.require(5).status.has(BattleStatusKind::Stun));
+        CHECK(state.units.require(4).status.has(BattleStatusKind::Stun));
+        for (int id = 6; id <= 10; ++id)
+            CHECK(state.units.require(id).status.has(BattleStatusKind::Stun) == (id >= 8));
+        CHECK_FALSE(state.units.require(4).status.has(BattleStatusKind::LifeDeathSeal));
+    }
+}
+
+TEST_CASE("Reversal never replaces a selected debuff with a shorter or weaker instance",
+    "[battle][effect][command][reversal]")
+{
+    auto state = makeState();
+    state.units.append({makeUnit(4, 0, 900, 1000)});
+    const auto transfer = [&] { applyAt(state, 0, {metadata(77, 1), TransferDebuffsAction{3}}); };
+    const auto& enemy = state.units.require(3).status;
+    SECTION("three allies transfer the same debuff to one enemy")
+    {
+        for (auto [id, frames] : {std::pair{1, 150}, {2, 90}, {4, 10}})
+            applyAt(state, 0, {metadata(11, id), ApplyStatusAction{
+                .status = BattleStatusKind::ColdPoison, .durationFrames = frames}});
+        transfer();
+        CHECK(enemy.remainingFrames(BattleStatusKind::ColdPoison) == 150);
+        for (int id : {1, 2, 4}) CHECK_FALSE(state.units.require(id).status.has(BattleStatusKind::ColdPoison));
+    }
+    SECTION("a longer duration cannot trade away existing charges")
+    {
+        const auto expose = [&](int id, int frames, int charges)
+        {
+            applyAt(state, 0, {metadata(11, id), ApplyStatusAction{
+                .status = BattleStatusKind::Exposed, .durationFrames = frames, .stacks = charges}});
+        };
+        expose(3, 80, 3);
+        expose(1, 140, 1);
+        transfer();
+        REQUIRE(enemy.find(BattleStatusKind::Exposed));
+        CHECK(enemy.find(BattleStatusKind::Exposed)->stacks == 3);
+        CHECK(enemy.remainingFrames(BattleStatusKind::Exposed) == 80);
+        expose(1, 140, 3);
+        transfer();
+        CHECK(enemy.remainingFrames(BattleStatusKind::Exposed) == 140);
+    }
+    SECTION("the amount of MP restored per hit is part of the debuff's strength")
+    {
+        const auto mark = BattleStatusKind::NeutralizeForce;
+        const auto applyMark = [&](int id, int star)
+        {
+            applyAt(state, 0, {metadata(11, id), ApplyStatusAction{.status = mark,
+                .behavior = catalogStatusBehavior(mark, {.base = EffectNumberBase::Captured,
+                    .percent = 500, .capturedValue = star})}});
+        };
+        applyMark(3, 2);
+        applyMark(1, 1);
+        const auto original = enemy.find(mark)->appliedSequence;
+        transfer();
+        REQUIRE(enemy.has(mark));
+        CHECK(enemy.find(mark)->appliedSequence == original);
+        applyMark(1, 3);
+        transfer();
+        REQUIRE(enemy.has(mark));
+        CHECK(enemy.find(mark)->appliedSequence != original);
+    }
+    SECTION("a longer but weaker seal cannot shorten the eventual stun")
+    {
+        const auto seal = [&](int id, int frames, int stun)
+        {
+            applyAt(state, 0, {metadata(11, id), ApplyStatusAction{
+                .status = BattleStatusKind::LifeDeathSeal, .durationFrames = frames,
+                .behavior = statusBehavior({{.event = EffectEvent::UltimateCommitted,
+                    .observation = EffectObservationScope::StatusHolderEventSource,
+                    .selector = {EffectSelectorKind::StatusHolder},
+                    .actions = {ConsumeThisStatusAction{.whenDepleted = ApplyStatusAction{
+                        .status = BattleStatusKind::Stun, .durationFrames = stun}}}}})}});
+        };
+        seal(3, 80, 65);
+        seal(1, 140, 35);
+        transfer();
+        applyEffects(state, dispatchEffects(state, {.ownerUnitId = 3}, EffectEvent::UltimateCommitted,
+            CastEventData{.provenance = CoreDetail::plannedEffectCastProvenance(3, 901, true), .targetUnitId = 1}));
+        CHECK(enemy.remainingFrames(BattleStatusKind::Stun) == 65);
+    }
+}
+
+TEST_CASE("Reversal moves stacked penalties with their original expiry and respects shields",
+    "[battle][effect][command][reversal]")
+{
+    auto state = makeState();
+    const ModifyAttributeEffectCommand slow{.attribute = BattleAttribute::Speed, .amount = -10,
+        .durationFrames = 40, .stack = EffectStackPolicy::AddStack, .stackLimit = 3};
+    applyAt(state, 0, {metadata(11, 1), slow});
+    applyAt(state, 0, {metadata(11, 1), slow});
+    applyAt(state, 0, {metadata(11, 2), ModifyDamageEffectCommand{.amount = -15,
+        .operation = DamageModifierOperation::PercentAdd, .durationFrames = 60}});
+    applyAt(state, 0, {metadata(11, 1), ApplyStatusAction{.status = BattleStatusKind::Ice, .durationFrames = 20}});
+    auto& enemy = state.units.require(3);
+    enemy.status.statusShield = 4;
+    const EffectCommand reversal{metadata(77, 3), TransferDebuffsAction{2}};
+    applyAt(state, 10, reversal);
+    const auto& attributes = state.effectCommands.attributeModifiers;
+    REQUIRE(attributes.size() == 1);
+    CHECK(attributes.front().targetUnitId == 3);
+    CHECK(attributes.front().amount == -10);
+    CHECK(attributes.front().stackCount == 2);
+    CHECK(attributes.front().expiresFrameExclusive == 36);
+    const auto& damage = state.effectCommands.damageModifiers;
+    REQUIRE(damage.size() == 1);
+    CHECK(damage.front().targetUnitId == 3);
+    CHECK(damage.front().amount == -15);
+    CHECK(damage.front().expiresFrameExclusive == 60);
+    REQUIRE(state.units.require(1).status.has(BattleStatusKind::Ice));
+    enemy.status.controlShield = 50;
+    applyAt(state, 11, reversal);
+    CHECK_FALSE(state.units.require(1).status.has(BattleStatusKind::Ice));
+    CHECK_FALSE(enemy.status.has(BattleStatusKind::Ice));
+    CHECK_FALSE(enemy.status.has(BattleStatusKind::LifeDeathSeal));
+    CHECK(enemy.status.controlShield == 30);
+}
+
 TEST_CASE("Star siphon converts live MP once per enemy and separates cast and battle caps",
     "[battle][effect][command][siphon]")
 {

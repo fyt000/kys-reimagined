@@ -7,6 +7,84 @@ namespace KysChess::GameplayEffects
 namespace
 {
 
+struct TransmitPower : EffectFields
+{
+    static constexpr std::string_view Name = "北冥傳功";
+    int 每星傳功上限 = field({"每星傳功上限", 1, 100});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        const ApplyStatusAction charge{.status = BattleStatusKind::TransmittedPower,
+            .stack = EffectStackPolicy::AddStack, .stackLimitPerStar = 每星傳功上限};
+        auto inheritance = charge;
+        inheritance.stacks = 0;
+        inheritance.stacksPerStar = 每星傳功上限;
+        return {
+            {.id = {1}, .event = EffectEvent::UltimateCommitted,
+                .selector = {.kind = EffectSelectorKind::Allies, .count = 1,
+                    .tieBreak = EffectTieBreak::BattleRandom, .excludeOwner = true},
+                .scheduledMpBarReleaseOnly = true, .actions = {charge}},
+            {.id = {2}, .statusProducerFamilyRuleId = EffectRuleId{1}, .event = EffectEvent::UnitDied,
+                .selector = {.kind = EffectSelectorKind::HighestCurrentHpAllies, .count = 1, .excludeOwner = true},
+                .actions = {inheritance}},
+            {.id = {3}, .statusProducerFamilyRuleId = EffectRuleId{1}, .event = EffectEvent::UltimateCommitted,
+                .conditions = {EffectCheck::LastLivingAlly},
+                .scheduledMpBarReleaseOnly = true, .actions = {charge}},
+        };
+    }
+
+    std::string describe(EffectDescriptionContext context) const
+    {
+        if (context == EffectDescriptionStyle::Compact)
+            return std::format("滿內出招隨機傳功給一名隊友，獨存時傳給自己，下次普攻改為免費絕招，陣亡時為生命值最高的隊友補滿傳功，每星上限{}次",
+                每星傳功上限);
+        return std::format("滿內施放絕招時，隨機給予一名存活隊友1次傳功。若我方僅剩自己，則觸發北冥歸元，改為給予自己1次傳功。"
+            "每人儲存上限為施術者星級×{}次。"
+            "施術者陣亡時，為當前生命值最高的存活隊友補滿傳功。每次傳功使下次普攻改為施放自身絕招，"
+            "保留內力。滿內時優先正常施放絕招", 每星傳功上限);
+    }
+};
+
+struct YinYangReversal : EffectFields
+{
+    static constexpr std::string_view Name = "陰陽逆轉";
+    int 友軍數 = field({"友軍數", 1, 100});
+    int 生死符機率百分比 = field({"生死符機率百分比", 0, 100});
+    LifeDeathSealAction seal{
+        .sealFrames = field({"生死符幀數", 1, 1000000}),
+        .stunFrames = {field({"一星眩暈幀數", 1, 1000000}), field({"二星眩暈幀數", 1, 1000000}),
+            field({"三星眩暈幀數", 1, 1000000})},
+    };
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {
+            // Resolve the cleanse before any seal reacts to the ultimate, independent of bind order.
+            {.event = EffectEvent::AttackCommitted, .actions = {TransferDebuffsAction{友軍數}}},
+            {.event = EffectEvent::MainHitBeforeDamage,
+                .selector = {EffectSelectorKind::HitTarget},
+                .chancePct = 生死符機率百分比,
+                .activationLimit = EffectActivationLimit{EffectActivationScope::PerCastPerTarget, 1},
+                .actions = {seal}},
+        };
+    }
+
+    std::string describe(EffectDescriptionContext style) const
+    {
+        const auto& frames = seal.stunFrames;
+        const auto stun = std::format("{}/{}/{}", style.duration(frames[0]), style.duration(frames[1]),
+            style.duration(frames[2]));
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("陰陽逆轉將全場最多{}名友軍各1項負面效果轉給最近敵人，"
+                "掌圈命中時有{}種下生死符{}，使目標下次施放絕招後眩暈{}",
+                友軍數, style.hitChance(生死符機率百分比), style.duration(seal.sealFrames), stun);
+        return std::format("陽掌解符，從自身起由近至遠為全場最多{}名友軍各移除1項剩餘時間最長的負面效果，"
+            "保留剩餘時間與層數，轉給該友軍最近的敵人。陰掌命中時有{}種下生死符，機率隨掌圈威力衰減，"
+            "每招每人限一次，持續{}，重複施加只刷新。目標下次施放絕招後消耗生死符，眩暈{}",
+            友軍數, style.hitChance(生死符機率百分比), style.duration(seal.sealFrames), stun);
+    }
+};
+
 struct ExposeOnHit : EffectFields
 {
     static constexpr std::string_view Name = "命中施加破綻";
@@ -967,6 +1045,8 @@ struct FeignedDeathRecovery : EffectFields
 
 void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
 {
+    entries.push_back(registration<TransmitPower>());
+    entries.push_back(registration<YinYangReversal>());
     entries.push_back(registration<ExposeOnHit>());
     entries.push_back(registration<HitArmorBreakMarks>());
     entries.push_back(registration<ProtectLowestHealth>());

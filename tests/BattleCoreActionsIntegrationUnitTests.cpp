@@ -44,7 +44,311 @@ BattlePresentationFrame runToRelease(BattleRuntimeState& state)
     REQUIRE_FALSE(caster.pendingCast);
     return release;
 }
+auto reversalRules()
+{
+    return namedRules(R"([{類型: 陰陽逆轉, 友軍數: 3, 生死符機率百分比: 100, 生死符幀數: 80,
+        一星眩暈幀數: 13, 二星眩暈幀數: 23, 三星眩暈幀數: 33}])");
+}
 }  // namespace
+
+TEST_CASE("Life-death seal refreshes, then stuns only after the holder releases an ultimate",
+    "[battle][core][reversal]")
+{
+    const auto rules = reversalRules();
+    for (int star : {1, 2, 3})
+    {
+        CAPTURE(star);
+        auto state = rangedDuel();
+        state.units.append({runtimeUnitSnapshot(2, 0, 100, {300, 100})});
+        auto& plan = configureActionPlan(state);
+        auto& holder = state.units.require(0);
+        auto& source = state.units.require(1);
+        source.star = star;
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 777, .ownerUnitId = 1, .sourceTeam = 1}, rules);
+        const auto cast = [&](int id, int magic, bool ultimate)
+        {
+            return dispatchEffects(state, {.ownerUnitId = id},
+                ultimate ? EffectEvent::UltimateCommitted : EffectEvent::AttackCommitted,
+                CastEventData{.provenance = CoreDetail::plannedEffectCastProvenance(id, magic, ultimate),
+                    .targetUnitId = 1 - id});
+        };
+        const auto hit = [&](std::uint64_t castId, int target, bool ultimate = true, int potency = 10000)
+        {
+            const BattleAttackProvenance attack{
+                .cast = {.rootCastId = BattleCastId{castId}, .castId = BattleCastId{castId},
+                    .sourceUnitId = 1, .magicId = 777, .ultimate = ultimate,
+                    .origin = ultimate ? CastOriginKind::Ultimate : CastOriginKind::Normal},
+                .attackId = BattleAttackId{castId}, .rootAttack = true, .hitPotencyBasisPoints = potency};
+            const auto commands = dispatchEffects(state, {.ownerUnitId = 1}, EffectEvent::MainHitBeforeDamage,
+                AttackEventData{.provenance = attack, .targetUnitId = target});
+            applyEffects(state, commands);
+            return commands.size();
+        };
+        const auto seal = BattleStatusKind::LifeDeathSeal;
+        CHECK(cast(1, 777, false).empty());
+        CHECK(hit(1, 0, false) == 0);
+        CHECK(hit(1, 2, true, 0) == 0);
+        CHECK_FALSE(state.units.require(2).status.has(seal));
+        seedStatusClock(source.status, BattleStatusKind::MpBlocked, 20);
+        applyEffects(state, dispatchEffects(state, {.ownerUnitId = 1}, EffectEvent::AttackCommitted,
+            CastEventData{.provenance = CoreDetail::plannedEffectCastProvenance(1, 777, true), .targetUnitId = 0}));
+        CHECK_FALSE(source.status.has(BattleStatusKind::MpBlocked));
+        CHECK_FALSE(holder.status.has(seal));
+        CHECK(hit(2, 0) == 1);
+        CHECK(hit(2, 0) == 0);
+        CHECK(hit(2, 2) == 1);
+        CHECK(state.units.require(2).status.has(seal));
+        REQUIRE(holder.status.has(seal));
+        for (int i = 0; i < 80; ++i) BattleStatusSystem::tick(state.units);
+        CHECK_FALSE(holder.status.has(seal));
+        CHECK(cast(0, plan.ultimateSkill.id, true).empty());
+        holder.vitals.hp = 20;
+        CHECK(hit(3, 0) == 1);
+        REQUIRE(holder.status.has(seal));
+        applyEffects(state, cast(0, plan.ultimateSkill.id, true));
+        CHECK_FALSE(holder.status.has(seal));
+        CHECK_FALSE(holder.status.has(BattleStatusKind::Stun));
+        holder.vitals.hp = holder.vitals.maxHp;
+        CHECK(hit(4, 0) == 1);
+        BattleStatusSystem::tick(state.units);
+        CHECK(hit(5, 0) == 1);
+        CHECK(holder.status.remainingFrames(seal) == 80);
+        CHECK(holder.status.statuses.size() == 1);
+        CHECK(cast(0, plan.normalSkill.id, false).empty());
+        holder.status.controlShield = 3;
+        holder.vitals.mp = holder.vitals.maxMp;
+        holder.animation = {};
+        runBattleFrame(state);
+        REQUIRE(holder.pendingCast);
+        REQUIRE(holder.pendingCast->effectCast.provenance.ultimate);
+        REQUIRE(holder.status.has(seal));
+        CHECK_FALSE(holder.status.has(BattleStatusKind::Stun));
+        const auto release = runToRelease(state);
+        CHECK(std::ranges::any_of(release.gameplayEvents, [](const auto& event)
+        {
+            return event.type == BattleGameplayEventType::AttackSpawned && event.sourceUnitId == 0;
+        }));
+        CHECK(holder.vitals.mp == 0);
+        CHECK_FALSE(holder.status.has(seal));
+        CHECK(holder.status.remainingFrames(BattleStatusKind::Stun) == 10 * star);
+        CHECK(cast(0, plan.ultimateSkill.id, true).empty());
+    }
+}
+
+TEST_CASE("Reversal returns a seal before it can stun regardless of which side bound its rules first",
+    "[battle][core][reversal]")
+{
+    for (int first : {0, 1})
+    {
+        CAPTURE(first);
+        auto state = rangedDuel();
+        const auto magic = configureActionPlan(state).ultimateSkill.id;
+        // Isolate the returned debuff from the new projectile's own contact stun.
+        state.units.require(1).invincible = 100;
+        for (int id : {first, 1 - first})
+            state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = magic,
+                .ownerUnitId = id, .sourceTeam = id}, reversalRules());
+        const BattleAttackProvenance attack{
+            .cast = {.rootCastId = BattleCastId{42}, .castId = BattleCastId{42},
+                .sourceUnitId = 1, .magicId = magic, .ultimate = true, .origin = CastOriginKind::Ultimate},
+            .attackId = BattleAttackId{42}, .rootAttack = true};
+        applyEffects(state, dispatchEffects(state, {.ownerUnitId = 1}, EffectEvent::MainHitBeforeDamage,
+            AttackEventData{.provenance = attack, .targetUnitId = 0}));
+        auto& caster = state.units.require(0);
+        REQUIRE(caster.status.has(BattleStatusKind::LifeDeathSeal));
+        caster.vitals.mp = caster.vitals.maxMp;
+        caster.animation = {};
+        runBattleFrame(state);
+        runToRelease(state);
+        CHECK_FALSE(caster.status.has(BattleStatusKind::LifeDeathSeal));
+        CHECK_FALSE(caster.status.has(BattleStatusKind::Stun));
+        const auto& enemy = state.units.require(1);
+        CHECK_FALSE(enemy.status.has(BattleStatusKind::Stun));
+        CHECK(enemy.status.has(BattleStatusKind::LifeDeathSeal));
+    }
+}
+
+TEST_CASE("Transmission picks a fresh living ally on paid casts and fills the healthiest ally on death",
+    "[battle][core][transmission]")
+{
+    const auto rules = namedRules("[{類型: 北冥傳功, 每星傳功上限: 1}]", 710);
+    for (const int star : {1, 2, 3})
+    {
+        CAPTURE(star);
+        auto state = projectileBattle(500, 10);
+        state.random = BattleRuntimeRandom(13u);
+        state.units.require(1).star = star;
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 777, .ownerUnitId = 1, .sourceTeam = 1}, rules);
+        const auto release = [&](bool paid)
+        {
+            return dispatchEffects(state, {.ownerUnitId = 1}, EffectEvent::UltimateCommitted,
+                CastEventData{.provenance = CoreDetail::plannedEffectCastProvenance(1, 777, true),
+                    .targetUnitId = 0, .scheduledMpBarRelease = paid});
+        };
+        const auto solo = release(true);
+        REQUIRE(solo.size() == 1);
+        CHECK(solo.front().metadata.targetUnitId == 1);
+        CHECK(release(false).empty());
+        state.units.append({runtimeUnitSnapshot(2, 1, 90, {500, 100})});
+        for (int i = 0; i <= star; ++i)
+            applyEffects(state, release(true));
+        state.units.append({runtimeUnitSnapshot(3, 1, 100, {550, 100})});
+        state.units.append({runtimeUnitSnapshot(4, 1, 0, {600, 100})});
+        state.units.require(3).vitals.maxHp = 500;
+        CHECK(release(false).empty());
+        bool selectedTwo{}, selectedThree{};
+        for (int i = 0; i < 16; ++i)
+        {
+            const auto gift = release(true);
+            REQUIRE(gift.size() == 1);
+            const auto id = gift.front().metadata.targetUnitId;
+            REQUIRE((id == 2 || id == 3));
+            if (id == 3 && !selectedThree) applyEffects(state, gift);
+            selectedTwo |= id == 2;
+            selectedThree |= id == 3;
+        }
+        REQUIRE(selectedTwo);
+        REQUIRE(selectedThree);
+        const auto charges = [&](int id)
+        {
+            int total{};
+            for (const auto& status : state.units.require(id).status.statuses)
+                if (status.kind == BattleStatusKind::TransmittedPower) total += status.stacks;
+            return total;
+        };
+        CHECK(charges(2) == star);
+        CHECK(charges(3) == 1);
+        REQUIRE(BattleStatusSystem::consume(state.units.require(2), BattleStatusKind::TransmittedPower));
+        runBattleFrame(state);
+        REQUIRE_FALSE(state.units.require(1).alive);
+        CHECK(charges(2) == star - 1);
+        CHECK(charges(3) == star);
+    }
+}
+
+TEST_CASE("Beiming's death transfer belongs to the owner regardless of the killing shot",
+    "[battle][core][transmission]")
+{
+    const auto rules = namedRules("[{類型: 北冥傳功, 每星傳功上限: 1}]");
+    auto state = projectileBattle(500, 10000);
+    state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 777, .ownerUnitId = 0, .sourceTeam = 0}, rules);
+    state.units.require(0).star = 2;
+    SECTION("a reflected projectile kills the owner")
+    {
+        state.units.append({runtimeUnitSnapshot(2, 0, 100, {500, 100})});
+        addTypedAttributeModifier(state, 1, BattleAttribute::ProjectileReflectChance, AttributeOperation::FlatAdd, 100);
+        runBattleFrame(state);
+        REQUIRE(state.pending.attacks.size() == 1);
+        runBattleFrame(state);
+        REQUIRE_FALSE(state.units.require(0).alive);
+        const auto* gift = state.units.require(2).status.find(BattleStatusKind::TransmittedPower);
+        REQUIRE(gift);
+        CHECK(gift->stacks == 2);
+    }
+    SECTION("a borrower killed during windup cannot pass on the owner's death benefit")
+    {
+        state.units.append({runtimeUnitSnapshot(2, 1, 100, {500, 100})});
+        auto& borrower = state.units.require(1);
+        borrower.vitals.hp = 10;
+        configureActionPlan(state, 1);
+        auto pending = framePendingCastAction();
+        pending.targetUnitId = 0;
+        setTrackedPendingCast(state, 1, pending, true);
+        borrower.animation.actFrame = 0;
+        const auto castId = borrower.pendingCast->effectCast.provenance.castId;
+        state.effectRules.bindBorrowedUltimateRules(castId, 1, 1, std::array{0});
+        REQUIRE(state.effectRules.castScopedRuleCount(castId) > 0);
+        runBattleFrame(state);
+        REQUIRE_FALSE(borrower.alive);
+        CHECK_FALSE(state.units.require(2).status.has(BattleStatusKind::TransmittedPower));
+    }
+}
+
+TEST_CASE("Beiming returns one charge per full bar when the last teammate falls during windup",
+    "[battle][core][transmission]")
+{
+    auto state = rangedDuel();
+    state.units.append({runtimeUnitSnapshot(2, 0, 100, {400, 100})});
+    state.units.require(1).vitals.hp = 10000;
+    const auto& plan = configureActionPlan(state);
+    auto& caster = state.units.require(0);
+    caster.star = 3;
+    state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = plan.ultimateSkill.id,
+        .ownerUnitId = 0, .sourceTeam = 0}, namedRules("[{類型: 北冥傳功, 每星傳功上限: 1}]"));
+    const auto charge = BattleStatusKind::TransmittedPower;
+    for (int cycle = 0; cycle < 2; ++cycle)
+    {
+        caster.vitals.mp = caster.vitals.maxMp;
+        caster.animation = {};
+        runBattleFrame(state);
+        REQUIRE(caster.pendingCast);
+        CHECK_FALSE(caster.pendingCast->usesTransmittedPower);
+        if (cycle == 0)
+        {
+            auto& teammate = state.units.require(2);
+            teammate.alive = false;
+            teammate.vitals.hp = 0;
+        }
+        caster.animation.actFrame = caster.pendingCast->castFrame;
+        runToRelease(state);
+        REQUIRE(caster.status.has(charge));
+        CHECK(caster.status.find(charge)->stacks == 1);
+        CHECK(caster.vitals.mp == 0);
+
+        caster.animation = {};
+        runBattleFrame(state);
+        REQUIRE(caster.pendingCast);
+        CHECK(caster.pendingCast->skillPlan.id == plan.ultimateSkill.id);
+        CHECK(caster.pendingCast->usesTransmittedPower);
+        caster.animation.actFrame = caster.pendingCast->castFrame;
+        runToRelease(state);
+        CHECK_FALSE(caster.status.has(charge));
+    }
+}
+
+TEST_CASE("Transmission changes the next normal attack into the recipient's own free ultimate at release",
+    "[battle][core][transmission]")
+{
+    auto state = rangedDuel();
+    state.units.append({runtimeUnitSnapshot(2, 0, 100, {400, 100})});
+    state.movement.frame = 1;
+    const auto& plan = configureActionPlan(state);
+    auto& caster = state.units.require(0);
+    caster.animation = {};
+    const auto charge = BattleStatusKind::TransmittedPower;
+    seedStatusClock(caster.status, charge, 0);
+    state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = plan.ultimateSkill.id,
+        .ownerUnitId = 0, .sourceTeam = 0}, namedRules(
+            "[{類型: 出招護盾, 每星護盾: 17}, {類型: 北冥傳功, 每星傳功上限: 1}]"));
+    caster.star = 1;
+    bool full{}, cancelled{}, refill{};
+    SECTION("the ordinary cast preserves MP and activates the recipient's own effect") {}
+    SECTION("a full bar takes priority and keeps the charge") { full = true; }
+    SECTION("a cancelled windup leaves the charge unspent") { cancelled = true; }
+    SECTION("MP gained during the windup stays with the recipient") { refill = true; }
+    if (full) caster.vitals.mp = caster.vitals.maxMp;
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    CHECK(caster.pendingCast->skillPlan.id == plan.ultimateSkill.id);
+    CHECK(caster.pendingCast->effectCast.provenance.ultimate);
+    CHECK(caster.status.has(charge));
+    if (refill) caster.vitals.mp = caster.vitals.maxMp;
+    const int mp = caster.vitals.mp;
+    // Jump directly to release to isolate the MP payment from periodic regeneration.
+    caster.animation.actFrame = caster.pendingCast->castFrame;
+    if (cancelled)
+    {
+        auto& enemy = state.units.require(1);
+        enemy.alive = false;
+        enemy.vitals.hp = 0;
+    }
+    runToRelease(state);
+    CHECK(caster.status.has(charge) == (full || cancelled));
+    CHECK(caster.vitals.mp == (full ? 0 : mp));
+    CHECK(caster.shield == (cancelled ? 0 : 17));
+    // The free cast still grants its ordinary shield, but cannot transmit another free cast.
+    CHECK(state.units.require(2).status.has(charge) == full);
+}
 
 TEST_CASE("Blink teleports at release and flanks follow the new facing", "[battle][core][runtime]")
 {
@@ -795,6 +1099,7 @@ TEST_CASE("BattleFrameRunner_DualWieldUltimateRetainsCastIdentityWhileSuppressin
 
     auto& cast = configureActionPlan(state);
     cast.normalSkill.form = BattleAttackForm::Ranged;
+    state.attacks.tagConfig.ranged.ultimateFollowUp = {3, 32};
 
     ModifyAttackAction dualWield;
     dualWield.runtimeBehavior = DelayedAlternateAttackBehavior{
@@ -828,6 +1133,8 @@ TEST_CASE("BattleFrameRunner_DualWieldUltimateRetainsCastIdentityWhileSuppressin
             return request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp;
         });
     REQUIRE(followUp != state.pending.attacks.end());
+    CHECK(followUp->initial.strengthPct == 45);
+    CHECK(followUp->initial.additionalHitStrengthPcts == std::vector<int>{14, 14, 14});
     CHECK(followUp->spawnDelayFrames == 5);
     CHECK(followUp->attackerDualWieldBlockGainChancePct == 50);
     CHECK(followUp->initial.preferredTargetUnitId == 2);

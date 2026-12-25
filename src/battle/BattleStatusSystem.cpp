@@ -63,6 +63,7 @@ BattleStatusContribution& appendStatus(BattleStatusEffectState& effects,
     status.remainingFrames = frames;
     status.maximumFrames = frames;
     status.stacks = std::min(quantity, request.stackLimit.value_or(quantity));
+    status.synergyTier = request.synergyTier;
     if (status.behavior)
     {
         status.behaviorRuntime.reserve(status.behavior->rules.size());
@@ -73,6 +74,20 @@ BattleStatusContribution& appendStatus(BattleStatusEffectState& effects,
     if (isNegativeBattleStatus(status.kind))
         status.negativeEffectSequence = effects.nextNegativeEffectSequence++;
     return status;
+}
+
+int debuffStrength(BattleStatusKind kind, const std::shared_ptr<const StatusBehaviorDefinition>& behavior,
+    int synergyTier)
+{
+    switch (kind)
+    {
+    case BattleStatusKind::InternalInjury: return synergyTier;
+    case BattleStatusKind::LifeDeathSeal:
+        return std::get<ConsumeThisStatusAction>(behavior->rules.front().actions.front()).whenDepleted->durationFrames;
+    case BattleStatusKind::NeutralizeForce:
+        return passiveEffectAmount(std::get<ChangeResourceAction>(behavior->rules.front().actions.front()).amount, 1);
+    default: return 0;
+    }
 }
 
 bool spendFrames(int& protection, int& duration)
@@ -334,14 +349,26 @@ BattleStatusApplyResult BattleStatusSystem::apply(
     {
         const auto* active = effects.find(request.status);
         const bool poison = request.status == BattleStatusKind::Poison;
-        if (poison && active && request.stack == EffectStackPolicy::KeepStrongest)
+        if (active && request.stack == EffectStackPolicy::KeepStrongest)
         {
-            const int strength = poisonDamagePercent(active->behavior);
-            if (poisonDamagePercent(request.behavior) <= strength)
+            if (poison)
             {
-                result.outcome = Outcome::KeptStronger;
-                result.value = strength;
-                return result;
+                const int strength = poisonDamagePercent(active->behavior);
+                if (poisonDamagePercent(request.behavior) <= strength)
+                    return accept(*active, Outcome::KeptStronger, strength, false);
+            }
+            else
+            {
+                // Transfer one whole instance. Never trade away time, charges or potency
+                // for a better value in a different dimension, or steal credit on a tie.
+                const auto lifetime = [](int duration) { return duration ? duration : std::numeric_limits<int>::max(); };
+                const auto previous = lifetime(active->remainingFrames);
+                const auto incoming = lifetime(frames);
+                const int strength = debuffStrength(request.status, active->behavior, active->synergyTier);
+                const int replacement = debuffStrength(request.status, request.behavior, request.synergyTier);
+                if (incoming < previous || request.stacks < active->stacks || replacement < strength
+                    || (incoming == previous && request.stacks == active->stacks && replacement == strength))
+                    return accept(*active, Outcome::KeptStronger, active->stacks, false);
             }
         }
         auto outcome = Outcome::Applied;

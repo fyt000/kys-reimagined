@@ -88,6 +88,7 @@ enum class EffectSelectorKind
     UnitsInRadius,
     AlliesUsingMartialCategory = 17,
     StatusHolder,
+    HighestCurrentHpAllies,
 };
 
 enum class EffectTeamFilter
@@ -158,6 +159,8 @@ enum class BattleStatusKind
     Ice,
     InternalInjury,
     Exposed,
+    TransmittedPower,
+    LifeDeathSeal,
     Count,
 };
 
@@ -447,6 +450,8 @@ struct ApplyStatusAction
     int stacksPerStar{};
     EffectStackPolicy stack = EffectStackPolicy::Replace;
     std::optional<int> stackLimit;
+    int stackLimitPerStar{};
+    int synergyTier{};
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
 
     bool operator==(const ApplyStatusAction&) const = default;
@@ -800,6 +805,17 @@ struct SpreadPoisonAction
     int targetCount{ };
 };
 
+struct TransferDebuffsAction
+{
+    int allyLimit{};
+};
+
+struct LifeDeathSealAction
+{
+    int sealFrames{};
+    std::array<int, 3> stunFrames{};
+};
+
 struct StarSiphonAction
 {
     std::array<int, 3> drain{};
@@ -893,6 +909,8 @@ using EffectAction = std::variant<
     ConfigureGuardChargesAction,
     ConfigurePoisonConversionAction,
     SpreadPoisonAction,
+    TransferDebuffsAction,
+    LifeDeathSealAction,
     HealAttackerByMissingMpAction,
     StarSiphonAction,
     FeignDeathAction,

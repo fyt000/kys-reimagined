@@ -616,7 +616,7 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
         read("環形", "末段衰減百分比", tags.ring.travelDecayPct, 0, 100);
         read("環形", "普攻半徑單位", tags.ring.normalRadiusUnits, 1.0, 10000.0);
         read("環形", "絕招半徑單位", tags.ring.ultimateRadiusUnits, 1.0, 10000.0);
-        read("環形", "絕招主擊威力加成百分比", tags.ring.ultimateBonusPct, 0, 1000);
+        read("環形", "絕招主目標威力百分比", tags.ring.ultimatePrimaryStrengthPct, 0, 1000);
         read("連鎖", "末段衰減百分比", tags.chain.travelDecayPct, 0, 100);
         read("連鎖", "普攻跳數", tags.chain.normalBounces, 0, 100);
         read("連鎖", "絕招跳數", tags.chain.ultimateBounces, 0, 100);

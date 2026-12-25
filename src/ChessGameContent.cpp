@@ -251,6 +251,8 @@ ChessSha256 applyStatusContentHash(const ApplyStatusAction& action, std::optiona
                 return chessBeveSha256(tag, std::size_t{4}, action.stacks, *action.stackLimit);
             return chessBeveSha256(tag, std::size_t{5}, action.stacks);
         case StatusQuantityModel::TriggerCharges:
+            if (action.stackLimitPerStar)
+                return chessBeveSha256(tag, std::size_t{6}, action.stacks, action.stacksPerStar, action.stackLimitPerStar);
             if (action.stacksPerStar)
                 return chessBeveSha256(tag, std::size_t{6}, action.stacks, action.stacksPerStar);
             return chessBeveSha256(tag, std::size_t{6}, action.stacks);
@@ -515,6 +517,10 @@ ChessSha256 actionContentHash(const EffectAction& action)
                 return stateHash(15, typed.mpCeiling);
             else if constexpr (std::is_same_v<T, StarSiphonAction>)
                 return stateHash(18, typed.drain, typed.restoreLimit, typed.hpPerMp, typed.attackPerMp, typed.attackLimit);
+            else if constexpr (std::is_same_v<T, TransferDebuffsAction>)
+                return stateHash(19, typed.allyLimit);
+            else if constexpr (std::is_same_v<T, LifeDeathSealAction>)
+                return stateHash(20, typed.sealFrames, typed.stunFrames);
             else if constexpr (std::is_same_v<T, GenerateClonesAction>)
                 return stateHash(9, typed.count);
             else if constexpr (std::is_same_v<T, PreventDeathAction>)

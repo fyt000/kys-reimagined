@@ -188,7 +188,9 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         const auto ring = cast(operation, Ring, true);
         CHECK(ring.totalFrame == 24);
         CHECK(ring.velocity.norm() * ring.totalFrame == Catch::Approx(290));
-        CHECK(ring.strengthPct == 130);
+        CHECK(ring.strengthPct == 100);
+        CHECK(ring.primaryTargetUnitId == 1);
+        CHECK(ring.preferredTargetUnitId == OptionalPreferredTargetUnitId);
         CHECK(ring.additionalHitStrengthPcts.empty());
         const auto normalRing = cast(operation, Ring, false);
         CHECK(normalRing.strengthPct == 100);

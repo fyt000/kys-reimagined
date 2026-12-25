@@ -72,6 +72,7 @@ inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
     case BattleStatusKind::Bleed: return BattleEffectIcon::Bleed;
     case BattleStatusKind::Ice: return BattleEffectIcon::ColdPoison;
     case BattleStatusKind::InternalInjury: return BattleEffectIcon::Bleed;
+    case BattleStatusKind::LifeDeathSeal:
     case BattleStatusKind::Stun: return BattleEffectIcon::Stun;
     case BattleStatusKind::MpBlocked: return BattleEffectIcon::MpBlocked;
     case BattleStatusKind::ColdPoison: return BattleEffectIcon::ColdPoison;
@@ -83,6 +84,7 @@ inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
     case BattleStatusKind::DamageBlockLayer: return BattleEffectIcon::DamageBlock;
     case BattleStatusKind::SingleHitCapLayer: return BattleEffectIcon::SingleHitCap;
     case BattleStatusKind::BattleSpirit: return BattleEffectIcon::BattleSpirit;
+    case BattleStatusKind::TransmittedPower:
     case BattleStatusKind::TrueQi: return BattleEffectIcon::TrueQi;
     case BattleStatusKind::PoisonExplosion: return BattleEffectIcon::PoisonExplosion;
     case BattleStatusKind::Shadowless: return BattleEffectIcon::Shadowless;

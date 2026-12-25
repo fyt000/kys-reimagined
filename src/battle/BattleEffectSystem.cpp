@@ -246,6 +246,7 @@ bool matchesSelectorMembership(const EffectUnitSnapshot& unit,
         return unit.hasCombo(context.scope.binding.sourceId);
     case EffectSelectorKind::Allies:
     case EffectSelectorKind::LowestHpAllies:
+    case EffectSelectorKind::HighestCurrentHpAllies:
     case EffectSelectorKind::LowestMpAllies:
         return unit.team == context.scope.owner->team;
     case EffectSelectorKind::Enemies:
@@ -289,6 +290,7 @@ std::partial_ordering compareTargets(EffectSelectorKind kind, Pointf center,
     case LowestHpAllies:
         assert(lhs.maxHp > 0 && rhs.maxHp > 0);
         return std::int64_t{ lhs.hp } * rhs.maxHp <=> std::int64_t{ rhs.hp } * lhs.maxHp;
+    case HighestCurrentHpAllies: return rhs.hp <=> lhs.hp;
     case LowestMpAllies: return lhs.mp <=> rhs.mp;
     case HighestMpEnemy: return rhs.mp <=> lhs.mp;
     case StrongestEnemies: return strengthScore(rhs) <=> strengthScore(lhs);
@@ -541,10 +543,17 @@ bool ruleAllowedByPropagation(const BoundEffectRuleView& bound,
     return false;
 }
 
+// An owner's death passive belongs to the unit, independent of the killing shot
+// or any ultimate it happens to be borrowing when it dies.
+bool isOwnerDeathRule(const EffectRule& rule)
+{
+    return rule.event == EffectEvent::UnitDied && rule.observation == EffectObservationScope::Owner;
+}
+
 bool ruleMatchesMagicCast(const BoundEffectRuleView& bound,
                           const EffectEventContext& context)
 {
-    if (bound.binding.kind != EffectSourceKind::Magic)
+    if (bound.binding.kind != EffectSourceKind::Magic || isOwnerDeathRule(bound.rule()))
     {
         return true;
     }
@@ -629,6 +638,7 @@ bool canBorrow(const EffectAction& action)
         return std::is_same_v<T, ModifyAttributeAction> || std::is_same_v<T, ModifyDamageAction>
             || std::is_same_v<T, ChangeResourceAction>
             || std::is_same_v<T, StarSiphonAction>
+            || std::is_same_v<T, TransferDebuffsAction> || std::is_same_v<T, LifeDeathSealAction>
             || std::is_same_v<T, ApplyStatusAction>
             || std::is_same_v<T, RemoveStatusAction> || std::is_same_v<T, SpreadPoisonAction>
             || std::is_same_v<T, DealDamageAction> || std::is_same_v<T, ModifyAttackAction>
@@ -764,6 +774,12 @@ struct CommandEmitter
                 battleSaturatedMultiply(application.stacksPerStar, context.scope.owner->star));
             application.stacksPerStar = 0;
         }
+        if (application.stackLimitPerStar)
+        {
+            assert(!application.stackLimit);
+            application.stackLimit = battleSaturatedMultiply(application.stackLimitPerStar, context.scope.owner->star);
+            application.stackLimitPerStar = 0;
+        }
         // Most applications can share the immutable definition. Copy only when
         // an amount captures the producer or the recipient's initial maximum HP.
         if (!application.behavior) return application;
@@ -853,6 +869,18 @@ struct CommandEmitter
             [&](const ApplyStatusAction& action)
             {
                 append(metadata, prepareApplication(action, target));
+            },
+            [&](const LifeDeathSealAction& action)
+            {
+                const int rank = std::min(context.scope.owner->star, 3) - 1;
+                const ApplyStatusAction stun{.status = BattleStatusKind::Stun,
+                    .durationFrames = action.stunFrames[rank], .stack = EffectStackPolicy::Refresh};
+                append(metadata, ApplyStatusAction{.status = BattleStatusKind::LifeDeathSeal,
+                    .durationFrames = action.sealFrames,
+                    .behavior = statusBehavior({{.event = EffectEvent::UltimateCommitted,
+                        .observation = EffectObservationScope::StatusHolderEventSource,
+                        .selector = {EffectSelectorKind::StatusHolder},
+                        .actions = {ConsumeThisStatusAction{.whenDepleted = stun}}}})});
             },
             [&](const ConsumeThisStatusAction& action)
             {
@@ -1104,7 +1132,7 @@ void BattleEffectRuleStore::bindBorrowedUltimateRules(BattleCastId castId,
             const auto& source = rules_[i];
             auto binding = source.binding;
             if (source.castScope || binding.kind != EffectSourceKind::Magic || binding.ownerUnitId != sourceId
-                || !std::ranges::all_of(source.rule().actions, canBorrow))
+                || isOwnerDeathRule(source.rule()) || !std::ranges::all_of(source.rule().actions, canBorrow))
                 continue;
             if (!instance) instance = nextRuntimeInstanceId_++;
             binding.ownerUnitId = ownerUnitId;
@@ -1604,10 +1632,6 @@ void evaluateOrdinaryRule(
         runtime.intervalFramesRemaining = rule.intervalFrames;
     }
 
-    std::array<std::byte, 4096> buffer;
-    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
-    auto targets = eligibleTargets(rule, context, random, &memory);
-    if (targets.empty()) return;
     if (rule.naturalCastsOnly)
     {
         const auto* cast = effectCastProvenance(context);
@@ -1620,6 +1644,11 @@ void evaluateOrdinaryRule(
         if (!commit || !commit->scheduledMpBarRelease)
             return;
     }
+    // Ineligible casts must not draw a random recipient.
+    std::array<std::byte, 4096> buffer;
+    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
+    auto targets = eligibleTargets(rule, context, random, &memory);
+    if (targets.empty()) return;
     if (rule.everyNthEvent > 0)
     {
         ++runtime.eligibleEventCount;
@@ -1723,6 +1752,7 @@ bool changesStatus(const EffectCommand& command)
         || std::holds_alternative<ApplyStatusAction>(value)
         || std::holds_alternative<ConsumeThisStatusAction>(value)
         || std::holds_alternative<RemoveStatusAction>(value)
+        || std::holds_alternative<TransferDebuffsAction>(value)
         || std::holds_alternative<SpreadPoisonAction>(value);
 }
 

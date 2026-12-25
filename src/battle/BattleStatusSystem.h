@@ -49,6 +49,8 @@ struct BattleStatusContribution
     int remainingFrames = 0;
     int maximumFrames = 0;
     int stacks = 1;
+    // Ice and internal injury keep the original tier when their damage credit changes.
+    int synergyTier{};
     std::uint64_t appliedSequence{ };
     std::uint64_t negativeEffectSequence{ };
 

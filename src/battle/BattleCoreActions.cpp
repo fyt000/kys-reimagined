@@ -117,11 +117,20 @@ struct UpcomingCast
     RuntimeCastPolicies policies;
 };
 
-UpcomingCast upcomingCast(const BattleRuntimeState& state, const BattleRuntimeUnit& unit)
+enum class ScheduledCast { Normal, FullMp, Transmitted };
+
+ScheduledCast scheduledCast(const BattleRuntimeUnitRecord& unit)
+{
+    if (unit.actionPlan->ultimateSkill.id < 0) return ScheduledCast::Normal;
+    if (unit.vitals.mp == unit.vitals.maxMp) return ScheduledCast::FullMp;
+    return unit.status.has(BattleStatusKind::TransmittedPower) ? ScheduledCast::Transmitted : ScheduledCast::Normal;
+}
+
+UpcomingCast upcomingCast(const BattleRuntimeState& state, const BattleRuntimeUnitRecord& unit)
 {
     const auto& plan = unit.actionPlan;
     if (!plan) return {};
-    const bool ultimate = unit.vitals.maxMp > 0 && unit.vitals.mp >= unit.vitals.maxMp && plan->ultimateSkill.id >= 0;
+    const bool ultimate = scheduledCast(unit) != ScheduledCast::Normal;
     const auto& skill = ultimate ? plan->ultimateSkill : plan->normalSkill;
     if (skill.id < 0) return {};
     return {&skill, runtimeCastPoliciesForSkill(state, unit, skill.id, ultimate)};
@@ -550,8 +559,15 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     }
     if (input.skill.soundId >= 0) frame.output.attackSoundIds.push_back(input.skill.soundId);
 
-    const bool spendMp = !automatic || automatic->consumeMp;
-    auto effects = committedEffects(input, event, requests, !automatic);
+    // Lock the payment method at windup, but leave the charge intact if the cast is cancelled.
+    if (pending.usesTransmittedPower)
+    {
+        const auto spent = BattleStatusSystem::consume(record, BattleStatusKind::TransmittedPower);
+        assert(spent);
+        CoreDetail::appendStatusConsumptionLog(state, frame.output.logEvents, *spent, state.movement.frame);
+    }
+    const bool spendMp = automatic ? automatic->consumeMp : !pending.usesTransmittedPower;
+    auto effects = committedEffects(input, event, requests, !automatic && spendMp);
     std::pmr::vector<BattleCopiedAttackDefinitionRequest> copies(&frame.memory);
     for (auto& batch : effects)
     {
@@ -599,13 +615,15 @@ bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRunti
     const BattleAutoUltimateCommand* automatic)
 {
     const auto& plan = *record.actionPlan;
-    const bool ultimate = automatic || (plan.ultimateSkill.id >= 0 && record.vitals.mp == record.vitals.maxMp);
+    const auto scheduled = scheduledCast(record);
+    const bool ultimate = automatic || scheduled != ScheduledCast::Normal;
     const auto& seed = ultimate ? plan.ultimateSkill : plan.normalSkill;
     if (seed.id < 0) return false;
 
     BattleCastInput input{state, record, target, seed, ultimate};
     BattlePendingCastAction pending;
     pending.targetUnitId = target.id;
+    pending.usesTransmittedPower = !automatic && scheduled == ScheduledCast::Transmitted;
     pending.effectCast = CoreDetail::beginEffectRootCast(state.castLifecycle, record.id, seed.id, ultimate);
     pending.plannedAttackEffectCommands = dispatchEffects(state,
         CoreDetail::nextEffectEventHeader(state, record.id), EffectEvent::CastPlanned, CastEventData{pending.effectCast.provenance, input.target.id});

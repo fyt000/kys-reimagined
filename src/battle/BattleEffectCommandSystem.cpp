@@ -178,10 +178,10 @@ std::string modifierText(const BattleDamageModifierInstance& modifier, int amoun
 
 template<class Modifier, class Command>
 void applyModifier(
-    BattleRuntimeState& state, const EffectCommand& source, const Command& command,
-    std::vector<Modifier>& modifiers, std::uint64_t& nextSequence, BattleFrameContext* frameContext)
+    BattleRuntimeState& state, const EffectCommandMetadata& metadata, int frame, const Command& command,
+    std::vector<Modifier>& modifiers, std::uint64_t& nextSequence, BattleFrameContext* frameContext,
+    int initialStacks = 1)
 {
-    const auto& metadata = source.metadata;
     auto& target = state.units.require(metadata.targetUnitId);
     const bool negative = modifierIsNegative(command);
     int duration = command.durationFrames;
@@ -192,7 +192,6 @@ void applyModifier(
         return;
     }
 
-    const auto frame = source.execution.frame;
     const auto expiry = modifierExpiry(frame, duration);
     int eventSource = -1;
     if (command.stackScope == EffectStackScope::EventSource) eventSource = metadata.eventSourceUnitId;
@@ -232,6 +231,7 @@ void applyModifier(
         }
         modifier.operation = command.operation;
         modifier.amount = command.amount;
+        modifier.stackCount = initialStacks;
         modifier.appliedFrame = frame;
         modifier.expiresFrameExclusive = expiry;
         modifier.fromInitialization = metadata.event == EffectEvent::BattleInitialized;
@@ -429,6 +429,22 @@ bool applyStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadat
     return result.applied;
 }
 
+bool transferDebuff(BattleRuntimeState& state, const EffectCommandMetadata& metadata,
+    const BattleStatusContribution& status, int frame, BattleFrameContext* frameContext)
+{
+    const ApplyStatusAction application{
+        .status = status.kind, .durationFrames = status.remainingFrames, .stacks = status.stacks,
+        .stack = EffectStackPolicy::KeepStrongest, .stackLimit = status.stackLimit,
+        .synergyTier = status.synergyTier, .behavior = status.behavior};
+    auto& destination = state.units.require(metadata.targetUnitId).status;
+    const bool mergingBleed = status.kind == BattleStatusKind::Bleed && destination.has(status.kind);
+    if (!applyStatus(state, metadata, application, frame, frameContext)) return false;
+    // Preserve the next tick. Merging into existing bleed keeps the recipient's clock.
+    if (!mergingBleed && status.behavior)
+        destination.find(status.kind)->behaviorRuntime = status.behaviorRuntime;
+    return true;
+}
+
 void spreadPoison(
     BattleRuntimeState& state,
     const EffectCommandMetadata& metadata,
@@ -452,30 +468,22 @@ void spreadPoison(
     std::ranges::sort(candidates);
     if (candidates.size() > static_cast<std::size_t>(action.targetCount))
         candidates.resize(action.targetCount);
-    const ApplyStatusAction command{
-        .status = BattleStatusKind::Poison,
-        .durationFrames = poison.remainingFrames,
-        .stacks = poison.stacks,
-        .stack = EffectStackPolicy::KeepStrongest,
-        .behavior = poison.behavior};
     for (const auto& [distance, unitId] : candidates)
     {
         auto targetMetadata = metadata;
         targetMetadata.targetUnitId = unitId;
-        if (!applyStatus(state, targetMetadata, command, context.frame, frameContext)) continue;
-        // A spread keeps the original next-tick countdown.
-        auto* contribution = state.units.require(unitId).status.find(BattleStatusKind::Poison);
-        assert(contribution);
-        contribution->behaviorRuntime = poison.behaviorRuntime;
+        if (!transferDebuff(state, targetMetadata, poison, context.frame, frameContext)) continue;
         if (frameContext)
             frameContext->output.visualEvents.push_back(CoreDetail::roleEffectEvent(
                 unitId, BattleCommonVfx::PoisonSpread, CoreDetail::CoreRoleStatusEffectFrames));
     }
 }
 
-void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadata,
-    const RemoveStatusAction& request, int frame, BattleFrameContext* frameContext)
+bool removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadata,
+    const RemoveStatusAction& request, int frame, BattleFrameContext* frameContext,
+    const EffectCommandMetadata* transfer = nullptr)
 {
+    assert(!transfer || (request.negativeOnly && request.count == 1));
     auto& target = state.units.require(metadata.targetUnitId);
     auto& effects = target.status;
     auto& runtime = state.effectCommands;
@@ -540,6 +548,7 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
 
     // Report status groups first, then attribute and damage penalties. A full
     // cleanse visits modifiers in application order, a limited one in priority order.
+    bool removed = false;
     const auto report = [&](std::string description)
     {
         auto log = CoreDetail::makeEffectLogEvent(state, metadata.binding, target.id, frame);
@@ -553,8 +562,10 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
     for (const auto& item : candidates)
     {
         if (item.storage != Storage::Status) continue;
-        effects.clear(item.kind);
+        removed = true;
         if (frameContext) report(std::string(battleStatusLabel(item.kind)));
+        if (transfer) transferDebuff(state, *transfer, *effects.find(item.kind), frame, frameContext);
+        effects.clear(item.kind);
     }
     const auto clear = [&]<class Modifier>(std::vector<Modifier>& modifiers, Storage storage)
     {
@@ -568,6 +579,7 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
             std::erase_if(modifiers, [&](const Modifier& modifier)
             {
                 if (!matches(modifier)) return false;
+                removed = true;
                 describe(modifier);
                 return true;
             });
@@ -578,14 +590,53 @@ void removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
             if (item.storage != storage) continue;
             const auto it = std::ranges::find(modifiers, item.sequence, &Modifier::sequence);
             assert(it != modifiers.end());
+            removed = true;
             describe(*it);
+            const auto original = *it;
             modifiers.erase(it);
+            if (!transfer) continue;
+            const int duration = original.expiresFrameExclusive
+                ? static_cast<int>(*original.expiresFrameExclusive - frame) : 0;
+            if constexpr (std::is_same_v<Modifier, BattleAttributeModifierInstance>)
+                applyModifier(state, *transfer, frame, ModifyAttributeEffectCommand{
+                    original.attribute, original.amount, original.operation, duration},
+                    modifiers, runtime.nextAttributeSequence, frameContext, original.stackCount);
+            else
+                applyModifier(state, *transfer, frame, ModifyDamageEffectCommand{
+                    original.perspective, original.stage, original.channel, original.amount, original.operation, duration},
+                    modifiers, runtime.nextDamageSequence, frameContext, original.stackCount);
         }
     };
     if (clearModifiers)
     {
         clear(runtime.attributeModifiers, Storage::Attribute);
         clear(runtime.damageModifiers, Storage::Damage);
+    }
+    return removed;
+}
+
+void reverseDebuffs(BattleRuntimeState& state, const EffectCommandMetadata& metadata,
+    const TransferDebuffsAction& action, int frame, BattleFrameContext* frameContext)
+{
+    const auto& owner = state.units.require(metadata.binding.ownerUnitId);
+    std::vector<std::pair<std::uint64_t, int>> allies;
+    for (const auto& ally : state.units.live())
+    {
+        if (ally.team != owner.team) continue;
+        allies.emplace_back(battleDistanceSquared2d(ally.motion.position, owner.motion.position), ally.id);
+    }
+    std::ranges::sort(allies);
+    int cleansed{};
+    for (const auto& [distance, id] : allies)
+    {
+        const auto* enemy = state.units.castTarget(state.units.require(id));
+        if (!enemy) break;
+        auto from = metadata;
+        from.targetUnitId = id;
+        auto to = metadata;
+        to.targetUnitId = enemy->id;
+        if (!removeStatus(state, from, {.negativeOnly = true, .count = 1}, frame, frameContext, &to)) continue;
+        if (++cleansed == action.allyLimit) break;
     }
 }
 
@@ -667,12 +718,14 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
     std::visit(Overloaded{
         [&](const ModifyAttributeEffectCommand& command)
         {
-            applyModifier(state, effect, command, runtime.attributeModifiers, runtime.nextAttributeSequence, frame);
+            applyModifier(state, metadata, context.frame, command,
+                runtime.attributeModifiers, runtime.nextAttributeSequence, frame);
         },
         [&](const ModifyDamageEffectCommand& command)
         {
             if (command.persistent() || metadata.event == EffectEvent::BattleInitialized)
-                applyModifier(state, effect, command, runtime.damageModifiers, runtime.nextDamageSequence, frame);
+                applyModifier(state, metadata, context.frame, command,
+                    runtime.damageModifiers, runtime.nextDamageSequence, frame);
             else if (hitModifiers)
                 hitModifiers->push_back({metadata, command});
         },
@@ -765,6 +818,10 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
         [&](const SpreadPoisonAction& action)
         {
             spreadPoison(state, metadata, action, context, frame);
+        },
+        [&](const TransferDebuffsAction& action)
+        {
+            reverseDebuffs(state, metadata, action, context.frame, frame);
         },
         [&](const StartDamageAbsorptionAction& action)
         {

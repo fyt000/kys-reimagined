@@ -1,5 +1,6 @@
 #include "BattleCoreTestHelpers.h"
 #include "battle/BattleCoreDamage.h"
+#include "battle/BattleEffectCommandSystem.h"
 #include "battle/BattleResourceRules.h"
 #include "battle/BattleSynergies.h"
 
@@ -96,6 +97,7 @@ TEST_CASE("Ice expires separately from stun and only natural thaw spreads within
     fight.unit(0).synergy = {.frostTier = 5, .frostComboId = 900};
     auto& center = fight.unit(1);
     seedStatusClock(center.status, BattleStatusKind::Ice, 1, 60, 0);
+    center.status.find(BattleStatusKind::Ice)->synergyTier = 5;
     seedStatusClock(center.status, BattleStatusKind::Stun, 31);
     fight.unit(2).synergy.chill = 1;
     fight.unit(4).invincible = 2;
@@ -118,7 +120,7 @@ TEST_CASE("Ice expires separately from stun and only natural thaw spreads within
     }
     SECTION("The lower tier breaks in place")
     {
-        fight.unit(0).synergy.frostTier = 3;
+        center.status.find(BattleStatusKind::Ice)->synergyTier = 3;
         tickSynergies(fight.state, fight.frame, 60);
         const auto& visuals = fight.frame.output.visualEvents;
         REQUIRE(visuals.size() == 1);
@@ -180,6 +182,57 @@ TEST_CASE("The lower volume snapshots on release and backlash consumes one clean
         CHECK(request.damageKind == BattleDamageKind::Effect);
         CHECK(request.attackerUnitId == 0);
         CHECK_FALSE(fight.unit(2).status.has(BattleStatusKind::InternalInjury));
+    }
+}
+
+TEST_CASE("Reversed synergy debuffs keep their original tier but credit the reversing caster",
+    "[battle][synergy][reversal]")
+{
+    Fight fight{testBattle({runtimeUnitSnapshot(0, 0, 100, {100, 100}),
+        runtimeUnitSnapshot(1, 1, 100, {120, 100}), runtimeUnitSnapshot(2, 0, 100, {50, 100})})};
+    auto& source = fight.unit(0);
+    auto& caster = fight.unit(1);
+    const auto reverse = [&]
+    {
+        reduceEffectCommand(fight.state, {.metadata = {
+            .binding = {.kind = EffectSourceKind::Magic, .sourceId = 777, .ownerUnitId = 1, .sourceTeam = 1},
+            .ruleId = {1}, .event = EffectEvent::AttackCommitted, .targetUnitId = 1},
+            .value = TransferDebuffsAction{3}});
+    };
+    SECTION("internal injury neither loses nor gains strength")
+    {
+        int expected{};
+        SECTION("high tier wound returned by a non-member") { source.synergy.yinTier = 4; expected = 90; }
+        SECTION("low tier wound returned by a high tier member")
+        {
+            source.synergy.yinTier = 2;
+            caster.synergy.yinTier = 4;
+            expected = 60;
+        }
+        source.synergy.yinComboId = 905;
+        fight.contact(fight.release(0, 1));
+        REQUIRE(caster.status.has(BattleStatusKind::InternalInjury));
+        reverse();
+        CHECK_FALSE(caster.status.has(BattleStatusKind::InternalInjury));
+        fight.release(0, 1, false, false, 1000);
+        REQUIRE(fight.state.pending.damage.size() == 1);
+        CHECK(fight.state.pending.damage.front().request.baseDamage == expected);
+        CHECK(fight.state.pending.damage.front().request.attackerUnitId == 1);
+    }
+    SECTION("high tier ice still spreads on thaw")
+    {
+        source.synergy = {.frostTier = 5, .frostComboId = 900};
+        caster.synergy.chill = 1;
+        fight.contact(fight.release(0, 1));
+        REQUIRE(caster.status.has(BattleStatusKind::Ice));
+        reverse();
+        REQUIRE(source.status.has(BattleStatusKind::Ice));
+        source.status.find(BattleStatusKind::Ice)->remainingFrames = 1;
+        fight.unit(2).synergy.chill = 1;
+        tickSynergies(fight.state, fight.frame, 1);
+        CHECK(fight.unit(2).status.remainingFrames(BattleStatusKind::Ice) == 60);
+        REQUIRE(fight.state.pending.damage.size() == 2);
+        CHECK(fight.state.pending.damage.back().request.attackerUnitId == 1);
     }
 }
 

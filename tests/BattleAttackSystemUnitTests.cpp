@@ -315,6 +315,57 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
             CHECK(world.contact(event).hitPotencyBasisPoints() == 2300);
 }
 
+TEST_CASE("Ring ultimates scale only the intended target before travel decay", "[battle][attack][wave][potency]")
+{
+    auto world = attackWorld();
+    world.tagConfig.ring.travelDecayPct = 60;
+    world.tagConfig.ring.ultimatePrimaryStrengthPct = 160;
+    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 50, 0), unit(3, 1, 0, 100), unit(4, 1, -200, 0)});
+    auto wave = attack(10, 1, 0, 0);
+    wave.state.delivery = BattleAttackDelivery::Effect;
+    wave.state.attackForm = BattleAttackForm::Ring;
+    wave.state.primaryTargetUnitId = 3;
+    wave.state.through = true;
+    wave.state.velocity = {100, 0};
+    wave.state.totalFrame = 2;
+    BattleAttackProvenance pending{.cast = {.ultimate = true}};
+    std::vector<int> expected{70, 70, 40};
+    SECTION("A nearer enemy is hit first") { expected = {70, 112, 40}; }
+    SECTION("The selected enemy is at the edge")
+    {
+        wave.state.primaryTargetUnitId = 4;
+        expected = {70, 70, 64};
+    }
+    SECTION("An immune target does not transfer the bonus")
+    {
+        units.require(3).invincible = 1;
+        expected = {70, 40};
+    }
+    SECTION("A normal ring has no bonus") { pending.cast.ultimate = false; }
+    SECTION("A secondary attack has no bonus") { pending.mainHit = false; }
+    SECTION("The configured multiplier respects a cast modifier")
+    {
+        world.tagConfig.ring.ultimatePrimaryStrengthPct = 150;
+        wave.state.strengthPct = 80;
+        expected = {56, 84, 32};
+    }
+    world.addAttack(std::move(wave), pending);
+    const BattleHitResolutionInput input{.ignoreFacing = true, .defenderFacing = {1, 0}, .resolvedBaseDamage = 100};
+    std::vector<int> damage;
+    for (int frame = 0; frame < 2; ++frame)
+        for (const auto& event : world.tick(units))
+        {
+            if (event.type != BattleAttackEventType::Hit) continue;
+            auto hit = world.contact(event);
+            damage.push_back(input.shapeDamage(hit).toInt());
+            hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
+            CHECK(hit.provenance.hitPotencyBasisPoints == damage.back() * 100);
+            CHECK(hit.provenance.hitProcChancePct(100) == std::min(100, damage.back()));
+            CHECK(hit.payload.strengthPct == world.active.front().state.strengthPct);
+        }
+    CHECK(damage == expected);
+}
+
 TEST_CASE("Each bounce effect starts at the original target alongside the native chain", "[battle][attack][conduction][bounce]")
 {
     auto world = attackWorld();
@@ -1098,6 +1149,7 @@ TEST_CASE("BattleAttackSystem_PiercingChainUltimateKeepsOpeningHitMultiplier", "
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.attackForm = BattleAttackForm::Chain;
     projectile.state.through = true;
+    projectile.state.primaryTargetUnitId = 3; // The opening multiplier follows contact order for chains.
     projectile.state.requirePreferredTarget = false;
     projectile.state.strengthPct = 100;
     projectile.state.velocity = { 40.0f, 0.0f, 0.0f };

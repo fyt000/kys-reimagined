@@ -232,6 +232,29 @@ TEST_CASE("Exposed guarantees one critical per later cast from the caster or an 
     }
 }
 
+TEST_CASE("A ring's primary bonus cannot carry over to additional hits", "[battle][core][wave][potency]")
+{
+    const auto resolve = [](int primaryStrength)
+    {
+        auto state = projectileBattle(40, 1000, true);
+        state.attacks.tagConfig.ring.ultimatePrimaryStrengthPct = primaryStrength;
+        auto& ring = state.attacks.active.front().state;
+        ring.delivery = BattleAttackDelivery::Effect;
+        ring.attackForm = BattleAttackForm::Ring;
+        ring.travelOrigin = ring.position;
+        ring.primaryTargetUnitId = 1;
+        ring.through = true;
+        ring.additionalHitStrengthPcts = {50};
+        return damageLogAmountsFor(runBattleFrame(state), 1);
+    };
+    const auto base = resolve(100);
+    const auto boosted = resolve(160);
+    REQUIRE(base.size() == 2);
+    REQUIRE(boosted.size() == 2);
+    CHECK(boosted.front() > base.front());
+    CHECK(boosted.back() == base.back());
+}
+
 TEST_CASE("Melody ignores extra hits on an enemy already hit by this cast", "[battle][core][melody]")
 {
     auto state = projectileBattle(20, 1000, true);
