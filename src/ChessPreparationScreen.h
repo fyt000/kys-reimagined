@@ -184,6 +184,7 @@ private:
     std::vector<LuckFeedback> luckFeedback_;
     bool singleClickMovement_{ };
     int guideStep_ = -1;
+    std::size_t tipOffset_{ };
     bool benchNames_ = false;
     static constexpr int benchColumns = 10;
     UiPages benchPages_, shopPages_;

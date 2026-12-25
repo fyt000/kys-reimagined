@@ -642,9 +642,9 @@ ChessSelection chessChallengeSelection(const ChessGameSession& session)
     const auto progress = chessExpeditionProgress(state, content);
     ChessSelection data{.title = std::format("遠征挑戰　已完成 {}/{}", progress.completed, progress.total),
         .layout = ChessSelectionLayout::Overview, .actionLabel = "挑戰",
-        .headerNote = "不推進主線 · 僅首勝領獎與累計勝場 · 獎勵依條件提供"};
+        .headerNote = "不推進主線、戰敗無懲罰 · 僅首勝領獎與累計勝場 · 獎勵依條件提供"};
     const auto* heroPiece = chessProtagonistPiece(state);
-    if (heroPiece) data.headerNote = "不推進主線 · 僅首勝累計勝場 · 五絕論劍可重挑突破";
+    if (heroPiece) data.headerNote = "不推進主線、戰敗無懲罰 · 僅首勝累計勝場 · 五絕論劍可重挑突破";
     for (const auto& challenge : content.balance().challenges)
     {
         const bool complete = state.completedChallengeNames.contains(challenge.name);

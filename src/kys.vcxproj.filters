@@ -197,6 +197,9 @@
     <ClInclude Include="ChessGameGuide.h">
       <Filter>ui</Filter>
     </ClInclude>
+    <ClInclude Include="ChessTips.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClInclude Include="ChessTalentUi.h">
       <Filter>ui</Filter>
     </ClInclude>

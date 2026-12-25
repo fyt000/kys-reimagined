@@ -5,6 +5,7 @@
 #include "BattleReport.h"
 #include "ChessGameContent.h"
 #include "ChessUiStyle.h"
+#include "GameUtil.h"
 #include "UIRenderer.h"
 #include "battle/BattleCastSystem.h"
 #include "battle/BattleCoreActions.h"
@@ -70,8 +71,13 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     {
         if (showIdleHint)
         {
-            Ui::panel(440, 660, 400, 44);
-            Ui::controlLabel({440, 660, 400, 44}, "點選棋子鎖定跟隨，點選空地解除", 18, Ui::muted, Ui::Icon::Eye);
+            const std::string hint = GameUtil::isMobileDevice()
+                ? "點選棋子查看即時狀態與跟隨，點選空地解除"
+                : "點選棋子查看狀態 · Space 暫停 · F 調速 · L 日誌";
+            const int pillW = std::min(uiWidth - 32, std::max(400, displayTextAdvance(hint, 17) + 64));
+            const UiRect pill{(uiWidth - pillW) / 2, 660, pillW, 44};
+            Ui::panel(pill);
+            Ui::controlLabel(pill, hint, 17, Ui::muted, Ui::Icon::Eye);
         }
         return {};
     }

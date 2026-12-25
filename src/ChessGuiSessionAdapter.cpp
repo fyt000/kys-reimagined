@@ -886,7 +886,8 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
             BattleStatsView stats(
                 battle.makePostBattleSummary(), session_.presentationBattleReport(), session_.content(), prepared, talents,
                 std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
-                    chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
+                    chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)),
+                {session_.state().level, session_.state().campaignComplete});
             co_await ui.run(stats);
             actionResult = *battle.completedActionResult();
         }

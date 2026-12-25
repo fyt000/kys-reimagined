@@ -67,8 +67,9 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"整備 → 戰前總覽 → 自動戰鬥 → 領取獎勵", Tone::Highlight},
             {"整備時招募棋子、安排出戰與候補、分配裝備；點擊棋子，在右側檢視器查看屬性與操作"},
             {balance.bossInterval > 0
-                ? std::format("主線共 {} 關，每 {} 關一場強敵戰；失敗後可調整陣容，再挑戰目前關卡", balance.totalFights, balance.bossInterval)
-                : std::format("主線共 {} 關，本難度不設固定強敵戰；失敗後可調整陣容再試", balance.totalFights), Tone::Information},
+                ? std::format("主線共 {} 關，每 {} 關一場強敵戰；戰敗或超時無懲罰，可調整陣容重試本關，或用「改」花 {} 金重抽主線敵軍", balance.totalFights, balance.bossInterval, balance.enemyRerollCost)
+                : std::format("主線共 {} 關，本難度不設固定強敵戰；戰敗或超時無懲罰，可調整陣容再試，或用「改」花 {} 金重抽主線敵軍", balance.totalFights, balance.enemyRerollCost), Tone::Information},
+            {"點整備左上關卡條可開江湖賽程圖，提前預覽各關敵軍星級、持械與獎勵時程"},
             {std::format("主線勝利獲得 {} 經驗；強敵勝利獲得 {} 經驗；金幣、利息與額外羈絆收入可在整備頂列查看", balance.battleExp, balance.bossBattleExp)},
             {"戰前總覽顯示雙方計入開戰加成的數值。點選棋子開啟角色詳情，也可直接點選裝備、羈絆或內功查看效果"},
             {"可直接點選「開始戰鬥」，或拖曳我方棋子到另一列交換陣位，也可使用「地圖預覽」。載入時也可先選，資源就緒且關閉詳情後便會繼續"},
@@ -76,13 +77,18 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
         }},
         {"棋子與升星", {
             {std::format("商店有 {} 個欄位；價格為 {}", balance.shopSlotCount, prices), Tone::Highlight},
-            {"電腦上懸停可預覽，點擊卡片可固定檢視；直接點金幣價格即可購買，也可使用檢視器的購買按鈕"},
-            {"一般合成：三枚相同角色、相同星級自動合成下一星，通常可合成至三星；天賦額外升星依天賦規則"},
+            {"電腦上懸停可預覽，點擊卡片可固定檢視；直接點金幣價格即可購買，雙擊或拖曳頭像至出戰／候補也可購買"},
+            {"商店金框代表購買後立即升星，藍框代表已持有；點角色右上書籤可收藏，商店刷出時會標記提醒，並可在「鑑 → 收藏」預覽潛在羈絆"},
+            {"一般刷新商店時，上一批未購買的 1–4 費棋子不會在下一批重複出現（天賦保底除外）；想留的牌可先購買或鎖定商店", Tone::Information},
+            {"一般合成：三枚相同角色、相同星級自動合成下一星，通常可合成至三星；已有兩枚同名一星棋子時，滿員也能直接購買第三枚合成"},
+            {"出戰與候補全滿時，拖曳棋子到另一區棋子上仍可直接交換；點候補列雙箭頭可切換單擊上下陣"},
             {talentId == ChessTalentId::Protagonist
                 ? "入局：小蝦米固定出戰且不可出售，勝場成長加倍；通過第 3 關自動升至二星，整備時可選定本門並向二星以上同伴拜師學藝"
-                : std::format("出售價值按費用計算，每增加一星乘 {}；出售會歸還棋子所穿戴的裝備", balance.starCostMult)},
+                : std::format("出售價值按費用計算，每增加一星乘 {}{}；出售會歸還棋子所穿戴的裝備",
+                    balance.starCostMult, balance.starCostMult == 3 ? "（1–3 星全額退金）" : "")},
             {talentId == ChessTalentId::Protagonist
-                ? std::format("出售價值按費用計算，每增加一星乘 {}；出售會歸還棋子所穿戴的裝備（小蝦米不可出售）", balance.starCostMult)
+                ? std::format("出售價值按費用計算，每增加一星乘 {}{}；出售會歸還棋子所穿戴的裝備（小蝦米不可出售）",
+                    balance.starCostMult, balance.starCostMult == 3 ? "（1–3 星全額退金）" : "")
                 : "主線勝利或首次通關遠征時，所有出戰棋子勝場 +1；合成取最高勝場，不會把三枚的勝場相加",
                 talentId == ChessTalentId::Protagonist ? Tone::Standard : Tone::Information},
             {std::format("基礎勝場成長：生命 +{}、攻擊 +{}、防禦 +{}、兵器熟練度 +{}、輕功 +{}；小數累計後取整，天賦可再調整成長",
@@ -96,7 +102,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {std::format("主線金幣隨進度成長，強敵額外 +{} 金；頂列「金幣與利息」會列出本關預計收入及下一個利息門檻", balance.bossRewardBonus)},
             {std::format("最高 {} 級；等級出戰容量最多 {} 人，智將五人門檻另加一名；候補可放 {} 人，開戰至少需要一名且不可超員",
                 balance.maxLevel + 1, ChessManagementRules::maximumDeploymentAtLevel(content, balance.maxLevel), balance.benchSize)},
-            {"頂列「等級與經驗」可比較目前與下一級的商店機率；費用色彩與棋子名稱一致"},
+            {"點頂列「等級與經驗」可花金幣購買經驗升級，並比較目前與下一級的商店機率；費用色彩與棋子名稱一致"},
             {"鎖定商店可保留目前商品到下一回合；合成、出售及經驗支出都會影響後續購買安排"},
         }},
         {"羈絆與禁棋", {
@@ -110,7 +116,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {std::format("額外禁棋：關卡獎勵共 {} 段；本天賦開局另提供 {} 個；獎勵會列明可禁費用，可選擇放棄剩餘名額", balance.banUnlocks.size(), talent.openingBans)},
         }},
         {"裝備與內功", {
-            {"每枚棋子各有一個武器與防具欄；在「裝備」分配或更換，點圖示查看完整效果與專屬加成", Tone::Highlight},
+            {"每枚棋子各有一個武器與防具欄；在「裝備」免費分配或更換，雙擊裝備格可直接穿戴，點圖示查看完整效果與專屬加成", Tone::Highlight},
             {equipmentRewardText, Tone::Information},
             {legendaryShopText},
             {balance.bossInterval > 0
@@ -121,7 +127,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
         }},
         {"遠征與對戰", {
             {balance.challenges.empty() ? "本局沒有遠征挑戰"
-                : std::format("遠征共 {} 關，不推進主線；首次勝利可領取該關獎勵，重打不重複發獎或累加勝場", balance.challenges.size()), Tone::Highlight},
+                : std::format("遠征共 {} 關，不推進主線且戰敗無懲罰；首次勝利可領取該關獎勵，重打不重複發獎或累加勝場", balance.challenges.size()), Tone::Highlight},
             {talentId == ChessTalentId::Protagonist
                 ? "入局的「五絕論劍」會取代一般遠征獎勵：二星小蝦米與兩名不同的本門原生成員一同出戰並獲勝即可升至三星，錯過可重挑"
                 : "挑戰前可切換頁籤查看敵人、獎勵與戰場；不同關卡可能提供金幣、棋子、升星、內功或裝備"},
@@ -134,7 +140,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"武功傷害指普攻與絕招直接命中的傷害。武功增傷對兩者都有效"},
             {"主擊是" + std::string(chessTermDefinition(ChessTerm::MainHit).description)},
             {"主擊命中會造成眩暈。若目標已眩暈，普攻保留較長的時間，絕招則延長眩暈。已開始的攻擊仍會發出"},
-            {"眩暈與冰封期間無法自行移動或開始出招。「下次出招」的倒數會在解除後繼續。生命低於25%時免疫新的眩暈與冰封"},
+            {"眩暈與冰封期間無法自行移動或開始出招。「下次出招」的倒數會在解除後繼續。生命低於25%時免疫新的眩暈與冰封，回復生命會立即解除冰封"},
             {"打擊傷害包含武功傷害，也包含劍氣追擊與返還傷害"},
             {"持續傷害只計中毒與流血。招式附帶的中毒會另行結算"},
             {"火焰刀法的火區會反覆造成效果傷害。純粹傷害與處決傷害也屬於效果傷害"},
@@ -146,7 +152,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"遠程以彈道攻擊。標有貫穿的彈道命中後繼續飛行，可擊中後方敵人"},
             {"佈陣預設開啟；在戰前總覽拖曳我方棋子即可交換陣位，也可進入「地圖預覽」查看或調整位置", Tone::Highlight},
             {"在地圖預覽拖曳空地移動鏡頭，點選棋子查看狀態，點空地取消。拖曳或依序點選兩枚我方棋子可交換陣位"},
-            {"開戰後自動戰鬥，右上圖示可切換速度、視角、鏡頭及暫停"},
+            {"開戰後自動戰鬥，右上圖示可切換速度、視角、鏡頭及暫停；點選棋子可即時查看屬性與狀態，空白鍵暫停、F 切換速度、L 開啟日誌、O 切換鏡頭"},
             {"日誌隨時可開啟，戰鬥會繼續，內容即時更新；需要仔細閱讀時，可在日誌內暫停戰鬥", Tone::Information},
             {"用我方、敵方及事件類型篩選；捲動到較早內容會關閉「追蹤最新」；重新勾選即可跟隨新事件"},
             {"關閉日誌保留當前暫停狀態；若戰鬥已結束，關閉日誌後才進入戰後總覽"},

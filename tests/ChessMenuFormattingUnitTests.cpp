@@ -4,6 +4,7 @@
 #include "ChessGameSession.h"
 #include "ChessSelectionLayout.h"
 #include "ChessTalentUi.h"
+#include "ChessTips.h"
 #include "ChessUiCommon.h"
 #include "UiScrollArea.h"
 
@@ -430,7 +431,13 @@ TEST_CASE("game guide derives economy equipment and reward details from content"
     CHECK(contains("棋子與升星", "生命 +12、攻擊 +1、防禦 +1、兵器熟練度 +0.5、輕功 +0.25"));
     CHECK(contains("金幣與等級", "開局 23 金；刷新商店 5 金；購買經驗 7 金換 9 點"));
     CHECK(contains("金幣與等級", "15%，小數捨去，上限 6 金"));
+    CHECK(contains("基本流程", "賽程圖"));
+    CHECK(contains("棋子與升星", "上一批未購買的 1–4 費棋子不會在下一批重複出現（天賦保底除外）"));
+    CHECK(contains("棋子與升星", "同名一星棋子"));
+    CHECK_FALSE(contains("棋子與升星", "1–3 星全額退金"));
+    CHECK(contains("金幣與等級", "點頂列「等級與經驗」可花金幣購買經驗升級"));
     CHECK(contains("金幣與等級", "最高 9 級；等級出戰容量最多 9 人，智將五人門檻另加一名；候補可放 12 人"));
+    CHECK(contains("戰鬥與日誌", "空白鍵暫停、F 切換速度、L 開啟日誌、O 切換鏡頭"));
     CHECK(contains("裝備與內功", "共 2 次，最早第 4 關，最高 4 階"));
     CHECK(contains("裝備與內功", "通過第 13 關後"));
     CHECK(contains("裝備與內功", "每件 37 金"));
@@ -639,4 +646,177 @@ TEST_CASE("victory combo bonus uses the configured source combo name", "[chess][
 
     gold.stableId.clear();
     CHECK(chessVictoryComboBonusText(content, gold, 6) == "(羈絆+$6)");
+}
+
+TEST_CASE("preparation tips derive rules from config and prioritize contextual guidance", "[chess][menu-formatting][tips]")
+{
+    ChessGameContentData data;
+    data.balance.buyExpCost = 6;
+    data.balance.buyExpAmount = 4;
+    data.balance.maxLevel = 8;
+    data.balance.minBattleSize = 2;
+    data.balance.starCostMult = 3;
+    data.balance.interestPercent = 12;
+    data.balance.interestMax = 4;
+    data.balance.enemyRerollCost = 7;
+    data.balance.banBaseCount = 2;
+    data.balance.banCountPerLevel = 3;
+    data.balance.fightWinGrowthHP = 10;
+    data.balance.challenges.resize(1);
+    ComboDef capCombo;
+    capCombo.id = 9;
+    capCombo.name = "策士";
+    capCombo.thresholds.push_back({.count = 4, .managementRules = {DeploymentCapacityRule{}}});
+    data.combos.push_back(std::move(capCombo));
+    const ChessGameContent content(std::move(data));
+
+    const auto hasId = [](const std::vector<ChessTip>& tips, std::string_view id) {
+        return std::ranges::any_of(tips, [&](const auto& tip) { return tip.id == id; });
+    };
+    const auto findTip = [](const std::vector<ChessTip>& tips, std::string_view id) -> const ChessTip& {
+        const auto it = std::ranges::find(tips, id, &ChessTip::id);
+        REQUIRE(it != tips.end());
+        return *it;
+    };
+
+    CHECK(chessNextDeploymentCapLevel(content, 0) == 3);
+    CHECK(chessNextDeploymentCapLevel(content, 1) == 3);
+    CHECK(chessNextDeploymentCapLevel(content, 2) == 4);
+    CHECK_FALSE(chessNextDeploymentCapLevel(content, 8).has_value());
+
+    // At level 0 with minBattleSize=2, the first level-up stays at 2 slots; cap increases at level 3.
+    ChessSessionState early;
+    early.fight = 0;
+    early.level = 0;
+    early.money = 10;
+    const auto earlyTips = buildChessPreparationTips(early, content);
+    REQUIRE_FALSE(earlyTips.empty());
+    CHECK(earlyTips.front().id == "buy-exp");
+    CHECK(earlyTips.front().text.contains("6 金買 4 經驗"));
+    CHECK(earlyTips.front().text.contains("升至 3 級可多出戰 1 人"));
+    CHECK(earlyTips.front().text.contains("禁棋名額 +3"));
+    CHECK(findTip(earlyTips, "shop-anti-repeat").text.contains("天賦保底除外"));
+    CHECK(findTip(earlyTips, "full-swap").text.contains("同名一星棋子"));
+    CHECK(findTip(earlyTips, "interest").text.contains("12%，上限 4 金"));
+    CHECK(findTip(earlyTips, "synergy-rules").text.contains("策士"));
+    CHECK(findTip(earlyTips, "synergy-rules").text.contains("4 點"));
+    CHECK(findTip(earlyTips, "defeat-retry").text.contains("重抽主線敵軍"));
+    CHECK(findTip(earlyTips, "defeat-retry").text.contains("7 金"));
+    CHECK(hasId(earlyTips, "sell-refund"));
+    CHECK(hasId(earlyTips, "bans"));
+    CHECK(hasId(earlyTips, "expedition"));
+
+    // At level 1 (display 2), the next level directly raises deployment capacity to 3.
+    ChessSessionState levelTwo = early;
+    levelTwo.level = 1;
+    const auto levelTwoTips = buildChessPreparationTips(levelTwo, content);
+    CHECK(findTip(levelTwoTips, "buy-exp").text.contains("升至 3 級可將出戰上限增至 3 名"));
+
+    ChessSessionState defeated = early;
+    defeated.fight = 4;
+    defeated.level = 4;
+    defeated.lastBattleOutcome = Battle::BattleOutcome::PlayerDefeat;
+    const auto defeatTips = buildChessPreparationTips(defeated, content);
+    REQUIRE(defeatTips.size() >= 2);
+    CHECK(defeatTips[0].id == "defeat-retry");
+    CHECK(defeatTips[1].id == "formation-swap");
+
+    ChessSessionState completed = early;
+    completed.campaignComplete = true;
+    const auto completedTips = buildChessPreparationTips(completed, content);
+    CHECK_FALSE(hasId(completedTips, "interest"));
+    CHECK_FALSE(hasId(completedTips, "roadmap"));
+    CHECK_FALSE(findTip(completedTips, "defeat-retry").text.contains("重抽主線敵軍"));
+
+    ChessGameContentData minimal;
+    minimal.balance.maxLevel = 5;
+    minimal.balance.starCostMult = 2;
+    minimal.balance.interestPercent = 0;
+    minimal.balance.banBaseCount = 0;
+    minimal.balance.banCountPerLevel = 0;
+    minimal.balance.fightWinGrowthHP = 0;
+    minimal.balance.fightWinGrowthAtk = 0;
+    minimal.balance.fightWinGrowthDef = 0;
+    minimal.balance.fightWinGrowthWeapon = 0;
+    minimal.balance.fightWinGrowthSpeed = 0;
+    const ChessGameContent minimalContent(std::move(minimal));
+    ChessSessionState maxLevelState;
+    maxLevelState.level = 5;
+    const auto minimalTips = buildChessPreparationTips(maxLevelState, minimalContent);
+    CHECK_FALSE(hasId(minimalTips, "buy-exp"));
+    CHECK_FALSE(hasId(minimalTips, "sell-refund"));
+    CHECK_FALSE(hasId(minimalTips, "interest"));
+    CHECK_FALSE(hasId(minimalTips, "bans"));
+    CHECK_FALSE(hasId(minimalTips, "expedition"));
+    CHECK_FALSE(hasId(minimalTips, "win-growth"));
+    CHECK(hasId(minimalTips, "shop-anti-repeat"));
+}
+
+TEST_CASE("post-battle and loading tips match outcome, battle kind, and progression state", "[chess][menu-formatting][tips]")
+{
+    ChessGameContentData data;
+    data.balance.buyExpCost = 8;
+    data.balance.buyExpAmount = 6;
+    data.balance.maxLevel = 9;
+    data.balance.minBattleSize = 2;
+    data.balance.enemyRerollCost = 5;
+    data.balance.starCostMult = 3;
+    data.balance.interestPercent = 10;
+    data.balance.interestMax = 3;
+    data.balance.challenges.resize(1);
+    const ChessGameContent content(std::move(data));
+
+    PreparedChessBattle campaign{.kind = PreparedChessBattleKind::Campaign};
+    PreparedChessBattle challenge{.kind = PreparedChessBattleKind::Challenge};
+    PreparedChessBattle standalone{.kind = PreparedChessBattleKind::Standalone};
+    const ChessPostBattleTipContext midRun{.playerLevel = 0, .campaignComplete = false};
+    const ChessPostBattleTipContext maxDone{.playerLevel = 9, .campaignComplete = true};
+
+    BattlePostBattleSummary timeout{.outcome = Battle::BattleOutcome::Timeout, .battleResult = 1};
+    CHECK(buildChessPostBattleTip(timeout, content, campaign, midRun, 0).contains("購買經驗"));
+    CHECK_FALSE(buildChessPostBattleTip(timeout, content, campaign, maxDone, 0).contains("購買經驗"));
+    CHECK(buildChessPostBattleTip(timeout, content, standalone, midRun, 0).contains("防方勝"));
+
+    BattlePostBattleSummary defeat{.outcome = Battle::BattleOutcome::PlayerDefeat, .battleResult = 1};
+    CHECK(buildChessPostBattleTip(defeat, content, campaign, midRun, 0).contains("戰敗無懲罰"));
+    CHECK(buildChessPostBattleTip(defeat, content, campaign, midRun, 3).contains("重抽下場主線敵軍"));
+    CHECK(buildChessPostBattleTip(defeat, content, campaign, midRun, 3).contains("5 金"));
+    CHECK(buildChessPostBattleTip(defeat, content, standalone, midRun, 0).contains("日誌"));
+
+    // Challenge defeats and post-campaign defeats must never suggest rerolling enemies or buying EXP at max level.
+    for (std::size_t seed = 0; seed < 12; ++seed)
+    {
+        const auto challengeDefeat = buildChessPostBattleTip(defeat, content, challenge, midRun, seed);
+        CHECK_FALSE(challengeDefeat.contains("重抽"));
+        CHECK_FALSE(challengeDefeat.contains("「改」"));
+
+        const auto maxDefeat = buildChessPostBattleTip(defeat, content, campaign, maxDone, seed);
+        CHECK_FALSE(maxDefeat.contains("購買經驗"));
+        CHECK_FALSE(maxDefeat.contains("重抽"));
+    }
+
+    BattlePostBattleSummary victory{.outcome = Battle::BattleOutcome::PlayerVictory, .battleResult = 0};
+    const auto earlyVictory = buildChessPostBattleTip(victory, content, campaign, midRun, 0);
+    CHECK(earlyVictory.contains("8 金買 6 經驗"));
+    CHECK(earlyVictory.contains("升至 3 級可多出戰 1 人"));
+
+    for (std::size_t seed = 0; seed < 16; ++seed)
+    {
+        // Max-level post-campaign victories omit EXP, interest, and campaign roadmap prompts.
+        const auto doneVictory = buildChessPostBattleTip(victory, content, campaign, maxDone, seed);
+        CHECK_FALSE(doneVictory.contains("經驗"));
+        CHECK_FALSE(doneVictory.contains("利息"));
+        CHECK_FALSE(doneVictory.contains("賽程圖"));
+
+        // Standalone victories only surface combat, positioning, and log guidance.
+        const auto pvpVictory = buildChessPostBattleTip(victory, content, standalone, midRun, seed);
+        CHECK_FALSE(pvpVictory.contains("經驗"));
+        CHECK_FALSE(pvpVictory.contains("利息"));
+        CHECK_FALSE(pvpVictory.contains("遠征"));
+        CHECK_FALSE(pvpVictory.contains("賽程圖"));
+        CHECK_FALSE(pvpVictory.contains("刷新"));
+    }
+
+    REQUIRE_FALSE(chessLoadingTips().empty());
+    CHECK(std::ranges::any_of(chessLoadingTips(), [](std::string_view tip) { return tip.contains("天賦保底除外"); }));
 }

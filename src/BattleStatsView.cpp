@@ -11,6 +11,7 @@
 
 #include "BattleLogPresenter.h"
 #include "ChessPresentationHelpers.h"
+#include "ChessTips.h"
 #include "ChessUiStyle.h"
 
 #include <algorithm>
@@ -49,13 +50,16 @@ void fittedText(const std::string &text, int size, int x, int y, int width, Colo
 
 BattleStatsView::BattleStatsView(BattlePostBattleSummary summary, const BattleReport& report,
     const ChessGameContent& content, const PreparedChessBattle& prepared,
-    const std::array<std::optional<ChessTalentId>, 2>& talents, std::string context) :
+    const std::array<std::optional<ChessTalentId>, 2>& talents, std::string context,
+    ChessPostBattleTipContext tipContext) :
     // Keep the final battlefield in the main render target while the report is open.
     UiScreen(UiLayer::World), summary_(std::move(summary)),
     report_(report),
     content_(content),
     teams_(buildChessBattleResultTeams(summary_, report, prepared, content, talents)),
-    context_(std::move(context))
+    context_(std::move(context)),
+    tip_(buildChessPostBattleTip(summary_, content, prepared, tipContext,
+        static_cast<std::size_t>(report.battleEndFrame()) + static_cast<std::size_t>(prepared.battleSeed)))
 {
     setFocusNavigation(UiFocusDirection::Horizontal);
     auto* log = addChild<Button>("日誌", UiRect{}, 18, false, Icon::Book);
@@ -243,5 +247,16 @@ void BattleStatsView::draw()
         drawTeamSummary(side, {summaryX, y, summaryWidth, teamHeight});
     }
     panel(footer.x, footer.y, footer.w, footer.h);
-    font->draw("依輸出排序 · 羈絆為開戰陣容", 14, 96, footer.y + (footer.h - 14) / 2, muted);
+    const std::string sortNote = "依輸出排序 · 羈絆為開戰陣容";
+    const int footerTextY = footer.y + (footer.h - 14) / 2;
+    font->draw(sortNote, 14, 96, footerTextY, muted);
+    const int dividerX = 96 + textWidth(sortNote, 14) + 16;
+    const int rightButtonsX = width - Spacing::gutter * 2 - 200 - Spacing::gap;
+    const int tipX = dividerX + 16;
+    const int tipWidth = rightButtonsX - tipX - 16;
+    if (!tip_.empty() && tipWidth > 120)
+    {
+        UIRenderer::getInstance()->fillColor(line, dividerX, footer.y + 12, 1, footer.h - 24);
+        label(tip_, 14, tipX, footerTextY, summary_.battleResult == 0 ? context : gold, tipWidth);
+    }
 }

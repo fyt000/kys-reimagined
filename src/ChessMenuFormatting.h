@@ -130,6 +130,20 @@ inline ChessBuyExpDeploymentPreview buildChessBuyExpDeploymentPreview(
     return preview;
 }
 
+// Returns the next 1-based display level whose base deployment capacity exceeds `level`, if reachable.
+inline std::optional<int> chessNextDeploymentCapLevel(const ChessGameContent& content, int level)
+{
+    const int currentBase = ChessManagementRules::maximumDeploymentAtLevel(content, level);
+    for (int candidate = level + 1; candidate <= content.balance().maxLevel; ++candidate)
+    {
+        if (ChessManagementRules::maximumDeploymentAtLevel(content, candidate) > currentBase)
+        {
+            return candidate + 1;
+        }
+    }
+    return std::nullopt;
+}
+
 inline std::vector<int> buildChessPoolBrowseOrder(const ChessGameContent& content)
 {
     std::vector<int> roleIds = content.poolRoleIds();

@@ -331,12 +331,14 @@ void drawBattleControls(const BattleSceneHudControlState& state)
     const std::string cameraModeText(state.followingUnit ? "鎖定" : battleCameraModeDisplayText(state.cameraAutoCenter));
 
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
+    const bool hasMouseHover = PointerInput::instance().hasMouseHover();
+    const BattleControlId hoveredControl = hasMouseHover ? layout.hitTest(pointer) : BattleControlId::None;
     using namespace KysChess::ChessUiStyle;
     enum class ControlTier { Primary, Secondary, Destructive };
     const auto drawControl = [&](BattleControlId id, const std::string& caption, Icon symbol,
         bool enabled = true, ControlTier tier = ControlTier::Primary) {
         const auto rect = *layout.rect(id);
-        const bool hovered = enabled && layout.hitTest(pointer) == id;
+        const bool hovered = enabled && hoveredControl == id;
         const Color bg = !hovered ? panelFill : tier == ControlTier::Destructive ? destructiveFill : activeFill;
         UIRenderer::getInstance()->fillRoundedRect(bg, rect.x, rect.y, rect.w, rect.h, 6);
         const auto color = !enabled ? muted
@@ -354,5 +356,40 @@ void drawBattleControls(const BattleSceneHudControlState& state)
     drawControl(BattleControlId::Pause, state.paused ? "繼續" : "暫停", state.paused ? Icon::Play : Icon::Pause, state.canPause || state.paused);
     if (state.replay) drawControl(BattleControlId::Surrender, "跳過", Icon::Right);
     else drawControl(BattleControlId::Surrender, "投降", Icon::Flag, !state.battleEnded, ControlTier::Destructive);
+
+    std::string hoverTip;
+    switch (hoveredControl)
+    {
+    case BattleControlId::Speed:
+        hoverTip = "切換戰鬥速度（快捷鍵 F）";
+        break;
+    case BattleControlId::PaperView:
+        hoverTip = state.canPaperView ? "切換紙片3D／經典2D視角" : "目前環境不支援紙片3D視角";
+        break;
+    case BattleControlId::CameraMode:
+        hoverTip = state.followingUnit ? "解除棋子鎖定，切回鏡頭模式（快捷鍵 O）" : "切換自動跟隨／手動拖曳鏡頭（快捷鍵 O）";
+        break;
+    case BattleControlId::Log:
+        hoverTip = "開啟即時戰鬥日誌（快捷鍵 L）";
+        break;
+    case BattleControlId::Pause:
+        hoverTip = state.paused ? "繼續戰鬥（空白鍵）"
+            : state.canPause ? "暫停戰鬥（空白鍵）" : "目前無法暫停";
+        break;
+    case BattleControlId::Surrender:
+        hoverTip = state.replay ? "跳過剩餘重播"
+            : state.battleEnded ? "戰鬥已結束" : "提前結束戰鬥（無懲罰，可調整陣容重試）";
+        break;
+    default:
+        break;
+    }
+    if (!hoverTip.empty())
+    {
+        constexpr int fontSize = 16;
+        const int tipW = std::min(uiW - 24, KysChess::displayTextAdvance(hoverTip, fontSize) + 28);
+        const UiRect tipFrame{ uiW - 12 - tipW, 158, tipW, 34 };
+        popupSurface(tipFrame);
+        label(hoverTip, fontSize, tipFrame.x + 14, tipFrame.y + 9, ink, tipW - 24);
+    }
 }
 }    // namespace BattleSceneHud

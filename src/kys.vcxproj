@@ -150,6 +150,7 @@
     <ClInclude Include="ChessGuiSessionAdapter.h" />
     <ClInclude Include="ChessMenuFormatting.h" />
     <ClInclude Include="ChessGameGuide.h" />
+    <ClInclude Include="ChessTips.h" />
     <ClInclude Include="ChessTalentUi.h" />
     <ClInclude Include="ChessSystemSettingsMenu.h" />
     <ClInclude Include="Console.h" />

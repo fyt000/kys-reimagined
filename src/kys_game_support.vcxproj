@@ -60,6 +60,7 @@
     <ClCompile Include="ChessSelectionData.cpp" />
     <ClCompile Include="ChessSelectionScreen.cpp" />
     <ClCompile Include="ChessSystemSettingsMenu.cpp" />
+    <ClCompile Include="ChessTips.cpp" />
     <ClCompile Include="ChessUiCommon.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="Engine.cpp" />

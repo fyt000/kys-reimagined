@@ -18,6 +18,7 @@
 #include "ChessProgressionScreen.h"
 #include "ChessProtagonist.h"
 #include "ChessTalentUi.h"
+#include "ChessTips.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
 #include "Save.h"
@@ -259,6 +260,7 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
             touchInput_ = GameUtil::isMobileDevice();
             singleClickMovement_ = SystemSettings::getInstance()->data().preparationSingleClick;
             guideStep_ = SystemSettings::getInstance()->data().preparationGuideSeen ? -1 : 0;
+            tipOffset_ = 0;
             rebuild();
         });
     onShortcut(SDLK_Q, [this] {
@@ -551,13 +553,41 @@ void ChessPreparationScreen::stageSummary(UiRect frame)
 
 void ChessPreparationScreen::header()
 {
+    const auto& cfg = session_.content().balance();
     panel({ 16, 10, bounds().w - 32, 52 });
     stageSummary({ 24, 14, 374, 44 });
 
     constexpr UiRect economyFrame{ 406, 14, 130, 44 };
     const auto moneyText = std::to_string(observation_.money);
     auto& economy = button("economy", economyFrame, "", openPage(View::Economy),
-        { .tooltip = "查看金幣、利息與勝利收入" });
+        { .tooltip = "點擊查看金幣、利息與勝利收入" });
+    economy.tooltipBelow = true;
+    economy.touchOpenLabel = "查看收入";
+    economy.tooltipRows.push_back({ .text = std::format("持有 {} 金", observation_.money),
+        .spacingAfter = 4, .tone = PanelTextTone::Heading });
+    if (!observation_.campaignComplete && cfg.interestPercent > 0 && observation_.maximumInterestGold > 0)
+    {
+        economy.tooltipRows.push_back({
+            .text = std::format("主線勝利利息 +{} 金（{}%，上限 {} 金）",
+                observation_.interestGold, cfg.interestPercent, observation_.maximumInterestGold),
+            .tone = PanelTextTone::Effect,
+        });
+        if (observation_.nextInterestThreshold)
+        {
+            economy.tooltipRows.push_back({
+                .text = std::format("存滿 {} 金可再多領 1 金利息", *observation_.nextInterestThreshold),
+                .tone = PanelTextTone::Context,
+            });
+        }
+        else
+        {
+            economy.tooltipRows.push_back({ .text = "已達利息上限", .tone = PanelTextTone::Context });
+        }
+    }
+    if (cfg.starCostMult == 3)
+    {
+        economy.tooltipRows.push_back({ .text = "出售 1–3 星棋子全額退金，裝備自動回囊" });
+    }
     {
         auto recording = economy.record();
         icon(Icon::Coin, { economyFrame.x + 10, economyFrame.y + 8, 28, 28 });
@@ -572,11 +602,52 @@ void ChessPreparationScreen::header()
     }
 
     constexpr UiRect levelFrame{ 544, 14, 190, 44 };
+    const bool maxLevel = observation_.level >= cfg.maxLevel;
     auto& level = button("level", levelFrame, "", openPage(View::Level),
-        { .tooltip = "查看經驗、修練與商店機率" });
+        { .tooltip = maxLevel ? "點擊查看等級與商店機率" : "點擊開啟等級面板購買經驗與查看商店機率" });
+    level.tooltipBelow = true;
+    level.touchOpenLabel = maxLevel ? "查看等級" : "購買經驗";
+    level.tooltipRows.push_back({
+        .text = maxLevel
+            ? std::format("等級 {} · 已滿級", observation_.level + 1)
+            : std::format("等級 {} · 經驗 {}/{}", observation_.level + 1, observation_.experience, observation_.experienceForNextLevel),
+        .spacingAfter = 4, .tone = PanelTextTone::Heading,
+    });
+    if (!maxLevel)
+    {
+        level.tooltipRows.push_back({
+            .text = std::format("點擊可花 {} 金購買 +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount),
+            .tone = PanelTextTone::Effect,
+        });
+        const auto deployment = buildChessBuyExpDeploymentPreview(session_.state(), session_.content());
+        const auto nextCapLevel = chessNextDeploymentCapLevel(session_.content(), observation_.level);
+        std::string upgradeNote;
+        if (deployment.next && cfg.banCountPerLevel > 0)
+            upgradeNote = std::format("升至 {} 級：出戰上限增至 {} 名、提升高費機率、禁棋 +{}",
+                observation_.level + 2, *deployment.next, cfg.banCountPerLevel);
+        else if (deployment.next)
+            upgradeNote = std::format("升至 {} 級：出戰上限增至 {} 名並提升高費機率",
+                observation_.level + 2, *deployment.next);
+        else if (cfg.banCountPerLevel > 0)
+            upgradeNote = nextCapLevel
+                ? std::format("升至 {} 級：提升高費機率、禁棋 +{}（升至 {} 級多出戰 1 人）",
+                    observation_.level + 2, cfg.banCountPerLevel, *nextCapLevel)
+                : std::format("升至 {} 級：提升高費商店機率、禁棋名額 +{}",
+                    observation_.level + 2, cfg.banCountPerLevel);
+        else
+            upgradeNote = nextCapLevel
+                ? std::format("升至 {} 級：提升高費機率（升至 {} 級可多出戰 1 人）",
+                    observation_.level + 2, *nextCapLevel)
+                : std::format("升至 {} 級：提升高費棋子商店機率", observation_.level + 2);
+        level.tooltipRows.push_back({ .text = std::move(upgradeNote), .tone = PanelTextTone::Context });
+    }
+    level.tooltipRows.push_back({
+        .text = cfg.bossInterval > 0
+            ? std::format("主線勝利 +{} 經驗 · 強敵勝利 +{} 經驗", cfg.battleExp, cfg.bossBattleExp)
+            : std::format("主線勝利 +{} 經驗", cfg.battleExp),
+    });
     {
         auto recording = level.record();
-        const bool maxLevel = observation_.level >= session_.content().balance().maxLevel;
         icon(Icon::Cultivation, { levelFrame.x + 8, levelFrame.y + 9, 26, 26 });
         const int contentX = levelFrame.x + 40;
         const int contentW = levelFrame.w - 62;
@@ -604,16 +675,22 @@ void ChessPreparationScreen::header()
 
     auto& talent = button("talent", { 756, 14, 134, 44 }, observation_.talentName, openPage(View::Talent),
         { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark, .iconSize = 26 });
+    talent.tooltipBelow = true;
     if (chessTalentNeedsAttention(session_.state(), session_.content()))
         talent.attention = chessShopRowOutlineStyle(ChessShopRowEmphasis::Owned).color;
 
     button("neigongs", { 896, 14, 78, 44 }, std::to_string(observation_.obtainedNeigongIds.size()), openPage(View::Neigongs),
-        { .tooltip = "已獲得內功與效果", .icon = Icon::Book, .iconSize = 26 });
+        { .tooltip = "已獲得內功與效果 · 自動對全體出戰棋子生效", .icon = Icon::Book, .iconSize = 26 }).tooltipBelow = true;
 
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
+    const std::string banTooltip = remainingBans
+        ? std::format("管理已見角色的永久封禁，括號內為剩餘名額{}",
+            cfg.banCountPerLevel > 0 ? std::format(" · 每升級 +{}", cfg.banCountPerLevel) : "")
+        : std::format("封禁名額已滿 · 查看已封禁角色{}",
+            cfg.banCountPerLevel > 0 ? std::format(" · 升級可再 +{}", cfg.banCountPerLevel) : "");
     button("bans", { 980, 14, 106, 44 }, std::format("禁({})", remainingBans), menu(&Controller::showBanManagement),
-        {.tooltip = remainingBans ? "管理已見角色的永久封禁，括號內為剩餘名額" : "封禁名額已滿 · 查看已封禁角色",
-            .color = remainingBans ? ink : muted, .icon = Icon::Ban, .iconSize = 26});
+        {.tooltip = banTooltip,
+            .color = remainingBans ? ink : muted, .icon = Icon::Ban, .iconSize = 26}).tooltipBelow = true;
 
     button("guide", { 1108, 14, 44, 44 }, "", [this]
         {
@@ -621,11 +698,11 @@ void ChessPreparationScreen::header()
             guideStep_ = 0;
             rebuild();
         },
-        { .tooltip = "重看操作導覽", .icon = Icon::Help, .iconSize = 24 });
+        { .tooltip = "重看操作導覽", .icon = Icon::Help, .iconSize = 24 }).tooltipBelow = true;
     button("collapse", { 1158, 14, 44, 44 }, "", resultAction(0),
-        { .tooltip = "收起整備，欣賞場景；Q 再次開啟", .icon = Icon::Collapse, .iconSize = 24 });
+        { .tooltip = "收起整備，欣賞場景；Q 再次開啟", .icon = Icon::Collapse, .iconSize = 24 }).tooltipBelow = true;
     button("system", { 1208, 14, 44, 44 }, "", menu(&Controller::runSystemMenu),
-        { .tooltip = "系統選單", .icon = Icon::Sliders, .iconSize = 24 });
+        { .tooltip = "系統選單 · 含設定與完整遊戲說明", .icon = Icon::Sliders, .iconSize = 24 }).tooltipBelow = true;
 }
 
 void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect frame, bool compact)
@@ -843,12 +920,32 @@ std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::ro
     if (help) counterControl.infoCard = help->card;
     else
     {
+        const auto& cfg = session_.content().balance();
         counterControl.tooltipRows.push_back({.text = std::format("等級名額 {}", observation_.baseDeployment)});
         if (observation_.deploymentBonus > 0)
         {
-            counterControl.touchOpenLabel = "查看等級";
             counterControl.tooltipRows.push_back({.text = std::format("{} · 出戰上限 +{}", observation_.deploymentBonusSources.front(),
                 observation_.deploymentBonus), .tone = PanelTextTone::Effect});
+        }
+        if (observation_.level < cfg.maxLevel)
+        {
+            const auto deployment = buildChessBuyExpDeploymentPreview(session_.state(), session_.content());
+            const auto nextCapLevel = chessNextDeploymentCapLevel(session_.content(), observation_.level);
+            counterControl.touchOpenLabel = "購買經驗";
+            counterControl.tooltipRows.push_back({
+                .text = deployment.next
+                    ? std::format("點擊可花 {} 金購買經驗，升至 {} 級出戰上限增至 {} 名",
+                        cfg.buyExpCost, observation_.level + 2, *deployment.next)
+                    : nextCapLevel
+                        ? std::format("點擊可花 {} 金購買經驗加快升級，升至 {} 級可多出戰 1 人",
+                            cfg.buyExpCost, *nextCapLevel)
+                        : std::format("點擊可花 {} 金購買經驗，提升高費商店機率", cfg.buyExpCost),
+                .tone = PanelTextTone::Context,
+            });
+        }
+        else if (observation_.deploymentBonus > 0)
+        {
+            counterControl.touchOpenLabel = "查看等級";
         }
     }
     {
@@ -943,7 +1040,7 @@ void ChessPreparationScreen::shop()
     const int cost = observation_.freeShopRefreshAvailable ? 0 : session_.content().balance().refreshCost;
     auto& refresh = button("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, cost ? std::format("{} 金", cost) : "免費",
         command({.type = ChessActionType::RefreshShop}, "商店已刷新"),
-        {.tooltip = "刷新商店", .color = cost > observation_.money ? negative : ink, .icon = Icon::Refresh, .touchConfirmation = true,
+        {.tooltip = "一般刷新商店 · 剛放棄的 1–4 費棋子下批不重複（天賦保底除外）", .color = cost > observation_.money ? negative : ink, .icon = Icon::Refresh, .touchConfirmation = true,
             .blockedReason = chessGoldShortfall(cost, observation_.money)});
     if (observation_.freeShopRefreshAvailable)
     {
@@ -952,7 +1049,8 @@ void ChessPreparationScreen::shop()
     button("lock", {shop_.x + shop_.w - 76, shop_.y + 6, 64, 44}, "",
         command({.type = ChessActionType::SetShopLocked, .value = !observation_.shopLocked},
             observation_.shopLocked ? "商店已解鎖" : "商店已鎖定"),
-        {.tooltip = "鎖定商店", .selected = observation_.shopLocked, .icon = Icon::Lock});
+        {.tooltip = observation_.shopLocked ? "解除鎖定 · 下關恢復自動刷新" : "鎖定商店 · 下關保留這批商品",
+            .selected = observation_.shopLocked, .icon = Icon::Lock});
     constexpr int capacity = 6;
     const int count = int(observation_.shop.size());
     shopPages_.layout(count, capacity);
@@ -1095,12 +1193,62 @@ void ChessPreparationScreen::pieceInspector()
     const int x = inspector_.x + 12, y = inspector_.y + 12, width = inspector_.w - 24;
     if (!role)
     {
+        const auto& cfg = session_.content().balance();
+        const bool maxLevel = observation_.level >= cfg.maxLevel;
         label("檢視器", 24, x, y + 4, gold);
-        label("選擇出戰、候補或商店的棋子，查看屬性、武學與羈絆", 19, x, y + 64, ink, width, 2, 4);
-        button("empty-equipment", { x, y + 250, width, 52 }, "裝備行囊", openPage(View::Equipment),
-            { .icon = Icon::Bag });
-        button("empty-combos", { x, y + 314, width, 52 }, "羈絆一覽", comboAction(),
-            { .icon = Icon::Link });
+        label("點選棋子查看屬性、武學與羈絆", 17, x, y + 42, muted, width, 2, 4);
+        const auto nextCapLevel = maxLevel ? std::nullopt : chessNextDeploymentCapLevel(session_.content(), observation_.level);
+        const auto levelTooltip = maxLevel
+            ? std::string("查看目前等級與商店階級機率")
+            : nextCapLevel
+                ? std::format("開啟等級面板購買經驗加快升級，提高高費機率（升至 {} 級可多出戰 1 人）", *nextCapLevel)
+                : std::string("開啟等級面板購買經驗，提高高費棋子商店機率");
+        button("empty-level", { x, y + 84, width, 48 },
+            maxLevel ? std::format("等級 {} · 商店機率", observation_.level + 1)
+                : std::format("購買經驗 · {} 金換 {} 點", cfg.buyExpCost, cfg.buyExpAmount),
+            openPage(View::Level),
+            { .tooltip = levelTooltip,
+              .treatment = Treatment::Surface, .color = maxLevel ? ink : context,
+              .icon = Icon::Cultivation, .iconSize = 26 });
+        button("empty-equipment", { x, y + 142, width, 48 }, "裝備行囊", openPage(View::Equipment),
+            { .treatment = Treatment::Surface, .icon = Icon::Bag, .iconSize = 26 });
+        button("empty-combos", { x, y + 200, width, 48 }, "羈絆一覽", comboAction(),
+            { .treatment = Treatment::Surface, .icon = Icon::Link, .iconSize = 26 });
+
+        const auto tips = buildChessPreparationTips(session_.state(), session_.content());
+        if (!tips.empty())
+        {
+            const std::size_t index = tipOffset_ % tips.size();
+            const auto& tip = tips[index];
+            const PanelTextSourceRow row{
+                .text = tip.text,
+                .wrapping = DisplayTextWrapping::Prose,
+                .highlightValues = true,
+            };
+            const auto body = layoutPanelText(std::span(&row, 1), width - 30, 16, true);
+            const int maxCardH = std::max(120, inspector_.y + inspector_.h - 12 - (y + 266));
+            const int cardH = std::clamp(88 + body.height, 134, maxCardH);
+            const UiRect card{ x, inspector_.y + inspector_.h - 12 - cardH, width, cardH };
+            auto& tipControl = button("prep-tip", card, "", [this, count = tips.size()]
+                {
+                    tipOffset_ = (tipOffset_ + 1) % count;
+                    rebuild("prep-tip");
+                },
+                { .tooltip = "點擊切換下一條江湖貼士" });
+            auto recording = tipControl.record();
+            fill(card, quietFill, Spacing::panelCorner);
+            outline(card, line, Spacing::panelCorner);
+            fill({ card.x + 1, card.y + 4, 3, card.h - 8 }, context, 1);
+            icon(Icon::Help, { card.x + 12, card.y + 10, 18, 18 }, context);
+            label("江湖貼士", 15, card.x + 36, card.y + 12, context, 120);
+            const auto counter = std::format("{} / {}", index + 1, tips.size());
+            label(counter, 14, card.x + card.w - 12 - displayTextAdvance(counter, 14), card.y + 12, muted);
+            label(tip.title, 17, card.x + 14, card.y + 38, gold, card.w - 28);
+            drawChessTermLines(body.lines, card.x + 14, card.y + 62);
+            const std::string nextLabel = "下一條 ›";
+            label(nextLabel, 14, card.x + card.w - 12 - displayTextAdvance(nextLabel, 14),
+                card.y + card.h - 24, muted);
+        }
         return;
     }
     const auto character = buildChessCharacterPresentation(
@@ -1442,7 +1590,7 @@ void ChessPreparationScreen::equipmentInspector()
         {
             button("equip", equipFrame, target ? std::format("裝備給{}", session_.content().role(target->roleId)->Name) : "先選擇持有人",
                 equip(page_.equipmentId, page_.selection.instanceId),
-                { .tooltip = target ? "裝備給所選棋子" : "", .enabled = target != nullptr, .treatment = Treatment::Action });
+                { .tooltip = target ? "裝備給所選棋子（雙擊裝備格也可直接穿戴，隨時免費更換）" : "", .enabled = target != nullptr, .treatment = Treatment::Action });
         }
         else if (equipped || !target)
         {
@@ -1479,49 +1627,67 @@ void ChessPreparationScreen::informationInspector()
     if (page_.view == View::Economy)
     {
         label("金幣與利息", 22, x, y + 8, gold, width - 88);
-        label("目前金幣", 18, x, y + 64, muted);
-        icon(Icon::Coin, {x, y + 90, 28, 28}, gold);
-        label(std::to_string(observation_.money), 32, x + 40, y + 86, gold);
-        divider(y + 134);
-        label("利息", 24, x, y + 154, gold);
-        fact("本輪利息", std::format("+{} 金", observation_.interestGold), y + 190, gold);
-        fact("計算比例", std::format("{}% · 上限 {} 金", cfg.interestPercent, observation_.maximumInterestGold), y + 226, muted);
+        label("目前金幣", 18, x, y + 58, muted);
+        icon(Icon::Coin, {x, y + 84, 28, 28}, gold);
+        label(std::to_string(observation_.money), 32, x + 40, y + 80, gold);
+        divider(y + 124);
+        label("利息", 24, x, y + 140, gold);
+        fact("本輪利息", std::format("+{} 金", observation_.interestGold), y + 174, gold);
+        fact("計算比例", std::format("{}% · 上限 {} 金", cfg.interestPercent, observation_.maximumInterestGold), y + 206, muted);
         if (observation_.nextInterestThreshold)
         {
-            fact("下一檔存款", std::format("{} 金", *observation_.nextInterestThreshold), y + 262, gold);
-            fact("還需保留", std::format("{} 金", *observation_.nextInterestThreshold - observation_.money), y + 298, context);
+            fact("下一檔存款", std::format("{} 金", *observation_.nextInterestThreshold), y + 238, gold);
+            fact("還需保留", std::format("{} 金", *observation_.nextInterestThreshold - observation_.money), y + 270, context);
         }
-        else label(cfg.interestPercent > 0 ? "已達利息上限" : "本難度不計利息", 20, x, y + 266, muted, width);
-        divider(y + 336);
-        label("預計勝利收入", 24, x, y + 356, gold);
-        fact("基本獎勵", std::format("+{} 金", observation_.projectedBaseVictoryGold), y + 392, gold);
-        fact("利息", std::format("+{} 金", observation_.interestGold), y + 428, gold);
-        divider(y + 460);
-        fact("合計", std::format("+{} 金", observation_.projectedVictoryIncome), y + 480, positive);
+        else label(cfg.interestPercent > 0 ? "已達利息上限" : "本難度不計利息", 20, x, y + 242, muted, width);
+        divider(y + 306);
+        label("預計勝利收入", 24, x, y + 322, gold);
+        fact("基本獎勵", std::format("+{} 金", observation_.projectedBaseVictoryGold), y + 356, gold);
+        fact("利息", std::format("+{} 金", observation_.interestGold), y + 388, gold);
+        divider(y + 420);
+        fact("合計", std::format("+{} 金", observation_.projectedVictoryIncome), y + 436, positive);
+        if (cfg.interestPercent > 0 || cfg.starCostMult == 3)
+        {
+            divider(y + 474);
+            int noteY = y + 488;
+            if (cfg.interestPercent > 0)
+            {
+                label("利息僅於主線勝利結算，遠征不計利息", 15, x, noteY, muted, width);
+                noteY += 22;
+            }
+            if (cfg.starCostMult == 3)
+            {
+                label("出售 1–3 星棋子原價退金，裝備自動回囊", 15, x, noteY, muted, width);
+            }
+        }
         return;
     }
     if (page_.view == View::Level)
     {
         const bool canLevel = observation_.level < cfg.maxLevel;
         const int buyBtnTop = inspector_.y + inspector_.h - 60;
+        const auto deployment = canLevel
+            ? std::optional{buildChessBuyExpDeploymentPreview(session_.state(), session_.content())}
+            : std::nullopt;
+        const auto nextCapLevel = canLevel ? chessNextDeploymentCapLevel(session_.content(), observation_.level) : std::nullopt;
         label("等級與經驗", 22, x, y + 6, gold, width - 88);
         label(std::format("等級 {}", observation_.level + 1), 26, x, y + 52, context);
         label(canLevel ? std::format("經驗 {} / {}", observation_.experience, observation_.experienceForNextLevel) : "已達最高等級", 17,
             x, y + 88, context, width);
         divider(y + 116);
         fact("出戰上限", std::format("{} + {} = {} 名", observation_.baseDeployment, observation_.deploymentBonus, observation_.maximumDeployment), y + 130, positive);
-        if (canLevel)
+        if (deployment)
         {
-            const auto deployment = buildChessBuyExpDeploymentPreview(session_.state(), session_.content());
-            fact("下一級出戰", std::format("{} 名", deployment.next.value_or(deployment.current)), y + 162, positive);
+            fact("下一級出戰", std::format("{} 名", deployment->next.value_or(deployment->current)), y + 162, positive);
         }
         label("商店階級機率", 22, x, y + 204, gold);
         label("階級", 17, x, y + 238, muted);
         label("目前", 17, x + 112, y + 238, muted);
         label(canLevel ? "下一級" : "已滿級", 17, x + 222, y + 238, muted);
         const int tableTop = y + 266;
-        const int availableHeight = (canLevel ? buyBtnTop - 8 : inspector_.y + inspector_.h - 12) - tableTop;
-        const int rowStep = std::clamp(availableHeight / 5, 24, 32);
+        const int noteReserve = 56;
+        const int availableHeight = (canLevel ? buyBtnTop - noteReserve : inspector_.y + inspector_.h - noteReserve) - tableTop;
+        const int rowStep = std::clamp(availableHeight / 5, 24, 30);
         for (int tier = 0; tier < 5; ++tier)
         {
             const auto color = chessPieceTierColor(tier + 1);
@@ -1530,11 +1696,29 @@ void ChessPreparationScreen::informationInspector()
             label(std::format("{}%", cfg.shopWeights[observation_.level][tier]), 18, x + 112, top, color);
             label(canLevel ? std::format("{}%", cfg.shopWeights[observation_.level + 1][tier]) : "—", 18, x + 222, top, canLevel ? color : muted);
         }
+        const int notesTop = tableTop + 5 * rowStep + 8;
+        divider(notesTop);
+        label(cfg.bossInterval > 0
+                ? std::format("主線勝利 +{} 經驗 · 強敵勝利 +{} 經驗", cfg.battleExp, cfg.bossBattleExp)
+                : std::format("主線勝利 +{} 經驗", cfg.battleExp),
+            15, x, notesTop + 10, muted, width);
+        const std::string levelNote = !canLevel ? "已達最高等級，可將金幣留給刷新與裝備"
+            : cfg.banCountPerLevel > 0 ? std::format("每升一級同時增加 {} 個封禁名額", cfg.banCountPerLevel)
+            : deployment && deployment->next ? "升至下一級立即增加出戰上限與高費機率"
+            : nextCapLevel ? std::format("升至 {} 級可多出戰 1 人，升級並提高高費機率", *nextCapLevel)
+            : "升級提高高費棋子商店機率";
+        label(levelNote, 15, x, notesTop + 32, canLevel ? context : muted, width);
         if (canLevel)
         {
+            const std::string buyTooltip = deployment && deployment->next
+                ? std::format("購買經驗，升至 {} 級可多出戰 1 人並提高高費機率", observation_.level + 2)
+                : nextCapLevel
+                    ? std::format("購買經驗加快升級，提高高費機率（升至 {} 級可多出戰 1 人）", *nextCapLevel)
+                    : "購買經驗升級，提高高費棋子商店機率";
             button("experience", { x, buyBtnTop, width, 48 }, std::format("{} 金 → +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount),
                 command({.type = ChessActionType::BuyExp}, "已購買經驗"),
-                {.tooltip = "購買經驗", .color = cfg.buyExpCost > observation_.money ? negative : ink,
+                {.tooltip = buyTooltip, .treatment = Treatment::Action,
+                    .color = cfg.buyExpCost > observation_.money ? negative : gold,
                     .icon = Icon::Cultivation, .touchConfirmation = true,
                     .blockedReason = chessGoldShortfall(cfg.buyExpCost, observation_.money)});
         }
@@ -1763,9 +1947,13 @@ void ChessPreparationScreen::footer(const std::optional<DeploymentHelp>& help)
     if (help) offline.infoCard = help->card;
     const int cost = session_.content().balance().enemyRerollCost;
     button("reroll-enemy", slot(4), "改", menu(&Controller::showEnemyReroll),
-        {.tooltip = std::format("逆天改命 · {} 金重抽下場敵軍，地圖可能不變", cost),
-            .color = cost > observation_.money ? negative : ink, .icon = Icon::Dice, .iconSize = 24,
-            .blockedReason = chessGoldShortfall(cost, observation_.money)});
+        {.tooltip = observation_.campaignComplete
+            ? "逆天改命 · 主線已通關，無下場主線敵軍可重抽"
+            : std::format("逆天改命 · {} 金重抽下場主線敵軍，地圖可能不變", cost),
+            .enabled = !observation_.campaignComplete,
+            .color = observation_.campaignComplete ? muted : cost > observation_.money ? negative : ink,
+            .icon = Icon::Dice, .iconSize = 24,
+            .blockedReason = observation_.campaignComplete ? std::string{} : chessGoldShortfall(cost, observation_.money)});
     button("save", slot(5), "存", menu(&Controller::saveProgress),
         { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
     button("load", slot(6), "讀", menu(&Controller::loadProgress),
@@ -1798,35 +1986,124 @@ bool ChessPreparationScreen::guideAllows(const std::string& key) const
     case 1: return key.starts_with("piece:") || key == "single-click"
         || key == "back" || key == "bench-prev" || key == "bench-next";
     case 2: return key == "refresh" || key == "lock";
+    case 3: return key == "level" || key == "economy" || key == "experience" || key == "back";
     default: return false;
     }
 }
 
 void ChessPreparationScreen::guide()
 {
+    constexpr int totalSteps = 5;
+    const auto& cfg = session_.content().balance();
+    const UiRect headerRect{ 16, 10, bounds().w - 32, 52 };
+    const bool step3InspectorOpen = guideStep_ == 3
+        && (page_.view == View::Level || page_.view == View::Economy);
     auto recording = UIRenderer::getInstance()->record(guide_->content);
-    const UiRect spotlight = guideStep_ == 1 ? UiRect{ team_.x, team_.y, team_.w, bench_.y + bench_.h - team_.y } : guideStep_ == 3 ? footer_ :
-                                                                                                                                      shop_;
-    const UiRect popup = guideStep_ == 1 ? shop_ : UiRect{ (bounds().w - 800) / 2, 154, 800, 242 };
+    const UiRect spotlight = guideStep_ == 1 ? UiRect{ team_.x, team_.y, team_.w, bench_.y + bench_.h - team_.y }
+        : guideStep_ == 3 ? headerRect
+        : guideStep_ == 4 ? footer_
+        : shop_;
+    const UiRect popup = guideStep_ == 1 ? shop_
+        : guideStep_ == 3 ? UiRect{ team_.x + (team_.w - 800) / 2, 140, 800, 276 }
+        : UiRect{ (bounds().w - 800) / 2, 148, 800, 256 };
     {
-        // Cut out the live region being explained and dim the rest of the screen with the shared backdrop.
-        fill({0, 0, bounds().w, spotlight.y}, canvasScrim);
-        fill({0, spotlight.y, spotlight.x, spotlight.h}, canvasScrim);
-        fill({spotlight.x + spotlight.w, spotlight.y, bounds().w - spotlight.x - spotlight.w, spotlight.h}, canvasScrim);
-        fill({0, spotlight.y + spotlight.h, bounds().w, bounds().h - spotlight.y - spotlight.h}, canvasScrim);
-        outline(spotlight, context, Spacing::panelCorner);
-        outline({spotlight.x + 1, spotlight.y + 1, spotlight.w - 2, spotlight.h - 2}, context, Spacing::panelCorner);
+        // Cut out the live region(s) being explained and dim the rest of the screen with the shared backdrop.
+        if (step3InspectorOpen)
+        {
+            fill({0, 0, bounds().w, headerRect.y}, canvasScrim);
+            fill({0, headerRect.y, headerRect.x, headerRect.h}, canvasScrim);
+            fill({headerRect.x + headerRect.w, headerRect.y, bounds().w - headerRect.x - headerRect.w, headerRect.h}, canvasScrim);
+            fill({0, headerRect.y + headerRect.h, bounds().w, inspector_.y - (headerRect.y + headerRect.h)}, canvasScrim);
+            fill({0, inspector_.y, inspector_.x, inspector_.h}, canvasScrim);
+            fill({inspector_.x + inspector_.w, inspector_.y, bounds().w - inspector_.x - inspector_.w, inspector_.h}, canvasScrim);
+            fill({0, inspector_.y + inspector_.h, bounds().w, bounds().h - inspector_.y - inspector_.h}, canvasScrim);
+            for (const UiRect cutout : {headerRect, inspector_})
+            {
+                outline(cutout, context, Spacing::panelCorner);
+                outline({cutout.x + 1, cutout.y + 1, cutout.w - 2, cutout.h - 2}, context, Spacing::panelCorner);
+            }
+        }
+        else
+        {
+            fill({0, 0, bounds().w, spotlight.y}, canvasScrim);
+            fill({0, spotlight.y, spotlight.x, spotlight.h}, canvasScrim);
+            fill({spotlight.x + spotlight.w, spotlight.y, bounds().w - spotlight.x - spotlight.w, spotlight.h}, canvasScrim);
+            fill({0, spotlight.y + spotlight.h, bounds().w, bounds().h - spotlight.y - spotlight.h}, canvasScrim);
+            outline(spotlight, context, Spacing::panelCorner);
+            outline({spotlight.x + 1, spotlight.y + 1, spotlight.w - 2, spotlight.h - 2}, context, Spacing::panelCorner);
+        }
         fill(popup, darkLabel, Spacing::panelCorner);
         outline(popup, gold, Spacing::panelCorner);
     }
-    constexpr std::array titles{"點商店的金幣購買", "在出戰與候補之間移動", "刷新與鎖定商店", "準備好，就出戰"};
-    constexpr std::array descriptions{
-        "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
-        "單擊查看、雙擊移動；點候補列箭頭可切換為單擊移動\n拖到另一區的空位可移動，拖到棋子上可互換，兩區都滿也能交換",
-        "刷新圖示旁顯示花費，手機再點一次確認刷新。鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
-        "下方「包」開啟裝備行囊，「鑑」開啟圖鑑，「存」「讀」可存檔與讀檔\n手機長按圖示查看說明，放開不執行；右側「進入戰鬥」開始出戰，右上角可重看導覽" };
+    const bool maxLevel = observation_.level >= cfg.maxLevel;
+    const bool hasInterest = cfg.interestPercent > 0 && cfg.interestMax > 0 && !observation_.campaignComplete;
+    const bool hasBans = observation_.maximumBanCount > 0 || cfg.banCountPerLevel > 0 || !cfg.banUnlocks.empty();
+    std::string step3Body;
+    if (maxLevel)
+    {
+        step3Body = "目前等級已滿，點上方「等級」可查看各費商店機率";
+    }
+    else
+    {
+        const auto deployment = buildChessBuyExpDeploymentPreview(session_.state(), session_.content());
+        const auto nextCapLevel = chessNextDeploymentCapLevel(session_.content(), observation_.level);
+        if (deployment.next)
+            step3Body = std::format("點上方「等級」可開升級面板，花 {} 金買 {} 經驗；升至 {} 級多出戰 1 人並提高高費機率；主線勝利也會獲得經驗",
+                cfg.buyExpCost, cfg.buyExpAmount, observation_.level + 2);
+        else if (nextCapLevel)
+            step3Body = std::format("點上方「等級」可開升級面板，花 {} 金買 {} 經驗加快升級，提高高費機率（升至 {} 級多出戰 1 人）；主線勝利也會獲得經驗",
+                cfg.buyExpCost, cfg.buyExpAmount, *nextCapLevel);
+        else
+            step3Body = std::format("點上方「等級」可開升級面板，花 {} 金買 {} 經驗，提高高費棋子機率；主線勝利也會獲得經驗",
+                cfg.buyExpCost, cfg.buyExpAmount);
+    }
+    if (hasInterest)
+    {
+        step3Body += std::format("\n點上方「金幣」可看主線存款利息（{}%，上限 {} 金）",
+            cfg.interestPercent, cfg.interestMax);
+        step3Body += hasBans ? "；結束導覽後點左上關卡看賽程圖，「禁」可永久封禁棋子"
+            : "；結束導覽後點左上關卡可開賽程圖，預覽敵軍與獎勵";
+    }
+    else
+    {
+        step3Body += hasBans ? "\n結束導覽後點左上關卡可開賽程圖預覽敵軍與獎勵，「禁」可永久封禁不要的棋子"
+            : "\n結束導覽後點左上關卡可開賽程圖，預覽各關敵軍與獎勵時程";
+    }
+    step3Body += step3InspectorOpen && page_.view == View::Level
+        ? (maxLevel ? "\n右側顯示滿級商店機率，可直接按下一步繼續"
+            : "\n右側即是升級面板：可看各費機率並點下方購買經驗，無須花費即可繼續")
+        : "\n現在可先點上方「等級」或「金幣」打開面板試看，無須花費即可繼續";
+
+    const bool expeditionsCleared = chessExpeditionProgress(session_.state(), session_.content()).allComplete();
+    const std::string step4Body = observation_.campaignComplete
+        ? std::format("結束導覽後，下方「遠征」可挑戰各路強敵，「包」管裝備，「鑑」看圖鑑，「演」可離線切磋，「存／讀」存讀檔\n"
+            "戰敗無懲罰，可調整站位與陣容重試；手機長按看說明。{}，右上「？」隨時重看導覽",
+            expeditionsCleared ? "右側可查看「遠征戰績」" : "點右側「已通關 · 遠征」挑戰遠征")
+        : "結束導覽後，下方「遠征」不推主線可拿首勝獎勵，「包」管裝備，「鑑」看圖鑑，「改」重抽主線敵軍，「存／讀」存讀檔\n"
+          "戰敗無懲罰，可調整站位與陣容重試；手機長按看說明。點「進入戰鬥」開戰，右上「？」隨時重看導覽";
+
+    const std::array<std::string, totalSteps> titles{
+        "點商店的金幣購買",
+        "在出戰與候補之間移動",
+        "刷新與鎖定商店",
+        maxLevel ? "等級、商店機率與頂列資訊" : "等級、購買經驗與頂列資訊",
+        "準備好，就出戰",
+    };
+    const std::array<std::string, totalSteps> descriptions{
+        "下方就是真正的商店：點肖像查看資料，點金幣價格或雙擊即可購買（平時也可拖曳頭像指定候補或出戰）\n"
+        "三枚同角色同星自動合成；金框代表買後立刻升星，藍框代表已持有；這裡的操作會使用本局金幣",
+        cfg.starCostMult == 3
+            ? "單擊查看、雙擊移動，點候補列箭頭可切單擊；拖到棋子上可互換，兩區都滿也能換\n"
+              "僅出戰棋子計入羈絆與勝場成長；出售 1–3 星原價退金，穿戴裝備自動退回行囊"
+            : "單擊查看、雙擊移動，點候補列箭頭可切單擊；拖到棋子上可互換，兩區都滿也能換\n"
+              "僅出戰棋子計入羈絆與勝場成長；出售棋子會歸還穿戴中的裝備",
+        "刷新圖示旁顯示花費，一般刷新時剛放棄的 1–4 費棋子下批不重複（天賦保底除外）；鎖頭亮起則下關保留商品\n"
+        "手機再點一次確認刷新；平時點角色右上書籤可收藏目標棋子，商店刷出時會標記提醒",
+        std::move(step3Body),
+        std::move(step4Body),
+    };
     label(titles[guideStep_], 24, popup.x + 24, popup.y + 18, gold);
-    label(std::format("{} / 4", guideStep_ + 1), 18, popup.x + popup.w - 118, popup.y + 22, muted);
+    label(std::format("{} / {}", guideStep_ + 1, totalSteps), 18, popup.x + popup.w - 118, popup.y + 22, muted);
     const auto finish = [this] { finishGuide(); };
     button("guide-dismiss", {popup.x + popup.w - 52, popup.y + 10, 40, 40}, "", finish,
         {.tooltip = "關閉教學", .icon = Icon::Close}, guide_);
@@ -1837,20 +2114,28 @@ void ChessPreparationScreen::guide()
     button("guide-close", {popup.x + 16, bottom, 104, 40}, "結束導覽", finish, {}, guide_);
     const auto advance = [this](int step) -> UiAction {
         return [this, step] {
+            const int previous = guideStep_;
             guideStep_ += step;
-            if (guideStep_ == 4) finishGuide();
+            if (previous == 3 && (page_.view == View::Level || page_.view == View::Economy))
+            {
+                page_ = {};
+                history_.clear();
+            }
+            if (guideStep_ == totalSteps) finishGuide();
             else rebuild();
         };
     };
     button("guide-prev", {popup.x + popup.w - 280, bottom, 112, 40}, "上一步", advance(-1), {.enabled = guideStep_ > 0}, guide_);
-    button("guide-next", {popup.x + popup.w - 152, bottom, 128, 40}, guideStep_ == 3 ? "開始整備" : "下一步", advance(1),
+    button("guide-next", {popup.x + popup.w - 152, bottom, 128, 40}, guideStep_ == totalSteps - 1 ? "開始整備" : "下一步", advance(1),
         {.treatment = Treatment::Primary}, guide_);
     for (const auto& [key, control] : controlsByKey_)
     {
         const bool marked = guideStep_ == 0 ? key.starts_with("buy:")
             : guideStep_ == 1 ? key == "single-click"
             : guideStep_ == 2 ? key == "refresh" || key == "lock"
-            : key == "equipment" || key == "save" || key == "load" || key == "battle";
+            : guideStep_ == 3 ? key == "level" || key == "economy"
+                || (page_.view == View::Level && key == "experience")
+            : false;
         if (marked) outline(control->bounds(), context, 4);
     }
 }

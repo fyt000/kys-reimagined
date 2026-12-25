@@ -3,6 +3,7 @@
 #include "UiFlow.h"
 
 #include "BiomeKit.h"
+#include "ChessTips.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
@@ -194,7 +195,8 @@ public:
     PreloadPrompt(std::string message, const LoadQueue& loads, bool standalone) :
         // During travel, keep the last complete world frame until the new map is ready.
         Widget(standalone ? UiLayer::World : UiLayer::Overlay), message_(std::move(message)),
-        loads_(loads), top_(standalone ? 314 : 604), delay_(standalone ? 0 : LoadingGraceFrames) {}
+        loads_(loads), top_(standalone ? 293 : 566), delay_(standalone ? 0 : LoadingGraceFrames),
+        tip_(KysChess::chessLoadingTips()[nextTipIndex_++ % KysChess::chessLoadingTips().size()]) {}
 
     void draw() override
     {
@@ -202,15 +204,19 @@ public:
         if (!loads_.running() || delay_-- > 0) return;
         constexpr int x = 384;
         const int y = top_;
-        popupSurface({x - 20, y, 552, 92});
+        popupSurface({x - 20, y, 552, 134});
         label(message_, Type::sectionTitle, x, y + 12, gold, 512);
         drawLoadProgress(loads_, {x, y + 72, 512, 4}, x, y + 46);
+        UIRenderer::getInstance()->fillColor(line, x, y + 84, 512, 1);
+        label(std::format("貼士：{}", tip_), 15, x, y + 92, muted, 512, 2, 4);
     }
 
 private:
+    static inline std::size_t nextTipIndex_{};
     std::string message_;
     const LoadQueue& loads_;
     int top_, delay_;
+    std::string_view tip_;
 };
 
 #ifndef __EMSCRIPTEN__
