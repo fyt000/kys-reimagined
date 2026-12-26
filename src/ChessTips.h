@@ -25,6 +25,12 @@ struct ChessPostBattleTipContext
 {
     int playerLevel{};
     bool campaignComplete{};
+    int enemyRerollsThisFight{};
+
+    static ChessPostBattleTipContext fromState(const ChessSessionState& state)
+    {
+        return {state.level, state.campaignComplete, state.enemyRerollsThisFight};
+    }
 };
 
 // Context-ordered gameplay tips for the preparation screen, derived strictly from live rules and state.

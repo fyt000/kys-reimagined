@@ -112,44 +112,33 @@ TEST_CASE("假死復甦 exposes its delay, restored HP, and revival stun", "[che
     CHECK(description.contains("0.85秒"));
 }
 
-TEST_CASE("Combo point attack bonuses compile to a flat opening bonus from their own combo",
+TEST_CASE("Combo point attribute bonuses compile to flat opening bonuses from their own combo",
           "[chess][effects][named][combo-points]")
 {
     std::vector<GameplayEffect> effects;
     std::vector<EffectRule> rules;
     std::uint64_t nextRuleId{};
-    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 羈絆值攻擊加成, 每點攻擊: 13}]"),
-        effects, rules, nextRuleId, "羈絆值測試"));
-    REQUIRE(rules.size() == 1);
-    const auto& rule = rules.front();
-    CHECK(rule.event == EffectEvent::BattleInitialized);
-    CHECK(rule.selector.kind == EffectSelectorKind::Self);
-    REQUIRE(rule.actions.size() == 1);
-    const auto& action = std::get<ModifyAttributeAction>(rule.actions.front());
-    CHECK(action.attribute == BattleAttribute::Attack);
-    CHECK(action.operation == AttributeOperation::FlatAdd);
-    CHECK(action.amount.base == EffectNumberBase::SourceComboPoints);
-    CHECK(action.amount.percent == 1300);
-    CHECK(action.durationFrames == 0);
-}
-
-TEST_CASE("Combo point armour penetration scales main hits with the source combo",
-          "[chess][effects][named][combo-points]")
-{
-    std::vector<GameplayEffect> effects;
-    std::vector<EffectRule> rules;
-    std::uint64_t nextRuleId{};
-    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 羈絆值穿甲, 每點忽略防禦百分比: 3}]"),
-        effects, rules, nextRuleId, "羈絆值測試"));
-    REQUIRE(rules.size() == 1);
-    const auto& rule = rules.front();
-    CHECK(rule.event == EffectEvent::MainHitBeforeDamage);
-    CHECK(rule.selector.kind == EffectSelectorKind::HitTarget);
-    REQUIRE(rule.actions.size() == 1);
-    const auto& action = std::get<ModifyDamageAction>(rule.actions.front());
-    CHECK(action.operation == DamageModifierOperation::IgnoreDefensePercent);
-    CHECK(action.amount.base == EffectNumberBase::SourceComboPoints);
-    CHECK(action.amount.percent == 300);
+    REQUIRE(parseGameplayEffects(YAML::Load(R"([
+        {類型: 羈絆值攻擊加成, 每點攻擊: 13},
+        {類型: 羈絆值生命上限加成, 每點生命: 17}
+    ])"), effects, rules, nextRuleId, "羈絆值測試"));
+    REQUIRE(rules.size() == 2);
+    for (const auto& rule : rules)
+    {
+        CHECK(rule.event == EffectEvent::BattleInitialized);
+        CHECK(rule.selector.kind == EffectSelectorKind::Self);
+        REQUIRE(rule.actions.size() == 1);
+        const auto& action = std::get<ModifyAttributeAction>(rule.actions.front());
+        CHECK(action.operation == AttributeOperation::FlatAdd);
+        CHECK(action.amount.base == EffectNumberBase::SourceComboPoints);
+        CHECK(action.durationFrames == 0);
+    }
+    const auto& attack = std::get<ModifyAttributeAction>(rules[0].actions.front());
+    CHECK(attack.attribute == BattleAttribute::Attack);
+    CHECK(attack.amount.percent == 1300);
+    const auto& health = std::get<ModifyAttributeAction>(rules[1].actions.front());
+    CHECK(health.attribute == BattleAttribute::MaxHp);
+    CHECK(health.amount.percent == 1700);
 }
 
 TEST_CASE("Named effect loading rejects malformed parameters atomically", "[chess][effects][named][config]")

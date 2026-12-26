@@ -640,7 +640,7 @@ ChessRuleErrorCode ChessManagementRules::validate(
     case ChessActionType::SetPositionSwapEnabled:
         return ChessRuleErrorCode::None;
     case ChessActionType::RerollEnemySeed:
-        return state.money < balance.enemyRerollCost
+        return state.money < balance.enemyRerollCost(state.enemyRerollsThisFight)
             ? ChessRuleErrorCode::InsufficientGold
             : ChessRuleErrorCode::None;
     default:
@@ -858,16 +858,18 @@ void ChessManagementRules::apply(
     case ChessActionType::RerollEnemySeed:
     {
         const auto previousEnemyPlanKey = random.enemyPlanIdentity();
-        state.money -= balance.enemyRerollCost;
+        const int cost = balance.enemyRerollCost(state.enemyRerollsThisFight);
+        state.money -= cost;
+        ++state.enemyRerollsThisFight;
         random.rerollEnemySeed();
         ChessSemanticEvent event{
             ChessSemanticEventType::EnemyPlanRerolled,
             {},
             {},
-            balance.enemyRerollCost,
+            cost,
         };
         event.enemyPlanReroll = ChessEnemyPlanRerollEventDetail{
-            balance.enemyRerollCost,
+            cost,
             previousEnemyPlanKey,
             random.enemyPlanIdentity(),
         };

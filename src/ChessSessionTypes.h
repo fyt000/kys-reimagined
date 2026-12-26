@@ -293,6 +293,7 @@ struct ChessSessionState
     int experience{};
     int level{};
     int fight{};
+    int enemyRerollsThisFight{};
     bool campaignComplete = false;
     bool shopLocked = false;
     bool freeShopRefreshAvailable = false;
@@ -382,6 +383,7 @@ struct ChessGameplayObservation
     std::string deploymentReadinessReason;
     int maximumBanCount{};
     int fight{};
+    int enemyRerollCost{};
     bool campaignComplete{};
     bool shopLocked{};
     bool freeShopRefreshAvailable{};

@@ -275,19 +275,21 @@ struct TemporaryDamageReduction : EffectFields
     }
 };
 
-struct TeamStat
+struct ScaledStat
 {
     std::string_view name;
     std::string_view parameter;
     BattleAttribute attribute;
     std::string_view label;
-    std::string_view abbreviation;
+    std::string_view abbreviation{};
 };
 
-constexpr TeamStat teamAttack{"出招全隊攻擊加成", "每星攻擊", BattleAttribute::Attack, "攻擊", "攻"};
-constexpr TeamStat teamDefence{"出招全隊防禦加成", "每星防禦", BattleAttribute::Defence, "防禦", "防"};
+constexpr ScaledStat teamAttack{"出招全隊攻擊加成", "每星攻擊", BattleAttribute::Attack, "攻擊", "攻"};
+constexpr ScaledStat teamDefence{"出招全隊防禦加成", "每星防禦", BattleAttribute::Defence, "防禦", "防"};
+constexpr ScaledStat comboAttack{"羈絆值攻擊加成", "每點攻擊", BattleAttribute::Attack, "攻擊"};
+constexpr ScaledStat comboMaxHp{"羈絆值生命上限加成", "每點生命", BattleAttribute::MaxHp, "最大生命"};
 
-template<const TeamStat& Stat>
+template<const ScaledStat& Stat>
 struct CastTeamBonus : EffectFields
 {
     static constexpr auto Name = Stat.name;
@@ -402,20 +404,21 @@ struct HitStackDamage : EffectFields
     }
 };
 
-struct ComboPointAttackBonus : EffectFields
+template<const ScaledStat& Stat>
+struct ComboPointBonus : EffectFields
 {
-    static constexpr std::string_view Name = "羈絆值攻擊加成";
-    int 每點攻擊 = field({"每點攻擊", 0, 1000000});
+    static constexpr auto Name = Stat.name;
+    int 每點加成 = field({Stat.parameter, 0, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::BattleInitialized,
-            .actions = {ModifyAttributeAction{.attribute = BattleAttribute::Attack,
-                .amount = EffectNumber{.base = EffectNumberBase::SourceComboPoints, .percent = 每點攻擊 * 100}}}}};
+            .actions = {ModifyAttributeAction{.attribute = Stat.attribute,
+                .amount = EffectNumber{.base = EffectNumberBase::SourceComboPoints, .percent = 每點加成 * 100}}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("此羈絆每有1點羈絆值，攻擊{:+}，超出最高門檻仍計入", 每點攻擊);
+        return std::format("此羈絆每有1點羈絆值，{}{:+}，超出最高門檻仍計入", Stat.label, 每點加成);
     }
 };
 
@@ -578,7 +581,8 @@ void appendAttributeEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<BurningArea>());
     entries.push_back(registration<FlatDamageReduction>());
     entries.push_back(registration<HitStackDamage>());
-    entries.push_back(registration<ComboPointAttackBonus>());
+    entries.push_back(registration<ComboPointBonus<comboAttack>>());
+    entries.push_back(registration<ComboPointBonus<comboMaxHp>>());
     entries.push_back(registration<CriticalAfterDodge>());
     entries.push_back(registration<LowHealthAttack<false>>());
     entries.push_back(registration<LowHealthAttack<true>>());

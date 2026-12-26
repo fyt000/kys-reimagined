@@ -982,6 +982,7 @@ ObservationDto observationDto(
     dto.deployment_readiness_reason = observation.deploymentReadinessReason;
     dto.fight = observation.fight;
     dto.campaign_complete = observation.campaignComplete;
+    dto.enemy_reroll_cost = observation.enemyRerollCost;
     dto.interest_gold = observation.interestGold;
     dto.next_interest_threshold = observation.nextInterestThreshold;
     dto.maximum_interest_gold = observation.maximumInterestGold;
@@ -1429,7 +1430,7 @@ LegalActionDto legalActionDto(
             return preview;
         }
         case ChessActionType::RerollEnemySeed:
-            preview.gold_cost = content.balance().enemyRerollCost;
+            preview.gold_cost = content.balance().enemyRerollCost(state.enemyRerollsThisFight);
             preview.projected_gold_after = state.money - preview.gold_cost;
             preview.result = "重新生成下一戰的敵方陣容、裝備、地圖與戰鬥種子";
             return preview;
@@ -2246,6 +2247,7 @@ SummaryActionResultDto summaryActionResultDto(
     dto.free_shop_refresh_available = after.freeShopRefreshAvailable;
     const auto observation = session.observe();
     const auto compact = observationDto(observation, session.content(), ObservationDetail::Compact);
+    dto.enemy_reroll_cost = observation.enemyRerollCost;
     if (dto.changes.shop_changed)
     {
         dto.changes.shop = compact.shop;

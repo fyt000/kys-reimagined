@@ -74,6 +74,8 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
         return ChessCheckpointError::IncompatibleContent;
     }
     if (state.phase == ChessSessionPhase::BattleResolution
+        || state.enemyRerollsThisFight < 0
+        || static_cast<std::size_t>(state.enemyRerollsThisFight) > replay.decisions.size()
         || state.difficulty != session.content_->difficulty()
         || !session.content_->balance().allowsTalent(state.talent)
         || state.talent != replay.header.talent

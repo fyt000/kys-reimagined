@@ -597,6 +597,37 @@ TEST_CASE("challenge star rewards reuse cascading merge rules", "[chess][reward]
     CHECK(state.completedChallengeNames.contains(challenge.name));
 }
 
+TEST_CASE("only advancing the campaign resets the enemy reroll price", "[chess][progression][reroll]")
+{
+    const auto content = singlePieceChallengeContent();
+    ChessSessionState state;
+    state.enemyRerollsThisFight = 2;
+    ChessRunRandom random(99);
+    std::vector<ChessSemanticEvent> events;
+    const auto resolve = [&](PreparedChessBattleKind kind, Battle::BattleOutcome outcome) {
+        state.phase = ChessSessionPhase::BattleResolution;
+        state.preparedBattle = PreparedChessBattle{
+            .kind = kind,
+            .stableBattleId = kind == PreparedChessBattleKind::Challenge ? "單騎遠征" : "campaign:1",
+            .preparationCheckpoint = random.checkpointPreparation(),
+        };
+        HeadlessBattleResult battle;
+        battle.summary.outcome = outcome;
+        events.clear();
+        ChessProgressionRules::applyBattleResult(state, *content, random, battle, events);
+    };
+
+    resolve(PreparedChessBattleKind::Campaign, Battle::BattleOutcome::PlayerDefeat);
+    CHECK(state.enemyRerollsThisFight == 2);
+    resolve(PreparedChessBattleKind::Campaign, Battle::BattleOutcome::Timeout);
+    CHECK(state.enemyRerollsThisFight == 2);
+    resolve(PreparedChessBattleKind::Challenge, Battle::BattleOutcome::PlayerVictory);
+    CHECK(state.enemyRerollsThisFight == 2);
+    resolve(PreparedChessBattleKind::Campaign, Battle::BattleOutcome::PlayerVictory);
+    CHECK(state.fight == 1);
+    CHECK(state.enemyRerollsThisFight == 0);
+}
+
 TEST_CASE("timeout progression rolls preparation streams back transactionally", "[chess][progression][battle][determinism]")
 {
     const auto content = managementContent();

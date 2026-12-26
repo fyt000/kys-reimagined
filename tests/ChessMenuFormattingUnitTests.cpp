@@ -396,6 +396,7 @@ TEST_CASE("game guide derives economy equipment and reward details from content"
     data.balance.starCostMult = 4;
     data.balance.initialMoney = 23;
     data.balance.refreshCost = 5;
+    data.balance.enemyRerollBaseCost = 4;
     data.balance.buyExpCost = 7;
     data.balance.buyExpAmount = 9;
     data.balance.interestPercent = 15;
@@ -424,6 +425,7 @@ TEST_CASE("game guide derives economy equipment and reward details from content"
             [&](const auto& line) { return line.text.contains(expected); });
     };
     CHECK(contains("基本流程", "共 17 關，每 3 關"));
+    CHECK(contains("基本流程", "首次 4 金，第二次 8 金，第三次起每次 12 金。主線過關後重計"));
     CHECK(contains("基本流程", "6 經驗；強敵勝利獲得 11 經驗"));
     CHECK(contains("棋子與升星", "1費 2金、2費 4金、3費 7金、4費 11金、5費 16金"));
     CHECK(contains("棋子與升星", "每增加一星乘 4"));
@@ -657,7 +659,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     data.balance.starCostMult = 3;
     data.balance.interestPercent = 12;
     data.balance.interestMax = 4;
-    data.balance.enemyRerollCost = 7;
+    data.balance.enemyRerollBaseCost = 7;
     data.balance.banBaseCount = 2;
     data.balance.banCountPerLevel = 3;
     data.balance.fightWinGrowthHP = 10;
@@ -714,10 +716,12 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     ChessSessionState defeated = early;
     defeated.fight = 4;
     defeated.level = 4;
+    defeated.enemyRerollsThisFight = 1;
     defeated.lastBattleOutcome = Battle::BattleOutcome::PlayerDefeat;
     const auto defeatTips = buildChessPreparationTips(defeated, content);
     REQUIRE(defeatTips.size() >= 2);
     CHECK(defeatTips[0].id == "defeat-retry");
+    CHECK(defeatTips[0].text.contains("花 14 金重抽"));
     CHECK(defeatTips[1].id == "formation-swap");
 
     ChessSessionState completed = early;
@@ -758,7 +762,7 @@ TEST_CASE("post-battle and loading tips match outcome, battle kind, and progress
     data.balance.buyExpAmount = 6;
     data.balance.maxLevel = 9;
     data.balance.minBattleSize = 2;
-    data.balance.enemyRerollCost = 5;
+    data.balance.enemyRerollBaseCost = 5;
     data.balance.starCostMult = 3;
     data.balance.interestPercent = 10;
     data.balance.interestMax = 3;
@@ -780,6 +784,10 @@ TEST_CASE("post-battle and loading tips match outcome, battle kind, and progress
     CHECK(buildChessPostBattleTip(defeat, content, campaign, midRun, 0).contains("戰敗無懲罰"));
     CHECK(buildChessPostBattleTip(defeat, content, campaign, midRun, 3).contains("重抽下場主線敵軍"));
     CHECK(buildChessPostBattleTip(defeat, content, campaign, midRun, 3).contains("5 金"));
+    ChessSessionState rerolled;
+    rerolled.enemyRerollsThisFight = 3;
+    CHECK(buildChessPostBattleTip(defeat, content, campaign, ChessPostBattleTipContext::fromState(rerolled), 3)
+        .contains("花 15 金重抽"));
     CHECK(buildChessPostBattleTip(defeat, content, standalone, midRun, 0).contains("日誌"));
 
     // Challenge defeats and post-campaign defeats must never suggest rerolling enemies or buying EXP at max level.

@@ -542,7 +542,7 @@ TEST_CASE("Lore equipment initializes its configurable defense and conversion on
     CHECK(poison.binding.ownerUnitId == 0);
 }
 
-TEST_CASE("Combo point attack bonuses unlock at their tier and scale beyond it for either team",
+TEST_CASE("Combo point attack and max HP bonuses unlock at their tier and scale beyond it for either team",
           "[battle][initialization][combo-points][regression]")
 {
     struct Case
@@ -560,6 +560,7 @@ TEST_CASE("Combo point attack bonuses unlock at their tier and scale beyond it f
         Case{{3, 3, 2}, 0, 8, 80},
         Case{{3, 3, 3}, 0, 9, 90},
         Case{{4, 3, 3}, 0, 10, 100},
+        Case{{3, 3, 3, 3, 3, 3}, 0, 18, 180},
         Case{{4, 4, 4, 4, 4, 4, 4}, 0, 28, 280},
         Case{{2, 2, 2}, 1, 7, 70},
         Case{{3, 2, 2}, 1, 8, 80},
@@ -580,7 +581,8 @@ TEST_CASE("Combo point attack bonuses unlock at their tier and scale beyond it f
                     gameplayThreshold(5, "[{類型: 防禦加成, 點數: 22}]", nextRuleId),
                     gameplayThreshold(7, R"([
                         {類型: 防禦加成, 點數: 33},
-                        {類型: 羈絆值攻擊加成, 每點攻擊: 10}
+                        {類型: 羈絆值攻擊加成, 每點攻擊: 10},
+                        {類型: 羈絆值生命上限加成, 每點生命: 10}
                     ])", nextRuleId),
                 },
                 .starSynergyBonus = true,
@@ -608,12 +610,18 @@ TEST_CASE("Combo point attack bonuses unlock at their tier and scale beyond it f
                 const auto& unit = runtime.units.require(index);
                 const auto base = computeStarBoostedStats({100, 20, 30, 40}, setup.starGrowth, test.stars[index]);
                 CHECK(unit.stats.attack == base.atk + test.expectedBonus);
+                CHECK(unit.vitals.maxHp == base.hp + test.expectedBonus);
+                CHECK(unit.vitals.hp == unit.vitals.maxHp);
                 CHECK(unit.stats.defence == base.def
                     + (test.expectedPoints >= 7 ? 33 : test.expectedPoints >= 5 ? 22 : 11));
             }
             CHECK(runtime.units.require(90).stats.attack == 20);
+            CHECK(runtime.units.require(90).vitals.maxHp == 100);
             for (int index = 0; index < 3; ++index)
+            {
                 CHECK(runtime.units.require(100 + index).stats.attack == 20);
+                CHECK(runtime.units.require(100 + index).vitals.maxHp == 100);
+            }
         }
     }
 }

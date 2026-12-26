@@ -1969,7 +1969,7 @@ void ChessPreparationScreen::footer(const std::optional<DeploymentHelp>& help)
     auto& offline = button("offline", slot(3), "演", help ? help->preview(slot(3)) : menu(&Controller::showOfflineBattle),
         {.tooltip = "離線對戰", .color = help ? muted : ink, .icon = Icon::Duel, .iconSize = 24});
     if (help) offline.infoCard = help->card;
-    const int cost = session_.content().balance().enemyRerollCost;
+    const int cost = observation_.enemyRerollCost;
     button("reroll-enemy", slot(4), "改", menu(&Controller::showEnemyReroll),
         {.tooltip = observation_.campaignComplete
             ? "逆天改命 · 主線已通關，無下場主線敵軍可重抽"

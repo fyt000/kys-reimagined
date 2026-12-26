@@ -882,6 +882,7 @@ struct ObservationDto
     std::optional<std::string> ban_effect_timing;
     int fight{ };
     bool campaign_complete{ };
+    int enemy_reroll_cost{ };
     std::optional<bool> shop_locked;
     std::vector<int> continued_shop_role_ids;
     std::optional<bool> free_shop_refresh_available;
@@ -1074,6 +1075,7 @@ struct SummaryActionResultDto
     int experience{ };
     int level{ };
     int fight{ };
+    int enemy_reroll_cost{ };
     bool shop_locked{ };
     bool free_shop_refresh_available{ };
     std::vector<std::string> legal_action_types;

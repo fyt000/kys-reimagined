@@ -860,7 +860,7 @@ UiTask<> Viewer::fullReport(UiFlow ui)
     BattleStatsView report(row().battle->summary, session->presentationBattleReport(), content(),
         prepared, {state().talent, std::nullopt},
         "重播 · " + chessBattleReportContext(prepared, timeline_.step(position_ - 1).fight),
-        {session->state().level, session->state().campaignComplete});
+        ChessPostBattleTipContext::fromState(session->state()));
     co_await ui.run(report);
 }
 

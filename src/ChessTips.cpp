@@ -149,8 +149,8 @@ std::vector<ChessTip> buildChessPreparationTips(
     tips.push_back({"defeat-retry", "戰敗無懲罰可重試",
         state.campaignComplete
             ? "戰敗或超時不扣血也不結束棋局，可隨時調整站位、裝備與陣容再次挑戰。"
-            : std::format("戰敗或超時不扣血也不結束棋局，可調整站位與陣容重試；主線還可點底列「改」花 {} 金重抽主線敵軍。",
-                balance.enemyRerollCost)});
+            : std::format("戰敗或超時可免費調整陣容再戰。點底列「改」可花 {} 金重抽主線敵軍，同一關重抽到第三次時費用封頂。",
+                balance.enemyRerollCost(state.enemyRerollsThisFight))});
 
     tips.push_back({"full-swap", "滿員交換與直接合成",
         "出戰與候補全滿時，拖曳棋子到另一區棋子上仍可直接互換；已有兩枚同名一星棋子時也可直接買第三枚合成。"});
@@ -284,7 +284,7 @@ std::string buildChessPostBattleTip(
         if (!challenge && !context.campaignComplete)
         {
             defeatTips.push_back(std::format("貼士：遇上剋星陣容時，可在整備底列點「改」花 {} 金重抽下場主線敵軍",
-                balance.enemyRerollCost));
+                balance.enemyRerollCost(context.enemyRerollsThisFight)));
         }
         if (balance.starCostMult == 3)
         {

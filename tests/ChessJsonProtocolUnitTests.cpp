@@ -1359,10 +1359,20 @@ TEST_CASE("JSON protocol publishes economic previews and keeps verification hash
     CHECK(enemyReroll.contains("\"gold_cost\":3"));
     CHECK(enemyReroll.contains("\"projected_gold_after\":97"));
 
+    const auto rerolled = parseResponse(protocol.handleLine(
+        R"({"id":6,"method":"act","params":{"detail":"summary","action":{"type":"reroll_enemy_seed"}}})"));
+    REQUIRE(rerolled.ok);
+    REQUIRE(rerolled.result);
+    CHECK(rerolled.result->str.contains("\"enemy_reroll_cost\":6"));
+    const auto secondReroll = actionJson("reroll_enemy_seed");
+    CHECK(secondReroll.contains("\"gold_cost\":6"));
+    CHECK(secondReroll.contains("\"projected_gold_after\":91"));
+
     const auto compact = parseResponse(protocol.handleLine(
         R"({"id":3,"method":"act","params":{"detail":"compact","action":{"type":"set_shop_locked","locked":true}}})"));
     REQUIRE(compact.ok);
     REQUIRE(compact.result);
+    CHECK(compact.result->str.contains("\"enemy_reroll_cost\":6"));
     CHECK(compact.result->str.contains("\"state_hash\""));
     CHECK_FALSE(compact.result->str.contains("\"last_battle_digest\""));
     CHECK_FALSE(compact.result->str.contains("\"evidence_hash\""));

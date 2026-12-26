@@ -282,6 +282,7 @@ ChessGameplayObservation ChessGameSession::observe() const
     if (readiness != ChessRuleErrorCode::None) observation.deploymentReadinessReason = errorDescription(readiness);
     observation.maximumBanCount = ChessManagementRules::maximumBanCount(state_, *content_);
     observation.fight = state_.fight;
+    observation.enemyRerollCost = content_->balance().enemyRerollCost(state_.enemyRerollsThisFight);
     observation.campaignComplete = state_.campaignComplete;
     observation.shopLocked = state_.shopLocked;
     observation.freeShopRefreshAvailable = state_.freeShopRefreshAvailable;

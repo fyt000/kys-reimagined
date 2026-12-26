@@ -709,9 +709,15 @@ UiTask<bool> ChessGuiSessionAdapter::runSystemMenu(UiFlow& ui)
 
 UiTask<void> ChessGuiSessionAdapter::showEnemyReroll(UiFlow& ui)
 {
-    const int cost = session_.content().balance().enemyRerollCost;
+    const auto& balance = session_.content().balance();
+    const int count = session_.state().enemyRerollsThisFight;
+    const int cost = balance.enemyRerollCost(count);
+    const int nextCost = balance.enemyRerollCost(count + 1);
     if (co_await confirmChessAction(ui, {.title = "逆天改命 · 重抽下場敵軍，地圖可能不變",
-        .accept = std::format("花費 {} 金重抽", cost)}))
+        .accept = "確認重抽",
+        .description = cost == nextCost
+            ? std::format("本次花費 {} 金，已達上限。主線過關後重計。", cost)
+            : std::format("本次花費 {} 金，下次 {} 金。主線過關後重計。", cost, nextCost)}))
     {
         ChessAction action;
         action.type = ChessActionType::RerollEnemySeed;
@@ -908,7 +914,7 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
                 battle.makePostBattleSummary(), session_.presentationBattleReport(), session_.content(), prepared, talents,
                 std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
                     chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)),
-                {session_.state().level, session_.state().campaignComplete});
+                ChessPostBattleTipContext::fromState(session_.state()));
             co_await ui.run(stats);
             actionResult = *battle.completedActionResult();
         }

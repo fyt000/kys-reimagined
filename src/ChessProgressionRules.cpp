@@ -208,6 +208,7 @@ void ChessProgressionRules::applyBattleResult(
         content,
         experienceAwarded);
     state.fight = completedFight;
+    state.enemyRerollsThisFight = 0;
     events.push_back({
         ChessSemanticEventType::GoldAwarded,
         reward,

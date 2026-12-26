@@ -19,6 +19,7 @@
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <set>
 
 using namespace KysChess;
@@ -234,32 +235,69 @@ TEST_CASE("unjournaled money cheat remains playable but fails explicit verificat
     CHECK(continuedVerification.sequence == 2);
 }
 
-TEST_CASE("enemy plan reroll spends the configured cost transactionally", "[chess][session][reroll][config]")
+TEST_CASE("enemy plan reroll charges up to three times the configured price transactionally",
+          "[chess][session][reroll][config]")
 {
-    ChessGameSession poor(managementContent(2), 21);
-    ChessAction reroll;
-    reroll.type = ChessActionType::RerollEnemySeed;
-    const auto poorHash = poor.observe().stateHash;
-    const auto rejected = poor.submitAndDrain(reroll);
+    auto data = configuredMapChoiceData();
+    data.balance.enemyRerollBaseCost = 5;
+    data.balance.initialMoney = 50;
+    ChessGameSession session(std::make_shared<const ChessGameContent>(std::move(data)), 21);
+    const ChessAction reroll{ChessActionType::RerollEnemySeed};
+    const auto canReroll = [&] {
+        return std::ranges::contains(session.legalActions(), reroll.type, &ChessLegalActionDescriptor::type);
+    };
+    int count{};
+    for (const int price : {5, 10, 15, 15})
+    {
+        CAPTURE(count, price);
+        REQUIRE(canReroll());
+        CHECK(session.observe().enemyRerollCost == price);
+        const int before = session.state().money;
+        const auto oldKey = session.random().enemyPlanKey();
+        const auto oldIdentity = session.random().enemyPlanIdentity();
+        const auto accepted = session.submitAndDrain(reroll);
+        REQUIRE(accepted.accepted);
+        ++count;
+        CHECK(session.state().enemyRerollsThisFight == count);
+        CHECK(session.state().money == before - price);
+        CHECK(session.random().enemyPlanKey() != oldKey);
+        REQUIRE(accepted.events.size() == 1);
+        const auto& event = accepted.events.front();
+        CHECK(event.type == ChessSemanticEventType::EnemyPlanRerolled);
+        CHECK(event.value == price);
+        REQUIRE(event.enemyPlanReroll);
+        CHECK(event.enemyPlanReroll->cost == price);
+        CHECK(event.enemyPlanReroll->previousEnemyPlanKey == oldIdentity);
+        CHECK(event.enemyPlanReroll->newEnemyPlanKey == session.random().enemyPlanIdentity());
+        CHECK(event.enemyPlanReroll->previousEnemyPlanKey != 0);
+    }
+
+    REQUIRE(session.state().money == 5);
+    CHECK_FALSE(canReroll());
+    const auto before = session.observe().stateHash;
+    const auto rejected = session.submitAndDrain(reroll);
     CHECK_FALSE(rejected.accepted);
     CHECK(rejected.error == ChessRuleErrorCode::InsufficientGold);
-    CHECK(poor.observe().stateHash == poorHash);
+    CHECK(session.observe().stateHash == before);
+    CHECK(session.journal().decisions().size() == 4);
+}
 
-    ChessGameSession funded(managementContent(10), 21);
-    const auto oldKey = funded.random().enemyPlanKey();
-    const auto oldIdentity = funded.random().enemyPlanIdentity();
-    const auto accepted = funded.submitAndDrain(reroll);
-    REQUIRE(accepted.accepted);
-    CHECK(funded.state().money == 7);
-    CHECK(funded.random().enemyPlanKey() != oldKey);
-    REQUIRE(accepted.events.size() == 1);
-    CHECK(accepted.events.front().type == ChessSemanticEventType::EnemyPlanRerolled);
-    CHECK(accepted.events.front().value == 3);
-    REQUIRE(accepted.events.front().enemyPlanReroll);
-    CHECK(accepted.events.front().enemyPlanReroll->cost == 3);
-    CHECK(accepted.events.front().enemyPlanReroll->previousEnemyPlanKey == oldIdentity);
-    CHECK(accepted.events.front().enemyPlanReroll->newEnemyPlanKey == funded.random().enemyPlanIdentity());
-    CHECK(accepted.events.front().enemyPlanReroll->previousEnemyPlanKey != 0);
+TEST_CASE("reloading a checkpoint retains the next enemy reroll price and replays both payments",
+          "[chess][session][reroll][checkpoint][replay]")
+{
+    const auto content = managementContent(9);
+    const ChessAction reroll{ChessActionType::RerollEnemySeed};
+    ChessGameSession source(content, 21);
+    REQUIRE(source.submitAndDrain(reroll).accepted);
+    CHECK(source.state().money == 6);
+
+    ChessGameSession restored(content, 101);
+    reloadCheckpoint(source, restored, 1);
+    REQUIRE(restored.submitAndDrain(reroll).accepted);
+    CHECK(restored.state().money == 0);
+    const auto replay = restored.exportReplay();
+    REQUIRE(replay);
+    CHECK(ChessReplayVerifier::verify(content, *replay).valid);
 }
 
 TEST_CASE("forced-ban reward choice rejects management actions absent from legal actions",

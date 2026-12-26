@@ -284,21 +284,19 @@ TEST_CASE("Afflicted hit shield descriptions retain the cap and cast limit in on
         == effect->describe(EffectDescriptionStyle::Full));
 }
 
-TEST_CASE("Combo point attack descriptions explain total points beyond the highest tier",
+TEST_CASE("Combo point attribute descriptions explain total points beyond the highest tier",
           "[chess][effects][description][combo-points]")
 {
-    const auto effect = configured("[{類型: 羈絆值攻擊加成, 每點攻擊: 13}]").front();
-    CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "此羈絆每有1點羈絆值，攻擊+13，超出最高門檻仍計入");
-    CHECK(effect->describe(EffectDescriptionStyle::Compact) == effect->describe(EffectDescriptionStyle::Full));
-}
-
-TEST_CASE("Combo point armour penetration describes main hits and excess points",
-          "[chess][effects][description][combo-points]")
-{
-    const auto effect = configured("[{類型: 羈絆值穿甲, 每點忽略防禦百分比: 2}]").front();
-    CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "此羈絆每有1點羈絆值，主擊命中時忽略目標2%防禦，超出最高門檻仍計入");
+    const auto effects = configured(R"([
+        {類型: 羈絆值攻擊加成, 每點攻擊: 13},
+        {類型: 羈絆值生命上限加成, 每點生命: 17}
+    ])");
+    REQUIRE(effects.size() == 2);
+    for (const auto style : {EffectDescriptionStyle::Full, EffectDescriptionStyle::Compact})
+    {
+        CHECK(effects[0]->describe(style) == "此羈絆每有1點羈絆值，攻擊+13，超出最高門檻仍計入");
+        CHECK(effects[1]->describe(style) == "此羈絆每有1點羈絆值，最大生命+17，超出最高門檻仍計入");
+    }
 }
 
 TEST_CASE("Low health combo attack descriptions specify other members",

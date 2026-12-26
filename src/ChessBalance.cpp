@@ -259,7 +259,13 @@ bool loadBalanceConfig(
     {
         if (n["初始金幣"]) c.initialMoney = n["初始金幣"].as<int>();
         if (n["刷新費用"]) c.refreshCost = n["刷新費用"].as<int>();
-        if (n["逆天改命費用"]) c.enemyRerollCost = n["逆天改命費用"].as<int>();
+        if (n["逆天改命費用"])
+        {
+            c.enemyRerollBaseCost = n["逆天改命費用"].as<int>();
+            if (c.enemyRerollBaseCost < 0
+                || c.enemyRerollBaseCost > std::numeric_limits<int>::max() / BalanceConfig::maxEnemyRerollMultiplier)
+                throw std::runtime_error("逆天改命費用超出有效範圍");
+        }
         if (n["購買經驗費用"]) c.buyExpCost = n["購買經驗費用"].as<int>();
         if (n["購買經驗數量"]) c.buyExpAmount = n["購買經驗數量"].as<int>();
         if (n["戰鬥經驗"]) c.battleExp = n["戰鬥經驗"].as<int>();

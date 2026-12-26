@@ -65,8 +65,10 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"整備 → 戰前總覽 → 自動戰鬥 → 領取獎勵", Tone::Highlight},
             {"整備時招募棋子、安排出戰與候補、分配裝備；點擊棋子，在右側檢視器查看屬性與操作"},
             {balance.bossInterval > 0
-                ? std::format("主線共 {} 關，每 {} 關一場強敵戰；戰敗或超時無懲罰，可調整陣容重試本關，或用「改」花 {} 金重抽主線敵軍", balance.totalFights, balance.bossInterval, balance.enemyRerollCost)
-                : std::format("主線共 {} 關，本難度不設固定強敵戰；戰敗或超時無懲罰，可調整陣容再試，或用「改」花 {} 金重抽主線敵軍", balance.totalFights, balance.enemyRerollCost), Tone::Information},
+                ? std::format("主線共 {} 關，每 {} 關一場強敵戰。戰敗或超時無懲罰，可調整陣容重試本關", balance.totalFights, balance.bossInterval)
+                : std::format("主線共 {} 關，本難度不設固定強敵戰。戰敗或超時無懲罰，可調整陣容重試本關", balance.totalFights), Tone::Information},
+            {std::format("點「改」重抽主線敵軍。首次 {} 金，第二次 {} 金，第三次起每次 {} 金。主線過關後重計",
+                balance.enemyRerollCost(0), balance.enemyRerollCost(1), balance.enemyRerollCost(2)), Tone::Information},
             {"點整備左上關卡條可開江湖賽程圖，提前預覽各關敵軍星級、持械與獎勵時程"},
             {std::format("主線勝利獲得 {} 經驗；強敵勝利獲得 {} 經驗；金幣、利息與額外羈絆收入可在整備頂列查看", balance.battleExp, balance.bossBattleExp)},
             {"戰前總覽顯示雙方計入開戰加成的數值。點選棋子開啟角色詳情，也可直接點選裝備、羈絆或內功查看效果"},
@@ -106,7 +108,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
         {"羈絆與禁棋", {
             {"羈絆以出戰陣容計算；候補不提供羈絆，重複角色不當成不同成員", Tone::Highlight},
             {"圖示旁的 2/4 表示目前計點與目標門檻；點擊圖示開啟完整羈絆一覽，查看成員、已啟動及下一階效果"},
-            {"江南七絕等星級羈絆按其規則計點；合縱會調整羈絆計點及門檻；實際數字以本局羈絆一覽為準", Tone::Information},
+            {"江南七怪按出戰成員的星級計點。合縱會調整羈絆計點及門檻，實際數字以本局羈絆一覽為準", Tone::Information},
             {bansEnabled
                 ? std::format("一般禁棋：開局 {} 個名額，每升級增加 {} 個。頂列「禁」可雙擊未滿星棋子封禁，滿星棋子須點「永久封禁」並確認。也可選中商店棋子後按右下「封禁」", balance.banBaseCount, balance.banCountPerLevel)
                 : "本局沒有一般禁棋名額或額外禁棋獎勵"},

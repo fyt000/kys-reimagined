@@ -64,7 +64,7 @@ struct BalanceConfig
     // Economy
     int initialMoney = 20;
     int refreshCost = 2;
-    int enemyRerollCost = 3;
+    int enemyRerollBaseCost = 3;
     int buyExpCost = 5;
     int buyExpAmount = 5;
     int battleExp = 4;
@@ -74,6 +74,12 @@ struct BalanceConfig
     int bossRewardBonus = 3;
     int interestPercent = 10;
     int interestMax = 3;
+
+    static constexpr int maxEnemyRerollMultiplier = 3;
+    int enemyRerollCost(int previousRerolls) const
+    {
+        return enemyRerollBaseCost * (1 + std::min(previousRerolls, maxEnemyRerollMultiplier - 1));
+    }
 
     // Chess cost
     std::array<int, 5> tierPrices = { 1, 2, 3, 4, 5 };

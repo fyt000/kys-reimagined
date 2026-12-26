@@ -152,14 +152,6 @@ struct MeleeNormalAttack : EffectFields
     }
 };
 
-EffectRule mainHitIgnoreDefence(EffectNumber amount)
-{
-    return EffectRule{.event = EffectEvent::MainHitBeforeDamage,
-        .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-        .actions = {ModifyDamageAction{.amount = amount,
-            .operation = DamageModifierOperation::IgnoreDefensePercent}}};
-}
-
 struct HitIgnoreDefence : EffectFields
 {
     static constexpr std::string_view Name = "命中忽略防禦";
@@ -167,26 +159,14 @@ struct HitIgnoreDefence : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {mainHitIgnoreDefence({.flat = 忽略防禦百分比})};
+        return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .actions = {ModifyDamageAction{.amount = {.flat = 忽略防禦百分比},
+                .operation = DamageModifierOperation::IgnoreDefensePercent}}}};
     }
     std::string describe(EffectDescriptionContext) const
     {
         return std::format("主擊命中時忽略目標{}%防禦", 忽略防禦百分比);
-    }
-};
-
-struct ComboPointIgnoreDefence : EffectFields
-{
-    static constexpr std::string_view Name = "羈絆值穿甲";
-    int 每點忽略防禦百分比 = field({"每點忽略防禦百分比", 1, 100});
-
-    std::vector<EffectRule> buildRules() const
-    {
-        return {mainHitIgnoreDefence({.base = EffectNumberBase::SourceComboPoints, .percent = 每點忽略防禦百分比 * 100})};
-    }
-    std::string describe(EffectDescriptionContext) const
-    {
-        return std::format("此羈絆每有1點羈絆值，主擊命中時忽略目標{}%防禦，超出最高門檻仍計入", 每點忽略防禦百分比);
     }
 };
 
@@ -1071,7 +1051,6 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<RangedAttack>());
     entries.push_back(registration<MeleeNormalAttack>());
     entries.push_back(registration<HitIgnoreDefence>());
-    entries.push_back(registration<ComboPointIgnoreDefence>());
     entries.push_back(registration<HitShieldReduction>());
     entries.push_back(registration<HitFlatSkillDamage>());
     entries.push_back(registration<HitWinScalingDamage>());
