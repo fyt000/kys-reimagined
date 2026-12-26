@@ -75,6 +75,7 @@ inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
     case BattleStatusKind::LifeDeathSeal:
     case BattleStatusKind::Stun: return BattleEffectIcon::Stun;
     case BattleStatusKind::MpBlocked: return BattleEffectIcon::MpBlocked;
+    case BattleStatusKind::HealingBlocked:
     case BattleStatusKind::ColdPoison: return BattleEffectIcon::ColdPoison;
     case BattleStatusKind::WitheredBone: return BattleEffectIcon::WitheredBone;
     case BattleStatusKind::SevenStarMark: return BattleEffectIcon::SevenStarMark;
@@ -199,7 +200,9 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     if (synergy.feudTier)
         ongoing("飛狐恩仇", synergy.feudTier == 4 ? "同仇敵愾" : "刀劍接力", BattleEffectIcon::Attack);
     if (synergy.chill) ongoing("寒氣", std::format("{}層", synergy.chill), BattleEffectIcon::ColdPoison, true);
-    if (synergy.chillReadyFrame > runtime.movement.frame)
+    if (synergy.chillImmune)
+        ongoing("寒氣免疫", "不會累積寒氣", BattleEffectIcon::ColdPoison);
+    else if (synergy.chillReadyFrame > runtime.movement.frame)
         protection("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, true, BattleEffectIcon::ColdPoison);
     if (synergy.yinTier)
     {

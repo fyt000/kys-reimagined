@@ -673,19 +673,26 @@ struct EveryNthHitDamage : EffectFields
     static constexpr std::string_view Name = "每數次命中倍傷";
     int 命中次數 = field({"命中次數", 2, 1000});
     int 傷害百分比 = field({"傷害百分比", 0, 1000000});
+    int 禁療幀數 = field({"禁療幀數", 0, 1000000, {}, 0});
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::HitBeforeDamage,
+        EffectRule rule{.event = EffectEvent::HitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .everyNthEvent = 命中次數,
             .actions = {ModifyDamageAction{.stage = DamageModifierStage::AfterDefense,
                 .amount = EffectNumber{.flat = 傷害百分比},
-                .operation = DamageModifierOperation::Multiply}}}};
+                .operation = DamageModifierOperation::Multiply}}};
+        if (禁療幀數)
+            rule.actions.emplace_back(catalogStatus({.status = BattleStatusKind::HealingBlocked, .durationFrames = 禁療幀數}));
+        return {std::move(rule)};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("每命中{}次，該次傷害為原本的{}%", 命中次數, 傷害百分比);
+        auto text = std::format("每命中{}次，該次傷害為原本的{}%", 命中次數, 傷害百分比);
+        if (禁療幀數)
+            text += std::format("，並使目標禁療{}，期間無法回復生命", context.duration(禁療幀數));
+        return text;
     }
 };
 

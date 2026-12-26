@@ -29,6 +29,7 @@ struct BattleSynergyState
     int frostComboId = -1;
     int chill{};
     int chillReadyFrame{};
+    bool chillImmune{};
     bool melted{};
     int yinTier{};
     int yinComboId = -1;

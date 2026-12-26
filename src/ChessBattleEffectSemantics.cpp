@@ -74,6 +74,8 @@ std::shared_ptr<const StatusBehaviorDefinition> catalogStatusBehavior(
                     .statusScale = StatusNumberScale::PerContributionLayer},
                 .kind = BattleDamageKind::Bleed}},
         }});
+    case HealingBlocked:
+        return passiveStatus({HealingReceivedAction{0}});
     case ColdPoison:
         return passiveStatus({
             HealingReceivedAction{0},

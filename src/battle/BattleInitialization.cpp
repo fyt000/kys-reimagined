@@ -445,6 +445,7 @@ void BattleStart::dispatchBattleInitializedRules()
                 case SynergyMechanic::Protector: break; // Resolved with the starting lineup.
                 case SynergyMechanic::Feud: facts.feudTier = action.tier; facts.feudComboId = id; break;
                 case SynergyMechanic::Frost: facts.frostTier = action.tier; facts.frostComboId = id; break;
+                case SynergyMechanic::ChillImmunity: facts.chillImmune = true; break;
                 case SynergyMechanic::NineYin:
                     facts.yinTier = action.tier;
                     facts.yinComboId = id;

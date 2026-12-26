@@ -509,6 +509,8 @@ struct SynergyTier
             if (tier == 4) text += std::format("及{}點內力", SynergyRules::feudFourMp);
             return text;
         }
+        case ChillImmunity:
+            return "免疫玄陰寒勁的寒氣累積、冰封與額外傷害";
         case Frost:
         {
             const auto rule = SynergyRules::frost(tier);
@@ -570,6 +572,7 @@ constexpr SynergyTier Feud2{SynergyMechanic::Feud, 2, "刀劍接力"};
 constexpr SynergyTier Feud4{SynergyMechanic::Feud, 4, "同仇敵愾"};
 constexpr SynergyTier Frost3{SynergyMechanic::Frost, 3, "寒氣入體"};
 constexpr SynergyTier Frost5{SynergyMechanic::Frost, 5, "冰封連環"};
+constexpr SynergyTier ChillImmunity{SynergyMechanic::ChillImmunity, 1, "寒氣免疫"};
 constexpr SynergyTier NineYin2{SynergyMechanic::NineYin, 2, "分卷同修"};
 constexpr SynergyTier NineYin4{SynergyMechanic::NineYin, 4, "雙卷合璧"};
 constexpr SynergyTier Protector2{SynergyMechanic::Protector, 2, "同門相護"};
@@ -636,6 +639,7 @@ void appendTacticalEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<SynergyEffect<Feud4>>());
     entries.push_back(registration<SynergyEffect<Frost3>>());
     entries.push_back(registration<SynergyEffect<Frost5>>());
+    entries.push_back(registration<SynergyEffect<ChillImmunity>>());
     entries.push_back(registration<SynergyEffect<NineYin2>>());
     entries.push_back(registration<SynergyEffect<NineYin4>>());
     entries.push_back(registration<SynergyEffect<Protector2>>());

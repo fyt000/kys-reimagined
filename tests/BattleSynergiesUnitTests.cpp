@@ -120,6 +120,20 @@ TEST_CASE("Ice expires separately from stun and only natural thaw spreads within
     seedStatusClock(center.status, BattleStatusKind::Stun, 31);
     fight.unit(2).synergy.chill = 1;
     fight.unit(4).invincible = 2;
+    SECTION("Chill immunity stops both direct hits and thaw spread before the burst")
+    {
+        auto& target = fight.unit(4);
+        target.invincible = 0;
+        target.synergy.chillImmune = true;
+        fight.unit(2).synergy.chill = 0;
+        fight.contact(fight.release(0, 4));
+        CHECK(target.synergy.chill == 0);
+        tickSynergies(fight.state, fight.frame, 60);
+        CHECK(fight.unit(2).synergy.chill == 1);
+        CHECK(target.synergy.chill == 0);
+        CHECK_FALSE(target.status.has(BattleStatusKind::Ice));
+        CHECK(fight.state.pending.damage.empty());
+    }
     SECTION("Full health leaves the ice intact until its last tick")
     {
         CHECK(restoreBattleHp(fight.state, center, 100) == 0);

@@ -82,6 +82,7 @@ inline constexpr auto statusCatalog = []
         {Exposed, "破綻", TriggerCharges, SelectedDebuffInstance, "下次受擊必定暴擊，每招限一次"},
         {TransmittedPower, "傳功", TriggerCharges, ProducerOwnedContributions, "下次普攻改為施放自己的絕招，不消耗內力"},
         {LifeDeathSeal, "生死符", TriggerCharges, SelectedDebuffInstance, "下次施放絕招後眩暈"},
+        {HealingBlocked, "禁療", None, SelectedDebuffInstance, "無法回復生命"},
     });
 }();
 

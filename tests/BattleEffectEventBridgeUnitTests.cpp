@@ -2,6 +2,7 @@
 #include "battle/BattleEffectEventBridge.h"
 #include "battle/BattleEffectCommandSystem.h"
 #include "battle/BattleDamageSystem.h"
+#include "battle/BattleResourceRules.h"
 #include "battle/BattleRuntimeState.h"
 #include "BattleCoreTestHelpers.h"
 #include "ChessGameplayEffect.h"
@@ -168,6 +169,37 @@ EffectCommands dispatchHit(BattleRuntimeState& state, const BattleCastProvenance
 }
 
 }  // namespace
+
+TEST_CASE("Every fourth hit doubles damage and blocks healing without slowing the victim",
+          "[battle][effect][bridge][equipment]")
+{
+    auto state = runtimeWithTwoUnits();
+    const auto rule = Test::namedRules(
+        "[{類型: 每數次命中倍傷, 命中次數: 4, 傷害百分比: 200, 禁療幀數: 100}]").front();
+    state.effectRules.append(binding(EffectSourceKind::Equipment, 777, 1, 0), rule);
+    auto& victim = state.units.require(2);
+    for (int hit = 1; hit <= 8; ++hit)
+    {
+        CAPTURE(hit);
+        const auto commands = dispatchHit(state, ultimateCast(hit));
+        if (hit % 4)
+        {
+            CHECK(commands.empty());
+            continue;
+        }
+        REQUIRE(commands.size() == 2);
+        const auto& damage = std::get<ModifyDamageEffectCommand>(commands.front().value);
+        CHECK(damage.operation == DamageModifierOperation::Multiply);
+        CHECK(damage.amount == 200);
+        Test::applyEffects(state, std::span(commands).subspan(1));
+        CHECK(victim.status.remainingFrames(BattleStatusKind::HealingBlocked) == 100);
+        CHECK(BattleStatusSystem::persistentModifiers(victim.status).speedPctDelta == 0);
+        for (int i = 0; i < 99; ++i) BattleStatusSystem::tick(state.units);
+        CHECK(restoreBattleHp(state, victim, 1) == 0);
+        BattleStatusSystem::tick(state.units);
+        CHECK(restoreBattleHp(state, victim, 1) == 1);
+    }
+}
 
 TEST_CASE("Afflicted hit shields accept harmful statuses applied by other allies",
           "[battle][effect][bridge][afflicted-shield]")

@@ -460,6 +460,19 @@ TEST_CASE("talent initialization amplifies complete growth and adds opening MP a
     CHECK(spawn.status.statusShield == 810);
 }
 
+TEST_CASE("Chill immunity from armor only protects its wearer", "[battle][initialization][equipment]")
+{
+    BattleSetup setup;
+    setup.units = {fighter(0, 1001), fighter(1, 1002), fighter(2, 1001, 1)};
+    setup.units[0].armorId = 777;
+    setup.equipmentDefinitions.push_back({.itemId = 777, .equipType = 1,
+        .rules = namedRules("[{類型: 寒氣免疫}]")});
+    const auto runtime = startBattle(setup);
+    CHECK(runtime.units.require(0).synergy.chillImmune);
+    CHECK_FALSE(runtime.units.require(1).synergy.chillImmune);
+    CHECK_FALSE(runtime.units.require(2).synergy.chillImmune);
+}
+
 TEST_CASE("Equipment opening MP scales with the matching wearer's MP cap on either team",
           "[battle][initialization][lore-equipment][yue]")
 {

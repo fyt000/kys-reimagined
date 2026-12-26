@@ -123,7 +123,7 @@ void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const Effect
     int tier, BattleRuntimeUnitRecord& target, int at)
 {
     auto& facts = target.synergy;
-    if (!target.alive || at < facts.chillReadyFrame) return;
+    if (!target.alive || facts.chillImmune || at < facts.chillReadyFrame) return;
     const auto frost = SynergyRules::frost(tier);
     if (++facts.chill < frost.layers)
     {

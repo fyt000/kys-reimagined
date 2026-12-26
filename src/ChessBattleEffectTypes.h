@@ -162,6 +162,7 @@ enum class BattleStatusKind
     Exposed,
     TransmittedPower,
     LifeDeathSeal,
+    HealingBlocked,
     Count,
 };
 
@@ -854,7 +855,7 @@ struct FeignDeathAction
 
 enum class SynergyMechanic
 {
-    Disguise, Feud, Frost, NineYin, Protector, Escape, Ensemble, ReturnWind,
+    Disguise, Feud, Frost, NineYin, Protector, Escape, Ensemble, ReturnWind, ChillImmunity,
 };
 
 struct ConfigureSynergyAction

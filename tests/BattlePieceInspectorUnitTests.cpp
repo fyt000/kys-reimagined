@@ -86,6 +86,23 @@ TEST_CASE("Battle piece inspector shows the last partner on each marked target",
     CHECK(targets.front().negative);
 }
 
+TEST_CASE("Battle piece inspector distinguishes permanent chill immunity from timed healing block", "[battle_inspector]")
+{
+    BattleRuntimeState runtime;
+    BattleRuntimeUnitRecord record;
+    record.id = 0;
+    record.synergy.chillImmune = true;
+    Test::seedStatusClock(record.status, BattleStatusKind::HealingBlocked, 100);
+    runtime.units.append(std::move(record));
+    const auto rows = battlePieceEffectRows(runtime, 0);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].name == "禁療");
+    CHECK(rows[0].value == "無法回復生命");
+    CHECK(rows[0].remainingFrames == 100);
+    CHECK(rows[1].name == "寒氣免疫");
+    CHECK(rows[1].lifetime == BattleEffectLifetime::Ongoing);
+}
+
 TEST_CASE("Battle piece inspector explains both parts of a timed debuff", "[battle_inspector]")
 {
     BattleRuntimeState runtime;
