@@ -65,7 +65,7 @@ void drawIdentity(const ChessCharacterPresentation& unit, UiRect area, bool book
     asset("head", unit.headId, portrait);
     if (unit.banned) bannedOutline(portrait);
     const int x = area.x + area.h + 12;
-    const int width = area.x + area.w - x - (unit.growthSummary ? 68 : 0);
+    const int width = area.x + area.w - x;
     label(unit.name, 24, x, area.y + 2, unit.showCost ? chessPieceTierColor(unit.cost) : ink, width - (bookmark ? 44 : 0));
     const auto cost = unit.showCost ? chessPieceCostLabel(unit.printedCost, unit.cost) + " · " : "";
     label(cost + std::format("{}星", unit.star), 18, x, area.y + 34, chessPieceTierColor(unit.cost), width);
@@ -198,21 +198,20 @@ struct ChessCharacterInspector::Layout
         return target;
     }
 
-    void identity(UiRect frame) const
+    void growthSummary(UiRect frame) const
     {
-        drawIdentity(character, frame, bool(actions.favoriteChanged));
-        if (!character.growthSummary) return;
         const auto& growth = *character.growthSummary;
         for (int i = 0; i < (growth.showLuck ? 2 : 1); ++i)
         {
-            const UiRect area{frame.x + frame.w - 64, frame.y + i * 32, 64, 30};
+            const UiRect area{frame.x, frame.y + i * 32, frame.w, 30};
             auto recording = paint(std::format("growth:{}", i), area, section(Stats),
                 {.tooltip = i == 0 ? (growth.doubleGrowth
                     ? std::format("勝場 {} · 雙倍屬性成長（計 {} 勝）", growth.fightsWon, growth.fightsWon * 2)
                     : std::format("勝場 {} · 已計入屬性成長", growth.fightsWon))
                     : std::format("賭運 {} 層 · 免死與戰鬥重擲機率 {}%", growth.luckStacks, growth.luckChance)}, "查看屬性");
-            asset("chess-preparation", iconId(i == 0 ? Icon::Victory : Icon::Luck), {area.x, area.y + 3, 24, 24}, false, gold);
-            label(std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks), 16, area.x + 28, area.y + 7, ink, area.w - 28);
+            const auto content = UiGeometry::inset(area, 4, 0);
+            asset("chess-preparation", iconId(i == 0 ? Icon::Victory : Icon::Luck), {content.x, content.y + 3, 24, 24}, false, gold);
+            label(std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks), 16, content.x + 28, content.y + 7, ink, content.w - 28);
         }
     }
 
@@ -413,7 +412,10 @@ void ChessCharacterInspector::layout(const ChessCharacterPresentation& character
     const Layout view{*this, character, actions};
     auto body = UiGeometry::inset(frame, 12);
     const auto footer = navigationFrame ? *navigationFrame : UiGeometry::takeBottom(body, 44);
-    view.identity(UiGeometry::takeTop(body, 78, expanded() ? 12 : 6));
+    auto identity = UiGeometry::takeTop(body, 78, expanded() ? 12 : 6);
+    if (character.growthSummary)
+        view.growthSummary(UiGeometry::takeRight(identity, 64, Spacing::gap));
+    drawIdentity(character, identity, bool(actions.favoriteChanged));
 
     if (expanded())
     {
@@ -435,9 +437,9 @@ void ChessCharacterInspector::layout(const ChessCharacterPresentation& character
     }
     if (actions.favoriteChanged)
     {
-        const int right = frame.x + frame.w - (character.growthSummary ? 68 : 0);
+        const auto corner = UiGeometry::inset(identity, -4);
         const bool favorite = Save::getInstance()->chessFavorites().contains(character.roleId);
-        view.bind("favorite", {right - 48, frame.y + 8, 40, 40}, "",
+        view.bind("favorite", {corner.x + corner.w - 40, corner.y, 40, 40}, "",
             [role = character.roleId, changed = actions.favoriteChanged] {
                 Save::getInstance()->toggleChessFavorite(role);
                 changed();
