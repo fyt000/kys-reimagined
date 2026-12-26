@@ -171,6 +171,9 @@ TEST_CASE("Alternating steps preserve the original upper body and mirrored foot 
         const auto a = BattleFootworkPose::sample(motion, {1, 0}, true, pose, {}, 0, 0);
         const auto b = BattleFootworkPose::sample(motion, {-1, 0}, false, mirrored, {}, 0, 0);
         REQUIRE(a.articulation == 1);
+        CHECK(std::min(a.lift(0), a.lift(1)) == 0);
+        if (i == 8 || i == 24)
+            CHECK(a.lift(0) + a.lift(1) < .001f);
         const Pointf face{2, -105}, neck{1, -89}, blade{61, -68};
         for (const auto point : {face, blade})
             CHECK((a.transform(point) - a.transform(neck)).norm() == Catch::Approx((point - neck).norm()).margin(.001));
@@ -187,6 +190,29 @@ TEST_CASE("Alternating steps preserve the original upper body and mirrored foot 
             const int support = i == 0 ? 1 : 0;
             CHECK(a.legs[support].lift == 0);
             CHECK(a.legs[1 - support].lift > 5);
+        }
+    }
+}
+
+TEST_CASE("A guard step carries the head steadily without splaying the boots", "[battle][footwork]")
+{
+    for (float width : {18.f, 42.f, 72.f})
+    {
+        const auto pose = stance(width);
+        const auto sample = [&](int i) {
+            return BattleFootworkPose::sample(stride(i / 64.f), {1, 0}, true, pose, {}, 0, 0);
+        };
+        const Pointf head{0, -105};
+        float previous = sample(0).upper(head).x;
+        const float travel = stride(0).period / 64;
+        for (int i = 1; i <= 64; ++i)
+        {
+            const auto step = sample(i);
+            const float current = step.upper(head).x;
+            // The head should keep pace with the fighter through each footfall.
+            CHECK(std::abs(current - previous) < .2f * travel);
+            CHECK(step.ground(0).x - step.ground(1).x <= 1.16f * width);
+            previous = current;
         }
     }
 }

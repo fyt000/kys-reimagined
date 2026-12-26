@@ -209,23 +209,30 @@ BattleFootworkPose BattleFootworkPose::sample(const BattleFootwork& motion, Poin
         leg.hip = {leg.sole.x * .23f, hip};
         height = std::min(height, leg.sole.y - hip);
     }
-    const float travel = std::min({motion.period * .116f,
-        width * (.196f - .037f * hem) / std::max(.7f, std::abs(direction.x)),
-        .18f * height / std::max(.5f, std::abs(direction.y))});
-    // At support, the foot's backward speed plus the hip shift cancel the
-    // actor's forward speed. The opposite foot is free to swing through.
-    const float surge = -(motion.period / tau - travel) * .5f * std::sin(2 * angle);
-    lean(.101f + .022f * std::sin(angle - .35f), surge + 1.4f, -.096f - 2.21f * std::cos(2 * angle - .32f));
+    const float travel = std::min({motion.period * .084f,
+        width * (.13f - .025f * hem) / std::max(.7f, std::abs(direction.x)),
+        .126f * height / std::max(.5f, std::abs(direction.y))});
+    // Carry the torso forward steadily. Let the boots absorb most of the
+    // motion at contact instead of braking the entire body on each step.
+    const float swing = std::sin(angle);
+    const float support = std::cos(angle);
+    const float transfer = -motion.period * .025f * std::sin(2 * angle);
+    lean(.089f + .012f * swing, transfer * .45f + 1.4f, 1.25f * std::cos(2 * angle - .32f));
+    // Draw the trailing boot in under the hips instead of stretching the
+    // stance equally in both directions. Ease the reach near each landing.
+    const float reach = travel * (swing * (1 + .32f * support * support) - .45f);
     const float side = facesRight ? 1.f : -1.f;
     const float middle = (pose.feet[0].x + pose.feet[1].x) * .5f;
     for (auto& leg : result.legs)
     {
         const bool lead = (leg.sole.x - middle) * side > 0;
-        const float step = cycle(phase + (lead ? .5f : 0.f));
-        const float swing = std::clamp((step - .115f) / .77f, 0.f, 1.f);
-        const float lift = std::max(0.f, std::sin(std::numbers::pi_v<float> * swing)) * (lead ? 7.2f : 5.9f);
-        const float roll = .172f * side * std::sin(swing * tau);
-        const float advance = surge - travel * std::sin(step * tau);
+        const float sign = lead ? 1.f : -1.f;
+        // Only the passing foot lifts. The squared curve lands with zero
+        // vertical velocity before the other foot starts to rise.
+        const float passing = std::max(0.f, sign * support);
+        const float lift = passing * passing * (lead ? 6.4f : 5.4f);
+        const float roll = -.29f * side * sign * swing * passing * passing;
+        const float advance = transfer + sign * reach;
         leg.solve(result.upper(leg.hip), direction * (advance * weight), lift * weight, roll * weight, side);
     }
     result.articulation = .69f + .31f * ramp(12, 25, width);
