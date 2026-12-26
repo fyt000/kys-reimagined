@@ -158,7 +158,6 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
     void draw() override
     {
         const auto frame = bounds();
-        fill({ frame.x - 4, frame.y + 4, frame.w + 8, frame.h + 4 }, { 0, 0, 0, 65 }, 10);
         popupSurface(frame);
         fill({ frame.x + 20, frame.y + 20, 3, 28 }, tier);
         Font::getInstance()->draw(title, 22, frame.x + 36, frame.y + 24, tier);
@@ -805,7 +804,7 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
                 portraitY + 27, tier, frame.w - portraitSize - 16);
         // Keep stars along the bottom edge of the portrait and equipment in the bottom-right so 3-star badges and 2 items never overlap.
         const UiRect stars{ frame.x + 6, portraitY + portraitSize - 16, portraitSize, 18 };
-        fill(stars, {25, 23, 22, 190}, 3);
+        fill(stars, panelFill, 3);
         Font::getInstance()->draw(chessStars(piece.star), 14, stars.x + (stars.w - piece.star * 14) / 2, stars.y + 1, gold);
     }
     else
@@ -2036,8 +2035,7 @@ void ChessPreparationScreen::guide()
             outline(spotlight, context, Spacing::panelCorner);
             outline({spotlight.x + 1, spotlight.y + 1, spotlight.w - 2, spotlight.h - 2}, context, Spacing::panelCorner);
         }
-        fill(popup, darkLabel, Spacing::panelCorner);
-        outline(popup, gold, Spacing::panelCorner);
+        popupSurface(popup);
     }
     const bool maxLevel = observation_.level >= cfg.maxLevel;
     const bool hasInterest = cfg.interestPercent > 0 && cfg.interestMax > 0 && !observation_.campaignComplete;
@@ -2683,7 +2681,8 @@ void ChessPreparationScreen::drawActionFeedback()
         UiGeometry::Side::Above, UiGeometry::Alignment::Center);
     // Place feedback next to the source action; success toasts fade quickly while touch two-tap confirmations stay until resolved.
     const double opacity = confirming ? 1.0 : std::clamp((noticeUntil_ - Engine::getTicks()) / 360.0, 0.0, 1.0);
-    fill(frame, { 29, 26, 23, static_cast<uint8_t>(246 * opacity) }, 5);
+    if (confirming) popupSurface(frame);
+    else fill(frame, { detailFill.r, detailFill.g, detailFill.b, static_cast<uint8_t>(246 * opacity) }, 5);
     auto color = confirming ? gold : noticeColor_;
     color.a = static_cast<uint8_t>(255 * opacity);
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)

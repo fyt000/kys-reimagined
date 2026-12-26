@@ -91,7 +91,7 @@ struct RolePicker : UiScreen<int>
     void draw() override
     {
         const auto [x, y, w, h] = choices->viewport();
-        panel(x, y, w, h);
+        popupSurface({x, y, w, h});
         choices->drawItems(choices->selected(), [&](int i, UiRect area, ControlState state) {
             controlButton(area, options[i].second, 18, state);
         });

@@ -66,7 +66,7 @@ void ChangelogView::layout()
 
 void ChangelogView::draw()
 {
-    popupSurface(titleFrame);
+    panel(titleFrame);
     label("更新日誌", Type::pageTitle, titleFrame.x + 24, titleFrame.y + 20, gold, 320);
     if (versions_)
     {
@@ -76,7 +76,7 @@ void ChangelogView::draw()
     else
     {
         const UiRect emptyFrame{ titleFrame.x, releasePanel.y, titleFrame.w, releasePanel.h };
-        popupSurface(emptyFrame);
+        panel(emptyFrame);
         label(data_.error.empty() ? "目前沒有更新內容。" : data_.error,
             Type::body, emptyFrame.x + 24, emptyFrame.y + 24, muted, emptyFrame.w - 48);
     }
@@ -84,7 +84,7 @@ void ChangelogView::draw()
 
 void ChangelogView::drawVersions()
 {
-    popupSurface(versionsPanel);
+    panel(versionsPanel);
     label("版本", Type::metadata, versionsFrame.x + 8, versionsPanel.y + 18, muted, versionsFrame.w - 8);
 
     versions_->drawItems(displayedRelease_, [&](int index, UiRect area, ControlState state) {
@@ -102,7 +102,7 @@ void ChangelogView::drawVersions()
 
 void ChangelogView::drawRelease()
 {
-    popupSurface(releasePanel);
+    panel(releasePanel);
     const auto& entry = data_.releases[displayedRelease_];
     label(entry.title, 30, bodyFrame.x + 8, releasePanel.y + (entry.date.empty() ? 31 : 20), gold, bodyFrame.w - 16);
     if (!entry.date.empty())

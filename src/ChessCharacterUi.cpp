@@ -465,7 +465,7 @@ private:
         controls_.beginLayout();
         drawing_ = {};
         auto recording = UIRenderer::getInstance()->record(drawing_);
-        modalShell(frame, "角色詳情", true, detailFill);
+        modalShell(frame, "角色詳情", true);
         auto& close = controls_.button("back", {frame.x + frame.w - 60, frame.y + 14, 44, 44}, "", backAction(), {.icon = Icon::Close});
         if (!focusedChild()) close.focus();
         auto body = UiGeometry::inset(frame, 12);

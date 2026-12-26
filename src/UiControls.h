@@ -77,6 +77,9 @@ private:
     }
     bool onNavigate(UiNavigation nav) override
     {
+        // Treat the entire choice as one stop for Tab and the gamepad shoulders.
+        if (nav.action == UiNavigation::Next || nav.action == UiNavigation::Previous)
+            return parent() && parent()->navigateFocus(nav);
         if (!nav.dx()) return false;
         select(nextUiFocus(selected_, getChildCount(), nav.dx()));
         return true;

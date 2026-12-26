@@ -59,6 +59,8 @@ void SystemSettings::clamp(SystemSettingsData& data)
     data.musicVolume = GameUtil::limit(data.musicVolume, 0, 100);
     data.soundVolume = GameUtil::limit(data.soundVolume, 0, 100);
     data.battleSpeed = GameUtil::limit(data.battleSpeed, 0, 2);
+    data.panelBlur = GameUtil::limit(data.panelBlur, 0, 100);
+    data.panelTransparency = GameUtil::limit(data.panelTransparency, 0, 100);
 }
 
 void SystemSettings::applyRuntime()

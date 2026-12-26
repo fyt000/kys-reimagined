@@ -20,6 +20,9 @@ struct SystemSettingsData
     bool preparationGuideSeen = false;
     bool preparationSingleClick = false;
     bool preBattleTapAnywhere = false;
+    bool acrylicPanels = true;
+    int panelBlur = 50;
+    int panelTransparency = 38;
 };
 
 class SystemSettings

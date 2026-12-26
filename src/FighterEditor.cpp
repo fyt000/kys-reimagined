@@ -143,7 +143,7 @@ private:
     }
     void draw() override
     {
-        Ui::modalShell(frame_, "選擇武者", true, Ui::detailFill);
+        Ui::modalShell(frame_, "選擇武者", true);
         if (int(heads_.size()) > PageSize)
             Ui::controlLabel({842, frame_.y + 14, 120, 42},
                 std::format("{} / {}", page_ + 1, (heads_.size() + PageSize - 1) / PageSize), 18, Ui::gold);

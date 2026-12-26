@@ -1,3 +1,4 @@
+#include "ChessUiStyle.h"
 #include "Engine.h"
 #include "SystemSettings.h"
 
@@ -14,11 +15,17 @@ TEST_CASE("Settings preserve defaults in older saves and round-trip edited prefe
     CHECK_FALSE(settings.borderlessFullscreen);
     CHECK_FALSE(settings.preparationGuideSeen);
     CHECK_FALSE(settings.preparationSingleClick);
+    CHECK(settings.acrylicPanels);
+    CHECK(settings.panelBlur == 50);
+    CHECK(settings.panelTransparency == 38);
     for (bool enabled : {true, false})
     {
         settings.battleFogOfWar = settings.positionSwapEnabled = enabled;
         settings.preBattleTapAnywhere = settings.borderlessFullscreen = enabled;
         settings.preparationGuideSeen = settings.preparationSingleClick = enabled;
+        settings.acrylicPanels = enabled;
+        settings.panelBlur = 73;
+        settings.panelTransparency = 42;
         std::string payload;
         REQUIRE_FALSE(glz::write_json(settings, payload));
         SystemSettingsData restored;
@@ -26,6 +33,33 @@ TEST_CASE("Settings preserve defaults in older saves and round-trip edited prefe
         CHECK(restored == settings);
         CHECK(restored.musicVolume == 37);
     }
+}
+
+TEST_CASE("Panel blur and tint can be tuned independently", "[chess][ui][settings]")
+{
+    using namespace KysChess::ChessUiStyle;
+    SystemSettingsData settings;
+    const auto initial = panelGlass(settings);
+    CHECK(initial.top.a == 152);
+    CHECK(initial.bottom.a == 166);
+    for (int blur : {0, 17, 50, 85, 100})
+    {
+        settings.panelBlur = blur;
+        const auto material = panelGlass(settings);
+        CHECK(material.blurPercent == blur);
+        CHECK(material.top.a == initial.top.a);
+        CHECK(material.bottom.a == initial.bottom.a);
+    }
+    settings.panelBlur = 72;
+    settings.panelTransparency = 0;
+    CHECK(panelGlass(settings).top.a == 255);
+    CHECK(panelGlass(settings).bottom.a == 255);
+    settings.panelTransparency = 100;
+    CHECK(panelGlass(settings).top.a == 0);
+    CHECK(panelGlass(settings).bottom.a == 0);
+    CHECK(panelGlass(settings).blurPercent == 72);
+    CHECK(popupGlass.blurPercent == 100);
+    CHECK(popupGlass.top.a > initial.top.a);
 }
 
 TEST_CASE("FullscreenHotkey_ConsumesBothEdgesAndIgnoresModifiedKeys", "[ui][fullscreen]")

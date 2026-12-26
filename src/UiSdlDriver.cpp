@@ -1,5 +1,6 @@
 #include "UiSdlDriver.h"
 #include "Audio.h"
+#include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -11,7 +12,7 @@ UiSession::Driver UiSdlDriver::driver()
 {
     return {
         .present = present,
-        .drawScrim = [] { UIRenderer::getInstance()->fillColor({0, 0, 0, 128}, 0, 0, -1, -1); },
+        .drawScrim = [] { UIRenderer::getInstance()->fillColor(KysChess::ChessUiStyle::dialogScrim, 0, 0, -1, -1); },
         .modalDismissed = [] { GameUtil::lastDialogDismissTime() = Engine::getTicks(); },
         .dispatchInput = [this](UiSession& session, Widget* view, std::uint64_t cutoff) {
             pollInput(session, view, cutoff);

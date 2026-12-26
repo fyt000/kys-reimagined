@@ -170,11 +170,8 @@ public:
         auto recording = UIRenderer::getInstance()->record(staticContent_);
         fillRect(canvas, {10, 9, 8, 175});
         const int titleRight = page("江湖賽程圖");
-        for (auto area : {graph, inspectorRect_})
-        {
-            fillRect(area, panelFill, Spacing::panelCorner);
-            outlineRect(area, line, Spacing::panelCorner);
-        }
+        panel(graph);
+        panel(inspectorRect_);
         const auto difficulty = chessDifficultyDisplayName(session_.content().difficulty());
         const auto progress = roadmap_.campaignComplete ? std::format("{} · 已通關", difficulty)
             : std::format("{} · 第 {}/{} 關", difficulty, roadmap_.currentNodeId + 1, roadmap_.nodes.size());

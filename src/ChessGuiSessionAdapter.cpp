@@ -239,8 +239,8 @@ UiTask<std::optional<ChessPvpComposition>> verifyPvpCheckpoint(UiFlow& ui,
         void draw() override
         {
             using namespace ChessUiStyle;
-            panel(320, 12, 640, 54);
-            panel(250, 500, 780, 195);
+            popupSurface({320, 12, 640, 54});
+            popupSurface({250, 500, 780, 195});
             controlLabel({320, 12, 640, 54}, std::format("離線對戰  >  驗證{}", target), 24, context);
             controlLabel({250, 510, 780, 42}, std::format("正在驗證{}…", target), 28, gold);
             const auto total = verifier.totalActionCount(), done = verifier.completedActionCount();

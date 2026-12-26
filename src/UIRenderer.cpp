@@ -2,7 +2,9 @@
 #include "ChessUiStyle.h"
 #include "Font.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <random>
 #include <type_traits>
 #include <utility>
 
@@ -180,6 +182,186 @@ int scaleRadius(int radius, float sx, float sy)
 {
     return int(radius * (std::min)(sx, sy));
 }
+
+struct AcrylicTextures
+{
+    Texture* backdrop;
+    Texture* grain;
+    int blurPercent;
+};
+
+// Tile a fixed, fine grain in the tint pass so flat areas don't band or shimmer.
+Texture* acrylicGrain(Engine& engine)
+{
+    constexpr int size = 128;
+    constexpr auto name = "glassGrain";
+    if (auto* grain = engine.getTexture(name)) return grain;
+    engine.createRenderedTexture(name, size, size);
+    auto* grain = engine.getTexture(name);
+    if (!grain) return nullptr;
+    std::minstd_rand random(42);
+    std::vector<SDL_Color> pixels(size * size);
+    for (auto& pixel : pixels)
+    {
+        const auto value = static_cast<Uint8>(232 + random() % 24);
+        pixel = {value, value, value, 255};
+    }
+    if (!SDL_UpdateTexture(grain, nullptr, pixels.data(), size * sizeof(SDL_Color))
+        || !SDL_SetTextureScaleMode(grain, SDL_SCALEMODE_NEAREST)
+        || !SDL_SetTextureBlendMode(grain, SDL_BLENDMODE_BLEND))
+    {
+        engine.destroyTexture(name);
+        return nullptr;
+    }
+    return grain;
+}
+
+// Panels and popups share the world image without text or portraits from earlier UI layers.
+// Build each reduction once per frame, and only as far as the requested blur needs.
+struct AcrylicFrame
+{
+    Engine& engine;
+    int width, height;
+    static constexpr std::array blurSteps{0, 10, 25, 50, 100};
+    std::array<Texture*, blurSteps.size()> levels{engine.getMainTexture()};
+    std::optional<AcrylicTextures> panel, deep;
+
+    Texture* resample(Texture* source, const std::string& name, int divisor) const
+    {
+        if (!source) return nullptr;
+        auto* renderer = engine.getRenderer();
+        engine.createRenderedTexture(name, width / divisor, height / divisor);
+        auto* target = engine.getTexture(name);
+        if (!target || !SDL_SetTextureScaleMode(target, SDL_SCALEMODE_LINEAR)
+            || !SDL_SetTextureBlendMode(target, SDL_BLENDMODE_NONE)
+            || !SDL_SetRenderTarget(renderer, target)
+            || !SDL_RenderTexture(renderer, source, nullptr, nullptr))
+            return nullptr;
+        return target;
+    }
+
+    Texture* backdrop(int blur)
+    {
+        assert(blur >= 0 && blur <= 100);
+        static constexpr std::array names{"glassHalf", "glassQuarter", "glassEighth", "glass16"};
+        int level = 0;
+        while (blurSteps[level] < blur)
+        {
+            if (!levels[level + 1])
+                levels[level + 1] = resample(levels[level], names[level], 1 << (level + 1));
+            ++level;
+        }
+        auto* source = levels[level];
+        if (!source) return nullptr;
+
+        // Interpolate neighboring blur levels once for the entire panel layer. Keep the
+        // reductions intact so an overlay can still request full blur later in the frame.
+        if (blur < blurSteps[level])
+        {
+            const int lower = blurSteps[level - 1];
+            const float weight = float(blur - lower) / (blurSteps[level] - lower);
+            --level;
+            auto* mixed = resample(levels[level], "glassMix", 1 << level);
+            if (!mixed) return nullptr;
+            const bool ok = SDL_SetTextureBlendMode(source, SDL_BLENDMODE_BLEND)
+                && SDL_SetTextureAlphaModFloat(source, weight)
+                && SDL_RenderTexture(engine.getRenderer(), source, nullptr, nullptr);
+            SDL_SetTextureAlphaModFloat(source, 1.f);
+            SDL_SetTextureBlendMode(source, SDL_BLENDMODE_NONE);
+            if (!ok) return nullptr;
+            source = mixed;
+        }
+        // Upsample in stages because software rendering uses nearest sampling for triangles.
+        if (level == 4)
+        {
+            source = resample(source, "glassDeepEighth", 8);
+            return resample(source, "glassDeepQuarter", 4);
+        }
+        if (level == 3) return resample(source, "glassLightQuarter", 4);
+        return source;
+    }
+
+    AcrylicTextures textures(int blur)
+    {
+        auto& cached = blur == 100 ? deep : panel;
+        if (cached && cached->blurPercent == blur) return *cached;
+        auto* previous = engine.getRenderTarget();
+        auto* texture = backdrop(blur);
+        engine.setRenderTarget(previous);
+        cached = AcrylicTextures{texture, acrylicGrain(engine), blur};
+        return *cached;
+    }
+};
+
+SDL_FColor normalized(Color c)
+{
+    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
+}
+
+void renderAcrylic(Engine& engine, AcrylicTextures textures, SDL_Rect canvas, SDL_Rect frame,
+    float radius, float scale, const UIRenderer::Acrylic& material)
+{
+    // Share one rounded contour between the shadow, the backdrop and the lit edge.
+    constexpr std::array<FPoint, 5> arc{{{1, 0}, {.924f, .383f}, {.707f, .707f}, {.383f, .924f}, {0, 1}}};
+    constexpr int count = 4 * int(arc.size());
+    // The face is a triangle fan. The rim and shadow join two concentric contours.
+    static constexpr auto fan = [] {
+        std::array<int, (count - 2) * 3> indices{};
+        for (int i = 0; i < count - 2; ++i)
+        {
+            indices[i * 3 + 1] = i + 1;
+            indices[i * 3 + 2] = i + 2;
+        }
+        return indices;
+    }();
+    static constexpr auto strip = [] {
+        std::array<int, count * 6> indices{};
+        for (int i = 0; i < count; ++i)
+        {
+            const int a = 2 * i, b = 2 * ((i + 1) % count);
+            std::ranges::copy(std::array{a, a + 1, b, b, a + 1, b + 1}, indices.begin() + i * 6);
+        }
+        return indices;
+    }();
+    std::array<SDL_Vertex, count> face, tint;
+    std::array<SDL_Vertex, count * 2> shadow, rim;
+    const float spread = scale * material.shadow;
+    const float stroke = std::max(1.f, scale);
+    const auto edge = normalized(material.rim);
+    radius = std::min(radius, std::min(frame.w, frame.h) * .5f);
+    int i = 0;
+    for (int corner = 0; corner < 4; ++corner)
+    {
+        const bool right = corner < 2, bottom = corner == 1 || corner == 2;
+        const float cx = frame.x + (right ? frame.w - radius : radius);
+        const float cy = frame.y + (bottom ? frame.h - radius : radius);
+        auto wash = normalized(bottom ? material.bottom : material.top);
+        if (!textures.backdrop) wash.a = 1;
+        for (auto [u, v] : arc)
+        {
+            if (corner % 2 == 0) std::swap(u, v);
+            const float nx = right ? u : -u, ny = bottom ? v : -v;
+            const FPoint p{cx + radius * nx, cy + radius * ny};
+            const FPoint uv{std::clamp((p.x - canvas.x) / canvas.w, 0.f, 1.f),
+                std::clamp((p.y - canvas.y) / canvas.h, 0.f, 1.f)};
+            face[i] = {p, {1, 1, 1, 1}, uv};
+            tint[i] = {p, wash, {}};
+            if (auto* grain = textures.grain) tint[i].tex_coord = {p.x / grain->w, p.y / grain->h};
+            shadow[i * 2] = {p, {0, 0, 0, .32f}, {}};
+            shadow[i * 2 + 1] = {{p.x + nx * spread, p.y + (ny + .4f) * spread}, {0, 0, 0, 0}, {}};
+            auto light = edge;
+            light.a *= .75f - .25f * ny;
+            rim[i * 2] = {p, light, {}};
+            rim[i * 2 + 1] = {{p.x - nx * stroke, p.y - ny * stroke}, light, {}};
+            ++i;
+        }
+    }
+    engine.renderColoredMesh(shadow, strip);
+    if (textures.backdrop) engine.renderTexturedGeometry(textures.backdrop, face, fan);
+    if (textures.grain) engine.renderTexturedGeometry(textures.grain, tint, fan);
+    else engine.renderColoredMesh(tint, fan);
+    engine.renderColoredMesh(rim, strip);
+}
 }
 
 void UIRenderer::drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, bool logicalAdvances)
@@ -205,6 +387,11 @@ void UIRenderer::fillRoundedRect(Color color, int x, int y, int w, int h, int ra
 void UIRenderer::drawRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend)
 {
     destination_->emplace_back(RoundedRectCommand{ color, x, y, w, h, radius, blend, false });
+}
+
+void UIRenderer::drawAcrylic(UiRect frame, int radius, Acrylic material)
+{
+    destination_->emplace_back(AcrylicCommand{frame, radius, material});
 }
 
 void UIRenderer::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius,
@@ -265,6 +452,11 @@ void UIRenderer::execute()
 
     const float sx = float(presentW) / uiW;
     const float sy = float(presentH) / uiH;
+    const auto scaleFrame = [&](UiRect frame) {
+        return SDL_Rect{scalePosition(presentX, frame.x, sx), scalePosition(presentY, frame.y, sy),
+            scaleSize(frame.w, sx), scaleSize(frame.h, sy)};
+    };
+    AcrylicFrame acrylic{*engine, uiW, uiH};
     const bool originallyClipped = SDL_RenderClipEnabled(engine->getRenderer());
     SDL_Rect originalClip{ };
     SDL_GetRenderClipRect(engine->getRenderer(), &originalClip);
@@ -291,10 +483,7 @@ void UIRenderer::execute()
             }
             else if constexpr (std::is_same_v<T, AssetCommand>)
             {
-                renderAsset(*draw.group, draw.id,
-                    { scalePosition(presentX, draw.frame.x, sx), scalePosition(presentY, draw.frame.y, sy),
-                        scaleSize(draw.frame.w, sx), scaleSize(draw.frame.h, sy) },
-                    draw.bottomAligned, draw.tint, sx);
+                renderAsset(*draw.group, draw.id, scaleFrame(draw.frame), draw.bottomAligned, draw.tint, sx);
             }
             else if constexpr (std::is_same_v<T, LineCommand>)
             {
@@ -317,6 +506,12 @@ void UIRenderer::execute()
                 {
                     engine->drawRoundedRect(draw.color, x, y, w, h, radius, draw.blend);
                 }
+            }
+            else if constexpr (std::is_same_v<T, AcrylicCommand>)
+            {
+                const float scale = std::min(sx, sy);
+                renderAcrylic(*engine, acrylic.textures(draw.material.blurPercent), {presentX, presentY, presentW, presentH},
+                    scaleFrame(draw.frame), draw.radius * scale, scale, draw.material);
             }
             else if constexpr (std::is_same_v<T, AnimatedRoundedRectCommand>)
             {
@@ -341,11 +536,7 @@ void UIRenderer::execute()
             {
                 if (draw.frame)
                 {
-                    SDL_Rect frame{
-                        scalePosition(presentX, draw.frame->x, sx),
-                        scalePosition(presentY, draw.frame->y, sy),
-                        scaleSize(draw.frame->w, sx), scaleSize(draw.frame->h, sy)
-                    };
+                    SDL_Rect frame = scaleFrame(*draw.frame);
                     if (!clips.empty())
                     {
                         SDL_GetRectIntersection(&clips.back(), &frame, &frame);

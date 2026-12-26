@@ -130,7 +130,7 @@ Widget::PointerResult BattlePositionSwap::onPointerEvent(const PointerEvent& eve
 void BattlePositionSwap::drawGuide(bool draggingAlly)
 {
     const auto [x, y, w, h] = guideFrame_;
-    Ui::panel(x, y, w, h);
+    Ui::popupSurface(guideFrame_);
     Ui::asset("chess-preparation", Ui::iconId(Ui::Icon::Map), {x + 12, y + 12, 24, 24});
     Ui::label("地圖預覽", Ui::Type::sectionTitle, x + 44, y + 13, Ui::gold, 116);
     const int selected = scene_.focus_.unitId();

@@ -74,7 +74,7 @@ For individual scripts, omit `--save` for `title`. Use the demo local checkpoint
 | Take | Frames | Samples | What to check |
 | --- | ---: | ---: | --- |
 | [Talents](examples/talents.yaml) | 96 | 20 | Choose Hard, browse all five talents by mouse and keyboard, then return through difficulty to the title. |
-| [Settings](examples/ui.yaml) | 96 | 20 | Cancel restores all four changed settings. Nested dialogs return to the expanded inspector. |
+| [Settings](examples/ui.yaml) | 126 | 26 | Reset restores only blur and transparency. Edit again and select Original. Cancel restores all seven preferences. Nested dialogs return to the expanded inspector. |
 | [Catalogue](examples/catalogue.yaml) | 131 | 27 | Tab selections survive navigation. Favorites agree with member details and stay open when emptied. |
 | [Inspector](examples/inspector.yaml) | 93 | 19 | Ability links, equipment tabs, health and synergy members return to the correct panel. |
 | [Campaign](examples/progression.yaml) | 51 | 11 | Stage and legend previews update. Back restores the previous preparation page. |
@@ -95,7 +95,7 @@ Reward reports include the accepted reward IDs in journal order. The lineup exam
 ```powershell
 python -m tools studio capture tools/studio/examples/ui.yaml --save $local --output "$shots/ui-before.mkv"
 python -m tools studio capture tools/studio/examples/ui.yaml --save $local --output "$shots/ui-after.mkv"
-python -m tools studio compare "$shots/ui-before.mkv" "$shots/ui-after.mkv" --samples 20 --output "$shots/ui.png" --check
+python -m tools studio compare "$shots/ui-before.mkv" "$shots/ui-after.mkv" --samples 26 --output "$shots/ui.png" --check
 ```
 
 `--check` verifies both source checksums, matches inputs and game reports (including formation and sound cues), then compares **every** frame. It fails at the first pixel differing by more than two channel levels. The sheet is written even on a mismatch. Review intentional changes before replacing local references. Keep recordings and saves outside Git.

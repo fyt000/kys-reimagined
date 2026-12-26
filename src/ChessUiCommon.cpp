@@ -108,8 +108,8 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
             const int height = static_cast<int>(rows.size()) * (size + 10) + 108;
             const int top = (engine->getUIHeight() - height) / 2;
             const int left = (engine->getUIWidth() - 920) / 2;
-            UIRenderer::getInstance()->fillColor({18, 17, 16, 160}, 0, 0, -1, -1);
-            panel(left, top, 920, height);
+            UIRenderer::getInstance()->fillColor(dialogScrim, 0, 0, -1, -1);
+            popupSurface({left, top, 920, height});
             int y = top + 32;
             for (const auto& row : rows)
             {

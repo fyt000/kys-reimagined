@@ -6,10 +6,12 @@
 #include "Font.h"
 #include "GameUtil.h"
 #include "Button.h"
+#include "ChessUiStyle.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
 #include "TitleScene.h"
 #include "UiFlow.h"
+#include "UiGeometry.h"
 #include "UiLoop.h"
 #include <stdexcept>
 
@@ -73,7 +75,17 @@ UiTask<void> Application::serveSystemRequests()
     {
         const auto request = co_await session_.waitForCloseRequest();
         enum class Exit { Stay, Quit, Title };
-        UiScreen<Exit> menu(UiLayer::Dialog);
+        struct ExitMenu : UiScreen<Exit>
+        {
+            ExitMenu() : UiScreen(UiLayer::Dialog) {}
+            void draw() override
+            {
+                auto frame = getChild(0)->bounds();
+                const auto last = getChild(getChildCount() - 1)->bounds();
+                frame.h = last.y + last.h - frame.y;
+                KysChess::ChessUiStyle::popupSurface(UiGeometry::inset(frame, -8));
+            }
+        } menu;
         menu.setFocusNavigation(UiFocusDirection::Vertical);
         menu.onBack(menu.resultAction(Exit::Stay));
         const auto add = [&](const char* label, Exit action) {

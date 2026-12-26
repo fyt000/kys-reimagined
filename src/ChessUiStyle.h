@@ -4,6 +4,7 @@
 #include "DisplayText.h"
 #include "Engine.h"
 #include "Font.h"
+#include "SystemSettings.h"
 #include "UIRenderer.h"
 #include "battle/BattleAttackForm.h"
 #include <algorithm>
@@ -13,16 +14,19 @@
 
 namespace KysChess::ChessUiStyle
 {
-inline constexpr Color ink{ 236, 232, 214, 255 };
-inline constexpr Color muted{ 183, 179, 166, 255 };
-inline constexpr Color gold{ 221, 200, 141, 255 };
-inline constexpr Color line{ 177, 158, 120, 40 };
+inline constexpr Color ink{ 241, 236, 220, 255 };
+inline constexpr Color muted{ 198, 190, 173, 255 };
+inline constexpr Color gold{ 230, 205, 146, 255 };
+inline constexpr Color line{ 214, 197, 164, 44 };
 inline constexpr Color scrollRail{ line.r, line.g, line.b, 76 };
-inline constexpr Color panelFill{ 25, 23, 22, 180 };
-inline constexpr Color activeFill{ 115, 98, 67, 90 };
-inline constexpr Color actionFill{ 88, 75, 53, 220 };
-inline constexpr Color actionHoverFill{ 132, 111, 69, 235 };
-inline constexpr Color disabledFill{ 69, 62, 49, 190 };
+inline constexpr Color originalPanelFill{ 25, 23, 22, 180 };
+inline constexpr Color panelFill{ 29, 26, 23, 205 };
+inline constexpr UIRenderer::Acrylic popupGlass{
+    { 53, 48, 41, 192 }, { 43, 39, 34, 204 }, { 241, 221, 182, 66 }, 16, 100 };
+inline constexpr Color activeFill{ 227, 191, 118, 48 };
+inline constexpr Color actionFill{ 221, 191, 134, 46 };
+inline constexpr Color actionHoverFill{ 234, 196, 122, 75 };
+inline constexpr Color disabledFill{ 102, 92, 76, 80 };
 inline constexpr Color positive{ 184, 204, 164, 255 };
 inline constexpr Color negative{ 218, 159, 146, 255 };
 inline constexpr Color warningFill{ 83, 45, 38, 205 };
@@ -33,10 +37,11 @@ inline constexpr Color mana{ 54, 132, 232, 255 };
 inline constexpr Color destructiveFill{ 112, 48, 39, 230 };
 inline constexpr Color context{ 158, 201, 213, 255 };
 inline constexpr Color exclusive{ 210, 182, 229, 255 };
-inline constexpr Color canvasScrim{ 18, 17, 16, 48 };
-inline constexpr Color quietFill{ 12, 11, 10, 48 };
+inline constexpr Color canvasScrim{ 18, 17, 16, 58 };
+inline constexpr Color dialogScrim{ 14, 12, 10, 140 };
+inline constexpr Color quietFill{ 241, 227, 195, 13 };
 inline constexpr Color detailFill{ 25, 23, 22, 255 };
-inline constexpr Color focusLine{ 236, 232, 214, 255 };
+inline constexpr Color focusLine = ink;
 inline constexpr Color darkLabel{ 32, 27, 20, 255 };
 
 namespace Spacing
@@ -159,7 +164,7 @@ inline void controlSurface(UiRect frame, ControlState state)
     }
     else if (state.destructive)
     {
-        fill = destructiveFill;
+        fill = state.hovered ? Color{ 141, 57, 50, 240 } : destructiveFill;
     }
     else if (state.warning)
     {
@@ -167,7 +172,7 @@ inline void controlSurface(UiRect frame, ControlState state)
     }
     else if (state.primary)
     {
-        fill = gold;
+        fill = state.hovered ? Color{ 248, 223, 163, 255 } : gold;
     }
     else if (state.action)
     {
@@ -208,7 +213,11 @@ inline Color controlText(ControlState state)
     {
         return darkLabel;
     }
-    if (state.destructive || state.warning)
+    if (state.destructive)
+    {
+        return { 255, 223, 210, 255 };
+    }
+    if (state.warning)
     {
         return negative;
     }
@@ -244,20 +253,42 @@ inline void bannedOutline(UiRect frame)
         frame.w - inset * 2, frame.h - inset * 2, Spacing::controlCorner);
 }
 
-inline void panel(int x, int y, int w, int h, Color fill = panelFill)
+inline void panel(int x, int y, int w, int h, Color fill)
 {
     UIRenderer::getInstance()->fillRoundedRect(fill, x, y, w, h, Spacing::panelCorner);
 }
 
-inline void panel(UiRect frame, Color fill = panelFill)
+inline void panel(UiRect frame, Color fill)
 {
     panel(frame.x, frame.y, frame.w, frame.h, fill);
 }
 
+inline constexpr UIRenderer::Acrylic panelGlass(const SystemSettingsData& settings)
+{
+    const int alpha = 255 - settings.panelTransparency * 255 / 100;
+    const int gradient = std::min({7, alpha, 255 - alpha});
+    return {{32, 29, 26, uint8_t(alpha - gradient)}, {24, 22, 20, uint8_t(alpha + gradient)},
+        {239, 222, 186, 36}, 5, settings.panelBlur};
+}
+
+inline void panel(UiRect frame)
+{
+    const auto& settings = SystemSettings::getInstance()->data();
+    if (settings.acrylicPanels)
+        UIRenderer::getInstance()->drawAcrylic(frame, Spacing::panelCorner, panelGlass(settings));
+    else
+        panel(frame, originalPanelFill);
+}
+
+inline void panel(int x, int y, int w, int h)
+{
+    panel({x, y, w, h});
+}
+
 inline void popupSurface(UiRect frame)
 {
-    panel(frame, {29, 26, 23, 250});
-    UIRenderer::getInstance()->drawRoundedRect(line, frame.x, frame.y, frame.w, frame.h, Spacing::panelCorner);
+    // Stacked surfaces always obscure text and controls underneath them.
+    UIRenderer::getInstance()->drawAcrylic(frame, Spacing::panelCorner, popupGlass);
 }
 
 inline std::vector<std::string> wrapLines(
@@ -427,9 +458,9 @@ inline UiRect modalFrame()
     return UiRect{ 328, 234, 624, 252 };
 }
 
-inline void modalShell(UiRect frame, const std::string& title, bool closable = false, Color fill = panelFill)
+inline void modalShell(UiRect frame, const std::string& title, bool closable = false)
 {
-    panel(frame.x, frame.y, frame.w, frame.h, fill);
+    popupSurface(frame);
     label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - (closable ? 100 : 64));
 }
 }    // namespace KysChess::ChessUiStyle

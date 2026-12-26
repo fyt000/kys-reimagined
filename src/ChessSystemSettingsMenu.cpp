@@ -16,30 +16,35 @@ namespace
 {
 using namespace ChessUiStyle;
 
-constexpr UiRect panelFrame{ 260, 24, 760, 672 };
-constexpr int rowX = panelFrame.x + 36;
-constexpr int rowWidth = panelFrame.w - 72;
-constexpr int rowHeight = 36;
-constexpr int rowGap = 4;
-constexpr int trackInset = 250;
-constexpr int trackWidth = rowWidth - 340;
-constexpr Color trackBackground{ 59, 54, 45, 230 };
+constexpr UiRect panelFrame{ 112, 24, 1056, 672 };
+constexpr int rowX = panelFrame.x + 32;
+constexpr int rowWidth = panelFrame.w - 64;
+constexpr int rowHeight = 40;
+constexpr int rowStep = rowHeight + 4;
+constexpr int columnGap = 32;
+constexpr int trackInset = 172;
+constexpr int trackWidth = rowWidth - trackInset - 92;
+constexpr Color trackBackground{ 19, 16, 12, 158 };
 
-constexpr int displayHeaderY = panelFrame.y + 62;
-constexpr int displayRowsY = displayHeaderY + 24;
-constexpr int audioHeaderY = displayRowsY + 5 * (rowHeight + rowGap) + 12;
+constexpr int headerY = panelFrame.y + 66;
+constexpr int gridY = headerY + 24;
+constexpr int appearanceY = gridY + 4 * rowStep + 28;
+constexpr int audioHeaderY = appearanceY + 3 * rowStep + 24;
 constexpr int audioRowsY = audioHeaderY + 24;
-constexpr int systemHeaderY = audioRowsY + 2 * (rowHeight + rowGap) + 12;
-constexpr int systemRowsY = systemHeaderY + 24;
 
 UiRect sectionRowFrame(int baseY, int index)
 {
-    return { rowX, baseY + index * (rowHeight + rowGap), rowWidth, rowHeight };
+    return { rowX, baseY + index * rowStep, rowWidth, rowHeight };
+}
+
+UiRect columnRow(int column, int row, int baseY = gridY)
+{
+    return UiGeometry::gridCell(sectionRowFrame(baseY, row), column, 2, 1, {columnGap, 0});
 }
 
 ActionFooter footer()
 {
-    return actionFooter({ rowX - 16, panelFrame.y, rowWidth + 32, panelFrame.h - 20 }, (rowWidth - 24) / 2, 40);
+    return actionFooter({ rowX - 16, panelFrame.y, rowWidth + 32, panelFrame.h - 12 }, (rowWidth - columnGap) / 2, 44);
 }
 
 int textY(UiRect frame)
@@ -53,7 +58,7 @@ void drawRow(const UiRegion& control, const std::string& title)
     auto state = control.interaction();
     state.quiet = true;
     if (state.hovered || state.focused) controlSurface(frame, state);
-    Font::getInstance()->draw(title, Type::body, frame.x + 14, textY(frame), ink);
+    Font::getInstance()->draw(title, Type::body, frame.x + 14, textY(frame), state.disabled ? muted : ink);
 }
 
 struct Toggle : UiRegion
@@ -77,10 +82,10 @@ struct Toggle : UiRegion
     bool& checked;
 };
 
-struct Volume : UiSlider
+struct Slider : UiSlider
 {
-    Volume(UiRect row, const char* title, int& value, SystemSettings::Preview& preview) :
-        UiSlider(row, trackInset, trackWidth, value, [&preview] { preview.apply(); }), label(title) {}
+    Slider(UiRect row, const char* title, int& value, std::function<void()> changed = [] {}) :
+        UiSlider(row, trackInset, trackWidth, value, std::move(changed)), label(title) {}
 
     void draw() override
     {
@@ -89,9 +94,10 @@ struct Volume : UiSlider
         const int fill = trackWidth * value() / 100;
         auto& renderer = *UIRenderer::getInstance();
         renderer.fillRoundedRect(trackBackground, x, y, trackWidth, 8, 4);
-        renderer.fillRoundedRect(gold, x, y, fill, 8, 4);
-        renderer.fillRoundedRect(ink, x + fill - 10, y - 6, 20, 20, 10);
-        Font::getInstance()->draw(std::format("{}%", value()), Type::body, bounds().x + bounds().w - 64, textY(bounds()), muted);
+        renderer.fillRoundedRect(enabled() ? gold : disabledFill, x, y, fill, 8, 4);
+        renderer.fillRoundedRect(enabled() ? ink : muted, x + fill - 10, y - 6, 20, 20, 10);
+        const auto text = enabled() ? std::format("{}%", value()) : "—";
+        Font::getInstance()->draw(text, Type::body, bounds().x + bounds().w - 64, textY(bounds()), muted);
     }
 
     const char* label;
@@ -126,27 +132,42 @@ struct SettingsMenu : UiScreen<bool>
 {
     explicit SettingsMenu(SystemSettings::Preview& preview)
     {
-        setFocusNavigation(UiFocusDirection::Vertical);
+        setFocusNavigation(UiFocusDirection::Spatial);
         auto& data = preview.data();
-        auto toggle = [&](int i, const char* label, bool& value) {
-            addChild<Toggle>(sectionRowFrame(displayRowsY, i), label, value, preview);
-        };
-        toggle(0, "手動鏡頭", data.manualCamera);
-        toggle(1, "顯示戰鬥日誌", data.showBattleLog);
-        toggle(2, "紙片3D戰場", data.paperBattleView);
-        toggle(3, "戰場迷霧與光照", data.battleFogOfWar);
-        toggle(4, "戰前點擊空白處繼續", data.preBattleTapAnywhere);
-        addChild<Volume>(sectionRowFrame(audioRowsY, 0), "音樂", data.musicVolume, preview);
-        addChild<Volume>(sectionRowFrame(audioRowsY, 1), "音效", data.soundVolume, preview);
+        addChild<Toggle>(columnRow(0, 0), "手動鏡頭", data.manualCamera, preview);
+        addChild<Toggle>(columnRow(0, 1), "顯示戰鬥日誌", data.showBattleLog, preview);
+        addChild<Toggle>(columnRow(0, 2), "紙片3D戰場", data.paperBattleView, preview);
+        addChild<Toggle>(columnRow(0, 3), "戰場迷霧與光照", data.battleFogOfWar, preview);
 
         std::vector<std::string> speeds;
         for (int speed : {2, 1, 0}) speeds.emplace_back(battleSpeedDisplayText(speed));
-        addChild<Segments>(sectionRowFrame(systemRowsY, 0), "戰鬥速度", std::move(speeds), 2 - data.battleSpeed,
+        addChild<Segments>(columnRow(1, 0), "戰鬥速度", std::move(speeds), 2 - data.battleSpeed,
             [&](int i) { data.battleSpeed = 2 - i; preview.apply(); });
-        addChild<Segments>(sectionRowFrame(systemRowsY, 1), "文字", std::vector<std::string>{"繁體", "簡體"},
+        addChild<Segments>(columnRow(1, 1), "文字", std::vector<std::string>{"繁體", "簡體"},
             int(data.simplifiedChinese), [&](int i) { data.simplifiedChinese = i == 1; preview.apply(); });
+        addChild<Toggle>(columnRow(1, 2), "戰前點擊空白處繼續", data.preBattleTapAnywhere, preview);
         if (Engine::supportsDesktopFullscreen())
-            addChild<Toggle>(sectionRowFrame(systemRowsY, 2), "無邊框全螢幕 (F10)", data.borderlessFullscreen, preview);
+            addChild<Toggle>(columnRow(1, 3), "無邊框全螢幕 (F10)", data.borderlessFullscreen, preview);
+
+        addChild<Segments>(columnRow(0, 0, appearanceY), "面板背景", std::vector<std::string>{"原版", "毛玻璃"},
+            int(data.acrylicPanels), [this, &data](int i) {
+                data.acrylicPanels = i == 1;
+                enableAcrylicControls(data.acrylicPanels);
+            });
+        auto strip = UiGeometry::inset(columnRow(1, 0, appearanceY), 12, 3);
+        reset = addChild<Button>("重設模糊與透明度", UiGeometry::takeRight(strip, 174), Type::metadata, false, Icon::Refresh);
+        reset->onClick([&data] {
+            const SystemSettingsData defaults;
+            data.panelBlur = defaults.panelBlur;
+            data.panelTransparency = defaults.panelTransparency;
+        });
+        blur = addChild<Slider>(sectionRowFrame(appearanceY, 1), "模糊程度", data.panelBlur);
+        transparency = addChild<Slider>(sectionRowFrame(appearanceY, 2), "透明度", data.panelTransparency);
+        enableAcrylicControls(data.acrylicPanels);
+
+        auto applyVolume = [&preview] { preview.apply(); };
+        addChild<Slider>(sectionRowFrame(audioRowsY, 0), "音樂", data.musicVolume, applyVolume);
+        addChild<Slider>(sectionRowFrame(audioRowsY, 1), "音效", data.soundVolume, applyVolume);
 
         for (bool done : {true, false})
         {
@@ -156,17 +177,48 @@ struct SettingsMenu : UiScreen<bool>
         onBack(resultAction(false));
     }
 
+    void enableAcrylicControls(bool enabled)
+    {
+        reset->setEnabled(enabled);
+        blur->setEnabled(enabled);
+        transparency->setEnabled(enabled);
+    }
+
+    bool onNavigate(UiNavigation nav) override
+    {
+        if (!nav.dy()) return false;
+        // Full-width rows are directly above or below either column.
+        const auto origin = focusedChild() == reset ? columnRow(1, 0, appearanceY) : focusedChild()->bounds();
+        focusChild(spatialUiFocus(focusedIndex(), getChildCount(), nav, [&](int i) {
+            auto frame = getChild(i)->bounds();
+            if (getChild(i) == reset) frame = columnRow(1, 0, appearanceY);
+            if (frame.w == rowWidth || (frame.y == appearanceY && !reset->enabled()))
+                frame = {origin.x, frame.y, origin.w, frame.h};
+            return frame;
+        }, [&](int i) { return getChild(i)->available(); }));
+        return true;
+    }
+
     void draw() override
     {
         auto& renderer = *UIRenderer::getInstance();
         renderer.fillColor(canvasScrim, 0, 0, -1, -1);
-        modalShell(panelFrame, "系統設定");
-        renderer.fillRoundedRect(line, rowX, footer().leading.y - 16, rowWidth, 1, 0);
+        panel(panelFrame);
+        label("系統設定", Type::pageTitle, rowX + 14, panelFrame.y + 22, gold);
+        renderer.fillColor(line, panelFrame.x + panelFrame.w / 2, headerY, 1, 4 * rowStep + 20);
+        for (int y : {appearanceY - 16, audioHeaderY - 14, footer().leading.y - 16})
+            renderer.fillColor(line, rowX, y, rowWidth, 1);
         auto& font = *Font::getInstance();
-        font.draw("戰場顯示", Type::metadata, rowX + 14, displayHeaderY, muted);
+        font.draw("戰場顯示", Type::metadata, columnRow(0, 0).x + 14, headerY, muted);
+        font.draw("系統", Type::metadata, columnRow(1, 0).x + 14, headerY, muted);
+        font.draw("彈窗與提示固定使用深度模糊", Type::metadata, columnRow(1, 0, appearanceY).x + 14,
+            appearanceY + (rowHeight - Type::metadata) / 2, muted);
         font.draw("音訊", Type::metadata, rowX + 14, audioHeaderY, muted);
-        font.draw("系統", Type::metadata, rowX + 14, systemHeaderY, muted);
     }
+
+    Button* reset{};
+    Slider* blur{};
+    Slider* transparency{};
 };
 }
 

@@ -14,6 +14,15 @@
 class UIRenderer
 {
 public:
+    struct Acrylic
+    {
+        Color top;
+        Color bottom;
+        Color rim;
+        int shadow;
+        int blurPercent;
+    };
+
     static UIRenderer* getInstance()
     {
         static UIRenderer renderer;
@@ -28,6 +37,7 @@ public:
         BlendMode blend = BLENDMODE_BLEND);
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius,
         BlendMode blend = BLENDMODE_BLEND);
+    void drawAcrylic(UiRect frame, int radius, Acrylic material);
     void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius,
         double phase, int dotCount = 2, double dotLength = 0.18, BlendMode blend = BLENDMODE_BLEND);
     void drawTexture(TextureWarpper* texture, int x, int y,
@@ -105,6 +115,13 @@ private:
         BlendMode blend;
     };
 
+    struct AcrylicCommand
+    {
+        UiRect frame;
+        int radius;
+        Acrylic material;
+    };
+
     struct TextureCommand
     {
         TextureWarpper* texture;
@@ -130,7 +147,7 @@ private:
     };
 
     using Command = std::variant<TextCommand, FillCommand, LineCommand, RoundedRectCommand,
-        AnimatedRoundedRectCommand, TextureCommand, ClipCommand, AssetCommand>;
+        AnimatedRoundedRectCommand, AcrylicCommand, TextureCommand, ClipCommand, AssetCommand>;
 
     std::vector<Command> commands_;
     // Recorded drawings can outlive a frame. Set entries keep stable addresses.

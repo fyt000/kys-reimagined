@@ -20,7 +20,7 @@ void Talk::draw()
 {
     using namespace KysChess::ChessUiStyle;
     asset("head", headId_, {84, 65, 150, 150}, true);
-    UIRenderer::getInstance()->fillColor({0, 0, 0, 160}, 250, 65, 530, 150);
+    popupSurface({250, 65, 530, 150});
     for (int i = first_; i < std::min(first_ + linesPerPage, int(lines_.size())); ++i)
-        Font::getInstance()->draw(lines_[i], 24, 275, 75 + 34 * (i - first_), {255, 255, 255, 255});
+        Font::getInstance()->draw(lines_[i], 24, 275, 75 + 34 * (i - first_), ink);
 }

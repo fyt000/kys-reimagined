@@ -76,7 +76,7 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
                 : "點選棋子查看狀態 · Space 暫停 · F 調速 · L 日誌";
             const int pillW = std::min(uiWidth - 32, std::max(400, displayTextAdvance(hint, 17) + 64));
             const UiRect pill{(uiWidth - pillW) / 2, 660, pillW, 44};
-            Ui::panel(pill);
+            Ui::panel(pill, Ui::panelFill);
             Ui::controlLabel(pill, hint, 17, Ui::muted, Ui::Icon::Eye);
         }
         return {};

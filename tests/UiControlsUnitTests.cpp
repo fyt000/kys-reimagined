@@ -101,6 +101,26 @@ TEST_CASE_METHOD(MemoryUi, "Segment clicks defer once, wrap with arrows, and not
     CHECK(screen.confirms == 0);
 }
 
+TEST_CASE("A segmented choice is one tab stop and skips disabled sliders", "[ui][interactions][focus]")
+{
+    Widget screen;
+    screen.setFocusNavigation(UiFocusDirection::Spatial);
+    auto* choice = screen.addChild<UiChoice>(2, 1, [](int) {});
+    int value{};
+    auto* slider = screen.addChild<UiSlider>(UiRect{0, 0, 140, 30}, 20, 100, value, [] {});
+    auto* next = screen.addChild<UiRegion>();
+    choice->focus();
+    key(screen, SDLK_TAB, SDL_EVENT_KEY_DOWN);
+    CHECK(screen.focusedChild() == slider);
+    gamepad(screen, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    CHECK(screen.focusedChild() == choice);
+    slider->setEnabled(false);
+    key(screen, SDLK_TAB, SDL_EVENT_KEY_DOWN);
+    CHECK(screen.focusedChild() == next);
+    CHECK(choice->focusedIndex() == 1);
+    CHECK(choice->selected() == 1);
+}
+
 TEST_CASE("Slider keys clamp the bound value and skip redundant previews", "[ui][interactions]")
 {
     int volume = 98, changes{};

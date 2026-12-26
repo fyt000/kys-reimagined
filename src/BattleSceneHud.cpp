@@ -310,7 +310,7 @@ void drawBattleClockPanel(int battleFrame, double presentedFps)
     const int frameX = std::max(162, timeX + KysChess::displayTextAdvance(timeText, Type::metadata) + 12);
     const int fpsX = std::max(frameX + 64, frameX + KysChess::displayTextAdvance(frameText, Type::metadata) + 12);
     const int panelW = fpsX + KysChess::displayTextAdvance(fpsText, Type::metadata) - Spacing::gutter + 12;
-    panel(Spacing::gutter, battleClockTop, panelW, battleClockHeight);
+    panel(Spacing::gutter, battleClockTop, panelW, battleClockHeight, panelFill);
     auto* font = Font::getInstance();
     const int textY = battleClockTop + (battleClockHeight - Type::metadata) / 2;
     font->draw("戰鬥時間", Type::metadata, 26, textY, ink);
@@ -339,8 +339,8 @@ void drawBattleControls(const BattleSceneHudControlState& state)
         bool enabled = true, ControlTier tier = ControlTier::Primary) {
         const auto rect = *layout.rect(id);
         const bool hovered = enabled && hoveredControl == id;
-        const Color bg = !hovered ? panelFill : tier == ControlTier::Destructive ? destructiveFill : activeFill;
-        UIRenderer::getInstance()->fillRoundedRect(bg, rect.x, rect.y, rect.w, rect.h, 6);
+        panel(rect, panelFill);
+        if (hovered) panel(rect, tier == ControlTier::Destructive ? destructiveFill : activeFill);
         const auto color = !enabled ? muted
             : tier == ControlTier::Destructive ? negative
             : tier == ControlTier::Secondary ? (hovered ? ink : muted)
