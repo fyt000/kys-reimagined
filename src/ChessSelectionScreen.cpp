@@ -78,6 +78,43 @@ UiGeometry::TableColumns<4> overviewCells(int width)
     return {{ 10, 202, width - 98, width - 36 }};
 }
 
+constexpr int tierPadding = 12, tierHeadingHeight = 28;
+
+void drawOverviewTier(const ChessOverviewRow& row, UiRect area, const PanelTextLayout& text,
+    ChessTextArea& details, const std::string& key, bool expanded)
+{
+    using Kind = ChessOverviewTier::Kind;
+    const auto& tier = *row.tier;
+    const bool history = tier.kind == Kind::History;
+    const bool current = tier.kind == Kind::Current;
+    auto* renderer = UIRenderer::getInstance();
+    if (current)
+    {
+        renderer->fillRoundedRect({positive.r, positive.g, positive.b, 32},
+            area.x, area.y, area.w, area.h, Spacing::controlCorner);
+        renderer->fillColor(positive, area.x, area.y + 2, 3, area.h - 4);
+    }
+    else if (!history)
+        renderer->fillColor(line, area.x, area.y, area.w, 1);
+
+    auto body = UiGeometry::inset(area, tierPadding);
+    const int titleSize = history ? Type::body : 20;
+    const int center = history ? area.y + area.h / 2 : body.y + titleSize / 2;
+    if (history)
+    {
+        asset("chess-preparation", iconId(expanded ? Icon::Down : Icon::Right),
+            {body.x, center - 8, 16, 16}, false, muted);
+        body.x += 24;
+        body.w -= 24;
+    }
+    const auto titleColor = current ? positive : history || tier.kind == Kind::Replaced ? muted : gold;
+    const auto statusColor = current ? positive : tier.kind == Kind::Next ? gold : muted;
+    const int statusWidth = displayTextAdvance(tier.status, Type::body);
+    label(row.text, titleSize, body.x, center - titleSize / 2, titleColor, body.w - statusWidth - Spacing::gap);
+    label(tier.status, Type::body, body.x + body.w - statusWidth, center - Type::body / 2, statusColor);
+    details.addTerms(drawChessTermLines(text.lines, body.x, body.y + tierHeadingHeight), key);
+}
+
 void drawOverviewCells(const ChessOverviewRow& row, UiRect area, const PanelTextLayout& detailText)
 {
     const auto& cells = *row.cells;
@@ -370,6 +407,7 @@ void ChessSelectionScreen::layout()
 void ChessSelectionScreen::resetDetails()
 {
     details_->setVisible(false);
+    revealHistory_.reset();
     restore_.reset();
     details_->scroll({ UiNavigation::First });
 }
@@ -635,7 +673,7 @@ void ChessSelectionScreen::drawTabbed()
 
 void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
 {
-    const auto& item = current();
+    auto& item = *visible_[selected_];
     struct Row
     {
         int y, height{};
@@ -647,16 +685,25 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         std::vector<Row> rows;
     };
     constexpr int headingHeight = 34, gap = 8;
+    const bool comboOverview = data_.browseOnly && data_.layout == ChessSelectionLayout::Overview;
     int headingSpace{}, contentHeight{};
     std::vector<Column> columns;
-    for (const auto& column : item.overview)
+    for (int i = 0; i < int(item.overview.size()); ++i)
     {
+        const auto& column = item.overview[i];
         auto& layout = columns.emplace_back(std::min(column.width - Spacing::padding, frame.w - Spacing::gap));
-        for (const auto& row : column.rows)
+        if (comboOverview && inspection_ && inspection_->column != i) continue;
+        for (const auto& row : column.visibleRows())
         {
             if (row.heading && !layout.rows.empty()) layout.height += Spacing::gap;
             auto& cell = layout.rows.emplace_back(layout.height);
-            if (row.synergies)
+            if (row.tier)
+            {
+                cell.text = layoutPanelText(row.tier->effects, layout.tableWidth - 2 * tierPadding, Type::body, true);
+                cell.height = row.tier->kind == ChessOverviewTier::Kind::History ? 44
+                    : 2 * tierPadding + tierHeadingHeight + cell.text.height;
+            }
+            else if (row.synergies)
             {
                 const int perLine = (column.width - 80) / 90;
                 cell.height = row.synergies->empty() ? 32 : (int(row.synergies->size()) + perLine - 1) / perLine * 40;
@@ -683,24 +730,47 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     auto viewport = frame;
     UiGeometry::takeTop(viewport, headingSpace);
     layoutDetails(viewport, contentHeight - headingSpace);
+    if (const auto top = std::exchange(revealHistory_, std::nullopt))
+    {
+        // Reveal as much history as fits without scrolling its toggle out of view.
+        const int target = std::min(*top, columns.back().height - viewport.h);
+        details_->scrollBy({0, std::max(0.f, target - details_->offset().y)});
+    }
     auto* renderer = UIRenderer::getInstance();
     int x = frame.x;
     for (int i = 0; i < static_cast<int>(columns.size()); ++i)
     {
         if (inspection_ && inspection_->column != i) continue;
-        const auto& column = item.overview[i];
+        auto& column = item.overview[i];
         const auto& layout = columns[i];
         const int width = column.width;
-        // Keep short lineup lists visible while the longer column scrolls.
-        const int offset = headingSpace ? std::min(int(details_->offset().y), std::max(0, layout.height - frame.h))
-                                        : int(details_->offset().y);
+        // Keep short lineup and synergy lists visible while the longer column scrolls.
+        const bool clampColumn = headingSpace || comboOverview;
+        const int offset = clampColumn ? std::min(int(details_->offset().y), std::max(0, layout.height - frame.h))
+                                       : int(details_->offset().y);
         int heading = -1;
         renderer->pushClip(viewport);
-        for (int j = 0; j < int(column.rows.size()); ++j)
+        for (int j = 0; j < int(layout.rows.size()); ++j)
         {
             const auto& row = column.rows[j];
             const auto& content = layout.rows[j];
             const int y = frame.y + content.y - offset;
+            if (row.tier)
+            {
+                const UiRect area{x, y, layout.tableWidth, content.height};
+                if (!UiGeometry::intersection(area, viewport)) continue;
+                const auto key = std::format("tier:{}:{}", item.key, j);
+                if (row.tier->kind == ChessOverviewTier::Kind::History)
+                {
+                    auto& toggle = details_->link(key, area, [this, &column, top = content.y] {
+                        column.showReplaced = !column.showReplaced;
+                        if (column.showReplaced) revealHistory_ = top;
+                    });
+                    controlSurface(area, toggle.interaction());
+                }
+                drawOverviewTier(row, area, content.text, *details_, key, column.showReplaced);
+                continue;
+            }
             if (row.cells && row.heading && y < viewport.y)
             {
                 heading = j;

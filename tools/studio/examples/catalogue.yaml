@@ -4,7 +4,7 @@ frames: 131
 simplified: false
 events:
   - [2, click, 350, 680]
-  - [7, click, 665, 248]
+  - [7, click, 794, 503]
   - [12, click, 1140, 640]
   # Inspect a member (20), go back and select the second synergy (30).
   - [17, click, 399, 220]

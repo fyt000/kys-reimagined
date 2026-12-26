@@ -304,12 +304,44 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
     ChessOverviewColumn effects{.width = 664};
     if (combo.starSynergyBonus) effects.rows.push_back({"★ 星級計點 · 每多一星增加一點", gold, true});
     if (!bonusNote.empty()) effects.rows.push_back({bonusNote, context, true});
-    for (const auto& threshold : metadata.thresholds)
+    using Kind = ChessOverviewTier::Kind;
+    const auto addTier = [&](int i, Kind kind, std::string status = {})
     {
-        effects.rows.push_back({std::format("{}點 · {} · {}", threshold.requiredCount, threshold.name,
-            threshold.active ? "已啟動" : "未啟動"), threshold.active ? positive : gold, true});
-        for (auto& line : panelTextRowsForEffectDescription(threshold.effects))
-            effects.rows.push_back({.detail = std::move(line)});
+        const auto& threshold = metadata.thresholds[i];
+        auto lines = panelTextRowsForEffectDescription(threshold.effects, 0, 6);
+        if (kind == Kind::Replaced)
+        {
+            for (auto& line : lines)
+            {
+                line.highlightValues = false;
+                line.tone = PanelTextTone::Inactive;
+            }
+        }
+        effects.rows.push_back({.text = std::format("{} 點　{}", threshold.requiredCount, threshold.name),
+            .tier = ChessOverviewTier{kind, std::move(status), std::move(lines)}});
+    };
+    effects.replacedCount = std::max(0, metadata.activeThresholdIndex);
+    for (int i = effects.replacedCount; i < int(metadata.thresholds.size()); ++i)
+    {
+        if (i == metadata.activeThresholdIndex) addTier(i, Kind::Current, "✓ 生效中");
+        else if (i == metadata.nextThresholdIndex)
+        {
+            const int missing = metadata.thresholds[i].requiredCount - metadata.effectiveCount;
+            addTier(i, Kind::Next, metadata.active ? std::format("下一階 · 差 {} 點", missing) : std::format("差 {} 點啟動", missing));
+        }
+        else addTier(i, Kind::Locked, "未啟動");
+    }
+    if (effects.replacedCount)
+    {
+        std::string points;
+        for (int i = 0; i < effects.replacedCount; ++i)
+        {
+            if (i) points += "、";
+            points += std::format("{} 點", metadata.thresholds[i].requiredCount);
+        }
+        effects.rows.push_back({.text = std::format("已被取代的階級（{}）", effects.replacedCount),
+            .tier = ChessOverviewTier{Kind::History, std::move(points)}});
+        for (int i = 0; i < effects.replacedCount; ++i) addTier(i, Kind::Replaced);
     }
     item.overview = {std::move(members), std::move(effects)};
     return item;

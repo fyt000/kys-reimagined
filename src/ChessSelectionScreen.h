@@ -57,6 +57,7 @@ private:
     std::string category_;
     int selected_{ };
     std::optional<int> revealCard_;
+    std::optional<int> revealHistory_;
     struct Inspection
     {
         std::string key;

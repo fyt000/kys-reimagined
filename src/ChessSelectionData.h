@@ -36,6 +36,14 @@ struct ChessOverviewCells
     int comboId = -1;
 };
 
+struct ChessOverviewTier
+{
+    enum class Kind { Current, Next, Locked, History, Replaced };
+    Kind kind;
+    std::string status;
+    std::vector<PanelTextSourceRow> effects;
+};
+
 struct ChessOverviewRow
 {
     std::string text;
@@ -45,12 +53,20 @@ struct ChessOverviewRow
     std::optional<std::vector<ChessCharacterEntry>> synergies;
     PanelTextSourceRow detail;
     std::optional<ChessOverviewCells> cells;
+    std::optional<ChessOverviewTier> tier;
 };
 
 struct ChessOverviewColumn
 {
     int width{ };
     std::vector<ChessOverviewRow> rows;
+    int replacedCount{};
+    bool showReplaced{};
+
+    std::span<const ChessOverviewRow> visibleRows() const
+    {
+        return std::span(rows).first(rows.size() - (showReplaced ? 0 : replacedCount));
+    }
 };
 
 // Alternatives on one catalogue card share its portrait and inspector.

@@ -420,6 +420,68 @@ TEST_CASE("Opening a challenge shares the enemy analysis across inspections", "[
     CHECK(session.state() == before);
 }
 
+TEST_CASE("Combo overview distinguishes replaced, effective and upcoming tiers", "[chess][gui][combo]")
+{
+    auto data = configuredMapChoiceData();
+    data.balance.talents.emplace(ChessTalentId::Alliance, ChessTalentDefinition{
+        .selectedComboBonus = 1, .reducedThresholdMinimum = 6, .thresholdReduction = 1});
+    data.combos.front().memberRoleIds.push_back(20);
+    data.combos.front().thresholds = {
+        {2, "初階", {}, {VictoryGoldRule{1}}},
+        {4, "中階", {}, {VictoryGoldRule{2}}},
+        {6, "高階", {}, {VictoryGoldRule{3}}},
+    };
+    const ChessGameContent content(std::move(data));
+    ChessSessionState state;
+    state.talent = ChessTalentId::Alliance;
+    state.selectedTalentComboId = 0;
+    using Kind = ChessOverviewTier::Kind;
+    const auto effects = [&] {
+        auto menu = chessComboSelection({&content, &state});
+        return std::move(menu.cards.at(0).overview.at(1));
+    };
+    const auto tiers = [](const ChessOverviewColumn& column) {
+        auto rows = column.visibleRows();
+        return rows.subspan(std::ranges::find_if(rows, [](const auto& row) { return row.tier.has_value(); }) - rows.begin());
+    };
+    const auto initial = effects();
+    const auto locked = tiers(initial);
+    REQUIRE(locked.size() == 3);
+    CHECK(locked[0].tier->status == "差 1 點啟動");
+    CHECK(locked[1].tier->kind == Kind::Locked);
+    CHECK(locked[2].tier->kind == Kind::Locked);
+    CHECK(locked[2].tier->effects.at(0).highlightValues);
+
+    state.roster.emplace(1, ChessSessionPiece{.instanceId = 1, .roleId = 10, .star = 3, .deployed = true});
+    auto middle = effects();
+    const auto active = tiers(middle);
+    REQUIRE(active.size() == 3);
+    CHECK(active[0].tier->kind == Kind::Current);
+    CHECK(active[0].tier->effects.at(0).highlightValues);
+    CHECK(active[1].text == "5 點　高階");
+    CHECK(active[1].tier->status == "下一階 · 差 1 點");
+    CHECK(active[1].tier->effects.at(0).highlightValues);
+    CHECK(active[2].tier->kind == Kind::History);
+    middle.showReplaced = true;
+    const auto expanded = tiers(middle);
+    REQUIRE(expanded.size() == 4);
+    CHECK(expanded[3].tier->kind == Kind::Replaced);
+    CHECK(expanded[3].tier->effects.at(0).text == locked[0].tier->effects.at(0).text);
+    CHECK(expanded[3].tier->effects.at(0).tone == PanelTextTone::Inactive);
+    CHECK_FALSE(expanded[3].tier->effects.at(0).highlightValues);
+    middle.showReplaced = false;
+    CHECK(tiers(middle).size() == 3);
+
+    state.roster.emplace(2, ChessSessionPiece{.instanceId = 2, .roleId = 20, .star = 1, .deployed = true});
+    auto maximum = effects();
+    const auto complete = tiers(maximum);
+    REQUIRE(complete.size() == 2);
+    CHECK(complete[0].tier->kind == Kind::Current);
+    CHECK(complete[1].tier->status == "2 點、4 點");
+    maximum.showReplaced = true;
+    CHECK(tiers(maximum).size() == 4);
+}
+
 TEST_CASE("Protagonist UI selections, character presentation, challenge overview, and replay stay aligned with backend rules",
           "[chess][gui][protagonist][replay][challenge]")
 {
