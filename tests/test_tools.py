@@ -311,6 +311,9 @@ class ToolTests(FileFixture):
         dead_img.paste((100, 50, 30, 255), (12, 8, 52, 32))
         dead_bytes = io.BytesIO()
         dead_img.save(dead_bytes, "WEBP", quality=80)
+        right_bytes = io.BytesIO()
+        dead_img.paste((60, 40, 30, 255), (52, 16, 60, 24))
+        dead_img.save(right_bytes, "WEBP", quality=80)
         with zipfile.ZipFile(pack, "w") as archive:
             archive.writestr("mirror-x", b"")
             archive.writestr("sprites@2x", b"")
@@ -319,6 +322,7 @@ class ToolTests(FileFixture):
             for i in stored:
                 archive.writestr(f"{i}.webp", image.getvalue())
             archive.writestr("dead.webp", dead_bytes.getvalue())
+            archive.writestr("dead-right.webp", right_bytes.getvalue())
         metadata = {"scale": 1.25, "poses": [
             {"frames": [0, 1], "root": [2, -2], "feet": [[-2, 1]]},
             {"frames": [4, 7], "root": [5, -6], "feet": [[-1, 0], [3, -2]]},
@@ -335,6 +339,8 @@ class ToolTests(FileFixture):
                              [f"{i}.webp" for i in stored])
             self.assertIn("dead.webp", names)
             self.assertEqual(archive.read("dead.webp")[-48:-44], b"KYS1")
+            self.assertEqual(archive.read("dead-right.webp")[-48:-44], b"KYS1")
+            self.assertNotEqual(archive.read("dead-right.webp"), archive.read("dead.webp"))
             with self.assertRaisesRegex(ValueError, "Incomplete"):
                 fighter_mirrors([n for n in names if n != "5.webp"], archive.read)
             with self.assertRaisesRegex(ValueError, "right-facing"):

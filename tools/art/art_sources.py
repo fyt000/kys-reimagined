@@ -11,7 +11,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from .art_svn import git
-from .bake_sprites import fighter_mirrors
+from .bake_sprites import DEAD_IMAGES, DEAD_POSES, fighter_mirrors
 from .convert_index_ka_to_txt import parse_index_pairs
 
 
@@ -61,8 +61,8 @@ def snapshot(folder, files):
                 frames = folder / Path(name).stem
                 frames.mkdir()
                 for n in z.namelist():
-                    if re.fullmatch(
-                        r"\d+\.webp|dead\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
+                    if n in DEAD_IMAGES or re.fullmatch(
+                        r"\d+\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
                         n,
                     ):
                         (frames / n).write_bytes(z.read(n))
@@ -79,7 +79,8 @@ def layout(data):
             for n in z.namelist()
             if re.fullmatch(r"[0-9]+\.webp", n)
         }
-        dead = sha256(z.read("dead.webp")).hexdigest() if "dead.webp" in z.namelist() else None
+        dead = {name: sha256(z.read(f"{name}.webp")).hexdigest()
+                for name in DEAD_POSES if f"{name}.webp" in z.namelist()}
         pivots = {}
         if "index.txt" in z.namelist():
             for line in z.read("index.txt").decode("utf-8-sig").splitlines():
@@ -120,7 +121,7 @@ def layout(data):
         "hashes": hashes,
         "pivots": pivots,
         "frames": frames,
-        "dead": dead,
+        **dead,
     }
 
 
@@ -182,20 +183,24 @@ def drawing(folder, frame, records, names, *, latest=False):
     return {"part": "unmatched"}
 
 
-def dead_drawing(folder, digest, records, names, *, latest=False):
+def dead_poses(asset):
+    return ((key, asset[key]) for key in DEAD_POSES if key in asset)
+
+
+def dead_drawing(folder, key, digest, records, names, *, latest=False):
     for _, part, source, playback, _ in records:
-        source_digest = source["webpSha256"].get("dead")
+        source_digest = source["webpSha256"].get(key)
         if not source_digest or (not latest and source_digest != digest):
             continue
         base = f"{folder}/{part}/"
-        if isinstance(playback, dict) and "dead.webp" in playback:
-            body = base + playback["dead.webp"]["png"]
+        if isinstance(playback, dict) and f"{key}.webp" in playback:
+            body = base + playback[f"{key}.webp"]["png"]
         else:
-            body = base + "dead.png"
+            body = base + f"{key}.png"
         if body not in names:
             raise ValueError(f"Missing body in the art sources: {body}")
         result = {"part": part, "body": body, "sourceSha256": source_digest}
-        native = base + "native.png"
+        native = base + ("native.png" if key == "dead" else "native-right.png")
         if native in names:
             result["native"] = native
         return result
@@ -221,11 +226,10 @@ def resolve_fighter(folder, pack, records, names, *, latest=False):
         "different": [i for i, f in frames.items() if i == f["stored"]
                       and f.get("sourceSha256") != f["sha256"]],
     }
-    has_dead_source = latest and any("dead" in source["webpSha256"] for _, _, source, _, _ in records)
-    if pack.get("dead") is not None or has_dead_source:
-        dead = {"sha256": pack.get("dead")}
-        dead.update(dead_drawing(folder, pack.get("dead"), records, names, latest=latest))
-        result["dead"] = dead
+    for key in DEAD_POSES:
+        if key in pack or (latest and any(key in source["webpSha256"] for _, _, source, _, _ in records)):
+            digest = pack.get(key)
+            result[key] = dict(dead_drawing(folder, key, digest, records, names, latest=latest), sha256=digest)
     return result
 
 
@@ -269,9 +273,9 @@ def lookup(root, scope, files, *, latest=False):
         for frame in asset["frames"].values():
             if "body" in frame:
                 frame["drawingSha256"] = drawing_hash(frame.get("native", frame["body"]))
-        if asset.get("dead") and "body" in asset["dead"]:
-            dead = asset["dead"]
-            dead["drawingSha256"] = drawing_hash(dead.get("native", dead["body"]))
+        for _, dead in dead_poses(asset):
+            if "body" in dead:
+                dead["drawingSha256"] = drawing_hash(dead.get("native", dead["body"]))
         result[folder] = asset
     return result
 
@@ -281,13 +285,8 @@ def matched(result):
         item.get("same", True) and item.get("runtimeSame", True)
         and not item.get("absent") and not item.get("different")
         and "unmatched" not in item.get("matches", {})
-        and (
-            "dead" not in item
-            or (
-                item["dead"].get("part") != "unmatched"
-                and item["dead"].get("sourceSha256") == item["dead"].get("sha256")
-            )
-        )
+        and all(dead.get("part") != "unmatched" and dead.get("sourceSha256") == dead.get("sha256")
+                for _, dead in dead_poses(item))
         for item in result.values()
     )
 
@@ -306,18 +305,18 @@ def show_sources(result):
             counts = ", ".join(f"{key} {len(ids)}" for key, ids in item["matches"].items())
             stored = sum(map(len, item["matches"].values()))
             mirrored = len(item["frames"]) - stored
-            dead = item.get("dead")
-            dead_note = f" | dead {dead['part']}" if dead else ""
+            dead_note = "".join(f" | {key} {dead['part']}" for key, dead in dead_poses(item))
             print(f"  {folder} | {item['density']}x {item['format']} | {stored} stored, "
                   f"{mirrored} mirrored | {counts}{dead_note}")
             if "unmatched" in item["matches"]:
                 print("  REFERENCE ONLY for unmatched frames. Use the game reference.")
             elif item.get("different"):
                 print("  Game WebPs differ from the latest originals at", *item["different"])
-            if dead and dead.get("part") == "unmatched":
-                print("  REFERENCE ONLY for unmatched dead pose. Use the game reference.")
-            elif dead and dead.get("sourceSha256") != dead.get("sha256"):
-                print("  Game dead.webp differs from the latest original")
+            for key, dead in dead_poses(item):
+                if dead.get("part") == "unmatched":
+                    print(f"  REFERENCE ONLY for unmatched {key} pose. Use the game reference.")
+                elif dead.get("sourceSha256") != dead.get("sha256"):
+                    print(f"  Game {key}.webp differs from the latest original")
 
 
 def show_frame(asset, number):

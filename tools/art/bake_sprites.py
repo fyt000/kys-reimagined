@@ -18,6 +18,8 @@ from zipfile import ZipFile
 # RIFF extension, little endian. Coordinates are pixels relative to the cropped
 # image, except for the crop rectangle itself (in the original canvas).
 CHUNK = struct.Struct("<4sI14H3f")
+DEAD_POSES = ("dead", "dead-right")
+DEAD_IMAGES = tuple(f"{name}.webp" for name in DEAD_POSES)
 
 
 def shadow_geometry(alpha):
@@ -342,7 +344,7 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
                         if hd or index in effects:
                             slot = index % period if period else index
                             data = bake_frame(data, fighter, masks.get(slot), limits.get(slot))
-                    elif hd and entry.filename == "dead.webp":
+                    elif hd and entry.filename in DEAD_IMAGES:
                         data = bake_frame(data, True)
                 baked.writestr(entry, data)
         os.replace(path, output)
@@ -356,7 +358,7 @@ def check_alias(alias, canonical):
     with ZipFile(alias) as a, ZipFile(canonical) as b:
         def artwork(pack):
             return {n: pack.read(n) for n in pack.namelist()
-                    if n in ("sprites@2x", "mirror-x", "index.txt", "fightframe.txt", "dead.webp")
+                    if n in ("sprites@2x", "mirror-x", "index.txt", "fightframe.txt", *DEAD_IMAGES)
                     or re.fullmatch(r"\d+\.webp", n)}
         if artwork(a) != artwork(b):
             raise ValueError(f"Fighter alias {alias} differs from {canonical}. Split its calibration.")

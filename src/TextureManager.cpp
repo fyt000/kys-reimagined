@@ -847,14 +847,15 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     const bool hasDead = isFightGroup(info_.path) && (hasRootFile(files, "dead.webp") || hasRootFile(files, "dead.png"));
     if (hasDead)
     {
+        const bool hasRightPose = hasRootFile(files, "dead-right.webp") || hasRootFile(files, "dead-right.png");
         for (int i = 0; i < 2; ++i)
         {
             if (!dead_[i]) dead_[i] = new TextureWarpper();
             auto* sprite = dead_[i];
             sprite->group_info_ = &info_;
             sprite->num_ = -1;
-            sprite->named_source_ = "dead";
-            sprite->mirrored_override_ = (i == 1);
+            sprite->named_source_ = i == 1 && hasRightPose ? "dead-right" : "dead";
+            sprite->mirrored_override_ = i == 1 && !hasRightPose;
             sprite->center_anchor_ = true;
             if (!sprite->tex[0] && !sprite->isUploadPending())
             {

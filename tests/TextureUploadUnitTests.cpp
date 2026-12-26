@@ -10,11 +10,14 @@
 #include "WorldRenderSize.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <zlib.h>
 #include <array>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -23,6 +26,35 @@ TEST_CASE("Asset keys and frame metadata preserve UTF-8 paths and signed offsets
     CHECK(FileUtil::normalizeAssetPath("Fight\\武功/ABC.WebP") == "fight/武功/abc.webp");
     CHECK(FileUtil::findIntegers("frame-12, +004, --7\r\n0") == std::vector<int>{-12, 4, -7, 0});
     CHECK(FileUtil::findIntegers("no-id").empty());
+}
+
+TEST_CASE("Fallen fighters use a dedicated right pose when present", "[texture][fighter]")
+{
+    struct Fixture : TextureGroup
+    {
+        using TextureGroup::populateMetadata;
+        std::filesystem::path root = std::filesystem::path("tmp") /
+            ("fallen-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ~Fixture() { std::filesystem::remove_all(root); }
+    } group;
+    TextureWarpper left, right;
+    group.dead_ = {&left, &right};
+    const auto path = group.root / "fight" / "fight001";
+    std::filesystem::create_directories(path);
+    std::ofstream(path / "dead.webp").put('L');
+    std::ofstream(path / "sprites@2x").close();
+    const bool dedicated = GENERATE(false, true);
+    if (dedicated) std::ofstream(path / "dead-right.webp").put('R');
+    group.populateMetadata(path.generic_string(), 1);
+    REQUIRE(group.deadSprite(false) == &left);
+    REQUIRE(group.deadSprite(true) == &right);
+    CHECK(left.sourceBase() == "dead");
+    CHECK_FALSE(left.mirrored());
+    CHECK(right.sourceBase() == (dedicated ? "dead-right" : "dead"));
+    CHECK(right.mirrored() == !dedicated);
+    CHECK(right.pixelsPerUnit == 2);
+    CHECK(right.center_anchor_);
+    CHECK(group.getTextureCount() == 0);
 }
 
 TEST_CASE("Fight sprite density keeps atlas sampling separate from anchored layout", "[texture]")

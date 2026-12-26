@@ -580,8 +580,8 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
         auto selection = filterGroupTextures(metadata->group_, spriteFilter);
         if (!spriteFilter)
         {
-            for (bool mirror : {false, true})
-                if (auto* dead = metadata->deadSprite(mirror)) selection.push_back(dead);
+            for (bool headOnRight : {false, true})
+                if (auto* dead = metadata->deadSprite(headOnRight)) selection.push_back(dead);
         }
         co_await loads.loadTextures(step, std::move(selection), policy, whiteMasks);
         if (onUploaded && loads.running())

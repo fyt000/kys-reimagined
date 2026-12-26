@@ -196,7 +196,7 @@ def review(folder, game, record, changed, *, export):
     check_group(scope, files)
     assets = sources.lookup(art, scope, files, latest=True)
     if any(a.get("absent") or "unmatched" in a.get("matches", {})
-           or a.get("dead", {}).get("part") == "unmatched" for a in assets.values()):
+           or any(dead["part"] == "unmatched" for _, dead in sources.dead_poses(a)) for a in assets.values()):
         raise ValueError("Missing pack or source mapping. Review the game and SVN frame IDs.")
     if record["kind"] == "item":
         updates = {game / paths[0]: art_export.item(art / assets[scope[0]]["master"])}

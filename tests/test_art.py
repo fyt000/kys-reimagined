@@ -829,24 +829,32 @@ class WorkingCopyTests(unittest.TestCase):
     def test_dead_pose_export_alias_sync_and_revert(self):
         dead_png = picture((80, 120, 40, 255), size=24)
         dead_webp = picture((80, 120, 40, 255), size=24, fmt="WEBP", method=6)
-        dead_source = {"priority": 10, "webpSha256": {"dead": sha256(dead_webp).hexdigest()}}
+        right_webp = picture("orange", size=24, fmt="WEBP", method=6)
+        poses = {"dead.webp": dead_webp, "dead-right.webp": right_webp}
+        dead_source = {"priority": 10, "webpSha256": {
+            Path(name).stem: sha256(data).hexdigest() for name, data in poses.items()
+        }}
         seed = self.root / "seed"
         for number in ("123", "456"):
             part = seed / f"Fighters/{number}/dead"
             self.write(part / "dead.png", dead_png)
             self.write(part / "native.png", picture((80, 120, 40, 255), size=48))
+            self.write(part / "dead-right.png", picture("orange", size=24))
+            self.write(part / "native-right.png", picture("orange", size=48))
             self.write(part / "source.json", json.dumps(dead_source).encode())
             self.lib.run("add", f"Fighters/{number}/dead", cwd=seed)
             zip_path = self.game / f"assets/resource/fight/fight{number}.zip"
-            zip_path.write_bytes(art_export.repack(zip_path.read_bytes(), {"dead.webp": dead_webp}))
+            zip_path.write_bytes(art_export.repack(zip_path.read_bytes(), poses))
         self.lib.run("commit", "-m", "add dead poses", cwd=seed)
         self.git("-C", self.game, "commit", "-qam", "add dead poses")
 
         inspect_out = self.command(self.game, "inspect", "fighter", "456")
         self.assertIn("dead dead", inspect_out)
+        self.assertIn("dead-right dead", inspect_out)
         self.assertNotIn("differs", inspect_out)
 
         folder = self.checkout(self.game, "fighter", "456")
+        self.assertEqual((folder / "Game/fight456/dead-right.webp").read_bytes(), right_webp)
         root = folder / "Art"
         body = root / "Fighters/456/dead/dead.png"
         native = root / "Fighters/456/dead/native.png"
@@ -863,6 +871,16 @@ class WorkingCopyTests(unittest.TestCase):
         for head in ("123", "456"):
             with ZipFile(self.game / f"assets/resource/fight/fight{head}.zip") as z:
                 self.assertEqual(z.read("dead.webp"), expected_webp)
+                self.assertEqual(z.read("dead-right.webp"), right_webp)
+        (body.parent / "native-right.png").write_bytes(picture("blue", size=48))
+        with self.assertRaisesRegex(ValueError, "Update the packed dead-right pose"):
+            self.command(self.game, "export", folder.name)
+        (body.parent / "dead-right.png").write_bytes(picture("blue", size=24))
+        self.command(self.game, "export", folder.name)
+        for head in ("123", "456"):
+            with ZipFile(self.game / f"assets/resource/fight/fight{head}.zip") as z:
+                self.assertEqual(z.read("dead.webp"), expected_webp)
+                self.assertEqual(z.read("dead-right.webp"), picture("blue", size=24, fmt="WEBP", method=6))
         self.command(self.game, "check", folder.name)
         self.command(self.game, "commit", folder.name, "-m", "recolor dead pose")
         self.assertFalse(self.lib.locks())

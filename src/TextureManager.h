@@ -242,9 +242,9 @@ public:
     std::string getFileContent(const std::string& filename);
 
     int getTextureCount() const { return static_cast<int>(group_.size()); }
-    TextureWarpper* deadSprite(bool mirror) const
+    TextureWarpper* deadSprite(bool headOnRight) const
     {
-        auto* sprite = dead_[mirror ? 1 : 0];
+        auto* sprite = dead_[headOnRight ? 1 : 0];
         return sprite && sprite->hasImage ? sprite : nullptr;
     }
 
