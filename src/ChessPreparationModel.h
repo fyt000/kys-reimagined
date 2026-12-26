@@ -5,7 +5,6 @@
 #include "ChessGameContent.h"
 #include "ChessRoleDefinition.h"
 #include "ChessCombo.h"
-#include "ChessManagementRules.h"
 #include "ChessProtagonist.h"
 #include "ChessRewardRules.h"
 #include "UiGestures.h"
@@ -53,8 +52,7 @@ inline bool chessProtagonistHasLessonChoice(
 
 inline bool chessTalentNeedsAttention(const ChessSessionState& state, const ChessGameContent& content)
 {
-    return ChessManagementRules::legendaryShopUnlocked(state, content)
-        || chessAllianceChoiceAvailable(state, content)
+    return chessAllianceChoiceAvailable(state, content)
         || (state.talent == ChessTalentId::Protagonist && !chessProtagonistChoices(state, content).empty());
 }
 

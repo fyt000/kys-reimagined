@@ -252,7 +252,7 @@ int eventCount(const std::vector<ChessSemanticEvent>& events, ChessSemanticEvent
 }
 }
 
-TEST_CASE("talent header highlights the shared shop but not late bloomer progression", "[chess][talent]")
+TEST_CASE("talent header ignores the shared shop and late bloomer progression", "[chess][talent]")
 {
     const auto content = talentContent();
     ChessSessionState state;
@@ -260,9 +260,10 @@ TEST_CASE("talent header highlights the shared shop but not late bloomer progres
     state.fight = 4;
     CHECK_FALSE(chessTalentNeedsAttention(state, *content));
     state.fight = 5;
-    CHECK(chessTalentNeedsAttention(state, *content));
+    REQUIRE(ChessManagementRules::legendaryShopUnlocked(state, *content));
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
     state.talent = ChessTalentId::LateBloomer;
-    CHECK(chessTalentNeedsAttention(state, *content));
+    CHECK_FALSE(chessTalentNeedsAttention(state, *content));
     state.fight = 4;
     auto& piece = state.roster[1];
     piece.star = 3;

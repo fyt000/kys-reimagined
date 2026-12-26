@@ -65,6 +65,7 @@ private:
     CampaignEnemyPrefetch enemyPrefetch_;
     std::vector<int> managementPrefetchedHeadIds_;
     UiSignal encounterStarted_;
+    bool legendaryShopVisited_{};
     bool battleEncounterActive_{};
     bool resumeReplay_{};
 };

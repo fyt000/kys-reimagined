@@ -453,6 +453,7 @@ UiTask<> ChessGuiSessionAdapter::showEquipmentInventory(UiFlow& ui)
 
 UiTask<> ChessGuiSessionAdapter::chooseLegendary(UiFlow& ui)
 {
+    legendaryShopVisited_ = true;
     const auto& content = session_.content();
     const int price = content.balance().legendaryShop.price;
     ChessSelectionPosition position;
@@ -996,7 +997,7 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
         if (session_.state().fight == legendaryShop.unlockFight)
         {
             const auto message = std::format(
-                "神兵商店已開放\n\n少俠已闖過第{}關。從「裝備」進入神兵商店，即可選購傳說裝備，每件{}金。",
+                "神兵商店已開放\n\n少俠已闖過第{}關。在整備畫面點選「商店」旁的「神兵商店」，即可選購傳說裝備，每件{}金。",
                 legendaryShop.unlockFight, legendaryShop.price);
             co_await showChessMessage(ui, message, 32, true);
         }

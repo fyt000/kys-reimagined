@@ -1036,6 +1036,22 @@ void ChessPreparationScreen::shop()
 {
     panel(shop_);
     label("商店", 24, shop_.x + 12, shop_.y + 16, gold);
+    UiRect pagerFrame{shop_.x + 150, shop_.y + 6, 200, 44};
+    if (observation_.legendaryShopUnlocked)
+    {
+        const UiRect frame{shop_.x + 80, shop_.y + 6, 212, 44};
+        auto& legendary = button("legendary-shop", frame,
+            std::format("神兵商店 · {} 金", session_.content().balance().legendaryShop.price),
+            menu(&Controller::chooseLegendary),
+            {.tooltip = "購買傳說裝備", .treatment = Treatment::Action, .color = gold, .icon = Icon::Sword, .iconSize = 24});
+        if (!controller_.legendaryShopVisited_)
+        {
+            const auto blue = chessShopRowOutlineStyle(ChessShopRowEmphasis::Owned).color;
+            fill(frame, {blue.r, blue.g, blue.b, 48}, Spacing::controlCorner);
+            legendary.attention = blue;
+        }
+        pagerFrame.x = frame.x + frame.w + Spacing::gap;
+    }
     const int cost = observation_.freeShopRefreshAvailable ? 0 : session_.content().balance().refreshCost;
     auto& refresh = button("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, cost ? std::format("{} 金", cost) : "免費",
         command({.type = ChessActionType::RefreshShop}, "商店已刷新"),
@@ -1053,7 +1069,7 @@ void ChessPreparationScreen::shop()
     constexpr int capacity = 6;
     const int count = int(observation_.shop.size());
     shopPages_.layout(count, capacity);
-    pager({shop_.x + 150, shop_.y + 6, 200, 44}, shopPages_, "shop");
+    pager(pagerFrame, shopPages_, "shop");
     auto offers = UiGeometry::inset(shop_, 12, 10);
     UiGeometry::takeTop(offers, 42);
     if (count == 0)
@@ -1879,7 +1895,7 @@ void ChessPreparationScreen::informationInspector()
         }
 
         const auto presentation = buildChessTalentPresentation(cfg, observation_.talent);
-        const int actionReserve = (shopUnlocked || canChoose || canDiscipline || canLesson) ? 64 : 0;
+        const int actionReserve = (canChoose || canDiscipline || canLesson) ? 64 : 0;
         const int tableBottom = inspector_.y + inspector_.h - 12 - actionReserve;
         UiRect table{x, bodyTop, width, std::max(80, tableBottom - bodyTop)};
         ChessTalentTable facts(presentation, width, Type::body);
@@ -1898,9 +1914,6 @@ void ChessPreparationScreen::informationInspector()
                 { .tooltip = "選定後永久生效，無法更換", .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark });
         else if (canDiscipline || canLesson)
             protagonistActions({x, inspector_.y + inspector_.h - 64, width, 52}, canDiscipline, canLesson);
-        else if (shopUnlocked)
-            button("talent-shop", { x, inspector_.y + inspector_.h - 64, width, 52 }, "進入神兵商店", menu(&Controller::chooseLegendary),
-                { .tooltip = "購買傳說裝備", .treatment = Treatment::Action, .color = gold, .icon = Icon::Sword });
     }
 }
 
