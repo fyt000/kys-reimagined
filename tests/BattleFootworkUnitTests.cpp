@@ -109,6 +109,20 @@ TEST_CASE("Footwork needs a sustained approach and room before contact", "[battl
         pause();
         CHECK(motion.weight == 0);
     }
+    SECTION("Only travel above a third of a tile per tick triggers a burst")
+    {
+        advance(16);
+        advance(16);
+        advance(16);
+        REQUIRE(motion.weight > 0);
+        CHECK_FALSE(motion.fast);
+        advance(17);
+        advance(17);
+        REQUIRE(motion.fast);
+        CHECK(motion.weight > 0);
+        advance(16);
+        CHECK_FALSE(motion.fast);
+    }
     SECTION("A rapid movement dash returns to stepping when it slows")
     {
         for (int i = 4; i >= 0; --i)

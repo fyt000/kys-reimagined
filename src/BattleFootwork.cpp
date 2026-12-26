@@ -80,7 +80,7 @@ void BattleFootwork::advance(const KysChess::Battle::BattleRuntimeUnitRecord& un
     const float closing = std::exchange(previousRange, range) - range;
     const float gap = range - float(unit.reach);
     if (gap <= 0) return reset();
-    const bool burst = travel > tile * (5.f / 12.f);
+    const bool burst = travel > tile / 3.f;
     if (distance < 0)
     {
         // Opposing micro-adjustments cancel. Near attack range require a
