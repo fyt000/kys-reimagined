@@ -253,7 +253,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
             else if (preview.star < 3 && piece->protagonist->ultimate.comboId == combo.id) pendingStar = 3;
         }
         if (contributes && progress.active)
-            loadout.activeComboRules.push_back(combo.thresholds[progress.activeThresholdIndex].rules);
+            loadout.addCombo(combo.thresholds[progress.activeThresholdIndex].rules, progress.weaponShares, piece->instanceId);
         if (combo.isNpcOnly || (!contributes && !pendingStar && !std::ranges::contains(combo.memberRoleIds, roleId)))
             continue;
         const auto metadata = chessComboMetadata(content, combo, progress.physicalCount, progress.effectiveCount,

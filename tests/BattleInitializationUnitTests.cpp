@@ -103,6 +103,27 @@ void addInitializedRuntimeTestUnit(
 
 }  // namespace
 
+TEST_CASE("A shared weapon grants both named exclusives on both wielders at battle start",
+    "[battle][initialization][yue-sword]")
+{
+    BattleSetup setup;
+    setup.units = {fighter(0, 10), fighter(1, 20), fighter(2, 10, 1)};
+    setup.units[1].weaponId = 700;
+    std::uint64_t next = 1;
+    setup.comboDefinitions.push_back({7, "雙劍", {10, 20},
+        {gameplayThreshold(2, "[{類型: 一劍雙傳, 武器ID: 700}]", next)}});
+    setup.equipmentSynergies.push_back({{10}, 700, {},
+        gameplayThreshold(1, "[{類型: 探海斬蛟, 威力百分比: 43}]", next).rules});
+    setup.equipmentSynergies.push_back({{20}, 700, {},
+        gameplayThreshold(1, "[{類型: 開場內力, 內力百分比: 78}, {類型: 驚鴻一現, 返回幀數: 9}]", next).rules});
+    const auto runtime = startBattle(setup);
+    for (int id : {0, 1, 2})
+    {
+        CHECK(effectAdjustedAttribute(runtime, id, BattleAttribute::DodgeCounterPower, 0) == (id == 2 ? 0 : 43));
+        CHECK(runtime.units.require(id).vitals.mp == (id == 2 ? 0 : 78));
+    }
+}
+
 TEST_CASE("Opening shields and protection carry over to clones with new source identities",
     "[battle][initialization][clone]")
 {

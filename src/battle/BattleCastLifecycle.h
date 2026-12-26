@@ -55,6 +55,7 @@ enum class CastOriginKind
     Echo,
     Reflection,
     AssistedAttack,
+    DodgeCounter,
 };
 
 enum class BattleAttackOriginKind

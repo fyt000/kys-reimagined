@@ -100,7 +100,7 @@ void populateAbilities(const ChessGameContent& content, const PreparedChessBattl
                 continue;
             const auto combo = std::ranges::find(content.combos(), synergy.id, &ComboDef::id);
             assert(combo != content.combos().end());
-            loadout.activeComboRules.push_back(combo->thresholds[synergy.activeThresholdIndex].rules);
+            loadout.addCombo(combo->thresholds[synergy.activeThresholdIndex].rules, synergy.weaponShares, unit.unitId);
         }
         unit.disguised = loadout.disguised();
         unit.abilities = chessAbilitiesForRoleStar(content, *content.role(unit.roleId),

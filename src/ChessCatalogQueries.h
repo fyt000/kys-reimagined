@@ -98,6 +98,25 @@ struct ChessAbilityLoadout
     bool statsIncludeLoadoutBonuses = false;
     std::optional<int> attackSpeedBonusPct;
     const ChessProtagonist* protagonist{};
+    ChessWeaponShare weaponShare;
+
+    void addCombo(std::span<const EffectRule> rules, std::span<const ChessWeaponShare> shares, int unitId)
+    {
+        activeComboRules.push_back(rules);
+        const auto share = std::ranges::find(shares, unitId, &ChessWeaponShare::unitId);
+        if (share != shares.end()) weaponShare = *share;
+    }
+
+    std::array<int, 3> combatEquipment() const
+    {
+        const auto [weapon, armor] = equipmentItemIds;
+        return {weapon, armor, weaponShare.partnerWeaponId == weapon ? -1 : weaponShare.partnerWeaponId};
+    }
+
+    bool appliesExclusive(std::span<const int> owners, int itemId, int roleId) const
+    {
+        return weaponShare.appliesExclusive(owners, itemId, roleId, equipmentItemIds[0], equipmentItemIds[1], disguised());
+    }
 };
 
 struct ChessRoleMetadata

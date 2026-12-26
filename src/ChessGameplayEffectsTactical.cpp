@@ -484,6 +484,40 @@ struct TransferRescue : EffectFields
     }
 };
 
+struct ShareWeapons : EffectFields
+{
+    static constexpr std::string_view Name = "一劍雙傳";
+    int 武器ID = field({"武器ID", 0, 1000000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::ShareWeapons, 2, 武器ID}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        if (style == EffectDescriptionStyle::Compact)
+            return "任一人裝備越女劍時，兩人共享武器戰鬥效果及彼此的專屬效果";
+        return "韓小瑩與阿青同時出戰且任一人裝備越女劍時，兩人共享兩把武器的戰鬥效果及彼此的武器專屬效果。"
+            "相同武器只生效一次，防具與羈絆點數不共享";
+    }
+};
+
+struct DodgeCounter : EffectFields
+{
+    static constexpr std::string_view Name = "探海斬蛟";
+    int 威力百分比 = field({"威力百分比", 1, 1000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {EffectRule{.actions = {ModifyAttributeAction{.attribute = BattleAttribute::DodgeCounterPower,
+            .amount = EffectNumber{.flat = 威力百分比}, .operation = AttributeOperation::PercentagePointAdd}}}};
+    }
+    std::string describe(EffectDescriptionContext) const
+    {
+        return std::format("探海斬蛟：成功閃避後，立即以普攻{}%威力反擊攻擊者。反擊不會引發連環反擊", 威力百分比);
+    }
+};
+
 struct SynergyTier
 {
     SynergyMechanic mechanic;
@@ -634,6 +668,8 @@ void appendTacticalEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<WeakenStrongestEnemies>());
     entries.push_back(registration<PeriodicFreeUltimate>());
     entries.push_back(registration<TransferRescue>());
+    entries.push_back(registration<ShareWeapons>());
+    entries.push_back(registration<DodgeCounter>());
     entries.push_back(registration<SynergyEffect<Disguise2>>());
     entries.push_back(registration<SynergyEffect<Feud2>>());
     entries.push_back(registration<SynergyEffect<Feud4>>());

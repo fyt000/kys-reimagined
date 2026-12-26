@@ -8,6 +8,9 @@
 namespace KysChess::Battle::CoreDetail
 {
 
+void queueDodgeCounter(BattleRuntimeState& state, BattleFrameContext& frame,
+    const BattleAttackHit& hit, int powerPct);
+
 void queueFreeChildCast(
     BattleRuntimeState& state,
     BattleFrameContext& frame,

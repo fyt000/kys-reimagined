@@ -589,6 +589,11 @@ TypedHitResult resolveTypedHitEvent(
     const bool areaMiss = canMiss && tryResolveAreaMiss(state, event, frame.output.logEvents);
     if (areaMiss || (canMiss && tryResolveDodgeHit(state, event, frame.output.logEvents, frame.output.visualEvents)))
     {
+        if (!areaMiss && event.provenance.cast.origin != CastOriginKind::DodgeCounter)
+        {
+            const int power = effectAdjustedAttribute(state, event.unitId, BattleAttribute::DodgeCounterPower, 0, attackerId);
+            if (power > 0) CoreDetail::queueDodgeCounter(state, frame, event, power);
+        }
         settle();
         return areaMiss ? TypedHitResult::AreaMiss : TypedHitResult::NoFollowUp;
     }

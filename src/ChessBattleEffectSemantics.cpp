@@ -159,6 +159,7 @@ BattleAttributeInfo battleAttributeInfo(BattleAttribute attribute)
     case SkillReflectPercent: return {BattleTerms::skillDamageReturnRatio, true};
     case CounterUltimateBlockChance: return {"格擋反擊機率", true};
     case CriticalAfterDodge: return {"閃避後暴擊率", true};
+    case DodgeCounterPower: return {"探海斬蛟威力", true};
     case DashChance: return {"突進率", true};
     }
     std::unreachable();

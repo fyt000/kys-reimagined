@@ -119,6 +119,7 @@ inline BattleEffectIcon battleInspectorAttributeIcon(BattleAttribute attribute)
     case BattleAttribute::MpRecoveryBonus: return BattleEffectIcon::TrueQi;
     case BattleAttribute::ProjectileReflectChance:
     case BattleAttribute::SkillReflectPercent:
+    case BattleAttribute::DodgeCounterPower:
     case BattleAttribute::CounterUltimateBlockChance: return BattleEffectIcon::SwordGuard;
     case BattleAttribute::GuaranteedHit: return BattleEffectIcon::SevenStarMark;
     case BattleAttribute::Speed:

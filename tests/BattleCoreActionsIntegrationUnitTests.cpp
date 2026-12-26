@@ -15,6 +15,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -474,6 +475,47 @@ TEST_CASE("Blink teleports at release and flanks follow the new facing", "[battl
             CHECK(direction.x * left.x + direction.y * left.y == Catch::Approx(side * 0.5));
         }
     }
+}
+
+TEST_CASE("Returning blink converts only the opening ultimate into a ring",
+    "[battle][core][blink][yue-sword]")
+{
+    const auto form = GENERATE(BattleAttackForm::Melee, BattleAttackForm::Ranged,
+        BattleAttackForm::Chain, BattleAttackForm::Fan, BattleAttackForm::Ring);
+    const Pointf start{2304, 720};
+    auto state = testBattle({runtimeUnitSnapshot(0, 0, 1000, start),
+        runtimeUnitSnapshot(1, 1, 10000, {2304, 2232}),
+        runtimeUnitSnapshot(2, 1, 10000, {2304, 2376})});
+    auto& plan = configureActionPlan(state);
+    plan.ultimateSkill.form = form;
+    auto& caster = state.units.require(0);
+    caster.vitals.mp = caster.vitals.maxMp;
+    caster.animation = {};
+    state.movement.terrain.resize(64);
+    for (auto& unit : state.units.all()) unit.stats.speed = 0;
+    state.effectRules.append(testOwnerRuleBinding(state, 0, 52),
+        namedRules("[{類型: 驚鴻一現, 返回幀數: 4}]"));
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    const auto release = runToRelease(state);
+    REQUIRE(hasVisualEvent(release, BattleVisualEventType::BlinkDeparture));
+    REQUIRE(state.attacks.active.size() == 1);
+    const auto& wave = state.attacks.active.front().state;
+    CHECK(wave.attackForm == BattleAttackForm::Ring);
+    CHECK(wave.skillId == plan.ultimateSkill.id);
+    CHECK(wave.remainingBounces == 0);
+    CHECK(wave.sharedMeleeSplashCount == 0);
+    CHECK(wave.additionalHitStrengthPcts.empty());
+    CHECK(pointDistance(wave.travelOrigin, caster.motion.position) < 1);
+    for (int i = 0; i < 4; ++i) runBattleFrame(state);
+    CHECK(pointDistance(caster.motion.position, start) < 1);
+    caster.animation = {};
+    caster.vitals.mp = caster.vitals.maxMp;
+    state.units.setPosition(1, start + Pointf{90, 0}, state.gridTransform);
+    runBattleFrame(state);
+    REQUIRE(caster.pendingCast);
+    CHECK(caster.pendingCast->skillPlan.form == form);
+    CHECK_FALSE(hasVisualEvent(runToRelease(state), BattleVisualEventType::BlinkDeparture));
 }
 
 TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave at release",

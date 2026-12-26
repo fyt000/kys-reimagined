@@ -119,6 +119,7 @@ ChessComboProgress chessComboProgress(
     progress.isAntiCombo = combo.isAntiCombo;
     progress.starSynergyBonus = combo.starSynergyBonus;
     progress.contributions = resolved.contributions;
+    progress.weaponShares = resolved.weaponShares;
     progress.requiredCounts = resolved.requiredCounts;
     if (!combo.thresholds.empty())
     {

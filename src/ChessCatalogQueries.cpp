@@ -210,7 +210,7 @@ StaticLoadoutCastProfile loadoutStaticCastProfile(
     profile.statsIncludeLoadoutBonuses = loadout.statsIncludeLoadoutBonuses;
     for (const auto rules : loadout.activeComboRules)
         accumulateStaticCastProfile(rules, profile);
-    for (const int itemId : loadout.equipmentItemIds)
+    for (const int itemId : loadout.combatEquipment())
     {
         if (itemId < 0) continue;
         const auto item = std::ranges::find(content.equipment(), itemId, &EquipmentDef::itemId);
@@ -219,8 +219,7 @@ StaticLoadoutCastProfile loadoutStaticCastProfile(
     }
     for (const auto& synergy : content.equipmentSynergies())
     {
-        if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
-            && appliesExclusiveEquipmentBonus(synergy.roleIds, roleId, loadout.disguised()))
+        if (loadout.appliesExclusive(synergy.roleIds, synergy.equipmentId, roleId))
             accumulateStaticCastProfile(synergy.rules, profile);
     }
     if (loadout.neigongIds)
@@ -243,7 +242,7 @@ const CastDeliveryAction* loadoutRangeOverride(
     // Matches battle effect-source priority, previewing only unconditional range conversions.
     for (const auto rules : loadout.activeComboRules)
         if (const auto* cast = castRangeOverride(rules, ultimate)) return cast;
-    for (const int itemId : loadout.equipmentItemIds)
+    for (const int itemId : loadout.combatEquipment())
     {
         if (itemId < 0) continue;
         const auto item = std::ranges::find(content.equipment(), itemId, &EquipmentDef::itemId);
@@ -252,8 +251,7 @@ const CastDeliveryAction* loadoutRangeOverride(
     }
     for (const auto& synergy : content.equipmentSynergies())
     {
-        if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
-            && appliesExclusiveEquipmentBonus(synergy.roleIds, roleId, loadout.disguised()))
+        if (loadout.appliesExclusive(synergy.roleIds, synergy.equipmentId, roleId))
             if (const auto* cast = castRangeOverride(synergy.rules, ultimate)) return cast;
     }
     if (loadout.neigongIds)

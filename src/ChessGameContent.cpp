@@ -542,7 +542,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     typed.conversionPct, typed.healingWindowFrames, typed.healingMaxHpPct);
             else if constexpr (std::is_same_v<T, ConfigureSynergyAction>)
                 return stateHash(11,
-                    static_cast<int>(typed.mechanic), typed.tier);
+                    static_cast<int>(typed.mechanic), typed.tier, typed.requiredWeaponId);
             else
                 static_assert(false, "Unhandled action hash");
         },

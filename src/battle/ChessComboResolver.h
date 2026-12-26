@@ -63,6 +63,22 @@ struct ChessComboResolverDefinition
     bool isAntiCombo = false;
     bool starSynergyBonus = false;
     std::vector<int> disguiseThresholdIndices;
+    int requiredWeaponId = -1;
+};
+
+struct ChessWeaponShare
+{
+    int unitId = -1;
+    int partnerRoleId = -1;
+    int partnerWeaponId = -1;
+
+    bool appliesExclusive(std::span<const int> owners, int itemId, int roleId, int weapon, int armor, bool disguised) const
+    {
+        const bool own = itemId == weapon || itemId == armor;
+        const bool shared = partnerRoleId >= 0 && (itemId == weapon || itemId == partnerWeaponId);
+        return (own && disguised) || ((own || shared) && std::ranges::contains(owners, roleId))
+            || (shared && std::ranges::contains(owners, partnerRoleId));
+    }
 };
 
 struct ResolvedChessCombo
@@ -76,6 +92,7 @@ struct ResolvedChessCombo
     bool isAntiCombo = false;
     std::vector<ResolvedChessComboContribution> contributions;
     std::vector<int> requiredCounts;
+    std::vector<ChessWeaponShare> weaponShares;
 };
 
 // Equipment can qualify just one of several copies of the same role.
@@ -87,14 +104,20 @@ inline bool comboHasContributor(const auto& combo, int unitId)
     });
 }
 
-inline int synergyTier(std::span<const EffectRule> rules, SynergyMechanic mechanic)
+inline const ConfigureSynergyAction* synergyAction(std::span<const EffectRule> rules, SynergyMechanic mechanic)
 {
     for (const auto& rule : rules)
         for (const auto& action : rule.actions)
             if (const auto* synergy = std::get_if<ConfigureSynergyAction>(&action);
                 synergy && synergy->mechanic == mechanic)
-                return synergy->tier;
-    return 0;
+                return synergy;
+    return nullptr;
+}
+
+inline int synergyTier(std::span<const EffectRule> rules, SynergyMechanic mechanic)
+{
+    const auto* action = synergyAction(rules, mechanic);
+    return action ? action->tier : 0;
 }
 
 inline std::vector<ChessComboResolverDefinition> chessComboResolverDefinitions(const auto& combos)
@@ -113,6 +136,8 @@ inline std::vector<ChessComboResolverDefinition> chessComboResolverDefinitions(c
         {
             if (synergyTier(threshold.rules, SynergyMechanic::Disguise))
                 definition.disguiseThresholdIndices.push_back(static_cast<int>(definition.thresholdCounts.size()));
+            if (const auto* sharing = synergyAction(threshold.rules, SynergyMechanic::ShareWeapons))
+                definition.requiredWeaponId = sharing->requiredWeaponId;
             definition.thresholdCounts.push_back(threshold.count);
         }
     }

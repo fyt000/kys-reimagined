@@ -33,6 +33,46 @@ using namespace KysChess::Battle::Test;
 using namespace KysChess;
 using namespace BattlePresentationTest;
 
+TEST_CASE("A dodge counters only the attacker without spending a normal action or chaining",
+          "[battle][core][dodge][yue-sword]")
+{
+    auto state = projectileBattle(20, 100);
+    for (int id : {0, 1})
+    {
+        configureActionPlan(state, id).normalSkill.magicPower = 360;
+        state.units.require(id).animation.cooldown = 50;
+        addTypedAttributeModifier(state, id, BattleAttribute::DodgeCounterPower,
+            AttributeOperation::PercentagePointAdd, 50);
+    }
+    addTypedAttributeModifier(state, 1, BattleAttribute::DodgeChance, AttributeOperation::PercentagePointAdd, 80);
+    state.random = BattleRuntimeRandom(3727);
+    const auto first = runBattleFrame(state);
+    REQUIRE(hasLogText(first, "閃避了來襲攻擊"));
+    CHECK(hasLogText(first, "施放探海斬蛟"));
+    REQUIRE(state.pending.attacks.size() == 1);
+    const auto& counter = state.pending.attacks.front();
+    CHECK(counter.provenance.cast.origin == CastOriginKind::DodgeCounter);
+    CHECK(counter.initial.attackSourceUnitId == 1);
+    CHECK(counter.initial.preferredTargetUnitId == 0);
+    CHECK(counter.initial.strengthPct == 50);
+    CHECK(counter.initial.skillMagicPower == 360);
+    CHECK(state.units.require(1).animation.cooldown == 49);
+    SECTION("the cut hits the attacker")
+    {
+        runBattleFrame(state);
+        CHECK(state.units.require(0).vitals.hp < 80);
+    }
+    SECTION("dodging the cut does not return another counter")
+    {
+        addTypedAttributeModifier(state, 0, BattleAttribute::DodgeChance, AttributeOperation::PercentagePointAdd, 80);
+        state.random = BattleRuntimeRandom(3727);
+        const auto second = runBattleFrame(state);
+        CHECK(hasLogText(second, "閃避了來襲攻擊"));
+        CHECK(state.units.require(0).vitals.hp == 80);
+        CHECK(state.pending.attacks.empty());
+    }
+}
+
 TEST_CASE("Intercepting an enemy projectile refreshes only the sweeping caster's reduction",
           "[battle][core][projectile_sweep]")
 {

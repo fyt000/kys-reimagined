@@ -51,9 +51,9 @@ struct RuntimeCastPolicies
     bool blinkAttack{};
     int returnBlinkFrames{};
 
-    int openingBlink(const BattleRuntimeUnitRecord& unit, BattleAttackForm form) const
+    int openingBlink(const BattleRuntimeUnitRecord& unit) const
     {
-        return form == BattleAttackForm::Ring && !unit.usedReturnBlink ? returnBlinkFrames : 0;
+        return unit.usedReturnBlink ? 0 : returnBlinkFrames;
     }
 };
 
@@ -223,7 +223,7 @@ std::optional<Point> bestBlinkCell(const BattleRuntimeState& state, int casterId
     return best;
 }
 
-std::optional<Blink> chooseRingBlink(const BattleCastInput& input, std::pmr::memory_resource* memory)
+std::optional<Blink> chooseOpeningBlink(const BattleCastInput& input, std::pmr::memory_resource* memory)
 {
     const auto& state = input.state;
     const double radius = state.attacks.tagConfig.ring.ultimateRadiusUnits * input.skill.travelPct / 100.0;
@@ -497,6 +497,15 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     auto& state = input.state;
     auto& record = input.unit;
     const auto policies = refreshMobility(input, pending.effectCast.provenance);
+    const int returnFrames = automatic ? 0 : policies.openingBlink(record);
+    const auto opening = returnFrames ? chooseOpeningBlink(input, &frame.memory) : std::nullopt;
+    if (opening)
+    {
+        // Build the wave from the outset so chain bounces and melee splash cannot leak into it.
+        input.skill.form = BattleAttackForm::Ring;
+        operation = input.skill.operation();
+        record.usedReturnBlink = true;
+    }
     auto requests = input.release(operation);
     int mpDelta = input.ultimate ? -record.vitals.maxMp : state.castConfig.normalCastMpDelta;
     for (const auto& command : pending.plannedAttackEffectCommands)
@@ -547,11 +556,7 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         const int actType = automatic ? record.actionPlan->normalSkill.magicType : input.skill.magicType;
         appendDualWieldFollowUp(input, *alternate, actType, requests);
     }
-    const int returnFrames = automatic ? 0 : policies.openingBlink(record, input.skill.form);
-    const auto blink = returnFrames ? chooseRingBlink(input, &frame.memory)
-                                    : chooseBlink(input, targetRoll, cellRoll, &frame.memory);
-    const bool returning = blink && returnFrames;
-    if (returning) record.usedReturnBlink = true;
+    const auto blink = returnFrames ? opening : chooseBlink(input, targetRoll, cellRoll, &frame.memory);
     if (blink)
     {
         retargetBlinkAttacks(input, blink->target, blink->position, requests);
@@ -606,7 +611,7 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     if (spendMp) changeBattleMp(state, record, mpDelta);
     CoreDetail::releaseSynergies(state, frame, input, pending.effectCast.provenance, automatic != nullptr,
         target, blink ? blink->position : input.position);
-    if (!automatic && !returning && input.dashAttackEnabled)
+    if (!automatic && !opening && input.dashAttackEnabled)
         record.slideRetreat = SlideRetreat{isCloseSlideForm(input.skill.form), input.skill.reach};
 }
 
@@ -631,7 +636,7 @@ bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRunti
     // Planning may borrow another unit's rules for this cast only.
     const auto policies = refreshMobility(input, pending.effectCast.provenance);
     resolveSkill(input, policies);
-    if (policies.openingBlink(record, input.skill.form)) input.blinkAttackEnabled = true;
+    if (policies.openingBlink(record)) input.blinkAttackEnabled = true;
     if (automatic && input.skill.form != BattleAttackForm::Fan)
         input.skill.form = seed.form;
     const auto operation = automatic ? input.skill.operation() : input.selectOperation();
@@ -663,6 +668,38 @@ bool startCast(BattleRuntimeState& state, BattleFrameContext& frame, BattleRunti
 
 namespace CoreDetail
 {
+
+void queueDodgeCounter(BattleRuntimeState& state, BattleFrameContext& frame,
+    const BattleAttackHit& hit, int powerPct)
+{
+    auto& defender = state.units.require(hit.unitId);
+    const auto& attacker = state.units.require(hit.payload.attackSourceUnitId);
+    if (!attacker.alive || attacker.team == defender.team || !defender.actionPlan
+        || defender.actionPlan->normalSkill.id < 0) return;
+
+    // A single cut at the attacker, independent of the defender's current windup, MP and cooldown.
+    BattleCastInput input{state, defender, attacker, defender.actionPlan->normalSkill, false};
+    input.skill.name = "探海斬蛟";
+    input.skill.actProperty = defender.proficiency(input.skill.magicType, input.skill.actProperty);
+    const auto counter = state.castLifecycle.beginCast({
+        .sourceUnitId = defender.id,
+        .magicId = input.skill.id,
+        .origin = CastOriginKind::DodgeCounter,
+        .propagation = CastPropagationPolicy::NoEffectRules,
+    });
+    constexpr auto operation = BattleOperationType::Melee;
+    auto requests = input.release(operation);
+    auto& cut = requests.front().initial;
+    cut.position = attacker.motion.position;
+    cut.velocity = {};
+    cut.track = false;
+    cut.requirePreferredTarget = true;
+    cut.strengthPct = powerPct;
+    cut.totalFrame = state.castConfig.meleeHitTotalFrame;
+    queueChildAttacks(input, counter, operation, requests);
+    frame.commitBarriers.push_back(counter.commitBarrier);
+    input.emitStart(frame, operation, false);
+}
 
 void queueFreeChildCast(BattleRuntimeState& state, BattleFrameContext& frame, const BattleCastLifecycleEvent& event,
     const BattleEffectCastRuntimeContext& parent, const EffectCommandMetadata& source)
@@ -830,9 +867,9 @@ bool refreshMovementProfile(const BattleRuntimeState& state, BattleRuntimeUnitRe
     unit.reach = reach > 0.0 ? reach : state.movement.config.meleeAttackReach;
     unit.style = delivery.form == BattleAttackForm::Melee ? CombatStyle::Melee : CombatStyle::Ranged;
     plan.closeSlide = cast.policies.dashAttack && isCloseSlideForm(delivery.form);
-    plan.blink = cast.policies.blinkAttack || cast.policies.openingBlink(unit, delivery.form);
+    plan.blink = cast.policies.blinkAttack || cast.policies.openingBlink(unit);
     // Hold the departure pose instead of walking towards the target during the windup.
-    if (cast.policies.openingBlink(unit, delivery.form)) plan.immobilized = true;
+    if (cast.policies.openingBlink(unit)) plan.immobilized = true;
     return cast.policies.dashAttack;
 }
 

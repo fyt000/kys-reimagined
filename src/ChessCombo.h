@@ -53,6 +53,7 @@ struct ChessComboProgress
     std::vector<ResolvedChessComboContribution> contributions;
     std::vector<int> requiredCounts;
     std::set<int> protectedUnitIds;
+    std::vector<ChessWeaponShare> weaponShares;
 };
 
 ChessComboModifiers chessComboModifiers(

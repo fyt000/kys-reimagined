@@ -45,6 +45,7 @@ struct TeamResolvedSetup
     std::set<int> doubledNeigongUnitIds;
     std::vector<ActiveComboRules> activeComboRules;
     std::set<int> disguised;
+    std::vector<ChessWeaponShare> weaponShares;
     std::map<int, int> protectedUnits;
     std::map<int, int> feudPartners;
 };
@@ -109,6 +110,7 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
             }
         }
         std::ranges::sort(memberUnitIds);
+        resolved.weaponShares.append_range(active.weaponShares);
         if (synergyTier(threshold.rules, SynergyMechanic::Disguise))
             resolved.disguised.insert_range(memberUnitIds);
         if (const int tier = synergyTier(threshold.rules, SynergyMechanic::Protector))
@@ -130,8 +132,11 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
 void applyEquipmentEffects(
     BattleEffectRuleStore& rules,
     const BattleSetup& setup,
-    const BattleRuntimeUnit& unit, bool disguised)
+    const BattleRuntimeUnit& unit, const TeamResolvedSetup& team)
 {
+    const bool disguised = team.disguised.contains(unit.id);
+    const auto share = std::ranges::find(team.weaponShares, unit.id, &ChessWeaponShare::unitId);
+    const auto sharing = share == team.weaponShares.end() ? ChessWeaponShare{} : *share;
     auto applyDefinition = [&](int itemId)
     {
         const auto* definition = tryFindBy(setup.equipmentDefinitions, itemId, &BattleSetupEquipmentDefinition::itemId);
@@ -151,10 +156,12 @@ void applyEquipmentEffects(
 
     applyDefinition(unit.weaponId);
     applyDefinition(unit.armorId);
+    if (sharing.partnerWeaponId >= 0 && sharing.partnerWeaponId != unit.weaponId)
+        applyDefinition(sharing.partnerWeaponId);
     for (const auto& synergy : setup.equipmentSynergies)
     {
-        if ((synergy.equipmentId != unit.weaponId && synergy.equipmentId != unit.armorId)
-            || !appliesExclusiveEquipmentBonus(synergy.roleIds, unit.realRoleId, disguised))
+        if (!sharing.appliesExclusive(synergy.roleIds, synergy.equipmentId, unit.realRoleId,
+                unit.weaponId, unit.armorId, disguised))
         {
             continue;
         }
@@ -304,7 +311,7 @@ void BattleStart::initializeSeededUnits()
             record.synergy.feudTier = 4;
             record.synergy.feudComboId = it->second;
         }
-        applyEquipmentEffects(runtime_.effectRules, setup_, record, resolved.disguised.contains(record.id));
+        applyEquipmentEffects(runtime_.effectRules, setup_, record, resolved);
         applyObtainedNeigongEffects(runtime_.effectRules, setup_, record.team, record.id,
             resolved.doubledNeigongUnitIds.contains(record.id));
 
@@ -452,6 +459,7 @@ void BattleStart::dispatchBattleInitializedRules()
                 switch (action.mechanic)
                 {
                 case SynergyMechanic::Disguise:
+                case SynergyMechanic::ShareWeapons:
                 case SynergyMechanic::Protector: break; // Resolved with the starting lineup.
                 case SynergyMechanic::Feud: facts.feudTier = action.tier; facts.feudComboId = id; break;
                 case SynergyMechanic::Frost: facts.frostTier = action.tier; facts.frostComboId = id; break;

@@ -280,6 +280,7 @@ enum class BattleAttribute
     DashChance,
     GuaranteedHit,
     MissChance,
+    DodgeCounterPower,
 };
 
 enum class AttributeOperation
@@ -863,13 +864,14 @@ struct FeignDeathAction
 
 enum class SynergyMechanic
 {
-    Disguise, Feud, Frost, NineYin, Protector, Escape, Ensemble, ReturnWind, ChillImmunity,
+    Disguise, Feud, Frost, NineYin, Protector, Escape, Ensemble, ReturnWind, ChillImmunity, ShareWeapons,
 };
 
 struct ConfigureSynergyAction
 {
     SynergyMechanic mechanic{};
     int tier{};
+    int requiredWeaponId = -1;
 };
 
 struct TransferRescueAction {};

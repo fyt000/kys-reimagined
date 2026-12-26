@@ -522,6 +522,62 @@ TEST_CASE("Disguise borrows each equipped exclusive once and counts the wearer i
     CHECK(boosted[2].physicalMemberCount == 1);
 }
 
+TEST_CASE("Shared swords require the actual pair and share only weapon combat effects",
+          "[chess][battle][combo][yue-sword]")
+{
+    const auto combo = testCombo(7, "雙劍", {10, 20}, 2,
+        EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::ShareWeapons, 2, 500}}});
+    std::vector<TestPiece> pieces{{1, 10, 1, 1, 500, 502}, {2, 20, 1, 1, 501}, {3, 30, 1, 1, 500}};
+    const std::vector<EquipmentDef> items{
+        {500, 1, 0, {attributeRule(BattleAttribute::Attack, 7)}},
+        {501, 1, 0, {attributeRule(BattleAttribute::Speed, -3)}, {CountsAsComboRule{"同盟"}}},
+        {502, 1, 1, {attributeRule(BattleAttribute::Defence, 17)}},
+    };
+    std::vector<EquipmentSynergyDef> bonuses{
+        {{10}, 500, {attributeRule(BattleAttribute::Attack, 11)}},
+        {{20}, 500, {attributeRule(BattleAttribute::Attack, 13)}},
+        {{30}, 500, {attributeRule(BattleAttribute::Attack, 100)}},
+        {{10, 20}, 501, {attributeRule(BattleAttribute::Speed, 9)}},
+        {{20}, 502, {attributeRule(BattleAttribute::Defence, 50)}},
+    };
+    for (std::size_t i = 0; i < bonuses.size(); ++i)
+        bonuses[i].rules.front().id = EffectRuleId{i + 1};
+    bool active = true;
+    SECTION("either partner may carry the sword") { std::swap(pieces[0].weaponItemId, pieces[1].weaponItemId); }
+    SECTION("both weapons are shared") {}
+    SECTION("a second copy does not double the bonuses") { pieces[1].weaponItemId = 500; }
+    SECTION("a partner may be unarmed") { pieces[1].weaponItemId = -1; }
+    SECTION("a bystander's sword is insufficient") { pieces[0].weaponItemId = -1; active = false; }
+    SECTION("extra points and a learned membership cannot replace the other swordswoman")
+    {
+        const auto content = testContent(pieces, combo, items, bonuses);
+        const std::array roster{ChessComboResolverUnit{10, 1, 1, 500, -1, 1},
+            ChessComboResolverUnit{30, 1, 1, -1, -1, 3, {7, -1, -1}}};
+        const auto boosted = resolveChessRosterCombos(*content, roster, {.selectedComboId = 7, .selectedComboBonus = 1});
+        CHECK(boosted.front().activeThresholdIndex == -1);
+        return;
+    }
+
+    const auto content = testContent(pieces, combo, items, bonuses);
+    auto state = sessionState(pieces);
+    const auto preview = evaluateChessComboProgresses(state, *content);
+    CHECK(preview.front().active == active);
+    const std::array others{testCombo(9, "同盟", {30}, 2, attributeRule(BattleAttribute::Defence, 2))};
+    const auto units = initializedUnits(pieces, combo, items, bonuses, others);
+    for (int id : {1, 2})
+    {
+        const auto& unit = units.require(id);
+        CHECK(unit.comboFacts.hasApplied(7) == active);
+        CHECK(unit.stats.attack == (active ? 31 : 0));
+        const bool secondWeapon = unit.weaponId == 501 || (active && pieces[2 - id].weaponItemId == 501);
+        CHECK(unit.stats.speed == (secondWeapon ? 6 : 0));
+        CHECK(unit.stats.defence == ((id == 1 ? 17 : 0) + (unit.weaponId == 501 ? 2 : 0)));
+    }
+    CHECK(units.require(3).stats.attack == 107);
+    state.roster.at(2).deployed = false;
+    CHECK_FALSE(evaluateChessComboProgresses(state, *content).front().active);
+}
+
 TEST_CASE("Preparation and combat resolve direct protection through active groups only",
           "[chess][battle][synergy]")
 {

@@ -9,6 +9,29 @@ namespace KysChess
 namespace
 {
 
+// Only the named pair can exchange weapons. A learned membership or extra point cannot replace either role.
+std::vector<ChessWeaponShare> weaponShares(
+    std::span<const ChessComboResolverUnit> units, const ChessComboResolverDefinition& definition)
+{
+    std::vector<ChessWeaponShare> result;
+    for (const auto& unit : units)
+    {
+        if (!std::ranges::contains(definition.memberRoleIds, unit.roleId)) continue;
+        const ChessComboResolverUnit* partner = nullptr;
+        for (const auto& other : units)
+        {
+            if (unit.roleId == other.roleId || !std::ranges::contains(definition.memberRoleIds, other.roleId)) continue;
+            if (unit.weaponItemId != definition.requiredWeaponId && other.weaponItemId != definition.requiredWeaponId)
+                continue;
+            // Duplicate copies never pool a third weapon. Break ties independently of deployment order.
+            if (!partner || other.star > partner->star || (other.star == partner->star && other.unitId < partner->unitId))
+                partner = &other;
+        }
+        if (partner) result.push_back({unit.unitId, partner->roleId, partner->weaponItemId});
+    }
+    return result;
+}
+
 bool equipmentRuleApplies(
     const ChessComboResolverEquipmentRule& rule,
     const ChessComboResolverUnit& unit,
@@ -186,6 +209,15 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
             return resolved;
         }
 
+        if (definition.requiredWeaponId >= 0)
+        {
+            resolved.weaponShares = weaponShares(units, definition);
+            if (resolved.weaponShares.empty())
+            {
+                resolved.nextThresholdIndex = 0;
+                return resolved;
+            }
+        }
         if (definition.id == modifiers.selectedComboId)
         {
             resolved.effectiveMemberCount += modifiers.selectedComboBonus;
