@@ -530,11 +530,7 @@ struct SynergyTier
         switch (mechanic)
         {
         case Disguise:
-            if (context == EffectDescriptionStyle::Compact)
-                return "千面成員可借用自己裝備上的所有角色專屬效果，包括戰鬥加成和羈絆資格";
-            return "千面成員可觸發自己武器和防具上的所有角色專屬效果，原主無需上陣。"
-                "例如，阿朱裝備白虹劍，既能獲得殷天正的專屬攻擊加成，也算一名劍客。"
-                "同一角色在同一羈絆只算一次，達到所需點數才會啟動該羈絆";
+            return "可借用自身裝備的所有專屬效果";
         case Feud:
         {
             auto text = std::format("{}以武功輪流對同一敵人造成生命或護盾傷害時，若敵人仍存活，追加其最大生命{}%的效果傷害，"
@@ -583,8 +579,8 @@ struct SynergyTier
             return text;
         }
         case ReturnWind:
-            return std::format("每次出招（含自動絕招）有{}%機率觸發回風。主擊命中原目標時，勁風從目標後方最多{}單位捲回出招處。對沿途敵人造成自身輕功{}%的效果傷害，以出招時為準",
-                SynergyRules::windChancePct(tier), SynergyRules::windExtensionUnits, SynergyRules::windDamagePct);
+            return std::format("出招時有{}%機率觸發回風，對沿途敵人造成輕功{}%的效果傷害",
+                SynergyRules::windChancePct(tier), SynergyRules::windDamagePct);
         }
         std::unreachable();
     }

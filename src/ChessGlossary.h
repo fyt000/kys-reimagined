@@ -3,6 +3,7 @@
 
 #include "ChessBattleEffectTypes.h"
 #include "ChessBattleTerms.h"
+#include "ChessSynergyRules.h"
 #include "battle/BattleLimits.h"
 
 #include <algorithm>
@@ -22,8 +23,8 @@ enum class ChessTerm
     DamageReturn, ProjectileCounter, BlockCounter, SkillDamage, GuaranteedHit, PureDamage,
     Shield, StatusShield, ControlShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
     PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, ControlResistance, Stun, Ice, Injury, AttackInterval, ReadyNext,
-    Block, Dodge, AttackSpeed, WeaponProficiency, MainHit, Chance,
-    Count
+    Block, Dodge, AttackSpeed, WeaponProficiency, MainHit, Chance, ExclusiveEffect,
+    Slide, Blink, ReturnWind, Count
 };
 
 enum class ChessTermCategory { Mechanic, Damage, Benefit, Debuff };
@@ -50,6 +51,10 @@ inline const std::string blockDescription = std::format(
 inline const std::string injuryDescription = std::format(
     "每人最多{}層。下次普攻或施放絕招後消耗全部層數，依該招威力與層數結算一次效果傷害。可一次淨化全部層數。",
     Battle::kInternalInjuryStackLimit);
+
+inline const std::string returnWindDescription = std::format(
+    "自動絕招也可觸發。主擊命中原目標時，勁風從目標後方最多{}單位捲回出招處，傷害按出招時的輕功計算。",
+    SynergyRules::windExtensionUnits);
 
 inline const std::array chessGlossary{
     ChessTermDefinition{ChessTermCategory::Damage, "武功傷害返還", "受到普攻或絕招時，按武功傷害的一定比例反傷。返還的傷害屬於打擊傷害。"},
@@ -84,6 +89,13 @@ inline const std::array chessGlossary{
     ChessTermDefinition{ChessTermCategory::Mechanic, "兵器熟練度", "拳掌、御劍、耍刀、奇門統稱。一方面提升對應類別武學的攻速，另一方面在施放或承受同類武學時比較雙方數值，每差 4 點增減 1% 傷害（上限 ±15%）。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "主擊", "普攻或絕招直接打中的每一擊。一箭貫穿三人，三人都算。連鎖每跳也算。追加攻擊、額外彈射和濺射不算。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "機率", "威力低於100%時，命中效果的機率按比例降低。威力減半，100%機率也降至50%。必定觸發的效果不受影響。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "專屬效果",
+        "武器或防具為指定角色提供的戰鬥加成或羈絆資格。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "滑步",
+        "近戰與環形招式先切入再後撤。其他招式僅在敵人進入射程的65%內時後撤。自動絕招不滑步。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "閃擊",
+        "瞬移至敵人身旁出招，交替鎖定隨機敵人與最大生命、防禦綜合最低的敵人。"},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "回風", returnWindDescription},
 };
 static_assert(chessGlossary.size() == static_cast<std::size_t>(ChessTerm::Count));
 

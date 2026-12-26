@@ -768,11 +768,9 @@ struct SlidingAttack : EffectFields
         return {EffectRule{.event = EffectEvent::CastPlanned,
             .actions = {CastDeliveryAction{.mobility = CastMobilityPolicy::DashAttack}}}};
     }
-    std::string describe(EffectDescriptionContext style) const
+    std::string describe(EffectDescriptionContext) const
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return "免疫擊退，近戰、環形滑步進退，其他招式遇近敵時出招後撤";
-        return "免疫擊退。近戰、環形滑步切入，出招後撤。其他招式在敵人進入65%射程時才後撤。閃擊可代替切入，自動絕招不滑步";
+        return "免疫擊退，出招時可滑步";
     }
 };
 
@@ -904,7 +902,7 @@ struct BlinkAttack : EffectFields
     }
     std::string describe(EffectDescriptionContext) const
     {
-        return "出招時瞬移到敵人身旁，交替攻擊隨機敵人與最大生命、防禦綜合最低的敵人";
+        return "出招時發動閃擊";
     }
 };
 

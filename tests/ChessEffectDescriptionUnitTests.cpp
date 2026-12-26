@@ -84,6 +84,21 @@ TEST_CASE("Descriptions belong to reusable effects and follow their parameters",
     CHECK(first.front()->describe(EffectDescriptionStyle::Full) == "武功傷害+15%");
 }
 
+TEST_CASE("Equipment and movement descriptions link their mechanics in both styles", "[chess][effects][description][glossary]")
+{
+    CHECK_FALSE(chessTermDefinition(ChessTerm::ExclusiveEffect).description.contains("千面"));
+    const auto effects = configured("[{類型: 冒名頂替}, {類型: 滑步攻擊}, {類型: 閃擊}]");
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+    {
+        const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, style));
+        REQUIRE(rows.size() == 3);
+        for (const auto& row : rows) REQUIRE(row.terms.size() == 1);
+        CHECK(rows[0].terms.front().topic == ChessGlossaryTopic{ChessTerm::ExclusiveEffect});
+        CHECK(rows[1].terms.front().topic == ChessGlossaryTopic{ChessTerm::Slide});
+        CHECK(rows[2].terms.front().topic == ChessGlossaryTopic{ChessTerm::Blink});
+    }
+}
+
 TEST_CASE("Exact frame counts follow converted durations through glossary layout", "[chess][effects][description][glossary]")
 {
     const auto effects = configured(R"(
@@ -179,11 +194,13 @@ TEST_CASE("Synergy and rescue descriptions expose their actual durations and sha
     REQUIRE(rows[5].terms.size() == 2);
     CHECK(rows[5].terms[0].topic == ChessGlossaryTopic{ChessTerm::Stun});
     CHECK(rows[5].terms[1].topic == ChessGlossaryTopic{ChessTerm::Ice});
-    CHECK(rows[6].text.contains("每次出招（含自動絕招）有35%機率觸發回風"));
-    CHECK(rows[7].text.contains("每次出招（含自動絕招）有55%機率觸發回風"));
+    CHECK(rows[6].text.contains("35%機率觸發回風"));
+    CHECK(rows[7].text.contains("55%機率觸發回風"));
+    CHECK(chessTermDefinition(ChessTerm::ReturnWind).description.contains("目標後方最多144單位"));
     for (const auto i : {6, 7})
     {
-        CHECK(rows[i].text.contains("目標後方最多144單位"));
+        REQUIRE_FALSE(rows[i].terms.empty());
+        CHECK(rows[i].terms.front().topic == ChessGlossaryTopic{ChessTerm::ReturnWind});
         CHECK(rows[i].text.contains("輕功40%"));
     }
 }
