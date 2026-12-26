@@ -390,10 +390,7 @@ ChessProgressionRoadmap buildChessProgressionRoadmap(
             }
         }
 
-        if (balance.talents.contains(state.talent)
-            && balance.talent(state.talent).legendaryShop
-            && balance.legendaryShop.unlockFight > 0
-            && balance.legendaryShop.unlockFight == fightNumber)
+        if (balance.legendaryShop.unlockFight == fightNumber)
         {
             node.rewards.push_back({
                 .kind = ChessProgressionRewardKind::DivineWeaponShop,

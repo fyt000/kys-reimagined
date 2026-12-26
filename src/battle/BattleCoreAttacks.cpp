@@ -81,8 +81,8 @@ std::optional<BattleAttackPotencySnapshot> prepareHitResolution(
     input.defenderPosition = defender.motion.position;
     input.defenderFacing = defender.motion.facing;
     input.ignoreFacing = defender.synergy.protectorTier == 4;
-    if (defender.synergy.yinTier && isStrikeDamage(payload.damageKind) && event.provenance.cast.origin != CastOriginKind::Reflection
-        && (defender.synergy.upperVolume || defender.synergy.combined(state.movement.frame)))
+    if (defender.synergy.upperVolumeActive(state.movement.frame) && isStrikeDamage(payload.damageKind)
+        && event.provenance.cast.origin != CastOriginKind::Reflection)
         input.volumeReductionPct = SynergyRules::nineYin(defender.synergy.yinTier).reductionPct;
     input.defenderMaxHp = defender.vitals.maxHp;
     input.attackerLuck = attacker.damage.luckChancePct();
@@ -668,13 +668,6 @@ void advanceAttacksAndResolveHits(
         }
         if (const int id = request.initial.primaryTargetUnitId; id >= 0 && state.units.require(id).synergy.escape)
             appendStatusEventLog(logEvents, request.initial.attackSourceUnitId, id, "主目標");
-        // A lower-volume cast chooses the first eligible enemy by ID within a contact frame.
-        if (request.provenance.mainHit && request.initial.through)
-        {
-            const auto& casts = state.effectIntegration.casts;
-            const auto cast = casts.find(request.provenance.cast.castId);
-            request.initial.orderSimultaneousHitsById = cast != casts.end() && cast->second.lowerVolume;
-        }
         applyAreaAttackSpawnModifiers(state, request);
         applyAttackSpawnAttackerDualWieldBlockGain(state, request, logEvents);
         attackEvents.push_back(state.attacks.spawn(std::move(request), state.castLifecycle));
@@ -682,6 +675,15 @@ void advanceAttacksAndResolveHits(
     }
     frame.spawns.clear();
     state.attacks.tick(state.units, attackEvents);
+    // Resolve successful sweeps before any projectile contacts in this frame.
+    for (const auto& sweep : state.attacks.active)
+    {
+        if (!sweep.interceptedProjectile) continue;
+        const auto owned = attackEffectEvent(state, EffectEvent::ProjectileIntercepted,
+            sweep.provenance, sweep.state, -1);
+        auto dispatched = dispatchEffects(state, owned);
+        reduceEffectCommandBatches(state, frame, dispatched);
+    }
     for (std::size_t i = 0; i < attackEvents.size(); ++i)
     {
         if (attackEvents[i].type != BattleAttackEventType::Hit) continue;

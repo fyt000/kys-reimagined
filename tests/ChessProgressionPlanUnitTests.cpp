@@ -155,8 +155,12 @@ TEST_CASE("32-fight hard roadmap uses SanctumGauntlet for final act", "[chess][p
 {
     const auto content = syntheticProgressionContent(32);
     ChessSessionState state;
+    state.talent = ChessTalentId::Gambler;
     state.fight = 29;
     const auto roadmap = buildChessProgressionRoadmap(state, content);
+    CHECK(std::ranges::any_of(roadmap.node(30)->rewards, [](const auto& reward) {
+        return reward.kind == ChessProgressionRewardKind::DivineWeaponShop;
+    }));
     REQUIRE(roadmap.acts.size() == 8);
     REQUIRE(roadmap.acts[0].theme == ChessStageThemeId::LeiguSpring);
     REQUIRE(roadmap.acts[6].theme == ChessStageThemeId::PalaceFinale);

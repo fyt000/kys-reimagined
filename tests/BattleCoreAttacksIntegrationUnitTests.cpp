@@ -33,6 +33,48 @@ using namespace KysChess::Battle::Test;
 using namespace KysChess;
 using namespace BattlePresentationTest;
 
+TEST_CASE("Intercepting an enemy projectile refreshes only the sweeping caster's reduction",
+          "[battle][core][projectile_sweep]")
+{
+    auto state = projectileBattle(20, 1000, true);
+    auto& sweep = state.attacks.active.front().state;
+    sweep.projectileClearRadiusPct = 150;
+    sweep.position = {500, 500};
+    sweep.velocity = {1, 0};
+    state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 101, .ownerUnitId = 0, .sourceTeam = 0},
+        namedRules("[{類型: 攔截敵彈減傷, 減傷百分比: 27, 持續幀數: 4}]"));
+    const auto intercept = [&](int id) {
+        BattleAttackInstance shot{ordinaryProjectilePayload()};
+        shot.id = id;
+        shot.state.attackSourceUnitId = 1;
+        shot.state.skillId = 102;
+        shot.state.totalFrame = 20;
+        shot.state.position = state.attacks.active.front().state.position;
+        shot.state.velocity = {-1, 0};
+        appendTrackedAttack(state, std::move(shot));
+    };
+    const auto reduction = [&](int id) {
+        return effectAdjustedAttribute(state, id, BattleAttribute::DamageReduction, 0);
+    };
+    runBattleFrame(state);
+    CHECK(reduction(0) == 0);
+    intercept(11);
+    intercept(12);
+    runBattleFrame(state);
+    CHECK(reduction(0) == 27);
+    CHECK(reduction(1) == 0);
+    runBattleFrame(state);
+    runBattleFrame(state);
+    intercept(13);
+    runBattleFrame(state);
+    CHECK(reduction(0) == 27);
+    runBattleFrame(state);
+    runBattleFrame(state);
+    CHECK(reduction(0) == 27);
+    for (int i = 0; i < 3; ++i) runBattleFrame(state);
+    CHECK(reduction(0) == 0);
+}
+
 TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][melee-guard]")
 {
     auto state = projectileBattle(20, 100, true);

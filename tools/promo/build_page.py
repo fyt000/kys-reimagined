@@ -212,7 +212,7 @@ def render_talents(talents, balances, convert_text):
             shop = balance["神兵商店"]
             shop_unlock = f'{shop["通關後"]}關後' if shop["通關後"] > 0 else "未開放"
             content = render_metrics([(f'+{len(rewards)}次', "額外裝備獎勵"),
-                                      (shop_unlock, "神兵商店"),
+                                      (shop_unlock, "神兵商店（所有天賦）"),
                                       (f'{shop["價格"]}金', "每件神兵")], text)
             content += render_flow(["推進主線", "多選裝備", "終局買神兵"], text)
             content += f'<div class="talent-caption">{text("額外裝備獎勵關卡")}</div>'

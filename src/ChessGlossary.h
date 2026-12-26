@@ -47,6 +47,10 @@ inline const std::string blockDescription = std::format(
     "命中後判定，成功時抵銷該擊的傷害。已觸發的命中效果照常生效。計入賭運重擲後，格擋率上限為{}%。",
     Battle::kBattleBlockChanceCapPct);
 
+inline const std::string injuryDescription = std::format(
+    "每人最多{}層。下次普攻或施放絕招後消耗全部層數，依該招威力與層數結算一次效果傷害。可一次淨化全部層數。",
+    Battle::kInternalInjuryStackLimit);
+
 inline const std::array chessGlossary{
     ChessTermDefinition{ChessTermCategory::Damage, "武功傷害返還", "受到普攻或絕招時，按武功傷害的一定比例反傷。返還的傷害屬於打擊傷害。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "彈道回擊", "受符合條件的彈道命中時，向攻擊者發出回擊彈道。來襲命中照常結算。", {"回擊彈道", "彈道回擊機率"}},
@@ -71,7 +75,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{ChessTermCategory::Benefit, "控制抗性", "按比例縮短新受到的眩暈與冰封時間。"},
     ChessTermDefinition{ChessTermCategory::Debuff, "眩暈", "無法自行移動或開始出招，出招間隔暫停計時。受擊與招式造成的眩暈共用同一段時間。"},
     ChessTermDefinition{ChessTermCategory::Debuff, "冰封", "行動限制同眩暈，兩者分開計時。回復生命時立即解凍。"},
-    ChessTermDefinition{ChessTermCategory::Debuff, "內傷", "下次出招後，依該招威力受傷一次。可淨化，不能疊加。"},
+    ChessTermDefinition{ChessTermCategory::Debuff, "內傷", injuryDescription},
     ChessTermDefinition{ChessTermCategory::Mechanic, "出招間隔", "從開始出招到能再次出招所需的時間，由攻速決定。"},
     ChessTermDefinition{ChessTermCategory::Benefit, "立即準備下次出招", "免去本次出招間隔剩餘的等待時間。已起手的招式照常發出，攻速不變。"},
     ChessTermDefinition{ChessTermCategory::Benefit, "格擋", blockDescription, {"格擋率"}},

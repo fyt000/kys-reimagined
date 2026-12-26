@@ -47,7 +47,6 @@ struct BattleAttackPayload
     int totalFrame = 1;
     bool track = false;
     bool through = false;
-    bool orderSimultaneousHitsById{};
     BattleExecuteContact executeContact;
     int remainingBounces{};
     int bounceRange{};
@@ -129,6 +128,7 @@ struct BattleAttackInstance
     // Impact can end damage before the projectile's final presentation frame.
     std::optional<AttackFinishReason> finishReason;
     std::optional<Pointf> ringIntercept;
+    bool interceptedProjectile{};
     // Nearest contact at the back. Keep it there until its effects settle.
     std::vector<int> contactQueue;
 

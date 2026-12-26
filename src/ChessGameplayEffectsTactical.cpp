@@ -2,6 +2,7 @@
 
 #include "ChessGameplayEffectInternal.h"
 #include "ChessSynergyRules.h"
+#include "battle/BattleLimits.h"
 
 namespace KysChess::GameplayEffects
 {
@@ -498,9 +499,10 @@ struct SynergyTier
             return "啟用裝備的所有角色專屬戰鬥效果，不獲得專屬羈絆點數";
         case Feud:
         {
-            std::string text = "成員被武功擊傷時，生命比例最低的另一名成員也回復等量內力，每招限一次";
-            if (tier == 4)
-                text += "。標記以武功擊傷成員的敵人，我方擊殺其中一人時，清除所有標記，並讓生命比例最低的兩名成員各回復22%最大生命";
+            auto text = std::format("{}以武功輪流對同一敵人造成生命或護盾傷害時，若敵人仍存活，追加其最大生命{}%的效果傷害，"
+                                    "接力雙方各回復自身最大生命{}%",
+                tier == 4 ? "成員及與其共同啟用其他羈絆的友軍" : "成員", SynergyRules::feudDamagePct, SynergyRules::feudHealPct);
+            if (tier == 4) text += std::format("及{}點內力", SynergyRules::feudFourMp);
             return text;
         }
         case Frost:
@@ -516,15 +518,22 @@ struct SynergyTier
         case NineYin:
         {
             const auto rule = SynergyRules::nineYin(tier);
-            return std::format("普攻為近戰或環形者先持上卷，受到的武功傷害降低{}%。其餘先持下卷，主擊使敵人受內傷（每招限1人，跳過已有內傷者）。"
-                "敵人下次出招後受到該招威力{}%的效果傷害（至少{}點）。施放絕招時換卷，{}兩卷同時生效{}", rule.reductionPct, rule.injuryPct, rule.minimumDamage,
+            return std::format("普攻為近戰或環形者先持上卷，其餘先持下卷。上卷受到的武功傷害降低{}%，被主擊命中時使出招者受1層內傷。"
+                "下卷主擊命中的每名敵人各受1層內傷。每招對同一敵人只觸發一次，多名上卷成員可各自反擊。每名敵人最多{}層。"
+                "敵人下次普攻或施放絕招後消耗全部內傷，每層造成該招威力{}%的效果傷害（至少{}點）。成員施放絕招時換卷，{}兩卷同時生效{}",
+                rule.reductionPct, Battle::kInternalInjuryStackLimit, rule.injuryPct, rule.minimumDamage,
                 rule.share ? "全體成員的" : "自己的", context.duration(rule.combinedFrames));
         }
         case Protector:
             return std::format("首徒及與其共同啟用其他羈絆的友軍格擋率+{}%{}，不疊加",
                 SynergyRules::protectorBlockPct(tier), tier == 4 ? "，免受側擊、背擊的額外傷害" : "");
         case Escape:
-            return "生命≤50%時，敵人的普攻與絕招若瞄準別人，就不會波及自己";
+            if (context == EffectDescriptionStyle::Compact)
+                return std::format("生命≤50%時免受武功波及，避禍後{}內下一招武功傷害+{}%",
+                    context.duration(SynergyRules::fortuneFrames), SynergyRules::fortuneDamagePct);
+            return std::format("生命≤50%時，敵人的普攻與絕招若瞄準別人，就不會波及自己。避禍成功後獲得「因禍得福」，"
+                "{}內下一招武功傷害+{}%，再次避禍刷新時間，不疊加", context.duration(SynergyRules::fortuneFrames),
+                SynergyRules::fortuneDamagePct);
         case Ensemble:
         {
             auto text = std::format("普攻或內力滿時施放絕招，有25%機率讓全隊回復{}點內力。成員合計每出招{}次（含自動絕招），所有敵人各受到當前生命2%的效果傷害",
@@ -534,8 +543,8 @@ struct SynergyTier
             return text;
         }
         case ReturnWind:
-            return std::format("每第{}次出招（含自動絕招），主擊命中原目標時，勁風從目標後方最多{}單位捲回出招處。對沿途敵人造成自身輕功30%的效果傷害，以出招時為準",
-                SynergyRules::windInterval(tier), SynergyRules::windExtensionUnits);
+            return std::format("每次出招（含自動絕招）有{}%機率觸發回風。主擊命中原目標時，勁風從目標後方最多{}單位捲回出招處。對沿途敵人造成自身輕功{}%的效果傷害，以出招時為準",
+                SynergyRules::windChancePct(tier), SynergyRules::windExtensionUnits, SynergyRules::windDamagePct);
         }
         std::unreachable();
     }
@@ -553,8 +562,8 @@ struct SynergyEffect : EffectFields
 };
 
 constexpr SynergyTier Disguise2{SynergyMechanic::Disguise, 2, "冒名頂替"};
-constexpr SynergyTier Feud2{SynergyMechanic::Feud, 2, "患難與共"};
-constexpr SynergyTier Feud4{SynergyMechanic::Feud, 4, "恩仇了斷"};
+constexpr SynergyTier Feud2{SynergyMechanic::Feud, 2, "刀劍接力"};
+constexpr SynergyTier Feud4{SynergyMechanic::Feud, 4, "同仇敵愾"};
 constexpr SynergyTier Frost3{SynergyMechanic::Frost, 3, "寒氣入體"};
 constexpr SynergyTier Frost5{SynergyMechanic::Frost, 5, "冰封連環"};
 constexpr SynergyTier NineYin2{SynergyMechanic::NineYin, 2, "分卷同修"};

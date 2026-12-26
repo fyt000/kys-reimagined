@@ -1044,3 +1044,24 @@ TEST_CASE("Battle initialization propagates star-scaled weapon stats into actPro
     CHECK(cloneDelta->knife == expectedStats.knife);
     CHECK(cloneDelta->unusual == expectedStats.unusual);
 }
+
+
+TEST_CASE("Feud includes only direct partners in active combos and grants no extra membership", "[battle][feud]")
+{
+    BattleSetup setup;
+    setup.units = {fighter(0, 100), fighter(1, 101), fighter(2, 102), fighter(3, 103), fighter(4, 104)};
+    std::uint64_t next = 1;
+    setup.comboDefinitions = {
+        {.id = 801, .memberRoleIds = {100,101}, .thresholds = {gameplayThreshold(2, "- 類型: 同仇敵愾", next)}},
+        {.id = 802, .memberRoleIds = {101,102}, .thresholds = {{.count = 2}}},
+        {.id = 803, .memberRoleIds = {102,103}, .thresholds = {{.count = 2}}},
+        {.id = 804, .memberRoleIds = {100,104,105}, .thresholds = {{.count = 3}}},
+    };
+    auto runtime = startBattle(setup);
+    CHECK(runtime.units.require(0).synergy.feudTier == 4);
+    CHECK(runtime.units.require(2).synergy.feudTier == 4);
+    CHECK(runtime.units.require(2).synergy.feudComboId == 801);
+    CHECK_FALSE(runtime.units.require(2).comboFacts.hasApplied(801));
+    CHECK(runtime.units.require(3).synergy.feudTier == 0);
+    CHECK(runtime.units.require(4).synergy.feudTier == 0);
+}

@@ -15,11 +15,12 @@ struct BattleEffectCastRuntimeContext
     int originalTargetUnitId = -1;
     bool transferApplied{};
     bool lowerVolume{};
+    bool fortune{};
     bool windReady{};
     int windDamage{};
     Pointf releasePosition;
     Pointf releaseFacing;
-    std::vector<int> chilledTargets;
+    std::vector<int> synergyContactTargets;
     BattleCastSkillState skill;
     BattleOperationType operationType = BattleOperationType::None;
 };

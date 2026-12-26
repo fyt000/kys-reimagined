@@ -194,7 +194,10 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         rows.push_back({.name = std::move(name), .value = std::move(value), .icon = icon,
             .negative = negative, .lifetime = BattleEffectLifetime::Ongoing});
     };
-    if (synergy.markedByComboId >= 0) ongoing("飛狐恩仇", "已標記 · 不可淨化", BattleEffectIcon::SevenStarMark, true);
+    if (synergy.lastFeudAttackerId >= 0)
+        ongoing("飛狐印記", std::format("上次出手：{}", source(synergy.lastFeudAttackerId)), BattleEffectIcon::SevenStarMark, true);
+    if (synergy.feudTier)
+        ongoing("飛狐恩仇", synergy.feudTier == 4 ? "同仇敵愾" : "刀劍接力", BattleEffectIcon::Attack);
     if (synergy.chill) ongoing("寒氣", std::format("{}層", synergy.chill), BattleEffectIcon::ColdPoison, true);
     if (synergy.chillReadyFrame > runtime.movement.frame)
         protection("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, true, BattleEffectIcon::ColdPoison);
@@ -202,7 +205,8 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     {
         const auto yin = SynergyRules::nineYin(synergy.yinTier);
         ongoing(synergy.upperVolume ? "上卷" : "下卷",
-            synergy.upperVolume ? std::format("受到的武功傷害-{}%", yin.reductionPct) : "主擊命中使敵人受內傷", BattleEffectIcon::SwordGuard);
+            synergy.upperVolume ? std::format("武功傷害減免{}%，被主擊命中使出招者受內傷", yin.reductionPct)
+                                : "主擊命中的敵人各受1層內傷", BattleEffectIcon::SwordGuard);
         if (synergy.combined(runtime.movement.frame))
             protection("兩卷同時生效", synergy.combinedUntil - runtime.movement.frame, true, BattleEffectIcon::SwordGuard);
     }
@@ -211,14 +215,15 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
             synergy.protectorTier == 4 ? "，免受側擊和背擊的額外傷害" : ""), BattleEffectIcon::Defence);
     if (synergy.escape && record.vitals.hp * 2 <= record.vitals.maxHp)
         ongoing("避禍", "免受波及", BattleEffectIcon::Shadowless);
+    if (synergy.fortuneUntil > runtime.movement.frame)
+        rows.push_back({.name = "因禍得福", .value = std::format("下一招武功傷害+{}%", SynergyRules::fortuneDamagePct),
+            .remainingFrames = synergy.fortuneUntil - runtime.movement.frame, .icon = BattleEffectIcon::Attack,
+            .lifetime = BattleEffectLifetime::Timed});
     if (synergy.ensembleTier)
         ongoing("合奏", std::format("成員合計 {}/{} 招", runtime.teamSynergies[record.team].beats,
             SynergyRules::ensembleInterval), BattleEffectIcon::TrueQi);
     if (synergy.windTier)
-    {
-        const int interval = SynergyRules::windInterval(synergy.windTier);
-        ongoing("回風", std::format("自身 {}/{} 招", synergy.windReleases % interval, interval), BattleEffectIcon::Shadowless);
-    }
+        ongoing("回風", std::format("每次出招有{}%機率觸發", SynergyRules::windChancePct(synergy.windTier)), BattleEffectIcon::Shadowless);
     for (const auto& status : record.status.statuses)
     {
         const auto& catalog = statusCatalogEntry(status.kind);

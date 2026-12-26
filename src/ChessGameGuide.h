@@ -53,12 +53,10 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
         : std::format("固定獎勵：共 {} 次，最早第 {} 關，最高 {} 階；已計入本局天賦",
             equipmentRewards.size(), std::ranges::min(equipmentRewards, {}, &BalanceConfig::PlayerEquipmentReward::fight).fight,
             std::ranges::max(equipmentRewards, {}, &BalanceConfig::PlayerEquipmentReward::maxTier).maxTier);
-    const auto legendaryShopText = !talent.legendaryShop
-        ? std::string("神兵商店：此天賦沒有神兵商店")
-        : balance.legendaryShop.unlockFight <= 0
-            ? std::string("神兵商店：本局未開放")
-            : std::format("神兵商店：通過第 {} 關後，由「神兵」天賦說明或「裝備」進入；每件 {} 金",
-                balance.legendaryShop.unlockFight, balance.legendaryShop.price);
+    const auto legendaryShopText = balance.legendaryShop.unlockFight <= 0
+        ? std::string("神兵商店：本局未開放")
+        : std::format("神兵商店：通過第 {} 關後，所有天賦皆可從「裝備」選購傳說裝備，每件 {} 金",
+            balance.legendaryShop.unlockFight, balance.legendaryShop.price);
     const bool bansEnabled = balance.banBaseCount > 0 || balance.banCountPerLevel > 0
         || !balance.banUnlocks.empty() || talent.openingBans > 0;
 

@@ -87,7 +87,7 @@ class PromoPageTests(unittest.TestCase):
 
     def test_talent_visuals_use_fixture_values_instead_of_long_descriptions(self):
         talents = {
-            "神兵": {"說明": "長篇說明", "可使用神兵商店": True},
+            "神兵": {"說明": "長篇說明"},
             "晚成": {"說明": "長篇說明", "突破勝場": 30, "提醒剩餘戰鬥": 35, "各費開場狀態護盾": [800, 400, 200, 0, 0]},
             "賭徒": {"說明": "長篇說明", "開局額外禁棋": {"次數": 9, "最低費用": 1, "最高費用": 2},
                      "賭運": {"目標最低費用": 2, "目標最高費用": 4, "累積截止關卡": 17,

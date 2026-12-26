@@ -66,7 +66,7 @@ inline const char* chessTalentTagline(ChessTalentId id)
 {
     switch (id)
     {
-    case ChessTalentId::DivineArms: return "裝備專精 · 終局神裝";
+    case ChessTalentId::DivineArms: return "裝備專精 · 額外獎勵";
     case ChessTalentId::LateBloomer: return "專精培養 · 突破四星";
     case ChessTalentId::Gambler: return "疊加賭運 · 重擲免死";
     case ChessTalentId::Backbone: return "三費核心 · 隊友供能";
@@ -91,7 +91,6 @@ inline std::optional<ChessTalentId> parseChessTalent(std::string_view text)
 struct ChessTalentDefinition
 {
     std::string description;
-    bool legendaryShop = false;
     int evolutionWins{ };
     int evolutionWarningBattles{ };
     std::array<int, 5> evolutionStatusShields{ };

@@ -53,9 +53,9 @@ inline bool chessProtagonistHasLessonChoice(
 
 inline bool chessTalentNeedsAttention(const ChessSessionState& state, const ChessGameContent& content)
 {
-    if (state.talent == ChessTalentId::Alliance) return chessAllianceChoiceAvailable(state, content);
-    if (state.talent == ChessTalentId::Protagonist) return !chessProtagonistChoices(state, content).empty();
-    return ChessManagementRules::legendaryShopUnlocked(state, content);
+    return ChessManagementRules::legendaryShopUnlocked(state, content)
+        || chessAllianceChoiceAvailable(state, content)
+        || (state.talent == ChessTalentId::Protagonist && !chessProtagonistChoices(state, content).empty());
 }
 
 inline std::string chessLateBloomerSelectionDescription(const ChessGameContent& content, const ChessSessionPiece& piece)

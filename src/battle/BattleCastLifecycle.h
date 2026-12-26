@@ -178,7 +178,6 @@ struct BattleCastRuntime
     int nextAttackOrdinal{};
     bool rootAttackReserved{};
     bool grantedMeleeGuard{};
-    bool sharedInjury{};
     bool contactsSuppressed{};
     std::optional<CastWorkToken> parentChildWork;
     bool continuationWindowOpen{};
@@ -266,7 +265,6 @@ public:
 
     void recordHit(const BattleAttackProvenance& provenance, int targetUnitId);
     bool tryGrantMeleeGuard(BattleCastId castId);
-    bool tryShareInjury(BattleCastId id) { return !std::exchange(cast(id).sharedInjury, true); }
     void suppressContacts(BattleCastId id) { cast(id).contactsSuppressed = true; }
     void recordActualHpDamage(const BattleAttackProvenance& provenance, int targetUnitId, int actualHpDamage);
     std::vector<BattleCastLifecycleEvent> drainReadyEvents(int frame);

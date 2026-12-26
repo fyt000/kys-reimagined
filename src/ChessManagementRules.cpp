@@ -350,8 +350,7 @@ bool ChessManagementRules::gainExperience(
 bool ChessManagementRules::legendaryShopUnlocked(const ChessSessionState& state, const ChessGameContent& content)
 {
     const auto& balance = content.balance();
-    return balance.talent(state.talent).legendaryShop
-        && balance.legendaryShop.unlockFight > 0
+    return balance.legendaryShop.unlockFight > 0
         && state.fight >= balance.legendaryShop.unlockFight;
 }
 

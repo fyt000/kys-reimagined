@@ -1751,7 +1751,7 @@ void ChessPreparationScreen::informationInspector()
         // Live run status banner tailored to the active talent.
         std::string statusText;
         Color statusColor = context;
-        const bool shopUnlocked = ChessManagementRules::legendaryShopUnlocked(state, content);
+        const bool shopUnlocked = observation_.legendaryShopUnlocked;
         const bool canChoose = chessAllianceChoiceAvailable(state, content);
         const bool canDiscipline = observation_.talent == ChessTalentId::Protagonist && chessProtagonistHasDisciplineChoice(state);
         const bool canLesson = observation_.talent == ChessTalentId::Protagonist && chessProtagonistHasLessonChoice(state, content);
@@ -1896,11 +1896,11 @@ void ChessPreparationScreen::informationInspector()
         if (canChoose)
             button("talent-combo", { x, inspector_.y + inspector_.h - 64, width, 52 }, "選擇加點羈絆", menu(&Controller::chooseReward),
                 { .tooltip = "選定後永久生效，無法更換", .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark });
-        if (shopUnlocked)
+        else if (canDiscipline || canLesson)
+            protagonistActions({x, inspector_.y + inspector_.h - 64, width, 52}, canDiscipline, canLesson);
+        else if (shopUnlocked)
             button("talent-shop", { x, inspector_.y + inspector_.h - 64, width, 52 }, "進入神兵商店", menu(&Controller::chooseLegendary),
                 { .tooltip = "購買傳說裝備", .treatment = Treatment::Action, .color = gold, .icon = Icon::Sword });
-        if (canDiscipline || canLesson)
-            protagonistActions({x, inspector_.y + inspector_.h - 64, width, 52}, canDiscipline, canLesson);
     }
 }
 

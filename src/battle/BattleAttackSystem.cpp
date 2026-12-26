@@ -281,9 +281,7 @@ void BattleAttackState::tick(const BattleRuntimeUnits& units, std::pmr::vector<B
             {
                 return std::pair{battleDistanceSquared2d(units.require(id).motion.position, origin), id};
             };
-            if (payload.through && payload.orderSimultaneousHitsById)
-                std::ranges::sort(contacts, std::ranges::greater{});
-            else if (payload.through)
+            if (payload.through)
                 std::ranges::sort(contacts, std::ranges::greater{}, order);
             else
                 contacts.assign(1, std::ranges::min(contacts, {}, order));
@@ -354,15 +352,16 @@ void BattleAttackState::clearProjectilesAlongPaths(const BattleRuntimeUnits& uni
         return attack.state.delivery == BattleAttackDelivery::Projectile
             && (!attack.finishReason || attack.finishReason == AttackFinishReason::ProjectileCleared);
     };
-    for (const auto& sweep : active)
+    for (auto& sweep : active)
     {
+        sweep.interceptedProjectile = false;
         const bool ring = sweep.state.attackForm == BattleAttackForm::Ring && !sweep.finishReason;
         if (!sweep.state.projectileClearRadiusPct || (!ring && !flying(sweep))) continue;
         const int team = units.require(sweep.state.attackSourceUnitId).team;
         const double radius = hitRadius * sweep.state.projectileClearRadiusPct / 100.0;
         for (auto& target : active)
         {
-            if (!flying(target) || units.require(target.state.attackSourceUnitId).team == team) continue;
+            if (target.finishReason || !flying(target) || units.require(target.state.attackSourceUnitId).team == team) continue;
             if (ring)
             {
                 const auto center = sweep.state.travelOrigin;
@@ -373,6 +372,7 @@ void BattleAttackState::clearProjectilesAlongPaths(const BattleRuntimeUnits& uni
             }
             else if (!battleSegmentsWithinRadius(sweep.previousPosition, sweep.state.position,
                     target.previousPosition, target.state.position, radius, true)) continue;
+            sweep.interceptedProjectile = true;
             target.frame = target.state.totalFrame;
             target.finishReason = AttackFinishReason::ProjectileCleared;
         }

@@ -1260,12 +1260,14 @@ bool BattleEffectSystem::eventPayloadMatches(const EffectEventContext& context)
         return data && data->provenance.ultimate;
     }
     case EffectEvent::AttackSpawned:
+    case EffectEvent::ProjectileIntercepted:
     case EffectEvent::MainHitBeforeDamage:
     case EffectEvent::HitBeforeDamage:
     {
         const auto* data = std::get_if<AttackEventData>(&context.payload);
         if (!data) return false;
-        if (context.event == EffectEvent::AttackSpawned) return data->targetUnitId < 0;
+        if (context.event == EffectEvent::AttackSpawned || context.event == EffectEvent::ProjectileIntercepted)
+            return data->targetUnitId < 0;
         return data->targetUnitId >= 0
             && (context.event != EffectEvent::MainHitBeforeDamage || data->provenance.mainHit);
     }

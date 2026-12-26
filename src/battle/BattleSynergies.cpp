@@ -2,21 +2,23 @@
 #include "../ChessSynergyRules.h"
 
 #include "BattleCoreDamage.h"
+#include "BattleLimits.h"
 #include "BattleMath.h"
 #include "BattleRuntimeEffects.h"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 
 namespace KysChess::Battle::CoreDetail
 {
 
-std::vector<int> lowestHealth(const BattleRuntimeState& state, int team, int limit, int excluded, int requiredCombo)
+std::vector<int> lowestHealth(const BattleRuntimeState& state, int team, int limit)
 {
     std::vector<int> ids;
     for (const auto& unit : state.units.live())
-        if (unit.team == team && unit.id != excluded && (requiredCombo < 0 || unit.comboFacts.hasApplied(requiredCombo)))
+        if (unit.team == team)
             ids.push_back(unit.id);
     std::ranges::sort(ids, [&](int lhs, int rhs)
     {
@@ -108,6 +110,15 @@ double windExtension(const BattleGridTransform& grid, Pointf target, Pointf dire
     return std::max(0.0, extension);
 }
 
+void inflictInjury(BattleRuntimeState& state, BattleFrameContext& frame,
+    const BattleRuntimeUnitRecord& member, const BattleRuntimeUnitRecord& target)
+{
+    const auto* wound = target.status.find(BattleStatusKind::InternalInjury);
+    if (wound && wound->stacks >= kInternalInjuryStackLimit) return;
+    apply(state, frame, sourceOf(member, member.synergy.yinComboId), target.id,
+        ApplyStatusAction{.status = BattleStatusKind::InternalInjury, .synergyTier = member.synergy.yinTier});
+}
+
 void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const EffectSourceBinding& source,
     int tier, BattleRuntimeUnitRecord& target, int at)
 {
@@ -174,6 +185,12 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
     auto& facts = actor.synergy;
     auto& release = state.effectIntegration.casts.at(cast.castId);
     release.originalTargetUnitId = target;
+    if (facts.fortuneUntil > state.movement.frame)
+    {
+        facts.fortuneUntil = 0;
+        release.fortune = true;
+        appendStatusEventLog(frame.output.logEvents, actor.id, target, "因禍得福");
+    }
     if (facts.yinTier)
     {
         if (cast.ultimate)
@@ -187,10 +204,11 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
         }
         release.lowerVolume = !facts.upperVolume || facts.combined(state.movement.frame);
     }
-    if (facts.windTier && ++facts.windReleases % SynergyRules::windInterval(facts.windTier) == 0)
+    if (facts.windTier && state.random.combatChance(SynergyRules::windChancePct(facts.windTier), actor.damage.luckChancePct()))
     {
         release.windReady = true;
-        release.windDamage = effectAndAreaAdjustedSpeed(state, actor.id, actor.stats.speed) * 3 / 10;
+        const auto speed = effectAndAreaAdjustedSpeed(state, actor.id, actor.stats.speed);
+        release.windDamage = static_cast<int>(std::int64_t{speed} * SynergyRules::windDamagePct / 100);
         release.releasePosition = origin;
         release.releaseFacing = state.units.require(target).motion.position - origin;
         release.releaseFacing.z = 0;
@@ -200,8 +218,8 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
     {
         const auto source = wound->source.binding;
         const auto yin = SynergyRules::nineYin(wound->synergyTier);
+        const int amount = wound->stacks * std::max(yin.minimumDamage, input.skill.magicPower * yin.injuryPct / 100);
         actor.status.clear(BattleStatusKind::InternalInjury);
-        const int amount = std::max(yin.minimumDamage, input.skill.magicPower * yin.injuryPct / 100);
         effectDamage(state, frame, source, actor.id, amount, "內傷反噬");
         appendStatusEventLog(frame.output.logEvents, source.ownerUnitId, actor.id, "反噬");
     }
@@ -210,13 +228,14 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
 
 bool avoidsCollateral(BattleRuntimeState& state, BattleFrameContext& frame, const BattleAttackHit& hit, int target)
 {
-    const auto& victim = state.units.require(target);
+    auto& victim = state.units.require(target);
     const auto& payload = hit.payload;
     if (!victim.synergy.escape || payload.primaryTargetUnitId < 0 || target == payload.primaryTargetUnitId
         || std::int64_t{victim.vitals.hp} * 2 > victim.vitals.maxHp || !isStrikeDamage(payload.damageKind)
         || hit.provenance.cast.origin == CastOriginKind::Reflection
         || payload.isScriptedImpact() || victim.team == state.units.require(payload.attackSourceUnitId).team)
         return false;
+    victim.synergy.fortuneUntil = state.movement.frame + SynergyRules::fortuneFrames;
     appendStatusEventLog(frame.output.logEvents, payload.attackSourceUnitId, target, "避禍");
     return true;
 }
@@ -234,18 +253,16 @@ std::optional<BattleContactEffects> qualifyContact(BattleRuntimeState& state, Ba
     if (found == state.effectIntegration.casts.end()) return {};
     auto& release = found->second;
     const auto& owner = state.units.require(attack.cast.sourceUnitId);
-    if (release.lowerVolume && !victim.status.has(BattleStatusKind::InternalInjury))
-    {
-        release.lowerVolume = false;
-        apply(state, frame, sourceOf(owner, owner.synergy.yinComboId), victim.id,
-            ApplyStatusAction{.status = BattleStatusKind::InternalInjury, .synergyTier = owner.synergy.yinTier});
-    }
-
     BattleContactEffects effects;
-    if (owner.synergy.frostTier && !std::ranges::contains(release.chilledTargets, victim.id))
+    const bool counter = victim.synergy.upperVolumeActive(state.movement.frame) && owner.alive && owner.invincible <= 0;
+    if ((counter || release.lowerVolume || owner.synergy.frostTier)
+        && !std::ranges::contains(release.synergyContactTargets, victim.id))
     {
-        release.chilledTargets.push_back(victim.id);
-        effects.chill = true;
+        // Each member struck by the same cast gets one counter, even when the attack hits repeatedly.
+        release.synergyContactTargets.push_back(victim.id);
+        if (counter) inflictInjury(state, frame, victim, owner);
+        if (release.lowerVolume) inflictInjury(state, frame, owner, victim);
+        effects.chill = owner.synergy.frostTier != 0;
     }
     if (release.windReady && attack.rootAttack && victim.id == release.originalTargetUnitId)
     {
@@ -290,49 +307,62 @@ void settleContact(BattleRuntimeState& state, BattleFrameContext& frame, int sou
             effectDamage(state, frame, sourceOf(owner, owner.synergy.windComboId), id, effects.windDamage, "回風");
 }
 
+namespace
+{
+
+bool martialStrike(const BattlePendingDamageIntent& intent)
+{
+    const auto* attack = std::get_if<BattleAttackProvenance>(&intent.effectOrigin);
+    return intent.canTriggerDefenderBlock && isStrikeDamage(intent.request.damageKind)
+        && attack && attack->cast.origin != CastOriginKind::Reflection;
+}
+
+}
+
+int synergyStrikeBonus(const BattleRuntimeState& state, const BattlePendingDamageIntent& intent)
+{
+    if (!martialStrike(intent)) return 0;
+    const auto& member = state.units.require(intent.request.attackerUnitId);
+    if (!member.synergy.escape || member.team == state.units.require(intent.request.defenderUnitId).team) return 0;
+    const auto& cast = std::get<BattleAttackProvenance>(intent.effectOrigin).cast;
+    const auto& casts = state.effectIntegration.casts;
+    const auto release = casts.find(cast.castId);
+    return release != casts.end() && release->second.fortune ? SynergyRules::fortuneDamagePct : 0;
+}
+
 void settleFeud(BattleRuntimeState& state, BattleFrameContext& frame, const BattlePendingDamageIntent& intent,
     const BattleDamageResult& result)
 {
     auto& victim = state.units.require(intent.request.defenderUnitId);
-    auto& facts = victim.synergy;
-    const auto* attack = std::get_if<BattleAttackProvenance>(&intent.effectOrigin);
-    if (facts.feudTier && result.finalHpDamage > 0 && attack && attack->cast.origin != CastOriginKind::Reflection
-        && intent.canTriggerDefenderBlock && isStrikeDamage(intent.request.damageKind))
+    if (!victim.alive)
     {
-        auto& attacker = state.units.require(intent.request.attackerUnitId);
-        if (attacker.team != victim.team)
-        {
-            if (state.castLifecycle.tryShareInjury(attack->cast.castId))
-            {
-                const int amount = injuryMp(result.finalHpDamage, victim.vitals.maxHp);
-                for (int id : lowestHealth(state, victim.team, 1, victim.id, facts.feudComboId))
-                    apply(state, frame, sourceOf(victim, facts.feudComboId), id,
-                        ChangeResourceEffectCommand{.resource = BattleResource::Mp, .amount = amount,
-                            .kind = ResourceChangeKind::Restore});
-            }
-            if (facts.feudTier == 4 && attacker.alive && attacker.synergy.markedByComboId < 0)
-            {
-                attacker.synergy.markedByComboId = facts.feudComboId;
-                appendStatusEventLog(frame.output.logEvents, victim.id, attacker.id, "標記仇敵");
-            }
-        }
+        victim.status.clear(BattleStatusKind::InternalInjury);
+        victim.synergy.chill = 0;
+        victim.synergy.lastFeudAttackerId = -1;
+        return;
     }
-    if (victim.alive) return;
-    victim.status.clear(BattleStatusKind::InternalInjury);
-    facts.chill = 0;
-    const int combo = std::exchange(facts.markedByComboId, -1);
-    if (!result.killed || combo < 0 || intent.request.attackerUnitId < 0) return;
-    const auto& killer = state.units.require(intent.request.attackerUnitId);
-    if (killer.team == victim.team) return;
-    for (auto& enemy : state.units.live())
-        if (enemy.team == victim.team) enemy.synergy.markedByComboId = -1;
-    for (const int id : lowestHealth(state, killer.team, 2, -1, combo))
+    if ((result.finalHpDamage <= 0 && result.shieldAbsorbed <= 0) || !martialStrike(intent)) return;
+    const auto& attacker = state.units.require(intent.request.attackerUnitId);
+    if (!attacker.synergy.feudTier || attacker.team == victim.team) return;
+
+    // Only qualifying strikes advance the chain. Each target remembers its own last attacker.
+    const int previous = std::exchange(victim.synergy.lastFeudAttackerId, attacker.id);
+    if (previous < 0 || previous == attacker.id) return;
+    const auto source = sourceOf(attacker, attacker.synergy.feudComboId);
+    appendStatusEventLog(frame.output.logEvents, attacker.id, victim.id, "刀劍接力");
+    for (int id : {attacker.id, previous})
     {
-        const int amount = static_cast<int>(std::int64_t{state.units.require(id).vitals.maxHp} * 22 / 100);
-        apply(state, frame, sourceOf(killer, combo), id, ChangeResourceEffectCommand{.resource = BattleResource::Hp,
-            .amount = amount, .kind = ResourceChangeKind::Restore, .healSourcePolicy = EffectHealSourcePolicy::AllowDead});
-        appendStatusEventLog(frame.output.logEvents, killer.id, id, "恩仇了斷");
+        const auto& ally = state.units.require(id);
+        if (!ally.alive) continue;
+        const int hp = static_cast<int>(std::int64_t{ally.vitals.maxHp} * SynergyRules::feudHealPct / 100);
+        apply(state, frame, source, id, ChangeResourceEffectCommand{.resource = BattleResource::Hp,
+            .amount = hp, .kind = ResourceChangeKind::Restore});
+        if (attacker.synergy.feudTier == 4)
+            apply(state, frame, source, id, ChangeResourceEffectCommand{.resource = BattleResource::Mp,
+                .amount = SynergyRules::feudFourMp, .kind = ResourceChangeKind::Restore});
     }
+    const int damage = static_cast<int>(std::int64_t{victim.vitals.maxHp} * SynergyRules::feudDamagePct / 100);
+    effectDamage(state, frame, source, victim.id, damage, "刀劍接力");
 }
 
 }

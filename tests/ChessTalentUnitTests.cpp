@@ -43,7 +43,7 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
         kChessTalentIds.end());
     data.balance.talents.insert_or_assign(
         ChessTalentId::DivineArms,
-        ChessTalentDefinition{.description = "測試神兵", .legendaryShop = true});
+        ChessTalentDefinition{.description = "測試神兵"});
     data.balance.talents.insert_or_assign(
         ChessTalentId::LateBloomer,
         ChessTalentDefinition{.description = "測試晚成", .evolutionWins = 30,
@@ -252,7 +252,7 @@ int eventCount(const std::vector<ChessSemanticEvent>& events, ChessSemanticEvent
 }
 }
 
-TEST_CASE("talent header highlights shop unlock and stays quiet for late bloomer", "[chess][talent]")
+TEST_CASE("talent header highlights the shared shop but not late bloomer progression", "[chess][talent]")
 {
     const auto content = talentContent();
     ChessSessionState state;
@@ -262,6 +262,8 @@ TEST_CASE("talent header highlights shop unlock and stays quiet for late bloomer
     state.fight = 5;
     CHECK(chessTalentNeedsAttention(state, *content));
     state.talent = ChessTalentId::LateBloomer;
+    CHECK(chessTalentNeedsAttention(state, *content));
+    state.fight = 4;
     auto& piece = state.roster[1];
     piece.star = 3;
     piece.fightsWon = 29;
@@ -1488,20 +1490,25 @@ TEST_CASE("PvP extraction preserves backbone opening strengthening", "[chess][ta
     CHECK(transferred->openingStrengthening == target->openingStrengthening);
 }
 
-TEST_CASE("equipment rewards respect both tier bounds and talent shop capability", "[chess][talent][reward]")
+TEST_CASE("all talents share the legendary shop while equipment rewards remain talent specific", "[chess][talent][reward]")
 {
     const auto content = talentContent();
     for (auto talent : kChessTalentIds)
     {
         ChessSessionState state;
         state.talent = talent;
-        state.fight = 31;
+        state.fight = content->balance().legendaryShop.unlockFight - 1;
         state.money = 100;
         const ChessAction buy{.type = ChessActionType::BuyLegendaryEquipment, .itemId = 400};
-        CHECK((ChessManagementRules::validate(state, *content, buy) == ChessRuleErrorCode::None)
-            == (talent == ChessTalentId::DivineArms));
+        CHECK(ChessManagementRules::validate(state, *content, buy) == ChessRuleErrorCode::LegendaryShopLocked);
+        ++state.fight;
+        REQUIRE(ChessManagementRules::validate(state, *content, buy) == ChessRuleErrorCode::None);
         ChessRunRandom random(3);
         std::vector<ChessSemanticEvent> events;
+        ChessManagementRules::apply(state, *content, random, buy, events);
+        CHECK(state.money == 100 - content->balance().legendaryShop.price);
+        CHECK(state.equipmentInventory.size() == 1);
+        state.fight = 31;
         ChessRewardRules::enqueueCampaignRewards(state, *content, random, 30, events);
         CHECK(state.pendingRewards.size() == (talent == ChessTalentId::DivineArms ? 1 : 0));
         for (const auto& pending : state.pendingRewards)

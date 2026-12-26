@@ -45,6 +45,7 @@ struct TeamResolvedSetup
     std::vector<ActiveComboRules> activeComboRules;
     std::set<int> disguised;
     std::map<int, int> protectedUnits;
+    std::map<int, int> feudPartners;
 };
 
 std::string shieldLogText(const char* prefix, int shield)
@@ -127,6 +128,8 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
             resolved.disguised.insert_range(memberUnitIds);
         if (const int tier = synergyTier(threshold.rules, SynergyMechanic::Protector))
             for (int id : sharedComboBeneficiaries(groups, active)) resolved.protectedUnits[id] = tier;
+        if (synergyTier(threshold.rules, SynergyMechanic::Feud) == 4)
+            for (int id : sharedComboBeneficiaries(groups, active)) resolved.feudPartners[id] = active.id;
         resolved.activeComboRules.push_back({
             .comboId = active.id,
             .isAntiCombo = active.isAntiCombo,
@@ -308,6 +311,11 @@ void BattleStart::initializeSeededUnits()
 
         if (auto it = resolved.protectedUnits.find(record.id); it != resolved.protectedUnits.end())
             record.synergy.protectorTier = it->second;
+        if (auto it = resolved.feudPartners.find(record.id); it != resolved.feudPartners.end())
+        {
+            record.synergy.feudTier = 4;
+            record.synergy.feudComboId = it->second;
+        }
         applyEquipmentEffects(runtime_.effectRules, setup_, record, resolved.disguised.contains(record.id));
         applyObtainedNeigongEffects(runtime_.effectRules, setup_, record.team, record.id,
             resolved.doubledNeigongUnitIds.contains(record.id));

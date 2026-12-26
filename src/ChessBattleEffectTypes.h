@@ -61,7 +61,8 @@ enum class EffectEvent
     MainHitBeforeDamage,
     HitBeforeDamage,
     DamageResolved,
-    CastContinuation = 11, // Preserve the content IDs after the two retired heal events.
+    ProjectileIntercepted,
+    CastContinuation = 11, // Preserve the remaining content IDs.
     CastSettled,
     ShieldBroken,
     UnitDied,

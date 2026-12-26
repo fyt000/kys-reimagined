@@ -133,6 +133,25 @@ TEST_CASE("Combo point attack bonuses compile to a flat opening bonus from their
     CHECK(action.durationFrames == 0);
 }
 
+TEST_CASE("Combo point armour penetration scales main hits with the source combo",
+          "[chess][effects][named][combo-points]")
+{
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextRuleId{};
+    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 羈絆值穿甲, 每點忽略防禦百分比: 3}]"),
+        effects, rules, nextRuleId, "羈絆值測試"));
+    REQUIRE(rules.size() == 1);
+    const auto& rule = rules.front();
+    CHECK(rule.event == EffectEvent::MainHitBeforeDamage);
+    CHECK(rule.selector.kind == EffectSelectorKind::HitTarget);
+    REQUIRE(rule.actions.size() == 1);
+    const auto& action = std::get<ModifyDamageAction>(rule.actions.front());
+    CHECK(action.operation == DamageModifierOperation::IgnoreDefensePercent);
+    CHECK(action.amount.base == EffectNumberBase::SourceComboPoints);
+    CHECK(action.amount.percent == 300);
+}
+
 TEST_CASE("Named effect loading rejects malformed parameters atomically", "[chess][effects][named][config]")
 {
     const std::string_view invalid[]{

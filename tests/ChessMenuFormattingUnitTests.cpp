@@ -230,7 +230,6 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
 
     ChessTalentDefinition divineArms;
     divineArms.description = "神兵說明來自設定";
-    divineArms.legendaryShop = true;
     balance.talents.emplace(ChessTalentId::DivineArms, divineArms);
 
     ChessTalentDefinition lateBloomer;
@@ -289,11 +288,11 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     CHECK(divinePresentation.facts[1].kind == ChessTalentFactKind::TalentEquipment);
     CHECK(divinePresentation.facts[2].category == "神兵商店");
     CHECK(divinePresentation.facts[2].label == "第9關後");
-    CHECK(divinePresentation.facts[2].value == "直購傳說裝備，每件27金");
+    CHECK(divinePresentation.facts[2].value == "所有天賦皆可購買，每件27金");
     CHECK(divinePresentation.facts[2].kind == ChessTalentFactKind::Shop);
     CHECK(divinePresentation.facts[3].label == "第11關");
     CHECK(divinePresentation.facts[4].label == "第15關");
-    CHECK(chessTalentDescription(balance, ChessTalentId::DivineArms).contains("第9關後：直購傳說裝備，每件27金"));
+    CHECK(chessTalentDescription(balance, ChessTalentId::DivineArms).contains("第9關後：所有天賦皆可購買，每件27金"));
     CHECK_FALSE(divinePresentation.description.contains("追加4金"));
     CHECK(chessTalentPresentationUsesEquipmentTable(divinePresentation));
 
@@ -469,7 +468,7 @@ TEST_CASE("game guide follows selected talent and disabled rule branches", "[che
     CHECK(contains("羈絆與禁棋", "開局 2 個名額，每升級增加 1 個"));
     CHECK(contains("羈絆與禁棋", "關卡獎勵共 2 段；本天賦開局另提供 4 個"));
     CHECK(contains("裝備與內功", "共 1 次，最早第 5 關，最高 3 階"));
-    CHECK(contains("裝備與內功", "此天賦沒有神兵商店"));
+    CHECK(contains("裝備與內功", "神兵商店：本局未開放"));
     CHECK(contains("裝備與內功", "沒有固定強敵內功獎勵"));
     CHECK(contains("遠征與對戰", "本局沒有遠征挑戰"));
 }

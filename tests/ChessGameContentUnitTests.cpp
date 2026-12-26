@@ -117,7 +117,6 @@ ChessGameContentData syntheticContentData(Difficulty difficulty)
 constexpr std::string_view talentsFixtureText = R"(棋手天賦:
   神兵:
     說明: 測試神兵說明
-    可使用神兵商店: true
   晚成:
     說明: 測試晚成說明
     突破勝場: 10

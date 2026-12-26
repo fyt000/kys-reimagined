@@ -247,15 +247,17 @@ struct SwordAlliesSureHit : EffectFields
     }
 };
 
-struct CastDamageReduction : EffectFields
+template<EffectEvent Trigger>
+struct TemporaryDamageReduction : EffectFields
 {
-    static constexpr std::string_view Name = "出招減傷";
+    static constexpr bool onCast = Trigger == EffectEvent::AttackCommitted;
+    static constexpr std::string_view Name = onCast ? "出招減傷" : "攔截敵彈減傷";
     int 減傷百分比 = field({"減傷百分比", -1000000, 1000000});
     int 持續幀數 = field({"持續幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::AttackCommitted,
+        return {EffectRule{.event = Trigger,
             .actions = {ModifyAttributeAction{.attribute = BattleAttribute::DamageReduction,
                 .amount = EffectNumber{.flat = 減傷百分比},
                 .operation = AttributeOperation::PercentagePointAdd,
@@ -266,9 +268,10 @@ struct CastDamageReduction : EffectFields
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("出招時傷害減免{:+}%，持續{}；重複觸發刷新持續時間", 減傷百分比, style.duration(持續幀數));
+            return std::format("{}傷害減免{:+}%，持續{}；重複觸發刷新持續時間",
+                onCast ? "出招時" : "成功攔截敵方彈道後，自身", 減傷百分比, style.duration(持續幀數));
         }
-        return std::format("出招：減傷{:+}%，{}", 減傷百分比, style.duration(持續幀數));
+        return std::format("{}：減傷{:+}%，{}", onCast ? "出招" : "攔截敵彈", 減傷百分比, style.duration(持續幀數));
     }
 };
 
@@ -568,7 +571,8 @@ void appendAttributeEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<CastStackAttribute>());
     entries.push_back(registration<HitDefencePenalty>());
     entries.push_back(registration<SwordAlliesSureHit>());
-    entries.push_back(registration<CastDamageReduction>());
+    entries.push_back(registration<TemporaryDamageReduction<EffectEvent::AttackCommitted>>());
+    entries.push_back(registration<TemporaryDamageReduction<EffectEvent::ProjectileIntercepted>>());
     entries.push_back(registration<CastTeamBonus<teamAttack>>());
     entries.push_back(registration<CastTeamBonus<teamDefence>>());
     entries.push_back(registration<BurningArea>());

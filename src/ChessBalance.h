@@ -41,7 +41,7 @@ struct BalanceConfig
     ChessTalentId defaultTalent = ChessTalentId::DivineArms;
     std::vector<ChessTalentId> availableTalents = { ChessTalentId::DivineArms };
     std::map<ChessTalentId, ChessTalentDefinition> talents = {
-        { ChessTalentId::DivineArms, { .legendaryShop = true } }
+        { ChessTalentId::DivineArms, {} }
     };
 
     // Star scaling
@@ -335,16 +335,13 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 ChessTalentFactKind::TalentEquipment,
                 id);
         }
-        if (talent.legendaryShop)
-        {
-            result.facts.push_back({
-                "神兵商店",
-                balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後", balance.legendaryShop.unlockFight) : "未開放",
-                std::format("直購傳說裝備，每件{}金", balance.legendaryShop.price),
-                ChessTalentFactKind::Shop,
-                balance.legendaryShop.unlockFight > 0 ? balance.legendaryShop.unlockFight : std::numeric_limits<int>::max(),
-            });
-        }
+        result.facts.push_back({
+            "神兵商店",
+            balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後", balance.legendaryShop.unlockFight) : "未開放",
+            std::format("所有天賦皆可購買，每件{}金", balance.legendaryShop.price),
+            ChessTalentFactKind::Shop,
+            balance.legendaryShop.unlockFight > 0 ? balance.legendaryShop.unlockFight : std::numeric_limits<int>::max(),
+        });
         std::stable_sort(
             result.facts.begin(),
             result.facts.end(),

@@ -844,7 +844,6 @@ struct ObservationDto
     std::optional<RoleTierDto> backbone_conversion;
     std::optional<std::string> talent_description;
     std::string content_fingerprint;
-    bool talent_has_legendary_shop{ };
     bool legendary_shop_unlocked{ };
     std::vector<int> shop_guarantees;
     bool late_bloomer_selection_used{ };

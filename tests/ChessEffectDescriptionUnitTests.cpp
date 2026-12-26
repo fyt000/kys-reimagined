@@ -145,25 +145,47 @@ TEST_CASE("Synergy and rescue descriptions expose their actual durations and sha
 - {類型: 雙卷合璧}
 - {類型: 乾坤救援}
 - {類型: 出招全隊解控}
+- {類型: 回風}
+- {類型: 無痕}
 )");
     const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, EffectDescriptionStyle::Compact));
-    REQUIRE(rows.size() == 6);
+    REQUIRE(rows.size() == 8);
     std::vector<int> durations;
     for (const auto& row : rows)
         for (const auto& term : row.terms)
             if (const auto* link = std::get_if<ChessDurationLink>(&term.topic)) durations.push_back(link->frames);
-    CHECK(durations == std::vector{45, 240, 60, 240, 90, 120, 10, 50});
+    CHECK(durations == std::vector{45, 240, 60, 180, 90, 180, 10, 50});
     CHECK(rows[0].text.contains("滿3層"));
     CHECK(rows[1].text.contains("滿2層"));
+    CHECK(rows[1].text.contains("最多350點"));
     CHECK(rows[1].text.contains("108單位內"));
     CHECK(rows[2].text.contains("自己的兩卷"));
+    CHECK(rows[2].text.contains("武功傷害降低25%"));
+    CHECK(rows[2].text.contains("該招威力6%"));
+    CHECK(rows[2].text.contains("至少20點"));
     CHECK(rows[3].text.contains("全體成員的兩卷"));
+    CHECK(rows[3].text.contains("武功傷害降低35%"));
+    CHECK(rows[3].text.contains("該招威力12%"));
+    CHECK(rows[3].text.contains("至少40點"));
+    CHECK(rows[3].text.contains("下次普攻或施放絕招後消耗全部內傷"));
     for (const auto i : {2, 3})
+    {
+        CHECK(rows[i].text.contains("被主擊命中時使出招者受1層內傷"));
+        CHECK(rows[i].text.contains("下卷主擊命中的每名敵人各受1層內傷"));
+        CHECK(rows[i].text.contains("每名敵人最多5層"));
         CHECK(std::ranges::contains(rows[i].terms, ChessGlossaryTopic{ChessTerm::EffectDamage}, &ChessTermSpan::topic));
+    }
     CHECK(rows[5].text.contains("眩暈與冰封"));
     REQUIRE(rows[5].terms.size() == 2);
     CHECK(rows[5].terms[0].topic == ChessGlossaryTopic{ChessTerm::Stun});
     CHECK(rows[5].terms[1].topic == ChessGlossaryTopic{ChessTerm::Ice});
+    CHECK(rows[6].text.contains("每次出招（含自動絕招）有35%機率觸發回風"));
+    CHECK(rows[7].text.contains("每次出招（含自動絕招）有55%機率觸發回風"));
+    for (const auto i : {6, 7})
+    {
+        CHECK(rows[i].text.contains("目標後方最多144單位"));
+        CHECK(rows[i].text.contains("輕功40%"));
+    }
 }
 
 TEST_CASE("Poison puts the hit chance explanation on the linked word", "[chess][effects][description][glossary]")
@@ -269,6 +291,14 @@ TEST_CASE("Combo point attack descriptions explain total points beyond the highe
     CHECK(effect->describe(EffectDescriptionStyle::Full)
         == "此羈絆每有1點羈絆值，攻擊+13，超出最高門檻仍計入");
     CHECK(effect->describe(EffectDescriptionStyle::Compact) == effect->describe(EffectDescriptionStyle::Full));
+}
+
+TEST_CASE("Combo point armour penetration describes main hits and excess points",
+          "[chess][effects][description][combo-points]")
+{
+    const auto effect = configured("[{類型: 羈絆值穿甲, 每點忽略防禦百分比: 2}]").front();
+    CHECK(effect->describe(EffectDescriptionStyle::Full)
+        == "此羈絆每有1點羈絆值，主擊命中時忽略目標2%防禦，超出最高門檻仍計入");
 }
 
 TEST_CASE("Low health combo attack descriptions specify other members",

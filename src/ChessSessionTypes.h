@@ -359,7 +359,7 @@ struct ChessGameplayObservation
     ChessSessionOptions options;
     std::string talentName;
     std::string talentDescription;
-    bool talentHasLegendaryShop{};
+    bool legendaryShopUnlocked{};
     int luckChancePerStack{};
     int luckStackCap{};
     std::optional<BalanceConfig::PlayerEquipmentReward> nextBasicEquipmentReward;

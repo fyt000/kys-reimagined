@@ -993,10 +993,10 @@ UiTask<void> ChessGuiSessionAdapter::runPreparedBattle(UiFlow& ui)
         co_await drainRewards(ui, true);
         co_await showCampaignVictoryFeedback(ui, session_, actionResult, oldLevel);
         const auto& legendaryShop = session_.content().balance().legendaryShop;
-        if (session_.content().balance().talent(session_.state().talent).legendaryShop && legendaryShop.unlockFight > 0 && session_.state().fight == legendaryShop.unlockFight)
+        if (session_.state().fight == legendaryShop.unlockFight)
         {
             const auto message = std::format(
-                "神兵商店已開放\n\n少俠已闖過第{}關。此後可由「神兵」天賦說明或「裝備」進入神兵商店，每件傳說裝備售價${}。",
+                "神兵商店已開放\n\n少俠已闖過第{}關。從「裝備」進入神兵商店，即可選購傳說裝備，每件{}金。",
                 legendaryShop.unlockFight, legendaryShop.price);
             co_await showChessMessage(ui, message, 32, true);
         }

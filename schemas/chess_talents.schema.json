@@ -11,14 +11,10 @@
             "說明": {
               "type": "string",
               "minLength": 1
-            },
-            "可使用神兵商店": {
-              "type": "boolean"
             }
           },
           "required": [
-            "說明",
-            "可使用神兵商店"
+            "說明"
           ],
           "additionalProperties": false
         },

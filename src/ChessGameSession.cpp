@@ -252,7 +252,7 @@ ChessGameplayObservation ChessGameSession::observe() const
     observation.talentName = chessTalentName(state_.talent);
     const auto& talent = content_->balance().talent(state_.talent);
     observation.talentDescription = chessTalentDescription(content_->balance(), state_.talent);
-    observation.talentHasLegendaryShop = talent.legendaryShop;
+    observation.legendaryShopUnlocked = ChessManagementRules::legendaryShopUnlocked(state_, *content_);
     observation.luckChancePerStack = talent.luckChancePerStack;
     observation.luckStackCap = talent.luckStackCap;
     const auto nextReward = [&](const auto& rewards) -> std::optional<BalanceConfig::PlayerEquipmentReward> {

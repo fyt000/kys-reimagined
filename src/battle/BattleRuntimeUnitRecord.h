@@ -24,7 +24,7 @@ struct BattleSynergyState
     int protectorTier{};
     int feudTier{};
     int feudComboId = -1;
-    int markedByComboId = -1;
+    int lastFeudAttackerId = -1;
     int frostTier{};
     int frostComboId = -1;
     int chill{};
@@ -35,13 +35,14 @@ struct BattleSynergyState
     bool upperVolume{};
     int combinedUntil{};
     bool escape{};
+    int fortuneUntil{};
     int ensembleTier{};
     int ensembleComboId = -1;
     int windTier{};
     int windComboId = -1;
-    int windReleases{};
 
     bool combined(int frame) const { return frame < combinedUntil; }
+    bool upperVolumeActive(int frame) const { return yinTier && (upperVolume || combined(frame)); }
 };
 
 struct SlideRetreat

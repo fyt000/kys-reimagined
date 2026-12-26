@@ -47,6 +47,45 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
     CHECK(battlePieceEffectRows(runtime, 3).empty());
 }
 
+TEST_CASE("Battle piece inspector shows the remaining fortune window", "[battle_inspector][escape]")
+{
+    BattleRuntimeState runtime;
+    BattleRuntimeUnitRecord member;
+    member.id = 0;
+    member.synergy.fortuneUntil = 48;
+    runtime.units.append(std::move(member));
+    runtime.movement.frame = 20;
+    const auto rows = battlePieceEffectRows(runtime, 0);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows.front().name == "因禍得福");
+    CHECK(rows.front().remainingFrames == 28);
+    runtime.movement.frame = 48;
+    CHECK(battlePieceEffectRows(runtime, 0).empty());
+}
+
+TEST_CASE("Battle piece inspector shows the last partner on each marked target", "[battle_inspector][feud]")
+{
+    BattleRuntimeState runtime;
+    BattleRuntimeUnitRecord member;
+    member.id = 0;
+    member.name = "刀客";
+    member.synergy.feudTier = 4;
+    runtime.units.append(std::move(member));
+    BattleRuntimeUnitRecord enemy;
+    enemy.id = 1;
+    enemy.team = 1;
+    enemy.synergy.lastFeudAttackerId = 0;
+    runtime.units.append(std::move(enemy));
+    const auto members = battlePieceEffectRows(runtime, 0);
+    REQUIRE(members.size() == 1);
+    CHECK(members.front().value == "同仇敵愾");
+    const auto targets = battlePieceEffectRows(runtime, 1);
+    REQUIRE(targets.size() == 1);
+    CHECK(targets.front().name == "飛狐印記");
+    CHECK(targets.front().value.contains("刀客"));
+    CHECK(targets.front().negative);
+}
+
 TEST_CASE("Battle piece inspector explains both parts of a timed debuff", "[battle_inspector]")
 {
     BattleRuntimeState runtime;

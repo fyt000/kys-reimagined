@@ -775,6 +775,7 @@ void applyDamageAndLifecycle(
         const auto redirect = request.redirected ? std::nullopt
             : areaDamageRedirect(state, request.defenderUnitId);
         auto modifiers = damageModifiers(state, request);
+        modifiers.liveOutgoingDamagePctDelta += synergyStrikeBonus(state, intent);
         modifiers.redirectHpDamage = redirect.has_value();
         if (redirect) modifiers.meleeGuardReductionPct = 0;
         modifiers.directAttack = std::holds_alternative<BattleAttackProvenance>(intent.effectOrigin);

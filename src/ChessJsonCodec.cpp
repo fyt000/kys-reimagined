@@ -947,10 +947,7 @@ ObservationDto observationDto(
         dto.talent_synergy = NamedIdDto{combo->id, combo->name};
     }
     dto.content_fingerprint = chessSha256Hex(content.contentFingerprint());
-    dto.talent_has_legendary_shop = observation.talentHasLegendaryShop;
-    dto.legendary_shop_unlocked = observation.talentHasLegendaryShop
-        && content.balance().legendaryShop.unlockFight > 0
-        && observation.fight >= content.balance().legendaryShop.unlockFight;
+    dto.legendary_shop_unlocked = observation.legendaryShopUnlocked;
     dto.shop_guarantees = observation.shopGuarantees;
     if (observation.backboneConvertedRoleId >= 0)
     {

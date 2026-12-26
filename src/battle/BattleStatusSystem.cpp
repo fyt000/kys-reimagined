@@ -3,6 +3,7 @@
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessBattleEffectTypes.h"
 #include "BattleEffectSystem.h"
+#include "BattleLimits.h"
 #include "BattleMath.h"
 #include "BattleRuntimeUnits.h"
 
@@ -59,10 +60,11 @@ BattleStatusContribution& appendStatus(BattleStatusEffectState& effects,
     status.kind = request.status;
     status.source = source;
     status.behavior = request.behavior;
-    status.stackLimit = request.stackLimit;
+    status.stackLimit = request.status == BattleStatusKind::InternalInjury
+        ? kInternalInjuryStackLimit : request.stackLimit;
     status.remainingFrames = frames;
     status.maximumFrames = frames;
-    status.stacks = std::min(quantity, request.stackLimit.value_or(quantity));
+    status.stacks = std::min(quantity, status.stackLimit.value_or(quantity));
     status.synergyTier = request.synergyTier;
     if (status.behavior)
     {
@@ -76,12 +78,10 @@ BattleStatusContribution& appendStatus(BattleStatusEffectState& effects,
     return status;
 }
 
-int debuffStrength(BattleStatusKind kind, const std::shared_ptr<const StatusBehaviorDefinition>& behavior,
-    int synergyTier)
+int debuffStrength(BattleStatusKind kind, const std::shared_ptr<const StatusBehaviorDefinition>& behavior)
 {
     switch (kind)
     {
-    case BattleStatusKind::InternalInjury: return synergyTier;
     case BattleStatusKind::LifeDeathSeal:
         return std::get<ConsumeThisStatusAction>(behavior->rules.front().actions.front()).whenDepleted->durationFrames;
     case BattleStatusKind::NeutralizeForce:
@@ -364,8 +364,8 @@ BattleStatusApplyResult BattleStatusSystem::apply(
                 const auto lifetime = [](int duration) { return duration ? duration : std::numeric_limits<int>::max(); };
                 const auto previous = lifetime(active->remainingFrames);
                 const auto incoming = lifetime(frames);
-                const int strength = debuffStrength(request.status, active->behavior, active->synergyTier);
-                const int replacement = debuffStrength(request.status, request.behavior, request.synergyTier);
+                const int strength = debuffStrength(request.status, active->behavior);
+                const int replacement = debuffStrength(request.status, request.behavior);
                 if (incoming < previous || request.stacks < active->stacks || replacement < strength
                     || (incoming == previous && request.stacks == active->stacks && replacement == strength))
                     return accept(*active, Outcome::KeptStronger, active->stacks, false);
@@ -383,26 +383,24 @@ BattleStatusApplyResult BattleStatusSystem::apply(
 
     if (catalog.storage == StatusStorageModel::SharedLayerDebuff)
     {
-        assert(request.status == BattleStatusKind::Bleed && request.stackLimit && request.behavior);
-        auto* bleed = effects.find(request.status);
-        if (!bleed)
-        {
-            auto& status = appendStatus(effects, request, source, 0, request.stacks);
-            return accept(status, Outcome::Applied, status.stacks);
-        }
-        auto& limit = *bleed->stackLimit;
-        limit = std::max(limit, *request.stackLimit);
-        const int after = std::min(limit, battleSaturatedAdd(bleed->stacks, request.stacks));
-        const bool changed = after > bleed->stacks;
+        const bool bleed = request.status == BattleStatusKind::Bleed;
+        assert(!bleed || (request.stackLimit && request.behavior));
+        auto* active = effects.find(request.status);
+        if (!active) return add(Outcome::Applied);
+        if (bleed)
+            active->stackLimit = std::max(*active->stackLimit, *request.stackLimit);
+        const int after = std::min(*active->stackLimit, battleSaturatedAdd(active->stacks, request.stacks));
+        const bool changed = after > active->stacks;
         if (changed)
         {
-            // Keep the original tick schedule. Only accepted layers change credit and cleanse order.
-            bleed->stacks = after;
-            bleed->source = source;
-            bleed->behavior = request.behavior;
-            bleed->negativeEffectSequence = effects.nextNegativeEffectSequence++;
+            // Preserve any tick schedule. Only accepted layers change credit and cleanse order.
+            active->stacks = after;
+            active->source = source;
+            active->synergyTier = request.synergyTier;
+            active->behavior = request.behavior;
+            active->negativeEffectSequence = effects.nextNegativeEffectSequence++;
         }
-        return accept(*bleed, Outcome::StackChanged, after, changed);
+        return accept(*active, Outcome::StackChanged, after, changed);
     }
 
     if (catalog.storage == StatusStorageModel::SharedDurationDebuff)
