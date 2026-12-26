@@ -244,6 +244,7 @@ ChessCalculatedStats chessStatDelta(
 const char* chessAttackFormLabel(Battle::BattleAttackForm form);
 const char* chessMagicTypeLabel(int magicType);
 int chessWeaponProficiency(const ChessCalculatedStats& stats, int magicType);
+std::optional<int> chessWinDamageBonus(const ChessGameContent& content, int magicId, int fightsWon);
 bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDiagnosticSink& diagnostics);
 ChessAbilityMetadata chessAbilityMetadata(
     const ChessGameContent& content,

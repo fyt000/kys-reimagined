@@ -504,6 +504,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
         magic.Name = std::format("測試招{}", id);
         data.magics.emplace(id, magic);
     }
+    Test::Detail::appendEffectDefinition(data, 2, "[{類型: 命中依勝場加傷, 每勝傷害: 7}]");
     for (int i = 0; i < ROLE_MAGIC_COUNT; i += 2)
     {
         hero.MagicID[i] = 1;
@@ -529,8 +530,12 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     CHECK(chessProtagonistHasDisciplineChoice(session.state()));
     CHECK_FALSE(chessProtagonistHasLessonChoice(session.state(), *content));
 
-    // Use the same synergy catalogue as Alliance without queuing an opening reward.
     const auto before = session.state();
+    const auto opening = buildChessCharacterPresentation(*content, before, hero.ID, 1, 1, ChessCharacterContext::Owned);
+    CHECK(opening.abilities.at(1).previewEffects);
+    CHECK(opening.abilities.at(1).details.at(1).text.contains("每次主擊 0 點"));
+
+    // Use the same synergy catalogue as Alliance without queuing an opening reward.
     const auto discipline = chessRewardMenu(session);
     CHECK(session.state() == before);
     CHECK(discipline.pending.kind == ChessRewardKind::Synergy);
@@ -577,6 +582,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
 
     // Add a benched 2-star teacher with 0 wins to test apprenticeship menus and pending bond presentation.
     auto state = session.state();
+    state.roster.at(1).fightsWon = 2;
     state.roster.emplace(2, ChessSessionPiece{.instanceId = 2, .roleId = 10, .star = 2, .deployed = false, .fightsWon = 0});
     state.nextChessInstanceId = 3;
     restoreTestState(session, state);
@@ -586,11 +592,21 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     const auto choices = chessProtagonistChoices(session.state(), *content);
     const auto normalMenu = chessProtagonistLessonSelection(session, choices, false, 2);
     REQUIRE(normalMenu.cards.size() == 1);
-    CHECK(normalMenu.headerNote.contains("普攻無武功特效"));
+    const auto fact = [](const ChessSelection& menu, std::string_view label) {
+        const auto found = std::ranges::find(menu.headerFacts, label, &ChessLabeledValue::label);
+        REQUIRE(found != menu.headerFacts.end());
+        return found->value;
+    };
+    CHECK(fact(normalMenu, "保留絕招") == "測試招2");
+    CHECK(fact(normalMenu, "沿用自身威力") == "395");
+    CHECK(fact(normalMenu, "普攻規則") == "無武功特效");
+    const auto zeroWins = chessProtagonistLessonSelection(deferred, chessProtagonistChoices(deferred.state(), *content), true);
+    CHECK(fact(zeroWins, "失去勝場加傷") == "每勝追加 7 點");
     const auto& teacher = normalMenu.cards.front();
     CHECK(normalMenu.layout == ChessSelectionLayout::Catalogue);
     REQUIRE(teacher.character);
     CHECK(teacher.subtitle == "測試招3");
+    CHECK(teacher.optionNote == "小蝦米二星起計入");
     REQUIRE(teacher.options.size() == 2);
     CHECK(teacher.options[0].label == "獨門關係");
     CHECK(teacher.options[1].label == "江湖同道");
@@ -603,6 +619,13 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
         const auto preview = option.project(projected);
         CHECK(preview.roleId == ChessProtagonist::roleId);
         CHECK(preview.abilities.at(0).id == 3);
+        CHECK(preview.abilities.at(1).id == 2);
+        CHECK(preview.abilities.at(1).value == "800");
+        const auto& retained = preview.abilities.at(1);
+        CHECK(retained.previewEffects);
+        CHECK(retained.details.at(0).text.contains("2 勝"));
+        CHECK(retained.details.at(1).text.contains("每次主擊 14 點"));
+        CHECK(retained.details.at(1).tone == PanelTextTone::Effect);
         CHECK(preview.abilities.at(0).value == "395");
         CHECK(preview.abilities.at(0).details.empty());
         CHECK(preview.abilities.at(0).tooltip.contains("無武功特效"));
@@ -612,20 +635,25 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     }
     const auto ultimateMenu = chessProtagonistLessonSelection(session, choices, true);
     REQUIRE(ultimateMenu.cards.size() == 1);
-    CHECK_FALSE(ultimateMenu.headerNote.contains("普攻無武功特效"));
+    CHECK(fact(ultimateMenu, "替換絕招") == "測試招2");
+    CHECK(fact(ultimateMenu, "沿用自身威力") == "800");
+    CHECK(fact(ultimateMenu, "失去勝場加傷") == "每次主擊 14 點");
+    CHECK(ultimateMenu.cards[0].optionNote == "小蝦米三星起計入");
     CHECK(ultimateMenu.cards[0].key == teacher.key);
     CHECK(ultimateMenu.cards[0].subtitle == "測試招4");
     CHECK(choices.at(ultimateMenu.cards[0].options.at(1).choiceId).id == "learn:ultimate:2:6");
     auto projected = session.state();
     const auto preview = ultimateMenu.cards[0].options.at(1).project(projected);
+    CHECK(preview.abilities.at(0).id == 1);
     CHECK(preview.abilities.at(1).id == 4);
+    CHECK_FALSE(preview.abilities.at(1).previewEffects);
     CHECK(preview.abilities.at(1).value == "800");
     CHECK(chessProtagonistPiece(projected)->protagonist->ultimate.comboId == 6);
     CHECK(session.state() == state);
     const auto recordedMenu = chessRecordedLessonSelection(session, "learn:ultimate:2:6");
     REQUIRE(recordedMenu.cards.size() == 1);
     CHECK(recordedMenu.cards[0].key == "learn:ultimate:2:6");
-    CHECK(recordedMenu.cards[0].subtitle == "測試招4 · 江湖同道");
+    CHECK(recordedMenu.cards[0].subtitle == "測試招4（江湖同道）");
 
     // A shortcut from a second teacher must still select that teacher when their only bond was taken.
     ChessGameSession shortcut(content, 77, {.talent = ChessTalentId::Protagonist});
@@ -658,7 +686,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     REQUIRE(heroPiece);
     const auto heroPresentation = buildChessCharacterPresentation(
         *content, session.state(), heroPiece->roleId, heroPiece->star, heroPiece->instanceId, ChessCharacterContext::Owned);
-    CHECK(heroPresentation.context == "必出戰 · 不可出售");
+    CHECK(heroPresentation.context == "必出戰，不可出售");
     REQUIRE(heroPresentation.growthSummary);
     CHECK(heroPresentation.growthSummary->doubleGrowth);
     REQUIRE(heroPresentation.abilities.size() == 2);
@@ -670,6 +698,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     CHECK(pendingCombo->value == "2★生效");
     const auto remaining = chessProtagonistChoices(session.state(), *content);
     const auto afterLesson = chessProtagonistLessonSelection(session, remaining, true);
+    CHECK(fact(afterLesson, "保留普攻") == "測試招3");
     REQUIRE(afterLesson.cards.size() == 1);
     REQUIRE(afterLesson.cards[0].options.size() == 1);
     CHECK(afterLesson.cards[0].options[0].label == "江湖同道");

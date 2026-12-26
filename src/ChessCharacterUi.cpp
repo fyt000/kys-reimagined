@@ -234,8 +234,12 @@ struct ChessCharacterInspector::Layout
             const int index = i == 0 ? 0 : count - 1;
             const auto& ability = character.abilities[index];
             const UiRect area{body.x, abilities.y + i * 44, body.w, 42};
-            auto recording = paint(std::format("ability:{}", index), area, section(Abilities, index),
-                {.tooltip = ability.tooltip}, "查看武學");
+            auto& control = bind(std::format("ability:{}", index), area, "", section(Abilities, index),
+                {.tooltip = ability.tooltip});
+            control.touchOpenLabel = "查看武學";
+            if (ability.previewEffects)
+                control.infoCard = ChessInfoCardContent{ability.title, ability.tooltip, gold, ability.details};
+            auto recording = control.record();
             drawEntry(ability, area, 20, false);
         }
         const auto equipmentRow = UiGeometry::takeTop(body, 54, 4);

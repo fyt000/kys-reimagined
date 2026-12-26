@@ -25,8 +25,8 @@ namespace KysChess
 
 inline const char* chessLessonTiming(int star, bool ultimate)
 {
-    if (star >= (ultimate ? 3 : 2)) return "立即生效";
-    return ultimate ? "三星生效" : "二星生效";
+    if (star >= (ultimate ? 3 : 2)) return "立即計入";
+    return ultimate ? "小蝦米三星起計入" : "小蝦米二星起計入";
 }
 
 inline std::string chessGoldShortfall(int price, int money)

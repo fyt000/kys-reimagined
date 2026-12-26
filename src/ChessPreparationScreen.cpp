@@ -1185,7 +1185,7 @@ void ChessPreparationScreen::protagonistActions(UiRect frame, bool canDiscipline
         const char* title = hero.normal.teacherRoleId >= 0 ? "拜師學絕招"
             : hero.ultimate.teacherRoleId >= 0 ? "拜師學普攻" : "拜師學藝";
         button("hero-lesson", lesson, title, openLesson(),
-            { .tooltip = "向二星以上同伴學習招式與羈絆",
+            { .tooltip = "向二星以上同伴學習普攻或絕招，各限一次。只替換所選的一招，另一招不變。",
               .treatment = Treatment::Action, .color = gold, .icon = Icon::Cultivation, .iconSize = 24 });
     }
 }
@@ -1315,7 +1315,7 @@ void ChessPreparationScreen::pieceInspector()
         {
             button("protagonist-apprentice", { x + detailWidth + 12, bottom - 56, width - detailWidth - 12, 44 }, "拜師學藝",
                 openLesson(piece->instanceId),
-                { .tooltip = std::format("讓小蝦米向{}學習普攻或絕招與非基礎羈絆（師父不會離隊）", role->Name),
+                { .tooltip = std::format("小蝦米向{}學一招，從可傳承的羈絆中選一個。沒有可選羈絆時只學招式。師父不會離隊。", role->Name),
                     .treatment = Treatment::Action, .color = gold, .icon = Icon::Cultivation, .iconSize = 22 });
         }
         if (piece->protagonist)
@@ -1866,16 +1866,16 @@ void ChessPreparationScreen::informationInspector()
             }
             const auto& name = comboDefinition(content, piece.protagonist->disciplineId).name;
             if (piece.star == 1)
-                statusText = std::format("{} · 第 3 關後升二星", name);
+                statusText = std::format("本門{}　通過第 3 關升二星", name);
             else if (piece.star == 2)
             {
                 const auto count = chessProtagonistCompanionRoleIds(state, content).size();
-                statusText = std::format("{} · 五絕論劍同門 {}/2", name, count);
+                statusText = std::format("本門{}　五絕論劍同門 {}/2", name, count);
                 if (count >= 2) statusColor = positive;
             }
             else
             {
-                statusText = std::format("{} · 已突破三星", name);
+                statusText = std::format("本門{}　已突破三星", name);
                 statusColor = positive;
             }
             break;

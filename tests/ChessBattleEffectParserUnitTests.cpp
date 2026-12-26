@@ -546,6 +546,6 @@ TEST_CASE("Win-scaling hit damage parses and describes per-win bonus damage",
     CHECK(damage.operation == DamageModifierOperation::FlatAdd);
     CHECK(damage.amount.base == EffectNumberBase::SourceFightsWon);
     CHECK(damage.amount.percent == 800);
-    CHECK(effects.front()->describe(EffectDescriptionStyle::Compact) == "主擊命中：每勝一場傷害+8點");
-    CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("每勝一場傷害+8點"));
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+        CHECK(effects.front()->describe(style) == "主擊命中時，每勝一場追加 8 點傷害");
 }

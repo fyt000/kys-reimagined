@@ -243,11 +243,9 @@ struct HitWinScalingDamage : EffectFields
             .actions = {ModifyDamageAction{
                 .amount = EffectNumber{.base = EffectNumberBase::SourceFightsWon, .percent = 每勝傷害 * 100}}}}};
     }
-    std::string describe(EffectDescriptionContext style) const
+    std::string describe(EffectDescriptionContext) const
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("主擊命中：每勝一場傷害+{}點", 每勝傷害);
-        return std::format("主擊命中依自身勝場附加傷害，每勝一場傷害+{}點", 每勝傷害);
+        return std::format("主擊命中時，每勝一場追加 {} 點傷害", 每勝傷害);
     }
 };
 

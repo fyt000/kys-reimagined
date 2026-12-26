@@ -13,6 +13,7 @@
 #include "BattlefieldData.h"
 #include "ChessPvp.h"
 #include "ChessBattleTerms.h"
+#include "ChessBattleEffectSemantics.h"
 #include "ChessEffectDescription.h"
 #include "ChessRewardRules.h"
 #include "battle/BattleEffectCommandSystem.h"
@@ -614,6 +615,24 @@ ChessAbilityMetadata abilityMetadata(
     };
 }
 }  // namespace
+
+std::optional<int> chessWinDamageBonus(const ChessGameContent& content, int magicId, int fightsWon)
+{
+    const auto* definition = content.magicEffect(magicId);
+    if (!definition) return std::nullopt;
+    for (const auto& rule : definition->rules)
+    {
+        if (rule.event != EffectEvent::MainHitBeforeDamage) continue;
+        for (const auto& action : rule.actions)
+        {
+            const auto* damage = std::get_if<ModifyDamageAction>(&action);
+            if (damage && damage->operation == DamageModifierOperation::FlatAdd
+                && damage->amount.base == EffectNumberBase::SourceFightsWon)
+                return scaleEffectAmount(damage->amount, fightsWon, 1, 1);
+        }
+    }
+    return std::nullopt;
+}
 
 ChessAbilityMetadata chessAbilityMetadata(
     const ChessGameContent& content,

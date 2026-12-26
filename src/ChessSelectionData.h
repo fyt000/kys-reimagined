@@ -108,6 +108,7 @@ struct ChessSelectionItem
     bool allowFavorite{};
     std::optional<ChessUiStyle::Icon> badgeIcon;
     std::string optionLabel;
+    std::string optionNote;
     std::vector<ChessSelectionOption> options;
 
     void prepareOverview() { if (auto load = std::exchange(loadOverview, {})) load(*this); }
@@ -135,6 +136,7 @@ struct ChessSelection
     ChessSelectionLayout layout = ChessSelectionLayout::Catalogue;
     std::string actionLabel = "選擇";
     std::string headerNote;
+    std::vector<ChessLabeledValue> headerFacts;
     int initialItem{};
     bool browseOnly{}, shopMode{}, doubleClickConfirms{};
     std::string backLabel = "返回";

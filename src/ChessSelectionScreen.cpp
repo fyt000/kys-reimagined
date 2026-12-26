@@ -467,10 +467,25 @@ void ChessSelectionScreen::compose()
     }
     const bool nested = inspection_ || expanded();
     const bool showBack = nested || !data_.backLabel.empty();
-    if (!visible_.empty() && !data_.headerNote.empty())
+    if (!visible_.empty() && (!data_.headerNote.empty() || !data_.headerFacts.empty()))
     {
         const auto note = chessSelectionHeaderNoteBounds(data_.headerTabs.empty() ? titleRight : headerCursorX - 8, showBack);
-        if (note.w) label(data_.headerNote, Type::metadata, note.x, note.y, muted, note.w);
+        if (data_.headerFacts.empty())
+        {
+            if (note.w) label(data_.headerNote, Type::metadata, note.x, note.y, muted, note.w);
+        }
+        else
+        {
+            const int count = int(data_.headerFacts.size());
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& fact = data_.headerFacts[i];
+                const auto cell = UiGeometry::gridCell({note.x, 20, note.w, 44}, i, count, 1, {24, 0});
+                if (i) UIRenderer::getInstance()->fillColor(line, cell.x - 12, cell.y + 4, 1, 36);
+                label(fact.label, Type::metadata, cell.x, cell.y + 2, muted, cell.w);
+                label(fact.value, Type::body, cell.x, cell.y + 23, fact.color, cell.w);
+            }
+        }
     }
     if (showBack)
         controls_.button("back", {1080, 20, 168, 44}, nested ? "返回" : data_.backLabel,
@@ -584,7 +599,8 @@ void ChessSelectionScreen::drawOptions()
     const auto confirm = takeRight(row, 208, 12);
     const auto preview = takeRight(row, 154, 16);
     auto choices = takeRight(row, row.w - 200, 12);
-    label(item.optionLabel, Type::body, row.x, row.y + 13, ink, row.w);
+    label(item.optionLabel, Type::body, row.x, row.y + (item.optionNote.empty() ? 13 : 1), gold, row.w);
+    label(item.optionNote, Type::metadata, row.x, row.y + 25, context, row.w);
     const int count = int(item.options.size());
     choices.w = std::min(choices.w, count * 160 - 8);
     for (int i = 0; i < count; ++i)

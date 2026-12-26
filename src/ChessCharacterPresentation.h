@@ -44,6 +44,7 @@ struct ChessCharacterEntry
     std::vector<PanelTextSourceRow> attackSpeedDetails;
     std::string tooltip;
     std::vector<PanelTextSourceRow> details;
+    bool previewEffects{};
 };
 
 inline std::string chessComboCountWithoutStatus(const ChessComboMetadata& synergy)
@@ -145,7 +146,7 @@ inline std::vector<PanelTextSourceRow> chessAbilityAttackSpeedDetails(
 }
 
 inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameContent& content,
-    int roleId, int star, const std::array<int, 2>& equipmentItemIds,
+    int roleId, int star, std::optional<int> fightsWon, const std::array<int, 2>& equipmentItemIds,
     std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats, int convertedRoleId = -1, bool disguised = false)
 {
     const auto* role = content.role(roleId);
@@ -177,6 +178,19 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
                 : std::format("{} · {} · {:.2f}攻擊/s · 無武功特效",
                     chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed),
             .details = panelTextRowsForEffectDescription(ability.effects, 0, 6) };
+        if (ability.ultimate && fightsWon)
+        {
+            if (const auto bonus = chessWinDamageBonus(content, ability.magicId, *fightsWon))
+            {
+                entry.previewEffects = true;
+                entry.tooltip = std::format("{}{}，每秒攻擊 {:.2f} 次",
+                    chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed);
+                entry.details.insert(entry.details.begin(), {
+                    {.text = std::format("目前勝場　{} 勝", *fightsWon), .spacingAfter = 6, .tone = PanelTextTone::Context},
+                    {.text = std::format("追加傷害　每次主擊 {} 點", *bonus), .spacingAfter = 12, .tone = PanelTextTone::Effect},
+                });
+            }
+        }
         result.abilities.push_back(std::move(entry));
     }
     for (int slot = 0; slot < 2; ++slot)
@@ -284,13 +298,14 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     }
     loadout.stats = stats;
     const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout, tier);
-    auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities, stats,
+    auto result = buildChessCharacterContent(content, roleId, star, piece ? std::optional(piece->fightsWon) : std::nullopt,
+        loadout.equipmentItemIds, abilities, stats,
         context == ChessCharacterContext::BackboneOpening ? roleId : state.backboneConvertedRoleId, loadout.disguised());
     result.cost = tier;
     result.synergies = std::move(synergies);
     result.banned = state.bannedRoleIds.contains(roleId);
     result.context = piece                     ? (piece->star != star ? "升星預覽"
-                                                  : piece->protagonist ? "必出戰 · 不可出售"
+                                                  : piece->protagonist ? "必出戰，不可出售"
                                                   : piece->deployed ? "出戰中" : "候補") :
         context == ChessCharacterContext::BackboneOpening ? "中堅轉換預覽" :
         context == ChessCharacterContext::Shop ? "商店預覽" :
@@ -305,7 +320,7 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
     const ChessPreparedBattleUnitAnalysis& unit, std::span<const ChessComboMetadata> synergies)
 {
     assert(unit.initializedCombatStats);
-    auto result = buildChessCharacterContent(content, unit.roleId, unit.star,
+    auto result = buildChessCharacterContent(content, unit.roleId, unit.star, unit.fightsWon,
         {unit.weaponItemId, unit.armorItemId}, unit.abilities, *unit.initializedCombatStats, -1, unit.disguised);
     result.cost = unit.tier;
     result.showCost = false;

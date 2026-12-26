@@ -324,6 +324,13 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
 
 [[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32,
     bool highlightValues = false);
+struct ChessLabeledValue
+{
+    std::string label;
+    std::string value;
+    Color color = ChessUiStyle::ink;
+};
+
 struct ChessConfirmation
 {
     std::string title;
@@ -331,6 +338,7 @@ struct ChessConfirmation
     std::string cancel = "取消";
     std::string description;
     bool destructive{};
+    std::vector<ChessLabeledValue> facts;
 };
 [[nodiscard]] UiTask<bool> confirmChessAction(UiFlow& ui, ChessConfirmation prompt);
 void playChessUpgradeSound();

@@ -412,10 +412,13 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 talent.targetTier, talent.guaranteeStar, talent.guaranteeCount));
         break;
     case ChessTalentId::Protagonist:
-        appendMechanic("初入江湖", "出戰勝場成長加倍",
+        appendMechanic("初入江湖", "勝場屬性成長加倍",
             "小蝦米固定出戰，佔一名額，可換位、不可出售。整備時選定劍客、拳師、奇門或刀客為本門，本局不變");
-        appendMechanic("拜師學藝", "普攻、絕招各一次",
-            "可分別向二星以上同伴拜師，立即換招，保留自身威力（普攻無武功特效）。各選一個非基礎羈絆（含人物關係）。普攻羈絆二星生效，絕招羈絆三星生效");
+        appendMechanic("拜師學藝", "普攻、絕招各限一次",
+            "向二星以上同伴拜師，可拜同一人兩次。換招立即生效，沿用自身威力。"
+            "學普攻只換羅漢拳，無武功特效。學絕招才會換掉野球拳，失去它的勝場加傷");
+        appendMechanic("傳承羈絆", "每次選一個，不可重複",
+            "從師父的羈絆中選一個，可選人物關係，不含四種本門。無可選時只學招式。小蝦米二星起計入普攻所選的羈絆，三星起計入絕招所選的羈絆");
         appendMechanic("五絕論劍", "取代一般遠征獎勵",
             "通過第三關升至二星。與兩名不同的本門原生成員一同戰勝五絕論劍，升至三星。可重挑");
         break;

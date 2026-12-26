@@ -138,13 +138,31 @@ UiTask<bool> confirmChessAction(UiFlow& ui, ChessConfirmation prompt)
     {
         Dialog() : UiScreen(UiLayer::Dialog) {}
         std::string title;
+        std::vector<ChessLabeledValue> facts;
         std::vector<std::string> notes;
         UiRect frame;
+
+        int factRows() const { return (int(facts.size()) + 1) / 2; }
+        int factsHeight() const { return facts.empty() ? 0 : factRows() * 36 + Spacing::gap; }
 
         void draw() override
         {
             modalShell(frame, title, true);
             int y = frame.y + 84;
+            if (!facts.empty())
+            {
+                const UiRect table{frame.x + 32, y, frame.w - 64, factsHeight() - Spacing::gap};
+                for (int i = 0; i < int(facts.size()); ++i)
+                {
+                    auto cell = UiGeometry::gridCell(table, i, 2, factRows(), {24, 0});
+                    if (i % 2 == 0 && i + 1 == int(facts.size())) cell.w = table.w;
+                    const auto value = UiGeometry::takeRight(cell, cell.w - 120, Spacing::gap);
+                    label(facts[i].label, Type::metadata, cell.x, cell.y + 2, muted, cell.w);
+                    label(facts[i].value, Type::body, value.x, value.y, facts[i].color, value.w);
+                }
+                y += factsHeight();
+                UIRenderer::getInstance()->fillColor(line, table.x, y - 16, table.w, 1);
+            }
             for (const auto& text : notes)
             {
                 label(text, Type::body, frame.x + 32, y, muted, frame.w - 64);
@@ -153,8 +171,9 @@ UiTask<bool> confirmChessAction(UiFlow& ui, ChessConfirmation prompt)
         }
     } dialog;
     dialog.title = std::move(prompt.title);
+    dialog.facts = std::move(prompt.facts);
     dialog.notes = wrapLines(prompt.description, 736 * 2 / Type::body);
-    const int height = 192 + 24 * int(dialog.notes.size());
+    const int height = 192 + dialog.factsHeight() + 24 * int(dialog.notes.size());
     const auto frame = dialog.frame = {240, (720 - height) / 2, 800, height};
     const int y = frame.y + frame.h - 96;
     dialog.setFocusNavigation(UiFocusDirection::Spatial);

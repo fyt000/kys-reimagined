@@ -818,6 +818,7 @@ UiTask<std::string> ChessGuiSessionAdapter::chooseProtagonistLesson(UiFlow& ui, 
             menu.headerTabs.push_back({"普攻", change, !ultimate, ChessUiStyle::Icon::LightStrike});
             menu.headerTabs.push_back({"絕招", change, ultimate, ChessUiStyle::Icon::Ultimate});
         }
+        auto lessonFacts = menu.headerFacts;
         const int picked = co_await runChessSelection(ui, std::move(menu), &position);
         if (switchSlot)
         {
@@ -831,16 +832,18 @@ UiTask<std::string> ChessGuiSessionAdapter::chooseProtagonistLesson(UiFlow& ui, 
         const auto& teacherName = content.role(teacher.roleId)->Name;
         const auto& move = content.magic(choice.magicId)->Name;
         const auto* slot = ultimate ? "絕招" : "普攻";
-        const auto bond = choice.comboId < 0 ? std::string("無新羈絆")
-            : std::format("{}（{}）", comboDefinition(content, choice.comboId).name, chessLessonTiming(piece.star, ultimate));
+        lessonFacts.push_back({"傳承羈絆", choice.comboId < 0 ? "無新羈絆"
+            : std::format("{}（{}）", comboDefinition(content, choice.comboId).name, chessLessonTiming(piece.star, ultimate)),
+            ChessUiStyle::context});
 
         if (!co_await confirmChessAction(ui, {
-                .title = std::format("向{}學習「{}」？", teacherName, move),
+                .title = std::format("向{}學習{}「{}」？", teacherName, slot, move),
                 .accept = "確認拜師",
                 .cancel = "再想想",
-                .description = ultimate
-                    ? std::format("傳承羈絆　{}\n{}僅能學習一次，確認後無法更改。", bond, slot)
-                    : std::format("傳承羈絆　{}\n普攻無武功特效，僅繼承攻擊形態、射程與彈速。\n{}僅能學習一次，確認後無法更改。", bond, slot),
+                .description = std::format("{}\n{}只可學一次，確認後無法更改。", ultimate
+                    ? "改用新絕招的武功特效與開場內力。小蝦米的勝場屬性成長仍加倍。"
+                    : "普攻只繼承師父的攻擊形態、射程與彈速。", slot),
+                .facts = std::move(lessonFacts),
             }))
             continue;
         const auto result = submitGuiAction(ui, {.type = ChessActionType::ChooseReward, .rewardId = choice.id});

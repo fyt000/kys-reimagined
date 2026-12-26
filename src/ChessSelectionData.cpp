@@ -385,8 +385,8 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
     case Synergy:
         if (state.talent == ChessTalentId::Protagonist)
         {
-            data.title = "入局 · 選定本門";
-            data.headerNote = "小蝦米永久加入所選羈絆 · 五絕論劍需兩名不同的本門原生成員出戰";
+            data.title = "選定本門";
+            data.headerNote = "小蝦米永久加入所選羈絆。五絕論劍需兩名不同的本門原生成員出戰";
             data.actionLabel = "確認選定";
         }
         else
@@ -588,17 +588,25 @@ ChessSelection chessProtagonistLessonSelection(
     const auto& hero = *chessProtagonistPiece(state);
     const auto& role = *content.role(hero.roleId);
     const auto slots = content.roleCastSlots(role, hero.star, role.Cost, &*hero.protagonist);
-    const auto& [oldMove, power] = ultimate ? slots->ultimate : slots->normal;
+    const auto& [replaced, power] = ultimate ? slots->ultimate : slots->normal;
+    const auto* retained = (ultimate ? slots->normal : slots->ultimate).first;
     const auto timing = chessLessonTiming(hero.star, ultimate);
     ChessSelection data{
-        .title = ultimate ? "拜師學藝 · 絕招" : "拜師學藝 · 普攻",
-        .headerNote = ultimate
-            ? std::format("取代小蝦米的「{}」 · 保留威力 {}", oldMove->Name, power)
-            : std::format("取代小蝦米的「{}」 · 保留威力 {} · 普攻無武功特效", oldMove->Name, power),
+        .title = ultimate ? "拜師學絕招" : "拜師學普攻",
+        .headerFacts = {
+            {ultimate ? "替換絕招" : "替換普攻", replaced->Name, ChessUiStyle::negative},
+            {ultimate ? "保留普攻" : "保留絕招", retained->Name, ChessUiStyle::positive},
+            {"沿用自身威力", std::to_string(power), ChessUiStyle::gold},
+        },
         .backLabel = "稍後決定",
         .previewLabel = "預覽小蝦米",
         .inspectionBackLabel = "返回師父",
     };
+    if (!ultimate)
+        data.headerFacts.push_back({"普攻規則", "無武功特效"});
+    else if (const auto bonus = chessWinDamageBonus(content, replaced->ID, std::max(1, hero.fightsWon)))
+        data.headerFacts.push_back({"失去勝場加傷", hero.fightsWon == 0
+            ? std::format("每勝追加 {} 點", *bonus) : std::format("每次主擊 {} 點", *bonus), ChessUiStyle::negative});
     std::map<int, int> teachers;
     for (int i = 0; i < int(choices.size()); ++i)
     {
@@ -616,7 +624,8 @@ ChessSelection chessProtagonistLessonSelection(
             card.subtitle = content.magic(choice.magicId)->Name;
             card.actionLabel = "學習" + card.subtitle;
             card.choiceId = i;
-            card.optionLabel = choice.comboId < 0 ? "傳承羈絆" : std::format("傳承羈絆 · {}", timing);
+            card.optionLabel = choice.comboId < 0 ? "只學招式" : "羈絆擇一";
+            if (choice.comboId >= 0) card.optionNote = timing;
         }
         auto& card = data.cards[it->second];
         const auto& synergies = card.character->synergies;
@@ -645,7 +654,7 @@ ChessSelection chessRecordedLessonSelection(const ChessGameSession& session, std
         {
             if (choices[option.choiceId].id != rewardId) continue;
             card.key = rewardId;
-            card.subtitle += " · " + option.label;
+            card.subtitle += std::format("（{}）", option.label);
             card.choiceId = option.choiceId;
             break;
         }

@@ -71,7 +71,7 @@ inline const char* chessTalentTagline(ChessTalentId id)
     case ChessTalentId::Gambler: return "疊加賭運 · 重擲免死";
     case ChessTalentId::Backbone: return "三費核心 · 隊友供能";
     case ChessTalentId::Alliance: return "羈絆加點 · 提前成型";
-    case ChessTalentId::Protagonist: return "拜師學藝 · 五絕論劍";
+    case ChessTalentId::Protagonist: return "拜師學藝，五絕論劍";
     }
     std::unreachable();
 }
