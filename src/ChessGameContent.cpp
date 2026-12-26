@@ -127,7 +127,7 @@ ChessSha256 effectNumberContentHash(const EffectNumber& number, std::optional<Sa
 
 ChessSha256 selectorContentHash(const EffectSelector& selector)
 {
-    return chessBeveSha256(
+    const auto hash = chessBeveSha256(
         "KYS_EFFECT_SELECTOR",
         static_cast<int>(selector.kind),
         selector.count,
@@ -139,6 +139,8 @@ ChessSha256 selectorContentHash(const EffectSelector& selector)
         selector.requiredBoundMagic,
         static_cast<int>(selector.requiredMartialCategory),
         selector.requiredTarget);
+    return selector.requiredComboId
+        ? chessBeveSha256("KYS_EFFECT_SELECTOR_COMBO", hash, *selector.requiredComboId) : hash;
 }
 
 ChessSha256 attackPatternContentHash(const AttackPattern& pattern)
@@ -420,7 +422,8 @@ ChessSha256 actionContentHash(const EffectAction& action)
                     typed.controlOnly, typed.count, 0);
             else if constexpr (std::is_same_v<T, PreventContactAction>)
             {
-                if (typed == PreventContactAction::OutgoingCast) return hash(14, std::optional<ChessSha256>{});
+                if (typed.kind == ContactGuardKind::OutgoingCast) return hash(14, std::optional<ChessSha256>{});
+                if (typed.restoreMp) return hash(15, typed.restoreMp);
                 return hash(15);
             }
             else if constexpr (std::is_same_v<T, BlockPositiveDamageAction>)

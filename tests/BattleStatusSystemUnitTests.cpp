@@ -1,8 +1,10 @@
 #include "battle/BattleStatusSystem.h"
 #include "battle/BattleResourceRules.h"
 #include "battle/BattlePresentationVisuals.h"
+#include "battle/BattleCoreEffects.h"
 #include "ChessBattleEffectTypes.h"
 #include "BattleCoreTestHelpers.h"
+#include "EffectCommandTestHelpers.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -239,6 +241,205 @@ TEST_CASE("BattleFrameRunner_NextAttackMissIsConsumedFromTheDefender", "[battle]
     CHECK_FALSE(state.castLifecycle.runtime(spawned.castId).contactsSuppressed);
     CHECK(requireById(state.attacks.active, spawned.attackId).hitUnitIds
           == std::vector<int>{ 1, 2 });
+}
+
+TEST_CASE("Blade parry protects each allied combo member once and restores MP only on interception",
+    "[battle][core][status][suppression][parry]")
+{
+    auto state = attackSuppressionFrameState();
+    auto& front = state.units.require(1);
+    auto& rear = state.units.require(2);
+    const auto parry = BattleStatusKind::BladeParry;
+    const auto rules = namedRules("[{類型: 截刃護陣, 真武羈絆ID: 27, 持續幀數: 40, 回復內力: 17}]");
+    state.units.require(0).comboFacts.addMember(27);
+    rear.comboFacts.addMember(27);
+    for (int id : {1, 2})
+    {
+        state.units.require(id).vitals = {100, 100, 10, 100};
+        state.effectRules.append({.kind = EffectSourceKind::Magic, .sourceId = 777,
+            .ownerUnitId = id, .sourceTeam = 1}, rules);
+    }
+    const auto cast = [&](int id, bool ultimate = true)
+    {
+        applyEffects(state, dispatchEffects(state, {.ownerUnitId = id}, EffectEvent::AttackCommitted,
+            CastEventData{.provenance = CoreDetail::plannedEffectCastProvenance(id, 777, ultimate),
+                .targetUnitId = 0}));
+    };
+    cast(2, false);
+    CHECK_FALSE(rear.status.has(parry));
+    // A nonmember borrowing the skill can protect a member but cannot protect itself.
+    front.comboFacts.addMember(28);
+    cast(1);
+    CHECK_FALSE(front.status.has(parry));
+    CHECK(rear.status.has(parry));
+    rear.status.clear(parry);
+    // A clone retains the applied combo while losing its original roster membership.
+    front.comboFacts.addApplied(27);
+    cast(2);
+    CHECK_FALSE(state.units.require(0).status.has(parry));
+    REQUIRE(front.status.remainingFrames(parry) == 40);
+    REQUIRE(rear.status.remainingFrames(parry) == 40);
+    CHECK(front.vitals.mp == 10);
+    CHECK(rear.vitals.mp == 10);
+
+    const auto hitFront = [&](int scriptedDamage = 25)
+    {
+        auto request = attackSuppressionRequest(scriptedDamage);
+        request.initial.through = false;
+        spawnTrackedAttack(state, std::move(request));
+        return runBattleFrame(state);
+    };
+
+    SECTION("A piercing attack spends each defender's parry separately")
+    {
+        addAttackContactShieldRule(state, 9);
+        const auto attack = spawnTrackedAttack(state, attackSuppressionRequest());
+        const auto frame = runBattleFrame(state);
+        CHECK_FALSE(front.status.has(parry));
+        CHECK(rear.status.has(parry));
+        CHECK(front.vitals.mp == rear.vitals.mp + 17);
+        CHECK(std::ranges::any_of(frame.visualEvents, [](const auto& event)
+        {
+            return event.type == BattleVisualEventType::BladeParry && event.sourceUnitId == 2
+                && event.targetUnitId == 1 && event.durationFrames > 0;
+        }));
+        CHECK(std::ranges::any_of(frame.logEvents, [](const auto& event)
+        {
+            return event.resourceId == BattleResourceSemanticId::MagicPoints && event.amount == 17
+                && event.sourceUnitId == 2 && event.targetUnitId == 1;
+        }));
+        advanceUntilAttackContacts(state, attack.attackId, 2);
+        CHECK_FALSE(rear.status.has(parry));
+        CHECK(front.vitals.mp == rear.vitals.mp);
+        CHECK(front.vitals.hp == 100);
+        CHECK(rear.vitals.hp == 100);
+        CHECK(front.shield == 0);
+        CHECK(rear.shield == 0);
+        const auto next = spawnTrackedAttack(state, attackSuppressionRequest());
+        advanceUntilAttackContacts(state, next.attackId, 1);
+        // This contact now grants its 9-point shield before the 25 damage lands.
+        CHECK(front.vitals.hp == 100 - (25 - 9));
+        cast(2);
+        CHECK(front.status.has(parry));
+        CHECK(rear.status.has(parry));
+    }
+    SECTION("Parry precedes dual wield, damage block charges and the HP shield")
+    {
+        const auto block = BattleStatusKind::DamageBlockLayer;
+        front.damage.dualWieldBlocksRemaining = 1;
+        BattleStatusSystem::apply(front, {.status = block, .stacks = 2, .behavior = damageBlockStatusBehavior()}, ally);
+        front.shield = 40;
+        hitFront();
+        CHECK_FALSE(front.status.has(parry));
+        CHECK(front.vitals.mp == rear.vitals.mp + 17);
+        CHECK(front.damage.dualWieldBlocksRemaining == 1);
+        REQUIRE(front.status.find(block));
+        CHECK(front.status.find(block)->stacks == 2);
+        hitFront();
+        CHECK(front.damage.dualWieldBlocksRemaining == 0);
+        REQUIRE(front.status.find(block));
+        CHECK(front.status.find(block)->stacks == 2);
+        hitFront();
+        REQUIRE(front.status.find(block));
+        CHECK(front.status.find(block)->stacks == 1);
+        hitFront();
+        CHECK_FALSE(front.status.has(block));
+        CHECK(front.shield == 40);
+        hitFront();
+        CHECK(front.shield == 15);
+        CHECK(front.vitals.hp == 100);
+    }
+    SECTION("Parry ends the contact before dodge, block and counter rolls")
+    {
+        for (auto attribute : {BattleAttribute::DodgeChance, BattleAttribute::BlockChance, BattleAttribute::CounterUltimateBlockChance})
+            addTypedAttributeModifier(state, 1, attribute, AttributeOperation::PercentagePointAdd, 100);
+        const auto frame = hitFront(0);
+        CHECK_FALSE(front.status.has(parry));
+        CHECK(front.vitals.mp == rear.vitals.mp + 17);
+        CHECK_FALSE(hasLogText(frame, "閃避了來襲攻擊"));
+        CHECK_FALSE(hasLogText(frame, "格擋了本次攻擊"));
+        CHECK_FALSE(hasLogText(frame, "格擋後釋放絕招"));
+    }
+    SECTION("Only one incoming guard is spent per contact")
+    {
+        const auto miss = BattleStatusKind::NextAttackMiss;
+        addAttackSuppressionStatus(state, 1, miss);
+        hitFront();
+        CHECK(front.status.has(miss) != front.status.has(parry));
+        CHECK(front.vitals.mp == rear.vitals.mp + (front.status.has(parry) ? 0 : 17));
+        hitFront();
+        CHECK_FALSE(front.status.has(miss));
+        CHECK_FALSE(front.status.has(parry));
+        CHECK(front.vitals.hp == 100);
+        CHECK(front.vitals.mp == rear.vitals.mp + 17);
+    }
+    SECTION("The last protected frame precedes the expiration frame")
+    {
+        for (int i = 0; i < 38; ++i) BattleStatusSystem::tick(state.units);
+        SECTION("The final active frame can still intercept a guaranteed hit")
+        {
+            addTypedAttributeModifier(state, 0, BattleAttribute::GuaranteedHit, AttributeOperation::Override, 1);
+            hitFront(0);
+            CHECK(front.vitals.mp == rear.vitals.mp + 17);
+            CHECK(rear.status.remainingFrames(parry) == 1);
+        }
+        SECTION("The next frame expires the guard before contact")
+        {
+            BattleStatusSystem::tick(state.units);
+            hitFront();
+            CHECK_FALSE(rear.status.has(parry));
+            CHECK(front.vitals.hp == 75);
+        }
+        CHECK_FALSE(front.status.has(parry));
+    }
+    SECTION("Recasts from either caster refresh one shared charge and expiry grants nothing")
+    {
+        for (int id : {2, 1})
+        {
+            BattleStatusSystem::tick(state.units);
+            CHECK(front.status.remainingFrames(parry) == 39);
+            cast(id);
+            REQUIRE(front.status.statuses.size() == 1);
+            CHECK(front.status.statuses.front().stacks == 1);
+            CHECK(front.status.remainingFrames(parry) == 40);
+        }
+        for (int i = 0; i < 40; ++i) BattleStatusSystem::tick(state.units);
+        CHECK_FALSE(front.status.has(parry));
+        CHECK_FALSE(rear.status.has(parry));
+        CHECK(front.vitals.mp == 10);
+        CHECK(rear.vitals.mp == 10);
+    }
+    SECTION("A blinded cast preserves the parries")
+    {
+        addAttackSuppressionStatus(state, 0, BattleStatusKind::Blinded);
+        const auto attack = spawnTrackedAttack(state, attackSuppressionRequest());
+        advanceUntilAttackContacts(state, attack.attackId, 2);
+        CHECK(front.status.has(parry));
+        CHECK(rear.status.has(parry));
+    }
+    SECTION("An effect-free attack still respects another ally's protection")
+    {
+        auto attack = reserveTrackedAttackCast(state, {attackSuppressionRequest()});
+        auto& request = attack.requests.front();
+        request.provenance.propagation = CastPropagationPolicy::NoEffectRules;
+        state.attacks.spawn(std::move(request), state.castLifecycle);
+        runBattleFrame(state);
+        CHECK_FALSE(front.status.has(parry));
+        CHECK(front.vitals.hp == 100);
+        CHECK(front.vitals.mp == rear.vitals.mp + 17);
+    }
+    SECTION("MP block and the MP cap still apply")
+    {
+        seedStatusClock(front.status, BattleStatusKind::MpBlocked, 30);
+        rear.vitals.mp = 94;
+        const auto attack = spawnTrackedAttack(state, attackSuppressionRequest());
+        advanceUntilAttackContacts(state, attack.attackId, 2);
+        CHECK_FALSE(front.status.has(parry));
+        CHECK_FALSE(rear.status.has(parry));
+        CHECK(front.vitals.hp == 100);
+        CHECK(front.vitals.mp == 10);
+        CHECK(rear.vitals.mp == 100);
+    }
 }
 
 TEST_CASE("A blinded piercing cast spends once and records every contact", "[battle][core][status][suppression]")

@@ -54,6 +54,7 @@ private:
         float alpha;
     };
     void stroke(std::span<const Sample> path, SDL_FColor color);
+    Pointf towardCamera() const;
     void frost(const BattleFrost& ice, Pointf origin);
     void wind(const BattleAttackEffect& effect);
     void sword(const BattleAttackEffect& effect);

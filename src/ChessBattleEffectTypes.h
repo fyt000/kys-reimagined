@@ -131,6 +131,7 @@ struct EffectSelector
     bool requiredBoundMagic = false;
     EffectMartialCategory requiredMartialCategory = EffectMartialCategory::None;
     std::optional<EffectRequiredTarget> requiredTarget;
+    std::optional<int> requiredComboId;
 
     bool operator==(const EffectSelector&) const = default;
 };
@@ -163,6 +164,7 @@ enum class BattleStatusKind
     TransmittedPower,
     LifeDeathSeal,
     HealingBlocked,
+    BladeParry,
     Count,
 };
 
@@ -468,10 +470,16 @@ struct RemoveStatusAction
     int count = 0;
 };
 
-enum class PreventContactAction
+enum class ContactGuardKind
 {
     OutgoingCast,
     IncomingHit,
+};
+
+struct PreventContactAction
+{
+    ContactGuardKind kind;
+    int restoreMp{};
 };
 
 struct BlockPositiveDamageAction

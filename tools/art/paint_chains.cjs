@@ -384,6 +384,67 @@ function crossing(c, id, p) {
   }
 }
 
+// 神門十三劍. Six mirrored pairs of silver blades converge on a single point.
+const shenmenSteel = ["#394977", "#99bbde", "#f4ffff"];
+function shenmenCast(c, p) {
+  const open = sin(PI * Math.min(1, (p + .09) * 1.12));
+  c.translate(-23 + p * 23, 0);
+  for (let i = 6; i >= 0; --i) {
+    for (const side of i ? [-1, 1] : [1]) {
+      at(c, 0, 0, side * i * .19 * open, () => {
+        c.globalAlpha = (1 - p ** 3) * (i ? open : 1);
+        c.scale(.94 - i * .044, .52);
+        c.translate(21, 0);
+        sword(c, shenmenSteel);
+        glint(c, 28, 0, 4 + 3 * cos(i - p * tau), "#ffe29a");
+      });
+    }
+  }
+  glint(c, 3, 0, 14 * (1 - p), "#ffd780");
+}
+
+function shenmenTrail(c, id, t) {
+  strand(c, () => 0, 2.1, ["#58456a", "#efae43", "#fffde7"]);
+  for (let i = 0; i < 6; ++i) {
+    const beat = t - i * tau / 6;
+    const x = 4 + 33 * i + 4 * sin(beat);
+    const y = (9 + 7 * sin(PI * i / 5)) * (1 + .15 * cos(beat));
+    const pulse = (.5 + .5 * cos(beat)) ** 3;
+    for (const side of [-1, 1]) {
+      at(c, x, side * y, -side * (.11 + .025 * i), () => {
+        brush(c, -12, 64, "#ffc9589c", () => 0, u => 1.2 * sin(PI * u));
+        c.translate(24, 0);
+        c.scale(.83, .44);
+        sword(c, shenmenSteel);
+      });
+      glint(c, x + 13, side * (y - 2), 2 + pulse * 4, "#ffe090");
+    }
+  }
+}
+
+function shenmenTip(c, id, t) {
+  glow(c, 0, 0, 31, 12, "#ffca59");
+  for (const side of [-1, 1])
+    brush(c, -30, 54, "#ffdd87", u => side * (14 + 2 * sin(t)) * (1 - u), u => 1.4 * sin(PI * u));
+  sword(c, ["#283765", "#a3c2e2", "#ffffff"]);
+  glint(c, 9 - 11 * cos(t), -2, 7, "#fff1ab");
+}
+
+function shenmenBurst(c, id, p) {
+  const spread = flash(c, p, "#ffd26a");
+  // A pinprick opens into a crown of thirteen tapered steel splinters.
+  for (let i = 0; i < 13; ++i) {
+    const a = i * tau / 13 - PI / 2;
+    const r = (i % 2 ? 33 : 46) * spread;
+    const length = (i % 2 ? 14 : 23) * (1 - p * p);
+    at(c, r * cos(a), r * sin(a), a, () => {
+      brush(c, -r, r + length, "#ffcb5d", () => 0, u => 1.1 * sin(PI * u) * (1 - p));
+      shard(c, 0, 0, length, 2.6 * (1 - p), 0, ["#7794c6", "#ffffff", "#ffe296", "#536895"]);
+    });
+  }
+  glint(c, 0, 0, 21 * (1 - p), "#ffca4d");
+}
+
 // 七星劍法. Seven stars trace a bent handle and four-corner bowl.
 const dipper = [[-45, -12], [-28, -10], [-13, 0], [4, 1], [12, 19], [36, 14], [39, -7]];
 function constellation(c, points, phase, scale) {
@@ -790,6 +851,7 @@ const families = {
   241: [meridians, seal, unwind],
   493: [talons, moon, rake],
   305: [twin, polarity, crossing],
+  689: [shenmenTrail, shenmenTip, shenmenBurst],
   370: [stars, starBlade, starMark],
   485: [zither, pluck, resonance],
   557: [reversedBlades, bladeWheel, bladeSplit],
@@ -807,4 +869,4 @@ function spark(c, id, t) {
   families[id][1](c, id, t);
 }
 function impact(c, id, p) { families[id][2](c, id, p); }
-module.exports = { link, spark, impact };
+module.exports = { link, spark, impact, shenmenCast };

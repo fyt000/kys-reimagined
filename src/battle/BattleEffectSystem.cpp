@@ -232,6 +232,10 @@ bool matchesSelectorRequirements(const EffectUnitSnapshot& unit,
     {
         return false;
     }
+    if (selector.requiredComboId && !unit.hasCombo(*selector.requiredComboId))
+    {
+        return false;
+    }
     return selector.requiredMartialCategory == EffectMartialCategory::None
         || unit.martialCategory == selector.requiredMartialCategory;
 }

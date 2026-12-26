@@ -294,6 +294,21 @@ TEST_CASE("equipment combo substitution resolves the same role-restricted member
     CHECK(units.require(3).stats.defence == 0);
 }
 
+TEST_CASE("Equipment qualifies its wearer for combo targeting before the first threshold",
+          "[chess][combo][equipment][parry]")
+{
+    const std::vector<TestPiece> pieces{{1, 10, 1, 1}, {2, 20, 1, 1, 500}, {3, 20, 1, 1}};
+    const auto combo = testCombo(11, "測試羈絆", {10}, 3, attributeRule(BattleAttribute::Defence, 11));
+    EquipmentDef equipment{500, 3, 0};
+    equipment.managementRules = {CountsAsComboRule{"測試羈絆"}};
+    const auto units = initializedUnits(pieces, combo, {equipment});
+    CHECK(units.require(1).comboFacts.isMember(11));
+    CHECK(units.require(2).comboFacts.isMember(11));
+    CHECK_FALSE(units.require(3).comboFacts.isMember(11));
+    CHECK_FALSE(units.require(2).comboFacts.hasApplied(11));
+    CHECK(units.require(2).stats.defence == 0);
+}
+
 TEST_CASE("equipment combo substitution does not double-count an existing member",
           "[chess][combo][equipment][provenance]")
 {

@@ -51,7 +51,7 @@ inline constexpr int BattleLionRoarFrames = 50;
 inline constexpr float BattleChainHeight = BattleQiHeight - 18;
 inline constexpr float BattleQiBodyLength = 150.0f;
 
-enum class BattleSwordCue { None, Departure, Arrival, FallingLeaf, Disarm, Miss, Intercept };
+enum class BattleSwordCue { None, Departure, Arrival, FallingLeaf, Disarm, Miss, Intercept, Parry };
 
 struct BattleAttackEffect
 {

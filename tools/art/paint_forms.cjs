@@ -6,11 +6,11 @@ const { sin, cos, PI, pow, abs } = Math;
 const tau = 2 * PI;
 
 const { random, dot, glow, brush, leaf } = require("./paint_brushes.cjs");
-const { link, spark, impact } = require("./paint_chains.cjs");
+const { link, spark, impact, shenmenCast } = require("./paint_chains.cjs");
 
 // The snout lifts and the jaw opens at release. The outer locks of the mane
 // lag behind the face, then carry the last glints outward as it vanishes.
-function cast(c, id, p) {
+function lionCast(c, p) {
   const ramp = (a, b) => {
     const t = Math.max(0, Math.min(1, (p - a) / (b - a)));
     return t * t * (3 - 2 * t);
@@ -522,6 +522,11 @@ function beimingWave(c, time) {
   });
   for (const [width, color] of [[3.2, "#35bce8a8"], [1.6, "#9afcf4"], [.8, "#f4ffff"]])
     brush(c, 0, circumference, color, () => 0, () => width, 180);
+}
+
+const casts = { 269: lionCast, 689: shenmenCast };
+function cast(c, id, time) {
+  casts[id](c, time);
 }
 
 const waves = {

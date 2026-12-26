@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from tools.art.pack_battle_vfx import (
-    CHAIN, PHASES, RING, ROOT, HiDpiFrames, encode, read_packaged_clips, set_spark_orientation, write_vfx_zip,
+    CHAIN, PHASES, PROCEDURAL_CASTS, RING, ROOT, HiDpiFrames, encode, read_packaged_clips, set_spark_orientation, write_vfx_zip,
 )
 from tools.content.chess_yaml_data import load_magics
 
@@ -20,6 +20,7 @@ CHAINS = {
     374: ([94, 152, 255], 10),   # 幻陰指
     338: ([165, 108, 255], 9),   # 雷震劍法
     305: ([97, 222, 237], 11),   # 兩儀劍法
+    689: ([255, 224, 153], 11),  # 神門十三劍
     370: ([248, 185, 77], 12),   # 七星劍法
     485: ([82, 232, 163], 12),   # 持瑤琴
     557: ([238, 78, 105], 10),   # 陰陽倒亂刃
@@ -60,9 +61,10 @@ TRANSFER_RINGS = {346, 677, 681}
 def layers(eft):
     if eft in TRANSFER_RINGS:
         return {'wave': 16, 'link': 12, 'spark': 12}
-    if eft in RINGS:
-        return {'wave': 16, **({'cast': 16} if eft == 269 else {})}
-    return {'link': 12, 'impact': 16, **({'spark': 12} if eft != 481 else {})}
+    clips = {'wave': 16} if eft in RINGS else {'link': 12, 'impact': 16, **({'spark': 12} if eft != 481 else {})}
+    if eft in PROCEDURAL_CASTS:
+        clips['cast'] = PROCEDURAL_CASTS[eft][0]
+    return clips
 
 
 def pack(scratch, destination, eft):
@@ -103,7 +105,8 @@ def pack(scratch, destination, eft):
         elif phase == 'impact':
             info['scale'] = [1.15, 1.15]
         elif phase == 'cast':
-            info.update(scale=[1.65, 1.65], alpha=.71)
+            _, scale, alpha = PROCEDURAL_CASTS[eft]
+            info.update(scale=[scale, scale], alpha=alpha)
         elif phase == 'wave' and eft == 269:
             info['alpha'] = .81
     cursor = 0

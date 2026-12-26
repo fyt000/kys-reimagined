@@ -403,7 +403,7 @@ BattleStatusApplyResult BattleStatusSystem::apply(
         return accept(*active, Outcome::StackChanged, after, changed);
     }
 
-    if (catalog.storage == StatusStorageModel::SharedDurationDebuff)
+    if (catalog.storage == StatusStorageModel::SharedDurationDebuff || catalog.storage == StatusStorageModel::SharedDurationBuff)
     {
         auto* clock = effects.find(request.status);
         const int before = clock ? clock->remainingFrames : 0;

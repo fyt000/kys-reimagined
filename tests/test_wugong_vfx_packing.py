@@ -256,6 +256,7 @@ class WugongPackingTests(unittest.TestCase):
                                   (529, RING, {'wave': 16}),
                                   (677, RING, {'wave': 16, 'link': 12, 'spark': 12}),
                                   (681, RING, {'wave': 16, 'link': 12, 'spark': 12}),
+                                  (689, CHAIN, {'cast': 10, 'link': 12, 'spark': 12, 'impact': 16}),
                                   (394, CHAIN, {'link': 12, 'spark': 12, 'impact': 16})]:
             with self.subTest(eft=eft), TemporaryDirectory() as temp:
                 directory = Path(temp)

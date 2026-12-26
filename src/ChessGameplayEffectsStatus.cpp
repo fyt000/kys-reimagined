@@ -600,6 +600,30 @@ struct ProtectNextAttack : EffectFields
     }
 };
 
+struct ZhenwuBladeParry : EffectFields
+{
+    static constexpr std::string_view Name = "截刃護陣";
+    int 真武羈絆ID = field({"真武羈絆ID", 0, 1000000});
+    int 持續幀數 = field({"持續幀數", 1, 1000000});
+    int 回復內力 = field({"回復內力", 1, 1000000});
+
+    std::vector<EffectRule> buildRules() const
+    {
+        return {{.event = EffectEvent::AttackCommitted,
+            .selector = {.kind = EffectSelectorKind::Allies, .requiredComboId = 真武羈絆ID},
+            .actions = {ApplyStatusAction{.status = BattleStatusKind::BladeParry,
+                .durationFrames = 持續幀數, .stack = EffectStackPolicy::Refresh,
+                .behavior = incomingHitGuard(回復內力)}}}};
+    }
+    std::string describe(EffectDescriptionContext style) const
+    {
+        if (style == EffectDescriptionStyle::Compact)
+            return std::format("出招：真武友軍{}內各招架一擊，成功者回內{}", style.duration(持續幀數), 回復內力);
+        return std::format("出招時我方「真武七截陣」成員獲得截刃護陣，持續{}。每人可招架一次來襲攻擊，免受該次傷害與命中效果，"
+            "並回復{}點內力。重複施放刷新時間，招架次數不疊加", style.duration(持續幀數), 回復內力);
+    }
+};
+
 struct CastStackDamageAndReduction : EffectFields
 {
     static constexpr std::string_view Name = "出招疊加增傷減傷";
@@ -1063,6 +1087,7 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<AbsorbAndReturnDamage>());
     entries.push_back(registration<GrowingStunOnHit>());
     entries.push_back(registration<ProtectNextAttack>());
+    entries.push_back(registration<ZhenwuBladeParry>());
     entries.push_back(registration<CastStackDamageAndReduction>());
     entries.push_back(registration<HitTimedDebuff<BattleStatusKind::WitheredBone>>());
     entries.push_back(registration<HitCancelNextCast<false>>());

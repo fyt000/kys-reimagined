@@ -41,6 +41,7 @@ struct TeamResolvedSetup
     };
 
     std::map<int, FightWinGrowthRule> fightWinGrowthByUnitId;
+    std::map<int, BattleComboRuntimeFacts> membershipByUnitId;
     std::set<int> doubledNeigongUnitIds;
     std::vector<ActiveComboRules> activeComboRules;
     std::set<int> disguised;
@@ -80,6 +81,12 @@ TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
     const auto groups = resolveBattleSetupCombos(setup, team);
     for (const auto& active : groups)
     {
+        // Membership includes equipment even below the first threshold. Anti-combos
+        // only list the winner, so their other candidates are recorded from the seeds.
+        if (!active.isAntiCombo)
+            for (const auto& contribution : active.contributions)
+                for (int unitId : contribution.unitIds)
+                    resolved.membershipByUnitId[unitId].addMember(active.id);
         if (active.activeThresholdIndex < 0)
         {
             continue;
@@ -280,8 +287,11 @@ void BattleStart::initializeSeededUnits()
     {
         BattleRuntimeUnitRecord record{seed};
         const auto& resolved = teams_[record.team];
+        if (const auto it = resolved.membershipByUnitId.find(record.id); it != resolved.membershipByUnitId.end())
+            record.comboFacts = it->second;
         for (const auto& combo : setup_.comboDefinitions)
         {
+            if (!combo.isAntiCombo) continue;
             if (std::ranges::contains(combo.memberRoleIds, record.realRoleId)
                 || std::ranges::contains(seed.learnedComboIds, combo.id))
                 record.comboFacts.addMember(combo.id);

@@ -89,6 +89,7 @@ inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
     case BattleStatusKind::TrueQi: return BattleEffectIcon::TrueQi;
     case BattleStatusKind::PoisonExplosion: return BattleEffectIcon::PoisonExplosion;
     case BattleStatusKind::Shadowless: return BattleEffectIcon::Shadowless;
+    case BattleStatusKind::BladeParry:
     case BattleStatusKind::SwordGuard: return BattleEffectIcon::SwordGuard;
     case BattleStatusKind::Exposed:
     case BattleStatusKind::NextAttackCritical: return BattleEffectIcon::Critical;

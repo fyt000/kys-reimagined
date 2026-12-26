@@ -1349,6 +1349,28 @@ TEST_CASE("Blink echoes and sword cues stay at their event positions until their
     CHECK(fixture.attackEffects.front().Pos.y == 301);
 }
 
+TEST_CASE("Blade parry shows crossed swords at the defender's contact position",
+    "[battle][scene_frame_applier][parry]")
+{
+    ApplierFixture fixture;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {{.type = BattleVisualEventType::BladeParry, .sourceUnitId = 0,
+        .targetUnitId = 1, .durationFrames = 7, .position = {81, 92}, .velocity = {3, -4}}};
+    fixture.applyFrame(frame);
+    REQUIRE(fixture.attackEffects.size() == 1);
+    const auto& cue = fixture.attackEffects.front();
+    CHECK(cue.SwordCue == BattleSwordCue::Parry);
+    CHECK(cue.TargetUnitId == 1);
+    CHECK(cue.Pos.x == 81);
+    CHECK(cue.Pos.y == 92);
+    CHECK(cue.RenderDirection.x == 3);
+    CHECK(cue.RenderDirection.y == -4);
+    for (int i = 0; i < 6; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    CHECK(fixture.attackEffects.size() == 1);
+    advanceBattlePresentationEffects(fixture.attackEffects, true);
+    CHECK(fixture.attackEffects.empty());
+}
+
 TEST_CASE("Transfer trails stay independent of contact flashes and survive source death",
     "[battle][scene_frame_applier][transfer]")
 {

@@ -37,6 +37,7 @@ enum class StatusStorageModel
     SharedLayerDebuff,
     SelectedDebuffInstance,
     SharedDurationDebuff,
+    SharedDurationBuff,
 };
 
 struct StatusCatalogEntry
@@ -47,7 +48,10 @@ struct StatusCatalogEntry
     StatusStorageModel storage = StatusStorageModel::ProducerOwnedContributions;
     std::string_view detail{};
 
-    constexpr bool negative() const { return storage != StatusStorageModel::ProducerOwnedContributions; }
+    constexpr bool negative() const
+    {
+        return storage != StatusStorageModel::ProducerOwnedContributions && storage != StatusStorageModel::SharedDurationBuff;
+    }
     constexpr bool control() const { return status == BattleStatusKind::Stun || status == BattleStatusKind::Ice; }
 };
 
@@ -83,6 +87,7 @@ inline constexpr auto statusCatalog = []
         {TransmittedPower, "傳功", TriggerCharges, ProducerOwnedContributions, "下次普攻改為施放自己的絕招，不消耗內力"},
         {LifeDeathSeal, "生死符", TriggerCharges, SelectedDebuffInstance, "下次施放絕招後眩暈"},
         {HealingBlocked, "禁療", None, SelectedDebuffInstance, "無法回復生命"},
+        {BladeParry, "截刃護陣", TriggerCharges, SharedDurationBuff, "招架下一擊並回復內力"},
     });
 }();
 
@@ -123,6 +128,7 @@ inline constexpr int CanonicalPoisonIntervalFrames = 30;
 
 std::shared_ptr<const StatusBehaviorDefinition> statusBehavior(std::vector<EffectRule> rules);
 std::shared_ptr<const StatusBehaviorDefinition> passiveStatus(std::vector<EffectAction> actions);
+std::shared_ptr<const StatusBehaviorDefinition> incomingHitGuard(int restoreMp);
 std::shared_ptr<const StatusBehaviorDefinition> poisonStatusBehavior(int damagePercent);
 ApplyStatusAction poisonApplication(int ticks, int damagePercent,
     EffectStackPolicy policy = EffectStackPolicy::KeepStrongest);

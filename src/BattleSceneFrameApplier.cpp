@@ -153,6 +153,7 @@ void BattleSceneFrameApplier::applyVisualEvent(
         auto& effect = bindings_.attackEffects.emplace_back();
         effect.SwordCue = cue;
         effect.Pos = position;
+        effect.RenderDirection = event.velocity;
         effect.TotalFrame = duration;
         effect.VisualTeam = resolveVisualTeam(event.sourceUnitId);
         effect.SourceUnitId = event.sourceUnitId;
@@ -202,6 +203,9 @@ void BattleSceneFrameApplier::applyVisualEvent(
         break;
     case BattleVisualEventType::LeafMiss:
         swordCue(BattleSwordCue::Miss, event.position, event.durationFrames);
+        break;
+    case BattleVisualEventType::BladeParry:
+        swordCue(BattleSwordCue::Parry, event.position, event.durationFrames);
         break;
     case BattleVisualEventType::TransferTrail:
     {

@@ -148,6 +148,12 @@ FLIGHT_STYLE_OVERRIDES = {
     261: ((0.54, 0.35), 1.00),  # Keep whip-tip curvature with a narrower cross-section
 }
 
+# Casts supplied by pack_forms instead of the base sheet: frame count, scale and alpha.
+PROCEDURAL_CASTS = {
+    269: (16, 1.65, .71),
+    689: (10, 1.35, 1.),
+}
+
 # Signature source archives already contain their cast and dissipate clips.
 SIGNATURE_IDS = {221, 224, 226}
 # These also support fan conversions independently of the default skill form.
@@ -803,8 +809,8 @@ def martial(source, destination, flight, forms, impact_only=False, *, brushes_on
         for phase in ('link', 'spark'):
             if phase in existing_clips:
                 painted[phase] = existing_clips[phase]
-        if flight == 269:
-            painted['cast'] = existing_clips['cast']
+    if (ring or chain_impact_frames) and flight in PROCEDURAL_CASTS:
+        painted['cast'] = existing_clips['cast']
     if chain_impact_frames:
         burst = 'chainImpact' if 'chainImpact' in existing_clips else 'impact'
         for phase in ('link', 'spark', burst):

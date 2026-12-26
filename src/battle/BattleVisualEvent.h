@@ -35,6 +35,7 @@ enum class BattleVisualEventType
     Disarm,
     LeafMiss,
     TransferTrail,
+    BladeParry,
 };
 
 enum class BattleRoleEffectType : std::uint8_t

@@ -56,6 +56,16 @@ std::shared_ptr<const StatusBehaviorDefinition> passiveStatus(std::vector<Effect
     }});
 }
 
+std::shared_ptr<const StatusBehaviorDefinition> incomingHitGuard(int restoreMp)
+{
+    return statusBehavior({{
+        .event = EffectEvent::HitBeforeDamage,
+        .observation = EffectObservationScope::StatusHolderEventTarget,
+        .selector = {EffectSelectorKind::StatusHolder},
+        .actions = {PreventContactAction{ContactGuardKind::IncomingHit, restoreMp}},
+    }});
+}
+
 std::shared_ptr<const StatusBehaviorDefinition> catalogStatusBehavior(
     BattleStatusKind status, EffectNumber neutralizeRecovery)
 {
@@ -111,18 +121,13 @@ std::shared_ptr<const StatusBehaviorDefinition> catalogStatusBehavior(
                 ConsumeThisStatusAction{}},
         }});
     case NextAttackMiss:
-        return statusBehavior({{
-            .event = EffectEvent::HitBeforeDamage,
-            .observation = StatusHolderEventTarget,
-            .selector = {EffectSelectorKind::StatusHolder},
-            .actions = {PreventContactAction::IncomingHit},
-        }});
+        return incomingHitGuard(0);
     case Blinded:
         return statusBehavior({{
             .event = EffectEvent::HitBeforeDamage,
             .observation = StatusHolderEventSource,
             .selector = {EffectSelectorKind::StatusHolder},
-            .actions = {PreventContactAction::OutgoingCast},
+            .actions = {PreventContactAction{ContactGuardKind::OutgoingCast}},
         }});
     default:
         assert(false && "Status has no catalog behavior");

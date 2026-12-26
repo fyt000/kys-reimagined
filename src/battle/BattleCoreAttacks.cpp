@@ -12,6 +12,7 @@
 #include "../Find.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectAttackCastSystem.h"
+#include "BattleEffectCommandSystem.h"
 #include "BattleEffectEventBridge.h"
 #include "BattleFrameContext.h"
 #include "BattleLogSegments.h"
@@ -254,7 +255,7 @@ bool preventContact(BattleRuntimeState& state, BattleFrameContext& frame, const 
 {
     const auto& attack = event.provenance;
     const bool suppressed = state.castLifecycle.runtime(attack.cast.castId).contactsSuppressed;
-    const auto consume = [&](int holderId, PreventContactAction guard)
+    const auto consume = [&](int holderId, ContactGuardKind guard)
     {
         auto& holder = state.units.require(holderId);
         BattleStatusContribution* selected{};
@@ -262,12 +263,15 @@ bool preventContact(BattleRuntimeState& state, BattleFrameContext& frame, const 
         {
             if (!status.behavior) continue;
             const auto* protection = status.behavior->contactGuard();
-            if (!protection || *protection != guard) continue;
-            // A reflection has no magic of its own. An echo with effects disabled
-            // still honors rules owned by the defender.
-            const auto& source = status.source.binding;
-            if (attack.cast.origin == CastOriginKind::Reflection && source.kind == EffectSourceKind::Magic) continue;
-            if (attack.propagation == CastPropagationPolicy::NoEffectRules && source.ownerUnitId != event.unitId) continue;
+            if (!protection || protection->kind != guard) continue;
+            // A team parry belongs to the protected unit, even against a reflected
+            // or effect-free projectile and even when another ally granted it.
+            if (status.kind != BattleStatusKind::BladeParry)
+            {
+                const auto& source = status.source.binding;
+                if (attack.cast.origin == CastOriginKind::Reflection && source.kind == EffectSourceKind::Magic) continue;
+                if (attack.propagation == CastPropagationPolicy::NoEffectRules && source.ownerUnitId != event.unitId) continue;
+            }
             if (!selected || statusBehaviorExecutionOrderKey(status, 0, 0) < statusBehaviorExecutionOrderKey(*selected, 0, 0))
                 selected = &status;
         }
@@ -277,10 +281,11 @@ bool preventContact(BattleRuntimeState& state, BattleFrameContext& frame, const 
         if (suppressed) return true;
         if (!selected) return false;
 
+        const int restoreMp = selected->behavior->contactGuard()->restoreMp;
         const auto spent = BattleStatusSystem::consume(holder, selected->kind, selected->appliedSequence);
         assert(spent);
         CoreDetail::StatusConsumptionLogOverride log;
-        if (guard == PreventContactAction::OutgoingCast)
+        if (guard == ContactGuardKind::OutgoingCast)
         {
             state.castLifecycle.suppressContacts(attack.cast.castId);
             if (isYueSwordEffect(state, spent->binding))
@@ -290,12 +295,23 @@ bool preventContact(BattleRuntimeState& state, BattleFrameContext& frame, const 
             log = {.sourceUnitId = holderId, .targetUnitId = event.unitId};
         }
         CoreDetail::appendStatusConsumptionLog(state, frame.output.logEvents, *spent, state.movement.frame, log);
+        if (restoreMp > 0)
+        {
+            frame.output.visualEvents.push_back({.type = BattleVisualEventType::BladeParry,
+                .sourceUnitId = spent->binding.ownerUnitId, .targetUnitId = holderId,
+                .durationFrames = 13, .position = holder.motion.position, .velocity = event.projectileImpactDirection});
+            CoreDetail::reduceEffectCommand(state, {
+                .metadata = {.binding = spent->binding, .event = EffectEvent::HitBeforeDamage,
+                    .targetUnitId = holderId, .eventSourceUnitId = attack.cast.sourceUnitId},
+                .value = ChangeResourceEffectCommand{.resource = BattleResource::Mp, .amount = restoreMp},
+                .execution = {.frame = state.movement.frame, .trigger = attack}}, &frame);
+        }
         return true;
     };
 
     // Blindness spends one charge on the entire cast and preserves the target's dodge.
-    return consume(attack.cast.sourceUnitId, PreventContactAction::OutgoingCast)
-        || consume(event.unitId, PreventContactAction::IncomingHit);
+    return consume(attack.cast.sourceUnitId, ContactGuardKind::OutgoingCast)
+        || consume(event.unitId, ContactGuardKind::IncomingHit);
 }
 
 int collectHitDamageModifiers(

@@ -413,6 +413,12 @@ void BattleSynergyVfx::stroke(std::span<const Sample> path, SDL_FColor color)
     }
 }
 
+Pointf BattleSynergyVfx::towardCamera() const
+{
+    const Pointf axis{-right_.y, right_.x};
+    return depth_(axis) < 0 ? -axis : axis;
+}
+
 void BattleSynergyVfx::frost(const BattleFrost& ice, Pointf origin)
 {
     auto* cluster = TextureManager::getInstance()->getTexture(BattleSynergyVfxGroup, 0);
@@ -423,8 +429,7 @@ void BattleSynergyVfx::frost(const BattleFrost& ice, Pointf origin)
     const auto src = cluster->sourceRect();
     const float u0 = float(src.x) / texture->w, u1 = float(src.x + src.w) / texture->w;
     const float v0 = float(src.y) / texture->h, v1 = float(src.y + src.h) / texture->h;
-    auto nearAxis = Pointf{-right_.y, right_.x};
-    if (depth_(nearAxis) < 0) nearAxis = -nearAxis;
+    const auto nearAxis = towardCamera();
     const auto saturate = [](float t) { return std::clamp(t, 0.f, 1.f); };
     const float age = float(ice.age + 1);
     const float release = float(std::max(0, ice.released));
@@ -543,6 +548,39 @@ void BattleSynergyVfx::sword(const BattleAttackEffect& effect)
             Sample{mid, length * .21f, fade}, Sample{p + axis * (.5f * length), .2f, fade}}, jade);
         line(mid - axis * (.41f * length), mid + axis * (.35f * length), 1.4f, ivory, fade);
     };
+    const auto blade = [&](Pointf p, Pointf shaft, Pointf cross, bool curved)
+    {
+        const auto tip = p + shaft * 36 + cross * (curved ? 10 : 0);
+        const auto mid = p + shaft * 21;
+        stroke(std::array{Sample{p, 4, fade}, Sample{mid, curved ? 7.f : 4.f, fade}, Sample{tip, .2f, fade}}, steel);
+        line(p, mid, 1.7f, ivory, fade);
+        line(mid, tip, 1.7f, ivory, fade);
+        line(p - cross * 8, p + cross * 8, 3, gold, fade);
+        line(p, p - shaft * 11, 3, gold, fade);
+    };
+    if (effect.SwordCue == BattleSwordCue::Parry)
+    {
+        // Meet the projectile just outside the impact flash. Keep melee parries centered.
+        auto incoming = effect.RenderDirection;
+        incoming.normXYTo(1);
+        const float across = incoming.x * right_.x + incoming.y * right_.y;
+        const auto center = origin + towardCamera() * 10 + up * BattleChainHeight - right_ * (32 * across);
+        const float angle = .76f + .22f * std::sin(t * std::numbers::pi_v<float>);
+        for (float side : {-1.f, 1.f})
+        {
+            const auto axis = up * std::cos(angle) + right_ * (side * std::sin(angle));
+            const auto guard = right_ * std::cos(angle) - up * (side * std::sin(angle));
+            blade(center - axis * 15 - right_ * (side * 21 * t * t), axis * 1.3f, guard, false);
+        }
+        for (int i = 0; i < 8; ++i)
+        {
+            const float a = i * std::numbers::pi_v<float> / 4;
+            const auto ray = right_ * std::cos(a) + up * std::sin(a);
+            const auto start = center + ray * (t * (40 - 13 * t));
+            line(start, start + ray * ((i % 2 ? 7 : 17) * (1 - t)), 2.8f, gold, 1 - t);
+        }
+        return;
+    }
     if (effect.SwordCue == BattleSwordCue::Intercept)
     {
         const auto p = origin + up * BattleQiHeight;
@@ -595,17 +633,8 @@ void BattleSynergyVfx::sword(const BattleAttackEffect& effect)
     {
     case 2: // Straight sword
     case 3: // Sabre
-    {
-        const bool curved = effect.WeaponType == 3;
-        const auto tip = p + shaft * 36 + cross * (curved ? 10 : 0);
-        const auto mid = p + shaft * 21;
-        stroke(std::array{Sample{p, 4, fade}, Sample{mid, curved ? 7.f : 4.f, fade}, Sample{tip, .2f, fade}}, steel);
-        line(p, mid, 1.7f, ivory, fade);
-        line(mid, tip, 1.7f, ivory, fade);
-        line(p - cross * 8, p + cross * 8, 3, gold, fade);
-        line(p, p - shaft * 11, 3, gold, fade);
+        blade(p, shaft, cross, effect.WeaponType == 3);
         break;
-    }
     case 4:
         line(p - shaft * 28, p + shaft * 28, 4, gold, fade);
         for (int sign : {-1, 1}) line(p + shaft * (sign * 23), p + shaft * (sign * 29), 4, ivory, fade);

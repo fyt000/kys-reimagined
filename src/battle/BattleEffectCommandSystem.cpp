@@ -123,6 +123,7 @@ BattleSemanticCueFamily statusCueFamily(BattleStatusKind status)
     switch (status)
     {
     case BattleStatusKind::NextAttackMiss:
+    case BattleStatusKind::BladeParry:
     case BattleStatusKind::DamageBlockLayer:
     case BattleStatusKind::SingleHitCapLayer:
     case BattleStatusKind::Shadowless:
