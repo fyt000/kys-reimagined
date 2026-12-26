@@ -25,7 +25,7 @@ inline std::string_view chessActionDescription(ChessActionType type)
     case ChessActionType::Equip: return "將裝備實例交給指定棋子實例（已分配裝備會從原持有者移動）；目標設為 -1 則卸回行囊";
     case ChessActionType::BuyLegendaryEquipment: return "購買指定神兵";
     case ChessActionType::SetPositionSwapEnabled: return "設定戰前是否允許交換站位";
-    case ChessActionType::SetBanCompletedThreeStar: return "設定商店刷新是否自動排除已達三星的角色（含四星）";
+    case ChessActionType::SetContinueShopRole: return "設定指定的三星或四星角色是否繼續在商店出現";
     case ChessActionType::RerollEnemySeed: return "付費重抽下一戰敵方規劃";
     case ChessActionType::PrepareBattle: return "生成下一場主線戰鬥與敵方預覽";
     case ChessActionType::ChooseMap: return "選擇戰場";

@@ -148,8 +148,13 @@ inline std::vector<int> buildChessPoolBrowseOrder(const ChessGameContent& conten
 
 inline std::vector<int> chessBanManagementRoleIds(const ChessSessionState& state, const ChessGameContent& content)
 {
-    std::vector<int> ids;
-    std::ranges::set_union(state.seenRoleIds, state.bannedRoleIds, std::back_inserter(ids));
+    auto roles = state.seenRoleIds;
+    roles.insert(state.bannedRoleIds.begin(), state.bannedRoleIds.end());
+    // Expedition rewards can complete a role before it appears in the shop.
+    for (const auto& [id, piece] : state.roster)
+        if (piece.star >= 3 && std::ranges::contains(content.poolRoleIds(), piece.roleId))
+            roles.insert(piece.roleId);
+    std::vector<int> ids(roles.begin(), roles.end());
     std::ranges::stable_sort(ids, {}, [&](int id) { return content.effectiveTier(id, state.backboneConvertedRoleId); });
     return ids;
 }

@@ -250,6 +250,14 @@ TEST_CASE("GUI adapter and JSONL playthrough export identical replays", "[chess]
     };
 
     buyAndDeploy(guiSession, 3, submitBoth);
+    for (int i = 0; i < 2; ++i)
+    {
+        submitBoth({ChessActionType::RefreshShop});
+        for (int slot = 0; slot < 3; ++slot) submitBoth(buySlot(slot));
+    }
+    submitBoth({.type = ChessActionType::SetContinueShopRole, .value = true, .roleId = 10});
+    submitBoth({ChessActionType::RefreshShop});
+    submitBoth({.type = ChessActionType::SetContinueShopRole, .value = false, .roleId = 10});
     submitBoth({ChessActionType::PrepareBattle});
     REQUIRE(guiSession.state().preparedBattle);
     REQUIRE_FALSE(guiSession.state().preparedBattle->mapCandidates.empty());
@@ -280,6 +288,19 @@ TEST_CASE("Full ban list distinguishes existing bans from unavailable choices", 
     CHECK_FALSE(menu.cards[0].actionEnabled);
     CHECK(menu.cards[1].subtitle == "封禁名額已滿");
     CHECK_FALSE(menu.cards[1].actionEnabled);
+
+    state.seenRoleIds.erase(20);
+    state.roster.emplace(1, ChessSessionPiece{1, 20, 3});
+    state.nextChessInstanceId = 2;
+    restoreTestState(session, state);
+    const auto completed = chessBanSelection(session);
+    REQUIRE(completed.cards.size() == 2);
+    CHECK_FALSE(completed.cards[1].actionEnabled);
+    CHECK(completed.cards[1].secondaryActionLabel == "繼續刷新");
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::SetContinueShopRole, .value = true, .roleId = 20}).accepted);
+    const auto continued = chessBanSelection(session);
+    CHECK(continued.cards[1].secondaryActionLabel == "停止刷新");
+    CHECK(continued.cards[1].subtitle == "滿星續刷");
 }
 
 TEST_CASE("Legendary shop keeps the item visible and shows the exact gold shortfall", "[chess][gui][preparation]")

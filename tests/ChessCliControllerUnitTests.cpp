@@ -40,6 +40,28 @@ TEST_CASE("interactive commands submit the same typed actions as direct play", "
     CHECK(controller.protocol().session()->journal().evidenceHash() == expected.evidenceHash);
 }
 
+TEST_CASE("CLI and ban inspection distinguish continuation from permanent bans", "[chess][cli][protocol][shop]")
+{
+    auto controller = managementController(managementContent());
+    const auto compact = ChessCliOutputMode::Compact;
+    controller.newSession(Difficulty::Normal, 7, compact);
+    for (int i = 0; i < 9; ++i)
+    {
+        if (i == 5) controller.executeInteractive("refresh", compact);
+        controller.executeInteractive("buy " + std::to_string(i % 5), compact);
+    }
+    const auto inspect = [&] {
+        return controller.protocol().handleLine(R"({"id":1,"method":"inspect_bans","params":{}})");
+    };
+    CHECK(inspect().contains(R"("auto_excluded_role_ids":[10])"));
+    controller.executeInteractive("continue_shop_role 10 on", compact);
+    CHECK(inspect().contains(R"("continued_shop_role_ids":[10])"));
+    CHECK(inspect().contains(R"("auto_excluded_role_ids":[])"));
+    CHECK(controller.protocol().session()->state().bannedRoleIds.empty());
+    controller.executeInteractive("continue_shop_role 10 off", compact);
+    CHECK(inspect().contains(R"("auto_excluded_role_ids":[10])"));
+}
+
 TEST_CASE("JSONL controller writes exactly one protocol response per line", "[chess][cli][protocol]")
 {
     const auto content = managementContent();

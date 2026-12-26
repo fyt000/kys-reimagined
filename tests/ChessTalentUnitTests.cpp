@@ -843,6 +843,12 @@ TEST_CASE("backbone grants follow star milestones and preserve six shop draws", 
     ChessManagementRules::refreshShop(ordinary, *content, baseline);
     REQUIRE(state.shop.size() == 6);
     for (int i = 0; i < 6; ++i) CHECK(state.shop[i].roleId == 300 + i);
+    REQUIRE(ordinary.shop.size() == state.shop.size());
+    const auto validateBan = [&](int roleId) {
+        return ChessManagementRules::validate(state, *content, {.type = ChessActionType::AddBan, .roleId = roleId});
+    };
+    for (const auto& slot : ordinary.shop) CHECK(validateBan(slot.roleId) == ChessRuleErrorCode::RoleNotSeen);
+    for (const auto& slot : state.shop) CHECK(validateBan(slot.roleId) == ChessRuleErrorCode::None);
     CHECK(state.shopGuarantees == std::vector<int>{306, 307});
     CHECK(random.streamState(ChessRngStream::Shop) == baseline.streamState(ChessRngStream::Shop));
     CHECK(ChessManagementRules::pieceValue(state, *content, state.shop[0].roleId, 1) == 3);
@@ -850,6 +856,8 @@ TEST_CASE("backbone grants follow star milestones and preserve six shop draws", 
     CHECK(state.shopGuarantees.empty());
     CHECK(state.shop[0].roleId == 306);
     CHECK(state.shop[1].roleId == 307);
+    CHECK(validateBan(300) == ChessRuleErrorCode::None);
+    for (const auto& slot : state.shop) CHECK(validateBan(slot.roleId) == ChessRuleErrorCode::None);
 }
 
 TEST_CASE("backbone suppresses guarantees after full chain reaches three stars", "[chess][talent][backbone]")
@@ -867,6 +875,11 @@ TEST_CASE("backbone suppresses guarantees after full chain reaches three stars",
     CHECK(state.shopGuarantees.empty());
     CHECK(eventCount(events, ChessSemanticEventType::ShopGuaranteeQueued) == 0);
     CHECK(eventCount(events, ChessSemanticEventType::ShopGuaranteeCancelled) == 2);
+    ChessRunRandom random(3);
+    ChessManagementRules::apply(state, *content, random,
+        {.type = ChessActionType::SetContinueShopRole, .value = true, .roleId = 300}, events);
+    for (int i = 0; i < 3; ++i) ChessManagementRules::grantPiece(state, *content, 300, events);
+    CHECK(state.shopGuarantees.empty());
 }
 
 TEST_CASE("backbone opening and refresh are deterministic through saves and replay", "[chess][talent][backbone][replay]")
@@ -1008,9 +1021,6 @@ TEST_CASE("backbone shop, bans and expedition tier limits agree", "[chess][talen
     const auto shopOdds = queryChessShopOdds(state, *content, state.level);
     for (const auto& tier : shopOdds.tiers)
         CHECK(std::ranges::contains(tier.availableRoleIds, roleId) == (tier.tier == 3));
-    auto rejected = state;
-    rejected.rejectedRoleIds.insert(roleId);
-    CHECK_FALSE(std::ranges::contains(ChessManagementRules::shopCandidatesForTier(rejected, *content, 3), roleId));
     CHECK(ChessManagementRules::pieceValue(state, *content, roleId, 1) == 3);
     CHECK(ChessManagementRules::pieceValue(state, *content, roleId, 2) == 9);
 

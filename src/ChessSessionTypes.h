@@ -53,7 +53,7 @@ enum class ChessActionType : std::uint16_t
     FinishRun,
     SetFormation,
     ChooseLateBloomer,
-    SetBanCompletedThreeStar,
+    SetContinueShopRole,
 };
 
 enum class ChessRuleErrorCode : std::uint16_t
@@ -74,6 +74,7 @@ enum class ChessRuleErrorCode : std::uint16_t
     BanLimitReached,
     RoleNotSeen,
     RoleAlreadyBanned,
+    ShopContinuationUnavailable,
     DeploymentRequired,
     InvalidMap,
     InvalidSwap,
@@ -105,7 +106,7 @@ enum class ChessSemanticEventType : std::uint16_t
     DeploymentChanged,
     RoleBanned,
     PositionSwapOptionChanged,
-    BanCompletedThreeStarOptionChanged,
+    ContinueShopRoleChanged,
     EnemyPlanRerolled,
     EquipmentAcquired,
     EquipmentAssigned,
@@ -155,7 +156,6 @@ enum class ChessRewardKind : std::uint16_t
 struct ChessSessionOptions
 {
     bool positionSwapEnabled = true;
-    bool banCompletedThreeStar = true;
     int battleFrameLimit = kChessBattleFrameLimit;
     std::optional<ChessTalentId> talent;
 
@@ -305,7 +305,7 @@ struct ChessSessionState
     std::vector<int> formationSlots = std::vector<int>(kChessFormationSlotCount, -1);
     std::map<int, ChessEquipmentInstance> equipmentInventory;
     std::vector<ChessSessionShopSlot> shop;
-    std::set<int> rejectedRoleIds;
+    std::set<int> continuedShopRoleIds;
     std::set<int> seenRoleIds;
     std::set<int> bannedRoleIds;
     int selectedForcedBanCount{};
@@ -391,6 +391,7 @@ struct ChessGameplayObservation
     std::vector<int> formationSlots;
     std::vector<ChessEquipmentInstance> equipmentInventory;
     std::vector<int> bans;
+    std::vector<int> continuedShopRoleIds;
     std::vector<int> seenRoles;
     std::vector<int> obtainedNeigongIds;
     std::vector<std::string> completedChallengeNames;

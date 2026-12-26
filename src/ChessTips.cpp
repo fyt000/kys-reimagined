@@ -75,7 +75,7 @@ void prioritizeTip(std::vector<ChessTip>& tips, std::string_view id)
 
 constexpr std::array<std::string_view, 12> kLoadingTips{
     "點頂列「等級」可花金幣買經驗加快升級，提升高費機率與出戰上限",
-    "一般刷新時，剛放棄的 1–4 費棋子下批不重複（天賦保底除外）",
+    "在「禁」選取滿星角色，點「繼續刷新」可再買同一角色",
     "戰敗或超時無懲罰，可調整陣容重試，主線也可用「改」重抽敵軍",
     "出戰與候補全滿時，拖曳棋子到另一區棋子上即可直接互換",
     "商店金框代表買後升星、藍框代表已持有，拖曳可指定位置",
@@ -136,8 +136,8 @@ std::vector<ChessTip> buildChessPreparationTips(
             "出售 1–3 星棋子全額退回金幣，穿戴的裝備也會自動回到行囊，前期可安心過渡陣容。"});
     }
 
-    tips.push_back({"shop-anti-repeat", "刷新防重複機制",
-        "一般刷新時，上一批未購買的 1–4 費棋子不會在下一批重複出現（天賦保底除外）；想留的牌記得先買或鎖定。"});
+    tips.push_back({"shop-refresh", "滿星角色續刷",
+        "持有三星或四星後，想再買同一角色可在「禁」選取該角色，點「繼續刷新」。"});
 
     if (hasInterest)
     {
@@ -176,7 +176,7 @@ std::vector<ChessTip> buildChessPreparationTips(
     if (bansEnabled)
     {
         tips.push_back({"bans", "禁棋壓縮棋池",
-            "點頂列「禁」或商店檢視器的「封禁」淘汰不要的角色，可永久壓縮棋池；滿三星角色預設不刷出，也可於「禁」內切換。"});
+            "點頂列「禁」或商店檢視器的「封禁」淘汰不要的角色，可永久壓縮棋池；滿星角色預設不再出現，不佔封禁名額。"});
     }
 
     if (!state.campaignComplete)
@@ -306,7 +306,7 @@ std::string buildChessPostBattleTip(
     }
 
     std::vector<std::string> victoryTips{
-        "貼士：一般刷新時，剛放棄的 1–4 費棋子不會在下一批重複出現（天賦保底除外）",
+        "貼士：滿星後想再買同一角色，可到「禁」選取該角色並點「繼續刷新」",
         "貼士：戰鬥中點選棋子可看即時屬性與狀態；空白鍵暫停、F 調速、L 開日誌、O 切鏡頭",
         "貼士：生命低於 25% 免疫新的眩暈與冰封，回復生命會立即解除冰封",
         "貼士：點右側「日誌」可依角色與事件類型篩選本場完整戰鬥紀錄",

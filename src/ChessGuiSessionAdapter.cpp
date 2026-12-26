@@ -392,26 +392,31 @@ UiTask<> ChessGuiSessionAdapter::showBanManagement(UiFlow& ui)
     ChessSelectionPosition position;
     while (!forced || (state.phase == ChessSessionPhase::RewardChoice && state.pendingRewards.front().id == reward))
     {
-        bool toggleBanThreeStar{};
-        auto menu = chessBanSelection(session_, forced ? nullptr : &toggleBanThreeStar);
+        bool changeContinuation{};
+        auto menu = chessBanSelection(session_);
+        menu.chooseSecondary = [&changeContinuation] { changeContinuation = true; };
         if (menu.cards.empty())
         {
             co_await showChessMessage(ui, "尚未遇到可封禁的棋子；商店出現的角色會收錄到封禁清單");
             co_return;
         }
         const int choice = co_await runChessSelection(ui, std::move(menu), &position);
-        if (toggleBanThreeStar)
-        {
-            const auto result = submitGuiAction(ui, {
-                .type = ChessActionType::SetBanCompletedThreeStar,
-                .value = !state.options.banCompletedThreeStar,
-            });
-            if (!result.accepted) co_await showChessMessage(ui, result.description);
-            continue;
-        }
         if (choice < 0 && !forced) co_return;
-        const auto result = submitGuiAction(ui, choice < 0 ? ChessAction{.type = ChessActionType::SkipForcedBans}
-            : ChessAction{.type = ChessActionType::AddBan, .roleId = choice});
+        ChessAction action{.type = ChessActionType::AddBan, .roleId = choice};
+        if (choice < 0) action.type = ChessActionType::SkipForcedBans;
+        else if (changeContinuation)
+        {
+            action.type = ChessActionType::SetContinueShopRole;
+            action.value = !state.continuedShopRoleIds.contains(choice);
+        }
+        else if (!forced && ChessManagementRules::hasCompletedThreeStar(state, choice))
+        {
+            if (!co_await confirmChessAction(ui, {
+                    .title = std::format("永久封禁{}？", session_.content().role(choice)->Name),
+                    .accept = "永久封禁", .description = "消耗一個封禁名額，本局無法解除或續刷。", .destructive = true}))
+                continue;
+        }
+        const auto result = submitGuiAction(ui, action);
         if (!result.accepted) co_await showChessMessage(ui, result.description);
     }
 }

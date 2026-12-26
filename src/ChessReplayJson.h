@@ -21,7 +21,6 @@ struct ChessReplayJsonError
 struct ChessReplayOptionsData
 {
     bool position_swap_enabled = true;
-    bool ban_completed_three_star = true;
     int battle_frame_limit = kChessBattleFrameLimit;
 };
 

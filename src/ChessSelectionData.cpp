@@ -1,6 +1,7 @@
 #include "ChessSelectionData.h"
 #include "ChessMagicDefinition.h"
 #include "ChessMenuFormatting.h"
+#include "ChessGameQueries.h"
 #include "ChessProtagonist.h"
 #include "ChessRewardRules.h"
 
@@ -458,7 +459,7 @@ std::string chessRewardFeedback(const ChessGameContent& content, const ChessRewa
     return std::format("{}升星至{}★！", name, finalStar);
 }
 
-ChessSelection chessBanSelection(const ChessGameSession& session, bool* toggleBanThreeStar)
+ChessSelection chessBanSelection(const ChessGameSession& session)
 {
     const auto& state = session.state();
     const bool forced = state.phase == ChessSessionPhase::RewardChoice;
@@ -466,18 +467,6 @@ ChessSelection chessBanSelection(const ChessGameSession& session, bool* toggleBa
     const int used = int(state.bannedRoleIds.size());
     const int remaining = forced ? state.pendingRewards.front().parameter : std::max(0, maximum - used);
     ChessSelection data{.title = forced ? "禁棋選擇" : "封禁管理", .actionLabel = "封禁", .doubleClickConfirms = true};
-    if (!forced && toggleBanThreeStar)
-    {
-        const bool enabled = state.options.banCompletedThreeStar;
-        data.headerTabs.push_back({
-            .label = enabled ? "滿星不刷：開" : "滿星不刷：關",
-            .choose = [toggleBanThreeStar] { *toggleBanThreeStar = true; },
-            .selected = enabled,
-            .icon = ChessUiStyle::Icon::Ban,
-            .toggle = true,
-            .tooltip = "開啟後，已達三星（含四星）的角色不再於之後的刷新出現；不佔封禁名額，出售或關閉即恢復",
-        });
-    }
     if (forced)
     {
         const auto& pending = state.pendingRewards.front();
@@ -488,22 +477,34 @@ ChessSelection chessBanSelection(const ChessGameSession& session, bool* toggleBa
             .accept = std::format("確認放棄剩餘{}次（不會保留）", remaining), .cancel = "繼續選擇", .destructive = true};
     }
     else data.headerNote = std::format("已禁 {}/{} · 剩餘 {}", used, maximum, remaining);
-    data.headerNote += remaining ? " · 雙擊或點封禁永久禁用" : " · 封禁名額已滿";
+    if (!remaining) data.headerNote += " · 封禁名額已滿";
+    else data.headerNote += forced ? " · 雙擊或點封禁永久禁用" : " · 雙擊未滿星棋子可永久封禁";
+    int excluded{};
     auto add = [&](int id) {
-        auto& card = data.cards.emplace_back(chessRoleCard(session.content(), state, id, 1, -1, ChessCharacterContext::RunPool));
-        const bool autoExcluded = state.options.banCompletedThreeStar
-            && ChessManagementRules::hasCompletedThreeStar(state, id);
+        const int star = forced ? 1 : std::max(1, queryChessRoleCopies(state, id).highestStar);
+        auto& card = data.cards.emplace_back(chessRoleCard(session.content(), state, id, star, -1, ChessCharacterContext::RunPool));
         card.choiceId = id;
-        card.actionEnabled = !card.character->banned && remaining > 0;
-        card.subtitle = card.character->banned ? "已封禁 · 本局永久"
-            : autoExcluded ? "已滿星不刷 · 仍可永久封禁"
-            : remaining ? "可封禁" : "封禁名額已滿";
+        card.actionEnabled = session.validateAction({.type = ChessActionType::AddBan, .roleId = id}) == ChessRuleErrorCode::None;
+        if (card.character->banned) card.subtitle = "已封禁 · 本局永久";
+        else if (!forced && star >= 3)
+        {
+            const bool continued = state.continuedShopRoleIds.contains(id);
+            if (!continued) ++excluded;
+            card.subtitle = continued ? "滿星續刷" : "滿星不刷";
+            card.subtitleColor = continued ? ChessUiStyle::context : ChessUiStyle::muted;
+            card.secondaryActionLabel = continued ? "停止刷新" : "繼續刷新";
+            card.actionLabel = !state.seenRoleIds.contains(id) ? "商店未見" : remaining ? "永久封禁" : "名額已滿";
+        }
+        else card.subtitle = remaining ? "可封禁" : "封禁名額已滿";
         card.character->context = card.subtitle;
     };
     if (forced)
         for (const auto& option : state.pendingRewards.front().options) add(option.value);
     else
+    {
         for (int role : chessBanManagementRoleIds(state, session.content())) add(role);
+        data.headerNote += std::format(" · 滿星不刷 {} · 滿星續刷 {}", excluded, state.continuedShopRoleIds.size());
+    }
     return data;
 }
 

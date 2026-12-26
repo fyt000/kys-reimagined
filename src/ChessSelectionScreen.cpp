@@ -180,7 +180,7 @@ ChessSelectionScreen::ChessSelectionScreen(ChessSelection data, const ChessSelec
     if (data_.doubleClickConfirms)
         cards_->onDoubleClick([this](int index) {
             const auto& card = *visible_[index];
-            return card.actionEnabled ? resultAction(card.choiceId) : UiAction{};
+            return card.actionEnabled && card.secondaryActionLabel.empty() ? resultAction(card.choiceId) : UiAction{};
         });
     cards_->onClick([this] { confirmSelection(); });
     onOpen([this] { cards_->resetClicks(); });
@@ -418,14 +418,13 @@ void ChessSelectionScreen::compose()
     {
         const int tabW = std::max(88, Font::getTextDrawSize(headerTab.label) * 9 + (headerTab.icon ? 44 : 28));
         const UiRect tabFrame{ headerCursorX, 20, tabW, 44 };
-        auto& ctrl = controls_.button("header:" + headerTab.label, tabFrame, headerTab.label, [this, &headerTab] {
-            if (headerTab.toggle || !headerTab.selected)
+        controls_.button("header:" + headerTab.label, tabFrame, headerTab.label, [this, &headerTab] {
+            if (!headerTab.selected)
             {
                 headerTab.choose();
                 complete(-1);
             }
         }, {.icon = headerTab.icon, .selected = headerTab.selected});
-        if (!headerTab.tooltip.empty()) ctrl.tooltip = headerTab.tooltip;
         headerCursorX += tabW + 8;
     }
     const bool nested = inspection_ || expanded();
@@ -518,7 +517,7 @@ void ChessSelectionScreen::compose()
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, item.character ? item.accent : ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
-            banned ? negative : data_.shopMode ? gold : muted, frame.w - 24);
+            banned ? negative : data_.shopMode ? gold : item.subtitleColor, frame.w - 24);
     });
     drawItemDetails(inspectionFrame);
     if (data_.lineup) drawLineupStrip();
@@ -995,10 +994,22 @@ void ChessSelectionScreen::confirmationButton(UiRect frame, int index)
     const auto& item = *visible_[index];
     auto label = item.actionLabel.empty() ? data_.actionLabel : item.actionLabel;
     if (data_.layout == ChessSelectionLayout::Talent && item.actionLabel.empty()) label += " · " + item.title;
+    const bool secondary = !item.secondaryActionLabel.empty();
+    if (secondary)
+    {
+        const auto left = UiGeometry::gridCell(frame, 0, 2, 1, {8, 0});
+        frame = UiGeometry::gridCell(frame, 1, 2, 1, {8, 0});
+        assert(data_.chooseSecondary);
+        controls_.button("secondary:" + item.key, left, item.secondaryActionLabel, [this, index] {
+            if (index != selected_) select(index);
+            data_.chooseSecondary();
+            complete(current().choiceId);
+        }, {.primary = true});
+    }
     controls_.button("confirm:" + item.key, frame, label, [this, index] {
         if (index != selected_) select(index);
         complete(current().choiceId);
-    }, {.primary = selected_ == index, .action = selected_ != index, .enabled = item.actionEnabled});
+    }, {.primary = !secondary && selected_ == index, .action = secondary || selected_ != index, .enabled = item.actionEnabled});
 }
 
 Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& event)
@@ -1043,7 +1054,7 @@ void ChessSelectionScreen::confirmSelection()
     const auto& item = current();
     if (!data_.browseOnly)
     {
-        if (item.actionEnabled) complete(item.choiceId);
+        if (item.actionEnabled && item.secondaryActionLabel.empty()) complete(item.choiceId);
     }
     else if (item.character || item.drawDetails || item.expandEffectRows)
         expand(true);

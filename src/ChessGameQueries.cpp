@@ -37,7 +37,7 @@ ChessShopOddsAnalysis queryChessShopOdds(
     assert(level >= 0 && level < static_cast<int>(content.balance().shopWeights.size()));
     ChessShopOddsAnalysis result;
     result.level = level;
-    const auto candidatesByTier = ChessManagementRules::shopCandidatesByTier(state, content, level);
+    const auto candidatesByTier = ChessManagementRules::shopCandidatesByTier(state, content);
     for (int tier = 1; tier <= 5; ++tier)
     {
         if (!candidatesByTier[tier - 1].empty())
@@ -58,9 +58,7 @@ ChessShopOddsAnalysis queryChessShopOdds(
         }
         result.tiers.push_back(std::move(tierAnalysis));
     }
-    result.poolNote = state.options.banCompletedThreeStar
-        ? "機率只在目前仍有候選角色的費用層級間重新正規化；候選已排除禁棋、已滿三星角色及本次刷新避免立即重複的角色（若全數耗盡則依序放寬）"
-        : "機率只在目前仍有候選角色的費用層級間重新正規化；候選已排除禁棋及本次刷新避免立即重複的角色";
+    result.poolNote = "扣除永久封禁與滿星不刷的角色後，有候選棋子的費用層級按權重分配機率。下次一般刷新時，1–4 費優先避開本批未購買的角色，若同費沒有其他選擇則可重複。";
     return result;
 }
 
@@ -237,6 +235,10 @@ ChessBanAnalysis queryChessBans(
         eligible = legalBan->candidateIds;
     }
     result.eligibleBansByCost = groupedRoles(eligible);
+    result.continuedShopRoleIds.assign(state.continuedShopRoleIds.begin(), state.continuedShopRoleIds.end());
+    for (int id : content.poolRoleIds())
+        if (!state.continuedShopRoleIds.contains(id) && ChessManagementRules::canContinueShopRole(state, content, id))
+            result.autoExcludedRoleIds.push_back(id);
     result.effectTiming = "禁棋只影響之後生成或刷新的商店；目前商店既有棋子仍可購買";
     result.forcedPhaseNote = "強制禁棋必須在目前獎勵階段使用；可選擇禁棋或放棄，放棄的次數不會保留";
     return result;

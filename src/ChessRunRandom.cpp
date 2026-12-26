@@ -10,12 +10,16 @@ namespace
 constexpr std::uint64_t kSplitMixIncrement = 0x9E3779B97F4A7C15ULL;
 constexpr std::uint64_t kStreamMultiplier = 0xD2B74407B1CE6E93ULL;
 
-std::uint64_t splitMix64(std::uint64_t& state)
+std::uint64_t mix64(std::uint64_t z)
 {
-    std::uint64_t z = (state += kSplitMixIncrement);
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
     return z ^ (z >> 31);
+}
+
+std::uint64_t splitMix64(std::uint64_t& state)
+{
+    return mix64(state += kSplitMixIncrement);
 }
 
 std::uint64_t rotateLeft(std::uint64_t value, int count)
@@ -68,6 +72,12 @@ void ChessRunRandom::resetStream(ChessRngStream stream)
 const ChessRngStreamState& ChessRunRandom::streamState(ChessRngStream stream) const
 {
     return streams_[indexOf(stream)];
+}
+
+// The odd multiplier and SplitMix64 finalizer permute distinct keys without ties.
+std::uint64_t ChessRunRandom::rank(std::uint64_t seed, std::uint64_t key)
+{
+    return mix64(seed + kSplitMixIncrement * key);
 }
 
 std::uint64_t ChessRunRandom::nextRaw(ChessRngStream stream)

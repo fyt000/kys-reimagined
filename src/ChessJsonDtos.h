@@ -129,7 +129,6 @@ struct NewParams
     std::string seed = "0x0000000000000001";
     std::string detail = "compact";
     std::optional<bool> position_swap_enabled;
-    std::optional<bool> ban_completed_three_star;
 };
 
 struct ResumeParams
@@ -751,6 +750,8 @@ struct BanInspectionDto
     int remaining_ban_capacity{ };
     std::vector<TierGroup> current_bans_by_cost;
     std::vector<TierGroup> eligible_bans_by_cost;
+    std::vector<int> continued_shop_role_ids;
+    std::vector<int> auto_excluded_role_ids;
     std::string effect_timing;
     std::string forced_phase_note;
 };
@@ -883,7 +884,7 @@ struct ObservationDto
     int fight{ };
     bool campaign_complete{ };
     std::optional<bool> shop_locked;
-    std::optional<bool> ban_completed_three_star;
+    std::vector<int> continued_shop_role_ids;
     std::optional<bool> free_shop_refresh_available;
     std::optional<int> free_shop_refresh_granted_fight;
     std::vector<ShopSlotDto> shop;
@@ -1047,6 +1048,7 @@ struct SummaryActionChangesDto
     std::optional<std::vector<int>> formation_slots;
     std::optional<std::vector<EquipmentDto>> equipment_inventory;
     std::optional<std::vector<int>> bans;
+    std::optional<std::vector<int>> continued_shop_role_ids;
     std::optional<RoleTierDto> backbone_conversion;
     std::optional<PendingRewardDto> pending_reward;
     std::optional<PreparedBattleDto> prepared_battle;

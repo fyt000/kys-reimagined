@@ -121,8 +121,12 @@ std::string actionDescription(
         return std::format("購買神兵 #{}", action.itemId);
     case ChessActionType::SetPositionSwapEnabled:
         return action.value ? "開啟戰前換位" : "關閉戰前換位";
-    case ChessActionType::SetBanCompletedThreeStar:
-        return action.value ? "開啟滿星不刷" : "關閉滿星不刷";
+    case ChessActionType::SetContinueShopRole:
+    {
+        const auto* role = content.role(action.roleId);
+        return std::format("{}「{}」", action.value ? "繼續刷新" : "停止刷新",
+            role ? role->Name : std::format("#{}", action.roleId));
+    }
     case ChessActionType::RerollEnemySeed: return "重擲下一戰敵方陣容";
     case ChessActionType::PrepareBattle:
         return std::format("準備第 {} 場戰鬥", state.fight + 1);

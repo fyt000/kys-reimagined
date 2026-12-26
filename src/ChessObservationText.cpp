@@ -194,6 +194,12 @@ std::string ChessObservationText::format(
         text += std::format("尚餘{}場可累積勝場的主線與遠征\n", observation.remainingVictoryBattles);
         if (!observation.lateBloomerReminder.empty()) text += observation.lateBloomerReminder + "\n";
     }
+    if (!observation.continuedShopRoleIds.empty())
+    {
+        text += "滿星續刷：";
+        for (int roleId : observation.continuedShopRoleIds) text += roleName(content, roleId) + " ";
+        text += "\n";
+    }
     if (!observation.shopGuarantees.empty())
     {
         text += "下次刷新保證：";

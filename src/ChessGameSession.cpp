@@ -296,6 +296,7 @@ ChessGameplayObservation ChessGameSession::observe() const
     {
         observation.equipmentInventory.push_back(equipment);
     }
+    observation.continuedShopRoleIds.assign(state_.continuedShopRoleIds.begin(), state_.continuedShopRoleIds.end());
     observation.bans.assign(state_.bannedRoleIds.begin(), state_.bannedRoleIds.end());
     observation.seenRoles.assign(state_.seenRoleIds.begin(), state_.seenRoleIds.end());
     observation.obtainedNeigongIds.assign(
@@ -492,7 +493,11 @@ std::vector<ChessLegalActionDescriptor> ChessGameSession::legalActions() const
         }
     }
     result.push_back({ChessActionType::SetPositionSwapEnabled});
-    result.push_back({ChessActionType::SetBanCompletedThreeStar});
+    auto continuation = selectionAction(ChessActionType::SetContinueShopRole, 1, 1);
+    for (int roleId : content_->poolRoleIds())
+        if (ChessManagementRules::canContinueShopRole(state_, *content_, roleId))
+            continuation.candidateIds.push_back(roleId);
+    if (!continuation.candidateIds.empty()) result.push_back(std::move(continuation));
     action = {};
     action.type = ChessActionType::RerollEnemySeed;
     if (validateAction(action) == ChessRuleErrorCode::None)
@@ -606,6 +611,7 @@ std::string ChessGameSession::errorDescription(ChessRuleErrorCode error)
     case ChessRuleErrorCode::BanLimitReached: return "禁棋數量已達上限";
     case ChessRuleErrorCode::RoleNotSeen: return "尚未遇過此角色";
     case ChessRuleErrorCode::RoleAlreadyBanned: return "此角色已被禁用";
+    case ChessRuleErrorCode::ShopContinuationUnavailable: return "僅能設定本局棋池中已持有的三星或四星角色續刷";
     case ChessRuleErrorCode::DeploymentRequired: return "出戰人數不足";
     case ChessRuleErrorCode::InvalidMap: return "沒有可容納目前陣容的有效戰場";
     case ChessRuleErrorCode::InvalidSwap: return "佈陣交換無效";

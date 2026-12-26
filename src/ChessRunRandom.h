@@ -58,6 +58,7 @@ public:
     std::uint64_t enemyPlanIdentity() const;
     const ChessRngStreamState& streamState(ChessRngStream stream) const;
 
+    static std::uint64_t rank(std::uint64_t seed, std::uint64_t key);
     std::uint64_t nextRaw(ChessRngStream stream);
     std::uint64_t nextBounded(ChessRngStream stream, std::uint64_t upperBound);
     int nextInt(ChessRngStream stream, int upperBound);

@@ -994,7 +994,7 @@ ObservationDto observationDto(
     dto.maximum_ban_count = observation.maximumBanCount;
     dto.remaining_ban_capacity = std::max(0, observation.maximumBanCount - static_cast<int>(observation.bans.size()));
     dto.shop_locked = observation.shopLocked;
-    dto.ban_completed_three_star = observation.options.banCompletedThreeStar;
+    dto.continued_shop_role_ids = observation.continuedShopRoleIds;
     dto.free_shop_refresh_available = observation.freeShopRefreshAvailable;
     if (full)
     {
@@ -1220,6 +1220,7 @@ std::string ruleErrorId(ChessRuleErrorCode error)
     case ChessRuleErrorCode::BanLimitReached: return "ban_limit_reached";
     case ChessRuleErrorCode::RoleNotSeen: return "role_not_seen";
     case ChessRuleErrorCode::RoleAlreadyBanned: return "role_already_banned";
+    case ChessRuleErrorCode::ShopContinuationUnavailable: return "shop_continuation_unavailable";
     case ChessRuleErrorCode::DeploymentRequired: return "deployment_required";
     case ChessRuleErrorCode::InvalidMap: return "invalid_map";
     case ChessRuleErrorCode::InvalidSwap: return "invalid_swap";
@@ -1321,8 +1322,11 @@ std::string legalActionExampleJson(
         break;
     case ChessActionType::SetShopLocked:
     case ChessActionType::SetPositionSwapEnabled:
-    case ChessActionType::SetBanCompletedThreeStar:
         action.value = true;
+        break;
+    case ChessActionType::SetContinueShopRole:
+        action.roleId = descriptor.candidateIds.front();
+        action.value = !session.state().continuedShopRoleIds.contains(action.roleId);
         break;
     case ChessActionType::SellChess:
     case ChessActionType::ChooseLateBloomer:
@@ -1497,12 +1501,14 @@ LegalActionDto legalActionDto(
                 candidate.description += std::format("；出售獲得 {} 金幣", gain);
             }
         }
-        else if (descriptor.type == ChessActionType::AddBan)
+        else if (descriptor.type == ChessActionType::AddBan || descriptor.type == ChessActionType::SetContinueShopRole)
         {
             const auto* role = content.role(id);
             assert(role);
             candidate.label = role->Name;
             candidate.description = std::format("{}費棋子", content.effectiveTier(id, state.backboneConvertedRoleId));
+            if (descriptor.type == ChessActionType::SetContinueShopRole)
+                candidate.description += state.continuedShopRoleIds.contains(id) ? " · 滿星續刷" : " · 滿星不刷";
         }
         else if (descriptor.type == ChessActionType::Equip)
         {
@@ -1634,6 +1640,7 @@ LegalActionDto legalActionDto(
         case ChessActionType::ChooseLateBloomer: return "chess_instance_id";
         case ChessActionType::SetDeployment: return "chess_instance_ids";
         case ChessActionType::SetFormation: return "chess_instance_ids";
+        case ChessActionType::SetContinueShopRole:
         case ChessActionType::AddBan: return "role_id";
         case ChessActionType::Equip: return "equipment_instance_id";
         case ChessActionType::BuyLegendaryEquipment: return "item_id";
@@ -2010,6 +2017,8 @@ BanInspectionDto banInspectionDto(const ChessGameSession& session)
     };
     dto.current_bans_by_cost = mapGroups(analysis.currentBansByCost);
     dto.eligible_bans_by_cost = mapGroups(analysis.eligibleBansByCost);
+    dto.continued_shop_role_ids = analysis.continuedShopRoleIds;
+    dto.auto_excluded_role_ids = analysis.autoExcludedRoleIds;
     dto.effect_timing = analysis.effectTiming;
     dto.forced_phase_note = analysis.forcedPhaseNote;
     return dto;
@@ -2029,7 +2038,7 @@ std::string semanticEventTypeId(ChessSemanticEventType type)
     case ChessSemanticEventType::DeploymentChanged: return "deployment_changed";
     case ChessSemanticEventType::RoleBanned: return "role_banned";
     case ChessSemanticEventType::PositionSwapOptionChanged: return "position_swap_option_changed";
-    case ChessSemanticEventType::BanCompletedThreeStarOptionChanged: return "ban_completed_three_star_option_changed";
+    case ChessSemanticEventType::ContinueShopRoleChanged: return "continue_shop_role_changed";
     case ChessSemanticEventType::EnemyPlanRerolled: return "enemy_plan_rerolled";
     case ChessSemanticEventType::EquipmentAcquired: return "equipment_acquired";
     case ChessSemanticEventType::EquipmentAssigned: return "equipment_assigned";
@@ -2186,6 +2195,8 @@ SummaryActionResultDto summaryActionResultDto(
     dto.changes.deployment_changed = deploymentChanged(before, after);
     dto.changes.equipment_changed = after.equipmentInventory != before.equipmentInventory;
     dto.changes.bans_changed = after.bannedRoleIds != before.bannedRoleIds;
+    if (after.continuedShopRoleIds != before.continuedShopRoleIds)
+        dto.changes.continued_shop_role_ids.emplace(after.continuedShopRoleIds.begin(), after.continuedShopRoleIds.end());
     dto.changes.reward_changed = after.pendingRewards != before.pendingRewards;
     dto.changes.prepared_battle_changed = after.preparedBattle != before.preparedBattle;
     for (const auto& event : actionResult.events)

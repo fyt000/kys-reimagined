@@ -466,8 +466,20 @@ std::string ChessCliController::executeInteractive(
         break;
     case ChessActionType::SetShopLocked:
     case ChessActionType::SetPositionSwapEnabled:
-    case ChessActionType::SetBanCompletedThreeStar:
+    case ChessActionType::SetContinueShopRole:
     {
+        if (action.type == ChessActionType::SetContinueShopRole)
+        {
+            std::string roleText;
+            stream >> roleText;
+            const auto role = parseInt(roleText);
+            if (!role)
+            {
+                validSyntax = false;
+                break;
+            }
+            action.roleId = *role;
+        }
         std::string valueText;
         stream >> valueText;
         const auto value = parseToggle(valueText);

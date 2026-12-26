@@ -112,7 +112,7 @@ bool isChoice(Action type)
 {
     using enum ChessActionType;
     return type == ChooseReward || type == ChooseMap || type == BuyLegendaryEquipment
-        || type == AddBan || type == SkipForcedBans || type == StartChallenge;
+        || type == AddBan || type == SetContinueShopRole || type == SkipForcedBans || type == StartChallenge;
 }
 
 // Build the very same alternatives as the live menus, with the original choice
@@ -157,6 +157,7 @@ struct Options
             menu = chessLegendarySelection(before);
             id = recorded->itemId;
             break;
+        case SetContinueShopRole:
         case AddBan:
         case SkipForcedBans:
             menu = chessBanSelection(before);
@@ -607,8 +608,6 @@ void Viewer::drawBoard()
     if (!enemies_.empty()) label(enemies_, 16, 104, 480, context, 610);
     if (move && move->type == Action::SetPositionSwapEnabled)
         label(state().options.positionSwapEnabled ? "戰前換位已開啟" : "戰前換位已關閉", 18, 596, 338, context);
-    if (move && move->type == Action::SetBanCompletedThreeStar)
-        label(state().options.banCompletedThreeStar ? "滿星不刷已開啟" : "滿星不刷已關閉", 18, 596, 338, context);
     const UiRect shopState{720, 468, 160, 40};
     controlLabel(shopState, state().shopLocked ? "已鎖定" : "未鎖定", 18,
         state().shopLocked ? gold : muted, Icon::Lock);
@@ -747,7 +746,8 @@ void Viewer::drawHistory()
     label(selected_ ? std::format("第 {} 步　·　{}", selected_, position_ < selected_ ? "操作前" : "操作後")
                     : "第 0 步　·　初始局面", 16, 924, 86, context);
     auto caption = row().description;
-    if (options_ && options_->picked >= 0)
+    if (options_ && options_->picked >= 0 && action()->type != Action::SetContinueShopRole
+        && action()->type != Action::AddBan)
         caption = "選擇　" + options_->menu.cards[options_->picked].title;
     label(caption, 20, 924, 116, gold, 318, 2);
     label(position_ < selected_ ? "即將執行" : row().change, 16, 924, 167, ink, 316, 2);

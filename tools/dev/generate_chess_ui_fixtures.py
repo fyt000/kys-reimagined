@@ -115,13 +115,13 @@ def backbone_fixtures(args, write, combos, pool_roles):
 
 
 def protagonist_fixtures(args, write, combos, pool_roles):
-    new_game = {**NEW_GAME, "seed": "0x0000000000000022", "talent": "protagonist"}
+    new_game = {**NEW_GAME, "seed": "0x000000000000022d", "talent": "protagonist"}
     opening, checkpoint = native_checkpoint(args, new_game, label="UI 測試：入局開局")
     write("protagonist-opening", checkpoint)
-    # Seed 34 Hard protagonist starts with 3 copies of 閻基 in slots 1, 3, 5.
+    # Seed 557 Hard protagonist starts with 3 copies of 閻基 in slots 0, 1, 5.
     _, teacher_cp = native_checkpoint(
         args, new_game,
-        actions=[{"type": "buy_shop_slot", "slot": slot} for slot in (1, 3, 5)],
+        actions=[{"type": "buy_shop_slot", "slot": slot} for slot in (0, 1, 5)],
         label="UI 測試：入局拜師",
     )
     write("protagonist-teacher", teacher_cp)

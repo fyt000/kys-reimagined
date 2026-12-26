@@ -111,6 +111,8 @@ struct ChessBanAnalysis
     int remainingBanCapacity{ };
     std::vector<ChessBanTierGroup> currentBansByCost;
     std::vector<ChessBanTierGroup> eligibleBansByCost;
+    std::vector<int> continuedShopRoleIds;
+    std::vector<int> autoExcludedRoleIds;
     std::string effectTiming;
     std::string forcedPhaseNote;
 };

@@ -683,9 +683,9 @@ void ChessPreparationScreen::header()
 
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
     const std::string banTooltip = remainingBans
-        ? std::format("管理已見角色的永久封禁（括號內為剩餘名額{}）與「滿星不刷」開關",
+        ? std::format("管理已見角色的永久封禁（括號內為剩餘名額{}）與個別滿星角色的續刷設定",
             cfg.banCountPerLevel > 0 ? std::format(" · 每升級 +{}", cfg.banCountPerLevel) : "")
-        : std::format("封禁名額已滿 · 查看已封禁角色或切換「滿星不刷」{}",
+        : std::format("封禁名額已滿 · 仍可設定滿星角色續刷{}",
             cfg.banCountPerLevel > 0 ? std::format(" · 升級可再 +{}", cfg.banCountPerLevel) : "");
     button("bans", { 980, 14, 106, 44 }, std::format("禁({})", remainingBans), menu(&Controller::showBanManagement),
         {.tooltip = banTooltip,
@@ -1039,7 +1039,7 @@ void ChessPreparationScreen::shop()
     const int cost = observation_.freeShopRefreshAvailable ? 0 : session_.content().balance().refreshCost;
     auto& refresh = button("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, cost ? std::format("{} 金", cost) : "免費",
         command({.type = ChessActionType::RefreshShop}, "商店已刷新"),
-        {.tooltip = "一般刷新商店 · 剛放棄的 1–4 費棋子下批不重複（天賦保底除外）", .color = cost > observation_.money ? negative : ink, .icon = Icon::Refresh, .touchConfirmation = true,
+        {.tooltip = "刷新商店 · 1–4 費優先避開上批未購買的角色", .color = cost > observation_.money ? negative : ink, .icon = Icon::Refresh, .touchConfirmation = true,
             .blockedReason = chessGoldShortfall(cost, observation_.money)});
     if (observation_.freeShopRefreshAvailable)
     {
@@ -1058,7 +1058,7 @@ void ChessPreparationScreen::shop()
     UiGeometry::takeTop(offers, 42);
     if (count == 0)
     {
-        label("目前無可刷新角色，可在頂列「禁」檢視封禁或關閉「滿星不刷」", 18, offers.x + 12, offers.y + offers.h / 2 - 9, muted, offers.w - 24);
+        label("目前無可刷新角色，可在頂列「禁」設定滿星角色續刷", 18, offers.x + 12, offers.y + offers.h / 2 - 9, muted, offers.w - 24);
     }
     for (int slot = shopPages_.first(); slot < shopPages_.end(); ++slot)
     {
@@ -1691,13 +1691,21 @@ void ChessPreparationScreen::informationInspector()
         const int noteReserve = 56;
         const int availableHeight = (canLevel ? buyBtnTop - noteReserve : inspector_.y + inspector_.h - noteReserve) - tableTop;
         const int rowStep = std::clamp(availableHeight / 5, 24, 30);
+        const auto currentOdds = queryChessShopOdds(session_.state(), session_.content(), observation_.level);
+        const auto nextOdds = canLevel
+            ? std::optional{queryChessShopOdds(session_.state(), session_.content(), observation_.level + 1)}
+            : std::nullopt;
+        const auto percent = [](const ChessShopTierOddsAnalysis& tier) {
+            const double value = tier.probability * 100;
+            return std::format("{:.1f}%", value);
+        };
         for (int tier = 0; tier < 5; ++tier)
         {
             const auto color = chessPieceTierColor(tier + 1);
             const int top = tableTop + tier * rowStep;
             label(std::format("{}費", tier + 1), 18, x, top, color);
-            label(std::format("{}%", cfg.shopWeights[observation_.level][tier]), 18, x + 112, top, color);
-            label(canLevel ? std::format("{}%", cfg.shopWeights[observation_.level + 1][tier]) : "—", 18, x + 222, top, canLevel ? color : muted);
+            label(percent(currentOdds.tiers[tier]), 18, x + 112, top, color);
+            label(nextOdds ? percent(nextOdds->tiers[tier]) : "—", 18, x + 222, top, canLevel ? color : muted);
         }
         const int notesTop = tableTop + 5 * rowStep + 8;
         divider(notesTop);
@@ -2063,12 +2071,12 @@ void ChessPreparationScreen::guide()
     {
         step3Body += std::format("\n點上方「金幣」可看主線存款利息（{}%，上限 {} 金）",
             cfg.interestPercent, cfg.interestMax);
-        step3Body += hasBans ? "；結束導覽後點左上關卡看賽程圖，「禁」可封禁棋子或切換滿星不刷"
+        step3Body += hasBans ? "；結束導覽後點左上關卡看賽程圖，「禁」可封禁棋子或設定滿星續刷"
             : "；結束導覽後點左上關卡可開賽程圖，預覽敵軍與獎勵";
     }
     else
     {
-        step3Body += hasBans ? "\n結束導覽後點左上關卡可開賽程圖預覽敵軍與獎勵，「禁」可封禁不要的棋子或切換滿星不刷"
+        step3Body += hasBans ? "\n結束導覽後點左上關卡可開賽程圖預覽敵軍與獎勵，「禁」可封禁不要的棋子或設定滿星續刷"
             : "\n結束導覽後點左上關卡可開賽程圖，預覽各關敵軍與獎勵時程";
     }
     step3Body += step3InspectorOpen && page_.view == View::Level
@@ -2099,8 +2107,8 @@ void ChessPreparationScreen::guide()
               "僅出戰棋子計入羈絆與勝場成長；出售 1–3 星原價退金，穿戴裝備自動退回行囊"
             : "單擊查看、雙擊移動，點候補列箭頭可切單擊；拖到棋子上可互換，兩區都滿也能換\n"
               "僅出戰棋子計入羈絆與勝場成長；出售棋子會歸還穿戴中的裝備",
-        "刷新圖示旁顯示花費，一般刷新時剛放棄的 1–4 費棋子下批不重複（天賦保底除外）；鎖頭亮起則下關保留商品\n"
-        "手機再點一次確認刷新；已滿三星角色預設不刷出（可在頂列「禁」關閉），點書籤可收藏目標棋子",
+        "刷新圖示旁顯示花費，鎖頭亮起則下關保留商品\n"
+        "手機再點一次確認刷新；三星角色預設不再出現，可在頂列「禁」選擇該角色繼續刷新，點書籤可收藏目標棋子",
         std::move(step3Body),
         std::move(step4Body),
     };

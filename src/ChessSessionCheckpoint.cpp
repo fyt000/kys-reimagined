@@ -127,7 +127,7 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
             || state.pendingRewards.front() != ChessRewardRules::backboneOpeningReward(content)
             || state.backboneConvertedRoleId != -1 || !state.shop.empty() || !state.roster.empty()
             || !state.shopGuarantees.empty() || !state.seenRoleIds.empty()
-            || !state.rejectedRoleIds.empty() || !state.bannedRoleIds.empty() || state.fight != 0
+            || !state.bannedRoleIds.empty() || state.fight != 0
             || !replay.decisions.empty() || random.rootSeed != replay.header.rootSeed
             || random.streams[shopIndex] != initialRandom.streamState(ChessRngStream::Shop))
             return ChessCheckpointError::UnrepresentableSnapshot;
@@ -148,6 +148,9 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
             || slot.tier != content.effectiveTier(slot.roleId, state.backboneConvertedRoleId)))
             return ChessCheckpointError::UnrepresentableSnapshot;
     }
+    for (int roleId : state.continuedShopRoleIds)
+        if (!ChessManagementRules::canContinueShopRole(state, content, roleId))
+            return ChessCheckpointError::UnrepresentableSnapshot;
     for (int roleId : state.shopGuarantees)
     {
         if (!backbone || !content.role(roleId) || state.bannedRoleIds.contains(roleId)

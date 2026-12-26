@@ -102,8 +102,10 @@ ChessActionData actionData(const ChessAction& action)
         dto.target_chess_instance_id = action.targetChessInstanceId;
         break;
     case ChessActionType::BuyLegendaryEquipment: dto.item_id = action.itemId; break;
+    case ChessActionType::SetContinueShopRole:
+        dto.role_id = action.roleId;
+        [[fallthrough]];
     case ChessActionType::SetPositionSwapEnabled:
-    case ChessActionType::SetBanCompletedThreeStar:
         dto.enabled = action.value;
         break;
     case ChessActionType::ChooseMap: dto.map_id = action.mapId; break;
@@ -187,8 +189,11 @@ std::optional<ChessAction> actionFromData(const ChessActionData& dto, std::strin
         if (!require(dto.item_id.has_value(), "item_id", "整數")) return std::nullopt;
         action.itemId = *dto.item_id;
         break;
+    case ChessActionType::SetContinueShopRole:
+        if (!require(dto.role_id.has_value(), "role_id", "整數")) return std::nullopt;
+        action.roleId = *dto.role_id;
+        [[fallthrough]];
     case ChessActionType::SetPositionSwapEnabled:
-    case ChessActionType::SetBanCompletedThreeStar:
         if (!require(dto.enabled.has_value(), "enabled", "布林值")) return std::nullopt;
         action.value = *dto.enabled;
         break;
@@ -290,7 +295,7 @@ std::string chessActionTypeId(ChessActionType type)
     case ChessActionType::FinishRun: return "finish_run";
     case ChessActionType::SetFormation: return "set_formation";
     case ChessActionType::ChooseLateBloomer: return "choose_late_bloomer";
-    case ChessActionType::SetBanCompletedThreeStar: return "set_ban_completed_three_star";
+    case ChessActionType::SetContinueShopRole: return "set_continue_shop_role";
     }
     std::unreachable();
 }
@@ -298,7 +303,7 @@ std::string chessActionTypeId(ChessActionType type)
 std::optional<ChessActionType> chessActionTypeFromId(std::string_view id)
 {
     for (int value = static_cast<int>(ChessActionType::BuyShopSlot);
-         value <= static_cast<int>(ChessActionType::SetBanCompletedThreeStar);
+         value <= static_cast<int>(ChessActionType::SetContinueShopRole);
          ++value)
     {
         const auto type = static_cast<ChessActionType>(value);
@@ -349,7 +354,7 @@ std::string chessActionPayloadSchema(ChessActionType type)
     case ChessActionType::Equip: return R"({"type":"equip","equipment_instance_id":"整數","target_chess_instance_id":"整數"})";
     case ChessActionType::BuyLegendaryEquipment: return R"({"type":"buy_legendary_equipment","item_id":"整數"})";
     case ChessActionType::SetPositionSwapEnabled: return R"({"type":"set_position_swap_enabled","enabled":"布林值"})";
-    case ChessActionType::SetBanCompletedThreeStar: return R"({"type":"set_ban_completed_three_star","enabled":"布林值"})";
+    case ChessActionType::SetContinueShopRole: return R"({"type":"set_continue_shop_role","role_id":"整數","enabled":"布林值"})";
     case ChessActionType::ChooseMap: return R"({"type":"choose_map","map_id":"整數"})";
     case ChessActionType::SwapPositions: return R"({"type":"swap_positions","first_unit_id":"整數","second_unit_id":"整數"})";
     case ChessActionType::ChooseReward: return R"({"type":"choose_reward","reward_id":"字串"})";
@@ -378,8 +383,10 @@ std::string chessActionExampleJson(ChessActionType type)
         action.targetChessInstanceId = 1;
         break;
     case ChessActionType::BuyLegendaryEquipment: action.itemId = 47; break;
+    case ChessActionType::SetContinueShopRole:
+        action.roleId = 610;
+        [[fallthrough]];
     case ChessActionType::SetPositionSwapEnabled:
-    case ChessActionType::SetBanCompletedThreeStar:
         action.value = true;
         break;
     case ChessActionType::ChooseMap: action.mapId = 1; break;
@@ -403,8 +410,7 @@ ChessReplayData chessReplayData(const ChessReplay& replay)
         chessSha256Hex(replay.header.contentFingerprint),
         replay.header.difficulty,
         rootSeedText(replay.header.rootSeed),
-        {replay.header.options.positionSwapEnabled, replay.header.options.banCompletedThreeStar,
-            replay.header.options.battleFrameLimit},
+        {replay.header.options.positionSwapEnabled, replay.header.options.battleFrameLimit},
         chessTalentId(replay.header.talent),
     };
     for (const auto& record : replay.decisions)
@@ -449,7 +455,6 @@ std::optional<ChessReplay> parseChessReplayData(
     replay.header.rootSeed = *seed;
     replay.header.options = {
         data.header.options.position_swap_enabled,
-        data.header.options.ban_completed_three_star,
         data.header.options.battle_frame_limit,
         *talent,
     };

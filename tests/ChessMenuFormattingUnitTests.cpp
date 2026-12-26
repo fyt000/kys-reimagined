@@ -432,7 +432,7 @@ TEST_CASE("game guide derives economy equipment and reward details from content"
     CHECK(contains("金幣與等級", "開局 23 金；刷新商店 5 金；購買經驗 7 金換 9 點"));
     CHECK(contains("金幣與等級", "15%，小數捨去，上限 6 金"));
     CHECK(contains("基本流程", "賽程圖"));
-    CHECK(contains("棋子與升星", "上一批未購買的 1–4 費棋子不會在下一批重複出現（天賦保底除外）"));
+    CHECK(contains("棋子與升星", "同費沒有其他選擇時仍可出現"));
     CHECK(contains("棋子與升星", "同名一星棋子"));
     CHECK_FALSE(contains("棋子與升星", "1–3 星全額退金"));
     CHECK(contains("金幣與等級", "點頂列「等級與經驗」可花金幣購買經驗升級"));
@@ -695,7 +695,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     CHECK(earlyTips.front().text.contains("6 金買 4 經驗"));
     CHECK(earlyTips.front().text.contains("升至 3 級可多出戰 1 人"));
     CHECK(earlyTips.front().text.contains("禁棋名額 +3"));
-    CHECK(findTip(earlyTips, "shop-anti-repeat").text.contains("天賦保底除外"));
+    CHECK(findTip(earlyTips, "shop-refresh").text.contains("繼續刷新"));
     CHECK(findTip(earlyTips, "full-swap").text.contains("同名一星棋子"));
     CHECK(findTip(earlyTips, "interest").text.contains("12%，上限 4 金"));
     CHECK(findTip(earlyTips, "synergy-rules").text.contains("策士"));
@@ -749,7 +749,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     CHECK_FALSE(hasId(minimalTips, "bans"));
     CHECK_FALSE(hasId(minimalTips, "expedition"));
     CHECK_FALSE(hasId(minimalTips, "win-growth"));
-    CHECK(hasId(minimalTips, "shop-anti-repeat"));
+    CHECK(hasId(minimalTips, "shop-refresh"));
 }
 
 TEST_CASE("post-battle and loading tips match outcome, battle kind, and progression state", "[chess][menu-formatting][tips]")
@@ -818,7 +818,7 @@ TEST_CASE("post-battle and loading tips match outcome, battle kind, and progress
     }
 
     REQUIRE_FALSE(chessLoadingTips().empty());
-    CHECK(std::ranges::any_of(chessLoadingTips(), [](std::string_view tip) { return tip.contains("天賦保底除外"); }));
+    CHECK(std::ranges::any_of(chessLoadingTips(), [](std::string_view tip) { return tip.contains("繼續刷新"); }));
 }
 
 TEST_CASE("shop row emphasis highlights owned roles only when an unfinished copy exists", "[chess][menu-formatting][shop]")

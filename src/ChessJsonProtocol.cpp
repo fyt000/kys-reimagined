@@ -42,7 +42,6 @@ constexpr std::string_view kNewGameSchema = R"({
         "difficulty":{"type":"string","enum":["easy","normal","hard"],"default":"normal"},
         "seed":{"type":"string","pattern":"^0[xX][0-9a-fA-F]{1,16}$","default":"0x0000000000000001","description":"0x 前綴加上 1 至 16 位十六進位數字，例如 0x2028 或 0x000000000000BEEF"},
         "position_swap_enabled":{"type":"boolean","default":true},
-        "ban_completed_three_star":{"type":"boolean","default":true},
         "detail":{"type":"string","enum":["compact","full"],"default":"compact"}
     },
     "additionalProperties":false
@@ -196,7 +195,7 @@ constexpr std::array kMcpTools{
     McpToolDefinition{"inspect_shop", "inspect_shop", "一次分析目前全部商店欄位及當前等級的費用機率。", kEmptySchema},
     McpToolDefinition{"get_shop_odds", "get_shop_odds", "取得指定或目前等級的商店費用機率與實際可用角色池。", kShopOddsSchema},
     McpToolDefinition{"inspect_chess_instance", "inspect_chess_instance", "檢視棋子實例的實際屬性、裝備、升星進度、出戰狀態與羈絆貢獻。", kChessInstanceSchema},
-    McpToolDefinition{"inspect_bans", "inspect_bans", "檢視目前禁棋、剩餘容量、依費用分組的可選角色及生效時機。", kEmptySchema},
+    McpToolDefinition{"inspect_bans", "inspect_bans", "檢視永久禁棋、滿星不刷與續刷角色、剩餘名額、可選角色及生效時機。", kEmptySchema},
     McpToolDefinition{"inspect_role", "inspect_role", "檢視角色；compact 合併相同星級威力並省略空效果，full 回傳完整說明。", kRoleSchema},
     McpToolDefinition{"inspect_combo", "inspect_combo", "依繁體中文名稱檢視羈絆；summary 回傳目前進度、已啟用與下一門檻，full 回傳完整成員及解釋。", kComboSchema},
     McpToolDefinition{"inspect_equipment", "inspect_equipment", "檢視裝備；省略空欄位，只在存在時回傳羈絆與角色專屬效果。", kEquipmentSchema},
@@ -468,10 +467,6 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
         if (params->position_swap_enabled)
         {
             options.positionSwapEnabled = *params->position_swap_enabled;
-        }
-        if (params->ban_completed_three_star)
-        {
-            options.banCompletedThreeStar = *params->ban_completed_three_star;
         }
         session_ = std::make_unique<ChessGameSession>(std::move(content), *seed, options);
         return response(request->id, true, writeJson(sessionObservationDto(*session_, saves_, *detail)));

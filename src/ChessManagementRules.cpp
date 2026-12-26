@@ -205,77 +205,53 @@ void mergeAvailablePieces(
     }
 }
 
-std::vector<int> candidatesForTier(
-    const ChessSessionState& state,
-    const ChessGameContent& content,
-    int tier,
-    bool ignoreRejected = false,
-    bool ignoreCompletedThreeStar = false)
+// Each ticket keeps its identity when another tier empties. The best remaining
+// ticket wins, so nonempty tiers share the roll in proportion to their weights.
+int rankedTier(std::uint64_t seed, const std::array<int, 5>& weights,
+    const std::array<std::vector<int>, 5>& candidates)
 {
-    std::vector<int> preferred;
-    for (const int roleId : content.poolRoleIds())
+    int winner = 0;
+    std::uint64_t best{};
+    for (int tier = 1; tier <= 5; ++tier)
     {
-        const auto* role = content.role(roleId);
-        if (!role || content.effectiveTier(roleId, state.backboneConvertedRoleId) != tier
-            || state.bannedRoleIds.contains(roleId))
+        if (candidates[tier - 1].empty()) continue;
+        for (int ticket = 0; ticket < weights[tier - 1]; ++ticket)
         {
-            continue;
+            const auto key = (std::uint64_t(tier) << 32) | ticket;
+            const auto score = ChessRunRandom::rank(seed, key);
+            if (!winner || score > best)
+            {
+                best = score;
+                winner = tier;
+            }
         }
-        if (!ignoreCompletedThreeStar && state.options.banCompletedThreeStar
-            && ChessManagementRules::hasCompletedThreeStar(state, roleId))
-        {
-            continue;
-        }
-        if (!ignoreRejected && tier <= 4 && state.rejectedRoleIds.contains(roleId))
-        {
-            continue;
-        }
-        preferred.push_back(roleId);
     }
-    std::ranges::sort(preferred);
-    return preferred;
+    return winner;
 }
 
 void generateShop(ChessSessionState& state, const ChessGameContent& content, ChessRunRandom& random)
 {
     const auto& balance = content.balance();
+    const auto candidates = ChessManagementRules::shopCandidatesByTier(state, content);
     state.shop.clear();
     state.shop.reserve(balance.shopSlotCount);
     for (int slot = 0; slot < balance.shopSlotCount; ++slot)
     {
-        const auto candidates = ChessManagementRules::shopCandidatesByTier(state, content, state.level);
-        int totalWeight = 0;
-        for (int tier = 1; tier <= 5; ++tier)
-        {
-            if (!candidates[tier - 1].empty())
-            {
-                totalWeight += balance.shopWeights[state.level][tier - 1];
-            }
-        }
-        if (totalWeight == 0)
-        {
-            break;
-        }
-        const int roll = random.nextInt(ChessRngStream::Shop, totalWeight);
-        int cumulative = 0;
-        int selectedTier = 1;
-        for (int tier = 1; tier <= 5; ++tier)
-        {
-            if (!candidates[tier - 1].empty())
-            {
-                cumulative += balance.shopWeights[state.level][tier - 1];
-                if (roll < cumulative)
-                {
-                    selectedTier = tier;
-                    break;
-                }
-            }
-        }
-        const auto& tierCandidates = candidates[selectedTier - 1];
-        const int roleId = tierCandidates[random.nextInt(ChessRngStream::Shop, static_cast<int>(tierCandidates.size()))];
-        state.shop.push_back({roleId, selectedTier});
-        state.seenRoleIds.insert(roleId);
+        // Always advance by two draws, even with no offers or guaranteed replacements.
+        const auto tierSeed = random.nextRaw(ChessRngStream::Shop);
+        const auto roleSeed = random.nextRaw(ChessRngStream::Shop);
+        const int tier = rankedTier(tierSeed, balance.shopWeights[state.level], candidates);
+        if (!tier) continue;
+        const int roleId = std::ranges::max(candidates[tier - 1], {}, [roleSeed](int id) {
+            return ChessRunRandom::rank(roleSeed, id);
+        });
+        state.shop.push_back({roleId, tier});
     }
+}
+
+void recordVisibleShopRoles(ChessSessionState& state)
+{
+    for (const auto& slot : state.shop) state.seenRoleIds.insert(slot.roleId);
 }
 
 }
@@ -286,6 +262,7 @@ void ChessManagementRules::initializeShop(
     ChessRunRandom& random)
 {
     generateShop(state, content, random);
+    recordVisibleShopRoles(state);
 }
 
 void ChessManagementRules::refreshShop(
@@ -294,14 +271,6 @@ void ChessManagementRules::refreshShop(
     ChessRunRandom& random,
     std::vector<ChessSemanticEvent>* events)
 {
-    state.rejectedRoleIds.clear();
-    for (const auto& slot : state.shop)
-    {
-        if (slot.roleId >= 0)
-        {
-            state.rejectedRoleIds.insert(slot.roleId);
-        }
-    }
     generateShop(state, content, random);
     const auto count = std::min(state.shopGuarantees.size(), static_cast<std::size_t>(content.balance().shopSlotCount));
     for (std::size_t i = 0; i < count; ++i)
@@ -309,10 +278,10 @@ void ChessManagementRules::refreshShop(
         const int roleId = state.shopGuarantees[i];
         if (i == state.shop.size()) state.shop.push_back({});
         state.shop[i] = {roleId, content.effectiveTier(roleId, state.backboneConvertedRoleId)};
-        state.seenRoleIds.insert(roleId);
         if (events) events->push_back({ChessSemanticEventType::ShopGuaranteeInjected, roleId, static_cast<int>(i)});
     }
     state.shopGuarantees.erase(state.shopGuarantees.begin(), state.shopGuarantees.begin() + count);
+    recordVisibleShopRoles(state);
     state.shopLocked = false;
 }
 
@@ -410,33 +379,37 @@ bool ChessManagementRules::hasCompletedThreeStar(const ChessSessionState& state,
     });
 }
 
-std::array<std::vector<int>, 5> ChessManagementRules::shopCandidatesByTier(
-    const ChessSessionState& state,
-    const ChessGameContent& content,
-    int level)
+bool ChessManagementRules::canContinueShopRole(
+    const ChessSessionState& state, const ChessGameContent& content, int roleId)
 {
-    const auto& weights = content.balance().shopWeights[level];
-    const auto collect = [&](bool ignoreRejected, bool ignoreCompletedThreeStar) {
-        std::array<std::vector<int>, 5> result;
-        int totalWeight = 0;
-        for (int tier = 1; tier <= 5; ++tier)
-        {
-            result[tier - 1] = candidatesForTier(state, content, tier, ignoreRejected, ignoreCompletedThreeStar);
-            if (!result[tier - 1].empty())
-            {
-                totalWeight += weights[tier - 1];
-            }
-        }
-        return std::pair{std::move(result), totalWeight};
-    };
+    return !state.bannedRoleIds.contains(roleId) && hasCompletedThreeStar(state, roleId)
+        && std::ranges::contains(content.poolRoleIds(), roleId);
+}
 
-    if (auto [strict, weight] = collect(false, false); weight > 0) return std::move(strict);
-    if (state.options.banCompletedThreeStar && collect(true, false).second == 0)
+std::array<std::vector<int>, 5> ChessManagementRules::shopCandidatesByTier(
+    const ChessSessionState& state, const ChessGameContent& content)
+{
+    std::array<std::vector<int>, 5> result;
+    for (int roleId : content.poolRoleIds())
     {
-        if (auto [relaxedThreeStar, weight] = collect(false, true); weight > 0) return std::move(relaxedThreeStar);
-        if (auto [relaxedAll, weight] = collect(true, true); weight > 0) return std::move(relaxedAll);
+        if (state.bannedRoleIds.contains(roleId)) continue;
+        if (!state.continuedShopRoleIds.contains(roleId) && hasCompletedThreeStar(state, roleId)) continue;
+        const int tier = content.effectiveTier(roleId, state.backboneConvertedRoleId);
+        result[tier - 1].push_back(roleId);
     }
-    return {};
+    // Purchases clear their slot's role ID. Prefer fresh roles without ever
+    // removing a tier's last candidates or changing the tier roll.
+    const auto skipped = [&](int id) {
+        return std::ranges::contains(state.shop, id, &ChessSessionShopSlot::roleId);
+    };
+    for (int tier = 1; tier <= 5; ++tier)
+    {
+        auto& roles = result[tier - 1];
+        if (tier <= 4 && !std::ranges::all_of(roles, skipped))
+            std::erase_if(roles, skipped);
+        std::ranges::sort(roles);
+    }
+    return result;
 }
 
 std::vector<int> ChessManagementRules::shopCandidatesForTier(
@@ -445,7 +418,7 @@ std::vector<int> ChessManagementRules::shopCandidatesForTier(
     int tier)
 {
     assert(tier >= 1 && tier <= 5);
-    return shopCandidatesByTier(state, content, state.level)[tier - 1];
+    return shopCandidatesByTier(state, content)[tier - 1];
 }
 
 int ChessManagementRules::pieceValue(
@@ -660,8 +633,12 @@ ChessRuleErrorCode ChessManagementRules::validate(
             ? ChessRuleErrorCode::InsufficientGold
             : ChessRuleErrorCode::None;
     }
+    case ChessActionType::SetContinueShopRole:
+        if (!content.role(action.roleId)) return ChessRuleErrorCode::InvalidRole;
+        if (state.bannedRoleIds.contains(action.roleId)) return ChessRuleErrorCode::RoleAlreadyBanned;
+        return canContinueShopRole(state, content, action.roleId)
+            ? ChessRuleErrorCode::None : ChessRuleErrorCode::ShopContinuationUnavailable;
     case ChessActionType::SetPositionSwapEnabled:
-    case ChessActionType::SetBanCompletedThreeStar:
         return ChessRuleErrorCode::None;
     case ChessActionType::RerollEnemySeed:
         return state.money < balance.enemyRerollCost
@@ -760,6 +737,7 @@ void ChessManagementRules::apply(
         const auto piece = state.roster.at(action.chessInstanceId);
         const int price = pieceValue(state, content, piece.roleId, piece.star);
         state.roster.erase(action.chessInstanceId);
+        if (!hasCompletedThreeStar(state, piece.roleId)) state.continuedShopRoleIds.erase(piece.roleId);
         if (piece.weaponInstanceId >= 0)
         {
             state.equipmentInventory.at(piece.weaponInstanceId).assignedChessInstanceId = -1;
@@ -795,6 +773,7 @@ void ChessManagementRules::apply(
         events.push_back({ChessSemanticEventType::FormationChanged});
         return;
     case ChessActionType::AddBan:
+        state.continuedShopRoleIds.erase(action.roleId);
         state.bannedRoleIds.insert(action.roleId);
         events.push_back({ChessSemanticEventType::RoleBanned, action.roleId, {}, {}, {}});
         cancelShopGuarantees(state, [&](int roleId) { return roleId == action.roleId; }, events);
@@ -872,9 +851,10 @@ void ChessManagementRules::apply(
         state.options.positionSwapEnabled = action.value;
         events.push_back({ChessSemanticEventType::PositionSwapOptionChanged, {}, {}, action.value ? 1 : 0, {}});
         return;
-    case ChessActionType::SetBanCompletedThreeStar:
-        state.options.banCompletedThreeStar = action.value;
-        events.push_back({ChessSemanticEventType::BanCompletedThreeStarOptionChanged, {}, {}, action.value ? 1 : 0, {}});
+    case ChessActionType::SetContinueShopRole:
+        if (action.value) state.continuedShopRoleIds.insert(action.roleId);
+        else state.continuedShopRoleIds.erase(action.roleId);
+        events.push_back({ChessSemanticEventType::ContinueShopRoleChanged, action.roleId, {}, action.value ? 1 : 0, {}});
         return;
     case ChessActionType::RerollEnemySeed:
     {
