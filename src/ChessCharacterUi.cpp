@@ -1,5 +1,6 @@
 #include "ChessCharacterUi.h"
 
+#include "BattlePieceInspector.h"
 #include "ChessEquipment.h"
 #include "Save.h"
 #include "UiFlow.h"
@@ -73,30 +74,69 @@ void drawIdentity(const ChessCharacterPresentation& unit, UiRect area, bool book
         label(unit.context, 18, x, area.y + 58, unit.banned ? negative : muted, width);
 }
 
-ChessInfoCardContent statInfo(const std::array<bool, 5>& activeMagicTypes, int index, std::string_view name, int value)
+struct CharacterStat
 {
+    const char* name;
+    int ChessCalculatedStats::*field;
+    std::string_view group;
+    int icon;
+    int magicType{};
+};
+
+// Each column uses the same fields for totals and accumulated win bonuses.
+constexpr CharacterStat characterStats[] = {
+    {"生命", &ChessCalculatedStats::maxHp, "chess-status", int(BattleEffectIcon::Health)},
+    {"攻擊", &ChessCalculatedStats::attack, "chess-status", int(BattleEffectIcon::Attack)},
+    {"防禦", &ChessCalculatedStats::defence, "chess-status", int(BattleEffectIcon::Defence)},
+    {"輕功", &ChessCalculatedStats::speed, "chess-status", int(BattleEffectIcon::Speed)},
+    {"內力", &ChessCalculatedStats::maxMp, "chess-status", int(BattleEffectIcon::TrueQi)},
+    {"拳掌", &ChessCalculatedStats::fist, "chess-synergies", 19, 1},
+    {"御劍", &ChessCalculatedStats::sword, "chess-synergies", 18, 2},
+    {"耍刀", &ChessCalculatedStats::knife, "chess-synergies", 21, 3},
+    {"奇門", &ChessCalculatedStats::unusual, "chess-synergies", 20, 4},
+    {"暗器", &ChessCalculatedStats::hiddenWeapon, "chess-preparation", int(Icon::RangedStrike)},
+};
+
+ChessInfoCardContent statDescription(const CharacterStat& stat, int value, bool active)
+{
+    const auto name = stat.name;
     const auto title = std::format("{} · {}", name, value);
     const double speed = std::max(0, value) * 0.004;
-    switch (index)
-    {
-    case 0: return {title, "最大生命值。歸零時角色退場。", positive};
-    case 1: return {title, "決定普通攻擊與絕招的基礎傷害。", negative};
-    case 2: return {title, "降低受到物理與武學攻擊的傷害；純粹與流血傷害不受防禦減免。", ink};
-    case 3: return {title, std::format(
+    if (stat.field == &ChessCalculatedStats::maxHp) return {title, "最大生命值。歸零時角色退場。", positive};
+    if (stat.field == &ChessCalculatedStats::attack) return {title, "決定普通攻擊與絕招的基礎傷害。", negative};
+    if (stat.field == &ChessCalculatedStats::defence)
+        return {title, "降低受到物理與武學攻擊的傷害；純粹與流血傷害不受防禦減免。", ink};
+    if (stat.field == &ChessCalculatedStats::speed) return {title, std::format(
         "同時影響移動速度與出招攻速。\n目前輕功提供 +{:.2f}/秒 基礎攻速（每 25 點 +0.10/秒）。", speed), context};
-    }
-    assert(index >= 4 && index < 8);
-    if (activeMagicTypes[index - 3])
+    if (stat.field == &ChessCalculatedStats::maxMp) return {title, "內力上限。內力蓄滿時可施放絕招。", context};
+    if (stat.field == &ChessCalculatedStats::hiddenWeapon)
+        return {title, "暗器熟練度隨勝場成長，目前不參與武學攻速與傷害計算。", muted};
+    if (active)
         return {title, std::format(
             "本星招式使用{}，提供 +{:.2f}/秒 基礎攻速（每 25 點 +0.10/秒）。\n"
             "攻防對抗：雙方{}每差 4 點增減 1% 傷害（上限 ±15%）。", name, speed, name), gold};
     return {title, std::format("本星招式未使用（仍參與防禦對抗：承受同類{}武學時，雙方每差 4 點增減 1% 傷害，上限 ±15%）。", name), muted};
 }
 
-void drawStat(UiRect cell, const std::string& name, int value, Color color, bool active)
+ChessInfoCardContent statInfo(const CharacterStat& stat, int value, bool active, int gain, bool doubleGrowth)
 {
-    label(name, 18, cell.x, cell.y, active ? gold : muted, cell.w - 8);
-    label(std::to_string(value), 24, cell.x, cell.y + 24, color, cell.w - 8);
+    auto card = statDescription(stat, value, active);
+    if (gain) card.description += std::format("\n已含{}勝場加成 {:+}", doubleGrowth ? "雙倍" : "", gain);
+    return card;
+}
+
+void drawStat(UiRect cell, const CharacterStat& stat, int value, int gain, Color color, bool active)
+{
+    const auto content = UiGeometry::inset(cell, 12, 0);
+    const int center = content.y + content.h / 2;
+    asset(stat.group, stat.icon, {content.x, center - 13, 26, 26}, false, color);
+    label(stat.name, Type::body, content.x + 32, center - Type::body / 2, active ? gold : muted);
+    const auto right = [&](const std::string& text, int size, int y, Color tint) {
+        label(text, size, content.x + content.w - displayTextAdvance(text, size), y, tint);
+    };
+    const int top = center - (Type::pageTitle + (gain ? Type::body : 0)) / 2;
+    right(std::to_string(value), Type::pageTitle, top, active ? gold : ink);
+    if (gain) right(std::format("{:+}", gain), Type::body, top + Type::pageTitle, gain > 0 ? positive : negative);
 }
 
 void drawEntry(const ChessCharacterEntry& entry, UiRect frame, int size,
@@ -201,13 +241,16 @@ struct ChessCharacterInspector::Layout
     void growthSummary(UiRect frame) const
     {
         const auto& growth = *character.growthSummary;
+        const auto wins = growth.stats == ChessCalculatedStats{}
+            ? std::format("勝場 {} · 尚無勝場加成{}", growth.fightsWon, growth.doubleGrowth ? "（雙倍成長）" : "")
+            : growth.doubleGrowth
+                ? std::format("勝場 {}（計 {} 勝）· 已含雙倍勝場加成", growth.fightsWon, growth.fightsWon * 2)
+                : std::format("勝場 {} · 屬性已含勝場加成", growth.fightsWon);
         for (int i = 0; i < (growth.showLuck ? 2 : 1); ++i)
         {
             const UiRect area{frame.x, frame.y + i * 32, frame.w, 30};
             auto recording = paint(std::format("growth:{}", i), area, section(Stats),
-                {.tooltip = i == 0 ? (growth.doubleGrowth
-                    ? std::format("勝場 {} · 雙倍屬性成長（計 {} 勝）", growth.fightsWon, growth.fightsWon * 2)
-                    : std::format("勝場 {} · 已計入屬性成長", growth.fightsWon))
+                {.tooltip = i == 0 ? wins
                     : std::format("賭運 {} 層 · 免死與戰鬥重擲機率 {}%", growth.luckStacks, growth.luckChance)}, "查看屬性");
             const auto content = UiGeometry::inset(area, 4, 0);
             asset("chess-preparation", iconId(i == 0 ? Icon::Victory : Icon::Luck), {content.x, content.y + 3, 24, 24}, false, gold);
@@ -217,15 +260,25 @@ struct ChessCharacterInspector::Layout
 
     void summary(UiRect body) const
     {
-        const auto area = UiGeometry::takeTop(body, 56, 4);
-        const auto values = chessCharacterStats(character.stats);
+        const auto area = UiGeometry::takeTop(body, 44, 16);
+        auto* renderer = UIRenderer::getInstance();
+        renderer->fillColor(line, area.x + 4, area.y + area.h + 5, area.w - 8, 1);
         for (int i = 0; i < 4; ++i)
         {
-            const UiRect cell{area.x + i * (area.w / 4), area.y, area.w / 4 - 4, area.h};
-            const auto& [name, value] = values[i];
-            auto& control = info(std::format("stat:{}", i), cell, statInfo(character.activeMagicTypes, i, name, value));
+            const auto cell = UiGeometry::gridCell(area, i, 4, 1, {4, 0});
+            if (i) renderer->fillColor(line, cell.x - 2, cell.y + 12, 1, cell.h - 24);
+            const auto& stat = characterStats[i];
+            const int value = character.stats.*stat.field;
+            const auto& growth = character.growthSummary;
+            auto& control = info(std::format("stat:{}", i), cell, statInfo(stat, value, false,
+                growth ? growth->stats.*stat.field : 0, growth && growth->doubleGrowth));
             auto recording = control.record();
-            drawStat(cell, name, value, control.infoCard->titleColor, false);
+            const auto color = control.infoCard->titleColor;
+            const auto text = std::to_string(value);
+            const int size = std::min(Type::sectionTitle, (cell.w - 32) * 2 / int(text.size()));
+            const int left = cell.x + (cell.w - 30 - displayTextAdvance(text, size)) / 2;
+            asset(stat.group, stat.icon, {left, cell.y + (cell.h - 24) / 2, 24, 24}, false, color);
+            label(text, size, left + 30, cell.y + (cell.h - size) / 2, color);
         }
         const auto abilities = UiGeometry::takeTop(body, 86, 8);
         const int count = int(character.abilities.size());
@@ -280,46 +333,35 @@ struct ChessCharacterInspector::Layout
 
     void attributes(UiRect body) const
     {
-        constexpr int statsHeight = 132, rowHeight = 34, headingHeight = 28;
-        std::vector<std::pair<std::string, int>> gains;
-        if (character.growthSummary)
-            for (const auto& stat : chessCharacterStats(character.growthSummary->stats))
-                if (stat.second) gains.push_back(stat);
-        const bool growth = character.growthSummary.has_value();
-        const bool doubleGrowth = growth && character.growthSummary->doubleGrowth;
-        const int gainsHeight = gains.empty() ? 16 : (int(gains.size()) - 1) / 4 * rowHeight + 32;
-        const int contextHeight = growth ? headingHeight + gainsHeight : character.statsNote.empty() ? 0 : 48;
-        body.h -= 8; // Keep the last value clear of the footer, even at maximum scroll.
-        const int gap = contextHeight ? std::clamp(body.h - statsHeight - contextHeight, 4, 12) : 0;
-        const int height = statsHeight + gap + contextHeight;
-        actions.body.setContent(body, height, [values = chessCharacterStats(character.stats), active = character.activeMagicTypes,
-            growth, doubleGrowth, gap, gains = std::move(gains), note = character.statsNote](ChessTextArea& area) {
+        constexpr int rows = std::size(characterStats) / 2;
+        static constexpr UiSize gap{8, 7};
+        const int footer = character.statsNote.empty() ? 0 : 48;
+        body.h -= 8;
+        const int gaps = (rows - 1) * gap.h;
+        const int rowHeight = std::clamp((body.h - footer - gaps) / rows, 48, 64);
+        const int gridHeight = rows * rowHeight + gaps;
+        actions.body.setContent(body, gridHeight + footer, [values = character.stats, active = character.activeMagicTypes,
+            growth = character.growthSummary, gridHeight, note = character.statsNote](ChessTextArea& area) {
             const auto clip = area.clipContent();
-            auto frame = area.viewport();
-            frame.y -= int(area.offset().y);
-            const int width = frame.w / 4;
-            for (int i = 0; i < 8; ++i)
+            auto grid = area.viewport();
+            grid.y -= int(area.offset().y);
+            grid.h = gridHeight;
+            for (int i = 0; i < rows * 2; ++i)
             {
-                const UiRect cell{frame.x + i % 4 * width, frame.y + i / 4 * (statsHeight / 2), width - 4, statsHeight / 2 - 4};
+                const auto cell = UiGeometry::gridCell(grid, i, 2, rows, gap);
                 const auto hit = UiGeometry::intersection(cell, area.viewport());
                 if (!hit) continue;
-                const auto& [name, value] = values[i];
-                auto card = statInfo(active, i, name, value);
+                const auto& stat = characterStats[i % 2 * rows + i / 2];
+                const bool used = stat.magicType && active[stat.magicType];
+                const int value = values.*stat.field;
+                const int gain = growth ? growth->stats.*stat.field : 0;
+                auto card = statInfo(stat, value, used, gain, growth && growth->doubleGrowth);
                 auto& control = area.link(std::format("stat:{}", i), *hit, chessInfoPopoverAction(*hit, card));
                 control.infoCard = std::move(card);
                 controlSurface(cell, control.interaction());
-                drawStat(cell, name, value, control.infoCard->titleColor, i >= 4 && active[i - 3]);
+                drawStat(cell, stat, value, gain, control.infoCard->titleColor, used);
             }
-            const int top = frame.y + statsHeight + gap;
-            if (!growth) return label(note, 15, frame.x, top, muted, frame.w, 2);
-            label(doubleGrowth ? "勝場加成（雙倍）" : "勝場加成", 18, frame.x, top, gold, frame.w);
-            if (gains.empty()) label("尚無加成", 16, frame.x, top + headingHeight, muted, frame.w);
-            for (int i = 0; i < int(gains.size()); ++i)
-            {
-                const int x = frame.x + i % 4 * width, y = top + headingHeight + i / 4 * rowHeight;
-                label(gains[i].first, 14, x, y, muted, width - 8);
-                label(std::format("{:+}", gains[i].second), 16, x, y + 16, positive, width - 8);
-            }
+            label(note, Type::metadata, grid.x + 4, grid.y + gridHeight + 8, muted, grid.w - 8, 2);
         });
     }
 

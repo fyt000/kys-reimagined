@@ -88,13 +88,6 @@ inline std::string chessPieceCostLabel(int printedCost, int cost)
         : std::format("{} → {}費", printedCost, cost);
 }
 
-inline std::array<std::pair<std::string, int>, 10> chessCharacterStats(const ChessCalculatedStats& stats)
-{
-    return { { { "生命", stats.maxHp }, { "攻擊", stats.attack }, { "防禦", stats.defence },
-        { "輕功", stats.speed }, { "拳掌", stats.fist }, { "御劍", stats.sword },
-        { "耍刀", stats.knife }, { "奇門", stats.unusual }, { "內力", stats.maxMp }, { "暗器", stats.hiddenWeapon } } };
-}
-
 inline ChessCharacterEntry chessCharacterSynergyEntry(const ComboDef& combo, const ChessComboMetadata& metadata)
 {
     ChessCharacterEntry entry{ .id = combo.id, .title = combo.name, .value = chessComboCountWithoutStatus(metadata), .imageGroup = "chess-synergies", .imageId = combo.iconId, .active = metadata.active };
