@@ -450,25 +450,61 @@ TEST_CASE("one surviving member earns victory gold at the highest deployed membe
     CHECK(calculateChessComboGoldBonus(state, *content, {1, 5}) == 2);
 }
 
-TEST_CASE("Disguise borrows each weapon and armour effect once but never its exclusive points",
-          "[chess][battle][synergy]")
+TEST_CASE("Disguise borrows each equipped exclusive once and counts the wearer in the granted combo",
+          "[chess][combo][parity][battle][synergy]")
 {
-    const std::vector<TestPiece> pieces{{1, 10, 1, 1, 500, 501}, {2, 20, 1, 1, 500}, {3, 30, 1, 1, 500}};
+    const std::vector<TestPiece> pieces{{1, 10, 1, 1, 500, 501}, {2, 20, 1, 1, 500}, {3, 30, 1, 1, 500},
+        {4, 40, 1, 1}, {5, 10, 1, 1}};
     const auto combo = testCombo(7, "千面", {10, 20}, 2,
         EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::Disguise, 2}}});
     const std::vector<EquipmentDef> items{{500, 1, 0}, {501, 1, 1}};
     const std::vector<EquipmentSynergyDef> bonuses{
         {{20, 40}, 500, {attributeRule(BattleAttribute::Defence, 11)}, {CountsAsComboRule{"劍客"}}},
         {{50}, 501, {attributeRule(BattleAttribute::Attack, 19)}},
+        {{50}, 501, {}, {CountsAsComboRule{"反叛者"}}},
     };
-    const std::array others{testCombo(9, "劍客", {30}, 2, attributeRule(BattleAttribute::Speed, 5))};
-    const auto units = initializedUnits(pieces, combo, items, bonuses, others);
-    CHECK(units.require(1).stats.attack == 19);
+    ChessGameContentData data;
+    for (const auto& piece : pieces) data.roles.emplace(piece.roleId, testRole(piece.roleId, 1));
+    data.combos = {
+        testCombo(9, "劍客", {20}, 2, attributeRule(BattleAttribute::Speed, 5)),
+        combo,
+        testCombo(11, "反叛者", {40}, 2, attributeRule(BattleAttribute::Attack, 3)),
+    };
+    data.equipment = items;
+    data.equipmentSynergies = bonuses;
+    const auto units = initializedUnits(pieces, data.combos.front(), items, bonuses, std::span(data.combos).subspan(1));
+    const ChessGameContent content{std::move(data), "disguise-parity"};
+    auto state = sessionState(pieces);
+    const auto preview = evaluateChessComboProgresses(state, content);
+    CHECK(preview[0].physicalCount == 2);
+    CHECK(preview[0].memberRoleIds == std::set<int>{10, 20});
+    CHECK(preview[2].memberRoleIds == std::set<int>{10, 40});
+    CHECK(evaluateChessComboProgress(state, content, content.combos()[0]).contributions == preview[0].contributions);
+    for (const auto& unit : units.all())
+    {
+        CHECK(unit.comboFacts.hasApplied(9) == comboHasContributor(preview[0], unit.id));
+        CHECK(unit.comboFacts.hasApplied(11) == comboHasContributor(preview[2], unit.id));
+    }
+    CHECK(units.require(1).stats.attack == 22);
     CHECK(units.require(1).stats.defence == 11);
-    CHECK_FALSE(units.require(1).comboFacts.hasApplied(9));
+    CHECK(units.require(1).stats.speed == 5);
     CHECK(units.require(2).stats.defence == 11);
-    CHECK(units.require(2).comboFacts.hasApplied(9));
     CHECK(units.require(3).stats.defence == 0);
+    CHECK_FALSE(units.require(5).comboFacts.hasApplied(9));
+
+    state.roster.at(2).deployed = false;
+    const auto inactive = evaluateChessComboProgresses(state, content);
+    CHECK_FALSE(inactive[1].active);
+    CHECK(inactive[0].physicalCount == 0);
+    CHECK(inactive[2].physicalCount == 1);
+    CHECK_FALSE(evaluateChessComboProgress(state, content, content.combos()[2]).active);
+
+    const std::array roster{ChessComboResolverUnit{10, 1, 1, 500, 501, 1}};
+    const auto boosted = resolveChessRosterCombos(content, roster, {.selectedComboId = 7, .selectedComboBonus = 1});
+    CHECK(boosted[1].activeThresholdIndex == 0);
+    CHECK(boosted[0].physicalMemberCount == 1);
+    CHECK(boosted[0].activeThresholdIndex == -1);
+    CHECK(boosted[2].physicalMemberCount == 1);
 }
 
 TEST_CASE("Preparation and combat resolve direct protection through active groups only",

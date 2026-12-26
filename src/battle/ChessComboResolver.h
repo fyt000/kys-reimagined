@@ -62,6 +62,7 @@ struct ChessComboResolverDefinition
     std::vector<int> thresholdCounts;
     bool isAntiCombo = false;
     bool starSynergyBonus = false;
+    std::vector<int> disguiseThresholdIndices;
 };
 
 struct ResolvedChessCombo
@@ -96,7 +97,29 @@ inline int synergyTier(std::span<const EffectRule> rules, SynergyMechanic mechan
     return 0;
 }
 
-inline bool appliesExclusiveCombatBonus(std::span<const int> owners, int roleId, bool disguised)
+inline std::vector<ChessComboResolverDefinition> chessComboResolverDefinitions(const auto& combos)
+{
+    std::vector<ChessComboResolverDefinition> result;
+    result.reserve(combos.size());
+    for (const auto& combo : combos)
+    {
+        auto& definition = result.emplace_back();
+        definition.id = combo.id;
+        definition.name = combo.name;
+        definition.memberRoleIds = combo.memberRoleIds;
+        definition.isAntiCombo = combo.isAntiCombo;
+        definition.starSynergyBonus = combo.starSynergyBonus;
+        for (const auto& threshold : combo.thresholds)
+        {
+            if (synergyTier(threshold.rules, SynergyMechanic::Disguise))
+                definition.disguiseThresholdIndices.push_back(static_cast<int>(definition.thresholdCounts.size()));
+            definition.thresholdCounts.push_back(threshold.count);
+        }
+    }
+    return result;
+}
+
+inline bool appliesExclusiveEquipmentBonus(std::span<const int> owners, int roleId, bool disguised)
 {
     return disguised || std::ranges::contains(owners, roleId);
 }

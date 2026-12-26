@@ -10,7 +10,6 @@
 #include "yaml-cpp/yaml.h"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <format>
 #include <ranges>
@@ -79,35 +78,14 @@ std::vector<ChessComboResolverEquipmentRule> resolverEquipmentRules(
     return result;
 }
 
-ChessComboResolverDefinition resolverDefinition(const ComboDef& combo)
-{
-    ChessComboResolverDefinition result;
-    result.id = combo.id;
-    result.name = combo.name;
-    result.memberRoleIds = combo.memberRoleIds;
-    result.isAntiCombo = combo.isAntiCombo;
-    result.starSynergyBonus = combo.starSynergyBonus;
-    for (const auto& threshold : combo.thresholds)
-    {
-        result.thresholdCounts.push_back(threshold.count);
-    }
-    return result;
-}
-
 }
 
 std::vector<ResolvedChessCombo> resolveChessRosterCombos(
     const ChessGameContent& content, std::span<const ChessComboResolverUnit> units,
     const ChessComboModifiers& modifiers)
 {
-    const auto equipmentRules = resolverEquipmentRules(content);
-    std::vector<ChessComboResolverDefinition> definitions;
-    definitions.reserve(content.combos().size());
-    for (const auto& combo : content.combos())
-    {
-        definitions.push_back(resolverDefinition(combo));
-    }
-    return resolveChessCombos(units, equipmentRules, definitions, modifiers);
+    return resolveChessCombos(units, resolverEquipmentRules(content),
+        chessComboResolverDefinitions(content.combos()), modifiers);
 }
 
 namespace
@@ -341,11 +319,22 @@ ChessComboProgress evaluateChessComboProgress(
     const ComboDef& combo)
 {
     const auto units = resolverUnits(state, content);
-    const auto equipmentRules = resolverEquipmentRules(content);
-    const std::array definitions{resolverDefinition(combo)};
-    const auto resolved = resolveChessCombos(units, equipmentRules, definitions, chessComboModifiers(state, content));
-    assert(resolved.size() == 1);
-    return chessComboProgress(combo, resolved.front());
+    const auto equipment = resolverEquipmentRules(content);
+    // A single-combo preview needs the rest of the lineup's synergies only for borrowable membership.
+    const bool canBorrow = std::ranges::any_of(equipment, [&](const auto& rule)
+    {
+        return !rule.roleIds.empty() && std::ranges::contains(rule.comboNames, combo.name)
+            && std::ranges::any_of(units, [&](const auto& unit)
+            {
+                return unit.weaponItemId == rule.equipmentItemId || unit.armorItemId == rule.equipmentItemId;
+            });
+    });
+    const auto definitions = canBorrow ? std::span{content.combos()} : std::span{&combo, 1};
+    const auto resolved = resolveChessCombos(units, equipment, chessComboResolverDefinitions(definitions),
+        chessComboModifiers(state, content));
+    const auto found = std::ranges::find(resolved, combo.id, &ResolvedChessCombo::id);
+    assert(found != resolved.end());
+    return chessComboProgress(combo, *found);
 }
 
 std::vector<ChessComboProgress> evaluateChessComboProgresses(

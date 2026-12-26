@@ -307,8 +307,7 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
         auto heading = chessPieceNames(content, bonus.roleIds, convertedRoleId);
         heading.text += "專屬";
         const bool owner = !recipientRoleId || std::ranges::contains(bonus.roleIds, *recipientRoleId);
-        const bool applicable = owner || (!bonus.effects.sections.empty()
-            && appliesExclusiveCombatBonus(bonus.roleIds, *recipientRoleId, disguised));
+        const bool applicable = owner || disguised;
         if (recipientRoleId)
         {
             heading.text += owner ? "（適用）" : applicable ? "（千面借用）" : "（不適用）";
@@ -316,7 +315,7 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
         const auto tone = applicable ? PanelTextTone::Exclusive : PanelTextTone::Inactive;
         appendText(heading.text + "：", tone, true);
         rows.back().pieces = std::move(heading.pieces);
-        appendCombos(bonus.countsAsCombos, owner ? PanelTextTone::Combo : PanelTextTone::Inactive, 2);
+        appendCombos(bonus.countsAsCombos, applicable ? PanelTextTone::Combo : PanelTextTone::Inactive, 2);
         appendEffects(bonus.effects, tone, 2);
     }
     return rows;

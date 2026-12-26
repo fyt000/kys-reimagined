@@ -12,6 +12,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <format>
 #include <iterator>
@@ -871,7 +872,7 @@ TEST_CASE("Inspector text reserves the final underline only for a linked last li
     CHECK(area.viewport().w == frame.w);
 }
 
-TEST_CASE("Battle inspection marks borrowed equipment effects while leaving exclusive points inactive", "[chess][ui][catalog]")
+TEST_CASE("Battle inspection highlights borrowed equipment membership even without combat effects", "[chess][ui][catalog]")
 {
     auto data = catalogData(Battle::BattleAttackForm::Ranged, true, false);
     auto owner = data.roles.at(10);
@@ -879,6 +880,12 @@ TEST_CASE("Battle inspection marks borrowed equipment effects while leaving excl
     owner.Name = "裝備原主";
     data.roles.emplace(owner.ID, owner);
     data.equipmentSynergies.front().roleIds = {owner.ID};
+    const bool membershipOnly = GENERATE(false, true);
+    if (membershipOnly)
+    {
+        data.equipmentSynergies.front().rules.clear();
+        data.equipmentSynergies.front().effects.clear();
+    }
     data.combos.front().thresholds.front().rules.push_back({.id = EffectRuleId{77},
         .actions = {ConfigureSynergyAction{SynergyMechanic::Disguise, 2}}});
     const ChessGameContent content(std::move(data));
@@ -892,7 +899,7 @@ TEST_CASE("Battle inspection marks borrowed equipment effects while leaving excl
         return row.text.contains("千面借用") && row.tone == PanelTextTone::Exclusive;
     }));
     CHECK(std::ranges::any_of(rows, [](const auto& row) {
-        return row.text.contains("角色羈絆") && row.tone == PanelTextTone::Inactive;
+        return row.text.contains("角色羈絆") && row.tone == PanelTextTone::Combo;
     }));
 }
 

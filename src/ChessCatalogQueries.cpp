@@ -220,7 +220,7 @@ StaticLoadoutCastProfile loadoutStaticCastProfile(
     for (const auto& synergy : content.equipmentSynergies())
     {
         if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
-            && appliesExclusiveCombatBonus(synergy.roleIds, roleId, loadout.disguised()))
+            && appliesExclusiveEquipmentBonus(synergy.roleIds, roleId, loadout.disguised()))
             accumulateStaticCastProfile(synergy.rules, profile);
     }
     if (loadout.neigongIds)
@@ -253,7 +253,7 @@ const CastDeliveryAction* loadoutRangeOverride(
     for (const auto& synergy : content.equipmentSynergies())
     {
         if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
-            && appliesExclusiveCombatBonus(synergy.roleIds, roleId, loadout.disguised()))
+            && appliesExclusiveEquipmentBonus(synergy.roleIds, roleId, loadout.disguised()))
             if (const auto* cast = castRangeOverride(synergy.rules, ultimate)) return cast;
     }
     if (loadout.neigongIds)

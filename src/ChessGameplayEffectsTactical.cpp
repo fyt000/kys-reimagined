@@ -496,7 +496,11 @@ struct SynergyTier
         switch (mechanic)
         {
         case Disguise:
-            return "啟用裝備的所有角色專屬戰鬥效果，不獲得專屬羈絆點數";
+            if (context == EffectDescriptionStyle::Compact)
+                return "千面成員可借用自己裝備上的所有角色專屬效果，包括戰鬥加成和羈絆資格";
+            return "千面成員可觸發自己武器和防具上的所有角色專屬效果，原主無需上陣。"
+                "例如，阿朱裝備白虹劍，既能獲得殷天正的專屬攻擊加成，也算一名劍客。"
+                "同一角色在同一羈絆只算一次，達到所需點數才會啟動該羈絆";
         case Feud:
         {
             auto text = std::format("{}以武功輪流對同一敵人造成生命或護盾傷害時，若敵人仍存活，追加其最大生命{}%的效果傷害，"

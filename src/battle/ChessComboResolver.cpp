@@ -12,14 +12,15 @@ namespace
 bool equipmentRuleApplies(
     const ChessComboResolverEquipmentRule& rule,
     const ChessComboResolverUnit& unit,
-    const std::string& comboName)
+    const std::string& comboName,
+    bool disguised)
 {
     if (rule.equipmentItemId != unit.weaponItemId
         && rule.equipmentItemId != unit.armorItemId)
     {
         return false;
     }
-    if (!rule.roleIds.empty() && !std::ranges::contains(rule.roleIds, unit.roleId))
+    if (!rule.roleIds.empty() && !appliesExclusiveEquipmentBonus(rule.roleIds, unit.roleId, disguised))
     {
         return false;
     }
@@ -68,17 +69,16 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
         }
     }
 
-    std::vector<ResolvedChessCombo> result;
-    result.reserve(definitions.size());
-    for (const auto& definition : definitions)
+    const auto resolve = [&](const ChessComboResolverDefinition& definition, const std::set<int>& disguised)
     {
         std::map<int, ResolvedChessComboContribution> contributionsByRole;
         for (const auto& unit : units)
         {
+            const bool canBorrow = disguised.contains(unit.unitId);
             std::vector<int> equipmentItems;
             for (const auto& rule : equipmentRules)
             {
-                if (!equipmentRuleApplies(rule, unit, definition.name))
+                if (!equipmentRuleApplies(rule, unit, definition.name, canBorrow))
                 {
                     continue;
                 }
@@ -126,8 +126,7 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
 
         if (definition.thresholdCounts.empty())
         {
-            result.push_back(std::move(resolved));
-            continue;
+            return resolved;
         }
         if (definition.isAntiCombo)
         {
@@ -184,8 +183,7 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
                 resolved.physicalMemberCount = 0;
                 resolved.effectiveMemberCount = 0;
             }
-            result.push_back(std::move(resolved));
-            continue;
+            return resolved;
         }
 
         if (definition.id == modifiers.selectedComboId)
@@ -202,8 +200,24 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
             resolved.nextThresholdIndex = index;
             break;
         }
-        result.push_back(std::move(resolved));
+        return resolved;
+    };
+
+    // Resolve Disguise without borrowing so it cannot activate itself or depend on catalog order.
+    std::vector<ResolvedChessCombo> result(definitions.size());
+    std::set<int> disguised;
+    for (std::size_t i = 0; i < definitions.size(); ++i)
+    {
+        const auto& thresholds = definitions[i].disguiseThresholdIndices;
+        if (thresholds.empty()) continue;
+        result[i] = resolve(definitions[i], {});
+        if (std::ranges::contains(thresholds, result[i].activeThresholdIndex))
+            for (const auto& contribution : result[i].contributions)
+                disguised.insert_range(contribution.unitIds);
     }
+    for (std::size_t i = 0; i < definitions.size(); ++i)
+        if (definitions[i].disguiseThresholdIndices.empty())
+            result[i] = resolve(definitions[i], disguised);
     return result;
 }
 

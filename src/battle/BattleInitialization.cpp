@@ -74,28 +74,6 @@ std::vector<ChessComboResolverEquipmentRule> comboResolverEquipmentRules(
     return result;
 }
 
-std::vector<ChessComboResolverDefinition> comboResolverDefinitions(
-    const BattleSetup& setup)
-{
-    std::vector<ChessComboResolverDefinition> result;
-    result.reserve(setup.comboDefinitions.size());
-    for (const auto& combo : setup.comboDefinitions)
-    {
-        ChessComboResolverDefinition definition;
-        definition.id = combo.id;
-        definition.name = combo.name;
-        definition.memberRoleIds = combo.memberRoleIds;
-        definition.isAntiCombo = combo.isAntiCombo;
-        definition.starSynergyBonus = combo.starSynergyBonus;
-        for (const auto& threshold : combo.thresholds)
-        {
-            definition.thresholdCounts.push_back(threshold.count);
-        }
-        result.push_back(std::move(definition));
-    }
-    return result;
-}
-
 TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
 {
     TeamResolvedSetup resolved;
@@ -169,7 +147,7 @@ void applyEquipmentEffects(
     for (const auto& synergy : setup.equipmentSynergies)
     {
         if ((synergy.equipmentId != unit.weaponId && synergy.equipmentId != unit.armorId)
-            || !appliesExclusiveCombatBonus(synergy.roleIds, unit.realRoleId, disguised))
+            || !appliesExclusiveEquipmentBonus(synergy.roleIds, unit.realRoleId, disguised))
         {
             continue;
         }
@@ -712,7 +690,7 @@ std::vector<ResolvedChessCombo> resolveBattleSetupCombos(const BattleSetup& setu
             roster.push_back({seed.realRoleId, seed.star, seed.cost, seed.weaponId, seed.armorId, seed.id,
                 seed.learnedComboIds});
     }
-    return resolveChessCombos(roster, comboResolverEquipmentRules(setup), comboResolverDefinitions(setup),
+    return resolveChessCombos(roster, comboResolverEquipmentRules(setup), chessComboResolverDefinitions(setup.comboDefinitions),
         roster.empty() ? ChessComboModifiers{} : setup.comboModifiersByTeam[team]);
 }
 
