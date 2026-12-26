@@ -22,6 +22,17 @@ struct PaperFacingState
     int update(Pointf direction, Pointf forward, Pointf right, int nextActType, int nextFrame);
 };
 
+struct BattleWalkCycle
+{
+    Pointf previous;
+    Pointf approach;
+    float previousRange{};
+    // Negative in guard, then [0, 1) over one full cycle.
+    float phase = -1.f;
+
+    void update(const KysChess::Battle::BattleRuntimeUnitRecord& unit, const KysChess::Battle::BattleRuntimeState& runtime);
+};
+
 struct BattleSceneUnitPresentationState
 {
     static constexpr int HpTrailHoldFrames = 18;
@@ -37,6 +48,7 @@ struct BattleSceneUnitPresentationState
     float classicRoleInfoAnchorZ{};
     float paperRoleInfoAnchorZ{};
     mutable PaperFacingState paperFacing;
+    std::optional<BattleWalkCycle> walk;
     int combatRevealFrames{ };
     int previousHp{};
     float hpTrail{};

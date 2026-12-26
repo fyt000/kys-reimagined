@@ -24,6 +24,145 @@
 using BattleSceneTest::StoreFixture;
 using BattleSceneTest::makeSetupUnit;
 
+TEST_CASE("A battle walk starts on sustained travel with room for a step", "[battle][scene_unit_store][walk]")
+{
+    using namespace KysChess::Battle;
+    BattleRuntimeState runtime;
+    runtime.movement.config.tileWidth = 48;
+    BattleRuntimeUnitRecord enemy;
+    enemy.id = 4;
+    enemy.team = 1;
+    enemy.motion.position = {400, 0};
+    runtime.units.append(std::move(enemy));
+    BattleRuntimeUnitRecord unit;
+    unit.movement.targetId = 4;
+    unit.reach = 100;
+    BattleWalkCycle cycle;
+    const auto advance = [&](float dx) {
+        unit.motion.position.x += dx;
+        unit.stride.advance({dx, 0}, runtime.movement.config.tileWidth);
+        cycle.update(unit, runtime);
+    };
+    const auto pause = [&] {
+        unit.stride.pause();
+        cycle.update(unit, runtime);
+    };
+
+    SECTION("Short, opposing, and separated corrections do not add up to a walk")
+    {
+        for (int i = 0; i < 10; ++i)
+        {
+            advance(8);
+            advance(-8);
+            CHECK(cycle.phase < 0);
+        }
+        advance(16);
+        pause();
+        advance(16);
+        CHECK(cycle.phase < 0);
+        advance(8);
+        CHECK(cycle.phase == 0);
+    }
+    SECTION("An in-range backstep stays in guard even over a full tile")
+    {
+        for (int i = 0; i < 10; ++i)
+        {
+            unit.motion.position.x -= 6;
+            pause();
+            CHECK(cycle.phase < 0);
+        }
+    }
+    SECTION("Approaching the edge of attack range cannot trigger a last-tick run")
+    {
+        runtime.units.require(4).motion.position.x = 144;
+        for (int i = 0; i < 6; ++i)
+        {
+            advance(8);
+            CHECK(cycle.phase < 0);
+        }
+    }
+    SECTION("An incoming rush needs more room than a stationary target")
+    {
+        auto& target = runtime.units.require(4);
+        target.motion.position.x = 184;
+        advance(8);
+        target.motion.position.x -= 8;
+        advance(8);
+        target.motion.position.x -= 8;
+        advance(8);
+        CHECK(cycle.phase < 0);
+        target.motion.position.x += 8;
+        advance(8);
+        CHECK(cycle.phase >= 0);
+    }
+    SECTION("Pursuing a retreating target can be a long walk just outside reach")
+    {
+        auto& target = runtime.units.require(4);
+        target.motion.position.x = 108;
+        for (int i = 0; i < 6; ++i)
+        {
+            target.motion.position.x += 8;
+            advance(8);
+            CHECK((cycle.phase >= 0) == (i == 5));
+        }
+        CHECK(cycle.phase == Catch::Approx(.0625));
+    }
+    SECTION("A single retreating tick near attack range does not start a walk")
+    {
+        auto& target = runtime.units.require(4);
+        target.motion.position.x = 140;
+        advance(8);
+        advance(8);
+        advance(8);
+        target.motion.position.x += 8;
+        advance(8);
+        CHECK(cycle.phase < 0);
+        advance(8);
+        CHECK(cycle.phase < 0);
+    }
+    SECTION("Distance drives the cycle, including dash travel, and a stop clears it")
+    {
+        advance(12);
+        CHECK(cycle.phase < 0);
+        advance(12);
+        CHECK(cycle.phase == 0);
+        runtime.units.require(4).motion.position.x = 140;
+        advance(16);
+        CHECK(cycle.phase == Catch::Approx(.125));
+        unit.motion.movementDashFrames = 5;
+        pause();
+        CHECK(cycle.phase == Catch::Approx(.125));
+        unit.stride = {{16, 0}};
+        unit.motion.position.x += 16;
+        cycle.update(unit, runtime);
+        CHECK(cycle.phase == Catch::Approx(.25));
+        unit.motion.movementDashFrames = 0;
+        for (int i = 0; i < 6; ++i) advance(16);
+        CHECK(cycle.phase == Catch::Approx(0));
+        pause();
+        pause();
+        CHECK(cycle.phase < 0);
+        advance(8);
+        CHECK(cycle.phase < 0);
+    }
+    SECTION("Combat, displacement, and death interrupt the walk without a grace frame")
+    {
+        advance(12);
+        advance(12);
+        REQUIRE(cycle.phase >= 0);
+        SECTION("windup") { unit.pendingCast.emplace(); }
+        SECTION("attack") { unit.animation.actType = 0; }
+        SECTION("attack dash") { unit.animation.operation = BattleOperationType::Dash; }
+        SECTION("forced movement") { unit.motion.knockbackFrames = 1; }
+        SECTION("recovery") { unit.motion.postDashRetreatFrames = 1; }
+        SECTION("airborne") { unit.motion.position.z = 8; }
+        SECTION("feigned death") { unit.alive = false; unit.feignedDeathFrames = 5; }
+        SECTION("death") { unit.alive = false; }
+        pause();
+        CHECK(cycle.phase < 0);
+    }
+}
+
 TEST_CASE("Paper facing remembers both quadrant boundaries and holds a committed swing", "[battle][paper]")
 {
     PaperFacingState pose;

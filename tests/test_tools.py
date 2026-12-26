@@ -350,6 +350,40 @@ class ToolTests(FileFixture):
         with self.assertRaisesRegex(ValueError, "cover"):
             bake_pack(pack, baked, True, json.dumps(metadata).encode())
 
+    def test_walk_bake_keeps_attack_indices_and_uses_the_fighter_scale(self):
+        from tools.art.art_sources import snapshot
+        from tools.art.bake_sprites import bake_pack, check_alias
+
+        calibration = json.dumps({"scale": 1.25, "poses": [
+            {"frames": [i, i], "root": [0, 0], "feet": []} for i in (0, 1, 4, 5)
+        ]}).encode()
+        source = self.fighter_pack()
+        pack = io.BytesIO(source)
+        with zipfile.ZipFile(pack, "a") as z:
+            z.writestr("walk/poses.json", json.dumps([{"frames": [0, 7], "root": [7, 22], "feet": [[4, 23]]}]))
+            for i in range(7):
+                z.writestr(f"walk/{i}.webp", z.read("0.webp"))
+        baked = self.folder / "baked.zip"
+        with self.assertRaisesRegex(ValueError, "walk frames"):
+            bake_pack(pack, baked, True, calibration)
+        with zipfile.ZipFile(pack, "a") as z:
+            z.writestr("walk/7.webp", z.read("1.webp"))
+        snapshot(self.folder, {"walk_test.zip": pack.getvalue()})
+        with zipfile.ZipFile(pack) as z:
+            for name in ("walk/7.webp", "walk/poses.json"):
+                self.assertEqual((self.folder / "walk_test" / name).read_bytes(), z.read(name))
+        bake_pack(pack, baked, True, calibration)
+        with zipfile.ZipFile(baked) as z, zipfile.ZipFile(io.BytesIO(source)) as original:
+            self.assertEqual(z.read("index.txt"), original.read("index.txt"))
+            self.assertEqual(z.read("fightframe.txt"), original.read("fightframe.txt"))
+            self.assertEqual(len(z.read("fighter-pose.txt").splitlines()), 5)
+            self.assertNotIn("walk/poses.json", z.namelist())
+            self.assertEqual(z.read("walk-pose.txt").splitlines(), [b"1.25"] + [b"7 22 0 0 1 4 23 0 0 0 0"] * 8)
+            for i in range(8):
+                self.assertEqual(z.read(f"walk/{i}.webp")[-48:-44], b"KYS1")
+        with self.assertRaisesRegex(ValueError, "alias"):
+            check_alias(pack, io.BytesIO(source))
+
     def test_fighter_capture_validates_camera_and_banks_without_launching_studio(self):
         from tools.art.capture_fighters import make_job, verify_targets
 

@@ -582,6 +582,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
         {
             for (bool mirror : {false, true})
                 if (auto* dead = metadata->deadSprite(mirror)) selection.push_back(dead);
+            for (auto& frame : metadata->walk_) selection.push_back(&frame.sprite);
         }
         co_await loads.loadTextures(step, std::move(selection), policy, whiteMasks);
         if (onUploaded && loads.running())

@@ -312,6 +312,18 @@ def bake_calibration(data, frames, mirrors=None):
     return (str(poses[0]["scale"]) + "\n" + "\n".join(rows) + "\n").encode("ascii")
 
 
+def bake_walk(original, baked, names, calibration):
+    """The two right-facing walk cycles have their own pivots and share the fighter's scale."""
+    stored = [n for n in names if n.startswith("walk/") and n.endswith(".webp")]
+    if not stored and "walk/poses.json" not in names:
+        return
+    if (not calibration or "sprites@2x" not in names or "mirror-x" not in names
+            or "walk/poses.json" not in names or sorted(stored) != [f"walk/{i}.webp" for i in range(8)]):
+        raise ValueError("Expected a calibrated 2x fighter with four walk frames per right facing")
+    data = {"scale": json.loads(calibration)["scale"], "poses": json.loads(original.read("walk/poses.json"))}
+    baked.writestr("walk-pose.txt", bake_calibration(json.dumps(data), range(8)))
+
+
 def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"",
               silhouettes: bytes = b"", trails=()) -> None:
     # Publish complete archives only. Different worktrees may populate the same cache.
@@ -323,6 +335,8 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
             names = original.namelist()
             hd = fighter and "sprites@2x" in names
             mirrors = fighter_mirrors(names, original.read) if fighter else {}
+            if fighter:
+                bake_walk(original, baked, names, calibration)
             masks = fighter_masks(silhouettes, original)
             if masks and not hd:
                 raise ValueError(f"Fighter silhouettes require a 2x pack at {source}")
@@ -335,6 +349,8 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
                 if period:
                     check_repeat(original, period, frames, masks)
             for entry in original.infolist():
+                if fighter and entry.filename == "walk/poses.json":
+                    continue
                 data = original.read(entry)
                 if entry.filename.endswith(".webp"):
                     if entry.filename[:-5].isdecimal():
@@ -342,7 +358,7 @@ def bake_pack(source: Path, output: Path, fighter: bool, calibration: bytes = b"
                         if hd or index in effects:
                             slot = index % period if period else index
                             data = bake_frame(data, fighter, masks.get(slot), limits.get(slot))
-                    elif hd and entry.filename == "dead.webp":
+                    elif hd and (entry.filename == "dead.webp" or entry.filename.startswith("walk/")):
                         data = bake_frame(data, True)
                 baked.writestr(entry, data)
         os.replace(path, output)
@@ -357,7 +373,7 @@ def check_alias(alias, canonical):
         def artwork(pack):
             return {n: pack.read(n) for n in pack.namelist()
                     if n in ("sprites@2x", "mirror-x", "index.txt", "fightframe.txt", "dead.webp")
-                    or re.fullmatch(r"\d+\.webp", n)}
+                    or n.startswith("walk/") or re.fullmatch(r"\d+\.webp", n)}
         if artwork(a) != artwork(b):
             raise ValueError(f"Fighter alias {alias} differs from {canonical}. Split its calibration.")
 

@@ -1,11 +1,13 @@
 #include "BattleSceneUnitStore.h"
 
 #include "BattleSceneRenderMath.h"
+#include "battle/BattleMath.h"
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -24,6 +26,54 @@ BattleSceneUnitPresentationState makeInitializedScenePresentationState(
 }
 
 }  // namespace
+
+void BattleWalkCycle::update(const KysChess::Battle::BattleRuntimeUnitRecord& unit,
+    const KysChess::Battle::BattleRuntimeState& runtime)
+{
+    const auto& motion = unit.motion;
+    const auto& stride = unit.stride;
+    auto step = motion.position - std::exchange(previous, motion.position);
+    step.z = 0;
+    // Only the movement planner's approach and movement dash establish a stride.
+    // In-range footwork stays in guard even if it covers a substantial distance.
+    const bool heading = stride.direction.norm() > .01f;
+    const bool freeToWalk = unit.alive && !unit.animation.acting() && unit.animation.actType < 0 && !unit.pendingCast
+        && !motion.knockbackFrames && !motion.knockbackControlFrames && !motion.actionDashFrames
+        && !motion.postDashRetreatFrames && motion.position.z == 0 && !unit.controlled();
+    // Reserving the next dash costs a stationary tick. Hold the planted foot
+    // across that gap, but never carry a partial approach across a stop.
+    if (freeToWalk && heading && stride.pausedFrames == 1 && phase >= 0 && step.norm() <= .01f)
+        return;
+    if (!freeToWalk || (!heading && stride.displacement.norm() <= .01f) || stride.pausedFrames
+        || unit.movement.targetId < 0)
+    {
+        *this = {.previous = motion.position};
+        return;
+    }
+
+    const float tileWidth = static_cast<float>(runtime.movement.config.tileWidth);
+    // Two footfalls per cycle, each covering 1 1/3 tiles at any movement speed.
+    const float cycleLength = tileWidth * (8.f / 3.f);
+    if (phase < 0)
+    {
+        approach += step;
+        const float distance = approach.norm();
+        const float halfTile = tileWidth * .5f;
+        // With little room before attack range, wait for a full tile of
+        // pursuit. A fleeing target can keep the gap small for a long time.
+        // Always allow time for a step when the two fighters are closing.
+        const auto& target = runtime.units.require(unit.movement.targetId);
+        const float range = static_cast<float>(KysChess::Battle::battleDistance2d(motion.position, target.motion.position));
+        const float closing = std::exchange(previousRange, range) - range;
+        const auto gap = range - unit.reach;
+        constexpr float minStepTicks = 5;
+        if (!heading || distance < halfTile || !target.alive || (gap < halfTile && distance < tileWidth)
+            || gap < std::max(0.f, closing * minStepTicks)) return;
+        phase = std::min(step.norm(), distance - halfTile) / cycleLength;
+    }
+    else phase += step.norm() / cycleLength;
+    phase -= std::floor(phase);
+}
 
 int PaperFacingState::update(Pointf direction, Pointf forward, Pointf right, int nextActType, int nextFrame)
 {
@@ -80,6 +130,7 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
         else
         {
             assert(state.unitId == record.id);
+            if (state.walk) state.walk->update(record, runtime_session_->runtime());
             state.updateHudMetrics(record.vitals.hp, record.vitals.maxHp, record.vitals.mp, record.vitals.maxMp);
         }
         // The commit consumes the pending cast, then advances actFrame before

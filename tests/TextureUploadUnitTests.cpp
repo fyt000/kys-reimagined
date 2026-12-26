@@ -15,6 +15,8 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -203,6 +205,49 @@ TEST_CASE("New world targets clear to opaque black and preserve the renderer dra
         CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{0, 0, 0, 255}));
     }
     REQUIRE(SDL_SetRenderTarget(renderer, nullptr));
+}
+
+TEST_CASE("Battle walking mirrors calibrated poses outside the attack frame table", "[battle][texture][walk]")
+{
+    struct WalkFixture : TextureGroup
+    {
+        using TextureGroup::populateMetadata;
+        std::filesystem::path root = std::filesystem::temp_directory_path()
+            / ("kys-walk-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ~WalkFixture() { std::filesystem::remove_all(root); }
+    } group;
+    CHECK_FALSE(group.walkSprite(0, 0));
+    const auto path = group.root / "fight" / "sample";
+    std::filesystem::create_directories(path);
+    std::ofstream(path / "sprites@2x");
+    {
+        std::ofstream poses(path / "walk-pose.txt");
+        poses << "1.5\n";
+        for (int i = 0; i < 8; ++i) poses << 20 + i << " 90 0 0 1 32 95 0 0 0 0\n";
+    }
+    group.populateMetadata(path.string(), 1);
+    CHECK(group.getTextureCount() == 0);
+    CHECK_FALSE(group.walkSprite(0, -1.f));
+    for (int i = 0; i < 8; ++i)
+    {
+        const int facing = i / 4;
+        const float phase = (i % 4) * .25f;
+        auto* right = group.walkSprite(facing, phase);
+        auto* left = group.walkSprite(facing + 2, phase);
+        REQUIRE(right);
+        REQUIRE(left);
+        CHECK(right->sourceBase() == "walk/" + std::to_string(i));
+        CHECK(left->sourceBase() == right->sourceBase());
+        CHECK_FALSE(right->mirrored());
+        CHECK(left->mirrored());
+        CHECK(left->pixelsPerUnit == 2);
+        REQUIRE(right->fighterPose());
+        REQUIRE(left->fighterPose());
+        CHECK(right->fighterPose()->root.x == 20 + i);
+        CHECK(left->fighterPose()->root.x == -20 - i);
+        CHECK(left->fighterPose()->feet[0].x == (i - 12) * 1.5f);
+    }
+    CHECK(group.walkSprite(3, .999f) == group.walkSprite(3, .75f));
 }
 
 TEST_CASE("Walking frames share character density and keep their logical pivot", "[scene][texture]")

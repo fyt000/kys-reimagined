@@ -63,6 +63,7 @@ struct TextureWarpper
     int w = 0, h = 0, dx = 0, dy = 0;
     int pixelsPerUnit = 1;
     std::string named_source_;
+    const KysChess::FighterPose* named_pose_{};
     bool mirrored_override_{};
     bool center_anchor_{};
     bool mirrored() const
@@ -129,7 +130,8 @@ struct TextureWarpper
     int num_ = -1;
     const KysChess::FighterPose* fighterPose() const
     {
-        if (!group_info_ || group_info_->fighterPoses.empty() || num_ < 0) return nullptr;
+        if (num_ < 0) return named_pose_;
+        if (!group_info_ || group_info_->fighterPoses.empty()) return nullptr;
         return &group_info_->fighterPoses[num_];
     }
     std::span<const KysChess::FighterRun> fighterRuns() const
@@ -231,8 +233,15 @@ struct TextureGroup
     friend class TextureManager;
 
 public:
+    struct WalkFrame
+    {
+        TextureWarpper sprite;
+        KysChess::FighterPose pose;
+    };
+    static constexpr int WalkFrames = 4;
     std::vector<TextureWarpper*> group_;
     std::array<TextureWarpper*, 2> dead_{};
+    std::vector<WalkFrame> walk_;
     int inited_ = 0;
     GroupInfo info_;
     //ZipFile zip_;
@@ -246,6 +255,13 @@ public:
     {
         auto* sprite = dead_[mirror ? 1 : 0];
         return sprite && sprite->hasImage ? sprite : nullptr;
+    }
+
+    TextureWarpper* walkSprite(int facing, float phase)
+    {
+        if (walk_.empty() || phase < 0) return nullptr;
+        assert(facing >= 0 && facing < 4 && phase < 1);
+        return &walk_[facing * WalkFrames + int(phase * WalkFrames)].sprite;
     }
 
     static bool isFightGroup(std::string_view path)

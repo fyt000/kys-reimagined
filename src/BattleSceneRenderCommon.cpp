@@ -318,6 +318,8 @@ void BattleSceneRenderCommon::prepareActorSprites(
                 deadPose = true;
             }
         }
+        else if (presentation.walk && !isFormationPreview && !battleEnded)
+            tex = presentation.fightGroup->walkSprite(faceTowards, presentation.walk->phase);
         if (!tex)
         {
             const int renderActType = unit.alive ? unit.animation.actType : -1;

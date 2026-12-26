@@ -62,10 +62,13 @@ def snapshot(folder, files):
                 frames.mkdir()
                 for n in z.namelist():
                     if re.fullmatch(
-                        r"\d+\.webp|dead\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
+                        r"\d+\.webp|dead\.webp|walk/(?:[0-7]\.webp|poses\.json)|"
+                        r"(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
                         n,
                     ):
-                        (frames / n).write_bytes(z.read(n))
+                        frame = frames / n
+                        frame.parent.mkdir(exist_ok=True)
+                        frame.write_bytes(z.read(n))
 
 
 def layout(data):

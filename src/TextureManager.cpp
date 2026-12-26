@@ -844,25 +844,43 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
         }
     }
 
-    const bool hasDead = isFightGroup(info_.path) && (hasRootFile(files, "dead.webp") || hasRootFile(files, "dead.png"));
-    if (hasDead)
+    if (!isFightGroup(info_.path)) return;
+    const auto namedFrame = [&](TextureWarpper& sprite, std::string name, bool mirror) {
+        sprite.group_info_ = &info_;
+        sprite.named_source_ = std::move(name);
+        sprite.mirrored_override_ = mirror;
+        if (!sprite.tex[0] && !sprite.isUploadPending())
+        {
+            sprite.setFrameAnchor(0, 0);
+            sprite.pixelsPerUnit = info_.pixelsPerUnit;
+            sprite.hasImage = true;
+            sprite.loaded = false;
+        }
+    };
+    if (hasRootFile(files, "dead.webp") || hasRootFile(files, "dead.png"))
     {
         for (int i = 0; i < 2; ++i)
         {
             if (!dead_[i]) dead_[i] = new TextureWarpper();
-            auto* sprite = dead_[i];
-            sprite->group_info_ = &info_;
-            sprite->num_ = -1;
-            sprite->named_source_ = "dead";
-            sprite->mirrored_override_ = (i == 1);
-            sprite->center_anchor_ = true;
-            if (!sprite->tex[0] && !sprite->isUploadPending())
-            {
-                sprite->setFrameAnchor(0, 0);
-                sprite->pixelsPerUnit = info_.pixelsPerUnit;
-                sprite->hasImage = true;
-                sprite->loaded = false;
-            }
+            namedFrame(*dead_[i], "dead", i == 1);
+            dead_[i]->center_anchor_ = true;
+        }
+    }
+    if (hasRootFile(files, "walk-pose.txt"))
+    {
+        // Keep movement outside the numbered attack strips. Pose roots are
+        // measured from the untrimmed canvas, so the source anchor is zero.
+        constexpr int stored = 2 * WalkFrames;
+        const auto poses = KysChess::readFighterPoses(readRootTextFile(info_, "walk-pose.txt"), stored);
+        walk_.resize(2 * stored);
+        for (int i = 0; i < 2 * stored; ++i)
+        {
+            auto& frame = walk_[i];
+            const int source = i % stored;
+            const bool mirror = i >= stored;
+            namedFrame(frame.sprite, "walk/" + std::to_string(source), mirror);
+            frame.pose = mirror ? KysChess::mirrorFighterPose(poses[source]) : poses[source];
+            frame.sprite.named_pose_ = &frame.pose;
         }
     }
 }
