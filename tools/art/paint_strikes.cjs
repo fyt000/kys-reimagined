@@ -2,7 +2,8 @@
 const { createCanvas: canvas } = require("@napi-rs/canvas");
 const { writeFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { dot } = require("./paint_brushes.cjs");
+const { dot, random } = require("./paint_brushes.cjs");
+const { sub, unit, cross, plus, mesh, rasterize } = require("./paint_mesh.cjs");
 const PI = Math.PI,
   TAU = 2 * PI,
   rad = PI / 180,
@@ -13,13 +14,6 @@ const clamp = (x) => min(1, max(0, x)),
     const t = clamp((x - a) / (b - a));
     return t * t * (3 - 2 * t);
   };
-function random(seed) {
-  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-}
-const sub = (a, b) => a.map((u, i) => u - b[i]),
-  unit = (a) => a.map((x) => x / (hypot(...a) || 1)),
-  cross = ([a, b, c], [x, y, z]) => [b * z - c * y, c * x - a * z, a * y - b * x],
-  plus = (a, b, k = 1) => a.map((u, i) => u + b[i] * k);
 const elev = 0.5,
   up = sqrt(1 - elev * elev);
 function camera(angle) {
@@ -278,14 +272,7 @@ function hand(pose) {
         16,
       );
   }
-  for (let f of faces) {
-    let [a, b, c] = f.map((i) => pts[i]),
-      n = unit(cross(sub(b.p, a.p), sub(c.p, a.p)));
-    for (let p of [a, b, c]) p.n = plus(p.n, n);
-    f.n = n;
-  }
-  pts.forEach((p) => (p.n = unit(p.n)));
-  return { pts, faces };
+  return mesh(pts, faces);
 }
 
 // Paint a view once, then reuse it throughout a strike.
@@ -348,7 +335,6 @@ function folds(y, z, f, id) {
 function paint(model, pose, deg, S) {
   const open = pose !== "fist";
   const project = camera(deg),
-    { pts, faces } = model,
     N = S * 4,
     C = N * N,
     mid = N / 2;
@@ -356,11 +342,6 @@ function paint(model, pose, deg, S) {
     ctx = c.getContext("2d"),
     img = ctx.createImageData(N, N),
     data = img.data;
-  let depth = new Float32Array(C).fill(-20),
-    ids = new Uint8Array(C),
-    light = new Float32Array(C),
-    dist = new Float32Array(C),
-    side = new Float32Array(C);
   const shade = (n) => {
     let [x, y, z] = n;
     let key = x * 0.46 - y * 0.38 + z * 0.84;
@@ -374,41 +355,7 @@ function paint(model, pose, deg, S) {
       0.19 * pow(max(0, 0.16 * x - 0.87 * y + 0.47 * z), 12)
     );
   };
-  const vertices = pts.map(({ p, n, kind }) => {
-    let [x, y, z] = project(p),
-      normal = project(n);
-    return { x: mid + x * S, y: mid + y * S, z, k: kind, f: p[0], l: shade(normal), rim: normal[2] };
-  });
-  for (let face of faces) {
-    let [a, b, d] = face.map((i) => vertices[i]),
-      f = project(face.n);
-    if (f[2] <= 1e-7) continue;
-    let x0 = max(0, floor(min(a.x, b.x, d.x))),
-      x1 = min(N - 1, round(max(a.x, b.x, d.x))),
-      y0 = max(0, floor(min(a.y, b.y, d.y))),
-      y1 = min(N - 1, round(max(a.y, b.y, d.y)));
-    const bx = b.x - a.x,
-      by = b.y - a.y,
-      dx = d.x - a.x,
-      dy = d.y - a.y,
-      inv = 1 / (bx * dy - by * dx),
-      flat = shade(f);
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        let u = ((x - a.x) * dy - (y - a.y) * dx) * inv,
-          v = ((y - a.y) * bx - (x - a.x) * by) * inv,
-          w = 1 - u - v;
-        if (u < 0 || v < 0 || w < 0) continue;
-        let i = y * N + x,
-          z = w * a.z + u * b.z + v * d.z;
-        if (z < depth[i]) continue;
-        depth[i] = z;
-        ids[i] = a.k;
-        dist[i] = a.f * w + b.f * u + d.f * v;
-        side[i] = a.rim * w + b.rim * u + d.rim * v;
-        light[i] = mix(a.l * w + b.l * u + d.l * v, flat, 0.43);
-      }
-  }
+  const { depth, ids, light, dist, side } = rasterize(model, project, shade, S, N);
   const unitPx = max(1, round(S * 0.017)),
     wide = max(unitPx + 1, round(S * 0.048));
   for (let i = 0; i < C; i++) {
@@ -829,7 +776,9 @@ for (const pose of new Set(Object.values(styles).map(([kind]) => kind))) {
 }
 // Tell the packer which layers to expect even if a rendered file is missing.
 require("./paint_yue_sword.cjs").strikes(process.argv[2]);
+require("./paint_yeqiuquan.cjs").strikes(process.argv[2]);
 console.log(JSON.stringify({
   ...Object.fromEntries(Object.entries(styles).map(([id, [kind]]) => [id, kind === "emblem" ? "emblem" : "pose"])),
   669: "pose",
+  685: "animation",
 }));

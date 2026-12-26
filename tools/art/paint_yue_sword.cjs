@@ -3,7 +3,7 @@
 const { createCanvas } = require("@napi-rs/canvas");
 const { mkdirSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { brush, glow, leaf } = require("./paint_brushes.cjs");
+const { brush, glow, leaf, baseSheet } = require("./paint_brushes.cjs");
 const { sin, cos, PI } = Math;
 const jade = ["#075347", "#54d9a8", "#fffde3"];
 const ivory = ["#27b080", "#bdffc7", "#fffde3"];
@@ -54,19 +54,8 @@ function paintKey(c, phase, key, ultimate) {
 function sheets(dir) {
   mkdirSync(dir, { recursive: true });
   for (const id of [669, 673]) {
-    const sheet = createCanvas(2048, 2048);
-    const c = sheet.getContext("2d");
-    for (let row = 0; row < 4; ++row) {
-      const [w, h] = [[112, 112], [208, 104], [152, 152], [112, 112]][row];
-      for (let key = 0; key < 4; ++key) {
-        c.save();
-        c.translate(512 * key + 256, 512 * row + 256);
-        c.scale(512 / w, 512 / h);
-        paintKey(c, row, key, id === 673);
-        c.restore();
-      }
-    }
-    writeFileSync(join(dir, "eft" + id + ".png"), sheet.toBuffer("image/png"));
+    const sheet = baseSheet((c, row, key) => paintKey(c, row, key, id === 673));
+    writeFileSync(join(dir, "eft" + id + ".png"), sheet);
   }
 }
 

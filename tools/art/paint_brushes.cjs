@@ -65,4 +65,22 @@ function shard(c, x, y, length, h, dy, colors) {
   c.restore();
 }
 
-module.exports = { random, dot, glow, brush, leaf, shard };
+// pack-vfx reads four keys per phase or a full 16-frame flight loop.
+function baseSheet(paintKey, flightOnly = false) {
+  const sheet = require("@napi-rs/canvas").createCanvas(2048, 2048);
+  const c = sheet.getContext("2d");
+  for (let row = 0; row < 4; ++row) {
+    const phase = flightOnly ? 1 : row;
+    const [w, h] = [[112, 112], [208, 104], [152, 152], [112, 112]][phase];
+    for (let key = 0; key < 4; ++key) {
+      c.save();
+      c.translate(512 * key + 256, 512 * row + 256);
+      c.scale(512 / w, 512 / h);
+      paintKey(c, phase, flightOnly ? 4 * row + key : key);
+      c.restore();
+    }
+  }
+  return sheet.toBuffer("image/png");
+}
+
+module.exports = { random, dot, glow, brush, leaf, shard, baseSheet };

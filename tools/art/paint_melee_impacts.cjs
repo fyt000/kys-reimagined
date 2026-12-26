@@ -598,4 +598,5 @@ module.exports = {
   601: scarletPalm,
   661: wujiFist,
   669: bambooTip,
+  685: require("./paint_yeqiuquan.cjs").impact,
 };

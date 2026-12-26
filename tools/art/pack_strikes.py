@@ -40,10 +40,13 @@ def encode_layer(directory, eft, phase, count, pivot):
 def pack(directory, destination, eft, subject):
     target = destination / f'{eft}.zip'
     meta, clips = read_packaged_clips(target)
-    if subject == 'pose':
-        clips.pop('emblem', None)
-        meta['phases'].pop('emblem', None)
-        clips['pose'] = encode_layer(directory, eft, 'pose', 32, (40, 40))
+    if subject in ('pose', 'animation'):
+        # Directional subjects select one azimuth. Animated ones advance
+        # once per frame of the 14-frame melee strike.
+        phase, other, count = ('pose', 'emblem', 32) if subject == 'pose' else ('emblem', 'pose', 14)
+        clips.pop(other, None)
+        meta['phases'].pop(other, None)
+        clips[phase] = encode_layer(directory, eft, phase, count, (40, 40))
     elif subject != 'emblem' or 'pose' in clips:
         raise ValueError(f'{eft}: expected an original animal painting for an emblem')
     elif 'emblem' not in clips:

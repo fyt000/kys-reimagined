@@ -336,6 +336,32 @@ class WugongPackingTests(unittest.TestCase):
                 pack_strike(directory, directory, 42, 'pose')
             self.assertEqual(read_packaged_clips(target), (meta, clips))
 
+    def test_animated_strike_replaces_static_views_and_keeps_each_spin_frame(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / '42.zip'
+            sprite = Image.new('RGBA', (16, 16), 'blue')
+            original = {phase: encode_clip([sprite], (4, 4), 2) for phase in (*PHASES, 'pose', 'meleeImpact')}
+            build_wugong_package(target, 42, original)
+            for i in range(10):
+                sprite.save(directory / f'42-strike-{i}.png')
+            for i in range(14):
+                frame = Image.new('RGBA', (320, 320))
+                frame.paste('white', (96, 96, 224, 224))
+                frame.paste('red', (100 + 7 * i, 112, 115 + 7 * i, 200))
+                frame.save(directory / f'42-emblem-{i}.png')
+            pack_strike(directory, directory, 42, 'animation')
+            meta, clips = read_packaged_clips(target)
+            self.assertNotIn('pose', meta['phases'])
+            self.assertEqual(clips['meleeImpact'], original['meleeImpact'])
+            frames, pivots = clips['emblem']
+            self.assertIsInstance(frames, HiDpiFrames)
+            self.assertEqual(len(set(frames)), 14)
+            self.assertEqual(len(set(pivots)), 1)
+            self.assertEqual(meta['phases']['emblem']['count'], 14)
+            pack_strike(directory, directory, 42, 'animation')
+            self.assertEqual(read_packaged_clips(target), (meta, clips))
+
     def test_emblem_migration_keeps_the_original_painting_across_rebakes(self):
         with TemporaryDirectory() as temp:
             directory = Path(temp)
