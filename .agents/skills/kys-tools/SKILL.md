@@ -6,9 +6,8 @@ description: Find, run or extend KYS Reimagined developer commands for game data
 # KYS developer tools
 
 Run `python -m tools --help` from the checkout root to find a command. Use
-`uv run --frozen python -m tools COMMAND --help` for its options with the worktree’s dependencies. Check the
+`python -m tools COMMAND --help` for its options. Check the
 [tools guide](../../../tools/README.md) for dependencies, output paths and how to add commands.
 
-Use the [test selection guide](../../../tools/README.md#choosing-tests) to run just the affected fixtures for an isolated tool edit. For command dispatch, run
-`uv run --frozen --extra test python -m unittest discover -s tests -p 'test_tools.py' -k ToolTests`.
+Use the [test selection guide](../../../tools/README.md#choosing-tests) to run just the affected fixtures for an isolated tool edit. For command dispatch, run the [ToolTests example](../../../tools/README.md#setup).
 Keep fixtures independent of current game balance, installed services and player saves.
