@@ -71,7 +71,7 @@ void BattleFighterView::classic(FPoint anchor, FPoint factor, Rect source, int w
 }
 
 BattleFighterShadow BattleSceneRenderCommon::fighterShadow(
-    const TextureWarpper& tex, const KysChess::FighterPose& pose, float altitude)
+    const TextureWarpper& tex, const KysChess::FighterPose& pose, float altitude, const BattleFootworkPose* motion)
 {
     const auto crop = pose.shadowBounds(tex.logicalBounds(tex.shadowFootprint().solidBounds), tex.dx, tex.dy);
     const auto anchor = pose.anchor(tex.dx, tex.dy);
@@ -83,11 +83,20 @@ BattleFighterShadow BattleSceneRenderCommon::fighterShadow(
     // than the estimated footprint so it reads clearly under a single boot.
     KysChess::BattleFootContact contact{0, 12.f,
         pose.footCount ? std::clamp(1.f - altitude / 40.f, 0.f, 1.f) : 0.f, .72f};
+    auto ground = pose.feet;
+    if (motion)
+    {
+        for (int i = 0; i < pose.footCount; ++i)
+        {
+            ground[i] = motion->ground(i);
+            contact.pressure[i] = 1 - std::clamp(motion->lift(i) / 9.f, 0.f, .8f);
+        }
+    }
     if (pose.footCount) contact.groundDown = {0, 1};
     if (pose.footCount == 2)
     {
         contact.otherSole = {pose.feet[1].x - foot.x, pose.feet[1].y - foot.y};
-        contact.otherGround = contact.otherSole;
+        contact.otherGround = {ground[1].x - ground[0].x, ground[1].y - ground[0].y};
     }
     // The color frame can contain an extra painted arc. Only the physical
     // plane includes the weapon without also casting that arc on the floor.
@@ -97,7 +106,8 @@ BattleFighterShadow BattleSceneRenderCommon::fighterShadow(
         .source = tex.atlasCrop(atlas, crop),
         .region = {crop.x * pose.scale - anchor.x - foot.x, crop.y * pose.scale - anchor.y - foot.y + lift,
             crop.w * pose.scale, crop.h * pose.scale},
-        .lift = altitude + lift,
+        .ground = ground,
+        .lift = altitude + lift + (motion && !motion->articulation ? std::max(0.f, motion->rise) : 0.f),
         .contact = contact,
     };
 }
@@ -231,8 +241,24 @@ std::pmr::vector<Pointf> BattleSceneRenderCommon::fighterFeet(const std::pmr::ve
     return feet;
 }
 
+Pointf BattleFighterProjection::stepDirection(Pointf actor, Pointf heading) const
+{
+    heading.normXYTo(1);
+    if (!eye) return {heading.x, heading.y * .5f};
+    // Project the ground tangent onto the upright billboard. Bound the
+    // foreshortening when orbiting close to or directly above a fighter.
+    const auto dot = [](Pointf a, Pointf b) { return a.x * b.x + a.y * b.y; };
+    const auto ray = actor - *eye;
+    const float depth = std::max(1.f, dot(ray, forward()));
+    const float along = dot(heading, forward()) / depth;
+    Pointf local{dot(heading, right) - dot(ray, right) * along, ray.z * along};
+    if (local.norm() > 1.2f) local.normTo(1.2f);
+    return local;
+}
+
 Pointf BattleFighterProjection::contactOffset(const KysChess::FighterPose& pose,
-    std::span<const KysChess::FighterRun> runs, int dx, int dy, Pointf actor, Pointf contact, Pointf direction) const
+    std::span<const KysChess::FighterRun> runs, int dx, int dy, Pointf actor, Pointf contact, Pointf direction,
+    const BattleFootworkPose* motion) const
 {
     const auto dot = [](Pointf a, Pointf b) { return a.x * b.x + a.y * b.y; };
     auto relative = contact - actor;
@@ -253,7 +279,26 @@ Pointf BattleFighterProjection::contactOffset(const KysChess::FighterPose& pose,
     const auto local = [&](Pointf p) -> SDL_FPoint {
         return {dot(p, right), (eye ? 0.f : p.y * .5f) - p.z};
     };
-    const auto shift = KysChess::fighterContactOffset(pose, runs, dx, dy, local(relative), local(direction));
+    auto hit = local(relative);
+    auto tangent = local(direction);
+    if (motion)
+    {
+        // Test against the original opaque runs in guard space. Most hits
+        // are on the rigid upper body, for which this inverse is exact.
+        const auto origin = motion->upper({});
+        const auto unrotate = [&](float x, float y) {
+            return FPoint{x * motion->cosine + y * motion->sine, y * motion->cosine - x * motion->sine};
+        };
+        hit = unrotate(hit.x - origin.x, hit.y - origin.y);
+        tangent = unrotate(tangent.x, tangent.y);
+    }
+    auto shift = KysChess::fighterContactOffset(pose, runs, dx, dy, hit, tangent);
+    if (motion && (shift.x || shift.y))
+    {
+        const auto point = motion->transform({hit.x + shift.x, hit.y + shift.y});
+        const auto from = local(relative);
+        shift = {point.x - from.x, point.y - from.y};
+    }
     // Keep the effect at its own depth and scale when applying the correction.
     return (right * shift.x - Pointf{0, 0, shift.y}) * (1.f / depthRatio);
 }
@@ -267,7 +312,7 @@ void BattleSceneRenderCommon::resolveContacts(std::span<const BattlePreparedActo
         const auto& tex = *actor->tex;
         const auto* pose = tex.fighterPose();
         if (!pose) return {};
-        return view.contactOffset(*pose, tex.fighterRuns(), tex.dx, tex.dy, actor->position, contact, direction);
+        return view.contactOffset(*pose, tex.fighterRuns(), tex.dx, tex.dy, actor->position, contact, direction, actor->motion());
     };
     for (auto& effect : effects)
     {
@@ -359,6 +404,13 @@ void BattleSceneRenderCommon::prepareActorSprites(
             .castsShadow = !isCorpse,
             .deadPose = deadPose,
         });
+        const auto& motion = presentation.footwork;
+        if (!isFormationPreview && !battleEnded && motion.weight > 0 && tex->fighterPose())
+        {
+            const bool facesRight = faceTowards == Towards_RightUp || faceTowards == Towards_RightDown;
+            out.back().footwork = BattleFootworkPose::sample(motion, view.stepDirection(sortPos, facing),
+                facesRight, *tex->fighterPose(), tex->fighterRuns(), tex->dx, tex->dy);
+        }
     }
     resolveContacts(out, attackEffects, airTearing, view);
     prepareLights(units, attackEffects, groundSlams, areaEffects, isFormationPreview);

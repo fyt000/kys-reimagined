@@ -104,6 +104,7 @@ private:
         int unitId = -1;
         Texture* texture{};
         TextureWarpper* tex{};
+        const BattleFootworkPose* footwork{};
         float spriteScale = 1.0f;
         Pointf anchor;
         Pointf sortAnchor;

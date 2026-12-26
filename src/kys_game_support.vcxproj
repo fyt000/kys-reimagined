@@ -19,6 +19,7 @@
     <ClCompile Include="BattleAtmosphere.cpp" />
     <ClCompile Include="BattleAtmosphereRenderer.cpp" />
     <ClCompile Include="BattleFogOfWar.cpp" />
+    <ClCompile Include="BattleFootwork.cpp" />
     <ClCompile Include="BattleGroundSlam.cpp" />
     <ClCompile Include="BattleLogPresenter.cpp" />
     <ClCompile Include="BattleLogView.cpp" />

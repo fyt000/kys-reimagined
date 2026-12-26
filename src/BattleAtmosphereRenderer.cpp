@@ -14,10 +14,12 @@ void collectPaperContacts(std::span<const KysChess::BattlePaperSilhouetteCaster>
         if (caster.contact.strength <= 0 || caster.opacity <= 0) continue;
         auto quad = KysChess::BattleAtmosphere::paperContactShadow(caster, mask);
         quads.push_back(quad);
+        quads.back().color.a *= caster.contact.pressure[0];
         const auto other = caster.contact.otherGround;
         if (other.x == 0 && other.y == 0) continue;
         for (auto& x : quad.wx) x += other.x;
         for (auto& y : quad.wy90) y += other.y;
+        quad.color.a *= caster.contact.pressure[1];
         quads.push_back(quad);
     }
 }

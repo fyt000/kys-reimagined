@@ -189,6 +189,7 @@ struct BattleFootContact
     SDL_FPoint otherGround{};
     // How one painted unit below a sole advances along the floor toward the camera.
     SDL_FPoint groundDown{};
+    std::array<float, 2> pressure{1, 1};
     bool needsStance(float bottom) const
     {
         return otherSole.x != 0 || (bottom < 0 && (groundDown.x != 0 || groundDown.y != 0));

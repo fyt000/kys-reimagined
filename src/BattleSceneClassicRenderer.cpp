@@ -544,7 +544,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     classic_shadow_casters_.clear();
     auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity,
         std::optional<int> phase, bool animatedActor,
-        float altitude = 0.0f) {
+        float altitude = 0.0f, const BattleFootworkPose* motion = nullptr) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
         const int frameIdx = phase
@@ -554,11 +554,11 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         if (!rawTex) return;
         if (const auto* pose = animatedActor ? tex->fighterPose() : nullptr)
         {
-            const auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, altitude);
+            const auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, altitude, motion);
             const auto& r = shadow.region;
             classic_shadow_casters_.push_back({
                 .texture = shadow.texture, .srcRect = shadow.source,
-                .footX = footX + pose->feet[0].x, .footY = footY + pose->feet[0].y,
+                .footX = footX + shadow.ground[0].x, .footY = footY + shadow.ground[0].y,
                 .dx = -r.x, .dy = -r.y, .scaledW = r.w, .scaledH = r.h,
                 .opacity = opacity, .contact = shadow.contact, .clampRootToGround = !pose->footCount,
                 .altitude = shadow.lift,
@@ -607,7 +607,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             1.0f,
             std::nullopt,
             true,
-            static_cast<float>(actor.position.z));
+            actor.position.z, actor.motion());
     }
     ctx.atmosphere.updateCastShadows(
         kitPlan, cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);
@@ -681,6 +681,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         ClassicDrawInfo info;
         info.unitId = actor.castsShadow ? unit.id : -1;
         info.tex = actor.tex;
+        info.footwork = actor.motion();
         if (const auto* pose = actor.tex->fighterPose(); pose && actor.castsShadow) info.scale = pose->scale;
         info.p = actor.position;
         info.color = actor.color;
@@ -872,13 +873,16 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         ground_indices_.clear();
         spriteBatchTex = nullptr;
     };
-    auto pushSpriteBatch = [&](Texture* tex, std::span<const SDL_Vertex> verts, std::span<const int> idx) {
-        if (!tex || verts.empty() || idx.empty()) return;
+    auto bindSpriteBatch = [&](Texture* tex) {
         if (tex != spriteBatchTex)
         {
             flushSpriteBatch();
             spriteBatchTex = tex;
         }
+    };
+    auto pushSpriteBatch = [&](Texture* tex, std::span<const SDL_Vertex> verts, std::span<const int> idx) {
+        if (!tex || verts.empty() || idx.empty()) return;
+        bindSpriteBatch(tex);
         const int base = static_cast<int>(ground_vertices_.size());
         ground_vertices_.insert(ground_vertices_.end(), verts.begin(), verts.end());
         for (const int i : idx) ground_indices_.push_back(base + i);
@@ -960,8 +964,10 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             if (const auto* pose = d.tex->fighterPose())
             {
                 const auto body = pose->torso();
-                torso = {renderWorldX(d.p.x) + body.x,
-                    renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)) - body.y - body.h, body.w, body.h};
+                Pointf center{body.x + body.w * .5f, -body.y - body.h * .5f};
+                if (d.footwork) center = d.footwork->transform(center);
+                torso = {renderWorldX(d.p.x) + center.x - body.w * .5f,
+                    renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)) + center.y - body.h * .5f, body.w, body.h};
             }
             if (torso.x < w && torso.x + torso.w > 0 && torso.y < h && torso.y + torso.h > 0)
                 torsos.add(torso);
@@ -1002,7 +1008,18 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             const float top = static_cast<float>(renderPosition.y - d.tex->dy);
             const float right = left + static_cast<float>(int(d.tex->w * scalex));
             const float bottom = top + static_cast<float>(int(d.tex->h * zoomY));
-            if (right <= 0 || bottom <= 0 || left >= w || top >= h) continue;
+            const float padding = d.footwork ? 64.f : 0.f;
+            if (right <= -padding || bottom <= -padding || left >= w + padding || top >= h + padding) continue;
+            if (d.footwork)
+            {
+                bindSpriteBatch(rawTex);
+                auto color = d.color;
+                color.a = d.alpha;
+                ctx.lightingRenderer.drawFootwork(*d.tex, fog, *d.footwork, d.p,
+                    {float(renderWorldX(d.p.x)), float(renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)))},
+                    nullptr, {ground_vertices_, ground_indices_, flushSpriteBatch, color});
+                continue;
+            }
             const float invW = 1.0f / static_cast<float>(rawTex->w);
             const float invH = 1.0f / static_cast<float>(rawTex->h);
             const float u0 = static_cast<float>(src.x) * invW;

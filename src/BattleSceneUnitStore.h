@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_BATTLE_SCENE_UNIT_STORE_H
 #define KYS_SRC_BATTLE_SCENE_UNIT_STORE_H
 
+#include "BattleFootwork.h"
 #include "BattlePostBattleSummary.h"
 #include "Point.h"
 #include "battle/BattleRuntimeSession.h"
@@ -37,6 +38,7 @@ struct BattleSceneUnitPresentationState
     float classicRoleInfoAnchorZ{};
     float paperRoleInfoAnchorZ{};
     mutable PaperFacingState paperFacing;
+    BattleFootwork footwork;
     int combatRevealFrames{ };
     int previousHp{};
     float hpTrail{};
@@ -87,6 +89,7 @@ public:
 
 private:
     const KysChess::Battle::BattleRuntimeSession* runtime_session_ = nullptr;
+    int presentation_frame_{};
     std::vector<BattleSceneUnitPresentationState> presentation_;
 };
 

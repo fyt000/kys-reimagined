@@ -72,6 +72,7 @@ private:
         size_t insertionOrder{};
         int unitId = -1;
         TextureWarpper* tex{};
+        const BattleFootworkPose* footwork{};
         Pointf p;
         Color color{255, 255, 255, 255};
         std::uint8_t alpha = 255;

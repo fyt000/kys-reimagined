@@ -71,6 +71,9 @@ struct BattlePreparedActorSprite
     float roleInfoAnchorZ{};
     bool castsShadow{};
     bool deadPose{};
+    std::optional<BattleFootworkPose> footwork;
+
+    const BattleFootworkPose* motion() const { return footwork ? &*footwork : nullptr; }
 };
 
 struct BattleFighterShadow
@@ -79,6 +82,7 @@ struct BattleFighterShadow
     Rect source;
     // Source area in game units relative to the support point, y down.
     SDL_FRect region;
+    std::array<FPoint, 2> ground{};
     float lift{};
     KysChess::BattleFootContact contact;
 };
@@ -89,8 +93,9 @@ struct BattleFighterProjection
     std::optional<Pointf> eye;
     Pointf right{1, 0};
     Pointf forward() const { return {-right.y, right.x}; }
+    Pointf stepDirection(Pointf actor, Pointf heading) const;
     Pointf contactOffset(const KysChess::FighterPose& pose, std::span<const KysChess::FighterRun> runs,
-        int dx, int dy, Pointf actor, Pointf contact, Pointf direction) const;
+        int dx, int dy, Pointf actor, Pointf contact, Pointf direction, const BattleFootworkPose* motion = nullptr) const;
 };
 
 class BattleSceneRenderCommon
@@ -98,7 +103,7 @@ class BattleSceneRenderCommon
 public:
     BattleFighterView* fighterView{};
     static BattleFighterShadow fighterShadow(const TextureWarpper& tex, const KysChess::FighterPose& pose,
-        float altitude);
+        float altitude, const BattleFootworkPose* motion);
     static std::pmr::vector<Pointf> fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors);
     void resetFogOfWar(BattleSceneMapState& map, int coordCount, int tileW);
     void updateFogOfWar(const BattleSceneUnitStore& units);

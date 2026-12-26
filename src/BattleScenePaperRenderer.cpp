@@ -1545,7 +1545,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     paper_shadow_casters_.clear();
     auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity,
-        std::optional<int> phase, bool clampRootToGround) {
+        std::optional<int> phase, bool clampRootToGround, const BattleFootworkPose* motion = nullptr) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
         const int frameIdx = phase
@@ -1555,12 +1555,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         if (!rawTex) return;
         if (const auto* pose = clampRootToGround ? nullptr : tex->fighterPose())
         {
-            auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, anchor.z);
+            auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, anchor.z, motion);
             const auto& r = shadow.region;
             const auto ground = [&](FPoint p) {
                 return BattleSceneRenderMath::paperSoleOnGround(cameraPosition, anchor, paperRight, p);
             };
-            const auto foot = pose->feet[0];
+            const auto foot = shadow.ground[0];
             const auto base = ground(foot);
             if (pose->footCount)
             {
@@ -1570,7 +1570,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             }
             if (pose->footCount == 2)
             {
-                const auto delta = ground(pose->feet[1]) - base;
+                const auto delta = ground(shadow.ground[1]) - base;
                 shadow.contact.otherGround = {delta.x, delta.y};
             }
             paper_shadow_casters_.push_back({
@@ -1620,7 +1620,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (const auto& actor : preparedActors)
     {
         if (!actor.castsShadow) continue;
-        appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt, false);
+        appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt, false, actor.motion());
         if (auto* view = ctx.common.fighterView)
             view->paper(camera, actor.position, ctx.atmosphere.sunLight(), paper_shadow_casters_.back());
     }
@@ -1724,6 +1724,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const auto& unit = *actor.unit;
         PaperSprite sprite;
         sprite.tex = actor.tex;
+        sprite.footwork = actor.motion();
         sprite.anchor = actor.position;
         sprite.sortAnchor = actor.sortPosition;
         sprite.isRoleSprite = true;
@@ -2046,9 +2047,15 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                 : std::clamp(static_cast<int>(std::ceil(scaledH / maxCellSize)), 1, 8);
             const BattleFogOfWar* surfaceLighting = propLit ? &fog : nullptr;
             const bool needsWhiteMask = sprite.white > 0;
-            const bool rendered = renderPaperProjectedPlane(ctx.lightingRenderer, camera, texture, world, source,
-                columnCount, rowCount, color, surfaceLighting, needsWhiteMask);
-            if (!rendered) return;
+            if (sprite.footwork)
+            {
+                bindPaperMeshTexture(texture);
+                if (!ctx.lightingRenderer.drawFootwork(*sprite.tex, fog, *sprite.footwork, sprite.anchor, {}, &camera,
+                    {paper_mesh_batch_.vertices, paper_mesh_batch_.indices, [this] { flushPaperMeshBatch(); }, color}))
+                    return;
+            }
+            else if (!renderPaperProjectedPlane(ctx.lightingRenderer, camera, texture, world, source,
+                columnCount, rowCount, color, surfaceLighting, needsWhiteMask)) return;
             if (sprite.unitId >= 0)
             {
                 if (!sprite.white && ctx.sceneUnits.requireRuntimeUnit(sprite.unitId).alive
@@ -2058,8 +2065,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                     const auto solid = sprite.tex->logicalBounds(sprite.tex->shadowFootprint().solidBounds);
                     const auto r = pose ? pose->torso()
                                         : BattleSceneRenderMath::fighterTorso(solid, float(sprite.tex->dx), top);
-                    const auto a = camera.project(localPoint(r.x, r.y + r.h));
-                    const auto b = camera.project(localPoint(r.x + r.w, r.y));
+                    const auto torsoPoint = [&](float x, float z) {
+                        const auto p = sprite.footwork ? sprite.footwork->transform({x, -z}) : Pointf{x, -z};
+                        return camera.project(localPoint(p.x, -p.y));
+                    };
+                    const auto a = torsoPoint(r.x, r.y + r.h);
+                    const auto b = torsoPoint(r.x + r.w, r.y);
                     if (a.z > camera.getNearPlane() && b.z > camera.getNearPlane()
                         && a.x < sceneW && b.x > 0 && a.y < sceneH && b.y > 0)
                         torsos.add({a.x, a.y, b.x - a.x, b.y - a.y});
@@ -2085,7 +2096,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
                           (bounds->maxX - bounds->minX) * scaleX, (bounds->maxY - bounds->minY) * scaleY } });
                 }
             }
-            if (sprite.unitId >= 0 && sprite.white == 0 && hasCombatLights)
+            if (sprite.unitId >= 0 && sprite.white == 0 && hasCombatLights && !sprite.footwork)
             {
                 // Flush the Paper batch only when the actor is actually lit and about to draw an additive layer.
                 ctx.lightingRenderer.drawPaperActor(

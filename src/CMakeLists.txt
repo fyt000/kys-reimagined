@@ -383,6 +383,7 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/BattleAirTearingUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleVfxUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleSceneUnitStoreUnitTests.cpp"
+    "${KYS_ROOT}/tests/BattleFootworkUnitTests.cpp"
     "${KYS_ROOT}/tests/PointerInputUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleSceneControlsUnitTests.cpp"
     "${KYS_ROOT}/tests/BattlePieceInspectorUnitTests.cpp"

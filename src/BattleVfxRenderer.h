@@ -13,6 +13,7 @@ struct TextureWarpper;
 struct BattleGroundSlamWave;
 struct BattleProjectileShadow;
 struct BattleAttackEffect;
+struct BattleFootworkPose;
 class Camera;
 
 class BattleSceneRenderCommon;
@@ -92,6 +93,18 @@ void drawBattleProjectileShadow(const BattleProjectileShadow& shadow,
 class BattleLightingRenderer
 {
 public:
+    // A moving fighter and its additive lighting must use exactly the same
+    // projected triangles, including Paper's near-plane intersections.
+    struct ActorBatch
+    {
+        std::vector<SDL_Vertex>& vertices;
+        std::vector<int>& indices;
+        std::function<void()> flush;
+        Color color;
+    };
+    bool drawFootwork(TextureWarpper& texture, const BattleFogOfWar& lighting, const BattleFootworkPose& motion,
+        Pointf anchor, FPoint screenAnchor, const Camera* camera, ActorBatch batch);
+
     void drawSurface(Texture* texture, const BattleFogOfWar& lighting,
         std::span<const Pointf> world, std::span<const FPoint> destination,
         std::span<const FPoint> source, std::span<const int> indices,
@@ -109,6 +122,11 @@ public:
         const std::function<void()>& beforeDraw = {});
 
 private:
+    template <typename Project>
+    bool submitActor(TextureWarpper& texture, int frameIndex, const Project& project, float clipDepth,
+        bool clip, bool anyDiffuse, bool anyScatter, const std::function<void()>& beforeDraw,
+        const ActorBatch* batch = nullptr);
+
     template <typename Project>
     void drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting, Pointf anchor, Pointf right,
         const Project& project, std::uint8_t alpha, float cellSize,

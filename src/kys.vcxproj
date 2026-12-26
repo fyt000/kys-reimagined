@@ -77,6 +77,7 @@
     <ClInclude Include="PaperCameraControlMath.h" />
     <ClInclude Include="BattleSceneHades.h" />
     <ClInclude Include="BattleFogOfWar.h" />
+    <ClInclude Include="BattleFootwork.h" />
     <ClInclude Include="BattleAirTearing.h" />
     <ClInclude Include="BattleAtmosphere.h" />
     <ClInclude Include="BattleAtmosphereRenderer.h" />

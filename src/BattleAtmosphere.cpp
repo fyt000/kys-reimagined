@@ -1884,15 +1884,17 @@ void BattleAtmosphere::appendClassicContactShadowQuad(
     const float alpha = caster.contact.strength * caster.opacity;
     const SDL_FColor col = maskMode ? SDL_FColor{0, 0, 0, .68f * alpha}
                                     : SDL_FColor{.04f, .05f, .08f, caster.contact.opacity * alpha};
-    auto contact = [&](float x, float y) {
+    auto contact = [&](float x, float y, float pressure) {
         if (x + rx < 0.f || x - rx > viewW || y + ry < 0.f || y - ry > viewH) return;
+        auto tint = col;
+        tint.a *= pressure;
         pushQuad(vertices, indices,
             {x - rx, y - ry}, {x + rx, y - ry}, {x + rx, y + ry}, {x - rx, y + ry},
-            {kRadialU0, 0.f}, {kRadialU1, 0.f}, {kRadialU1, 1.f}, {kRadialU0, 1.f}, col);
+            {kRadialU0, 0.f}, {kRadialU1, 0.f}, {kRadialU1, 1.f}, {kRadialU0, 1.f}, tint);
     };
-    contact(caster.footX + caster.contact.offset, caster.footY);
+    contact(caster.footX + caster.contact.offset, caster.footY, caster.contact.pressure[0]);
     const auto other = caster.contact.otherGround;
-    if (other.x != 0 || other.y != 0) contact(caster.footX + other.x, caster.footY + other.y);
+    if (other.x != 0 || other.y != 0) contact(caster.footX + other.x, caster.footY + other.y, caster.contact.pressure[1]);
 }
 
 BattleGroundQuad BattleAtmosphere::paperContactShadow(const BattlePaperSilhouetteCaster& caster, bool maskMode)

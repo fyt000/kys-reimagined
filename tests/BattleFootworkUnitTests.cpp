@@ -1,0 +1,369 @@
+#include "BattleFootwork.h"
+#include "BattleRuntimeStateTestHelpers.h"
+#include "BattleSceneRenderCommon.h"
+#include "BattleSceneTestRuntimeFixture.h"
+#include "BattleVfxRenderer.h"
+#include "Camera.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+using namespace KysChess;
+using namespace KysChess::Battle;
+
+FighterPose stance(float width = 42)
+{
+    FighterPose pose{1};
+    pose.footCount = 2;
+    pose.feet = {{{width * .5f, 0}, {-width * .5f, -12}}};
+    return pose;
+}
+
+BattleFootwork stride(float phase, bool fast = false)
+{
+    return {.distance = phase * 108, .period = 108, .weight = 1, .fast = fast};
+}
+
+TEST_CASE("Footwork needs a sustained approach and room before contact", "[battle][footwork]")
+{
+    BattleRuntimeState runtime;
+    runtime.movement.config.tileWidth = 48;
+    BattleRuntimeUnitRecord enemy;
+    enemy.id = 4;
+    enemy.team = 1;
+    enemy.motion.position = {640, 0};
+    runtime.units.append(std::move(enemy));
+    auto& target = runtime.units.require(4);
+    BattleRuntimeUnitRecord unit;
+    unit.movement.targetId = 4;
+    unit.reach = 100;
+    BattleFootwork motion;
+    const auto advance = [&](float dx) {
+        unit.motion.position.x += dx;
+        unit.stride.advance({dx, 0}, runtime.movement.config.tileWidth);
+        motion.advance(unit, runtime);
+    };
+    const auto pause = [&] {
+        unit.stride.pause();
+        motion.advance(unit, runtime);
+    };
+
+    SECTION("Opposing corrections, a stop and an in-range backstep stay in guard")
+    {
+        for (int i = 0; i < 10; ++i)
+        {
+            advance(8);
+            advance(-8);
+        }
+        advance(16);
+        pause();
+        advance(16);
+        CHECK(motion.distance < 0);
+        advance(8);
+        CHECK(motion.weight == 0);
+        advance(12);
+        CHECK(motion.weight > 0);
+        for (int i = 0; i < 10; ++i)
+        {
+            unit.motion.position.x -= 6;
+            pause();
+            CHECK(motion.weight == 0);
+        }
+    }
+    SECTION("Do not begin a last-moment step toward an incoming attack")
+    {
+        target.motion.position.x = 184;
+        for (int i = 0; i < 5; ++i)
+        {
+            target.motion.position.x -= 8;
+            advance(8);
+            CHECK(motion.distance < 0);
+        }
+    }
+    SECTION("A retreating enemy just beyond reach can still lead a long pursuit")
+    {
+        target.motion.position.x = 108;
+        for (int i = 0; i < 7; ++i)
+        {
+            target.motion.position.x += 8;
+            advance(8);
+            CHECK((motion.weight > 0) == (i == 6));
+        }
+        advance(8);
+        CHECK(motion.weight == 0);
+    }
+    SECTION("Two footfalls cover three tiles independent of playback speed")
+    {
+        advance(12);
+        advance(12);
+        for (int i = 0; i < 6; ++i) advance(12);
+        CHECK(motion.distance / motion.period == Catch::Approx(.5));
+        unit.motion.movementDashFrames = 5;
+        pause();
+        CHECK(motion.distance / motion.period == Catch::Approx(.5));
+        pause();
+        CHECK(motion.weight == 0);
+    }
+    SECTION("A rapid movement dash returns to stepping when it slows")
+    {
+        for (int i = 4; i >= 0; --i)
+        {
+            unit.motion.movementDashFrames = i;
+            advance(32);
+            REQUIRE(motion.fast);
+            CHECK(motion.distance / motion.period == Catch::Approx((4 - i) * .25));
+        }
+        advance(6);
+        CHECK_FALSE(motion.fast);
+        CHECK(motion.weight == 0);
+        advance(6);
+        CHECK(motion.weight > 0);
+    }
+    SECTION("Combat, displacement and lost targets break the stride immediately")
+    {
+        advance(12);
+        advance(12);
+        advance(12);
+        REQUIRE(motion.weight > 0);
+        SECTION("windup") { unit.pendingCast.emplace(); }
+        SECTION("attack") { unit.animation.actType = 0; }
+        SECTION("attack dash") { unit.animation.operation = BattleOperationType::Dash; }
+        SECTION("forced movement") { unit.motion.knockbackFrames = 1; }
+        SECTION("recovery") { unit.motion.postDashRetreatFrames = 1; }
+        SECTION("airborne") { unit.motion.position.z = 8; }
+        SECTION("control") { Test::seedStatusClock(unit.status, BattleStatusKind::Stun, 4); }
+        SECTION("feigned death") { unit.alive = false; unit.feignedDeathFrames = 5; }
+        SECTION("death") { unit.alive = false; }
+        SECTION("lost target") { unit.movement.targetId = -1; }
+        SECTION("defeated target") { target.alive = false; }
+        advance(12);
+        CHECK(motion.distance < 0);
+        CHECK(motion.weight == 0);
+    }
+}
+
+TEST_CASE("Alternating steps preserve the original upper body and mirrored foot order", "[battle][footwork]")
+{
+    const auto pose = stance();
+    const auto mirrored = mirrorFighterPose(pose);
+    for (int i = 0; i <= 32; ++i)
+    {
+        const auto motion = stride(i / 32.f);
+        const auto a = BattleFootworkPose::sample(motion, {1, 0}, true, pose, {}, 0, 0);
+        const auto b = BattleFootworkPose::sample(motion, {-1, 0}, false, mirrored, {}, 0, 0);
+        REQUIRE(a.articulation == 1);
+        const Pointf face{2, -105}, neck{1, -89}, blade{61, -68};
+        for (const auto point : {face, blade})
+            CHECK((a.transform(point) - a.transform(neck)).norm() == Catch::Approx((point - neck).norm()).margin(.001));
+        for (int foot = 0; foot < 2; ++foot)
+        {
+            const auto p = a.transform(a.legs[foot].sole);
+            CHECK(a.ground(foot).x == Catch::Approx(p.x));
+            CHECK(a.ground(foot).y == Catch::Approx(p.y + a.legs[foot].lift).margin(.001));
+            CHECK(a.ground(foot).x == Catch::Approx(-b.ground(foot).x).margin(.001));
+            CHECK(a.ground(foot).y == Catch::Approx(b.ground(foot).y).margin(.001));
+        }
+        if (i == 0 || i == 16)
+        {
+            const int support = i == 0 ? 1 : 0;
+            CHECK(a.legs[support].lift == 0);
+            CHECK(a.legs[1 - support].lift > 5);
+        }
+    }
+}
+
+TEST_CASE("A continuous robe limits stride and only a fast glide leaves echoes", "[battle][footwork]")
+{
+    std::vector<FighterRun> cloth;
+    for (int16_t y = 104; y < 118; ++y) cloth.push_back({y, 26, 54});
+    const auto pose = stance(32);
+    const auto free = BattleFootworkPose::sample(stride(.25f), {1, 0}, true, pose, {}, 40, 120);
+    const auto robe = BattleFootworkPose::sample(stride(.25f), {1, 0}, true, pose, cloth, 40, 120);
+    CHECK(robe.ground(0).x < free.ground(0).x);
+    auto one = stance();
+    one.footCount = 1;
+    for (auto guard : {one, stance(9)})
+    {
+        const auto glide = BattleFootworkPose::sample(stride(.5f), {1, 0}, true, guard, {}, 0, 0);
+        CHECK(glide.articulation == 0);
+        CHECK(glide.echo == 0);
+        CHECK(glide.rise > 4);
+    }
+    const auto burst = BattleFootworkPose::sample(stride(.5f, true), {1, 0}, true, pose, {}, 0, 0);
+    CHECK(burst.articulation == 0);
+    CHECK(burst.echo > 0);
+    CHECK(burst.echo < .3f);
+}
+
+TEST_CASE("A paused scene holds the stride and a new battle starts from its own formation", "[battle][footwork]")
+{
+    BattleSceneTest::StoreFixture scene({BattleSceneTest::makeSetupUnit(2, 0, 4, 7, {240, 300})});
+    CHECK(scene.store.requirePresentation(2).footwork.previous.x == 240);
+    scene.store.requirePresentation(2).footwork = stride(.35f);
+    scene.store.synchronizeRuntimeUnits();
+    scene.store.resetPaperFacing();
+    CHECK(scene.store.requirePresentation(2).footwork.distance == Catch::Approx(.35f * 108));
+    scene.store.initialize(scene.session);
+    CHECK(scene.store.requirePresentation(2).footwork.distance < 0);
+    CHECK(scene.store.requirePresentation(2).footwork.previous.y == 300);
+    CHECK(scene.session.runtime().movement.frame == 0);
+}
+
+TEST_CASE("Camera projection and repeated draws leave stride progress alone", "[battle][footwork]")
+{
+    const Pointf anchor{340, 570};
+    const auto motion = stride(.35f);
+    const auto pose = stance();
+    const BattleFighterProjection classic;
+    CHECK(classic.stepDirection(anchor, {0, 4}).y == Catch::Approx(.5f));
+    for (float theta : {0.f, .9f, 1.8f, 3.14f})
+    {
+        const auto eye = anchor + Pointf{400 * std::cos(theta), 400 * std::sin(theta), 200};
+        const Camera camera(eye, anchor, 1280, 720, 60, 8);
+        const BattleFighterProjection view{eye, camera.right()};
+        const auto dir = view.stepDirection(anchor, view.forward());
+        CHECK(dir.x == Catch::Approx(0).margin(.001));
+        CHECK(dir.y == Catch::Approx(-.5f).margin(.001));
+        CHECK(view.stepDirection(anchor, camera.right()).x == Catch::Approx(1));
+        const auto a = BattleFootworkPose::sample(motion, dir, true, pose, {}, 0, 0);
+        const auto b = BattleFootworkPose::sample(motion, dir, true, pose, {}, 0, 0);
+        CHECK((a.transform({6, -20}) - b.transform({6, -20})).norm() == 0);
+    }
+}
+
+TEST_CASE("A contact on the leaning upper body hits the same painted edge", "[battle][footwork]")
+{
+    const auto pose = stance();
+    const auto step = BattleFootworkPose::sample(stride(.22f), {1, 0}, true, pose, {}, 25, 100);
+    std::vector<FighterRun> runs;
+    for (int16_t y = 0; y < 40; ++y) runs.push_back({y, 10, 40});
+    const BattleFighterProjection view;
+    // Target the center of an opaque row so the nearest point is directly
+    // along the shot, with no half-texel correction across its path.
+    const auto start = step.transform({-54, -80.5f});
+    const auto offset = view.contactOffset(pose, runs, 25, 100, {}, {start.x, 0, -start.y},
+        {step.cosine, 0, -step.sine}, &step);
+    const auto end = step.transform({-18, -80.5f});
+    CHECK(start.x + offset.x == Catch::Approx(end.x).margin(.01));
+    CHECK(start.y - offset.z == Catch::Approx(end.y).margin(.01));
+}
+
+TEST_CASE("Moving guards share atlas geometry across light passes and clip at the Paper near plane", "[battle][footwork]")
+{
+    SDL_Texture atlas{};
+    atlas.w = atlas.h = 512;
+    GroupInfo group;
+    group.fighterPoses.push_back(stance());
+    TextureWarpper tex;
+    tex.group_info_ = &group;
+    tex.num_ = 0;
+    tex.w = 112;
+    tex.h = 140;
+    tex.dx = 56;
+    tex.dy = 130;
+    tex.pixelsPerUnit = 2;
+    tex.tex[0] = &atlas;
+    tex.tex_rect[0] = {72, 16, 224, 280};
+    const auto step = BattleFootworkPose::sample(stride(.35f), {1, 0}, true, stance(), {}, tex.dx, tex.dy);
+    BattleFogOfWar fog;
+    BattleLightingRenderer renderer;
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    const BattleLightingRenderer::ActorBatch batch{vertices, indices, [] { FAIL("Unlit guards must stay batched"); },
+        {183, 91, 42, 255}};
+    const Pointf origin{2300, 2200};
+    const auto draw = [&](const Camera* camera) {
+        return renderer.drawFootwork(tex, fog, step, origin, {200, 210}, camera, batch);
+    };
+    SECTION("Two unchanged draws use identical positions and correctly rebased triangles")
+    {
+        REQUIRE(draw(nullptr));
+        const auto count = vertices.size();
+        const auto first = indices;
+        REQUIRE(count > 4);
+        REQUIRE(draw(nullptr));
+        REQUIRE(vertices.size() == 2 * count);
+        REQUIRE(indices.size() == 2 * first.size());
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const auto& a = vertices[i];
+            const auto& b = vertices[count + i];
+            REQUIRE(a.position.x == b.position.x);
+            REQUIRE(a.position.y == b.position.y);
+            REQUIRE(a.color.r == Catch::Approx(183.f / 255));
+        }
+        for (std::size_t i = 0; i < first.size(); ++i) REQUIRE(indices[first.size() + i] == count + first[i]);
+    }
+    SECTION("An oblique near plane cuts only the top of the fighter")
+    {
+        const Camera camera(origin + Pointf{0, -100, 100}, origin, 1280, 720, 60, 104);
+        REQUIRE(draw(&camera));
+        REQUIRE_FALSE(vertices.empty());
+        for (const auto& vertex : vertices)
+        {
+            REQUIRE(std::isfinite(vertex.position.x));
+            REQUIRE(std::isfinite(vertex.position.y));
+            REQUIRE(vertex.tex_coord.x >= 72.f / atlas.w);
+            REQUIRE(vertex.tex_coord.x <= 296.f / atlas.w);
+            REQUIRE(vertex.tex_coord.y > 16.f / atlas.h);
+            REQUIRE(vertex.tex_coord.y <= 296.f / atlas.h);
+        }
+        const Camera hidden(origin + Pointf{0, -100, 100}, origin, 1280, 720, 60, 200);
+        CHECK_FALSE(draw(&hidden));
+    }
+    SECTION("Only the lifted foot loses contact pressure")
+    {
+        const auto planted = BattleFootworkPose::sample(stride(0), {1, 0}, true, stance(), {}, tex.dx, tex.dy);
+        const auto shadow = BattleSceneRenderCommon::fighterShadow(tex, *tex.fighterPose(), 0, &planted);
+        CHECK(shadow.contact.pressure[0] < .5f);
+        CHECK(shadow.contact.pressure[1] == 1);
+        CHECK(shadow.contact.otherGround.x == Catch::Approx(planted.ground(1).x - planted.ground(0).x));
+    }
+    SECTION("The two trailing images are dimmer and share the fighter's tint")
+    {
+        const auto burst = BattleFootworkPose::sample(stride(.5f, true), {1, 0}, true, stance(), {}, tex.dx, tex.dy);
+        REQUIRE(renderer.drawFootwork(tex, fog, burst, origin, {200, 210}, nullptr, batch));
+        const auto count = vertices.size() / 3;
+        REQUIRE(count > 0);
+        const auto& farEcho = vertices.front();
+        const auto& nearEcho = vertices[count];
+        const auto& guard = vertices[count * 2];
+        CHECK(farEcho.color.a < nearEcho.color.a);
+        CHECK(nearEcho.color.a < guard.color.a);
+        CHECK(guard.color.a == 1);
+        CHECK(guard.color.r == nearEcho.color.r);
+        CHECK(farEcho.position.x < nearEcho.position.x);
+        CHECK(nearEcho.position.x < guard.position.x);
+    }
+}
+
+TEST_CASE("Footwork never folds the lower mesh on a wide, narrow or mirrored stance", "[battle][footwork]")
+{
+    for (float width : {12.f, 18.f, 32.f, 72.f})
+        for (const Pointf dir : {Pointf{1, 0}, Pointf{-.8f, -.85f}, Pointf{0, 1.2f}, Pointf{0, -1.2f}})
+            for (int frame = 0; frame < 24; ++frame)
+            {
+                auto pose = stance(width);
+                if (dir.x < 0) pose = mirrorFighterPose(pose);
+                const auto body = BattleFootworkPose::sample(stride(frame / 24.f), dir, dir.x >= 0, pose, {}, 0, 0);
+                float smallest = 100;
+                for (int y = -64; y < 8; y += 8)
+                    for (int x = -64; x < 64; x += 8)
+                    {
+                        const auto a = body.transform({float(x), float(y)});
+                        const auto b = body.transform({float(x + 8), float(y)});
+                        const auto c = body.transform({float(x + 8), float(y + 8)});
+                        const auto d = body.transform({float(x), float(y + 8)});
+                        const auto area = [](Pointf a, Pointf b) { return a.x * b.y - a.y * b.x; };
+                        smallest = std::min({smallest, area(b - a, c - a), area(c - a, d - a)});
+                    }
+                CAPTURE(width, dir.x, dir.y, frame);
+                REQUIRE(smallest > 0);
+            }
+}
+}

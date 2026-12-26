@@ -17,6 +17,7 @@ BattleSceneUnitPresentationState makeInitializedScenePresentationState(
 {
     BattleSceneUnitPresentationState unit;
     unit.unitId = runtimeUnit.id;
+    unit.footwork.previous = runtimeUnit.motion.position;
     unit.previousHp = runtimeUnit.vitals.hp;
     unit.hpTrail = static_cast<float>(runtimeUnit.vitals.hp);
     unit.wasMpFull = runtimeUnit.vitals.maxMp > 0 && runtimeUnit.vitals.mp >= runtimeUnit.vitals.maxMp;
@@ -63,7 +64,9 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
 {
     assert(runtime_session_);
     std::vector<int> addedUnitIds;
-    for (const auto& record : runtime_session_->runtime().units.all())
+    const auto& runtime = runtime_session_->runtime();
+    const bool advanced = std::exchange(presentation_frame_, runtime.movement.frame) != runtime.movement.frame;
+    for (const auto& record : runtime.units.all())
     {
         assert(record.id >= 0);
         const auto requiredSize = static_cast<std::size_t>(record.id + 1);
@@ -80,6 +83,7 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
         else
         {
             assert(state.unitId == record.id);
+            if (advanced) state.footwork.advance(record, runtime);
             state.updateHudMetrics(record.vitals.hp, record.vitals.maxHp, record.vitals.mp, record.vitals.maxMp);
         }
         // The commit consumes the pending cast, then advances actFrame before
