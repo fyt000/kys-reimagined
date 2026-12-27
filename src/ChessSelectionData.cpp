@@ -256,7 +256,7 @@ ChessPendingReward managementSynergyChoice(const ChessGameSession& session)
     assert(state.talent == ChessTalentId::Protagonist);
     ChessPendingReward pending{.kind = ChessRewardKind::Synergy};
     for (const auto& choice : chessProtagonistChoices(state, session.content()))
-        if (choice.teacherInstanceId < 0)
+        if (choice.teacherInstanceId < 0 && !choice.isSoloToggle())
             pending.options.push_back({choice.id, pending.kind, choice.comboId});
     return pending;
 }

@@ -1208,23 +1208,36 @@ UiAction ChessPreparationScreen::openLesson(int teacherId)
     };
 }
 
-void ChessPreparationScreen::protagonistActions(UiRect frame, bool canDiscipline, bool canLesson)
+bool ChessPreparationScreen::protagonistActions(UiRect frame)
 {
-    assert(canDiscipline || canLesson);
-    const auto lesson = canDiscipline && canLesson ? UiGeometry::takeRight(frame, (frame.w - 8) / 2, 8) : frame;
+    const auto& piece = *chessProtagonistPiece(session_.state());
+    const auto& hero = *piece.protagonist;
+    const bool canDiscipline = hero.disciplineId < 0;
+    const bool canSolo = hero.canToggleSolo(piece.star);
+    const bool canLesson = chessProtagonistHasLessonChoice(session_.state(), session_.content());
+    const auto lesson = (canDiscipline || canSolo) && canLesson ? UiGeometry::takeRight(frame, (frame.w - 8) / 2, 8) : frame;
     if (canDiscipline)
         button("hero-discipline", frame, "選定本門", menu(&Controller::chooseReward),
             { .tooltip = "任選劍客、拳師、奇門或刀客作為本門，選定後不可更改",
               .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark, .iconSize = 24 });
+    else if (canSolo)
+    {
+        const bool enabled = hero.soloEnabled();
+        button("hero-solo", frame, enabled ? "獨行 · 開" : "獨行 · 關",
+            command({.type = ChessActionType::ChooseReward, .rewardId = hero.soloActionId()}),
+            { .tooltip = "保留野球拳可加入獨行，學習絕招後退出。費用最高者優先獲得加成。",
+              .selected = enabled, .treatment = Treatment::Action, .color = enabled ? positive : gold,
+              .icon = Icon::Ultimate, .iconSize = 24 });
+    }
     if (canLesson)
     {
-        const auto& hero = *chessProtagonistPiece(session_.state())->protagonist;
         const char* title = hero.normal.teacherRoleId >= 0 ? "拜師學絕招"
             : hero.ultimate.teacherRoleId >= 0 ? "拜師學普攻" : "拜師學藝";
         button("hero-lesson", lesson, title, openLesson(),
             { .tooltip = "向二星以上同伴學習普攻或絕招，各限一次。只替換所選的一招，另一招不變。",
               .treatment = Treatment::Action, .color = gold, .icon = Icon::Cultivation, .iconSize = 24 });
     }
+    return canDiscipline || canSolo || canLesson;
 }
 
 void ChessPreparationScreen::pieceInspector()
@@ -1358,11 +1371,8 @@ void ChessPreparationScreen::pieceInspector()
         if (piece->protagonist)
         {
             const auto& hero = *piece->protagonist;
-            const bool canDiscipline = hero.disciplineId < 0;
-            const bool canLesson = chessProtagonistHasLessonChoice(session_.state(), session_.content());
-            if (canDiscipline || canLesson)
-                protagonistActions({x, bottom, width, 52}, canDiscipline, canLesson);
-            else if (hero.normal.teacherRoleId < 0 || hero.ultimate.teacherRoleId < 0)
+            if (protagonistActions({x, bottom, width, 52})) return;
+            if (hero.normal.teacherRoleId < 0 || hero.ultimate.teacherRoleId < 0)
             {
                 button("hero-status", { x, bottom, width, 52 }, "需二星同伴方能拜師", {},
                     { .tooltip = "小蝦米必出戰、不可出售；持有任一二星以上同伴（含候補）即可拜師學習普攻或絕招",
@@ -1824,8 +1834,8 @@ void ChessPreparationScreen::informationInspector()
         Color statusColor = context;
         const bool shopUnlocked = observation_.legendaryShopUnlocked;
         const bool canChoose = chessAllianceChoiceAvailable(state, content);
-        const bool canDiscipline = observation_.talent == ChessTalentId::Protagonist && chessProtagonistHasDisciplineChoice(state);
-        const bool canLesson = observation_.talent == ChessTalentId::Protagonist && chessProtagonistHasLessonChoice(state, content);
+        const UiRect actionFrame{x, inspector_.y + inspector_.h - 64, width, 52};
+        const bool hasHeroActions = observation_.talent == ChessTalentId::Protagonist && protagonistActions(actionFrame);
         switch (observation_.talent)
         {
         case ChessTalentId::DivineArms:
@@ -1913,7 +1923,7 @@ void ChessPreparationScreen::informationInspector()
         case ChessTalentId::Protagonist:
         {
             const auto& piece = *chessProtagonistPiece(state);
-            if (canDiscipline)
+            if (chessProtagonistHasDisciplineChoice(state))
             {
                 statusText = "尚未選定本門";
                 statusColor = gold;
@@ -1950,7 +1960,7 @@ void ChessPreparationScreen::informationInspector()
         }
 
         const auto presentation = buildChessTalentPresentation(cfg, observation_.talent);
-        const int actionReserve = (canChoose || canDiscipline || canLesson) ? 64 : 0;
+        const int actionReserve = (canChoose || hasHeroActions) ? 64 : 0;
         const int tableBottom = inspector_.y + inspector_.h - 12 - actionReserve;
         UiRect table{x, bodyTop, width, std::max(80, tableBottom - bodyTop)};
         ChessTalentTable facts(presentation, width, Type::body);
@@ -1965,10 +1975,8 @@ void ChessPreparationScreen::informationInspector()
         }
         else facts.draw(x, table.y);
         if (canChoose)
-            button("talent-combo", { x, inspector_.y + inspector_.h - 64, width, 52 }, "選擇加點羈絆", menu(&Controller::chooseReward),
+            button("talent-combo", actionFrame, "選擇加點羈絆", menu(&Controller::chooseReward),
                 { .tooltip = "選定後永久生效，無法更換", .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark });
-        else if (canDiscipline || canLesson)
-            protagonistActions({x, inspector_.y + inspector_.h - 64, width, 52}, canDiscipline, canLesson);
     }
 }
 

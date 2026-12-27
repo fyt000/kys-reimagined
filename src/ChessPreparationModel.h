@@ -53,7 +53,8 @@ inline bool chessProtagonistHasLessonChoice(
 inline bool chessTalentNeedsAttention(const ChessSessionState& state, const ChessGameContent& content)
 {
     return chessAllianceChoiceAvailable(state, content)
-        || (state.talent == ChessTalentId::Protagonist && !chessProtagonistChoices(state, content).empty());
+        || (state.talent == ChessTalentId::Protagonist && std::ranges::any_of(
+            chessProtagonistChoices(state, content), [](const auto& choice) { return !choice.isSoloToggle(); }));
 }
 
 inline std::string chessLateBloomerSelectionDescription(const ChessGameContent& content, const ChessSessionPiece& piece)

@@ -798,6 +798,9 @@ std::optional<ChessGameContent> ChessContentPreparation::finish()
         const auto* hero = content.role(ChessProtagonist::roleId);
         if (!hero || hero->Cost < 1 || hero->Cost > 5
             || std::ranges::contains(content.poolRoleIds(), hero->ID)
+            || !std::ranges::any_of(content.combos(), [](const ComboDef& combo) {
+                return combo.id == ChessProtagonist::soloComboId && combo.isAntiCombo && !combo.isNpcOnly;
+            })
             || !std::ranges::contains(content.balance().challenges, ChessProtagonist::challenge, &BalanceConfig::ChallengeDef::name)
             || !std::ranges::all_of(ChessProtagonist::disciplines, [&](int id) {
                 return std::ranges::contains(content.combos(), id, &ComboDef::id);
@@ -807,7 +810,7 @@ std::optional<ChessGameContent> ChessContentPreparation::finish()
             }))
         {
             emitChessDiagnostic(options_.diagnostics, ChessDiagnosticSeverity::Error, "入局",
-                "請檢查小蝦米的費用、各星武功、四種本門羈絆及五絕論劍設定。小蝦米不可加入棋池");
+                "請檢查小蝦米的費用、各星武功、四種本門、獨行羈絆及五絕論劍設定。小蝦米不可加入棋池");
             return std::nullopt;
         }
     }

@@ -148,6 +148,8 @@ std::string protagonistBattleFeedback(const ChessGameSession& session, const Che
         std::string text = "小蝦米突破三星！";
         if (hero.ultimate.comboId >= 0)
             text += std::format("\n絕招羈絆「{}」已生效！", comboDefinition(session.content(), hero.ultimate.comboId).name);
+        else if (hero.canToggleSolo(heroPiece->star))
+            text += "\n保留野球拳，可在整備開啟「獨行」。";
         return text;
     }
     return {};
@@ -842,11 +844,14 @@ UiTask<std::string> ChessGuiSessionAdapter::chooseProtagonistLesson(UiFlow& ui, 
             : std::format("{}（{}）", comboDefinition(content, choice.comboId).name, chessLessonTiming(piece.star, ultimate)),
             ChessUiStyle::context});
 
+        const bool losesSolo = ultimate && hero.soloEnabled() && choice.comboId != ChessProtagonist::soloComboId;
         if (!co_await confirmChessAction(ui, {
                 .title = std::format("向{}學習{}「{}」？", teacherName, slot, move),
                 .accept = "確認拜師",
                 .cancel = "再想想",
-                .description = std::format("{}\n{}只可學一次，確認後無法更改。", ultimate
+                .description = std::format("{}\n{}只可學一次，確認後無法更改。", losesSolo
+                    ? "換掉野球拳並退出獨行。改用新絕招的武功特效與開場內力。"
+                    : ultimate
                     ? "改用新絕招的武功特效與開場內力。小蝦米的勝場屬性成長仍加倍。"
                     : "普攻只繼承師父的攻擊形態、射程與彈速。", slot),
                 .facts = std::move(lessonFacts),

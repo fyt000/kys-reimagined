@@ -108,10 +108,12 @@ struct SeekBar : UiRegion
     }
 };
 
-bool isChoice(Action type)
+bool isChoice(const ChessAction& action)
 {
     using enum ChessActionType;
-    return type == ChooseReward || type == ChooseMap || type == BuyLegendaryEquipment
+    const auto type = action.type;
+    if (type == ChooseReward) return !action.rewardId.starts_with("solo:");
+    return type == ChooseMap || type == BuyLegendaryEquipment
         || type == AddBan || type == SetContinueShopRole || type == SkipForcedBans || type == StartChallenge;
 }
 
@@ -399,13 +401,13 @@ void Viewer::display(int boundary, int decision, bool animate, bool pending)
     if (!current_) return fail("無法還原此步棋局。");
     const auto* move = action();
     const bool before = position_ < selected_;
-    if (!before && !pending && move && isChoice(move->type))
+    if (!before && !pending && move && isChoice(*move))
     {
         before_ = timeline_.restore(selected_ - 1);
         if (!before_) return fail("無法還原操作前的棋局。");
     }
     inspectedOption_ = -1;
-    if (pending || (!move && state().phase == ChessSessionPhase::RewardChoice) || (move && isChoice(move->type)))
+    if (pending || (!move && state().phase == ChessSessionPhase::RewardChoice) || (move && isChoice(*move)))
     {
         options_.emplace(before_ ? *before_ : *current_, pending ? nullptr : move);
         stage_ = Stage::Options;

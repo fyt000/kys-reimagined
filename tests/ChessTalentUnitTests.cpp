@@ -237,6 +237,8 @@ std::shared_ptr<const ChessGameContent> protagonistContent()
             .thresholds = {{2, "測試本門"}}});
     data.combos.push_back({.id = 5, .name = "雙俠", .memberRoleIds = {10, 30}, .thresholds = {{2, "雙俠"}}});
     data.combos.push_back({.id = 6, .name = "同道", .memberRoleIds = {10, 20}, .thresholds = {{2, "同道"}}});
+    data.combos.push_back({.id = ChessProtagonist::soloComboId, .name = "獨行", .memberRoleIds = {20},
+        .thresholds = {{1, "獨行"}}, .isAntiCombo = true});
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
 
@@ -322,6 +324,84 @@ TEST_CASE("protagonist choices require two stars, persist after sale and replay 
     auto bad = ChessSessionCheckpoint::capture(game, 2);
     bad.state.roster.begin()->second.protagonist->normal.magicId = 4;
     CHECK(bad.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+}
+
+TEST_CASE("three-star protagonist can toggle solo while keeping the original ultimate",
+    "[chess][talent][protagonist][combo][checkpoint]")
+{
+    const auto content = protagonistContent();
+    ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
+    const auto choose = [&](std::string id) { return game.submitAndDrain(chooseReward(std::move(id))).accepted; };
+    REQUIRE(choose("discipline:17"));
+    CHECK_FALSE(choose("solo:on"));
+    auto state = game.state();
+    state.fight = 3;
+    auto& piece = state.roster.at(1);
+    piece.star = 2;
+    Test::restoreTestState(game, state);
+    CHECK_FALSE(choose("solo:on"));
+    auto invalid = ChessSessionCheckpoint::capture(game, 1);
+    invalid.state.roster.at(1).protagonist->ultimate.comboId = ChessProtagonist::soloComboId;
+    CHECK(invalid.restore(game) == ChessCheckpointError::UnrepresentableSnapshot);
+
+    state.completedChallengeNames.insert(ChessProtagonist::challenge);
+    piece.star = 3;
+    Test::restoreTestState(game, state);
+    const auto& solo = content->combos().back();
+    const auto active = [&] { return evaluateChessComboProgress(game.state(), *content, solo).active; };
+    CHECK_FALSE(active());
+    CHECK_FALSE(chessProtagonistHasLessonChoice(game.state(), *content));
+    CHECK_FALSE(chessTalentNeedsAttention(game.state(), *content));
+    REQUIRE(choose("solo:on"));
+    CHECK_FALSE(choose("solo:on"));
+    CHECK(active());
+    ChessGameSession restored(content, 24);
+    Test::reloadCheckpoint(game, restored, 1);
+    auto malformed = ChessSessionCheckpoint::capture(game, 2);
+    auto& ultimate = malformed.state.roster.at(1).protagonist->ultimate;
+    ultimate.teacherRoleId = -2;
+    CHECK(malformed.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+    ultimate.teacherRoleId = -1;
+    ultimate.magicId = 4;
+    CHECK(malformed.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+    ChessRunRandom random(7);
+    const auto battle = ChessBattlePlanner::prepareChallenge(restored.state(), *content, random,
+        content->balance().challenges.front());
+    const auto setup = BattleSetupFactory::build(battle, *content, kChessBattleFrameLimit);
+    REQUIRE(setup.units.front().actionPlan);
+    CHECK(setup.units.front().actionPlan->ultimateSkill.id == 2);
+    CHECK(Battle::resolveBattleSetupCombos(setup, 0).back().memberRoleIds.contains(ChessProtagonist::roleId));
+    REQUIRE(choose("solo:off"));
+    CHECK_FALSE(active());
+    CHECK_FALSE(choose("solo:off"));
+
+    state.roster.emplace(2, ChessSessionPiece{2, 20, 2, false});
+    state.nextChessInstanceId = 3;
+    Test::restoreTestState(game, state);
+    REQUIRE(choose("solo:on"));
+    SECTION("normal lesson keeps solo until an ultimate teacher replaces it")
+    {
+        REQUIRE(choose("learn:normal:2:6"));
+        CHECK(active());
+        REQUIRE(choose("learn:ultimate:2:23"));
+        CHECK(active());
+        CHECK_FALSE(game.state().roster.at(1).protagonist->soloEnabled());
+    }
+    SECTION("an unrelated ultimate removes the optional synergy")
+    {
+        REQUIRE(choose("learn:ultimate:2:6"));
+        CHECK_FALSE(active());
+    }
+    SECTION("inheriting solo from a normal teacher grants it only once")
+    {
+        REQUIRE(choose("learn:normal:2:23"));
+        CHECK(chessLearnedCombos(game.state().roster.at(1)) == std::array{17, 23, -1});
+        REQUIRE(choose("learn:ultimate:2:6"));
+        CHECK(active());
+    }
+    CHECK_FALSE(choose("solo:on"));
+    CHECK_FALSE(choose("solo:off"));
+    CHECK(validChessProtagonist(game.state(), *content));
 }
 
 TEST_CASE("protagonist must stay deployed but can move to another formation slot",

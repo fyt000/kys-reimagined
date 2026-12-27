@@ -51,15 +51,18 @@ bool validLesson(const ChessGameContent& content, const ChessLesson& lesson, boo
 }
 }
 
-bool ChessProtagonist::valid(const ChessGameContent& content) const
+bool ChessProtagonist::valid(const ChessGameContent& content, int star) const
 {
+    const bool solo = soloEnabled();
     return (disciplineId == -1 || std::ranges::contains(disciplines, disciplineId))
-        && validLesson(content, normal, false, ultimate.comboId)
-        && validLesson(content, ultimate, true, normal.comboId);
+        && validLesson(content, normal, false, solo ? -1 : ultimate.comboId)
+        && (solo ? canToggleSolo(star) && ultimate == ChessLesson{.comboId = soloComboId}
+                 : validLesson(content, ultimate, true, normal.comboId));
 }
 
 std::string ChessProtagonistChoice::label(const ChessSessionState& state, const ChessGameContent& content) const
 {
+    if (isSoloToggle()) return comboId < 0 ? "野球拳 · 關閉獨行" : "野球拳 · 開啟獨行";
     const auto combo = std::ranges::find(content.combos(), comboId, &ComboDef::id);
     if (teacherInstanceId < 0) return std::format("選定本門 · {}", combo->name);
     const auto& teacher = state.roster.at(teacherInstanceId);
@@ -72,7 +75,11 @@ std::vector<ChessProtagonistChoice> chessProtagonistChoices(
     const ChessSessionState& state, const ChessGameContent& content)
 {
     std::vector<ChessProtagonistChoice> choices;
-    const auto& hero = *protagonistPiece(state).protagonist;
+    const auto& protagonist = protagonistPiece(state);
+    const auto& hero = *protagonist.protagonist;
+    if (hero.canToggleSolo(protagonist.star))
+        choices.push_back({.id = hero.soloActionId(), .comboId = hero.soloEnabled() ? -1 : ChessProtagonist::soloComboId,
+            .ultimate = true});
     if (hero.disciplineId < 0)
     {
         for (const int id : ChessProtagonist::disciplines)
@@ -89,7 +96,8 @@ std::vector<ChessProtagonistChoice> chessProtagonistChoices(
             if ((ultimate ? hero.ultimate : hero.normal).teacherRoleId >= 0) continue;
             const int magicId = (ultimate ? slots->ultimate : slots->normal).first->ID;
             const auto prefix = std::format("learn:{}:{}", ultimate ? "ultimate" : "normal", id);
-            const int otherCombo = (ultimate ? hero.normal : hero.ultimate).comboId;
+            // The toggle never limits which synergy a normal attack can inherit.
+            const int otherCombo = ultimate ? hero.normal.comboId : hero.soloEnabled() ? -1 : hero.ultimate.comboId;
             for (const int combo : lessonCombos(content, role.ID, otherCombo))
             {
                 const auto key = combo < 0 ? prefix : std::format("{}:{}", prefix, combo);
@@ -108,12 +116,16 @@ void applyChessProtagonistChoice(ChessSessionState& state, const ChessGameConten
     assert(choice != choices.end());
     auto& piece = protagonistPiece(state);
     auto& hero = *piece.protagonist;
-    if (choice->teacherInstanceId < 0)
+    if (choice->isSoloToggle())
+        hero.ultimate.comboId = choice->comboId;
+    else if (choice->teacherInstanceId < 0)
         hero.disciplineId = choice->comboId;
     else
     {
         auto& lesson = choice->ultimate ? hero.ultimate : hero.normal;
         lesson = {state.roster.at(choice->teacherInstanceId).roleId, choice->magicId, choice->comboId};
+        if (hero.soloEnabled() && hero.normal.comboId == ChessProtagonist::soloComboId)
+            hero.ultimate = {};
     }
     events.push_back({ChessSemanticEventType::RewardChosen, piece.instanceId, choice->teacherInstanceId,
         choice->comboId, id});
@@ -131,7 +143,7 @@ bool validChessProtagonist(const ChessSessionState& state, const ChessGameConten
         if ((piece.star == 1) != (state.fight < 3)
             || (piece.star == 3 && (hero.disciplineId < 0
                 || !state.completedChallengeNames.contains(ChessProtagonist::challenge)))
-            || !hero.valid(content)) return false;
+            || !hero.valid(content, piece.star)) return false;
     }
     return count == (state.talent == ChessTalentId::Protagonist ? 1 : 0);
 }
