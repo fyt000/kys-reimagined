@@ -107,10 +107,11 @@ struct ChessAbilityLoadout
         if (share != shares.end()) weaponShare = *share;
     }
 
-    std::array<int, 3> combatEquipment() const
+    std::vector<int> combatEquipment() const
     {
-        const auto [weapon, armor] = equipmentItemIds;
-        return {weapon, armor, weaponShare.partnerWeaponId == weapon ? -1 : weaponShare.partnerWeaponId};
+        std::vector<int> items(equipmentItemIds.begin(), equipmentItemIds.end());
+        items.append_range(weaponShare.additionalWeapons);
+        return items;
     }
 
     bool appliesExclusive(std::span<const int> owners, int itemId, int roleId) const

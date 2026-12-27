@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace KysChess
 {
@@ -116,6 +117,9 @@ struct ChessTalentDefinition
     int selectedComboBonus{ };
     int reducedThresholdMinimum{ };
     int thresholdReduction{ };
+    int protagonistRoleId = -1;
+    std::vector<int> disciplines;
+    int soloComboId = -1;
 
     bool canConvertTier(int printedTier) const
     {

@@ -496,9 +496,9 @@ struct ShareWeapons : EffectFields
     std::string describe(EffectDescriptionContext style) const
     {
         if (style == EffectDescriptionStyle::Compact)
-            return "任一人裝備越女劍時，兩人共享武器戰鬥效果及彼此的專屬效果";
-        return "韓小瑩與阿青同時出戰且任一人裝備越女劍時，兩人共享兩把武器的戰鬥效果及彼此的武器專屬效果。"
-            "相同武器只生效一次，防具與羈絆點數不共享";
+            return "任一成員裝備越女劍時，全體成員共享武器戰鬥效果及彼此的武器專屬效果";
+        return "至少兩名不同角色出戰且其中一人裝備越女劍時，所有成員（含拜師傳承者）共享武器戰鬥效果及彼此的武器專屬效果。"
+            "每名角色只提供一把武器，相同武器只生效一次，防具與羈絆點數不共享";
     }
 };
 
@@ -559,7 +559,7 @@ struct SynergyTier
         switch (mechanic)
         {
         case Disguise:
-            return "可借用自身裝備的所有專屬效果";
+            return "可借用自身裝備及共享武器的所有專屬效果";
         case Feud:
         {
             auto text = std::format("{}以武功輪流對同一敵人造成生命或護盾傷害時，若敵人仍存活，追加其最大生命{}%的效果傷害，"

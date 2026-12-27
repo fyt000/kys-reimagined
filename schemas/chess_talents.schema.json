@@ -234,9 +234,17 @@
         "入局": {
           "type": "object",
           "properties": {
-            "說明": { "type": "string", "minLength": 1 }
+            "說明": { "type": "string", "minLength": 1 },
+            "角色ID": { "type": "integer", "minimum": 0 },
+            "本門羈絆ID": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "integer", "minimum": 0 }
+            },
+            "原配絕招羈絆ID": { "type": "integer", "minimum": 0 }
           },
-          "required": ["說明"],
+          "required": ["說明", "角色ID", "本門羈絆ID", "原配絕招羈絆ID"],
           "additionalProperties": false
         },
         "合縱": {

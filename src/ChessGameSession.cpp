@@ -128,7 +128,8 @@ ChessGameSession::ChessGameSession(
     std::vector<ChessSemanticEvent> initialEvents;
     if (state_.talent == ChessTalentId::Protagonist)
     {
-        const int id = ChessManagementRules::grantPiece(state_, *content_, ChessProtagonist::roleId, initialEvents);
+        const int id = ChessManagementRules::grantPiece(state_, *content_,
+            content_->balance().protagonist().protagonistRoleId, initialEvents);
         auto& piece = state_.roster.at(id);
         piece.protagonist.emplace();
         piece.deployed = true;

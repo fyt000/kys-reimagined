@@ -827,7 +827,7 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
     const auto neigong = neigongContentViews(data.neigong);
     const auto magicEffects = magicEffectContentViews(data.magicEffects);
     // Combat rules version protects replay determinism whenever compiled combat mechanics change.
-    constexpr int kCombatRulesVersion = 3;
+    constexpr int kCombatRulesVersion = 4;
     const auto fingerprint = chessBeveSha256(
         "KYS_CHESS_CONTENT_V2",
         kCombatRulesVersion,
@@ -1152,7 +1152,7 @@ std::optional<ChessRoleCastSlots> ChessGameContent::roleCastSlots(
     if (protagonist)
     {
         auto slots = authoredRoleCastSlots(*this, role, star);
-        assert(role.ID == ChessProtagonist::roleId && slots && slots->hasTwoAuthoredSkills);
+        assert(role.ID == balance().protagonist().protagonistRoleId && slots && slots->hasTwoAuthoredSkills);
         if (protagonist->normal.magicId >= 0) slots->normal.first = magic(protagonist->normal.magicId);
         if (protagonist->ultimate.magicId >= 0) slots->ultimate.first = magic(protagonist->ultimate.magicId);
         return slots;

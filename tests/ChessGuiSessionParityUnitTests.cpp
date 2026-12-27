@@ -489,11 +489,12 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     data.difficulty = Difficulty::Hard;
     data.balance.minBattleSize = 4;
     data.balance.availableTalents = {ChessTalentId::DivineArms, ChessTalentId::Protagonist};
-    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{.description = "測試入局"});
+    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{
+        .description = "測試入局", .protagonistRoleId = 95, .disciplines = {17, 18, 19, 20}, .soloComboId = 91});
     data.balance.challenges.push_back({ChessProtagonist::challenge, "五絕測試", {{20, 1}},
         {{BalanceConfig::ChallengeRewardType::Gold, 30}}});
     auto hero = data.roles.at(10);
-    hero.ID = ChessProtagonist::roleId;
+    hero.ID = data.balance.protagonist().protagonistRoleId;
     hero.Cost = 2;
     hero.Name = "小蝦米";
     hero.MaxMP = 100;
@@ -518,7 +519,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     }
     data.roles.emplace(hero.ID, hero);
     data.combos.clear();
-    for (int id : ChessProtagonist::disciplines)
+    for (int id : data.balance.protagonist().disciplines)
         data.combos.push_back({.id = id, .name = std::format("本門{}", id), .memberRoleIds = {10, 20},
             .thresholds = {{2, "二階"}}});
     data.combos.push_back({.id = 5, .name = "獨門關係", .memberRoleIds = {10, 30}, .thresholds = {{2, "二階"}}});
@@ -543,12 +544,12 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     CHECK(discipline.selection.layout == ChessSelectionLayout::Catalogue);
     REQUIRE(discipline.selection.lineup);
     CHECK(discipline.selection.lineup->defaultDrawerTab == 1);
-    REQUIRE(discipline.selection.cards.size() == ChessProtagonist::disciplines.size());
+    REQUIRE(discipline.selection.cards.size() == content->balance().protagonist().disciplines.size());
     REQUIRE(discipline.pending.options.size() == discipline.selection.cards.size());
     for (std::size_t i = 0; i < discipline.selection.cards.size(); ++i)
     {
         const auto& card = discipline.selection.cards[i];
-        CHECK(card.comboId == ChessProtagonist::disciplines[i]);
+        CHECK(card.comboId == content->balance().protagonist().disciplines[i]);
         CHECK(card.key == std::format("discipline:{}", card.comboId));
         CHECK(card.key == discipline.pending.options[i].id);
         CHECK(card.comboSource.state == &session.state());
@@ -617,7 +618,7 @@ TEST_CASE("Protagonist UI selections, character presentation, challenge overview
     {
         auto projected = *teacher.comboSource.state;
         const auto preview = option.project(projected);
-        CHECK(preview.roleId == ChessProtagonist::roleId);
+        CHECK(preview.roleId == hero.ID);
         CHECK(preview.abilities.at(0).id == 3);
         CHECK(preview.abilities.at(1).id == 2);
         CHECK(preview.abilities.at(1).value == "800");

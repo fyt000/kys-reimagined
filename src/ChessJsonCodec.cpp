@@ -1887,7 +1887,7 @@ PlanDto planDto(const ChessGameSession& session, std::span<const int> roleIds)
         progress.cost = content.effectiveTier(roleId, state.backboneConvertedRoleId);
         progress.owned_copies = copies.ownedCopies;
         progress.highest_star = copies.highestStar;
-        if (state.talent == ChessTalentId::Protagonist && roleId == ChessProtagonist::roleId)
+        if (state.talent == ChessTalentId::Protagonist && roleId == balance.protagonist().protagonistRoleId)
         {
             if (copies.highestStar < 3) progress.next_star = copies.highestStar + 1;
             dto.roles.push_back(std::move(progress));

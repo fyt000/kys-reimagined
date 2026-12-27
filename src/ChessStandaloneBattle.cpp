@@ -42,8 +42,9 @@ bool validatePiece(
         error = std::format("{}第{}名角色星級 {} 無效", team, index + 1, piece.star);
         return false;
     }
-    if (piece.protagonist && (piece.roleId != ChessProtagonist::roleId || piece.star > 3
-        || !content.balance().allowsTalent(ChessTalentId::Protagonist) || !piece.protagonist->valid(content, piece.star)))
+    if (piece.protagonist && (!content.balance().allowsTalent(ChessTalentId::Protagonist)
+        || piece.roleId != content.balance().protagonist().protagonistRoleId || piece.star > 3
+        || !piece.protagonist->valid(content, piece.star)))
     {
         error = std::format("{}第{}名角色入局資料無效", team, index + 1);
         return false;

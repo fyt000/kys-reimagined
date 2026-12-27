@@ -21,20 +21,14 @@ struct ChessLesson
 
 struct ChessProtagonist
 {
-    static constexpr int roleId = 0;
-    static constexpr std::array disciplines{17, 18, 19, 20};
-    static constexpr int soloComboId = 23;
     static constexpr auto challenge = "五絕論劍";
 
     int disciplineId = -1;
     ChessLesson normal;
     ChessLesson ultimate;
     // With no teacher, the ultimate slot can carry 野球拳's optional synergy alone.
-    bool soloEnabled() const { return ultimate.teacherRoleId < 0 && ultimate.comboId == soloComboId; }
-    bool canToggleSolo(int star) const
-    {
-        return star == 3 && ultimate.teacherRoleId < 0 && normal.comboId != soloComboId;
-    }
+    bool soloEnabled() const { return ultimate.teacherRoleId < 0 && ultimate.comboId >= 0; }
+    bool canToggleSolo(const ChessGameContent& content, int star) const;
     const char* soloActionId() const { return soloEnabled() ? "solo:off" : "solo:on"; }
     bool valid(const ChessGameContent& content, int star) const;
     auto operator<=>(const ChessProtagonist&) const = default;

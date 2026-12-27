@@ -128,8 +128,10 @@ bool loadBalanceConfig(
         };
         switch (*id)
         {
-        case ChessTalentId::DivineArms:
-        case ChessTalentId::Protagonist: keys(n, {"說明"}); break;
+        case ChessTalentId::DivineArms: keys(n, {"說明"}); break;
+        case ChessTalentId::Protagonist:
+            keys(n, {"說明", "角色ID", "本門羈絆ID", "原配絕招羈絆ID"});
+            break;
         case ChessTalentId::LateBloomer: keys(n, {"說明", "突破勝場", "提醒剩餘戰鬥", "各費開場狀態護盾"}); break;
         case ChessTalentId::Gambler:
             keys(n, {"說明", "開局額外禁棋", "賭運"});
@@ -157,8 +159,19 @@ bool loadBalanceConfig(
         };
         switch (*id)
         {
-        case ChessTalentId::DivineArms:
-        case ChessTalentId::Protagonist: break;
+        case ChessTalentId::DivineArms: break;
+        case ChessTalentId::Protagonist:
+        {
+            def.protagonistRoleId = n["角色ID"].as<int>();
+            def.soloComboId = n["原配絕招羈絆ID"].as<int>();
+            def.disciplines = n["本門羈絆ID"].as<std::vector<int>>();
+            if (def.protagonistRoleId < 0 || def.soloComboId < 0 || def.disciplines.empty()
+                || std::ranges::any_of(def.disciplines, [](int combo) { return combo < 0; })
+                || std::set<int>(def.disciplines.begin(), def.disciplines.end()).size() != def.disciplines.size()
+                || std::ranges::contains(def.disciplines, def.soloComboId))
+                throw std::runtime_error("入局角色及羈絆編號不可為負數，本門至少一項且不得與其他羈絆重複");
+            break;
+        }
         case ChessTalentId::LateBloomer:
             def.evolutionWins = number(n, "突破勝場", 1, 1000);
             def.evolutionWarningBattles = number(n, "提醒剩餘戰鬥", 1, 1000);

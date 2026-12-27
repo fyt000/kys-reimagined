@@ -1218,13 +1218,21 @@ bool ChessPreparationScreen::protagonistActions(UiRect frame)
     const auto& piece = *chessProtagonistPiece(session_.state());
     const auto& hero = *piece.protagonist;
     const bool canDiscipline = hero.disciplineId < 0;
-    const bool canSolo = hero.canToggleSolo(piece.star);
+    const bool canSolo = hero.canToggleSolo(session_.content(), piece.star);
     const bool canLesson = chessProtagonistHasLessonChoice(session_.state(), session_.content());
     const auto lesson = (canDiscipline || canSolo) && canLesson ? UiGeometry::takeRight(frame, (frame.w - 8) / 2, 8) : frame;
     if (canDiscipline)
+    {
+        std::string names;
+        for (int id : session_.content().balance().protagonist().disciplines)
+        {
+            if (!names.empty()) names += "、";
+            names += comboDefinition(session_.content(), id).name;
+        }
         button("hero-discipline", frame, "選定本門", menu(&Controller::chooseReward),
-            { .tooltip = "任選劍客、拳師、奇門或刀客作為本門，選定後不可更改",
+            { .tooltip = std::format("從{}中選一個作為本門，選定後不可更改", names),
               .treatment = Treatment::Action, .color = gold, .icon = Icon::Spark, .iconSize = 24 });
+    }
     else if (canSolo)
     {
         const bool enabled = hero.soloEnabled();

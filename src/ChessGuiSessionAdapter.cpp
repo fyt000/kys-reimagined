@@ -127,8 +127,9 @@ std::string lateBloomerBattleFeedback(const ChessGameSession& session, const Che
 std::string protagonistBattleFeedback(const ChessGameSession& session, const ChessActionResult& result)
 {
     if (session.state().talent != ChessTalentId::Protagonist) return {};
-    const auto promoted = std::ranges::find_if(result.events, [](const ChessSemanticEvent& event) {
-        return event.type == ChessSemanticEventType::ChessMerged && event.secondaryId == ChessProtagonist::roleId;
+    const auto promoted = std::ranges::find_if(result.events, [&](const ChessSemanticEvent& event) {
+        return event.type == ChessSemanticEventType::ChessMerged
+            && event.secondaryId == session.content().balance().protagonist().protagonistRoleId;
     });
     if (promoted == result.events.end()) return {};
     const auto* heroPiece = chessProtagonistPiece(session.state());
@@ -148,7 +149,7 @@ std::string protagonistBattleFeedback(const ChessGameSession& session, const Che
         std::string text = "小蝦米突破三星！";
         if (hero.ultimate.comboId >= 0)
             text += std::format("\n絕招羈絆「{}」已生效！", comboDefinition(session.content(), hero.ultimate.comboId).name);
-        else if (hero.canToggleSolo(heroPiece->star))
+        else if (hero.canToggleSolo(session.content(), heroPiece->star))
             text += "\n保留野球拳，可在整備開啟「獨行」。";
         return text;
     }
@@ -844,7 +845,7 @@ UiTask<std::string> ChessGuiSessionAdapter::chooseProtagonistLesson(UiFlow& ui, 
             : std::format("{}（{}）", comboDefinition(content, choice.comboId).name, chessLessonTiming(piece.star, ultimate)),
             ChessUiStyle::context});
 
-        const bool losesSolo = ultimate && hero.soloEnabled() && choice.comboId != ChessProtagonist::soloComboId;
+        const bool losesSolo = ultimate && hero.soloEnabled() && choice.comboId != hero.ultimate.comboId;
         if (!co_await confirmChessAction(ui, {
                 .title = std::format("向{}學習{}「{}」？", teacherName, slot, move),
                 .accept = "確認拜師",

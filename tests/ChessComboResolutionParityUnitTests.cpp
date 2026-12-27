@@ -1,3 +1,4 @@
+#include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
 #include "ChessGameContentData.h"
 #include "ChessGameContent.h"
@@ -27,6 +28,7 @@ struct TestPiece
     int cost{};
     int weaponItemId = -1;
     int armorItemId = -1;
+    std::optional<ChessProtagonist> protagonist;
 };
 
 ChessRoleDefinition testRole(int roleId, int cost)
@@ -96,6 +98,7 @@ ChessSessionState sessionState(const std::vector<TestPiece>& pieces)
         piece.instanceId = source.instanceId;
         piece.roleId = source.roleId;
         piece.star = source.star;
+        piece.protagonist = source.protagonist;
         piece.deployed = true;
         if (source.weaponItemId >= 0)
         {
@@ -181,6 +184,7 @@ BattleRuntimeUnits initializedUnits(
         unit.weaponId = piece.weaponItemId;
         unit.armorId = piece.armorItemId;
         unit.chessInstanceId = piece.instanceId;
+        unit.learnedComboIds = chessLearnedCombos(piece);
     }
     initializeBattle(runtime, setup);
     return std::move(runtime.units);
@@ -522,7 +526,7 @@ TEST_CASE("Disguise borrows each equipped exclusive once and counts the wearer i
     CHECK(boosted[2].physicalMemberCount == 1);
 }
 
-TEST_CASE("Shared swords require the actual pair and share only weapon combat effects",
+TEST_CASE("Shared swords require distinct contributors and share only weapon combat effects",
           "[chess][battle][combo][yue-sword]")
 {
     const auto combo = testCombo(7, "雙劍", {10, 20}, 2,
@@ -548,13 +552,43 @@ TEST_CASE("Shared swords require the actual pair and share only weapon combat ef
     SECTION("a second copy does not double the bonuses") { pieces[1].weaponItemId = 500; }
     SECTION("a partner may be unarmed") { pieces[1].weaponItemId = -1; }
     SECTION("a bystander's sword is insufficient") { pieces[0].weaponItemId = -1; active = false; }
-    SECTION("extra points and a learned membership cannot replace the other swordswoman")
+    SECTION("extra points and duplicate copies cannot replace a second role")
     {
         const auto content = testContent(pieces, combo, items, bonuses);
         const std::array roster{ChessComboResolverUnit{10, 1, 1, 500, -1, 1},
-            ChessComboResolverUnit{30, 1, 1, -1, -1, 3, {7, -1, -1}}};
+            ChessComboResolverUnit{10, 1, 1, 501, -1, 3}};
         const auto boosted = resolveChessRosterCombos(*content, roster, {.selectedComboId = 7, .selectedComboBonus = 1});
         CHECK(boosted.front().activeThresholdIndex == -1);
+        return;
+    }
+    SECTION("an equipment contribution qualifies only the wearer")
+    {
+        auto gear = items;
+        gear.back().managementRules.push_back(CountsAsComboRule{"雙劍"});
+        const std::vector<TestPiece> lineup{{1, 10, 1, 1, 500}, {2, 30, 1, 1, 501, 502}, {3, 30, 1, 1}};
+        const auto units = initializedUnits(lineup, combo, gear, bonuses);
+        CHECK(units.require(1).stats.attack == 118);
+        CHECK(units.require(2).stats.attack == 118);
+        CHECK(units.require(3).stats.attack == 0);
+        return;
+    }
+    SECTION("a duplicate role contributes only one weapon regardless of deployment order")
+    {
+        const auto content = testContent(pieces, combo, items, bonuses);
+        std::array roster{ChessComboResolverUnit{10, 1, 1, 500, -1, 1},
+            ChessComboResolverUnit{20, 2, 1, 501, -1, 2}, ChessComboResolverUnit{20, 1, 1, 500, -1, 3}};
+        const auto sharedWithFirst = [&] {
+            const auto resolved = resolveChessRosterCombos(*content, roster, {});
+            const auto& shares = resolved.front().weaponShares;
+            const auto first = std::ranges::find(shares, 1, &ChessWeaponShare::unitId);
+            REQUIRE(first != shares.end());
+            return first->additionalWeapons;
+        };
+        CHECK(sharedWithFirst() == std::vector{501});
+        std::ranges::reverse(roster);
+        CHECK(sharedWithFirst() == std::vector{501});
+        roster.back().weaponItemId = 501;
+        CHECK(sharedWithFirst() == std::vector{500});
         return;
     }
 
@@ -576,6 +610,90 @@ TEST_CASE("Shared swords require the actual pair and share only weapon combat ef
     CHECK(units.require(3).stats.attack == 107);
     state.roster.at(2).deployed = false;
     CHECK_FALSE(evaluateChessComboProgresses(state, *content).front().active);
+}
+
+TEST_CASE("Weapon sharing includes inherited members and keeps disguise personal",
+          "[chess][combo][parity][battle][yue-sword]")
+{
+    const auto sharing = testCombo(70, "傳劍", {12, 13}, 2,
+        EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::ShareWeapons, 2, 510}}});
+    const auto disguise = testCombo(71, "借用", {14, 15}, 2,
+        EffectRule{.actions = {ConfigureSynergyAction{SynergyMechanic::Disguise, 2}}});
+    const ChessProtagonist student{.normal = {12, 1, 70}, .ultimate = {14, 2, 71}};
+    std::vector<TestPiece> pieces{{1, 12, 1, 1, 510}, {2, 91, 3, 1, 511, -1, student}};
+    const std::vector<EquipmentDef> items{
+        {510, 1, 0, {attributeRule(BattleAttribute::Attack, 1)}},
+        {511, 1, 0, {attributeRule(BattleAttribute::Attack, 2)}},
+        {512, 1, 0, {attributeRule(BattleAttribute::Attack, 4)}},
+    };
+    std::vector<EquipmentSynergyDef> bonuses{
+        {{12}, 510, {attributeRule(BattleAttribute::Speed, 10)}},
+        {{13}, 510, {attributeRule(BattleAttribute::Speed, 20)}},
+        {{99}, 510, {attributeRule(BattleAttribute::Speed, 40)}},
+        {{12, 13}, 511, {attributeRule(BattleAttribute::Speed, 1)}},
+    };
+    for (std::size_t i = 0; i < bonuses.size(); ++i)
+        bonuses[i].rules.front().id = EffectRuleId{i + 1};
+
+    SECTION("the teacher carries the sword") {}
+    SECTION("the student carries the sword alongside the other original member")
+    {
+        pieces[0].roleId = 13;
+        std::swap(pieces[0].weaponItemId, pieces[1].weaponItemId);
+    }
+    SECTION("disguise borrows even an absent owner's exclusive on a shared sword")
+    {
+        pieces.push_back({4, 14, 1, 1});
+    }
+    SECTION("three members share three weapons with the student as sole sword carrier")
+    {
+        std::swap(pieces[0].weaponItemId, pieces[1].weaponItemId);
+        pieces.push_back({3, 13, 1, 1, 512});
+    }
+    SECTION("three members share identical weapons and multi-owner bonuses only once")
+    {
+        pieces.push_back({3, 13, 1, 1, 511});
+    }
+
+    ChessGameContentData data;
+    for (const auto& piece : pieces) data.roles.emplace(piece.roleId, testRole(piece.roleId, 1));
+    data.combos = {sharing, disguise};
+    data.equipment = items;
+    data.equipmentSynergies = bonuses;
+    const ChessGameContent content{std::move(data), "student-sharing"};
+    auto state = sessionState(pieces);
+    const auto preview = evaluateChessComboProgresses(state, content);
+    const auto units = initializedUnits(pieces, sharing, items, bonuses, std::array{disguise});
+    const auto baseline = initializedUnits(pieces, sharing);
+    const bool third = state.roster.contains(3);
+    const bool masked = state.roster.contains(4);
+    REQUIRE(preview[0].active);
+    CHECK(preview[0].weaponShares.size() == (third ? 3 : 2));
+    CHECK(preview[1].active == masked);
+    const int attack = third && pieces.back().weaponItemId == 512 ? 7 : 3;
+    const int speed = third ? 31 : pieces.front().roleId == 12 ? 11 : 21;
+    for (const auto& piece : pieces)
+    {
+        const auto& unit = units.require(piece.instanceId);
+        if (piece.instanceId == 4)
+        {
+            CHECK(unit.stats.attack == 0);
+            CHECK(unit.stats.speed == 0);
+            continue;
+        }
+        CHECK(unit.comboFacts.hasApplied(70));
+        CHECK(unit.stats.attack - baseline.require(piece.instanceId).stats.attack == attack);
+        const bool borrow = masked && piece.instanceId == 2;
+        CHECK(unit.stats.speed == (borrow ? 71 : speed));
+        ChessAbilityLoadout loadout{.equipmentItemIds = {piece.weaponItemId, -1}};
+        for (std::size_t i = 0; i < preview.size(); ++i)
+            if (preview[i].active && comboHasContributor(preview[i], piece.instanceId))
+                loadout.addCombo(content.combos()[i].thresholds.front().rules, preview[i].weaponShares, piece.instanceId);
+        CHECK(loadout.combatEquipment().size() == (attack == 7 ? 4 : 3));
+        CHECK(loadout.appliesExclusive(bonuses[2].roleIds, 510, piece.roleId) == borrow);
+    }
+    state.roster.at(2).star = 1;
+    CHECK(evaluateChessComboProgresses(state, content).front().active == (third && pieces[0].weaponItemId == 510));
 }
 
 TEST_CASE("Preparation and combat resolve direct protection through active groups only",

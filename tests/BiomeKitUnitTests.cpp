@@ -694,7 +694,7 @@ TEST_CASE("ChessGameContent fingerprint includes effective BiomeKit occupancy fo
     "[chess][biome_kit]")
 {
     auto rawV2Digest = [](const ChessGameContentData& data) {
-        constexpr int kCombatRulesVersion = 3;
+        constexpr int kCombatRulesVersion = 4;
         const std::vector<std::pair<int, int>> emptyPairVec;
         const std::vector<std::tuple<int>> emptyTupleVec;
         return chessBeveSha256(

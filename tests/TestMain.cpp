@@ -35,12 +35,16 @@ std::shared_ptr<const KysChess::ChessGameContent> protocolContent(KysChess::Diff
     threshold.effects = data.equipment.back().effects;
     if (difficulty == Difficulty::Hard)
     {
+        auto& rules = data.balance.talents.at(ChessTalentId::Protagonist);
+        rules.protagonistRoleId = 96;
+        rules.disciplines = {71, 72, 73, 74};
+        rules.soloComboId = 75;
         auto hero = data.roles.at(10);
-        hero.ID = ChessProtagonist::roleId;
+        hero.ID = rules.protagonistRoleId;
         hero.Cost = 2;
         hero.Name = "測試主角";
         data.roles.emplace(hero.ID, std::move(hero));
-        for (const int id : ChessProtagonist::disciplines)
+        for (const int id : rules.disciplines)
         {
             data.combos.push_back({
                 .id = id,

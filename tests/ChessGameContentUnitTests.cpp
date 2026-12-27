@@ -162,6 +162,9 @@ constexpr std::string_view talentsFixtureText = R"(棋手天賦:
       降低人數: 2
   入局:
     說明: 測試入局說明
+    角色ID: 432
+    本門羈絆ID: [82, 71]
+    原配絕招羈絆ID: 90
 )";
 
 class TemporaryConfigDirectory
@@ -1074,6 +1077,9 @@ TEST_CASE("talent configuration reads the strengthening parameters for each pool
         [](std::string_view text) { return std::string(text); }, diagnostics.sink(), result));
 
     CHECK(result.allowsTalent(ChessTalentId::Protagonist));
+    CHECK(result.protagonist().protagonistRoleId == 432);
+    CHECK(result.protagonist().disciplines == std::vector{82, 71});
+    CHECK(result.protagonist().soloComboId == 90);
     CHECK(result.availableTalents == std::vector{ChessTalentId::Backbone, ChessTalentId::Protagonist});
     const auto& talent = result.talent(ChessTalentId::Backbone);
     CHECK(talent.targetTier == 3);
@@ -1280,6 +1286,11 @@ TEST_CASE("talent configuration rejects malformed identities ranges and legacy k
     SECTION("empty choice") { balance["棋手天賦"]["可選"] = YAML::Node(YAML::NodeType::Sequence); }
     SECTION("default outside choices") { balance["棋手天賦"]["可選"] = YAML::Load("[晚成]"); }
     SECTION("missing catalog entry") { talents["棋手天賦"].remove("賭徒"); }
+    SECTION("missing hero") { talents["棋手天賦"]["入局"].remove("角色ID"); }
+    SECTION("invalid hero") { talents["棋手天賦"]["入局"]["角色ID"] = -1; }
+    SECTION("empty disciplines") { talents["棋手天賦"]["入局"]["本門羈絆ID"] = YAML::Load("[]"); }
+    SECTION("duplicate disciplines") { talents["棋手天賦"]["入局"]["本門羈絆ID"] = YAML::Load("[5, 5]"); }
+    SECTION("solo also a discipline") { talents["棋手天賦"]["入局"]["原配絕招羈絆ID"] = 82; }
     SECTION("unknown catalog field") { talents["棋手天賦"]["神兵"]["未知"] = 1; }
     SECTION("unknown catalog root") { talents["未知"] = 1; }
     SECTION("evolution wins") { talents["棋手天賦"]["晚成"]["突破勝場"] = 0; }

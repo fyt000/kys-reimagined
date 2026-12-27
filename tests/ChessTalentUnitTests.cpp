@@ -88,9 +88,10 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
     data.balance.talents.emplace(ChessTalentId::Alliance, ChessTalentDefinition{
         .description = "測試合縱", .selectedComboBonus = 1,
         .reducedThresholdMinimum = 6, .thresholdReduction = 1});
-    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{.description = "測試入局"});
+    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{
+        .description = "測試入局", .protagonistRoleId = 90, .disciplines = {0, 1, 2}, .soloComboId = 91});
     ChessRoleDefinition hero;
-    hero.ID = ChessProtagonist::roleId;
+    hero.ID = data.balance.protagonist().protagonistRoleId;
     hero.Cost = 2;
     Test::enableFastTestBattle(data, hero);
     data.roles.emplace(hero.ID, hero);
@@ -203,11 +204,12 @@ std::shared_ptr<const ChessGameContent> protagonistContent()
     data.difficulty = Difficulty::Hard;
     data.balance.minBattleSize = 4;
     data.balance.availableTalents.push_back(ChessTalentId::Protagonist);
-    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{.description = "測試入局"});
+    data.balance.talents.emplace(ChessTalentId::Protagonist, ChessTalentDefinition{
+        .description = "測試入局", .protagonistRoleId = 92, .disciplines = {67, 68, 69, 70}, .soloComboId = 81});
     data.balance.challenges.push_back({ChessProtagonist::challenge, "測試遠征", {{20, 1}},
         {{BalanceConfig::ChallengeRewardType::Gold, 30}}});
     auto hero = data.roles.at(10);
-    hero.ID = ChessProtagonist::roleId;
+    hero.ID = data.balance.protagonist().protagonistRoleId;
     hero.Cost = 2;
     hero.Name = "測試主角";
     hero.MaxMP = 100;
@@ -232,12 +234,12 @@ std::shared_ptr<const ChessGameContent> protagonistContent()
     }
     data.roles.emplace(hero.ID, hero);
     data.combos.clear();
-    for (int id : ChessProtagonist::disciplines)
+    for (int id : data.balance.protagonist().disciplines)
         data.combos.push_back({.id = id, .name = std::to_string(id), .memberRoleIds = {10, 20},
             .thresholds = {{2, "測試本門"}}});
     data.combos.push_back({.id = 5, .name = "雙俠", .memberRoleIds = {10, 30}, .thresholds = {{2, "雙俠"}}});
     data.combos.push_back({.id = 6, .name = "同道", .memberRoleIds = {10, 20}, .thresholds = {{2, "同道"}}});
-    data.combos.push_back({.id = ChessProtagonist::soloComboId, .name = "獨行", .memberRoleIds = {20},
+    data.combos.push_back({.id = data.balance.protagonist().soloComboId, .name = "獨行", .memberRoleIds = {20},
         .thresholds = {{1, "獨行"}}, .isAntiCombo = true});
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
@@ -298,13 +300,14 @@ TEST_CASE("protagonist choices require two stars, persist after sale and replay 
     const auto& state = game.state();
     REQUIRE(state.roster.size() == 1);
     const auto& hero = state.roster.begin()->second;
+    CHECK(hero.roleId == 92);
     CHECK(hero.deployed);
     CHECK(state.money == content->balance().initialMoney);
     CHECK_FALSE(game.submitAndDrain({.type = ChessActionType::SellChess, .chessInstanceId = hero.instanceId}).accepted);
     CHECK(chessProtagonistChoices(state, *content).size() == 4);
     REQUIRE(game.submitAndDrain(Test::buySlot(0)).accepted);
-    REQUIRE(game.submitAndDrain(chooseReward("discipline:17")).accepted);
-    CHECK_FALSE(game.submitAndDrain(chooseReward("discipline:18")).accepted);
+    REQUIRE(game.submitAndDrain(chooseReward("discipline:67")).accepted);
+    CHECK_FALSE(game.submitAndDrain(chooseReward("discipline:68")).accepted);
     CHECK(chessProtagonistChoices(state, *content).empty());
     REQUIRE(game.submitAndDrain(Test::buySlot(1)).accepted);
     REQUIRE(game.submitAndDrain(Test::buySlot(2)).accepted);
@@ -313,7 +316,7 @@ TEST_CASE("protagonist choices require two stars, persist after sale and replay 
     CHECK(teacher.fightsWon == 0);
     const auto normal = std::format("learn:normal:{}", teacher.instanceId);
     CHECK_FALSE(game.submitAndDrain(chooseReward(normal)).accepted);
-    CHECK_FALSE(game.submitAndDrain(chooseReward(normal + ":17")).accepted);
+    CHECK_FALSE(game.submitAndDrain(chooseReward(normal + ":67")).accepted);
     const int money = state.money;
     REQUIRE(game.submitAndDrain(chooseReward(normal + ":5")).accepted);
     CHECK_FALSE(game.submitAndDrain(chooseReward(normal + ":6")).accepted);
@@ -328,7 +331,7 @@ TEST_CASE("protagonist choices require two stars, persist after sale and replay 
     REQUIRE(saved.protagonist);
     CHECK(saved.protagonist->normal == ChessLesson{10, 3, 5});
     CHECK(saved.protagonist->ultimate == ChessLesson{10, 1, 6});
-    CHECK(chessLearnedCombos(saved) == std::array{17, -1, -1});
+    CHECK(chessLearnedCombos(saved) == std::array{67, -1, -1});
     CHECK(chessProtagonistChoices(restored.state(), *content).empty());
     CHECK(ChessReplayVerifier::verify(content, *game.exportReplay()).valid);
     auto bad = ChessSessionCheckpoint::capture(game, 2);
@@ -342,7 +345,7 @@ TEST_CASE("three-star protagonist can toggle solo while keeping the original ult
     const auto content = protagonistContent();
     ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
     const auto choose = [&](std::string id) { return game.submitAndDrain(chooseReward(std::move(id))).accepted; };
-    REQUIRE(choose("discipline:17"));
+    REQUIRE(choose("discipline:67"));
     CHECK_FALSE(choose("solo:on"));
     auto state = game.state();
     state.fight = 3;
@@ -351,7 +354,7 @@ TEST_CASE("three-star protagonist can toggle solo while keeping the original ult
     Test::restoreTestState(game, state);
     CHECK_FALSE(choose("solo:on"));
     auto invalid = ChessSessionCheckpoint::capture(game, 1);
-    invalid.state.roster.at(1).protagonist->ultimate.comboId = ChessProtagonist::soloComboId;
+    invalid.state.roster.at(1).protagonist->ultimate.comboId = content->balance().protagonist().soloComboId;
     CHECK(invalid.restore(game) == ChessCheckpointError::UnrepresentableSnapshot);
 
     state.completedChallengeNames.insert(ChessProtagonist::challenge);
@@ -380,7 +383,7 @@ TEST_CASE("three-star protagonist can toggle solo while keeping the original ult
     const auto setup = BattleSetupFactory::build(battle, *content, kChessBattleFrameLimit);
     REQUIRE(setup.units.front().actionPlan);
     CHECK(setup.units.front().actionPlan->ultimateSkill.id == 2);
-    CHECK(Battle::resolveBattleSetupCombos(setup, 0).back().memberRoleIds.contains(ChessProtagonist::roleId));
+    CHECK(Battle::resolveBattleSetupCombos(setup, 0).back().memberRoleIds.contains(92));
     REQUIRE(choose("solo:off"));
     CHECK_FALSE(active());
     CHECK_FALSE(choose("solo:off"));
@@ -393,7 +396,7 @@ TEST_CASE("three-star protagonist can toggle solo while keeping the original ult
     {
         REQUIRE(choose("learn:normal:2:6"));
         CHECK(active());
-        REQUIRE(choose("learn:ultimate:2:23"));
+        REQUIRE(choose("learn:ultimate:2:81"));
         CHECK(active());
         CHECK_FALSE(game.state().roster.at(1).protagonist->soloEnabled());
     }
@@ -404,8 +407,8 @@ TEST_CASE("three-star protagonist can toggle solo while keeping the original ult
     }
     SECTION("inheriting solo from a normal teacher grants it only once")
     {
-        REQUIRE(choose("learn:normal:2:23"));
-        CHECK(chessLearnedCombos(game.state().roster.at(1)) == std::array{17, 23, -1});
+        REQUIRE(choose("learn:normal:2:81"));
+        CHECK(chessLearnedCombos(game.state().roster.at(1)) == std::array{67, 81, -1});
         REQUIRE(choose("learn:ultimate:2:6"));
         CHECK(active());
     }
@@ -478,7 +481,7 @@ TEST_CASE("protagonist combines independent moves, natural bonds and personal gr
         return ChessBattlePlanner::prepareChallenge(game.state(), *content, random,
             content->balance().challenges.front());
     };
-    REQUIRE(game.submitAndDrain(chooseReward("discipline:17")).accepted);
+    REQUIRE(game.submitAndDrain(chooseReward("discipline:67")).accepted);
     REQUIRE(game.submitAndDrain(chooseReward("learn:normal:2:5")).accepted);
     const auto opening = BattleSetupFactory::build(prepare(), *content, kChessBattleFrameLimit);
     CHECK(opening.units.front().vitals.mp == 50);
@@ -501,7 +504,7 @@ TEST_CASE("protagonist combines independent moves, natural bonds and personal gr
     CHECK(ally.abilities[1].magicId == 4);
     CHECK(ally.abilities[1].powerByStar.front().power == 600);
     CHECK(ally.fightsWon == 3);
-    CHECK(ally.baselineStats.maxHp == chessRoleStats(*content->role(0), *content, 2, 6).maxHp);
+    CHECK(ally.baselineStats.maxHp == chessRoleStats(*content->role(92), *content, 2, 6).maxHp);
     CHECK(ally.initializedCombatStats->maxHp == ally.baselineStats.maxHp);
     const auto combos = Battle::resolveBattleSetupCombos(setup, 0);
     CHECK(combos.at(4).physicalMemberCount == 2);
@@ -521,7 +524,7 @@ TEST_CASE("protagonist replaces the challenge reward and can retry with two dist
     ChessGameSession game(content, 23, {.talent = ChessTalentId::Protagonist});
     auto state = game.state();
     auto& hero = state.roster.begin()->second;
-    hero.protagonist->disciplineId = 17;
+    hero.protagonist->disciplineId = 67;
     hero.protagonist->ultimate = {20, 4, 6};
     ChessRunRandom random(11);
     std::vector<ChessSemanticEvent> events;
@@ -555,7 +558,7 @@ TEST_CASE("protagonist replaces the challenge reward and can retry with two dist
     finish(PreparedChessBattleKind::Challenge, Battle::BattleOutcome::PlayerVictory);
     CHECK(hero.star == 3);
     CHECK(hero.fightsWon == 4);
-    CHECK(chessLearnedCombos(hero) == std::array{17, -1, 6});
+    CHECK(chessLearnedCombos(hero) == std::array{67, -1, 6});
     CHECK(state.pendingRewards.empty());
     CHECK(eventCount(events, ChessSemanticEventType::ChallengeCompleted) == 1);
 }

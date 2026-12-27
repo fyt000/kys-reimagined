@@ -136,7 +136,8 @@ void applyEquipmentEffects(
 {
     const bool disguised = team.disguised.contains(unit.id);
     const auto share = std::ranges::find(team.weaponShares, unit.id, &ChessWeaponShare::unitId);
-    const auto sharing = share == team.weaponShares.end() ? ChessWeaponShare{} : *share;
+    const ChessWeaponShare unshared;
+    const auto& sharing = share == team.weaponShares.end() ? unshared : *share;
     auto applyDefinition = [&](int itemId)
     {
         const auto* definition = tryFindBy(setup.equipmentDefinitions, itemId, &BattleSetupEquipmentDefinition::itemId);
@@ -156,8 +157,7 @@ void applyEquipmentEffects(
 
     applyDefinition(unit.weaponId);
     applyDefinition(unit.armorId);
-    if (sharing.partnerWeaponId >= 0 && sharing.partnerWeaponId != unit.weaponId)
-        applyDefinition(sharing.partnerWeaponId);
+    for (int item : sharing.additionalWeapons) applyDefinition(item);
     for (const auto& synergy : setup.equipmentSynergies)
     {
         if (!sharing.appliesExclusive(synergy.roleIds, synergy.equipmentId, unit.realRoleId,

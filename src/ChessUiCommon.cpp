@@ -289,7 +289,7 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
             {
                 const auto* role = content.role(heroPiece->roleId);
                 const char* tag = hero.disciplineId == combo.id ? "本門"
-                    : hero.soloEnabled() && combo.id == ChessProtagonist::soloComboId ? "野球拳"
+                    : hero.soloEnabled() && combo.id == hero.ultimate.comboId ? "野球拳"
                     : hero.normal.comboId == combo.id || hero.ultimate.comboId == combo.id ? "習藝" : "裝備";
                 members.rows.push_back({
                     .text = activeMember ? std::format("{} · {} ✓", role->Name, tag)
@@ -312,7 +312,8 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
                 || !seenExtraRoles.insert(unit.roleId).second) continue;
             members.rows.push_back({
                 .text = std::format("{} · {}費 ✓", unit.name, unit.tier),
-                .color = unit.roleId == ChessProtagonist::roleId ? gold : chessPieceTierColor(unit.tier),
+                .color = content.balance().allowsTalent(ChessTalentId::Protagonist)
+                    && unit.roleId == content.balance().protagonist().protagonistRoleId ? gold : chessPieceTierColor(unit.tier),
                 .inspect = [&content, &unit, combos = source.combos] {
                     auto member = buildChessBattleCharacterPresentation(content, unit, combos);
                     member.showCost = true;
@@ -393,7 +394,7 @@ ChessSelection chessComboSelection(const ChessComboBrowseData& source, int combo
             if (hero.disciplineId == combo.id) bonusNote = "入局 · 小蝦米本門（已生效）";
             else if (hero.normal.comboId == combo.id)
                 bonusNote = heroPiece->star >= 2 ? "入局 · 小蝦米普攻習藝（已生效）" : "入局 · 小蝦米普攻習藝（二星生效）";
-            else if (hero.soloEnabled() && combo.id == ChessProtagonist::soloComboId)
+            else if (hero.soloEnabled() && combo.id == hero.ultimate.comboId)
                 bonusNote = "入局 · 小蝦米以野球拳加入獨行";
             else if (hero.ultimate.comboId == combo.id)
                 bonusNote = heroPiece->star >= 3 ? "入局 · 小蝦米絕招習藝（已生效）" : "入局 · 小蝦米絕招習藝（三星生效）";

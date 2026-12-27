@@ -3,31 +3,47 @@
 #include <algorithm>
 #include <cassert>
 #include <map>
+#include <tuple>
 
 namespace KysChess
 {
 namespace
 {
 
-// Only the named pair can exchange weapons. A learned membership or extra point cannot replace either role.
 std::vector<ChessWeaponShare> weaponShares(
-    std::span<const ChessComboResolverUnit> units, const ChessComboResolverDefinition& definition)
+    std::span<const ChessComboResolverUnit> units, const ResolvedChessCombo& group, int requiredWeaponId)
 {
     std::vector<ChessWeaponShare> result;
+    if (group.physicalMemberCount < 2) return result;
+
+    std::vector<const ChessComboResolverUnit*> members;
     for (const auto& unit : units)
+        if (comboHasContributor(group, unit.unitId)) members.push_back(&unit);
+    for (const auto* unit : members)
     {
-        if (!std::ranges::contains(definition.memberRoleIds, unit.roleId)) continue;
-        const ChessComboResolverUnit* partner = nullptr;
-        for (const auto& other : units)
+        // Select one copy per other role. Prefer the required weapon when needed,
+        // then the highest star and lowest unit ID, independent of deployment order.
+        const bool needsWeapon = unit->weaponItemId != requiredWeaponId;
+        const auto priority = [&](const ChessComboResolverUnit* other) {
+            return std::tuple{needsWeapon && other->weaponItemId == requiredWeaponId, other->star, -other->unitId};
+        };
+        std::map<int, const ChessComboResolverUnit*> partners;
+        for (const auto* other : members)
         {
-            if (unit.roleId == other.roleId || !std::ranges::contains(definition.memberRoleIds, other.roleId)) continue;
-            if (unit.weaponItemId != definition.requiredWeaponId && other.weaponItemId != definition.requiredWeaponId)
-                continue;
-            // Duplicate copies never pool a third weapon. Break ties independently of deployment order.
-            if (!partner || other.star > partner->star || (other.star == partner->star && other.unitId < partner->unitId))
-                partner = &other;
+            if (other->roleId == unit->roleId) continue;
+            auto& best = partners[other->roleId];
+            if (!best || priority(other) > priority(best)) best = other;
         }
-        if (partner) result.push_back({unit.unitId, partner->roleId, partner->weaponItemId});
+        ChessWeaponShare share{.unitId = unit->unitId};
+        for (const auto& [roleId, partner] : partners)
+        {
+            share.partnerRoleIds.push_back(roleId);
+            const int item = partner->weaponItemId;
+            if (item >= 0 && item != unit->weaponItemId && !std::ranges::contains(share.additionalWeapons, item))
+                share.additionalWeapons.push_back(item);
+        }
+        if (!needsWeapon || std::ranges::contains(share.additionalWeapons, requiredWeaponId))
+            result.push_back(std::move(share));
     }
     return result;
 }
@@ -211,7 +227,7 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
 
         if (definition.requiredWeaponId >= 0)
         {
-            resolved.weaponShares = weaponShares(units, definition);
+            resolved.weaponShares = weaponShares(units, resolved, definition.requiredWeaponId);
             if (resolved.weaponShares.empty())
             {
                 resolved.nextThresholdIndex = 0;

@@ -69,15 +69,16 @@ struct ChessComboResolverDefinition
 struct ChessWeaponShare
 {
     int unitId = -1;
-    int partnerRoleId = -1;
-    int partnerWeaponId = -1;
+    std::vector<int> partnerRoleIds;
+    std::vector<int> additionalWeapons;
 
     bool appliesExclusive(std::span<const int> owners, int itemId, int roleId, int weapon, int armor, bool disguised) const
     {
-        const bool own = itemId == weapon || itemId == armor;
-        const bool shared = partnerRoleId >= 0 && (itemId == weapon || itemId == partnerWeaponId);
-        return (own && disguised) || ((own || shared) && std::ranges::contains(owners, roleId))
-            || (shared && std::ranges::contains(owners, partnerRoleId));
+        const bool isWeapon = itemId == weapon || std::ranges::contains(additionalWeapons, itemId);
+        if (!isWeapon && itemId != armor) return false;
+        if (disguised || std::ranges::contains(owners, roleId)) return true;
+        return isWeapon && std::ranges::any_of(partnerRoleIds,
+            [&](int partner) { return std::ranges::contains(owners, partner); });
     }
 };
 
