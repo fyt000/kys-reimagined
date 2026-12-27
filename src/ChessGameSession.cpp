@@ -175,6 +175,27 @@ std::unique_ptr<ChessGameSession> ChessGameSession::createStandaloneBattle(
 
 ChessGameSession::~ChessGameSession() = default;
 
+ChessGameSession::ChessGameSession(const ChessGameSession& source, PreviewTag)
+    : content_(source.content_),
+      state_(source.state_),
+      random_(source.random_),
+      journal_(source.journal_.header()),
+      replayExportEnabled_(false)
+{
+    assert(source.isStableDecisionBoundary());
+}
+
+ChessActionResult ChessSessionPreview::apply(const ChessAction& action)
+{
+    ChessActionResult result;
+    result.error = action.type == ChessActionType::StartBattle
+        ? ChessRuleErrorCode::UnsupportedAction : session_.validateAction(action);
+    result.accepted = result.error == ChessRuleErrorCode::None;
+    if (result.accepted) session_.applyAction(action, result.events);
+    else result.description = ChessGameSession::errorDescription(result.error);
+    return result;
+}
+
 bool ChessGameSession::isStableDecisionBoundary() const
 {
     assert((pendingTransition_ != nullptr)

@@ -68,6 +68,8 @@ std::string response(
     std::string errorMessage = {});
 
 std::string phaseText(ChessSessionPhase phase);
+bool supportsPreview(ChessActionType type, bool enableSearch);
+std::string battleOutcomeId(Battle::BattleOutcome outcome);
 std::string ruleErrorId(ChessRuleErrorCode error);
 std::string checkpointErrorId(ChessCheckpointError error);
 

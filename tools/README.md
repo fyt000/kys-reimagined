@@ -95,6 +95,7 @@ python -m tools pack-vfx --help
 | [Archive maintenance](art/) | `convert-index`, `scale-index`, `midi` | Use scratch copies. Offset commands update files in place. MIDI is read-only until `--fix`. Keep private audio outside Git. |
 | [Maps](maps/) | `compile-maps`, `analyze-maps`, `render-map`, `pack-smap`, `pack-atlas` | Read map YAML from `config/`. `compile-maps` builds the compact runtime catalog `chess_maps.bin` (also run automatically by builds, bootstrap, and packaging). The optional historical preview and packing commands require original SMAP artwork. Previews and candidate archives go under `output/`. |
 | [Biome kits](biome_kit/README.md) | `pack-biome` | Reads the [manifest](biome_kit_manifest.json) and writes tracked ZIPs. Use `--pack` for one kit and a local manifest for alternate sources. |
+| [Hard campaign playtests](#hard-campaign-playtests) | `campaign-bot` | Play seeded campaigns, test formations and challenge rewards, and verify the selected replay with the local CLI. |
 | [UI and profiling](dev/) | `ui-fixtures`, `cpu-stacks`, `promo` | UI fixtures need the Debug CLI and a WASM build. Stack reports come from [the profiler](Profile-ChessReplay.ps1). The [guide generator](promo/) takes `--cli x64/Debug/kys_chess_cli.exe` and accepts `--output`. |
 | [Gameplay recording and film editing](studio/README.md) | `studio` | Use the optional `studio` extra for capture, editing and review. Only new takes need the desktop `kys_studio` target. The original 0.2.23 film uses external lossless footage. |
 
@@ -115,6 +116,34 @@ For projectile hits, run `python -m tools.art.pack_impacts` after updating the b
 Run `python -m tools.art.pack_impacts --melee` for all melee hits configured in [chess_magics.yaml](../config/chess_magics.yaml). Use `--eft 241 513` to select individual effects. The [melee painter](art/paint_melee_impacts.cjs) uses the same [brushes](art/impact_brushes.cjs) as the projectile painter. Textured hits also need the original transparent `contact-forms-a.png` and `contact-forms-b.png` sheets in the same `--source` directory as `pack-vfx`.
 
 Each melee effect has its own `meleeImpact` clip at the existing pivot. Projectile and fan attacks, including equipment conversions, still use `impact`. Chains can supply `chainImpact`. A base sheet refresh preserves the separate melee layer. Run `./bootstrap.ps1 -Profile full` to stage the results.
+
+## Hard campaign playtests
+
+Build the local CLI with `./.github/build-command.ps1 -Target kys_chess_cli -Configuration Release`. Pick a new output directory per invocation. Every case gets a private JSONL session and temporary autosave under `build/`. The [player](dev/campaign_bot.py) checks the entire shop, plans experience and upgrades, previews lineups and equipment, and places units using the revealed map and enemy lanes. The [plans](dev/campaign_policy.py) prioritize 智將 or 奇門. Without search it gets no simulated combat results.
+
+```powershell
+python -m tools campaign-bot --seeds 1 2 3 --plans strategists qimen --talents gambler alliance --jobs 4 --output output/hard
+python -m tools campaign-bot --seeds 0x1 --plans qimen --talents alliance --through 24 --reward-search 128 --sweep --output output/rewards
+python -m tools campaign-bot --seeds 0x2d --plans strategists --talents alliance --through 13 --search-stages 13 --search 512 --lineup-search 64 --search-jobs 4 --output output/placements
+python -m tools campaign-bot --seeds 0x6c --plans strategists --talents alliance --through 20 --search-stages (13..20) --search 128 --lineup-search 64 --reward-search 256 --output output/breakthrough
+```
+
+- Use `--formation fixed` to skip tactical positioning. The default player tries new placements on losses. A formation rescue requires the same map, seed, opponents, fighters and gear. Only the coordinates can change.
+- `--challenges adaptive` holds expeditions in reserve until a loss or a planned deadline. Choose `early` for scheduled early clears, `rescue` to fight only when stuck, or `off` to skip them. The player considers the ten expeditions from 大勝關外 through 五費神通 and leaves the one-gold endgame trials and legendary shop alone. A challenge victory grants growth and may change the next map and seed. A follow-up win includes all those effects.
+- `--search N` tests up to N other placements after a loss, including empty slots. For six fighters there are 332,640 placements including the lost one. To exhaust that fight, use `--search 332639 --sweep --search-batch 512` and restrict the search to its stage.
+- `--lineup-search N` interleaves bench substitutions with equipment transfers, exchanges and combinations of on-field weapon and armor assignments. Illegal deployments are logged separately and leave the battle budget available.
+- `--reward-search N` defaults to the placement budget and can be used independently. After winning a rescue challenge it tries legal reward categories and recipients, visible purchases or experience with gold, gear assignment and placement against the stalled fight. Set it to zero for the normal reward priorities.
+- `--sweep` explores the whole budget or stops when the alternatives run out. Otherwise the bot picks the victory with the most surviving allies in the first winning batch. Keep `--search-batch` fixed for comparisons. Long searches report their live decision number, trials and wins every 15 seconds. `--search-stages 16 20 24` restricts trials to those campaign stages and their expeditions. `--jobs` runs cases concurrently and `--search-jobs` runs native trials per case.
+
+Compare identical plans, talents, seeds and budgets across config roots. `settings.json` records the options. `summary.csv` separates completion from replay validity, including valid unfinished attempts. In `stages.csv`, divide `first_wins` by `reached` for first-try rates. The retry columns classify the winning attempt. `reward_search_wins` is a subset of `challenge_wins`. Read each case's `battles.csv` for positions and rewards, `decisions.jsonl` for reasons and alternate choices, and `searches.csv` for trial and shared-action counts when search ran. The bot writes a management save before finishing and verifies `replay.jsonl` against the same content.
+
+### Local JSONL search
+
+Only `kys_chess_cli --jsonl --search` enables `search_prefix` and `simulate_battles`. Read the prefix after starting or loading a game. Accepted compact actions provide its next `replay_sequence`, `evidence_hash` and `next_observation.state_hash`. Send those three fields in `params.prefix`, with `branches` as an array of action arrays and optional `jobs` (1–64). The engine rejects stale prefixes even when a board has returned to the same state.
+
+Each request accepts 1–4096 branches of up to 64 actions. End each branch ready to start a fight. An empty branch tests an already prepared fight. Search also enables reward choices, visible shop purchases, XP, campaign preparation and challenge entry in `preview_actions`. Both methods use the normal legality checks. The engine shares identical action prefixes within a batch and returns trials in input order. A rejected branch reports its zero-based `failed_index`, using the branch length for a failed implicit battle start. Missing map choices include `map_candidates`.
+
+Trials are marked `unverified`. They never advance the live RNG, consume a reward, update a save or enter the replay. Submit the selected actions and `start_battle` normally. Replay verification checks the resulting timeline. It does not certify that the player chose moves without trials.
 
 ## Private art library
 

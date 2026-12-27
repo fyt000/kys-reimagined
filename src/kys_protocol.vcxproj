@@ -13,6 +13,7 @@
   <Import Project="KysLibrary.props" />
   <ItemGroup>
     <ClCompile Include="ChessJsonProtocol.cpp" />
+    <ClCompile Include="ChessBattleSearch.cpp" />
     <ClCompile Include="ChessJsonCodec.cpp" />
     <ClCompile Include="ChessCliController.cpp" />
     <ClCompile Include="ChessAsciiBoard.cpp" />

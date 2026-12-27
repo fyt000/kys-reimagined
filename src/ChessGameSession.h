@@ -81,6 +81,9 @@ public:
     const BattleReport& presentationBattleReport() const;
 
 private:
+    friend class ChessSessionPreview;
+    struct PreviewTag {};
+    ChessGameSession(const ChessGameSession& source, PreviewTag);
     ChessGameSession(
         std::shared_ptr<const ChessGameContent> content,
         std::uint64_t rootSeed,
@@ -114,6 +117,21 @@ private:
     std::unique_ptr<PendingTransition> pendingTransition_;
     ChessSessionExecutionMode executionMode_{ };
     bool replayExportEnabled_ = true;
+};
+
+// A disposable branch at a decision boundary. It has no writable path back to
+// the live session, no replay prefix of its own and no battle progression.
+class ChessSessionPreview
+{
+public:
+    explicit ChessSessionPreview(const ChessGameSession& source)
+        : session_(source, ChessGameSession::PreviewTag{}) {}
+
+    const ChessGameSession& session() const { return session_; }
+    ChessActionResult apply(const ChessAction& action);
+
+private:
+    ChessGameSession session_;
 };
 
 }    //namespace KysChess

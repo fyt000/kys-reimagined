@@ -38,6 +38,7 @@ GROUPS = {
         "pack-biome": ("biome_kit.cli", "Build one or all biome kits from the manifest"),
     },
     "Development": {
+        "campaign-bot": ("dev.campaign_bot", "Play and verify seeded Hard campaigns with decision logs"),
         "ui-fixtures": ("dev.generate_chess_ui_fixtures", "Build replayable UI fixtures with the native CLI"),
         "cpu-stacks": ("dev.summarize_cpu_stacks", "Summarize an exported CPU stack report"),
         "promo": ("promo.build_page", "Generate the HTML game guide with the native CLI"),

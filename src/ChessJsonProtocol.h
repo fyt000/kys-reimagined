@@ -19,6 +19,7 @@ namespace KysChess
 struct ChessJsonProtocolOptions
 {
     std::filesystem::path autosaveFile;
+    bool enableSearch{};
 };
 
 class ChessJsonProtocol
@@ -49,6 +50,7 @@ private:
     std::unique_ptr<ChessGameSession> session_;
     ChessSaveStore saves_;
     std::filesystem::path autosaveFile_;
+    bool enableSearch_{};
     std::string lastAutosaveError_;
 };
 

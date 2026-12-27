@@ -280,6 +280,16 @@ TEST_CASE("talent header ignores the shared shop and late bloomer progression", 
     CHECK_FALSE(chessTalentNeedsAttention(state, *content));
 }
 
+TEST_CASE("protagonist trial inspection replaces the expedition menu with a promotion", "[chess][talent][protocol]")
+{
+    const auto content = protagonistContent();
+    const ChessGameSession hero(content, 23, {.talent = ChessTalentId::Protagonist});
+    const auto trial = ProtocolDetail::inspectChallengeDto(hero, ChessProtagonist::challenge);
+    REQUIRE(trial);
+    CHECK(trial->rewards.empty());
+    CHECK(trial->description.contains("升至三星"));
+}
+
 TEST_CASE("protagonist choices require two stars, persist after sale and replay without a battle",
     "[chess][talent][protagonist][replay]")
 {

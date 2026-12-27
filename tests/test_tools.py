@@ -397,6 +397,32 @@ class ToolTests(FileFixture):
                 self.assertEqual(stop.exception.code, 0)
                 self.assertIn(f"kys-tools {name}", output.getvalue())
 
+    def test_campaign_bot_isolates_seeds_and_allows_reward_only_search(self):
+        self.write("chess_pool.yaml", "角色: [1, 2]\n")
+        self.write("chess_balance_hard.yaml", "經濟: {}\n")
+        output = self.folder / "results"
+        args = ["campaign-bot", "--output", str(output), "--config-root", str(self.folder),
+                "--seeds", "1", "0x1", "0x2", "--reward-search", "8", "--challenges", "rescue"]
+        with patch("tools.dev.campaign_bot.CliSession") as sessions, redirect_stdout(io.StringIO()):
+            def play(player, talent, seed, pool, through, limit, folder):
+                self.assertEqual(pool, [1, 2])
+                self.assertEqual(player.options.search, 0)
+                self.assertEqual(player.options.reward_search, 8)
+                self.assertEqual(player.options.challenges, "rescue")
+                player.battles.append(dict(stage=1, attempt=1, won=1, challenge="", retry="", searched=0))
+                return dict(cleared=1, goal=1, campaign_losses=0)
+            with patch("tools.dev.campaign_bot.Player.play", play):
+                self.assertEqual(cli.main(args), 0)
+            self.assertEqual(sessions.call_count, 2)
+            self.assertEqual(len({call.args[2] for call in sessions.call_args_list}), 2)
+            for call in sessions.call_args_list:
+                self.assertIn("--search", call.args[1])
+                self.assertEqual(Path(call.args[2]).parent.resolve(), ROOT / "build")
+            with (output / "summary.csv").open(encoding="utf-8-sig") as f:
+                self.assertEqual([r["seed"] for r in csv.DictReader(f)], ["0x1", "0x2"])
+            with (output / "stages.csv").open(encoding="utf-8-sig") as f:
+                self.assertEqual(next(csv.DictReader(f))["first_wins"], "2")
+
     def test_wrong_checkout_is_rejected_before_dispatch(self):
         with patch("tools.cli.Path.cwd", return_value=self.folder), patch("tools.cli.import_module") as dispatch:
             with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):

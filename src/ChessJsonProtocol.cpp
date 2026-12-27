@@ -2,6 +2,7 @@
 #include "ChessRoleDefinition.h"
 
 #include "ChessJsonCodec.h"
+#include "ChessBattleSearch.h"
 #include "ChessAsciiBoard.h"
 #include "ChessSessionCheckpoint.h"
 #include "ChessReplayJson.h"
@@ -319,7 +320,8 @@ ChessJsonProtocol::ChessJsonProtocol(
     ContentProvider contentProvider,
     ChessJsonProtocolOptions options)
     : contentProvider_(std::move(contentProvider)),
-      autosaveFile_(std::move(options.autosaveFile))
+      autosaveFile_(std::move(options.autosaveFile)),
+      enableSearch_(options.enableSearch)
 {
     loadAutosave();
 }
@@ -328,7 +330,8 @@ ChessJsonProtocol::ChessJsonProtocol(
     std::shared_ptr<const ChessGameContent> fixedContent,
     ChessJsonProtocolOptions options)
     : fixedContent_(std::move(fixedContent)),
-      autosaveFile_(std::move(options.autosaveFile))
+      autosaveFile_(std::move(options.autosaveFile)),
+      enableSearch_(options.enableSearch)
 {
     loadAutosave();
 }
@@ -619,6 +622,10 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
     {
         return response(request->id, false, {}, "no_session", "請先建立遊戲工作階段");
     }
+    if (enableSearch_ && (request->method == "search_prefix" || request->method == "simulate_battles"))
+    {
+        return handleBattleSearch(*session_, *request);
+    }
     if (request->method == "observe")
     {
         const auto params = readJson<ObserveParams>(request->params.str);
@@ -888,26 +895,17 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
                 return response(request->id, false, {}, "invalid_action",
                     "操作 " + std::to_string(actions.size()) + "：" + error);
             }
-            if (preview && action->type != ChessActionType::SetDeployment
-                && action->type != ChessActionType::SetFormation
-                && action->type != ChessActionType::Equip
-                && action->type != ChessActionType::SwapPositions
-                && action->type != ChessActionType::ChooseMap)
+            if (preview && !supportsPreview(action->type, enableSearch_))
             {
-                return response(request->id, false, {}, "unsupported_preview_action", "預覽只接受部署、站位及裝備操作");
+                return response(request->id, false, {}, "unsupported_preview_action", enableSearch_
+                    ? "試算預覽只接受獎勵、購買棋子與經驗、部署、裝備、備戰、選圖及站位操作"
+                    : "預覽只接受部署、站位、選圖及裝備操作");
             }
             actions.push_back(*action);
         }
-        std::unique_ptr<ChessGameSession> scratch;
-        if (preview)
-        {
-            const auto checkpoint = ChessSessionCheckpoint::capture(*session_, 0);
-            scratch = std::make_unique<ChessGameSession>(session_->sharedContent(),
-                checkpoint.replay.header.rootSeed, checkpoint.replay.header.options);
-            const auto restored = checkpoint.restore(*scratch);
-            assert(restored == ChessCheckpointError::None);
-        }
-        auto& target = preview ? *scratch : *session_;
+        std::optional<ChessSessionPreview> scratch;
+        if (preview) scratch.emplace(*session_);
+        const auto& target = preview ? scratch->session() : *session_;
         const auto before = target.state();
         BatchActionResultDto batch{};
         batch.requested_count = static_cast<int>(actions.size());
@@ -921,7 +919,7 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
         {
             const auto& action = actions[index];
             const auto previousPhase = target.state().phase;
-            const auto result = target.submitAndDrain(action);
+            const auto result = preview ? scratch->apply(action) : session_->submitAndDrain(action);
             batch.actions.push_back({index, chessActionTypeId(action.type), result.accepted,
                 result.accepted ? std::nullopt : std::optional(ruleErrorId(result.error)), result.description});
             if (!result.accepted)
@@ -1005,14 +1003,10 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
                 true,
                 writeJson(compactRejectedActionResultDto(*session_, result)));
         }
-        return response(
-            request->id,
-            true,
-            writeJson(actionResultDto(
-                *session_,
-                result,
-                action->type,
-                *requestedDetail)));
+        auto dto = actionResultDto(*session_, result, action->type, *requestedDetail);
+        if (enableSearch_ && *requestedDetail == ActionResponseDetail::Compact)
+            dto.evidence_hash = chessEvidenceHashHex(result.evidenceHash);
+        return response(request->id, true, writeJson(dto));
     }
     if (request->method == "save_game")
     {

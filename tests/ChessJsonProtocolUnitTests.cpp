@@ -44,6 +44,22 @@ struct VerifyRequest
     struct Params { std::string replay_jsonl; } params;
 };
 struct VerifyView { bool valid{}; };
+struct TrialView
+{
+    std::string outcome;
+    int end_frame{};
+    std::optional<int> failed_index;
+    std::optional<std::string> error_code;
+    std::optional<std::vector<int>> map_candidates;
+    bool operator==(const TrialView&) const = default;
+};
+struct SearchView
+{
+    bool unverified{};
+    int evaluated_actions{};
+    int simulated_battles{};
+    std::vector<TrialView> trials;
+};
 struct ActionEventView { std::string type; int value{}; };
 struct ActionObservationView { std::string phase; bool shop_locked{}; };
 struct ActionResultView
@@ -538,6 +554,9 @@ TEST_CASE("JSON protocol prepared battle inspection layers positioning and metad
     CHECK(full.result->str.contains("\"metadata_scope\":\"complete\""));
     CHECK(full.result->str.contains("\"role_id\":10"));
     CHECK(full.result->str.contains("\"weapon\":\"配置選圖劍\""));
+    CHECK(full.result->str.contains(R"("ally_slots":[[20,20],[21,20])"));
+    CHECK(full.result->str.contains(R"("enemy_slots":[[40,40],[39,40])"));
+    CHECK_FALSE(compact.result->str.contains("ally_slots"));
     CHECK(full.result->str.contains("\"preview_stats\""));
     CHECK(full.result->str.contains("\"abilities\""));
     CHECK(full.result->str.contains("\"thresholds\""));
@@ -1101,6 +1120,89 @@ TEST_CASE("JSON batches stop at rejection and validate syntax before applying ac
     CHECK_FALSE(malformed.ok);
     CHECK(protocol.session()->observe().stateHash == hash);
     CHECK_FALSE(parseResponse(protocol.handleLine(R"({"method":"act_batch","params":{"actions":[]}})")).ok);
+}
+
+TEST_CASE("local battle search shares prefixes and predicts normal play without recording branches",
+          "[chess][protocol][search]")
+{
+    using namespace ProtocolDetail;
+    auto data = configuredMapChoiceData();
+    data.balance.minBattleSize = 2;
+    data.combos.front().thresholds.front().count = 1;
+    auto content = std::make_shared<const ChessGameContent>(std::move(data));
+    const auto prefixRequest = R"({"method":"search_prefix"})";
+    ChessJsonProtocol normal(content);
+    REQUIRE(parseResponse(normal.handleLine(R"({"method":"new"})")).ok);
+    CHECK_FALSE(parseResponse(normal.handleLine(prefixRequest)).ok);
+    CHECK_FALSE(normal.handleLine(R"({"method":"mcp_tools"})").contains("simulate_battles"));
+
+    ChessJsonProtocol protocol(content, {.enableSearch = true});
+    REQUIRE(parseResponse(protocol.handleLine(R"({"method":"new"})")).ok);
+    REQUIRE(parseResponse(protocol.handleLine(R"({"method":"act_batch","params":{"actions":[
+        {"type":"buy_shop_slot","slot":0},{"type":"buy_shop_slot","slot":1},
+        {"type":"set_deployment","chess_instance_ids":[1,2]}]}})")).ok);
+    const auto& session = *protocol.session();
+    const auto state = session.observe().stateHash;
+    const auto rng = session.random().state();
+    const auto replay = serializeChessReplayJsonl(*session.exportReplay());
+    const auto saves = protocol.handleLine(R"({"method":"list_saves"})");
+    const auto prefix = parseResponse(protocol.handleLine(prefixRequest));
+    REQUIRE(prefix.result);
+    const auto search = [&](int jobs, const std::string& branches) {
+        return parseResponse(protocol.handleLine(std::format(
+            R"({{"method":"simulate_battles","params":{{"prefix":{},"jobs":{},"branches":{}}}}})",
+            prefix.result->str, jobs, branches)));
+    };
+    const std::string branches = R"([
+        [{"type":"prepare_battle"},{"type":"choose_map","map_id":6}],
+        [{"type":"prepare_battle"},{"type":"choose_map","map_id":17}],
+        [{"type":"prepare_battle"},{"type":"choose_map","map_id":6},
+         {"type":"swap_positions","first_unit_id":1,"second_unit_id":2}],
+        [{"type":"prepare_battle"},{"type":"choose_map","map_id":6}],
+        [{"type":"prepare_battle"},{"type":"choose_map","map_id":4},
+         {"type":"swap_positions","first_unit_id":1,"second_unit_id":2}],
+        [{"type":"prepare_battle"}]])";
+    const auto serial = search(1, branches);
+    REQUIRE(serial.ok);
+    const auto parallel = search(3, branches);
+    REQUIRE(parallel.ok);
+    CHECK(parallel.result->str == serial.result->str);
+    const auto result = readJson<SearchView>(parallel.result->str);
+    REQUIRE(result);
+    CHECK(result->unverified);
+    CHECK(result->evaluated_actions == 5);
+    CHECK(result->simulated_battles == 3);
+    REQUIRE(result->trials.size() == 6);
+    CHECK(result->trials[0] == result->trials[3]);
+    CHECK(result->trials[4].failed_index == 1);
+    CHECK(result->trials[4].error_code == "invalid_map");
+    CHECK(result->trials[5].failed_index == 1);
+    REQUIRE(result->trials[5].map_candidates);
+    CHECK(std::ranges::contains(*result->trials[5].map_candidates, 6));
+    CHECK(search(0, branches).error_code == "invalid_params");
+    CHECK(search(65, branches).error_code == "invalid_params");
+    CHECK(search(1, "[]").error_code == "invalid_params");
+    CHECK(search(1, R"([[{"type":"unknown"}]])").error_code == "invalid_action");
+    CHECK(search(1, R"([[{"type":"refresh_shop"}]])").error_code == "unsupported_search_action");
+    CHECK(search(1, R"([[{"type":"start_battle"}]])").error_code == "unsupported_search_action");
+    CHECK(session.observe().stateHash == state);
+    CHECK(session.random().state() == rng);
+    CHECK_FALSE(session.lastBattleResult());
+    CHECK(serializeChessReplayJsonl(*session.exportReplay()) == replay);
+    CHECK(protocol.handleLine(R"({"method":"list_saves"})") == saves);
+    CHECK_FALSE(ChessSessionPreview(session).session().exportReplay());
+
+    // A changed journal with the exact same board and RNG must also invalidate cached trials.
+    REQUIRE(parseResponse(protocol.handleLine(R"({"method":"act_batch","params":{"actions":[
+        {"type":"set_shop_locked","locked":true},{"type":"set_shop_locked","locked":false}]}})")).ok);
+    CHECK(session.observe().stateHash == state);
+    CHECK(search(1, branches).error_code == "stale_prefix");
+    REQUIRE(parseResponse(protocol.handleLine(R"({"method":"act_batch","params":{"actions":[
+        {"type":"prepare_battle"},{"type":"choose_map","map_id":6},
+        {"type":"swap_positions","first_unit_id":1,"second_unit_id":2},{"type":"start_battle"}]}})")).ok);
+    CHECK(result->trials[2].outcome == battleOutcomeId(session.state().lastBattleOutcome));
+    CHECK(result->trials[2].end_frame == session.state().lastBattleEndFrame);
+    CHECK(result->trials[2].end_frame > 0);
 }
 
 TEST_CASE("JSON previews compute equipment and combo changes without altering live state", "[chess][protocol][preview]")
@@ -1744,7 +1846,8 @@ TEST_CASE("JSON protocol omits empty shop role metadata and exposes structured c
     data.balance.challenges.push_back(std::move(challenge));
     addCampaignTestMaps(data);
 
-    ChessJsonProtocol protocol(std::make_shared<const ChessGameContent>(std::move(data)));
+    const auto searchEnabled = GENERATE(false, true);
+    ChessJsonProtocol protocol(std::make_shared<const ChessGameContent>(std::move(data)), {.enableSearch = searchEnabled});
     REQUIRE(parseResponse(protocol.handleLine(
         R"({"id":1,"method":"new","params":{"difficulty":"normal","seed":"0x42"}})")).ok);
 
@@ -1789,4 +1892,39 @@ TEST_CASE("JSON protocol omits empty shop role metadata and exposes structured c
     CHECK(rewardObs.result->str.contains(R"("challenge_reward_type":"get_piece","challenge_reward_value":2)"));
     CHECK(rewardObs.result->str.contains(R"("challenge_reward_type":"get_specific_equipment","challenge_reward_value":500)"));
     CHECK(rewardObs.result->str.contains("指定獎勵劍"));
+    const auto& session = *protocol.session();
+    const auto& selection = session.state().pendingRewards.front().options.at(1);
+    const auto pick = std::format(R"({{"type":"choose_reward","reward_id":"{}"}})", selection.id);
+    const auto menu = parseResponse(protocol.handleLine(std::format(
+        R"({{"method":"preview_actions","params":{{"actions":[{}],"detail":"full"}}}})", pick)));
+    if (!searchEnabled)
+    {
+        CHECK(menu.error_code == "unsupported_preview_action");
+        return;
+    }
+    REQUIRE(menu.ok);
+    CHECK(menu.result->str.contains("star:1"));
+    const auto prefix = parseResponse(protocol.handleLine(R"({"method":"search_prefix"})"));
+    REQUIRE(prefix.result);
+    const auto search = parseResponse(protocol.handleLine(std::format(
+        R"({{"method":"simulate_battles","params":{{"prefix":{},"branches":[[{},{{"type":"choose_reward","reward_id":"star:1"}},{{"type":"prepare_battle"}}]]}}}})",
+        prefix.result->str, pick)));
+    REQUIRE(search.ok);
+    CHECK(search.result->str.contains(R"("outcome":"player_victory")"));
+    const auto cash = std::format(R"({{"type":"choose_reward","reward_id":"{}"}})",
+        session.state().pendingRewards.front().options.front().id);
+    const auto purchases = std::format(
+        R"([{},{{"type":"buy_exp"}},{{"type":"buy_shop_slot","slot":1}},{{"type":"prepare_battle"}}])", cash);
+    const auto preview = parseResponse(protocol.handleLine(std::format(
+        R"({{"method":"preview_actions","params":{{"actions":{},"detail":"compact"}}}})", purchases)));
+    REQUIRE(preview.ok);
+    CHECK(preview.result->str.contains(R"("accepted_count":4)"));
+    CHECK(preview.result->str.contains(R"("prepared_battle":)"));
+    const auto retry = parseResponse(protocol.handleLine(std::format(
+        R"({{"method":"simulate_battles","params":{{"prefix":{},"branches":[{}]}}}})",
+        prefix.result->str, purchases)));
+    REQUIRE(retry.ok);
+    CHECK(retry.result->str.contains(R"("outcome":"player_victory")"));
+    CHECK(protocol.handleLine(R"({"id":9,"method":"observe"})").contains(rewardObs.result->str));
+    CHECK(session.state().roster.at(1).star == 1);
 }

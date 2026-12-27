@@ -5,6 +5,7 @@
 
 #include <glaze/json.hpp>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -443,6 +444,8 @@ struct MapDto
 {
     int map_id{ };
     std::string name;
+    std::optional<std::vector<std::array<int, 2>>> ally_slots;
+    std::optional<std::vector<std::array<int, 2>>> enemy_slots;
 };
 struct ComboDto;
 

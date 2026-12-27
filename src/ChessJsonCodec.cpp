@@ -11,6 +11,7 @@
 #include "ChessActionText.h"
 #include "ChessAsciiBoard.h"
 #include "ChessBattleAnalysis.h"
+#include "ChessBattleMapDefinition.h"
 #include "ChessBattlePlanner.h"
 #include "ChessCatalogQueries.h"
 #include "ChessEffectDescription.h"
@@ -133,6 +134,16 @@ std::string response(
     return writeJson(dto);
 }
 
+bool supportsPreview(ChessActionType type, bool enableSearch)
+{
+    return type == ChessActionType::SetDeployment || type == ChessActionType::SetFormation
+        || type == ChessActionType::Equip || type == ChessActionType::SwapPositions
+        || type == ChessActionType::ChooseMap
+        || (enableSearch && (type == ChessActionType::ChooseReward || type == ChessActionType::BuyExp
+            || type == ChessActionType::BuyShopSlot || type == ChessActionType::PrepareBattle
+            || type == ChessActionType::StartChallenge));
+}
+
 std::string phaseText(ChessSessionPhase phase)
 {
     switch (phase)
@@ -145,8 +156,6 @@ std::string phaseText(ChessSessionPhase phase)
     }
     std::unreachable();
 }
-
-std::string battleOutcomeId(Battle::BattleOutcome outcome);
 
 RoleStatsDto roleStatsDto(const ChessCalculatedStats& stats)
 {
@@ -635,7 +644,15 @@ PreparedBattleDto preparedBattleDto(
         prepared.map_candidates.emplace();
         for (const auto& map : analysis.identity.mapCandidates)
         {
-            prepared.map_candidates->push_back({map.mapId, map.name});
+            auto& candidate = prepared.map_candidates->emplace_back(MapDto{map.mapId, map.name});
+            if (full && (analysis.identity.chosenMapId < 0 || analysis.identity.chosenMapId == map.mapId))
+            {
+                const auto& layout = content.battleMaps().at(map.mapId);
+                candidate.ally_slots.emplace();
+                candidate.enemy_slots.emplace();
+                for (auto p : layout.teammatePositions) candidate.ally_slots->push_back({p.x, p.y});
+                for (auto p : layout.enemyPositions) candidate.enemy_slots->push_back({p.x, p.y});
+            }
         }
         prepared.battle_seed = analysis.identity.battleSeed;
     }
@@ -1264,7 +1281,8 @@ ChallengeDto challengeDto(
         }
         dto.enemies.push_back(std::move(enemyDto));
     }
-    assert(metadata.rewards.size() == challenge.rewards.size());
+    // The protagonist's breakthrough replaces the normal expedition reward menu.
+    assert(metadata.rewards.empty() || metadata.rewards.size() == challenge.rewards.size());
     for (std::size_t index = 0; index < metadata.rewards.size(); ++index)
     {
         const auto& reward = challenge.rewards[index];

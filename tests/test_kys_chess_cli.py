@@ -74,6 +74,30 @@ class ChessCliTests(unittest.TestCase):
                 completed = run_cli([*args, "--trace-output", "unused.jsonl"])
                 self.assertEqual(completed.returncode, 2)
 
+    def test_search_is_explicit_and_local_to_jsonl(self):
+        for mode in ("--mcp", "new"):
+            with self.subTest(mode=mode):
+                self.assertEqual(run_cli([mode, "--search"]).returncode, 2)
+        requests = [{"id": 1, "method": "new"}, {"id": 2, "method": "search_prefix"},
+                    {"id": 3, "method": "act", "params": {"detail": "compact",
+                                                         "action": {"type": "set_shop_locked", "locked": True}}},
+                    {"id": 4, "method": "search_prefix"}]
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                result = run_jsonl(requests, extra_args=["--search"] if enabled else [])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                start, prefix, move, updated = map(json.loads, result.stdout.splitlines())
+                self.assertEqual(prefix["ok"], enabled)
+                self.assertTrue(move["result"]["accepted"])
+                self.assertEqual("evidence_hash" in move["result"], enabled)
+                if enabled:
+                    self.assertEqual(prefix["result"]["state_hash"], start["result"]["game_state"]["state_hash"])
+                    self.assertEqual(prefix["result"]["replay_sequence"], 0)
+                    self.assertEqual(updated["result"], {
+                        "replay_sequence": 1, "evidence_hash": move["result"]["evidence_hash"],
+                        "state_hash": move["result"]["next_observation"]["state_hash"],
+                    })
+
     def test_trace_output_cannot_overwrite_input_or_its_hard_link(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "save.json"

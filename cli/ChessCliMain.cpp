@@ -66,6 +66,7 @@ struct Arguments
     KysChess::ChessCliOutputMode mode = KysChess::ChessCliOutputMode::Human;
     bool jsonl{};
     bool mcp{};
+    bool search{};
     bool difficultySpecified{};
     bool autosaveFileSpecified{};
 };
@@ -82,7 +83,7 @@ void printUsage(std::ostream& output)
     output << "用法：\n"
               "  kys_chess_cli [play] [--difficulty easy|normal|hard] [--seed N] [--talent ID] [--compact]\n"
               "  kys_chess_cli new [--difficulty easy|normal|hard] [--seed N] [--talent ID] [--compact|--json]\n"
-              "  kys_chess_cli --jsonl [--data-root 路徑] [--config-root 路徑] [--autosave-file 路徑]\n"
+              "  kys_chess_cli --jsonl [--search] [--data-root 路徑] [--config-root 路徑] [--autosave-file 路徑]\n"
               "  kys_chess_cli --mcp [--data-root 路徑] [--config-root 路徑] [--autosave-file 路徑]\n"
               "  kys_chess_cli validate-content [--difficulty easy|normal|hard] [--data-root 路徑] [--config-root 路徑]\n"
               "  kys_chess_cli verify <重播檔>\n"
@@ -95,6 +96,7 @@ void printUsage(std::ostream& output)
               "  --data-root <路徑>       遊戲資料根目錄\n"
               "  --config-root <路徑>     棋局配置根目錄\n"
               "  --autosave-file <路徑>  JSONL/MCP 自動存檔，指定時預設啟用自動存檔\n"
+              "  --search                僅限 JSONL，啟用唯讀戰鬥試算，不計入重播\n"
               "  -h, --help               顯示本說明\n"
               "\n";
     output << KysChess::ChessCliController::helpText();
@@ -132,6 +134,7 @@ ArgumentParseResult parseArguments(int argc, char** argv)
     bool compact{}, json{};
     auto* jsonl = flag("--jsonl", args.jsonl);
     auto* mcp = flag("--mcp", args.mcp)->excludes(jsonl);
+    auto* search = flag("--search", args.search)->needs(jsonl);
     auto* compactOption = flag("--compact", compact);
     auto* jsonOption = flag("--json", json)->excludes(compactOption);
     auto* dataRoot = app.add_option("--data-root", args.dataRoot);
@@ -208,10 +211,11 @@ ArgumentParseResult parseArguments(int argc, char** argv)
     {
         if (!selected.empty() || std::ranges::any_of(app.get_options(), [&](const CLI::Option* option) {
             return option->count() && option != jsonl && option != mcp && option != dataRoot
-                && option != configRoot && option != autosave;
+                && option != configRoot && option != autosave && option != search;
         }))
-            result.error = std::format("{} 只可搭配 --data-root、--config-root 與 --autosave-file",
-                args.mcp ? "--mcp" : "--jsonl");
+            result.error = args.mcp
+                ? "--mcp 只可搭配 --data-root、--config-root 與 --autosave-file"
+                : "--jsonl 只可搭配 --data-root、--config-root、--autosave-file 與 --search";
         return result;
     }
 
@@ -1010,6 +1014,7 @@ int main(int argc, char** argv)
     }
 
     ChessJsonProtocolOptions protocolOptions;
+    protocolOptions.enableSearch = arguments.search;
     if (arguments.autosaveFileSpecified)
     {
         protocolOptions.autosaveFile = arguments.autosaveFile;

@@ -7,6 +7,7 @@ function(kys_collect_protocol_sources out_var kys_root)
     kys_normalize_root(kys_root_abs "${kys_root}")
     set(${out_var}
         "${kys_root_abs}/src/ChessJsonProtocol.cpp"
+        "${kys_root_abs}/src/ChessBattleSearch.cpp"
         "${kys_root_abs}/src/ChessJsonCodec.cpp"
         "${kys_root_abs}/src/ChessCliController.cpp"
         "${kys_root_abs}/src/ChessAsciiBoard.cpp"
