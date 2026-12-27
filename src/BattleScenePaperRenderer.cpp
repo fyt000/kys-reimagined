@@ -1749,7 +1749,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         auto* tex = BattleSceneRenderCommon::fightGroupTexture(
             presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
-                presentation.fightFrames,
+                presentation.fightLayout,
                 BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards),
                 echo.ActType,
                 echo.Frame));

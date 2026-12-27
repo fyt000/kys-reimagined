@@ -274,7 +274,7 @@ TEST_CASE("Melee timing uses the resolved strip's contact marker and leaves othe
 TEST_CASE("Two-image swings reserve their second pose for contact", "[battle][scene_unit_store]")
 {
     StoreFixture fixture({makeSetupUnit(0, 0, 0, 0, {})});
-    const std::array counts{0, 2, 0, 0, 0};
+    const BattleFightLayout counts{{0, 2, 0, 0, 0}};
     for (const auto text : {"1", "5, 1", "1, 0", "1, 2", "3, 1", "1, 1\n1, 1", "1, 1x", "bad"})
         CHECK_THROWS_AS(fixture.store.setFightFrames(0, counts, text), std::invalid_argument);
     fixture.store.setFightFrames(0, counts, {});
@@ -296,7 +296,7 @@ TEST_CASE("BattleSceneUnitStore_OwnsPresentationFightFrames", "[battle][scene_un
 
     fixture.store.setFightFrames(3, {2, 4, 6, 8, 10}, {});
 
-    CHECK(fixture.store.requirePresentation(3).fightFrames == std::array<int, 5>{2, 4, 6, 8, 10});
+    CHECK(fixture.store.requirePresentation(3).fightLayout.counts == std::array<int, 5>{2, 4, 6, 8, 10});
     CHECK(fixture.store.requireRuntimeUnit(3).fightFrames == std::array<int, 5>{});
 }
 

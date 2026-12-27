@@ -497,7 +497,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
             tex = fightGroupTexture(
                 presentation.fightGroup,
                 BattleSceneRenderMath::calRenderUnitPic(
-                    presentation.fightFrames,
+                    presentation.fightLayout,
                     picFacing,
                     renderActType,
                     renderActFrame));
@@ -775,17 +775,18 @@ TextureWarpper* BattleSceneRenderCommon::fightGroupTexture(TextureGroup* group, 
     return group->group_[index];
 }
 
-std::array<int, 5> BattleSceneRenderCommon::readBattleFightFramesForGroup(TextureGroup* group)
+BattleFightLayout BattleSceneRenderCommon::readBattleFightLayout(TextureGroup* group)
 {
-    std::array<int, 5> fightFrames{};
-    if (!group) return fightFrames;
+    BattleFightLayout layout;
+    if (!group) return layout;
     const auto frameText = group->getFileContent("fightframe.txt");
     const auto frames = FileUtil::findIntegers(frameText);
     for (int index = 0; index < static_cast<int>(frames.size()) / 2; ++index)
     {
-        fightFrames[frames[index * 2]] = frames[index * 2 + 1];
+        layout.counts.at(frames[index * 2]) = frames[index * 2 + 1];
     }
-    return fightFrames;
+    layout.readIdleStyle(group->getFileContent("idle-style.txt"));
+    return layout;
 }
 
 double BattleSceneRenderCommon::renderGroundY(const Pointf& position)

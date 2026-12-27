@@ -722,7 +722,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         info.tex = BattleSceneRenderCommon::fightGroupTexture(
             presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
-                presentation.fightFrames,
+                presentation.fightLayout,
                 render->facing,
                 echo.ActType,
                 echo.Frame));

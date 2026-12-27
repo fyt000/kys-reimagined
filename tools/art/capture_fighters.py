@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+FALLEN = -2
+
 
 def make_job(plan, data):
     view = plan["view"]
@@ -26,7 +28,8 @@ def make_job(plan, data):
         if "impactStep" in shot and (not impacts or shot["impactStep"] not in range(-32, 13)):
             raise ValueError("Use impactStep -32 through 12 with impactFrom")
         for head, facing, style, frame, x, y in shot["fighters"]:
-            if head < 0 or facing not in range(4) or style not in range(-1, 5) or frame < 0 or (style < 0 and frame):
+            if (head < 0 or facing not in range(4) or style not in range(FALLEN, 5)
+                    or frame < 0 or (style < 0 and frame)):
                 raise ValueError("Invalid fighter pose")
             group.append(dict(head=head, facing=facing, style=style, frame=frame, x=x, y=y))
             if impacts:
@@ -46,9 +49,10 @@ def verify_targets(poses, boxes):
     if len(boxes) != len(poses):
         raise ValueError("Incomplete fighter preview")
     for i, (group, targets) in enumerate(zip(poses, boxes)):
-        # Paper returns targets in draw order. IDs map them to the input rows.
-        if sorted(t[0] for t in targets) != list(range(len(group))):
-            raise ValueError(f"Missing or duplicate fighter target in shot {i}")
+        # Only living fighters have click targets. Paper returns them in draw order.
+        expected = [j for j, pose in enumerate(group) if pose["style"] != FALLEN]
+        if sorted(t[0] for t in targets) != expected:
+            raise ValueError(f"Unexpected fighter targets in shot {i}")
 
 
 def capture(args, job, output):

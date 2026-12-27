@@ -209,7 +209,7 @@ private:
     std::vector<int> heads_;
     std::map<int, int> aliases_;
     int head_{}, facing_ = Towards_RightUp, style_{}, frame_{}, index_{};
-    std::array<int, 5> counts_{};
+    BattleFightLayout layout_{};
     std::optional<FighterDocument> doc_;
     std::map<int, FighterDocument> historyByHead_;
     TextureGroup* group_{};
@@ -295,7 +295,7 @@ private:
         if (drag_) return drag_->scale;
         return compare_ == Original ? 1.f : compare_ == Saved ? doc_->savedScale() : doc_->scale();
     }
-    int stripStart() const { return std::clamp(frame_ - 4, 0, std::max(0, counts_[style_] - StripCount)); }
+    int stripStart() const { return std::clamp(frame_ - 4, 0, std::max(0, layout_.counts[style_] - StripCount)); }
     int picture(int frame) const;
     TextureWarpper* texture(int i) const { return BattleSceneRenderCommon::fightGroupTexture(group_, i); }
     UiPoint local(UiPoint value) const;
@@ -332,7 +332,8 @@ void FighterEditor::release()
 void FighterEditor::load(int head)
 {
     auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head));
-    const auto counts = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
+    const auto layout = BattleSceneRenderCommon::readBattleFightLayout(group);
+    const auto& counts = layout.counts;
     if (!group->getTextureCount() || std::accumulate(counts.begin(), counts.end(), 0) * 4 != group->getTextureCount())
         throw std::runtime_error("動作與影格數量不同，請更新遊戲素材");
     FighterDocument document(sheetPath(folder_, head), group->getTextureCount(), group->info_.fighterPairs);
@@ -346,9 +347,9 @@ void FighterEditor::load(int head)
     revealStep();
     group_ = group;
     staged_ = std::move(group_->info_.fighterPoses);
-    counts_ = counts;
+    layout_ = layout;
     head_ = head;
-    style_ = BattleSceneRenderMath::firstAvailableRenderFightStyle(counts_);
+    style_ = layout_.resolve(-1);
     frame_ = 0;
     compare_ = Edit;
     playing_ = false;
@@ -363,7 +364,7 @@ void FighterEditor::load(int head)
 
 int FighterEditor::picture(int frame) const
 {
-    return BattleSceneRenderMath::calRenderUnitPic(counts_, Battle::realTowardsFromFaceTowards(facing_), style_, frame);
+    return BattleSceneRenderMath::calRenderUnitPic(layout_, Battle::realTowardsFromFaceTowards(facing_), style_, frame);
 }
 
 void FighterEditor::pose()
@@ -385,7 +386,7 @@ void FighterEditor::reframe()
         // original camera. Reserve room at the same pitch for the whole move,
         // including painted leaps, trails, shadow tips and the fixed click box.
         float distance = 370;
-        for (int i = 0; i < counts_[style_]; ++i)
+        for (int i = 0; i < layout_.counts[style_]; ++i)
         {
             const int index = picture(i);
             auto* t = texture(index);
@@ -430,7 +431,7 @@ void FighterEditor::update()
 void FighterEditor::step(int delta)
 {
     replaying_ = false;
-    frame_ = (frame_ + counts_[style_] + delta) % counts_[style_];
+    frame_ = (frame_ + layout_.counts[style_] + delta) % layout_.counts[style_];
     pose();
 }
 
@@ -444,17 +445,17 @@ void FighterEditor::showShot(int step)
 
 void FighterEditor::seek(int index)
 {
-    for (int s = 0; s < int(counts_.size()); ++s)
+    for (int s = 0; s < int(layout_.counts.size()); ++s)
     {
-        if (index < 4 * counts_[s])
+        if (index < 4 * layout_.counts[s])
         {
             style_ = s;
-            facing_ = index / counts_[s];
-            frame_ = index % counts_[s];
+            facing_ = index / layout_.counts[s];
+            frame_ = index % layout_.counts[s];
             pose();
             return;
         }
-        index -= 4 * counts_[s];
+        index -= 4 * layout_.counts[s];
     }
     std::unreachable();
 }
@@ -662,7 +663,7 @@ void FighterEditor::layout()
     for (int i = 0; i < int(directions_.size()); ++i) directions_[i]->selected = facing_ == i;
     for (int i = 0; i < int(styles_.size()); ++i)
     {
-        styles_[i]->setEnabled(counts_[i] > 0);
+        styles_[i]->setEnabled(layout_.counts[i] > 0);
         styles_[i]->selected = style_ == i;
     }
     for (int i = 0; i < 3; ++i)
@@ -707,7 +708,7 @@ void FighterEditor::layout()
     play_->selected = playing_;
     for (int i = 0; i < StripCount; ++i)
     {
-        strip_[i]->setVisible(i < counts_[style_]);
+        strip_[i]->setVisible(i < layout_.counts[style_]);
         strip_[i]->setFrame(UiGeometry::gridCell({16, 604, 892, 100}, i, StripCount, 1, {6, 0}));
     }
 }
@@ -1310,8 +1311,8 @@ void FighterEditor::drawStrip()
 {
     auto* ui = UIRenderer::getInstance();
     Ui::label("動作", 16, 282, 568, Ui::muted);
-    Ui::controlLabel({562, 558, 142, 36}, std::format("第 {} / {} 格", frame_ + 1, counts_[style_]), 16, Ui::gold);
-    for (int i = 0; i < StripCount && i < counts_[style_]; ++i)
+    Ui::controlLabel({562, 558, 142, 36}, std::format("第 {} / {} 格", frame_ + 1, layout_.counts[style_]), 16, Ui::gold);
+    for (int i = 0; i < StripCount && i < layout_.counts[style_]; ++i)
     {
         const int frame = i + stripStart(), index = picture(frame);
         const auto r = strip_[i]->bounds();

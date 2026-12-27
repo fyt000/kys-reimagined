@@ -17,7 +17,7 @@ def alpha(archive, name):
         return np.asarray(image.getchannel("A"))
 
 
-def layered_masks(source, archive, offsets):
+def layered_masks(source, archive, offsets, sprites):
     root = f"hd-fighter-sources-v2/{source.stem}/"
     report = json.loads(archive.read(root + "report.json"))
     playback = json.loads(archive.read(root + "playback.json"))
@@ -25,6 +25,16 @@ def layered_masks(source, archive, offsets):
     with ZipFile(BytesIO(archive.read(root + "layers.zip"))) as layers:
         names = set(layers.namelist())
         for i, (dx, dy) in offsets.items():
+            # A weapon can be painted with the effect, or an aura with the body.
+            # In those cases the artist supplies coverage in full canvas coordinates.
+            plane = f"physical/{i}.png"
+            if plane in names:
+                with Image.open(BytesIO(layers.read(plane))) as mask, \
+                        Image.open(BytesIO(sprites.read(f"{i}.webp"))) as frame:
+                    if mask.mode != "L" or mask.size != frame.size:
+                        raise ValueError(f"Expected a grayscale {frame.size} mask in {plane}")
+                    yield i, 0, 0, np.asarray(mask)
+                continue
             if f"fx/{i}.png" not in names or i in report.get("effectOnly", []):
                 continue
             key = playback[i]
@@ -97,7 +107,7 @@ def export(source, destination, archive=None, held=()):
             raise ValueError(f"Fighter coverage requires a 2x pack at {source}")
         offsets = {i: (x, y) for i, x, y in parse_index_txt(sprites.read("index.txt"))
                    if period is None or i < period}
-        masks = layered_masks(source, archive, offsets) if archive else held_masks(sprites, held, offsets)
+        masks = layered_masks(source, archive, offsets, sprites) if archive else held_masks(sprites, held, offsets)
         return save_masks(sprites, masks, destination / (source.stem + ".npz"))
 
 

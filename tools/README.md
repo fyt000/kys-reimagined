@@ -159,9 +159,11 @@ python -m tools art checkout portrait 058 --owner portrait-revision
 python -m tools art checkout item 037 --owner sword-icon
 ```
 
-`inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. A reference export can include a compatible layer ZIP for [fighter_masks](art/fighter_masks.py).
+`inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. For fighters, `reference --layers` packages the parts matched to each stored frame at that revision. It gives poses from different parts distinct keys, preserves holds and skips virtual reflections. A flattened or unmatched frame needs manual review before generating [coverage](art/fighter_masks.py).
 
-`checkout` locks the latest SVN drawings for the whole shared group. It warns when the branch has older artwork. Edit only the locked `Art/` copy. For portraits, edit the printed original. When `reference.png` exists it is the full-size painting for both sizes. For fighters, `Game/sources.json` maps each stored frame to its packed body and optional FX. Update the body layer when revising a native painting. Use `svn add` for reviewed new files.
+`checkout` locks the latest SVN drawings for the whole shared group. It warns when the branch has older artwork. Edit only the locked `Art/` copy. For portraits, edit the printed original. When `reference.png` exists it is the full-size painting for both sizes. Use `svn add` for reviewed new files.
+
+For fighters, read `Game/sources.json` for each stored frame. A held body can have different effects on adjacent ticks. Update its packed body when revising the native painting. Composite the listed FX once over the body, or under it for stored IDs in the part's `source.json` array `behind`. Every such ID needs its own FX file. The exported WebP already contains that composite. Keep separate skill effects out of the fighter pack. For new or reordered strips, check `fightframe.txt`, [idle and contact markers](../assets/README.md), offsets, calibration and coverage against the new frame IDs.
 
 For items, use the 物品ID from [chess_items.yaml](../config/chess_items.yaml). Edit `Items/037/master.webp` in the locked copy. Export validates the WebP and copies its bytes to `assets/resource/item/37.webp`. The shared `index.ka` stays untouched.
 
@@ -244,7 +246,9 @@ python -m tools.art.fighter_masks assets/resource/fight/fight058.zip --layers "$
 python -m tools.art.fighter_masks assets/resource/fight/fight057.zip --held 5 12 --held 18 25 --output tmp/coverage
 ```
 
-Review the candidate before replacing the file in [coverage](../assets/fighter-calibration/coverage/). **000** has manually separated sword arcs and **607** restores the snake head of the staff from the effects layer. Preserve these corrections when re-exporting. Each NPZ contains shared 2× uint8 alpha planes and a uint32 `frames` table with rows `[sourceID,planeID,x,y,WebPCRC]`. The offsets place the plane in the original 2× canvas. The baker rejects stale frames and coverage outside the painted alpha. Frames without a mask use the full original alpha.
+An optional `layers/physical/<storedID>.png` in the matched part overrides body alpha. Use an 8-bit grayscale plane the size of the entire 2× WebP canvas. Head 138 includes the leather whip painted with the FX while excluding its blue flash. Head 157 excludes a luminous outline painted with the body. Head 000 uses body alpha for the separate sword arcs, including those behind the blade. Keep these distinctions when re-exporting.
+
+Review the candidate before replacing the file in [coverage](../assets/fighter-calibration/coverage/). Each NPZ contains shared 2× uint8 alpha planes and a uint32 `frames` table with rows `[sourceID,planeID,x,y,WebPCRC]`. The offsets place the plane in the original 2× canvas. The baker rejects stale frames and coverage outside the painted alpha. Frames without a mask use the full original alpha.
 
 ### Compare battle captures
 
@@ -255,7 +259,7 @@ python -m tools studio demo
 python -m tools capture-fighters tools/art/examples/fighters-feet.json tools/art/examples/fighters-paper.json tools/art/examples/fighters-classic.json --output output/fighters/check
 ```
 
-Open the generated `index.html` locally. Each plan supplies a camera `[x,y]` for Classic or `[x,y,distance,height,azimuthDegrees]` for Paper. Each fighter is `[head,facing,style,frame,right,towardCamera]`, with offsets from the camera target, facing 0–3 and a zero-based frame within the style. Use style −1 and frame 0 for idle. Both captures use the same renderer and private save copies. The before process ignores the baked poses. Use the click overlay, mirrored stances and opposing light directions to check alignment. Stepping through poses does not simulate attack timing.
+Open the generated `index.html` locally. Each plan supplies a camera `[x,y]` for Classic or `[x,y,distance,height,azimuthDegrees]` for Paper. Each fighter is `[head,facing,style,frame,right,towardCamera]`, with offsets from the camera target, facing 0–3 and a zero-based frame within the style. Use frame 0 with style −1 for idle or −2 for a fallen pose. Fallen fighters face away from their fall direction and have no click targets. Both captures use the same renderer and private save copies. The before process ignores the baked poses. Use the click overlay, mirrored stances and opposing light directions to check alignment. Stepping through poses does not simulate attack timing.
 
 For impact comparisons, set `impactFrom` on every shot in a plan. The angle starts at screen right and turns toward the camera at 90°. The optional `impactStep` runs from −32 to 12, with 0 at contact and 2 as the default. In these comparisons both sides use the same calibrated art. The before side keeps the physical contact position.
 

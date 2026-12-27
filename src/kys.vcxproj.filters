@@ -107,6 +107,9 @@
     <ClInclude Include="BattleFogOfWar.h">
       <Filter>battle</Filter>
     </ClInclude>
+    <ClInclude Include="BattleFightLayout.h">
+      <Filter>battle</Filter>
+    </ClInclude>
     <ClInclude Include="BattleFootwork.h">
       <Filter>battle</Filter>
     </ClInclude>

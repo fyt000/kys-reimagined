@@ -113,15 +113,14 @@ inline bool chessGuiBattleReadyForPostBattle(
     return completedAction.has_value();
 }
 
-inline std::vector<int> battleFightIdleFrameIndices(
-    const std::array<int, BattleSceneRenderMath::FightStyleCount>& fightFrames)
+inline std::vector<int> battleFightIdleFrameIndices(const BattleFightLayout& layout)
 {
     std::vector<int> indices;
     indices.reserve(4);
     for (int facing = 0; facing < 4; ++facing)
     {
         const int pic = BattleSceneRenderMath::calRenderUnitPic(
-            fightFrames,
+            layout,
             BattleSceneRenderMath::realTowardsFromFaceTowards(facing),
             -1,
             0);

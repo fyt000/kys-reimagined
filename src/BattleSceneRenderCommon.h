@@ -174,7 +174,7 @@ public:
         const BattleRoleEchoEffect& effect);
 
     static TextureWarpper* fightGroupTexture(TextureGroup* group, int index);
-    static std::array<int, 5> readBattleFightFramesForGroup(TextureGroup* group);
+    static BattleFightLayout readBattleFightLayout(TextureGroup* group);
     static double renderGroundY(const Pointf& position);
     static Color calculateHurtFlashColor(
         const std::unordered_map<int, int>& hurtFlashTimers,

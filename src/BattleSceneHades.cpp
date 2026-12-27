@@ -245,9 +245,9 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
         auto* group = textures->getTextureGroup(std::format("fight/fight{:03}", unit.headId));
         auto& presentation = scene_units_.requirePresentation(unitId);
         presentation.fightGroup = group;
-        scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightFramesForGroup(group),
+        scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightLayout(group),
             group->getFileContent("melee-contact.txt"));
-        for (const int pic : KysChess::battleFightIdleFrameIndices(presentation.fightFrames))
+        for (const int pic : KysChess::battleFightIdleFrameIndices(presentation.fightLayout))
         {
             if (auto* idle = BattleSceneRenderCommon::fightGroupTexture(group, pic))
             {
@@ -987,21 +987,23 @@ void BattleSceneHades::previewFighters(const Framing& frame, std::span<const Pre
     const Pointf toward = paperView() ? Pointf{std::cos(angle), std::sin(angle)} : Pointf{0, 1};
     BattleRuntimeState state;
     const auto rules = makeHadesBattleRuntimeRules(TILE_W, COORD_COUNT);
+    constexpr int fallenStyle = -2;
     for (const auto& pose : poses)
     {
         auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", pose.head));
-        const auto counts = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
+        const auto counts = BattleSceneRenderCommon::readBattleFightLayout(group).counts;
         if (pose.facing < 0 || pose.facing >= Towards_None || !group->getTextureCount()
-            || pose.style < -1 || pose.style >= int(counts.size())
+            || pose.style < fallenStyle || pose.style >= int(counts.size())
             || pose.frame < 0 || pose.frame >= (pose.style < 0 ? 1 : counts[pose.style]))
             throw std::runtime_error("Invalid fighter preview animation");
         BattleRuntimeUnitRecord unit;
         unit.id = int(state.units.size());
         unit.headId = pose.head;
+        unit.alive = pose.style != fallenStyle;
         const auto dir = KysChess::Battle::realTowardsFromFaceTowards(pose.facing);
         unit.motion.facing = right * dir.x + toward * dir.y;
         unit.motion.position = *frame.center + right * pose.x + toward * pose.y;
-        unit.animation.actType = pose.style;
+        unit.animation.actType = unit.alive ? pose.style : -1;
         unit.animation.actFrame = pose.frame;
         state.units.append(std::move(unit));
     }

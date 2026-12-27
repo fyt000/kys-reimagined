@@ -65,8 +65,10 @@ function show(index) {
     const { fighters, camera } = group.plan.shots[index];
     const selected = focusUnit.value;
     focusUnit.replaceChildren(new Option("Full frame", -1));
-    fighters.forEach(([head], i) => focusUnit.add(new Option((i + 1) + " · " + pad(head), i)));
-    if (selected && Number(selected) < fighters.length) focusUnit.value = selected;
+    fighters.forEach(([head, , style], i) => {
+        if (style !== -2) focusUnit.add(new Option((i + 1) + " · " + pad(head), i));
+    });
+    if (selected && fighters[selected] && fighters[selected][2] !== -2) focusUnit.value = selected;
     const id = Number(focusUnit.value);
     let transform = "";
     if (id >= 0) {
@@ -95,7 +97,7 @@ function show(index) {
     });
     byId("details").textContent = group.plan.view + " · camera " + camera.join(", ") + " · " +
         fighters.map(([head, facing, style, frame]) => pad(head) + " (" + facing + ", " +
-            (style < 0 ? "idle" : "style " + style + ", frame " + frame) + ")").join("   ·   ");
+            (style === -2 ? "fallen" : style === -1 ? "idle" : "style " + style + ", frame " + frame) + ")").join("   ·   ");
 }
 function pause() {
     clearInterval(timer);

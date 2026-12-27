@@ -72,25 +72,48 @@ def find_reference(library, scope, files, latest, pinned, temp):
     return first
 
 
+def write_layers(root, owner, asset, archive):
+    """Join the pinned sources by stored frame. Pose numbers are local to each part."""
+    frames = asset["frames"]
+    playback = [None] * (max(frames) + 1)
+    poses, keys, exclusions, effect_only = [], {}, {}, []
+    data = BytesIO()
+    with ZipFile(data, "w") as layers:
+        for i, frame in frames.items():
+            if i != frame["stored"]:
+                continue
+            if ("/layers/body/" not in frame.get("body", "") or frame["mirror"]
+                    or "offset" not in frame):
+                raise ValueError(f"Review frame {i} in Game/sources.json before exporting coverage.")
+            part = frame["part"]
+            if part not in exclusions:
+                report = json.loads((root / owner / part / "report.json").read_bytes())
+                exclusions[part] = report.get("effectOnly", ())
+            if i in exclusions[part]:
+                effect_only.append(i)
+            body = frame["body"]
+            if body not in keys:
+                keys[body] = i
+                poses.append({"k": i, "offset": frame["offset"]})
+                layers.write(root / body, f"body/{i}.png")
+            playback[i] = keys[body]
+            for field in ("fx", "physical"):
+                if field in frame:
+                    layers.write(root / frame[field], f"{field}/{i}.png")
+    prefix = f"hd-fighter-sources-v2/fight{Path(owner).name}/"
+    archive.writestr(prefix + "report.json", json.dumps({"poses": poses, "effectOnly": effect_only}))
+    archive.writestr(prefix + "playback.json", json.dumps(playback))
+    archive.writestr(prefix + "layers.zip", data.getvalue())
+
+
 def layers(folder, owner, asset):
     """Package the pinned export in the format consumed by fighter_masks."""
-    if len(asset["matches"]) != 1 or "unmatched" in asset["matches"]:
-        raise ValueError("Mixed or unmatched sources. Use Game/sources.json per frame.")
-    for i, frame in asset["frames"].items():
-        if "/layers/body/" not in frame["body"] or (frame["stored"] == i and frame["mirror"]):
-            raise ValueError("This pack needs per-frame review. Use Game/sources.json.")
     head = Path(owner).name
-    root = folder / "Art" / owner / next(iter(asset["matches"]))
+    dest = folder / f"fight{head}-layers.zip"
     data = BytesIO()
     with ZipFile(data, "w") as archive:
-        for path in sorted((root / "layers").rglob("*.png")):
-            archive.write(path, path.relative_to(root / "layers").as_posix())
-    dest = folder / f"fight{head}-layers.zip"
-    prefix = f"hd-fighter-sources-v2/fight{head}/"
-    with ZipFile(dest, "x") as archive:
-        for name in ("report.json", "playback.json"):
-            archive.write(root / name, prefix + name)
-        archive.writestr(prefix + "layers.zip", data.getvalue())
+        write_layers(folder / "Art", owner, asset, archive)
+    write_file(dest, data.getvalue())
     print("Original layers for --layers", dest)
     print("Canonical pack", folder / "Game/assets/resource/fight" / f"fight{head}.zip")
 

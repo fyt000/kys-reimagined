@@ -246,16 +246,35 @@ TEST_CASE("BattleSceneRenderMath_ConvertsFaceTowardsToRenderVector", "[battle][s
 
 TEST_CASE("BattleSceneRenderMath_ResolvesFallbackFightStyle", "[battle][scene_render_math]")
 {
-    std::array<int, 5> frames{ 0, 0, 0, 6, 0 };
+    const BattleFightLayout layout{{ 0, 0, 0, 6, 0 }};
+    CHECK(layout.resolve(0) == 3);
+    CHECK(layout.resolve(2) == 3);
+    CHECK(layout.resolve(-1) == 3);
+}
 
-    CHECK(BattleSceneRenderMath::resolveRenderFightStyle(frames, 0) == 3);
-    CHECK(BattleSceneRenderMath::resolveRenderFightStyle(frames, 2) == 3);
-    CHECK(BattleSceneRenderMath::resolveRenderFightStyle(frames, -1) == 3);
+TEST_CASE("Standing style selects a strip without changing attacks or their fallback", "[battle][scene_render_math][idle]")
+{
+    BattleFightLayout layout{{ 0, 7, 0, 6, 4 }};
+    layout.readIdleStyle(" 3\r\n");
+    CHECK(layout.resolve(-1) == 3);
+    CHECK(layout.resolve(1) == 1);
+    CHECK(layout.resolve(0) == 1);
+    for (int facing = 0; facing < 4; ++facing)
+    {
+        const auto direction = BattleSceneRenderMath::realTowardsFromFaceTowards(facing);
+        CHECK(BattleSceneRenderMath::calRenderUnitPic(layout, direction, -1, 9) == 28 + 6 * facing);
+        CHECK(BattleSceneRenderMath::calRenderUnitPic(layout, direction, 3, 3) == 28 + 6 * facing + 3);
+        CHECK(BattleSceneRenderMath::calRenderUnitPic(layout, direction, 0, 2) == 7 * facing + 2);
+    }
+    for (const auto text : {"2", "5", "-1", "1,3", "1\n3", "bad"})
+        CHECK_THROWS_AS(layout.readIdleStyle(text), std::invalid_argument);
+    layout.readIdleStyle("");
+    CHECK(layout.resolve(-1) == 1);
 }
 
 TEST_CASE("BattleSceneRenderMath_CalculatesRenderPicFromFramesAndFacing", "[battle][scene_render_math]")
 {
-    std::array<int, 5> frames{ 4, 5, 6, 7, 8 };
+    const BattleFightLayout frames{{ 4, 5, 6, 7, 8 }};
     Pointf rightDown{ 1, 1, 0 };
     Pointf leftUp{ -1, -1, 0 };
 
@@ -265,11 +284,11 @@ TEST_CASE("BattleSceneRenderMath_CalculatesRenderPicFromFramesAndFacing", "[batt
 
 TEST_CASE("BattleSceneRenderMath_ClampsPastActionEndToDeclaredLastFrame", "[battle][scene_render_math]")
 {
-    std::array<int, 5> frames{ 4, 5, 6, 7, 8 };
+    const BattleFightLayout frames{{ 4, 5, 6, 7, 8 }};
     Pointf leftUp{ -1, -1, 0 };
     const int style = 2;
-    const int lastFrame = frames[style] - 1;
-    const int lastPic = 4 * 4 + 5 * 4 + frames[style] * Towards_LeftUp + lastFrame;
+    const int lastFrame = frames.counts[style] - 1;
+    const int lastPic = 4 * 4 + 5 * 4 + frames.counts[style] * Towards_LeftUp + lastFrame;
 
     CHECK(BattleSceneRenderMath::calRenderUnitPic(frames, leftUp, style, lastFrame) == lastPic);
     CHECK(BattleSceneRenderMath::calRenderUnitPic(frames, leftUp, style, lastFrame + 20) == lastPic);

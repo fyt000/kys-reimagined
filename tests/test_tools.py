@@ -381,6 +381,23 @@ class ToolTests(FileFixture):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             verify_targets(poses, [])
 
+    def test_fallen_fighters_have_one_pose_and_no_click_target(self):
+        from tools.art.capture_fighters import make_job, verify_targets
+
+        fallen = [123, 0, -2, 0, 0, 0]
+        standing = [123, 1, -1, 0, 100, 0]
+        plan = {"view": "classic", "shots": [
+            {"camera": [10, 20], "fighters": [fallen, standing]},
+            {"camera": [10, 20], "fighters": [fallen]},
+        ]}
+        job = make_job(plan, self.folder)
+        verify_targets(job["poses"], [[[1, 20, 50, 72, 120]], []])
+        with self.assertRaisesRegex(ValueError, "target"):
+            verify_targets(job["poses"], [[[0, 20, 50, 72, 120]], []])
+        fallen[3] = 1
+        with self.assertRaisesRegex(ValueError, "Invalid fighter"):
+            make_job(plan, self.folder)
+
     def test_studio_inspects_the_project_without_media_or_native_build(self):
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(cli.main(["studio", "inspect", "promo-0.2.23"]), 0)

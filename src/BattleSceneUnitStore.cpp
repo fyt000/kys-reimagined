@@ -185,9 +185,10 @@ void BattleSceneUnitStore::setUnitShake(int unitId, int shake)
     requirePresentation(unitId).shake = shake;
 }
 
-void BattleSceneUnitStore::setFightFrames(int unitId, std::array<int, 5> fightFrames, std::string_view meleeContacts)
+void BattleSceneUnitStore::setFightFrames(int unitId, BattleFightLayout layout, std::string_view meleeContacts)
 {
-    std::array<int, BattleSceneRenderMath::FightStyleCount> contacts{};
+    const auto& fightFrames = layout.counts;
+    std::array<int, BattleFightLayout::StyleCount> contacts{};
     std::vector<std::string> rows;
     boost::split(rows, meleeContacts, boost::is_any_of("\r\n"), boost::token_compress_on);
     for (const auto& row : rows)
@@ -197,7 +198,7 @@ void BattleSceneUnitStore::setFightFrames(int unitId, std::array<int, 5> fightFr
         int style{}, contact{};
         char comma{}, extra{};
         if (!(pair >> style >> comma >> contact) || comma != ',' || (pair >> extra)
-            || style < 0 || style >= BattleSceneRenderMath::FightStyleCount
+            || style < 0 || style >= BattleFightLayout::StyleCount
             || contact <= 0 || contact >= fightFrames[style] || contacts[style] != 0)
             throw std::invalid_argument("Invalid or duplicate melee-contact.txt entry: " + row);
         contacts[style] = contact;
@@ -207,7 +208,7 @@ void BattleSceneUnitStore::setFightFrames(int unitId, std::array<int, 5> fightFr
         if (contacts[i] == 0 && fightFrames[i] > 1)
             contacts[i] = std::max(1, fightFrames[i] * 2 / 5);
     auto& state = requirePresentation(unitId);
-    state.fightFrames = fightFrames;
+    state.fightLayout = layout;
     state.meleeContactFrames = contacts;
 }
 
@@ -216,7 +217,7 @@ int BattleSceneUnitPresentationState::fightFrame(const KysChess::Battle::BattleR
     const int frame = unit.animation.actFrame;
     const int style = unit.animation.actType;
     if (!meleeReleaseFrame || style < 0) return frame;
-    const int bank = BattleSceneRenderMath::resolveRenderFightStyle(fightFrames, style);
+    const int bank = fightLayout.resolve(style);
     if (bank < 0) return frame;
     const int contact = meleeContactFrames[bank];
     const int release = *meleeReleaseFrame;

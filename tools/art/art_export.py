@@ -96,7 +96,10 @@ def render(art, frame, before, updates):
             fx = layer(frame["fx"])
             if fx.size != size:
                 raise ValueError(f"Expected {size} for {frame['fx']}, found {fx.size}.")
-            canvas.alpha_composite(fx)
+            if frame.get("behind"):
+                canvas = Image.alpha_composite(fx, canvas)
+            else:
+                canvas.alpha_composite(fx)
         body = canvas
     if body.size != size:
         raise ValueError(f"Keep the {size} canvas for {frame['body']}.")
@@ -164,7 +167,7 @@ def validate_fighter(head, data, files, *, preview):
 def shared_layers(art, assets, changed, exported):
     """Apply an edit once across an alias group, including subsequent revisions."""
     layers = {frame[name] for asset in assets.values() for frame in asset["frames"].values()
-              for name in ("native", "body", "fx") if name in frame}
+              for name in ("native", "body", "fx", "physical") if name in frame}
     layers.update(dead[name] for asset in assets.values() for _, dead in dead_poses(asset)
                   for name in ("native", "body") if name in dead)
     updates = {}
@@ -213,7 +216,7 @@ def fighters(art, game, assets, record, changed):
                 if frame.get("native") in changed and frame["body"] not in changed:
                     raise ValueError(f"Update the packed body for {frame['native']}: {frame['body']}")
                 edited = frame["body"] in changed or frame.get("fx") in changed or any(
-                    frame.get(k) != previous.get(k) for k in ("body", "fx", "offset", "part", "storedPivot")
+                    frame.get(k) != previous.get(k) for k in ("body", "fx", "behind", "offset", "part", "storedPivot")
                 )
                 name = f"{i}.webp"
                 base = art / folder / frame["part"]

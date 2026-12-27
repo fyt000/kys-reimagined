@@ -767,16 +767,14 @@ void BattleSceneFrameApplier::spawnRoleAttackEcho(
     assert(event.animationActType >= 0);
 
     const auto& presentation = bindings_.units.requirePresentation(event.sourceUnitId);
-    const int actType = BattleSceneRenderMath::resolveRenderFightStyle(
-        presentation.fightFrames,
-        event.animationActType);
+    const int actType = presentation.fightLayout.resolve(event.animationActType);
     assert(actType >= 0);
-    assert(presentation.fightFrames[actType] > 0);
+    assert(presentation.fightLayout.counts[actType] > 0);
 
     BattleRoleEchoEffect effect;
     effect.SourceUnitId = event.sourceUnitId;
     effect.TargetUnitId = event.targetUnitId;
     effect.ActType = actType;
-    effect.TotalFrame = presentation.fightFrames[actType] + BattleRoleEchoLingeringFrames;
+    effect.TotalFrame = presentation.fightLayout.counts[actType] + BattleRoleEchoLingeringFrames;
     bindings_.roleEchoEffects.push_back(effect);
 }

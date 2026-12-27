@@ -611,7 +611,8 @@ TEST_CASE("dynamic battle fight idle frame indices derive all four facings from 
     CHECK(battleFightIdleFrameIndices({0, 0, 0, 0, 9}) == std::vector<int>{0, 9, 18, 27});
     CHECK(battleFightIdleFrameIndices({0, 0, 0, 0, 0}) == std::vector<int>{0, 1, 2, 3});
 
-    const std::array<int, BattleSceneRenderMath::FightStyleCount> mixed{0, 0, 6, 8, 0};
+    const BattleFightLayout mixed{{0, 0, 6, 8, 0}};
+    CHECK(battleFightIdleFrameIndices({{0, 7, 0, 0, 9}, 4}) == std::vector<int>{28, 37, 46, 55});
     const auto indices = battleFightIdleFrameIndices(mixed);
     REQUIRE(indices.size() == 4);
     for (int facing = 0; facing < 4; ++facing)

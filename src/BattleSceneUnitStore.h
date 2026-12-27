@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_BATTLE_SCENE_UNIT_STORE_H
 #define KYS_SRC_BATTLE_SCENE_UNIT_STORE_H
 
+#include "BattleFightLayout.h"
 #include "BattleFootwork.h"
 #include "BattlePostBattleSummary.h"
 #include "Point.h"
@@ -52,8 +53,8 @@ struct BattleSceneUnitPresentationState
 
     int unitId = -1;
     int shake = 0;
-    std::array<int, 5> fightFrames{ };
-    std::array<int, 5> meleeContactFrames{};
+    BattleFightLayout fightLayout{};
+    std::array<int, BattleFightLayout::StyleCount> meleeContactFrames{};
     std::optional<int> meleeReleaseFrame;
     TextureGroup* fightGroup{};
     float classicRoleInfoAnchorZ{};
@@ -100,7 +101,7 @@ public:
     }
 
     void setUnitShake(int unitId, int shake);
-    void setFightFrames(int unitId, std::array<int, 5> fightFrames, std::string_view meleeContacts);
+    void setFightFrames(int unitId, BattleFightLayout layout, std::string_view meleeContacts);
     void decreaseTransientPresentationState();
     void updateCombatVisibility(std::span<const KysChess::Battle::BattleGameplayEvent> events);
     bool combatVisible(int unitId) const;

@@ -1448,7 +1448,7 @@ TEST_CASE("BattleSceneFrameApplier_StoresRoleAttackEchoWithoutChangingRuntimeAni
     CHECK(fixture.roleEchoEffects[0].TargetUnitId == 1);
     CHECK(fixture.roleEchoEffects[0].ActType == 3);
     CHECK(fixture.roleEchoEffects[0].TotalFrame
-        == fixture.fixture.store.requirePresentation(0).fightFrames[3]
+        == fixture.fixture.store.requirePresentation(0).fightLayout.counts[3]
         + BattleRoleEchoLingeringFrames);
     const auto after = fixture.fixture.store.requireRuntimeUnit(0).animation;
     CHECK(after.actType == before.actType);

@@ -57,8 +57,7 @@ void addFightIdleFrames(LoadQueue& queue, const std::string& group, std::functio
 {
     queue.addTextureGroup("棋子待機動作", group, ScenePreloader::LoadPolicy::Required, {}, std::nullopt,
         [](TextureGroup* metadata) {
-            const auto frames = BattleSceneRenderCommon::readBattleFightFramesForGroup(metadata);
-            const auto poses = battleFightIdleFrameIndices(frames);
+            const auto poses = battleFightIdleFrameIndices(BattleSceneRenderCommon::readBattleFightLayout(metadata));
             return std::set<int>(poses.begin(), poses.end());
         }, std::move(onUploaded));
 }

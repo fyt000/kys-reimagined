@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_BATTLE_SCENE_RENDER_MATH_H
 #define KYS_SRC_BATTLE_SCENE_RENDER_MATH_H
 
+#include "BattleFightLayout.h"
 #include "BiomeKit.h"
 #include "BattleWugongVfx.h"
 #include "Engine.h"
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -585,7 +587,6 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
     return mesh;
 }
 
-inline constexpr int FightStyleCount = 5;
 inline constexpr int HurtFlashFrames = 4;
 
 inline float unitShakeOffset(int remainingShakeFrames, int unitId)
@@ -601,82 +602,21 @@ inline float unitShakeOffset(int remainingShakeFrames, int unitId)
     return -2.5f + static_cast<float>(state & 0xffffu) * (5.0f / 65535.0f);
 }
 
-inline constexpr int FightStyleFallbacks[FightStyleCount][FightStyleCount - 1] = {
-    { 1, 2, 3, 4 },
-    { 4, 2, 3, 0 },
-    { 3, 1, 4, 0 },
-    { 2, 1, 4, 0 },
-    { 1, 2, 3, 0 },
-};
-
 inline Pointf realTowardsFromFaceTowards(int faceTowards)
 {
     return KysChess::Battle::realTowardsFromFaceTowards(faceTowards);
 }
 
-inline int firstAvailableRenderFightStyle(const std::array<int, FightStyleCount>& fightFrames)
+inline int calRenderUnitPic(const BattleFightLayout& layout, const Pointf& realTowards, int style, int frame)
 {
-    for (int style = 0; style < FightStyleCount; ++style)
-    {
-        if (fightFrames[style] > 0)
-        {
-            return style;
-        }
-    }
-    return -1;
-}
+    const int facing = realTowardsToFaceTowards(realTowards);
+    const int strip = layout.resolve(style);
+    if (strip < 0) return facing;
 
-inline int resolveRenderFightStyle(const std::array<int, FightStyleCount>& fightFrames, int style)
-{
-    if (style >= 0 && style < FightStyleCount && fightFrames[style] > 0)
-    {
-        return style;
-    }
-    if (style >= 0 && style < FightStyleCount)
-    {
-        for (int fallback : FightStyleFallbacks[style])
-        {
-            if (fightFrames[fallback] > 0)
-            {
-                return fallback;
-            }
-        }
-    }
-    return firstAvailableRenderFightStyle(fightFrames);
-}
-
-inline int calRenderUnitPic(
-    const std::array<int, FightStyleCount>& fightFrames,
-    const Pointf& realTowards,
-    int style,
-    int frame)
-{
-    const int faceTowards = realTowardsToFaceTowards(realTowards);
-    if (style < 0 || style >= FightStyleCount)
-    {
-        style = resolveRenderFightStyle(fightFrames, -1);
-        return style >= 0 ? fightFrames[style] * faceTowards : faceTowards;
-    }
-
-    style = resolveRenderFightStyle(fightFrames, style);
-    if (style < 0)
-    {
-        return faceTowards;
-    }
-
-    int total = 0;
-    for (int i = 0; i < FightStyleCount; ++i)
-    {
-        if (i == style)
-        {
-            const int frameCount = fightFrames[style];
-            const int lastFrame = frameCount - 1;
-            const int clampedFrame = frame < lastFrame ? frame : lastFrame;
-            return total + frameCount * faceTowards + clampedFrame;
-        }
-        total += fightFrames[i] * 4;
-    }
-    return faceTowards;
+    const auto& counts = layout.counts;
+    const int first = 4 * std::accumulate(counts.begin(), counts.begin() + strip, 0);
+    const bool idle = style < 0 || style >= BattleFightLayout::StyleCount;
+    return first + counts[strip] * facing + (idle ? 0 : std::min(frame, counts[strip] - 1));
 }
 
 inline void decreaseToZero(int& value)

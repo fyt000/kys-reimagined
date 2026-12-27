@@ -62,7 +62,7 @@ def snapshot(folder, files):
                 frames.mkdir()
                 for n in z.namelist():
                     if n in DEAD_IMAGES or re.fullmatch(
-                        r"\d+\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|mirror-x|sprites@2x",
+                        r"\d+\.webp|(?:index|fightframe|melee-contact)\.(?:ka|txt)|idle-style\.txt|mirror-x|sprites@2x",
                         n,
                     ):
                         (frames / n).write_bytes(z.read(n))
@@ -162,9 +162,16 @@ def drawing(folder, frame, records, names, *, latest=False):
                 continue
             k = playback[key]
             result["body"] = base + f"layers/body/{k}.png"
+            physical = base + f"layers/physical/{key}.png"
+            if physical in names:
+                result["physical"] = physical
             layer = base + f"layers/fx/{key}.png"
             if layer in names:
                 result["fx"] = layer
+            if key in source.get("behind", ()):
+                if layer not in names:
+                    raise ValueError(f"Missing rear effect in the art sources: {layer}")
+                result["behind"] = True
             pose = poses.get(k, {})
             if "offset" in pose:
                 result["offset"] = pose["offset"]
@@ -337,12 +344,13 @@ def show_frame(asset, number):
         return
     if frame["mirror"]:
         print("  Mirror the source horizontally. Do not paint a second direction.")
-    for field in ("native", "body", "fx"):
+    for field in ("native", "body", "fx", "physical"):
         if field in frame:
             label = {
                 "native": "Native drawing",
                 "body": "Body layer" if "/layers/body/" in frame[field] else "Frame PNG",
-                "fx": "FX layer",
+                "fx": "Rear FX layer" if frame.get("behind") else "FX layer",
+                "physical": "Physical coverage",
             }[field]
             print(f"  {label}  {frame[field]}")
     if "goldFrom" in frame:

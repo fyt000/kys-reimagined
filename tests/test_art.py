@@ -49,6 +49,111 @@ def pack(ids, *, mirrored=True, binary=False, webps=None, dead=None):
 
 
 class ArtTests(unittest.TestCase):
+    def test_snapshot_keeps_idle_selection(self):
+        data = art_export.repack(pack([0, 1, 4, 5]), {"idle-style.txt": b"3\n"})
+        with tempfile.TemporaryDirectory() as tmp:
+            sources.snapshot(Path(tmp), {"assets/resource/fight/fight123.zip": data})
+            self.assertEqual((Path(tmp) / "fight123/idle-style.txt").read_bytes(), b"3\n")
+
+    def test_idle_style_is_a_populated_strip_in_both_formats(self):
+        for raw in (pack(range(8), mirrored=False), pack([0, 1, 4, 5])):
+            for valid in (b"", b"  \r\n", b"1", b"\t3\r\n"):
+                self.assertEqual(len(sources.layout(art_export.repack(raw, {"idle-style.txt": valid}))["frames"]), 8)
+            for invalid in (b"0", b"2", b"5", b"-1", b"01", b"1, 3", b"3\n1"):
+                with self.subTest(value=invalid), self.assertRaisesRegex(ValueError, "idle-style"):
+                    sources.layout(art_export.repack(raw, {"idle-style.txt": invalid}))
+
+    def test_unmatched_layer_does_not_publish_an_empty_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            asset = {"frames": {0: {"stored": 0, "part": "unmatched"}}}
+            with self.assertRaisesRegex(ValueError, "Review frame 0"):
+                art.layers(folder, "Fighters/123", asset)
+            self.assertFalse((folder / "fight123-layers.zip").exists())
+
+    def test_coverage_uses_the_selected_part_and_physical_plane_per_stored_frame(self):
+        from tools.art.bake_sprites import fighter_masks
+        from tools.art.fighter_masks import export
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owner = "Fighters/123"
+            path = root / "fight123.zip"
+            composite = Image.new("RGBA", (16, 16), "blue")
+            composite.putpixel((0, 0), (0, 0, 0, 0))
+            frames = dict.fromkeys((0, 1, 4, 5), art_export.encode(composite, "WEBP", quality=80))
+            path.write_bytes(pack(frames, webps=frames))
+            for part, ids, offset in (("base", [0, 1], [2, -10]), ("moves", [4, 5], [5, -11])):
+                folder = root / owner / part
+                for layer in ("body", "fx", "physical"):
+                    (folder / "layers" / layer).mkdir(parents=True)
+                (folder / "layers/body/0.png").write_bytes(picture("red", 4))
+                (folder / f"layers/fx/{ids[0]}.png").write_bytes(picture("blue"))
+                (folder / "source.json").write_text(json.dumps(
+                    {"webpSha256": {str(i): sha256(frames[i]).hexdigest() for i in ids}}))
+                (folder / "playback.json").write_text("[0,0,0,0,0,0]")
+                (folder / "report.json").write_text(json.dumps({"poses": [{"k": 0, "offset": offset}]}))
+            plane = root / owner / "moves/layers/physical/5.png"
+            mask = Image.new("L", (16, 16))
+            mask.paste(255, (1, 3, 14, 13))
+            mask.save(plane)
+            files = {"assets/resource/fight/fight123.zip": path.read_bytes()}
+            asset = sources.lookup(root, [owner], files)[owner]
+            self.assertEqual(asset["frames"][7]["physical"], plane.relative_to(root).as_posix())
+            with ZipFile(BytesIO(), "w") as z:
+                art.write_layers(root, owner, asset, z)
+                self.assertEqual(export(path, root, z), (3, 2))
+            with ZipFile(path) as z:
+                masks = fighter_masks((root / "fight123.npz").read_bytes(), z)
+                self.assertEqual(set(masks), {0, 4, 5})
+                self.assertEqual(masks[0][1:], (4, 4))
+                self.assertEqual(masks[4][1:], (2, 2))
+                self.assertEqual(masks[5][1:], (1, 3))
+                self.assertEqual(masks[5][0].shape, (10, 13))
+            for mode, size in (("RGBA", 16), ("L", 8)):
+                Image.new(mode, (size, size)).save(plane)
+                with ZipFile(BytesIO(), "w") as z, self.assertRaisesRegex(ValueError, "grayscale"):
+                    art.write_layers(root, owner, asset, z)
+                    export(path, root, z)
+
+    def test_rear_trail_is_per_frame_and_follows_the_stored_facing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owner = "Fighters/123"
+            part = root / owner / "base"
+            path = "assets/resource/fight/fight123.zip"
+            (root / path).parent.mkdir(parents=True)
+            (part / "layers/body").mkdir(parents=True)
+            (part / "layers/fx").mkdir()
+            (part / "layers/body/0.png").write_bytes(picture("red", 8))
+            (part / "layers/fx/0.png").write_bytes(picture("blue"))
+            (part / "playback.json").write_text("[0,0,0,0,0,0]")
+            (part / "report.json").write_text('{"poses":[{"k":0,"offset":[2,-10]}]}')
+            webps = {i: picture("blue", fmt="WEBP") for i in (0, 1, 4, 5)}
+            source = {"webpSha256": {str(i): sha256(v).hexdigest() for i, v in webps.items()}}
+            (part / "source.json").write_text(json.dumps(source))
+            files = {path: pack(webps, webps=webps)}
+            (root / path).write_bytes(files[path])
+            old = sources.lookup(root, [owner], files)
+            source["behind"] = [0]
+            (part / "source.json").write_text(json.dumps(source))
+            assets = sources.lookup(root, [owner], files)
+            frames = assets[owner]["frames"]
+            self.assertTrue(frames[0]["behind"])
+            self.assertTrue(frames[2]["behind"])
+            self.assertNotIn("behind", frames[1])
+            changes = art_export.fighters(root, root, assets, {"assets": json.loads(json.dumps(old))},
+                                           {owner + "/base/source.json"})
+            with ZipFile(BytesIO(changes[root / path])) as z:
+                with Image.open(BytesIO(z.read("0.webp"))) as image:
+                    self.assertGreater(image.getpixel((8, 8))[0], 200)
+                    self.assertGreater(image.getpixel((0, 0))[2], 200)
+                self.assertEqual(z.read("1.webp"), webps[1])
+            source["behind"] = [1]
+            (part / "source.json").write_text(json.dumps(source))
+            with self.assertRaisesRegex(ValueError, "Missing rear effect"):
+                sources.lookup(root, [owner], files)
+
     def test_mirror_resets_each_strip(self):
         info = sources.layout(pack([0, 1, 4, 5]))
         self.assertEqual([f["stored"] for f in info["frames"].values()], [0, 1, 0, 1, 4, 5, 4, 5])

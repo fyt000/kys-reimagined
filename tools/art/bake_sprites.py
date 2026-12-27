@@ -244,7 +244,7 @@ def fighter_poses(metadata):
     return poses
 
 
-def fighter_counts(read):
+def fighter_counts(read, idle=b""):
     styles = {}
     for line in read("fightframe.txt").decode("utf-8-sig").splitlines():
         if not line.strip():
@@ -253,6 +253,9 @@ def fighter_counts(read):
         if style in styles or style not in range(5) or count < 0:
             raise ValueError(f"Invalid fighter strip {line}")
         styles[style] = count
+    idle = idle.strip(b" \t\r\n")
+    if idle and (len(idle) != 1 or not idle.isdigit() or not styles.get(int(idle))):
+        raise ValueError("idle-style.txt must name an available fighter strip")
     return [styles[k] for k in sorted(styles) if styles[k]]
 
 
@@ -268,12 +271,15 @@ def mirror_slots(counts):
 
 def fighter_mirrors(names, read):
     """Map virtual left frames to stored right frames, retaining the game's IDs."""
-    if "mirror-x" not in names:
+    mirrored = "mirror-x" in names
+    if not mirrored and "idle-style.txt" not in names:
         return {}
-    if not {"fightframe.txt", "index.txt"}.issubset(names):
+    if mirrored and not {"fightframe.txt", "index.txt"}.issubset(names):
         raise ValueError("Mirrored fighters require fightframe.txt and index.txt")
+    counts = fighter_counts(read, read("idle-style.txt") if "idle-style.txt" in names else b"")
+    if not mirrored:
+        return {}
     stored = [int(n[:-5]) for n in names if n.endswith(".webp") and n[:-5].isdecimal()]
-    counts = fighter_counts(read)
     if not counts or len(stored) != 2 * sum(counts):
         raise ValueError("Incomplete mirrored fighter strips or missing move assignment")
     mirrors = mirror_slots(counts)
