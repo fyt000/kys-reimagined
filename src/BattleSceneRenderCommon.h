@@ -70,7 +70,7 @@ struct BattlePreparedActorSprite
     int faceTowards{};
     float roleInfoAnchorZ{};
     bool castsShadow{};
-    bool deadPose{};
+    const BattleFallenPose* deadPose{};
     std::optional<BattleFootworkPose> footwork;
 
     const BattleFootworkPose* motion() const { return footwork ? &*footwork : nullptr; }
@@ -101,6 +101,9 @@ struct BattleFighterProjection
 class BattleSceneRenderCommon
 {
 public:
+    static constexpr float FallenScale = 0.84f;
+    static std::array<Pointf, 4> fallenGroundCorners(const BattleFallenPose& pose, Pointf center,
+        float width, float height);
     BattleFighterView* fighterView{};
     static BattleFighterShadow fighterShadow(const TextureWarpper& tex, const KysChess::FighterPose& pose,
         float altitude, const BattleFootworkPose* motion);

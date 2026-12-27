@@ -52,6 +52,7 @@ TEST_CASE("Battle ending moves corpses without advancing feigned death or canoni
     BattleRuntimeState runtime;
     runtime.result.ended = true;
     runtime.movement.config.tileWidth = 100;
+    runtime.movement.config.gravity = -2;
     runtime.movement.terrain.resize(64);
     for (int id = 0; id < 3; ++id)
     {
@@ -79,6 +80,11 @@ TEST_CASE("Battle ending moves corpses without advancing feigned death or canoni
     CHECK(store.presentationPosition(2).x == survivor.x);
     CHECK_FALSE(store.requirePresentation(1).postBattleMotion);
     CHECK_FALSE(store.requirePresentation(2).postBattleMotion);
+    REQUIRE(store.requirePresentation(0).fallenPose->launch);
+    for (int i = 0; i < 12; ++i) store.advancePostBattleMotion();
+    CHECK(store.presentationPosition(0).z == 0);
+    CHECK_FALSE(store.requirePresentation(0).fallenPose->launch);
+    CHECK(store.requirePresentation(0).fallenPose->direction.x == Catch::Approx(1.f));
     CHECK(session.runtime().movement.frame == 0);
 }
 
@@ -846,19 +852,19 @@ TEST_CASE("Corpse orientation latches knockback direction and clears on revival"
     BattleSceneUnitStore store;
     store.initialize(session);
 
-    REQUIRE(store.requirePresentation(0).corpseDirection);
-    CHECK(store.requirePresentation(0).corpseDirection->x == Catch::Approx(1.0f));
-    CHECK(store.requirePresentation(0).corpseDirection->y == Catch::Approx(0.0f));
-    CHECK_FALSE(store.requirePresentation(1).corpseDirection);
+    REQUIRE(store.requirePresentation(0).fallenPose);
+    CHECK(store.requirePresentation(0).fallenPose->direction.x == Catch::Approx(1.0f));
+    CHECK(store.requirePresentation(0).fallenPose->direction.y == Catch::Approx(0.0f));
+    CHECK_FALSE(store.requirePresentation(1).fallenPose);
 
     // Friction stops the corpse, while its latched orientation remains unchanged.
     session.runFrame();
     store.synchronizeRuntimeUnits();
     CHECK(session.requireRuntimeUnit(0).motion.velocity.norm() == Catch::Approx(0.0f));
-    REQUIRE(store.requirePresentation(0).corpseDirection);
-    CHECK(store.requirePresentation(0).corpseDirection->x == Catch::Approx(1.0f));
+    REQUIRE(store.requirePresentation(0).fallenPose);
+    CHECK(store.requirePresentation(0).fallenPose->direction.x == Catch::Approx(1.0f));
     CHECK(session.requireRuntimeUnit(1).alive);
-    CHECK_FALSE(store.requirePresentation(1).corpseDirection);
+    CHECK_FALSE(store.requirePresentation(1).fallenPose);
 
     // Fallback when a dead unit has no horizontal knockback velocity uses opposite facing.
     BattleRuntimeState staticRuntime;
@@ -870,6 +876,11 @@ TEST_CASE("Corpse orientation latches knockback direction and clears on revival"
     BattleRuntimeSession staticSession(std::move(staticRuntime));
     BattleSceneUnitStore staticStore;
     staticStore.initialize(staticSession);
-    REQUIRE(staticStore.requirePresentation(0).corpseDirection);
-    CHECK(staticStore.requirePresentation(0).corpseDirection->x == Catch::Approx(-1.0f));
+    REQUIRE(staticStore.requirePresentation(0).fallenPose);
+    CHECK(staticStore.requirePresentation(0).fallenPose->direction.x == Catch::Approx(-1.0f));
+
+    BattleFallenPose blocked({10, 20, 4}, {3, -4, 1}, {});
+    blocked.observeLanding({10, 20, 0});
+    CHECK(blocked.direction.x == Catch::Approx(.6f));
+    CHECK(blocked.direction.y == Catch::Approx(-.8f));
 }

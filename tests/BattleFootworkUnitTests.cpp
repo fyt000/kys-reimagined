@@ -254,6 +254,31 @@ TEST_CASE("A paused scene holds the stride and a new battle starts from its own 
     CHECK(scene.session.runtime().movement.frame == 0);
 }
 
+TEST_CASE("Fallen fighters keep their impact pose and lie flat along their landing path", "[battle][footwork]")
+{
+    for (float side : {-1.f, 1.f})
+    {
+        const BattleFallenPose away({}, {side, -1}, {});
+        CHECK(away.classicAngle == 0);
+        CHECK(away.headOnRight == (side > 0));
+        BattleFallenPose pose({10, 20, 5}, {side, 1, 3}, {});
+        pose.observeLanding({10 + side, 21, 2});
+        CHECK(pose.launch.has_value());
+        const Pointf center{10 + side * 30, 60, 0};
+        pose.observeLanding(center);
+        pose.observeLanding({100, 100, 0});
+        CHECK_FALSE(pose.launch);
+        CHECK(pose.classicAngle == (side > 0 ? 42 : -42));
+        CHECK(pose.direction.x == Catch::Approx(side * .6f));
+        CHECK(pose.direction.y == Catch::Approx(.8f));
+        const auto corners = BattleSceneRenderCommon::fallenGroundCorners(pose, center, 100, 60);
+        for (auto p : corners) CHECK(p.z == 0);
+        CHECK(((corners[0] + corners[2]) * .5f - center).norm() < .001f);
+        const auto head = corners[pose.headOnRight ? 1 : 0] - center;
+        CHECK((head - pose.direction * head.norm()).norm() < .001f);
+    }
+}
+
 TEST_CASE("Camera projection and repeated draws leave stride progress alone", "[battle][footwork]")
 {
     const Pointf anchor{340, 570};

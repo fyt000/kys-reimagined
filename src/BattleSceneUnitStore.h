@@ -23,6 +23,18 @@ struct PaperFacingState
     int update(Pointf direction, Pointf forward, Pointf right, int nextActType, int nextFrame);
 };
 
+struct BattleFallenPose
+{
+    BattleFallenPose(Pointf position, Pointf velocity, Pointf facing);
+    void observeLanding(Pointf position);
+
+    // Classic keeps its four-way drawing from the impact. Paper can follow the exact landing bearing.
+    bool headOnRight{};
+    int classicAngle{};
+    Pointf direction;
+    std::optional<Pointf> launch;
+};
+
 struct BattleSceneUnitPresentationState
 {
     static constexpr int HpTrailHoldFrames = 18;
@@ -45,7 +57,7 @@ struct BattleSceneUnitPresentationState
     int hpTrailHoldFrames = 0;
     bool wasMpFull = false;
     int mpFullFlashFrames = 0;
-    std::optional<Pointf> corpseDirection;
+    std::optional<BattleFallenPose> fallenPose;
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
 
     int fightFrame(const KysChess::Battle::BattleRuntimeUnit& unit) const;

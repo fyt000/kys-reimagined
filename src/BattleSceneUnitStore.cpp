@@ -26,6 +26,34 @@ BattleSceneUnitPresentationState makeInitializedScenePresentationState(
 
 }  // namespace
 
+BattleFallenPose::BattleFallenPose(Pointf position, Pointf velocity, Pointf facing)
+{
+    // The simulation already resolves the lethal hit into a damage-scaled kick.
+    direction = {velocity.x, velocity.y};
+    if (direction.norm() <= 0.01f) direction = {-facing.x, -facing.y};
+    if (direction.norm() > 0.01f) direction.normTo(1.f);
+    else direction = {-1, 0};
+    headOnRight = direction.x > 0;
+    // The artwork already has a diagonal. Turn just past level for the near-side poses.
+    constexpr int nearSideTurn = 42;
+    classicAngle = direction.y > 0 ? (headOnRight ? nearSideTurn : -nearSideTurn) : 0;
+    if (position.z > 0) launch = position;
+}
+
+void BattleFallenPose::observeLanding(Pointf position)
+{
+    if (!launch || position.z > 0) return;
+    // Wall slides can deflect the flight. A blocked launch retains the impact direction.
+    Pointf travel = position - *launch;
+    travel.z = 0;
+    if (travel.norm() > 0.01f)
+    {
+        travel.normTo(1.f);
+        direction = travel;
+    }
+    launch.reset();
+}
+
 int PaperFacingState::update(Pointf direction, Pointf forward, Pointf right, int nextActType, int nextFrame)
 {
     const bool locked = actType >= 0 && nextActType == actType && nextFrame >= frame;
@@ -95,20 +123,13 @@ std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()
             state.meleeReleaseFrame = cast->castFrame + 1;
         if (record.alive || record.feignedDeathFrames > 0)
         {
-            state.corpseDirection.reset();
+            state.fallenPose.reset();
         }
-        else if (!state.corpseDirection)
+        else if (!state.fallenPose)
         {
-            Pointf dir{record.motion.velocity.x, record.motion.velocity.y, 0.0f};
-            if (dir.norm() <= 0.01f)
-            {
-                const auto facing = record.spriteFacing();
-                dir = {-facing.x, -facing.y, 0.0f};
-            }
-            if (dir.norm() > 0.01f) dir.normTo(1.0f);
-            else dir = {-1.0f, 0.0f, 0.0f};
-            state.corpseDirection = dir;
+            state.fallenPose.emplace(record.motion.position, record.motion.velocity, record.spriteFacing());
         }
+        else state.fallenPose->observeLanding(record.motion.position);
     }
     return addedUnitIds;
 }
@@ -150,10 +171,12 @@ void BattleSceneUnitStore::advancePostBattleMotion()
     {
         // Living and feigned-death units hold the ending frame; only truly dead corpses continue knockback physics.
         if (unit.alive || unit.feignedDeathFrames > 0) continue;
-        auto& motion = requirePresentation(unit.id).postBattleMotion;
+        auto& state = requirePresentation(unit.id);
+        auto& motion = state.postBattleMotion;
         if (!motion) motion = BattleMovementPhysicsState{static_cast<const BattleUnitMotion&>(unit.motion)};
         if (!needsCorpsePhysics(*motion)) continue;
         advanceMovementPhysics(*motion, runtime.movement, unit.id);
+        state.fallenPose->observeLanding(motion->position);
     }
 }
 

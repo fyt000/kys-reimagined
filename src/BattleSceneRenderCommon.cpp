@@ -241,6 +241,20 @@ std::pmr::vector<Pointf> BattleSceneRenderCommon::fighterFeet(const std::pmr::ve
     return feet;
 }
 
+std::array<Pointf, 4> BattleSceneRenderCommon::fallenGroundCorners(
+    const BattleFallenPose& pose, Pointf center, float width, float height)
+{
+    // Undo part of the painted foreshortening, then align the painted feet-to-head
+    // diagonal (roughly 4:3 after expansion) with the flight on the arena floor.
+    constexpr float depthScale = 1.25f;
+    const float side = pose.headOnRight ? 0.8f : -0.8f;
+    const auto along = pose.direction;
+    const Pointf across{-along.y, along.x};
+    const auto x = (along * side - across * 0.6f) * (width * FallenScale * 0.5f);
+    const auto y = (along * 0.6f + across * side) * (height * FallenScale * depthScale * 0.5f);
+    return {center - x + y, center + x + y, center + x - y, center - x - y};
+}
+
 Pointf BattleFighterProjection::stepDirection(Pointf actor, Pointf heading) const
 {
     heading.normXYTo(1);
@@ -352,15 +366,14 @@ void BattleSceneRenderCommon::prepareActorSprites(
             : realTowardsToFaceTowards(facing);
         const bool isCorpse = !unit.alive && unit.feignedDeathFrames == 0;
         TextureWarpper* tex{};
-        bool deadPose = false;
+        const BattleFallenPose* deadPose = nullptr;
         if (isCorpse && presentation.fightGroup)
         {
-            const Pointf corpseDir = presentation.corpseDirection.value_or(Pointf{-facing.x, -facing.y, 0.0f});
-            const float alongRight = corpseDir.x * view.right.x + corpseDir.y * view.right.y;
-            if (auto* deadTex = presentation.fightGroup->deadSprite(alongRight > 0.0f))
+            const auto& pose = *presentation.fallenPose;
+            if (auto* deadTex = presentation.fightGroup->deadSprite(pose.headOnRight))
             {
                 tex = deadTex;
-                deadPose = true;
+                deadPose = &pose;
             }
         }
         if (!tex)
