@@ -1,5 +1,6 @@
 """Build the versioned runtime role table from chess_roles.yaml."""
 import argparse
+import json
 from pathlib import Path
 import struct
 import zlib
@@ -12,13 +13,13 @@ else:
     from chess_yaml_data import write_atomic
 
 
-# KROL v1, in the same order as ChessRoleDefinition and its content fingerprint.
+# KROL v2 field order must match the binary reader in ChessContentLoader.
 FIELDS = (
-    "角色ID", "頭像ID", "費用", "性別", "生命", "內力性質", "內力", "攻擊", "輕功", "防禦",
+    "角色ID", "頭像ID", "戰鬥圖ID", "費用", "性別", "生命", "內力性質", "內力", "攻擊", "輕功", "防禦",
     "醫療", "用毒", "解毒", "抗毒", "拳掌", "御劍", "耍刀", "特殊", "暗器", "武學常識",
     "品德", "攻擊帶毒", "左右互搏", "聲望", "資質",
 )
-REQUIRED = {"角色ID", "頭像ID", "費用", "生命", "內力", "攻擊", "輕功", "防禦"}
+REQUIRED = {"角色ID", "頭像ID", "戰鬥圖ID", "費用", "生命", "內力", "攻擊", "輕功", "防禦"}
 SLOTS = 6
 
 
@@ -47,24 +48,27 @@ def serialize_roles(entries: list) -> bytes:
             payload.extend(struct.pack("<H", len(encoded)))
             payload.extend(encoded)
     compressed = zlib.compress(payload, 9)
-    return struct.pack("<4sIII", b"KROL", 1, len(payload), len(compressed)) + compressed
+    return struct.pack("<4sIII", b"KROL", 2, len(payload), len(compressed)) + compressed
 
 
-def compile_roles(config_dir: Path, output: Path, only_if_stale: bool = False, print_heads: bool = False) -> None:
+def compile_roles(config_dir: Path, output: Path, only_if_stale: bool = False, legacy_art: Path | None = None) -> None:
     source = config_dir / "chess_roles.yaml"
     current = only_if_stale and output.exists() and output.stat().st_mtime_ns >= max(
         source.stat().st_mtime_ns, Path(__file__).stat().st_mtime_ns,
         Path(__file__).with_name("chess_yaml_data.py").stat().st_mtime_ns,
     )
-    if current and not print_heads:
+    if current and not legacy_art:
         return
     entries = yaml.safe_load(source.read_text(encoding="utf8"))["角色列表"]
     data = serialize_roles(entries)
     if not current or output.read_bytes() != data:
         write_atomic(output, data)
-    if print_heads:
-        for head in sorted({row["頭像ID"] for row in entries}):
-            print(head)
+    if legacy_art:
+        if __package__:
+            from .role_art import legacy_files
+        else:
+            from role_art import legacy_files
+        print(json.dumps(legacy_files(legacy_art, entries)))
 
 
 if __name__ == "__main__":
@@ -72,6 +76,6 @@ if __name__ == "__main__":
     parser.add_argument("--config-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--if-stale", action="store_true")
-    parser.add_argument("--print-heads", action="store_true", help="List all assigned fighter IDs for asset staging")
+    parser.add_argument("--legacy-art", type=Path, help="Print legacy sprite paths for the assigned art catalog IDs")
     args = parser.parse_args()
-    compile_roles(args.config_dir, args.output, args.if_stale, args.print_heads)
+    compile_roles(args.config_dir, args.output, args.if_stale, args.legacy_art)

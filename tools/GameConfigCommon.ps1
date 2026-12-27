@@ -72,13 +72,13 @@ function Invoke-CompileRoles
         [Parameter(Mandatory = $true)][string]$ProjectDir,
         [string]$ConfigDir = (Join-Path $ProjectDir 'config'),
         [string]$OutputPath = (Join-Path $ConfigDir 'chess_roles.bin'),
-        [switch]$PrintHeads
+        [string]$LegacyArt
     )
     $arguments = @(
         (Join-Path $ProjectDir 'tools/content/compile_roles.py'),
         '--config-dir', $ConfigDir, '--output', $OutputPath, '--if-stale'
     )
-    if ($PrintHeads) { $arguments += '--print-heads' }
+    if ($LegacyArt) { $arguments += '--legacy-art', $LegacyArt }
     Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList $arguments
 }
 

@@ -61,9 +61,11 @@ class ToolTests(FileFixture):
         import sqlite3
         from tools.art.audit_chess_fight_frames import fighter_ownership
 
-        roles = {1: {"頭像ID": 3, "名稱": "甲"}, 2: {"頭像ID": 4, "名稱": "無用"},
-                 5: {"頭像ID": 3, "名稱": "無用"}}
+        roles = {1: {"頭像ID": 1, "戰鬥圖ID": 3, "名稱": "甲"}, 2: {"頭像ID": 1, "戰鬥圖ID": 4, "名稱": "無用"},
+                 5: {"頭像ID": 1, "戰鬥圖ID": 3, "名稱": "無用"}}
         self.write("fight/fight003.zip", "")
+        self.write("fight/fight004.zip", "")
+        self.write("fight/fight006.zip", "")
         sprites = self.folder / "legacy.zip"
         with zipfile.ZipFile(sprites, "w") as archive:
             for head in (1, 3, 4, 5):
@@ -84,13 +86,15 @@ class ToolTests(FileFixture):
         finally:
             db.close()
         result = fighter_ownership(self.folder / "fight", roles, sprites, [rpg, chess])
-        self.assertEqual(result["pack_count"], 4)
+        self.assertEqual(result["pack_count"], 3)
         self.assertEqual(result["placeholder_only"], {"4": [2]})
-        self.assertEqual(result["unassigned"], [1, 5])
-        self.assertEqual(result["unassigned_in_all"], [5])
+        self.assertEqual(result["unassigned"], [6])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["legacy"], {"head_ids": [1, 3, 4, 5], "same_number_as_current": [3, 4]})
+        self.assertEqual(result["no_historical_owner"], [4, 5])
         self.assertEqual(result["history"][0]["former_owners"], [{"head_id": 1, "role_id": 77, "name": "乙"}])
-        self.assertFalse(result["history"][1]["former_owners"])
-        self.assertEqual(fighter_ownership(self.folder / "fight", roles)["unassigned"], [])
+        self.assertEqual(result["history"][1]["former_owners"], [{"head_id": 3, "role_id": 5, "name": "丙"}])
+        self.assertEqual(fighter_ownership(self.folder / "fight", roles)["unassigned"], [6])
 
     def test_fighter_layers_cast_the_blade_and_only_shorten_selected_glare(self):
         import numpy as np
@@ -363,6 +367,7 @@ class ToolTests(FileFixture):
         plan = {"view": "paper", "shots": [shot]}
         job = make_job(plan, self.folder)
         self.assertEqual(job["frames"], 1)
+        self.assertEqual(job["poses"][0][0]["fighter"], 123)
         self.assertEqual(job["poses"][0][0]["frame"], 5)
         impacts = make_job({"view": "paper", "shots": [dict(shot, impactFrom=180)]}, self.folder)
         self.assertEqual(impacts["poses"][0][0]["impactFrom"], 180)
@@ -540,10 +545,15 @@ class BootstrapTests(FileFixture):
         }))
         self.write("assets/cc/sample.txt", "cc")
 
-    def test_legacy_fight_packs_follow_every_role_head_including_desktop_refresh(self):
-        for name in ("tools/GameConfigCommon.ps1", "tools/content/chess_yaml_data.py", "tools/content/compile_roles.py"):
+    def test_legacy_fighters_and_portraits_stage_independently_including_desktop_refresh(self):
+        for name in ("tools/GameConfigCommon.ps1", "tools/content/chess_yaml_data.py",
+                     "tools/content/role_art.py", "tools/content/compile_roles.py"):
             shutil.copyfile(ROOT / name, self.write(name, ""))
         self.write("assets/resource/kit.zip", "art")
+        self.write("assets/art-catalog.csv",
+                   "id,portrait,portrait_source,dragon,fighter,fighter_source\n"
+                   "000,,,,A,legacy/fight/0\n003,,,,B,legacy/fight/3\n005,,,,C,legacy/fight/5\n"
+                   "042,label,legacy/head/5,,,\n")
         self.write("assets/resource/item/37.webp", "current icon")
         self.write("assets/resource/item/index.ka", "current index")
         archive = self.write("cache/test/sprites.zip", "")
@@ -551,6 +561,8 @@ class BootstrapTests(FileFixture):
             for head in (0, 3, 5):
                 bundle.writestr(f"resource/fight/fight{head:03}.zip", f"pack {head}")
             bundle.writestr("resource/head/5.webp", "portrait")
+            bundle.writestr("resource/head/3.webp", "retired")
+            bundle.writestr("resource/head/6.webp", "other portrait")
             bundle.writestr("resource/item/37.webp", "old icon")
             bundle.writestr("resource/item/38.webp", "retired icon")
             bundle.writestr("resource/item/index.ka", "old index")
@@ -562,18 +574,28 @@ class BootstrapTests(FileFixture):
         }))
         command = ["pwsh", "-NoProfile", "-File", str(self.script), "-Offline", "-CacheDir", str(self.folder / "cache")]
         role = {"名稱": "甲", "費用": 1, "生命": 1, "內力": 1, "攻擊": 1, "輕功": 1, "防禦": 1}
-        for head, options in ((3, []), (5, ["-RefreshDesktop"]), (3, ["-Profile", "release"])):
-            records = [dict(role, 角色ID=i, 頭像ID=h) for i, h in [(3, 0), (5, head), (7, head)]]
+        for head, options in ((3, ["-Profile", "release"]), (3, []), (5, ["-RefreshDesktop"])):
+            records = [dict(role, 角色ID=i, 頭像ID=42, 戰鬥圖ID=h) for i, h in [(3, 0), (5, head), (7, head)]]
             self.write("config/chess_roles.yaml", json.dumps({"角色列表": records}))
             subprocess.run(command + options, check=True, capture_output=True)
             for root in (["build/content/game"] if "release" in options else ["build/content/game", "work/game-dev"]):
                 resources = self.folder / root / "resource"
                 self.assertEqual({p.name for p in (resources / "fight").iterdir()}, {"fight000.zip", f"fight{head:03}.zip"})
-                self.assertEqual((resources / "head/5.webp").read_text(), "portrait")
+                self.assertEqual((resources / "head/42.webp").read_text(), "portrait")
+                self.assertEqual({p.name for p in (resources / "head").iterdir()}, {"42.webp"})
                 self.assertEqual((resources / "item/37.webp").read_text(), "current icon")
                 self.assertEqual((resources / "item/index.ka").read_text(), "current index")
                 self.assertFalse((resources / "item/38.webp").exists())
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+        catalog = self.folder / "assets/art-catalog.csv"
+        catalog.write_text(catalog.read_text().replace("legacy/head/5", "legacy/head/6"))
+        subprocess.run(command + ["-RefreshDesktop"], check=True, capture_output=True)
+        staged = self.folder / "work/game-dev/resource/head/42.webp"
+        self.assertEqual(staged.read_text(), "other portrait")
+        catalog.write_text(catalog.read_text().replace("legacy/head/6", "legacy/head/87"))
+        missing = subprocess.run(command + ["-RefreshDesktop"], capture_output=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(b"Missing legacy artwork", missing.stderr)
 
     def test_shared_hd_fighter_changes_reach_both_packs_on_desktop_refresh(self):
         for name in ("tools/GameConfigCommon.ps1", "tools/art/bake_sprites.py"):

@@ -7,6 +7,6 @@ class UiSession;
 
 namespace KysChess
 {
-UiTask<> runFighterEditor(UiSession& session, int head, std::filesystem::path folder);
+UiTask<> runFighterEditor(UiSession& session, int fighterId, std::filesystem::path folder);
 UiTask<> serveEditorClose(UiSession& session);
 }

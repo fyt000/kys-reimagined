@@ -224,9 +224,11 @@ $trackedAssets = @(
 $assetPaths = ($trackedAssets | ForEach-Object Path | Sort-Object) -join "`n"
 $sourceConfigDir = Join-Path $RepoRoot 'config'
 $roleSource = Join-Path $sourceConfigDir 'chess_roles.yaml'
-# An appearance change can add or retire a legacy fight ZIP on desktop refresh.
+$artCatalog = Join-Path $assetsRoot 'art-catalog.csv'
+# Changing either the role owners or the source bindings can retire a legacy sprite.
 if ($Profile -ne 'headless' -and (Test-Path -LiteralPath $roleSource)) {
     $assetPaths += "`n$(Get-FileSha256Lower $roleSource)"
+    if (Test-Path -LiteralPath $artCatalog) { $assetPaths += "`n$(Get-FileSha256Lower $artCatalog)" }
 }
 $inventory = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
     [Text.Encoding]::UTF8.GetBytes("$(Get-FileSha256Lower $ManifestPath)`n$assetPaths")))
@@ -259,11 +261,12 @@ Write-Host "Packages   : $(($selectedPackages | ForEach-Object { $_.id }) -join 
 New-Item -ItemType Directory -Path $ContentDir -Force | Out-Null
 $stagedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 
-$listHeads = ($selectedPackages | ForEach-Object { $_.id }) -contains 'legacy-sprites'
-if ($listHeads -or (Test-Path -LiteralPath $roleSource)) {
+$useLegacy = ($selectedPackages | ForEach-Object { $_.id }) -contains 'legacy-sprites'
+if ($useLegacy -or (Test-Path -LiteralPath $roleSource)) {
     . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
-    $fighterHeads = @(Invoke-CompileRoles -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir `
-        -OutputPath (Get-StagingPath 'config/chess_roles.bin') -PrintHeads:$listHeads)
+    $legacyArt = if ($useLegacy) { $artCatalog }
+    $legacyFiles = Invoke-CompileRoles -ProjectDir $RepoRoot -ConfigDir $sourceConfigDir `
+        -OutputPath (Get-StagingPath 'config/chess_roles.bin') -LegacyArt $legacyArt | ConvertFrom-Json -AsHashtable
 }
 
 # 1. Extract verified external runtime packages first (so tracked custom assets in assets/ always take precedence)
@@ -285,8 +288,10 @@ foreach ($pkg in $selectedPackages) {
             if ($pkg.id -eq 'audio' -and $relative -like 'music/*.mid' -and $relative -notin $musicFiles) { continue }
             # Git owns the complete item group, including its index. Don't restore retired icons.
             if ($pkg.id -eq 'legacy-sprites' -and $relative -like 'resource/item/*') { continue }
-            if ($pkg.id -eq 'legacy-sprites' -and $relative -match '^resource/fight/fight(\d+)\.zip$' -and
-                [int]$Matches[1] -notin $fighterHeads) { continue }
+            if ($pkg.id -eq 'legacy-sprites' -and $relative -match '^resource/(head/\d+\.webp|fight/fight\d+\.zip)$') {
+                if (!$legacyFiles.ContainsKey($relative)) { continue }
+                $relative = $legacyFiles[$relative]
+            }
             $destPath = Get-StagingPath $relative
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
         }
@@ -296,6 +301,11 @@ foreach ($pkg in $selectedPackages) {
     if ($pkg.id -eq 'audio') {
         foreach ($track in $musicFiles) {
             if (!$stagedFiles.Contains($track)) { throw "Missing chess music in audio archive: $track" }
+        }
+    }
+    if ($pkg.id -eq 'legacy-sprites') {
+        foreach ($path in $legacyFiles.Values) {
+            if (!$stagedFiles.Contains($path)) { throw "Missing legacy artwork in sprite archive: $path" }
         }
     }
     $verifiedSummary += @{ id = $pkg.id; file = $pkg.file; sha256 = $pkg.sha256 }

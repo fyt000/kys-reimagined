@@ -24,6 +24,7 @@ inline KysChess::Battle::BattleSetupUnit makeSetupUnit(
     seed.realRoleId = 1000 + id;
     seed.team = team;
     seed.headId = 10 + id;
+    seed.fighterId = 20 + id;
     seed.name = std::format("seed{}", id);
     seed.grid = {x, y};
     seed.alive = hp > 0;

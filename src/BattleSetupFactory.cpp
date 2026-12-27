@@ -307,6 +307,7 @@ Battle::BattleSetup BattleSetupFactory::build(
         unit.realRoleId = preparedUnit.roleId;
         unit.name = role->Name;
         unit.headId = role->HeadID;
+        unit.fighterId = role->FighterID;
         unit.team = preparedUnit.team;
         unit.grid = {preparedUnit.x, preparedUnit.y};
         unit.motion.position = terrain.worldPosition(preparedUnit.x, preparedUnit.y);

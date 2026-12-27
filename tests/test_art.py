@@ -19,7 +19,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from tools.art import art, art_export, art_sources as sources
+from tools.art import art, art_catalog, art_export, art_sources as sources
 from tools.art.art_svn import Library, config
 
 
@@ -49,6 +49,49 @@ def pack(ids, *, mirrored=True, binary=False, webps=None, dead=None):
 
 
 class ArtTests(unittest.TestCase):
+    def test_library_search_preserves_variants_and_separate_role_assignments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            (game / "assets").mkdir()
+            catalog = game / "assets/art-catalog.csv"
+            catalog.write_text(
+                "id,portrait,portrait_source,dragon,fighter,fighter_source\n"
+                "014,hood,Dragon/hood.png@9#14,D014 D022,lance,Fighters/111\n"
+                "033,hat,Portraits/111,D014/hat,,\n"
+                "036,guard,Portraits/036,D014/guard,,\n"
+                "101,old,Portraits/111@6,,old,Fighters/111@6\n", encoding="utf8")
+            (game / "config").mkdir()
+            (game / "config/chess_roles.yaml").write_text(
+                "角色列表:\n"
+                "  - {角色ID: 1, 名稱: wearer, 頭像ID: 33, 戰鬥圖ID: 14}\n"
+                "  - {角色ID: 2, 名稱: sentry, 頭像ID: 36, 戰鬥圖ID: 14}\n", encoding="utf8")
+
+            def find(key):
+                with chdir(game), redirect_stdout(StringIO()) as output:
+                    art.main(["find", key, "--json"])
+                return json.loads(output.getvalue())
+
+            self.assertEqual(find("H014"), find("D022"))
+            self.assertEqual(find("R001"), find("wearer"))
+            self.assertEqual({a["id"] for a in find("R1")}, {"H033", "F014"})
+            self.assertEqual([a["id"] for a in find("d14")], ["H014", "H033", "H036"])
+            self.assertEqual(find("D014/hat")[0]["owners"][0]["fighter"], 14)
+            self.assertEqual([r["portrait"] for r in find("F14")[0]["owners"]], [33, 36])
+            self.assertFalse(find("H101")[0]["owners"])
+            rows = art_catalog.read_catalog(game)
+            for kind, i in (("fighter", 101), ("portrait", 14), ("portrait", 412)):
+                with self.assertRaisesRegex(ValueError, "no editable"):
+                    art_catalog.bindings(Mock(), kind, i, 9, rows)
+            for duplicate in ("033,hat,Portraits/999,,,", "034,hat,Portraits/111,,,",
+                              "035,hat,Portraits/035,D014/hat,,"):
+                with self.subTest(duplicate=duplicate):
+                    with catalog.open("a", encoding="utf8") as f:
+                        f.write(duplicate + "\n")
+                    with self.assertRaises(ValueError):
+                        art_catalog.read_catalog(game)
+                    catalog.write_text(catalog.read_text(encoding="utf8").removesuffix(duplicate + "\n"),
+                                       encoding="utf8")
+
     def test_snapshot_keeps_idle_selection(self):
         data = art_export.repack(pack([0, 1, 4, 5]), {"idle-style.txt": b"3\n"})
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,7 +109,7 @@ class ArtTests(unittest.TestCase):
     def test_unmatched_layer_does_not_publish_an_empty_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            asset = {"frames": {0: {"stored": 0, "part": "unmatched"}}}
+            asset = {"gameId": 123, "frames": {0: {"stored": 0, "part": "unmatched"}}}
             with self.assertRaisesRegex(ValueError, "Review frame 0"):
                 art.layers(folder, "Fighters/123", asset)
             self.assertFalse((folder / "fight123-layers.zip").exists())
@@ -78,7 +121,7 @@ class ArtTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             owner = "Fighters/123"
-            path = root / "fight123.zip"
+            path = root / "fight007.zip"
             composite = Image.new("RGBA", (16, 16), "blue")
             composite.putpixel((0, 0), (0, 0, 0, 0))
             frames = dict.fromkeys((0, 1, 4, 5), art_export.encode(composite, "WEBP", quality=80))
@@ -97,14 +140,14 @@ class ArtTests(unittest.TestCase):
             mask = Image.new("L", (16, 16))
             mask.paste(255, (1, 3, 14, 13))
             mask.save(plane)
-            files = {"assets/resource/fight/fight123.zip": path.read_bytes()}
-            asset = sources.lookup(root, [owner], files)[owner]
+            files = {"assets/resource/fight/fight007.zip": path.read_bytes()}
+            asset = sources.lookup(root, [owner], files, game_ids={owner: 7})[owner]
             self.assertEqual(asset["frames"][7]["physical"], plane.relative_to(root).as_posix())
             with ZipFile(BytesIO(), "w") as z:
                 art.write_layers(root, owner, asset, z)
                 self.assertEqual(export(path, root, z), (3, 2))
             with ZipFile(path) as z:
-                masks = fighter_masks((root / "fight123.npz").read_bytes(), z)
+                masks = fighter_masks((root / "fight007.npz").read_bytes(), z)
                 self.assertEqual(set(masks), {0, 4, 5})
                 self.assertEqual(masks[0][1:], (4, 4))
                 self.assertEqual(masks[4][1:], (2, 2))
@@ -440,6 +483,53 @@ class WorkingCopyTests(unittest.TestCase):
         self.command(game, "checkout", kind, head, "--owner", "test")
         folder, = set(copies.iterdir()) - before
         return folder
+
+    def test_mapped_checkout_exports_only_game_ids_and_ignores_retired_svn_twins(self):
+        catalog = self.game / art_catalog.CATALOG
+        data = (b"id,portrait,portrait_source,dragon,fighter,fighter_source\n"
+                b"002,b,Portraits/123,D002,c,Fighters/456\n")
+        self.write(catalog, data)
+        self.write(self.game / "assets/fighter-calibration/catalog.json", b'{"aliases":{}}')
+        originals = {}
+        for source, target in (("avatar-masters/123.png", "avatar-masters/2.png"),
+                               ("resource/head/123.webp", "resource/head/2.webp"),
+                               ("resource/fight/fight456.zip", "resource/fight/fight002.zip")):
+            path = self.game / "assets" / source
+            originals[path] = path.read_bytes()
+            self.write(self.game / "assets" / target, originals[path])
+        self.git("-C", self.game, "add", "assets")
+        self.git("-C", self.game, "commit", "-q", "-m", "align game IDs")
+        historical = self.command(self.game, "inspect", "fighter", "123", "--game-ref", "HEAD~1")
+        self.assertIn("Fighters/123", historical)
+        self.assertIn("Fighters/456", historical)
+        current = self.command(self.game, "inspect", "fighter", "002", "--frame", "0")
+        self.assertIn("Fighters/456/base/frames/0.png", current)
+        self.assertNotIn("Fighters/123", current)
+        for kind, source, target, drawing in (
+            ("fighter", "Fighters/456", "resource/fight/fight002.zip", "base/frames/0.png"),
+            ("portrait", "Portraits/123", "resource/head/2.webp", "master.png"),
+        ):
+            folder = self.checkout(self.game, kind, "002")
+            record = json.loads((folder / "Game/sources.json").read_bytes())
+            self.assertEqual(list(record["assets"]), [source])
+            self.assertEqual(record["assets"][source]["gameId"], 2)
+            self.assertFalse((folder / "Art/Fighters/123").exists())
+            output = self.game / "assets" / target
+            before = output.read_bytes()
+            self.assertEqual((folder / "Game/assets" / target).read_bytes(), before)
+            (folder / "Art" / source / drawing).write_bytes(picture("blue", 340 if kind == "portrait" else 16))
+            self.write(catalog, data.replace(b"002,", b"003,"))
+            with self.assertRaisesRegex(ValueError, "no editable"):
+                self.command(self.game, "export", folder.name)
+            self.assertEqual(output.read_bytes(), before)
+            self.write(catalog, data)
+            self.command(self.game, "export", folder.name)
+            self.command(self.game, "check", folder.name)
+            self.assertNotEqual(output.read_bytes(), before)
+            for original, raw in originals.items():
+                self.assertEqual(original.read_bytes(), raw)
+            self.command(self.game, "release", folder.name)
+        self.assertFalse(self.lib.locks())
 
     def test_alias_competition_release_and_unrelated_commit(self):
         folder = self.checkout(self.game, "fighter", "123")

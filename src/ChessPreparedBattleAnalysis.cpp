@@ -199,6 +199,7 @@ ChessPreparedBattleAnalysis projectPreparedChessBattle(
         unit.x = source.x;
         unit.y = source.y;
         unit.headId = role->HeadID;
+        unit.fighterId = role->FighterID;
         unit.weaponItemId = source.weaponItemId;
         unit.weaponName = chessItemDisplayName(content, source.weaponItemId);
         unit.armorItemId = source.armorItemId;
@@ -302,6 +303,7 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
         assert(delta != creation.initialization.roleDeltas.end());
         unit.name = runtimeUnit.name;
         unit.headId = runtimeUnit.headId;
+        unit.fighterId = runtimeUnit.fighterId;
         unit.skillNames = runtimeUnit.skillNames;
         unit.initializedCombatStats = chessInitializedCombatStats(*delta);
         unit.initializedStatDelta = chessStatDelta(

@@ -59,7 +59,7 @@ public:
     bool paperView() const { return active_paper_battle_view_; }
     struct PreviewFighter
     {
-        int head, facing, style, frame;
+        int fighterId, facing, style, frame;
         float x{}, y{};
         std::optional<float> impactFrom;
         bool rawImpact{};
@@ -74,7 +74,7 @@ public:
         const KysChess::ChessAction* recorded = nullptr, bool autoSkip = false);
 
     void beginPreview();
-    void revealFighters(int head);
+    void revealFighters(int fighterId);
     UiTask<void> editFormation(UiFlow& ui);
     void swapFormationPositions(int first, int second);
 

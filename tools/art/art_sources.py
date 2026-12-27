@@ -240,7 +240,7 @@ def resolve_fighter(folder, pack, records, names, *, latest=False):
     return result
 
 
-def lookup(root, scope, files, *, latest=False):
+def lookup(root, scope, files, *, latest=False, game_ids=None):
     """Read only source files under the selected paths, in an export or working copy."""
     @cache
     def drawing_hash(name):
@@ -248,24 +248,24 @@ def lookup(root, scope, files, *, latest=False):
 
     result = {}
     for folder in scope:
-        head = folder.split("/")[-1]
+        number = game_ids[folder] if game_ids is not None else int(folder.split("/")[-1])
         if folder.startswith(("Portraits/", "Items/")):
             kind = "item" if folder.startswith("Items/") else "portrait"
             name = folder + ("/master.webp" if kind == "item" else "/master.png")
             if not (root / name).is_file():
                 raise ValueError(f"Missing {kind} {name}")
-            game_master = game_paths(kind, int(head), scope)[0]
+            game_master = game_paths(kind, number, scope)[0]
             if game_master not in files:
                 raise ValueError(f"Missing game {kind} {game_master}.")
             original = folder + "/reference.png"
             result[folder] = {
-                "master": name, "same": (root / name).read_bytes() == files[game_master],
+                "gameId": number, "master": name, "same": (root / name).read_bytes() == files[game_master],
                 "original": original if kind == "portrait" and (root / original).is_file() else name,
             }
             continue
-        pack = files.get(f"assets/resource/fight/fight{head}.zip")
+        pack = files.get(f"assets/resource/fight/fight{number:03}.zip")
         if pack is None:
-            result[folder] = {"absent": True}
+            result[folder] = {"gameId": number, "absent": True}
             continue
         paths = {p.relative_to(root).as_posix() for p in (root / folder).rglob("*") if p.is_file()}
         metadata = {
@@ -283,6 +283,7 @@ def lookup(root, scope, files, *, latest=False):
         for _, dead in dead_poses(asset):
             if "body" in dead:
                 dead["drawingSha256"] = drawing_hash(dead.get("native", dead["body"]))
+        asset["gameId"] = number
         result[folder] = asset
     return result
 

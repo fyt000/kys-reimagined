@@ -205,7 +205,7 @@ def fighters(art, game, assets, record, changed):
 
     packs = []
     for folder, asset in assets.items():
-        path = game / f"assets/resource/fight/fight{Path(folder).name}.zip"
+        path = game / f"assets/resource/fight/fight{asset['gameId']:03}.zip"
         data = path.read_bytes()
         replaced = {}
         with ZipFile(BytesIO(data)) as pack:

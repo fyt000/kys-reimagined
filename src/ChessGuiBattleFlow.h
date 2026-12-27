@@ -139,7 +139,7 @@ inline constexpr std::size_t kMaxManagementPrefetchFighters = 8;
 class CampaignEnemyPrefetch
 {
 public:
-    void appendHeads(std::vector<int>& heads, const ChessSessionState& state,
+    void appendFighters(std::vector<int>& fighters, const ChessSessionState& state,
         const ChessGameContent& content, const ChessRunRandom& random)
     {
         if (state.phase != ChessSessionPhase::Management || state.campaignComplete) return;
@@ -153,8 +153,8 @@ public:
         }
         for (const int id : roles_)
         {
-            const int head = content.role(id)->HeadID;
-            if (head >= 0 && !std::ranges::contains(heads, head)) heads.push_back(head);
+            const int fighter = content.role(id)->FighterID;
+            if (fighter >= 0 && !std::ranges::contains(fighters, fighter)) fighters.push_back(fighter);
         }
     }
 
@@ -170,25 +170,25 @@ private:
     std::vector<int> roles_;
 };
 
-inline std::vector<int> chessBattleManagementPrefetchHeadIds(
+inline std::vector<int> chessBattleManagementPrefetchFighterIds(
     const ChessSessionState& state,
     const ChessGameContent& content,
     std::size_t maxCount = kMaxManagementPrefetchFighters)
 {
-    std::vector<int> headIds;
+    std::vector<int> fighterIds;
     if (state.phase != ChessSessionPhase::Management || maxCount == 0)
     {
-        return headIds;
+        return fighterIds;
     }
-    headIds.reserve(std::min(maxCount, state.roster.size()));
+    fighterIds.reserve(std::min(maxCount, state.roster.size()));
     const auto addPiece = [&](const ChessSessionPiece& piece)
     {
-        if (!piece.deployed || headIds.size() >= maxCount) return;
+        if (!piece.deployed || fighterIds.size() >= maxCount) return;
         const auto* role = content.role(piece.roleId);
-        if (!role || role->HeadID < 0) return;
-        if (!std::ranges::contains(headIds, role->HeadID))
+        if (!role || role->FighterID < 0) return;
+        if (!std::ranges::contains(fighterIds, role->FighterID))
         {
-            headIds.push_back(role->HeadID);
+            fighterIds.push_back(role->FighterID);
         }
     };
     for (const int instanceId : state.formationSlots)
@@ -203,7 +203,7 @@ inline std::vector<int> chessBattleManagementPrefetchHeadIds(
     {
         addPiece(piece);
     }
-    return headIds;
+    return fighterIds;
 }
 
 }

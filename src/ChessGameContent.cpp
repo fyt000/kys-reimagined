@@ -30,9 +30,9 @@ auto roleContentView(const ChessRoleDefinition& role)
     std::array<int, ROLE_MAGIC_COUNT> magicPower{};
     std::ranges::copy(role.MagicID, magicIds.begin());
     std::ranges::copy(role.MagicPower, magicPower.begin());
+    // Portrait and fighter assignments only affect presentation, so art changes keep replays valid.
     return std::tuple{
         role.ID,
-        role.HeadID,
         role.Cost,
         role.Sexual,
         role.MaxHP,

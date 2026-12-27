@@ -40,9 +40,9 @@ constexpr std::array FacingNames{"右上", "右下", "左上", "左下"};
 enum Tool { NearFoot, FarFoot, Position, Selection, CropBox, Resize, Pan };
 enum Compare { Edit, Saved, Original };
 
-std::filesystem::path sheetPath(const std::filesystem::path& folder, int head)
+std::filesystem::path sheetPath(const std::filesystem::path& folder, int fighterId)
 {
-    return folder / std::format("fight{:03}.json", head);
+    return folder / std::format("fight{:03}.json", fighterId);
 }
 
 UiPoint constrainSole(UiPoint p, UiRect r)
@@ -97,32 +97,37 @@ EditLabel describeEdit(const FighterEdit& edit)
 class FighterPicker : public UiScreen<int>
 {
 public:
-    FighterPicker(const std::vector<int>& heads, int selected, const ChessGameContent& content,
+    FighterPicker(const std::vector<int>& fighterIds, int selected, const ChessGameContent& content,
         const std::map<int, int>& aliases)
-        : UiScreen(UiLayer::Dialog), heads_(heads), selected_(selected)
+        : UiScreen(UiLayer::Dialog), fighterIds_(fighterIds), selected_(selected)
     {
-        for (const auto& [id, role] : content.roles()) names_.try_emplace(role.HeadID, role.Name);
-        for (int head : heads) labels_[head] = std::format("{:03}", head);
-        for (const auto& [alias, head] : aliases) labels_[head] += std::format(" / {:03}", alias);
-        const int index = int(std::ranges::find(heads, selected) - heads.begin());
+        // Keep the displayed name and portrait from the same owner of the bank.
+        for (const auto& [id, role] : content.roles())
+        {
+            auto& owner = owners_[role.FighterID];
+            if (!owner || owner->Name == "無用") owner = &role;
+        }
+        for (int fighterId : fighterIds) labels_[fighterId] = std::format("{:03}", fighterId);
+        for (const auto& [alias, fighterId] : aliases) labels_[fighterId] += std::format(" / {:03}", alias);
+        const int index = int(std::ranges::find(fighterIds, selected) - fighterIds.begin());
         page_ = index / PageSize;
-        const int rows = (std::min(int(heads.size()), PageSize) + 3) / 4;
+        const int rows = (std::min(int(fighterIds.size()), PageSize) + 3) / 4;
         const int height = 102 + rows * 98;
         frame_ = {176, (720 - height) / 2, 928, height};
         setFocusNavigation(UiFocusDirection::Spatial);
         onBack(resultAction(selected));
         addChild<Button>("", UiRect{frame_.x + frame_.w - 56, frame_.y + 12, 44, 44}, 18, false, Icon::Close)
             ->onClick(backAction());
-        for (int i = 0; i < std::min(int(heads.size()), PageSize); ++i)
+        for (int i = 0; i < std::min(int(fighterIds.size()), PageSize); ++i)
         {
             const auto cell = UiGeometry::gridCell({200, frame_.y + 86, 880, rows * 98 - 10}, i, 4, rows, {12, 10});
             auto* card = cards_[i] = addChild<UiRegion>(cell);
-            card->onClick([this, i] { complete(heads_[page_ * PageSize + i]); });
+            card->onClick([this, i] { complete(fighterIds_[page_ * PageSize + i]); });
             if (i == index % PageSize) card->focus();
         }
-        if (int(heads.size()) > PageSize)
+        if (int(fighterIds.size()) > PageSize)
         {
-            const int pages = (int(heads.size()) + PageSize - 1) / PageSize;
+            const int pages = (int(fighterIds.size()) + PageSize - 1) / PageSize;
             for (int step : {-1, 1})
                 addChild<Button>("", UiRect{878 + step * 86, frame_.y + 14, 48, 42}, 18, false, step < 0 ? Icon::Left : Icon::Right)
                     ->onClick([this, step, pages] { page_ = (page_ + pages + step) % pages; });
@@ -132,31 +137,33 @@ public:
 private:
     UiRect frame_;
     static constexpr int PageSize = 12;
-    const std::vector<int>& heads_;
+    const std::vector<int>& fighterIds_;
     int selected_, page_{};
-    std::map<int, std::string> names_, labels_;
+    std::map<int, const ChessRoleDefinition*> owners_;
+    std::map<int, std::string> labels_;
     std::array<UiRegion*, PageSize> cards_{};
     void layout() override
     {
-        for (int i = 0; i < std::min(int(heads_.size()), PageSize); ++i)
-            cards_[i]->setVisible(page_ * PageSize + i < int(heads_.size()));
+        for (int i = 0; i < std::min(int(fighterIds_.size()), PageSize); ++i)
+            cards_[i]->setVisible(page_ * PageSize + i < int(fighterIds_.size()));
     }
     void draw() override
     {
         Ui::modalShell(frame_, "選擇武者", true);
-        if (int(heads_.size()) > PageSize)
+        if (int(fighterIds_.size()) > PageSize)
             Ui::controlLabel({842, frame_.y + 14, 120, 42},
-                std::format("{} / {}", page_ + 1, (heads_.size() + PageSize - 1) / PageSize), 18, Ui::gold);
-        for (int i = 0; i < PageSize && page_ * PageSize + i < int(heads_.size()); ++i)
+                std::format("{} / {}", page_ + 1, (fighterIds_.size() + PageSize - 1) / PageSize), 18, Ui::gold);
+        for (int i = 0; i < PageSize && page_ * PageSize + i < int(fighterIds_.size()); ++i)
         {
             const auto r = cards_[i]->bounds();
             auto state = cards_[i]->interaction();
-            int head = heads_[page_ * PageSize + i];
-            state.selected = head == selected_;
+            int fighterId = fighterIds_[page_ * PageSize + i];
+            state.selected = fighterId == selected_;
             Ui::controlSurface(r, state);
-            Ui::asset("head", head, {r.x + 8, r.y + 8, 72, 72});
-            Ui::label(labels_.at(head), 16, r.x + 94, r.y + 15, Ui::gold);
-            Ui::label(names_.contains(head) ? names_.at(head) : "未指派角色", 18, r.x + 94, r.y + 45, Ui::ink, r.w - 98);
+            const auto owner = owners_.find(fighterId);
+            if (owner != owners_.end()) Ui::asset("head", owner->second->HeadID, {r.x + 8, r.y + 8, 72, 72});
+            Ui::label(labels_.at(fighterId), 16, r.x + 94, r.y + 15, Ui::gold);
+            Ui::label(owner != owners_.end() ? owner->second->Name : "未指派角色", 18, r.x + 94, r.y + 45, Ui::ink, r.w - 98);
         }
     }
 };
@@ -198,7 +205,7 @@ struct Gesture
 class FighterEditor final : public UiScreen<>
 {
 public:
-    FighterEditor(BattleSceneHades& scene, const ChessGameContent& content, int head, std::filesystem::path folder);
+    FighterEditor(BattleSceneHades& scene, const ChessGameContent& content, int fighterId, std::filesystem::path folder);
     ~FighterEditor() override { release(); }
     UiTask<> tick(UiFlow ui);
 
@@ -206,12 +213,12 @@ private:
     BattleSceneHades& scene_;
     const ChessGameContent& content_;
     std::filesystem::path folder_;
-    std::vector<int> heads_;
+    std::vector<int> fighterIds_;
     std::map<int, int> aliases_;
-    int head_{}, facing_ = Towards_RightUp, style_{}, frame_{}, index_{};
+    int fighterId_{}, facing_ = Towards_RightUp, style_{}, frame_{}, index_{};
     BattleFightLayout layout_{};
     std::optional<FighterDocument> doc_;
-    std::map<int, FighterDocument> historyByHead_;
+    std::map<int, FighterDocument> historyByFighter_;
     TextureGroup* group_{};
     std::vector<FighterPose> staged_;
     FighterMarks live_;
@@ -236,7 +243,7 @@ private:
     std::string notice_;
     Uint64 noticeUntil_{};
 
-    Button *headButton_{}, *play_{}, *save_{}, *undo_{}, *redo_{}, *reset_{}, *resetScale_{}, *autoCrop_{};
+    Button *fighterButton_{}, *play_{}, *save_{}, *undo_{}, *redo_{}, *reset_{}, *resetScale_{}, *autoCrop_{};
     Button *guidesButton_{}, *shadowButton_{}, *detailButton_{}, *paperButton_{}, *classicButton_{};
     Button *logButton_{}, *older_{}, *newer_{};
     Button *testHitButton_{}, *rawHitButton_{};
@@ -265,7 +272,7 @@ private:
     Handle hitAt(UiPoint p) const;
     void message(std::string text);
     void release();
-    void load(int head);
+    void load(int fighterId);
     void pose();
     void reframe();
     void update();
@@ -304,7 +311,7 @@ private:
     UiRect crop() const { return live_.shadow.w ? live_.shadow : bounds(); }
 };
 
-FighterEditor::FighterEditor(BattleSceneHades& scene, const ChessGameContent& content, int head, std::filesystem::path folder)
+FighterEditor::FighterEditor(BattleSceneHades& scene, const ChessGameContent& content, int fighterId, std::filesystem::path folder)
     : scene_(scene), content_(content), folder_(std::move(folder))
 {
     if (!std::filesystem::is_directory(folder_)) throw std::runtime_error("請從開發版工作目錄啟動校準工具");
@@ -313,15 +320,15 @@ FighterEditor::FighterEditor(BattleSceneHades& scene, const ChessGameContent& co
         const auto name = entry.path().filename().string();
         if (name.size() == 13 && name.starts_with("fight") && name.ends_with(".json")
             && name.find_first_not_of("0123456789", 5) == 8)
-            heads_.push_back(std::stoi(name.substr(5, 3)));
+            fighterIds_.push_back(std::stoi(name.substr(5, 3)));
     }
-    std::ranges::sort(heads_);
+    std::ranges::sort(fighterIds_);
     aliases_ = readFighterAliases(folder_ / "catalog.json");
-    if (const auto alias = aliases_.find(head); alias != aliases_.end()) head = alias->second;
-    if (!std::ranges::contains(heads_, head))
-        throw std::runtime_error(std::format("找不到武者 {:03} 的校準檔", head));
+    if (const auto alias = aliases_.find(fighterId); alias != aliases_.end()) fighterId = alias->second;
+    if (!std::ranges::contains(fighterIds_, fighterId))
+        throw std::runtime_error(std::format("找不到武者 {:03} 的校準檔", fighterId));
     controls();
-    load(head);
+    load(fighterId);
 }
 
 void FighterEditor::release()
@@ -329,18 +336,18 @@ void FighterEditor::release()
     if (group_) group_->info_.fighterPoses = std::move(staged_);
 }
 
-void FighterEditor::load(int head)
+void FighterEditor::load(int fighterId)
 {
-    auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head));
+    auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", fighterId));
     const auto layout = BattleSceneRenderCommon::readBattleFightLayout(group);
     const auto& counts = layout.counts;
     if (!group->getTextureCount() || std::accumulate(counts.begin(), counts.end(), 0) * 4 != group->getTextureCount())
         throw std::runtime_error("動作與影格數量不同，請更新遊戲素材");
-    FighterDocument document(sheetPath(folder_, head), group->getTextureCount(), group->info_.fighterPairs);
-    if (auto previous = historyByHead_.extract(head); previous && previous.mapped().matchesSource(document))
+    FighterDocument document(sheetPath(folder_, fighterId), group->getTextureCount(), group->info_.fighterPairs);
+    if (auto previous = historyByFighter_.extract(fighterId); previous && previous.mapped().matchesSource(document))
         document = std::move(previous.mapped());
     if (doc_ && !doc_->dirty() && !doc_->edits().empty())
-        historyByHead_.emplace(head_, std::move(*doc_));
+        historyByFighter_.emplace(fighterId_, std::move(*doc_));
     release();
     doc_ = std::move(document);
     logStart_ = 0;
@@ -348,7 +355,7 @@ void FighterEditor::load(int head)
     group_ = group;
     staged_ = std::move(group_->info_.fighterPoses);
     layout_ = layout;
-    head_ = head;
+    fighterId_ = fighterId;
     style_ = layout_.resolve(-1);
     frame_ = 0;
     compare_ = Edit;
@@ -403,7 +410,7 @@ void FighterEditor::reframe()
         distance_ = distance;
         mode.lens = BattleScenePaperRenderer::Lens{distance, distance * .492f, angle_ * std::numbers::pi_v<float> / 180};
     }
-    BattleSceneHades::PreviewFighter actor{head_, facing_, style_, frame_};
+    BattleSceneHades::PreviewFighter actor{fighterId_, facing_, style_, frame_};
     if (testHit_ && !plane_.shadowOnly)
     {
         actor.impactFrom = float(hitFrom_ * 45);
@@ -470,7 +477,7 @@ void FighterEditor::controls()
     };
     const auto pack = [this](int dir) { return [this, dir](UiFlow ui) { return switchPack(ui, dir); }; };
     button({126, 10, 38, 40}, "", pack(-1), Icon::Left);
-    headButton_ = button({170, 10, 82, 40}, "", pack(0), Icon::List);
+    fighterButton_ = button({170, 10, 82, 40}, "", pack(0), Icon::List);
     button({258, 10, 38, 40}, "", pack(1), Icon::Right);
     const auto camera = [this](bool paper, int turn) {
         return [this, paper, turn] {
@@ -656,7 +663,7 @@ void FighterEditor::layout()
         logRows_[i]->setVisible(showLog_ && logStart_ + i <= int(doc_->edits().size()));
         logRows_[i]->setEnabled(compare_ == Edit && !doc_->edits().empty());
     }
-    headButton_->text = std::format("{:03}", head_);
+    fighterButton_->text = std::format("{:03}", fighterId_);
     paperButton_->selected = paper_;
     classicButton_->selected = !paper_;
     for (auto* turn : turns_) turn->setEnabled(paper_);
@@ -725,17 +732,17 @@ UiTask<> FighterEditor::switchPack(UiFlow ui, int delta)
     int next;
     if (delta)
     {
-        const int i = int(std::ranges::find(heads_, head_) - heads_.begin());
-        next = heads_[(i + int(heads_.size()) + delta) % heads_.size()];
+        const int i = int(std::ranges::find(fighterIds_, fighterId_) - fighterIds_.begin());
+        next = fighterIds_[(i + int(fighterIds_.size()) + delta) % fighterIds_.size()];
     }
     else
     {
-        FighterPicker list(heads_, head_, content_, aliases_);
+        FighterPicker list(fighterIds_, fighterId_, content_, aliases_);
         next = co_await ui.run(list);
     }
-    if (next == head_) co_return;
+    if (next == fighterId_) co_return;
     if (doc_->dirty() && !co_await confirmChessAction(ui, {"放棄尚未儲存的變更？", "放棄並切換", "繼續編輯",
-        std::format("目前正在編輯武者 {:03}。切換至 {:03} 會捨棄本次修改。", head_, next), true})) co_return;
+        std::format("目前正在編輯武者 {:03}。切換至 {:03} 會捨棄本次修改。", fighterId_, next), true})) co_return;
     try { load(next); }
     catch (const std::exception& e) { message(e.what()); }
 }
@@ -892,7 +899,7 @@ void FighterEditor::save()
     try
     {
         doc_->save();
-        message(std::format("已儲存 fight{:03}.json，重新打包後生效", head_));
+        message(std::format("已儲存 fight{:03}.json，重新打包後生效", fighterId_));
     }
     catch (const std::exception& e) { message(e.what()); }
 }
@@ -1374,9 +1381,9 @@ void FighterEditor::drawInspector()
     auto* ui = UIRenderer::getInstance();
     Ui::label(showLog_ ? "編輯紀錄" : "腳底接地", 22, Inspector, 78, Ui::gold);
     Ui::label(doc_->dirty() ? "尚未儲存" : "已儲存", 16, 1184, 82, doc_->dirty() ? Near : Ui::positive);
-    auto file = std::format("fight{:03}.json", head_);
+    auto file = std::format("fight{:03}.json", fighterId_);
     for (const auto& [alias, shared] : aliases_)
-        if (shared == head_) file += std::format("  ·  與 {:03} 共用", alias);
+        if (shared == fighterId_) file += std::format("  ·  與 {:03} 共用", alias);
     Ui::label(file, 16, Inspector, 688, Ui::muted, 320);
     if (showLog_) return drawLog();
     for (int i = 0; i < 5; ++i)
@@ -1445,7 +1452,7 @@ void FighterEditor::draw()
 }
 }
 
-UiTask<> runFighterEditor(UiSession& session, int head, std::filesystem::path folder)
+UiTask<> runFighterEditor(UiSession& session, int fighterId, std::filesystem::path folder)
 {
     UiFlow ui(session);
     std::string error;
@@ -1468,7 +1475,7 @@ UiTask<> runFighterEditor(UiSession& session, int head, std::filesystem::path fo
         BattleAssetPreparation assets(*game, true);
         co_await assets.run(ui, *game, battle);
         auto world = ui.openWithoutInput(battle);
-        FighterEditor editor(battle, *content, head, std::move(folder));
+        FighterEditor editor(battle, *content, fighterId, std::move(folder));
         co_await ui.run(editor, editor.tick(ui));
         co_return;
     }

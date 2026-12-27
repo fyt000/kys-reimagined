@@ -356,7 +356,7 @@ ChessActionResult ChessGuiSessionAdapter::submitGuiAction(UiFlow& ui, const Ches
 void ChessGuiSessionAdapter::clearManagementFighterPrefetch()
 {
     managementPrefetch_.reset();
-    managementPrefetchedHeadIds_.clear();
+    managementPrefetchedFighterIds_.clear();
 }
 
 void ChessGuiSessionAdapter::syncManagementFighterPrefetch()
@@ -367,22 +367,22 @@ void ChessGuiSessionAdapter::syncManagementFighterPrefetch()
         clearManagementFighterPrefetch();
         return;
     }
-    auto headIds = chessBattleManagementPrefetchHeadIds(session_.state(), session_.content());
-    enemyPrefetch_.appendHeads(headIds, session_.state(), session_.content(), session_.random());
-    if (headIds.empty())
+    auto fighterIds = chessBattleManagementPrefetchFighterIds(session_.state(), session_.content());
+    enemyPrefetch_.appendFighters(fighterIds, session_.state(), session_.content(), session_.random());
+    if (fighterIds.empty())
     {
         clearManagementFighterPrefetch();
         return;
     }
-    if (managementPrefetch_ && headIds == managementPrefetchedHeadIds_)
+    if (managementPrefetch_ && fighterIds == managementPrefetchedFighterIds_)
     {
         return;
     }
-    managementPrefetchedHeadIds_ = std::move(headIds);
+    managementPrefetchedFighterIds_ = std::move(fighterIds);
     managementPrefetch_.emplace();
-    for (const int headId : managementPrefetchedHeadIds_)
+    for (const int fighterId : managementPrefetchedFighterIds_)
     {
-        managementPrefetch_->texture(std::format("fight/fight{:03}", headId));
+        managementPrefetch_->texture(std::format("fight/fight{:03}", fighterId));
     }
 #endif
 }

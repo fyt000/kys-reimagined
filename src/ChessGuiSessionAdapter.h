@@ -63,7 +63,7 @@ private:
     ChessSelectionPosition synergyPosition_;
     std::optional<ScenePreloader::AssetPrefetch> managementPrefetch_;
     CampaignEnemyPrefetch enemyPrefetch_;
-    std::vector<int> managementPrefetchedHeadIds_;
+    std::vector<int> managementPrefetchedFighterIds_;
     UiSignal encounterStarted_;
     bool legendaryShopVisited_{};
     bool battleEncounterActive_{};

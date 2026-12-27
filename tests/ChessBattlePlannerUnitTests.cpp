@@ -68,7 +68,8 @@ void addPlannerRole(ChessGameContentData& data, int roleId, int tier, std::strin
 {
     ChessRoleDefinition role;
     role.ID = roleId;
-    role.HeadID = roleId;
+    role.HeadID = roleId + 100;
+    role.FighterID = roleId;
     role.Name = std::move(name);
     role.Cost = tier;
     role.MaxHP = 100;
@@ -182,22 +183,22 @@ TEST_CASE("management prefetch follows the next campaign lineup without consumin
             if (i == 1) random.rerollEnemySeed();
             if (i == 2) ++state.fight;
             const auto before = random.state();
-            std::vector<int> heads{101};
-            preview.appendHeads(heads, state, *content, random);
-            preview.appendHeads(heads, state, *content, random);
+            std::vector<int> fighters{101};
+            preview.appendFighters(fighters, state, *content, random);
+            preview.appendFighters(fighters, state, *content, random);
             CHECK(random.state() == before);
             auto expectedRandom = random;
             const auto battle = ChessBattlePlanner::prepareCampaign(state, *content, expectedRandom);
             std::vector<int> expected{101};
             for (const auto* unit : enemyUnits(battle))
                 if (!std::ranges::contains(expected, unit->roleId)) expected.push_back(unit->roleId);
-            CHECK(heads == expected);
+            CHECK(fighters == expected);
             if (i == 2) random = expectedRandom;
         }
         state.campaignComplete = true;
-        std::vector<int> heads;
-        preview.appendHeads(heads, state, *content, random);
-        CHECK(heads.empty());
+        std::vector<int> fighters;
+        preview.appendFighters(fighters, state, *content, random);
+        CHECK(fighters.empty());
     }
 }
 

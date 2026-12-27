@@ -147,6 +147,8 @@ Trials are marked `unverified`. They never advance the live RNG, consume a rewar
 
 ## Private art library
 
+Use `python -m tools art find R111` to see 游駒’s portrait H711 and fighter F140, their original folders and everyone using each asset. This reads the local [role table](../config/chess_roles.yaml) and [art catalog](../assets/art-catalog.csv) without SVN. Try `find 風清揚`, `find H711`, `find F208 --json`, `find D140` or `find D140/you-ju`. A bare D key includes the numbered Dragon face and all its alternate portraits. A library-only entry has no assigned role.
+
 The optional [art command](art/art.py) matches game exports to fighter drawings, portrait masters and item icons in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
 
 Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH.
@@ -159,7 +161,9 @@ python -m tools art checkout portrait 058 --owner portrait-revision
 python -m tools art checkout item 037 --owner sword-icon
 ```
 
-`inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. For fighters, `reference --layers` packages the parts matched to each stored frame at that revision. It gives poses from different parts distinct keys, preserves holds and skips virtual reflections. A flattened or unmatched frame needs manual review before generating [coverage](art/fighter_masks.py).
+Pass the **game** number for the chosen asset kind. For example, `art inspect fighter 002 --frame 0` resolves 程靈素 to `Fighters/141`. Game F141 is 成不憂. In `Game/sources.json`, each asset key is its actual original folder and `gameId` selects the game export. The tool uses that game number for the ZIP, layers, calibration and coverage. Only direct, active SVN sources can be checked out for editing.
+
+`inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. Revisions before the [ID migration](../docs/legacy-fighter-review.md#artwork-ids) use their original folder numbers and shared groups. For fighters, `reference --layers` packages the parts matched to each stored frame at that revision. It gives poses from different parts distinct keys, preserves holds and skips virtual reflections. A flattened or unmatched frame needs manual review before generating [coverage](art/fighter_masks.py).
 
 `checkout` locks the latest SVN drawings for the whole shared group. It warns when the branch has older artwork. Edit only the locked `Art/` copy. For portraits, edit the printed original. When `reference.png` exists it is the full-size painting for both sizes. Use `svn add` for reviewed new files.
 
@@ -202,7 +206,7 @@ The optional fighter ID defaults to 000. Click the ID at the top to choose anoth
 
 Use the wheel to zoom, drag empty ground to pan and press **F** to fit the pose and its shadow. **M** swaps left and right at the same animation frame. **Q/E** rotate the 3D camera. **A/D** step through frames and **Space** plays or pauses. **G** toggles guides and **H** isolates the shadow. Compare against **已儲存** with **B** or choose **未校準** to see the original rendering.
 
-**同步** lists every linked frame. Edit either side once. A drag on a left-facing pose updates the right-facing source with the reflected coordinates. Mirrored frames and repeated actions share one undo step, including **同姿勢** edits. The up and down views are still independent. An entry such as **609 / 016** opens the same calibration from either ID.
+**同步** lists every linked frame. Edit either side once. A drag on a left-facing pose updates the right-facing source with the reflected coordinates. Mirrored frames and repeated actions share one undo step, including **同姿勢** edits. The up and down views are still independent. Roles with a common fighter ID use a single calibration. The picker shows a named owner’s portrait when available.
 
 Edits default to **僅此格**. **同姿勢** applies the edit to the displayed frame range. Each drag, nudge, range edit or scale change counts as one step. **Z/Y** undo and redo. Open **編輯紀錄** with **L** to scroll through the last 128 steps for this fighter. Click a row to return to that state and frame. Editing from an earlier step replaces the later steps.
 
@@ -216,7 +220,7 @@ Use an upright pose from each facing to choose one uniform scale for the pack. C
 
 For a [mirrored pack](../assets/README.md), author only right-up and right-down. Keep the gaps between actions in the JSON. For example, a 20-frame action at ID 0 stores frames 0–39. The game, `fighter-sheet` and `view-fighter` reconstruct 40–79. The next action starts at 80. Reflection negates the horizontal root, sole and selection offsets and maps the shadow crop's left edge to `-x-width`. The far foot keeps its own height.
 
-Check [catalog.json](../assets/fighter-calibration/catalog.json) before changing art. An alias uses the named head's JSON, masks and trail ranges. Keep the numbered WebPs, offsets and action declarations identical in both ZIPs. Each pack retains its own melee contact data. To give a head distinct art, remove its alias and author its own calibration.
+Share the existing fighter ID when the animation, contact markers and calibration agree. The current [calibration catalog](../assets/fighter-calibration/catalog.json) has no aliases. Historical aliases reuse the canonical fighter's JSON, masks and trail ranges while retaining independent melee markers.
 
 For identical consecutive moves, `repeatAfter` is the logical length of the first move across four facings. For example, [055](../assets/fighter-calibration/fight055.json) keeps both moves in its ZIP and shares the first move's marks and coverage with the second. Edit both copies of a drawing together. To split the moves, remove `repeatAfter` and give the second move its own poses and masks. The baker compares the original pixels and pivots before sharing.
 
@@ -246,7 +250,7 @@ python -m tools.art.fighter_masks assets/resource/fight/fight058.zip --layers "$
 python -m tools.art.fighter_masks assets/resource/fight/fight057.zip --held 5 12 --held 18 25 --output tmp/coverage
 ```
 
-An optional `layers/physical/<storedID>.png` in the matched part overrides body alpha. Use an 8-bit grayscale plane the size of the entire 2× WebP canvas. Head 138 includes the leather whip painted with the FX while excluding its blue flash. Head 157 excludes a luminous outline painted with the body. Head 000 uses body alpha for the separate sword arcs, including those behind the blade. Keep these distinctions when re-exporting.
+An optional `layers/physical/<storedID>.png` in the matched part overrides body alpha. Use an 8-bit grayscale plane the size of the entire 2× WebP canvas. F138 includes the leather whip painted with the FX while excluding its blue flash. F157 excludes a luminous outline painted with the body. F000 uses body alpha for the separate sword arcs, including those behind the blade. Keep these distinctions when re-exporting.
 
 Review the candidate before replacing the file in [coverage](../assets/fighter-calibration/coverage/). Each NPZ contains shared 2× uint8 alpha planes and a uint32 `frames` table with rows `[sourceID,planeID,x,y,WebPCRC]`. The offsets place the plane in the original 2× canvas. The baker rejects stale frames and coverage outside the painted alpha. Frames without a mask use the full original alpha.
 
@@ -259,13 +263,13 @@ python -m tools studio demo
 python -m tools capture-fighters tools/art/examples/fighters-feet.json tools/art/examples/fighters-paper.json tools/art/examples/fighters-classic.json --output output/fighters/check
 ```
 
-Open the generated `index.html` locally. Each plan supplies a camera `[x,y]` for Classic or `[x,y,distance,height,azimuthDegrees]` for Paper. Each fighter is `[head,facing,style,frame,right,towardCamera]`, with offsets from the camera target, facing 0–3 and a zero-based frame within the style. Use frame 0 with style −1 for idle or −2 for a fallen pose. Fallen fighters face away from their fall direction and have no click targets. Both captures use the same renderer and private save copies. The before process ignores the baked poses. Use the click overlay, mirrored stances and opposing light directions to check alignment. Stepping through poses does not simulate attack timing.
+Open the generated `index.html` locally. Each plan supplies a camera `[x,y]` for Classic or `[x,y,distance,height,azimuthDegrees]` for Paper. Each fighter is `[fighterId,facing,style,frame,right,towardCamera]`, with offsets from the camera target, facing 0–3 and a zero-based frame within the style. Use frame 0 with style −1 for idle or −2 for a fallen pose. Fallen fighters face away from their fall direction and have no click targets. Both captures use the same renderer and private save copies. The before process ignores the baked poses. Use the click overlay, mirrored stances and opposing light directions to check alignment. Stepping through poses does not simulate attack timing.
 
 For impact comparisons, set `impactFrom` on every shot in a plan. The angle starts at screen right and turns toward the camera at 90°. The optional `impactStep` runs from −32 to 12, with 0 at contact and 2 as the default. In these comparisons both sides use the same calibrated art. The before side keeps the physical contact position.
 
 ## Role data
 
-Edit [chess_roles.yaml](../config/chess_roles.yaml) for role definitions. Builds and bootstrap run [the role compiler](content/compile_roles.py) to generate `chess_roles.bin`. Packaged games use the compiled catalog. Development runs can read the YAML directly when the catalog is missing or older than the source.
+Edit [chess_roles.yaml](../config/chess_roles.yaml) for role definitions. Keep the stable `角色ID`. `頭像ID` selects the face and `戰鬥圖ID` selects the fighter. Both are required integers in KROL v2. Challenge NPCs inherit both from `外觀角色ID`. Builds and bootstrap run [the role compiler](content/compile_roles.py) to generate `chess_roles.bin`. Packaged games use the compiled catalog. Development runs can read the YAML directly when the catalog is missing or older than the source.
 
 ## Battle maps
 

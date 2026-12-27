@@ -42,6 +42,7 @@ struct ChessPreparedBattleUnitAnalysis
     int x{};
     int y{};
     int headId = -1;
+    int fighterId = -1;
     std::string skillNames;
     int weaponItemId = -1;
     std::string weaponName;

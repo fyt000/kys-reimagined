@@ -88,6 +88,7 @@ struct RoleSave
 public:
     int ID = 0;
     int HeadID = 0;
+    int FighterID{};
     int Cost = -1;
     int Sexual = 0;    // Gender: 0-Male, 1-Female, 2-Other
     int MaxHP = 0;

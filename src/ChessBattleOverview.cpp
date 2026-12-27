@@ -48,9 +48,9 @@ namespace Layout = ChessBattleOverviewLayout;
 using ScenePreloader::LoadQueue;
 using Choice = BattleOverviewAction;
 
-std::string fightTextureGroup(int headId)
+std::string fightTextureGroup(int fighterId)
 {
-    return std::format("fight/fight{:03}", headId);
+    return std::format("fight/fight{:03}", fighterId);
 }
 
 void addFightIdleFrames(LoadQueue& queue, const std::string& group, std::function<void()> onUploaded = {})
@@ -469,7 +469,7 @@ BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session, 
     for (const auto& unit : roster)
     {
         const auto& role = *session.content().role(unit.roleId);
-        if (role.HeadID >= 0) fighters_.insert(fightTextureGroup(role.HeadID));
+        if (role.FighterID >= 0) fighters_.insert(fightTextureGroup(role.FighterID));
         if (role.HeadID >= 0) prefetch_->texture("head", role.HeadID);
         if (unit.weaponItemId >= 0) prefetch_->texture("item", unit.weaponItemId);
         if (unit.armorItemId >= 0) prefetch_->texture("item", unit.armorItemId);
@@ -519,13 +519,13 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     prefetch_->confirm();
 
     std::set<std::pair<std::string, int>> portraits;
-    std::set<int> fighterHeads;
+    std::set<int> fighterIds;
     for (const auto& unit : analysis.units)
     {
         portraits.emplace("head", unit.headId);
         if (unit.weaponItemId >= 0) portraits.emplace("item", unit.weaponItemId);
         if (unit.armorItemId >= 0) portraits.emplace("item", unit.armorItemId);
-        fighterHeads.insert(unit.headId);
+        fighterIds.insert(unit.fighterId);
     }
     for (int side = 0; side < 2; ++side)
     {
@@ -559,7 +559,7 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         prefetch_->texture(std::string(biomeKitTextureGroup(pack)));
     prefetch_->texture("chess-preparation");
     for (const auto& [group, id] : portraits) prefetch_->texture(group, id);
-    for (const int head : fighterHeads) prefetch_->texture(fightTextureGroup(head));
+    for (const int fighterId : fighterIds) prefetch_->texture(fightTextureGroup(fighterId));
 
     const bool loadPaperSky = fullMapEarthSupported && SystemSettings::getInstance()->data().paperBattleView;
     if (loadPaperSky) prefetch_->texture(PaperSky::PanoramaGroup, 0);
@@ -582,10 +582,10 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         battle.beginPreview();
         co_return;
     });
-    // Publish each head independently. Keep a barrier before combat frames
+    // Publish each fighter independently. Keep a barrier before combat frames
     // so the formation can be edited as soon as all idle poses are visible.
-    for (const int head : fighterHeads)
-        addFightIdleFrames(loads_, fightTextureGroup(head), [&battle, head] { battle.revealFighters(head); });
+    for (const int fighterId : fighterIds)
+        addFightIdleFrames(loads_, fightTextureGroup(fighterId), [&battle, fighterId] { battle.revealFighters(fighterId); });
     loads_.flushAtlas();
     formation_ = loads_.end();
 
@@ -605,8 +605,8 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
         if (id >= 0) prefetch_->file(Audio::battleSoundPath(BattleAudio::Effect, id));
 
     // remaining fighter frames, VFX + metadata, sky/cloud, glyphs, and sounds.
-    for (const int head : fighterHeads)
-        loads_.addTextureGroup("棋子動作", fightTextureGroup(head));
+    for (const int fighterId : fighterIds)
+        loads_.addTextureGroup("棋子動作", fightTextureGroup(fighterId));
     addEffects(loads_, vfxGroups);
     loads_.add("通用特效資料", [](LoadQueue&) -> UiTask<void> {
         battleCommonVfxClip(BattleCommonVfx::Block);

@@ -29,16 +29,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RoleCatalogTests(unittest.TestCase):
     def test_role_layout_and_rejected_inputs(self):
-        role = {"角色ID": 7, "頭像ID": 4, "名稱": "甲", "費用": -1, "生命": 5,
+        role = {"角色ID": 7, "頭像ID": 4, "戰鬥圖ID": 62, "名稱": "甲", "費用": -1, "生命": 5,
                 "內力": 9, "攻擊": 3, "輕功": 10, "防禦": 2, "武功": [[2, 180]] * 6}
         blob = serialize_roles([role])
         payload = zlib.decompress(blob[16:])
-        self.assertEqual(struct.unpack("<4sIII", blob[:16]), (b"KROL", 1, len(payload), len(blob) - 16))
-        self.assertEqual(struct.unpack_from("<I10i", payload), (1, 7, 4, -1, 0, 5, 0, 9, 3, 10, 2))
-        self.assertEqual(struct.unpack_from("<12i", payload, 104), (2, 180) * 6)
-        self.assertEqual(payload[152:], struct.pack("<H3sH", 3, "甲".encode(), 0))
+        self.assertEqual(struct.unpack("<4sIII", blob[:16]), (b"KROL", 2, len(payload), len(blob) - 16))
+        self.assertEqual(struct.unpack_from("<I11i", payload), (1, 7, 4, 62, -1, 0, 5, 0, 9, 3, 10, 2))
+        self.assertEqual(struct.unpack_from("<12i", payload, 108), (2, 180) * 6)
+        self.assertEqual(payload[156:], struct.pack("<H3sH", 3, "甲".encode(), 0))
         with self.assertRaises(ValueError):
             serialize_roles([role, role])
+        with self.assertRaisesRegex(KeyError, "戰鬥圖ID"):
+            serialize_roles([{key: value for key, value in role.items() if key != "戰鬥圖ID"}])
+        with self.assertRaisesRegex(ValueError, "integer"):
+            serialize_roles([{**role, "戰鬥圖ID": "62"}])
         with self.assertRaises(ValueError):
             serialize_roles([{**role, "武功": [[2, 180]]}])
 

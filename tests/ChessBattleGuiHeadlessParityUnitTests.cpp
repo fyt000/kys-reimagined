@@ -379,6 +379,7 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     ChessRoleDefinition ally;
     ally.ID = 10;
     ally.HeadID = 77;
+    ally.FighterID = 177;
     ally.Name = "測試俠客";
     ally.Cost = 3;
     ally.MaxHP = 100;
@@ -395,6 +396,7 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     ChessRoleDefinition enemy;
     enemy.ID = 20;
     enemy.HeadID = 88;
+    enemy.FighterID = 188;
     enemy.Name = "測試敵手";
     enemy.Cost = 1;
     enemy.MaxHP = 100;
@@ -447,6 +449,7 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     const auto input = BattleSetupFactory::build(prepared, content, kChessBattleFrameLimit);
     REQUIRE(input.units.size() == 2);
     CHECK(input.units[0].headId == 77);
+    CHECK(input.units[0].fighterId == 177);
     CHECK(input.units[0].weaponId == 501);
     CHECK(input.units[0].armorId == 502);
     REQUIRE(input.units[0].actionPlan);
@@ -466,6 +469,7 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     auto initialized = Battle::BattleRuntimeSession::createInitialized(input);
     const auto& runtime = initialized.session.requireRuntimeUnit(1);
     CHECK(runtime.headId == 77);
+    CHECK(runtime.fighterId == 177);
     CHECK(runtime.skillNames == "平招 絕招");
     CHECK(runtime.weaponId == 501);
     CHECK(runtime.armorId == 502);
@@ -683,10 +687,11 @@ TEST_CASE("management fighter prefetch selects bounded deployed fighters only an
           "[chess][battle][gui][preload][management]")
 {
     ChessGameContentData data;
-    const auto addRole = [&](int roleId, int headId) {
+    const auto addRole = [&](int roleId, int fighterId) {
         ChessRoleDefinition role;
         role.ID = roleId;
-        role.HeadID = headId;
+        role.HeadID = roleId;
+        role.FighterID = fighterId;
         role.Name = std::to_string(roleId);
         role.Cost = 1;
         role.MaxHP = 100;
@@ -694,9 +699,9 @@ TEST_CASE("management fighter prefetch selects bounded deployed fighters only an
     };
     addRole(1, 101);
     addRole(2, 102);
-    addRole(3, 101); // duplicate headId
+    addRole(3, 101); // shared fighter, distinct portrait
     addRole(4, 104);
-    addRole(5, -1);  // invalid headId
+    addRole(5, -1);  // invalid fighter
     addRole(6, 106); // bench
     addRole(7, 107); // shop candidate
     const ChessGameContent content(std::move(data));
@@ -712,12 +717,12 @@ TEST_CASE("management fighter prefetch selects bounded deployed fighters only an
     state.formationSlots = {40, -1, 10, 30, 50, 20};
     state.shop.push_back({.roleId = 7});
 
-    CHECK(chessBattleManagementPrefetchHeadIds(state, content) == std::vector<int>{104, 101, 102});
-    CHECK(chessBattleManagementPrefetchHeadIds(state, content, 2) == std::vector<int>{104, 101});
+    CHECK(chessBattleManagementPrefetchFighterIds(state, content) == std::vector<int>{104, 101, 102});
+    CHECK(chessBattleManagementPrefetchFighterIds(state, content, 2) == std::vector<int>{104, 101});
 
     state.phase = ChessSessionPhase::BattlePreparation;
-    CHECK(chessBattleManagementPrefetchHeadIds(state, content).empty());
+    CHECK(chessBattleManagementPrefetchFighterIds(state, content).empty());
 
     state.phase = ChessSessionPhase::RewardChoice;
-    CHECK(chessBattleManagementPrefetchHeadIds(state, content).empty());
+    CHECK(chessBattleManagementPrefetchFighterIds(state, content).empty());
 }

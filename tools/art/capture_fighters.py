@@ -27,11 +27,11 @@ def make_job(plan, data):
             raise ValueError("Supply a finite impactFrom angle for every shot in an impact comparison")
         if "impactStep" in shot and (not impacts or shot["impactStep"] not in range(-32, 13)):
             raise ValueError("Use impactStep -32 through 12 with impactFrom")
-        for head, facing, style, frame, x, y in shot["fighters"]:
-            if (head < 0 or facing not in range(4) or style not in range(FALLEN, 5)
+        for fighter, facing, style, frame, x, y in shot["fighters"]:
+            if (fighter < 0 or facing not in range(4) or style not in range(FALLEN, 5)
                     or frame < 0 or (style < 0 and frame)):
                 raise ValueError("Invalid fighter pose")
-            group.append(dict(head=head, facing=facing, style=style, frame=frame, x=x, y=y))
+            group.append(dict(fighter=fighter, facing=facing, style=style, frame=frame, x=x, y=y))
             if impacts:
                 group[-1]["impactFrom"] = shot["impactFrom"]
                 group[-1]["impactStep"] = shot.get("impactStep", 2)

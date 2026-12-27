@@ -45,13 +45,13 @@ struct StudioFighterPreview
         std::vector<BattleSceneHades::PreviewFighter> poses;
         for (const auto& pose : job["poses"][index])
         {
-            const auto head = pose["head"].as<int>();
+            const auto fighterId = pose["fighter"].as<int>();
             const bool before = job["baseline"].as<bool>();
             std::optional<float> impact;
             if (pose["impactFrom"]) impact = pose["impactFrom"].as<float>();
             if (before && !impact)
-                TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", head))->info_.fighterPoses.clear();
-            poses.push_back({head, pose["facing"].as<int>(), pose["style"].as<int>(-1), pose["frame"].as<int>(0),
+                TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", fighterId))->info_.fighterPoses.clear();
+            poses.push_back({fighterId, pose["facing"].as<int>(), pose["style"].as<int>(-1), pose["frame"].as<int>(0),
                 pose["x"].as<float>(), pose["y"].as<float>(), impact, before, pose["impactStep"].as<int>(2)});
         }
         scene.previewFighters(frame, poses);
@@ -295,7 +295,7 @@ struct Recorder final : Engine::FrameSink
     {
         UiFlow ui(*session);
         if (scene == "fighter-editor")
-            co_return co_await runFighterEditor(*session, job["head"].as<int>(), "calibration");
+            co_return co_await runFighterEditor(*session, job["fighter"].as<int>(), "calibration");
         if (scene == "title")
         {
             // Keep asynchronous icon publication out of the comparison.

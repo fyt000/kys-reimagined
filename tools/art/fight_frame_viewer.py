@@ -153,7 +153,7 @@ def load_role_metadata(config_dir: Path = DEFAULT_CONFIG_DIR) -> list[RoleMetada
     return [
         RoleMetadata(
             role_id=role_id,
-            fight_id=int(entry["頭像ID"]),
+            fight_id=int(entry["戰鬥圖ID"]),
             name=str(entry["名稱"]),
         )
         for role_id, entry in sorted(roles.items())

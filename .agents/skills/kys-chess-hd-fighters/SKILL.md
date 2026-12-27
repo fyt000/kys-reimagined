@@ -7,7 +7,7 @@ description: Restore KYS Chess fight sprites at 2×, recolor existing sheets wit
 
 For a fresh checkout, see [the asset guide](../../../assets/README.md) for the optional lossless fighter source pack. It contains the accepted artwork and metadata. The generation scripts below belong to the separate local authoring workspace. Copy reviewed Q80 archives to `assets/resource/fight/`, then run `./bootstrap.ps1 -Profile full`. Native portrait sources live in `assets/avatar-masters/` and their runtime exports in `assets/resource/head/`.
 
-Resolve `角色ID` to `頭像ID` via `config/chess_roles.yaml`. Match the numeric suffix of the tracked `fightNNN.zip`. Check the current pool and archive names before editing. Start from lossless layers for active frames. Preserve original bytes for unchanged or inactive frames.
+Resolve `角色ID` to `戰鬥圖ID` for the tracked `fightNNN.zip` and to `頭像ID` for portraits in `config/chess_roles.yaml`. Check the current pool and run `python -m tools art find R111` with the actual role ID. The [art catalog](../../../assets/art-catalog.csv) maps game numbers to the original folders. Inspect or check out by the current game number and use the printed SVN path. An older folder with the same number may belong to a different character. Start from lossless layers for active frames. Preserve original bytes for unchanged or inactive frames.
 
 The legacy authoring workspace usually has a directory named `hd-chess-pool/`. It is external and optional. Use its scripts below only when available. Inspect their output paths before running them, since they may still target a historical checkout. Keep separate working copies of the sheets and layers per agent.
 

@@ -52,7 +52,7 @@ std::vector<ChessBattleMapPosition> readBinaryPositions(
 
 void loadBinaryCatalog(const std::filesystem::path& path, ChessGameContentData& data)
 {
-    const auto payload = BinaryCatalog::readCatalog(path, {'K', 'M', 'A', 'P'});
+    const auto payload = BinaryCatalog::readCatalog(path, {'K', 'M', 'A', 'P'}, 1);
     BinaryReader reader(payload);
 
     const auto storedGridSize = reader.read<std::uint16_t>();

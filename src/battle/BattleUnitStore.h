@@ -90,6 +90,7 @@ struct BattleRuntimeUnit
     int realRoleId = -1;
     std::string name;
     int headId = -1;
+    int fighterId = -1;
     std::array<int, 5> fightFrames{};
     std::string skillNames;
     int team = 0;

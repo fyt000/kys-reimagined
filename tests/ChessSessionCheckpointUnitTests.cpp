@@ -165,6 +165,31 @@ TEST_CASE("direct restore accepts dev versions and rejects incompatible release 
     CHECK(session.state() == originalState);
 }
 
+TEST_CASE("release checkpoints and replays allow art reassignment and detect stat changes", "[chess][checkpoint][replay]")
+{
+    auto data = configuredMapChoiceData();
+    constexpr auto version = "1.4.0";
+    ChessGameSession original(std::make_shared<const ChessGameContent>(data, version), 77);
+    REQUIRE(original.submitAndDrain(lockAction(true)).accepted);
+    const auto checkpoint = ChessSessionCheckpoint::capture(original, 1);
+
+    auto& role = data.roles.at(10);
+    role.HeadID = 11;
+    role.FighterID = 12;
+    const auto reassigned = std::make_shared<const ChessGameContent>(data, version);
+    ChessGameSession restored(reassigned, 99);
+    REQUIRE(checkpoint.restore(restored) == ChessCheckpointError::None);
+    CHECK(restored.state() == original.state());
+    CHECK(restored.random().state() == original.random().state());
+    CHECK(ChessReplayVerifier::verify(reassigned, checkpoint.replay).valid);
+
+    ++role.Attack;
+    const auto changed = std::make_shared<const ChessGameContent>(std::move(data), version);
+    ChessGameSession incompatible(changed, 99);
+    CHECK(checkpoint.restore(incompatible) == ChessCheckpointError::IncompatibleContent);
+    CHECK(ChessReplayVerifier::verify(changed, checkpoint.replay).mismatch == ChessReplayMismatch::Header);
+}
+
 TEST_CASE("compatible releases load and continue saves with the original replay header", "[chess][checkpoint][save][version]")
 {
     constexpr auto previousVersion = "0.2.21";

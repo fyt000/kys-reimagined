@@ -314,6 +314,7 @@ TEST_CASE("challenge NPC roles use configured stats and a single skill at every 
     TemporaryConfigDirectory files;
     auto data = syntheticContentData(Difficulty::Normal);
     data.roles.at(10).HeadID = 73;
+    data.roles.at(10).FighterID = 151;
     const auto path = files.write("challenge.yaml", R"(NPC角色:
   - 角色ID: 60
     名稱: 測試劍魔
@@ -339,6 +340,7 @@ TEST_CASE("challenge NPC roles use configured stats and a single skill at every 
     const auto* role = content.role(60);
     REQUIRE(role);
     CHECK(role->HeadID == 73);
+    CHECK(role->FighterID == 151);
     CHECK(role->MaxHP == 777);
     CHECK(role->Cost == 5);
     CHECK(role->Attack == 150);

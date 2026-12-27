@@ -66,6 +66,7 @@ bool loadStaticRoles(
             ChessRoleDefinition definition;
             definition.ID = entry["角色ID"].as<int>();
             definition.HeadID = entry["頭像ID"].as<int>();
+            definition.FighterID = entry["戰鬥圖ID"].as<int>();
             definition.Name = entry["名稱"].as<std::string>();
             if (const auto nick = entry["稱號"])
             {
@@ -316,14 +317,14 @@ bool loadRoleCatalog(const std::filesystem::path& configRoot, ChessGameContentDa
 
     try
     {
-        const auto bytes = BinaryCatalog::readCatalog(bin, {'K', 'R', 'O', 'L'});
+        const auto bytes = BinaryCatalog::readCatalog(bin, {'K', 'R', 'O', 'L'}, 2);
         BinaryCatalog::BinaryReader reader(bytes);
         const auto count = reader.read<std::uint32_t>();
         static_assert(ROLE_MAGIC_COUNT == 6);
         for (std::uint32_t i = 0; i < count; ++i)
         {
             ChessRoleDefinition r;
-            for (int* field : {&r.ID, &r.HeadID, &r.Cost, &r.Sexual, &r.MaxHP, &r.MPType, &r.MaxMP,
+            for (int* field : {&r.ID, &r.HeadID, &r.FighterID, &r.Cost, &r.Sexual, &r.MaxHP, &r.MPType, &r.MaxMP,
                      &r.Attack, &r.Speed, &r.Defence, &r.Medicine, &r.UsePoison, &r.Detoxification,
                      &r.AntiPoison, &r.Fist, &r.Sword, &r.Knife, &r.Unusual, &r.HiddenWeapon,
                      &r.Knowledge, &r.Morality, &r.AttackWithPoison, &r.AttackTwice, &r.Fame, &r.IQ})
@@ -508,6 +509,7 @@ bool loadChessNpcRoles(
             if (appearance == data.roles.end())
                 return fail(std::format("NPC角色「{}」引用未知外觀角色 ID {}", role.Name, appearanceRoleId));
             role.HeadID = appearance->second.HeadID;
+            role.FighterID = appearance->second.FighterID;
             role.Cost = entry["費用"].as<int>();
             role.MaxHP = entry["生命"].as<int>();
             role.MaxMP = entry["內力"].as<int>();

@@ -16,7 +16,6 @@
 
 namespace KysChess::BinaryCatalog
 {
-constexpr std::uint32_t kBinaryVersion = 1;
 constexpr std::size_t kBinaryHeaderSize = 16;
 constexpr std::size_t kMaxUncompressedBytes = 64u * 1024u * 1024u;
 
@@ -72,7 +71,8 @@ inline std::vector<std::uint8_t> readBinaryFile(const std::filesystem::path& pat
     return bytes;
 }
 
-inline std::vector<std::uint8_t> readCatalog(const std::filesystem::path& path, std::array<std::uint8_t, 4> magic)
+inline std::vector<std::uint8_t> readCatalog(const std::filesystem::path& path, std::array<std::uint8_t, 4> magic,
+    std::uint32_t expectedVersion)
 {
     const auto bytes = readBinaryFile(path);
     const std::span<const std::uint8_t> fileBytes(bytes);
@@ -83,7 +83,7 @@ inline std::vector<std::uint8_t> readCatalog(const std::filesystem::path& path, 
 
     BinaryReader header(fileBytes.subspan(4, kBinaryHeaderSize - 4));
     const auto version = header.read<std::uint32_t>();
-    if (version != kBinaryVersion)
+    if (version != expectedVersion)
         throw std::runtime_error(std::format("不支援的二進位目錄版本 {}", version));
     const auto uncompressedSize = header.read<std::uint32_t>();
     const auto compressedSize = header.read<std::uint32_t>();

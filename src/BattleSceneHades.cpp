@@ -242,7 +242,7 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
     for (const int unitId : unitIds)
     {
         const auto& unit = scene_units_.requireRuntimeUnit(unitId);
-        auto* group = textures->getTextureGroup(std::format("fight/fight{:03}", unit.headId));
+        auto* group = textures->getTextureGroup(std::format("fight/fight{:03}", unit.fighterId));
         auto& presentation = scene_units_.requirePresentation(unitId);
         presentation.fightGroup = group;
         scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightLayout(group),
@@ -990,7 +990,7 @@ void BattleSceneHades::previewFighters(const Framing& frame, std::span<const Pre
     constexpr int fallenStyle = -2;
     for (const auto& pose : poses)
     {
-        auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", pose.head));
+        auto* group = TextureManager::getInstance()->getTextureGroup(std::format("fight/fight{:03}", pose.fighterId));
         const auto counts = BattleSceneRenderCommon::readBattleFightLayout(group).counts;
         if (pose.facing < 0 || pose.facing >= Towards_None || !group->getTextureCount()
             || pose.style < fallenStyle || pose.style >= int(counts.size())
@@ -998,7 +998,7 @@ void BattleSceneHades::previewFighters(const Framing& frame, std::span<const Pre
             throw std::runtime_error("Invalid fighter preview animation");
         BattleRuntimeUnitRecord unit;
         unit.id = int(state.units.size());
-        unit.headId = pose.head;
+        unit.fighterId = pose.fighterId;
         unit.alive = pose.style != fallenStyle;
         const auto dir = KysChess::Battle::realTowardsFromFaceTowards(pose.facing);
         unit.motion.facing = right * dir.x + toward * dir.y;
@@ -1046,11 +1046,11 @@ void BattleSceneHades::previewFighters(const Framing& frame, std::span<const Pre
     setFraming(frame);
 }
 
-void BattleSceneHades::revealFighters(int head)
+void BattleSceneHades::revealFighters(int fighterId)
 {
     std::vector<int> ids;
     for (const auto& unit : scene_units_.runtimeUnits())
-        if (unit.headId == head) ids.push_back(unit.id);
+        if (unit.fighterId == fighterId) ids.push_back(unit.id);
     initializeScenePresentationUnits(ids);
 }
 
