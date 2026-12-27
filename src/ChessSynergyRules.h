@@ -27,11 +27,22 @@ struct NineYin
     int minimumDamage;
     int combinedFrames;
     bool share;
+
+    static constexpr int volumeFrames = 2 * BattleTerms::battleTicksPerSecond;
+    static constexpr int trainingPct = 2;
+    static constexpr int trainingLimit = 10;
+    static constexpr int healPct = 2;
+    static constexpr int stunFrames = 30;
+    static constexpr int stunCooldown = 2 * volumeFrames;
+
+    // The four-member opening occupies the first interval. Ultimates overlay this clock without restarting it.
+    constexpr bool upperVolume(int frame) const { return frame / volumeFrames % 2 == (share ? 1 : 0); }
+    static constexpr int remainingFrames(int frame) { return volumeFrames - frame % volumeFrames; }
 };
 
 constexpr NineYin nineYin(int tier)
 {
-    return tier == 4 ? NineYin{35, 12, 40, 180, true} : NineYin{25, 6, 20, 90, false};
+    return tier == 4 ? NineYin{32, 10, 40, NineYin::volumeFrames, true} : NineYin{20, 6, 20, 60, false};
 }
 
 constexpr int protectorBlockPct(int tier) { return tier == 4 ? 24 : tier == 2 ? 14 : 0; }

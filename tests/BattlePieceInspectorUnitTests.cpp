@@ -47,6 +47,47 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
     CHECK(battlePieceEffectRows(runtime, 3).empty());
 }
 
+TEST_CASE("Nine Yin shows the live volume, a single training total and the lockout on its victim",
+    "[battle_inspector][synergy]")
+{
+    BattleRuntimeState runtime;
+    BattleRuntimeUnitRecord member;
+    member.id = 0;
+    member.synergy = {.yinTier = 2, .yinComboId = 905, .combinedUntil = 60};
+    runtime.units.append(std::move(member));
+    for (auto attribute : {BattleAttribute::Attack, BattleAttribute::Defence, BattleAttribute::Speed})
+    {
+        auto& modifier = runtime.effectCommands.attributeModifiers.emplace_back();
+        modifier.targetUnitId = 0;
+        modifier.binding = {.kind = EffectSourceKind::Combo, .sourceId = 905, .ownerUnitId = 0};
+        modifier.attribute = attribute;
+        modifier.operation = AttributeOperation::PercentAdd;
+        modifier.amount = 2;
+        modifier.stackCount = 4;
+    }
+    auto rows = battlePieceEffectRows(runtime, 0);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].name == "雙卷合璧");
+    CHECK(rows[0].remainingFrames == 60);
+    CHECK(rows[1].name == "易筋鍛骨");
+    CHECK(rows[1].value.contains("+8%"));
+    runtime.movement.frame = 60;
+    rows = battlePieceEffectRows(runtime, 0);
+    CHECK(rows.at(0).name.starts_with("上卷"));
+    CHECK(rows.at(0).remainingFrames == 60);
+    runtime.movement.frame = 120;
+    rows = battlePieceEffectRows(runtime, 0);
+    CHECK(rows.at(0).name.starts_with("下卷"));
+    CHECK(rows.at(0).remainingFrames == 120);
+    BattleRuntimeUnitRecord victim;
+    victim.id = 1;
+    victim.synergy.soulShiftReadyFrame = 150;
+    runtime.units.append(std::move(victim));
+    CHECK(battlePieceEffectRows(runtime, 1).at(0).remainingFrames == 30);
+    runtime.movement.frame = 150;
+    CHECK(battlePieceEffectRows(runtime, 1).empty());
+}
+
 TEST_CASE("Battle piece inspector shows the remaining fortune window", "[battle_inspector][escape]")
 {
     BattleRuntimeState runtime;

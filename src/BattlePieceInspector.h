@@ -208,13 +208,19 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         protection("寒氣免疫", synergy.chillReadyFrame - runtime.movement.frame, true, BattleEffectIcon::ColdPoison);
     if (synergy.yinTier)
     {
+        const int frame = runtime.movement.frame;
         const auto yin = SynergyRules::nineYin(synergy.yinTier);
-        ongoing(synergy.upperVolume ? "上卷" : "下卷",
-            synergy.upperVolume ? std::format("武功傷害減免{}%，被主擊命中使出招者受內傷", yin.reductionPct)
-                                : "主擊命中的敵人各受1層內傷", BattleEffectIcon::SwordGuard);
-        if (synergy.combined(runtime.movement.frame))
-            protection("兩卷同時生效", synergy.combinedUntil - runtime.movement.frame, true, BattleEffectIcon::SwordGuard);
+        const bool combined = synergy.combined(frame);
+        const bool upper = synergy.upperVolumeActive(frame);
+        rows.push_back({.name = combined ? "雙卷合璧" : upper ? "上卷·鍛骨" : "下卷·療傷",
+            .value = upper ? std::format("武功減傷{}%，受主擊反施內傷", yin.reductionPct) : "主擊命中施加內傷",
+            .remainingFrames = combined ? synergy.combinedUntil - frame : yin.remainingFrames(frame),
+            .detail = combined ? std::format("主擊施加內傷，普攻鍛骨並回血{}%", yin.healPct)
+                : upper ? "普攻疊加攻防與輕功" : std::format("普攻回復最大生命{}%", yin.healPct),
+            .icon = upper ? BattleEffectIcon::SwordGuard : BattleEffectIcon::Health,
+            .lifetime = BattleEffectLifetime::Timed});
     }
+    protection("移魂免疫", synergy.soulShiftReadyFrame - runtime.movement.frame, true, BattleEffectIcon::Shadowless);
     if (synergy.protectorTier)
         ongoing("首徒守護", std::format("格擋率+{}%{}", SynergyRules::protectorBlockPct(synergy.protectorTier),
             synergy.protectorTier == 4 ? "，免受側擊和背擊的額外傷害" : ""), BattleEffectIcon::Defence);
@@ -258,6 +264,15 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     {
         if (!active(modifier))
         {
+            continue;
+        }
+        // Training changes the three attributes together. Show one stack count and the total bonus.
+        if (synergy.yinTier && modifier.binding.kind == EffectSourceKind::Combo
+            && modifier.binding.sourceId == synergy.yinComboId)
+        {
+            if (modifier.attribute == BattleAttribute::Attack)
+                ongoing("易筋鍛骨", std::format("攻防、輕功+{}% · {}層", modifier.amount * modifier.stackCount,
+                    modifier.stackCount), BattleEffectIcon::BattleSpirit);
             continue;
         }
         rows.push_back({ .name = std::string(battleInspectorAttributeLabel(modifier.attribute)),

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../ChessBattleEffectTypes.h"
+#include "../ChessSynergyRules.h"
 #include "BattleDamageSystem.h"
 #include "BattleEffectSystem.h"
 #include "BattleStatusSystem.h"
@@ -33,8 +34,8 @@ struct BattleSynergyState
     bool melted{};
     int yinTier{};
     int yinComboId = -1;
-    bool upperVolume{};
     int combinedUntil{};
+    int soulShiftReadyFrame{};
     bool escape{};
     int fortuneUntil{};
     int ensembleTier{};
@@ -43,7 +44,8 @@ struct BattleSynergyState
     int windComboId = -1;
 
     bool combined(int frame) const { return frame < combinedUntil; }
-    bool upperVolumeActive(int frame) const { return yinTier && (upperVolume || combined(frame)); }
+    bool upperVolumeActive(int frame) const { return yinTier && (SynergyRules::nineYin(yinTier).upperVolume(frame) || combined(frame)); }
+    bool lowerVolumeActive(int frame) const { return yinTier && (!SynergyRules::nineYin(yinTier).upperVolume(frame) || combined(frame)); }
 };
 
 struct SlideRetreat

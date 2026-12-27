@@ -103,6 +103,46 @@ void addInitializedRuntimeTestUnit(
 
 }  // namespace
 
+TEST_CASE("Nine Yin starts before the first tick for every delivery form and only its members",
+    "[battle][initialization][synergy]")
+{
+    BattleSetup setup;
+    std::uint64_t next = 1;
+    setup.comboDefinitions.push_back({905, "九陰傳人", {10, 20, 30, 40},
+        {gameplayThreshold(2, "[{類型: 分卷同修}]", next), gameplayThreshold(4, "[{類型: 雙卷合璧}]", next)}});
+    setup.units = {fighter(0, 10), fighter(1, 20), fighter(2, 50), fighter(3, 10, 1)};
+    setup.units[0].actionPlan.emplace().normalSkill.form = BattleAttackForm::Ranged;
+    setup.units[1].actionPlan.emplace().normalSkill.form = BattleAttackForm::Ring;
+    SECTION("Two start with protection")
+    {
+        auto runtime = startBattle(setup);
+        for (int id : {0, 1})
+        {
+            const auto& synergy = runtime.units.require(id).synergy;
+            CHECK(synergy.upperVolumeActive(0));
+            CHECK_FALSE(synergy.lowerVolumeActive(0));
+        }
+    }
+    SECTION("Four start with both volumes and then enter the upper volume")
+    {
+        setup.units.push_back(fighter(4, 30));
+        setup.units.push_back(fighter(5, 40));
+        auto runtime = startBattle(setup);
+        for (int id : {0, 1, 4, 5})
+        {
+            const auto& synergy = runtime.units.require(id).synergy;
+            CHECK(synergy.upperVolumeActive(0));
+            CHECK(synergy.lowerVolumeActive(0));
+            CHECK(synergy.combined(119));
+            CHECK_FALSE(synergy.combined(120));
+            CHECK(synergy.upperVolumeActive(120));
+            CHECK_FALSE(synergy.lowerVolumeActive(120));
+        }
+        for (int id : {2, 3})
+            CHECK(runtime.units.require(id).synergy.yinTier == 0);
+    }
+}
+
 TEST_CASE("A shared weapon grants both named exclusives on both wielders at battle start",
     "[battle][initialization][yue-sword]")
 {

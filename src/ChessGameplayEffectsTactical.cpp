@@ -554,11 +554,19 @@ struct SynergyTier
         case NineYin:
         {
             const auto rule = SynergyRules::nineYin(tier);
-            return std::format("普攻為近戰或環形者先持上卷，其餘先持下卷。上卷受到的武功傷害降低{}%，被主擊命中時使出招者受1層內傷。"
-                "下卷主擊命中的每名敵人各受1層內傷。每招對同一敵人只觸發一次，多名上卷成員可各自反擊。每名敵人最多{}層。"
-                "敵人下次普攻或施放絕招後消耗全部內傷，每層造成該招威力{}%的效果傷害（至少{}點）。成員施放絕招時換卷，{}兩卷同時生效{}",
-                rule.reductionPct, Battle::kInternalInjuryStackLimit, rule.injuryPct, rule.minimumDamage,
-                rule.share ? "全體成員的" : "自己的", context.duration(rule.combinedFrames));
+            auto text = rule.share ? std::format("開場雙卷齊用{}，隨後從上卷開始", context.duration(rule.volumeFrames))
+                                   : std::string("開場用上卷");
+            text += std::format("，每{}換卷。上卷「易筋鍛骨」普攻使自身攻擊、防禦、輕功各+{}%，本場最多{}層。"
+                "「飛絮勁」使武功傷害降低{}%，受主擊時反施1層內傷。下卷「九陰療傷篇」普攻回復自身最大生命{}%，"
+                "主擊命中的敵人各受1層內傷。每招對每人限一次，最多{}層。敵人下次出招後消耗全部內傷，每層造成該招威力{}%的效果傷害（至少{}點）。"
+                "施放絕招時，{}兩卷同時生效{}",
+                context.duration(rule.volumeFrames), rule.trainingPct, rule.trainingLimit, rule.reductionPct,
+                rule.healPct, Battle::kInternalInjuryStackLimit, rule.injuryPct, rule.minimumDamage,
+                rule.share ? "全體成員" : "自身", context.duration(rule.combinedFrames));
+            if (rule.share)
+                text += std::format("。絕招主擊命中已有內傷的原目標時，「移魂大法」使其眩暈{}，每名敵人每{}限一次",
+                    context.duration(rule.stunFrames), context.duration(rule.stunCooldown));
+            return text;
         }
         case Protector:
             return std::format("首徒及與其共同啟用其他羈絆的友軍格擋率+{}%{}，不疊加",

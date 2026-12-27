@@ -467,7 +467,8 @@ void BattleStart::dispatchBattleInitializedRules()
                 case SynergyMechanic::NineYin:
                     facts.yinTier = action.tier;
                     facts.yinComboId = id;
-                    facts.upperVolume = target.actionPlan && isCloseSlideForm(target.actionPlan->normalSkill.form);
+                    if (const auto yin = SynergyRules::nineYin(action.tier); yin.share)
+                        facts.combinedUntil = yin.combinedFrames;
                     break;
                 case SynergyMechanic::Escape: facts.escape = true; break;
                 case SynergyMechanic::Ensemble: facts.ensembleTier = action.tier; facts.ensembleComboId = id; break;

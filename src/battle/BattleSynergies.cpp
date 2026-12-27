@@ -119,6 +119,40 @@ void inflictInjury(BattleRuntimeState& state, BattleFrameContext& frame,
         ApplyStatusAction{.status = BattleStatusKind::InternalInjury, .synergyTier = member.synergy.yinTier});
 }
 
+void practiceNineYin(BattleRuntimeState& state, BattleFrameContext& frame, const BattleRuntimeUnitRecord& actor)
+{
+    using Yin = SynergyRules::NineYin;
+    const auto source = sourceOf(actor, actor.synergy.yinComboId);
+    if (actor.synergy.upperVolumeActive(state.movement.frame))
+    {
+        for (auto attribute : {BattleAttribute::Attack, BattleAttribute::Defence, BattleAttribute::Speed})
+            apply(state, frame, source, actor.id, ModifyAttributeEffectCommand{
+                .attribute = attribute, .amount = Yin::trainingPct, .operation = AttributeOperation::PercentAdd,
+                .stack = EffectStackPolicy::AddStack, .stackLimit = Yin::trainingLimit});
+    }
+    if (actor.synergy.lowerVolumeActive(state.movement.frame))
+        apply(state, frame, source, actor.id, ChangeResourceEffectCommand{.resource = BattleResource::Hp,
+            .amount = static_cast<int>(std::int64_t{actor.vitals.maxHp} * Yin::healPct / 100),
+            .kind = ResourceChangeKind::Restore});
+}
+
+void strikeWithLowerVolume(BattleRuntimeState& state, BattleFrameContext& frame,
+    const BattleRuntimeUnitRecord& owner, BattleRuntimeUnitRecord& victim, bool aimedUltimate)
+{
+    using Yin = SynergyRules::NineYin;
+    // Check for a previous wound before adding this hit's layer. A shield spends the attempt.
+    if (aimedUltimate && owner.synergy.yinTier == 4 && victim.status.has(BattleStatusKind::InternalInjury)
+        && state.movement.frame >= victim.synergy.soulShiftReadyFrame)
+    {
+        victim.synergy.soulShiftReadyFrame = state.movement.frame + Yin::stunCooldown;
+        appendStatusEventLog(frame.output.logEvents, owner.id, victim.id, "移魂大法");
+        apply(state, frame, sourceOf(owner, owner.synergy.yinComboId), victim.id,
+            ApplyStatusAction{.status = BattleStatusKind::Stun, .durationFrames = Yin::stunFrames,
+                .stack = EffectStackPolicy::Refresh});
+    }
+    inflictInjury(state, frame, owner, victim);
+}
+
 void addChill(BattleRuntimeState& state, BattleFrameContext& frame, const EffectSourceBinding& source,
     int tier, BattleRuntimeUnitRecord& target, int at)
 {
@@ -195,14 +229,15 @@ void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, cons
     {
         if (cast.ultimate)
         {
-            facts.upperVolume = !facts.upperVolume;
             const auto yin = SynergyRules::nineYin(facts.yinTier);
             for (auto& unit : state.units.live())
                 if (unit.id == actor.id || (yin.share && unit.team == actor.team && unit.synergy.yinTier))
                     unit.synergy.combinedUntil = state.movement.frame + yin.combinedFrames;
-            appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, "兩卷同時生效");
+            appendStatusEventLog(frame.output.logEvents, actor.id, actor.id, yin.share ? "全體九陰傳人雙卷合璧" : "雙卷合璧");
         }
-        release.lowerVolume = !facts.upperVolume || facts.combined(state.movement.frame);
+        else
+            practiceNineYin(state, frame, actor);
+        release.lowerVolume = facts.lowerVolumeActive(state.movement.frame);
     }
     if (facts.windTier && state.random.combatChance(SynergyRules::windChancePct(facts.windTier), actor.damage.luckChancePct()))
     {
@@ -261,7 +296,8 @@ std::optional<BattleContactEffects> qualifyContact(BattleRuntimeState& state, Ba
         // Each member struck by the same cast gets one counter, even when the attack hits repeatedly.
         release.synergyContactTargets.push_back(victim.id);
         if (counter) inflictInjury(state, frame, victim, owner);
-        if (release.lowerVolume) inflictInjury(state, frame, owner, victim);
+        if (release.lowerVolume)
+            strikeWithLowerVolume(state, frame, owner, victim, attack.cast.ultimate && victim.id == release.originalTargetUnitId);
         effects.chill = owner.synergy.frostTier != 0;
     }
     if (release.windReady && attack.rootAttack && victim.id == release.originalTargetUnitId)

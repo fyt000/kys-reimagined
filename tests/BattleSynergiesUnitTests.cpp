@@ -176,6 +176,103 @@ TEST_CASE("Ice expires separately from stun and only natural thaw spreads within
     CHECK(center.status.remainingFrames(BattleStatusKind::Stun) == 30);
 }
 
+TEST_CASE("Nine Yin alternates training and healing on normal releases, never per hit", "[battle][synergy]")
+{
+    Fight fight{duel()};
+    auto& member = fight.unit(0);
+    member.synergy = {.yinTier = 2, .yinComboId = 905};
+    member.vitals = {500, 1000};
+    const auto checkTraining = [&](int percent)
+    {
+        for (auto attribute : {BattleAttribute::Attack, BattleAttribute::Defence, BattleAttribute::Speed})
+            CHECK(effectAdjustedAttribute(fight.state, 0, attribute, 100) == 100 + percent);
+    };
+
+    fight.state.movement.frame = 119;
+    auto upper = fight.release(0, 1);
+    fight.contact(upper);
+    fight.contact(upper);
+    checkTraining(2);
+    CHECK(member.vitals.hp == 500);
+    CHECK_FALSE(fight.unit(1).status.has(BattleStatusKind::InternalInjury));
+
+    fight.state.movement.frame = 120;
+    fight.release(0, 1);
+    checkTraining(2);
+    CHECK(member.vitals.hp == 520);
+    member.status.statuses.push_back(boundStatusBehaviorContribution(BattleStatusKind::HealingBlocked,
+        persistentStatusBehavior({HealingReceivedAction{0}}), 1, 777));
+    fight.release(0, 1);
+    CHECK(member.vitals.hp == 520);
+    member.status.clear(BattleStatusKind::HealingBlocked);
+
+    fight.state.movement.frame = 239;
+    fight.release(0, 1, true);
+    checkTraining(2);
+    CHECK(member.vitals.hp == 520);
+    fight.state.movement.frame = 240;
+    fight.release(0, 1);
+    checkTraining(4);
+    CHECK(member.vitals.hp == 540);
+    fight.state.movement.frame = 299;
+    for (int i = 0; i < 12; ++i) fight.release(0, 1);
+    checkTraining(20);
+    CHECK(member.vitals.hp == 540);
+    CHECK(fight.state.effectCommands.attributeModifiers.size() == 3);
+    CHECK(fight.state.random.rawDrawCount() == 0);
+}
+
+TEST_CASE("Soul shift needs a previous injury and shares its cooldown across members", "[battle][synergy]")
+{
+    Fight fight{testBattle({runtimeUnitSnapshot(0, 0, 100), runtimeUnitSnapshot(1, 1, 100),
+        runtimeUnitSnapshot(2, 0, 100), runtimeUnitSnapshot(3, 1, 100)})};
+    const auto stun = BattleStatusKind::Stun;
+    auto& victim = fight.unit(1);
+    fight.unit(0).synergy = {.yinTier = 4, .yinComboId = 905};
+    fight.unit(2).synergy = fight.unit(0).synergy;
+    auto first = fight.release(0, 1, true);
+    fight.contact(first);
+    fight.contact(first);
+    REQUIRE(victim.status.has(BattleStatusKind::InternalInjury));
+    CHECK_FALSE(victim.controlled());
+    fight.contact(fight.release(2, 1));
+    CHECK_FALSE(victim.controlled());
+    SECTION("Only the original target is controlled, with no stacking from later hits")
+    {
+        fight.contact(fight.release(0, 3));
+        auto ultimate = fight.release(2, 1, true);
+        ultimate.unitId = 3;
+        fight.contact(ultimate);
+        CHECK_FALSE(fight.unit(3).controlled());
+        ultimate.unitId = 1;
+        fight.contact(ultimate);
+        CHECK(victim.status.remainingFrames(stun) == 30);
+        victim.status.clear(stun);
+        fight.state.movement.frame = 239;
+        fight.contact(fight.release(0, 1, true));
+        CHECK_FALSE(victim.controlled());
+        fight.state.movement.frame = 240;
+        addTypedAttributeModifier(fight.state, 1, BattleAttribute::ControlResistance,
+            AttributeOperation::PercentagePointAdd, 50);
+        fight.contact(fight.release(0, 1, true));
+        CHECK(victim.status.remainingFrames(stun) == 15);
+    }
+    SECTION("A control shield spends the attempt")
+    {
+        victim.status.controlShield = 30;
+        fight.contact(fight.release(0, 1, true));
+        CHECK(victim.status.controlShield == 0);
+        fight.contact(fight.release(2, 1, true));
+        CHECK_FALSE(victim.controlled());
+    }
+    SECTION("Two members cannot trigger soul shift")
+    {
+        fight.unit(0).synergy.yinTier = 2;
+        fight.contact(fight.release(0, 1, true));
+        CHECK_FALSE(victim.controlled());
+    }
+}
+
 TEST_CASE("Upper volume counters each main cast once per defender", "[battle][synergy]")
 {
     Fight fight{testBattle({runtimeUnitSnapshot(0, 0, 100), runtimeUnitSnapshot(1, 1, 100),
@@ -183,8 +280,8 @@ TEST_CASE("Upper volume counters each main cast once per defender", "[battle][sy
     const auto injury = BattleStatusKind::InternalInjury;
     auto& attacker = fight.unit(0);
     auto& defender = fight.unit(1);
-    defender.synergy = {.yinTier = 4, .yinComboId = 905, .upperVolume = true};
-    fight.unit(2).synergy = {.yinTier = 4, .yinComboId = 905, .combinedUntil = 180};
+    defender.synergy = {.yinTier = 4, .yinComboId = 905, .combinedUntil = 120};
+    fight.unit(2).synergy = defender.synergy;
     auto hit = fight.release(0, 1);
     SECTION("Each defender contributes a layer even if the same cast hits them again")
     {
@@ -198,14 +295,14 @@ TEST_CASE("Upper volume counters each main cast once per defender", "[battle][sy
         REQUIRE(attacker.status.find(injury)->stacks == 2);
         fight.release(0, 1, false, false, 1000);
         REQUIRE(fight.state.pending.damage.size() == 1);
-        CHECK(fight.state.pending.damage.front().request.baseDamage == 240);
+        CHECK(fight.state.pending.damage.front().request.baseDamage == 200);
         CHECK(fight.state.pending.damage.front().request.attackerUnitId == 2);
         CHECK_FALSE(attacker.status.has(injury));
     }
     SECTION("Counter eligibility uses the contact time")
     {
         hit.unitId = 2;
-        fight.state.movement.frame = 180;
+        fight.state.movement.frame = 240;
         fight.contact(hit);
         CHECK_FALSE(attacker.status.has(injury));
     }
@@ -227,7 +324,7 @@ TEST_CASE("Upper volume counters each main cast once per defender", "[battle][sy
     }
     SECTION("Both volumes and chill can trigger on the same contact")
     {
-        attacker.synergy = {.frostTier = 5, .frostComboId = 900, .yinTier = 2, .yinComboId = 905};
+        attacker.synergy = {.frostTier = 5, .frostComboId = 900, .yinTier = 2, .yinComboId = 905, .combinedUntil = 60};
         auto strike = fight.release(0, 1);
         fight.contact(strike);
         fight.contact(strike);
@@ -249,11 +346,9 @@ TEST_CASE("The lower volume snapshots eligibility on release and affects each en
     caster.synergy = {.yinTier = 4, .yinComboId = 905};
     fight.unit(3).synergy = caster.synergy;
     auto hit = fight.release(0, 1, true, true);
-    CHECK(caster.synergy.upperVolume);
-    CHECK_FALSE(fight.unit(3).synergy.upperVolume);
-    CHECK(fight.unit(3).synergy.combined(179));
-    CHECK_FALSE(fight.unit(3).synergy.combined(180));
-    fight.state.movement.frame = 181;
+    CHECK(fight.unit(3).synergy.combined(119));
+    CHECK_FALSE(fight.unit(3).synergy.combined(120));
+    fight.state.movement.frame = 121;
     auto& victim = fight.unit(1);
     SECTION("A status shield spends only the attempt against its owner")
     {
@@ -278,16 +373,16 @@ TEST_CASE("The lower volume snapshots eligibility on release and affects each en
         fight.release(2, 0);
         REQUIRE(fight.state.pending.damage.size() == 1);
         const auto& request = fight.state.pending.damage.front().request;
-        CHECK(request.baseDamage == 100);
+        CHECK(request.baseDamage == 84);
         CHECK(request.damageKind == BattleDamageKind::Effect);
         CHECK(request.attackerUnitId == 0);
         CHECK_FALSE(fight.unit(2).status.has(BattleStatusKind::InternalInjury));
     }
     SECTION("A shared cast released in the window adds one layer even after the window closes")
     {
-        fight.state.movement.frame = 179;
+        fight.state.movement.frame = 119;
         auto allyHit = fight.release(3, 1);
-        fight.state.movement.frame = 180;
+        fight.state.movement.frame = 120;
         fight.contact(hit);
         fight.contact(hit);
         const auto injury = BattleStatusKind::InternalInjury;
@@ -314,7 +409,7 @@ TEST_CASE("The lower volume snapshots eligibility on release and affects each en
             CHECK_FALSE(victim.status.has(injury));
             REQUIRE(fight.state.pending.damage.size() == 1);
             const auto& request = fight.state.pending.damage.front().request;
-            CHECK(request.baseDamage == (power == 100 ? 80 : 200));
+            CHECK(request.baseDamage == (power == 100 ? 80 : 168));
             CHECK(request.attackerUnitId == 3);
         }
     }
@@ -340,7 +435,7 @@ TEST_CASE("Five injury layers survive the window and trigger together on the nex
     fight.release(1, 0);
     REQUIRE(fight.state.pending.damage.size() == 1);
     const auto& request = fight.state.pending.damage.front().request;
-    CHECK(request.baseDamage == (power == 100 ? 200 : 500));
+    CHECK(request.baseDamage == (power == 100 ? 200 : 420));
     CHECK(request.attackerUnitId == 0);
 }
 
@@ -349,6 +444,7 @@ TEST_CASE("Each enemy has one five-layer injury limit across lower-volume attack
     Fight fight{testBattle({runtimeUnitSnapshot(0, 0, 100), runtimeUnitSnapshot(1, 1, 100),
         runtimeUnitSnapshot(2, 1, 100), runtimeUnitSnapshot(3, 0, 100)})};
     const int tier = GENERATE(2, 4);
+    fight.state.movement.frame = tier == 2 ? 120 : 240;
     const auto injury = BattleStatusKind::InternalInjury;
     fight.unit(0).synergy = {.yinTier = tier, .yinComboId = 905};
     fight.unit(3).synergy = fight.unit(0).synergy;
@@ -364,7 +460,7 @@ TEST_CASE("Each enemy has one five-layer injury limit across lower-volume attack
     CHECK(fight.unit(2).status.find(injury)->stacks == 1);
     fight.release(1, 0, false, false, 1000);
     REQUIRE(fight.state.pending.damage.size() == 1);
-    CHECK(fight.state.pending.damage.front().request.baseDamage == (tier == 2 ? 300 : 600));
+    CHECK(fight.state.pending.damage.front().request.baseDamage == (tier == 2 ? 300 : 500));
     CHECK_FALSE(fight.unit(1).status.has(injury));
     CHECK(fight.unit(2).status.has(injury));
 }
@@ -372,10 +468,11 @@ TEST_CASE("Each enemy has one five-layer injury limit across lower-volume attack
 TEST_CASE("The personal two-volume window does not reset an enemy's injury count", "[battle][synergy]")
 {
     Fight fight{duel()};
+    fight.state.movement.frame = 150;
     fight.unit(0).synergy = {.yinTier = 2, .yinComboId = 905};
     fight.contact(fight.release(0, 1));
     fight.contact(fight.release(0, 1, true));
-    CHECK(fight.unit(0).synergy.combinedUntil == 90);
+    CHECK(fight.unit(0).synergy.combinedUntil == 210);
     fight.contact(fight.release(0, 1));
     fight.release(1, 0, false, false, 1000);
     REQUIRE(fight.state.pending.damage.size() == 1);
@@ -399,20 +496,22 @@ TEST_CASE("Reversed synergy debuffs keep their original tier but credit the reve
     SECTION("internal injury neither loses nor gains strength")
     {
         int expected{};
-        SECTION("high tier wound returned by a non-member") { source.synergy.yinTier = 4; expected = 120; }
+        SECTION("high tier wound returned by a non-member") { source.synergy.yinTier = 4; expected = 100; }
         SECTION("both layers return together")
         {
             source.synergy = {.yinTier = 4, .yinComboId = 905};
             fight.contact(fight.release(0, 1, true));
-            expected = 240;
+            expected = 200;
         }
         SECTION("low tier wound returned by a high tier member")
         {
             source.synergy.yinTier = 2;
             caster.synergy.yinTier = 4;
+            source.synergy.combinedUntil = 300;
             expected = 60;
         }
         source.synergy.yinComboId = 905;
+        fight.state.movement.frame = 240;
         fight.contact(fight.release(0, 1));
         REQUIRE(caster.status.has(BattleStatusKind::InternalInjury));
         reverse();
@@ -424,6 +523,7 @@ TEST_CASE("Reversed synergy debuffs keep their original tier but credit the reve
     }
     SECTION("reversed layers join the recipient's existing injury up to five")
     {
+        fight.state.movement.frame = 240;
         source.synergy = {.yinTier = 4, .yinComboId = 905};
         caster.synergy = source.synergy;
         const std::array incoming{fight.release(1, 0), fight.release(1, 0), fight.release(1, 0)};

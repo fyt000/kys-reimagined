@@ -169,25 +169,32 @@ TEST_CASE("Synergy and rescue descriptions expose their actual durations and sha
     for (const auto& row : rows)
         for (const auto& term : row.terms)
             if (const auto* link = std::get_if<ChessDurationLink>(&term.topic)) durations.push_back(link->frames);
-    CHECK(durations == std::vector{45, 240, 60, 180, 90, 180, 10, 50});
+    CHECK(durations == std::vector{45, 240, 60, 180, 120, 60, 120, 120, 120, 30, 240, 10, 50});
     CHECK(rows[0].text.contains("滿3層"));
     CHECK(rows[1].text.contains("滿2層"));
     CHECK(rows[1].text.contains("最多350點"));
     CHECK(rows[1].text.contains("108單位內"));
-    CHECK(rows[2].text.contains("自己的兩卷"));
-    CHECK(rows[2].text.contains("武功傷害降低25%"));
+    CHECK(rows[2].text.contains("開場用上卷"));
+    CHECK(rows[2].text.contains("自身兩卷"));
+    CHECK_FALSE(rows[2].text.contains("移魂大法"));
+    CHECK(rows[2].text.contains("武功傷害降低20%"));
     CHECK(rows[2].text.contains("該招威力6%"));
     CHECK(rows[2].text.contains("至少20點"));
-    CHECK(rows[3].text.contains("全體成員的兩卷"));
-    CHECK(rows[3].text.contains("武功傷害降低35%"));
-    CHECK(rows[3].text.contains("該招威力12%"));
+    CHECK(rows[3].text.contains("開場雙卷齊用"));
+    CHECK(rows[3].text.contains("全體成員兩卷"));
+    CHECK(rows[3].text.contains("武功傷害降低32%"));
+    CHECK(rows[3].text.contains("該招威力10%"));
     CHECK(rows[3].text.contains("至少40點"));
-    CHECK(rows[3].text.contains("下次普攻或施放絕招後消耗全部內傷"));
+    CHECK(rows[3].text.contains("已有內傷的原目標"));
+    CHECK(rows[3].text.contains("移魂大法"));
     for (const auto i : {2, 3})
     {
-        CHECK(rows[i].text.contains("被主擊命中時使出招者受1層內傷"));
-        CHECK(rows[i].text.contains("下卷主擊命中的每名敵人各受1層內傷"));
-        CHECK(rows[i].text.contains("每名敵人最多5層"));
+        CHECK(rows[i].text.contains("攻擊、防禦、輕功各+2%，本場最多10層"));
+        CHECK(rows[i].text.contains("普攻回復自身最大生命2%"));
+        CHECK(rows[i].text.contains("受主擊時反施1層內傷"));
+        CHECK(rows[i].text.contains("主擊命中的敵人各受1層內傷"));
+        CHECK(rows[i].text.contains("最多5層"));
+        CHECK(rows[i].text.contains("下次出招後消耗全部內傷"));
         CHECK(std::ranges::contains(rows[i].terms, ChessGlossaryTopic{ChessTerm::EffectDamage}, &ChessTermSpan::topic));
     }
     CHECK(rows[5].text.contains("眩暈與冰封"));
