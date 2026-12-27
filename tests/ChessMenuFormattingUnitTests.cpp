@@ -436,7 +436,8 @@ TEST_CASE("game guide derives economy equipment and reward details from content"
     CHECK(contains("棋子與升星", "同費沒有其他選擇時仍可出現"));
     CHECK(contains("棋子與升星", "同名一星棋子"));
     CHECK_FALSE(contains("棋子與升星", "1–3 星全額退金"));
-    CHECK(contains("金幣與等級", "點頂列「等級與經驗」可花金幣購買經驗升級"));
+    CHECK(contains("金幣與等級", "滑鼠移到頂列「等級」或觸控點一下，可預覽升級效果並購買經驗"));
+    CHECK(contains("金幣與等級", "滑鼠點一下或觸控連點兩下，可比較目前與下一級的商店機率"));
     CHECK(contains("金幣與等級", "最高 9 級；等級出戰容量最多 9 人，智將五人門檻另加一名；候補可放 12 人"));
     CHECK(contains("戰鬥與日誌", "空白鍵暫停、F 切換速度、L 開啟日誌、O 切換鏡頭"));
     CHECK(contains("裝備與內功", "共 2 次，最早第 4 關，最高 4 階"));
@@ -690,7 +691,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     early.fight = 0;
     early.level = 0;
     early.money = 10;
-    const auto earlyTips = buildChessPreparationTips(early, content);
+    const auto earlyTips = buildChessPreparationTips(early, content, false);
     REQUIRE_FALSE(earlyTips.empty());
     CHECK(earlyTips.front().id == "buy-exp");
     CHECK(earlyTips.front().text.contains("6 金買 4 經驗"));
@@ -706,11 +707,21 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     CHECK(hasId(earlyTips, "sell-refund"));
     CHECK(hasId(earlyTips, "bans"));
     CHECK(hasId(earlyTips, "expedition"));
+    CHECK_FALSE(hasId(earlyTips, "touch-preview"));
+    CHECK(findTip(earlyTips, "equipment-neigong").text.contains("雙擊可直接穿戴"));
+
+    const auto mobileTips = buildChessPreparationTips(early, content, true);
+    REQUIRE(mobileTips.size() >= 2);
+    CHECK(mobileTips[0].id == "touch-preview");
+    CHECK(mobileTips[0].title.contains("點一下預覽，連點兩下看詳情"));
+    CHECK(mobileTips[1].id == "buy-exp");
+    CHECK(findTip(mobileTips, "equipment-neigong").text.contains("連點兩下裝備可查看完整效果"));
+    CHECK(findTip(mobileTips, "roadmap").text.contains("連點兩下左上關卡條"));
 
     // At level 1 (display 2), the next level directly raises deployment capacity to 3.
     ChessSessionState levelTwo = early;
     levelTwo.level = 1;
-    const auto levelTwoTips = buildChessPreparationTips(levelTwo, content);
+    const auto levelTwoTips = buildChessPreparationTips(levelTwo, content, false);
     CHECK(findTip(levelTwoTips, "buy-exp").text.contains("升至 3 級可將出戰上限增至 3 名"));
 
     ChessSessionState defeated = early;
@@ -718,7 +729,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     defeated.level = 4;
     defeated.enemyRerollsThisFight = 1;
     defeated.lastBattleOutcome = Battle::BattleOutcome::PlayerDefeat;
-    const auto defeatTips = buildChessPreparationTips(defeated, content);
+    const auto defeatTips = buildChessPreparationTips(defeated, content, true);
     REQUIRE(defeatTips.size() >= 2);
     CHECK(defeatTips[0].id == "defeat-retry");
     CHECK(defeatTips[0].text.contains("花 14 金重抽"));
@@ -726,7 +737,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
 
     ChessSessionState completed = early;
     completed.campaignComplete = true;
-    const auto completedTips = buildChessPreparationTips(completed, content);
+    const auto completedTips = buildChessPreparationTips(completed, content, false);
     CHECK_FALSE(hasId(completedTips, "interest"));
     CHECK_FALSE(hasId(completedTips, "roadmap"));
     CHECK_FALSE(findTip(completedTips, "defeat-retry").text.contains("重抽主線敵軍"));
@@ -745,7 +756,7 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     const ChessGameContent minimalContent(std::move(minimal));
     ChessSessionState maxLevelState;
     maxLevelState.level = 5;
-    const auto minimalTips = buildChessPreparationTips(maxLevelState, minimalContent);
+    const auto minimalTips = buildChessPreparationTips(maxLevelState, minimalContent, false);
     CHECK_FALSE(hasId(minimalTips, "buy-exp"));
     CHECK_FALSE(hasId(minimalTips, "sell-refund"));
     CHECK_FALSE(hasId(minimalTips, "interest"));

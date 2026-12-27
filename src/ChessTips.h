@@ -33,10 +33,11 @@ struct ChessPostBattleTipContext
     }
 };
 
-// Context-ordered gameplay tips for the preparation screen, derived strictly from live rules and state.
+// Order preparation tips by game state and tailor gesture instructions to the device.
 std::vector<ChessTip> buildChessPreparationTips(
     const ChessSessionState& state,
-    const ChessGameContent& content);
+    const ChessGameContent& content,
+    bool mobile);
 
 // Concise single-line tip tailored to the outcome, battle kind, and current progression state.
 std::string buildChessPostBattleTip(

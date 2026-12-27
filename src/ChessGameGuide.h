@@ -102,7 +102,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {std::format("主線金幣隨進度成長，強敵額外 +{} 金；頂列「金幣與利息」會列出本關預計收入及下一個利息門檻", balance.bossRewardBonus)},
             {std::format("最高 {} 級；等級出戰容量最多 {} 人，智將五人門檻另加一名；候補可放 {} 人，開戰至少需要一名且不可超員",
                 balance.maxLevel + 1, ChessManagementRules::maximumDeploymentAtLevel(content, balance.maxLevel), balance.benchSize)},
-            {"點頂列「等級與經驗」可花金幣購買經驗升級，並比較目前與下一級的商店機率；費用色彩與棋子名稱一致"},
+            {"滑鼠移到頂列「等級」或觸控點一下，可預覽升級效果並購買經驗。滑鼠點一下或觸控連點兩下，可比較目前與下一級的商店機率。費用色彩與棋子名稱一致"},
             {"鎖定商店可保留目前商品到下一回合；合成、出售及經驗支出都會影響後續購買安排"},
         }},
         {"羈絆與禁棋", {

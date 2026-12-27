@@ -4,6 +4,7 @@
 #include "ChessUiCommon.h"
 #include "UiControls.h"
 #include "UiScrollArea.h"
+#include "UiScreen.h"
 
 namespace KysChess
 {
@@ -74,6 +75,7 @@ struct ChessPanelControl : ChessTermRegion
     std::optional<ChessInfoCardContent> infoCard;
     // Opt in only when the preview and the destination convey different information.
     std::string touchOpenLabel;
+    bool deferTouchPreview{};
 
     [[nodiscard]] auto record()
     {
@@ -124,8 +126,24 @@ std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalL
 void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor);
 void drawChessInfoPreview(const ChessInfoCardContent& content, UiRect anchor);
 UiAction chessInfoPopoverAction(UiRect anchor, ChessInfoCardContent content);
+// The source stays tappable even before the card appears, so a fast second tap goes straight to details.
+class ChessPreviewOverlay : public UiScreen<bool>
+{
+public:
+    explicit ChessPreviewOverlay(UiRect anchor, bool canOpen = true);
+    UiTask<> reveal(UiFlow ui);
+    UiFocusGroup* card;
+
+protected:
+    void draw() override;
+    UiRect anchor_;
+
+private:
+    UiRegion* shortcut_{};
+};
+
 UiAction chessPreviewAction(UiRect anchor, ChessInfoCardContent content, std::string label = {}, UiAction open = {},
-    std::optional<UiRect> related = {});
+    std::optional<UiRect> related = {}, bool defer = false);
 UiAction chessGlossaryAction(UiRect anchor, ChessGlossaryTopic topic);
 }
 

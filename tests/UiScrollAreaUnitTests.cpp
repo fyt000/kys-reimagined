@@ -371,9 +371,21 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
     direct->tooltip = badge.tooltip;
     direct->touchOpenLabel = badge.touchOpenLabel;
     auto* source = &badge;
-    enum { Same, Open, Scroll, Outside, Back, Ordinary, Mouse, Keyboard } mode = Same;
+    enum { Same, Open, Scroll, Outside, Back, Ordinary, Mouse, Keyboard, DoubleTap, HiddenButton } mode = Same;
     SECTION("second tap much later on a scrolling link") {}
     SECTION("visible open action for a standalone control") { source = direct; mode = Open; }
+    SECTION("a second tap opens preparation details before the card appears")
+    {
+        direct->deferTouchPreview = true;
+        source = direct;
+        mode = DoubleTap;
+    }
+    SECTION("a tap over a pending preview button can only dismiss it")
+    {
+        direct->deferTouchPreview = true;
+        source = direct;
+        mode = HiddenButton;
+    }
     SECTION("a long preview scrolls independently of its source")
     {
         badge.infoCard.emplace().rows.assign(36, {.text = "羈絆效果"});
@@ -390,7 +402,7 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
         {
             if (previewed)
             {
-                CHECK(area->focusedChild() == &badge);
+                if (source == &badge) CHECK(area->focusedChild() == &badge);
                 CHECK(area->offset().y == 0);
                 screen.answer(2);
                 return;
@@ -414,6 +426,12 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
             return;
         }
         previewed = true;
+        if (mode == DoubleTap || mode == HiddenButton)
+        {
+            auto& overlay = dynamic_cast<KysChess::ChessPreviewOverlay&>(view);
+            REQUIRE_FALSE(overlay.card->getVisible());
+            return tap(view, mode == DoubleTap ? source->bounds().center() : overlay.card->focusedChild()->bounds().center());
+        }
         if (mode == Outside) return tap(view, behind->bounds().center());
         if (mode == Back) return key(view, SDLK_ESCAPE);
         if (mode == Open) return tap(view, view.focusedChild()->focusedChild()->bounds().center());
@@ -437,8 +455,8 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
         }
         tap(view, source->bounds().center(), 10'000'000'000);
     };
-    CHECK(show(screen) == (mode == Outside || mode == Back ? 2 : mode == Ordinary ? 3 : 7));
-    CHECK(previewed == (mode == Same || mode == Open || mode == Scroll || mode == Outside || mode == Back));
+    CHECK(show(screen) == (mode == Outside || mode == Back || mode == HiddenButton ? 2 : mode == Ordinary ? 3 : 7));
+    CHECK(previewed == (mode != Ordinary && mode != Mouse && mode != Keyboard));
 }
 
 TEST_CASE_METHOD(MemoryUi, "An outside click restores focus without activating the background", "[ui][coroutine][focus][pointer]")

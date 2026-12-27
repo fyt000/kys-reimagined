@@ -99,13 +99,17 @@ private:
 
     struct Control : ChessPanelControl
     {
-        Control(ChessPreparationScreen& screen, std::string key) : ChessPanelControl(std::move(key)), screen(screen) { }
+        Control(ChessPreparationScreen& screen, std::string key) : ChessPanelControl(std::move(key)), screen(screen)
+        {
+            deferTouchPreview = true;
+        }
 
         ChessPreparationScreen& screen;
         ChessPreparationButtonOptions options;
         UiAction shortcut;
         int equipmentId = -1;
         bool tooltipBelow{ };
+        bool previewsLevel{};
         std::vector<PanelTextSourceRow> tooltipRows;
         std::optional<std::string> label;
         std::optional<AvatarSource> avatarSource;
@@ -151,6 +155,8 @@ private:
     std::map<int, ChessPreparationCardMotion> cardMotions_;
     struct EquipmentPopover;
     EquipmentPopover* equipmentPopover_{ };
+    struct LevelCard;
+    LevelCard* levelCard_{};
     UiRegion* popoverShield_{ };
     int dismissedPopoverId_ = -1;
     UiRect team_{ };
@@ -217,6 +223,7 @@ private:
     void guide();
     void finishGuide();
     bool guideAllows(const std::string& key) const;
+    UiAction levelAction(UiRect anchor);
     UiAction openPage(View view, int neigongId = -1);
     void navigate(Page next);
     void back();
@@ -247,7 +254,7 @@ private:
     bool turnPage(UiPoint at, int step);
     ChessInspectorBody& inspectorBody();
     void previewControl(const Control& control);
-    void previewEquipment(int id);
+    void previewEquipment(int id, UiRect anchor);
     void clearPreview();
     void showTooltip(const Control& control);
 
@@ -259,6 +266,7 @@ private:
     };
 
     std::optional<Tooltip> tooltip_;
+    std::optional<UiRect> openedFrom_;
     ChessInfoCardContent equipmentInfo(int equipmentId) const;
     void pinEquipment(int equipmentId);
     void drawActionFeedback();

@@ -92,7 +92,8 @@ constexpr std::array<std::string_view, 12> kLoadingTips{
 
 std::vector<ChessTip> buildChessPreparationTips(
     const ChessSessionState& state,
-    const ChessGameContent& content)
+    const ChessGameContent& content,
+    bool mobile)
 {
     const auto& balance = content.balance();
     const bool canLevel = state.level < balance.maxLevel;
@@ -102,7 +103,13 @@ std::vector<ChessTip> buildChessPreparationTips(
         ChessManagementRules::maximumBanCount(state, content) - static_cast<int>(state.bannedRoleIds.size()));
 
     std::vector<ChessTip> tips;
-    tips.reserve(16);
+    tips.reserve(18);
+
+    if (mobile)
+    {
+        tips.push_back({"touch-preview", "點一下預覽，連點兩下看詳情",
+            "試試連點兩下頂列的「等級」，直接查看商店機率。金幣、天賦、羈絆和裝備也能這樣操作。"});
+    }
 
     if (canLevel)
     {
@@ -181,7 +188,8 @@ std::vector<ChessTip> buildChessPreparationTips(
 
     if (!state.campaignComplete)
     {
-        std::string roadmapText = "點左上關卡條可開江湖賽程圖，預覽各關敵軍星級、持械與獎勵關卡。";
+        std::string roadmapText = mobile ? "連點兩下左上關卡條" : "點左上關卡條";
+        roadmapText += "可開江湖賽程圖，預覽各關敵軍星級、持械與獎勵關卡。";
         if (hasPaidExtraRewards(content, state.talent))
         {
             roadmapText += "裝備與內功關前可預留金幣選購額外候選。";
@@ -199,7 +207,8 @@ std::vector<ChessTip> buildChessPreparationTips(
     }
 
     tips.push_back({"equipment-neigong", "裝備免費換、內功全隊用",
-        "內功對全體出戰棋子自動生效且不占裝備欄；武器防具可隨時免費更換，在裝備欄雙擊可直接穿戴。"});
+        mobile ? "內功對全體出戰棋子自動生效且不占裝備欄。武器防具可隨時免費更換，連點兩下裝備可查看完整效果。"
+               : "內功對全體出戰棋子自動生效且不占裝備欄；武器防具可隨時免費更換，在裝備欄雙擊可直接穿戴。"});
 
     tips.push_back({"formation-swap", "戰前換位與地圖預覽",
         "在戰前總覽拖曳我方棋子可交換陣位，點「地圖預覽」可先看地形與敵軍站位再佈陣。"});
@@ -242,6 +251,8 @@ std::vector<ChessTip> buildChessPreparationTips(
         prioritizeTip(tips, "interest");
     }
 
+    if (mobile && state.fight == 0 && !lostLastBattle)
+        prioritizeTip(tips, "touch-preview");
     return tips;
 }
 
