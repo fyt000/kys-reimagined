@@ -1,11 +1,25 @@
 #pragma once
 
+#include "GameUtil.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 #include "UiTestDriver.h"
+#include <filesystem>
 #include <stdexcept>
 
 namespace UiTests
 {
+// Record real screen drawing without a display. Font needs the tracked conversion dictionaries.
+struct UiTestDrawing
+{
+    std::string oldPath = std::exchange(GameUtil::PATH(), std::filesystem::exists("assets/cc") ? "assets/"
+        : (std::filesystem::path(__FILE__).parent_path().parent_path() / "assets").generic_string() + "/");
+    UIRenderer::Drawing drawing;
+    UIRenderer::Recording recording = UIRenderer::getInstance()->record(drawing);
+
+    ~UiTestDrawing() { GameUtil::PATH() = std::move(oldPath); }
+};
+
 inline UiTask<> idle()
 {
     UiSignal never;

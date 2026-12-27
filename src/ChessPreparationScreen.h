@@ -9,6 +9,7 @@
 #include "ChessMenuFormatting.h"
 #include "ChessPreparationModel.h"
 #include "ChessUiCommon.h"
+#include "SystemSettings.h"
 #include "UIRenderer.h"
 #include "UiControls.h"
 #include "UiRegion.h"
@@ -49,7 +50,8 @@ struct ChessPreparationButtonOptions
 class ChessPreparationScreen : public UiScreen<int>
 {
 public:
-    explicit ChessPreparationScreen(const ChessGameSession& session, ChessGuiSessionAdapter& controller);
+    explicit ChessPreparationScreen(const ChessGameSession& session, ChessGuiSessionAdapter& controller,
+        const SystemSettingsData& preferences = SystemSettings::getInstance()->data());
     void refreshRoster(const ChessAction* accepted = nullptr);
 
 private:
@@ -189,7 +191,7 @@ private:
 
     std::vector<LuckFeedback> luckFeedback_;
     bool singleClickMovement_{ };
-    int guideStep_ = -1;
+    int guideStep_{};
     std::size_t tipOffset_{ };
     bool benchNames_ = false;
     static constexpr int benchColumns = 10;

@@ -408,6 +408,7 @@ void ChessSelectionScreen::resetDetails()
 {
     details_->setVisible(false);
     revealHistory_.reset();
+    hiddenTierScroll_.reset();
     restore_.reset();
     details_->scroll({ UiNavigation::First });
 }
@@ -745,7 +746,16 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     }
     auto viewport = frame;
     UiGeometry::takeTop(viewport, headingSpace);
+    const float previousScroll = details_->offset().y;
     layoutDetails(viewport, contentHeight - headingSpace);
+    // Inspecting a member hides the tier column and can clamp its longer scroll range.
+    if (comboOverview && inspection_)
+    {
+        if (previousScroll > details_->maximum().y) hiddenTierScroll_ = previousScroll;
+        else if (previousScroll < details_->maximum().y) hiddenTierScroll_.reset();
+    }
+    else if (const auto saved = std::exchange(hiddenTierScroll_, std::nullopt))
+        details_->scrollBy({0, *saved - details_->offset().y});
     if (const auto top = std::exchange(revealHistory_, std::nullopt))
     {
         // Reveal as much history as fits without scrolling its toggle out of view.

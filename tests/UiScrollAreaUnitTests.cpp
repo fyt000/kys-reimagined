@@ -1,9 +1,9 @@
 #include "ChessGlossaryUi.h"
+#include "ChessSelectionScreen.h"
 #include "UiChoiceList.h"
 #include "UiControls.h"
 #include "UiTestSupport.h"
 #include <catch2/catch_test_macros.hpp>
-#include <filesystem>
 
 using namespace UiTests;
 using enum PointerPhase;
@@ -345,14 +345,49 @@ TEST_CASE("Arrow keys visit short inspector links before moving to adjacent cont
     CHECK(panel.focusedChild() == footer);
 }
 
+TEST_CASE_METHOD(MemoryUi, "Inspecting a synergy member preserves the expanded tier scroll position", "[ui][synergy]")
+{
+    using namespace KysChess;
+    UiTestDrawing drawing;
+    ChessSelection data{.layout = ChessSelectionLayout::Overview, .browseOnly = true};
+    auto& item = data.cards.emplace_back();
+    auto& members = item.overview.emplace_back(256);
+    members.rows.push_back({.text = "成員", .inspect = [] { return ChessCharacterPresentation{}; }});
+    auto& effects = item.overview.emplace_back(664);
+    using Kind = ChessOverviewTier::Kind;
+    effects.rows.push_back({.text = "已被取代的階級", .tier = ChessOverviewTier{Kind::History}});
+    effects.rows.push_back({.text = "第一階", .tier = ChessOverviewTier{Kind::Replaced, {},
+        std::vector<PanelTextSourceRow>(30, {.text = "效果"})}});
+    effects.replacedCount = 1;
+    ChessSelectionScreen screen(std::move(data));
+    float scroll{};
+    onInput = [&](Widget& view) {
+        if (frames == 1) click(view, {660, 195});
+        if (frames == 2) key(view, SDLK_END, SDL_EVENT_KEY_DOWN);
+        if (frames == 3)
+        {
+            scroll = screen.position().detailScroll;
+            CHECK(scroll > 0);
+            click(view, {380, 190});
+        }
+        if (frames == 4)
+        {
+            CHECK(screen.position().detailScroll == 0);
+            key(view, SDLK_ESCAPE);
+        }
+        if (frames == 5)
+        {
+            CHECK(screen.position().detailScroll == scroll);
+            screen.complete();
+        }
+    };
+    show(screen);
+    CHECK(frames >= 5);
+}
+
 TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preserve the source", "[ui][preview]")
 {
-    // Font needs only the tracked conversion dictionaries. No game configuration or display is loaded.
-    const auto assets = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets";
-    const auto oldPath = std::exchange(GameUtil::PATH(), assets.generic_string() + "/");
-    boost::scope::scope_exit restore([&] { GameUtil::PATH() = oldPath; });
-    UIRenderer::Drawing drawing;
-    auto recording = UIRenderer::getInstance()->record(drawing);
+    UiTestDrawing drawing;
     TestView screen(*this);
     auto* behind = screen.addChild<UiRegion>(UiRect{740, 350, 60, 60});
     behind->onClick([] { FAIL("Tap leaked through preview"); });

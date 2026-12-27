@@ -58,6 +58,7 @@ private:
     int selected_{ };
     std::optional<int> revealCard_;
     std::optional<int> revealHistory_;
+    std::optional<float> hiddenTierScroll_;
     struct Inspection
     {
         std::string key;

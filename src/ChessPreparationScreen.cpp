@@ -22,7 +22,6 @@
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
 #include "Save.h"
-#include "SystemSettings.h"
 #include "TextureManager.h"
 #include "UiGeometry.h"
 #include "UiChoiceList.h"
@@ -81,6 +80,12 @@ struct ChessPreparationScreen::LevelCard final : UiFocusGroup
     {
         setVisible(false);
         onHover([] {});
+    }
+
+    void hide()
+    {
+        setVisible(false);
+        if (screen.focusedChild() == this) screen.controls_->focus();
     }
 
     void show(UiRect anchor, ChessPreviewOverlay* overlay = nullptr)
@@ -319,8 +324,10 @@ struct ChessPreparationScreen::Guide : UiFocusGroup
     void draw() override { UIRenderer::getInstance()->draw(content); }
 };
 
-ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller)
-    : session_(session), controller_(controller)
+ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession& session, ChessGuiSessionAdapter& controller,
+    const SystemSettingsData& preferences)
+    : session_(session), controller_(controller), singleClickMovement_(preferences.preparationSingleClick),
+      guideStep_(preferences.preparationGuideSeen ? -1 : 0)
 {
     controls_ = addChild<UiFocusGroup>();
     addChild<Cards>(*this);
@@ -343,8 +350,6 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
             clearPointerInteraction();
             refreshRoster();
             touchInput_ = GameUtil::isMobileDevice();
-            singleClickMovement_ = SystemSettings::getInstance()->data().preparationSingleClick;
-            guideStep_ = SystemSettings::getInstance()->data().preparationGuideSeen ? -1 : 0;
             tipOffset_ = 0;
             rebuild();
         });
@@ -431,7 +436,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     guide_->content = { };
     controls_->focus();
     tooltip_.reset();
-    levelCard_->setVisible(false);
+    levelCard_->hide();
     equipmentPopover_->hide();
     popoverShield_->setVisible(false);
     previewPress_.reset();
@@ -2239,7 +2244,8 @@ void ChessPreparationScreen::finishGuide()
 UiAction ChessPreparationScreen::levelAction(UiRect anchor)
 {
     return [this, anchor](UiFlow ui) -> UiTask<> {
-        levelCard_->setVisible(false);
+        confirmation_.reset();
+        levelCard_->hide();
         if (touchInput_ && !hasKeyboardFocus())
         {
             ChessPreviewOverlay preview(anchor);
@@ -2691,6 +2697,7 @@ bool ChessPreparationScreen::turnPage(UiPoint at, int step)
 
 void ChessPreparationScreen::clearPointerInteraction()
 {
+    levelCard_->hide();
     tooltip_.reset();
     avatarDrag_.reset();
     previewPress_.reset();
@@ -2709,7 +2716,13 @@ bool ChessPreparationScreen::onNavigate(UiNavigation navigation)
 
 void ChessPreparationScreen::dismiss()
 {
-    if (levelCard_->getVisible() || tooltip_)
+    // Passive hints must never consume Back or leave a destructive action armed.
+    if (!confirmation_.armedKey.empty())
+    {
+        confirmation_.reset();
+        rebuild();
+    }
+    else if (levelCard_->getVisible())
         clearPreview();
     else if (equipmentPopover_->getVisible())
     {
@@ -2721,11 +2734,6 @@ void ChessPreparationScreen::dismiss()
     }
     else if (guideStep_ >= 0)
         finishGuide();
-    else if (!confirmation_.armedKey.empty())
-    {
-        confirmation_.reset();
-        rebuild();
-    }
     else if (page_.view == View::Piece && !page_.character.expanded())
         complete(0);
     else
@@ -2751,7 +2759,7 @@ void ChessPreparationScreen::dismissEquipmentPopover()
 
 void ChessPreparationScreen::clearPreview()
 {
-    levelCard_->setVisible(false);
+    levelCard_->hide();
     tooltip_.reset();
     if (popoverShield_->getVisible())
     {
@@ -2820,7 +2828,7 @@ void ChessPreparationScreen::previewControl(const Control& control)
 {
     if (openedFrom_ == control.bounds() && !hasKeyboardFocus()) return;
     const bool touch = touchInput_ && !hasKeyboardFocus();
-    if (guideStep_ >= 0 || popoverShield_->getVisible() || (avatarDrag_ && avatarDrag_->active)
+    if (guideStep_ >= 0 || replacementIncomingId_ >= 0 || popoverShield_->getVisible() || (avatarDrag_ && avatarDrag_->active)
         || (touch && (!previewPress_.active() || previewPress_.key != control.key))) return;
 
     if (control.equipmentId >= 0)
@@ -2833,7 +2841,7 @@ void ChessPreparationScreen::previewControl(const Control& control)
 void ChessPreparationScreen::previewEquipment(int id, UiRect anchor)
 {
     if (popoverShield_->getVisible() || id == dismissedPopoverId_) return;
-    levelCard_->setVisible(false);
+    levelCard_->hide();
     tooltip_.reset();
     dismissedPopoverId_ = -1;
     if (id != equipmentPopover_->equipmentId || !equipmentPopover_->getVisible()) equipmentPopover_->show(id, anchor);
