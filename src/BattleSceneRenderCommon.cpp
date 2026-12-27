@@ -3,6 +3,7 @@
 
 #include "BattleSceneRenderMath.h"
 #include "Camera.h"
+#include "Scene.h"
 #include "BattleVfxRenderer.h"
 #include "FileUtil.h"
 #include "Font.h"
@@ -13,6 +14,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -255,6 +257,112 @@ std::array<Pointf, 4> BattleSceneRenderCommon::fallenGroundCorners(
     return {center - x + y, center + x + y, center + x - y, center - x - y};
 }
 
+Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
+    const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs) const
+{
+    constexpr float tile = Scene::TILE_W;
+    constexpr int size = KysChess::BiomeKitScenePlan::kGridSize;
+    if (runs.empty() || center.z >= tile) return {};
+
+    // Map source pixels to the floor, then measure along the two wall normals.
+    // A span's extrema are at its ends even after rotation and projection.
+    Pointf dx, dy;
+    if (eye)
+    {
+        const auto quad = BattleSceneRenderCommon::fallenGroundCorners(pose, {}, 1, 1);
+        dx = quad[1] - quad[0];
+        dy = quad[3] - quad[0];
+    }
+    else
+    {
+        const auto angle = pose.classicAngle * M_PI / 180.0;
+        const float c = float(std::cos(angle)) * BattleSceneRenderCommon::FallenScale;
+        const float s = float(std::sin(angle)) * BattleSceneRenderCommon::FallenScale;
+        dx = {c, 2 * s};
+        dy = {-s, 2 * c};
+    }
+    const auto grid = [](Pointf p) { return FPoint{(p.x + p.y) * .5f, (p.y - p.x) * .5f}; };
+    const auto u = grid(dx), v = grid(dy);
+    FPoint low{}, high{};
+    for (auto run : runs)
+    {
+        const float y = run.y + .5f - height * .5f;
+        for (float x : {run.left + .5f - width * .5f, run.right - .5f - width * .5f})
+        {
+            const FPoint p{x * u.x + y * v.x, x * u.y + y * v.y};
+            low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+            high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+        }
+    }
+
+    // Expand wall cells by the silhouette's asymmetric reach. Painted Classic
+    // bases sit above their anchors. Paper masonry starts at the grid corner.
+    // Allow that offset only towards the floor side of the simulated contact.
+    struct Block { float left, top, right, bottom; };
+    std::vector<Block> blocks;
+    const auto at = grid(center - Pointf{size * tile, 0});
+    constexpr float padding = 2.f;
+    constexpr float half = tile * .5f + padding;
+    const float baseShift = eye ? tile * .5f : -KysChess::kClassicTileCenterOffsetPx;
+    const float minMove = std::min(0.f, baseShift) - padding;
+    const float maxMove = std::max(0.f, baseShift) + padding;
+    const float reach = std::max({-low.x, -low.y, high.x, high.y}) + half;
+    const int radius = int(std::ceil(2 * reach / tile)) + 1;
+    const int cx = int(std::round(at.x / tile)), cy = int(std::round(at.y / tile));
+    for (int y = std::max(0, cy - radius); y <= std::min(size - 1, cy + radius); ++y)
+        for (int x = std::max(0, cx - radius); x <= std::min(size - 1, cx + radius); ++x)
+        {
+            const auto& cell = plan.at(x, y);
+            if (cell.paperWallHeight <= 0 && !cell.paperRail.valid()) continue;
+            const float shift = eye && BattleSceneRenderMath::isBiomeKitCaveRock(cell) ? 0.f : baseShift;
+            const float a = x * tile + shift - at.x, b = y * tile + shift - at.y;
+            blocks.push_back({a - half - high.x, b - half - high.y, a + half - low.x, b + half - low.y});
+        }
+    if (std::ranges::none_of(blocks, [](const Block& b) {
+        return b.left < 0 && b.right > 0 && b.top < 0 && b.bottom > 0;
+    })) return {};
+
+    // The nearest free point lies on an expanded face or a corner. At each
+    // candidate X merge the blocked Y intervals and try their nearest ends.
+    std::ranges::sort(blocks, {}, &Block::top);
+    float best = std::numeric_limits<float>::max();
+    Pointf offset{};
+    const auto tryMove = [&](float x, float y) {
+        if (y < minMove - high.y || y > maxMove - low.y) return;
+        const float distance = x * x + y * y;
+        if (distance >= best) return;
+        best = distance;
+        offset = {x - y, x + y};
+    };
+    const auto tryColumn = [&](float x) {
+        if (x < minMove - high.x || x > maxMove - low.x || x * x >= best) return;
+        float top = 0, bottom = std::numeric_limits<float>::lowest();
+        for (const auto& b : blocks)
+        {
+            if (x <= b.left || x >= b.right) continue;
+            if (b.top >= bottom)
+            {
+                if (bottom > 0 || b.top >= 0) break;
+                top = b.top;
+            }
+            bottom = std::max(bottom, b.bottom);
+        }
+        if (top < 0 && bottom > 0)
+        {
+            tryMove(x, top);
+            tryMove(x, bottom);
+        }
+        else tryMove(x, 0);
+    };
+    tryColumn(0);
+    for (const auto& b : blocks)
+    {
+        tryColumn(b.left);
+        tryColumn(b.right);
+    }
+    return offset * (1.f - center.z / tile);
+}
+
 Pointf BattleFighterProjection::stepDirection(Pointf actor, Pointf heading) const
 {
     heading.normXYTo(1);
@@ -341,6 +449,7 @@ void BattleSceneRenderCommon::resolveContacts(std::span<const BattlePreparedActo
 
 void BattleSceneRenderCommon::prepareActorSprites(
     std::pmr::vector<BattlePreparedActorSprite>& out,
+    const KysChess::BiomeKitScenePlan& plan,
     const BattleSceneUnitStore& units,
     const std::unordered_map<int, int>& hurtFlashTimers,
     std::deque<BattleAttackEffect>& attackEffects,
@@ -398,7 +507,15 @@ void BattleSceneRenderCommon::prepareActorSprites(
             if (!tex->getTexture()) continue;
         }
 
-        const Pointf sortPos = units.presentationPosition(unit.id);
+        Pointf sortPos = units.presentationPosition(unit.id);
+        if (deadPose)
+        {
+            auto& cached = deadPose->placement;
+            if (!cached || cached->paper != isPaper || (cached->center - sortPos).norm() > 0)
+                cached = BattleFallenPose::Placement{sortPos, isPaper,
+                    view.fallenWallOffset(plan, sortPos, *deadPose, tex->w, tex->h, tex->fighterRuns())};
+            sortPos += cached->offset;
+        }
         Pointf pos = sortPos;
         if (!battleEnded && presentation.shake)
         {

@@ -544,7 +544,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
 
     std::pmr::vector<BattlePreparedActorSprite> preparedActors(frameMemory);
     ctx.common.prepareActorSprites(
-        preparedActors, ctx.sceneUnits, ctx.hurtFlashTimers, ctx.attackEffects, ctx.airTearing,
+        preparedActors, kitPlan, ctx.sceneUnits, ctx.hurtFlashTimers, ctx.attackEffects, ctx.airTearing,
         ctx.groundSlams, ctx.areaEffects, ctx.isFormationPreview, ctx.battleEnded);
 
     classic_shadow_casters_.clear();

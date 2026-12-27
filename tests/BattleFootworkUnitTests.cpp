@@ -279,6 +279,60 @@ TEST_CASE("Fallen fighters keep their impact pose and lie flat along their landi
     }
 }
 
+TEST_CASE("Fallen wall contact uses the painted silhouette and leaves the landing bearing fixed", "[battle][footwork]")
+{
+    KysChess::BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    const Pointf center{32 * 72, 32 * 72};
+    const BattleFallenPose pose({}, {1, -1}, {});
+    const BattleFighterProjection classic;
+    // Only the head reaches the wall. Empty canvas above the shoulders must not push the body.
+    const std::array<KysChess::FighterRun, 3> runs{{{40, 42, 58}, {69, 6, 18}, {10, 82, 94}}};
+    const auto move = [&](Pointf p, const BattleFighterProjection& view) {
+        return view.fallenWallOffset(plan, p, pose, 100, 80, runs);
+    };
+    CHECK(move(center, classic).norm() == 0);
+    for (int i = 24; i <= 40; ++i) plan.at(i, 31).paperWallHeight = 36;
+    CHECK(classic.fallenWallOffset(plan, center, pose, 100, 80, std::span(runs).first(2)).norm() == 0);
+    const auto offset = move(center, classic);
+    CHECK(offset.y > 0);
+    CHECK(offset.x == Catch::Approx(-offset.y));
+    CHECK(move(center + offset, classic).norm() < .001f);
+    CHECK(move(center + Pointf{0, 0, 36}, classic).norm() == 0);
+
+    const BattleFighterProjection paper{Pointf{0, -400, 200}, {1, 0}};
+    const BattleFighterProjection orbit{Pointf{400, 0, 200}, {0, 1}};
+    const auto floor = move(center, paper);
+    CHECK(floor.norm() > 0);
+    CHECK((move(center, orbit) - floor).norm() < .001f);
+    CHECK(move(center + floor, paper).norm() < .001f);
+    // The simulated center can stop half a tile closer than the visible Paper face.
+    const auto edge = center + Pointf{17.5f, -17.5f};
+    CHECK((edge + move(edge, paper) - center - floor).norm() < .001f);
+
+    // A continuous second wall cuts off the opposite end. Do not jump the barrier.
+    for (int i = 24; i <= 40; ++i) plan.at(i, 33).paperWallHeight = 36;
+    CHECK(move(center, classic).norm() == 0);
+}
+
+TEST_CASE("A fallen body can clear both walls of an inside corner", "[battle][footwork]")
+{
+    KysChess::BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    for (int i = 24; i <= 40; ++i)
+    {
+        plan.at(i, 31).paperWallHeight = 80;
+        plan.at(31, i).paperWallHeight = 80;
+    }
+    const BattleFighterProjection classic;
+    const BattleFallenPose pose({}, {-1, -1}, {});
+    const std::array<KysChess::FighterRun, 2> runs{{{5, 10, 90}, {75, 10, 90}}};
+    const Pointf center{32 * 72, 32 * 72};
+    const auto offset = classic.fallenWallOffset(plan, center, pose, 100, 80, runs);
+    CHECK(offset.y > std::abs(offset.x));
+    CHECK(classic.fallenWallOffset(plan, center + offset, pose, 100, 80, runs).norm() < .001f);
+}
+
 TEST_CASE("Camera projection and repeated draws leave stride progress alone", "[battle][footwork]")
 {
     const Pointf anchor{340, 570};

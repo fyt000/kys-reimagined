@@ -93,6 +93,8 @@ struct BattleFighterProjection
     std::optional<Pointf> eye;
     Pointf right{1, 0};
     Pointf forward() const { return {-right.y, right.x}; }
+    Pointf fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
+        const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs) const;
     Pointf stepDirection(Pointf actor, Pointf heading) const;
     Pointf contactOffset(const KysChess::FighterPose& pose, std::span<const KysChess::FighterRun> runs,
         int dx, int dy, Pointf actor, Pointf contact, Pointf direction, const BattleFootworkPose* motion = nullptr) const;
@@ -125,6 +127,7 @@ public:
 
     void prepareActorSprites(
         std::pmr::vector<BattlePreparedActorSprite>& out,
+        const KysChess::BiomeKitScenePlan& plan,
         const BattleSceneUnitStore& units,
         const std::unordered_map<int, int>& hurtFlashTimers,
         std::deque<BattleAttackEffect>& attackEffects,

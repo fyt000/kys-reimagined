@@ -1533,6 +1533,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     std::pmr::vector<BattlePreparedActorSprite> preparedActors(frameMemory);
     ctx.common.prepareActorSprites(
         preparedActors,
+        ctx.battleMap.biomeKitPlan(),
         ctx.sceneUnits,
         ctx.hurtFlashTimers,
         ctx.attackEffects,

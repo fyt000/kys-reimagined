@@ -33,6 +33,15 @@ struct BattleFallenPose
     int classicAngle{};
     Pointf direction;
     std::optional<Pointf> launch;
+
+    // The pose and arena are fixed once the slide ends. Camera orbits reuse this floor placement.
+    struct Placement
+    {
+        Pointf center;
+        bool paper;
+        Pointf offset;
+    };
+    mutable std::optional<Placement> placement;
 };
 
 struct BattleSceneUnitPresentationState
