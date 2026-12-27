@@ -259,7 +259,7 @@ void drawRingDetails(const BattleAttackEffect& effect, BattleWaveSample wave, Po
 }
 
 void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
-    const std::function<std::optional<Pointf>(Pointf)>& project)
+    const std::function<std::optional<Pointf>(Pointf)>& project, float widthScale, std::optional<float> pulseAge)
 {
     using namespace KysChess::Battle;
     if (!effect.WugongVfx || !isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight) return;
@@ -268,10 +268,11 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     const BattleVfxClip clip = ownWave ? *effect.WugongVfx->wave : battleCommonVfxClip(BattleCommonVfx::DefaultWave);
     if (clip.count <= 0 || clip.alpha <= 0.0f) return;
     const bool ring = effect.AttackForm == BattleAttackForm::Ring;
-    const auto wave = battleWaveSample(effect, clip, radius);
+    const auto wave = battleWaveSample(effect, clip, radius, pulseAge);
     const bool painted = ring && effect.WugongVfx->ring;
-    const float envelope = painted ? std::min({1.f, wave.progress * 9, (1 - wave.progress) * 9}) : 1.f;
-    const auto waveAlpha = static_cast<uint8_t>(std::round((painted ? effect.Tint.a : battleAttackRenderAlpha(effect))
+    const float envelope = pulseAge ? std::min(1.f, (1 - *pulseAge) * 1.6f)
+        : painted ? std::min({1.f, wave.progress * 9, (1 - wave.progress) * 9}) : 1.f;
+    const auto waveAlpha = static_cast<uint8_t>(std::round((painted || pulseAge ? effect.Tint.a : battleAttackRenderAlpha(effect))
         * envelope * std::clamp(clip.alpha, 0.0f, 1.0f)));
     if (waveAlpha == 0) return;
     auto* textures = TextureManager::getInstance();
@@ -279,12 +280,16 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     auto* texture = ownWave ? textures->getTexture(battleVfxGroupPath(effect.WugongVfx->id), frameIndex)
                             : textures->getTexture(BattleCommonVfxGroup, frameIndex);
     if (!texture) return;
+    if (scale_ == BattleVfxTextureScale::Game) texture = texture->atGameScale();
     texture->load();
     if (!texture->getTexture()) return;
     // The ribbon texture's bright ridge sits at u=0.5; the world mesh center matches the authoritative arc wavefront.
     constexpr int Columns = 4;
     constexpr int RingRows = 96;
-    const int rows = ring ? RingRows : 24;
+    // A volley can detonate dozens of small seals together. Subsample the
+    // same circle for pulses, keeping chord error below 0.35 world units.
+    const int stride = ring && pulseAge ? (radius <= 72 ? 3 : radius <= 160 ? 2 : 1) : 1;
+    const int rows = ring ? RingRows / stride : 24;
     static constexpr auto indices = [] {
         std::array<int, RingRows * Columns * 6> result{};
         BattleSceneRenderMath::writeGridIndices(Columns, RingRows, result);
@@ -301,7 +306,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     for (int column = 0; column <= Columns; ++column)
     {
         const float u = float(column) / Columns;
-        radii[column] = std::max(0.0f, radius + (u - .5f) * wave.width);
+        radii[column] = std::max(0.0f, radius + (u - .5f) * wave.width * widthScale);
         // Give the painted crest more pixels while keeping its center on the collision radius.
         const float sample = column == 1 ? .36f : column == 3 ? .64f : u;
         sourceX[column] = src.x + sample * src.w;
@@ -312,16 +317,20 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     const auto origin = effect.TravelOrigin + Pointf{0, 0, 2};
     // Rotate the geometry so UVs stay continuous across the texture seam in either direction.
     const float c = std::cos(wave.rotation), s = std::sin(wave.rotation);
+    // A straight ribbon wrapped around an instant hit would look like a target
+    // outline. Taper the two strokes at the seam without moving the contact ridge.
+    const bool taper = ring && pulseAge && !painted;
     for (int row = 0; row <= rows; ++row)
     {
         const float v = float(row) / rows;
-        const auto d = ringDirections[row];
+        const auto d = ringDirections[row * stride];
         const auto direction = ring ? Pointf{c * d.x - s * d.y, s * d.x + c * d.y}
             : battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v, effect.FanSlope);
+        const float width = .1f + 1.24f * d.y * d.y;
         const float sourceY = src.y + v * src.h;
         for (int column = 0; column <= Columns; ++column)
         {
-            const float radial = radii[column];
+            const float radial = taper ? std::max(0.f, radius + (radii[column] - radius) * width) : radii[column];
             const auto point = project(origin + Pointf{direction.x * radial, direction.y * radial});
             if (!point) return;
             const int index = row * (Columns + 1) + column;
@@ -330,8 +339,10 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
         }
     }
     const auto indexCount = static_cast<std::size_t>(rows * Columns * 6);
+    Color tint = pulseAge && !ownWave ? effect.Tint : Color{255, 255, 255};
+    tint.a = waveAlpha;
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_,
-        Color{255, 255, 255, waveAlpha}, std::span{indices}.first(indexCount));
+        tint, std::span{indices}.first(indexCount));
     if (painted) drawRingDetails(effect, wave, origin, radius, waveAlpha / 255.f, project);
 }
 
@@ -914,12 +925,12 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     const auto& mesh = actor_mesh_;
     const auto size = mesh.local.size();
     if (size == 0) return;
-    actor_destination_.resize(size);
+    destination_.resize(size);
     diffuse_.resize(size);
     scatter_.resize(size);
     if (nearClipCamera)
     {
-        actor_world_.resize(size);
+        world_.resize(size);
         actor_depths_.resize(size);
     }
     const float clipDepth = nearClipCamera ? (nearClipCamera->getNearPlane() + 1e-3f) : 0.0f;
@@ -939,13 +950,13 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
                 const auto position = base + Pointf{0, 0, mesh.local[i].z * spriteScale};
                 if (nearClipCamera)
                 {
-                    actor_world_[i] = position;
+                    world_[i] = position;
                     const float d = nearClipCamera->getDepth(position);
                     actor_depths_[i] = d;
                     if (d >= clipDepth)
                     {
                         anyInFront = true;
-                        actor_destination_[i] = project(position);
+                        destination_[i] = project(position);
                     }
                     else
                     {
@@ -954,7 +965,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
                 }
                 else
                 {
-                    actor_destination_[i] = project(position);
+                    destination_[i] = project(position);
                 }
                 diffuse_[i] = dark;
                 scatter_[i] = dark;
@@ -966,13 +977,13 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
             const auto position = base + Pointf{0, 0, mesh.local[i].z * spriteScale};
             if (nearClipCamera)
             {
-                actor_world_[i] = position;
+                world_[i] = position;
                 const float d = nearClipCamera->getDepth(position);
                 actor_depths_[i] = d;
                 if (d >= clipDepth)
                 {
                     anyInFront = true;
-                    actor_destination_[i] = project(position);
+                    destination_[i] = project(position);
                 }
                 else
                 {
@@ -981,7 +992,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
             }
             else
             {
-                actor_destination_[i] = project(position);
+                destination_[i] = project(position);
             }
             auto light = actor_light_column_.sample(position.z);
             light.diffuse.a = light.scatter.a = alpha;
@@ -995,15 +1006,13 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     if (!fades.empty())
         for (std::size_t i = 0; i < size; ++i)
             diffuse_[i].a = scatter_[i].a = static_cast<uint8_t>(
-                alpha * BattleSceneRenderMath::wallOpacityAt(fades, actor_destination_[i]));
+                alpha * BattleSceneRenderMath::wallOpacityAt(fades, destination_[i]));
     submitActor(texture, frameIndex, project, clipDepth, anyBehind, anyDiffuse, anyScatter, beforeDraw);
 }
 
 bool BattleLightingRenderer::drawFootwork(TextureWarpper& texture, const BattleFogOfWar& lighting,
     const BattleFootworkPose& motion, Pointf anchor, FPoint screenAnchor, const Camera* camera, ActorBatch batch)
 {
-    const auto& pose = *texture.fighterPose();
-    const auto pivot = pose.anchor(texture.dx, texture.dy);
     const auto right = camera ? camera->right() : Pointf{1, 0};
     const float clipDepth = camera ? camera->getNearPlane() + 1e-3f : 0.f;
     const auto project = [&](Pointf point) -> FPoint {
@@ -1015,19 +1024,13 @@ bool BattleLightingRenderer::drawFootwork(TextureWarpper& texture, const BattleF
     // Reuse the actor lighting grid and its scratch storage. Subdivide a
     // rigid dash more coarsely than the two independently moving boots.
     const float cell = motion.articulation ? 9.f : 16.f;
-    actor_mesh_.build({float(texture.w), float(texture.h)}, {pivot.x / pose.scale, pivot.y / pose.scale},
-        cell / pose.scale, texture.alphaBounds());
+    BattleSceneRenderCommon::buildFootworkMesh(actor_mesh_, texture, motion, cell, anchor, right);
     const auto size = actor_mesh_.local.size();
-    actor_destination_.resize(size);
-    actor_world_.resize(size);
+    destination_.resize(size);
+    world_.resize(size);
     actor_depths_.resize(size);
     diffuse_.resize(size);
     scatter_.resize(size);
-    for (auto& p : actor_mesh_.local)
-    {
-        const auto local = motion.transform({p.x * pose.scale, -p.z * pose.scale});
-        p = anchor + right * local.x - Pointf{0, 0, local.y};
-    }
     bool visible = false;
     const auto alpha = batch.color.a;
     for (int pass = motion.echo > .006f ? 2 : 0; pass >= 0; --pass)
@@ -1037,13 +1040,13 @@ bool BattleLightingRenderer::drawFootwork(TextureWarpper& texture, const BattleF
         bool anyInFront{}, anyBehind{}, anyDiffuse{}, anyScatter{};
         for (std::size_t i = 0; i < size; ++i)
         {
-            const auto p = actor_world_[i] = actor_mesh_.local[i] - trail;
+            const auto p = world_[i] = actor_mesh_.local[i] - trail;
             if (camera) actor_depths_[i] = camera->getDepth(p);
             if (camera && actor_depths_[i] < clipDepth) anyBehind = true;
             else
             {
                 anyInFront = true;
-                actor_destination_[i] = project(p);
+                destination_[i] = project(p);
             }
             if (lit)
             {
@@ -1068,7 +1071,7 @@ bool BattleLightingRenderer::submitActor(TextureWarpper& texture, int frameIndex
     const ActorBatch* batch)
 {
     const auto& mesh = actor_mesh_;
-    std::span<const FPoint> drawDest = actor_destination_;
+    std::span<const FPoint> drawDest = destination_;
     std::span<const FPoint> baseSource = mesh.source;
     std::span<const Color> drawDiffuse = diffuse_;
     std::span<const Color> drawScatter = scatter_;
@@ -1077,7 +1080,7 @@ bool BattleLightingRenderer::submitActor(TextureWarpper& texture, int frameIndex
     if (clip)
     {
         KysChess::clipLitMeshToNearPlane(
-            actor_world_, actor_depths_, mesh.source, diffuse_, scatter_, mesh.indices,
+            world_, actor_depths_, mesh.source, diffuse_, scatter_, mesh.indices,
             clipDepth, project,
             clipped_destination_, clipped_source_, clipped_diffuse_, clipped_scatter_, clipped_indices_);
         if (clipped_indices_.empty()) return false;
@@ -1100,10 +1103,10 @@ bool BattleLightingRenderer::submitActor(TextureWarpper& texture, int frameIndex
     const auto offsetSource = [&](FPoint origin) -> std::span<const FPoint> {
         const float density = static_cast<float>(texture.pixelsPerUnit);
         if (density == 1.0f && origin.x == 0.0f && origin.y == 0.0f) return baseSource;
-        actor_source_.resize(baseSource.size());
+        source_.resize(baseSource.size());
         for (std::size_t i = 0; i < baseSource.size(); ++i)
-            actor_source_[i] = {baseSource[i].x * density + origin.x, baseSource[i].y * density + origin.y};
-        return actor_source_;
+            source_[i] = {baseSource[i].x * density + origin.x, baseSource[i].y * density + origin.y};
+        return source_;
     };
     const int resolvedFrame = (frameIndex >= 0 && frameIndex < texture.count && texture.getTexture(frameIndex))
         ? frameIndex : 0;
@@ -1258,7 +1261,8 @@ void drawHealRisingPlusOverlay(Pointf anchor, float scale, int frame, int durati
     }
 }
 
-void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
+void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale,
+    BattleVfxTextureScale textures)
 {
     auto* group = TextureManager::getInstance()->getTextureGroup(BattleCommonVfxGroup);
     for (const auto& sprite : sprites)
@@ -1275,9 +1279,13 @@ void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf ancho
         {
             const int index = info.start + localFrame;
             if (index >= 0 && index < group->getTextureCount())
-                drawBattleVfxSpriteTexture(group->group_[index], info.scale, info.alpha,
+            {
+                auto* texture = group->group_[index];
+                if (textures == BattleVfxTextureScale::Game) texture = texture->atGameScale();
+                drawBattleVfxSpriteTexture(texture, info.scale, info.alpha,
                     anchor + sprite.offset * scale, sprite.scale * scale, 0, 1,
                     sprite.clip == BattleCommonVfx::CueHeal ? sprite.alpha * .52f : sprite.alpha);
+            }
         }
         if (sprite.clip == BattleCommonVfx::CueHeal)
         {

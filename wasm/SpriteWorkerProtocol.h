@@ -16,6 +16,7 @@ struct Request
     bool extractWhiteAlpha;
     int pixelsPerUnit;
     std::uint32_t candidateCount;
+    bool compact;
 };
 
 // Followed by tightly packed RGBA32 rows and an optional one-byte-per-pixel mask.

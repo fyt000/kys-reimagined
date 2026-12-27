@@ -42,6 +42,9 @@ struct SpriteRawSource
     bool computeShadowFootprint{};
     bool extractWhiteAlpha{};
     int pixelsPerUnit = 1;
+    // Retain one texel per game unit for small on-screen fighters and effects.
+    bool compact{};
+    int outputDensity() const { return compact ? 1 : pixelsPerUnit; }
 };
 
 // Thread-safe CPU decode: PNG/WebP use stateless direct decoders; other formats fall back to mutex-serialized SDL_image.

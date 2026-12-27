@@ -1,6 +1,7 @@
 #include "BattleAtmosphere.h"
 #include "ChessBattleMapDefinition.h"
 #include "BattleAtmosphereRenderer.h"
+#include "BattleSceneRenderCommon.h"
 #include "BattleSceneRenderMath.h"
 #include "BattlefieldData.h"
 #include "BiomeKit.h"
@@ -16,6 +17,100 @@
 #include <string_view>
 
 using namespace KysChess;
+
+TEST_CASE("Software outdoor masks preserve clear ground and cap overlapping shadows", "[battle][atmosphere][swarm]")
+{
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> pixels{
+        SDL_CreateSurface(4, 2, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(pixels);
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer{
+        SDL_CreateSoftwareRenderer(pixels.get()), SDL_DestroyRenderer};
+    auto* r = renderer.get();
+    REQUIRE(r);
+    REQUIRE(SDL_SetRenderDrawColor(r, 255, 255, 255, 0));
+    REQUIRE(SDL_RenderClear(r));
+    REQUIRE(SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND));
+    for (int x = 1; x < 4; ++x)
+    {
+        const SDL_FRect strip{float(x), 0, float(4 - x), 2};
+        REQUIRE(SDL_SetRenderDrawColor(r, 0, 0, 0, x == 3 ? 255 : 128));
+        REQUIRE(SDL_RenderFillRect(r, &strip));
+    }
+    REQUIRE(BattleAtmosphereRenderer::tintShadowMask(r, SDL_BLENDMODE_BLEND, {100, 120, 140, 255}));
+    REQUIRE(SDL_FlushRenderer(r));
+    constexpr std::array expected{SDL_Color{255, 255, 255}, SDL_Color{177, 187, 197},
+                                  SDL_Color{139, 154, 169}, SDL_Color{100, 120, 140}};
+    for (int x = 0; x < 4; ++x)
+    {
+        SDL_Color actual{};
+        REQUIRE(SDL_ReadSurfacePixel(pixels.get(), x, 0, &actual.r, &actual.g, &actual.b, &actual.a));
+        CHECK(std::abs(int(actual.r) - expected[x].r) <= 2);
+        CHECK(std::abs(int(actual.g) - expected[x].g) <= 2);
+        CHECK(std::abs(int(actual.b) - expected[x].b) <= 2);
+    }
+}
+
+TEST_CASE("Scrolling outdoor light sources keep their world phase and ground anchors", "[battle][atmosphere][swarm]")
+{
+    const auto profile = BattleAtmosphere::profileForOutdoor(BiomeThemeOverride::SpringBamboo);
+    CHECK(profile.preset == BattleAtmospherePreset::BambooHermitage);
+    CHECK(BattleAtmosphere::profileForOutdoor(BiomeThemeOverride::SanctumGauntlet).preset
+        == BattleAtmospherePreset::SanctumGorge);
+    const Pointf scroll{126, -47};
+    const Pointf lamp{2190, 1064};
+    const Pointf tree{2346, 1185};
+    auto view = [&](Pointf origin) {
+        const std::array props{
+            BattleOutdoorProp{{BiomeKitPack::ChessHubs, ChessHubKitSprite::kSnowCampfire}, lamp - origin, .8f},
+            BattleOutdoorProp{{BiomeKitPack::SharedNature, NatureKitSprite::kTreeBamboo}, tree - origin, .74f},
+        };
+        std::vector<BattleCastShadow> shadows;
+        BattleAtmosphere::buildOutdoorShadows(props, profile, shadows);
+        REQUIRE(shadows.size() == 2);
+        CHECK(shadows[0].light == StageLight::Hearth);
+        CHECK(shadows[1].light == StageLight::Canopy);
+        std::vector<BattleGroundQuad> pools, shafts;
+        BattleAtmosphere::buildStageLights(shadows, profile, 18, pools, shafts, std::nullopt, origin);
+        REQUIRE(pools.size() == 2);
+        REQUIRE(shafts.size() == 1);
+        CHECK(std::abs((pools[0].wx[0] + pools[0].wx[2]) * .5f + origin.x - lamp.x) < .001f);
+        CHECK(std::abs((pools[0].wy90[0] + pools[0].wy90[2]) * .25f + origin.y - lamp.y) < .001f);
+        return pools;
+    };
+    const auto before = view({}), after = view(scroll);
+    for (int i : {0, 1})
+    {
+        CHECK(before[i].color.a == after[i].color.a);
+        CHECK(std::abs(before[i].wx[0] - after[i].wx[0] - scroll.x) < .001f);
+        CHECK(std::abs(before[i].wy90[0] - after[i].wy90[0] - scroll.y * 2) < .001f);
+    }
+}
+
+TEST_CASE("Scaled left-facing casts mirror both sole marks without reflecting the sun", "[battle][atmosphere][swarm]")
+{
+    int token{};
+    BattleFighterShadow pose{.texture = reinterpret_cast<SDL_Texture*>(&token),
+        .source = {0, 0, 80, 120}, .region = {-30, -110, 80, 120},
+        .ground = {FPoint{7, 4}, FPoint{31, -4}}, .lift = 6,
+        .contact = {0, 12, 1, .72f, {24, -8}, {24, -8}, {0, 1}}};
+    for (bool flip : {false, true})
+    {
+        const auto caster = pose.classic({200, 300}, false, 1, .5f, flip);
+        CHECK(caster.footX == (flip ? 196.5f : 203.5f));
+        CHECK(caster.footY == 302.f);
+        CHECK(caster.dx == (flip ? 25 : 15));
+        CHECK(caster.contact.otherGround.x == (flip ? -12 : 12));
+        CHECK(caster.contact.otherSole.y == -4);
+        CHECK(caster.contact.halfWidth == 6.f);
+        CHECK(caster.altitude == 3.f);
+        std::vector<SDL_Vertex> vertices;
+        std::vector<int> indices;
+        BattleAtmosphere::appendClassicSilhouetteQuad({225, 45}, caster, false, 80, 120, 720, 480, vertices, indices);
+        REQUIRE_FALSE(vertices.empty());
+        CHECK(vertices.front().tex_coord.x == (flip ? 1.f : 0.f));
+        CHECK(vertices.front().position.x > caster.footX - caster.dx);
+    }
+}
 
 TEST_CASE("Two planted soles stay in the cast mesh as the sun turns", "[battle][atmosphere][fighter]")
 {

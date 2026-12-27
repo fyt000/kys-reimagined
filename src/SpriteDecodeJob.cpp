@@ -43,7 +43,8 @@ EM_JS(void, sprite_worker_cancel, (int id), {
 int submitRequest(SpriteRawSource& source)
 {
     const SpriteWorker::Request header{source.trimTransparent, source.fightSprite, source.computeShadowFootprint,
-        source.extractWhiteAlpha, source.pixelsPerUnit, static_cast<std::uint32_t>(source.candidates.size())};
+        source.extractWhiteAlpha, source.pixelsPerUnit, static_cast<std::uint32_t>(source.candidates.size()),
+        source.compact};
     // The JS bridge gathers these borrowed wasm32 spans into one transferable
     // buffer before returning. Keep the original candidates for crash fallback.
     boost::container::small_vector<unsigned, 8> parts;

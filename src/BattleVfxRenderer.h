@@ -5,6 +5,9 @@
 #include "BattleSceneRenderMath.h"
 #include "BattleWugongVfx.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <deque>
 #include <functional>
 #include <memory_resource>
@@ -69,16 +72,21 @@ private:
     size_t next_{};
 };
 
+enum class BattleVfxTextureScale { Native, Game };
+
 class BattleWaveRenderer
 {
 public:
-    explicit BattleWaveRenderer(std::pmr::memory_resource* frameMemory)
-        : destination_(frameMemory), source_(frameMemory) {}
+    explicit BattleWaveRenderer(std::pmr::memory_resource* frameMemory,
+        BattleVfxTextureScale scale = BattleVfxTextureScale::Native)
+        : destination_(frameMemory), source_(frameMemory), scale_(scale) {}
 
-    void draw(const BattleAttackEffect& effect, const std::function<std::optional<Pointf>(Pointf)>& project);
+    void draw(const BattleAttackEffect& effect, const std::function<std::optional<Pointf>(Pointf)>& project,
+        float widthScale = 1.f, std::optional<float> pulseAge = {});
 
 private:
     std::pmr::vector<FPoint> destination_, source_;
+    BattleVfxTextureScale scale_;
 };
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
@@ -104,6 +112,40 @@ public:
     };
     bool drawFootwork(TextureWarpper& texture, const BattleFogOfWar& lighting, const BattleFootworkPose& motion,
         Pointf anchor, FPoint screenAnchor, const Camera* camera, ActorBatch batch);
+
+    // Sample the same floor texels as the base pass. The reflected light then
+    // retains the material's color and grain even under a dense volley.
+    void drawGround(Texture* floor, const BattleFogOfWar& lighting, Pointf low, Pointf high,
+        const auto& project, const auto& texel)
+    {
+        if (!lighting.hasLightInBounds(low, high, true)) return;
+        const int columns = std::max(1, int(std::ceil((high.x - low.x) / 32)));
+        const int rows = std::max(1, int(std::ceil((high.y - low.y) / 32)));
+        const int vertexCount = (columns + 1) * (rows + 1);
+        world_.resize(vertexCount);
+        destination_.resize(vertexCount);
+        source_.resize(vertexCount);
+        const std::array gridSize{columns, rows};
+        if (ground_grid_size_ != gridSize)
+        {
+            ground_indices_.resize(columns * rows * 6);
+            BattleSceneRenderMath::writeGridIndices(columns, rows, ground_indices_);
+            ground_grid_size_ = gridSize;
+        }
+        for (int row = 0; row <= rows; ++row)
+        {
+            const float y = std::lerp(low.y, high.y, float(row) / rows);
+            for (int column = 0; column <= columns; ++column)
+            {
+                const int index = row * (columns + 1) + column;
+                const float x = std::lerp(low.x, high.x, float(column) / columns);
+                world_[index] = {x, y, 0};
+                destination_[index] = project(x, y);
+                source_[index] = texel(x, y);
+            }
+        }
+        drawSurface(floor, lighting, world_, destination_, source_, ground_indices_, true);
+    }
 
     void drawSurface(Texture* texture, const BattleFogOfWar& lighting,
         std::span<const Pointf> world, std::span<const FPoint> destination,
@@ -136,10 +178,11 @@ private:
 
     BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
     BattleFogOfWar::ActorLightColumn actor_light_column_;
-    std::vector<Pointf> actor_world_;
+    std::vector<Pointf> world_;
     std::vector<float> actor_depths_;
-    std::vector<FPoint> actor_destination_;
-    std::vector<FPoint> actor_source_;
+    std::vector<FPoint> destination_, source_;
+    std::vector<int> ground_indices_;
+    std::array<int, 2> ground_grid_size_{};
     std::vector<Color> diffuse_, scatter_;
     std::vector<FPoint> clipped_destination_;
     std::vector<FPoint> clipped_source_;
@@ -152,6 +195,7 @@ TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame);
 
 void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float scale = 1.0f,
     float angle = 0.0f, float reveal = 1.0f, float alpha = 1.0f);
-void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale = 1.0f);
+void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale = 1.0f,
+    BattleVfxTextureScale textures = BattleVfxTextureScale::Native);
 
 #endif // KYS_SRC_BATTLE_VFX_RENDERER_H

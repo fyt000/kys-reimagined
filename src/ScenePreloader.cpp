@@ -1,4 +1,5 @@
 #include "ScenePreloader.h"
+#include "Audio.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
@@ -192,11 +193,11 @@ void drawLoadProgress(const LoadQueue& loads, UiRect track, int labelX, int labe
 class PreloadPrompt : public Widget
 {
 public:
-    PreloadPrompt(std::string message, const LoadQueue& loads, bool standalone) :
+    PreloadPrompt(std::string message, const LoadQueue& loads, bool standalone, std::string_view tip) :
         // During travel, keep the last complete world frame until the new map is ready.
         Widget(standalone ? UiLayer::World : UiLayer::Overlay), message_(std::move(message)),
         loads_(loads), top_(standalone ? 293 : 566), delay_(standalone ? 0 : LoadingGraceFrames),
-        tip_(KysChess::chessLoadingTips()[nextTipIndex_++ % KysChess::chessLoadingTips().size()]) {}
+        tip_(tip.empty() ? KysChess::chessLoadingTips()[nextTipIndex_++ % KysChess::chessLoadingTips().size()] : tip) {}
 
     void draw() override
     {
@@ -273,7 +274,7 @@ namespace
 class StageUpload
 {
 public:
-    StageUpload() { atlas_.beginBatch(); }
+    explicit StageUpload(const LoadQueue& loads) { atlas_.beginBatch(loads.compactBattle()); }
     ~StageUpload() { atlas_.finishPreloadFrame(false); }
 private:
     SpriteAtlas& atlas_ = Engine::getInstance()->spriteAtlas();
@@ -314,7 +315,7 @@ UiTask<bool> loadAnimation(LoadQueue& loads, TextureWarpper& texture, bool white
         if (!loads.running() || textureReady(texture, whiteMask)) co_return;
         // Keep authored indices even if frame zero is the last to finish.
         // publishAnimation validates the contiguous prefix after upload.
-        StageUpload upload;
+        StageUpload upload(loads);
         TextureWarpper::stageFrame(staged, static_cast<int>(slot), decoded, optional);
     });
     if (!loads.running()) co_return false;
@@ -337,7 +338,7 @@ SpriteDecoder::SharedFrame* sharedFrame(SpriteDecoder& decoder, TextureWarpper& 
 
 bool sameFrame(const TextureWarpper& owner, const SpriteRawSource& source)
 {
-    if (owner.pixelsPerUnit != source.pixelsPerUnit ||
+    if (owner.pixelsPerUnit != source.outputDensity() || owner.compact() != source.compact ||
         TextureGroup::isFightGroup(owner.group_info_->path) != source.fightSprite) return false;
     const auto original = owner.readPrimarySource(false);
     return original && original->candidates.size() == 1 &&
@@ -391,10 +392,17 @@ UiTask<bool> loadTexture(LoadQueue& loads, TextureWarpper& texture, bool mask, b
         if (!loads.running() || textureReady(texture, mask)) co_return true;
         SpriteDecodeJob job(std::move(*source));
         auto decoded = co_await job.take(loads.checkpoint());
+        // An atlas midway through a strip upload cannot accept placements.
+        // Finish the active band before a parallel crowd decode opens another page.
+        if (loads.compactBattle() && Engine::getInstance()->spriteAtlas().uploadingPage())
+        {
+            co_await flushTo(loads, 0);
+            if (!loads.running()) co_return true;
+        }
         if (!loads.failedAsset().empty() || textureReady(texture, mask)) co_return true;
         if (decoded.rgba)
         {
-            StageUpload upload;
+            StageUpload upload(loads);
             texture.applyPrimaryDecoded(decoded, optional);
             co_return textureReady(texture, mask);
         }
@@ -479,6 +487,21 @@ UiTask<void> LoadQueue::run()
         if (running()) co_await runNext();
     }
     if (complete()) Engine::getInstance()->spriteAtlas().releaseStagingMemory();
+}
+
+void LoadQueue::addBattleAudio(const std::string& label, BattleAudio kind, int id)
+{
+    if (id < 0) return;
+    add(label, [kind, id, label](LoadQueue& loads) -> UiTask<void> {
+        auto* audio = Audio::getInstance();
+        auto state = audio->preloadBattleAudio(kind, id);
+        while (state == AssetReadiness::Loading)
+        {
+            co_await UiLoop::current().nextAnimationTick();
+            state = audio->preloadBattleAudio(kind, id);
+        }
+        if (state == AssetReadiness::Failed) loads.fail(std::format("{} {}", label, id));
+    });
 }
 
 void LoadQueue::addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy)
@@ -578,6 +601,10 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
             }
         }
         auto selection = filterGroupTextures(metadata->group_, spriteFilter);
+        const auto& path = metadata->info_.path;
+        if (loads.compactBattle() && (TextureGroup::isFightGroup(path) || TextureGroup::isBattleVfxGroup(path)))
+            for (auto*& frame : selection)
+                if (frame && frame->hasImage) frame = frame->atGameScale();
         if (!spriteFilter)
         {
             for (bool headOnRight : {false, true})
@@ -592,19 +619,19 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
     });
 }
 
-UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message)
+UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message, std::string tip)
 {
     if (loads.running())
     {
-        PreloadPrompt prompt(std::move(message), loads, ui.location() != nullptr);
+        PreloadPrompt prompt(std::move(message), loads, ui.location() != nullptr, tip);
         auto display = ui.open(prompt);
         co_await loads.waitFor();
     }
     if (!loads.failedAsset().empty()) co_await showLoadFailure(ui, loads.failedAsset());
 }
 
-UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message)
+UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message, std::string tip)
 {
-    co_await boost::cobalt::join(loads.run(), waitForLoading(ui, loads, std::move(message)));
+    co_await boost::cobalt::join(loads.run(), waitForLoading(ui, loads, std::move(message), std::move(tip)));
 }
 }

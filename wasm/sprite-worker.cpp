@@ -36,6 +36,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int decode_sprite(int id, const std::uint8_t* da
         source.computeShadowFootprint = req.computeShadowFootprint;
         source.extractWhiteAlpha = req.extractWhiteAlpha;
         source.pixelsPerUnit = req.pixelsPerUnit;
+        source.compact = req.compact;
         if (req.pixelsPerUnit != 1 && req.pixelsPerUnit != 2) return 0;
         DecodedSpriteSurface decoded;
 

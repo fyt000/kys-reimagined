@@ -208,6 +208,7 @@ public:
     void setRenderTarget(Texture* t) const { SDL_SetRenderTarget(renderer_, t); }
 
     Texture* getRenderTarget() const { return SDL_GetRenderTarget(renderer_); }
+    bool softwareRenderer() const { return software_renderer_; }
 
     void resetRenderTarget() const { setRenderTarget(nullptr); }
 

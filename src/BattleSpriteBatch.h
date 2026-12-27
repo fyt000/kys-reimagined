@@ -1,0 +1,36 @@
+#pragma once
+
+#include "Engine.h"
+
+#include <span>
+#include <vector>
+
+namespace BattleSceneRenderMath { struct WallFade; }
+
+struct BattleWallShading
+{
+    std::span<const BattleSceneRenderMath::WallFade> contacts;
+    float anchorX{};
+    float tileWidth = 36.f;
+    float left = 1.f;
+    float right = 1.f;
+};
+
+// A batch is a contiguous run of one atlas page in painter order. Colored
+// geometry, direct draws and target changes must respect the same ordering.
+class BattleSpriteBatch
+{
+public:
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+
+    void bind(Texture* texture);
+    void flush();
+    void append(Texture* texture, std::span<const SDL_Vertex> mesh, std::span<const int> triangles);
+    // Callers may deform or light the returned vertices before the next submission.
+    std::span<SDL_Vertex> sprite(Texture* texture, Rect source, SDL_FRect bounds, Color tint,
+        bool flip = false, const BattleWallShading& shading = {});
+
+private:
+    Texture* page_{};
+};

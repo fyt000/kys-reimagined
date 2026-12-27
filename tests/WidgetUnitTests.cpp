@@ -76,6 +76,36 @@ TEST_CASE_METHOD(MemoryUi, "Keyboard and gamepad shortcuts are distinct and run 
     CHECK(frames == 2);
 }
 
+TEST_CASE_METHOD(MemoryUi, "A real-time button press preserves an active steering drag", "[ui][pointer][swarm]")
+{
+    struct Screen : TestView
+    {
+        using TestView::TestView;
+        int presses{};
+        bool onButtonInput(ShortcutKey code, bool pressed, bool repeated) override
+        {
+            if (code != ShortcutKey(SDLK_SPACE) && code != ShortcutKey(SDL_GAMEPAD_BUTTON_SOUTH)) return false;
+            if (pressed && !repeated) ++presses;
+            return true;
+        }
+    } screen(*this);
+    screen.setFrame({0, 0, 200, 100});
+    auto presentation = ui.open(screen);
+    pointer(screen, PointerPhase::ButtonDown, {70, 35});
+    REQUIRE(screen.hasPointerCapture());
+    key(screen, SDLK_SPACE, SDL_EVENT_KEY_DOWN);
+    auto again = keyEvent(SDLK_SPACE, true);
+    again.key.repeat = true;
+    screen.dispatchInput(again);
+    key(screen, SDLK_SPACE);
+    gamepad(screen, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    gamepad(screen, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    CHECK(screen.presses == 2);
+    CHECK(screen.confirms == 0);
+    CHECK(screen.pointerCancels == 0);
+    CHECK(screen.hasPointerCapture());
+}
+
 TEST_CASE_METHOD(MemoryUi, "Only a complete tap reaches the first bound ancestor once", "[ui][coroutine][pointer][popup_text]")
 {
     TestView popup(*this);

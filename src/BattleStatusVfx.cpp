@@ -191,19 +191,19 @@ std::pmr::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId, std::pmr:
     for (const auto* active : {primary, unit.pulses[3] ? &*unit.pulses[3] : nullptr})
     {
         if (!active) continue;
-        const int age = frame_ - active->start;
-        const auto style = appearance(active->clip);
-        // Hold full brightness until the final four frames; anchor over the unit body rather than floating above the head.
-        Pointf offset = style.offset;
-        float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
-        if (active->clip == BattleCommonVfx::CueHeal)
-        {
-            // Rise gently from feet upward through the character's torso without double-fading the baked tail.
-            const float progress = static_cast<float>(age) / static_cast<float>(std::max(1, style.durationFrames));
-            offset.y -= progress * 14.0f;
-            fade = std::min(1.0f, (style.durationFrames - age) / 3.0f);
-        }
-        out.push_back({active->clip, age, offset, style.scale, fade, style.durationFrames});
+        out.push_back(pulseSprite(active->clip, frame_ - active->start));
     }
     return out;
+}
+
+BattleVfxSprite BattleStatusVfx::pulseSprite(BattleCommonVfx clip, int age, int duration)
+{
+    const auto style = appearance(clip);
+    if (!duration) duration = style.durationFrames;
+    const bool heal = clip == BattleCommonVfx::CueHeal;
+    auto offset = style.offset;
+    // Lift the healing swirl through the torso without double-fading its baked tail.
+    if (heal) offset.y -= float(age) / duration * 14.f;
+    const float fade = std::min(1.f, (duration - age) / (heal ? 3.f : 4.f));
+    return {clip, age, offset, style.scale, fade, duration};
 }

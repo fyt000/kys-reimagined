@@ -1,0 +1,258 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+namespace KysChess::Swarm
+{
+// IDs are stable indices in the run profile. Art and item IDs refer to the shared game catalog.
+enum class Art { Fist, Swords, Blade, Venom, Meridians, Bell, Frost, Dragon, Stars, Flames, Staff, Thunder, Count };
+enum class Counter { Edge, Mirror, Quake, Count };
+enum class Manual { Force, Haste, Reach, Insight, Volley, Tenacity, Step, Vitality, Magnet, Breath, Precision, Fortune, Count };
+enum class Relic
+{
+    Thorn, Jade, Needle, Bow, Wine, Snow, Fire, Robe, Blade, Pearl, Drum, Gourd,
+    Key, Signet, Horse, IceWine, Twins, Pill, Count
+};
+enum class Hero { Wanderer, Swordsman, Healer, Fox, Prince, Maiden, Beggar, Master, Count };
+enum class Stage { Bamboo, Peach, Summit, Snow, Sanctum, Palace, Count };
+enum class Tier { Story, Normal, Veteran, Abyss, Count };
+enum class Perk { Vigor, Might, Footwork, Learning, Renewal, Destiny, Count };
+enum class Feat
+{
+    First, Hunter, Pilgrim, Collector, Mastery, Survivor, Vanquisher, Nightmare, Scholar, Flawless,
+    Explorer, Conqueror, Count
+};
+
+constexpr int id(auto key) { return static_cast<int>(key); }
+
+template<class Key, class Value>
+using Table = std::array<Value, id(Key::Count)>;
+
+constexpr int ArtLimit = 4;
+constexpr int ManualLimit = 5;
+constexpr int RelicLimit = 6;
+constexpr int ArtMax = 5;
+constexpr int ManualMax = 3;
+constexpr int PerkMax = 5;
+constexpr int TickRate = 60;
+constexpr int ticks(float seconds) { return static_cast<int>(seconds * TickRate + .5f); }
+
+struct ArtInfo
+{
+    int magic;
+    int icon;
+    const char* description;
+    Manual pair;
+    const char* ultimate;
+    const char* bonus;
+    float delay;
+    int power;
+
+    int damageAt(int rank) const { return int(power * (1 + (rank - 1) * .38f)); }
+    int cooldownAt(int rank, float rate) const { return ticks(delay * (1 - (rank - 1) * .055f) / rate); }
+};
+
+inline constexpr Table<Art, ArtInfo> Arts{{
+    {109, 112, "連拳震退前方敵人，拳風穿透人群", Manual::Force, "一拳破陣", "拳勁炸裂，波及四周", .52f, 25},
+    {47, 114, "劍氣貫穿最近的敵人", Manual::Haste, "萬劍歸宗", "劍氣折返，再斬一次", .72f, 22},
+    {67, 136, "回身橫斬，劈開近身敵人", Manual::Reach, "飛狐踏雪", "刀光連斬兩圈", 1.18f, 30},
+    {3, 110, "向敵群投毒，留下持續傷人的瘴氣", Manual::Insight, "萬毒歸心", "瘴氣隨身，劇毒傷害加倍", 1.24f, 12},
+    {49, 113, "指力扇射，分擊多個方向", Manual::Volley, "六脈齊發", "每道指力分裂追擊", .85f, 21},
+    {79, 175, "金鈴繞身飛舞，撞擊沿途敵人", Manual::Tenacity, "玉女天羅", "外圈多一重逆旋金鈴", .23f, 17},
+    {5, 108, "寒氣擴散，緩速周圍敵人", Manual::Step, "冰封千里", "凝霜定身，寒氣範圍擴大", 1.72f, 22},
+    {26, 86, "掌力直撲遠敵，撞出一條血路", Manual::Vitality, "亢龍有悔", "雙龍並行，重創強敵", 1.1f, 40},
+    {88, 65, "牽引四周敵人，吸取生命", Manual::Magnet, "星河倒轉", "吸取後震散敵人及飛矢", 2.25f, 28},
+    {66, 135, "向四面八方射出烈焰飛刀", Manual::Breath, "燎原千里", "飛刀沿途留下火海", 1.48f, 24},
+    {80, 167, "棍影在近敵間連擊，逐次增傷", Manual::Precision, "天下無狗", "跳躍次數翻倍，末擊爆裂", .96f, 25},
+    {28, 133, "落雷優先轟擊強敵，引發衝擊波", Manual::Fortune, "九霄雷動", "三道落雷連環轟擊", 1.60f, 44},
+}};
+
+struct CounterInfo
+{
+    int magic;
+    const char* name;
+    const char* description;
+};
+
+inline constexpr Table<Counter, CounterInfo> Counters{{
+    {Arts[id(Art::Blade)].magic, "回鋒", "借近身一擊，向前斬出刀氣。優先瞄準範圍內的強敵。"},
+    {97, "返星", "借飛來的暗器，展開氣環。環上碰到的暗器會循原路反擊。"},
+    {92, "震地", "借落地的重擊，震退四周敵人。尋常敵人會短暫暈眩。"},
+}};
+
+struct ItemInfo
+{
+    int item;
+    const char* description;
+};
+
+inline constexpr Table<Manual, ItemInfo> Manuals{{
+    {83, "每重傷害 +18%"},
+    {67, "每重出招速度 +16%"},
+    {75, "每重招式範圍 +15%"},
+    {80, "每重閱歷 +18%"},
+    {72, "每重多一枚飛彈或一段連擊"},
+    {85, "每重受傷減少 12%"},
+    {74, "每重移速 +12%，輕功回氣加快"},
+    {81, "每重生命上限 +26，回復等量生命"},
+    {64, "每重拾取距離 +56"},
+    {71, "每重每 5 秒回復 3 點生命"},
+    {84, "每重會心率 +12%，會心傷害翻倍"},
+    {77, "每重珍寶掉落機率 +40%"},
+}};
+
+inline constexpr Table<Relic, ItemInfo> Relics{{
+    {58, "受傷時震退近敵，反震造成 100 點傷害"},
+    {14, "生命上限 +45，立即回滿生命"},
+    {34, "會心使敵人緩速，會心率 +10%"},
+    {54, "飛彈與金鈴數量 +2，連擊多兩段"},
+    {22, "生命低於一半時，傷害 +65%"},
+    {17, "瀕死時回復一半生命，每局一次"},
+    {31, "每第五名倒下的敵人引爆霹靂彈"},
+    {59, "受傷減少 20%，護身時間延長"},
+    {44, "每擊破 20 人回復 3 點生命"},
+    {26, "拾取距離 +80，每 25 秒吸取全場玉露"},
+    {43, "對精銳與首領的傷害 +60%"},
+    {25, "踏出輕功時留下五秒毒霧，回氣加快"},
+    {208, "每探索一處奇遇，本局多一次重選"},
+    {196, "每擊破四十人，震退近敵並消去身旁飛矢"},
+    {230, "每拾取四十點玉露，輕功立即回氣"},
+    {203, "緩速或定身的敵人倒下時，在原地燃起烈焰"},
+    {235, "每第四次施展武學，立即連出第二招"},
+    {8, "受傷後生命低於三成，回復 35 點生命，間隔二十五秒"},
+}};
+
+struct HeroInfo
+{
+    int head;
+    const char* name;
+    Art start;
+    const char* trait;
+    Feat requirement = Feat::Count;
+};
+
+inline constexpr Table<Hero, HeroInfo> Heroes{{
+    {0, "小蝦米", Art::Fist, "初闖江湖 · 閱歷 +20%，多一次重選"},
+    {35, "令狐沖", Art::Swords, "劍隨心走 · 出招速度 +18%，移速 +8%"},
+    {141, "程靈素", Art::Venom, "妙手回春 · 每五秒回復 5 點生命", Feat::First},
+    {144, "胡斐", Art::Blade, "雪地飛鴻 · 範圍 +25%，輕功回氣加快", Feat::Hunter},
+    {53, "段譽", Art::Meridians, "凌波微步 · 飛彈與連擊 +1，拾取距離 +45", Feat::Pilgrim},
+    {59, "小龍女", Art::Bell, "古墓清心 · 會心率 +22%，移速 +12%", Feat::Collector},
+    {50, "喬峰", Art::Dragon, "豪氣干雲 · 生命上限 +40，傷害 +18%", Feat::Vanquisher},
+    {5, "張三丰", Art::Stars, "以柔克剛 · 受傷減少 25%，範圍 +20%", Feat::Conqueror},
+}};
+
+struct StageInfo
+{
+    const char* name;
+    int strip;
+    int seconds;
+    int bossHead;
+    const char* boss;
+    const char* story;
+    const char* danger;
+};
+
+inline constexpr Table<Stage, StageInfo> Stages{{
+    {"聽雨竹林", 0, 180, 60, "白駝蛇影", "竹葉背面滲出墨跡。有人抄走了群俠的招式，也抄走了他們的魂。", "蛇影成群，留意紅圈毒陣"},
+    {"落英深谷", 6, 195, 57, "碧海簫魂", "桃花深處傳來斷續的簫聲。每落一瓣花，便多一個執劍的影子。", "暗器手出沒，簫音化為彈幕"},
+    {"嵩山古道", 2, 210, 22, "嵩嶽劍魄", "石階上的劍痕直指山巔。殘卷在風中翻頁，百派弟子同時拔劍。", "劍客結隊突進，避開衝鋒路線"},
+    {"雪嶺孤關", 3, 225, 97, "血刀殘識", "雪下埋著一行血字。若要走出書中江湖，先斬斷纏身的刀光。", "快刀客夾擊，雪地連環落刃"},
+    {"地火幽窟", 5, 240, 62, "金輪魔相", "地底的火光映出倒寫的殘卷。墨影在此鍛成，守爐人已有千面。", "重甲護衛，地火週期爆發"},
+    {"無明禁苑", 4, 255, 27, "葵花夢主", "最後一頁空無一字。你提劍作筆，要替四散的群俠寫一個歸處。", "各派合圍，針雨與衝鋒交替"},
+}};
+
+struct TierInfo
+{
+    const char* name;
+    const char* description;
+    float density;
+    float health;
+    float speed;
+    float damage;
+    int reward;
+};
+
+struct ChampionInfo
+{
+    const char* name;
+    int head;
+    const char* hint;
+};
+
+inline constexpr std::array Champions{
+    ChampionInfo{"追風劍使", 22, "蓄勢突進，側閃後反擊"},
+    ChampionInfo{"飛花針使", 27, "針雨迴旋，從缺口穿過"},
+    ChampionInfo{"鎮嶽掌使", 62, "掌印逐圈收攏，趁隙離陣"}
+};
+inline constexpr int ChampionInterval = 45;
+
+struct PageInfo
+{
+    const char* name;
+    const char* passage;
+    const char* technique;
+};
+
+inline constexpr Table<Stage, PageInfo> Pages{{
+    {"踏葉回風", "一葉只容半足。借那半足之力，轉身便是千山。", "輕功落地時放出劍氣，震退周圍敵人。"},
+    {"落英飛袖", "她將笛中末一聲藏進花枝，春來時，滿谷皆是回音。", "每 6 秒向四周射出十二道穿透指勁。"},
+    {"穿雲劍意", "石階盡頭沒有劍，只有一道從山腳劃上來的白痕。", "飛彈多穿透 3 人，對強敵增傷 15%。"},
+    {"寒江凝雪", "雪落無聲。刀鋒將及眉睫之際，江水停了一息。", "受傷時凍結附近小兵 1 秒，消去近身飛矢。"},
+    {"地火不熄", "爐中藏著一盞未熄的燈。守爐人說，那是回家的路。", "生命低於一半時，每 3 秒回復 4 點並放出火環。"},
+    {"無字訣", "你把名字留在空白處。紙上千百道墨影，終於各自散去。", "武學只需四重，配合對應內功即可悟出絕學。"},
+}};
+
+inline constexpr Table<Tier, TierInfo> Tiers{{
+    {"入門", "影少勢緩，適合初次歷練", .78f, .76f, .88f, .66f, 100},
+    {"江湖", "群俠合圍，悟性獎勵 125%", 1.f, 1.f, 1.f, 1.f, 125},
+    {"宗師", "截路陣封鎖前方，悟性獎勵 160%", 1.28f, 1.24f, 1.11f, 1.26f, 160},
+    {"煉獄", "截路陣前後夾擊，悟性獎勵 210%", 1.62f, 1.52f, 1.22f, 1.5f, 210},
+}};
+
+struct PerkInfo
+{
+    const char* name;
+    int icon;
+    const char* description;
+};
+
+inline constexpr Table<Perk, PerkInfo> Perks{{
+    {"強身", 16, "每重生命上限 +8"},
+    {"剛勁", 36, "每重傷害 +4%"},
+    {"踏風", 63, "每重移速 +3%"},
+    {"悟道", 21, "每重閱歷 +4%"},
+    {"回春", 5, "每重每 5 秒回復 1 點生命"},
+    {"機緣", 194, "每局多一次重選"},
+}};
+
+struct FeatInfo
+{
+    const char* name;
+    const char* description;
+    int goal;
+};
+
+inline constexpr Table<Feat, FeatInfo> Feats{{
+    {"初試鋒芒", "累計擊破 100 道墨影", 100},
+    {"千軍辟易", "單局擊破 500 道墨影", 500},
+    {"踏遍山河", "累計探索 12 處奇遇", 12},
+    {"琳瑯滿目", "單局取得 4 件珍寶", 4},
+    {"融會貫通", "單局悟出 2 門絕學", 2},
+    {"險中求生", "單局生存 2 分鐘", 120},
+    {"破卷而出", "擊敗任意一位夢主", 1},
+    {"逆天改命", "在煉獄難度破卷", 1},
+    {"博採眾長", "單局達到 25 級", 25},
+    {"片葉不沾", "連續 60 秒未受傷", 60},
+    {"破陣揚名", "單局完成 2 次試煉", 2},
+    {"江湖歸夢", "六處秘境全部破卷", id(Stage::Count)},
+}};
+
+constexpr Hero heroReward(Feat feat)
+{
+    for (int i = 0; i < id(Hero::Count); ++i)
+        if (Heroes[i].requirement == feat) return Hero(i);
+    return Hero::Count;
+}
+} // namespace KysChess::Swarm

@@ -46,6 +46,7 @@ public:
         std::span<const KysChess::Battle::BattleVisualEvent> visualEvents);
     std::pmr::vector<BattleVfxSprite> sprites(int unitId,
         std::pmr::memory_resource* memory = std::pmr::get_default_resource()) const;
+    static BattleVfxSprite pulseSprite(BattleCommonVfx clip, int age, int duration = 0);
     const BattleFrost* frost(int unitId) const;
     static bool handlesRoleEffect(const KysChess::Battle::BattleVisualEvent& event);
 

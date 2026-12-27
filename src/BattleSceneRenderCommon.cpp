@@ -72,6 +72,39 @@ void BattleFighterView::classic(FPoint anchor, FPoint factor, Rect source, int w
         shadow.push_back({(v.position.x - source.x) * scale.x, (v.position.y - source.y) * scale.y});
 }
 
+KysChess::BattleSilhouetteCaster BattleFighterShadow::classic(
+    Pointf foot, bool airborne, float opacity, float scale, bool flip) const
+{
+    // Mirror the support and both sole contacts about the fighter pivot. The sun stays fixed.
+    const float sx = flip ? -scale : scale;
+    auto soles = contact;
+    soles.offset *= sx;
+    soles.halfWidth *= scale;
+    soles.otherSole = {contact.otherSole.x * sx, contact.otherSole.y * scale};
+    soles.otherGround = {contact.otherGround.x * sx, contact.otherGround.y * scale};
+    return {
+        .texture = texture, .srcRect = source,
+        .footX = foot.x + ground[0].x * sx, .footY = foot.y + ground[0].y * scale,
+        .dx = (flip ? region.x + region.w : -region.x) * scale, .dy = -region.y * scale,
+        .scaledW = region.w * scale, .scaledH = region.h * scale, .opacity = opacity,
+        .contact = soles, .clampRootToGround = airborne, .altitude = lift * scale, .flip = flip,
+    };
+}
+
+void BattleSceneRenderCommon::buildFootworkMesh(BattleSceneRenderMath::SpriteSurfaceMesh& mesh,
+    const TextureWarpper& texture, const BattleFootworkPose& motion, float cellSize, Pointf anchor, Pointf right)
+{
+    const auto& pose = *texture.fighterPose();
+    const auto pivot = pose.anchor(texture.dx, texture.dy);
+    mesh.build({float(texture.w), float(texture.h)}, {pivot.x / pose.scale, pivot.y / pose.scale},
+        cellSize / pose.scale, texture.alphaBounds());
+    for (auto& p : mesh.local)
+    {
+        const auto local = motion.transform({p.x * pose.scale, -p.z * pose.scale});
+        p = anchor + right * local.x - Pointf{0, 0, local.y};
+    }
+}
+
 BattleFighterShadow BattleSceneRenderCommon::fighterShadow(
     const TextureWarpper& tex, const KysChess::FighterPose& pose, float altitude, const BattleFootworkPose* motion)
 {

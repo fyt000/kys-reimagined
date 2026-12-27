@@ -10,6 +10,7 @@
 #include "BattleSceneRenderMath.h"
 #include "BattleSceneRenderCommon.h"
 #include "BattleSceneUnitStore.h"
+#include "BattleSpriteBatch.h"
 #include "BattleStatusVfx.h"
 #include "BattleVfxRenderer.h"
 #include "Engine.h"
@@ -99,16 +100,11 @@ private:
     void updateClassicBuildings(const Context& ctx, Point cameraCell);
     void drawClassicFog(const Context& ctx, const Rect& source, const Rect& destination);
 
-    std::vector<SDL_Vertex> ground_vertices_;
-    std::vector<int> ground_indices_;
+    BattleSpriteBatch batch_;
     std::vector<ClassicDrawInfo> classic_buildings_;
     std::vector<ClassicDrawInfo> classic_draw_infos_;
     std::optional<Point> classic_building_center_;
     std::vector<KysChess::BattleSilhouetteCaster> classic_shadow_casters_;
-    std::vector<Pointf> classic_ground_light_world_;
-    std::vector<FPoint> classic_ground_light_screen_, classic_ground_light_uv_;
-    std::vector<int> classic_ground_light_indices_;
-    std::array<int, 2> classic_ground_light_grid_size_{};
 };
 
 #endif // KYS_SRC_BATTLE_SCENE_CLASSIC_RENDERER_H

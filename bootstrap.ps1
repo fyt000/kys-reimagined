@@ -220,7 +220,16 @@ if ($Profile -ne 'headless' -and ((Test-Path "$spriteSource/fight") -or (Test-Pa
 }
 $trackedAssets = @(
     Get-TrackedAssets 'cc'
-    if ($Profile -ne 'headless') { Get-TrackedAssets 'resource' }
+    if ($Profile -ne 'headless') {
+        Get-TrackedAssets 'resource'
+        if (Test-Path "$spriteSource/fight") {
+            Invoke-ProjectPython -ProjectDir $RepoRoot -ArgumentList @(
+                (Join-Path $RepoRoot 'tools/art/pack_swarm.py'),
+                (Join-Path $spriteSource 'fight'), (Join-Path $spriteStage 'fight')
+            )
+            [pscustomobject]@{ Path = 'resource/fight/swarm.zip'; Source = Get-Item "$spriteStage/fight/swarm.zip" }
+        }
+    }
 )
 
 # Additions, removals and changes to external packages need the normal bootstrap

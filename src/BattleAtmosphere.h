@@ -116,6 +116,14 @@ enum class BattleShadowLayout : std::uint8_t
 
 enum class StageLight : std::uint8_t { None, Canopy, Lantern, Starlight, PalaceLamp, Hearth, Lattice, Vent };
 
+// A visible prop in a scrolling outdoor scene, in local Classic pixels (Y already projected).
+struct BattleOutdoorProp
+{
+    BiomeKitSpriteRef ref;
+    Pointf foot;
+    float scale;
+};
+
 struct BattleCastShadow
 {
     BattleShadowShape shape = BattleShadowShape::RadialEllipse;
@@ -139,6 +147,7 @@ struct BattleCastShadow
     float tipScale1 = 1.0f;
     bool canopy{};
     StageLight light{};
+    float propScale = 1.f;
 };
 
 // A coarse, world-anchored receiver mask. Only architecture and tree canopies
@@ -214,6 +223,7 @@ struct BattleSilhouetteCaster
     bool clampRootToGround{};
     float altitude{};
     float groundSlope{};
+    bool flip{};
 };
 
 // Paper 2.5D upright billboard caster projected along the 3D sun vector onto the terrain plane.
@@ -473,6 +483,7 @@ public:
     }
 
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
+    static BattleAtmosphereProfile profileForOutdoor(BiomeThemeOverride theme);
     static BattleAtmosphereProfile profileForBattlefield(
         const ChessBattlefieldDefinition& battlefield,
         BiomeThemeOverride theme = BiomeThemeOverride::None,
@@ -515,6 +526,8 @@ public:
         int heightPixelScale = 0,
         BattleShadowLayout layout = BattleShadowLayout::ClassicIsometric,
         CastShadowScratch* scratch = nullptr);
+    static void buildOutdoorShadows(std::span<const BattleOutdoorProp> props,
+        const BattleAtmosphereProfile& profile, std::vector<BattleCastShadow>& outShadows);
 
     // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
     // When maskMode is true, emits pure black coverage alpha for non-stacking offscreen shadow-buffer compositing.
@@ -588,7 +601,7 @@ public:
 
     static void buildStageLights(std::span<const BattleCastShadow> casters, const BattleAtmosphereProfile& profile,
         double timeSeconds, std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts,
-        std::optional<float> precomputedSunlight = std::nullopt);
+        std::optional<float> precomputedSunlight = std::nullopt, Pointf origin = {});
 
     static void appendClassicGroundQuads(
         std::span<const BattleGroundQuad> quads,

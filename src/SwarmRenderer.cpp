@@ -1,0 +1,1674 @@
+#include "SwarmRenderer.h"
+
+#include "BattleSceneRenderCommon.h"
+#include "BattleStatusVfx.h"
+#include "ChessUiStyle.h"
+#include "SwarmPerformance.h"
+#include "SwarmUi.h"
+#include "SystemSettings.h"
+#include "TextureManager.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace KysChess::Swarm
+{
+namespace
+{
+constexpr float Tau = 2 * std::numbers::pi_v<float>;
+constexpr float FighterScale = .56f;
+constexpr double WeatherStart = 24.0;
+constexpr int FogStep = 16;
+constexpr int FogWidth = 1280 / FogStep + 1;
+constexpr int FogHeight = 720 / FogStep + 1;
+constexpr int GroundMarginX = 144;
+constexpr int GroundMarginY = 108;
+constexpr Rect Patch{int(BattleAmbientLayer::width / 2) - 640, int(BattleAmbientLayer::height / 2) - 379, 1280, 720};
+constexpr Color White{255, 255, 255, 255};
+constexpr Color Gold{255, 216, 116, 255};
+constexpr Color Jade{104, 249, 210, 255};
+constexpr Color Danger{255, 76, 59, 255};
+constexpr Table<Art, Color> Shades{{
+    {255, 205, 105, 255}, {147, 228, 255, 255}, {240, 234, 199, 255}, {134, 234, 117, 255},
+    {104, 236, 253, 255}, {246, 206, 99, 255}, {124, 202, 255, 255}, {255, 172, 66, 255},
+    {193, 148, 255, 255}, {255, 132, 58, 255}, {178, 238, 156, 255}, {183, 158, 255, 255}
+}};
+
+Color fade(Color color, float opacity)
+{
+    color.a = static_cast<std::uint8_t>(color.a * std::clamp(opacity, 0.f, 1.f));
+    return color;
+}
+
+SDL_FColor rgba(Color color)
+{
+    return {color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f};
+}
+
+bool visible(Pointf p, float margin = 96)
+{
+    return p.x > -margin && p.x < 1280 + margin && p.y > -margin && p.y < 720 + margin;
+}
+
+float angleOf(Pointf v) { return std::atan2(v.y * .76f, v.x); }
+
+Pointf onEllipse(Pointf center, float x, float y, float angle)
+{
+    return {center.x + x * std::cos(angle), center.y + y * std::sin(angle)};
+}
+
+Color shade(Art art)
+{
+    return art == Art::Count ? Danger : Shades[id(art)];
+}
+
+float oscillate(float frame) { return .5f + .5f * std::sin(frame * .066f); }
+
+}
+
+Pointf Renderer::lightPoint(Pointf p, float z) const
+{
+    return sight_.local(camera_ + Pointf{p.x-640, (p.y-379)/.76f, z});
+}
+
+Renderer::Renderer(const Assets& assets) : assets_(assets)
+{
+    sky_.configureOutdoor(assets.theme().atmosphere);
+    auto* engine = Engine::getInstance();
+    fogTexture_.reset(SDL_CreateTexture(engine->getRenderer(), SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_STREAMING, FogWidth, FogHeight));
+    if (fogTexture_)
+    {
+        SDL_SetTextureBlendMode(fogTexture_.get(), SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(fogTexture_.get(), SDL_SCALEMODE_LINEAR);
+    }
+    software_ = engine->softwareRenderer();
+    // Hardware redraws one overscanned floor on demand. On the CPU a
+    // second buffer lets us redraw just the newly exposed strips.
+    for (auto* slot : {&groundCache_, &previousGround_})
+    {
+        slot->reset(SDL_CreateTexture(engine->getRenderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
+            1280 + GroundMarginX * 2, 720 + GroundMarginY * 2));
+        if (!*slot) break;
+        SDL_SetTextureBlendMode(slot->get(), SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(slot->get(), SDL_SCALEMODE_LINEAR);
+        if (!software_) break;
+    }
+}
+
+void Renderer::prepareTerrainPass()
+{
+    // Only the terrain, soft shadows, haze and light maps use this target. The
+    // HUD, actors, projectiles and attack warnings keep full canvas resolution.
+    auto* renderer = Engine::getInstance()->getRenderer();
+    terrainPass_.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
+        software_ ? 480 : 960, software_ ? 270 : 540));
+    if (terrainPass_)
+    {
+        SDL_SetTextureBlendMode(terrainPass_.get(), SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(terrainPass_.get(), SDL_SCALEMODE_LINEAR);
+    }
+}
+
+void Renderer::quad(TextureWarpper* sprite, Pointf anchor, Pointf pivot, Pointf scale, Color tint, bool flip, float angle)
+{
+    const int slot = sprite->count == 1 ? 0 : TextureManager::cyclicFrameIndex(*sprite, time_, sprite->num_);
+    const float dx = flip ? sprite->w - pivot.x : pivot.x;
+    const SDL_FRect bounds{anchor.x - dx * scale.x, anchor.y - pivot.y * scale.y, sprite->w * scale.x, sprite->h * scale.y};
+    auto vertices = batch_.sprite(sprite->tex[slot], sprite->sourceRect(slot), bounds, tint, flip);
+    if (!angle) return;
+    const float cosine = std::cos(angle), sine = std::sin(angle);
+    for (auto& v : vertices)
+    {
+        const float x = v.position.x - anchor.x, y = v.position.y - anchor.y;
+        v.position = {anchor.x + x * cosine - y * sine, anchor.y + y * cosine + x * sine};
+    }
+}
+
+void Renderer::line(Pointf start, Pointf end, float width, Color tint)
+{
+    taper(start, end, width*.5f, width*.5f, tint, tint);
+}
+
+void Renderer::taper(Pointf a, Pointf b, float widthA, float widthB, Color start, Color end)
+{
+    batch_.bind(nullptr);
+    const auto normal = perpendicular(direction(b-a));
+    const auto near = normal * widthA, far = normal * widthB;
+    const int base = int(batch_.vertices.size());
+    batch_.vertices.insert(batch_.vertices.end(), {
+        {{a.x+near.x, a.y+near.y}, rgba(start), {}}, {{b.x+far.x, b.y+far.y}, rgba(end), {}},
+        {{b.x-far.x, b.y-far.y}, rgba(end), {}}, {{a.x-near.x, a.y-near.y}, rgba(start), {}},
+    });
+    batch_.indices.insert(batch_.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
+
+void Renderer::ellipse(Pointf center, float rx, float ry, Color edge, Color fill, int segments)
+{
+    batch_.bind(nullptr);
+    const int base = int(batch_.vertices.size());
+    batch_.vertices.push_back({{center.x, center.y}, rgba(fill), {}});
+    const auto color = rgba(edge);
+    for (int i = 0; i < segments; ++i)
+    {
+        const auto p = onEllipse(center, rx, ry, Tau * i / segments);
+        batch_.vertices.push_back({{p.x, p.y}, color, {}});
+        batch_.indices.insert(batch_.indices.end(), {base, base + 1 + i, base + 1 + (i + 1) % segments});
+    }
+}
+
+void Renderer::ring(Pointf center, float radius, float width, Color color, float arc)
+{
+    batch_.bind(nullptr);
+    const auto c = rgba(color);
+    const int segments = std::max(3, int(std::clamp(radius * .55f, 24.f, 88.f) * arc));
+    for (int i = 0; i <= segments; ++i)
+    {
+        const float angle = Tau * (i * arc / segments - .25f);
+        const auto unit = Pointf{std::cos(angle), std::sin(angle) * .76f};
+        const int base = int(batch_.vertices.size());
+        for (float offset : {0.f, width})
+        {
+            const auto p = center + unit * (radius - offset);
+            batch_.vertices.push_back({{p.x, p.y}, c, {}});
+        }
+        if (i) batch_.indices.insert(batch_.indices.end(), {base - 2, base - 1, base, base, base - 1, base + 1});
+    }
+}
+
+void Renderer::step(Sprite& sprite, Pointf heading, float stride, float weight)
+{
+    const auto& tex = *sprite.texture;
+    const auto* pose = tex.fighterPose();
+    if (!pose || weight <= 0 || stride == 0) return;
+    auto d = direction(heading);
+    d.y *= .76f;
+    if (sprite.flip) d.x = -d.x;
+    const BattleFootwork gait{.distance = stride / sprite.scale, .period = 154.f,
+        .weight = weight * std::min(1.f, stride / 19.f)};
+    sprite.motion = int(motions_.size());
+    // Fade out the distant sprite's bob as the articulated gait takes over.
+    sprite.lift *= 1 - weight;
+    motions_.push_back(BattleFootworkPose::sample(gait, d, d.x >= 0, *pose, tex.fighterRuns(), tex.dx, tex.dy));
+}
+
+Renderer::Sprite::Placement Renderer::Sprite::placement() const
+{
+    if (fallen) return {{texture->w*.5f, texture->h*.5f}, scale};
+    Pointf pivot{float(texture->dx), float(texture->dy)};
+    if (fighter)
+    {
+        if (const auto* pose = texture->fighterPose())
+            return {{pivot.x + pose->root.x, pivot.y + pose->root.y}, scale * pose->scale};
+        return {pivot, scale};
+    }
+    // Kit offsets are in logical units. The original 2x bitmap includes the classic tile's vertical offset.
+    return {{pivot.x * 2, (pivot.y - kClassicTileCenterOffsetPx) * 2}, scale * kBiomeKitSpriteScale};
+}
+
+SDL_FRect Renderer::Sprite::bounds() const
+{
+    const auto [pivot, size] = placement();
+    return {foot.x - (flip ? texture->w - pivot.x : pivot.x) * size, foot.y - lift - pivot.y * size,
+        texture->w * size, texture->h * size};
+}
+
+void Renderer::image(const Sprite& sprite, std::span<const BattleSceneRenderMath::WallFade> fades)
+{
+    auto* tex = sprite.texture;
+    const int slot = tex->count == 1 ? 0 : TextureManager::cyclicFrameIndex(*tex, time_, tex->num_);
+    batch_.bind(tex->tex[slot]);
+    const auto first = int(batch_.vertices.size());
+    Color tint = sprite.tint;
+    const bool lit = !sprite.echo && !BattleAtmosphereRenderer::selfLit(sprite.ref);
+    if (lit)
+    {
+        const auto p = sprite.foot;
+        tint = sky_.spriteLight({p.x + Patch.x, 2 * (p.y + Patch.y), sprite.lift}, tint,
+            {sprite.fighter, isBambooUnderstory(sprite.ref)});
+        const float dark = weather_.night * (sprite.fighter ? .38f : .72f);
+        tint.r = std::uint8_t(tint.r*(1-.58f*dark));
+        tint.g = std::uint8_t(tint.g*(1-.33f*dark));
+        tint.b = std::uint8_t(tint.b*(1-.11f*dark));
+        if (sight_.enabled() && !sprite.fighter)
+            tint = sight_.field().spriteLight(lightPoint(p), tint);
+    }
+    if (sprite.motion < 0)
+    {
+        if (sprite.angle)
+        {
+            const auto [pivot, scale] = sprite.placement();
+            quad(tex, sprite.foot - Pointf{0, sprite.lift}, pivot, {scale,scale}, tint, sprite.flip, sprite.angle);
+        }
+        else
+            batch_.sprite(tex->tex[slot], tex->sourceRect(slot), sprite.bounds(), tint, sprite.flip,
+                {fades, sprite.foot.x});
+        if (lit) illuminate(sprite, first);
+        return;
+    }
+    // The same planted soles drive the articulated fighter and its ground projection.
+    batch_.bind(tex->tex[0]);
+    const auto& gait = motions_[sprite.motion];
+    auto& mesh = strideMesh_;
+    // Use roughly ten screen pixels per cell on a small moving fighter.
+    // Keep the hero's boot and weapon detail even in a dense formation.
+    const float cell = sprite.hero ? 12.f : std::clamp(10.f / sprite.scale, 12.f, 20.f);
+    BattleSceneRenderCommon::buildFootworkMesh(mesh, *tex, gait, gait.articulation ? cell : 32.f);
+    const auto src = tex->sourceRect();
+    const auto color = rgba(tint);
+    const int base = int(batch_.vertices.size());
+    const float sx = sprite.flip ? -sprite.scale : sprite.scale;
+    for (std::size_t i = 0; i < mesh.local.size(); ++i)
+    {
+        const auto p = mesh.local[i];
+        const auto uv = mesh.source[i];
+        batch_.vertices.push_back({{sprite.foot.x + p.x * sx, sprite.foot.y - sprite.lift - p.z * sprite.scale}, color,
+            {(src.x + uv.x * tex->pixelsPerUnit) / tex->tex[0]->w, (src.y + uv.y * tex->pixelsPerUnit) / tex->tex[0]->h}});
+    }
+    for (int index : mesh.indices) batch_.indices.push_back(base + index);
+    if (lit) illuminate(sprite, first);
+}
+
+void Renderer::illuminate(const Sprite& sprite, int first)
+{
+    // Local light shares the sprite's alpha and UVs. Add it to the floating point
+    // tint so lit and unlit fighters stay in the same depth-ordered atlas batch.
+    const auto& field = sight_.field();
+    const auto anchor = lightPoint(sprite.foot, sprite.lift);
+    const bool flat = reduced_ && sprite.distant;
+    const bool column = sprite.fighter && !flat;
+    if (column)
+    {
+        field.prepareActorLightColumn(anchor.x, anchor.y, anchor.z, anchor.z + 112, column_);
+        if (column_.empty()) return;
+    }
+    const auto center = column ? column_.sample(anchor.z + 24).diffuse :
+        field.surfaceLight(anchor + Pointf{0, 0, 24}).diffuse;
+    if (std::max({center.r,center.g,center.b}) < 12) return;
+    // Rigid sprites have two pairs of corners at identical heights. A pair
+    // shares one sample, including wall occlusion, even in detailed mode.
+    float previous = -1;
+    auto light = center;
+    for (auto& v : std::span(batch_.vertices).subspan(first))
+    {
+        const float height = std::max(anchor.z, sprite.foot.y-v.position.y);
+        if (column && previous != height)
+        {
+            light = column_.sample(height).diffuse;
+            previous = height;
+        }
+        else if (!sprite.fighter)
+            light = field.surfaceLight({anchor.x + .47f*(v.position.x-sprite.foot.x), anchor.y, height}).diffuse;
+        auto& color = v.color;
+        color.r += light.r / 255.f;
+        color.g += light.g / 255.f;
+        color.b += light.b / 255.f;
+        if (software_)
+        {
+            // The CPU backend clamps vertex colors to bytes. Preserve the light's hue.
+            const float peak = std::max({1.f, color.r, color.g, color.b});
+            color.r /= peak;
+            color.g /= peak;
+            color.b /= peak;
+        }
+    }
+}
+
+void Renderer::rebuildGround(const World& world, int column, int centerRow)
+{
+    terrainTiles_.clear();
+    ripples_.clear();
+    terrainColumn_ = column;
+    terrainRow_ = centerRow;
+    const auto& palette = assets_.theme();
+    // A small margin lets the camera move between rebuilds without touching the full world.
+    const int rows = groundCache_ ? GroundMarginY / 18 : 0;
+    const int columns = 11 + (groundCache_ ? GroundMarginX / 72 : 0);
+    for (int row = centerRow - 25 - rows; row <= centerRow + 23 + rows; ++row)
+    {
+        const auto start = terrainTiles_.size();
+        for (int col = column - columns; col <= column + columns; ++col)
+        {
+            const int x = col + (row >> 1) + (row & 1);
+            const int y = row - x;
+            const Pointf center{float(640 + (x - y) * 36), float(379 + row * 18)};
+            terrainTiles_.push_back({assets_.tile(x, y), center});
+            const Pointf p{float((x - y) * 36), row * (18.f / .76f)};
+            const auto surface = world.surface(x,y);
+            if (surface != Surface::Land)
+            {
+                terrainTiles_.push_back({.sprite = assets_.floor(surface,x,y), .position = center,
+                    .surface = surface, .layer = 1});
+                if (surface == Surface::Pond)
+                {
+                    const int edge = world.shore(x,y);
+                    if (edge) terrainTiles_.push_back({.sprite = assets_.shoreline(edge), .position = center,
+                        .surface = surface, .layer = 2});
+                    const unsigned variation = unsigned(x)*73856093u ^ unsigned(y)*19349663u;
+                    if (variation % 5 == 1) ripples_.push_back(p);
+                    if (variation % 9 == 3 && !edge)
+                        terrainTiles_.push_back({.sprite = assets_.world(WorldArt::Lotus, variation % 49),
+                            .position = center, .surface = surface, .layer = 3});
+                }
+                continue;
+            }
+            if (palette.path.pack == BiomeKitPack::PalaceEstate)
+            {
+                if (world.trail(p) < .6f) continue;
+                int mask{};
+                constexpr float half = 18.f / .76f;
+                if (world.trail(p + Pointf{36, -half}) < .6f) mask |= 1;
+                if (world.trail(p + Pointf{36, half}) < .6f) mask |= 2;
+                if (world.trail(p + Pointf{-36, half}) < .6f) mask |= 4;
+                if (world.trail(p + Pointf{-36, -half}) < .6f) mask |= 8;
+                auto* carpet = mask ? assets_.sprite({palette.path.pack, PalaceKitSprite::kGroundCarpetBorderBase + mask - 1})
+                                    : assets_.pathTile(x, y);
+                terrainTiles_.push_back({carpet, center, true});
+                continue;
+            }
+            // Sample the four corners in world space. GPU interpolation softens the shoulders of the path.
+            const float a = world.trail(p + Pointf{-36, -24}), b = world.trail(p + Pointf{36, -24});
+            const float c = world.trail(p + Pointf{36, 24}), d = world.trail(p + Pointf{-36, 24});
+            if (a + b + c + d > 0) terrainTiles_.push_back({assets_.pathTile(x, y), center, true, {a, b, c, d}});
+        }
+        // Tiles in one row have disjoint interiors. Keep adjacent rows in painter's order.
+        std::ranges::sort(std::span(terrainTiles_).subspan(start), [](const GroundTile& a, const GroundTile& b) {
+            if (a.layer != b.layer) return a.layer < b.layer;
+            if (a.overlay != b.overlay) return !a.overlay;
+            return std::less<>{}(a.sprite->tex[0], b.sprite->tex[0]);
+        });
+    }
+}
+
+SDL_FRect Renderer::groundSource() const
+{
+    return {camera_.x - terrainColumn_ * 72 + GroundMarginX,
+        camera_.y * .76f - terrainRow_ * 18 + GroundMarginY, 1280, 720};
+}
+
+void Renderer::ground(const World& world)
+{
+    const float cx = camera_.x, cy = camera_.y * .76f;
+    const float dx = cx - terrainColumn_ * 72, dy = cy - terrainRow_ * 18;
+    if (terrainTiles_.empty() || std::abs(dx) > (groundCache_ ? GroundMarginX : 72)
+        || std::abs(dy) > (groundCache_ ? GroundMarginY : 36))
+    {
+        const int column = int(std::round(cx / 72.f)), row = int(std::round(cy / 18.f));
+        const int shiftX = (terrainColumn_ - column) * 72, shiftY = (terrainRow_ - row) * 18;
+        const bool reuse = previousGround_ && !terrainTiles_.empty();
+        rebuildGround(world, column, row);
+        if (groundCache_) cacheGround(shiftX, shiftY, reuse);
+    }
+    if (groundCache_)
+    {
+        const auto source = groundSource();
+        const SDL_FRect screen{0, 0, 1280, 720};
+        SDL_RenderTexture(Engine::getInstance()->getRenderer(), groundCache_.get(), &source, &screen);
+    }
+    else paintGround({camera_.x, camera_.y * .76f}, 1280, 720);
+}
+
+void Renderer::cacheGround(int shiftX, int shiftY, bool reuse)
+{
+    // Redraw only the exposed strips. Copy the shared interior last to remove partial edge tiles.
+    // Both buffers contain just the static floor. Shadows, lamps and weather stay live.
+    auto* engine = Engine::getInstance();
+    auto* target = engine->getRenderTarget();
+    const Rect bounds{0, 0, groundCache_->w, groundCache_->h};
+    Rect cached{};
+    if (reuse)
+    {
+        previousGround_.swap(groundCache_);
+        const Rect moved{shiftX, shiftY, bounds.w, bounds.h};
+        SDL_GetRectIntersection(&bounds, &moved, &cached);
+    }
+    if (!SDL_SetRenderTarget(engine->getRenderer(), groundCache_.get()))
+    {
+        groundCache_.reset();
+        return;
+    }
+    engine->fillColor({26, 30, 28, 255}, 0, 0, bounds.w, bounds.h, BLENDMODE_NONE);
+    paintGround({float(terrainColumn_ * 72 - GroundMarginX), float(terrainRow_ * 18 - GroundMarginY)},
+        bounds.w, bounds.h, cached);
+    batch_.flush();
+    if (!SDL_RectEmpty(&cached))
+    {
+        Rect from{cached.x - shiftX, cached.y - shiftY, cached.w, cached.h};
+        engine->renderTexture(previousGround_.get(), &from, &cached);
+    }
+    engine->setRenderTarget(target);
+}
+
+void Renderer::paintGround(Pointf offset, int width, int height, Rect cached)
+{
+    const auto& palette = assets_.theme();
+    for (const auto& tile : terrainTiles_)
+    {
+        const auto p = tile.position - offset;
+        if (p.x <= -36 || p.x >= width + 36 || p.y <= -18 || p.y >= height + 18) continue;
+        if (p.x - 36 >= cached.x && p.x + 36 <= cached.x + cached.w
+            && p.y - 18 >= cached.y && p.y + 18 <= cached.y + cached.h) continue;
+        auto tint = tile.overlay ? palette.pathTint : palette.shade;
+        Pointf pivot{72, 36};
+        if (tile.layer)
+        {
+            tint = {215, 217, 213, 255};
+            if (tile.surface == Surface::Pond)
+            {
+                tint = White;
+                if (tile.layer == 3) pivot = {76, 72};
+            }
+            if (tile.surface == Surface::Slate) pivot = {72, 52};
+        }
+        quad(tile.sprite, p, pivot, .5f, tint);
+        if (tile.overlay)
+        {
+            auto* corners = batch_.vertices.data() + batch_.vertices.size() - 4;
+            for (int i = 0; i < 4; ++i) corners[i].color.a *= tile.alpha[i];
+        }
+    }
+}
+
+Renderer::Sprite* Renderer::scenery(TextureWarpper* tex, Pointf foot, float scale, float opacity,
+    BiomeKitSpriteRef ref, bool flip, bool wall, float lift)
+{
+    Sprite sprite{.texture = tex, .foot = foot, .scale = scale, .tint = fade(White, opacity),
+        .flip = flip, .lift = lift, .ref = ref, .wall = wall};
+    const auto r = sprite.bounds();
+    if (r.x > 1281 || r.x + r.w < -1 || r.y > 721 || r.y + r.h < -1) return nullptr;
+    sprites_.push_back(sprite);
+    return &sprites_.back();
+}
+
+void Renderer::prop(WorldArt art, Pointf p, float scale, float opacity, bool flip, float lift)
+{
+    auto* sprite = scenery(assets_.world(art), p, scale, opacity, {}, flip, false, lift);
+    if (art == WorldArt::Lamp || art == WorldArt::Candles || art == WorldArt::Votives || art == WorldArt::Incense)
+    {
+        const float height = art == WorldArt::Lamp ? 56.f : art == WorldArt::Incense ? 67.f : 45.f;
+        if (sprite) sprite->lantern = int(lanterns_.size());
+        lanterns_.push_back({p, lift + height * scale, opacity * (.63f + weather_.night*.61f)});
+    }
+}
+
+void Renderer::rooms(const World& world)
+{
+    using enum WorldArt;
+    for (const auto& room : world.rooms())
+    {
+        const auto p = project(room.center, camera_);
+        if (!visible(p, 490)) continue;
+        const auto& site = world.sites()[room.site];
+        const int w = room.halfX, h = room.halfY;
+        const auto at = [&](int x, int y) { return project(room.center+World::tile(x,y), camera_); };
+        const auto kit = [&](BiomeKitSpriteRef ref, int x, int y, float scale = 1) {
+            scenery(assets_.sprite(ref), at(x, y), scale, 1, ref);
+        };
+        const bool bamboo = room.house == House::Cottage || room.house == House::Herbs;
+        const bool timber = room.floor() == Surface::Boards || room.house == House::Smithy;
+        // Keep interiors open from every camera distance. Split each side corner into a tall
+        // end post and a low return. Both runs use the actual doorway and collision graph.
+        for (int y = -h; y <= h; ++y)
+            for (int x = -w; x <= w; ++x)
+            {
+                if (!room.wall(x,y)) continue;
+                const int mask = room.ports(x,y);
+                if (x == w || y == h)
+                {
+                    const int rail = x == -w ? 2 : y == -h ? 4 : mask;
+                    kit(timber ? BiomeKitSpriteRef{BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + rail}
+                        : BiomeKitSpriteRef{BiomeKitPack::PalaceEstate, PalaceKitSprite::kBalustradeBase + rail}, x, y);
+                }
+                if (x != -w && y != -h) continue;
+                const int back = x == w ? 8 : y == h ? 1 : mask;
+                if (!bamboo)
+                {
+                    const auto wall = assets_.wall(room.house, back);
+                    scenery(assets_.sprite(wall), at(x,y), 1, 1, wall, false, true);
+                    continue;
+                }
+                // Dragon's -i,+j,+i,-j ports correspond to N,E,S,W after exchanging scene axes.
+                constexpr std::array part{-1, 0, 1, 2, 3, 4, 5, -1, 0, 6, 7, -1, 8, -1, -1, -1};
+                const bool window = (x+y+int(site.variation%3))%4 == 0;
+                auto* wall = assets_.world(Bamboo, part[back]);
+                if (back == 5) wall = window ? assets_.world(Bamboo, 10) : assets_.world(CaneX, y & 3);
+                if (back == 10) wall = window ? assets_.world(Bamboo, 9) : assets_.world(CaneY, x & 3);
+                scenery(wall, at(x,y), 1, 1, {}, back == 8, true);
+            }
+        // Furnish the side bays, leaving a clear aisle across the interactable object.
+        namespace Sect = SectKitSprite;
+        namespace Palace = PalaceKitSprite;
+        const auto sect = [&](int i, int x, int y, float scale = .8f) {
+            kit({BiomeKitPack::MountainSect, i}, x, y, scale);
+        };
+        const auto palace = [&](int i, int x, int y, float scale = .8f) {
+            kit({BiomeKitPack::PalaceEstate, i}, x, y, scale);
+        };
+        const int a = w-1, b = h-1;
+        switch (room.house)
+        {
+        case House::Smithy:
+            palace(Palace::kBrazier, -a,-b);
+            prop(Spears, at(-a,b), .8f);
+            prop(Blades, at(a,-b), .8f);
+            prop(Dummy, at(a,b), .74f);
+            break;
+        case House::Library:
+        case House::Palace:
+            palace(Palace::kBookshelfSe, -a,b);
+            palace(Palace::kBookshelfSw, a,-b);
+            palace(Palace::kDeskSw, -a,-b);
+            palace(room.house == House::Library ? Palace::kBonsaiStand : Palace::kArmchairSe, a,b, .66f);
+            break;
+        case House::Tea:
+        case House::Pavilion:
+            sect(Sect::kStoneGoTable, -a,-b);
+            sect(Sect::kStoneStool, -a+1,-b);
+            sect(Sect::kStoneStool, -a,-b+1);
+            prop(Teaware, at(-a,b), .73f);
+            prop(TreePot, at(a,-b), .82f);
+            break;
+        case House::Cottage:
+        case House::Inn:
+        case House::Herbs:
+            if (room.house == House::Herbs) prop(Plant, at(-a,-b), .91f);
+            else sect(Sect::kCottageBed, -a+1,-b+1, .78f);
+            sect(Sect::kCottageCabinetClosed, -a,b);
+            sect(Sect::kCeladonBambooVase, a,-b);
+            sect(Sect::kCottageWaterVat, a,b, .72f);
+            break;
+        case House::Stupa:
+            sect(Sect::kBronzeCauldron, -a,-b, .74f);
+            palace(Palace::kFloorLamp, -a,b);
+            palace(Palace::kFloorLamp, a,-b);
+            sect(Sect::kMeditationCushion, a,b);
+            break;
+        case House::Pagoda:
+            palace(Palace::kDeskSw, -a,-b);
+            prop(Candles, at(-a+1,-b), .6f);
+            prop(Votives, at(a,-b), .78f);
+            prop(Incense, at(-a,b), .65f);
+            sect(Sect::kMeditationCushion, a,b);
+            break;
+        default:
+            prop(Incense, at(-a,-b), .8f);
+            prop(Votives, at(-a,b), .72f);
+            prop(Candles, at(a,-b), .74f);
+            sect(Sect::kMeditationCushion, a, b);
+            break;
+        }
+        // Keep the door tracks free. Gate lamps are attached to the sides, outside both jambs.
+        for (int side : {-1, 1})
+        {
+            const auto lamp = room.sideDoor ? at(-2, (h+1)*side) : at((w+1)*side, -2);
+            prop(Lamp, lamp, .87f);
+        }
+        if (room.house == House::Shrine || room.house == House::Pagoda || room.house == House::Stupa)
+        {
+            palace(Palace::kStoneLionSe, w+1, 2, .74f);
+            palace(Palace::kStoneLionSw, -w-1, 2, .74f);
+        }
+        const int side = site.variation & 1 ? -1 : 1;
+        const auto annex = at(side*(w+1), -side*(h+1));
+        prop(room.floor() == Surface::Boards ? Cart : room.floor() == Surface::Slate ? Barrow : TreePot,
+            annex, .88f, 1, side > 0);
+        if (room.floor() == Surface::Boards) prop(Rope, annex+Pointf{38,13}, .77f);
+    }
+}
+
+void Renderer::terrain(const Combat& f)
+{
+    const auto& palette = assets_.theme();
+    ground(f.world);
+    sprites_.clear();
+    lanterns_.clear();
+    const auto kit = [&](BiomeKitSpriteRef ref, Pointf p, float scale, float opacity) {
+        scenery(assets_.sprite(ref), p, scale, opacity, ref);
+    };
+    rooms(f.world);
+    f.world.nearby(camera_, 960, 1024, [&](const Scenery& prop) {
+        const auto pos = project(prop.position, camera_);
+        if (!visible(pos, 310)) return;
+        const auto v = prop.variation;
+        const auto stage = f.expedition.stage;
+        const int count = stage == Stage::Bamboo || stage == Stage::Peach ? 5 : stage == Stage::Summit ? 4 : 2;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto offset = polar((v % 360) + i * 2.04f) * (42 + 21 * i);
+            const auto location = prop.position + offset;
+            if (f.world.trail(location) > .5f || f.world.surfaceAt(location) != Surface::Land) continue;
+            const auto ref = palette.decorations[(v >> (4 * i)) % 4];
+            kit(ref, project(location,camera_), .51f + .012f * (v % 29), .87f);
+        }
+        if (!prop.radius) return;
+        const auto ref = palette.obstacles[(v >> 8) % 4];
+        const float scale = .72f + (v % 33) * .01f;
+        if ((stage == Stage::Bamboo || stage == Stage::Peach) && v%7 == 0)
+            this->prop(v&1 ? WorldArt::Tree : WorldArt::FruitTree, pos, scale);
+        else kit(ref, pos, scale, .96f);
+        if (stage == Stage::Bamboo && v % 3 == 0)
+            kit(palette.accents[2], pos + Pointf{44, -13}, scale * .8f, .94f);
+    });
+    for (const auto& site : f.world.sites())
+    {
+        const auto p = project(site.position, camera_);
+        if (!visible(p, 320) || !sight_.known(site.position)) continue;
+        const float opacity = site.visited ? .64f : 1.f;
+        if (site.room < 0)
+        {
+            const auto center = World::grid(site.position);
+            const auto at = [&](int x, int y) { return project(World::tile(center.x+x, center.y+y),camera_); };
+            if (site.source == Source::Drum)
+            {
+                namespace Sect = SectKitSprite;
+                kit({BiomeKitPack::MountainSect,Sect::kWarBanner}, at(-3,2), .76f, 1);
+                kit({BiomeKitPack::MountainSect,Sect::kWarBannerFlip}, at(2,-3), .76f, 1);
+                for (int side : {-1,1}) prop(WorldArt::HandDrum,at(2+side,2-side),.68f);
+            }
+            else if (site.source == Source::Sword)
+            {
+                prop(WorldArt::Blades, at(-3,1), .82f);
+                prop(WorldArt::Spears, at(1,-3), .87f);
+                prop(WorldArt::Dummy, at(-2,-2), .93f);
+                for (int side : {-1,1}) prop(WorldArt::Lamp, at(side*3,-side*2),.69f);
+            }
+            else if (site.source == Source::Spring)
+            {
+                prop(WorldArt::Reeds, at(-2,-2), .71f);
+                prop(WorldArt::Pampas, at(2,-3), .86f);
+                prop(WorldArt::Lamp,at(-1,1),.74f);
+                prop(WorldArt::TreePot,at(1,-1),.78f);
+            }
+            else if (site.source == Source::Bell)
+            {
+                for (int side : {-1,1})
+                {
+                    kit({BiomeKitPack::ChessHubs, ChessHubKitSprite::kStarPillar},at(3*side,-3*side),.74f,1);
+                    prop(WorldArt::Votives, at(-2+side,-2-side), .67f);
+                }
+            }
+            else if (site.source == Source::Map)
+            {
+                prop(WorldArt::Lamp, at(-1,1), .70f);
+                prop(WorldArt::TreePot, at(1,-1), .67f);
+            }
+            else
+                for (int side : {-1,1}) kit(palette.accents[side < 0 ? 0 : 1], at(side*2,-side*2), .85f, .95f);
+        }
+        switch (site.source)
+        {
+        case Source::Chest: prop(site.visited ? WorldArt::OpenChest : WorldArt::Chest, p, .71f); break;
+        case Source::Stele: prop(WorldArt::Stone, p, 1.f, opacity); break;
+        case Source::Forge: kit({BiomeKitPack::ChessHubs, ChessHubKitSprite::kForgeAnvil}, p, 1.1f, opacity); break;
+        case Source::Spring: prop(WorldArt::Basin, p, 1.13f, opacity); break;
+        case Source::Drum: prop(WorldArt::Drum, p, .86f, opacity); break;
+        case Source::Scroll: kit({BiomeKitPack::ChessHubs, ChessHubKitSprite::kDivineStall}, p, .97f, opacity); break;
+        case Source::Sword: prop(site.visited ? WorldArt::Boulder : WorldArt::Sword, p, .88f); break;
+        case Source::Bell: prop(WorldArt::Bell, p, .84f, opacity); break;
+        case Source::Map:
+            kit({BiomeKitPack::PalaceEstate, PalaceKitSprite::kDeskSw}, p, .8f, opacity);
+            if (!site.visited) prop(WorldArt::Candles, p+Pointf{18,0}, .46f, 1, false, 22);
+            break;
+        case Source::Arsenal:
+            prop(site.visited ? WorldArt::OpenChest : WorldArt::Blades, p, .84f, opacity);
+            break;
+        case Source::Courier: prop(WorldArt::Cart, p, .85f, opacity); break;
+        case Source::Shrine:
+            prop(WorldArt::Incense, p, .95f, opacity);
+            if (f.world.shrineOpen())
+                for (int side : {-1,1}) prop(WorldArt::Candles, p+Pointf{56.f*side,7}, .8f, opacity);
+            break;
+        default: std::unreachable();
+        }
+    }
+    for (auto position : ripples_)
+    {
+        const auto cell = World::grid(position);
+        const auto edge = f.world.shore(cell.x,cell.y);
+        if (!edge || f.expedition.stage == Stage::Snow || f.expedition.stage == Stage::Sanctum) continue;
+        const auto p = project(position,camera_);
+        prop(WorldArt(id(WorldArt::Reeds) + std::abs(cell.x)%3), p, .54f);
+    }
+    for (const auto& edge : {Pointf{-1, 0}, Pointf{1, 0}, Pointf{0, -1}, Pointf{0, 1}})
+    {
+        const auto p = project(edge * World::Extent, camera_);
+        const auto side = perpendicular(edge) * (World::Extent * 2);
+        if (std::abs(dot(p, edge)) < 1400)
+        {
+            line(p - side, p + side, 44, {43, 29, 21, 124});
+            line(p - side, p + side, 4, Gold);
+        }
+    }
+}
+
+void Renderer::addCaster(const Sprite& sprite)
+{
+    if (sprite.echo || sprite.fallen) return;
+    auto& tex = *sprite.texture;
+    const auto p = sprite.foot;
+    const float scale = sprite.scale;
+    float opacity = sprite.tint.a / 255.f;
+    if (!sprite.fighter && sprite.ref.pack == BiomeKitPack::None)
+    {
+        opacity *= .82f;
+    }
+    else if (!sprite.fighter)
+    {
+        props_.push_back({sprite.ref, {Patch.x + p.x, Patch.y + p.y}, scale});
+        const auto fixture = BattleAtmosphere::fixtureLight(sprite.ref);
+        if (fixture != StageLight::None)
+        {
+            const auto light = fixture == StageLight::Starlight ? Color{98, 192, 255, 255} : Color{255, 140, 46, 255};
+            lights_.push_back({lightPoint(p, 32), 158, light, 0, .42f});
+        }
+        opacity *= sky_.silhouetteOpacity(sprite.ref);
+        if (!opacity) return;
+    }
+    else if (const auto* pose = tex.fighterPose())
+    {
+        const auto* motion = sprite.motion < 0 ? nullptr : &motions_[sprite.motion];
+        const auto shadow = BattleSceneRenderCommon::fighterShadow(tex, *pose, sprite.lift / scale, motion);
+        auto caster = shadow.classic(p, !pose->footCount, opacity, scale, sprite.flip);
+        // Distant rank-and-file use rigid poses. Keep both contact shadows but
+        // skip the per-leg subdivision of the projected silhouette.
+        if (sprite.distant) caster.contact.otherSole = {};
+        casters_.push_back(caster);
+        return;
+    }
+    const int slot = tex.count == 1 ? 0 : TextureManager::cyclicFrameIndex(tex, time_, tex.num_);
+    const auto source = tex.sourceRect(slot);
+    const auto& footprint = tex.shadowFootprint(slot);
+    const float factor = scale * (sprite.fighter ? 1.f : kBiomeKitSpriteScale) / tex.pixelsPerUnit;
+    const float dx = tex.dx * scale, dy = (tex.dy - (sprite.fighter ? 0 : kClassicTileCenterOffsetPx)) * scale;
+    auto caster = BattleAtmosphere::makeClassicSilhouetteCaster(tex.tex[slot], source, float(source.w),
+        float(source.h), dx, dy, p.x, p.y, factor, opacity, footprint,
+        sprite.fighter ? BattleAtmosphere::fighterContact(footprint, factor, dx, sprite.lift) : BattleFootContact{},
+        sprite.lift);
+    if (sprite.flip)
+    {
+        caster.footX = p.x - (caster.footX - p.x);
+        caster.groundSlope *= -1;
+        caster.dx = caster.scaledW - caster.dx;
+        caster.contact.offset *= -1;
+        caster.flip = true;
+    }
+    casters_.push_back(caster);
+}
+
+void Renderer::prepareWave(const ReturnWave& wave)
+{
+    // Hit tests use this same radius at fixed-step boundaries. Both the ribbon
+    // and its light samples use the interpolated position between boundaries.
+    crest_.WugongVfx = assets_.counter(wave.move).profile;
+    crest_.VisualEffectId = crest_.WugongVfx->id;
+    crest_.AttackForm = wave.form();
+    crest_.RenderDirection = wave.forward;
+    crest_.FanSlope = wave.slope;
+    crest_.TravelOrigin = wave.origin;
+    crest_.TravelTarget = wave.origin + wave.forward * wave.range;
+    crest_.Pos = wave.origin + wave.forward * wave.radius(sample_);
+    crest_.Frame = int(sample_.tick(wave.age));
+    crest_.TotalFrame = crest_.TotalEffectFrame = wave.duration;
+    const auto first = lights_.size();
+    appendBattleAttackLights(lights_, crest_, crest_.Pos);
+    for (auto& light : std::span(lights_).subspan(first)) light.position = sight_.local(light.position);
+}
+
+void Renderer::lightScene(const Combat& f)
+{
+    batch_.flush();
+    props_.clear();
+    casters_.clear();
+    lights_.clear();
+    for (const auto& sprite : sprites_) addCaster(sprite);
+    // Silhouettes share a maximum-coverage mask, so they may be sorted by atlas page without changing depth.
+    std::ranges::sort(casters_, std::less<>{}, &BattleSilhouetteCaster::texture);
+    auto* engine = Engine::getInstance();
+    sky_.updateOutdoorShadows(props_, {camera_.x - 640 - Patch.x, camera_.y * .76f - 379 - Patch.y});
+    sky_.drawClassicGroundLighting(engine, Patch, {}, 1280, 720, WeatherStart + time_, casters_);
+    conditions(f);
+    if (!sky_.usesSilhouetteShadows())
+    {
+        for (const auto& sprite : sprites_)
+            if (sprite.fighter && !sprite.echo && !sprite.fallen)
+                ellipse(sprite.foot, 19, 8, {}, {12, 13, 18, 180}, 12);
+        batch_.flush();
+    }
+
+    const auto emit = [&](Pointf position, Color color, float radius, float power, float height) {
+        const auto p = project(position, camera_);
+        if (visible(p, radius))
+            lights_.push_back({lightPoint(p, height), radius, color, power, power * 1.55f});
+    };
+    for (const auto& lamp : lanterns_)
+        lights_.push_back({lightPoint(lamp.base, lamp.height), 142, {255, 142, 53, 255},
+            lamp.strength*.32f, lamp.strength*.73f});
+    for (const auto& site : f.world.sites())
+        if (f.world.marked(site, false) && sight_.visible(site.position)) emit(site.position, siteStyle(site.source).tint,
+            106, .17f + .038f * oscillate(frame_), 15);
+    if (f.wave) prepareWave(*f.wave);
+    for (const auto& shot : f.missiles)
+    {
+        const bool enemy = shot.art == Art::Count;
+        const auto position = sample_.position(shot);
+        if (!sight_.visible(position)) continue;
+        const auto& look = assets_.technique(shot.art);
+        auto color = shade(shot.art);
+        if (look.profile)
+        {
+            const auto c = look.profile->color;
+            color = {c.r, c.g, c.b, 255};
+        }
+        const float energy = (.91f + .09f * oscillate(shot.life*2.f)) * (enemy ? .66f : .62f);
+        // Follow the luminous part of the frame, just behind its registered impact tip.
+        auto center = position - direction(shot.velocity)*(enemy ? 11.f : 19.f);
+        center.z = enemy ? 15.f : 24.f;
+        const float radius = enemy ? 74.f : 80.f + std::min(23.f, .5f * shot.radius);
+        if (visible(project(center, camera_), radius))
+            lights_.push_back(battleProjectileLight(sight_.local(center), radius, color, energy));
+    }
+    for (int i = 0; i < f.bellCount() * (f.build.evolved(Art::Bell) ? 2 : 1); ++i)
+    {
+        const auto p = f.bellPosition(i, sample_);
+        if (sight_.visible(p)) emit(p, Shades[id(Art::Bell)], 81, .32f, 20);
+    }
+    for (const auto& zone : f.fields)
+    {
+        const auto position = zone.follows ? camera_ : zone.position;
+        if (!zone.hostile && !sight_.visible(position)) continue;
+        const float t = 1 - sample_.age(zone);
+        emit(position, shade(zone.art), zone.radius + 34, zone.hostile ? .16f * (1 - t) : .22f * t, 8);
+    }
+    for (const auto& effect : f.effects)
+    {
+        if (effect.kind == Visual::Number) continue;
+        const auto p = effect.kind == Visual::PlayerCue ? camera_ :
+            effect.kind == Visual::Chain ? effect.end : effect.position;
+        if (!sight_.visible(p)) continue;
+        const auto color = effect.kind == Visual::Dash ? Jade : shade(effect.art);
+        const float life = 1 - sample_.age(effect);
+        if (effect.kind == Visual::PlayerCue) emit(p, color, std::clamp(effect.radius * .5f, 58.f, 90.f), .18f * life, 32);
+        else if (effect.kind == Visual::Impact) emit(p, color, 80, .69f * life * life, 20);
+        else emit(p, color, std::clamp(effect.radius + 50, 78.f, 161.f),
+            (effect.kind == Visual::Dash ? .16f : .34f) * life, 24);
+    }
+    // SWARM concentrates many small emitters in one view. The cache holds
+    // daylight albedo even at night, so adapt incident light before mixing.
+    const float groundGain = .52f - .13f * weather_.night;
+    const float actorGain = .43f - .07f * weather_.night;
+    for (auto& light : lights_)
+    {
+        light.strength *= groundGain;
+        light.actorStrength *= actorGain;
+    }
+    sight_.setLights(lights_);
+    if (!groundCache_) return;
+    const auto source = groundSource();
+    const auto low = lightPoint({0, 0});
+    const auto high = low + Pointf{source.w, source.h / .76f};
+    const auto project = [=](float x, float y) -> FPoint { return {x - low.x, (y - low.y) * .76f}; };
+    lighting_.drawGround(groundCache_.get(), sight_.field(), low, high, project,
+        [=](float x, float y) -> FPoint {
+            const auto p = project(x, y);
+            return {source.x + p.x, source.y + p.y};
+        });
+}
+
+void Renderer::updateFog()
+{
+    // One extra row and column on each side supply all four softening taps.
+    constexpr int stride = FogWidth + 2;
+    fogCoverage_.resize(stride * (FogHeight + 2));
+    const auto point = [this](int x, int y) {
+        return camera_ + Pointf{float(x*FogStep-640), (y*FogStep-379)/.76f};
+    };
+    for (int y = -1; y <= FogHeight; ++y)
+        for (int x = -1; x <= FogWidth; ++x)
+            fogCoverage_[(y+1)*stride+x+1] = sight_.strength(point(x, y));
+    void* pixels{};
+    int pitch{};
+    if (!SDL_LockTexture(fogTexture_.get(), nullptr, &pixels, &pitch)) return;
+    for (int y = 0; y < FogHeight; ++y)
+    {
+        auto* row = reinterpret_cast<Color*>(static_cast<std::uint8_t*>(pixels) + y*pitch);
+        const float* center = fogCoverage_.data() + (y+1)*stride+1;
+        for (int x = 0; x < FogWidth; ++x)
+        {
+            const float obscured = 1 - .52f*center[x] - .12f*(center[x-1] + center[x+1]
+                + center[x-stride] + center[x+stride]);
+            row[x] = {13, 21, 33, std::uint8_t(obscured > 0 ? obscured*(183-68*sight_.memory(point(x, y))) : 0)};
+        }
+    }
+    SDL_UnlockTexture(fogTexture_.get());
+    fogRevision_ = sight_.revision();
+    fogCamera_ = camera_;
+}
+
+void Renderer::drawFog()
+{
+    if (!sight_.enabled() || !fogTexture_) return;
+    if (fogRevision_ != sight_.revision()) updateFog();
+    if (!fogRevision_) return;
+    // Sight changes after four world units of motion. The half-texel border
+    // covers the intervening camera movement at fractional display ticks.
+    const auto offset = project(fogCamera_, camera_);
+    const SDL_FRect dest{offset.x - 640 - FogStep/2, offset.y - 379 - FogStep/2,
+        FogWidth*FogStep, FogHeight*FogStep};
+    SDL_RenderTexture(Engine::getInstance()->getRenderer(), fogTexture_.get(), nullptr, &dest);
+}
+
+void Renderer::cues(const Game& game)
+{
+    const auto& f = game.fight();
+    for (const auto& body : f.bodies)
+    {
+        const auto position = sample_.position(body);
+        const auto p = project(position, camera_);
+        if (!visible(p,64) || !sight_.visible(position)) continue;
+        const float strength = body.opacity() * (1-sample_.height(body)/84.f);
+        ellipse(p, 33, 11, {}, fade({16, 14, 13, 193}, strength), 12);
+        if (body.grounded && body.grounded < 13)
+        {
+            const float t = body.grounded / 13.f;
+            for (int i = 0; i < 5; ++i)
+            {
+                const auto dust = onEllipse(p, 28*t, 12*t, i*1.32f+body.head);
+                ellipse(dust, 12, 7, {}, fade({217, 190, 143, 143}, 1-t), 8);
+            }
+        }
+    }
+    const auto& trial = game.trial();
+    if (trial.remaining) trialArea(trial);
+    for (auto& site : f.world.sites())
+    {
+        if (!f.world.marked(site, trial.remaining > 0) || !sight_.visible(site.position)) continue;
+        const auto p = project(site.position, camera_);
+        if (!visible(p, 160)) continue;
+        const auto color = siteStyle(site.source).tint;
+        ellipse(p, 72, 36, {}, fade(color, .34f));
+        const float angle = frame_ * .009f;
+        for (int j = 0; j < 6; ++j)
+        {
+            const float t = angle + j*Tau/6;
+            const auto mote = onEllipse(p, 42 + 7*std::cos(t*2), 24, t);
+            ellipse(mote, 6, 6, {}, fade(color, .69f), 8);
+            ellipse(mote, 1.5f, 2.7f, color, White, 4);
+        }
+    }
+    for (const auto& zone : f.fields)
+    {
+        const auto position = zone.follows ? camera_ : zone.position;
+        const auto p = project(position, camera_);
+        if (!visible(p, zone.radius) || (!zone.hostile && !sight_.visible(position))) continue;
+        const float phase = sample_.age(zone);
+        const auto color = shade(zone.art);
+        if (zone.hostile) telegraph(p, zone.radius, phase);
+        else if (zone.art == Art::Flames || zone.art == Art::Venom)
+        {
+            // Overlapping trails blend into a single patch. Only dangerous areas need hard outlines.
+            const float strength = 1 - phase;
+            const bool fire = zone.art == Art::Flames;
+            ellipse(p, zone.radius, zone.radius * .76f, {}, fade(color, .52f * strength));
+            const int count = fire ? 3 : 9;
+            for (int i = 0; i < count; ++i)
+            {
+                const float angle = i * 2.4f + zone.position.x + phase * .82f;
+                const float distance = zone.radius * (.38f + (i % 4) * .15f);
+                const auto center = onEllipse(p, distance, distance * .76f, angle);
+                const float glow = strength * (.6f + .4f * oscillate(frame_ + i * 37));
+                const auto tip = center - Pointf{2 * std::sin(angle), (fire ? 14.f : 6.f) * glow};
+                line(center, tip, fire ? 3.f : 6.f, fade(color, glow));
+                ellipse(tip, 4, 5, {}, fade(fire ? Gold : Jade, glow), 6);
+            }
+        }
+    }
+    for (const auto& enemy : f.crowd.enemies)
+    {
+        if (!enemy.strong() && !enemy.winding) continue;
+        const auto position = sample_.position(enemy);
+        if (!sight_.visible(position)) continue;
+        const auto p = project(position, camera_);
+        if (enemy.strong() && visible(p))
+        {
+            if (enemy.kind == Kind::Keeper || enemy.guard)
+                ring(p, enemy.radius * 1.36f, 3, enemy.guard ? White : Jade);
+            if (enemy.guard) ellipse(p, 84, 65, fade(Gold, .16f), fade(Gold, .76f));
+        }
+        if (enemy.kind == Kind::Duelist)
+        {
+            const auto accent = siteStyle(Source::Sword).tint;
+            ring(p, enemy.radius * 1.65f, 2, accent);
+            for (float side : {-1.f, 1.f})
+                taper(p+Pointf{15*side, -63}, p+Pointf{-15*side, -93}, 2.3f, .1f, accent, Gold);
+        }
+        if (enemy.winding) windup(f.world, enemy);
+    }
+}
+
+void Renderer::windup(const World& world, const Enemy& enemy)
+{
+    const bool charge = enemy.charges();
+    const int spread = enemy.volleySpread();
+    const float tension = 1 - float(enemy.winding) / (charge ? 48 : 30);
+    const auto position = sample_.position(enemy);
+    const auto start = project(position, camera_);
+    const float reach = charge ? enemy.chargeLength() * Enemy::ChargeStep : 422.f;
+    for (int i = -spread; i <= spread; ++i)
+    {
+        const auto heading = enemy.shotDirection(i);
+        float distance = reach;
+        for (float step = Enemy::ChargeStep; step <= reach; step += Enemy::ChargeStep)
+            if (world.wallAt(position + heading*step, charge ? enemy.radius : 2))
+            {
+                distance = step;
+                break;
+            }
+        const auto end = project(position + heading*distance, camera_);
+        const auto direction = Swarm::direction(end - start); // Screen projection compresses the travel axis.
+        const auto across = perpendicular(direction);
+        const float width = charge ? enemy.radius * .95f : 3.2f;
+        const float alpha = (spread && i ? .64f : 1.f) * (.6f + .4f*tension);
+        // A long translucent lacquer wash, swept edges and advancing barbs distinguish
+        // the area of a charging fighter from the fine fan of a needle volley.
+        const Color deep{99, 15, 24, 168}, hot{255, 97, 52, 243}, gleam{255, 229, 163, 255};
+        taper(start, end, width*1.39f, width, fade(deep, alpha), fade(deep, .12f));
+        taper(start, end, width, width*.74f, fade(hot, .35f*alpha), fade(hot, .07f));
+        for (float side : {-1.f, 1.f})
+        {
+            const auto v = across * (side*width);
+            taper(start + v, end + v*.8f, charge ? 1.6f : .74f, .2f, fade(hot, alpha), fade(hot, .32f));
+        }
+        taper(start, end, 1.1f, .21f, fade(gleam, alpha), fade(hot, .12f));
+        const float length = (end-start).norm();
+        const float step = charge ? 73.f : 97.f;
+        const float along = std::fmod(tension*step*2, step);
+        for (float d = along + 18; d < length; d += step)
+        {
+            const auto tip = start + direction*d;
+            const float glow = alpha * std::min(1.f, (length-d)/38.f);
+            const float barb = charge ? width*.84f : 5.3f;
+            for (float side : {-1.f, 1.f})
+            {
+                const auto root = tip - direction*(barb*1.63f) + across*(side*barb);
+                taper(root, tip, .3f, charge ? 3.6f : 1.9f, fade(Danger, .16f), fade(hot, glow));
+                taper(root, tip, .4f, 1.f, fade(hot, .16f), fade(gleam, glow));
+            }
+        }
+    }
+}
+
+void Renderer::telegraph(Pointf p, float radius, float phase)
+{
+    // Keep one stable hit boundary. The moving seal reaches it on the damage
+    // frame, including when several boss attacks cover the same ground.
+    const float heat = phase * phase;
+    const float front = radius * (.13f + .87f * phase);
+    ellipse(p, radius, radius * .76f, {201, 41, 22, 91}, {110, 18, 25, 38}, 40);
+    ring(p, radius, 3.8f, {86, 20, 21, 174});
+    ring(p, radius, 1.65f, {255, 106, 66, 240});
+    ring(p, front, 2.f, fade({255, 217, 149, 255}, .48f + .52f * heat));
+    auto* texture = battleCommonVfxTexture(BattleCommonVfx::AreaFire, int(frame_ / 3));
+    if (!texture) return;
+    auto* seal = texture->atGameScale();
+    // The outer painted edge sits nine tenths of the way to the edge of the tile.
+    const float diameter = 2 * front / .90f;
+    quad(seal, p, {seal->w * .5f, seal->h * .5f}, {diameter / seal->w, diameter * .76f / seal->h},
+        fade({255, 178, 145, 255}, .53f + .27f * heat));
+}
+
+void Renderer::trialArea(const Trial& trial)
+{
+    const auto tint = siteStyle(trial.source).tint;
+    if (trial.source == Source::Drum)
+    {
+        const auto p = project(trial.position, camera_);
+        ellipse(p, Trial::Radius, Trial::Radius * .76f, fade(Gold, .26f), fade(Gold, .04f));
+        ring(p, Trial::Radius, 3, fade(Gold, .62f));
+        ring(p, Trial::Radius + 6, 5, Jade, float(trial.progress) / Trial::Required);
+    }
+    else if (trial.source == Source::Bell)
+    {
+        for (int i = trial.progress; i < trial.goal(); ++i)
+        {
+            const auto p = project(trial.seals[i], camera_);
+            const bool next = i == trial.progress;
+            const auto color = next ? tint : fade(White, .44f);
+            const float radius = Trial::Touch;
+            ellipse(p, radius, radius*.76f, fade(color, .54f), {17, 49, 48, 152});
+            ring(p, radius, next ? 3.f : 1.5f, color);
+            if (next)
+            {
+                const float pulse = float((trial.remaining % 48))/48;
+                ring(p, radius+13*pulse, 3*(1-pulse), fade(tint, 1-pulse));
+            }
+            for (int n = 0; n <= i; ++n)
+            {
+                const auto mark = p + Pointf{float(n*11 - i*5), 0};
+                ellipse(mark, 4, 9, color, White, 4);
+            }
+        }
+    }
+}
+
+void Renderer::pickups(const Combat& f)
+{
+    for (const auto& drop : f.loot)
+    {
+        const auto position = sample_.position(drop);
+        const auto pos = project(position, camera_);
+        if (!visible(pos, 28) || !sight_.visible(position)) continue;
+        const bool jewel = drop.kind == Loot::Jade;
+        const auto color = jewel ? (drop.value < 3 ? Jade :
+            drop.value < 10 ? Color{120, 195, 255, 255} : Color{211, 155, 255, 255})
+            : drop.kind == Loot::Medicine ? Color{255, 141, 139, 255}
+            : drop.kind == Loot::Magnet ? Color{139, 220, 255, 255} : Gold;
+        const float r = jewel ? (drop.value >= 10 ? 7.f : drop.value > 2 ? 5.9f : 3.9f)
+            : drop.kind == Loot::Chest ? 16.f : 12.f;
+        const float lift = 3 + 2 * oscillate(frame_ + position.x);
+        const auto p = pos - Pointf{0, lift};
+        ellipse(pos, 1.7f * r, r * .73f, {}, {20, 22, 32, 153}, 8);
+        ellipse(p, r * 2.6f, r * 2.6f, {}, fade(color, .67f), 8);
+        if (jewel)
+        {
+            ellipse(p, r + 1, r * 1.34f + 1, {39, 57, 50, 240}, color, 4);
+            ellipse(p, r, r * 1.34f, color, White, 4);
+            continue;
+        }
+        ellipse(p, r + 1.5f, r + 1.5f, color, White, 20);
+        ellipse(p, r, r, {20, 22, 24, 255}, {64, 54, 31, 255}, 20);
+        if (drop.kind == Loot::Medicine)
+        {
+            line(p + Pointf{0, -7}, p + Pointf{0, 7}, 4, color);
+            line(p + Pointf{-7, 0}, p + Pointf{7, 0}, 4, color);
+            continue;
+        }
+        using enum ChessUiStyle::Icon;
+        const auto icon = drop.kind == Loot::Magnet ? Spark : drop.kind == Loot::Chest ? Bag : Coin;
+        auto* tex = TextureManager::getInstance()->findTexture("chess-preparation", ChessUiStyle::iconId(icon));
+        // The title screen loads this icon group as an optional asset.
+        if (tex && tex->getTexture())
+            quad(tex, p, {tex->w * .5f, tex->h * .5f}, r * 1.38f / std::max(tex->w, tex->h), color);
+        else ellipse(p, r * .55f, r * .55f, color, White, drop.kind == Loot::Chest ? 4 : 12);
+    }
+}
+
+void Renderer::prepareActors(const Combat& f)
+{
+    const auto& player = f.player;
+    motions_.clear();
+    // Count nearby bodies, not enemies waiting outside the arena view. Keep
+    // the hero, bosses and champions independent of the crowd's detail level.
+    CrowdDetail detail(reduced_);
+    for (const auto& e : f.crowd.enemies)
+    {
+        const auto position = sample_.position(e);
+        if (!e.strong() && sight_.visible(position)) detail.observe((camera_ - position).norm());
+    }
+    const float range = detail.radius();
+    for (const auto& e : f.crowd.enemies)
+    {
+        const auto position = sample_.position(e);
+        const auto p = project(position, camera_);
+        if (!visible(p, 112) || !sight_.visible(position)) continue;
+        const auto offset = camera_ - position;
+        const float stride = sample_.stride(e);
+        const auto facing = e.winding || e.charging ? e.aim : offset;
+        const bool attacking = e.charging || e.winding || lengthSquared(offset) < 62 * 62;
+        const float phase = attacking ? e.winding ? (48 - e.winding) / 80.f : .48f : -1.f;
+        const auto pose = assets_.fighter(e.head).pose(facing, phase);
+        const float lift = attacking || e.frozen ? 0.f : 2.2f * std::abs(std::sin(stride * .083f));
+        Color tint = e.frozen || e.slowed ? Color{124, 205, 255, 255} : e.flash ? Color{255, 134, 115, 255}
+            : e.winding ? Color{255, 168, 119, 255} : e.strong() ? White : Color{220, 213, 205, 255};
+        if (e.poison && !e.flash && !e.winding) tint = {164, 242, 134, 255};
+        if (lengthSquared(offset) < 42 * 42 && offset.y < 0) tint.a = 184;
+        tint = fade(tint, sight_.strength(position)*3.f);
+        const float size = e.kind == Kind::Boss ? .88f : e.strong() ? .67f : FighterScale;
+        sprites_.push_back({pose.sprite, p, size * pose.scale, tint, pose.flip, true, lift});
+        sprites_.back().distant = !e.strong() && lengthSquared(offset) >= range * range;
+        if (!attacking && !e.frozen && !sprites_.back().distant)
+        {
+            const float weight = e.strong() ? 1.f : std::clamp((range - offset.norm()) / 72.f, 0.f, 1.f);
+            step(sprites_.back(), facing, stride, weight);
+        }
+    }
+    const auto head = Heroes[id(f.expedition.hero)].head;
+    for (const auto& body : f.bodies)
+    {
+        const auto position = sample_.position(body);
+        const auto p = project(position, camera_);
+        if (!visible(p, 105) || !sight_.visible(position)) continue;
+        const auto& fighter = assets_.fighter(body.head);
+        auto* tex = fighter.fallen[body.right && fighter.fallen[1]];
+        bool flip = body.right && !fighter.fallen[1];
+        float angle = body.right ? -.58f : .58f;
+        angle *= std::min(1.f, sample_.height(body)/37);
+        if (!tex)
+        {
+            const auto pose = fighter.pose({body.right ? -1.f : 1.f,1},-1);
+            tex = pose.sprite;
+            flip = pose.flip;
+            angle += body.right ? Tau*.25f : -Tau*.25f;
+        }
+        const bool down = body.grounded > 0;
+        const auto tint = fade(down ? Color{174, 161, 152, 187} : Color{234, 213, 195, 249}, body.opacity());
+        const float scale = body.kind == Kind::Boss ? .88f : FighterScale;
+        sprites_.push_back({.texture = tex, .foot = p, .scale = scale, .tint = tint, .flip = flip,
+            .fighter = true, .lift = sample_.height(body), .angle = angle, .fallen = true});
+    }
+    for (const auto& effect : f.effects)
+    {
+        if (effect.kind != Visual::Dash || !sight_.visible(effect.position)) continue;
+        const auto p = project(effect.position, camera_);
+        if (!visible(p)) continue;
+        const auto actor = assets_.fighter(head).pose(effect.end, -1);
+        const float life = 1 - sample_.age(effect);
+        sprites_.push_back({actor.sprite, p, FighterScale * actor.scale, fade(Jade, life * .7f),
+            actor.flip, true, 0, {}, true});
+    }
+    const auto mid = project(camera_, camera_);
+    const bool returning = f.wave && f.wave->age <= 19;
+    const float phase = (returning ? sample_.tick(f.wave->age) : std::max(0.f, frame_ - player.lastCast)) / 19.f;
+    const float stride = sample_.stride(player);
+    const auto& skill = returning ? assets_.counter(f.wave->move) : assets_.technique(player.casting);
+    const auto facing = returning ? f.wave->forward : player.facing;
+    const auto actor = assets_.fighter(head).pose(facing, phase < 1 ? phase : -1, phase < 1 ? skill.style : -1);
+    const Color tint = player.immunity && (f.frame / 5) % 2 ? Color{185, 255, 245, 226} : White;
+    const float lift = player.dash ? 7.f : phase < 1 ? 0.f : 2.2f * std::abs(std::sin(stride * .066f));
+    auto& hero = sprites_.emplace_back(Sprite{.texture = actor.sprite, .foot = mid, .scale = FighterScale * actor.scale,
+        .tint = tint, .flip = actor.flip, .fighter = true, .lift = lift, .hero = true});
+    if (phase >= 1 && !player.dash) step(hero, player.heading, stride, 1);
+    marker_ = mid - Pointf{0, 69 + oscillate(frame_) * 4 + hero.lift};
+    BattleSceneRenderMath::sortClassicSprites(sprites_, &Sprite::foot, &Sprite::fallen);
+}
+
+void Renderer::drawSprites()
+{
+    using namespace BattleSceneRenderMath;
+    // Classic wall contact uses a diamond in a plane with twice screen Y.
+    const auto ground = [](Pointf p) { return Pointf{p.x, 2 * p.y}; };
+    const auto center = project(camera_, camera_);
+    const auto foot = ground(center);
+    float opacity = 1;
+    for (const auto& sprite : sprites_)
+        if (sprite.wall) opacity = std::min(opacity, wallContactOpacity(foot, ground(sprite.foot), 36));
+    auto hero = WallFade::classic({center.x, center.y}, opacity, .72f);
+    wallFades_.clear();
+    wallFades_.add(0, foot, hero);
+    bool passedHero{};
+    for (const auto& sprite : sprites_)
+    {
+        std::span<const WallFade> contacts;
+        if (sprite.hero)
+        {
+            passedHero = true;
+            wallFades_.markDrawn(0);
+            hero.opacity = wallFadeOpacity(1.f);
+        }
+        else if (sprite.fighter)
+        {
+            if (!sprite.fallen && !sprite.echo)
+                wallFades_.addDrawn(WallFade::classic({sprite.foot.x, sprite.foot.y}, 1.f, sprite.scale));
+        }
+        else
+        {
+            const auto bounds = sprite.bounds();
+            if (sprite.wall) contacts = wallFades_.forWall(bounds, ground(sprite.foot), 36.f);
+            else if (passedHero && bounds.h > 55 && hero.intersects(bounds)) contacts = {&hero, 1};
+        }
+        image(sprite, contacts);
+        if (sprite.lantern >= 0) fixture(lanterns_[sprite.lantern]);
+    }
+}
+
+void Renderer::drawMarkers(const Combat& f)
+{
+    for (const auto& e : f.crowd.enemies)
+    {
+        if (!e.strong()) continue;
+        const auto position = sample_.position(e);
+        if (!sight_.visible(position)) continue;
+        const auto p = project(position, camera_);
+        if (!visible(p)) continue;
+        const auto start = p - Pointf{28, e.kind == Kind::Boss ? 106.f : 81.f};
+        line(start, start + Pointf{56, 0}, 7, {28, 22, 17, 235});
+        line(start, start + Pointf{56.f * std::max(0, e.hp) / e.maxHp, 0}, 4, e.guard ? Gold : ChessUiStyle::enemyHealth);
+    }
+    const auto marker = marker_;
+    for (float side : {-1.f, 1.f})
+    {
+        const auto end = marker + Pointf{side * 9, -7};
+        line(marker, end, 6, {42, 33, 18, 214});
+        line(marker, end, 3, Gold);
+    }
+}
+
+void Renderer::vfx(Art art, bool flight, Pointf position, float phase, float size, float angle)
+{
+    const auto& look = assets_.technique(art);
+    if (!look.group) return;
+    const auto& clip = battleWugongClip(*look.profile, flight ? BattleVfxPhase::Flight : BattleVfxPhase::Impact);
+    auto* tex = look.group->group_[clip.start + std::min(int(phase * clip.count), clip.count - 1)]->atGameScale();
+    const float distance = (position - Pointf{640, 345}).norm();
+    const float opacity = art == Art::Count ? clip.alpha :
+        clip.alpha * std::clamp(.22f + distance * .008f, .22f, .92f);
+    quad(tex, position, {float(tex->dx), float(tex->dy)}, clip.scale * size, fade(White, opacity), false, angle);
+}
+
+void Renderer::groundWaves(const Combat& f)
+{
+    const auto groundPoint = [this](Pointf world) {
+        return project(world, camera_) - Pointf{0, world.z * FighterScale};
+    };
+    if (f.wave)
+    {
+        batch_.flush();
+        waves_.draw(crest_, groundPoint, FighterScale);
+    }
+    for (const auto& effect : f.effects)
+    {
+        if (effect.kind != Visual::Ring && effect.kind != Visual::Flash) continue;
+        if (!sight_.visible(effect.position)) continue;
+        const auto p = project(effect.position, camera_);
+        if (!visible(p, effect.radius + 40)) continue;
+        const float t = sample_.age(effect);
+        pulse_.WugongVfx = assets_.technique(effect.art).profile;
+        pulse_.VisualEffectId = pulse_.WugongVfx ? pulse_.WugongVfx->id : -1;
+        pulse_.AttackForm = Battle::BattleAttackForm::Ring;
+        pulse_.TravelOrigin = effect.position;
+        pulse_.TravelTarget = pulse_.Pos = effect.position + Pointf{effect.radius, 0};
+        pulse_.Tint = shade(effect.art);
+        batch_.flush();
+        waves_.draw(pulse_, groundPoint, pulse_.WugongVfx && pulse_.WugongVfx->ring ? FighterScale : 1.f, t);
+        if (effect.kind == Visual::Ring)
+            vfx(effect.art, false, p, t, std::clamp(effect.radius / 192.f, .38f, .85f), 0);
+    }
+}
+
+void Renderer::attacks(const Combat& f)
+{
+    for (const auto& shot : f.missiles)
+    {
+        if (shot.art == Art::Count) continue;
+        const auto position = sample_.position(shot);
+        if (!sight_.visible(position)) continue;
+        const auto p = project(position, camera_) - Pointf{0, 24};
+        if (!visible(p, 180)) continue;
+        const auto& look = assets_.technique(shot.art);
+        if (look.group)
+            vfx(shot.art, true, p, float((f.frame / 2) % look.profile->flight.count) / look.profile->flight.count,
+                std::clamp(shot.radius / 55.f, .47f, .91f), angleOf(shot.velocity));
+    }
+    const auto n = f.bellCount();
+    for (int i = 0; i < n * (f.build.evolved(Art::Bell) ? 2 : 1); ++i)
+    {
+        const auto position = f.bellPosition(i, sample_);
+        if (!sight_.visible(position)) continue;
+        const auto p = project(position, camera_) - Pointf{0, 20};
+        const auto color = Shades[id(Art::Bell)];
+        ellipse(p, 19, 19, {}, color);
+        vfx(Art::Bell, true, p, float(f.frame % 24) / 24, .64f, 0);
+    }
+    for (const auto& effect : f.effects)
+    {
+        if (effect.kind == Visual::Number || effect.kind == Visual::Dash ||
+            effect.kind == Visual::Ring || effect.kind == Visual::Flash) continue;
+        if (effect.kind == Visual::PlayerCue)
+        {
+            batch_.flush();
+            const auto status = BattleStatusVfx::pulseSprite(effect.cue,
+                int(sample_.tick(effect.duration - effect.life)), effect.duration);
+            drawBattleVfxSprites({&status, 1}, project(camera_, camera_), FighterScale, BattleVfxTextureScale::Game);
+            continue;
+        }
+        if (!sight_.visible(effect.kind == Visual::Chain ? effect.end : effect.position)) continue;
+        if (effect.kind == Visual::Chain && effect.art != Art::Thunder && !sight_.visible(effect.position)) continue;
+        const auto p = project(effect.position, camera_);
+        const float t = sample_.age(effect);
+        const auto color = shade(effect.art);
+        if (effect.kind == Visual::Chain)
+        {
+            const auto end = project(effect.end, camera_) - Pointf{0, 27};
+            const auto start = p - Pointf{0, 27};
+            const auto mid = (start + end) * .5f + perpendicular(direction(end - start)) * (effect.life % 3 - 1) * 9;
+            for (auto point : {start, end})
+            {
+                line(point, mid, 7, fade(color, .51f * (1 - t)));
+                line(point, mid, 2, fade(White, 1 - t));
+            }
+            vfx(effect.art, false, end, t, .48f, 0);
+            continue;
+        }
+        if (!visible(p, 255)) continue;
+        if (effect.kind == Visual::Impact)
+            vfx(effect.art, false, p - Pointf{0, 20}, t, effect.art == Art::Count ? .38f : .64f, 0);
+    }
+    // Draw text after the impact sprites, independent of when a texture change flushes the batch.
+    batch_.flush();
+    for (const auto& effect : f.effects)
+    {
+        if (effect.kind != Visual::Number || !sight_.visible(effect.position)) continue;
+        const auto p = project(effect.position, camera_);
+        if (!visible(p)) continue;
+        const float t = sample_.age(effect);
+        const auto text = std::to_string(effect.value);
+        const auto size = effect.critical ? 21 : 16;
+        const int x = int(p.x - 10 + std::sin(p.y) * t * 15), y = int(p.y - 58 - t * 31);
+        const auto alpha = std::uint8_t(std::min(1.f, (1 - t) * 3) * 255);
+        auto* font = Font::getInstance();
+        font->draw(text, size, x + 1, y + 1, {34, 28, 25, 255}, alpha);
+        font->draw(text, size, x, y, effect.critical ? Gold : White, alpha);
+    }
+}
+
+void Renderer::enemyShots(const Combat& f)
+{
+    // Two passes keep every projectile legible on top of friendly attacks without a texture
+    // change for each trail. The blade tip is registered at the collision point.
+    for (const auto& shot : f.missiles)
+    {
+        if (shot.art != Art::Count) continue;
+        const auto position = sample_.position(shot);
+        if (!sight_.visible(position)) continue;
+        const auto p = project(position, camera_) - Pointf{0, 12};
+        if (!visible(p)) continue;
+        const auto travel = direction(Pointf{shot.velocity.x, shot.velocity.y*.76f});
+        taper(p - travel * 54, p, .15f, 6, {}, {252, 65, 25, 174});
+        ellipse(p - travel*10, 23, 21, {}, {225, 41, 17, 211}, 12);
+        ellipse(p, 7, 6, {}, {255, 217, 139, 235}, 8);
+    }
+    const auto& look = assets_.technique(Art::Count);
+    if (!look.group) return;
+    for (const auto& shot : f.missiles)
+    {
+        if (shot.art != Art::Count) continue;
+        const auto position = sample_.position(shot);
+        if (!sight_.visible(position)) continue;
+        const auto p = project(position, camera_) - Pointf{0, 12};
+        if (!visible(p)) continue;
+        const auto phase = float((shot.life/2) % look.profile->flight.count) / look.profile->flight.count;
+        vfx(Art::Count, true, p, phase, .53f, angleOf(shot.velocity));
+    }
+}
+
+void Renderer::fixture(const Lantern& lamp)
+{
+    const auto p = lamp.base - Pointf{0,lamp.height};
+    const float glow = lamp.strength*(.89f+.11f*std::sin(p.x*.01f+float(time_)*5));
+    ellipse(p, 43, 38, {}, fade({255, 128, 33, 167}, glow), 16);
+    ellipse(p, 14, 14, {}, fade({255, 188, 75, 220}, glow), 12);
+    ellipse(p, 4, 6, {}, fade({255, 246, 189, 250}, glow), 8);
+}
+
+void Renderer::fieldTexture(WorldArt art, Pointf offset, float scale, Color tint)
+{
+    const auto tex = assets_.world(art);
+    const auto wrap = [](float v, float size) { return v-std::ceil(v/size)*size; };
+    const float w = tex->w*scale, h = tex->h*scale;
+    for (float y = wrap(offset.y, h); y < 720; y += h)
+        for (float x = wrap(offset.x, w); x < 1280; x += w)
+            quad(tex, {x,y}, {}, scale, tint);
+}
+
+void Renderer::conditions(const Combat& f)
+{
+    const float rain = weather_.weight[id(Weather::Rain)];
+    const float dark = weather_.night;
+    auto* engine = Engine::getInstance();
+    if (dark > .01f) engine->fillColor(fade({9, 20, 48, 141}, dark), 0, 0, 1280, 720);
+    if (rain > .01f)
+    {
+        const Pointf offset{-camera_.x, -camera_.y*.76f};
+        fieldTexture(WorldArt::Wet, offset, 1.29f, fade({119, 171, 201, 56}, rain));
+        if (!reduced_)
+            fieldTexture(WorldArt::Glints, offset + Pointf{frame_*.56f, frame_*.31f}, .84f,
+                fade({180, 213, 236, 27}, rain));
+    }
+    for (const auto location : ripples_)
+    {
+        const auto p = project(location, camera_);
+        if (!visible(p, 36)) continue;
+        const float phase = frame_*.043f + location.x*.019f;
+        for (int j = 0; j < 3; ++j)
+        {
+            const float curve = phase+j*1.64f;
+            const auto from = p + Pointf{-7+7*std::cos(curve), j*5.f-4+3*std::sin(curve)};
+            const auto color = fade({147, 223, 237, 133}, .5f+.5f*std::cos(curve));
+            ellipse(from, 10, 1.8f, {}, color, 10);
+        }
+    }
+    if (f.world.surfaceAt(camera_) == Surface::Pond)
+        for (int i = 0; i < 2; ++i)
+        {
+            const float t = std::fmod(frame_+21*i,42.f)/42;
+            ring(project(camera_,camera_), 13 + t*31, 1.5f, fade({173, 231, 241, 186}, 1-t));
+        }
+    batch_.flush();
+}
+
+void Renderer::haze()
+{
+    const auto& strength = weather_.weight;
+    const float rain = strength[id(Weather::Rain)];
+    const float snow = strength[id(Weather::Snow)];
+    const float mist = strength[id(Weather::Mist)];
+    const float dust = strength[id(Weather::Dust)];
+    const float drift = frame_ * .29f + 35.f*weather_.wind;
+    if (const float veil = mist + .51f*rain + dust + .55f*snow; veil > .01f)
+    {
+        const auto tint = dust > mist + rain + snow ? Color{249, 182, 103, 162} : Color{199, 220, 237, 167};
+        fieldTexture(WorldArt::Haze, {drift-camera_.x*.86f, -.64f*camera_.y-drift*.22f}, 1.84f, fade(tint,veil));
+    }
+}
+
+void Renderer::atmosphere(const Combat& f)
+{
+    batch_.flush();
+    const auto stage = f.expedition.stage;
+    const auto& strength = weather_.weight;
+    const float rain = strength[id(Weather::Rain)];
+    const float snow = strength[id(Weather::Snow)];
+    const float dust = strength[id(Weather::Dust)];
+    const float flame = strength[id(Weather::Embers)];
+    if (stage != Stage::Snow || snow > .7f)
+        sky_.drawSceneOverlay(Engine::getInstance(), 1280, 720, camera_.x-640, camera_.y*.76f-379, WeatherStart+time_);
+    const float drift = frame_ * .29f + 35.f*weather_.wind;
+    if (!reduced_ || !terrainPass_) haze();
+    if (rain > .01f)
+    {
+        const auto wrap = [](float n, float size) { return n - std::floor(n/size)*size; };
+        for (int i = 0; i < (reduced_ ? 128 : 245); ++i)
+        {
+            const float speed = .61f + .09f*(i%7);
+            const float x = wrap(i*631.f-camera_.x+frame_*1.6f+drift,1320)-20;
+            const float y = wrap(i*739.f-camera_.y*.76f+frame_*speed*12,780)-30;
+            const auto patch = f.world.surfaceAt(camera_+Pointf{x-640,(y-379)/.76f});
+            if (patch != Surface::Land && patch != Surface::Pond) continue;
+            const auto color = fade({196, 219, 248, 134}, rain*speed);
+            const Pointf tip{x,y};
+            const auto tail = tip - Pointf{3.6f+weather_.wind*1.7f, 15.f*speed};
+            line(tail, tip, 1.27f, color);
+            if (i%8==0)
+            {
+                const float t = std::fmod(frame_+i,21.f)/21;
+                const auto center = Pointf{x,y} - Pointf{1.6f, speed*12} * (t*21);
+                ellipse(center, 3+t*8, 1+t*3, fade(color,1-t), {}, 10);
+            }
+        }
+    }
+    const int count = stage == Stage::Snow ? int(snow*141) : 24 + int(86*flame + dust*62);
+    const auto tint = assets_.theme().mote;
+    const float direction = stage == Stage::Sanctum ? -1.f : 1.f;
+    for (int i = 0; i < count; i += reduced_ ? 2 : 1)
+    {
+        const float scale = (i % 5) * .2f + .62f;
+        const float sway = frame_ * .018f + i;
+        const float x = i * 697.f + std::cos(sway) * 18 + drift*scale - camera_.x * scale;
+        const float y = i * 367.f + frame_ * .63f * direction * scale - camera_.y * .83f * scale;
+        const Pointf p{x - std::floor(x / 1310) * 1310 - 15, y - std::floor(y / 750) * 750 - 15};
+        const auto color = fade(tint, (.67f + std::sin(sway) * .31f) * (1-rain*.8f));
+        if (stage == Stage::Snow) ellipse(p, scale * 1.7f, scale * 2, color, White, 6);
+        else if (stage == Stage::Peach || stage == Stage::Summit)
+            ellipse(p, scale * (3.f + std::sin(sway)), scale * 2, color, fade(White, .5f), 5);
+        else if (stage == Stage::Bamboo)
+        {
+            ellipse(p, scale * 8, scale * 8, {}, fade(color, .35f), 7);
+            ellipse(p, scale * 1.6f, scale * 1.6f, color, White, 5);
+        }
+        else line(p, p + polar(sway) * (scale * 5), 2 * scale, color);
+    }
+    if (f.player.lastWound && f.frame - f.player.lastWound < 17)
+    {
+        const float alpha = (17 - (f.frame - f.player.lastWound)) * .02f;
+        for (int i = 0; i < 6; ++i)
+        {
+            const auto color = fade(Danger, alpha * (6 - i) / 6);
+            line({0, i * 12.f}, {1280, i * 12.f}, 13, color);
+            line({0, 720 - i * 12.f}, {1280, 720 - i * 12.f}, 13, color);
+        }
+    }
+}
+
+void Renderer::draw(const Game& game, FrameSample sample, bool reduced)
+{
+    const auto& f = game.fight();
+    sample_ = sample;
+    camera_ = sample.position(f.player);
+    frame_ = sample.tick(f.frame);
+    time_ = double(frame_) / TickRate;
+    weather_ = f.world.climate(f.frame, camera_);
+    sight_.update(f.world, camera_, weather_, SystemSettings::getInstance()->data().battleFogOfWar);
+    auto* engine = Engine::getInstance();
+    auto* target = engine->getRenderTarget();
+    if (reduced && !reduced_ && !terrainPass_) prepareTerrainPass();
+    reduced_ = reduced;
+    if (reduced_ && terrainPass_)
+    {
+        const float scale = terrainPass_->w / 1280.f;
+        if (SDL_SetRenderTarget(engine->getRenderer(), terrainPass_.get()))
+            SDL_SetRenderScale(engine->getRenderer(), scale, scale);
+        else terrainPass_.reset();
+    }
+    engine->fillColor({26, 30, 28, 255}, 0, 0, 1280, 720, BLENDMODE_NONE);
+    terrain(f);
+    prepareActors(f);
+    lightScene(f);
+    drawFog();
+    if (reduced_ && terrainPass_)
+    {
+        haze();
+        batch_.flush();
+        engine->setRenderTarget(target);
+        engine->renderTexture(terrainPass_.get(), 0, 0, 1280, 720);
+    }
+    groundWaves(f);
+    cues(game);
+    pickups(f);
+    drawSprites();
+    attacks(f);
+    enemyShots(f);
+    atmosphere(f);
+    drawMarkers(f);
+    batch_.flush();
+}
+} // namespace KysChess::Swarm

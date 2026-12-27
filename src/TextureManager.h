@@ -10,6 +10,7 @@
 #include <array>
 #include <cassert>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -106,6 +107,10 @@ struct TextureWarpper
 
     bool isUploadPending() const { return pendingUploads > 0; }
     Texture* getTexture(int i = 0) { return tex[i]; }
+    // Compact battle art has independent upload state. A later chess battle
+    // can still request the original resolution and its full white mask.
+    TextureWarpper* atGameScale();
+    bool compact() const { return sourceDensity_ != 0; }
     Rect sourceRect(int i = 0) const { return tex_rect[i].w > 0 ? tex_rect[i] : Rect{0, 0, w, h}; }
     FPoint sourceOrigin(int i = 0) const { return {static_cast<float>(tex_rect[i].x), static_cast<float>(tex_rect[i].y)}; }
     Rect whiteSourceRect() const { return tex_white_rect.w > 0 ? tex_white_rect : Rect{0, 0, w, h}; }
@@ -205,6 +210,8 @@ struct TextureWarpper
     }
 
 private:
+    std::unique_ptr<TextureWarpper> gameScale_;
+    int sourceDensity_{};
     TextureWarpper* nextCopy_{};
     void copyRegions(const TextureWarpper& source)
     {

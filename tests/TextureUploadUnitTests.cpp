@@ -55,6 +55,22 @@ TEST_CASE("Fallen fighters use a dedicated right pose when present", "[texture][
     CHECK(right.pixelsPerUnit == 2);
     CHECK(right.center_anchor_);
     CHECK(group.getTextureCount() == 0);
+    auto* small = right.atGameScale();
+    REQUIRE(small != &right);
+    CHECK(small == right.atGameScale());
+    CHECK(small->compact());
+    CHECK(small->center_anchor_);
+    CHECK(small->pixelsPerUnit == 1);
+    CHECK(small->sourceBase() == right.sourceBase());
+    CHECK(small->mirrored() == right.mirrored());
+    const auto compactSource = small->readPrimarySource();
+    REQUIRE(compactSource);
+    CHECK(compactSource->pixelsPerUnit == 2);
+    CHECK(compactSource->outputDensity() == 1);
+    CHECK_FALSE(right.compact());
+    CHECK(right.pixelsPerUnit == 2);
+    left.pendingUploads = 1;
+    CHECK(left.atGameScale() == &left);
 }
 
 TEST_CASE("Fight sprite density keeps atlas sampling separate from anchored layout", "[texture]")
@@ -297,6 +313,22 @@ TEST_CASE("Mixed VFX density preserves untrimmed canvases and logical anchors ac
         CHECK(frame->dx == 7);
         CHECK(frame->dy == -3);
         CHECK(decoded.whiteAlpha.empty());
+        if (density == 2)
+        {
+            source.pixelsPerUnit = density;
+            source.compact = true;
+            const auto effect = decodeSpriteCandidates(source);
+            REQUIRE(effect.rgba);
+            CHECK(effect.rgba->w == 12);
+            CHECK(effect.rgba->h == 10);
+            CHECK(effect.whiteAlpha.empty());
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(effect.rgba.get(), 6, 5, &r, &g, &b, &a));
+            CHECK(r == 255);
+            CHECK(g == 128);
+            CHECK(b == 0);
+            CHECK(a == 64);
+        }
     }
     pending.pendingUploads = 1;
     TextureGroup::initializeFrames(frames, indices, 1, "0");
@@ -626,6 +658,34 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(atlas.maskPageCount() == 0);
 }
 
+TEST_CASE("Crowd atlases group similar heights and reuse the space beside a taller pose", "[swarm][render][texture][atlas]")
+{
+    UploadFixture fixture;
+    SpriteAtlas atlas(64, 62);
+    auto pose = [&](int w, int h) {
+        SurfacePtr pixels{SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        REQUIRE(pixels);
+        return atlas.packRgba(fixture.renderer.get(), *pixels, {}, {}, false, SDL_SCALEMODE_LINEAR, SpriteAtlas::CrowdGroup);
+    };
+    const auto a = pose(12,31);
+    const auto b = pose(12,44);
+    REQUIRE(a.packed);
+    REQUIRE(b.packed);
+    CHECK(a.texture == b.texture);
+    CHECK(a.rect.y == b.rect.y);
+    CHECK(a.rect.x + a.rect.w < b.rect.x);
+    const auto wide = pose(62,14);
+    REQUIRE(wide.packed);
+    CHECK(wide.texture == a.texture);
+    CHECK(wide.rect.y > b.rect.y + b.rect.h);
+    const auto small = pose(10,11);
+    REQUIRE(small.packed);
+    CHECK(small.texture == a.texture);
+    CHECK(small.rect.y == a.rect.y);
+    CHECK(small.rect.x > b.rect.x + b.rect.w);
+    CHECK(atlas.colorPageCount() == 1);
+}
+
 TEST_CASE("SpriteAtlas publishes each sprite after its final row strip and retries the failed strip", "[render][texture]")
 {
     UploadFixture fixture;
@@ -641,14 +701,18 @@ TEST_CASE("SpriteAtlas publishes each sprite after its final row strip and retri
     REQUIRE(atlas.packRgba(fixture.renderer.get(), *tallSprite,
         [&](const auto&) { committed.push_back(2); }).packed);
     atlas.endBatchWithoutFlush();
+    CHECK_FALSE(atlas.uploadingPage());
     REQUIRE(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Uploaded);
+    CHECK(atlas.uploadingPage());
     CHECK(committed == std::vector<int>{1});
     REQUIRE(atlas.hasPendingUploads());
     atlas.setUploadFnForTesting([](SDL_Texture*, const SDL_Rect*, const void*, int) { return false; });
     CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed);
+    CHECK(atlas.uploadingPage());
     CHECK(committed == std::vector<int>{1});
     atlas.setUploadFnForTesting(nullptr);
     REQUIRE(atlas.flushAll());
+    CHECK_FALSE(atlas.uploadingPage());
     CHECK(committed == std::vector<int>{1, 2});
 }
 
@@ -991,6 +1055,15 @@ TEST_CASE("Fight decode preserves authored alpha in the texture, bounds and whit
         CHECK(decoded.whiteAlpha[i] == alpha[i]);
     }
 
+    auto legacy = source;
+    legacy.compact = true;
+    legacy.computeShadowFootprint = true;
+    const auto cropped = decodeSpriteCandidates(legacy);
+    REQUIRE(cropped.rgba);
+    CHECK(cropped.cropOrigin.y == 8);
+    CHECK(cropped.rgba->h == 8);
+    CHECK(cropped.shadowFootprint.solidBounds.y == 1);
+    CHECK(cropped.whiteAlpha.empty());
     source.pixelsPerUnit = 2;
     source.computeShadowFootprint = true;
     const auto hd = decodeSpriteCandidates(source);
@@ -1061,6 +1134,38 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
         for (int x = 0; x < 8; ++x)
             CHECK(decoded.whiteAlpha[y * 8 + x] == ((x >= 2 && x < 6 && y >= 2 && y < 6) ? 255 : 0));
 
+    auto crowd = source;
+    crowd.compact = true;
+    const auto compact = decodeSpriteCandidates(crowd);
+    REQUIRE(compact.rgba);
+    CHECK(compact.rgba->w == 4);
+    CHECK(compact.rgba->h == 4);
+    CHECK(compact.cropOrigin.x == decoded.cropOrigin.x);
+    CHECK(compact.cropOrigin.y == decoded.cropOrigin.y);
+    CHECK(compact.alphaBounds.x == 1);
+    CHECK(compact.alphaBounds.w == 2);
+    CHECK(compact.shadowFootprint.refX == 1.5f);
+    CHECK(compact.shadowFootprint.refY == 3.f);
+    CHECK(compact.shadowFootprint.footLeft == 1);
+    CHECK(compact.shadowFootprint.footRight == 3);
+    CHECK(compact.whiteAlpha.empty());
+    CHECK(crowd.outputDensity() == 1);
+    TextureWarpper detail, reduced;
+    detail.pixelsPerUnit = source.outputDensity();
+    reduced.pixelsPerUnit = crowd.outputDensity();
+    for (auto* frame : {&detail, &reduced}) frame->setFrameAnchor(4, 7);
+    detail.setFrameGeometry(decoded);
+    reduced.setFrameGeometry(compact);
+    CHECK(reduced.dx == detail.dx);
+    CHECK(reduced.dy == detail.dy);
+    CHECK(reduced.w == detail.w);
+    CHECK(reduced.h == detail.h);
+    crowd.extractWhiteAlpha = true;
+    const auto flash = decodeSpriteCandidates(crowd);
+    REQUIRE(flash.whiteAlpha.size() == 16);
+    CHECK(flash.whiteAlpha[5] == 255);
+    CHECK(flash.whiteAlpha[4] == 0);
+
     // The leftmost column of the square represents a painted trail. It can
     // stay bright or fade while the adjacent blade stays solid in both planes.
     auto difference = [](Uint8 amount) {
@@ -1102,6 +1207,16 @@ TEST_CASE("Baked 2x WebP frames retain their pivot, white mask and shadow", "[re
             CHECK(frame.whiteAlpha[3 * 8 + (7 - x)] == 255);
             mirrorFighterSurface(frame);
         }
+        auto small = masked;
+        small.compact = true;
+        const auto reducedTrail = decodeSpriteCandidates(small);
+        REQUIRE(reducedTrail.rgba);
+        REQUIRE(reducedTrail.whiteAlpha.size() == 16);
+        CHECK(reducedTrail.whiteAlpha[5] == 128);
+        CHECK(reducedTrail.whiteAlpha[6] == 255);
+        Uint8 r{}, g{}, b{}, a{};
+        REQUIRE(SDL_ReadSurfacePixel(reducedTrail.rgba.get(), 1, 1, &r, &g, &b, &a));
+        CHECK(a == 255 - removed/2);
         // A corrupt mask falls back to the intact color WebP.
         bytes[sizeof(image) - 48 + 12 + fade.size()] = 0;
         const auto recovered = decodeSpriteCandidates(masked);

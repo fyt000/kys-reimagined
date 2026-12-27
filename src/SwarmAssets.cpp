@@ -1,0 +1,334 @@
+#include "SwarmAssets.h"
+
+#include "Audio.h"
+#include "BattleSceneRenderCommon.h"
+#include "BattleSceneRenderMath.h"
+#include "ChessMagicDefinition.h"
+#include "ChessRoleDefinition.h"
+#include "ScenePreloader.h"
+#include "SwarmBuild.h"
+#include "TextureManager.h"
+
+#include <algorithm>
+#include <cassert>
+#include <format>
+#include <set>
+#include <sstream>
+
+namespace KysChess::Swarm
+{
+namespace
+{
+using Pack = BiomeKitPack;
+using Sprite = BiomeKitSpriteRef;
+using ScenePreloader::LoadPolicy;
+using ScenePreloader::LoadQueue;
+namespace Hub = ChessHubKitSprite;
+namespace Nature = NatureKitSprite;
+namespace Snow = SnowKitSprite;
+namespace Palace = PalaceKitSprite;
+namespace Sect = SectKitSprite;
+
+void selectFrames(std::set<int>& frames, const BattleVfxClip& clip)
+{
+    for (int i = 0; i < clip.count; ++i) frames.insert(clip.start + i);
+}
+
+constexpr Sprite hub(int i) { return {Pack::ChessHubs, i}; }
+constexpr Sprite nature(int i) { return {Pack::SharedNature, i}; }
+constexpr Sprite snow(int i) { return {Pack::SnowMountain, i}; }
+constexpr Sprite palace(int i) { return {Pack::PalaceEstate, i}; }
+constexpr Sprite sect(int i) { return {Pack::MountainSect, i}; }
+
+constexpr Table<Stage, Theme> Themes{{
+    {BiomeThemeOverride::SpringBamboo, nature(Nature::kBambooMossBase),
+        {nature(Nature::kTreeBambooArch), nature(Nature::kTreeBambooCrossFlip),
+            nature(Nature::kTreeBamboo), nature(Nature::kBoulderGrey)},
+        {nature(Nature::kUnderstoryBase), nature(Nature::kUnderstoryBase + 1),
+            nature(Nature::kUnderstoryBase + 3), nature(Nature::kDecalSteppingStones)},
+        {141, 204, 196, 255}, {239, 246, 166, 175}, nature(Nature::kGroundDirtBase), {166, 189, 156, 195},
+        {nature(Nature::kBambooGateLeft), nature(Nature::kBambooGateRight), nature(Nature::kTreeBambooBush)}},
+    {BiomeThemeOverride::PeachValley, nature(Nature::kGroundGrassBase),
+        {hub(Hub::kPeachTree), hub(Hub::kPalePeachTree), hub(Hub::kGardenLamp), nature(Nature::kTaihuRock)},
+        {nature(Nature::kWildflowers), nature(Nature::kDecalDaisies),
+            nature(Nature::kWildflowersFlip), nature(Nature::kTallGrass)},
+        {186, 172, 165, 255}, {255, 179, 205, 249}, hub(Hub::kPeachPaving), {255, 228, 217, 255},
+        {hub(Hub::kGardenLamp), hub(Hub::kPalePeachTree), hub(Hub::kMoonGate)}},
+    {BiomeThemeOverride::SongshanAutumn, sect(Sect::kGroundGraniteRidgeBase),
+        {sect(Sect::kTreeGinkgo), sect(Sect::kTreeGinkgoFlip), sect(Sect::kBronzeCauldron), nature(Nature::kTreeMaple)},
+        {nature(Nature::kDecalFallenLeaves), nature(Nature::kDecalFallenLeaves),
+            nature(Nature::kDecalPebbles), sect(Sect::kTrainingDummy)},
+        {204, 184, 168, 255}, {255, 187, 72, 196}, sect(Sect::kGroundTempleStoneBase), {229, 195, 153, 239},
+        {sect(Sect::kWarBanner), sect(Sect::kWarBannerFlip), hub(Hub::kSectGongStand)}},
+    {BiomeThemeOverride::SnowPeak, snow(Snow::kGroundSnowBase),
+        {snow(Snow::kTreeSpruceFlip), snow(Snow::kTreeSnowPine), snow(Snow::kTreeHemlock), snow(Snow::kBoulderLarge)},
+        {snow(Snow::kBoulderSmall), snow(Snow::kBoulderMedium),
+            nature(Nature::kDecalPebbles), nature(Nature::kDecalSteppingStonesFlip)},
+        {163, 192, 221, 255}, {245, 251, 255, 222},
+        {Pack::Riverside, RiversideKitSprite::kSnowTrackBase}, {179, 204, 237, 229},
+        {snow(Snow::kTreeHemlockFlip), hub(Hub::kStarLamp), snow(Snow::kTreeSnowPineFlip)}},
+    {BiomeThemeOverride::SanctumGauntlet, {Pack::MountainCave, CaveKitSprite::kGroundCaveFloorBase},
+        {hub(Hub::kSanctumAltar), nature(Nature::kTaihuRock), sect(Sect::kBronzeCauldron), hub(Hub::kStarPillar)},
+        {palace(Palace::kBrazier), nature(Nature::kDecalPebbles), hub(Hub::kBeacon), nature(Nature::kBoulderBasin)},
+        {233, 139, 119, 255}, {255, 138, 53, 227}, hub(Hub::kStarPaving), {225, 155, 161, 205},
+        {hub(Hub::kBeacon), hub(Hub::kBeacon), hub(Hub::kArmillary)}},
+    {BiomeThemeOverride::PalaceFinale, palace(Palace::kGroundCourtyardBase),
+        {palace(Palace::kStoneLionSe), palace(Palace::kPillar), palace(Palace::kStoneLionSw), palace(Palace::kPineDwarf)},
+        {palace(Palace::kLantern), palace(Palace::kBrazier), palace(Palace::kWeaponRackSe), palace(Palace::kWeaponRackSw)},
+        {157, 167, 197, 255}, {255, 221, 148, 180}, palace(Palace::kGroundCarpetBase), {204, 172, 165, 255},
+        {palace(Palace::kLantern), palace(Palace::kLantern), palace(Palace::kMarbleTable2x2)}},
+}};
+
+int contactFrame(int count)
+{
+    return std::min(count - 1, std::max(1, count * 2 / 5));
+}
+
+std::set<int> selectFighter(Fighter& fighter, TextureGroup* group, bool full)
+{
+    fighter.group = group;
+    fighter.paired = !group->info_.fighterPairs.empty();
+    fighter.complete = full;
+    fighter.frames = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
+    fighter.style = BattleSceneRenderMath::firstAvailableRenderFightStyle(fighter.frames);
+    assert(fighter.style >= 0);
+    // Use the stored half of paired strips. Reflect the UVs and pivot together on the GPU.
+    std::set<int> selection;
+    const int facings = fighter.paired ? 2 : 4;
+    int start{};
+    for (int style = 0; style < 5; ++style)
+    {
+        const int count = fighter.frames[style];
+        if (!count) continue;
+        for (int direction = 0; direction < facings; ++direction)
+        {
+            const int first = start + direction * count;
+            selection.insert(first);
+            selection.insert(first + contactFrame(count));
+            if (full)
+                for (int i = 0; i < count; ++i) selection.insert(first + i);
+        }
+        if (!full) break;
+        start += count * 4;
+    }
+    return selection;
+}
+}
+
+Fighter::Pose Fighter::pose(Pointf facing, float phase, int requestedStyle) const
+{
+    const int action = complete && requestedStyle >= 0
+        ? BattleSceneRenderMath::resolveRenderFightStyle(frames, requestedStyle) : style;
+    const int count = frames[action];
+    int frame{};
+    if (phase >= 0)
+        frame = complete ? std::min(count - 1, int(phase * count)) : contactFrame(count);
+    if (!facing.x && !facing.y) facing = {1, 1};
+    const bool flip = paired && realTowardsToFaceTowards(facing) >= Towards_LeftUp;
+    if (flip) facing.x = std::max(.001f, -facing.x);
+    const int pic = BattleSceneRenderMath::calRenderUnitPic(frames, facing, action, frame);
+    return {group->group_[first + pic]->atGameScale(), flip, scale};
+}
+
+void Assets::menu(LoadQueue& queue)
+{
+    queue.useCompactBattleArt();
+    queue.addTexture("群俠劫", "swarm", 0, LoadPolicy::Required);
+    queue.addTextureGroup("秘境畫卷", "chess-stage-strips", LoadPolicy::Required);
+    for (const auto& hero : Heroes) queue.addTexture("俠客", "head", hero.head, LoadPolicy::Required);
+    for (const auto& stage : Stages) queue.addTexture("夢主", "head", stage.bossHead, LoadPolicy::Required);
+    for (const auto& foe : Champions) queue.addTexture("強敵", "head", foe.head, LoadPolicy::Required);
+    std::set<int> icons{0, 5, 12, 18, 23, 28, 31, 69, 85, 144, 194};
+    for (const auto& art : Arts) icons.insert(art.icon);
+    for (const auto& entry : Manuals) icons.insert(entry.item);
+    for (const auto& entry : Relics) icons.insert(entry.item);
+    for (const auto& perk : Perks) icons.insert(perk.icon);
+    for (const auto& gear : Equipment) icons.insert(gear.item);
+    for (const auto& relic : Artifacts) icons.insert(relic.icon);
+    for (const auto& trait : Traits) icons.insert(trait.icon);
+    for (int item : icons) queue.addTexture("武學與珍寶", "item", item, LoadPolicy::Required);
+    queue.flushAtlas();
+}
+
+const Theme& Assets::theme() const { return Themes[id(stage_)]; }
+
+TextureWarpper* Assets::sprite(BiomeKitSpriteRef ref) const
+{
+    return packs_.at(ref.pack)->group_[ref.spriteId];
+}
+
+TextureWarpper* Assets::world(WorldArt art, int offset) const
+{
+    return world_->group_[id(art) + offset];
+}
+
+TextureWarpper* Assets::floor(Surface kind, int x, int y) const
+{
+    const int variant = (x & 3) + 4*(y & 3);
+    if (kind >= Surface::StarStart) return sprite(hub(Hub::kStarChart + id(kind)-id(Surface::StarStart)));
+    if (kind == Surface::Pond) return world(WorldArt::Water, (y & 3) + 4*(x & 3));
+    if (kind == Surface::Slate) return world(WorldArt::Slate, (y & 7) + 8*(x & 7));
+    if (kind == Surface::Marble) return sprite(palace(Palace::kGroundTerraceBase + variant));
+    return sprite(sect((kind == Surface::Boards ? Sect::kGroundWoodPlankBase : Sect::kGroundTempleStoneBase) + variant));
+}
+
+BiomeKitSpriteRef Assets::wall(House house, int ports) const
+{
+    if (house == House::Palace || house == House::Library) return palace(Palace::kIntWallBase + ports);
+    if (house == House::Tomb || house == House::Smithy) return sect(Sect::kStoneHallWallBase + ports);
+    if (house == House::Shrine || house == House::Pagoda || house == House::Stupa)
+        return sect(Sect::kShaolinWallBase + ports);
+    return sect(Sect::kWhiteWallBase + ports);
+}
+
+void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expedition expedition)
+{
+    queue.useCompactBattleArt();
+    stage_ = expedition.stage;
+    const auto& palette = theme();
+    std::map<Pack, std::set<int>> required;
+    for (int i = 0; i < int(tiles_.size()); ++i)
+        required[palette.ground.pack].insert(remapPeriodicBiomeKitGround(palette.ground, i % 8, i / 8).spriteId);
+    if (stage_ == Stage::Palace)
+        for (int i = 0; i < 15; ++i) required[Pack::PalaceEstate].insert(Palace::kGroundCarpetBorderBase + i);
+    for (int i = 0; i < int(pathTiles_.size()); ++i)
+        required[palette.path.pack].insert(palette.path.spriteId + i);
+    queue.addTextureGroup("江湖樓閣", "swarm-world", LoadPolicy::Required, {}, std::nullopt,
+        [this](TextureGroup* group) {
+            world_ = group;
+            std::istringstream codes(group->getFileContent("rims.txt"));
+            int code{}, offset{};
+            while (codes >> code) edges_[code] = world(WorldArt::Rim, offset++);
+            std::set<int> ids;
+            for (int i = 0; i < id(WorldArt::Count); ++i) ids.insert(i);
+            return ids;
+        });
+    for (int i = 0; i < 16; ++i)
+    {
+        for (int start : {Sect::kGroundWoodPlankBase, Sect::kGroundTempleStoneBase,
+            Sect::kShaolinWallBase, Sect::kWhiteWallBase, Sect::kStoneHallWallBase, Sect::kWoodFenceBase})
+            required[Pack::MountainSect].insert(start+i);
+        required[Pack::PalaceEstate].insert(Palace::kIntWallBase+i);
+        required[Pack::PalaceEstate].insert(Palace::kBalustradeBase+i);
+        required[Pack::PalaceEstate].insert(Palace::kGroundTerraceBase+i);
+    }
+    for (int i = 0; i < 64; ++i) required[Pack::ChessHubs].insert(Hub::kStarChart+i);
+    for (int i : {Sect::kWarBanner, Sect::kWarBannerFlip, Sect::kBronzeCauldron,
+        Sect::kMeditationCushion, Sect::kCottageBed, Sect::kCottageWaterVat,
+        Sect::kCottageCabinetClosed, Sect::kCeladonBambooVase, Sect::kStoneGoTable, Sect::kStoneStool})
+        required[Pack::MountainSect].insert(i);
+    for (int i : {Palace::kBookshelfSe, Palace::kBookshelfSw, Palace::kBonsaiStand, Palace::kDeskSw,
+        Palace::kArmchairSe, Palace::kBrazier, Palace::kStoneLionSe, Palace::kStoneLionSw, Palace::kFloorLamp})
+        required[Pack::PalaceEstate].insert(i);
+    required[Pack::ChessHubs].insert(Hub::kForgeAnvil);
+    required[Pack::ChessHubs].insert(Hub::kDivineStall);
+    required[Pack::ChessHubs].insert(Hub::kStarPillar);
+    for (auto ref : palette.obstacles) required[ref.pack].insert(ref.spriteId);
+    for (auto ref : palette.decorations) required[ref.pack].insert(ref.spriteId);
+    for (auto ref : palette.accents) required[ref.pack].insert(ref.spriteId);
+    for (const auto& [pack, sprites] : required)
+        queue.addTextureGroup("秘境山水", biomeKitTextureGroup(pack), LoadPolicy::Required, {}, sprites);
+
+    std::set<int> roster;
+    for (const auto& [key, role] : content.roles()) roster.insert(role.HeadID);
+    const int hero = Heroes[id(expedition.hero)].head;
+    const int boss = Stages[id(stage_)].bossHead;
+    fighters_.resize(*roster.rbegin() + 1);
+    // One request for the calibrated cast. The active hero and boss need their complete animation strips.
+    queue.addTextureGroup("墨影身法", "fight/swarm", LoadPolicy::Required, {}, std::nullopt,
+        [this, roster, hero, boss](TextureGroup* group) {
+            std::istringstream input(group->getFileContent("cast.txt"));
+            std::set<int> frames;
+            int head, first, facings, left, right;
+            float scale;
+            while (input >> head >> first >> facings >> scale >> left >> right)
+            {
+                if (!roster.contains(head)) continue;
+                auto& fighter = fighters_[head];
+                if (head != hero && head != boss)
+                {
+                    fighter = {.group = group, .frames = {2}, .first = first, .scale = scale, .paired = facings == 2};
+                    for (int i = 0; i < 2 * facings; ++i) frames.insert(first + i);
+                }
+                for (int index : {left, right})
+                    if (index >= 0)
+                    {
+                        fighter.fallen[index == right] = group->group_[index]->atGameScale();
+                        frames.insert(index);
+                    }
+            }
+            return frames;
+        });
+
+    queue.addTextureGroup("奇遇與還招", BattleCommonVfxGroup, LoadPolicy::Required, {}, std::nullopt,
+        [](TextureGroup*) {
+            std::set<int> frames;
+            for (const auto cue : {BattleCommonVfx::CuePositive, BattleCommonVfx::StatusMana,
+                    BattleCommonVfx::CueHeal, BattleCommonVfx::DefaultWave, BattleCommonVfx::AreaFire})
+                selectFrames(frames, battleCommonVfxClip(cue));
+            return frames;
+        });
+    const auto technique = [&](int effect, Technique& look, bool wave = false) {
+        queue.addTextureGroup("武學招式", battleVfxGroupPath(effect), LoadPolicy::Required, {}, std::nullopt,
+            [&look, &queue, effect, wave](TextureGroup* group) {
+                look.profile = battleWugongVfxProfile(effect);
+                std::set<int> ids;
+                if (wave && (!look.profile || !look.profile->wave))
+                {
+                    queue.fail(battleVfxGroupPath(effect) + "/wave");
+                    return ids;
+                }
+                if (!look.profile) return ids;
+                look.group = group;
+                if (look.profile->wave) selectFrames(ids, *look.profile->wave);
+                if (!wave)
+                {
+                    selectFrames(ids, look.profile->flight);
+                    selectFrames(ids, look.profile->impact);
+                }
+                return ids;
+            });
+    };
+    constexpr Table<Stage, int> incoming{309, 461, 249, 309, 309, 461};
+    technique(incoming[id(stage_)], hostile_);
+    std::set<int> sounds{1, 12};
+    const auto magicLook = [&](int skill, Technique& look, bool wave) {
+        const auto& magic = content.magics().at(skill);
+        look.style = magic.MagicType;
+        look.sound = magic.AttackSoundID;
+        sounds.insert(look.sound);
+        technique(magic.BattleVisualEffectID, look, wave);
+    };
+    for (int i = 0; i < id(Art::Count); ++i) magicLook(Arts[i].magic, techniques_[i], false);
+    for (int i = 0; i < id(Counter::Count); ++i) magicLook(Counters[i].magic, counters_[i], true);
+    for (int sound : sounds) queue.addBattleAudio("出招音效", BattleAudio::Attack, sound);
+    queue.addBattleAudio("命中音效", BattleAudio::Effect, 12);
+    queue.addBattleAudio("升級音效", BattleAudio::Effect, 72);
+    queue.add("整備群俠", [this, roster = std::move(roster), hero, boss, required = std::move(required)]
+        (LoadQueue& loads) -> UiTask<void> {
+        for (int head : roster)
+        {
+            if (fighters_[head].group) continue;
+            const bool full = head == hero || head == boss;
+            const auto policy = full ? LoadPolicy::Required : LoadPolicy::AllowMissing;
+            loads.addTextureGroup("群俠身法", std::format("fight/fight{:03}", head), policy, {}, std::nullopt,
+                [this, head, full](TextureGroup* group) { return selectFighter(fighters_[head], group, full); });
+        }
+        for (const auto& [pack, sprites] : required)
+            packs_[pack] = TextureManager::getInstance()->getTextureGroup(biomeKitTextureGroup(pack));
+        const auto& palette = theme();
+        for (int i = 0; i < int(tiles_.size()); ++i)
+            tiles_[i] = sprite(remapPeriodicBiomeKitGround(palette.ground, i % 8, i / 8));
+        for (int i = 0; i < int(pathTiles_.size()); ++i)
+            pathTiles_[i] = sprite({palette.path.pack, palette.path.spriteId + i});
+        loads.flushAtlas();
+        loads.add("列陣", [this](LoadQueue&) -> UiTask<void> {
+            // The role catalog includes a metadata-only legacy pack. Only published appearances can spawn.
+            for (int head = 0; head < int(fighters_.size()); ++head)
+                if (fighters_[head].group) heads_.push_back(head);
+            co_return;
+        });
+        co_return;
+    });
+}
+} // namespace KysChess::Swarm

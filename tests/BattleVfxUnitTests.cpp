@@ -400,6 +400,11 @@ TEST_CASE("Painted rings follow traveled distance, independently of the fan cloc
     CHECK(first.progress == .25f);
     CHECK(first.rotation == std::numbers::pi_v<float> / 8);
     CHECK(battleWaveSample(e, clip, 200).frame == 0);
+    // Instant area attacks animate through the same material at full reach.
+    const auto pulse = battleWaveSample(e, clip, 400, .25f);
+    CHECK(pulse.frame == first.frame);
+    CHECK(pulse.rotation == first.rotation);
+    CHECK(pulse.progress == .25f);
     e.WugongVfx->ring->turns = .25f;
     CHECK(battleWaveSample(e, clip, 100).rotation == -first.rotation);
     e.AttackForm = BattleAttackForm::Fan;
@@ -407,6 +412,14 @@ TEST_CASE("Painted rings follow traveled distance, independently of the fan cloc
     CHECK(fan.width == 28 * battleFormVfxScale(e.AttackForm));
     CHECK(fan.frame == 3);
     CHECK(fan.rotation == 0);
+    e.AttackForm = BattleAttackForm::Ring;
+    e.WugongVfx->ring.reset();
+    const auto sweep = battleWaveSample(e, clip, 400, .5f);
+    CHECK(sweep.frame == 8);
+    CHECK(sweep.progress == .5f);
+    CHECK(sweep.rotation == -.3f * std::numbers::pi_v<float>);
+    CHECK(battleWaveSample(e, clip, 400).rotation == 0);
+    CHECK(battleWaveSample(e, clip, 400, 1.f).frame == 15);
 
     for (const auto field : {R"("ring":{"width":0},)", R"("ring":{"width":40,"cycles":0},)",
                              R"("chainImpactFrames":10,)"})
@@ -721,6 +734,20 @@ TEST_CASE("Dense statuses coalesce by channel and keep treatment independent", "
     }
     vfx.synchronize(30, units, {}, {});
     CHECK(vfx.sprites(0).empty());
+}
+
+TEST_CASE("A timed status cue keeps its calibrated movement at different durations", "[battle][vfx]")
+{
+    const auto start = BattleStatusVfx::pulseSprite(BattleCommonVfx::CueHeal, 0);
+    const auto middle = BattleStatusVfx::pulseSprite(BattleCommonVfx::CueHeal, start.durationFrames / 2);
+    const auto extended = BattleStatusVfx::pulseSprite(BattleCommonVfx::CueHeal, start.durationFrames, start.durationFrames * 2);
+    CHECK(middle.offset.y < start.offset.y);
+    CHECK(extended.offset.y == middle.offset.y);
+    CHECK(extended.scale == middle.scale);
+    CHECK(extended.alpha == middle.alpha);
+    const auto end = BattleStatusVfx::pulseSprite(BattleCommonVfx::CuePositive, 30, 31);
+    CHECK(end.alpha == .25f);
+    CHECK(end.durationFrames == 31);
 }
 
 TEST_CASE("A dense status burst shows one priority cue plus healing and repeat ticks leave a quiet interval", "[battle][vfx]")

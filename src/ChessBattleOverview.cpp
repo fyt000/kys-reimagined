@@ -78,21 +78,6 @@ void addEffects(LoadQueue& queue, const std::set<std::string>& groups)
     for (const auto& path : groups) queue.addTextureGroup("武學特效", path);
 }
 
-void addAudioLoad(ScenePreloader::LoadQueue& queue, const std::string& title, BattleAudio kind, int id)
-{
-    if (id < 0) return;
-    queue.add(title, [kind, id, title](LoadQueue& loads) -> UiTask<void> {
-        auto* audio = Audio::getInstance();
-        auto state = audio->preloadBattleAudio(kind, id);
-        while (state == AssetReadiness::Loading)
-        {
-            co_await UiLoop::current().nextAnimationTick();
-            state = audio->preloadBattleAudio(kind, id);
-        }
-        if (state == AssetReadiness::Failed) loads.fail(std::format("{} {}", title, id));
-    });
-}
-
 void rightLabel(const std::string& text, int size, UiRect cell, Color color)
 {
     Font::getInstance()->draw(text, size, cell.x + cell.w - 8 - displayTextAdvance(text, size), cell.y, color);
@@ -642,9 +627,9 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     for (const auto& unit : analysis.units) skillNames += unit.skillNames;
     BattleSceneRenderCommon::queueFloatingTextGlyphs(loads_, skillNames);
     for (const int id : analysis.presentationAssets.attackSoundIds)
-        addAudioLoad(loads_, "攻擊音效", BattleAudio::Attack, id);
+        loads_.addBattleAudio("攻擊音效", BattleAudio::Attack, id);
     for (const int id : analysis.presentationAssets.impactSoundIds)
-        addAudioLoad(loads_, "武學音效", BattleAudio::Effect, id);
+        loads_.addBattleAudio("武學音效", BattleAudio::Effect, id);
     loads_.flushAtlas();
 }
 

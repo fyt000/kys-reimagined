@@ -150,9 +150,12 @@ void Widget::dispatchInput(const SDL_Event& event, bool repeated)
         if (PointerInput::instance().isApplicationContextMenuEvent(event)) activate(back_action_);
         return;
     }
+    const ShortcutKey shortcut = key ? ShortcutKey(event.key.key) : ShortcutKey(SDL_GamepadButton(event.gbutton.button));
+    const bool pressed = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    if (onButtonInput(shortcut, pressed, repeated || (key && event.key.repeat))) return;
     keyboard_ = true;
     auto* target = focusedLeaf();
-    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+    if (pressed)
     {
         for (;; target = target->parent_)
         {
@@ -164,7 +167,6 @@ void Widget::dispatchInput(const SDL_Event& event, bool repeated)
             if (target == this) return;
         }
     }
-    const ShortcutKey shortcut = key ? ShortcutKey(event.key.key) : ShortcutKey(SDL_GamepadButton(event.gbutton.button));
     if (auto it = shortcuts_.find(shortcut); it != shortcuts_.end()) activate(it->second);
     else if (key ? event.key.key == SDLK_ESCAPE : event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) activate(back_action_);
     else if (key ? event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE : event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH)

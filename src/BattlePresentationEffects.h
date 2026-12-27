@@ -271,6 +271,11 @@ inline Color battleProjectileLightColor(Color ink)
     return {channel(ink.r), channel(ink.g), channel(ink.b), 255};
 }
 
+inline BattleFogLight battleProjectileLight(Pointf position, float radius, Color ink, float emission)
+{
+    return {position, radius, battleProjectileLightColor(ink), emission * 1.07f, emission * 1.14f};
+}
+
 struct BattleProjectileShadow
 {
     Pointf center, along, across;
@@ -375,13 +380,21 @@ inline BattleTransferPath battleTransferPath(const BattleAttackEffect& effect)
         effect.TransferTrail && effect.UltimateCast};
 }
 
-inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const BattleVfxClip& clip, float radius)
+// A travelling front animates by distance. An instant hit already covers its
+// whole radius, so advance the material by lifetime without moving the ridge.
+inline BattleWaveSample battleWaveSample(const BattleAttackEffect& effect, const BattleVfxClip& clip, float radius,
+    std::optional<float> pulseAge = {})
 {
     if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ring || !effect.WugongVfx->ring)
-        return {28 * battleFormVfxScale(effect.AttackForm), std::max(0, effect.Frame) % clip.count};
+    {
+        const int frame = pulseAge ? std::min(int(*pulseAge * clip.count), clip.count - 1)
+                                   : std::max(0, effect.Frame) % clip.count;
+        const float t = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ring ? pulseAge.value_or(0) : 0;
+        return {28 * battleFormVfxScale(effect.AttackForm), frame, t, -.6f * std::numbers::pi_v<float> * t};
+    }
     const auto& ring = *effect.WugongVfx->ring;
     const float range = (effect.TravelTarget - effect.TravelOrigin).norm();
-    const float t = range > 0 ? std::min(1.f, radius / range) : 0;
+    const float t = pulseAge.value_or(range > 0 ? std::min(1.f, radius / range) : 0);
     return {ring.width, int(t * ring.cycles * clip.count) % clip.count, t,
         -2 * std::numbers::pi_v<float> * ring.turns * t};
 }
@@ -460,8 +473,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         // Account for the distance down to the receiver. Keep the pool under
         // the moving head and leave wall occlusion and overlap to the fog grid.
         const float emission = alpha * release * (effect.UltimateCast ? 1.18f : 1.f);
-        lights.push_back({position, effect.UltimateCast ? 160.f : 142.f, battleProjectileLightColor(color),
-            emission * 1.07f, emission * 1.14f});
+        lights.push_back(battleProjectileLight(position, effect.UltimateCast ? 160.f : 142.f, color, emission));
         return;
     }
     const float intensity = strength * alpha * (transient && effect.WugongVfx ? .68f : 1.0f);

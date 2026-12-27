@@ -18,6 +18,7 @@
 
 struct TextureWarpper;
 struct TextureGroup;
+enum class BattleAudio;
 
 namespace ScenePreloader
 {
@@ -65,6 +66,10 @@ public:
     LoadQueue() = default;
     explicit LoadQueue(Priority priority) : priority_(priority) {}
 
+    // Small-scale combat views can share source archives with full-size battles.
+    void useCompactBattleArt() { compactBattle_ = true; }
+    bool compactBattle() const { return compactBattle_; }
+
     // A foreground queue will take over validation and publication. Finish
     // submitted decodes, but don't start another download or batch.
     void drain()
@@ -91,6 +96,7 @@ public:
     }
 
     void addFiles(const std::string& label, const std::vector<std::string>& files);
+    void addBattleAudio(const std::string& label, BattleAudio kind, int id);
     void addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy = LoadPolicy::AllowMissing);
     void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing,
         std::set<int> whiteMasks = {}, std::optional<std::set<int>> spriteFilter = std::nullopt,
@@ -212,6 +218,7 @@ private:
     };
 
     std::vector<Step> steps_;
+    bool compactBattle_{};
     Priority priority_{Priority::Foreground};
     Milestone index_{};
     std::string failedAsset_;
@@ -244,8 +251,8 @@ private:
 };
 
 [[nodiscard]] UiTask<void> showLoadFailure(UiFlow& ui, const std::string& asset);
-[[nodiscard]] UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message);
-[[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message);
+[[nodiscard]] UiTask<void> waitForLoading(UiFlow& ui, LoadQueue& loads, std::string message, std::string tip = {});
+[[nodiscard]] UiTask<void> finishLoading(UiFlow& ui, LoadQueue& loads, std::string message, std::string tip = {});
 
 }    //namespace ScenePreloader
 

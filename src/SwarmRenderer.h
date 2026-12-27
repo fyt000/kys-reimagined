@@ -1,0 +1,150 @@
+#pragma once
+
+#include "SwarmAssets.h"
+#include "SwarmGame.h"
+#include "BattleAtmosphereRenderer.h"
+#include "BattlePresentationEffects.h"
+#include "BattleVfxRenderer.h"
+#include "SwarmSight.h"
+#include "BattleFootwork.h"
+#include "BattleSceneRenderMath.h"
+#include "BattleSpriteBatch.h"
+#include "Engine.h"
+
+#include <memory>
+
+namespace KysChess::Swarm
+{
+// Logical coordinates on the shared 1280 x 720 canvas. World distances remain circular in simulation.
+inline Pointf project(Pointf position, Pointf camera)
+{
+    return {640.f + position.x - camera.x, 379.f + (position.y - camera.y) * .76f};
+}
+
+class Renderer
+{
+public:
+    explicit Renderer(const Assets& assets);
+    void draw(const Game& game, FrameSample sample, bool reduced);
+    const Sight& sight() const { return sight_; }
+
+private:
+    const Assets& assets_;
+    Pointf camera_;
+    Climate weather_;
+    FrameSample sample_;
+    float frame_{};
+    double time_{};
+    BattleSpriteBatch batch_;
+    BattleSceneRenderMath::FighterWallFades wallFades_{std::pmr::get_default_resource(), 48};
+    BattleAtmosphereRenderer sky_;
+    Sight sight_;
+    BattleFogOfWar::ActorLightColumn column_;
+    std::vector<BattleOutdoorProp> props_;
+    std::vector<BattleSilhouetteCaster> casters_;
+    std::vector<BattleFogLight> lights_;
+    BattleWaveRenderer waves_{std::pmr::get_default_resource(), BattleVfxTextureScale::Game};
+    BattleAttackEffect crest_, pulse_;
+    using TexturePtr = std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)>;
+    BattleLightingRenderer lighting_;
+    TexturePtr fogTexture_{nullptr, SDL_DestroyTexture};
+    std::vector<float> fogCoverage_;
+    int fogRevision_{};
+    Pointf fogCamera_;
+    bool software_{};
+    bool reduced_{};
+    TexturePtr terrainPass_{nullptr, SDL_DestroyTexture};
+    TexturePtr groundCache_{nullptr, SDL_DestroyTexture};
+    TexturePtr previousGround_{nullptr, SDL_DestroyTexture};
+    struct GroundTile
+    {
+        TextureWarpper* sprite;
+        Pointf position;
+        bool overlay{};
+        std::array<float, 4> alpha{1, 1, 1, 1};
+        Surface surface{};
+        int layer{};
+    };
+    std::vector<GroundTile> terrainTiles_;
+    std::vector<Pointf> ripples_;
+    int terrainColumn_{}, terrainRow_{};
+    struct Sprite
+    {
+        TextureWarpper* texture;
+        Pointf foot;
+        float scale;
+        Color tint;
+        bool flip{};
+        bool fighter{};
+        float lift{};
+        BiomeKitSpriteRef ref{};
+        bool echo{};
+        int motion = -1;
+        float angle{};
+        bool fallen{};
+        bool distant{};
+        bool wall{};
+        bool hero{};
+        int lantern = -1;
+        std::size_t insertionOrder{};
+
+        struct Placement { Pointf pivot; float scale; };
+        Placement placement() const;
+        SDL_FRect bounds() const;
+    };
+    std::vector<Sprite> sprites_;
+    struct Lantern { Pointf base; float height; float strength; };
+    std::vector<Lantern> lanterns_;
+    Pointf marker_;
+    std::vector<BattleFootworkPose> motions_;
+    BattleSceneRenderMath::SpriteSurfaceMesh strideMesh_;
+
+    void quad(TextureWarpper* sprite, Pointf anchor, Pointf pivot, Pointf scale,
+        Color tint, bool flip = false, float angle = 0);
+    void quad(TextureWarpper* sprite, Pointf anchor, Pointf pivot, float scale, Color tint, bool flip = false)
+    {
+        quad(sprite, anchor, pivot, {scale, scale}, tint, flip);
+    }
+    void line(Pointf start, Pointf end, float width, Color tint);
+    void taper(Pointf a, Pointf b, float widthA, float widthB, Color start, Color end);
+    void ellipse(Pointf center, float rx, float ry, Color edge, Color fill, int segments = 24);
+    void ring(Pointf center, float radius, float width, Color color, float arc = 1.f);
+    void image(const Sprite& sprite, std::span<const BattleSceneRenderMath::WallFade> fades);
+    void illuminate(const Sprite& sprite, int first);
+    Pointf lightPoint(Pointf screen, float height = 0) const;
+    void updateFog();
+    void drawFog();
+    void step(Sprite& sprite, Pointf heading, float stride, float weight);
+    void terrain(const Combat& fight);
+    void prepareTerrainPass();
+    Sprite* scenery(TextureWarpper* tex, Pointf foot, float scale, float opacity,
+        BiomeKitSpriteRef ref = {}, bool flip = false, bool wall = false, float lift = 0);
+    void prop(WorldArt art, Pointf p, float scale, float opacity = 1, bool flip = false, float lift = 0);
+    void rooms(const World& world);
+    void fixture(const Lantern& lamp);
+    void conditions(const Combat& fight);
+    void haze();
+    void fieldTexture(WorldArt art, Pointf offset, float scale, Color tint);
+    void rebuildGround(const World& world, int column, int row);
+    void paintGround(Pointf offset, int width, int height, Rect cached = {});
+    void cacheGround(int shiftX, int shiftY, bool reuse);
+    SDL_FRect groundSource() const;
+    void ground(const World& world);
+    void addCaster(const Sprite& sprite);
+    void prepareWave(const ReturnWave& wave);
+    void groundWaves(const Combat& fight);
+    void lightScene(const Combat& fight);
+    void prepareActors(const Combat& fight);
+    void drawSprites();
+    void cues(const Game& game);
+    void windup(const World& world, const Enemy& enemy);
+    void telegraph(Pointf p, float radius, float phase);
+    void trialArea(const Trial& trial);
+    void pickups(const Combat& fight);
+    void attacks(const Combat& fight);
+    void drawMarkers(const Combat& fight);
+    void enemyShots(const Combat& fight);
+    void atmosphere(const Combat& fight);
+    void vfx(Art art, bool flight, Pointf position, float phase, float size, float angle);
+};
+} // namespace KysChess::Swarm

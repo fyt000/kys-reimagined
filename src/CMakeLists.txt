@@ -289,6 +289,8 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/TestMain.cpp"
     "${KYS_ROOT}/tests/MusicUnitTests.cpp"
     "${KYS_ROOT}/tests/SubMapDataUnitTests.cpp"
+    "${KYS_ROOT}/tests/SwarmJourneyUnitTests.cpp"
+    "${KYS_ROOT}/tests/SwarmUnitTests.cpp"
     "${KYS_ROOT}/tests/UiLoopUnitTests.cpp"
     "${KYS_ROOT}/tests/UiSessionUnitTests.cpp"
     "${KYS_ROOT}/tests/WidgetUnitTests.cpp"

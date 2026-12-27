@@ -32,6 +32,22 @@ inline constexpr int ClassicActorLightCellSize = 16;
 inline constexpr int PaperActorLightCellSize = 16;
 inline constexpr float PaperCameraMinHeight = 80.f;
 
+// Classic projects altitude into the picture, but the footprint determines
+// depth. Preserve the original order of attachments sharing one anchor.
+template<class Sprite>
+void sortClassicSprites(std::vector<Sprite>& sprites, Pointf Sprite::*foot, bool Sprite::*corpse)
+{
+    for (std::size_t i = 0; i < sprites.size(); ++i) sprites[i].insertionOrder = i;
+    std::sort(sprites.begin(), sprites.end(), [=](const Sprite& a, const Sprite& b) {
+        const auto& left = a.*foot;
+        const auto& right = b.*foot;
+        if (left.y != right.y) return left.y < right.y;
+        if (a.*corpse != b.*corpse) return a.*corpse;
+        if (left.x != right.x) return left.x < right.x;
+        return a.insertionOrder < b.insertionOrder;
+    });
+}
+
 // A sole in a painted stance may be in front of or behind the upright billboard.
 // Intersect its view ray with the ground. Leave simulation altitude out of the
 // intersection so knockback lifts the sprite away from its shadow.
@@ -157,9 +173,9 @@ struct WallFade
     float opacity;
     float radiusX, radiusY;
 
-    static WallFade classic(FPoint foot, float opacity)
+    static WallFade classic(FPoint foot, float opacity, float scale = 1.f)
     {
-        return {{foot.x, foot.y - 52.f}, opacity, 36.f, 68.f};
+        return {{foot.x, foot.y - 52.f * scale}, opacity, 36.f * scale, 68.f * scale};
     }
 
     bool intersects(SDL_FRect wall) const
@@ -203,7 +219,10 @@ public:
         nearby_.reserve(count);
     }
 
+    void clear() { fighters_.clear(); }
     void add(int id, Pointf foot, WallFade fade) { fighters_.push_back({id, foot, fade}); }
+    // Actors already submitted in painter order need no speculative contact or ID lookup.
+    void addDrawn(WallFade fade) { fighters_.push_back({-1, {}, fade, true}); }
 
     void markDrawn(int id)
     {

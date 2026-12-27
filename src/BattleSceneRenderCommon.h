@@ -27,6 +27,7 @@
 #include <vector>
 
 namespace ScenePreloader { class LoadQueue; }
+namespace BattleSceneRenderMath { struct SpriteSurfaceMesh; }
 class Camera;
 
 // Optional feedback for a single fighter in the calibration screen. All
@@ -85,6 +86,8 @@ struct BattleFighterShadow
     std::array<FPoint, 2> ground{};
     float lift{};
     KysChess::BattleFootContact contact;
+    KysChess::BattleSilhouetteCaster classic(Pointf foot, bool airborne, float opacity,
+        float scale = 1.f, bool flip = false) const;
 };
 
 // Classic is orthographic. Paper uses upright billboards facing the camera.
@@ -109,6 +112,8 @@ public:
     static std::array<Pointf, 4> fallenGroundCorners(const BattleFallenPose& pose, Pointf center,
         float width, float height);
     BattleFighterView* fighterView{};
+    static void buildFootworkMesh(BattleSceneRenderMath::SpriteSurfaceMesh& mesh, const TextureWarpper& texture,
+        const BattleFootworkPose& motion, float cellSize, Pointf anchor = {}, Pointf right = {1, 0});
     static BattleFighterShadow fighterShadow(const TextureWarpper& tex, const KysChess::FighterPose& pose,
         float altitude, const BattleFootworkPose* motion);
     static std::pmr::vector<Pointf> fighterFeet(const std::pmr::vector<BattlePreparedActorSprite>& actors);

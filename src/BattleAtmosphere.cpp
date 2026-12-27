@@ -883,6 +883,11 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
     return profileForBattlefield(ChessBattlefieldDefinition{.id = battlefieldId});
 }
 
+BattleAtmosphereProfile BattleAtmosphere::profileForOutdoor(BiomeThemeOverride theme)
+{
+    return stageProfile(stagePreset(theme, BattleAtmospherePreset::SunlitCourtyard), false, false);
+}
+
 BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(int submapId, BiomeThemeOverride theme, bool milestone)
 {
     if (theme == BiomeThemeOverride::SanctumGauntlet)
@@ -974,6 +979,42 @@ float BattleAtmosphere::silhouetteOpacity(BiomeKitSpriteRef ref, const BattleAtm
     if (kind == ShadowCasterKind::Tree) return relativeOpacity(profile.treeShadowAlpha, profile);
     if (kind == ShadowCasterKind::Prop) return relativeOpacity(profile.propShadowAlpha, profile);
     return 0.0f;
+}
+
+namespace
+{
+BattleCastShadow propShadow(const BattleAtmosphereProfile& profile, float x, float y, SDL_FPoint ray,
+    float elevation, bool tree, StageLight light, float scale = 1.f)
+{
+    return {
+        .gridX = x + ray.x * scale,
+        .gridY = y + ray.y * scale,
+        .halfGridX = scale * (tree ? 1.35f + .35f * std::abs(ray.x) : .58f),
+        .halfGridY = scale * (tree ? 1.35f + .35f * std::abs(ray.y) : .52f),
+        .elevationPx = elevation,
+        .alpha = tree ? profile.treeShadowAlpha : profile.propShadowAlpha,
+        .canopy = tree, .light = light, .propScale = scale,
+    };
+}
+}
+
+void BattleAtmosphere::buildOutdoorShadows(std::span<const BattleOutdoorProp> props,
+    const BattleAtmosphereProfile& profile, std::vector<BattleCastShadow>& outShadows)
+{
+    outShadows.clear();
+    const auto treeRay = profile.sun.gridShadow(kCanopyHeight);
+    const auto propRay = profile.sun.gridShadow(kPropShadowHeight);
+    for (const auto& prop : props)
+    {
+        const auto kind = classifyShadowCaster(prop.ref);
+        if (kind != ShadowCasterKind::Tree && kind != ShadowCasterKind::Prop) continue;
+        const bool tree = kind == ShadowCasterKind::Tree;
+        const auto light = tree && profile.sunShaftAlpha && filtersSunlight(prop.ref)
+            ? StageLight::Canopy : fixtureLight(prop.ref);
+        const float gx = (2 * prop.foot.y + prop.foot.x) / (2 * kTileWF) - kGridF * .5f;
+        const float gy = (2 * prop.foot.y - prop.foot.x) / (2 * kTileWF) + kGridF * .5f;
+        outShadows.push_back(propShadow(profile, gx, gy, tree ? treeRay : propRay, 0, tree, light, prop.scale));
+    }
 }
 
 void BattleAtmosphere::buildCastShadows(
@@ -1281,32 +1322,13 @@ void BattleAtmosphere::buildCastShadows(
                     if (slabScaleAgainstBlockers(gx - .4f, gy - .4f, gx + .4f, gy + .4f, treeOffset.x, treeOffset.y) == 1.f)
                         light = StageLight::Canopy;
                 }
-                outShadows.push_back({
-                    .shape = BattleShadowShape::RadialEllipse,
-                    .gridX = gx + treeOffset.x,
-                    .gridY = gy + treeOffset.y,
-                    .halfGridX = 1.35f + 0.35f * std::abs(treeOffset.x),
-                    .halfGridY = 1.35f + 0.35f * std::abs(treeOffset.y),
-                    .elevationPx = elevPx,
-                    .alpha = profile.treeShadowAlpha,
-                    .canopy = true,
-                    .light = light,
-                });
+                outShadows.push_back(propShadow(profile, gx, gy, treeOffset, elevPx, true, light));
             }
             else if (kind == ShadowCasterKind::Prop)
             {
                 const auto light = fixtureLight(cell.foregroundPrimary);
                 const float center = layout == BattleShadowLayout::Paper25D && light != StageLight::None ? .5f : 0.f;
-                outShadows.push_back({
-                    .shape = BattleShadowShape::RadialEllipse,
-                    .gridX = gx + center + propOffset.x,
-                    .gridY = gy + center + propOffset.y,
-                    .halfGridX = 0.58f,
-                    .halfGridY = 0.52f,
-                    .elevationPx = elevPx,
-                    .alpha = profile.propShadowAlpha,
-                    .light = light,
-                });
+                outShadows.push_back(propShadow(profile, gx + center, gy + center, propOffset, elevPx, false, light));
             }
             else if (kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall)
             {
@@ -1775,9 +1797,10 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
     const float right = left + caster.scaledW;
     const float top = caster.footY - caster.dy;
     const float rawBottom = top + caster.scaledH;
-    const float u0 = static_cast<float>(caster.srcRect.x) / texW;
+    float u0 = static_cast<float>(caster.srcRect.x) / texW;
     const float v0 = static_cast<float>(caster.srcRect.y) / texH;
-    const float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
+    float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
+    if (caster.flip) std::swap(u0, u1);
     const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
 
     if (caster.contact.needsStance(caster.dy - caster.scaledH))
@@ -2129,11 +2152,12 @@ void BattleAtmosphere::buildCaveDetails(const BiomeKitScenePlan& plan, BattleSha
 void BattleAtmosphere::buildStageLights(std::span<const BattleCastShadow> casters,
     const BattleAtmosphereProfile& profile, double timeSeconds,
     std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts,
-    std::optional<float> precomputedSunlight)
+    std::optional<float> precomputedSunlight, Pointf origin)
 {
     pools.clear();
     shafts.clear();
     const auto propOffset = profile.sun.gridShadow(kPropShadowHeight);
+    const double phaseOffset = (36.0 * origin.y - 4.0 * origin.x) / (2 * kTileWF);
     const float daylight = precomputedSunlight
         ? *precomputedSunlight
         : evaluateDynamicState(profile, timeSeconds).sunlightFactor;
@@ -2165,13 +2189,14 @@ void BattleAtmosphere::buildStageLights(std::span<const BattleCastShadow> caster
         const bool blue = s.light == StageLight::Starlight;
         const bool hearth = s.light == StageLight::Hearth;
         // Crown and landing share the same ray. Undo the proxy offset for ground fixtures.
-        const float x = canopy ? s.gridX : s.gridX - propOffset.x;
-        const float y = canopy ? s.gridY : s.gridY - propOffset.y;
-        const double phase = x * 7.0 + y * 11.0;
+        const float x = canopy ? s.gridX : s.gridX - propOffset.x * s.propScale;
+        const float y = canopy ? s.gridY : s.gridY - propOffset.y * s.propScale;
+        const double phase = x * 7.0 + y * 11.0 + phaseOffset;
         const float pulse = .89f + .11f * sinWrapped(timeSeconds, canopy ? .46 : blue ? 1.1 : 3.2, phase);
         if (canopy)
         {
-            appendSunShaft(profile, x, y, s.elevationPx, kCanopyHeight, 46.f, 2.25f, pulse * daylight, pools, shafts);
+            appendSunShaft(profile, x, y, s.elevationPx, kCanopyHeight * s.propScale, 46.f * s.propScale,
+                2.25f * s.propScale, pulse * daylight, pools, shafts);
             continue;
         }
         const SDL_Color color = blue ? SDL_Color{41, 201, 255, 255}

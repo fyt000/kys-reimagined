@@ -43,6 +43,22 @@ void BattleAtmosphereRenderer::configureSubMap(
     invalidateShadows();
 }
 
+void BattleAtmosphereRenderer::configureOutdoor(KysChess::BiomeThemeOverride theme)
+{
+    profile_ = KysChess::BattleAtmosphere::profileForOutdoor(theme);
+    invalidateShadows();
+}
+
+void BattleAtmosphereRenderer::updateOutdoorShadows(
+    std::span<const KysChess::BattleOutdoorProp> props, Pointf origin)
+{
+    assert(!shadow_key_ && !profile_.indoorFill);
+    outdoor_origin_ = origin;
+    KysChess::BattleAtmosphere::buildOutdoorShadows(props, profile_, cast_shadows_);
+    mask_shadow_quads_valid_ = false;
+    shade_.rebuild(cast_shadows_, profile_);
+}
+
 BattleAtmosphereRenderer::TexturePtr BattleAtmosphereRenderer::createRgbaTexture(
     Engine* engine, int width, int height, const std::vector<std::uint8_t>& rgba, BlendMode blend)
 {
@@ -127,6 +143,21 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
     }
 }
 
+bool BattleAtmosphereRenderer::tintShadowMask(SDL_Renderer* renderer, SDL_BlendMode accumulation, SDL_Color tint)
+{
+    if (accumulation == SDL_BLENDMODE_BLEND)
+    {
+        // Black casters blended over white store uncovered area in RGB. Drivers without
+        // custom blending can resolve tint + uncovered * (white - tint) in two fills.
+        if (!SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_MOD)
+            || !SDL_SetRenderDrawColor(renderer, 255 - tint.r, 255 - tint.g, 255 - tint.b, 255)
+            || !SDL_RenderFillRect(renderer, nullptr)
+            || !SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD)) return false;
+    }
+    else if (!SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend())) return false;
+    return SDL_SetRenderDrawColor(renderer, tint.r, tint.g, tint.b, 255) && SDL_RenderFillRect(renderer, nullptr);
+}
+
 namespace
 {
 bool verifyShadowMaskBlendingWithReadback(SDL_Renderer* renderer, SDL_BlendMode accumulation)
@@ -195,12 +226,7 @@ bool verifyShadowMaskBlendingWithReadback(SDL_Renderer* renderer, SDL_BlendMode 
     bool ok = SDL_RenderGeometry(renderer, probeWhite.get(), quad.data(), 4, idx.data(), 6);
     for (auto& vertex : quad) vertex.color.a = 0.25f;
     ok = ok && SDL_RenderGeometry(renderer, probeWhite.get(), quad.data(), 4, idx.data(), 6);
-    if (ok)
-    {
-        ok = SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend())
-            && SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255)
-            && SDL_RenderFillRect(renderer, nullptr);
-    }
+    if (ok) ok = BattleAtmosphereRenderer::tintShadowMask(renderer, accumulation, {100, 100, 100, 255});
     bool pixelValid = false;
     if (ok)
     {
@@ -211,9 +237,10 @@ bool verifyShadowMaskBlendingWithReadback(SDL_Renderer* renderer, SDL_BlendMode 
         {
             // 50% followed by 25% gives 50% with MAX, 62.5% with source-over,
             // and 25% if the second draw merely replaces the first.
-            const int expected = accumulation == KysChess::BattleAtmosphere::shadowMaskSeparateBlend(false) ? 158 : 178;
+            const bool rgb = accumulation == SDL_BLENDMODE_BLEND;
+            const int expected = rgb || accumulation == KysChess::BattleAtmosphere::shadowMaskSeparateBlend(false) ? 158 : 178;
             pixelValid = std::abs(r - expected) <= 3 && std::abs(g - expected) <= 3
-                && std::abs(b - expected) <= 3 && a == 255;
+                && std::abs(b - expected) <= 3 && (rgb || a == 255);
         }
     }
     restoreState();
@@ -250,12 +277,13 @@ SDL_BlendMode shadowAccumulation(SDL_Renderer* renderer)
 
 bool BattleAtmosphereRenderer::ensureShadowBuffer(SDL_Renderer* renderer, int viewW, int viewH)
 {
-    if (!renderer || viewW <= 0 || viewH <= 0)
-    {
-        return false;
-    }
     if (shadow_accumulation_ == SDL_BLENDMODE_INVALID)
+    {
         shadow_accumulation_ = shadowAccumulation(renderer);
+        if (!shadow_key_ && shadow_accumulation_ == SDL_BLENDMODE_NONE
+            && verifyShadowMaskBlendingWithReadback(renderer, SDL_BLENDMODE_BLEND))
+            shadow_accumulation_ = SDL_BLENDMODE_BLEND;
+    }
     if (shadow_accumulation_ == SDL_BLENDMODE_NONE) return false;
     if (shadow_buffer_tex_ && shadow_buf_w_ == viewW && shadow_buf_h_ == viewH)
     {
@@ -282,10 +310,7 @@ void BattleAtmosphereRenderer::resolveAndCompositeShadowBuffer(
     const SDL_Rect& prevClip,
     SDL_Color shadowTint)
 {
-    // Only coverage changes while drawing casters. Resolve the white mask once.
-    SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend());
-    SDL_SetRenderDrawColor(renderer, shadowTint.r, shadowTint.g, shadowTint.b, 255);
-    SDL_RenderFillRect(renderer, nullptr);
+    tintShadowMask(renderer, shadow_accumulation_, shadowTint);
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderTarget(renderer, prevTarget);
@@ -312,15 +337,14 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     }
     ensureResources(engine);
 
-    assert(shadow_key_);
-    const auto& plan = *shadow_key_->plan;
+    assert(shadow_key_ || !profile_.indoorFill);
     if (ambient_rgba_.empty())
     {
         // The same renderer can load different generated plans with the same theme.
         // Rebuild on map changes, never on camera movement or animation.
         using namespace KysChess;
         ambient_rgba_ = profile_.indoorFill
-            ? BattleAtmosphere::generateRoomLightRgba(plan, profile_)
+            ? BattleAtmosphere::generateRoomLightRgba(*shadow_key_->plan, profile_)
             : BattleAtmosphere::generateCloudShadowRgba(profile_);
         ambient_tex_ = createRgbaTexture(engine, BattleAtmosphere::kAmbientTextureSize,
             BattleAtmosphere::kAmbientTextureSize, ambient_rgba_, BLENDMODE_MOD);
@@ -331,6 +355,8 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     const auto dyn = KysChess::BattleAtmosphere::evaluateDynamicState(profile_, timeSeconds);
     shadow_tint_ = KysChess::BattleAtmosphere::computeDynamicShadowTint(profile_, dyn.sunlightFactor);
     ambient_ = KysChess::BattleAtmosphere::ambientLayer(profile_, timeSeconds, dyn.cloudCover);
+    ambient_.scroll.x -= outdoor_origin_.x;
+    ambient_.scroll.y -= outdoor_origin_.y;
 
     // Non-stacking directional ground shadows, multiplied once via SDL_BLENDMODE_MOD.
     const bool hasWallsOrFallback = !cast_shadows_.empty() && soft_shadow_tex_;
@@ -360,8 +386,12 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
             if (maskMode) SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
         };
-        // Linear reconstruction softens fine cast edges; the sole crease remains full resolution.
-        if (ensureShadowBuffer(renderer, (viewW + 1) / 2, (viewH + 1) / 2))
+        // In the scrolling outdoor pass the terrain target can be smaller
+        // than the logical camera. Size its mask in receiving pixels.
+        const auto* terrain = shadow_key_ ? nullptr : SDL_GetRenderTarget(renderer);
+        const int width = terrain ? std::min(viewW, terrain->w) : viewW;
+        const int height = terrain ? std::min(viewH, terrain->h) : viewH;
+        if (ensureShadowBuffer(renderer, (width + 1) / 2, (height + 1) / 2))
         {
             SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
             const bool prevClipEnabled = SDL_RenderClipEnabled(renderer);
@@ -400,9 +430,10 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     if (soft_shadow_tex_)
     {
         KysChess::BattleAtmosphere::buildStageLights(
-            cast_shadows_, profile_, timeSeconds, ground_quads_, stage_shafts_, dyn.sunlightFactor);
-        KysChess::BattleAtmosphere::appendSceneLights(plan, shadow_key_->layout, profile_, timeSeconds,
-            ground_quads_, stage_shafts_);
+            cast_shadows_, profile_, timeSeconds, ground_quads_, stage_shafts_, dyn.sunlightFactor, outdoor_origin_);
+        if (shadow_key_)
+            KysChess::BattleAtmosphere::appendSceneLights(*shadow_key_->plan, shadow_key_->layout, profile_, timeSeconds,
+                ground_quads_, stage_shafts_);
         if (!ground_quads_.empty())
         {
             appendQuads(ground_quads_, .9f, 4);
@@ -419,7 +450,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
 
     if (cave_atlas_ && caveStyle() == KysChess::CaveStyle::Spring)
     {
-        KysChess::BattleAtmosphere::buildCaveDetails(plan, shadow_key_->layout, profile_, timeSeconds, viewRight, ground_quads_);
+        KysChess::BattleAtmosphere::buildCaveDetails(*shadow_key_->plan, shadow_key_->layout, profile_, timeSeconds, viewRight, ground_quads_);
         if (!ground_quads_.empty())
         {
             appendQuads(ground_quads_, 1.f, 4);

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -306,6 +307,64 @@ void trimFightPadding(DecodedSpriteSurface& decoded, int density)
     bounds.y -= y;
 }
 
+// Crowd sprites are smaller on screen than their logical size. Filter on the
+// decoder thread after applying the authored coverage, before GPU upload.
+void reduceBattleSprite(DecodedSpriteSurface& decoded, bool requireMask)
+{
+    const auto& src = *decoded.rgba;
+    if ((src.w | src.h) & 1)
+    {
+        decoded = {};
+        return;
+    }
+    const int w = src.w / 2, h = src.h / 2;
+    auto* small = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+    if (!small)
+    {
+        decoded = {};
+        return;
+    }
+    assert(decoded.whiteAlpha.empty() || decoded.whiteAlpha.size() == size_t(src.w) * src.h);
+    auto* mask = decoded.whiteAlpha.empty() ? nullptr : decoded.whiteAlpha.data();
+    for (int y = 0; y < h; ++y)
+    {
+        const auto* row = static_cast<const Uint8*>(src.pixels) + y*2*src.pitch;
+        auto* out = static_cast<Uint8*>(small->pixels) + y*small->pitch;
+        for (int x = 0; x < w; ++x, row += 8, out += 4)
+        {
+            // Weight the 2x2 box by coverage so transparent padding cannot
+            // darken hair, weapons or the edges of a translucent trail.
+            const auto* next = row + src.pitch;
+            const int a = row[3], b = row[7], c = next[3], d = next[7];
+            const int total = a+b+c+d;
+            for (int k = 0; k < 3; ++k)
+                out[k] = total ? Uint8((row[k]*a + row[k+4]*b + next[k]*c + next[k+4]*d + total/2) / total) : row[k];
+            out[3] = Uint8((total+2)/4);
+            if (!mask) continue;
+            const auto* top = mask + y*2*src.w + x*2;
+            const Uint8 coverage = Uint8((top[0]+top[1]+top[src.w]+top[src.w+1]+2)/4);
+            mask[y*w+x] = coverage;
+            requireMask |= coverage != out[3];
+        }
+    }
+    // The color alpha already casts the correct shadow unless a painted
+    // effect extends beyond the physical artwork or a white flash is needed.
+    decoded.whiteAlpha.resize(requireMask ? size_t(w)*h : 0);
+    decoded.rgba.reset(small);
+    const auto half = [](SDL_Rect r) {
+        return SDL_Rect{r.x/2, r.y/2, (r.x+r.w+1)/2-r.x/2, (r.y+r.h+1)/2-r.y/2};
+    };
+    // cropOrigin is already in game units. Only texel coordinates change.
+    decoded.alphaBounds = half(decoded.alphaBounds);
+    auto& shadow = decoded.shadowFootprint;
+    if (!shadow.valid) return;
+    shadow.solidBounds = half(shadow.solidBounds);
+    shadow.refX = (shadow.refX + .5f) * .5f - .5f;
+    shadow.refY *= .5f;
+    shadow.footLeft /= 2;
+    shadow.footRight = Uint16((shadow.footRight + 1) / 2);
+}
+
 SDL_Surface* decodeWithSdlImageLocked(std::span<const char> bytes)
 {
     // SDL_image's internal codec init counter is non-atomic; serialize the fallback path across threads.
@@ -574,20 +633,25 @@ DecodedSpriteSurface decodeSpriteCandidate(const SpriteRawSource& source, std::s
     const std::string& filename)
 {
     const bool white = source.fightSprite || source.extractWhiteAlpha;
-    const bool trimFight = source.fightSprite && source.pixelsPerUnit > 1;
+    const bool trimFight = source.fightSprite && (source.pixelsPerUnit > 1 || source.compact);
     const bool analyzeShadow = source.computeShadowFootprint && !trimFight;
-    if (!bytes.empty())
+    DecodedSpriteSurface decoded;
+    if (!bytes.empty()) decoded = decodeBakedSprite(bytes, source);
+    if (!decoded.rgba)
     {
-        auto baked = decodeBakedSprite(bytes, source);
-        if (baked.rgba) return baked;
+        decoded = !bytes.empty()
+            ? decodeSpriteFromMemory(bytes, source.trimTransparent, source.fightSprite, white, source.fightSprite, analyzeShadow)
+            : decodeSpriteFromFile(filename, source.trimTransparent, source.fightSprite, white, source.fightSprite, analyzeShadow);
+        if (decoded.rgba && trimFight)
+        {
+            trimFightPadding(decoded, source.pixelsPerUnit);
+            if (source.computeShadowFootprint) decoded.shadowFootprint = computeSpriteShadowFootprint(*decoded.rgba);
+        }
     }
-    auto decoded = !bytes.empty()
-        ? decodeSpriteFromMemory(bytes, source.trimTransparent, source.fightSprite, white, source.fightSprite, analyzeShadow)
-        : decodeSpriteFromFile(filename, source.trimTransparent, source.fightSprite, white, source.fightSprite, analyzeShadow);
-    if (decoded.rgba && trimFight)
+    if (decoded.rgba && source.compact)
     {
-        trimFightPadding(decoded, source.pixelsPerUnit);
-        if (source.computeShadowFootprint) decoded.shadowFootprint = computeSpriteShadowFootprint(*decoded.rgba);
+        if (source.pixelsPerUnit == 2) reduceBattleSprite(decoded, source.extractWhiteAlpha);
+        else if (!source.extractWhiteAlpha) decoded.whiteAlpha.clear();
     }
     return decoded;
 }

@@ -23,37 +23,6 @@ constexpr double CORPSE_BODY_SCALE_Y = 1.0;
 
 using BattleSceneRenderMath::WallFade;
 
-template<int rows>
-void drawShadedWall(const std::array<SDL_Vertex, 4>& quad, std::span<const WallFade> contacts,
-    float anchorX, float leftShade, float rightShade, auto&& submit)
-{
-    constexpr int cols = 6, stride = cols + 1;
-    static constexpr auto indices = [] {
-        std::array<int, cols * rows * 6> result{};
-        BattleSceneRenderMath::writeGridIndices(cols, rows, result);
-        return result;
-    }();
-    std::array<SDL_Vertex, stride * (rows + 1)> mesh;
-    const auto& a = quad[0];
-    const auto& b = quad[2];
-    for (int x = 0; x <= cols; ++x)
-    {
-        const float u = float(x) / cols;
-        const float px = std::lerp(a.position.x, b.position.x, u);
-        const float shade = BattleSceneRenderMath::classicWallShade(px - anchorX, TILE_W, leftShade, rightShade);
-        for (int y = 0; y <= rows; ++y)
-        {
-            const float v = float(y) / rows;
-            auto& vertex = mesh[y * stride + x];
-            vertex.position = {px, std::lerp(a.position.y, b.position.y, v)};
-            vertex.tex_coord = {std::lerp(a.tex_coord.x, b.tex_coord.x, u), std::lerp(a.tex_coord.y, b.tex_coord.y, v)};
-            vertex.color = {a.color.r * shade, a.color.g * shade, a.color.b * shade, a.color.a};
-            vertex.color.a *= BattleSceneRenderMath::wallOpacityAt(contacts, vertex.position);
-        }
-    }
-    submit(mesh, indices);
-}
-
 template <typename PushBatchFn, typename FlushBatchFn>
 void drawCliffMesh(BattleLightingRenderer& lighting, const BattleFogOfWar& fog,
     TextureWarpper& tex, Pointf center, Point anchor, Color sideTint, Color capTint,
@@ -263,37 +232,8 @@ void BattleSceneClassicRenderer::drawClassicFog(
     const float x0 = std::max(0.0f, left), x1 = std::min(extent, right);
     const float y0 = std::max(-float(TILE_H * 4), top), y1 = std::min(extent - TILE_H * 4, bottom);
     if (x1 <= x0 || y1 <= y0) return;
-    if (!fog.hasLightInBounds({x0, y0, 0}, {x1, y1, 0}, true)) return;
-    const int columns = std::max(1, int(std::ceil((x1 - x0) / 32)));
-    const int rows = std::max(1, int(std::ceil((y1 - y0) / 32)));
-    const int vertexCount = (columns + 1) * (rows + 1);
-    auto& world = classic_ground_light_world_;
-    auto& screen = classic_ground_light_screen_;
-    auto& sourceUv = classic_ground_light_uv_;
-    auto& indices = classic_ground_light_indices_;
-    world.resize(vertexCount);
-    screen.resize(vertexCount);
-    sourceUv.resize(vertexCount);
-    const std::array gridSize{columns, rows};
-    if (classic_ground_light_grid_size_ != gridSize)
-    {
-        indices.resize(columns * rows * 6);
-        BattleSceneRenderMath::writeGridIndices(columns, rows, indices);
-        classic_ground_light_grid_size_ = gridSize;
-    }
-    for (int row = 0; row <= rows; ++row)
-    {
-        const float y = std::lerp(y0, y1, float(row) / rows);
-        for (int column = 0; column <= columns; ++column)
-        {
-            const int index = row * (columns + 1) + column;
-            const float x = std::lerp(x0, x1, float(column) / columns);
-            world[index] = {x, y, 0};
-            screen[index] = project(x, y);
-            sourceUv[index] = {x + offsetX, y * .5f + offsetY};
-        }
-    }
-    ctx.lightingRenderer.drawSurface(earth, fog, world, screen, sourceUv, indices, true);
+    ctx.lightingRenderer.drawGround(earth, fog, {x0, y0}, {x1, y1}, project,
+        [=](float x, float y) -> FPoint { return {x + offsetX, y * .5f + offsetY}; });
 }
 
 void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Point cameraCell)
@@ -456,14 +396,6 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         TextureManager::RenderInfo info{};
         info.zoom_x = KysChess::kBiomeKitSpriteScale;
         info.zoom_y = KysChess::kBiomeKitSpriteScale;
-        Texture* page{};
-        auto flushGround = [&] {
-            if (ground_indices_.empty()) return;
-            engine->setColor(page, {255, 255, 255, 255});
-            engine->renderTexturedGeometry(page, ground_vertices_, ground_indices_);
-            ground_vertices_.clear();
-            ground_indices_.clear();
-        };
         // Cache successful lookups for this draw only. Full keys handle collisions and pack changes,
         // and a pending upload can still become ready later in the frame.
         struct GroundEntry
@@ -481,32 +413,15 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             if (!tex) return;
             if (tex->count > 1 || info.animationPhase)
             {
-                flushGround();
+                batch_.flush();
                 textures->renderTexture(tex, screenX, screenY, info);
                 return;
             }
             const int left = screenX - tex->dx, top = screenY - tex->dy;
             const int tileWidth = int(tex->w * info.zoom_x), tileHeight = int(tex->h * info.zoom_y);
             if (left >= w || top >= h || left + tileWidth <= 0 || top + tileHeight <= 0) return;
-            if (tex->getTexture() != page)
-            {
-                flushGround();
-                page = tex->getTexture();
-            }
-            const auto src = tex->sourceRect();
-            const float x = static_cast<float>(left);
-            const float y = static_cast<float>(top);
-            const float right = x + tileWidth;
-            const float bottom = y + tileHeight;
-            const float u = float(src.x) / page->w, v = float(src.y) / page->h;
-            const float u1 = float(src.x + src.w) / page->w, v1 = float(src.y + src.h) / page->h;
-            constexpr SDL_FColor white{1, 1, 1, 1};
-            const int base = static_cast<int>(ground_vertices_.size());
-            ground_vertices_.insert(ground_vertices_.end(), {
-                {{x, y}, white, {u, v}}, {{right, y}, white, {u1, v}},
-                {{right, bottom}, white, {u1, v1}}, {{x, bottom}, white, {u, v1}}
-            });
-            ground_indices_.insert(ground_indices_.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            batch_.sprite(tex->getTexture(), tex->sourceRect(),
+                {float(left), float(top), float(tileWidth), float(tileHeight)}, {255, 255, 255, 255});
         };
         for (int sum = -ctx.viewSumRegion - 4; sum <= ctx.viewSumRegion + 15; ++sum)
             for (int i = -ctx.viewWidthRegion - 2; i <= ctx.viewWidthRegion + 2; ++i)
@@ -527,7 +442,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 drawKitGround(cell.groundOverlay, sx, sy);
                 drawKitGround(cell.groundSecondaryOverlay, sx, sy);
             }
-        flushGround();
+        batch_.flush();
         info.animationPhase = 0;
         for (const auto& tile : kitPlan.groundAnimations)
         {
@@ -561,14 +476,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         if (const auto* pose = animatedActor ? tex->fighterPose() : nullptr)
         {
             const auto shadow = BattleSceneRenderCommon::fighterShadow(*tex, *pose, altitude, motion);
-            const auto& r = shadow.region;
-            classic_shadow_casters_.push_back({
-                .texture = shadow.texture, .srcRect = shadow.source,
-                .footX = footX + shadow.ground[0].x, .footY = footY + shadow.ground[0].y,
-                .dx = -r.x, .dy = -r.y, .scaledW = r.w, .scaledH = r.h,
-                .opacity = opacity, .contact = shadow.contact, .clampRootToGround = !pose->footCount,
-                .altitude = shadow.lift,
-            });
+            classic_shadow_casters_.push_back(shadow.classic({footX, footY}, !pose->footCount, opacity));
             return;
         }
         const Rect src = tex->sourceRect(frameIdx);
@@ -773,20 +681,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         }
     }
 
-    for (size_t i = 0; i < draw_infos.size(); ++i) draw_infos[i].insertionOrder = i;
-    auto sort_building = [](const ClassicDrawInfo& d1, const ClassicDrawInfo& d2)
-    {
-        const auto& p1 = d1.p;
-        const auto& p2 = d2.p;
-        if (p1.y != p2.y)
-        {
-            return p1.y < p2.y;
-        }
-        if (d1.corpse != d2.corpse) return d1.corpse;
-        if (p1.x != p2.x) return p1.x < p2.x;
-        return d1.insertionOrder < d2.insertionOrder;
-    };
-    std::sort(draw_infos.begin(), draw_infos.end(), sort_building);
+    BattleSceneRenderMath::sortClassicSprites(draw_infos, &ClassicDrawInfo::p, &ClassicDrawInfo::corpse);
 
     // Shadows (corpses and software-renderer fallback when the silhouette shadow buffer is unavailable)
     for (auto& d : draw_infos)
@@ -873,28 +768,9 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             basaltTints[edge - 1] = BattleSceneRenderMath::paperWallFaceTint(
                 corners[edge], corners[edge + 1], ctx.atmosphere.sunLight().direction());
     }
-    Texture* spriteBatchTex{};
-    auto flushSpriteBatch = [&] {
-        if (ground_indices_.empty()) return;
-        engine->setColor(spriteBatchTex, {255, 255, 255, 255});
-        engine->renderTexturedGeometry(spriteBatchTex, ground_vertices_, ground_indices_);
-        ground_vertices_.clear();
-        ground_indices_.clear();
-        spriteBatchTex = nullptr;
-    };
-    auto bindSpriteBatch = [&](Texture* tex) {
-        if (tex != spriteBatchTex)
-        {
-            flushSpriteBatch();
-            spriteBatchTex = tex;
-        }
-    };
-    auto pushSpriteBatch = [&](Texture* tex, std::span<const SDL_Vertex> verts, std::span<const int> idx) {
-        if (!tex || verts.empty() || idx.empty()) return;
-        bindSpriteBatch(tex);
-        const int base = static_cast<int>(ground_vertices_.size());
-        ground_vertices_.insert(ground_vertices_.end(), verts.begin(), verts.end());
-        for (const int i : idx) ground_indices_.push_back(base + i);
+    auto flushSpriteBatch = [&] { batch_.flush(); };
+    auto pushSpriteBatch = [&](Texture* texture, std::span<const SDL_Vertex> mesh, std::span<const int> triangles) {
+        batch_.append(texture, mesh, triangles);
     };
     const bool hasCombatLights = fog.hasLights();
     BattleSceneRenderMath::VisibleTorsos torsos(frameMemory, preparedActors.size());
@@ -1015,38 +891,18 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             if (right <= -padding || bottom <= -padding || left >= w + padding || top >= h + padding) continue;
             if (d.footwork)
             {
-                bindSpriteBatch(rawTex);
+                batch_.bind(rawTex);
                 auto color = d.color;
                 color.a = d.alpha;
                 ctx.lightingRenderer.drawFootwork(*d.tex, fog, *d.footwork, d.p,
                     {float(renderWorldX(d.p.x)), float(renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)))},
-                    nullptr, {ground_vertices_, ground_indices_, flushSpriteBatch, color});
+                    nullptr, {batch_.vertices, batch_.indices, flushSpriteBatch, color});
                 continue;
             }
-            const float invW = 1.0f / static_cast<float>(rawTex->w);
-            const float invH = 1.0f / static_cast<float>(rawTex->h);
-            const float u0 = static_cast<float>(src.x) * invW;
-            const float v0 = static_cast<float>(src.y) * invH;
-            const float u1 = static_cast<float>(src.x + src.w) * invW;
-            const float v1 = static_cast<float>(src.y + src.h) * invH;
-            const Color tint = rock ? capTint : d.color;
-            const bool softContact = !nearby.empty();
-            const float shade = softContact || leftShade != rightShade ? 1.f : leftShade;
-            const SDL_FColor fc{tint.r * shade / 255.f, tint.g * shade / 255.f, tint.b * shade / 255.f, d.alpha / 255.f};
-            const std::array<SDL_Vertex, 4> quad{{
-                {{left, top}, fc, {u0, v0}},
-                {{right, top}, fc, {u1, v0}},
-                {{right, bottom}, fc, {u1, v1}},
-                {{left, bottom}, fc, {u0, v1}},
-            }};
-            constexpr std::array<int, 6> quadIdx{0, 1, 2, 0, 2, 3};
-            auto submit = [&](const auto& vertices, const auto& indices) { pushSpriteBatch(rawTex, vertices, indices); };
-            if (softContact)
-                drawShadedWall<10>(quad, nearby, float(renderPosition.x), leftShade, rightShade, submit);
-            else if (leftShade != rightShade)
-                drawShadedWall<1>(quad, {}, float(renderPosition.x), leftShade, rightShade, submit);
-            else
-                pushSpriteBatch(rawTex, quad, quadIdx);
+            auto tint = rock ? capTint : d.color;
+            tint.a = d.alpha;
+            batch_.sprite(rawTex, src, {left, top, right - left, bottom - top}, tint, false,
+                {nearby, float(renderPosition.x), TILE_W, leftShade, rightShade});
             if (hasCombatLights && !rock && !d.emissive && !d.corpse)
             {
                 ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,

@@ -1,0 +1,320 @@
+#include "SwarmBuild.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <vector>
+
+namespace KysChess::Swarm
+{
+namespace
+{
+int learned(const auto& levels)
+{
+    return static_cast<int>(std::ranges::count_if(levels, [](auto level) { return bool(level); }));
+}
+}
+
+Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy& legacy) :
+    hero_(hero), page_(page), perks_(perks)
+{
+    for (int i = 0; i < id(Slot::Count); ++i) outfit_[i] = legacy.equipped(Slot(i));
+    traits_.fill(Trait::Count);
+    for (int i = 0; i < id(Trait::Count); ++i) available_[i] = legacy.knows(Trait(i));
+    for (int i = 0; i < id(Relic::Count); ++i) unlocked_[i] = legacy.unlocked(Relic(i));
+    arts_[id(Heroes[id(hero)].start)] = 1;
+    rerolls_ = 2 + (hero == Hero::Wanderer) + perks[id(Perk::Destiny)];
+    recalculate();
+}
+
+bool Build::evolved(Art art) const
+{
+    return rank(art) >= masteryRank() && rank(Arts[id(art)].pair) > 0;
+}
+
+int Build::artCount() const { return learned(arts_); }
+int Build::manualCount() const { return learned(manuals_); }
+int Build::relicCount() const { return learned(relics_); }
+
+int Build::value(Gear gear) const
+{
+    const auto piece = worn(slotOf(gear));
+    return piece.gear == gear ? Equipment[id(gear)].value(piece.rank) : 0;
+}
+
+int Build::pieces(Suit suit) const
+{
+    return int(std::ranges::count_if(outfit_, [suit](Piece p) { return p && suitOf(p.gear) == suit; }));
+}
+
+int Build::largestSet() const
+{
+    int best{};
+    for (int i = 0; i < id(Suit::Count); ++i) best = std::max(best, pieces(Suit(i)));
+    return best;
+}
+
+void Build::remove(Slot slot)
+{
+    outfit_[id(slot)] = {};
+    recalculate();
+}
+
+int Build::damage(Art art, int rank) const
+{
+    const auto path = form(art);
+    const int base = Arts[id(art)].damageAt(rank);
+    if (art == Art::Fist && path == Form::Second) return base*13/10;
+    if ((art == Art::Swords && path == Form::First) || (art == Art::Flames && path == Form::Second))
+        return base*9/10;
+    if ((art == Art::Venom && path == Form::Second) || (art == Art::Bell && path == Form::First))
+        return base*3/2;
+    if (art == Art::Stars && path == Form::Second) return base*8/5;
+    return base;
+}
+
+int Build::cooldown(Art art, int rank) const
+{
+    const float rate = stats_.rate * (art == Art::Frost && form(art) == Form::First ? 1.3f : 1.f);
+    return Arts[id(art)].cooldownAt(rank, rate);
+}
+
+int Build::evolvedCount() const
+{
+    int count{};
+    for (int i = 0; i < id(Art::Count); ++i) count += evolved(Art(i));
+    return count;
+}
+
+void Build::recalculate()
+{
+    const auto hero = [this](Hero h) { return int(h == hero_); };
+    stats_ = {
+        .life = 110 + perks_[id(Perk::Vigor)] * 8 + 26 * rank(Manual::Vitality)
+            + 45 * has(Relic::Jade) + 40 * hero(Hero::Beggar),
+        .speed = 195.f * (1.f + .12f * rank(Manual::Step) + .03f * perks_[id(Perk::Footwork)]
+            + .08f * hero(Hero::Swordsman) + .12f * hero(Hero::Maiden)),
+        .power = 1.f + growth_ * .05f + .18f * rank(Manual::Force)
+            + .04f * perks_[id(Perk::Might)] + .18f * hero(Hero::Beggar),
+        .rate = 1.f + .16f * rank(Manual::Haste) + .18f * hero(Hero::Swordsman),
+        .size = 1.f + .15f * rank(Manual::Reach) + .25f * hero(Hero::Fox) + .2f * hero(Hero::Master),
+        .experience = 1.f + .18f * rank(Manual::Insight) + .04f * perks_[id(Perk::Learning)]
+            + .2f * hero(Hero::Wanderer),
+        .protection = .12f * rank(Manual::Tenacity) + .2f * has(Relic::Robe) + .25f * hero(Hero::Master),
+        .magnet = 98.f + 56.f * rank(Manual::Magnet) + 80.f * has(Relic::Pearl) + 45.f * hero(Hero::Prince),
+        .fortune = 1.f + .4f * rank(Manual::Fortune),
+        .critical = 5 + 12 * rank(Manual::Precision) + 10 * has(Relic::Needle) + 22 * hero(Hero::Maiden),
+        .regeneration = 3 * rank(Manual::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer),
+        .bonus = rank(Manual::Volley) + 2 * has(Relic::Bow) + hero(Hero::Prince),
+        .dashDelay = ticks(3.2f - .32f * rank(Manual::Step) - .65f * hero(Hero::Fox) - .6f * has(Relic::Gourd)),
+    };
+    stats_.life += value(Gear::Crocodile) - 12*has(Trait::Swift);
+    if (has(Trait::Smith))
+    {
+        stats_.life += 16*int(std::ranges::count_if(outfit_, [](Piece p) { return bool(p); }));
+        if (largestSet() >= 2) stats_.size += .2f;
+    }
+    stats_.speed += 195.f*(value(Gear::Silk)*.01f + .18f*has(Trait::Swift) - .08f*has(Trait::Guard));
+    stats_.critical = std::min(100, stats_.critical + value(Gear::Needles)
+        + 8*(pieces(Suit::Venom) >= 2) + 16*has(Trait::Hawk));
+    stats_.regeneration += value(Gear::Mercy);
+    stats_.size += value(Gear::Ring)*.01f;
+    stats_.protection = std::min(.9f, stats_.protection + .10f*(pieces(Suit::Iron) >= 2) + .14f*has(Trait::Guard));
+    if (pieces(Suit::Wind) >= 2) stats_.dashDelay -= ticks(.5f);
+    stats_.magnet += 75*has(Trait::Pilgrim);
+    stats_.experience += .28f*has(Trait::Student);
+    stats_.power += .12f*evolvedCount()*has(Trait::Scholar) - .1f*has(Trait::Student) - .12f*has(Trait::Volley);
+    stats_.bonus += has(Trait::Volley);
+}
+
+void Build::take(Choice choice)
+{
+    switch (choice.gift)
+    {
+    case Gift::Technique:
+        assert((arts_[choice.key] || artCount() < ArtLimit) && arts_[choice.key] + choice.ranks <= ArtMax);
+        arts_[choice.key] += choice.ranks;
+        break;
+    case Gift::Inner:
+        assert((manuals_[choice.key] || manualCount() < ManualLimit) && manuals_[choice.key] + choice.ranks <= ManualMax);
+        manuals_[choice.key] += choice.ranks;
+        break;
+    case Gift::Treasure:
+        assert(unlocked_[choice.key] && !relics_[choice.key] && relicCount() < RelicLimit);
+        relics_[choice.key] = true;
+        break;
+    case Gift::Gear:
+    case Gift::Temper:
+        assert(choice.ranks >= 1 && choice.ranks <= GearMax);
+        outfit_[id(slotOf(Gear(choice.key)))] = {Gear(choice.key), choice.ranks};
+        break;
+    case Gift::Form:
+        assert(arts_[choice.key] >= FormRank && forms_[choice.key] == Form::None);
+        forms_[choice.key] = Form(choice.ranks);
+        break;
+    case Gift::Trait:
+        assert(available_[choice.key] && traits_[choice.key/TraitPool] == Trait::Count);
+        traits_[choice.key/TraitPool] = Trait(choice.key);
+        break;
+    case Gift::Power: ++growth_; break;
+    case Gift::Refresh: rerolls_ += 2; break;
+    default: return;
+    }
+    recalculate();
+}
+
+Offer Build::draw(ChessRunRandom& rng, Source source) const
+{
+    return generate(rng, source, nullptr);
+}
+
+Offer Build::formChoice(Art art, bool hidden) const
+{
+    assert(rank(art) >= FormRank && form(art) == Form::None);
+    Offer offer;
+    offer.count = hidden ? 3 : 2;
+    for (int i = 0; i < offer.count; ++i) offer.cards[i] = {Gift::Form, id(art), i+1};
+    return offer;
+}
+
+Offer Build::traitChoice(ChessRunRandom& rng, int row, const Offer* previous) const
+{
+    std::vector<Choice> pool;
+    for (int i = row*TraitPool; i < (row+1)*TraitPool; ++i)
+        if (available_[i]) pool.push_back({Gift::Trait, i});
+    Offer offer;
+    offer.alternatives = pool.size() > offer.cards.size();
+    for (auto& card : offer.cards)
+    {
+        const auto unseen = [&](Choice c) { return !previous || !std::ranges::contains(previous->cards, c); };
+        const auto fresh = std::ranges::partition(pool, unseen).begin() - pool.begin();
+        const int count = fresh ? int(fresh) : int(pool.size());
+        const auto i = rng.nextInt(ChessRngStream::Reward, count);
+        card = pool[i];
+        pool.erase(pool.begin() + i);
+    }
+    return offer;
+}
+
+Offer Build::equipment(ChessRunRandom& rng, Source source, int grade, const Offer* previous) const
+{
+    assert(source == Source::Arsenal || source == Source::Shrine);
+    Offer offer{source};
+    offer.alternatives = true;
+    for (int i = 0; i < id(Slot::Count); ++i)
+    {
+        const auto slot = Slot(i);
+        const auto current = worn(slot);
+        std::array<Gear, id(Suit::Count)> pool{};
+        int n{};
+        for (int j = 0; j < id(Suit::Count); ++j)
+        {
+            const auto piece = pieceOf(Suit(j), slot);
+            if (piece == current.gear && grade <= current.rank) continue;
+            if (previous && previous->cards[i].key == id(piece)) continue;
+            pool[n++] = piece;
+        }
+        offer.cards[i] = {Gift::Gear, id(pool[rng.nextInt(ChessRngStream::Reward, n)]), grade};
+    }
+    return offer;
+}
+
+bool Build::canReroll(const Offer& offer) const
+{
+    return rerolls_ > 0 && offer.alternatives;
+}
+
+void Build::reroll(ChessRunRandom& rng, Offer& offer)
+{
+    assert(canReroll(offer));
+    --rerolls_;
+    const auto first = offer.cards.front();
+    if (first.gift == Gift::Gear) offer = equipment(rng, offer.source, first.ranks, &offer);
+    else if (first.gift == Gift::Trait) offer = traitChoice(rng, first.key/TraitPool, &offer);
+    else offer = generate(rng, offer.source, &offer);
+}
+
+Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous) const
+{
+    assert(source != Source::Scroll && source < Source::Map);
+    if (source == Source::Spring)
+        return {source, {Choice{Gift::Heal}, Choice{Gift::Magnet}, Choice{Gift::Refresh}}};
+    if (isChallenge(source))
+        return {source, {Choice{Gift::Challenge}, Choice{Gift::Power}, Choice{Gift::Insight}}};
+
+    // Draw without replacement. A reroll uses unseen options first, even when a category is nearly exhausted.
+    struct Candidate { Choice card; int weight; };
+    std::vector<Candidate> pool;
+    const auto add = [&](Choice card, int weight) {
+        pool.push_back({card, previous && std::ranges::contains(previous->cards, card) ? 0 : weight});
+    };
+    if (source == Source::Chest)
+    {
+        if (relicCount() < RelicLimit)
+            for (int i = 0; i < id(Relic::Count); ++i)
+                if (unlocked_[i] && !relics_[i]) add({Gift::Treasure, i}, 1);
+    }
+    else
+    {
+        if (source == Source::Forge)
+            for (auto piece : outfit_)
+                if (piece && piece.rank < GearMax) add({Gift::Temper, id(piece.gear), piece.rank+1}, 12);
+        const bool full = artCount() == ArtLimit;
+        for (int i = 0; i < id(Art::Count); ++i)
+        {
+            const int level = arts_[i];
+            if (level == ArtMax || (!level && full)) continue;
+            const bool forge = source == Source::Forge;
+            if (forge && !level) continue;
+            add({Gift::Technique, i, std::min(ArtMax - level, forge ? 2 : 1)},
+                level ? 7 : rank(Arts[i].pair) ? 5 : 2);
+        }
+        if (source != Source::Forge)
+        {
+            const bool filled = manualCount() == ManualLimit;
+            for (int i = 0; i < id(Manual::Count); ++i)
+            {
+                const int level = manuals_[i];
+                if (level == ManualMax || (!level && filled)) continue;
+                bool paired{};
+                for (int j = 0; j < id(Art::Count); ++j)
+                    if (id(Arts[j].pair) == i && arts_[j]) paired = true;
+                const bool stele = source == Source::Stele;
+                add({Gift::Inner, i, std::min(ManualMax - level, stele ? 2 : 1)},
+                    (paired && !level ? 6 : level ? 3 : 1) * (stele ? 6 : 1));
+            }
+        }
+    }
+    Offer result{source};
+    result.alternatives = pool.size() > result.cards.size();
+    constexpr Gift fallback[]{Gift::Power, Gift::Heal, Gift::Insight};
+    int extra{};
+    for (auto& card : result.cards)
+    {
+        if (pool.empty())
+        {
+            card = {fallback[extra++]};
+            continue;
+        }
+        // At least one tempering option appears when there is room to improve
+        // worn equipment. A reroll still prioritizes unseen choices.
+        const bool temper = &card == result.cards.data() && std::ranges::any_of(pool, [](const Candidate& entry) {
+            return entry.weight && entry.card.gift == Gift::Temper;
+        });
+        const auto weight = [temper](const Candidate& entry) {
+            return temper && entry.card.gift != Gift::Temper ? 0 : entry.weight;
+        };
+        int total{};
+        for (const auto& entry : pool) total += weight(entry);
+        const auto pick = [&](int limit) { return rng.nextInt(ChessRngStream::Reward, limit); };
+        int roll = pick(total ? total : static_cast<int>(pool.size()));
+        const auto selected = std::ranges::find_if(pool, [&](const auto& entry) {
+            roll -= total ? weight(entry) : 1;
+            return roll < 0;
+        });
+        card = selected->card;
+        pool.erase(selected);
+    }
+    return result;
+}
+} // namespace KysChess::Swarm

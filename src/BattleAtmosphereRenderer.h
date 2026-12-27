@@ -23,6 +23,9 @@ public:
         int submapId,
         KysChess::BiomeThemeOverride theme = KysChess::BiomeThemeOverride::None,
         bool milestone = false);
+    void configureOutdoor(KysChess::BiomeThemeOverride theme);
+    // A small camera-relative patch keeps the shade field bounded even in a world larger than a battle map.
+    void updateOutdoorShadows(std::span<const KysChess::BattleOutdoorProp> props, Pointf origin);
     KysChess::BattleAtmospherePreset preset() const { return profile_.preset; }
     KysChess::CaveStyle caveStyle() const { return profile_.caveStyle; }
     Color caveRockLight(Color base) const
@@ -59,11 +62,11 @@ public:
     Color spriteLight(Pointf world, Color base, SpriteReceiver receiver) const
     {
         float shade = 0.f;
-        if ((receiver.actor || receiver.meadowPlant) && shadow_key_)
+        if ((receiver.actor || receiver.meadowPlant) && !cast_shadows_.empty())
         {
             auto foot = world;
             // Classic kit roots sit above the draw anchor. World Y is twice screen Y.
-            if (receiver.meadowPlant && shadow_key_->layout == KysChess::BattleShadowLayout::ClassicIsometric)
+            if (receiver.meadowPlant && shadow_key_ && shadow_key_->layout == KysChess::BattleShadowLayout::ClassicIsometric)
                 foot.y -= 2 * KysChess::kClassicTileCenterOffsetPx;
             shade = shade_.sample(foot);
         }
@@ -76,6 +79,8 @@ public:
     void invalidateShadows()
     {
         shadow_key_.reset();
+        shadow_accumulation_ = SDL_BLENDMODE_INVALID;
+        outdoor_origin_ = {};
         cast_shadows_.clear();
         mask_shadow_quads_.clear();
         mask_shadow_quads_valid_ = false;
@@ -140,6 +145,8 @@ public:
 
     // Returns true when the last ground-lighting pass composited real silhouette shadows via shadow_buffer_tex_.
     bool usesSilhouetteShadows() const { return shadow_buffer_active_; }
+    // The capability probe and the real ground pass must resolve coverage with the same equation.
+    static bool tintShadowMask(SDL_Renderer* renderer, SDL_BlendMode accumulation, SDL_Color tint);
 
     // Only airborne effects belong above sprites and combat lights.
     void drawSceneOverlay(
@@ -184,6 +191,7 @@ private:
         bool operator==(const ShadowKey&) const = default;
     };
     std::optional<ShadowKey> shadow_key_;
+    Pointf outdoor_origin_;
     KysChess::BattleShadeField shade_;
     KysChess::BattleAmbientLayer ambient_;
     std::vector<std::uint8_t> ambient_rgba_;

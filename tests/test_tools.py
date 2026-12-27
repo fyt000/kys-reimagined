@@ -57,6 +57,50 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_swarm_subscene_connectivity_pivots_and_weather_coverage(self):
+        from PIL import Image
+        from tools.art.pack_swarm_world import PORTS, PROPS, pack
+
+        scene = "scene-original-ids/smp"
+        entries = [dict(id=i, scale=4, kind="hd", image="prop.png", x=-2, y=3, ports=ports)
+                   for i, ports in [*((sid, None) for sid in PROPS), *PORTS]]
+        self.write(f"{scene}/index.json", json.dumps({"sprites": entries}))
+        Image.new("RGBA", (8, 8), "white").save(self.folder / scene / "prop.png")
+        for n, grid in ((757, 4), (752, 4), (179, 4), (571, 8)):
+            sheet = Image.new("RGBA", (grid * 4, grid * 4))
+            for i in range(grid * grid):
+                x, y = (i % grid) * 4, (i // grid) * 4
+                sheet.paste((255, 255, 255, 32 + i), (x, y, x + 4, y + 4))
+            sheet.save(self.write(f"village-dragon/smp/variants/{n}.png", ""))
+        metadata = {"rims": list(range(47)), "lotusPivot": [9, 14]}
+        self.write("biomes/biome.json", json.dumps(metadata))
+        Image.new("RGBA", (32, 24), "red").save(self.folder / "biomes/rims.png")
+        Image.new("RGBA", (28, 28), "white").save(self.folder / "biomes/lotus.png")
+        for name in ("mist", "puddles", "glints"):
+            Image.new("L", (4, 4), 97).save(self.folder / f"biomes/{name}.png")
+        target = self.folder / "world.zip"
+        pack(self.folder, target)
+        with zipfile.ZipFile(target) as archive:
+            pivots = archive.read("index.txt").decode().splitlines()
+            self.assertEqual(len(pivots), 226)
+            self.assertEqual(pivots[0], "0: -4, 22")
+            self.assertEqual(pivots[28], "28: -4, 8")
+            self.assertEqual(pivots[40], "40: 28, 146")
+            self.assertEqual(pivots[47], "47: 28, 146")
+            self.assertEqual(pivots[48], "48: 36, 34")
+            self.assertEqual(pivots[110], "110: 18, 44")
+            self.assertEqual(list(map(int, archive.read("rims.txt").split())), list(range(1, 47)))
+            def alpha(i):
+                with Image.open(io.BytesIO(archive.read(f"{i}.webp"))) as tile:
+                    return tile.getpixel((0, 0))[3]
+
+            self.assertEqual([alpha(i) for i in range(40, 48)], [32, 33, 34, 35, 32, 36, 40, 44])
+            self.assertEqual([alpha(i) for i in range(223, 226)], [97] * 3)
+        entries[-1]["ports"] ^= 1
+        self.write(f"{scene}/index.json", json.dumps({"sprites": entries}))
+        with self.assertRaisesRegex(ValueError, "Unexpected Dragon scene record"):
+            pack(self.folder, target)
+
     def test_fighter_ownership_distinguishes_archived_heads_and_placeholder_roles(self):
         import sqlite3
         from tools.art.audit_chess_fight_frames import fighter_ownership
@@ -619,21 +663,37 @@ class BootstrapTests(FileFixture):
         self.assertIn(b"Missing legacy artwork", missing.stderr)
 
     def test_shared_hd_fighter_changes_reach_both_packs_on_desktop_refresh(self):
-        for name in ("tools/GameConfigCommon.ps1", "tools/art/bake_sprites.py"):
+        for name in ("tools/GameConfigCommon.ps1", "tools/art/bake_sprites.py", "tools/art/pack_swarm.py"):
             shutil.copyfile(ROOT / name, self.write(name, ""))
         self.write("config/chess_submaps.yaml", "{}")
         cache = self.folder / "cache"
-        for head in (1, 2):
+        # Aliases share every pose. A third, independent fighter has a separate right-facing fall.
+        for head in (1, 2, 3):
             path = self.write(f"assets/resource/fight/fight{head:03}.zip", "")
             path.write_bytes(self.fighter_pack(contact=head == 2))
+            with zipfile.ZipFile(path, "a") as archive:
+                archive.writestr("dead.webp", archive.read("0.webp"))
+                if head == 3:
+                    with zipfile.ZipFile(io.BytesIO(self.fighter_pack(changed=1))) as other:
+                        archive.writestr("dead-right.webp", other.read("1.webp"))
         self.write("assets/fighter-calibration/catalog.json", '{"aliases":{"2":1}}')
         metadata = {"repeatAfter": 4, "poses": [{"frames": [0, 1], "root": [0, 0], "feet": []}]}
+        self.write("assets/fighter-calibration/fight003.json", json.dumps(dict(metadata, scale=1)))
         for scale, args in [(1, ["-Offline"]), (1.125, ["-RefreshDesktop"])]:
             self.write("assets/fighter-calibration/fight001.json", json.dumps(dict(metadata, scale=scale)))
             staged = subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), "-CacheDir", str(cache), *args],
                                     capture_output=True)
             self.assertEqual(staged.returncode, 0, staged.stderr)
             for root in ("build/content/game", "work/game-dev"):
+                with zipfile.ZipFile(self.folder / root / "resource/fight/swarm.zip") as pack:
+                    self.assertEqual(pack.read("cast.txt").decode(),
+                                     f"1 0 2 {scale} 4 -1\n2 5 2 {scale} 9 -1\n3 10 2 1 14 15\n")
+                    self.assertEqual(len([n for n in pack.namelist() if n.endswith(".webp")]), 16)
+                    self.assertEqual(len(pack.read("fighter-pose.txt").splitlines()), 17)
+                    self.assertEqual(pack.read("fighter-pose.txt").splitlines()[5], b"0 0 0 0 0 0 0 0 0")
+                    self.assertEqual(pack.read("0.webp"), pack.read("5.webp"))
+                    self.assertEqual(pack.read("4.webp"), pack.read("9.webp"))
+                    self.assertNotEqual(pack.read("14.webp"), pack.read("15.webp"))
                 for head in (1, 2):
                     with zipfile.ZipFile(self.folder / root / f"resource/fight/fight{head:03}.zip") as pack:
                         self.assertEqual("melee-contact.txt" in pack.namelist(), head == 2)

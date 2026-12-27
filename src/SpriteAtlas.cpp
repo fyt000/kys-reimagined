@@ -31,16 +31,18 @@ void copyExtrudedPixels(Uint8* dst, int dstPitch, const Uint8* src, int srcPitch
         src + static_cast<std::size_t>(h - 1) * srcPitch);
 }
 
-bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int allocW, int allocH,
+bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int allocW, int allocH, bool compact,
     int& outShelfIndex, SDL_Rect& outCell)
 {
     // Prefer the existing shelf with the closest height to minimize vertical waste.
     int bestIndex = -1;
     int bestWaste = std::numeric_limits<int>::max();
+    const bool canBackfill = compact && nextShelfY + allocH > pageH;
     for (int i = 0; i < static_cast<int>(shelves.size()); ++i)
     {
         const auto& shelf = shelves[i];
-        if (shelf.height >= allocH && shelf.height - allocH <= ShelfHeightSlack && shelf.cursorX + allocW <= pageW)
+        if (shelf.height >= allocH && (canBackfill || shelf.height - allocH <= ShelfHeightSlack)
+            && shelf.cursorX + allocW <= pageW)
         {
             const int waste = shelf.height - allocH;
             if (waste < bestWaste)
@@ -62,9 +64,12 @@ bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int al
     if (nextShelfY + allocH <= pageH && allocW <= pageW)
     {
         outShelfIndex = static_cast<int>(shelves.size());
-        shelves.push_back({nextShelfY, allocH, allocW, 0, {}, {}});
+        // Poses finish decoding in arbitrary order. Shared height classes
+        // avoid opening a new shelf for every slightly taller sprite.
+        const int height = compact ? std::min(pageH - nextShelfY, (allocH + 15) / 16 * 16) : allocH;
+        shelves.push_back({nextShelfY, height, allocW, 0, {}, {}});
         outCell = {0, nextShelfY, allocW, allocH};
-        nextShelfY += allocH;
+        nextShelfY += height;
         return true;
     }
     return false;
@@ -143,6 +148,10 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
 {
     const int allocW = w + Padding * 2;
     const int allocH = h + Padding * 2;
+    const bool compact = groupTag == CrowdGroup || (isBatching() && compact_batch_);
+    // Sparse subsets of several biome kits need much less space than a
+    // complete battle map. Grow by 16 MiB at a time on desktop as on web.
+    if (compact && groupTag == BiomeGroup) pageSizeOverride = DefaultPageSize;
     const int pageLimit = effectivePageSize(renderer, pageSizeOverride);
     if (pageLimit <= 0 || allocW > pageLimit || allocH > pageLimit)
     {
@@ -156,7 +165,7 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
         if (batch_depth_ == 0 && it->dirty) continue;
         int shelfIndex = -1;
         SDL_Rect cell{};
-        if (tryPlaceInPage(it->width, it->height, it->nextShelfY, it->shelves, allocW, allocH, shelfIndex, cell))
+        if (tryPlaceInPage(it->width, it->height, it->nextShelfY, it->shelves, allocW, allocH, compact, shelfIndex, cell))
         {
             return {&*it, shelfIndex, cell, {cell.x + Padding, cell.y + Padding, w, h}};
         }
@@ -165,7 +174,7 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
     {
         int shelfIndex = -1;
         SDL_Rect cell{};
-        if (tryPlaceInPage(page->width, page->height, page->nextShelfY, page->shelves, allocW, allocH, shelfIndex, cell))
+        if (tryPlaceInPage(page->width, page->height, page->nextShelfY, page->shelves, allocW, allocH, compact, shelfIndex, cell))
         {
             return {page, shelfIndex, cell, {cell.x + Padding, cell.y + Padding, w, h}};
         }
@@ -381,8 +390,9 @@ SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
     return FlushStatus::Idle;
 }
 
-void SpriteAtlas::beginBatch()
+void SpriteAtlas::beginBatch(bool compact)
 {
+    if (!batch_depth_) compact_batch_ = compact;
     ++batch_depth_;
 }
 
@@ -434,6 +444,12 @@ bool SpriteAtlas::hasPendingUploads() const
         return std::ranges::any_of(pages, [](const Page& p) { return p.dirty; });
     };
     return anyDirty(color_pages_) || anyDirty(mask_pages_);
+}
+
+bool SpriteAtlas::uploadingPage() const
+{
+    const auto partial = [](const Page& page) { return page.uploadedRows != 0; };
+    return std::ranges::any_of(color_pages_, partial) || std::ranges::any_of(mask_pages_, partial);
 }
 
 std::size_t SpriteAtlas::pendingUploadBytes() const

@@ -182,7 +182,7 @@ static bool trimIconGroup(const std::string& path)
 
 static bool isBiomeKitPath(const std::string& path)
 {
-    return path.contains("/kit-") || path.contains("\\kit-");
+    return path.contains("/kit-") || path.contains("\\kit-") || path.ends_with("/swarm-world");
 }
 
 static bool allowSpriteAtlasGroup(const std::string& path)
@@ -341,12 +341,15 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     const bool batching = atlas.isBatching();
     const auto& rgba = *decoded.rgba;
     const bool biomeKit = isBiomeKitPath(wrapper.group_info_->path);
-    const bool smooth = biomeKit || wrapper.pixelsPerUnit > 1 || wrapper.group_info_->path.ends_with("/head");
+    const bool smooth = biomeKit || wrapper.pixelsPerUnit > 1 || wrapper.compact()
+        || wrapper.group_info_->path.ends_with("/head");
     const auto scaleMode = smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
     // Pack eligible 2x HiDPI biome kit sprites into dedicated linear-filtered pages so walls,
     // caps, overlays, props, and beacons stay together on one texture instead of splitting across fighter pages.
-    const std::uint8_t atlasGroupTag = biomeKit ? 1 : 0;
-    const int atlasPageSizeOverride = biomeKit ? SpriteAtlas::BiomeKitPageSize : 0;
+    const auto& group = *wrapper.group_info_;
+    const bool crowd = wrapper.compact() && group.archiveEntries.contains("cast.txt");
+    const std::uint8_t atlasGroupTag = crowd ? SpriteAtlas::CrowdGroup : biomeKit ? SpriteAtlas::BiomeGroup : 0;
+    const int atlasPageSizeOverride = crowd ? SpriteAtlas::CrowdPageSize : biomeKit ? SpriteAtlas::BiomeKitPageSize : 0;
     bool colorPlaced = false;
     if (allowAtlas || biomeKit)
     {
@@ -456,16 +459,20 @@ void TextureWarpper::recordFrameGeometry(int slot, const DecodedSpriteSurface& d
         // Ignore thin strokes. No texture reads are needed on hit.
         auto runs = std::make_shared<std::vector<KysChess::FighterRun>>();
         const auto& surface = *decoded.rgba;
-        assert(decoded.whiteAlpha.size() == size_t(surface.w) * surface.h);
+        const bool hasMask = !decoded.whiteAlpha.empty();
+        assert(hasMask || compact());
+        const auto* pixels = hasMask ? decoded.whiteAlpha.data() : static_cast<const Uint8*>(surface.pixels) + 3;
+        const int pitch = hasMask ? surface.w : surface.pitch;
+        const int step = hasMask ? 1 : 4;
         const int sampleX = mirrored() ? pixelsPerUnit - 1 - pixelsPerUnit / 2 : pixelsPerUnit / 2;
         runs->reserve(h);
         for (int y = 0; y < h; ++y)
         {
-            const auto* row = decoded.whiteAlpha.data() + (y * pixelsPerUnit + pixelsPerUnit / 2) * surface.w;
+            const auto* row = pixels + (y * pixelsPerUnit + pixelsPerUnit / 2) * pitch;
             int left{};
             for (int x = 0; x <= w; ++x)
             {
-                if (x < w && row[x * pixelsPerUnit + sampleX] >= 160) continue;
+                if (x < w && row[(x * pixelsPerUnit + sampleX) * step] >= 160) continue;
                 if (x - left >= 4) runs->push_back({int16_t(y), int16_t(left), int16_t(x)});
                 left = x + 1;
             }
@@ -525,6 +532,27 @@ bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool w
     return true;
 }
 
+TextureWarpper* TextureWarpper::atGameScale()
+{
+    if (gameScale_) return gameScale_.get();
+    // Reuse full-size frames already in memory. Legacy fighters can have
+    // very large transparent margins even in their 1x originals.
+    if (compact() || tex[0] || isUploadPending() ||
+        (pixelsPerUnit == 1 && !TextureGroup::isFightGroup(group_info_->path))) return this;
+    assert(minimumFrames() == 1);
+    gameScale_ = std::make_unique<TextureWarpper>();
+    auto& small = *gameScale_;
+    small.group_info_ = group_info_;
+    small.num_ = num_;
+    small.hasImage = hasImage;
+    small.sourceDensity_ = pixelsPerUnit;
+    small.named_source_ = named_source_;
+    small.center_anchor_ = center_anchor_;
+    small.mirrored_override_ = mirrored_override_;
+    small.setFrameAnchor(authoredAnchor_.x, authoredAnchor_.y);
+    return &small;
+}
+
 std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool whiteMask) const
 {
     if (!group_info_) return std::nullopt;
@@ -536,7 +564,8 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
         source = readFrameSource(*group_info_, base + "_0");
     if (source)
     {
-        source->pixelsPerUnit = pixelsPerUnit;
+        source->compact = compact();
+        source->pixelsPerUnit = compact() ? sourceDensity_ : pixelsPerUnit;
         source->extractWhiteAlpha = whiteMask;
     }
     return source;

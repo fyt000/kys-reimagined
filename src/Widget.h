@@ -104,6 +104,8 @@ protected:
     virtual void draw() {}
     virtual void drawTopmostOverlay() {}
     virtual bool drawPreview() const { return false; }
+    // Real-time controls can consume a button edge without dismissing an active drag.
+    virtual bool onButtonInput(ShortcutKey, bool pressed, bool repeated) { return false; }
     virtual bool onNavigate(UiNavigation) { return false; }
     virtual PointerResult onPointerEvent(const PointerEvent&) { return PointerResult::Ignored; }
     virtual void onDirectTouch(const PointerEvent&) {}

@@ -1,8 +1,97 @@
 #include "BattleSceneRenderMath.h"
+#include "BattleSpriteBatch.h"
 #include "Camera.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+
+TEST_CASE("Classic depth follows feet across crowd sizes, elevation and shared anchors", "[battle][scene_render_math]")
+{
+    struct Sprite
+    {
+        Pointf foot;
+        bool fallen{};
+        std::size_t insertionOrder{};
+    };
+    for (int crowd : {0, 144})
+    {
+        std::vector<Sprite> sprites{
+            {{8, 20, 90}}, {{19, 20}, true}, {{-12, 21, 120}}, {{0, 19}},
+            {{8, 20}}, {{-6, 20}}, {{17, 20}, true},
+        };
+        for (int i = 0; i < crowd; ++i)
+            sprites.push_back({{float(i % 5), float(22 + (i * 7) % 29)}});
+        BattleSceneRenderMath::sortClassicSprites(sprites, &Sprite::foot, &Sprite::fallen);
+        constexpr std::array<std::size_t, 7> expected{3, 6, 1, 5, 0, 4, 2};
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            CHECK(sprites[i].insertionOrder == expected[i]);
+        CHECK(std::ranges::is_sorted(sprites, {}, [](const Sprite& s) { return s.foot.y; }));
+    }
+}
+
+TEST_CASE("Classic sprites keep atlas order and mirrored UVs across wall geometry", "[battle][scene_render_math]")
+{
+    SDL_Texture page{};
+    page.w = 512;
+    page.h = 256;
+    BattleSpriteBatch batch;
+    const Rect frame{64, 16, 128, 128};
+    const SDL_FRect box{64, 40, 72, 120};
+    const Color tint{255, 180, 60, 204};
+    const auto front = batch.sprite(&page, frame, box, tint, true);
+    REQUIRE(front.size() == 4);
+    CHECK(front[0].tex_coord.x == .375f);
+    CHECK(front[0].tex_coord.y == .0625f);
+    CHECK(front[2].tex_coord.x == .125f);
+    CHECK(front[2].tex_coord.y == .5625f);
+    CHECK(front[2].position.x == 136);
+    CHECK(front[2].position.y == 160);
+    const auto flat = batch.sprite(&page, frame, box, tint, false, {{}, 100, 36, .5f, .5f});
+    REQUIRE(flat.size() == 4);
+    CHECK(flat.front().color.r == .5f);
+    CHECK(flat.front().color.a == Catch::Approx(.8f));
+    const auto gradient = batch.sprite(&page, frame, box, tint, false, {{}, 100, 36, .5f, 1.f});
+    REQUIRE(gradient.size() == 14);
+    CHECK(gradient.front().color.r == .5f);
+    CHECK(gradient.back().color.r == 1.f);
+    const auto contact = BattleSceneRenderMath::WallFade::classic({100, 126}, .25f, .5f);
+    const auto wall = batch.sprite(&page, frame, box, tint, false, {{&contact, 1}, 100, 36, .5f, .5f});
+    REQUIRE(wall.size() == 77);
+    CHECK(wall[38].color.r == .5f);
+    CHECK(wall[38].color.a == Catch::Approx(.2f));
+    CHECK(wall[0].color.a == Catch::Approx(.8f));
+    const auto last = batch.sprite(&page, frame, box, tint);
+    REQUIRE(last.size() == 4);
+    CHECK(last.front().tex_coord.x == .125f);
+    CHECK(last.front().color.r == 1.f);
+    REQUIRE(batch.indices.size() == 6 + 6 + 36 + 360 + 6);
+    CHECK(batch.indices[6] == 4);
+    CHECK(batch.indices[12] == 8);
+    CHECK(batch.indices[48] == 22);
+    CHECK(batch.indices[408] == 99);
+    CHECK(batch.indices.back() == 102);
+}
+
+TEST_CASE("Crowd contacts fade only intersecting walls in the current draw", "[battle][scene_render_math]")
+{
+    using namespace BattleSceneRenderMath;
+    FighterWallFades contacts(std::pmr::get_default_resource(), 1);
+    const SDL_FRect face{82, 40, 36, 120};
+    const Pointf center{100, 220};
+    contacts.add(1, center, WallFade::classic({100, 126}, 1, .5f));
+    CHECK(contacts.forWall(face, center, 36).empty());
+    contacts.addDrawn(WallFade::classic({136, 126}, 1, .5f));
+    CHECK(contacts.forWall(face, center, 36).empty());
+    contacts.addDrawn(WallFade::classic({104, 126}, 1, .5f));
+    const auto fades = contacts.forWall(face, center, 36);
+    REQUIRE(fades.size() == 1);
+    CHECK(wallOpacityAt(fades, {104, 100}) == wallFadeOpacity(1.f));
+    CHECK(wallOpacityAt(fades, {104, 134}) == 1.f);
+    contacts.markDrawn(1);
+    CHECK(contacts.forWall(face, center, 36).size() == 2);
+    contacts.clear();
+    CHECK(contacts.forWall(face, center, 36).empty());
+}
 
 TEST_CASE("Fighter calibration preserves pivot-relative contacts through cropping", "[battle][scene_render_math][fighter]")
 {

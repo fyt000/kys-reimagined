@@ -20,6 +20,9 @@ class SpriteAtlas
 {
 public:
     static constexpr int DefaultPageSize = 2048;
+    static constexpr std::uint8_t BiomeGroup = 1;
+    static constexpr std::uint8_t CrowdGroup = 2;
+    static constexpr int CrowdPageSize = 4096;
 #ifdef __EMSCRIPTEN__
     static constexpr int BiomeKitPageSize = 2048;
 #else
@@ -68,12 +71,13 @@ public:
         std::function<void()> onDiscarded = {}, bool optional = false);
 
     bool isBatching() const { return batch_depth_ > 0; }
-    void beginBatch();
+    void beginBatch(bool compact = false);
     void endBatch();
     void endBatchWithoutFlush();
     void finishPreloadFrame(bool uploadFailed);
     void flushIdleFrame();
     bool hasPendingUploads() const;
+    bool uploadingPage() const;
     std::size_t pendingUploadBytes() const;
     FlushStatus flushOneStep();
     bool flushPageFor(SDL_Texture* pageTexture);
@@ -162,6 +166,7 @@ private:
     int preferred_page_size_{};
     int max_sprite_size_{};
     int batch_depth_{};
+    bool compact_batch_{};
     enum class DeferredUpload { None, Preloading, Idle };
     DeferredUpload deferred_upload_ = DeferredUpload::None;
     UploadFn upload_fn_ = SDL_UpdateTexture;
