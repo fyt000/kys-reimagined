@@ -46,6 +46,47 @@ TEST_CASE("A copied projectile keeps only its two most recent trail positions", 
     CHECK(original.Trail.front().position.x == 10);
 }
 
+TEST_CASE("Compact numbers use the same targets, multipliers and clock as detailed numbers", "[battle][presentation][swarm]")
+{
+    std::deque<BattleTextEffect> detailed, compact;
+    BattleDamageNumber hit{.targetUnitId = 91, .position = {45, 50}, .maxHp = 500,
+        .amount = 12, .criticalMultiplier = 200, .textSize = 24, .color = {232, 201, 160, 255}};
+    const auto strike = [&] {
+        addBattleDamageNumber(detailed, hit);
+        addBattleDamageNumber(compact, hit, BattleDamageTextStyle::Compact);
+    };
+    const auto step = [&] {
+        advanceBattleFloatingText(detailed);
+        advanceBattleFloatingText(compact);
+    };
+    strike();
+    for (int i = 0; i < BattleDamageMergeFrames; ++i) step();
+    hit.amount = 41;
+    hit.position.x = 80;
+    strike();
+    REQUIRE(detailed.size() == 1);
+    REQUIRE(compact.size() == 1);
+    CHECK(compact.front().Text == "53");
+    CHECK(detailed.front().Text.starts_with("-53 ("));
+    CHECK(compact.front().DamageAmount == detailed.front().DamageAmount);
+    CHECK(compact.front().Size == detailed.front().Size);
+    CHECK(compact.front().color.a == detailed.front().color.a);
+    CHECK(compact.front().Frame == BattleDamageMergeFrames);
+    CHECK(compact.front().Pos.x == 80);
+    hit.criticalMultiplier = 0;
+    strike();
+    hit.targetUnitId = 92;
+    strike();
+    CHECK(compact.size() == 3);
+    for (int i = BattleDamageMergeFrames; i < BattleTextLifetimeFrames; ++i) step();
+    REQUIRE(compact.size() == 2);
+    CHECK(compact.front().CriticalMultiplier == 0);
+    CHECK(compact.front().Text == "41");
+    for (int i = 0; i < BattleDamageMergeFrames; ++i) step();
+    CHECK(compact.empty());
+    CHECK(detailed.empty());
+}
+
 TEST_CASE("Battle text retains semantic opacity and fades out at the end", "[battle][presentation]")
 {
     BattleTextEffect text;

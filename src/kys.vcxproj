@@ -99,6 +99,7 @@
     <ClInclude Include="BattleSceneUnitStore.h" />
     <ClInclude Include="BattlePostBattleSummary.h" />
     <ClInclude Include="BattleUnitIdentity.h" />
+    <ClInclude Include="BattleFloatingText.h" />
     <ClInclude Include="BattlePresentationEffects.h" />
     <ClInclude Include="BattleSceneFrameApplier.h" />
     <ClInclude Include="BattlePositionSwap.h" />
@@ -199,6 +200,7 @@
     <ClInclude Include="SwarmAssets.h" />
     <ClInclude Include="SwarmBuild.h" />
     <ClInclude Include="SwarmCombat.h" />
+    <ClInclude Include="SwarmWarnings.h" />
     <ClInclude Include="SwarmCollection.h" />
     <ClInclude Include="SwarmContent.h" />
     <ClInclude Include="SwarmGame.h" />
@@ -211,6 +213,7 @@
     <ClInclude Include="SwarmScene.h" />
     <ClInclude Include="SwarmUi.h" />
     <ClInclude Include="SwarmSight.h" />
+    <ClInclude Include="SwarmTechniques.h" />
     <ClInclude Include="SwarmWorld.h" />
     <ClInclude Include="Scene.h" />
     <ClInclude Include="SubScene.h" />

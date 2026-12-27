@@ -39,6 +39,27 @@ BattleStatusVfxUnit snapshotBattleStatusVfx(const KysChess::Battle::BattleRuntim
 class BattleStatusVfx
 {
 public:
+    // Store the brief visual response on the actor. Callers can sample it at
+    // render time without tracking world positions or queuing one sprite per hit.
+    class Pulses
+    {
+    public:
+        void trigger(BattleCommonVfx clip, int frame);
+        void clearActive() { active_ = {}; }
+        std::optional<BattleVfxSprite> primary(int frame) const;
+        std::optional<BattleVfxSprite> healing(int frame) const;
+
+    private:
+        struct Pulse
+        {
+            BattleCommonVfx clip{};
+            int start{};
+            int end{};
+        };
+        std::array<Pulse, 4> active_{};
+        std::array<int, static_cast<size_t>(BattleCommonVfx::Count)> nextAllowedFrames_{};
+    };
+
     void clear();
     void advanceTo(int frame);
     void synchronize(int frame, std::span<const BattleStatusVfxUnit> units,
@@ -60,21 +81,14 @@ private:
         int durationFrames{};
         int repeatDelayFrames{};
     };
-    struct Pulse
-    {
-        BattleCommonVfx clip{};
-        int start{};
-    };
     struct Unit
     {
         BattleStatusVfxUnit current;
         std::optional<BattleFrost> release;
-        // Retain all event categories, but render at most one primary cue plus an independent heal so four layers never stack over a unit.
-        std::array<std::optional<Pulse>, 4> pulses;
-        std::array<int, static_cast<size_t>(BattleCommonVfx::Count)> nextAllowedFrames{};
+        Pulses pulses;
     };
     static Appearance appearance(BattleCommonVfx clip);
-    void pulse(Unit& unit, BattleCommonVfx clip);
+    void pulse(Unit& unit, BattleCommonVfx clip) { unit.pulses.trigger(clip, frame_); }
     int frame_ = -1;
     std::map<int, Unit> units_;
 };

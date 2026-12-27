@@ -207,12 +207,12 @@ struct SwordAlliesGuard : EffectFields
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招時，友方御劍角色獲得一層劍意護身，持續{}。下次遭直接攻擊命中時消耗，使該擊傷害降低{}%。中毒與流血不會觸發。重複施加只刷新時間",
-                style.duration(持續幀數),
+                "出招時，{}獲得一層劍意護身，持續{}。下次遭直接攻擊命中時消耗，使該擊傷害降低{}%。中毒與流血不會觸發。重複施加只刷新時間",
+                style.allies("友方御劍角色"), style.duration(持續幀數),
                 減傷百分比);
         }
         return std::format(
-            "出招：御劍友軍下次直接承傷-{}%，{}", 減傷百分比, style.duration(持續幀數));
+            "出招：{}下次直接承傷-{}%，{}", style.allies("御劍友軍"), 減傷百分比, style.duration(持續幀數));
     }
 };
 
@@ -240,22 +240,25 @@ struct HitSilence : EffectFields
     }
 };
 
-struct StunOnHit : EffectFields
+template <BattleStatusKind Kind>
+struct HitControl : EffectFields
 {
-    static constexpr std::string_view Name = "命中眩暈";
+    static constexpr std::string_view Name = Kind == BattleStatusKind::Stun ? "命中眩暈" :
+        Kind == BattleStatusKind::Ice ? "命中冰封" : "命中單體破綻";
     int 持續幀數 = field({"持續幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .actions = {ApplyStatusAction{.status = BattleStatusKind::Stun,
-                .durationFrames = 持續幀數,
+            .actions = {ApplyStatusAction{.status = Kind, .durationFrames = 持續幀數,
                 .stack = EffectStackPolicy::Refresh}}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        auto text = std::format("主擊命中：眩暈{}", style.duration(持續幀數));
+        if constexpr (Kind == BattleStatusKind::Exposed)
+            return std::format("主擊使目標露出破綻{}，下一招首次命中必定暴擊", style.duration(持續幀數));
+        auto text = std::format("主擊命中：{}{}", Kind == BattleStatusKind::Ice ? "冰封" : "眩暈", style.duration(持續幀數));
         if (style == EffectDescriptionStyle::Full)
             text += "，重複施加時保留較長時間";
         return text;
@@ -412,23 +415,30 @@ struct CastAfterimages : EffectFields
     }
 };
 
-template <BattleStatusKind Kind>
+template <BattleStatusKind Kind, bool Critical = false>
 struct HitTimedDebuff : EffectFields
 {
-    static constexpr std::string_view Name = Kind == BattleStatusKind::ColdPoison ? "命中禁療減速" : "命中易傷減療";
+    static constexpr std::string_view Name = Critical ? "暴擊禁療減速" :
+        Kind == BattleStatusKind::ColdPoison ? "命中禁療減速" : "命中易傷減療";
     int 持續幀數 = field({"持續幀數", 1, 1000000});
 
     std::vector<EffectRule> buildRules() const
     {
+        auto effect = catalogStatus(ApplyStatusAction{.status = Kind, .durationFrames = 持續幀數});
+        if constexpr (Critical)
+        {
+            effect.stack = EffectStackPolicy::KeepStrongest;
+            return {EffectRule{.event = EffectEvent::DamageResolved, .selector = {EffectSelectorKind::HitTarget},
+                .conditions = {EffectCheck::OwnerDealtDamage, EffectCheck::CriticalHit}, .actions = {effect}}};
+        }
         return {EffectRule{.event = EffectEvent::MainHitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .actions = {catalogStatus(
-                ApplyStatusAction{.status = Kind, .durationFrames = 持續幀數})}}};
+            .actions = {effect}}};
     }
     std::string describe(EffectDescriptionContext style) const
     {
         const auto& status = statusCatalogEntry(Kind);
-        return std::format("主擊命中後，目標{}、{}，持續{}", status.label, status.detail, style.duration(持續幀數));
+        return std::format("{}後，目標{}、{}，持續{}", Critical ? "暴擊" : "主擊命中", status.label, status.detail, style.duration(持續幀數));
     }
 };
 
@@ -752,28 +762,39 @@ struct CastInvincibility : EffectFields
     }
 };
 
+enum class PoisonTrigger { Hit, Wound, SkillCritical };
+
+template <PoisonTrigger Trigger>
 struct HitPoison : EffectFields
 {
-    static constexpr std::string_view Name = "命中施毒";
+    static constexpr std::string_view Name = Trigger == PoisonTrigger::Hit ? "命中施毒" :
+        Trigger == PoisonTrigger::Wound ? "命中造成傷害施毒" : "絕招暴擊施毒";
     int 中毒次數 = field({"中毒次數", 1, 1000});
     int 生命傷害百分比 = field({"生命傷害百分比", 1, 1000000});
 
-    static EffectRule rule(int ticks, int damagePct, std::optional<int> chancePct = std::nullopt)
-    {
-        return EffectRule{.event = EffectEvent::HitBeforeDamage,
-            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .chancePct = chancePct,
-            .actions = {poisonApplication(ticks, damagePct)}};
-    }
-
     std::vector<EffectRule> buildRules() const
     {
-        return {rule(中毒次數, 生命傷害百分比)};
+        auto rule = hitPoisonRule(中毒次數, 生命傷害百分比);
+        if constexpr (Trigger != PoisonTrigger::Hit)
+        {
+            rule.event = EffectEvent::DamageResolved;
+            rule.conditions = {EffectCheck::OwnerDealtDamage};
+            if constexpr (Trigger == PoisonTrigger::Wound)
+                rule.conditions.emplace_back(EffectCheck::PositiveHit);
+            else
+            {
+                rule.conditions.emplace_back(EffectCheck::CriticalHit);
+                rule.conditions.emplace_back(IsUltimateCondition{});
+            }
+        }
+        return {std::move(rule)};
     }
     std::string describe(EffectDescriptionContext context) const
     {
-        return std::format("命中使目標中毒，每{}造成其當前生命{}%的中毒傷害，共{}次",
-            context.duration(CanonicalPoisonIntervalFrames), 生命傷害百分比, 中毒次數);
+        const auto trigger = Trigger == PoisonTrigger::Hit ? "命中" :
+            Trigger == PoisonTrigger::Wound ? "直接命中造成生命傷害時" : "絕招暴擊時";
+        return std::format("{}使目標中毒，每{}造成其當前生命{}%的中毒傷害，共{}次",
+            trigger, context.duration(CanonicalPoisonIntervalFrames), 生命傷害百分比, 中毒次數);
     }
 };
 
@@ -786,7 +807,7 @@ struct ChanceHitPoison : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {HitPoison::rule(中毒次數, 生命傷害百分比, 機率百分比)};
+        return {hitPoisonRule(中毒次數, 生命傷害百分比, 機率百分比)};
     }
     std::string describe(EffectDescriptionContext context) const
     {
@@ -805,7 +826,7 @@ struct HitSpreadPoison : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        std::vector rules{HitPoison::rule(中毒次數, 生命傷害百分比)};
+        std::vector rules{hitPoisonRule(中毒次數, 生命傷害百分比)};
         rules.push_back(EffectRule{.event = EffectEvent::HitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
             .activationLimit = EffectActivationLimit{EffectActivationScope::PerCast, 1},
@@ -846,7 +867,7 @@ struct HitHuagong : EffectFields
                 .conditions = {EffectCheck::AcceptedHit},
                 .actions = {HealAttackerByMissingMpAction{治療內力基準}}},
         });
-        auto poison = HitPoison::rule(中毒次數, 生命傷害百分比);
+        auto poison = hitPoisonRule(中毒次數, 生命傷害百分比);
         poison.conditions = {EffectCheck::MainHit};
         return {std::move(poison), EffectRule{
             .event = EffectEvent::HitBeforeDamage,
@@ -932,6 +953,28 @@ struct ChanceStunOnHit : EffectFields
     }
 };
 
+struct TimedHitBleed : EffectFields
+{
+    static constexpr std::string_view Name = "命中限時流血";
+    int 持續幀數 = field({"持續幀數", 10, 1000000});
+    int 層數 = field({"層數", 1, 1000});
+    int 目標層數上限 = field({"目標層數上限", 1, 1000});
+
+    std::string_view parameterError() const
+    {
+        return 層數 > 目標層數上限 ? "單次層數不得超過目標上限" : "";
+    }
+    std::vector<EffectRule> buildRules() const
+    {
+        return {hitBleedRule(層數, 目標層數上限, {}, 持續幀數)};
+    }
+    std::string describe(EffectDescriptionContext context) const
+    {
+        return std::format("擊傷時造成{}層流血，最多{}層，共用{}。每層每{}扣除最大生命的1%",
+            層數, 目標層數上限, context.duration(持續幀數), context.duration(10));
+    }
+};
+
 struct ChanceHitBleed : EffectFields
 {
     static constexpr std::string_view Name = "機率命中流血";
@@ -941,15 +984,7 @@ struct ChanceHitBleed : EffectFields
 
     std::vector<EffectRule> buildRules() const
     {
-        return {EffectRule{.event = EffectEvent::DamageResolved,
-            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
-            .conditions = {EffectCheck::OwnerDealtDamage,
-                EffectCheck::AttackDamage,
-                EffectCheck::PositiveHit,
-                EffectCheck::TargetNotInvincible},
-            .chancePct = 機率百分比,
-            .actions = {catalogStatus(ApplyStatusAction{.status = BattleStatusKind::Bleed,
-                .stacks = 層數, .stack = EffectStackPolicy::AddStack, .stackLimit = 目標層數上限})}}};
+        return {hitBleedRule(層數, 目標層數上限, 機率百分比)};
     }
     std::string describe(EffectDescriptionContext context) const
     {
@@ -1076,12 +1111,15 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<ProtectLowestHealth>());
     entries.push_back(registration<SwordAlliesGuard>());
     entries.push_back(registration<HitSilence>());
-    entries.push_back(registration<StunOnHit>());
+    entries.push_back(registration<HitControl<BattleStatusKind::Stun>>());
+    entries.push_back(registration<HitControl<BattleStatusKind::Ice>>());
+    entries.push_back(registration<HitControl<BattleStatusKind::Exposed>>());
     entries.push_back(registration<CastStunEnemies>());
     entries.push_back(registration<StackDeathPoisonExplosion>());
     entries.push_back(registration<CastStackDamageBlocks>());
     entries.push_back(registration<CastAfterimages>());
     entries.push_back(registration<HitTimedDebuff<BattleStatusKind::ColdPoison>>());
+    entries.push_back(registration<HitTimedDebuff<BattleStatusKind::ColdPoison, true>>());
     entries.push_back(registration<DetonateAndPoisonEnemies>());
     entries.push_back(registration<HitRestoreVictimMp>());
     entries.push_back(registration<AbsorbAndReturnDamage>());
@@ -1096,7 +1134,9 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<InitialShield<BattleResource::StatusShield>>());
     entries.push_back(registration<InitialShield<BattleResource::ControlShield>>());
     entries.push_back(registration<CastInvincibility>());
-    entries.push_back(registration<HitPoison>());
+    entries.push_back(registration<HitPoison<PoisonTrigger::Hit>>());
+    entries.push_back(registration<HitPoison<PoisonTrigger::Wound>>());
+    entries.push_back(registration<HitPoison<PoisonTrigger::SkillCritical>>());
     entries.push_back(registration<ChanceHitPoison>());
     entries.push_back(registration<HitSpreadPoison>());
     entries.push_back(registration<HitHuagong>());
@@ -1104,6 +1144,7 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<ChanceHitSilence>());
     entries.push_back(registration<ChanceStunOnHit>());
     entries.push_back(registration<ChanceHitBleed>());
+    entries.push_back(registration<TimedHitBleed>());
     entries.push_back(registration<DamageInvincibility>());
     entries.push_back(registration<InitialDamageBlocks>());
     entries.push_back(registration<PeriodicInvincibility>());

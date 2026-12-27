@@ -1573,7 +1573,7 @@ TEST_CASE("BattleSceneFrameApplier_DamageNumberDisplaysCriticalMultiplier", "[ba
     REQUIRE(fixture.textEffects.size() == 1);
     CHECK(fixture.textEffects.front().Text == "-125 (x1.5)");
     CHECK(fixture.textEffects.front().CriticalMultiplier == 150);
-    CHECK(fixture.textEffects.front().Size == BattleSceneFrameApplierDetail::damageTextSize(
+    CHECK(fixture.textEffects.front().Size == battleDamageTextSize(
         24, 125, fixture.fixture.store.requireRuntimeUnit(1).vitals.maxHp) + 3);
 }
 

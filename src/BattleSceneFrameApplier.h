@@ -117,38 +117,6 @@ inline Color toSceneColor(KysChess::Battle::BattlePresentationColor color)
     return { color.r, color.g, color.b, color.a };
 }
 
-inline float damageTextImpactScale(int damage, int maxHp)
-{
-    if (damage <= 0 || maxHp <= 0)
-    {
-        return 1.0f;
-    }
-
-    float ratio = static_cast<float>(damage) / static_cast<float>(maxHp);
-    return (std::max)(0.0f, (std::min)(ratio / 0.2f, 1.0f));
-}
-
-inline int damageTextSize(int baseSize, int damage, int maxHp)
-{
-    float impactScale = damageTextImpactScale(damage, maxHp);
-    float sizeScale = 0.82f + 0.18f * impactScale;
-    return (std::max)(1, int(baseSize * sizeScale + 0.5f));
-}
-
-inline std::uint8_t damageTextAlpha(int damage, int maxHp)
-{
-    float impactScale = damageTextImpactScale(damage, maxHp);
-    return static_cast<std::uint8_t>(192 + (255 - 192) * impactScale);
-}
-
-inline std::string damageNumberText(int damage, int criticalMultiplier)
-{
-    assert(damage > 0);
-    assert(criticalMultiplier == 0 || criticalMultiplier >= 100);
-    if (criticalMultiplier == 0) return std::to_string(-damage);
-    return std::format("-{} ({})", damage, KysChess::Battle::criticalMultiplierLabel(criticalMultiplier));
-}
-
 inline std::set<int> damagedUnitIdsFor(const std::vector<KysChess::Battle::BattleLogEvent>& logs)
 {
     std::set<int> unitIds;

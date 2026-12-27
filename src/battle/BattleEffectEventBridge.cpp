@@ -15,11 +15,19 @@ BattleEffectOwnedEvent::BattleEffectOwnedEvent(
     EffectEventPayload payload)
     : data_{.event = event, .payload = std::move(payload)}
 {
-    units_.reserve(runtime.units.size());
-    for (const auto& record : runtime.units.inIdOrder())
-        units_.push_back(makeEffectUnitSnapshot(runtime, record));
+    const bool local = !header.participants.empty();
+    units_.reserve(local ? header.participants.size() : runtime.units.size());
+    if (local)
+    {
+        assert(std::ranges::is_sorted(header.participants));
+        for (int id : header.participants)
+            units_.push_back(makeEffectUnitSnapshot(runtime, runtime.units.require(id)));
+    }
+    else
+        for (const auto& record : runtime.units.inIdOrder())
+            units_.push_back(makeEffectUnitSnapshot(runtime, record));
 
-    const BattleEffectReadView battle{units_};
+    const BattleEffectReadView battle{units_, local};
     const auto* owner = battle.findUnit(header.ownerUnitId);
     assert(owner);
     data_.header = {

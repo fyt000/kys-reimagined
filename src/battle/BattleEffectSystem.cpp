@@ -357,6 +357,9 @@ bool checkEffect(EffectCheck check, const EffectEventContext& context, const Eff
         const auto* hit = std::get_if<DamageEventData>(&context.payload);
         return hit && std::holds_alternative<BattleAttackProvenance>(hit->origin);
     }
+    case CriticalHit:
+        return damage && damage->critical && !damage->blocked
+            && std::holds_alternative<BattleAttackProvenance>(damage->origin);
     case AcceptedHit:
     case PositiveHit:
         return damage && !damage->blocked && std::holds_alternative<BattleAttackProvenance>(damage->origin)
@@ -1054,6 +1057,8 @@ struct CommandEmitter
 
 const EffectUnitSnapshot* BattleEffectReadView::findUnit(int unitId) const
 {
+    if (static_cast<std::size_t>(unitId) < units.size() && units[unitId].id == unitId)
+        return &units[unitId];
     const auto it = std::ranges::find(units, unitId, &EffectUnitSnapshot::id);
     return it == units.end() ? nullptr : &*it;
 }
@@ -1187,6 +1192,20 @@ void BattleEffectRuleStore::removeCastScopedRules(BattleCastId castId)
     {
         return bound.castScope == castId;
     });
+    rebuildIndex();
+}
+
+void BattleEffectRuleStore::removeEquipment(EffectSourceBinding source)
+{
+    assert(source.kind == EffectSourceKind::Equipment || source.kind == EffectSourceKind::EquipmentSynergy);
+    // Existing status contributions keep their source and tick schedule.
+    std::erase_if(counters_, [&](const auto& counter) { return counter.first.source == source; });
+    std::erase_if(rules_, [&](const auto& bound) { return bound.binding == source; });
+    rebuildIndex();
+}
+
+void BattleEffectRuleStore::rebuildIndex()
+{
     byEvent_ = {};
     for (std::size_t index = 0; index < rules_.size(); ++index) indexRule(index);
 }
@@ -1765,15 +1784,23 @@ bool changesStatus(const EffectCommand& command)
 }
 
 void predictStatusChanges(const BattleRuntimeState& state, std::unique_ptr<BattleRuntimeState>& prediction,
-    std::span<const EffectCommand> commands)
+    std::span<const EffectCommand> commands, BattleEffectReadView battle)
 {
+    // Poison spends a charge only after damage. That deferred consume cannot
+    // affect another observer of this event and needs no prediction snapshot.
+    if (commands.size() == 2 && std::holds_alternative<DealDamageEffectCommand>(commands.front().value)
+        && std::holds_alternative<ConsumeThisStatusAction>(commands.back().value)
+        && commands.front().metadata.actionOrder < commands.back().metadata.actionOrder) return;
     if (std::ranges::none_of(commands, changesStatus)) return;
     if (!prediction)
     {
         // Only actual commands can invalidate a later status. The reducer needs
         // the roster and modifiers, never the live casts, rules or attack world.
         prediction = std::make_unique<BattleRuntimeState>();
-        prediction->units = state.units;
+        if (battle.participantsOnly)
+            for (const auto& unit : battle.units) prediction->units.append(state.units.require(unit.id));
+        else
+            prediction->units = state.units;
         prediction->gridTransform = state.gridTransform;
         prediction->movement.frame = state.movement.frame;
         prediction->effectCommands = state.effectCommands;
@@ -1828,6 +1855,7 @@ EffectCommands BattleEffectSystem::dispatch(BattleRuntimeState& state, const Eff
     const auto addRule = [&](std::size_t index)
     {
         const auto& bound = store.rules_[index];
+        if (bound.emitterOnly && bound.binding != store.contactEmitter_) return;
         if (context.event == EffectEvent::FrameAdvanced)
         {
             const auto* owner = context.header.battle.findUnit(bound.binding.ownerUnitId);
@@ -1842,9 +1870,9 @@ EffectCommands BattleEffectSystem::dispatch(BattleRuntimeState& state, const Eff
     pending.reserve(indices.size());
     for (auto index : indices) addRule(index);
     const auto triggerCount = pending.size();
-    for (auto& holder : state.units.all())
+    const auto addStatuses = [&](BattleRuntimeUnitRecord& holder)
     {
-        if (context.event == EffectEvent::FrameAdvanced && !holder.alive) continue;
+        if (context.event == EffectEvent::FrameAdvanced && !holder.alive) return;
         for (auto& status : holder.status.statuses)
         {
             if (!status.behavior || status.stacks <= 0) continue;
@@ -1862,7 +1890,13 @@ EffectCommands BattleEffectSystem::dispatch(BattleRuntimeState& state, const Eff
                 });
             }
         }
+    };
+    if (context.header.battle.participantsOnly)
+    {
+        for (const auto& unit : context.header.battle.units) addStatuses(state.units.require(unit.id));
     }
+    else
+        for (auto& holder : state.units.all()) addStatuses(holder);
     const auto sortPending = [&](std::size_t first)
     {
         std::sort(pending.begin() + first, pending.end(), [](const auto& lhs, const auto& rhs)
@@ -1934,7 +1968,7 @@ EffectCommands BattleEffectSystem::dispatch(BattleRuntimeState& state, const Eff
 
         const auto commands = std::span(result).subspan(firstCommand);
         if (commands.empty()) continue;
-        if (remainingStatuses) predictStatusChanges(state, prediction, commands);
+        if (remainingStatuses) predictStatusChanges(state, prediction, commands, context.header.battle);
         const auto sizeBefore = pending.size();
         for (const auto& command : commands)
         {

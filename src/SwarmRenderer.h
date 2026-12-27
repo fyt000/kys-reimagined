@@ -2,6 +2,7 @@
 
 #include "SwarmAssets.h"
 #include "SwarmGame.h"
+#include "SwarmWarnings.h"
 #include "BattleAtmosphereRenderer.h"
 #include "BattlePresentationEffects.h"
 #include "BattleVfxRenderer.h"
@@ -44,7 +45,7 @@ private:
     std::vector<BattleSilhouetteCaster> casters_;
     std::vector<BattleFogLight> lights_;
     BattleWaveRenderer waves_{std::pmr::get_default_resource(), BattleVfxTextureScale::Game};
-    BattleAttackEffect crest_, pulse_;
+    BattleAttackEffect crest_, pulse_, link_;
     using TexturePtr = std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)>;
     BattleLightingRenderer lighting_;
     TexturePtr fogTexture_{nullptr, SDL_DestroyTexture};
@@ -87,6 +88,8 @@ private:
         bool hero{};
         int lantern = -1;
         std::size_t insertionOrder{};
+        const BattleStatusVfx::Pulses* cues{};
+        float cueScale{};
 
         struct Placement { Pointf pivot; float scale; };
         Placement placement() const;
@@ -95,7 +98,11 @@ private:
     std::vector<Sprite> sprites_;
     struct Lantern { Pointf base; float height; float strength; };
     std::vector<Lantern> lanterns_;
+    float pressure_{};
+    std::vector<Warning> warnings_;
     Pointf marker_;
+    struct HealthBar { int serial; Pointf center; float fraction; bool invincible; };
+    std::vector<HealthBar> bars_;
     std::vector<BattleFootworkPose> motions_;
     BattleSceneRenderMath::SpriteSurfaceMesh strideMesh_;
 
@@ -105,6 +112,7 @@ private:
     {
         quad(sprite, anchor, pivot, {scale, scale}, tint, flip);
     }
+    void stamp(EffectArt art, Pointf center, float width, float height, float alpha = 1.f, bool flip = false);
     void line(Pointf start, Pointf end, float width, Color tint);
     void taper(Pointf a, Pointf b, float widthA, float widthB, Color start, Color end);
     void ellipse(Pointf center, float rx, float ry, Color edge, Color fill, int segments = 24);
@@ -135,14 +143,16 @@ private:
     void groundWaves(const Combat& fight);
     void lightScene(const Combat& fight);
     void prepareActors(const Combat& fight);
-    void drawSprites();
+    void drawSprites(int frame);
+    void drawStatus(const Sprite& sprite, int frame);
     void cues(const Game& game);
     void windup(const World& world, const Enemy& enemy);
-    void telegraph(Pointf p, float radius, float phase);
+    void telegraphs();
     void trialArea(const Trial& trial);
     void pickups(const Combat& fight);
     void attacks(const Combat& fight);
-    void drawMarkers(const Combat& fight);
+    void damageNumbers(const Combat& fight);
+    void drawMarkers();
     void enemyShots(const Combat& fight);
     void atmosphere(const Combat& fight);
     void vfx(Art art, bool flight, Pointf position, float phase, float size, float angle);

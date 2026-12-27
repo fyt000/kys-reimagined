@@ -210,6 +210,7 @@ ChessSha256 conditionContentHash(const EffectCondition& condition)
             case EnemyHadNegativeStatus: return hash(27);
             case PoisonTick: return hash(28);
             case FirstHitOnEnemy: return hash(29);
+            case CriticalHit: return hash(30);
             }
             std::unreachable();
         }

@@ -361,9 +361,12 @@ BattleFixed BattleHitResolutionInput::shapeDamage(const BattleAttackHit& event) 
     assert(event.frame >= 0 && hit.totalFrame > 0);
     auto damage = BattleFixed{resolvedBaseDamage}.scaled(event.strengthPct(), 100);
     damage = BattleFixed::fromRaw(battleTravelStrength(damage.raw(), event.travelDecayPct, event.frame, hit.totalFrame));
-    const auto arc = classifyBattleFacing(hit.position - defenderPosition, defenderFacing);
-    if (!ignoreFacing && arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);
-    if (!ignoreFacing && arc == BattleFacingArc::Back) damage = damage.scaled(150, 100);
+    if (!ignoreFacing)
+    {
+        const auto arc = classifyBattleFacing(hit.position - defenderPosition, defenderFacing);
+        if (arc == BattleFacingArc::Side) damage = damage.scaled(120, 100);
+        if (arc == BattleFacingArc::Back) damage = damage.scaled(150, 100);
+    }
     if (hit.operationType == BattleOperationType::Dash) damage = damage.scaled(2, 3);
     if (hit.skillId >= 0)
     {
@@ -435,7 +438,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
 
     const bool usingSkill = payload.skillId >= 0;
     const auto stunStack = provenance.cast.ultimate ? EffectStackPolicy::Independent : EffectStackPolicy::Refresh;
-    const int impactStunFrames = provenance.mainHit
+    const int impactStunFrames = input.impactStun && provenance.mainHit
         ? (provenance.cast.ultimate ? 10 : 5)
         : 0;
 

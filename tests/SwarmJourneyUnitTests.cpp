@@ -2,6 +2,7 @@
 #include "battle/BattleWaveGeometry.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <chrono>
@@ -19,7 +20,8 @@ constexpr std::array Heads{0, 1, 2, 3, 4, 5};
 Combat& setup(Game& game)
 {
     auto& fight = const_cast<Combat&>(game.fight());
-    fight.player.immunity = ticks(60);
+    fight.player.unit->invincible = ticks(60);
+    for (const auto& e : fight.crowd.enemies) fight.battle.retire(*e.unit);
     fight.crowd.enemies.clear();
     return fight;
 }
@@ -86,9 +88,9 @@ struct SaveFile
     }
 };
 
-Enemy target(int serial, Pointf position)
+Enemy target(Combat& f, int serial, Pointf position)
 {
-    return {.position = position, .serial = serial, .radius = 12, .hp = 10000, .maxHp = 10000};
+    return {.position = position, .serial = serial, .radius = 12, .unit = &f.battle.enter(1, 10000)};
 }
 }
 
@@ -102,9 +104,9 @@ TEST_CASE("Finding the survey and sending a coat home survives defeat, reload an
     for (int i = 0; i < ticks(3) && !game.owns(Artifact::Map); ++i)
         game.tick({f.world.map().position-f.player.position});
     REQUIRE(game.owns(Artifact::Map));
-    const auto discovery = std::ranges::find(f.effects, Visual::PlayerCue, &Effect::kind);
-    REQUIRE(discovery != f.effects.end());
-    CHECK(discovery->cue == BattleCommonVfx::CuePositive);
+    const auto discovery = f.player.cues.primary(f.frame);
+    REQUIRE(discovery);
+    CHECK(discovery->clip == BattleCommonVfx::CuePositive);
     CHECK(game.progress(Quest::Travel) == 1);
     CHECK(game.notice() == Notice::Map);
     CHECK_FALSE(f.world.visit(f.world.map().position));
@@ -138,16 +140,16 @@ TEST_CASE("Finding the survey and sending a coat home survives defeat, reload an
     piece = f.build.worn(Slot::Coat);
     CHECK(piece.rank == 2);
     const auto gear = piece.gear;
-    f.player.hp = 1;
+    f.player.unit->vitals.hp = 1;
     REQUIRE(game.ship(Slot::Coat));
-    CHECK(f.player.hp == 1);
+    CHECK(f.player.unit->vitals.hp == 1);
     CHECK_FALSE(f.build.worn(Slot::Coat));
     CHECK(f.build.value(gear) == 0);
     CHECK(game.deliveries() == 0);
     CHECK_FALSE(game.ship(Slot::Coat));
     CHECK(f.record.finds.shipments() == 1);
     CHECK(f.expedition.legacy.ranks[id(gear)] == 0);
-    f.player.immunity = 0;
+    f.player.unit->invincible = 0;
     f.hazard(f.player.position, 100, 1, 50);
     game.tick({});
     REQUIRE(game.outcome() == Outcome::Defeat);
@@ -215,7 +217,7 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
     Game game({.tier = Tier::Veteran, .seed = 124, .legacy = legacy}, {}, Heads);
     auto& f = setup(game);
     CHECK(f.record.finds.largestSet == 3);
-    CHECK(f.player.hp == 143);
+    CHECK(f.player.unit->vitals.hp == 143);
     CHECK_FALSE(game.ship(Slot::Coat));
     SECTION("Skipping a choice preserves the equipped set")
     {
@@ -240,9 +242,9 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
         for (const auto card : game.offer()->cards) CHECK(card.ranks == GearMax);
         game.choose(0);
         f.build.take({Gift::Temper, id(Gear::Crocodile), 3});
-        f.player.hp = 2;
+        f.player.unit->vitals.hp = 2;
         REQUIRE(game.ship(Slot::Coat));
-        CHECK(f.player.hp == 2);
+        CHECK(f.player.unit->vitals.hp == 2);
         CHECK(f.build.stats().life == 110);
         CHECK(f.build.stats().protection == 0);
         CHECK(legacy.equipped(Slot::Coat) == Piece{Gear::Crocodile, 2});
@@ -256,7 +258,7 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
         f.frame = ticks(float(game.bossTime())) - 1;
         game.tick({});
         REQUIRE(game.boss());
-        const_cast<Enemy*>(game.boss())->hp = 0;
+        game.boss()->unit->vitals.hp = 0;
         nextStep(game);
         REQUIRE(game.outcome() == Outcome::Victory);
         CHECK(f.record.finds.trophy == Piece{Gear::Mercy, 2});
@@ -372,7 +374,7 @@ TEST_CASE("Every one of the 36 named forms remains useful with its matching mast
             CHECK(f.build.evolved(art));
             CHECK(f.build.form(art) == path);
             for (int j = 0; j < 32; ++j)
-                f.crowd.enemies.push_back(target(j+1, polar(j*.2f)*88));
+                f.crowd.enemies.push_back(target(f, j+1, polar(j*.2f)*88));
             f.crowd.index({});
             for (int frame = 1; frame <= ticks(2); ++frame)
             {
@@ -392,7 +394,7 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
             Combat f({.hero = Hero::Swordsman}, {});
             f.build.take({Gift::Technique, id(Art::Swords), 2});
             f.build.take({Gift::Form, id(Art::Swords), id(form)});
-            f.crowd.enemies.push_back(target(1, {210, 0}));
+            f.crowd.enemies.push_back(target(f, 1, {210, 0}));
             f.crowd.index({});
             f.frame = 1;
             f.advance();
@@ -408,7 +410,7 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
         f.build.take({Gift::Form, id(Art::Meridians), id(Form::Hidden)});
         f.build.take({Gift::Inner, id(Manual::Volley)});
         f.build.take({Gift::Trait, id(Trait::Flow)});
-        f.crowd.enemies.push_back(target(1, {320, 0}));
+        f.crowd.enemies.push_back(target(f, 1, {320, 0}));
         f.crowd.index({});
         f.frame = 1;
         f.advance();
@@ -453,16 +455,16 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
         legacy.stories[id(Quest::Guard)].step = Chapters;
         Combat f({.legacy = legacy}, {});
         f.build.take({Gift::Trait, id(Trait::Resolve)});
-        f.crowd.enemies.push_back(target(1, {90, 0}));
+        f.crowd.enemies.push_back(target(f, 1, {90, 0}));
         f.crowd.index({});
         f.player.dashDelay = 100;
         f.shoot({120, 0}, {}, 10);
         f.hazard({}, 100, 1, 10);
         f.frame = 1;
         f.advance();
-        CHECK(f.player.hp == 123);
+        CHECK(f.player.unit->vitals.hp == 123);
         CHECK(f.player.dashDelay == 0);
-        CHECK(f.crowd.enemies.front().hp <= 10000-84);
+        CHECK(f.crowd.enemies.front().unit->vitals.hp <= 10000-84);
         CHECK(std::ranges::none_of(f.missiles, [](const auto& shot) { return shot.art == Art::Count && shot.life > 0; }));
         REQUIRE(f.fields.size() == 1);
         CHECK(f.fields[0].art == Art::Flames);
@@ -472,38 +474,58 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
     {
         Legacy legacy;
         equipSet(legacy, Suit::Venom, 3);
-        Game game({.hero = Hero::Maiden, .legacy = legacy}, {}, Heads);
+        auto rules = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試招, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+行裝:
+  - 裝備: 40
+    效果: [{類型: 絕招暴擊施毒, 中毒次數: 6, 生命傷害百分比: 品階數值}]
+)"), {});
+        Game game({.hero = Hero::Maiden, .legacy = legacy}, {}, Heads, {}, rules);
         auto& f = setup(game);
         f.build.take({Gift::Inner, id(Manual::Precision), ManualMax});
         f.build.take({Gift::Treasure, id(Relic::Needle)});
         f.build.take({Gift::Trait, id(Trait::Hawk)});
         CHECK(f.build.stats().critical == 100);
-        f.crowd.enemies.push_back(target(432, {100, 0}));
+        f.crowd.enemies.push_back(target(f, 432, {100, 0}));
         game.tick({});
         REQUIRE(f.crowd.enemies.size() == 1);
         auto& e = f.crowd.enemies.front();
-        REQUIRE(e.poison == ticks(3));
-        e.hp = 1;
-        e.poison = 1;
+        auto* poison = e.unit->status.find(KysChess::BattleStatusKind::Poison);
+        REQUIRE(poison);
+        CHECK(poison->remainingFrames == ticks(3));
+        REQUIRE(poison->behaviorRuntime.size() == 1);
+        e.unit->vitals.hp = 1;
+        poison->stacks = poison->remainingFrames = poison->behaviorRuntime.front().intervalFramesRemaining = 1;
         game.tick({});
         CHECK(f.record.kills == 1);
         REQUIRE(f.fields.size() == 1);
         CHECK(f.fields[0].art == Art::Venom);
-        CHECK(f.fields[0].relic);
+        CHECK_FALSE(f.fields[0].cast.valid());
     }
     SECTION("Staff immobilization cannot shorten a longer freeze")
     {
         Legacy legacy;
         equipSet(legacy, Suit::Snow);
-        Combat f({.page = Stage::Snow, .legacy = legacy}, {});
+        auto rules = parseTechniques(YAML::Load(R"(
+戰訣:
+  - 名稱: 試招
+    武功: 80
+    分支: 點穴
+    效果: [{類型: 命中眩暈, 持續幀數: 30}]
+)"), {});
+        Combat f({.page = Stage::Snow, .legacy = legacy}, {}, {}, rules);
         f.build.take({Gift::Technique, id(Art::Staff), 3});
         f.build.take({Gift::Form, id(Art::Staff), id(Form::Second)});
-        f.crowd.enemies.push_back(target(1, {90, 0}));
+        f.refreshBuild();
+        f.crowd.enemies.push_back(target(f, 1, {90, 0}));
         f.crowd.index({});
         f.wound(10);
         f.frame = ticks(4);
         f.advance();
-        CHECK(f.crowd.enemies.front().frozen == ticks(1));
+        const auto& status = f.crowd.enemies.front().unit->status;
+        CHECK(status.remainingFrames(KysChess::BattleStatusKind::Stun) == 30);
+        CHECK(status.remainingFrames(KysChess::BattleStatusKind::Ice) == ticks(1));
     }
 }
 
@@ -559,7 +581,7 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
             REQUIRE(game.offer());
             game.choose(0);
             for (auto& e : f.crowd.enemies)
-                if (e.kind == Kind::Duelist) e.hp = 0;
+                if (e.kind == Kind::Duelist) e.unit->vitals.hp = 0;
             nextStep(game);
             CHECK(f.record.finds.wonSword);
             break;
@@ -579,10 +601,10 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
             enter(game, Source::Drum);
             REQUIRE(game.offer());
             game.choose(0);
-            p.hp = f.build.stats().life/2;
+            p.unit->vitals.hp = f.build.stats().life/2;
             for (int t = 0; t < ticks(3); ++t) nextStep(game);
             CHECK_FALSE(world.shrineOpen());
-            --p.hp;
+            --p.unit->vitals.hp;
             for (int t = 0; t < ticks(3); ++t) nextStep(game);
             break;
         case Stage::Palace:
@@ -636,7 +658,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
             f.player.position = *game.trial().destination();
             if (i == 1)
             {
-                f.player.immunity = 0;
+                f.player.unit->invincible = 0;
                 f.hazard(f.player.position, 60, 1, 10);
             }
             nextStep(game);
@@ -654,7 +676,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
         REQUIRE(game.offer());
         game.choose(0);
         for (auto& e : f.crowd.enemies)
-            if (e.kind == Kind::Duelist) e.hp = 0;
+            if (e.kind == Kind::Duelist) e.unit->vitals.hp = 0;
         nextStep(game, {{1,0}, true});
         CHECK(f.record.finds.wonSword);
         CHECK_FALSE(game.trial().clean);
@@ -668,7 +690,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
         {
             if (i == 1)
             {
-                f.player.immunity = 0;
+                f.player.unit->invincible = 0;
                 f.hazard(f.player.position, 64, 1, 1);
                 nextStep(game);
             }
@@ -899,37 +921,38 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
         f.record.kills = 39;
         f.shoot({95,0}, {}, 5);
         f.shoot({260,0}, {}, 5);
-        f.crowd.enemies.push_back(target(50,{70,0}));
-        f.crowd.enemies.push_back(target(51,{115,0}));
+        f.crowd.enemies.push_back(target(f, 50,{70,0}));
+        f.crowd.enemies.push_back(target(f, 51,{115,0}));
         auto& dead = f.crowd.enemies.back();
-        dead.frozen = 6;
-        dead.hp = 0;
+        KysChess::Battle::BattleStatusSystem::apply(*dead.unit,
+            {.status = KysChess::BattleStatusKind::Ice, .durationFrames = 6}, {});
+        dead.unit->vitals.hp = 0;
         game.tick({});
         CHECK(f.record.kills == 40);
-        CHECK(f.crowd.enemies.front().hp < 10000);
+        CHECK(f.crowd.enemies.front().unit->vitals.hp < 10000);
         CHECK(f.crowd.enemies.front().momentum.x > 0);
         CHECK(std::ranges::count(f.missiles, Art::Count, &Missile::art) == 1);
         REQUIRE(f.fields.size() == 1);
         CHECK(f.fields.front().art == Art::Flames);
-        CHECK(f.fields.front().relic);
+        CHECK_FALSE(f.fields.front().cast.valid());
     }
     SECTION("The emergency pill has a real cooldown and cannot replace a revival")
     {
         Combat f(run,{});
         f.build.take({Gift::Treasure,id(Relic::Pill)});
         f.wound(90);
-        CHECK(f.player.hp == 55);
-        f.player.immunity = 0;
+        CHECK(f.player.unit->vitals.hp == 55);
+        f.player.unit->invincible = 0;
         f.wound(30);
-        CHECK(f.player.hp == 25);
+        CHECK(f.player.unit->vitals.hp == 25);
         f.frame = ticks(25);
-        f.player.immunity = 0;
+        f.player.unit->invincible = 0;
         f.wound(5);
-        CHECK(f.player.hp == 55);
+        CHECK(f.player.unit->vitals.hp == 55);
         f.frame += ticks(25);
-        f.player.immunity = 0;
+        f.player.unit->invincible = 0;
         f.wound(60);
-        CHECK(f.player.hp <= 0);
+        CHECK(f.player.unit->vitals.hp <= 0);
     }
     SECTION("A double cast neither procs itself nor advances the fifth-cast trait")
     {
@@ -938,7 +961,7 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
         Combat f(trained,{});
         f.build.take({Gift::Trait,id(Trait::Echo)});
         f.build.take({Gift::Treasure,id(Relic::Twins)});
-        f.crowd.enemies.push_back(target(50,{290,0}));
+        f.crowd.enemies.push_back(target(f, 50,{290,0}));
         f.crowd.index({});
         for (int i = 1; i <= 10; ++i)
         {
@@ -961,7 +984,7 @@ TEST_CASE("A fast keeper kill and two learned paths register in a live expeditio
     enter(game,Source::Scroll);
     REQUIRE(std::ranges::count(f.crowd.enemies,Kind::Keeper,&Enemy::kind) == 1);
     for (auto& e : f.crowd.enemies)
-        if (e.kind == Kind::Keeper) e.hp = 0;
+        if (e.kind == Kind::Keeper) e.unit->vitals.hp = 0;
     nextStep(game);
     CHECK(f.record.finds.earlyPage);
     CHECK(f.record.recovered);
@@ -988,34 +1011,38 @@ TEST_CASE("A dash borrows exactly one incoming attack and holds it across decisi
     Game game({.seed = 124}, {}, Heads);
     auto& f = setup(game);
     auto& p = f.player;
-    p.immunity = 0;
+    p.unit->invincible = 0;
     p.cooldown.fill(ticks(8));
-    const int life = p.hp;
+    const int life = p.unit->vitals.hp;
     SECTION("Contact grants a cut without retaliation or consumption on the same input")
     {
-        auto guard = target(401, {16, 0});
+        auto guard = target(f, 401, {16, 0});
         guard.power = 13;
         f.crowd.enemies.push_back(guard);
         game.tick({{1, 0}, true, true});
-        CHECK(p.hp == life);
+        CHECK(p.unit->vitals.hp == life);
         CHECK_FALSE(p.lastWound);
         CHECK(p.held == Counter::Edge);
         CHECK(p.borrowedPower == guard.power);
-        CHECK(std::ranges::count(f.effects, BattleCommonVfx::StatusMana, &Effect::cue) == 1);
+        REQUIRE(p.cues.primary(f.frame));
+        CHECK(p.cues.primary(f.frame)->clip == BattleCommonVfx::StatusMana);
+        CHECK(p.cues.primary(f.frame)->frame == 0);
         CHECK(lengthSquared(f.crowd.enemies.front().momentum) == 0);
         CHECK_FALSE(f.wave);
         f.hazard(p.position, 60, 1, 19);
         game.tick({});
         CHECK(p.held == Counter::Edge);
         CHECK(p.borrowedPower == guard.power);
-        CHECK(std::ranges::count(f.effects, BattleCommonVfx::StatusMana, &Effect::cue) == 1);
+        REQUIRE(p.cues.primary(f.frame));
+        CHECK(p.cues.primary(f.frame)->clip == BattleCommonVfx::StatusMana);
+        CHECK(p.cues.primary(f.frame)->frame == 1);
         f.hazard(p.position, 60, 1, 21);
         game.tick({.counter = true});
         REQUIRE(f.wave);
         CHECK(f.wave->move == Counter::Edge);
         CHECK(p.held == Counter::Count);
         CHECK(f.returns == 1);
-        CHECK(p.hp == life);
+        CHECK(p.unit->vitals.hp == life);
     }
     SECTION("Only an actual step, including the last one, grants a move")
     {
@@ -1032,23 +1059,23 @@ TEST_CASE("A dash borrows exactly one incoming attack and holds it across decisi
         CHECK(p.borrowedPower == 18);
         game.tick({.counter = true});
         CHECK_FALSE(p.landed);
-        CHECK(p.immunity > 0);
+        CHECK(p.unit->invincible > 0);
         CHECK(p.held == Counter::Count);
-        CHECK(p.hp == life);
+        CHECK(p.unit->vitals.hp == life);
     }
     SECTION("Immunity from a choice or landing alone cannot prime a counter")
     {
-        p.immunity = ticks(1);
+        p.unit->invincible = ticks(1);
         f.shoot({10, 0}, {-120, 0}, 27);
         f.hazard({}, 48, 1, 15);
         game.tick({});
         CHECK_FALSE(f.wound(9));
         CHECK(p.held == Counter::Count);
-        CHECK(p.hp == life);
-        p.immunity = 0;
+        CHECK(p.unit->vitals.hp == life);
+        p.unit->invincible = 0;
         f.shoot({-43, 0}, {90.f*TickRate, 0}, 11);
         game.tick({});
-        CHECK(p.hp < life);
+        CHECK(p.unit->vitals.hp < life);
         CHECK(p.held == Counter::Count);
     }
     SECTION("A swept arrow can be caught, and a pending choice cannot spend it")
@@ -1059,7 +1086,7 @@ TEST_CASE("A dash borrows exactly one incoming attack and holds it across decisi
         REQUIRE(game.offer());
         CHECK(p.held == Counter::Mirror);
         CHECK(p.borrowedPower == 17);
-        CHECK(p.hp == life);
+        CHECK(p.unit->vitals.hp == life);
         CHECK(f.missiles.empty());
         const int frame = f.frame;
         game.tick({.counter = true});
@@ -1100,7 +1127,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
     };
     SECTION("The nearest elite determines the fan, which hits each body only once through compaction")
     {
-        enemies = {target(1, {-41, 0}), target(2, {80, 0}), target(3, {85, 49}), target(4, {430, 0})};
+        enemies = {target(f, 1, {-41, 0}), target(f, 2, {80, 0}), target(f, 3, {85, 49}), target(f, 4, {430, 0})};
         enemies.back().kind = Kind::Elite;
         f.player.heading = {-1, 0};
         cast(Counter::Edge);
@@ -1112,28 +1139,29 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
         CHECK(f.wave->radius({0}) == 60);
         CHECK(f.wave->radius({.5f}) == 70);
         CHECK(f.wave->radius() == 80);
-        CHECK(enemies[0].hp == enemies[0].maxHp);
-        const auto damage = enemies[1].maxHp - enemies[1].hp;
+        CHECK(enemies[0].unit->vitals.hp == enemies[0].unit->vitals.maxHp);
+        const auto damage = enemies[1].unit->vitals.maxHp - enemies[1].unit->vitals.hp;
         const int expected = int(battleTravelStrength(f.wave->power, tags.fan.travelDecayPct, 4, f.wave->duration));
         CHECK((damage == expected || damage == expected*2));
+        f.battle.retire(*enemies.front().unit);
         enemies.erase(enemies.begin());
         f.crowd.index({});
         step();
-        CHECK(enemies[0].maxHp - enemies[0].hp == damage);
+        CHECK(enemies[0].unit->vitals.maxHp - enemies[0].unit->vitals.hp == damage);
         while (f.wave) step();
-        CHECK(enemies[0].maxHp - enemies[0].hp == damage);
-        CHECK(enemies[1].hp == enemies[1].maxHp);
-        CHECK(enemies[2].hp < enemies[2].maxHp);
+        CHECK(enemies[0].unit->vitals.maxHp - enemies[0].unit->vitals.hp == damage);
+        CHECK(enemies[1].unit->vitals.hp == enemies[1].unit->vitals.maxHp);
+        CHECK(enemies[2].unit->vitals.hp < enemies[2].unit->vitals.maxHp);
         CHECK(std::ranges::all_of(f.player.damage, [](int n) { return !n; }));
     }
     SECTION("A crossing projectile turns once at the simultaneous intersection and strikes its sender")
     {
-        enemies = {target(1, {138, 0})};
+        enemies = {target(f, 1, {138, 0})};
         cast(Counter::Mirror);
         CHECK(f.wave->range == tags.ring.ultimateRadiusUnits);
         for (int i = 0; i < 5; ++i) step();
-        const auto hp = f.player.hp;
-        f.player.immunity = f.player.dash = 0;
+        const auto hp = f.player.unit->vitals.hp;
+        f.player.unit->invincible = f.player.dash = 0;
         f.shoot({110, 0}, {-230.f*TickRate, 0}, 11);
         f.shoot({0, 134}, {0, -60}, 9);
         const auto hit = battleRingIntercept({}, 50, 60, {110, 0}, {-120, 0});
@@ -1142,34 +1170,37 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
         REQUIRE(f.missiles.size() == 2);
         const auto& arrow = f.missiles.front();
         CHECK(arrow.art == Art::Meridians);
-        CHECK(arrow.secondary);
+        CHECK_FALSE(arrow.cast.valid());
         CHECK(arrow.velocity.x > 0);
         CHECK(lengthSquared(arrow.position - *hit) < .001f);
         CHECK(lengthSquared(arrow.previous - *hit) < .001f);
         CHECK(f.missiles.back().art == Art::Count);
-        CHECK(f.player.hp == hp);
+        CHECK(f.player.unit->vitals.hp == hp);
         for (int i = 0; i < 10; ++i) step();
         CHECK(f.missiles.front().hits == 1);
-        CHECK(enemies[0].hp < enemies[0].maxHp);
+        CHECK(enemies[0].unit->vitals.hp < enemies[0].unit->vitals.maxHp);
         CHECK(f.player.damage[id(Art::Meridians)] == 0);
         CHECK(f.player.held == Counter::Count);
     }
     SECTION("The quake stays anchored, respects resistance and does not shorten an existing freeze")
     {
-        enemies = {target(1, {79, 0}), target(2, {-90, 0}), target(3, {0, 104}), target(4, {0, 200})};
-        enemies[1].kind = Kind::Champion;
-        enemies[2].frozen = ticks(3);
+        f.spawn({.position = {79, 0}, .serial = 1, .radius = 12}, 10000);
+        f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Champion, .radius = 12, .style = 1}, 10000);
+        f.spawn({.position = {0, 104}, .serial = 3, .radius = 12}, 10000);
+        f.spawn({.position = {0, 200}, .serial = 4, .radius = 12}, 10000);
+        BattleStatusSystem::apply(*enemies[2].unit,
+            {.status = KysChess::BattleStatusKind::Ice, .durationFrames = ticks(3)}, {});
         cast(Counter::Quake);
         CHECK(f.wave->range == tags.ring.normalRadiusUnits);
         f.player.previous = f.player.position = {400, 0};
         while (f.wave) step();
-        CHECK(enemies[0].frozen > 0);
+        CHECK(enemies[0].unit->status.remainingFrames(KysChess::BattleStatusKind::Stun) > 0);
         CHECK(enemies[0].momentum.x > 0);
         CHECK(enemies[1].momentum.x < 0);
         CHECK(enemies[2].momentum.x == 0);
-        CHECK(enemies[1].hp < enemies[1].maxHp);
-        CHECK(enemies[1].frozen == 0);
-        CHECK(enemies[2].frozen == ticks(3));
-        CHECK(enemies[3].hp == enemies[3].maxHp);
+        CHECK(enemies[1].unit->vitals.hp < enemies[1].unit->vitals.maxHp);
+        CHECK(enemies[1].unit->status.remainingFrames(KysChess::BattleStatusKind::Stun) == 0);
+        CHECK(enemies[2].unit->status.remainingFrames(KysChess::BattleStatusKind::Ice) == ticks(3));
+        CHECK(enemies[3].unit->vitals.hp == enemies[3].unit->vitals.maxHp);
     }
 }

@@ -562,9 +562,9 @@ struct ChanceCastTeamShield : EffectFields
                 .amount = EffectNumber{.flat = 護盾點數},
                 .kind = ResourceChangeKind::RefreshToAtLeast}}}};
     }
-    std::string describe(EffectDescriptionContext) const
+    std::string describe(EffectDescriptionContext style) const
     {
-        return std::format("出招時有{}%機率讓全隊每人的護盾至少達到{}點", 機率百分比, 護盾點數);
+        return std::format("出招時有{}%機率讓{}的護盾至少達到{}點", 機率百分比, style.allies("全隊每人"), 護盾點數);
     }
 };
 

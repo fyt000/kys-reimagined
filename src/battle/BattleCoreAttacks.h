@@ -6,6 +6,11 @@
 namespace KysChess::Battle::CoreDetail
 {
 
+// The caller already supplied a geometric contact and base power. Rules,
+// critical hits, modifiers and queued damage use the ordinary hit resolver.
+void resolveLocalContact(BattleRuntimeState& state, BattleFrameContext& frame, BattleAttackHit& event,
+    BattleHitResolutionInput input, bool firstHitOnEnemy);
+
 void advanceAttacksAndResolveHits(
     BattleRuntimeState& state,
     BattleFrameContext& frame);

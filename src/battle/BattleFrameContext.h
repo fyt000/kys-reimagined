@@ -55,7 +55,9 @@ struct BattleSemanticCueRequest
 class BattleFrameContext
 {
 public:
-    BattleFrameContext(BattleRuntimeState& state, BattlePresentationFrame recycled, std::span<std::byte> storage);
+    BattleFrameContext(BattleRuntimeState& state, BattlePresentationFrame recycled, std::span<std::byte> storage,
+        std::vector<BattleContactDamage>* contacts = nullptr);
+    std::vector<BattleContactDamage>* contacts;
     const BattleUnitMotion& initialMotion(int unitId) const;
 
     void queueEffectCommands(EffectCommands batch)
@@ -78,6 +80,7 @@ public:
     BattleFrameVector<CastWorkToken> commitBarriers{&memory};
     BattleFrameVector<EffectCommands> effectBatches{&memory};
     BattleFrameVector<BattleSemanticCueRequest> semanticCues{&memory};
+    BattleFrameVector<BattleContactChange> contactChanges{&memory};
     BattleFrameVector<BattleAttackEvent> attackEvents{&memory};
 
 private:

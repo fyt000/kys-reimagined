@@ -1,4 +1,5 @@
 #include "SwarmGame.h"
+#include "battle/BattleRuntimeEffects.h"
 
 #include <algorithm>
 #include <cassert>
@@ -27,11 +28,18 @@ constexpr std::array Types{
     Archetype{23, 34.f, 1.5f, 17}, Archetype{27, 1.f, 1.54f, 19}, Archetype{19, 8.4f, 1.32f, 14},
 };
 static_assert(Types.size() == id(Kind::Duelist) + 1);
+
+float moveSpeed(const Combat& fight, const Battle::BattleRuntimeUnitRecord& unit, float base)
+{
+    // Keep the scene's fractional pace while using the engine's speed modifiers.
+    if (unit.status.statuses.empty()) return base;
+    return base * (.01f * Battle::effectAndAreaAdjustedSpeed(fight.battle.runtime(), unit.id, 100));
+}
 }
 
 Game::Game(Expedition expedition, const Table<Perk, int>& perks, std::span<const int> heads,
-    const Battle::BattleAttackTagConfig& tags) :
-    fight_(expedition, perks, tags), heads_(heads.begin(), heads.end())
+    const Battle::BattleAttackTagConfig& tags, Techniques links) :
+    fight_(expedition, perks, tags, std::move(links)), heads_(heads.begin(), heads.end())
 {
     assert(!heads_.empty());
     shuffleHeads();
@@ -93,7 +101,7 @@ void Game::discover(Artifact item)
 {
     if (owns(item)) return;
     fight_.record.finds.artifacts |= 1 << id(item);
-    fight_.playerCue(BattleCommonVfx::CuePositive, Art::Meridians, 152, 31);
+    fight_.playerCue(BattleCommonVfx::CuePositive);
     notify(item == Artifact::Map ? Notice::Map : item == Artifact::Seal ? Notice::Courier : Notice::Compass);
 }
 
@@ -121,6 +129,7 @@ void Game::outfitChanged(int previousLife)
     const int life = fight_.build.stats().life;
     // Taking off a coat lowers the cap but can never kill an injured hero.
     fight_.restore(std::max(0, life-previousLife));
+    fight_.refreshBuild();
     auto& best = fight_.record.finds.largestSet;
     best = std::max(best, fight_.build.largestSet());
 }
@@ -180,7 +189,7 @@ void Game::visit(Source source)
     case Source::Shrine:
         f.record.finds.shrine = true;
         notify(Notice::ShrineFound);
-        f.playerCue(BattleCommonVfx::CuePositive, Art::Bell, 210, 38);
+        f.playerCue(BattleCommonVfx::CuePositive);
         offer_ = f.build.equipment(f.random, source, GearMax);
         return;
     case Source::Arsenal:
@@ -193,7 +202,7 @@ void Game::visit(Source source)
     case Source::Spring:
         if (std::exchange(rested_, true))
         {
-            f.restore(f.build.stats().life / 4);
+            f.medicine(f.build.stats().life / 4);
             absorb();
             notify(Notice::Rest);
             return;
@@ -278,7 +287,7 @@ void Game::choose(int card)
     f.build.take(choice);
     outfitChanged(previous.life);
     if (choice.gift == Gift::Heal || (choice.gift == Gift::Treasure && Relic(choice.key) == Relic::Jade))
-        f.restore(f.build.stats().life);
+        f.medicine(f.build.stats().life);
     if (choice.gift == Gift::Insight) f.record.treasure += 12;
     if (choice.gift == Gift::Magnet) absorb();
     if (choice.gift == Gift::Challenge) startTrial(source);
@@ -301,7 +310,7 @@ void Game::choose(int card)
     f.record.evolved = f.build.evolvedCount();
     finds.elements = f.build.evolved(Art::Frost) && f.build.evolved(Art::Flames);
     f.record.relics = f.build.relicCount();
-    f.player.immunity = std::max(f.player.immunity, ticks(.42f));
+    f.player.unit->invincible = std::max(f.player.unit->invincible, ticks(.42f));
     if (choice.gift == Gift::Technique)
     {
         const Art art = Art(choice.key);
@@ -326,8 +335,8 @@ void Game::move(Input input)
     auto& p = f.player;
     p.previous = p.position;
     p.previousStride = p.stride;
-    if (p.immunity) --p.immunity;
     p.landed = false;
+    if (p.unit->controlled()) return;
     if (p.dashDelay) --p.dashDelay;
     const bool moving = lengthSquared(input.move) > .001f;
     if (moving && !p.dash)
@@ -341,7 +350,7 @@ void Game::move(Input input)
         p.previousStride = p.stride = 0;
         return;
     }
-    const Pointf velocity = p.heading * ((p.dash ? 752.f : f.build.stats().speed) / TickRate);
+    const Pointf velocity = p.heading * ((p.dash ? 752.f : moveSpeed(f, *p.unit, f.build.stats().speed)) / TickRate);
     if (p.dash)
     {
         if (p.dash % 2 == 0) f.show(Visual::Dash, p.position, p.casting, 0, 12, p.heading);
@@ -389,9 +398,9 @@ void Game::spawn(Kind kind, Pointf position)
         kind == Kind::Champion ? Champions[style].head : heads_[nextHead_++];
     if (boss) bossSerial_ = serial;
     f.world.resolve(position, type.size, {});
-    f.crowd.enemies.push_back({.position = position, .serial = serial, .head = head, .kind = kind,
-        .radius = type.size, .speed = pace, .hp = hp, .maxHp = hp, .power = power,
-        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .style = style});
+    f.spawn({.position = position, .serial = serial, .head = head, .kind = kind,
+        .radius = type.size, .speed = pace, .power = power,
+        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .style = style}, hp);
 }
 
 void Game::intercept()
@@ -484,7 +493,8 @@ void Game::battleEvents()
             }
             else
                 f.hazard(f.player.position + polar(angle()) * (i * 70), 84.f + id(stage) * 5, 68 + i * 12,
-                    int((15 + id(stage)) * Tiers[tier].damage));
+                    int((15 + id(stage)) * Tiers[tier].damage), stage == Stage::Bamboo ? BattleStatusKind::Poison :
+                    stage == Stage::Snow ? BattleStatusKind::Bleed : BattleStatusKind::Count);
         }
     }
     const float surge = f.frame < ambushUntil_ || trial_.remaining ? 1.8f : 1.f;
@@ -523,7 +533,7 @@ void Game::signature(const Enemy& boss, Pointf aim)
         {
             const float bend = 137 * std::sin(i * .94f);
             for (int side : {-1, 1})
-                f.hazard(origin + forward * (i * 68) + across * (side * bend), 64, 55 + (i + 2) * 6, power);
+                f.hazard(origin + forward * (i * 68) + across * (side * bend), 64, 55 + (i + 2) * 6, power, BattleStatusKind::Poison);
         }
         break;
     case Stage::Peach:
@@ -551,7 +561,8 @@ void Game::signature(const Enemy& boss, Pointf aim)
         // A falling blade fans out across the old position before the return stroke lands ahead.
         for (int row = 0; row < 2 + phase; ++row)
             for (int i = -3; i <= 3; ++i)
-                f.hazard(origin + across * (i * 95) + forward * (row * 159), 62, 48 + row * 23 + std::abs(i) * 5, power);
+                f.hazard(origin + across * (i * 95) + forward * (row * 159), 62, 48 + row * 23 + std::abs(i) * 5, power,
+                    BattleStatusKind::Bleed);
         break;
     case Stage::Sanctum:
         // The outer kiln lights before the core. Two openings stay clear until the eruption.
@@ -581,7 +592,7 @@ void Game::bossAttack(Enemy& boss, Pointf aim)
     const int stage = id(f.expedition.stage);
     const bool enraged = boss.phase == 2;
     const int pattern = (bossPattern_++ + stage) % 3;
-    if (boss.guard || pattern == 0 || bossPattern_ == 1)
+    if (boss.unit->invincible || pattern == 0 || bossPattern_ == 1)
         signature(boss, aim);
     else if (pattern == 1)
     {
@@ -591,8 +602,7 @@ void Game::bossAttack(Enemy& boss, Pointf aim)
     }
     else
     {
-        boss.aim = aim;
-        boss.winding = 48;
+        boss.windUp(aim, 48);
     }
     if (enraged || stage == id(Stage::Palace))
         for (int i : {-1, 0, 1})
@@ -606,7 +616,7 @@ void Game::bossAttack(Enemy& boss, Pointf aim)
 void Game::championAttack(Enemy& e, Pointf aim)
 {
     auto& f = fight_;
-    const bool furious = e.hp * 2 < e.maxHp;
+    const bool furious = e.unit->vitals.hp * 2 < e.unit->vitals.maxHp;
     const float angle = e.pattern++ * .62f;
     const auto center = f.player.position;
     if (e.style == 0)
@@ -615,8 +625,7 @@ void Game::championAttack(Enemy& e, Pointf aim)
         for (int side : {-1,1})
             for (int i = -1; i <= (furious ? 2 : 1); ++i)
                 f.hazard(center + perpendicular(aim)*(side*126) + aim*(i*94), 53, 46+i*6, e.power);
-        e.aim = aim;
-        e.winding = furious ? 32 : 43;
+        e.windUp(aim, furious ? 32 : 43);
     }
     else if (e.style == 1)
     {
@@ -649,17 +658,11 @@ void Game::advanceCrowd()
     for (int i = 0; i < present; ++i)
     {
         auto& e = enemies[i];
-        if (e.hp <= 0) continue;
+        if (e.unit->vitals.hp <= 0) continue;
         e.previous = e.position;
         e.previousStride = e.stride;
         if (e.flash) --e.flash;
-        if (e.guard) --e.guard;
-        if (e.slowed) --e.slowed;
-        if (e.frozen)
-        {
-            --e.frozen;
-            continue;
-        }
+        if (e.unit->controlled()) continue;
         if (e.cooldown) --e.cooldown;
         const auto offset = player - e.position;
         const float d2 = lengthSquared(offset);
@@ -672,7 +675,7 @@ void Game::advanceCrowd()
         }
 
         const auto aim = direction(offset);
-        float speed = e.speed * (e.slowed ? .43f : 1.f);
+        float speed = moveSpeed(f, *e.unit, e.speed);
         if (e.kind == Kind::Boss)
         {
             speed += 24 + std::min(180, (f.record.seconds - bossTime()) * 4);
@@ -687,16 +690,14 @@ void Game::advanceCrowd()
         {
             if (d2 < 480 * 480 && !e.cooldown)
             {
-                e.aim = aim;
-                e.winding = 30;
+                e.windUp(aim, 30);
                 e.cooldown = e.kind == Kind::Keeper ? 108 : 170 + e.serial % 65;
             }
             if (e.kind == Kind::Archer && d2 < 310 * 310) speed *= .2f;
         }
         else if (e.charges() && d2 < 385 * 385 && !e.cooldown)
         {
-            e.winding = 34;
-            e.aim = aim;
+            e.windUp(aim, 34);
             e.cooldown = e.kind == Kind::Duelist ? 126 : 185;
         }
 
@@ -752,7 +753,7 @@ void Game::fatalities()
     int waves{};
     for (const auto& e : enemies)
     {
-        if (e.hp > 0) continue;
+        if (e.unit->vitals.hp > 0) continue;
         ++f.record.kills;
         f.knockAway(e);
         if (e.kind != Kind::Echo || e.serial % 4 == 0)
@@ -779,8 +780,8 @@ void Game::fatalities()
         }
         if (e.kind == Kind::Duelist) ++trial_.progress;
         if (e.strong() && f.build.has(Trait::Duelist)) f.restore(12);
-        if (e.poison && f.build.pieces(Suit::Venom) == 3) f.spill(e.position, Art::Venom);
-        if ((e.slowed || e.frozen) && f.build.has(Relic::IceWine)) f.spill(e.position, Art::Flames);
+        if (e.diedPoisoned && f.build.pieces(Suit::Venom) == 3) f.spill(e.position, Art::Venom);
+        if (e.chilled() && f.build.has(Relic::IceWine)) f.spill(e.position, Art::Flames);
         if (f.build.has(Relic::Signet) && f.record.kills % 40 == 0) ++waves;
         if (f.build.has(Relic::Blade) && f.record.kills % 20 == 0) f.restore(3);
         if (f.build.has(Relic::Fire) && f.record.kills % 5 == 0) explosions_.push_back(e.position);
@@ -791,7 +792,11 @@ void Game::fatalities()
         else if (roll < 76) f.drop(e.position, Loot::Medicine, 14);
         else if (roll < 180) f.drop(e.position, Loot::Coin, 2);
     }
-    std::erase_if(enemies, [](const Enemy& e) { return e.hp <= 0; });
+    std::erase_if(enemies, [&](const Enemy& e) {
+        if (e.unit->vitals.hp > 0) return false;
+        f.battle.retire(*e.unit);
+        return true;
+    });
     if (waves || !explosions_.empty())
     {
         f.crowd.index(f.player.position);
@@ -836,7 +841,7 @@ void Game::collect()
                 player.dashDelay = 0;
             }
             break;
-        case Loot::Medicine: f.restore(drop.value); break;
+        case Loot::Medicine: f.medicine(drop.value); break;
         case Loot::Magnet: magnet = true; break;
         case Loot::Coin: f.record.treasure += drop.value; break;
         case Loot::Chest: pendingChests_ += drop.value; break;
@@ -877,7 +882,7 @@ void Game::updateTrial()
     if (trial_.source == Source::Drum && lengthSquared(trial_.position - player) <= Trial::Radius * Trial::Radius)
     {
         ++trial_.progress;
-        if (f.expedition.stage == Stage::Sanctum && f.player.hp*2 < f.build.stats().life) ++legendProgress_;
+        if (f.expedition.stage == Stage::Sanctum && f.player.unit->vitals.hp*2 < f.build.stats().life) ++legendProgress_;
     }
     if (trial_.source == Source::Bell)
     {
@@ -886,7 +891,7 @@ void Game::updateTrial()
         if (lengthSquared(trial_.seals[trial_.progress] - player) <= Trial::Touch * Trial::Touch)
         {
             ++trial_.progress;
-            fight_.playerCue(BattleCommonVfx::CuePositive, Art::Bell, 86, 23);
+            fight_.playerCue(BattleCommonVfx::CuePositive);
             notify(Notice::Seal);
         }
     }
@@ -944,7 +949,7 @@ void Game::checkLegend()
     }
     if (!solved) return;
     f.world.openShrine();
-    f.playerCue(BattleCommonVfx::CuePositive, Art::Bell, 200, 32);
+    f.playerCue(BattleCommonVfx::CuePositive);
     notify(Notice::ShrineOpen);
 }
 
@@ -956,18 +961,22 @@ void Game::tick(Input input)
     if (noticeTime_) --noticeTime_;
     f.record.seconds = f.frame / TickRate;
     const bool revived = f.player.revived;
-    move(input);
-    // Only a move already held when the button was pressed can be released.
-    if (input.counter) f.returnMove();
-    battleEvents();
-    advanceCrowd();
-    if (f.player.hp > 0) f.advance();
+    f.beginStep();
+    if (f.player.unit->alive)
+    {
+        move(input);
+        // Only a move already held when the button was pressed can be released.
+        if (input.counter && !f.player.unit->controlled()) f.returnMove();
+        battleEvents();
+        advanceCrowd();
+        if (f.player.unit->alive) f.advance();
+    }
     if (!revived && f.player.revived)
     {
         f.record.finds.revived = true;
         notify(Notice::Revived);
     }
-    if (f.player.hp <= 0)
+    if (f.player.unit->vitals.hp <= 0)
     {
         outcome_ = Outcome::Defeat;
         return;

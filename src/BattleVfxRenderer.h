@@ -89,6 +89,8 @@ private:
     BattleVfxTextureScale scale_;
 };
 
+void drawBattleConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project,
+    BattleVfxTextureScale textures = BattleVfxTextureScale::Native);
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const BattleVfxProjector& project);
 

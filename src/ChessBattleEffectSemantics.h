@@ -133,6 +133,9 @@ std::shared_ptr<const StatusBehaviorDefinition> poisonStatusBehavior(int damageP
 ApplyStatusAction poisonApplication(int ticks, int damagePercent,
     EffectStackPolicy policy = EffectStackPolicy::KeepStrongest);
 
+EffectRule hitPoisonRule(int ticks, int damagePct, std::optional<int> chancePct = {});
+EffectRule hitBleedRule(int stacks, int limit, std::optional<int> chancePct = {}, int durationFrames = 0);
+
 int scaleEffectAmount(const EffectNumber& number, std::int64_t value, int divisor, int layers);
 int passiveEffectAmount(const EffectNumber& number, int layers = 1);
 std::shared_ptr<const StatusBehaviorDefinition> catalogStatusBehavior(

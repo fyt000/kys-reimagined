@@ -57,6 +57,8 @@ struct Fighter
     Pose pose(Pointf facing, float phase, int requestedStyle = -1) const;
 };
 
+enum class EffectArt { Venom, Fire, Frost, Ward, Jade, Azure, Violet, Medicine, Magnet, Coin, Chest, DangerRing, DangerStroke, Count };
+
 struct Technique
 {
     TextureGroup* group{};
@@ -75,6 +77,7 @@ public:
     TextureWarpper* pathTile(int x, int y) const { return pathTiles_[(x & 3) + (y & 3) * 4]; }
     TextureWarpper* sprite(BiomeKitSpriteRef ref) const;
     TextureWarpper* world(WorldArt art, int offset = 0) const;
+    TextureWarpper* effect(EffectArt art) const;
     TextureWarpper* shoreline(int code) const { return edges_[code]; }
     TextureWarpper* floor(Surface kind, int x, int y) const;
     BiomeKitSpriteRef wall(House house, int ports) const;
@@ -92,6 +95,7 @@ private:
     Technique hostile_;
     std::map<BiomeKitPack, TextureGroup*> packs_;
     TextureGroup* world_{};
+    TextureGroup* effects_{};
     std::array<TextureWarpper*, 256> edges_{};
     std::array<TextureWarpper*, 64> tiles_{};
     std::array<TextureWarpper*, 16> pathTiles_{};

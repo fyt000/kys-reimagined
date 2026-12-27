@@ -92,6 +92,7 @@ class NamedEffect final : public GameplayEffectDefinition
 public:
     explicit NamedEffect(std::span<const int> values) : values_(values.begin(), values.end()) {}
 
+    std::string_view typeName() const override { return T::Name; }
     std::vector<EffectRule> buildRules() const override { return read().buildRules(); }
     std::vector<EffectRule> doubledRules() const override { return read(true).buildRules(); }
     std::string_view parameterError() const override { return read().parameterError(); }

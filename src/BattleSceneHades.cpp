@@ -924,24 +924,7 @@ void BattleSceneHades::advanceScenePresentationFrame()
 {
     scene_units_.decreaseTransientPresentationState();
 
-    // Update floating text
-    {
-        for (auto& te : text_effects_)
-        {
-            te.Frame++;
-        }
-        for (auto it = text_effects_.begin(); it != text_effects_.end();)
-        {
-            if (it->Frame >= BattleTextLifetimeFrames)
-            {
-                it = text_effects_.erase(it);
-            }
-            else
-            {
-                it++;
-            }
-        }
-    }
+    advanceBattleFloatingText(text_effects_);
 }
 
 void BattleSceneHades::updateCameraControls()

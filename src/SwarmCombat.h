@@ -1,8 +1,11 @@
 #pragma once
 
+#include "SwarmTechniques.h"
 #include "SwarmWorld.h"
 #include "battle/BattleAttackForm.h"
-#include "battle/BattleCommonVfx.h"
+#include "BattleFloatingText.h"
+#include "BattleStatusVfx.h"
+#include "battle/BattleContactSession.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +17,7 @@
 namespace KysChess::Swarm
 {
 enum class Kind { Foot, Runner, Guard, Archer, Rider, Elite, Boss, Echo, Keeper, Champion, Duelist };
-enum class Visual { Impact, Ring, Chain, Number, Dash, Flash, PlayerCue };
+enum class Visual { Impact, Ring, Chain, Dash, Flash };
 enum class Loot { Jade, Medicine, Magnet, Coin, Chest };
 
 struct Player
@@ -24,10 +27,9 @@ struct Player
     Pointf facing{1, 1};
     Pointf heading{1, 0};
     float stride{};
-    int hp{};
+    Battle::BattleRuntimeUnitRecord* unit{};
     float xp{};
     int level = 1;
-    int immunity{};
     int dash{};
     bool landed{};
     int dashDelay{};
@@ -42,6 +44,7 @@ struct Player
     Table<Art, int> damage{};
     Pointf previous = position;
     float previousStride = stride;
+    BattleStatusVfx::Pulses cues;
 };
 
 struct Enemy
@@ -55,29 +58,33 @@ struct Enemy
     float radius{};
     float speed{};
     float stride{};
-    int hp{};
-    int maxHp{};
+    Battle::BattleRuntimeUnitRecord* unit{};
     int power{};
     int cooldown{};
     int winding{};
+    int windupFrames{};
     int charging{};
-    int slowed{};
-    int frozen{};
     int flash{};
+    BattleStatusVfx::Pulses cues;
     int phase{};
-    int guard{};
     int finalDamage{};
     Pointf impact;
     int style{};
     int pattern{};
-    int poison{}, poisonDamage{};
+    bool diedPoisoned{};
     int lastCounter{};
     Pointf previous = position;
     float previousStride = stride;
+    bool chilled() const { return unit->status.has(BattleStatusKind::ColdPoison) || unit->status.has(BattleStatusKind::Ice); }
     bool strong() const
     {
         return kind == Kind::Boss || kind == Kind::Elite || kind == Kind::Keeper ||
             kind == Kind::Champion || kind == Kind::Duelist;
+    }
+    void windUp(Pointf heading, int frames)
+    {
+        aim = heading;
+        winding = windupFrames = frames;
     }
     bool charges() const
     {
@@ -122,10 +129,10 @@ struct Missile
     int pierce{};
     bool returning{};
     bool split{};
-    bool secondary{};
     // Piercing shots hit each unique target once per pass, even across enemy compaction.
     std::array<int, 16> contacts{};
     int hits{};
+    Battle::BattleContactCast cast;
     Pointf previous = position;
 };
 
@@ -138,8 +145,10 @@ struct Field
     Art art{};
     int damage{};
     bool hostile{};
-    bool relic{};
     bool follows{};
+    Battle::BattleContactCast cast;
+    BattleStatusKind affliction = BattleStatusKind::Count;
+    std::optional<EffectSourceBinding> emitter;
 };
 
 struct Effect
@@ -151,9 +160,6 @@ struct Effect
     float radius{};
     int duration{};
     int life{};
-    int value{};
-    bool critical{};
-    BattleCommonVfx cue = BattleCommonVfx::Count;
 };
 
 struct Pickup
@@ -221,7 +227,7 @@ public:
                 {
                     auto& enemy = enemies[i];
                     const float r = range + enemy.radius;
-                    if (enemy.hp > 0 && lengthSquared(center - enemy.position) <= r * r) visit(enemy);
+                    if (enemy.unit->vitals.hp > 0 && lengthSquared(center - enemy.position) <= r * r) visit(enemy);
                 }
     }
     Enemy* nearest(Pointf position, float range, bool preferStrong = false);
@@ -240,12 +246,14 @@ private:
 class Combat
 {
 public:
-    Combat(Expedition expedition, const Table<Perk, int>& perks, const Battle::BattleAttackTagConfig& tags = {});
+    Combat(Expedition expedition, const Table<Perk, int>& perks, const Battle::BattleAttackTagConfig& tags = {},
+        Techniques links = {});
 
     Expedition expedition;
     ChessRunRandom random;
     Build build;
     World world;
+    Battle::BattleContactSession battle;
     Player player;
     Crowd crowd;
     Record record;
@@ -255,16 +263,22 @@ public:
     std::vector<Missile> missiles;
     std::vector<Field> fields;
     std::vector<Effect> effects;
+    std::deque<BattleTextEffect> numbers;
     static constexpr int BodyLimit = 144;
     std::vector<Fallen> bodies;
     std::vector<Pickup> loot;
 
+    void spawn(Enemy enemy, int hp);
+    void beginStep();
     void advance();
-    bool wound(int damage, Counter source = Counter::Edge);
+    void refreshBuild();
+    std::span<const TechniqueLink> techniques() const { return links_.skills; }
+    void medicine(int amount);
+    bool wound(int damage, Counter source = Counter::Edge, BattleStatusKind affliction = BattleStatusKind::Count);
     void returnMove();
     void restore(int amount);
     void dash();
-    void hazard(Pointf position, float radius, int delay, int power);
+    void hazard(Pointf position, float radius, int delay, int power, BattleStatusKind affliction = BattleStatusKind::Count);
     void shoot(Pointf from, Pointf velocity, int power);
     void explode(Pointf center);
     void spill(Pointf center, Art art);
@@ -273,18 +287,21 @@ public:
     void drop(Pointf position, Loot kind, int value);
     int bellCount() const;
     Pointf bellPosition(int i, FrameSample sample = {}) const;
-    void show(Visual kind, Pointf from, Art art, float radius, int duration,
-        Pointf to = {}, int value = 0, bool critical = false);
-    void playerCue(BattleCommonVfx cue, Art art, float radius, int duration);
+    void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {});
+    void playerCue(BattleCommonVfx cue) { player.cues.trigger(cue, frame); }
 
 private:
+    void refreshDefenses();
+    void receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& hit, Pointf impact);
+    bool receiveWound(const Battle::BattleContactDamage& hit);
+    void retaliate();
     float castRange(Art art) const;
     void cast(Art art, Enemy& target, float range);
     void launch(Pointf from, Pointf aim, Art art, int damage, int pierce, float speed,
-        float radius, bool returning = false, bool split = false, bool secondary = false);
+        float radius, const Battle::BattleContactCast& cast, bool returning = false, bool split = false);
     void pageTechnique();
     void passiveTechniques();
-    void burst(Art art, int count, int damage, bool passive = true);
+    void burst(Art art, int count, int damage, const Battle::BattleContactCast& cast = {});
     void deflect(Pointf center, float radius);
     void freeze(Pointf center, float radius, int duration, int damage = 0);
     void advanceWave();
@@ -292,10 +309,21 @@ private:
     void updateMissiles();
     void retireMissiles();
     void updateFields();
-    void strike(Enemy& enemy, Art art, int damage, float push = 0, Pointf incoming = {});
+    void strike(Enemy& enemy, Art art, int damage, float push = 0, Pointf incoming = {},
+        Battle::BattleContactCast cast = {}, const std::optional<EffectSourceBinding>& emitter = {});
     void advanceBodies();
-    int pulse(Pointf center, float radius, Art art, int damage, float push, bool relic = false);
-    void ground(Pointf position, float radius, Art art, int damage, int duration, bool relic = false, bool follows = false);
+    // The art supplies the visuals. Only a real cast carries skill rules and damage credit.
+    int pulse(Pointf center, float radius, Art art, int damage, float push, const Battle::BattleContactCast& cast = {});
+    void cloud(Pointf position, float radius, int damage, int duration, const EquipmentLink& item);
+    void ground(Pointf position, float radius, Art art, int damage, int duration,
+        const Battle::BattleContactCast& cast = {}, bool follows = false);
+    Techniques links_;
+    std::vector<bool> bound_;
+    std::vector<int> equipped_;
+    Battle::BattleRuntimeUnitRecord* hazards_{};
+    std::vector<Enemy*> targets_;
+    int nextShield_{};
+    int tenacity_{};
     int numberDelay_{};
     int bodySequence_{};
     int still_{}, echoCasts_{}, twinCasts_{};

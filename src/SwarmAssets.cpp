@@ -162,6 +162,11 @@ TextureWarpper* Assets::world(WorldArt art, int offset) const
     return world_->group_[id(art) + offset];
 }
 
+TextureWarpper* Assets::effect(EffectArt art) const
+{
+    return effects_->group_[id(art)];
+}
+
 TextureWarpper* Assets::floor(Surface kind, int x, int y) const
 {
     const int variant = (x & 3) + 4*(y & 3);
@@ -193,6 +198,14 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
         for (int i = 0; i < 15; ++i) required[Pack::PalaceEstate].insert(Palace::kGroundCarpetBorderBase + i);
     for (int i = 0; i < int(pathTiles_.size()); ++i)
         required[palette.path.pack].insert(palette.path.spriteId + i);
+    queue.addTextureGroup("武學狀態", "chess-status", LoadPolicy::Required);
+    queue.addTextureGroup("靈氣與拾物", "swarm-effects", LoadPolicy::Required, {}, std::nullopt,
+        [this](TextureGroup* group) {
+            effects_ = group;
+            std::set<int> frames;
+            for (int i = 0; i < id(EffectArt::Count); ++i) frames.insert(i);
+            return frames;
+        });
     queue.addTextureGroup("江湖樓閣", "swarm-world", LoadPolicy::Required, {}, std::nullopt,
         [this](TextureGroup* group) {
             world_ = group;
@@ -264,7 +277,9 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
         [](TextureGroup*) {
             std::set<int> frames;
             for (const auto cue : {BattleCommonVfx::CuePositive, BattleCommonVfx::StatusMana,
-                    BattleCommonVfx::CueHeal, BattleCommonVfx::DefaultWave, BattleCommonVfx::AreaFire})
+                    BattleCommonVfx::CueHeal, BattleCommonVfx::DefaultWave,
+                    BattleCommonVfx::StatusApplied, BattleCommonVfx::StatusTick, BattleCommonVfx::StatusGuard,
+                    BattleCommonVfx::StatusBreak, BattleCommonVfx::CueSword, BattleCommonVfx::CueCleanse})
                 selectFrames(frames, battleCommonVfxClip(cue));
             return frames;
         });
@@ -285,6 +300,8 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
                 {
                     selectFrames(ids, look.profile->flight);
                     selectFrames(ids, look.profile->impact);
+                    if (look.profile->link) selectFrames(ids, *look.profile->link);
+                    if (look.profile->spark) selectFrames(ids, *look.profile->spark);
                 }
                 return ids;
             });

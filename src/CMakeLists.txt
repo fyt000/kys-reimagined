@@ -262,7 +262,7 @@ if(TARGET kys AND NOT IOS)
             VERBATIM
         )
     else()
-        file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
+        file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml" "${KYS_ROOT}/config/swarm_effects.yaml")
         list(REMOVE_ITEM KYS_CONTENT_YAML
             "${KYS_ROOT}/config/chess_roles.yaml"
             "${KYS_ROOT}/config/chess_battlefields.yaml"

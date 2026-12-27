@@ -605,3 +605,15 @@ TEST_CASE("Scaled directional sprites keep the tip anchored in every direction",
             CHECK(actual.y == Catch::Approx(desired.y));
         }
 }
+
+TEST_CASE("A fighter behind multiple sprites keeps a clear core and a soft depth transition", "[battle][swarm][vfx]")
+{
+    const BattleSceneRenderMath::WallFade focus{{100, 100}, 0.f, 40, 60, .5f};
+    CHECK(focus.sample({100, 100}) == 0);
+    CHECK(focus.sample({120, 100}) == 0);
+    CHECK(focus.sample({100, 70}) == 0);
+    CHECK(focus.sample({130, 100}) > 0);
+    CHECK(focus.sample({130, 100}) < 1);
+    CHECK(focus.sample({140, 100}) == 1);
+    CHECK(focus.sample({100, 163}) == 1);
+}

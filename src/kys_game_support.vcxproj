@@ -27,6 +27,7 @@
     <ClCompile Include="BattleSceneCamera.cpp" />
     <ClCompile Include="BattleSceneClassicRenderer.cpp" />
     <ClCompile Include="BattleSceneControls.cpp" />
+    <ClCompile Include="BattleFloatingText.cpp" />
     <ClCompile Include="BattleSceneFrameApplier.cpp" />
     <ClCompile Include="BattleSceneHades.cpp" />
     <ClCompile Include="BattleSceneHud.cpp" />
@@ -101,6 +102,7 @@
     <ClCompile Include="SwarmScene.cpp" />
     <ClCompile Include="SwarmUi.cpp" />
     <ClCompile Include="SwarmSight.cpp" />
+    <ClCompile Include="SwarmTechniques.cpp" />
     <ClCompile Include="SwarmWorld.cpp" />
     <ClCompile Include="SystemSettings.cpp" />
     <ClCompile Include="Talk.cpp" />

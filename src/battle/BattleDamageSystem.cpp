@@ -416,7 +416,9 @@ BattleDamageResult BattleDamageSystem::apply(
     if (hpDamage > 0)
     {
         const int before = vitals.hp;
-        loseHp(defender, hpDamage, request.triggersDefenseEffects, state.talentRandom, result);
+        if (defender.damage.minimumHp)
+            hpDamage = std::min(hpDamage, std::max(0, before - defender.damage.minimumHp));
+        if (hpDamage > 0) loseHp(defender, hpDamage, request.triggersDefenseEffects, state.talentRandom, result);
         result.finalHpDamage = std::max(0, before - vitals.hp);
         if (modifiers.directAttack && attacker != &defender && isStrikeDamage(result.damageKind))
         {

@@ -380,59 +380,8 @@ void BattleSceneFrameApplier::spawnDamageNumber(
 {
     auto unit = resolveUnitView(event.targetUnitId);
     assert(unit);
-    assert(event.amount > 0);
-
-    // Rapid hits on the same target merge into one number without resetting lifetime, so continuous damage does not keep text stuck onscreen.
-    const auto recent = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
-        return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0
-            && text.CriticalMultiplier == event.criticalMultiplier
-            && text.Frame <= BattleDamageMergeFrames;
-    });
-    const int damage = event.amount + (recent == bindings_.textEffects.end() ? 0 : recent->DamageAmount);
-    const int size = BattleSceneFrameApplierDetail::damageTextSize(event.textSize, damage, unit->maxHp)
-        + (event.criticalMultiplier > 0 ? 3 : 0);
-    const auto alpha = BattleSceneFrameApplierDetail::damageTextAlpha(damage, unit->maxHp);
-    if (recent != bindings_.textEffects.end())
-    {
-        recent->Pos = unit->position;
-        recent->DamageAmount = damage;
-        recent->Text = BattleSceneFrameApplierDetail::damageNumberText(damage, event.criticalMultiplier);
-        recent->Size = std::max(recent->Size, size);
-        recent->color.a = std::max(recent->color.a, alpha);
-        return;
-    }
-    // Keep one slot for normal damage; heavy or critical hits allow a second slot that may overlap.
-    const bool hasCritical = std::ranges::any_of(bindings_.textEffects, [&](const auto& text) {
-        return text.FollowUnitId == event.targetUnitId && text.CriticalMultiplier > 0;
-    });
-    const int maximum = event.criticalMultiplier > 0 || hasCritical || damage >= unit->maxHp / 5 ? 2 : 1;
-    int active{};
-    for (const auto& text : bindings_.textEffects)
-        if (text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0) ++active;
-    for (; active >= maximum; --active)
-    {
-        // Replace normal numbers first so a follow-up normal hit does not immediately overwrite a critical callout.
-        auto oldest = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
-            return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0
-                && text.CriticalMultiplier == 0;
-        });
-        if (oldest == bindings_.textEffects.end())
-            oldest = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
-                return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0;
-            });
-        bindings_.textEffects.erase(oldest);
-    }
-
-    BattleTextEffect effect;
-    effect.DamageAmount = damage;
-    effect.CriticalMultiplier = event.criticalMultiplier;
-    effect.Text = BattleSceneFrameApplierDetail::damageNumberText(damage, event.criticalMultiplier);
-    effect.color = BattleSceneFrameApplierDetail::toSceneColor(event.color);
-    effect.Pos = unit->position;
-    effect.FollowUnitId = event.targetUnitId;
-    effect.Size = size;
-    effect.color.a = alpha;
-    bindings_.textEffects.push_back(std::move(effect));
+    addBattleDamageNumber(bindings_.textEffects, {event.targetUnitId, unit->position, unit->maxHp,
+        event.amount, event.criticalMultiplier, event.textSize, BattleSceneFrameApplierDetail::toSceneColor(event.color)});
 }
 
 void BattleSceneFrameApplier::spawnProjectile(

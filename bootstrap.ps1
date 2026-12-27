@@ -331,7 +331,8 @@ foreach ($asset in $trackedAssets) {
 
 # 3. Sync canonical configuration, compiled catalogs, and changelog
 $compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
-foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter 'chess_*.yaml' -File) {
+foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter '*.yaml' -File) {
+    if ($yaml.Name -notlike 'chess_*.yaml' -and $yaml.Name -ne 'swarm_effects.yaml') { continue }
     if ($yaml.Name -in $compiledSources) { continue }
     [IO.File]::Copy($yaml.FullName, (Get-StagingPath "config/$($yaml.Name)"), $true)
 }
@@ -355,7 +356,7 @@ if ($previous) {
             $prefix = (Get-Item -LiteralPath $ContentDir).FullName.TrimEnd('\', '/')
             foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
                 $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
-                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(chess_[^/]+\.yaml|chess_(maps|roles)\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
+                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(swarm_effects\.yaml|chess_[^/]+\.yaml|chess_(maps|roles)\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
                     # Retire local copies only when they still match the previous stage byte for byte.
                     if ($shouldSyncGameDev -and $Profile -eq 'full') {
                         $local = Join-Path $RepoRoot "work/game-dev/$rel"

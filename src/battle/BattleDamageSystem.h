@@ -40,6 +40,9 @@ struct BattleDefenses
 {
     int highestHitSinceLastUltimate{};
     int hurtInvincFrames = 0;
+    // A phase boundary caps actual HP lost after shields, including damage over time.
+    int minimumHp{};
+    bool controlImmune{};
     int dualWieldBlocksRemaining = 0;
     BattleStrengthening strengthening{ };
     bool deathPrevention = false;

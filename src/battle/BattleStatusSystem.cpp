@@ -318,7 +318,7 @@ BattleStatusApplyResult BattleStatusSystem::apply(
     {
         assert(frames > 0);
         const auto& vitals = target.vitals;
-        if (std::int64_t{vitals.hp} * 4 < vitals.maxHp)
+        if (target.damage.controlImmune || std::int64_t{vitals.hp} * 4 < vitals.maxHp)
             return {.outcome = Outcome::BlockedByControlImmunity};
         const int resistance = std::clamp(effects.controlResistancePct, 0, 100);
         frames = static_cast<int>(std::int64_t{frames} * (100 - resistance) / 100);

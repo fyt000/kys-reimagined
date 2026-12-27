@@ -192,4 +192,26 @@ ApplyStatusAction poisonApplication(int ticks, int damagePercent, EffectStackPol
     };
 }
 
+EffectRule hitPoisonRule(int ticks, int damagePct, std::optional<int> chancePct)
+{
+    return EffectRule{.event = EffectEvent::HitBeforeDamage,
+        .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+        .chancePct = chancePct,
+        .actions = {poisonApplication(ticks, damagePct)}};
+}
+
+EffectRule hitBleedRule(int stacks, int limit, std::optional<int> chancePct, int durationFrames)
+{
+    return EffectRule{.event = EffectEvent::DamageResolved,
+        .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+        .conditions = {EffectCheck::OwnerDealtDamage,
+            EffectCheck::AttackDamage,
+            EffectCheck::PositiveHit,
+            EffectCheck::TargetNotInvincible},
+        .chancePct = chancePct,
+        .actions = {ApplyStatusAction{.status = BattleStatusKind::Bleed, .durationFrames = durationFrames,
+            .stacks = stacks, .stack = EffectStackPolicy::AddStack, .stackLimit = limit,
+            .behavior = catalogStatusBehavior(BattleStatusKind::Bleed)}}};
+}
+
 }  // namespace KysChess

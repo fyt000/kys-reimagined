@@ -74,7 +74,7 @@ class Game
 {
 public:
     Game(Expedition expedition, const Table<Perk, int>& perks, std::span<const int> heads,
-        const Battle::BattleAttackTagConfig& tags = {});
+        const Battle::BattleAttackTagConfig& tags = {}, Techniques links = {});
     void tick(Input input);
     void choose(int card);
     bool passEquipment();

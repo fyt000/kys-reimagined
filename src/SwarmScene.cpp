@@ -781,6 +781,22 @@ UiTask<> run(UiFlow& ui)
         }
     }
     const auto content = host.contentFor(catalog);
+    Techniques links;
+    std::string trouble;
+    try
+    {
+        const auto path = chessContentRootsForDataRoot(GameUtil::PATH()).configRoot / "swarm_effects.yaml";
+        links = loadTechniques(path, content->magicEffects(), content->magics());
+    }
+    catch (const std::exception& error)
+    {
+        trouble = std::format("無法載入群俠劫戰訣。\n{}", error.what());
+    }
+    if (!trouble.empty())
+    {
+        co_await showChessMessage(ui, trouble, 22);
+        co_return;
+    }
     auto* engine = Engine::getInstance();
     const auto* display = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(engine->getWindow()));
     FrameBudget budget(display ? display->refresh_rate : 0, engine->softwareRenderer());
@@ -853,7 +869,7 @@ UiTask<> run(UiFlow& ui)
         for (;;)
         {
             start.legacy = profile->legacy;
-            Game game(start, profile->perks, assets.heads(), content->attackTags());
+            Game game(start, profile->perks, assets.heads(), content->attackTags(), links);
             co_await play(ui, game, *content, assets, budget);
             const auto reward = profile->settle(start, game.outcome(), game.fight().record);
             if (!persist(*profile))

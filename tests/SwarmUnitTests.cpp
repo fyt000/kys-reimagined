@@ -1,6 +1,10 @@
 #include "SwarmGame.h"
+#include "ChessBattleEffectParser.h"
+#include "ChessBattleEffectSemantics.h"
+#include <yaml-cpp/yaml.h>
 #include "SwarmPerformance.h"
 #include "SwarmSight.h"
+#include "SwarmWarnings.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -18,9 +22,9 @@ namespace
 {
 constexpr std::array TestHeads{5, 7, 11, 13, 21, 27, 35, 102, 250, 399, 553, 899};
 
-Enemy dummy(int serial, Pointf position)
+Enemy dummy(Combat& f, int serial, Pointf position)
 {
-    return {.position = position, .serial = serial, .radius = 12, .hp = 10000, .maxHp = 10000};
+    return {.position = position, .serial = serial, .radius = 12, .unit = &f.battle.enter(1, 10000)};
 }
 
 void takeFirstAndMove(Game& game, Input input)
@@ -28,6 +32,52 @@ void takeFirstAndMove(Game& game, Input input)
     while (game.offer()) game.choose(0);
     game.tick(input);
 }
+}
+
+TEST_CASE("Threats share their perimeter but retain different timings and afflictions", "[swarm][vfx]")
+{
+    using KysChess::BattleStatusKind;
+    Field a{.position = {}, .radius = 64, .life = 60, .hostile = true, .affliction = BattleStatusKind::Poison};
+    auto b = a;
+    std::array marks{Warning{&a}, Warning{&b}};
+    const auto trace = [&] { for (auto& mark : marks) mark.trace(marks); };
+    CHECK(marks[0].coincides(b));
+    b.position.x = 80;
+    CHECK_FALSE(marks[0].coincides(b));
+    trace();
+    CHECK(marks[0].glyph);
+    CHECK_FALSE(marks[1].glyph);
+    CHECK(marks[0].edge[0] == 0.f);
+    CHECK(marks[1].edge[Warning::Segments/2] == 0.f);
+    CHECK(marks[0].edge[Warning::Segments/2] == 1.f);
+    CHECK(marks[1].edge[0] == 1.f);
+    a.life = 2;
+    trace();
+    CHECK(marks[0].edge[0] > .8f);
+    CHECK(marks[1].edge[Warning::Segments/2] == 0.f);
+    b.affliction = BattleStatusKind::Bleed;
+    trace();
+    for (const auto& mark : marks)
+    {
+        CHECK(mark.glyph);
+        CHECK(std::ranges::all_of(mark.edge, [](float alpha) { return alpha == 1.f; }));
+    }
+}
+
+TEST_CASE("A single volley shares its local impact without hiding another attack", "[swarm][vfx]")
+{
+    Combat f({}, {});
+    f.player.cooldown.fill(100);
+    const auto blade = [&] { f.show(Visual::Impact, {10, 0}, Art::Blade, 30, 11); };
+    blade();
+    f.show(Visual::Impact, {13, 0}, Art::Blade, 30, 11);
+    CHECK(f.effects.size() == 1);
+    f.show(Visual::Impact, {90, 0}, Art::Blade, 30, 11);
+    f.show(Visual::Impact, {13, 0}, Art::Count, 30, 11);
+    CHECK(f.effects.size() == 3);
+    for (int i = 0; i < 5; ++i) f.advance();
+    blade();
+    CHECK(f.effects.size() == 4);
 }
 
 TEST_CASE("Crowded fights bound leg detail by local density independently of spawn order", "[swarm][timing]")
@@ -149,7 +199,7 @@ TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpol
     f.shoot(from, {240, 0}, 2);
     const FrameSample half{.5f};
     CHECK(half.position(f.missiles.front()).x == from.x);
-    auto enemy = dummy(7, from);
+    auto enemy = dummy(f, 7, from);
     enemy.impact = {1, 0};
     f.knockAway(enemy);
     const auto launch = f.bodies.front().height;
@@ -335,10 +385,10 @@ TEST_CASE("Swarm fog, incoming shots and moving lights share subscene occlusion"
     f.shoot(beyondWall, -closed*300, 20);
     for (int i = 0; i < 56; ++i) f.advance();
     CHECK(f.missiles.empty());
-    CHECK(f.player.hp == f.build.stats().life);
+    CHECK(f.player.unit->vitals.hp == f.build.stats().life);
     f.shoot(beyondDoor, -across*300, 20);
     for (int i = 0; i < 56; ++i) f.advance();
-    CHECK(f.player.hp == f.build.stats().life-20);
+    CHECK(f.player.unit->vitals.hp == f.build.stats().life-20);
 
     const Pointf distant{8496, -8862};
     sight.update(f.world, distant, {}, true);
@@ -419,7 +469,7 @@ TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades
 {
     Combat f({}, {});
     f.crowd.index({});
-    auto target = dummy(7, {0, 90});
+    auto target = dummy(f, 7, {0, 90});
     target.finalDamage = 32;
     target.impact = {-1,0};
     target.head = 35;
@@ -499,7 +549,7 @@ TEST_CASE("Each Swarm art evolves with its own manual and damages real targets",
         f.build.take({Gift::Inner, id(Arts[i].pair)});
         REQUIRE(f.build.evolved(art));
         for (int j = 0; j < 32; ++j)
-            f.crowd.enemies.push_back(dummy(j + 1, polar(j * .2f) * 90));
+            f.crowd.enemies.push_back(dummy(f, j + 1, polar(j * .2f) * 90));
         f.crowd.index({});
         for (int t = 0; t < ticks(2); ++t)
         {
@@ -518,7 +568,7 @@ TEST_CASE("Swarm close-range arts wait for an enemy within the actual attack rad
         CAPTURE(art);
         Combat f({}, {});
         f.build.take({Gift::Technique, id(art)});
-        f.crowd.enemies.push_back(dummy(1, {distance, 0}));
+        f.crowd.enemies.push_back(dummy(f, 1, {distance, 0}));
         f.crowd.index({});
         ++f.frame;
         f.advance();
@@ -543,7 +593,7 @@ TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[s
     f.build.take({Gift::Inner, id(Manual::Volley), ManualMax});
     f.build.take({Gift::Treasure, id(Relic::Bow)});
     for (int i = 0; i < 40; ++i)
-        f.crowd.enemies.push_back(dummy(i + 1, {float((i + 1) * 20), 0}));
+        f.crowd.enemies.push_back(dummy(f, i + 1, {float((i + 1) * 20), 0}));
     f.crowd.index({});
     f.advance();
     std::set<float> targets;
@@ -554,10 +604,11 @@ TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[s
 
 TEST_CASE("Swarm grid includes large targets across cell boundaries and negative coordinates", "[swarm]")
 {
-    Crowd crowd;
+    Combat f({}, {});
+    auto& crowd = f.crowd;
     for (int i = 0; i < Crowd::Capacity; ++i)
     {
-        auto e = dummy(i + 1, {float(i % 40 * 61 - 1250), float(i / 40 * 61 - 1250)});
+        auto e = dummy(f, i + 1, {float(i % 40 * 61 - 1250), float(i / 40 * 61 - 1250)});
         e.radius = i % 8 == 0 ? 33.f : 13.f;
         crowd.enemies.push_back(e);
     }
@@ -610,7 +661,7 @@ TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[s
         b.tick({});
     }
     CHECK(a.fight().record.kills == b.fight().record.kills);
-    CHECK(a.fight().player.hp == b.fight().player.hp);
+    CHECK(a.fight().player.unit->vitals.hp == b.fight().player.unit->vitals.hp);
     a.retreat();
     a.tick({});
     CHECK(a.outcome() == Outcome::Retreat);
@@ -622,14 +673,14 @@ TEST_CASE("Swarm damage respects invulnerability and a single revive", "[swarm]"
     f.build.take({Gift::Treasure, id(Relic::Snow)});
     f.dash();
     f.wound(1000);
-    CHECK(f.player.hp == f.build.stats().life);
-    f.player.immunity = 0;
+    CHECK(f.player.unit->vitals.hp == f.build.stats().life);
+    f.player.unit->invincible = 0;
     f.wound(1000);
     CHECK(f.player.revived);
-    CHECK(f.player.hp == f.build.stats().life / 2);
-    f.player.immunity = 0;
+    CHECK(f.player.unit->vitals.hp == f.build.stats().life / 2);
+    f.player.unit->invincible = 0;
     f.wound(1000);
-    CHECK(f.player.hp <= 0);
+    CHECK(f.player.unit->vitals.hp <= 0);
 }
 
 TEST_CASE("Swarm manuscripts change actions independently of the equipped martial arts", "[swarm]")
@@ -637,14 +688,14 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     SECTION("The bamboo counter fires only on landing and does not inflate sword statistics")
     {
         Combat f({.page = Stage::Bamboo}, {});
-        f.crowd.enemies.push_back(dummy(1, {70, 0}));
+        f.crowd.enemies.push_back(dummy(f, 1, {70, 0}));
         f.crowd.index({});
         f.advance();
         auto& target = f.crowd.enemies.front();
-        CHECK(target.hp == target.maxHp);
+        CHECK(target.unit->vitals.hp == target.unit->vitals.maxHp);
         f.player.landed = true;
         f.advance();
-        CHECK(target.hp < target.maxHp);
+        CHECK(target.unit->vitals.hp < target.unit->vitals.maxHp);
         CHECK(target.momentum.x > 0);
         CHECK(f.player.damage[id(Art::Swords)] == 0);
     }
@@ -657,14 +708,14 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
         ++f.frame;
         f.advance();
         CHECK(f.missiles.size() == 12);
-        CHECK(std::ranges::all_of(f.missiles, &Missile::secondary));
+        CHECK(std::ranges::none_of(f.missiles, &KysChess::Battle::BattleContactCast::valid, &Missile::cast));
     }
     SECTION("The summit page adds three pierces to normal attacks")
     {
         Combat base({}, {}), page({.page = Stage::Summit}, {});
         for (auto* f : {&base, &page})
         {
-            f->crowd.enemies.push_back(dummy(1, {160, 0}));
+            f->crowd.enemies.push_back(dummy(*f, 1, {160, 0}));
             f->crowd.index({});
             f->advance();
             REQUIRE(f->missiles.size() == 1);
@@ -674,31 +725,32 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     SECTION("Snow freezes foot soldiers and cancels nearby incoming shots only")
     {
         Combat f({.page = Stage::Snow}, {});
-        f.crowd.enemies = {dummy(1, {100, 0}), dummy(2, {-90, 0}), dummy(3, {400, 0})};
-        f.crowd.enemies[1].kind = Kind::Elite;
+        f.spawn({.position = {100, 0}, .serial = 1, .radius = 12}, 10000);
+        f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Elite, .radius = 12}, 10000);
+        f.spawn({.position = {400, 0}, .serial = 3, .radius = 12}, 10000);
         f.crowd.index({});
         for (auto x : {14.f, 120.f, 320.f}) f.shoot({x, 0}, {-60, 0}, 10);
         f.advance();
-        CHECK(f.crowd.enemies[0].frozen == ticks(1));
-        CHECK_FALSE(f.crowd.enemies[1].frozen);
-        CHECK_FALSE(f.crowd.enemies[2].frozen);
+        CHECK(f.crowd.enemies[0].unit->status.remainingFrames(KysChess::BattleStatusKind::Ice) == ticks(1));
+        CHECK_FALSE(f.crowd.enemies[1].unit->status.remainingFrames(KysChess::BattleStatusKind::Ice));
+        CHECK_FALSE(f.crowd.enemies[2].unit->status.remainingFrames(KysChess::BattleStatusKind::Ice));
         CHECK(std::ranges::count(f.missiles, Art::Count, &Missile::art) == 1);
     }
     SECTION("The sanctuary page heals and burns only below half life")
     {
         Combat f({.page = Stage::Sanctum}, {});
         f.frame = ticks(3);
-        f.player.hp /= 2;
-        const auto half = f.player.hp;
+        f.player.unit->vitals.hp /= 2;
+        const auto half = f.player.unit->vitals.hp;
         f.advance();
-        CHECK(f.player.hp == half);
-        --f.player.hp;
+        CHECK(f.player.unit->vitals.hp == half);
+        --f.player.unit->vitals.hp;
         f.frame += ticks(3);
-        f.crowd.enemies.push_back(dummy(1, {100, 0}));
+        f.crowd.enemies.push_back(dummy(f, 1, {100, 0}));
         f.crowd.index({});
         f.advance();
-        CHECK(f.player.hp == half + 3);
-        CHECK(f.crowd.enemies.front().hp < 10000);
+        CHECK(f.player.unit->vitals.hp == half + 3);
+        CHECK(f.crowd.enemies.front().unit->vitals.hp < 10000);
         CHECK(f.player.damage[id(Art::Flames)] == 0);
     }
     SECTION("Palace mastery still requires the correct manual")
@@ -751,12 +803,12 @@ TEST_CASE("Swarm enemy warnings survive saturated ground effects and relic hits 
     for (int i = 0; i < 300; ++i) f.dash();
     f.hazard({}, 80, 1, 15);
     REQUIRE(f.fields.back().hostile);
-    f.player.immunity = 0;
-    f.crowd.enemies.push_back(dummy(1, {100, 0}));
+    f.player.unit->invincible = 0;
+    f.crowd.enemies.push_back(dummy(f, 1, {100, 0}));
     f.crowd.index({});
     f.advance();
-    CHECK(f.player.hp == f.build.stats().life - 15);
-    CHECK(f.crowd.enemies.front().hp < 10000);
+    CHECK(f.player.unit->vitals.hp == f.build.stats().life - 15);
+    CHECK(f.crowd.enemies.front().unit->vitals.hp < 10000);
     CHECK(f.player.damage[id(Art::Venom)] == 0);
 }
 
@@ -871,7 +923,7 @@ TEST_CASE("Swarm can end in defeat from incoming attacks without a retreat", "[s
     while (game.outcome() == Outcome::Playing && game.fight().frame < ticks(60))
         takeFirstAndMove(game, {});
     REQUIRE(game.outcome() == Outcome::Defeat);
-    CHECK(game.fight().player.hp <= 0);
+    CHECK(game.fight().player.unit->vitals.hp <= 0);
     const auto frame = game.fight().frame;
     game.tick({{1, 0}, true});
     CHECK(game.fight().frame == frame);
@@ -932,8 +984,10 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
             CHECK(champion->head == Champions[champion->style].head);
             CHECK(champion->style == game.championStyle(f.record.seconds));
         }
-        takeFirstAndMove(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35});
+        takeFirstAndMove(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35,
+            f.player.held != Counter::Count});
     }
+    CHECK(f.returns > 0);
     CHECK(arrivals == std::set<int>{45, 90, 135});
     CHECK(styles.size() == Champions.size());
     CHECK(f.record.champions == 3);
@@ -1020,4 +1074,639 @@ TEST_CASE("Swarm profiles carry discoveries, one-time awards and training across
     std::ofstream(path) << "{broken";
     CHECK_FALSE(loadProfile(path));
     std::filesystem::remove(path);
+}
+
+TEST_CASE("Local contacts share chess health, phase floors, status ticks and attribution", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    using namespace KysChess::Battle;
+    BattleContactSession session(2, 531);
+    auto& source = session.enter(0, 200);
+    auto& target = session.enter(1, 1000);
+    const EffectSourceBinding venom{EffectSourceKind::Magic, 301, source.id, source.team};
+    const EffectSourceBinding blade{EffectSourceKind::Magic, 302, source.id, source.team};
+    session.bind(venom, hitPoisonRule(2, 10));
+    session.bind(blade, hitBleedRule(1, 2, {}, 30));
+    const auto cast = session.cast(source, 301, target.id);
+    SECTION("Only the casting skill is credited and a poison tick never repeats an on-hit effect")
+    {
+        const auto hit = session.hit(target, {.cast = cast, .power = 100});
+        CHECK(hit.result.finalHpDamage == 100);
+        REQUIRE(target.status.has(BattleStatusKind::Poison));
+        CHECK_FALSE(target.status.has(BattleStatusKind::Bleed));
+        for (int i = 1; i < CanonicalPoisonIntervalFrames; ++i) CHECK(session.advance().empty());
+        const auto ticks = session.advance();
+        REQUIRE(ticks.size() == 1);
+        CHECK(ticks.front().source == venom);
+        CHECK(ticks.front().result.damageKind == BattleDamageKind::Poison);
+        CHECK(ticks.front().result.finalHpDamage == 90);
+        CHECK(target.vitals.hp == 810);
+        REQUIRE(target.status.find(BattleStatusKind::Poison));
+        CHECK(target.status.find(BattleStatusKind::Poison)->stacks == 1);
+        for (int i = 1; i < CanonicalPoisonIntervalFrames; ++i) CHECK(session.advance().empty());
+        REQUIRE(session.advance().size() == 1);
+        CHECK(target.vitals.hp == 729);
+        CHECK(target.status.statuses.empty());
+    }
+    SECTION("Life shields precede the floor and a timed bleed uses a single cadence")
+    {
+        const auto cut = session.cast(source, 302, target.id);
+        target.setShield(50);
+        auto blocked = session.hit(target, {.cast = cut, .power = 25});
+        CHECK(blocked.result.shieldAbsorbed == 25);
+        CHECK(blocked.result.finalHpDamage == 0);
+        CHECK(target.status.statuses.empty());
+        auto first = session.hit(target, {.cast = cut, .power = 35});
+        CHECK(first.result.shieldAbsorbed == 25);
+        CHECK(first.result.finalHpDamage == 10);
+        REQUIRE(target.status.has(BattleStatusKind::Bleed));
+        CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
+        for (int i = 0; i < 6; ++i) CHECK(session.advance().empty());
+        session.hit(target, {.cast = cut, .power = 20});
+        session.hit(target, {.cast = cut, .power = 20});
+        REQUIRE(target.status.find(BattleStatusKind::Bleed));
+        CHECK(target.status.find(BattleStatusKind::Bleed)->stacks == 2);
+        for (int i = 0; i < 3; ++i) CHECK(session.advance().empty());
+        target.damage.minimumHp = 945;
+        const auto periodic = session.advance();
+        REQUIRE(periodic.size() == 1);
+        CHECK(periodic.front().source == blade);
+        CHECK(periodic.front().result.finalHpDamage == 5);
+        CHECK(target.vitals.hp == 945);
+        target.invincible = 12;
+        for (int i = 0; i < 10; ++i) session.advance();
+        CHECK(target.vitals.hp == 945);
+        session.cleanse(target);
+        CHECK(target.status.statuses.empty());
+        CHECK(target.invincible == 2);
+    }
+    SECTION("An interleaved return hit cannot spend a mark twice, even across frames")
+    {
+        const auto returning = cast;
+        const auto mark = [&]() {
+            BattleStatusSystem::apply(target, {.status = BattleStatusKind::Exposed, .durationFrames = 15}, {});
+        };
+        mark();
+        CHECK(session.hit(target, {.cast = cast, .power = 5}).criticalMultiplier == 200);
+        CHECK_FALSE(target.status.has(BattleStatusKind::Exposed));
+        const auto other = session.cast(source, 303, target.id);
+        session.hit(target, {.cast = other, .power = 5});
+        session.advance();
+        mark();
+        CHECK(session.hit(target, {.cast = returning, .power = 5}).criticalMultiplier == 0);
+        CHECK(target.status.has(BattleStatusKind::Exposed));
+        const auto next = session.cast(source, 301, target.id);
+        CHECK(session.hit(target, {.cast = next, .power = 5}).criticalMultiplier == 200);
+        session.retire(target);
+        auto& replacement = session.enter(1, 100);
+        BattleStatusSystem::apply(replacement, {.status = BattleStatusKind::Exposed, .durationFrames = 15}, {});
+        CHECK(session.hit(replacement, {.cast = returning, .power = 5}).criticalMultiplier == 200);
+    }
+    SECTION("A recycled target loses timed damage modifiers without clearing the source's buffs")
+    {
+        const EffectSourceBinding curse{EffectSourceKind::Magic, 303, source.id, source.team};
+        const auto modifier = [](DamageModifierPerspective side, int amount) {
+            return ModifyDamageAction{.perspective = side, .stage = DamageModifierStage::Final,
+                .channel = DamageChannel::All, .amount = {.flat = amount},
+                .operation = DamageModifierOperation::FlatAdd, .durationFrames = 60};
+        };
+        session.bind(curse, {.id = EffectRuleId{4}, .event = EffectEvent::HitBeforeDamage,
+            .selector = {EffectSelectorKind::Self}, .actions = {modifier(DamageModifierPerspective::Outgoing, 3)}});
+        session.bind(curse, {.id = EffectRuleId{5}, .event = EffectEvent::HitBeforeDamage,
+            .selector = {EffectSelectorKind::HitTarget}, .actions = {modifier(DamageModifierPerspective::Incoming, 7)}});
+        session.hit(target, {.cast = session.cast(source, 303, target.id), .power = 5});
+        const auto strike = [&]() { return session.hit(target, {.cast = session.singleHit(source), .power = 10}); };
+        CHECK(strike().result.finalHpDamage == 20);
+        session.retire(target);
+        REQUIRE(&session.enter(1, 100) == &target);
+        CHECK(strike().result.finalHpDamage == 13);
+        for (int i = 0; i < 60; ++i) session.advance();
+        CHECK(strike().result.finalHpDamage == 10);
+    }
+    SECTION("Recycled identities lose the previous occupant's effects and defenses")
+    {
+        session.hit(target, {.cast = cast, .power = 1});
+        target.invincible = 90;
+        target.setShield(82);
+        target.damage.minimumHp = 120;
+        const auto id = target.id;
+        session.retire(target);
+        auto& next = session.enter(1, 45);
+        CHECK(next.id == id);
+        CHECK(next.shield == 0);
+        CHECK(next.invincible == 0);
+        CHECK(next.damage.minimumHp == 0);
+        CHECK(next.status.statuses.empty());
+        for (int i = 0; i < 60; ++i) CHECK(session.advance().empty());
+        CHECK(next.vitals.hp == 45);
+    }
+}
+
+TEST_CASE("Swarm compiles named chess effects and unlocks linked upgrades once", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    std::vector<ChessMagicEffectDefinition> catalog;
+    REQUIRE(parseMagicEffects(YAML::Load(R"(
+絕招:
+  - 武功: 47
+    名稱: 試劍
+    效果:
+      - {類型: 御劍護身, 減傷百分比: 50, 持續幀數: 40}
+  - 武功: 26
+    名稱: 試掌
+    效果:
+      - {類型: 出招疊加增傷減傷, 每次層數: 1, 層數上限: 2, 每層增傷百分比: 20, 每層承傷百分比: -10}
+)"), catalog, "試招", {}));
+    CHECK_THROWS(parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試劍, 武功: 47, 沿用: 御劍護身}
+  - {名稱: 再試, 武功: 47, 重數: 2, 沿用: 御劍護身}
+)"), catalog));
+    auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 劍意, 武功: 47, 沿用: 御劍護身}
+  - {名稱: 戰意, 武功: 26, 重數: 2, 沿用: 出招疊加增傷減傷}
+  - 名稱: 劍毒
+    武功: 47
+    同修: 3
+    效果: [{類型: 命中施毒, 中毒次數: 2, 生命傷害百分比: 5}]
+  - 名稱: 雙燕
+    武功: 47
+    分支: 雙燕
+    心法: 67
+    絕學: true
+    效果: [{類型: 命中單體破綻, 持續幀數: 50}]
+)"), catalog);
+    links.disciplines[id(Art::Swords)] = 2;
+    REQUIRE(links.skills.size() == 4);
+    CHECK(links.skills[0].rules.front().id == catalog.front().rules.front().id);
+    CHECK(links.skills[0].description.contains("自身下次直接承傷-50%"));
+    const auto& guard = catalog.front().effects.front();
+    CHECK(guard->describe(EffectDescriptionStyle::Compact).contains("御劍友軍"));
+    const auto solo = EffectDescriptionContext::solo(EffectDescriptionStyle::Compact);
+    CHECK(guard->describe(solo.withStyle(EffectDescriptionStyle::Full)).contains("自身獲得一層劍意護身"));
+    Combat f({.hero = Hero::Swordsman}, {}, {}, links);
+    f.spawn({.position = {70, 0}, .serial = 1, .radius = 12}, 5000);
+    auto& hero = *f.player.unit;
+    auto& target = *f.crowd.enemies.front().unit;
+    f.crowd.index({});
+    f.advance();
+    REQUIRE(hero.status.has(BattleStatusKind::SwordGuard));
+    CHECK(hero.status.remainingFrames(BattleStatusKind::SwordGuard) == 40);
+    REQUIRE(f.wound(20));
+    CHECK(hero.vitals.hp == hero.vitals.maxHp - 10);
+    CHECK_FALSE(hero.status.has(BattleStatusKind::SwordGuard));
+    REQUIRE_FALSE(f.missiles.empty());
+    const auto sword = f.missiles.front().cast;
+    REQUIRE(sword.valid());
+    CHECK(sword.provenance().magicId == Arts[id(Art::Swords)].magic);
+    f.battle.hit(target, {.cast = sword, .power = 20});
+    CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
+    f.build.take({Gift::Technique, id(Art::Venom)});
+    f.build.take({Gift::Technique, id(Art::Dragon)});
+    f.refreshBuild();
+    f.refreshBuild();
+    const auto palm = [&] { return f.battle.cast(hero, Arts[id(Art::Dragon)].magic, target.id); };
+    f.battle.hit(target, {.cast = palm(), .power = 10});
+    CHECK_FALSE(hero.status.has(BattleStatusKind::BattleSpirit));
+    CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
+    f.battle.hit(target, {.cast = sword, .power = 10});
+    REQUIRE(target.status.has(BattleStatusKind::Poison));
+    CHECK_FALSE(links.skills.back().unlocked(f.build));
+    f.build.take({Gift::Technique, id(Art::Dragon)});
+    f.refreshBuild();
+    auto bonus = f.battle.hit(target, {.cast = palm(), .power = 100});
+    CHECK(bonus.result.finalHpDamage == 120);
+    palm();
+    palm();
+    REQUIRE(hero.status.find(BattleStatusKind::BattleSpirit));
+    CHECK(hero.status.find(BattleStatusKind::BattleSpirit)->stacks == 2);
+    f.build.take({Gift::Technique, id(Art::Swords), ArtMax - 1});
+    f.build.take({Gift::Form, id(Art::Swords), id(Form::Second)});
+    CHECK_FALSE(links.skills.back().unlocked(f.build));
+    f.build.take({Gift::Inner, id(Manual::Haste)});
+    REQUIRE(links.skills.back().unlocked(f.build));
+    f.refreshBuild();
+    f.battle.hit(target, {.cast = sword, .power = 10});
+    REQUIRE(target.status.has(BattleStatusKind::Exposed));
+    const auto crit = f.battle.hit(target, {.cast = palm(), .power = 100});
+    CHECK(crit.criticalMultiplier == 200);
+    CHECK(crit.result.finalHpDamage == 280);
+    CHECK_FALSE(target.status.has(BattleStatusKind::Exposed));
+}
+
+TEST_CASE("Swarm shield wording and recipients agree for a solo caster", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    const auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - 名稱: 護心
+    武功: 109
+    效果: [{類型: 機率出招全隊護盾, 機率百分比: 100, 護盾點數: 8}]
+)"), {});
+    REQUIRE(links.skills.size() == 1);
+    CHECK(links.skills.front().description == "出招時有100%機率讓自身的護盾至少達到8點");
+    Combat f({.hero = Hero::Wanderer}, {}, {}, links);
+    f.spawn({.serial = 1, .radius = 12}, 100);
+    auto& hero = *f.player.unit;
+    const auto& target = *f.crowd.enemies.front().unit;
+    f.battle.cast(hero, 109, target.id);
+    CHECK(hero.shield == 8);
+    CHECK(target.shield == 0);
+    const auto changes = f.battle.changes();
+    REQUIRE(changes.size() == 1);
+    CHECK(changes.front().kind == Battle::BattleContactChange::Kind::Protected);
+    CHECK(changes.front().unitId == hero.id);
+    hero.setShield(13);
+    f.battle.cast(hero, 109, target.id);
+    CHECK(hero.shield == 13);
+    CHECK(f.battle.changes().empty());
+}
+
+TEST_CASE("Swarm boss control immunity survives attribute refreshes and poison damage", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    using namespace KysChess::Battle;
+    const auto rules = parseTechniques(YAML::Load(R"(
+戰訣:
+  - 名稱: 試招
+    武功: 109
+    效果:
+      - {類型: 命中眩暈, 持續幀數: 15}
+      - {類型: 命中冰封, 持續幀數: 15}
+      - {類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 2}
+)"), {});
+    Combat f({.hero = Hero::Wanderer}, {}, {}, rules);
+    f.spawn({.serial = 1, .kind = Kind::Boss, .radius = 24}, 3000);
+    auto& boss = *f.crowd.enemies.front().unit;
+    const auto strike = [&](BattleRuntimeUnitRecord& target) {
+        auto cast = f.battle.cast(*f.player.unit, 109, target.id);
+        f.battle.hit(target, {.cast = cast, .power = 20});
+    };
+    strike(boss);
+    CHECK_FALSE(boss.controlled());
+    REQUIRE(boss.status.has(BattleStatusKind::Poison));
+    auto events = f.battle.changes();
+    CHECK(std::ranges::count(events, BattleContactChange::Kind::Protected, &BattleContactChange::kind) == 2);
+    CHECK(std::ranges::count(events, BattleContactChange::Kind::Applied, &BattleContactChange::kind) == 1);
+    for (int i = 0; i < CanonicalPoisonIntervalFrames; ++i) f.beginStep();
+    REQUIRE(boss.vitals.hp < 2980);
+    strike(boss);
+    CHECK_FALSE(boss.controlled());
+    f.battle.retire(boss);
+    f.crowd.enemies.clear();
+    f.spawn({.serial = 2, .kind = Kind::Foot, .radius = 12}, 1000);
+    auto& foot = *f.crowd.enemies.front().unit;
+    strike(foot);
+    CHECK(foot.controlled());
+    CHECK(foot.status.has(BattleStatusKind::Ice));
+    CHECK(foot.status.has(BattleStatusKind::Stun));
+    CHECK(foot.status.has(BattleStatusKind::Poison));
+    CHECK(f.battle.changes().size() == 3);
+    strike(foot);
+    CHECK(f.battle.changes().empty());
+}
+
+TEST_CASE("Simultaneous periodic hits cannot skip a Swarm boss phase", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    Combat f({}, {});
+    f.spawn({.position = {120, 0}, .serial = 5, .kind = Kind::Boss, .radius = 24}, 3000);
+    auto& boss = f.crowd.enemies.front();
+    auto& target = *boss.unit;
+    auto& hero = *f.player.unit;
+    const auto venom = Arts[id(Art::Venom)].magic, blade = Arts[id(Art::Blade)].magic;
+    f.battle.bind({EffectSourceKind::Magic, venom, hero.id, hero.team}, hitPoisonRule(4, 10));
+    f.battle.bind({EffectSourceKind::Magic, blade, hero.id, hero.team}, hitBleedRule(1, 3, {}, 120));
+    f.battle.hit(target, {.cast = f.battle.cast(hero, venom, target.id), .power = 1});
+    f.battle.hit(target, {.cast = f.battle.cast(hero, blade, target.id), .power = 1});
+    const auto step = [&] { ++f.frame; f.beginStep(); };
+    for (int i = 1; i < CanonicalPoisonIntervalFrames; ++i) step();
+    CHECK(boss.phase == 0);
+    REQUIRE(target.status.has(BattleStatusKind::Bleed));
+    REQUIRE(target.status.has(BattleStatusKind::Poison));
+    target.vitals.hp = 2010;
+    const int before = f.player.damage[id(Art::Blade)] + f.player.damage[id(Art::Venom)];
+    step();
+    CHECK(boss.phase == 1);
+    CHECK(target.damage.minimumHp == 1000);
+    CHECK(target.vitals.hp == 2000);
+    CHECK(f.player.damage[id(Art::Blade)] + f.player.damage[id(Art::Venom)] == before + 10);
+    REQUIRE(target.invincible > CanonicalPoisonIntervalFrames);
+    for (int i = 0; i < CanonicalPoisonIntervalFrames; ++i) step();
+    CHECK(boss.phase == 1);
+    CHECK(target.vitals.hp == 2000);
+}
+
+TEST_CASE("A paired damage bonus applies to its own art against poisoned targets", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    const auto rules = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試毒, 武功: 3, 效果: [{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 1}]}
+  - {名稱: 試火, 武功: 66, 同修: 3, 效果: [{類型: 對中毒敵人增傷, 百分比: 50}]}
+)"), {});
+    Combat f({}, {}, {}, rules);
+    f.build.take({Gift::Technique, id(Art::Flames)});
+    f.build.take({Gift::Technique, id(Art::Venom)});
+    f.refreshBuild();
+    auto& target = f.battle.enter(1, 10000);
+    const auto strike = [&](int skill) {
+        const auto cast = f.battle.cast(*f.player.unit, skill, target.id);
+        return f.battle.hit(target, {.cast = cast, .power = 100}).result.finalHpDamage;
+    };
+    CHECK(strike(66) == 100);
+    CHECK(strike(3) == 100);
+    REQUIRE(target.status.has(BattleStatusKind::Poison));
+    CHECK(strike(66) == 150);
+    CHECK(strike(67) == 100);
+    CHECK(strike(3) == 100);
+    f.battle.cleanse(target);
+    CHECK(strike(66) == 100);
+}
+
+TEST_CASE("Swarm equipment binds only its current grade and preserves applied effects", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    const auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+行裝:
+  - 裝備: 40
+    效果: [{類型: 絕招暴擊施毒, 中毒次數: 3, 生命傷害百分比: 品階數值}]
+  - 珍寶: 34
+    效果: [{類型: 暴擊禁療減速, 持續幀數: 45}]
+  - 套裝: 寒江
+    件數: 2
+    效果: [{類型: 暴擊禁療減速, 持續幀數: 80}]
+)"), {});
+    Combat f({}, {}, {}, links);
+    auto& hero = *f.player.unit;
+    auto& target = f.battle.enter(1, 10000);
+    const auto attack = [&](int crit = 100, int skill = 109) {
+        const auto cast = f.battle.singleHit(hero, skill);
+        return f.battle.hit(target, {.cast = cast, .power = 5, .criticalChancePct = crit});
+    };
+    f.build.take({Gift::Gear, id(Gear::Snake), 1});
+    f.build.take({Gift::Treasure, id(Relic::Needle)});
+    f.refreshBuild();
+    f.refreshBuild();
+
+    SECTION("Only a direct critical martial hit triggers the weapon")
+    {
+        CHECK(attack(0).criticalMultiplier == 0);
+        CHECK(target.status.statuses.empty());
+        CHECK(attack(100, -1).criticalMultiplier == 200);
+        CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
+        CHECK(target.status.remainingFrames(BattleStatusKind::ColdPoison) == 45);
+        attack();
+        const auto* poison = target.status.find(BattleStatusKind::Poison);
+        REQUIRE(poison);
+        CHECK(poison->source.binding.kind == EffectSourceKind::Equipment);
+        CHECK(poison->source.binding.sourceId == 40);
+        CHECK(Battle::poisonDamagePercent(poison->behavior) == 2);
+        for (int i = 0; i < CanonicalPoisonIntervalFrames; ++i) f.battle.advance();
+        CHECK(target.status.remainingFrames(BattleStatusKind::ColdPoison) == 45 - CanonicalPoisonIntervalFrames);
+        CHECK(target.status.find(BattleStatusKind::Poison)->stacks == 2);
+    }
+
+    SECTION("Tempering or removing a weapon does not rewrite an existing poison")
+    {
+        attack();
+        f.build.take({Gift::Temper, id(Gear::Snake), 3});
+        f.refreshBuild();
+        auto strength = [&] {
+            const auto* poison = target.status.find(BattleStatusKind::Poison);
+            REQUIRE(poison);
+            return Battle::poisonDamagePercent(poison->behavior);
+        };
+        CHECK(strength() == 2);
+        attack();
+        CHECK(strength() == 4);
+        f.build.remove(Slot::Weapon);
+        f.refreshBuild();
+        for (int i = 0; i < CanonicalPoisonIntervalFrames; ++i) f.battle.advance();
+        CHECK(strength() == 4);
+        f.battle.cleanse(target);
+        attack();
+        CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
+        CHECK(target.status.has(BattleStatusKind::ColdPoison));
+    }
+
+    SECTION("Changing a set removes the set trigger and retains the relic")
+    {
+        f.build.take({Gift::Gear, id(Gear::Moon), 2});
+        f.build.take({Gift::Gear, id(Gear::Fur), 1});
+        f.refreshBuild();
+        attack();
+        CHECK(target.status.remainingFrames(BattleStatusKind::ColdPoison) == 80);
+        CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
+        f.build.remove(Slot::Coat);
+        f.refreshBuild();
+        f.battle.cleanse(target);
+        attack();
+        CHECK(target.status.remainingFrames(BattleStatusKind::ColdPoison) == 45);
+    }
+}
+
+TEST_CASE("Only the item emitting a cloud can apply its configured poison", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+行裝:
+  - 珍寶: 25
+    觸發: 毒霧
+    效果: [{類型: 命中施毒, 中毒次數: 2, 生命傷害百分比: 4}]
+  - 套裝: 百花
+    件數: 3
+    觸發: 毒霧
+    效果: [{類型: 命中施毒, 中毒次數: 5, 生命傷害百分比: 3}]
+)"), {});
+    Combat f({}, {}, {}, std::move(links));
+    for (auto gear : {Gear::Snake, Gear::Mercy, Gear::Needles})
+        f.build.take({Gift::Gear, id(gear), 1});
+    f.build.take({Gift::Treasure, id(Relic::Gourd)});
+    f.refreshBuild();
+    const Pointf other{285, 0};
+    f.crowd.enemies.push_back(dummy(f, 1, {}));
+    f.crowd.enemies.push_back(dummy(f, 2, other));
+    f.crowd.index({});
+    f.player.cooldown.fill(90);
+    f.dash();
+    f.spill(other, Art::Venom);
+    f.advance();
+    const auto* gourd = f.crowd.enemies[0].unit->status.find(BattleStatusKind::Poison);
+    const auto* set = f.crowd.enemies[1].unit->status.find(BattleStatusKind::Poison);
+    REQUIRE(gourd);
+    REQUIRE(set);
+    CHECK(gourd->source.binding.kind == EffectSourceKind::Equipment);
+    CHECK(gourd->source.binding.sourceId == 25);
+    CHECK(gourd->stacks == 2);
+    CHECK(Battle::poisonDamagePercent(gourd->behavior) == 4);
+    CHECK(set->source.binding.kind == EffectSourceKind::EquipmentSynergy);
+    CHECK(set->source.binding.sourceId == id(Suit::Venom));
+    CHECK(set->stacks == 5);
+    CHECK(Battle::poisonDamagePercent(set->behavior) == 3);
+    CHECK(f.player.damage[id(Art::Venom)] == 0);
+    auto& untouched = f.battle.enter(1, 1000);
+    f.battle.hit(untouched, {.cast = f.battle.singleHit(*f.player.unit, 109), .power = 10});
+    CHECK(untouched.status.statuses.empty());
+    const auto gourdSource = gourd->source.binding, setSource = set->source.binding;
+    for (int i = 0; i < CanonicalPoisonIntervalFrames-1; ++i) f.battle.advance();
+    const auto ticks = f.battle.advance();
+    REQUIRE(ticks.size() == 2);
+    CHECK(std::ranges::any_of(ticks, [&](const auto& tick) { return tick.source == gourdSource; }));
+    CHECK(std::ranges::any_of(ticks, [&](const auto& tick) { return tick.source == setSource; }));
+}
+
+TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    const auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+毒陣:
+  - {類型: 命中造成傷害施毒, 中毒次數: 4, 生命傷害百分比: 3}
+血陣:
+  - {類型: 命中限時流血, 持續幀數: 60, 層數: 1, 目標層數上限: 2}
+)"), {});
+    Combat f({}, {}, {}, links);
+    auto& hero = *f.player.unit;
+    const auto poison = [&] { return f.wound(10, Counter::Quake, BattleStatusKind::Poison); };
+    const auto step = [&] { ++f.frame; f.beginStep(); };
+
+    SECTION("A completely shielded hit has no poison or health loss")
+    {
+        f.build.take({Gift::Inner, id(Manual::Tenacity), 2});
+        f.refreshBuild();
+        CHECK(hero.shield == 12);
+        CHECK_FALSE(poison());
+        CHECK(hero.shield > 0);
+        CHECK(hero.shield < 12);
+        CHECK(hero.vitals.hp == hero.vitals.maxHp);
+        CHECK(hero.status.statuses.empty());
+        const auto remaining = hero.shield;
+        while (f.frame < ticks(8) - 1) step();
+        CHECK(hero.shield == remaining);
+        step();
+        CHECK(hero.shield == 12);
+    }
+    SECTION("Shield grants and breaks play once, partial absorption only changes the badge")
+    {
+        f.build.take({Gift::Inner, id(Manual::Tenacity), 2});
+        f.refreshBuild();
+        const auto guard = f.player.cues.primary(f.frame);
+        REQUIRE(guard);
+        CHECK(guard->clip == BattleCommonVfx::StatusGuard);
+        while (f.frame < guard->durationFrames) step();
+        CHECK_FALSE(f.player.cues.primary(f.frame));
+        CHECK_FALSE(f.wound(5));
+        CHECK(hero.shield > 0);
+        CHECK_FALSE(f.player.cues.primary(f.frame));
+        while (hero.invincible) step();
+        CHECK(f.wound(23));
+        const auto broken = f.player.cues.primary(f.frame);
+        REQUIRE(broken);
+        CHECK(broken->clip == BattleCommonVfx::StatusBreak);
+        CHECK(hero.shield == 0);
+        for (int i = 0; i < broken->durationFrames; ++i) step();
+        CHECK_FALSE(f.player.cues.primary(f.frame));
+        CHECK(f.effects.empty());
+    }
+    SECTION("Dash status protection spends only the blocked duration")
+    {
+        f.build.take({Gift::Treasure, id(Relic::Robe)});
+        f.dash();
+        CHECK_FALSE(poison());
+        CHECK(hero.status.statusShield == 90);
+        while (hero.invincible) step();
+        CHECK(f.wound(10, Counter::Quake, BattleStatusKind::Bleed));
+        CHECK(hero.status.statusShield == 30);
+        CHECK_FALSE(hero.status.has(BattleStatusKind::Bleed));
+        while (hero.invincible) step();
+        CHECK(poison());
+        CHECK(hero.status.statusShield == 0);
+        CHECK(hero.status.remainingFrames(BattleStatusKind::Poison) == 4 * CanonicalPoisonIntervalFrames - 30);
+    }
+    SECTION("Medicine clears adverse statuses while retaining beneficial ones")
+    {
+        CHECK(poison());
+        CHECK(hero.status.has(BattleStatusKind::Poison));
+        CHECK_FALSE(hero.status.has(BattleStatusKind::Bleed));
+        const int grace = hero.invincible;
+        REQUIRE(grace > 0);
+        f.medicine(2);
+        CHECK(hero.status.statuses.empty());
+        CHECK(hero.invincible == grace);
+        const auto hp = hero.vitals.hp;
+        for (int i = 0; i < 5 * CanonicalPoisonIntervalFrames; ++i) step();
+        CHECK(hero.vitals.hp == hp);
+        CHECK_FALSE(hero.invincible);
+    }
+}
+
+TEST_CASE("Swarm hero movement and cooldowns follow the shared control clock", "[swarm][battle][contacts]")
+{
+    using namespace KysChess;
+    auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+毒陣:
+  - {類型: 命中眩暈, 持續幀數: 2}
+  - {類型: 命中禁療減速, 持續幀數: 3}
+)"), {});
+    Game game({.seed = 124}, {}, TestHeads, {}, std::move(links));
+    auto& f = const_cast<Combat&>(game.fight());
+    auto& player = f.player;
+    const auto start = player.position;
+    const auto step = f.build.stats().speed / TickRate;
+    player.cooldown.fill(5);
+    player.held = Counter::Edge;
+    f.missiles.push_back({start, {4, 0}, Art::Swords, 10, 3, 50, 1});
+    REQUIRE(f.wound(1, Counter::Quake, BattleStatusKind::Poison));
+    REQUIRE(player.unit->controlled());
+    game.tick({{1, 0}, true, true});
+    CHECK(player.position.x == start.x);
+    CHECK(player.dash == 0);
+    CHECK(player.held == Counter::Edge);
+    CHECK(player.cooldown[id(Art::Fist)] == 5);
+    REQUIRE(f.missiles.size() == 1);
+    CHECK(f.missiles.front().position.x == start.x + 4);
+    game.tick({{1, 0}});
+    CHECK_FALSE(player.unit->controlled());
+    CHECK(player.cooldown[id(Art::Fist)] == 4);
+    CHECK(std::abs(player.position.x - start.x - step * .75f) < .001f);
+    const auto slowed = player.position;
+    game.tick({{1, 0}});
+    CHECK(std::abs(player.position.x - slowed.x - step) < .001f);
+}
+
+TEST_CASE("Swarm technique configuration rejects unusable definitions", "[swarm][contacts]")
+{
+    using namespace KysChess;
+    const auto valid = "戰訣: [{名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}]\n";
+    for (const auto field : {
+        "毒陣: [{類型: 出招淨化自身}]",
+        "血陣: [{類型: 出招淨化自身}]",
+        "行裝: [{珍寶: 25, 觸發: 毒霧, 效果: [{類型: 出招淨化自身}]}]",
+        "行裝: [{珍寶: 34, 觸發: 毒霧, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}]"})
+    {
+        CAPTURE(field);
+        REQUIRE_THROWS(parseTechniques(YAML::Load(std::string(valid) + field), {}));
+    }
+    for (const auto entry : {
+        "{名稱: 錯, 武功: 47, 沿用: 御劍護身}",
+        "{名稱: 錯, 武功: 47, 同修: 47, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
+        "{名稱: 錯, 武功: 47, 重數: 0, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
+        "{名稱: 錯, 武功: 47, 分支: 錯, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
+        "{名稱: 錯, 武功: 47, 效果: [{類型: 出招全體眩暈, 持續幀數: 10}]}",
+        "{名稱: 錯, 武功: 47, 效果: [{類型: 命中限時流血, 持續幀數: 12, 層數: 4, 目標層數上限: 1}]}",
+        "{名稱: 錯, 武功: 47, 效果: [{類型: 命中施毒, 中毒次數: 3}]}",
+        "{名稱: 錯, 武功: 47, 效果: []}"})
+    {
+        CAPTURE(entry);
+        REQUIRE_THROWS(parseTechniques(YAML::Load(std::format("戰訣: [{}]", entry)), {}));
+    }
 }

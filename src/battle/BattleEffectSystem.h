@@ -70,6 +70,8 @@ struct EffectUnitSnapshot
 struct BattleEffectReadView
 {
     std::span<const EffectUnitSnapshot> units;
+    // A local event has only participants as both candidates and status observers.
+    bool participantsOnly{};
 
     const EffectUnitSnapshot* findUnit(int unitId) const;
 };
@@ -143,6 +145,7 @@ struct DamageEventData
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     bool blocked = false;
     bool killed = false;
+    bool critical{};
 };
 
 struct CastAggregateEventData
@@ -383,6 +386,8 @@ struct BoundEffectRule
     std::uint32_t order{ };
     std::optional<BattleCastId> castScope;
     EffectRuleRuntimeState runtime{ };
+    // Only hits emitted by this item can activate its field rules.
+    bool emitterOnly{};
 
     const EffectRule& rule() const { return *definition; }
 };
@@ -414,9 +419,11 @@ public:
     void inheritRules(int sourceId, int targetId, int team, std::optional<int> comboId = {});
 
     std::span<const BoundEffectRule> rules() const;
+    bool hasTriggers(EffectEvent event) const { return !byEvent_[static_cast<std::size_t>(event)].triggers.empty(); }
     void bindBorrowedUltimateRules(BattleCastId castId, int ownerUnitId, int ownerTeam,
         std::span<const int> sourceUnitIds);
     void removeCastScopedRules(BattleCastId castId);
+    void removeEquipment(EffectSourceBinding source);
     int& siphonRecovery(const EffectSourceBinding& source, BattleCastId castId);
     std::size_t castScopedRuleCount(BattleCastId castId) const;
     int activationCount(const EffectSourceBinding& binding, EffectRuleId ruleId) const;
@@ -459,8 +466,11 @@ private:
     std::size_t bind(EffectSourceBinding binding, std::shared_ptr<const EffectRule> definition,
         std::optional<BattleCastId> cast = {});
     void indexRule(std::size_t index);
+    void rebuildIndex();
     static bool traitApplies(const BoundEffectRule& bound, const EffectEventContext& event);
 
+    std::optional<EffectSourceBinding> contactEmitter_;
+    friend class BattleContactSession;
     friend class BattleEffectSystem;
 };
 

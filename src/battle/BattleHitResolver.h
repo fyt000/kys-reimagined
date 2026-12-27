@@ -98,6 +98,7 @@ struct BattleHitDamageStages
 struct BattleHitResolutionInput
 {
     bool ignoreFacing{};
+    bool impactStun = true;
     int volumeReductionPct{};
     Pointf attackerPosition;
     Pointf defenderPosition;

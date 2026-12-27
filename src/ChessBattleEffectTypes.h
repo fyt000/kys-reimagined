@@ -227,6 +227,7 @@ enum class EffectCheck
     TargetIsStatusHolder,
     EnemyHadNegativeStatus,
     FirstHitOnEnemy,
+    CriticalHit,
 };
 
 struct IsUltimateCondition

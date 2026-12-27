@@ -24,6 +24,24 @@ struct BattleDamagePresentation
     std::vector<BattleLogTextSegment> segments;
 };
 
+// Compact receipt for callers that own movement, encounter endings and presentation.
+struct BattleContactDamage
+{
+    BattleDamageResult result;
+    int criticalMultiplier{};
+    std::optional<EffectSourceBinding> source;
+};
+
+// Per-contact feedback uses the same application and suppression decisions as
+// the board's semantic cues. It carries no formatted replay or report text.
+struct BattleContactChange
+{
+    enum class Kind { Applied, Protected, Cleansed };
+    int unitId{};
+    Kind kind{};
+    BattleStatusKind status = BattleStatusKind::Count;
+};
+
 struct BattleContactEffects
 {
     bool chill{};

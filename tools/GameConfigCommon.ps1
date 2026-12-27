@@ -116,7 +116,7 @@ function Sync-GameConfig
     $compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
     foreach ($item in Get-ChildItem -LiteralPath $source)
     {
-        if ($Development -and $item.Name -notlike 'chess_*.yaml' -and $item.Name -notin @('chess_maps.bin', 'chess_roles.bin')) { continue }
+        if ($Development -and $item.Name -notlike 'chess_*.yaml' -and $item.Name -notin @('chess_maps.bin', 'chess_roles.bin', 'swarm_effects.yaml')) { continue }
         if ($item.Name -in $compiledSources) { continue }
         if ($Development)
         {

@@ -386,7 +386,7 @@ int collectHitDamageModifiers(
 }
 
 BattleEffectOwnedEvent attackEffectEvent(BattleRuntimeState& state, EffectEvent trigger,
-    const BattleAttackProvenance& attack, const BattleAttackPayload& payload, int targetId, bool firstHitOnEnemy = false)
+    const BattleAttackProvenance& attack, const BattleAttackPayload& payload, int targetId, bool firstHitOnEnemy = false, bool local = false)
 {
     const auto& casts = state.effectIntegration.casts;
     const auto cast = casts.find(attack.cast.castId);
@@ -398,8 +398,10 @@ BattleEffectOwnedEvent attackEffectEvent(BattleRuntimeState& state, EffectEvent 
         .firstHitOnEnemy = firstHitOnEnemy,
     };
     if (trigger != EffectEvent::AttackSpawned) data.targetUnitId = targetId;
-    return BattleEffectOwnedEvent(state, CoreDetail::nextEffectEventHeader(state, payload.attackSourceUnitId),
-        trigger, std::move(data));
+    auto header = CoreDetail::nextEffectEventHeader(state, payload.attackSourceUnitId);
+    const std::array pair{std::min(payload.attackSourceUnitId, targetId), std::max(payload.attackSourceUnitId, targetId)};
+    if (local) header.participants = pair;
+    return BattleEffectOwnedEvent(state, header, trigger, std::move(data));
 }
 
 void applyAttackSpawnedEffects(BattleRuntimeState& state, BattleFrameContext& frame)
@@ -553,6 +555,40 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, BattleFrameContext& fram
     }
 }
 
+BattleHitResolutionResult resolveAcceptedHit(BattleRuntimeState& state, BattleFrameContext& frame,
+    const BattleAttackHit& event, const BattleEffectOwnedEvent& hitEvent, bool firstHitOnEnemy,
+    BattleHitResolutionInput input, std::optional<BattleAttackPotencySnapshot>& potency)
+{
+    const int attackerId = event.payload.attackSourceUnitId;
+    // Spend existing charges before the main hit can apply a fresh mark.
+    const bool personalCritical = event.payload.scriptedDamage <= 0
+        && consumeCriticalCharge(state, frame, attackerId, BattleStatusKind::NextAttackCritical);
+    const bool exposedCritical = firstHitOnEnemy
+        && consumeCriticalCharge(state, frame, event.unitId, BattleStatusKind::Exposed);
+    if (!frame.contacts) state.castLifecycle.recordHit(event.provenance, event.unitId);
+
+    BattleFrameVector<CoreDetail::BattleHitEffectModifier> hitModifiers(&frame.memory);
+    const auto reduceDispatched = [&](EffectCommands dispatched)
+    {
+        CoreDetail::reduceEffectCommandBatches(
+            state, frame, dispatched, &hitModifiers);
+    };
+
+    if (event.provenance.mainHit)
+    {
+        const auto owned = attackEffectEvent(state, EffectEvent::MainHitBeforeDamage,
+            event.provenance, event.payload, event.unitId, firstHitOnEnemy, frame.contacts != nullptr);
+        collectMainHitProcs(input, state.effectRules, owned.context(), event.provenance);
+        reduceDispatched(dispatchEffects(state, owned));
+    }
+    reduceDispatched(dispatchEffects(state, hitEvent));
+
+    const int ignoreDefensePct = collectHitDamageModifiers(state, frame, event, hitModifiers, input);
+    if (!frame.contacts) potency = prepareHitResolution(state, event, ignoreDefensePct, input);
+    input.forceCritical = input.forceCritical || personalCritical || exposedCritical;
+    return BattleHitResolver().resolve(event, input, state.random);
+}
+
 enum class TypedHitResult
 {
     NoFollowUp,
@@ -599,34 +635,8 @@ TypedHitResult resolveTypedHitEvent(
         return areaMiss ? TypedHitResult::AreaMiss : TypedHitResult::NoFollowUp;
     }
     auto contact = CoreDetail::qualifyContact(state, frame, event);
-    // Spend existing charges before the main hit can apply a fresh mark.
-    const bool personalCritical = event.payload.scriptedDamage <= 0
-        && consumeCriticalCharge(state, frame, attackerId, BattleStatusKind::NextAttackCritical);
-    const bool exposedCritical = firstHitOnEnemy
-        && consumeCriticalCharge(state, frame, event.unitId, BattleStatusKind::Exposed);
-    state.castLifecycle.recordHit(event.provenance, event.unitId);
-
-    BattleFrameVector<CoreDetail::BattleHitEffectModifier> hitModifiers(&frame.memory);
-    const auto reduceDispatched = [&](EffectCommands dispatched)
-    {
-        CoreDetail::reduceEffectCommandBatches(
-            state, frame, dispatched, &hitModifiers);
-    };
-
-    BattleHitResolutionInput input;
-    if (event.provenance.mainHit)
-    {
-        const auto owned = attackEffectEvent(state, EffectEvent::MainHitBeforeDamage,
-            event.provenance, event.payload, event.unitId, firstHitOnEnemy);
-        collectMainHitProcs(input, state.effectRules, owned.context(), event.provenance);
-        reduceDispatched(dispatchEffects(state, owned));
-    }
-    reduceDispatched(dispatchEffects(state, hitEvent));
-
-    const int ignoreDefensePct = collectHitDamageModifiers(state, frame, event, hitModifiers, input);
-    const auto potency = prepareHitResolution(state, event, ignoreDefensePct, input);
-    input.forceCritical = personalCritical || exposedCritical;
-    auto result = BattleHitResolver().resolve(event, input, state.random);
+    std::optional<BattleAttackPotencySnapshot> potency;
+    auto result = resolveAcceptedHit(state, frame, event, hitEvent, firstHitOnEnemy, {}, potency);
     if (auto reflected = settle(result.reflected, result.bouncePaths))
         queueReflectedReturnProjectile(state, frame, event, potency, std::move(*reflected));
     if (!result.reflected && event.payload.sharedMeleeSplashCount > 0)
@@ -668,6 +678,19 @@ TypedHitResult resolveTypedHitEvent(
 
 namespace CoreDetail
 {
+
+void resolveLocalContact(BattleRuntimeState& state, BattleFrameContext& frame, BattleAttackHit& event,
+    BattleHitResolutionInput input, bool firstHitOnEnemy)
+{
+    assert(frame.contacts && event.provenance.valid());
+    event.provenance.hitPotencyBasisPoints = event.hitPotencyBasisPoints();
+    const auto hit = attackEffectEvent(state, EffectEvent::HitBeforeDamage, event.provenance,
+        event.payload, event.unitId, firstHitOnEnemy, true);
+    std::optional<BattleAttackPotencySnapshot> unused;
+    auto result = resolveAcceptedHit(state, frame, event, hit, firstHitOnEnemy, std::move(input), unused);
+    assert(result.tracking.empty() && result.bouncePaths.empty() && !result.reflected);
+    for (auto& damage : result.damage) state.pending.damage.push_back(std::move(damage));
+}
 
 void advanceAttacksAndResolveHits(
     BattleRuntimeState& state,

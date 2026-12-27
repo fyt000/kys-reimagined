@@ -52,8 +52,6 @@ void BattleStatusVfx::advanceTo(int frame)
             if (ice->released >= (ice->shattered ? BattleFrost::BreakFrames : BattleFrost::MeltFrames))
                 ice.reset();
         }
-        for (auto& active : unit.pulses)
-            if (active && frame_ - active->start >= appearance(active->clip).durationFrames) active.reset();
     }
 }
 
@@ -92,16 +90,34 @@ bool BattleStatusVfx::handlesRoleEffect(const BattleVisualEvent& event)
         && event.roleEffectType != BattleRoleEffectType::Standard && event.commonVfx.has_value();
 }
 
-void BattleStatusVfx::pulse(Unit& unit, BattleCommonVfx clip)
+void BattleStatusVfx::Pulses::trigger(BattleCommonVfx clip, int frame)
 {
     const auto style = appearance(clip);
-    auto& active = unit.pulses[style.channel];
-    auto& nextAllowed = unit.nextAllowedFrames[static_cast<size_t>(clip)];
-    if (frame_ < nextAllowed) return;
-    // Merge same-category cues within one full animation instead of restarting at frame zero; higher-priority cues replace lower ones.
-    if (active && appearance(active->clip).priority >= style.priority) return;
-    active = Pulse{clip, frame_};
-    nextAllowed = frame_ + style.durationFrames + style.repeatDelayFrames;
+    auto& active = active_[style.channel];
+    auto& nextAllowed = nextAllowedFrames_[static_cast<size_t>(clip)];
+    if (frame < nextAllowed) return;
+    // A weaker or repeated cue must not restart a stronger animation.
+    if (frame < active.end && appearance(active.clip).priority >= style.priority) return;
+    active = Pulse{clip, frame, frame + style.durationFrames};
+    nextAllowed = active.end + style.repeatDelayFrames;
+}
+
+std::optional<BattleVfxSprite> BattleStatusVfx::Pulses::primary(int frame) const
+{
+    const Pulse* primary{};
+    for (size_t channel = 0; channel < 3; ++channel)
+        if (const auto& active = active_[channel]; frame < active.end
+            && (!primary || appearance(active.clip).priority > appearance(primary->clip).priority))
+            primary = &active;
+    if (!primary) return {};
+    return pulseSprite(primary->clip, frame - primary->start);
+}
+
+std::optional<BattleVfxSprite> BattleStatusVfx::Pulses::healing(int frame) const
+{
+    const auto& heal = active_[3];
+    if (frame >= heal.end) return {};
+    return pulseSprite(heal.clip, frame - heal.start);
 }
 
 void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit> snapshots,
@@ -138,7 +154,7 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
             unit.release->released = 0;
         }
         unit.current = snapshot;
-        if (!snapshot.alive) unit.pulses = {};
+        if (!snapshot.alive) unit.pulses.clearActive();
     }
     for (const auto& event : events)
     {
@@ -182,17 +198,9 @@ std::pmr::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId, std::pmr:
     std::pmr::vector<BattleVfxSprite> out(memory);
     const auto it = units_.find(unitId);
     if (it == units_.end() || !it->second.current.alive) return out;
-    const auto& unit = it->second;
-    const Pulse* primary{};
-    for (size_t channel = 0; channel < 3; ++channel)
-        if (const auto& active = unit.pulses[channel]; active
-            && (!primary || appearance(active->clip).priority > appearance(primary->clip).priority))
-            primary = &*active;
-    for (const auto* active : {primary, unit.pulses[3] ? &*unit.pulses[3] : nullptr})
-    {
-        if (!active) continue;
-        out.push_back(pulseSprite(active->clip, frame_ - active->start));
-    }
+    const auto& pulses = it->second.pulses;
+    if (const auto primary = pulses.primary(frame_)) out.push_back(*primary);
+    if (const auto heal = pulses.healing(frame_)) out.push_back(*heal);
     return out;
 }
 

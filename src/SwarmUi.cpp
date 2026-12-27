@@ -153,8 +153,9 @@ void symbol(Icon icon, UiRect frame, Color color)
 
 namespace
 {
-ChessInfoCardContent artInfo(const ChessGameContent& content, const Build& build, Art art)
+ChessInfoCardContent artInfo(const ChessGameContent& content, const Combat& fight, Art art)
 {
+    const auto& build = fight.build;
     const auto& spec = Arts[id(art)];
     const auto rank = build.rank(art);
     const bool evolved = build.evolved(art);
@@ -166,10 +167,28 @@ ChessInfoCardContent artInfo(const ChessGameContent& content, const Build& build
         extra += std::format("\n{}   ·   {}", branch.name, branch.effect);
     }
     else extra += "\n升至三重時可選招式分支";
-    return {std::format("{}   {} 重", evolved ? spec.ultimate : artName(content,art), rank),
+    ChessInfoCardContent card{std::format("{}   {} 重", evolved ? spec.ultimate : artName(content,art), rank),
         std::format("{}\n威力 {}   ·   間隔 {:.2f} 秒", spec.description, build.damage(art,rank),
             float(build.cooldown(art,rank))/TickRate), evolved ? gold : context,
         {{.text = extra, .tone = PanelTextTone::Context}}};
+    for (const auto& link : fight.techniques())
+    {
+        if (link.art != art) continue;
+        if (link.form != Form::None && build.form(art) != Form::None && link.form != build.form(art)) continue;
+        std::string need;
+        if (rank < link.rank) need += std::format("  {} 重", link.rank);
+        if (link.partner != Art::Count && !build.rank(link.partner))
+            need += "  " + artName(content,link.partner);
+        if (link.manual != Manual::Count && !build.rank(link.manual))
+            need += "  " + itemName(content,Manuals[id(link.manual)].item);
+        if (link.form != Form::None && build.form(art) != link.form)
+            need += std::format("  {}", formInfo(art,link.form).name);
+        if (link.mastery && !evolved) need += "  絕學";
+        const auto label = need.empty() ? link.name : std::format("{}  ·  需{}", link.name, need);
+        card.rows.push_back({.text = std::format("{}    {}", label, link.description), .spacingBefore = 5,
+            .tone = need.empty() ? PanelTextTone::Effect : PanelTextTone::Inactive});
+    }
+    return card;
 }
 
 UiRegion* infoRegion(Widget& owner, UiRect box, ChessInfoCardContent card)
@@ -195,7 +214,7 @@ public:
         {
             const Art art = Art(i);
             if (!build.rank(art)) continue;
-            arts_[n] = {art, infoRegion(*this, artBox(n), artInfo(content_,build,art))};
+            arts_[n] = {art, infoRegion(*this, artBox(n), artInfo(content_,f_,art))};
             ++n;
         }
         n = 0;
@@ -311,9 +330,9 @@ private:
 };
 } // namespace
 
-void previewArt(UiRect anchor, const ChessGameContent& content, const Build& build, Art art)
+void previewArt(UiRect anchor, const ChessGameContent& content, const Combat& fight, Art art)
 {
-    drawChessInfoPreview(artInfo(content,build,art), anchor);
+    drawChessInfoPreview(artInfo(content,fight,art), anchor);
 }
 
 UiRegion* addHint(Widget& owner, UiRect box, std::string title, std::string text, Color tint, std::string note)

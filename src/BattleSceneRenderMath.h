@@ -172,6 +172,9 @@ struct WallFade
     FPoint center;
     float opacity;
     float radiusX, radiusY;
+    // A stack of foreground sprites can accumulate substantial opacity even
+    // near the center. A flat core keeps the subject visible through the stack.
+    float coreFraction{};
 
     static WallFade classic(FPoint foot, float opacity, float scale = 1.f)
     {
@@ -188,7 +191,12 @@ struct WallFade
     {
         const float x = (p.x - center.x) / radiusX;
         const float y = (p.y - center.y) / radiusY;
-        const float t = std::min(1.f, x * x + y * y);
+        float t = std::min(1.f, x * x + y * y);
+        if (coreFraction > 0)
+        {
+            const float core = coreFraction * coreFraction;
+            t = std::max(0.f, (t - core) / (1.f - core));
+        }
         return std::lerp(opacity, 1.f, t * t * (3.f - 2.f * t));
     }
 };

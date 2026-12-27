@@ -94,15 +94,22 @@ void drawChainFlecks(const BattleAttackEffect& effect, const BattleSceneRenderMa
     flecks.draw();
 }
 
-void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project)
+}
+
+void drawBattleConduction(const BattleAttackEffect& effect, const BattleVfxProjector& project,
+    BattleVfxTextureScale textures)
 {
     const auto alpha = battleAttackRenderAlpha(effect);
     if (!alpha) return;
     const auto& profile = effect.WugongVfx;
     if (!profile) return;
+    const auto frameTexture = [&](const auto& clip) {
+        auto* texture = TextureManager::getInstance()->getTexture(battleVfxGroupPath(profile->id),
+            clip.start + effect.Frame % clip.count);
+        return texture && textures == BattleVfxTextureScale::Game ? texture->atGameScale() : texture;
+    };
     const auto& clip = profile->link ? *profile->link : profile->flight;
-    auto* texture = TextureManager::getInstance()->getTexture(battleVfxGroupPath(profile->id),
-        clip.start + effect.Frame % clip.count);
+    auto* texture = frameTexture(clip);
     if (!texture) return;
     texture->load();
     if (!texture->getTexture()) return;
@@ -129,11 +136,12 @@ void drawConduction(const BattleAttackEffect& effect, const BattleVfxProjector& 
     const float scale = mesh.tip.scale * burst * (effect.UltimateCast ? 1.15f : 1.f);
     const float angle = profile->sparkTurns
         ? *profile->sparkTurns * 2 * std::numbers::pi_v<float> * path.head : mesh.tip.angle;
-    drawBattleVfxSpriteTexture(TextureManager::getInstance()->getTexture(battleVfxGroupPath(profile->id),
-        spark.start + effect.Frame % spark.count), spark.scale, spark.alpha, mesh.tip.anchor,
+    drawBattleVfxSpriteTexture(frameTexture(spark), spark.scale, spark.alpha, mesh.tip.anchor,
         scale, angle, 1, alpha / 255.f);
 }
 
+namespace
+{
 void drawSunCrest(Pointf p, float size, float alpha)
 {
     constexpr int steps = 24;
@@ -731,7 +739,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     }
     if (isBattleConductionLink(effect))
     {
-        drawConduction(effect, project);
+        drawBattleConduction(effect, project);
         return;
     }
     float spriteScale = battleFormVfxScale(effect.AttackForm);

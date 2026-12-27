@@ -37,7 +37,7 @@ void meter(UiRect frame, float fraction, Color color);
 void outline(UiRect frame, Color color, int radius = 4);
 void symbol(ChessUiStyle::Icon icon, UiRect frame, Color color = ChessUiStyle::gold);
 UiRegion* addHint(Widget& owner, UiRect box, std::string title, std::string text, Color tint, std::string note = {});
-void previewArt(UiRect anchor, const ChessGameContent& content, const Build& build, Art art);
+void previewArt(UiRect anchor, const ChessGameContent& content, const Combat& fight, Art art);
 void addLoadout(Widget& owner, const ChessGameContent& content, const Combat& fight, UiRect frame);
 void drawControls(UiRect frame);
 } // namespace KysChess::Swarm

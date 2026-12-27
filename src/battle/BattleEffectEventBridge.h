@@ -23,6 +23,8 @@ struct BattleEffectEventHeaderInput
     std::uint64_t eventOrdinal{ };
     int ownerUnitId = -1;
     std::optional<int> executionFrame;
+    // Leave empty for board-wide rules. A local cast or contact lists its participants in ID order.
+    std::span<const int> participants;
 };
 
 // Owns the poses, vitals and status flags for an event. Roster membership

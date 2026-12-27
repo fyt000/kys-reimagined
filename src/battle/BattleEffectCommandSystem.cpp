@@ -153,7 +153,9 @@ void queueStatusApplyCue(
     case BattleStatusApplyOutcome::BlockedByStatusShield:
     case BattleStatusApplyOutcome::BlockedByControlShield:
     case BattleStatusApplyOutcome::BlockedByControlImmunity:
-        frame.queueSemanticCue(metadata.targetUnitId, BattleSemanticCueFamily::Protection);
+        if (frame.contacts)
+            frame.contactChanges.push_back({metadata.targetUnitId, BattleContactChange::Kind::Protected, kind});
+        else frame.queueSemanticCue(metadata.targetUnitId, BattleSemanticCueFamily::Protection);
         return;
     case BattleStatusApplyOutcome::Applied:
     case BattleStatusApplyOutcome::Replaced:
@@ -170,7 +172,9 @@ void queueStatusApplyCue(
     case BattleStatusApplyOutcome::TargetDead:
         return;
     }
-    if (!isNegativeBattleStatus(kind))
+    if (frame.contacts)
+        frame.contactChanges.push_back({metadata.targetUnitId, BattleContactChange::Kind::Applied, kind});
+    else if (!isNegativeBattleStatus(kind))
         frame.queueSemanticCue(metadata.targetUnitId, statusCueFamily(kind));
 }
 
@@ -424,8 +428,9 @@ bool applyStatus(BattleRuntimeState& state, const EffectCommandMetadata& metadat
     const auto result = BattleStatusSystem::apply(record, command, metadata.statusSource());
     if (frameContext)
     {
-        CoreDetail::appendEffectStatusLogEvents(state, frameContext->output.logEvents, metadata, command, result, frame);
         queueStatusApplyCue(*frameContext, metadata, command.status, command.stacks, result);
+        if (frameContext->contacts) return result.applied;
+        CoreDetail::appendEffectStatusLogEvents(state, frameContext->output.logEvents, metadata, command, result, frame);
         if (result.applied && command.status == BattleStatusKind::Blinded && isYueSwordEffect(state, metadata.binding))
         {
             frameContext->output.visualEvents.push_back({.type = BattleVisualEventType::Disarm,
@@ -569,6 +574,11 @@ bool removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
     bool removed = false;
     const auto report = [&](std::string description)
     {
+        if (frameContext->contacts)
+        {
+            frameContext->contactChanges.push_back({target.id, BattleContactChange::Kind::Cleansed});
+            return;
+        }
         auto log = CoreDetail::makeEffectLogEvent(state, metadata.binding, target.id, frame);
         log.statusId = BattleStatusSemanticId::StatusRemoved;
         log.amount = 1;
@@ -800,6 +810,14 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
             }
             const auto changes = changeDirectResource(state, metadata, command);
             if (!frame) return;
+            if (frame->contacts)
+            {
+                if (command.resource == BattleResource::Shield || command.resource == BattleResource::StatusShield)
+                    for (const auto& delta : changes)
+                        if (delta.after > delta.before)
+                            frame->contactChanges.push_back({delta.unitId, BattleContactChange::Kind::Protected});
+                return;
+            }
             if (command.resource == BattleResource::Hp)
             {
                 const auto& delta = changes.front();
@@ -828,7 +846,7 @@ bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectComm
             auto& holder = state.units.require(source.holderUnitId);
             const auto spent = BattleStatusSystem::consume(holder, source.kind, source.appliedSequence, action.quantity);
             if (!spent) return;
-            if (frame) appendStatusConsumptionLog(state, frame->output.logEvents, *spent, context.frame);
+            if (frame && !frame->contacts) appendStatusConsumptionLog(state, frame->output.logEvents, *spent, context.frame);
             if (spent->remainingStacks == 0 && action.whenDepleted)
                 applyStatus(state, metadata, *action.whenDepleted, context.frame, frame);
         },

@@ -543,7 +543,16 @@ void dispatchDamageEvents(BattleRuntimeState& state, BattleFrameContext& frame,
     const int defender = result.defenderId;
     const auto dispatch = [&](EffectEvent event, int observer)
     {
-        auto commands = dispatchEffects(state, CoreDetail::nextEffectEventHeader(state, observer), event, hit);
+        auto header = CoreDetail::nextEffectEventHeader(state, observer);
+        const std::array participants{std::min(attacker, defender), std::max(attacker, defender)};
+        if (frame.contacts)
+        {
+            if (!state.effectRules.hasTriggers(event)
+                && state.units.require(defender).status.statuses.empty()
+                && (attacker < 0 || state.units.require(attacker).status.statuses.empty())) return;
+            header.participants = std::span(participants).subspan(attacker < 0 || attacker == defender);
+        }
+        auto commands = dispatchEffects(state, header, event, hit);
         CoreDetail::reduceEffectCommandBatches(state, frame, commands);
     };
     if (request.baseDamage > 0 || request.mpDamage > 0)
@@ -562,6 +571,7 @@ void dispatchDamageEvents(BattleRuntimeState& state, BattleFrameContext& frame,
     if (!result.killed) return;
 
     dispatch(EffectEvent::UnitDied, defender);
+    if (frame.contacts) return;
     CoreDetail::settleDamageAbsorptions(state, frame, state.movement.frame, defender);
     for (const auto& ally : state.units.all())
         if (ally.alive && ally.id != defender && ally.team == hit.defenderBefore.team)
@@ -784,6 +794,19 @@ void applyDamageAndLifecycle(
         event.damageKind = transaction.damageKind;
         event.blocked = transaction.blocked();
         event.killed = transaction.killed;
+        event.critical = presentation.criticalMultiplier != 0;
+
+        if (frame.contacts)
+        {
+            // Local contacts use the same ordering, effect continuations and damage transaction.
+            // The caller owns death motion, reinforcements, presentation and victory conditions.
+            auto& receipt = frame.contacts->emplace_back(transaction, presentation.criticalMultiplier);
+            if (const auto* origin = std::get_if<EffectRuleDamageOrigin>(&event.origin))
+                receipt.source = origin->binding;
+            dispatchDamageEvents(state, frame, request, transaction, event);
+            completeIntentDescendantWork();
+            continue;
+        }
 
         if (const auto& healing = transaction.poisonHealing)
         {
@@ -883,6 +906,7 @@ void applyDamageAndLifecycle(
     }
 
     pendingDamage.clear();
+    if (frame.contacts) return;
     if (!deadUnitIds.empty())
     {
         CoreDetail::applyRuntimeDeathComboConsequences(state, frame, deadUnitIds, logEvents);

@@ -2,6 +2,7 @@
 #define KYS_SRC_BATTLE_PRESENTATION_EFFECTS_H
 
 #include "Engine.h"
+#include "BattleFloatingText.h"
 #include "BattleWugongVfx.h"
 #include "BattleFogOfWar.h"
 #include "ChessVfxIds.h"
@@ -39,8 +40,6 @@ struct BattleProjectileTrailSample
 inline constexpr float ROLE_STATUS_VFX_Z_OFFSET = 42.0f;
 inline constexpr int BattleProjectileTrailFrames = 6;
 inline constexpr int BattleImpactLightFrames = 8;
-inline constexpr int BattleTextLifetimeFrames = 30;
-inline constexpr int BattleDamageMergeFrames = 10;
 inline constexpr float BattleQiHeight = 78.0f;
 inline constexpr float BattleQiHandReach = 40.0f;
 inline constexpr int BattleMeleeStrikeFrames = 14;
@@ -98,19 +97,6 @@ struct BattleAttackEffect
     {
         return VisualTeam;
     }
-};
-
-struct BattleTextEffect
-{
-    Pointf Pos;
-    std::string Text;
-    int Size = 15;
-    int Frame = 0;
-    int FollowUnitId = -1;
-    Color color;
-    int Type = 0;
-    int DamageAmount{};
-    int CriticalMultiplier{};
 };
 
 inline bool usesOrdinaryRangedArt(const BattleAttackEffect& effect)
@@ -519,12 +505,6 @@ inline auto battleAttackSpriteSamples(const BattleAttackEffect& effect, Pointf p
     if (battleAttackUsesDirectionalSprite(effect))
         for (auto& sample : samples) sample.position.z += battleAttackHeight(effect);
     return samples;
-}
-
-inline std::uint8_t battleTextRenderAlpha(const BattleTextEffect& effect)
-{
-    return static_cast<std::uint8_t>(effect.color.a
-        * std::clamp(float(BattleTextLifetimeFrames - effect.Frame) / 8.0f, 0.0f, 1.0f));
 }
 
 inline constexpr int BattleRoleEchoInitialAlpha = 255;

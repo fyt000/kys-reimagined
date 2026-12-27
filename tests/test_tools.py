@@ -57,6 +57,38 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_swarm_effect_materials_are_ordered_transparent_and_complete(self):
+        from PIL import Image
+        from tools.art.pack_swarm_effects import pack
+
+        fields, drops, target = (self.folder / name for name in ("zones.png", "loot.png", "effects.zip"))
+        for path, side in ((fields, 2), (drops, 3)):
+            sheet = Image.new("RGBA", (side * 48, side * 48))
+            for i in range(side * side):
+                x, y = (i % side) * 48 + 12, (i // side) * 48 + 12
+                sheet.paste((72, 180, 235, 127 + 10*i), (x, y, x + 24, y + 24))
+            sheet.save(path)
+        pack(fields, drops, target)
+        original = target.read_bytes()
+        with zipfile.ZipFile(target) as archive:
+            sizes = (256, 256, 192, 192, 40, 40, 40, 72, 72, 72, 88, 224, 256)
+            self.assertEqual(archive.namelist(), [f"{i}.webp" for i in range(len(sizes))])
+            for i, size in enumerate(sizes):
+                with Image.open(io.BytesIO(archive.read(f"{i}.webp"))) as sprite:
+                    self.assertEqual(sprite.size, (size, size))
+                    low, high = sprite.getchannel("A").getextrema()
+                    self.assertEqual(low, 0)
+                    self.assertGreater(high, 100)
+        pack(fields, drops, target)
+        self.assertEqual(original, target.read_bytes())
+        for bad, error in ((Image.new("RGB", (96, 96)), "transparent background"),
+                           (Image.new("RGBA", (96, 96)), "empty cell"),
+                           (Image.new("RGBA", (95, 96)), "square sprites")):
+            bad.save(fields)
+            with self.assertRaisesRegex(ValueError, error):
+                pack(fields, drops, target)
+            self.assertEqual(original, target.read_bytes())
+
     def test_swarm_subscene_connectivity_pivots_and_weather_coverage(self):
         from PIL import Image
         from tools.art.pack_swarm_world import PORTS, PROPS, pack

@@ -78,6 +78,8 @@ class AttributeBonusEffect final : public GameplayEffectDefinition
 public:
     AttributeBonusEffect(const AttributeBonus& bonus, int amount) : bonus_(bonus), amount_(amount) {}
 
+    std::string_view typeName() const override { return bonus_.name; }
+
     std::vector<EffectRule> buildRules() const override
     {
         ModifyAttributeAction modifier{.attribute = bonus_.attribute, .amount = {.flat = amount_},
