@@ -14,9 +14,9 @@
 namespace KysChess::Battle::CoreDetail
 {
 
-std::vector<int> lowestHealth(const BattleRuntimeState& state, int team, int limit)
+BattleFrameVector<int> lowestHealth(const BattleRuntimeState& state, BattleFrameContext& frame, int team, int limit)
 {
-    std::vector<int> ids;
+    BattleFrameVector<int> ids(&frame.memory);
     for (const auto& unit : state.units.live())
         if (unit.team == team)
             ids.push_back(unit.id);
@@ -85,7 +85,7 @@ void ensemble(BattleRuntimeState& state, BattleFrameContext& frame, const Battle
                 .amount = 50, .kind = ResourceChangeKind::RefreshToAtLeast});
     }
     if (chorus && tier == 6)
-        for (int id : lowestHealth(state, actor.team, 2))
+        for (int id : lowestHealth(state, frame, actor.team, 2))
         {
             apply(state, frame, source, id, ChangeResourceEffectCommand{.resource = BattleResource::ActiveCooldown,
                 .amount = state.units.require(id).animation.cooldown, .kind = ResourceChangeKind::Remove});
@@ -148,7 +148,7 @@ void tickSynergies(BattleRuntimeState& state, BattleFrameContext& frame, int upc
         EffectSourceBinding source;
         int tier;
     };
-    std::vector<Thaw> thaw;
+    BattleFrameVector<Thaw> thaw(&frame.memory);
     for (auto& unit : state.units.inIdOrder())
     {
         if (!unit.alive) continue;

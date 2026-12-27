@@ -15,7 +15,7 @@ namespace KysChess::Battle
 namespace BattleEffectAttackCastSystem
 {
     void applyAttackCommands(const BattleCastInput& input,
-        std::vector<BattleAttackSpawnRequest>& requests, std::span<const EffectCommand> commands,
+        std::pmr::vector<BattleAttackSpawnRequest>& requests, std::span<const EffectCommand> commands,
         std::optional<BattleAttackId> parentAttackId = {});
 }
 

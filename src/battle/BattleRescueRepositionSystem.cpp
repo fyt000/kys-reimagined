@@ -41,7 +41,7 @@ int BattleRescueRepositionSystem::cellIndex(Point cell) const
     return (y + 1) * (width_ + 2) + x + 1;
 }
 
-void BattleRescueRepositionSystem::prepareTerrain()
+void BattleRescueRepositionSystem::prepareTerrain(std::pmr::memory_resource* memory)
 {
     if (!terrain_.empty() || cells_.empty())
     {
@@ -74,7 +74,7 @@ void BattleRescueRepositionSystem::prepareTerrain()
 
     // Terrain is fixed; label 4-connected regions lazily on the first reposition. Keep a one-cell unwalkable border around the perimeter.
     const int neighborOffsets[] = {1, -1, stride, -stride};
-    std::vector<int> frontier;
+    std::pmr::vector<int> frontier(memory);
     frontier.reserve(cells_.size());
     for (int index = 0; index < static_cast<int>(terrain_.size()); ++index)
     {
@@ -104,8 +104,9 @@ void BattleRescueRepositionSystem::prepareTerrain()
 struct BattleRescueRepositionSystem::SearchSpace
 {
     SearchSpace(const BattleRescueRepositionSystem& map, const BattleRuntimeUnits& units,
-        const BattleRuntimeUnit& pulled)
-        : map(map), pulled(pulled), occupants(map.terrain_.size(), -1), activeComponents(map.componentCount_ + 1)
+        const BattleRuntimeUnit& pulled, std::pmr::memory_resource* memory)
+        : map(map), pulled(pulled), occupants(map.terrain_.size(), -1, memory),
+          activeComponents(map.componentCount_ + 1, memory)
     {
         for (const auto& record : units.live())
         {
@@ -179,8 +180,8 @@ struct BattleRescueRepositionSystem::SearchSpace
 
     const BattleRescueRepositionSystem& map;
     const BattleRuntimeUnit& pulled;
-    std::vector<int> occupants;
-    std::vector<char> activeComponents;
+    std::pmr::vector<int> occupants;
+    std::pmr::vector<char> activeComponents;
 };
 
 namespace
@@ -189,7 +190,7 @@ namespace
 struct ProtectionContext
 {
     int pullerTeam{};
-    std::vector<const BattleRuntimeUnit*> units;
+    std::pmr::vector<const BattleRuntimeUnit*> units;
     Point allyCenter{};
     Point enemyCenter{};
     Point backrow{};
@@ -197,10 +198,9 @@ struct ProtectionContext
 
 ProtectionContext makeProtectionContext(
     const BattleRuntimeUnits& units,
-    const BattleRuntimeUnit& pulled)
+    const BattleRuntimeUnit& pulled, std::pmr::memory_resource* memory)
 {
-    ProtectionContext context;
-    context.pullerTeam = pulled.team;
+    ProtectionContext context{.pullerTeam = pulled.team, .units = std::pmr::vector<const BattleRuntimeUnit*>(memory)};
 
     Point allySum;
     Point enemySum;
@@ -275,14 +275,14 @@ auto protectionScore(const ProtectionContext& context, const BattleRuntimeUnit& 
 
 std::optional<BattleRescueTeleportDelta> BattleRescueRepositionSystem::destination(
     const BattleRuntimeUnits& units, int pulledUnitId, BattleRescuePullMode mode,
-    int casterId)
+    int casterId, std::pmr::memory_resource* memory)
 {
     const auto& pulled = units.require(pulledUnitId);
     const auto& caster = units.require(casterId);
     assert(pulled.alive && caster.alive);
     if (casterId == pulledUnitId) return {};
-    prepareTerrain();
-    const SearchSpace search(*this, units, pulled);
+    prepareTerrain(memory);
+    const SearchSpace search(*this, units, pulled, memory);
     const auto teleport = [&](const BattleRuntimeUnit& puller, const BattleRescueCellSnapshot& cell)
     {
         return BattleRescueTeleportDelta{ pulled.id, puller.id, { cell.x, cell.y }, cell.position };
@@ -295,7 +295,7 @@ std::optional<BattleRescueTeleportDelta> BattleRescueRepositionSystem::destinati
         return {};
     }
 
-    const auto context = makeProtectionContext(units, pulled);
+    const auto context = makeProtectionContext(units, pulled, memory);
     std::optional<BattleRescueTeleportDelta> best;
     decltype(protectionScore(context, pulled, {})) bestScore;
     for (int dx = -ProtectSearchRadius; dx <= ProtectSearchRadius; ++dx)

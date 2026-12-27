@@ -34,7 +34,7 @@ void transferOpeningEffects(BattleRuntimeState& state, BattleFrameContext& frame
     int sourceId, BattleRuntimeUnitRecord& target, int comboId)
 {
     EffectCommands commands;
-    std::map<BattleAttribute, std::int64_t> liveBonuses;
+    std::pmr::map<BattleAttribute, std::int64_t> liveBonuses(&frame.memory);
     for (auto& effect : state.antiCombo.openingEffects)
     {
         auto& metadata = effect.metadata;
@@ -80,7 +80,7 @@ void transferOpeningEffects(BattleRuntimeState& state, BattleFrameContext& frame
 void applyRuntimeDeathComboConsequences(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
-    const std::vector<int>& deadUnitIds,
+    std::span<const int> deadUnitIds,
     std::vector<BattleLogEvent>& logEvents)
 {
     for (int id : deadUnitIds)

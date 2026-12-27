@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory_resource>
 #include <optional>
 #include <span>
 #include <variant>
@@ -130,7 +131,7 @@ struct BattleHitEffectModifier
 // Initialization and status prediction use the same mutations without frame
 // output. The return value marks a damage action for ordered continuations.
 bool reduceEffectCommand(BattleRuntimeState& state, const EffectCommand& command,
-    BattleFrameContext* frame = nullptr, std::vector<BattleHitEffectModifier>* hitModifiers = nullptr);
+    BattleFrameContext* frame = nullptr, std::pmr::vector<BattleHitEffectModifier>* hitModifiers = nullptr);
 }
 
 class BattleEffectCommandSystem

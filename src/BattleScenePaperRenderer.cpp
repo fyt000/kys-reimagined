@@ -2206,7 +2206,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     {
         BattleSceneHud::collectRoleStatusBars(roleBarAnchors, ctx.sceneUnits, ctx.activeRuntimeSession,
             ctx.inspectedUnitId, {0, 0, sceneW, sceneH}, {engine->getUIWidth(), engine->getUIHeight()},
-            ctx.barHitTargets, ctx.statusBarDraws);
+            ctx.barHitTargets, ctx.statusBarDraws, frameMemory);
         engine->renderSquareTextures(ctx.statusBarDraws);
     }
 

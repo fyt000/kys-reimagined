@@ -305,6 +305,15 @@ void BattleSceneHades::initializeSessionBattleRuntime()
 
 }
 
+std::pmr::monotonic_buffer_resource BattleSceneHades::frameMemory()
+{
+    // The background and inspector draw sequentially. Each pass releases all
+    // scratch before the next one reuses the scene's backing store.
+    constexpr std::size_t bytes = 128 * 1024;
+    if (frame_memory_storage_.empty()) frame_memory_storage_.resize(bytes);
+    return std::pmr::monotonic_buffer_resource(frame_memory_storage_.data(), frame_memory_storage_.size());
+}
+
 void BattleSceneHades::drawBackground()
 {
     // The fighter can move out from under a stationary mouse between input events.
@@ -326,13 +335,7 @@ void BattleSceneHades::drawBackground()
     if (const auto position = focus_.followPosition(scene_units_))
         pos_ = clampCameraCenterForActiveView(*position);
 
-    // Persistent 128 KiB per-frame monotonic arena to avoid upstream heap spills during heavy VFX frames.
-    constexpr std::size_t FrameMemoryBytes = 128 * 1024;
-    if (frame_memory_storage_.size() < FrameMemoryBytes)
-    {
-        frame_memory_storage_.resize(FrameMemoryBytes);
-    }
-    std::pmr::monotonic_buffer_resource frameMemory(frame_memory_storage_.data(), frame_memory_storage_.size());
+    auto memory = frameMemory();
     auto& center = framing_.center ? *framing_.center : pos_;
     if (active_paper_battle_view_)
     {
@@ -373,7 +376,7 @@ void BattleSceneHades::drawBackground()
                 .showBars = framing_.hud != Framing::Hud::None,
                 .showText = framing_.hud == Framing::Hud::Full,
             },
-            &frameMemory);
+            &memory);
     }
     else
     {
@@ -411,7 +414,7 @@ void BattleSceneHades::drawBackground()
                 .showBars = framing_.hud != Framing::Hud::None,
                 .showText = framing_.hud == Framing::Hud::Full,
             },
-            &frameMemory);
+            &memory);
     }
     Weather::getInstance()->draw();
 }
@@ -1203,9 +1206,10 @@ void BattleSceneHades::drawPieceInspector()
     }
     static const BattleReport previewReport;
     const auto& report = formation_preview_runtime_ ? previewReport : session_transition_source_->presentationBattleReport();
+    auto memory = frameMemory();
     inspector_durations_ = drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
         report, piece_hit_targets_, focus_.unitId(), inspector_layout_,
-        Engine::getInstance()->getUIWidth(), !formation_preview_runtime_ && !inspector_hint_seen_);
+        Engine::getInstance()->getUIWidth(), !formation_preview_runtime_ && !inspector_hint_seen_, &memory);
 }
 
 const KysChess::ChessTermMark* BattleSceneHades::inspectorDurationAt(UiPoint position) const

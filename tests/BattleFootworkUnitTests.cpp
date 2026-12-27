@@ -288,13 +288,17 @@ TEST_CASE("Fallen wall contact uses the painted silhouette and leaves the landin
     const BattleFighterProjection classic;
     // Only the head reaches the wall. Empty canvas above the shoulders must not push the body.
     const std::array<KysChess::FighterRun, 3> runs{{{40, 42, 58}, {69, 6, 18}, {10, 82, 94}}};
+    std::array<std::byte, 4096> storage;
+    std::pmr::monotonic_buffer_resource frame(storage.data(), storage.size(), std::pmr::null_memory_resource());
+    std::pmr::vector<BattleFighterProjection::WallBlock> blocks(&frame);
     const auto move = [&](Pointf p, const BattleFighterProjection& view) {
-        return view.fallenWallOffset(plan, p, pose, 100, 80, runs);
+        return view.fallenWallOffset(plan, p, pose, 100, 80, runs, blocks);
     };
     CHECK(move(center, classic).norm() == 0);
     for (int i = 24; i <= 40; ++i) plan.at(i, 31).paperWallHeight = 36;
-    CHECK(classic.fallenWallOffset(plan, center, pose, 100, 80, std::span(runs).first(2)).norm() == 0);
+    CHECK(classic.fallenWallOffset(plan, center, pose, 100, 80, std::span(runs).first(2), blocks).norm() == 0);
     const auto offset = move(center, classic);
+    for (int i = 0; i < 64; ++i) CHECK(move(center, classic).y == offset.y);
     CHECK(offset.y > 0);
     CHECK(offset.x == Catch::Approx(-offset.y));
     CHECK(move(center + offset, classic).norm() < .001f);
@@ -328,9 +332,11 @@ TEST_CASE("A fallen body can clear both walls of an inside corner", "[battle][fo
     const BattleFallenPose pose({}, {-1, -1}, {});
     const std::array<KysChess::FighterRun, 2> runs{{{5, 10, 90}, {75, 10, 90}}};
     const Pointf center{32 * 72, 32 * 72};
-    const auto offset = classic.fallenWallOffset(plan, center, pose, 100, 80, runs);
+    std::pmr::monotonic_buffer_resource frame;
+    std::pmr::vector<BattleFighterProjection::WallBlock> blocks(&frame);
+    const auto offset = classic.fallenWallOffset(plan, center, pose, 100, 80, runs, blocks);
     CHECK(offset.y > std::abs(offset.x));
-    CHECK(classic.fallenWallOffset(plan, center + offset, pose, 100, 80, runs).norm() < .001f);
+    CHECK(classic.fallenWallOffset(plan, center + offset, pose, 100, 80, runs, blocks).norm() < .001f);
 }
 
 TEST_CASE("Camera projection and repeated draws leave stride progress alone", "[battle][footwork]")

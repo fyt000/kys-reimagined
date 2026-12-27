@@ -16,7 +16,7 @@ namespace KysChess::Battle
 namespace
 {
 
-using OrderedEffectCommands = std::vector<const EffectCommand*>;
+using OrderedEffectCommands = std::pmr::vector<const EffectCommand*>;
 
 bool sameActionGroup(const EffectCommand& lhs, const EffectCommand& rhs)
 {
@@ -61,7 +61,7 @@ double spreadAngleRadians(const AttackPattern& pattern, int index, int count)
     return offsetDegrees * BattlePi / 180.0;
 }
 
-std::size_t prototypeIndex(const std::vector<BattleAttackSpawnRequest>& attacks)
+std::size_t prototypeIndex(std::span<const BattleAttackSpawnRequest> attacks)
 {
     const auto main = std::ranges::find_if(attacks, [](const BattleAttackSpawnRequest& attack)
     {
@@ -74,9 +74,9 @@ std::size_t prototypeIndex(const std::vector<BattleAttackSpawnRequest>& attacks)
 
 // A selected target's command also carries its resolved source and damage.
 OrderedEffectCommands selectedProjectiles(std::span<const EffectCommand* const> group,
-    const ModifyAttackEffectCommand& action, int primaryTarget)
+    const ModifyAttackEffectCommand& action, int primaryTarget, std::pmr::memory_resource* memory)
 {
-    OrderedEffectCommands selected;
+    OrderedEffectCommands selected(memory);
     if (action.targets != AttackTargetPolicy::SelectedTargets) return selected;
     for (const auto* command : group)
     {
@@ -186,7 +186,7 @@ void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& c
 
 void applyCommandGroup(
     const BattleCastInput& input,
-    std::vector<BattleAttackSpawnRequest>& attacks,
+    std::pmr::vector<BattleAttackSpawnRequest>& attacks,
     std::span<const EffectCommand* const> group,
     std::optional<BattleAttackId> sourceAttackId)
 {
@@ -234,7 +234,7 @@ void applyCommandGroup(
     }
     const int primaryTarget = prototype.initial.preferredTargetUnitId >= 0
         ? prototype.initial.preferredTargetUnitId : input.target.id;
-    const auto selected = selectedProjectiles(group, action, primaryTarget);
+    const auto selected = selectedProjectiles(group, action, primaryTarget, attacks.get_allocator().resource());
     int projectileCount = action.pattern.projectileCount;
     if (action.targets == AttackTargetPolicy::SelectedTargets)
         projectileCount = static_cast<int>(selected.size());
@@ -298,11 +298,11 @@ void applyCommandGroup(
 }  // namespace
 
 void BattleEffectAttackCastSystem::applyAttackCommands(const BattleCastInput& input,
-    std::vector<BattleAttackSpawnRequest>& attacks, std::span<const EffectCommand> commands,
+    std::pmr::vector<BattleAttackSpawnRequest>& attacks, std::span<const EffectCommand> commands,
     std::optional<BattleAttackId> sourceAttackId)
 {
     // Attack modifications follow binding order, even across different sources.
-    OrderedEffectCommands ordered;
+    OrderedEffectCommands ordered(attacks.get_allocator().resource());
     for (const auto& command : commands)
     {
         const auto* attack = std::get_if<ModifyAttackEffectCommand>(&command.value);

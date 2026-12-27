@@ -3,6 +3,7 @@
 
 #include "BattleFrameContext.h"
 
+#include <span>
 #include <vector>
 
 namespace KysChess::Battle::CoreDetail
@@ -11,7 +12,7 @@ namespace KysChess::Battle::CoreDetail
 void applyRuntimeDeathComboConsequences(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
-    const std::vector<int>& deadUnitIds,
+    std::span<const int> deadUnitIds,
     std::vector<BattleLogEvent>& logEvents);
 
 }    // namespace KysChess::Battle::CoreDetail

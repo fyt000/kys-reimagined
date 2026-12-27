@@ -132,7 +132,7 @@ void advanceMotionFrame(BattleRuntimeState& state, std::pmr::memory_resource* me
 
 void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, int frameNumber)
 {
-    std::vector<int> revivedUnitIds;
+    BattleFrameVector<int> revivedUnitIds(&frame.memory);
     for (auto& record : state.units.all())
     {
         if (record.feignedDeathFrames == 0) continue;

@@ -221,10 +221,11 @@ void BattleCastLifecycle::recordActualHpDamage(
     aggregate.totalActualHpDamage += actualHpDamage;
 }
 
-std::vector<BattleCastLifecycleEvent> BattleCastLifecycle::drainReadyEvents(int frame)
+std::pmr::vector<BattleCastLifecycleEvent> BattleCastLifecycle::drainReadyEvents(int frame,
+    std::pmr::memory_resource* memory)
 {
     assert(frame >= 0);
-    std::vector<BattleCastLifecycleEvent> events;
+    std::pmr::vector<BattleCastLifecycleEvent> events(memory);
     const auto emit = [&](BattleCastLifecycleEventType type, const BattleCastRuntime& record)
     {
         events.push_back({type, record.provenance, static_cast<int>(record.aggregate.distinctHitUnitIds.size())});

@@ -82,7 +82,7 @@ TEST_CASE("BattleEffectAttackCastSystem applies piercing projectile sweep",
     action.strengthPct = 100;
     auto state = castBattle();
     auto input = ultimateCast(state);
-    std::vector<BattleAttackSpawnRequest> requests{baseAttack()};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{baseAttack()};
     const std::array commands{ attackCommand(action) };
     BattleEffectAttackCastSystem::applyAttackCommands(input, requests, commands);
     REQUIRE(requests.size() == 1);
@@ -97,7 +97,7 @@ TEST_CASE("BattleEffectAttackCastSystem expands Wuhu Shanxing into one shared-hi
 {
     auto state = castBattle();
     auto input = ultimateCast(state);
-    std::vector<BattleAttackSpawnRequest> requests{baseAttack()};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{baseAttack()};
 
     AttackModification action;
     action.pattern.kind = AttackPatternKind::Fan;
@@ -138,7 +138,7 @@ TEST_CASE("BattleEffectAttackCastSystem appends Sanfen yu Liumai ceyi zhu dan",
 
     const auto run = [&](int projectileCount)
     {
-        std::vector<BattleAttackSpawnRequest> requests{baseAttack()};
+        std::pmr::vector<BattleAttackSpawnRequest> requests{baseAttack()};
         AttackModification action;
         action.pattern.kind = AttackPatternKind::Flanks;
         action.pattern.projectileCount = projectileCount;
@@ -194,7 +194,7 @@ TEST_CASE("Outward flank launches clear a close target centered on the main proj
     main.initial.position = {10.0f, 92.0f};
     main.initial.velocity = {0.0f, 10.0f};
     main.initial.preferredTargetUnitId = -1;
-    std::vector<BattleAttackSpawnRequest> requests{main};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{main};
     const std::array commands{attackCommand(flanks)};
     BattleEffectAttackCastSystem::applyAttackCommands(input, requests, commands);
 
@@ -224,7 +224,7 @@ TEST_CASE("BattleEffectAttackCastSystem schedules Taiyue tong luo dian san duan 
 {
     auto state = castBattle();
     auto input = ultimateCast(state);
-    std::vector<BattleAttackSpawnRequest> requests{baseAttack()};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{baseAttack()};
     requests.front().initial.additionalHitStrengthPcts = {30, 20};
 
     AttackModification action;
@@ -262,7 +262,7 @@ TEST_CASE("BattleEffectAttackCastSystem resolves selected multi-target and echo 
 
     SECTION("多目標依選取順序發射")
     {
-        std::vector<BattleAttackSpawnRequest> requests{ baseAttack() };
+        std::pmr::vector<BattleAttackSpawnRequest> requests{ baseAttack() };
         AttackModification action;
         action.pattern.kind = AttackPatternKind::MultiTarget;
         action.pattern.projectileCount = 6;
@@ -285,7 +285,7 @@ TEST_CASE("BattleEffectAttackCastSystem resolves selected multi-target and echo 
 
     SECTION("殘影追加至基礎攻擊並標示 Echo provenance")
     {
-        std::vector<BattleAttackSpawnRequest> requests{ baseAttack() };
+        std::pmr::vector<BattleAttackSpawnRequest> requests{ baseAttack() };
         requests[0].initial.preferredTargetUnitId = -1;
         AttackModification action;
         action.pattern.kind = AttackPatternKind::EchoNearestOthers;
@@ -331,7 +331,7 @@ TEST_CASE("BattleEffectAttackCastSystem attributes damage overrides to the corre
         original.attackForm = BattleAttackForm::Melee;
         original.sharedMeleeSplashCount = 1;
     }
-    std::vector<BattleAttackSpawnRequest> requests{prototype};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{prototype};
     AttackModification action;
     action.pattern.kind = AttackPatternKind::Preserve;
     action.pattern.projectileCount = 1;
@@ -393,7 +393,7 @@ TEST_CASE("BattleEffectAttackCastSystem rebases Fuqi Daofa projectile to its sel
     };
     prototype.initial.through = true;
     prototype.initial.track = true;
-    std::vector<BattleAttackSpawnRequest> requests{ prototype };
+    std::pmr::vector<BattleAttackSpawnRequest> requests{ prototype };
 
     AttackModification action;
     action.pattern.kind = AttackPatternKind::Preserve;
@@ -454,7 +454,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     original.initial.strengthPct = 300;
     original.spawnDelayFrames = 25;
     original.spiral.emplace();
-    std::vector<BattleAttackSpawnRequest> requests{original};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{original};
     AttackModification action{
         .tracking = true,
         .mainHit = false,
@@ -506,7 +506,7 @@ TEST_CASE("Five wheel projectiles stay independent and do not concentrate on few
     original.initial.remainingBounces = 3;
     original.initial.scriptedBleedStacks = 4;
     original.initial.strengthPct = 300;
-    std::vector<BattleAttackSpawnRequest> requests{original};
+    std::pmr::vector<BattleAttackSpawnRequest> requests{original};
     const ResolvedEffectAttackSource source{.unitId = 1, .attack = 200};
     const std::vector commands{
         attackCommand(wheel, 2, std::nullopt, source),

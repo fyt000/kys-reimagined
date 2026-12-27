@@ -278,7 +278,7 @@ void dispatchReadyCastLifecycleEffects(
 {
     for (;;)
     {
-        auto events = state.castLifecycle.drainReadyEvents(state.movement.frame);
+        auto events = state.castLifecycle.drainReadyEvents(state.movement.frame, &frame.memory);
         if (events.empty())
         {
             break;
@@ -371,12 +371,12 @@ void reduceEffectCommandBatches(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
     std::span<EffectCommand> immediate,
-    std::vector<BattleHitEffectModifier>* hitModifiers)
+    BattleFrameVector<BattleHitEffectModifier>* hitModifiers)
 {
     auto& pendingDamage = state.pending.damage;
     // All targets of an action resolve together. Its remaining actions wait for
     // every damage transaction it queued, without delaying independent rules.
-    const auto reduceBatch = [&](std::span<EffectCommand> batch, std::vector<BattleHitEffectModifier>* modifiers)
+    const auto reduceBatch = [&](std::span<EffectCommand> batch, BattleFrameVector<BattleHitEffectModifier>* modifiers)
     {
         while (!batch.empty())
         {

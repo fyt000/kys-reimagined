@@ -63,7 +63,8 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     int inspectedUnitId,
     BattleInspectorLayout& layout,
     int uiWidth,
-    bool showIdleHint)
+    bool showIdleHint,
+    std::pmr::memory_resource* frameMemory)
 {
     using namespace KysChess;
     using namespace KysChess::Battle;
@@ -89,8 +90,11 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     }
 
     const auto effects = battlePieceEffectRows(runtime, unit.id);
-    std::vector<EffectCard> cards;
-    std::vector<int> heights;
+    std::pmr::vector<EffectCard> cards(frameMemory);
+    std::pmr::vector<int> heights(frameMemory);
+    cards.reserve(effects.size());
+    heights.reserve(effects.size());
+    std::pmr::vector<PanelTextSourceRow> rows(frameMemory);
     for (const auto& effect : effects)
     {
         ChessAnnotatedText value{.text = effect.value};
@@ -100,7 +104,7 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
             appendChessDuration(value, *effect.durationBudgetFrames);
         }
         if (!effect.quantity.empty()) value.text += (value.text.empty() ? "" : " · ") + effect.quantity;
-        std::vector<PanelTextSourceRow> rows;
+        rows.clear();
         if (!value.text.empty())
         {
             annotateChessGlossaryTerms(value);

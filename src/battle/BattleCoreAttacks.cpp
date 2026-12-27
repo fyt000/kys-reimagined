@@ -423,7 +423,7 @@ void applyAttackSpawnedEffects(BattleRuntimeState& state, BattleFrameContext& fr
         if (const auto* target = state.units.castTarget(caster, cast->second.originalTargetUnitId))
         {
             const BattleCastInput input{state, caster, *target, cast->second.skill, source.ultimate};
-            std::vector<BattleAttackSpawnRequest> requests;
+            BattleFrameVector<BattleAttackSpawnRequest> requests(&frame.memory);
             requests.emplace_back(live.state).provenance = attack;
             BattleEffectAttackCastSystem::applyAttackCommands(input, requests, dispatched, attack.attackId);
             for (auto& request : requests)
@@ -501,7 +501,7 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, BattleFrameContext& fram
     const auto& source = state.units.require(event.payload.attackSourceUnitId);
     const auto center = state.units.require(event.unitId).motion.position;
     const auto splashRadius = state.attacks.tagConfig.melee.splashRadius;
-    std::vector<int> targets;
+    BattleFrameVector<int> targets(&frame.memory);
     for (const auto& record : state.units.live())
     {
         if (record.team != source.team && record.invincible <= 0
@@ -605,7 +605,7 @@ TypedHitResult resolveTypedHitEvent(
         && consumeCriticalCharge(state, frame, event.unitId, BattleStatusKind::Exposed);
     state.castLifecycle.recordHit(event.provenance, event.unitId);
 
-    std::vector<CoreDetail::BattleHitEffectModifier> hitModifiers;
+    BattleFrameVector<CoreDetail::BattleHitEffectModifier> hitModifiers(&frame.memory);
     const auto reduceDispatched = [&](EffectCommands dispatched)
     {
         CoreDetail::reduceEffectCommandBatches(

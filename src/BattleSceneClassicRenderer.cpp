@@ -1113,7 +1113,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     if (ctx.showBars)
     {
         BattleSceneHud::collectRoleStatusBars(anchors, ctx.sceneUnits, ctx.activeRuntimeSession,
-            ctx.inspectedUnitId, activeSceneSource, {ui_w, ui_h}, ctx.barHitTargets, ctx.statusBarDraws);
+            ctx.inspectedUnitId, activeSceneSource, {ui_w, ui_h}, ctx.barHitTargets, ctx.statusBarDraws, frameMemory);
         engine->renderSquareTextures(ctx.statusBarDraws);
     }
     const auto overlay = BattleSceneRenderMath::makeClassicOverlayTransform(

@@ -3,6 +3,7 @@
 
 #include "../Point.h"
 
+#include <memory_resource>
 #include <optional>
 #include <vector>
 
@@ -43,7 +44,7 @@ public:
 
     std::optional<BattleRescueTeleportDelta> destination(
         const BattleRuntimeUnits& units, int pulledUnitId, BattleRescuePullMode mode,
-        int casterId);
+        int casterId, std::pmr::memory_resource* memory = std::pmr::get_default_resource());
 
 private:
     struct SearchSpace;
@@ -54,7 +55,7 @@ private:
         int component{};
     };
 
-    void prepareTerrain();
+    void prepareTerrain(std::pmr::memory_resource* memory);
     int cellIndex(Point cell) const;
 
     std::vector<BattleRescueCellSnapshot> cells_;

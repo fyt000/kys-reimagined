@@ -704,7 +704,7 @@ void applyDamageAndLifecycle(
     }
 
     BattleFrameVector<std::pair<int, int>> newMeleeGuards(&frame.memory);
-    std::vector<int> deadUnitIds;
+    BattleFrameVector<int> deadUnitIds(&frame.memory);
     // Damage can enqueue redirects, death effects and continuations. New entries
     // compete with pending hits using the same stable defender/damage order.
     using Priority = std::tuple<int, int, std::size_t>;

@@ -53,7 +53,7 @@ void reduceEffectCommandBatches(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
     std::span<EffectCommand> immediate = {},
-    std::vector<BattleHitEffectModifier>* hitModifiers = nullptr);
+    BattleFrameVector<BattleHitEffectModifier>* hitModifiers = nullptr);
 
 void completeEffectDamageContinuation(
     BattleRuntimeState& state,

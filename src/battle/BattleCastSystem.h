@@ -8,6 +8,7 @@
 #include "BattleRuntimeUnitRecord.h"
 #include "BattleUnitStore.h"
 #include <array>
+#include <memory_resource>
 #include <span>
 #include <vector>
 
@@ -82,12 +83,13 @@ struct BattleCastInput
     Pointf facing() const;
     BattleOperationType selectOperation() const;
     void emitStart(BattleFrameContext& frame, BattleOperationType operation, bool announceUltimate) const;
-    std::vector<BattleAttackSpawnRequest> release(BattleOperationType operation) const;
-    void appendUltimateProjectiles(std::vector<BattleAttackSpawnRequest>& requests, int count) const;
+    std::pmr::vector<BattleAttackSpawnRequest> release(BattleOperationType operation,
+        std::pmr::memory_resource* memory = std::pmr::get_default_resource()) const;
+    void appendUltimateProjectiles(std::pmr::vector<BattleAttackSpawnRequest>& requests, int count) const;
 };
 
 void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternateAttackBehavior& behavior,
-    int normalAttackActType, std::vector<BattleAttackSpawnRequest>& requests);
+    int normalAttackActType, std::pmr::vector<BattleAttackSpawnRequest>& requests);
 
 void retargetBlinkAttacks(const BattleCastInput& input, const BattleRuntimeUnit& target,
     Pointf destination, std::span<BattleAttackSpawnRequest> requests);

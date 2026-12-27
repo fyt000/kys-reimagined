@@ -13,11 +13,11 @@ void applyTransferRescue(BattleRuntimeState& state, BattleFrameContext& frame, c
     if (std::exchange(release.transferApplied, true)) return; // Multiple borrowed copies share one transfer.
     const auto& caster = state.units.require(cast.sourceUnitId);
     auto& team = state.teamSynergies[caster.team];
-    const auto allies = lowestHealth(state, caster.team, 1);
-    const auto enemies = lowestHealth(state, 1 - caster.team, 1);
+    const auto allies = lowestHealth(state, frame, caster.team, 1);
+    const auto enemies = lowestHealth(state, frame, 1 - caster.team, 1);
     const auto move = [&](int id, BattleRescuePullMode mode)
     {
-        const auto destination = state.reposition.destination(state.units, id, mode, caster.id);
+        const auto destination = state.reposition.destination(state.units, id, mode, caster.id, &frame.memory);
         if (!destination) return false;
         const auto start = state.units.require(id).motion.position;
         state.units.setPosition(id, destination->destinationPosition, state.gridTransform);

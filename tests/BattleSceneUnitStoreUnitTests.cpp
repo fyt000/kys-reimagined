@@ -629,8 +629,10 @@ TEST_CASE("BattleSceneHud draws pause above Mana, net DoTs, MP states, overlay s
     };
     std::vector<BattleScenePieceHitTarget> hits;
     std::vector<Engine::SquareTextureDraw> draws;
+    std::array<std::byte, 1024> storage;
+    std::pmr::monotonic_buffer_resource frameMemory(storage.data(), storage.size(), std::pmr::null_memory_resource());
     BattleSceneHud::collectRoleStatusBars(anchors, store, &session, 4,
-        {0, 0, 1280, 720}, {1280, 720}, hits, draws);
+        {0, 0, 1280, 720}, {1280, 720}, hits, draws, &frameMemory);
 
     const UiRect unit0Hp = roleHealthBar({100, 190}, 0);
     const UiRect unit1Hp = roleHealthBar({116, 196}, 0);

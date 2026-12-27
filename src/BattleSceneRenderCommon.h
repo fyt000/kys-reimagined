@@ -93,8 +93,10 @@ struct BattleFighterProjection
     std::optional<Pointf> eye;
     Pointf right{1, 0};
     Pointf forward() const { return {-right.y, right.x}; }
+    struct WallBlock { float left, top, right, bottom; };
     Pointf fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
-        const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs) const;
+        const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs,
+        std::pmr::vector<WallBlock>& blocks) const;
     Pointf stepDirection(Pointf actor, Pointf heading) const;
     Pointf contactOffset(const KysChess::FighterPose& pose, std::span<const KysChess::FighterRun> runs,
         int dx, int dy, Pointf actor, Pointf contact, Pointf direction, const BattleFootworkPose* motion = nullptr) const;

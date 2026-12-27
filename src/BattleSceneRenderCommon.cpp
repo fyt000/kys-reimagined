@@ -258,8 +258,10 @@ std::array<Pointf, 4> BattleSceneRenderCommon::fallenGroundCorners(
 }
 
 Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
-    const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs) const
+    const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs,
+    std::pmr::vector<WallBlock>& blocks) const
 {
+    blocks.clear();
     constexpr float tile = Scene::TILE_W;
     constexpr int size = KysChess::BiomeKitScenePlan::kGridSize;
     if (runs.empty() || center.z >= tile) return {};
@@ -298,8 +300,6 @@ Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePl
     // Expand wall cells by the silhouette's asymmetric reach. Painted Classic
     // bases sit above their anchors. Paper masonry starts at the grid corner.
     // Allow that offset only towards the floor side of the simulated contact.
-    struct Block { float left, top, right, bottom; };
-    std::vector<Block> blocks;
     const auto at = grid(center - Pointf{size * tile, 0});
     constexpr float padding = 2.f;
     constexpr float half = tile * .5f + padding;
@@ -318,13 +318,13 @@ Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePl
             const float a = x * tile + shift - at.x, b = y * tile + shift - at.y;
             blocks.push_back({a - half - high.x, b - half - high.y, a + half - low.x, b + half - low.y});
         }
-    if (std::ranges::none_of(blocks, [](const Block& b) {
+    if (std::ranges::none_of(blocks, [](const WallBlock& b) {
         return b.left < 0 && b.right > 0 && b.top < 0 && b.bottom > 0;
     })) return {};
 
     // The nearest free point lies on an expanded face or a corner. At each
     // candidate X merge the blocked Y intervals and try their nearest ends.
-    std::ranges::sort(blocks, {}, &Block::top);
+    std::ranges::sort(blocks, {}, &WallBlock::top);
     float best = std::numeric_limits<float>::max();
     Pointf offset{};
     const auto tryMove = [&](float x, float y) {
@@ -463,6 +463,8 @@ void BattleSceneRenderCommon::prepareActorSprites(
     out.clear();
     out.reserve(units.runtimeUnits().size());
     const bool isPaper = view.eye.has_value();
+    // Reuse the largest query within this draw. The arena only releases storage at frame end.
+    std::pmr::vector<BattleFighterProjection::WallBlock> blocks(out.get_allocator().resource());
 
     for (const auto& unit : units.runtimeUnits())
     {
@@ -513,7 +515,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
             auto& cached = deadPose->placement;
             if (!cached || cached->paper != isPaper || (cached->center - sortPos).norm() > 0)
                 cached = BattleFallenPose::Placement{sortPos, isPaper,
-                    view.fallenWallOffset(plan, sortPos, *deadPose, tex->w, tex->h, tex->fighterRuns())};
+                    view.fallenWallOffset(plan, sortPos, *deadPose, tex->w, tex->h, tex->fighterRuns(), blocks)};
             sortPos += cached->offset;
         }
         Pointf pos = sortPos;

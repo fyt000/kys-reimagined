@@ -369,10 +369,11 @@ void BattleCastInput::emitStart(BattleFrameContext& frame, BattleOperationType o
     }
 }
 
-std::vector<BattleAttackSpawnRequest> BattleCastInput::release(BattleOperationType operation) const
+std::pmr::vector<BattleAttackSpawnRequest> BattleCastInput::release(BattleOperationType operation,
+    std::pmr::memory_resource* memory) const
 {
     assert(isBattleOperation(operation) && skill.id >= 0);
-    std::vector<BattleAttackSpawnRequest> requests;
+    std::pmr::vector<BattleAttackSpawnRequest> requests(memory);
     requests.push_back(makeSkillRequest(*this, operation, BattleAttackCastSubrequestKind::SkillHit));
     auto& first = requests.front().provenance;
     first.rootAttack = true;
@@ -416,7 +417,7 @@ void retargetBlinkAttacks(const BattleCastInput& input, const BattleRuntimeUnit&
 }
 
 void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternateAttackBehavior& behavior,
-    int normalAttackActType, std::vector<BattleAttackSpawnRequest>& requests)
+    int normalAttackActType, std::pmr::vector<BattleAttackSpawnRequest>& requests)
 {
     assert(behavior.damagePct > 0);
     assert(behavior.attackerBlockGainChancePct > 0);
@@ -456,7 +457,7 @@ void appendDualWieldFollowUp(const BattleCastInput& input, const DelayedAlternat
     requests.push_back(std::move(followUp));
 }
 
-void BattleCastInput::appendUltimateProjectiles(std::vector<BattleAttackSpawnRequest>& requests, int count) const
+void BattleCastInput::appendUltimateProjectiles(std::pmr::vector<BattleAttackSpawnRequest>& requests, int count) const
 {
     assert(ultimate && count > 0);
     auto shot = makeSkillRequest(*this, BattleOperationType::RangedProjectile,

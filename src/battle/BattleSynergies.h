@@ -7,7 +7,7 @@ namespace KysChess::Battle::CoreDetail
 {
 
 // Compare fractions before rounding, with identical ordering for rescue, recovery and readiness.
-std::vector<int> lowestHealth(const BattleRuntimeState& state, int team, int limit);
+BattleFrameVector<int> lowestHealth(const BattleRuntimeState& state, BattleFrameContext& frame, int team, int limit);
 void releaseSynergies(BattleRuntimeState& state, BattleFrameContext& frame, const BattleCastInput& input,
     const BattleCastProvenance& cast, bool automatic, int target, Pointf origin);
 bool avoidsCollateral(BattleRuntimeState& state, BattleFrameContext& frame, const BattleAttackHit& hit, int target);

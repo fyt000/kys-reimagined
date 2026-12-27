@@ -84,7 +84,7 @@ RuntimeCastPolicies runtimeCastPoliciesForSkill(const BattleRuntimeState& state,
 // Resolve both events before applying either batch. Ultimate effects can
 // modify the projectiles produced by the attack-committed rules.
 std::array<EffectCommands, 2> committedEffects(const BattleCastInput& input, CastEventData event,
-    std::vector<BattleAttackSpawnRequest>& requests, bool scheduledMpBarRelease = false)
+    BattleFrameVector<BattleAttackSpawnRequest>& requests, bool scheduledMpBarRelease = false)
 {
     auto& state = input.state;
     const auto dispatch = [&](EffectEvent kind)
@@ -382,7 +382,7 @@ int jitteredActionCastFrame(BattleRuntimeState& state, BattleOperationType opera
 }
 
 void appendSpiralProjectiles(const BattleCastInput& input, const EffectCommandMetadata& producer,
-    const ExpandingSpiralAttackBehavior& spiral, std::vector<BattleAttackSpawnRequest>& attacks)
+    const ExpandingSpiralAttackBehavior& spiral, BattleFrameVector<BattleAttackSpawnRequest>& attacks)
 {
     assert(producer.binding.ownerUnitId == input.unit.id);
     assert(spiral.projectileCount > 0);
@@ -474,7 +474,7 @@ void queueCopiedAttack(BattleRuntimeState& state, BattleFrameContext& frame,
         .parentCastId = parent.castId,
     });
     const auto operation = skill.operation();
-    auto requests = input.release(operation);
+    auto requests = input.release(operation, &frame.memory);
     auto effects = committedEffects(input, {child.provenance, input.target.id}, requests);
     for (auto& batch : effects) frame.queueEffectCommands(std::move(batch));
     queueChildAttacks(input, child, operation, requests);
@@ -506,7 +506,7 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         operation = input.skill.operation();
         record.usedReturnBlink = true;
     }
-    auto requests = input.release(operation);
+    auto requests = input.release(operation, &frame.memory);
     int mpDelta = input.ultimate ? -record.vitals.maxMp : state.castConfig.normalCastMpDelta;
     for (const auto& command : pending.plannedAttackEffectCommands)
     {
@@ -688,7 +688,7 @@ void queueDodgeCounter(BattleRuntimeState& state, BattleFrameContext& frame,
         .propagation = CastPropagationPolicy::NoEffectRules,
     });
     constexpr auto operation = BattleOperationType::Melee;
-    auto requests = input.release(operation);
+    auto requests = input.release(operation, &frame.memory);
     auto& cut = requests.front().initial;
     cut.position = attacker.motion.position;
     cut.velocity = {};
@@ -723,7 +723,7 @@ void queueFreeChildCast(BattleRuntimeState& state, BattleFrameContext& frame, co
     }
 
     BattleCastInput input{state, caster, *target, parent.skill, provenance.ultimate};
-    auto requests = input.release(parent.operationType);
+    auto requests = input.release(parent.operationType, &frame.memory);
     queueChildAttacks(input, child, parent.operationType, requests);
     auto log = makeEffectLogEvent(state, source.binding, target->id, state.movement.frame);
     log.statusId = BattleStatusSemanticId::FreeCast;

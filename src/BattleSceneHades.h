@@ -26,6 +26,7 @@
 #include "battle/BattleRuntimeSession.h"
 #include <cstddef>
 #include <deque>
+#include <memory_resource>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -148,6 +149,7 @@ private:
     BattleSceneCameraBounds makeCameraBounds() const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
 
+    std::pmr::monotonic_buffer_resource frameMemory();
     std::vector<std::byte> frame_memory_storage_;
     std::vector<BattleStatusVfxUnit> status_vfx_units_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;

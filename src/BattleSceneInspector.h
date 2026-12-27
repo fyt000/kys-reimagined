@@ -5,6 +5,7 @@
 #include "ChessGlossaryUi.h"
 #include "Color.h"
 
+#include <memory_resource>
 #include <span>
 
 class BattleReport;
@@ -28,6 +29,7 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     int inspectedUnitId,
     BattleInspectorLayout& layout,
     int uiWidth,
-    bool showIdleHint = true);
+    bool showIdleHint,
+    std::pmr::memory_resource* frameMemory);
 
 #endif // KYS_SRC_BATTLE_SCENE_INSPECTOR_H

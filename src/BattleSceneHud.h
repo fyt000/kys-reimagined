@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "UiTypes.h"
 
+#include <memory_resource>
 #include <span>
 #include <vector>
 
@@ -38,7 +39,7 @@ void collectRoleStatusBars(
     const KysChess::Battle::BattleRuntimeSession* session,
     int inspectedUnitId, Rect sceneSource, UiSize canvas,
     std::vector<BattleScenePieceHitTarget>& hits,
-    std::vector<Engine::SquareTextureDraw>& draws);
+    std::vector<Engine::SquareTextureDraw>& draws, std::pmr::memory_resource* frameMemory);
 
 void drawBattleClockPanel(int battleFrame, double presentedFps);
 void drawBattleControls(const BattleSceneHudControlState& state);

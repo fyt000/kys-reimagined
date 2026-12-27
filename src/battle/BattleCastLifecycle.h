@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory_resource>
 #include <optional>
 #include <set>
 #include <utility>
@@ -268,7 +269,8 @@ public:
     bool tryGrantMeleeGuard(BattleCastId castId);
     void suppressContacts(BattleCastId id) { cast(id).contactsSuppressed = true; }
     void recordActualHpDamage(const BattleAttackProvenance& provenance, int targetUnitId, int actualHpDamage);
-    std::vector<BattleCastLifecycleEvent> drainReadyEvents(int frame);
+    std::pmr::vector<BattleCastLifecycleEvent> drainReadyEvents(int frame,
+        std::pmr::memory_resource* memory = std::pmr::get_default_resource());
 
     // Cast IDs start at one. Retain each record in ID order for reports and replay digests.
     const BattleCastRuntime& runtime(BattleCastId id) const { return casts_.at(id.value() - 1); }

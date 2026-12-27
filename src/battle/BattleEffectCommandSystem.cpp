@@ -53,6 +53,12 @@ bool modifierIsNegative(const ModifyDamageEffectCommand& command)
 
 namespace
 {
+// Initialization and status previews can run the same reducers outside a simulation tick.
+std::pmr::memory_resource* frameResource(BattleFrameContext* frame)
+{
+    return frame ? &frame->memory : std::pmr::get_default_resource();
+}
+
 
 bool sameStackSource(const EffectSourceBinding& lhs, const EffectSourceBinding& rhs)
 {
@@ -469,7 +475,7 @@ void spreadPoison(
     const auto poison = *active;
     const auto center = primary.motion.position;
     const double radius = action.radiusUnits;
-    std::vector<std::pair<double, int>> candidates;
+    std::pmr::vector<std::pair<double, int>> candidates(frameResource(frameContext));
     for (const auto& unit : state.units.live())
     {
         if (unit.id == primary.id || unit.team != primary.team) continue;
@@ -512,7 +518,7 @@ bool removeStatus(BattleRuntimeState& state, const EffectCommandMetadata& metada
         std::uint64_t order{};
         std::uint64_t sequence{};
     };
-    std::vector<Candidate> candidates;
+    std::pmr::vector<Candidate> candidates(frameResource(frameContext));
     for (const auto& status : effects.statuses)
     {
         if (request.statuses.empty() && !request.negativeOnly && !request.controlOnly) break;
@@ -631,7 +637,7 @@ void reverseDebuffs(BattleRuntimeState& state, const EffectCommandMetadata& meta
     const TransferDebuffsAction& action, int frame, BattleFrameContext* frameContext)
 {
     const auto& owner = state.units.require(metadata.binding.ownerUnitId);
-    std::vector<std::pair<std::uint64_t, int>> allies;
+    std::pmr::vector<std::pair<std::uint64_t, int>> allies(frameResource(frameContext));
     for (const auto& ally : state.units.live())
     {
         if (ally.team != owner.team) continue;
@@ -713,7 +719,7 @@ BattleResourceDelta BattleEffectCommandSystem::changeResource(
 }
 
 bool CoreDetail::reduceEffectCommand(BattleRuntimeState& state, const EffectCommand& effect,
-    BattleFrameContext* frame, std::vector<BattleHitEffectModifier>* hitModifiers)
+    BattleFrameContext* frame, std::pmr::vector<BattleHitEffectModifier>* hitModifiers)
 {
     const auto& context = effect.execution;
     const auto& metadata = effect.metadata;

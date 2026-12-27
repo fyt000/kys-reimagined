@@ -257,13 +257,13 @@ void collectRoleStatusBars(
     const KysChess::Battle::BattleRuntimeSession* session,
     int inspectedUnitId, Rect sceneSource, UiSize canvas,
     std::vector<BattleScenePieceHitTarget>& hits,
-    std::vector<Engine::SquareTextureDraw>& draws)
+    std::vector<Engine::SquareTextureDraw>& draws, std::pmr::memory_resource* frameMemory)
 {
     using namespace BattleSceneRenderMath;
     sortRoleBarAnchors(anchors, inspectedUnitId);
 
-    std::vector<UiRect> hpRects;
-    std::vector<UiRect> stackBounds;
+    std::pmr::vector<UiRect> hpRects(frameMemory);
+    std::pmr::vector<UiRect> stackBounds(frameMemory);
     hpRects.reserve(anchors.size());
     stackBounds.reserve(anchors.size());
     for (const auto& anchor : anchors)
@@ -276,7 +276,7 @@ void collectRoleStatusBars(
         stackBounds.push_back(roleBarStackBounds(hp, unit.feignedDeathFrames > 0, controlled));
     }
 
-    std::vector<float> opacities;
+    std::pmr::vector<float> opacities(frameMemory);
     opacities.reserve(anchors.size());
     for (std::size_t i = 0; i < anchors.size(); ++i)
     {
