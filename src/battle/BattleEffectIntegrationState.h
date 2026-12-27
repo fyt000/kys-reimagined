@@ -4,6 +4,7 @@
 #include "BattleEffectSystem.h"
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,8 @@ struct BattleEffectCastRuntimeContext
     std::vector<int> synergyContactTargets;
     BattleCastSkillState skill;
     BattleOperationType operationType = BattleOperationType::None;
+    // Only a converted opening needs a separate prototype for spawned attacks.
+    std::shared_ptr<const BattleAttackPayload> originalOpeningAttack;
 };
 
 struct BattleEffectDamageContinuationRuntime

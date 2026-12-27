@@ -518,6 +518,106 @@ TEST_CASE("Returning blink converts only the opening ultimate into a ring",
     CHECK_FALSE(hasVisualEvent(runToRelease(state), BattleVisualEventType::BlinkDeparture));
 }
 
+TEST_CASE("Returning blink keeps the original skill for delayed strikes, repeats and afterimages",
+    "[battle][core][blink][yue-sword]")
+{
+    auto state = testBattle({runtimeUnitSnapshot(0, 0, 1000, {2304, 720}),
+        runtimeUnitSnapshot(1, 1, 10000, {2304, 864}),
+        runtimeUnitSnapshot(2, 1, 10000, {2304, 2196}),
+        runtimeUnitSnapshot(3, 1, 10000, {2304, 2412})});
+    state.movement.terrain.resize(64);
+    for (auto& unit : state.units.all()) unit.stats.speed = 0;
+    auto& skill = configureActionPlan(state).ultimateSkill;
+    auto& caster = state.units.require(0);
+    caster.operationCount = 1;
+    caster.vitals.mp = caster.vitals.maxMp;
+    caster.animation = {};
+    state.effectRules.append(testOwnerRuleBinding(state, 0, 52),
+        namedRules("[{類型: 驚鴻一現, 返回幀數: 4}]"));
+    const EffectSourceBinding magic{.kind = EffectSourceKind::Magic, .sourceId = skill.id,
+        .ownerUnitId = 0, .sourceTeam = 0};
+    skill.form = GENERATE(BattleAttackForm::Melee, BattleAttackForm::Ranged);
+    const int base = skill.form == BattleAttackForm::Melee ? state.castConfig.strengthenedMeleeStrengthPct : 100;
+    const auto releaseOpening = [&](int expectedStrength) -> const BattleAttackInstance&
+    {
+        runBattleFrame(state);
+        REQUIRE(caster.pendingCast);
+        // The opening blink retargets from the isolated enemy to the distant pair.
+        caster.pendingCast->targetUnitId = 1;
+        runToRelease(state);
+        REQUIRE(caster.usedReturnBlink);
+        CHECK(caster.operationCount == 1);
+        REQUIRE_FALSE(state.attacks.active.empty());
+        const auto& wave = state.attacks.active.front();
+        REQUIRE(wave.state.attackForm == BattleAttackForm::Ring);
+        CHECK(wave.state.strengthPct == expectedStrength);
+        const auto& context = state.effectIntegration.casts.at(wave.provenance.cast.castId);
+        REQUIRE(wave.state.primaryTargetUnitId != 1);
+        CHECK(context.originalTargetUnitId == wave.state.primaryTargetUnitId);
+        CHECK(context.skill.form == skill.form);
+        CHECK(context.operationType == skill.operation());
+        return wave;
+    };
+    SECTION("the seven follow-ups keep their timing and original delivery")
+    {
+        state.effectRules.append(magic, namedRules(
+            "[{類型: 延遲追加連擊, 追加次數: 7, 間隔幀數: 5, 傷害百分比: 18}]"));
+        const auto& wave = releaseOpening(100);
+        REQUIRE(state.pending.attacks.size() == 7);
+        for (int i = 0; i < 7; ++i)
+        {
+            const auto& shot = state.pending.attacks[i];
+            CHECK(shot.initial.attackForm == skill.form);
+            CHECK(shot.initial.operationType == skill.operation());
+            CHECK(shot.initial.primaryTargetUnitId == wave.state.primaryTargetUnitId);
+            CHECK(shot.initial.strengthPct == base * 18 / 100);
+            CHECK(shot.spawnDelayFrames == (i + 1) * 5 - 1);
+            CHECK_FALSE(shot.provenance.rootAttack);
+        }
+    }
+    SECTION("a free repeat uses the original operation")
+    {
+        state.effectRules.append(magic, namedRules("[{類型: 機率免費再出招, 機率百分比: 100}]"));
+        releaseOpening(100);
+        for (int i = 0; i < 180 && state.pending.attacks.empty(); ++i) runBattleFrame(state);
+        REQUIRE(state.pending.attacks.size() == 1);
+        const auto& child = state.pending.attacks.front();
+        CHECK(child.provenance.cast.origin == CastOriginKind::FreeRepeat);
+        CHECK(child.initial.attackForm == skill.form);
+        CHECK(child.initial.operationType == skill.operation());
+        CHECK(child.initial.strengthPct == base);
+    }
+    SECTION("the wave and its targeted afterimage keep cast modifiers")
+    {
+        ModifyAttackAction modifier;
+        modifier.strengthPct = 60;
+        modifier.projectileClearRadiusPct = 125;
+        modifier.damageKind = BattleDamageKind::Pure;
+        modifier.damageOverride = EffectNumber{.flat = 17};
+        addTestOwnerRule(state, 0, 53, 2, EffectEvent::CastPlanned, modifier);
+        state.effectRules.append(magic, namedRules(
+            "[{類型: 出招殘影攻擊, 持續幀數: 90, 敵人數: 2, 殘影數: 1, 殘影傷害百分比: 40}]"));
+        const auto& wave = releaseOpening(60);
+        REQUIRE(state.attacks.active.size() == 2);
+        const auto& echo = state.attacks.active.back();
+        CHECK(echo.state.attackForm == skill.form);
+        CHECK(echo.state.strengthPct == base * 60 / 100 * 40 / 100);
+        for (const auto* hit : {&wave.state, &echo.state})
+        {
+            CHECK(hit->projectileClearRadiusPct == 125);
+            CHECK(hit->damageKind == BattleDamageKind::Pure);
+            CHECK(hit->payloadClass == BattleProjectilePayloadKind::ScriptedDamage);
+            CHECK(hit->scriptedDamage == 17);
+            REQUIRE(hit->scriptedDamageSource);
+            CHECK(hit->scriptedDamageSource->sourceId == 53);
+        }
+        CHECK(echo.state.requirePreferredTarget);
+        CHECK(echo.state.primaryTargetUnitId != wave.state.primaryTargetUnitId);
+        CHECK(echo.state.primaryTargetUnitId != 1);
+        CHECK(echo.provenance.parentAttackId == wave.provenance.attackId);
+    }
+}
+
 TEST_CASE("Returning ring blink uses the densest landing once and keeps the wave at release",
     "[battle][core][blink][yue]")
 {

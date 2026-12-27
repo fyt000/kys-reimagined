@@ -886,7 +886,7 @@ struct ReturningUltimateBlink : EffectFields
     }
     std::string describe(EffectDescriptionContext style) const
     {
-        return std::format("驚鴻一現：每場首次主動施放絕招時閃入敵人最密集處，該次絕招轉為環形攻擊，{}後返回原位，期間無敵",
+        return std::format("驚鴻一現：每場首次主動施放絕招時閃入敵人最密集處，僅將主攻擊轉為環形，追加攻擊維持原形態，{}後返回原位，期間無敵",
             style.duration(返回幀數));
     }
 };

@@ -424,7 +424,8 @@ void applyAttackSpawnedEffects(BattleRuntimeState& state, BattleFrameContext& fr
         {
             const BattleCastInput input{state, caster, *target, cast->second.skill, source.ultimate};
             BattleFrameVector<BattleAttackSpawnRequest> requests(&frame.memory);
-            requests.emplace_back(live.state).provenance = attack;
+            const auto& original = cast->second.originalOpeningAttack;
+            requests.emplace_back(attack.rootAttack && original ? *original : live.state).provenance = attack;
             BattleEffectAttackCastSystem::applyAttackCommands(input, requests, dispatched, attack.attackId);
             for (auto& request : requests)
             {

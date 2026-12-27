@@ -23,6 +23,7 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <span>
@@ -84,7 +85,8 @@ RuntimeCastPolicies runtimeCastPoliciesForSkill(const BattleRuntimeState& state,
 // Resolve both events before applying either batch. Ultimate effects can
 // modify the projectiles produced by the attack-committed rules.
 std::array<EffectCommands, 2> committedEffects(const BattleCastInput& input, CastEventData event,
-    BattleFrameVector<BattleAttackSpawnRequest>& requests, bool scheduledMpBarRelease = false)
+    BattleFrameVector<BattleAttackSpawnRequest>& requests, bool scheduledMpBarRelease = false,
+    BattleAttackPayload* rootReplacement = nullptr)
 {
     auto& state = input.state;
     const auto dispatch = [&](EffectEvent kind)
@@ -99,7 +101,7 @@ std::array<EffectCommands, 2> committedEffects(const BattleCastInput& input, Cas
         effects[1] = dispatch(EffectEvent::UltimateCommitted);
     }
     for (const auto& batch : effects)
-        BattleEffectAttackCastSystem::applyAttackCommands(input, requests, batch);
+        BattleEffectAttackCastSystem::applyAttackCommands(input, requests, batch, {}, rootReplacement);
     return effects;
 }
 
@@ -426,7 +428,7 @@ void appendSpiralProjectiles(const BattleCastInput& input, const EffectCommandMe
 }
 
 void registerCast(const BattleCastInput& input, const BattleCastStart& cast, BattleOperationType operation,
-    std::span<BattleAttackSpawnRequest> requests)
+    std::span<BattleAttackSpawnRequest> requests, std::shared_ptr<const BattleAttackPayload> originalOpeningAttack = {})
 {
     auto& state = input.state;
     CoreDetail::reserveEffectRootCastAttacks(state.castLifecycle, cast, requests);
@@ -434,6 +436,7 @@ void registerCast(const BattleCastInput& input, const BattleCastStart& cast, Bat
         .originalTargetUnitId = input.target.id,
         .skill = input.skill,
         .operationType = operation,
+        .originalOpeningAttack = std::move(originalOpeningAttack),
     });
 }
 
@@ -499,12 +502,17 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
     const auto policies = refreshMobility(input, pending.effectCast.provenance);
     const int returnFrames = automatic ? 0 : policies.openingBlink(record);
     const auto opening = returnFrames ? chooseOpeningBlink(input, &frame.memory) : std::nullopt;
+    std::shared_ptr<BattleAttackPayload> replacement;
     if (opening)
     {
-        // Build the wave from the outset so chain bounces and melee splash cannot leak into it.
-        input.skill.form = BattleAttackForm::Ring;
-        operation = input.skill.operation();
         record.usedReturnBlink = true;
+        if (input.skill.form != BattleAttackForm::Ring)
+        {
+            BattleCastInput wave{state, record, opening->target, input.skill, true, opening->position};
+            wave.skill.form = BattleAttackForm::Ring;
+            auto ring = wave.release(wave.skill.operation(), &frame.memory);
+            replacement = std::make_shared<BattleAttackPayload>(std::move(ring.front().initial));
+        }
     }
     auto requests = input.release(operation, &frame.memory);
     int mpDelta = input.ultimate ? -record.vitals.maxMp : state.castConfig.normalCastMpDelta;
@@ -520,7 +528,7 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
             request.provenance.origin = BattleAttackOriginKind::CastDerived;
         }
     }
-    BattleEffectAttackCastSystem::applyAttackCommands(input, requests, pending.plannedAttackEffectCommands);
+    BattleEffectAttackCastSystem::applyAttackCommands(input, requests, pending.plannedAttackEffectCommands, {}, replacement.get());
     if (automatic)
     {
         input.emitStart(frame, operation, false);
@@ -572,7 +580,7 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         CoreDetail::appendStatusConsumptionLog(state, frame.output.logEvents, *spent, state.movement.frame);
     }
     const bool spendMp = automatic ? automatic->consumeMp : !pending.usesTransmittedPower;
-    auto effects = committedEffects(input, event, requests, !automatic && spendMp);
+    auto effects = committedEffects(input, event, requests, !automatic && spendMp, replacement.get());
     std::pmr::vector<BattleCopiedAttackDefinitionRequest> copies(&frame.memory);
     for (auto& batch : effects)
     {
@@ -591,6 +599,12 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
         frame.queueEffectCommands(std::move(batch));
     }
     const auto main = std::ranges::find_if(requests, [](const auto& shot) { return shot.provenance.rootAttack; });
+    if (replacement)
+    {
+        // Expand the original skill first, then keep its modified root for afterimages.
+        assert(main != requests.end());
+        std::swap(main->initial, *replacement);
+    }
     const int target = main != requests.end() && main->initial.primaryTargetUnitId >= 0
         ? main->initial.primaryTargetUnitId : blink ? blink->target.id : input.target.id;
     if (input.ultimate && policies.extraProjectiles > 0)
@@ -600,14 +614,15 @@ void releaseRootCast(BattleFrameContext& frame, BattleCastInput& input, BattleOp
             blink ? blink->position : input.position};
         shots.appendUltimateProjectiles(requests, policies.extraProjectiles);
     }
-    registerCast(input, pending.effectCast, operation, requests);
+    registerCast(input, pending.effectCast, operation, requests, std::move(replacement));
     for (const auto& copy : copies)
         queueCopiedAttack(state, frame, pending.effectCast.provenance, input.target.id, copy);
     frame.commitBarriers.push_back(pending.effectCast.commitBarrier);
     attackSpawns.append_range(requests | std::views::as_rvalue);
     if (blink) finishBlink(frame, record, *blink, !automatic, returnFrames, state.movement.frame);
     record.operationCount = advanceOperationCountAfterCommittedCast(record.operationCount,
-        input.ultimate, operation, state.castConfig.strengthenedMeleeOperationCountThreshold);
+        input.ultimate, opening ? BattleOperationType::RangedProjectile : operation,
+        state.castConfig.strengthenedMeleeOperationCountThreshold);
     if (spendMp) changeBattleMp(state, record, mpDelta);
     CoreDetail::releaseSynergies(state, frame, input, pending.effectCast.provenance, automatic != nullptr,
         target, blink ? blink->position : input.position);

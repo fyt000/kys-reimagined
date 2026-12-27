@@ -155,13 +155,9 @@ void applyPatternGeometry(
     attack.spawnDelayFrames += delayOrdinal * action.pattern.intervalFrames;
 }
 
-void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& command,
-    int sharedHitGroupId, bool rootAttack, BattleAttackOriginKind origin, std::optional<BattleAttackId> parentAttackId)
+void applyDamageAndClearing(BattleAttackPayload& launch, const EffectCommand& command)
 {
     const auto& action = std::get<ModifyAttackEffectCommand>(command.value);
-    auto& launch = attack.initial;
-    if (action.through) launch.through = *action.through;
-    if (action.tracking) launch.track = *action.tracking;
     launch.projectileClearRadiusPct = std::max(launch.projectileClearRadiusPct, action.projectileClearRadiusPct);
     if (action.damageOverride && *action.damageOverride > 0)
     {
@@ -174,6 +170,18 @@ void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& c
     }
     launch.scaleStrength(action.strengthPct);
     if (action.damageKind) launch.damageKind = *action.damageKind;
+}
+
+void applyAttackPayload(BattleAttackSpawnRequest& attack, const EffectCommand& command,
+    int sharedHitGroupId, bool rootAttack, BattleAttackOriginKind origin, std::optional<BattleAttackId> parentAttackId,
+    BattleAttackPayload* rootReplacement)
+{
+    const auto& action = std::get<ModifyAttackEffectCommand>(command.value);
+    if (action.through) attack.initial.through = *action.through;
+    if (action.tracking) attack.initial.track = *action.tracking;
+    applyDamageAndClearing(attack.initial, command);
+    // Apply the same modifiers to each form's own base strength, without copying its delivery.
+    if (rootAttack && rootReplacement) applyDamageAndClearing(*rootReplacement, command);
 
     auto& provenance = attack.provenance;
     provenance.propagation = action.propagation;
@@ -188,7 +196,7 @@ void applyCommandGroup(
     const BattleCastInput& input,
     std::pmr::vector<BattleAttackSpawnRequest>& attacks,
     std::span<const EffectCommand* const> group,
-    std::optional<BattleAttackId> sourceAttackId)
+    std::optional<BattleAttackId> sourceAttackId, BattleAttackPayload* rootReplacement)
 {
     const auto& firstCommand = *group.front();
     const auto& action = std::get<ModifyAttackEffectCommand>(firstCommand.value);
@@ -206,7 +214,7 @@ void applyCommandGroup(
         {
             aimProjectile(attack, input, firstCommand, action);
             applyAttackPayload(attack, firstCommand, groupId, attack.provenance.rootAttack,
-                BattleAttackOriginKind::CastDerived, std::nullopt);
+                BattleAttackOriginKind::CastDerived, std::nullopt, rootReplacement);
         }
         return;
     }
@@ -226,7 +234,7 @@ void applyCommandGroup(
         prototype.initial.additionalHitStrengthPcts.clear();
         applyPatternGeometry(prototype, action, 0, 1, input);
         applyAttackPayload(prototype, firstCommand, 0, prototype.provenance.rootAttack,
-            BattleAttackOriginKind::CastDerived, prototype.provenance.parentAttackId);
+            BattleAttackOriginKind::CastDerived, prototype.provenance.parentAttackId, rootReplacement);
         prototype.initial.sharedMeleeSplashCount += action.pattern.projectileCount - 1;
         attacks.clear();
         attacks.push_back(std::move(prototype));
@@ -290,7 +298,7 @@ void applyCommandGroup(
             attack.initial.requirePreferredTarget = false;
         }
         applyAttackPayload(attack, command, sharedHitGroupId,
-            preservesPrototypeReservation && prototype.provenance.rootAttack, origin, parentAttackId);
+            preservesPrototypeReservation && prototype.provenance.rootAttack, origin, parentAttackId, rootReplacement);
         attacks.push_back(std::move(attack));
     }
 }
@@ -299,7 +307,7 @@ void applyCommandGroup(
 
 void BattleEffectAttackCastSystem::applyAttackCommands(const BattleCastInput& input,
     std::pmr::vector<BattleAttackSpawnRequest>& attacks, std::span<const EffectCommand> commands,
-    std::optional<BattleAttackId> sourceAttackId)
+    std::optional<BattleAttackId> sourceAttackId, BattleAttackPayload* rootReplacement)
 {
     // Attack modifications follow binding order, even across different sources.
     OrderedEffectCommands ordered(attacks.get_allocator().resource());
@@ -323,7 +331,7 @@ void BattleEffectAttackCastSystem::applyAttackCommands(const BattleCastInput& in
         {
             ++end;
         }
-        applyCommandGroup(input, attacks, std::span(ordered).subspan(begin, end - begin), sourceAttackId);
+        applyCommandGroup(input, attacks, std::span(ordered).subspan(begin, end - begin), sourceAttackId, rootReplacement);
         begin = end;
     }
 }

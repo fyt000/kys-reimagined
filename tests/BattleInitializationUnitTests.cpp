@@ -1,6 +1,7 @@
 #include "EffectCommandTestHelpers.h"
 #include "battle/BattleInitialization.h"
 #include "battle/BattleEffectEventBridge.h"
+#include "battle/BattleMath.h"
 #include "battle/BattleRuntimeEffects.h"
 #include "battle/BattleRuntimeSession.h"
 #include "BattleCoreTestHelpers.h"
@@ -9,6 +10,7 @@
 #include "ChessGameplayEffect.h"
 #include <yaml-cpp/yaml.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -161,6 +163,72 @@ TEST_CASE("A shared weapon grants both named exclusives on both wielders at batt
     {
         CHECK(effectAdjustedAttribute(runtime, id, BattleAttribute::DodgeCounterPower, 0) == (id == 2 ? 0 : 43));
         CHECK(runtime.units.require(id).vitals.mp == (id == 2 ? 0 : 78));
+    }
+}
+
+TEST_CASE("Shared and disguised weapon blinks leave the ultimate's flanks directional",
+    "[battle][initialization][blink][yue-sword][attack_cast]")
+{
+    BattleSetup setup;
+    setup.rules = makeHadesBattleRuntimeRules(36, 64);
+    std::uint64_t next = 1;
+    auto skill = makeHadesTestSkillSeed(1, 360);
+    skill.id = 123;
+    addInitializedRuntimeTestUnit(setup, 0, 10, 0, 10, 10, Towards_RightDown, makeHadesTestSkillSeed(1), skill);
+    addInitializedRuntimeTestUnit(setup, 1, 20, 0, 10, 12, Towards_RightDown);
+    addInitializedRuntimeTestUnit(setup, 2, 30, 1, 32, 32, Towards_LeftUp);
+    addInitializedRuntimeTestUnit(setup, 3, 31, 1, 34, 34, Towards_LeftUp);
+    for (auto& unit : setup.units)
+    {
+        unit.vitals = {10000, 10000, 0, 100};
+        unit.stats.speed = 0;
+        if (unit.id != 0) unit.actionPlan.reset();
+    }
+    int owner = 20;
+    SECTION("shared weapon")
+    {
+        setup.units[1].weaponId = 700;
+        setup.comboDefinitions.push_back({7, "雙劍", {10, 20},
+            {gameplayThreshold(2, "[{類型: 一劍雙傳, 武器ID: 700}]", next)}});
+    }
+    SECTION("disguised wielder")
+    {
+        owner = 99;
+        setup.units[0].weaponId = 700;
+        setup.comboDefinitions.push_back({8, "千面", {10, 20},
+            {gameplayThreshold(2, "[{類型: 冒名頂替}]", next)}});
+    }
+    setup.equipmentSynergies.push_back({{owner}, 700, {},
+        gameplayThreshold(1, "[{類型: 開場內力, 內力百分比: 100}, {類型: 驚鴻一現, 返回幀數: 9}]", next).rules});
+    setup.magicEffectDefinitions.push_back({skill.id, "測試劍術", gameplayThreshold(1,
+        "[{類型: 追加側翼攻擊, 側翼數: 2, 展開角度: 60, 傷害百分比: 50}]", next).rules});
+
+    auto battle = BattleRuntimeSession::createInitialized(std::move(setup));
+    const auto& runtime = battle.session.runtime();
+    const auto& attacks = runtime.attacks.active;
+    for (int i = 0; attacks.empty() && i < 40; ++i) battle.session.runFrame();
+    REQUIRE(attacks.size() == 3);
+    const auto& wave = attacks.front().state;
+    REQUIRE(runtime.units.require(0).blinkReturn);
+    REQUIRE(wave.attackForm == BattleAttackForm::Ring);
+    CHECK(wave.strengthPct == 100);
+    const auto aim = normalizedTo(wave.velocity, 1, 0.01);
+    const auto speed = runtime.castGeometry.projectileSpeed;
+    const auto origin = wave.travelOrigin + scaled(aim, runtime.castGeometry.projectileSpawnOffset);
+    for (int i : {1, 2})
+    {
+        const auto& shot = attacks[i].state;
+        CHECK(shot.delivery == BattleAttackDelivery::Projectile);
+        CHECK(shot.attackForm == BattleAttackForm::Ranged);
+        CHECK(shot.strengthPct == 50);
+        CHECK(shot.additionalHitStrengthPcts.empty());
+        CHECK(shot.primaryTargetUnitId == wave.primaryTargetUnitId);
+        CHECK(shot.totalFrame == static_cast<int>(skill.travelUnits / speed));
+        CHECK(shot.velocity.norm() == Catch::Approx(speed));
+        CHECK((shot.travelOrigin - origin).norm() < 0.01);
+        const auto direction = normalizedTo(shot.velocity, 1, 0.01);
+        CHECK(aim.x * direction.x + aim.y * direction.y == Catch::Approx(0.8660254));
+        CHECK(aim.x * direction.y - aim.y * direction.x == Catch::Approx(i == 1 ? -0.5 : 0.5));
     }
 }
 
