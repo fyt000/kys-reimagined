@@ -24,7 +24,7 @@ enum class ChessTerm
     Shield, StatusShield, ControlShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
     PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, ControlResistance, Stun, Ice, Injury, AttackInterval, ReadyNext,
     Block, Dodge, AttackSpeed, WeaponProficiency, MainHit, Chance, ExclusiveEffect,
-    Slide, Blink, ReturnWind, Count
+    Slide, Blink, ReturnWind, BoneTraining, WillowForce, NineYinHealing, SoulShift, CombinedVolumes, Count
 };
 
 enum class ChessTermCategory { Mechanic, Damage, Benefit, Debuff };
@@ -49,8 +49,18 @@ inline const std::string blockDescription = std::format(
     Battle::kBattleBlockChanceCapPct);
 
 inline const std::string injuryDescription = std::format(
-    "每人最多{}層。下次普攻或施放絕招後消耗全部層數，依該招威力與層數結算一次效果傷害。可一次淨化全部層數。",
-    Battle::kInternalInjuryStackLimit);
+    "每人最多{}層，可一次淨化。受內傷者下次普攻或施放絕招後，消耗全部層數，依該招威力承受效果傷害。"
+    "\n九陰2點　每層{}%（至少{}點）\n九陰4點　每層{}%（至少{}點）",
+    Battle::kInternalInjuryStackLimit, SynergyRules::nineYin(2).injuryPct, SynergyRules::nineYin(2).minimumDamage,
+    SynergyRules::nineYin(4).injuryPct, SynergyRules::nineYin(4).minimumDamage);
+
+inline const std::string boneTrainingDescription = std::format(
+    "普攻出招時疊加1層，多段或命中多人也只算一次。疊滿{}層時，攻擊、防禦、輕功各提高{}%。換卷後保留至戰鬥結束。",
+    SynergyRules::NineYin::trainingLimit, SynergyRules::NineYin::trainingPct * SynergyRules::NineYin::trainingLimit);
+
+inline const std::string nineYinHealingDescription = std::format(
+    "每次普攻出招時回復自身最大生命的{}%，不按命中次數計算。普攻或絕招的主擊命中時，對每名敵人各施加1層內傷，每招對同一人限一次。",
+    SynergyRules::NineYin::healPct);
 
 inline const std::string returnWindDescription = std::format(
     "自動絕招也可觸發。主擊命中原目標時，勁風從目標後方最多{}單位捲回出招處，傷害按出招時的輕功計算。",
@@ -96,6 +106,14 @@ inline const std::array chessGlossary{
     ChessTermDefinition{ChessTermCategory::Mechanic, "閃擊",
         "瞬移至敵人身旁出招，交替鎖定隨機敵人與最大生命、防禦綜合最低的敵人。"},
     ChessTermDefinition{ChessTermCategory::Mechanic, "回風", returnWindDescription},
+    ChessTermDefinition{ChessTermCategory::Benefit, "易筋鍛骨", boneTrainingDescription},
+    ChessTermDefinition{ChessTermCategory::Benefit, "飛絮勁",
+        "減免自身受到的武功傷害。被主擊命中時，使出招者受1層內傷。每招只觸發一次，命中多名上卷成員時分別計算。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "九陰療傷篇", nineYinHealingDescription},
+    ChessTermDefinition{ChessTermCategory::Mechanic, "移魂大法",
+        "絕招主擊命中原目標前，對方須已有內傷。波及的敵人不會眩暈。所有九陰傳人共用該目標的冷卻時間，即使控制護盾擋下也會進入冷卻。"},
+    ChessTermDefinition{ChessTermCategory::Benefit, "雙卷合璧",
+        "上卷與下卷同時生效。再次施放絕招會刷新合璧時間，不會延後換卷。"},
 };
 static_assert(chessGlossary.size() == static_cast<std::size_t>(ChessTerm::Count));
 

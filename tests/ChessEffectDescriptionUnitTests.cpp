@@ -151,6 +151,63 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }
 
+TEST_CASE("Nine Yin keeps each rule on one line and links its details in the overview", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured("[{類型: 分卷同修}, {類型: 雙卷合璧}]");
+    const auto rows = panelTextRowsForEffectDescription(describeGameplayEffects(effects, EffectDescriptionStyle::Full), 0, 6);
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].text.contains("該招威力6%"));
+    CHECK(rows[0].text.contains("至少20點"));
+    CHECK(rows[1].text.contains("該招威力10%"));
+    CHECK(rows[1].text.contains("至少40點"));
+    for (int i : {0, 1})
+    {
+        const auto& row = rows[i];
+        CHECK(row.text.contains("下次出招後消耗全部內傷"));
+        CHECK_FALSE(row.glossary.text.contains("下次出招"));
+        CHECK(row.glossary.text.contains("每次普攻使攻擊、防禦、輕功各+2%，最多10層"));
+        CHECK(row.glossary.text.contains("普攻回復2%最大生命"));
+        const auto layout = layoutPanelText(std::span(&row, 1), 616, 18, true);
+        REQUIRE(layout.lines.size() == (i == 0 ? 5 : 6));
+        for (auto term : {ChessTerm::BoneTraining, ChessTerm::WillowForce, ChessTerm::NineYinHealing,
+                 ChessTerm::SkillDamage, ChessTerm::MainHit, ChessTerm::Injury, ChessTerm::CombinedVolumes})
+            CHECK(std::ranges::contains(layout.terms, term));
+        for (auto term : {ChessTerm::SoulShift, ChessTerm::Stun})
+            CHECK(std::ranges::contains(layout.terms, term) == (i == 1));
+        std::vector<int> durations;
+        for (const auto& line : layout.lines)
+            for (const auto& link : line.terms)
+            {
+                const auto label = line.text.substr(link.start, link.end - link.start);
+                if (const auto* duration = std::get_if<ChessDurationLink>(&link.topic))
+                {
+                    durations.push_back(duration->frames);
+                    CHECK(label == BattleTerms::formatBattleSeconds(duration->frames));
+                }
+                else
+                    CHECK(label == chessTermDefinition(std::get<ChessTerm>(link.topic)).label);
+            }
+        if (i == 0) CHECK(durations == std::vector{120, 60});
+        else CHECK(durations == std::vector{120, 120, 120, 30, 240});
+    }
+    CHECK(rows[0].glossary.text.contains("開場用上卷"));
+    CHECK(rows[0].glossary.text.contains("自身雙卷合璧1秒"));
+    CHECK(rows[0].glossary.text.contains("受到的武功傷害降低20%"));
+    CHECK(rows[1].glossary.text.contains("開場雙卷合璧2秒"));
+    CHECK(rows[1].glossary.text.contains("全體九陰傳人雙卷合璧2秒"));
+    CHECK(rows[1].glossary.text.contains("受到的武功傷害降低32%"));
+    CHECK(rows[1].glossary.text.contains("已有內傷的原目標"));
+    CHECK(rows[1].glossary.text.contains("同一敵人每4秒限一次"));
+    const auto injury = chessTermDefinition(ChessTerm::Injury).description;
+    CHECK(injury.contains("最多5層"));
+    CHECK(injury.contains("每層6%（至少20點）"));
+    CHECK(injury.contains("每層10%（至少40點）"));
+    CHECK(std::ranges::contains(chessEffectTerms(injury), ChessGlossaryTopic{ChessTerm::EffectDamage}, &ChessTermSpan::topic));
+    CHECK(chessTermDefinition(ChessTerm::BoneTraining).description.contains("保留至戰鬥結束"));
+    CHECK(chessTermDefinition(ChessTerm::BoneTraining).description.contains("各提高20%"));
+    CHECK(chessTermDefinition(ChessTerm::SoulShift).description.contains("控制護盾"));
+}
+
 TEST_CASE("Synergy and rescue descriptions expose their actual durations and shared terms", "[chess][effects][description][glossary]")
 {
     const auto effects = configured(R"(
@@ -169,34 +226,15 @@ TEST_CASE("Synergy and rescue descriptions expose their actual durations and sha
     for (const auto& row : rows)
         for (const auto& term : row.terms)
             if (const auto* link = std::get_if<ChessDurationLink>(&term.topic)) durations.push_back(link->frames);
-    CHECK(durations == std::vector{45, 240, 60, 180, 120, 60, 120, 120, 120, 30, 240, 10, 50});
+    CHECK(durations == std::vector{45, 240, 60, 180, 120, 60, 120, 120, 120, 30, 10, 50});
     CHECK(rows[0].text.contains("滿3層"));
     CHECK(rows[1].text.contains("滿2層"));
     CHECK(rows[1].text.contains("最多350點"));
     CHECK(rows[1].text.contains("108單位內"));
-    CHECK(rows[2].text.contains("開場用上卷"));
-    CHECK(rows[2].text.contains("自身兩卷"));
-    CHECK_FALSE(rows[2].text.contains("移魂大法"));
-    CHECK(rows[2].text.contains("武功傷害降低20%"));
-    CHECK(rows[2].text.contains("該招威力6%"));
-    CHECK(rows[2].text.contains("至少20點"));
-    CHECK(rows[3].text.contains("開場雙卷齊用"));
-    CHECK(rows[3].text.contains("全體成員兩卷"));
-    CHECK(rows[3].text.contains("武功傷害降低32%"));
-    CHECK(rows[3].text.contains("該招威力10%"));
-    CHECK(rows[3].text.contains("至少40點"));
+    CHECK(rows[2].text.contains("上卷起手"));
+    CHECK(rows[2].text.contains("自身雙卷合璧"));
+    CHECK(rows[3].text.contains("全體九陰傳人合璧"));
     CHECK(rows[3].text.contains("已有內傷的原目標"));
-    CHECK(rows[3].text.contains("移魂大法"));
-    for (const auto i : {2, 3})
-    {
-        CHECK(rows[i].text.contains("攻擊、防禦、輕功各+2%，本場最多10層"));
-        CHECK(rows[i].text.contains("普攻回復自身最大生命2%"));
-        CHECK(rows[i].text.contains("受主擊時反施1層內傷"));
-        CHECK(rows[i].text.contains("主擊命中的敵人各受1層內傷"));
-        CHECK(rows[i].text.contains("最多5層"));
-        CHECK(rows[i].text.contains("下次出招後消耗全部內傷"));
-        CHECK(std::ranges::contains(rows[i].terms, ChessGlossaryTopic{ChessTerm::EffectDamage}, &ChessTermSpan::topic));
-    }
     CHECK(rows[5].text.contains("眩暈與冰封"));
     REQUIRE(rows[5].terms.size() == 2);
     CHECK(rows[5].terms[0].topic == ChessGlossaryTopic{ChessTerm::Stun});

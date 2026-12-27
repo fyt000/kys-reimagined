@@ -518,6 +518,35 @@ struct DodgeCounter : EffectFields
     }
 };
 
+std::string describeNineYin(int tier, EffectDescriptionContext context, bool glossary)
+{
+    const auto rule = SynergyRules::nineYin(tier);
+    const auto interval = context.duration(rule.volumeFrames);
+    const auto combined = context.duration(rule.combinedFrames);
+    if (context == EffectDescriptionStyle::Compact)
+    {
+        if (rule.share)
+            return std::format("前{}雙卷合璧，之後每{}換卷，絕招使全體九陰傳人合璧{}，可使已有內傷的原目標眩暈{}",
+                interval, interval, combined, context.duration(rule.stunFrames));
+        return std::format("上卷起手，每{}換卷，上卷鍛骨減傷，下卷療傷並施加內傷，絕招使自身雙卷合璧{}", interval, combined);
+    }
+
+    auto text = rule.share ? std::format("開場雙卷合璧{}，之後從上卷起每{}換卷", interval, interval)
+                           : std::format("開場用上卷，每{}換卷", interval);
+    text += std::format("。上卷 · 易筋鍛骨　每次普攻使攻擊、防禦、輕功各+{}%，最多{}層"
+        "。上卷 · 飛絮勁　受到的武功傷害降低{}%，受主擊時反施內傷"
+        "。下卷 · 九陰療傷篇　普攻回復{}%最大生命，主擊命中施加內傷",
+        rule.trainingPct, rule.trainingLimit, rule.reductionPct, rule.healPct);
+    if (!glossary)
+        text += std::format("。每招對同一敵人最多施加1層內傷，每人最多{}層。敵人下次出招後消耗全部內傷，每層造成該招威力{}%的效果傷害（至少{}點）",
+            Battle::kInternalInjuryStackLimit, rule.injuryPct, rule.minimumDamage);
+    text += std::format("。施放絕招時，{}雙卷合璧{}", rule.share ? "全體九陰傳人" : "自身", combined);
+    if (rule.share)
+        text += std::format("。移魂大法　絕招主擊使已有內傷的原目標眩暈{}，同一敵人每{}限一次",
+            context.duration(rule.stunFrames), context.duration(rule.stunCooldown));
+    return text;
+}
+
 struct SynergyTier
 {
     SynergyMechanic mechanic;
@@ -551,23 +580,7 @@ struct SynergyTier
                 text += std::format("。冰封到期時，{}單位內其他敵人各加1層寒氣", rule.spreadRadiusUnits);
             return text;
         }
-        case NineYin:
-        {
-            const auto rule = SynergyRules::nineYin(tier);
-            auto text = rule.share ? std::format("開場雙卷齊用{}，隨後從上卷開始", context.duration(rule.volumeFrames))
-                                   : std::string("開場用上卷");
-            text += std::format("，每{}換卷。上卷「易筋鍛骨」普攻使自身攻擊、防禦、輕功各+{}%，本場最多{}層。"
-                "「飛絮勁」使武功傷害降低{}%，受主擊時反施1層內傷。下卷「九陰療傷篇」普攻回復自身最大生命{}%，"
-                "主擊命中的敵人各受1層內傷。每招對每人限一次，最多{}層。敵人下次出招後消耗全部內傷，每層造成該招威力{}%的效果傷害（至少{}點）。"
-                "施放絕招時，{}兩卷同時生效{}",
-                context.duration(rule.volumeFrames), rule.trainingPct, rule.trainingLimit, rule.reductionPct,
-                rule.healPct, Battle::kInternalInjuryStackLimit, rule.injuryPct, rule.minimumDamage,
-                rule.share ? "全體成員" : "自身", context.duration(rule.combinedFrames));
-            if (rule.share)
-                text += std::format("。絕招主擊命中已有內傷的原目標時，「移魂大法」使其眩暈{}，每名敵人每{}限一次",
-                    context.duration(rule.stunFrames), context.duration(rule.stunCooldown));
-            return text;
-        }
+        case NineYin: return describeNineYin(tier, context, false);
         case Protector:
             return std::format("首徒及與其共同啟用其他羈絆的友軍格擋率+{}%{}，不疊加",
                 SynergyRules::protectorBlockPct(tier), tier == 4 ? "，免受側擊、背擊的額外傷害" : "");
@@ -603,6 +616,12 @@ struct SynergyEffect : EffectFields
         return {EffectRule{.actions = {ConfigureSynergyAction{Tier.mechanic, Tier.tier}}}};
     }
     std::string describe(EffectDescriptionContext context) const { return Tier.describe(context); }
+    std::string describeWithGlossary(EffectDescriptionContext context) const
+    {
+        if (Tier.mechanic == SynergyMechanic::NineYin && context == EffectDescriptionStyle::Full)
+            return describeNineYin(Tier.tier, context, true);
+        return {};
+    }
 };
 
 constexpr SynergyTier Disguise2{SynergyMechanic::Disguise, 2, "冒名頂替"};
