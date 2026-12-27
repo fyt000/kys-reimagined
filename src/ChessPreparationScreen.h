@@ -94,6 +94,7 @@ private:
         UiPoint position;
         bool active{ };
         bool insidePresent{ };
+        bool canEnlist{ };
         std::optional<UiRect> bonusSlot;
     };
 

@@ -252,7 +252,7 @@ struct ChessPreparationDrop
 
 // Shop offers target a whole row. Only owned pieces can exchange with a visible card.
 inline std::optional<ChessPreparationDrop> chessPreparationTransferAt(const ChessSessionPiece* source,
-    UiPoint at, UiRect lineup, UiRect bench, std::span<const ChessPreparationPieceCard> cards)
+    bool canEnlist, UiPoint at, UiRect lineup, UiRect bench, std::span<const ChessPreparationPieceCard> cards)
 {
     using enum ChessPreparationDrop::Kind;
     const bool toBench = bench.contains(at);
@@ -260,6 +260,7 @@ inline std::optional<ChessPreparationDrop> chessPreparationTransferAt(const Ches
     if (source)
     {
         if (source->deployed != toBench || source->protagonist) return std::nullopt;
+        if (!toBench && canEnlist) return ChessPreparationDrop{Lineup, lineup};
         for (const auto& card : cards)
         {
             if (!card.frame.contains(at)) continue;
@@ -307,7 +308,7 @@ inline std::optional<int> chessPreparationPurchaseDestination(
     return std::nullopt;
 }
 
-// A drop onto another piece exchanges the pair in one action, in either drag direction.
+// Explicit replacements exchange the pair in one action, in either drag direction.
 inline ChessAction chessPreparationDeployment(const ChessSessionState& state, int instanceId, int otherId = -1)
 {
     if (otherId >= 0)

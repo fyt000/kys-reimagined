@@ -158,11 +158,17 @@ TEST_CASE("preparation drags distinguish occupied cards, open space and shop pur
         {{.instanceId = 7, .deployed = true}, {10, 10, 150, 100}},
         {{.instanceId = 42}, {10, 120, 80, 60}, true},
     }};
-    const auto drop = [&](const ChessSessionPiece* source, UiPoint at) {
-        return chessPreparationTransferAt(source, at, lineup, bench, cards);
+    const auto drop = [&](const ChessSessionPiece* source, UiPoint at, bool canEnlist = false) {
+        return chessPreparationTransferAt(source, canEnlist, at, lineup, bench, cards);
     };
     auto& ally = cards[0].piece;
     const auto& reserve = cards[1].piece;
+    const auto enlist = drop(&reserve, cards[0].frame.center(), true);
+    REQUIRE(enlist);
+    CHECK(enlist->kind == Lineup);
+    CHECK(enlist->frame == lineup);
+    CHECK_FALSE(drop(&reserve, cards[1].frame.center(), true));
+    CHECK_FALSE(drop(&reserve, {100, 115}, true));
     const auto up = drop(&reserve, cards[0].frame.center());
     const auto down = drop(&ally, cards[1].frame.center());
     REQUIRE(up);
@@ -182,6 +188,7 @@ TEST_CASE("preparation drags distinguish occupied cards, open space and shop pur
     CHECK_FALSE(drop(&ally, {100, 115}));
 
     ally.protagonist.emplace();
+    CHECK(drop(&reserve, cards[0].frame.center(), true).value().kind == Lineup);
     CHECK_FALSE(drop(&reserve, cards[0].frame.center()));
     CHECK_FALSE(drop(&ally, cards[1].frame.center()));
     CHECK_FALSE(drop(&ally, bench.center()));
