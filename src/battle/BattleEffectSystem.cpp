@@ -1027,7 +1027,7 @@ struct CommandEmitter
             },
             [&](const StarSiphonAction& action)
             {
-                const int rank = std::min(context.scope.owner->star, 3) - 1;
+                const int rank = context.scope.owner->star - 1;
                 append(metadata, StarSiphonCommand{effectCastProvenance(context)->castId,
                     action.drain[rank], action.restoreLimit[rank], action.hpPerMp[rank],
                     action.attackPerMp[rank], action.attackLimit[rank]});

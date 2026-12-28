@@ -66,6 +66,7 @@ struct GameplayEffectParameter
     int maximum{ };
     std::span<const std::string_view> choices{ };
     std::optional<int> defaultValue;
+    std::size_t count = 1;
 };
 
 struct GameplayEffectRegistration

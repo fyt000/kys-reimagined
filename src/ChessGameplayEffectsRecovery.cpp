@@ -405,17 +405,12 @@ struct StarSiphon : EffectFields
 {
     static constexpr std::string_view Name = "命中吸星";
 
-    std::array<int, 3> byStar(std::string_view one, std::string_view two, std::string_view three)
-    {
-        return {field({one, 1, 10000}), field({two, 1, 10000}), field({three, 1, 10000})};
-    }
-
     StarSiphonAction siphon{
-        .drain = byStar("一星奪內", "二星奪內", "三星奪內"),
-        .restoreLimit = byStar("一星回內上限", "二星回內上限", "三星回內上限"),
-        .hpPerMp = byStar("一星每點回血", "二星每點回血", "三星每點回血"),
-        .attackPerMp = byStar("一星每點加攻", "二星每點加攻", "三星每點加攻"),
-        .attackLimit = byStar("一星攻擊上限", "二星攻擊上限", "三星攻擊上限"),
+        .drain = integerList<4>("奪內", 1, 10000),
+        .restoreLimit = integerList<4>("回內上限", 1, 10000),
+        .hpPerMp = integerList<4>("每點回血", 1, 10000),
+        .attackPerMp = integerList<4>("每點加攻", 1, 10000),
+        .attackLimit = integerList<4>("攻擊上限", 1, 10000),
     };
 
     std::vector<EffectRule> buildRules() const
@@ -429,7 +424,7 @@ struct StarSiphon : EffectFields
 
     std::string describe(EffectDescriptionContext style) const
     {
-        const auto ranks = [](const auto& v) { return std::format("{}/{}/{}", v[0], v[1], v[2]); };
+        const auto ranks = [](const auto& v) { return std::format("{}/{}/{}/{}", v[0], v[1], v[2], v[3]); };
         if (style == EffectDescriptionStyle::Compact)
             return std::format("每敵奪{}內，每招最多回{}內；每點回{}血、+{}攻，上限{}攻",
                 ranks(siphon.drain), ranks(siphon.restoreLimit), ranks(siphon.hpPerMp),

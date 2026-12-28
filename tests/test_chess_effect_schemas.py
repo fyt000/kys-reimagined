@@ -65,6 +65,15 @@ class NamedEffectSchemaTests(unittest.TestCase):
         self.assertEqual(schema["$defs"]["出招護盾"]["required"], ["類型"])
         self.assertEqual(schema["$defs"]["出招護盾"]["properties"]["固定護盾"]["default"], 0)
 
+    def test_star_siphon_requires_four_positive_values_per_parameter(self):
+        validator = jsonschema.Draft202012Validator(self.schemas["magic_effects"]["$defs"]["命中吸星"])
+        effect = {"類型": "命中吸星", "奪內": [4, 6, 9, 13], "回內上限": [7, 8, 12, 17],
+                  "每點回血": [2, 3, 4, 5], "每點加攻": [1, 1, 3, 3], "攻擊上限": [9, 20, 40, 40]}
+        validator.validate(effect)
+        for value in (4, [1, 2, 3], [1, 2, 3, 4, 5], [1, 2, 3, 0], [1, 2, 3, "4"]):
+            with self.subTest(value=value):
+                self.assertTrue(list(validator.iter_errors({**effect, "奪內": value})))
+
     def test_opening_damage_blocks_require_a_valid_recovery_interval(self):
         validator = jsonschema.Draft202012Validator(self.schemas["magic_effects"])
 

@@ -180,6 +180,30 @@ TEST_CASE("Named effect loading rejects malformed parameters atomically", "[ches
     }
 }
 
+TEST_CASE("Star siphon requires one value per star and describes them in order", "[chess][effects][named][siphon]")
+{
+    auto node = YAML::Load(R"([{
+        類型: 命中吸星, 奪內: [4, 6, 9, 13], 回內上限: [7, 8, 12, 17],
+        每點回血: [2, 3, 4, 5], 每點加攻: [1, 1, 3, 3], 攻擊上限: [9, 20, 40, 40]
+    }])");
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t id{};
+    REQUIRE(parseGameplayEffects(node, effects, rules, id, "吸星"));
+    for (const auto style : {EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full})
+    {
+        const auto text = effects.front()->describe(style);
+        for (const auto values : {"4/6/9/13", "7/8/12/17", "2/3/4/5", "1/1/3/3", "9/20/40/40"})
+            CHECK(text.contains(values));
+    }
+    for (const auto invalid : {"4", "[4, 6, 9]", "[4, 6, 9, 13, 15]", "[4, 6, 9, 0]", "[4, 6, 9, x]"})
+    {
+        CAPTURE(invalid);
+        node[0]["奪內"] = YAML::Load(invalid);
+        CHECK_FALSE(parseGameplayEffects(node, effects, rules, id, "吸星"));
+    }
+}
+
 TEST_CASE("Named poison effects own the canonical interval", "[chess][effects][named][poison]")
 {
     const auto configured = YAML::Load(R"(

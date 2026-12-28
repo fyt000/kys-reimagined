@@ -756,16 +756,15 @@ TEST_CASE("Star siphon converts live MP once per enemy and separates cast and ba
     "[battle][effect][command][siphon]")
 {
     const auto rules = namedRules(R"([{
-        類型: 命中吸星, 一星奪內: 6, 二星奪內: 8, 三星奪內: 10,
-        一星回內上限: 10, 二星回內上限: 12, 三星回內上限: 14,
-        一星每點回血: 2, 二星每點回血: 3, 三星每點回血: 4,
-        一星每點加攻: 1, 二星每點加攻: 2, 三星每點加攻: 3,
-        一星攻擊上限: 11, 二星攻擊上限: 27, 三星攻擊上限: 46
+        類型: 命中吸星, 奪內: [6, 8, 10, 12], 回內上限: [10, 12, 14, 16],
+        每點回血: [2, 3, 4, 5], 每點加攻: [1, 2, 3, 3], 攻擊上限: [11, 27, 55, 55]
     }])");
     for (int star = 1; star <= 4; ++star)
     {
         CAPTURE(star);
-        const int rank = std::min(star, 3);
+        const int attackPerMp = std::min(star, 3);
+        const int hpPerMp = star + 1;
+        constexpr std::array limits{11, 27, 55, 55};
         auto state = makeState();
         state.units.append({makeUnit(4, 1, 900, 1000, 80)});
         auto& owner = state.units.require(1);
@@ -789,32 +788,31 @@ TEST_CASE("Star siphon converts live MP once per enemy and separates cast and ba
         applyEffects(state, first);
         CHECK(state.units.require(3).vitals.mp == 0);
         CHECK(owner.vitals.mp == 25);
-        CHECK(owner.vitals.hp == 100 + 5 * (rank + 1));
+        CHECK(owner.vitals.hp == 100 + 5 * hpPerMp);
         CHECK(hit(2, 3).empty());
-        const int drain = 4 + 2 * rank;
+        const int drain = 4 + 2 * star;
         const int cap = drain + 4;
         applyEffects(state, hit(2, 4));
         CHECK(state.units.require(4).vitals.mp == 80 - drain);
         CHECK(owner.vitals.mp == 20 + cap);
-        CHECK(owner.vitals.hp == 100 + (5 + drain) * (rank + 1));
-        CHECK(effectAdjustedAttribute(state, 1, BattleAttribute::Attack, 100) == 100 + (5 + drain) * rank);
+        CHECK(owner.vitals.hp == 100 + (5 + drain) * hpPerMp);
+        CHECK(effectAdjustedAttribute(state, 1, BattleAttribute::Attack, 100) == 100 + (5 + drain) * attackPerMp);
 
         addTypedAttributeModifier(state, 1, BattleAttribute::MpRecoveryBonus, AttributeOperation::PercentagePointAdd, 100);
         applyEffects(state, hit(3, 3));
         CHECK(owner.vitals.mp == 20 + cap);
         applyEffects(state, hit(3, 4));
         CHECK(owner.vitals.mp == 20 + 2 * cap);
-        CHECK(owner.vitals.hp == 100 + (5 + 2 * drain) * (rank + 1));
-        constexpr std::array limits{11, 27, 46};
-        CHECK(effectAdjustedAttribute(state, 1, BattleAttribute::Attack, 100) == 100 + limits[rank - 1]);
+        CHECK(owner.vitals.hp == 100 + (5 + 2 * drain) * hpPerMp);
+        CHECK(effectAdjustedAttribute(state, 1, BattleAttribute::Attack, 100) == 100 + limits[star - 1]);
 
         // Blocking MP recovery leaves theft and healing intact, even at the battle attack cap.
         seedStatusClock(owner.status, BattleStatusKind::MpBlocked, 30);
         applyEffects(state, hit(4, 4));
         CHECK(state.units.require(4).vitals.mp == 80 - 3 * drain);
         CHECK(owner.vitals.mp == 20 + 2 * cap);
-        CHECK(owner.vitals.hp == 100 + (5 + 3 * drain) * (rank + 1));
-        CHECK(effectAdjustedAttribute(state, 1, BattleAttribute::Attack, 100) == 100 + limits[rank - 1]);
+        CHECK(owner.vitals.hp == 100 + (5 + 3 * drain) * hpPerMp);
+        CHECK(effectAdjustedAttribute(state, 1, BattleAttribute::Attack, 100) == 100 + limits[star - 1]);
     }
 }
 

@@ -56,6 +56,24 @@ struct EffectFields
         return value;
     }
 
+    template<std::size_t N>
+    std::array<int, N> integerList(std::string_view name, int minimum, int maximum)
+    {
+        std::array<int, N> result{};
+        if (schema)
+        {
+            schema->push_back({.name = name, .minimum = minimum, .maximum = maximum, .count = N});
+            result.fill(minimum);
+        }
+        else
+        {
+            assert(values.size() >= N);
+            std::ranges::copy(values.first(N), result.begin());
+            values = values.subspan(N);
+        }
+        return result;
+    }
+
     // Neigong doubling changes magnitudes only, leaving intervals and triggers alone.
     int magnitude(GameplayEffectParameter parameter)
     {

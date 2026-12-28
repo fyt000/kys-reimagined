@@ -830,11 +830,12 @@ struct LifeDeathSealAction
 
 struct StarSiphonAction
 {
-    std::array<int, 3> drain{};
-    std::array<int, 3> restoreLimit{};
-    std::array<int, 3> hpPerMp{};
-    std::array<int, 3> attackPerMp{};
-    std::array<int, 3> attackLimit{};
+    using Ranks = std::array<int, 4>;
+    Ranks drain{};
+    Ranks restoreLimit{};
+    Ranks hpPerMp{};
+    Ranks attackPerMp{};
+    Ranks attackLimit{};
 };
 
 struct HealAttackerByMissingMpAction

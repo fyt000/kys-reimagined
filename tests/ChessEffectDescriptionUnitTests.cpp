@@ -29,7 +29,7 @@ TEST_CASE("Effect rows omit terminal punctuation and abbreviated summaries follo
     {
         std::vector<int> values;
         for (const auto& parameter : entry.parameters)
-            values.push_back(parameter.choices.empty() ? std::clamp(20, parameter.minimum, parameter.maximum) : 0);
+            values.insert(values.end(), parameter.count, parameter.choices.empty() ? std::clamp(20, parameter.minimum, parameter.maximum) : 0);
 
         const auto checkDescription = [&] {
             const auto effect = entry.create(values);
@@ -60,15 +60,16 @@ TEST_CASE("Effect rows omit terminal punctuation and abbreviated summaries follo
             CHECK_FALSE(text.contains("，持續"));
         };
         checkDescription();
-        for (std::size_t index = 0; index < entry.parameters.size(); ++index)
+        std::size_t index = 0;
+        for (const auto& parameter : entry.parameters)
         {
-            const auto& parameter = entry.parameters[index];
             for (int choice = 1; choice < static_cast<int>(parameter.choices.size()); ++choice)
             {
                 values[index] = choice;
                 checkDescription();
             }
             if (!parameter.choices.empty()) values[index] = 0;
+            index += parameter.count;
         }
     }
 }

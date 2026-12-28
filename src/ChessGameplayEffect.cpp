@@ -93,34 +93,38 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
                 {
                     return fail(std::format("「{}」缺少參數「{}」", name, parameter.name));
                 }
-                int value{ };
-                if (!valueNode)
+                if (parameter.count > 1 && (!valueNode.IsSequence() || valueNode.size() != parameter.count))
                 {
-                    value = *parameter.defaultValue;
+                    return fail(std::format("「{}」參數「{}」需要{}個數值", name, parameter.name, parameter.count));
                 }
-                else if (parameter.choices.empty())
+                for (std::size_t index = 0; index < parameter.count; ++index)
                 {
-                    value = valueNode.as<int>();
-                }
-                else
-                {
-                    const auto choice = valueNode.as<std::string>();
-                    const auto selected = std::ranges::find(parameter.choices, choice);
-                    if (selected == parameter.choices.end())
+                    int value{};
+                    if (!valueNode)
                     {
-                        return fail(std::format("「{}」參數「{}」不支援「{}」", name, parameter.name, choice));
+                        value = *parameter.defaultValue;
                     }
-                    value = static_cast<int>(selected - parameter.choices.begin());
+                    else if (parameter.choices.empty())
+                    {
+                        value = parameter.count == 1 ? valueNode.as<int>() : valueNode[index].as<int>();
+                    }
+                    else
+                    {
+                        const auto choice = valueNode.as<std::string>();
+                        const auto selected = std::ranges::find(parameter.choices, choice);
+                        if (selected == parameter.choices.end())
+                        {
+                            return fail(std::format("「{}」參數「{}」不支援「{}」", name, parameter.name, choice));
+                        }
+                        value = static_cast<int>(selected - parameter.choices.begin());
+                    }
+                    if (value < parameter.minimum || value > parameter.maximum)
+                    {
+                        return fail(std::format("「{}」參數「{}」必須介於{}與{}之間",
+                            name, parameter.name, parameter.minimum, parameter.maximum));
+                    }
+                    values.push_back(value);
                 }
-                if (value < parameter.minimum || value > parameter.maximum)
-                {
-                    return fail(std::format("「{}」參數「{}」必須介於{}與{}之間",
-                                            name,
-                                            parameter.name,
-                                            parameter.minimum,
-                                            parameter.maximum));
-                }
-                values.push_back(value);
             }
             auto effect = found->create({values.data(), values.size()});
             if (const auto error = effect->parameterError(); !error.empty())

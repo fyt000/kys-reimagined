@@ -211,6 +211,11 @@ std::expected<JsonValue, std::string> commonDefinitions()
             auto property = field.choices.empty()
                 ? object({{"type", "integer"}, {"minimum", field.minimum}, {"maximum", field.maximum}})
                 : object({{"type", "string"}, {"enum", stringArray(field.choices)}});
+            if (field.count > 1)
+            {
+                property = object({{"type", "array"}, {"minItems", field.count}, {"maxItems", field.count},
+                    {"items", std::move(property)}});
+            }
             if (field.defaultValue)
             {
                 appendProperty(property, "default", field.choices.empty()
