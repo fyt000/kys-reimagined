@@ -997,10 +997,9 @@ void Game::fatalities()
             f.knockAway(e);
             if (!e.pursuer && (e.kind != Kind::Echo || e.serial % 4 == 0))
                 f.drop(e.position, Loot::Jade, e.strong() ? 16 : e.kind == Kind::Guard ? 3 : 1);
+            if (e.strong()) f.onStrongKill();
             if (e.kind == Kind::Boss)
             {
-                f.onStrongKill();
-                f.record.halfHpBossKill = f.player.unit->vitals.hp * 2 < f.build.stats().life;
                 f.syncRecord();
                 outcome_ = Outcome::Victory;
                 continue;
@@ -1015,7 +1014,6 @@ void Game::fatalities()
             if (e.kind == Kind::Champion)
             {
                 ++f.record.champions;
-                f.onStrongKill();
                 if (f.record.champions % 2) ++pendingEquipment_;
                 else ++pendingChests_;
                 absorb();

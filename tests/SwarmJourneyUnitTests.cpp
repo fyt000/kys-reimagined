@@ -1895,9 +1895,65 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Hero revivals count as revival for SecretZenMaster while preserving Snow Lotus")
     {
+        Combat f({.hero = Hero::Outcast}, {}, testCatalog());
+        f.crowd.enemies = {target(f, 1, {90, 0})};
+        f.crowd.index(f.player.position);
+        CHECK(f.wound(9999, Counter::Edge));
+        CHECK(f.record.anyRevived);
+        CHECK_FALSE(f.player.revived);
         Profile p;
-        p.settle({.stage = Stage::Temple, .tier = Tier::Normal}, Outcome::Victory, {.anyRevived = true});
+        p.settle({.stage = Stage::Temple, .tier = Tier::Normal}, Outcome::Victory, f.record);
         CHECK_FALSE(p.achieved(Feat::SecretZenMaster));
         CHECK_FALSE(p.unlocked(Hero::Monk));
+    }
+    SECTION("Low-HP boss kill is captured before Blood healing crosses 50% HP")
+    {
+        Combat f({.hero = Hero::Outcast}, {}, testCatalog());
+        f.build.take({Gift::Technique, id(Art::Blood), ArtMax - 1});
+        f.build.take({Gift::Inner, id(InnerSkill::Breath)});
+        const int cap = f.build.stats().life;
+        f.player.unit->vitals.hp = cap / 2 - 1;
+        Enemy boss = target(f, 1, {90, 0});
+        boss.kind = Kind::Boss;
+        boss.unit->vitals.hp = 1;
+        f.crowd.enemies = {boss};
+        f.crowd.index(f.player.position);
+        f.player.cooldown.fill(0);
+        f.advance();
+        CHECK_FALSE(f.crowd.enemies[0].unit->alive);
+        CHECK(f.player.unit->vitals.hp * 2 >= cap); // Healed across the 50% threshold!
+        CHECK(f.record.halfHpBossKill);
+    }
+    SECTION("Deferred missiles clear their staging buffer so later launches use freed capacity")
+    {
+        Combat f({.hero = Hero::Prince}, {}, testCatalog());
+        f.player.cooldown.fill(ticks(60));
+        f.crowd.enemies = {target(f, 1, {200, 0})};
+        f.crowd.index(f.player.position);
+        // Fill near MissileLimit (640): 635 passive projectiles + 1 hostile projectile = 636.
+        for (int i = 0; i < 635; ++i) f.shoot({900, 900}, {0, 0}, 1);
+        f.dash();
+        f.shoot({5, 0}, {-300, 0}, 10);
+        f.advance(); // Dodges hostile shot -> 3 deferred bolts moved into missiles (total 638).
+        REQUIRE(f.missiles.size() == 638);
+        // Without clearing fragments_, 638 + 3 >= 640 would reject every subsequent launch.
+        f.player.cooldown[id(Art::Meridians)] = 0;
+        f.advance();
+        CHECK(f.missiles.size() == 640);
+    }
+    SECTION("Invincible counts both takeoff and landing needle volleys only when projectiles emit")
+    {
+        Combat f({.hero = Hero::Invincible}, {}, testCatalog());
+        f.player.cooldown.fill(ticks(60));
+        f.dash();
+        CHECK(f.record.needleDashes == 1);
+        f.player.landed = true;
+        f.advance();
+        CHECK(f.record.needleDashes == 2);
+        // A saturated missile pool must not falsely credit an unemitted volley.
+        while (f.missiles.size() < 640) f.shoot({900, 900}, {0, 0}, 1);
+        f.player.dashDelay = 0;
+        f.dash();
+        CHECK(f.record.needleDashes == 2);
     }
 }

@@ -512,8 +512,9 @@ void Combat::dash()
     if (expedition.hero == Hero::Fox) foxTakeoff_ = true;
     if (expedition.hero == Hero::Invincible)
     {
-        ++record.needleDashes;
+        const auto before = missiles.size() + fragments_.size();
         burst(Art::Swords, 6, 22 + player.level * 2);
+        if (missiles.size() + fragments_.size() > before) ++record.needleDashes;
     }
 }
 
@@ -732,6 +733,8 @@ void Combat::receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& h
         enemy.finalDamage = damage.finalHpDamage;
         enemy.impact = impact;
         enemy.diedPoisoned = poison || art == Art::Venom || target.status.has(BattleStatusKind::Poison);
+        if (enemy.kind == Kind::Boss)
+            record.halfHpBossKill = player.unit->vitals.hp * 2 < build.stats().life;
     }
     else if (target.damage.minimumHp && target.vitals.hp == target.damage.minimumHp)
     {
@@ -1291,6 +1294,7 @@ void Combat::updateMissiles()
         if (missiles.size() == MissileLimit) break;
         missiles.push_back(fragment);
     }
+    fragments_.clear();
 }
 
 void Combat::advanceTaiji(Field& field)
@@ -1511,8 +1515,9 @@ void Combat::heroPassive()
     case Hero::Invincible:
         if (player.landed)
         {
-            ++record.needleDashes;
+            const auto before = missiles.size() + fragments_.size();
             burst(Art::Swords, 6, 22 + player.level * 2);
+            if (missiles.size() + fragments_.size() > before) ++record.needleDashes;
         }
         break;
     case Hero::Simpleton:

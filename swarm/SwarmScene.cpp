@@ -741,8 +741,12 @@ private:
                 label(feat.name, 19, box.x + 74, box.y + 8, earned ? (secret ? exclusive : gold) : ink);
                 if (rewardHero != Hero::Count)
                     label(std::format("解鎖 {}", Heroes[id(rewardHero)].name), 15, box.x + 190, box.y + 11, context);
-                label(secret && earned && *feat.flavor ? feat.flavor : feat.description,
-                    15, box.x + 74, box.y + 36, secret && earned ? ink : muted, 328);
+                const char* body = secret && earned && *feat.flavor ? feat.flavor : feat.description;
+                if (featId == Feat::StageSnowMatchup && !profile_.unlocked(Hero::Outcast))
+                    body = "以胡斐或隱藏俠客在雪嶺孤關破卷";
+                else if (featId == Feat::StageSanctumMatchup && !profile_.unlocked(Hero::Simpleton))
+                    body = "以喬峰或隱藏俠客在地火幽窟破卷";
+                label(body, 15, box.x + 74, box.y + 36, secret && earned ? ink : muted, 328);
             }
             const auto count = profile_.feats[i];
             const bool hiddenCard = (secret && !earned) || (maskPortrait && feat.group == FeatGroup::Heroes);
