@@ -50,8 +50,8 @@ enum class Break { Pause, Effects, Progress, Kit, Map, Pack, Decision, Finished 
 class Arena final : public UiScreen<Break>
 {
 public:
-    Arena(Game& game, const Assets& assets, const ChessGameContent& content, FrameBudget& budget) :
-        UiScreen(UiLayer::World), game_(game), assets_(assets), content_(content), budget_(budget),
+    Arena(Game& game, const Assets& assets, FrameBudget& budget) :
+        UiScreen(UiLayer::World), game_(game), assets_(assets), budget_(budget),
         renderer_(assets), chart_(game, renderer_.sight())
     {
         setFrame({0, 0, 1280, 720});
@@ -150,7 +150,6 @@ private:
     static constexpr UiRect DashArea{Actions.x + CounterArea.w, Actions.y, Actions.w/2, Actions.h};
     Game& game_;
     const Assets& assets_;
-    const ChessGameContent& content_;
     FrameBudget& budget_;
     DisplayClock clock_;
     double simulationMs_{}, drawStart_{}, workMs_{};
@@ -170,7 +169,8 @@ private:
     bool release_{};
     int hintUntil_{};
     bool mouse_{};
-    bool touchHints_ = GameUtil::isMobileDevice();
+    enum class Input { Keyboard, Gamepad, Touch };
+    Input input_ = GameUtil::isMobileDevice() ? Input::Touch : Input::Keyboard;
     std::optional<TouchFingerKey> stick_;
     UiPoint origin_{}, pointer_{};
     UiRegion* pause_{};
@@ -226,7 +226,7 @@ private:
         story_->setFrame({radar.x, radar.y + radar.h, radar.w, 42});
     }
 
-    Pointf movement() const
+    Pointf movement()
     {
         auto& pads = Engine::getInstance()->gamepads;
         const auto held = [](SDL_Keycode k) { return Engine::checkKeyPress(k); };
@@ -236,7 +236,11 @@ private:
             - int(held(SDLK_W) || held(SDLK_UP) || pads.input(SDL_GAMEPAD_BUTTON_DPAD_UP));
         if (horizontal || vertical) return {float(horizontal), float(vertical)};
         const Pointf stick{pads.input(SDL_GAMEPAD_AXIS_LEFTX) / 32768.f, pads.input(SDL_GAMEPAD_AXIS_LEFTY) / 32768.f};
-        if (lengthSquared(stick) > .08f) return stick;
+        if (lengthSquared(stick) > .08f)
+        {
+            input_ = Input::Gamepad;
+            return stick;
+        }
         if (mouse_ || stick_)
         {
             const auto offset = pointer_ - origin_;
@@ -255,7 +259,7 @@ private:
 
     bool onButtonInput(ShortcutKey key, bool pressed, bool repeated) override
     {
-        if (pressed) touchHints_ = false;
+        if (pressed) input_ = std::holds_alternative<SDL_GamepadButton>(key) ? Input::Gamepad : Input::Keyboard;
         if (key == ShortcutKey(SDLK_Q) || key == ShortcutKey(SDL_GAMEPAD_BUTTON_WEST))
         {
             if (pressed && !repeated) requestCounter();
@@ -279,7 +283,7 @@ private:
         }
         if (event.phase == ButtonDown && event.button == SDL_BUTTON_LEFT && event.insidePresent)
         {
-            touchHints_ = false;
+            input_ = Input::Keyboard;
             mouse_ = true;
             origin_ = {640, 379};
             pointer_ = event.uiPosition;
@@ -302,7 +306,7 @@ private:
         }
         if (event.phase == ButtonDown && event.insidePresent)
         {
-            touchHints_ = true;
+            input_ = Input::Touch;
             for (int i = 0; i < ArtLimit; ++i)
                 if (skills_[i]->inSideUi(event.uiPosition)) return inspectSkill(i);
             if (radar_->bounds().contains(event.uiPosition)) complete(Break::Map);
@@ -432,7 +436,7 @@ private:
             const auto name = game_.opponent(enemy).name;
             const auto accent = keeper ? context : enemy->unit->invincible ? gold : negative;
             if (keeper) symbol(Icon::Book, {box.x + 103, box.y + 15, 30, 30}, context);
-            else asset("head", enemy->head, {box.x + 94, box.y + 6, 48, 48});
+            else asset("head", enemy->unit->headId, {box.x + 94, box.y + 6, 48, 48});
             const int x = box.x + 150, y = box.y + 11;
             const auto phase = keeper ? "奪卷" : enemy->kind == Kind::Elite ? "精銳" :
                 champion ? enemy->unit->vitals.hp*2 < enemy->unit->vitals.maxHp ? "狂怒" : "強敵" :
@@ -478,7 +482,7 @@ private:
         const int maximum = f.build.stats().life;
         hudPanel(Vitals);
         highlight(vitals_, Vitals);
-        asset("head", Heroes[id(f.expedition.hero)].head, {Vitals.x + 6, Vitals.y + 6, 52, 52});
+        asset("head", f.player.unit->headId, {Vitals.x + 6, Vitals.y + 6, 52, 52});
         const int x = Vitals.x + 68, width = Vitals.w - 82;
         label(std::format("{} 級", p.level), 16, x, Vitals.y + 10, gold);
         const auto hp = std::format("{} / {}", std::max(p.unit->vitals.hp, 0), maximum);
@@ -497,7 +501,7 @@ private:
             const int rank = f.build.rank(art);
             const auto box = skills_[slot]->bounds();
             const UiRect cell{box.x+4, box.y+7, 42, 42};
-            asset("item", Arts[id(art)].icon, cell);
+            asset("chess-magic-icons", f.catalog.move(art).IconID, cell);
             const auto tint = f.build.evolved(art) ? gold : context;
             const bool hot = inspecting(skills_[slot]->interaction());
             if (hot || f.build.evolved(art)) outline(UiGeometry::inset(cell, -1), hot ? ink : gold);
@@ -511,32 +515,35 @@ private:
         }
         ui->fillColor(line, bag.x, bag.y + 11, 1, bag.h - 22);
         highlight(pack_);
-        symbol(Icon::Bag, {bag.x + 19, bag.y + 9, 24, 24});
-        centered(std::format("{} / {}", f.build.relicCount(), RelicLimit), 15,
-            {bag.x, bag.y + 36, bag.w, 20}, ink);
+        int worn{};
+        bool canShip{};
         for (int i = 0; i < id(Slot::Count); ++i)
-            if (game_.canShip(Slot(i)))
-            {
-                symbol(Icon::Transfer, {bag.x + 41, bag.y + 6, 15, 15}, positive);
-                break;
-            }
+        {
+            if (f.build.worn(Slot(i))) ++worn;
+            canShip = canShip || game_.canShip(Slot(i));
+        }
+        symbol(Icon::Armor, {bag.x + 19, bag.y + 8, 24, 24});
+        centered(std::format("{} / {}", worn, id(Slot::Count)), 15, {bag.x, bag.y + 36, bag.w, 20}, ink);
+        if (canShip) symbol(Icon::Transfer, {bag.x + 41, bag.y + 6, 15, 15}, positive);
+        if (input_ == Input::Keyboard) label("I", 14, bag.x + 8, bag.y + 8, muted);
 
         hudPanel(Actions);
         ui->fillColor(line, DashArea.x, Actions.y + 11, 1, Actions.h - 22);
-        const auto action = [this](UiRegion* region, Icon icon, const std::string& text, const char* key, Color tint) {
+        const bool ready = p.held != Counter::Count;
+        const auto action = [this, &f, ready](UiRegion* region, Icon icon, const std::string& text, const char* key, Color tint) {
             const auto area = region->bounds();
             highlight(region);
-            symbol(icon, {area.x + 14, area.y + 19, 26, 26}, tint);
-            centered(text, 18, {area.x + 43, area.y + (touchHints_ ? 20 : 8), 57, 23}, tint);
-            if (!touchHints_) centered(key, 15, {area.x + 43, area.y + 32, 57, 22}, muted);
+            if (region == counter_ && ready)
+                asset("chess-magic-icons", f.catalog.counter(f.player.held).IconID, {area.x+10, area.y+15, 34, 34});
+            else symbol(icon, {area.x + 14, area.y + 19, 26, 26}, tint);
+            centered(text, 18, {area.x + 43, area.y + (input_ == Input::Touch ? 20 : 8), 57, 23}, tint);
+            if (input_ != Input::Touch) centered(key, 15, {area.x + 43, area.y + 32, 57, 22}, muted);
         };
-        const bool ready = p.held != Counter::Count;
-        const auto counterIcon = p.held == Counter::Edge ? Icon::AttackFormFan : Icon::AttackFormRing;
-        action(counter_, ready ? counterIcon : Icon::Refresh,
-            ready ? Counters[id(p.held)].name : "借招", "Q", ready ? context : muted);
+        action(counter_, Icon::Refresh, ready ? Counters[id(p.held)].name : "借招",
+            input_ == Input::Gamepad ? "西鍵" : "Q", ready ? context : muted);
         if (ready) outline(UiGeometry::inset(CounterArea, 3), context);
         action(leap_, Icon::Speed, p.dashDelay ? std::format("{:.1f}", float(p.dashDelay)/TickRate) : "輕功",
-            "空白鍵", p.dashDelay ? muted : gold);
+            input_ == Input::Gamepad ? "南鍵" : "空白鍵", p.dashDelay ? muted : gold);
         if (p.dashDelay)
             meter({DashArea.x + 12, DashArea.y + 55, DashArea.w - 24, 3},
                 1.f - float(p.dashDelay)/f.build.stats().dashDelay, gold);
@@ -557,6 +564,10 @@ private:
         {
             const UiRect map{radar.x + 6, radar.y, radar.w - 12, radar.h - 6};
             chart_.draw(map, .123f, false, clock_.sample());
+            const UiRect tag{map.x+map.w-27, map.y+map.h-25, 23, 21};
+            panel(tag, Backdrop);
+            if (input_ == Input::Keyboard) centered("M", 15, tag, ink);
+            else symbol(Icon::Map, UiGeometry::inset(tag, 3), ink);
             if (radar_->interaction().hovered) outline(map, gold);
         }
         else
@@ -588,27 +599,33 @@ private:
     {
         if (!isInputOwner() || stick_ || mouse_) return;
         const auto& f = game_.fight();
-        if (hoveredArt_ != Art::Count) return previewArt(hoveredBox_, content_, f, hoveredArt_);
+        if (hoveredArt_ != Art::Count) return previewArt(hoveredBox_, f, hoveredArt_);
         if (hoveredSite_) return previewSite(*hoveredSite_, hoveredBox_, f.player.position);
+        const bool keyboard = input_ == Input::Keyboard;
         if (pause_->interaction().hovered)
         {
             const auto fps = Engine::getInstance()->presentedFps();
-            return preview(PauseArea, "暫停", "查看本局屬性與行囊，或撤離結算。", gold,
-                fps > 0 ? std::format("Esc   /   P      ·      {:.0f} FPS", fps) : "Esc   /   P");
+            std::string shortcut = keyboard ? "Esc   /   P" : input_ == Input::Gamepad ? "開始鍵" : "";
+            if (fps > 0)
+            {
+                if (!shortcut.empty()) shortcut += "      ·      ";
+                shortcut += std::format("{:.0f} FPS", fps);
+            }
+            return preview(PauseArea, "暫停", "查看本局屬性與行囊，或撤離結算。", gold, shortcut);
         }
-        if (leap_->interaction().hovered) return preview(DashArea, "輕功", "向前疾行，穿過敵陣時可借一招。牆壁會擋住去路。", gold, "空白鍵");
+        if (leap_->interaction().hovered) return preview(DashArea, "輕功", "向前疾行，穿過敵陣時可借一招。牆壁會擋住去路。", gold, keyboard ? "空白鍵" : "");
         if (counter_->interaction().hovered)
         {
             const auto held = f.player.held;
             if (held == Counter::Count)
                 return preview(CounterArea, "斗轉星移", "輕功穿過敵人、暗器或落地重擊，借來一招。落地後的護身時間不算。",
-                    gold, "只能留一招   ·   按 Q 或點選還招");
+                    gold, keyboard ? "只能留一招   ·   按 Q 或點選還招" : "只能留一招");
             const auto& move = Counters[id(held)];
             return preview(CounterArea, std::format("斗轉星移  ·  {}", move.name), move.description, context,
-                "按 Q 或點選還招，閃避時仍可保留。");
+                keyboard ? "按 Q 或點選還招，閃避時仍可保留。" : "閃避時仍可保留。");
         }
         if (pack_->interaction().hovered) return preview(pack_->bounds(),"隨身行裝","查看裝備、套裝、特質與本境隱聞。取得歸雁令後可將裝備寄回藏兵庫。",
-            gold,"I   ·   查看或寄回行裝");
+            gold, keyboard ? "I   ·   查看或寄回行裝" : input_ == Input::Gamepad ? "北鍵" : "");
         if (story_->getVisible() && story_->interaction().hovered)
         {
             const auto& legacy = f.expedition.legacy;
@@ -622,7 +639,7 @@ private:
             const auto box = radar_->bounds();
             if (!game_.owns(Artifact::Map)) return preview(box, "山河圖", Artifacts[id(Artifact::Map)].clue, context, "拾取後永久開啟小地圖");
             return preview(box, Stages[id(f.expedition.stage)].name, "亮處是視野，暗處是走過的路。紅點是可見的敵人。",
-                gold, "M   ·   尋訪奇遇   ·   開圖時暫停計時");
+                gold, keyboard ? "M   ·   尋訪奇遇   ·   開圖時暫停計時" : "尋訪奇遇   ·   開圖時暫停計時");
         }
         if (vitals_->interaction().hovered)
         {
@@ -667,9 +684,9 @@ private:
                 "歇腳回復四分之一生命，吸取全場玉露", "已臻圓滿，折為 8 點基礎悟性", "百尺竿頭，本局傷害 +5%",
                 "碑上刻有路引，循青色標記前往藏卷閣", "守卷人現身   ·   擊敗他奪回殘卷", "尋回天書殘卷，結算後可在選單攜帶",
                 "截路陣將至，向兩側閃避", "擊破強敵，基礎悟性 +8", "踏中鐘印，尋找下一道印記",
-                "拾得山河圖   ·   按 M 開啟地圖", "取得歸雁令   ·   按 I 可寄回一件裝備", "驛使相助   ·   本局多寄一件",
+                "拾得山河圖   ·   小地圖已開啟", "取得歸雁令   ·   可在行裝寄回一件裝備", "驛使相助   ·   本局多寄一件",
                 "取得尋龍羅盤   ·   探明近處的藏兵閣與歸雁驛", "無名祠已現   ·   循粉色標記入祠", "悟得兩式祕傳，結算後永久保留",
-                "裝備已穿戴   ·   按 I 查看行裝", "淬鍊完成，裝備品級提升", "已交付驛使，結算後入庫", "招式分支已選定", "領悟新特質",
+                "裝備已穿戴   ·   可在行裝查看", "淬鍊完成，裝備品級提升", "已交付驛使，結算後入庫", "招式分支已選定", "領悟新特質",
                 "天書破裂   ·   各路群俠湧入秘境"};
             static_assert(notices.size() == id(Notice::Ambush));
             if (notice >= Notice::Ambush)
@@ -682,10 +699,11 @@ private:
             else message = notices[id(notice)];
         }
         else if (f.player.held != Counter::Count && !f.returns && f.player.borrowedThisDash && f.player.dashDelay)
-            message = std::format("借得「{}」   ·   按 Q 或點選還招", Counters[id(f.player.held)].name);
+            message = std::format("借得「{}」   ·   {}", Counters[id(f.player.held)].name,
+                input_ == Input::Gamepad ? "按西鍵還招" : input_ == Input::Touch ? "點選右下角還招" : "按 Q 或點選還招");
         else if (hintUntil_ > f.frame && f.player.held == Counter::Count) message = "以輕功穿過敵人或暗器，借來一招";
         else if (f.frame < ticks(4)) message = "自動出招   ·   拾取玉露升級";
-        else if (f.frame < ticks(8)) message = game_.owns(Artifact::Map) ? "循燈入門   ·   點選小地圖追蹤奇遇" :
+        else if (f.frame < ticks(8)) message = game_.owns(Artifact::Map) ? "循燈入門   ·   展開地圖追蹤奇遇" :
             "循青色圖記取回山河圖   ·   永久開啟小地圖";
         if (!message.empty())
         {
@@ -707,23 +725,23 @@ private:
 };
 }
 
-UiTask<> play(UiFlow& ui, Game& game, const ChessGameContent& content, const Assets& assets, FrameBudget& budget)
+UiTask<> play(UiFlow& ui, Game& game, const Assets& assets, FrameBudget& budget)
 {
-    Arena arena(game, assets, content, budget);
+    Arena arena(game, assets, budget);
     while (game.outcome() == Outcome::Playing)
     {
         auto reason = co_await ui.run(arena, arena.simulate(ui));
         if (reason == Break::Finished) break;
         auto background = ui.openWithoutInput(arena);
-        if (reason == Break::Pack) co_await inspectPack(ui, game, content);
+        if (reason == Break::Pack) co_await inspectPack(ui, game);
         else if (reason == Break::Map) co_await arena.map(ui);
         else if (reason == Break::Effects) co_await inspectBattle(ui, game, true);
         else if (reason == Break::Progress) co_await inspectExpedition(ui, game);
-        else if (reason == Break::Kit) co_await inspectKit(ui, content, game.fight(), {Section::Arts, id(arena.selectedArt())});
-        else if (reason == Break::Pause) co_await pauseRun(ui, game, content, budget);
+        else if (reason == Break::Kit) co_await inspectKit(ui, game.fight(), {Section::Arts, id(arena.selectedArt())});
+        else if (reason == Break::Pause) co_await pauseRun(ui, game, budget);
         while (game.outcome() == Outcome::Playing && game.offer())
         {
-            co_await chooseReward(ui, game, content, budget);
+            co_await chooseReward(ui, game, budget);
             if (game.outcome() != Outcome::Playing) break;
             playChessUpgradeSound();
         }

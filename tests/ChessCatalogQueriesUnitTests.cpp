@@ -112,6 +112,7 @@ ChessGameContentData catalogData(Battle::BattleAttackForm attackForm, bool twoAb
 
     ChessItemDefinition item;
     item.id = 500;
+    item.iconId = 732;
     item.equipType = 0;
     item.name = "共用寶劍";
     data.items.emplace(item.id, item);
@@ -445,7 +446,8 @@ TEST_CASE("character presentation preserves owned equipment growth and preview c
     CHECK(owned.growthSummary->stats.maxHp == 30);
     CHECK(owned.growthSummary->stats.attack == 6);
     CHECK(owned.equipment[0].title == "共用寶劍");
-    CHECK(owned.equipment[0].imageId == 500);
+    CHECK(owned.equipment[0].id == 500);
+    CHECK(owned.equipment[0].imageId == 732);
     CHECK(owned.equipment[1].value.empty());
     CHECK(owned.equipment[1].title == "防具");
     REQUIRE(owned.abilities.size() == 2);
@@ -799,6 +801,20 @@ TEST_CASE("Effect values use the duration color without turning numbers into lin
 
     const auto rgb = [](Color c) { return std::array{c.r, c.g, c.b}; };
     CHECK(rgb(chessTopicColor(ChessDurationLink{30})) == rgb(chessValueColor));
+    const auto change = ChessValueStyle::StatChange;
+    const std::string_view penalty = "傷害 −12.5%";
+    const auto loss = nextChessValue(penalty, change);
+    REQUIRE(loss);
+    CHECK(penalty.substr(loss->start, loss->end-loss->start) == "−12.5%");
+    CHECK(rgb(chessValueTint("−12.5%", change)) == rgb(ChessUiStyle::negative));
+    CHECK(rgb(chessValueTint("-8%", change)) == rgb(ChessUiStyle::negative));
+    CHECK(rgb(chessValueTint("+8%", change)) == rgb(ChessUiStyle::positive));
+    CHECK(rgb(chessValueTint("8", change)) == rgb(chessValueColor));
+    CHECK(rgb(chessValueTint("3.20", change, PanelTextTone::Penalty)) == rgb(ChessUiStyle::negative));
+    CHECK(rgb(chessValueTint("2", change, PanelTextTone::Effect)) == rgb(ChessUiStyle::positive));
+    CHECK(rgb(chessValueTint("2", change, PanelTextTone::Inactive)) == rgb(ChessUiStyle::muted));
+    CHECK(rgb(chessValueTint("2", ChessValueStyle::Standard, PanelTextTone::Effect)) == rgb(chessValueColor));
+    CHECK(rgb(chessValueTint("-8%", ChessValueStyle::Standard)) == rgb(chessValueColor));
     CHECK(rgb(chessTopicColor(ChessTerm::Chance)) == rgb(ChessUiStyle::gold));
     CHECK(rgb(chessTopicColor(ChessTerm::MainHit)) == rgb(ChessUiStyle::gold));
     CHECK(rgb(chessTopicColor(ChessTerm::Shield)) == rgb(ChessUiStyle::positive));
@@ -920,7 +936,8 @@ TEST_CASE("enemy character inspector shares equipment and skills while using ene
     CHECK_FALSE(enemy.showCost);
     CHECK(owned.showCost);
     CHECK_FALSE(enemy.growthSummary);
-    CHECK(enemy.equipment[0].imageId == 500);
+    CHECK(enemy.equipment[0].id == 500);
+    CHECK(enemy.equipment[0].imageId == 732);
     CHECK(enemy.equipment[1].title == "防具");
     REQUIRE(enemy.equipment[0].details.size() == owned.equipment[0].details.size());
     for (int i = 0; i < static_cast<int>(enemy.equipment[0].details.size()); ++i)

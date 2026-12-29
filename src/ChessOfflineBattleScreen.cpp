@@ -337,8 +337,8 @@ void ChessOfflineBattleScreen::refreshPrefetch()
         {
             if (const auto* role = content.role(piece.roleId); role && role->HeadID >= 0)
                 prefetch_->texture("head", role->HeadID);
-            if (piece.weaponItemId >= 0) prefetch_->texture("item", piece.weaponItemId);
-            if (piece.armorItemId >= 0) prefetch_->texture("item", piece.armorItemId);
+            if (piece.weaponItemId >= 0) prefetch_->texture("item", content.itemIconId(piece.weaponItemId));
+            if (piece.armorItemId >= 0) prefetch_->texture("item", content.itemIconId(piece.armorItemId));
         }
         for (const int magicId : team->obtainedNeigongIds)
         {
@@ -782,7 +782,7 @@ void ChessOfflineBattleScreen::drawSlotCard(int side, int slot, const ChessPvpCo
             const auto eqState = opponentEquipment_[slot][eq]->interaction();
             if (eqState.hovered || eqState.focused) controlSurface(itemRect, eqState);
         }
-        asset("item", itemId, itemRect, true);
+        asset("item", session_.content().itemIconId(itemId), itemRect, true);
     }
 }
 

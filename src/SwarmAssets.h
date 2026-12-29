@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BattleFightLayout.h"
 #include "BattleWugongVfx.h"
 #include "BiomeKit.h"
 #include "Color.h"
@@ -40,10 +41,9 @@ struct Theme
 struct Fighter
 {
     TextureGroup* group{};
-    std::array<int, 5> frames{};
+    BattleFightLayout layout;
     int first{};
     float scale = 1;
-    int style{};
     bool paired{};
     bool complete{};
     std::array<TextureWarpper*, 2> fallen{};
@@ -70,8 +70,8 @@ struct Technique
 class Assets
 {
 public:
-    static void menu(ScenePreloader::LoadQueue& queue);
-    void prepare(ScenePreloader::LoadQueue& queue, const ChessGameContent& content, Expedition expedition);
+    static void menu(ScenePreloader::LoadQueue& queue, const Catalog& content);
+    void prepare(ScenePreloader::LoadQueue& queue, const Catalog& content, Expedition expedition);
     const Theme& theme() const;
     TextureWarpper* tile(int x, int y) const { return tiles_[(x & 7) + (y & 7) * 8]; }
     TextureWarpper* pathTile(int x, int y) const { return pathTiles_[(x & 3) + (y & 3) * 4]; }
@@ -81,14 +81,12 @@ public:
     TextureWarpper* shoreline(int code) const { return edges_[code]; }
     TextureWarpper* floor(Surface kind, int x, int y) const;
     BiomeKitSpriteRef wall(House house, int ports) const;
-    const Fighter& fighter(int head) const { return fighters_[head]; }
+    const Fighter& fighter(int bank) const { return fighters_[bank]; }
     const Technique& technique(Art art) const { return art == Art::Count ? hostile_ : techniques_[id(art)]; }
     const Technique& counter(Counter move) const { return counters_[id(move)]; }
-    const std::vector<int>& heads() const { return heads_; }
 
 private:
     Stage stage_{};
-    std::vector<int> heads_;
     std::vector<Fighter> fighters_;
     Table<Art, Technique> techniques_{};
     Table<Counter, Technique> counters_{};

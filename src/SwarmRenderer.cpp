@@ -990,7 +990,7 @@ void Renderer::cues(const Game& game)
             const float t = body.grounded / 13.f;
             for (int i = 0; i < 5; ++i)
             {
-                const auto dust = onEllipse(p, 28*t, 12*t, i*1.32f+body.head);
+                const auto dust = onEllipse(p, 28*t, 12*t, i*1.32f+body.fighter);
                 ellipse(dust, 12, 7, {}, fade({217, 190, 143, 143}, 1-t), 8);
             }
         }
@@ -1248,7 +1248,7 @@ void Renderer::prepareActors(const Combat& f)
         const auto facing = e.winding || e.charging ? e.aim : offset;
         const bool attacking = e.charging || e.winding || lengthSquared(offset) < 62 * 62;
         const float phase = !attacking ? -1.f : e.winding ? .48f * (1.f - float(e.winding) / e.windupFrames) : .48f;
-        const auto pose = assets_.fighter(e.head).pose(facing, phase);
+        const auto pose = assets_.fighter(e.unit->fighterId).pose(facing, phase);
         const float lift = attacking || e.unit->controlled() ? 0.f : 2.2f * std::abs(std::sin(stride * .083f));
         // Preserve the original costume palette. The cast and the short material
         // response carry the status, without repainting a whole crowd neon.
@@ -1276,13 +1276,13 @@ void Renderer::prepareActors(const Combat& f)
             step(sprites_.back(), facing, stride, weight);
         }
     }
-    const auto head = Heroes[id(f.expedition.hero)].head;
+    const auto& heroFighter = assets_.fighter(player.unit->fighterId);
     for (const auto& body : f.bodies)
     {
         const auto position = sample_.position(body);
         const auto p = project(position, camera_);
         if (!visible(p, 105) || !sight_.visible(position)) continue;
-        const auto& fighter = assets_.fighter(body.head);
+        const auto& fighter = assets_.fighter(body.fighter);
         auto* tex = fighter.fallen[body.right && fighter.fallen[1]];
         bool flip = body.right && !fighter.fallen[1];
         float angle = body.right ? -.58f : .58f;
@@ -1305,7 +1305,7 @@ void Renderer::prepareActors(const Combat& f)
         if (effect.kind != Visual::Dash || !sight_.visible(effect.position)) continue;
         const auto p = project(effect.position, camera_);
         if (!visible(p)) continue;
-        const auto actor = assets_.fighter(head).pose(effect.end, -1);
+        const auto actor = heroFighter.pose(effect.end, -1);
         const float life = 1 - sample_.age(effect);
         sprites_.push_back({actor.sprite, p, FighterScale * actor.scale, fade({177, 202, 198, 255}, life * .35f),
             actor.flip, true, 0, {}, true});
@@ -1316,7 +1316,7 @@ void Renderer::prepareActors(const Combat& f)
     const float stride = sample_.stride(player);
     const auto& skill = returning ? assets_.counter(f.wave->move) : assets_.technique(player.casting);
     const auto facing = returning ? f.wave->forward : player.facing;
-    const auto actor = assets_.fighter(head).pose(facing, phase < 1 ? phase : -1, phase < 1 ? skill.style : -1);
+    const auto actor = heroFighter.pose(facing, phase < 1 ? phase : -1, phase < 1 ? skill.style : -1);
     const Color tint = player.unit->invincible
         ? fade({221, 236, 232, 255}, .85f + .13f * std::cos(frame_ * .51f)) : White;
     const float lift = player.dash ? 7.f : phase < 1 ? 0.f : 2.2f * std::abs(std::sin(stride * .066f));

@@ -60,6 +60,7 @@
     <ClInclude Include="ChessUiStyle.h" />
     <ClInclude Include="ChessRewardLineupModel.h" />
     <ClInclude Include="ChessSelectionData.h" />
+    <ClInclude Include="ChessSelectionImage.h" />
     <ClInclude Include="ChessSelectionLayout.h" />
     <ClInclude Include="ChessSelectionScreen.h" />
     <ClInclude Include="UiPages.h" />
@@ -199,6 +200,7 @@
     <ClInclude Include="ScenePreloader.h" />
     <ClInclude Include="SwarmAssets.h" />
     <ClInclude Include="SwarmBuild.h" />
+    <ClInclude Include="SwarmCatalog.h" />
     <ClInclude Include="SwarmCombat.h" />
     <ClInclude Include="SwarmWarnings.h" />
     <ClInclude Include="SwarmCollection.h" />

@@ -21,6 +21,13 @@
 
 namespace KysChess
 {
+// Keep the original item field names and order in the replay fingerprint.
+struct ChessItemContentView
+{
+    int id, magicId, equipType, itemType;
+    std::string_view name;
+};
+
 namespace
 {
 
@@ -77,6 +84,14 @@ auto magicContentView(const ChessMagicDefinition& magic)
         magic.BattleProjectileSpeedPct,
         magic.UltimateOpeningMpPct,
     };
+}
+
+auto itemContentViews(const std::map<int, ChessItemDefinition>& items)
+{
+    std::map<int, ChessItemContentView> result;
+    for (const auto& [key, item] : items)
+        result.emplace(key, ChessItemContentView{item.id, item.magicId, item.equipType, item.itemType, item.name});
+    return result;
 }
 
 auto roleContentViews(const std::map<int, ChessRoleDefinition>& roles)
@@ -837,7 +852,7 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
         data.attackTags,
         roles,
         magics,
-        data.items,
+        itemContentViews(data.items),
         data.poolRoleIds,
         combos,
         equipment,
@@ -1022,6 +1037,11 @@ int ChessGameContent::effectiveTier(int roleId, int backboneConvertedRoleId) con
     assert(definition);
     return roleId == backboneConvertedRoleId
         ? balance().talent(ChessTalentId::Backbone).targetTier : definition->Cost;
+}
+
+int ChessGameContent::itemIconId(int itemId) const
+{
+    return data_->items.at(itemId).iconId;
 }
 
 const ChessItemDefinition* ChessGameContent::item(int itemId) const

@@ -33,7 +33,7 @@ bool Build::evolved(Art art) const
 }
 
 int Build::artCount() const { return learned(arts_); }
-int Build::manualCount() const { return learned(manuals_); }
+int Build::innerCount() const { return learned(innerSkills_); }
 int Build::relicCount() const { return learned(relics_); }
 
 int Build::value(Gear gear) const
@@ -90,23 +90,23 @@ void Build::recalculate()
 {
     const auto hero = [this](Hero h) { return int(h == hero_); };
     stats_ = {
-        .life = 110 + perks_[id(Perk::Vigor)] * 8 + 26 * rank(Manual::Vitality)
+        .life = 110 + perks_[id(Perk::Vigor)] * 8 + 26 * rank(InnerSkill::Vitality)
             + 45 * has(Relic::Jade) + 40 * hero(Hero::Beggar),
-        .speed = 195.f * (1.f + .12f * rank(Manual::Step) + .03f * perks_[id(Perk::Footwork)]
+        .speed = 195.f * (1.f + .12f * rank(InnerSkill::Step) + .03f * perks_[id(Perk::Footwork)]
             + .08f * hero(Hero::Swordsman) + .12f * hero(Hero::Maiden)),
-        .power = 1.f + growth_ * .05f + .18f * rank(Manual::Force)
+        .power = 1.f + growth_ * .05f + .18f * rank(InnerSkill::Force)
             + .04f * perks_[id(Perk::Might)] + .18f * hero(Hero::Beggar),
-        .rate = 1.f + .16f * rank(Manual::Haste) + .18f * hero(Hero::Swordsman),
-        .size = 1.f + .15f * rank(Manual::Reach) + .25f * hero(Hero::Fox) + .2f * hero(Hero::Master),
-        .experience = 1.f + .18f * rank(Manual::Insight) + .04f * perks_[id(Perk::Learning)]
+        .rate = 1.f + .16f * rank(InnerSkill::Haste) + .18f * hero(Hero::Swordsman),
+        .size = 1.f + .15f * rank(InnerSkill::Reach) + .25f * hero(Hero::Fox) + .2f * hero(Hero::Master),
+        .experience = 1.f + .18f * rank(InnerSkill::Insight) + .04f * perks_[id(Perk::Learning)]
             + .2f * hero(Hero::Wanderer),
-        .protection = .12f * rank(Manual::Tenacity) + .2f * has(Relic::Robe) + .25f * hero(Hero::Master),
-        .magnet = 98.f + 56.f * rank(Manual::Magnet) + 80.f * has(Relic::Pearl) + 45.f * hero(Hero::Prince),
-        .fortune = 1.f + .4f * rank(Manual::Fortune),
-        .critical = 5 + 12 * rank(Manual::Precision) + 10 * has(Relic::Needle) + 22 * hero(Hero::Maiden),
-        .regeneration = 3 * rank(Manual::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer),
-        .bonus = rank(Manual::Volley) + 2 * has(Relic::Bow) + hero(Hero::Prince),
-        .dashDelay = ticks(3.2f - .32f * rank(Manual::Step) - .65f * hero(Hero::Fox) - .6f * has(Relic::Gourd)),
+        .protection = .12f * rank(InnerSkill::Tenacity) + .2f * has(Relic::Robe) + .25f * hero(Hero::Master),
+        .magnet = 98.f + 56.f * rank(InnerSkill::Magnet) + 80.f * has(Relic::Pearl) + 45.f * hero(Hero::Prince),
+        .fortune = 1.f + .4f * rank(InnerSkill::Fortune),
+        .critical = 5 + 12 * rank(InnerSkill::Precision) + 10 * has(Relic::Needle) + 22 * hero(Hero::Maiden),
+        .regeneration = 3 * rank(InnerSkill::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer),
+        .bonus = rank(InnerSkill::Volley) + 2 * has(Relic::Bow) + hero(Hero::Prince),
+        .dashDelay = ticks(3.2f - .32f * rank(InnerSkill::Step) - .65f * hero(Hero::Fox) - .6f * has(Relic::Gourd)),
     };
     stats_.life += value(Gear::Crocodile) - 12*has(Trait::Swift);
     if (has(Trait::Smith))
@@ -136,8 +136,8 @@ void Build::take(Choice choice)
         arts_[choice.key] += choice.ranks;
         break;
     case Gift::Inner:
-        assert((manuals_[choice.key] || manualCount() < ManualLimit) && manuals_[choice.key] + choice.ranks <= ManualMax);
-        manuals_[choice.key] += choice.ranks;
+        assert((innerSkills_[choice.key] || innerCount() < InnerLimit) && innerSkills_[choice.key] + choice.ranks <= InnerMax);
+        innerSkills_[choice.key] += choice.ranks;
         break;
     case Gift::Treasure:
         assert(unlocked_[choice.key] && !relics_[choice.key] && relicCount() < RelicLimit);
@@ -271,16 +271,16 @@ Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous)
         }
         if (source != Source::Forge)
         {
-            const bool filled = manualCount() == ManualLimit;
-            for (int i = 0; i < id(Manual::Count); ++i)
+            const bool filled = innerCount() == InnerLimit;
+            for (int i = 0; i < id(InnerSkill::Count); ++i)
             {
-                const int level = manuals_[i];
-                if (level == ManualMax || (!level && filled)) continue;
+                const int level = innerSkills_[i];
+                if (level == InnerMax || (!level && filled)) continue;
                 bool paired{};
                 for (int j = 0; j < id(Art::Count); ++j)
                     if (id(Arts[j].pair) == i && arts_[j]) paired = true;
                 const bool stele = source == Source::Stele;
-                add({Gift::Inner, i, std::min(ManualMax - level, stele ? 2 : 1)},
+                add({Gift::Inner, i, std::min(InnerMax - level, stele ? 2 : 1)},
                     (paired && !level ? 6 : level ? 3 : 1) * (stele ? 6 : 1));
             }
         }

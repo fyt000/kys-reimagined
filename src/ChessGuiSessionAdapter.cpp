@@ -97,7 +97,7 @@ ChessSelectionImage effectCatalogImage(const ChessGameContent& content, const Ch
         return {"chess-magic-icons", content.magic(entry.sourceId)->IconID};
     case ChessEffectCatalogSource::Equipment:
     case ChessEffectCatalogSource::EquipmentSynergy:
-        return {"item", entry.sourceId};
+        return {"item", content.itemIconId(entry.sourceId)};
     case ChessEffectCatalogSource::ComboThreshold: return {"chess-synergies", comboDefinition(content, entry.sourceId).iconId};
     }
     std::unreachable();

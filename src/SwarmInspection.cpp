@@ -18,13 +18,11 @@ InspectionPage::InspectionPage()
 {
     setFocusNavigation(UiFocusDirection::Spatial);
     onBack(resultAction());
-    openingPointer_ = PointerInput::instance().logicalPointerUiPosition();
 }
 
-bool InspectionPage::previewReady()
+bool PreviewGuard::ready(bool keyboardFocus)
 {
-    // A control under the pointer on the previous page wasn't a request for a tooltip here.
-    if (openingPointer_ == PointerInput::instance().logicalPointerUiPosition()) return usesKeyboardFocus();
+    if (openingPointer_ == PointerInput::instance().logicalPointerUiPosition()) return keyboardFocus;
     openingPointer_.reset();
     return true;
 }
@@ -39,15 +37,45 @@ SectionInfo sectionInfo(const Build& build, Section section)
     switch (section)
     {
     case Section::Arts: return {"武學", Icon::Sword, gold, build.artCount(), ArtLimit, "拾取玉露升級，或尋訪武學碑，習得新的招式。"};
-    case Section::Manuals: return {"內功", Icon::Book, context, build.manualCount(), ManualLimit, "升級時修習內功，與相合的武學一同悟出絕學。"};
+    case Section::InnerSkills: return {"內功", Icon::Cultivation, context, build.innerCount(), InnerLimit, "升級時修習內功，與相合的武學一同悟出絕學。"};
     case Section::Relics: return {"珍寶", Icon::Bag, exclusive, build.relicCount(), RelicLimit, "尋訪藏寶匣或擊破精銳，收集本局生效的珍寶。"};
     }
     std::unreachable();
 }
 
-Art pairedArt(Manual manual)
+Art pairedArt(InnerSkill inner)
 {
-    return Art(std::ranges::find(Arts, manual, &ArtInfo::pair) - Arts.begin());
+    return Art(std::ranges::find(Arts, inner, &ArtInfo::pair) - Arts.begin());
+}
+
+void drawArtMetrics(const Build& current, const Build& projected, Art art, UiRect area)
+{
+    const bool stacked = area.h >= 48;
+    const int rank = projected.rank(art), oldRank = current.rank(art);
+    const auto metric = [&](bool interval, int value, int previous) {
+        const int x = area.x + (interval && !stacked ? 256 : 0);
+        const int y = area.y + (interval && stacked ? area.h - 22 : 0);
+        const int size = stacked ? 17 : 18;
+        const auto formatValue = [interval](int n) {
+            return interval ? std::format("{:.2f}", float(n)/TickRate) : std::to_string(n);
+        };
+        const auto after = formatValue(value) + (interval ? " 秒" : "");
+        const bool changed = oldRank && value != previous;
+        const auto before = changed ? formatValue(previous) : "";
+        const int advance = changed ? displayTextAdvance(before, size) + 32 : 0;
+        const int right = stacked ? x+area.w-displayTextAdvance(after,size) : x+98+advance;
+        symbol(interval ? Icon::Speed : Icon::HeavyStrike, {x,y,22,22}, interval ? context : gold);
+        label(interval ? "間隔" : "威力", size, x+(stacked ? 30 : 36), y+2, stacked ? muted : ink);
+        if (changed)
+        {
+            label(before, size, right-advance, y+2, muted);
+            symbol(Icon::Right, {right-23,y+4,14,14}, muted);
+        }
+        const bool improved = interval ? value < previous : value > previous;
+        label(after, size, right, y+2, changed ? (improved ? positive : negative) : ink);
+    };
+    metric(false, projected.damage(art, rank), oldRank ? current.damage(art, oldRank) : 0);
+    metric(true, projected.cooldown(art, rank), oldRank ? current.cooldown(art, oldRank) : 0);
 }
 
 bool canStudy(Gift gift)
@@ -75,17 +103,44 @@ Icon formIcon(Art art, Form form)
     return icons[id(art)][id(form)-1];
 }
 
+std::vector<KitEntry> kitEntries(const Catalog& content, const Build& build, Section section)
+{
+    std::vector<KitEntry> entries;
+    if (section == Section::Arts)
+    {
+        for (int i = 0; i < id(Art::Count); ++i)
+        {
+            const auto art = Art(i);
+            if (!build.rank(art)) continue;
+            const auto& spec = Arts[i];
+            const auto& move = content.move(art);
+            entries.push_back({{section,i}, skillImage(move), build.evolved(art) ? spec.ultimate : move.Name,
+                spec.description, build.rank(art), ArtMax});
+        }
+    }
+    else if (section == Section::InnerSkills)
+    {
+        for (int i = 0; i < id(InnerSkill::Count); ++i)
+            if (const auto rank = build.rank(InnerSkill(i)))
+            {
+                const auto& move = content.inner(InnerSkill(i));
+                entries.push_back({{section,i}, skillImage(move), move.Name, InnerSkills[i].description, rank, InnerMax});
+            }
+    }
+    else
+    {
+        for (int i = 0; i < id(Relic::Count); ++i)
+            if (build.has(Relic(i)))
+            {
+                const auto& item = content.item(Relics[i].item);
+                entries.push_back({{section,i}, itemImage(item), item.name, relicEffect(Relics[i])});
+            }
+    }
+    return entries;
+}
+
 namespace
 {
-struct Entry
-{
-    Selection selection;
-    int item;
-    std::string name;
-    std::string description;
-    int rank{};
-    int limit{};
-};
 
 struct Note
 {
@@ -95,7 +150,7 @@ struct Note
     std::string state;
     std::string text;
     bool learned{};
-    int item = -1;
+    int painting = -1;
 };
 
 // The shared chess body lays out the description, links and scroll thumb together.
@@ -111,14 +166,14 @@ void notes(ChessInspectorBody& body, UiRect frame, std::span<const Note> items, 
     }
     constexpr int indent = 42;
     auto layout = ChessInspectorBody::measureText({frame.w-indent, frame.h}, rows, Type::body);
-    struct Decoration { int y; Icon icon; Color tint; std::string state; int item; };
+    struct Decoration { int y; Icon icon; Color tint; std::string state; int painting; };
     std::vector<Decoration> decorations;
     for (auto& line : layout.lines)
     {
         line.indentPixels += indent;
         if (line.sourceRow % 2 || line.sourceOffset) continue;
         const auto& item = items[line.sourceRow/2];
-        decorations.push_back({line.y, item.icon, item.tint, item.state, item.item});
+        decorations.push_back({line.y, item.icon, item.tint, item.state, item.painting});
     }
     const int height = layout.scrollHeight();
     body.scrollBy({0, -body.offset().y});
@@ -129,7 +184,7 @@ void notes(ChessInspectorBody& body, UiRect frame, std::span<const Note> items, 
         for (const auto& tag : icons)
         {
             const int y = top + tag.y;
-            if (tag.item >= 0) asset("item", tag.item, {view.x,y-2,32,32});
+            if (tag.painting >= 0) asset("chess-magic-icons", tag.painting, {view.x,y-2,32,32});
             else symbol(tag.icon, {view.x, y-2, 24, 24}, tag.tint);
             label(tag.state, 16, view.x + view.w - displayTextAdvance(tag.state, 16) - 2, y+2, tag.tint);
         }
@@ -140,13 +195,14 @@ void notes(ChessInspectorBody& body, UiRect frame, std::span<const Note> items, 
 class Recipe final : public InspectionPage
 {
 public:
-    Recipe(const ChessGameContent& content, Art art, int mastery, bool hidden)
+    Recipe(const Catalog& content, Art art, int mastery, bool hidden)
     {
         const auto& spec = Arts[id(art)];
-        const auto& pair = Manuals[id(spec.pair)];
+        const auto& move = content.move(art);
+        const auto& inner = content.inner(spec.pair);
         const std::array path{
-            Note{Icon::Sword, gold, artName(content,art), std::format("{} 重",mastery), spec.description, false, spec.icon},
-            Note{Icon::Book, context, itemName(content,pair.item), "一重", pair.description, false, pair.item},
+            Note{Icon::Sword, gold, move.Name, std::format("{} 重",mastery), spec.description, false, move.IconID},
+            Note{Icon::Cultivation, context, inner.Name, "一重", InnerSkills[id(spec.pair)].description, false, inner.IconID},
             Note{Icon::Ultimate, positive, spec.ultimate, "絕學", spec.bonus}
         };
         notes(*addChild<ChessInspectorBody>(), {198,272,402,274}, path, 42);
@@ -183,8 +239,8 @@ private:
 class Kit final : public InspectionPage
 {
 public:
-    Kit(const ChessGameContent& content, const Combat& fight, Selection selection, std::optional<Choice> offer = {}) :
-        content_(content), fight_(fight), build_(fight.build)
+    Kit(const Combat& fight, Selection selection, std::optional<Choice> offer = {}) :
+        content_(fight.catalog), fight_(fight), build_(fight.build)
     {
         if (offer)
         {
@@ -221,16 +277,16 @@ public:
     }
 
 private:
-    const ChessGameContent& content_;
+    const Catalog& content_;
     const Combat& fight_;
     Build build_;
     std::optional<Selection> preview_;
     std::array<Button*,3> tabs_{};
-    std::array<UiRegion*, std::max({ArtLimit, ManualLimit, RelicLimit})> slots_{};
+    std::array<UiRegion*, std::max({ArtLimit, InnerLimit, RelicLimit})> slots_{};
     std::array<int,3> last_{};
     Button *training_{}, *links_{}, *recipe_{};
     ChessInspectorBody* body_{};
-    std::vector<Entry> entries_;
+    std::vector<KitEntry> entries_;
     std::vector<Note> progress_, techniques_;
     Section section_{};
     int index_{};
@@ -240,32 +296,8 @@ private:
     {
         section_ = section;
         for (int i = 0; i < int(tabs_.size()); ++i) tabs_[i]->selected = i == id(section);
-        entries_.clear();
-        if (section == Section::Arts)
-        {
-            for (int i = 0; i < id(Art::Count); ++i)
-            {
-                const auto art = Art(i);
-                if (!build_.rank(art)) continue;
-                const auto& spec = Arts[i];
-                entries_.push_back({{section,i}, spec.icon, build_.evolved(art) ? spec.ultimate : artName(content_,art),
-                    spec.description, build_.rank(art), ArtMax});
-            }
-        }
-        else if (section == Section::Manuals)
-        {
-            for (int i = 0; i < id(Manual::Count); ++i)
-                if (const auto rank = build_.rank(Manual(i)))
-                    entries_.push_back({{section,i}, Manuals[i].item, itemName(content_,Manuals[i].item),
-                        Manuals[i].description, rank, ManualMax});
-        }
-        else
-        {
-            for (int i = 0; i < id(Relic::Count); ++i)
-                if (build_.has(Relic(i)))
-                    entries_.push_back({{section,i}, Relics[i].item, itemName(content_,Relics[i].item), Relics[i].description});
-        }
-        const int height = section == Section::Arts ? 92 : section == Section::Manuals ? 74 : 62;
+        entries_ = kitEntries(content_, build_, section);
+        const int height = section == Section::Arts ? 92 : section == Section::InnerSkills ? 74 : 62;
         for (int i = 0; i < int(slots_.size()); ++i)
         {
             const bool visible = i < int(entries_.size());
@@ -288,9 +320,9 @@ private:
             needs += text;
         };
         if (build_.rank(link.art) < link.rank)
-            add(std::format("{} {} 重", artName(content_, link.art), link.rank));
-        if (link.partner != Art::Count && !build_.rank(link.partner)) add(artName(content_, link.partner));
-        if (link.manual != Manual::Count && !build_.rank(link.manual)) add(itemName(content_, Manuals[id(link.manual)].item));
+            add(std::format("{} {} 重", content_.move(link.art).Name, link.rank));
+        if (link.partner != Art::Count && !build_.rank(link.partner)) add(content_.move(link.partner).Name);
+        if (link.inner != InnerSkill::Count && !build_.rank(link.inner)) add(content_.inner(link.inner).Name);
         if (link.form != Form::None && build_.form(link.art) != link.form) add(formInfo(link.art,link.form).name);
         if (link.mastery && !build_.evolved(link.art)) add(Arts[id(link.art)].ultimate);
         return needs;
@@ -301,7 +333,7 @@ private:
         for (const auto& link : fight_.techniques())
         {
             const bool related = section_ == Section::Arts ? link.art == art || link.partner == art :
-                link.manual == Arts[id(art)].pair || (link.art == art && link.mastery);
+                link.inner == Arts[id(art)].pair || (link.art == art && link.mastery);
             if (!related) continue;
             if (link.form == Form::Hidden && !fight_.knowsHiddenForm(link.art)) continue;
             const auto form = build_.form(link.art);
@@ -309,14 +341,14 @@ private:
             const bool active = link.unlocked(build_);
             const bool learned = active && !link.unlocked(fight_.build);
             auto name = link.name;
-            const bool showSource = section_ == Section::Manuals || art != link.art;
+            const bool showSource = section_ == Section::InnerSkills || art != link.art;
             if (showSource)
-                name += "   ·   " + artName(content_,link.art);
+                name += "   ·   " + content_.move(link.art).Name;
             auto text = link.description;
             if (!active) text = std::format("尚需{}\n{}", requirement(link), text);
             techniques_.push_back({active ? Icon::Link : Icon::Lock, active ? positive : muted, std::move(name),
                 learned ? "新領悟" : active ? "已生效" : "未領悟", std::move(text), learned,
-                active && showSource ? Arts[id(link.art)].icon : -1});
+                active && showSource ? content_.move(link.art).IconID : -1});
         }
         std::stable_partition(techniques_.begin(), techniques_.end(), [](const Note& note) { return note.icon == Icon::Link; });
         std::ranges::stable_partition(techniques_, &Note::learned);
@@ -325,7 +357,7 @@ private:
     Art currentArt() const
     {
         const auto key = entries_[index_].selection.key;
-        return section_ == Section::Arts ? Art(key) : pairedArt(Manual(key));
+        return section_ == Section::Arts ? Art(key) : pairedArt(InnerSkill(key));
     }
 
     void select(int i)
@@ -367,10 +399,10 @@ private:
                         std::format("從{}中選一式。", choices)});
                 }
             }
-            else progress_.push_back({Icon::Book, context, "內功心法", std::format("第 {} 重", entry.rank), entry.description});
-            const auto& manual = itemName(content_, Manuals[id(spec.pair)].item);
+            else progress_.push_back({Icon::Cultivation, context, "內功心法", std::format("第 {} 重", entry.rank), entry.description});
+            const auto& inner = content_.inner(spec.pair).Name;
             const bool evolved = build_.evolved(art);
-            const auto recipe = std::format("{} {} 重  ＋  {}", artName(content_,art), build_.masteryRank(), manual);
+            const auto recipe = std::format("{} {} 重  ＋  {}", content_.move(art).Name, build_.masteryRank(), inner);
             progress_.push_back({Icon::Ultimate, evolved ? positive : gold, spec.ultimate,
                 evolved ? fight_.build.evolved(art) ? "已領悟" : "新領悟" : "絕學", std::format("{}\n{}", recipe, spec.bonus)});
             addTechniques(art);
@@ -395,39 +427,6 @@ private:
         return nav.isScrollKey() && body_->getVisible() && body_->routeScrollKey(nav);
     }
 
-    void artMetrics(Art art) const
-    {
-        const auto& current = fight_.build;
-        const auto rank = build_.rank(art);
-        const auto oldRank = current.rank(art);
-        const bool compare = preview_ && oldRank;
-        const auto metric = [](int x, const char* title, int value, int previous, bool interval) {
-            const auto formatValue = [interval](int n) {
-                return interval ? std::format("{:.2f}", float(n)/TickRate) : std::to_string(n);
-            };
-            label(title, 18, x, 283, ink);
-            x += 62;
-            Color color = ink;
-            if (value != previous)
-            {
-                const auto from = formatValue(previous);
-                label(from, 18, x, 283, muted);
-                x += displayTextAdvance(from, 18) + 9;
-                symbol(Icon::Right, {x,285,14,14}, muted);
-                x += 23;
-                const bool improved = interval ? value < previous : value > previous;
-                color = improved ? positive : negative;
-            }
-            label(formatValue(value) + (interval ? " 秒" : ""), 18, x, 283, color);
-        };
-        const int damage = build_.damage(art, rank);
-        const int cooldown = build_.cooldown(art, rank);
-        symbol(Icon::HeavyStrike, {531,281,22,22}, gold);
-        metric(567, "威力", damage, compare ? current.damage(art, oldRank) : damage, false);
-        symbol(Icon::Speed, {787,281,22,22}, context);
-        metric(823, "間隔", cooldown, compare ? current.cooldown(art, oldRank) : cooldown, true);
-    }
-
     void draw() override
     {
         inspectionSurface({124,78,1032,564});
@@ -449,7 +448,7 @@ private:
             state.selected = index_ == i;
             controlSurface(box, state);
             const int y = int(box.center().y);
-            asset("item", entry.item, {box.x+14,y-22,44,44});
+            drawImage(entry.image, {box.x+14,y-22,44,44});
             const bool art = section_ == Section::Arts;
             const auto tag = preview_ == entry.selection ? "預覽" : entry.rank ? std::format("{} 重",entry.rank) : "";
             label(entry.name, 18, box.x+72, y-(art ? 23 : 9), ink, 180);
@@ -464,7 +463,7 @@ private:
         }
         panel({504,177,626,439}, panelFill);
         const auto& entry = entries_[index_];
-        asset("item", entry.item, {530,200,64,64});
+        drawImage(entry.image, {530,200,64,64});
         label(entry.name, 25, 614, 203, gold);
         if (entry.rank)
         {
@@ -474,11 +473,11 @@ private:
         if (section_ == Section::Arts)
         {
             label(entry.description, 18, 614, 244, ink, 490, 2, 4);
-            artMetrics(Art(entry.selection.key));
+            drawArtMetrics(fight_.build, build_, Art(entry.selection.key), {531,281,574,22});
         }
         else
         {
-            const auto hint = section_ == Section::Manuals ? std::format("相合武學    {}", artName(content_,currentArt())) :
+            const auto hint = section_ == Section::InnerSkills ? std::format("相合武學    {}", content_.move(currentArt()).Name) :
                 std::format("隨身珍寶    {} / {}", info.count, info.limit);
             label(hint, 18, 614, 244, info.tint);
         }
@@ -486,24 +485,24 @@ private:
 };
 } // namespace
 
-UiTask<> inspectRecipe(UiFlow ui, const ChessGameContent& content, Art art, int mastery, bool hidden)
+UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden)
 {
     Recipe recipe(content, art, mastery, hidden);
     co_await ui.run(recipe);
 }
 
-UiTask<> inspectKit(UiFlow ui, const ChessGameContent& content, const Combat& fight, Selection selection)
+UiTask<> inspectKit(UiFlow ui, const Combat& fight, Selection selection)
 {
-    Kit kit(content, fight, selection);
+    Kit kit(fight, selection);
     co_await ui.run(kit);
 }
 
-UiTask<> previewChoice(UiFlow ui, const ChessGameContent& content, const Combat& fight, Choice choice)
+UiTask<> previewChoice(UiFlow ui, const Combat& fight, Choice choice)
 {
     assert(canStudy(choice.gift));
-    const auto section = choice.gift == Gift::Inner ? Section::Manuals :
+    const auto section = choice.gift == Gift::Inner ? Section::InnerSkills :
         choice.gift == Gift::Treasure ? Section::Relics : Section::Arts;
-    Kit kit(content, fight, {section, choice.key}, choice);
+    Kit kit(fight, {section, choice.key}, choice);
     co_await ui.run(kit);
 }
 } // namespace KysChess::Swarm

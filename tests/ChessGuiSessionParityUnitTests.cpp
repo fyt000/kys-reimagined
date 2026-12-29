@@ -338,7 +338,8 @@ TEST_CASE("Reward cards submit the displayed option after filtering and sorting"
     REQUIRE(menu.pending.options.size() == 3);
     CHECK(menu.selection.layout == ChessSelectionLayout::ItemReward);
     CHECK(menu.selection.cards[0].image.group == "item");
-    CHECK(menu.selection.cards[0].image.id == 800);
+    CHECK(menu.selection.cards[0].image.id == 417);
+    CHECK(menu.selection.cards[1].image.id == 419);
     CHECK(menu.selection.cards[0].key == "lower");
     CHECK(menu.selection.cards[1].key == "free");
     CHECK(menu.selection.cards[2].key == "paid");

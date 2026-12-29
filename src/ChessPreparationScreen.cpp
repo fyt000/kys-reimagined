@@ -912,7 +912,7 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
         {
             controlSurface(itemFrame, { .hovered = true });
         }
-        asset("item", session_.content().item(item.itemId)->id,
+        asset("item", session_.content().itemIconId(item.itemId),
             {itemFrame.x + 1, itemFrame.y + 1, itemFrame.w - 2, itemFrame.h - 2}, true);
     }
     const auto feedback = std::ranges::find(luckFeedback_, piece.instanceId, &LuckFeedback::instanceId);
@@ -1685,7 +1685,7 @@ void ChessPreparationScreen::equipmentInspector()
     for (const auto& row : inventory)
     {
         const auto* item = session_.content().item(row.instance->itemId);
-        items.push_back({row.instanceId(), item->id, item->name, chessRewardTierColor(row.definition->tier),
+        items.push_back({row.instanceId(), item->iconId, item->name, chessRewardTierColor(row.definition->tier),
             row.instance->assignedChessInstanceId});
     }
     inspectorScroll_ = controls_->addChild<InspectorGrid>(*this, grid, std::move(items));

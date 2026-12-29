@@ -499,6 +499,7 @@ TEST_CASE("cosmetic icons do not change the gameplay content fingerprint", "[che
     const ChessGameContent ordinary(data);
     SECTION("combo") { data.combos.front().iconId = 37; }
     SECTION("technique") { data.magics.at(5).IconID = 418; }
+    SECTION("inventory") { data.items.at(9).iconId = 613; }
     SECTION("internal skill") { data.neigong.front().iconId = 418; }
     CHECK(ordinary.contentFingerprint() == ChessGameContent(std::move(data)).contentFingerprint());
 }

@@ -3,7 +3,7 @@
 #include "Button.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessContentLoader.h"
-#include "ChessGameContent.h"
+#include "SwarmCatalog.h"
 #include "ChessUiCommon.h"
 #include "GameSave.h"
 #include "GameUtil.h"
@@ -63,7 +63,7 @@ enum class Action { Start, Train, Feats, Guide, Pages, Outfit, Stories, Back };
 class Hub final : public UiScreen<Action>
 {
 public:
-    Hub(const ChessGameContent& content, const Profile& profile, Expedition& selected)
+    Hub(const Catalog& content, const Profile& profile, Expedition& selected)
         : UiScreen(UiLayer::World), content_(content), profile_(profile), selected_(selected)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
@@ -97,7 +97,7 @@ public:
         }
         for (int i = 0; i < id(Slot::Count); ++i)
         {
-            worn_[i] = addChild<UiRegion>(UiRect{869+i*34, 640, 30, 30});
+            worn_[i] = addChild<UiRegion>(UiRect{838+i*47, 635, 44, 44});
             worn_[i]->onClick(resultAction(Action::Outfit));
         }
         addChild<Button>("返回", UiRect{52, 615, 116, 50}, 18, false, Icon::Left)->onClick(resultAction(Action::Back));
@@ -116,7 +116,7 @@ private:
         NavItem{Action::Feats, Icon::Victory, "成就", "查看挑戰進度。達成成就，解鎖俠客並獲得悟性。"},
         NavItem{Action::Guide, Icon::Help, "玩法", "查看操作、奇遇、試煉與絕學搭配。"}
     };
-    const ChessGameContent& content_;
+    const Catalog& content_;
     const Profile& profile_;
     Expedition& selected_;
     Table<Hero, UiRegion*> heroes_{};
@@ -143,19 +143,19 @@ private:
         const bool enabled = profile_.unlocked(current);
         const auto& art = Arts[id(hero.start)];
         panel(36, 119, 554, 216, Slate);
-        asset("head", hero.head, {53, 133, 104, 104});
+        asset("head", content_.heroes[id(current)].head, {53, 133, 104, 104});
         outline({53, 133, 104, 104}, line);
         label(hero.name, 26, 174, 138, ink);
         symbol(enabled ? Icon::Character : Icon::Lock, {289, 141, 20, 20}, enabled ? gold : muted);
         label(enabled ? current == selected_.hero ? "出陣" : "可出陣" : "未解鎖",
             16, 317, 144, enabled ? gold : muted);
-        asset("item", art.icon, {411, 132, 34, 34});
-        label(artName(content_, hero.start), 18, 452, 141, gold, 126);
+        asset("chess-magic-icons", content_.move(hero.start).IconID, {407, 130, 38, 38});
+        label(content_.move(hero.start).Name, 18, 452, 141, gold, 126);
         label(hero.trait, 17, 175, 181, ink, 398);
         if (enabled)
         {
             symbol(Icon::Link, {175, 212, 19, 19}, context);
-            label(std::format("{}    ·    {}", itemName(content_, Manuals[id(art.pair)].item), art.ultimate),
+            label(std::format("{}    ·    {}", content_.inner(art.pair).Name, art.ultimate),
                 17, 202, 213, context, 367);
         }
         else
@@ -170,7 +170,7 @@ private:
             auto state = heroes_[i]->interaction();
             state.selected = i == id(selected_.hero);
             const auto picture = UiRect{frame.x, frame.y, frame.w, frame.w};
-            asset("head", Heroes[i].head, picture);
+            asset("head", content_.heroes[i].head, picture);
             if (!profile_.unlocked(Hero(i)))
             {
                 fill(picture, {12, 16, 17, 135});
@@ -188,7 +188,7 @@ private:
             if (inspecting(stages_[i]->interaction())) stageId = Stage(i);
         const auto& stage = Stages[id(stageId)];
         panel(36, 346, 554, 119, Slate);
-        asset("head", stage.bossHead, {52, 361, 83, 83});
+        asset("head", content_.bosses[id(stageId)].head, {52, 361, 83, 83});
         symbol(Icon::Mountain, {153, 367, 23, 23});
         label(stage.name, 22, 185, 365, gold);
         label(stage.boss, 18, 327, 368, ink);
@@ -242,7 +242,7 @@ private:
                     note = std::format("收藏  {} / {}",profile_.legacy.collected(),id(Gear::Count));
                     for (int j = 0; j < id(Slot::Count); ++j)
                         if (const auto piece = profile_.legacy.equipped(Slot(j)))
-                            note += "   " + itemName(content_,Equipment[id(piece.gear)].item);
+                            note += "   " + content_.item(Equipment[id(piece.gear)].item).name;
                 }
                 if (Nav[i].action == Action::Stories)
                 {
@@ -281,8 +281,8 @@ private:
                 const auto& hero = Heroes[i];
                 const auto& art = Arts[id(hero.start)];
                 // Place the detail to the right so the portrait and unlock condition remain visible.
-                return preview({605, 236, 1, 5}, artName(content_, hero.start), art.description,
-                    context, std::format("{}   ·   {}", art.ultimate, art.bonus));
+                return preview({605, 236, 1, 5}, content_.move(hero.start).Name, art.description,
+                    context, std::format("{} · {}", art.ultimate, art.bonus));
             }
     }
 
@@ -301,20 +301,21 @@ private:
         fill({190, 611, 1, 59}, line);
         fill({649, 611, 1, 59}, line);
         const auto& hero = Heroes[id(selected_.hero)];
-        asset("head", hero.head, {672, 608, 61, 61});
-        label(hero.name, 20, 747, 612, ink);
+        asset("head", content_.heroes[id(selected_.hero)].head, {662, 608, 61, 61});
+        label(hero.name, 20, 732, 609, ink);
         symbol(Icon::Spark, {878, 610, 21, 21});
         label(std::format("{}%", Tiers[id(selected_.tier)].reward), 17, 907, 613, gold);
         const auto page = profile_.equipped;
-        symbol(page < 0 ? Icon::Bookmark : Icon::BookmarkFilled, {747, 644, 19, 19}, context);
-        label(page < 0 ? "未攜帶殘卷" : Pages[page].name, 16, 774, 646, context);
+        symbol(page < 0 ? Icon::Bookmark : Icon::BookmarkFilled, {731, 644, 19, 19}, context);
+        label(page < 0 ? "未攜帶殘卷" : Pages[page].name, 16, 754, 646, context, 84);
         for (int i = 0; i < id(Slot::Count); ++i)
         {
             const auto* cell = worn_[i];
             if (!cell->getVisible()) continue;
             const auto box = cell->bounds();
             const auto piece = profile_.legacy.equipped(Slot(i));
-            if (piece) asset("item",Equipment[id(piece.gear)].item,UiGeometry::inset(box,2));
+            panel(box, panelFill);
+            if (piece) asset("item", content_.item(Equipment[id(piece.gear)].item).iconId, UiGeometry::inset(box, 2));
             outline(box,inspecting(cell->interaction()) ? ink : piece ? gradeTint(piece.rank) : line);
         }
     }
@@ -383,7 +384,8 @@ private:
 class Training final : public UiScreen<int>
 {
 public:
-    explicit Training(const Profile& profile) : UiScreen(UiLayer::Dialog), profile_(profile)
+    Training(const Profile& profile, const Catalog& content)
+        : UiScreen(UiLayer::Dialog), profile_(profile), content_(content)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
         onBack(resultAction(-1));
@@ -393,11 +395,17 @@ public:
             cells_[i] = addChild<UiRegion>(box);
             cells_[i]->onClick(resultAction(i));
         }
-        addChild<Button>("返回", UiRect{923, 551, 211, 52}, 20, true, Icon::Left)->onClick(resultAction(-1));
+        auto* back = addChild<Button>("返回", UiRect{923, 551, 211, 52}, 20, true, Icon::Left);
+        back->onClick(resultAction(-1));
+        layout();
+        auto affordable = std::ranges::find_if(cells_, [](const auto* cell) { return cell->enabled(); });
+        if (affordable != cells_.end()) (*affordable)->focus();
+        else back->focus();
     }
 
 private:
     const Profile& profile_;
+    const Catalog& content_;
     Table<Perk, UiRegion*> cells_{};
 
     void layout() override
@@ -420,7 +428,7 @@ private:
             const auto state = cells_[i]->interaction();
             panel(box, Slate);
             controlSurface(box, state);
-            asset("item", perk.icon, {box.x + 16, box.y + 15, 50, 50});
+            asset("item", content_.item(perk.icon).iconId, {box.x + 16, box.y + 15, 50, 50});
             label(perk.name, 23, box.x + 78, box.y + 26, ink);
             label(std::format("{} / {}", rank, PerkMax), 18, box.x + 238, box.y + 29, muted);
             label(perk.description, 17, box.x + 20, box.y + 75, ink);
@@ -435,7 +443,7 @@ private:
 class Journal final : public UiScreen<>
 {
 public:
-    Journal(const Profile& profile, const ChessGameContent& content, bool guide)
+    Journal(const Profile& profile, const Catalog& content, bool guide)
         : UiScreen(UiLayer::Dialog), profile_(profile), content_(content), guide_(guide)
     {
         onBack(resultAction());
@@ -455,7 +463,7 @@ public:
 
 private:
     const Profile& profile_;
-    const ChessGameContent& content_;
+    const Catalog& content_;
     bool guide_{};
     bool hidden_{};
     Button *feats_{}, *secrets_{};
@@ -479,7 +487,7 @@ private:
             const bool earned = profile_.achieved(Feat(i));
             panel(box, earned ? Color{65, 61, 39, 226} : Slate);
             const auto hero = heroReward(Feat(i));
-            if (hero != Hero::Count) asset("head", Heroes[id(hero)].head, {box.x + 10, box.y + 7, 52, 52});
+            if (hero != Hero::Count) asset("head", content_.heroes[id(hero)].head, {box.x + 10, box.y + 7, 52, 52});
             else symbol(earned ? Icon::Victory : Icon::Seal, {box.x + 20, box.y + 17, 32, 32}, earned ? gold : muted);
             label(feat.name, 19, box.x + 74, box.y + 9, earned ? gold : ink);
             if (hero != Hero::Count)
@@ -505,16 +513,16 @@ private:
             const bool earned = legacy.achieved(Deed(i));
             panel(box,earned ? Color{54,43,55,226} : Slate);
             const UiRect art{box.x+20,box.y+22,59,59};
-            if (earned) asset("item",relic.item,art);
+            if (earned) asset("item",content_.item(relic.item).iconId,art);
             else
             {
                 outline(art,line,30);
                 symbol(Icon::Lock,UiGeometry::inset(art,16),muted);
             }
             label(earned ? deed.name : std::format("佚聞   {:02}",i+1),21,box.x+101,box.y+21,earned ? exclusive : ink);
-            if (earned) label(itemName(content_,relic.item),18,box.x+262,box.y+24,gold);
+            if (earned) label(content_.item(relic.item).name,18,box.x+262,box.y+24,gold);
             label(earned ? deed.condition : deed.hint,17,box.x+101,box.y+59,ink,412,2,5);
-            if (earned) label(relic.description,16,box.x+101,box.y+93,positive,413,2,5);
+            if (earned) label(relicEffect(relic),16,box.x+101,box.y+93,positive,413,2,5);
             else
             {
                 symbol(Icon::Bag,{box.x+101,box.y+106,18,18},exclusive);
@@ -548,9 +556,9 @@ private:
         {
             const auto box = UiGeometry::gridCell({594,111,588,470},i,3,4,{8,8});
             const auto& art = Arts[i];
-            const auto& manual = Manuals[id(art.pair)];
+            const auto& inner = content_.inner(art.pair);
             recipes_[i] = addHint(*this, box, art.ultimate, art.bonus, gold,
-                std::format("配{}   ·   點選查看招式分支",itemName(content_,manual.item)));
+                std::format("{} {} 重配{}   ·   查看分支", content_.move(Art(i)).Name, mastery(), inner.Name));
             recipes_[i]->onClick([this,i](UiFlow ui) {
                 return inspectRecipe(ui, content_, Art(i), mastery(), profile_.legacy.knows(secretFor(Art(i))));
             });
@@ -596,10 +604,10 @@ private:
             const int cx = int(box.center().x);
             panel(box, Slate);
             controlSurface(box, recipes_[i]->interaction());
-            asset("item", art.icon, {cx-51, box.y+11, 33,33});
-            asset("item", Manuals[id(art.pair)].item, {cx+18, box.y+11, 33,33});
+            asset("chess-magic-icons", content_.move(Art(i)).IconID, {cx-58, box.y+7, 40,40});
+            asset("chess-magic-icons", content_.inner(art.pair).IconID, {cx+18, box.y+7, 40,40});
             symbol(Icon::Link, {cx-9,box.y+18,18,18}, muted);
-            centered(artName(content_, Art(i)), 16, {box.x,box.y+49,box.w,24}, ink);
+            centered(content_.move(Art(i)).Name, 16, {box.x,box.y+49,box.w,24}, ink);
             centered(art.ultimate, 19, {box.x,box.y+74,box.w,26}, gold);
         }
         drawControls({98, 612, 844, 45});
@@ -619,12 +627,12 @@ enum class Next { Menu, Retry, NewSeed };
 class Results final : public UiScreen<Next>
 {
 public:
-    Results(const Game& game, const ChessGameContent& content, const Reward& reward, const Profile& profile)
+    Results(const Game& game, const Reward& reward, const Profile& profile)
         : UiScreen(UiLayer::World), game_(game), reward_(reward), profile_(profile)
     {
         onBack(resultAction(Next::Menu));
         setFocusNavigation(UiFocusDirection::Spatial);
-        addLoadout(*this, content, game.fight(), {94, 110, 582, 468});
+        addLoadout(*this, game.fight(), {94, 110, 582, 468});
         addHint(*this, {949, 209, 85, 40}, "擊敗強敵", "每擊敗一名強敵，基礎悟性增加 8 點，輪流獲得裝備與珍寶。", negative);
         addHint(*this, {1051, 209, 86, 40}, "試煉成功", "每完成一場試煉，基礎悟性增加 5 點，並獲得一個寶匣。", context);
         auto* menu = addChild<Button>("返回選單", UiRect{94, 613, 212, 50}, 20, false, Icon::Home);
@@ -634,7 +642,7 @@ public:
             ->onClick(resultAction(Next::Retry));
         addChild<Button>("再闖新卷", UiRect{952, 613, 234, 50}, 21, true, Icon::Dice)
             ->onClick(resultAction(Next::NewSeed));
-        recordRewards(content);
+        recordRewards(game.fight().catalog);
         if (pages() > 1)
         {
             addChild<Button>("",UiRect{1020,267,42,35},16,false,Icon::Left)->onClick([this] {
@@ -649,20 +657,20 @@ private:
     const Game& game_;
     const Reward& reward_;
     const Profile& profile_;
-    struct Entry { Icon icon; std::string title, detail; Color tint; int item = -1; };
+    struct Entry { Icon icon; std::string title, detail; Color tint; int itemIcon = -1; };
     static constexpr int Rows = 5;
     std::vector<Entry> gains_;
     int page_{};
     int pages() const { return (int(gains_.size()) + Rows - 1)/Rows; }
 
-    void recordRewards(const ChessGameContent& content)
+    void recordRewards(const Catalog& content)
     {
         const auto& f = game_.fight();
         const auto stage = id(f.expedition.stage);
         const auto& journey = reward_.journey;
         for (int i = 0; i < id(Artifact::Count); ++i)
             if (journey.artifacts & (1 << i))
-                gains_.push_back({Icon::Spark, Artifacts[i].name,Artifacts[i].effect,context,Artifacts[i].icon});
+                gains_.push_back({Icon::Spark, Artifacts[i].name,Artifacts[i].effect,context,content.item(Artifacts[i].icon).iconId});
         if (journey.secret)
             gains_.push_back({Icon::Ultimate,Secrets[stage].name,
                 std::format("祕傳  {}、{}   +50",Forms[stage][2].name,Forms[stage+id(Stage::Count)][2].name),exclusive});
@@ -670,9 +678,9 @@ private:
         {
             if (!(journey.deeds & (1 << i))) continue;
             const auto& deed = Deeds[i];
-            const int item = Relics[id(deed.treasure)].item;
+            const auto& item = content.item(Relics[id(deed.treasure)].item);
             gains_.push_back({Icon::Ultimate,deed.name,
-                std::format("解鎖珍寶  {}   +{}",itemName(content,item),DeedReward),exclusive,item});
+                std::format("解鎖珍寶  {}   +{}",item.name,DeedReward),exclusive,item.iconId});
         }
         if (reward_.newPage) gains_.push_back({Icon::Book,Pages[stage].name,"殘卷已尋回",context});
         for (int i = 0; i < id(Gear::Count); ++i)
@@ -681,7 +689,7 @@ private:
             if (!rank) continue;
             const bool trophy = f.record.finds.trophy.gear == Gear(i);
             gains_.push_back({Icon::Armor,gearName(content,{Gear(i),rank}),trophy ? "破卷帶回" : "已寄回藏兵庫",
-                gradeTint(rank),Equipment[i].item});
+                gradeTint(rank),content.item(Equipment[i].item).iconId});
         }
         for (int i = 0; i < id(Quest::Count); ++i)
         {
@@ -723,9 +731,9 @@ private:
         label(std::format("歷練 +{}   成就 +{}   奇遇 +{}", reward_.base, reward_.bonus, reward_.journey.insight),
             15, 712, 223, muted, 237);
         symbol(Icon::Duel, {955, 219, 22, 22}, negative);
-        label(std::to_string(record.champions), 18, 986, 222, ink);
+        label(std::format("強敵 {}",record.champions), 16, 983, 222, ink);
         symbol(Icon::Formation, {1060, 219, 22, 22}, context);
-        label(std::to_string(record.trials), 18, 1091, 222, ink);
+        label(std::format("試煉 {}",record.trials), 16, 1088, 222, ink);
         fill({711, 258, 449, 1}, line);
         label("此行收穫", 21, 712, 277, gold);
         if (pages() > 1) centered(std::format("{}/{}",page_+1,pages()),16,{1062,267,59,35},ink);
@@ -734,7 +742,7 @@ private:
             const auto& gain = gains_[page_*Rows+n];
             const int y = 311 + n*49;
             const UiRect icon{714,y+4,32,32};
-            if (gain.item >= 0) asset("item",gain.item,icon);
+            if (gain.itemIcon >= 0) asset("item",gain.itemIcon,icon);
             else symbol(gain.icon,UiGeometry::inset(icon,4),gain.tint);
             label(gain.title,17,759,y+11,gain.tint,156);
             const bool wrap = displayTextAdvance(gain.detail,16)>242;
@@ -765,31 +773,36 @@ UiTask<> run(UiFlow& ui)
         co_return;
     }
     // The catalog is shared with chess. An expedition never starts or replaces a chess session.
-    constexpr auto catalog = Difficulty::Easy;
+    constexpr auto difficulty = Difficulty::Easy;
     auto& host = ChessApplicationSessionHost::instance();
-    {
-        ScenePreloader::LoadQueue menu;
-        Assets::menu(menu);
-        enqueueGameRules(menu, chessContentRootsForDataRoot(GameUtil::PATH()), catalog);
-        co_await ScenePreloader::finishLoading(ui, menu, "正在展開畫卷…", "選擇一位俠客，移動閃避，武學會自動施展。");
-        if (!menu.complete()) co_return;
-        if (!host.hasContentFor(catalog))
-        {
-            co_await showChessMessage(ui, "無法載入群俠與武學資料。", 22);
-            co_return;
-        }
-    }
-    const auto content = host.contentFor(catalog);
+    std::optional<Catalog> content;
     Techniques links;
     std::string trouble;
-    try
     {
-        const auto path = chessContentRootsForDataRoot(GameUtil::PATH()).configRoot / "swarm_effects.yaml";
-        links = loadTechniques(path, content->magicEffects(), content->magics());
-    }
-    catch (const std::exception& error)
-    {
-        trouble = std::format("無法載入群俠劫戰訣。\n{}", error.what());
+        ScenePreloader::LoadQueue menu;
+        menu.useCompactBattleArt();
+        const auto roots = chessContentRootsForDataRoot(GameUtil::PATH());
+        enqueueGameRules(menu, roots, difficulty);
+        menu.add("群俠圖錄", [&](ScenePreloader::LoadQueue& loads) -> UiTask<> {
+            if (!host.hasContentFor(difficulty))
+            {
+                trouble = "無法載入群俠與武學資料。";
+                co_return;
+            }
+            try
+            {
+                content.emplace(*host.contentFor(difficulty));
+                links = loadTechniques(roots.configRoot / "swarm_effects.yaml", *content);
+                Assets::menu(loads, *content);
+            }
+            catch (const std::exception& error)
+            {
+                trouble = std::format("無法載入群俠劫圖錄與戰訣。\n{}", error.what());
+            }
+            co_return;
+        });
+        co_await ScenePreloader::finishLoading(ui, menu, "正在展開畫卷…", "選擇一位俠客，移動閃避，武學會自動施展。");
+        if (!menu.complete()) co_return;
     }
     if (!trouble.empty())
     {
@@ -833,7 +846,7 @@ UiTask<> run(UiFlow& ui)
         if (action == Action::Train)
         {
             auto preview = ui.openWithoutInput(hub);
-            Training training(*profile);
+            Training training(*profile, *content);
             for (;;)
             {
                 const int choice = co_await ui.run(training);
@@ -868,12 +881,12 @@ UiTask<> run(UiFlow& ui)
         for (;;)
         {
             start.legacy = profile->legacy;
-            Game game(start, profile->perks, assets.heads(), content->attackTags(), links);
-            co_await play(ui, game, *content, assets, budget);
+            Game game(start, profile->perks, *content, links);
+            co_await play(ui, game, assets, budget);
             const auto reward = profile->settle(start, game.outcome(), game.fight().record);
             if (!persist(*profile))
                 co_await showChessMessage(ui, "無法寫入群俠劫進度。\n本次所得將在下次結算或修煉時再次儲存。", 22);
-            Results results(game, *content, reward, *profile);
+            Results results(game, reward, *profile);
             const auto next = co_await ui.run(results);
             if (next == Next::Menu) break;
             if (next == Next::NewSeed) start.seed = newSeed();

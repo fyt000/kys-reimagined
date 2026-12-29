@@ -1,4 +1,5 @@
 #include "SwarmGame.h"
+#include "SwarmTestCatalog.h"
 #include "ChessBattleEffectParser.h"
 #include "ChessBattleEffectSemantics.h"
 #include <yaml-cpp/yaml.h>
@@ -20,8 +21,6 @@ using namespace KysChess::Swarm;
 
 namespace
 {
-constexpr std::array TestHeads{5, 7, 11, 13, 21, 27, 35, 102, 250, 399, 553, 899};
-
 Enemy dummy(Combat& f, int serial, Pointf position)
 {
     return {.position = position, .serial = serial, .radius = 12, .unit = &f.battle.enter(1, 10000)};
@@ -66,7 +65,7 @@ TEST_CASE("Threats share their perimeter but retain different timings and afflic
 
 TEST_CASE("A single volley shares its local impact without hiding another attack", "[swarm][vfx]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     f.player.cooldown.fill(100);
     const auto blade = [&] { f.show(Visual::Impact, {10, 0}, Art::Blade, 30, 11); };
     blade();
@@ -159,14 +158,14 @@ TEST_CASE("A slow panel, device suspension or a capture clock does not cause spu
 
 TEST_CASE("Swarm samples continuous motion at display rate with 60 combat ticks a second", "[swarm][timing]")
 {
-    Game reference({.seed = 124}, {}, TestHeads);
+    Game reference({.seed = 124}, {}, testCatalog());
     const Input move{{1, 0}};
     for (int i = 0; i < TickRate; ++i) takeFirstAndMove(reference, move);
     for (int rate : {30, 60, 90, 120, 144, 165, 240})
     {
         CAPTURE(rate);
         DisplayClock clock;
-        Game game({.seed = 124}, {}, TestHeads);
+        Game game({.seed = 124}, {}, testCatalog());
         const auto& f = game.fight();
         float last{};
         for (int i = 1; i <= rate; ++i)
@@ -193,7 +192,7 @@ TEST_CASE("Swarm samples continuous motion at display rate with 60 combat ticks 
 
 TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpolation endpoints", "[swarm][timing]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     f.crowd.index({});
     const Pointf from{90, 75};
     f.shoot(from, {240, 0}, 2);
@@ -212,7 +211,7 @@ TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpol
     CHECK(half.height(body) > launch);
     CHECK(half.height(body) < body.height);
 
-    Game game({.seed = 124}, {}, TestHeads);
+    Game game({.seed = 124}, {}, testCatalog());
     auto& distant = const_cast<Enemy&>(game.fight().crowd.enemies.front());
     distant.position = {3000,3000};
     game.tick({});
@@ -348,7 +347,7 @@ TEST_CASE("The Swarm pursuit field routes a boss and a normal fighter through an
 
 TEST_CASE("Swarm fog, incoming shots and moving lights share subscene occlusion", "[swarm][fog][lighting]")
 {
-    Combat f({.seed = 124}, {});
+    Combat f({.seed = 124}, {}, testCatalog());
     f.crowd.index({});
     const auto& room = f.world.rooms().front();
     const auto eye = room.center;
@@ -467,12 +466,12 @@ TEST_CASE("Swarm pond borders never connect across a missing neighbor", "[swarm]
 
 TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades", "[swarm][combat]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     f.crowd.index({});
     auto target = dummy(f, 7, {0, 90});
     target.finalDamage = 32;
     target.impact = {-1,0};
-    target.head = 35;
+    target.unit->fighterId = 35;
     f.knockAway(target);
     REQUIRE(f.bodies.size() == 1);
     const auto& body = f.bodies.front();
@@ -496,10 +495,10 @@ TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades
     CHECK(f.bodies.empty());
     for (int i = 0; i < 3*Combat::BodyLimit; ++i)
     {
-        target.head = i;
+        target.unit->fighterId = i;
         f.knockAway(target);
     }
-    CHECK(std::ranges::all_of(f.bodies, [](const Fallen& b) { return b.head >= 2*Combat::BodyLimit; }));
+    CHECK(std::ranges::all_of(f.bodies, [](const Fallen& b) { return b.fighter >= 2*Combat::BodyLimit; }));
     CHECK(f.bodies.size() == Combat::BodyLimit);
     CHECK(f.crowd.enemies.empty());
 }
@@ -522,10 +521,10 @@ TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless 
         CHECK(cards[2] != cards[0]);
         build.take(cards[0]);
         REQUIRE(build.artCount() <= ArtLimit);
-        REQUIRE(build.manualCount() <= ManualLimit);
+        REQUIRE(build.innerCount() <= InnerLimit);
     }
     CHECK(build.artCount() == ArtLimit);
-    CHECK(build.manualCount() == ManualLimit);
+    CHECK(build.innerCount() == InnerLimit);
     CHECK_FALSE(build.canReroll(build.draw(rng, Source::Level)));
     for (int i = 0; i < RelicLimit; ++i)
     {
@@ -537,12 +536,12 @@ TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless 
     CHECK(build.draw(rng, Source::Chest).cards[0].gift == Gift::Power);
 }
 
-TEST_CASE("Each Swarm art evolves with its own manual and damages real targets", "[swarm]")
+TEST_CASE("Each Swarm art evolves with its own inner skill and damages real targets", "[swarm]")
 {
     for (int i = 0; i < id(Art::Count); ++i)
     {
         CAPTURE(i);
-        Combat f({}, {});
+        Combat f({}, {}, testCatalog());
         const auto art = Art(i);
         f.build.take({Gift::Technique, i, ArtMax - f.build.rank(art)});
         CHECK_FALSE(f.build.evolved(art));
@@ -566,7 +565,7 @@ TEST_CASE("Swarm close-range arts wait for an enemy within the actual attack rad
                                        std::pair{Art::Frost, 235.f}})
     {
         CAPTURE(art);
-        Combat f({}, {});
+        Combat f({}, {}, testCatalog());
         f.build.take({Gift::Technique, id(art)});
         f.crowd.enemies.push_back(dummy(f, 1, {distance, 0}));
         f.crowd.index({});
@@ -587,10 +586,10 @@ TEST_CASE("Swarm close-range arts wait for an enemy within the actual attack rad
 
 TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[swarm]")
 {
-    Combat f({.hero = Hero::Prince}, {});
+    Combat f({.hero = Hero::Prince}, {}, testCatalog());
     f.build.take({Gift::Technique, id(Art::Staff), ArtMax});
-    f.build.take({Gift::Inner, id(Manual::Precision)});
-    f.build.take({Gift::Inner, id(Manual::Volley), ManualMax});
+    f.build.take({Gift::Inner, id(InnerSkill::Precision)});
+    f.build.take({Gift::Inner, id(InnerSkill::Volley), InnerMax});
     f.build.take({Gift::Treasure, id(Relic::Bow)});
     for (int i = 0; i < 40; ++i)
         f.crowd.enemies.push_back(dummy(f, i + 1, {float((i + 1) * 20), 0}));
@@ -604,7 +603,7 @@ TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[s
 
 TEST_CASE("Swarm grid includes large targets across cell boundaries and negative coordinates", "[swarm]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     auto& crowd = f.crowd;
     for (int i = 0; i < Crowd::Capacity; ++i)
     {
@@ -626,10 +625,14 @@ TEST_CASE("Swarm grid includes large targets across cell boundaries and negative
 TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[swarm]")
 {
     const Expedition start{.seed = 1234};
-    Game a(start, {}, TestHeads), b(start, {}, TestHeads);
-    std::set<int> seen;
-    for (const auto& e : a.fight().crowd.enemies) seen.insert(e.head);
-    CHECK(seen.size() == TestHeads.size());
+    Game a(start, {}, testCatalog()), b(start, {}, testCatalog());
+    const auto& ranks = testCatalog().garrisons[id(Territories[id(start.stage)].home)].ranks;
+    REQUIRE_FALSE(a.fight().crowd.enemies.empty());
+    for (const auto& e : a.fight().crowd.enemies)
+    {
+        const Appearance look{e.unit->realRoleId, e.unit->headId, e.unit->fighterId};
+        CHECK(std::ranges::contains(ranks, look));
+    }
     for (int i = 0; i < 240; ++i)
     {
         const Input input{{1, .33f}, i == 0};
@@ -669,7 +672,7 @@ TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[s
 
 TEST_CASE("Swarm damage respects invulnerability and a single revive", "[swarm]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     f.build.take({Gift::Treasure, id(Relic::Snow)});
     f.dash();
     f.wound(1000);
@@ -687,7 +690,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
 {
     SECTION("The bamboo counter fires only on landing and does not inflate sword statistics")
     {
-        Combat f({.page = Stage::Bamboo}, {});
+        Combat f({.page = Stage::Bamboo}, {}, testCatalog());
         f.crowd.enemies.push_back(dummy(f, 1, {70, 0}));
         f.crowd.index({});
         f.advance();
@@ -701,7 +704,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("A peach page releases twelve independent projectiles")
     {
-        Combat f({.page = Stage::Peach}, {});
+        Combat f({.page = Stage::Peach}, {}, testCatalog());
         f.frame = ticks(6) - 1;
         f.advance();
         CHECK(f.missiles.empty());
@@ -712,7 +715,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("The summit page adds three pierces to normal attacks")
     {
-        Combat base({}, {}), page({.page = Stage::Summit}, {});
+        Combat base({}, {}, testCatalog()), page({.page = Stage::Summit}, {}, testCatalog());
         for (auto* f : {&base, &page})
         {
             f->crowd.enemies.push_back(dummy(*f, 1, {160, 0}));
@@ -724,7 +727,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("Snow freezes foot soldiers and cancels nearby incoming shots only")
     {
-        Combat f({.page = Stage::Snow}, {});
+        Combat f({.page = Stage::Snow}, {}, testCatalog());
         f.spawn({.position = {100, 0}, .serial = 1, .radius = 12}, 10000);
         f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Elite, .radius = 12, .sect = Sect::Venoms}, 10000);
         f.spawn({.position = {400, 0}, .serial = 3, .radius = 12}, 10000);
@@ -738,7 +741,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("The sanctuary page heals and burns only below half life")
     {
-        Combat f({.page = Stage::Sanctum}, {});
+        Combat f({.page = Stage::Sanctum}, {}, testCatalog());
         f.frame = ticks(3);
         f.player.unit->vitals.hp /= 2;
         const auto half = f.player.unit->vitals.hp;
@@ -753,19 +756,19 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
         CHECK(f.crowd.enemies.front().unit->vitals.hp < 10000);
         CHECK(f.player.damage[id(Art::Flames)] == 0);
     }
-    SECTION("Palace mastery still requires the correct manual")
+    SECTION("Palace mastery still requires the correct inner skill")
     {
         Build build(Hero::Wanderer, {}, Stage::Palace);
         build.take({Gift::Technique, id(Art::Fist), 3});
         CHECK_FALSE(build.evolved(Art::Fist));
-        build.take({Gift::Inner, id(Manual::Force)});
+        build.take({Gift::Inner, id(InnerSkill::Force)});
         CHECK(build.evolved(Art::Fist));
     }
 }
 
 TEST_CASE("Swarm pickup compaction preserves value and the newest drop position", "[swarm]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     for (int i = 1; i <= 2400; ++i)
     {
         const auto kind = i % 12 == 0 ? Loot::Chest : Loot::Jade;
@@ -783,7 +786,7 @@ TEST_CASE("Swarm pickup compaction preserves value and the newest drop position"
 
 TEST_CASE("Jade clustering keeps a magnet sweep separate from new loot", "[swarm]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     for (int i = 0; i < 128; ++i) f.drop({float(-500 - i), 0}, Loot::Jade, 1);
     f.drop({}, Loot::Jade, 3);
     f.loot.back().pulled = true;
@@ -798,7 +801,7 @@ TEST_CASE("Jade clustering keeps a magnet sweep separate from new loot", "[swarm
 
 TEST_CASE("Swarm enemy warnings survive saturated ground effects and relic hits are separate", "[swarm]")
 {
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     f.build.take({Gift::Treasure, id(Relic::Gourd)});
     for (int i = 0; i < 300; ++i) f.dash();
     f.hazard({}, 80, 1, 15);
@@ -814,7 +817,7 @@ TEST_CASE("Swarm enemy warnings survive saturated ground effects and relic hits 
 
 TEST_CASE("A Swarm drum trial rewards time in the circle and expires away from it", "[swarm]")
 {
-    Game game({.seed = 124}, {}, TestHeads);
+    Game game({.seed = 124}, {}, testCatalog());
     const auto& f = game.fight();
     const auto drum = std::ranges::find(f.world.sites(), Source::Drum, &Landmark::source);
     REQUIRE(drum != f.world.sites().end());
@@ -850,7 +853,7 @@ TEST_CASE("Swarm sword and bell trials use their own objectives and pause for ch
 {
     Table<Perk, int> trained;
     trained.fill(PerkMax);
-    Game game({.hero = Hero::Beggar, .seed = 124}, trained, TestHeads);
+    Game game({.hero = Hero::Beggar, .seed = 124}, trained, testCatalog());
     const auto& f = game.fight();
     const auto& trial = game.trial();
     const auto playTo = [&](Pointf target) {
@@ -919,7 +922,7 @@ TEST_CASE("Swarm sword and bell trials use their own objectives and pause for ch
 
 TEST_CASE("Swarm can end in defeat from incoming attacks without a retreat", "[swarm]")
 {
-    Game game({.tier = Tier::Abyss, .seed = 124}, {}, TestHeads);
+    Game game({.tier = Tier::Abyss, .seed = 124}, {}, testCatalog());
     while (game.outcome() == Outcome::Playing && game.fight().frame < ticks(60))
         takeFirstAndMove(game, {});
     REQUIRE(game.outcome() == Outcome::Defeat);
@@ -931,7 +934,7 @@ TEST_CASE("Swarm can end in defeat from incoming attacks without a retreat", "[s
 
 TEST_CASE("Following a Swarm stele to its keeper earns the page even on retreat", "[swarm]")
 {
-    Game game({.seed = 124}, {}, TestHeads);
+    Game game({.seed = 124}, {}, testCatalog());
     const auto& f = game.fight();
     auto& world = f.world;
     const auto stone = std::ranges::find(world.sites(), Source::Stele, &Landmark::source);
@@ -972,7 +975,7 @@ TEST_CASE("Following a Swarm stele to its keeper earns the page even on retreat"
 
 TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inputs", "[swarm][integration]")
 {
-    Game game({.seed = 124}, {}, TestHeads);
+    Game game({.seed = 124}, {}, testCatalog());
     const auto& f = game.fight();
     std::set<int> phases, arrivals;
     std::set<ChampionStyle> styles;
@@ -983,9 +986,11 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
         if (opponent && opponent->kind == Kind::Champion && styles.insert(opponent->faction().style).second)
         {
             arrivals.insert(f.record.seconds);
-            CHECK(opponent->head == opponent->faction().champion.head);
+            const auto& champion = testCatalog().garrisons[id(opponent->sect)].champion;
+            CHECK(opponent->unit->fighterId == champion.fighter);
+            CHECK(opponent->unit->headId == champion.head);
             CHECK(opponent->sect == championSect(f.expedition, f.record.seconds));
-            CHECK(game.opponent(opponent).head == opponent->head);
+            CHECK(game.opponent(opponent).head == opponent->unit->headId);
         }
         takeFirstAndMove(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35,
             f.player.held != Counter::Count});
@@ -1205,42 +1210,175 @@ TEST_CASE("Local contacts share chess health, phase floors, status ticks and att
     }
 }
 
+TEST_CASE("SWARM resolves the starting hero's move even when two variants share a painting", "[swarm][catalog]")
+{
+    using namespace KysChess;
+    auto data = swarmTestData();
+    const auto blade = testMagicId(Art::Blade);
+    auto& original = data.magics.at(blade);
+    original.BattleVisualEffectID = 803;
+    auto& alternate = data.magics[42] = original;
+    alternate.ID = 42;
+    alternate.BattleVisualEffectID = 806;
+    const auto fox = testCatalog().heroes[id(Hero::Fox)];
+    auto& user = data.roles.at(fox.role);
+    REQUIRE(user.MagicID[0] == blade);
+    SECTION("The proper version follows the practitioner, independent of sort order")
+    {
+        const Catalog content{ChessGameContent(std::move(data))};
+        CHECK(content.move(Art::Blade).ID == blade);
+        CHECK(content.move(Art::Blade).BattleVisualEffectID == 803);
+        CHECK(content.counter(Counter::Edge).ID == blade);
+        CHECK(content.artForMagic(blade) == Art::Blade);
+        CHECK(content.artForMagic(42) == Art::Count);
+        CHECK(content.move(Art::Blade).IconID == content.chess.magic(42)->IconID);
+    }
+    SECTION("Several unused versions can precede the practitioner's move")
+    {
+        auto& extra = data.magics[43] = alternate;
+        extra.ID = 43;
+        const Catalog content{ChessGameContent(std::move(data))};
+        CHECK(content.move(Art::Blade).ID == blade);
+    }
+    SECTION("The role can select the other version")
+    {
+        user.MagicID[0] = alternate.ID;
+        const Catalog content{ChessGameContent(std::move(data))};
+        CHECK(content.move(Art::Blade).ID == 42);
+        CHECK(content.move(Art::Blade).BattleVisualEffectID == 806);
+    }
+    SECTION("An ambiguous role cannot silently pick one")
+    {
+        user.MagicID[1] = alternate.ID;
+        REQUIRE_THROWS_AS(Catalog{ChessGameContent(std::move(data))}, std::invalid_argument);
+    }
+}
+
+TEST_CASE("SWARM skill paintings need no teaching items and do not determine battle IDs", "[swarm][catalog]")
+{
+    using namespace KysChess;
+    auto data = swarmTestData();
+    REQUIRE(std::ranges::none_of(data.items, [](const auto& entry) { return entry.second.magicId >= 0; }));
+    const auto magic = testMagicId(Art::Fist);
+    const auto inner = testCatalog().inner(InnerSkill::Force).ID;
+    const auto weapon = testCatalog().item(Equipment[id(Gear::Snake)].item).id;
+    data.magics.at(magic).IconID = 8101;
+    data.magics.at(inner).IconID = 8102;
+    data.items.at(weapon).iconId = 8103;
+    const Catalog content{ChessGameContent(std::move(data))};
+    CHECK(content.move(Art::Fist).ID == magic);
+    CHECK(content.move(Art::Fist).IconID == 8101);
+    CHECK(content.inner(InnerSkill::Force).ID == inner);
+    CHECK(content.inner(InnerSkill::Force).IconID == 8102);
+    CHECK(content.chess.itemIconId(weapon) == 8103);
+    CHECK(EquipmentLink{.gear = Gear::Snake}.source(content, 1, 0).sourceId == weapon);
+    CHECK(content.chess.contentFingerprint() == testCatalog().chess.contentFingerprint());
+    const Game game({.hero = Hero::Healer}, {}, content);
+    const auto& actor = *game.fight().player.unit;
+    const auto look = content.heroes[id(Hero::Healer)];
+    CHECK(actor.realRoleId == look.role);
+    CHECK(actor.headId == look.head);
+    CHECK(actor.fighterId == look.fighter);
+}
+
+TEST_CASE("SWARM rejects missing and ambiguous catalog entries before preloading", "[swarm][catalog]")
+{
+    using namespace KysChess;
+    auto data = swarmTestData();
+    SECTION("Missing skill")
+    {
+        data.magics.erase(testCatalog().inner(InnerSkill::Vitality).ID);
+    }
+    SECTION("Missing picture")
+    {
+        data.magics.at(testMagicId(Art::Fist)).IconID = -1;
+    }
+    SECTION("Equipment names must identify a single item")
+    {
+        auto& duplicate = data.items[8123] = testCatalog().item(Equipment.front().item);
+        duplicate.id = 8123;
+    }
+    SECTION("Hero cannot have two fighter banks")
+    {
+        auto& duplicate = data.roles[817] = data.roles.at(testCatalog().heroes.front().role);
+        duplicate.ID = 817;
+        duplicate.FighterID++;
+    }
+    REQUIRE_THROWS_AS(Catalog{ChessGameContent(std::move(data))}, std::invalid_argument);
+}
+
+TEST_CASE("Looking up a SWARM move never grants its chess effects implicitly", "[swarm][catalog][contacts]")
+{
+    using namespace KysChess;
+    auto data = swarmTestData();
+    const auto blade = testMagicId(Art::Blade);
+    auto chessRules = YAML::Load(R"(
+絕招:
+  - 名稱: 試刀
+    效果:
+      - {類型: 低血機率處決, 機率百分比: 100, 生命門檻百分比: 50, 處決生命百分比: 100}
+)");
+    chessRules["絕招"][0]["武功"] = blade;
+    REQUIRE(parseMagicEffects(chessRules, data.magicEffects, "試刀", {}));
+    const Catalog content{ChessGameContent(std::move(data))};
+    const auto links = parseTechniques(YAML::Load(R"(
+戰訣:
+  - 名稱: 刀傷
+    武功: 胡家刀法
+    效果:
+      - {類型: 命中限時流血, 持續幀數: 90, 層數: 1, 目標層數上限: 3}
+)"), content);
+    Combat fight({.hero = Hero::Fox}, {}, content, links);
+    fight.spawn({.position = {45, 0}, .serial = 1, .radius = 12}, 1000);
+    auto& hero = *fight.player.unit;
+    auto& target = *fight.crowd.enemies.front().unit;
+    target.vitals.hp = 250;
+    const auto cast = fight.battle.cast(hero, content.move(Art::Blade).ID, target.id);
+    REQUIRE(cast.provenance().magicId == blade);
+    fight.battle.hit(target, {.cast = cast, .power = 10});
+    CHECK(target.status.has(BattleStatusKind::Bleed));
+    CHECK(target.vitals.hp > 0);
+    CHECK(target.vitals.hp < 250);
+}
+
 TEST_CASE("Swarm compiles named chess effects and unlocks linked upgrades once", "[swarm][battle][contacts]")
 {
     using namespace KysChess;
-    std::vector<ChessMagicEffectDefinition> catalog;
-    REQUIRE(parseMagicEffects(YAML::Load(R"(
+    auto data = swarmTestData();
+    auto chessRules = YAML::Load(R"(
 絕招:
-  - 武功: 47
-    名稱: 試劍
+  - 名稱: 試劍
     效果:
       - {類型: 御劍護身, 減傷百分比: 50, 持續幀數: 40}
-  - 武功: 26
-    名稱: 試掌
+  - 名稱: 試掌
     效果:
       - {類型: 出招疊加增傷減傷, 每次層數: 1, 層數上限: 2, 每層增傷百分比: 20, 每層承傷百分比: -10}
-)"), catalog, "試招", {}));
+)");
+    chessRules["絕招"][0]["武功"] = testMagicId(Art::Swords);
+    chessRules["絕招"][1]["武功"] = testMagicId(Art::Dragon);
+    REQUIRE(parseMagicEffects(chessRules, data.magicEffects, "試招", {}));
+    const Catalog content{ChessGameContent(std::move(data))};
+    const auto& catalog = content.chess.magicEffects();
     CHECK_THROWS(parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 試劍, 武功: 47, 沿用: 御劍護身}
-  - {名稱: 再試, 武功: 47, 重數: 2, 沿用: 御劍護身}
-)"), catalog));
+  - {名稱: 試劍, 武功: 獨孤九劍, 沿用: 御劍護身}
+  - {名稱: 再試, 武功: 獨孤九劍, 重數: 2, 沿用: 御劍護身}
+)"), content));
     auto links = parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 劍意, 武功: 47, 沿用: 御劍護身}
-  - {名稱: 戰意, 武功: 26, 重數: 2, 沿用: 出招疊加增傷減傷}
+  - {名稱: 劍意, 武功: 獨孤九劍, 沿用: 御劍護身}
+  - {名稱: 戰意, 武功: 降龍十八掌, 重數: 2, 沿用: 出招疊加增傷減傷}
   - 名稱: 劍毒
-    武功: 47
-    同修: 3
+    武功: 獨孤九劍
+    同修: 五毒神掌
     效果: [{類型: 命中施毒, 中毒次數: 2, 生命傷害百分比: 5}]
   - 名稱: 雙燕
-    武功: 47
+    武功: 獨孤九劍
     分支: 雙燕
-    心法: 67
+    心法: 紫霞神功
     絕學: true
     效果: [{類型: 命中單體破綻, 持續幀數: 50}]
-)"), catalog);
-    links.disciplines[id(Art::Swords)] = 2;
+)"), content);
     REQUIRE(links.skills.size() == 4);
     CHECK(links.skills[0].rules.front().id == catalog.front().rules.front().id);
     CHECK(links.skills[0].description.contains("自身下次直接承傷-50%"));
@@ -1248,7 +1386,7 @@ TEST_CASE("Swarm compiles named chess effects and unlocks linked upgrades once",
     CHECK(guard->describe(EffectDescriptionStyle::Compact).contains("御劍友軍"));
     const auto solo = EffectDescriptionContext::solo(EffectDescriptionStyle::Compact);
     CHECK(guard->describe(solo.withStyle(EffectDescriptionStyle::Full)).contains("自身獲得一層劍意護身"));
-    Combat f({.hero = Hero::Swordsman}, {}, {}, links);
+    Combat f({.hero = Hero::Swordsman}, {}, content, links);
     f.spawn({.position = {70, 0}, .serial = 1, .radius = 12}, 5000);
     auto& hero = *f.player.unit;
     auto& target = *f.crowd.enemies.front().unit;
@@ -1262,14 +1400,14 @@ TEST_CASE("Swarm compiles named chess effects and unlocks linked upgrades once",
     REQUIRE_FALSE(f.missiles.empty());
     const auto sword = f.missiles.front().cast;
     REQUIRE(sword.valid());
-    CHECK(sword.provenance().magicId == Arts[id(Art::Swords)].magic);
+    CHECK(sword.provenance().magicId == f.catalog.move(Art::Swords).ID);
     f.battle.hit(target, {.cast = sword, .power = 20});
     CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
     f.build.take({Gift::Technique, id(Art::Venom)});
     f.build.take({Gift::Technique, id(Art::Dragon)});
     f.refreshBuild();
     f.refreshBuild();
-    const auto palm = [&] { return f.battle.cast(hero, Arts[id(Art::Dragon)].magic, target.id); };
+    const auto palm = [&] { return f.battle.cast(hero, f.catalog.move(Art::Dragon).ID, target.id); };
     f.battle.hit(target, {.cast = palm(), .power = 10});
     CHECK_FALSE(hero.status.has(BattleStatusKind::BattleSpirit));
     CHECK_FALSE(target.status.has(BattleStatusKind::Poison));
@@ -1287,7 +1425,7 @@ TEST_CASE("Swarm compiles named chess effects and unlocks linked upgrades once",
     f.build.take({Gift::Technique, id(Art::Swords), ArtMax - 1});
     f.build.take({Gift::Form, id(Art::Swords), id(Form::Second)});
     CHECK_FALSE(links.skills.back().unlocked(f.build));
-    f.build.take({Gift::Inner, id(Manual::Haste)});
+    f.build.take({Gift::Inner, id(InnerSkill::Haste)});
     REQUIRE(links.skills.back().unlocked(f.build));
     f.refreshBuild();
     f.battle.hit(target, {.cast = sword, .power = 10});
@@ -1304,16 +1442,16 @@ TEST_CASE("Swarm shield wording and recipients agree for a solo caster", "[swarm
     const auto links = parseTechniques(YAML::Load(R"(
 戰訣:
   - 名稱: 護心
-    武功: 109
+    武功: 野球拳
     效果: [{類型: 機率出招全隊護盾, 機率百分比: 100, 護盾點數: 8}]
-)"), {});
+)"), testCatalog());
     REQUIRE(links.skills.size() == 1);
     CHECK(links.skills.front().description == "出招時有100%機率讓自身的護盾至少達到8點");
-    Combat f({.hero = Hero::Wanderer}, {}, {}, links);
+    Combat f({.hero = Hero::Wanderer}, {}, testCatalog(), links);
     f.spawn({.serial = 1, .radius = 12}, 100);
     auto& hero = *f.player.unit;
     const auto& target = *f.crowd.enemies.front().unit;
-    f.battle.cast(hero, 109, target.id);
+    f.battle.cast(hero, f.catalog.move(Art::Fist).ID, target.id);
     CHECK(hero.shield == 8);
     CHECK(target.shield == 0);
     const auto changes = f.battle.changes();
@@ -1321,7 +1459,7 @@ TEST_CASE("Swarm shield wording and recipients agree for a solo caster", "[swarm
     CHECK(changes.front().kind == Battle::BattleContactChange::Kind::Protected);
     CHECK(changes.front().unitId == hero.id);
     hero.setShield(13);
-    f.battle.cast(hero, 109, target.id);
+    f.battle.cast(hero, f.catalog.move(Art::Fist).ID, target.id);
     CHECK(hero.shield == 13);
     CHECK(f.battle.changes().empty());
 }
@@ -1333,17 +1471,17 @@ TEST_CASE("Swarm boss control immunity survives attribute refreshes and poison d
     const auto rules = parseTechniques(YAML::Load(R"(
 戰訣:
   - 名稱: 試招
-    武功: 109
+    武功: 野球拳
     效果:
       - {類型: 命中眩暈, 持續幀數: 15}
       - {類型: 命中冰封, 持續幀數: 15}
       - {類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 2}
-)"), {});
-    Combat f({.hero = Hero::Wanderer}, {}, {}, rules);
+)"), testCatalog());
+    Combat f({.hero = Hero::Wanderer}, {}, testCatalog(), rules);
     f.spawn({.serial = 1, .kind = Kind::Boss, .radius = 24}, 3000);
     auto& boss = *f.crowd.enemies.front().unit;
     const auto strike = [&](BattleRuntimeUnitRecord& target) {
-        auto cast = f.battle.cast(*f.player.unit, 109, target.id);
+        auto cast = f.battle.cast(*f.player.unit, f.catalog.move(Art::Fist).ID, target.id);
         f.battle.hit(target, {.cast = cast, .power = 20});
     };
     strike(boss);
@@ -1373,12 +1511,12 @@ TEST_CASE("Swarm boss control immunity survives attribute refreshes and poison d
 TEST_CASE("Simultaneous periodic hits cannot skip a Swarm boss phase", "[swarm][battle][contacts]")
 {
     using namespace KysChess;
-    Combat f({}, {});
+    Combat f({}, {}, testCatalog());
     f.spawn({.position = {120, 0}, .serial = 5, .kind = Kind::Boss, .radius = 24}, 3000);
     auto& boss = f.crowd.enemies.front();
     auto& target = *boss.unit;
     auto& hero = *f.player.unit;
-    const auto venom = Arts[id(Art::Venom)].magic, blade = Arts[id(Art::Blade)].magic;
+    const auto venom = f.catalog.move(Art::Venom).ID, blade = f.catalog.move(Art::Blade).ID;
     f.battle.bind({EffectSourceKind::Magic, venom, hero.id, hero.team}, hitPoisonRule(4, 10));
     f.battle.bind({EffectSourceKind::Magic, blade, hero.id, hero.team}, hitBleedRule(1, 3, {}, 120));
     f.battle.hit(target, {.cast = f.battle.cast(hero, venom, target.id), .power = 1});
@@ -1406,10 +1544,10 @@ TEST_CASE("A paired damage bonus applies to its own art against poisoned targets
     using namespace KysChess;
     const auto rules = parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 試毒, 武功: 3, 效果: [{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 1}]}
-  - {名稱: 試火, 武功: 66, 同修: 3, 效果: [{類型: 對中毒敵人增傷, 百分比: 50}]}
-)"), {});
-    Combat f({}, {}, {}, rules);
+  - {名稱: 試毒, 武功: 五毒神掌, 效果: [{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 1}]}
+  - {名稱: 試火, 武功: 火焰刀法, 同修: 五毒神掌, 效果: [{類型: 對中毒敵人增傷, 百分比: 50}]}
+)"), testCatalog());
+    Combat f({}, {}, testCatalog(), rules);
     f.build.take({Gift::Technique, id(Art::Flames)});
     f.build.take({Gift::Technique, id(Art::Venom)});
     f.refreshBuild();
@@ -1418,14 +1556,14 @@ TEST_CASE("A paired damage bonus applies to its own art against poisoned targets
         const auto cast = f.battle.cast(*f.player.unit, skill, target.id);
         return f.battle.hit(target, {.cast = cast, .power = 100}).result.finalHpDamage;
     };
-    CHECK(strike(66) == 100);
-    CHECK(strike(3) == 100);
+    CHECK(strike(testMagicId(Art::Flames)) == 100);
+    CHECK(strike(testMagicId(Art::Venom)) == 100);
     REQUIRE(target.status.has(BattleStatusKind::Poison));
-    CHECK(strike(66) == 150);
-    CHECK(strike(67) == 100);
-    CHECK(strike(3) == 100);
+    CHECK(strike(testMagicId(Art::Flames)) == 150);
+    CHECK(strike(testMagicId(Art::Blade)) == 100);
+    CHECK(strike(testMagicId(Art::Venom)) == 100);
     f.battle.cleanse(target);
-    CHECK(strike(66) == 100);
+    CHECK(strike(testMagicId(Art::Flames)) == 100);
 }
 
 TEST_CASE("Swarm equipment binds only its current grade and preserves applied effects", "[swarm][battle][contacts]")
@@ -1433,20 +1571,20 @@ TEST_CASE("Swarm equipment binds only its current grade and preserves applied ef
     using namespace KysChess;
     const auto links = parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+  - {名稱: 試劍, 武功: 獨孤九劍, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
 行裝:
-  - 裝備: 40
+  - 裝備: 金蛇劍
     效果: [{類型: 絕招暴擊施毒, 中毒次數: 3, 生命傷害百分比: 品階數值}]
-  - 珍寶: 34
+  - 珍寶: 冰魄銀針
     效果: [{類型: 暴擊禁療減速, 持續幀數: 45}]
   - 套裝: 寒江
     件數: 2
     效果: [{類型: 暴擊禁療減速, 持續幀數: 80}]
-)"), {});
-    Combat f({}, {}, {}, links);
+)"), testCatalog());
+    Combat f({}, {}, testCatalog(), links);
     auto& hero = *f.player.unit;
     auto& target = f.battle.enter(1, 10000);
-    const auto attack = [&](int crit = 100, int skill = 109) {
+    const auto attack = [&](int crit = 100, int skill = testMagicId(Art::Fist)) {
         const auto cast = f.battle.singleHit(hero, skill);
         return f.battle.hit(target, {.cast = cast, .power = 5, .criticalChancePct = crit});
     };
@@ -1466,7 +1604,7 @@ TEST_CASE("Swarm equipment binds only its current grade and preserves applied ef
         const auto* poison = target.status.find(BattleStatusKind::Poison);
         REQUIRE(poison);
         CHECK(poison->source.binding.kind == EffectSourceKind::Equipment);
-        CHECK(poison->source.binding.sourceId == 40);
+        CHECK(poison->source.binding.sourceId == f.catalog.item("金蛇劍").id);
         CHECK(Battle::poisonDamagePercent(poison->behavior) == 2);
         for (int i = 0; i < CanonicalPoisonIntervalFrames; ++i) f.battle.advance();
         CHECK(target.status.remainingFrames(BattleStatusKind::ColdPoison) == 45 - CanonicalPoisonIntervalFrames);
@@ -1517,17 +1655,17 @@ TEST_CASE("Only the item emitting a cloud can apply its configured poison", "[sw
     using namespace KysChess;
     auto links = parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+  - {名稱: 試劍, 武功: 獨孤九劍, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
 行裝:
-  - 珍寶: 25
+  - 珍寶: 五寶花蜜酒
     觸發: 毒霧
     效果: [{類型: 命中施毒, 中毒次數: 2, 生命傷害百分比: 4}]
   - 套裝: 百花
     件數: 3
     觸發: 毒霧
     效果: [{類型: 命中施毒, 中毒次數: 5, 生命傷害百分比: 3}]
-)"), {});
-    Combat f({}, {}, {}, std::move(links));
+)"), testCatalog());
+    Combat f({}, {}, testCatalog(), std::move(links));
     for (auto gear : {Gear::Snake, Gear::Mercy, Gear::Needles})
         f.build.take({Gift::Gear, id(gear), 1});
     f.build.take({Gift::Treasure, id(Relic::Gourd)});
@@ -1545,7 +1683,7 @@ TEST_CASE("Only the item emitting a cloud can apply its configured poison", "[sw
     REQUIRE(gourd);
     REQUIRE(set);
     CHECK(gourd->source.binding.kind == EffectSourceKind::Equipment);
-    CHECK(gourd->source.binding.sourceId == 25);
+    CHECK(gourd->source.binding.sourceId == f.catalog.item("五寶花蜜酒").id);
     CHECK(gourd->stacks == 2);
     CHECK(Battle::poisonDamagePercent(gourd->behavior) == 4);
     CHECK(set->source.binding.kind == EffectSourceKind::EquipmentSynergy);
@@ -1554,7 +1692,7 @@ TEST_CASE("Only the item emitting a cloud can apply its configured poison", "[sw
     CHECK(Battle::poisonDamagePercent(set->behavior) == 3);
     CHECK(f.player.damage[id(Art::Venom)] == 0);
     auto& untouched = f.battle.enter(1, 1000);
-    f.battle.hit(untouched, {.cast = f.battle.singleHit(*f.player.unit, 109), .power = 10});
+    f.battle.hit(untouched, {.cast = f.battle.singleHit(*f.player.unit, f.catalog.move(Art::Fist).ID), .power = 10});
     CHECK(untouched.status.statuses.empty());
     const auto gourdSource = gourd->source.binding, setSource = set->source.binding;
     for (int i = 0; i < CanonicalPoisonIntervalFrames-1; ++i) f.battle.advance();
@@ -1569,20 +1707,20 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
     using namespace KysChess;
     const auto links = parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+  - {名稱: 試劍, 武功: 獨孤九劍, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
 毒陣:
   - {類型: 命中造成傷害施毒, 中毒次數: 4, 生命傷害百分比: 3}
 血陣:
   - {類型: 命中限時流血, 持續幀數: 60, 層數: 1, 目標層數上限: 2}
-)"), {});
-    Combat f({}, {}, {}, links);
+)"), testCatalog());
+    Combat f({}, {}, testCatalog(), links);
     auto& hero = *f.player.unit;
     const auto poison = [&] { return f.wound(10, Counter::Quake, BattleStatusKind::Poison); };
     const auto step = [&] { ++f.frame; f.beginStep(); };
 
     SECTION("A completely shielded hit has no poison or health loss")
     {
-        f.build.take({Gift::Inner, id(Manual::Tenacity), 2});
+        f.build.take({Gift::Inner, id(InnerSkill::Tenacity), 2});
         f.refreshBuild();
         CHECK(hero.shield == 12);
         CHECK_FALSE(poison());
@@ -1598,7 +1736,7 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
     }
     SECTION("Shield grants and breaks play once, partial absorption only changes the badge")
     {
-        f.build.take({Gift::Inner, id(Manual::Tenacity), 2});
+        f.build.take({Gift::Inner, id(InnerSkill::Tenacity), 2});
         f.refreshBuild();
         const auto guard = f.player.cues.primary(f.frame);
         REQUIRE(guard);
@@ -1655,12 +1793,12 @@ TEST_CASE("Swarm hero movement and cooldowns follow the shared control clock", "
     using namespace KysChess;
     auto links = parseTechniques(YAML::Load(R"(
 戰訣:
-  - {名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
+  - {名稱: 試劍, 武功: 獨孤九劍, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}
 毒陣:
   - {類型: 命中眩暈, 持續幀數: 2}
   - {類型: 命中禁療減速, 持續幀數: 3}
-)"), {});
-    Game game({.seed = 124}, {}, TestHeads, {}, std::move(links));
+)"), testCatalog());
+    Game game({.seed = 124}, {}, testCatalog(), std::move(links));
     auto& f = const_cast<Combat&>(game.fight());
     auto& player = f.player;
     const auto start = player.position;
@@ -1689,27 +1827,27 @@ TEST_CASE("Swarm hero movement and cooldowns follow the shared control clock", "
 TEST_CASE("Swarm technique configuration rejects unusable definitions", "[swarm][contacts]")
 {
     using namespace KysChess;
-    const auto valid = "戰訣: [{名稱: 試劍, 武功: 47, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}]\n";
+    const auto valid = "戰訣: [{名稱: 試劍, 武功: 獨孤九劍, 效果: [{類型: 命中眩暈, 持續幀數: 10}]}]\n";
     for (const auto field : {
         "毒陣: [{類型: 出招淨化自身}]",
         "血陣: [{類型: 出招淨化自身}]",
-        "行裝: [{珍寶: 25, 觸發: 毒霧, 效果: [{類型: 出招淨化自身}]}]",
-        "行裝: [{珍寶: 34, 觸發: 毒霧, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}]"})
+        "行裝: [{珍寶: 五寶花蜜酒, 觸發: 毒霧, 效果: [{類型: 出招淨化自身}]}]",
+        "行裝: [{珍寶: 冰魄銀針, 觸發: 毒霧, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}]"})
     {
         CAPTURE(field);
-        REQUIRE_THROWS(parseTechniques(YAML::Load(std::string(valid) + field), {}));
+        REQUIRE_THROWS(parseTechniques(YAML::Load(std::string(valid) + field), testCatalog()));
     }
     for (const auto entry : {
-        "{名稱: 錯, 武功: 47, 沿用: 御劍護身}",
-        "{名稱: 錯, 武功: 47, 同修: 47, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
-        "{名稱: 錯, 武功: 47, 重數: 0, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
-        "{名稱: 錯, 武功: 47, 分支: 錯, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
-        "{名稱: 錯, 武功: 47, 效果: [{類型: 出招全體眩暈, 持續幀數: 10}]}",
-        "{名稱: 錯, 武功: 47, 效果: [{類型: 命中限時流血, 持續幀數: 12, 層數: 4, 目標層數上限: 1}]}",
-        "{名稱: 錯, 武功: 47, 效果: [{類型: 命中施毒, 中毒次數: 3}]}",
-        "{名稱: 錯, 武功: 47, 效果: []}"})
+        "{名稱: 錯, 武功: 獨孤九劍, 沿用: 御劍護身}",
+        "{名稱: 錯, 武功: 獨孤九劍, 同修: 獨孤九劍, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
+        "{名稱: 錯, 武功: 獨孤九劍, 重數: 0, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
+        "{名稱: 錯, 武功: 獨孤九劍, 分支: 錯, 效果: [{類型: 命中眩暈, 持續幀數: 5}]}",
+        "{名稱: 錯, 武功: 獨孤九劍, 效果: [{類型: 出招全體眩暈, 持續幀數: 10}]}",
+        "{名稱: 錯, 武功: 獨孤九劍, 效果: [{類型: 命中限時流血, 持續幀數: 12, 層數: 4, 目標層數上限: 1}]}",
+        "{名稱: 錯, 武功: 獨孤九劍, 效果: [{類型: 命中施毒, 中毒次數: 3}]}",
+        "{名稱: 錯, 武功: 獨孤九劍, 效果: []}"})
     {
         CAPTURE(entry);
-        REQUIRE_THROWS(parseTechniques(YAML::Load(std::format("戰訣: [{}]", entry)), {}));
+        REQUIRE_THROWS(parseTechniques(YAML::Load(std::format("戰訣: [{}]", entry)), testCatalog()));
     }
 }

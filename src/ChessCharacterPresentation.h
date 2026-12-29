@@ -203,7 +203,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         assert(item);
         entry.title = item->name;
         entry.imageGroup = "item";
-        entry.imageId = item->id;
+        entry.imageId = item->iconId;
         const auto metadata = chessEquipmentMetadata(content, item->id);
         const auto effects = panelTextRowsForEquipment(content, metadata, roleId, convertedRoleId, disguised);
         entry.details.insert(entry.details.end(), effects.begin(), effects.end());

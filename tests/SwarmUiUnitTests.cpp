@@ -1,9 +1,8 @@
 #include "Button.h"
-#include "ChessGameContent.h"
-#include "ChessGameContentData.h"
 #include "ChessGlossaryUi.h"
 #include "SwarmChoices.h"
 #include "SwarmGame.h"
+#include "SwarmTestCatalog.h"
 #include "SwarmInspection.h"
 #include "SwarmPause.h"
 #include "SwarmPerformance.h"
@@ -16,17 +15,6 @@ using namespace UiTests;
 
 namespace
 {
-constexpr std::array heads{5, 7, 11, 13, 21, 27, 35, 102, 250, 399, 553, 899};
-
-KysChess::ChessGameContent catalog()
-{
-    KysChess::ChessGameContentData data;
-    for (const auto& art : Arts) data.magics[art.magic].Name = "演武";
-    for (const auto& manual : Manuals) data.items[manual.item].name = "心經";
-    for (const auto& relic : Relics) data.items[relic.item].name = "玉佩";
-    return KysChess::ChessGameContent(std::move(data));
-}
-
 void tap(Widget& view, UiPoint point)
 {
     for (auto phase : {PointerPhase::ButtonDown, PointerPhase::ButtonUp})
@@ -52,9 +40,8 @@ T* findControl(Widget& view, std::string_view prefix = {})
 TEST_CASE_METHOD(MemoryUi, "SWARM pause keeps focus while backing out through an empty tab and equipment", "[swarm][ui]")
 {
     UiTestDrawing drawing;
-    const auto content = catalog();
     FrameBudget budget(144);
-    Game game({.seed = 54}, {}, heads);
+    Game game({.seed = 54}, {}, testCatalog());
     Widget* pause{};
     Widget* section{};
     int step{};
@@ -103,7 +90,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause keeps focus while backing out through an
         default: FAIL("A child screen did not return to its parent");
         }
     };
-    run(pauseRun(ui, game, content, budget));
+    run(pauseRun(ui, game, budget));
     CHECK(step == 8);
     CHECK(game.fight().frame == 0);
     CHECK(game.outcome() == Outcome::Playing);
@@ -113,7 +100,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM expedition opens the local formation guide wit
 {
     UiTestDrawing drawing;
     const Expedition trip{.stage = Stage::Summit, .seed = 7};
-    Game game(trip, {}, heads);
+    Game game(trip, {}, testCatalog());
     const auto before = game.fight().random.state();
     Widget* progress{};
     int step{};
@@ -151,13 +138,115 @@ TEST_CASE_METHOD(MemoryUi, "SWARM expedition opens the local formation guide wit
     CHECK(game.fight().frame == 0);
 }
 
+TEST_CASE("SWARM gear comparisons count only active set thresholds after a swap", "[swarm][ui][gear]")
+{
+    Build build(Hero::Wanderer, {});
+    const auto preview = [&](Gear gear, int rank = 1) {
+        auto next = build;
+        next.take({Gift::Gear, id(gear), rank});
+        return compareGear(build, next, slotOf(gear));
+    };
+    const auto empty = preview(Gear::Rainbow);
+    CHECK_FALSE(empty.current);
+    CHECK_FALSE(empty.activates());
+    CHECK(empty.piecesAfter == 1);
+    CHECK(empty.lostThreshold == 0);
+
+    build.take({Gift::Gear, id(Gear::Rainbow)});
+    REQUIRE(preview(Gear::Silk).activates());
+    build.take({Gift::Gear, id(Gear::Silk)});
+    SECTION("Completing three pieces unlocks the final set effect")
+    {
+        const auto third = preview(Gear::Flute);
+        CHECK(third.piecesBefore == 2);
+        CHECK(third.piecesAfter == 3);
+        CHECK(third.activates());
+        CHECK(third.lostThreshold == 0);
+        CHECK_FALSE(build.worn(Slot::Charm));
+    }
+    SECTION("An upgrade retains both set bonuses")
+    {
+        build.take({Gift::Gear, id(Gear::Flute)});
+        const auto up = preview(Gear::Rainbow, 3);
+        CHECK(up.upgrade());
+        CHECK(up.piecesBefore == 3);
+        CHECK(up.piecesAfter == 3);
+        CHECK_FALSE(up.activates());
+        CHECK(up.lostThreshold == 0);
+        CHECK(build.worn(Slot::Weapon).rank == 1);
+        CHECK(preview(Gear::Moon).lostThreshold == 3);
+    }
+    SECTION("The same swap can break and activate different two-piece bonuses")
+    {
+        build.take({Gift::Gear, id(Gear::Ring)});
+        const auto swap = preview(Gear::Moon);
+        CHECK_FALSE(swap.upgrade());
+        CHECK(swap.activates());
+        CHECK(swap.lostThreshold == 2);
+        CHECK(swap.piecesAfter == 2);
+        CHECK(build.pieces(Suit::Snow) == 1);
+        CHECK(build.pieces(Suit::Wind) == 2);
+    }
+}
+
+TEST_CASE_METHOD(MemoryUi, "SWARM equipment details do not spend the reward or change the run", "[swarm][ui][gear]")
+{
+    UiTestDrawing drawing;
+    FrameBudget budget(144);
+    Game game({.seed = 54}, {}, testCatalog());
+    auto& f = const_cast<Combat&>(game.fight());
+    const auto& sites = f.world.sites();
+    const auto site = std::ranges::find(sites, Source::Arsenal, &Landmark::source);
+    REQUIRE(site != sites.end());
+    f.player.position = site->position;
+    f.player.unit->invincible = ticks(5);
+    game.tick({});
+    REQUIRE(game.offer());
+    REQUIRE(game.offer()->cards.front().gift == Gift::Gear);
+    const auto options = game.offer()->cards;
+    const auto rng = f.random.state();
+    const int frame = f.frame;
+    int step{};
+    Widget* choices{};
+    Widget* details{};
+    onInput = [&](Widget& view) {
+        REQUIRE(game.offer());
+        CHECK(game.offer()->cards == options);
+        CHECK(f.random.state() == rng);
+        CHECK(f.frame == frame);
+        CHECK_FALSE(f.build.worn(Slot::Weapon));
+        switch (step++)
+        {
+        case 0:
+            choices = &view;
+            details = findControl(view, "查看套裝");
+            REQUIRE(details);
+            tap(view, details->bounds().center());
+            break;
+        case 1:
+            REQUIRE(&view != choices);
+            gamepad(view, SDL_GAMEPAD_BUTTON_EAST);
+            break;
+        case 2:
+            REQUIRE(&view == choices);
+            CHECK(view.focusedChild() == details);
+            key(view, SDLK_1);
+            break;
+        default: FAIL("Equipment inspection did not return to the original selection");
+        }
+    };
+    run(chooseReward(ui, game, budget));
+    CHECK(step == 3);
+    CHECK(f.build.worn(Slot::Weapon) == Piece{Gear(options[0].key), options[0].ranks});
+    CHECK(f.frame == frame);
+}
+
 TEST_CASE_METHOD(MemoryUi, "SWARM reward inspection and pause preserve the pending offer and RNG", "[swarm][ui]")
 {
     UiTestDrawing drawing;
-    const auto content = catalog();
     FrameBudget budget(144);
     const Expedition start{.seed = 1234};
-    Game game(start, {}, heads), control(start, {}, heads);
+    Game game(start, {}, testCatalog()), control(start, {}, testCatalog());
     for (int i = 0; i < 240; ++i)
     {
         const Input input{{1,.33f},i == 0};
@@ -229,7 +318,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward inspection and pause preserve the pendi
         default: FAIL("Confirmation did not complete the offer");
         }
     };
-    run(chooseReward(ui, game, content, budget));
+    run(chooseReward(ui, game, budget));
     CHECK(step == 8);
     const auto target = Relic(control.offer()->cards[1].key);
     control.choose(1);
@@ -241,9 +330,8 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward inspection and pause preserve the pendi
 TEST_CASE_METHOD(MemoryUi, "SWARM confirms withdrawal without taking a pending reward", "[swarm][ui]")
 {
     UiTestDrawing drawing;
-    const auto content = catalog();
     FrameBudget budget(144);
-    Game game({.seed = 1234}, {}, heads);
+    Game game({.seed = 1234}, {}, testCatalog());
     for (int i = 0; i < 240; ++i) game.tick({{1,.33f},i == 0});
     REQUIRE(game.offer());
     const auto original = game.offer()->cards;
@@ -282,7 +370,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM confirms withdrawal without taking a pending r
         default: FAIL("Withdrawing must leave both pause and the pending offer");
         }
     };
-    run(chooseReward(ui, game, content, budget));
+    run(chooseReward(ui, game, budget));
     CHECK(step == 5);
     CHECK(game.outcome() == Outcome::Retreat);
     CHECK(game.fight().build.relicCount() == 0);
@@ -294,14 +382,13 @@ TEST_CASE_METHOD(MemoryUi, "SWARM confirms withdrawal without taking a pending r
 TEST_CASE_METHOD(MemoryUi, "SWARM previews all newly activated links including other arts and scrolls them without learning", "[swarm][ui]")
 {
     UiTestDrawing drawing;
-    const auto content = catalog();
     Techniques links;
     for (int i = 0; i < 6; ++i)
         links.skills.push_back({.name = "同修", .art = i ? Art::Fist : Art::Venom,
             .partner = i ? Art::Venom : Art::Count, .description = "命中時有 20% 機率使目標眩暈。"});
     // A locked third branch must not be revealed by a link on its partner.
     links.skills.push_back({.name = "祕傳", .art = Art::Fist, .partner = Art::Venom, .form = Form::Hidden});
-    Combat fight({.seed = 101}, {}, {}, std::move(links));
+    Combat fight({.seed = 101}, {}, testCatalog(), std::move(links));
     const auto seed = fight.random.state();
     int step{};
     onInput = [&](Widget& view) {
@@ -340,7 +427,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM previews all newly activated links including o
         default: FAIL("Skill inspection did not close");
         }
     };
-    run(previewChoice(ui, content, fight, {Gift::Technique, id(Art::Venom)}));
+    run(previewChoice(ui, fight, {Gift::Technique, id(Art::Venom)}));
     CHECK(step == 5);
     CHECK(fight.build.rank(Art::Venom) == 0);
     CHECK(fight.random.state() == seed);
@@ -350,7 +437,6 @@ TEST_CASE_METHOD(MemoryUi, "SWARM previews all newly activated links including o
 TEST_CASE_METHOD(MemoryUi, "SWARM only reveals a hidden link once the corresponding shrine is known", "[swarm][ui]")
 {
     UiTestDrawing drawing;
-    const auto content = catalog();
     Techniques links;
     links.skills.push_back({.name = "祕傳", .art = Art::Fist, .form = Form::Hidden, .description = "震退近敵。"});
     Expedition start{.stage = secretFor(Art::Fist), .seed = 567};
@@ -358,11 +444,11 @@ TEST_CASE_METHOD(MemoryUi, "SWARM only reveals a hidden link once the correspond
     SECTION("still undiscovered") {}
     SECTION("learned in an earlier expedition") { start.legacy.secrets = 1 << id(start.stage); }
     SECTION("found during this run") { visited = true; }
-    Combat fight(start, {}, {}, std::move(links));
+    Combat fight(start, {}, testCatalog(), std::move(links));
     fight.record.finds.shrine = visited;
     onInput = [&](Widget& view) {
         CHECK((findControl(view,"戰訣") != nullptr) == (visited || start.legacy.knows(start.stage)));
         key(view, SDLK_ESCAPE);
     };
-    run(inspectKit(ui, content, fight, {Section::Arts,id(Art::Fist)}));
+    run(inspectKit(ui, fight, {Section::Arts,id(Art::Fist)}));
 }

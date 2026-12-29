@@ -1,22 +1,15 @@
 #include "SwarmGame.h"
+#include "SwarmTestCatalog.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <numeric>
 #include <set>
 
 using namespace KysChess::Swarm;
 
 namespace
 {
-std::vector<int> fullCast()
-{
-    std::vector<int> heads(1000);
-    std::iota(heads.begin(), heads.end(), 0);
-    return heads;
-}
-
 void step(Game& game, Pointf move = {})
 {
     while (game.offer()) game.choose(0);
@@ -33,8 +26,7 @@ TEST_CASE("Each painted territory introduces its own trio before the full cast c
     {
         CAPTURE(i);
         const Stage stage = Stage(i);
-        const auto heads = fullCast();
-        Roster roster(stage,heads);
+        Roster roster(testCatalog());
         KysChess::ChessRunRandom random(317);
         const auto& territory = Territories[i];
         const std::set region{territory.home, territory.sword, territory.bell};
@@ -46,15 +38,16 @@ TEST_CASE("Each painted territory introduces its own trio before the full cast c
             CHECK(local.insert(sect).second);
             const auto& info = Sects[id(sect)];
             styles.insert(info.style);
-            for (int head : info.ranks) infantry.insert(head);
-            infantry.insert(info.guard);
-            const int leader = roster.draw(sect, info.drill().point, random, true);
+            const auto& units = testCatalog().garrisons[id(sect)];
+            for (auto actor : units.ranks) infantry.insert(actor.fighter);
+            infantry.insert(units.guard.fighter);
+            const auto leader = roster.draw(sect, info.drill().point, random, true);
             for (const auto kind : {Kind::Foot,Kind::Guard,Kind::Runner,Kind::Echo,Kind::Rider,Kind::Archer})
                 CHECK(leader != roster.draw(sect, kind, random));
-            for (int head : {info.elite.head, info.champion.head})
+            for (auto actor : {units.elite, units.champion})
             {
-                CHECK(head != Stages[i].bossHead);
-                CHECK(officers.insert(head).second);
+                CHECK(actor.fighter != testCatalog().bosses[i].fighter);
+                CHECK(officers.insert(actor.fighter).second);
             }
         }
         CHECK(styles.size() == id(ChampionStyle::Count));
@@ -88,30 +81,47 @@ TEST_CASE("Each painted territory introduces its own trio before the full cast c
     }
     CHECK(openings.size() == id(Formation::Count));
     CHECK(local.size() == id(Sect::Count));
-    for (int head : officers) CHECK_FALSE(infantry.contains(head));
+    for (int fighter : officers) CHECK_FALSE(infantry.contains(fighter));
 }
 
-TEST_CASE("SWARM uniforms use available local fighters and the late deck visits every supplied head", "[swarm][encounters]")
+TEST_CASE("Named uniforms preserve roles and the late deck visits each distinct fighter once", "[swarm][encounters]")
 {
     using KysChess::ChessRngStream;
     KysChess::ChessRunRandom random(774), mirror(774);
-    const auto sect = Territories.front().home;
-    const std::array heads{Sects[id(sect)].ranks[0], 801, 802, 803, 804, 805};
-    Roster roster(Stage::Bamboo, heads), second(Stage::Bamboo, heads);
-    for (auto group : {sect, Territories.front().sword, Territories.front().bell})
-        for (auto kind : {Kind::Foot,Kind::Guard,Kind::Runner,Kind::Archer,Kind::Elite,Kind::Keeper})
-            CHECK(roster.draw(group, kind, random) == heads.front());
+    auto data = swarmTestData();
+    const auto first = data.roles.begin()->second;
+    auto& alias = data.roles[810] = first;
+    alias.ID = 810;
+    auto& variant = data.roles[811] = first;
+    variant.ID = 811;
+    variant.Name = "同貌異招";
+    variant.FighterID = 9999;
+    std::set<int> expected;
+    for (const auto& [_, actor] : data.roles) expected.insert(actor.FighterID);
+    REQUIRE(expected.size() + 1 == data.roles.size());
+    const Catalog content{KysChess::ChessGameContent(std::move(data))};
+    REQUIRE(content.cast.size() == expected.size());
+    Roster roster(content), second(content);
+    for (int i = 0; i < id(Sect::Count); ++i)
+    {
+        const auto& units = content.garrisons[i];
+        CHECK(roster.draw(Sect(i), Kind::Foot, random) == units.ranks[0]);
+        CHECK(roster.draw(Sect(i), Kind::Guard, random) == units.guard);
+        CHECK(roster.draw(Sect(i), Kind::Elite, random) == units.elite);
+        CHECK(roster.draw(Sect(i), Kind::Keeper, random) == units.elite);
+        CHECK(roster.draw(Sect(i), Kind::Champion, random) == units.champion);
+    }
     CHECK(random.state() == mirror.state());
     for (int pass = 0; pass < 3; ++pass)
     {
         std::set<int> drawn;
-        for (int i = 0; i < int(heads.size()); ++i)
+        for (size_t i = 0; i < expected.size(); ++i)
         {
-            const auto head = roster.draw(Sect::Count, Kind::Echo, random);
-            CHECK(head == second.draw(Sect::Count, Kind::Foot, mirror));
-            drawn.insert(head);
+            const auto look = roster.draw(Sect::Count, Kind::Echo, random);
+            CHECK(look == second.draw(Sect::Count, Kind::Foot, mirror));
+            drawn.insert(look.fighter);
         }
-        CHECK(drawn == std::set<int>(heads.begin(),heads.end()));
+        CHECK(drawn == expected);
     }
     const KysChess::ChessRunRandom untouched(774);
     for (auto stream : {ChessRngStream::Reward, ChessRngStream::Shop, ChessRngStream::MapSelection})
@@ -178,11 +188,10 @@ TEST_CASE("Court and gate patrols respect discovery, occupancy and one-time aler
 
 TEST_CASE("Even the widest patrol assembles in pairs outside the far gate", "[swarm][encounters][world]")
 {
-    const auto heads = fullCast();
     for (int i = 0; i < id(Stage::Count); ++i)
     {
         CAPTURE(i);
-        Game game({.stage = Stage(i), .tier = Tier::Abyss, .seed = 71}, {}, heads);
+        Game game({.stage = Stage(i), .tier = Tier::Abyss, .seed = 71}, {}, testCatalog());
         auto& f = const_cast<Combat&>(game.fight());
         const auto arsenal = std::ranges::find(f.world.sites(), Source::Arsenal, &Landmark::source);
         REQUIRE(arsenal != f.world.sites().end());
@@ -234,11 +243,10 @@ TEST_CASE("SWARM stations rotate with their captain and leave room for every ran
 
 TEST_CASE("Moving patrols keep their ranks and a fallen captain only stuns its own escorts", "[swarm][encounters]")
 {
-    const auto heads = fullCast();
     for (int i = 0; i < id(Stage::Count); ++i)
     {
         CAPTURE(i);
-        Game game({.stage = Stage(i), .seed = 34}, {}, heads);
+        Game game({.stage = Stage(i), .seed = 34}, {}, testCatalog());
         const auto& f = game.fight();
         const auto& crowd = f.crowd.enemies;
         const auto sect = Territories[i].home;
@@ -249,7 +257,8 @@ TEST_CASE("Moving patrols keep their ranks and a fallen captain only stuns its o
         for (const auto& e : crowd)
         {
             REQUIRE(e.sect == sect);
-            CHECK(std::ranges::contains(Sects[id(sect)].ranks,e.head));
+            const Appearance look{e.unit->realRoleId, e.unit->headId, e.unit->fighterId};
+            CHECK(std::ranges::contains(f.catalog.garrisons[id(sect)].ranks, look));
             e.unit->invincible = ticks(1);
         }
         for (int tick = 0; tick < 20; ++tick) step(game,{1,0});
@@ -285,13 +294,12 @@ TEST_CASE("Moving patrols keep their ranks and a fallen captain only stuns its o
 TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by their profile", "[swarm][encounters]")
 {
     using KysChess::BattleStatusKind;
-    const auto heads = fullCast();
     for (int i = 0; i < id(Stage::Count); ++i)
     {
         CAPTURE(i);
         const auto sect = Territories[i].home;
         const auto& info = Sects[id(sect)];
-        Game game({.stage = Stage(i), .seed = 314}, {}, heads);
+        Game game({.stage = Stage(i), .seed = 314}, {}, testCatalog());
         auto& f = const_cast<Combat&>(game.fight());
         f.player.cooldown.fill(ticks(30));
         f.frame = ticks(FirstElite)-1;
@@ -304,8 +312,8 @@ TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by the
         REQUIRE(it->captain());
         const auto serial = it->serial;
         CHECK(it->sect == sect);
-        CHECK(it->head == info.elite.head);
-        CHECK(game.opponent(&*it).head == it->head);
+        CHECK(it->unit->fighterId == f.catalog.garrisons[id(sect)].elite.fighter);
+        CHECK(game.opponent(&*it).head == it->unit->headId);
         CHECK(game.opponent(&*it).hint == info.drill().eliteMove);
         CHECK(std::ranges::count_if(enemies,[&](const Enemy& e) {
             return e.post.captain == serial && e.sect == sect && e.kind == info.drill().escort;
@@ -368,13 +376,12 @@ TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by the
 
 TEST_CASE("An occupied court sends its own soldiers and elite before the general reinforcements", "[swarm][encounters]")
 {
-    const auto heads = fullCast();
     for (int i = 0; i < id(Tier::Count); ++i)
     {
         CAPTURE(i);
         const Expedition run{.stage = Stage::Snow, .tier = Tier(i), .seed = 314};
         const auto& territory = Territories[id(run.stage)];
-        Game game(run, {}, heads);
+        Game game(run, {}, testCatalog());
         auto& f = const_cast<Combat&>(game.fight());
         f.player.cooldown.fill(ticks(60));
         const auto post = std::ranges::find(f.world.sites(), Source::Sword, &Landmark::source);
@@ -396,12 +403,12 @@ TEST_CASE("An occupied court sends its own soldiers and elite before the general
         REQUIRE(officer != enemies.end());
         CHECK(officer->sect == territory.sword);
         const auto next = game.opponent(nullptr);
-        CHECK(next.head == Sects[id(territory.home)].champion.head);
+        CHECK(next.head == f.catalog.garrisons[id(territory.home)].champion.head);
         f.frame = ticks(ChampionInterval)-1;
         step(game);
         REQUIRE(game.duel());
         CHECK(game.duel()->kind == Kind::Champion);
-        CHECK(game.duel()->head == next.head);
+        CHECK(game.duel()->unit->headId == next.head);
         CHECK(game.duel()->sect == territory.home);
         CHECK(game.nextEncounter() == 2 * ChampionInterval);
     }
@@ -409,8 +416,7 @@ TEST_CASE("An occupied court sends its own soldiers and elite before the general
 
 TEST_CASE("The encounter bar follows the active fight when several officers overlap", "[swarm][encounters]")
 {
-    const auto heads = fullCast();
-    Game game({.seed = 314}, {}, heads);
+    Game game({.seed = 314}, {}, testCatalog());
     auto& f = const_cast<Combat&>(game.fight());
     f.player.cooldown.fill(ticks(50));
     f.player.unit->invincible = ticks(50);
@@ -437,14 +443,13 @@ TEST_CASE("The encounter bar follows the active fight when several officers over
     step(game);
     REQUIRE(game.duel());
     CHECK(game.duel()->kind == Kind::Boss);
-    CHECK(game.opponent(game.duel()).head == Stages[id(f.expedition.stage)].bossHead);
+    CHECK(game.opponent(game.duel()).head == f.catalog.bosses[id(f.expedition.stage)].head);
 }
 
 TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world boundary", "[swarm][encounters]")
 {
-    const auto heads = fullCast();
     const Expedition trip{.stage = Stage::Summit, .tier = Tier::Abyss, .seed = 123};
-    Game a(trip, {}, heads), b(trip, {}, heads);
+    Game a(trip, {}, testCatalog()), b(trip, {}, testCatalog());
     for (auto* game : {&a,&b})
     {
         auto& f = const_cast<Combat&>(game->fight());
@@ -472,7 +477,8 @@ TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world
     {
         const auto& left = a.fight().crowd.enemies[i];
         const auto& right = b.fight().crowd.enemies[i];
-        CHECK(left.head == right.head);
+        CHECK(left.unit->fighterId == right.unit->fighterId);
+        CHECK(left.unit->headId == right.unit->headId);
         CHECK(left.sect == right.sect);
         CHECK(lengthSquared(left.position-right.position) == 0);
     }
@@ -480,9 +486,8 @@ TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world
 
 TEST_CASE("A saturated SWARM leaves room for every officer, the manuscript keeper and the trial", "[swarm][encounters]")
 {
-    const auto heads = fullCast();
     const Expedition run{.stage = Stage::Palace, .tier = Tier::Abyss, .seed = 314};
-    Game game(run, {}, heads);
+    Game game(run, {}, testCatalog());
     auto& f = const_cast<Combat&>(game.fight());
     f.player.cooldown.fill(ticks(500));
     f.player.unit->invincible = ticks(500);
@@ -522,8 +527,7 @@ TEST_CASE("A saturated SWARM leaves room for every officer, the manuscript keepe
 
 TEST_CASE("Losing the sword court retires all three contact records without paying out kills", "[swarm][encounters]")
 {
-    const auto heads = fullCast();
-    Game game({.seed = 314}, {}, heads);
+    Game game({.seed = 314}, {}, testCatalog());
     auto& f = const_cast<Combat&>(game.fight());
     f.player.cooldown.fill(ticks(50));
     f.player.unit->invincible = ticks(50);

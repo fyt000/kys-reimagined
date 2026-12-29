@@ -1,11 +1,9 @@
 #pragma once
 
 #include "ChessGameplayEffect.h"
-#include "ChessMagicDefinition.h"
-#include "SwarmBuild.h"
+#include "SwarmCatalog.h"
 
 #include <filesystem>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -19,7 +17,7 @@ struct TechniqueLink
     Art art{};
     int rank = 1;
     Art partner = Art::Count;
-    Manual manual = Manual::Count;
+    InnerSkill inner = InnerSkill::Count;
     Form form = Form::None;
     bool mastery{};
     std::vector<EffectRule> rules;
@@ -38,19 +36,17 @@ struct EquipmentLink
     std::array<std::vector<EffectRule>, GearMax> rules;
 
     int rank(const Build& build) const;
-    EffectSourceBinding source(int owner, int team) const;
+    EffectSourceBinding source(const Catalog& catalog, int owner, int team) const;
 };
 
 struct Techniques
 {
     std::vector<TechniqueLink> skills;
     std::vector<EquipmentLink> equipment;
-    Table<Art, int> disciplines{};
     std::vector<EffectRule> venomTrap;
     std::vector<EffectRule> bladeTrap;
 };
 
-Techniques parseTechniques(const YAML::Node& root, std::span<const ChessMagicEffectDefinition> catalog);
-Techniques loadTechniques(const std::filesystem::path& path, std::span<const ChessMagicEffectDefinition> catalog,
-    const std::map<int, ChessMagicDefinition>& magics);
+Techniques parseTechniques(const YAML::Node& root, const Catalog& catalog);
+Techniques loadTechniques(const std::filesystem::path& path, const Catalog& catalog);
 } // namespace KysChess::Swarm

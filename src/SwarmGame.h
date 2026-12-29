@@ -2,7 +2,6 @@
 
 #include "SwarmCombat.h"
 
-#include <span>
 
 namespace KysChess::Swarm
 {
@@ -80,8 +79,7 @@ struct Opponent
 class Game
 {
 public:
-    Game(Expedition expedition, const Table<Perk, int>& perks, std::span<const int> heads,
-        const Battle::BattleAttackTagConfig& tags = {}, Techniques links = {});
+    Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links = {});
     void tick(Input input);
     void choose(int card);
     bool passEquipment();

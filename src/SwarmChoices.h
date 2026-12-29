@@ -1,12 +1,26 @@
 #pragma once
 
+#include "SwarmBuild.h"
 #include "UiTask.h"
 
-namespace KysChess { class ChessGameContent; }
 namespace KysChess::Swarm
 {
 class Game;
 class FrameBudget;
 
-UiTask<> chooseReward(UiFlow ui, Game& game, const ChessGameContent& content, FrameBudget& budget);
+// The offer is previewed on a copy of the build, using the same equip path as selection.
+struct GearComparison
+{
+    Piece current;
+    Piece offered;
+    int piecesBefore{};
+    int piecesAfter{};
+    int lostThreshold{};
+
+    bool upgrade() const { return current.gear == offered.gear; }
+    bool activates() const { return piecesAfter >= 2 && piecesAfter > piecesBefore; }
+};
+
+GearComparison compareGear(const Build& current, const Build& projected, Slot slot);
+UiTask<> chooseReward(UiFlow ui, Game& game, FrameBudget& budget);
 } // namespace KysChess::Swarm

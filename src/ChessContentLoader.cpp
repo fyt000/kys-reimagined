@@ -285,6 +285,13 @@ bool loadStaticItems(
         {
             ChessItemDefinition definition;
             definition.id = entry["物品ID"].as<int>();
+            definition.iconId = entry["圖示ID"].as<int>();
+            if (definition.iconId < 0)
+            {
+                emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                    std::format("物品 {} 缺少圖示", definition.id));
+                return false;
+            }
             definition.name = entry["名稱"].as<std::string>();
             definition.magicId = entry["練出武功ID"].as<int>();
             definition.equipType = entry["裝備類型"].as<int>();
@@ -785,9 +792,19 @@ ChessContentPreparation::ChessContentPreparation(ChessContentLoadOptions options
                     data_.equipment, data_.equipmentSynergies)) return false;
             for (const auto& equipment : data_.equipment)
             {
+                auto& item = data_.items[equipment.itemId];
                 if (!equipment.name.empty())
-                    data_.items.insert_or_assign(equipment.itemId, ChessItemDefinition{
-                        .id = equipment.itemId, .equipType = equipment.equipType, .itemType = 1, .name = equipment.name});
+                {
+                    item = ChessItemDefinition{.id = equipment.itemId, .equipType = equipment.equipType,
+                        .itemType = 1, .name = equipment.name, .iconId = item.iconId};
+                }
+                if (equipment.iconId >= 0) item.iconId = equipment.iconId;
+                if (item.id < 0 || item.iconId < 0)
+                {
+                    emitChessDiagnostic(options_.diagnostics, ChessDiagnosticSeverity::Error, "裝備配置",
+                        std::format("裝備 {} 缺少物品或圖示", equipment.itemId));
+                    return false;
+                }
             }
             return true;
         },

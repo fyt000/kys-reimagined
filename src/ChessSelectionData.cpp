@@ -45,7 +45,7 @@ ChessSelectionItem equipmentCard(const ChessGameSession& session, const Equipmen
         .title = metadata.name,
         .subtitle = chessEquipmentTypeName(equipment.equipType),
         .badge = chessRewardTierLabel(equipment.tier),
-        .image = {"item", equipment.itemId},
+        .image = {"item", session.content().itemIconId(equipment.itemId)},
         .accent = chessRewardTierColor(equipment.tier),
         .category = chessEquipmentTypeName(equipment.equipType),
         .effectRows = panelTextRowsForEquipment(session.content(), metadata, std::nullopt, session.state().backboneConvertedRoleId),
@@ -224,7 +224,7 @@ ChessSelection chessLineupSelection(const ChessGameSession& session, const Chess
             equipment.rows.push_back({
                 .text = chessItemDisplayName(content, eq.itemId), .color = chessRewardTierColor(def->tier),
                 .detail = std::move(detail),
-                .cells = ChessOverviewCells{.image = {"item", eq.itemId},
+                .cells = ChessOverviewCells{.image = {"item", content.itemIconId(eq.itemId)},
                     .value = chessEquipmentTypeName(def->equipType)},
             });
         }
@@ -315,7 +315,7 @@ ChessSelectionItem challengeRewardCard(const ChessGameContent& content, const Ch
     case StarUp2to3: return card(type == StarUp1to2 ? "★ → ★★" : "★★ → ★★★", Icon::Up, std::format("最高{}費", value));
     case GetEquipment: return card("獲得裝備", Icon::Bag, std::format("最高{}階", value));
     case GetSpecificEquipment:
-        return {.title = chessItemDisplayName(content, value), .image = {"item", value}, .summary = option.id};
+        return {.title = chessItemDisplayName(content, value), .image = {"item", content.itemIconId(value)}, .summary = option.id};
     }
     std::unreachable();
 }

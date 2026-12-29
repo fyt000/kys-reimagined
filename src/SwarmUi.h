@@ -1,19 +1,34 @@
 #pragma once
 
+#include "ChessSelectionImage.h"
 #include "ChessUiStyle.h"
 #include "SwarmGame.h"
 
 class Widget;
 class UiRegion;
-namespace KysChess { class ChessGameContent; }
+namespace KysChess { enum class PanelTextTone; }
 
 namespace KysChess::Swarm
 {
 std::string duration(int seconds);
-const std::string& artName(const ChessGameContent& content, Art art);
-const std::string& itemName(const ChessGameContent& content, int item);
-std::string gearName(const ChessGameContent& content, Piece piece);
+inline ChessSelectionImage skillImage(const ChessMagicDefinition& skill) { return {"chess-magic-icons", skill.IconID}; }
+inline ChessSelectionImage itemImage(const ChessItemDefinition& item) { return {"item", item.iconId}; }
+inline void drawImage(const ChessSelectionImage& image, UiRect box) { ChessUiStyle::asset(image.group, image.id, box); }
+struct BuildStat
+{
+    ChessUiStyle::Icon icon;
+    const char* name;
+    std::string value;
+    const char* hint;
+    float benefit; // Higher is better, including a shorter dash cooldown.
+};
+std::array<BuildStat, 14> buildStats(const Build& build, std::optional<int> hp = {});
+std::string relicEffect(const RelicInfo& relic);
+std::string gearName(const Catalog& content, Piece piece);
+std::string gearValue(Piece piece);
 std::string gearEffect(Piece piece);
+void rankMarks(int x, int y, int rank);
+PanelTextTone gradeTone(int grade);
 Color gradeTint(int grade);
 std::string setBonus(Suit suit, int pieces);
 const char* siteName(Source source);
@@ -33,6 +48,7 @@ void siteBadge(Source source, UiRect box, bool selected = false);
 void heading(UiPoint point, Pointf direction, int size, Color color);
 void previewSite(const Landmark& site, UiRect anchor, Pointf player);
 int distanceTo(Pointf site, Pointf player);
+void alignRight(const std::string& text, int size, int right, int y, Color tint);
 void centered(const std::string& text, int size, UiRect frame, Color color);
 void meter(UiRect frame, float fraction, Color color);
 void outline(UiRect frame, Color color, int radius = 4);
@@ -40,7 +56,7 @@ void symbol(ChessUiStyle::Icon icon, UiRect frame, Color color = ChessUiStyle::g
 void inspectionSurface(UiRect frame);
 void stageStrip(Stage stage, UiRect box);
 UiRegion* addHint(Widget& owner, UiRect box, std::string title, std::string text, Color tint, std::string note = {});
-void previewArt(UiRect anchor, const ChessGameContent& content, const Combat& fight, Art art);
-void addLoadout(Widget& owner, const ChessGameContent& content, const Combat& fight, UiRect frame);
+void previewArt(UiRect anchor, const Combat& fight, Art art);
+void addLoadout(Widget& owner, const Combat& fight, UiRect frame);
 void drawControls(UiRect frame);
 } // namespace KysChess::Swarm

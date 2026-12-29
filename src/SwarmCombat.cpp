@@ -25,9 +25,16 @@ constexpr int LootLimit = 640;
 constexpr int EffectLimit = 360;
 constexpr int ReturnFrame = ticks(.78f);
 
-EffectSourceBinding magic(const Battle::BattleRuntimeUnitRecord& source, Art art)
+void setAppearance(Battle::BattleRuntimeUnitRecord& unit, Appearance look)
 {
-    return {EffectSourceKind::Magic, Arts[id(art)].magic, source.id, source.team};
+    unit.realRoleId = look.role;
+    unit.headId = look.head;
+    unit.fighterId = look.fighter;
+}
+
+EffectSourceBinding magic(const Battle::BattleRuntimeUnitRecord& source, int magicId)
+{
+    return {EffectSourceKind::Magic, magicId, source.id, source.team};
 }
 
 void immobilize(Enemy& enemy, const Player& player, BattleStatusKind kind, int frames)
@@ -102,17 +109,18 @@ Enemy* Crowd::nearest(Pointf position, float range, bool preferStrong)
     return target;
 }
 
-Combat::Combat(Expedition start, const Table<Perk, int>& perks, const Battle::BattleAttackTagConfig& tags,
+Combat::Combat(Expedition start, const Table<Perk, int>& perks, const Catalog& content,
     Techniques links) :
-    expedition(start), random(start.seed), build(start.hero, perks, start.page, start.legacy), world(start),
+    catalog(content), expedition(start), random(start.seed), build(start.hero, perks, start.page, start.legacy), world(start),
     battle(Crowd::Capacity + 2, start.seed), links_(std::move(links)), bound_(links_.skills.size()),
-    equipped_(links_.equipment.size()), tags_(tags)
+    equipped_(links_.equipment.size()), tags_(catalog.chess.attackTags())
 {
     player.unit = &battle.enter(0, build.stats().life);
+    setAppearance(*player.unit, catalog.heroes[id(start.hero)]);
     // Arrows and traps can outlive their caster. Give these hazards a permanent owner.
     hazards_ = &battle.enter(1, 1);
-    for (const auto& rule : links_.venomTrap) battle.bind(magic(*hazards_, Art::Venom), rule);
-    for (const auto& rule : links_.bladeTrap) battle.bind(magic(*hazards_, Art::Blade), rule);
+    for (const auto& rule : links_.venomTrap) battle.bind(magic(*hazards_, catalog.move(Art::Venom).ID), rule);
+    for (const auto& rule : links_.bladeTrap) battle.bind(magic(*hazards_, catalog.move(Art::Blade).ID), rule);
     targets_.resize(Crowd::Capacity + 2);
     refreshBuild();
     record.level = player.level;
@@ -133,7 +141,7 @@ void Combat::refreshBuild()
     {
         const auto& link = links_.skills[i];
         if (bound_[i] || !link.unlocked(build)) continue;
-        for (const auto& rule : link.rules) battle.bind(magic(hero, link.art), rule);
+        for (const auto& rule : link.rules) battle.bind(magic(hero, catalog.move(link.art).ID), rule);
         bound_[i] = true;
     }
     for (std::size_t i = 0; i < links_.equipment.size(); ++i)
@@ -141,7 +149,7 @@ void Combat::refreshBuild()
         const auto& link = links_.equipment[i];
         const auto rank = link.rank(build);
         if (rank == equipped_[i]) continue;
-        const auto source = link.source(hero.id, hero.team);
+        const auto source = link.source(catalog, hero.id, hero.team);
         if (equipped_[i]) battle.removeEquipment(source);
         if (rank)
             for (const auto& rule : link.rules[rank - 1]) battle.bind(source, rule, link.emitterOnly);
@@ -149,11 +157,11 @@ void Combat::refreshBuild()
     }
 }
 
-void Combat::spawn(Enemy enemy, int hp)
+void Combat::spawn(Enemy enemy, int hp, Appearance look)
 {
     auto& unit = battle.enter(1, hp);
     unit.motion.position = enemy.position;
-    unit.headId = enemy.head;
+    setAppearance(unit, look);
     unit.damage.controlImmune = enemy.strong();
     if (enemy.kind == Kind::Boss) unit.damage.minimumHp = hp * 2 / 3;
     if (enemy.kind == Kind::Guard || (enemy.kind == Kind::Champion && enemy.faction().style == ChampionStyle::Sword)
@@ -207,7 +215,7 @@ void Combat::refreshDefenses()
     defense.hurtInvincFrames = build.has(Relic::Robe) ? ticks(.95f) : ticks(.64f);
     if (build.has(Relic::Snow) && !player.revived)
         defense.lethalRecovery = Battle::BattleLethalRecovery{100, build.stats().life / 2, ticks(3)};
-    const int rank = build.rank(Manual::Tenacity);
+    const int rank = build.rank(InnerSkill::Tenacity);
     if (rank && (rank > tenacity_ || frame >= nextShield_))
     {
         tenacity_ = rank;
@@ -260,7 +268,7 @@ bool Combat::wound(int damage, Counter source, BattleStatusKind affliction)
     const bool parry = hero.status.has(BattleStatusKind::SwordGuard);
     const auto action = affliction == BattleStatusKind::Poison ? Art::Venom :
         affliction == BattleStatusKind::Bleed ? Art::Blade : Art::Count;
-    const auto cast = battle.singleHit(*hazards_, action == Art::Count ? -1 : Arts[id(action)].magic);
+    const auto cast = battle.singleHit(*hazards_, action == Art::Count ? -1 : catalog.move(action).ID);
     const auto hit = battle.hit(hero, {.cast = cast, .power = damage,
         .reductionPct = int(std::round(build.stats().protection * 100))});
     for (const auto& change : battle.changes())
@@ -398,7 +406,7 @@ void Combat::knockAway(const Enemy& enemy)
 {
     // Keep landing poses out of the active crowd and the short-lived impact effect budget.
     const auto force = Battle::deathKickVelocity(enemy.impact, enemy.finalDamage);
-    const Fallen body{enemy.position, force, enemy.head, enemy.kind, force.x > 0,
+    const Fallen body{enemy.position, force, enemy.unit->fighterId, enemy.kind, force.x > 0,
         Battle::DeathKickImpactHeight, ++bodySequence_};
     if (bodies.size() < BodyLimit) bodies.push_back(body);
     else *std::ranges::min_element(bodies, {}, &Fallen::sequence) = body;
@@ -463,7 +471,7 @@ void Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
     auto& hero = *player.unit;
     target.motion.position = enemy.position;
     hero.motion.position = player.position;
-    if (!cast.valid()) cast = battle.singleHit(hero, art == Art::Count ? -1 : Arts[id(art)].magic);
+    if (!cast.valid()) cast = battle.singleHit(hero, art == Art::Count ? -1 : catalog.move(art).ID);
     const auto hit = battle.hit(target, {.cast = cast, .power = std::max(1, int(damage * boost * stats.power)),
         .criticalChancePct = stats.critical + 40*fury, .criticalMultiplierPct = fury ? 300 : 200, .emitter = emitter});
     const auto impact = lengthSquared(incoming) > .001f ? incoming : enemy.position - player.position;
@@ -536,10 +544,7 @@ void Combat::beginStep()
         auto& enemy = *targets_[hit.result.defenderId];
         Art art = Art::Count;
         if (hit.source && hit.source->kind == EffectSourceKind::Magic)
-        {
-            const auto found = std::ranges::find(Arts, hit.source->sourceId, &ArtInfo::magic);
-            if (found != Arts.end()) art = Art(found - Arts.begin());
-        }
+            art = catalog.artForMagic(hit.source->sourceId);
         receive(enemy, art, hit, enemy.position - player.position);
     }
     if (wounded && player.unit->alive)
@@ -649,7 +654,7 @@ void Combat::cloud(Pointf position, float radius, int damage, int duration, cons
 {
     if (fields.size() < FieldLimit)
         fields.push_back({.position = position, .radius = radius, .life = duration, .duration = duration,
-            .art = Art::Venom, .damage = damage, .emitter = item.source(player.unit->id, player.unit->team)});
+            .art = Art::Venom, .damage = damage, .emitter = item.source(catalog, player.unit->id, player.unit->team)});
 }
 
 void Combat::ground(Pointf position, float radius, Art art, int damage, int duration,
@@ -707,8 +712,8 @@ void Combat::cast(Art art, Enemy& target, float range)
     target.unit->motion.position = target.position;
     // The hero changes discipline between casts. Sword guard selects sword users.
     if (!hero.actionPlan) hero.actionPlan.emplace();
-    hero.actionPlan->normalSkill.magicType = links_.disciplines[id(art)];
-    const auto origin = battle.cast(hero, Arts[id(art)].magic, target.unit->id);
+    hero.actionPlan->normalSkill.magicType = catalog.move(art).MagicType;
+    const auto origin = battle.cast(hero, catalog.move(art).ID, target.unit->id);
     for (const auto& change : battle.changes())
     {
         if (change.unitId != hero.id) continue;
@@ -809,7 +814,7 @@ void Combat::cast(Art art, Enemy& target, float range)
         Pointf last = from;
         Enemy* next = &target;
         const int steps = (3 + rank + extra + 2*first) * (ultimate ? 2 : 1);
-        constexpr int maxBonus = ManualMax + 2 + 1 + 1 + 2; // Volley, bow, prince, trait, long reach.
+        constexpr int maxBonus = InnerMax + 2 + 1 + 1 + 2; // Volley, bow, prince, trait, long reach.
         const float reach = (first ? 330.f : 210.f)*stats.size;
         std::array<int, (3 + ArtMax + maxBonus) * 2> seen{};
         assert(steps <= int(seen.size()));
@@ -992,7 +997,7 @@ void Combat::passiveTechniques()
         freeze(player.position, 190, ticks(.6f), power);
     if (build.form(Art::Bell) == Form::Hidden && frame % ticks(2) == 0)
         burst(Art::Bell, bellCount(), build.damage(Art::Bell, build.rank(Art::Bell)),
-            battle.multiHit(*player.unit, Arts[id(Art::Bell)].magic));
+            battle.multiHit(*player.unit, catalog.move(Art::Bell).ID));
 }
 
 void Combat::pageTechnique()

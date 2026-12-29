@@ -139,8 +139,9 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     {
         if (id >= 0)
         {
-            Ui::asset("item", id, {x, 676, 20, 20});
-            Ui::label(content.items().at(id).name, Ui::Type::metadata, x + 28, 678, Ui::ink, 116);
+            const auto& item = content.items().at(id);
+            Ui::asset("item", item.iconId, {x, 676, 20, 20});
+            Ui::label(item.name, Ui::Type::metadata, x + 28, 678, Ui::ink, 116);
         }
     };
     equipment(unit.weaponId, 320);

@@ -12,16 +12,17 @@ namespace KysChess::Swarm
 {
 namespace
 {
-Art technique(int magic)
+Art technique(std::string_view magic)
 {
     auto found = std::ranges::find(Arts, magic, &ArtInfo::magic);
-    if (found == Arts.end()) throw std::invalid_argument(std::format("未知武功編號 {}", magic));
+    if (found == Arts.end()) throw std::invalid_argument(std::format("未知武功「{}」", magic));
     return Art(found - Arts.begin());
 }
 
-void importEffect(TechniqueLink& link, std::span<const ChessMagicEffectDefinition> catalog, std::string_view type)
+void importEffect(TechniqueLink& link, const Catalog& content, std::string_view type)
 {
-    const auto magic = Arts[id(link.art)].magic;
+    const auto magic = content.move(link.art).ID;
+    const auto& catalog = content.chess.magicEffects();
     const auto source = std::ranges::find(catalog, magic, &ChessMagicEffectDefinition::magicId);
     if (source != catalog.end())
     {
@@ -90,7 +91,7 @@ EquipmentLink parseEquipment(const YAML::Node& entry, std::uint64_t& nextRule)
     EquipmentLink link;
     if (equipment)
     {
-        const auto gear = std::ranges::find(Equipment, equipment.as<int>(), &GearInfo::item);
+        const auto gear = std::ranges::find(Equipment, equipment.as<std::string>(), &GearInfo::item);
         if (gear == Equipment.end()) throw std::invalid_argument("未知裝備");
         link.gear = Gear(gear - Equipment.begin());
         if (!entry["效果"].IsSequence()) throw std::invalid_argument("缺少裝備效果");
@@ -109,7 +110,7 @@ EquipmentLink parseEquipment(const YAML::Node& entry, std::uint64_t& nextRule)
     {
         if (relic)
         {
-            const auto item = std::ranges::find(Relics, relic.as<int>(), &ItemInfo::item);
+            const auto item = std::ranges::find(Relics, relic.as<std::string>(), &RelicInfo::item);
             if (item == Relics.end()) throw std::invalid_argument("未知珍寶");
             link.relic = Relic(item - Relics.begin());
         }
@@ -137,7 +138,7 @@ EquipmentLink parseEquipment(const YAML::Node& entry, std::uint64_t& nextRule)
 bool TechniqueLink::unlocked(const Build& build) const
 {
     return build.rank(art) >= rank && (partner == Art::Count || build.rank(partner)) &&
-        (manual == Manual::Count || build.rank(manual)) && (form == Form::None || build.form(art) == form) &&
+        (inner == InnerSkill::Count || build.rank(inner)) && (form == Form::None || build.form(art) == form) &&
         (!mastery || build.evolved(art));
 }
 
@@ -149,14 +150,14 @@ int EquipmentLink::rank(const Build& build) const
     return piece.gear == gear ? piece.rank : 0;
 }
 
-EffectSourceBinding EquipmentLink::source(int owner, int team) const
+EffectSourceBinding EquipmentLink::source(const Catalog& catalog, int owner, int team) const
 {
     if (suit != Suit::Count) return {EffectSourceKind::EquipmentSynergy, id(suit), owner, team};
-    const int item = gear == Gear::Count ? Relics[id(relic)].item : Equipment[id(gear)].item;
-    return {EffectSourceKind::Equipment, item, owner, team};
+    const auto name = gear != Gear::Count ? Equipment[id(gear)].item : Relics[id(relic)].item;
+    return {EffectSourceKind::Equipment, catalog.item(name).id, owner, team};
 }
 
-Techniques parseTechniques(const YAML::Node& root, std::span<const ChessMagicEffectDefinition> catalog)
+Techniques parseTechniques(const YAML::Node& root, const Catalog& catalog)
 {
     validateKeys(root, {"戰訣", "行裝", "毒陣", "血陣"});
     if (!root["戰訣"].IsSequence() || !root["戰訣"].size())
@@ -175,16 +176,16 @@ Techniques parseTechniques(const YAML::Node& root, std::span<const ChessMagicEff
         const auto fail = [&](std::string_view message) {
             throw std::invalid_argument(std::format("「{}」{}", link.name, message));
         };
-        link.art = technique(entry["武功"].as<int>());
+        link.art = technique(entry["武功"].as<std::string>());
         if (entry["重數"]) link.rank = entry["重數"].as<int>();
         if (link.rank < 1 || link.rank > ArtMax) fail("重數超出範圍");
-        if (entry["同修"]) link.partner = technique(entry["同修"].as<int>());
+        if (entry["同修"]) link.partner = technique(entry["同修"].as<std::string>());
         if (link.art == link.partner) fail("不可與自身同修");
         if (entry["心法"])
         {
-            const auto manual = std::ranges::find(Manuals, entry["心法"].as<int>(), &ItemInfo::item);
-            if (manual == Manuals.end()) fail("未知心法");
-            link.manual = Manual(manual - Manuals.begin());
+            const auto inner = std::ranges::find(InnerSkills, entry["心法"].as<std::string>(), &InnerInfo::magic);
+            if (inner == InnerSkills.end()) fail("未知心法");
+            link.inner = InnerSkill(inner - InnerSkills.begin());
         }
         if (entry["分支"])
         {
@@ -211,7 +212,7 @@ Techniques parseTechniques(const YAML::Node& root, std::span<const ChessMagicEff
         for (const auto& entry : items)
         {
             const auto& link = links.equipment.emplace_back(parseEquipment(entry, nextRule));
-            if (!sources.insert(link.source(0, 0)).second) throw std::invalid_argument("重複的行裝來源");
+            if (!sources.insert(link.source(catalog, 0, 0)).second) throw std::invalid_argument("重複的行裝來源");
         }
     }
     const auto trap = [&](const char* name, std::vector<EffectRule>& rules) {
@@ -226,13 +227,10 @@ Techniques parseTechniques(const YAML::Node& root, std::span<const ChessMagicEff
     return links;
 }
 
-Techniques loadTechniques(const std::filesystem::path& path, std::span<const ChessMagicEffectDefinition> catalog,
-    const std::map<int, ChessMagicDefinition>& magics)
+Techniques loadTechniques(const std::filesystem::path& path, const Catalog& catalog)
 {
     std::ifstream input(path);
     if (!input) throw std::runtime_error("無法開啟 swarm_effects.yaml");
-    auto result = parseTechniques(YAML::Load(input), catalog);
-    for (int i = 0; i < id(Art::Count); ++i) result.disciplines[i] = magics.at(Arts[i].magic).MagicType;
-    return result;
+    return parseTechniques(YAML::Load(input), catalog);
 }
 } // namespace KysChess::Swarm

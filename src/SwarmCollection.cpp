@@ -22,12 +22,6 @@ void divider(int x, int y, int w)
     UIRenderer::getInstance()->fillColor(line, x, y, w, 1);
 }
 
-void rankMarks(int x, int y, int rank)
-{
-    for (int i = 0; i < GearMax; ++i)
-        UIRenderer::getInstance()->fillRoundedRect(i < rank ? gradeTint(rank) : line, x+i*14, y, 11, 4, 2);
-}
-
 int wornCount(const Legacy& collection, Suit suit)
 {
     int count{};
@@ -39,7 +33,7 @@ int wornCount(const Legacy& collection, Suit suit)
 class Wardrobe final : public UiScreen<bool>
 {
 public:
-    Wardrobe(Legacy& collection, const ChessGameContent& content) :
+    Wardrobe(Legacy& collection, const Catalog& content) :
         UiScreen(UiLayer::Dialog), collection_(collection), content_(content)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
@@ -63,7 +57,7 @@ public:
 
 private:
     Legacy& collection_;
-    const ChessGameContent& content_;
+    const Catalog& content_;
     Table<Gear,UiRegion*> cells_{};
     Gear current_{};
 
@@ -99,9 +93,9 @@ private:
             panel(box,state.selected ? Selected : Back);
             controlSurface(box,state);
             const UiRect picture{box.x+12,box.y+17,52,52};
-            asset("item",spec.item,picture);
-            if (!grade) UIRenderer::getInstance()->fillColor({12,16,17,136},picture.x,picture.y,picture.w,picture.h);
-            label(itemName(content_,spec.item),17,box.x+73,box.y+23,grade ? ink : muted,box.w-77);
+            asset("item", content_.item(spec.item).iconId, picture, false,
+                grade ? std::nullopt : std::optional{Color{150, 150, 150, 172}});
+            label(content_.item(spec.item).name,17,box.x+73,box.y+23,grade ? ink : muted,box.w-77);
             if (grade) rankMarks(box.x+74,box.y+57,grade);
             else symbol(Icon::Lock,{box.x+74,box.y+49,17,18},muted);
             if (state.selected) symbol(Icon::BookmarkFilled,{box.x+box.w-29,box.y+48,19,20});
@@ -113,8 +107,8 @@ private:
         const int count = wornCount(collection_,suit);
         const auto& set = Suits[id(suit)];
         panel(815,116,370,454,Back);
-        asset("item",spec.item,{837,139,70,70});
-        label(itemName(content_,spec.item),23,927,148,ink,237);
+        asset("item",content_.item(spec.item).iconId,{837,139,70,70});
+        label(content_.item(spec.item).name,23,927,148,ink,237);
         const bool equipped = collection_.equipped(slotOf(current)).gear == current;
         label(grade ? std::format("{}    ·    {}",GradeNames[grade],equipped ? "已穿戴" : "可穿戴") : "尚未收藏",
             17,927,183,gradeTint(grade));
@@ -138,7 +132,7 @@ private:
 class Stories final : public UiScreen<bool>
 {
 public:
-    Stories(Legacy& collection, Stage stage, const ChessGameContent& content)
+    Stories(Legacy& collection, Stage stage, const Catalog& content)
         : UiScreen(UiLayer::Dialog), collection_(collection), content_(content),
           quest_(std::max(0,collection.tracked)), stage_(id(stage))
     {
@@ -171,7 +165,7 @@ public:
 
 private:
     Legacy& collection_;
-    const ChessGameContent& content_;
+    const Catalog& content_;
     int quest_, stage_;
     bool rumors_{};
     Table<Quest,UiRegion*> cells_{};
@@ -196,7 +190,7 @@ private:
         const auto& quest = Quests[i];
         const auto& unlock = Traits[id(quest.teaches)];
         const bool done = chapter.complete();
-        asset("item",unlock.icon,{box.x+14,box.y+14,44,44});
+        asset("chess-magic-icons",content_.traitSkill(quest.teaches).IconID,{box.x+14,box.y+14,44,44});
         label(quest.name,20,box.x+72,box.y+16,done ? gold : ink);
         label(std::format("{} / 3 章",chapter.step),15,box.x+72,box.y+44,muted);
         if (done || collection_.tracked == i)
@@ -243,8 +237,8 @@ private:
             const auto art = Art(stage_ + i*id(Stage::Count));
             const auto& form = formInfo(art,Form::Hidden);
             const int y = 309+i*93;
-            asset("item",Arts[id(art)].icon,{805,y,40,40});
-            label(artName(content_,art),17,860,y,ink);
+            asset("chess-magic-icons",content_.move(art).IconID,{805,y,40,40});
+            label(content_.move(art).Name,17,860,y,ink);
             label(found ? form.name : "？？",17,1078,y,exclusive);
             label(found ? form.effect : "循隱聞行事，再入祠參悟。",16,860,y+26,muted,295,2,4);
         }
@@ -286,7 +280,7 @@ private:
             const auto& relic = Artifacts[i];
             const auto box = items_[i]->bounds();
             panel(box,Back);
-            asset("item",relic.icon,{box.x+13,box.y+15,47,47});
+            asset("item",content_.item(relic.icon).iconId,{box.x+13,box.y+15,47,47});
             label(relic.name,18,box.x+75,box.y+17,found ? gold : ink);
             label(found ? "永久生效" : "查看線索",15,box.x+75,box.y+46,found ? positive : context);
             symbol(found ? Icon::Spark : Icon::Lock,{box.x+box.w-39,box.y+29,21,21},found ? gold : muted);
@@ -300,7 +294,7 @@ private:
 class Pack final : public UiScreen<Slot>
 {
 public:
-    Pack(const Game& game, const ChessGameContent& content) : game_(game), content_(content)
+    Pack(const Game& game) : game_(game), content_(game.fight().catalog)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
         onBack(resultAction(Slot::Count));
@@ -338,7 +332,7 @@ public:
 
 private:
     const Game& game_;
-    const ChessGameContent& content_;
+    const Catalog& content_;
     static UiRect row(int i) { return {95,149+i*127,586,116}; }
     static UiRect traitRow(int i) { return {699,149+i*101,486,92}; }
 
@@ -376,7 +370,7 @@ private:
             }
             const auto gear = piece.gear;
             const auto suit = suitOf(gear);
-            asset("item",Equipment[id(gear)].item,{box.x+16,box.y+22,58,58});
+            asset("item",content_.item(Equipment[id(gear)].item).iconId,{box.x+16,box.y+22,58,58});
             rankMarks(box.x+25,box.y+86,piece.rank);
             label(gearName(content_,piece),20,box.x+90,box.y+16,gradeTint(piece.rank));
             label(gearEffect(piece),17,box.x+90,box.y+46,ink,359);
@@ -403,7 +397,7 @@ private:
                 continue;
             }
             const auto& spec = Traits[id(trait)];
-            asset("item",spec.icon,{box.x+16,box.y+20,49,49});
+            asset("chess-magic-icons", content_.traitSkill(trait).IconID,{box.x+16,box.y+20,49,49});
             label(spec.name,19,box.x+83,box.y+12,positive);
             label(spec.effect,16,box.x+83,box.y+39,ink,385,2,4);
         }
@@ -430,29 +424,29 @@ private:
 };
 } // namespace
 
-UiTask<bool> editOutfit(UiFlow& ui, Legacy& collection, const ChessGameContent& content)
+UiTask<bool> editOutfit(UiFlow& ui, Legacy& collection, const Catalog& content)
 {
     Wardrobe wardrobe(collection,content);
     co_return co_await ui.run(wardrobe);
 }
 
-UiTask<bool> chooseStory(UiFlow& ui, Legacy& collection, Stage stage, const ChessGameContent& content)
+UiTask<bool> chooseStory(UiFlow& ui, Legacy& collection, Stage stage, const Catalog& content)
 {
     Stories stories(collection,stage,content);
     co_return co_await ui.run(stories);
 }
 
-UiTask<> inspectPack(UiFlow& ui, Game& game, const ChessGameContent& content)
+UiTask<> inspectPack(UiFlow& ui, Game& game)
 {
     for (;;)
     {
-        Pack pack(game,content);
+        Pack pack(game);
         const auto slot = co_await ui.run(pack);
         if (slot == Slot::Count) co_return;
         auto background = ui.openWithoutInput(pack);
         const auto piece = game.fight().build.worn(slot);
         ChessConfirmation prompt{.title = "寄回藏兵庫？", .accept = "寄回",
-            .description = std::format("立即卸下「{}」，消耗一次寄送機會。本局結算後可由任何俠客穿戴。",gearName(content,piece))};
+            .description = std::format("立即卸下「{}」，消耗一次寄送機會。本局結算後可由任何俠客穿戴。",gearName(game.fight().catalog,piece))};
         if (co_await confirmChessAction(ui,std::move(prompt))) game.ship(slot);
     }
 }

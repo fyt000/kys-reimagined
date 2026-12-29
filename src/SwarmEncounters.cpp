@@ -1,7 +1,8 @@
 #include "SwarmEncounters.h"
 
+#include "SwarmCatalog.h"
+
 #include <algorithm>
-#include <cassert>
 #include <utility>
 
 namespace KysChess::Swarm
@@ -63,45 +64,25 @@ Kind recruit(Sect sect, int roll, float progress)
     return Kind::Foot;
 }
 
-Roster::Roster(Stage stage, std::span<const int> heads) : heads_(heads.begin(), heads.end())
-{
-    assert(!heads.empty());
-    const auto local = Territories[id(stage)].factions();
-    int fallback = -1;
-    for (Sect sect : local)
-    {
-        const auto& info = Sects[id(sect)];
-        auto& ids = uniforms_[id(sect)];
-        ids = {info.ranks[0], info.ranks[1], info.ranks[2], info.guard, info.elite.head};
-        for (auto& head : ids)
-        {
-            if (!std::ranges::contains(heads, head)) head = -1;
-            if (fallback < 0) fallback = head;
-        }
-    }
-    for (Sect sect : local)
-    {
-        auto& ids = uniforms_[id(sect)];
-        const auto found = std::ranges::find_if(ids, [](int head) { return head >= 0; });
-        std::ranges::replace(ids, -1, found == ids.end() ? fallback : *found);
-    }
-}
+Roster::Roster(const Catalog& catalog) : catalog_(catalog), deck_(catalog.cast) {}
 
-int Roster::draw(Sect sect, Kind kind, ChessRunRandom& random, bool captain)
+Appearance Roster::draw(Sect sect, Kind kind, ChessRunRandom& random, bool captain)
 {
     if (sect != Sect::Count)
     {
-        const auto& ids = uniforms_[id(sect)];
-        const int role = kind == Kind::Elite || kind == Kind::Keeper ? 4 :
-            captain || kind == Kind::Duelist ? 2 : kind == Kind::Guard ? 3 :
-            kind == Kind::Runner || kind == Kind::Rider || kind == Kind::Archer ||
-            (kind == Kind::Echo && sect == Sect::Venoms) ? 1 : 0;
-        if (ids[role] >= 0) return ids[role];
+        const auto& uniforms = catalog_.garrisons[id(sect)];
+        if (kind == Kind::Elite || kind == Kind::Keeper) return uniforms.elite;
+        if (kind == Kind::Champion) return uniforms.champion;
+        if (captain || kind == Kind::Duelist) return uniforms.ranks[2];
+        if (kind == Kind::Guard) return uniforms.guard;
+        const bool skirmisher = kind == Kind::Runner || kind == Kind::Rider || kind == Kind::Archer ||
+            (kind == Kind::Echo && sect == Sect::Venoms);
+        return uniforms.ranks[skirmisher ? 1 : 0];
     }
-    if (!left_) left_ = heads_.size();
+    if (!left_) left_ = deck_.size();
     const int i = random.nextInt(ChessRngStream::EnemyEquipment, int(left_));
-    std::swap(heads_[i], heads_[--left_]);
-    return heads_[left_];
+    std::swap(deck_[i], deck_[--left_]);
+    return deck_[left_];
 }
 
 Pointf station(Formation formation, int rank)

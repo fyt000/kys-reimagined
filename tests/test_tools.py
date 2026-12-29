@@ -57,6 +57,30 @@ class FileFixture(unittest.TestCase):
 
 
 class ToolTests(FileFixture):
+    def test_swarm_crowd_uses_the_authored_idle_strip_and_its_own_contact(self):
+        from tools.art.pack_swarm import pack_crowd
+
+        path = self.folder / "fight702.zip"
+        target = self.folder / "swarm.zip"
+        # Strip 1 occupies 0..7, including a virtual mirrored half.
+        frames = (0, 1, 2, 3, 8, 9, 10, 11, 12, 13)
+        with zipfile.ZipFile(path, "w") as pack:
+            pack.writestr("sprites@2x", b"")
+            pack.writestr("mirror-x", b"")
+            pack.writestr("fightframe.txt", "1,2\n4,3\n")
+            pack.writestr("idle-style.txt", "4\n")
+            pack.writestr("melee-contact.txt", "1,1\n4,2\n")
+            pack.writestr("index.txt", "".join(f"{i}: {i}, 18\n" for i in frames))
+            pack.writestr("fighter-pose.txt", "1\n" + "".join(f"pose{i}\n" for i in frames))
+            for i in frames:
+                pack.writestr(f"{i}.webp", bytes([i]))
+        pack_crowd(self.folder, self.folder, target)
+        with zipfile.ZipFile(target) as pack:
+            self.assertEqual(pack.read("cast.txt"), b"702 0 2 1 -1 -1\n")
+            self.assertEqual([pack.read(f"{i}.webp")[0] for i in range(4)], [8, 10, 11, 13])
+            self.assertEqual(pack.read("index.txt"), b"0: 8, 18\n1: 10, 18\n2: 11, 18\n3: 13, 18\n")
+            self.assertEqual(pack.read("fighter-pose.txt"), b"1\npose8\npose10\npose11\npose13\n")
+
     def test_swarm_effect_materials_are_ordered_transparent_and_complete(self):
         from PIL import Image
         from tools.art.pack_swarm_effects import pack
@@ -528,8 +552,8 @@ class ToolTests(FileFixture):
             dispatch.assert_not_called()
 
     def test_named_overrides_and_repurposed_items_do_not_require_matching_legacy_types(self):
-        self.write("chess_items.yaml", "物品列表: [{物品ID: 4, 名稱: 玉璽, 物品類型: 0, 裝備類型: -1}]")
-        entries = "裝備列表:\n  - {裝備ID: 4, 裝備類型: 0, 層級: 2}\n  - {裝備ID: 5, 名稱: 木劍, 裝備類型: 0, 層級: 1}\n"
+        self.write("chess_items.yaml", "物品列表: [{物品ID: 4, 圖示ID: 81, 名稱: 玉璽, 物品類型: 0, 裝備類型: -1}]")
+        entries = "裝備列表:\n  - {裝備ID: 4, 裝備類型: 0, 層級: 2}\n  - {裝備ID: 5, 圖示ID: 82, 名稱: 木劍, 裝備類型: 0, 層級: 1}\n"
         self.write("chess_equipment.yaml", entries)
         command = ["check-equipment", "--config-dir", str(self.folder)]
         with redirect_stdout(io.StringIO()) as output:
@@ -537,6 +561,13 @@ class ToolTests(FileFixture):
             self.write("chess_equipment.yaml", entries + "  - {裝備ID: 7, 裝備類型: 0, 層級: 1}\n")
             self.assertEqual(cli.main(command), 1)
             self.assertIn("ID 7", output.getvalue())
+            self.write("chess_equipment.yaml", entries.replace("圖示ID: 82, ", ""))
+            self.assertEqual(cli.main(command), 1)
+            self.assertIn("ID 5", output.getvalue())
+            self.write("chess_items.yaml", "物品列表: [{物品ID: 4, 名稱: 玉璽, 圖示ID: -1}]")
+            self.write("chess_equipment.yaml", entries)
+            self.assertEqual(cli.main(command), 1)
+            self.assertIn("ID 4", output.getvalue())
 
     def test_pool_without_a_first_tier_cannot_silently_skip_ids(self):
         self.write("chess_pool.yaml", "角色:\n  - 2\n  # 費用: 2\n  - 4\n")

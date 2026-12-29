@@ -390,6 +390,8 @@ inline std::shared_ptr<const ChessGameContent> syntheticContent(
         4,
         "倚天劍",
         R"([{類型: 命中忽略防禦, 忽略防禦百分比: 60}])");
+    data.items.at(800).iconId = 417;
+    data.items.at(801).iconId = 419;
 
     BalanceConfig::ChallengeDef challenge;
     challenge.name = "倚天屠龍";

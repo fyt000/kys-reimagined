@@ -3,7 +3,6 @@
 #include "Point.h"
 #include "SwarmBuild.h"
 
-#include <span>
 #include <vector>
 
 namespace KysChess::Swarm
@@ -53,46 +52,46 @@ inline constexpr Table<ChampionStyle, const char*> ChampionHints{
 struct Officer
 {
     const char* name;
-    int head;
+    std::string_view role;
 };
 
 struct SectInfo
 {
     const char* name;
     Formation formation;
-    // Keep the captain distinct from the line and skirmishers in the same squad.
-    std::array<int, 3> ranks;
+    // Chess role names for the line, skirmishers and captain.
+    std::array<std::string_view, 3> ranks;
     Officer elite;
     Officer champion;
     ChampionStyle style;
-    int guard = ranks.front();
+    std::string_view guard = ranks.front();
     const FormationInfo& drill() const { return Formations[id(formation)]; }
 };
 
 inline constexpr Table<Sect, SectInfo> Sects{{
-    {"五毒教", Formation::Serpent, {201,212,176}, {"金蛇使者",83}, {"百毒鳳使",25}, ChampionStyle::Needles},
-    {"星宿派", Formation::Fan, {206,206,48}, {"紫衣毒使",47}, {"星宿老怪",46}, ChampionStyle::Palm},
-    {"神龍教", Formation::Pincer, {203,203,107}, {"白龍使者",87}, {"神龍劍影",71}, ChampionStyle::Sword},
+    {"五毒教", Formation::Serpent, {"五毒教徒","毒蛇","何紅藥"}, {"金蛇使者","何鐵手"}, {"百毒鳳使","藍鳳凰"}, ChampionStyle::Needles},
+    {"星宿派", Formation::Fan, {"星宿門人","星宿門人","游坦之"}, {"紫衣毒使","阿紫"}, {"星宿老怪","丁春秋"}, ChampionStyle::Palm},
+    {"神龍教", Formation::Pincer, {"神龍教徒","神龍教徒","矮老者"}, {"白龍使者","蘇荃"}, {"神龍劍影","洪教主"}, ChampionStyle::Sword},
 
-    {"桃花島", Formation::Fan, {56,56,55}, {"白骨爪影",78}, {"落英針使",63}, ChampionStyle::Needles},
-    {"桃谷六仙", Formation::Pincer, {146,143,147}, {"桃實仙影",148}, {"裂石掌影",145}, ChampionStyle::Palm},
-    {"江南七怪", Formation::Wedge, {133,131,135}, {"飛天蝠影",130}, {"越女劍影",136}, ChampionStyle::Sword},
+    {"桃花島", Formation::Fan, {"黃蓉","黃蓉","郭靖"}, {"白骨爪影","梅超風"}, {"落英針使","程英"}, ChampionStyle::Needles},
+    {"桃谷六仙", Formation::Pincer, {"桃葉仙","桃根仙","桃花仙"}, {"桃實仙影","桃實仙"}, {"裂石掌影","桃枝仙"}, ChampionStyle::Palm},
+    {"江南七怪", Formation::Wedge, {"南希仁","朱聰","全金發"}, {"飛天蝠影","柯鎮惡"}, {"越女劍影","韓小瑩"}, ChampionStyle::Sword},
 
-    {"五嶽劍盟", Formation::Wedge, {198,199,197}, {"泰山劍使",23}, {"恆山劍影",21}, ChampionStyle::Sword},
-    {"華山派", Formation::Cross, {195,183,182}, {"劍宗宿老",142}, {"辟邪針影",36}, ChampionStyle::Needles},
-    {"武當派", Formation::Wall, {190,231,609}, {"真武護法",230}, {"綿掌道長",171}, ChampionStyle::Palm},
+    {"五嶽劍盟", Formation::Wedge, {"嵩山弟子","泰山弟子","恆山弟子"}, {"泰山劍使","天門"}, {"恆山劍影","定閒"}, ChampionStyle::Sword},
+    {"華山派", Formation::Cross, {"華山弟子","梅劍和","劉培生"}, {"劍宗宿老","封不平"}, {"辟邪針影","林平之"}, ChampionStyle::Needles},
+    {"武當派", Formation::Wall, {"武當弟子","宋青書","俞蓮舟"}, {"真武護法","莫聲谷"}, {"綿掌道長","宋遠橋"}, ChampionStyle::Palm},
 
-    {"血刀門", Formation::Wedge, {205,205,179}, {"狂風刀使",29}, {"連城刀影",37}, ChampionStyle::Sword},
-    {"雪山派", Formation::Pincer, {204,215,589}, {"凌霄劍使",43}, {"雪嶺掌影",38}, ChampionStyle::Palm, 213},
-    {"南四奇", Formation::Fan, {94,94,95}, {"冷月劍影",96}, {"中平槍影",52}, ChampionStyle::Needles},
+    {"血刀門", Formation::Wedge, {"番僧","番僧","閻基"}, {"狂風刀使","田伯光"}, {"連城刀影","狄雲"}, ChampionStyle::Sword},
+    {"雪山派", Formation::Pincer, {"雪山弟子","彩雪蛛","胡一刀"}, {"凌霄劍使","白萬劍"}, {"雪嶺掌影","石破天"}, ChampionStyle::Palm, "大雪怪"},
+    {"南四奇", Formation::Fan, {"陸天抒","陸天抒","劉乘風"}, {"冷月劍影","水岱"}, {"中平槍影","花鐵幹"}, ChampionStyle::Needles},
 
-    {"密宗", Formation::Wall, {205,157,84}, {"大力金剛",160}, {"火焰掌影",103}, ChampionStyle::Palm},
-    {"明教", Formation::Wedge, {194,10,123}, {"白眉鷹影",124}, {"青翼蝠影",125}, ChampionStyle::Sword},
-    {"波斯總教", Formation::Cross, {174,174,175}, {"妙風聖使",173}, {"金花針影",15}, ChampionStyle::Needles},
+    {"密宗", Formation::Wall, {"番僧","瀟湘子","霍都"}, {"大力金剛","達爾巴"}, {"火焰掌影","鳩摩智"}, ChampionStyle::Palm},
+    {"明教", Formation::Wedge, {"明教弟子","范遙","楊逍"}, {"白眉鷹影","殷天正"}, {"青翼蝠影","韋一笑"}, ChampionStyle::Sword},
+    {"波斯總教", Formation::Cross, {"流雲使","流雲使","輝月使"}, {"妙風聖使","妙風使"}, {"金花針影","金花婆婆"}, ChampionStyle::Needles},
 
-    {"日月神教", Formation::Cross, {202,89,88}, {"黑木令使",73}, {"吸星掌影",26}, ChampionStyle::Palm},
-    {"大內侍衛", Formation::Wall, {208,208,150}, {"御前統領",80}, {"禁苑劍使",605}, ChampionStyle::Sword},
-    {"梅莊四友", Formation::Fan, {31,31,32}, {"玄天琴使",34}, {"黑白棋影",33}, ChampionStyle::Needles}
+    {"日月神教", Formation::Cross, {"日月教徒","人廚子","祖千秋"}, {"黑木令使","任盈盈"}, {"吸星掌影","任我行"}, ChampionStyle::Palm},
+    {"大內侍衛", Formation::Wall, {"鐵掌幫眾","鐵掌幫眾","馮錫范"}, {"御前統領","張召重"}, {"禁苑劍使","趙敏"}, ChampionStyle::Sword},
+    {"梅莊四友", Formation::Fan, {"丹青生","丹青生","禿筆翁"}, {"玄天琴使","黃鐘公"}, {"黑白棋影","黑白子"}, ChampionStyle::Needles}
 }};
 
 struct Territory
@@ -124,18 +123,26 @@ Sect garrison(Stage stage, Source site);
 Sect reinforcements(const Expedition& run, int second, int roll);
 Kind recruit(Sect sect, int roll, float progress);
 
-// Keep a separate shuffled deck for the late, unaligned swarm. An incomplete
-// art pack can substitute another local fighter before dipping into that deck.
+class Catalog;
+struct Appearance
+{
+    int role{};
+    int head{};
+    int fighter{};
+    bool operator==(const Appearance&) const = default;
+};
+
+// Late waves draw one role per distinct fighter bank. Named patrols keep their own identities.
 class Roster
 {
 public:
-    Roster(Stage stage, std::span<const int> heads);
-    int draw(Sect sect, Kind kind, ChessRunRandom& random, bool captain = false);
+    explicit Roster(const Catalog& catalog);
+    Appearance draw(Sect sect, Kind kind, ChessRunRandom& random, bool captain = false);
 
 private:
-    std::vector<int> heads_;
+    const Catalog& catalog_;
+    std::vector<Appearance> deck_;
     std::size_t left_{};
-    Table<Sect, std::array<int, 5>> uniforms_{};
 };
 
 struct Posting

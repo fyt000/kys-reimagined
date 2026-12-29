@@ -91,6 +91,7 @@
     <ClCompile Include="SubScene.cpp" />
     <ClCompile Include="SwarmAssets.cpp" />
     <ClCompile Include="SwarmBuild.cpp" />
+    <ClCompile Include="SwarmCatalog.cpp" />
     <ClCompile Include="SwarmCombat.cpp" />
     <ClCompile Include="SwarmCollection.cpp" />
     <ClCompile Include="SwarmEncounters.cpp" />

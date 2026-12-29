@@ -633,7 +633,7 @@ void Viewer::drawBoard()
             {
                 if (const auto* gear = equipmentInstance(state(), item))
                 {
-                    asset("item", gear->itemId, {x, frame.y + 60, 24, 24});
+                    asset("item", content().itemIconId(gear->itemId), {x, frame.y + 60, 24, 24});
                     x += 28;
                 }
             }

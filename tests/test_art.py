@@ -86,7 +86,7 @@ class ArtTests(unittest.TestCase):
                 "  - {角色ID: 1, 名稱: wearer, 頭像ID: 733, 戰鬥圖ID: 14}\n"
                 "  - {角色ID: 2, 名稱: sentry, 頭像ID: 736, 戰鬥圖ID: 14}\n", encoding="utf8")
             (game / "config/chess_items.yaml").write_text(
-                '物品列表:\n  - {物品ID: 317, 名稱: "劍\\r\\n訣", 練出武功ID: 17}\n', encoding="utf8")
+                '物品列表:\n  - {物品ID: 317, 圖示ID: 619, 名稱: "劍\\r\\n訣", 練出武功ID: 17}\n', encoding="utf8")
             (game / "config/chess_magics.yaml").write_text(
                 "武功列表:\n"
                 "  - {武功ID: 17, 名稱: 劍訣, 圖示ID: 317}\n"
@@ -112,7 +112,9 @@ class ArtTests(unittest.TestCase):
             self.assertFalse(find("H101")[0]["owners"])
             manual, skill = find("劍訣")
             self.assertEqual(find("I317"), [manual])
-            self.assertEqual(manual["path"], "assets/resource/item/317.webp")
+            self.assertEqual(manual["path"], "assets/resource/item/619.webp")
+            self.assertEqual(manual["source"], "Items/619")
+            self.assertEqual(manual["icon"], 619)
             self.assertEqual(manual["teaches"], 17)
             self.assertEqual(find("i18")[0]["name"], "Library only")
             self.assertEqual(find("M017"), [skill])
@@ -140,6 +142,35 @@ class ArtTests(unittest.TestCase):
                         art_catalog.read_catalog(game)
                     catalog.write_text(catalog.read_text(encoding="utf8").removesuffix(duplicate + "\n"),
                                        encoding="utf8")
+
+    def test_item_search_honors_equipment_names_and_independent_paintings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            cfg = game / "config"
+            cfg.mkdir()
+            (cfg / "chess_items.yaml").write_text(
+                "物品列表:\n"
+                "  - {物品ID: 7, 名稱: 甲, 圖示ID: 611, 練出武功ID: 42}\n"
+                "  - {物品ID: 8, 名稱: 乙, 圖示ID: 612, 練出武功ID: -1}\n"
+                "  - {物品ID: 9, 名稱: 丙, 圖示ID: 613, 練出武功ID: -1}\n", encoding="utf8")
+            (cfg / "chess_equipment.yaml").write_text(
+                "裝備列表:\n"
+                "  - {裝備ID: 7, 名稱: 甲}\n"
+                "  - {裝備ID: 8, 名稱: 乙劍, 圖示ID: 811}\n"
+                "  - {裝備ID: 9, 圖示ID: 812}\n"
+                "  - {裝備ID: 10, 名稱: 丁, 圖示ID: 0}\n", encoding="utf8")
+            (cfg / "chess_magics.yaml").write_text("武功列表: []\n", encoding="utf8")
+
+            def find(query):
+                return art_catalog.icon_search(game, query, art_catalog.ART_KEY.fullmatch(query))[0]
+
+            self.assertEqual(find("i7")["teaches"], -1)
+            self.assertEqual(find("i7")["source"], "Items/611")
+            self.assertEqual(find("乙劍"), find("i8"))
+            self.assertEqual(find("乙劍")["path"], "assets/resource/item/811.webp")
+            self.assertEqual(find("丙")["icon"], 812)
+            self.assertEqual(find("丁")["source"], "Items/000")
+            self.assertEqual(find("i10")["path"], "assets/resource/item/0.webp")
 
     def test_skill_ids_require_named_owners_and_unambiguous_variants(self):
         for definition in ({"名稱": "招式"}, {"名稱": "招式", "圖示ID": -1}, {"名稱": "", "圖示ID": 0},

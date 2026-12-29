@@ -145,7 +145,7 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
             {
                 continue;
             }
-            asset("item", itemId, {itemX, smallTextY, 14, 14});
+            asset("item", content_.itemIconId(itemId), {itemX, smallTextY, 14, 14});
             fittedText(slot == 0 ? entry.weaponName : entry.armorName, 14, itemX + 18, smallTextY, equipmentWidth - 24,
                        slot == 0 ? gold : context);
         }

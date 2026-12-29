@@ -26,7 +26,10 @@ def pack_crowd(sources: Path, baked: Path, target: Path) -> None:
                 if not {"sprites@2x", "fighter-pose.txt"}.issubset(names):
                     continue
                 counts = _markers(pack.read("fightframe.txt"))
-                style = min(i for i, count in counts.items() if count)
+                idle = pack.read("idle-style.txt").strip() if "idle-style.txt" in names else b""
+                style = int(idle) if idle else min(i for i, count in counts.items() if count)
+                # Mirrored strips still occupy all four logical facings.
+                start = 4 * sum(n for i, n in counts.items() if i < style)
                 count = counts[style]
                 contacts = _markers(pack.read("melee-contact.txt")) if "melee-contact.txt" in names else {}
                 contact = contacts.get(style, min(count - 1, max(1, count * 2 // 5)))
@@ -35,13 +38,14 @@ def pack_crowd(sources: Path, baked: Path, target: Path) -> None:
                 directions = 2 if "mirror-x" in names else 4
                 offsets = {int(i): (int(x), int(y)) for i, x, y in re.findall(
                     rb"(?m)^\s*(\d+)\s*:\s*(-?\d+)\s*,\s*(-?\d+)", pack.read("index.txt"))}
-                scale, *marks = pack.read("fighter-pose.txt").splitlines()
-                head = int(path.stem.removeprefix("fight"))
+                scale, *rows = pack.read("fighter-pose.txt").splitlines()
+                # Calibration rows are dense and omit virtual mirrored frame IDs.
+                marks = dict(zip(sorted(offsets), rows, strict=True))
+                fighter = int(path.stem.removeprefix("fight"))
                 first = len(pivots)
-                # This is the first nonempty strip. It has no virtual frame IDs before it.
                 for direction in range(directions):
                     for frame in (0, contact):
-                        i = direction * count + frame
+                        i = start + direction * count + frame
                         dest = len(pivots)
                         x, y = offsets[i]
                         pivots.append(f"{dest}: {x}, {y}\n")
@@ -59,7 +63,7 @@ def pack_crowd(sources: Path, baked: Path, target: Path) -> None:
                     pivots.append(f"{dest}: 0, 0\n")
                     poses.append(b"0 0 0 0 0 0 0 0 0")
                     crowd.writestr(ZipInfo(f"{dest}.webp"), pack.read(name))
-                cast.append(f"{head} {first} {directions} {scale.decode('ascii')} {falls[0]} {falls[1]}\n")
+                cast.append(f"{fighter} {first} {directions} {scale.decode('ascii')} {falls[0]} {falls[1]}\n")
         crowd.writestr(ZipInfo("index.txt"), "".join(pivots))
         crowd.writestr(ZipInfo("cast.txt"), "".join(cast))
         crowd.writestr(ZipInfo("fighter-pose.txt"), b"\n".join(poses) + b"\n")

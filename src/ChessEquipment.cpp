@@ -164,6 +164,16 @@ bool loadChessEquipment(
         def.itemId = entry["裝備ID"].as<int>();
         def.tier = entry["層級"].as<int>();
         def.equipType = entry["裝備類型"].as<int>();
+        if (const auto icon = entry["圖示ID"])
+        {
+            def.iconId = icon.as<int>();
+            if (def.iconId < 0)
+            {
+                emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "裝備配置",
+                    std::format("裝備{}的圖示編號不可小於零", def.itemId));
+                return false;
+            }
+        }
         if (entry["名稱"])
         {
             def.name = toTraditional(entry["名稱"].as<std::string>());

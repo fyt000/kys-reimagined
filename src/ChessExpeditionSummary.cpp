@@ -24,7 +24,8 @@ class ExpeditionSummary final : public UiScreen<bool>
 {
 public:
     ExpeditionSummary(const ChessGameSession& session, const ChessRewardLineupContext& lineup, UiAction inspectLineup)
-        : lineup_(lineup)
+        : content_(session.content())
+        , lineup_(lineup)
         , achievement_(std::format("{} 項挑戰全勝", session.content().balance().challenges.size()))
         , talent_(std::format("{} · 棋手 {} 級", chessTalentName(session.state().talent), session.state().level + 1))
         , difficulty_(session.content().difficulty())
@@ -73,7 +74,7 @@ private:
             int y = cell.y + 30;
             const auto equipment = [&](int itemId, const std::string& name) {
                 if (itemId < 0) return;
-                asset("item", itemId, {cell.x + 82, y, 25, 25});
+                asset("item", content_.itemIconId(itemId), {cell.x + 82, y, 25, 25});
                 label(name, Type::metadata, cell.x + 114, y + 4, ink, cell.w - 118);
                 y += 28;
             };
@@ -144,6 +145,7 @@ private:
         drawNeigong();
     }
 
+    const ChessGameContent& content_;
     const ChessRewardLineupContext& lineup_;
     std::vector<const NeigongDef*> neigong_;
     std::string achievement_;

@@ -53,7 +53,7 @@ class Build
 public:
     Build(Hero hero, const Table<Perk, int>& perks, Stage page = Stage::Count, const Legacy& legacy = {});
     int rank(Art art) const { return arts_[id(art)]; }
-    int rank(Manual manual) const { return manuals_[id(manual)]; }
+    int rank(InnerSkill inner) const { return innerSkills_[id(inner)]; }
     bool has(Relic relic) const { return relics_[id(relic)]; }
     bool has(Trait trait) const { return traits_[id(trait)/TraitPool] == trait; }
     Trait trait(int row) const { return traits_[row]; }
@@ -69,7 +69,7 @@ public:
     static constexpr int masteryRank(Stage page) { return page == Stage::Palace ? ArtMax - 1 : ArtMax; }
     int masteryRank() const { return masteryRank(page_); }
     int artCount() const;
-    int manualCount() const;
+    int innerCount() const;
     int relicCount() const;
     int evolvedCount() const;
     const Attributes& stats() const { return stats_; }
@@ -88,7 +88,7 @@ private:
     Stage page_;
     Table<Perk, int> perks_;
     Table<Art, int> arts_{};
-    Table<Manual, int> manuals_{};
+    Table<InnerSkill, int> innerSkills_{};
     Table<Relic, bool> relics_{};
     Table<Relic, bool> unlocked_{};
     Table<Slot, Piece> outfit_{};

@@ -20,6 +20,7 @@ struct EquipmentDef
     std::vector<ChessNonBattleRule> managementRules;
     std::vector<GameplayEffect> effects;
     std::string name;
+    int iconId = -1;
 };
 
 inline const char* chessEquipmentTypeName(int equipType)

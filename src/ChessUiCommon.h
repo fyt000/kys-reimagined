@@ -102,7 +102,8 @@ enum class PanelTextTone
     Exclusive,
     Inactive,
     Combo,
-    Context
+    Context,
+    Penalty
 };
 
 inline Color panelTextColor(PanelTextTone tone)
@@ -112,6 +113,7 @@ inline Color panelTextColor(PanelTextTone tone)
     {
     case PanelTextTone::Heading: return gold;
     case PanelTextTone::Effect: return positive;
+    case PanelTextTone::Penalty: return negative;
     case PanelTextTone::Exclusive: return exclusive;
     case PanelTextTone::Inactive: return muted;
     case PanelTextTone::Combo:

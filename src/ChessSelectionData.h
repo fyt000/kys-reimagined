@@ -3,6 +3,7 @@
 #include "ChessCharacterPresentation.h"
 #include "ChessProtagonist.h"
 #include "ChessRewardLineupModel.h"
+#include "ChessSelectionImage.h"
 #include "ChessSelectionLayout.h"
 #include "ChessTalentUi.h"
 
@@ -16,12 +17,6 @@
 
 namespace KysChess
 {
-
-struct ChessSelectionImage
-{
-    std::string group;
-    int id = -1;
-};
 
 inline ChessSelectionImage chessSelectionIcon(ChessUiStyle::Icon icon)
 {

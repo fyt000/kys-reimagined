@@ -66,7 +66,7 @@ struct DefinitionCard
         const int rightReserve = closable ? 48 : Spacing::gutter;
         label(content.title, Type::sectionTitle, x + leftInset, y, content.titleColor,
             width - Spacing::gutter - leftInset - rightReserve);
-        marks = drawChessTermLines(body.lines, x, y + Type::sectionTitle + Spacing::gap);
+        marks = drawChessTermLines(body.lines, x, y + Type::sectionTitle + Spacing::gap, content.valueStyle);
     }
 
     void draw() const { UIRenderer::getInstance()->draw(drawing); }
@@ -209,7 +209,7 @@ private:
 };
 }
 
-std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color)
+std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color, ChessValueStyle style)
 {
     auto* font = Font::getInstance();
     if (line.terms.empty() && line.pieces.empty() && !line.highlightValues)
@@ -235,10 +235,11 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
     {
         if (line.highlightValues)
         {
-            while (const auto value = nextChessValue(run))
+            while (const auto value = nextChessValue(run, style))
             {
                 drawRun(run.substr(0, value->start), color);
-                drawRun(run.substr(value->start, value->end - value->start), chessValueColor);
+                const auto number = run.substr(value->start, value->end - value->start);
+                drawRun(number, chessValueTint(number, style, line.tone));
                 run.remove_prefix(value->end);
             }
         }
@@ -273,11 +274,11 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
     return marks;
 }
 
-std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, int x, int y)
+std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, int x, int y, ChessValueStyle style)
 {
     std::vector<ChessTermMark> links;
     for (const auto& line : lines)
-        links.append_range(drawChessTermLine(line, x + line.indentPixels, y + line.y, panelTextColor(line.tone)));
+        links.append_range(drawChessTermLine(line, x + line.indentPixels, y + line.y, panelTextColor(line.tone), style));
     return links;
 }
 

@@ -19,11 +19,6 @@ namespace
 {
 using namespace ChessUiStyle;
 
-void alignRight(const std::string& text, int size, int right, int y, Color tint)
-{
-    label(text, size, right-displayTextAdvance(text,size), y, tint);
-}
-
 class BattleDetails final : public InspectionPage
 {
 public:
@@ -35,27 +30,13 @@ public:
         effects_->onClick([this] { show(true); });
         addChild<Button>("返回", UiRect{960,111,140,48}, 18, false, Icon::Left)->onClick(backAction());
         const auto& f = game_.fight();
-        const auto& s = f.build.stats();
-        const auto pct = [](float value) { return std::format("{:.0f}%", value*100); };
-        stat(Icon::Cultivation, "生命", std::format("{} / {}", f.player.unit->vitals.hp, s.life), "目前生命與生命上限。生命耗盡時，雪蓮可護命一次。");
-        stat(Icon::Spark, "調息", std::format("{} / 5 秒", s.regeneration), "每五秒自動回復的生命。");
-        stat(Icon::Armor, "減傷", pct(s.protection), "受到攻擊時抵消的傷害比例。");
-        stat(Icon::HeavyStrike, "傷害", pct(s.power), "武學的基礎增傷倍率。對特定敵人或在特定條件下的加成另計。");
-        stat(Icon::LightStrike, "出招速度", pct(s.rate), "速度越高，兩次出招的間隔越短。");
-        stat(Icon::Duel, "會心率", std::format("{}%",s.critical), "命中敵人時，造成雙倍傷害的機率。");
-        stat(Icon::AttackFormRing, "招式範圍", pct(s.size), "擴大招式的作用範圍。");
-        stat(Icon::AttackFormFan, "飛彈與連擊", std::format("{:+}",s.bonus), "適用的招式額外發射飛彈、增加金鈴或增加連擊段數。");
-        stat(Icon::Speed, "移動速度", std::format("{:.0f}",s.speed), "行走時的移動速度，與輕功回氣分開計算。");
-        stat(Icon::Refresh, "輕功回氣", std::format("{:.2f} 秒",float(s.dashDelay)/TickRate), "施展輕功後，再次使用需等待的時間。");
-        stat(Icon::Formation, "拾取距離", std::format("{:.0f}",s.magnet), "在此範圍內自動吸取玉露。");
-        stat(Icon::Book, "閱歷", pct(s.experience), "每次拾取玉露時，獲得閱歷的倍率。");
-        stat(Icon::Luck, "尋寶", pct(s.fortune), "尋常敵人掉落寶匣的機率倍率。");
-        stat(Icon::Dice, "剩餘重選", std::to_string(f.build.rerolls()), "遇到可重選的獎勵時，消耗一次以更換選項。");
+        for (const auto& row : buildStats(f.build, f.player.unit->vitals.hp))
+            stat(row.icon, row.name, row.value, row.hint);
         const auto& hero = Heroes[id(f.expedition.hero)];
-        column(0, *f.player.unit, hero.name, hero.head);
+        column(0, *f.player.unit, hero.name);
         if (const auto* enemy = game.duel())
         {
-            column(1, *enemy->unit, game.opponent(enemy).name, enemy->head);
+            column(1, *enemy->unit, game.opponent(enemy).name);
         }
         if (pages_ > 1)
         {
@@ -93,11 +74,11 @@ private:
         values_.push_back({addHint(*this, box, name, hint, gold, value), icon, name, value});
     }
 
-    void column(int index, const Battle::BattleRuntimeUnitRecord& actor, const char* name, int head)
+    void column(int index, const Battle::BattleRuntimeUnitRecord& actor, const char* name)
     {
         auto& column = columns_[index];
         column.title = name;
-        column.head = head;
+        column.head = actor.headId;
         column.hp = std::format("{} / {}", actor.vitals.hp, actor.vitals.maxHp);
         auto rows = battlePieceEffectRows(game_.fight().battle.runtime(), actor.id);
         pages_ = std::max(pages_, (int(rows.size()) + PageSize - 1)/PageSize);
@@ -196,7 +177,8 @@ private:
 class FactionDetails final : public InspectionPage
 {
 public:
-    explicit FactionDetails(const Game& game) : run_(game.fight().expedition), order_(arrivalOrder(run_))
+    explicit FactionDetails(const Game& game)
+        : run_(game.fight().expedition), content_(game.fight().catalog), order_(arrivalOrder(run_))
     {
         const auto* enemy = game.duel();
         const auto active = enemy ? enemy->sect : game.localFaction();
@@ -217,6 +199,7 @@ public:
 
 private:
     const Expedition& run_;
+    const Catalog& content_;
     std::array<Sect,3> order_;
     std::array<Button*,3> tabs_{};
     int selected_{};
@@ -242,17 +225,18 @@ private:
         label(std::format("駐守{}", siteName(site)), 24, 204, 277, gold);
         alignRight(drill.name, 18, 1075, 281, ink);
         label(drill.tactic, 19, 204, 327, ink);
-        const auto officer = [&](int x, const Officer& person, const char* rank, const std::string& note,
+        const auto& units = content_.garrisons[id(sect)];
+        const auto officer = [&](int x, const Officer& person, int head, const char* rank, const std::string& note,
             const char* hint, Color tone) {
             panel({x,392,452,154}, panelFill);
-            asset("head", person.head, {x+14,418,100,100});
+            asset("head", head, {x+14,418,100,100});
             label(rank, 17, x+132, 415, tone);
             alignRight(note, 16, x+430, 416, muted);
             label(person.name, 22, x+132, 450, ink);
             label(hint, 17, x+132, 489, ink, 304, 2, 6);
         };
-        officer(180, info.elite, "精銳", "擊破獲得寶匣", drill.eliteMove, gold);
-        officer(648, info.champion, "強敵", duration((selected_+1)*ChampionInterval)+" 首次現身",
+        officer(180, info.elite, units.elite.head, "精銳", "擊破獲得寶匣", drill.eliteMove, gold);
+        officer(648, info.champion, units.champion.head, "強敵", duration((selected_+1)*ChampionInterval)+" 首次現身",
             ChampionHints[id(info.style)], negative);
         label("先破領隊，陣中部眾會短暫暈眩。", 17, 184, 577, muted);
         alignRight(std::format("{} 起   ·   各路群俠加入混戰", duration(crossover(run_.stage))), 17, 1096, 577, context);
@@ -269,7 +253,7 @@ public:
         const auto& page = Pages[stage];
         addHint(*this, Strip, Stages[stage].name, Stages[stage].story, gold, Tiers[id(f.expedition.tier)].description);
         addHint(*this, Manuscript, page.name, page.passage, context, page.technique);
-        addChild<Button>("門派情報", UiRect{777,111,166,48}, 18, false)->onClick(
+        addChild<Button>("門派情報", UiRect{777,111,166,48}, 18, false, Icon::Flag)->onClick(
             [&game](UiFlow ui) -> UiTask<> {
                 FactionDetails factions(game);
                 co_await ui.run(factions);
@@ -310,7 +294,7 @@ private:
         label(foe.hint, 17, 288, 359, ink, 316, 2);
         if (!final)
         {
-            asset("head", stage.bossHead, {198,450,62,62});
+            asset("head", f.catalog.bosses[id(run.stage)].head, {198,450,62,62});
             label(std::format("夢主   ·   {}", stage.boss), 19, 280, 451, gold);
             alignRight(duration(stage.seconds), 17, 608, 453, muted);
             label(stage.danger, 17, 280, 487, ink, 330, 2);
@@ -347,14 +331,14 @@ private:
 class Pause final : public InspectionPage
 {
 public:
-    Pause(Game& game, const ChessGameContent& content, FrameBudget& budget) : game_(game), budget_(budget)
+    Pause(Game& game, FrameBudget& budget) : game_(game), budget_(budget)
     {
         onShortcut(SDLK_P, backAction());
         onShortcut(SDL_GAMEPAD_BUTTON_START, backAction());
         auto* resume = addChild<Button>(game.offer() ? "返回選擇" : "繼續戰鬥", UiRect{760,211,304,60}, 21, true, Icon::Play);
         resume->onClick(backAction());
         resume->focus();
-        const UiAction pack = [&game, &content](UiFlow ui) -> UiTask<> { co_await inspectPack(ui, game, content); };
+        const UiAction pack = [&game](UiFlow ui) -> UiTask<> { co_await inspectPack(ui, game); };
         onShortcut(SDLK_I, pack);
         onShortcut(SDL_GAMEPAD_BUTTON_NORTH, pack);
         const UiAction stats = [&game](UiFlow ui) { return inspectBattle(ui, game, false); };
@@ -374,8 +358,9 @@ public:
             const auto section = Section(i);
             const auto info = sectionInfo(f.build, section);
             const auto box = UiGeometry::gridCell({216,473,508,96}, i, 3, 1, {12,0});
+            entries_[i] = kitEntries(f.catalog, f.build, section);
             kit_[i] = addHint(*this, box, info.name, info.hint, info.tint);
-            kit_[i]->onClick([&game, &content, section](UiFlow ui) { return inspectKit(ui, content, game.fight(), {section}); });
+            kit_[i]->onClick([&game, section](UiFlow ui) { return inspectKit(ui, game.fight(), {section}); });
         }
         quality_ = addChild<Button>(qualityLabel(), UiRect{760,479,304,42}, 17, false, Icon::Sliders);
         quality_->onClick([this] {
@@ -402,6 +387,7 @@ private:
     Button* quality_{};
     UiRegion* leave_{};
     std::array<UiRegion*,3> kit_{}, menu_{};
+    std::array<std::vector<KitEntry>,3> entries_;
 
     const char* qualityLabel() const
     {
@@ -439,7 +425,7 @@ private:
         alignRight(std::format("第 {} 波    ·    {}", game_.wave(), weatherName(sky)), 17, 704, 301, ink);
         const auto& hero = Heroes[id(f.expedition.hero)];
         panel(Portrait, panelFill);
-        asset("head", hero.head, {232,362,82,82});
+        asset("head", f.player.unit->headId, {232,362,82,82});
         label(hero.name, 21, 331, 366, gold);
         label(std::format("{} 級",p.level), 17, 331, 410, muted);
         const int life = f.build.stats().life;
@@ -454,8 +440,20 @@ private:
             const auto info = sectionInfo(f.build, Section(i));
             const auto box = kit_[i]->bounds();
             controlSurface(box, kit_[i]->interaction());
-            controlLabel({box.x, box.y+11,box.w,36}, info.name, 19, ink, info.icon, info.tint, 25);
-            centered(std::format("{} / {}", info.count, info.limit), 18, {box.x,box.y+52,box.w,28}, info.tint);
+            symbol(info.icon, {box.x+14, box.y+15, 22, 22}, info.tint);
+            label(info.name, 18, box.x+43, box.y+17, ink);
+            alignRight(std::format("{} / {}", info.count, info.limit), 16, box.x+box.w-14, box.y+18, info.tint);
+            const int step = (box.w-12) / info.limit;
+            const int size = step - 3;
+            const int start = box.x + (box.w - step*info.limit)/2;
+            for (int slot = 0; slot < info.limit; ++slot)
+            {
+                const int x = start + slot*step + step/2;
+                if (slot < info.count)
+                    drawImage(entries_[i][slot].image, {x-size/2, box.y+64-size/2, size, size});
+                else
+                    ui->fillColor(line, x-6, box.y+63, 12, 3);
+            }
         }
         constexpr std::array icons{Icon::Character, Icon::Armor, Icon::Mountain};
         constexpr std::array names{"屬性與戰況", "隨身行裝", "秘境進度"};
@@ -467,14 +465,16 @@ private:
             label(names[i], 18, box.x+60, box.y+16, ink);
             symbol(Icon::Right, {box.x+box.w-37,box.y+16,18,18}, muted);
         }
-        controlButton(leave_->bounds(), "撤離結算", 17, leave_->interaction(), Icon::Home, negative, 22, negative);
+        auto leave = leave_->interaction();
+        leave.destructive = true;
+        controlButton(leave_->bounds(), "撤離結算", 17, leave, Icon::Home, ink, 22, ink);
     }
 };
 } // namespace
 
-UiTask<> pauseRun(UiFlow ui, Game& game, const ChessGameContent& content, FrameBudget& budget)
+UiTask<> pauseRun(UiFlow ui, Game& game, FrameBudget& budget)
 {
-    Pause pause(game, content, budget);
+    Pause pause(game, budget);
     co_await ui.run(pause);
 }
 

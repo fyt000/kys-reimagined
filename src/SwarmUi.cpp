@@ -1,9 +1,6 @@
 #include "SwarmUi.h"
 
-#include "ChessGameContent.h"
 #include "ChessGlossaryUi.h"
-#include "ChessItemDefinition.h"
-#include "ChessMagicDefinition.h"
 #include "SwarmInspection.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
@@ -31,38 +28,87 @@ std::string duration(int seconds)
     return std::format("{:02}:{:02}", seconds / 60, seconds % 60);
 }
 
-const std::string& artName(const ChessGameContent& content, Art art)
+std::array<BuildStat, 14> buildStats(const Build& build, std::optional<int> hp)
 {
-    return content.magics().at(Arts[id(art)].magic).Name;
+    const auto& s = build.stats();
+    const auto pct = [](float value) { return std::format("{:.0f}%", value*100); };
+    return {{
+        {Icon::Cultivation, hp ? "生命" : "生命上限", hp ? std::format("{} / {}", *hp, s.life) : std::to_string(s.life),
+            "目前生命與生命上限。生命耗盡時，雪蓮可護命一次。", float(s.life)},
+        {Icon::Spark, "調息", std::format("{} / 5 秒", s.regeneration),
+            "每五秒自動回復的生命。", float(s.regeneration)},
+        {Icon::Armor, "減傷", pct(s.protection),
+            "受到攻擊時抵消的傷害比例。", s.protection},
+        {Icon::HeavyStrike, "傷害", pct(s.power),
+            "武學的基礎增傷倍率。對特定敵人或在特定條件下的加成另計。", s.power},
+        {Icon::LightStrike, "出招速度", pct(s.rate),
+            "速度越高，兩次出招的間隔越短。", s.rate},
+        {Icon::Duel, "會心率", std::format("{}%", s.critical),
+            "命中敵人時，造成雙倍傷害的機率。", float(s.critical)},
+        {Icon::AttackFormRing, "招式範圍", pct(s.size),
+            "擴大招式的作用範圍。", s.size},
+        {Icon::AttackFormFan, "飛彈與連擊", s.bonus ? std::format("{:+}", s.bonus) : "0",
+            "適用的招式額外發射飛彈、增加金鈴或增加連擊段數。", float(s.bonus)},
+        {Icon::Speed, "移動速度", std::format("{:.0f}", s.speed),
+            "行走時的移動速度，與輕功回氣分開計算。", s.speed},
+        {Icon::Refresh, "輕功回氣", std::format("{:.2f} 秒", float(s.dashDelay)/TickRate),
+            "施展輕功後，再次使用需等待的時間。", float(-s.dashDelay)},
+        {Icon::Formation, "拾取距離", std::format("{:.0f}", s.magnet),
+            "在此範圍內自動吸取玉露。", s.magnet},
+        {Icon::Book, "閱歷", pct(s.experience),
+            "每次拾取玉露時，獲得閱歷的倍率。", s.experience},
+        {Icon::Luck, "尋寶", pct(s.fortune),
+            "尋常敵人掉落寶匣的機率倍率。", s.fortune},
+        {Icon::Dice, "剩餘重選", std::to_string(build.rerolls()),
+            "遇到可重選的獎勵時，消耗一次以更換選項。", float(build.rerolls())},
+    }};
 }
 
-const std::string& itemName(const ChessGameContent& content, int item)
+std::string relicEffect(const RelicInfo& relic)
 {
-    return content.items().at(item).name;
+    std::string result = relic.passive;
+    if (!result.empty()) result += "，";
+    if (*relic.trigger) result += std::format("{}，", relic.trigger);
+    return result + relic.effect;
 }
 
-std::string gearName(const ChessGameContent& content, Piece piece)
+std::string gearName(const Catalog& content, Piece piece)
 {
-    return std::format("{}  ·  {}", GradeNames[piece.rank], itemName(content,Equipment[id(piece.gear)].item));
+    return std::format("{}  {}", GradeNames[piece.rank], content.item(Equipment[id(piece.gear)].item).name);
+}
+
+std::string gearValue(Piece piece)
+{
+    const auto& spec = Equipment[id(piece.gear)];
+    const int value = spec.value(piece.rank);
+    if (piece.gear == Gear::Fur) return std::format("{:.1f} {}", float(value)/TickRate, spec.unit);
+    return std::format("{}{}{}", value, *spec.unit && *spec.unit != '%' ? " " : "", spec.unit);
 }
 
 std::string gearEffect(Piece piece)
 {
-    const auto& spec = Equipment[id(piece.gear)];
-    if (piece.gear == Gear::Fur) return std::format("{} {:.1f} {}", spec.effect, float(spec.value(piece.rank))/TickRate, spec.unit);
-    return std::format("{} {} {}", spec.effect, spec.value(piece.rank), spec.unit);
+    return std::format("{} {}", Equipment[id(piece.gear)].effect, gearValue(piece));
 }
 
-Color gradeTint(int grade)
+void rankMarks(int x, int y, int rank)
 {
-    return grade == GearMax ? gold : grade == 2 ? exclusive : grade ? context : muted;
+    for (int i = 0; i < GearMax; ++i)
+        UIRenderer::getInstance()->fillRoundedRect(i < rank ? gradeTint(rank) : line, x+i*14, y, 11, 4, 2);
 }
+
+PanelTextTone gradeTone(int grade)
+{
+    using enum PanelTextTone;
+    return grade == GearMax ? Heading : grade == 2 ? Exclusive : grade ? Context : Inactive;
+}
+
+Color gradeTint(int grade) { return panelTextColor(gradeTone(grade)); }
 
 std::string setBonus(Suit suit, int pieces)
 {
     const auto& set = Suits[id(suit)];
-    return std::format("{}  {} / 3   ·   {}件  {}", set.name, pieces, pieces == 3 ? "三" : "兩",
-        pieces == 3 ? set.full : set.pair);
+    return std::format("{}  {} / 3    {}\n{}", set.name, pieces,
+        pieces == 3 ? "三件生效" : pieces == 2 ? "兩件生效" : "再一件啟動", pieces == 3 ? set.full : set.pair);
 }
 
 const char* siteName(Source source)
@@ -143,6 +189,11 @@ void previewSite(const Landmark& site, UiRect anchor, Pointf player)
         style.hint, style.tint, std::move(note));
 }
 
+void alignRight(const std::string& text, int size, int right, int y, Color tint)
+{
+    label(text, size, right-displayTextAdvance(text, size), y, tint);
+}
+
 void centered(const std::string& text, int size, UiRect frame, Color color)
 {
     const int width = displayTextAdvance(text, size);
@@ -185,21 +236,32 @@ void stageStrip(Stage stage, UiRect box)
 
 namespace
 {
-ChessInfoCardContent artInfo(const ChessGameContent& content, const Combat& fight, Art art)
+ChessInfoCardContent artInfo(const Combat& fight, Art art)
 {
     const auto& build = fight.build;
     const auto& spec = Arts[id(art)];
     const auto rank = build.rank(art);
     const bool evolved = build.evolved(art);
-    return {std::format("{}   {} 重", evolved ? spec.ultimate : artName(content,art), rank),
+    return {std::format("{}   {} 重", evolved ? spec.ultimate : fight.catalog.move(art).Name, rank),
         std::format("{}\n威力 {}   ·   間隔 {:.2f} 秒", spec.description, build.damage(art,rank),
             float(build.cooldown(art,rank))/TickRate), evolved ? gold : context,
         {{.text = "點選查看招式、絕學與戰訣", .tone = PanelTextTone::Context}}};
 }
 
+struct HintControl final : ChessPanelControl
+{
+    using ChessPanelControl::ChessPanelControl;
+
+    void draw() override
+    {
+        const auto state = interaction();
+        if (inspecting(state)) outline(bounds(), state.focused ? focusLine : gold);
+    }
+};
+
 UiRegion* infoRegion(Widget& owner, UiRect box, ChessInfoCardContent card)
 {
-    auto* row = owner.addChild<ChessPanelControl>(card.title);
+    auto* row = owner.addChild<HintControl>(card.title);
     row->setFrame(box);
     row->onClick(chessInfoPopoverAction(box, card));
     row->infoCard = std::move(card);
@@ -210,7 +272,7 @@ UiRegion* infoRegion(Widget& owner, UiRect box, ChessInfoCardContent card)
 class Loadout final : public Widget
 {
 public:
-    Loadout(const ChessGameContent& content, const Combat& fight, UiRect box) : content_(content), f_(fight)
+    Loadout(const Combat& fight, UiRect box) : content_(fight.catalog), f_(fight)
     {
         setFrame(box);
         const auto& build = f_.build;
@@ -219,20 +281,20 @@ public:
         {
             const Art art = Art(i);
             if (!build.rank(art)) continue;
-            arts_[n] = {art, infoRegion(*this, artBox(n), artInfo(content_,f_,art))};
+            arts_[n] = {art, infoRegion(*this, artBox(n), artInfo(f_,art))};
             arts_[n].control->onClick(inspect({Section::Arts,i}));
             ++n;
         }
         n = 0;
-        for (int i = 0; i < id(Manual::Count); ++i)
+        for (int i = 0; i < id(InnerSkill::Count); ++i)
         {
-            const auto manual = Manual(i);
-            if (!build.rank(manual)) continue;
-            const auto pair = pairedArt(manual);
-            const auto label = std::format("{}   {} 重", itemName(content_, Manuals[i].item), build.rank(manual));
-            manuals_[n] = {manual, addHint(*this, manualBox(n), label, Manuals[i].description, positive,
-                std::format("配 {} 重{}可悟「{}」", build.masteryRank(), artName(content_,pair), Arts[id(pair)].ultimate))};
-            manuals_[n].control->onClick(inspect({Section::Manuals,i}));
+            const auto inner = InnerSkill(i);
+            if (!build.rank(inner)) continue;
+            const auto pair = pairedArt(inner);
+            const auto label = std::format("{}   {} 重", content_.inner(inner).Name, build.rank(inner));
+            innerSkills_[n] = {inner, addHint(*this, innerBox(n), label, InnerSkills[i].description, positive,
+                std::format("配 {} 重{}可悟「{}」", build.masteryRank(), content_.move(pair).Name, Arts[id(pair)].ultimate))};
+            innerSkills_[n].control->onClick(inspect({Section::InnerSkills,i}));
             ++n;
         }
         n = 0;
@@ -240,31 +302,31 @@ public:
         {
             if (!build.has(Relic(i))) continue;
             const auto& relic = Relics[i];
-            relics_[n] = {Relic(i), addHint(*this, relicBox(n), itemName(content_,relic.item),
-                relic.description, exclusive, Relic(i) == Relic::Snow && f_.player.revived ? "已用於本局護命" : "本局生效")};
+            relics_[n] = {Relic(i), addHint(*this, relicBox(n), content_.item(relic.item).name,
+                relicEffect(relic), exclusive, Relic(i) == Relic::Snow && f_.player.revived ? "已用於本局護命" : "本局生效")};
             relics_[n].control->onClick(inspect({Section::Relics,i}));
             ++n;
         }
     }
 
 private:
-    const ChessGameContent& content_;
+    const Catalog& content_;
     const Combat& f_;
     template<class T>
     struct Slot { T key{}; UiRegion* control{}; };
     std::array<Slot<Art>,ArtLimit> arts_{};
-    std::array<Slot<Manual>,ManualLimit> manuals_{};
+    std::array<Slot<InnerSkill>,InnerLimit> innerSkills_{};
     std::array<Slot<Relic>,RelicLimit> relics_{};
 
     UiAction inspect(Selection selection) const
     {
-        return [this,selection](UiFlow ui) { return inspectKit(ui, content_, f_, selection); };
+        return [this,selection](UiFlow ui) { return inspectKit(ui, f_, selection); };
     }
 
     UiRect artBox(int i) const { return {bounds().x+18, bounds().y+46+i*46, bounds().w-36, 42}; }
-    UiRect manualBox(int i) const
+    UiRect innerBox(int i) const
     {
-        return UiGeometry::gridCell({bounds().x+18,bounds().y+272,bounds().w-36,72}, i, ManualLimit, 1, {6,0});
+        return UiGeometry::gridCell({bounds().x+18,bounds().y+272,bounds().w-36,72}, i, InnerLimit, 1, {6,0});
     }
     UiRect relicBox(int i) const
     {
@@ -300,32 +362,32 @@ private:
             const auto& spec = Arts[id(art)];
             const auto tint = build.evolved(art) ? gold : context;
             const int top = row.y+6;
-            asset("item", spec.icon, {x+5, top-2, 34, 34});
-            label(build.evolved(art) ? spec.ultimate : artName(content_,art), 17, x+49, top, ink, 145);
+            asset("chess-magic-icons", content_.move(art).IconID, {x+5, top-2, 34, 34});
+            label(build.evolved(art) ? spec.ultimate : content_.move(art).Name, 17, x+49, top, ink, 145);
             const auto branch = build.form(art);
             label(branch == Form::None ? std::format("{} 重", build.rank(art)) :
                 std::format("{}·{}", build.rank(art), formInfo(art,branch).name),
                 15, x+174, top+1, branch == Form::Hidden ? exclusive : muted, 69);
             symbol(Icon::Link, {x+246,top,17,17}, build.rank(spec.pair) ? positive : muted);
-            label(build.evolved(art) ? "絕學" : itemName(content_,Manuals[id(spec.pair)].item),
+            label(build.evolved(art) ? "絕學" : content_.inner(spec.pair).Name,
                 16, x+272, top+1, build.rank(spec.pair) ? positive : muted, 170);
             const float ratio = float(damage[id(art)]) / total;
             meter({x+49,top+24,row.w-119,5}, ratio, tint);
             centered(std::format("{:.0f}%", 100*ratio), 17, {row.x+row.w-65,row.y,62,row.h}, ink);
         }
-        label(std::format("內功    {} / {}", build.manualCount(), ManualLimit), 19, x, y+242, gold);
-        for (int i = 0; i < ManualLimit; ++i)
+        label(std::format("內功    {} / {}", build.innerCount(), InnerLimit), 19, x, y+242, gold);
+        for (int i = 0; i < InnerLimit; ++i)
         {
-            const auto [manual, control] = manuals_[i];
-            const auto cell = manualBox(i);
-            slot(cell, control, Icon::Book);
+            const auto [inner, control] = innerSkills_[i];
+            const auto cell = innerBox(i);
+            slot(cell, control, Icon::Cultivation);
             if (!control) continue;
-            const auto item = Manuals[id(manual)].item;
+            const auto& skill = content_.inner(inner);
             const auto cx = int(cell.center().x);
-            asset("item", item, {cx-17,cell.y+5,34,34});
-            centered(itemName(content_,item), 15, {cell.x,cell.y+44,cell.w,23}, ink);
-            for (int j = 0; j < ManualMax; ++j)
-                UIRenderer::getInstance()->fillColor(j<build.rank(manual) ? positive : line, cx-17+j*12, cell.y+41, 10, 3);
+            asset("chess-magic-icons", skill.IconID, {cx-17,cell.y+5,34,34});
+            centered(skill.Name, 15, {cell.x,cell.y+44,cell.w,23}, ink);
+            for (int j = 0; j < InnerMax; ++j)
+                UIRenderer::getInstance()->fillColor(j<build.rank(inner) ? positive : line, cx-17+j*12, cell.y+41, 10, 3);
         }
         label(std::format("珍寶    {} / {}", build.relicCount(), RelicLimit), 19, x, y+357, gold);
         for (int i = 0; i < RelicLimit; ++i)
@@ -334,17 +396,17 @@ private:
             const auto cell = relicBox(i);
             slot(cell, control, Icon::Bag);
             if (!control) continue;
-            const int item = Relics[id(relic)].item;
-            asset("item", item, {int(cell.center().x)-16,cell.y+5,32,32});
-            centered(itemName(content_,item), 15, {cell.x,cell.y+38,cell.w,21}, ink);
+            const auto& item = content_.item(Relics[id(relic)].item);
+            asset("item", item.iconId, {int(cell.center().x)-16,cell.y+5,32,32});
+            centered(item.name, 14, {cell.x,cell.y+38,cell.w,21}, ink);
         }
     }
 };
 } // namespace
 
-void previewArt(UiRect anchor, const ChessGameContent& content, const Combat& fight, Art art)
+void previewArt(UiRect anchor, const Combat& fight, Art art)
 {
-    drawChessInfoPreview(artInfo(content,fight,art), anchor);
+    drawChessInfoPreview(artInfo(fight,art), anchor);
 }
 
 UiRegion* addHint(Widget& owner, UiRect box, std::string title, std::string text, Color tint, std::string note)
@@ -354,9 +416,9 @@ UiRegion* addHint(Widget& owner, UiRect box, std::string title, std::string text
     return infoRegion(owner, box, std::move(card));
 }
 
-void addLoadout(Widget& owner, const ChessGameContent& content, const Combat& fight, UiRect frame)
+void addLoadout(Widget& owner, const Combat& fight, UiRect frame)
 {
-    owner.addChild<Loadout>(content, fight, frame);
+    owner.addChild<Loadout>(fight, frame);
 }
 
 void drawControls(UiRect frame)

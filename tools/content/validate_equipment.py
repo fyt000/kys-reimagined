@@ -12,6 +12,10 @@ def check_equipment(config_dir: Path) -> list[str]:
         return ["No equipment entries found"]
     items = load_items(config_dir)
     errors = []
+    for item_id, item in items.items():
+        icon = item.get("圖示ID")
+        if type(icon) is not int or icon < 0:
+            errors.append(f"ID {item_id}: invalid inventory icon {icon!r}")
     seen = set()
     for entry in equipment:
         item_id = int(entry["裝備ID"])
@@ -22,7 +26,11 @@ def check_equipment(config_dir: Path) -> list[str]:
             errors.append(f"ID {item_id}: missing type or tier")
             continue
 
-        # ChessContentLoader inserts or replaces the item for every named entry.
+        # A named override can inherit the inventory painting or supply its own.
+        if "圖示ID" in entry or item_id not in items and "名稱" in entry:
+            icon = entry.get("圖示ID")
+            if type(icon) is not int or icon < 0:
+                errors.append(f"ID {item_id}: invalid equipment icon {icon!r}")
         if "名稱" in entry:
             if not (entry["名稱"] or "").strip():
                 errors.append(f"ID {item_id}: empty name")

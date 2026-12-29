@@ -30,13 +30,28 @@ inline Color chessTopicColor(ChessGlossaryTopic topic)
     return chessValueColor;
 }
 
-inline std::optional<DisplayTextRange> nextChessValue(std::string_view text)
+enum class ChessValueStyle { Standard, StatChange };
+
+inline Color chessValueTint(std::string_view value, ChessValueStyle style, PanelTextTone tone = PanelTextTone::Body)
+{
+    if (style == ChessValueStyle::StatChange)
+    {
+        if (tone != PanelTextTone::Body) return panelTextColor(tone);
+        if (value.starts_with('-') || value.starts_with("−")) return ChessUiStyle::negative;
+        if (value.starts_with('+')) return ChessUiStyle::positive;
+    }
+    return chessValueColor;
+}
+
+inline std::optional<DisplayTextRange> nextChessValue(std::string_view text, ChessValueStyle style = ChessValueStyle::Standard)
 {
     constexpr std::string_view digits = "0123456789";
     auto start = text.find_first_of(digits);
     if (start == std::string_view::npos) return {};
     auto end = text.find_first_not_of(digits, start);
+    constexpr std::string_view minus = "−";
     if (start && (text[start - 1] == '+' || text[start - 1] == '-')) --start;
+    else if (style == ChessValueStyle::StatChange && text.substr(0, start).ends_with(minus)) start -= minus.size();
     if (end < text.size() && text[end] == '.' && end + 1 < text.size() && digits.contains(text[end + 1]))
         end = text.find_first_not_of(digits, end + 1);
     if (end < text.size() && text[end] == '%') ++end;
@@ -64,6 +79,7 @@ struct ChessInfoCardContent
     std::string description;
     Color titleColor = ChessUiStyle::context;
     std::vector<PanelTextSourceRow> rows;
+    ChessValueStyle valueStyle = ChessValueStyle::Standard;
 };
 
 struct ChessPanelControl : ChessTermRegion
@@ -120,8 +136,10 @@ private:
     UIRenderer::Drawing drawing_;
 };
 
-std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color);
-std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, int x, int y);
+std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color,
+    ChessValueStyle style = ChessValueStyle::Standard);
+std::vector<ChessTermMark> drawChessTermLines(std::span<const PanelTextPhysicalLine> lines, int x, int y,
+    ChessValueStyle style = ChessValueStyle::Standard);
 void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor);
 void drawChessInfoPreview(const ChessInfoCardContent& content, UiRect anchor);
 UiAction chessInfoPopoverAction(UiRect anchor, ChessInfoCardContent content);

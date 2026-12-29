@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SwarmCatalog.h"
 #include "SwarmTechniques.h"
 #include "SwarmWorld.h"
 #include "battle/BattleAttackForm.h"
@@ -52,7 +53,6 @@ struct Enemy
     Pointf momentum;
     Pointf aim;
     int serial{};
-    int head{};
     Kind kind{};
     float radius{};
     float speed{};
@@ -108,7 +108,7 @@ struct Fallen
     static constexpr int Fade = ticks(.62f);
     Pointf position;
     Pointf velocity;
-    int head{};
+    int fighter{};
     Kind kind{};
     bool right{};
     float height{};
@@ -247,9 +247,9 @@ private:
 class Combat
 {
 public:
-    Combat(Expedition expedition, const Table<Perk, int>& perks, const Battle::BattleAttackTagConfig& tags = {},
-        Techniques links = {});
+    Combat(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links = {});
 
+    const Catalog& catalog;
     Expedition expedition;
     ChessRunRandom random;
     Build build;
@@ -269,7 +269,7 @@ public:
     std::vector<Fallen> bodies;
     std::vector<Pickup> loot;
 
-    void spawn(Enemy enemy, int hp);
+    void spawn(Enemy enemy, int hp, Appearance look = {});
     void rout(Enemy& enemy);
     void beginStep();
     void advance();
@@ -335,7 +335,7 @@ private:
     int bodySequence_{};
     int still_{}, echoCasts_{}, twinCasts_{};
     int nextPill_{};
-    Battle::BattleAttackTagConfig tags_;
+    const Battle::BattleAttackTagConfig& tags_;
     bool deflected_{};
     std::vector<Missile> fragments_;
 };

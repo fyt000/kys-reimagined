@@ -81,9 +81,8 @@ struct March
 };
 }
 
-Game::Game(Expedition expedition, const Table<Perk, int>& perks, std::span<const int> heads,
-    const Battle::BattleAttackTagConfig& tags, Techniques links) :
-    fight_(expedition, perks, tags, std::move(links)), roster_(expedition.stage, heads)
+Game::Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links) :
+    fight_(expedition, perks, catalog, std::move(links)), roster_(catalog)
 {
     // The advance party leaves the east and west halls accessible. A second
     // detachment closes from farther out as the first one breaks.
@@ -117,16 +116,17 @@ const Enemy* Game::duel() const
 
 Opponent Game::opponent(const Enemy* current) const
 {
-    if (current && current->kind == Kind::Keeper) return {"守卷人", current->head, "擊敗守卷人，奪回殘卷。"};
+    if (current && current->kind == Kind::Keeper) return {"守卷人", current->unit->headId, "擊敗守卷人，奪回殘卷。"};
     if (current && current->kind == Kind::Elite)
-        return {current->faction().elite.name, current->head, current->faction().drill().eliteMove};
+        return {current->faction().elite.name, current->unit->headId, current->faction().drill().eliteMove};
     if (current ? current->kind == Kind::Boss : nextEncounter() == bossTime())
     {
         const auto& stage = Stages[id(fight_.expedition.stage)];
-        return {stage.boss, stage.bossHead, stage.danger};
+        return {stage.boss, fight_.catalog.bosses[id(fight_.expedition.stage)].head, stage.danger};
     }
-    const auto& sect = current ? current->faction() : Sects[id(championSect(fight_.expedition, nextEncounter()))];
-    return {sect.champion.name, sect.champion.head, ChampionHints[id(sect.style)]};
+    const int index = id(current ? current->sect : championSect(fight_.expedition, nextEncounter()));
+    const auto& sect = Sects[index];
+    return {sect.champion.name, fight_.catalog.garrisons[index].champion.head, ChampionHints[id(sect.style)]};
 }
 
 void Game::notify(Notice notice, Sect sect)
@@ -441,12 +441,11 @@ void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post)
     const float pace = (77 + progress * 52.f + stage * 3) * tier.speed * type.speed;
     const int power = std::max(1, int((type.power + stage + progress * 6) * tier.damage));
     const int serial = ++nextSerial_;
-    const int head = boss ? Stages[stage].bossHead :
-        kind == Kind::Champion ? Sects[id(sect)].champion.head : roster_.draw(sect, kind, f.random, post.captain == serial);
+    const auto look = boss ? f.catalog.bosses[stage] : roster_.draw(sect, kind, f.random, post.captain == serial);
     f.world.resolve(position, type.size, {});
-    f.spawn({.position = position, .serial = serial, .head = head, .kind = kind,
+    f.spawn({.position = position, .serial = serial, .kind = kind,
         .radius = type.size, .speed = pace, .power = power,
-        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .sect = sect, .post = post}, hp);
+        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .sect = sect, .post = post}, hp, look);
 }
 
 void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall)

@@ -95,21 +95,39 @@ def search(rows, roles, query, key):
     return result
 
 
+def inventory_icons(config_dir):
+    """Resolve inventory art with the same replacement and inheritance rules as ChessContentLoader."""
+    from tools.content.chess_yaml_data import load_items, load_yaml_file
+
+    items = {i: (item["名稱"], item["圖示ID"], item["練出武功ID"])
+             for i, item in load_items(config_dir).items()}
+    overrides = config_dir / "chess_equipment.yaml"
+    if not overrides.is_file():
+        return items
+    for equipment in load_yaml_file(overrides)["裝備列表"]:
+        i = equipment["裝備ID"]
+        name, icon, teaches = items.get(i, ("", None, -1))
+        # A named replacement becomes equipment even if the original item taught a skill.
+        if "名稱" in equipment:
+            name, teaches = equipment["名稱"], -1
+        items[i] = (name, equipment.get("圖示ID", icon), teaches)
+    return items
+
+
 def icon_search(game, query, key):
-    """I addresses an inventory drawing, M a move, and W a shared skill illustration."""
-    from tools.content.chess_yaml_data import load_items, load_magics
+    """I addresses an inventory entry, M a move, and W a shared skill illustration."""
+    from tools.content.chess_yaml_data import load_magics
 
     prefix, number = (key[1], int(key[2])) if key else ("", None)
     matches = []
     if not key or prefix == "i":
-        items = load_items(game / "config")
-        for i, item in sorted(items.items()):
+        for i, (name, icon, teaches) in sorted(inventory_icons(game / "config").items()):
             # Some legacy manuals include a hard line break in their display name.
-            name = "".join(item["名稱"].splitlines()).strip()
+            name = "".join(name.splitlines()).strip()
             selected = i == number if key else query in name.casefold()
             if selected:
-                matches.append(dict(id=f"I{i:03}", name=name, source=f"Items/{i:03}",
-                                    path=icon_path("item", i), teaches=item["練出武功ID"]))
+                matches.append(dict(id=f"I{i:03}", name=name, source=f"Items/{icon:03}", icon=icon,
+                                    path=icon_path("item", icon), teaches=teaches))
         if key:
             if not matches and (game / icon_path("item", number)).is_file():
                 matches.append(dict(id=f"I{number:03}", name="Library only", source=f"Items/{number:03}",

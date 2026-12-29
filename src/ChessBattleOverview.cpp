@@ -414,7 +414,7 @@ private:
                 if (item < 0) continue;
                 const auto rect = Layout::equipment(row, slot);
                 if (hovered(rect)) controlSurface(rect, { .hovered = true });
-                if (!loadedAsset("item", item, rect))
+                if (!loadedAsset("item", session_.content().itemIconId(item), rect))
                     asset("chess-preparation", iconId(slot == 0 ? Icon::Sword : Icon::Armor), rect, false, muted);
             }
         }
@@ -471,8 +471,8 @@ BattleAssetPreparation::BattleAssetPreparation(const ChessGameSession& session, 
         const auto& role = *session.content().role(unit.roleId);
         if (role.FighterID >= 0) fighters_.insert(fightTextureGroup(role.FighterID));
         if (role.HeadID >= 0) prefetch_->texture("head", role.HeadID);
-        if (unit.weaponItemId >= 0) prefetch_->texture("item", unit.weaponItemId);
-        if (unit.armorItemId >= 0) prefetch_->texture("item", unit.armorItemId);
+        if (unit.weaponItemId >= 0) prefetch_->texture("item", session.content().itemIconId(unit.weaponItemId));
+        if (unit.armorItemId >= 0) prefetch_->texture("item", session.content().itemIconId(unit.armorItemId));
     }
     for (const auto& learned : session.state().preparedBattle->obtainedNeigongIdsByTeam)
         for (const auto& skill : session.content().neigong())
@@ -523,8 +523,8 @@ void BattleAssetPreparation::prepare(const ChessGameSession& session, const Ches
     for (const auto& unit : analysis.units)
     {
         portraits.emplace("head", unit.headId);
-        if (unit.weaponItemId >= 0) portraits.emplace("item", unit.weaponItemId);
-        if (unit.armorItemId >= 0) portraits.emplace("item", unit.armorItemId);
+        if (unit.weaponItemId >= 0) portraits.emplace("item", session.content().itemIconId(unit.weaponItemId));
+        if (unit.armorItemId >= 0) portraits.emplace("item", session.content().itemIconId(unit.armorItemId));
         fighterIds.insert(unit.fighterId);
     }
     for (int side = 0; side < 2; ++side)

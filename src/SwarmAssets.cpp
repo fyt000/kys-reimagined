@@ -3,10 +3,8 @@
 #include "Audio.h"
 #include "BattleSceneRenderCommon.h"
 #include "BattleSceneRenderMath.h"
-#include "ChessMagicDefinition.h"
-#include "ChessRoleDefinition.h"
+#include "SwarmCatalog.h"
 #include "ScenePreloader.h"
-#include "SwarmEncounters.h"
 #include "TextureManager.h"
 
 #include <algorithm>
@@ -79,36 +77,20 @@ constexpr Table<Stage, Theme> Themes{{
         {palace(Palace::kLantern), palace(Palace::kLantern), palace(Palace::kMarbleTable2x2)}},
 }};
 
-int contactFrame(int count)
-{
-    return std::min(count - 1, std::max(1, count * 2 / 5));
-}
-
-std::set<int> selectFighter(Fighter& fighter, TextureGroup* group, bool full)
+std::set<int> selectFighter(Fighter& fighter, TextureGroup* group)
 {
     fighter.group = group;
     fighter.paired = !group->info_.fighterPairs.empty();
-    fighter.complete = full;
-    fighter.frames = BattleSceneRenderCommon::readBattleFightFramesForGroup(group);
-    fighter.style = BattleSceneRenderMath::firstAvailableRenderFightStyle(fighter.frames);
-    assert(fighter.style >= 0);
-    // Use the stored half of paired strips. Reflect the UVs and pivot together on the GPU.
+    fighter.complete = true;
+    fighter.layout = BattleSceneRenderCommon::readBattleFightLayout(group);
+    assert(fighter.layout.resolve(-1) >= 0);
+    // Only stored facings need uploading. Reflect the UVs and pivot together on the GPU.
     std::set<int> selection;
     const int facings = fighter.paired ? 2 : 4;
     int start{};
-    for (int style = 0; style < 5; ++style)
+    for (const int count : fighter.layout.counts)
     {
-        const int count = fighter.frames[style];
-        if (!count) continue;
-        for (int direction = 0; direction < facings; ++direction)
-        {
-            const int first = start + direction * count;
-            selection.insert(first);
-            selection.insert(first + contactFrame(count));
-            if (full)
-                for (int i = 0; i < count; ++i) selection.insert(first + i);
-        }
-        if (!full) break;
+        for (int i = 0; i < count * facings; ++i) selection.insert(start + i);
         start += count * 4;
     }
     return selection;
@@ -117,35 +99,33 @@ std::set<int> selectFighter(Fighter& fighter, TextureGroup* group, bool full)
 
 Fighter::Pose Fighter::pose(Pointf facing, float phase, int requestedStyle) const
 {
-    const int action = complete && requestedStyle >= 0
-        ? BattleSceneRenderMath::resolveRenderFightStyle(frames, requestedStyle) : style;
-    const int count = frames[action];
-    int frame{};
-    if (phase >= 0)
-        frame = complete ? std::min(count - 1, int(phase * count)) : contactFrame(count);
+    const int action = complete ? layout.resolve(phase >= 0 ? requestedStyle : -1) : 0;
+    const int count = layout.counts[action];
+    const int frame = phase < 0 ? 0 : complete ? std::min(count - 1, int(phase * count)) : 1;
     if (!facing.x && !facing.y) facing = {1, 1};
     const bool flip = paired && realTowardsToFaceTowards(facing) >= Towards_LeftUp;
     if (flip) facing.x = std::max(.001f, -facing.x);
-    const int pic = BattleSceneRenderMath::calRenderUnitPic(frames, facing, action, frame);
+    const int pic = BattleSceneRenderMath::calRenderUnitPic(layout, facing, action, frame);
     return {group->group_[first + pic]->atGameScale(), flip, scale};
 }
 
-void Assets::menu(LoadQueue& queue)
+void Assets::menu(LoadQueue& queue, const Catalog& content)
 {
-    queue.useCompactBattleArt();
     queue.addTexture("群俠劫", "swarm", 0, LoadPolicy::Required);
     queue.addTextureGroup("秘境畫卷", "chess-stage-strips", LoadPolicy::Required);
-    for (const auto& hero : Heroes) queue.addTexture("俠客", "head", hero.head, LoadPolicy::Required);
-    for (const auto& stage : Stages) queue.addTexture("夢主", "head", stage.bossHead, LoadPolicy::Required);
-    std::set<int> icons{0, 5, 12, 18, 23, 28, 31, 69, 85, 144, 194};
-    for (const auto& art : Arts) icons.insert(art.icon);
-    for (const auto& entry : Manuals) icons.insert(entry.item);
-    for (const auto& entry : Relics) icons.insert(entry.item);
-    for (const auto& perk : Perks) icons.insert(perk.icon);
-    for (const auto& gear : Equipment) icons.insert(gear.item);
-    for (const auto& relic : Artifacts) icons.insert(relic.icon);
-    for (const auto& trait : Traits) icons.insert(trait.icon);
-    for (int item : icons) queue.addTexture("武學與珍寶", "item", item, LoadPolicy::Required);
+    for (const auto& hero : content.heroes) queue.addTexture("俠客", "head", hero.head, LoadPolicy::Required);
+    for (const auto& boss : content.bosses) queue.addTexture("夢主", "head", boss.head, LoadPolicy::Required);
+    std::set<int> skills, items;
+    for (int i = 0; i < id(Art::Count); ++i) skills.insert(content.move(Art(i)).IconID);
+    for (int i = 0; i < id(InnerSkill::Count); ++i) skills.insert(content.inner(InnerSkill(i)).IconID);
+    for (int i = 0; i < id(Counter::Count); ++i) skills.insert(content.counter(Counter(i)).IconID);
+    for (const auto& entry : Relics) items.insert(content.item(entry.item).iconId);
+    for (const auto& perk : Perks) items.insert(content.item(perk.icon).iconId);
+    for (const auto& gear : Equipment) items.insert(content.item(gear.item).iconId);
+    for (const auto& artifact : Artifacts) items.insert(content.item(artifact.icon).iconId);
+    for (int i = 0; i < id(Trait::Count); ++i) skills.insert(content.traitSkill(Trait(i)).IconID);
+    for (int icon : skills) queue.addTexture("武學與內功", "chess-magic-icons", icon, LoadPolicy::Required);
+    for (int item : items) queue.addTexture("行裝與珍寶", "item", item, LoadPolicy::Required);
     queue.flushAtlas();
 }
 
@@ -185,7 +165,7 @@ BiomeKitSpriteRef Assets::wall(House house, int ports) const
     return sect(SectArt::kWhiteWallBase + ports);
 }
 
-void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expedition expedition)
+void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedition)
 {
     queue.useCompactBattleArt();
     stage_ = expedition.stage;
@@ -241,31 +221,29 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
     for (const auto& [pack, sprites] : required)
         queue.addTextureGroup("秘境山水", biomeKitTextureGroup(pack), LoadPolicy::Required, {}, sprites);
 
-    std::set<int> roster;
-    for (const auto& [key, role] : content.roles()) roster.insert(role.HeadID);
-    const int hero = Heroes[id(expedition.hero)].head;
-    const int boss = Stages[id(stage_)].bossHead;
+    const int hero = content.heroes[id(expedition.hero)].fighter;
+    const int boss = content.bosses[id(stage_)].fighter;
     for (const auto sect : Territories[id(stage_)].factions())
     {
-        const auto& info = Sects[id(sect)];
+        const auto& info = content.garrisons[id(sect)];
         queue.addTexture("精銳", "head", info.elite.head, LoadPolicy::Required);
         queue.addTexture("強敵", "head", info.champion.head, LoadPolicy::Required);
     }
-    fighters_.resize(*roster.rbegin() + 1);
+    fighters_.resize(std::ranges::max(content.cast, {}, &Appearance::fighter).fighter + 1);
     // One request for the calibrated cast. The active hero and boss need their complete animation strips.
     queue.addTextureGroup("墨影身法", "fight/swarm", LoadPolicy::Required, {}, std::nullopt,
-        [this, roster, hero, boss](TextureGroup* group) {
+        [this, hero, boss](TextureGroup* group) {
             std::istringstream input(group->getFileContent("cast.txt"));
             std::set<int> frames;
-            int head, first, facings, left, right;
+            int bank, first, facings, left, right;
             float scale;
-            while (input >> head >> first >> facings >> scale >> left >> right)
+            while (input >> bank >> first >> facings >> scale >> left >> right)
             {
-                if (!roster.contains(head)) continue;
-                auto& fighter = fighters_[head];
-                if (head != hero && head != boss)
+                if (bank >= int(fighters_.size())) continue;
+                auto& fighter = fighters_[bank];
+                if (bank != hero && bank != boss)
                 {
-                    fighter = {.group = group, .frames = {2}, .first = first, .scale = scale, .paired = facings == 2};
+                    fighter = {.group = group, .layout = {.counts = {2}}, .first = first, .scale = scale, .paired = facings == 2};
                     for (int i = 0; i < 2 * facings; ++i) frames.insert(first + i);
                 }
                 for (int index : {left, right})
@@ -314,28 +292,23 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
     constexpr Table<Stage, int> incoming{309, 461, 249, 309, 309, 461};
     technique(incoming[id(stage_)], hostile_);
     std::set<int> sounds{1, 12};
-    const auto magicLook = [&](int skill, Technique& look, bool wave) {
-        const auto& magic = content.magics().at(skill);
+    const auto magicLook = [&](const ChessMagicDefinition& magic, Technique& look, bool wave) {
         look.style = magic.MagicType;
         look.sound = magic.AttackSoundID;
         sounds.insert(look.sound);
         technique(magic.BattleVisualEffectID, look, wave);
     };
-    for (int i = 0; i < id(Art::Count); ++i) magicLook(Arts[i].magic, techniques_[i], false);
-    for (int i = 0; i < id(Counter::Count); ++i) magicLook(Counters[i].magic, counters_[i], true);
+    for (int i = 0; i < id(Art::Count); ++i) magicLook(content.move(Art(i)), techniques_[i], false);
+    for (int i = 0; i < id(Counter::Count); ++i) magicLook(content.counter(Counter(i)), counters_[i], true);
     for (int sound : sounds) queue.addBattleAudio("出招音效", BattleAudio::Attack, sound);
     queue.addBattleAudio("命中音效", BattleAudio::Effect, 12);
     queue.addBattleAudio("升級音效", BattleAudio::Effect, 72);
-    queue.add("整備群俠", [this, roster = std::move(roster), hero, boss, required = std::move(required)]
-        (LoadQueue& loads) -> UiTask<void> {
-        for (int head : roster)
-        {
-            if (fighters_[head].group) continue;
-            const bool full = head == hero || head == boss;
-            const auto policy = full ? LoadPolicy::Required : LoadPolicy::AllowMissing;
-            loads.addTextureGroup("群俠身法", std::format("fight/fight{:03}", head), policy, {}, std::nullopt,
-                [this, head, full](TextureGroup* group) { return selectFighter(fighters_[head], group, full); });
-        }
+    for (int bank : {hero, boss})
+        queue.addTextureGroup("群俠身法", std::format("fight/fight{:03}", bank), LoadPolicy::Required, {}, std::nullopt,
+            [this, bank](TextureGroup* group) { return selectFighter(fighters_[bank], group); });
+    queue.add("整備群俠", [this, &content, required = std::move(required)](LoadQueue& loads) -> UiTask<void> {
+        for (const auto& actor : content.cast)
+            if (!fighters_[actor.fighter].group) loads.fail(std::format("fight/swarm#{}", actor.fighter));
         for (const auto& [pack, sprites] : required)
             packs_[pack] = TextureManager::getInstance()->getTextureGroup(biomeKitTextureGroup(pack));
         const auto& palette = theme();
@@ -344,12 +317,6 @@ void Assets::prepare(LoadQueue& queue, const ChessGameContent& content, Expediti
         for (int i = 0; i < int(pathTiles_.size()); ++i)
             pathTiles_[i] = sprite({palette.path.pack, palette.path.spriteId + i});
         loads.flushAtlas();
-        loads.add("列陣", [this](LoadQueue&) -> UiTask<void> {
-            // The role catalog includes a metadata-only legacy pack. Only published appearances can spawn.
-            for (int head = 0; head < int(fighters_.size()); ++head)
-                if (fighters_[head].group) heads_.push_back(head);
-            co_return;
-        });
         co_return;
     });
 }
