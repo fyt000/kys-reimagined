@@ -53,6 +53,7 @@ public:
         onBack(resultAction(chart.pinned()));
         onShortcut(SDLK_M, resultAction(chart.pinned()));
         onShortcut(SDL_GAMEPAD_BUTTON_BACK, resultAction(chart.pinned()));
+        hint_ = stageMap(fight_.expedition.stage).hint;
         const auto next = fight_.expedition.legacy.nextArtifact();
         if (next != Artifact::Count && !game.owns(next)) hint_ = artifactHint(game);
         const auto player = fight_.player.position;
@@ -66,6 +67,7 @@ public:
         });
         for (const auto& site : fight_.world.sites())
         {
+            if (site.visited) ++visits_[id(site.source)];
             if (!chart_.discovered(site)) continue;
             auto* dot = addChild<UiRegion>();
             dot->onClick(resultAction(&site));
@@ -95,13 +97,14 @@ public:
 private:
     Chart& chart_;
     const Combat& fight_;
-    const char* hint_ = "在圖中點選圖示，即可在戰場上追蹤方位。";
+    const char* hint_{};
     static constexpr UiRect Map{98, 109, 748, 483};
     float scale_{}, otherScale_{};
     UiRegion* zoom_{};
     struct Target { UiRegion* control{}; const Landmark* site{}; };
     std::vector<Target> icons_;
     Table<Source, Target> rows_{};
+    Table<Source, int> visits_{};
 
     void placeIcons()
     {
@@ -125,6 +128,9 @@ private:
         symbol(Icon::Map, {881, 65, 25, 25});
         label("尋訪奇遇", 22, 919, 67, gold);
         label("標記已探明的最近一處", 16, 881, 104, muted);
+        // Keep the compass outside the chart so a distant clue cannot cover it.
+        symbol(Icon::Up, {639, 69, 16, 16}, gold);
+        label("北", 16, 659, 68, gold);
         controlButton(zoom_->bounds(), scale_ > otherScale_ ? "眺望" : "近覽", 17, zoom_->interaction(), Icon::Search, gold, 19);
         chart_.draw(Map, scale_, true);
         for (int i = 1; i < id(Source::Count); ++i)
@@ -146,11 +152,10 @@ private:
             }
             else
             {
-                const bool visited = (type == Source::Scroll && fight_.world.scroll().visited) ||
-                    (type == Source::Shrine && fight_.world.shrine().visited) ||
-                    (type == Source::Courier && fight_.world.post().visited);
-                label(visited ? "已尋訪" : type == Source::Scroll || type == Source::Shrine ? "尚無線索" : "尚未探明",
-                    16, box.x+182, box.y+11, muted);
+                // Report completed visits without giving away how many more sites exist.
+                const auto status = visits_[i] ? std::format("已訪 {} 處", visits_[i]) :
+                    type == Source::Scroll || type == Source::Shrine ? "尚無線索" : "尚未探明";
+                label(status, 16, box.x+182, box.y+11, muted);
             }
         }
         for (const auto& [control, site] : icons_)
@@ -208,9 +213,10 @@ float Chart::routeScale(UiRect frame) const
 
 Color Chart::terrainColor(Pointf p) const
 {
-    if (std::max(std::abs(p.x),std::abs(p.y)) >= World::Extent) return {10, 16, 22, 255};
     const auto& world = game_.fight().world;
     const auto tile = World::grid(p);
+    if (world.barrier(tile.x,tile.y)) return {206, 178, 120, 255};
+    if (!world.contains(p)) return {10, 16, 22, 255};
     const auto kind = world.surface(tile.x, tile.y);
     if (kind == Surface::Pond)
     {
@@ -334,7 +340,7 @@ void Chart::drawRooms(UiRect frame, float scale, Pointf player) const
     for (const auto& room : f.world.rooms())
     {
         const auto& site = f.world.sites()[room.site];
-        if (!sight_.known(site.position)) continue;
+        if (!site.seen) continue;
         const auto pos = room.center-player;
         if (!UiGeometry::inset(frame, -int(300*scale)).contains(project(frame,scale,pos))) continue;
         // A discovered hall keeps its outline, including both entrances, when its
@@ -354,7 +360,7 @@ bool Chart::discovered(const Landmark& site) const
         !game_.fight().expedition.legacy.owns(Artifact::Map)) return false;
     if (site.source == Source::Map || site.source == Source::Scroll || site.source == Source::Shrine) return true;
     const bool compass = game_.owns(Artifact::Compass) && (site.source == Source::Arsenal || site.source == Source::Courier);
-    return sight_.known(site.position) || (compass && lengthSquared(site.position-game_.fight().player.position) <= 2400*2400);
+    return site.seen || (compass && lengthSquared(site.position-game_.fight().player.position) <= 1200*1200);
 }
 
 UiPoint Chart::project(UiRect frame, float scale, Pointf offset)
@@ -374,16 +380,7 @@ const Landmark* Chart::target() const
     if (!game_.owns(Artifact::Map)) return &f.world.surveyTarget();
     if (f.world.shrineOpen() && !f.world.shrine().visited) return &f.world.shrine();
     if (f.world.scrollKnown() && !f.world.scroll().visited) return &f.world.scroll();
-    const Landmark* nearest{};
-    float best = float(World::Extent)*World::Extent*8;
-    for (const auto& site : f.world.sites())
-    {
-        const float distance = lengthSquared(site.position-f.player.position);
-        if (distance >= best || !discovered(site)) continue;
-        best = distance;
-        nearest = &site;
-    }
-    return nearest;
+    return nullptr;
 }
 
 void Chart::drawEnemies(Layer& layer, UiRect frame, float scale, bool expanded, FrameSample sample)
@@ -510,8 +507,6 @@ void Chart::draw(UiRect frame, float scale, bool expanded, FrameSample sample)
     const int tick = expanded ? 15 : 6;
     if (expanded)
     {
-        symbol(Icon::Up, {frame.x+23, frame.y+18, 16, 16}, gold);
-        label("北", 16, frame.x+23, frame.y+36, gold);
         const int units = scale > .29f ? 5 : scale > .11f ? 10 : scale > .05f ? 25 : 50;
         const int length = int(scale*units*36);
         const int x = frame.x+22, y = frame.y+frame.h-22;

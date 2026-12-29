@@ -212,7 +212,7 @@ TEST_CASE("Court and gate patrols respect discovery, occupancy and one-time aler
             CHECK(alerts == 1);
             CHECK(it->alerted);
             CHECK_FALSE(world.alert(visitor));
-            CHECK(world.visit(it->position) == source);
+            CHECK(world.visit(it->position) == &*it);
             CHECK_FALSE(world.outpost(it->position, 5));
         }
     }
@@ -481,20 +481,21 @@ TEST_CASE("The encounter bar follows the active fight when several officers over
 
 TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world boundary", "[swarm][encounters][slow][stress]")
 {
-    const Expedition trip{.stage = Stage::Summit, .tier = Tier::Abyss, .seed = 123};
+    const Expedition trip{.stage = Stage::Peach, .tier = Tier::Abyss, .seed = 123};
     TestGame a(trip), b(trip);
     for (auto* game : {&a,&b})
     {
         auto& f = const_cast<Combat&>(game->fight());
-        f.player.position = {World::Extent-15, -World::Extent+15};
+        const auto extent = float(f.world.extent());
+        f.player.position = {extent-15, -extent+15};
         f.player.cooldown.fill(ticks(100));
         f.player.unit->invincible = ticks(100);
         f.frame = ticks(7)-1;
         step(*game);
         for (const auto& e : f.crowd.enemies)
         {
-            CHECK(std::abs(e.position.x)+e.radius <= World::Extent);
-            CHECK(std::abs(e.position.y)+e.radius <= World::Extent);
+            CHECK(std::abs(e.position.x)+e.radius <= extent);
+            CHECK(std::abs(e.position.y)+e.radius <= extent);
             CHECK(lengthSquared(e.position-f.player.position) > 340*340);
             if (e.serial <= 12) CHECK(lengthSquared(e.previous-e.position) == 0);
         }

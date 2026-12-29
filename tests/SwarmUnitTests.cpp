@@ -280,12 +280,18 @@ TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpol
     CHECK(lengthSquared(half.position(returned)-returned.position) == 0);
 }
 
-TEST_CASE("Swarm worlds are seeded and discoverable, with solid props clear of landmarks", "[swarm][map]")
+TEST_CASE("The Bamboo survey and its landmarks remain accessible across run seeds", "[swarm][map]")
 {
-    World a({.seed = 31}), b({.seed = 31}), c({.seed = 32});
-    REQUIRE(a.sites().size() > 150);
+    World a({.seed = 31}), b({.seed = 32});
+    REQUIRE(a.sites().size() < 20);
     REQUIRE(a.sites().size() == b.sites().size());
-    CHECK(a.sites()[6].position.x != c.sites()[6].position.x);
+    REQUIRE_FALSE(a.visit(a.map().position));
+    for (auto source : {Source::Stele, Source::Spring, Source::Map})
+    {
+        const auto& goal = a.surveyTarget();
+        CHECK(goal.source == source);
+        CHECK(a.visit(goal.position) == &goal);
+    }
     std::set<Source> kinds;
     for (int i = 0; i < int(a.sites().size()); ++i)
     {
@@ -296,22 +302,23 @@ TEST_CASE("Swarm worlds are seeded and discoverable, with solid props clear of l
         auto position = site.position;
         a.resolve(position, 13, {1, 0});
         CHECK(lengthSquared(position - site.position) == 0);
+        if (site.visited) continue;
         if (site.source == Source::Shrine)
         {
             CHECK_FALSE(a.visit(position));
-            CHECK(a.nearest(position) != &site);
+            CHECK_FALSE(a.marked(site,false));
             a.openShrine();
-            CHECK(a.nearest(position) == &site);
+            CHECK(a.marked(site,false));
         }
-        CHECK(a.visit(position) == site.source);
+        CHECK(a.visit(position) == &site);
         CHECK_FALSE(a.visit(position));
     }
     CHECK(kinds.size() == id(Source::Count)-1);
-    CHECK(a.nearest({}) == nullptr);
+    CHECK(std::ranges::all_of(a.sites(), &Landmark::visited));
     Pointf position{30000, -30000};
     a.resolve(position, 13, {});
-    CHECK(position.x == World::Extent - 13);
-    CHECK(position.y == -World::Extent + 13);
+    CHECK(position.x == a.extent() - 13);
+    CHECK(position.y == -a.extent() + 13);
 }
 
 TEST_CASE("A single hidden archive per Swarm stage can be found by clue or proximity", "[swarm][map][slow]")
@@ -329,26 +336,274 @@ TEST_CASE("A single hidden archive per Swarm stage can be found by clue or proxi
         CHECK(scroll.position.norm() > World::RevealRange);
         const auto stone = std::ranges::find(world.sites(), Source::Stele, &Landmark::source);
         REQUIRE(stone != world.sites().end());
-        CHECK(world.visit(stone->position) == Source::Stele);
+        CHECK(world.visit(stone->position) == &*stone);
         CHECK(world.marked(scroll, false));
-        CHECK(world.visit(scroll.position) == Source::Scroll);
+        CHECK(world.visit(scroll.position) == &scroll);
         CHECK_FALSE(world.marked(scroll, false));
         CHECK_FALSE(world.visit(scroll.position));
 
-        CHECK_FALSE(nearby.visit(scroll.position + Pointf{300, 0}));
+        const auto& hall = nearby.rooms()[nearby.scroll().room];
+        const auto along = direction(hall.door(1)-hall.center);
+        const auto across = direction(hall.sideDoor ? World::tile(1,0) : World::tile(0,1));
+        CHECK_FALSE(nearby.visit(hall.center+along*(World::RevealRange+20)));
+        CHECK_FALSE(nearby.scrollKnown());
+        CHECK_FALSE(nearby.visit(hall.center+across*260));
+        CHECK_FALSE(nearby.scrollKnown());
+        CHECK_FALSE(nearby.visit(hall.center+along*260));
         CHECK(nearby.scrollKnown());
         const auto drum = std::ranges::find(nearby.sites(), Source::Drum, &Landmark::source);
         REQUIRE(drum != nearby.sites().end());
         CHECK_FALSE(nearby.visit(drum->position, true));
-        CHECK(nearby.nearest(drum->position, true) != &*drum);
-        CHECK(nearby.visit(drum->position) == Source::Drum);
+        CHECK_FALSE(nearby.marked(*drum, true));
+        CHECK(nearby.visit(drum->position) == &*drum);
+    }
+}
+
+TEST_CASE("SWARM stages keep their geography and garrisons when the painting changes", "[swarm][map][slow]")
+{
+    std::set<int> sizes;
+    for (int i = 0; i < id(Stage::Count); ++i)
+    {
+        CAPTURE(i);
+        World first({.stage = Stage(i), .seed = 5}), again({.stage = Stage(i), .seed = 519});
+        REQUIRE(first.sites().size() == again.sites().size());
+        REQUIRE(first.rooms().size() == again.rooms().size());
+        REQUIRE(first.sites().size() <= 36);
+        CHECK(first.enclosed() == (i >= id(Stage::Summit)));
+        CHECK(first.post().position.x < 0);
+        CHECK(first.post().position.y < 0);
+        CHECK_FALSE(first.visit({}));
+        CHECK(std::ranges::none_of(first.sites(), &Landmark::seen));
+        sizes.insert(first.extent());
+        Table<Source,int> counts{};
+        int nearby{};
+        for (std::size_t j = 0; j < first.sites().size(); ++j)
+        {
+            const auto& a = first.sites()[j];
+            const auto& b = again.sites()[j];
+            ++counts[id(a.source)];
+            nearby += lengthSquared(a.position) < 900*900;
+            CHECK(a.source == b.source);
+            CHECK(lengthSquared(a.position-b.position) == 0);
+            CHECK(a.specialty == b.specialty);
+            CHECK((a.specialty != Suit::Count) == (a.source == Source::Arsenal));
+            CHECK(a.treasure == b.treasure);
+            if (a.treasure != Relic::Count) CHECK(a.source == Source::Chest);
+            CHECK(a.sect == b.sect);
+            CHECK(a.room == b.room);
+            if (a.room >= 0)
+            {
+                const auto& hall = first.rooms()[a.room];
+                for (const int side : {-1,1})
+                {
+                    CHECK(lengthSquared(hall.door(side)-again.rooms()[a.room].door(side)) == 0);
+                    CHECK_FALSE(first.wallAt(hall.door(side),33));
+                }
+            }
+        }
+        CHECK(nearby <= (i == id(Stage::Bamboo) ? 2 : 0));
+        for (int type = 1; type < id(Source::Count); ++type)
+        {
+            CAPTURE(type);
+            CHECK(counts[type] >= 1);
+            if (isChallenge(Source(type)) || Source(type) == Source::Scroll || Source(type) == Source::Shrine ||
+                Source(type) == Source::Courier || Source(type) == Source::Map) CHECK(counts[type] == 1);
+        }
+        for (int j = 0; j < 3; ++j)
+        {
+            const auto& camp = first.camps()[j];
+            REQUIRE(camp.name);
+            CHECK(camp.sect == Territories[i].factions()[j]);
+            CHECK(lengthSquared(camp.position-again.camps()[j].position) == 0);
+            CHECK_FALSE(first.enterCamp(camp.position + Pointf{520,0}));
+            CHECK(first.enterCamp(camp.position + Pointf{470,0}) == &camp);
+            CHECK(first.localCamp(camp.position) == &camp);
+            CHECK_FALSE(first.enterCamp(camp.position));
+        }
+    }
+    CHECK(sizes.size() >= 6);
+    CHECK(*sizes.rbegin() > 2*10240);
+}
+
+TEST_CASE("Every SWARM landmark and patrol is reachable through the physical map", "[swarm][map][slow]")
+{
+    // Walk the actual collision mesh, independently of the road plans. The
+    // stride is smaller than a wall plus the player's diameter, so no crossing
+    // can skip a locked edge. Treat solid props as obstacles too.
+    constexpr int stride = 40;
+    static_assert(2*Player::Radius+24 > stride);
+    for (int i = 0; i < id(Stage::Count); ++i)
+    {
+        CAPTURE(i);
+        World world({.stage = Stage(i), .seed = 31});
+        const int middle = world.extent()/stride, width = middle*2+1;
+        std::vector<int> distance(width*width, -1);
+        const int origin = middle*width+middle;
+        std::vector<int> pending{origin};
+        distance[origin] = 0;
+        for (std::size_t j = 0; j < pending.size(); ++j)
+        {
+            const int at = pending[j];
+            for (int next : {at-1,at+1,at-width,at+width})
+            {
+                if (distance[next] != -1) continue;
+                distance[next] = -2;
+                const Pointf p{float((next%width-middle)*stride),float((next/width-middle)*stride)};
+                auto placed = p;
+                world.resolve(placed,Player::Radius,{});
+                if (lengthSquared(placed-p) > .0001f) continue;
+                if (!world.contains(p)) FAIL("Leak at " << p.x << ", " << p.y);
+                distance[next] = distance[at]+1;
+                pending.push_back(next);
+            }
+        }
+        const auto walk = [&](Pointf p) {
+            const int x = middle + int(std::round(p.x/stride)), y = middle + int(std::round(p.y/stride));
+            const int steps = distance[y*width+x];
+            CAPTURE(p.x,p.y);
+            REQUIRE(steps > 0);
+            return steps * stride;
+        };
+        for (const auto& site : world.sites())
+        {
+            CAPTURE(site.source);
+            CHECK(walk(site.position) < Stages[i].seconds*152);
+        }
+        for (const auto& camp : world.camps()) CHECK(walk(camp.position) > 0);
+        if (i == id(Stage::Temple))
+        {
+            CHECK(walk(world.scroll().position) > 20000);
+            CHECK(walk(world.scroll().position) > world.scroll().position.norm()*1.4f);
+        }
+    }
+}
+
+TEST_CASE("SWARM patrols enter at a fixed camp and the local arsenal stocks a fixed set", "[swarm][map][encounters]")
+{
+    for (auto seed : {9u, 833u})
+    {
+        TestGame game({.stage = Stage::Palace, .seed = seed});
+        auto& f = game.combat();
+        const auto& camp = f.world.camps()[0];
+        f.player.position = camp.position + Pointf{350,0};
+        f.frame = 7;
+        f.player.cooldown.fill(ticks(2));
+        const auto last = f.crowd.enemies.back().serial;
+        game.tick({});
+        REQUIRE(camp.alerted);
+        REQUIRE(game.localFaction() == camp.sect);
+        const auto first = std::ranges::find(f.crowd.enemies,last+1,&Enemy::serial);
+        REQUIRE(first != f.crowd.enemies.end());
+        CHECK(first->sect == camp.sect);
+        CHECK(first->kind == Sects[id(camp.sect)].drill().point);
+        CHECK(lengthSquared(first->previous-camp.position) == 0);
+        const auto& arsenal = *std::ranges::find(f.world.sites(),Source::Arsenal,&Landmark::source);
+        f.player.position = arsenal.position;
+        game.tick({});
+        REQUIRE(game.offer());
+        REQUIRE(game.offer()->source == Source::Arsenal);
+        for (int slot = 0; slot < id(Slot::Count); ++slot)
+            CHECK(game.offer()->cards[slot].key == id(pieceOf(arsenal.specialty,Slot(slot))));
+        REQUIRE(game.reroll());
+        for (const auto& card : game.offer()->cards) CHECK(suitOf(Gear(card.key)) != arsenal.specialty);
+    }
+}
+
+TEST_CASE("Each SWARM stage has one signature treasure in a fixed chest", "[swarm][map][build]")
+{
+    std::set<Relic> treasures;
+    for (int i = 0; i < id(Stage::Count); ++i)
+    {
+        CAPTURE(i);
+        TestGame game({.stage = Stage(i), .seed = unsigned(800+i)});
+        auto& f = game.combat();
+        const auto& sites = f.world.sites();
+        const auto special = [](const Landmark& site) { return site.treasure != Relic::Count; };
+        REQUIRE(std::ranges::count_if(sites, special) == 1);
+        const auto& chest = *std::ranges::find_if(sites, special);
+        REQUIRE_FALSE(f.world.treasureGates().empty());
+        for (const auto& gate : f.world.treasureGates())
+        {
+            const auto mid = (gate[0]+gate[1])*.5f;
+            CHECK(f.world.trail(mid) > .9f);
+            CHECK_FALSE(f.world.wallAt(mid, Player::Radius));
+            CHECK(lengthSquared(mid-chest.position) > World::RevealRange*World::RevealRange);
+        }
+        CHECK(treasures.insert(chest.treasure).second);
+        f.player.position = chest.position;
+        game.tick({});
+        REQUIRE(game.offer());
+        REQUIRE(game.offer()->source == Source::Chest);
+        const Choice treasure{Gift::Treasure,id(chest.treasure)};
+        CHECK(game.offer()->cards.front() == treasure);
+        CHECK(std::ranges::count(game.offer()->cards, treasure) == 1);
+        REQUIRE(game.reroll());
+        CHECK_FALSE(std::ranges::contains(game.offer()->cards, treasure));
+    }
+}
+
+TEST_CASE("SWARM signature offers obey collection, banishment and slot limits", "[swarm][map][build]")
+{
+    KysChess::ChessRunRandom rng(91);
+    Build build(Hero::Wanderer, {});
+    const auto chest = [&](Relic relic) { return build.draw(rng, Source::Chest, relic); };
+    const auto excluded = [&](Relic relic) {
+        const Choice item{Gift::Treasure, id(relic)};
+        CHECK_FALSE(std::ranges::contains(chest(relic).cards, item));
+    };
+    excluded(Relic::Key);
+    auto offer = chest(Relic::Snow);
+    REQUIRE(build.banish(rng, offer, 0));
+    excluded(Relic::Snow);
+    build.take(chest(Relic::Jade).cards.front());
+    excluded(Relic::Jade);
+    while (build.relicCount() < RelicLimit)
+    {
+        const auto card = chest(Relic::Bow).cards.front();
+        REQUIRE(card.gift == Gift::Treasure);
+        build.take(card);
+    }
+    CHECK(chest(Relic::Gourd).cards.front().gift == Gift::Power);
+    build.take({Gift::Gear, id(pieceOf(Suit::Iron,Slot(0))), GearMax});
+    const auto stock = build.equipment(rng, Source::Arsenal, 1, Suit::Iron);
+    CHECK(suitOf(Gear(stock.cards.front().key)) != Suit::Iron);
+}
+
+TEST_CASE("SWARM waves arrive inside maze walls even at a dead end", "[swarm][map][encounters]")
+{
+    for (int i = id(Stage::Summit); i < id(Stage::Count); ++i)
+    {
+        CAPTURE(i);
+        World world({.stage = Stage(i), .seed = 31});
+        const auto& plan = stageMap(Stage(i));
+        const auto& room = world.rooms()[world.scroll().room];
+        const auto corner = room.center + World::tile(-plan.pitch/2+3, -plan.pitch/2+3);
+        for (auto from : {Pointf{}, room.center, corner})
+        {
+            world.resolve(from, Player::Radius, {});
+            REQUIRE(world.contains(from));
+            world.routeTo(from);
+            for (int bearing = 0; bearing < 24; ++bearing)
+            {
+                const auto offset = polar(bearing * .261799388f);
+                for (float range : {416.f, 870.f, 1250.f})
+                {
+                    auto entry = world.arrival(from, from + offset*range);
+                    world.resolve(entry, 30, {});
+                    CAPTURE(from.x,from.y,bearing,range,entry.x,entry.y);
+                    REQUIRE(world.contains(entry));
+                    REQUIRE_FALSE(world.wallAt(entry, 29));
+                    CHECK((entry-from).norm() > range-80);
+                }
+            }
+        }
     }
 }
 
 TEST_CASE("Swarm uses the connected subscene footprint for its floor, walls and both doors", "[swarm][map]")
 {
     World world({.stage = Stage::Bamboo, .seed = 124});
-    REQUIRE(world.rooms().size() > 50);
+    REQUIRE(world.rooms().size() >= 4);
     bool bothOrientations[2]{};
     bool wider{};
     for (const auto& room : world.rooms())
@@ -449,7 +704,7 @@ TEST_CASE("Swarm fog, incoming shots and moving lights share subscene occlusion"
     for (int i = 0; i < 56; ++i) f.advance();
     CHECK(f.player.unit->vitals.hp == f.build.stats().life-20);
 
-    const Pointf distant{8496, -8862};
+    const Pointf distant{float(f.world.extent()-64), float(-f.world.extent()+60)};
     sight.update(f.world, distant, {}, true);
     CHECK(sight.visible(distant));
     CHECK_FALSE(sight.visible(eye));
@@ -722,17 +977,10 @@ TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[s
         const Appearance look{e.unit->realRoleId, e.unit->headId, e.unit->fighterId};
         CHECK(std::ranges::contains(ranks, look));
     }
-    for (int i = 0; i < 240; ++i)
-    {
-        const Input input{{1, .33f}, i == 0};
-        a.tick(input);
-        b.tick(input);
-    }
-    REQUIRE(a.offer());
-    REQUIRE(b.offer());
-    CHECK(a.fight().frame < 240);
+    a.approachChest();
+    b.approachChest();
+    CHECK(a.fight().frame < ticks(3));
     CHECK(a.fight().player.dashDelay > 0);
-    CHECK(a.offer()->source == Source::Chest);
     CHECK(a.offer()->cards == b.offer()->cards);
     const int frame = a.fight().frame;
     a.tick({});
@@ -1092,6 +1340,8 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
     perks.fill(2);
     TestGame game({.seed = 124}, perks);
     const auto& f = game.fight();
+    const auto& stele = f.world.surveyTarget();
+    REQUIRE(stele.source == Source::Stele);
     const auto score = [&](Choice card) {
         if (card.gift == Gift::Inner)
         {
@@ -1129,9 +1379,11 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
                 move += away * ((128 - distance) / (56 * distance));
             if (distance < 52) crowded = true;
         }
+        if (!stele.visited) move = stele.position - f.player.position;
         game.tick({move, f.player.lastWound && f.frame - f.player.lastWound == 35,
             f.player.held != Counter::Count, crowded && !f.player.guardDelay});
     }
+    CHECK(stele.visited);
     CHECK(f.returns > 0);
     CHECK(f.record.champions == (game.bossTime()-ChampionCutoff)/ChampionInterval);
     CHECK(phases.size() == 3);

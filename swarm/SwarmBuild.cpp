@@ -261,9 +261,9 @@ void Build::take(Choice choice)
     recalculate();
 }
 
-Offer Build::draw(ChessRunRandom& rng, Source source) const
+Offer Build::draw(ChessRunRandom& rng, Source source, Relic treasure) const
 {
-    return generate(rng, source, nullptr);
+    return generate(rng, source, nullptr, treasure);
 }
 
 Offer Build::formChoice(Art art, bool hidden) const
@@ -294,7 +294,7 @@ Offer Build::traitChoice(ChessRunRandom& rng, int row, const Offer* previous) co
     return offer;
 }
 
-Offer Build::equipment(ChessRunRandom& rng, Source source, int grade, const Offer* previous) const
+Offer Build::equipment(ChessRunRandom& rng, Source source, int grade, Suit specialty, const Offer* previous) const
 {
     assert(source == Source::Arsenal || source == Source::Shrine);
     Offer offer{source};
@@ -305,14 +305,19 @@ Offer Build::equipment(ChessRunRandom& rng, Source source, int grade, const Offe
         const auto current = worn(slot);
         std::array<Gear, id(Suit::Count)> pool{};
         int n{};
+        auto featured = Gear::Count;
         for (int j = 0; j < id(Suit::Count); ++j)
         {
             const auto piece = pieceOf(Suit(j), slot);
             if (piece == current.gear && grade <= current.rank) continue;
             if (previous && previous->cards[i].key == id(piece)) continue;
+            if (Suit(j) == specialty) featured = piece;
             pool[n++] = piece;
         }
-        offer.cards[i] = {Gift::Gear, id(pool[rng.nextInt(ChessRngStream::Reward, n)]), grade};
+        // An arsenal displays its own set on the first visit. Already worn
+        // pieces that would not improve, rerolls and officer drops use the pool.
+        const auto gear = featured != Gear::Count ? featured : pool[rng.nextInt(ChessRngStream::Reward, n)];
+        offer.cards[i] = {Gift::Gear, id(gear), grade};
     }
     return offer;
 }
@@ -343,7 +348,7 @@ void Build::reroll(ChessRunRandom& rng, Offer& offer)
     assert(canReroll(offer));
     --rerolls_;
     const auto first = offer.cards.front();
-    if (first.gift == Gift::Gear) offer = equipment(rng, offer.source, first.ranks, &offer);
+    if (first.gift == Gift::Gear) offer = equipment(rng, offer.source, first.ranks, Suit::Count, &offer);
     else if (first.gift == Gift::Trait) offer = traitChoice(rng, first.key/TraitPool, &offer);
     else offer = generate(rng, offer.source, &offer);
 }
@@ -382,7 +387,7 @@ void Build::spendSkip()
     --skips_;
 }
 
-Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous) const
+Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous, Relic treasure) const
 {
     assert(source != Source::Scroll && source < Source::Map);
     if (source == Source::Spring)
@@ -438,10 +443,23 @@ Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous)
     }
     Offer result{source};
     result.alternatives = pool.size() > result.cards.size();
+    // A signature chest reserves one eligible choice. Rerolls, banishment
+    // replacements and drops still draw from the ordinary pool.
+    int first{};
+    if (treasure != Relic::Count)
+    {
+        const auto featured = std::ranges::find(pool, Choice{Gift::Treasure, id(treasure)}, &Candidate::card);
+        if (featured != pool.end())
+        {
+            result.cards[first++] = featured->card;
+            pool.erase(featured);
+        }
+    }
     constexpr Gift fallback[]{Gift::Power, Gift::Heal, Gift::Insight};
     int extra{};
-    for (auto& card : result.cards)
+    for (int i = first; i < result.count; ++i)
     {
+        auto& card = result.cards[i];
         if (pool.empty())
         {
             card = {fallback[extra++]};

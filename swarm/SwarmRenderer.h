@@ -72,6 +72,8 @@ private:
     };
     std::vector<GroundTile> terrainTiles_;
     std::vector<Pointf> ripples_;
+    struct Rampart { Pointf position; int ports; };
+    std::vector<Rampart> ramparts_;
     int terrainColumn_{}, terrainRow_{};
     struct Sprite
     {

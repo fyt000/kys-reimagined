@@ -175,7 +175,7 @@ private:
     void discover(Artifact item);
     void checkLegend();
     void awardTrophy();
-    void visit(Source source);
+    void visit(const Landmark& site);
     void outfitChanged(int previousLife);
     int grade() const;
     void decide();

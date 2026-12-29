@@ -328,7 +328,10 @@ private:
         symbol(Icon::Duel, {466, 367, 22, 22}, muted);
         label(duration(stage.seconds), 19, 500, 368, muted);
         if (profile_.unlocked(stageId))
-            label(stage.story, 17, 154, 404, ink, 417, 2, 6);
+        {
+            label(stageMap(stageId).hint, 17, 154, 402, ink);
+            label(stage.danger, 16, 154, 430, muted);
+        }
         else
         {
             label(std::format("先破{}，或分局通過該境三派試煉", Stages[id(stageId)-1].name), 17, 154, 402, ink);
@@ -1077,7 +1080,7 @@ private:
         {
             label(victory ? "墨影散盡，天書又多了一頁你的傳說。" : "修煉根基或更換武學搭配，再闖一次。",
                 18, 712, 328, muted, 431, 2);
-            if (!victory) label("「重試此卷」保留相同卷號與地標。", 17, 712, 395, context);
+            if (!victory) label("換卷後道路與駐地不變，天候與際遇不同。", 17, 712, 395, context);
         }
     }
 };
@@ -1224,7 +1227,7 @@ UiTask<> run(UiFlow& ui)
             assets.prepare(loads, *content, start);
             co_await ScenePreloader::finishLoading(ui, loads, "正在召集群俠…",
                 std::format("{}。{}", Stages[id(start.stage)].danger, profile->legacy.owns(Artifact::Map) ?
-                    "循燈入門，或點選小地圖追蹤奇遇。" : "依右上箭頭訪武學碑與蓮池，再回書案取圖。"));
+                    stageMap(start.stage).hint : "依右上箭頭訪武學碑與蓮池，再回書案取圖。"));
             if (!loads.complete()) continue;
         }
         for (;;)

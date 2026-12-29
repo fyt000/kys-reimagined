@@ -221,7 +221,11 @@ void previewSite(const Landmark& site, UiRect anchor, Pointf player)
         note = std::format("{}  ·  {}\n{}", sect.name, sect.drill().name, sect.drill().tactic);
     }
     else note = site.room >= 0 ? "由燈籠旁的門口進入，靠近即可探索。" : "靠近即可探索。";
-    preview(anchor, std::format("{}   ·   {} 丈", siteName(site.source), distanceTo(site.position, player)),
+    std::string name = siteName(site.source);
+    if (site.specialty != Suit::Count) name += std::format(" · {}套裝", Suits[id(site.specialty)].name);
+    if (site.treasure != Relic::Count)
+        note = std::format("此處珍藏{}。已取得或封禁時，改選其他珍寶。", Relics[id(site.treasure)].item);
+    preview(anchor, std::format("{}   ·   {} 丈", name, distanceTo(site.position, player)),
         style.hint, style.tint, std::move(note));
 }
 

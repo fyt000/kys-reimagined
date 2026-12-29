@@ -11,7 +11,6 @@ class Sight
 {
 public:
     static constexpr int Pitch = 32;
-    static constexpr int Width = World::Extent * 2 / Pitch;
     static constexpr int Radius = 720;
     void update(const World& world, Pointf eye, const Climate& weather, bool enabled);
     Pointf local(Pointf point) const { return point - origin_; }
@@ -28,7 +27,7 @@ public:
 private:
     BattleFogOfWar fog_;
     Pointf origin_, low_, high_;
-    std::vector<std::uint8_t> explored_;
+    SwarmGrid<std::uint8_t> explored_;
     int revision_{};
     bool enabled_{};
 };

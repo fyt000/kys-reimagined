@@ -2,6 +2,7 @@
 #include "ChangelogView.h"
 #include "ChessBattleEffectSemantics.h"
 #include "ChessGlossaryUi.h"
+#include "SwarmChart.h"
 #include "SwarmChoices.h"
 #include "SwarmCollection.h"
 #include "SwarmStartup.h"
@@ -19,6 +20,33 @@
 
 using namespace KysChess::Swarm;
 using namespace UiTests;
+
+TEST_CASE("The SWARM chart only points out clues or deliberate discoveries, even without fog", "[swarm][map][ui]")
+{
+    Legacy legacy;
+    legacy.artifacts = 1 << id(Artifact::Map);
+    TestGame game({.seed = 124, .legacy = legacy});
+    auto& f = game.combat();
+    Sight sight;
+    sight.update(f.world,{}, {}, false);
+    Chart chart(game,sight);
+    CHECK_FALSE(chart.target());
+    for (const auto& site : f.world.sites()) CHECK_FALSE(chart.discovered(site));
+    const auto& chest = *std::ranges::find(f.world.sites(),Source::Chest,&Landmark::source);
+    const auto& hall = f.world.rooms()[chest.room];
+    const auto approach = direction(hall.door(-1)-hall.center);
+    REQUIRE_FALSE(f.world.visit(hall.center + approach*380));
+    CHECK_FALSE(chart.discovered(chest));
+    REQUIRE_FALSE(f.world.visit(hall.center + approach*210));
+    CHECK(chart.discovered(chest));
+    CHECK_FALSE(chart.target());
+    REQUIRE(f.world.visit(chest.position) == &chest);
+    CHECK_FALSE(chart.discovered(chest));
+    const auto& stele = *std::ranges::find(f.world.sites(),Source::Stele,&Landmark::source);
+    REQUIRE(f.world.visit(stele.position));
+    CHECK(chart.target() == &f.world.scroll());
+    CHECK(chart.discovered(f.world.scroll()));
+}
 
 namespace
 {
@@ -484,14 +512,8 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward inspection and pause preserve the pendi
     FrameBudget budget(144);
     const Expedition start{.seed = 1234};
     TestGame game(start), control(start);
-    for (int i = 0; i < 240; ++i)
-    {
-        const Input input{{1,.33f},i == 0};
-        game.tick(input);
-        control.tick(input);
-    }
-    REQUIRE(game.offer());
-    REQUIRE(game.offer()->source == Source::Chest);
+    game.approachChest();
+    control.approachChest();
     REQUIRE(control.reroll());
     const auto original = game.offer()->cards;
     const auto seed = game.fight().random.state();
@@ -569,8 +591,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM confirms withdrawal without taking a pending r
     UiTestDrawing drawing;
     FrameBudget budget(144);
     TestGame game({.seed = 1234});
-    for (int i = 0; i < 240; ++i) game.tick({{1,.33f},i == 0});
-    REQUIRE(game.offer());
+    game.approachChest();
     const auto original = game.offer()->cards;
     const auto seed = game.fight().random.state();
     Widget* pause{};

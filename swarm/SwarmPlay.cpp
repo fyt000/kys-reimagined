@@ -655,6 +655,12 @@ private:
         {
             const UiRect map{radar.x + 6, radar.y, radar.w - 12, radar.h - 6};
             chart_.draw(map, .123f, false, clock_.sample());
+            if (const auto* camp = f.world.localCamp(f.player.position))
+            {
+                const UiRect name{map.x+3, map.y+3, 82, 24};
+                panel(name, Backdrop);
+                centered(camp->name, 15, name, gold);
+            }
             const UiRect tag{map.x+map.w-27, map.y+map.h-25, 23, 21};
             panel(tag, Backdrop);
             if (input_ == Input::Keyboard) centered("M", 15, tag, ink);

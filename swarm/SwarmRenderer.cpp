@@ -345,22 +345,27 @@ void Renderer::rebuildGround(const World& world, int column, int centerRow)
 {
     terrainTiles_.clear();
     ripples_.clear();
+    ramparts_.clear();
     terrainColumn_ = column;
     terrainRow_ = centerRow;
     const auto& palette = assets_.theme();
     // A small margin lets the camera move between rebuilds without touching the full world.
     const int rows = groundCache_ ? GroundMarginY / 18 : 0;
     const int columns = 11 + (groundCache_ ? GroundMarginX / 72 : 0);
-    for (int row = centerRow - 25 - rows; row <= centerRow + 23 + rows; ++row)
+    const int last = centerRow + 23 + rows;
+    for (int row = centerRow - 25 - rows; row <= last + (world.enclosed() ? 8 : 0); ++row)
     {
         const auto start = terrainTiles_.size();
         for (int col = column - columns; col <= column + columns; ++col)
         {
             const int x = col + (row >> 1) + (row & 1);
             const int y = row - x;
+            const Pointf p{float((x - y) * 36), row * (18.f / .76f)};
+            // The upper part of a wall can enter view before its foot does.
+            if (const auto ports = world.barrier(x,y)) ramparts_.push_back({p, ports});
+            if (row > last) continue;
             const Pointf center{float(640 + (x - y) * 36), float(379 + row * 18)};
             terrainTiles_.push_back({assets_.tile(x, y), center});
-            const Pointf p{float((x - y) * 36), row * (18.f / .76f)};
             const auto surface = world.surface(x,y);
             if (surface != Surface::Land)
             {
@@ -420,7 +425,13 @@ void Renderer::ground(const World& world)
     if (terrainTiles_.empty() || std::abs(dx) > (groundCache_ ? GroundMarginX : 72)
         || std::abs(dy) > (groundCache_ ? GroundMarginY : 36))
     {
-        const int column = int(std::round(cx / 72.f)), row = int(std::round(cy / 18.f));
+        // Bias the next padded view into the direction of travel, keeping
+        // enough overlap for an immediate turn. A jump starts centered.
+        const bool pan = groundCache_ && !terrainTiles_.empty() && std::abs(dx) < 2*GroundMarginX &&
+            std::abs(dy) < 2*GroundMarginY;
+        const float leadX = pan && std::abs(dx) > GroundMarginX ? std::copysign(72.f,dx) : 0.f;
+        const float leadY = pan && std::abs(dy) > GroundMarginY ? std::copysign(54.f,dy) : 0.f;
+        const int column = int(std::round((cx+leadX) / 72.f)), row = int(std::round((cy+leadY) / 18.f));
         const int shiftX = (terrainColumn_ - column) * 72, shiftY = (terrainRow_ - row) * 18;
         const bool reuse = previousGround_ && !terrainTiles_.empty();
         rebuildGround(world, column, row);
@@ -652,12 +663,46 @@ void Renderer::terrain(const Combat& f)
     const auto kit = [&](BiomeKitSpriteRef ref, Pointf p, float scale, float opacity) {
         scenery(assets_.sprite(ref), p, scale, opacity, ref);
     };
+    const auto stage = f.expedition.stage;
+    const auto rampart = stage == Stage::Palace ? House::Palace : stage == Stage::Temple ? House::Pagoda :
+        stage == Stage::Snow ? House::Pavilion : House::Tomb;
+    for (const auto& wall : ramparts_)
+    {
+        const auto ref = assets_.wall(rampart, wall.ports);
+        scenery(assets_.sprite(ref), project(wall.position,camera_), 1, 1, ref, false, true);
+    }
     rooms(f.world);
+    for (const auto& gate : f.world.treasureGates())
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto p = project(gate[side],camera_);
+            if (!visible(p, 280)) continue;
+            kit(palette.accents[side], p, .9f, 1);
+            prop(WorldArt::Votives, p + Pointf{0,24}, .82f);
+        }
+    for (const auto& camp : f.world.camps())
+    {
+        const auto center = project(camp.position,camera_);
+        if (!visible(center, 480)) continue;
+        const auto at = [&](int x,int y) { return project(camp.position+World::tile(x,y),camera_); };
+        const auto& territory = Territories[id(stage)];
+        for (int side : {-1,1})
+        {
+            const auto p = at(4*side,-4*side);
+            if (camp.sect == territory.home)
+                kit({BiomeKitPack::MountainSect,side < 0 ? SectKitSprite::kWarBanner :
+                    SectKitSprite::kWarBannerFlip}, p, .96f, 1);
+            else if (camp.sect == territory.sword)
+                prop(side < 0 ? WorldArt::Blades : WorldArt::Spears, p, .97f);
+            else
+                kit({BiomeKitPack::ChessHubs, ChessHubKitSprite::kStarPillar}, p, .92f, 1);
+            prop(stage == Stage::Sanctum ? WorldArt::Votives : WorldArt::Lamp, at(4*side,4*side), .91f);
+        }
+    }
     f.world.nearby(camera_, 960, 1024, [&](const Scenery& prop) {
         const auto pos = project(prop.position, camera_);
         if (!visible(pos, 310)) return;
         const auto v = prop.variation;
-        const auto stage = f.expedition.stage;
         const int count = stage == Stage::Bamboo || stage == Stage::Peach ? 5 : stage == Stage::Summit ? 4 : 2;
         for (int i = 0; i < count; ++i)
         {
@@ -756,10 +801,11 @@ void Renderer::terrain(const Combat& f)
         const auto p = project(position,camera_);
         prop(WorldArt(id(WorldArt::Reeds) + std::abs(cell.x)%3), p, .54f);
     }
+    if (f.world.enclosed()) return;
     for (const auto& edge : {Pointf{-1, 0}, Pointf{1, 0}, Pointf{0, -1}, Pointf{0, 1}})
     {
-        const auto p = project(edge * World::Extent, camera_);
-        const auto side = perpendicular(edge) * (World::Extent * 2);
+        const auto p = project(edge * f.world.extent(), camera_);
+        const auto side = perpendicular(edge) * (f.world.extent() * 2);
         if (std::abs(dot(p, edge)) < 1400)
         {
             line(p - side, p + side, 44, {43, 29, 21, 124});
@@ -880,7 +926,7 @@ void Renderer::lightScene(const Combat& f)
         lights_.push_back({lightPoint(lamp.base, lamp.height), 142, {255, 142, 53, 255},
             lamp.strength*.32f, lamp.strength*.73f});
     for (const auto& site : f.world.sites())
-        if (f.world.marked(site, false) && sight_.visible(site.position)) emit(site.position, siteStyle(site.source).tint,
+        if (site.seen && f.world.marked(site, false) && sight_.visible(site.position)) emit(site.position, siteStyle(site.source).tint,
             106, .17f + .038f * oscillate(frame_), 15);
     activeCrests_ = 0;
     if (f.wave) prepareWave(*f.wave, f.wave->form(), assets_.counter(f.wave->move));
@@ -1017,7 +1063,7 @@ void Renderer::cues(const Game& game)
     if (trial.remaining) trialArea(trial);
     for (auto& site : f.world.sites())
     {
-        if (!f.world.marked(site, trial.remaining > 0) || !sight_.visible(site.position)) continue;
+        if (!site.seen || !f.world.marked(site, trial.remaining > 0) || !sight_.visible(site.position)) continue;
         const auto p = project(site.position, camera_);
         if (!visible(p, 160)) continue;
         const auto color = siteStyle(site.source).tint;

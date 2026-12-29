@@ -91,6 +91,7 @@ Game::Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& 
     // detachment closes from farther out as the first one breaks.
     const auto sect = Territories[id(expedition.stage)].home;
     const float bearing = 1.22f + (expedition.seed % 71) * .01f;
+    fight_.world.routeTo(fight_.player.position);
     squad(sect, polar(bearing) * -302, 5, {Kind::Foot, Kind::Foot, Kind::Foot});
     squad(sect, polar(Tau*.5f - bearing) * 483, 7, {Kind::Guard, Kind::Foot, Kind::Foot});
 }
@@ -230,9 +231,10 @@ int Game::grade() const
     return 1 + int(fight_.expedition.tier >= Tier::Veteran) + int(fight_.record.seconds >= 90);
 }
 
-void Game::visit(Source source)
+void Game::visit(const Landmark& site)
 {
     auto& f = fight_;
+    const auto source = site.source;
     ++f.record.sites;
     if (f.build.has(Relic::Key)) f.build.gainReroll();
     if (f.build.has(Trait::Pilgrim))
@@ -258,7 +260,7 @@ void Game::visit(Source source)
         offer_ = f.build.equipment(f.random, source, GearMax);
         return;
     case Source::Arsenal:
-        offer_ = f.build.equipment(f.random, source, grade());
+        offer_ = f.build.equipment(f.random, source, grade(), site.specialty);
         return;
     case Source::Scroll:
         spawn(Kind::Keeper, f.world.muster(f.world.scroll(), f.player.position), f.world.scroll().sect);
@@ -280,7 +282,7 @@ void Game::visit(Source source)
         break;
     default: break;
     }
-    offer_ = f.build.draw(f.random, source);
+    offer_ = f.build.draw(f.random, source, site.treasure);
 }
 
 void Game::decide()
@@ -521,9 +523,9 @@ Pointf Game::spawnPoint(float angle, float distance) const
     const auto player = fight_.player.position;
     auto offset = polar(angle) * distance;
     // Reflect the approach, rather than clamping a spawn onto the player at an edge.
-    if (std::abs(player.x + offset.x) > World::Extent - 36) offset.x *= -1;
-    if (std::abs(player.y + offset.y) > World::Extent - 36) offset.y *= -1;
-    return player + offset;
+    if (std::abs(player.x + offset.x) > fight_.world.extent() - 36) offset.x *= -1;
+    if (std::abs(player.y + offset.y) > fight_.world.extent() - 36) offset.y *= -1;
+    return fight_.world.arrival(player, player + offset);
 }
 
 void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursuer)
@@ -564,6 +566,10 @@ void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursu
 void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall)
 {
     const auto forward = direction((hall ? hall->center : fight_.player.position) - position);
+    // A clear approach for the captain can still leave a wing beyond a bend.
+    const auto stationPoint = [&](Pointf offset) {
+        return fight_.world.arrival(fight_.player.position, position + formationOffset(forward, offset));
+    };
     const int captain = nextSerial_ + 1;
     // Captains precede their escorts and stable compaction keeps a detachment
     // together. Orders never retain a vector index or a recycled battle slot.
@@ -575,14 +581,14 @@ void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room*
             // Unaligned fighters arrive across a loose front with no command links.
             const auto lateral = (i - (count-1)*.5f) * 41;
             const float depth = float(fight_.random.nextInt(ChessRngStream::EnemyLineup, 110));
-            spawn(kind, position + formationOffset(forward, {lateral, depth}), sect);
+            spawn(kind, stationPoint({lateral, depth}), sect);
             continue;
         }
         const auto slot = station(Sects[id(sect)].formation, i);
         // A wide formation would put the wings inside a hall or across its walls.
         // Muster in pairs outside the gate, then open out as the terrain allows.
         const auto entry = hall && i ? Pointf{i%2 ? -20.f : 20.f, 42.f * ((i+1)/2)} : slot;
-        spawn(kind, position + formationOffset(forward, entry), sect, {captain, slot});
+        spawn(kind, stationPoint(entry), sect, {captain, slot});
     }
 }
 
@@ -591,6 +597,7 @@ Sect Game::localFaction() const
     const auto& f = fight_;
     if (trial_.remaining) return garrison(f.expedition.stage, trial_.source);
     if (const auto* site = f.world.outpost(f.player.position, 495)) return site->sect;
+    if (const auto* camp = f.world.localCamp(f.player.position)) return camp->sect;
     return Sect::Count;
 }
 
@@ -696,12 +703,19 @@ void Game::battleEvents()
     }
     if ((tier >= id(Tier::Veteran) || (tier >= id(Tier::Normal) && progress >= .55f)) && f.frame >= nextIntercept_ && !bossArrived()) intercept();
     if (f.frame % 8 == 0)
+    {
         if (const auto* site = f.world.alert(f.player.position))
         {
             const auto* hall = site->room < 0 ? nullptr : &f.world.rooms()[site->room];
             squad(site->sect, f.world.muster(*site, f.player.position), 5 + 2 * (tier/2),
                 {Sects[id(site->sect)].drill().point}, hall);
         }
+        if (const auto* camp = f.world.enterCamp(f.player.position))
+        {
+            const auto& drill = Sects[id(camp->sect)].drill();
+            squad(camp->sect, camp->position, 7 + tier*2, {drill.point, drill.escort, Kind::Guard});
+        }
+    }
     if (f.frame == nextBand_) advanceBands(progress);
     if (f.frame % ticks(30) == 0 && !bossArrived()) ambush();
     if (f.frame == ticks(float(crossover(stage)))) notify(Notice::Crossover);
@@ -937,7 +951,6 @@ void Game::advanceCrowd()
 {
     auto& f = fight_;
     const auto player = f.player.position;
-    f.world.routeTo(player);
     f.crowd.index(player);
     auto& enemies = f.crowd.enemies;
     // A boss may summon riders. Combat reserves the entire bounded crowd, and reinforcements
@@ -1313,6 +1326,7 @@ void Game::tick(Input input)
     if (f.player.unit->alive)
     {
         move(input);
+        f.world.routeTo(f.player.position);
         // Only a move already held when the button was pressed can be released.
         if (input.counter && !f.player.unit->controlled()) f.returnMove();
         battleEvents();

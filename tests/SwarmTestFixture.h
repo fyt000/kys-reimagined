@@ -44,6 +44,19 @@ struct TestGame : SwarmFixture<Game>
     Combat& combat() { return const_cast<Combat&>(fight()); }
     Trial& activeTrial() { return const_cast<Trial&>(trial()); }
 
+    void approachChest()
+    {
+        const auto& world = fight().world;
+        const auto chest = std::ranges::find(world.sites(), Source::Chest, &Landmark::source);
+        REQUIRE(chest != world.sites().end());
+        const auto& room = world.rooms()[chest->room];
+        const auto heading = direction(room.center-room.door(-1));
+        combat().player.position = room.door(-1)-heading*132;
+        for (int i = 0; i < ticks(3); ++i) tick({heading, i == 0});
+        REQUIRE(offer());
+        REQUIRE(offer()->source == Source::Chest);
+    }
+
     void enterTrial(Source source)
     {
         const auto& sites = fight().world.sites();

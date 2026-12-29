@@ -9,8 +9,50 @@ namespace KysChess::Swarm
 namespace
 {
 constexpr float WallThickness = 12;
-constexpr std::array RandomSites{Source::Chest, Source::Stele, Source::Spring, Source::Forge,
-    Source::Drum, Source::Sword, Source::Bell, Source::Arsenal, Source::Stele, Source::Forge, Source::Arsenal};
+constexpr float SceneryClearance = 86;
+constexpr float WallMargin = SceneryClearance + WallThickness;
+constexpr float CampRadius = 500;
+Point startDistrict(const StageMap& map)
+{
+    for (int y = 0; y < int(map.rows.size()); ++y)
+        if (const auto x = map.rows[y].find('@'); x != std::string_view::npos) return {int(x), y};
+    std::unreachable();
+}
+
+int worldRadius(const StageMap& map, Point origin)
+{
+    if (map.fieldRadius) return map.fieldRadius;
+    float reach{};
+    for (int y = 0; y < int(map.rows.size()); ++y)
+        for (int x = 0; x < int(map.rows[y].size()); ++x)
+        {
+            if (!map.occupied(x,y)) continue;
+            const auto p = World::tile((x-origin.x)*map.pitch, (y-origin.y)*map.pitch);
+            reach = std::max({reach, std::abs(p.x), std::abs(p.y)});
+        }
+    // Include the outer corners and the collision band beyond the last wall.
+    return (int(reach + map.pitch*36 + WallMargin) / World::Spacing + 1) * World::Spacing;
+}
+
+Source landmark(char mark)
+{
+    switch (mark)
+    {
+    case 'c': case 'C': return Source::Chest;
+    case 't': return Source::Stele;
+    case 'p': return Source::Spring;
+    case 'f': return Source::Forge;
+    case 'D': return Source::Drum;
+    case 'S': return Source::Sword;
+    case 'B': return Source::Bell;
+    case 'm': return Source::Map;
+    case 'Y': return Source::Courier;
+    case 'L': return Source::Scroll;
+    case 'H': return Source::Shrine;
+    case 'a': case 'A': return Source::Arsenal;
+    default: std::unreachable();
+    }
+}
 
 House building(Stage stage, Source source, unsigned variant)
 {
@@ -69,73 +111,25 @@ Point World::grid(Pointf position)
     return {int(std::round(y+x)), int(std::round(y-x))};
 }
 
-World::World(const Expedition& expedition) : surfaces_(Tiles * Tiles), walls_(Across * Across),
-    navigation_(NavWidth * NavWidth), distances_(Local * Local), stage_(expedition.stage),
-    seed_(expedition.seed), paths_(Width * Width)
+World::World(const Expedition& expedition) : stage_(expedition.stage), seed_(expedition.seed),
+    origin_(startDistrict(stageMap(stage_))), extent_(worldRadius(stageMap(stage_), origin_)),
+    across_(2*extent_/Spacing), terrain_(extent_/24 + 16), walls_(across_*across_),
+    navigation_(extent_/NavStep), distances_(Local * Local), paths_(extent_/Sample),
+    scenery_(across_*across_)
 {
-    ChessRunRandom random(ChessRunRandom::rank(expedition.seed, id(expedition.stage)));
-    auto roll = [&](int limit) { return random.nextInt(ChessRngStream::MapSelection, limit); };
-    // The first set of encounters is always within a few seconds of the starting point.
-    sites_ = {{{384, 132}, Source::Chest}, {{-468, -168}, Source::Stele},
-        {{-208, 780}, Source::Spring}, {{288, -792}, Source::Drum}, {{928, -300}, Source::Forge},
-        {{-914, 420}, Source::Sword}, {{928.f + roll(160), 634}, Source::Bell}};
-    map_ = int(sites_.size());
-    sites_.push_back({tile(-2,-9), Source::Map});
-    post_ = int(sites_.size());
-    sites_.push_back({tile(-23,-4), Source::Courier});
-    sites_.push_back({tile(19,10), Source::Arsenal});
-    const int firstRemote = int(sites_.size());
-    for (int y = -6; y <= 6; ++y)
-        for (int x = -6; x <= 6; ++x)
-        {
-            if (!x && !y) continue;
-            Pointf position{float(x * 1540 + roll(721) - 360), float(y * 1540 + roll(721) - 360)};
-            if (lengthSquared(nearest(position)->position - position) < 640 * 640) continue;
-            const auto type = RandomSites[roll(int(RandomSites.size()))];
-            sites_.push_back({position, type});
-        }
-
-    // Hide one manuscript far enough away to reward following the first stele's clue.
-    const auto bearing = polar(float(ChessRunRandom::rank(expedition.seed, 19 + id(expedition.stage)) % 6283) / 1000);
-    scroll_ = int(nearest(bearing * 3020) - sites_.data());
-    sites_[scroll_].source = Source::Scroll;
-    // The shrine has an ordinary physical hall. Its altar stays silent until
-    // the local legend is fulfilled, even if the player stumbles into it.
-    const auto aim = perpendicular(bearing)*1820;
-    const auto altar = std::min_element(sites_.begin()+firstRemote, sites_.end(), [&](const auto& a, const auto& b) {
-        const auto distance = [&](const auto& site) {
-            return site.source == Source::Scroll ? std::numeric_limits<float>::max() : lengthSquared(site.position-aim);
-        };
-        return distance(a) < distance(b);
-    });
-    shrine_ = int(altar-sites_.begin());
-    altar->source = Source::Shrine;
-
-    // A trail from every site to a nearer one creates a connected network back to the spawn.
-    // Store only coverage. Scrolling the camera never generates a new path or consumes a combat draw.
-    for (const auto& site : sites_)
-    {
-        Pointf parent;
-        auto distance = lengthSquared(site.position);
-        for (const auto& other : sites_)
-        {
-            if (lengthSquared(other.position) >= lengthSquared(site.position)) continue;
-            const float d = lengthSquared(site.position - other.position);
-            if (d >= distance) continue;
-            parent = other.position;
-            distance = d;
-        }
-        connect(parent, site.position, (roll(251) - 125.f) * std::min(std::sqrt(distance) / 1250, 1.f));
-    }
-
-    // Rooms have two entrances. Lead the roads up to both sills, leaving alternate routes
-    // around each house. Keep the challenge courts open for dodging in all directions.
+    layRoads();
+    // Districts and solid footprints belong to the stage. The run seed changes
+    // the weather and surface details without moving a door or blocking a route.
+    std::ranges::stable_sort(sites_, {}, [](const Landmark& s) { return lengthSquared(s.position); });
     for (int i = 0; i < int(sites_.size()); ++i)
     {
         auto& site = sites_[i];
-        site.variation = static_cast<std::uint32_t>(random.nextRaw(ChessRngStream::MapSelection));
-        // Arsenals and forges supply the closest training court, so nearby
-        // encounters have the same uniforms regardless of the approach.
+        if (site.source == Source::Map) map_ = i;
+        if (site.source == Source::Courier) post_ = i;
+        if (site.source == Source::Shrine) shrine_ = i;
+        if (site.source == Source::Scroll) scroll_ = i;
+        const auto detail = ChessRunRandom::rank(id(stage_), i);
+        site.variation = std::uint32_t(ChessRunRandom::rank(seed_, detail));
         auto source = site.source;
         if (source == Source::Forge || source == Source::Arsenal)
             source = std::ranges::min_element(sites_, {}, [&](const Landmark& other) {
@@ -148,68 +142,150 @@ World::World(const Expedition& expedition) : surfaces_(Tiles * Tiles), walls_(Ac
             court(site);
             continue;
         }
-        if (i > 6 && site.source == Source::Chest && site.variation % 4 == 0) continue;
-        auto c = grid(site.position);
-        if (i == 0) c = {8, -2};
-        if (i == 1) c = {-10, 2};
-        const auto house = building(stage_, site.source, site.variation);
-        const bool left = i > 1 && (house == House::Cottage || house == House::Pavilion ||
-            house == House::Smithy || house == House::Library || house == House::Herbs);
-        const int extra = i > 6 ? (site.variation >> 4) & 1 : 0;
+        const auto c = grid(site.position);
+        const auto house = building(stage_, site.source, unsigned(detail));
+        const auto& plan = stageMap(stage_);
+        const int x = origin_.x + c.x/plan.pitch, y = origin_.y + c.y/plan.pitch;
+        const bool alongX = plan.occupied(x-1,y) || plan.occupied(x+1,y);
+        const bool alongY = plan.occupied(x,y-1) || plan.occupied(x,y+1);
+        const bool tutorial = stage_ == Stage::Bamboo && lengthSquared(site.position) < 550*550;
+        const bool side = !tutorial && alongY && (!alongX || house == House::Smithy || house == House::Library);
+        const int extra = tutorial ? 0 : int(detail >> 4) & 1;
         site.room = int(rooms_.size());
-        addRoom({tile(c.x,c.y), house, 3 + (left ? 0 : extra), 3 + (left ? extra : 0), left, i});
+        addRoom({tile(c.x,c.y), house, 3 + (side ? 0 : extra), 3 + (side ? extra : 0), side, i});
     }
+    sites_[map_].visited = expedition.legacy.owns(Artifact::Map);
+    if (!enclosed())
+    {
+        // Pond outlines are fixed too. The paths leave a dry crossing between pools.
+        pond({-82, 412}, 124);
+        for (int y = -extent_ + 540; y < extent_ - 280; y += 1100)
+            for (int x = -extent_ + 540; x < extent_ - 280; x += 1100)
+            {
+                auto mark = std::uint32_t(ChessRunRandom::rank(id(stage_), (y+extent_)*across_ + x+extent_));
+                if (mark % 3) pond({x + float(mark%440)-220, y + float((mark>>10)%440)-220}, mark);
+            }
+    }
+    frontier_.reserve(Local * Local);
+}
+
+void World::layRoads()
+{
+    const auto& plan = stageMap(stage_);
+    const int step = plan.pitch, half = step/2;
+    if (stage_ == Stage::Bamboo)
+    {
+        sites_ = {{{-468,-168},Source::Stele}, {tile(12,16),Source::Map}};
+        for (const auto& site : sites_) connect({}, site.position);
+    }
+    for (int y = 0; y < int(plan.rows.size()); ++y)
+        for (int x = 0; x < int(plan.rows[y].size()); ++x)
+        {
+            if (!plan.occupied(x,y)) continue;
+            const char mark = plan.rows[y][x];
+            const Point center{(x-origin_.x)*step, (y-origin_.y)*step};
+            const auto position = tile(center.x,center.y);
+            // Each link is painted only once. A missing neighbor forms the
+            // outer wall or an internal bend in the same street plan.
+            if (plan.occupied(x+1,y)) connect(position, tile(center.x+step, center.y));
+            if (plan.occupied(x,y+1)) connect(position, tile(center.x, center.y+step));
+            if (enclosed())
+                for (int side : {-1,1})
+                {
+                    if (!plan.occupied(x+side,y)) boundary({center.x+side*half,center.y-half}, {0,1});
+                    if (!plan.occupied(x,y+side)) boundary({center.x-half,center.y+side*half}, {1,0});
+                }
+            if (mark >= '1' && mark <= '3')
+            {
+                const int i = mark-'1';
+                camps_[i] = {position, Territories[id(stage_)].factions()[i], plan.camps[i]};
+                for (int v = -5; v <= 5; ++v)
+                    for (int u = -5; u <= 5; ++u)
+                        if (std::abs(u)+std::abs(v) <= 8)
+                            terrain_.write(center.x+u,center.y+v).floor =
+                                std::max(std::abs(u),std::abs(v)) == 5 ? Surface::Slate :
+                                std::array{Surface::Boards, Surface::Temple, Surface::Marble}[i];
+            }
+            else if (mark != '.' && mark != '@')
+            {
+                auto& site = sites_.emplace_back(position, landmark(mark));
+                if (mark == 'C')
+                {
+                    site.treasure = plan.treasure;
+                    // Twin votives at the last crossing hint at a cache without
+                    // exposing the chest on the map. Leave the central lane open.
+                    for (const auto dir : {Point{1,0}, Point{-1,0}, Point{0,1}, Point{0,-1}})
+                    {
+                        if (!plan.occupied(x+dir.x,y+dir.y)) continue;
+                        const auto gate = center + dir*half;
+                        const auto flank = dir.x ? tile(0,-4) : tile(4,0);
+                        const auto mid = tile(gate.x,gate.y);
+                        treasureGates_.push_back({mid-flank,mid+flank});
+                    }
+                }
+                if (mark == 'A') site.specialty = plan.specialty;
+                if (mark == 'a') site.specialty = Suit((id(plan.specialty)+1)%id(Suit::Count));
+            }
+        }
+}
+
+bool World::contains(Pointf position) const
+{
+    if (!enclosed()) return std::max(std::abs(position.x),std::abs(position.y)) < extent_;
+    const auto& plan = stageMap(stage_);
+    const float x = position.x/72, y = position.y*(.76f/36);
+    return plan.occupied(origin_.x + int(std::round((y+x)/plan.pitch)),
+        origin_.y + int(std::round((y-x)/plan.pitch)));
+}
+
+void World::boundary(Point start, Point step)
+{
+    const int n = stageMap(stage_).pitch;
+    for (int i = 0; i <= n; ++i)
+    {
+        const auto p = start + step*i;
+        auto& ports = terrain_.write(p.x,p.y).ports;
+        if (i > 0) ports |= step.x ? 8 : 1;
+        if (i < n) ports |= step.x ? 2 : 4;
+    }
+    // Subdivide the diagonal so a collision query visits only a short
+    // stretch, even when a rampart spans the entire viewport.
+    for (int i = 0; i < n; i += 6)
+    {
+        const auto a = start + step*i, b = start + step*std::min(i+6,n);
+        addWall(tile(a.x,a.y), tile(b.x,b.y));
+    }
+}
+
+const Scenery& World::scenery(int x, int y) const
+{
+    auto& prop = scenery_[y*across_+x];
+    if (prop.radius >= 0) return prop;
+    const auto key = ChessRunRandom::rank(id(stage_), y*across_+x);
+    const Pointf p{float(x*Spacing - extent_ + 60 + int(key%200)),
+        float(y*Spacing - extent_ + 60 + int((key>>16)%200))};
+    prop = {p, std::uint32_t(ChessRunRandom::rank(seed_, key)), 0};
+    if ((key>>32)%5 == 0 || lengthSquared(p) < 220*220 || trail(p) > .28f ||
+        surfaceAt(p) != Surface::Land || wallAt(p, SceneryClearance) || !contains(p)) return prop;
     for (const auto& site : sites_)
     {
-        if (site.source != Source::Spring && site.variation % 3 == 0 && !isChallenge(site.source))
-            pond(site.position + polar(float(site.variation % 628) * .01f) * 502, site.variation);
+        // A tall foreground tree can hide an open-air desk or pool from view.
+        const float clear = site.room >= 0 ? 418.f : 340.f;
+        if (lengthSquared(p-site.position) < clear*clear) return prop;
     }
-    pond({-82, 412}, seed_);
-    for (int i = 0; i < 205; ++i)
-        pond({float(roll(19000)-9500), float(roll(19000)-9500)}, roll(65536));
-
-    // Roads can slice a pool into single diamonds. Keep only water that belongs to a
-    // complete two-by-two patch. Such patches survive the pass in any traversal order.
-    for (int y = 1; y < Tiles-1; ++y)
-        for (int x = 1; x < Tiles-1; ++x)
-        {
-            const auto index = y * Tiles + x;
-            if (surfaces_[index] != Surface::Pond) continue;
-            const auto block = [&](int a, int b) {
-                return surfaces_[index+a] == Surface::Pond && surfaces_[index+b] == Surface::Pond
-                    && surfaces_[index+a+b] == Surface::Pond;
-            };
-            if (!(block(-1, -Tiles) || block(-1, Tiles) || block(1, -Tiles) || block(1, Tiles)))
-                surfaces_[index] = Surface::Land;
-        }
-
-    scenery_.reserve(Across * Across);
-    for (int y = 0; y < Across; ++y)
-        for (int x = 0; x < Across; ++x)
-        {
-            Pointf position{float(x * Spacing - Extent + 60 + roll(200)),
-                float(y * Spacing - Extent + 60 + roll(200))};
-            const auto variant = static_cast<std::uint32_t>(random.nextRaw(ChessRngStream::MapSelection));
-            // Keep approaches to each landmark clear, including the combat area around the drum.
-            // Even an undiscovered shrine or manuscript must have an unobstructed entrance.
-            const auto closest = std::ranges::min_element(sites_, {}, [&](const Landmark& site) {
-                return lengthSquared(position - site.position);
-            });
-            // Keep enough room for a boss to round an outside corner between the wall and a trunk.
-            const float clear = isChallenge(closest->source) ? 322.f : closest->room >= 0 ? 418.f : 164.f;
-            const bool solid = variant % 5 < 4 && lengthSquared(position) > 220 * 220 && trail(position) < .55f
-                && surfaceAt(position) == Surface::Land && lengthSquared(closest->position - position) > clear * clear;
-            scenery_.push_back({position, variant, solid ? 22.f : 0.f});
-        }
-    // Owning the map changes only its collectible, never the seeded layout.
-    sites_[map_].visited = expedition.legacy.owns(Artifact::Map);
-    frontier_.reserve(Local * Local);
+    for (const auto& camp : camps_)
+        if (lengthSquared(p-camp.position) < 360*360) return prop;
+    for (const auto& gate : treasureGates_)
+        for (const auto& side : gate)
+            if (lengthSquared(p-side) < 340*340) return prop;
+    prop.radius = 22;
+    return prop;
 }
 
 void World::court(const Landmark& site)
 {
     const auto c = grid(site.position);
-    const auto put = [&](int x,int y,Surface kind) { surfaces_[tileIndex(c.x+x,c.y+y)] = kind; };
+    const auto put = [&](int x,int y,Surface kind) { terrain_.write(c.x+x,c.y+y).floor = kind; };
     if (site.source == Source::Map)
     {
         for (int y = -1; y <= 1; ++y)
@@ -254,7 +330,7 @@ void World::addRoom(Room room)
     for (int y = -room.halfY; y <= room.halfY; ++y)
         for (int x = -room.halfX; x <= room.halfX; ++x)
         {
-            surfaces_[tileIndex(origin.x+x,origin.y+y)] = room.floor();
+            terrain_.write(origin.x+x,origin.y+y).floor = room.floor();
         }
     room.eachWall([&](Point a, Point b) {
         addWall(room.center + tile(a.x,a.y), room.center + tile(b.x,b.y));
@@ -263,10 +339,10 @@ void World::addRoom(Room room)
     {
         const auto threshold = room.door(side);
         const auto step = direction(threshold - room.center);
-        connect(threshold, threshold + step * 169, 0);
+        connect(threshold, threshold + step * 169);
         const auto outside = grid(threshold + step * 43);
         for (int i = -1; i <= 1; ++i)
-            surfaces_[tileIndex(outside.x + (room.sideDoor ? i : 0),outside.y + (room.sideDoor ? 0 : i))]
+            terrain_.write(outside.x + (room.sideDoor ? i : 0),outside.y + (room.sideDoor ? 0 : i)).floor
                 = room.floor() == Surface::Slate ? Surface::Temple : Surface::Slate;
     }
 }
@@ -274,27 +350,22 @@ void World::addRoom(Room room)
 void World::addWall(Pointf a, Pointf b)
 {
     const Wall wall{a, b-a, 1.f / lengthSquared(b-a)};
-    const float x0 = std::min(a.x,b.x) - 90, y0 = std::min(a.y,b.y) - 90;
-    const float x1 = std::max(a.x,b.x) + 90, y1 = std::max(a.y,b.y) + 90;
+    const float x0 = std::min(a.x,b.x) - WallMargin, y0 = std::min(a.y,b.y) - WallMargin;
+    const float x1 = std::max(a.x,b.x) + WallMargin, y1 = std::max(a.y,b.y) + WallMargin;
     for (int y = cell(y0); y <= cell(y1); ++y)
-        for (int x = cell(x0); x <= cell(x1); ++x) walls_[y*Across+x].push_back(wall);
+        for (int x = cell(x0); x <= cell(x1); ++x) walls_[y*across_+x].push_back(wall);
     // Mark solid walls and a narrow steering band. The shared field only overrides direct
     // pursuit near architecture. Foot soldiers and the largest bosses use the same doors.
-    for (int y = int(y0+Extent)/NavStep; y <= int(y1+Extent)/NavStep; ++y)
-        for (int x = int(x0+Extent)/NavStep; x <= int(x1+Extent)/NavStep; ++x)
+    for (int y = int(std::floor(y0/NavStep)); y <= int(std::floor(y1/NavStep)); ++y)
+        for (int x = int(std::floor(x0/NavStep)); x <= int(std::floor(x1/NavStep)); ++x)
         {
-            const Pointf p{float(x*NavStep - Extent + NavStep/2), float(y*NavStep - Extent + NavStep/2)};
+            const Pointf p{float(x*NavStep + NavStep/2), float(y*NavStep + NavStep/2)};
             const float d = lengthSquared(p - wall.closest(p));
-            auto& value = navigation_[y*NavWidth+x];
+            if (d >= 88*88) continue;
+            auto& value = navigation_.write(x,y);
             if (d < 43*43) value = 2;
-            else if (d < 88*88 && !value) value = 1;
+            else if (!value) value = 1;
         }
-}
-
-Surface World::surface(int x, int y) const
-{
-    if (std::abs(x) >= Tiles/2 || std::abs(y) >= Tiles/2) return Surface::Land;
-    return surfaces_[tileIndex(x,y)];
 }
 
 void World::pond(Pointf center, std::uint32_t variation)
@@ -302,6 +373,7 @@ void World::pond(Pointf center, std::uint32_t variation)
     const auto origin = grid(center);
     const float rx = 154.f + variation % 148, ry = 115.f + (variation >> 6) % 134;
     const float angle = (variation % 101) * .062f;
+    bool wet[19][19]{};
     for (int y = origin.y-9; y <= origin.y+9; ++y)
         for (int x = origin.x-9; x <= origin.x+9; ++x)
         {
@@ -309,7 +381,13 @@ void World::pond(Pointf center, std::uint32_t variation)
             const float u = (p.x-center.x)/rx, v = (p.y-center.y)/ry;
             if (u*u + v*v > .9f + .16f * std::sin(5*u+angle) * std::cos(4*v-angle)) continue;
             if (surface(x,y) != Surface::Land || trail(p) > .26f || lengthSquared(p) < 160*160) continue;
-            surfaces_[tileIndex(x,y)] = Surface::Pond;
+            const int i = x-origin.x+9, j = y-origin.y+9;
+            wet[j][i] = true;
+            // Paint complete patches only. A road cutting across a bank
+            // must never leave a lone water diamond or a broken shoreline.
+            if (i && j && wet[j-1][i] && wet[j][i-1] && wet[j-1][i-1])
+                for (int v : {y-1,y})
+                    for (int u : {x-1,x}) terrain_.write(u,v).floor = Surface::Pond;
         }
 }
 
@@ -324,38 +402,34 @@ int World::shore(int x, int y) const
     return code;
 }
 
-void World::connect(Pointf from, Pointf to, float bend)
+void World::connect(Pointf from, Pointf to)
 {
+    // Sample each cell in the segment's bounds once. Widen at junctions
+    // and feather the shoulders so roads merge without a hard seam.
+    constexpr float endRadius = 196;
     const Pointf delta = to - from;
-    const auto side = perpendicular(direction(delta)) * bend;
-    const int steps = int(delta.norm() / Sample) + 1;
-    for (int i = 0; i <= steps; ++i)
-    {
-        const float t = float(i) / steps;
-        const auto p = from + delta * t + side * (4.f * t * (1 - t));
-        const int col = int(p.x + Extent) / Sample;
-        const int row = int(p.y + Extent) / Sample;
-        const float radius = 106 + 90 * std::abs(2 * t - 1) * std::abs(2 * t - 1);
-        const int cells = int(radius / Sample) + 1;
-        for (int y = row - cells; y <= row + cells; ++y)
-            for (int x = col - cells; x <= col + cells; ++x)
-            {
-                const Pointf center{float(x * Sample - Extent), float(y * Sample - Extent)};
-                const float weight = std::clamp((radius - (center - p).norm()) / 68.f, 0.f, 1.f);
-                auto& old = paths_[y * Width + x];
-                old = std::max(old, std::uint8_t(weight * 255));
-            }
-    }
+    const float inverse = 1.f / lengthSquared(delta);
+    const int left = int(std::ceil((std::min(from.x,to.x)-endRadius)/Sample));
+    const int right = int(std::floor((std::max(from.x,to.x)+endRadius)/Sample));
+    const int top = int(std::ceil((std::min(from.y,to.y)-endRadius)/Sample));
+    const int bottom = int(std::floor((std::max(from.y,to.y)+endRadius)/Sample));
+    for (int y = top; y <= bottom; ++y)
+        for (int x = left; x <= right; ++x)
+        {
+            const auto offset = Pointf{float(x*Sample),float(y*Sample)} - from;
+            const float t = std::clamp(dot(offset,delta)*inverse, 0.f, 1.f);
+            const float radius = endRadius - 360*t*(1-t);
+            const float d2 = lengthSquared(offset - delta*t);
+            if (d2 >= radius*radius) continue;
+            const float weight = std::min((radius-std::sqrt(d2))/68.f, 1.f);
+            auto& old = paths_.write(x,y);
+            old = std::max(old, std::uint8_t(weight * 255));
+        }
 }
 
 float World::trail(Pointf position) const
 {
-    const float x = (position.x + Extent) / Sample, y = (position.y + Extent) / Sample;
-    if (x < 0 || y < 0 || x >= Width - 1 || y >= Width - 1) return 0;
-    const auto* row = &paths_[int(y) * Width + int(x)];
-    const float u = x - int(x);
-    return std::lerp(std::lerp(float(row[0]), float(row[1]), u),
-        std::lerp(float(row[Width]), float(row[Width + 1]), u), y - int(y)) / 255.f;
+    return paths_.sample(position.x / Sample, position.y / Sample);
 }
 
 const Landmark& World::surveyTarget() const
@@ -373,20 +447,22 @@ bool World::marked(const Landmark& site, bool skipChallenges) const
         && (site.source != Source::Scroll || scrollKnown_);
 }
 
-const Landmark* World::nearest(Pointf position, bool skipChallenges) const
+const Camp* World::enterCamp(Pointf player)
 {
-    float best = std::numeric_limits<float>::max();
-    const Landmark* result{};
-    for (const auto& site : sites_)
-    {
-        const float distance = lengthSquared(position - site.position);
-        if (distance >= best) continue;
-        const bool nearbyScroll = site.source == Source::Scroll && !site.visited && distance < RevealRange * RevealRange;
-        if (!nearbyScroll && !marked(site, skipChallenges)) continue;
-        best = distance;
-        result = &site;
-    }
-    return result;
+    for (auto& camp : camps_)
+        if (!camp.alerted && lengthSquared(player-camp.position) < CampRadius*CampRadius)
+        {
+            camp.alerted = true;
+            return &camp;
+        }
+    return nullptr;
+}
+
+const Camp* World::localCamp(Pointf player) const
+{
+    for (const auto& camp : camps_)
+        if (camp.alerted && lengthSquared(player-camp.position) < CampRadius*CampRadius) return &camp;
+    return nullptr;
 }
 
 const Landmark* World::outpost(Pointf position, float radius) const
@@ -427,19 +503,36 @@ Pointf World::muster(const Landmark& site, Pointf player) const
     return gate + direction(gate - room.center) * 65;
 }
 
-std::optional<Source> World::visit(Pointf position, bool skipChallenges, bool skipCourier)
+bool World::clearView(Pointf from, Pointf to) const
 {
-    if (lengthSquared(scroll().position - position) < RevealRange * RevealRange) scrollKnown_ = true;
+    const auto delta = to-from;
+    const int steps = int(delta.norm()/WallThickness)+1;
+    for (int i = 1; i < steps; ++i)
+        if (wallAt(from + delta*(float(i)/steps), 0)) return false;
+    return true;
+}
+
+const Landmark* World::visit(Pointf position, bool skipChallenges, bool skipCourier)
+{
+    // Discovery belongs to the run, independent of the render rate and fog setting.
+    // A glimpse through an open door counts, a nearby room behind a wall does not.
     for (auto& site : sites_)
     {
-        if (lengthSquared(position - site.position) > Interaction * Interaction || !marked(site, skipChallenges)) continue;
+        const float d = lengthSquared(position-site.position);
+        if (site.visited || d > RevealRange*RevealRange) continue;
+        if (!site.seen && clearView(position,site.position))
+        {
+            site.seen = true;
+            if (site.source == Source::Scroll) scrollKnown_ = true;
+        }
+        if (!site.seen || d > Interaction*Interaction || !marked(site,skipChallenges)) continue;
         if (skipCourier && site.source == Source::Courier) continue;
         site.visited = true;
         if (site.source == Source::Stele) rubbing_ = scrollKnown_ = true;
         if (site.source == Source::Spring) ++springsVisited_;
-        return site.source;
+        return &site;
     }
-    return std::nullopt;
+    return nullptr;
 }
 
 void World::resolve(Pointf& position, float radius, Pointf velocity) const
@@ -465,8 +558,8 @@ void World::resolve(Pointf& position, float radius, Pointf velocity) const
         if (lengthSquared(offset) < .0001f) offset = perpendicular(wall.delta);
         position = base + direction(offset) * clearance;
     }
-    position.x = std::clamp(position.x, -Extent + radius, Extent - radius);
-    position.y = std::clamp(position.y, -Extent + radius, Extent - radius);
+    position.x = std::clamp(position.x, -extent_ + radius, extent_ - radius);
+    position.y = std::clamp(position.y, -extent_ + radius, extent_ - radius);
 }
 
 bool World::wallAt(Pointf position, float radius) const
@@ -479,8 +572,8 @@ bool World::wallAt(Pointf position, float radius) const
 
 void World::routeTo(Pointf target)
 {
-    const int column = int(target.x+Extent)/NavStep, row = int(target.y+Extent)/NavStep;
-    if (column == focus_.x && row == focus_.y) return;
+    const int column = int(std::floor(target.x/NavStep)), row = int(std::floor(target.y/NavStep));
+    if (!frontier_.empty() && column == focus_.x && row == focus_.y) return;
     focus_ = {column, row};
     constexpr int mid = Local/2;
     constexpr std::uint16_t Unseen = 65535;
@@ -491,7 +584,8 @@ void World::routeTo(Pointf target)
         {
             const int nx = column+x-mid, ny = row+y-mid;
             const bool blocked = x == 0 || x == Local-1 || y == 0 || y == Local-1 ||
-                unsigned(nx) >= NavWidth || unsigned(ny) >= NavWidth || navigation_[ny*NavWidth+nx] == 2;
+                unsigned(nx+extent_/NavStep) >= unsigned(2*extent_/NavStep) ||
+                unsigned(ny+extent_/NavStep) >= unsigned(2*extent_/NavStep) || navigation_.get(nx,ny) == 2;
             distances_[y*Local+x] = blocked ? Blocked : Unseen;
             const int d = (x-mid)*(x-mid) + (y-mid)*(y-mid);
             if (!blocked && d < nearest)
@@ -518,13 +612,42 @@ void World::routeTo(Pointf target)
     }
 }
 
+Pointf World::arrival(Pointf player, Pointf proposed) const
+{
+    if (!enclosed()) return proposed;
+    // A radial wave can land in the next cloister or beyond a cliff. The
+    // crowd's existing reverse search tells which approaches actually connect.
+    const auto reachable = [&](Pointf p) {
+        const int x = int(std::floor(p.x/NavStep)) - focus_.x + Local/2;
+        const int y = int(std::floor(p.y/NavStep)) - focus_.y + Local/2;
+        return unsigned(x) < Local && unsigned(y) < Local && distances_[y*Local+x] < 65534;
+    };
+    if (reachable(proposed)) return proposed;
+    const auto offset = proposed-player;
+    for (int i = 1; i <= 12; ++i)
+        for (int sign : {-1,1})
+        {
+            const auto p = player + Pointf(offset).rotate(sign*i*.261799388f);
+            if (reachable(p)) return p;
+        }
+    // Deep ranks can extend beyond the search window in a narrow bend.
+    // Use the nearest reachable station rather than stacking them at the hero.
+    const auto point = [&](int at) {
+        return Pointf{float((at%Local+focus_.x-Local/2)*NavStep + NavStep/2),
+            float((at/Local+focus_.y-Local/2)*NavStep + NavStep/2)};
+    };
+    return point(*std::ranges::min_element(frontier_, {}, [&](int at) {
+        return lengthSquared(point(at)-proposed);
+    }));
+}
+
 Pointf World::pursuit(Pointf position, Pointf target) const
 {
-    const int column = int(position.x+Extent)/NavStep, row = int(position.y+Extent)/NavStep;
+    const int column = int(std::floor(position.x/NavStep)), row = int(std::floor(position.y/NavStep));
     const int x = column - focus_.x + Local/2, y = row - focus_.y + Local/2;
     const auto aim = target - position;
     if (x < 3 || y < 3 || x >= Local-3 || y >= Local-3 || lengthSquared(aim) < 46*46 ||
-        navigation_[row*NavWidth+column] == 0) return direction(aim);
+        navigation_.get(column,row) == 0) return direction(aim);
     int best = distances_[y*Local+x];
     float bestAlignment = -1e9f;
     Pointf toward = aim;
@@ -533,8 +656,8 @@ Pointf World::pursuit(Pointf position, Pointf target) const
         {
             const int distance = distances_[(y+dy)*Local+x+dx];
             if (distance > best || distance >= 65534) continue;
-            const Pointf delta{float((column+dx)*NavStep - Extent + NavStep/2) - position.x,
-                float((row+dy)*NavStep - Extent + NavStep/2) - position.y};
+            const Pointf delta{float((column+dx)*NavStep + NavStep/2) - position.x,
+                float((row+dy)*NavStep + NavStep/2) - position.y};
             const float alignment = dot(aim, direction(delta));
             if (distance == best && alignment <= bestAlignment) continue;
             best = distance;

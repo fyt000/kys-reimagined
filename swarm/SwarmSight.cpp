@@ -15,7 +15,7 @@ constexpr int Reach = Sight::Radius/Sight::Pitch + 1;
 
 int pixel(float position)
 {
-    return int(std::floor((position + World::Extent)/Sight::Pitch));
+    return int(std::floor(position/Sight::Pitch));
 }
 }
 
@@ -49,7 +49,7 @@ void Sight::update(const World& world, Pointf eye, const Climate& weather, bool 
     ++revision_;
     if (explored_.empty())
     {
-        explored_.resize(Width*Width);
+        explored_ = SwarmGrid<std::uint8_t>(world.extent()/Pitch + Reach);
         low_ = high_ = eye;
     }
     low_.x = std::min(eye.x, low_.x);
@@ -57,12 +57,12 @@ void Sight::update(const World& world, Pointf eye, const Climate& weather, bool 
     high_.x = std::max(eye.x, high_.x);
     high_.y = std::max(eye.y, high_.y);
     const int cx = pixel(eye.x), cy = pixel(eye.y);
-    for (int y = std::max(0,cy-Reach); y <= std::min(Width-1,cy+Reach); ++y)
-        for (int x = std::max(0,cx-Reach); x <= std::min(Width-1,cx+Reach); ++x)
+    for (int y = cy-Reach; y <= cy+Reach; ++y)
+        for (int x = cx-Reach; x <= cx+Reach; ++x)
         {
-            auto& seen = explored_[y*Width+x];
+            auto& seen = explored_.write(x,y);
             if (seen == 255) continue;
-            const Pointf p{float(x*Pitch-World::Extent+Pitch/2), float(y*Pitch-World::Extent+Pitch/2)};
+            const Pointf p{float(x*Pitch+Pitch/2), float(y*Pitch+Pitch/2)};
             const auto light = fog_.visibility(local(p));
             seen = std::max(seen, std::uint8_t(255 * light));
         }
@@ -71,7 +71,7 @@ void Sight::update(const World& world, Pointf eye, const Climate& weather, bool 
     for (const auto& site : world.sites())
     {
         if (lengthSquared(site.position-eye) > Radius*Radius || !visible(site.position)) continue;
-        explored_[pixel(site.position.y)*Width+pixel(site.position.x)] = 255;
+        explored_.write(pixel(site.position.x),pixel(site.position.y)) = 255;
     }
 }
 
@@ -84,11 +84,6 @@ Pointf Sight::exploredReach(Pointf center) const
 float Sight::memory(Pointf world) const
 {
     if (!enabled_) return 1;
-    const float x = (world.x+World::Extent)/Pitch-.5f, y = (world.y+World::Extent)/Pitch-.5f;
-    if (x < 0 || y < 0 || x >= Width-1 || y >= Width-1) return 0;
-    const auto* row = &explored_[int(y)*Width+int(x)];
-    const float u = x-int(x);
-    return std::lerp(std::lerp(float(row[0]), float(row[1]), u),
-        std::lerp(float(row[Width]), float(row[Width+1]), u), y-int(y))/255.f;
+    return explored_.sample(world.x/Pitch-.5f, world.y/Pitch-.5f);
 }
 } // namespace KysChess::Swarm

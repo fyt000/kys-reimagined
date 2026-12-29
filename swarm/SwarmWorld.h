@@ -1,7 +1,9 @@
 #pragma once
 
 #include "Point.h"
+#include "SwarmAtlas.h"
 #include "SwarmEncounters.h"
+#include "SwarmGrid.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +25,17 @@ struct Landmark
     int room = -1;
     std::uint32_t variation{};
     Sect sect = Sect::Count;
+    bool alerted{};
+    bool seen{};
+    Suit specialty = Suit::Count;
+    Relic treasure = Relic::Count;
+};
+
+struct Camp
+{
+    Pointf position;
+    Sect sect{};
+    const char* name{};
     bool alerted{};
 };
 
@@ -71,7 +84,7 @@ struct Scenery
 {
     Pointf position;
     std::uint32_t variation{};
-    float radius{}; // Solid footprint at the base of a trunk, rock or column.
+    float radius = -1; // Negative until sampled, zero for decorations without a solid base.
 };
 
 // World geometry is independent of the camera. Only nearby cells participate in collision or drawing.
@@ -79,16 +92,22 @@ class World
 {
 public:
     static constexpr int Spacing = 320;
-    static constexpr int Across = 64;
-    static constexpr int Extent = Spacing * Across / 2;
     static constexpr float Interaction = 64.f;
-    static constexpr float RevealRange = 850.f;
+    static constexpr float RevealRange = 300.f;
     explicit World(const Expedition& expedition);
+    int extent() const { return extent_; }
+    bool enclosed() const { return !stageMap(stage_).fieldRadius; }
+    bool contains(Pointf position) const;
     static Pointf tile(int x, int y) { return {36.f * (x - y), (18.f / .76f) * (x + y)}; }
     static Point grid(Pointf world);
     const std::vector<Landmark>& sites() const { return sites_; }
     const std::vector<Room>& rooms() const { return rooms_; }
-    Surface surface(int x, int y) const;
+    const auto& camps() const { return camps_; }
+    const auto& treasureGates() const { return treasureGates_; }
+    const Camp* enterCamp(Pointf player);
+    const Camp* localCamp(Pointf player) const;
+    Surface surface(int x, int y) const { return terrain_.get(x,y).floor; }
+    int barrier(int x, int y) const { return terrain_.get(x,y).ports; }
     Surface surfaceAt(Pointf p) const { const auto cell = grid(p); return surface(cell.x, cell.y); }
     int shore(int x, int y) const;
     Climate climate(int frame, Pointf camera) const;
@@ -102,17 +121,17 @@ public:
     void openShrine() { shrineOpen_ = true; }
     bool scrollKnown() const { return scrollKnown_; }
     bool marked(const Landmark& site, bool skipChallenges) const;
-    const Landmark* nearest(Pointf position, bool skipChallenges = false) const;
     const Landmark* outpost(Pointf position, float radius) const;
     const Landmark* alert(Pointf position);
     Pointf muster(const Landmark& site, Pointf player) const;
-    std::optional<Source> visit(Pointf position, bool skipChallenges = false, bool skipCourier = false);
+    const Landmark* visit(Pointf position, bool skipChallenges = false, bool skipCourier = false);
     float trail(Pointf position) const;
     void resolve(Pointf& position, float radius, Pointf velocity) const;
     bool wallAt(Pointf position, float radius) const;
-    const auto& wallsAt(Pointf p) const { return walls_[cell(p.y)*Across + cell(p.x)]; }
+    const auto& wallsAt(Pointf p) const { return walls_[cell(p.y)*across_ + cell(p.x)]; }
     void routeTo(Pointf target);
     Pointf pursuit(Pointf position, Pointf target) const;
+    Pointf arrival(Pointf player, Pointf proposed) const;
 
     template<class Visitor>
     void nearby(Pointf center, float halfWidth, float halfHeight, Visitor visit) const
@@ -121,17 +140,19 @@ public:
         const int bottom = cell(center.y + halfHeight);
         for (int y = cell(center.y - halfHeight); y <= bottom; ++y)
             for (int x = cell(center.x - halfWidth); x <= right; ++x)
-                visit(scenery_[y * Across + x]);
+                visit(scenery(x,y));
     }
 
 private:
-    static int cell(float v) { return std::clamp(int((v + Extent) / Spacing), 0, Across - 1); }
+    int cell(float v) const { return std::clamp(int((v + extent_) / Spacing), 0, across_ - 1); }
     static constexpr int Sample = 32;
-    static constexpr int Width = 2 * Extent / Sample;
-    static constexpr int Tiles = 768;
     static constexpr int NavStep = 20;
-    static constexpr int NavWidth = 2 * Extent / NavStep;
     static constexpr int Local = 145;
+    struct Tile
+    {
+        Surface floor{};
+        std::uint8_t ports{};
+    };
     struct Wall
     {
         Pointf a;
@@ -139,23 +160,30 @@ private:
         float reciprocal;
         Pointf closest(Pointf p) const { return a + delta * std::clamp(dot(p-a, delta) * reciprocal, 0.f, 1.f); }
     };
-    std::vector<Room> rooms_;
-    std::vector<Surface> surfaces_;
-    std::vector<std::vector<Wall>> walls_;
-    std::vector<std::uint8_t> navigation_;
-    std::vector<std::uint16_t> distances_;
-    std::vector<int> frontier_;
-    Point focus_{-1, -1};
     Stage stage_{};
     std::uint32_t seed_{};
+    Point origin_;
+    int extent_{}, across_{};
+    std::array<Camp, 3> camps_{};
+    std::vector<std::array<Pointf, 2>> treasureGates_;
+    std::vector<Room> rooms_;
+    SwarmGrid<Tile> terrain_;
+    std::vector<std::vector<Wall>> walls_;
+    SwarmGrid<std::uint8_t> navigation_;
+    std::vector<std::uint16_t> distances_;
+    std::vector<int> frontier_;
+    Point focus_;
+    void layRoads();
+    void boundary(Point start, Point step);
     void addRoom(Room room);
     void court(const Landmark& site);
     void addWall(Pointf a, Pointf b);
+    bool clearView(Pointf from, Pointf to) const;
     void pond(Pointf center, std::uint32_t variation);
-    static int tileIndex(int x, int y) { return (y + Tiles/2) * Tiles + x + Tiles/2; }
-    std::vector<std::uint8_t> paths_;
-    void connect(Pointf from, Pointf to, float bend);
-    std::vector<Scenery> scenery_;
+    SwarmGrid<std::uint8_t> paths_;
+    void connect(Pointf from, Pointf to);
+    mutable std::vector<Scenery> scenery_;
+    const Scenery& scenery(int x, int y) const;
     std::vector<Landmark> sites_;
     int scroll_{};
     bool scrollKnown_{};

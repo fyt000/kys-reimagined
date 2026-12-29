@@ -101,8 +101,9 @@ public:
     bool canReroll(const Offer& offer) const;
     bool canBanish(const Offer& offer, int index) const;
     bool canSkip(const Offer& offer) const;
-    Offer draw(ChessRunRandom& rng, Source source) const;
-    Offer equipment(ChessRunRandom& rng, Source source, int grade, const Offer* previous = nullptr) const;
+    Offer draw(ChessRunRandom& rng, Source source, Relic treasure = Relic::Count) const;
+    Offer equipment(ChessRunRandom& rng, Source source, int grade, Suit specialty = Suit::Count,
+        const Offer* previous = nullptr) const;
     Offer traitChoice(ChessRunRandom& rng, int row, const Offer* previous = nullptr) const;
     Offer formChoice(Art art, bool hidden) const;
     void reroll(ChessRunRandom& rng, Offer& offer);
@@ -136,6 +137,6 @@ private:
     int activeLinks_{};
     Attributes stats_{};
     void recalculate();
-    Offer generate(ChessRunRandom& rng, Source source, const Offer* previous) const;
+    Offer generate(ChessRunRandom& rng, Source source, const Offer* previous, Relic treasure = Relic::Count) const;
 };
 } // namespace KysChess::Swarm
