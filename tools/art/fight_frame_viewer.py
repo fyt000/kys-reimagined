@@ -20,7 +20,7 @@ DEFAULT_FIGHT_ROOT = ROOT / "assets/resource/fight"
 DEFAULT_CONFIG_DIR = ROOT / "config"
 FIGHT_STYLE_COUNT = 5
 FIGHT_DIRECTION_COUNT = 4
-DEFAULT_FIGHT_ID = 605
+DEFAULT_FIGHT_ID = 916
 DEFAULT_INTERVAL_MS = 100
 TEXT_NUMBER_PATTERN = re.compile(r"[+-]?\d+")
 FIGHT_PACK_PATTERN = re.compile(r"^fight(\d+)\.zip$", re.IGNORECASE)
@@ -765,7 +765,7 @@ class FightFrameViewerApp:
 
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="kys-tools view-fighter", description="Preview KYS fight animation frames with offsets.")
-    parser.add_argument("fight", nargs="?", help="Fight id, fight zip, or extracted fight directory. Defaults to 605.")
+    parser.add_argument("fight", nargs="?", help=f"Fight id, fight zip, or extracted fight directory. Defaults to {DEFAULT_FIGHT_ID}.")
     parser.add_argument("--fight-root", default=str(DEFAULT_FIGHT_ROOT), help="Directory used when resolving numeric fight ids.")
     parser.add_argument("--config-dir", default=str(DEFAULT_CONFIG_DIR), help="config directory containing chess_roles.yaml.")
     return parser.parse_args(argv)

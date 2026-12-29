@@ -551,9 +551,9 @@ class BootstrapTests(FileFixture):
             shutil.copyfile(ROOT / name, self.write(name, ""))
         self.write("assets/resource/kit.zip", "art")
         self.write("assets/art-catalog.csv",
-                   "id,portrait,portrait_source,dragon,fighter,fighter_source\n"
-                   "000,,,,A,legacy/fight/0\n003,,,,B,legacy/fight/3\n005,,,,C,legacy/fight/5\n"
-                   "042,label,legacy/head/5,,,\n")
+                   "id,portrait,portrait_source,dragon,fighter,fighter_source,dragon_fighter\n"
+                   "000,,,,A,legacy/fight/0,bank\n003,,,,B,legacy/fight/3,bank\n005,,,,C,legacy/fight/5,bank\n"
+                   "042,label,legacy/head/5,D042,,,\n")
         self.write("assets/resource/item/37.webp", "current icon")
         self.write("assets/resource/item/index.ka", "current index")
         archive = self.write("cache/test/sprites.zip", "")

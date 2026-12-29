@@ -377,14 +377,14 @@ std::string chessActionExampleJson(ChessActionType type)
     case ChessActionType::SellChess: action.chessInstanceId = 1; break;
     case ChessActionType::SetDeployment: action.chessInstanceIds = {1, 2}; break;
     case ChessActionType::SetFormation: action.chessInstanceIds = {1, 2, -1, -1, -1, -1, -1, -1, -1, -1}; break;
-    case ChessActionType::AddBan: action.roleId = 610; break;
+    case ChessActionType::AddBan: action.roleId = 921; break;
     case ChessActionType::Equip:
         action.equipmentInstanceId = 1;
         action.targetChessInstanceId = 1;
         break;
     case ChessActionType::BuyLegendaryEquipment: action.itemId = 47; break;
     case ChessActionType::SetContinueShopRole:
-        action.roleId = 610;
+        action.roleId = 921;
         [[fallthrough]];
     case ChessActionType::SetPositionSwapEnabled:
         action.value = true;

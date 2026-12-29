@@ -20,7 +20,7 @@ def read_catalog(game, commit=None):
         data = (game / CATALOG).read_bytes()
     else:
         return None
-    return parse_catalog(data)
+    return parse_catalog(data, historical=commit is not None)
 
 
 def bindings(library, kind, number, revision, catalog):
@@ -61,6 +61,10 @@ def search(rows, roles, query):
         elif prefix == "r":
             if number in roles:
                 selected.update((kind, roles[number][field]) for kind, (_, field, _) in KINDS.items())
+        elif prefix == "h" and not rows.get(number, {}).get("portrait"):
+            # A deduplicated Dragon face retains its physical head key.
+            selected.update(("portrait", i) for i, row in rows.items()
+                            if f"D{number:03}" in row["dragon"].split())
         else:
             selected.add(("fighter" if prefix == "f" else "portrait", number))
     elif query:
@@ -76,8 +80,11 @@ def search(rows, roles, query):
         prefix, field, _ = KINDS[kind]
         owners = [dict(role=r, name=role["名稱"], portrait=role["頭像ID"], fighter=role["戰鬥圖ID"])
                   for r, role in roles.items() if role[field] == i]
+        dragon = row["dragon"].split() if kind == "portrait" else []
+        if kind == "fighter" and row.get("dragon_fighter"):
+            dragon.append(f"F{i:03}/{row['dragon_fighter']}")
         result.append(dict(id=f"{prefix}{i:03}", name=row[kind], source=row[f"{kind}_source"],
-                           dragon=row["dragon"].split() if kind == "portrait" else [], owners=owners))
+                           dragon=dragon, owners=owners))
     if not result:
         raise ValueError(f"No artwork for {query!r}. Use a name, R, H, F or D key.")
     return result

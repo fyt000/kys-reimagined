@@ -4,11 +4,19 @@
 
 Look up the [role](../config/chess_roles.yaml) first. **R** is the stable role ID. **H** is the portrait selected by `頭像ID`. **F** is the combat bank selected by `戰鬥圖ID`, including the fallen pose, calibration and masks. Challenge NPCs inherit both fields from their appearance role. **D** is a Dragon number, with an optional key for a guarded portrait. An equal number alone never establishes identity.
 
-All 615 role IDs, names, stats, skills and pool memberships are unchanged. Relative to `44a61be`, 130 roles change H and 43 change the number used for combat. Of the final 615, 88 have different H and F numbers. Among the 589 Dragon role rows, 587 use the matching physical bank. R093 has an unresolved identity and R140 keeps a separate costume.
+Dragon owns R000–588. The 26 additional Reimagined records moved from R589–614 to R900–925 in the same order. Add 311 to these former role IDs only. Start new local roles at the next free R900+ slot. The two pools, equipment synergies, combo memberships, challenge encounters and test lineups use the new IDs. Names, stats, skills and memberships are unchanged for all 615 characters. Relative to `44a61be`, 144 roles change H and 58 change the number used for combat. Now 91 roles have different H and F numbers.
+
+Dragon's numbered designs retain their physical IDs below 700. Reserve an aliased number even when its bytes live at another ID. Numbered portraits use D keys. The catalog's `dragon_fighter` marks 209 combat banks and nine shared stances. Those nine match the same published drawings in Dragon and keep their Reimagined actions. R002, R093 and R140 are the only Dragon role rows that use a different F number. Use 700–899 for separate costumes and guarded portraits and 900–999 for local characters' own art. A matching shared design keeps its existing number.
+
+| Prior role IDs | Local records and exceptions |
+| --- | --- |
+| 589–599 | R900 胡一刀, R904 周芷若 and nine records sharing existing artwork. See [consolidations](#consolidate-duplicate-characters). |
+| 600–611 | R911–922 in order. 阿青 moved from H695/F695 to H912/F912. The unnamed monk uses H913/F070. |
+| 612–614 | R923 韋小寶 keeps H225 and uses F923. R924 袁冠南 moves from 420 to H924/F924. R925 李文秀 keeps H242 and uses F925. |
 
 Use [`python -m tools art find R111`](../tools/README.md#private-art-library) or search the [art catalog](../assets/art-catalog.csv). It indexes 311 portrait sources and 239 fighter sources, including inactive variants. The game uses 259 portraits and 235 fighters. A blank field leaves that kind unassigned. A direct SVN path points to an editable original. A revision pin, a registered sheet cell or a legacy archive path identifies a preserved source. Use the game ID for art commands. The private folders keep their established numbers.
 
-The one-time change moves the following pre-alignment game IDs from `589f333f`. Where both artwork types move together, an arrow applies to H and F.
+The following table records the earlier alignment of game IDs from `589f333f` to `5019c13d`. Apply the local assignments above and the F702 costume split below afterward. Where both artwork types move together, an arrow applies to H and F.
 
 | Owners | Previous → aligned |
 | --- | --- |
@@ -19,7 +27,7 @@ The one-time change moves the following pre-alignment game IDs from `589f333f`. 
 | 游駒, 風清揚, island ninjas | 111→H711/F140, 140→H740/F740, 093→H797/F093 |
 | Old duplicate and placeholder rows | See [consolidated characters](#consolidate-duplicate-characters). The earlier 016 and 105 referred to different people. |
 
-The role catalog is KROL v2. Rebuild the compiled table together with the executable. Removing the former head field from the rules fingerprint changes that fingerprint once. Keep the corresponding historical game build and data for older verified replays and release checkpoints. Future portrait and fighter reassignments leave the rules fingerprint unchanged.
+The role catalog is KROL v2. Rebuild the compiled table together with the executable. The role migration changes the rules fingerprint. Role IDs in older checkpoints, replays and local favorites refer to the earlier roster. Keep the corresponding historical game build and data for older verified replays and release checkpoints. Future portrait and fighter reassignments leave the rules fingerprint unchanged.
 
 ## Dragon portrait review
 
@@ -40,12 +48,12 @@ H876 and H877 are the village speaker and coach. Keep them as Dragon dialogue ke
 
 ## Unassigned fight archives
 
-All 235 tracked packs have owners. The 31 v3 legacy fight ZIPs stay archived. Twenty-six share numbers with current packs, including unrelated characters such as legacy 106 and current F106. Only v3 portrait 106 still ships, as H602. The other 108 v3 portraits remain in the verified archive. Use the source path in the catalog when investigating a legacy design.
+All 235 tracked packs have owners. The 31 v3 legacy fight ZIPs stay archived. Twenty-five share numbers with current packs, including unrelated characters such as legacy 106 and current F106. Only v3 portrait 106 still ships, as H913. The other 108 v3 portraits remain in the verified archive. Use the source path in the catalog when investigating a legacy design.
 
 | Legacy numbers | Historical evidence |
 | --- | --- |
 | 104, 172, 226, 228, 229, 310 | No matching `头像` in the checked 320-role RPG or 615-role chess databases. These six packs contain 292 frames. |
-| 001, 002, 004, 009, 011, 012, 013, 014, 019, 028 | The RPG assigned these to 胡斐, 程靈素, 閻基, 張無忌, 楊逍, 殷天正, 謝遜, 韋一笑, 岳不群 and 平一指. Their current game numbers again match those assignments. |
+| 001, 002, 004, 009, 011, 012, 013, 014, 019, 028 | The RPG assigned these to 胡斐, 程靈素, 閻基, 張無忌, 楊逍, 殷天正, 謝遜, 韋一笑, 岳不群 and 平一指. The current portraits use the same numbers. 程靈素 uses F702 for her green uniform. |
 | 072, 082 | RPG 072 was 孔八拉 with no corresponding fight ZIP in that copy. RPG 082 was 衡山弟子. Its original ZIP had 36 frames and the later one had 44. |
 | 214, 216 | The legacy 214 crocodile matches RPG head 100. Dragon's corrected split gives the nine crocodiles F214 and 火蟾 F216. |
 | 226/229, 227/228 | Each pair shares its numbered images and pivots. The first pair also shares 24 of 36 original drawings with pre-HD 608. |
@@ -70,19 +78,19 @@ Use the equipped skill's 武功類型 to select a strip. 攻擊形態 controls d
 | 101 朱丹臣 | 奇門 11 | 毒龍鞭法. The existing pose is a hand strike. |
 | 149 方證 | 御劍 14 | 金蛇劍法 selects the staff and palm sequence in the restored gold and scarlet costume. |
 | 205 番僧 | 奇門 8 | Roles 251–260 use 中平槍法. |
-| 695 阿青 | 御劍 16 | The 64 original frames show one bamboo sword sequence in four directions. Role 601 uses this strip for 柔雲劍術 and 御劍要術. |
+| 912 阿青 | 御劍 16 | The 64 original frames show one bamboo sword sequence in four directions. Role 912 uses this strip for 柔雲劍術 and 御劍要術. |
 
 ## Dragon action review
 
 This review compares Dragon `60bc8ff`, KYS-Art `^/Dragon@394` (the r395 `handoff-r394.json`) and Reimagined `44a61be`. The 40 sheets contain 43 registered actions and 437 separate FX layers. The game adopts **34 actions** covering 1,456 logical positions. Nine other actions stay deferred. A shared Dragon strip counts once even when two roles address it by different styles.
 
-The 37 updated packs serve 131 roles. The displaced 李沅芷 and 趙敏 rows share F092 and F605 respectively. The [portrait review](#dragon-portrait-review) covers the later registration and independent head assignments. The brown hero and white-haired swordsman in black have dedicated portraits.
+The 37 updated packs serve 131 roles. The displaced 李沅芷 and 趙敏 rows share F092 and F916 respectively. The [portrait review](#dragon-portrait-review) covers the later registration and independent head assignments. The brown hero and white-haired swordsman in black have dedicated portraits.
 
 Counts below are ticks per facing. Frame IDs span all four facings. Tick numbers and contact markers start at zero. An explicit contact applies only to melee delivery. Other attacks retain the [usual timing](../assets/README.md). The simulation clock is unchanged.
 
 ### Main character
 
-**Replace H000/F000 for R000 小蝦米.** The brown sleeveless vest with red trim, white trousers, tan boots and red wrist wraps follow the original DOS sprites. The portrait and fallen pose use the same costume. The previous guard remains in the private library. The new guard shows a diagonal stance with the back and chest distinguished by facing. Only the weapon actions carry blades.
+**Replace H000/F000 for R000 小蝦米.** The brown sleeveless vest with red trim, white trousers, tan boots and red wrist wraps follow the original DOS sprites. The portrait and fallen pose use the same costume. The red costume remains in the private library at H704/F704. In upper-facing guards and open attacks the lacing stays visible while the head looks away. Preserve the deliberate back turns, including the sword spin. Only the weapon actions carry blades.
 
 | Action | Logical IDs | Ticks | Registration |
 | --- | --- | ---: | --- |
@@ -92,7 +100,9 @@ Counts below are ticks per facing. Frame IDs span all four facings. Tick numbers
 | 耍刀 | 132–175 | 11 | Curved blade. Contact 6 is the airborne reversal with no planted foot. |
 | 奇門 | 176–235 | 15 | Keep the gold silhouette at tick 8 and clear the sparks by the final tick. |
 
-The five lengths, melee markers and 1.055 scale are preserved. There are 52 registered body poses across 118 stored frames, 72 with FX. The other 118 frames reflect the corresponding stored drawing, pivot and sole marks.
+The corrections in `cb214c9c` affect 36 stored upper-facing positions, including 21 with FX. The flash at 184 follows 185’s silhouette. The five lengths, melee markers and 1.055 scale are preserved. There are 52 registered body poses across 118 stored frames, 72 with FX. The other 118 frames reflect the corresponding stored drawing, pivot and sole marks.
+
+The turned-away guard for F046 丁春秋 is shared at 0, 52 and 60. F054 袁承志 shares one drawing at 0 and 36. Left-up mirrors the corrections. Both lower facings, these two fighters’ attack poses, all falls and all timings are unchanged.
 
 ### Active styles and replacements
 
@@ -104,7 +114,7 @@ The five lengths, melee markers and 1.055 scale are preserved. There are 52 regi
 | 129 | **Add** 拳掌 15 for R129 王重陽, H129/F129 | Preserve the crouch and yin-yang timing. Keep 御劍 9 at ID 60 for idle. Scale 1.005. |
 | 036 | **Replace** 御劍 13 for R036 林平之, H036/F036 | Use D52–103. The three poses hold for 1, 3 and 9 ticks. Restore the green tunic and matching fallen pose. Scale 1.05. |
 | 149 | **Replace** 御劍 14 for R149 方證, H149/F149 | Keep the staff, palm strike and gold and scarlet robes through the fallen pose. Scale 0.98. |
-| 002 | **Keep** R002 程靈素 on H002/F002 | Retain the green basket outfit, 醫療 16 and fallen pose. Retag the second 16 ticks from 御劍 to 奇門 for both equipped skills. Identical art uses `repeatAfter` 64 and scale 1.075. D141 is 成不憂. |
+| 002 | **Keep** R002 程靈素 on H002/F702 | Retain the green basket outfit, 醫療 16 and fallen pose. Retag the second 16 ticks from 御劍 to 奇門 for both equipped skills. Identical art uses `repeatAfter` 64 and scale 1.075. D141 is 成不憂. |
 | 020 | **Replace** R020 莫大 on H020/F020 with 御劍 10 | Blue robe, hat, erhu and blade. Contact 7. The old purple appearance belongs to a different fighter. |
 | 211 | **Add** 拳掌 11 for R190 莽牯朱蛤, H211/F211 | The old archive lacked images and pivots. Restore the olive toad, tongue return and portrait. Contact 5. |
 
@@ -132,11 +142,11 @@ Each restored character has a portrait, fallen pose and calibration. The previou
 
 | D | Split owners | Adopted action |
 | --- | --- | --- |
-| 209 | R291–300 全真教徒 use H209/F209. R594 趙敏 joins R605 on H605/F605. | 御劍 9. Ground the disciples on their soles, removing the old floating stance. Keep 趙敏’s 御劍 18. |
+| 209 | R291–300 全真教徒 use H209/F209. R905 趙敏 joins R916 on H916/F916. | 御劍 9. Ground the disciples on their soles, removing the old floating stance. Keep 趙敏’s 御劍 18. |
 | 024 | R024 余滄海 → H024/F024. R019 岳不群 uses H019/F019. | 御劍 11, with a different cut for each camera angle. |
-| 127 | R127 郝大通 → H127/F127. R013 and R592 謝遜 use H013/F013. | 御劍 11, dark robe and blue knot. |
+| 127 | R127 郝大通 → H127/F127. R013 and R903 謝遜 use H013/F013. | 御劍 11, dark robe and blue knot. |
 | 128 | R128 孫不二 → H128/F128. R009 張無忌 uses H009/F009. | 御劍 9, grey robe, gold collar and purple hairpiece. |
-| 141 | R141 成不憂 → H141/F141. R002 程靈素 uses H002/F002. | 御劍 12, silver hair and yellow top. |
+| 141 | R141 成不憂 → H141/F141. R002 程靈素 uses H002/F702. | 御劍 12, silver hair and yellow top. |
 | 144 | R144 桃干仙 → H144/F144. R001 胡斐 uses H001/F001. | 奇門 8, contact 1, violet and blue. |
 | 145 | R145 桃枝仙 → H145/F145. R072 田歸農 uses H072/F072. | 奇門 8, contact 1, blue and red. |
 | 179 | R179 黎剛 → H179/F179. R004 閻基 uses H004/F004. | 御劍 10, black tunic and blue ribbon. |
@@ -163,10 +173,10 @@ Each D number in this table also identifies the sole R owner, H portrait and F b
 
 | D | Defer | Reason |
 | --- | --- | --- |
-| 002 | R002 程靈素 醫療 8 and 拳掌 10 | The black tunic, medicine vial and kicks form a separate costume. Both strips, portrait and fallen pose are preserved privately under H703/F703, with no role assignment. Keep F002 consistent across healing and 奇門. |
+| 002 | R002 程靈素 醫療 8 and 拳掌 10 | The black tunic, medicine vial and kicks form a separate costume. Both strips, portrait and fallen pose are preserved privately under H703/F002, with no role assignment. Keep F702 consistent across healing and 奇門. |
 | 036 | R036 林平之 拳掌 13 | D0–51 duplicates the adopted sword action. The equipped skill uses 御劍. |
 | 099 | R099 葉二娘 醫療 10 | D0–39 is a separate gesture. Both current skills select 御劍. |
-| 106 | R106 王元霸 奇門 8 | Keep F106 拳掌 10 and 耍刀 10. Both current skills use 耍刀. The old monk portrait is H602. |
+| 106 | R106 王元霸 奇門 8 | Keep F106 拳掌 10 and 耍刀 10. Both current skills use 耍刀. The old monk portrait is H913. |
 | 118 | R118 李秋水 醫療 10 | Keep F118 拳掌 13 for the equipped skills. |
 | 154 | R154 駱冰 醫療 10 | Keep F154 耍刀 9 for 鴛鴦刀法. |
 | 166 | R166 班淑嫻 醫療 10 | Keep F166 御劍 14 for 兩儀劍法. |
@@ -186,15 +196,15 @@ Repeated role rows retain their own skills and stats. The following decisions sh
 
 | Same character or appearance | Selection and timing |
 | --- | --- |
-| R030/R055 郭靖, R591/R014 韋一笑, R592/R013 謝遜, R595/R082 宋青書 | Keep one portrait and fighter per pair at 055, 014, 013 and 082 respectively. |
-| R597/R171 宋遠橋, R598/R609 俞蓮舟 | Share 171 and 609 respectively. Former 105 and 016 duplicated the portrait, actions and pivots. Retain the two placeholder names. |
-| R590/R604 黃裳 | Share 604. The two nine-tick strips, pivots and portraits match. Retire the duplicate 995. Its implicit contact was 3 during windup. Keep F604’s marked extension at tick 6. |
-| R594/R605 趙敏 | Share 605 and its 18-tick 御劍 action. Keep the disciples at 209 independent. |
-| R596/R607 黛綺絲 | Share 607. The older 12-tick whip gives way to the calibrated 20-tick HD strip with contact 10. Keep the old face and motion at library 706. |
-| R599/R610 俞岱巖 | Share 610. Keep the 11-tick sword action with the HD canvas and pivots. Library 707 retains the prior 227 version. |
-| R602 無用 | Keep the unnamed monk’s own H602 portrait. All 56 cropped original poses match both F070 and F149 historically. F070 preserves the original 14-tick 拳掌 style for both equipped skills. Its contact is 6 at palm extension, up from the unmarked default of 5. This assigns no new identity to R602. |
+| R030/R055 郭靖, R902/R014 韋一笑, R903/R013 謝遜, R906/R082 宋青書 | Keep one portrait and fighter per pair at 055, 014, 013 and 082 respectively. |
+| R908/R171 宋遠橋, R909/R920 俞蓮舟 | Share 171 and 920 respectively. Former 105 and 016 duplicated the portrait, actions and pivots. Retain the two placeholder names. |
+| R901/R915 黃裳 | Share 915. The two nine-tick strips, pivots and portraits match. Retire the duplicate 995. Its implicit contact was 3 during windup. Keep F915’s marked extension at tick 6. |
+| R905/R916 趙敏 | Share 916 and its 18-tick 御劍 action. Keep the disciples at 209 independent. |
+| R907/R918 黛綺絲 | Share 918. The older 12-tick whip gives way to the calibrated 20-tick HD strip with contact 10. Keep the old face and motion at library 706. |
+| R910/R921 俞岱巖 | Share 921. Keep the 11-tick sword action with the HD canvas and pivots. Library 707 retains the prior 227 version. |
+| R913 無用 | Keep the unnamed monk’s own H913 portrait. All 56 cropped original poses match both F070 and F149 historically. F070 preserves the original 14-tick 拳掌 style for both equipped skills. Its contact is 6 at palm extension, up from the unmarked default of 5. This assigns no new identity to R913. |
 
-The black-clad 程靈素 at 703, former red hero at 704 and former horned red toad portrait at 705 are library variants. Refer to the exact original revisions in the catalog.
+The black-clad 程靈素 at H703/F002, former red hero at 704 and former horned red toad portrait at 705 are library variants. Refer to the exact original revisions in the catalog.
 
 ## Shared art that stays
 

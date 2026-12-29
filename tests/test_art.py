@@ -21,6 +21,7 @@ from PIL import Image
 
 from tools.art import art, art_catalog, art_export, art_sources as sources
 from tools.art.art_svn import Library, config
+from tools.content.role_art import legacy_files, parse_catalog
 
 
 def picture(color, size=16, fmt="PNG", method=4):
@@ -49,22 +50,40 @@ def pack(ids, *, mirrored=True, binary=False, webps=None, dead=None):
 
 
 class ArtTests(unittest.TestCase):
+    def test_new_roles_and_local_art_use_reserved_ranges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            catalog = Path(tmp) / "art-catalog.csv"
+            catalog.write_text(
+                "id,portrait,portrait_source,dragon,fighter,fighter_source,dragon_fighter\n"
+                "955,local,legacy/head/7,,local,legacy/fight/8,\n", encoding="utf8")
+            role = {"角色ID": 955, "頭像ID": 955, "戰鬥圖ID": 955}
+            self.assertEqual(legacy_files(catalog, [role]), {
+                "resource/head/7.webp": "resource/head/955.webp",
+                "resource/fight/fight008.zip": "resource/fight/fight955.zip",
+            })
+            with self.assertRaisesRegex(ValueError, "Reserve R601"):
+                legacy_files(catalog, [{**role, "角色ID": 601}])
+        older = b"id,portrait,portrait_source,dragon,fighter,fighter_source\n601,local,Portraits/601,,,\n"
+        self.assertIn(601, parse_catalog(older, historical=True))
+        with self.assertRaisesRegex(ValueError, "dragon_fighter"):
+            parse_catalog(older)
+
     def test_library_search_preserves_variants_and_separate_role_assignments(self):
         with tempfile.TemporaryDirectory() as tmp:
             game = Path(tmp)
             (game / "assets").mkdir()
             catalog = game / "assets/art-catalog.csv"
             catalog.write_text(
-                "id,portrait,portrait_source,dragon,fighter,fighter_source\n"
-                "014,hood,Dragon/hood.png@9#14,D014 D022,lance,Fighters/111\n"
-                "033,hat,Portraits/111,D014/hat,,\n"
-                "036,guard,Portraits/036,D014/guard,,\n"
-                "101,old,Portraits/111@6,,old,Fighters/111@6\n", encoding="utf8")
+                "id,portrait,portrait_source,dragon,fighter,fighter_source,dragon_fighter\n"
+                "014,hood,Dragon/hood.png@9#14,D014 D022,lance,Fighters/111,bank\n"
+                "733,hat,Portraits/111,D014/hat,,,\n"
+                "736,guard,Portraits/036,D014/guard,,,\n"
+                "101,old,Portraits/111@6,D101,old,Fighters/111@6,stance\n", encoding="utf8")
             (game / "config").mkdir()
             (game / "config/chess_roles.yaml").write_text(
                 "角色列表:\n"
-                "  - {角色ID: 1, 名稱: wearer, 頭像ID: 33, 戰鬥圖ID: 14}\n"
-                "  - {角色ID: 2, 名稱: sentry, 頭像ID: 36, 戰鬥圖ID: 14}\n", encoding="utf8")
+                "  - {角色ID: 1, 名稱: wearer, 頭像ID: 733, 戰鬥圖ID: 14}\n"
+                "  - {角色ID: 2, 名稱: sentry, 頭像ID: 736, 戰鬥圖ID: 14}\n", encoding="utf8")
 
             def find(key):
                 with chdir(game), redirect_stdout(StringIO()) as output:
@@ -72,18 +91,23 @@ class ArtTests(unittest.TestCase):
                 return json.loads(output.getvalue())
 
             self.assertEqual(find("H014"), find("D022"))
+            self.assertEqual(find("H014"), find("H022"))
             self.assertEqual(find("R001"), find("wearer"))
-            self.assertEqual({a["id"] for a in find("R1")}, {"H033", "F014"})
-            self.assertEqual([a["id"] for a in find("d14")], ["H014", "H033", "H036"])
+            self.assertEqual({a["id"] for a in find("R1")}, {"H733", "F014"})
+            self.assertEqual([a["id"] for a in find("d14")], ["H014", "H733", "H736"])
             self.assertEqual(find("D014/hat")[0]["owners"][0]["fighter"], 14)
-            self.assertEqual([r["portrait"] for r in find("F14")[0]["owners"]], [33, 36])
+            self.assertEqual([r["portrait"] for r in find("F14")[0]["owners"]], [733, 736])
+            self.assertEqual(find("F014")[0]["dragon"], ["F014/bank"])
+            self.assertEqual(find("F101")[0]["dragon"], ["F101/stance"])
             self.assertFalse(find("H101")[0]["owners"])
             rows = art_catalog.read_catalog(game)
             for kind, i in (("fighter", 101), ("portrait", 14), ("portrait", 412)):
                 with self.assertRaisesRegex(ValueError, "no editable"):
                     art_catalog.bindings(Mock(), kind, i, 9, rows)
-            for duplicate in ("033,hat,Portraits/999,,,", "034,hat,Portraits/111,,,",
-                              "035,hat,Portraits/035,D014/hat,,"):
+            for duplicate in ("733,hat,Portraits/999,,,,", "734,hat,Portraits/111,,,,",
+                              "735,hat,Portraits/035,D014/hat,,,", "735,hat,Portraits/035,D035,,,",
+                              "022,hat,Portraits/999,,,,", "024,,,,sword,Fighters/222,",
+                              "735,,,,sword,Fighters/222,bank", "035,hat,Portraits/035,D036,,,"):
                 with self.subTest(duplicate=duplicate):
                     with catalog.open("a", encoding="utf8") as f:
                         f.write(duplicate + "\n")
@@ -486,8 +510,8 @@ class WorkingCopyTests(unittest.TestCase):
 
     def test_mapped_checkout_exports_only_game_ids_and_ignores_retired_svn_twins(self):
         catalog = self.game / art_catalog.CATALOG
-        data = (b"id,portrait,portrait_source,dragon,fighter,fighter_source\n"
-                b"002,b,Portraits/123,D002,c,Fighters/456\n")
+        data = (b"id,portrait,portrait_source,dragon,fighter,fighter_source,dragon_fighter\n"
+                b"002,b,Portraits/123,D002,c,Fighters/456,bank\n")
         self.write(catalog, data)
         self.write(self.game / "assets/fighter-calibration/catalog.json", b'{"aliases":{}}')
         originals = {}

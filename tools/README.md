@@ -147,7 +147,7 @@ Trials are marked `unverified`. They never advance the live RNG, consume a rewar
 
 ## Private art library
 
-Use `python -m tools art find R111` to see 游駒’s portrait H711 and fighter F140, their original folders and everyone using each asset. This reads the local [role table](../config/chess_roles.yaml) and [art catalog](../assets/art-catalog.csv) without SVN. Try `find 風清揚`, `find H711`, `find F208 --json`, `find D140` or `find D140/you-ju`. A bare D key includes the numbered Dragon face and all its alternate portraits. A library-only entry has no assigned role.
+Use `python -m tools art find R111` to see 游駒’s portrait H711 and fighter F140, their original folders and everyone using each asset. This reads the local [role table](../config/chess_roles.yaml) and [art catalog](../assets/art-catalog.csv) without SVN. Try `find 風清揚`, `find H711`, `find F208 --json`, `find D140` or `find D140/you-ju`. A bare D key includes the numbered Dragon face and all its alternate portraits. An H lookup follows a numbered portrait alias to its owner. For example, H093 finds the shared face at H092, while F093 finds the ninja bank. Results marked `bank` or `stance` show how Dragon uses a fighter. A library-only entry has no assigned role. Use the [current ID ranges and migration table](../docs/legacy-fighter-review.md#artwork-ids) before adding a character.
 
 The optional [art command](art/art.py) matches game exports to fighter drawings, portrait masters and item icons in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
 
