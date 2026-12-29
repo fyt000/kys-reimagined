@@ -121,9 +121,9 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {equipmentRewardText, Tone::Information},
             {legendaryShopText},
             {balance.bossInterval > 0
-                ? std::format("強敵內功獎勵：最多 {} 本免費候選中選一本；選擇額外候選需 {} 金，並非一次取得所有候選", neigong.choiceCount, neigong.additionalOptionCost)
+                ? std::format("擊敗強敵後可選一門內功。最多有 {} 門免費候選，選擇額外候選需 {} 金", neigong.choiceCount, neigong.additionalOptionCost)
                 : "本難度沒有固定強敵內功獎勵；其他獎勵以各關說明為準"},
-            {"內功取得後按其效果生效，不占棋子的裝備欄；整備頂列書本圖示可查看已獲得的內功"},
+            {"內功自動對全隊生效，不占裝備欄。點選整備頂列的書本圖示查看已獲得的內功，或在圖鑑按品階比較效果"},
             {"改為遠程或扇形氣浪會同時改變普攻與絕招形態；普攻近戰化只改變普攻"},
         }},
         {"遠征與對戰", {

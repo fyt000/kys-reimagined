@@ -98,11 +98,10 @@ ChessSelection chessEquipTargetSelection(const ChessGameSession& session, bool* 
     return data;
 }
 
-ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained)
+ChessSelectionItem chessNeigongCard(const NeigongDef& neigong)
 {
     ChessSelectionItem card{
         .title = neigong.name,
-        .subtitle = obtained ? "已獲得" : "",
         .badge = chessRewardTierLabel(neigong.tier),
         .image = {"chess-magic-icons", neigong.iconId},
         .accent = chessRewardTierColor(neigong.tier),
@@ -330,7 +329,7 @@ ChessSelectionItem rewardCard(const ChessGameSession& session, const ChessReward
     switch (option.kind)
     {
     case Equipment: return equipmentCard(session, *equipmentDefinition(content, id));
-    case InternalSkill: return chessNeigongCard(neigongDefinition(content, id), state.obtainedNeigongIds.contains(id));
+    case InternalSkill: return chessNeigongCard(neigongDefinition(content, id));
     case Piece: return chessRoleCard(content, state, id, 1, -1, ChessCharacterContext::RunPool);
     case BackboneConversion: return chessRoleCard(content, state, id, 1, -1, ChessCharacterContext::BackboneOpening);
     case Synergy: return comboCard(session, comboDefinition(content, id));
@@ -364,6 +363,7 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
             return error != ChessRuleErrorCode::None;
         });
 
+    const bool paidOptions = std::ranges::any_of(options, [](const auto& option) { return option.goldCost > 0; });
     ChessSelection data{.actionLabel = "領取", .headerNote = std::format("持有 {} 金", state.money), .backLabel = {}};
     std::string alternate;
     switch (pending.kind)
@@ -407,7 +407,8 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
         });
         break;
     case InternalSkill:
-        data.title = "內功對所有成員自動生效";
+        data.title = "選擇一門內功";
+        data.headerNote = paidOptions || hiddenPrice ? "習得後全隊生效 · " + data.headerNote : "免費習得，全隊生效";
         data.layout = ChessSelectionLayout::Neigong;
         std::ranges::stable_sort(options, {}, [&](const auto& option) {
             return std::pair{option.goldCost, neigongDefinition(content, option.value).tier};
@@ -428,13 +429,15 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
     }
     if (hiddenPrice)
         data.headerNote += " · 解鎖額外候選" + chessGoldShortfall(*hiddenPrice, state.money);
-    else if (std::ranges::any_of(options, [](const auto& option) { return option.goldCost > 0; }))
+    else if (paidOptions && pending.kind != InternalSkill)
         data.headerNote += " · 額外候選需付費";
     for (const auto& option : options)
     {
         auto& card = data.cards.emplace_back(rewardCard(session, option));
         card.key = option.id;
         if (pending.kind == BackboneConversion || pending.kind == Synergy) continue;
+        card.actionLabel = option.goldCost > 0 ? std::format("支付 {} 金", option.goldCost) : "免費領取";
+        if (pending.kind == InternalSkill && !paidOptions && !hiddenPrice) continue;
         if (!card.subtitle.empty()) card.subtitle += " · ";
         if (pending.kind == InternalSkill && option.goldCost > 0)
         {
@@ -442,7 +445,6 @@ ChessRewardMenu chessRewardMenu(const ChessGameSession& session)
             card.subtitleColor = ChessUiStyle::gold;
         }
         else card.subtitle += option.goldCost > 0 ? std::format("額外候選 {} 金", option.goldCost) : "免費";
-        card.actionLabel = option.goldCost > 0 ? std::format("支付 {} 金", option.goldCost) : "免費領取";
     }
     return {std::move(data), std::move(pending), std::move(alternate)};
 }

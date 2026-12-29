@@ -123,25 +123,65 @@ TEST_CASE("Internal skill rewards and catalogue pages keep every filtered choice
     const auto panel = chessSelectionCatalogueFrame(ChessSelectionLayout::Neigong, browse);
     CHECK(panel.contains({40, 260}));
     CHECK(panel.contains({720, 680}) == browse);
-    for (int count = 1; count <= 2 * perPage + 1; ++count)
+    for (int count = 1; count <= 4 * perPage + 1; ++count)
     {
         UiPages pages;
-        pages.layout(count, perPage);
+        pages.layout(count, perPage, UiPages::Fill::Balanced);
+        CHECK(pages.count() == (count + perPage - 1) / perPage);
+        CHECK(pages.largestPageSize() <= perPage);
         int seen = 0;
         do
         {
             const int choices = pages.end() - pages.first();
-            const auto grid = chessSelectionGrid(ChessSelectionLayout::Neigong, browse, choices);
+            CHECK(choices >= pages.largestPageSize() - 1);
+            CHECK(choices <= pages.largestPageSize());
+            const int slots = chessNeigongGridSlots(pages);
+            CHECK(slots >= choices);
+            const auto grid = chessSelectionGrid(ChessSelectionLayout::Neigong, browse, slots);
             CHECK_FALSE(grid.scrollable);
             CHECK(grid.columns <= 6);
-            const int rows = (choices + grid.columns - 1) / grid.columns;
-            CHECK(rows == (choices <= 6 ? 1 : (choices + 4) / 5));
+            const int rows = (slots + grid.columns - 1) / grid.columns;
+            CHECK(rows == (slots <= 6 ? 1 : (slots + 4) / 5));
             CHECK(rows * grid.rowStep - grid.gap.h <= panel.h - 70 - 16);
             CHECK(pages.first() == seen);
+            const int page = pages.index();
+            for (int i = seen; i < seen + choices; ++i)
+            {
+                pages.reveal(i);
+                REQUIRE(pages.index() == page);
+            }
             seen += choices;
         } while (pages.turn(1));
         CHECK(seen == count);
     }
+}
+
+TEST_CASE("Internal skill paging keeps choices together and keyboard focus in the same slot", "[chess][ui][layout]")
+{
+    UiPages pages;
+    pages.layout(41, chessNeigongPageSize(true), UiPages::Fill::Balanced);
+    CHECK(pages.caption() == "1 / 3");
+    CHECK(pages.end() == 14);
+    CHECK(pages.pageTarget(3, 1) == 17);
+    CHECK(pages.pageTarget(3, -1) == 0);
+    pages.reveal(17);
+    CHECK(pages.pageTarget(17, -1) == 3);
+    CHECK(pages.pageTarget(17, 1) == 31);
+    CHECK(pages.pageTarget(27, 1) == 40);
+    pages.reveal(40);
+    CHECK(pages.first() == 28);
+    CHECK(pages.pageTarget(40, 1) == 40);
+    CHECK(pages.pageTarget(40, -1) == 26);
+
+    pages.layout(11, chessNeigongPageSize(false), UiPages::Fill::Balanced);
+    CHECK(pages.first() == 6);
+    CHECK(pages.end() == 11);
+    pages.layout(4, chessNeigongPageSize(false), UiPages::Fill::Balanced);
+    CHECK(pages.first() == 0);
+    CHECK(pages.end() == 4);
+    pages.layout(0, chessNeigongPageSize(true), UiPages::Fill::Balanced);
+    CHECK(pages.first() == pages.end());
+    CHECK(pages.count() == 1);
 }
 
 TEST_CASE("Paging stops at both ends and clamps after the last item disappears", "[ui][layout][preparation]")

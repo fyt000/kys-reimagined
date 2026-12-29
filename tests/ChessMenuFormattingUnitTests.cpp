@@ -443,7 +443,7 @@ TEST_CASE("game guide derives economy equipment and reward details from content"
     CHECK(contains("裝備與內功", "共 2 次，最早第 4 關，最高 4 階"));
     CHECK(contains("裝備與內功", "通過第 13 關後"));
     CHECK(contains("裝備與內功", "每件 37 金"));
-    CHECK(contains("裝備與內功", "最多 5 本免費候選中選一本"));
+    CHECK(contains("裝備與內功", "可選一門內功。最多有 5 門免費候選"));
     CHECK(contains("裝備與內功", "額外候選需 6 金"));
     CHECK(contains("遠征與對戰", "遠征共 3 關"));
 }

@@ -521,7 +521,7 @@ UiTask<> ChessOfflineBattleScreen::showNeigong(int side)
     for (const auto& skill : session_.content().neigong())
     {
         if (team->obtainedNeigongIds.contains(skill.magicId))
-            list.cards.push_back(chessNeigongCard(skill, true));
+            list.cards.push_back(chessNeigongCard(skill));
     }
     co_await runChessSelection(ui_, std::move(list));
 }

@@ -374,6 +374,8 @@ TEST_CASE("Internal skill rewards show the skill painting while granting the gam
     REQUIRE(menu.selection.cards.size() == 2);
     CHECK(menu.selection.layout == ChessSelectionLayout::Neigong);
     CHECK(menu.selection.cards.front().key == "free");
+    CHECK(menu.selection.cards.front().subtitle == "免費");
+    CHECK(menu.selection.headerNote.contains("持有 8 金"));
     const auto& card = menu.selection.cards.back();
     CHECK(card.subtitle == "4 金");
     CHECK(card.actionLabel == "支付 4 金");
@@ -384,6 +386,17 @@ TEST_CASE("Internal skill rewards show the skill painting while granting the gam
     CHECK(session.state().money == 4);
     CHECK(session.state().obtainedNeigongIds.contains(901));
     CHECK_FALSE(session.state().obtainedNeigongIds.contains(1));
+
+    state.pendingRewards.front().options.front().goldCost = 0;
+    restoreTestState(session, state);
+    const auto free = chessRewardMenu(session);
+    CHECK(free.selection.headerNote == "免費習得，全隊生效");
+    REQUIRE(free.selection.cards.size() == 2);
+    for (const auto& choice : free.selection.cards)
+    {
+        CHECK(choice.subtitle.empty());
+        CHECK(choice.actionLabel == "免費領取");
+    }
 }
 
 TEST_CASE("Back from a talent choice distinguishes keep, defer and leave unchanged", "[chess][gui][reward]")

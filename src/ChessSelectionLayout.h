@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_CHESS_SELECTION_LAYOUT_H
 #define KYS_SRC_CHESS_SELECTION_LAYOUT_H
 
+#include "UiPages.h"
 #include "UiTypes.h"
 
 #include <algorithm>
@@ -18,6 +19,13 @@ constexpr int chessNeigongPageSize(bool browseOnly)
 {
     // Catalogue cards have no purchase button or lineup strip.
     return browseOnly ? 20 : chessNeigongRewardPageSize;
+}
+
+inline int chessNeigongGridSlots(const UiPages& pages)
+{
+    // Keep the grid stable between pages. A single row can center its paintings individually.
+    const int largest = pages.largestPageSize();
+    return largest <= chessNeigongSingleRow ? pages.end() - pages.first() : largest;
 }
 
 constexpr UiRect chessSelectionCatalogueFrame(ChessSelectionLayout layout, bool browseOnly)
@@ -58,7 +66,8 @@ constexpr ChessSelectionGrid chessSelectionGrid(ChessSelectionLayout layout, boo
         return {4, 242, {8, 10}, true};
     case Neigong:
         if (choices <= chessNeigongSingleRow) return {std::max(1, choices), 486, {12, 12}};
-        if (browseOnly && choices > chessNeigongRewardPageSize) return {5, choices > 15 ? 136 : 182, {8, 8}};
+        if (browseOnly && choices > chessNeigongRewardPageSize)
+            return {choices <= 12 ? 4 : 5, choices > 15 ? 136 : 182, {8, 8}};
         return {(std::min(choices, chessNeigongRewardPageSize) + 1) / 2, 243, {12, 12}};
     case Overview: return {1, browseOnly ? 60 : 50, {0, browseOnly ? 4 : 6}, true};
     case ShortChoice: return {choices ? choices : 3, 504, {12, 0}};

@@ -173,7 +173,7 @@ ChessSelection chessLineupSelection(const ChessGameSession& session, const Chess
 ChessCharacterPresentation chessLineupCharacter(const ChessGameSession& session, int id);
 ChessSelectionItem chessRoleCard(const ChessGameContent& content, const ChessSessionState& state,
     int roleId, int star = 1, int instanceId = -1, ChessCharacterContext context = ChessCharacterContext::Catalogue);
-ChessSelectionItem chessNeigongCard(const NeigongDef& neigong, bool obtained);
+ChessSelectionItem chessNeigongCard(const NeigongDef& neigong);
 std::string chessRewardFeedback(const ChessGameContent& content, const ChessRewardOption& reward, const ChessActionResult& result);
 
 } // namespace KysChess

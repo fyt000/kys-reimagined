@@ -78,7 +78,7 @@ For individual scripts, omit `--save` for `title`. Use the demo local checkpoint
 | [Catalogue](examples/catalogue.yaml) | 156 | 32 | Favorites agree with member details and stay open when emptied. All 內功 effects are visible together. Visit a timing link and return from 效果 with the tier filter and selection intact. |
 | [Inspector](examples/inspector.yaml) | 93 | 19 | Ability links, equipment tabs, health and synergy members return to the correct panel. |
 | [Campaign](examples/progression.yaml) | 51 | 11 | Stage and legend previews update. Back restores the previous preparation page. |
-| [Expedition](examples/expedition.yaml) | 51 | 11 | Open enemy details without preparing a fight. Both Back controls restore the selected challenge and its first-win rewards. |
+| [Expedition](examples/expedition.yaml) | 51 | 11 | Inspect 喬峰, check 鐵掌 and 降龍十八掌, then open his stats without preparing a fight. Both Back controls restore the selected challenge and its first-win rewards. |
 | [Save slots](examples/slots.yaml) | 41 | 9 | An empty load shows an error. Save omits the auto slot. Both menus can be cancelled. |
 | [Keep the pool](examples/backbone.yaml) | 51 | 11 | Cancel, inspect a filtered role, then keep the original pool. The talent records that choice. |
 | [Keyboard](examples/keyboard.yaml) | 41 | 9 | Tab reaches the header. Return cancels by default. Shift+Tab returns to the grid, then Escape reopens the prompt. |
@@ -86,7 +86,7 @@ For individual scripts, omit `--save` for `title`. Use the demo local checkpoint
 | [Defer a synergy](examples/alliance.yaml) | 46 | 10 | Inspect a synergy and defer it. Reopen the same selection from preparation and confirm it. |
 | [Opening bans](examples/gambler.yaml) | 36 | 8 | Banned roles stay selected and disabled. Cancel and confirm skipping the remaining choices. |
 | [Reward lineup](examples/lineup.yaml) | 66 | 14 | Inspect an ally under a paid offer. The footer opens details. Return to the same price, inspect the lineup, then claim the free 金刀. |
-| [Internal skill](examples/neigong.yaml) | 43 | 9 | Compare four paintings and their effects. Open the timing glossary and the lineup, return and buy 純陽無極功 for 4 gold. |
+| [Internal skill](examples/neigong.yaml) | 43 | 9 | Compare three free offers and one paid offer at full width. Open the timing glossary and the lineup, return and buy 純陽無極功 for 4 gold. |
 | [Formation](examples/formation.yaml) | 71 | 15 | A list swap and a map swap restore the original order. A drag across HUD buttons activates neither. |
 | [Character](examples/character.yaml) | 91 | 19 | Inspect stats, abilities, equipment and synergies. Return from a nested list and reopen a second ally with keyboard focus restored. |
 | [Battle log](examples/log.yaml) | 66 | 14 | Both unit filters, reset, follow, pause, reopen and resume work in a live battle. |

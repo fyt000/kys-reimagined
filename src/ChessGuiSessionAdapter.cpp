@@ -550,7 +550,10 @@ UiTask<> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
             data.layout = ChessSelectionLayout::Neigong;
             data.browseOnly = true;
             for (const auto& skill : content.neigong())
-                data.cards.push_back(chessNeigongCard(skill, state.obtainedNeigongIds.contains(skill.magicId)));
+            {
+                auto& card = data.cards.emplace_back(chessNeigongCard(skill));
+                if (state.obtainedNeigongIds.contains(skill.magicId)) card.subtitle = "已獲得";
+            }
             break;
         case Effects: data = catalogueEffects(content); break;
         }

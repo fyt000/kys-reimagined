@@ -469,7 +469,7 @@ private:
     {
         ChessSelection list{.title = side == 0 ? "我方內功" : "敵方內功",
             .layout = ChessSelectionLayout::Neigong, .browseOnly = true};
-        for (const auto* skill : teams_[side].skills) list.cards.push_back(chessNeigongCard(*skill, true));
+        for (const auto* skill : teams_[side].skills) list.cards.push_back(chessNeigongCard(*skill));
         co_await runChessSelection(ui, std::move(list));
     }
 };

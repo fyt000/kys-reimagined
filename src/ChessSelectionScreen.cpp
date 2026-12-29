@@ -474,7 +474,7 @@ void ChessSelectionScreen::drawNeigongCard(const ChessSelectionItem& item, UiRec
     const int titleSize = narrow ? Type::body : Type::sectionTitle;
     if (compact)
     {
-        const int side = dense ? 44 : narrow ? 54 : 76;
+        const int side = dense ? (frame.h < 150 ? 44 : 64) : narrow ? 54 : 76;
         const auto header = takeTop(body, narrow ? 62 : side, dense ? 10 : 14);
         image(item.image, {header.x, header.y, side, side});
         const int x = header.x + side + 10, width = header.w - side - 10;
@@ -638,19 +638,23 @@ void ChessSelectionScreen::compose()
     }
     if (neigong)
     {
-        neigongPages_.layout(int(visible_.size()), chessNeigongPageSize(data_.browseOnly));
+        neigongPages_.layout(int(visible_.size()), chessNeigongPageSize(data_.browseOnly), UiPages::Fill::Balanced);
         neigongPages_.reveal(selected_);
-        const int count = neigongPages_.end() - neigongPages_.first();
-        grid_ = chessSelectionGrid(data_.layout, data_.browseOnly, count);
+        const int slots = chessNeigongGridSlots(neigongPages_);
+        grid_ = chessSelectionGrid(data_.layout, data_.browseOnly, slots);
         const bool paged = neigongPages_.count() > 1;
         if (paged)
-            drawChessPager({catalogue.x + catalogue.w - 184, catalogue.y + 12, 168, 44},
+        {
+            const auto caption = std::format("共 {} 門　{}", visible_.size(), neigongPages_.caption());
+            const int pagerWidth = displayTextAdvance(caption, Type::body) + 104;
+            drawChessPager({catalogue.x + catalogue.w - 16 - pagerWidth, catalogue.y + 12, pagerWidth, 44},
                 neigongPages_, "neigong", controls_.panelButtons(),
-                [this](std::string) { select(neigongPages_.first()); });
+                [this](std::string) { select(neigongPages_.first()); }, caption);
+        }
         auto cards = UiGeometry::inset(catalogue, 16);
         if (hasCategories || paged) UiGeometry::takeTop(cards, 54);
         const int width = std::min(cards.w, grid_.columns * 402 - grid_.gap.w);
-        const int rows = (count + grid_.columns - 1) / grid_.columns;
+        const int rows = (slots + grid_.columns - 1) / grid_.columns;
         const int height = rows * grid_.rowStep - grid_.gap.h;
         drawCards({cards.x + (cards.w - width) / 2, cards.y + (cards.h - height) / 2, width, height},
             [this](const auto& item, UiRect frame, int i) { drawNeigongCard(item, frame, i); }, &neigongPages_);
@@ -1143,9 +1147,9 @@ void ChessSelectionScreen::drawLineupStrip()
             closeInspection();
             if (!selected) inspection_.emplace(key, chessLineupCharacter(*data_.lineup->session, id));
         }, true);
-        unitControl.infoCard = ChessInfoCardContent{.title = std::format("{} · {}費 · {}星", unit.name, unit.cost, unit.star),
-            .description = unit.equipmentNames(),
-            .titleColor = chessPieceTierColor(unit.cost)};
+        if (selected) unitControl.infoCard.reset();
+        else unitControl.infoCard = ChessInfoCardContent{.title = std::format("{} · {}費 · {}星", unit.name, unit.cost, unit.star),
+            .description = unit.equipmentNames(), .titleColor = chessPieceTierColor(unit.cost)};
         unitControl.touchOpenLabel = selected ? "" : "查看棋子";
 
         auto state = unitControl.interaction();
@@ -1244,8 +1248,8 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     {
         if (data_.layout == ChessSelectionLayout::Neigong && !inspection_)
         {
-            const int stride = navigation.isPage() ? chessNeigongPageSize(data_.browseOnly) : int(visible_.size());
-            select(std::clamp(selected_ + navigation.step() * stride, 0, int(visible_.size()) - 1));
+            select(navigation.isPage() ? neigongPages_.pageTarget(selected_, navigation.step())
+                                       : navigation.step() < 0 ? 0 : int(visible_.size()) - 1);
             focusChild(-1);
             return true;
         }
