@@ -330,6 +330,10 @@ public:
     void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {}, float slope = 0);
     void playerCue(BattleCommonVfx cue) { player.cues.trigger(cue, frame); }
 
+protected:
+    friend class Game;
+    Combat(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links, World layout);
+
 private:
     void refreshDefenses();
     void receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& hit, Pointf impact);

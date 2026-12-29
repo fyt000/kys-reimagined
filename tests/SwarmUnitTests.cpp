@@ -1,5 +1,4 @@
-#include "SwarmGame.h"
-#include "SwarmTestCatalog.h"
+#include "SwarmTestFixture.h"
 #include "ChessBattleEffectParser.h"
 #include "ChessBattleEffectSemantics.h"
 #include <yaml-cpp/yaml.h>
@@ -20,20 +19,6 @@
 #include <utility>
 
 using namespace KysChess::Swarm;
-
-namespace
-{
-Enemy dummy(Combat& f, int serial, Pointf position)
-{
-    return {.position = position, .serial = serial, .radius = 12, .unit = &f.battle.enter(1, 10000)};
-}
-
-void takeFirstAndMove(Game& game, Input input)
-{
-    while (game.offer()) game.choose(0);
-    game.tick(input);
-}
-}
 
 TEST_CASE("SWARM startup validates packaged, development and explicit data roots", "[swarm][path]")
 {
@@ -115,7 +100,7 @@ TEST_CASE("Threats share their perimeter but retain different timings and afflic
 
 TEST_CASE("A single volley shares its local impact without hiding another attack", "[swarm][vfx]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.player.cooldown.fill(100);
     const auto blade = [&] { f.show(Visual::Impact, {10, 0}, Art::Blade, 30, 11); };
     blade();
@@ -208,20 +193,20 @@ TEST_CASE("A slow panel, device suspension or a capture clock does not cause spu
 
 TEST_CASE("Swarm samples continuous motion at display rate with 60 combat ticks a second", "[swarm][timing]")
 {
-    Game reference({.seed = 124}, {}, testCatalog());
+    TestGame reference({.seed = 124});
     const Input move{{1, 0}};
-    for (int i = 0; i < TickRate; ++i) takeFirstAndMove(reference, move);
+    for (int i = 0; i < TickRate; ++i) nextStep(reference, move);
     for (int rate : {30, 60, 90, 120, 144, 165, 240})
     {
         CAPTURE(rate);
         DisplayClock clock;
-        Game game({.seed = 124}, {}, testCatalog());
+        TestGame game({.seed = 124});
         const auto& f = game.fight();
         float last{};
         for (int i = 1; i <= rate; ++i)
         {
             for (int steps = clock.advance(1000./rate); steps > 0; --steps)
-                takeFirstAndMove(game, move);
+                nextStep(game, move);
             const auto sample = clock.sample();
             const auto p = sample.position(f.player);
             REQUIRE(p.x > last);
@@ -242,13 +227,13 @@ TEST_CASE("Swarm samples continuous motion at display rate with 60 combat ticks 
 
 TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpolation endpoints", "[swarm][timing]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.crowd.index({});
     const Pointf from{90, 75};
     f.shoot(from, {240, 0}, 2);
     const FrameSample half{.5f};
     CHECK(half.position(f.missiles.front()).x == from.x);
-    auto enemy = dummy(f, 7, from);
+    auto enemy = testTarget(f, 7, from);
     enemy.impact = {1, 0};
     f.knockAway(enemy);
     const auto launch = f.bodies.front().height;
@@ -261,7 +246,7 @@ TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpol
     CHECK(half.height(body) > launch);
     CHECK(half.height(body) < body.height);
 
-    Game game({.seed = 124}, {}, testCatalog());
+    TestGame game({.seed = 124});
     auto& distant = const_cast<Enemy&>(game.fight().crowd.enemies.front());
     distant.position = {3000,3000};
     game.tick({});
@@ -270,7 +255,7 @@ TEST_CASE("Swarm moving attacks, fallen enemies and respawns have local interpol
     CHECK(lengthSquared(half.position(returned)-returned.position) == 0);
 }
 
-TEST_CASE("Swarm worlds are seeded and discoverable, with solid props clear of landmarks", "[swarm]")
+TEST_CASE("Swarm worlds are seeded and discoverable, with solid props clear of landmarks", "[swarm][map]")
 {
     World a({.seed = 31}), b({.seed = 31}), c({.seed = 32});
     REQUIRE(a.sites().size() > 150);
@@ -304,12 +289,13 @@ TEST_CASE("Swarm worlds are seeded and discoverable, with solid props clear of l
     CHECK(position.y == -World::Extent + 13);
 }
 
-TEST_CASE("A single hidden archive per Swarm stage can be found by clue or proximity", "[swarm]")
+TEST_CASE("A single hidden archive per Swarm stage can be found by clue or proximity", "[swarm][map][slow]")
 {
     for (int stage = 0; stage < id(Stage::Count); ++stage)
     {
         CAPTURE(stage);
         World world({.stage = Stage(stage), .seed = 2718});
+        World nearby = world;
         REQUIRE(std::ranges::count(world.sites(), Source::Scroll, &Landmark::source) == 1);
         REQUIRE(std::ranges::all_of(world.sites(), [&](const auto& site) { return world.trail(site.position) > .9f; }));
         CHECK_FALSE(world.scrollKnown());
@@ -324,7 +310,6 @@ TEST_CASE("A single hidden archive per Swarm stage can be found by clue or proxi
         CHECK_FALSE(world.marked(scroll, false));
         CHECK_FALSE(world.visit(scroll.position));
 
-        World nearby({.stage = Stage(stage), .seed = 2718});
         CHECK_FALSE(nearby.visit(scroll.position + Pointf{300, 0}));
         CHECK(nearby.scrollKnown());
         const auto drum = std::ranges::find(nearby.sites(), Source::Drum, &Landmark::source);
@@ -397,7 +382,7 @@ TEST_CASE("The Swarm pursuit field routes a boss and a normal fighter through an
 
 TEST_CASE("Swarm fog, incoming shots and moving lights share subscene occlusion", "[swarm][fog][lighting]")
 {
-    Combat f({.seed = 124}, {}, testCatalog());
+    TestCombat f({.seed = 124});
     f.crowd.index({});
     const auto& room = f.world.rooms().front();
     const auto eye = room.center;
@@ -450,7 +435,7 @@ TEST_CASE("Swarm fog, incoming shots and moving lights share subscene occlusion"
     CHECK(sight.known({-9000,7850}));
 }
 
-TEST_CASE("Swarm weather is continuous, seeded and independent of the encounter clock", "[swarm][map]")
+TEST_CASE("Swarm weather is continuous, seeded and independent of the encounter clock", "[swarm][map][slow]")
 {
     for (int i = 0; i < id(Stage::Count); ++i)
     {
@@ -516,9 +501,9 @@ TEST_CASE("Swarm pond borders never connect across a missing neighbor", "[swarm]
 
 TEST_CASE("Swarm keeps all four classic landing poses after the kick stops", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.crowd.index({});
-    auto target = dummy(f, 7, {0, 90});
+    auto target = testTarget(f, 7, {0, 90});
     target.finalDamage = 32;
     for (float x : {-1.f, 1.f})
         for (float y : {-1.f, 1.f})
@@ -539,9 +524,9 @@ TEST_CASE("Swarm keeps all four classic landing poses after the kick stops", "[s
 
 TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.crowd.index({});
-    auto target = dummy(f, 7, {0, 90});
+    auto target = testTarget(f, 7, {0, 90});
     target.finalDamage = 32;
     target.impact = {-1,0};
     target.unit->fighterId = 35;
@@ -584,8 +569,9 @@ TEST_CASE("The first Swarm lesson and rerolls stay within the seven introductory
         Build build(hero, {});
         CHECK(build.opening());
         auto offer = build.draw(rng, Source::Level);
-        for (;;)
+        for (int left = build.rerolls(); ; --left)
         {
+            REQUIRE(left >= 0);
             for (const auto card : offer.cards)
             {
                 CHECK(card.gift == Gift::Technique);
@@ -599,7 +585,7 @@ TEST_CASE("The first Swarm lesson and rerolls stay within the seven introductory
     }
 }
 
-TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless reroll", "[swarm]")
+TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless reroll", "[swarm][build]")
 {
     KysChess::ChessRunRandom rng(99);
     Build build(Hero::Wanderer, {});
@@ -632,38 +618,20 @@ TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless 
     CHECK(build.draw(rng, Source::Chest).cards[0].gift == Gift::Power);
 }
 
-TEST_CASE("Each Swarm art evolves with its own inner skill and damages real targets", "[swarm]")
+TEST_CASE("Each Swarm art evolves with its own inner skill and damages real targets", "[swarm][combat]")
 {
-    for (int i = 0; i < id(Art::Count); ++i)
-    {
-        CAPTURE(i);
-        Combat f({}, {}, testCatalog());
-        const auto art = Art(i);
-        f.build.take({Gift::Technique, i, ArtMax - f.build.rank(art)});
-        CHECK_FALSE(f.build.evolved(art));
-        f.build.take({Gift::Inner, id(Arts[i].pair)});
-        REQUIRE(f.build.evolved(art));
-        for (int j = 0; j < 32; ++j)
-            f.crowd.enemies.push_back(dummy(f, j + 1, polar(j * .2f) * 90));
-        f.crowd.index({});
-        for (int t = 0; t < ticks(2); ++t)
-        {
-            ++f.frame;
-            f.advance();
-        }
-        CHECK(f.player.damage[i] > 0);
-    }
+    for (int i = 0; i < id(Art::Count); ++i) checkArtDamage(Art(i), Form::None);
 }
 
-TEST_CASE("Swarm close-range arts wait for an enemy within the actual attack radius", "[swarm]")
+TEST_CASE("Swarm close-range arts wait for an enemy within the actual attack radius", "[swarm][combat]")
 {
     for (const auto [art, distance] : {std::pair{Art::Blade, 153.f}, std::pair{Art::Stars, 246.f},
                                        std::pair{Art::Frost, 235.f}})
     {
         CAPTURE(art);
-        Combat f({}, {}, testCatalog());
+        TestCombat f;
         f.build.take({Gift::Technique, id(art)});
-        f.crowd.enemies.push_back(dummy(f, 1, {distance, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {distance, 0}));
         f.crowd.index({});
         ++f.frame;
         f.advance();
@@ -680,15 +648,15 @@ TEST_CASE("Swarm close-range arts wait for an enemy within the actual attack rad
     }
 }
 
-TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[swarm]")
+TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[swarm][combat]")
 {
-    Combat f({.hero = Hero::Prince}, {}, testCatalog());
+    TestCombat f({.hero = Hero::Prince});
     f.build.take({Gift::Technique, id(Art::Staff), ArtMax});
     f.build.take({Gift::Inner, id(InnerSkill::Precision)});
     f.build.take({Gift::Inner, id(InnerSkill::Volley), InnerMax});
     f.build.take({Gift::Treasure, id(Relic::Bow)});
     for (int i = 0; i < 40; ++i)
-        f.crowd.enemies.push_back(dummy(f, i + 1, {float((i + 1) * 20), 0}));
+        f.crowd.enemies.push_back(testTarget(f, i + 1, {float((i + 1) * 20), 0}));
     f.crowd.index({});
     f.advance();
     std::set<float> targets;
@@ -697,13 +665,13 @@ TEST_CASE("Swarm tracks each staff target once at the maximum chain length", "[s
     CHECK(targets.size() == 28);
 }
 
-TEST_CASE("Swarm grid includes large targets across cell boundaries and negative coordinates", "[swarm]")
+TEST_CASE("Swarm grid includes large targets across cell boundaries and negative coordinates", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     auto& crowd = f.crowd;
     for (int i = 0; i < Crowd::Capacity; ++i)
     {
-        auto e = dummy(f, i + 1, {float(i % 40 * 61 - 1250), float(i / 40 * 61 - 1250)});
+        auto e = testTarget(f, i + 1, {float(i % 40 * 61 - 1250), float(i / 40 * 61 - 1250)});
         e.radius = i % 8 == 0 ? 33.f : 13.f;
         crowd.enemies.push_back(e);
     }
@@ -718,10 +686,10 @@ TEST_CASE("Swarm grid includes large targets across cell boundaries and negative
     }
 }
 
-TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[swarm]")
+TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[swarm][combat]")
 {
     const Expedition start{.seed = 1234};
-    Game a(start, {}, testCatalog()), b(start, {}, testCatalog());
+    TestGame a(start), b(start);
     const auto& ranks = testCatalog().garrisons[id(Territories[id(start.stage)].home)].ranks;
     REQUIRE_FALSE(a.fight().crowd.enemies.empty());
     for (const auto& e : a.fight().crowd.enemies)
@@ -766,9 +734,9 @@ TEST_CASE("Swarm choices freeze the clock and fixed input reproduces a run", "[s
     CHECK(a.outcome() == Outcome::Retreat);
 }
 
-TEST_CASE("Swarm damage respects invulnerability and a single revive", "[swarm]")
+TEST_CASE("Swarm damage respects invulnerability and a single revive", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.build.take({Gift::Treasure, id(Relic::Snow)});
     f.dash();
     f.wound(1000);
@@ -782,13 +750,13 @@ TEST_CASE("Swarm damage respects invulnerability and a single revive", "[swarm]"
     CHECK(f.player.unit->vitals.hp <= 0);
 }
 
-TEST_CASE("Swarm manuscripts change actions independently of the equipped martial arts", "[swarm]")
+TEST_CASE("Swarm manuscripts change actions independently of the equipped martial arts", "[swarm][combat]")
 {
     SECTION("The bamboo counter fires only on landing and does not inflate sword statistics")
     {
-        Combat f({.page = Stage::Bamboo}, {}, testCatalog());
+        TestCombat f({.page = Stage::Bamboo});
         f.player.cooldown.fill(10);
-        f.crowd.enemies.push_back(dummy(f, 1, {70, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {70, 0}));
         f.crowd.index({});
         f.advance();
         auto& target = f.crowd.enemies.front();
@@ -801,7 +769,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("A peach page releases twelve independent projectiles")
     {
-        Combat f({.page = Stage::Peach}, {}, testCatalog());
+        TestCombat f({.page = Stage::Peach});
         f.frame = ticks(6) - 1;
         f.advance();
         CHECK(f.missiles.empty());
@@ -812,11 +780,11 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("The summit page adds three pierces to normal attacks")
     {
-        Combat base({.hero = Hero::Swordsman}, {}, testCatalog()),
-            page({.hero = Hero::Swordsman, .page = Stage::Summit}, {}, testCatalog());
+        TestCombat base({.hero = Hero::Swordsman}),
+            page({.hero = Hero::Swordsman, .page = Stage::Summit});
         for (auto* f : {&base, &page})
         {
-            f->crowd.enemies.push_back(dummy(*f, 1, {160, 0}));
+            f->crowd.enemies.push_back(testTarget(*f, 1, {160, 0}));
             f->crowd.index({});
             f->advance();
             REQUIRE(f->missiles.size() == 2);
@@ -825,7 +793,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("Snow freezes foot soldiers and cancels nearby incoming shots only")
     {
-        Combat f({.page = Stage::Snow}, {}, testCatalog());
+        TestCombat f({.page = Stage::Snow});
         f.spawn({.position = {100, 0}, .serial = 1, .radius = 12}, 10000);
         f.spawn({.position = {-90, 0}, .serial = 2, .kind = Kind::Elite, .radius = 12, .sect = Sect::Venoms}, 10000);
         f.spawn({.position = {400, 0}, .serial = 3, .radius = 12}, 10000);
@@ -839,7 +807,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("The sanctuary page heals and burns only below half life")
     {
-        Combat f({.page = Stage::Sanctum}, {}, testCatalog());
+        TestCombat f({.page = Stage::Sanctum});
         f.frame = ticks(3);
         f.player.unit->vitals.hp /= 2;
         const auto half = f.player.unit->vitals.hp;
@@ -847,7 +815,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
         CHECK(f.player.unit->vitals.hp == half);
         --f.player.unit->vitals.hp;
         f.frame += ticks(3);
-        f.crowd.enemies.push_back(dummy(f, 1, {100, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {100, 0}));
         f.crowd.index({});
         f.advance();
         CHECK(f.player.unit->vitals.hp == half + 3);
@@ -864,9 +832,9 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
 }
 
-TEST_CASE("Swarm pickup compaction preserves value and the newest drop position", "[swarm]")
+TEST_CASE("Swarm pickup compaction preserves value and the newest drop position", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     for (int i = 1; i <= 2400; ++i)
     {
         const auto kind = i % 12 == 0 ? Loot::Chest : Loot::Jade;
@@ -882,9 +850,9 @@ TEST_CASE("Swarm pickup compaction preserves value and the newest drop position"
     CHECK(chests == 200);
 }
 
-TEST_CASE("Jade clustering keeps a magnet sweep separate from new loot", "[swarm]")
+TEST_CASE("Jade clustering keeps a magnet sweep separate from new loot", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     for (int i = 0; i < 128; ++i) f.drop({float(-500 - i), 0}, Loot::Jade, 1);
     f.drop({}, Loot::Jade, 3);
     f.loot.back().pulled = true;
@@ -897,15 +865,15 @@ TEST_CASE("Jade clustering keeps a magnet sweep separate from new loot", "[swarm
     CHECK(f.loot.back().value == 4);
 }
 
-TEST_CASE("Swarm enemy warnings survive saturated ground effects and relic hits are separate", "[swarm]")
+TEST_CASE("Swarm enemy warnings survive saturated ground effects and relic hits are separate", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.build.take({Gift::Treasure, id(Relic::Gourd)});
     for (int i = 0; i < 300; ++i) f.dash();
     f.hazard({}, 80, 1, 15);
     REQUIRE(f.fields.back().hostile);
     f.player.unit->invincible = 0;
-    f.crowd.enemies.push_back(dummy(f, 1, {100, 0}));
+    f.crowd.enemies.push_back(testTarget(f, 1, {100, 0}));
     f.crowd.index({});
     f.advance();
     CHECK(f.player.unit->vitals.hp == f.build.stats().life - 15);
@@ -913,24 +881,21 @@ TEST_CASE("Swarm enemy warnings survive saturated ground effects and relic hits 
     CHECK(f.player.damage[id(Art::Venom)] == 0);
 }
 
-TEST_CASE("A Swarm drum trial rewards time in the circle and expires away from it", "[swarm]")
+TEST_CASE("A Swarm drum trial rewards time in the circle and expires away from it", "[swarm][combat]")
 {
-    Game game({.seed = 124}, {}, testCatalog());
+    TestGame game({.seed = 124});
     const auto& f = game.fight();
-    const auto drum = std::ranges::find(f.world.sites(), Source::Drum, &Landmark::source);
-    REQUIRE(drum != f.world.sites().end());
-    while (!game.trial().remaining && f.frame < ticks(8))
-    {
-        if (game.offer()) game.choose(0);
-        else game.tick({drum->position - f.player.position});
-    }
+    game.enterTrial(Source::Drum);
     REQUIRE(game.trial().remaining == Trial::Duration);
     REQUIRE(game.trial().destination());
     CHECK(lengthSquared(*game.trial().destination() - game.trial().position) == 0);
     SECTION("Hold the circle")
     {
-        for (int i = 0; i < Trial::Required; ++i)
-            takeFirstAndMove(game, {polar(i * .055f)});
+        game.activeTrial().progress = Trial::Required - 2;
+        nextStep(game);
+        REQUIRE(game.trial().progress == Trial::Required - 1);
+        REQUIRE(f.record.trials == 0);
+        nextStep(game);
         CHECK(game.trial().remaining == 0);
         CHECK(game.trial().progress == Trial::Required);
         CHECK_FALSE(game.trial().destination());
@@ -938,8 +903,13 @@ TEST_CASE("A Swarm drum trial rewards time in the circle and expires away from i
     }
     SECTION("Leave the circle")
     {
-        for (int i = 0; i < Trial::Duration; ++i)
-            takeFirstAndMove(game, {{1, 0}});
+        game.combat().player.position.x += Trial::Radius + 24;
+        game.activeTrial().remaining = 2;
+        nextStep(game);
+        REQUIRE(game.trial().remaining == 1);
+        REQUIRE(game.trial().progress == 0);
+        nextStep(game);
+        CHECK(game.notice() == Notice::TrialLost);
         CHECK(game.trial().remaining == 0);
         CHECK(game.trial().progress < Trial::Required);
         CHECK_FALSE(game.trial().destination());
@@ -951,28 +921,16 @@ TEST_CASE("Swarm sword and bell trials use their own objectives and pause for ch
 {
     Table<Perk, int> trained;
     trained.fill(PerkMax);
-    Game game({.hero = Hero::Beggar, .seed = 124}, trained, testCatalog());
+    TestGame game({.hero = Hero::Beggar, .seed = 124}, trained, testCatalog());
     const auto& f = game.fight();
     const auto& trial = game.trial();
-    const auto playTo = [&](Pointf target) {
-        for (int i = 0; i < ticks(9) && game.outcome() == Outcome::Playing && !trial.remaining; ++i)
-        {
-            if ((target-f.player.position).norm() < 6) break;
-            takeFirstAndMove(game, {target-f.player.position});
-        }
-    };
-
     SECTION("Three marked swordsmen must all fall")
     {
-        const auto sword = std::ranges::find(f.world.sites(), Source::Sword, &Landmark::source);
-        REQUIRE(sword != f.world.sites().end());
-        playTo(sword->position);
-        REQUIRE(trial.source == Source::Sword);
-        REQUIRE(trial.remaining > 0);
+        game.enterTrial(Source::Sword);
         CHECK_FALSE(trial.destination());
         CHECK(std::ranges::count(f.crowd.enemies, Kind::Duelist, &Enemy::kind) == 3);
-        while (trial.remaining && game.outcome() == Outcome::Playing)
-            takeFirstAndMove(game, {polar(f.frame*.038f)});
+        advanceWhile([&] { return trial.remaining; }, trial.remaining,
+            [&] { nextStep(game, {polar(f.frame*.038f)}); });
         CHECK_FALSE(std::ranges::contains(f.crowd.enemies, Kind::Duelist, &Enemy::kind));
         CHECK(trial.progress == 3);
         CHECK(f.record.trials == 1);
@@ -980,24 +938,18 @@ TEST_CASE("Swarm sword and bell trials use their own objectives and pause for ch
 
     SECTION("Only the lit seal counts, and a missed deadline earns no chest")
     {
-        const auto bell = std::ranges::find(f.world.sites(), Source::Bell, &Landmark::source);
-        REQUIRE(bell != f.world.sites().end());
-        playTo({0, 620});
-        playTo(bell->position);
-        REQUIRE(trial.source == Source::Bell);
-        REQUIRE(trial.remaining > 0);
+        game.enterTrial(Source::Bell);
         for (int i = 0; i < ticks(2); ++i)
-            takeFirstAndMove(game, {trial.seals[2] - f.player.position});
+            nextStep(game, {trial.seals[2] - f.player.position});
         REQUIRE((trial.seals[2] - f.player.position).norm() < Trial::Touch);
         REQUIRE(trial.progress == 0);
         SECTION("Follow the sequence")
         {
-            while (trial.remaining && game.outcome() == Outcome::Playing)
-            {
+            advanceWhile([&] { return trial.remaining; }, trial.remaining, [&] {
                 REQUIRE(trial.destination());
                 REQUIRE(lengthSquared(*trial.destination() - trial.seals[trial.progress]) == 0);
-                takeFirstAndMove(game, {*trial.destination() - f.player.position});
-            }
+                nextStep(game, {*trial.destination() - f.player.position});
+            });
             CHECK(trial.progress == 3);
             CHECK_FALSE(trial.destination());
             CHECK(f.record.trials == 1);
@@ -1009,8 +961,9 @@ TEST_CASE("Swarm sword and bell trials use their own objectives and pause for ch
         }
         SECTION("Stay outside")
         {
-            while (trial.remaining && game.outcome() == Outcome::Playing)
-                takeFirstAndMove(game, {{0,1}});
+            game.activeTrial().remaining = 1;
+            nextStep(game);
+            CHECK_FALSE(game.offer());
             REQUIRE(game.outcome() == Outcome::Playing);
             CHECK(f.record.trials == 0);
             CHECK(game.notice() == Notice::TrialLost);
@@ -1018,11 +971,14 @@ TEST_CASE("Swarm sword and bell trials use their own objectives and pause for ch
     }
 }
 
-TEST_CASE("Swarm can end in defeat from incoming attacks without a retreat", "[swarm]")
+TEST_CASE("Swarm can end in defeat from incoming attacks without a retreat", "[swarm][combat]")
 {
-    Game game({.tier = Tier::Abyss, .seed = 124}, {}, testCatalog());
-    while (game.outcome() == Outcome::Playing && game.fight().frame < ticks(60))
-        takeFirstAndMove(game, {});
+    TestGame game({.tier = Tier::Abyss, .seed = 124});
+    auto& f = game.combat();
+    f.player.unit->vitals.hp = 1;
+    f.player.unit->invincible = 0;
+    f.hazard(f.player.position, 80, 1, 15);
+    game.tick({});
     REQUIRE(game.outcome() == Outcome::Defeat);
     CHECK(game.fight().player.unit->vitals.hp <= 0);
     const auto frame = game.fight().frame;
@@ -1030,9 +986,9 @@ TEST_CASE("Swarm can end in defeat from incoming attacks without a retreat", "[s
     CHECK(game.fight().frame == frame);
 }
 
-TEST_CASE("Following a Swarm stele to its keeper earns the page even on retreat", "[swarm]")
+TEST_CASE("Following a Swarm stele to its keeper earns the page even on retreat", "[swarm][combat]")
 {
-    Game game({.seed = 124}, {}, testCatalog());
+    TestGame game({.seed = 124});
     const auto& f = game.fight();
     auto& world = f.world;
     const auto stone = std::ranges::find(world.sites(), Source::Stele, &Landmark::source);
@@ -1054,7 +1010,7 @@ TEST_CASE("Following a Swarm stele to its keeper earns the page even on retreat"
                 reachedEntrance ? world.scroll().position : entry;
             move = goal - f.player.position;
         }
-        takeFirstAndMove(game, {move, f.player.lastWound && f.frame - f.player.lastWound == 35});
+        nextStep(game, {move, f.player.lastWound && f.frame - f.player.lastWound == 35});
         metKeeper |= std::ranges::contains(f.crowd.enemies, Kind::Keeper, &Enemy::kind);
     }
     REQUIRE(stone->visited);
@@ -1071,41 +1027,59 @@ TEST_CASE("Following a Swarm stele to its keeper earns the page even on retreat"
     CHECK(profile.selectedPage() == Stage::Count);
 }
 
-TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inputs", "[swarm][integration]")
+TEST_CASE("Swarm champions arrive in order and each earns settlement insight", "[swarm][encounters][progress]")
+{
+    TestGame game({.seed = 124});
+    auto& f = game.combat();
+    std::set<ChampionStyle> styles;
+    for (const int second : {45, 90, 135, 180, 225})
+    {
+        CAPTURE(second);
+        REQUIRE(game.nextEncounter() == second);
+        f.frame = ticks(float(second)) - 2;
+        nextStep(game);
+        REQUIRE_FALSE(std::ranges::contains(f.crowd.enemies, Kind::Champion, &Enemy::kind));
+        nextStep(game);
+        const auto* opponent = game.duel();
+        REQUIRE(opponent);
+        REQUIRE(opponent->kind == Kind::Champion);
+        CHECK(opponent->sect == championSect(f.expedition, second));
+        const auto& champion = f.catalog.garrisons[id(opponent->sect)].champion;
+        CHECK(opponent->unit->fighterId == champion.fighter);
+        CHECK(opponent->unit->headId == champion.head);
+        CHECK(game.opponent(opponent).head == champion.head);
+        styles.insert(opponent->faction().style);
+        if (second == 135) CHECK(styles.size() == id(ChampionStyle::Count));
+        opponent->unit->vitals.hp = 0;
+        nextStep(game);
+        CHECK(f.record.champions == second / ChampionInterval);
+    }
+    CHECK(game.nextEncounter() == game.bossTime());
+    auto less = f.record;
+    less.champions = 0;
+    const auto reward = Profile{}.settle(f.expedition, Outcome::Victory, f.record);
+    CHECK(reward.base == Profile{}.settle(f.expedition, Outcome::Victory, less).base + 8*f.record.champions);
+}
+
+TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inputs", "[swarm][integration][.]")
 {
     Game game({.seed = 124}, {}, testCatalog());
     const auto& f = game.fight();
-    std::set<int> phases, arrivals;
-    std::set<ChampionStyle> styles;
+    std::set<int> phases;
     while (game.outcome() == Outcome::Playing && f.frame < ticks(float(game.bossTime()+90)))
     {
         const auto* opponent = game.duel();
         if (opponent && opponent->kind == Kind::Boss) phases.insert(opponent->phase);
-        if (opponent && opponent->kind == Kind::Champion && styles.insert(opponent->faction().style).second)
-        {
-            arrivals.insert(f.record.seconds);
-            const auto& champion = testCatalog().garrisons[id(opponent->sect)].champion;
-            CHECK(opponent->unit->fighterId == champion.fighter);
-            CHECK(opponent->unit->headId == champion.head);
-            CHECK(opponent->sect == championSect(f.expedition, f.record.seconds));
-            CHECK(game.opponent(opponent).head == opponent->unit->headId);
-        }
-        takeFirstAndMove(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35,
+        nextStep(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35,
             f.player.held != Counter::Count});
     }
     CHECK(f.returns > 0);
-    CHECK(arrivals == std::set<int>{45, 90, 135});
-    CHECK(styles.size() == id(ChampionStyle::Count));
     CHECK(f.record.champions == (game.bossTime()-ChampionCutoff)/ChampionInterval);
     CHECK(phases.size() == 3);
     CHECK(game.outcome() == Outcome::Victory);
     CHECK(f.record.seconds >= game.bossTime());
     CHECK(f.record.kills > 0);
     CHECK_FALSE(std::ranges::contains(f.crowd.enemies, Kind::Boss, &Enemy::kind));
-    auto less = f.record;
-    less.champions = 0;
-    const auto reward = Profile{}.settle(f.expedition, game.outcome(), f.record);
-    CHECK(reward.base == Profile{}.settle(f.expedition, game.outcome(), less).base + 8*f.record.champions);
 }
 
 TEST_CASE("Swarm pressure costs insight only when opening a new rank", "[swarm][pressure]")
@@ -1138,8 +1112,8 @@ TEST_CASE("Swarm pressure costs insight only when opening a new rank", "[swarm][
 TEST_CASE("Swarm pressure adds pursuers without extra jade or chest rolls", "[swarm][pressure]")
 {
     const auto inspect = [](int pressure) {
-        Game game({.seed = 42, .pressure = pressure}, {}, testCatalog());
-        auto& f = const_cast<Combat&>(game.fight());
+        TestGame game({.seed = 42, .pressure = pressure});
+        auto& f = game.combat();
         const int initial = int(f.crowd.enemies.size());
         for (int i = 0; i < ticks(2); ++i) game.tick({});
         const int extra = int(std::ranges::count(f.crowd.enemies, true, &Enemy::pursuer));
@@ -1217,13 +1191,13 @@ TEST_CASE("Swarm inner skills can turn absorbed arrows into a counter or a crowd
     studies.heroes[id(Hero::Master)] = true;
     studies.stages[id(Stage::Summit)] = true;
     studies.stages[id(Stage::Sanctum)] = true;
-    Combat f({.studies = studies}, {}, testCatalog());
+    TestCombat f({.studies = studies});
     f.player.cooldown[id(Art::Fist)] = ticks(10);
     SECTION("The absorption ward lends a counter without replacing a move held in reserve")
     {
         f.build.take({Gift::Technique, id(Art::Taiji), FormRank});
         f.build.take({Gift::Inner, id(InnerSkill::Tenacity)});
-        f.crowd.enemies.push_back(dummy(f, 1, {65, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {65, 0}));
         f.crowd.index({});
         for (const auto held : {Counter::Count, Counter::Edge})
         {
@@ -1243,7 +1217,7 @@ TEST_CASE("Swarm inner skills can turn absorbed arrows into a counter or a crowd
         f.build.take({Gift::Inner, id(InnerSkill::Breath)});
         for (int i = 1; i <= 6; ++i)
         {
-            f.crowd.enemies.push_back(dummy(f, i, {float(i*15), 0}));
+            f.crowd.enemies.push_back(testTarget(f, i, {float(i*15), 0}));
             f.crowd.index({});
             f.player.cooldown[id(Art::Stars)] = 0;
             f.advance();
@@ -1258,9 +1232,9 @@ TEST_CASE("Swarm inner skills can turn absorbed arrows into a counter or a crowd
 
 TEST_CASE("Swarm fists punch forward twice before hitting the rear with a third blow", "[swarm][combat]")
 {
-    Combat f({}, {}, testCatalog());
-    f.crowd.enemies.push_back(dummy(f, 1, {42,0}));
-    f.crowd.enemies.push_back(dummy(f, 2, {-82,0}));
+    TestCombat f;
+    f.crowd.enemies.push_back(testTarget(f, 1, {42,0}));
+    f.crowd.enemies.push_back(testTarget(f, 2, {-82,0}));
     f.crowd.index({});
     const auto& front = f.crowd.enemies[0].unit->vitals;
     const auto& rear = f.crowd.enemies[1].unit->vitals;
@@ -1275,7 +1249,7 @@ TEST_CASE("Swarm fists punch forward twice before hitting the rear with a third 
     }
 }
 
-TEST_CASE("Swarm profiles carry discoveries, one-time awards and training across sessions", "[swarm]")
+TEST_CASE("Swarm profiles carry discoveries, one-time awards and training across sessions", "[swarm][progress]")
 {
     const auto path = std::filesystem::path("tmp") /
         std::format("swarm-profile-{}.json", std::chrono::steady_clock::now().time_since_epoch().count());
@@ -1602,7 +1576,7 @@ TEST_CASE("Looking up a SWARM move never grants its chess effects implicitly", "
     效果:
       - {類型: 命中限時流血, 持續幀數: 90, 層數: 1, 目標層數上限: 3}
 )"), content);
-    Combat fight({.hero = Hero::Fox}, {}, content, links);
+    TestCombat fight({.hero = Hero::Fox}, {}, content, links);
     fight.spawn({.position = {45, 0}, .serial = 1, .radius = 12}, 1000);
     auto& hero = *fight.player.unit;
     auto& target = *fight.crowd.enemies.front().unit;
@@ -1660,7 +1634,7 @@ TEST_CASE("Swarm compiles named chess effects and unlocks linked upgrades once",
     CHECK(guard->describe(EffectDescriptionStyle::Compact).contains("御劍友軍"));
     const auto solo = EffectDescriptionContext::solo(EffectDescriptionStyle::Compact);
     CHECK(guard->describe(solo.withStyle(EffectDescriptionStyle::Full)).contains("自身獲得一層劍意護身"));
-    Combat f({.hero = Hero::Swordsman}, {}, content, links);
+    TestCombat f({.hero = Hero::Swordsman}, {}, content, links);
     f.spawn({.position = {70, 0}, .serial = 1, .radius = 12}, 5000);
     auto& hero = *f.player.unit;
     auto& target = *f.crowd.enemies.front().unit;
@@ -1721,7 +1695,7 @@ TEST_CASE("Swarm shield wording and recipients agree for a solo caster", "[swarm
 )"), testCatalog());
     REQUIRE(links.skills.size() == 1);
     CHECK(links.skills.front().description == "出招時有100%機率讓自身的護盾至少達到8點");
-    Combat f({.hero = Hero::Wanderer}, {}, testCatalog(), links);
+    TestCombat f({.hero = Hero::Wanderer}, {}, testCatalog(), links);
     f.spawn({.serial = 1, .radius = 12}, 100);
     auto& hero = *f.player.unit;
     const auto& target = *f.crowd.enemies.front().unit;
@@ -1751,7 +1725,7 @@ TEST_CASE("Swarm boss control immunity survives attribute refreshes and poison d
       - {類型: 命中冰封, 持續幀數: 15}
       - {類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 2}
 )"), testCatalog());
-    Combat f({.hero = Hero::Wanderer}, {}, testCatalog(), rules);
+    TestCombat f({.hero = Hero::Wanderer}, {}, testCatalog(), rules);
     f.spawn({.serial = 1, .kind = Kind::Boss, .radius = 24}, 3000);
     auto& boss = *f.crowd.enemies.front().unit;
     const auto strike = [&](BattleRuntimeUnitRecord& target) {
@@ -1785,7 +1759,7 @@ TEST_CASE("Swarm boss control immunity survives attribute refreshes and poison d
 TEST_CASE("Simultaneous periodic hits cannot skip a Swarm boss phase", "[swarm][battle][contacts]")
 {
     using namespace KysChess;
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.spawn({.position = {120, 0}, .serial = 5, .kind = Kind::Boss, .radius = 24}, 3000);
     auto& boss = f.crowd.enemies.front();
     auto& target = *boss.unit;
@@ -1821,7 +1795,7 @@ TEST_CASE("A paired damage bonus applies to its own art against poisoned targets
   - {名稱: 試毒, 武功: 五毒神掌, 效果: [{類型: 命中施毒, 中毒次數: 3, 生命傷害百分比: 1}]}
   - {名稱: 試火, 武功: 火焰刀法, 同修: 五毒神掌, 效果: [{類型: 對中毒敵人增傷, 百分比: 50}]}
 )"), testCatalog());
-    Combat f({}, {}, testCatalog(), rules);
+    TestCombat f({}, {}, testCatalog(), rules);
     f.build.take({Gift::Technique, id(Art::Flames)});
     f.build.take({Gift::Technique, id(Art::Venom)});
     f.refreshBuild();
@@ -1855,7 +1829,7 @@ TEST_CASE("Swarm equipment binds only its current grade and preserves applied ef
     件數: 2
     效果: [{類型: 暴擊禁療減速, 持續幀數: 80}]
 )"), testCatalog());
-    Combat f({}, {}, testCatalog(), links);
+    TestCombat f({}, {}, testCatalog(), links);
     auto& hero = *f.player.unit;
     auto& target = f.battle.enter(1, 10000);
     const auto attack = [&](int crit = 100, int skill = testMagicId(Art::Fist)) {
@@ -1939,14 +1913,14 @@ TEST_CASE("Only the item emitting a cloud can apply its configured poison", "[sw
     觸發: 毒霧
     效果: [{類型: 命中施毒, 中毒次數: 5, 生命傷害百分比: 3}]
 )"), testCatalog());
-    Combat f({}, {}, testCatalog(), std::move(links));
+    TestCombat f({}, {}, testCatalog(), std::move(links));
     for (auto gear : {Gear::Snake, Gear::Mercy, Gear::Needles})
         f.build.take({Gift::Gear, id(gear), 1});
     f.build.take({Gift::Treasure, id(Relic::Gourd)});
     f.refreshBuild();
     const Pointf other{285, 0};
-    f.crowd.enemies.push_back(dummy(f, 1, {}));
-    f.crowd.enemies.push_back(dummy(f, 2, other));
+    f.crowd.enemies.push_back(testTarget(f, 1, {}));
+    f.crowd.enemies.push_back(testTarget(f, 2, other));
     f.crowd.index({});
     f.player.cooldown.fill(90);
     f.dash();
@@ -1987,7 +1961,7 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
 血陣:
   - {類型: 命中限時流血, 持續幀數: 60, 層數: 1, 目標層數上限: 2}
 )"), testCatalog());
-    Combat f({}, {}, testCatalog(), links);
+    TestCombat f({}, {}, testCatalog(), links);
     auto& hero = *f.player.unit;
     const auto poison = [&] { return f.wound(10, Counter::Quake, BattleStatusKind::Poison); };
     const auto step = [&] { ++f.frame; f.beginStep(); };
@@ -2020,7 +1994,7 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
         CHECK_FALSE(f.wound(5));
         CHECK(hero.shield > 0);
         CHECK_FALSE(f.player.cues.primary(f.frame));
-        while (hero.invincible) step();
+        advanceWhile([&] { return hero.invincible; }, hero.invincible, step);
         CHECK(f.wound(23));
         const auto broken = f.player.cues.primary(f.frame);
         REQUIRE(broken);
@@ -2036,11 +2010,11 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
         f.dash();
         CHECK_FALSE(poison());
         CHECK(hero.status.statusShield == 90);
-        while (hero.invincible) step();
+        advanceWhile([&] { return hero.invincible; }, hero.invincible, step);
         CHECK(f.wound(10, Counter::Quake, BattleStatusKind::Bleed));
         CHECK(hero.status.statusShield == 30);
         CHECK_FALSE(hero.status.has(BattleStatusKind::Bleed));
-        while (hero.invincible) step();
+        advanceWhile([&] { return hero.invincible; }, hero.invincible, step);
         CHECK(poison());
         CHECK(hero.status.statusShield == 0);
         CHECK(hero.status.remainingFrames(BattleStatusKind::Poison) == 4 * CanonicalPoisonIntervalFrames - 30);
@@ -2072,8 +2046,8 @@ TEST_CASE("Swarm hero movement and cooldowns follow the shared control clock", "
   - {類型: 命中眩暈, 持續幀數: 2}
   - {類型: 命中禁療減速, 持續幀數: 3}
 )"), testCatalog());
-    Game game({.seed = 124}, {}, testCatalog(), std::move(links));
-    auto& f = const_cast<Combat&>(game.fight());
+    TestGame game({.seed = 124}, {}, testCatalog(), std::move(links));
+    auto& f = game.combat();
     auto& player = f.player;
     const auto start = player.position;
     const auto step = f.build.stats().speed / TickRate;

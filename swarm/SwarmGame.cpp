@@ -82,7 +82,10 @@ struct March
 }
 
 Game::Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links) :
-    fight_(expedition, perks, catalog, std::move(links)), roster_(catalog)
+    Game(expedition, perks, catalog, std::move(links), World(expedition)) {}
+
+Game::Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links, World layout) :
+    fight_(expedition, perks, catalog, std::move(links), std::move(layout)), roster_(catalog)
 {
     // The advance party leaves the east and west halls accessible. A second
     // detachment closes from farther out as the first one breaks.

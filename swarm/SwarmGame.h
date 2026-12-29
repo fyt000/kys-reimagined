@@ -108,6 +108,9 @@ public:
     const Enemy* duel() const;
     int wave() const { return 1 + fight_.frame / ticks(30); }
 
+protected:
+    Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links, World layout);
+
 private:
     Combat fight_;
     Roster roster_;

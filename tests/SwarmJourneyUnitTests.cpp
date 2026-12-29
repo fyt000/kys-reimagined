@@ -1,5 +1,4 @@
-#include "SwarmGame.h"
-#include "SwarmTestCatalog.h"
+#include "SwarmTestFixture.h"
 #include "battle/BattleWaveGeometry.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,9 +15,9 @@ using namespace KysChess::Swarm;
 
 namespace
 {
-Combat& setup(Game& game)
+Combat& setup(TestGame& game)
 {
-    auto& fight = const_cast<Combat&>(game.fight());
+    auto& fight = game.combat();
     fight.player.unit->invincible = ticks(60);
     for (const auto& e : fight.crowd.enemies) fight.battle.retire(*e.unit);
     fight.crowd.enemies.clear();
@@ -32,7 +31,7 @@ const Landmark& firstSite(const Combat& f, Source source)
     return *it;
 }
 
-void enter(Game& game, Source source)
+void enter(TestGame& game, Source source)
 {
     auto& f = setup(game);
     const auto& site = firstSite(f, source);
@@ -59,18 +58,12 @@ void enter(Game& game, Source source)
     REQUIRE(site.visited);
 }
 
-void nextStep(Game& game, Input input = {})
-{
-    while (game.offer()) game.choose(0);
-    game.tick(input);
-}
-
-void followTrial(Game& game, Source source)
+void followTrial(TestGame& game, Source source)
 {
     enter(game, source);
     REQUIRE(game.offer());
     game.choose(0);
-    auto& f = const_cast<Combat&>(game.fight());
+    auto& f = game.combat();
     for (int t = 0; t < Trial::Duration && game.trial().remaining; ++t)
     {
         REQUIRE(game.trial().destination());
@@ -78,7 +71,7 @@ void followTrial(Game& game, Source source)
         nextStep(game);
     }
     REQUIRE(game.trial().progress == game.trial().goal());
-    while (game.offer()) game.choose(0);
+    choosePending(game);
 }
 
 void equipSet(Legacy& legacy, Suit suit, int rank = 1)
@@ -102,11 +95,6 @@ struct SaveFile
         return {std::istreambuf_iterator<char>(input), {}};
     }
 };
-
-Enemy target(Combat& f, int serial, Pointf position)
-{
-    return {.position = position, .serial = serial, .radius = 12, .unit = &f.battle.enter(1, 10000)};
-}
 }
 
 TEST_CASE("A survey takes both clues in one painting and leads to the next journey", "[swarm][journey]")
@@ -114,7 +102,7 @@ TEST_CASE("A survey takes both clues in one painting and leads to the next journ
     for (auto first : {Source::Stele, Source::Spring})
     {
         CAPTURE(first);
-        Game game({.seed = 124}, {}, testCatalog());
+        TestGame game({.seed = 124});
         auto& f = setup(game);
         REQUIRE(f.expedition.legacy.nextArtifact() == Artifact::Map);
         CHECK(f.world.surveyTarget().source == Source::Stele);
@@ -160,7 +148,7 @@ TEST_CASE("A survey takes both clues in one painting and leads to the next journ
 
 TEST_CASE("Repeating a pool or splitting survey clues across runs leaves the desk dormant", "[swarm][journey]")
 {
-    Game game({.seed = 124}, {}, testCatalog());
+    TestGame game({.seed = 124});
     auto& f = setup(game);
     enter(game, Source::Spring);
     REQUIRE(game.offer());
@@ -177,7 +165,7 @@ TEST_CASE("Repeating a pool or splitting survey clues across runs leaves the des
     Profile profile;
     game.retreat();
     profile.settle(f.expedition, game.outcome(), f.record);
-    Game retry({.seed = 124, .legacy = profile.legacy}, {}, testCatalog());
+    TestGame retry({.seed = 124, .legacy = profile.legacy});
     enter(retry, Source::Stele);
     const auto& world = retry.fight().world;
     CHECK(world.surveyTarget().source == Source::Spring);
@@ -188,7 +176,7 @@ TEST_CASE("A tempered coat opens the courier and survives defeat, reload and a c
 {
     Profile p;
     p.legacy.artifacts = 1 << id(Artifact::Map);
-    Game game({.seed = 124, .legacy = p.legacy}, {}, testCatalog());
+    TestGame game({.seed = 124, .legacy = p.legacy});
     auto& f = setup(game);
     enter(game, Source::Arsenal);
     REQUIRE(game.offer());
@@ -251,7 +239,7 @@ TEST_CASE("A tempered coat opens the courier and survives defeat, reload and a c
     auto loaded = loadProfile(save.path);
     REQUIRE(loaded);
     REQUIRE(loaded->legacy.equipped(Slot::Coat) == piece);
-    Game next({.hero = Hero::Swordsman, .seed = 124, .legacy = loaded->legacy}, {}, testCatalog());
+    TestGame next({.hero = Hero::Swordsman, .seed = 124, .legacy = loaded->legacy});
     const auto& retry = next.fight();
     CHECK(next.owns(Artifact::Map));
     CHECK(retry.world.map().visited);
@@ -293,14 +281,14 @@ TEST_CASE("A tempered coat opens the courier and survives defeat, reload and a c
     CHECK_FALSE(loaded->legacy.equipped(Slot::Coat));
 }
 
-TEST_CASE("The compass listens for both drum and bell after the courier is unlocked", "[swarm][journey]")
+TEST_CASE("The compass listens for both drum and bell after the courier is unlocked", "[swarm][journey][slow]")
 {
     for (const auto first : {Source::Drum, Source::Bell})
     {
         CAPTURE(first);
         Profile profile;
         profile.legacy.artifacts = (1 << id(Artifact::Map)) | (1 << id(Artifact::Seal));
-        Game game({.seed = 124, .legacy = profile.legacy}, {}, testCatalog());
+        TestGame game({.seed = 124, .legacy = profile.legacy});
         auto& f = setup(game);
         followTrial(game, first);
         CHECK_FALSE(game.owns(Artifact::Compass));
@@ -319,7 +307,7 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
     Legacy legacy;
     legacy.artifacts = 1 << id(Artifact::Seal);
     equipSet(legacy, Suit::Iron, 2);
-    Game game({.tier = Tier::Veteran, .seed = 124, .legacy = legacy}, {}, testCatalog());
+    TestGame game({.tier = Tier::Veteran, .seed = 124, .legacy = legacy});
     auto& f = setup(game);
     CHECK(f.record.finds.largestSet == 3);
     CHECK(f.player.unit->vitals.hp == 143);
@@ -383,7 +371,7 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
 
 TEST_CASE("Surplus Swarm jade waits through the opening and between decisions", "[swarm][pacing]")
 {
-    Game game({.seed = 8}, {}, testCatalog());
+    TestGame game({.seed = 8});
     auto& f = setup(game);
     f.player.xp = 500;
     for (int i = 0; i < 5; ++i)
@@ -401,7 +389,7 @@ TEST_CASE("Surplus Swarm jade waits through the opening and between decisions", 
         CHECK(game.offer()->source == Source::Level);
         CHECK(f.player.level == i+2);
         CHECK(f.player.xp == expected);
-        while (game.offer()) game.choose(0);
+        choosePending(game);
         CHECK(f.player.level == i+2);
     }
     f.drop(f.player.position, Loot::Chest, 2);
@@ -422,7 +410,7 @@ TEST_CASE("A Swarm forge crossing rank three queues one form choice before the n
         CAPTURE(secret);
         Legacy legacy;
         if (secret) legacy.secrets = 1 << id(Stage::Bamboo);
-        Game game({.seed = 8, .legacy = legacy}, {}, testCatalog());
+        TestGame game({.seed = 8, .legacy = legacy});
         auto& f = setup(game);
         f.build.take({Gift::Technique, id(Art::Fist)});
         enter(game, Source::Forge);
@@ -454,7 +442,7 @@ TEST_CASE("A Swarm forge crossing rank three queues one form choice before the n
 
 TEST_CASE("Swarm trait levels and rerolls respect learned stories", "[swarm][journey]")
 {
-    Game game({.seed = 124}, {}, testCatalog());
+    TestGame game({.seed = 124});
     auto& f = setup(game);
     for (int row = 0; row < int(TraitLevels.size()); ++row)
     {
@@ -501,7 +489,7 @@ TEST_CASE("Swarm trait levels and rerolls respect learned stories", "[swarm][jou
     }
 }
 
-TEST_CASE("Every named form remains useful with its matching mastery", "[swarm][journey][combat]")
+TEST_CASE("Every named form remains useful with its matching mastery", "[swarm][journey][combat][slow]")
 {
     std::set<std::string_view> names;
     for (int i = 0; i < id(Art::Count); ++i)
@@ -510,21 +498,7 @@ TEST_CASE("Every named form remains useful with its matching mastery", "[swarm][
             CAPTURE(i, path);
             const auto art = Art(i);
             CHECK(names.insert(formInfo(art, path).name).second);
-            Combat f({}, {}, testCatalog());
-            f.build.take({Gift::Technique, i, ArtMax-f.build.rank(art)});
-            f.build.take({Gift::Form, i, id(path)});
-            f.build.take({Gift::Inner, id(Arts[i].pair)});
-            CHECK(f.build.evolved(art));
-            CHECK(f.build.form(art) == path);
-            for (int j = 0; j < 32; ++j)
-                f.crowd.enemies.push_back(target(f, j+1, polar(j*.2f)*88));
-            f.crowd.index({});
-            for (int frame = 1; frame <= ticks(2); ++frame)
-            {
-                f.frame = frame;
-                f.advance();
-            }
-            CHECK(f.player.damage[i] > 0);
+            checkArtDamage(art, path);
         }
 }
 
@@ -534,10 +508,10 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
     {
         for (auto form : {Form::First, Form::Second, Form::Hidden})
         {
-            Combat f({.hero = Hero::Swordsman}, {}, testCatalog());
+            TestCombat f({.hero = Hero::Swordsman});
             f.build.take({Gift::Technique, id(Art::Swords), 2});
             f.build.take({Gift::Form, id(Art::Swords), id(form)});
-            f.crowd.enemies.push_back(target(f, 1, {210, 0}));
+            f.crowd.enemies.push_back(testTarget(f, 1, {210, 0}));
             f.crowd.index({});
             f.frame = 1;
             f.advance();
@@ -548,12 +522,12 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
     }
     SECTION("Returning split shots and the landing reset coexist with a manuscript")
     {
-        Combat f({.hero = Hero::Prince, .page = Stage::Summit}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Prince, .page = Stage::Summit});
         f.build.take({Gift::Technique, id(Art::Meridians), 4});
         f.build.take({Gift::Form, id(Art::Meridians), id(Form::Hidden)});
         f.build.take({Gift::Inner, id(InnerSkill::Volley)});
         f.build.take({Gift::Trait, id(Trait::Flow)});
-        f.crowd.enemies.push_back(target(f, 1, {320, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {320, 0}));
         f.crowd.index({});
         f.frame = 1;
         f.advance();
@@ -574,7 +548,7 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
     {
         Legacy legacy;
         equipSet(legacy, Suit::Wind);
-        Combat f({.legacy = legacy}, {}, testCatalog());
+        TestCombat f({.legacy = legacy});
         f.crowd.index({});
         CHECK(f.build.stats().dashDelay == ticks(2.7f));
         f.shoot({80, 0}, {}, 10);
@@ -596,9 +570,9 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
         Legacy legacy;
         equipSet(legacy, Suit::Iron);
         legacy.stories[id(Quest::Guard)].step = Chapters;
-        Combat f({.legacy = legacy}, {}, testCatalog());
+        TestCombat f({.legacy = legacy});
         f.build.take({Gift::Trait, id(Trait::Resolve)});
-        f.crowd.enemies.push_back(target(f, 1, {90, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {90, 0}));
         f.crowd.index({});
         f.player.dashDelay = 100;
         f.shoot({120, 0}, {}, 10);
@@ -624,13 +598,13 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
   - 裝備: 金蛇劍
     效果: [{類型: 絕招暴擊施毒, 中毒次數: 6, 生命傷害百分比: 品階數值}]
 )"), testCatalog());
-        Game game({.hero = Hero::Maiden, .legacy = legacy}, {}, testCatalog(), rules);
+        TestGame game({.hero = Hero::Maiden, .legacy = legacy}, {}, testCatalog(), rules);
         auto& f = setup(game);
         f.build.take({Gift::Inner, id(InnerSkill::Precision), InnerMax});
         f.build.take({Gift::Treasure, id(Relic::Needle)});
         f.build.take({Gift::Trait, id(Trait::Hawk)});
         CHECK(f.build.stats().critical == 100);
-        f.crowd.enemies.push_back(target(f, 432, {100, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 432, {100, 0}));
         game.tick({});
         REQUIRE(f.crowd.enemies.size() == 1);
         auto& e = f.crowd.enemies.front();
@@ -657,11 +631,11 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
     分支: 點穴
     效果: [{類型: 命中眩暈, 持續幀數: 30}]
 )"), testCatalog());
-        Combat f({.page = Stage::Snow, .legacy = legacy}, {}, testCatalog(), rules);
+        TestCombat f({.page = Stage::Snow, .legacy = legacy}, {}, testCatalog(), rules);
         f.build.take({Gift::Technique, id(Art::Staff), 3});
         f.build.take({Gift::Form, id(Art::Staff), id(Form::Second)});
         f.refreshBuild();
-        f.crowd.enemies.push_back(target(f, 1, {90, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 1, {90, 0}));
         f.crowd.index({});
         f.wound(10);
         f.frame = ticks(4);
@@ -672,13 +646,13 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
     }
 }
 
-TEST_CASE("Every stage rumor requires both its local condition and a visit to the awakened shrine", "[swarm][journey]")
+TEST_CASE("Every stage rumor requires both its local condition and a visit to the awakened shrine", "[swarm][journey][slow]")
 {
     for (int index = 0; index < id(Stage::Count); ++index)
     {
         CAPTURE(index);
         const auto stage = Stage(index);
-        Game game({.stage = stage, .seed = stage == Stage::Snow ? 0u : 8u}, {}, testCatalog());
+        TestGame game({.stage = stage, .seed = stage == Stage::Snow ? 0u : 8u});
         auto& f = setup(game);
         auto& p = f.player;
         auto& world = f.world;
@@ -738,7 +712,7 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
                 int wait{};
                 while (p.dashDelay > 1 && ++wait < ticks(5)) nextStep(game);
                 nextStep(game, {{0, -1}, true});
-                while (p.dash) nextStep(game);
+                advanceWhile([&] { return p.dash; }, p.dash, [&] { nextStep(game); });
                 REQUIRE(p.landed);
             }
             break;
@@ -766,7 +740,7 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
         CHECK_FALSE(f.record.finds.shrine);
         Profile p0;
         CHECK_FALSE(p0.settle(f.expedition, Outcome::Retreat, f.record).journey.secret);
-        while (game.offer()) game.choose(0);
+        choosePending(game);
         enter(game, Source::Shrine);
         REQUIRE(game.offer());
         CHECK(game.offer()->source == Source::Shrine);
@@ -792,7 +766,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
 {
     SECTION("The third counter must precede the final bell seal at the pass")
     {
-        Game game({.stage = Stage::Pass, .seed = 124}, {}, testCatalog());
+        TestGame game({.stage = Stage::Pass, .seed = 124});
         auto& f = setup(game);
         f.returns = 2;
         followTrial(game, Source::Bell);
@@ -803,7 +777,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
     }
     SECTION("Repeated victories at two courts do not count for the temple's third gate")
     {
-        Game game({.stage = Stage::Temple, .seed = 124}, {}, testCatalog());
+        TestGame game({.stage = Stage::Temple, .seed = 124});
         auto& f = setup(game);
         f.record.trials = 2;
         f.record.finds.wonDrum = true;
@@ -813,7 +787,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
     }
     SECTION("A wound between seals invalidates the rumor but the bell trial still counts")
     {
-        Game game({.stage = Stage::Peach, .seed = 124}, {}, testCatalog());
+        TestGame game({.stage = Stage::Peach, .seed = 124});
         auto& f = setup(game);
         enter(game, Source::Bell);
         REQUIRE(game.offer());
@@ -836,7 +810,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
     }
     SECTION("Dashing on the final duel kills the clean attempt")
     {
-        Game game({.stage = Stage::Summit, .seed = 124}, {}, testCatalog());
+        TestGame game({.stage = Stage::Summit, .seed = 124});
         auto& f = setup(game);
         enter(game, Source::Sword);
         REQUIRE(game.offer());
@@ -850,7 +824,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
     }
     SECTION("Snow footwork resets its sequence on injury")
     {
-        Game game({.stage = Stage::Snow}, {}, testCatalog());
+        TestGame game({.stage = Stage::Snow});
         auto& f = setup(game);
         for (int i = 0; i < 4; ++i)
         {
@@ -862,7 +836,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
             }
             f.player.dashDelay = 0;
             nextStep(game, {{0,-1}, true});
-            while (f.player.dash) nextStep(game);
+            advanceWhile([&] { return f.player.dash; }, f.player.dash, [&] { nextStep(game); });
             CHECK(f.world.shrineOpen() == (i == 3));
         }
     }
@@ -1111,7 +1085,7 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
     const Expedition run{.seed = 18, .legacy = legacy};
     SECTION("Key and horse trigger on visits and actual jade value")
     {
-        Game game(run, {}, testCatalog());
+        TestGame game(run);
         auto& f = setup(game);
         f.build.take({Gift::Treasure,id(Relic::Key)});
         f.build.take({Gift::Treasure,id(Relic::Horse)});
@@ -1132,15 +1106,15 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
     }
     SECTION("The seal clears only close missiles and a frozen victim leaves a fire patch")
     {
-        Game game(run, {}, testCatalog());
+        TestGame game(run);
         auto& f = setup(game);
         f.build.take({Gift::Treasure,id(Relic::Signet)});
         f.build.take({Gift::Treasure,id(Relic::IceWine)});
         f.record.kills = 39;
         f.shoot({95,0}, {}, 5);
         f.shoot({260,0}, {}, 5);
-        f.crowd.enemies.push_back(target(f, 50,{70,0}));
-        f.crowd.enemies.push_back(target(f, 51,{115,0}));
+        f.crowd.enemies.push_back(testTarget(f, 50,{70,0}));
+        f.crowd.enemies.push_back(testTarget(f, 51,{115,0}));
         auto& dead = f.crowd.enemies.back();
         KysChess::Battle::BattleStatusSystem::apply(*dead.unit,
             {.status = KysChess::BattleStatusKind::Ice, .durationFrames = 6}, {});
@@ -1156,7 +1130,7 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
     }
     SECTION("The emergency pill has a real cooldown and cannot replace a revival")
     {
-        Combat f(run,{}, testCatalog());
+        TestCombat f(run,{}, testCatalog());
         f.build.take({Gift::Treasure,id(Relic::Pill)});
         f.wound(90);
         CHECK(f.player.unit->vitals.hp == 55);
@@ -1176,10 +1150,10 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
     {
         auto trained = run;
         trained.legacy.stories[id(Quest::Mystery)].step = Chapters;
-        Combat f(trained,{}, testCatalog());
+        TestCombat f(trained,{}, testCatalog());
         f.build.take({Gift::Trait,id(Trait::Echo)});
         f.build.take({Gift::Treasure,id(Relic::Twins)});
-        f.crowd.enemies.push_back(target(f, 50,{92,0}));
+        f.crowd.enemies.push_back(testTarget(f, 50,{92,0}));
         f.crowd.index({});
         for (int i = 1; i <= 10; ++i)
         {
@@ -1200,7 +1174,7 @@ TEST_CASE("A fast keeper kill and two learned paths register in a live expeditio
 {
     Legacy legacy;
     legacy.secrets = (1 << id(Stage::Count))-1;
-    Game game({.seed = 12, .legacy = legacy}, {}, testCatalog());
+    TestGame game({.seed = 12, .legacy = legacy});
     auto& f = setup(game);
     enter(game,Source::Scroll);
     REQUIRE(std::ranges::count(f.crowd.enemies,Kind::Keeper,&Enemy::kind) == 1);
@@ -1229,7 +1203,7 @@ TEST_CASE("A fast keeper kill and two learned paths register in a live expeditio
 
 TEST_CASE("A dash borrows exactly one incoming attack and holds it across decisions", "[swarm][counter]")
 {
-    Game game({.seed = 124}, {}, testCatalog());
+    TestGame game({.seed = 124});
     auto& f = setup(game);
     auto& p = f.player;
     p.unit->invincible = 0;
@@ -1237,7 +1211,7 @@ TEST_CASE("A dash borrows exactly one incoming attack and holds it across decisi
     const int life = p.unit->vitals.hp;
     SECTION("Contact grants a cut without retaliation or consumption on the same input")
     {
-        auto guard = target(f, 401, {16, 0});
+        auto guard = testTarget(f, 401, {16, 0});
         guard.power = 13;
         f.crowd.enemies.push_back(guard);
         game.tick({{1, 0}, true, true});
@@ -1336,7 +1310,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
     auto data = swarmTestData();
     data.attackTags = tags;
     const Catalog content{KysChess::ChessGameContent(std::move(data))};
-    Combat f({}, {}, content);
+    TestCombat f({}, {}, content);
     auto& enemies = f.crowd.enemies;
     f.player.cooldown.fill(ticks(10));
     const auto cast = [&](Counter move) {
@@ -1352,7 +1326,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
     };
     SECTION("The nearest elite determines the fan, which hits each body only once through compaction")
     {
-        enemies = {target(f, 1, {-41, 0}), target(f, 2, {80, 0}), target(f, 3, {85, 49}), target(f, 4, {430, 0})};
+        enemies = {testTarget(f, 1, {-41, 0}), testTarget(f, 2, {80, 0}), testTarget(f, 3, {85, 49}), testTarget(f, 4, {430, 0})};
         enemies.back().kind = Kind::Elite;
         f.player.heading = {-1, 0};
         cast(Counter::Edge);
@@ -1373,7 +1347,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
         f.crowd.index({});
         step();
         CHECK(enemies[0].unit->vitals.maxHp - enemies[0].unit->vitals.hp == damage);
-        while (f.wave) step();
+        advanceWhile([&] { return f.wave.has_value(); }, ticks(2), step);
         CHECK(enemies[0].unit->vitals.maxHp - enemies[0].unit->vitals.hp == damage);
         CHECK(enemies[1].unit->vitals.hp == enemies[1].unit->vitals.maxHp);
         CHECK(enemies[2].unit->vitals.hp < enemies[2].unit->vitals.maxHp);
@@ -1381,7 +1355,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
     }
     SECTION("A crossing projectile turns once at the simultaneous intersection and strikes its sender")
     {
-        enemies = {target(f, 1, {138, 0})};
+        enemies = {testTarget(f, 1, {138, 0})};
         cast(Counter::Mirror);
         CHECK(f.wave->range == tags.ring.ultimateRadiusUnits);
         for (int i = 0; i < 5; ++i) step();
@@ -1418,7 +1392,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
         cast(Counter::Quake);
         CHECK(f.wave->range == tags.ring.normalRadiusUnits);
         f.player.previous = f.player.position = {400, 0};
-        while (f.wave) step();
+        advanceWhile([&] { return f.wave.has_value(); }, ticks(2), step);
         CHECK(enemies[0].unit->status.remainingFrames(KysChess::BattleStatusKind::Stun) > 0);
         CHECK(enemies[0].momentum.x > 0);
         CHECK(enemies[1].momentum.x < 0);
@@ -1432,7 +1406,7 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
 
 TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][journey][combat]")
 {
-    Combat f({}, {}, testCatalog());
+    TestCombat f;
     f.player.cooldown[id(Art::Fist)] = ticks(10);
     auto& enemies = f.crowd.enemies;
     const auto learn = [&](Art art, Form path) {
@@ -1453,7 +1427,7 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
     {
         learn(Art::Taiji, Form::First);
         f.player.unit->vitals.hp = 70;
-        enemies.push_back(target(f, 1, {100, 0}));
+        enemies.push_back(testTarget(f, 1, {100, 0}));
         advance(1);
         REQUIRE(f.fields.size() == 1);
         CHECK(enemies[0].momentum.x < 0);
@@ -1475,7 +1449,7 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
     SECTION("A charged sun beam crosses the elite and detonates along its path, movement breaks the charge")
     {
         learn(Art::Sun, Form::Second);
-        enemies = {target(f, 1, {0, 80}), target(f, 2, {320, 0}), target(f, 3, {430, 0})};
+        enemies = {testTarget(f, 1, {0, 80}), testTarget(f, 2, {320, 0}), testTarget(f, 3, {430, 0})};
         enemies[1].kind = Kind::Elite;
         f.player.cooldown[id(Art::Sun)] = ticks(.3f);
         advance(ticks(.3f));
@@ -1500,7 +1474,7 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
         learn(Art::Blood, Form::Hidden);
         f.player.unit->vitals.hp = f.build.stats().life / 2;
         const int before = f.player.unit->vitals.hp;
-        enemies = {target(f, 1, {90, 0}), target(f, 2, {-100, 0}), target(f, 3, {0, 110})};
+        enemies = {testTarget(f, 1, {90, 0}), testTarget(f, 2, {-100, 0}), testTarget(f, 3, {0, 110})};
         enemies[0].unit->vitals.hp = 1;
         advance(1);
         CHECK_FALSE(enemies[0].unit->alive);
@@ -1514,13 +1488,13 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
     {
         for (const auto path : {Form::Second, Form::Hidden})
         {
-            Combat board({}, {}, testCatalog());
+            TestCombat board;
             board.player.cooldown[id(Art::Fist)] = ticks(10);
             board.build.take({Gift::Technique, id(Art::Board), ArtMax});
             board.build.take({Gift::Form, id(Art::Board), id(path)});
             board.build.take({Gift::Inner, id(InnerSkill::Insight)});
             auto& stones = board.crowd.enemies;
-            stones = {target(board, 1, {320, 0}), target(board, 2, {320, 100}), target(board, 3, {410, 90})};
+            stones = {testTarget(board, 1, {320, 0}), testTarget(board, 2, {320, 100}), testTarget(board, 3, {410, 90})};
             board.crowd.index({});
             const int delay = ticks(path == Form::Second ? .25f : .5f);
             for (int i = 0; i < delay; ++i) board.advance();
@@ -1536,7 +1510,7 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
     SECTION("Two dragon crests sweep out from the cast point and each pushes a body only once")
     {
         learn(Art::Dragon, Form::Second);
-        enemies = {target(f, 1, {240, 0}), target(f, 2, {-300, 0}), target(f, 3, {300, 170})};
+        enemies = {testTarget(f, 1, {240, 0}), testTarget(f, 2, {-300, 0}), testTarget(f, 3, {300, 170})};
         advance(1);
         REQUIRE(f.palms.size() == 2);
         CHECK(f.missiles.empty());
@@ -1703,7 +1677,7 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
 {
     SECTION("Swordsman counter resets dash cooldown and grants SwordGuard")
     {
-        Combat f({.hero = Hero::Swordsman}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Swordsman});
         f.dash();
         REQUIRE(f.player.dashDelay > 0);
         f.player.held = Counter::Edge;
@@ -1715,8 +1689,8 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Prince dash dodge fires 3 meridian bolts and speeds up")
     {
-        Combat f({.hero = Hero::Prince}, {}, testCatalog());
-        f.crowd.enemies = {target(f, 1, {200, 0})};
+        TestCombat f({.hero = Hero::Prince});
+        f.crowd.enemies = {testTarget(f, 1, {200, 0})};
         f.dash();
         CHECK_FALSE(f.wound(10, Counter::Mirror));
         CHECK(f.player.held == Counter::Mirror);
@@ -1725,7 +1699,7 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Trickster smoke escape prevents lethal damage without consuming Snow Lotus")
     {
-        Combat f({.hero = Hero::Trickster}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Trickster});
         f.build.take({Gift::Treasure, id(Relic::Snow)});
         f.refreshBuild();
         CHECK(f.build.rerolls() == 4);
@@ -1750,7 +1724,7 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Monk golden wall deflects hostile projectiles and tracks wallDeflects")
     {
-        Combat f({.hero = Hero::Monk}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Monk});
         f.shoot({80, 0}, {-100, 0}, 10);
         f.crowd.index(f.player.position);
         f.advance();
@@ -1759,15 +1733,15 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Invincible dash unleashes 6 piercing needles")
     {
-        Combat f({.hero = Hero::Invincible}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Invincible});
         f.dash();
         CHECK(f.record.needleDashes == 1);
         CHECK(f.missiles.size() == 6);
     }
     SECTION("Imp triggers bonus dual-cast on every 3rd art cast")
     {
-        Combat f({.hero = Hero::Imp}, {}, testCatalog());
-        f.crowd.enemies = {target(f, 1, {100, 0})};
+        TestCombat f({.hero = Hero::Imp});
+        f.crowd.enemies = {testTarget(f, 1, {100, 0})};
         f.crowd.index(f.player.position);
         for (int cast = 0; cast < 3; ++cast)
         {
@@ -1778,8 +1752,8 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Outcast revives once via innate Shenzhao without needing Snow Lotus")
     {
-        Combat f({.hero = Hero::Outcast}, {}, testCatalog());
-        f.crowd.enemies = {target(f, 1, {90, 0})};
+        TestCombat f({.hero = Hero::Outcast});
+        f.crowd.enemies = {testTarget(f, 1, {90, 0})};
         f.crowd.index(f.player.position);
         CHECK(f.wound(9999, Counter::Edge));
         CHECK(f.player.unit->alive);
@@ -1796,11 +1770,11 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Fox can dash safely on the very first frame and after enemy compaction")
     {
-        Game game({.hero = Hero::Fox, .seed = 124}, {}, testCatalog());
+        TestGame game({.hero = Hero::Fox, .seed = 124});
         game.tick({.move = {1, 0}, .dash = true});
         CHECK(game.fight().record.dashes == 1);
         auto& f = setup(game);
-        f.crowd.enemies.push_back(target(f, 99, f.player.position + Pointf{40, 0}));
+        f.crowd.enemies.push_back(testTarget(f, 99, f.player.position + Pointf{40, 0}));
         f.crowd.enemies.back().unit->vitals.hp = 0;
         f.player.dashDelay = 0;
         f.player.dash = 0;
@@ -1809,13 +1783,13 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Healer poison chain death still settles an earlier-indexed Boss victory")
     {
-        Game game({.hero = Hero::Healer, .seed = 124}, {}, testCatalog());
+        TestGame game({.hero = Hero::Healer, .seed = 124});
         auto& f = setup(game);
         f.player.cooldown.fill(ticks(60));
-        Enemy boss = target(f, 1, f.player.position + Pointf{50, 0});
+        Enemy boss = testTarget(f, 1, f.player.position + Pointf{50, 0});
         boss.kind = Kind::Boss;
         boss.unit->vitals.hp = 1;
-        Enemy poisoned = target(f, 2, f.player.position + Pointf{60, 0});
+        Enemy poisoned = testTarget(f, 2, f.player.position + Pointf{60, 0});
         poisoned.unit->vitals.hp = 0;
         poisoned.diedPoisoned = true;
         f.crowd.enemies = {boss, poisoned};
@@ -1825,9 +1799,9 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Master shield-break triggers Taiji pulse even when shield absorbs all damage")
     {
-        Combat f({.hero = Hero::Master}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Master});
         f.player.cooldown.fill(ticks(60));
-        f.crowd.enemies = {target(f, 1, {80, 0})};
+        f.crowd.enemies = {testTarget(f, 1, {80, 0})};
         f.crowd.index(f.player.position);
         f.advance(); // Grants 18 shield on frame 0
         REQUIRE(f.player.unit->shield == 18);
@@ -1840,9 +1814,9 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Prince dodging a hostile missile defers newly launched bolts safely during updateMissiles")
     {
-        Combat f({.hero = Hero::Prince}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Prince});
         f.player.cooldown.fill(ticks(60));
-        f.crowd.enemies = {target(f, 1, {200, 0})};
+        f.crowd.enemies = {testTarget(f, 1, {200, 0})};
         f.crowd.index(f.player.position);
         f.dash();
         f.shoot({5, 0}, {-300, 0}, 10);
@@ -1852,9 +1826,9 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Maiden requires continuous 2s movement and resets charge if stopped early")
     {
-        Combat f({.hero = Hero::Maiden}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Maiden});
         f.player.cooldown.fill(ticks(60));
-        f.crowd.enemies = {target(f, 1, {120, 0})};
+        f.crowd.enemies = {testTarget(f, 1, {120, 0})};
         f.crowd.index(f.player.position);
         for (int i = 0; i < ticks(1); ++i)
         {
@@ -1895,8 +1869,8 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Hero revivals count as revival for SecretZenMaster while preserving Snow Lotus")
     {
-        Combat f({.hero = Hero::Outcast}, {}, testCatalog());
-        f.crowd.enemies = {target(f, 1, {90, 0})};
+        TestCombat f({.hero = Hero::Outcast});
+        f.crowd.enemies = {testTarget(f, 1, {90, 0})};
         f.crowd.index(f.player.position);
         CHECK(f.wound(9999, Counter::Edge));
         CHECK(f.record.anyRevived);
@@ -1908,12 +1882,12 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Low-HP boss kill is captured before Blood healing crosses 50% HP")
     {
-        Combat f({.hero = Hero::Outcast}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Outcast});
         f.build.take({Gift::Technique, id(Art::Blood), ArtMax - 1});
         f.build.take({Gift::Inner, id(InnerSkill::Breath)});
         const int cap = f.build.stats().life;
         f.player.unit->vitals.hp = cap / 2 - 1;
-        Enemy boss = target(f, 1, {90, 0});
+        Enemy boss = testTarget(f, 1, {90, 0});
         boss.kind = Kind::Boss;
         boss.unit->vitals.hp = 1;
         f.crowd.enemies = {boss};
@@ -1926,9 +1900,9 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Deferred missiles clear their staging buffer so later launches use freed capacity")
     {
-        Combat f({.hero = Hero::Prince}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Prince});
         f.player.cooldown.fill(ticks(60));
-        f.crowd.enemies = {target(f, 1, {200, 0})};
+        f.crowd.enemies = {testTarget(f, 1, {200, 0})};
         f.crowd.index(f.player.position);
         // Fill near MissileLimit (640): 635 passive projectiles + 1 hostile projectile = 636.
         for (int i = 0; i < 635; ++i) f.shoot({900, 900}, {0, 0}, 1);
@@ -1943,7 +1917,7 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
     }
     SECTION("Invincible counts both takeoff and landing needle volleys only when projectiles emit")
     {
-        Combat f({.hero = Hero::Invincible}, {}, testCatalog());
+        TestCombat f({.hero = Hero::Invincible});
         f.player.cooldown.fill(ticks(60));
         f.dash();
         CHECK(f.record.needleDashes == 1);
@@ -1951,7 +1925,8 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
         f.advance();
         CHECK(f.record.needleDashes == 2);
         // A saturated missile pool must not falsely credit an unemitted volley.
-        while (f.missiles.size() < 640) f.shoot({900, 900}, {0, 0}, 1);
+        for (auto i = f.missiles.size(); i < 640; ++i) f.shoot({900, 900}, {0, 0}, 1);
+        REQUIRE(f.missiles.size() == 640);
         f.player.dashDelay = 0;
         f.dash();
         CHECK(f.record.needleDashes == 2);

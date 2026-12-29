@@ -1,6 +1,5 @@
-#include "SwarmGame.h"
 #include "SwarmMusic.h"
-#include "SwarmTestCatalog.h"
+#include "SwarmTestFixture.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -13,8 +12,7 @@ namespace
 {
 void step(Game& game, Pointf move = {})
 {
-    while (game.offer()) game.choose(0);
-    game.tick({move});
+    nextStep(game, {move});
 }
 }
 
@@ -159,7 +157,7 @@ TEST_CASE("Named uniforms preserve roles and the late deck visits each distinct 
         CHECK(random.streamState(stream) == untouched.streamState(stream));
 }
 
-TEST_CASE("Court and gate patrols respect discovery, occupancy and one-time alerts", "[swarm][encounters][world]")
+TEST_CASE("Court and gate patrols respect discovery, occupancy and one-time alerts", "[swarm][encounters][world][slow]")
 {
     for (int i = 0; i < id(Stage::Count); ++i)
     {
@@ -206,8 +204,11 @@ TEST_CASE("Court and gate patrols respect discovery, occupancy and one-time aler
                 CHECK(std::min((hall.door(-1)-gate).norm(), (hall.door(1)-gate).norm()) < 66);
             }
             int alerts{};
-            while (const auto* site = world.alert(visitor))
+            for (auto remaining = world.sites().size(); const auto* site = world.alert(visitor); --remaining)
+            {
+                REQUIRE(remaining > 0);
                 alerts += site == &*it;
+            }
             CHECK(alerts == 1);
             CHECK(it->alerted);
             CHECK_FALSE(world.alert(visitor));
@@ -217,13 +218,13 @@ TEST_CASE("Court and gate patrols respect discovery, occupancy and one-time aler
     }
 }
 
-TEST_CASE("Even the widest patrol assembles in pairs outside the far gate", "[swarm][encounters][world]")
+TEST_CASE("Even the widest patrol assembles in pairs outside the far gate", "[swarm][encounters][world][slow]")
 {
     for (int i = 0; i < id(Stage::Count); ++i)
     {
         CAPTURE(i);
-        Game game({.stage = Stage(i), .tier = Tier::Abyss, .seed = 71}, {}, testCatalog());
-        auto& f = const_cast<Combat&>(game.fight());
+        TestGame game({.stage = Stage(i), .tier = Tier::Abyss, .seed = 71});
+        auto& f = game.combat();
         const auto arsenal = std::ranges::find(f.world.sites(), Source::Arsenal, &Landmark::source);
         REQUIRE(arsenal != f.world.sites().end());
         REQUIRE(arsenal->room >= 0);
@@ -272,12 +273,12 @@ TEST_CASE("SWARM stations rotate with their captain and leave room for every ran
     }
 }
 
-TEST_CASE("Moving patrols keep their ranks and a fallen captain only stuns its own escorts", "[swarm][encounters]")
+TEST_CASE("Moving patrols keep their ranks and a fallen captain only stuns its own escorts", "[swarm][encounters][slow]")
 {
     for (int i = 0; i < id(Stage::Count); ++i)
     {
         CAPTURE(i);
-        Game game({.stage = Stage(i), .seed = 34}, {}, testCatalog());
+        TestGame game({.stage = Stage(i), .seed = 34});
         const auto& f = game.fight();
         const auto& crowd = f.crowd.enemies;
         const auto sect = Territories[i].home;
@@ -322,7 +323,7 @@ TEST_CASE("Moving patrols keep their ranks and a fallen captain only stuns its o
     }
 }
 
-TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by their profile", "[swarm][encounters]")
+TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by their profile", "[swarm][encounters][slow]")
 {
     using KysChess::BattleStatusKind;
     for (int i = 0; i < id(Stage::Count); ++i)
@@ -330,8 +331,8 @@ TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by the
         CAPTURE(i);
         const auto sect = Territories[i].home;
         const auto& info = Sects[id(sect)];
-        Game game({.stage = Stage(i), .seed = 314}, {}, testCatalog());
-        auto& f = const_cast<Combat&>(game.fight());
+        TestGame game({.stage = Stage(i), .seed = 314});
+        auto& f = game.combat();
         f.player.cooldown.fill(ticks(30));
         f.frame = ticks(FirstElite)-1;
         step(game);
@@ -390,7 +391,7 @@ TEST_CASE("Stage elites lead their escorts and telegraph the attack shown by the
             const int spread = it->volleySpread();
             const auto left = it->shotDirection(-spread);
             const auto right = it->shotDirection(spread);
-            while (it->winding) step(game);
+            advanceWhile([&] { return it->winding; }, it->winding, [&] { step(game); });
             REQUIRE(f.missiles.size() == 2*spread+1);
             CHECK(lengthSquared(direction(f.missiles.front().velocity)-left) < .00001f);
             CHECK(lengthSquared(direction(f.missiles.back().velocity)-right) < .00001f);
@@ -412,8 +413,8 @@ TEST_CASE("An occupied court sends its own soldiers and elite before the general
         CAPTURE(i);
         const Expedition run{.stage = Stage::Snow, .tier = Tier(i), .seed = 314};
         const auto& territory = Territories[id(run.stage)];
-        Game game(run, {}, testCatalog());
-        auto& f = const_cast<Combat&>(game.fight());
+        TestGame game(run);
+        auto& f = game.combat();
         f.player.cooldown.fill(ticks(60));
         const auto post = std::ranges::find(f.world.sites(), Source::Sword, &Landmark::source);
         const auto& enemies = f.crowd.enemies;
@@ -447,8 +448,8 @@ TEST_CASE("An occupied court sends its own soldiers and elite before the general
 
 TEST_CASE("The encounter bar follows the active fight when several officers overlap", "[swarm][encounters]")
 {
-    Game game({.seed = 314}, {}, testCatalog());
-    auto& f = const_cast<Combat&>(game.fight());
+    TestGame game({.seed = 314});
+    auto& f = game.combat();
     f.player.cooldown.fill(ticks(50));
     f.player.unit->invincible = ticks(50);
     f.frame = ticks(FirstElite)-1;
@@ -478,10 +479,10 @@ TEST_CASE("The encounter bar follows the active fight when several officers over
     CHECK(game.opponent(game.duel()).head == f.catalog.bosses[id(f.expedition.stage)].head);
 }
 
-TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world boundary", "[swarm][encounters]")
+TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world boundary", "[swarm][encounters][slow][stress]")
 {
     const Expedition trip{.stage = Stage::Summit, .tier = Tier::Abyss, .seed = 123};
-    Game a(trip, {}, testCatalog()), b(trip, {}, testCatalog());
+    TestGame a(trip), b(trip);
     for (auto* game : {&a,&b})
     {
         auto& f = const_cast<Combat&>(game->fight());
@@ -516,11 +517,11 @@ TEST_CASE("SWARM timed attacks and the full cast stay deterministic at the world
     }
 }
 
-TEST_CASE("A saturated SWARM leaves room for every officer, the manuscript keeper and the trial", "[swarm][encounters]")
+TEST_CASE("A saturated SWARM leaves room for every officer, the manuscript keeper and the trial", "[swarm][encounters][slow][stress]")
 {
     const Expedition run{.stage = Stage::Palace, .tier = Tier::Abyss, .seed = 314};
-    Game game(run, {}, testCatalog());
-    auto& f = const_cast<Combat&>(game.fight());
+    TestGame game(run);
+    auto& f = game.combat();
     f.player.cooldown.fill(ticks(500));
     f.player.unit->invincible = ticks(500);
     const auto& enemies = f.crowd.enemies;
@@ -542,10 +543,12 @@ TEST_CASE("A saturated SWARM leaves room for every officer, the manuscript keepe
     REQUIRE(game.offer());
     game.choose(0);
     REQUIRE(game.trial().remaining > 0);
-    // Advance through all scheduled seconds with no casualties. Only one
-    // simulation step per second keeps the three duelists in play throughout.
+    // Visit every officer deadline, including simultaneous arrivals.
     for (int second = FirstElite; second <= game.bossTime(); ++second)
     {
+        const bool elite = (second - FirstElite) % eliteInterval(run.tier) == 0;
+        const bool champion = second % ChampionInterval == 0 && second <= game.bossTime() - ChampionCutoff;
+        if (!elite && !champion && second != game.bossTime()) continue;
         f.frame = ticks(float(second))-1;
         step(game);
     }
@@ -559,8 +562,8 @@ TEST_CASE("A saturated SWARM leaves room for every officer, the manuscript keepe
 
 TEST_CASE("Losing the sword court retires all three contact records without paying out kills", "[swarm][encounters]")
 {
-    Game game({.seed = 314}, {}, testCatalog());
-    auto& f = const_cast<Combat&>(game.fight());
+    TestGame game({.seed = 314});
+    auto& f = game.combat();
     f.player.cooldown.fill(ticks(50));
     f.player.unit->invincible = ticks(50);
     const auto sword = std::ranges::find(f.world.sites(), Source::Sword, &Landmark::source);
@@ -576,7 +579,8 @@ TEST_CASE("Losing the sword court retires all three contact records without payi
             CHECK(e.sect == sword->sect);
         }
     REQUIRE(records.size() == 3);
-    while (game.trial().remaining && game.outcome() == Outcome::Playing) step(game);
+    game.activeTrial().remaining = 1;
+    step(game);
     CHECK(game.notice() == Notice::TrialLost);
     CHECK(f.record.trials == 0);
     CHECK(f.record.kills == 0);

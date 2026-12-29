@@ -18,6 +18,21 @@ GUI viewers require Tk.
 
 ## SWARM playtests
 
+### Native regression tests
+
+Build the Catch2 runner with `.\.github\build-command.ps1 -Target kys_tests`. The native tests use synthetic content and need no private SWARM stage. Choose one scope for each run.
+
+| Scope | PowerShell command |
+|---|---|
+| Routine gameplay and UI changes | `.\x64\Debug\kys_tests.exe '[swarm]~[slow]~[integration]'` |
+| Extended coverage including stage sweeps and stress cases | `.\x64\Debug\kys_tests.exe '[swarm]~[integration]'` |
+| Full expedition through victory only | `.\x64\Debug\kys_tests.exe '[swarm][integration]'` |
+| All SWARM cases with durations | `.\x64\Debug\kys_tests.exe '[swarm]' -d yes` |
+
+The full expedition is hidden from unfiltered Catch2 runs. Explicit `[swarm]` selection includes it. For a focused run, combine `[swarm]` with `[combat]`, `[map]`, `[journey]`, `[encounters]`, `[stress]` or `[ui]`. For optimized simulation runs, build with `-Configuration Release -Target kys_tests` and use `x64/Release/kys_tests.exe`.
+
+### Simulator
+
 In PowerShell 7, stage private content once and refresh it after asset or configuration changes. The Swarm solution configuration builds the [desktop game](../docs/SWARM.md#開啟群俠劫) and the simulator in `build/swarm/Release/`.
 
 ```powershell
@@ -113,6 +128,7 @@ For broad changes to shared rules, formats, build or test infrastructure, or whe
 ```powershell
 .\.github\build-command.ps1
 .\x64\Debug\kys_tests.exe
+.\x64\Debug\kys_tests.exe '[swarm][integration]'
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 

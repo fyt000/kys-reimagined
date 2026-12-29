@@ -110,9 +110,12 @@ Enemy* Crowd::nearest(Pointf position, float range, bool preferStrong)
 }
 
 Combat::Combat(Expedition start, const Table<Perk, int>& perks, const Catalog& content,
-    Techniques links) :
+    Techniques links) : Combat(start, perks, content, std::move(links), World(start)) {}
+
+Combat::Combat(Expedition start, const Table<Perk, int>& perks, const Catalog& content,
+    Techniques links, World layout) :
     catalog(content), expedition(start), random(start.seed),
-    build(start.hero, perks, start.page, start.legacy, start.studies, start.masteryCount), world(start),
+    build(start.hero, perks, start.page, start.legacy, start.studies, start.masteryCount), world(std::move(layout)),
     battle(Crowd::Capacity + 2, start.seed), links_(std::move(links)), bound_(links_.skills.size()),
     equipped_(links_.equipment.size()), tags_(catalog.chess.attackTags())
 {

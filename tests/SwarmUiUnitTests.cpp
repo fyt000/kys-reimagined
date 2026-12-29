@@ -3,8 +3,7 @@
 #include "ChessGlossaryUi.h"
 #include "SwarmChoices.h"
 #include "SwarmCollection.h"
-#include "SwarmGame.h"
-#include "SwarmTestCatalog.h"
+#include "SwarmTestFixture.h"
 #include "SwarmInspection.h"
 #include "SwarmPause.h"
 #include "SwarmPerformance.h"
@@ -47,7 +46,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause previews music independently and cancels
 {
     UiTestDrawing drawing;
     FrameBudget budget(144);
-    Game game({.seed = 54}, {}, testCatalog());
+    TestGame game({.seed = 54});
     auto& settings = *SystemSettings::getInstance();
     const auto original = settings.snapshot();
     Button* opener{};
@@ -93,7 +92,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause keeps focus while backing out through an
 {
     UiTestDrawing drawing;
     FrameBudget budget(144);
-    Game game({.seed = 54}, {}, testCatalog());
+    TestGame game({.seed = 54});
     Widget* pause{};
     Widget* section{};
     int step{};
@@ -202,7 +201,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM expedition opens the local formation guide wit
 {
     UiTestDrawing drawing;
     const Expedition trip{.stage = Stage::Summit, .seed = 7};
-    Game game(trip, {}, testCatalog());
+    TestGame game(trip);
     const auto before = game.fight().random.state();
     Widget* progress{};
     int step{};
@@ -366,7 +365,7 @@ TEST_CASE("SWARM mixed gear changes dash timing, placement and conditional hits"
     using KysChess::BattleStatusKind;
     Expedition trip;
     trip.legacy.ranks.fill(1);
-    Combat f(trip, {}, testCatalog());
+    TestCombat f(trip);
     const auto wear = [&](Gear gear) { f.build.take({Gift::Gear, id(gear)}); };
     f.spawn({.position = {144,0}, .serial = 1}, 1000);
     f.spawn({.position = {145,0}, .serial = 2}, 1000);
@@ -429,8 +428,8 @@ TEST_CASE_METHOD(MemoryUi, "SWARM equipment details do not spend the reward or c
 {
     UiTestDrawing drawing;
     FrameBudget budget(144);
-    Game game({.seed = 54}, {}, testCatalog());
-    auto& f = const_cast<Combat&>(game.fight());
+    TestGame game({.seed = 54});
+    auto& f = game.combat();
     const auto& sites = f.world.sites();
     const auto site = std::ranges::find(sites, Source::Arsenal, &Landmark::source);
     REQUIRE(site != sites.end());
@@ -482,7 +481,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM reward inspection and pause preserve the pendi
     UiTestDrawing drawing;
     FrameBudget budget(144);
     const Expedition start{.seed = 1234};
-    Game game(start, {}, testCatalog()), control(start, {}, testCatalog());
+    TestGame game(start), control(start);
     for (int i = 0; i < 240; ++i)
     {
         const Input input{{1,.33f},i == 0};
@@ -567,7 +566,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM confirms withdrawal without taking a pending r
 {
     UiTestDrawing drawing;
     FrameBudget budget(144);
-    Game game({.seed = 1234}, {}, testCatalog());
+    TestGame game({.seed = 1234});
     for (int i = 0; i < 240; ++i) game.tick({{1,.33f},i == 0});
     REQUIRE(game.offer());
     const auto original = game.offer()->cards;
@@ -624,7 +623,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM previews all newly activated links including o
             .partner = i ? Art::Venom : Art::Count, .description = "命中時有 20% 機率使目標眩暈。"});
     // A locked third branch must not be revealed by a link on its partner.
     links.skills.push_back({.name = "祕傳", .art = Art::Fist, .partner = Art::Venom, .form = Form::Hidden});
-    Combat fight({.seed = 101}, {}, testCatalog(), std::move(links));
+    TestCombat fight({.seed = 101}, {}, testCatalog(), std::move(links));
     const auto seed = fight.random.state();
     int step{};
     onInput = [&](Widget& view) {
@@ -680,7 +679,7 @@ TEST_CASE_METHOD(MemoryUi, "SWARM only reveals a hidden link once the correspond
     SECTION("still undiscovered") {}
     SECTION("learned in an earlier expedition") { start.legacy.secrets = 1 << id(start.stage); }
     SECTION("found during this run") { visited = true; }
-    Combat fight(start, {}, testCatalog(), std::move(links));
+    TestCombat fight(start, {}, testCatalog(), std::move(links));
     fight.record.finds.shrine = visited;
     onInput = [&](Widget& view) {
         CHECK((findControl(view,"戰訣") != nullptr) == (visited || start.legacy.knows(start.stage)));
