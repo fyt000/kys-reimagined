@@ -12,6 +12,7 @@
 #include "SwarmAssets.h"
 #include "SwarmCollection.h"
 #include "SwarmInspection.h"
+#include "SwarmMusic.h"
 #include "SwarmPlay.h"
 #include "SwarmUi.h"
 #include "UiGeometry.h"
@@ -885,7 +886,8 @@ UiTask<> run(UiFlow& ui)
     // SWARM goes straight to its loading screen and never opens TitleScene.
     EM_ASM({ Module._onFirstCanvasFrame?.(); });
 #endif
-    Audio::getInstance()->playMusic(16);
+    auto* audio = Audio::getInstance();
+    audio->playMusic(HubMusic);
     auto profile = loadProfile(profilePath());
     if (!profile)
     {
@@ -991,6 +993,7 @@ UiTask<> run(UiFlow& ui)
         start.pressure = profile->pressure;
         start.seed = newSeed();
         start.page = profile->selectedPage();
+        audio->prefetchMusic(battlePlaylist(start).front().track);
         Assets assets;
         {
             auto preview = ui.openWithoutInput(hub);
@@ -1007,6 +1010,7 @@ UiTask<> run(UiFlow& ui)
             start.studies = profile->studies();
             Game game(start, profile->perks, *content, links);
             co_await play(ui, game, assets, budget);
+            audio->playMusic(HubMusic);
             const auto reward = profile->settle(start, game.outcome(), game.fight().record);
             if (!persist(*profile))
                 co_await showChessMessage(ui, "無法寫入群俠劫進度。\n本次所得將在下次結算或修煉時再次儲存。", 22);

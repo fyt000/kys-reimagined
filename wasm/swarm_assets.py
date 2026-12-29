@@ -9,11 +9,16 @@ from wasm.pack_textures import pack_textures
 
 
 PROJECT = Path(__file__).resolve().parents[1]
+MUSIC = (
+    'music/16.mid',
+    *(f'music/{int(track)}.mid' for track in
+      (PROJECT / 'src/BattleMusic.inc').read_text(encoding='utf-8').split(',')),
+)
 REQUIRED = (
     'config/swarm_effects.yaml', 'config/chess_roles.bin', 'config/chess_maps.bin',
     'resource/fight/swarm.zip', 'resource/swarm/0.webp', 'resource/swarm/effects.zip',
     'resource/swarm/kit-world.zip', 'font/chinese.ttf', 'font/english.ttf',
-    'music/16.mid', 'music/mid.sf2',
+    *MUSIC, 'music/mid.sf2',
     *(f'resource/kit-{name}.zip' for name in (
         'shared-nature', 'mountain-sect', 'palace-estate', 'chess-hubs',
         'snow-mountain', 'mountain-cave', 'riverside')),
@@ -68,7 +73,7 @@ def player_files(source: Path):
         if relative.anchor or '..' in relative.parts:
             raise ValueError(f'Invalid SWARM inventory entry: {name}')
         if relative.parts[0] == 'music':
-            if name not in ('music/16.mid', 'music/mid.sf2'):
+            if name not in MUSIC and name != 'music/mid.sf2':
                 continue
         elif relative.parts[0] not in {'config', 'cc', 'resource', 'sound', 'font'}:
             continue
@@ -112,9 +117,9 @@ def stage_assets(source: Path, output: Path) -> None:
             folder = unpacked / group
             pack_textures(folder)
             folder.with_suffix('.zip').replace((stage / group).with_suffix('.zip'))
-        # Only the hub theme plays in SWARM. Use the same worker and bank format as chess.
         generate(unpacked / 'music', stage / 'music/banks')
-        (unpacked / 'music/16.mid').replace(stage / 'music/16.mid')
+        for name in MUSIC:
+            (unpacked / name).replace(stage / name)
 
         # Publish only the fresh tree. A retired asset must not survive a restage.
         destination.parent.mkdir(parents=True, exist_ok=True)

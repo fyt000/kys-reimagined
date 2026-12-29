@@ -1,4 +1,5 @@
 #include "SwarmGame.h"
+#include "SwarmMusic.h"
 #include "SwarmTestCatalog.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,6 +16,36 @@ void step(Game& game, Pointf move = {})
     while (game.offer()) game.choose(0);
     game.tick({move});
 }
+}
+
+TEST_CASE("SWARM rotates wave themes and reserves a distinct track for the boss spawn", "[swarm][music]")
+{
+    std::set<int> waves, bosses;
+    for (int i = 0; i < id(Stage::Count); ++i)
+    {
+        const auto stage = Stage(i);
+        for (unsigned seed = 0; seed < 32; ++seed)
+        {
+            const Expedition run{.stage = stage, .seed = seed};
+            const auto playlist = battlePlaylist(run);
+            CHECK(playlist.front().second == 0);
+            CHECK(playlist[2].second == crossover(stage));
+            CHECK(playlist.back().second == Stages[i].seconds);
+            CHECK(std::ranges::equal(playlist, battlePlaylist(run), {}, &MusicCue::track, &MusicCue::track));
+            std::set<int> played{HubMusic};
+            for (const auto& cue : playlist) CHECK(played.insert(cue.track).second);
+            CHECK_FALSE((played.contains(10) && played.contains(48)));
+            for (size_t j = 1; j < playlist.size(); ++j)
+            {
+                CHECK(playlist[j-1].second < playlist[j].second);
+                waves.insert(playlist[j-1].track);
+            }
+            bosses.insert(playlist.back().track);
+        }
+    }
+    CHECK(waves.size() > 3);
+    CHECK(bosses.size() > 1);
+    for (int boss : bosses) CHECK_FALSE(waves.contains(boss));
 }
 
 TEST_CASE("Each painted territory introduces its own trio before the full cast crosses over", "[swarm][encounters]")
@@ -443,6 +474,7 @@ TEST_CASE("The encounter bar follows the active fight when several officers over
     step(game);
     REQUIRE(game.duel());
     CHECK(game.duel()->kind == Kind::Boss);
+    CHECK(battlePlaylist(f.expedition).back().second == f.record.seconds);
     CHECK(game.opponent(game.duel()).head == f.catalog.bosses[id(f.expedition.stage)].head);
 }
 

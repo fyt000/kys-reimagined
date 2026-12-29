@@ -10,6 +10,7 @@
 #include "SwarmCollection.h"
 #include "SwarmGame.h"
 #include "SwarmInspection.h"
+#include "SwarmMusic.h"
 #include "SwarmPause.h"
 #include "SwarmRenderer.h"
 #include "SwarmUi.h"
@@ -52,7 +53,7 @@ class Arena final : public UiScreen<Break>
 public:
     Arena(Game& game, const Assets& assets, FrameBudget& budget) :
         UiScreen(UiLayer::World), game_(game), assets_(assets), budget_(budget),
-        renderer_(assets), chart_(game, renderer_.sight())
+        renderer_(assets), chart_(game, renderer_.sight()), music_(battlePlaylist(game.fight().expedition))
     {
         setFrame({0, 0, 1280, 720});
         onBack(resultAction(Break::Pause));
@@ -87,6 +88,15 @@ public:
 
     Art selectedArt() const { return selectedArt_; }
 
+    void updateMusic(int second) const
+    {
+        for (const auto& cue : music_)
+        {
+            if (cue.second == second + 10) Audio::getInstance()->prefetchMusic(cue.track);
+            if (cue.second == second) Audio::getInstance()->playMusic(cue.track);
+        }
+    }
+
     UiTask<> map(UiFlow& ui)
     {
         if (game_.owns(Artifact::Map)) co_await chart_.open(ui);
@@ -113,6 +123,10 @@ public:
             {
                 game_.tick({move, std::exchange(dash_, false), std::exchange(release_, false)});
                 const auto& f = game_.fight();
+                if (f.frame % TickRate == 0 && game_.outcome() == Outcome::Playing)
+                {
+                    updateMusic(f.record.seconds);
+                }
                 if (f.wave && f.wave->age == 1)
                 {
                     Audio::getInstance()->playASound(assets_.counter(f.wave->move).sound);
@@ -155,6 +169,7 @@ private:
     double simulationMs_{}, drawStart_{}, workMs_{};
     Renderer renderer_;
     Chart chart_;
+    const Playlist music_;
     std::array<UiRegion*,ArtLimit> skills_{};
     std::array<Art,ArtLimit> arts_{};
     int skillCount_{};
@@ -734,6 +749,7 @@ private:
 UiTask<> play(UiFlow& ui, Game& game, const Assets& assets, FrameBudget& budget)
 {
     Arena arena(game, assets, budget);
+    arena.updateMusic(0);
     while (game.outcome() == Outcome::Playing)
     {
         auto reason = co_await ui.run(arena, arena.simulate(ui));

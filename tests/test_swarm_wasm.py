@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from wasm.swarm_assets import PROJECT, REQUIRED, build_shell, stage_assets, stage_windows
+from wasm.swarm_assets import MUSIC, PROJECT, REQUIRED, build_shell, stage_assets, stage_windows
 
 
 class SwarmWasmTests(unittest.TestCase):
@@ -73,9 +73,10 @@ Invoke-WasmConfigureBuild @build -Development
             json.dumps(dict(profile=profile, files=files + list(extra))), encoding='utf-8-sig')
 
     def generate_bank(self, source, output):
-        self.assertEqual({path.name for path in source.iterdir()}, {'mid.sf2', '16.mid'})
+        self.assertEqual({path.name for path in source.iterdir()}, {'mid.sf2', *(Path(name).name for name in MUSIC)})
         output.mkdir(parents=True)
-        (output / '16.bin').write_bytes(b'bank')
+        for path in source.glob('*.mid'):
+            (output / f'{path.stem}.bin').write_bytes(b'bank')
 
     def test_windows_package_uses_native_assets_without_desktop_state(self):
         self.write_inventory(extra=['config/changelog.md'])
@@ -129,9 +130,13 @@ New-SwarmWasmPackage -ProjectDir $Stage -BuildDir "$Stage/web" -DepsDir $Stage -
         subprocess.run([sys.executable, PROJECT / 'wasm/gen_manifest.py', self.game, manifest], check=True)
         content = manifest.read_text(encoding='utf-8')
         for name in ('resource/fight/swarm.zip', 'resource/fight/fight001.zip', 'resource/swarm/kit-world.zip',
-                     'config/swarm_effects.yaml', 'music/16.mid', 'music/banks/16.bin', 'font/wasm/chinese.ttf',
+                     'config/swarm_effects.yaml', 'font/wasm/chinese.ttf',
                      'font/wasm/english.ttf', 'resource/cloud.zip', 'resource/item.zip'):
             self.assertIn(f'"/game/{name}"', content)
+        self.assertGreater(len(MUSIC), 1)
+        for name in MUSIC:
+            self.assertIn(f'"/game/{name}"', content)
+            self.assertIn(f'"/game/music/banks/{Path(name).stem}.bin"', content)
         for name in ('config/unlisted.yaml', 'save', 'setting.json', 'music/mid.sf2', 'music/2.mid',
                      'font/chinese.ttf', 'resource/cloud', 'resource/item', 'stale.txt'):
             self.assertFalse((self.game / name).exists(), name)
