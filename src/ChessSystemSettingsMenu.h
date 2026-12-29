@@ -4,5 +4,6 @@
 
 namespace KysChess
 {
-UiTask<> showChessSystemSettings(UiFlow ui);
+enum class SettingsMode { Chess, Swarm };
+UiTask<> showSystemSettings(UiFlow ui, SettingsMode mode);
 }

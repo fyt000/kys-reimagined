@@ -629,7 +629,7 @@ private:
                 if (!shortcut.empty()) shortcut += "      ·      ";
                 shortcut += std::format("{:.0f} FPS", fps);
             }
-            return preview(PauseArea, "暫停", "查看本局屬性與行囊，或撤離結算。", gold, shortcut);
+            return preview(PauseArea, "暫停", "調整音量與顯示設定、查看屬性與行囊，或撤離結算。", gold, shortcut);
         }
         if (leap_->interaction().hovered) return preview(DashArea, "輕功", "向前疾行，穿過敵陣時可借一招。牆壁會擋住去路。", gold, keyboard ? "空白鍵" : "");
         if (counter_->interaction().hovered)

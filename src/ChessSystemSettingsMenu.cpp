@@ -16,9 +16,9 @@ namespace
 {
 using namespace ChessUiStyle;
 
-constexpr UiRect panelFrame{ 112, 24, 1056, 672 };
-constexpr int rowX = panelFrame.x + 32;
-constexpr int rowWidth = panelFrame.w - 64;
+constexpr int panelWidth = 1056;
+constexpr int rowX = (1280 - panelWidth) / 2 + 32;
+constexpr int rowWidth = panelWidth - 64;
 constexpr int rowHeight = 40;
 constexpr int rowStep = rowHeight + 4;
 constexpr int columnGap = 32;
@@ -26,25 +26,9 @@ constexpr int trackInset = 172;
 constexpr int trackWidth = rowWidth - trackInset - 92;
 constexpr Color trackBackground{ 19, 16, 12, 158 };
 
-constexpr int headerY = panelFrame.y + 66;
-constexpr int gridY = headerY + 24;
-constexpr int appearanceY = gridY + 4 * rowStep + 28;
-constexpr int audioHeaderY = appearanceY + 3 * rowStep + 24;
-constexpr int audioRowsY = audioHeaderY + 24;
-
 UiRect sectionRowFrame(int baseY, int index)
 {
     return { rowX, baseY + index * rowStep, rowWidth, rowHeight };
-}
-
-UiRect columnRow(int column, int row, int baseY = gridY)
-{
-    return UiGeometry::gridCell(sectionRowFrame(baseY, row), column, 2, 1, {columnGap, 0});
-}
-
-ActionFooter footer()
-{
-    return actionFooter({ rowX - 16, panelFrame.y, rowWidth + 32, panelFrame.h - 12 }, (rowWidth - columnGap) / 2, 44);
 }
 
 int textY(UiRect frame)
@@ -130,31 +114,62 @@ struct Segments : UiChoice
 
 struct SettingsMenu : UiScreen<bool>
 {
-    explicit SettingsMenu(SystemSettings::Preview& preview)
+    const int gridRows;
+    const UiRect panelFrame{rowX - 32, 24 + (4 - gridRows) * rowStep / 2, panelWidth, 672 - (4 - gridRows) * rowStep};
+    const int headerY = panelFrame.y + 66;
+    const int gridY = headerY + 24;
+    const int appearanceY = gridY + gridRows * rowStep + 28;
+    const int audioHeaderY = appearanceY + 3 * rowStep + 24;
+    const int audioRowsY = audioHeaderY + 24;
+
+    UiRect columnRow(int column, int row) const
+    {
+        return UiGeometry::gridCell(sectionRowFrame(gridY, row), column, 2, 1, {columnGap, 0});
+    }
+
+    UiRect appearanceRow(int column) const
+    {
+        return UiGeometry::gridCell(sectionRowFrame(appearanceY, 0), column, 2, 1, {columnGap, 0});
+    }
+
+    ActionFooter footer() const
+    {
+        return actionFooter({ rowX - 16, panelFrame.y, rowWidth + 32, panelFrame.h - 12 }, (rowWidth - columnGap) / 2, 44);
+    }
+
+    SettingsMenu(SystemSettings::Preview& preview, SettingsMode mode) :
+        gridRows(mode == SettingsMode::Chess ? 4 : Engine::supportsDesktopFullscreen() ? 2 : 1)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
         auto& data = preview.data();
-        addChild<Toggle>(columnRow(0, 0), "手動鏡頭", data.manualCamera, preview);
-        addChild<Toggle>(columnRow(0, 1), "顯示戰鬥日誌", data.showBattleLog, preview);
-        addChild<Toggle>(columnRow(0, 2), "紙片3D戰場", data.paperBattleView, preview);
-        addChild<Toggle>(columnRow(0, 3), "戰場迷霧與光照", data.battleFogOfWar, preview);
-
-        std::vector<std::string> speeds;
-        for (int speed : {2, 1, 0}) speeds.emplace_back(battleSpeedDisplayText(speed));
-        addChild<Segments>(columnRow(1, 0), "戰鬥速度", std::move(speeds), 2 - data.battleSpeed,
-            [&](int i) { data.battleSpeed = 2 - i; preview.apply(); });
-        addChild<Segments>(columnRow(1, 1), "文字", std::vector<std::string>{"繁體", "簡體"},
+        const bool chess = mode == SettingsMode::Chess;
+        if (chess)
+        {
+            addChild<Toggle>(columnRow(0, 0), "手動鏡頭", data.manualCamera, preview);
+            addChild<Toggle>(columnRow(0, 1), "顯示戰鬥日誌", data.showBattleLog, preview);
+            addChild<Toggle>(columnRow(0, 2), "紙片3D戰場", data.paperBattleView, preview);
+        }
+        addChild<Toggle>(columnRow(0, chess ? 3 : 0), "戰場迷霧與光照", data.battleFogOfWar, preview);
+        if (chess)
+        {
+            std::vector<std::string> speeds;
+            for (int speed : {2, 1, 0}) speeds.emplace_back(battleSpeedDisplayText(speed));
+            addChild<Segments>(columnRow(1, 0), "戰鬥速度", std::move(speeds), 2 - data.battleSpeed,
+                [&](int i) { data.battleSpeed = 2 - i; preview.apply(); });
+        }
+        addChild<Segments>(columnRow(1, chess ? 1 : 0), "文字", std::vector<std::string>{"繁體", "簡體"},
             int(data.simplifiedChinese), [&](int i) { data.simplifiedChinese = i == 1; preview.apply(); });
-        addChild<Toggle>(columnRow(1, 2), "戰前點擊空白處繼續", data.preBattleTapAnywhere, preview);
+        if (chess)
+            addChild<Toggle>(columnRow(1, 2), "戰前點擊空白處繼續", data.preBattleTapAnywhere, preview);
         if (Engine::supportsDesktopFullscreen())
-            addChild<Toggle>(columnRow(1, 3), "無邊框全螢幕 (F10)", data.borderlessFullscreen, preview);
+            addChild<Toggle>(columnRow(1, chess ? 3 : 1), "無邊框全螢幕 (F10)", data.borderlessFullscreen, preview);
 
-        addChild<Segments>(columnRow(0, 0, appearanceY), "面板背景", std::vector<std::string>{"原版", "毛玻璃"},
+        addChild<Segments>(appearanceRow(0), "面板背景", std::vector<std::string>{"原版", "毛玻璃"},
             int(data.acrylicPanels), [this, &data](int i) {
                 data.acrylicPanels = i == 1;
                 enableAcrylicControls(data.acrylicPanels);
             });
-        auto strip = UiGeometry::inset(columnRow(1, 0, appearanceY), 12, 3);
+        auto strip = UiGeometry::inset(appearanceRow(1), 12, 3);
         reset = addChild<Button>("重設模糊與透明度", UiGeometry::takeRight(strip, 174), Type::metadata, false, Icon::Refresh);
         reset->onClick([&data] {
             const SystemSettingsData defaults;
@@ -188,10 +203,10 @@ struct SettingsMenu : UiScreen<bool>
     {
         if (!nav.dy()) return false;
         // Full-width rows are directly above or below either column.
-        const auto origin = focusedChild() == reset ? columnRow(1, 0, appearanceY) : focusedChild()->bounds();
+        const auto origin = focusedChild() == reset ? appearanceRow(1) : focusedChild()->bounds();
         focusChild(spatialUiFocus(focusedIndex(), getChildCount(), nav, [&](int i) {
             auto frame = getChild(i)->bounds();
-            if (getChild(i) == reset) frame = columnRow(1, 0, appearanceY);
+            if (getChild(i) == reset) frame = appearanceRow(1);
             if (frame.w == rowWidth || (frame.y == appearanceY && !reset->enabled()))
                 frame = {origin.x, frame.y, origin.w, frame.h};
             return frame;
@@ -205,13 +220,13 @@ struct SettingsMenu : UiScreen<bool>
         renderer.fillColor(canvasScrim, 0, 0, -1, -1);
         panel(panelFrame);
         label("系統設定", Type::pageTitle, rowX + 14, panelFrame.y + 22, gold);
-        renderer.fillColor(line, panelFrame.x + panelFrame.w / 2, headerY, 1, 4 * rowStep + 20);
+        renderer.fillColor(line, panelFrame.x + panelFrame.w / 2, headerY, 1, gridRows * rowStep + 20);
         for (int y : {appearanceY - 16, audioHeaderY - 14, footer().leading.y - 16})
             renderer.fillColor(line, rowX, y, rowWidth, 1);
         auto& font = *Font::getInstance();
         font.draw("戰場顯示", Type::metadata, columnRow(0, 0).x + 14, headerY, muted);
         font.draw("系統", Type::metadata, columnRow(1, 0).x + 14, headerY, muted);
-        font.draw("彈窗與提示固定使用深度模糊", Type::metadata, columnRow(1, 0, appearanceY).x + 14,
+        font.draw("彈窗與提示固定使用深度模糊", Type::metadata, appearanceRow(1).x + 14,
             appearanceY + (rowHeight - Type::metadata) / 2, muted);
         font.draw("音訊", Type::metadata, rowX + 14, audioHeaderY, muted);
     }
@@ -222,10 +237,10 @@ struct SettingsMenu : UiScreen<bool>
 };
 }
 
-UiTask<> showChessSystemSettings(UiFlow ui)
+UiTask<> showSystemSettings(UiFlow ui, SettingsMode mode)
 {
     SystemSettings::Preview preview(*SystemSettings::getInstance());
-    SettingsMenu menu(preview);
+    SettingsMenu menu(preview, mode);
     if (co_await ui.run(menu)) preview.commit();
 }
 } // namespace KysChess

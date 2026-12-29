@@ -689,7 +689,7 @@ UiTask<bool> ChessGuiSessionAdapter::runSystemMenu(UiFlow& ui)
         if (co_await loadProgress(ui)) menu.complete(true);
     });
     add("儲存進度", Icon::Save, [&] { return saveProgress(ui); });
-    add("系統設定", Icon::Sliders, [&] { return showChessSystemSettings(ui); });
+    add("系統設定", Icon::Sliders, [&] { return showSystemSettings(ui, SettingsMode::Chess); });
     add("遊戲說明", Icon::Book, [&] { return showGameGuide(ui); });
     add("返回開頭", Icon::Home, [&]() -> UiTask<> {
         if (co_await confirmChessAction(ui, {.title = "返回開頭？", .accept = "返回開頭", .destructive = true}))

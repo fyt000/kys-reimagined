@@ -2,6 +2,7 @@
 
 #include "Audio.h"
 #include "Button.h"
+#include "ChessSystemSettingsMenu.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessContentLoader.h"
 #include "SwarmCatalog.h"
@@ -99,7 +100,7 @@ public:
         }
         for (int i = 0; i < int(actions_.size()); ++i)
         {
-            auto* button = addChild<Button>(Nav[i].title, UiRect{618 + i*103, 30, 96, 44}, 17, false, Nav[i].icon);
+            auto* button = addChild<Button>(Nav[i].title, UiRect{515 + i*103, 30, 96, 44}, 17, false, Nav[i].icon);
             button->onClick(resultAction(Nav[i].action));
             actions_[i] = button;
         }
@@ -112,6 +113,8 @@ public:
         onBack(resultAction(Action::Back));
         addChild<Button>("離開", UiRect{52, 615, 116, 50}, 18, false, Icon::Close)->onClick(resultAction(Action::Back));
 #endif
+        addChild<Button>("設定", UiRect{1133, 30, 96, 44}, 17, false, Icon::Sliders)
+            ->onClick([](UiFlow ui) { return showSystemSettings(ui, SettingsMode::Swarm); });
         auto* enter = addChild<Button>("踏入畫卷", UiRect{984, 607, 240, 66}, 23, true, Icon::Sword);
         enter->onClick(resultAction(Action::Start));
         enter->focus();
@@ -326,12 +329,12 @@ private:
         label("S W A R M", 20, 218, 50, ink);
         label("擊敗夢主或分局通過本境三派試煉，即可開啟下一境。", 17, 41, 87, ink);
         // The navigation crosses the moon, the brightest part of the painting.
-        constexpr UiRect navigation{474, 22, 770, 60};
+        constexpr UiRect navigation{371, 22, 873, 60};
         panel(navigation);
         panel(navigation, canvasScrim);
-        symbol(Icon::Spark, {492, 40, 24, 24});
-        label(std::to_string(profile_.insight), 20, 527, 42, gold);
-        fill({602, 35, 1, 34}, line);
+        symbol(Icon::Spark, {389, 40, 24, 24});
+        label(std::to_string(profile_.insight), 20, 424, 42, gold);
+        fill({499, 35, 1, 34}, line);
         drawHero();
         drawStages();
         panel(36, 589, 1208, 103);

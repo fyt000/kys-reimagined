@@ -2,6 +2,7 @@
 
 #include "BattlePieceInspector.h"
 #include "Button.h"
+#include "ChessSystemSettingsMenu.h"
 #include "ChessUiCommon.h"
 #include "SwarmCollection.h"
 #include "SwarmInspection.h"
@@ -362,7 +363,9 @@ public:
             kit_[i] = addHint(*this, box, info.name, info.hint, info.tint);
             kit_[i]->onClick([&game, section](UiFlow ui) { return inspectKit(ui, game.fight(), {section}); });
         }
-        quality_ = addChild<Button>(qualityLabel(), UiRect{760,479,304,42}, 17, false, Icon::Sliders);
+        addChild<Button>("系統設定", UiRect{760,479,148,42}, 17, false, Icon::Sliders)
+            ->onClick([](UiFlow ui) { return showSystemSettings(ui, SettingsMode::Swarm); });
+        quality_ = addChild<Button>(qualityLabel(), UiRect{916,479,148,42}, 17);
         quality_->onClick([this] {
             budget_.cycle();
             quality_->text = qualityLabel();

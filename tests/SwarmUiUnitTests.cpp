@@ -8,6 +8,8 @@
 #include "SwarmInspection.h"
 #include "SwarmPause.h"
 #include "SwarmPerformance.h"
+#include "SystemSettings.h"
+#include "UiControls.h"
 #include "UiRegion.h"
 #include "UiTestSupport.h"
 #include "battle/BattleStatusSystem.h"
@@ -39,6 +41,52 @@ T* findControl(Widget& view, std::string_view prefix = {})
     }
     return nullptr;
 }
+}
+
+TEST_CASE_METHOD(MemoryUi, "SWARM pause previews music independently and cancels without resuming", "[swarm][ui][settings]")
+{
+    UiTestDrawing drawing;
+    FrameBudget budget(144);
+    Game game({.seed = 54}, {}, testCatalog());
+    auto& settings = *SystemSettings::getInstance();
+    const auto original = settings.snapshot();
+    Button* opener{};
+    int step{};
+    onInput = [&](Widget& view) {
+        switch (step++)
+        {
+        case 0:
+            opener = findControl(view, "系統設定");
+            REQUIRE(opener);
+            tap(view, opener->bounds().center());
+            break;
+        case 1:
+        {
+            std::vector<UiRect> sliders;
+            for (const auto& child : view.children())
+                if (dynamic_cast<UiSlider*>(child.get())) sliders.push_back(child->bounds());
+            REQUIRE(sliders.size() == 4);
+            const auto music = sliders[2];
+            tap(view, music.center());
+            CHECK(settings.data().musicVolume > 0);
+            tap(view, {float(music.x + 1), music.center().y});
+            CHECK(settings.data().musicVolume == 0);
+            CHECK(settings.data().soundVolume == original.soundVolume);
+            key(view, SDLK_ESCAPE);
+            break;
+        }
+        case 2:
+            CHECK(settings.data() == original);
+            CHECK(view.focusedChild() == opener);
+            gamepad(view, SDL_GAMEPAD_BUTTON_START);
+            break;
+        default: FAIL("Settings did not return to pause");
+        }
+    };
+    run(pauseRun(ui, game, budget));
+    CHECK(step == 3);
+    CHECK(game.fight().frame == 0);
+    CHECK(game.outcome() == Outcome::Playing);
 }
 
 TEST_CASE_METHOD(MemoryUi, "SWARM pause keeps focus while backing out through an empty tab and equipment", "[swarm][ui]")
