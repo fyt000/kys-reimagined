@@ -526,7 +526,6 @@ void ChessSelectionScreen::compose()
                 break;
             }
             auto& ctrl = controls_.button(std::format("combo:{}", badge.comboId), chip, "", comboAction(badge.comboId));
-            ctrl.touchOpenLabel = "查看羈絆";
             for (const auto& row : badge.tooltip)
             {
                 if (!ctrl.tooltip.empty()) ctrl.tooltip += "\n";
@@ -819,7 +818,6 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                     const UiRect area{ x + 64 + n % perLine * 90, y - 3 + n / perLine * 40, 88, 38 };
                     auto& badge = synergyControl(entry.id, area);
                     badge.tooltip = entry.tooltip;
-                    badge.touchOpenLabel = "查看羈絆";
                     drawChessCharacterSynergyIcon(entry, area);
                 }
                 continue;
@@ -997,7 +995,6 @@ void ChessSelectionScreen::drawLineupStrip()
                 .title = std::format("{} · {}", text, syn.active ? "已啟動" : "未啟動"),
                 .titleColor = syn.active ? positive : muted, .rows = std::move(badge.tooltip)};
         }
-        synControl.touchOpenLabel = "查看羈絆";
         auto state = synControl.interaction();
         state.selected = syn.active;
         controlSurface(pill, state);

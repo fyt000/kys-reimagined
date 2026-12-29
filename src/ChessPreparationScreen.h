@@ -75,6 +75,7 @@ private:
         std::optional<float> scrollY;
         int equipmentId = -1;
         int equipmentType{};
+        std::map<int, int> equipmentOrder;
         int neigongId = -1;
         std::string focus;
     };
@@ -102,10 +103,7 @@ private:
 
     struct Control : ChessPanelControl
     {
-        Control(ChessPreparationScreen& screen, std::string key) : ChessPanelControl(std::move(key)), screen(screen)
-        {
-            deferTouchPreview = true;
-        }
+        Control(ChessPreparationScreen& screen, std::string key) : ChessPanelControl(std::move(key)), screen(screen) {}
 
         ChessPreparationScreen& screen;
         ChessPreparationButtonOptions options;
@@ -271,7 +269,7 @@ private:
     std::optional<Tooltip> tooltip_;
     std::optional<UiRect> openedFrom_;
     ChessInfoCardContent equipmentInfo(int equipmentId) const;
-    void pinEquipment(int equipmentId);
+    void showEquipmentDetails(int equipmentId, bool pin = true);
     void drawActionFeedback();
     enum class Notice { Success, Gain, Warning };
     void showNotice(UiRect anchor, std::string message, Notice kind);

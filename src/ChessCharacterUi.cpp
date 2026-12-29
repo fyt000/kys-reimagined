@@ -305,10 +305,10 @@ struct ChessCharacterInspector::Layout
             auto& control = bind(std::format("equipment:{}", slot), area, "", equipmentAction(slot),
                 {.tooltip = pick ? (equipment.id < 0 ? "選擇" : "更換") + type : equipment.id < 0 ? "未裝備" + type : "查看裝備效果",
                 .equipmentSlot = pick ? std::optional(slot) : std::nullopt});
-            if (equipment.id >= 0)
+            if (!pick && equipment.id >= 0)
             {
-                control.touchOpenLabel = pick ? "管理裝備" : "查看裝備";
-                if (!pick) control.infoCard = ChessInfoCardContent{.title = equipment.title, .rows = equipment.details};
+                control.touchOpenLabel = "查看裝備";
+                control.infoCard = ChessInfoCardContent{.title = equipment.title, .rows = equipment.details};
             }
             auto recording = control.record();
             if (equipment.id < 0)
@@ -324,8 +324,8 @@ struct ChessCharacterInspector::Layout
         {
             const UiRect area{body.x + i % columns * (body.w + 8) / columns, body.y + i / columns * height, width - 8, height - 2};
             const auto& synergy = character.synergies[i];
-            auto recording = paint(std::format("synergy:{}", synergy.id), area, section(Synergies, i),
-                {.tooltip = synergy.tooltip}, "查看羈絆");
+            auto recording = bind(std::format("synergy:{}", synergy.id), area, "", actions.combo(synergy.id),
+                {.tooltip = synergy.tooltip}).record();
             if (compact) drawChessCharacterSynergyIcon(synergy, area);
             else drawEntry(synergy, area, 18, true);
         }
@@ -372,12 +372,21 @@ struct ChessCharacterInspector::Layout
         const auto tab = inspector.section_;
         const auto tabs = UiGeometry::takeTop(body, 44, 16);
         for (int i = 0; i < int(names.size()); ++i)
-            bind(std::format("tab:{}", i), {tabs.x + i * tabs.w / 4, tabs.y, tabs.w / 4 - 4, tabs.h},
-                names[i], section(Section(i)), {.selected = tab == i});
+        {
+            const UiRect area{tabs.x + i * tabs.w / 4, tabs.y, tabs.w / 4 - 4, tabs.h};
+            const auto key = std::format("tab:{}", i);
+            if (i == Synergies)
+            {
+                const bool any = !character.synergies.empty();
+                bind(key, area, any ? "羈絆 ›" : names[i], any ? actions.combo(character.synergies.front().id) : UiAction{},
+                    {.enabled = any});
+            }
+            else bind(key, area, names[i], section(Section(i)), {.selected = tab == i});
+        }
         if (tab == Stats) return attributes(body);
 
         const std::span<const ChessCharacterEntry> entries = tab == Abilities ? std::span(character.abilities)
-            : tab == Synergies ? std::span(character.synergies) : std::span<const ChessCharacterEntry>(character.equipment);
+            : std::span<const ChessCharacterEntry>(character.equipment);
         const int textSize = tab == Abilities ? Type::body : 19;
         if (entries.empty())
         {
@@ -430,9 +439,6 @@ struct ChessCharacterInspector::Layout
                 bind("equip", equipFrame, selected.id < 0 ? "選擇裝備" : "更換裝備",
                     equipmentAction(index), {.icon = Icon::Bag, .action = true, .equipmentSlot = index});
         }
-        if (tab == Synergies)
-            bind("combos", UiGeometry::takeBottom(body, 44, 8), "羈絆一覽", actions.combo(selected.id),
-                {.icon = Icon::Link, .action = true});
         if (selected.attackSpeed)
         {
             const UiRect area{heading.x + heading.w - speedWidth, heading.y + 30, speedWidth, 24};

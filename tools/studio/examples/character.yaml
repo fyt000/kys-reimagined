@@ -12,11 +12,9 @@ events:
   - [32, key, PageDown]
   - [37, click, 715, 221]
   - [42, click, 932, 300]
-  # Open the synergy list and return to the same unit. Escape closes the entire dialog.
+  # This formation has no active synergies. The disabled shortcut leaves armor selected.
   - [47, click, 862, 221]
-  - [52, click, 639, 584]
   - [57, key, Escape]
-  - [62, key, Escape]
   # Reopen on a different ally and check focus wraps from Close to Details.
   - [67, click, 100, 232]
   - [72, key, Shift+Tab]

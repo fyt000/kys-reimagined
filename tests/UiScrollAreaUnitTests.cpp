@@ -11,18 +11,6 @@ using enum PointerPhase;
 namespace
 {
 constexpr UiRect frame{10, 20, 200, 100};
-
-void touch(Widget& view, PointerPhase phase, UiPoint at, std::uint64_t timestamp = 0)
-{
-    view.dispatchPointerEvent({.phase = phase, .source = PointerSource::Touch, .pointerId = 1,
-        .button = SDL_BUTTON_LEFT, .uiPosition = at, .insidePresent = true, .timestamp = timestamp});
-}
-
-void tap(Widget& view, UiPoint at, std::uint64_t timestamp = 0)
-{
-    touch(view, ButtonDown, at, timestamp);
-    touch(view, ButtonUp, at, timestamp + 1);
-}
 }
 
 TEST_CASE("List drags, cancellations and scrolling between press and release never select a row", "[ui][interactions]")
@@ -385,7 +373,7 @@ TEST_CASE_METHOD(MemoryUi, "Inspecting a synergy member preserves the expanded t
     CHECK(frames >= 5);
 }
 
-TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preserve the source", "[ui][preview]")
+TEST_CASE_METHOD(MemoryUi, "Touch previews appear immediately and preserve the source", "[ui][preview]")
 {
     UiTestDrawing drawing;
     TestView screen(*this);
@@ -406,21 +394,10 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
     direct->tooltip = badge.tooltip;
     direct->touchOpenLabel = badge.touchOpenLabel;
     auto* source = &badge;
-    enum { Same, Open, Scroll, Outside, Back, Ordinary, Mouse, Keyboard, DoubleTap, HiddenButton } mode = Same;
+    enum { Same, Open, Scroll, Outside, Back, Ordinary, Mouse, Keyboard, DoubleTap } mode = Same;
     SECTION("second tap much later on a scrolling link") {}
     SECTION("visible open action for a standalone control") { source = direct; mode = Open; }
-    SECTION("a second tap opens preparation details before the card appears")
-    {
-        direct->deferTouchPreview = true;
-        source = direct;
-        mode = DoubleTap;
-    }
-    SECTION("a tap over a pending preview button can only dismiss it")
-    {
-        direct->deferTouchPreview = true;
-        source = direct;
-        mode = HiddenButton;
-    }
+    SECTION("a quick second tap on the source opens details") { source = direct; mode = DoubleTap; }
     SECTION("a long preview scrolls independently of its source")
     {
         badge.infoCard.emplace().rows.assign(36, {.text = "羈絆效果"});
@@ -461,12 +438,9 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
             return;
         }
         previewed = true;
-        if (mode == DoubleTap || mode == HiddenButton)
-        {
-            auto& overlay = dynamic_cast<KysChess::ChessPreviewOverlay&>(view);
-            REQUIRE_FALSE(overlay.card->getVisible());
-            return tap(view, mode == DoubleTap ? source->bounds().center() : overlay.card->focusedChild()->bounds().center());
-        }
+        auto& overlay = dynamic_cast<KysChess::ChessPreviewOverlay&>(view);
+        REQUIRE(overlay.card->getVisible());
+        if (mode == DoubleTap) return tap(view, source->bounds().center());
         if (mode == Outside) return tap(view, behind->bounds().center());
         if (mode == Back) return key(view, SDLK_ESCAPE);
         if (mode == Open) return tap(view, view.focusedChild()->focusedChild()->bounds().center());
@@ -490,7 +464,7 @@ TEST_CASE_METHOD(MemoryUi, "Touch previews wait for a deliberate open and preser
         }
         tap(view, source->bounds().center(), 10'000'000'000);
     };
-    CHECK(show(screen) == (mode == Outside || mode == Back || mode == HiddenButton ? 2 : mode == Ordinary ? 3 : 7));
+    CHECK(show(screen) == (mode == Outside || mode == Back ? 2 : mode == Ordinary ? 3 : 7));
     CHECK(previewed == (mode != Ordinary && mode != Mouse && mode != Keyboard));
 }
 

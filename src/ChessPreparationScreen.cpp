@@ -41,6 +41,11 @@ using namespace ChessUiStyle;
 
 constexpr int luckFeedbackDurationMs = 1440;
 
+bool browsesBench(std::string_view key)
+{
+    return key == "bench-names" || key == "bench-prev" || key == "bench-next";
+}
+
 std::string movementWarning(ChessRuleErrorCode error)
 {
     if (error == ChessRuleErrorCode::BenchFull) return "候補已滿 · 拖到候補棋子上可交換";
@@ -205,7 +210,7 @@ ChessInfoCardContent ChessPreparationScreen::equipmentInfo(int id) const
 
 struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
 {
-    enum Mode { Hover, Detailed };
+    enum Mode { Hover, Detailed, Touch };
 
     explicit EquipmentPopover(ChessPreparationScreen& screen)
         : screen(screen), body(addChild<ChessInspectorBody>())
@@ -214,8 +219,11 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         setVisible(false);
     }
 
-    void show(int id, UiRect anchor, Mode mode = Hover)
+    bool touchDetails() const { return getVisible() && mode == Touch; }
+
+    void show(int id, UiRect anchor, Mode display = Hover)
     {
+        mode = display;
         if (!getVisible() || equipmentId != id)
         {
             body->scrollBy({ -body->offset().x, -body->offset().y });
@@ -225,16 +233,23 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         title = std::move(info.title);
         tier = info.titleColor;
         context = std::move(info.description);
-        constexpr int width = 500, bodyWidth = width - 40, fixedHeight = 154;
-        const int maxHeight = screen.bounds().h - 152;
-        auto text = ChessInspectorBody::measureText({bodyWidth, maxHeight - fixedHeight}, info.rows, 17, mode == Detailed);
-        const int height = std::clamp(text.scrollHeight() + fixedHeight, 200, maxHeight);
-        const auto frame = UiGeometry::placeNear(anchor, { width, height },
-            { 16, 80, screen.bounds().w - 32, screen.bounds().h - 152 },
-            UiGeometry::Side::Left, UiGeometry::Alignment::Center);
+        // On touch, leave both the lineup and bench available for picking recipients.
+        const bool touch = mode == Touch;
+        close->setVisible(!touch);
+        const int width = touch ? screen.shop_.w : 500;
+        const int bodyWidth = width - 40;
+        const int bodyTop = touch ? 56 : 84;
+        const int fixedHeight = bodyTop + (touch ? 16 : 70);
+        const int maxHeight = touch ? screen.bounds().h - screen.shop_.y - 12 : screen.bounds().h - 152;
+        auto text = ChessInspectorBody::measureText({bodyWidth, maxHeight - fixedHeight}, info.rows, 17, mode != Hover);
+        const int height = std::clamp(text.scrollHeight() + fixedHeight, touch ? screen.shop_.h : 200, maxHeight);
+        const auto frame = touch ? UiRect{screen.shop_.x, screen.shop_.y, width, height}
+            : UiGeometry::placeNear(anchor, { width, height },
+                { 16, 80, screen.bounds().w - 32, screen.bounds().h - 152 },
+                UiGeometry::Side::Left, UiGeometry::Alignment::Center);
         const int x = frame.x, y = frame.y;
         setFrame(frame);
-        body->setText({ x + 20, y + 84, bodyWidth, height - fixedHeight }, std::move(text));
+        body->setText({ x + 20, y + bodyTop, bodyWidth, height - fixedHeight }, std::move(text));
         close->setFrame({ x + width - 52, y + 8, 44, 44 });
         setVisible(true);
     }
@@ -254,6 +269,11 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         popupSurface(frame);
         fill({ frame.x + 20, frame.y + 20, 3, 28 }, tier);
         Font::getInstance()->draw(title, 22, frame.x + 36, frame.y + 24, tier);
+        if (mode == Touch)
+        {
+            label(context, 17, frame.x + frame.w - 20 - displayTextAdvance(context, 17), frame.y + 26, muted);
+            return;
+        }
         Font::getInstance()->draw(context, 15, frame.x + 36, frame.y + 54, muted);
         controlSurface(close->bounds(), close->interaction());
         const auto button = close->bounds();
@@ -265,6 +285,12 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         label(hint, 14, frame.x + 20, frame.y + frame.h - 40, muted);
     }
 
+    PointerResult onPointerEvent(const PointerEvent& event) override
+    {
+        // The body gets first use of the wheel. Never page the shop behind it.
+        return mode == Touch && event.phase == PointerPhase::Wheel ? PointerResult::Handled : PointerResult::Ignored;
+    }
+
     bool onNavigate(UiNavigation navigation) override
     {
         return navigation.isScrollKey() && body->routeScrollKey(navigation);
@@ -272,6 +298,7 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
 
     ChessPreparationScreen& screen;
     ChessInspectorBody* body;
+    Mode mode{};
     UiRegion* close{ };
     int equipmentId{ };
     std::string title;
@@ -343,7 +370,9 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession& session, 
     popoverShield_->onClick(closePopover);
     equipmentPopover_->close->onClick(std::move(closePopover));
     equipmentPopover_->onHover([] {});
-    onHover([this] { clearPreview(); }, std::chrono::milliseconds(192));
+    onHover([this] {
+        if (!equipmentPopover_->touchDetails()) clearPreview();
+    }, std::chrono::milliseconds(192));
     onBack([this] { dismiss(); });
     onOpen([this]
         {
@@ -382,7 +411,8 @@ ChessPreparationScreen::Control& ChessPreparationScreen::button(std::string key,
     assert(inserted);
     if (action)
         control.onClick([this, &control, action = std::move(action)](UiFlow ui) {
-            clearPreview();
+            const bool recipient = control.avatarSource && control.avatarSource->kind != AvatarSource::Kind::Shop;
+            if (!equipmentPopover_->touchDetails() || (!recipient && !browsesBench(control.key))) clearPreview();
             if (control.previewsLevel || !control.touchOpenLabel.empty()) openedFrom_ = control.bounds();
             const auto& options = control.options;
             const bool confirm = !options.confirmationLabel.empty() || (options.touchConfirmation && touchInput_ && !hasKeyboardFocus());
@@ -437,7 +467,8 @@ void ChessPreparationScreen::rebuild(std::string focus)
     controls_->focus();
     tooltip_.reset();
     levelCard_->hide();
-    equipmentPopover_->hide();
+    // Bench navigation leaves the selected item, its effects and the reading position unchanged.
+    if (!equipmentPopover_->touchDetails() || !browsesBench(focus)) equipmentPopover_->hide();
     popoverShield_->setVisible(false);
     previewPress_.reset();
     avatarDrag_.reset();
@@ -779,14 +810,14 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
     const int tier = session_.content().effectiveTier(piece.roleId, session_.state().backboneConvertedRoleId);
     auto& card = button(std::format("piece:{}", piece.instanceId), frame, std::nullopt,
         [this, id = piece.instanceId] { inspect({.instanceId = id}); },
-        {.tooltip = piece.protagonist
+        {.tooltip = page_.view == View::Equipment ? "選擇" + role->Name + "為裝備持有人" : piece.protagonist
             ? std::format("{} {} · 必出戰、不可出售；拖曳調整站位", role->Name, chessStars(piece.star))
             : std::format("{} {} · {}；{}{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
                 singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣",
                 piece.deployed ? "，拖曳排序或與候補交換" : "，拖曳優先上陣，滿員時可交換")});
     card.avatarSource = AvatarSource{
         piece.deployed ? AvatarSource::Kind::Lineup : AvatarSource::Kind::Bench, piece.instanceId, role->HeadID};
-    if (!piece.protagonist)
+    if (!piece.protagonist && page_.view != View::Equipment)
         card.shortcut = [this, id = piece.instanceId](UiFlow ui) { movePiece(ui, id); };
     for (const auto& [equipment, itemFrame] : pieceEquipmentFrames(pieceCards_.back(), frame))
     {
@@ -794,10 +825,9 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
         auto& gear = button(std::format("piece-gear:{}:{}", piece.instanceId, equipment), itemFrame, std::nullopt,
             [this, id = piece.instanceId, equipment, type = equipmentDefinition(session_.content(), item.itemId)->equipType] {
                 navigate({.view = View::Equipment, .selection = {.instanceId = id}, .equipmentId = equipment, .equipmentType = type});
-                if (!touchInput_ || hasKeyboardFocus()) pinEquipment(equipment);
+                showEquipmentDetails(equipment);
             }, {.tooltip = session_.content().item(item.itemId)->name});
         gear.equipmentId = equipment;
-        gear.touchOpenLabel = "管理裝備";
     }
 }
 
@@ -982,7 +1012,6 @@ std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::ro
     }
     std::erase_if(combos, [](const auto& combo) { return !combo.progress.active; });
     const auto previewCombos = [&combos](Control& target, int first) {
-        target.touchOpenLabel = "查看全部羈絆";
         target.tooltipBelow = true;
         std::string active;
         for (const auto& [definition, progress] : combos | std::views::drop(first))
@@ -1014,7 +1043,6 @@ std::optional<ChessPreparationScreen::DeploymentHelp> ChessPreparationScreen::ro
         auto& target = button(std::format("combo-chip:{}", combo.id), chip, "", comboAction(combo.id));
         target.tooltipBelow = true;
         target.tooltipRows = std::move(badge.tooltip);
-        target.touchOpenLabel = "查看羈絆";
         auto recording = target.record();
         badge.draw(chip, 22, grantsCapacity);
     }
@@ -1352,6 +1380,7 @@ void ChessPreparationScreen::pieceInspector()
             const auto& current = session_.state().roster.at(pieceId);
             const int wornId = slot == 0 ? current.weaponInstanceId : current.armorInstanceId;
             navigate({.view = View::Equipment, .selection = page_.selection, .equipmentId = wornId, .equipmentType = slot});
+            if (wornId >= 0 && touchInput_ && !hasKeyboardFocus()) showEquipmentDetails(wornId);
         };
         actions.unequip = [this, pieceId = piece->instanceId](int slot) -> UiAction {
             const auto& current = session_.state().roster.at(pieceId);
@@ -1504,33 +1533,21 @@ struct ChessPreparationScreen::InspectorGrid : UiChoiceList
         const int id = gear ? page.equipmentId : page.neigongId;
         auto it = std::ranges::find(this->items, id, &Item::id);
         if (it != this->items.end()) select(int(it - this->items.begin()));
-        onClick([this](UiFlow ui) -> UiTask<> {
+        onClick([this] {
             const int id = this->items[selected()].id;
             auto& host = this->screen;
             host.page_.scrollY = offset().y;
             host.confirmation_.reset();
-            const auto anchor = itemFrame(selected());
-            const bool touch = host.touchInput_ && !hasKeyboardFocus();
             if (gear)
             {
                 host.page_.equipmentId = id;
                 host.rebuild("inspector-scroll");
-                if (touch)
-                {
-                    auto preview = chessPreviewAction(anchor, host.equipmentInfo(id), "查看完整效果",
-                        [&host, id] { host.pinEquipment(id); }, {}, true);
-                    co_await preview(ui);
-                }
-                else host.equipmentPopover_->show(id, host.inspector_, EquipmentPopover::Detailed);
+                host.showEquipmentDetails(id, false);
             }
             else
             {
-                UiAction open = [&host, id] {
-                    host.page_.neigongId = id;
-                    host.navigate({.view = View::Neigong, .selection = host.page_.selection, .neigongId = id});
-                };
-                if (touch) open = chessPreviewAction(anchor, neigongInfo(id), "查看內功詳情", open, {}, true);
-                co_await open(ui);
+                host.page_.neigongId = id;
+                host.navigate({.view = View::Neigong, .selection = host.page_.selection, .neigongId = id});
             }
         });
     }
@@ -1547,13 +1564,22 @@ struct ChessPreparationScreen::InspectorGrid : UiChoiceList
         screen.touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
         const auto& item = items[index];
         const int target = screen.page_.selection.instanceId;
-        if (gear && !screen.touchInput_ && target >= 0 && item.wearer != target
-            && screen.clicks_.releaseInGrid(std::format("equipment:{}", item.id), offset().y, event.clicks, event.timestamp, false))
+        const auto before = offset();
+        if (gear)
         {
-            activate(screen.equip(item.id, target));
-            return;
+            const auto key = std::format("equipment:{}:{}", target, item.id);
+            auto& clicks = screen.clicks_;
+            if (clicks.key != key) clicks.reset();
+            if (target >= 0 && item.wearer != target
+                && clicks.releaseInGrid(key, before.y, event.clicks, event.timestamp, screen.touchInput_))
+            {
+                activate(screen.equip(item.id, target));
+                return;
+            }
         }
         UiChoiceList::onItemTap(index, event);
+        // Selecting a partially visible tile must not move it between taps.
+        if (gear && screen.touchInput_) scrollBy(before - offset());
     }
 
     bool onNavigate(UiNavigation nav) override
@@ -1566,8 +1592,8 @@ struct ChessPreparationScreen::InspectorGrid : UiChoiceList
 
     void layout() override
     {
-        if (screen.popoverShield_->getVisible()) return;
-        const int hover = hasKeyboardFocus() ? selected() : pointerOver() && !hasPointerCapture()
+        if (screen.popoverShield_->getVisible() || screen.equipmentPopover_->touchDetails()) return;
+        const int hover = hasKeyboardFocus() ? selected() : !screen.touchInput_ && pointerOver() && !hasPointerCapture()
             ? indexAt(PointerInput::instance().logicalPointerUiPosition()) : -1;
         if (std::exchange(hovered, hover) == hover) return;
         onHover([this] {
@@ -1634,11 +1660,16 @@ void ChessPreparationScreen::equipmentInspector()
             {
                 page_.equipmentType = type;
                 page_.equipmentId = -1;
+                page_.equipmentOrder.clear();
                 page_.scrollY.reset();
                 rebuild();
             },
             { .selected = page_.equipmentType == type });
-    const auto inventory = chessEquipmentRows(session_.state(), session_.content(), page_.equipmentType);
+    auto inventory = chessEquipmentRows(session_.state(), session_.content(), page_.equipmentType);
+    // Keep each tile under the same finger when ownership changes. New items join at the end.
+    auto& order = page_.equipmentOrder;
+    for (const auto& row : inventory) order.try_emplace(row.instanceId(), int(order.size()));
+    std::ranges::sort(inventory, {}, [&](const auto& row) { return order.at(row.instanceId()); });
     label(std::format("裝備 · {} 件", inventory.size()), 24, x, y + 8, gold, width - 150);
     // Keep the item details and replacement hint above the fixed equipment actions.
     const auto grid = UiGeometry::takeTop(body, body.h - 92, 12);
@@ -1663,10 +1694,9 @@ void ChessPreparationScreen::equipmentInspector()
     {
         const auto details = UiGeometry::takeTop(body, 52, 4);
         const auto metadata = chessEquipmentMetadata(session_.content(), equipment->itemId);
-        auto& effects = button("equipment-effects", details, "", [this] { pinEquipment(page_.equipmentId); },
+        auto& effects = button("equipment-effects", details, "", [this] { showEquipmentDetails(page_.equipmentId); },
             {.tooltip = "完整效果與專屬加成"});
         effects.equipmentId = page_.equipmentId;
-        effects.touchOpenLabel = "查看完整效果";
         const auto* wearer = rosterPiece(session_.state(), equipment->assignedChessInstanceId);
         {
             auto recording = effects.record();
@@ -2256,7 +2286,7 @@ UiAction ChessPreparationScreen::levelAction(UiRect anchor)
         {
             ChessPreviewOverlay preview(anchor);
             preview.card->addChild<LevelCard>(*this)->show(anchor, &preview);
-            if (!co_await ui.run(preview, preview.reveal(ui))) co_return;
+            if (!co_await ui.run(preview)) co_return;
         }
         co_await openPage(View::Level)(ui);
     };
@@ -2301,12 +2331,15 @@ void ChessPreparationScreen::back()
 void ChessPreparationScreen::inspect(ChessPreparationSelection selection)
 {
     if (page_.view == View::Equipment && selection.instanceId >= 0)
-        page_.selection = selection;
-    else
     {
-        page_ = {.selection = selection};
-        history_.clear();
+        const bool updateEffects = equipmentPopover_->touchDetails();
+        page_.selection = selection;
+        rebuild();
+        if (updateEffects) showEquipmentDetails(page_.equipmentId);
+        return;
     }
+    page_ = {.selection = selection};
+    history_.clear();
     rebuild();
 }
 
@@ -2407,8 +2440,6 @@ void ChessPreparationScreen::requestAction(UiFlow& ui, const ChessAction& action
         }
     }
     std::string focus;
-    if (result.accepted && action.type == ChessActionType::Equip && page_.view == View::Equipment)
-        page_.scrollY.reset(); // Equipping or returning an item changes the inventory order.
     if (result.accepted && action.type == ChessActionType::Equip && action.targetChessInstanceId < 0)
     {
         if (page_.view == View::Equipment)
@@ -2460,6 +2491,8 @@ void ChessPreparationScreen::layout()
     if (openedFrom_ && (!pointer.hasMouseHover() || !openedFrom_->contains(pointer.logicalPointerUiPosition())))
         openedFrom_.reset();
     if (inspectorScroll_) page_.scrollY = inspectorScroll_->offset().y;
+    // Reading or scrolling the effects breaks the pair of taps on an inventory tile.
+    if (equipmentPopover_->touchDetails() && focusedChild() == equipmentPopover_) clicks_.reset();
     const auto now = Engine::getTicks();
     const bool moving = std::ranges::any_of(cardMotions_, [&](const auto& entry) { return entry.second.active(now); });
     for (const auto& [key, control] : controlsByKey_)
@@ -2476,6 +2509,13 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
         return Handled;
     }
     screen.touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
+    if (event.phase == ButtonDown && screen.equipmentPopover_->touchDetails()
+        && !screen.inspector_.contains(event.uiPosition) && !screen.bench_.contains(event.uiPosition)
+        && !key.starts_with("piece:") && !key.starts_with("piece-gear:"))
+    {
+        screen.dismissEquipmentPopover();
+        return Handled;
+    }
     if (avatarSource && (screen.guideStep_ < 0 || screen.guideStep_ == 1) && screen.replacementIncomingId_ < 0)
     {
         const auto result = screen.dragAvatar(event, *avatarSource);
@@ -2645,7 +2685,6 @@ void ChessPreparationScreen::drawAvatarDrag()
 
 ChessInfoCardContent ChessPreparationScreen::Control::touchContent() const
 {
-    if (equipmentId >= 0) return screen.equipmentInfo(equipmentId);
     if (!tooltipRows.empty()) return {.rows = tooltipRows};
     return ChessPanelControl::touchContent();
 }
@@ -2681,6 +2720,13 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
     if (event.phase == PointerPhase::ButtonDown)
     {
         confirmation_.reset();
+        clicks_.reset();
+        if (equipmentPopover_->touchDetails() && !equipmentPopover_->inSideUi(event.uiPosition)
+            && !inspector_.contains(event.uiPosition))
+        {
+            dismissEquipmentPopover();
+            return PointerResult::Handled;
+        }
     }
     touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
     if (event.phase == PointerPhase::Wheel && event.wheel.y)
@@ -2745,16 +2791,19 @@ void ChessPreparationScreen::dismiss()
         back();
 }
 
-void ChessPreparationScreen::pinEquipment(int equipmentId)
+void ChessPreparationScreen::showEquipmentDetails(int equipmentId, bool pin)
 {
     tooltip_.reset();
-    equipmentPopover_->show(equipmentId, inspector_, EquipmentPopover::Detailed);
+    const bool touch = touchInput_ && !hasKeyboardFocus();
+    equipmentPopover_->show(equipmentId, inspector_, touch ? EquipmentPopover::Touch : EquipmentPopover::Detailed);
+    if (touch || !pin) return;
     popoverShield_->setVisible(true);
     equipmentPopover_->body->focus();
 }
 
 void ChessPreparationScreen::dismissEquipmentPopover()
 {
+    clicks_.reset();
     tooltip_.reset();
     dismissedPopoverId_ = equipmentPopover_->getVisible() ? equipmentPopover_->equipmentId : -1;
     equipmentPopover_->hide();

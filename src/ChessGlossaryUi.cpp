@@ -130,7 +130,6 @@ private:
     void draw() override
     {
         ChessPreviewOverlay::draw();
-        if (!card->getVisible()) return;
         if (related_ && *related_ != anchor_) attentionOutline(*related_, titleColor_, 2);
         popupSurface(frame_);
         if (!title_.empty())
@@ -359,7 +358,7 @@ bool ChessPanelControl::activateTap(const PointerEvent& event)
 {
     if (touchOpenLabel.empty() || (event.source != PointerSource::Touch && !GameUtil::isMobileDevice()))
         return activate();
-    return activate(chessPreviewAction(bounds(), touchContent(), touchOpenLabel, clickAction(), {}, deferTouchPreview));
+    return activate(chessPreviewAction(bounds(), touchContent(), touchOpenLabel, clickAction()));
 }
 
 ChessPreviewOverlay::ChessPreviewOverlay(UiRect anchor, bool canOpen)
@@ -367,21 +366,8 @@ ChessPreviewOverlay::ChessPreviewOverlay(UiRect anchor, bool canOpen)
 {
     onBack(resultAction(false));
     addChild<UiCanvasRegion>()->onClick(backAction());
-    if (canOpen)
-    {
-        shortcut_ = addChild<UiRegion>(anchor);
-        shortcut_->onClick(resultAction(true));
-    }
+    if (canOpen) addChild<UiRegion>(anchor)->onClick(resultAction(true));
     card = addChild<UiFocusGroup>();
-}
-
-UiTask<> ChessPreviewOverlay::reveal(UiFlow ui)
-{
-    assert(shortcut_);
-    card->setVisible(false);
-    const auto until = Engine::getTicks() + 250;
-    while (Engine::getTicks() < until || shortcut_->hasPointerCapture()) co_await ui.nextDisplayFrame();
-    card->setVisible(true);
 }
 
 void ChessPreviewOverlay::draw()
@@ -392,12 +378,12 @@ void ChessPreviewOverlay::draw()
 }
 
 UiAction chessPreviewAction(UiRect anchor, ChessInfoCardContent content, std::string label, UiAction open,
-    std::optional<UiRect> related, bool defer)
+    std::optional<UiRect> related)
 {
     assert(label.empty() == !open);
-    return [anchor, related, defer, content = std::move(content), label = std::move(label), open = std::move(open)](UiFlow ui) -> UiTask<> {
+    return [anchor, related, content = std::move(content), label = std::move(label), open = std::move(open)](UiFlow ui) -> UiTask<> {
         ActionPreview preview(anchor, content, label, related);
-        if (co_await ui.run(preview, defer ? preview.reveal(ui) : UiTask<>(boost::cobalt::noop{}))) co_await open(ui);
+        if (co_await ui.run(preview)) co_await open(ui);
     };
 }
 

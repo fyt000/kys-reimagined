@@ -714,8 +714,9 @@ TEST_CASE("preparation tips derive rules from config and prioritize contextual g
     REQUIRE(mobileTips.size() >= 2);
     CHECK(mobileTips[0].id == "touch-preview");
     CHECK(mobileTips[0].title.contains("點一下預覽，連點兩下看詳情"));
+    CHECK(mobileTips[0].text.contains("點一下羈絆圖示"));
     CHECK(mobileTips[1].id == "buy-exp");
-    CHECK(findTip(mobileTips, "equipment-neigong").text.contains("連點兩下裝備可查看完整效果"));
+    CHECK(findTip(mobileTips, "equipment-neigong").text.contains("連點兩下直接穿戴或轉交"));
     CHECK(findTip(mobileTips, "roadmap").text.contains("連點兩下左上關卡條"));
 
     // At level 1 (display 2), the next level directly raises deployment capacity to 3.

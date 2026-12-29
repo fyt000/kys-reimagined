@@ -16,12 +16,11 @@ events:
   - [42, click, 1064, 486]
   - [47, click, 1172, 189]
   - [52, click, 1223, 101]
-  # Collapse (60), inspect health (65), open a synergy (75) and its member list (80).
+  # Collapse (60), inspect health (65), open the selected synergy's member list directly (75).
   - [57, click, 1180, 551]
   - [62, click, 952, 183]
   - [67, click, 1145, 641]
   - [72, click, 1152, 408]
-  - [77, click, 1084, 496]
-  # Return to the same synergy (85), then the summary (90).
+  # Return to the same character (85), then open its first synergy (90).
   - [82, click, 1161, 44]
-  - [87, click, 1179, 549]
+  - [87, click, 975, 408]

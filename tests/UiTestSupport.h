@@ -113,4 +113,16 @@ inline void click(Widget& view, UiPoint point)
     pointer(view, PointerPhase::ButtonDown, point);
     pointer(view, PointerPhase::ButtonUp, point);
 }
+
+inline void touch(Widget& view, PointerPhase phase, UiPoint at, std::uint64_t timestamp = 0)
+{
+    view.dispatchPointerEvent({.phase = phase, .source = PointerSource::Touch, .pointerId = 1,
+        .button = SDL_BUTTON_LEFT, .uiPosition = at, .insidePresent = true, .timestamp = timestamp});
+}
+
+inline void tap(Widget& view, UiPoint at, std::uint64_t timestamp = 0)
+{
+    touch(view, PointerPhase::ButtonDown, at, timestamp);
+    touch(view, PointerPhase::ButtonUp, at, timestamp + 1);
+}
 }
