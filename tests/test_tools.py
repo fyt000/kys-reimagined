@@ -725,10 +725,14 @@ class BootstrapTests(FileFixture):
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn(b"Missing legacy artwork", missing.stderr)
 
-    def test_shared_hd_fighter_changes_reach_both_packs_on_desktop_refresh(self):
+    def test_private_swarm_stage_reuses_baked_poses_without_changing_chess(self):
         for name in ("tools/GameConfigCommon.ps1", "tools/art/bake_sprites.py", "tools/art/pack_swarm.py"):
             shutil.copyfile(ROOT / name, self.write(name, ""))
         self.write("config/chess_submaps.yaml", "{}")
+        self.write("swarm/swarm_effects.yaml", "skills")
+        self.write("assets/resource/swarm/0.webp", "cover")
+        self.write("assets/resource/swarm/kit-world.zip", "scenery")
+        self.write("assets/resource/swarm/effects.zip", "sprites")
         cache = self.folder / "cache"
         # Aliases share every pose. A third, independent fighter has a separate right-facing fall.
         for head in (1, 2, 3):
@@ -742,21 +746,28 @@ class BootstrapTests(FileFixture):
         self.write("assets/fighter-calibration/catalog.json", '{"aliases":{"2":1}}')
         metadata = {"repeatAfter": 4, "poses": [{"frames": [0, 1], "root": [0, 0], "feet": []}]}
         self.write("assets/fighter-calibration/fight003.json", json.dumps(dict(metadata, scale=1)))
-        for scale, args in [(1, ["-Offline"]), (1.125, ["-RefreshDesktop"])]:
+        command = ["pwsh", "-NoProfile", "-File", str(self.script), "-CacheDir", str(cache), "-Offline"]
+        private = self.folder / "build/swarm/game"
+        dedicated = {"config/swarm_effects.yaml", "resource/swarm/0.webp", "resource/swarm/kit-world.zip",
+                     "resource/swarm/effects.zip", "resource/fight/swarm.zip"}
+        for scale, args in [(1, []), (1.125, ["-RefreshDesktop"])]:
             self.write("assets/fighter-calibration/fight001.json", json.dumps(dict(metadata, scale=scale)))
-            staged = subprocess.run(["pwsh", "-NoProfile", "-File", str(self.script), "-CacheDir", str(cache), *args],
-                                    capture_output=True)
-            self.assertEqual(staged.returncode, 0, staged.stderr)
+            subprocess.run(command + args, check=True, capture_output=True)
+            subprocess.run(command + ["-Profile", "swarm"], check=True, capture_output=True)
+            stamp = json.loads((private / ".bootstrap-stamp.json").read_text())
+            self.assertEqual(stamp["profile"], "swarm")
+            self.assertTrue(dedicated.issubset(stamp["files"]))
+            with zipfile.ZipFile(private / "resource/fight/swarm.zip") as pack:
+                self.assertEqual(pack.read("cast.txt").decode(),
+                                 f"1 0 2 {scale} 4 -1\n2 5 2 {scale} 9 -1\n3 10 2 1 14 15\n")
+                self.assertEqual(len([n for n in pack.namelist() if n.endswith(".webp")]), 16)
+                self.assertEqual(len(pack.read("fighter-pose.txt").splitlines()), 17)
+                self.assertEqual(pack.read("fighter-pose.txt").splitlines()[5], b"0 0 0 0 0 0 0 0 0")
+                self.assertEqual(pack.read("0.webp"), pack.read("5.webp"))
+                self.assertEqual(pack.read("4.webp"), pack.read("9.webp"))
+                self.assertNotEqual(pack.read("14.webp"), pack.read("15.webp"))
             for root in ("build/content/game", "work/game-dev"):
-                with zipfile.ZipFile(self.folder / root / "resource/fight/swarm.zip") as pack:
-                    self.assertEqual(pack.read("cast.txt").decode(),
-                                     f"1 0 2 {scale} 4 -1\n2 5 2 {scale} 9 -1\n3 10 2 1 14 15\n")
-                    self.assertEqual(len([n for n in pack.namelist() if n.endswith(".webp")]), 16)
-                    self.assertEqual(len(pack.read("fighter-pose.txt").splitlines()), 17)
-                    self.assertEqual(pack.read("fighter-pose.txt").splitlines()[5], b"0 0 0 0 0 0 0 0 0")
-                    self.assertEqual(pack.read("0.webp"), pack.read("5.webp"))
-                    self.assertEqual(pack.read("4.webp"), pack.read("9.webp"))
-                    self.assertNotEqual(pack.read("14.webp"), pack.read("15.webp"))
+                self.assertFalse(any((self.folder / root / name).exists() for name in dedicated))
                 for head in (1, 2):
                     with zipfile.ZipFile(self.folder / root / f"resource/fight/fight{head:03}.zip") as pack:
                         self.assertEqual("melee-contact.txt" in pack.namelist(), head == 2)
@@ -764,6 +775,41 @@ class BootstrapTests(FileFixture):
                         self.assertNotIn("2.webp", pack.namelist())
                         self.assertEqual(pack.read("fighter-pose.txt").splitlines()[0], str(scale).encode())
                         self.assertEqual(pack.read("0.webp").count(b"KYS1"), 1)
+
+        self.write("build/swarm/game/save/swarm.json", "keep")
+        subprocess.run(command + ["-Profile", "release", "-ContentDir", str(private)],
+                       check=True, capture_output=True)
+        self.assertFalse(any((private / name).exists() for name in dedicated))
+        self.assertEqual((private / "save/swarm.json").read_text(), "keep")
+
+    def test_swarm_cannot_overwrite_the_default_chess_stages(self):
+        command = ["pwsh", "-NoProfile", "-File", str(self.script), "-Offline", "-Profile", "swarm"]
+        for args in (["-SyncGameDev"], ["-ContentDir", str(self.folder / "work/game-dev")],
+                     ["-ContentDir", str(self.folder / "build/content/game")]):
+            failed = subprocess.run(command + args, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b"separate content directory", failed.stderr)
+
+    def test_chess_packaging_rejects_private_and_pre_split_stages_before_copying(self):
+        script = self.write("check.ps1", """
+param($Tools)
+. (Join-Path $Tools 'ReleasePackagingCommon.ps1')
+Copy-ReleaseGameAssets -SourceGameDir (Join-Path $PSScriptRoot 'stage') -DestinationGameDir (Join-Path $PSScriptRoot 'out')
+""")
+        command = ["pwsh", "-NoProfile", "-File", str(script), str(ROOT / "tools")]
+        for profile, asset in (("swarm", "resource/swarm/kit-world.zip"),
+                               ("full", "resource/swarm/0.webp"),
+                               ("release", "resource/fight/swarm.zip"),
+                               ("release", "config/swarm_effects.yaml"),
+                               ("full", "resource/swarm-effects.zip")):
+            with self.subTest(profile=profile, asset=asset):
+                path = self.write(f"stage/{asset}", "private")
+                self.write("stage/.bootstrap-stamp.json", json.dumps({"profile": profile, "files": [asset]}))
+                failed = subprocess.run(command, capture_output=True)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn(b"Profile release" if profile == "swarm" else b"SWARM content", failed.stderr)
+                self.assertFalse((self.folder / "out").exists())
+                path.unlink()
 
     def test_bootstrap_retires_only_owned_assets_after_profile_change(self):
         self.write("assets/resource/kit.zip", "art")

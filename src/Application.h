@@ -8,7 +8,8 @@
 class Application
 {
 public:
-    void start(std::optional<int> fighter = {});
+    using MainFlow = UiTask<> (*)(UiSession&);
+    void start(MainFlow mainFlow, std::optional<int> fighter = {});
 
     bool iterate();
 

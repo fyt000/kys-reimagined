@@ -23,9 +23,9 @@ The [role table](../config/chess_roles.yaml) selects the portrait with `頭像ID
 - `assets/resource/battle_vfx/` — Q80 battle effects. Each clip uses one density. The optional `sprites@2x` entry lists whitespace-separated frame IDs stored at twice their logical width and height. All other frames are 1×. Keep `index.txt` anchors and `vfx.json` measurements in logical units.
 - `assets/resource/chess-walk.zip` (default 2×) and `assets/resource/chess-walk@1x.zip` (native 1×) — four directions with seven frames each (idle, then six steps). Both use identical logical pivots in `index.txt`. Only the 2× pack includes the empty `sprites@2x` marker. Bootstrap stages the selected pack as `resource/chess-walk.zip`.
 - `assets/resource/kit-*.zip` — custom biome kit archives
-- `assets/resource/swarm/0.webp` is the Q80 selection painting for SWARM. Full and release bootstrap build `resource/fight/swarm.zip` using [the crowd packer](../tools/art/pack_swarm.py). It copies compressed idle, contact and fallen frames, preserving authored directions, offsets and pose marks. The selected hero and stage boss use their full fight packs. Legacy fighters without a prone drawing use a rotated pose during the fall.
-- `assets/resource/swarm-effects.zip` contains 13 Q80 field, pickup and warning sprites. Rebuild it with `python -m tools.art.pack_swarm_effects <fields.png> <pickups.png> assets/resource/swarm-effects.zip`. The [packer](../tools/art/pack_swarm_effects.py) reads a transparent 2×2 field sheet followed by a transparent 3×3 item and warning sheet in `Swarm::EffectArt` order.
-- `assets/resource/swarm-world.zip` contains 226 Q80 subscene frames and their offsets and shoreline keys. The [scenery packer](../tools/art/pack_swarm_world.py) reads the Dragon exports under `scene-original-ids/smp`, `village-dragon/smp` and `biomes`. Run `python tools/art/pack_swarm_world.py <dragon-output> assets/resource/swarm-world.zip` only when refreshing the artwork. Builds, packaged games and WASM use the checked-in archive. SWARM combines its bamboo wall runs, landscape tiles, pond edges, props and weather masks with the regular chess biome kits. Door openings, interior floors and railings come from the subscene layout.
+- Only the [SWARM desktop profile](../docs/SWARM.md#開啟群俠劫) stages `assets/resource/swarm/` and [its effects configuration](../swarm/swarm_effects.yaml). It builds `resource/fight/swarm.zip` with [the crowd packer](../tools/art/pack_swarm.py) from the same baked fighters as chess. The pack preserves compressed idle, contact and fallen frames with their authored directions, offsets and pose marks. The active hero and stage boss use their full fight packs.
+- `assets/resource/swarm/0.webp` is the selection painting. `assets/resource/swarm/effects.zip` contains 13 Q80 field, pickup and warning sprites. Rebuild it with `python -m tools.art.pack_swarm_effects <fields.png> <pickups.png> assets/resource/swarm/effects.zip`. The [packer](../tools/art/pack_swarm_effects.py) reads a transparent 2×2 field sheet followed by a transparent 3×3 item and warning sheet in `Swarm::EffectArt` order.
+- `assets/resource/swarm/kit-world.zip` contains 226 Q80 subscene frames, their offsets and shoreline keys. The [scenery packer](../tools/art/pack_swarm_world.py) reads the Dragon exports under `scene-original-ids/smp`, `village-dragon/smp` and `biomes`. Run `python tools/art/pack_swarm_world.py <dragon-output> assets/resource/swarm/kit-world.zip` only when refreshing the artwork. SWARM combines this kit with the chess biome kits.
 - `assets/biome-materials/` — Q80 ice and shoal textures for [worktree riverside builds](../tools/biome_kit/README.md). These inputs stay out of the runtime directories.
 - `assets/resource/chess-*.zip`, `chess_ui/` — custom chess UI, stage strips, and icons
 - `assets/resource/sky/paper-sky/0.webp`, `assets/resource/title/337.webp` — custom background/title artwork
@@ -97,6 +97,9 @@ Full setup downloads missing archives and verifies cached copies locally. Headle
 
 # Stage for packaging without syncing work/game-dev
 .\bootstrap.ps1 -Profile release
+
+# Private desktop playtest with a separate stage and saves under build/swarm/game
+.\bootstrap.ps1 -Profile swarm
 
 # Offline build from cached or local archives
 .\bootstrap.ps1 -Profile full -Offline

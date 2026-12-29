@@ -18,7 +18,6 @@
 #include "Save.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
-#include "SwarmScene.h"
 #include "TextureManager.h"
 #include "UIRenderer.h"
 #include "UISave.h"
@@ -397,11 +396,6 @@ UiTask<void> playGame(UiFlow& ui)
 
 UiTask<void> TitleScene::act(UiFlow& ui, Action action)
 {
-    if (action == Action::Swarm)
-    {
-        co_await KysChess::Swarm::run(ui);
-        co_return;
-    }
     if (action == Action::ContinueAutoSave)
     {
         if (co_await loadGame(ui, Save::AutoSlot, Save::UseRecovery))
@@ -507,8 +501,6 @@ UiTask<void> TitleScene::runMenu(UiFlow& ui, ScenePreloader::LoadQueue& uiLoads)
             add(menu.addChild<Button>(entry.label, UiRect{x, 520, 200, 56}, 24, !menu.getChildCount(), entry.icon), entry.action);
             x += 220;
         }
-        add(menu.addChild<Button>("群俠劫   SWARM", UiRect{engine->getUIWidth() / 2 - 135, 594, 270, 54},
-            22, true, Icon::Sword), Action::Swarm);
         const int versionWidth = Font::getTextDrawSize(GameUtil::VERSION()) * 10;
         add(menu.addChild<Button>("更新日誌", UiRect{26 + versionWidth, engine->getUIHeight() - 35, 96, 30}, 16), Action::Changelog);
 

@@ -186,6 +186,13 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
     )
 endif()
 
+if(BUILD_TESTING OR (KYS_BUILD_GAME AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS))
+    file(GLOB KYS_SWARM_SOURCES CONFIGURE_DEPENDS "${KYS_ROOT}/swarm/Swarm*.cpp")
+    add_library(kys_swarm_support STATIC EXCLUDE_FROM_ALL ${KYS_SWARM_SOURCES})
+    target_include_directories(kys_swarm_support PUBLIC "${KYS_ROOT}/swarm")
+    target_link_libraries(kys_swarm_support PUBLIC kys_game_lib)
+endif()
+
 if(KYS_BUILD_GAME)
     set(KYS_PLATFORM_SOURCES)
     if(WIN32)
@@ -223,9 +230,13 @@ if(KYS_BUILD_GAME)
     endif()
 
     if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+        add_executable(kys_swarm WIN32 EXCLUDE_FROM_ALL kys.cpp ${KYS_PLATFORM_SOURCES})
+        target_compile_definitions(kys_swarm PRIVATE KYS_SWARM_APP)
+        target_link_libraries(kys_swarm PRIVATE kys_swarm_support)
         add_executable(kys_studio "${KYS_ROOT}/studio/StudioMain.cpp")
         target_link_libraries(kys_studio PRIVATE kys_game_lib)
         if(WIN32)
+            add_dependencies(kys_swarm kys_app_icon)
             target_sources(kys_studio PRIVATE kys_utf8.manifest)
         endif()
     endif()
@@ -262,7 +273,7 @@ if(TARGET kys AND NOT IOS)
             VERBATIM
         )
     else()
-        file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml" "${KYS_ROOT}/config/swarm_effects.yaml")
+        file(GLOB KYS_CONTENT_YAML CONFIGURE_DEPENDS "${KYS_ROOT}/config/chess_*.yaml")
         list(REMOVE_ITEM KYS_CONTENT_YAML
             "${KYS_ROOT}/config/chess_roles.yaml"
             "${KYS_ROOT}/config/chess_battlefields.yaml"
@@ -403,7 +414,7 @@ if(BUILD_TESTING)
         "${KYS_ROOT}/tools/kys_effect_schema_codegen"
     )
     target_compile_definitions(kys_tests PRIVATE ${KYS_COMMON_DEFINITIONS})
-    target_link_libraries(kys_tests PRIVATE kys_game_lib kys_protocol Catch2::Catch2)
+    target_link_libraries(kys_tests PRIVATE kys_swarm_support kys_protocol Catch2::Catch2)
 
     catch_discover_tests(
         kys_tests
@@ -453,7 +464,7 @@ if(KYS_STAGE_DEBUG_DLLS)
         DEPENDS ${runtime_dlls}
         VERBATIM)
     add_custom_target(kys_runtime_dlls DEPENDS ${staged_dlls})
-    foreach(executable IN ITEMS kys_effect_schema_codegen kys kys_studio kys_tests kys_chess_cli)
+    foreach(executable IN ITEMS kys_effect_schema_codegen kys kys_studio kys_swarm kys_tests kys_chess_cli)
         if(TARGET ${executable})
             add_dependencies(${executable} kys_runtime_dlls)
         endif()
@@ -462,7 +473,7 @@ endif()
 
 if(MSVC)
     foreach(target IN ITEMS kys_battle_core kys_chess_core kys_protocol kys_effect_schema_codegen
-                            kys_game_lib kys kys_studio kys_chess_cli kys_tests)
+                            kys_game_lib kys kys_studio kys_swarm_support kys_swarm kys_chess_cli kys_tests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /Zc:preprocessor /utf-8)
             if(CMAKE_GENERATOR MATCHES "Visual Studio")

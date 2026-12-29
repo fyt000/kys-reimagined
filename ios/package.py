@@ -22,6 +22,7 @@ def release_files(game: Path) -> list[str]:
     for name in files:
         path = PurePosixPath(name)
         if (not path.parts or path.parts[0] not in {"cc", "config", "font", "music", "resource", "sound"}
+                or name.startswith(("resource/swarm", "resource/fight/swarm.", "config/swarm_"))
                 or ".." in path.parts or "\\" in name or ":" in name or path.as_posix() != name):
             raise ValueError(f"Invalid runtime path: {name}")
         if not (game / name).is_file():

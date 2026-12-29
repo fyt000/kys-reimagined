@@ -9,23 +9,12 @@
 #include "ChessUiStyle.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
-#include "TitleScene.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
 #include "UiLoop.h"
 #include <stdexcept>
 
-namespace
-{
-UiTask<void> runTitle(UiSession& session)
-{
-    TitleScene title;
-    UiFlow ui(session);
-    co_await title.run(ui);
-}
-}    //namespace
-
-void Application::start(std::optional<int> fighter)
+void Application::start(MainFlow mainFlow, std::optional<int> fighter)
 {
     config();
 
@@ -55,7 +44,7 @@ void Application::start(std::optional<int> fighter)
         return;
     }
 #endif
-    session_.start(runTitle(session_), serveSystemRequests());
+    session_.start(mainFlow(session_), serveSystemRequests());
 }
 
 bool Application::iterate()

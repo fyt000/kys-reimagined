@@ -182,7 +182,7 @@ static bool trimIconGroup(const std::string& path)
 
 static bool isBiomeKitPath(const std::string& path)
 {
-    return path.contains("/kit-") || path.contains("\\kit-") || path.ends_with("/swarm-world");
+    return path.contains("/kit-") || path.contains("\\kit-");
 }
 
 static bool allowSpriteAtlasGroup(const std::string& path)

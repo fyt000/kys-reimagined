@@ -72,10 +72,13 @@ class IosPackageTests(unittest.TestCase):
             package(self.app, self.game, self.build)
 
     def test_rejects_unmanaged_and_missing_assets(self):
-        self.write_stamp("headless")
-        with self.assertRaisesRegex(ValueError, "release bootstrap"):
-            package(self.app, self.game, self.build)
-        for name in ["save/1.json", "resource/../../secret", "/config/extra", "config/..\\secret"]:
+        for profile in ("headless", "swarm"):
+            self.write_stamp(profile)
+            with self.assertRaisesRegex(ValueError, "release bootstrap"):
+                package(self.app, self.game, self.build)
+        for name in ["save/1.json", "resource/../../secret", "/config/extra", "config/..\\secret",
+                     "config/swarm_effects.yaml", "resource/swarm/0.webp", "resource/swarm-world.zip",
+                     "resource/fight/swarm.zip"]:
             with self.subTest(name=name):
                 self.files.append(name)
                 self.write_stamp()

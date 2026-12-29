@@ -178,6 +178,16 @@ function Set-Utf8NoBomFileContent
     [System.IO.File]::WriteAllText($Path, $Content, [System.Text.UTF8Encoding]::new($false))
 }
 
+# Older full and release stages could contain the private mode alongside chess.
+function Get-SwarmOnlyAssets
+{
+    'config/swarm_effects.yaml'
+    'resource/fight/swarm.zip'
+    'resource/swarm-effects.zip'
+    'resource/swarm-world.zip'
+    'resource/swarm'
+}
+
 function Copy-ReleaseGameAssets
 {
     param(
@@ -225,6 +235,12 @@ function Copy-ReleaseGameAssets
         if ($expected.Count) { throw "Missing staged assets: $($expected -join ', ')" }
     }
 
+    foreach ($privateAsset in Get-SwarmOnlyAssets) {
+        $path = Join-Path $SourceGameDir $privateAsset
+        if ((Test-Path -LiteralPath $path) -and (Get-ChildItem -LiteralPath $path -File -Recurse)) {
+            throw "SWARM content in chess stage: $privateAsset. Refresh with bootstrap.ps1 -Profile release."
+        }
+    }
     foreach ($required in 'config/chess_submaps.yaml', 'resource/chess-walk.zip') {
         Ensure-PathExists -Path (Join-Path $SourceGameDir $required) -Message "Required hub asset missing: $required"
     }
@@ -237,6 +253,13 @@ function Copy-ReleaseGameAssets
     Invoke-RobocopyMirror -Source $SourceGameDir -Destination $DestinationGameDir `
         -ExcludeDirectories @('save', (Join-Path $SourceGameDir 'font\wasm')) `
         -ExcludeFiles @((Join-Path $SourceGameDir 'music\mid.sf3'), '*.gz', '*.br', '.bootstrap-stamp.json', 'release.ini')
+
+    # Bootstrap retires managed files, leaving an empty directory on upgraded checkouts.
+    $swarmDir = Join-Path $DestinationGameDir 'resource/swarm'
+    if (Test-Path -LiteralPath $swarmDir -PathType Container) {
+        if (Get-ChildItem -LiteralPath $swarmDir) { throw "Unexpected private assets in $swarmDir" }
+        Remove-Item -LiteralPath $swarmDir
+    }
 
     # Robocopy leaves excluded destination entries in place, including old WASM outputs.
     $wasmFontDir = Join-Path ([IO.Path]::GetFullPath($DestinationGameDir)) 'font\wasm'

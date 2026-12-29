@@ -1,5 +1,6 @@
 #include "SwarmScene.h"
 
+#include "Audio.h"
 #include "Button.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessContentLoader.h"
@@ -100,7 +101,7 @@ public:
             worn_[i] = addChild<UiRegion>(UiRect{838+i*47, 635, 44, 44});
             worn_[i]->onClick(resultAction(Action::Outfit));
         }
-        addChild<Button>("返回", UiRect{52, 615, 116, 50}, 18, false, Icon::Left)->onClick(resultAction(Action::Back));
+        addChild<Button>("離開", UiRect{52, 615, 116, 50}, 18, false, Icon::Close)->onClick(resultAction(Action::Back));
         auto* enter = addChild<Button>("踏入畫卷", UiRect{984, 607, 240, 66}, 23, true, Icon::Sword);
         enter->onClick(resultAction(Action::Start));
         enter->focus();
@@ -766,6 +767,8 @@ std::uint32_t newSeed()
 
 UiTask<> run(UiFlow& ui)
 {
+    Engine::getInstance()->setWindowTitle("群俠劫 SWARM");
+    Audio::getInstance()->playMusic(16);
     auto profile = loadProfile(profilePath());
     if (!profile)
     {

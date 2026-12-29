@@ -3,6 +3,13 @@
 #include "ChessContentLoader.h"
 #include "Engine.h"
 #include "GameUtil.h"
+#include "UiFlow.h"
+
+#ifdef KYS_SWARM_APP
+#include "SwarmScene.h"
+#else
+#include "TitleScene.h"
+#endif
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL_main.h>
@@ -33,6 +40,17 @@ std::string gamePathText(const std::filesystem::path& path)
 
 }    //namespace
 #endif
+
+static UiTask<> runGame(UiSession& session)
+{
+    UiFlow ui(session);
+#ifdef KYS_SWARM_APP
+    co_await KysChess::Swarm::run(ui);
+#else
+    TitleScene title;
+    co_await title.run(ui);
+#endif
+}
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
 {
@@ -84,7 +102,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     LOG("Game path is {}\n", GameUtil::PATH());
     auto* app = new Application;
     *appstate = app;
-    app->start(fighter);
+    app->start(runGame, fighter);
 #ifdef SDL_PLATFORM_IOS
     KysIOS::installBackButton(Engine::getInstance()->getWindow());
 #endif

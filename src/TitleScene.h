@@ -18,7 +18,6 @@ private:
         ContinueAutoSave,
         NewGame,
         LoadSave,
-        Swarm,
         Changelog,
         Quit,
     };

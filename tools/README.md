@@ -16,6 +16,12 @@ python -m unittest discover -s tests -p 'test_tools.py' -k ToolTests
 
 GUI viewers require Tk.
 
+## SWARM desktop playtest
+
+Run `.\bootstrap.ps1 -Profile swarm` and `.\.github\build-command.ps1 -Configuration Swarm` in PowerShell 7. Open `build/swarm/Release/kys_swarm.exe` to go directly to the [SWARM hub](../docs/SWARM.md#開啟群俠劫). Refresh the private stage after changing assets or configuration. CMake desktop builds can request the explicit `kys_swarm` target and pass `build/swarm/game` as the data directory when launching from the repository root.
+
+The default chess app and Studio link only the shared game libraries. The tests also link the SWARM library. The private profile keeps its files and progress under `build/swarm/game`. Packaging accepts chess stages only.
+
 ## Cached Windows builds
 
 Use `pwsh -NoProfile -File tools/Build-Cached.ps1` for MSVC Debug iteration across worktrees. It requires the VS 2026 x64 tools, CMake 3.25+, Ninja, ccache (tested with 4.13.6), and `VCPKG_ROOT`. Run from a regular PowerShell terminal. The script initializes the developer shell in the child process. Pass `-Target kys_chess_cli` for just the CLI, `-CleanFirst` to rebuild from cached objects, or `-Configure` after changing presets or toolchains.

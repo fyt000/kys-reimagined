@@ -111,6 +111,7 @@ Fighter::Pose Fighter::pose(Pointf facing, float phase, int requestedStyle) cons
 
 void Assets::menu(LoadQueue& queue, const Catalog& content)
 {
+    queue.addTextureGroup("操作圖示", "chess-preparation", LoadPolicy::Optional);
     queue.addTexture("群俠劫", "swarm", 0, LoadPolicy::Required);
     queue.addTextureGroup("秘境畫卷", "chess-stage-strips", LoadPolicy::Required);
     for (const auto& hero : content.heroes) queue.addTexture("俠客", "head", hero.head, LoadPolicy::Required);
@@ -178,14 +179,14 @@ void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedi
     for (int i = 0; i < int(pathTiles_.size()); ++i)
         required[palette.path.pack].insert(palette.path.spriteId + i);
     queue.addTextureGroup("武學狀態", "chess-status", LoadPolicy::Required);
-    queue.addTextureGroup("靈氣與拾物", "swarm-effects", LoadPolicy::Required, {}, std::nullopt,
+    queue.addTextureGroup("靈氣與拾物", "swarm/effects", LoadPolicy::Required, {}, std::nullopt,
         [this](TextureGroup* group) {
             effects_ = group;
             std::set<int> frames;
             for (int i = 0; i < id(EffectArt::Count); ++i) frames.insert(i);
             return frames;
         });
-    queue.addTextureGroup("江湖樓閣", "swarm-world", LoadPolicy::Required, {}, std::nullopt,
+    queue.addTextureGroup("江湖樓閣", "swarm/kit-world", LoadPolicy::Required, {}, std::nullopt,
         [this](TextureGroup* group) {
             world_ = group;
             std::istringstream codes(group->getFileContent("rims.txt"));

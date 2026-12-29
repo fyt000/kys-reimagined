@@ -392,6 +392,7 @@ function Get-WasmRequiredManifestGameAssetNames
 function Get-WasmExcludedGameAssetNames
 {
     Get-ReleaseTextureFolders
+    Get-SwarmOnlyAssets
     'config/chess_battle_maps.yaml'
     'config/chess_battlefields.yaml'
     'config/chess_roles.yaml'

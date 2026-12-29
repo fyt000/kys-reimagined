@@ -16,11 +16,12 @@
 .EXAMPLE
     .\bootstrap.ps1 -Profile headless
     .\bootstrap.ps1 -Profile full
+    .\bootstrap.ps1 -Profile swarm
     .\bootstrap.ps1 -Profile release -ContentDir .\build\content\release-game
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('headless', 'full', 'release')]
+    [ValidateSet('headless', 'full', 'release', 'swarm')]
     [string]$Profile = 'full',
 
     [string]$ContentDir = '',
@@ -53,10 +54,16 @@ if (-not (Test-Path -LiteralPath $ManifestPath)) {
     throw "External runtime asset manifest not found: $ManifestPath"
 }
 
+$desktopDir = Join-Path $RepoRoot 'build/content/game'
+$gameDevDir = Join-Path $RepoRoot 'work/game-dev'
+$isSwarm = $Profile -eq 'swarm'
 if ([string]::IsNullOrWhiteSpace($ContentDir)) {
-    $ContentDir = Join-Path $RepoRoot 'build/content/game'
+    $ContentDir = if ($isSwarm) { Join-Path $RepoRoot 'build/swarm/game' } else { $desktopDir }
 }
-$ContentDir = [IO.Path]::GetFullPath($ContentDir)
+$ContentDir = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ContentDir))
+if ($isSwarm -and ($SyncGameDev -or $RefreshDesktop -or $ContentDir -in @($desktopDir, $gameDevDir))) {
+    throw 'SWARM needs a separate content directory. Use bootstrap.ps1 -Profile swarm.'
+}
 
 if ([string]::IsNullOrWhiteSpace($CacheDir)) {
     if (-not [string]::IsNullOrWhiteSpace($env:KYS_ASSET_CACHE)) {
@@ -70,7 +77,6 @@ if ([string]::IsNullOrWhiteSpace($CacheDir)) {
 $CacheDir = [IO.Path]::GetFullPath($CacheDir)
 
 $shouldSyncGameDev = ($Profile -eq 'full' -and -not $NoSyncGameDev) -or $SyncGameDev
-$gameDevDir = Join-Path $RepoRoot 'work/game-dev'
 $stampPath = Join-Path $ContentDir '.bootstrap-stamp.json'
 $previous = if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
     Get-Content -LiteralPath $stampPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -191,6 +197,7 @@ function Get-TrackedAssets {
     param([string]$Folder)
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $assetsRoot $Folder) -Recurse -File) {
         $rel = $file.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
+        if (!$isSwarm -and $rel -like 'resource/swarm/*') { continue }
         # The renderer reads one walk archive and takes its density from the archive marker.
         if ($rel -eq 'resource/chess-walk@1x.zip') { continue }
         $source = $file
@@ -222,7 +229,7 @@ $trackedAssets = @(
     Get-TrackedAssets 'cc'
     if ($Profile -ne 'headless') {
         Get-TrackedAssets 'resource'
-        if (Test-Path "$spriteSource/fight") {
+        if ($isSwarm) {
             Invoke-ProjectPython -ProjectDir $RepoRoot -ArgumentList @(
                 (Join-Path $RepoRoot 'tools/art/pack_swarm.py'),
                 (Join-Path $spriteSource 'fight'), (Join-Path $spriteStage 'fight')
@@ -263,7 +270,8 @@ if ($RefreshDesktop -and $previous.PSObject.Properties['assetInventory'] -and $p
 }
 
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$selectedPackages = @($manifest.packages | Where-Object { $_.profiles -contains $Profile })
+$packageProfile = if ($isSwarm) { 'full' } else { $Profile }
+$selectedPackages = @($manifest.packages | Where-Object { $_.profiles -contains $packageProfile })
 
 Write-Host "=== Bootstrapping kys-reimagined ==="
 Write-Host "Profile    : $Profile"
@@ -332,9 +340,12 @@ foreach ($asset in $trackedAssets) {
 # 3. Sync canonical configuration, compiled catalogs, and changelog
 $compiledSources = @('chess_battlefields.yaml', 'chess_battle_maps.yaml', 'chess_roles.yaml')
 foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter '*.yaml' -File) {
-    if ($yaml.Name -notlike 'chess_*.yaml' -and $yaml.Name -ne 'swarm_effects.yaml') { continue }
+    if ($yaml.Name -notlike 'chess_*.yaml') { continue }
     if ($yaml.Name -in $compiledSources) { continue }
     [IO.File]::Copy($yaml.FullName, (Get-StagingPath "config/$($yaml.Name)"), $true)
+}
+if ($isSwarm) {
+    [IO.File]::Copy((Join-Path $RepoRoot 'swarm/swarm_effects.yaml'), (Get-StagingPath 'config/swarm_effects.yaml'), $true)
 }
 if ((Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battlefields.yaml') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battle_maps.yaml') -PathType Leaf)) {
