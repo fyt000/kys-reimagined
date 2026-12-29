@@ -1,4 +1,4 @@
-"""Find, check out and commit private fighters, portraits and item icons in SVN."""
+"""Find, check out and commit private fighters, portraits, inventory and skill art in SVN."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from . import art_catalog, art_export, art_sources as sources
-from .art_svn import config, write_file
+from .art_svn import ICON_FOLDERS, config, write_file
 from .settle import install_settle, settle
 
 
 def number(text):
     if not text.isascii() or not text.isdecimal() or len(text) > 3:
-        raise argparse.ArgumentTypeError("Use a portrait, fighter or item ID such as 058.")
+        raise argparse.ArgumentTypeError("Use a portrait, fighter, item or skill art ID such as 058.")
     return int(text)
 
 
@@ -126,14 +126,15 @@ def prepare(library, game, args):
     catalog = art_catalog.read_catalog(game, commit)
     editing = args.command == "checkout"
     game_ids = art_catalog.bindings(library, args.kind, args.number,
-                                    latest if editing or args.art_rev is None else args.art_rev, catalog)
+                                    latest if editing or args.art_rev is None else args.art_rev, catalog, also=args.also)
     scope = list(game_ids)
     game_scope = art_catalog.game_scope(game_ids)
     files = sources.game_files(game, commit, args.kind, args.number, game_scope)
     key = f"{args.kind}-{Path(game_scope[0]).name}"
     if editing:
         check_group(game_scope, files)
-        if game_ids != art_catalog.bindings(library, args.kind, args.number, latest, art_catalog.read_catalog(game)):
+        if game_ids != art_catalog.bindings(library, args.kind, args.number, latest, art_catalog.read_catalog(game),
+                                            also=args.also):
             raise ValueError("The working tree has a different artwork binding. Review the catalog before editing.")
         for owner, message in library.locks(scope):
             raise ValueError(f"{key} already locked by {owner} | {message}. For review, run\n"
@@ -184,6 +185,8 @@ def prepare(library, game, args):
         metadata = dict(game=str(game), game_commit=commit, art_revision=revision,
                         kind=args.kind, head=args.number, assets=assets,
                         snapshot=snapshot_digest(staging / "Game"))
+        if args.also:
+            metadata["also"] = args.also
         (staging / "Game/sources.json").write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
@@ -233,8 +236,9 @@ def review(folder, game, record, changed, *, export):
     if any(a.get("absent") or "unmatched" in a.get("matches", {})
            or any(dead["part"] == "unmatched" for _, dead in sources.dead_poses(a)) for a in assets.values()):
         raise ValueError("Missing pack or source mapping. Review the game and SVN frame IDs.")
-    if record["kind"] == "item":
-        updates = {game / paths[0]: art_export.item(art / assets[scope[0]]["master"])}
+    if record["kind"] in ICON_FOLDERS:
+        updates = {game / path: art_export.registered_icon(art, record["kind"], assets[owner], record["assets"][owner])
+                   for path, owner in zip(paths, scope, strict=True)}
     elif record["kind"] == "portrait":
         asset = assets[scope[0]]
         previous = record["assets"][scope[0]]
@@ -298,7 +302,7 @@ def finish(library, game, args):
         print(f"Released {library.release(art)} locks. Draft retained at {art}")
         return
     game_ids = art_catalog.bindings(library, record["kind"], record["head"], library.latest(),
-                                    art_catalog.read_catalog(game))
+                                    art_catalog.read_catalog(game), also=record.get("also", ()))
     scope = list(game_ids)
     if scope != list(record["assets"]) or any(record["assets"][p].get("gameId") != i for p, i in game_ids.items()):
         raise ValueError("Shared artwork or ID binding changed. Compare this draft against a fresh checkout.")
@@ -333,13 +337,13 @@ def finish(library, game, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kys-tools art", description=__doc__)
-    parser.set_defaults(frame=None, layers=False)
+    parser.set_defaults(frame=None, layers=False, also=())
     commands = parser.add_subparsers(dest="command", required=True)
     setup = commands.add_parser("setup", help="Connect this clone and its worktrees to a private library")
     setup.add_argument("config", type=Path, help="Path to the private art configuration JSON")
     commands.add_parser("status", help="Show active SVN locks across all worktrees")
-    find = commands.add_parser("find", help="Find current role owners and art sources without SVN")
-    find.add_argument("query", help="Character name, R111, H711, F140, D140 or D140/you-ju")
+    find = commands.add_parser("find", help="Find owners and art sources without SVN")
+    find.add_argument("query", help="Name, R111, H711, F140, D140, D140/you-ju, I300, M109 or W409")
     find.add_argument("--json", action="store_true", help="Print machine-readable results")
     cleanup = commands.add_parser("settle", help="Release this worktree's art locks and retain its drafts")
     cleanup.add_argument("--dry-run", action="store_true", help="List affected drafts without unlocking")
@@ -348,10 +352,11 @@ def main(argv=None):
     ref = commands.add_parser("reference", help="Export matching sources without a working copy")
     ref.add_argument("--layers", action="store_true", help="Also package compatible fighter layers")
     edit = commands.add_parser("checkout", help="Check out and lock the entire shared art group")
+    edit.add_argument("--also", nargs="+", type=number, metavar="ID", help="Additional item or skill icons of the same kind")
     edit.add_argument("--owner", default="agent", help="Short description for the lock comment")
     for command in (view, ref, edit):
-        command.add_argument("kind", choices=("fighter", "portrait", "item"))
-        command.add_argument("number", type=number, help="Portrait, fighter or item ID, e.g. 058")
+        command.add_argument("kind", choices=("fighter", "portrait", *ICON_FOLDERS))
+        command.add_argument("number", type=number, help="Game asset ID without its prefix, e.g. 058")
         command.add_argument("--game-ref", default="HEAD", help="Game Git revision (default HEAD)")
     for command in (view, ref):
         command.add_argument("--art-rev", type=int, help="Pin SVN revision instead of searching history")

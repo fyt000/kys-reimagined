@@ -149,7 +149,9 @@ Trials are marked `unverified`. They never advance the live RNG, consume a rewar
 
 Use `python -m tools art find R111` to see 游駒’s portrait H711 and fighter F140, their original folders and everyone using each asset. This reads the local [role table](../config/chess_roles.yaml) and [art catalog](../assets/art-catalog.csv) without SVN. Try `find 風清揚`, `find H711`, `find F208 --json`, `find D140` or `find D140/you-ju`. A bare D key includes the numbered Dragon face and all its alternate portraits. An H lookup follows a numbered portrait alias to its owner. For example, H093 finds the shared face at H092, while F093 finds the ninja bank. Results marked `bank` or `stance` show how Dragon uses a fighter. A library-only entry has no assigned role. Use the [current ID ranges and migration table](../docs/legacy-fighter-review.md#artwork-ids) before adding a character.
 
-The optional [art command](art/art.py) matches game exports to fighter drawings, portrait masters and item icons in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
+Use `python -m tools art find 玉簫劍法` to look up both the manual I123 and the painting W338. The [items](../config/chess_items.yaml) use **I** for 物品ID. The [moves](../config/chess_magics.yaml) use **M** for 武功ID and **W** for 圖示ID. `find M038`, `find M120` and `find W338` return the same painting and list both moves. `find I300` and `find W300` refer to independent files. A numbered item lookup also finds stored drawings without an active item definition.
+
+The optional [art command](art/art.py) matches game exports to fighter drawings, portrait masters, inventory icons and skill paintings in a separate SVN repository. Builds, calibration and gameplay do not require SVN. Only configure this for a clone with access to the private sources.
 
 Run `python -m tools art setup <private-config.json>` once per clone. It checks the SVN repository and stores the configuration path in local Git settings shared by linked worktrees. Keep the JSON file outside the checkout. Set `repository` to the SVN root URL, `checkouts` to a private directory and optionally `svn` to the client executable. Relative paths resolve from the configuration file. Omit `svn` to use PATH.
 
@@ -157,11 +159,13 @@ Run `python -m tools art setup <private-config.json>` once per clone. It checks 
 python -m tools art status
 python -m tools art inspect fighter 058 --frame 0
 python -m tools art reference fighter 058 --layers
+python -m tools art inspect skill 409
 python -m tools art checkout portrait 058 --owner portrait-revision
 python -m tools art checkout item 037 --owner sword-icon
+python -m tools art checkout skill 338 --also 350 367 --owner technique-icons
 ```
 
-Pass the **game** number for the chosen asset kind. For example, `art inspect fighter 002 --frame 0` resolves 程靈素 to `Fighters/141`. Game F141 is 成不憂. In `Game/sources.json`, each asset key is its actual original folder and `gameId` selects the game export. The tool uses that game number for the ZIP, layers, calibration and coverage. Only direct, active SVN sources can be checked out for editing.
+Pass the **game** number for the chosen asset kind. For example, `art inspect fighter 702 --frame 0` resolves 程靈素’s green costume to `Fighters/141`. Game F141 is 成不憂. In `Game/sources.json`, each asset key is its actual original folder and `gameId` selects the game export. The tool uses that game number for the ZIP, layers, calibration and coverage. Only direct, active SVN sources can be checked out for editing.
 
 `inspect` and `reference` use committed game files and search for a matching SVN revision without taking locks. Use `--game-ref` to select a Git revision or `--art-rev` to pin an SVN revision. Revisions before the [ID migration](../docs/legacy-fighter-review.md#artwork-ids) use their original folder numbers and shared groups. For fighters, `reference --layers` packages the parts matched to each stored frame at that revision. It gives poses from different parts distinct keys, preserves holds and skips virtual reflections. A flattened or unmatched frame needs manual review before generating [coverage](art/fighter_masks.py).
 
@@ -169,7 +173,9 @@ Pass the **game** number for the chosen asset kind. For example, `art inspect fi
 
 For fighters, read `Game/sources.json` for each stored frame. A held body can have different effects on adjacent ticks. Update its packed body when revising the native painting. Composite the listed FX once over the body, or under it for stored IDs in the part's `source.json` array `behind`. Every such ID needs its own FX file. The exported WebP already contains that composite. Keep separate skill effects out of the fighter pack. For new or reordered strips, check `fightframe.txt`, [idle and contact markers](../assets/README.md), offsets, calibration and coverage against the new frame IDs.
 
-For items, use the 物品ID from [chess_items.yaml](../config/chess_items.yaml). Edit `Items/037/master.webp` in the locked copy. Export validates the WebP and copies its bytes to `assets/resource/item/37.webp`. The shared `index.ka` stays untouched.
+For items, use the I number. For skills, use the W number. For example, `Items/037/master.webp` exports to `assets/resource/item/37.webp` and `Skills/409/master.webp` exports to `assets/resource/chess-magic-icons/409.webp`. Keep the shared item `index.ka` untouched. The optional `--also` on checkout locks the exact list of additional icons of the same kind. The exporter checks every icon before writing any files and preserves the compressed Q80 WebP bytes.
+
+For a registered drawing, follow the `registration` and `sheet` fields in `Game/sources.json`. Keep the source, crop, lettering and SHA-256 values in `registration.json` current. Keep the unstamped martial painting in `clean.webp`. Shared sheets in `^/Skills/paint` and older exports in `^/Skills/archive` stay private. A sheet reference does not lock that sheet. Full and release builds run [the skill art check](content/skill_art.py) before staging. Run `python -m tools.content.skill_art` to check the local assignments and paintings independently.
 
 Use the folder name printed by checkout. The [exporter](art/art_export.py) uses Pillow to rebuild changed Q80 frames, held uses and aliases or both portrait sizes. Review branch differences before exporting. Export also brings older game files up to date from SVN and protects unrelated local edits. To undo a preview, restore the original drawing and export again.
 

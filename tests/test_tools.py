@@ -545,6 +545,27 @@ class BootstrapTests(FileFixture):
         }))
         self.write("assets/cc/sample.txt", "cc")
 
+    def test_desktop_refresh_checks_skill_images_even_when_filenames_are_unchanged(self):
+        from PIL import Image
+
+        for name in ("tools/GameConfigCommon.ps1", "tools/content/chess_yaml_data.py", "tools/content/skill_art.py"):
+            shutil.copyfile(ROOT / name, self.write(name, ""))
+        self.write("config/chess_magics.yaml", "武功列表: [{武功ID: 1, 名稱: 甲, 圖示ID: 7}]\n")
+        self.write("config/chess_neigong.yaml", "層級分配: []\n")
+        icon = self.write("assets/resource/chess-magic-icons/7.webp", "")
+        Image.new("RGB", (320, 320), "red").save(icon, quality=80)
+        original = icon.read_bytes()
+        command = ["pwsh", "-NoProfile", "-File", str(self.script), "-Offline"]
+        subprocess.run(command, check=True, capture_output=True)
+        Image.new("RGB", (96, 96), "blue").save(icon, quality=80)
+        failed = subprocess.run(command + ["-RefreshDesktop"], capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(b"320", failed.stderr)
+        for root in ("build/content/game", "work/game-dev"):
+            self.assertEqual((self.folder / root / "resource/chess-magic-icons/7.webp").read_bytes(), original)
+        subprocess.run(command + ["-Profile", "headless", "-ContentDir", str(self.folder / "headless")],
+                       check=True, capture_output=True)
+
     def test_legacy_fighters_and_portraits_stage_independently_including_desktop_refresh(self):
         for name in ("tools/GameConfigCommon.ps1", "tools/content/chess_yaml_data.py",
                      "tools/content/role_art.py", "tools/content/compile_roles.py"):

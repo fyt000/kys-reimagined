@@ -60,13 +60,14 @@ def settle(game, *, dry_run=False):
             if dry_run:
                 continue
             changes = "".join(f"{wc.get('item')} {path}\n" for path, wc, _ in library.entries(art))
+            also = " --also " + " ".join(f"{i:03}" for i in record["also"]) if record.get("also") else ""
             note = (
                 f"Settled {datetime.now(timezone.utc).isoformat()}\n"
                 f"Game {game} at checkout {record['game_commit']}\n"
                 f"Art r{record['art_revision']} | locks released {count}\n"
                 f"Retained draft {art}\n\n"
                 "To resume, compare this draft with a fresh checkout. Reapply only the intended edits.\n"
-                f"python -m tools art checkout {record['kind']} {record['head']:03}\n\n"
+                f"python -m tools art checkout {record['kind']} {record['head']:03}{also}\n\n"
                 f"{changes or 'No local SVN changes.'}\n"
             )
             write_file(folder / "recovery.txt", note.encode())

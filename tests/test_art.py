@@ -21,6 +21,7 @@ from PIL import Image
 
 from tools.art import art, art_catalog, art_export, art_sources as sources
 from tools.art.art_svn import Library, config
+from tools.content import skill_art
 from tools.content.role_art import legacy_files, parse_catalog
 
 
@@ -84,6 +85,15 @@ class ArtTests(unittest.TestCase):
                 "角色列表:\n"
                 "  - {角色ID: 1, 名稱: wearer, 頭像ID: 733, 戰鬥圖ID: 14}\n"
                 "  - {角色ID: 2, 名稱: sentry, 頭像ID: 736, 戰鬥圖ID: 14}\n", encoding="utf8")
+            (game / "config/chess_items.yaml").write_text(
+                '物品列表:\n  - {物品ID: 317, 名稱: "劍\\r\\n訣", 練出武功ID: 17}\n', encoding="utf8")
+            (game / "config/chess_magics.yaml").write_text(
+                "武功列表:\n"
+                "  - {武功ID: 17, 名稱: 劍訣, 圖示ID: 317}\n"
+                "  - {武功ID: 21, 名稱: 劍訣, 圖示ID: 317}\n"
+                "  - {武功ID: 33, 名稱: '', 圖示ID: -1}\n", encoding="utf8")
+            (game / "assets/resource/item").mkdir(parents=True)
+            (game / "assets/resource/item/18.webp").write_bytes(picture("green", 80, "WEBP"))
 
             def find(key):
                 with chdir(game), redirect_stdout(StringIO()) as output:
@@ -100,6 +110,21 @@ class ArtTests(unittest.TestCase):
             self.assertEqual(find("F014")[0]["dragon"], ["F014/bank"])
             self.assertEqual(find("F101")[0]["dragon"], ["F101/stance"])
             self.assertFalse(find("H101")[0]["owners"])
+            manual, skill = find("劍訣")
+            self.assertEqual(find("I317"), [manual])
+            self.assertEqual(manual["path"], "assets/resource/item/317.webp")
+            self.assertEqual(manual["teaches"], 17)
+            self.assertEqual(find("i18")[0]["name"], "Library only")
+            self.assertEqual(find("M017"), [skill])
+            self.assertEqual(find("m21"), find("W317"))
+            self.assertEqual(skill["magics"], [17, 21])
+            self.assertEqual(skill["path"], "assets/resource/chess-magic-icons/317.webp")
+            self.assertEqual(skill["source"], "Skills/317")
+            for query in ("M033", "W017", "I019", " "):
+                with self.assertRaisesRegex(ValueError, "No artwork"):
+                    find(query)
+            with self.assertRaisesRegex(ValueError, "Only D"):
+                find("W317/variant")
             rows = art_catalog.read_catalog(game)
             for kind, i in (("fighter", 101), ("portrait", 14), ("portrait", 412)):
                 with self.assertRaisesRegex(ValueError, "no editable"):
@@ -115,6 +140,48 @@ class ArtTests(unittest.TestCase):
                         art_catalog.read_catalog(game)
                     catalog.write_text(catalog.read_text(encoding="utf8").removesuffix(duplicate + "\n"),
                                        encoding="utf8")
+
+    def test_skill_ids_require_named_owners_and_unambiguous_variants(self):
+        for definition in ({"名稱": "招式"}, {"名稱": "招式", "圖示ID": -1}, {"名稱": "", "圖示ID": 0},
+                           {"名稱": "招式", "圖示ID": True}, {"名稱": "招式", "圖示ID": 1000}):
+            with self.subTest(definition=definition), self.assertRaisesRegex(ValueError, "M001"):
+                skill_art.skill_groups({1: definition})
+        with self.assertRaisesRegex(ValueError, "W302"):
+            skill_art.skill_groups({1: {"名稱": "甲", "圖示ID": 302}, 2: {"名稱": "乙", "圖示ID": 302}})
+
+    def test_skill_paintings_require_complete_sets_and_correct_alpha(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            cfg.mkdir()
+            (cfg / "chess_magics.yaml").write_text(
+                "武功列表:\n"
+                "  - {武功ID: 7, 名稱: 劍, 圖示ID: 304}\n"
+                "  - {武功ID: 8, 名稱: 氣, 圖示ID: 321}\n", encoding="utf8")
+            (cfg / "chess_neigong.yaml").write_text("層級分配: [{武功: [8]}]\n", encoding="utf8")
+            folder = root / skill_art.SKILL_PATH
+            folder.mkdir(parents=True)
+            martial = folder / "304.webp"
+            internal = folder / "321.webp"
+            martial.write_bytes(picture("red", 320, "WEBP"))
+            with self.assertRaisesRegex(ValueError, "missing .*321.webp"):
+                skill_art.validate(root)
+            internal.write_bytes(martial.read_bytes())
+            with self.assertRaisesRegex(ValueError, "transparency for M008"):
+                skill_art.validate(root)
+            ink = Image.new("RGBA", (320, 320))
+            ink.putpixel((140, 140), (90, 90, 90, 255))
+            ink.save(internal, quality=80)
+            self.assertEqual(skill_art.validate(root), 2)
+            martial.write_bytes(internal.read_bytes())
+            with self.assertRaisesRegex(ValueError, "transparency for M007"):
+                skill_art.validate(root)
+            martial.write_bytes(picture("blue", 96, "WEBP"))
+            with self.assertRaisesRegex(ValueError, "320×320"):
+                skill_art.validate(root)
+            martial.rename(folder / "318.webp")
+            with self.assertRaisesRegex(ValueError, "unused .*318.webp"):
+                skill_art.validate(root)
 
     def test_snapshot_keeps_idle_selection(self):
         data = art_export.repack(pack([0, 1, 4, 5]), {"idle-style.txt": b"3\n"})
@@ -454,8 +521,16 @@ class WorkingCopyTests(unittest.TestCase):
         self.run_cli("svn", "checkout", "-q", svn_repo.as_uri(), seed)
         self.write(seed / "Metadata/shared-art.json", b'{"123":"456"}')
         icon = picture("green", 80, "WEBP", 0)
-        self.write(seed / "Items/037/master.webp", icon)
-        self.write(self.game / "assets/resource/item/37.webp", icon)
+        for i in (37, 301):
+            self.write(seed / f"Items/{i:03}/master.webp", icon)
+            self.write(self.game / f"assets/resource/item/{i}.webp", icon)
+        painting = picture("blue", 320, "WEBP", 6)
+        self.write(seed / "Skills/301/master.webp", painting)
+        self.write(seed / "Skills/301/registration.json", json.dumps({
+            "skill": 301, "source": {"sheet": "^/Skills/paint/art.png"},
+            "webpSha256": sha256(painting).hexdigest(),
+        }).encode())
+        self.write(self.game / "assets/resource/chess-magic-icons/301.webp", painting)
         self.write(seed / "Portraits/123/master.png", picture("red", 340))
         self.write(self.game / "assets/avatar-masters/123.png", picture("red", 340))
         self.write(self.game / "assets/resource/head/123.webp", picture("red", 256, "WEBP", 6))
@@ -470,7 +545,8 @@ class WorkingCopyTests(unittest.TestCase):
             self.write(part / "runtime/sprites@2x", b"")
             for i in ids:
                 self.write(part / f"frames/{i}.png", picture((30, i, 80, 255)))
-        self.run_cli("svn", "add", "-q", seed / "Fighters", seed / "Portraits", seed / "Items", seed / "Metadata")
+        self.run_cli("svn", "add", "-q", seed / "Fighters", seed / "Portraits", seed / "Items", seed / "Skills",
+                     seed / "Metadata")
         self.run_cli("svn", "propset", "svn:auto-props", "* = svn:needs-lock=*", seed / "Fighters")
         self.run_cli("svn", "propset", "svn:needs-lock", "yes", *seed.rglob("*.png"))
         self.run_cli("svn", "propset", "svn:needs-lock", "yes", seed / "Items/037/master.webp")
@@ -767,6 +843,61 @@ class WorkingCopyTests(unittest.TestCase):
         (self.other / "assets/avatar-masters/123.png").unlink()
         with self.assertRaisesRegex(ValueError, "Missing game portrait"):
             self.command(self.other, "check", other.name)
+
+    def test_item_batch_locks_and_checks_the_exact_set_before_writing(self):
+        with self.assertRaisesRegex(ValueError, "once"):
+            self.command(self.game, "checkout", "item", "37", "--also", "037")
+        with self.assertRaisesRegex(ValueError, "item and skill icons only"):
+            self.command(self.game, "checkout", "portrait", "123", "--also", "037")
+        self.command(self.game, "checkout", "item", "301", "--also", "037")
+        folder, = self.lib.checkouts.iterdir()
+        self.assertEqual(sum(self.lib.locks().values()), 2)
+        first = folder / "Art/Items/301/master.webp"
+        second = folder / "Art/Items/037/master.webp"
+        export = self.game / "assets/resource/item/301.webp"
+        before = export.read_bytes()
+        first.write_bytes(picture("red", 320, "WEBP"))
+        second.write_bytes(picture("blue"))
+        with self.assertRaisesRegex(ValueError, "Invalid WebP"):
+            self.command(self.game, "export", folder.name)
+        self.assertEqual(export.read_bytes(), before)
+        second.write_bytes(picture("blue", 320, "WEBP"))
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(export.read_bytes(), first.read_bytes())
+        self.assertEqual((export.parent / "37.webp").read_bytes(), second.read_bytes())
+        self.command(self.game, "check", folder.name)
+        self.command(self.game, "commit", folder.name, "-m", "update inventory")
+        self.assertFalse(self.lib.locks())
+
+    def test_skill_edit_keeps_item_with_same_number_independent_and_checks_registration(self):
+        self.assertIn("^/Skills/paint/art.png", self.command(self.game, "inspect", "skill", "301"))
+        folder = self.checkout(self.game, "skill", "301")
+        owner = folder / "Art/Skills/301"
+        record = json.loads((folder / "Game/sources.json").read_bytes())["assets"]["Skills/301"]
+        self.assertEqual(record["registration"], "Skills/301/registration.json")
+        self.assertEqual(record["sheet"], "^/Skills/paint/art.png")
+        other = self.checkout(self.other, "item", "301")
+        self.assertEqual(sum(self.lib.locks().values()), 3)
+        self.command(self.other, "release", other.name)
+        game_icon = self.game / "assets/resource/chess-magic-icons/301.webp"
+        game_item = self.game / "assets/resource/item/301.webp"
+        before = game_item.read_bytes()
+        replacement = picture("red", 320, "WEBP", 6)
+        (owner / "master.webp").write_bytes(replacement)
+        with self.assertRaisesRegex(ValueError, "webpSha256"):
+            self.command(self.game, "export", folder.name)
+        self.assertNotEqual(game_icon.read_bytes(), replacement)
+        registration = owner / "registration.json"
+        data = json.loads(registration.read_bytes())
+        data["webpSha256"] = sha256(replacement).hexdigest()
+        registration.write_text(json.dumps(data), encoding="utf8")
+        self.command(self.game, "export", folder.name)
+        self.assertEqual(game_icon.read_bytes(), replacement)
+        self.assertEqual(game_item.read_bytes(), before)
+        self.command(self.game, "check", folder.name)
+        self.command(self.game, "commit", folder.name, "-m", "repaint technique")
+        self.assertFalse(self.lib.locks())
+        self.assertEqual(self.lib.run("cat", self.lib.url + "/Skills/301/master.webp"), replacement)
 
     def test_item_export_preserves_webp_bytes_and_locks_only_that_icon(self):
         self.assertIn("Items/037/master.webp", self.command(self.game, "inspect", "item", "37"))

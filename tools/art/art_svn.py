@@ -15,6 +15,8 @@ from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
 
+ICON_FOLDERS = {"item": "Items", "skill": "Skills"}
+
 
 def git(root, *args, binary=False):
     result = subprocess.run(["git", "--no-optional-locks", "-C", str(root), *args], capture_output=True)
@@ -90,8 +92,8 @@ class Library:
 
     def group(self, kind, number, revision):
         head = f"{number:03}"
-        if kind == "item":
-            return [f"Items/{head}"]
+        if kind in ICON_FOLDERS:
+            return [f"{ICON_FOLDERS[kind]}/{head}"]
         if kind == "portrait":
             return [f"Portraits/{head}"]
         aliases = self.aliases(revision)

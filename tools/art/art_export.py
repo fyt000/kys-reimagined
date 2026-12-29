@@ -24,10 +24,28 @@ def item(path):
     try:
         with Image.open(BytesIO(data), formats=["WEBP"]) as icon:
             if icon.n_frames != 1:
-                raise ValueError(f"Expected a single-frame WebP item icon in {path}.")
+                raise ValueError(f"Expected a single-frame WebP icon in {path}.")
             icon.load()
     except OSError as exc:
-        raise ValueError(f"Invalid WebP item icon in {path}.") from exc
+        raise ValueError(f"Invalid WebP icon in {path}.") from exc
+    return data
+
+
+def registered_icon(art, kind, asset, previous):
+    """A sheet can be shared across checkouts. Verify only files in this locked folder."""
+    data = item(art / asset["master"])
+    if "registration" in asset or "registration" in previous:
+        if "registration" not in asset:
+            raise ValueError(f"Keep the registration for {asset['master']}.")
+        path = art / asset["registration"]
+        registration = json.loads(path.read_bytes())
+        if (registration.get(kind) != asset["gameId"]
+                or registration.get("webpSha256") != sha256(data).hexdigest()):
+            raise ValueError(f"Update the {kind} ID and webpSha256 in {path}.")
+        if "cleanSha256" in registration:
+            clean = item(path.with_name("clean.webp"))
+            if sha256(clean).hexdigest() != registration["cleanSha256"]:
+                raise ValueError(f"Update cleanSha256 in {path}.")
     return data
 
 

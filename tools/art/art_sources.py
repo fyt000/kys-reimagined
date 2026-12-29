@@ -10,7 +10,9 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from .art_svn import git
+from tools.content.skill_art import SKILL_PATH
+
+from .art_svn import ICON_FOLDERS, git
 from .bake_sprites import DEAD_IMAGES, DEAD_POSES, fighter_mirrors
 from .convert_index_ka_to_txt import parse_index_pairs
 
@@ -19,9 +21,14 @@ def commit(root, ref):
     return git(root, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
 
 
+def icon_path(kind, number):
+    directory = SKILL_PATH if kind == "skill" else "assets/resource/item"
+    return f"{directory}/{number}.webp"
+
+
 def game_paths(kind, head, scope):
-    if kind == "item":
-        return [f"assets/resource/item/{head}.webp"]
+    if kind in ICON_FOLDERS:
+        return [icon_path(kind, int(Path(folder).name)) for folder in scope]
     if kind == "portrait":
         return [f"assets/avatar-masters/{head}.png", f"assets/resource/head/{head}.webp"]
     result = ["assets/resource/fight/fight" + s.split("/")[-1] + ".zip" for s in scope]
@@ -249,12 +256,13 @@ def lookup(root, scope, files, *, latest=False, game_ids=None):
     result = {}
     for folder in scope:
         number = game_ids[folder] if game_ids is not None else int(folder.split("/")[-1])
-        if folder.startswith(("Portraits/", "Items/")):
-            kind = "item" if folder.startswith("Items/") else "portrait"
-            name = folder + ("/master.webp" if kind == "item" else "/master.png")
+        group = folder.split("/")[0]
+        if group == "Portraits" or group in ICON_FOLDERS.values():
+            kind = next((k for k, v in ICON_FOLDERS.items() if v == group), "portrait")
+            name = folder + ("/master.png" if kind == "portrait" else "/master.webp")
             if not (root / name).is_file():
                 raise ValueError(f"Missing {kind} {name}")
-            game_master = game_paths(kind, number, scope)[0]
+            game_master = game_paths(kind, number, [folder])[0]
             if game_master not in files:
                 raise ValueError(f"Missing game {kind} {game_master}.")
             original = folder + "/reference.png"
@@ -262,6 +270,12 @@ def lookup(root, scope, files, *, latest=False, game_ids=None):
                 "gameId": number, "master": name, "same": (root / name).read_bytes() == files[game_master],
                 "original": original if kind == "portrait" and (root / original).is_file() else name,
             }
+            registration = folder + "/registration.json"
+            if (root / registration).is_file():
+                result[folder]["registration"] = registration
+                source = json.loads((root / registration).read_bytes()).get("source", {})
+                if "sheet" in source:
+                    result[folder]["sheet"] = source["sheet"]
             continue
         pack = files.get(f"assets/resource/fight/fight{number:03}.zip")
         if pack is None:
@@ -307,6 +321,8 @@ def show_sources(result):
                 print("  Matching game WebP" if item["runtimeSame"] else "  Game WebP differs")
             label = "Full-size original" if item["original"] != item["master"] else "Original"
             print(f"  {label}  {item['original']}")
+            if "registration" in item:
+                print("  Registration", item["registration"], item.get("sheet", ""))
         elif item.get("absent"):
             print(" ", folder, "absent from this game commit")
         else:

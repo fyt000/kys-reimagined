@@ -207,6 +207,10 @@ function Get-TrackedAssets {
 $assetsRoot = Join-Path $RepoRoot 'assets'
 $spriteSource = Join-Path $assetsRoot 'resource'
 $spriteStage = Join-Path $RepoRoot 'build/baked-sprites'
+if ($Profile -ne 'headless' -and (Test-Path -LiteralPath (Join-Path $RepoRoot 'config/chess_magics.yaml'))) {
+    . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
+    Invoke-ProjectPython -ProjectDir $RepoRoot -ArgumentList @((Join-Path $RepoRoot 'tools/content/skill_art.py'))
+}
 if ($Profile -ne 'headless' -and ((Test-Path "$spriteSource/fight") -or (Test-Path "$spriteSource/battle_vfx"))) {
     . (Join-Path $RepoRoot 'tools/GameConfigCommon.ps1')
     Invoke-ProjectPython -ProjectDir $RepoRoot -ArgumentList @(

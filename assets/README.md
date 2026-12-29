@@ -18,15 +18,32 @@ The [role table](../config/chess_roles.yaml) selects the portrait with `頭像ID
 - Each runtime frame already includes its painted effects. [Physical coverage](fighter-calibration/coverage/) separates the fighter and held equipment for shadows, flashes and visual contact on 622 stored positions in 29 packs. [trails.json](fighter-calibration/trails.json) has no trim overrides. Rebuild [masks](../tools/README.md#separate-held-weapons-from-painted-effects) when editing these frames. Check feet, weapons and shadows in both directions.
 - `assets/resource/head/<headId>.webp` — 258 HD portraits (256×256 Q80). The [exporter](../tools/art/art_export.py) renders from a PNG source using Lanczos.
 - `assets/avatar-masters/<headId>.png` — matching 340×340 RGBA masters. If the [private art library](../tools/README.md#private-art-library) has a full-size `reference.png`, export both sizes directly from it. This includes the brown hero and the [restored identities](../docs/legacy-fighter-review.md#dragon-action-review). Otherwise export the WebP from the 340×340 master. Only the WebPs ship.
-- `assets/resource/item/<itemId>.webp` — item icons by 物品ID, including the original 281 WebPs and their shared `index.ka`. The [art command](../tools/README.md#private-art-library) copies each WebP unchanged.
+- `assets/resource/item/<itemId>.webp` — 287 inventory drawings by 物品ID (I). The shared `index.ka` is unchanged. The 320×320 Q80 set includes 117 Dragon manuals, 33 shared or restored pieces and 15 Reimagined designs at I300–314. See [equipment IDs](#equipment-ids).
+- `assets/resource/chess-magic-icons/<iconId>.webp` — 137 skill paintings at 320×320 Q80. The [move definitions](../config/chess_magics.yaml) map 武功ID (M) to 圖示ID (W). The 118 martial illustrations have a small white glyph in a vermilion seal. The 19 內功 paintings have a large ink glyph and transparent edges. M038/M120 share W338, M050/M121 share W350 and M067/M124 share W367. Each pair keeps both move definitions. The unnamed M116 uses -1. Use [art find](../tools/README.md#private-art-library) to resolve the mapping before editing a painting.
 - `assets/resource/battle_vfx/` — Q80 battle effects. Each clip uses one density. The optional `sprites@2x` entry lists whitespace-separated frame IDs stored at twice their logical width and height. All other frames are 1×. Keep `index.txt` anchors and `vfx.json` measurements in logical units.
 - `assets/resource/chess-walk.zip` (default 2×) and `assets/resource/chess-walk@1x.zip` (native 1×) — four directions with seven frames each (idle, then six steps). Both use identical logical pivots in `index.txt`. Only the 2× pack includes the empty `sprites@2x` marker. Bootstrap stages the selected pack as `resource/chess-walk.zip`.
 - `assets/resource/kit-*.zip` — custom biome kit archives
 - `assets/biome-materials/` — Q80 ice and shoal textures for [worktree riverside builds](../tools/biome_kit/README.md). These inputs stay out of the runtime directories.
-- `assets/resource/chess-*.zip`, `chess-magic-icons/`, `chess_ui/` — custom chess UI, stage strips, and icons
+- `assets/resource/chess-*.zip`, `chess_ui/` — custom chess UI, stage strips, and icons
 - `assets/resource/sky/paper-sky/0.webp`, `assets/resource/title/337.webp` — custom background/title artwork
 
 Full and release bootstrap use [the sprite baker](../tools/art/bake_sprites.py) to add crop geometry to staged battle effects and 2× fighters, including fighter alpha and shadow data. The decoder allocates only the cropped surface. Waves, links, fallback ribbons and ground planes keep their full canvases. The original compressed WebP pixels and tracked ZIPs stay unchanged. The first build needs Pillow and NumPy. Later builds reuse archives in the asset cache under `baked-sprites/`, keyed by pack type, source ZIP, baker contents and the pack's calibration, coverage and trail settings.
+
+## Equipment IDs
+
+The [item table](../config/chess_items.yaml) owns names and drawings. The [equipment table](../config/chess_equipment.yaml) assigns rules to those IDs. I060 金絲甲 and I061 南海鱷甲 share the Dragon paintings for 金絲背心 and 鱷皮護甲. The six restored Dragon items remain available in the library. Look up existing IDs before assigning new local equipment above I314.
+
+| Previous I | Restored Dragon design | Current Reimagined equipment |
+| --- | --- | --- |
+| 038, 039, 041 | 周公劍, 白龍劍, 凝碧劍 | I300 越女劍, I301 柔雲劍, I302 七星劍 |
+| 051, 054, 063 | 金龍鞭, 亮銀槍, 皮衣 | I303 金針囊, I304 射鵰弓, I305 貂裘 |
+| 237–239 | Reserved | I306 聖火令, I307 碧海玉簫, I308 流雲護心甲 |
+| 240–242 | Reserved | I309 木劍, I310 七弦琴, I311 五行輪 |
+| 243–245 | Reserved | I312 靈蛇杖, I313 空手套, I314 天龍法袍 |
+
+The role and equipment ID migrations change the rules fingerprint. Use the corresponding game build and data to verify earlier replays and checkpoints. Skill art can change independently of the rules.
+
+To add 內功, define a named move and its W painting, then assign its M number to a tier and supply effects in [chess_neigong.yaml](../config/chess_neigong.yaml). A manual is optional. The catalogue compares up to 20 skills per page. Reward selection shows up to ten with prices and the lineup strip. Larger sets divide evenly across pages after filtering, so 21 catalogue entries split into 11 and 10. This leaves the configured offer size and eligibility rules unchanged.
 
 ## Externalized Runtime Assets (`assets/external-runtime-assets.json`)
 Bootstrap reads the [art catalog](art-catalog.csv) and stages only the legacy portraits or fighters requested by the full roster. The sole external portrait is H913, from v3 head 106. H106 now belongs to 王元霸. All fighters and item icons come from Git. The verified v3 archive retains every original. For an archived design, check its source and [former owners](../docs/legacy-fighter-review.md) before assigning a role. Refresh the stage after changing either table.
