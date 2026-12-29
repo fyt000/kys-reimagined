@@ -607,7 +607,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             info.deadPose = actor.deadPose != nullptr;
             if (actor.deadPose)
             {
-                info.rot = actor.deadPose->classicAngle;
+                info.rot = actor.deadPose->impact.classicAngle;
                 info.scale = BattleSceneRenderCommon::FallenScale;
             }
             else info.rot = actor.faceTowards >= 2 ? 90 : 270;
@@ -693,16 +693,12 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             {
                 if (d.corpse && d.deadPose)
                 {
-                    const float altitude = std::max(0.0f, d.p.z);
-                    const float airFade = std::clamp(1.0f - altitude / 95.0f, 0.2f, 1.0f);
-                    const double spread = 1.04 + altitude / 180.0;
-                    const double scale = spread * d.scale;
+                    const auto style = BattleSceneRenderCommon::fallenShadow(d.p.z, d.scale, d.alpha);
                     const int anchorX = renderWorldX(d.p.x);
-                    const int anchorY = renderWorldY(d.p.y / 2.0) + 2;
-                    const auto shadow = centeredFallenPosition(*d.tex, anchorX, anchorY, scale, scale);
-                    const auto shadowAlpha = static_cast<uint8_t>(std::round(d.alpha * 0.55f * airFade));
+                    const int anchorY = renderWorldY(d.p.y / 2.0) + style.offsetY;
+                    const auto shadow = centeredFallenPosition(*d.tex, anchorX, anchorY, style.scale, style.scale);
                     TextureManager::getInstance()->renderTexture(d.tex, shadow.x, shadow.y,
-                        TextureManager::RenderInfo{{18, 16, 14, 255}, shadowAlpha, scale, scale, double(d.rot)});
+                        TextureManager::RenderInfo{style.tint, style.tint.a, style.scale, style.scale, double(d.rot)});
                     continue;
                 }
                 double scalex = 1, scaley = 0.3;

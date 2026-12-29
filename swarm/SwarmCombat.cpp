@@ -432,7 +432,7 @@ void Combat::knockAway(const Enemy& enemy)
 {
     // Keep landing poses out of the active crowd and the short-lived impact effect budget.
     const auto force = Battle::deathKickVelocity(enemy.impact, enemy.finalDamage);
-    const Fallen body{enemy.position, force, enemy.unit->fighterId, enemy.kind, force.x > 0,
+    const Fallen body{enemy.position, force, enemy.unit->fighterId, enemy.kind, Battle::FallenFacing::fromImpact(force),
         Battle::DeathKickImpactHeight, ++bodySequence_};
     if (bodies.size() < BodyLimit) bodies.push_back(body);
     else *std::ranges::min_element(bodies, {}, &Fallen::sequence) = body;

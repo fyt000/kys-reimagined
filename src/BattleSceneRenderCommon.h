@@ -90,16 +90,31 @@ struct BattleFighterShadow
         float scale = 1.f, bool flip = false) const;
 };
 
+// Extents along the two wall normals, in ground pixels. Both games use
+// 36-pixel diamond tiles, but supply walls as cells or continuous segments.
+struct BattleFallenFootprint
+{
+    struct WallBlock { float left, top, right, bottom; };
+    FPoint low{}, high{};
+    static bool nearFloor(float altitude);
+    static FPoint grid(Pointf ground);
+    static BattleFallenFootprint measure(int width, int height, std::span<const KysChess::FighterRun> runs,
+        Pointf dx, Pointf dy);
+    static BattleFallenFootprint classic(int width, int height, std::span<const KysChess::FighterRun> runs,
+        float angle, float scale, bool flip);
+    WallBlock expand(FPoint start, FPoint end) const;
+    Pointf resolve(std::span<WallBlock> blocks, float altitude, float baseShift) const;
+};
+
 // Classic is orthographic. Paper uses upright billboards facing the camera.
 struct BattleFighterProjection
 {
     std::optional<Pointf> eye;
     Pointf right{1, 0};
     Pointf forward() const { return {-right.y, right.x}; }
-    struct WallBlock { float left, top, right, bottom; };
     Pointf fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
         const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs,
-        std::pmr::vector<WallBlock>& blocks) const;
+        std::pmr::vector<BattleFallenFootprint::WallBlock>& blocks) const;
     Pointf stepDirection(Pointf actor, Pointf heading) const;
     Pointf contactOffset(const KysChess::FighterPose& pose, std::span<const KysChess::FighterRun> runs,
         int dx, int dy, Pointf actor, Pointf contact, Pointf direction, const BattleFootworkPose* motion = nullptr) const;
@@ -109,6 +124,8 @@ class BattleSceneRenderCommon
 {
 public:
     static constexpr float FallenScale = 0.84f;
+    struct FallenShadow { float scale; int offsetY; Color tint; };
+    static FallenShadow fallenShadow(float altitude, float scale, uint8_t alpha);
     static std::array<Pointf, 4> fallenGroundCorners(const BattleFallenPose& pose, Pointf center,
         float width, float height);
     BattleFighterView* fighterView{};

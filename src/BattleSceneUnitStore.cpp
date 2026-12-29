@@ -33,10 +33,7 @@ BattleFallenPose::BattleFallenPose(Pointf position, Pointf velocity, Pointf faci
     if (direction.norm() <= 0.01f) direction = {-facing.x, -facing.y};
     if (direction.norm() > 0.01f) direction.normTo(1.f);
     else direction = {-1, 0};
-    headOnRight = direction.x > 0;
-    // The artwork already has a diagonal. Turn just past level for the near-side poses.
-    constexpr int nearSideTurn = 42;
-    classicAngle = direction.y > 0 ? (headOnRight ? nearSideTurn : -nearSideTurn) : 0;
+    impact = KysChess::Battle::FallenFacing::fromImpact(direction);
     if (position.z > 0) launch = position;
 }
 

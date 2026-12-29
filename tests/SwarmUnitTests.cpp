@@ -514,6 +514,29 @@ TEST_CASE("Swarm pond borders never connect across a missing neighbor", "[swarm]
     for (int mask : {1,2,4,8,5,6,9,10,16,32,64,128}) CHECK(codes.contains(mask));
 }
 
+TEST_CASE("Swarm keeps all four classic landing poses after the kick stops", "[swarm][combat]")
+{
+    Combat f({}, {}, testCatalog());
+    f.crowd.index({});
+    auto target = dummy(f, 7, {0, 90});
+    target.finalDamage = 32;
+    for (float x : {-1.f, 1.f})
+        for (float y : {-1.f, 1.f})
+        {
+            target.impact = {x, y};
+            f.knockAway(target);
+            auto& body = f.bodies.back();
+            // A blocked slide zeroes the horizontal velocity.
+            body.velocity.x = body.velocity.y = 0;
+            body.height = 1;
+            body.velocity.z = -5;
+            f.advance();
+            REQUIRE(body.grounded == 1);
+            CHECK(body.impact.headOnRight == (x > 0));
+            CHECK(body.impact.classicAngle == (y > 0 ? x * 42 : 0));
+        }
+}
+
 TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades", "[swarm][combat]")
 {
     Combat f({}, {}, testCatalog());
@@ -525,7 +548,7 @@ TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades
     f.knockAway(target);
     REQUIRE(f.bodies.size() == 1);
     const auto& body = f.bodies.front();
-    CHECK_FALSE(body.right);
+    CHECK_FALSE(body.impact.headOnRight);
     const float launch = body.height;
     f.advance();
     CHECK(body.height > launch);

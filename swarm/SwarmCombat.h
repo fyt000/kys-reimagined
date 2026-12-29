@@ -4,6 +4,7 @@
 #include "SwarmTechniques.h"
 #include "SwarmWorld.h"
 #include "battle/BattleAttackForm.h"
+#include "battle/BattleFacing.h"
 #include "BattleFloatingText.h"
 #include "BattleStatusVfx.h"
 #include "battle/BattleContactSession.h"
@@ -112,7 +113,7 @@ struct Fallen
     Pointf velocity;
     int fighter{};
     Kind kind{};
-    bool right{};
+    Battle::FallenFacing impact;
     float height{};
     int sequence{};
     int grounded{};

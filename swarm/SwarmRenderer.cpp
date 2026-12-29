@@ -19,6 +19,11 @@ namespace
 {
 constexpr float Tau = 2 * std::numbers::pi_v<float>;
 constexpr float FighterScale = .56f;
+constexpr float enemyScale(Kind kind)
+{
+    return kind == Kind::Boss ? .88f : isStrong(kind) ? .67f : FighterScale;
+}
+
 constexpr double WeatherStart = 24.0;
 constexpr int FogStep = 16;
 constexpr int FogWidth = 1280 / FogStep + 1;
@@ -851,13 +856,20 @@ void Renderer::lightScene(const Combat& f)
     sky_.updateOutdoorShadows(props_, {camera_.x - 640 - Patch.x, camera_.y * .76f - 379 - Patch.y});
     sky_.drawClassicGroundLighting(engine, Patch, {}, 1280, 720, WeatherStart + time_, casters_);
     conditions(f);
-    if (!sky_.usesSilhouetteShadows())
+    // Fallen art projects flat onto the ground even with atmospheric shadows disabled.
+    const bool fallback = !sky_.usesSilhouetteShadows();
+    for (const auto& sprite : sprites_)
     {
-        for (const auto& sprite : sprites_)
-            if (sprite.fighter && !sprite.echo && !sprite.fallen)
-                ellipse(sprite.foot, 19, 8, {}, {12, 13, 18, 180}, 12);
-        batch_.flush();
+        if (sprite.fallen)
+        {
+            const auto shadow = BattleSceneRenderCommon::fallenShadow(sprite.lift, sprite.scale, sprite.tint.a);
+            quad(sprite.texture, sprite.foot + Pointf{0, float(shadow.offsetY)}, sprite.placement().pivot,
+                {shadow.scale, shadow.scale}, shadow.tint, sprite.flip, sprite.angle);
+        }
+        else if (fallback && sprite.fighter && !sprite.echo)
+            ellipse(sprite.foot, 19, 8, {}, {12, 13, 18, 180}, 12);
     }
+    batch_.flush();
 
     const auto emit = [&](Pointf position, Color color, float radius, float power, float height) {
         const auto p = project(position, camera_);
@@ -1313,7 +1325,7 @@ void Renderer::prepareActors(const Combat& f)
         if (!e.flash && !e.winding && !e.chilled() && e.unit->status.has(BattleStatusKind::Poison))
             tint = {192, 215, 171, 255};
         tint = fade(tint, sight_.strength(position)*3.f);
-        const float size = e.kind == Kind::Boss ? .88f : e.strong() ? .67f : FighterScale;
+        const float size = enemyScale(e.kind);
         sprites_.push_back({pose.sprite, p, size * pose.scale, tint, pose.flip, true, lift});
         if (e.strong())
         {
@@ -1333,28 +1345,49 @@ void Renderer::prepareActors(const Combat& f)
         }
     }
     const auto& heroFighter = assets_.fighter(player.unit->fighterId);
+    std::vector<BattleFallenFootprint::WallBlock> blocks;
     for (const auto& body : f.bodies)
     {
         const auto position = sample_.position(body);
-        const auto p = project(position, camera_);
+        auto p = project(position, camera_);
         if (!visible(p, 105) || !sight_.visible(position)) continue;
         const auto& fighter = assets_.fighter(body.fighter);
-        auto* tex = fighter.fallen[body.right && fighter.fallen[1]];
-        bool flip = body.right && !fighter.fallen[1];
-        float angle = body.right ? -.58f : .58f;
-        angle *= std::min(1.f, sample_.height(body)/37);
-        if (!tex)
+        const bool right = body.impact.headOnRight;
+        auto* tex = fighter.fallen[right && fighter.fallen[1]];
+        bool flip = right && !fighter.fallen[1];
+        float angle = body.impact.radians();
+        const float lift = sample_.height(body);
+        float scale = enemyScale(body.kind);
+        if (tex)
         {
-            const auto pose = fighter.pose({body.right ? -1.f : 1.f,1},-1);
+            scale *= BattleSceneRenderCommon::FallenScale;
+            const auto& walls = f.world.wallsAt(position);
+            if (!walls.empty() && BattleFallenFootprint::nearFloor(lift) && !tex->fighterRuns().empty())
+            {
+                const auto bounds = BattleFallenFootprint::classic(tex->w, tex->h, tex->fighterRuns(), angle, scale, flip);
+                // Swarm wall anchors already sit at tile centers. Measure relative
+                // to the body so camera motion never changes the resting pose.
+                const auto grid = [&](Pointf point) {
+                    const auto delta = point - position;
+                    return BattleFallenFootprint::grid({delta.x, 2 * .76f * delta.y});
+                };
+                blocks.clear();
+                for (const auto& wall : walls)
+                    blocks.push_back(bounds.expand(grid(wall.a), grid(wall.a + wall.delta)));
+                const auto offset = bounds.resolve(blocks, lift, 0);
+                p += Pointf{offset.x, offset.y * .5f};
+            }
+        }
+        else
+        {
+            const auto pose = fighter.pose({right ? -1.f : 1.f, 1}, -1);
             tex = pose.sprite;
             flip = pose.flip;
-            angle += body.right ? Tau*.25f : -Tau*.25f;
+            scale *= pose.scale;
+            angle = right ? Tau*.25f : -Tau*.25f;
         }
-        const bool down = body.grounded > 0;
-        const auto tint = fade(down ? Color{174, 161, 152, 187} : Color{234, 213, 195, 249}, body.opacity());
-        const float scale = body.kind == Kind::Boss ? .88f : FighterScale;
-        sprites_.push_back({.texture = tex, .foot = p, .scale = scale, .tint = tint, .flip = flip,
-            .fighter = true, .lift = sample_.height(body), .angle = angle, .fallen = true});
+        sprites_.push_back({.texture = tex, .foot = p, .scale = scale, .tint = fade(White, body.opacity()),
+            .flip = flip, .fighter = true, .lift = lift, .angle = angle, .fallen = true});
     }
     for (const auto& effect : f.effects)
     {

@@ -259,8 +259,8 @@ TEST_CASE("Fallen fighters keep their impact pose and lie flat along their landi
     for (float side : {-1.f, 1.f})
     {
         const BattleFallenPose away({}, {side, -1}, {});
-        CHECK(away.classicAngle == 0);
-        CHECK(away.headOnRight == (side > 0));
+        CHECK(away.impact.classicAngle == 0);
+        CHECK(away.impact.headOnRight == (side > 0));
         BattleFallenPose pose({10, 20, 5}, {side, 1, 3}, {});
         pose.observeLanding({10 + side, 21, 2});
         CHECK(pose.launch.has_value());
@@ -268,15 +268,42 @@ TEST_CASE("Fallen fighters keep their impact pose and lie flat along their landi
         pose.observeLanding(center);
         pose.observeLanding({100, 100, 0});
         CHECK_FALSE(pose.launch);
-        CHECK(pose.classicAngle == (side > 0 ? 42 : -42));
+        CHECK(pose.impact.classicAngle == (side > 0 ? 42 : -42));
         CHECK(pose.direction.x == Catch::Approx(side * .6f));
         CHECK(pose.direction.y == Catch::Approx(.8f));
         const auto corners = BattleSceneRenderCommon::fallenGroundCorners(pose, center, 100, 60);
         for (auto p : corners) CHECK(p.z == 0);
         CHECK(((corners[0] + corners[2]) * .5f - center).norm() < .001f);
-        const auto head = corners[pose.headOnRight ? 1 : 0] - center;
+        const auto head = corners[pose.impact.headOnRight ? 1 : 0] - center;
         CHECK((head - pose.direction * head.norm()).norm() < .001f);
     }
+}
+
+TEST_CASE("Fallen shadows spread in flight and fade with the body", "[battle][footwork]")
+{
+    const auto ground = BattleSceneRenderCommon::fallenShadow(0, .5f, 255);
+    const auto air = BattleSceneRenderCommon::fallenShadow(45, .5f, 255);
+    CHECK(ground.scale == Catch::Approx(.52f));
+    CHECK(ground.tint.a == 140);
+    CHECK(air.scale > ground.scale);
+    CHECK(air.tint.a < ground.tint.a);
+    CHECK(BattleSceneRenderCommon::fallenShadow(0, .5f, 128).tint.a == 70);
+    CHECK(BattleSceneRenderCommon::fallenShadow(0, .5f, 0).tint.a == 0);
+}
+
+TEST_CASE("Mirrored fallen sprites clear a continuous Swarm wall on the painted side", "[battle][footwork][swarm]")
+{
+    const std::array<FighterRun, 1> runs{{{10, 80, 100}}};
+    const auto move = [&](bool flip, float height) {
+        const auto bounds = BattleFallenFootprint::classic(100, 21, runs, 0, .5f, flip);
+        std::array blocks{bounds.expand({28, -90}, {28, 90})};
+        return bounds.resolve(blocks, height, 0);
+    };
+    const auto offset = move(false, 0);
+    CHECK(offset.x < 0);
+    CHECK(offset.y == Catch::Approx(offset.x));
+    CHECK(move(false, 18).x == Catch::Approx(offset.x * .5f));
+    CHECK(move(true, 0).norm() == 0);
 }
 
 TEST_CASE("Fallen wall contact uses the painted silhouette and leaves the landing bearing fixed", "[battle][footwork]")
@@ -290,7 +317,7 @@ TEST_CASE("Fallen wall contact uses the painted silhouette and leaves the landin
     const std::array<KysChess::FighterRun, 3> runs{{{40, 42, 58}, {69, 6, 18}, {10, 82, 94}}};
     std::array<std::byte, 4096> storage;
     std::pmr::monotonic_buffer_resource frame(storage.data(), storage.size(), std::pmr::null_memory_resource());
-    std::pmr::vector<BattleFighterProjection::WallBlock> blocks(&frame);
+    std::pmr::vector<BattleFallenFootprint::WallBlock> blocks(&frame);
     const auto move = [&](Pointf p, const BattleFighterProjection& view) {
         return view.fallenWallOffset(plan, p, pose, 100, 80, runs, blocks);
     };
@@ -333,7 +360,7 @@ TEST_CASE("A fallen body can clear both walls of an inside corner", "[battle][fo
     const std::array<KysChess::FighterRun, 2> runs{{{5, 10, 90}, {75, 10, 90}}};
     const Pointf center{32 * 72, 32 * 72};
     std::pmr::monotonic_buffer_resource frame;
-    std::pmr::vector<BattleFighterProjection::WallBlock> blocks(&frame);
+    std::pmr::vector<BattleFallenFootprint::WallBlock> blocks(&frame);
     const auto offset = classic.fallenWallOffset(plan, center, pose, 100, 80, runs, blocks);
     CHECK(offset.y > std::abs(offset.x));
     CHECK(classic.fallenWallOffset(plan, center + offset, pose, 100, 80, runs, blocks).norm() < .001f);

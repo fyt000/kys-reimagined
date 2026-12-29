@@ -5,9 +5,26 @@
 
 #include <cassert>
 #include <cmath>
+#include <numbers>
 
 namespace KysChess::Battle
 {
+
+// Capture the impact before a wall or ground friction can change the kick.
+struct FallenFacing
+{
+    bool headOnRight{};
+    int classicAngle{};
+    float radians() const { return classicAngle * (std::numbers::pi_v<float> / 180.f); }
+
+    static FallenFacing fromImpact(Pointf direction)
+    {
+        // The painting already lies diagonally. Turn just past level on the near side.
+        const bool right = direction.x > 0;
+        constexpr int nearSideTurn = 42;
+        return {right, direction.y > 0 ? (right ? nearSideTurn : -nearSideTurn) : 0};
+    }
+};
 
 inline int faceTowardsFromGridDelta(int deltaX, int deltaY, int fallback)
 {

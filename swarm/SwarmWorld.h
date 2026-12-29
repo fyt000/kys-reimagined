@@ -110,6 +110,7 @@ public:
     float trail(Pointf position) const;
     void resolve(Pointf& position, float radius, Pointf velocity) const;
     bool wallAt(Pointf position, float radius) const;
+    const auto& wallsAt(Pointf p) const { return walls_[cell(p.y)*Across + cell(p.x)]; }
     void routeTo(Pointf target);
     Pointf pursuit(Pointf position, Pointf target) const;
 
@@ -152,7 +153,6 @@ private:
     void addWall(Pointf a, Pointf b);
     void pond(Pointf center, std::uint32_t variation);
     static int tileIndex(int x, int y) { return (y + Tiles/2) * Tiles + x + Tiles/2; }
-    const auto& wallsAt(Pointf p) const { return walls_[cell(p.y)*Across + cell(p.x)]; }
     std::vector<std::uint8_t> paths_;
     void connect(Pointf from, Pointf to, float bend);
     std::vector<Scenery> scenery_;

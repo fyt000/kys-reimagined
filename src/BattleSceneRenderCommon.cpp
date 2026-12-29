@@ -282,7 +282,7 @@ std::array<Pointf, 4> BattleSceneRenderCommon::fallenGroundCorners(
     // Undo part of the painted foreshortening, then align the painted feet-to-head
     // diagonal (roughly 4:3 after expansion) with the flight on the arena floor.
     constexpr float depthScale = 1.25f;
-    const float side = pose.headOnRight ? 0.8f : -0.8f;
+    const float side = pose.impact.headOnRight ? 0.8f : -0.8f;
     const auto along = pose.direction;
     const Pointf across{-along.y, along.x};
     const auto x = (along * side - across * 0.6f) * (width * FallenScale * 0.5f);
@@ -290,56 +290,88 @@ std::array<Pointf, 4> BattleSceneRenderCommon::fallenGroundCorners(
     return {center - x + y, center + x + y, center + x - y, center - x - y};
 }
 
-Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
-    const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs,
-    std::pmr::vector<WallBlock>& blocks) const
+BattleSceneRenderCommon::FallenShadow BattleSceneRenderCommon::fallenShadow(float altitude, float scale, uint8_t alpha)
 {
-    blocks.clear();
-    constexpr float tile = Scene::TILE_W;
-    constexpr int size = KysChess::BiomeKitScenePlan::kGridSize;
-    if (runs.empty() || center.z >= tile) return {};
+    altitude = std::max(0.f, altitude);
+    const float airFade = std::clamp(1.f - altitude / 95.f, .2f, 1.f);
+    const auto opacity = static_cast<uint8_t>(std::round(alpha * .55f * airFade));
+    return {scale * (1.04f + altitude / 180.f), 2, {18, 16, 14, opacity}};
+}
 
-    // Map source pixels to the floor, then measure along the two wall normals.
+bool BattleFallenFootprint::nearFloor(float altitude)
+{
+    return altitude < Scene::TILE_W;
+}
+
+FPoint BattleFallenFootprint::grid(Pointf ground)
+{
+    return {(ground.x + ground.y) * .5f, (ground.y - ground.x) * .5f};
+}
+
+BattleFallenFootprint BattleFallenFootprint::classic(int width, int height,
+    std::span<const KysChess::FighterRun> runs, float angle, float scale, bool flip)
+{
+    const float c = std::cos(angle) * scale;
+    const float s = std::sin(angle) * scale;
+    // Mirror in texture space before turning the body. Ground Y is twice screen Y.
+    return measure(width, height, runs, Pointf{c, 2 * s} * (flip ? -1.f : 1.f), {-s, 2 * c});
+}
+
+BattleFallenFootprint BattleFallenFootprint::measure(int width, int height,
+    std::span<const KysChess::FighterRun> runs, Pointf dx, Pointf dy)
+{
     // A span's extrema are at its ends even after rotation and projection.
-    Pointf dx, dy;
-    if (eye)
-    {
-        const auto quad = BattleSceneRenderCommon::fallenGroundCorners(pose, {}, 1, 1);
-        dx = quad[1] - quad[0];
-        dy = quad[3] - quad[0];
-    }
-    else
-    {
-        const auto angle = pose.classicAngle * M_PI / 180.0;
-        const float c = float(std::cos(angle)) * BattleSceneRenderCommon::FallenScale;
-        const float s = float(std::sin(angle)) * BattleSceneRenderCommon::FallenScale;
-        dx = {c, 2 * s};
-        dy = {-s, 2 * c};
-    }
-    const auto grid = [](Pointf p) { return FPoint{(p.x + p.y) * .5f, (p.y - p.x) * .5f}; };
     const auto u = grid(dx), v = grid(dy);
-    FPoint low{}, high{};
+    BattleFallenFootprint bounds;
     for (auto run : runs)
     {
         const float y = run.y + .5f - height * .5f;
         for (float x : {run.left + .5f - width * .5f, run.right - .5f - width * .5f})
         {
             const FPoint p{x * u.x + y * v.x, x * u.y + y * v.y};
-            low = {std::min(low.x, p.x), std::min(low.y, p.y)};
-            high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+            bounds.low = {std::min(bounds.low.x, p.x), std::min(bounds.low.y, p.y)};
+            bounds.high = {std::max(bounds.high.x, p.x), std::max(bounds.high.y, p.y)};
         }
     }
+    return bounds;
+}
 
-    // Expand wall cells by the silhouette's asymmetric reach. Painted Classic
-    // bases sit above their anchors. Paper masonry starts at the grid corner.
-    // Allow that offset only towards the floor side of the simulated contact.
-    const auto at = grid(center - Pointf{size * tile, 0});
-    constexpr float padding = 2.f;
-    constexpr float half = tile * .5f + padding;
+namespace
+{
+constexpr float FallenPadding = 2.f;
+constexpr float WallHalf = Scene::TILE_W * .5f + FallenPadding;
+}
+
+BattleFallenFootprint::WallBlock BattleFallenFootprint::expand(FPoint start, FPoint end) const
+{
+    return {std::min(start.x, end.x) - WallHalf - high.x, std::min(start.y, end.y) - WallHalf - high.y,
+        std::max(start.x, end.x) + WallHalf - low.x, std::max(start.y, end.y) + WallHalf - low.y};
+}
+
+Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePlan& plan, Pointf center,
+    const BattleFallenPose& pose, int width, int height, std::span<const KysChess::FighterRun> runs,
+    std::pmr::vector<BattleFallenFootprint::WallBlock>& blocks) const
+{
+    blocks.clear();
+    constexpr float tile = Scene::TILE_W;
+    constexpr int size = KysChess::BiomeKitScenePlan::kGridSize;
+    if (runs.empty() || !BattleFallenFootprint::nearFloor(center.z)) return {};
+
+    BattleFallenFootprint bounds;
+    if (eye)
+    {
+        const auto quad = BattleSceneRenderCommon::fallenGroundCorners(pose, {}, 1, 1);
+        bounds = BattleFallenFootprint::measure(width, height, runs, quad[1] - quad[0], quad[3] - quad[0]);
+    }
+    else
+        bounds = BattleFallenFootprint::classic(width, height, runs, pose.impact.radians(),
+            BattleSceneRenderCommon::FallenScale, false);
+
+    // Painted Classic bases sit above their anchors. Paper masonry starts at the grid corner.
+    const auto at = BattleFallenFootprint::grid(center - Pointf{size * tile, 0});
     const float baseShift = eye ? tile * .5f : -KysChess::kClassicTileCenterOffsetPx;
-    const float minMove = std::min(0.f, baseShift) - padding;
-    const float maxMove = std::max(0.f, baseShift) + padding;
-    const float reach = std::max({-low.x, -low.y, high.x, high.y}) + half;
+    const auto [low, high] = bounds;
+    const float reach = std::max({-low.x, -low.y, high.x, high.y}) + WallHalf;
     const int radius = int(std::ceil(2 * reach / tile)) + 1;
     const int cx = int(std::round(at.x / tile)), cy = int(std::round(at.y / tile));
     for (int y = std::max(0, cy - radius); y <= std::min(size - 1, cy + radius); ++y)
@@ -348,9 +380,17 @@ Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePl
             const auto& cell = plan.at(x, y);
             if (cell.paperWallHeight <= 0 && !cell.paperRail.valid()) continue;
             const float shift = eye && BattleSceneRenderMath::isBiomeKitCaveRock(cell) ? 0.f : baseShift;
-            const float a = x * tile + shift - at.x, b = y * tile + shift - at.y;
-            blocks.push_back({a - half - high.x, b - half - high.y, a + half - low.x, b + half - low.y});
+            const FPoint cellCenter{x * tile + shift - at.x, y * tile + shift - at.y};
+            blocks.push_back(bounds.expand(cellCenter, cellCenter));
         }
+    return bounds.resolve(blocks, center.z, baseShift);
+}
+
+Pointf BattleFallenFootprint::resolve(std::span<WallBlock> blocks, float altitude, float baseShift) const
+{
+    // Allow the base offset only towards the floor side of the simulated contact.
+    const float minMove = std::min(0.f, baseShift) - FallenPadding;
+    const float maxMove = std::max(0.f, baseShift) + FallenPadding;
     if (std::ranges::none_of(blocks, [](const WallBlock& b) {
         return b.left < 0 && b.right > 0 && b.top < 0 && b.bottom > 0;
     })) return {};
@@ -393,7 +433,7 @@ Pointf BattleFighterProjection::fallenWallOffset(const KysChess::BiomeKitScenePl
         tryColumn(b.left);
         tryColumn(b.right);
     }
-    return offset * (1.f - center.z / tile);
+    return offset * (1.f - altitude / Scene::TILE_W);
 }
 
 Pointf BattleFighterProjection::stepDirection(Pointf actor, Pointf heading) const
@@ -497,7 +537,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
     out.reserve(units.runtimeUnits().size());
     const bool isPaper = view.eye.has_value();
     // Reuse the largest query within this draw. The arena only releases storage at frame end.
-    std::pmr::vector<BattleFighterProjection::WallBlock> blocks(out.get_allocator().resource());
+    std::pmr::vector<BattleFallenFootprint::WallBlock> blocks(out.get_allocator().resource());
 
     for (const auto& unit : units.runtimeUnits())
     {
@@ -514,7 +554,7 @@ void BattleSceneRenderCommon::prepareActorSprites(
         if (isCorpse && presentation.fightGroup)
         {
             const auto& pose = *presentation.fallenPose;
-            if (auto* deadTex = presentation.fightGroup->deadSprite(pose.headOnRight))
+            if (auto* deadTex = presentation.fightGroup->deadSprite(pose.impact.headOnRight))
             {
                 tex = deadTex;
                 deadPose = &pose;

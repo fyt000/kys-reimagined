@@ -5,6 +5,7 @@
 #include "BattleFootwork.h"
 #include "BattlePostBattleSummary.h"
 #include "Point.h"
+#include "battle/BattleFacing.h"
 #include "battle/BattleRuntimeSession.h"
 
 #include <array>
@@ -30,8 +31,7 @@ struct BattleFallenPose
     void observeLanding(Pointf position);
 
     // Classic keeps its four-way drawing from the impact. Paper can follow the exact landing bearing.
-    bool headOnRight{};
-    int classicAngle{};
+    KysChess::Battle::FallenFacing impact;
     Pointf direction;
     std::optional<Pointf> launch;
 
