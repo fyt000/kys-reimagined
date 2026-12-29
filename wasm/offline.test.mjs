@@ -176,15 +176,59 @@ test('file input copies require consent, validation and available storage', asyn
     assert.equal(ui['apple-help'].hidden, true);
 });
 
+test('an older controller must finish caching the selected build before promising offline play', async () => {
+    const scope = 'https://example.test/kys/kyschess';
+    let cached = false, updates = 0;
+    const registration = {
+        active: Object.assign(new EventTarget(), {state: 'activated'}),
+        async update() { ++updates; },
+    };
+    const prepare = vm.runInNewContext(source + '\nprepareOfflineLauncher', {
+        URL, location: new URL(scope + '?online'), kysLauncher: {version: 'new'},
+        navigator: {serviceWorker: {
+            controller: {scriptURL: 'https://example.test/kys/kys-sw.js'},
+            getRegistration: async () => registration,
+        }},
+        caches: {async match(url, {cacheName}) {
+            assert.equal(url, scope);
+            assert.equal(cacheName, 'kys-shell:' + scope + ':new');
+            return cached;
+        }},
+    });
+    await assert.rejects(prepare(), /尚未保存/);
+    assert.equal(updates, 1);
+    const worker = registration.installing = Object.assign(new EventTarget(), {state: 'installing'});
+    let ready = false;
+    const promise = prepare().then(() => { ready = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ready, false);
+    cached = true;
+    worker.state = 'installed';
+    worker.dispatchEvent(new Event('statechange'));
+    await promise;
+    assert.equal(ready, true);
+    registration.installing = null;
+    await prepare();
+    assert.equal(updates, 1);
+});
+
 test('worker caches only integrity-checked launcher files and handles only their GETs', async () => {
     const worker = fs.readFileSync(new URL('./offline-worker.js', import.meta.url), 'utf8');
     const scope = 'https://example.test/kys/kyschess';
     const handlers = {};
-    const shell = {'kyschess.html': 'sha256-' + hash('html'), 'kyschess.wasm.gz': 'sha256-' + hash('wasm')};
+    const shell = {'kyschess.html': 'sha256-' + hash('html'), 'kyschess.wasm.gz?v=abc': 'sha256-' + hash('wasm')};
+    const engine = scope + '.wasm.gz?v=abc';
+    let online = true;
     const removed = [];
     let requests;
     vm.runInNewContext(worker, {
         URL, Request, revision: 'current', shell,
+        async fetch(request, options) {
+            assert.equal(options.cache, request.cache === 'reload' ? 'reload' : 'no-cache');
+            if (!online) throw new Error('offline');
+            if (request.url.endsWith('?redirect')) return {ok: false, type: 'opaqueredirect'};
+            return {ok: true, url: request.url};
+        },
         self: {
             registration: {scope}, location: {href: scope.replace('kyschess', 'kys-sw.js')},
             addEventListener(name, handler) { handlers[name] = handler; }, clients: {claim() {}},
@@ -206,14 +250,22 @@ test('worker caches only integrity-checked launcher files and handles only their
     }
     assert.deepEqual(removed, ['kys-shell:' + scope + ':old']);
     assert.deepEqual(requests.map(r => r.integrity), Object.values(shell));
-    assert.deepEqual(requests.map(r => r.url), [scope, scope + '.wasm.gz']);
-    function intercept(url, mode, method = 'GET') {
+    assert.deepEqual(requests.map(r => r.cache), ['no-cache', 'force-cache']);
+    assert.deepEqual(requests.map(r => r.url), [scope, engine]);
+    function intercept(url, mode, method = 'GET', cache) {
         let answer;
-        handlers.fetch({request: {url, method, mode}, respondWith(value) { answer = value; }});
+        handlers.fetch({request: {url, method, mode, cache}, respondWith(value) { answer = value; }});
         return answer;
     }
+    assert.equal((await intercept(scope + '?online', 'navigate')).url, scope + '?online');
+    assert.equal((await intercept(scope + '?redirect', 'navigate')).type, 'opaqueredirect');
+    assert.equal(await intercept(engine), engine);
+    assert.equal((await intercept(engine, 'cors', 'GET', 'reload')).url, engine);
+    assert.equal(intercept(scope + '.wasm.gz?v=next'), undefined);
+    assert.equal(intercept(scope + '.wasm.gz'), undefined);
+    online = false;
     assert.equal(await intercept(scope + '?offline', 'navigate'), scope);
-    assert.equal(await intercept(scope + '.wasm.gz'), scope + '.wasm.gz');
+    assert.equal(await intercept(engine, 'cors', 'GET', 'reload'), engine);
     assert.equal(intercept(scope, 'navigate', 'POST'), undefined);
     assert.equal(intercept('https://example.test/kys/kys/game/a.webp'), undefined);
 });

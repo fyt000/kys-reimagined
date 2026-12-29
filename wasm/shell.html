@@ -467,20 +467,32 @@
                 return false;
             },
             instantiateWasm: function(imports, receiveInstance) {
-                chooseGameSource(globalThis.KYS_MANIFEST).then(function(pack) {
-                    if (!globalThis.KYS_MANIFEST) throw new Error('Missing kys_manifest.js');
-                    Module.kysLocal = pack || globalThis.kysStandalone;
-                    setStartupStage(Module.kysLocal ? '正在讀取遊戲…' : '正在下載遊戲…');
-                    return loadGzipWasm('kyschess.wasm.gz', imports, {
-                        fetchAsset: globalThis.kysStandalone?.fetch,
-                        onProgress: showStartupBytes,
-                        onDownloadComplete: function() { setStartupStage('正在啟動遊戲引擎…'); },
-                    });
-                }).then(function(result) {
+                async function start() {
+                    var launcher = globalThis.kysLauncher;
+                    if (launcher && !await launcher.ready()) return;
+                    var result;
+                    try {
+                        if (!globalThis.KYS_MANIFEST) throw new Error('Missing kys_manifest.js');
+                        Module.kysLocal = await chooseGameSource(globalThis.KYS_MANIFEST) || globalThis.kysStandalone;
+                        setStartupStage(Module.kysLocal ? '正在讀取遊戲…' : '正在下載遊戲…');
+                        result = await loadGzipWasm('kyschess.wasm.gz', imports, {
+                            fetchAsset: globalThis.kysStandalone?.fetch ?? launcher?.fetchWasm,
+                            verifyWasm: launcher?.verifyWasm,
+                            onProgress: showStartupBytes,
+                            onDownloadComplete: function() { setStartupStage('正在啟動遊戲引擎…'); },
+                        });
+                    } catch (error) {
+                        Module.kysStartupError = String(error?.message ?? error).match(/^HTTP \d{3}/)?.[0]
+                            || error?.name || 'Error';
+                        if (!Module.kysLocal && launcher?.retryStartup()) {
+                            console.warn('[kys] refreshing launcher after startup failure', launcher.version, error);
+                            return;
+                        }
+                        throw error;
+                    }
                     receiveInstance(result.instance, result.module);
-                }).catch(function(error) {
-                    Module.onAbort(error.message);
-                });
+                }
+                start().catch(function(error) { Module.onAbort(error?.message ?? error); });
                 return {};
             },
             _isMobileDevice: function() {
@@ -490,6 +502,7 @@
                 // Yield to the browser after SDL presents the title screen.
                 requestAnimationFrame(function() {
                     if (prerequisiteFailed) return;
+                    globalThis.kysLauncher?.started();
                     overlay.classList.add('hidden');
                     if (Module.audioUnavailable) {
                         var notice = document.getElementById('audio-notice');
@@ -510,12 +523,18 @@
                 recovery.failedLoad('遊戲資源載入失敗', asset + '\n' + instruction);
             },
             onAbort: function(what) {
-                console.error('[kys-diag] WASM aborted:', what);
+                console.error('[kys-diag] WASM aborted:', what, globalThis.kysLauncher?.version);
                 if (prerequisiteFailed) return;
                 prerequisiteFailed = true;
-                recovery.failedLoad('遊戲發生錯誤', globalThis.kysStandalone
+                var detail = globalThis.kysStandalone
                     ? '請使用支援 WebAssembly 的瀏覽器開啟完整的 HTML 檔案。'
-                    : '請重新載入遊戲。');
+                    : '請重新載入遊戲。';
+                if (globalThis.kysLauncher) {
+                    var stage = Module.kysStartupError ? '載入引擎 · ' + Module.kysStartupError
+                        : runtimeReady ? '遊戲執行' : '引擎初始化';
+                    detail += '\n' + stage + ' · ' + globalThis.kysLauncher.version.slice(0, 8);
+                }
+                recovery.failedLoad('遊戲發生錯誤', detail);
             },
             printErr: function() {
                 var text = Array.prototype.slice.call(arguments).join(' ');

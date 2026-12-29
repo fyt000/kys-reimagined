@@ -159,7 +159,8 @@ function bindRecovery(module) {
         action.disabled = true;
         action.textContent = '正在確認存檔…';
         if (forceReload || !module.kysSaves || await module.kysSaves.beforeReload()) {
-            location.reload();
+            if (globalThis.kysLauncher && !module.kysLocal) globalThis.kysLauncher.refresh();
+            else location.reload();
             return;
         }
         forceReload = true;

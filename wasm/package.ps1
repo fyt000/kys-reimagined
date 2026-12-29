@@ -66,15 +66,8 @@ Initialize-WasmGameAssets `
     -Version $Version
 Build-WasmPromoPage -ProjectDir $paths.ProjectDir -GameDir $distGameDir -OutputPath (Join-Path $distDir 'index.html')
 
-# Set-Content -Path (Join-Path $distDir '_headers') -NoNewline -Value @'
-# /*
-#   Cache-Control: public, max-age=3600
-# '@
-
-# Copy-Item -Force (Join-Path $paths.WasmDir 'edgeone.json') $distDir
-
 Write-ReleaseNotices -DestinationDir $distDir -ManifestDir $PSScriptRoot -TripletDir $paths.VcpkgWasm
-New-WasmLauncher $paths $distDir
+New-WasmLauncher $paths $distDir -Hosted
 Assert-WasmDeploymentDirectory -DistDir $distDir
 New-ZipFromDirectory -SourceDir $distDir -ZipPath $ZipPath
 Assert-WasmDeploymentArchive -PackagePath $ZipPath -ExpectedVersion $Version

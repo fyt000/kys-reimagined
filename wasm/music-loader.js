@@ -1,7 +1,7 @@
 // The game polls rendered blocks. Network and worker messages never enter
 // an unwound Asyncify stack or run synthesis on the game's audio callback.
 function createMusicLoader(assets, fetchAsset = fetch, budget = 12 * 1024 * 1024,
-                           createWorker = () => new Worker('music-worker.js'),
+                           createWorker = () => new Worker(globalThis.kysLauncher?.url('music-worker.js') ?? 'music-worker.js'),
                            readMidi = path => FS.readFile(path)) {
     let rate;
     const cache = new Map();

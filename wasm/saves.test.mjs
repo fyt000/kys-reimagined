@@ -6,13 +6,13 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('./saves.js', import.meta.url), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function fixture(readError = null) {
+async function fixture(readError = null, kysLauncher) {
     const calls = [];
     const files = new Map();
     const elements = {};
     const module = {canvas: {focus() {}}, kysOpenExternalSaveDialog(...args) { module.dialog = args; }};
     const {createSaveStorage, bindRecovery} = vm.runInNewContext(source + '\n({createSaveStorage, bindRecovery})', {
-        setTimeout, clearTimeout, console: {error() {}},
+        setTimeout, clearTimeout, kysLauncher, console: {error() {}},
         document: {getElementById(id) {
             return elements[id] ??= {hidden: true, style: {}, classList: {add() {}}, focus() {}};
         }},
@@ -111,8 +111,9 @@ test('failed file writes preserve JSON until another actual save succeeds', asyn
     assert.equal(storage.payload, '');
 });
 
-test('a late failure pauses reload to offer export, then allows explicit reload', async () => {
-    const {storage, calls, files, recovery, elements, module} = await fixture();
+test('a late failure pauses a hosted refresh until explicit reload', async () => {
+    let refreshes = 0;
+    const {storage, calls, files, recovery, elements, module} = await fixture(null, {refresh() { ++refreshes; }});
     files.set('recovery', 'new');
     storage.flush('recovery');
     recovery.failedLoad('讀取失敗', 'fight');
@@ -122,10 +123,11 @@ test('a late failure pauses reload to offer export, then allows explicit reload'
     calls.shift().done(new Error('quota'));
     await pending;
     assert.ok(!module.reloaded);
+    assert.equal(refreshes, 0);
     assert.equal(action.disabled, false);
     assert.match(action.textContent, /仍要/);
     await action.onclick();
-    assert.ok(module.reloaded);
+    assert.equal(refreshes, 1);
 });
 
 test('a stalled flush leaves the player able to export and reload', async () => {

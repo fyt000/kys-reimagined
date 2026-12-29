@@ -60,23 +60,41 @@ async function openGamePack(file, manifest, storedIndex) {
 async function prepareOfflineLauncher() {
     if (!navigator.serviceWorker) throw new Error('此瀏覽器無法保存啟動程式。');
     const script = new URL('./kys-sw.js', location.href);
-    if (navigator.serviceWorker.controller?.scriptURL === script.href) return;
-    const registration = await navigator.serviceWorker.register(script, {scope: location.pathname});
-    const worker = registration.active || registration.installing || registration.waiting;
+    const scope = new URL(location.pathname, location.href).href;
+    // The controller can serve a newer page while its successor is still
+    // installing. addAll publishes the verified shell in one cache operation.
+    async function saved() {
+        return !globalThis.kysLauncher || await caches.match(scope, {
+            cacheName: 'kys-shell:' + scope + ':' + globalThis.kysLauncher.version,
+        });
+    }
+    let registration;
+    if (navigator.serviceWorker.controller?.scriptURL === script.href) {
+        if (await saved()) return;
+        registration = await navigator.serviceWorker.getRegistration(scope);
+        if (!registration.installing) await registration.update();
+    } else {
+        registration = await navigator.serviceWorker.register(script, {scope});
+    }
+    const worker = registration.installing || registration.waiting || registration.active;
     await new Promise((resolve, reject) => {
         function check() {
-            if (worker.state === 'activated') resolve();
+            // An update waits for open tabs to close before activation.
+            if (worker.state === 'activated' || (worker.state === 'installed' && registration.active)) resolve();
             else if (worker.state === 'redundant') reject(new Error('無法保存啟動程式。'));
+            else return;
+            worker.removeEventListener('statechange', check);
         }
         worker.addEventListener('statechange', check);
         check();
     });
+    if (!await saved()) throw new Error('尚未保存本版本的啟動程式。');
 }
 
 // Direct Worker requests can fall outside the game page's service worker
 // scope. Fetch through the controlled page, never from the selected archive.
 async function launcherWorker(path) {
-    const response = await fetch(path);
+    const response = await fetch(globalThis.kysLauncher?.url(path) ?? path);
     if (!response.ok) throw new Error('無法讀取啟動程式 ' + path);
     const url = URL.createObjectURL(await response.blob());
     return () => new Worker(url);

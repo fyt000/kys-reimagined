@@ -230,10 +230,11 @@ function Invoke-WasmConfigureBuild
     }
 }
 
-function New-WasmLauncher($Paths, $SiteDir)
+function New-WasmLauncher($Paths, $SiteDir, [switch]$Hosted)
 {
     Invoke-ProjectPython -ProjectDir $Paths.ProjectDir -ArgumentList @(
         (Join-Path $Paths.WasmDir 'offline.py'), $SiteDir
+        if ($Hosted) { '--hosted' }
     )
 }
 
@@ -364,6 +365,7 @@ function Get-WasmDeploymentArtifactNames
 {
     'index.html'
     'kys-sw.js'
+    'kys-version.json'
     'LICENSES.txt'
     Get-WasmBuildArtifactNames | ForEach-Object {
         if ($_ -eq 'kyschess.wasm') { "$_.gz" } else { $_ }

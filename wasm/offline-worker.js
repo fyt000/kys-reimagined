@@ -10,7 +10,10 @@ self.addEventListener('install', event => {
     event.waitUntil((async () => {
         const cache = await caches.open(cacheName);
         await cache.addAll(Array.from(urls, ([url, name]) =>
-            new Request(url, {cache: 'no-cache', integrity: shell[name]})));
+            new Request(url, {
+                cache: name.includes('?v=') ? 'force-cache' : 'no-cache',
+                integrity: shell[name],
+            })));
     })());
 });
 
@@ -30,6 +33,18 @@ self.addEventListener('fetch', event => {
     if (event.request.mode === 'navigate') url.search = '';
     if (!urls.has(url.href)) return;
     event.respondWith((async () => {
+        // A new page requests its own versioned scripts. Never substitute a
+        // previous release's scripts for a different build, even mid-update.
+        if (event.request.mode === 'navigate' || event.request.cache === 'reload') {
+            try {
+                const fresh = await fetch(event.request, {
+                    cache: event.request.cache === 'reload' ? 'reload' : 'no-cache',
+                });
+                if (fresh.ok || (event.request.mode === 'navigate' && fresh.type === 'opaqueredirect')) return fresh;
+            } catch {
+                // Keep the verified launcher usable without a connection.
+            }
+        }
         const response = await caches.match(url.href, {cacheName});
         return response || fetch(event.request);
     })());

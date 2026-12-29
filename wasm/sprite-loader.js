@@ -2,7 +2,7 @@
 // No worker callback may re-enter the game's Asyncify stack. The SDL loop drains
 // completed IDs and only copies pixels as each result fits the frame budget.
 function createSpriteLoader(createWorker, cores = globalThis.navigator?.hardwareConcurrency || 2) {
-    const script = 'sprite-worker.js';
+    const script = globalThis.kysLauncher?.url('sprite-worker.js') ?? 'sprite-worker.js';
     let limit = cores >= 8 ? 4 : cores > 2 ? 2 : 1;
     if (!createWorker && typeof Worker === 'undefined') limit = 0;
     let parallel = false;

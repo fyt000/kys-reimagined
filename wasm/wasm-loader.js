@@ -13,11 +13,12 @@ function trackResponseBytes(stream, onProgress, onComplete) {
     }));
 }
 
-async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete, fetchAsset = fetch} = {}) {
+async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete, fetchAsset = fetch, verifyWasm} = {}) {
     const response = await fetchAsset(url);
     if (!response.ok) {
         throw new Error('HTTP ' + response.status + ' for ' + url);
     }
+    const copy = verifyWasm && response.clone();
     let body = response.body;
     if (onProgress || onDownloadComplete) {
         const length = Number(response.headers.get('Content-Length'));
@@ -27,13 +28,17 @@ async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete, fetch
         body = trackResponseBytes(body, received => onProgress?.(received, total), onDownloadComplete);
     }
     const stream = body.pipeThrough(new DecompressionStream('gzip'));
-    return WebAssembly.instantiateStreaming(new Response(stream, {
+    const wasm = new Response(stream, {
         headers: { 'Content-Type': 'application/wasm' }
-    }), imports);
+    });
+    if (!verifyWasm) return WebAssembly.instantiateStreaming(wasm, imports);
+    // A static host may serve a different binary at the old query URL during
+    // deployment. Do not run even a valid module until its bytes match.
+    const [module] = await Promise.all([WebAssembly.compileStreaming(wasm), verifyWasm(url, copy)]);
+    return {module, instance: await WebAssembly.instantiate(module, imports)};
 }
 
-// Only manifest assets have stable cache keys. Keep the shell and manifest
-// revalidating so a release can change individual files without a cache purge.
+// Pin each game file to the content listed in this release's manifest.
 function createManifestFetch(manifest, fetchAsset = fetch) {
     const hashes = new Map(manifest.files.map((path, i) => ['kys' + path, manifest.hashes[i]]));
     return (url, options) => {

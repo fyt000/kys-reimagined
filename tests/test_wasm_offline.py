@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from urllib.parse import quote
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 from wasm.offline import digest, SHELL, write_launcher, write_pack
@@ -118,3 +119,47 @@ class OfflinePackTests(unittest.TestCase):
         self.assertIn('kyschess.wasm.gz', hashes)
         (self.build / 'saves.js').write_text('a new build')
         self.assertNotEqual(version, worker()[0])
+
+    def test_hosted_launcher_stamps_minified_scripts_and_pins_final_html(self):
+        page = self.build / 'kyschess.html'
+        manifest = self.build / 'site.webmanifest'
+        icons = ['icon-192.png', 'icon-512.png']
+        scripts = [name for name in SHELL if name.endswith('.js') and not name.endswith('-worker.js')]
+        links = ['site.webmanifest', 'apple-touch-icon.png', 'favicon.png']
+        source = ''.join(f'<link href={name} rel=icon>' for name in links)
+        source += ''.join(f'<script src={name} async></script>' if name == 'kyschess.js'
+                          else f'<script src="{name}"></script>' for name in scripts)
+
+        def package():
+            page.write_text(source)
+            manifest.write_text(json.dumps({'icons': [{'src': name} for name in icons]}))
+            write_launcher(self.build, hosted=True)
+            version = json.loads((self.build / 'kys-version.json').read_text())
+            html = page.read_text(encoding='utf-8')
+            self.assertLess(html.index(f'createLauncher("{version}",'), html.index('<script src='))
+            self.assertIn(' async></script>', html)
+            worker = (self.build / 'kys-sw.js').read_text(encoding='utf-8')
+            self.assertIn(f"const revision = '{version}'", worker)
+            shell = json.loads(worker.splitlines()[1].removeprefix('const shell = ').removesuffix(';'))
+            hashes = {name: digest((self.build / name).read_bytes()) for name in SHELL}
+            urls = {name: name + '?v=' + quote(value, safe='') for name, value in hashes.items() if name != page.name}
+            self.assertEqual(shell, {urls.get(name, name): 'sha256-' + value for name, value in hashes.items()})
+            for name in scripts:
+                self.assertIn(f'src="{urls[name]}" integrity="sha256-{hashes[name]}"', html)
+            for name in links:
+                self.assertIn(f'href="{urls[name]}"', html)
+            for name in ['kyschess.wasm.gz', 'sprite-worker.js', 'music-worker.js']:
+                self.assertIn(f'"{name}": "{urls[name]}"', html)
+            self.assertEqual([icon['src'] for icon in json.loads(manifest.read_bytes())['icons']],
+                             [urls[name] for name in icons])
+            return version, urls
+
+        version, urls = package()
+        self.assertEqual((version, urls), package())
+        for name in ['kys_manifest.js', 'kyschess.wasm.gz', 'saves.js', 'sprite-worker.js', 'icon-192.png']:
+            (self.build / name).write_bytes(b'new content')
+            updated, new_urls = package()
+            self.assertNotEqual(updated, version)
+            changed = {key for key in urls if urls[key] != new_urls[key]}
+            self.assertEqual(changed, {name, 'site.webmanifest'} if name in icons else {name})
+            version, urls = updated, new_urls
