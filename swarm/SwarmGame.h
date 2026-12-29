@@ -90,6 +90,7 @@ public:
     bool ship(Slot slot);
     int progress(Quest quest) const;
     bool reroll();
+    void markMapOpened() { fight_.record.usedMap = true; }
     void retreat();
 
     const Combat& fight() const { return fight_; }
@@ -134,6 +135,7 @@ private:
     int ambushUntil_{};
     int bossPattern_{};
     std::vector<Pointf> explosions_;
+    std::vector<Pointf> venomBursts_;
 
     bool bossArrived() const { return fight_.record.seconds >= bossTime(); }
     void notify(Notice notice, Sect sect = Sect::Count);

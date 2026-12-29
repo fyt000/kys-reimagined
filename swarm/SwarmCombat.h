@@ -235,6 +235,7 @@ public:
     static constexpr int Capacity = 1600;
     std::vector<Enemy> enemies;
 
+    Crowd() { buckets_.fill(-1); next_.fill(-1); }
     void index(Pointf center);
     Pointf separation(int index) const;
     // Visitors may damage or mark enemies. Their positions and indices remain valid until the next movement pass.
@@ -297,6 +298,13 @@ public:
     void beginStep();
     void advance();
     void refreshBuild();
+    void syncRecord();
+    void onHealerVenomKill();
+    void healerVenomSpread(Pointf center);
+    bool onBeggarKill();
+    void beggarWarcry();
+    void onStrongKill();
+    float heroMoveMultiplier() const;
     bool knowsHiddenForm(Art art) const
     {
         const auto stage = secretFor(art);
@@ -327,11 +335,13 @@ private:
     void receive(Enemy& enemy, Art art, const Battle::BattleContactDamage& hit, Pointf impact);
     bool receiveWound(const Battle::BattleContactDamage& hit);
     void retaliate();
+    void flushHeroReactions();
     float castRange(Art art) const;
     void cast(Art art, Enemy& target, float range);
     void launch(Pointf from, Pointf aim, Art art, int damage, int pierce, float speed,
         float radius, const Battle::BattleContactCast& cast, bool returning = false, bool split = false);
     void pageTechnique();
+    void heroPassive();
     void passiveTechniques();
     void burst(Art art, int count, int damage, const Battle::BattleContactCast& cast = {});
     int deflect(Pointf center, float radius);
@@ -366,6 +376,19 @@ private:
     int punches_{}, reversalUntil_{};
     Pointf takeoff_;
     int nextPill_{};
+    int heroStacks_{};
+    int heroBuffUntil_{};
+    int heroCharge_{};
+    int heroCounter_{};
+    int heroCooldown_{};
+    bool heroToggle_{};
+    bool heroRevived_{};
+    bool pendingShift_{};
+    bool shieldBroke_{};
+    bool outcastReviveWave_{};
+    bool foxTakeoff_{};
+    bool updatingMissiles_{};
+    int nearbyEnemies_{};
     const Battle::BattleAttackTagConfig& tags_;
     bool deflected_{};
     std::vector<Missile> fragments_;

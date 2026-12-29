@@ -23,15 +23,63 @@ enum class Relic
     Thorn, Jade, Needle, Bow, Wine, Snow, Fire, Robe, Blade, Pearl, Drum, Gourd,
     Key, Signet, Horse, IceWine, Twins, Pill, Count
 };
-enum class Hero { Wanderer, Swordsman, Healer, Fox, Prince, Maiden, Beggar, Master, Count };
+enum class Hero
+{
+    Wanderer, Swordsman, Healer, Fox, Prince, Maiden, Beggar, Master,
+    Trickster, Scholar, Imp, Monk, Invincible, Simpleton, Outcast, Swordmaiden,
+    Count
+};
+constexpr int HeroCoreCount = 8;
 enum class Stage { Bamboo, Peach, Summit, Snow, Sanctum, Palace, Pass, Temple, Count };
 enum class Tier { Story, Normal, Veteran, Abyss, Count };
 enum class Perk { Vigor, Might, Footwork, Learning, Renewal, Destiny, Count };
+enum class FeatGroup { Trial, Heroes, Stages, Builds, Secrets, Count };
 enum class Feat
 {
+    // Trial (0..19) — indices 0..11 match historical v1/v2/v3 saves.
     First, Hunter, Pilgrim, Collector, Mastery, Survivor, Vanquisher, Nightmare, Scholar, Flawless,
-    Explorer, Conqueror, Count
+    Explorer, Conqueror,
+    Slayer, GrandSlayer, CounterChain, MirrorAce, PressureMax, AbyssPressure, UntouchedBoss, AllPages,
+    // Heroes (20..51) — 2 signature feats per hero across all 16 heroes.
+    HeroWandererWin, HeroWandererFist,
+    HeroSwordsmanWin, HeroSwordsmanCounter,
+    HeroHealerWin, HeroHealerVenom,
+    HeroFoxWin, HeroFoxDash,
+    HeroPrinceWin, HeroPrinceBeam,
+    HeroMaidenWin, HeroMaidenUntouched,
+    HeroBeggarWin, HeroBeggarCrowd,
+    HeroMasterWin, HeroMasterTaiji,
+    HeroTricksterWin, HeroTricksterLoot,
+    HeroScholarWin, HeroScholarLinks,
+    HeroImpWin, HeroImpTwin,
+    HeroMonkWin, HeroMonkWall,
+    HeroInvincibleWin, HeroInvincibleNeedles,
+    HeroSimpletonWin, HeroSimpletonPure,
+    HeroOutcastWin, HeroOutcastBlood,
+    HeroSwordmaidenWin, HeroSwordmaidenCrit,
+    // Stages (52..67) — 2 feats per stage.
+    StageBambooMaster, StageBambooMatchup,
+    StagePeachMaster, StagePeachMatchup,
+    StageSummitMaster, StageSummitMatchup,
+    StageSnowMaster, StageSnowMatchup,
+    StageSanctumMaster, StageSanctumMatchup,
+    StagePalaceMaster, StagePalaceMatchup,
+    StagePassMaster, StagePassMatchup,
+    StageTempleMaster, StageAllCleared,
+    // Builds (68..81) — 14 buildcraft & challenge feats.
+    BuildQuadMastery, BuildAllHarmonies, BuildFullSuit, BuildPairingWin, BuildArsenalFull,
+    BuildNoDash, BuildNoReroll, BuildSpeedLevel, BuildThunderDragon, BuildVenomFrost,
+    BuildSwordBlade, BuildBoardTaiji, BuildAllSecrets, BuildAllQuests,
+    // Secrets (82..99) — 18 clue-only hidden & homage feats.
+    SecretFistOnly, SecretInnRare, SecretLowAptitude, SecretBlindMap, SecretThunderIsle, SecretFullHarmony,
+    SecretSwimmingFish, SecretAzureDragon, SecretIronHeart, SecretGrassroots,
+    SecretPoetryBlade, SecretParryTrio, SecretForgeReborn, SecretPocketCat,
+    SecretZenMaster, SecretSunflower, SecretTaixuan, SecretBloodCity,
+    Count
 };
+static_assert(static_cast<int>(Feat::Count) == 100);
+constexpr int LegacyFeatCount = 12;
+constexpr float FeatXpBonusStep = .005f; // +0.5% XP per completed feat (+50% at 100/100).
 
 constexpr int id(auto key) { return static_cast<int>(key); }
 
@@ -154,18 +202,45 @@ struct HeroInfo
     const char* name;
     Art start;
     const char* trait;
+    const char* powerName;
+    const char* powerDesc;
     Feat requirement = Feat::Count;
+    bool hidden = false;
 };
 
 inline constexpr Table<Hero, HeroInfo> Heroes{{
-    {"小蝦米", Art::Fist, "初闖江湖 · 閱歷 +20%，多一次重選"},
-    {"令狐沖", Art::Swords, "劍隨心走 · 出招速度 +18%，移速 +8%"},
-    {"程靈素", Art::Venom, "妙手回春 · 每五秒回復 5 點生命", Feat::First},
-    {"胡斐", Art::Blade, "雪地飛鴻 · 範圍 +25%，輕功回氣加快", Feat::Hunter},
-    {"段譽", Art::Meridians, "凌波微步 · 飛彈與連擊 +1，拾取距離 +45", Feat::Pilgrim},
-    {"小龍女", Art::Bell, "古墓清心 · 會心率 +22%，移速 +12%", Feat::Collector},
-    {"喬峰", Art::Dragon, "豪氣干雲 · 生命上限 +40，傷害 +18%", Feat::Vanquisher},
-    {"張三丰", Art::Stars, "以柔克剛 · 受傷減少 25%，範圍 +20%", Feat::Conqueror},
+    {"小蝦米", Art::Fist, "初闖江湖 · 閱歷 +20%，多一次重選",
+        "十重潛力", "每逢第九拳震波威力增至三倍且範圍擴大；擊敗強敵永久提升本局全傷 3%"},
+    {"令狐沖", Art::Swords, "劍隨心走 · 出招速度 +18%，移速 +8%",
+        "無招勝有招", "施展斗轉星移還招時，立刻重置輕功回氣並獲 2.5 秒劍意與攻速加成"},
+    {"程靈素", Art::Venom, "妙手回春 · 每五秒回復 5 點生命",
+        "七心海棠", "中毒敵人倒下時傳染近敵，每五名中毒亡敵回復 2 點生命", Feat::First},
+    {"胡斐", Art::Blade, "雪地飛鴻 · 範圍 +25%，輕功回氣加快",
+        "飛狐刀影", "輕功起落沿途掃出雪刃，斬傷並令沿途敵人流血", Feat::Hunter},
+    {"段譽", Art::Meridians, "凌波微步 · 飛彈與連擊 +1，拾取距離 +45",
+        "凌波借氣", "輕功閃避借招時，立即朝近敵齊射三道指勁並短暫加速", Feat::Pilgrim},
+    {"小龍女", Art::Bell, "古墓清心 · 會心率 +22%，移速 +12%",
+        "玉女素心", "持續移動兩秒積滿清心，停步瞬間放出冰鈴氣環並消去近身飛矢", Feat::Collector},
+    {"喬峰", Art::Dragon, "豪氣干雲 · 生命上限 +40，傷害 +18%",
+        "越戰越勇", "四丈內每名敵人增傷 2%（至多 40%）；每擊破 25 人震退並短暫暈眩小兵", Feat::Vanquisher},
+    {"張三丰", Art::Stars, "以柔克剛 · 受傷減少 25%，範圍 +20%",
+        "太極護體", "每六秒凝結至多 18 點太極護盾；護盾破散時震退近敵並消去飛矢", Feat::Conqueror},
+    {"韋小寶", Art::Staff, "神行百變 · 尋寶 +45%，多兩次重選",
+        "腳底抹油", "遭受致命傷時自動煙遁疾行並護身 1.5 秒，回復四分之一生命（間隔 45 秒）", Feat::SecretInnRare, true},
+    {"王語嫣", Art::Board, "琅嬛玉洞 · 閱歷 +15%，範圍 +15%",
+        "武學常識", "戰訣與合招提前一重啟用；每項生效中的戰訣與絕學令全傷害 +8%", Feat::SecretSwimmingFish, true},
+    {"周伯通", Art::Taiji, "赤子之心 · 移速 +10%，輕功回氣加快",
+        "左右互搏", "每第三次施展武學時，自動再發一記鏡像招式（可與珍寶疊加）", Feat::SecretLowAptitude, true},
+    {"掃地老僧", Art::Sun, "禪定無相 · 減傷 20%，每五秒回復 4 點生命",
+        "三尺氣牆", "每兩秒震散近身飛矢並減速貼近之敵；未受傷越久威力越高（至多 +35%）", Feat::SecretZenMaster, true},
+    {"東方不敗", Art::Thunder, "葵花寶典 · 出招速度 +22%，移速 +16%",
+        "繡針奪魂", "施展輕功起落皆向四周射出六枚穿透繡花針，疾行連殺", Feat::SecretSunflower, true},
+    {"石破天", Art::Frost, "俠客神功 · 生命上限 +35，減傷 10%",
+        "太玄忘形", "未用重選時每升一級全傷 +2%；氣血變動時交替激發寒潮與炎爆", Feat::SecretTaixuan, true},
+    {"狄雲", Art::Blood, "連城神照 · 生命上限 +25，會心率 +10%",
+        "神照浴血", "半血以下移速 +20% 且血刀額外吸血；每局自帶一次神照續命", Feat::SecretBloodCity, true},
+    {"阿青", Art::Swords, "越女青鋒 · 會心率 +30%，生命上限減半",
+        "青竹劍影", "會心倍率提升至 2.6 倍；每次會心有四分之一機率追加一道青竹劍氣", Feat::SecretPoetryBlade, true},
 }};
 
 struct StageInfo
@@ -300,26 +375,172 @@ inline constexpr Table<Perk, PerkInfo> Perks{{
     {"機緣", "翡翠杯", "每局多一次重選"},
 }};
 
+inline constexpr Table<FeatGroup, const char*> FeatGroupNames{
+    "試煉", "列傳", "八境", "流派", "秘錄"
+};
+
 struct FeatInfo
 {
     const char* name;
     const char* description;
     int goal;
+    FeatGroup group = FeatGroup::Trial;
+    const char* clue = "";
+    const char* flavor = "";
+    bool hidden() const { return group == FeatGroup::Secrets; }
+    int rewardInsight() const { return hidden() ? 35 : 25; }
 };
 
 inline constexpr Table<Feat, FeatInfo> Feats{{
-    {"初試鋒芒", "累計擊破 100 道墨影", 100},
-    {"千軍辟易", "單局擊破 500 道墨影", 500},
-    {"踏遍山河", "累計探索 12 處奇遇", 12},
-    {"琳瑯滿目", "單局取得 4 件珍寶", 4},
-    {"融會貫通", "單局悟出 2 門絕學", 2},
-    {"險中求生", "單局生存 2 分鐘", 120},
-    {"破卷而出", "擊敗任意一位夢主", 1},
-    {"逆天改命", "在煉獄難度破卷", 1},
-    {"博採眾長", "單局達到 25 級", 25},
-    {"片葉不沾", "連續 60 秒未受傷", 60},
-    {"破陣揚名", "單局完成 2 次試煉", 2},
-    {"江湖歸夢", "在六處不同秘境破卷", 6},
+    // --- Trial (0..19) ---
+    {"初試鋒芒", "累計擊破 100 道墨影", 100, FeatGroup::Trial},
+    {"千軍辟易", "單局擊破 500 道墨影", 500, FeatGroup::Trial},
+    {"踏遍山河", "累計探索 12 處奇遇", 12, FeatGroup::Trial},
+    {"琳瑯滿目", "單局取得 4 件珍寶", 4, FeatGroup::Trial},
+    {"融會貫通", "單局悟出 2 門絕學", 2, FeatGroup::Trial},
+    {"險中求生", "單局生存 2 分鐘", 120, FeatGroup::Trial},
+    {"破卷而出", "擊敗任意一位夢主", 1, FeatGroup::Trial},
+    {"逆天改命", "在煉獄難度破卷", 1, FeatGroup::Trial},
+    {"博採眾長", "單局達到 25 級", 25, FeatGroup::Trial},
+    {"片葉不沾", "連續 60 秒未受傷", 60, FeatGroup::Trial},
+    {"破陣揚名", "單局完成 2 次試煉", 2, FeatGroup::Trial},
+    {"江湖歸夢", "在六處不同秘境破卷", 6, FeatGroup::Trial},
+    {"萬夫莫敵", "單局擊破 1500 道墨影", 1500, FeatGroup::Trial},
+    {"橫掃千軍", "累計擊破 10000 道墨影", 10000, FeatGroup::Trial},
+    {"借力打力", "單局施展 6 次斗轉星移還招", 6, FeatGroup::Trial},
+    {"以彼之道", "單局以「返星」反彈 15 枚飛矢", 15, FeatGroup::Trial},
+    {"群魔亂舞", "在引敵 5 重下破卷", 1, FeatGroup::Trial},
+    {"煉獄獨行", "在煉獄難度且引敵 3 重以上破卷", 1, FeatGroup::Trial},
+    {"全身而退", "夢主現身後不曾受傷並破卷", 1, FeatGroup::Trial},
+    {"八卷歸一", "尋回全部 8 頁天書殘卷", 8, FeatGroup::Trial},
+
+    // --- Heroes (20..51) ---
+    {"蝦米初成", "以小蝦米破卷而出", 1, FeatGroup::Heroes},
+    {"重拳震岳", "以小蝦米單局野球拳造成 40000 點傷害", 40000, FeatGroup::Heroes},
+    {"笑傲江湖", "以令狐沖破卷而出", 1, FeatGroup::Heroes},
+    {"破箭破氣", "以令狐沖單局施展 5 次還招", 5, FeatGroup::Heroes},
+    {"藥王遺韻", "以程靈素破卷而出", 1, FeatGroup::Heroes},
+    {"七心化瘴", "以程靈素單局擊破 250 名中毒敵人", 250, FeatGroup::Heroes},
+    {"雪山飛狐", "以胡斐破卷而出", 1, FeatGroup::Heroes},
+    {"踏雪連斬", "以胡斐單局施展 25 次輕功並破卷", 25, FeatGroup::Heroes},
+    {"大理世子", "以段譽破卷而出", 1, FeatGroup::Heroes},
+    {"六脈貫日", "以段譽悟出六脈齊發並達 25 級", 1, FeatGroup::Heroes},
+    {"古墓仙姿", "以小龍女破卷而出", 1, FeatGroup::Heroes},
+    {"素心不染", "以小龍女連續 90 秒未受傷", 90, FeatGroup::Heroes},
+    {"北喬峰", "以喬峰破卷而出", 1, FeatGroup::Heroes},
+    {"降龍伏虎", "以喬峰單局擊破 1000 道墨影", 1000, FeatGroup::Heroes},
+    {"武當宗師", "以張三丰破卷而出", 1, FeatGroup::Heroes},
+    {"太極化勁", "以張三丰悟出陰陽相生或星河倒轉並破卷", 1, FeatGroup::Heroes},
+    {"鹿鼎奇緣", "以韋小寶破卷而出", 1, FeatGroup::Heroes},
+    {"滿載而歸", "以韋小寶單局取得 6 件珍寶", 6, FeatGroup::Heroes},
+    {"琅嬛傳人", "以王語嫣破卷而出", 1, FeatGroup::Heroes},
+    {"指點群豪", "以王語嫣單局同時啟用 3 項戰訣", 3, FeatGroup::Heroes},
+    {"老頑童", "以周伯通破卷而出", 1, FeatGroup::Heroes},
+    {"雙手齊發", "以周伯通單局觸發 40 次連招互搏", 40, FeatGroup::Heroes},
+    {"藏經掃葉", "以掃地老僧破卷而出", 1, FeatGroup::Heroes},
+    {"佛光護體", "以掃地老僧單局氣牆消去 30 枚飛矢", 30, FeatGroup::Heroes},
+    {"日出東方", "以東方不敗破卷而出", 1, FeatGroup::Heroes},
+    {"繡針如雨", "以東方不敗單局以輕功射出 30 輪繡針", 30, FeatGroup::Heroes},
+    {"俠客行", "以石破天破卷而出", 1, FeatGroup::Heroes},
+    {"渾然天成", "以石破天全程不用重選並破卷", 1, FeatGroup::Heroes},
+    {"連城訣", "以狄雲破卷而出", 1, FeatGroup::Heroes},
+    {"絕境翻盤", "以狄雲於半血以下擊敗夢主", 1, FeatGroup::Heroes},
+    {"越女青鋒", "以阿青破卷而出", 1, FeatGroup::Heroes},
+    {"一劍破甲", "以阿青單局擊出 200 次會心", 200, FeatGroup::Heroes},
+
+    // --- Stages (52..67) ---
+    {"聽雨清毒", "在聽雨竹林不曾中毒而破卷", 1, FeatGroup::Stages},
+    {"毒經對決", "以程靈素在聽雨竹林擊敗白駝蛇影", 1, FeatGroup::Stages},
+    {"桃花問陣", "在落英深谷於宗師或煉獄難度破卷", 1, FeatGroup::Stages},
+    {"玉女聽簫", "以小龍女或段譽在落英深谷破卷", 1, FeatGroup::Stages},
+    {"五嶽獨尊", "在嵩山古道通過本境三派試煉", 3, FeatGroup::Stages},
+    {"華山破嵩", "以令狐沖在嵩山古道擊敗嵩嶽劍魄", 1, FeatGroup::Stages},
+    {"踏雪無血", "在雪嶺孤關不曾流血而破卷", 1, FeatGroup::Stages},
+    {"雪嶺恩仇", "以胡斐或狄雲在雪嶺孤關破卷", 1, FeatGroup::Stages},
+    {"浴火而出", "在地火幽窟於宗師或煉獄難度破卷", 1, FeatGroup::Stages},
+    {"降龍伏法", "以喬峰或石破天在地火幽窟破卷", 1, FeatGroup::Stages},
+    {"禁苑破圍", "在無明禁苑於宗師或煉獄難度破卷", 1, FeatGroup::Stages},
+    {"黑木決戰", "以令狐沖在無明禁苑擊敗葵花夢主", 1, FeatGroup::Stages},
+    {"孤塞守關", "在雁門孤塞於宗師或煉獄難度破卷", 1, FeatGroup::Stages},
+    {"雁門忠魂", "以喬峰在雁門孤塞擊敗燕北殘魂", 1, FeatGroup::Stages},
+    {"禪院頓悟", "在少林禪院於宗師或煉獄難度破卷", 1, FeatGroup::Stages},
+    {"八境通明", "在全部八處秘境皆破卷而出", 8, FeatGroup::Stages},
+
+    // --- Builds (68..82) ---
+    {"四象歸宗", "單局悟出 4 門絕學", 4, FeatGroup::Builds},
+    {"雙脈同修", "單局同時啟用 2 項合招", 2, FeatGroup::Builds},
+    {"冠絕一派", "穿齊任意一套三件絕品裝備並破卷", 1, FeatGroup::Builds},
+    {"奇謀混搭", "啟動任一裝備混搭並破卷", 1, FeatGroup::Builds},
+    {"神兵圖錄", "在藏兵庫收集全部 12 件裝備", 12, FeatGroup::Builds},
+    {"不動如山", "全程不施展輕功並破卷", 1, FeatGroup::Builds},
+    {"順其自然", "全程不使用重選並破卷", 1, FeatGroup::Builds},
+    {"一日千里", "單局達到 35 級", 35, FeatGroup::Builds},
+    {"雷龍齊鳴", "單局同時悟出九霄雷動與亢龍有悔", 1, FeatGroup::Builds},
+    {"冰毒雙絕", "單局同時悟出萬毒歸心與冰封千里", 1, FeatGroup::Builds},
+    {"刀劍合璧", "單局同時悟出萬劍歸宗與飛狐踏雪", 1, FeatGroup::Builds},
+    {"弈棋論道", "單局同時悟出天地雙劫與陰陽相生", 1, FeatGroup::Builds},
+    {"遍訪無名", "解開全部八境隱聞並入祠", 8, FeatGroup::Builds},
+    {"義薄雲天", "完成全部六條江湖帖", 6, FeatGroup::Builds},
+
+    // --- Secrets (82..99) — Hidden Achievements & Homage Easter Eggs ---
+    // 1996 金庸群俠傳 (河洛工作室)
+    {"十重返璞", "以小蝦米僅憑野球拳一門武學破卷", 1, FeatGroup::Secrets,
+        "初出茅廬只會一拳，不借他法，空揮千遍方成神技。",
+        "當年河洛江湖，野球拳十重震古爍今，返璞方見真章。"},
+    {"悅來奇貨", "持有軟蝟甲累計受擊 10 次並破卷", 1, FeatGroup::Secrets,
+        "悅來客棧藏奇貨，穿刺甲硬抗群豪十擊仍能破卷。",
+        "客棧巧遇韋爵爺，一件軟蝟甲便是闖蕩十大高手之陣的底氣。"},
+    {"大巧若拙", "帶左右互搏之術破卷，且未修太玄神功與過目不忘", 1, FeatGroup::Secrets,
+        "不求聰慧悟道，愚者反得雙手互搏之妙。",
+        "資質愚鈍反合空明之理，老頑童一見便引為知己。"},
+    {"河洛老客", "已持山河圖卻全程不開大圖並破卷", 1, FeatGroup::Secrets,
+        "南賢指路，北丑戲言；老客何須展卷看圖？",
+        "無須輿圖指引，河洛舊客憑腳步便知江湖東西。"},
+    {"東海霹靂", "同局持金鑰匙與霹靂彈並引爆 20 次", 20, FeatGroup::Secrets,
+        "東海孤島霹靂堂，持鑰攜彈，連震二十番。",
+        "霹靂堂主慷慨相贈，鑰啟秘藏、彈震群豪。"},
+    {"陰陽調和", "單局達 4 門滿重武學、5 門滿重內功且帶滿 6 件珍寶", 1, FeatGroup::Secrets,
+        "四武五內六珍寶盡數圓滿，宛若天縱奇才。",
+        "百脈俱通、陰陽調和，一如傳說中天賦全滿的奇俠。"},
+    // 鐵血丹心論壇 (txdx.net)
+    {"游魚破陣", "單局同時啟用 3 項戰訣", 3, FeatGroup::Secrets,
+        "昔有游魚改寫武學經脈，令三派戰訣同時貫通。",
+        "游魚啟蒙開新境，百家武學方得融匯互通。"},
+    {"蒼龍逐日", "同局悟出亢龍有悔並修習九陽神功破卷", 1, FeatGroup::Secrets,
+        "百日築基，降龍伴九陽，一掌逐日破殘卷。",
+        "鐵血丹心百日之約，蒼龍逐日照徹一代江湖夢。"},
+    {"鐵血丹心", "引敵 3 重以上單局擊破至少 517 道墨影並破卷", 1, FeatGroup::Secrets,
+        "五月十七群俠聚義，引敵三層以上，手刃五百一十七影而歸。",
+        "五月十七聚義成壇，廿載風雨猶有孤燈獨守丹心，薪火未絕。"},
+    {"草莽江湖", "啟動裝備混搭且不穿三件套，於宗師以上破卷", 1, FeatGroup::Secrets,
+        "不依名門全套，偏以混搭奇兵破卷於宗師以上。",
+        "名門正派之外，草莽奇招亦能自成一座山寨江湖。"},
+    // scarsty / 機器貓 / bttt / 千面馬甲
+    {"詩劍墨痕", "單局施展 10 次斗轉星移還招並破卷", 1, FeatGroup::Secrets,
+        "十載重鑄舊山河，單局十度借招還敵，以劍為詩。",
+        "十載重鑄舊山河，一招一詩留墨痕，清吟之間化靜為動。"},
+    {"見招拆招", "單局先後施展回鋒、返星、震地三種還招", 3, FeatGroup::Secrets,
+        "回鋒、返星、震地，三式借招須於同一局中盡數施展。",
+        "靜回合化為動招式，見招拆招之間，舊作重煥新生。"},
+    {"蒼炎重鑄", "在地火幽窟於鑄兵臺淬鍊裝備 2 次並破卷", 1, FeatGroup::Secrets,
+        "地火爐中守爐人素披千面馬甲，兩度淬兵，以舊鋼鑄新刃。",
+        "承前人之爐火，披千面而初心不改，爐中蒼炎至今未熄。"},
+    {"百寶靈囊", "攜帶殘卷出發，單局集滿 6 件珍寶與 3 件裝備並破卷", 1, FeatGroup::Secrets,
+        "行囊滿載六珍寶、三行裝與一頁殘卷，如靈貓百寶，無物不備。",
+        "人稱其如靈貓藏百寶、行蹤百態，一囊奇器撐起半壁金群江湖。"},
+    // Legendary Hidden Hero Unlocks
+    {"無相禪心", "在少林禪院（江湖以上）不曾復生並破卷", 1, FeatGroup::Secrets,
+        "藏經閣前掃落葉，不曾復生續命，於禪院江湖以上破卷。",
+        "塵埃落定處，一僧掃葉，三尺氣牆不染凡塵。"},
+    {"葵花逐影", "在無明禁苑以返星反彈 10 枚飛矢並破卷", 1, FeatGroup::Secrets,
+        "宮牆針雨如織，於禁苑以返星破針十枚而斬夢主。",
+        "繡針穿過殘頁，快至極處，連影子也追不上衣袂。"},
+    {"俠客無心", "太玄神功滿重且全程不用重選並破卷", 1, FeatGroup::Secrets,
+        "不識字亦無所求，滿重太玄、絕不重選，自可破卷。",
+        "渾然忘我之時，石壁蝌蚪盡化絕世神功。"},
+    {"連城浴血", "修習血刀大法並於半血以下擊敗夢主", 1, FeatGroup::Secrets,
+        "握血刀而立絕境，半血未滿猶斬夢主。",
+        "雪谷寒牢煉就神照，浴血方見連城真意。"},
 }};
 
 constexpr Hero heroReward(Feat feat)

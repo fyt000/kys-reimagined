@@ -969,7 +969,7 @@ TEST_CASE("Swarm migrates six-stage profiles without discarding equipment or gra
         auto migrated = read(old);
         REQUIRE(migrated);
         CHECK(save.contents() == old);
-        CHECK(migrated->version == 3);
+        CHECK(migrated->version == 4);
         CHECK(migrated->victories == 1);
         CHECK(migrated->perks[id(Perk::Destiny)] == 2);
         CHECK(migrated->feats[id(Feat::Hunter)] == 319);
@@ -1551,5 +1551,353 @@ TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][j
         CHECK(enemies[0].momentum.x == 32);
         CHECK(enemies[1].unit->vitals.hp == 10000);
         CHECK(enemies[2].unit->vitals.hp < 10000);
+    }
+}
+
+TEST_CASE("Swarm migrates v3 saves with 12 feats to v4 with 100 feats", "[swarm][journey]")
+{
+    SaveFile save;
+    std::filesystem::create_directories(save.path.parent_path());
+    constexpr auto v3 = R"({
+        "version":3,"insight":210,"runs":5,"victories":3,"equipped":2,
+        "stages":[
+            {"bestKills":520,"bestSeconds":270,"victories":1,"bestTier":1,"page":true,"courts":7},
+            {"bestKills":600,"bestSeconds":300,"victories":1,"bestTier":1,"page":false,"courts":3},
+            {"bestKills":710,"bestSeconds":330,"victories":1,"bestTier":2,"page":true,"courts":5},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false,"courts":0},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false,"courts":0},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false,"courts":0},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false,"courts":0},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false,"courts":0}
+        ],
+        "perks":[2,1,0,1,0,1],
+        "feats":[100,500,12,4,2,120,1,0,25,60,2,3],
+        "legacy":{
+            "artifacts":3,"secrets":5,"deeds":1,
+            "ranks":[1,0,0,0,0,0,0,0,0,0,0,0],"worn":[0,-1,-1],"tracked":0,
+            "stories":[{"step":1,"progress":0},{"step":0,"progress":0},{"step":0,"progress":0},
+                       {"step":0,"progress":0},{"step":0,"progress":0},{"step":0,"progress":0}]
+        },
+        "pressureLimit":2,"pressure":1
+    })";
+    std::ofstream(save.path) << v3;
+    const auto migrated = loadProfile(save.path);
+    REQUIRE(migrated);
+    CHECK(migrated->version == 4);
+    CHECK(migrated->insight == 210);
+    CHECK(migrated->pressureLimit == 2);
+    CHECK(migrated->pressure == 1);
+    CHECK(migrated->achieved(Feat::First));
+    CHECK(migrated->achieved(Feat::Vanquisher));
+    CHECK(migrated->feats[id(Feat::Conqueror)] == 3);
+    CHECK(migrated->feats[id(Feat::SecretInnRare)] == 0);
+    CHECK(migrated->achievedCount() == 10);
+    CHECK(migrated->unlocked(Hero::Beggar));
+    CHECK_FALSE(migrated->unlocked(Hero::Trickster));
+    REQUIRE(saveProfile(save.path, *migrated));
+    const auto reloaded = loadProfile(save.path);
+    REQUIRE(reloaded);
+    CHECK(reloaded->feats == migrated->feats);
+}
+
+TEST_CASE("Swarm 100 achievements unlock all 8 hidden heroes, Easter eggs and global XP bonus", "[swarm][journey]")
+{
+    REQUIRE(id(Feat::Count) == 100);
+    std::set<Feat> heroUnlocks;
+    for (int i = 0; i < id(Hero::Count); ++i)
+    {
+        const auto& hero = Heroes[i];
+        CHECK(*hero.name);
+        CHECK(*hero.powerName);
+        CHECK(*hero.powerDesc);
+        if (hero.hidden)
+        {
+            REQUIRE(hero.requirement != Feat::Count);
+            CHECK(Feats[id(hero.requirement)].hidden());
+            CHECK(heroUnlocks.insert(hero.requirement).second);
+        }
+    }
+    CHECK(heroUnlocks.size() == id(Hero::Count) - HeroCoreCount);
+    for (int i = 0; i < id(Feat::Count); ++i)
+    {
+        const auto& feat = Feats[i];
+        CHECK(*feat.name);
+        CHECK(*feat.description);
+        CHECK(feat.goal > 0);
+        if (feat.hidden())
+        {
+            CHECK(*feat.clue);
+            CHECK(*feat.flavor);
+            CHECK(feat.rewardInsight() == 35);
+        }
+        else CHECK(feat.rewardInsight() == 25);
+    }
+
+    Profile p;
+    CHECK(p.achievedCount() == 0);
+    CHECK(p.masteryXpBonus() == 0.f);
+    for (int i = HeroCoreCount; i < id(Hero::Count); ++i)
+        CHECK_FALSE(p.unlocked(Hero(i)));
+
+    // 1996 KYS (韋小寶 & 周伯通 & 河洛老客 & 十重返璞 & 東海霹靂)
+    {
+        Expedition run{.hero = Hero::Wanderer, .legacy = p.legacy};
+        run.legacy.artifacts |= 1 << id(Artifact::Map);
+        Record rec{.kills = 520, .thornHits = 10, .bombBursts = 20, .artsLearned = 1,
+            .hasTwinsRelic = true, .hasKeyAndBomb = true};
+        const auto r = p.settle(run, Outcome::Victory, rec);
+        CHECK(r.achieved[id(Feat::SecretFistOnly)]);
+        CHECK(r.achieved[id(Feat::SecretInnRare)]);
+        CHECK(r.achieved[id(Feat::SecretLowAptitude)]);
+        CHECK(r.achieved[id(Feat::SecretBlindMap)]);
+        CHECK(r.achieved[id(Feat::SecretThunderIsle)]);
+        CHECK(p.unlocked(Hero::Trickster));
+        CHECK(p.unlocked(Hero::Imp));
+    }
+
+    // 鐵血丹心 (王語嫣 & 蒼龍逐日 & 鐵血丹心 & 草莽江湖)
+    {
+        Expedition run{.hero = Hero::Beggar, .stage = Stage::Pass, .tier = Tier::Veteran, .pressure = 3};
+        Record rec{.kills = 517, .activeLinks = 3, .evolvedMask = 1 << id(Art::Dragon),
+            .hasPairing = true, .hasFullSuit3 = false, .hasNineYang = true};
+        const auto r = p.settle(run, Outcome::Victory, rec);
+        CHECK(r.achieved[id(Feat::SecretSwimmingFish)]);
+        CHECK(r.achieved[id(Feat::SecretAzureDragon)]);
+        CHECK(r.achieved[id(Feat::SecretIronHeart)]);
+        CHECK(r.achieved[id(Feat::SecretGrassroots)]);
+        CHECK(p.unlocked(Hero::Scholar));
+    }
+
+    // scarsty / 機器貓 / bttt (阿青 & 見招拆招 & 蒼炎重鑄 & 百寶靈囊)
+    {
+        Expedition run{.hero = Hero::Swordsman, .stage = Stage::Sanctum, .page = Stage::Bamboo};
+        Record rec{.relics = RelicLimit, .counters = 10, .counterMask = 0b111, .tempers = 2, .hasAllGearSlots = true};
+        const auto r = p.settle(run, Outcome::Victory, rec);
+        CHECK(r.achieved[id(Feat::SecretPoetryBlade)]);
+        CHECK(r.achieved[id(Feat::SecretParryTrio)]);
+        CHECK(r.achieved[id(Feat::SecretForgeReborn)]);
+        CHECK(r.achieved[id(Feat::SecretPocketCat)]);
+        CHECK(p.unlocked(Hero::Swordmaiden));
+    }
+
+    // Legendary hidden hero unlocks (掃地老僧, 東方不敗, 石破天, 狄雲)
+    {
+        p.settle({.stage = Stage::Temple, .tier = Tier::Normal}, Outcome::Victory, {});
+        p.settle({.stage = Stage::Palace}, Outcome::Victory, {.reflected = 10});
+        p.settle({}, Outcome::Victory, {.rerollsUsed = 0, .hasTaixuanMax = true});
+        p.settle({}, Outcome::Victory, {.halfHpBossKill = true, .hasBloodArt = true});
+        CHECK(p.unlocked(Hero::Monk));
+        CHECK(p.unlocked(Hero::Invincible));
+        CHECK(p.unlocked(Hero::Simpleton));
+        CHECK(p.unlocked(Hero::Outcast));
+    }
+
+    // Global XP mastery bonus scales with achieved feats.
+    const Build base(Hero::Wanderer, {});
+    const Build mastered(Hero::Wanderer, {}, Stage::Count, {}, {}, p.achievedCount());
+    CHECK(mastered.stats().experience > base.stats().experience);
+    CHECK(std::abs((mastered.stats().experience - base.stats().experience) - p.masteryXpBonus()) < .001f);
+}
+
+TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[swarm][combat]")
+{
+    SECTION("Swordsman counter resets dash cooldown and grants SwordGuard")
+    {
+        Combat f({.hero = Hero::Swordsman}, {}, testCatalog());
+        f.dash();
+        REQUIRE(f.player.dashDelay > 0);
+        f.player.held = Counter::Edge;
+        f.returnMove();
+        CHECK(f.player.dashDelay == 0);
+        CHECK(f.player.unit->status.has(KysChess::BattleStatusKind::SwordGuard));
+        CHECK(f.record.counters == 1);
+        CHECK(f.record.counterMask == (1 << id(Counter::Edge)));
+    }
+    SECTION("Prince dash dodge fires 3 meridian bolts and speeds up")
+    {
+        Combat f({.hero = Hero::Prince}, {}, testCatalog());
+        f.crowd.enemies = {target(f, 1, {200, 0})};
+        f.dash();
+        CHECK_FALSE(f.wound(10, Counter::Mirror));
+        CHECK(f.player.held == Counter::Mirror);
+        CHECK(f.missiles.size() == 3);
+        CHECK(f.heroMoveMultiplier() > 1.2f);
+    }
+    SECTION("Trickster smoke escape prevents lethal damage without consuming Snow Lotus")
+    {
+        Combat f({.hero = Hero::Trickster}, {}, testCatalog());
+        f.build.take({Gift::Treasure, id(Relic::Snow)});
+        f.refreshBuild();
+        CHECK(f.build.rerolls() == 4);
+        CHECK(f.wound(9999, Counter::Edge));
+        CHECK(f.player.unit->alive);
+        CHECK(f.player.unit->vitals.hp > 0);
+        CHECK_FALSE(f.player.revived);
+        CHECK(f.player.dash > 0);
+    }
+    SECTION("Scholar unlocks harmonies and technique links one rank earlier and gains power")
+    {
+        Studies all;
+        all.heroes.fill(true);
+        all.stages.fill(true);
+        Build scholar(Hero::Scholar, {}, Stage::Count, {}, all);
+        scholar.take({Gift::Technique, id(Art::Fist), 2});
+        scholar.take({Gift::Inner, id(InnerSkill::Vitality), 1});
+        CHECK(scholar.harmonious(Art::Fist));
+        const float basePower = scholar.stats().power;
+        scholar.setActiveLinks(3);
+        CHECK(scholar.stats().power > basePower + .2f);
+    }
+    SECTION("Monk golden wall deflects hostile projectiles and tracks wallDeflects")
+    {
+        Combat f({.hero = Hero::Monk}, {}, testCatalog());
+        f.shoot({80, 0}, {-100, 0}, 10);
+        f.crowd.index(f.player.position);
+        f.advance();
+        CHECK(f.record.wallDeflects == 1);
+        CHECK(f.missiles.empty());
+    }
+    SECTION("Invincible dash unleashes 6 piercing needles")
+    {
+        Combat f({.hero = Hero::Invincible}, {}, testCatalog());
+        f.dash();
+        CHECK(f.record.needleDashes == 1);
+        CHECK(f.missiles.size() == 6);
+    }
+    SECTION("Imp triggers bonus dual-cast on every 3rd art cast")
+    {
+        Combat f({.hero = Hero::Imp}, {}, testCatalog());
+        f.crowd.enemies = {target(f, 1, {100, 0})};
+        f.crowd.index(f.player.position);
+        for (int cast = 0; cast < 3; ++cast)
+        {
+            f.player.cooldown.fill(0);
+            f.advance();
+        }
+        CHECK(f.record.twinProcs == 1);
+    }
+    SECTION("Outcast revives once via innate Shenzhao without needing Snow Lotus")
+    {
+        Combat f({.hero = Hero::Outcast}, {}, testCatalog());
+        f.crowd.enemies = {target(f, 1, {90, 0})};
+        f.crowd.index(f.player.position);
+        CHECK(f.wound(9999, Counter::Edge));
+        CHECK(f.player.unit->alive);
+        CHECK(f.player.unit->vitals.hp > 0);
+        CHECK_FALSE(f.player.revived);
+        CHECK(f.crowd.enemies[0].unit->vitals.hp < 10000);
+    }
+    SECTION("Swordmaiden halves life and amplifies critical strikes")
+    {
+        const Build wanderer(Hero::Wanderer, {});
+        const Build aqing(Hero::Swordmaiden, {});
+        CHECK(aqing.stats().life == wanderer.stats().life / 2);
+        CHECK(aqing.stats().critical == wanderer.stats().critical + 30);
+    }
+    SECTION("Fox can dash safely on the very first frame and after enemy compaction")
+    {
+        Game game({.hero = Hero::Fox, .seed = 124}, {}, testCatalog());
+        game.tick({.move = {1, 0}, .dash = true});
+        CHECK(game.fight().record.dashes == 1);
+        auto& f = setup(game);
+        f.crowd.enemies.push_back(target(f, 99, f.player.position + Pointf{40, 0}));
+        f.crowd.enemies.back().unit->vitals.hp = 0;
+        f.player.dashDelay = 0;
+        f.player.dash = 0;
+        game.tick({.move = {1, 0}, .dash = true});
+        CHECK(game.fight().record.dashes == 2);
+    }
+    SECTION("Healer poison chain death still settles an earlier-indexed Boss victory")
+    {
+        Game game({.hero = Hero::Healer, .seed = 124}, {}, testCatalog());
+        auto& f = setup(game);
+        f.player.cooldown.fill(ticks(60));
+        Enemy boss = target(f, 1, f.player.position + Pointf{50, 0});
+        boss.kind = Kind::Boss;
+        boss.unit->vitals.hp = 1;
+        Enemy poisoned = target(f, 2, f.player.position + Pointf{60, 0});
+        poisoned.unit->vitals.hp = 0;
+        poisoned.diedPoisoned = true;
+        f.crowd.enemies = {boss, poisoned};
+        f.crowd.index(f.player.position);
+        game.tick({});
+        CHECK(game.outcome() == Outcome::Victory);
+    }
+    SECTION("Master shield-break triggers Taiji pulse even when shield absorbs all damage")
+    {
+        Combat f({.hero = Hero::Master}, {}, testCatalog());
+        f.player.cooldown.fill(ticks(60));
+        f.crowd.enemies = {target(f, 1, {80, 0})};
+        f.crowd.index(f.player.position);
+        f.advance(); // Grants 18 shield on frame 0
+        REQUIRE(f.player.unit->shield == 18);
+        const int hpBefore = f.player.unit->vitals.hp;
+        // Master has 25% damage reduction, so 24 raw damage reduces to 18 and breaks shield cleanly.
+        CHECK_FALSE(f.wound(24, Counter::Edge));
+        CHECK(f.player.unit->vitals.hp == hpBefore);
+        CHECK(f.player.unit->shield == 0);
+        CHECK(f.crowd.enemies[0].unit->vitals.hp < 10000);
+    }
+    SECTION("Prince dodging a hostile missile defers newly launched bolts safely during updateMissiles")
+    {
+        Combat f({.hero = Hero::Prince}, {}, testCatalog());
+        f.player.cooldown.fill(ticks(60));
+        f.crowd.enemies = {target(f, 1, {200, 0})};
+        f.crowd.index(f.player.position);
+        f.dash();
+        f.shoot({5, 0}, {-300, 0}, 10);
+        f.advance();
+        CHECK(f.player.held == Counter::Mirror);
+        CHECK(f.missiles.size() == 3);
+    }
+    SECTION("Maiden requires continuous 2s movement and resets charge if stopped early")
+    {
+        Combat f({.hero = Hero::Maiden}, {}, testCatalog());
+        f.player.cooldown.fill(ticks(60));
+        f.crowd.enemies = {target(f, 1, {120, 0})};
+        f.crowd.index(f.player.position);
+        for (int i = 0; i < ticks(1); ++i)
+        {
+            f.player.previous = f.player.position;
+            f.player.position.x += 2;
+            f.crowd.enemies[0].position = f.player.position + Pointf{120, 0};
+            f.crowd.index(f.player.position);
+            f.advance();
+        }
+        // Stop early — should reset without firing frost ring.
+        f.player.previous = f.player.position;
+        f.advance();
+        CHECK_FALSE(f.crowd.enemies[0].unit->status.has(KysChess::BattleStatusKind::Ice));
+        // Move only 1s more — still below 2s continuous requirement.
+        for (int i = 0; i < ticks(1); ++i)
+        {
+            f.player.previous = f.player.position;
+            f.player.position.x += 2;
+            f.crowd.enemies[0].position = f.player.position + Pointf{120, 0};
+            f.crowd.index(f.player.position);
+            f.advance();
+        }
+        f.player.previous = f.player.position;
+        f.advance();
+        CHECK_FALSE(f.crowd.enemies[0].unit->status.has(KysChess::BattleStatusKind::Ice));
+        // Move full 2s continuously — stopping now triggers the frost ring.
+        for (int i = 0; i < ticks(2); ++i)
+        {
+            f.player.previous = f.player.position;
+            f.player.position.x += 2;
+            f.crowd.enemies[0].position = f.player.position + Pointf{120, 0};
+            f.crowd.index(f.player.position);
+            f.advance();
+        }
+        f.player.previous = f.player.position;
+        f.advance();
+        CHECK(f.crowd.enemies[0].unit->status.has(KysChess::BattleStatusKind::Ice));
+    }
+    SECTION("Hero revivals count as revival for SecretZenMaster while preserving Snow Lotus")
+    {
+        Profile p;
+        p.settle({.stage = Stage::Temple, .tier = Tier::Normal}, Outcome::Victory, {.anyRevived = true});
+        CHECK_FALSE(p.achieved(Feat::SecretZenMaster));
+        CHECK_FALSE(p.unlocked(Hero::Monk));
     }
 }

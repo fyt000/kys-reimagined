@@ -99,7 +99,11 @@ public:
 
     UiTask<> map(UiFlow& ui)
     {
-        if (game_.owns(Artifact::Map)) co_await chart_.open(ui);
+        if (game_.owns(Artifact::Map))
+        {
+            game_.markMapOpened();
+            co_await chart_.open(ui);
+        }
         else co_await showChessMessage(ui, std::format("繪成山河圖即可永久開啟小地圖。\n{}", artifactHint(game_)), 21);
     }
 
@@ -661,12 +665,14 @@ private:
         }
         if (vitals_->interaction().hovered)
         {
+            const auto& hero = Heroes[id(f.expedition.hero)];
             auto details = conditions(f, f.player.unit->id);
             if (!details.empty()) details += "\n";
             const int wait = (game_.levelWait() + TickRate - 1) / TickRate;
             details += std::format("閱歷   {:.0f} / {}      {}", f.player.xp, game_.experienceNeeded(),
                 f.player.xp >= game_.experienceNeeded() ? std::format("{} 秒後升級，餘量保留", wait) : "拾取玉露可升級");
-            return preview(vitals_->bounds(), Heroes[id(f.expedition.hero)].name, Heroes[id(f.expedition.hero)].trait, gold, details);
+            return preview(vitals_->bounds(), hero.name,
+                std::format("{}\n【{}】{}", hero.trait, hero.powerName, hero.powerDesc), gold, details);
         }
         if (encounter_->interaction().hovered)
         {

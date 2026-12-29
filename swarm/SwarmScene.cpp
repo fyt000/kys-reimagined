@@ -73,13 +73,19 @@ public:
         : UiScreen(UiLayer::World), content_(content), profile_(profile), selected_(selected)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
-        for (int i = 0; i < id(Hero::Count); ++i)
+        heroPage_ = id(selected_.hero) / HeroCoreCount;
+        coreTab_ = addChild<Button>("正傳俠客", UiRect{48, 225, 114, 27}, 15, false, Icon::Character);
+        coreTab_->onClick([this] { heroPage_ = 0; inspected_.reset(); });
+        hiddenTab_ = addChild<Button>("隱藏群俠", UiRect{168, 225, 126, 27}, 15, false, Icon::Ultimate);
+        hiddenTab_->onClick([this] { heroPage_ = 1; inspected_.reset(); });
+        for (int i = 0; i < HeroCoreCount; ++i)
         {
-            auto* portrait = addChild<UiRegion>(UiGeometry::gridCell({54, 252, 520, 65}, i, 8, 1, {6, 0}));
+            auto* portrait = addChild<UiRegion>(UiGeometry::gridCell({48, 258, 530, 66}, i, HeroCoreCount, 1, {6, 0}));
             heroes_[i] = portrait;
             portrait->onClick([this, i] {
-                if (profile_.unlocked(Hero(i))) selected_.hero = Hero(i);
-                inspected_ = Hero(i);
+                const auto hero = slotHero(i);
+                if (profile_.unlocked(hero)) selected_.hero = hero;
+                inspected_ = hero;
             });
         }
         for (int i = 0; i < id(Stage::Count); ++i)
@@ -133,7 +139,9 @@ private:
     const Catalog& content_;
     const Profile& profile_;
     Expedition& selected_;
-    Table<Hero, UiRegion*> heroes_{};
+    int heroPage_{};
+    Button *coreTab_{}, *hiddenTab_{};
+    std::array<UiRegion*, HeroCoreCount> heroes_{};
     Table<Stage, UiRegion*> stages_{};
     Table<Tier, Button*> tiers_{};
     Table<Slot, UiRegion*> worn_{};
@@ -141,10 +149,22 @@ private:
     std::optional<Hero> inspected_;
     std::optional<Stage> inspectedStage_;
 
+    Hero slotHero(int slot) const { return Hero(heroPage_ * HeroCoreCount + slot); }
+
+    int unlockedHiddenCount() const
+    {
+        int n{};
+        for (int i = HeroCoreCount; i < id(Hero::Count); ++i) n += profile_.unlocked(Hero(i));
+        return n;
+    }
+
     void drawBackground() override { drawBackdrop(); }
 
     void layout() override
     {
+        coreTab_->selected = heroPage_ == 0;
+        hiddenTab_->selected = heroPage_ == 1;
+        hiddenTab_->text = std::format("隱俠  {}/{}", unlockedHiddenCount(), id(Hero::Count) - HeroCoreCount);
         for (int i = 0; i < id(Tier::Count); ++i) tiers_[i]->selected = i == id(selected_.tier);
         for (auto* cell : worn_) cell->setVisible(profile_.legacy.collected() > 0);
     }
@@ -152,44 +172,65 @@ private:
     void drawHero()
     {
         Hero current = inspected_.value_or(selected_.hero);
-        for (int i = 0; i < id(Hero::Count); ++i)
-            if (inspecting(heroes_[i]->interaction())) current = Hero(i);
+        for (int i = 0; i < HeroCoreCount; ++i)
+            if (inspecting(heroes_[i]->interaction())) current = slotHero(i);
         const auto& hero = Heroes[id(current)];
         const bool enabled = profile_.unlocked(current);
         const auto& art = Arts[id(hero.start)];
         panel(36, 119, 554, 216);
-        drawImage("head", content_.heroes[id(current)].head, {53, 133, 104, 104});
-        outline({53, 133, 104, 104}, line);
-        label(hero.name, 26, 174, 138, ink);
-        symbol(enabled ? Icon::Character : Icon::Lock, {289, 141, 20, 20}, enabled ? gold : muted);
+        const UiRect bigPortrait{48, 129, 90, 90};
+        drawImage("head", content_.heroes[id(current)].head, bigPortrait);
+        if (!enabled && hero.hidden)
+        {
+            cardFill(bigPortrait, {12, 16, 18, 175});
+            symbol(Icon::Lock, {79, 160, 28, 28}, exclusive);
+        }
+        outline(bigPortrait, enabled ? line : hero.hidden ? exclusive : line);
+        label(enabled || !hero.hidden ? hero.name : "隱藏俠客", 24, 150, 130, enabled ? ink : muted);
+        symbol(enabled ? Icon::Character : Icon::Lock, {262, 133, 19, 19}, enabled ? gold : muted);
         label(enabled ? current == selected_.hero ? "出陣" : "可出陣" : "未解鎖",
-            16, 317, 144, enabled ? gold : muted);
-        drawImage("chess-magic-icons", content_.move(hero.start).IconID, {407, 130, 38, 38});
-        label(content_.move(hero.start).Name, 18, 452, 141, gold, 126);
-        label(hero.trait, 17, 175, 181, ink, 398);
+            15, 286, 136, enabled ? gold : muted);
+        if (enabled || !hero.hidden)
+        {
+            drawImage("chess-magic-icons", content_.move(hero.start).IconID, {398, 125, 34, 34});
+            label(content_.move(hero.start).Name, 17, 439, 134, gold, 139);
+            label(hero.trait, 15, 150, 162, ink, 428);
+        }
+        else
+        {
+            label("解開江湖秘錄中的佚聞，方可邀其出陣。", 15, 150, 162, muted, 428);
+        }
         if (enabled)
         {
-            symbol(Icon::Link, {175, 212, 19, 19}, context);
-            label(std::format("{}    ·    {}", content_.inner(art.pair).Name, art.ultimate),
-                17, 202, 213, context, 367);
+            label(std::format("【{}】{}", hero.powerName, hero.powerDesc), 14, 150, 183, gold, 428, 2, 4);
+            symbol(Icon::Link, {306, 229, 18, 18}, context);
+            label(std::format("{}  ·  {}", content_.inner(art.pair).Name, art.ultimate),
+                15, 330, 231, context, 248);
         }
         else
         {
             const int feat = id(hero.requirement);
-            label(std::format("{}    {} / {}", Feats[feat].description, profile_.feats[feat], Feats[feat].goal),
-                16, 175, 212, negative, 390);
+            const auto& info = Feats[feat];
+            const auto hint = info.hidden() ? info.clue : info.description;
+            label(hint, 14, 150, 183, info.hidden() ? exclusive : negative, 428, 2, 4);
+            if (!info.hidden())
+                label(std::format("進度  {} / {}", profile_.feats[feat], info.goal), 15, 312, 231, negative, 266);
+            else
+                label("於「成就 · 秘錄」查閱線索", 15, 312, 231, exclusive, 266);
         }
-        for (int i = 0; i < id(Hero::Count); ++i)
+        for (int i = 0; i < HeroCoreCount; ++i)
         {
+            const auto member = slotHero(i);
             const auto frame = heroes_[i]->bounds();
             auto state = heroes_[i]->interaction();
-            state.selected = i == id(selected_.hero);
+            state.selected = member == selected_.hero;
             const auto picture = UiRect{frame.x, frame.y, frame.w, frame.w};
-            drawImage("head", content_.heroes[i].head, picture);
-            if (!profile_.unlocked(Hero(i)))
+            drawImage("head", content_.heroes[id(member)].head, picture);
+            if (!profile_.unlocked(member))
             {
-                cardFill(picture, {12, 16, 17, 135});
-                symbol(Icon::Lock, {frame.x+35, frame.y+36, 18, 18}, ink);
+                cardFill(picture, {12, 16, 17, std::uint8_t(Heroes[id(member)].hidden ? 185 : 135)});
+                symbol(Icon::Lock, {frame.x + frame.w/2 - 9, frame.y + frame.w/2 - 9, 18, 18},
+                    Heroes[id(member)].hidden ? exclusive : ink);
             }
             controlSurface(picture, state);
             if (inspecting(state)) outline(picture, ink);
@@ -290,7 +331,9 @@ private:
                 if (Nav[i].action == Action::Pages)
                     note = profile_.equipped >= 0 ? std::format("已攜帶   {}", Pages[profile_.equipped].name) :
                         std::format("已尋回   {} / {}", profile_.pageCount(), id(Stage::Count));
-                if (Nav[i].action == Action::Feats) note = std::format("歷練 {} 局   ·   破卷 {} 局", profile_.runs, profile_.victories);
+                if (Nav[i].action == Action::Feats)
+                    note = std::format("百業 {} / {}   ·   閱歷永久 +{:.1f}%",
+                        profile_.achievedCount(), id(Feat::Count), profile_.masteryXpBonus() * 100.f);
                 return preview(actions_[i]->bounds(), Nav[i].title, Nav[i].hint, gold, note);
             }
         for (int i = 0; i < id(Tier::Count); ++i)
@@ -312,13 +355,21 @@ private:
                 return preview(anchor, Stages[i].boss, Stages[i].danger, negative,
                     std::format("{}  ·  {}\n{}", host.name, host.drill().name, note));
             }
-        for (int i = 0; i < id(Hero::Count); ++i)
+        for (int i = 0; i < HeroCoreCount; ++i)
             if (inspecting(heroes_[i]->interaction()))
             {
-                const auto& hero = Heroes[i];
+                const auto member = slotHero(i);
+                const auto& hero = Heroes[id(member)];
+                if (!profile_.unlocked(member) && hero.hidden)
+                {
+                    const auto& feat = Feats[id(hero.requirement)];
+                    return preview({605, 236, 1, 5}, "隱藏俠客", feat.clue, exclusive, "達成對應秘錄即可解鎖");
+                }
                 const auto& art = Arts[id(hero.start)];
                 // Place the detail to the right so the portrait and unlock condition remain visible.
-                return preview({605, 236, 1, 5}, content_.move(hero.start).Name, art.description,
+                return preview({605, 236, 1, 5},
+                    std::format("{}   ·   {}", content_.move(hero.start).Name, hero.powerName),
+                    std::format("{}\n【{}】{}", art.description, hero.powerName, hero.powerDesc),
                     context, std::format("{} · {}", art.ultimate, art.bonus));
             }
     }
@@ -515,10 +566,18 @@ public:
         if (guide_) prepareGuide();
         else
         {
-            feats_ = addChild<Button>("江湖成就",UiRect{98,54,179,46},19,false,Icon::Victory);
-            feats_->onClick([this] { hidden_ = false; });
-            secrets_ = addChild<Button>("隱藏成就",UiRect{287,54,179,46},19,false,Icon::Ultimate);
-            secrets_->onClick([this] { hidden_ = true; });
+            constexpr std::array tabIcons{Icon::Victory, Icon::Character, Icon::Mountain, Icon::Sword, Icon::Ultimate, Icon::Bag};
+            for (int i = 0; i < TabCount; ++i)
+            {
+                const char* title = i < id(FeatGroup::Count) ? FeatGroupNames[i] : "珍寶";
+                auto* tab = addChild<Button>(title, UiRect{98 + i * 116, 54, 110, 44}, 17, false, tabIcons[i]);
+                tab->onClick([this, i] { tab_ = i; page_ = 0; });
+                tabs_[i] = tab;
+            }
+            prev_ = addChild<Button>("", UiRect{704, 610, 48, 48}, 18, false, Icon::Left);
+            prev_->onClick([this] { page_ = (page_ + pageCount() - 1) % pageCount(); });
+            next_ = addChild<Button>("", UiRect{842, 610, 48, 48}, 18, false, Icon::Right);
+            next_->onClick([this] { page_ = (page_ + 1) % pageCount(); });
         }
         auto* back = addChild<Button>("返回", UiRect{971, 610, 210, 48}, 20, true, Icon::Left);
         back->onClick(resultAction());
@@ -526,49 +585,123 @@ public:
     }
 
 private:
+    static constexpr int TabCount = id(FeatGroup::Count) + 1;
+    static constexpr int DeedsTab = id(FeatGroup::Count);
+    static constexpr int PerPage = 12;
     const Profile& profile_;
     const Catalog& content_;
     bool guide_{};
-    bool hidden_{};
-    Button *feats_{}, *secrets_{};
+    int tab_{};
+    int page_{};
+    std::array<Button*, TabCount> tabs_{};
+    Button *prev_{}, *next_{};
+
+    std::vector<Feat> currentFeats() const
+    {
+        std::vector<Feat> list;
+        if (tab_ >= id(FeatGroup::Count)) return list;
+        const auto group = FeatGroup(tab_);
+        for (int i = 0; i < id(Feat::Count); ++i)
+            if (Feats[i].group == group) list.push_back(Feat(i));
+        return list;
+    }
+
+    int pageCount() const
+    {
+        if (tab_ == DeedsTab) return 1;
+        const int count = int(currentFeats().size());
+        return std::max(1, (count + PerPage - 1) / PerPage);
+    }
 
     void layout() override
     {
         if (guide_) return;
-        feats_->selected = !hidden_;
-        secrets_->selected = hidden_;
+        for (int i = 0; i < TabCount; ++i) tabs_[i]->selected = tab_ == i;
+        const bool paged = pageCount() > 1;
+        prev_->setVisible(paged);
+        next_->setVisible(paged);
     }
 
     void drawTopmostOverlay() override { drawHoverPreview(); }
 
     void drawFeats()
     {
-        label(std::format("歷練   {} 局       破卷   {} 局", profile_.runs, profile_.victories), 19, 839, 71, ink);
-        for (int i = 0; i < id(Feat::Count); ++i)
+        const auto list = currentFeats();
+        const int totalPages = pageCount();
+        if (page_ >= totalPages) page_ = 0;
+        const int earnedAll = profile_.achievedCount();
+        alignRight(std::format("百業 {} / {}    ·    閱歷永久 +{:.1f}%",
+            earnedAll, id(Feat::Count), profile_.masteryXpBonus() * 100.f), 17, 1180, 66, gold);
+        const int start = page_ * PerPage;
+        const int end = std::min(int(list.size()), start + PerPage);
+        for (int slot = 0; slot < end - start; ++slot)
         {
-            const auto box = UiGeometry::gridCell({98, 117, 1084, 465}, i, 2, 6, {14, 9});
+            const Feat featId = list[start + slot];
+            const int i = id(featId);
+            const auto box = UiGeometry::gridCell({98, 117, 1084, 465}, slot, 2, 6, {14, 9});
             const auto& feat = Feats[i];
-            const bool earned = profile_.achieved(Feat(i));
-            cardFill(box, earned ? Color{65, 61, 39, 226} : panelFill);
-            const auto hero = heroReward(Feat(i));
-            if (hero != Hero::Count) drawImage("head", content_.heroes[id(hero)].head, {box.x + 10, box.y + 7, 52, 52});
-            else symbol(earned ? Icon::Victory : Icon::Seal, {box.x + 20, box.y + 17, 32, 32}, earned ? gold : muted);
-            label(feat.name, 19, box.x + 74, box.y + 9, earned ? gold : ink);
-            if (hero != Hero::Count)
-                label(std::format("解鎖 {}", Heroes[id(hero)].name), 16, box.x + 187, box.y + 12, context);
-            label(feat.description, 16, box.x + 74, box.y + 37, muted);
+            const bool earned = profile_.achieved(featId);
+            const bool secret = feat.hidden();
+            cardFill(box, earned ? (secret ? Color{60, 48, 66, 230} : Color{65, 61, 39, 226}) : panelFill);
+            const auto rewardHero = heroReward(featId);
+            Hero portraitHero = rewardHero;
+            if (portraitHero == Hero::Count && feat.group == FeatGroup::Heroes)
+                portraitHero = Hero((i - id(Feat::HeroWandererWin)) / 2);
+            const bool maskPortrait = portraitHero != Hero::Count && Heroes[id(portraitHero)].hidden
+                && !profile_.unlocked(portraitHero);
+            if (portraitHero != Hero::Count && (!secret || earned))
+            {
+                const UiRect pic{box.x + 10, box.y + 7, 52, 52};
+                drawImage("head", content_.heroes[id(portraitHero)].head, pic);
+                if (maskPortrait)
+                {
+                    cardFill(pic, {12, 16, 18, 185});
+                    symbol(Icon::Lock, {pic.x + 17, pic.y + 17, 18, 18}, exclusive);
+                }
+            }
+            else if (secret)
+                symbol(earned ? Icon::Ultimate : Icon::Lock, {box.x + 20, box.y + 17, 32, 32}, earned ? exclusive : muted);
+            else
+                symbol(earned ? Icon::Victory : Icon::Seal, {box.x + 20, box.y + 17, 32, 32}, earned ? gold : muted);
+
+            if (maskPortrait && feat.group == FeatGroup::Heroes)
+            {
+                label("隱藏俠客列傳", 19, box.x + 74, box.y + 8, muted);
+                label("解鎖對應隱藏俠客後揭曉。", 15, box.x + 74, box.y + 36, muted, 328);
+            }
+            else if (secret && !earned)
+            {
+                label(std::format("秘聞  {:02}", start + slot + 1), 19, box.x + 74, box.y + 8, exclusive);
+                if (rewardHero != Hero::Count)
+                    label("解鎖 隱藏俠客", 15, box.x + 190, box.y + 11, context);
+                label(feat.clue, 15, box.x + 74, box.y + 36, ink, 328);
+            }
+            else
+            {
+                label(feat.name, 19, box.x + 74, box.y + 8, earned ? (secret ? exclusive : gold) : ink);
+                if (rewardHero != Hero::Count)
+                    label(std::format("解鎖 {}", Heroes[id(rewardHero)].name), 15, box.x + 190, box.y + 11, context);
+                label(secret && earned && *feat.flavor ? feat.flavor : feat.description,
+                    15, box.x + 74, box.y + 36, secret && earned ? ink : muted, 328);
+            }
             const auto count = profile_.feats[i];
-            centered(earned ? "已達成" : std::format("{} / {}", count, feat.goal), 16,
+            const bool hiddenCard = (secret && !earned) || (maskPortrait && feat.group == FeatGroup::Heroes);
+            centered(earned ? "已達成" : hiddenCard ? "未揭曉" : std::format("{} / {}", count, feat.goal), 16,
                 {box.x + 403, box.y + 9, 112, 27}, earned ? positive : muted);
-            meter({box.x + 410, box.y + 43, 98, 5}, float(count) / feat.goal, gold);
+            meter({box.x + 410, box.y + 43, 98, 5}, earned ? 1.f : hiddenCard ? 0.f : float(count) / feat.goal,
+                secret ? exclusive : gold);
         }
-        label("每項成就首次達成時獎勵 25 悟性。離開秘境後自動結算。", 17, 100, 625, muted);
+        if (totalPages > 1)
+            centered(std::format("{} / {}", page_ + 1, totalPages), 18, {752, 610, 90, 48}, ink);
+        label("每項成就永久提升 0.5% 閱歷；常規獎勵 25 悟性，秘錄獎勵 35 悟性並可解鎖隱藏俠客。",
+            16, 100, 624, muted, 590);
     }
 
     void drawDeeds() const
     {
         const auto& legacy = profile_.legacy;
-        label(std::format("尋回珍寶   {} / {}",std::popcount(unsigned(legacy.deeds)),id(Deed::Count)),19,981,71,exclusive);
+        alignRight(std::format("尋回珍寶   {} / {}", std::popcount(unsigned(legacy.deeds)), id(Deed::Count)),
+            18, 1180, 66, exclusive);
         for (int i = 0; i < id(Deed::Count); ++i)
         {
             const auto box = UiGeometry::gridCell({98,117,1084,465},i,2,3,{14,12});
@@ -593,8 +726,8 @@ private:
                 label("未解鎖的珍寶",16,box.x+129,box.y+107,muted);
             }
         }
-        label(std::format("每項隱藏成就獎勵 {} 悟性。解鎖的珍寶從下一局起可在藏寶匣中找到。",DeedReward),
-            17,100,625,muted);
+        label(std::format("每項珍寶秘聞獎勵 {} 悟性。解鎖的珍寶從下一局起可在藏寶匣中找到。",DeedReward),
+            16,100,624,muted);
     }
 
     Table<Source, UiRegion*> sites_{};
@@ -699,7 +832,7 @@ private:
     {
         popupSurface({72, 34, 1136, 652});
         if (guide_) drawGuide();
-        else if (hidden_) drawDeeds();
+        else if (tab_ == DeedsTab) drawDeeds();
         else drawFeats();
     }
 };
@@ -816,9 +949,13 @@ private:
         for (int i = 0; i < id(Feat::Count); ++i)
         {
             if (!reward_.achieved[i]) continue;
+            const auto& feat = Feats[i];
             const auto hero = heroReward(Feat(i));
-            gains_.push_back({Icon::Victory,Feats[i].name,hero == Hero::Count ? "成就   +25" :
-                std::format("解鎖 {}   +25",Heroes[id(hero)].name),gold});
+            const int pts = feat.rewardInsight();
+            gains_.push_back({feat.hidden() ? Icon::Ultimate : Icon::Victory, feat.name,
+                hero == Hero::Count ? std::format("{}   +{}", feat.hidden() ? "秘錄" : "成就", pts)
+                : std::format("解鎖 {}   +{}", Heroes[id(hero)].name, pts),
+                feat.hidden() ? exclusive : gold});
         }
     }
 
@@ -1011,6 +1148,7 @@ UiTask<> run(UiFlow& ui)
         {
             start.legacy = profile->legacy;
             start.studies = profile->studies();
+            start.masteryCount = profile->achievedCount();
             Game game(start, profile->perks, *content, links);
             co_await play(ui, game, assets, budget);
             audio->playMusic(HubMusic);

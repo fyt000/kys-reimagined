@@ -214,7 +214,7 @@ int run(int argc, char** argv)
     if (!pressure->count()) options.pressure = profile.pressure;
     if (!options.seconds) options.seconds = Stages[options.stage].seconds + 90;
     Expedition start{Hero(options.hero), Stage(options.stage), Tier(options.tier), options.seed,
-        profile.selectedPage(), profile.legacy, profile.studies(), options.pressure};
+        profile.selectedPage(), profile.legacy, profile.studies(), options.pressure, profile.achievedCount()};
     start.studies.heroes[options.hero] = true;
     start.studies.stages[options.stage] = true;
     if (options.allStudies)

@@ -137,7 +137,8 @@ EquipmentLink parseEquipment(const YAML::Node& entry, std::uint64_t& nextRule)
 
 bool TechniqueLink::unlocked(const Build& build) const
 {
-    return build.rank(art) >= rank && (partner == Art::Count || build.rank(partner)) &&
+    const int needed = build.hero() == Hero::Scholar ? std::max(1, rank - 1) : rank;
+    return build.rank(art) >= needed && (partner == Art::Count || build.rank(partner)) &&
         (inner == InnerSkill::Count || build.rank(inner)) && (form == Form::None || build.form(art) == form) &&
         (!mastery || build.evolved(art));
 }

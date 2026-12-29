@@ -330,6 +330,7 @@ bool Game::reroll()
 {
     if (!offer_ || !fight_.build.canReroll(*offer_)) return false;
     fight_.build.reroll(fight_.random, *offer_);
+    ++fight_.record.rerollsUsed;
     return true;
 }
 
@@ -366,7 +367,11 @@ void Game::choose(int card)
         ++finds.acquired;
         if (source != Source::Shrine) notify(Notice::Equipped);
     }
-    if (choice.gift == Gift::Temper) notify(Notice::Tempered);
+    if (choice.gift == Gift::Temper)
+    {
+        ++f.record.tempers;
+        notify(Notice::Tempered);
+    }
     if (choice.gift == Gift::Form)
     {
         ++finds.forms;
@@ -394,6 +399,7 @@ void Game::choose(int card)
 
 void Game::retreat()
 {
+    fight_.syncRecord();
     outcome_ = Outcome::Retreat;
 }
 
@@ -418,7 +424,7 @@ void Game::move(Input input)
         p.previousStride = p.stride = 0;
         return;
     }
-    const Pointf velocity = p.heading * ((p.dash ? 752.f : moveSpeed(f, *p.unit, f.build.stats().speed)) / TickRate);
+    const Pointf velocity = p.heading * ((p.dash ? 752.f : moveSpeed(f, *p.unit, f.build.stats().speed) * f.heroMoveMultiplier()) / TickRate);
     if (p.dash)
     {
         if (p.dash % 2 == 0) f.show(Visual::Dash, p.position, p.casting, 0, 12, p.heading);
@@ -962,65 +968,84 @@ void Game::fatalities()
 {
     auto& f = fight_;
     auto& enemies = f.crowd.enemies;
-    explosions_.clear();
-    int waves{};
-    int fallenCaptain{};
-    for (auto& e : enemies)
+    for (;;)
     {
-        if (e.unit->vitals.hp > 0)
+        explosions_.clear();
+        venomBursts_.clear();
+        int waves{};
+        int warcries{};
+        int fallenCaptain{};
+        for (auto& e : enemies)
         {
-            if (fallenCaptain && fallenCaptain == e.post.captain) f.rout(e);
-            continue;
+            if (e.unit->vitals.hp > 0)
+            {
+                if (fallenCaptain && fallenCaptain == e.post.captain) f.rout(e);
+                continue;
+            }
+            if (e.captain()) fallenCaptain = e.serial;
+            ++f.record.kills;
+            if (e.diedPoisoned)
+            {
+                ++f.record.venomKills;
+                if (f.expedition.hero == Hero::Healer)
+                {
+                    venomBursts_.push_back(e.position);
+                    f.onHealerVenomKill();
+                }
+            }
+            if (f.expedition.hero == Hero::Beggar && f.onBeggarKill()) ++warcries;
+            f.knockAway(e);
+            if (!e.pursuer && (e.kind != Kind::Echo || e.serial % 4 == 0))
+                f.drop(e.position, Loot::Jade, e.strong() ? 16 : e.kind == Kind::Guard ? 3 : 1);
+            if (e.kind == Kind::Boss)
+            {
+                f.onStrongKill();
+                f.record.halfHpBossKill = f.player.unit->vitals.hp * 2 < f.build.stats().life;
+                f.syncRecord();
+                outcome_ = Outcome::Victory;
+                continue;
+            }
+            if (e.kind == Kind::Keeper)
+            {
+                f.record.recovered = true;
+                f.record.finds.earlyPage = f.frame < ticks(ChampionInterval);
+                f.record.treasure += 22;
+                notify(Notice::Page);
+            }
+            if (e.kind == Kind::Champion)
+            {
+                ++f.record.champions;
+                f.onStrongKill();
+                if (f.record.champions % 2) ++pendingEquipment_;
+                else ++pendingChests_;
+                absorb();
+                notify(Notice::ChampionDown);
+            }
+            if (e.kind == Kind::Duelist) ++trial_.progress;
+            if (e.strong() && f.build.has(Trait::Duelist)) f.restore(12);
+            if (e.diedPoisoned && f.build.pieces(Suit::Venom) == 3) f.spill(e.position, Art::Venom);
+            if (e.chilled() && f.build.has(Relic::IceWine)) f.spill(e.position, Art::Flames);
+            if (f.build.has(Relic::Signet) && f.record.kills % 40 == 0) ++waves;
+            if (f.build.has(Relic::Blade) && f.record.kills % 20 == 0) f.restore(3);
+            if (f.build.has(Relic::Fire) && f.record.kills % 5 == 0) explosions_.push_back(e.position);
+            if (e.pursuer || e.kind == Kind::Echo || e.kind == Kind::Champion || e.kind == Kind::Duelist) continue;
+            const int roll = f.random.nextInt(ChessRngStream::Shop, 10000);
+            if (e.strong() || roll < 10 * f.build.stats().fortune) f.drop(e.position, Loot::Chest, 1);
+            else if (roll < 29) f.drop(e.position, Loot::Magnet, 1);
+            else if (roll < 76) f.drop(e.position, Loot::Medicine, 14);
+            else if (roll < 180) f.drop(e.position, Loot::Coin, 2);
         }
-        if (e.captain()) fallenCaptain = e.serial;
-        ++f.record.kills;
-        f.knockAway(e);
-        if (!e.pursuer && (e.kind != Kind::Echo || e.serial % 4 == 0))
-            f.drop(e.position, Loot::Jade, e.strong() ? 16 : e.kind == Kind::Guard ? 3 : 1);
-        if (e.kind == Kind::Boss)
-        {
-            outcome_ = Outcome::Victory;
-            continue;
-        }
-        if (e.kind == Kind::Keeper)
-        {
-            f.record.recovered = true;
-            f.record.finds.earlyPage = f.frame < ticks(ChampionInterval);
-            f.record.treasure += 22;
-            notify(Notice::Page);
-        }
-        if (e.kind == Kind::Champion)
-        {
-            ++f.record.champions;
-            if (f.record.champions % 2) ++pendingEquipment_;
-            else ++pendingChests_;
-            absorb();
-            notify(Notice::ChampionDown);
-        }
-        if (e.kind == Kind::Duelist) ++trial_.progress;
-        if (e.strong() && f.build.has(Trait::Duelist)) f.restore(12);
-        if (e.diedPoisoned && f.build.pieces(Suit::Venom) == 3) f.spill(e.position, Art::Venom);
-        if (e.chilled() && f.build.has(Relic::IceWine)) f.spill(e.position, Art::Flames);
-        if (f.build.has(Relic::Signet) && f.record.kills % 40 == 0) ++waves;
-        if (f.build.has(Relic::Blade) && f.record.kills % 20 == 0) f.restore(3);
-        if (f.build.has(Relic::Fire) && f.record.kills % 5 == 0) explosions_.push_back(e.position);
-        if (e.pursuer || e.kind == Kind::Echo || e.kind == Kind::Champion || e.kind == Kind::Duelist) continue;
-        const int roll = f.random.nextInt(ChessRngStream::Shop, 10000);
-        if (e.strong() || roll < 10 * f.build.stats().fortune) f.drop(e.position, Loot::Chest, 1);
-        else if (roll < 29) f.drop(e.position, Loot::Magnet, 1);
-        else if (roll < 76) f.drop(e.position, Loot::Medicine, 14);
-        else if (roll < 180) f.drop(e.position, Loot::Coin, 2);
-    }
-    std::erase_if(enemies, [&](const Enemy& e) {
-        if (e.unit->vitals.hp > 0) return false;
-        f.battle.retire(*e.unit);
-        return true;
-    });
-    if (waves || !explosions_.empty())
-    {
+        std::erase_if(enemies, [&](const Enemy& e) {
+            if (e.unit->vitals.hp > 0) return false;
+            f.battle.retire(*e.unit);
+            return true;
+        });
+        if (!waves && explosions_.empty() && venomBursts_.empty() && !warcries) break;
         f.crowd.index(f.player.position);
         for (int i = 0; i < waves; ++i) f.shockwave();
         for (auto center : explosions_) f.explode(center);
+        for (auto center : venomBursts_) f.healerVenomSpread(center);
+        for (int i = 0; i < warcries; ++i) f.beggarWarcry();
     }
 }
 
@@ -1206,8 +1231,10 @@ void Game::tick(Input input)
         f.record.finds.revived = true;
         notify(Notice::Revived);
     }
+    if (f.player.lastWound == f.frame && bossArrived()) f.record.bossWounded = true;
     if (f.player.unit->vitals.hp <= 0)
     {
+        f.syncRecord();
         outcome_ = Outcome::Defeat;
         return;
     }

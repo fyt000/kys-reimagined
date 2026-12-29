@@ -52,7 +52,10 @@ class Build
 {
 public:
     Build(Hero hero, const Table<Perk, int>& perks, Stage page = Stage::Count, const Legacy& legacy = {},
-        Studies studies = {});
+        Studies studies = {}, int masteryCount = 0);
+    Hero hero() const { return hero_; }
+    void setActiveLinks(int count);
+    int activeLinks() const { return activeLinks_; }
     int rank(Art art) const { return arts_[id(art)]; }
     int rank(InnerSkill inner) const { return innerSkills_[id(inner)]; }
     bool has(Relic relic) const { return relics_[id(relic)]; }
@@ -108,6 +111,8 @@ private:
     Table<Trait, bool> available_{};
     int rerolls_{};
     int growth_{};
+    int masteryCount_{};
+    int activeLinks_{};
     Attributes stats_{};
     void recalculate();
     Offer generate(ChessRunRandom& rng, Source source, const Offer* previous) const;

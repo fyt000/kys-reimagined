@@ -15,8 +15,8 @@ int learned(const auto& levels)
 }
 }
 
-Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy& legacy, Studies studies) :
-    hero_(hero), page_(page), studies_(studies), perks_(perks)
+Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy& legacy, Studies studies, int masteryCount) :
+    hero_(hero), page_(page), studies_(studies), perks_(perks), masteryCount_(masteryCount)
 {
     for (int i = 0; i < id(Slot::Count); ++i) outfit_[i] = legacy.equipped(Slot(i));
     collected_ = legacy.collected();
@@ -24,8 +24,15 @@ Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy&
     for (int i = 0; i < id(Trait::Count); ++i) available_[i] = legacy.knows(Trait(i));
     for (int i = 0; i < id(Relic::Count); ++i) unlocked_[i] = legacy.unlocked(Relic(i));
     arts_[id(Heroes[id(hero)].start)] = 1;
-    rerolls_ = 2 + (hero == Hero::Wanderer) + perks[id(Perk::Destiny)];
+    rerolls_ = 2 + (hero == Hero::Wanderer) + 2 * (hero == Hero::Trickster) + perks[id(Perk::Destiny)];
     recalculate();
+}
+
+void Build::setActiveLinks(int count)
+{
+    if (activeLinks_ == count) return;
+    activeLinks_ = count;
+    if (hero_ == Hero::Scholar) recalculate();
 }
 
 bool Build::matches(Art art, InnerSkill inner) const
@@ -53,7 +60,8 @@ InnerSkill Build::partner(Art art) const
 bool Build::harmonious(Art art) const
 {
     const auto& harmony = Harmonies[id(art)];
-    return rank(art) >= FormRank && rank(harmony.inner) && studies_.allows(harmony.need);
+    const int needed = hero_ == Hero::Scholar ? FormRank - 1 : FormRank;
+    return rank(art) >= needed && rank(harmony.inner) && studies_.allows(harmony.need);
 }
 
 bool Build::evolved(Art art) const
@@ -124,22 +132,31 @@ void Build::recalculate()
     const auto hero = [this](Hero h) { return int(h == hero_); };
     stats_ = {
         .life = 110 + perks_[id(Perk::Vigor)] * 8 + 26 * rank(InnerSkill::Vitality)
-            + 45 * has(Relic::Jade) + 40 * hero(Hero::Beggar),
+            + 45 * has(Relic::Jade) + 40 * hero(Hero::Beggar)
+            + 35 * hero(Hero::Simpleton) + 25 * hero(Hero::Outcast),
         .speed = 195.f * (1.f + .12f * rank(InnerSkill::Step) + .03f * perks_[id(Perk::Footwork)]
-            + .08f * hero(Hero::Swordsman) + .12f * hero(Hero::Maiden)),
+            + .08f * hero(Hero::Swordsman) + .12f * hero(Hero::Maiden)
+            + .10f * hero(Hero::Imp) + .16f * hero(Hero::Invincible)),
         .power = 1.f + growth_ * .05f + .18f * rank(InnerSkill::Force)
-            + .04f * perks_[id(Perk::Might)] + .18f * hero(Hero::Beggar),
-        .rate = 1.f + .16f * rank(InnerSkill::Haste) + .18f * hero(Hero::Swordsman),
-        .size = 1.f + .15f * rank(InnerSkill::Reach) + .25f * hero(Hero::Fox) + .2f * hero(Hero::Master),
+            + .04f * perks_[id(Perk::Might)] + .18f * hero(Hero::Beggar)
+            + .08f * (evolvedCount() + activeLinks_) * hero(Hero::Scholar),
+        .rate = 1.f + .16f * rank(InnerSkill::Haste) + .18f * hero(Hero::Swordsman)
+            + .22f * hero(Hero::Invincible),
+        .size = 1.f + .15f * rank(InnerSkill::Reach) + .25f * hero(Hero::Fox) + .2f * hero(Hero::Master)
+            + .15f * hero(Hero::Scholar),
         .experience = 1.f + .18f * rank(InnerSkill::Insight) + .04f * perks_[id(Perk::Learning)]
-            + .2f * hero(Hero::Wanderer),
-        .protection = .12f * rank(InnerSkill::Tenacity) + .2f * has(Relic::Robe) + .25f * hero(Hero::Master),
+            + .2f * hero(Hero::Wanderer) + .15f * hero(Hero::Scholar) + masteryCount_ * FeatXpBonusStep,
+        .protection = .12f * rank(InnerSkill::Tenacity) + .2f * has(Relic::Robe) + .25f * hero(Hero::Master)
+            + .20f * hero(Hero::Monk) + .10f * hero(Hero::Simpleton),
         .magnet = 98.f + 56.f * rank(InnerSkill::Magnet) + 80.f * has(Relic::Pearl) + 45.f * hero(Hero::Prince),
-        .fortune = 1.f + .4f * rank(InnerSkill::Fortune),
-        .critical = 5 + 12 * rank(InnerSkill::Precision) + 10 * has(Relic::Needle) + 22 * hero(Hero::Maiden),
-        .regeneration = 3 * rank(InnerSkill::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer),
+        .fortune = 1.f + .4f * rank(InnerSkill::Fortune) + .45f * hero(Hero::Trickster),
+        .critical = 5 + 12 * rank(InnerSkill::Precision) + 10 * has(Relic::Needle) + 22 * hero(Hero::Maiden)
+            + 10 * hero(Hero::Outcast) + 30 * hero(Hero::Swordmaiden),
+        .regeneration = 3 * rank(InnerSkill::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer)
+            + 4 * hero(Hero::Monk),
         .bonus = rank(InnerSkill::Volley) + 2 * has(Relic::Bow) + hero(Hero::Prince),
-        .dashDelay = ticks(3.2f - .32f * rank(InnerSkill::Step) - .65f * hero(Hero::Fox) - .6f * has(Relic::Gourd)),
+        .dashDelay = ticks(3.2f - .32f * rank(InnerSkill::Step) - .65f * hero(Hero::Fox)
+            - .5f * hero(Hero::Imp) - .6f * has(Relic::Gourd)),
     };
     stats_.life += value(Gear::Crocodile) - 12*has(Trait::Swift);
     if (has(Trait::Smith))
@@ -169,6 +186,7 @@ void Build::recalculate()
     stats_.experience += .28f*has(Trait::Student);
     stats_.power += .12f*evolvedCount()*has(Trait::Scholar) - .1f*has(Trait::Student) - .12f*has(Trait::Volley);
     stats_.bonus += has(Trait::Volley);
+    if (hero_ == Hero::Swordmaiden) stats_.life = std::max(45, stats_.life / 2);
 }
 
 void Build::take(Choice choice)

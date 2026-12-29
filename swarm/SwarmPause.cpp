@@ -353,7 +353,8 @@ public:
         const auto& stage = Stages[id(f.expedition.stage)];
         const auto& hero = Heroes[id(f.expedition.hero)];
         addHint(*this, Strip, stage.name, stage.story, gold, "查看秘境進度")->onClick(progress);
-        addHint(*this, Portrait, hero.name, hero.trait, gold, "查看屬性與戰況")->onClick(stats);
+        addHint(*this, Portrait, hero.name,
+            std::format("{}\n【{}】{}", hero.trait, hero.powerName, hero.powerDesc), gold, "查看屬性與戰況")->onClick(stats);
         for (int i = 0; i < int(kit_.size()); ++i)
         {
             const auto section = Section(i);
