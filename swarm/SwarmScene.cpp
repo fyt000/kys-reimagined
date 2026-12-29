@@ -7,6 +7,7 @@
 #include "ChessContentLoader.h"
 #include "SwarmCatalog.h"
 #include "ChessUiCommon.h"
+#include "ExternalJsonFileTransfer.h"
 #include "GameSave.h"
 #include "GameUtil.h"
 #include "ScenePreloader.h"
@@ -64,7 +65,58 @@ void fill(UiRect box, Color color)
     UIRenderer::getInstance()->fillColor(color, box.x, box.y, box.w, box.h);
 }
 
-enum class Action { Start, Train, Feats, Guide, Pages, Outfit, Stories, Back };
+enum class Action { Start, Train, Feats, Guide, Pages, Outfit, Stories, Export, Import, Back };
+
+UiTask<> transferProfile(UiFlow& ui, Action action, Profile& profile, Expedition& selected)
+{
+    if (action == Action::Export)
+    {
+        const auto data = serializeProfile(profile);
+        if (data)
+        {
+            const auto result = co_await ExternalJsonFileTransfer::exportJson(
+                ui, "匯出群俠劫存檔", "swarm.json", *data);
+            if (result.status != ExternalJsonTransferStatus::Error) co_return;
+        }
+        co_await showChessMessage(ui, "無法匯出群俠劫存檔。", 22);
+        co_return;
+    }
+
+    const auto result = co_await ExternalJsonFileTransfer::importJson(ui, "匯入群俠劫存檔");
+    if (result.status == ExternalJsonTransferStatus::Cancelled) co_return;
+    if (!result.completed())
+    {
+        co_await showChessMessage(ui, "無法讀取所選檔案。", 22);
+        co_return;
+    }
+    const auto incoming = parseProfile(result.text);
+    if (!incoming)
+    {
+        co_await showChessMessage(ui, "群俠劫存檔格式錯誤或版本不相容。原進度已保留。", 22);
+        co_return;
+    }
+    ChessConfirmation prompt{
+        .title = "匯入群俠劫存檔",
+        .accept = "覆蓋進度",
+        .description = "匯入後將取代目前所有進度，無法復原。建議先匯出備份。",
+        .destructive = true,
+        .facts = {
+            {"目前歷練", std::to_string(profile.runs)}, {"匯入歷練", std::to_string(incoming->runs)},
+            {"目前破卷", std::to_string(profile.victories)}, {"匯入破卷", std::to_string(incoming->victories)},
+            {"目前悟性", std::to_string(profile.insight)}, {"匯入悟性", std::to_string(incoming->insight)}
+        }
+    };
+    if (!co_await confirmChessAction(ui, std::move(prompt))) co_return;
+    if (!persist(*incoming))
+    {
+        co_await showChessMessage(ui, "無法寫入存檔。原進度已保留。", 22);
+        co_return;
+    }
+    profile = *incoming;
+    if (!profile.unlocked(selected.hero)) selected.hero = {};
+    if (!profile.unlocked(selected.stage)) selected.stage = {};
+    co_await showChessMessage(ui, "已匯入群俠劫存檔。", 22);
+}
 
 class Hub final : public UiScreen<Action>
 {
@@ -104,9 +156,15 @@ public:
             tiers_[i] = button;
             button->onClick([this, i] { selected_.tier = Tier(i); inspected_.reset(); });
         }
+        int navX = 472;
+        const auto navCell = [&](int width = 79) {
+            const UiRect cell{navX, 30, width, 44};
+            navX += width + 4;
+            return cell;
+        };
         for (int i = 0; i < int(actions_.size()); ++i)
         {
-            auto* button = addChild<Button>(Nav[i].title, UiRect{515 + i*103, 30, 96, 44}, 17, false, Nav[i].icon);
+            auto* button = addChild<Button>(Nav[i].title, navCell(Nav[i].action == Action::Stories ? 98 : 79), 17, false, Nav[i].icon);
             button->onClick(resultAction(Nav[i].action));
             actions_[i] = button;
         }
@@ -119,7 +177,7 @@ public:
         onBack(resultAction(Action::Back));
         addChild<Button>("離開", UiRect{52, 615, 116, 50}, 18, false, Icon::Close)->onClick(resultAction(Action::Back));
 #endif
-        addChild<Button>("設定", UiRect{1133, 30, 96, 44}, 17, false, Icon::Sliders)
+        addChild<Button>("設定", navCell(), 17, false, Icon::Sliders)
             ->onClick([](UiFlow ui) { return showSystemSettings(ui, SettingsMode::Swarm); });
         auto* enter = addChild<Button>("踏入畫卷", UiRect{984, 607, 240, 66}, 23, true, Icon::Sword);
         enter->onClick(resultAction(Action::Start));
@@ -134,7 +192,9 @@ private:
         NavItem{Action::Pages, Icon::Book, "殘卷", "各境藏著一頁天書。每局可攜帶一卷，獲得特殊招式。"},
         NavItem{Action::Train, Icon::Cultivation, "修煉", "以悟性提升根基，或招引更多墨影，換取更高報酬。"},
         NavItem{Action::Feats, Icon::Victory, "成就", "查看挑戰進度。達成成就，解鎖俠客並獲得悟性。"},
-        NavItem{Action::Guide, Icon::Help, "玩法", "查看操作、奇遇、試煉與絕學搭配。"}
+        NavItem{Action::Guide, Icon::Help, "玩法", "查看操作、奇遇、試煉與絕學搭配。"},
+        NavItem{Action::Export, Icon::Save, "匯出", "將目前進度備份為 JSON 存檔。"},
+        NavItem{Action::Import, Icon::Load, "匯入", "從 JSON 存檔還原進度，確認後才會覆蓋。"}
     };
     const Catalog& content_;
     const Profile& profile_;
@@ -380,12 +440,12 @@ private:
         label("S W A R M", 20, 218, 50, ink);
         label("擊敗夢主或分局通過本境三派試煉，即可開啟下一境。", 17, 41, 87, ink);
         // The navigation crosses the moon, the brightest part of the painting.
-        constexpr UiRect navigation{371, 22, 873, 60};
+        constexpr UiRect navigation{334, 22, 910, 60};
         panel(navigation);
         panel(navigation, canvasScrim);
-        symbol(Icon::Spark, {389, 40, 24, 24});
-        label(std::to_string(profile_.insight), 20, 424, 42, gold);
-        fill({499, 35, 1, 34}, line);
+        symbol(Icon::Spark, {352, 40, 24, 24});
+        label(std::to_string(profile_.insight), 20, 387, 42, gold);
+        fill({462, 35, 1, 34}, line);
         drawHero();
         drawStages();
         panel(36, 589, 1208, 103);
@@ -1080,6 +1140,12 @@ UiTask<> run(UiFlow& ui)
     {
         const auto action = co_await ui.run(hub);
         if (action == Action::Back) co_return;
+        if (action == Action::Export || action == Action::Import)
+        {
+            auto preview = ui.openWithoutInput(hub);
+            co_await transferProfile(ui, action, *profile, start);
+            continue;
+        }
         if (action == Action::Outfit || action == Action::Stories)
         {
             auto preview = ui.openWithoutInput(hub);

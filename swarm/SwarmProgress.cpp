@@ -346,6 +346,11 @@ std::optional<Profile> loadProfile(const std::filesystem::path& path)
     std::ifstream input(path, std::ios::binary);
     if (!input) return std::nullopt;
     const std::string data(std::istreambuf_iterator<char>(input), {});
+    return parseProfile(data);
+}
+
+std::optional<Profile> parseProfile(std::string_view data)
+{
     Profile profile;
     // A shorter JSON array leaves missing entries untouched. Distinguish them from valid zeroes.
     const auto prepare = [](auto& value) {
@@ -398,18 +403,25 @@ std::optional<Profile> loadProfile(const std::filesystem::path& path)
     return profile;
 }
 
-bool saveProfile(const std::filesystem::path& path, const Profile& profile)
+std::optional<std::string> serializeProfile(const Profile& profile)
 {
     assert(profile.valid());
     std::string data;
-    if (glz::write<glz::opts{.prettify = true}>(profile, data)) return false;
+    if (glz::write<glz::opts{.prettify = true}>(profile, data)) return std::nullopt;
+    return data;
+}
+
+bool saveProfile(const std::filesystem::path& path, const Profile& profile)
+{
+    const auto data = serializeProfile(profile);
+    if (!data) return false;
     std::error_code error;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), error);
     if (error) return false;
     auto temporary = path;
     temporary += ".tmp";
     std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-    file.write(data.data(), static_cast<std::streamsize>(data.size()));
+    file.write(data->data(), static_cast<std::streamsize>(data->size()));
     file.close();
     if (!file) return false;
     std::filesystem::rename(temporary, path, error);

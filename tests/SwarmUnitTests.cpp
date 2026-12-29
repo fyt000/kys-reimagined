@@ -1321,6 +1321,15 @@ TEST_CASE("Swarm profiles carry discoveries, one-time awards and training across
     }
     CHECK(loaded->unlocked(Hero::Master));
     CHECK(loaded->pageCount() == id(Stage::Count));
+    const auto exported = serializeProfile(*loaded);
+    REQUIRE(exported);
+    const auto imported = parseProfile(*exported);
+    REQUIRE(imported);
+    CHECK(serializeProfile(*imported) == exported);
+    CHECK_FALSE(parseProfile(""));
+    CHECK_FALSE(parseProfile("{}"));
+    CHECK_FALSE(parseProfile(*exported + "garbage"));
+    CHECK_FALSE(parseProfile(exported->substr(0, exported->size() / 2)));
     loaded->perks[0] = -1;
     CHECK_FALSE(loaded->valid());
     std::string saved;

@@ -4,6 +4,8 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace KysChess::Swarm
 {
@@ -126,6 +128,9 @@ struct Profile
     Reward settle(const Expedition& expedition, Outcome outcome, const Record& record);
     bool valid() const;
 };
+
+std::optional<Profile> parseProfile(std::string_view data);
+std::optional<std::string> serializeProfile(const Profile& profile);
 
 // A missing file is a new profile. An unreadable or incompatible file must never be overwritten.
 std::optional<Profile> loadProfile(const std::filesystem::path& path);
