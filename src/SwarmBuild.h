@@ -66,7 +66,8 @@ public:
     int largestSet() const;
     void remove(Slot slot);
     bool evolved(Art art) const;
-    int masteryRank() const { return page_ == Stage::Palace ? ArtMax - 1 : ArtMax; }
+    static constexpr int masteryRank(Stage page) { return page == Stage::Palace ? ArtMax - 1 : ArtMax; }
+    int masteryRank() const { return masteryRank(page_); }
     int artCount() const;
     int manualCount() const;
     int relicCount() const;

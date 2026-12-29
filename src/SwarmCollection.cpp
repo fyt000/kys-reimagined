@@ -300,8 +300,7 @@ private:
 class Pack final : public UiScreen<Slot>
 {
 public:
-    Pack(const Game& game, const ChessGameContent& content) :
-        UiScreen(UiLayer::Dialog), game_(game), content_(content)
+    Pack(const Game& game, const ChessGameContent& content) : game_(game), content_(content)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
         onBack(resultAction(Slot::Count));
@@ -350,7 +349,7 @@ private:
         const auto& f = game_.fight();
         const auto& build = f.build;
         const auto& legacy = f.expedition.legacy;
-        popupSurface(Sheet);
+        inspectionSurface(Sheet);
         symbol(Icon::TagEquipment,{94,65,30,30});
         label("隨身行裝",28,138,65,gold);
         label("寄出後立即卸下。結算時入庫，戰敗也能帶回。",16,301,74,ink);
@@ -418,13 +417,9 @@ private:
             label(std::format("{} / {}",game_.progress(Quest(quest)),task.target),17,1088,471,ink);
             label(task.text,16,734,503,ink,443);
         }
-        const int stage = id(f.expedition.stage);
         divider(95,546,1090);
         symbol(Icon::Ultimate,{96,567,23,23},exclusive);
-        const auto& tale = Secrets[stage];
-        const auto hint = f.record.finds.shrine ? tale.name : f.world.shrineOpen() ? "無名祠已現，循粉色標記尋訪" :
-            legacy.knows(f.expedition.stage) ? tale.answer : tale.rumor;
-        label(std::format("本境隱聞   ·   {}",hint),18,130,570,exclusive,955);
+        label(std::format("本境隱聞   ·   {}",secretHint(f)),18,130,570,exclusive,955);
         std::string sent;
         for (int i = 0; i < id(Gear::Count); ++i)
             if (const int rank = f.record.finds.shipped[i])

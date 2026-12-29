@@ -316,8 +316,7 @@ void Game::choose(int card)
         const Art art = Art(choice.key);
         if (f.build.rank(art) >= FormRank && f.build.form(art) == Form::None)
         {
-            const auto stage = secretFor(art);
-            offer_ = f.build.formChoice(art, f.expedition.legacy.knows(stage) || (finds.shrine && stage == f.expedition.stage));
+            offer_ = f.build.formChoice(art, f.knowsHiddenForm(art));
             return;
         }
     }

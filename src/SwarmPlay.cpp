@@ -1,23 +1,25 @@
 #include "SwarmPlay.h"
 
 #include "Audio.h"
-#include "Button.h"
 #include "BattlePieceInspector.h"
 #include "ChessUiCommon.h"
 #include "GameUtil.h"
 #include "SwarmAssets.h"
 #include "SwarmChart.h"
+#include "SwarmChoices.h"
 #include "SwarmCollection.h"
 #include "SwarmGame.h"
+#include "SwarmInspection.h"
+#include "SwarmPause.h"
 #include "SwarmRenderer.h"
 #include "SwarmUi.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
+#include "UiRegion.h"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <span>
 
 namespace KysChess::Swarm
 {
@@ -25,522 +27,25 @@ namespace
 {
 using namespace ChessUiStyle;
 
-struct GiftText
-{
-    const char* category;
-    std::string name;
-    int icon;
-    std::string description;
-    std::string extra;
-    Color accent;
-};
-
-Icon formIcon(Art art, Form form)
-{
-    using enum Icon;
-    constexpr Table<Art, std::array<Icon,3>> icons{{
-        {{AttackFormRanged, HeavyStrike, AttackFormChain}},
-        {{RangedStrike, Duel, AttackFormRing}},
-        {{AttackFormFan, AttackFormChain, CameraFollow}},
-        {{AttackFormRing, Character, Formation}},
-        {{AttackFormRanged, AttackFormFan, Refresh}},
-        {{Armor, AttackFormRing, RangedStrike}},
-        {{Speed, HeavyStrike, AttackFormChain}},
-        {{AttackFormMelee, AttackFormFan, Duel}},
-        {{Cultivation, AttackFormRing, Armor}},
-        {{AttackFormRanged, AttackFormFan, Formation}},
-        {{AttackFormChain, Seal, AttackFormRing}},
-        {{AttackFormRing, HeavyStrike, Armor}}
-    }};
-    return icons[id(art)][id(form)-1];
-}
-
-GiftText describe(const ChessGameContent& content, const Build& build, Choice choice, Source source, bool linked)
-{
-    const auto join = linked ? " " : "\n可悟";
-    const int i = choice.key;
-    switch (choice.gift)
-    {
-    case Gift::Technique:
-    {
-        const Art art = Art(i);
-        const auto& spec = Arts[i];
-        const auto rank = build.rank(art);
-        const auto next = rank + choice.ranks;
-        const bool ready = build.rank(spec.pair) > 0;
-        const bool evolve = ready && next >= build.masteryRank();
-        const auto caption = evolve ? std::format("{} · {}", spec.ultimate, spec.bonus)
-            : std::format("{} 重配{}{}「{}」", build.masteryRank(), itemName(content, Manuals[id(spec.pair)].item), join, spec.ultimate);
-        return {evolve ? "悟出絕學" : rank ? "精進武學" : "新武學",
-            std::format("{}  {} 重", artName(content, art), next), spec.icon,
-            std::format("{}\n威力 {}  ·  間隔 {:.2f} 秒{}", spec.description, build.damage(art,next),
-                float(build.cooldown(art,next)) / TickRate, rank < FormRank && next >= FormRank ? "\n取得後可選招式分支" : ""),
-            caption, ready ? gold : context};
-    }
-    case Gift::Inner:
-    {
-        const Manual manual = Manual(i);
-        const auto rank = build.rank(manual);
-        const auto& spec = Manuals[i];
-        const auto match = std::ranges::find(Arts, manual, &ArtInfo::pair);
-        const auto art = Art(match - Arts.begin());
-        const bool evolve = !rank && build.rank(art) >= build.masteryRank();
-        return {evolve ? "悟出絕學" : rank ? "精進內功" : "新內功",
-            std::format("{}  {} 重", itemName(content, spec.item), rank + choice.ranks), spec.item,
-            spec.description, evolve ? std::format("{} · {}", match->ultimate, match->bonus)
-                : std::format("配 {} 重{}{}「{}」", build.masteryRank(), artName(content, art), join, match->ultimate),
-            build.rank(art) ? gold : positive};
-    }
-    case Gift::Treasure:
-        return {"珍寶", itemName(content, Relics[i].item), Relics[i].item, Relics[i].description,
-            "本局生效，最多可攜帶六件珍寶", exclusive};
-    case Gift::Gear:
-    case Gift::Temper:
-    {
-        const Piece next{Gear(i),choice.ranks};
-        const auto suit = suitOf(next.gear);
-        const auto slot = slotOf(next.gear);
-        const auto old = build.worn(slot);
-        const int pieces = build.pieces(suit) + int(!old || suitOf(old.gear) != suit);
-        const auto replace = old ? std::format("{}  {}",old.gear == next.gear ? "升級" : "替換",gearName(content,old)) : "穿戴至空欄";
-        return {choice.gift == Gift::Temper ? "淬鍊" : SlotNames[id(slot)], gearName(content,next), Equipment[i].item,
-            std::format("{}\n{}",gearEffect(next),replace),setBonus(suit,pieces),gradeTint(next.rank)};
-    }
-    case Gift::Trait:
-        return {TraitGroups[i/TraitPool], Traits[i].name, Traits[i].icon, Traits[i].effect,
-            "本局生效，同一層只能選一項", positive};
-    case Gift::Form:
-    {
-        const auto path = Form(choice.ranks);
-        const auto& info = formInfo(Art(i),path);
-        return {path == Form::Hidden ? "祕傳" : path == Form::First ? "第一式" : "第二式",
-            info.name, Arts[i].icon, info.effect, std::format("仍可配{}悟出「{}」",itemName(content,
-                Manuals[id(Arts[i].pair)].item),Arts[i].ultimate), path == Form::Hidden ? exclusive : path == Form::First ? context : gold};
-    }
-    case Gift::Heal:
-        return {"休養", "滿血再戰", 5, "立即回滿生命", "適合受傷時選用", positive};
-    case Gift::Power:
-        return {"淬鍊", "百尺竿頭", 85, "本局傷害 +5%", "可與其他增傷效果疊加", gold};
-    case Gift::Insight:
-        return {"收穫", "參禪入定", 194, "本局結算時增加 12 點基礎悟性", "可在局外用於長久修煉", gold};
-    case Gift::Challenge:
-        return {"迎戰", Trial{.source = source}.title(),
-            source == Source::Sword ? 114 : source == Source::Bell ? 175 : 69,
-            source == Source::Sword ? "在 22 秒內擊敗三名劍客，留意交錯的突進。" :
-            source == Source::Bell ? "在 13 秒內依次踏過三道發亮的鐘印，避開追身掌印。" :
-                "在 18 秒內守住陣地共 10 秒，其間墨影加速湧入。",
-            "成功可得寶匣，並吸取全場玉露", negative};
-    case Gift::Magnet:
-        return {"聚氣", "海納百川", 12, "吸取全場玉露，獲得散落的閱歷", "玉露越多，收益越高", context};
-    case Gift::Refresh:
-        return {"機緣", "另闢蹊徑", 23, "本局可額外重選兩次", "遇到不合心意的武學時使用", positive};
-    }
-    std::unreachable();
-}
-
-class Choices final : public UiScreen<int>
-{
-public:
-    Choices(const ChessGameContent& content, Game& game) : UiScreen(UiLayer::Dialog), game_(game), content_(content)
-    {
-        setFocusNavigation(UiFocusDirection::Spatial);
-        const auto& offer = *game.offer();
-        for (int i = 0; i < offer.count; ++i)
-        {
-            const auto box = UiGeometry::gridCell({122, 201, 1036, 316}, i, 3, 1, {16, 0});
-            cards_[i] = addChild<UiRegion>(box);
-            cards_[i]->onClick(resultAction(i));
-            onShortcut(SDL_Keycode(SDLK_1 + i), resultAction(i));
-        }
-        cards_[0]->focus();
-        if (offer.cards[0].gift == Gift::Gear)
-        {
-            addChild<Button>("保留原裝  ·  基礎悟性 +8", UiRect{499,541,282,44}, 17, false, Icon::Armor)
-                ->onClick(resultAction(3));
-            onShortcut(SDLK_4,resultAction(3));
-        }
-        reroll_ = addChild<Button>("", UiRect{878, 541, 280, 44}, 18, false, Icon::Refresh);
-        reroll_->onClick([this] { game_.reroll(); });
-        onShortcut(SDLK_R, [this] { game_.reroll(); });
-        onBack(resultAction(-1));
-        addChild<Button>("行囊", UiRect{122, 541, 180, 44}, 17, false, Icon::Bag)->onClick(resultAction(-1));
-    }
-
-private:
-    Game& game_;
-    const ChessGameContent& content_;
-    std::array<UiRegion*, 3> cards_{};
-    Button* reroll_{};
-
-    void layout() override
-    {
-        const auto& build = game_.fight().build;
-        reroll_->setEnabled(build.canReroll(*game_.offer()));
-        reroll_->text = std::format("重選   R    × {}", build.rerolls());
-    }
-
-    void draw() override
-    {
-        const auto& f = game_.fight();
-        const auto& offer = *game_.offer();
-        std::array<std::vector<const TechniqueLink*>, 3> unlocks;
-        int inspected = -1;
-        for (int i = 0; i < offer.count; ++i)
-        {
-            const auto state = cards_[i]->interaction();
-            if (state.hovered || (state.focused && inspected == -1)) inspected = i;
-            const auto choice = offer.cards[i];
-            if (choice.gift != Gift::Technique && choice.gift != Gift::Inner && choice.gift != Gift::Form) continue;
-            auto next = f.build;
-            next.take(choice);
-            for (const auto& link : f.techniques())
-                if (link.unlocked(next) && !link.unlocked(f.build)) unlocks[i].push_back(&link);
-        }
-        const auto learn = inspected < 0 ? std::span<const TechniqueLink* const>{} :
-            std::span<const TechniqueLink* const>{unlocks[inspected]};
-        popupSurface({94, 110, 1092, learn.size() > 1 ? 586 : 500});
-        const auto& style = siteStyle(offer.source);
-        const auto first = offer.cards[0];
-        const bool branch = first.gift == Gift::Form;
-        const bool trait = first.gift == Gift::Trait;
-        if (branch) asset("item",Arts[first.key].icon,{124,138,44,44});
-        else if (trait) symbol(Icon::TagTalentEquipment, {124,138,44,44},positive);
-        else siteBadge(offer.source, {124, 138, 44, 44});
-        label(branch ? "招式分支" : trait ? "選擇特質" : siteName(offer.source), 28, 183, 146, ink);
-        label(branch ? artName(content_,Art(first.key)) : std::format("{} 級", f.player.level), 18, 334, 154, muted);
-        const auto counter = [](int x, Icon icon, int count, int limit, Color color) {
-            symbol(icon, {x, 149, 25, 25}, color);
-            label(std::format("{} / {}", count,limit), 17, x+34, 154, ink);
-        };
-        counter(644, Icon::Sword, f.build.artCount(), ArtLimit, gold);
-        counter(758, Icon::Book, f.build.manualCount(), ManualLimit, context);
-        counter(872, Icon::Bag, f.build.relicCount(), RelicLimit, exclusive);
-        counter(991, Icon::Cultivation, f.player.unit->vitals.hp, f.build.stats().life, positive);
-        const ArtInfo* inspect{};
-        for (int i = 0; i < offer.count; ++i)
-        {
-            const auto box = cards_[i]->bounds();
-            const auto state = cards_[i]->interaction();
-            const auto choice = offer.cards[i];
-            const auto description = describe(content_, f.build, choice, offer.source, !unlocks[i].empty());
-            const auto accent = description.accent;
-            panel(box, {21, 21, 20, 186});
-            controlSurface(box, state);
-            outline(box, inspecting(state) ? accent : line);
-            const UiRect key{box.x+16, box.y+15, 27, 27};
-            outline(key, line);
-            centered(std::to_string(i+1), 16, key, muted);
-            centered(description.category, 17, {box.x, box.y+13, box.w, 31}, accent);
-            const UiRect picture{box.x+(box.w-62)/2, box.y+53, 62, 62};
-            if (branch)
-            {
-                outline(picture,accent,31);
-                symbol(formIcon(Art(choice.key),Form(choice.ranks)),UiGeometry::inset(picture,12),accent);
-            }
-            else asset("item", description.icon, picture);
-            centered(description.name, 23, {box.x+10, box.y+128, box.w-20, 30}, ink);
-            label(description.description, 17, box.x+22, box.y+170, ink, box.w-44, 3, 4);
-            if (choice.gift == Gift::Gear || choice.gift == Gift::Temper)
-            {
-                const auto gear = Gear(choice.key);
-                const int rank = std::max(f.expedition.legacy.ranks[choice.key],f.record.finds.shipped[choice.key]);
-                const bool upgrade = choice.ranks > rank;
-                symbol(upgrade ? Icon::Spark : Icon::BookmarkFilled,{box.x+box.w-42,box.y+18,18,18},upgrade ? gold : muted);
-                const auto old = f.build.worn(slotOf(gear));
-                const auto before = old ? f.build.pieces(suitOf(old.gear)) : 0;
-                if (before >= 2 && suitOf(old.gear) != suitOf(gear))
-                    label(std::format("失去{}{}件效果",Suits[id(suitOf(old.gear))].name,before),15,
-                        box.x+22,box.y+215,negative);
-            }
-            UIRenderer::getInstance()->fillColor(line, box.x+22, box.y+238, box.w-44, 1);
-            if (choice.gift == Gift::Technique || choice.gift == Gift::Inner)
-            {
-                const bool technique = choice.gift == Gift::Technique;
-                const auto& art = technique ? Arts[choice.key] : *std::ranges::find(Arts, Manual(choice.key), &ArtInfo::pair);
-                const int partner = technique ? Manuals[id(art.pair)].item : art.icon;
-                const int limit = technique ? ArtMax : ManualMax;
-                const int rank = technique ? f.build.rank(Art(choice.key)) : f.build.rank(Manual(choice.key));
-                if (inspected == i) inspect = &art;
-                for (int n = 0; n < limit; ++n)
-                {
-                    const auto shade = n < rank ? muted : n < rank+choice.ranks ? accent : line;
-                    const int x = box.x+box.w-17-12*(limit-n);
-                    UIRenderer::getInstance()->fillRoundedRect(shade, x, box.y+25, 9, 6, 2);
-                }
-                asset("item", partner, {box.x+22, box.y+257, 33, 33});
-            }
-            else
-            {
-                const auto icon = choice.gift == Gift::Challenge ? style.icon : choice.gift == Gift::Form ? Icon::Link :
-                    choice.gift == Gift::Gear || choice.gift == Gift::Temper ? Icon::TagEquipment :
-                    choice.gift == Gift::Trait ? Icon::TagTalentEquipment :
-                    choice.gift == Gift::Treasure ? Icon::Bag : Icon::Spark;
-                symbol(icon, {box.x+24, box.y+258, 28, 28}, accent);
-            }
-            if (!unlocks[i].empty())
-            {
-                symbol(Icon::Link, {box.x+65, box.y+250, 19, 19}, positive);
-                std::string title;
-                for (const auto* link : unlocks[i])
-                {
-                    if (!title.empty()) title += unlocks[i].size() > 2 ? "、" : " · ";
-                    title += link->name;
-                }
-                label(title, unlocks[i].size() > 2 ? 15 : 17, box.x+90, box.y+251, positive, box.w-104, 1);
-                label(description.extra, 15, box.x+66, box.y+277, accent, box.w-82, 1);
-            }
-            else label(description.extra, 16, box.x+66, box.y+253, accent, box.w-82, 2, 5);
-        }
-        if (offer.count == 2)
-        {
-            const auto box = UiGeometry::gridCell({122, 201, 1036, 316}, 2, 3, 1, {16, 0});
-            const auto stage = secretFor(Art(first.key));
-            panel(box, {21, 21, 20, 177});
-            outline(box, line);
-            centered("未傳之式", 17, {box.x,box.y+13,box.w,31}, muted);
-            symbol(Icon::Lock, {int(box.center().x)-23,box.y+61,46,46},muted);
-            centered(Stages[id(stage)].name, 22, {box.x,box.y+128,box.w,30}, exclusive);
-            label(Secrets[id(stage)].rumor,17,box.x+22,box.y+172,ink,box.w-44,2,5);
-            symbol(Icon::Ultimate,{box.x+24,box.y+258,28,28},exclusive);
-            label("解開隱聞，尋訪無名祠。",16,box.x+66,box.y+265,exclusive);
-        }
-        if (first.gift == Gift::Gear) return;
-        if (learn.size() > 1)
-        {
-            UIRenderer::getInstance()->fillColor(line, 122, 600, 1036, 1);
-            for (int i = 0; i < int(learn.size()); ++i)
-            {
-                const auto& link = *learn[i];
-                const auto box = UiGeometry::gridCell({122, 608, 1036, 78}, i, int(learn.size()), 1, {14, 0});
-                asset("item", Arts[id(link.art)].icon, {box.x, box.y, 22, 22});
-                label(std::format("{}  ·  {}", link.name, artName(content_, link.art)), 16,
-                    box.x + 29, box.y + 3, positive, box.w-29, 1);
-                label(link.description, 15, box.x, box.y+27, ink, box.w, 3, 2);
-            }
-        }
-        if (learn.size() == 1)
-        {
-            const auto& link = *learn.front();
-            asset("item", Arts[id(link.art)].icon, {328, 544, 38, 38});
-            label(link.description, 16, 380, 544, positive, 475, 2, 4);
-        }
-        else if (inspect)
-        {
-            symbol(Icon::Ultimate, {344, 552, 23, 23});
-            label(std::format("{}   ·   {}", inspect->ultimate, inspect->bonus), 17, 379, 555, gold, 464);
-        }
-        else centered(branch ? "本局只能選一式，領悟絕學後仍然生效" : "點選一項，或按 1、2、3",
-            17, {360, 542, 480, 42}, muted);
-    }
-};
-
-const Enemy* duel(const Game& game)
-{
-    if (const auto* boss = game.boss()) return boss;
-    if (const auto* champion = game.champion()) return champion;
-    const auto& f = game.fight();
-    if (!f.world.scroll().visited || f.record.recovered) return nullptr;
-    const auto keeper = std::ranges::find(f.crowd.enemies, Kind::Keeper, &Enemy::kind);
-    return keeper == f.crowd.enemies.end() ? nullptr : &*keeper;
-}
-
-std::string effectValue(const BattlePieceEffectRow& row)
-{
-    std::string text = row.quantity;
-    if (auto frames = row.durationBudgetFrames ? row.durationBudgetFrames : row.remainingFrames)
-    {
-        if (!text.empty()) text += "  ";
-        text += std::format("{:.1f} 秒", float(*frames)/TickRate);
-    }
-    if (!row.value.empty())
-    {
-        if (!text.empty()) text += "  ";
-        text += row.value;
-    }
-    return text;
-}
-
 std::string conditions(const Combat& fight, int unitId)
 {
+    const auto rows = battlePieceEffectRows(fight.battle.runtime(), unitId);
     std::string text;
-    for (const auto& row : battlePieceEffectRows(fight.battle.runtime(), unitId))
+    for (int i = 0; i < std::min(2, int(rows.size())); ++i)
     {
+        const auto& row = rows[i];
         if (!text.empty()) text += "\n";
-        text += std::format("{}    {}", row.name, effectValue(row));
+        text += row.name;
+        if (!row.quantity.empty()) text += "   " + row.quantity;
+        if (row.remainingFrames) text += "   " + BattleTerms::formatBattleSeconds(*row.remainingFrames);
+        else if (row.durationBudgetFrames) text += "   " + battleInspectorValue(row).text;
+        else if (row.icon == BattleEffectIcon::Shield && !row.value.empty()) text += "   " + row.value;
     }
+    if (rows.size() > 2) text += std::format("\n點選查看全部 {} 項狀態",rows.size());
     return text;
 }
 
-enum class PauseAction { Resume, Leave, Pack };
-
-class Pause final : public UiScreen<PauseAction>
-{
-public:
-    Pause(const ChessGameContent& content, const Game& game, FrameBudget& budget, bool showEffects) :
-        UiScreen(UiLayer::Dialog), game_(game), content_(content), budget_(budget)
-    {
-        setFocusNavigation(UiFocusDirection::Spatial);
-        onBack(resultAction(PauseAction::Resume));
-        onShortcut(SDLK_P, resultAction(PauseAction::Resume));
-        onShortcut(SDL_GAMEPAD_BUTTON_START, resultAction(PauseAction::Resume));
-        onShortcut(SDLK_I,resultAction(PauseAction::Pack));
-        onShortcut(SDL_GAMEPAD_BUTTON_NORTH,resultAction(PauseAction::Pack));
-        addLoadout(*this, content, game.fight(), {96, 110, 580, 466});
-        auto* resume = addChild<Button>("繼續", UiRect{938, 600, 248, 48}, 21, true, Icon::Play);
-        resume->onClick(resultAction(PauseAction::Resume));
-        resume->focus();
-        auto* leave = addChild<Button>("撤離結算", UiRect{96, 600, 200, 48}, 19, false, Icon::Home);
-        leave->destructive = true;
-        leave->onClick(resultAction(PauseAction::Leave));
-        addChild<Button>("行裝",UiRect{314,600,165,48},18,false,Icon::Armor)->onClick(resultAction(PauseAction::Pack));
-        quality_ = addChild<Button>(qualityLabel(), Quality, 17, false, Icon::Sliders);
-        quality_->onClick([this] {
-            budget_.cycle();
-            quality_->text = qualityLabel();
-        });
-        auto* bag = addChild<Button>("珍寶", UiRect{692, 600, 108, 48}, 18, false, Icon::Bag);
-        auto* effects = addChild<Button>("戰況", UiRect{812, 600, 108, 48}, 18, false, Icon::Duel);
-        const auto select = [this, bag, effects](Tab tab) {
-            tab_ = tab_ == tab ? Tab::Stats : tab;
-            bag->text = tab_ == Tab::Relics ? "屬性" : "珍寶";
-            effects->text = tab_ == Tab::Effects ? "屬性" : "戰況";
-        };
-        bag->onClick([select] { select(Tab::Relics); });
-        effects->onClick([select] { select(Tab::Effects); });
-        if (showEffects) select(Tab::Effects);
-    }
-
-private:
-    const Game& game_;
-    const ChessGameContent& content_;
-    FrameBudget& budget_;
-    static constexpr UiRect Quality{497, 600, 179, 48};
-    Button* quality_{};
-    enum class Tab { Stats, Relics, Effects };
-    Tab tab_{};
-
-    void effects(const Combat& fight) const
-    {
-        const auto column = [&](int x, const Battle::BattleRuntimeUnitRecord& actor, std::string_view title, Color tint) {
-            label(std::string(title), 20, x, 132, tint);
-            const auto rows = battlePieceEffectRows(fight.battle.runtime(), actor.id);
-            if (rows.empty()) label("暫無狀態", 16, x, 190, muted);
-            int y = 174;
-            for (const auto& row : rows)
-            {
-                const Color tone = row.negative ? negative : context;
-                panel(x, y, 224, 44, {77, 74, 59, 96});
-                asset("chess-status", int(row.icon), {x + 8, y + 10, 24, 24}, false, tone);
-                label(row.name, 16, x + 42, y + 4, tone);
-                label(effectValue(row), 15, x + 42, y + 23, ink, 177, 1);
-                y += 49;
-            }
-        };
-        column(705, *fight.player.unit, Heroes[id(fight.expedition.hero)].name, gold);
-        UIRenderer::getInstance()->fillColor(line, 937, 134, 1, 418);
-        if (const auto* enemy = duel(game_))
-        {
-            const auto name = enemy->kind == Kind::Keeper ? "守卷人" : enemy->kind == Kind::Champion ?
-                Champions[enemy->style].name : Stages[id(fight.expedition.stage)].boss;
-            column(946, *enemy->unit, name, negative);
-        }
-        else
-        {
-            label("強敵", 20, 947, 132, negative);
-            label("尚未交手", 16, 947, 190, muted);
-        }
-    }
-
-    const char* qualityLabel() const
-    {
-        using enum FrameBudget::Mode;
-        return budget_.mode() == Automatic ? "畫面 · 自動" : budget_.mode() == Fast ? "畫面 · 流暢" : "畫面 · 精細";
-    }
-
-    void drawTopmostOverlay() override
-    {
-        if (drawHoverPreview()) return;
-        if (inspecting(quality_->interaction()))
-            preview(Quality, qualityLabel(), "自動模式會依流暢度調整地面光影、天候與遠處動作。切換畫面不影響戰鬥速度。",
-                gold, budget_.reduced() ? "目前採用流暢畫面" : "目前採用精細畫面");
-    }
-
-    void draw() override
-    {
-        const auto& f = game_.fight();
-        const auto& stats = f.build.stats();
-        popupSurface({68, 36, 1144, 640});
-        label("暫停", 29, 96, 61, gold);
-        const auto sky = f.world.climate(f.frame, f.player.position).sky;
-        label(std::format("{}  ·  {}  ·  {}  ·  第 {} 波  ·  {}  {} 級", Stages[id(f.expedition.stage)].name,
-            Tiers[id(f.expedition.tier)].name, weatherName(sky), game_.wave(),
-            Heroes[id(f.expedition.hero)].name, f.player.level), 18, 196, 68, ink);
-        label(std::format("存活 {}    擊破 {}    奇遇 {}", duration(f.record.seconds), f.record.kills,
-            f.record.sites), 18, 819, 68, muted);
-        panel(688, 110, 498, 466, {26, 24, 22, 228});
-        if (tab_ == Tab::Effects) effects(f);
-        else if (tab_ == Tab::Relics)
-        {
-            label("隨身珍寶",22,710,132,gold);
-            label(std::format("{} / {}", f.build.relicCount(), RelicLimit),17,1080,137,muted);
-            int row{};
-            for (int i = 0; i < id(Relic::Count); ++i)
-            {
-                if (!f.build.has(Relic(i))) continue;
-                const int y = 178 + row++ * 63;
-                asset("item", Relics[i].item, {714, y, 39, 39});
-                label(itemName(content_, Relics[i].item), 17, 772, y, gold);
-                label(Relics[i].description, 16, 772, y+23, ink, 383, 2);
-            }
-            if (!row) centered("探索藏寶匣或擊破精銳，收集珍寶。", 18, {688, 185, 498, 330}, muted);
-        }
-        else
-        {
-            const auto& stage = Stages[id(f.expedition.stage)];
-            asset("head", stage.bossHead, {706,126,59,59});
-            label(stage.boss, 21, 780, 130, gold);
-            label(f.record.seconds >= stage.seconds ? "夢主現身" : std::format("{} 現身", duration(stage.seconds)),
-                17, 1042, 135, muted);
-            label(stage.danger, 17, 780, 162, ink, 380);
-            const auto stat = [&](int column, int row, const char* name, const std::string& value) {
-                const auto box = UiGeometry::gridCell({708,201,458,138}, row*3+column,3,3,{5,5});
-                panel(box, {77, 74, 59, 124});
-                label(name, 16, box.x+9, box.y+13, muted);
-                const auto tint = !row ? positive : ink;
-                label(value, 17, box.x+box.w-11-displayTextAdvance(value,17), box.y+12, tint);
-            };
-            stat(0,0,"生命",std::format("{}/{}",f.player.unit->vitals.hp,stats.life));
-            stat(1,0,"會心",std::format("{}%",stats.critical));
-            stat(2,0,"減傷",std::format("{:.0f}%",stats.protection*100));
-            stat(0,1,"傷害",std::format("{:.0f}%",stats.power*100));
-            stat(1,1,"出招",std::format("{:.0f}%",stats.rate*100));
-            stat(2,1,"範圍",std::format("{:.0f}%",stats.size*100));
-            stat(0,2,"移速",std::format("{:.0f}",stats.speed));
-            stat(1,2,"拾取",std::format("{:.0f}",stats.magnet));
-            stat(2,2,"閱歷",std::format("{:.0f}%",stats.experience*100));
-            const auto page = f.expedition.page;
-            const auto& manuscript = Pages[id(f.expedition.stage)];
-            const auto progress = f.record.recovered ? std::format("已尋回「{}」，結算後可攜帶", manuscript.name)
-                : f.world.scroll().visited ? "擊敗守卷人，奪回殘卷"
-                : f.world.scrollKnown() ? "循青色標記前往藏卷閣" : "尋訪武學碑，查明藏卷閣方位";
-            symbol(Icon::Map, {711,365,24,24}, context);
-            label(progress, 18, 749, 368, context, 414);
-            const bool equipped = page != Stage::Count;
-            const auto& shown = equipped ? Pages[id(page)] : manuscript;
-            symbol(Icon::BookmarkFilled, {712,411,21,22}, gold);
-            label(std::format("{}   {}", equipped ? "已攜帶" : "本境殘卷", shown.name), 19, 749, 414, gold);
-            label(shown.technique, 17, 749, 445, ink, 416, 2, 5);
-            UIRenderer::getInstance()->fillColor(line, 709, 505, 456, 1);
-            symbol(Icon::Duel, {710,526,22,22}, negative);
-            label(std::format("強敵  {}",f.record.champions), 16, 741,529,ink);
-            symbol(Icon::Formation, {844,526,22,22}, context);
-            label(std::format("試煉  {}",f.record.trials), 16, 875,529,ink);
-            label(std::format("卷號  {:08X}", f.expedition.seed), 16, 1013, 529, muted);
-        }
-    }
-};
-
-enum class Break { Pause, Effects, Map, Pack, Decision, Finished };
+enum class Break { Pause, Effects, Progress, Kit, Map, Pack, Decision, Finished };
 
 class Arena final : public UiScreen<Break>
 {
@@ -569,13 +74,18 @@ public:
         story_->onClick(resultAction(Break::Pack));
         radar_ = addChild<UiRegion>();
         radar_->onClick(resultAction(Break::Map));
-        inventory_ = addChild<UiRegion>();
+        for (int i = 0; i < ArtLimit; ++i)
+        {
+            skills_[i] = addChild<UiRegion>();
+            skills_[i]->onClick([this,i] { inspectSkill(i); });
+        }
         vitals_ = addChild<UiRegion>(Vitals);
         encounter_ = addChild<UiRegion>();
-        inventory_->onClick(resultAction(Break::Pause));
         vitals_->onClick(resultAction(Break::Effects));
-        encounter_->onClick([this] { complete(duel(game_) ? Break::Effects : Break::Pause); });
+        encounter_->onClick([this] { complete(duel(game_) ? Break::Effects : Break::Progress); });
     }
+
+    Art selectedArt() const { return selectedArt_; }
 
     UiTask<> map(UiFlow& ui)
     {
@@ -646,7 +156,11 @@ private:
     double simulationMs_{}, drawStart_{}, workMs_{};
     Renderer renderer_;
     Chart chart_;
-    UiRegion *inventory_{}, *radar_{}, *vitals_{}, *encounter_{};
+    std::array<UiRegion*,ArtLimit> skills_{};
+    std::array<Art,ArtLimit> arts_{};
+    int skillCount_{};
+    Art selectedArt_{};
+    UiRegion *radar_{}, *vitals_{}, *encounter_{};
     UiRegion *pack_{}, *story_{};
     Art hoveredArt_ = Art::Count;
     const Landmark* hoveredSite_{};
@@ -683,14 +197,27 @@ private:
         return box;
     }
 
+    void inspectSkill(int slot)
+    {
+        selectedArt_ = arts_[slot];
+        complete(Break::Kit);
+    }
+
     void layout() override
     {
         const auto& f = game_.fight();
         const auto* enemy = duel(game_);
         vitals_->setFrame(withBadges(Vitals, *f.player.unit));
         encounter_->setFrame(enemy ? withBadges(Duel, *enemy->unit) : Timer);
-        const UiRect slots{Gutter, Actions.y, 12 + SlotStep * f.build.artCount(), Actions.h};
-        inventory_->setFrame(slots);
+        skillCount_ = 0;
+        for (int i = 0; i < id(Art::Count); ++i)
+            if (f.build.rank(Art(i))) arts_[skillCount_++] = Art(i);
+        const UiRect slots{Gutter, Actions.y, 12 + SlotStep * skillCount_, Actions.h};
+        for (int i = 0; i < ArtLimit; ++i)
+        {
+            skills_[i]->setVisible(i < skillCount_);
+            skills_[i]->setFrame({slots.x + 6 + i*SlotStep, slots.y, SlotStep, slots.h});
+        }
         pack_->setFrame({slots.x + slots.w, slots.y, 62, slots.h});
         const UiRect radar{PauseArea.x, PauseArea.y + PauseArea.h, PauseArea.w, game_.owns(Artifact::Map) ? 132 : 48};
         radar_->setFrame(radar);
@@ -776,12 +303,14 @@ private:
         if (event.phase == ButtonDown && event.insidePresent)
         {
             touchHints_ = true;
+            for (int i = 0; i < ArtLimit; ++i)
+                if (skills_[i]->inSideUi(event.uiPosition)) return inspectSkill(i);
             if (radar_->bounds().contains(event.uiPosition)) complete(Break::Map);
             else if (pack_->bounds().contains(event.uiPosition) || (story_->getVisible() && story_->bounds().contains(event.uiPosition)))
                 complete(Break::Pack);
             else if (vitals_->bounds().contains(event.uiPosition)) complete(Break::Effects);
-            else if (encounter_->bounds().contains(event.uiPosition)) complete(duel(game_) ? Break::Effects : Break::Pause);
-            else if (PauseArea.contains(event.uiPosition) || inventory_->bounds().contains(event.uiPosition)) complete(Break::Pause);
+            else if (encounter_->bounds().contains(event.uiPosition)) complete(duel(game_) ? Break::Effects : Break::Progress);
+            else if (PauseArea.contains(event.uiPosition)) complete(Break::Pause);
             else if (DashArea.contains(event.uiPosition)) dash_ = true;
             else if (CounterArea.contains(event.uiPosition)) requestCounter();
             else if (!stick_)
@@ -958,21 +487,19 @@ private:
         meter({x, Vitals.y + 47, width, 4}, p.xp/game_.experienceNeeded(), context);
         badges(*p.unit, Vitals, false);
 
-        const auto slots = inventory_->bounds(), bag = pack_->bounds();
-        hudPanel({slots.x, slots.y, slots.w + bag.w, slots.h});
+        const auto bag = pack_->bounds();
+        hudPanel({Gutter, bag.y, bag.x + bag.w - Gutter, bag.h});
         auto* ui = UIRenderer::getInstance();
-        int slot{};
         hoveredArt_ = Art::Count;
-        const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-        for (int i = 0; i < id(Art::Count); ++i)
+        for (int slot = 0; slot < skillCount_; ++slot)
         {
-            const Art art = Art(i);
+            const Art art = arts_[slot];
             const int rank = f.build.rank(art);
-            if (!rank) continue;
-            const UiRect cell{slots.x + 10 + slot++ * SlotStep, slots.y + 7, 42, 42};
-            asset("item", Arts[i].icon, cell);
+            const auto box = skills_[slot]->bounds();
+            const UiRect cell{box.x+4, box.y+7, 42, 42};
+            asset("item", Arts[id(art)].icon, cell);
             const auto tint = f.build.evolved(art) ? gold : context;
-            const bool hot = inventory_->interaction().hovered && UiGeometry::inset(cell, -4).contains(pointer);
+            const bool hot = inspecting(skills_[slot]->interaction());
             if (hot || f.build.evolved(art)) outline(UiGeometry::inset(cell, -1), hot ? ink : gold);
             if (hot)
             {
@@ -1080,8 +607,6 @@ private:
             return preview(CounterArea, std::format("斗轉星移  ·  {}", move.name), move.description, context,
                 "按 Q 或點選還招，閃避時仍可保留。");
         }
-        if (inventory_->interaction().hovered) return preview(inventory_->bounds(), "行囊", "查看已習得的武學、內功與珍寶。", gold,
-            std::format("內功  {} / {}     珍寶  {} / {}", f.build.manualCount(), ManualLimit, f.build.relicCount(), RelicLimit));
         if (pack_->interaction().hovered) return preview(pack_->bounds(),"隨身行裝","查看裝備、套裝、特質與本境隱聞。取得歸雁令後可將裝備寄回藏兵庫。",
             gold,"I   ·   查看或寄回行裝");
         if (story_->getVisible() && story_->interaction().hovered)
@@ -1180,47 +705,17 @@ UiTask<> play(UiFlow& ui, Game& game, const ChessGameContent& content, const Ass
         auto reason = co_await ui.run(arena, arena.simulate(ui));
         if (reason == Break::Finished) break;
         auto background = ui.openWithoutInput(arena);
-        if (reason == Break::Pack)
+        if (reason == Break::Pack) co_await inspectPack(ui, game, content);
+        else if (reason == Break::Map) co_await arena.map(ui);
+        else if (reason == Break::Effects) co_await inspectBattle(ui, game, true);
+        else if (reason == Break::Progress) co_await inspectExpedition(ui, game);
+        else if (reason == Break::Kit) co_await inspectKit(ui, content, game.fight(), {Section::Arts, id(arena.selectedArt())});
+        else if (reason == Break::Pause) co_await pauseRun(ui, game, content, budget);
+        while (game.outcome() == Outcome::Playing && game.offer())
         {
-            co_await inspectPack(ui,game,content);
-            continue;
-        }
-        if (reason == Break::Map)
-        {
-            co_await arena.map(ui);
-            continue;
-        }
-        for (;;)
-        {
-            if (reason == Break::Pause || reason == Break::Effects)
-            {
-                Pause pause(content, game, budget, reason == Break::Effects);
-                const auto action = co_await ui.run(pause);
-                if (action == PauseAction::Pack)
-                {
-                    co_await inspectPack(ui,game,content);
-                    continue;
-                }
-                if (action == PauseAction::Leave)
-                {
-                    ChessConfirmation prompt{.title = "此刻撤離？", .accept = "撤離結算",
-                        .description = "本局立即結束。保留一半基礎悟性、成就與奇物。尚未寄回的新裝不會入庫。", .destructive = true};
-                    if (!co_await confirmChessAction(ui, std::move(prompt))) continue;
-                    game.retreat();
-                    break;
-                }
-            }
-            if (!game.offer()) break;
-            Choices choices(content, game);
-            const int selected = co_await ui.run(choices);
-            if (selected < 0) reason = Break::Pause;
-            else
-            {
-                if (selected == 3) game.passEquipment();
-                else game.choose(selected);
-                playChessUpgradeSound();
-                reason = Break::Decision;
-            }
+            co_await chooseReward(ui, game, content, budget);
+            if (game.outcome() != Outcome::Playing) break;
+            playChessUpgradeSound();
         }
     }
 }

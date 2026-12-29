@@ -10,6 +10,7 @@
 #include "ScenePreloader.h"
 #include "SwarmAssets.h"
 #include "SwarmCollection.h"
+#include "SwarmInspection.h"
 #include "SwarmPlay.h"
 #include "SwarmUi.h"
 #include "UiGeometry.h"
@@ -199,10 +200,7 @@ private:
             const auto box = stages_[i]->bounds();
             auto state = stages_[i]->interaction();
             state.selected = i == id(selected_.stage);
-            auto* ui = UIRenderer::getInstance();
-            ui->pushClip(box);
-            asset("chess-stage-strips", Stages[i].strip, {box.x-218, box.y, 624, box.h});
-            ui->popClip();
+            stageStrip(Stage(i), box);
             if (!state.selected && !inspecting(state)) fill(box, {12, 16, 18, 64});
             const UiRect legend{box.x, box.y+54, box.w, 39};
             fill(legend, {17, 21, 22, 203});
@@ -527,7 +525,7 @@ private:
 
     Table<Source, UiRegion*> sites_{};
     Table<Art, UiRegion*> recipes_{};
-    int mastery() const { return profile_.selectedPage() == Stage::Palace ? ArtMax-1 : ArtMax; }
+    int mastery() const { return Build::masteryRank(profile_.selectedPage()); }
 
     void prepareGuide()
     {
@@ -549,12 +547,11 @@ private:
             const auto box = UiGeometry::gridCell({594,111,588,470},i,3,4,{8,8});
             const auto& art = Arts[i];
             const auto& manual = Manuals[id(art.pair)];
-            const auto hidden = secretFor(Art(i));
-            const auto hint = profile_.legacy.knows(hidden) ? Forms[i][2].name : Stages[id(hidden)].name;
-            recipes_[i] = addHint(*this, box, art.ultimate,
-                std::format("{} {} 重   +   {}\n{}\n{}", artName(content_,Art(i)),mastery(),
-                    itemName(content_,manual.item), art.description,manual.description),gold,
-                    std::format("{}\n三重分支   {}  /  {}\n祕傳   {}",art.bonus,Forms[i][0].name,Forms[i][1].name,hint));
+            recipes_[i] = addHint(*this, box, art.ultimate, art.bonus, gold,
+                std::format("配{}   ·   點選查看招式分支",itemName(content_,manual.item)));
+            recipes_[i]->onClick([this,i](UiFlow ui) {
+                return inspectRecipe(ui, content_, Art(i), mastery(), profile_.legacy.knows(secretFor(Art(i))));
+            });
         }
         addHint(*this, {98,607,844,48}, "操作", "手把左搖桿移動，南鍵輕功，北鍵行裝，開始鍵暫停，返回鍵開圖。", context,
             "觸控時拖曳移動，點選輕功閃避。點選圖示可查看說明。");

@@ -272,6 +272,11 @@ public:
     void beginStep();
     void advance();
     void refreshBuild();
+    bool knowsHiddenForm(Art art) const
+    {
+        const auto stage = secretFor(art);
+        return expedition.legacy.knows(stage) || (record.finds.shrine && stage == expedition.stage);
+    }
     std::span<const TechniqueLink> techniques() const { return links_.skills; }
     void medicine(int amount);
     bool wound(int damage, Counter source = Counter::Edge, BattleStatusKind affliction = BattleStatusKind::Count);

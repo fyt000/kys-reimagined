@@ -30,18 +30,6 @@ void drawResourceBar(UiRect frame, int value, int maximum, Color color, const ch
     }
 }
 
-const char* effectLifetimeLabel(KysChess::BattleEffectLifetime lifetime)
-{
-    using KysChess::BattleEffectLifetime;
-    switch (lifetime)
-    {
-    case BattleEffectLifetime::Timed: return "限時";
-    case BattleEffectLifetime::Consumable: return "可消耗";
-    case BattleEffectLifetime::Ongoing: return "常駐";
-    }
-    std::unreachable();
-}
-
 struct EffectCard
 {
     std::vector<KysChess::PanelTextPhysicalLine> lines;
@@ -97,29 +85,17 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     std::pmr::vector<PanelTextSourceRow> rows(frameMemory);
     for (const auto& effect : effects)
     {
-        ChessAnnotatedText value{.text = effect.value};
-        if (effect.durationBudgetFrames)
-        {
-            value.text = "剩餘可抵銷 ";
-            appendChessDuration(value, *effect.durationBudgetFrames);
-        }
-        if (!effect.quantity.empty()) value.text += (value.text.empty() ? "" : " · ") + effect.quantity;
+        auto value = battleInspectorValue(effect);
         rows.clear();
         if (!value.text.empty())
         {
-            annotateChessGlossaryTerms(value);
             rows.push_back({.text = std::move(value.text), .terms = std::move(value.terms), .highlightValues = true});
         }
         if (!effect.detail.empty())
             rows.push_back({.text = effect.detail, .terms = chessEffectTerms(effect.detail), .highlightValues = true});
         auto lines = layoutPanelText(rows, 224, 16, true).lines;
 
-        ChessAnnotatedText metadata{.text = effect.source.empty() ? "" : "來源 " + effect.source};
-        if (effect.remainingFrames)
-        {
-            metadata.text += metadata.text.empty() ? "剩 " : " · 剩 ";
-            appendChessDuration(metadata, *effect.remainingFrames);
-        }
+        auto metadata = battleInspectorMetadata(effect);
         std::vector<PanelTextPhysicalLine> metadataLines;
         if (!metadata.text.empty())
         {
@@ -233,7 +209,7 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         if (!(effect.lifetime == BattleEffectLifetime::Timed && effect.remainingFrames))
         {
             const Color lifetimeColor = effect.lifetime == BattleEffectLifetime::Timed ? Ui::context : Ui::muted;
-            Ui::label(effectLifetimeLabel(effect.lifetime), 14, 224, y + 8, lifetimeColor, 48);
+            Ui::label(battleInspectorLifetimeLabel(effect.lifetime), 14, 224, y + 8, lifetimeColor, 48);
         }
         int lineY = y + 30;
         for (const auto& line : card.lines)

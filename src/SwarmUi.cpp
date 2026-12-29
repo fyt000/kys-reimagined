@@ -4,6 +4,8 @@
 #include "ChessGlossaryUi.h"
 #include "ChessItemDefinition.h"
 #include "ChessMagicDefinition.h"
+#include "SwarmInspection.h"
+#include "UiFlow.h"
 #include "UiGeometry.h"
 
 #include <algorithm>
@@ -96,6 +98,14 @@ const char* weatherName(Weather sky)
     return names[id(sky)];
 }
 
+const char* secretHint(const Combat& fight)
+{
+    const auto stage = fight.expedition.stage;
+    const auto& tale = Secrets[id(stage)];
+    return fight.record.finds.shrine ? tale.name : fight.world.shrineOpen() ? "無名祠已現，循粉色標記尋訪" :
+        fight.expedition.legacy.knows(stage) ? tale.answer : tale.rumor;
+}
+
 void preview(UiRect anchor, std::string title, std::string body, Color color, std::string note)
 {
     ChessInfoCardContent card{std::move(title), std::move(body), color};
@@ -151,6 +161,21 @@ void symbol(Icon icon, UiRect frame, Color color)
     asset("chess-preparation", iconId(icon), frame, false, color);
 }
 
+void inspectionSurface(UiRect frame)
+{
+    UIRenderer::getInstance()->fillColor(dialogScrim, 0, 0, 1280, 720);
+    popupSurface(frame);
+}
+
+void stageStrip(Stage stage, UiRect box)
+{
+    auto* renderer = UIRenderer::getInstance();
+    renderer->pushClip(box);
+    const int width = std::max(box.w, box.h * 624 / 93);
+    asset("chess-stage-strips", Stages[id(stage)].strip, {box.x + (box.w - width)/2, box.y, width, box.h});
+    renderer->popClip();
+}
+
 namespace
 {
 ChessInfoCardContent artInfo(const ChessGameContent& content, const Combat& fight, Art art)
@@ -159,36 +184,10 @@ ChessInfoCardContent artInfo(const ChessGameContent& content, const Combat& figh
     const auto& spec = Arts[id(art)];
     const auto rank = build.rank(art);
     const bool evolved = build.evolved(art);
-    std::string extra = evolved ? spec.bonus : std::format("{} 重配{}可悟「{}」", build.masteryRank(),
-        itemName(content, Manuals[id(spec.pair)].item), spec.ultimate);
-    if (const auto form = build.form(art); form != Form::None)
-    {
-        const auto& branch = formInfo(art,form);
-        extra += std::format("\n{}   ·   {}", branch.name, branch.effect);
-    }
-    else extra += "\n升至三重時可選招式分支";
-    ChessInfoCardContent card{std::format("{}   {} 重", evolved ? spec.ultimate : artName(content,art), rank),
+    return {std::format("{}   {} 重", evolved ? spec.ultimate : artName(content,art), rank),
         std::format("{}\n威力 {}   ·   間隔 {:.2f} 秒", spec.description, build.damage(art,rank),
             float(build.cooldown(art,rank))/TickRate), evolved ? gold : context,
-        {{.text = extra, .tone = PanelTextTone::Context}}};
-    for (const auto& link : fight.techniques())
-    {
-        if (link.art != art) continue;
-        if (link.form != Form::None && build.form(art) != Form::None && link.form != build.form(art)) continue;
-        std::string need;
-        if (rank < link.rank) need += std::format("  {} 重", link.rank);
-        if (link.partner != Art::Count && !build.rank(link.partner))
-            need += "  " + artName(content,link.partner);
-        if (link.manual != Manual::Count && !build.rank(link.manual))
-            need += "  " + itemName(content,Manuals[id(link.manual)].item);
-        if (link.form != Form::None && build.form(art) != link.form)
-            need += std::format("  {}", formInfo(art,link.form).name);
-        if (link.mastery && !evolved) need += "  絕學";
-        const auto label = need.empty() ? link.name : std::format("{}  ·  需{}", link.name, need);
-        card.rows.push_back({.text = std::format("{}    {}", label, link.description), .spacingBefore = 5,
-            .tone = need.empty() ? PanelTextTone::Effect : PanelTextTone::Inactive});
-    }
-    return card;
+        {{.text = "點選查看招式、絕學與戰訣", .tone = PanelTextTone::Context}}};
 }
 
 UiRegion* infoRegion(Widget& owner, UiRect box, ChessInfoCardContent card)
@@ -200,8 +199,7 @@ UiRegion* infoRegion(Widget& owner, UiRect box, ChessInfoCardContent card)
     return row;
 }
 
-// Both screens show a snapshot. Allocate the controls once, so touch, keyboard focus
-// and the popovers always use exactly the rectangles that own the item artwork.
+// Result slots open the same inspection screen as the live HUD.
 class Loadout final : public Widget
 {
 public:
@@ -215,6 +213,7 @@ public:
             const Art art = Art(i);
             if (!build.rank(art)) continue;
             arts_[n] = {art, infoRegion(*this, artBox(n), artInfo(content_,f_,art))};
+            arts_[n].control->onClick(inspect({Section::Arts,i}));
             ++n;
         }
         n = 0;
@@ -222,11 +221,11 @@ public:
         {
             const auto manual = Manual(i);
             if (!build.rank(manual)) continue;
-            const auto match = std::ranges::find(Arts, manual, &ArtInfo::pair);
-            const auto pair = Art(match-Arts.begin());
+            const auto pair = pairedArt(manual);
             const auto label = std::format("{}   {} 重", itemName(content_, Manuals[i].item), build.rank(manual));
             manuals_[n] = {manual, addHint(*this, manualBox(n), label, Manuals[i].description, positive,
-                std::format("配 {} 重{}可悟「{}」", build.masteryRank(), artName(content_,pair), match->ultimate))};
+                std::format("配 {} 重{}可悟「{}」", build.masteryRank(), artName(content_,pair), Arts[id(pair)].ultimate))};
+            manuals_[n].control->onClick(inspect({Section::Manuals,i}));
             ++n;
         }
         n = 0;
@@ -236,6 +235,7 @@ public:
             const auto& relic = Relics[i];
             relics_[n] = {Relic(i), addHint(*this, relicBox(n), itemName(content_,relic.item),
                 relic.description, exclusive, Relic(i) == Relic::Snow && f_.player.revived ? "已用於本局護命" : "本局生效")};
+            relics_[n].control->onClick(inspect({Section::Relics,i}));
             ++n;
         }
     }
@@ -248,6 +248,11 @@ private:
     std::array<Slot<Art>,ArtLimit> arts_{};
     std::array<Slot<Manual>,ManualLimit> manuals_{};
     std::array<Slot<Relic>,RelicLimit> relics_{};
+
+    UiAction inspect(Selection selection) const
+    {
+        return [this,selection](UiFlow ui) { return inspectKit(ui, content_, f_, selection); };
+    }
 
     UiRect artBox(int i) const { return {bounds().x+18, bounds().y+46+i*46, bounds().w-36, 42}; }
     UiRect manualBox(int i) const

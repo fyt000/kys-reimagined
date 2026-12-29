@@ -64,6 +64,41 @@ struct BattlePieceEffectRow
     BattleEffectLifetime lifetime{ };
 };
 
+inline const char* battleInspectorLifetimeLabel(BattleEffectLifetime lifetime)
+{
+    switch (lifetime)
+    {
+    case BattleEffectLifetime::Timed: return "限時";
+    case BattleEffectLifetime::Consumable: return "可消耗";
+    case BattleEffectLifetime::Ongoing: return "常駐";
+    }
+    std::unreachable();
+}
+
+inline ChessAnnotatedText battleInspectorValue(const BattlePieceEffectRow& effect)
+{
+    ChessAnnotatedText value{.text = effect.value};
+    if (effect.durationBudgetFrames)
+    {
+        value.text = "剩餘可抵銷 ";
+        appendChessDuration(value, *effect.durationBudgetFrames);
+    }
+    if (!effect.quantity.empty()) value.text += (value.text.empty() ? "" : " · ") + effect.quantity;
+    annotateChessGlossaryTerms(value);
+    return value;
+}
+
+inline ChessAnnotatedText battleInspectorMetadata(const BattlePieceEffectRow& effect)
+{
+    ChessAnnotatedText metadata{.text = effect.source.empty() ? "" : "來源 " + effect.source};
+    if (effect.remainingFrames)
+    {
+        metadata.text += metadata.text.empty() ? "剩 " : " · 剩 ";
+        appendChessDuration(metadata, *effect.remainingFrames);
+    }
+    return metadata;
+}
+
 inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
 {
     switch (status)

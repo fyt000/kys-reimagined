@@ -25,6 +25,7 @@ struct SiteStyle
 };
 const SiteStyle& siteStyle(Source source);
 const char* weatherName(Weather sky);
+const char* secretHint(const Combat& fight);
 inline bool inspecting(ChessUiStyle::ControlState state) { return state.hovered || state.focused; }
 void preview(UiRect anchor, std::string title, std::string body, Color color = ChessUiStyle::gold,
     std::string note = {});
@@ -36,6 +37,8 @@ void centered(const std::string& text, int size, UiRect frame, Color color);
 void meter(UiRect frame, float fraction, Color color);
 void outline(UiRect frame, Color color, int radius = 4);
 void symbol(ChessUiStyle::Icon icon, UiRect frame, Color color = ChessUiStyle::gold);
+void inspectionSurface(UiRect frame);
+void stageStrip(Stage stage, UiRect box);
 UiRegion* addHint(Widget& owner, UiRect box, std::string title, std::string text, Color tint, std::string note = {});
 void previewArt(UiRect anchor, const ChessGameContent& content, const Combat& fight, Art art);
 void addLoadout(Widget& owner, const ChessGameContent& content, const Combat& fight, UiRect frame);

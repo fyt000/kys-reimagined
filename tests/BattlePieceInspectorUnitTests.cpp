@@ -39,6 +39,8 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
     CHECK(rows[0].icon == BattleEffectIcon::Stun);
     CHECK(rows[0].remainingFrames == 18);
     CHECK(rows[0].source == "同名棋子");
+    CHECK(battleInspectorMetadata(rows[0]).text == "來源 同名棋子 · 剩 0.3秒");
+    CHECK(battleInspectorValue(rows[1]).text == "200");
     CHECK(battlePieceEffectRows(runtime, 9).empty());
 
     runtime.units.require(3).status.clear(BattleStatusKind::Stun);
@@ -282,6 +284,11 @@ TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays sta
     CHECK(rows[0].name == "狀態護盾");
     CHECK(rows[0].lifetime == BattleEffectLifetime::Consumable);
     CHECK(rows[0].durationBudgetFrames == 100);
+    const auto value = battleInspectorValue(rows[0]);
+    CHECK(value.text == "剩餘可抵銷 1.67秒");
+    REQUIRE(value.terms.size() == 1);
+    CHECK(std::holds_alternative<ChessDurationLink>(value.terms[0].topic));
+    CHECK(battleInspectorMetadata(rows[0]).text.empty());
     CHECK(rows[1].name == "控制護盾");
     CHECK(rows[1].lifetime == BattleEffectLifetime::Consumable);
     CHECK(rows[1].durationBudgetFrames == 120);

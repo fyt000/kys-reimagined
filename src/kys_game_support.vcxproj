@@ -96,6 +96,9 @@
     <ClCompile Include="SwarmGame.cpp" />
     <ClCompile Include="SwarmJourney.cpp" />
     <ClCompile Include="SwarmChart.cpp" />
+    <ClCompile Include="SwarmChoices.cpp" />
+    <ClCompile Include="SwarmInspection.cpp" />
+    <ClCompile Include="SwarmPause.cpp" />
     <ClCompile Include="SwarmPlay.cpp" />
     <ClCompile Include="SwarmProgress.cpp" />
     <ClCompile Include="SwarmRenderer.cpp" />
