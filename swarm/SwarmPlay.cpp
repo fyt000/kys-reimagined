@@ -437,7 +437,7 @@ private:
             const auto name = game_.opponent(enemy).name;
             const auto accent = keeper ? context : enemy->unit->invincible ? gold : negative;
             if (keeper) symbol(Icon::Book, {box.x + 103, box.y + 15, 30, 30}, context);
-            else asset("head", enemy->unit->headId, {box.x + 94, box.y + 6, 48, 48});
+            else drawImage("head", enemy->unit->headId, {box.x + 94, box.y + 6, 48, 48});
             const int x = box.x + 150, y = box.y + 11;
             const auto phase = keeper ? "奪卷" : enemy->kind == Kind::Elite ? "精銳" :
                 champion ? enemy->unit->vitals.hp*2 < enemy->unit->vitals.maxHp ? "狂怒" : "強敵" :
@@ -483,7 +483,7 @@ private:
         const int maximum = f.build.stats().life;
         hudPanel(Vitals);
         highlight(vitals_, Vitals);
-        asset("head", f.player.unit->headId, {Vitals.x + 6, Vitals.y + 6, 52, 52});
+        drawImage("head", f.player.unit->headId, {Vitals.x + 6, Vitals.y + 6, 52, 52});
         const int x = Vitals.x + 68, width = Vitals.w - 82;
         label(std::format("{} 級", p.level), 16, x, Vitals.y + 10, gold);
         const auto hp = std::format("{} / {}", std::max(p.unit->vitals.hp, 0), maximum);
@@ -503,7 +503,7 @@ private:
             const int rank = f.build.rank(art);
             const auto box = skills_[slot]->bounds();
             const UiRect cell{box.x+4, box.y+7, 42, 42};
-            asset("chess-magic-icons", f.catalog.move(art).IconID, cell);
+            drawImage("chess-magic-icons", f.catalog.move(art).IconID, cell);
             const auto tint = f.build.evolved(art) ? gold : context;
             const bool hot = inspecting(skills_[slot]->interaction());
             if (hot || f.build.evolved(art)) outline(UiGeometry::inset(cell, -1), hot ? ink : gold);
@@ -536,7 +536,7 @@ private:
             const auto area = region->bounds();
             highlight(region);
             if (region == counter_ && ready)
-                asset("chess-magic-icons", f.catalog.counter(f.player.held).IconID, {area.x+10, area.y+15, 34, 34});
+                drawImage("chess-magic-icons", f.catalog.counter(f.player.held).IconID, {area.x+10, area.y+15, 34, 34});
             else symbol(icon, {area.x + 14, area.y + 19, 26, 26}, tint);
             centered(text, 18, {area.x + 43, area.y + (input_ == Input::Touch ? 20 : 8), 57, 23}, tint);
             if (input_ != Input::Touch) centered(key, 15, {area.x + 43, area.y + 32, 57, 22}, muted);

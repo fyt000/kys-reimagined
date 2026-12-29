@@ -44,8 +44,9 @@ public:
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
     void drawTexture(const std::string& group, int id, int x, int y,
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
+    // A positive cover radius center-crops static artwork to a rounded frame.
     void drawAsset(std::string_view group, int id, UiRect frame, bool bottomAligned,
-        std::optional<Color> tint);
+        std::optional<Color> tint, int coverRadius = 0);
     void execute();
     void pushClip(UiRect frame);
     void popClip();
@@ -144,6 +145,7 @@ private:
         UiRect frame;
         bool bottomAligned;
         std::optional<Color> tint;
+        int coverRadius;
     };
 
     using Command = std::variant<TextCommand, FillCommand, LineCommand, RoundedRectCommand,

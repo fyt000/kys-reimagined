@@ -67,8 +67,66 @@ void drawUtilityIcon(Icon symbol, SDL_Rect frame, Color color)
     }
 }
 
+namespace Rounded
+{
+    // Share one rounded contour between the shadow, the backdrop and the lit edge.
+    constexpr std::array<FPoint, 5> arc{{{1, 0}, {.924f, .383f}, {.707f, .707f}, {.383f, .924f}, {0, 1}}};
+    constexpr int count = 4 * int(arc.size());
+    constexpr auto fan = [] {
+        std::array<int, (count - 2) * 3> indices{};
+        for (int i = 0; i < count - 2; ++i)
+        {
+            indices[i * 3 + 1] = i + 1;
+            indices[i * 3 + 2] = i + 2;
+        }
+        return indices;
+    }();
+
+    template<class Emit>
+    void contour(SDL_Rect frame, float radius, Emit emit)
+    {
+        radius = std::min(radius, std::min(frame.w, frame.h) * .5f);
+        int i = 0;
+        for (int corner = 0; corner < 4; ++corner)
+        {
+            const bool right = corner < 2, bottom = corner == 1 || corner == 2;
+            const float cx = frame.x + (right ? frame.w - radius : radius);
+            const float cy = frame.y + (bottom ? frame.h - radius : radius);
+            for (auto [u, v] : arc)
+            {
+                if (corner % 2 == 0) std::swap(u, v);
+                const float nx = right ? u : -u, ny = bottom ? v : -v;
+                const FPoint p{cx + radius * nx, cy + radius * ny};
+                emit(i++, p, nx, ny, bottom);
+            }
+        }
+    }
+}
+
+SDL_FColor normalized(Color c)
+{
+    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
+}
+
+void renderRoundedCover(const TextureWarpper& image, SDL_Rect frame, float radius, Color tint)
+{
+    auto* page = image.tex[0];
+    const auto src = image.sourceRect();
+    const float fit = std::max(float(frame.w) / image.w, float(frame.h) / image.h);
+    const float uScale = src.w / (image.w * fit);
+    const float vScale = src.h / (image.h * fit);
+    const auto color = normalized(tint);
+    std::array<SDL_Vertex, Rounded::count> face;
+    Rounded::contour(frame, radius, [&](int i, FPoint p, float, float, bool) {
+        const float u = src.x + src.w * .5f + (p.x - frame.x - frame.w * .5f) * uScale;
+        const float v = src.y + src.h * .5f + (p.y - frame.y - frame.h * .5f) * vScale;
+        face[i] = {p, color, {std::clamp(u / page->w, 0.f, 1.f), std::clamp(v / page->h, 0.f, 1.f)}};
+    });
+    Engine::getInstance()->renderTexturedGeometry(page, face, Rounded::fan);
+}
+
 void renderAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned,
-    std::optional<Color> tintOverride, float scale)
+    std::optional<Color> tintOverride, float scale, int coverRadius)
 {
     if (id < 0)
     {
@@ -158,6 +216,11 @@ void renderAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAl
     texture->load();
     if (texture->w <= 0 || texture->h <= 0)
     {
+        return;
+    }
+    if (coverRadius > 0)
+    {
+        renderRoundedCover(*texture, frame, coverRadius * scale, tint);
         return;
     }
     const double fit = std::min(double(frame.w) / texture->w, double(frame.h) / texture->h);
@@ -293,27 +356,10 @@ struct AcrylicFrame
     }
 };
 
-SDL_FColor normalized(Color c)
-{
-    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
-}
-
 void renderAcrylic(Engine& engine, AcrylicTextures textures, SDL_Rect canvas, SDL_Rect frame,
     float radius, float scale, const UIRenderer::Acrylic& material)
 {
-    // Share one rounded contour between the shadow, the backdrop and the lit edge.
-    constexpr std::array<FPoint, 5> arc{{{1, 0}, {.924f, .383f}, {.707f, .707f}, {.383f, .924f}, {0, 1}}};
-    constexpr int count = 4 * int(arc.size());
-    // The face is a triangle fan. The rim and shadow join two concentric contours.
-    static constexpr auto fan = [] {
-        std::array<int, (count - 2) * 3> indices{};
-        for (int i = 0; i < count - 2; ++i)
-        {
-            indices[i * 3 + 1] = i + 1;
-            indices[i * 3 + 2] = i + 2;
-        }
-        return indices;
-    }();
+    using namespace Rounded;
     static constexpr auto strip = [] {
         std::array<int, count * 6> indices{};
         for (int i = 0; i < count; ++i)
@@ -328,34 +374,21 @@ void renderAcrylic(Engine& engine, AcrylicTextures textures, SDL_Rect canvas, SD
     const float spread = scale * material.shadow;
     const float stroke = std::max(1.f, scale);
     const auto edge = normalized(material.rim);
-    radius = std::min(radius, std::min(frame.w, frame.h) * .5f);
-    int i = 0;
-    for (int corner = 0; corner < 4; ++corner)
-    {
-        const bool right = corner < 2, bottom = corner == 1 || corner == 2;
-        const float cx = frame.x + (right ? frame.w - radius : radius);
-        const float cy = frame.y + (bottom ? frame.h - radius : radius);
+    contour(frame, radius, [&](int i, FPoint p, float nx, float ny, bool bottom) {
         auto wash = normalized(bottom ? material.bottom : material.top);
         if (!textures.backdrop) wash.a = 1;
-        for (auto [u, v] : arc)
-        {
-            if (corner % 2 == 0) std::swap(u, v);
-            const float nx = right ? u : -u, ny = bottom ? v : -v;
-            const FPoint p{cx + radius * nx, cy + radius * ny};
-            const FPoint uv{std::clamp((p.x - canvas.x) / canvas.w, 0.f, 1.f),
-                std::clamp((p.y - canvas.y) / canvas.h, 0.f, 1.f)};
-            face[i] = {p, {1, 1, 1, 1}, uv};
-            tint[i] = {p, wash, {}};
-            if (auto* grain = textures.grain) tint[i].tex_coord = {p.x / grain->w, p.y / grain->h};
-            shadow[i * 2] = {p, {0, 0, 0, .32f}, {}};
-            shadow[i * 2 + 1] = {{p.x + nx * spread, p.y + (ny + .4f) * spread}, {0, 0, 0, 0}, {}};
-            auto light = edge;
-            light.a *= .75f - .25f * ny;
-            rim[i * 2] = {p, light, {}};
-            rim[i * 2 + 1] = {{p.x - nx * stroke, p.y - ny * stroke}, light, {}};
-            ++i;
-        }
-    }
+        const FPoint uv{std::clamp((p.x - canvas.x) / canvas.w, 0.f, 1.f),
+            std::clamp((p.y - canvas.y) / canvas.h, 0.f, 1.f)};
+        face[i] = {p, {1, 1, 1, 1}, uv};
+        tint[i] = {p, wash, {}};
+        if (auto* grain = textures.grain) tint[i].tex_coord = {p.x / grain->w, p.y / grain->h};
+        shadow[i * 2] = {p, {0, 0, 0, .32f}, {}};
+        shadow[i * 2 + 1] = {{p.x + nx * spread, p.y + (ny + .4f) * spread}, {0, 0, 0, 0}, {}};
+        auto light = edge;
+        light.a *= .75f - .25f * ny;
+        rim[i * 2] = {p, light, {}};
+        rim[i * 2 + 1] = {{p.x - nx * stroke, p.y - ny * stroke}, light, {}};
+    });
     engine.renderColoredMesh(shadow, strip);
     if (textures.backdrop) engine.renderTexturedGeometry(textures.backdrop, face, fan);
     if (textures.grain) engine.renderTexturedGeometry(textures.grain, tint, fan);
@@ -418,12 +451,12 @@ void UIRenderer::drawTexture(const std::string& group, int id, int x, int y,
 }
 
 void UIRenderer::drawAsset(std::string_view group, int id, UiRect frame, bool bottomAligned,
-    std::optional<Color> tint)
+    std::optional<Color> tint, int coverRadius)
 {
     auto it = asset_groups_.lower_bound(group);
     if (it == asset_groups_.end() || *it != group)
         it = asset_groups_.emplace_hint(it, group);
-    destination_->emplace_back(AssetCommand{ &*it, id, frame, bottomAligned, tint });
+    destination_->emplace_back(AssetCommand{ &*it, id, frame, bottomAligned, tint, coverRadius });
 }
 
 void UIRenderer::pushClip(UiRect frame)
@@ -483,7 +516,7 @@ void UIRenderer::execute()
             }
             else if constexpr (std::is_same_v<T, AssetCommand>)
             {
-                renderAsset(*draw.group, draw.id, scaleFrame(draw.frame), draw.bottomAligned, draw.tint, sx);
+                renderAsset(*draw.group, draw.id, scaleFrame(draw.frame), draw.bottomAligned, draw.tint, sx, draw.coverRadius);
             }
             else if constexpr (std::is_same_v<T, LineCommand>)
             {

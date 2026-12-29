@@ -152,7 +152,7 @@ private:
                 centered("尚未與強敵交手", 18, {x,398,448,30}, muted);
                 continue;
             }
-            asset("head", col.head, {x+6,185,56,56});
+            drawImage("head", col.head, {x+6,185,56,56});
             label(col.title, 21, x+78, 203, i ? negative : gold);
             alignRight(col.hp, 18, x+432, 205, ink);
             if (int(col.effects.size()) <= page_*PageSize)
@@ -220,7 +220,7 @@ private:
         label("門派情報", 24, 184, 123, gold);
         label(Stages[id(run_.stage)].name, 18, 312, 127, ink);
         stageStrip(run_.stage, Banner);
-        UIRenderer::getInstance()->fillColor({12,16,17,158}, Banner.x, Banner.y, Banner.w, Banner.h);
+        cardFill(Banner, {12,16,17,158});
         const auto site = Territories[id(run_.stage)].court(sect);
         label(std::format("駐守{}", siteName(site)), 24, 204, 277, gold);
         alignRight(drill.name, 18, 1075, 281, ink);
@@ -229,7 +229,7 @@ private:
         const auto officer = [&](int x, const Officer& person, int head, const char* rank, const std::string& note,
             const char* hint, Color tone) {
             panel({x,392,452,154}, panelFill);
-            asset("head", head, {x+14,418,100,100});
+            drawImage("head", head, {x+14,418,100,100});
             label(rank, 17, x+132, 415, tone);
             alignRight(note, 16, x+430, 416, muted);
             label(person.name, 22, x+132, 450, ink);
@@ -288,13 +288,13 @@ private:
         const bool final = enemy ? enemy->kind == Kind::Boss : game_.nextEncounter() == game_.bossTime();
         const auto foe = game_.opponent(enemy);
         panel({180,301,448,118}, panelFill);
-        asset("head", foe.head, {196,320,76,76});
+        drawImage("head", foe.head, {196,320,76,76});
         label(foe.name, 21, 288, 322, gold);
         alignRight(enemy ? "交戰中" : std::format("{} 現身",duration(game_.nextEncounter())), 17, 608, 325, negative);
         label(foe.hint, 17, 288, 359, ink, 316, 2);
         if (!final)
         {
-            asset("head", f.catalog.bosses[id(run.stage)].head, {198,450,62,62});
+            drawImage("head", f.catalog.bosses[id(run.stage)].head, {198,450,62,62});
             label(std::format("夢主   ·   {}", stage.boss), 19, 280, 451, gold);
             alignRight(duration(stage.seconds), 17, 608, 453, muted);
             label(stage.danger, 17, 280, 487, ink, 330, 2);
@@ -418,14 +418,14 @@ private:
         auto* ui = UIRenderer::getInstance();
         ui->fillColor(line, 216, 192, 848, 1);
         stageStrip(f.expedition.stage, Strip);
-        ui->fillColor({15,17,18,197}, Strip.x, 284, Strip.w, 49);
+        cardFill({Strip.x, 284, Strip.w, 49});
         label(Stages[id(f.expedition.stage)].name, 21, 232, 299, ink);
         label(Tiers[id(f.expedition.tier)].name, 17, 338, 301, gold);
         const auto sky = f.world.climate(f.frame, p.position).sky;
         alignRight(std::format("第 {} 波    ·    {}", game_.wave(), weatherName(sky)), 17, 704, 301, ink);
         const auto& hero = Heroes[id(f.expedition.hero)];
         panel(Portrait, panelFill);
-        asset("head", f.player.unit->headId, {232,362,82,82});
+        drawImage("head", f.player.unit->headId, {232,362,82,82});
         label(hero.name, 21, 331, 366, gold);
         label(std::format("{} 級",p.level), 17, 331, 410, muted);
         const int life = f.build.stats().life;

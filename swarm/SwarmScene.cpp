@@ -30,7 +30,6 @@ namespace KysChess::Swarm
 namespace
 {
 using namespace ChessUiStyle;
-constexpr Color Slate{18, 24, 24, 220};
 
 std::filesystem::path profilePath()
 {
@@ -154,14 +153,14 @@ private:
         const auto& hero = Heroes[id(current)];
         const bool enabled = profile_.unlocked(current);
         const auto& art = Arts[id(hero.start)];
-        panel(36, 119, 554, 216, Slate);
-        asset("head", content_.heroes[id(current)].head, {53, 133, 104, 104});
+        panel(36, 119, 554, 216);
+        drawImage("head", content_.heroes[id(current)].head, {53, 133, 104, 104});
         outline({53, 133, 104, 104}, line);
         label(hero.name, 26, 174, 138, ink);
         symbol(enabled ? Icon::Character : Icon::Lock, {289, 141, 20, 20}, enabled ? gold : muted);
         label(enabled ? current == selected_.hero ? "出陣" : "可出陣" : "未解鎖",
             16, 317, 144, enabled ? gold : muted);
-        asset("chess-magic-icons", content_.move(hero.start).IconID, {407, 130, 38, 38});
+        drawImage("chess-magic-icons", content_.move(hero.start).IconID, {407, 130, 38, 38});
         label(content_.move(hero.start).Name, 18, 452, 141, gold, 126);
         label(hero.trait, 17, 175, 181, ink, 398);
         if (enabled)
@@ -182,14 +181,14 @@ private:
             auto state = heroes_[i]->interaction();
             state.selected = i == id(selected_.hero);
             const auto picture = UiRect{frame.x, frame.y, frame.w, frame.w};
-            asset("head", content_.heroes[i].head, picture);
+            drawImage("head", content_.heroes[i].head, picture);
             if (!profile_.unlocked(Hero(i)))
             {
-                fill(picture, {12, 16, 17, 135});
+                cardFill(picture, {12, 16, 17, 135});
                 symbol(Icon::Lock, {frame.x+35, frame.y+36, 18, 18}, ink);
             }
-            controlSurface(frame, state);
-            if (inspecting(state)) outline(frame, ink);
+            controlSurface(picture, state);
+            if (inspecting(state)) outline(picture, ink);
         }
     }
 
@@ -212,8 +211,8 @@ private:
         for (int i = 0; i < id(Stage::Count); ++i)
             if (inspecting(stages_[i]->interaction())) stageId = Stage(i);
         const auto& stage = Stages[id(stageId)];
-        panel(36, 346, 554, 119, Slate);
-        asset("head", content_.bosses[id(stageId)].head, {52, 361, 83, 83});
+        panel(36, 346, 554, 119);
+        drawImage("head", content_.bosses[id(stageId)].head, {52, 361, 83, 83});
         symbol(Icon::Mountain, {153, 367, 23, 23});
         label(stage.name, 22, 185, 365, gold);
         label(stage.boss, 18, 327, 368, ink);
@@ -233,10 +232,10 @@ private:
             state.selected = i == id(selected_.stage);
             stageStrip(Stage(i), box);
             const bool open = profile_.unlocked(Stage(i));
-            if (!open) fill(box, {12,16,18,157});
-            else if (!state.selected && !inspecting(state)) fill(box, {12, 16, 18, 64});
+            if (!open) cardFill(box, {12,16,18,157});
+            else if (!state.selected && !inspecting(state)) cardFill(box, {12, 16, 18, 64});
             const UiRect legend{box.x, box.y+54, box.w, 39};
-            fill(legend, {17, 21, 22, 203});
+            cardFill(legend);
             controlSurface(box, state);
             outline(box, state.selected ? gold : inspecting(state) ? ink : line);
             centered(Stages[i].name, 18, legend, state.selected ? gold : open ? ink : muted);
@@ -245,12 +244,12 @@ private:
             if (profile_.stages[i].page) symbol(Icon::Book, {box.x+8, box.y+63, 20, 20}, context);
             if (profile_.legacy.knows(Stage(i)))
             {
-                panel(box.x+box.w-37,box.y+8,29,29,Slate);
+                panel(box.x+box.w-37,box.y+8,29,29,panelFill);
                 symbol(Icon::Ultimate,{box.x+box.w-32,box.y+13,19,19},exclusive);
             }
             if (state.selected)
             {
-                panel(box.x+8, box.y+8, 29, 29, Slate);
+                panel(box.x+8, box.y+8, 29, 29, panelFill);
                 symbol(Icon::Flag, {box.x+15, box.y+14, 16, 17});
             }
         }
@@ -325,20 +324,23 @@ private:
         label("群俠劫", 51, 39, 27, gold);
         label("S W A R M", 20, 218, 50, ink);
         label("擊敗夢主或分局通過本境三派試煉，即可開啟下一境。", 17, 41, 87, ink);
-        panel(474, 22, 770, 60, Slate);
+        // The navigation crosses the moon, the brightest part of the painting.
+        constexpr UiRect navigation{474, 22, 770, 60};
+        panel(navigation);
+        panel(navigation, canvasScrim);
         symbol(Icon::Spark, {492, 40, 24, 24});
         label(std::to_string(profile_.insight), 20, 527, 42, gold);
         fill({602, 35, 1, 34}, line);
         drawHero();
         drawStages();
-        panel(36, 589, 1208, 103, Slate);
+        panel(36, 589, 1208, 103);
 #ifdef __EMSCRIPTEN__
         centered("歷練難度", 19, {52, 615, 116, 50}, gold);
 #endif
         fill({190, 611, 1, 59}, line);
         fill({649, 611, 1, 59}, line);
         const auto& hero = Heroes[id(selected_.hero)];
-        asset("head", content_.heroes[id(selected_.hero)].head, {662, 608, 61, 61});
+        drawImage("head", content_.heroes[id(selected_.hero)].head, {662, 608, 61, 61});
         label(hero.name, 20, 732, 609, ink);
         symbol(Icon::Spark, {878, 610, 21, 21});
         label(std::format("{}%", Tiers[id(selected_.tier)].reward + profile_.pressure * InsightBonus), 17, 907, 613, gold);
@@ -352,8 +354,8 @@ private:
             if (!cell->getVisible()) continue;
             const auto box = cell->bounds();
             const auto piece = profile_.legacy.equipped(Slot(i));
-            panel(box, panelFill);
-            if (piece) asset("item", content_.item(Equipment[id(piece.gear)].item).iconId, UiGeometry::inset(box, 2));
+            cardFill(box);
+            if (piece) drawImage("item", content_.item(Equipment[id(piece.gear)].item).iconId, UiGeometry::inset(box, 2));
             outline(box,inspecting(cell->interaction()) ? ink : piece ? gradeTint(piece.rank) : line);
         }
     }
@@ -397,13 +399,10 @@ private:
             auto state = cards_[i]->interaction();
             state.selected = profile_.equipped == i;
             const auto& page = Pages[i];
-            panel(box, Slate);
-            auto* ui = UIRenderer::getInstance();
+            cardFill(box);
             const UiRect banner{box.x, box.y, box.w, 48};
-            ui->pushClip(banner);
-            asset("chess-stage-strips", Stages[i].strip, {box.x, box.y - 3, box.w, 54});
-            ui->popClip();
-            fill(banner, {12, 18, 20, 111});
+            stageStrip(Stage(i), banner);
+            cardFill(banner, {12, 18, 20, 111});
             symbol(found ? Icon::Book : Icon::Lock, {box.x + 15, box.y + 11, 26, 26}, found ? gold : ink);
             label(page.name, 19, box.x + 48, box.y + 14, ink);
             label(Stages[i].name, 17, box.x + box.w - 101, box.y + 17, gold);
@@ -483,9 +482,9 @@ private:
             const auto& perk = Perks[i];
             const int rank = profile_.perks[i];
             const auto state = cells_[i]->interaction();
-            panel(box, Slate);
+            cardFill(box);
             controlSurface(box, state);
-            asset("item", content_.item(perk.icon).iconId, {box.x + 16, box.y + 15, 50, 50});
+            drawImage("item", content_.item(perk.icon).iconId, {box.x + 16, box.y + 15, 50, 50});
             label(perk.name, 23, box.x + 78, box.y + 26, ink);
             label(std::format("{} / {}", rank, PerkMax), 18, box.x + 238, box.y + 29, muted);
             label(perk.description, 17, box.x + 20, box.y + 75, ink);
@@ -546,9 +545,9 @@ private:
             const auto box = UiGeometry::gridCell({98, 117, 1084, 465}, i, 2, 6, {14, 9});
             const auto& feat = Feats[i];
             const bool earned = profile_.achieved(Feat(i));
-            panel(box, earned ? Color{65, 61, 39, 226} : Slate);
+            cardFill(box, earned ? Color{65, 61, 39, 226} : panelFill);
             const auto hero = heroReward(Feat(i));
-            if (hero != Hero::Count) asset("head", content_.heroes[id(hero)].head, {box.x + 10, box.y + 7, 52, 52});
+            if (hero != Hero::Count) drawImage("head", content_.heroes[id(hero)].head, {box.x + 10, box.y + 7, 52, 52});
             else symbol(earned ? Icon::Victory : Icon::Seal, {box.x + 20, box.y + 17, 32, 32}, earned ? gold : muted);
             label(feat.name, 19, box.x + 74, box.y + 9, earned ? gold : ink);
             if (hero != Hero::Count)
@@ -572,9 +571,9 @@ private:
             const auto& deed = Deeds[i];
             const auto& relic = Relics[id(deed.treasure)];
             const bool earned = legacy.achieved(Deed(i));
-            panel(box,earned ? Color{54,43,55,226} : Slate);
+            cardFill(box, earned ? Color{54,43,55,226} : panelFill);
             const UiRect art{box.x+20,box.y+22,59,59};
-            if (earned) asset("item",content_.item(relic.item).iconId,art);
+            if (earned) drawImage("item",content_.item(relic.item).iconId,art);
             else
             {
                 outline(art,line,30);
@@ -646,7 +645,7 @@ private:
             "訪武學碑與蓮池，回書案取山河圖，按 M 尋路。解開隱聞後入無名祠習祕傳。",
             "取回歸雁令後，按 I 寄回行裝。戰敗仍可帶回，破卷還能多帶一件。"
         };
-        panel(98,111,470,236,Slate);
+        panel(98,111,470,236,panelFill);
         for (int i = 0; i < int(rules.size()); ++i)
         {
             const int y = 124+i*56;
@@ -659,7 +658,7 @@ private:
         {
             const auto box = sites_[i]->bounds();
             const auto source = Source(i);
-            panel(box, Slate);
+            cardFill(box);
             controlSurface(box, sites_[i]->interaction());
             siteBadge(source, {int(box.center().x)-16,box.y+10,32,32});
             centered(siteName(source), 16, {box.x,box.y+47,box.w,26}, siteStyle(source).tint);
@@ -669,7 +668,7 @@ private:
             const auto box = recipes_[i]->bounds();
             const auto& art = Arts[i];
             const int cx = int(box.center().x);
-            panel(box, Slate);
+            cardFill(box);
             controlSurface(box, recipes_[i]->interaction());
             const auto need = taughtBy(Art(i));
             if (!profile_.studies().allows(need))
@@ -682,10 +681,10 @@ private:
             const auto& harmony = Harmonies[i];
             const bool both = profile_.studies().allows(harmony.need);
             const int left = cx - (both ? 62 : 46);
-            asset("chess-magic-icons", content_.move(Art(i)).IconID, {left, box.y+8, 36,36});
+            drawImage("chess-magic-icons", content_.move(Art(i)).IconID, {left, box.y+8, 36,36});
             symbol(Icon::Link, {left+38,box.y+18,16,16}, muted);
-            asset("chess-magic-icons", content_.inner(art.pair).IconID, {left+56, box.y+8, 36,36});
-            if (both) asset("chess-magic-icons", content_.inner(harmony.inner).IconID, {left+92,box.y+8,36,36});
+            drawImage("chess-magic-icons", content_.inner(art.pair).IconID, {left+56, box.y+8, 36,36});
+            if (both) drawImage("chess-magic-icons", content_.inner(harmony.inner).IconID, {left+92,box.y+8,36,36});
             centered(content_.move(Art(i)).Name, 16, {box.x,box.y+49,box.w,24}, ink);
             centered(art.ultimate, 19, {box.x,box.y+74,box.w,26}, gold);
         }
@@ -820,20 +819,25 @@ private:
     }
 
     void drawTopmostOverlay() override { drawHoverPreview(); }
-    void drawBackground() override { drawBackdrop(); }
+    void drawBackground() override
+    {
+        drawBackdrop();
+        // Dim the painting before both acrylic panels sample it.
+        Engine::getInstance()->fillColor({10, 15, 18, 156}, 0, 0, -1, -1);
+    }
+
     void draw() override
     {
         const auto& f = game_.fight();
         const auto& run = f.expedition;
         const auto& record = f.record;
         const bool victory = game_.outcome() == Outcome::Victory;
-        fill({0, 0, 1280, 720}, {10, 15, 18, 156});
         label(victory ? "破卷歸來" : game_.outcome() == Outcome::Retreat ? "暫別江湖" : "夢斷江湖",
             34, 94, 43, victory ? gold : ink);
         label(std::format("{}   ·   {}   ·   {}   ·   {} 級", Stages[id(run.stage)].name,
             Tiers[id(run.tier)].name, Heroes[id(run.hero)].name, f.player.level), 20, 298, 54, ink);
         label(std::format("卷號  {:08X}", run.seed), 17, 1004, 57, muted);
-        panel(688, 110, 498, 468, Slate);
+        panel(688, 110, 498, 468);
         label(std::format("存活 {}      擊破 {}      奇遇 {}", duration(record.seconds), record.kills, record.sites),
             20, 712, 133, ink);
         label(std::format("悟性   +{}", reward_.total()), 28, 712, 180, gold);
@@ -852,7 +856,7 @@ private:
             const auto& gain = gains_[page_*Rows+n];
             const int y = 311 + n*49;
             const UiRect icon{714,y+4,32,32};
-            if (gain.itemIcon >= 0) asset("item",gain.itemIcon,icon);
+            if (gain.itemIcon >= 0) drawImage("item",gain.itemIcon,icon);
             else symbol(gain.icon,UiGeometry::inset(icon,4),gain.tint);
             label(gain.title,17,759,y+11,gain.tint,156);
             const bool wrap = displayTextAdvance(gain.detail,16)>242;

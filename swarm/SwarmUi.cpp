@@ -240,6 +240,11 @@ void meter(UiRect frame, float fraction, Color color)
     if (width) renderer->fillRoundedRect(color, frame.x, frame.y, width, frame.h, std::min(frame.h, width) / 2);
 }
 
+void cardFill(UiRect frame, Color color)
+{
+    UIRenderer::getInstance()->fillRoundedRect(color, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+}
+
 void outline(UiRect frame, Color color, int radius)
 {
     UIRenderer::getInstance()->drawRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
@@ -258,12 +263,7 @@ void inspectionSurface(UiRect frame)
 
 void stageStrip(Stage stage, UiRect box)
 {
-    auto* renderer = UIRenderer::getInstance();
-    renderer->pushClip(box);
-    const int height = std::max(box.h, (box.w * 93 + 623) / 624);
-    const int width = height * 624 / 93;
-    asset("chess-stage-strips", Stages[id(stage)].strip, {box.x + (box.w-width)/2, box.y + (box.h-height)/2, width, height});
-    renderer->popClip();
+    drawImage("chess-stage-strips", Stages[id(stage)].strip, box);
 }
 
 namespace
@@ -368,7 +368,7 @@ private:
 
     void slot(UiRect box, UiRegion* control, Icon icon) const
     {
-        panel(box, control ? Color{70,65,53,130} : Color{18,18,17,117});
+        cardFill(box, control ? Color{70,65,53,130} : Color{18,18,17,117});
         if (control && inspecting(control->interaction())) outline(box, gold);
         if (!control)
             symbol(icon, badge(int(box.center().x), int(box.center().y)), {214, 197, 164, 59});
@@ -380,7 +380,7 @@ private:
     {
         const auto box = bounds();
         const int x = box.x+20, y = box.y;
-        panel(box, {26, 24, 22, 228});
+        panel(box);
         const auto& build = f_.build;
         label(std::format("武學    {} / {}", build.artCount(), ArtLimit), 19, x, y+15, gold);
         label("傷害佔比", 16, x+box.w-114, y+17, muted);
@@ -395,7 +395,7 @@ private:
             const auto& spec = Arts[id(art)];
             const auto tint = build.evolved(art) ? gold : context;
             const int top = row.y+6;
-            asset("chess-magic-icons", content_.move(art).IconID, {x+5, top-2, 34, 34});
+            drawImage("chess-magic-icons", content_.move(art).IconID, {x+5, top-2, 34, 34});
             label(build.evolved(art) ? spec.ultimate : content_.move(art).Name, 17, x+49, top, ink, 145);
             const auto branch = build.form(art);
             label(branch == Form::None ? std::format("{} 重", build.rank(art)) :
@@ -418,7 +418,7 @@ private:
             if (!control) continue;
             const auto& skill = content_.inner(inner);
             const auto cx = int(cell.center().x);
-            asset("chess-magic-icons", skill.IconID, {cx-17,cell.y+5,34,34});
+            drawImage("chess-magic-icons", skill.IconID, {cx-17,cell.y+5,34,34});
             centered(skill.Name, 15, {cell.x,cell.y+44,cell.w,23}, ink);
             for (int j = 0; j < InnerMax; ++j)
                 UIRenderer::getInstance()->fillColor(j<build.rank(inner) ? positive : line, cx-17+j*12, cell.y+41, 10, 3);
@@ -431,7 +431,7 @@ private:
             slot(cell, control, Icon::Bag);
             if (!control) continue;
             const auto& item = content_.item(Relics[id(relic)].item);
-            asset("item", item.iconId, {int(cell.center().x)-16,cell.y+5,32,32});
+            drawImage("item", item.iconId, {int(cell.center().x)-16,cell.y+5,32,32});
             centered(item.name, 14, {cell.x,cell.y+38,cell.w,21}, ink);
         }
     }

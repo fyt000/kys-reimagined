@@ -13,7 +13,11 @@ namespace KysChess::Swarm
 std::string duration(int seconds);
 inline ChessSelectionImage skillImage(const ChessMagicDefinition& skill) { return {"chess-magic-icons", skill.IconID}; }
 inline ChessSelectionImage itemImage(const ChessItemDefinition& item) { return {"item", item.iconId}; }
-inline void drawImage(const ChessSelectionImage& image, UiRect box) { ChessUiStyle::asset(image.group, image.id, box); }
+inline void drawImage(std::string_view group, int id, UiRect box, std::optional<Color> tint = {})
+{
+    UIRenderer::getInstance()->drawAsset(group, id, box, false, tint, ChessUiStyle::Spacing::controlCorner);
+}
+inline void drawImage(const ChessSelectionImage& image, UiRect box) { drawImage(image.group, image.id, box); }
 struct BuildStat
 {
     ChessUiStyle::Icon icon;
@@ -53,7 +57,8 @@ int distanceTo(Pointf site, Pointf player);
 void alignRight(const std::string& text, int size, int right, int y, Color tint);
 void centered(const std::string& text, int size, UiRect frame, Color color);
 void meter(UiRect frame, float fraction, Color color);
-void outline(UiRect frame, Color color, int radius = 4);
+void cardFill(UiRect frame, Color color = ChessUiStyle::panelFill);
+void outline(UiRect frame, Color color, int radius = ChessUiStyle::Spacing::controlCorner);
 void symbol(ChessUiStyle::Icon icon, UiRect frame, Color color = ChessUiStyle::gold);
 void inspectionSurface(UiRect frame);
 void stageStrip(Stage stage, UiRect box);

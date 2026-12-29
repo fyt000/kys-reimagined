@@ -13,7 +13,6 @@ namespace KysChess::Swarm
 namespace
 {
 using namespace ChessUiStyle;
-constexpr Color Back{22, 24, 23, 222};
 constexpr Color Selected{61, 55, 38, 202};
 constexpr UiRect Sheet{66, 34, 1148, 648};
 
@@ -90,10 +89,10 @@ private:
                 centered(Suits[id(suit)].name,19,{92,box.y+19,93,30},count >= 2 ? gold : ink);
                 centered(std::format("{} / 3",count),16,{92,box.y+52,93,24},count >= 2 ? positive : muted);
             }
-            panel(box,state.selected ? Selected : Back);
+            cardFill(box, state.selected ? Selected : panelFill);
             controlSurface(box,state);
             const UiRect picture{box.x+12,box.y+17,52,52};
-            asset("item", content_.item(spec.item).iconId, picture, false,
+            drawImage("item", content_.item(spec.item).iconId, picture,
                 grade ? std::nullopt : std::optional{Color{150, 150, 150, 172}});
             label(content_.item(spec.item).name,17,box.x+73,box.y+23,grade ? ink : muted,box.w-77);
             if (grade) rankMarks(box.x+74,box.y+57,grade);
@@ -106,8 +105,8 @@ private:
         const auto suit = suitOf(current);
         const int count = wornCount(collection_,suit);
         const auto& set = Suits[id(suit)];
-        panel(815,116,370,454,Back);
-        asset("item",content_.item(spec.item).iconId,{837,139,70,70});
+        panel(815,116,370,454,panelFill);
+        drawImage("item",content_.item(spec.item).iconId,{837,139,70,70});
         label(content_.item(spec.item).name,23,927,148,ink,237);
         const bool equipped = collection_.equipped(slotOf(current)).gear == current;
         label(grade ? std::format("{}    ·    {}",GradeNames[grade],equipped ? "已穿戴" : "可穿戴") : "尚未收藏",
@@ -214,7 +213,7 @@ private:
         const auto& quest = Quests[i];
         const auto& unlock = Traits[id(quest.teaches)];
         const bool done = chapter.complete();
-        asset("chess-magic-icons",content_.traitSkill(quest.teaches).IconID,{box.x+14,box.y+14,44,44});
+        drawImage("chess-magic-icons",content_.traitSkill(quest.teaches).IconID,{box.x+14,box.y+14,44,44});
         label(quest.name,20,box.x+72,box.y+16,done ? gold : ink);
         label(std::format("{} / 3 章",chapter.step),15,box.x+72,box.y+44,muted);
         if (done || collection_.tracked == i)
@@ -261,7 +260,7 @@ private:
             const auto art = secretArts(Stage(stage_))[i];
             const auto& form = formInfo(art,Form::Hidden);
             const int y = 309+i*93;
-            asset("chess-magic-icons",content_.move(art).IconID,{805,y,40,40});
+            drawImage("chess-magic-icons",content_.move(art).IconID,{805,y,40,40});
             label(content_.move(art).Name,17,860,y,ink);
             label(found ? form.name : "？？",17,1078,y,exclusive);
             label(found ? form.effect : "循隱聞行事，再入祠參悟。",16,860,y+26,muted,295,2,4);
@@ -279,15 +278,13 @@ private:
             auto state = cells_[i]->interaction();
             const auto box = cells_[i]->bounds();
             state.selected = i == (rumors_ ? stage_ : quest_);
-            panel(box,state.selected ? Selected : Back);
+            cardFill(box, state.selected ? Selected : panelFill);
             if (rumors_)
             {
                 const bool found = collection_.knows(Stage(i));
-                auto* ui = UIRenderer::getInstance();
-                ui->pushClip({box.x,box.y,box.w,38});
-                asset("chess-stage-strips",Stages[i].strip,{box.x,box.y-6,box.w,50});
-                ui->fillColor({12,18,20,127},box.x,box.y,box.w,38);
-                ui->popClip();
+                const UiRect banner{box.x,box.y,box.w,38};
+                stageStrip(Stage(i), banner);
+                cardFill(banner, {12,18,20,127});
                 label(Stages[i].name,20,box.x+16,box.y+9,ink);
                 symbol(found ? Icon::Victory : Icon::Search,{box.x+box.w-39,box.y+7,24,24},found ? gold : ink);
                 label(found ? Secrets[i].name : Secrets[i].rumor,16,box.x+16,box.y+46,found ? exclusive : ink,box.w-32,2,4);
@@ -296,7 +293,7 @@ private:
             controlSurface(box,state);
             outline(box,state.selected ? gold : inspecting(state) ? ink : line);
         }
-        panel(781,128,404,395,Back);
+        panel(781,128,404,395,panelFill);
         if (rumors_) drawRumor();
         else drawChapter();
         for (int i = 0; i < id(Artifact::Count); ++i)
@@ -304,8 +301,8 @@ private:
             const bool found = collection_.owns(Artifact(i));
             const auto& relic = Artifacts[i];
             const auto box = items_[i]->bounds();
-            panel(box,Back);
-            asset("item",content_.item(relic.icon).iconId,{box.x+13,box.y+15,47,47});
+            cardFill(box);
+            drawImage("item",content_.item(relic.icon).iconId,{box.x+13,box.y+15,47,47});
             label(relic.name,18,box.x+75,box.y+17,found ? gold : ink);
             const bool available = collection_.nextArtifact() == Artifact(i);
             label(found ? "永久生效" : available ? "查看線索" : "線索未現",15,box.x+75,box.y+46,
@@ -392,7 +389,7 @@ private:
             const auto box = row(i);
             const auto slot = Slot(i);
             const auto piece = build.worn(slot);
-            panel(box,Back);
+            cardFill(box);
             if (!piece)
             {
                 symbol(icons[i],{box.x+27,box.y+39,36,36},muted);
@@ -402,7 +399,7 @@ private:
             }
             const auto gear = piece.gear;
             const auto suit = suitOf(gear);
-            asset("item",content_.item(Equipment[id(gear)].item).iconId,{box.x+16,box.y+22,58,58});
+            drawImage("item",content_.item(Equipment[id(gear)].item).iconId,{box.x+16,box.y+22,58,58});
             rankMarks(box.x+25,box.y+86,piece.rank);
             label(gearName(content_,piece),20,box.x+90,box.y+16,gradeTint(piece.rank));
             if (build.pairing() == pairingOf(gear))
@@ -422,7 +419,7 @@ private:
         {
             const auto box = traitRow(i);
             const auto trait = build.trait(i);
-            panel(box,Back);
+            cardFill(box);
             if (trait == Trait::Count)
             {
                 symbol(Icon::TagTalentEquipment,{box.x+21,box.y+27,36,36},muted);
@@ -431,7 +428,7 @@ private:
                 continue;
             }
             const auto& spec = Traits[id(trait)];
-            asset("chess-magic-icons", content_.traitSkill(trait).IconID,{box.x+16,box.y+20,49,49});
+            drawImage("chess-magic-icons", content_.traitSkill(trait).IconID,{box.x+16,box.y+20,49,49});
             label(spec.name,19,box.x+83,box.y+12,positive);
             label(spec.effect,16,box.x+83,box.y+39,ink,385,2,4);
         }

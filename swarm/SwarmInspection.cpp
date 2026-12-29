@@ -185,7 +185,7 @@ void notes(ChessInspectorBody& body, UiRect frame, std::span<const Note> items, 
         for (const auto& tag : icons)
         {
             const int y = top + tag.y;
-            if (tag.painting >= 0) asset("chess-magic-icons", tag.painting, {view.x,y-2,32,32});
+            if (tag.painting >= 0) drawImage("chess-magic-icons", tag.painting, {view.x,y-2,32,32});
             else symbol(tag.icon, {view.x, y-2, 24, 24}, tag.tint);
             label(tag.state, 16, view.x + view.w - displayTextAdvance(tag.state, 16) - 2, y+2, tag.tint);
         }

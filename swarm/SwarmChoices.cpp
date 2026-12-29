@@ -234,7 +234,7 @@ RewardPreview makePreview(const Combat& fight, Choice choice, Source source, int
 
 void insetPanel(UiRect box, Color tint)
 {
-    panel(box, {tint.r, tint.g, tint.b, 19});
+    cardFill(box, {tint.r, tint.g, tint.b, 19});
 }
 
 constexpr int StatStep = 26;
@@ -434,7 +434,7 @@ private:
         {
             const auto& existing = content_.item(Equipment[id(old.gear)].item);
             label(change.upgrade() ? "升級" : "替換", 16, x, y+5, muted);
-            asset("item", existing.iconId, {x+51,y-2,30,30});
+            drawImage("item", existing.iconId, {x+51,y-2,30,30});
             if (change.upgrade())
             {
                 const auto after = gearValue(next);
@@ -482,7 +482,7 @@ private:
             return;
         }
         if (active) insetPanel(band, tint);
-        else panel(band, panelFill);
+        else cardFill(band);
         if (change.activates()) outline(band, {tint.r,tint.g,tint.b,108});
         symbol(active ? Icon::Link : Icon::Lock, {band.x+11,band.y+11,20,20}, tint);
         label(set.name, 17, band.x+39, band.y+12, active ? ink : muted);
@@ -525,7 +525,7 @@ private:
         const bool evolved = next.evolved(art);
         const auto tint = evolved ? gold : rank ? positive : context;
         insetPanel(band, tint);
-        asset("chess-magic-icons", partner.IconID, {band.x+12,band.y+(band.h-42)/2,42,42});
+        drawImage("chess-magic-icons", partner.IconID, {band.x+12,band.y+(band.h-42)/2,42,42});
         if (next.harmonious(art) && !game_.fight().build.harmonious(art))
         {
             label(harmony.name, 17, band.x+66, band.y+10, exclusive);
@@ -574,7 +574,7 @@ private:
         const auto accent = text.accent;
         const int x = box.x + 20, y = box.y;
         const int right = box.x+box.w-20;
-        panel(box, panelFill);
+        cardFill(box);
         controlSurface(box, state);
         outline(box, inspecting(state) ? accent : line);
         keycap(std::to_string(i+1), x, y+15);
@@ -651,7 +651,7 @@ private:
         const auto first = offer.cards[0];
         const bool branch = first.gift == Gift::Form;
         const bool trait = first.gift == Gift::Trait;
-        if (branch) asset("chess-magic-icons",content_.move(Art(first.key)).IconID,{124,76+dy,44,44});
+        if (branch) drawImage("chess-magic-icons",content_.move(Art(first.key)).IconID,{124,76+dy,44,44});
         else if (trait) symbol(Icon::Cultivation, {124,76+dy,44,44},positive);
         else siteBadge(offer.source, {124,76+dy,44,44});
         label(branch ? "招式分支" : trait ? "選擇特質" : siteName(offer.source), 26, 183, 85+dy, ink);
@@ -691,7 +691,7 @@ private:
             auto box = cell(2);
             box.h = cards_[0]->bounds().h;
             const auto stage = secretFor(Art(first.key));
-            panel(box, panelFill);
+            cardFill(box);
             label("未傳之式", 17, box.x+20, box.y+20, muted);
             symbol(Icon::Lock, {box.x+35,box.y+70,46,46}, muted);
             label(Stages[id(stage)].name, 23, box.x+114, box.y+82, exclusive);
@@ -709,7 +709,7 @@ private:
             {
                 const auto& art = Arts[first.key];
                 const auto& pair = content_.inner(f.build.partner(Art(first.key)));
-                asset("chess-magic-icons", pair.IconID, {hint.x+35, hint.y+5,38,38});
+                drawImage("chess-magic-icons", pair.IconID, {hint.x+35, hint.y+5,38,38});
                 label(std::format("本局擇一式，仍可配{}悟出「{}」", pair.Name, art.ultimate), 17,
                     hint.x+85, hint.y+15, muted);
             }
