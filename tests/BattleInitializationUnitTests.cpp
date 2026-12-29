@@ -315,7 +315,9 @@ TEST_CASE("Opening shields and protection carry over to clones with new source i
     auto expectedCloneStatus = source.status;
     rewriteBattleStatusSourceUnitId(expectedCloneStatus, 0, 1);
     CHECK(clone.status == expectedCloneStatus);
-    CHECK(clone.damage == source.damage);
+    auto expectedCloneDefenses = source.damage;
+    expectedCloneDefenses.feignedDeath->binding.ownerUnitId = clone.id;
+    CHECK(clone.damage == expectedCloneDefenses);
     CHECK(clone.synergy.feudTier == source.synergy.feudTier);
     REQUIRE(clone.guardCharges);
     CHECK(clone.guardCharges->charges == 2);
@@ -520,6 +522,92 @@ TEST_CASE("Equipping the same normal and ultimate binds its rules once", "[battl
     CHECK(rules.front().binding.sourceId == 59);
     CHECK(rules.front().binding.ownerUnitId == 7);
     CHECK(rules.front().binding.sourceTeam == 1);
+}
+
+TEST_CASE("Clones keep innate and learned effects but lose equipment and item-only combos",
+    "[battle][initialization][clone][equipment]")
+{
+    BattleSetup setup;
+    setup.units = {fighter(0, 1001), fighter(1, 1002)};
+    auto& wearer = setup.units.front();
+    wearer.weaponId = 700;
+    wearer.armorId = 701;
+    wearer.learnedComboIds[0] = 13;
+    wearer.openingMp = 8;
+    wearer.openingStatusShield = 12;
+    wearer.fightsWon = 3;
+    wearer.stats.attack = 40;
+    setup.starGrowth.attackPerWin = 0;
+    setup.starGrowth.defencePerWin = 0;
+    std::uint64_t next = 1;
+    setup.comboDefinitions = {
+        {.id = 10, .name = "分身", .memberRoleIds = {1002},
+            .thresholds = {gameplayThreshold(2, "[{類型: 出招生成分身, 分身數: 1}]", next)}},
+        {.id = 11, .name = "護甲羈絆", .memberRoleIds = {1002},
+            .thresholds = {gameplayThreshold(2, R"([
+                {類型: 攻擊百分比加成, 百分比: 25}, {類型: 閃擊}])", next)}},
+        {.id = 12, .name = "本門", .memberRoleIds = {1001},
+            .thresholds = {gameplayThreshold(1, R"([
+                {類型: 攻擊加成, 點數: 10}, {類型: 全隊防禦加成, 點數: 7}])", next),
+                gameplayThreshold(2, "[{類型: 防禦加成, 點數: 100}]", next)}},
+        {.id = 13, .name = "傳授", .thresholds = {gameplayThreshold(1, R"([
+                {類型: 攻擊百分比加成, 百分比: 20}, {類型: 命中回內, 內力: 7}])", next)}},
+    };
+    setup.comboDefinitions[1].thresholds[0].fightWinGrowth.maxHp = 9;
+    setup.equipmentDefinitions = {
+        {700, 0, {"分身", "本門"}, gameplayThreshold(1, R"([
+            {類型: 攻擊加成, 點數: 10}, {類型: 暴擊率加成, 百分比: 35}, {類型: 閃擊}])", next).rules},
+        {701, 1, {"護甲羈絆"}, gameplayThreshold(1, R"([
+            {類型: 寒氣免疫}, {類型: 開場狀態護盾, 護盾點數: 50}])", next).rules},
+    };
+    setup.equipmentSynergies.push_back({{1001}, 700, {}, gameplayThreshold(1, R"([
+        {類型: 開場內力, 內力百分比: 50}, {類型: 命中回內, 內力: 20}])", next).rules});
+    setup.obtainedNeigongMagicIdsByTeam[0] = {750};
+    setup.neigongDefinitions.push_back({750, gameplayThreshold(1, "[{類型: 速度加成, 點數: 5}]", next).rules});
+    setup.cloneCells.push_back({3, 4, true, false, 0});
+    const auto runtime = startBattle(setup);
+    REQUIRE(runtime.units.size() == 3);
+    const auto& original = runtime.units.require(0);
+    const auto& clone = runtime.units.require(2);
+    REQUIRE(clone.cloneSourceUnitId == original.id);
+    CHECK(original.weaponId == 700);
+    CHECK(original.armorId == 701);
+    CHECK(clone.weaponId == -1);
+    CHECK(clone.armorId == -1);
+    CHECK(original.comboFacts.hasApplied(10));
+    CHECK(original.comboFacts.hasApplied(11));
+    CHECK_FALSE(clone.comboFacts.hasApplied(10));
+    CHECK_FALSE(clone.comboFacts.hasApplied(11));
+    CHECK(clone.comboFacts.hasApplied(12));
+    CHECK(clone.comboFacts.hasApplied(13));
+    CHECK(clone.comboFacts.memberComboIds().empty());
+    CHECK(original.stats.attack == 87);
+    CHECK(clone.stats.attack == 60);
+    CHECK(clone.stats.defence == 37);
+    CHECK(original.stats.defence == 37);
+    CHECK(runtime.units.require(1).stats.defence == 37);
+    CHECK(clone.stats.speed == 45);
+    CHECK(original.vitals.maxHp == clone.vitals.maxHp + 27);
+    CHECK(original.vitals.mp == 58);
+    CHECK(clone.vitals.mp == 8);
+    CHECK(original.status.statusShield == 50);
+    CHECK(clone.status.statusShield == 12);
+    CHECK(original.synergy.chillImmune);
+    CHECK_FALSE(clone.synergy.chillImmune);
+    CHECK(effectAdjustedAttribute(runtime, 0, BattleAttribute::CriticalChance, 0) == 35);
+    CHECK(effectAdjustedAttribute(runtime, 2, BattleAttribute::CriticalChance, 0) == 0);
+    bool inheritedTrigger = false;
+    for (const auto& bound : runtime.effectRules.rules())
+    {
+        if (bound.binding.ownerUnitId != clone.id) continue;
+        CHECK(bound.binding.kind != EffectSourceKind::Equipment);
+        CHECK(bound.binding.kind != EffectSourceKind::EquipmentSynergy);
+        if (bound.binding.kind != EffectSourceKind::Combo) continue;
+        CHECK(bound.binding.sourceId != 11);
+        if (bound.binding.sourceId == 13 && bound.rule().event != EffectEvent::BattleInitialized)
+            inheritedTrigger = true;
+    }
+    CHECK(inheritedTrigger);
 }
 
 TEST_CASE("Clone selection uses original power and prefers distinct pieces over duplicates",

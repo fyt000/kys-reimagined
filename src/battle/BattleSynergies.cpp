@@ -393,9 +393,6 @@ void settleFeud(BattleRuntimeState& state, BattleFrameContext& frame, const Batt
         const int hp = static_cast<int>(std::int64_t{ally.vitals.maxHp} * SynergyRules::feudHealPct / 100);
         apply(state, frame, source, id, ChangeResourceEffectCommand{.resource = BattleResource::Hp,
             .amount = hp, .kind = ResourceChangeKind::Restore});
-        if (attacker.synergy.feudTier == 4)
-            apply(state, frame, source, id, ChangeResourceEffectCommand{.resource = BattleResource::Mp,
-                .amount = SynergyRules::feudFourMp, .kind = ResourceChangeKind::Restore});
     }
     const int damage = static_cast<int>(std::int64_t{victim.vitals.maxHp} * SynergyRules::feudDamagePct / 100);
     effectDamage(state, frame, source, victim.id, damage, "刀劍接力");

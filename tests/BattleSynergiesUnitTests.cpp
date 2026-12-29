@@ -787,7 +787,7 @@ TEST_CASE("Feud chains alternate martial attackers per target and cannot chain o
     CHECK(fight.unit(4).synergy.lastFeudAttackerId == 1);
     CHECK(fight.state.pending.damage.empty());
 
-    SECTION("Both tiers heal the pair and deal one follow-up against shields or health")
+    SECTION("Both tiers heal the pair without granting mana and deal one follow-up against shields or health")
     {
         fight.state.pending.damage.push_back(second);
         applyDamageAndLifecycle(fight.state, fight.frame);
@@ -797,9 +797,8 @@ TEST_CASE("Feud chains alternate martial attackers per target and cannot chain o
         CHECK(fight.unit(3).vitals.hp == (shielded ? 800 : 800 - damage));
         CHECK(fight.unit(0).vitals.hp == 50 + SynergyRules::feudHealPct);
         CHECK(fight.unit(1).vitals.hp == 100 + 2 * SynergyRules::feudHealPct);
-        const int mp = tier == 4 ? SynergyRules::feudFourMp : 0;
-        CHECK(fight.unit(0).vitals.mp == mp);
-        CHECK(fight.unit(1).vitals.mp == mp);
+        CHECK(fight.unit(0).vitals.mp == 0);
+        CHECK(fight.unit(1).vitals.mp == 0);
         settleFeud(fight.state, fight.frame, first, {.finalHpDamage = 10});
         CHECK(fight.state.pending.damage.size() == 1);
     }

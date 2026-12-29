@@ -96,7 +96,7 @@ struct BattleEffectCommandRuntimeState
     std::vector<BattleDamageAbsorptionInstance> damageAbsorptions;
 
     void expireModifiers(int frame);
-    void inheritModifiers(int sourceUnitId, BattleRuntimeUnitRecord& target, std::optional<int> comboId = {});
+    void inheritModifiers(int sourceUnitId, BattleRuntimeUnitRecord& target, int comboId);
 };
 
 struct BattleAttributeQuery

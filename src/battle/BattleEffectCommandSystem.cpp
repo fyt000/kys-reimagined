@@ -1011,10 +1011,9 @@ int BattleOpeningAttribute::value() const
 }
 
 void BattleEffectCommandRuntimeState::inheritModifiers(
-    int sourceUnitId, BattleRuntimeUnitRecord& target, std::optional<int> comboId)
+    int sourceUnitId, BattleRuntimeUnitRecord& target, int comboId)
 {
-    // A clone starts with every modifier on its source. A transferred combo
-    // carries only its own permanent opening modifiers, with their live stacks.
+    // A transferred combo carries only its own permanent opening modifiers and live stacks.
     const auto inherit = [&](auto& modifiers, auto& nextSequence)
     {
         const auto count = modifiers.size();
@@ -1022,23 +1021,19 @@ void BattleEffectCommandRuntimeState::inheritModifiers(
         {
             const auto& source = modifiers[i];
             if (source.targetUnitId != sourceUnitId) continue;
-            if (comboId && (!source.fromInitialization || source.expiresFrameExclusive
-                    || source.binding.kind != EffectSourceKind::Combo
-                    || source.binding.sourceId != *comboId || source.binding.ownerUnitId != sourceUnitId))
+            if (!source.fromInitialization || source.expiresFrameExclusive
+                || source.binding.kind != EffectSourceKind::Combo
+                || source.binding.sourceId != comboId || source.binding.ownerUnitId != sourceUnitId)
                 continue;
 
             auto copy = source;
             copy.sequence = nextSequence++;
             copy.targetUnitId = target.id;
-            if (copy.binding.ownerUnitId == sourceUnitId)
-            {
-                copy.binding.ownerUnitId = target.id;
-                copy.binding.sourceTeam = target.team;
-                copy.binding.runtimeInstanceId = 0;
-            }
+            copy.binding.ownerUnitId = target.id;
+            copy.binding.sourceTeam = target.team;
+            copy.binding.runtimeInstanceId = 0;
             if (copy.eventSourceUnitId == sourceUnitId) copy.eventSourceUnitId = target.id;
-            // Clones already inherited the entire status sequence. A new owner has its own.
-            if (comboId && copy.negative)
+            if (copy.negative)
                 copy.negativeEffectSequence = target.status.nextNegativeEffectSequence++;
             modifiers.push_back(std::move(copy));
         }
@@ -1050,7 +1045,7 @@ void BattleEffectCommandRuntimeState::inheritModifiers(
 void BattleEffectCommandRuntimeState::expireModifiers(int frame)
 {
     // Frames advance monotonically. Cleansing or extending a modifier can only
-    // cause an early scan. Clones inherit an expiry already tracked here.
+    // cause an early scan.
     if (frame < nextModifierExpiry) return;
     nextModifierExpiry = std::numeric_limits<std::int64_t>::max();
     const auto expired = [&](const BattleModifierInstance& modifier)

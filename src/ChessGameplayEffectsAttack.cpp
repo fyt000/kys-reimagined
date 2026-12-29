@@ -915,7 +915,7 @@ struct CastClones : EffectFields
     { return {EffectRule{.actions = {GenerateClonesAction{.count = 分身數}}}}; }
     std::string describe(EffectDescriptionContext) const
     {
-        return std::format("開場時全隊最多生成{}個羈絆成員的分身，優先複製高星成員", 分身數);
+        return std::format("開場時全隊最多生成{}個羈絆成員的分身，優先複製高星成員。分身不繼承裝備及裝備賦予的羈絆", 分身數);
     }
 };
 

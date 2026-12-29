@@ -147,6 +147,7 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
     REQUIRE(rows.size() == 3);
     CHECK(rows[0].contains("開場時全隊最多生成2個"));
+    CHECK(rows[0].contains("分身不繼承裝備及裝備賦予的羈絆"));
     CHECK(rows[1] == "主擊命中時有37%機率使目標眩暈0.32秒");
     CHECK(rows[2].contains("當前生命3%的中毒傷害，共4次"));
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);

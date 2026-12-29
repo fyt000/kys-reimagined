@@ -76,10 +76,9 @@ std::vector<ChessComboResolverEquipmentRule> comboResolverEquipmentRules(
     return result;
 }
 
-TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, int team)
+TeamResolvedSetup resolveTeamSetup(const BattleSetup& setup, std::span<const ResolvedChessCombo> groups)
 {
     TeamResolvedSetup resolved;
-    const auto groups = resolveBattleSetupCombos(setup, team);
     for (const auto& active : groups)
     {
         // Membership includes equipment even below the first threshold. Anti-combos
@@ -212,13 +211,13 @@ Pointf positionForCloneCell(const BattleGridTransform& gridTransform, int x, int
     };
 }
 
-BattleRuntimeUnitRecord cloneUnit(
-    const BattleRuntimeUnitRecord& source,
+BattleSetupUnit cloneUnit(
+    const BattleSetupUnit& source,
     int id,
     const BattleGridTransform& gridTransform,
     const BattleInitializationCloneSpawnCell& cell)
 {
-    // Seeded units are fully initialized and never changed while clones are being added.
+    // Start before equipment, growth and opening effects are applied.
     auto clone = source;
     clone.id = id;
     clone.cloneSourceUnitId = source.id;
@@ -231,14 +230,6 @@ BattleRuntimeUnitRecord cloneUnit(
     clone.weaponId = -1;
     clone.armorId = -1;
     clone.chessInstanceId = -1;
-    clone.comboFacts.clearMembership();
-    if (auto& conversion = clone.poisonConversion)
-    {
-        conversion->binding.ownerUnitId = id;
-        conversion->binding.runtimeInstanceId = 0;
-    }
-    rewriteBattleStatusSourceUnitId(clone.status, source.id, id);
-    clone.resetMovement();
     return clone;
 }
 
@@ -248,30 +239,30 @@ public:
     BattleStart(BattleRuntimeState& runtime, const BattleSetup& setup)
         : runtime_(runtime)
         , setup_(setup)
-        , teams_{resolveTeamSetup(setup, 0), resolveTeamSetup(setup, 1)}
+        , groups_{resolveBattleSetupCombos(setup, 0), resolveBattleSetupCombos(setup, 1)}
     {
     }
 
     BattleInitializationResult run()
     {
-        initializeSeededUnits();
-        bindActiveComboRules();
+        runtime_.units.reserve(setup_.units.size());
+        initializeUnits(setup_.units);
         dispatchBattleInitializedRules();
-        summonClones();
+        for (const auto& seed : clones_)
+            recordInitialStats(runtime_.units.require(seed.id));
         for (const auto& seed : setup_.units)
-            recordInitialStats(runtime_.units.require(seed.id), seed.id);
+            recordInitialStats(runtime_.units.require(seed.id));
         return std::move(result_);
     }
 
 private:
-    void initializeSeededUnits();
-    void bindActiveComboRules();
+    void initializeUnits(std::span<const BattleSetupUnit> seeds);
     void dispatchBattleInitializedRules();
-    void summonClones();
+    void summonClones(std::span<const EffectCommand> commands);
 
-    void recordInitialStats(const BattleRuntimeUnit& unit, int sourceId)
+    void recordInitialStats(const BattleRuntimeUnit& unit)
     {
-        const auto& stats = starStatsByUnitId_.at(sourceId);
+        const auto& stats = starStatsByUnitId_.at(unit.id);
         result_.roleDeltas.push_back({
             unit.id, normalizeBattleStar(unit.star), unit.vitals, unit.stats,
             stats.fist, stats.sword, stats.knife, stats.unusual, stats.hidden,
@@ -280,29 +271,34 @@ private:
 
     BattleRuntimeState& runtime_;
     const BattleSetup& setup_;
-    std::array<TeamResolvedSetup, 2> teams_;
+    std::array<std::vector<ResolvedChessCombo>, 2> groups_;
+    std::vector<BattleSetupUnit> clones_;
     BattleInitializationResult result_;
-    std::map<int, int> cloneCountByTeam_;
-    std::set<int> cloneSourceOwnerUnitIds_;
     std::map<int, StarBoostedStats> starStatsByUnitId_;
 };
 
-void BattleStart::initializeSeededUnits()
+void BattleStart::initializeUnits(std::span<const BattleSetupUnit> seeds)
 {
-    runtime_.units.reserve(setup_.units.size());
-    for (const auto& seed : setup_.units)
+    const std::array teams{resolveTeamSetup(setup_, groups_[0]), resolveTeamSetup(setup_, groups_[1])};
+    for (const auto& seed : seeds)
     {
         BattleRuntimeUnitRecord record{seed};
-        const auto& resolved = teams_[record.team];
-        if (const auto it = resolved.membershipByUnitId.find(record.id); it != resolved.membershipByUnitId.end())
-            record.comboFacts = it->second;
-        for (const auto& combo : setup_.comboDefinitions)
+        const auto& resolved = teams[record.team];
+        if (seed.cloneSourceUnitId < 0)
         {
-            if (!combo.isAntiCombo) continue;
-            if (std::ranges::contains(combo.memberRoleIds, record.realRoleId)
-                || std::ranges::contains(seed.learnedComboIds, combo.id))
-                record.comboFacts.addMember(combo.id);
+            if (const auto it = resolved.membershipByUnitId.find(record.id); it != resolved.membershipByUnitId.end())
+                record.comboFacts = it->second;
+            for (const auto& combo : setup_.comboDefinitions)
+            {
+                if (!combo.isAntiCombo) continue;
+                if (std::ranges::contains(combo.memberRoleIds, record.realRoleId)
+                    || std::ranges::contains(seed.learnedComboIds, combo.id))
+                    record.comboFacts.addMember(combo.id);
+            }
+            applyEquipmentEffects(runtime_.effectRules, setup_, record, resolved);
         }
+        else
+            record.resetMovement();
 
         if (auto it = resolved.protectedUnits.find(record.id); it != resolved.protectedUnits.end())
             record.synergy.protectorTier = it->second;
@@ -311,7 +307,6 @@ void BattleStart::initializeSeededUnits()
             record.synergy.feudTier = 4;
             record.synergy.feudComboId = it->second;
         }
-        applyEquipmentEffects(runtime_.effectRules, setup_, record, resolved);
         applyObtainedNeigongEffects(runtime_.effectRules, setup_, record.team, record.id,
             resolved.doubledNeigongUnitIds.contains(record.id));
 
@@ -331,7 +326,7 @@ void BattleStart::initializeSeededUnits()
         record.stats = {stats.atk, stats.def, stats.spd};
         record.actPropertiesByMagicType = {record.proficiency(0), stats.fist, stats.sword, stats.knife, stats.unusual};
         record.vitals.mp = std::clamp(record.vitals.mp + seed.openingMp, 0, record.vitals.maxMp);
-        if (seed.openingMp > 0)
+        if (seed.openingMp > 0 && seed.cloneSourceUnitId < 0)
         {
             BattleLogEvent log;
             log.type = BattleLogEventType::Status;
@@ -341,10 +336,7 @@ void BattleStart::initializeSeededUnits()
         }
         runtime_.units.append(std::move(record));
     }
-}
-
-void BattleStart::bindActiveComboRules()
-{
+    const auto isNewOwner = [&](int id) { return clones_.empty() || id >= clones_.front().id; };
     const auto bindTeam = [&](int team, const TeamResolvedSetup& resolved)
     {
         for (const auto& active : resolved.activeComboRules)
@@ -357,8 +349,8 @@ void BattleStart::bindActiveComboRules()
             assert(!ownerUnitIds.empty());
             for (int ownerUnitId : ownerUnitIds)
             {
-                runtime_.units.require(ownerUnitId).comboFacts.addApplied(
-                    active.comboId);
+                if (isNewOwner(ownerUnitId))
+                    runtime_.units.require(ownerUnitId).comboFacts.addApplied(active.comboId);
             }
 
             for (const auto& rule : active.rules)
@@ -371,6 +363,7 @@ void BattleStart::bindActiveComboRules()
                     : std::span<const int>{ ownerUnitIds };
                 for (int ownerUnitId : owners)
                 {
+                    if (!isNewOwner(ownerUnitId)) continue;
                     runtime_.effectRules.append(
                         {
                             .kind = EffectSourceKind::Combo,
@@ -385,8 +378,8 @@ void BattleStart::bindActiveComboRules()
         }
     };
 
-    bindTeam(0, teams_[0]);
-    bindTeam(1, teams_[1]);
+    bindTeam(0, teams[0]);
+    bindTeam(1, teams[1]);
 }
 
 void BattleStart::dispatchBattleInitializedRules()
@@ -398,7 +391,6 @@ void BattleStart::dispatchBattleInitializedRules()
 
     std::vector<EffectCommand> commands;
     BattleRuntimeRandom random(0);
-    const BattleEffectReadView readView(snapshots);
     std::uint64_t eventOrdinal = 1;
     for (const auto& owner : snapshots)
     {
@@ -407,13 +399,47 @@ void BattleStart::dispatchBattleInitializedRules()
         event.header.frame = runtime_.movement.frame;
         event.header.eventOrdinal = eventOrdinal++;
         event.header.owner = &owner;
-        event.header.battle = readView;
+        event.header.battle = BattleEffectReadView(snapshots);
         auto dispatched = BattleEffectSystem().dispatch(runtime_, event, random);
-        commands.insert(
-            commands.end(),
-            std::make_move_iterator(dispatched.begin()),
+        commands.insert(commands.end(), std::make_move_iterator(dispatched.begin()),
             std::make_move_iterator(dispatched.end()));
     }
+
+    summonClones(commands);
+    if (!clones_.empty())
+    {
+        initializeUnits(clones_);
+        const auto originalCount = commands.size();
+        for (const auto& seed : clones_)
+        {
+            const auto& clone = runtime_.units.require(seed.id);
+            snapshots.push_back(makeEffectUnitSnapshot(clone));
+            // Use the same opening rolls and team grants. Resolve percentages below
+            // against the clone's own unequipped stats, without rolling or summoning again.
+            for (std::size_t i = 0; i < originalCount; ++i)
+            {
+                const auto& command = commands[i];
+                const auto& meta = command.metadata;
+                const auto& binding = meta.binding;
+                if (meta.targetUnitId != seed.cloneSourceUnitId
+                    || binding.kind == EffectSourceKind::Equipment
+                    || binding.kind == EffectSourceKind::EquipmentSynergy
+                    || std::holds_alternative<GenerateClonesAction>(command.value))
+                    continue;
+                const bool ownEffect = binding.ownerUnitId == seed.cloneSourceUnitId;
+                if (ownEffect && binding.kind == EffectSourceKind::Combo
+                    && !clone.comboFacts.hasApplied(binding.sourceId)
+                    && runtime_.effectRules.rules()[meta.ruleOrder].rule().selector.kind == EffectSelectorKind::Self)
+                    continue;
+                auto copy = command;
+                copy.metadata.targetUnitId = seed.id;
+                if (ownEffect) copy.metadata.binding.ownerUnitId = seed.id;
+                if (meta.eventSourceUnitId == seed.cloneSourceUnitId) copy.metadata.eventSourceUnitId = seed.id;
+                commands.push_back(std::move(copy));
+            }
+        }
+    }
+    const BattleEffectReadView readView(snapshots);
 
     // Flat contributions and percentages share one base and round only once.
     auto& antiCombo = runtime_.antiCombo;
@@ -433,12 +459,7 @@ void BattleStart::dispatchBattleInitializedRules()
             {
                 CoreDetail::reduceEffectCommand(runtime_, command);
             },
-            [&](const GenerateClonesAction& action)
-            {
-                auto& teamCount = cloneCountByTeam_[command.metadata.binding.sourceTeam];
-                teamCount = std::max(teamCount, action.count);
-                cloneSourceOwnerUnitIds_.insert(command.metadata.binding.ownerUnitId);
-            },
+            [](const GenerateClonesAction&) {},
             [&](const PreventDeathAction& action)
             {
                 auto& damage = target.damage;
@@ -491,7 +512,7 @@ void BattleStart::dispatchBattleInitializedRules()
         }, command.value);
     }
 
-    for (const auto& seed : setup_.units)
+    const auto finalize = [&](const BattleSetupUnit& seed)
     {
         const int unitId = seed.id;
         auto& record = runtime_.units.require(unitId);
@@ -516,6 +537,7 @@ void BattleStart::dispatchBattleInitializedRules()
         record.damage.lethalRecovery = seed.lethalRecovery;
         record.damage.strengthening = seed.openingStrengthening;
         record.status.statusShield += seed.openingStatusShield;
+        if (seed.cloneSourceUnitId >= 0) return;
         if (seed.openingStatusShield > 0)
         {
             BattleLogEvent log;
@@ -538,7 +560,9 @@ void BattleStart::dispatchBattleInitializedRules()
                 BattleLogTextTone::Positive);
             result_.logEvents.push_back(std::move(log));
         }
-    }
+    };
+    for (const auto& seed : setup_.units) finalize(seed);
+    for (const auto& seed : clones_) finalize(seed);
 
     // Percentage resources observe final maximum HP, after flat and percentage bonuses.
     for (auto& snapshot : snapshots)
@@ -606,21 +630,33 @@ void BattleStart::dispatchBattleInitializedRules()
     }
 }
 
-void BattleStart::summonClones()
+void BattleStart::summonClones(std::span<const EffectCommand> commands)
 {
-    if (cloneCountByTeam_.empty()) return;
+    std::map<int, int> cloneCountByTeam;
+    std::set<int> cloneSourceOwnerUnitIds;
+    for (const auto& command : commands)
+    {
+        if (const auto* action = std::get_if<GenerateClonesAction>(&command.value))
+        {
+            const auto& binding = command.metadata.binding;
+            auto& count = cloneCountByTeam[binding.sourceTeam];
+            count = std::max(count, action->count);
+            cloneSourceOwnerUnitIds.insert(binding.ownerUnitId);
+        }
+    }
+    if (cloneCountByTeam.empty()) return;
 
     // Rank the original roster, before star growth and opening effects.
     int nextRuntimeUnitId{};
     std::set<std::pair<int, int>> usedCloneCells;
     for (const auto& seed : setup_.units)
         nextRuntimeUnitId = std::max(nextRuntimeUnitId, seed.id + 1);
-    for (const auto& [team, count] : cloneCountByTeam_)
+    for (const auto& [team, count] : cloneCountByTeam)
     {
-        std::vector<const BattleRuntimeUnit*> candidates;
+        std::vector<const BattleSetupUnit*> candidates;
         for (const auto& seed : setup_.units)
         {
-            if (seed.team == team && cloneSourceOwnerUnitIds_.contains(seed.id))
+            if (seed.team == team && cloneSourceOwnerUnitIds.contains(seed.id))
                 candidates.push_back(&seed);
         }
         const auto power = [](const BattleRuntimeUnit& unit)
@@ -636,14 +672,14 @@ void BattleStart::summonClones()
 
         // Prefer distinct chess instances, then allow duplicates before cycling.
         std::set<int> usedInstanceIds;
-        std::vector<int> cloneCandidates;
-        std::vector<int> duplicates;
+        std::vector<const BattleSetupUnit*> cloneCandidates;
+        std::vector<const BattleSetupUnit*> duplicates;
         for (const auto* source : candidates)
         {
             if (source->chessInstanceId >= 0 && !usedInstanceIds.insert(source->chessInstanceId).second)
-                duplicates.push_back(source->id);
+                duplicates.push_back(source);
             else
-                cloneCandidates.push_back(source->id);
+                cloneCandidates.push_back(source);
         }
         cloneCandidates.append_range(duplicates);
 
@@ -667,19 +703,18 @@ void BattleStart::summonClones()
                 continue;
             }
 
-            const int sourceId = cloneCandidates[spawned % cloneCandidates.size()];
-            auto clone = cloneUnit(
-                runtime_.units.require(sourceId),
-                nextRuntimeUnitId,
-                runtime_.gridTransform,
-                cell);
-            runtime_.effectRules.inheritRules(sourceId, nextRuntimeUnitId, team);
-            runtime_.effectCommands.inheritModifiers(sourceId, clone);
-            recordInitialStats(clone, sourceId);
+            const auto& source = *cloneCandidates[spawned % cloneCandidates.size()];
+            clones_.push_back(cloneUnit(source, nextRuntimeUnitId, runtime_.gridTransform, cell));
+            // Resolve thresholds only on the lineup. Copies can receive natural or
+            // learned combo effects without contributing another point.
+            for (auto& group : groups_[team])
+                for (auto& member : group.contributions)
+                    if (member.naturalMember && std::ranges::contains(member.unitIds, source.id))
+                        member.unitIds.push_back(nextRuntimeUnitId);
             result_.logEvents.push_back({
                 BattleLogEventType::Status,
                 runtime_.movement.frame,
-                sourceId,
+                source.id,
                 nextRuntimeUnitId,
                 0,
                 BattleLogCategory::Status,
@@ -691,8 +726,6 @@ void BattleStart::summonClones()
                     std::pair{ BattleLogTextTone::ResourceValue, cell.y },
                     "）"),
             });
-            runtime_.units.append(std::move(clone));
-
             ++nextRuntimeUnitId;
             ++spawned;
         }

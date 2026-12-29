@@ -48,7 +48,6 @@ constexpr NineYin nineYin(int tier)
 constexpr int protectorBlockPct(int tier) { return tier == 4 ? 24 : tier == 2 ? 14 : 0; }
 inline constexpr int feudDamagePct = 5;
 inline constexpr int feudHealPct = 3;
-inline constexpr int feudFourMp = 5;
 inline constexpr int fortuneFrames = 3 * BattleTerms::battleTicksPerSecond;
 inline constexpr int fortuneDamagePct = 15;
 constexpr int windChancePct(int tier) { return tier == 6 ? 55 : 35; }

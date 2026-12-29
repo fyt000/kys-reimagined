@@ -73,8 +73,6 @@ public:
 
     void addApplied(int comboId) { insertId(appliedComboIds_, comboId); }
 
-    void clearMembership() { memberComboIds_.clear(); }
-
     std::span<const int> memberComboIds() const { return memberComboIds_; }
 
     std::span<const int> appliedComboIds() const { return appliedComboIds_; }

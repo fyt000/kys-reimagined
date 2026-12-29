@@ -561,13 +561,9 @@ struct SynergyTier
         case Disguise:
             return "可借用自身裝備及共享武器的所有專屬效果";
         case Feud:
-        {
-            auto text = std::format("{}以武功輪流對同一敵人造成生命或護盾傷害時，若敵人仍存活，追加其最大生命{}%的效果傷害，"
-                                    "接力雙方各回復自身最大生命{}%",
+            return std::format("{}以武功輪流對同一敵人造成生命或護盾傷害時，若敵人仍存活，追加其最大生命{}%的效果傷害，"
+                               "接力雙方各回復自身最大生命{}%",
                 tier == 4 ? "成員及與其共同啟用其他羈絆的友軍" : "成員", SynergyRules::feudDamagePct, SynergyRules::feudHealPct);
-            if (tier == 4) text += std::format("及{}點內力", SynergyRules::feudFourMp);
-            return text;
-        }
         case ChillImmunity:
             return "免疫玄陰寒勁的寒氣累積、冰封與額外傷害";
         case Frost:
