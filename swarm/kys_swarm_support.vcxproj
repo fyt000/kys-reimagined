@@ -19,6 +19,7 @@
   <ItemGroup>
     <ClCompile Include="Swarm*.cpp" />
     <ClInclude Include="Swarm*.h" />
+    <None Include="changelog.md" />
     <None Include="swarm_effects.yaml" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

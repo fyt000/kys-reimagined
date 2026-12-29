@@ -28,7 +28,7 @@ std::string duration(int seconds)
     return std::format("{:02}:{:02}", seconds / 60, seconds % 60);
 }
 
-std::array<BuildStat, 14> buildStats(const Build& build, std::optional<int> hp)
+std::array<BuildStat, 16> buildStats(const Build& build, std::optional<int> hp)
 {
     const auto& s = build.stats();
     const auto pct = [](float value) { return std::format("{:.0f}%", value*100); };
@@ -36,9 +36,11 @@ std::array<BuildStat, 14> buildStats(const Build& build, std::optional<int> hp)
         {Icon::Cultivation, hp ? "生命" : "生命上限", hp ? std::format("{} / {}", *hp, s.life) : std::to_string(s.life),
             "目前生命與生命上限。生命耗盡時，雪蓮可護命一次。", float(s.life)},
         {Icon::Spark, "調息", std::format("{} / 5 秒", s.regeneration),
-            "每五秒自動回復的生命。", float(s.regeneration)},
+            "每五秒自動回復的生命。神照功於低血量時加倍。", float(s.regeneration)},
         {Icon::Armor, "減傷", pct(s.protection),
             "受到攻擊時抵消的傷害比例。", s.protection},
+        {Icon::Seal, "格擋", std::to_string(s.armor),
+            "每次受擊直接減免的固定傷害（至少受到 1 點）。對彈幕與群毆尤為關鍵。", float(s.armor)},
         {Icon::HeavyStrike, "傷害", pct(s.power),
             "武學的基礎增傷倍率。對特定敵人或在特定條件下的加成另計。", s.power},
         {Icon::LightStrike, "出招速度", pct(s.rate),
@@ -53,14 +55,16 @@ std::array<BuildStat, 14> buildStats(const Build& build, std::optional<int> hp)
             "行走時的移動速度，與輕功回氣分開計算。", s.speed},
         {Icon::Refresh, "輕功回氣", std::format("{:.2f} 秒", float(s.dashDelay)/TickRate),
             "施展輕功後，再次使用需等待的時間。", float(-s.dashDelay)},
+        {Icon::Armor, "護體回氣", std::format("{:.2f} 秒", float(s.guardDelay)/TickRate),
+            "施展化勁護體（E 或右鍵）的間隔。開盾瞬間化勁可完美招架並反震。", float(-s.guardDelay)},
         {Icon::Formation, "拾取距離", std::format("{:.0f}", s.magnet),
             "在此範圍內自動吸取玉露。", s.magnet},
         {Icon::Book, "閱歷", pct(s.experience),
             "每次拾取玉露時，獲得閱歷的倍率。", s.experience},
         {Icon::Luck, "尋寶", pct(s.fortune),
             "尋常敵人掉落寶匣的機率倍率。", s.fortune},
-        {Icon::Dice, "剩餘重選", std::to_string(build.rerolls()),
-            "遇到可重選的獎勵時，消耗一次以更換選項。", float(build.rerolls())},
+        {Icon::Dice, "重選 / 封禁", std::format("{} / {}", build.rerolls(), build.banishes()),
+            "獎勵介面可按 R 重選、按 B 封禁不想再出現的招式、按 X 略過。", float(build.rerolls() + build.banishes())},
     }};
 }
 
@@ -457,6 +461,6 @@ void addLoadout(Widget& owner, const Combat& fight, UiRect frame)
 
 void drawControls(UiRect frame)
 {
-    centered("WASD / 方向鍵移動    滑鼠或觸控拖曳    空白鍵輕功    Q 還招    I 行裝    M 地圖    Esc 暫停", 17, frame, ink);
+    centered("WASD移動   空白鍵輕功   E / 右鍵護體   Q 還招   Tab 瞄準   I 行裝   M 地圖   Esc 暫停", 16, frame, ink);
 }
 } // namespace KysChess::Swarm

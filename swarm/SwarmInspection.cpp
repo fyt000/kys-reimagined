@@ -99,7 +99,11 @@ Icon formIcon(Art art, Form form)
         {{Cultivation, AttackFormRing, Armor}},
         {{AttackFormRanged, AttackFormFan, Formation}},
         {{AttackFormChain, Seal, AttackFormRing}},
-        {{AttackFormRing, HeavyStrike, Armor}}
+        {{AttackFormRing, HeavyStrike, Armor}},
+        {{Character, AttackFormRing, Seal}},
+        {{AttackFormRanged, Speed, Duel}},
+        {{AttackFormFan, HeavyStrike, Refresh}},
+        {{Formation, Speed, AttackFormChain}}
     }};
     return icons[id(art)][id(form)-1];
 }
@@ -196,7 +200,7 @@ void notes(ChessInspectorBody& body, UiRect frame, std::span<const Note> items, 
 class Recipe final : public InspectionPage
 {
 public:
-    Recipe(const Catalog& content, Art art, int mastery, bool hidden, const Studies& studies)
+    Recipe(const Catalog& content, Art art, int mastery, bool hidden, const Studies& studies, Hero hero = Hero::Count)
     {
         const auto& spec = Arts[id(art)];
         const auto& move = content.move(art);
@@ -214,7 +218,20 @@ public:
                 std::format("武學三重另得「{}」· {}", harmony.name, harmony.effect), false, other.IconID});
         }
         else path.push_back({Icon::Lock, muted, "第二門心法", "未解鎖", unlockHint(harmony.need)});
-        notes(*addChild<ChessInspectorBody>(), {198,272,402,274}, path, 32);
+        for (int c = 0; c < id(Combo::Count); ++c)
+        {
+            const auto& combo = Combos[c];
+            if (combo.primary != art && combo.partner != art) continue;
+            const Art mate = combo.primary == art ? combo.partner : combo.primary;
+            const auto& mateMove = content.move(mate);
+            const int needRank = Build::comboRank(Combo(c), hero);
+            const auto requirement = needRank > 1
+                ? std::format("配 {}（{} {} 重）", mateMove.Name, content.move(combo.primary).Name, needRank)
+                : std::format("配 {}", mateMove.Name);
+            path.push_back({Icon::Link, exclusive, std::format("武功組合 · {}", combo.name),
+                requirement, combo.summary, false, mateMove.IconID});
+        }
+        notes(*addChild<ChessInspectorBody>(), {198,272,402,274}, path, 24);
         std::vector<Note> branches;
         for (auto form : {Form::First, Form::Second, Form::Hidden})
         {
@@ -273,7 +290,8 @@ public:
         recipe_ = addChild<Button>("圖譜", UiRect{892,193,108,42}, 17, false, Icon::Catalog);
         recipe_->onClick([this](UiFlow ui) {
             const auto art = currentArt();
-            return inspectRecipe(ui, content_, art, build_.masteryRank(), fight_.knowsHiddenForm(art), build_.studies());
+            return inspectRecipe(ui, content_, art, build_.masteryRank(), fight_.knowsHiddenForm(art),
+                build_.studies(), build_.hero());
         });
         training_ = addChild<Button>("修習", UiRect{528,323,266,46}, 18, false, Icon::Cultivation);
         links_ = addChild<Button>("戰訣", UiRect{806,323,302,46}, 18, false, Icon::Link);
@@ -512,9 +530,9 @@ private:
 };
 } // namespace
 
-UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden, Studies studies)
+UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden, Studies studies, Hero hero)
 {
-    Recipe recipe(content, art, mastery, hidden, studies);
+    Recipe recipe(content, art, mastery, hidden, studies, hero);
     co_await ui.run(recipe);
 }
 

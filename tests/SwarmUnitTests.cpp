@@ -68,6 +68,31 @@ TEST_CASE("SWARM startup validates packaged, development and explicit data roots
     CHECK_FALSE(fs::exists(chess / "save"));
 }
 
+TEST_CASE("SWARM loads its dedicated changelog from a staged data root", "[swarm][path][changelog]")
+{
+    namespace fs = std::filesystem;
+    const auto root = fs::absolute("tmp") /
+        std::format("swarm-changelog-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    REQUIRE(fs::create_directories(root / "config"));
+    boost::scope::scope_exit cleanup([&] { fs::remove_all(root); });
+
+    const auto missing = loadChangelog(root);
+    CHECK(missing.releases.empty());
+    CHECK_FALSE(missing.error.empty());
+
+    std::ofstream(root / "config/swarm_changelog.md")
+        << "# 更新日誌\n\n## 2026-12-29 0.2.0\n\n### 戰鬥\n- 新增化勁護體與格擋\n\n## 2026-12-28 0.1.0\n- 初版\n";
+    const auto loaded = loadChangelog(root);
+    CHECK(loaded.error.empty());
+    REQUIRE(loaded.releases.size() == 2);
+    CHECK(loaded.releases[0].date == "2026-12-29");
+    CHECK(loaded.releases[0].title == "0.2.0");
+    REQUIRE(loaded.releases[0].lines.size() == 2);
+    CHECK(loaded.releases[0].lines[0].kind == ChangelogLineKind::Category);
+    CHECK(loaded.releases[0].lines[1].kind == ChangelogLineKind::Bullet);
+    CHECK(loaded.releases[1].title == "0.1.0");
+}
+
 TEST_CASE("Threats share their perimeter but retain different timings and afflictions", "[swarm][vfx]")
 {
     using KysChess::BattleStatusKind;
@@ -593,7 +618,7 @@ TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless 
     const auto original = first;
     build.reroll(rng, first);
     for (auto choice : first.cards) CHECK_FALSE(std::ranges::contains(original.cards, choice));
-    CHECK(build.rerolls() == 2);
+    CHECK(build.rerolls() == 4);
     for (int i = 0; i < 128; ++i)
     {
         const auto offer = build.draw(rng, Source::Level);
@@ -1063,15 +1088,49 @@ TEST_CASE("Swarm champions arrive in order and each earns settlement insight", "
 
 TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inputs", "[swarm][integration][.]")
 {
-    Game game({.seed = 124}, {}, testCatalog());
+    Table<Perk, int> perks;
+    perks.fill(2);
+    TestGame game({.seed = 124}, perks);
     const auto& f = game.fight();
+    const auto score = [&](Choice card) {
+        if (card.gift == Gift::Inner)
+        {
+            const auto art = f.build.partner(InnerSkill(card.key));
+            if (art != Art::Count && f.build.rank(art) && !f.build.rank(InnerSkill(card.key)))
+                return 10 + f.build.rank(art);
+            return f.build.rank(InnerSkill(card.key)) ? 2 : 1;
+        }
+        if (card.gift == Gift::Technique)
+        {
+            const auto art = Art(card.key);
+            return 3 + f.build.rank(art) + (f.build.rank(f.build.partner(art)) ? 2 : 0);
+        }
+        return 0;
+    };
     std::set<int> phases;
     while (game.outcome() == Outcome::Playing && f.frame < ticks(float(game.bossTime()+90)))
     {
         const auto* opponent = game.duel();
         if (opponent && opponent->kind == Kind::Boss) phases.insert(opponent->phase);
-        nextStep(game, {polar(f.frame * .0085f), f.player.lastWound && f.frame - f.player.lastWound == 35,
-            f.player.held != Counter::Count});
+        while (const auto& offer = game.offer())
+        {
+            const auto first = offer->cards.begin();
+            const auto best = std::max_element(first, first + offer->count,
+                [&](Choice a, Choice b) { return score(a) < score(b); });
+            game.choose(int(best - first));
+        }
+        auto move = polar(f.frame * .0085f);
+        bool crowded{};
+        for (const auto& enemy : f.crowd.enemies)
+        {
+            const auto away = f.player.position - enemy.position;
+            const float distance = away.norm();
+            if (distance > 0 && distance < 128)
+                move += away * ((128 - distance) / (56 * distance));
+            if (distance < 52) crowded = true;
+        }
+        game.tick({move, f.player.lastWound && f.frame - f.player.lastWound == 35,
+            f.player.held != Counter::Count, crowded && !f.player.guardDelay});
     }
     CHECK(f.returns > 0);
     CHECK(f.record.champions == (game.bossTime()-ChampionCutoff)/ChampionInterval);
@@ -1970,17 +2029,17 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
     {
         f.build.take({Gift::Inner, id(InnerSkill::Tenacity), 2});
         f.refreshBuild();
-        CHECK(hero.shield == 12);
+        CHECK(hero.shield == 20);
         CHECK_FALSE(poison());
         CHECK(hero.shield > 0);
-        CHECK(hero.shield < 12);
+        CHECK(hero.shield < 20);
         CHECK(hero.vitals.hp == hero.vitals.maxHp);
         CHECK(hero.status.statuses.empty());
         const auto remaining = hero.shield;
-        while (f.frame < ticks(8) - 1) step();
+        while (f.frame < ticks(6) - 1) step();
         CHECK(hero.shield == remaining);
         step();
-        CHECK(hero.shield == 12);
+        CHECK(hero.shield == 20);
     }
     SECTION("Shield grants and breaks play once, partial absorption only changes the badge")
     {
@@ -1991,11 +2050,11 @@ TEST_CASE("Swarm uses shared defenses and status clocks for stage traps", "[swar
         CHECK(guard->clip == BattleCommonVfx::StatusGuard);
         while (f.frame < guard->durationFrames) step();
         CHECK_FALSE(f.player.cues.primary(f.frame));
-        CHECK_FALSE(f.wound(5));
+        CHECK_FALSE(f.wound(10));
         CHECK(hero.shield > 0);
         CHECK_FALSE(f.player.cues.primary(f.frame));
         advanceWhile([&] { return hero.invincible; }, hero.invincible, step);
-        CHECK(f.wound(23));
+        CHECK(f.wound(45));
         const auto broken = f.player.cues.primary(f.frame);
         REQUIRE(broken);
         CHECK(broken->clip == BattleCommonVfx::StatusBreak);
@@ -2097,5 +2156,302 @@ TEST_CASE("Swarm technique configuration rejects unusable definitions", "[swarm]
     {
         CAPTURE(entry);
         REQUIRE_THROWS(parseTechniques(YAML::Load(std::format("戰訣: [{}]", entry)), testCatalog()));
+    }
+}
+
+TEST_CASE("Swarm banishing removes a card permanently and skipping preserves open slots", "[swarm][build]")
+{
+    KysChess::ChessRunRandom rng(307);
+    Build build(Hero::Wanderer, {});
+    REQUIRE(build.banishes() == 3);
+    REQUIRE(build.skips() == 3);
+    auto offer = build.draw(rng, Source::Level);
+    const auto banned = offer.cards[0];
+    REQUIRE(build.canBanish(offer, 0));
+    REQUIRE(build.banish(rng, offer, 0));
+    CHECK(build.banishes() == 2);
+    CHECK(offer.cards[0] != banned);
+    for (int i = 0; i < 40; ++i)
+    {
+        const auto next = build.draw(rng, Source::Level);
+        for (int c = 0; c < next.count; ++c) CHECK(next.cards[c] != banned);
+    }
+
+    TestGame game({.seed = 307});
+    auto& f = game.combat();
+    f.frame += game.levelWait();
+    f.player.xp = float(game.experienceNeeded());
+    f.player.unit->vitals.hp -= 20;
+    f.player.unit->invincible = ticks(5);
+    game.tick({});
+    REQUIRE(game.offer());
+    const int hpBefore = f.player.unit->vitals.hp;
+    const int artsBefore = f.build.artCount();
+    REQUIRE(game.skipOffer());
+    CHECK_FALSE(game.offer());
+    CHECK(f.build.artCount() == artsBefore);
+    CHECK(f.player.unit->vitals.hp == hpBefore + 10);
+    CHECK(f.player.xp > 0);
+
+    SECTION("Banishing all seven introductory arts exits the opening pool instead of soft-locking level-ups")
+    {
+        Table<Perk, int> rich{};
+        rich[id(Perk::Destiny)] = PerkMax;
+        Build opened(Hero::Wanderer, rich);
+        REQUIRE(opened.opening());
+        REQUIRE(opened.banishes() >= id(Art::Frost) + 1);
+        auto intro = opened.draw(rng, Source::Level);
+        for (int n = 0; n <= id(Art::Frost); ++n)
+        {
+            int slot = -1;
+            for (int c = 0; c < intro.count; ++c)
+                if (intro.cards[c].gift == Gift::Technique && intro.cards[c].key <= id(Art::Frost))
+                {
+                    slot = c;
+                    break;
+                }
+            REQUIRE(slot >= 0);
+            REQUIRE(opened.banish(rng, intro, slot));
+        }
+        CHECK_FALSE(opened.opening());
+        const auto after = opened.draw(rng, Source::Level);
+        for (int c = 0; c < after.count; ++c)
+        {
+            CHECK(after.cards[c].gift != Gift::Power);
+            if (after.cards[c].gift == Gift::Technique) CHECK(after.cards[c].key > id(Art::Frost));
+        }
+    }
+}
+
+TEST_CASE("Swarm active guard, perfect parry and flat armor provide layered defense", "[swarm][combat][defense]")
+{
+    TestCombat f;
+    f.player.cooldown.fill(ticks(60));
+    f.spawn({.position = {80, 0}, .serial = 1, .radius = 12}, 5000);
+    f.shoot({60, 0}, {-180, 0}, 15);
+    f.crowd.index({});
+
+    SECTION("Activating guard raises Qi shield and clears nearby hostile projectiles")
+    {
+        f.guard();
+        CHECK(f.player.guard == Player::GuardDuration);
+        CHECK(f.player.guardDelay == f.build.stats().guardDelay);
+        CHECK(f.player.unit->shield >= 25);
+        CHECK(std::ranges::all_of(f.missiles, [](const Missile& m) { return m.life == 0; }));
+    }
+    SECTION("Taking a hit inside the Perfect Parry window negates damage, stuns foes and primes a counter")
+    {
+        const int hpBefore = f.player.unit->vitals.hp;
+        f.guard();
+        const int fullDelay = f.player.guardDelay;
+        CHECK_FALSE(f.wound(40, Counter::Edge));
+        CHECK(f.player.unit->vitals.hp == hpBefore);
+        CHECK(f.player.guard == 0);
+        CHECK(f.player.guardDelay == fullDelay / 2);
+        CHECK(f.player.held == Counter::Edge);
+        CHECK(f.player.parryBuffUntil == f.frame + Player::ParryBuffDuration);
+        CHECK(f.feedback.parry);
+        CHECK(f.crowd.enemies[0].unit->status.has(KysChess::BattleStatusKind::Stun));
+    }
+    SECTION("Flat armor reduces chip damage cleanly to at least 1")
+    {
+        f.build.take({Gift::Inner, id(InnerSkill::Vitality), 2});
+        f.refreshBuild();
+        CHECK(f.build.stats().armor == 4);
+        const int hpBefore = f.player.unit->vitals.hp;
+        CHECK(f.wound(6, Counter::Edge));
+        CHECK(f.player.unit->vitals.hp == hpBefore - 2);
+        f.player.unit->invincible = 0;
+        CHECK(f.wound(3, Counter::Edge));
+        CHECK(f.player.unit->vitals.hp == hpBefore - 3);
+    }
+    SECTION("Activating guard right after enemy death compaction refreshes the spatial index safely")
+    {
+        for (bool killLast : {true, false})
+        {
+            CAPTURE(killLast);
+            TestGame game({.seed = 124});
+            auto& g = game.combat();
+            g.player.cooldown.fill(ticks(60));
+            for (const auto& e : g.crowd.enemies) g.battle.retire(*e.unit);
+            g.crowd.enemies.clear();
+            g.spawn({.position = g.player.position + Pointf{60, 0}, .serial = 501, .radius = 12}, 100);
+            g.spawn({.position = g.player.position + Pointf{-60, 0}, .serial = 502, .radius = 12}, 100);
+            g.crowd.index(g.player.position);
+            // Kill either the final or middle enemy so fatalities() compacts crowd.enemies.
+            g.crowd.enemies[killLast ? 1 : 0].unit->vitals.hp = 0;
+            game.tick({});
+            REQUIRE(g.crowd.enemies.size() == 1);
+            const int survivor = g.crowd.enemies.front().serial;
+            CHECK(survivor == (killLast ? 501 : 502));
+            // Next tick activates guard before advanceCrowd() runs.
+            game.tick({.guard = true});
+            CHECK(g.player.guard == Player::GuardDuration);
+            CHECK(lengthSquared(g.crowd.enemies.front().momentum) > 0);
+        }
+    }
+}
+
+TEST_CASE("Swarm cross-art combos, trajectories, homing and manual aim visibly change combat", "[swarm][combat][combo]")
+{
+    SECTION("Combo table covers all 16 arts and Scholar lowers rank requirements")
+    {
+        Table<Art, bool> covered{};
+        std::set<std::string_view> names;
+        for (int i = 0; i < id(Combo::Count); ++i)
+        {
+            const auto& c = Combos[i];
+            CHECK(c.primary != c.partner);
+            CHECK(c.rank >= 1);
+            CHECK(names.insert(c.name).second);
+            covered[id(c.primary)] = true;
+            covered[id(c.partner)] = true;
+        }
+        CHECK(std::ranges::all_of(covered, [](bool ok) { return ok; }));
+        Build wanderer(Hero::Wanderer, {}), scholar(Hero::Scholar, {});
+        CHECK(wanderer.comboRank(Combo::FrostSword) == 2);
+        CHECK(scholar.comboRank(Combo::FrostSword) == 1);
+    }
+    SECTION("Sword + Frost combo emits a chilling aura on cast and shatters chilled foes on hit")
+    {
+        TestCombat f({.hero = Hero::Swordsman});
+        f.build.take({Gift::Technique, id(Art::Swords), 1}); // Rank 2 Swords
+        f.build.take({Gift::Technique, id(Art::Frost), 1});
+        REQUIRE(f.build.comboActive(Combo::FrostSword));
+        f.player.cooldown[id(Art::Frost)] = ticks(60);
+        f.spawn({.position = {110, 0}, .serial = 1, .radius = 12}, 5000);
+        f.spawn({.position = {220, 0}, .serial = 2, .radius = 12}, 5000);
+        f.crowd.index({});
+        f.advance();
+        // Aura chills nearby enemy immediately upon casting Swords.
+        CHECK(f.crowd.enemies[0].chilled());
+        // Advance missiles to hit the chilled enemy and trigger shatter nova (Ice).
+        for (int i = 0; i < 25; ++i)
+        {
+            ++f.frame;
+            f.advance();
+        }
+        CHECK(f.crowd.enemies[0].unit->status.has(KysChess::BattleStatusKind::Ice));
+    }
+    SECTION("Meridians + Venom fires homing venom needles that steer toward moving targets")
+    {
+        TestCombat f({.hero = Hero::Prince});
+        f.build.take({Gift::Technique, id(Art::Meridians), 1}); // Rank 2 Meridians
+        f.build.take({Gift::Technique, id(Art::Venom), 1});
+        REQUIRE(f.build.comboActive(Combo::MeridianVenom));
+        f.player.cooldown[id(Art::Venom)] = ticks(60);
+        f.spawn({.position = {80, 0}, .serial = 1, .radius = 12}, 5000);
+        f.spawn({.position = {190, 90}, .serial = 2, .radius = 12}, 5000);
+        KysChess::Battle::BattleStatusSystem::apply(*f.crowd.enemies[0].unit,
+            KysChess::poisonApplication(3, 2), {.binding = {.ownerUnitId = f.player.unit->id}, .ruleId = KysChess::EffectRuleId{1}});
+        f.crowd.index({});
+        f.advance();
+        bool spawnedNeedle{};
+        for (int t = 0; t < 35; ++t)
+        {
+            ++f.frame;
+            // Move the secondary target laterally so straight-line shots would miss.
+            f.crowd.enemies[1].position.y += 1.5f;
+            f.crowd.index({});
+            f.advance();
+            for (const auto& m : f.missiles)
+                if (m.art == Art::Venom && m.targetSerial == 2) spawnedNeedle = true;
+        }
+        CHECK(spawnedNeedle);
+        CHECK(f.player.damage[id(Art::Venom)] > 0);
+    }
+    SECTION("Manual aim overrides nearest enemy direction")
+    {
+        TestCombat f({.hero = Hero::Prince});
+        f.spawn({.position = {160, 0}, .serial = 1, .radius = 12}, 5000);
+        f.crowd.index({});
+        f.manualAim = {0, -1};
+        f.advance();
+        REQUIRE_FALSE(f.missiles.empty());
+        CHECK(f.missiles.front().velocity.y < 0);
+    }
+    SECTION("Six Meridians ricochets to a non-collinear second target without repeating the first")
+    {
+        TestCombat f({.hero = Hero::Prince});
+        f.player.cooldown.fill(ticks(60));
+        f.spawn({.position = {100, 0}, .serial = 1, .radius = 12}, 5000);
+        f.spawn({.position = {100, 120}, .serial = 2, .radius = 12}, 5000);
+        f.crowd.index({});
+        Missile bolt{{0, 0}, {560.f / TickRate, 0}, Art::Meridians, 40, 18, 80, 4};
+        bolt.bounces = 1;
+        bolt.cast = f.battle.multiHit(*f.player.unit, f.catalog.move(Art::Meridians).ID);
+        f.missiles.push_back(bolt);
+        bool turned{};
+        int hp1AfterFirstHit{};
+        for (int t = 0; t < 40; ++t)
+        {
+            ++f.frame;
+            f.advance();
+            if (!turned && f.crowd.enemies[0].unit->vitals.hp < 5000)
+            {
+                hp1AfterFirstHit = f.crowd.enemies[0].unit->vitals.hp;
+                REQUIRE_FALSE(f.missiles.empty());
+                CHECK(f.missiles.front().velocity.y > 0);
+                CHECK(f.missiles.front().bounces == 0);
+                turned = true;
+            }
+        }
+        REQUIRE(turned);
+        CHECK(f.crowd.enemies[0].unit->vitals.hp == hp1AfterFirstHit);
+        CHECK(f.crowd.enemies[1].unit->vitals.hp < 5000);
+    }
+    SECTION("Simultaneous combo awakenings report all combos and survive mandatory form selection")
+    {
+        TestGame game({.seed = 124});
+        auto& f = game.combat();
+        f.build.take({Gift::Technique, id(Art::Flames), 1});
+        f.build.take({Gift::Technique, id(Art::Meridians), 2});
+        // Pick Venom via offer: awakens both FlameVenom and MeridianVenom at once!
+        auto& offer = const_cast<std::optional<Offer>&>(game.offer());
+        offer = Offer{.source = Source::Level, .cards = {Choice{Gift::Technique, id(Art::Venom)}, Choice{Gift::Power}, Choice{Gift::Power}}, .count = 3};
+        game.choose(0);
+        CHECK(game.hasCustomNotice());
+        CHECK(game.customNotice().contains(Combos[id(Combo::FlameVenom)].name));
+        CHECK(game.customNotice().contains(Combos[id(Combo::MeridianVenom)].name));
+
+        // Awaken FrostSword while simultaneously crossing FormRank (rank 3) on Swords.
+        TestGame formGame({.hero = Hero::Swordsman, .seed = 124});
+        auto& fg = formGame.combat();
+        fg.build.take({Gift::Technique, id(Art::Frost), 1});
+        auto& formOffer = const_cast<std::optional<Offer>&>(formGame.offer());
+        formOffer = Offer{.source = Source::Forge, .cards = {Choice{Gift::Technique, id(Art::Swords), 2}}, .count = 1};
+        formGame.choose(0);
+        REQUIRE(formGame.offer());
+        REQUIRE(formGame.offer()->cards[0].gift == Gift::Form);
+        formGame.choose(0);
+        CHECK(formGame.hasCustomNotice());
+        CHECK(formGame.customNotice().contains(Combos[id(Combo::FrostSword)].name));
+    }
+}
+
+TEST_CASE("Swarm DisplayClock hitstop pauses identically across display refresh rates", "[swarm][timing]")
+{
+    for (const int triggerTick : {9, 10})
+    {
+        CAPTURE(triggerTick);
+        int expected = -1;
+        for (const int rate : {30, 60, 144, 240})
+        {
+            CAPTURE(rate);
+            DisplayClock clock;
+            int ticksRun{};
+            for (int frame = 0; frame < rate; ++frame)
+            {
+                clock.feed(1000. / rate);
+                while (clock.step())
+                {
+                    ++ticksRun;
+                    if (ticksRun == triggerTick) clock.pause(50.0);
+                }
+            }
+            if (expected < 0) expected = ticksRun;
+            CHECK(ticksRun == expected);
+        }
+        CHECK(expected == 57);
     }
 }

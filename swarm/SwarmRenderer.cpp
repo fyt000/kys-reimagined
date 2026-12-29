@@ -1031,10 +1031,27 @@ void Renderer::cues(const Game& game)
             ellipse(mote, 1.25f, 2.3f, fade(color, glow), fade(White, glow), 4);
         }
     }
+    const auto heroPos = sample_.position(f.player);
+    if (f.player.guard > 0)
+    {
+        const auto foot = project(heroPos, camera_);
+        const bool parry = f.player.perfectParry();
+        const float ratio = float(f.player.guard) / Player::GuardDuration;
+        const Color aura = parry ? Color{255, 232, 138, 255} : Color{138, 235, 214, 255};
+        ellipse(foot, 46, 35, fade(aura, .48f * ratio), fade(aura, parry ? .22f : .12f), 28);
+        ring(foot, 46, parry ? 3.5f : 2.2f, fade(aura, .88f));
+        if (parry) ring(foot, 54 + 8 * (1.f - ratio), 2.f, fade(White, .72f));
+    }
+    else if (f.frame < f.player.parryBuffUntil)
+    {
+        const auto foot = project(heroPos, camera_);
+        const float remain = float(f.player.parryBuffUntil - f.frame) / Player::ParryBuffDuration;
+        ring(foot, 32, 2.f, fade(Gold, .55f * remain), remain);
+    }
     if (f.build.rank(Art::Sun) && f.sunCharge() > 0)
     {
         const float charge = f.sunCharge();
-        const auto foot = project(camera_, camera_);
+        const auto foot = project(heroPos, camera_);
         const auto color = shade(Art::Sun);
         ring(foot, 26, 2.5f, fade(color, .46f + .46f * charge), charge);
         const auto spark = onEllipse(foot, 25, 19, Tau * (charge - .25f));
@@ -1044,7 +1061,7 @@ void Renderer::cues(const Game& game)
     warnings_.clear();
     for (const auto& zone : f.fields)
     {
-        const auto position = zone.follows ? camera_ : zone.position;
+        const auto position = zone.follows ? heroPos : zone.position;
         const auto p = project(position, camera_);
         if (!visible(p, zone.radius) || (!zone.hostile && !sight_.visible(position))) continue;
         const float phase = sample_.age(zone);
@@ -1318,15 +1335,18 @@ void Renderer::prepareActors(const Combat& f)
         const float phase = !attacking ? -1.f : e.winding ? .48f * (1.f - float(e.winding) / e.windupFrames) : .48f;
         const auto pose = assets_.fighter(e.unit->fighterId).pose(facing, phase);
         const float lift = attacking || e.unit->controlled() ? 0.f : 2.2f * std::abs(std::sin(stride * .083f));
-        // Preserve the original costume palette. The cast and the short material
-        // response carry the status, without repainting a whole crowd neon.
-        Color tint = e.winding ? Color{255, 196, 155, 255} : e.flash ? Color{255, 192, 167, 255}
+        // Preserve the original costume palette, with a crisp white-gold pop + recoil on direct hits.
+        const bool crispHit = e.flash >= 6;
+        Color tint = crispHit ? Color{255, 252, 238, 255}
+            : e.winding ? Color{255, 196, 155, 255}
+            : e.flash ? Color{255, 224, 196, 255}
             : e.chilled() ? Color{183, 214, 228, 255} : e.strong() ? White : Color{206, 207, 199, 255};
         if (!e.flash && !e.winding && !e.chilled() && e.unit->status.has(BattleStatusKind::Poison))
             tint = {192, 215, 171, 255};
         tint = fade(tint, sight_.strength(position)*3.f);
-        const float size = enemyScale(e.kind);
-        sprites_.push_back({pose.sprite, p, size * pose.scale, tint, pose.flip, true, lift});
+        const float size = enemyScale(e.kind) * (crispHit ? 1.07f : 1.f);
+        const Pointf jolt = crispHit && lengthSquared(e.momentum) > .01f ? direction(e.momentum) * 2.5f : Pointf{};
+        sprites_.push_back({pose.sprite, p + jolt, size * pose.scale, tint, pose.flip, true, lift});
         if (e.strong())
         {
             bars_.push_back({e.serial, p - Pointf{0, e.kind == Kind::Boss ? 106.f : 81.f},
@@ -1399,7 +1419,7 @@ void Renderer::prepareActors(const Combat& f)
         sprites_.push_back({actor.sprite, p, FighterScale * actor.scale, fade({177, 202, 198, 255}, life * .35f),
             actor.flip, true, 0, {}, true});
     }
-    const auto mid = project(camera_, camera_);
+    const auto mid = project(sample_.position(player), camera_);
     const bool returning = f.wave && f.wave->age <= 19;
     const float phase = (returning ? sample_.tick(f.wave->age) : std::max(0.f, frame_ - player.lastCast)) / 19.f;
     const float stride = sample_.stride(player);
@@ -1439,7 +1459,8 @@ void Renderer::drawSprites(int frame)
     using namespace BattleSceneRenderMath;
     // Classic wall contact uses a diamond in a plane with twice screen Y.
     const auto ground = [](Pointf p) { return Pointf{p.x, 2 * p.y}; };
-    const auto center = project(camera_, camera_);
+    const auto heroIt = std::ranges::find(sprites_, true, &Sprite::hero);
+    const auto center = heroIt != sprites_.end() ? heroIt->foot : project(camera_, camera_);
     const auto foot = ground(center);
     float opacity = 1;
     for (const auto& sprite : sprites_)
@@ -1510,8 +1531,9 @@ void Renderer::vfx(Art art, bool flight, Pointf position, float phase, float siz
     const auto& clip = battleWugongClip(*look.profile, flight ? BattleVfxPhase::Flight : BattleVfxPhase::Impact);
     auto* tex = look.group->group_[clip.start + std::min(int(phase * clip.count), clip.count - 1)]->atGameScale();
     const float distance = (position - Pointf{640, 345}).norm();
+    const float floorOpacity = flight ? .18f : .62f;
     const float opacity = art == Art::Count ? clip.alpha :
-        clip.alpha * std::clamp(.13f + distance * .0095f - .09f * pressure_, .05f, .88f);
+        clip.alpha * std::clamp(floorOpacity + distance * .0095f - .09f * pressure_, floorOpacity, .94f);
     quad(tex, position, {float(tex->dx), float(tex->dy)}, clip.scale * size, fade(White, opacity), false, angle);
 }
 
@@ -1561,18 +1583,31 @@ void Renderer::attacks(const Combat& f)
         if (!sight_.visible(position)) continue;
         const auto p = project(position, camera_) - Pointf{0, 24};
         if (!visible(p, 180)) continue;
+        const auto vel = Pointf{shot.velocity.x, shot.velocity.y * .76f};
+        if (const float speed = vel.norm(); speed > .5f)
+        {
+            const auto trailLen = std::clamp(speed * (shot.art == Art::Swords || shot.art == Art::Meridians ? 5.2f : 3.6f), 18.f, 72.f);
+            const auto tail = p - vel * (trailLen / speed);
+            const auto color = shade(shot.art);
+            taper(p, tail, shot.lob ? 7.f : 4.6f, .6f, fade(color, .68f), fade(color, .04f));
+            taper(p, tail, 1.8f, .2f, fade(White, .72f), fade(White, .0f));
+        }
         const auto& look = assets_.technique(shot.art);
         if (look.group)
             vfx(shot.art, true, p, float((f.frame / 2) % look.profile->flight.count) / look.profile->flight.count,
-                std::clamp(shot.radius / 55.f, .47f, .91f), angleOf(shot.velocity));
+                std::clamp(shot.radius / 52.f, .50f, .94f), angleOf(shot.velocity));
     }
     const auto n = f.bellCount();
-    for (int i = 0; i < n * (f.build.evolved(Art::Bell) ? 2 : 1); ++i)
+    const int totalBells = n * (f.build.evolved(Art::Bell) ? 2 : 1);
+    for (int i = 0; i < totalBells; ++i)
     {
         const auto position = f.bellPosition(i, sample_);
         if (!sight_.visible(position)) continue;
         const auto p = project(position, camera_) - Pointf{0, 20};
-        vfx(Art::Bell, true, p, float(f.frame % 24) / 24, .50f, 0);
+        const auto prev = project(f.bellPosition(i, {std::max(0.f, sample_.phase - .7f)}), camera_) - Pointf{0, 20};
+        if (lengthSquared(p - prev) > 1.f)
+            taper(p, p + (prev - p) * 3.5f, 3.5f, .4f, fade(Shades[id(Art::Bell)], .52f), fade(Shades[id(Art::Bell)], 0.f));
+        vfx(Art::Bell, true, p, float(f.frame % 24) / 24, .52f, 0);
     }
     for (const auto& effect : f.effects)
     {
@@ -1628,7 +1663,7 @@ void Renderer::damageNumbers(const Combat& f)
 {
     // Reserve the hero silhouette and the encounter bars. Prefer recent critical
     // hits in each patch of the screen and leave the rest to the damage panel.
-    std::array<BattleFloatingTextDraw, 6> labels;
+    std::array<BattleFloatingTextDraw, 18> labels;
     std::size_t used{};
     for (bool critical : {true, false})
         for (const auto& text : f.numbers | std::views::reverse)
@@ -1639,12 +1674,12 @@ void Renderer::damageNumbers(const Combat& f)
             for (const auto& bar : bars_)
                 if (bar.serial == text.FollowUnitId) p = bar.center - Pointf{0, 26};
             p.y -= sample_.tick(text.Frame) * .85f;
-            if (!visible(p, -16) || (std::abs(p.x - marker_.x) < 46 && std::abs(p.y - 333) < 61)) continue;
+            if (!visible(p, -16) || (std::abs(p.x - marker_.x) < 42 && std::abs(p.y - 333) < 54)) continue;
             if (std::ranges::any_of(bars_, [&](const auto& bar) {
                 return std::abs(p.x - bar.center.x) < 56 && std::abs(p.y + 8 - bar.center.y) < 16;
             })) continue;
             if (std::ranges::any_of(std::span(labels).first(used), [&](const auto& other) {
-                return std::abs(p.x - other.anchor.x) < 48 && std::abs(p.y - other.anchor.y) < 21;
+                return std::abs(p.x - other.anchor.x) < 38 && std::abs(p.y - other.anchor.y) < 18;
             })) continue;
             labels[used++] = {&text, {p.x, p.y}, text.Size};
         }
@@ -1824,8 +1859,13 @@ void Renderer::draw(const Game& game, FrameSample sample, bool reduced)
 {
     const auto& f = game.fight();
     sample_ = sample;
-    camera_ = sample.position(f.player);
     frame_ = sample.tick(f.frame);
+    camera_ = sample.position(f.player);
+    if (shake_ > .1f)
+    {
+        camera_ += Pointf{std::sin(frame_ * 2.7f), std::cos(frame_ * 3.3f)} * shake_;
+        shake_ = std::max(0.f, shake_ * .84f - .22f);
+    }
     time_ = double(frame_) / TickRate;
     weather_ = f.world.climate(f.frame, camera_);
     sight_.update(f.world, camera_, weather_, SystemSettings::getInstance()->data().battleFogOfWar);

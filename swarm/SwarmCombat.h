@@ -25,6 +25,9 @@ enum class Loot { Jade, Medicine, Magnet, Coin, Chest };
 struct Player
 {
     static constexpr float Radius = 13;
+    static constexpr int GuardDuration = ticks(.50f);
+    static constexpr int PerfectParryWindow = ticks(.28f);
+    static constexpr int ParryBuffDuration = ticks(2.5f);
     Pointf position;
     Pointf facing{1, 1};
     Pointf heading{1, 0};
@@ -35,6 +38,9 @@ struct Player
     int dash{};
     bool landed{};
     int dashDelay{};
+    int guard{};
+    int guardDelay{};
+    int parryBuffUntil{};
     Counter held = Counter::Count;
     int borrowedPower{};
     bool borrowedThisDash{};
@@ -47,6 +53,7 @@ struct Player
     Pointf previous = position;
     float previousStride = stride;
     BattleStatusVfx::Pulses cues;
+    bool perfectParry() const { return guard > GuardDuration - PerfectParryWindow; }
 };
 
 struct Enemy
@@ -138,6 +145,15 @@ struct Missile
     int hits{};
     Battle::BattleContactCast cast;
     Pointf previous = position;
+    float accel{};
+    float maxSpeed{};
+    float curve{};
+    int bounces{};
+    bool lob{};
+    float payloadRadius{};
+    int payloadDuration{};
+    int targetSerial{};
+    bool comboTriggered{};
 };
 
 struct Field
@@ -220,6 +236,7 @@ struct PalmWave : WaveFront
     float push;
     Battle::BattleContactCast cast;
     std::vector<int> contacts;
+    int lightningProcs{};
 };
 
 struct BoardPattern
@@ -283,6 +300,20 @@ public:
     Record record;
     int frame{};
     int returns{};
+    struct Feedback
+    {
+        float shake{};
+        int hitstop{};
+        Art hitArt = Art::Count;
+        bool crit{};
+        bool kill{};
+        bool strongKill{};
+        bool parry{};
+        bool shieldBreak{};
+        bool combo{};
+    };
+    Feedback feedback;
+    Pointf manualAim;
     std::optional<ReturnWave> wave;
     std::vector<PalmWave> palms;
     std::vector<Missile> missiles;
@@ -316,6 +347,7 @@ public:
     void returnMove();
     void restore(int amount);
     void dash();
+    void guard();
     void hazard(Pointf position, float radius, int delay, int power, BattleStatusKind affliction = BattleStatusKind::Count);
     void shoot(Pointf from, Pointf velocity, int power);
     void explode(Pointf center);
@@ -343,7 +375,8 @@ private:
     float castRange(Art art) const;
     void cast(Art art, Enemy& target, float range);
     void launch(Pointf from, Pointf aim, Art art, int damage, int pierce, float speed,
-        float radius, const Battle::BattleContactCast& cast, bool returning = false, bool split = false);
+        float radius, const Battle::BattleContactCast& cast, bool returning = false, bool split = false,
+        float accel = 0, float maxSpeed = 0, float curve = 0, int bounces = 0);
     void pageTechnique();
     void heroPassive();
     void passiveTechniques();
@@ -377,7 +410,7 @@ private:
     int numberDelay_{};
     int bodySequence_{};
     int still_{}, echoCasts_{}, twinCasts_{};
-    int punches_{}, reversalUntil_{};
+    int punches_{}, reversalUntil_{}, bellBladeCooldown_{};
     Pointf takeoff_;
     int nextPill_{};
     int heroStacks_{};

@@ -130,7 +130,7 @@ New-SwarmWasmPackage -ProjectDir $Stage -BuildDir "$Stage/web" -DepsDir $Stage -
         subprocess.run([sys.executable, PROJECT / 'wasm/gen_manifest.py', self.game, manifest], check=True)
         content = manifest.read_text(encoding='utf-8')
         for name in ('resource/fight/swarm.zip', 'resource/fight/fight001.zip', 'resource/swarm/kit-world.zip',
-                     'config/swarm_effects.yaml', 'font/wasm/chinese.ttf',
+                     'config/swarm_effects.yaml', 'config/swarm_changelog.md', 'font/wasm/chinese.ttf',
                      'font/wasm/english.ttf', 'resource/cloud.zip', 'resource/item.zip'):
             self.assertIn(f'"/game/{name}"', content)
         self.assertGreater(len(MUSIC), 1)

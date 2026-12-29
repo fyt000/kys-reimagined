@@ -1,9 +1,11 @@
 #include "SwarmStartup.h"
 
+#include "FileUtil.h"
 #include "GameUtil.h"
 #include "Utf8Path.h"
 
 #include <SDL3/SDL.h>
+#include <vector>
 
 namespace KysChess::Swarm
 {
@@ -57,5 +59,28 @@ bool initializePaths(const char* requested)
     GameUtil::PATH() = pathToUtf8(root->filename()) + "/";
 #endif
     return true;
+}
+
+ChangelogData loadChangelog(const fs::path& dataRoot)
+{
+    std::vector<fs::path> candidates;
+    if (!dataRoot.empty())
+    {
+        candidates.push_back(dataRoot / "config/swarm_changelog.md");
+    }
+    else
+    {
+        candidates.push_back(pathFromUtf8(GameUtil::PATH()) / "config/swarm_changelog.md");
+        candidates.push_back("swarm/changelog.md");
+        candidates.push_back("../swarm/changelog.md");
+    }
+    for (const auto& path : candidates)
+    {
+        std::error_code error;
+        if (!fs::is_regular_file(path, error)) continue;
+        if (auto content = FileUtil::readFileToString(pathToUtf8(path)); !content.empty())
+            return parseChangelog(content);
+    }
+    return {.error = "找不到更新日誌。"};
 }
 }

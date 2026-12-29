@@ -24,7 +24,9 @@ Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy&
     for (int i = 0; i < id(Trait::Count); ++i) available_[i] = legacy.knows(Trait(i));
     for (int i = 0; i < id(Relic::Count); ++i) unlocked_[i] = legacy.unlocked(Relic(i));
     arts_[id(Heroes[id(hero)].start)] = 1;
-    rerolls_ = 2 + (hero == Hero::Wanderer) + 2 * (hero == Hero::Trickster) + perks[id(Perk::Destiny)];
+    rerolls_ = 4 + (hero == Hero::Wanderer) + 2 * (hero == Hero::Trickster) + perks[id(Perk::Destiny)];
+    banishes_ = 3 + (hero == Hero::Scholar || hero == Hero::Trickster) + perks[id(Perk::Destiny)];
+    skips_ = 3 + perks[id(Perk::Destiny)] / 2;
     recalculate();
 }
 
@@ -69,10 +71,38 @@ bool Build::evolved(Art art) const
     return rank(art) >= masteryRank() && (rank(Arts[id(art)].pair) || harmonious(art));
 }
 
+bool Build::comboActive(Combo combo) const
+{
+    const auto& spec = Combos[id(combo)];
+    return rank(spec.primary) >= comboRank(combo) && rank(spec.partner) > 0;
+}
+
+Combo Build::activeComboFor(Art primary, Art partner) const
+{
+    for (int i = 0; i < id(Combo::Count); ++i)
+        if (Combos[i].primary == primary && Combos[i].partner == partner && comboActive(Combo(i))) return Combo(i);
+    return Combo::Count;
+}
+
+bool Build::hasComboPartner(Art art) const
+{
+    for (const auto& combo : Combos)
+    {
+        if (combo.primary == art && rank(combo.partner)) return true;
+        if (combo.partner == art && rank(combo.primary)) return true;
+    }
+    return false;
+}
+
 int Build::artCount() const { return learned(arts_); }
 bool Build::opening() const
 {
-    return artCount() == 1 && !innerCount() && rank(Heroes[id(hero_)].start) < FormRank;
+    const int start = id(Heroes[id(hero_)].start);
+    if (artCount() != 1 || innerCount() || arts_[start] >= FormRank) return false;
+    if (!bannedArts_[start] && arts_[start] < ArtMax) return true;
+    for (int i = 0; i <= id(Art::Frost); ++i)
+        if (!bannedArts_[i] && arts_[i] < ArtMax) return true;
+    return false;
 }
 int Build::innerCount() const { return learned(innerSkills_); }
 int Build::relicCount() const { return learned(relics_); }
@@ -129,14 +159,15 @@ int Build::evolvedCount() const
 
 void Build::recalculate()
 {
+    constexpr float BaseSpeed = 152.f;
     const auto hero = [this](Hero h) { return int(h == hero_); };
     stats_ = {
-        .life = 110 + perks_[id(Perk::Vigor)] * 8 + 26 * rank(InnerSkill::Vitality)
+        .life = 110 + perks_[id(Perk::Vigor)] * 8 + 28 * rank(InnerSkill::Vitality)
             + 45 * has(Relic::Jade) + 40 * hero(Hero::Beggar)
             + 35 * hero(Hero::Simpleton) + 25 * hero(Hero::Outcast),
-        .speed = 195.f * (1.f + .12f * rank(InnerSkill::Step) + .03f * perks_[id(Perk::Footwork)]
-            + .08f * hero(Hero::Swordsman) + .12f * hero(Hero::Maiden)
-            + .10f * hero(Hero::Imp) + .16f * hero(Hero::Invincible)),
+        .speed = BaseSpeed * (1.f + .09f * rank(InnerSkill::Step) + .03f * perks_[id(Perk::Footwork)]
+            + .08f * hero(Hero::Swordsman) + .10f * hero(Hero::Maiden)
+            + .09f * hero(Hero::Imp) + .14f * hero(Hero::Invincible)),
         .power = 1.f + growth_ * .05f + .18f * rank(InnerSkill::Force)
             + .04f * perks_[id(Perk::Might)] + .18f * hero(Hero::Beggar)
             + .08f * (evolvedCount() + activeLinks_) * hero(Hero::Scholar),
@@ -148,15 +179,19 @@ void Build::recalculate()
             + .2f * hero(Hero::Wanderer) + .15f * hero(Hero::Scholar) + masteryCount_ * FeatXpBonusStep,
         .protection = .12f * rank(InnerSkill::Tenacity) + .2f * has(Relic::Robe) + .25f * hero(Hero::Master)
             + .20f * hero(Hero::Monk) + .10f * hero(Hero::Simpleton),
+        .armor = 3 * rank(InnerSkill::Tenacity) + 2 * rank(InnerSkill::Vitality) + 3 * has(Relic::Robe)
+            + 3 * hero(Hero::Master) + 4 * hero(Hero::Monk) + 2 * hero(Hero::Simpleton),
         .magnet = 98.f + 56.f * rank(InnerSkill::Magnet) + 80.f * has(Relic::Pearl) + 45.f * hero(Hero::Prince),
         .fortune = 1.f + .4f * rank(InnerSkill::Fortune) + .45f * hero(Hero::Trickster),
         .critical = 5 + 12 * rank(InnerSkill::Precision) + 10 * has(Relic::Needle) + 22 * hero(Hero::Maiden)
             + 10 * hero(Hero::Outcast) + 30 * hero(Hero::Swordmaiden),
-        .regeneration = 3 * rank(InnerSkill::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer)
+        .regeneration = 4 * rank(InnerSkill::Breath) + perks_[id(Perk::Renewal)] + 5 * hero(Hero::Healer)
             + 4 * hero(Hero::Monk),
         .bonus = rank(InnerSkill::Volley) + 2 * has(Relic::Bow) + hero(Hero::Prince),
         .dashDelay = ticks(3.2f - .32f * rank(InnerSkill::Step) - .65f * hero(Hero::Fox)
             - .5f * hero(Hero::Imp) - .6f * has(Relic::Gourd)),
+        .guardDelay = ticks(std::max(3.0f, 6.5f - .45f * rank(InnerSkill::Tenacity)
+            - .6f * (pieces(Suit::Iron) >= 2) - 1.0f * has(Trait::Guard))),
     };
     stats_.life += value(Gear::Crocodile) - 12*has(Trait::Swift);
     if (has(Trait::Smith))
@@ -164,7 +199,7 @@ void Build::recalculate()
         stats_.life += 16*int(std::ranges::count_if(outfit_, [](Piece p) { return bool(p); }));
         if (largestSet() >= 2) stats_.size += .2f;
     }
-    stats_.speed += 195.f*(value(Gear::Silk)*.01f + .18f*has(Trait::Swift) - .08f*has(Trait::Guard));
+    stats_.speed += BaseSpeed*(value(Gear::Silk)*.01f + .14f*has(Trait::Swift) - .06f*has(Trait::Guard));
     stats_.critical = std::min(100, stats_.critical + value(Gear::Needles)
         + 8*(pieces(Suit::Venom) >= 2) + 16*has(Trait::Hawk));
     pairing_ = activePairing(collected_, [this](Slot slot) { return worn(slot); });
@@ -178,9 +213,10 @@ void Build::recalculate()
     if (pairing_ == Pairing::Rime) stats_.dashDelay += ticks(.5f);
     if (pairing_ == Pairing::Venom) stats_.power -= .1f;
     if (pairing_ == Pairing::Brawl) stats_.size -= .15f;
-    if (pairing_ == Pairing::Blaze) stats_.speed -= 195.f*.1f;
+    if (pairing_ == Pairing::Blaze) stats_.speed -= BaseSpeed*.1f;
     stats_.size += value(Gear::Ring)*.01f;
     stats_.protection = std::min(.9f, stats_.protection + .10f*(pieces(Suit::Iron) >= 2) + .14f*has(Trait::Guard));
+    stats_.armor += 3*(pieces(Suit::Iron) >= 2) + 4*has(Trait::Guard);
     if (pieces(Suit::Wind) >= 2) stats_.dashDelay -= ticks(.5f);
     stats_.magnet += 75*has(Trait::Pilgrim);
     stats_.experience += .28f*has(Trait::Student);
@@ -219,7 +255,7 @@ void Build::take(Choice choice)
         traits_[choice.key/TraitPool] = Trait(choice.key);
         break;
     case Gift::Power: ++growth_; break;
-    case Gift::Refresh: rerolls_ += 2; break;
+    case Gift::Refresh: rerolls_ += 3; banishes_ += 2; break;
     default: return;
     }
     recalculate();
@@ -286,6 +322,22 @@ bool Build::canReroll(const Offer& offer) const
     return rerolls_ > 0 && offer.alternatives;
 }
 
+bool Build::canBanish(const Offer& offer, int index) const
+{
+    if (banishes_ <= 0 || index < 0 || index >= offer.count) return false;
+    if (offer.source != Source::Level && offer.source != Source::Stele && offer.source != Source::Chest) return false;
+    const auto gift = offer.cards[index].gift;
+    return gift == Gift::Technique || gift == Gift::Inner || gift == Gift::Treasure;
+}
+
+bool Build::canSkip(const Offer& offer) const
+{
+    if (skips_ <= 0) return false;
+    const auto first = offer.cards[0].gift;
+    if (first == Gift::Form || first == Gift::Trait || first == Gift::Gear || first == Gift::Challenge) return false;
+    return offer.source == Source::Level || offer.source == Source::Stele || offer.source == Source::Chest;
+}
+
 void Build::reroll(ChessRunRandom& rng, Offer& offer)
 {
     assert(canReroll(offer));
@@ -294,6 +346,40 @@ void Build::reroll(ChessRunRandom& rng, Offer& offer)
     if (first.gift == Gift::Gear) offer = equipment(rng, offer.source, first.ranks, &offer);
     else if (first.gift == Gift::Trait) offer = traitChoice(rng, first.key/TraitPool, &offer);
     else offer = generate(rng, offer.source, &offer);
+}
+
+bool Build::banish(ChessRunRandom& rng, Offer& offer, int index)
+{
+    if (!canBanish(offer, index)) return false;
+    const auto card = offer.cards[index];
+    if (card.gift == Gift::Technique) bannedArts_[card.key] = true;
+    else if (card.gift == Gift::Inner) bannedInners_[card.key] = true;
+    else if (card.gift == Gift::Treasure) bannedRelics_[card.key] = true;
+    --banishes_;
+    // Replace only the banished slot with an unseen candidate from the reduced pool.
+    const auto replacement = generate(rng, offer.source, &offer);
+    Choice fresh = replacement.cards[0];
+    for (int i = 0; i < replacement.count; ++i)
+    {
+        const auto candidate = replacement.cards[i];
+        bool duplicate{};
+        for (int j = 0; j < offer.count; ++j)
+            if (j != index && offer.cards[j] == candidate) duplicate = true;
+        if (!duplicate)
+        {
+            fresh = candidate;
+            break;
+        }
+    }
+    offer.cards[index] = fresh;
+    offer.alternatives = replacement.alternatives;
+    return true;
+}
+
+void Build::spendSkip()
+{
+    assert(skips_ > 0);
+    --skips_;
 }
 
 Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous) const
@@ -314,7 +400,7 @@ Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous)
     {
         if (relicCount() < RelicLimit)
             for (int i = 0; i < id(Relic::Count); ++i)
-                if (unlocked_[i] && !relics_[i]) add({Gift::Treasure, i}, 1);
+                if (unlocked_[i] && !relics_[i] && !bannedRelics_[i]) add({Gift::Treasure, i}, 1);
     }
     else
     {
@@ -326,12 +412,12 @@ Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous)
         for (int i = 0; i < id(Art::Count); ++i)
         {
             const int level = arts_[i];
-            if (level == ArtMax || (!level && (full || !studies_.allows(taughtBy(Art(i)))))) continue;
+            if (level == ArtMax || bannedArts_[i] || (!level && (full || !studies_.allows(taughtBy(Art(i)))))) continue;
             if (introductory && !level && Art(i) > Art::Frost) continue;
             const bool forge = source == Source::Forge;
             if (forge && !level) continue;
-            add({Gift::Technique, i, std::min(ArtMax - level, forge ? 2 : 1)},
-                level ? 10 : rank(partner(Art(i))) ? 6 : 2);
+            const int weight = level ? 10 : hasComboPartner(Art(i)) ? 7 : rank(partner(Art(i))) ? 6 : 2;
+            add({Gift::Technique, i, std::min(ArtMax - level, forge ? 2 : 1)}, weight);
         }
         if (source != Source::Forge && !introductory)
         {
@@ -339,14 +425,14 @@ Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous)
             for (int i = 0; i < id(InnerSkill::Count); ++i)
             {
                 const int level = innerSkills_[i];
-                if (level == InnerMax || (!level && filled)) continue;
+                if (level == InnerMax || bannedInners_[i] || (!level && filled)) continue;
                 const auto art = partner(InnerSkill(i));
                 const bool paired = art != Art::Count && rank(art);
                 if (!level && InnerSkill(i) == InnerSkill::Reversal && art == Art::Count) continue;
                 if (!level && InnerSkill(i) == InnerSkill::Toad && !paired && !value(Gear::Snake)) continue;
                 const bool stele = source == Source::Stele;
                 add({Gift::Inner, i, std::min(InnerMax - level, stele ? 2 : 1)},
-                    (paired && !level ? 6 : level ? 3 : 1) * (stele ? 6 : 1));
+                    (paired && !level ? 8 : level ? 3 : 1) * (stele ? 6 : 1));
             }
         }
     }

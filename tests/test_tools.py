@@ -730,6 +730,7 @@ class BootstrapTests(FileFixture):
             shutil.copyfile(ROOT / name, self.write(name, ""))
         self.write("config/chess_submaps.yaml", "{}")
         self.write("swarm/swarm_effects.yaml", "skills")
+        self.write("swarm/changelog.md", "# 更新日誌\n## 2026-12-29 0.2.0\n- 測試\n")
         self.write("assets/resource/swarm/0.webp", "cover")
         self.write("assets/resource/swarm/kit-world.zip", "scenery")
         self.write("assets/resource/swarm/effects.zip", "sprites")
@@ -748,8 +749,8 @@ class BootstrapTests(FileFixture):
         self.write("assets/fighter-calibration/fight003.json", json.dumps(dict(metadata, scale=1)))
         command = ["pwsh", "-NoProfile", "-File", str(self.script), "-CacheDir", str(cache), "-Offline"]
         private = self.folder / "build/swarm/game"
-        dedicated = {"config/swarm_effects.yaml", "resource/swarm/0.webp", "resource/swarm/kit-world.zip",
-                     "resource/swarm/effects.zip", "resource/fight/swarm.zip"}
+        dedicated = {"config/swarm_effects.yaml", "config/swarm_changelog.md", "resource/swarm/0.webp",
+                     "resource/swarm/kit-world.zip", "resource/swarm/effects.zip", "resource/fight/swarm.zip"}
         for scale, args in [(1, []), (1.125, ["-RefreshDesktop"])]:
             self.write("assets/fighter-calibration/fight001.json", json.dumps(dict(metadata, scale=scale)))
             subprocess.run(command + args, check=True, capture_output=True)
@@ -801,6 +802,7 @@ Copy-ReleaseGameAssets -SourceGameDir (Join-Path $PSScriptRoot 'stage') -Destina
                                ("full", "resource/swarm/0.webp"),
                                ("release", "resource/fight/swarm.zip"),
                                ("release", "config/swarm_effects.yaml"),
+                               ("release", "config/swarm_changelog.md"),
                                ("full", "resource/swarm-effects.zip")):
             with self.subTest(profile=profile, asset=asset):
                 path = self.write(f"stage/{asset}", "private")

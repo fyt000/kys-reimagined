@@ -101,6 +101,7 @@ constexpr int ticks(float seconds) { return static_cast<int>(seconds * TickRate 
 struct ArtInfo
 {
     std::string_view magic;
+    const char* role;
     const char* description;
     InnerSkill pair;
     const char* ultimate;
@@ -109,26 +110,54 @@ struct ArtInfo
     int power;
 
     int damageAt(int rank) const { return int(power * (1 + (rank - 1) * .38f)); }
-    int cooldownAt(int rank, float rate) const { return ticks(delay * (1 - (rank - 1) * .055f) / rate); }
+    int cooldownAt(int rank, float rate) const { return ticks(delay * (1 - (rank - 1) * .07f) / rate); }
 };
 
 inline constexpr Table<Art, ArtInfo> Arts{{
-    {"野球拳", "近身連打兩拳，第三拳震遍四周，威力翻倍", InnerSkill::Force, "一拳破陣", "重拳在目標身上再爆發一次", .45f, 27},
-    {"獨孤九劍", "劍氣貫敵，出招獲得劍意護身", InnerSkill::Haste, "萬劍歸宗", "劍氣折返，再斬一次", .72f, 22},
-    {"胡家刀法", "回身橫斬，擊傷時疊加流血", InnerSkill::Reach, "飛狐踏雪", "刀光連斬兩圈", 1.18f, 30},
-    {"五毒神掌", "投下瘴氣，毒傷依敵人當前生命計算", InnerSkill::Toad, "萬毒歸心", "瘴氣隨身，劇毒傷害加倍", 1.24f, 12},
-    {"六脈神劍", "指力扇射，分擊多個方向", InnerSkill::Volley, "六脈齊發", "每道指力分裂追擊", .85f, 21},
-    {"銀索金鈴", "金鈴繞身飛舞，撞擊沿途敵人", InnerSkill::Tenacity, "玉女天羅", "外圈多一重逆旋金鈴", .23f, 17},
-    {"寒冰綿掌", "寒氣擴散，減速並封住療傷", InnerSkill::Precision, "冰封千里", "凝霜定身，寒氣範圍擴大", 1.72f, 22},
-    {"降龍十八掌", "扇形掌浪掃退群敵，三重起出招累積戰意", InnerSkill::Vitality, "亢龍有悔", "第一道掌浪後再發一掌", 1.1f, 40},
-    {"吸星大法", "牽引四周敵人，吸取生命", InnerSkill::Magnet, "星河倒轉", "吸取後震散敵人及飛矢", 2.25f, 28},
-    {"火焰刀法", "向四面八方射出烈焰飛刀", InnerSkill::SacredFire, "燎原千里", "飛刀沿途留下火海", 1.48f, 24},
-    {"打狗棒法", "棍影在近敵間連擊，逐次增傷", InnerSkill::Precision, "天下無狗", "跳躍次數翻倍，末擊爆裂", .96f, 25},
-    {"雷震劍法", "落雷優先轟擊強敵，引發衝擊波", InnerSkill::Fortune, "九霄雷動", "三道落雷連環轟擊", 1.60f, 44},
-    {"太極拳", "拳圈牽敵，化去飛矢增強收勢時的反震", InnerSkill::Step, "陰陽相生", "反震增傷五成，每化一矢回復兩點生命，至多六點", 2.2f, 25},
-    {"一陽指", "指勁貫穿一線，站定 0.6 秒後威力翻倍", InnerSkill::Force, "烈陽穿雲", "蓄滿時沿指路接連引爆三處", 1.15f, 37},
-    {"血刀大法", "向前弧斬，每損一成生命，威力增加一成", InnerSkill::Breath, "浴血重生", "每刀傷敵回復兩點生命，斬殺再回兩點", 1.05f, 40},
-    {"棋盤招式", "在敵腳下布子，半秒後沿十字棋路截殺", InnerSkill::Insight, "天地雙劫", "同時在自己腳下再布一局", 1.52f, 52},
+    {"野球拳", "近戰震擊", "近身連打兩拳，第三拳震遍四周，威力翻倍", InnerSkill::Force, "一拳破陣", "重拳在目標身上再爆發一次", .56f, 31},
+    {"獨孤九劍", "加速穿透", "劍氣蓄勢加速貫敵，出招獲得劍意護身", InnerSkill::Haste, "萬劍歸宗", "劍氣折返，再斬一次", .82f, 24},
+    {"胡家刀法", "環身橫斬", "回身橫斬，擊傷時疊加流血", InnerSkill::Reach, "飛狐踏雪", "刀光連斬兩圈", 1.08f, 32},
+    {"五毒神掌", "投擲毒瘴", "投出毒球落地成瘴，毒傷依敵人當前生命計算", InnerSkill::Toad, "萬毒歸心", "瘴氣隨身，劇毒傷害加倍", 1.18f, 14},
+    {"六脈神劍", "彈射指勁", "指力扇射並於命中後彈射鄰敵", InnerSkill::Volley, "六脈齊發", "每道指力分裂追擊並多彈射一次", .94f, 22},
+    {"銀索金鈴", "繞身護環", "金鈴繞身飛舞，撞擊沿途敵人", InnerSkill::Tenacity, "玉女天羅", "外圈多一重逆旋金鈴", .24f, 18},
+    {"寒冰綿掌", "寒潮控場", "寒氣擴散並迸射冰屑，減速且封住療傷", InnerSkill::Precision, "冰封千里", "凝霜定身，寒氣範圍擴大", 1.42f, 24},
+    {"降龍十八掌", "擊退掌浪", "扇形掌浪掃退群敵，三重起出招累積戰意", InnerSkill::Vitality, "亢龍有悔", "第一道掌浪後再發一掌", 1.22f, 46},
+    {"吸星大法", "聚敵吸血", "牽引四周敵人，吸取生命", InnerSkill::Magnet, "星河倒轉", "吸取後震散敵人及飛矢", 1.72f, 32},
+    {"火焰刀法", "弧刃火海", "揮出迴旋烈焰弧刃，掃過大片敵群", InnerSkill::SacredFire, "燎原千里", "飛刀沿途留下火海", 1.32f, 26},
+    {"打狗棒法", "彈跳連擊", "棍影在近敵間連擊，逐次增傷", InnerSkill::Precision, "天下無狗", "跳躍次數翻倍，末擊爆裂", .94f, 26},
+    {"雷震劍法", "強敵天雷", "落雷優先轟擊強敵，引發衝擊波", InnerSkill::Fortune, "九霄雷動", "三道落雷連環轟擊", 1.38f, 48},
+    {"太極拳", "化勁反震", "拳圈牽敵，化去飛矢增強收勢時的反震", InnerSkill::Step, "陰陽相生", "反震增傷五成，每化一矢回復兩點生命，至多六點", 1.75f, 28},
+    {"一陽指", "蓄力貫穿", "指勁貫穿一線，站定 0.6 秒後威力翻倍", InnerSkill::Force, "烈陽穿雲", "蓄滿時沿指路接連引爆三處", 1.10f, 40},
+    {"血刀大法", "殘血弧斬", "向前弧斬，每損一成生命，威力增加一成", InnerSkill::Breath, "浴血重生", "每刀傷敵回復兩點生命，斬殺再回兩點", .98f, 42},
+    {"棋盤招式", "佈子延爆", "在敵腳下布子，半秒後沿十字棋路截殺", InnerSkill::Insight, "天地雙劫", "同時在自己腳下再布一局", 1.38f, 54},
+}};
+
+enum class Combo
+{
+    FrostSword, FlameVenom, MeridianVenom, BladeStars, ThunderDragon,
+    StaffFist, BellBlade, BoardTaiji, SunMeridian, BloodSword, Count
+};
+
+struct ComboInfo
+{
+    Art primary;
+    Art partner;
+    int rank;
+    const char* name;
+    const char* summary;
+};
+
+inline constexpr Table<Combo, ComboInfo> Combos{{
+    ComboInfo{Art::Swords, Art::Frost, 2, "劍上霜", "出劍展開寒霜減速光環，劍氣命中緩速敵人引發冰霜爆裂"},
+    ComboInfo{Art::Flames, Art::Venom, 1, "焚心蠱", "火焰刀對中毒敵人增傷 55%，命中毒敵引發毒火連爆"},
+    ComboInfo{Art::Meridians, Art::Venom, 2, "百毒穿心", "六脈指勁命中施毒，擊中中毒敵人迸射兩枚追蹤毒針"},
+    ComboInfo{Art::Blade, Art::Stars, 1, "雪刃回春", "胡家刀法吸血 5%，出刀牽引近敵並從流血敵人凝結護盾"},
+    ComboInfo{Art::Thunder, Art::Dragon, 1, "震雷驚龍", "落雷擊暈小兵，降龍掌浪擊中強敵或重擊時引動連環天雷"},
+    ComboInfo{Art::Staff, Art::Fist, 1, "借勢打穴", "打狗棒令目標破綻必暴；野球重拳迸發三道棒影，棒法末擊震爆"},
+    ComboInfo{Art::Bell, Art::Blade, 2, "金鈴懸刃", "金鈴高機率疊加流血，命中流血敵人向四周旋射刀影"},
+    ComboInfo{Art::Board, Art::Taiji, 1, "陰陽弈界", "棋路截殺時震散飛矢，並將周圍敵人牽向棋心"},
+    ComboInfo{Art::Sun, Art::Meridians, 1, "烈陽貫脈", "蓄滿一陽指貫穿時，沿指路兩側激射四道穿透指勁"},
+    ComboInfo{Art::Blood, Art::Swords, 1, "血劍修羅", "血刀弧斬同時揮出三道血色劍氣，命中流血目標凝結護盾"},
 }};
 
 struct CounterInfo
@@ -164,11 +193,11 @@ inline constexpr Table<InnerSkill, InnerInfo> InnerSkills{{
     {"小無相功", "每重招式範圍 +15%"},
     {"太玄神功", "每重閱歷 +18%"},
     {"羅漢伏魔功", "每重多一枚飛彈或一段連擊"},
-    {"易筋神功", "每重減傷 12%，每八秒補至 6 點護盾／重"},
-    {"乾坤大挪移", "每重移速 +12%，輕功回氣加快"},
-    {"龍象般若功", "每重生命上限 +26，回復等量生命"},
+    {"易筋神功", "每重減傷 12%、格擋 +3，每六秒補至 10 點護盾／重，縮短護體回氣"},
+    {"乾坤大挪移", "每重移速 +9%，輕功回氣加快"},
+    {"龍象般若功", "每重生命上限 +28、格擋 +2，回復等量生命"},
     {"北冥神功", "每重拾取距離 +56"},
-    {"神照功", "每重每 5 秒回復 3 點生命"},
+    {"神照功", "每重每 5 秒回復 4 點生命，低血量時回復加倍"},
     {"九陰神功", "每重會心率 +12%，會心傷害翻倍"},
     {"先天功", "每重珍寶掉落機率 +40%"},
     {"蛤蟆功", "每重對中毒敵人的武學傷害 +25%"},
@@ -184,7 +213,7 @@ inline constexpr Table<Relic, RelicInfo> Relics{{
     {"梨花酒", "生命低於一半時", "傷害 +65%"},
     {"天山雪蓮", "瀕死時", "回復一半生命，每局一次"},
     {"霹靂彈", "每擊破 5 人", "引爆倒下的敵人"},
-    {"烏蠶衣", "施展輕功時", "補至 90 點狀態護盾", "減傷 20%，受傷後護身延長"},
+    {"烏蠶衣", "輕功或護體時", "補至 90 點狀態護盾", "減傷 20%、格擋 +3，受傷後護身延長"},
     {"血刀", "每擊破 20 人", "回復 3 點生命"},
     {"莽牯朱蛤", "每 25 秒", "吸取全場玉露", "拾取距離 +80"},
     {"屠龍刀", "攻擊精銳與首領時", "傷害 +60%"},
@@ -219,7 +248,7 @@ inline constexpr Table<Hero, HeroInfo> Heroes{{
         "飛狐刀影", "輕功起落沿途掃出雪刃，斬傷並令沿途敵人流血", Feat::Hunter},
     {"段譽", Art::Meridians, "凌波微步 · 飛彈與連擊 +1，拾取距離 +45",
         "凌波借氣", "輕功閃避借招時，立即朝近敵齊射三道指勁並短暫加速", Feat::Pilgrim},
-    {"小龍女", Art::Bell, "古墓清心 · 會心率 +22%，移速 +12%",
+    {"小龍女", Art::Bell, "古墓清心 · 會心率 +22%，移速 +10%",
         "玉女素心", "持續移動兩秒積滿清心，停步瞬間放出冰鈴氣環並消去近身飛矢", Feat::Collector},
     {"喬峰", Art::Dragon, "豪氣干雲 · 生命上限 +40，傷害 +18%",
         "越戰越勇", "四丈內每名敵人增傷 2%（至多 40%）；每擊破 25 人震退並短暫暈眩小兵", Feat::Vanquisher},
@@ -229,11 +258,11 @@ inline constexpr Table<Hero, HeroInfo> Heroes{{
         "腳底抹油", "遭受致命傷時自動煙遁疾行並護身 1.5 秒，回復四分之一生命（間隔 45 秒）", Feat::SecretInnRare, true},
     {"王語嫣", Art::Board, "琅嬛玉洞 · 閱歷 +15%，範圍 +15%",
         "武學常識", "戰訣與合招提前一重啟用；每項生效中的戰訣與絕學令全傷害 +8%", Feat::SecretSwimmingFish, true},
-    {"周伯通", Art::Taiji, "赤子之心 · 移速 +10%，輕功回氣加快",
+    {"周伯通", Art::Taiji, "赤子之心 · 移速 +9%，輕功回氣加快",
         "左右互搏", "每第三次施展武學時，自動再發一記鏡像招式（可與珍寶疊加）", Feat::SecretLowAptitude, true},
     {"掃地老僧", Art::Sun, "禪定無相 · 減傷 20%，每五秒回復 4 點生命",
         "三尺氣牆", "每兩秒震散近身飛矢並減速貼近之敵；未受傷越久威力越高（至多 +35%）", Feat::SecretZenMaster, true},
-    {"東方不敗", Art::Thunder, "葵花寶典 · 出招速度 +22%，移速 +16%",
+    {"東方不敗", Art::Thunder, "葵花寶典 · 出招速度 +22%，移速 +14%",
         "繡針奪魂", "施展輕功起落皆向四周射出六枚穿透繡花針，疾行連殺", Feat::SecretSunflower, true},
     {"石破天", Art::Frost, "俠客神功 · 生命上限 +35，減傷 10%",
         "太玄忘形", "未用重選時每升一級全傷 +2%；氣血變動時交替激發寒潮與炎爆", Feat::SecretTaixuan, true},
@@ -295,10 +324,10 @@ inline constexpr Table<Stage, PageInfo> Pages{{
 }};
 
 inline constexpr Table<Tier, TierInfo> Tiers{{
-    {"入門", "影少勢緩，適合初次歷練", .78f, .76f, .88f, .66f, 100},
-    {"江湖", "群俠合圍，悟性獎勵 125%", 1.f, 1.f, 1.f, 1.f, 125},
-    {"宗師", "截路陣封鎖前方，悟性獎勵 160%", 1.28f, 1.24f, 1.11f, 1.26f, 160},
-    {"煉獄", "截路陣前後夾擊，悟性獎勵 210%", 1.62f, 1.52f, 1.22f, 1.5f, 210},
+    {"入門", "群影逼近，適合磨練走位與武學搭配", .92f, 1.00f, .94f, .95f, 100},
+    {"江湖", "群俠合圍，須善用輕功與護體，悟性獎勵 125%", 1.15f, 1.38f, 1.06f, 1.28f, 125},
+    {"宗師", "截路陣封鎖退路，強敵兇猛，悟性獎勵 165%", 1.42f, 1.85f, 1.16f, 1.62f, 165},
+    {"煉獄", "十面埋伏，容錯極低，悟性獎勵 220%", 1.72f, 2.45f, 1.26f, 2.00f, 220},
 }};
 
 // A run snapshots these unlocks at departure. Nothing learned at settlement
@@ -372,7 +401,7 @@ inline constexpr Table<Perk, PerkInfo> Perks{{
     {"踏風", "貂裘", "每重移速 +3%"},
     {"悟道", "臘八粥", "每重閱歷 +4%"},
     {"回春", "九花玉露丸", "每重每 5 秒回復 1 點生命"},
-    {"機緣", "翡翠杯", "每局多一次重選"},
+    {"機緣", "翡翠杯", "每局多一次重選與封禁"},
 }};
 
 inline constexpr Table<FeatGroup, const char*> FeatGroupNames{

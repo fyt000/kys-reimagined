@@ -22,10 +22,10 @@ struct Archetype
 };
 
 constexpr std::array Types{
-    Archetype{12, 1.f, 1.f, 9}, Archetype{10, .72f, 1.54f, 7}, Archetype{16, 2.4f, .76f, 16},
-    Archetype{12, 1.f, .92f, 10}, Archetype{14, 1.35f, 1.06f, 14},
-    Archetype{21, 11.f, .98f, 18}, Archetype{33, 1.f, 1.04f, 24}, Archetype{11, .46f, 1.22f, 5},
-    Archetype{23, 34.f, 1.5f, 17}, Archetype{27, 1.f, 1.54f, 19}, Archetype{19, 8.4f, 1.32f, 14},
+    Archetype{12, 1.f, 1.f, 9}, Archetype{10, .72f, 1.38f, 7}, Archetype{16, 2.4f, .76f, 16},
+    Archetype{12, 1.f, .92f, 10}, Archetype{14, 1.35f, 1.04f, 14},
+    Archetype{21, 10.f, .96f, 18}, Archetype{33, 1.f, 1.02f, 24}, Archetype{11, .46f, 1.18f, 5},
+    Archetype{23, 21.f, 1.20f, 17}, Archetype{27, 1.f, 1.26f, 19}, Archetype{19, 7.2f, 1.18f, 14},
 };
 static_assert(Types.size() == id(Kind::Duelist) + 1);
 
@@ -98,7 +98,7 @@ Game::Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& 
 int Game::experienceNeeded() const
 {
     const int level = fight_.player.level;
-    return 9 + level * 3 + (level * level * (level + 8)) / 48;
+    return 12 + level * 5 + (level * level * (level + 12)) / 24;
 }
 
 const Enemy* Game::duel() const
@@ -143,6 +143,7 @@ void Game::notify(Notice notice, Sect sect)
         || notice == Notice::Power || notice == Notice::Rest || notice == Notice::Mastery)) return;
     notice_ = notice;
     announced_ = sect;
+    customNotice_.clear();
     noticeTime_ = ticks(2.4f);
 }
 
@@ -337,6 +338,31 @@ bool Game::reroll()
     return true;
 }
 
+bool Game::banish(int card)
+{
+    if (!offer_ || !fight_.build.canBanish(*offer_, card)) return false;
+    return fight_.build.banish(fight_.random, *offer_, card);
+}
+
+bool Game::skipOffer()
+{
+    if (!offer_ || !fight_.build.canSkip(*offer_)) return false;
+    auto& f = fight_;
+    f.build.spendSkip();
+    offer_.reset();
+    const int bonusXp = std::max(5, experienceNeeded() * 3 / 10);
+    f.player.xp += float(bonusXp);
+    f.restore(10);
+    notice_ = Notice::None;
+    announced_ = Sect::Count;
+    customNotice_ = std::format("略過選擇   ·   閱歷 +{}、生命 +10", bonusXp);
+    noticeTime_ = ticks(2.4f);
+    f.player.unit->invincible = std::max(f.player.unit->invincible, ticks(.42f));
+    nextReward_ = f.frame + RewardInterval;
+    decide();
+    return true;
+}
+
 bool Game::passEquipment()
 {
     if (!offer_ || offer_->cards[0].gift != Gift::Gear) return false;
@@ -355,6 +381,8 @@ void Game::choose(int card)
     const auto choice = offer_->cards[card];
     const auto source = offer_->source;
     const auto previous = f.build.stats();
+    Table<Combo, bool> combosBefore{};
+    for (int i = 0; i < id(Combo::Count); ++i) combosBefore[i] = f.build.comboActive(Combo(i));
     offer_.reset();
     f.build.take(choice);
     outfitChanged(previous.life);
@@ -382,7 +410,53 @@ void Game::choose(int card)
         notify(Notice::Path);
     }
     if (choice.gift == Gift::Trait) notify(Notice::Trait);
-    if (f.build.evolvedCount() > f.record.evolved) notify(Notice::Mastery);
+    const bool newMastery = f.build.evolvedCount() > f.record.evolved;
+    if (newMastery) notify(Notice::Mastery);
+    // Record a clear confirmation toast so players always see what was picked.
+    std::vector<Combo> awakenedCombos;
+    for (int i = 0; i < id(Combo::Count); ++i)
+        if (!combosBefore[i] && f.build.comboActive(Combo(i))) awakenedCombos.push_back(Combo(i));
+    std::string comboNotice;
+    if (awakenedCombos.size() == 1)
+    {
+        const auto& c = Combos[id(awakenedCombos.front())];
+        comboNotice = std::format("武功組合啟用「{}」   ·   {}", c.name, c.summary);
+    }
+    else if (awakenedCombos.size() > 1)
+    {
+        std::string names;
+        for (const auto c : awakenedCombos)
+        {
+            if (!names.empty()) names += "、";
+            names += Combos[id(c)].name;
+        }
+        comboNotice = std::format("武功組合啟用「{}」", names);
+    }
+    if (!comboNotice.empty())
+    {
+        customNotice_ = comboNotice;
+        noticeTime_ = ticks(3.4f);
+    }
+    else if (choice.gift == Gift::Form && !pendingComboNotice_.empty())
+    {
+        customNotice_ = std::move(pendingComboNotice_);
+        pendingComboNotice_.clear();
+        noticeTime_ = ticks(3.4f);
+    }
+    else if (!newMastery && (choice.gift == Gift::Technique || choice.gift == Gift::Inner || choice.gift == Gift::Treasure || choice.gift == Gift::Form || choice.gift == Gift::Trait))
+    {
+        if (choice.gift == Gift::Technique)
+            customNotice_ = std::format("已選武學「{}」{} 重", f.catalog.move(Art(choice.key)).Name, f.build.rank(Art(choice.key)));
+        else if (choice.gift == Gift::Inner)
+            customNotice_ = std::format("已選內功「{}」{} 重", f.catalog.inner(InnerSkill(choice.key)).Name, f.build.rank(InnerSkill(choice.key)));
+        else if (choice.gift == Gift::Treasure)
+            customNotice_ = std::format("獲得珍寶「{}」", f.catalog.item(Relics[choice.key].item).name);
+        else if (choice.gift == Gift::Form)
+            customNotice_ = std::format("選定分支「{} · {}」", f.catalog.move(Art(choice.key)).Name, formInfo(Art(choice.key), Form(choice.ranks)).name);
+        else if (choice.gift == Gift::Trait)
+            customNotice_ = std::format("領悟特質「{}」", Traits[choice.key].name);
+        noticeTime_ = ticks(2.6f);
+    }
     f.record.evolved = f.build.evolvedCount();
     finds.elements = f.build.evolved(Art::Frost) && f.build.evolved(Art::Flames);
     f.record.relics = f.build.relicCount();
@@ -393,6 +467,7 @@ void Game::choose(int card)
         const Art art = Art(choice.key);
         if (f.build.rank(art) >= FormRank && f.build.form(art) == Form::None)
         {
+            if (!comboNotice.empty()) pendingComboNotice_ = std::move(comboNotice);
             offer_ = f.build.formChoice(art, f.knowsHiddenForm(art));
             return;
         }
@@ -413,6 +488,8 @@ void Game::move(Input input)
     p.previous = p.position;
     p.previousStride = p.stride;
     p.landed = false;
+    if (p.guard) --p.guard;
+    if (p.guardDelay) --p.guardDelay;
     if (p.unit->controlled()) return;
     if (p.dashDelay) --p.dashDelay;
     const bool moving = lengthSquared(input.move) > .001f;
@@ -421,13 +498,14 @@ void Game::move(Input input)
         p.heading = direction(input.move);
         if (f.frame - p.lastCast > 18) p.facing = p.heading;
     }
+    if (input.guard && !p.guardDelay && !p.guard) f.guard();
     if (input.dash && !p.dashDelay) f.dash();
     if (!moving && !p.dash)
     {
         p.previousStride = p.stride = 0;
         return;
     }
-    const Pointf velocity = p.heading * ((p.dash ? 752.f : moveSpeed(f, *p.unit, f.build.stats().speed) * f.heroMoveMultiplier()) / TickRate);
+    const Pointf velocity = p.heading * ((p.dash ? 640.f : moveSpeed(f, *p.unit, f.build.stats().speed) * f.heroMoveMultiplier()) / TickRate);
     if (p.dash)
     {
         if (p.dash % 2 == 0) f.show(Visual::Dash, p.position, p.casting, 0, 12, p.heading);
@@ -463,19 +541,24 @@ void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursu
     const int stage = id(f.expedition.stage);
     const float progress = std::min(1.f, float(f.frame) / ticks(float(bossTime())));
     const bool boss = kind == Kind::Boss;
-    const float strength = tier.health * (1.f + stage * .055f);
-    const float base = 19.f + progress * 54.f + progress * progress * (84.f + 36 * id(f.expedition.tier));
-    const float health = boss ? 11500.f + stage * 1400.f :
-        kind == Kind::Champion ? 520.f + 4800.f*progress*progress + 1200.f*progress : base * type.health;
+    // Start fair at 0:00 so even higher tiers give room to build, then ramp aggressively into real mid/late DPS walls.
+    const float earlyEase = std::lerp(.65f, 1.f, std::min(1.f, progress * 3.5f));
+    const float strength = (1.f + (tier.health - 1.f) * earlyEase) * (1.f + stage * .08f);
+    const float p2 = progress * progress;
+    const float p3 = p2 * progress;
+    const float base = 32.f + progress * 125.f + p2 * (340.f + 95.f * id(f.expedition.tier)) + p3 * 460.f;
+    const float health = boss ? 68000.f + stage * 12000.f :
+        kind == Kind::Champion ? 2200.f + 19000.f * p2 + 5200.f * progress : base * type.health;
     const int hp = int(strength * health);
-    const float pace = (87 + progress * 65.f + stage * 3) * tier.speed * type.speed;
-    const int power = std::max(1, int((type.power + stage + progress * 6) * tier.damage));
+    const float lateSurge = f.record.seconds >= crossover(f.expedition.stage) ? 14.f : 0.f;
+    const float pace = (86.f + progress * 68.f + stage * 3.f + lateSurge) * tier.speed * type.speed;
+    const int power = std::max(1, int((type.power * 1.15f + stage * 1.5f + progress * 11.f + p2 * 8.f) * tier.damage));
     const int serial = ++nextSerial_;
     const auto look = boss ? f.catalog.bosses[stage] : roster_.draw(sect, kind, f.random, post.captain == serial);
     f.world.resolve(position, type.size, {});
     f.spawn({.position = position, .serial = serial, .kind = kind,
         .radius = type.size, .speed = pace, .power = power,
-        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .sect = sect, .post = post, .pursuer = pursuer}, hp, look);
+        .cooldown = kind == Kind::Champion ? 40 : 38 + serial % 58, .sect = sect, .post = post, .pursuer = pursuer}, hp, look);
 }
 
 void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall)
@@ -575,7 +658,7 @@ void Game::intercept()
         f.hazard(player.position + player.heading * (126.f * row), 83.f,
             delay + (row < 0 ? 17 : 4 * row), power);
     notify(Notice::Intercept);
-    nextIntercept_ += ticks(abyss ? 13.f : 23.f);
+    nextIntercept_ = f.frame + ticks(abyss ? 13.f : f.expedition.tier == Tier::Veteran ? 21.f : 28.f);
 }
 
 void Game::battleEvents()
@@ -611,7 +694,7 @@ void Game::battleEvents()
         squad(sect, spawnPoint(angle(), 680), 7 + 2 * (tier/2), {Kind::Elite, drill.escort});
         notify(Notice::Elite, sect);
     }
-    if (tier >= id(Tier::Veteran) && f.frame == nextIntercept_ && !bossArrived()) intercept();
+    if ((tier >= id(Tier::Veteran) || (tier >= id(Tier::Normal) && progress >= .55f)) && f.frame >= nextIntercept_ && !bossArrived()) intercept();
     if (f.frame % 8 == 0)
         if (const auto* site = f.world.alert(f.player.position))
         {
@@ -631,11 +714,11 @@ void Game::battleEvents()
             if (stage == Stage::Peach)
             {
                 const auto inward = polar(angle());
-                f.shoot(f.player.position - inward * 450, inward * 225, int(14 * Tiers[tier].damage));
+                f.shoot(f.player.position - inward * 450, inward * 265, int(17 * Tiers[tier].damage));
             }
             else
-                f.hazard(f.player.position + polar(angle()) * (i * 70), 84.f + id(stage) * 5, 68 + i * 12,
-                    int((15 + id(stage)) * Tiers[tier].damage), stage == Stage::Bamboo ? BattleStatusKind::Poison :
+                f.hazard(f.player.position + polar(angle()) * (i * 70), 84.f + id(stage) * 5, 62 + i * 11,
+                    int((18 + id(stage) * 2) * Tiers[tier].damage), stage == Stage::Bamboo ? BattleStatusKind::Poison :
                     stage == Stage::Snow ? BattleStatusKind::Bleed : BattleStatusKind::Count);
         }
     }
@@ -764,21 +847,21 @@ void Game::bossAttack(Enemy& boss, Pointf aim)
         signature(boss, aim);
     else if (pattern == 1)
     {
-        const int shots = 10 + stage * 2;
+        const int shots = 12 + stage * 2;
         for (int i = 0; i < shots; ++i)
-            f.shoot(boss.position, polar(Tau * i / shots + bossPattern_ * .31f) * 194, boss.power);
+            f.shoot(boss.position, polar(Tau * i / shots + bossPattern_ * .31f) * 238, boss.power);
     }
     else
     {
-        boss.windUp(aim, 48);
+        boss.windUp(aim, 42);
     }
     if (enraged || stage == id(Stage::Palace))
         for (int i : {-1, 0, 1})
         {
             auto direction = aim;
-            f.shoot(boss.position, direction.rotate(i * .24f) * 226, boss.power);
+            f.shoot(boss.position, direction.rotate(i * .24f) * 276, boss.power);
         }
-    boss.cooldown = (enraged ? 96 : 128) - id(f.expedition.tier) * 8;
+    boss.cooldown = (enraged ? 78 : 104) - id(f.expedition.tier) * 7;
 }
 
 void Game::eliteAttack(Enemy& e, Pointf aim)
@@ -815,7 +898,7 @@ void Game::eliteAttack(Enemy& e, Pointf aim)
         break;
     case Formation::Count: std::unreachable();
     }
-    e.cooldown = 164 - 7 * id(f.expedition.tier);
+    e.cooldown = 132 - 7 * id(f.expedition.tier);
 }
 
 void Game::championAttack(Enemy& e, Pointf aim)
@@ -847,7 +930,7 @@ void Game::championAttack(Enemy& e, Pointf aim)
         f.hazard(center, furious ? 146.f : 114.f, 83, e.power);
         if (furious) f.hazard(center + f.player.heading * 260, 79, 103, e.power);
     }
-    e.cooldown = (furious ? 128 : 159) - 8*id(f.expedition.tier);
+    e.cooldown = (furious ? 104 : 132) - 8*id(f.expedition.tier);
 }
 
 void Game::advanceCrowd()
@@ -911,15 +994,15 @@ void Game::advanceCrowd()
         {
             if (d2 < 480 * 480 && !e.cooldown)
             {
-                e.windUp(aim, 30);
-                e.cooldown = e.kind == Kind::Keeper ? 108 : 170 + e.serial % 65;
+                e.windUp(aim, 28);
+                e.cooldown = e.kind == Kind::Keeper ? 88 : 132 + e.serial % 52;
             }
             if (e.kind == Kind::Archer && d2 < 310 * 310) speed *= .2f;
         }
         else if (e.charges() && d2 < 385 * 385 && !e.cooldown)
         {
-            e.windUp(aim, 34);
-            e.cooldown = e.kind == Kind::Duelist ? 126 : 185;
+            e.windUp(aim, 30);
+            e.cooldown = e.kind == Kind::Duelist ? 104 : 148;
         }
 
         const auto target = e.post.captain ? march.goal(e, player, aim, d2, f.frame, speed) : player;
@@ -934,7 +1017,7 @@ void Game::advanceCrowd()
                 {
                     const int spread = e.volleySpread();
                     for (int shot = -spread; shot <= spread; ++shot)
-                        f.shoot(e.position, e.shotDirection(shot) * 216, e.power);
+                        f.shoot(e.position, e.shotDirection(shot) * 260, e.power);
                 }
             }
         }
@@ -1160,16 +1243,20 @@ void Game::updateTrial()
             else notify(Notice::ArtifactClue);
         }
         ++pendingChests_;
+        nextReward_ = std::min(nextReward_, f.frame);
         absorb();
     }
     else if (!trial_.remaining)
     {
         if (trial_.source == Source::Sword)
+        {
             std::erase_if(f.crowd.enemies, [&](const Enemy& e) {
                 if (e.kind != Kind::Duelist) return false;
                 f.battle.retire(*e.unit);
                 return true;
             });
+            f.crowd.index(f.player.position);
+        }
         notify(Notice::TrialLost);
     }
 }
@@ -1214,9 +1301,14 @@ void Game::tick(Input input)
     if (outcome_ != Outcome::Playing || offer_) return;
     auto& f = fight_;
     ++f.frame;
-    if (noticeTime_) --noticeTime_;
+    if (noticeTime_)
+    {
+        --noticeTime_;
+        if (!noticeTime_) customNotice_.clear();
+    }
     f.record.seconds = f.frame / TickRate;
     const bool revived = f.player.revived;
+    f.manualAim = input.aim;
     f.beginStep();
     if (f.player.unit->alive)
     {
@@ -1240,7 +1332,13 @@ void Game::tick(Input input)
         return;
     }
     f.record.untouched = std::max(f.record.untouched, (f.frame - f.player.lastWound) / TickRate);
-    if (f.frame % ticks(5) == 0) f.restore(f.build.stats().regeneration);
+    if (f.frame % ticks(5) == 0)
+    {
+        int heal = f.build.stats().regeneration;
+        if (const int breath = f.build.rank(InnerSkill::Breath); breath && f.player.unit->vitals.hp * 10 < f.build.stats().life * 4)
+            heal += 4 * breath;
+        f.restore(heal);
+    }
     fatalities();
     if (outcome_ == Outcome::Victory)
     {

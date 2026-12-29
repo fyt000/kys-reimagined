@@ -117,7 +117,7 @@ GiftText describe(const Combat& fight, const Build& projected, Choice choice, So
             jade ? std::format("可再吸取 {} 點玉露", jade) : "目前沒有散落的玉露", context};
     }
     case Gift::Refresh:
-        return {"機緣", "另闢蹊徑", Icon::Refresh, "本局可額外重選兩次", {}, positive};
+        return {"機緣", "另闢蹊徑", Icon::Refresh, "本局額外獲得 3 次重選與 2 次封禁", {}, positive};
     }
     std::unreachable();
 }
@@ -138,6 +138,8 @@ struct RewardPreview
     std::optional<GearComparison> gear;
     std::vector<StatChange> changes;
     std::vector<const TechniqueLink*> learned;
+    std::vector<Combo> awakenedCombos;
+    Combo relatedCombo = Combo::Count;
     ChessInfoCardContent comparison;
 };
 
@@ -229,6 +231,20 @@ RewardPreview makePreview(const Combat& fight, Choice choice, Source source, int
     if (canStudy(choice.gift))
         for (const auto& link : fight.techniques())
             if (link.unlocked(next) && !link.unlocked(fight.build)) preview.learned.push_back(&link);
+    if (choice.gift == Gift::Technique)
+    {
+        const Art art = Art(choice.key);
+        for (int c = 0; c < id(Combo::Count); ++c)
+        {
+            const auto comboId = Combo(c);
+            const auto& combo = Combos[c];
+            if (combo.primary != art && combo.partner != art) continue;
+            if (next.comboActive(comboId) && !fight.build.comboActive(comboId))
+                preview.awakenedCombos.push_back(comboId);
+            if (preview.relatedCombo == Combo::Count || fight.build.rank(combo.primary == art ? combo.partner : combo.primary))
+                preview.relatedCombo = comboId;
+        }
+    }
     return preview;
 }
 
@@ -267,6 +283,20 @@ void drawChanges(const RewardPreview& preview, UiRect box)
     }
 }
 
+class GuardedRegion final : public UiRegion
+{
+public:
+    explicit GuardedRegion(std::function<bool()> ready, UiRect frame = {}) : UiRegion(frame), ready_(std::move(ready)) {}
+
+private:
+    std::function<bool()> ready_;
+    PointerResult onPointerEvent(const PointerEvent& event) override
+    {
+        if (event.phase == PointerPhase::ButtonDown && !ready_()) return PointerResult::Handled;
+        return UiRegion::onPointerEvent(event);
+    }
+};
+
 class Choices final : public UiScreen<int>
 {
 public:
@@ -291,9 +321,9 @@ public:
         offset_ = (412 - gridHeight_) / 2;
         for (int i = 0; i < offer.count; ++i)
         {
-            cards_[i] = addChild<UiRegion>();
-            cards_[i]->onClick(resultAction(i));
-            onShortcut(SDL_Keycode(SDLK_1 + i), resultAction(i));
+            cards_[i] = addChild<GuardedRegion>([this] { return banishing_ || guardElapsed(); });
+            cards_[i]->onClick([this, i] { pickCard(i, true); });
+            onShortcut(SDL_Keycode(SDLK_1 + i), [this, i] { pickCard(i, false); });
         }
         for (int i = 0; i < offer.count; ++i)
         {
@@ -303,25 +333,53 @@ public:
         cards_[0]->focus();
         if (offer.cards[0].gift == Gift::Gear)
         {
-            pass_ = addChild<UiRegion>(UiRect{482,581-offset_,316,48});
-            pass_->onClick(resultAction(3));
-            onShortcut(SDLK_4,resultAction(3));
+            pass_ = addChild<GuardedRegion>([this] { return guardElapsed(); }, UiRect{482,581-offset_,316,48});
+            pass_->onClick([this] { if (guardElapsed()) complete(3); });
+            onShortcut(SDLK_4, resultAction(3));
         }
-        reroll_ = addChild<UiRegion>(UiRect{894,581-offset_,264,48});
-        const UiAction reroll = [this] { if (game_.reroll()) updateCards(); };
+        else
+        {
+            skip_ = addChild<UiRegion>(UiRect{508,581-offset_,206,48});
+            const UiAction skip = [this] {
+                if (banishing_) { banishing_ = false; return; }
+                if (game_.skipOffer()) complete(-2);
+            };
+            skip_->onClick(skip);
+            onShortcut(SDLK_X, skip);
+            banish_ = addChild<UiRegion>(UiRect{726,581-offset_,206,48});
+            const UiAction toggleBanish = [this] {
+                if (!anyBanishable()) return;
+                banishing_ = !banishing_;
+            };
+            banish_->onClick(toggleBanish);
+            onShortcut(SDLK_B, toggleBanish);
+        }
+        reroll_ = addChild<UiRegion>(UiRect{pass_ ? 894 : 944,581-offset_,pass_ ? 264 : 214,48});
+        const UiAction reroll = [this] {
+            banishing_ = false;
+            if (game_.reroll()) updateCards();
+        };
         reroll_->onClick(reroll);
         onShortcut(SDLK_R, reroll);
         onBack([this,&budget](UiFlow ui) -> UiTask<> {
+            if (banishing_)
+            {
+                banishing_ = false;
+                co_return;
+            }
             co_await pauseRun(ui, game_, budget);
             if (game_.outcome() != Outcome::Playing) complete(-1);
         });
         onShortcut(SDLK_P, backAction());
         onShortcut(SDL_GAMEPAD_BUTTON_START, backAction());
-        addChild<Button>("暫停", UiRect{122,581-offset_,166,48}, 18, false, Icon::Pause)->onClick(backAction());
+        addChild<Button>("暫停", UiRect{122,581-offset_,142,48}, 18, false, Icon::Pause)->onClick(backAction());
         updateCards();
+        openedAt_ = Engine::getTicks();
+        onOpen([this] { openedAt_ = Engine::getTicks(); enterArmed_ = southArmed_ = false; });
     }
 
 private:
+    static constexpr double InputGuardMs = 380.0;
     Game& game_;
     const Catalog& content_;
     std::array<UiRegion*, 3> cards_{};
@@ -329,19 +387,64 @@ private:
     int height_ = 354;
     int gridHeight_{}, offset_{};
     bool firstLesson_{};
+    bool banishing_{};
+    bool enterArmed_{};
+    bool southArmed_{};
+    double openedAt_ = Engine::getTicks();
     std::vector<RewardPreview> previews_;
     bool showKeys_ = !GameUtil::isMobileDevice();
-    UiRegion *reroll_{}, *pass_{};
+    UiRegion *reroll_{}, *pass_{}, *banish_{}, *skip_{};
     PreviewGuard preview_;
+
+    bool guardElapsed() const { return Engine::getTicks() - openedAt_ >= InputGuardMs; }
+
+    bool anyBanishable() const
+    {
+        const auto& f = game_.fight();
+        const auto& offer = *game_.offer();
+        for (int i = 0; i < offer.count; ++i)
+            if (f.build.canBanish(offer, i)) return true;
+        return false;
+    }
+
+    void pickCard(int i, bool guarded)
+    {
+        if (banishing_)
+        {
+            if (game_.banish(i))
+            {
+                banishing_ = false;
+                updateCards();
+            }
+            return;
+        }
+        if (guarded && !guardElapsed()) return;
+        complete(i);
+    }
 
     UiRect cell(int i) const
     {
         return UiGeometry::gridCell({122,143+offset_,1036,gridHeight_}, i, 3, 1, {16,0});
     }
 
-    bool onButtonInput(ShortcutKey key, bool pressed, bool) override
+    bool onButtonInput(ShortcutKey key, bool pressed, bool repeated) override
     {
         if (pressed) showKeys_ = std::holds_alternative<SDL_Keycode>(key);
+        // Space is strictly Dash in combat and must never skip or confirm a reward card.
+        if (key == ShortcutKey(SDLK_SPACE)) return true;
+        // Require a fresh post-guard press before accepting its corresponding release so
+        // buttons held from combat or pressed during the guard cannot confirm on release.
+        bool* armed = key == ShortcutKey(SDLK_RETURN) ? &enterArmed_ :
+            key == ShortcutKey(SDL_GAMEPAD_BUTTON_SOUTH) ? &southArmed_ : nullptr;
+        if (armed)
+        {
+            if (pressed)
+            {
+                *armed = !repeated && guardElapsed();
+                return !*armed;
+            }
+            return !std::exchange(*armed, false);
+        }
         return false;
     }
 
@@ -353,17 +456,19 @@ private:
         centered(key, 16, box, muted);
     }
 
-    void action(UiRegion* area, Icon icon, const char* title, const std::string& amount, const char* key) const
+    void action(UiRegion* area, Icon icon, const char* title, const std::string& amount, const char* key,
+        bool warning = false) const
     {
         const auto box = area->bounds();
-        const auto state = area->interaction();
+        auto state = area->interaction();
+        state.warning = warning;
         controlSurface(box, state);
-        const auto tint = state.disabled ? muted : gold;
-        const int x = box.x+(showKeys_ ? 24 : 42);
-        symbol(icon, {x, box.y+12, 24, 24}, tint);
-        label(title, 18, x+34, box.y+15, state.disabled ? muted : ink);
-        label(amount, 17, x+58+displayTextAdvance(title,18), box.y+16, tint);
-        keycap(key, box.x+box.w-45, box.y+11);
+        const auto tint = state.disabled ? muted : warning ? negative : gold;
+        const int x = box.x+(showKeys_ ? 16 : 28);
+        symbol(icon, {x, box.y+12, 22, 22}, tint);
+        label(title, 17, x+28, box.y+15, state.disabled ? muted : warning ? negative : ink);
+        label(amount, 16, x+38+displayTextAdvance(title,17), box.y+16, tint);
+        keycap(key, box.x+box.w-38, box.y+11);
     }
 
     void updateCards()
@@ -372,6 +477,21 @@ private:
         const auto& offer = *game_.offer();
         reroll_->setVisible(offer.alternatives);
         reroll_->setEnabled(f.build.canReroll(offer));
+        if (banish_)
+        {
+            const bool allowBan = (offer.source == Source::Level || offer.source == Source::Stele || offer.source == Source::Chest)
+                && offer.cards[0].gift != Gift::Form && offer.cards[0].gift != Gift::Trait;
+            const bool hasBan = allowBan && anyBanishable();
+            banish_->setVisible(allowBan);
+            banish_->setEnabled(hasBan);
+            if (!hasBan) banishing_ = false;
+        }
+        if (skip_)
+        {
+            const bool allowSkip = offer.source == Source::Level || offer.source == Source::Stele || offer.source == Source::Chest;
+            skip_->setVisible(allowSkip && offer.cards[0].gift != Gift::Form && offer.cards[0].gift != Gift::Trait);
+            skip_->setEnabled(f.build.canSkip(offer));
+        }
         previews_.clear();
         for (int i = 0; i < offer.count; ++i)
         {
@@ -508,6 +628,34 @@ private:
             label(OpeningTips[choice.key], 17, band.x+50, band.y+18, ink, band.w-63, 2, 6);
             return;
         }
+        if (!card.awakenedCombos.empty())
+        {
+            const auto first = card.awakenedCombos.front();
+            const auto& combo = Combos[id(first)];
+            const Art other = combo.primary == Art(choice.key) ? combo.partner : combo.primary;
+            insetPanel(band, exclusive);
+            outline(band, {exclusive.r, exclusive.g, exclusive.b, 148});
+            drawImage("chess-magic-icons", content_.move(other).IconID, {band.x+12,band.y+(band.h-42)/2,42,42});
+            if (card.awakenedCombos.size() == 1)
+            {
+                label(std::format("組合 · {}", combo.name), 17, band.x+64, band.y+8, exclusive);
+                alignRight("立即啟用", 15, band.x+band.w-12, band.y+9, gold);
+                label(combo.summary, 15, band.x+64, band.y+33, ink, band.w-74, 2, 3);
+            }
+            else
+            {
+                std::string names;
+                for (const auto c : card.awakenedCombos)
+                {
+                    if (!names.empty()) names += "、";
+                    names += Combos[id(c)].name;
+                }
+                label(std::format("組合 × {}", card.awakenedCombos.size()), 17, band.x+64, band.y+8, exclusive);
+                alignRight("立即啟用", 15, band.x+band.w-12, band.y+9, gold);
+                label(std::format("同時啟用：{}", names), 15, band.x+64, band.y+33, ink, band.w-74, 2, 3);
+            }
+            return;
+        }
         const auto& next = card.result;
         const bool inner = choice.gift == Gift::Inner;
         const auto art = inner ? next.partner(InnerSkill(choice.key)) : Art(choice.key);
@@ -542,11 +690,24 @@ private:
         }
         const bool both = !inner && !rank && next.matches(art, harmony.inner);
         label(both ? partner.Name + " 或 " + content_.inner(harmony.inner).Name : partner.Name,
-            17, band.x+66, band.y+14, ink, band.w-73);
+            17, band.x+66, band.y+10, ink, band.w-73);
         const auto state = rank ? std::format("{} 重", rank) : "未修習";
-        if (!both) alignRight(state, 15, band.x+band.w-12, band.y+15, rank ? tint : muted);
-        label(std::format("武學 {} 重可悟「{}」", next.masteryRank(), spec.ultimate),
-            16, band.x+66, band.y+44, tint, band.w-74, 2, 3);
+        if (!both) alignRight(state, 15, band.x+band.w-12, band.y+11, rank ? tint : muted);
+        if (!inner && card.relatedCombo != Combo::Count)
+        {
+            const auto& combo = Combos[id(card.relatedCombo)];
+            const Art mate = combo.primary == art ? combo.partner : combo.primary;
+            const bool ownedMate = next.rank(mate) > 0;
+            const int needRank = next.comboRank(card.relatedCombo);
+            const auto pairText = needRank > 1
+                ? std::format("配{}（{} {}重）成「{}」", content_.move(mate).Name,
+                    content_.move(combo.primary).Name, needRank, combo.name)
+                : std::format("絕學「{}」 · 配{}成「{}」", spec.ultimate, content_.move(mate).Name, combo.name);
+            label(pairText, 15, band.x+66, band.y+37, ownedMate ? exclusive : tint, band.w-74, 2, 3);
+        }
+        else
+            label(std::format("武學 {} 重可悟「{}」", next.masteryRank(), spec.ultimate),
+                16, band.x+66, band.y+44, tint, band.w-74, 2, 3);
     }
 
     void instantReward(const RewardPreview& card, UiRect box, bool challenge) const
@@ -576,9 +737,18 @@ private:
         const int right = box.x+box.w-20;
         cardFill(box);
         controlSurface(box, state);
-        outline(box, inspecting(state) ? accent : line);
+        const bool banTarget = banishing_ && f.build.canBanish(offer, i);
+        outline(box, banTarget ? negative : inspecting(state) ? accent : line);
+        if (banTarget) bannedOutline(box);
         keycap(std::to_string(i+1), x, y+15);
-        label(text.category, 17, x+(showKeys_ ? 38 : 0), y+20, accent);
+        label(banTarget ? "點選封禁" : text.category, 17, x+(showKeys_ ? 38 : 0), y+20, banTarget ? negative : accent);
+        if (choice.gift == Gift::Technique && !banTarget)
+        {
+            const auto role = Arts[choice.key].role;
+            const int rankNow = f.build.rank(Art(choice.key));
+            const int shift = rankNow ? displayTextAdvance(std::format("+{} 重", choice.ranks), 16) + 12 : 0;
+            alignRight(role, 15, right - shift, y+21, muted);
+        }
         const UiRect picture{x, y+55, 76, 76};
         if (const auto* image = std::get_if<ChessSelectionImage>(&text.image)) drawImage(*image, picture);
         else symbol(std::get<Icon>(text.image), UiGeometry::inset(picture, 10), accent);
@@ -701,11 +871,18 @@ private:
             controlLabel({box.x,locked.y,box.w,locked.h}, "祕傳尚未解鎖", 17, muted, Icon::Lock, muted);
         }
         if (reroll_->getVisible()) action(reroll_, Icon::Refresh, "重選", std::format("× {}", f.build.rerolls()), "R");
+        if (banish_ && banish_->getVisible())
+            action(banish_, Icon::Ban, banishing_ ? "取消" : "封禁", std::format("× {}", f.build.banishes()), "B", banishing_);
+        if (skip_ && skip_->getVisible())
+            action(skip_, Icon::Right, "略過", std::format("× {}", f.build.skips()), "X");
         if (pass_) action(pass_, Icon::Armor, "保留原裝", "悟性 +8", "4");
         else
         {
-            const UiRect hint{342,581-dy,540,48};
-            if (branch)
+            const bool hasExtra = (banish_ && banish_->getVisible()) || (skip_ && skip_->getVisible());
+            const UiRect hint{hasExtra ? 276 : 342, 581-dy, hasExtra ? 220 : 540, 48};
+            if (banishing_)
+                centered("選擇一項永久封禁", 16, hint, negative);
+            else if (branch)
             {
                 const auto& art = Arts[first.key];
                 const auto& pair = content_.inner(f.build.partner(Art(first.key)));
@@ -714,7 +891,8 @@ private:
                     hint.x+85, hint.y+15, muted);
             }
             else centered(trait ? "本局生效，同一層特質只能擇一" :
-                showKeys_ && offer.count == 3 ? "點選一項，或按 1、2、3" : "選擇一項", 17, hint, muted);
+                showKeys_ && offer.count == 3 ? (hasExtra ? "1/2/3 或點選 · 空白不誤觸" : "點選一項，或按 1、2、3") : "選擇一項",
+                hasExtra ? 15 : 17, hint, muted);
         }
     }
 };

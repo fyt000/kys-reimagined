@@ -289,7 +289,7 @@ void Widget::dispatchPointerEvent(const PointerEvent& event)
     using enum PointerPhase;
     const auto phase = event.phase;
     if (phase == Motion || phase == ButtonDown) keyboard_ = false;
-    if (phase == ButtonUp && event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT)
+    if (right_click_back_ && phase == ButtonUp && event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT)
     {
         activate(back_action_);
         return;
@@ -300,6 +300,11 @@ void Widget::dispatchPointerEvent(const PointerEvent& event)
         if (!contains(target)) return cancelPointerCapture();
         if (phase == Cancel && event.cancelScope == TouchCancelScope::All && capture_id_.source == PointerSource::Touch)
             return cancelPointerCapture();
+        if (!right_click_back_ && event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT)
+        {
+            if (phase == ButtonDown) handlePointerEvent(event);
+            return;
+        }
         if (phase == ButtonDown || event.identity(capture_id_.button) != capture_id_) return;
         if (phase == Cancel) return cancelPointerCapture();
         if (phase == ButtonUp) captured_ = nullptr;

@@ -15,7 +15,7 @@ MUSIC = (
       (PROJECT / 'src/BattleMusic.inc').read_text(encoding='utf-8').split(',')),
 )
 REQUIRED = (
-    'config/swarm_effects.yaml', 'config/chess_roles.bin', 'config/chess_maps.bin',
+    'config/swarm_effects.yaml', 'config/swarm_changelog.md', 'config/chess_roles.bin', 'config/chess_maps.bin',
     'resource/fight/swarm.zip', 'resource/swarm/0.webp', 'resource/swarm/effects.zip',
     'resource/swarm/kit-world.zip', 'font/chinese.ttf', 'font/english.ttf',
     *MUSIC, 'music/mid.sf2',

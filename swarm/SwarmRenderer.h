@@ -27,11 +27,13 @@ class Renderer
 public:
     explicit Renderer(const Assets& assets);
     void draw(const Game& game, FrameSample sample, bool reduced);
+    void addShake(float amount) { shake_ = std::min(14.f, std::max(shake_, amount)); }
     const Sight& sight() const { return sight_; }
 
 private:
     const Assets& assets_;
     Pointf camera_;
+    float shake_{};
     Climate weather_;
     FrameSample sample_;
     float frame_{};

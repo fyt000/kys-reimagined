@@ -56,6 +56,7 @@ public:
         renderer_(assets), chart_(game, renderer_.sight()), music_(battlePlaylist(game.fight().expedition))
     {
         setFrame({0, 0, 1280, 720});
+        setRightClickBack(false);
         onBack(resultAction(Break::Pause));
         onShortcut(SDLK_P, resultAction(Break::Pause));
         onShortcut(SDL_GAMEPAD_BUTTON_START, resultAction(Break::Pause));
@@ -63,8 +64,13 @@ public:
         pause_->onClick(resultAction(Break::Pause));
         leap_ = addChild<UiRegion>(DashArea);
         leap_->onClick([this] { dash_ = true; });
+        guardBtn_ = addChild<UiRegion>(GuardArea);
+        guardBtn_->onClick([this] { guard_ = true; });
         counter_ = addChild<UiRegion>(CounterArea);
         counter_->onClick([this] { requestCounter(); });
+        aimToggle_ = addChild<UiRegion>(AimArea);
+        aimToggle_->onClick([this] { manualAim_ = !manualAim_; });
+        onShortcut(SDLK_TAB, [this] { manualAim_ = !manualAim_; });
         onShortcut(SDLK_M, resultAction(Break::Map));
         onShortcut(SDL_GAMEPAD_BUTTON_BACK, resultAction(Break::Map));
         onShortcut(SDLK_I, resultAction(Break::Pack));
@@ -123,15 +129,27 @@ public:
             }
             budget_.record(workMs_, dt);
             const auto move = movement();
-            for (int steps = clock_.advance(dt); steps > 0; --steps)
+            const auto aim = manualAimVector();
+            clock_.feed(dt);
+            while (clock_.step())
             {
-                game_.tick({move, std::exchange(dash_, false), std::exchange(release_, false)});
+                game_.tick({move, std::exchange(dash_, false), std::exchange(release_, false),
+                    std::exchange(guard_, false), aim});
                 const auto& f = game_.fight();
                 if (f.frame % TickRate == 0 && game_.outcome() == Outcome::Playing)
                 {
                     updateMusic(f.record.seconds);
                 }
-                if (f.wave && f.wave->age == 1)
+                const auto& fb = f.feedback;
+                if (fb.shake > 0) renderer_.addShake(fb.shake);
+                if (fb.hitstop > 0) clock_.pause(fb.hitstop * (1000.0 / TickRate));
+                if (fb.parry)
+                {
+                    Audio::getInstance()->playASound(assets_.counter(Counter::Mirror).sound);
+                    Audio::getInstance()->playESound(assets_.technique(Art::Swords).hitSound);
+                    lastSound_ = lastHitSound_ = f.frame;
+                }
+                else if (f.wave && f.wave->age == 1)
                 {
                     Audio::getInstance()->playASound(assets_.counter(f.wave->move).sound);
                     lastSound_ = f.frame;
@@ -140,6 +158,16 @@ public:
                 {
                     Audio::getInstance()->playASound(assets_.technique(f.player.casting).sound);
                     lastSound_ = f.frame;
+                }
+                if (fb.strongKill || fb.shieldBreak)
+                {
+                    Audio::getInstance()->playESound(assets_.technique(Art::Dragon).hitSound);
+                    lastHitSound_ = f.frame;
+                }
+                else if (fb.hitArt != Art::Count && f.frame - lastHitSound_ >= (fb.crit ? 3 : 5))
+                {
+                    Audio::getInstance()->playESound(assets_.technique(fb.hitArt).hitSound);
+                    lastHitSound_ = f.frame;
                 }
                 if (f.player.lastWound == f.frame) Audio::getInstance()->playESound(12);
                 if (game_.outcome() != Outcome::Playing || game_.offer())
@@ -163,9 +191,11 @@ private:
     static constexpr UiRect Timer{538, Gutter, 204, 46};
     static constexpr UiRect Duel{454, Gutter, 372, 60};
     static constexpr UiRect PauseArea{Right - 198, Gutter, 198, 46};
-    static constexpr UiRect Actions{Right - 224, Bottom - 64, 224, 64};
-    static constexpr UiRect CounterArea{Actions.x, Actions.y, Actions.w/2, Actions.h};
-    static constexpr UiRect DashArea{Actions.x + CounterArea.w, Actions.y, Actions.w/2, Actions.h};
+    static constexpr UiRect Actions{Right - 318, Bottom - 64, 318, 64};
+    static constexpr UiRect CounterArea{Actions.x, Actions.y, 106, Actions.h};
+    static constexpr UiRect GuardArea{Actions.x + 106, Actions.y, 106, Actions.h};
+    static constexpr UiRect DashArea{Actions.x + 212, Actions.y, 106, Actions.h};
+    static constexpr UiRect AimArea{Right - 148, Actions.y - 34, 148, 28};
     Game& game_;
     const Assets& assets_;
     FrameBudget& budget_;
@@ -184,8 +214,11 @@ private:
     const Landmark* hoveredSite_{};
     UiRect hoveredBox_{};
     int lastSound_ = -30;
+    int lastHitSound_ = -30;
     bool dash_{};
+    bool guard_{};
     bool release_{};
+    bool manualAim_{};
     int hintUntil_{};
     bool mouse_{};
     enum class Input { Keyboard, Gamepad, Touch };
@@ -194,7 +227,9 @@ private:
     UiPoint origin_{}, pointer_{};
     UiRegion* pause_{};
     UiRegion* leap_{};
+    UiRegion* guardBtn_{};
     UiRegion* counter_{};
+    UiRegion* aimToggle_{};
 
     // The chess acrylic layer reuses one blurred world image across all panels.
     // Keep the flat tint on software and whenever adaptive detail drops.
@@ -269,6 +304,14 @@ private:
         return {};
     }
 
+    Pointf manualAimVector() const
+    {
+        if (!manualAim_ || mouse_ || stick_) return {};
+        const auto cursor = PointerInput::instance().logicalPointerUiPosition();
+        const Pointf aim{cursor.x - 640.f, (cursor.y - 379.f) / .76f};
+        return lengthSquared(aim) > 8.f * 8.f ? aim : Pointf{};
+    }
+
     void requestCounter()
     {
         const auto& f = game_.fight();
@@ -284,6 +327,11 @@ private:
             if (pressed && !repeated) requestCounter();
             return true;
         }
+        if (key == ShortcutKey(SDLK_E) || key == ShortcutKey(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER))
+        {
+            if (pressed && !repeated) guard_ = true;
+            return true;
+        }
         if (key != ShortcutKey(SDLK_SPACE) && key != ShortcutKey(SDL_GAMEPAD_BUTTON_SOUTH)
             && key != ShortcutKey(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) return false;
         if (pressed && !repeated) dash_ = true;
@@ -297,7 +345,13 @@ private:
         {
             mouse_ = false;
             stick_.reset();
-            dash_ = release_ = false;
+            dash_ = guard_ = release_ = false;
+            return PointerResult::Handled;
+        }
+        if (event.phase == ButtonDown && event.button == SDL_BUTTON_RIGHT && event.insidePresent)
+        {
+            input_ = Input::Keyboard;
+            guard_ = true;
             return PointerResult::Handled;
         }
         if (event.phase == ButtonDown && event.button == SDL_BUTTON_LEFT && event.insidePresent)
@@ -309,7 +363,7 @@ private:
             return PointerResult::Captured;
         }
         if (mouse_ && event.phase == Motion) pointer_ = event.uiPosition;
-        if (event.phase == ButtonUp) mouse_ = false;
+        if (event.phase == ButtonUp && event.button == SDL_BUTTON_LEFT) mouse_ = false;
         return PointerResult::Ignored;
     }
 
@@ -320,7 +374,7 @@ private:
         if (event.phase == Cancel && event.cancelScope == TouchCancelScope::All)
         {
             stick_.reset();
-            dash_ = release_ = false;
+            dash_ = guard_ = release_ = false;
             return;
         }
         if (event.phase == ButtonDown && event.insidePresent)
@@ -335,7 +389,9 @@ private:
             else if (encounter_->bounds().contains(event.uiPosition)) complete(game_.duel() ? Break::Effects : Break::Progress);
             else if (PauseArea.contains(event.uiPosition)) complete(Break::Pause);
             else if (DashArea.contains(event.uiPosition)) dash_ = true;
+            else if (GuardArea.contains(event.uiPosition)) guard_ = true;
             else if (CounterArea.contains(event.uiPosition)) requestCounter();
+            else if (AimArea.contains(event.uiPosition)) manualAim_ = !manualAim_;
             else if (!stick_)
             {
                 stick_ = event.contact();
@@ -549,25 +605,39 @@ private:
         if (input_ == Input::Keyboard) label("I", 14, bag.x + 8, bag.y + 8, muted);
 
         hudPanel(Actions);
+        ui->fillColor(line, GuardArea.x, Actions.y + 11, 1, Actions.h - 22);
         ui->fillColor(line, DashArea.x, Actions.y + 11, 1, Actions.h - 22);
         const bool ready = p.held != Counter::Count;
         const auto action = [this, &f, ready](UiRegion* region, Icon icon, const std::string& text, const char* key, Color tint) {
             const auto area = region->bounds();
             highlight(region);
             if (region == counter_ && ready)
-                drawImage("chess-magic-icons", f.catalog.counter(f.player.held).IconID, {area.x+10, area.y+15, 34, 34});
-            else symbol(icon, {area.x + 14, area.y + 19, 26, 26}, tint);
-            centered(text, 18, {area.x + 43, area.y + (input_ == Input::Touch ? 20 : 8), 57, 23}, tint);
-            if (input_ != Input::Touch) centered(key, 15, {area.x + 43, area.y + 32, 57, 22}, muted);
+                drawImage("chess-magic-icons", f.catalog.counter(f.player.held).IconID, {area.x+8, area.y+15, 34, 34});
+            else symbol(icon, {area.x + 12, area.y + 19, 24, 24}, tint);
+            centered(text, 17, {area.x + 39, area.y + (input_ == Input::Touch ? 20 : 8), 60, 23}, tint);
+            if (input_ != Input::Touch) centered(key, 14, {area.x + 39, area.y + 32, 60, 22}, muted);
         };
         action(counter_, Icon::Refresh, ready ? Counters[id(p.held)].name : "借招",
             input_ == Input::Gamepad ? "西鍵" : "Q", ready ? context : muted);
         if (ready) outline(UiGeometry::inset(CounterArea, 3), context);
+        action(guardBtn_, Icon::Armor, p.guard ? "化勁" : p.guardDelay ? std::format("{:.1f}", float(p.guardDelay)/TickRate) : "護體",
+            input_ == Input::Gamepad ? "左肩鍵" : "E / 右鍵", p.guard ? positive : p.guardDelay ? muted : context);
+        if (p.guard) outline(UiGeometry::inset(GuardArea, 3), positive);
+        if (p.guardDelay)
+            meter({GuardArea.x + 10, GuardArea.y + 55, GuardArea.w - 20, 3},
+                1.f - float(p.guardDelay)/f.build.stats().guardDelay, context);
         action(leap_, Icon::Speed, p.dashDelay ? std::format("{:.1f}", float(p.dashDelay)/TickRate) : "輕功",
             input_ == Input::Gamepad ? "南鍵" : "空白鍵", p.dashDelay ? muted : gold);
         if (p.dashDelay)
-            meter({DashArea.x + 12, DashArea.y + 55, DashArea.w - 24, 3},
+            meter({DashArea.x + 10, DashArea.y + 55, DashArea.w - 20, 3},
                 1.f - float(p.dashDelay)/f.build.stats().dashDelay, gold);
+
+        hudPanel(AimArea);
+        highlight(aimToggle_);
+        const Color aimTint = manualAim_ ? gold : muted;
+        symbol(Icon::RangedStrike, {AimArea.x + 8, AimArea.y + 5, 18, 18}, aimTint);
+        label(manualAim_ ? "游標瞄準" : "自動索敵", 14, AimArea.x + 31, AimArea.y + 7, manualAim_ ? gold : ink);
+        if (input_ == Input::Keyboard) alignRight("Tab", 13, AimArea.x + AimArea.w - 8, AimArea.y + 7, muted);
     }
 
     void navigation(const Combat& f)
@@ -636,6 +706,13 @@ private:
             return preview(PauseArea, "暫停", "調整音量與顯示設定、查看屬性與行囊，或撤離結算。", gold, shortcut);
         }
         if (leap_->interaction().hovered) return preview(DashArea, "輕功", "向前疾行，穿過敵陣時可借一招。牆壁會擋住去路。", gold, keyboard ? "空白鍵" : "");
+        if (guardBtn_->interaction().hovered)
+            return preview(GuardArea, "化勁護體", "立即凝結真氣護盾並消去近身飛矢。開盾前 0.28 秒受擊可觸發「完美化勁」：免傷、震暈四周、回氣減半並直接借招！",
+                context, keyboard ? "E 或滑鼠右鍵" : input_ == Input::Gamepad ? "左肩鍵" : "");
+        if (aimToggle_->interaction().hovered)
+            return preview(AimArea, manualAim_ ? "游標瞄準（手動）" : "自動索敵（預設）",
+                "開啟游標瞄準後，劍氣、指勁、掌浪與刀弧將朝滑鼠方向施放，便於開路或集火領隊。",
+                gold, keyboard ? "按 Tab 切換" : "點選切換");
         if (counter_->interaction().hovered)
         {
             const auto held = f.player.held;
@@ -703,7 +780,9 @@ private:
         kit(f);
         navigation(f);
         std::string message;
-        if (const auto notice = game_.notice(); notice != Notice::None)
+        if (game_.hasCustomNotice())
+            message = game_.customNotice();
+        else if (const auto notice = game_.notice(); notice != Notice::None)
         {
             constexpr std::array notices{"", "破陣成功，獲得寶匣", "試煉時間已盡",
                 "夢主現身", "雪蓮護命，重回戰場", "武學與內功融會貫通", "珍寶入手",
@@ -734,10 +813,22 @@ private:
         else if (f.frame < ticks(8)) message = artifactHint(game_);
         if (!message.empty())
         {
-            const int w = displayTextAdvance(message, 17) + 44;
-            const UiRect box{640-w/2, 657, w, 38};
-            panel(box, Backdrop);
-            centered(message, 17, box, ink);
+            const int maxTextW = 516;
+            const int singleW = displayTextAdvance(message, 17);
+            if (singleW <= maxTextW)
+            {
+                const int w = singleW + 44;
+                const UiRect box{640 - w / 2, 657, w, 38};
+                panel(box, Backdrop);
+                centered(message, 17, box, ink);
+            }
+            else
+            {
+                const int w = maxTextW + 44;
+                const UiRect box{640 - w / 2, 635, w, 60};
+                panel(box, Backdrop);
+                label(message, 16, box.x + 22, box.y + 10, ink, maxTextW, 2, 4);
+            }
         }
         if (stick_)
         {
@@ -746,6 +837,13 @@ private:
             outline({int(origin_.x) - 55, int(origin_.y) - 55, 110, 110}, gold, 55);
             const int x = int(origin_.x + delta.x * scale), y = int(origin_.y + delta.y * scale);
             UIRenderer::getInstance()->fillRoundedRect(gold, x - 16, y - 16, 32, 32, 16);
+        }
+        if (manualAim_ && !stick_ && !mouse_ && pointerOver())
+        {
+            const auto c = PointerInput::instance().logicalPointerUiPosition();
+            auto* ui = UIRenderer::getInstance();
+            outline({int(c.x) - 11, int(c.y) - 11, 22, 22}, gold, 11);
+            ui->fillColor(gold, int(c.x) - 2, int(c.y) - 2, 4, 4);
         }
         workMs_ = simulationMs_ + (Engine::getTicks() - drawStart_);
     }

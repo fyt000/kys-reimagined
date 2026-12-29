@@ -579,7 +579,7 @@ TEST_CASE("Swarm branches change the direction, timing and behavior of attacks",
         f.hazard({}, 100, 1, 10);
         f.frame = 1;
         f.advance();
-        CHECK(f.player.unit->vitals.hp == 123);
+        CHECK(f.player.unit->vitals.hp == 126);
         CHECK(f.player.dashDelay == 0);
         CHECK(f.crowd.enemies.front().unit->vitals.hp <= 10000-84);
         CHECK(std::ranges::none_of(f.missiles, [](const auto& shot) { return shot.art == Art::Count && shot.life > 0; }));
@@ -1162,7 +1162,7 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
             ++f.frame;
             f.advance();
             const auto punches = std::ranges::count_if(f.effects, [](const Effect& effect) {
-                return effect.art == Art::Fist && effect.life == effect.duration;
+                return effect.art == Art::Fist && effect.kind != Visual::Impact && effect.life == effect.duration;
             });
             CHECK(punches == (i%4 ? 1 : 2));
             CHECK(std::ranges::count(f.missiles, Art::Bell, &Missile::art) == (i%5 ? 0 : 8));
@@ -1702,7 +1702,8 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
         TestCombat f({.hero = Hero::Trickster});
         f.build.take({Gift::Treasure, id(Relic::Snow)});
         f.refreshBuild();
-        CHECK(f.build.rerolls() == 4);
+        CHECK(f.build.rerolls() == 6);
+        CHECK(f.build.banishes() == 4);
         CHECK(f.wound(9999, Counter::Edge));
         CHECK(f.player.unit->alive);
         CHECK(f.player.unit->vitals.hp > 0);
@@ -1806,8 +1807,8 @@ TEST_CASE("Every Swarm hero carries a distinct mechanical signature power", "[sw
         f.advance(); // Grants 18 shield on frame 0
         REQUIRE(f.player.unit->shield == 18);
         const int hpBefore = f.player.unit->vitals.hp;
-        // Master has 25% damage reduction, so 24 raw damage reduces to 18 and breaks shield cleanly.
-        CHECK_FALSE(f.wound(24, Counter::Edge));
+        // Master has +3 flat armor and 25% damage reduction, so 27 raw damage reduces to 18 and breaks shield cleanly.
+        CHECK_FALSE(f.wound(27, Counter::Edge));
         CHECK(f.player.unit->vitals.hp == hpBefore);
         CHECK(f.player.unit->shield == 0);
         CHECK(f.crowd.enemies[0].unit->vitals.hp < 10000);

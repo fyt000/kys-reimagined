@@ -92,6 +92,7 @@ public:
 protected:
     enum class PointerBehavior { Passive, Click, Gesture };
     void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
+    void setRightClickBack(bool enabled) { right_click_back_ = enabled; }
     bool usesKeyboardFocus() const { return keyboard_; }
     const UiAction& clickAction() const { return click_action_; }
     bool pointerOver() const;
@@ -124,6 +125,7 @@ private:
     PointerBehavior pointer_behavior_ = PointerBehavior::Passive;
     bool visible_ = true;
     bool enabled_ = true;
+    bool right_click_back_ = true;
     bool keyboard_{};
     UiAction click_action_, back_action_, open_action_;
     std::map<ShortcutKey, UiAction> shortcuts_;

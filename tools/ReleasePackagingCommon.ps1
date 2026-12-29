@@ -182,6 +182,7 @@ function Set-Utf8NoBomFileContent
 function Get-SwarmOnlyAssets
 {
     'config/swarm_effects.yaml'
+    'config/swarm_changelog.md'
     'resource/fight/swarm.zip'
     'resource/swarm-effects.zip'
     'resource/swarm-world.zip'

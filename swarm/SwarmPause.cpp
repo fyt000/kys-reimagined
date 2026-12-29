@@ -71,7 +71,7 @@ private:
     void stat(Icon icon, const char* name, const std::string& value, const char* hint)
     {
         const int n = int(values_.size());
-        const UiRect box{180+472*(n/7), 229+52*(n%7), 448, 46};
+        const UiRect box{180+472*(n/8), 224+47*(n%8), 448, 42};
         values_.push_back({addHint(*this, box, name, hint, gold, value), icon, name, value});
     }
 

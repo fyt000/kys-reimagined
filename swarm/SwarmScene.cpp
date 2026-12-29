@@ -2,6 +2,7 @@
 
 #include "Audio.h"
 #include "Button.h"
+#include "ChangelogView.h"
 #include "ChessSystemSettingsMenu.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessContentLoader.h"
@@ -16,6 +17,7 @@
 #include "SwarmInspection.h"
 #include "SwarmMusic.h"
 #include "SwarmPlay.h"
+#include "SwarmStartup.h"
 #include "SwarmUi.h"
 #include "UiGeometry.h"
 #include "Utf8Path.h"
@@ -65,7 +67,7 @@ void fill(UiRect box, Color color)
     UIRenderer::getInstance()->fillColor(color, box.x, box.y, box.w, box.h);
 }
 
-enum class Action { Start, Train, Feats, Guide, Pages, Outfit, Stories, Export, Import, Back };
+enum class Action { Start, Train, Feats, Guide, Pages, Outfit, Stories, Export, Import, Changelog, Back };
 
 UiTask<> transferProfile(UiFlow& ui, Action action, Profile& profile, Expedition& selected)
 {
@@ -179,6 +181,8 @@ public:
 #endif
         addChild<Button>("設定", navCell(), 17, false, Icon::Sliders)
             ->onClick([](UiFlow ui) { return showSystemSettings(ui, SettingsMode::Swarm); });
+        changelog_ = addChild<Button>("更新日誌", UiRect{1114, 90, 130, 34}, 16, false, Icon::Catalog);
+        changelog_->onClick(resultAction(Action::Changelog));
         auto* enter = addChild<Button>("踏入畫卷", UiRect{984, 607, 240, 66}, 23, true, Icon::Sword);
         enter->onClick(resultAction(Action::Start));
         enter->focus();
@@ -200,7 +204,7 @@ private:
     const Profile& profile_;
     Expedition& selected_;
     int heroPage_{};
-    Button *coreTab_{}, *hiddenTab_{};
+    Button *coreTab_{}, *hiddenTab_{}, *changelog_{};
     std::array<UiRegion*, HeroCoreCount> heroes_{};
     Table<Stage, UiRegion*> stages_{};
     Table<Tier, Button*> tiers_{};
@@ -396,6 +400,8 @@ private:
                         profile_.achievedCount(), id(Feat::Count), profile_.masteryXpBonus() * 100.f);
                 return preview(actions_[i]->bounds(), Nav[i].title, Nav[i].hint, gold, note);
             }
+        if (inspecting(changelog_->interaction()))
+            return preview(changelog_->bounds(), "更新日誌", "查看群俠劫歷次改版、武功組合與難度調整。", gold);
         for (int i = 0; i < id(Tier::Count); ++i)
             if (inspecting(tiers_[i]->interaction()))
             {
@@ -1190,6 +1196,13 @@ UiTask<> run(UiFlow& ui)
                 if (persist(candidate)) *profile = candidate;
                 else co_await showChessMessage(ui, "無法儲存進度，未扣除悟性。", 22);
             }
+            continue;
+        }
+        if (action == Action::Changelog)
+        {
+            auto preview = ui.openWithoutInput(hub);
+            ChangelogView changelog(loadChangelog());
+            co_await ui.run(changelog);
             continue;
         }
         if (action == Action::Guide || action == Action::Feats)

@@ -10,6 +10,8 @@ struct Input
     Pointf move;
     bool dash{};
     bool counter{};
+    bool guard{};
+    Pointf aim{};
 };
 
 // Start a step when its first fraction is needed. This keeps exact 60 Hz
@@ -17,22 +19,44 @@ struct Input
 class DisplayClock
 {
 public:
+    void feed(double milliseconds)
+    {
+        double clamped = std::clamp(milliseconds, 0., 100.);
+        if (pauseMs_ > 0)
+        {
+            const double spent = std::min(pauseMs_, clamped);
+            pauseMs_ -= spent;
+            clamped -= spent;
+        }
+        progress_ += clamped * TickRate;
+    }
+    bool step()
+    {
+        if (pauseMs_ > 0 || progress_ <= 1000.000001) return false;
+        progress_ -= 1000;
+        return true;
+    }
+    void pause(double milliseconds)
+    {
+        if (milliseconds <= 0) return;
+        const double carry = std::max(0., progress_ - 1000.) / TickRate;
+        const double absorbed = std::min(milliseconds, carry);
+        progress_ -= absorbed * TickRate;
+        pauseMs_ = std::max(pauseMs_, milliseconds - absorbed);
+    }
     int advance(double milliseconds)
     {
-        progress_ += std::clamp(milliseconds, 0., 100.) * TickRate;
+        feed(milliseconds);
         int steps{};
         // Ignore sub-nanosecond roundoff at exact refresh boundaries.
-        while (progress_ > 1000.000001)
-        {
-            progress_ -= 1000;
-            ++steps;
-        }
+        while (step()) ++steps;
         return steps;
     }
     FrameSample sample() const { return {float(progress_ / 1000.)}; }
 
 private:
     double progress_ = 1000;
+    double pauseMs_{};
 };
 
 struct Trial
@@ -82,6 +106,8 @@ public:
     Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& catalog, Techniques links = {});
     void tick(Input input);
     void choose(int card);
+    bool banish(int card);
+    bool skipOffer();
     bool passEquipment();
     bool owns(Artifact item) const;
     bool canVisitPost() const;
@@ -98,6 +124,8 @@ public:
     const std::optional<Offer>& offer() const { return offer_; }
     Outcome outcome() const { return outcome_; }
     Notice notice() const { return noticeTime_ ? notice_ : Notice::None; }
+    const std::string& customNotice() const { return customNotice_; }
+    bool hasCustomNotice() const { return noticeTime_ > 0 && !customNotice_.empty(); }
     int experienceNeeded() const;
     int levelWait() const { return std::max(0, std::max(nextLevel_, nextReward_) - fight_.frame); }
     int bossTime() const { return Stages[id(fight_.expedition.stage)].seconds; }
@@ -119,6 +147,8 @@ private:
     Trial trial_;
     Notice notice_{};
     Sect announced_ = Sect::Count;
+    std::string customNotice_;
+    std::string pendingComboNotice_;
     int noticeTime_{};
     int nextSerial_{};
     int pendingChests_{};

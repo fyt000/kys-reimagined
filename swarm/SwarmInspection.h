@@ -68,7 +68,8 @@ ChessUiStyle::Icon formIcon(Art art, Form form);
 std::string unlockHint(Requirement need);
 void drawArtMetrics(const Build& current, const Build& projected, Art art, UiRect area);
 bool canStudy(Gift gift);
-UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden, Studies studies);
+UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden, Studies studies,
+    Hero hero = Hero::Count);
 UiTask<> inspectKit(UiFlow ui, const Combat& fight, Selection selection);
 UiTask<> previewChoice(UiFlow ui, const Combat& fight, Choice choice);
 } // namespace KysChess::Swarm

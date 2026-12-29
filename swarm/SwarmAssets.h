@@ -65,6 +65,7 @@ struct Technique
     std::optional<BattleVfxProfile> profile;
     int style{};
     int sound{};
+    int hitSound = 12;
 };
 
 class Assets

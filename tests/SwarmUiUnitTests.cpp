@@ -1,8 +1,10 @@
 #include "Button.h"
+#include "ChangelogView.h"
 #include "ChessBattleEffectSemantics.h"
 #include "ChessGlossaryUi.h"
 #include "SwarmChoices.h"
 #include "SwarmCollection.h"
+#include "SwarmStartup.h"
 #include "SwarmTestFixture.h"
 #include "SwarmInspection.h"
 #include "SwarmPause.h"
@@ -686,4 +688,204 @@ TEST_CASE_METHOD(MemoryUi, "SWARM only reveals a hidden link once the correspond
         key(view, SDLK_ESCAPE);
     };
     run(inspectKit(ui, fight, {Section::Arts,id(Art::Fist)}));
+}
+
+TEST_CASE_METHOD(MemoryUi, "SWARM reward screen ignores Space bar and supports Banish and Skip", "[swarm][ui]")
+{
+    UiTestDrawing drawing;
+    FrameBudget budget(144);
+    TestGame game({.seed = 54});
+    auto& f = game.combat();
+    f.frame += game.levelWait();
+    f.player.xp = float(game.experienceNeeded());
+    f.player.unit->invincible = ticks(5);
+    game.tick({});
+    REQUIRE(game.offer());
+    REQUIRE(game.offer()->source == Source::Level);
+    const auto initialFirst = game.offer()->cards[0];
+    const int initialBanishes = f.build.banishes();
+    const int initialSkips = f.build.skips();
+    int step{};
+    onInput = [&](Widget& view) {
+        switch (step++)
+        {
+        case 0:
+            // Repeated Space taps from combat dashing must never select a card.
+            key(view, SDLK_SPACE, SDL_EVENT_KEY_DOWN);
+            key(view, SDLK_SPACE, SDL_EVENT_KEY_UP);
+            key(view, SDLK_SPACE, SDL_EVENT_KEY_DOWN);
+            key(view, SDLK_SPACE, SDL_EVENT_KEY_UP);
+            // Press Enter, Gamepad South and card-0 pointer during the 380 ms guard window (no release yet).
+            key(view, SDLK_RETURN, SDL_EVENT_KEY_DOWN);
+            gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, true);
+            view.dispatchPointerEvent({.phase = PointerPhase::ButtonDown, .source = PointerSource::Mouse,
+                .pointerId = 0, .button = SDL_BUTTON_LEFT, .uiPosition = {260, 300}, .insidePresent = true});
+            break;
+        case 1:
+            REQUIRE(game.offer());
+            CHECK(game.offer()->cards[0] == initialFirst);
+            // Wait past the 380 ms guard window, then release buttons pressed before/during guard.
+            SDL_Delay(410);
+            key(view, SDLK_RETURN, SDL_EVENT_KEY_UP);
+            gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, false);
+            view.dispatchPointerEvent({.phase = PointerPhase::ButtonUp, .source = PointerSource::Mouse,
+                .pointerId = 0, .button = SDL_BUTTON_LEFT, .uiPosition = {260, 300}, .insidePresent = true});
+            break;
+        case 2:
+            REQUIRE(game.offer());
+            CHECK(game.offer()->cards[0] == initialFirst);
+            key(view, SDLK_B);
+            break;
+        case 3:
+            REQUIRE(game.offer());
+            key(view, SDLK_1);
+            break;
+        case 4:
+            REQUIRE(game.offer());
+            CHECK(f.build.banishes() == initialBanishes - 1);
+            CHECK(game.offer()->cards[0] != initialFirst);
+            key(view, SDLK_X);
+            break;
+        default: FAIL("Skip did not close the offer");
+        }
+    };
+    run(chooseReward(ui, game, budget));
+    CHECK(step == 5);
+    CHECK_FALSE(game.offer());
+    CHECK(f.build.skips() == initialSkips - 1);
+    CHECK(f.player.xp > 0);
+
+    SECTION("Fresh post-guard Enter and Gamepad South press-release confirm the focused card")
+    {
+        for (bool useGamepad : {false, true})
+        {
+            CAPTURE(useGamepad);
+            f.frame += game.levelWait();
+            f.player.xp = float(game.experienceNeeded());
+            game.tick({});
+            REQUIRE(game.offer());
+            int confirmStep{};
+            onInput = [&](Widget& view) {
+                if (confirmStep++ == 0)
+                {
+                    SDL_Delay(410);
+                    if (useGamepad)
+                    {
+                        gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, true);
+                        gamepad(view, SDL_GAMEPAD_BUTTON_SOUTH, false);
+                    }
+                    else
+                    {
+                        key(view, SDLK_RETURN, SDL_EVENT_KEY_DOWN);
+                        key(view, SDLK_RETURN, SDL_EVENT_KEY_UP);
+                    }
+                }
+                else FAIL("Fresh post-guard confirm did not complete the offer");
+            };
+            run(chooseReward(ui, game, budget));
+            CHECK(confirmStep == 1);
+            CHECK_FALSE(game.offer());
+        }
+    }
+}
+
+TEST_CASE_METHOD(MemoryUi, "SWARM changelog viewer renders parsed releases and closes on back", "[swarm][ui][changelog]")
+{
+    UiTestDrawing drawing;
+    const auto data = parseChangelog("# 更新日誌\n## 2026-12-29 0.2.0\n### 戰鬥\n- 新增化勁護體\n## 2026-12-28 0.1.0\n- 初版\n");
+    REQUIRE(data.releases.size() == 2);
+    ChangelogView view(data);
+    int step{};
+    onInput = [&](Widget& screen) {
+        if (step++ == 0) key(screen, SDLK_ESCAPE);
+        else FAIL("ChangelogView did not close on Escape");
+    };
+    run([&]() -> UiTask<> { co_await ui.run(view); }());
+    CHECK(step == 1);
+}
+
+TEST_CASE_METHOD(MemoryUi, "Widget right-click-back opt-out handles gameplay right-click alone and during left drag", "[swarm][ui]")
+{
+    struct ArenaLike final : UiScreen<int>
+    {
+        bool dragging{};
+        int rightClicks{};
+        int backs{};
+        explicit ArenaLike(bool rightClickBack) : UiScreen(UiLayer::World)
+        {
+            setFrame({0, 0, 1280, 720});
+            setRightClickBack(rightClickBack);
+            onBack([this] { ++backs; complete(1); });
+        }
+        PointerResult onPointerEvent(const PointerEvent& event) override
+        {
+            if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_RIGHT && event.insidePresent)
+            {
+                ++rightClicks;
+                return PointerResult::Handled;
+            }
+            if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT && event.insidePresent)
+            {
+                dragging = true;
+                return PointerResult::Captured;
+            }
+            if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)
+                dragging = false;
+            return PointerResult::Ignored;
+        }
+    };
+
+    const auto send = [](Widget& target, PointerPhase phase, std::uint8_t button) {
+        target.dispatchPointerEvent({.phase = phase, .source = PointerSource::Mouse, .pointerId = 0,
+            .button = button, .uiPosition = {640, 360}, .insidePresent = true});
+    };
+
+    // Control: default screen with an active UiPresentation triggers back_action_ on right-button up.
+    {
+        ArenaLike defaultScreen(true);
+        onInput = [&](Widget& view) {
+            send(view, PointerPhase::ButtonDown, SDL_BUTTON_RIGHT);
+            send(view, PointerPhase::ButtonUp, SDL_BUTTON_RIGHT);
+        };
+        CHECK(show(defaultScreen) == 1);
+        CHECK(defaultScreen.backs == 1);
+    }
+
+    // Opt-out screen (like Arena): standalone RMB and RMB during LMB drag never fire back_action_.
+    {
+        ArenaLike arena(false);
+        int step{};
+        onInput = [&](Widget& view) {
+            switch (step++)
+            {
+            case 0:
+                send(view, PointerPhase::ButtonDown, SDL_BUTTON_RIGHT);
+                send(view, PointerPhase::ButtonUp, SDL_BUTTON_RIGHT);
+                break;
+            case 1:
+                CHECK(arena.rightClicks == 1);
+                CHECK(arena.backs == 0);
+                send(view, PointerPhase::ButtonDown, SDL_BUTTON_LEFT);
+                REQUIRE(arena.dragging);
+                REQUIRE(arena.hasPointerCapture());
+                send(view, PointerPhase::ButtonDown, SDL_BUTTON_RIGHT);
+                send(view, PointerPhase::ButtonUp, SDL_BUTTON_RIGHT);
+                break;
+            case 2:
+                CHECK(arena.rightClicks == 2);
+                CHECK(arena.backs == 0);
+                CHECK(arena.dragging);
+                CHECK(arena.hasPointerCapture());
+                send(view, PointerPhase::ButtonUp, SDL_BUTTON_LEFT);
+                CHECK_FALSE(arena.dragging);
+                CHECK_FALSE(arena.hasPointerCapture());
+                arena.complete(0);
+                break;
+            default: FAIL("ArenaLike did not complete");
+            }
+        };
+        CHECK(show(arena) == 0);
+        CHECK(step == 3);
+        CHECK(arena.backs == 0);
+    }
 }

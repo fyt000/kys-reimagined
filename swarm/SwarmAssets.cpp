@@ -304,17 +304,19 @@ void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedi
     constexpr Table<Stage, int> incoming{309, 461, 249, 309, 309, 461, 249, 309};
     technique(incoming[id(stage_)], hostile_);
     std::set<int> sounds{1, 12};
+    std::set<int> hitSounds{12, 72};
     const auto magicLook = [&](const ChessMagicDefinition& magic, Technique& look, bool wave) {
         look.style = magic.MagicType;
         look.sound = magic.AttackSoundID;
+        look.hitSound = magic.HitSoundID >= 0 ? magic.HitSoundID : 12;
         sounds.insert(look.sound);
+        hitSounds.insert(look.hitSound);
         technique(magic.BattleVisualEffectID, look, wave);
     };
     for (int i = 0; i < id(Art::Count); ++i) magicLook(content.move(Art(i)), techniques_[i], false);
     for (int i = 0; i < id(Counter::Count); ++i) magicLook(content.counter(Counter(i)), counters_[i], true);
     for (int sound : sounds) queue.addBattleAudio("出招音效", BattleAudio::Attack, sound);
-    queue.addBattleAudio("命中音效", BattleAudio::Effect, 12);
-    queue.addBattleAudio("升級音效", BattleAudio::Effect, 72);
+    for (int sound : hitSounds) queue.addBattleAudio(sound == 72 ? "升級音效" : "命中音效", BattleAudio::Effect, sound);
     for (int bank : {hero, boss})
         queue.addTextureGroup("群俠身法", std::format("fight/fight{:03}", bank), LoadPolicy::Required, {}, std::nullopt,
             [this, bank](TextureGroup* group) { return selectFighter(fighters_[bank], group); });

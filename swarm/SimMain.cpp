@@ -62,6 +62,7 @@ Input steer(const Combat& f, std::string_view policy)
     if (policy == "idle") return {};
     const auto& player = f.player;
     auto move = polar(f.frame * .0085f);
+    bool crowded{};
     if (policy == "kite")
     {
         for (const auto& enemy : f.crowd.enemies)
@@ -70,9 +71,11 @@ Input steer(const Combat& f, std::string_view policy)
             const float distance = away.norm();
             if (distance > 0 && distance < 128)
                 move += away * ((128 - distance) / (56 * distance));
+            if (distance < 52) crowded = true;
         }
     }
-    return {move, player.lastWound && f.frame - player.lastWound == 35, player.held != Counter::Count};
+    return {move, player.lastWound && f.frame - player.lastWound == 35, player.held != Counter::Count,
+        policy == "kite" && crowded && !player.guardDelay};
 }
 
 // Prefer completing a known pair, then improving an existing art. Ties keep card order.

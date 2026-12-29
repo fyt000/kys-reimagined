@@ -346,6 +346,10 @@ foreach ($yaml in Get-ChildItem -LiteralPath $sourceConfigDir -Filter '*.yaml' -
 }
 if ($isSwarm) {
     [IO.File]::Copy((Join-Path $RepoRoot 'swarm/swarm_effects.yaml'), (Get-StagingPath 'config/swarm_effects.yaml'), $true)
+    $swarmChangelog = Join-Path $RepoRoot 'swarm/changelog.md'
+    if (Test-Path -LiteralPath $swarmChangelog) {
+        [IO.File]::Copy($swarmChangelog, (Get-StagingPath 'config/swarm_changelog.md'), $true)
+    }
 }
 if ((Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battlefields.yaml') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $sourceConfigDir 'chess_battle_maps.yaml') -PathType Leaf)) {
@@ -367,7 +371,7 @@ if ($previous) {
             $prefix = (Get-Item -LiteralPath $ContentDir).FullName.TrimEnd('\', '/')
             foreach ($file in Get-ChildItem -LiteralPath $prefix -File -Recurse) {
                 $rel = $file.FullName.Substring($prefix.Length + 1).Replace('\', '/')
-                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(swarm_effects\.yaml|chess_[^/]+\.yaml|chess_(maps|roles)\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
+                if ($obsolete.Contains($rel) -and $rel -match '^(cc|font|list|music|resource|sound)/|^config/(swarm_effects\.yaml|swarm_changelog\.md|chess_[^/]+\.yaml|chess_(maps|roles)\.bin|changelog\.md)$|^save/(allsin|alldef)\.grp\.zip$') {
                     # Retire local copies only when they still match the previous stage byte for byte.
                     if ($shouldSyncGameDev -and $Profile -eq 'full') {
                         $local = Join-Path $RepoRoot "work/game-dev/$rel"

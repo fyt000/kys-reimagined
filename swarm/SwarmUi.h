@@ -26,7 +26,7 @@ struct BuildStat
     const char* hint;
     float benefit; // Higher is better, including a shorter dash cooldown.
 };
-std::array<BuildStat, 14> buildStats(const Build& build, std::optional<int> hp = {});
+std::array<BuildStat, 16> buildStats(const Build& build, std::optional<int> hp = {});
 std::string relicEffect(const RelicInfo& relic);
 std::string gearName(const Catalog& content, Piece piece);
 std::string gearValue(Piece piece);
