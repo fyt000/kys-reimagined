@@ -27,6 +27,7 @@ std::string relicEffect(const RelicInfo& relic);
 std::string gearName(const Catalog& content, Piece piece);
 std::string gearValue(Piece piece);
 std::string gearEffect(Piece piece);
+std::string pairingTitle(Gear gear, bool active);
 void rankMarks(int x, int y, int rank);
 PanelTextTone gradeTone(int grade);
 Color gradeTint(int grade);
@@ -41,6 +42,7 @@ struct SiteStyle
 const SiteStyle& siteStyle(Source source);
 const char* weatherName(Weather sky);
 const char* secretHint(const Combat& fight);
+const char* artifactHint(const Game& game);
 inline bool inspecting(ChessUiStyle::ControlState state) { return state.hovered || state.focused; }
 void preview(UiRect anchor, std::string title, std::string body, Color color = ChessUiStyle::gold,
     std::string note = {});

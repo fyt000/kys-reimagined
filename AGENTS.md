@@ -33,6 +33,7 @@
 - Edit top-level `config/chess_*.yaml` only for chess content. Preserve stable IDs, Traditional Chinese names and deterministic behavior.
 - Commit custom runtime art under `assets/resource/`. Encode WebP assets at quality 80 (Q80). Track native portraits under `assets/avatar-masters/` and export matching Q80 WebPs to `assets/resource/head/` by head ID. Keep fighter authoring packs outside the checkout. See [asset ownership](assets/README.md) for release-managed files.
 - Follow the [UI skill](.agents/skills/kys-chess-ui/SKILL.md) for chess UI changes. Reuse shared styles and interactions. Prefer the WASM build for visual checks.
+- Use scripted headless tests, isolated WebAssembly playtests or hidden Studio captures for game verification. Do not control the user's desktop. Follow the [SWARM skill](.agents/skills/kys-swarm/SKILL.md) for 群俠劫.
 - Keep `.vscode/`, `work/`, `build/`, `output/`, `tmp/`, platform staging and dependency installs out of Git. This includes all generated fight and effect resources under `work/game-dev/`.
 
 ## Temporary Files

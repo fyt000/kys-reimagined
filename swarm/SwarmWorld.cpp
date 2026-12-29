@@ -21,6 +21,8 @@ House building(Stage stage, Source source, unsigned variant)
     if (stage == Stage::Snow) return source == Source::Stele ? House::Pavilion : House::Inn;
     if (stage == Stage::Sanctum) return source == Source::Stele ? House::Tomb : House::Stupa;
     if (stage == Stage::Palace) return source == Source::Stele ? House::Library : House::Palace;
+    if (stage == Stage::Pass) return source == Source::Stele ? House::Tomb : House::Inn;
+    if (stage == Stage::Temple) return source == Source::Stele ? House::Pagoda : House::Stupa;
     if (source == Source::Stele)
         return std::array{House::Shrine, House::Pagoda, House::Stupa}[variant % 3];
     if (stage == Stage::Bamboo && variant % 2) return House::Cottage;
@@ -356,9 +358,17 @@ float World::trail(Pointf position) const
         std::lerp(float(row[Width]), float(row[Width + 1]), u), y - int(y)) / 255.f;
 }
 
+const Landmark& World::surveyTarget() const
+{
+    // Guide beginners to the guaranteed pair near the start. Any stele or pool counts.
+    if (surveyReady()) return map();
+    return *std::ranges::find(sites_, rubbing_ ? Source::Spring : Source::Stele, &Landmark::source);
+}
+
 bool World::marked(const Landmark& site, bool skipChallenges) const
 {
     return !site.visited && !(skipChallenges && isChallenge(site.source))
+        && (site.source != Source::Map || surveyReady())
         && (site.source != Source::Shrine || shrineOpen_)
         && (site.source != Source::Scroll || scrollKnown_);
 }
@@ -417,14 +427,16 @@ Pointf World::muster(const Landmark& site, Pointf player) const
     return gate + direction(gate - room.center) * 65;
 }
 
-std::optional<Source> World::visit(Pointf position, bool skipChallenges)
+std::optional<Source> World::visit(Pointf position, bool skipChallenges, bool skipCourier)
 {
     if (lengthSquared(scroll().position - position) < RevealRange * RevealRange) scrollKnown_ = true;
     for (auto& site : sites_)
     {
         if (lengthSquared(position - site.position) > Interaction * Interaction || !marked(site, skipChallenges)) continue;
+        if (skipCourier && site.source == Source::Courier) continue;
         site.visited = true;
-        if (site.source == Source::Stele) scrollKnown_ = true;
+        if (site.source == Source::Stele) rubbing_ = scrollKnown_ = true;
+        if (site.source == Source::Spring) ++springsVisited_;
         return site.source;
     }
     return std::nullopt;
@@ -539,7 +551,8 @@ Climate World::climate(int frame, Pointf camera) const
     using enum Weather;
     constexpr Table<Stage, std::array<Weather, 4>> skies{{
         {Mist, Rain, Clear, Rain}, {Clear, Mist, Rain, Clear}, {Clear, Dust, Mist, Rain},
-        {Snow, Mist, Clear, Snow}, {Embers, Dust, Clear, Embers}, {Mist, Clear, Rain, Mist}
+        {Snow, Mist, Clear, Snow}, {Embers, Dust, Clear, Embers}, {Mist, Clear, Rain, Mist},
+        {Dust, Clear, Dust, Mist}, {Mist, Rain, Mist, Clear}
     }};
     const float seconds = float(frame)/TickRate;
     const float phase = seconds/26.f;
@@ -555,6 +568,7 @@ Climate World::climate(int frame, Pointf camera) const
     result.weight[id(b)] += mix;
     const float local = std::sin(camera.x*.0012f + .6f) * std::cos(camera.y*.0016f);
     result.wind = std::sin(.37f*seconds) + .48f*std::cos(.12f*seconds+local);
+    if (stage_ == Stage::Pass) result.wind *= 1.5f;
     if (stage_ == Stage::Sanctum)
         result.night = .63f + .18f*std::cos(seconds*.075f);
     else

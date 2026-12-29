@@ -169,7 +169,8 @@ function Invoke-WasmConfigureBuild
         [Parameter(Mandatory = $true)]
         [string]$DepsDir,
 
-        [switch]$Development
+        [switch]$Development,
+        [switch]$Swarm
     )
 
     $deps = (Resolve-Path -LiteralPath $DepsDir).Path
@@ -179,14 +180,15 @@ function Invoke-WasmConfigureBuild
     try
     {
         $buildType = if ($Development) { 'Development' } else { 'Release' }
-        $signature = "$buildType|$deps|$env:EMSCRIPTEN_ROOT"
+        $app = if ($Swarm) { 'swarm' } else { 'kyschess' }
+        $signature = "$buildType|$deps|$env:EMSCRIPTEN_ROOT|$app"
         $stamp = Join-Path $BuildDir 'configure.inputs'
         # Ninja tracks changes to the CMake source files itself.
         if (!(Test-Path 'build.ninja') -or !(Test-Path $stamp) -or
             [IO.File]::ReadAllText($stamp) -ne $signature) {
             Invoke-NativeCommand -FilePath 'emcmake' -ArgumentList @(
                 'cmake', '--fresh', $WasmDir, "-DCMAKE_BUILD_TYPE=$buildType",
-                "-DWASM_DEPS_DIR=$deps", "-DCMAKE_PREFIX_PATH=$deps", '-G', 'Ninja'
+                "-DWASM_DEPS_DIR=$deps", "-DCMAKE_PREFIX_PATH=$deps", "-DKYS_SWARM_APP=$([bool]$Swarm)", '-G', 'Ninja'
             )
             [IO.File]::WriteAllText($stamp, $signature)
         }
@@ -211,7 +213,7 @@ function Invoke-WasmConfigureBuild
                 [Environment]::SetEnvironmentVariable($name, $cacheEnv[$name])
             }
         }
-        $binary = Get-Item -LiteralPath (Join-Path $BuildDir 'kyschess.wasm')
+        $binary = Get-Item -LiteralPath (Join-Path $BuildDir "$app.wasm")
         $compressor = Get-Item -LiteralPath (Join-Path $WasmDir 'compress_wasm.py')
         $gzip = Get-Item -LiteralPath "$($binary.FullName).gz" -ErrorAction SilentlyContinue
         if (!$gzip -or $gzip.LastWriteTimeUtc -lt $binary.LastWriteTimeUtc -or

@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(kys-wasm)
 
+option(KYS_SWARM_APP "Build the private SWARM web playtest" OFF)
+
 get_filename_component(KYS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." REALPATH)
 include("${KYS_ROOT}/cmake/KysSources.cmake")
 include("${KYS_ROOT}/cmake/KysDeterministicFloatingPoint.cmake")
@@ -80,6 +82,17 @@ target_link_options(sprite-worker PRIVATE
 set_target_properties(sprite-worker PROPERTIES LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sprite-worker.js")
 
 add_executable(kyschess ${SRC_LIST})
+if(KYS_SWARM_APP)
+    file(GLOB KYS_SWARM_SOURCES CONFIGURE_DEPENDS "${KYS_ROOT}/swarm/Swarm*.cpp")
+    target_sources(kyschess PRIVATE ${KYS_SWARM_SOURCES})
+    # Only the entry point changes. Keep ordinary game objects reusable by ccache.
+    set_source_files_properties("${KYS_ROOT}/src/kys.cpp" PROPERTIES
+        COMPILE_DEFINITIONS KYS_SWARM_APP INCLUDE_DIRECTORIES "${KYS_ROOT}/swarm")
+    set_target_properties(kyschess PROPERTIES OUTPUT_NAME swarm)
+    set(KYS_WEB_SHELL "${CMAKE_BINARY_DIR}/swarm-shell.html")
+else()
+    set(KYS_WEB_SHELL "${CMAKE_SOURCE_DIR}/shell.html")
+endif()
 add_dependencies(kyschess music-worker sprite-worker)
 target_compile_definitions(kyschess PRIVATE BOOST_ASIO_DISABLE_THREADS)
 kys_enable_deterministic_floating_point(kyschess)
@@ -129,14 +142,14 @@ set(EM_LINK_FLAGS
     "-fexceptions"
     "-sEXCEPTION_STACK_TRACES=1"
     "--profiling-funcs"
-    "--shell-file \"${CMAKE_SOURCE_DIR}/shell.html\""
+    "--shell-file \"${KYS_WEB_SHELL}\""
     "-sEXPORTED_RUNTIME_METHODS=['ccall']"
 )
 
 # Join list into a space-separated string for link flags
 list(JOIN EM_LINK_FLAGS " " EM_LINK_FLAGS_STR)
 set_target_properties(kyschess PROPERTIES LINK_FLAGS "${EM_LINK_FLAGS_STR}")
-set_target_properties(kyschess PROPERTIES LINK_DEPENDS "${CMAKE_SOURCE_DIR}/shell.html")
+set_target_properties(kyschess PROPERTIES LINK_DEPENDS "${KYS_WEB_SHELL}")
 
 # Output .html so emscripten generates the .js and .wasm alongside it
 set_target_properties(kyschess PROPERTIES SUFFIX ".html")

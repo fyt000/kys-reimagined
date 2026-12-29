@@ -46,7 +46,7 @@ TEST_CASE("Each painted territory introduces its own trio before the full cast c
                 CHECK(leader != roster.draw(sect, kind, random));
             for (auto actor : {units.elite, units.champion})
             {
-                CHECK(actor.fighter != testCatalog().bosses[i].fighter);
+                CHECK_FALSE(std::ranges::contains(testCatalog().bosses, actor.fighter, &Appearance::fighter));
                 CHECK(officers.insert(actor.fighter).second);
             }
         }

@@ -15,10 +15,11 @@ int learned(const auto& levels)
 }
 }
 
-Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy& legacy) :
-    hero_(hero), page_(page), perks_(perks)
+Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy& legacy, Studies studies) :
+    hero_(hero), page_(page), studies_(studies), perks_(perks)
 {
     for (int i = 0; i < id(Slot::Count); ++i) outfit_[i] = legacy.equipped(Slot(i));
+    collected_ = legacy.collected();
     traits_.fill(Trait::Count);
     for (int i = 0; i < id(Trait::Count); ++i) available_[i] = legacy.knows(Trait(i));
     for (int i = 0; i < id(Relic::Count); ++i) unlocked_[i] = legacy.unlocked(Relic(i));
@@ -27,12 +28,44 @@ Build::Build(Hero hero, const Table<Perk, int>& perks, Stage page, const Legacy&
     recalculate();
 }
 
+bool Build::matches(Art art, InnerSkill inner) const
+{
+    const auto& harmony = Harmonies[id(art)];
+    return (rank(art) || studies_.allows(taughtBy(art))) &&
+        (Arts[id(art)].pair == inner || (harmony.inner == inner && studies_.allows(harmony.need)));
+}
+
+Art Build::partner(InnerSkill inner) const
+{
+    Art best = Art::Count;
+    for (int i = 0; i < id(Art::Count); ++i)
+        if (matches(Art(i), inner) && (best == Art::Count || arts_[i] > rank(best))) best = Art(i);
+    return best;
+}
+
+InnerSkill Build::partner(Art art) const
+{
+    const auto primary = Arts[id(art)].pair;
+    const auto other = Harmonies[id(art)].inner;
+    return matches(art, other) && rank(other) && !rank(primary) ? other : primary;
+}
+
+bool Build::harmonious(Art art) const
+{
+    const auto& harmony = Harmonies[id(art)];
+    return rank(art) >= FormRank && rank(harmony.inner) && studies_.allows(harmony.need);
+}
+
 bool Build::evolved(Art art) const
 {
-    return rank(art) >= masteryRank() && rank(Arts[id(art)].pair) > 0;
+    return rank(art) >= masteryRank() && (rank(Arts[id(art)].pair) || harmonious(art));
 }
 
 int Build::artCount() const { return learned(arts_); }
+bool Build::opening() const
+{
+    return artCount() == 1 && !innerCount() && rank(Heroes[id(hero_)].start) < FormRank;
+}
 int Build::innerCount() const { return learned(innerSkills_); }
 int Build::relicCount() const { return learned(relics_); }
 
@@ -117,7 +150,18 @@ void Build::recalculate()
     stats_.speed += 195.f*(value(Gear::Silk)*.01f + .18f*has(Trait::Swift) - .08f*has(Trait::Guard));
     stats_.critical = std::min(100, stats_.critical + value(Gear::Needles)
         + 8*(pieces(Suit::Venom) >= 2) + 16*has(Trait::Hawk));
-    stats_.regeneration += value(Gear::Mercy);
+    pairing_ = activePairing(collected_, [this](Slot slot) { return worn(slot); });
+    if (pairing_ == Pairing::Focus) stats_.rate += value(Gear::Mercy)*.05f;
+    else stats_.regeneration += value(Gear::Mercy);
+    if (pairing_ == Pairing::Rain)
+    {
+        stats_.bonus += 2;
+        stats_.power -= .18f;
+    }
+    if (pairing_ == Pairing::Rime) stats_.dashDelay += ticks(.5f);
+    if (pairing_ == Pairing::Venom) stats_.power -= .1f;
+    if (pairing_ == Pairing::Brawl) stats_.size -= .15f;
+    if (pairing_ == Pairing::Blaze) stats_.speed -= 195.f*.1f;
     stats_.size += value(Gear::Ring)*.01f;
     stats_.protection = std::min(.9f, stats_.protection + .10f*(pieces(Suit::Iron) >= 2) + .14f*has(Trait::Guard));
     if (pieces(Suit::Wind) >= 2) stats_.dashDelay -= ticks(.5f);
@@ -260,25 +304,28 @@ Offer Build::generate(ChessRunRandom& rng, Source source, const Offer* previous)
             for (auto piece : outfit_)
                 if (piece && piece.rank < GearMax) add({Gift::Temper, id(piece.gear), piece.rank+1}, 12);
         const bool full = artCount() == ArtLimit;
+        const bool introductory = source == Source::Level && opening();
         for (int i = 0; i < id(Art::Count); ++i)
         {
             const int level = arts_[i];
-            if (level == ArtMax || (!level && full)) continue;
+            if (level == ArtMax || (!level && (full || !studies_.allows(taughtBy(Art(i)))))) continue;
+            if (introductory && !level && Art(i) > Art::Frost) continue;
             const bool forge = source == Source::Forge;
             if (forge && !level) continue;
             add({Gift::Technique, i, std::min(ArtMax - level, forge ? 2 : 1)},
-                level ? 7 : rank(Arts[i].pair) ? 5 : 2);
+                level ? 10 : rank(partner(Art(i))) ? 6 : 2);
         }
-        if (source != Source::Forge)
+        if (source != Source::Forge && !introductory)
         {
             const bool filled = innerCount() == InnerLimit;
             for (int i = 0; i < id(InnerSkill::Count); ++i)
             {
                 const int level = innerSkills_[i];
                 if (level == InnerMax || (!level && filled)) continue;
-                bool paired{};
-                for (int j = 0; j < id(Art::Count); ++j)
-                    if (id(Arts[j].pair) == i && arts_[j]) paired = true;
+                const auto art = partner(InnerSkill(i));
+                const bool paired = art != Art::Count && rank(art);
+                if (!level && InnerSkill(i) == InnerSkill::Reversal && art == Art::Count) continue;
+                if (!level && InnerSkill(i) == InnerSkill::Toad && !paired && !value(Gear::Snake)) continue;
                 const bool stele = source == Source::Stele;
                 add({Gift::Inner, i, std::min(InnerMax - level, stele ? 2 : 1)},
                     (paired && !level ? 6 : level ? 3 : 1) * (stele ? 6 : 1));

@@ -65,7 +65,7 @@ enum class Notice
 {
     None, TrialWon, TrialLost, Boss, Revived, Mastery, Treasure, Rest, Bank, Power, Clue, Keeper,
     Page, Intercept, ChampionDown, Seal, Map, Courier, Stamp, Compass, ShrineOpen, ShrineFound,
-    Equipped, Tempered, Sent, Path, Trait, Crossover, Ambush, Elite, Champion
+    Equipped, Tempered, Sent, Path, Trait, Crossover, ArtifactClue, Ambush, Elite, Champion
 };
 
 struct Opponent
@@ -84,6 +84,7 @@ public:
     void choose(int card);
     bool passEquipment();
     bool owns(Artifact item) const;
+    bool canVisitPost() const;
     int deliveries() const;
     bool canShip(Slot slot) const;
     bool ship(Slot slot);
@@ -97,6 +98,7 @@ public:
     Outcome outcome() const { return outcome_; }
     Notice notice() const { return noticeTime_ ? notice_ : Notice::None; }
     int experienceNeeded() const;
+    int levelWait() const { return std::max(0, std::max(nextLevel_, nextReward_) - fight_.frame); }
     int bossTime() const { return Stages[id(fight_.expedition.stage)].seconds; }
     int nextEncounter() const { return nextChampion_ <= bossTime() - ChampionCutoff ? nextChampion_ : bossTime(); }
     Sect localFaction() const;
@@ -116,10 +118,14 @@ private:
     int noticeTime_{};
     int nextSerial_{};
     int pendingChests_{};
+    static constexpr int RewardInterval = ticks(5);
+    int nextLevel_ = ticks(15);
+    int nextReward_{};
     int pendingEquipment_{};
     int horseJade_{};
     int legendProgress_{};
     float spawnCredit_{};
+    int pressureCredit_{};
     int nextElite_ = ticks(FirstElite);
     int nextChampion_ = ChampionInterval;
     int nextHazard_ = ticks(14);
@@ -127,7 +133,6 @@ private:
     int nextBand_ = ticks(7);
     int ambushUntil_{};
     int bossPattern_{};
-    bool rested_{};
     std::vector<Pointf> explosions_;
 
     bool bossArrived() const { return fight_.record.seconds >= bossTime(); }
@@ -143,7 +148,7 @@ private:
     void collect();
     void battleEvents();
     void intercept();
-    void spawn(Kind kind, Pointf position, Sect sect, Posting post = {});
+    void spawn(Kind kind, Pointf position, Sect sect, Posting post = {}, bool pursuer = false);
     struct Squad
     {
         Kind leader;

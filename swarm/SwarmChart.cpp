@@ -53,6 +53,8 @@ public:
         onBack(resultAction(chart.pinned()));
         onShortcut(SDLK_M, resultAction(chart.pinned()));
         onShortcut(SDL_GAMEPAD_BUTTON_BACK, resultAction(chart.pinned()));
+        const auto next = fight_.expedition.legacy.nextArtifact();
+        if (next != Artifact::Count && !game.owns(next)) hint_ = artifactHint(game);
         const auto player = fight_.player.position;
         const float fit = chart_.routeScale(Map);
         scale_ = std::max(fit, .13f);
@@ -93,6 +95,7 @@ public:
 private:
     Chart& chart_;
     const Combat& fight_;
+    const char* hint_ = "在圖中點選圖示，即可在戰場上追蹤方位。";
     static constexpr UiRect Map{98, 109, 748, 483};
     float scale_{}, otherScale_{};
     UiRegion* zoom_{};
@@ -168,7 +171,7 @@ private:
                 label(std::format("{}   ·   {}", sect.name, sect.drill().name), 17, 403, 621, ink);
             }
         }
-        else label("在圖中點選圖示，即可在戰場上追蹤方位。", 18, 135, 620, ink);
+        else label(hint_, 18, 135, 620, ink, 569);
         label("開圖時暫停計時", 16, 721, 623, muted);
     }
 
@@ -346,6 +349,9 @@ bool Chart::discovered(const Landmark& site) const
 {
     const auto& world = game_.fight().world;
     if (!world.marked(site, game_.trial().remaining > 0)) return false;
+    if (!game_.owns(Artifact::Map) && &site == &world.surveyTarget()) return true;
+    if (site.source == Source::Courier && !game_.owns(Artifact::Seal) &&
+        !game_.fight().expedition.legacy.owns(Artifact::Map)) return false;
     if (site.source == Source::Map || site.source == Source::Scroll || site.source == Source::Shrine) return true;
     const bool compass = game_.owns(Artifact::Compass) && (site.source == Source::Arsenal || site.source == Source::Courier);
     return sight_.known(site.position) || (compass && lengthSquared(site.position-game_.fight().player.position) <= 2400*2400);
@@ -365,7 +371,7 @@ const Landmark* Chart::target() const
 {
     if (const auto* site = pinned()) return site;
     const auto& f = game_.fight();
-    if (!game_.owns(Artifact::Map)) return &f.world.map();
+    if (!game_.owns(Artifact::Map)) return &f.world.surveyTarget();
     if (f.world.shrineOpen() && !f.world.shrine().visited) return &f.world.shrine();
     if (f.world.scrollKnown() && !f.world.scroll().visited) return &f.world.scroll();
     const Landmark* nearest{};

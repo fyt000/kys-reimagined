@@ -22,6 +22,8 @@ enum class Sect : std::uint8_t
     Blood, Snow, Four,
     Tantra, Ming, Persia,
     SunMoon, Palace, Manor,
+    Beggars, Murong, Outlaws,
+    Shaolin, Quanzhen, Xiaoyao,
     Count
 };
 enum class Formation { Serpent, Fan, Wedge, Pincer, Wall, Cross, Count };
@@ -91,7 +93,15 @@ inline constexpr Table<Sect, SectInfo> Sects{{
 
     {"日月神教", Formation::Cross, {"日月教徒","人廚子","祖千秋"}, {"黑木令使","任盈盈"}, {"吸星掌影","任我行"}, ChampionStyle::Palm},
     {"大內侍衛", Formation::Wall, {"鐵掌幫眾","鐵掌幫眾","馮錫范"}, {"御前統領","張召重"}, {"禁苑劍使","趙敏"}, ChampionStyle::Sword},
-    {"梅莊四友", Formation::Fan, {"丹青生","丹青生","禿筆翁"}, {"玄天琴使","黃鐘公"}, {"黑白棋影","黑白子"}, ChampionStyle::Needles}
+    {"梅莊四友", Formation::Fan, {"丹青生","丹青生","禿筆翁"}, {"玄天琴使","黃鐘公"}, {"黑白棋影","黑白子"}, ChampionStyle::Needles},
+
+    {"丐幫", Formation::Wedge, {"丐幫弟子","丐幫弟子","黃蓉"}, {"降龍幫主","喬峰"}, {"北丐掌影","洪七公"}, ChampionStyle::Palm},
+    {"姑蘇慕容", Formation::Cross, {"阿碧","阿碧","阿朱"}, {"琅嬛仙影","王語嫣"}, {"燕子劍影","慕容復"}, ChampionStyle::Sword},
+    {"四大惡人", Formation::Pincer, {"岳老三","岳老三","雲中鶴"}, {"無惡不作","葉二娘"}, {"惡貫滿盈","段延慶"}, ChampionStyle::Needles},
+
+    {"少林寺", Formation::Wall, {"少林弟子","少林弟子","空性"}, {"達摩院首座","空聞"}, {"羅漢掌影","玄慈"}, ChampionStyle::Palm},
+    {"全真教", Formation::Wedge, {"全真教徒","郝大通","丘處機"}, {"丹陽真人","馬鈺"}, {"重陽劍影","王重陽"}, ChampionStyle::Sword},
+    {"逍遙派", Formation::Fan, {"蘇星河","蘇星河","虛竹"}, {"白虹掌影","李秋水"}, {"天山符影","天山童姥"}, ChampionStyle::Needles}
 }};
 
 struct Territory
@@ -109,7 +119,9 @@ inline constexpr Table<Stage, Territory> Territories{{
     {Sect::Song, Sect::Hua, Sect::Wudang},
     {Sect::Snow, Sect::Blood, Sect::Four},
     {Sect::Tantra, Sect::Ming, Sect::Persia},
-    {Sect::SunMoon, Sect::Palace, Sect::Manor}
+    {Sect::SunMoon, Sect::Palace, Sect::Manor},
+    {Sect::Beggars, Sect::Murong, Sect::Outlaws},
+    {Sect::Shaolin, Sect::Quanzhen, Sect::Xiaoyao}
 }};
 
 inline constexpr int ChampionInterval = 45;

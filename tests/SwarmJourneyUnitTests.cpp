@@ -65,6 +65,22 @@ void nextStep(Game& game, Input input = {})
     game.tick(input);
 }
 
+void followTrial(Game& game, Source source)
+{
+    enter(game, source);
+    REQUIRE(game.offer());
+    game.choose(0);
+    auto& f = const_cast<Combat&>(game.fight());
+    for (int t = 0; t < Trial::Duration && game.trial().remaining; ++t)
+    {
+        REQUIRE(game.trial().destination());
+        f.player.position = *game.trial().destination();
+        nextStep(game);
+    }
+    REQUIRE(game.trial().progress == game.trial().goal());
+    while (game.offer()) game.choose(0);
+}
+
 void equipSet(Legacy& legacy, Suit suit, int rank = 1)
 {
     for (int i = 0; i < id(Slot::Count); ++i)
@@ -93,22 +109,87 @@ Enemy target(Combat& f, int serial, Pointf position)
 }
 }
 
-TEST_CASE("Finding the survey and sending a coat home survives defeat, reload and a change of hero", "[swarm][journey]")
+TEST_CASE("A survey takes both clues in one painting and leads to the next journey", "[swarm][journey]")
+{
+    for (auto first : {Source::Stele, Source::Spring})
+    {
+        CAPTURE(first);
+        Game game({.seed = 124}, {}, testCatalog());
+        auto& f = setup(game);
+        REQUIRE(f.expedition.legacy.nextArtifact() == Artifact::Map);
+        CHECK(f.world.surveyTarget().source == Source::Stele);
+        CHECK(game.progress(Quest::Travel) == 0);
+        const auto tryDesk = [&] {
+            f.player.position = f.world.map().position;
+            nextStep(game);
+            CHECK_FALSE(f.world.map().visited);
+            CHECK_FALSE(game.owns(Artifact::Map));
+        };
+        tryDesk();
+        enter(game, first);
+        REQUIRE(game.offer());
+        game.choose(0);
+        CHECK(game.notice() == Notice::ArtifactClue);
+        const auto second = first == Source::Stele ? Source::Spring : Source::Stele;
+        CHECK(f.world.surveyTarget().source == second);
+        tryDesk();
+        CHECK(f.record.sites == 1);
+        enter(game, second);
+        REQUIRE(game.offer());
+        game.choose(0);
+        CHECK(&f.world.surveyTarget() == &f.world.map());
+        enter(game, Source::Map);
+        REQUIRE(game.owns(Artifact::Map));
+        const auto discovery = f.player.cues.primary(f.frame);
+        REQUIRE(discovery);
+        CHECK(discovery->clip == BattleCommonVfx::CuePositive);
+        CHECK(game.progress(Quest::Travel) == 1);
+        CHECK(game.notice() == Notice::Map);
+        CHECK_FALSE(f.world.visit(f.world.map().position));
+        f.build.take({Gift::Gear, id(Gear::Silk), GearMax});
+        f.player.position = f.world.post().position;
+        nextStep(game);
+        CHECK_FALSE(f.world.post().visited);
+        CHECK_FALSE(game.owns(Artifact::Seal));
+        Profile profile;
+        const auto reward = profile.settle(f.expedition, Outcome::Retreat, f.record);
+        CHECK(reward.journey.advanced[id(Quest::Travel)]);
+        CHECK(profile.legacy.nextArtifact() == Artifact::Seal);
+    }
+}
+
+TEST_CASE("Repeating a pool or splitting survey clues across runs leaves the desk dormant", "[swarm][journey]")
 {
     Game game({.seed = 124}, {}, testCatalog());
     auto& f = setup(game);
-    REQUIRE_FALSE(game.owns(Artifact::Map));
-    REQUIRE_FALSE(f.world.map().visited);
-    CHECK(game.progress(Quest::Travel) == 0);
-    for (int i = 0; i < ticks(3) && !game.owns(Artifact::Map); ++i)
-        game.tick({f.world.map().position-f.player.position});
-    REQUIRE(game.owns(Artifact::Map));
-    const auto discovery = f.player.cues.primary(f.frame);
-    REQUIRE(discovery);
-    CHECK(discovery->clip == BattleCommonVfx::CuePositive);
-    CHECK(game.progress(Quest::Travel) == 1);
-    CHECK(game.notice() == Notice::Map);
-    CHECK_FALSE(f.world.visit(f.world.map().position));
+    enter(game, Source::Spring);
+    REQUIRE(game.offer());
+    game.choose(0);
+    const auto other = std::ranges::find_if(f.world.sites(), [](const Landmark& site) {
+        return site.source == Source::Spring && !site.visited;
+    });
+    REQUIRE(other != f.world.sites().end());
+    f.player.position = other->position;
+    nextStep(game);
+    CHECK(f.world.springsVisited() == 2);
+    CHECK_FALSE(game.offer());
+    CHECK_FALSE(f.world.marked(f.world.map(), false));
+    Profile profile;
+    game.retreat();
+    profile.settle(f.expedition, game.outcome(), f.record);
+    Game retry({.seed = 124, .legacy = profile.legacy}, {}, testCatalog());
+    enter(retry, Source::Stele);
+    const auto& world = retry.fight().world;
+    CHECK(world.surveyTarget().source == Source::Spring);
+    CHECK_FALSE(world.marked(world.map(), false));
+}
+
+TEST_CASE("A tempered coat opens the courier and survives defeat, reload and a change of hero", "[swarm][journey]")
+{
+    Profile p;
+    p.legacy.artifacts = 1 << id(Artifact::Map);
+    Game game({.seed = 124, .legacy = p.legacy}, {}, testCatalog());
+    auto& f = setup(game);
     enter(game, Source::Arsenal);
     REQUIRE(game.offer());
     const auto before = *game.offer();
@@ -127,10 +208,10 @@ TEST_CASE("Finding the survey and sending a coat home survives defeat, reload an
     REQUIRE(piece);
     CHECK(game.progress(Quest::Forge) == 1);
     CHECK_FALSE(game.ship(Slot::Coat));
-    enter(game, Source::Courier);
-    CHECK(game.owns(Artifact::Seal));
-    CHECK(game.deliveries() == 1);
-    CHECK_FALSE(game.canShip(Slot::Charm));
+    f.player.position = f.world.post().position;
+    nextStep(game);
+    CHECK_FALSE(f.world.post().visited);
+    CHECK(game.deliveries() == 0);
     enter(game, Source::Forge);
     REQUIRE(game.offer());
     CHECK_FALSE(game.ship(Slot::Coat));
@@ -139,6 +220,10 @@ TEST_CASE("Finding the survey and sending a coat home survives defeat, reload an
     piece = f.build.worn(Slot::Coat);
     CHECK(piece.rank == 2);
     const auto gear = piece.gear;
+    enter(game, Source::Courier);
+    CHECK(game.owns(Artifact::Seal));
+    CHECK(game.deliveries() == 1);
+    CHECK_FALSE(game.canShip(Slot::Charm));
     f.player.unit->vitals.hp = 1;
     REQUIRE(game.ship(Slot::Coat));
     CHECK(f.player.unit->vitals.hp == 1);
@@ -153,12 +238,12 @@ TEST_CASE("Finding the survey and sending a coat home survives defeat, reload an
     game.tick({});
     REQUIRE(game.outcome() == Outcome::Defeat);
 
-    Profile p;
     const auto reward = p.settle(f.expedition, game.outcome(), f.record);
     CHECK(reward.journey.returned[id(gear)] == 2);
     CHECK(reward.journey.advanced[id(Quest::Travel)]);
     CHECK(reward.journey.advanced[id(Quest::Forge)]);
     CHECK(p.legacy.collected() == 1);
+    CHECK(p.legacy.nextArtifact() == Artifact::Compass);
     CHECK_FALSE(p.legacy.equipped(Slot::Coat));
     REQUIRE(p.legacy.equip(gear));
     SaveFile save;
@@ -206,6 +291,27 @@ TEST_CASE("Finding the survey and sending a coat home survives defeat, reload an
     CHECK_FALSE(loaded->legacy.equip(Gear::Flute));
     CHECK(loaded->legacy.equip(gear));
     CHECK_FALSE(loaded->legacy.equipped(Slot::Coat));
+}
+
+TEST_CASE("The compass listens for both drum and bell after the courier is unlocked", "[swarm][journey]")
+{
+    for (const auto first : {Source::Drum, Source::Bell})
+    {
+        CAPTURE(first);
+        Profile profile;
+        profile.legacy.artifacts = (1 << id(Artifact::Map)) | (1 << id(Artifact::Seal));
+        Game game({.seed = 124, .legacy = profile.legacy}, {}, testCatalog());
+        auto& f = setup(game);
+        followTrial(game, first);
+        CHECK_FALSE(game.owns(Artifact::Compass));
+        CHECK(game.notice() == Notice::ArtifactClue);
+        followTrial(game, first == Source::Drum ? Source::Bell : Source::Drum);
+        REQUIRE(game.owns(Artifact::Compass));
+        CHECK(game.notice() == Notice::Compass);
+        const auto reward = profile.settle(f.expedition, Outcome::Defeat, f.record);
+        CHECK(reward.journey.artifacts == 1 << id(Artifact::Compass));
+        CHECK(profile.legacy.nextArtifact() == Artifact::Count);
+    }
 }
 
 TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the best remaining upgrade", "[swarm][journey]")
@@ -275,6 +381,40 @@ TEST_CASE("Swarm equipment has a real opportunity cost and victory saves the bes
     }
 }
 
+TEST_CASE("Surplus Swarm jade waits through the opening and between decisions", "[swarm][pacing]")
+{
+    Game game({.seed = 8}, {}, testCatalog());
+    auto& f = setup(game);
+    f.player.xp = 500;
+    for (int i = 0; i < 5; ++i)
+    {
+        const int wait = i == 0 ? 15 : i < 4 ? 12 : 8;
+        CAPTURE(i, f.frame);
+        CHECK(game.levelWait() == ticks(float(wait)));
+        // Jump near the deadline so combat drops cannot affect the test.
+        f.frame += game.levelWait()-2;
+        game.tick({});
+        CHECK_FALSE(game.offer());
+        const float expected = f.player.xp - game.experienceNeeded();
+        game.tick({});
+        REQUIRE(game.offer());
+        CHECK(game.offer()->source == Source::Level);
+        CHECK(f.player.level == i+2);
+        CHECK(f.player.xp == expected);
+        while (game.offer()) game.choose(0);
+        CHECK(f.player.level == i+2);
+    }
+    f.drop(f.player.position, Loot::Chest, 2);
+    game.tick({});
+    CHECK_FALSE(game.offer());
+    f.frame += ticks(5)-2;
+    game.tick({});
+    REQUIRE(game.offer());
+    CHECK(game.offer()->source == Source::Chest);
+    game.choose(0);
+    CHECK_FALSE(game.offer());
+}
+
 TEST_CASE("A Swarm forge crossing rank three queues one form choice before the next level", "[swarm][journey]")
 {
     for (bool secret : {false, true})
@@ -300,6 +440,8 @@ TEST_CASE("A Swarm forge crossing rank three queues one form choice before the n
         game.choose(game.offer()->count - 1);
         CHECK(f.build.form(Art::Fist) == (secret ? Form::Hidden : Form::Second));
         CHECK(f.record.finds.forms == 1);
+        CHECK_FALSE(game.offer());
+        for (int i = game.levelWait(); i > 0; --i) game.tick({});
         CHECK(f.player.level == 2);
         REQUIRE(game.offer());
         CHECK(game.offer()->cards[0].gift != Gift::Form);
@@ -317,6 +459,7 @@ TEST_CASE("Swarm trait levels and rerolls respect learned stories", "[swarm][jou
     for (int row = 0; row < int(TraitLevels.size()); ++row)
     {
         f.player.level = TraitLevels[row]-1;
+        f.frame += game.levelWait();
         f.player.xp = float(game.experienceNeeded());
         game.tick({});
         REQUIRE(game.offer());
@@ -358,7 +501,7 @@ TEST_CASE("Swarm trait levels and rerolls respect learned stories", "[swarm][jou
     }
 }
 
-TEST_CASE("Every one of the 36 named forms remains useful with its matching mastery", "[swarm][journey][combat]")
+TEST_CASE("Every named form remains useful with its matching mastery", "[swarm][journey][combat]")
 {
     std::set<std::string_view> names;
     for (int i = 0; i < id(Art::Count); ++i)
@@ -564,17 +707,19 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
             break;
         }
         case Stage::Peach:
-            enter(game, Source::Bell);
-            REQUIRE(game.offer());
-            game.choose(0);
-            for (int i = 0; i < 3; ++i)
+        case Stage::Pass:
+        case Stage::Temple:
+            if (stage == Stage::Pass) f.returns = 3;
+            if (stage == Stage::Temple)
             {
-                REQUIRE(game.trial().destination());
-                p.position = *game.trial().destination();
-                nextStep(game);
+                f.record.finds.wonDrum = true;
+                f.record.finds.wonSword = true;
             }
+            nextStep(game);
+            CHECK_FALSE(world.shrineOpen());
+            followTrial(game, Source::Bell);
             CHECK(f.record.finds.wonBell);
-            CHECK(game.owns(Artifact::Compass));
+            CHECK_FALSE(game.owns(Artifact::Compass));
             break;
         case Stage::Summit:
             enter(game, Source::Sword);
@@ -635,7 +780,7 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
         CHECK(first.journey.secret);
         CHECK(first.journey.insight >= 50);
         CHECK(profile.legacy.knows(stage));
-        if (stage == Stage::Peach) CHECK(profile.legacy.owns(Artifact::Compass));
+        if (stage == Stage::Peach) CHECK_FALSE(profile.legacy.owns(Artifact::Compass));
         CHECK_FALSE(profile.settle(f.expedition, game.outcome(), f.record).journey.secret);
         int unlocked{};
         for (int i = 0; i < id(Art::Count); ++i) unlocked += profile.legacy.knows(secretFor(Art(i)));
@@ -645,7 +790,28 @@ TEST_CASE("Every stage rumor requires both its local condition and a visit to th
 
 TEST_CASE("The shrine can remain dormant after a successful but imperfect trial", "[swarm][journey]")
 {
-    SECTION("A wound between seals invalidates the rumor, not the compass")
+    SECTION("The third counter must precede the final bell seal at the pass")
+    {
+        Game game({.stage = Stage::Pass, .seed = 124}, {}, testCatalog());
+        auto& f = setup(game);
+        f.returns = 2;
+        followTrial(game, Source::Bell);
+        CHECK_FALSE(f.world.shrineOpen());
+        ++f.returns;
+        nextStep(game);
+        CHECK_FALSE(f.world.shrineOpen());
+    }
+    SECTION("Repeated victories at two courts do not count for the temple's third gate")
+    {
+        Game game({.stage = Stage::Temple, .seed = 124}, {}, testCatalog());
+        auto& f = setup(game);
+        f.record.trials = 2;
+        f.record.finds.wonDrum = true;
+        followTrial(game, Source::Bell);
+        CHECK(f.record.trials == 3);
+        CHECK_FALSE(f.world.shrineOpen());
+    }
+    SECTION("A wound between seals invalidates the rumor but the bell trial still counts")
     {
         Game game({.stage = Stage::Peach, .seed = 124}, {}, testCatalog());
         auto& f = setup(game);
@@ -664,7 +830,7 @@ TEST_CASE("The shrine can remain dormant after a successful but imperfect trial"
             nextStep(game);
         }
         CHECK(f.record.finds.wonBell);
-        CHECK(game.owns(Artifact::Compass));
+        CHECK_FALSE(game.owns(Artifact::Compass));
         CHECK_FALSE(game.trial().clean);
         CHECK_FALSE(f.world.shrineOpen());
     }
@@ -769,47 +935,97 @@ TEST_CASE("Parallel stories turn in only their active chapter and teach all six 
     for (auto story : Quests) CHECK(restored->legacy.knows(story.teaches));
 }
 
-TEST_CASE("Swarm migrates the original profile and rejects corrupt or truncated collections", "[swarm][journey]")
+TEST_CASE("Swarm migrates six-stage profiles without discarding equipment or granting new progress", "[swarm][journey]")
 {
     SaveFile save;
-    Profile original;
-    original.settle({}, Outcome::Victory, {.kills = 110, .seconds = 201, .level = 8, .recovered = true});
-    original.equipped = 0;
-    REQUIRE(original.train(Perk::Vigor));
-    REQUIRE(saveProfile(save.path, original));
+    std::filesystem::create_directories(save.path.parent_path());
+    // Historical files are independent of the current serializer and array sizes.
+    constexpr auto base = R"(
+        "insight":91,"runs":2,"victories":1,"equipped":5,
+        "stages":[
+            {"bestKills":110,"bestSeconds":97,"victories":0,"bestTier":-1,"page":false},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false},
+            {"bestKills":0,"bestSeconds":0,"victories":0,"bestTier":-1,"page":false},
+            {"bestKills":319,"bestSeconds":260,"victories":1,"bestTier":2,"page":true}],
+        "perks":[1,0,0,0,0,2],"feats":[100,319,7,1,0,120,1,0,13,35,0,1])";
+    constexpr auto collection = R"(,"legacy":{
+        "artifacts":5,"secrets":32,"deeds":2,
+        "ranks":[2,0,0,0,0,0,0,0,1,0,0,0],"worn":[0,-1,8],"tracked":0,
+        "stories":[{"step":1,"progress":2},{"step":0,"progress":0},{"step":0,"progress":0},
+                   {"step":0,"progress":0},{"step":0,"progress":0},{"step":0,"progress":0}]})";
+    const auto previous = [&](int version, std::string_view extra = {}) {
+        return std::format(R"({{"version":{},{}{} }})", version, base, extra);
+    };
+    const auto read = [&](const std::string& data) {
+        std::ofstream(save.path) << data;
+        return loadProfile(save.path);
+    };
+    for (int version : {1,2})
+    {
+        CAPTURE(version);
+        const auto old = previous(version, version == 1 ? "" : collection);
+        auto migrated = read(old);
+        REQUIRE(migrated);
+        CHECK(save.contents() == old);
+        CHECK(migrated->version == 3);
+        CHECK(migrated->victories == 1);
+        CHECK(migrated->perks[id(Perk::Destiny)] == 2);
+        CHECK(migrated->feats[id(Feat::Hunter)] == 319);
+        CHECK(migrated->insight == 91);
+        CHECK(migrated->selectedPage() == Stage::Palace);
+        CHECK(migrated->unlocked(Stage::Pass));
+        CHECK_FALSE(migrated->unlocked(Stage::Temple));
+        CHECK(migrated->pressureLimit == 0);
+        CHECK(migrated->pressure == 0);
+        CHECK(migrated->stages[id(Stage::Palace)].bestTier == id(Tier::Veteran));
+        CHECK(migrated->stages[id(Stage::Pass)].bestTier == -1);
+        for (const auto& stage : migrated->stages) CHECK(stage.courts == 0);
+        REQUIRE(migrated->changePressure(1));
+        migrated->stages[id(Stage::Pass)].courts = 5;
+        REQUIRE(saveProfile(save.path, *migrated));
+        const auto restored = loadProfile(save.path);
+        REQUIRE(restored);
+        CHECK(restored->pressureLimit == 1);
+        CHECK(restored->pressure == 1);
+        CHECK(restored->stages[id(Stage::Pass)].courts == 5);
+        const auto& legacy = restored->legacy;
+        CHECK(legacy.owns(Artifact::Map) == (version == 2));
+        CHECK(legacy.owns(Artifact::Compass) == (version == 2));
+        CHECK(legacy.knows(Stage::Palace) == (version == 2));
+        CHECK(legacy.achieved(Deed::Trials) == (version == 2));
+        CHECK(legacy.collected() == (version == 2 ? 2 : 0));
+        CHECK(legacy.stories[id(Quest::Travel)].progress == (version == 2 ? 2 : 0));
+        if (version == 2) CHECK(legacy.equipped(Slot::Weapon) == Piece{Gear::Rainbow,2});
+    }
     const auto current = save.contents();
-    const auto legacy = current.find("\"legacy\"");
-    const auto version = current.find('2', current.find("\"version\""));
-    REQUIRE(legacy != std::string::npos);
-    REQUIRE(version < legacy);
-    auto old = current.substr(0, current.rfind(',', legacy)) + "\n}";
-    std::ofstream(save.path) << old;
-    CHECK_FALSE(loadProfile(save.path));
-    old[version] = '1';
-    std::ofstream(save.path) << old;
-    auto migrated = loadProfile(save.path);
-    REQUIRE(migrated);
-    CHECK(migrated->version == 2);
-    CHECK(migrated->victories == 1);
-    CHECK(migrated->perks == original.perks);
-    CHECK(migrated->feats == original.feats);
-    CHECK(migrated->insight == original.insight);
-    CHECK(migrated->selectedPage() == Stage::Bamboo);
-    CHECK_FALSE(migrated->legacy.owns(Artifact::Map));
-    CHECK(migrated->legacy.collected() == 0);
-    REQUIRE(saveProfile(save.path, *migrated));
-    REQUIRE(loadProfile(save.path));
-    for (const auto* key : {"\"ranks\"", "\"worn\"", "\"stories\""})
+    CHECK_FALSE(read(previous(1, collection)));
+    CHECK_FALSE(read(previous(2)));
+    CHECK_FALSE(read(previous(3, collection)));
+    const auto replace = [](std::string data, std::string_view from, std::string_view to) {
+        const auto index = data.find(from);
+        REQUIRE(index != std::string::npos);
+        data.replace(index, from.size(), to);
+        return data;
+    };
+    CHECK_FALSE(read(previous(2, replace(collection, "\"secrets\":32", "\"secrets\":64"))));
+    CHECK_FALSE(read(previous(1, replace(collection, "[2,0,0,0,0,0,0,0,1,0,0,0]", "[]"))));
+    for (const auto& data : {previous(2, collection), current})
+    for (const auto* key : {"\"ranks\"", "\"worn\"", "\"stories\"", "\"stages\""})
     {
         CAPTURE(key);
-        auto broken = current;
+        auto broken = data;
         const auto begin = broken.find('[', broken.find(key));
         const auto end = broken.find(']', begin);
         REQUIRE(begin < end);
         broken.erase(begin+1, end-begin-1);
-        std::ofstream(save.path) << broken;
-        CHECK_FALSE(loadProfile(save.path));
+        CHECK_FALSE(read(broken));
     }
+}
+
+TEST_CASE("Swarm rejects corrupt collections", "[swarm][journey]")
+{
     Legacy bad;
     bad.ranks[id(Gear::Rainbow)] = GearMax;
     bad.worn[id(Slot::Coat)] = id(Gear::Rainbow);
@@ -900,7 +1116,9 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
         f.build.take({Gift::Treasure,id(Relic::Key)});
         f.build.take({Gift::Treasure,id(Relic::Horse)});
         const int rerolls = f.build.rerolls();
-        enter(game,Source::Map);
+        enter(game,Source::Spring);
+        REQUIRE(game.offer());
+        game.choose(0);
         CHECK(f.build.rerolls() == rerolls+1);
         f.player.dashDelay = 150;
         f.player.level = 25;
@@ -961,7 +1179,7 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
         Combat f(trained,{}, testCatalog());
         f.build.take({Gift::Trait,id(Trait::Echo)});
         f.build.take({Gift::Treasure,id(Relic::Twins)});
-        f.crowd.enemies.push_back(target(f, 50,{290,0}));
+        f.crowd.enemies.push_back(target(f, 50,{92,0}));
         f.crowd.index({});
         for (int i = 1; i <= 10; ++i)
         {
@@ -969,7 +1187,10 @@ TEST_CASE("The new Swarm treasures change movement, exploration and combat", "[s
             f.player.cooldown.fill(0);
             ++f.frame;
             f.advance();
-            CHECK(std::ranges::count(f.missiles, Art::Fist, &Missile::art) == (i%4 ? 1 : 2));
+            const auto punches = std::ranges::count_if(f.effects, [](const Effect& effect) {
+                return effect.art == Art::Fist && effect.life == effect.duration;
+            });
+            CHECK(punches == (i%4 ? 1 : 2));
             CHECK(std::ranges::count(f.missiles, Art::Bell, &Missile::art) == (i%5 ? 0 : 8));
         }
     }
@@ -990,8 +1211,8 @@ TEST_CASE("A fast keeper kill and two learned paths register in a live expeditio
     CHECK(f.record.recovered);
     f.build.take({Gift::Technique,id(Art::Frost),ArtMax});
     f.build.take({Gift::Technique,id(Art::Flames),ArtMax});
-    f.build.take({Gift::Inner,id(InnerSkill::Step)});
-    f.build.take({Gift::Inner,id(InnerSkill::Breath)});
+    f.build.take({Gift::Inner,id(InnerSkill::Precision)});
+    f.build.take({Gift::Inner,id(InnerSkill::SacredFire)});
     auto& offer = const_cast<std::optional<Offer>&>(game.offer());
     offer = f.build.formChoice(Art::Frost,true);
     game.choose(2);
@@ -1081,6 +1302,7 @@ TEST_CASE("A dash borrows exactly one incoming attack and holds it across decisi
     SECTION("A swept arrow can be caught, and a pending choice cannot spend it")
     {
         f.shoot({62, 0}, {-132.f*TickRate, 0}, 17);
+        f.frame += game.levelWait();
         p.xp = float(game.experienceNeeded());
         game.tick({{1, 0}, true});
         REQUIRE(game.offer());
@@ -1205,5 +1427,129 @@ TEST_CASE("Returning an attack uses the battlefield's arc, sweep and falloff", "
         CHECK(enemies[1].unit->status.remainingFrames(KysChess::BattleStatusKind::Stun) == 0);
         CHECK(enemies[2].unit->status.remainingFrames(KysChess::BattleStatusKind::Ice) == ticks(3));
         CHECK(enemies[3].unit->vitals.hp == enemies[3].unit->vitals.maxHp);
+    }
+}
+
+TEST_CASE("SWARM disciplines reward distinct positioning and timing", "[swarm][journey][combat]")
+{
+    Combat f({}, {}, testCatalog());
+    f.player.cooldown[id(Art::Fist)] = ticks(10);
+    auto& enemies = f.crowd.enemies;
+    const auto learn = [&](Art art, Form path) {
+        f.build.take({Gift::Technique, id(art), ArtMax});
+        f.build.take({Gift::Form, id(art), id(path)});
+        f.build.take({Gift::Inner, id(Arts[id(art)].pair)});
+        REQUIRE(f.build.evolved(art));
+    };
+    const auto advance = [&](int steps) {
+        f.crowd.index(f.player.position);
+        for (int i = 0; i < steps; ++i)
+        {
+            ++f.frame;
+            f.advance();
+        }
+    };
+    SECTION("Cloud hands follow the hero, absorb arrows, then release their stored force once")
+    {
+        learn(Art::Taiji, Form::First);
+        f.player.unit->vitals.hp = 70;
+        enemies.push_back(target(f, 1, {100, 0}));
+        advance(1);
+        REQUIRE(f.fields.size() == 1);
+        CHECK(enemies[0].momentum.x < 0);
+        const int opening = f.player.damage[id(Art::Taiji)];
+        f.player.position = {240, 0};
+        for (int i = 0; i < 4; ++i) f.shoot({315, 0}, {}, 1);
+        advance(ticks(.7f) - 1);
+        CHECK(f.missiles.empty());
+        REQUIRE(f.fields.size() == 1);
+        CHECK(f.fields[0].position.x == 240);
+        CHECK(f.fields[0].absorbed == 3);
+        CHECK(f.player.damage[id(Art::Taiji)] == opening);
+        CHECK(f.player.unit->vitals.hp == 70);
+        advance(1);
+        CHECK(f.fields.empty());
+        CHECK(f.player.damage[id(Art::Taiji)] > 2 * opening);
+        CHECK(f.player.unit->vitals.hp == 76);
+    }
+    SECTION("A charged sun beam crosses the elite and detonates along its path, movement breaks the charge")
+    {
+        learn(Art::Sun, Form::Second);
+        enemies = {target(f, 1, {0, 80}), target(f, 2, {320, 0}), target(f, 3, {430, 0})};
+        enemies[1].kind = Kind::Elite;
+        f.player.cooldown[id(Art::Sun)] = ticks(.3f);
+        advance(ticks(.3f));
+        CHECK(f.sunCharge() == 1);
+        CHECK(f.missiles.empty());
+        CHECK(enemies[0].unit->vitals.hp == 10000);
+        CHECK(enemies[1].unit->vitals.hp < 10000);
+        CHECK(enemies[2].unit->vitals.hp < 10000);
+        REQUIRE(f.fields.size() == 3);
+        CHECK(f.fields[0].position.x < f.fields[1].position.x);
+        CHECK(f.fields[1].position.x < f.fields[2].position.x);
+        f.player.previous = {-1, 0};
+        f.player.cooldown[id(Art::Sun)] = 0;
+        const int before = enemies[1].unit->vitals.hp;
+        advance(1);
+        CHECK(f.sunCharge() == 0);
+        CHECK(enemies[1].unit->vitals.hp < before);
+        CHECK(f.fields.size() == 3);
+    }
+    SECTION("A wounded blade can cut behind and heal once per stroke, leaving both flanks exposed")
+    {
+        learn(Art::Blood, Form::Hidden);
+        f.player.unit->vitals.hp = f.build.stats().life / 2;
+        const int before = f.player.unit->vitals.hp;
+        enemies = {target(f, 1, {90, 0}), target(f, 2, {-100, 0}), target(f, 3, {0, 110})};
+        enemies[0].unit->vitals.hp = 1;
+        advance(1);
+        CHECK_FALSE(enemies[0].unit->alive);
+        const int damage = f.build.damage(Art::Blood, ArtMax);
+        CHECK(10000 - enemies[1].unit->vitals.hp >= damage * 3 / 2);
+        CHECK(enemies[2].unit->vitals.hp == 10000);
+        CHECK(f.player.unit->vitals.hp == before + 4);
+        CHECK(std::ranges::count(f.effects, Visual::Cleave, &Effect::kind) == 2);
+    }
+    SECTION("A board captures the occupied lines only at closing time")
+    {
+        for (const auto path : {Form::Second, Form::Hidden})
+        {
+            Combat board({}, {}, testCatalog());
+            board.player.cooldown[id(Art::Fist)] = ticks(10);
+            board.build.take({Gift::Technique, id(Art::Board), ArtMax});
+            board.build.take({Gift::Form, id(Art::Board), id(path)});
+            board.build.take({Gift::Inner, id(InnerSkill::Insight)});
+            auto& stones = board.crowd.enemies;
+            stones = {target(board, 1, {320, 0}), target(board, 2, {320, 100}), target(board, 3, {410, 90})};
+            board.crowd.index({});
+            const int delay = ticks(path == Form::Second ? .25f : .5f);
+            for (int i = 0; i < delay; ++i) board.advance();
+            REQUIRE(board.fields.size() == 2);
+            CHECK(board.player.damage[id(Art::Board)] == 0);
+            board.advance();
+            CHECK(board.fields.empty());
+            CHECK(stones[0].unit->vitals.hp < 10000);
+            CHECK(stones[1].unit->vitals.hp < 10000);
+            CHECK((stones[2].unit->vitals.hp < 10000) == (path == Form::Hidden));
+        }
+    }
+    SECTION("Two dragon crests sweep out from the cast point and each pushes a body only once")
+    {
+        learn(Art::Dragon, Form::Second);
+        enemies = {target(f, 1, {240, 0}), target(f, 2, {-300, 0}), target(f, 3, {300, 170})};
+        advance(1);
+        REQUIRE(f.palms.size() == 2);
+        CHECK(f.missiles.empty());
+        CHECK(f.player.damage[id(Art::Dragon)] == 0);
+        f.player.position = {0, 200};
+        advance(ticks(.25f));
+        CHECK(f.palms[0].radius() == 237.5f);
+        CHECK(enemies[0].momentum.x == 16);
+        CHECK(enemies[2].unit->vitals.hp == 10000);
+        advance(ticks(.5f));
+        CHECK(f.palms.empty());
+        CHECK(enemies[0].momentum.x == 32);
+        CHECK(enemies[1].unit->vitals.hp == 10000);
+        CHECK(enemies[2].unit->vitals.hp < 10000);
     }
 }

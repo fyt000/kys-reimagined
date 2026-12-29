@@ -51,7 +51,8 @@ struct Attributes
 class Build
 {
 public:
-    Build(Hero hero, const Table<Perk, int>& perks, Stage page = Stage::Count, const Legacy& legacy = {});
+    Build(Hero hero, const Table<Perk, int>& perks, Stage page = Stage::Count, const Legacy& legacy = {},
+        Studies studies = {});
     int rank(Art art) const { return arts_[id(art)]; }
     int rank(InnerSkill inner) const { return innerSkills_[id(inner)]; }
     bool has(Relic relic) const { return relics_[id(relic)]; }
@@ -61,14 +62,21 @@ public:
     int damage(Art art, int rank) const;
     int cooldown(Art art, int rank) const;
     Piece worn(Slot slot) const { return outfit_[id(slot)]; }
+    Pairing pairing() const { return pairing_; }
     int value(Gear gear) const;
     int pieces(Suit suit) const;
     int largestSet() const;
     void remove(Slot slot);
+    const Studies& studies() const { return studies_; }
+    bool matches(Art art, InnerSkill inner) const;
+    Art partner(InnerSkill inner) const;
+    InnerSkill partner(Art art) const;
+    bool harmonious(Art art) const;
     bool evolved(Art art) const;
     static constexpr int masteryRank(Stage page) { return page == Stage::Palace ? ArtMax - 1 : ArtMax; }
     int masteryRank() const { return masteryRank(page_); }
     int artCount() const;
+    bool opening() const;
     int innerCount() const;
     int relicCount() const;
     int evolvedCount() const;
@@ -86,12 +94,15 @@ public:
 private:
     Hero hero_;
     Stage page_;
+    Studies studies_;
     Table<Perk, int> perks_;
     Table<Art, int> arts_{};
     Table<InnerSkill, int> innerSkills_{};
     Table<Relic, bool> relics_{};
     Table<Relic, bool> unlocked_{};
     Table<Slot, Piece> outfit_{};
+    int collected_{};
+    Pairing pairing_{};
     Table<Art, Form> forms_{};
     std::array<Trait, TraitLevels.size()> traits_{};
     Table<Trait, bool> available_{};

@@ -21,6 +21,9 @@
 #include <chrono>
 #include <format>
 #include <utility>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 namespace KysChess::Swarm
 {
@@ -40,8 +43,9 @@ std::filesystem::path profilePath()
 
 bool persist(const Profile& profile)
 {
-    if (!saveProfile(profilePath(), profile)) return false;
-    GameUtil::syncPersistentStorage();
+    const auto path = profilePath();
+    if (!saveProfile(path, profile)) return false;
+    GameUtil::syncPersistentStorage(pathToUtf8(path).c_str());
     return true;
 }
 
@@ -68,7 +72,6 @@ public:
         : UiScreen(UiLayer::World), content_(content), profile_(profile), selected_(selected)
     {
         setFocusNavigation(UiFocusDirection::Spatial);
-        onBack(resultAction(Action::Back));
         for (int i = 0; i < id(Hero::Count); ++i)
         {
             auto* portrait = addChild<UiRegion>(UiGeometry::gridCell({54, 252, 520, 65}, i, 8, 1, {6, 0}));
@@ -80,9 +83,13 @@ public:
         }
         for (int i = 0; i < id(Stage::Count); ++i)
         {
-            auto* card = addChild<UiRegion>(UiGeometry::gridCell({36, 483, 1208, 93}, i, 6, 1, {10, 0}));
+            auto* card = addChild<UiRegion>(UiGeometry::gridCell({36, 483, 1208, 93}, i, id(Stage::Count), 1, {8, 0}));
             stages_[i] = card;
-            card->onClick([this, i] { selected_.stage = Stage(i); inspected_.reset(); });
+            card->onClick([this, i] {
+                if (profile_.unlocked(Stage(i))) selected_.stage = Stage(i);
+                inspectedStage_ = Stage(i);
+                inspected_.reset();
+            });
         }
         for (int i = 0; i < id(Tier::Count); ++i)
         {
@@ -101,7 +108,10 @@ public:
             worn_[i] = addChild<UiRegion>(UiRect{838+i*47, 635, 44, 44});
             worn_[i]->onClick(resultAction(Action::Outfit));
         }
+#ifndef __EMSCRIPTEN__
+        onBack(resultAction(Action::Back));
         addChild<Button>("離開", UiRect{52, 615, 116, 50}, 18, false, Icon::Close)->onClick(resultAction(Action::Back));
+#endif
         auto* enter = addChild<Button>("踏入畫卷", UiRect{984, 607, 240, 66}, 23, true, Icon::Sword);
         enter->onClick(resultAction(Action::Start));
         enter->focus();
@@ -111,9 +121,9 @@ private:
     struct NavItem { Action action; Icon icon; const char* title; const char* hint; };
     static constexpr std::array Nav{
         NavItem{Action::Outfit, Icon::Armor, "行裝", "穿戴已帶回的兵器、衣甲與信物。同套兩件或三件可得額外效果。"},
-        NavItem{Action::Stories, Icon::Flag, "江湖帖", "查看委託、六境隱聞與奇物線索。完成三章，解鎖新特質。"},
+        NavItem{Action::Stories, Icon::Flag, "江湖帖", "查看委託、八境隱聞與奇物線索。完成三章，解鎖新特質。"},
         NavItem{Action::Pages, Icon::Book, "殘卷", "各境藏著一頁天書。每局可攜帶一卷，獲得特殊招式。"},
-        NavItem{Action::Train, Icon::Cultivation, "修煉", "以悟性提升六項根基，所學惠及所有俠客。"},
+        NavItem{Action::Train, Icon::Cultivation, "修煉", "以悟性提升根基，或招引更多墨影，換取更高報酬。"},
         NavItem{Action::Feats, Icon::Victory, "成就", "查看挑戰進度。達成成就，解鎖俠客並獲得悟性。"},
         NavItem{Action::Guide, Icon::Help, "玩法", "查看操作、奇遇、試煉與絕學搭配。"}
     };
@@ -126,6 +136,7 @@ private:
     Table<Slot, UiRegion*> worn_{};
     std::array<Button*, Nav.size()> actions_{};
     std::optional<Hero> inspected_;
+    std::optional<Stage> inspectedStage_;
 
     void drawBackground() override { drawBackdrop(); }
 
@@ -182,9 +193,22 @@ private:
         }
     }
 
+    void drawCourts(Stage stage, int x, int y)
+    {
+        const auto factions = Territories[id(stage)].factions();
+        const int won = profile_.stages[id(stage)].courts;
+        for (int i = 0; i < 3; ++i)
+        {
+            const bool passed = won & (1 << i);
+            const auto color = passed ? positive : muted;
+            symbol(passed ? Icon::Victory : Icon::Flag, {x+i*137,y,17,17}, color);
+            label(Sects[id(factions[i])].name, 16, x+i*137+23, y, color);
+        }
+    }
+
     void drawStages()
     {
-        auto stageId = selected_.stage;
+        auto stageId = inspectedStage_.value_or(selected_.stage);
         for (int i = 0; i < id(Stage::Count); ++i)
             if (inspecting(stages_[i]->interaction())) stageId = Stage(i);
         const auto& stage = Stages[id(stageId)];
@@ -195,19 +219,28 @@ private:
         label(stage.boss, 18, 327, 368, ink);
         symbol(Icon::Duel, {466, 367, 22, 22}, muted);
         label(duration(stage.seconds), 19, 500, 368, muted);
-        label(stage.story, 17, 154, 404, ink, 417, 2, 6);
+        if (profile_.unlocked(stageId))
+            label(stage.story, 17, 154, 404, ink, 417, 2, 6);
+        else
+        {
+            label(std::format("先破{}，或分局通過該境三派試煉", Stages[id(stageId)-1].name), 17, 154, 402, ink);
+            drawCourts(Stage(id(stageId)-1), 154, 430);
+        }
         for (int i = 0; i < id(Stage::Count); ++i)
         {
             const auto box = stages_[i]->bounds();
             auto state = stages_[i]->interaction();
             state.selected = i == id(selected_.stage);
             stageStrip(Stage(i), box);
-            if (!state.selected && !inspecting(state)) fill(box, {12, 16, 18, 64});
+            const bool open = profile_.unlocked(Stage(i));
+            if (!open) fill(box, {12,16,18,157});
+            else if (!state.selected && !inspecting(state)) fill(box, {12, 16, 18, 64});
             const UiRect legend{box.x, box.y+54, box.w, 39};
             fill(legend, {17, 21, 22, 203});
             controlSurface(box, state);
             outline(box, state.selected ? gold : inspecting(state) ? ink : line);
-            centered(Stages[i].name, 19, legend, state.selected ? gold : ink);
+            centered(Stages[i].name, 18, legend, state.selected ? gold : open ? ink : muted);
+            if (!open) symbol(Icon::Lock, {box.x+box.w/2-12, box.y+14, 24, 24}, ink);
             if (profile_.stages[i].victories) symbol(Icon::Victory, {box.x+box.w-28, box.y+63, 20, 20});
             if (profile_.stages[i].page) symbol(Icon::Book, {box.x+8, box.y+63, 20, 20}, context);
             if (profile_.legacy.knows(Stage(i)))
@@ -253,7 +286,7 @@ private:
                 }
                 if (Nav[i].action == Action::Pages)
                     note = profile_.equipped >= 0 ? std::format("已攜帶   {}", Pages[profile_.equipped].name) :
-                        std::format("已尋回   {} / 6", profile_.pageCount());
+                        std::format("已尋回   {} / {}", profile_.pageCount(), id(Stage::Count));
                 if (Nav[i].action == Action::Feats) note = std::format("歷練 {} 局   ·   破卷 {} 局", profile_.runs, profile_.victories);
                 return preview(actions_[i]->bounds(), Nav[i].title, Nav[i].hint, gold, note);
             }
@@ -291,7 +324,7 @@ private:
     {
         label("群俠劫", 51, 39, 27, gold);
         label("S W A R M", 20, 218, 50, ink);
-        label("天書碎裂，墨影化作群俠。獨闖六境，斬斷書中夢魘。", 17, 41, 87, ink);
+        label("擊敗夢主或分局通過本境三派試煉，即可開啟下一境。", 17, 41, 87, ink);
         panel(474, 22, 770, 60, Slate);
         symbol(Icon::Spark, {492, 40, 24, 24});
         label(std::to_string(profile_.insight), 20, 527, 42, gold);
@@ -299,13 +332,17 @@ private:
         drawHero();
         drawStages();
         panel(36, 589, 1208, 103, Slate);
+#ifdef __EMSCRIPTEN__
+        centered("歷練難度", 19, {52, 615, 116, 50}, gold);
+#endif
         fill({190, 611, 1, 59}, line);
         fill({649, 611, 1, 59}, line);
         const auto& hero = Heroes[id(selected_.hero)];
         asset("head", content_.heroes[id(selected_.hero)].head, {662, 608, 61, 61});
         label(hero.name, 20, 732, 609, ink);
         symbol(Icon::Spark, {878, 610, 21, 21});
-        label(std::format("{}%", Tiers[id(selected_.tier)].reward), 17, 907, 613, gold);
+        label(std::format("{}%", Tiers[id(selected_.tier)].reward + profile_.pressure * InsightBonus), 17, 907, 613, gold);
+        if (profile_.pressure) label(std::format("引敵 {}", profile_.pressure), 15, 811, 614, negative);
         const auto page = profile_.equipped;
         symbol(page < 0 ? Icon::Bookmark : Icon::BookmarkFilled, {731, 644, 19, 19}, context);
         label(page < 0 ? "未攜帶殘卷" : Pages[page].name, 16, 754, 646, context, 84);
@@ -331,7 +368,7 @@ public:
         onBack(resultAction(-2));
         for (int i = 0; i < id(Stage::Count); ++i)
         {
-            auto* card = addChild<UiRegion>(UiGeometry::gridCell({92, 130, 1096, 442}, i, 3, 2, {12, 14}));
+            auto* card = addChild<UiRegion>(UiGeometry::gridCell({92, 130, 1096, 442}, i, 4, 2, {12, 14}));
             cards_[i] = card;
             card->setEnabled(profile.stages[i].page);
             card->onClick(resultAction(i));
@@ -351,7 +388,7 @@ private:
     {
         popupSurface({66, 34, 1148, 648});
         label("天書殘卷", 29, 92, 59, gold);
-        label(std::format("尋回   {} / 6", profile_.pageCount()), 20, 274, 67, context);
+        label(std::format("尋回   {} / {}", profile_.pageCount(), id(Stage::Count)), 20, 274, 67, context);
         label("尋訪武學碑，循青色標記進入藏卷閣。擊敗守卷人，結算後便能攜卷再戰。", 18, 93, 99, ink);
         for (int i = 0; i < id(Stage::Count); ++i)
         {
@@ -368,9 +405,9 @@ private:
             ui->popClip();
             fill(banner, {12, 18, 20, 111});
             symbol(found ? Icon::Book : Icon::Lock, {box.x + 15, box.y + 11, 26, 26}, found ? gold : ink);
-            label(page.name, 22, box.x + 52, box.y + 14, ink);
+            label(page.name, 19, box.x + 48, box.y + 14, ink);
             label(Stages[i].name, 17, box.x + box.w - 101, box.y + 17, gold);
-            label(page.technique, 18, box.x + 17, box.y + 65, found ? ink : muted, box.w - 34, 2, 5);
+            label(page.technique, 16, box.x + 17, box.y + 65, found ? ink : muted, box.w - 34, 2, 5);
             label(found ? page.passage : "此頁散落於秘境中，尚待尋回。", 16, box.x + 17, box.y + 119,
                 found ? context : muted, box.w - 34, 2, 5);
             centered(!found ? "未尋回" : state.selected ? "已攜帶" : "攜帶此卷", 17,
@@ -396,7 +433,15 @@ public:
             cells_[i] = addChild<UiRegion>(box);
             cells_[i]->onClick(resultAction(i));
         }
-        auto* back = addChild<Button>("返回", UiRect{923, 551, 211, 52}, 20, true, Icon::Left);
+        for (int i = 0; i <= PressureMax; ++i)
+        {
+            auto* select = addChild<Button>(i ? std::to_string(i) : "關", UiRect{548 + 58*i, 539, 50, 41}, 18);
+            select->onClick(resultAction(id(Perk::Count)+i));
+            pressure_[i] = select;
+        }
+        buy_ = addChild<Button>("", UiRect{923, 534, 211, 44}, 17, false, Icon::Spark);
+        buy_->onClick([this] { complete(id(Perk::Count)+profile_.pressureLimit+1); });
+        auto* back = addChild<Button>("返回", UiRect{923, 588, 211, 52}, 20, true, Icon::Left);
         back->onClick(resultAction(-1));
         layout();
         auto affordable = std::ranges::find_if(cells_, [](const auto* cell) { return cell->enabled(); });
@@ -408,16 +453,27 @@ private:
     const Profile& profile_;
     const Catalog& content_;
     Table<Perk, UiRegion*> cells_{};
+    std::array<Button*, PressureMax + 1> pressure_{};
+    Button* buy_{};
 
     void layout() override
     {
         for (int i = 0; i < id(Perk::Count); ++i)
             cells_[i]->setEnabled(profile_.perks[i] < PerkMax && profile_.insight >= Profile::price(profile_.perks[i]));
+        for (int i = 0; i <= PressureMax; ++i)
+        {
+            pressure_[i]->selected = profile_.pressure == i;
+            pressure_[i]->setEnabled(i <= profile_.pressureLimit);
+        }
+        const auto rank = profile_.pressureLimit;
+        buy_->text = !profile_.runs ? "歷練一局後開啟" : rank == PressureMax ? "已全開" :
+            std::format("開啟 {} 重    {} 悟性", rank+1, Profile::price(rank));
+        buy_->setEnabled(profile_.runs && rank < PressureMax && profile_.insight >= Profile::price(rank));
     }
 
     void draw() override
     {
-        popupSurface({118, 82, 1044, 556});
+        popupSurface({118, 82, 1044, 582});
         label("閉關修煉", 28, 148, 111, gold);
         label(std::format("可用悟性   {}", profile_.insight), 22, 923, 115, gold);
         label("消耗悟性提升根基，所有俠客永久受益", 18, 324, 119, ink);
@@ -437,7 +493,11 @@ private:
             centered(rank == PerkMax ? "已臻化境" : std::format("修煉    {} 悟性", Profile::price(rank)),
                 18, {box.x, box.y + 117, box.w, 38}, state.disabled ? muted : gold);
         }
-        label("擊破墨影、探索奇遇、完成成就均可獲得悟性", 17, 148, 568, muted);
+        label("引敵", 21, 148, 546, gold);
+        label(std::format("散兵 +{}%    基礎悟性 +{}%", profile_.pressure * SpawnBonus, profile_.pressure * InsightBonus),
+            18, 224, 548, ink);
+        label(std::format("每重多引來 {}% 散兵，悟性倍率加 {} 個百分點。追兵從前方截路，不掉物品。已開重數可免費調整或關閉。",
+            SpawnBonus, InsightBonus), 16, 148, 604, muted, 747, 2, 4);
     }
 };
 
@@ -555,13 +615,19 @@ private:
         }
         for (int i = 0; i < id(Art::Count); ++i)
         {
-            const auto box = UiGeometry::gridCell({594,111,588,470},i,3,4,{8,8});
+            const auto box = UiGeometry::gridCell({594,111,588,470},i,4,4,{8,8});
             const auto& art = Arts[i];
+            const auto need = taughtBy(Art(i));
+            if (!profile_.studies().allows(need))
+            {
+                recipes_[i] = addHint(*this, box, content_.move(Art(i)).Name, unlockHint(need), muted, art.description);
+                continue;
+            }
             const auto& inner = content_.inner(art.pair);
             recipes_[i] = addHint(*this, box, art.ultimate, art.bonus, gold,
                 std::format("{} {} 重配{}   ·   查看分支", content_.move(Art(i)).Name, mastery(), inner.Name));
             recipes_[i]->onClick([this,i](UiFlow ui) {
-                return inspectRecipe(ui, content_, Art(i), mastery(), profile_.legacy.knows(secretFor(Art(i))));
+                return inspectRecipe(ui, content_, Art(i), mastery(), profile_.legacy.knows(secretFor(Art(i))), profile_.studies());
             });
         }
         addHint(*this, {98,607,844,48}, "操作", "手把左搖桿移動，南鍵輕功，北鍵行裝，開始鍵暫停，返回鍵開圖。", context,
@@ -572,12 +638,12 @@ private:
     {
         label("破卷之道", 28, 98, 63, gold);
         label("絕學圖譜", 25, 595, 66, gold);
-        label(std::format("{} 重武學配一重內功，立即領悟絕學", mastery()), 16, 800, 73, muted);
+        label(std::format("三重可習合招，{} 重配任一相合內功即成絕學", mastery()), 16, 786, 73, muted);
         constexpr std::array marks{Icon::Sword, Icon::Duel, Icon::Map, Icon::Cultivation};
         constexpr std::array rules{
             "自動出招，拾玉露升級。武學三重選分支，四、九、十五級選特質。",
             "每 45 秒強敵來襲，擊敗夢主破卷。輕功穿過敵人、暗器或重擊可借招，按 Q 還招。",
-            "循青色圖記取回山河圖，按 M 尋路。解開本境隱聞，再入無名祠習祕傳。",
+            "訪武學碑與蓮池，回書案取山河圖，按 M 尋路。解開隱聞後入無名祠習祕傳。",
             "取回歸雁令後，按 I 寄回行裝。戰敗仍可帶回，破卷還能多帶一件。"
         };
         panel(98,111,470,236,Slate);
@@ -605,9 +671,21 @@ private:
             const int cx = int(box.center().x);
             panel(box, Slate);
             controlSurface(box, recipes_[i]->interaction());
-            asset("chess-magic-icons", content_.move(Art(i)).IconID, {cx-58, box.y+7, 40,40});
-            asset("chess-magic-icons", content_.inner(art.pair).IconID, {cx+18, box.y+7, 40,40});
-            symbol(Icon::Link, {cx-9,box.y+18,18,18}, muted);
+            const auto need = taughtBy(Art(i));
+            if (!profile_.studies().allows(need))
+            {
+                symbol(Icon::Lock, {cx-14,box.y+13,28,28}, muted);
+                centered(content_.move(Art(i)).Name, 16, {box.x,box.y+49,box.w,24}, ink);
+                centered(unlockHint(need), 16, {box.x,box.y+75,box.w,24}, context);
+                continue;
+            }
+            const auto& harmony = Harmonies[i];
+            const bool both = profile_.studies().allows(harmony.need);
+            const int left = cx - (both ? 62 : 46);
+            asset("chess-magic-icons", content_.move(Art(i)).IconID, {left, box.y+8, 36,36});
+            symbol(Icon::Link, {left+38,box.y+18,16,16}, muted);
+            asset("chess-magic-icons", content_.inner(art.pair).IconID, {left+56, box.y+8, 36,36});
+            if (both) asset("chess-magic-icons", content_.inner(harmony.inner).IconID, {left+92,box.y+8,36,36});
             centered(content_.move(Art(i)).Name, 16, {box.x,box.y+49,box.w,24}, ink);
             centered(art.ultimate, 19, {box.x,box.y+74,box.w,26}, gold);
         }
@@ -669,12 +747,37 @@ private:
         const auto& f = game_.fight();
         const auto stage = id(f.expedition.stage);
         const auto& journey = reward_.journey;
+        const auto& before = f.expedition.studies;
+        const auto after = profile_.studies();
+        const auto factions = Territories[stage].factions();
+        for (int i = 0; i < int(factions.size()); ++i)
+            if (reward_.newCourts & (1 << i))
+                gains_.push_back({Icon::Flag, Sects[id(factions[i])].name,
+                    std::format("初破{}  ·  本境 {}/3", siteName(Territories[stage].court(factions[i])),
+                        std::popcount(unsigned(profile_.stages[stage].courts))), positive});
+        for (int i = 1; i < id(Stage::Count); ++i)
+            if (!before.stages[i] && after.stages[i])
+                gains_.push_back({Icon::Mountain, Stages[i].name, "開啟新秘境", gold});
+        for (int i = 0; i < id(Art::Count); ++i)
+        {
+            const auto need = taughtBy(Art(i));
+            const auto& harmony = Harmonies[i];
+            if (!after.allows(need)) continue;
+            if (!before.allows(need))
+                gains_.push_back({Icon::Sword, content.move(Art(i)).Name, "新武學加入修習選項", context});
+            if ((!before.allows(need) || !before.allows(harmony.need)) && after.allows(harmony.need))
+                gains_.push_back({Icon::Link, harmony.name,
+                    std::format("{} ＋ {}", content.move(Art(i)).Name, content.inner(harmony.inner).Name), exclusive});
+        }
         for (int i = 0; i < id(Artifact::Count); ++i)
             if (journey.artifacts & (1 << i))
                 gains_.push_back({Icon::Spark, Artifacts[i].name,Artifacts[i].effect,context,content.item(Artifacts[i].icon).iconId});
         if (journey.secret)
+        {
+            const auto arts = secretArts(Stage(stage));
             gains_.push_back({Icon::Ultimate,Secrets[stage].name,
-                std::format("祕傳  {}、{}   +50",Forms[stage][2].name,Forms[stage+id(Stage::Count)][2].name),exclusive});
+                std::format("祕傳  {}、{}   +50",Forms[id(arts[0])][2].name, Forms[id(arts[1])][2].name),exclusive});
+        }
         for (int i = 0; i < id(Deed::Count); ++i)
         {
             if (!(journey.deeds & (1 << i))) continue;
@@ -684,6 +787,12 @@ private:
                 std::format("解鎖珍寶  {}   +{}",item.name,DeedReward),exclusive,item.iconId});
         }
         if (reward_.newPage) gains_.push_back({Icon::Book,Pages[stage].name,"殘卷已尋回",context});
+        const int collected = profile_.legacy.collected();
+        const int previous = f.expedition.legacy.collected();
+        for (const auto& pair : Pairings)
+            if (!pair.unlocked(previous) && pair.unlocked(collected))
+                gains_.push_back({Icon::Link, pair.name, std::format("混搭  {} ＋ {}",
+                    Equipment[id(pair.first)].item, Equipment[id(pair.second)].item), exclusive});
         for (int i = 0; i < id(Gear::Count); ++i)
         {
             const int rank = journey.returned[i];
@@ -768,6 +877,10 @@ std::uint32_t newSeed()
 UiTask<> run(UiFlow& ui)
 {
     Engine::getInstance()->setWindowTitle("群俠劫 SWARM");
+#ifdef __EMSCRIPTEN__
+    // SWARM goes straight to its loading screen and never opens TitleScene.
+    EM_ASM({ Module._onFirstCanvasFrame?.(); });
+#endif
     Audio::getInstance()->playMusic(16);
     auto profile = loadProfile(profilePath());
     if (!profile)
@@ -855,7 +968,9 @@ UiTask<> run(UiFlow& ui)
                 const int choice = co_await ui.run(training);
                 if (choice < 0) break;
                 auto candidate = *profile;
-                if (!candidate.train(Perk(choice))) continue;
+                const bool changed = choice < id(Perk::Count) ? candidate.train(Perk(choice)) :
+                    candidate.changePressure(choice - id(Perk::Count));
+                if (!changed) continue;
                 if (persist(candidate)) *profile = candidate;
                 else co_await showChessMessage(ui, "無法儲存進度，未扣除悟性。", 22);
             }
@@ -869,6 +984,7 @@ UiTask<> run(UiFlow& ui)
             continue;
         }
 
+        start.pressure = profile->pressure;
         start.seed = newSeed();
         start.page = profile->selectedPage();
         Assets assets;
@@ -878,12 +994,13 @@ UiTask<> run(UiFlow& ui)
             assets.prepare(loads, *content, start);
             co_await ScenePreloader::finishLoading(ui, loads, "正在召集群俠…",
                 std::format("{}。{}", Stages[id(start.stage)].danger, profile->legacy.owns(Artifact::Map) ?
-                    "循燈入門，或點選小地圖追蹤奇遇。" : "循青色圖記尋回山河圖，開啟小地圖。"));
+                    "循燈入門，或點選小地圖追蹤奇遇。" : "依右上箭頭訪武學碑與蓮池，再回書案取圖。"));
             if (!loads.complete()) continue;
         }
         for (;;)
         {
             start.legacy = profile->legacy;
+            start.studies = profile->studies();
             Game game(start, profile->perks, *content, links);
             co_await play(ui, game, assets, budget);
             const auto reward = profile->settle(start, game.outcome(), game.fight().record);

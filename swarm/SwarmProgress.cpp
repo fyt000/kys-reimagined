@@ -16,20 +16,55 @@ struct ProfileReadOptions : glz::opts
 constexpr ProfileReadOptions ReadOptions{glz::opts{.error_on_missing_keys = true}};
 }
 
-// Only the first edition of a painting lacked the collection. Read that
-// exact shape so a damaged current save cannot silently lose its equipment.
-struct OriginalProfile
+// The first two editions had exactly six stages. Only the second included
+// the collection. Do not accept a truncated current file as an earlier one.
+struct OldStage
+{
+    int bestKills{}, bestSeconds{}, victories{}, bestTier{};
+    bool page{};
+};
+struct OldProfile
 {
     int version{}, insight{}, runs{}, victories{}, equipped{};
-    Table<Stage, StageRecord> stages;
+    std::array<OldStage, 6> stages;
     Table<Perk, int> perks;
     Table<Feat, int> feats;
+    std::optional<glz::raw_json_view> legacy = glz::raw_json_view{};
 };
 
 bool Profile::unlocked(Hero hero) const
 {
     const auto required = Heroes[id(hero)].requirement;
     return required == Feat::Count || achieved(required);
+}
+
+bool Profile::unlocked(Stage stage) const
+{
+    if (stage == Stage::Bamboo) return true;
+    const auto& here = stages[id(stage)];
+    const auto& previous = stages[id(stage)-1];
+    return here.bestSeconds || here.bestKills || here.victories || here.page || here.courts
+        || previous.victories || previous.courts == 7;
+}
+
+Studies Profile::studies() const
+{
+    Studies result;
+    for (int i = 0; i < id(Hero::Count); ++i) result.heroes[i] = unlocked(Hero(i));
+    for (int i = 0; i < id(Stage::Count); ++i) result.stages[i] = unlocked(Stage(i));
+    return result;
+}
+
+bool Profile::changePressure(int rank)
+{
+    if (rank < 0 || rank > PressureMax || rank > pressureLimit + 1) return false;
+    if (rank > pressureLimit)
+    {
+        if (!runs || insight < price(pressureLimit)) return false;
+        insight -= price(pressureLimit++);
+    }
+    pressure = rank;
+    return true;
 }
 
 int Profile::pageCount() const
@@ -53,6 +88,9 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
     auto& stage = stages[id(expedition.stage)];
     reward.newPage = record.recovered && !stage.page;
     stage.page |= record.recovered;
+    const int cleared = int(record.finds.wonDrum) | (int(record.finds.wonSword) << 1) | (int(record.finds.wonBell) << 2);
+    reward.newCourts = cleared & ~stage.courts;
+    stage.courts |= cleared;
     stage.bestKills = std::max(stage.bestKills, record.kills);
     stage.bestSeconds = std::max(stage.bestSeconds, record.seconds);
     const bool won = outcome == Outcome::Victory;
@@ -66,7 +104,7 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
     const int earnings = std::min(500, record.kills) / 20 + std::max(0, record.kills - 500) / 110
         + record.seconds / 8 + record.sites * 2 + record.treasure
         + record.trials * 5 + record.champions * 8 + (won ? 40 + id(expedition.stage) * 6 : 0);
-    reward.base = earnings * Tiers[id(expedition.tier)].reward / (outcome == Outcome::Retreat ? 200 : 100);
+    reward.base = earnings * expedition.rewardRate() / (outcome == Outcome::Retreat ? 200 : 100);
 
     const auto advance = [&](Feat feat, int amount) {
         if (achieved(feat)) return;
@@ -99,7 +137,8 @@ Reward Profile::settle(const Expedition& expedition, Outcome outcome, const Reco
 bool Profile::valid() const
 {
     const auto counter = [](int n) { return n >= 0 && n <= 1'000'000'000; };
-    if (version != 2 || !legacy.valid() || !counter(insight) || !counter(runs) || victories < 0 || victories > runs) return false;
+    if (version != 3 || !legacy.valid() || !counter(insight) || !counter(runs) || victories < 0 || victories > runs) return false;
+    if (pressure < 0 || pressure > pressureLimit || pressureLimit > PressureMax) return false;
     if (equipped != -1 && (equipped < 0 || equipped >= id(Stage::Count) || !stages[equipped].page)) return false;
     for (int rank : perks)
         if (rank < 0 || rank > PerkMax) return false;
@@ -109,7 +148,7 @@ bool Profile::valid() const
     for (const auto& stage : stages)
     {
         if (!counter(stage.bestKills) || !counter(stage.bestSeconds) || !counter(stage.victories)
-            || stage.bestTier < -1 || stage.bestTier >= id(Tier::Count)
+            || stage.courts < 0 || stage.courts > 7 || stage.bestTier < -1 || stage.bestTier >= id(Tier::Count)
             || (stage.bestTier == -1) != (stage.victories == 0)) return false;
         wins += stage.victories;
     }
@@ -131,16 +170,31 @@ std::optional<Profile> loadProfile(const std::filesystem::path& path)
         for (auto& stage : value.stages) stage.bestKills = -1;
     };
     prepare(profile);
-    profile.legacy.ranks.fill(-1);
-    profile.legacy.worn.fill(-2);
-    profile.legacy.stories.fill({-1, -1});
+    const auto prepareCollection = [](Legacy& legacy) {
+        legacy.ranks.fill(-1);
+        legacy.worn.fill(-2);
+        legacy.stories.fill({-1, -1});
+    };
+    prepareCollection(profile.legacy);
     if (glz::read<ReadOptions>(profile, data))
     {
-        OriginalProfile original;
+        OldProfile original;
         prepare(original);
-        if (glz::read<ReadOptions>(original, data) || original.version != 1) return std::nullopt;
-        profile = {2, original.insight, original.runs, original.victories, original.equipped,
-            original.stages, original.perks, original.feats, {}};
+        if (glz::read<ReadOptions>(original, data) || !original.legacy ||
+            (original.version != 1 && original.version != 2))
+            return std::nullopt;
+        profile = {.insight = original.insight, .runs = original.runs, .victories = original.victories,
+            .equipped = original.equipped, .perks = original.perks, .feats = original.feats};
+        if (original.version == 2)
+        {
+            prepareCollection(profile.legacy);
+            if (glz::read<ReadOptions>(profile.legacy, original.legacy->str)
+                || profile.legacy.secrets >= (1 << original.stages.size())) return std::nullopt;
+        }
+        else if (!original.legacy->str.empty()) return std::nullopt;
+        std::ranges::transform(original.stages, profile.stages.begin(), [](OldStage old) {
+            return StageRecord{old.bestKills, old.bestSeconds, old.victories, old.bestTier, old.page};
+        });
     }
     if (!profile.valid()) return std::nullopt;
     return profile;

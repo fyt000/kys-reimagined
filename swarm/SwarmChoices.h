@@ -16,6 +16,8 @@ struct GearComparison
     int piecesBefore{};
     int piecesAfter{};
     int lostThreshold{};
+    Pairing lostPair = Pairing::Count;
+    Pairing gainedPair = Pairing::Count;
 
     bool upgrade() const { return current.gear == offered.gear; }
     bool activates() const { return piecesAfter >= 2 && piecesAfter > piecesBefore; }

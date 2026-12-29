@@ -95,7 +95,7 @@ Game::Game(Expedition expedition, const Table<Perk, int>& perks, const Catalog& 
 int Game::experienceNeeded() const
 {
     const int level = fight_.player.level;
-    return 3 + level * 2 + (level * level * (level + 8)) / 65;
+    return 9 + level * 3 + (level * level * (level + 8)) / 48;
 }
 
 const Enemy* Game::duel() const
@@ -132,8 +132,11 @@ Opponent Game::opponent(const Enemy* current) const
 void Game::notify(Notice notice, Sect sect)
 {
     assert((notice >= Notice::Ambush) == (sect != Sect::Count));
-    // Collecting the guardian's chest can open a choice on the very same frame as the recovery.
-    if (this->notice() == Notice::Page && (notice == Notice::Treasure || notice == Notice::Bank
+    // A chest or trial can open a choice on the very same frame as a discovery.
+    const auto current = this->notice();
+    const bool discovery = current == Notice::Page || current == Notice::ArtifactClue ||
+        current == Notice::Map || current == Notice::Courier || current == Notice::Compass;
+    if (discovery && (notice == Notice::Treasure || notice == Notice::Bank
         || notice == Notice::Power || notice == Notice::Rest || notice == Notice::Mastery)) return;
     notice_ = notice;
     announced_ = sect;
@@ -147,10 +150,20 @@ bool Game::owns(Artifact item) const
 
 void Game::discover(Artifact item)
 {
-    if (owns(item)) return;
+    assert(fight_.expedition.legacy.nextArtifact() == item && !owns(item));
     fight_.record.finds.artifacts |= 1 << id(item);
     fight_.playerCue(BattleCommonVfx::CuePositive);
     notify(item == Artifact::Map ? Notice::Map : item == Artifact::Seal ? Notice::Courier : Notice::Compass);
+}
+
+bool Game::canVisitPost() const
+{
+    const auto& legacy = fight_.expedition.legacy;
+    if (legacy.owns(Artifact::Seal)) return true;
+    if (legacy.nextArtifact() != Artifact::Seal) return false;
+    for (int i = 0; i < id(Slot::Count); ++i)
+        if (fight_.build.worn(Slot(i)).rank >= 2) return true;
+    return false;
 }
 
 int Game::progress(Quest quest) const
@@ -248,16 +261,18 @@ void Game::visit(Source source)
         notify(Notice::Keeper);
         return;
     case Source::Spring:
-        if (std::exchange(rested_, true))
+        if (f.world.springsVisited() > 1)
         {
             f.medicine(f.build.stats().life / 4);
             absorb();
             notify(Notice::Rest);
             return;
         }
+        if (!owns(Artifact::Map)) notify(Notice::ArtifactClue);
         break;
     case Source::Stele:
-        if (!f.world.scroll().visited) notify(Notice::Clue);
+        if (!owns(Artifact::Map)) notify(Notice::ArtifactClue);
+        else if (!f.world.scroll().visited) notify(Notice::Clue);
         break;
     default: break;
     }
@@ -268,26 +283,30 @@ void Game::decide()
 {
     auto& f = fight_;
     auto& player = f.player;
-    if (player.xp >= experienceNeeded())
+    // Keep excess jade in the bar. Picking up a whole field should still
+    // leave time to try each technique before the next automatic choice.
+    const bool ready = f.frame >= nextReward_;
+    if (!levelWait() && player.xp >= experienceNeeded())
     {
         player.xp -= experienceNeeded();
         ++player.level;
-        f.restore(2);
+        nextLevel_ = f.frame + ticks(player.level < 5 ? 12.f : player.level < 12 ? 8.f : 6.f);
+        f.restore(1);
         const auto row = std::ranges::find(TraitLevels, player.level);
         offer_ = row == TraitLevels.end() ? f.build.draw(f.random, Source::Level) :
             f.build.traitChoice(f.random, int(row - TraitLevels.begin()));
     }
-    else if (pendingEquipment_)
+    else if (ready && pendingEquipment_)
     {
         --pendingEquipment_;
         offer_ = f.build.equipment(f.random, Source::Arsenal, grade());
     }
-    else if (pendingChests_)
+    else if (ready && pendingChests_)
     {
         --pendingChests_;
         offer_ = f.build.draw(f.random, Source::Chest);
     }
-    else if (const auto found = f.world.visit(player.position, trial_.remaining > 0))
+    else if (const auto found = f.world.visit(player.position, trial_.remaining > 0, !canVisitPost()))
         visit(*found);
     // A full category would only yield the same three generic fallback cards every time.
     if (offer_ && offer_->cards.front().gift == Gift::Power)
@@ -320,6 +339,7 @@ bool Game::passEquipment()
     offer_.reset();
     fight_.record.treasure += 8;
     if (notice() != Notice::ShrineFound) notify(Notice::Bank);
+    nextReward_ = fight_.frame + RewardInterval;
     decide();
     return true;
 }
@@ -359,6 +379,7 @@ void Game::choose(int card)
     finds.elements = f.build.evolved(Art::Frost) && f.build.evolved(Art::Flames);
     f.record.relics = f.build.relicCount();
     f.player.unit->invincible = std::max(f.player.unit->invincible, ticks(.42f));
+    nextReward_ = f.frame + RewardInterval;
     if (choice.gift == Gift::Technique)
     {
         const Art art = Art(choice.key);
@@ -418,7 +439,7 @@ Pointf Game::spawnPoint(float angle, float distance) const
     return player + offset;
 }
 
-void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post)
+void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post, bool pursuer)
 {
     auto& f = fight_;
     // Even a saturated field has room for all scheduled fights and an active trial.
@@ -434,18 +455,18 @@ void Game::spawn(Kind kind, Pointf position, Sect sect, Posting post)
     const float progress = std::min(1.f, float(f.frame) / ticks(float(bossTime())));
     const bool boss = kind == Kind::Boss;
     const float strength = tier.health * (1.f + stage * .055f);
-    const float base = 16.f + progress * 40.f + progress * progress * (56.f + 32 * id(f.expedition.tier));
-    const float health = boss ? 8200.f + stage * 780.f :
-        kind == Kind::Champion ? 435.f + 3620.f*progress*progress + 975.f*progress : base * type.health;
+    const float base = 19.f + progress * 54.f + progress * progress * (84.f + 36 * id(f.expedition.tier));
+    const float health = boss ? 11500.f + stage * 1400.f :
+        kind == Kind::Champion ? 520.f + 4800.f*progress*progress + 1200.f*progress : base * type.health;
     const int hp = int(strength * health);
-    const float pace = (77 + progress * 52.f + stage * 3) * tier.speed * type.speed;
+    const float pace = (87 + progress * 65.f + stage * 3) * tier.speed * type.speed;
     const int power = std::max(1, int((type.power + stage + progress * 6) * tier.damage));
     const int serial = ++nextSerial_;
     const auto look = boss ? f.catalog.bosses[stage] : roster_.draw(sect, kind, f.random, post.captain == serial);
     f.world.resolve(position, type.size, {});
     f.spawn({.position = position, .serial = serial, .kind = kind,
         .radius = type.size, .speed = pace, .power = power,
-        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .sect = sect, .post = post}, hp, look);
+        .cooldown = kind == Kind::Champion ? 48 : 45 + serial % 75, .sect = sect, .post = post, .pursuer = pursuer}, hp, look);
 }
 
 void Game::squad(Sect sect, Pointf position, int count, Squad ranks, const Room* hall)
@@ -611,16 +632,26 @@ void Game::battleEvents()
     }
     const float surge = f.frame < ambushUntil_ || trial_.remaining ? 1.8f : 1.f;
     const float pressure = bossArrived() ? .7f : 1.f;
-    const float perSecond = (3.8f + 13 * progress + 10 * progress * progress) * Tiers[tier].density;
+    const float perSecond = (4.4f + 17 * progress + 13 * progress * progress) * Tiers[tier].density;
     spawnCredit_ += perSecond * pressure * surge / TickRate;
     while (spawnCredit_ >= 1)
     {
         --spawnCredit_;
         const auto sect = reinforcements(f.expedition, f.record.seconds, roll(100));
         const auto kind = recruit(sect, roll(100), progress);
-        const float bearing = angle();
+        const float bearing = f.frame > ticks(20) && roll(4) == 0 ?
+            float(f.player.heading.getAngle()) + (roll(121)-60)*.012f : angle();
         const float distance = std::lerp(562.f, 830.f, std::min(1.f, f.frame / float(ticks(6))));
         spawn(kind, spawnPoint(bearing, distance + roll(160)), sect);
+        // Extra pursuers cut off the escape route. They count toward kills and settlement
+        // but never supply jade, medicine or chests that would accelerate the build.
+        pressureCredit_ += SpawnBonus * f.expedition.pressure;
+        if (pressureCredit_ >= 100)
+        {
+            pressureCredit_ -= 100;
+            const float ahead = float(f.player.heading.getAngle()) + (roll(161)-80)*.013f;
+            spawn(recruit(sect, roll(100), progress), spawnPoint(ahead, 550.f + roll(170)), sect, {}, true);
+        }
     }
 }
 
@@ -688,6 +719,27 @@ void Game::signature(const Enemy& boss, Pointf aim)
                 f.shoot(origin + across * (side * 504) + forward * (i * 54 + 114),
                     across * (-side * (226 + phase * 25)) + forward * (side * 22), power);
             }
+        break;
+    case Stage::Pass:
+        // A staggered cavalry charge splits around a moving safe lane.
+        for (int side : {-1, 1})
+            for (int row = -3; row <= 3; ++row)
+            {
+                if (row == (bossPattern_ % 3) - 1) continue;
+                const auto mark = origin + forward * (row * 108.f) + across * (side * 115.f);
+                f.hazard(mark, 69, 53 + side*12 + row*3, power);
+                if (row % 2 == 0)
+                    spawn(Kind::Rider, spawnPoint(float(aim.getAngle()) + side*1.57f + row*.24f, 495), Territories[id(Stage::Pass)].home);
+            }
+        break;
+    case Stage::Temple:
+        for (int ring = 3; ring > 0; --ring)
+            for (int i = 1; i < 6; ++i)
+            {
+                const float angle = Tau * (i + bossPattern_ + ring*.5f) / 6;
+                f.hazard(origin + polar(angle) * (ring * 102.f), 81, 54 + (3-ring)*24, power);
+            }
+        f.hazard(origin, 85, 126, power);
         break;
     case Stage::Count: std::unreachable();
     }
@@ -923,7 +975,7 @@ void Game::fatalities()
         if (e.captain()) fallenCaptain = e.serial;
         ++f.record.kills;
         f.knockAway(e);
-        if (e.kind != Kind::Echo || e.serial % 4 == 0)
+        if (!e.pursuer && (e.kind != Kind::Echo || e.serial % 4 == 0))
             f.drop(e.position, Loot::Jade, e.strong() ? 16 : e.kind == Kind::Guard ? 3 : 1);
         if (e.kind == Kind::Boss)
         {
@@ -952,7 +1004,7 @@ void Game::fatalities()
         if (f.build.has(Relic::Signet) && f.record.kills % 40 == 0) ++waves;
         if (f.build.has(Relic::Blade) && f.record.kills % 20 == 0) f.restore(3);
         if (f.build.has(Relic::Fire) && f.record.kills % 5 == 0) explosions_.push_back(e.position);
-        if (e.kind == Kind::Echo || e.kind == Kind::Champion || e.kind == Kind::Duelist) continue;
+        if (e.pursuer || e.kind == Kind::Echo || e.kind == Kind::Champion || e.kind == Kind::Duelist) continue;
         const int roll = f.random.nextInt(ChessRngStream::Shop, 10000);
         if (e.strong() || roll < 10 * f.build.stats().fortune) f.drop(e.position, Loot::Chest, 1);
         else if (roll < 29) f.drop(e.position, Loot::Magnet, 1);
@@ -1073,10 +1125,13 @@ void Game::updateTrial()
         auto& finds = f.record.finds;
         if (trial_.source == Source::Drum) finds.wonDrum = true;
         if (trial_.source == Source::Sword) finds.wonSword = true;
-        if (trial_.source == Source::Bell)
+        if (trial_.source == Source::Bell) finds.wonBell = true;
+        if (f.expedition.stage == Stage::Pass && trial_.source == Source::Bell) legendProgress_ = f.returns;
+        if (trial_.source != Source::Sword && f.expedition.legacy.nextArtifact() == Artifact::Compass &&
+            !owns(Artifact::Compass))
         {
-            finds.wonBell = true;
-            discover(Artifact::Compass);
+            if (finds.wonDrum && finds.wonBell) discover(Artifact::Compass);
+            else notify(Notice::ArtifactClue);
         }
         ++pendingChests_;
         absorb();
@@ -1118,6 +1173,8 @@ void Game::checkLegend()
         break;
     case Stage::Sanctum: solved = legendProgress_ >= ticks(3); break;
     case Stage::Palace: solved = f.record.recovered && f.record.evolved >= 2; break;
+    case Stage::Pass: solved = legendProgress_ >= 3; break;
+    case Stage::Temple: solved = f.record.finds.wonDrum && f.record.finds.wonSword && f.record.finds.wonBell; break;
     case Stage::Count: std::unreachable();
     }
     if (!solved) return;

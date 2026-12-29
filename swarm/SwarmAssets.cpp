@@ -75,6 +75,17 @@ constexpr Table<Stage, Theme> Themes{{
         {palace(Palace::kLantern), palace(Palace::kBrazier), palace(Palace::kWeaponRackSe), palace(Palace::kWeaponRackSw)},
         {157, 167, 197, 255}, {255, 221, 148, 180}, palace(Palace::kGroundCarpetBase), {204, 172, 165, 255},
         {palace(Palace::kLantern), palace(Palace::kLantern), palace(Palace::kMarbleTable2x2)}},
+    {BiomeThemeOverride::SongshanAutumn, nature(Nature::kGroundDirtBase),
+        {nature(Nature::kBoulderGrey), sect(SectArt::kWarBanner), nature(Nature::kTreeMaple), sect(SectArt::kWarBannerFlip)},
+        {nature(Nature::kDecalPebbles), palace(Palace::kBrazier), nature(Nature::kDecalFallenLeaves), nature(Nature::kTallGrass)},
+        {223, 175, 133, 255}, {255, 208, 131, 200}, sect(SectArt::kGroundLoamBase), {223, 192, 151, 213},
+        {palace(Palace::kWeaponRackSe), palace(Palace::kWeaponRackSw), hub(Hub::kSnowCampfire)}},
+    {BiomeThemeOverride::JiangnanRiverside, sect(SectArt::kGroundBluestoneBase),
+        {nature(Nature::kTreeCypress), sect(SectArt::kBronzeCauldron), sect(SectArt::kTreeGinkgoFlip), hub(Hub::kMoonPine)},
+        {nature(Nature::kDecalFallenLeaves), sect(SectArt::kMeditationCushion),
+            nature(Nature::kDecalFallenLeaves), sect(SectArt::kTrainingDummy)},
+        {162, 187, 195, 255}, {250, 209, 141, 185}, sect(SectArt::kGroundTempleStoneBase), {247, 227, 189, 246},
+        {palace(Palace::kStoneLionSe), palace(Palace::kStoneLionSw), hub(Hub::kSectGongStand)}},
 }};
 
 std::set<int> selectFighter(Fighter& fighter, TextureGroup* group)
@@ -290,7 +301,7 @@ void Assets::prepare(LoadQueue& queue, const Catalog& content, Expedition expedi
                 return ids;
             });
     };
-    constexpr Table<Stage, int> incoming{309, 461, 249, 309, 309, 461};
+    constexpr Table<Stage, int> incoming{309, 461, 249, 309, 309, 461, 249, 309};
     technique(incoming[id(stage_)], hostile_);
     std::set<int> sounds{1, 12};
     const auto magicLook = [&](const ChessMagicDefinition& magic, Technique& look, bool wave) {

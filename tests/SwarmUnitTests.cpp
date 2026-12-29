@@ -545,6 +545,29 @@ TEST_CASE("A fallen Swarm enemy flies along the impact, lands, lingers and fades
     CHECK(f.crowd.enemies.empty());
 }
 
+TEST_CASE("The first Swarm lesson and rerolls stay within the seven introductory arts", "[swarm][build]")
+{
+    KysChess::ChessRunRandom rng(91);
+    for (const auto hero : {Hero::Wanderer, Hero::Swordsman})
+    {
+        Build build(hero, {});
+        CHECK(build.opening());
+        auto offer = build.draw(rng, Source::Level);
+        for (;;)
+        {
+            for (const auto card : offer.cards)
+            {
+                CHECK(card.gift == Gift::Technique);
+                CHECK(card.key <= id(Art::Frost));
+            }
+            if (!build.canReroll(offer)) break;
+            build.reroll(rng, offer);
+        }
+        build.take({Gift::Inner, id(InnerSkill::Force)});
+        CHECK_FALSE(build.opening());
+    }
+}
+
 TEST_CASE("Swarm draws never overflow slots, offer duplicates or sell a useless reroll", "[swarm]")
 {
     KysChess::ChessRunRandom rng(99);
@@ -733,6 +756,7 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     SECTION("The bamboo counter fires only on landing and does not inflate sword statistics")
     {
         Combat f({.page = Stage::Bamboo}, {}, testCatalog());
+        f.player.cooldown.fill(10);
         f.crowd.enemies.push_back(dummy(f, 1, {70, 0}));
         f.crowd.index({});
         f.advance();
@@ -757,13 +781,14 @@ TEST_CASE("Swarm manuscripts change actions independently of the equipped martia
     }
     SECTION("The summit page adds three pierces to normal attacks")
     {
-        Combat base({}, {}, testCatalog()), page({.page = Stage::Summit}, {}, testCatalog());
+        Combat base({.hero = Hero::Swordsman}, {}, testCatalog()),
+            page({.hero = Hero::Swordsman, .page = Stage::Summit}, {}, testCatalog());
         for (auto* f : {&base, &page})
         {
             f->crowd.enemies.push_back(dummy(*f, 1, {160, 0}));
             f->crowd.index({});
             f->advance();
-            REQUIRE(f->missiles.size() == 1);
+            REQUIRE(f->missiles.size() == 2);
         }
         CHECK(page.missiles.front().pierce == base.missiles.front().pierce + 3);
     }
@@ -1021,7 +1046,7 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
     const auto& f = game.fight();
     std::set<int> phases, arrivals;
     std::set<ChampionStyle> styles;
-    while (game.outcome() == Outcome::Playing && f.frame < ticks(250))
+    while (game.outcome() == Outcome::Playing && f.frame < ticks(float(game.bossTime()+90)))
     {
         const auto* opponent = game.duel();
         if (opponent && opponent->kind == Kind::Boss) phases.insert(opponent->phase);
@@ -1040,7 +1065,7 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
     CHECK(f.returns > 0);
     CHECK(arrivals == std::set<int>{45, 90, 135});
     CHECK(styles.size() == id(ChampionStyle::Count));
-    CHECK(f.record.champions == 3);
+    CHECK(f.record.champions == (game.bossTime()-ChampionCutoff)/ChampionInterval);
     CHECK(phases.size() == 3);
     CHECK(game.outcome() == Outcome::Victory);
     CHECK(f.record.seconds >= game.bossTime());
@@ -1049,7 +1074,174 @@ TEST_CASE("A full Swarm run reaches all boss phases and wins through normal inpu
     auto less = f.record;
     less.champions = 0;
     const auto reward = Profile{}.settle(f.expedition, game.outcome(), f.record);
-    CHECK(reward.base == Profile{}.settle(f.expedition, game.outcome(), less).base + 24);
+    CHECK(reward.base == Profile{}.settle(f.expedition, game.outcome(), less).base + 8*f.record.champions);
+}
+
+TEST_CASE("Swarm pressure costs insight only when opening a new rank", "[swarm][pressure]")
+{
+    Profile profile{.insight = 1000};
+    CHECK_FALSE(profile.changePressure(1));
+    profile.runs = 1;
+    CHECK_FALSE(profile.changePressure(-1));
+    CHECK_FALSE(profile.changePressure(2));
+    profile.insight = Profile::price(0)-1;
+    CHECK_FALSE(profile.changePressure(1));
+    CHECK(profile.pressureLimit == 0);
+    for (int i = 0; i < PressureMax; ++i)
+    {
+        profile.insight = Profile::price(i);
+        REQUIRE(profile.changePressure(i+1));
+        CHECK(profile.insight == 0);
+        CHECK(profile.pressureLimit == i+1);
+        CHECK(profile.changePressure(0));
+        CHECK(profile.changePressure(i+1));
+        CHECK(profile.valid());
+    }
+    CHECK_FALSE(profile.changePressure(PressureMax+1));
+    CHECK(profile.pressure == PressureMax);
+    const Record record{.treasure = 100};
+    const auto extra = profile.settle({.pressure = profile.pressure}, Outcome::Defeat, record);
+    CHECK(extra.base == Profile{}.settle({}, Outcome::Defeat, record).base + PressureMax * InsightBonus);
+}
+
+TEST_CASE("Swarm pressure adds pursuers without extra jade or chest rolls", "[swarm][pressure]")
+{
+    const auto inspect = [](int pressure) {
+        Game game({.seed = 42, .pressure = pressure}, {}, testCatalog());
+        auto& f = const_cast<Combat&>(game.fight());
+        const int initial = int(f.crowd.enemies.size());
+        for (int i = 0; i < ticks(2); ++i) game.tick({});
+        const int extra = int(std::ranges::count(f.crowd.enemies, true, &Enemy::pursuer));
+        const int ordinary = int(f.crowd.enemies.size()) - initial - extra;
+        CHECK(extra == ordinary * pressure * SpawnBonus / 100);
+        for (auto& enemy : f.crowd.enemies)
+            if (enemy.pursuer) enemy.unit->vitals.hp = 0;
+        game.tick({});
+        CHECK(f.record.kills == extra);
+        CHECK(f.loot.empty());
+        return int(f.crowd.enemies.size()) + extra;
+    };
+    CHECK(inspect(PressureMax) > inspect(0));
+}
+
+TEST_CASE("Swarm stages open through three distinct courts or victory, and unlock new studies", "[swarm][progress]")
+{
+    Profile profile;
+    CHECK_FALSE(profile.unlocked(Stage::Peach));
+    const auto first = profile.studies();
+    Record record;
+    record.finds.wonSword = true;
+    CHECK(profile.settle({}, Outcome::Defeat, record).newCourts == 2);
+    for (int i = 0; i < 2; ++i) CHECK(profile.settle({}, Outcome::Defeat, record).newCourts == 0);
+    CHECK_FALSE(profile.unlocked(Stage::Peach));
+    record = {};
+    record.finds.wonBell = true;
+    profile.settle({}, Outcome::Retreat, record);
+    CHECK_FALSE(profile.unlocked(Stage::Peach));
+    record = {};
+    record.finds.wonDrum = true;
+    profile.settle({}, Outcome::Defeat, record);
+    REQUIRE(profile.unlocked(Stage::Peach));
+    CHECK(profile.stages[0].victories == 0);
+    CHECK_FALSE(first.stages[id(Stage::Peach)]);
+    CHECK_FALSE(profile.studies().allows(taughtBy(Art::Taiji)));
+    profile.settle({.stage = Stage::Peach}, Outcome::Victory, {});
+    CHECK(profile.studies().allows(taughtBy(Art::Taiji)));
+    CHECK_FALSE(profile.unlocked(Stage::Snow));
+}
+
+TEST_CASE("Swarm secondary inner skills need their teacher and work alongside the primary", "[swarm][build]")
+{
+    Studies all;
+    all.heroes.fill(true);
+    all.stages.fill(true);
+    for (int i = 0; i < id(Art::Count); ++i)
+    {
+        const auto art = Art(i);
+        const auto inner = Harmonies[i].inner;
+        CAPTURE(i, inner);
+        CHECK(inner != Arts[i].pair);
+        Build novice(Hero::Wanderer, {});
+        CHECK_FALSE(novice.matches(art, inner));
+        Build build(Hero::Wanderer, {}, Stage::Count, {}, all);
+        CHECK(build.matches(art, inner));
+        build.take({Gift::Inner, id(inner)});
+        build.take({Gift::Technique, i, FormRank - 1 - build.rank(art)});
+        CHECK_FALSE(build.harmonious(art));
+        build.take({Gift::Technique, i});
+        CHECK(build.harmonious(art));
+        CHECK_FALSE(build.evolved(art));
+        CHECK(build.partner(art) == inner);
+        build.take({Gift::Technique, i, ArtMax - FormRank});
+        CHECK(build.evolved(art));
+        build.take({Gift::Inner, id(Arts[i].pair)});
+        CHECK(build.harmonious(art));
+        CHECK(build.evolvedCount() == 1);
+    }
+}
+
+TEST_CASE("Swarm inner skills can turn absorbed arrows into a counter or a crowd into a shield", "[swarm][combat]")
+{
+    Studies studies;
+    studies.heroes[id(Hero::Master)] = true;
+    studies.stages[id(Stage::Summit)] = true;
+    studies.stages[id(Stage::Sanctum)] = true;
+    Combat f({.studies = studies}, {}, testCatalog());
+    f.player.cooldown[id(Art::Fist)] = ticks(10);
+    SECTION("The absorption ward lends a counter without replacing a move held in reserve")
+    {
+        f.build.take({Gift::Technique, id(Art::Taiji), FormRank});
+        f.build.take({Gift::Inner, id(InnerSkill::Tenacity)});
+        f.crowd.enemies.push_back(dummy(f, 1, {65, 0}));
+        f.crowd.index({});
+        for (const auto held : {Counter::Count, Counter::Edge})
+        {
+            f.player.held = held;
+            f.player.cooldown[id(Art::Taiji)] = 0;
+            f.advance();
+            REQUIRE(f.fields.size() == 1);
+            f.shoot({65, 0}, {}, 1);
+            for (int i = 0; i < ticks(.7f); ++i) f.advance();
+            CHECK(f.player.held == (held == Counter::Count ? Counter::Mirror : held));
+            CHECK(f.fields.empty());
+        }
+    }
+    SECTION("The drain needs six enemies and never shrinks a larger shield")
+    {
+        f.build.take({Gift::Technique, id(Art::Stars), FormRank});
+        f.build.take({Gift::Inner, id(InnerSkill::Breath)});
+        for (int i = 1; i <= 6; ++i)
+        {
+            f.crowd.enemies.push_back(dummy(f, i, {float(i*15), 0}));
+            f.crowd.index({});
+            f.player.cooldown[id(Art::Stars)] = 0;
+            f.advance();
+            CHECK(f.player.unit->shield == (i == 6 ? 8 : 0));
+        }
+        f.player.unit->shield = 12;
+        f.player.cooldown[id(Art::Stars)] = 0;
+        f.advance();
+        CHECK(f.player.unit->shield == 12);
+    }
+}
+
+TEST_CASE("Swarm fists punch forward twice before hitting the rear with a third blow", "[swarm][combat]")
+{
+    Combat f({}, {}, testCatalog());
+    f.crowd.enemies.push_back(dummy(f, 1, {42,0}));
+    f.crowd.enemies.push_back(dummy(f, 2, {-82,0}));
+    f.crowd.index({});
+    const auto& front = f.crowd.enemies[0].unit->vitals;
+    const auto& rear = f.crowd.enemies[1].unit->vitals;
+    for (int punch = 1; punch <= 3; ++punch)
+    {
+        const int previous = front.hp;
+        f.player.cooldown[id(Art::Fist)] = 0;
+        f.advance();
+        CHECK(front.hp < previous);
+        CHECK((rear.hp < 10000) == (punch == 3));
+        CHECK(f.missiles.empty());
+    }
 }
 
 TEST_CASE("Swarm profiles carry discoveries, one-time awards and training across sessions", "[swarm]")
@@ -1093,7 +1285,7 @@ TEST_CASE("Swarm profiles carry discoveries, one-time awards and training across
     CHECK(loaded->pageCount() == 1);
     for (int stage = 1; stage < id(Stage::Count); ++stage)
     {
-        CHECK_FALSE(loaded->unlocked(Hero::Master));
+        CHECK(loaded->unlocked(Hero::Master) == (stage >= Feats[id(Feat::Conqueror)].goal));
         loaded->settle({.stage = Stage(stage)}, Outcome::Victory, record);
     }
     CHECK(loaded->unlocked(Hero::Master));

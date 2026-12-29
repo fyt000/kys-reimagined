@@ -15,6 +15,9 @@ struct Expedition
     std::uint32_t seed{};
     Stage page = Stage::Count;
     Legacy legacy;
+    Studies studies;
+    int pressure{};
+    int rewardRate() const { return Tiers[id(tier)].reward + pressure * InsightBonus; }
 };
 
 enum class Outcome { Playing, Defeat, Victory, Retreat };
@@ -39,6 +42,7 @@ struct Reward
 {
     int base{};
     int bonus{};
+    int newCourts{};
     bool newPage{};
     Table<Feat, bool> achieved{};
     JourneyReward journey;
@@ -52,11 +56,12 @@ struct StageRecord
     int victories{};
     int bestTier = -1;
     bool page{};
+    int courts{};
 };
 
 struct Profile
 {
-    int version = 2;
+    int version = 3;
     int insight{};
     int runs{};
     int victories{};
@@ -65,8 +70,13 @@ struct Profile
     Table<Perk, int> perks{};
     Table<Feat, int> feats{};
     Legacy legacy;
+    int pressureLimit{};
+    int pressure{};
 
     bool unlocked(Hero hero) const;
+    bool unlocked(Stage stage) const;
+    Studies studies() const;
+    bool changePressure(int rank);
     Stage selectedPage() const { return equipped == -1 ? Stage::Count : Stage(equipped); }
     int pageCount() const;
     bool achieved(Feat feat) const { return feats[id(feat)] >= Feats[id(feat)].goal; }

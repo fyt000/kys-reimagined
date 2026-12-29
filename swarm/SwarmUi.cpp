@@ -90,6 +90,12 @@ std::string gearEffect(Piece piece)
     return std::format("{} {}", Equipment[id(piece.gear)].effect, gearValue(piece));
 }
 
+std::string pairingTitle(Gear gear, bool active)
+{
+    const auto& pair = Pairings[id(pairingOf(gear))];
+    return std::format("{}    {}   ·   配{}", active ? "已啟動" : "混搭", pair.name, Equipment[id(pair.partner(gear))].item);
+}
+
 void rankMarks(int x, int y, int rank)
 {
     for (int i = 0; i < GearMax; ++i)
@@ -129,10 +135,10 @@ const SiteStyle& siteStyle(Source source)
         {Icon::Formation, {249, 141, 134, 255}, "擂鼓開陣，在陣中守住十秒"},
         {Icon::BookmarkFilled, {150, 222, 251, 255}, "擊破守卷人，永久取回本境殘卷"},
         {Icon::Duel, {255, 131, 106, 255}, "拔劍迎戰，限時擊敗三名劍客"},
-        {Icon::Seal, {119, 240, 225, 255}, "限時踏過三處陣眼，首次可得尋龍羅盤"},
-        {Icon::Map, {121, 226, 255, 255}, "拾取後永久開啟小地圖與尋路標記"},
+        {Icon::Seal, {119, 240, 225, 255}, "依序踏過三道鐘印，避開追身掌印"},
+        {Icon::Map, {121, 226, 255, 255}, "同局訪過武學碑與蓮池，再到書案取圖，永久開啟尋路標記"},
         {Icon::TagEquipment, {207, 172, 255, 255}, "選一件裝備穿戴。同套兩件、三件各有奇效"},
-        {Icon::Transfer, {126, 228, 189, 255}, "初訪取得歸雁令，可從行裝寄回裝備。往後每局造訪多一次寄送"},
+        {Icon::Transfer, {126, 228, 189, 255}, "帶山河圖出發，穿戴奇品或絕品來取歸雁令。帶令出發再訪可多寄一件"},
         {Icon::Ultimate, {255, 168, 210, 255}, "解開隱聞，取回兩式祕傳與一件絕品裝備"}
     }};
     return styles[id(source)];
@@ -150,6 +156,32 @@ const char* secretHint(const Combat& fight)
     const auto& tale = Secrets[id(stage)];
     return fight.record.finds.shrine ? tale.name : fight.world.shrineOpen() ? "無名祠已現，循粉色標記尋訪" :
         fight.expedition.legacy.knows(stage) ? tale.answer : tale.rumor;
+}
+
+const char* artifactHint(const Game& game)
+{
+    const auto& f = game.fight();
+    switch (f.expedition.legacy.nextArtifact())
+    {
+    case Artifact::Map:
+        if (game.owns(Artifact::Map)) return "下局帶山河圖出發，再尋歸雁令";
+        if (f.world.surveyTarget().source == Source::Stele)
+            return f.world.springsVisited() ? "已取池水   ·   到武學碑拓下山紋" : "循箭頭到武學碑拓印，再取蓮池水繪圖";
+        if (f.world.surveyTarget().source == Source::Spring) return "已有山紋   ·   到蓮池取水繪製山河圖";
+        return "山水俱全   ·   循青色圖記回書案取圖";
+    case Artifact::Seal:
+        if (game.owns(Artifact::Seal)) return "下局帶歸雁令出發，再尋羅盤";
+        if (game.canVisitPost()) return "裝備已備妥   ·   從起點往西北入歸雁驛取令";
+        if (!f.build.largestSet()) return "驛使要看奇品或絕品   ·   先到藏兵閣取一件裝備";
+        return "到鑄兵臺將裝備淬鍊至奇品，再去歸雁驛取令";
+    case Artifact::Compass:
+        if (game.owns(Artifact::Compass)) break;
+        if (f.record.finds.wonBell) return "鐘聲已響   ·   本局再守破陣鼓可得羅盤";
+        if (f.record.finds.wonDrum) return "鼓聲已響   ·   本局再闖鎮魂鐘可得羅盤";
+        return "尋龍羅盤   ·   同一卷中守住破陣鼓、踏過三道鐘印";
+    case Artifact::Count: break;
+    }
+    return "循燈入門   ·   展開地圖追蹤奇遇";
 }
 
 void preview(UiRect anchor, std::string title, std::string body, Color color, std::string note)
@@ -290,10 +322,11 @@ public:
         {
             const auto inner = InnerSkill(i);
             if (!build.rank(inner)) continue;
-            const auto pair = pairedArt(inner);
+            const auto pair = build.partner(inner);
             const auto label = std::format("{}   {} 重", content_.inner(inner).Name, build.rank(inner));
             innerSkills_[n] = {inner, addHint(*this, innerBox(n), label, InnerSkills[i].description, positive,
-                std::format("配 {} 重{}可悟「{}」", build.masteryRank(), content_.move(pair).Name, Arts[id(pair)].ultimate))};
+                pair == Art::Count ? "修習即生效" :
+                    std::format("配 {} 重{}可悟「{}」", build.masteryRank(), content_.move(pair).Name, Arts[id(pair)].ultimate))};
             innerSkills_[n].control->onClick(inspect({Section::InnerSkills,i}));
             ++n;
         }
@@ -368,9 +401,10 @@ private:
             label(branch == Form::None ? std::format("{} 重", build.rank(art)) :
                 std::format("{}·{}", build.rank(art), formInfo(art,branch).name),
                 15, x+174, top+1, branch == Form::Hidden ? exclusive : muted, 69);
-            symbol(Icon::Link, {x+246,top,17,17}, build.rank(spec.pair) ? positive : muted);
-            label(build.evolved(art) ? "絕學" : content_.inner(spec.pair).Name,
-                16, x+272, top+1, build.rank(spec.pair) ? positive : muted, 170);
+            const auto skill = build.partner(art);
+            symbol(Icon::Link, {x+246,top,17,17}, build.rank(skill) ? positive : muted);
+            label(build.harmonious(art) ? Harmonies[id(art)].name : build.evolved(art) ? "絕學" : content_.inner(skill).Name,
+                16, x+272, top+1, build.rank(skill) ? positive : muted, 170);
             const float ratio = float(damage[id(art)]) / total;
             meter({x+49,top+24,row.w-119,5}, ratio, tint);
             centered(std::format("{:.0f}%", 100*ratio), 17, {row.x+row.w-65,row.y,62,row.h}, ink);

@@ -35,8 +35,13 @@ std::optional<fs::path> resolveDataRoot(const fs::path& executableDirectory, con
 
 bool initializePaths(const char* requested)
 {
+#ifdef __EMSCRIPTEN__
+    // The private manifest has already registered the virtual /game tree.
+    const auto root = resolveDataRoot({}, GameUtil::PATH());
+#else
     const auto* base = SDL_GetBasePath();
     const auto root = resolveDataRoot(pathFromUtf8(base ? base : ""), pathFromUtf8(requested ? requested : ""));
+#endif
     if (!root)
     {
         constexpr auto message = "找不到完整的群俠劫專用資料。\n請在專案根目錄執行 .\\bootstrap.ps1 -Profile swarm";
@@ -45,8 +50,10 @@ bool initializePaths(const char* requested)
         return false;
     }
 
+#ifndef __EMSCRIPTEN__
     fs::current_path(root->parent_path());
     GameUtil::PATH() = pathToUtf8(root->filename()) + "/";
+#endif
     return true;
 }
 }

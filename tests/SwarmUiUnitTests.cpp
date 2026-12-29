@@ -1,12 +1,16 @@
 #include "Button.h"
+#include "ChessBattleEffectSemantics.h"
 #include "ChessGlossaryUi.h"
 #include "SwarmChoices.h"
+#include "SwarmCollection.h"
 #include "SwarmGame.h"
 #include "SwarmTestCatalog.h"
 #include "SwarmInspection.h"
 #include "SwarmPause.h"
 #include "SwarmPerformance.h"
+#include "UiRegion.h"
 #include "UiTestSupport.h"
+#include "battle/BattleStatusSystem.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -94,6 +98,56 @@ TEST_CASE_METHOD(MemoryUi, "SWARM pause keeps focus while backing out through an
     CHECK(step == 8);
     CHECK(game.fight().frame == 0);
     CHECK(game.outcome() == Outcome::Playing);
+}
+
+TEST_CASE_METHOD(MemoryUi, "SWARM exposes every rumor without turning the final two stages into quests", "[swarm][ui]")
+{
+    UiTestDrawing drawing;
+    Legacy legacy;
+    legacy.secrets = 1 << id(Stage::Temple);
+    int step{};
+    onInput = [&](Widget& view) {
+        std::vector<UiRect> cards;
+        for (const auto& child : view.children())
+        {
+            if (!child->getVisible() || !dynamic_cast<UiRegion*>(child.get())) continue;
+            const auto box = child->bounds();
+            if (box.x < 95 || box.x >= 763 || box.y < 128 || box.y >= 523) continue;
+            CHECK(box.y + box.h <= 523);
+            cards.push_back(box);
+        }
+        const auto press = [&](const char* name) {
+            auto* button = findControl(view,name);
+            REQUIRE(button);
+            tap(view,button->bounds().center());
+        };
+        switch (step++)
+        {
+        case 0:
+            REQUIRE(cards.size() == id(Quest::Count));
+            tap(view,cards.back().center());
+            break;
+        case 1: press("八境隱聞"); break;
+        case 2:
+            REQUIRE(cards.size() == id(Stage::Count));
+            CHECK_FALSE(findControl(view,"追蹤此帖"));
+            tap(view,cards[id(Stage::Pass)].center());
+            break;
+        case 3: tap(view,cards.at(id(Stage::Temple)).center()); break;
+        case 4: press("江湖帖"); break;
+        case 5:
+            CHECK(cards.size() == id(Quest::Count));
+            press("追蹤此帖");
+            break;
+        case 6: press("完成"); break;
+        default: FAIL("The journal did not close");
+        }
+    };
+    bool accepted{};
+    const auto journal = [&]() -> UiTask<> { accepted = co_await chooseStory(ui, legacy, Stage::Bamboo, testCatalog()); };
+    run(journal());
+    CHECK(accepted);
+    CHECK(legacy.tracked == id(Quest::Mystery));
 }
 
 TEST_CASE_METHOD(MemoryUi, "SWARM expedition opens the local formation guide without advancing a wave", "[swarm][ui]")
@@ -186,6 +240,140 @@ TEST_CASE("SWARM gear comparisons count only active set thresholds after a swap"
         CHECK(swap.piecesAfter == 2);
         CHECK(build.pieces(Suit::Snow) == 1);
         CHECK(build.pieces(Suit::Wind) == 2);
+    }
+}
+
+TEST_CASE("SWARM learns mixed pairs by collection size and applies them only while worn", "[swarm][gear]")
+{
+    Table<Gear,int> used{};
+    for (int i = 0; i < id(Pairing::Count); ++i)
+    {
+        const auto& pair = Pairings[i];
+        CAPTURE(pair.name);
+        CHECK(slotOf(pair.first) != slotOf(pair.second));
+        CHECK(suitOf(pair.first) != suitOf(pair.second));
+        for (auto gear : {pair.first, pair.second})
+        {
+            CHECK(pairingOf(gear) == Pairing(i));
+            ++used[id(gear)];
+        }
+        Legacy legacy;
+        std::fill_n(legacy.ranks.begin(), pair.required - 1, GearMax);
+        Build locked(Hero::Wanderer, {}, Stage::Count, legacy);
+        locked.take({Gift::Gear, id(pair.first)});
+        locked.take({Gift::Gear, id(pair.second)});
+        CHECK(locked.pairing() == Pairing::Count);
+
+        legacy.ranks[pair.required - 1] = 1;
+        Build current(Hero::Wanderer, {}, Stage::Count, legacy);
+        current.take({Gift::Gear, id(pair.second)});
+        auto next = current;
+        next.take({Gift::Gear, id(pair.first)});
+        const auto change = compareGear(current, next, slotOf(pair.first));
+        CHECK(change.gainedPair == Pairing(i));
+        CHECK(change.lostPair == Pairing::Count);
+        CHECK(current.pairing() == Pairing::Count);
+        CHECK(next.pairing() == Pairing(i));
+        next.remove(slotOf(pair.second));
+        CHECK(next.pairing() == Pairing::Count);
+    }
+    for (int count : used) CHECK(count == 1);
+}
+
+TEST_CASE("SWARM compares simultaneous set and pairing changes without dropping other healing", "[swarm][gear][ui]")
+{
+    Legacy legacy;
+    legacy.ranks.fill(1);
+    for (auto gear : {Gear::Rainbow, Gear::Mercy, Gear::Needles}) REQUIRE(legacy.equip(gear));
+    Build current(Hero::Healer, {}, Stage::Count, legacy);
+    CHECK(current.pairing() == Pairing::Rain);
+    CHECK(current.stats().bonus == 2);
+    CHECK(current.stats().power == .82f);
+    CHECK(current.pieces(Suit::Venom) == 2);
+    CHECK(current.stats().regeneration == 7);
+    auto next = current;
+    next.take({Gift::Gear, id(Gear::Ring)});
+    const auto swap = compareGear(current, next, Slot::Charm);
+    CHECK(swap.lostThreshold == 2);
+    CHECK(swap.lostPair == Pairing::Rain);
+    CHECK(swap.gainedPair == Pairing::Focus);
+    CHECK(next.stats().bonus == 0);
+    CHECK(next.stats().power == 1.f);
+    CHECK(next.stats().regeneration == 5);
+    CHECK(next.stats().rate == 1.1f);
+    auto tempered = next;
+    tempered.take({Gift::Temper, id(Gear::Mercy), 2});
+    const auto upgrade = compareGear(next, tempered, Slot::Coat);
+    CHECK(upgrade.lostPair == Pairing::Count);
+    CHECK(upgrade.gainedPair == Pairing::Count);
+    CHECK(tempered.stats().rate == 1.15f);
+    tempered.remove(Slot::Charm);
+    CHECK(tempered.stats().regeneration == 8);
+    CHECK(tempered.stats().rate == 1.f);
+}
+
+TEST_CASE("SWARM mixed gear changes dash timing, placement and conditional hits", "[swarm][gear][combat]")
+{
+    using KysChess::Battle::BattleStatusSystem;
+    using KysChess::BattleStatusKind;
+    Expedition trip;
+    trip.legacy.ranks.fill(1);
+    Combat f(trip, {}, testCatalog());
+    const auto wear = [&](Gear gear) { f.build.take({Gift::Gear, id(gear)}); };
+    f.spawn({.position = {144,0}, .serial = 1}, 1000);
+    f.spawn({.position = {145,0}, .serial = 2}, 1000);
+    f.crowd.index({});
+    auto& first = *f.crowd.enemies[0].unit;
+    auto& second = *f.crowd.enemies[1].unit;
+    SECTION("Rime applies ice at landing, not takeoff")
+    {
+        const int delay = f.build.stats().dashDelay;
+        wear(Gear::Moon);
+        wear(Gear::Flute);
+        f.dash();
+        CHECK(f.player.dashDelay == delay + ticks(.5f));
+        CHECK_FALSE(first.status.has(BattleStatusKind::Ice));
+        f.player.dash = 0;
+        f.player.landed = true;
+        f.player.cooldown.fill(100);
+        f.advance();
+        CHECK(first.status.remainingFrames(BattleStatusKind::Ice) == ticks(1));
+    }
+    SECTION("Blaze leaves a stationary fire on takeoff")
+    {
+        wear(Gear::Silk);
+        const auto speed = f.build.stats().speed;
+        wear(Gear::Seal);
+        CHECK(f.build.stats().speed < speed);
+        f.dash();
+        REQUIRE(f.fields.size() == 1);
+        CHECK(f.fields.front().art == Art::Flames);
+        CHECK(f.fields.front().life == ticks(2));
+        CHECK_FALSE(f.fields.front().follows);
+    }
+    SECTION("Only hits within four zhang or against poisoned enemies receive their bonus")
+    {
+        for (auto& enemy : f.crowd.enemies)
+            BattleStatusSystem::apply(*enemy.unit, {.status = BattleStatusKind::Exposed, .durationFrames = 15}, {});
+        SECTION("Brawl includes the boundary")
+        {
+            wear(Gear::Pestle);
+            wear(Gear::Fur);
+            CHECK(f.build.stats().size == .85f);
+            f.explode({144,0});
+            CHECK(first.vitals.hp == 1000 - 60*2);
+            CHECK(second.vitals.hp == 1000 - 45*2);
+        }
+        SECTION("Venom exchanges ordinary damage for poisoned damage")
+        {
+            wear(Gear::Snake);
+            wear(Gear::Crocodile);
+            BattleStatusSystem::apply(first, KysChess::poisonApplication(3,2),
+                {.binding = {.ownerUnitId = f.player.unit->id}, .ruleId = KysChess::EffectRuleId{1}});
+            f.explode({144,0});
+            CHECK(first.vitals.hp == 1000 - 56*2);
+            CHECK(second.vitals.hp == 1000 - 40*2);
+        }
     }
 }
 

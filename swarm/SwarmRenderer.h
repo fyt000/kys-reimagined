@@ -45,7 +45,9 @@ private:
     std::vector<BattleSilhouetteCaster> casters_;
     std::vector<BattleFogLight> lights_;
     BattleWaveRenderer waves_{std::pmr::get_default_resource(), BattleVfxTextureScale::Game};
-    BattleAttackEffect crest_, pulse_, link_;
+    std::vector<BattleAttackEffect> crests_;
+    std::size_t activeCrests_{};
+    BattleAttackEffect pulse_, link_;
     using TexturePtr = std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)>;
     BattleLightingRenderer lighting_;
     TexturePtr fogTexture_{nullptr, SDL_DestroyTexture};
@@ -139,7 +141,7 @@ private:
     SDL_FRect groundSource() const;
     void ground(const World& world);
     void addCaster(const Sprite& sprite);
-    void prepareWave(const ReturnWave& wave);
+    void prepareWave(const WaveFront& wave, Battle::BattleAttackForm shape, const Technique& skill);
     void groundWaves(const Combat& fight);
     void lightScene(const Combat& fight);
     void prepareActors(const Combat& fight);

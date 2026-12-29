@@ -33,7 +33,8 @@ constexpr Color Danger{216, 83, 53, 255};
 constexpr Table<Art, Color> Shades{{
     {255, 205, 105, 255}, {147, 228, 255, 255}, {240, 234, 199, 255}, {134, 234, 117, 255},
     {104, 236, 253, 255}, {246, 206, 99, 255}, {124, 202, 255, 255}, {255, 172, 66, 255},
-    {193, 148, 255, 255}, {255, 132, 58, 255}, {178, 238, 156, 255}, {183, 158, 255, 255}
+    {193, 148, 255, 255}, {255, 132, 58, 255}, {178, 238, 156, 255}, {183, 158, 255, 255},
+    {127, 235, 213, 255}, {255, 221, 122, 255}, {251, 79, 103, 255}, {146, 211, 246, 255}
 }};
 
 Color fade(Color color, float opacity)
@@ -816,22 +817,24 @@ void Renderer::addCaster(const Sprite& sprite)
     casters_.push_back(caster);
 }
 
-void Renderer::prepareWave(const ReturnWave& wave)
+void Renderer::prepareWave(const WaveFront& wave, Battle::BattleAttackForm shape, const Technique& skill)
 {
     // Hit tests use this same radius at fixed-step boundaries. Both the ribbon
     // and its light samples use the interpolated position between boundaries.
-    crest_.WugongVfx = assets_.counter(wave.move).profile;
-    crest_.VisualEffectId = crest_.WugongVfx->id;
-    crest_.AttackForm = wave.form();
-    crest_.RenderDirection = wave.forward;
-    crest_.FanSlope = wave.slope;
-    crest_.TravelOrigin = wave.origin;
-    crest_.TravelTarget = wave.origin + wave.forward * wave.range;
-    crest_.Pos = wave.origin + wave.forward * wave.radius(sample_);
-    crest_.Frame = int(sample_.tick(wave.age));
-    crest_.TotalFrame = crest_.TotalEffectFrame = wave.duration;
+    if (activeCrests_ == crests_.size()) crests_.emplace_back();
+    auto& crest = crests_[activeCrests_++];
+    crest.WugongVfx = skill.profile;
+    crest.VisualEffectId = crest.WugongVfx->id;
+    crest.AttackForm = shape;
+    crest.RenderDirection = wave.forward;
+    crest.FanSlope = wave.slope;
+    crest.TravelOrigin = wave.origin;
+    crest.TravelTarget = wave.origin + wave.forward * wave.range;
+    crest.Pos = wave.origin + wave.forward * wave.radius(sample_);
+    crest.Frame = int(sample_.tick(wave.age));
+    crest.TotalFrame = crest.TotalEffectFrame = wave.duration;
     const auto first = lights_.size();
-    appendBattleAttackLights(lights_, crest_, crest_.Pos);
+    appendBattleAttackLights(lights_, crest, crest.Pos);
     for (auto& light : std::span(lights_).subspan(first)) light.position = sight_.local(light.position);
 }
 
@@ -867,7 +870,10 @@ void Renderer::lightScene(const Combat& f)
     for (const auto& site : f.world.sites())
         if (f.world.marked(site, false) && sight_.visible(site.position)) emit(site.position, siteStyle(site.source).tint,
             106, .17f + .038f * oscillate(frame_), 15);
-    if (f.wave) prepareWave(*f.wave);
+    activeCrests_ = 0;
+    if (f.wave) prepareWave(*f.wave, f.wave->form(), assets_.counter(f.wave->move));
+    for (const auto& palm : f.palms)
+        if (palm.age > 0) prepareWave(palm, Battle::BattleAttackForm::Fan, assets_.technique(Art::Dragon));
     for (const auto& shot : f.missiles)
     {
         const bool enemy = shot.art == Art::Count;
@@ -1013,6 +1019,16 @@ void Renderer::cues(const Game& game)
             ellipse(mote, 1.25f, 2.3f, fade(color, glow), fade(White, glow), 4);
         }
     }
+    if (f.build.rank(Art::Sun) && f.sunCharge() > 0)
+    {
+        const float charge = f.sunCharge();
+        const auto foot = project(camera_, camera_);
+        const auto color = shade(Art::Sun);
+        ring(foot, 26, 2.5f, fade(color, .46f + .46f * charge), charge);
+        const auto spark = onEllipse(foot, 25, 19, Tau * (charge - .25f));
+        ellipse(spark, 9, 7, {}, fade(color, charge));
+        ellipse(spark, 2, 2, White, White, 8);
+    }
     warnings_.clear();
     for (const auto& zone : f.fields)
     {
@@ -1027,6 +1043,46 @@ void Renderer::cues(const Game& game)
             const float heat = phase * phase;
             ellipse(p, zone.radius, zone.radius * .76f, fade({141, 38, 24, 128}, .43f + .42f * heat),
                 fade({103, 25, 22, 102}, .39f + .49f * heat), 48);
+        }
+        else if (zone.art == Art::Taiji)
+        {
+            const auto tint = shade(zone.art);
+            ring(p, zone.radius, 2, fade(tint, .42f));
+            ring(p, zone.radius, 3, fade(White, .65f), phase);
+            for (int side : {0, 1})
+            {
+                const auto color = side ? tint : White;
+                const float r = zone.radius * (.87f - .56f * phase * phase);
+                const float angle = Tau * (phase + side * .5f);
+                const auto head = onEllipse(p, r, r * .76f, angle);
+                for (int i = 1; i <= 10; ++i)
+                {
+                    const float width = (7.f + zone.absorbed) * (1 - i * .08f);
+                    const auto trail = onEllipse(p, r, r * .76f, angle - .12f * i);
+                    ellipse(trail, width, width * .76f, {}, fade(color, .78f), 8);
+                }
+                ellipse(head, 11, 8, {}, color);
+                ellipse(head, 4, 3, color, White, 8);
+            }
+        }
+        else if (zone.art == Art::Board)
+        {
+            const auto pattern = f.boardPattern();
+            const auto tint = shade(zone.art);
+            for (int i = 0; i < pattern.lines; ++i)
+            {
+                const auto arm = pattern.axis(i) * zone.radius;
+                const auto axis = project(position + arm, camera_) - p;
+                line(p - axis, p + axis, 2 * pattern.width, fade(tint, .06f + .1f * phase));
+                line(p - axis, p + axis, 1.5f, fade(tint, .62f));
+                for (int side : {-1, 1})
+                {
+                    const auto stone = p + axis * (side * (1 - phase * phase));
+                    ellipse(stone, 9, 7, tint, {27, 35, 50, 255}, 16);
+                    ellipse(stone, 7, 5, side > 0 ? White : Color{33, 40, 54, 255},
+                        side > 0 ? White : Color{86, 99, 113, 255}, 16);
+                }
+            }
         }
         else if (zone.art == Art::Flames || zone.art == Art::Venom)
         {
@@ -1431,14 +1487,15 @@ void Renderer::groundWaves(const Combat& f)
     const auto groundPoint = [this](Pointf world) {
         return project(world, camera_) - Pointf{0, world.z * FighterScale};
     };
-    if (f.wave)
+    for (const auto& crest : std::span(crests_).first(activeCrests_))
     {
         batch_.flush();
-        waves_.draw(crest_, groundPoint, FighterScale);
+        waves_.draw(crest, groundPoint, FighterScale);
     }
     for (const auto& effect : f.effects)
     {
-        if (effect.kind != Visual::Ring && effect.kind != Visual::Flash) continue;
+        const bool cleave = effect.kind == Visual::Cleave;
+        if (effect.kind != Visual::Ring && effect.kind != Visual::Flash && !cleave) continue;
         if (!sight_.visible(effect.position)) continue;
         const auto p = project(effect.position, camera_);
         if (!visible(p, effect.radius + 40)) continue;
@@ -1451,9 +1508,11 @@ void Renderer::groundWaves(const Combat& f)
         }
         pulse_.WugongVfx = assets_.technique(effect.art).profile;
         pulse_.VisualEffectId = pulse_.WugongVfx ? pulse_.WugongVfx->id : -1;
-        pulse_.AttackForm = Battle::BattleAttackForm::Ring;
+        pulse_.AttackForm = cleave ? Battle::BattleAttackForm::Fan : Battle::BattleAttackForm::Ring;
+        pulse_.RenderDirection = cleave ? effect.end : Pointf{1, 0};
+        pulse_.FanSlope = effect.slope;
         pulse_.TravelOrigin = effect.position;
-        pulse_.TravelTarget = pulse_.Pos = effect.position + Pointf{effect.radius, 0};
+        pulse_.TravelTarget = pulse_.Pos = effect.position + pulse_.RenderDirection * effect.radius;
         pulse_.Tint = fade(shade(effect.art), effect.art == Art::Count ? .42f : .64f);
         batch_.flush();
         waves_.draw(pulse_, groundPoint, pulse_.WugongVfx && pulse_.WugongVfx->ring ? FighterScale : 1.f, t);
@@ -1484,6 +1543,24 @@ void Renderer::attacks(const Combat& f)
     }
     for (const auto& effect : f.effects)
     {
+        if (effect.kind == Visual::Beam)
+        {
+            const auto color = shade(effect.art);
+            const float glow = 1.f - sample_.age(effect);
+            const auto axis = effect.end - effect.position;
+            const int segments = int(std::ceil(axis.norm() / 32));
+            for (int i = 0; i < segments; ++i)
+            {
+                const auto middle = effect.position + axis * ((i + .5f) / segments);
+                if (!sight_.visible(middle)) continue;
+                const auto a = project(effect.position + axis * (float(i) / segments), camera_) - Pointf{0, 25};
+                const auto b = project(effect.position + axis * (float(i + 1) / segments), camera_) - Pointf{0, 25};
+                line(a, b, effect.radius * 2 * glow, fade(color, .28f * glow));
+                line(a, b, 10 * glow, fade(color, .78f * glow));
+                line(a, b, 3 * glow, fade(White, glow));
+            }
+            continue;
+        }
         if (effect.kind != Visual::Impact && effect.kind != Visual::Chain) continue;
         if (!sight_.visible(effect.kind == Visual::Chain ? effect.end : effect.position)) continue;
         if (effect.kind == Visual::Chain && effect.art != Art::Thunder && !sight_.visible(effect.position)) continue;

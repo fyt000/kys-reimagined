@@ -16,13 +16,33 @@ python -m unittest discover -s tests -p 'test_tools.py' -k ToolTests
 
 GUI viewers require Tk.
 
-## SWARM desktop playtest
+## SWARM playtests
 
-Run `.\bootstrap.ps1 -Profile swarm` and `.\.github\build-command.ps1 -Configuration Swarm` in PowerShell 7. Open `build/swarm/Release/kys_swarm.exe` to go directly to the [SWARM hub](../docs/SWARM.md#開啟群俠劫). Refresh the private stage after changing assets or configuration.
+In PowerShell 7, stage private content once and refresh it after asset or configuration changes. The Swarm solution configuration builds the [desktop game](../docs/SWARM.md#開啟群俠劫) and the simulator in `build/swarm/Release/`.
 
-For CMake desktop builds, request the explicit `kys_swarm` target. Both builds find `build/swarm/game` in the checkout. For an external build or a custom stage, pass the private data directory as the first argument. If any SWARM-only file is missing, the app stops before opening settings or saves.
+```powershell
+.\bootstrap.ps1 -Profile swarm
+.\.github\build-command.ps1 -Configuration Swarm
+.\build\swarm\Release\kys_swarm_sim.exe --seed 124 --runs 8 --benchmark
+.\build\swarm\Release\kys_swarm_sim.exe --seed 124 --runs 8 --pressure 5 --benchmark
+```
 
-The default chess app and Studio link only the shared game libraries. The tests also link the SWARM library. The private profile keeps its files and progress under `build/swarm/game`. Packaging accepts chess stages only.
+The simulator runs the same fixed 60 Hz combat steps and choices without opening a window. It emits one JSON report with consecutive seeds, outcomes, level and decision ticks, HP, kills, trials, crowd counts, arts, damage, 內功 and gear. Victories and defeats include 悟性 earned on a disposable copy of the profile. A timeout means the run was still alive at the limit, which defaults to 90 seconds after the scheduled boss. With `--benchmark` it warms up a separate ten-second run and times only `Game::tick` in microseconds. Setup, steering, menu selection and rendering are excluded. Compare Release runs with the same seeds and avoid concurrent builds.
+
+Use `--policy idle|orbit|kite` and `--picks first|build` for movement and card selection. Orbit follows a circle, dashes after wounds and returns borrowed moves. Kite also steers away from nearby enemies. Build favors matching 內功 and upgrades. Use `--seconds` to cap a run. `--stage` and `--hero` select zero-based slots 0–7, `--tier` selects 0–3 and `--pressure` overrides 引敵 from 0–5. A fresh profile is the default. `--profile <file>` reads the same starting save for each seed without writing to it. Selected heroes and stages count as unlocked for that simulation. `--all-studies` enables every character and map combination while keeping the supplied training and equipment.
+
+For CMake desktop builds, request `kys_swarm` or `kys_swarm_sim` explicitly. For a custom stage, pass the private data directory as the first argument to the desktop app or use `--data-root` on the simulator.
+
+### Private SWARM WebAssembly
+
+After the same private bootstrap, build the site independently with Emscripten. For subsequent C++ edits use `.\wasm\swarm.ps1 -CodeOnly`. For a full refresh omit that switch.
+
+```powershell
+.\wasm\swarm.ps1
+.\.venv\Scripts\python.exe -m http.server 8717 --bind 127.0.0.1 --directory build/swarm/web
+```
+
+Use `http://127.0.0.1:8717/swarm.html` in an isolated headless browser for automated input and captures. Verify that entering a run, picking a card, retreating and reloading preserve the settlement. The site uses its own IndexedDB mount and excludes desktop saves. The default chess app and Studio keep their usual targets. Normal web builds, release packages and deployment never use this private site.
 
 ## Cached Windows builds
 

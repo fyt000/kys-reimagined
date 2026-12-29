@@ -123,9 +123,24 @@ private:
             label(std::format("{}件   {}",i,i == 2 ? set.pair : set.full),16,868,y,count >= i ? positive : ink,294,2,5);
         }
         divider(837,452,325);
-        label(grade ? "點選裝備即可穿戴或卸下。再次帶回同一件裝備時，只保留最高品級。" :
-            "在藏兵閣或強敵身上尋得。取回歸雁令後，可在戰場的行裝中寄回。",16,837,475,muted,320,3,6);
-        label("出陣前選好裝備。破卷時會額外帶回一件身上品級最高的新裝。",17,94,620,muted);
+        const auto pairing = pairingOf(current);
+        const auto& pair = Pairings[id(pairing)];
+        const int collected = collection_.collected();
+        if (pair.unlocked(collected))
+        {
+            const bool active = pairing == activePairing(collected, [this](Slot slot) { return collection_.equipped(slot); });
+            symbol(Icon::Link,{837,469,20,20},active ? positive : context);
+            label(pairingTitle(current,active),17,868,470,active ? positive : context,294);
+            label(pair.effect,16,837,507,ink,325,2,5);
+        }
+        else
+        {
+            symbol(Icon::Lock,{837,469,20,20},muted);
+            label(std::format("收藏 {} 種裝備後開啟此物的混搭",pair.required),17,868,470,context,294);
+            label(grade ? "混搭可與同套兩件的效果同時生效。" :
+                "在藏兵閣或強敵身上尋得。取回歸雁令後，可在戰場的行裝中寄回。",16,837,507,muted,325,2,5);
+        }
+        label("點選即可穿戴或卸下。破卷可多帶回一件裝備，同款只保留最高品級。",17,94,620,muted);
     }
 };
 
@@ -140,13 +155,11 @@ public:
         onBack(resultAction(false));
         tasks_ = addChild<Button>("江湖帖",UiRect{94,57,160,46},19,false,Icon::Flag);
         tasks_->onClick([this] { rumors_ = false; });
-        secrets_ = addChild<Button>("六境隱聞",UiRect{264,57,180,46},19,false,Icon::Ultimate);
+        secrets_ = addChild<Button>("八境隱聞",UiRect{264,57,180,46},19,false,Icon::Ultimate);
         secrets_->onClick([this] { rumors_ = true; });
-        static_assert(id(Quest::Count) == id(Stage::Count));
         for (int i = 0; i < int(cells_.size()); ++i)
         {
-            const auto box = UiGeometry::gridCell({95,128,668,395},i,2,3,{11,12});
-            auto* card = cells_[i] = addChild<UiRegion>(box);
+            auto* card = cells_[i] = addChild<UiRegion>();
             card->onClick([this,i] { (rumors_ ? stage_ : quest_) = i; });
         }
         track_ = addChild<Button>("追蹤此帖",UiRect{805,451,353,48},18,false,Icon::Flag);
@@ -156,7 +169,12 @@ public:
             const auto& item = Artifacts[i];
             const auto box = UiGeometry::gridCell({95,557,812,78},i,3,1,{10,0});
             const bool found = collection.owns(Artifact(i));
-            items_[i] = addHint(*this,box,item.name,item.effect,found ? gold : context,found ? "已尋回，所有俠客共用" : item.clue);
+            const auto clue = collection.nextArtifact();
+            if (found || clue == Artifact(i))
+                items_[i] = addHint(*this,box,item.name,item.effect,found ? gold : context,found ? "已尋回，所有俠客共用" : item.clue);
+            else
+                items_[i] = addHint(*this,box,item.name,
+                    std::format("尋回{}並結算，繪師才會留下下一件奇物的線索。", Artifacts[id(clue)].name), muted);
         }
         auto* back = addChild<Button>("完成",UiRect{953,571,232,50},19,true,Icon::Left);
         back->onClick(resultAction(true));
@@ -168,7 +186,7 @@ private:
     const Catalog& content_;
     int quest_, stage_;
     bool rumors_{};
-    Table<Quest,UiRegion*> cells_{};
+    Table<Stage,UiRegion*> cells_{};
     Table<Artifact,UiRegion*> items_{};
     Button *tasks_{}, *secrets_{}, *track_{};
 
@@ -176,6 +194,12 @@ private:
     {
         tasks_->selected = !rumors_;
         secrets_->selected = rumors_;
+        const int count = rumors_ ? id(Stage::Count) : id(Quest::Count);
+        for (int i = 0; i < int(cells_.size()); ++i)
+        {
+            cells_[i]->setVisible(i < count);
+            if (i < count) cells_[i]->setFrame(UiGeometry::gridCell({95,128,668,395},i,2,count/2,{11,rumors_ ? 9 : 12}));
+        }
         track_->setVisible(!rumors_);
         const bool done = collection_.stories[quest_].complete();
         track_->setEnabled(!done && !rumors_);
@@ -234,7 +258,7 @@ private:
         label(found ? "已習得祕傳" : "無名祠中有兩式祕傳",18,805,270,gold);
         for (int i = 0; i < 2; ++i)
         {
-            const auto art = Art(stage_ + i*id(Stage::Count));
+            const auto art = secretArts(Stage(stage_))[i];
             const auto& form = formInfo(art,Form::Hidden);
             const int y = 309+i*93;
             asset("chess-magic-icons",content_.move(art).IconID,{805,y,40,40});
@@ -251,6 +275,7 @@ private:
             "所有帖子同時生效，每帖每局可完成一章。追蹤只影響戰場提示。",16,482,74,muted);
         for (int i = 0; i < int(cells_.size()); ++i)
         {
+            if (!cells_[i]->getVisible()) continue;
             auto state = cells_[i]->interaction();
             const auto box = cells_[i]->bounds();
             state.selected = i == (rumors_ ? stage_ : quest_);
@@ -259,13 +284,13 @@ private:
             {
                 const bool found = collection_.knows(Stage(i));
                 auto* ui = UIRenderer::getInstance();
-                ui->pushClip({box.x,box.y,box.w,50});
-                asset("chess-stage-strips",Stages[i].strip,{box.x,box.y,box.w,50});
-                ui->fillColor({12,18,20,127},box.x,box.y,box.w,50);
+                ui->pushClip({box.x,box.y,box.w,38});
+                asset("chess-stage-strips",Stages[i].strip,{box.x,box.y-6,box.w,50});
+                ui->fillColor({12,18,20,127},box.x,box.y,box.w,38);
                 ui->popClip();
-                label(Stages[i].name,20,box.x+16,box.y+15,ink);
-                symbol(found ? Icon::Victory : Icon::Search,{box.x+box.w-39,box.y+13,24,24},found ? gold : ink);
-                label(found ? Secrets[i].name : Secrets[i].rumor,16,box.x+16,box.y+65,found ? exclusive : ink,box.w-32,2,4);
+                label(Stages[i].name,20,box.x+16,box.y+9,ink);
+                symbol(found ? Icon::Victory : Icon::Search,{box.x+box.w-39,box.y+7,24,24},found ? gold : ink);
+                label(found ? Secrets[i].name : Secrets[i].rumor,16,box.x+16,box.y+46,found ? exclusive : ink,box.w-32,2,4);
             }
             else drawTask(i,box);
             controlSurface(box,state);
@@ -282,7 +307,9 @@ private:
             panel(box,Back);
             asset("item",content_.item(relic.icon).iconId,{box.x+13,box.y+15,47,47});
             label(relic.name,18,box.x+75,box.y+17,found ? gold : ink);
-            label(found ? "永久生效" : "查看線索",15,box.x+75,box.y+46,found ? positive : context);
+            const bool available = collection_.nextArtifact() == Artifact(i);
+            label(found ? "永久生效" : available ? "查看線索" : "線索未現",15,box.x+75,box.y+46,
+                found ? positive : available ? context : muted);
             symbol(found ? Icon::Spark : Icon::Lock,{box.x+box.w-39,box.y+29,21,21},found ? gold : muted);
             controlSurface(box,items_[i]->interaction());
         }
@@ -309,8 +336,13 @@ public:
             if (piece)
             {
                 const auto& suit = Suits[id(suitOf(piece.gear))];
+                auto note = std::format("{}   ·   兩件  {}\n三件  {}",suit.name,suit.pair,suit.full);
+                const auto pairing = pairingOf(piece.gear);
+                const auto& pair = Pairings[id(pairing)];
+                if (pair.unlocked(game.fight().expedition.legacy.collected()))
+                    note += std::format("\n{}\n{}",pairingTitle(piece.gear,build.pairing() == pairing),pair.effect);
                 addHint(*this,{box.x,box.y,box.w-137,box.h},gearName(content_,piece),gearEffect(piece),gradeTint(piece.rank),
-                    std::format("{}   ·   兩件  {}\n三件  {}",suit.name,suit.pair,suit.full));
+                    std::move(note));
             }
             if (game.canShip(slot))
             {
@@ -349,7 +381,7 @@ private:
         label("寄出後立即卸下。結算時入庫，戰敗也能帶回。",16,301,74,ink);
         symbol(Icon::Transfer,{97,113,22,22},positive);
         const bool unlocked = game_.owns(Artifact::Seal);
-        const auto status = !unlocked ? "從起點往西北找綠色驛記，取得歸雁令" :
+        const auto status = !unlocked ? artifactHint(game_) :
             game_.offer() ? "完成本次選擇後即可寄回裝備" :
             std::format("可寄回 {} 件   ·   僅限新裝或更高品級",game_.deliveries());
         label(status,17,130,116,unlocked ? positive : context);
@@ -373,6 +405,8 @@ private:
             asset("item",content_.item(Equipment[id(gear)].item).iconId,{box.x+16,box.y+22,58,58});
             rankMarks(box.x+25,box.y+86,piece.rank);
             label(gearName(content_,piece),20,box.x+90,box.y+16,gradeTint(piece.rank));
+            if (build.pairing() == pairingOf(gear))
+                alignRight(std::format("混搭  {}", Pairings[id(build.pairing())].name),16,box.x+446,box.y+18,positive);
             label(gearEffect(piece),17,box.x+90,box.y+46,ink,359);
             const int pieces = build.pieces(suit);
             label(setBonus(suit,pieces),15,box.x+90,box.y+73,pieces >= 2 ? positive : muted,367,2,3);

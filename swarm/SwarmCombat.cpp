@@ -111,7 +111,7 @@ Enemy* Crowd::nearest(Pointf position, float range, bool preferStrong)
 
 Combat::Combat(Expedition start, const Table<Perk, int>& perks, const Catalog& content,
     Techniques links) :
-    catalog(content), expedition(start), random(start.seed), build(start.hero, perks, start.page, start.legacy), world(start),
+    catalog(content), expedition(start), random(start.seed), build(start.hero, perks, start.page, start.legacy, start.studies), world(start),
     battle(Crowd::Capacity + 2, start.seed), links_(std::move(links)), bound_(links_.skills.size()),
     equipped_(links_.equipment.size()), tags_(catalog.chess.attackTags())
 {
@@ -178,7 +178,7 @@ void Combat::rout(Enemy& enemy)
     immobilize(enemy, player, BattleStatusKind::Stun, ticks(.6f));
 }
 
-void Combat::show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to)
+void Combat::show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to, float slope)
 {
     if (effects.size() >= EffectLimit) return;
     // A burst can land several blades on the same spot in one step.
@@ -186,7 +186,7 @@ void Combat::show(Visual kind, Pointf from, Art art, float radius, int duration,
     if (kind == Visual::Impact)
         for (auto it = effects.rbegin(); it != effects.rend() && it->duration - it->life < 5; ++it)
             if (it->kind == kind && it->art == art && lengthSquared(it->position - from) < 32 * 32) return;
-    effects.push_back({kind, from, to, art, radius, duration, duration});
+    effects.push_back({kind, from, to, art, radius, duration, duration, slope});
 }
 
 void Combat::restore(int amount)
@@ -228,16 +228,19 @@ void Combat::refreshDefenses()
     }
 }
 
-void Combat::deflect(Pointf center, float radius)
+int Combat::deflect(Pointf center, float radius)
 {
     // The incoming missile may itself trigger this counter. Retire it during
     // the normal compaction pass without invalidating the current iteration.
+    int count{};
     for (auto& shot : missiles)
-        if (shot.art == Art::Count && lengthSquared(shot.position-center) <= radius*radius)
+        if (shot.life > 0 && shot.art == Art::Count && lengthSquared(shot.position-center) <= radius*radius)
         {
             shot.life = 0;
             deflected_ = true;
+            ++count;
         }
+    return count;
 }
 
 void Combat::freeze(Pointf center, float radius, int duration, int damage)
@@ -333,6 +336,7 @@ void Combat::retaliate()
 
 void Combat::dash()
 {
+    takeoff_ = player.position;
     player.dash = ticks(.23f);
     player.borrowedThisDash = false;
     player.unit->invincible = std::max(player.unit->invincible, ticks(.38f));
@@ -343,6 +347,8 @@ void Combat::dash()
         playerCue(BattleCommonVfx::StatusGuard);
     }
     if (build.has(Relic::Gourd)) cloud(player.position, 125, 24, ticks(5), {.relic = Relic::Gourd});
+    if (build.pairing() == Pairing::Blaze)
+        ground(player.position, 144, Art::Flames, build.value(Gear::Seal)/3, ticks(2));
 }
 
 void Combat::returnMove()
@@ -362,8 +368,8 @@ void Combat::returnMove()
         player.facing = forward;
     }
     const int power = 24 + 3 * (player.level + player.borrowedPower);
-    wave = ReturnWave{move, player.position, forward, range, tags_.fan.slope,
-        slash ? power * 2 : power, ticks(move == Counter::Mirror ? .58f : .4f)};
+    wave = ReturnWave{{player.position, forward, range, tags_.fan.slope,
+        slash ? power * 2 : power, ticks(move == Counter::Mirror ? .58f : .4f)}, move};
     ++returns;
 }
 
@@ -387,6 +393,26 @@ void Combat::advanceWave()
         strike(enemy, Art::Count, damage, quake ? 13.f : 4.f, enemy.position - w.origin);
         if (quake) immobilize(enemy, player, BattleStatusKind::Stun, ticks(.8f));
     });
+}
+
+void Combat::advancePalms()
+{
+    std::erase_if(palms, [](const PalmWave& palm) { return palm.age == palm.duration; });
+    for (auto& palm : palms)
+    {
+        if (++palm.age <= 0) continue;
+        const float inner = palm.radius({0}), outer = palm.radius();
+        crowd.within(palm.origin, outer, [&](Enemy& enemy) {
+            if (!Battle::battleWaveContacts(Battle::BattleAttackForm::Fan, palm.origin, palm.forward,
+                inner, outer, enemy.radius, enemy.position, palm.slope)) return;
+            // The advancing edge may stay on a body for several steps. An overlapping
+            // second palm gets its own contacts, even when cast on the same step.
+            if (std::ranges::contains(palm.contacts, enemy.serial)) return;
+            palm.contacts.push_back(enemy.serial);
+            strike(enemy, Art::Dragon, palm.power, palm.push, enemy.position - palm.origin, palm.cast);
+            if (enemy.strong()) show(Visual::Impact, enemy.position, Art::Dragon, 42, 12);
+        });
+    }
 }
 
 bool Combat::reflect(Missile& shot)
@@ -453,8 +479,17 @@ void Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
     const bool hurt = player.unit->vitals.hp * 2 < stats.life;
     const bool fury = hurt && build.has(Trait::Fury);
     float boost = build.has(Relic::Wine) && hurt ? 1.65f : 1.f;
+    if (art != Art::Count && enemy.unit->status.has(BattleStatusKind::Poison))
+        boost *= 1.f + .25f * build.rank(InnerSkill::Toad);
+    if (enemy.unit->vitals.hp * 2 < enemy.unit->vitals.maxHp)
+        boost *= 1.f + .18f * build.rank(InnerSkill::SacredFire);
+    if (frame < reversalUntil_) boost *= 1.f + .20f * build.rank(InnerSkill::Reversal);
     if (build.has(Trait::Still) && still_ >= TickRate) boost *= 1.42f;
     if (build.has(Trait::Ambush) && enemy.unit->vitals.hp == enemy.unit->vitals.maxHp) boost *= 1.75f;
+    if (build.pairing() == Pairing::Venom && enemy.unit->status.has(BattleStatusKind::Poison)) boost *= 1.4f;
+    constexpr float closeRange = 4 * 36.f;
+    if (build.pairing() == Pairing::Brawl && lengthSquared(enemy.position-player.position) <= closeRange*closeRange)
+        boost *= 1.35f;
     if (enemy.chilled())
     {
         boost *= 1.f + .01f*build.value(Gear::Moon);
@@ -477,6 +512,12 @@ void Combat::strike(Enemy& enemy, Art art, int damage, float push, Pointf incomi
     const auto impact = lengthSquared(incoming) > .001f ? incoming : enemy.position - player.position;
     receive(enemy, art, hit, impact);
     if (!target.alive || hit.result.blocked()) return;
+    if (!enemy.strong() && art != Art::Count && build.harmonious(art))
+    {
+        if (art == Art::Dragon) immobilize(enemy, player, BattleStatusKind::Stun, ticks(.5f));
+        if (art == Art::Bell || art == Art::Sun)
+            immobilize(enemy, player, BattleStatusKind::Ice, ticks(art == Art::Bell ? .5f : 1.f));
+    }
     if (enemy.strong() && std::ranges::any_of(battle.changes(), [&](const auto& change) {
             return change.unitId == target.id && change.kind == BattleContactChange::Kind::Applied;
         }))
@@ -563,6 +604,14 @@ int Combat::pulse(Pointf center, float radius, Art art, int damage, float push, 
     });
     show(Visual::Ring, center, art, radius, 19);
     return hit;
+}
+
+void Combat::drawIn(Pointf center, float radius, Art art)
+{
+    crowd.within(center, radius, [&](Enemy& e) {
+        if (!e.strong() && !e.charging) e.momentum += direction(center - e.position) * 6.f;
+    });
+    show(Visual::Ring, center, art, radius, 14);
 }
 
 void Combat::explode(Pointf center)
@@ -688,13 +737,29 @@ float Combat::castRange(Art art) const
     const float size = build.stats().size;
     switch (art)
     {
+    case Art::Fist: return (126.f + 11 * rank) * size * (build.form(art) == Form::First ? 1.4f : 1.f);
     case Art::Blade: return (130.f + 9 * rank) * size * (build.form(art) == Form::First ? 1.3f : 1.f);
     case Art::Stars: return (180.f + 13 * rank) * size;
     case Art::Frost: return (200.f + 13 * rank) * size * (build.evolved(art) ? 1.45f : 1.f)
         * (build.form(art) == Form::First ? .9f : 1.f);
     case Art::Bell: return 260.f * size;
+    case Art::Taiji: return (140.f + rank * 10) * size * (build.form(art) == Form::Second ? 1.4f : 1.f);
+    case Art::Sun: return 540.f;
+    case Art::Blood: return (155.f + rank * 8) * size * (build.form(art) == Form::First ? 1.4f : 1.f);
     default: return 475.f;
     }
+}
+
+float Combat::sunCharge() const
+{
+    const int required = ticks(build.form(Art::Sun) == Form::Second ? .3f : .6f);
+    return std::min(1.f, float(still_) / required);
+}
+
+BoardPattern Combat::boardPattern() const
+{
+    const auto path = build.form(Art::Board);
+    return {(path == Form::First ? 52.f : 26.f) * build.stats().size, path == Form::Hidden ? 4 : 2};
 }
 
 void Combat::cast(Art art, Enemy& target, float range)
@@ -748,8 +813,27 @@ void Combat::cast(Art art, Enemy& target, float range)
     switch (art)
     {
     case Art::Fist:
-        fan(1 + count, .23f, 3 + rank + 4*first, 535, second ? 46.5f : 31.f);
+    {
+        const float push = first ? 10.f : 5.f;
+        if (++punches_ % 3 == 0)
+        {
+            const int power = damage * 2 + (build.harmonious(art) ? stats.life * 2 / 5 : 0);
+            pulse(from, range * 1.28f, art, power, push * 2, origin);
+            if (ultimate) pulse(target.position, 112 * stats.size, art, damage, push, origin);
+        }
+        else
+        {
+            const float slope = second ? 1.8f : 1.2f;
+            show(Visual::Cleave, from, art, range, 12, aim, slope);
+            crowd.within(from, range, [&](Enemy& enemy) {
+                if (Battle::battleWaveContacts(Battle::BattleAttackForm::Fan, from, aim, 0,
+                    range, enemy.radius, enemy.position, slope))
+                    strike(enemy, art, damage, push, aim, origin);
+            });
+        }
+        if (hidden) pulse(target.position + aim*82, 127*stats.size, art, damage, 5.f, origin);
         break;
+    }
     case Art::Swords:
         fan(2 + count + 2*first, first ? .078f : .115f, 6 + rank, 740, 18);
         if (second)
@@ -768,6 +852,7 @@ void Combat::cast(Art art, Enemy& target, float range)
     case Art::Venom:
     {
         const float radius = (96.f + rank * 8) * stats.size * (first ? 1.4f : 1.f);
+        if (build.harmonious(art)) drawIn(second ? from : target.position, radius * 1.6f, art);
         ground(second ? from : target.position, radius, art, damage * (ultimate ? 2 : 1),
             ticks(first ? 1.9f : 2.9f), origin, second);
         if (hidden)
@@ -788,14 +873,31 @@ void Combat::cast(Art art, Enemy& target, float range)
         if (hidden) ground(from + aim*range, range*.76f, art, damage, 23, origin);
         break;
     case Art::Dragon:
-        fan((ultimate ? 2 : 1) + count, .18f, 14, 470, second ? 73.6f : 46.f);
+    {
+        const float slope = tags_.fan.slope * (1 + .12f * count) * stats.size * (second ? 1.6f : 1.f);
+        const float push = first ? -6.f : second ? 16.f : 8.f;
+        const auto sweep = [&](Pointf start, Pointf forward, int delay) {
+            palms.push_back({{start, forward, range, slope, damage, ticks(.5f), -delay}, push, origin});
+        };
+        sweep(from, aim, 0);
+        if (ultimate) sweep(from, aim, ticks(.2f));
         if (hidden)
-            for (int side : {-1,1}) launch(from+perpendicular(aim)*(side*84.f), aim, art, damage, 14, 470, 46*stats.size, origin);
+            for (int side : {-1, 1})
+            {
+                const auto flank = from + perpendicular(aim) * (84.f * side);
+                sweep(flank, direction(target.position - flank), 0);
+            }
         break;
+    }
     case Art::Stars:
     {
         const int hits = pulse(from, range, art, damage, second ? 7.f : -5.f, origin);
         restore(std::min(first ? 9 : 4, hits));
+        if (build.harmonious(art) && hits >= 6 && hero.shield < 8)
+        {
+            shield(hero, BattleResource::Shield, 8);
+            playerCue(BattleCommonVfx::StatusGuard);
+        }
         if (hidden) deflect(from, range);
         if (ultimate) ground(from, range, art, damage, 18, origin);
         break;
@@ -814,7 +916,7 @@ void Combat::cast(Art art, Enemy& target, float range)
         Pointf last = from;
         Enemy* next = &target;
         const int steps = (3 + rank + extra + 2*first) * (ultimate ? 2 : 1);
-        constexpr int maxBonus = InnerMax + 2 + 1 + 1 + 2; // Volley, bow, prince, trait, long reach.
+        constexpr int maxBonus = InnerMax + 2 + 1 + 1 + 2 + 2; // Volley, bow, prince, trait, long reach, rain.
         const float reach = (first ? 330.f : 210.f)*stats.size;
         std::array<int, (3 + ArtMax + maxBonus) * 2> seen{};
         assert(steps <= int(seen.size()));
@@ -823,6 +925,7 @@ void Combat::cast(Art art, Enemy& target, float range)
             seen[i] = next->serial;
             strike(*next, art, damage + i * (second ? 6 : 3), 0, next->position-last, origin);
             if (hidden && i%4 == 3) pulse(next->position, 110*stats.size, art, damage, 3.f, origin);
+            if (i%3 == 2 && build.harmonious(art)) drawIn(next->position, 160*stats.size, art);
             show(Visual::Chain, last, art, 0, 13, next->position);
             last = next->position;
             next = nullptr;
@@ -843,8 +946,62 @@ void Combat::cast(Art art, Enemy& target, float range)
         show(Visual::Chain, target.position - Pointf{0, 500}, art, 0, 15, target.position);
         pulse(target.position, radius, art, damage, 3.f, origin);
         if (hidden) ground(from, radius*1.2f, art, damage, 8, origin);
+        if (build.harmonious(art)) ground((from + target.position)*.5f, radius, art, damage, 16, origin);
         if (ultimate)
             for (int i : {1, 2}) ground(target.position, radius, art, damage, i * 11, origin);
+        break;
+    }
+    case Art::Taiji:
+        pulse(from, range, art, damage, -5, origin);
+        ground(from, range, art, damage, ticks(.7f), origin, first);
+        break;
+    case Art::Sun:
+    {
+        const bool charged = sunCharge() == 1;
+        const auto width = (first ? 30.f : 15.f) * stats.size;
+        const auto start = hidden ? from - aim * range : from;
+        const auto end = from + aim * range;
+        show(Visual::Beam, start, art, width, charged ? 17 : 10, end);
+        crowd.within(from, range, [&](Enemy& enemy) {
+            if (!Battle::battlePointSegmentWithinRadius(enemy.position, start, end, enemy.radius + width)) return;
+            strike(enemy, art, damage * (charged ? 2 : 1), 2, aim, origin);
+            if (enemy.strong()) show(Visual::Impact, enemy.position, art, 36, 12);
+        });
+        if (ultimate && charged)
+            for (int i = 1; i <= 3; ++i)
+                ground(from + aim * (range * i / 3), 91 * stats.size, art, damage, 7 * i, origin);
+        break;
+    }
+    case Art::Blood:
+    {
+        constexpr float slope = 1.45f;
+        const int wounds = 10 * (stats.life - hero.vitals.hp) / stats.life;
+        const int power = damage * (10 + wounds) / 10;
+        bool hurt{}, killed{};
+        show(Visual::Cleave, from, art, range, 15, aim, slope);
+        if (hidden) show(Visual::Cleave, from, art, range, 15, -aim, slope);
+        crowd.within(from, range, [&](Enemy& enemy) {
+            const auto inArc = [&](Pointf forward) {
+                return Battle::battleWaveContacts(Battle::BattleAttackForm::Fan, from, forward, 0,
+                    range, enemy.radius, enemy.position, slope);
+            };
+            if (!inArc(aim) && !(hidden && inArc(-aim))) return;
+            const auto& life = enemy.unit->vitals;
+            const int before = life.hp;
+            const bool finish = second && before * 10 < life.maxHp * 3;
+            strike(enemy, art, power * (finish ? 2 : 1), 3, enemy.position - from, origin);
+            hurt |= life.hp < before;
+            killed |= !enemy.unit->alive;
+        });
+        if (ultimate && hurt) restore(killed ? 4 : 2);
+        break;
+    }
+    case Art::Board:
+    {
+        const float radius = (150.f + 12 * rank) * stats.size;
+        const int delay = ticks(second ? .25f : .5f);
+        ground(target.position, radius, art, damage, delay, origin);
+        if (ultimate) ground(from, radius, art, damage, delay, origin);
         break;
     }
     case Art::Count: std::unreachable();
@@ -907,15 +1064,12 @@ void Combat::updateMissiles()
             if (!shot.pierce || std::ranges::contains(shot.contacts, enemy.serial)) return;
             shot.contacts[shot.hits++] = enemy.serial;
             --shot.pierce;
-            const auto form = build.form(shot.art);
-            const float push = shot.art == Art::Fist ? (form == Form::First ? 12.f : 6.f) :
-                shot.art == Art::Dragon ? (form == Form::First ? -6.f : form == Form::Second ? 16.f : 8.f) : 1.f;
-            strike(enemy, shot.cast.valid() ? shot.art : Art::Count, shot.damage, push, shot.velocity, shot.cast);
+            strike(enemy, shot.cast.valid() ? shot.art : Art::Count, shot.damage, 1.f, shot.velocity, shot.cast);
             if (shot.hits == 1 || enemy.strong()) show(Visual::Impact, enemy.position, shot.art, 35, 11);
-            if (shot.art == Art::Fist && build.evolved(Art::Fist) && shot.hits == 1)
-                pulse(enemy.position, 98 * build.stats().size, shot.art, shot.damage, 3.f, shot.cast);
-            if (shot.art == Art::Fist && form == Form::Hidden && shot.hits == 1)
-                pulse(enemy.position + direction(shot.velocity)*82, 127*build.stats().size, shot.art, shot.damage, 5.f, shot.cast);
+            if (shot.cast.valid() && shot.art == Art::Meridians && enemy.strong() && build.harmonious(shot.art))
+                drawIn(enemy.position, 160 * build.stats().size, shot.art);
+            if (shot.art == Art::Flames && shot.hits == 1 && build.harmonious(shot.art))
+                ground(enemy.position, 65 * build.stats().size, shot.art, shot.damage/3, ticks(2), shot.cast);
             if (shot.split && shot.hits == 1)
             {
                 if (auto* other = crowd.nearest(enemy.position, 360, true))
@@ -938,6 +1092,51 @@ void Combat::updateMissiles()
     }
 }
 
+void Combat::advanceTaiji(Field& field)
+{
+    const auto absorbed = deflect(field.position, field.radius);
+    field.absorbed = std::min(3, field.absorbed + absorbed);
+    if (field.life) return;
+    const bool evolved = build.evolved(Art::Taiji);
+    const int power = field.damage * (2 + field.absorbed) / 2;
+    pulse(field.position, field.radius, Art::Taiji, evolved ? power * 3 / 2 : power, 10, field.cast);
+    if (evolved && field.absorbed) restore(field.absorbed * 2);
+    if (build.harmonious(Art::Taiji) && field.absorbed && player.held == Counter::Count)
+    {
+        player.held = Counter::Mirror;
+        player.borrowedPower = 6 * field.absorbed;
+        playerCue(BattleCommonVfx::StatusMana);
+    }
+    if (build.form(Art::Taiji) == Form::Hidden)
+        crowd.within(field.position, field.radius, [&](Enemy& enemy) {
+            immobilize(enemy, player, BattleStatusKind::Stun, ticks(1));
+        });
+}
+
+void Combat::resolveBoard(const Field& field)
+{
+    const auto pattern = boardPattern();
+    const auto center = field.position;
+    std::array<Pointf, 4> arms;
+    for (int i = 0; i < pattern.lines; ++i)
+    {
+        arms[i] = pattern.axis(i) * field.radius;
+        show(Visual::Chain, center - arms[i], Art::Board, 0, 16, center + arms[i]);
+    }
+    if (build.harmonious(Art::Board))
+        pulse(center, field.radius * .55f, Art::Board, field.damage, 3, field.cast);
+    // A stone at the crossing is captured only once, even with both diagonals.
+    crowd.within(center, field.radius, [&](Enemy& enemy) {
+        for (int i = 0; i < pattern.lines; ++i)
+            if (Battle::battlePointSegmentWithinRadius(enemy.position, center - arms[i], center + arms[i],
+                pattern.width + enemy.radius))
+            {
+                strike(enemy, Art::Board, field.damage, 4, enemy.position - center, field.cast);
+                return;
+            }
+    });
+}
+
 void Combat::updateFields()
 {
     // A counter may add a fire field. Its first damage tick belongs to the
@@ -954,6 +1153,11 @@ void Combat::updateFields()
             if (lengthSquared(field.position - player.position) < field.radius * field.radius)
                 wound(field.damage, Counter::Quake, field.affliction);
             show(Visual::Ring, field.position, Art::Count, field.radius, 22);
+        }
+        else if (field.art == Art::Taiji) advanceTaiji(field);
+        else if (field.art == Art::Board)
+        {
+            if (!field.life) resolveBoard(field);
         }
         else if (field.art == Art::Venom || field.art == Art::Flames)
         {
@@ -985,7 +1189,18 @@ void Combat::passiveTechniques()
     const int power = 20 + player.level;
     if (player.landed)
     {
+        reversalUntil_ = frame + ticks(2);
+        for (auto art : {Art::Swords, Art::Blade, Art::Frost})
+        {
+            if (!build.harmonious(art)) continue;
+            const auto source = battle.multiHit(*player.unit, catalog.move(art).ID);
+            const int damage = build.damage(art, build.rank(art));
+            if (art == Art::Swords)
+                launch(player.position, -player.heading, art, damage, 8, 740, 32 * build.stats().size, source);
+            else pulse(art == Art::Frost ? takeoff_ : player.position, castRange(art), art, damage, 4, source);
+        }
         if (build.has(Trait::Flow)) player.cooldown.fill(0);
+        if (build.pairing() == Pairing::Rime) freeze(player.position, 174, ticks(1));
         if (const int count = build.value(Gear::Flute))
         {
             const bool full = build.pieces(Suit::Wind) == 3;
@@ -1011,6 +1226,18 @@ void Combat::pageTechnique()
     case Stage::Peach:
         if (frame % ticks(6) == 0) burst(Art::Meridians, 12, damage);
         break;
+    case Stage::Pass:
+        if (player.landed) deflect(player.position, 260);
+        break;
+    case Stage::Temple:
+        if (frame % ticks(8) == 0)
+        {
+            pulse(player.position, 230, Art::Bell, damage, 8);
+            crowd.within(player.position, 230, [&](Enemy& e) {
+                if (!e.strong()) immobilize(e, player, BattleStatusKind::Stun, ticks(1));
+            });
+        }
+        break;
     case Stage::Sanctum:
         if (player.unit->vitals.hp * 2 < build.stats().life && frame % ticks(3) == 0)
         {
@@ -1031,6 +1258,7 @@ void Combat::advance()
     std::erase_if(effects, [](const auto& effect) { return !effect.life; });
     updateFields();
     advanceWave();
+    advancePalms();
     updateMissiles();
     if (!player.unit->alive || player.unit->controlled()) return;
     still_ = lengthSquared(player.position-player.previous) < .001f ? still_+1 : 0;
@@ -1044,7 +1272,7 @@ void Combat::advance()
         auto& delay = player.cooldown[i];
         if (delay && --delay) continue;
         const float range = castRange(art);
-        const bool preferStrong = art == Art::Thunder || art == Art::Dragon;
+        const bool preferStrong = art == Art::Thunder || art == Art::Dragon || art == Art::Sun;
         auto* target = crowd.nearest(player.position, range, preferStrong);
         if (!target)
         {
@@ -1058,6 +1286,8 @@ void Combat::advance()
             if (auto* next = crowd.nearest(player.position, range, preferStrong)) cast(art, *next, range);
         if (build.has(Trait::Echo) && ++echoCasts_ % 5 == 0) burst(Art::Bell, 8, 20 + player.level);
         delay = build.cooldown(art, rank);
+        if (art == Art::Blood && build.harmonious(art) && player.unit->vitals.hp * 2 < build.stats().life)
+            delay = delay * 10 / 13;
     }
     // Landing and cast effects happen after the missile update. Clear these
     // arrows before drawing their trails or lighting the environment.

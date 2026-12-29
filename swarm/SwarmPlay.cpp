@@ -90,7 +90,7 @@ public:
     UiTask<> map(UiFlow& ui)
     {
         if (game_.owns(Artifact::Map)) co_await chart_.open(ui);
-        else co_await showChessMessage(ui, "循青色圖記找到繪師的山河圖，即可永久開啟小地圖。", 21);
+        else co_await showChessMessage(ui, std::format("繪成山河圖即可永久開啟小地圖。\n{}", artifactHint(game_)), 21);
     }
 
     UiTask<> simulate(UiFlow& ui)
@@ -340,6 +340,7 @@ private:
         const auto pos = clock_.sample().position(f.player);
         const auto* target = chart_.target();
         const auto* pin = chart_.pinned();
+        const auto* survey = game_.owns(Artifact::Map) ? nullptr : &f.world.surveyTarget();
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();
         const bool hover = pointerOver() && !mouse_;
         const auto& trial = game_.trial();
@@ -353,7 +354,7 @@ private:
             if (!site && !edge) return;
             if (edge)
             {
-                const bool discovery = source == Source::Map || source == Source::Shrine;
+                const bool discovery = site == survey || source == Source::Shrine;
                 if (site && (site != target || (fighting && !pin && !discovery) || trial.remaining)) return;
                 const float r = 1/std::max(std::abs(dx) / 592, std::abs(dy) / (dy < 0 ? 266 : 222));
                 p = {640 + dx*r, 379 + dy*r};
@@ -372,7 +373,7 @@ private:
             const int x = int(p.x), y = int(p.y);
             const UiRect box{x-16, y-16, 32, 32};
             const bool hot = site && hover && UiGeometry::inset(box,-5).contains(pointer);
-            siteBadge(source, box, hot || !site || site == pin || source == Source::Map || source == Source::Shrine);
+            siteBadge(source, box, hot || !site || site == pin || site == survey || source == Source::Shrine);
             if (edge)
             {
                 const auto d = direction({dx,dy});
@@ -385,7 +386,7 @@ private:
                 hoveredBox_ = box;
             }
             const int distance = distanceTo(position, pos);
-            if (edge || site == pin || distance <= 5)
+            if (edge || site == pin || site == survey || distance <= 5)
             {
                 const bool left = x > 1042;
                 const auto caption = edge ? std::format("{} 丈", distance) : std::string(siteName(source));
@@ -488,7 +489,8 @@ private:
         const auto hp = std::format("{} / {}", std::max(p.unit->vitals.hp, 0), maximum);
         label(hp, 17, x + width - displayTextAdvance(hp, 17), Vitals.y + 9, ink);
         meter({x, Vitals.y + 33, width, 8}, float(p.unit->vitals.hp)/maximum, p.unit->vitals.hp*4 < maximum ? enemyHealth : allyHealth);
-        meter({x, Vitals.y + 47, width, 4}, p.xp/game_.experienceNeeded(), context);
+        meter({x, Vitals.y + 47, width, 4}, std::min(1.f, p.xp/game_.experienceNeeded()),
+            p.xp >= game_.experienceNeeded() ? gold : context);
         badges(*p.unit, Vitals, false);
 
         const auto bag = pack_->bounds();
@@ -573,10 +575,11 @@ private:
         else
         {
             highlight(radar_);
-            const auto delta = f.world.map().position - clock_.sample().position(f.player);
-            siteBadge(Source::Map, {radar.x + 10, radar.y + 7, 30, 30});
-            label("山河圖", 16, radar.x + 49, radar.y + 14, ink);
-            centered(std::format("{} 丈", distanceTo(f.world.map().position, f.player.position)), 15,
+            const auto& target = f.world.surveyTarget();
+            const auto delta = target.position - clock_.sample().position(f.player);
+            siteBadge(target.source, {radar.x + 10, radar.y + 7, 30, 30});
+            label(siteName(target.source), 16, radar.x + 49, radar.y + 14, ink);
+            centered(std::format("{} 丈", distanceTo(target.position, f.player.position)), 15,
                 {radar.x + 102, radar.y + 10, 54, 24}, context);
             heading({radar.x + 174.f, radar.y + 22.f}, {delta.x, delta.y*.76f}, 18, context);
         }
@@ -637,7 +640,7 @@ private:
         if (radar_->interaction().hovered)
         {
             const auto box = radar_->bounds();
-            if (!game_.owns(Artifact::Map)) return preview(box, "山河圖", Artifacts[id(Artifact::Map)].clue, context, "拾取後永久開啟小地圖");
+            if (!game_.owns(Artifact::Map)) return preview(box, "山河圖", Artifacts[id(Artifact::Map)].clue, context, artifactHint(game_));
             return preview(box, Stages[id(f.expedition.stage)].name, "亮處是視野，暗處是走過的路。紅點是可見的敵人。",
                 gold, keyboard ? "M   ·   尋訪奇遇   ·   開圖時暫停計時" : "尋訪奇遇   ·   開圖時暫停計時");
         }
@@ -645,7 +648,9 @@ private:
         {
             auto details = conditions(f, f.player.unit->id);
             if (!details.empty()) details += "\n";
-            details += std::format("閱歷   {:.0f} / {}      拾取玉露可升級", f.player.xp, game_.experienceNeeded());
+            const int wait = (game_.levelWait() + TickRate - 1) / TickRate;
+            details += std::format("閱歷   {:.0f} / {}      {}", f.player.xp, game_.experienceNeeded(),
+                f.player.xp >= game_.experienceNeeded() ? std::format("{} 秒後升級，餘量保留", wait) : "拾取玉露可升級");
             return preview(vitals_->bounds(), Heroes[id(f.expedition.hero)].name, Heroes[id(f.expedition.hero)].trait, gold, details);
         }
         if (encounter_->interaction().hovered)
@@ -687,7 +692,7 @@ private:
                 "拾得山河圖   ·   小地圖已開啟", "取得歸雁令   ·   可在行裝寄回一件裝備", "驛使相助   ·   本局多寄一件",
                 "取得尋龍羅盤   ·   探明近處的藏兵閣與歸雁驛", "無名祠已現   ·   循粉色標記入祠", "悟得兩式祕傳，結算後永久保留",
                 "裝備已穿戴   ·   可在行裝查看", "淬鍊完成，裝備品級提升", "已交付驛使，結算後入庫", "招式分支已選定", "領悟新特質",
-                "天書破裂   ·   各路群俠湧入秘境"};
+                "天書破裂   ·   各路群俠湧入秘境", ""};
             static_assert(notices.size() == id(Notice::Ambush));
             if (notice >= Notice::Ambush)
             {
@@ -696,15 +701,16 @@ private:
                 else if (notice == Notice::Champion) message = std::format("{}   ·   {}現身", sect.name, sect.champion.name);
                 else message = std::format("{}合圍   ·   {}", sect.name, sect.drill().tactic);
             }
-            else message = notices[id(notice)];
+            else message = notice == Notice::ArtifactClue ? artifactHint(game_) : notices[id(notice)];
         }
+        else if (!game_.canVisitPost() && lengthSquared(f.player.position-f.world.post().position) < 120*120)
+            message = artifactHint(game_);
         else if (f.player.held != Counter::Count && !f.returns && f.player.borrowedThisDash && f.player.dashDelay)
             message = std::format("借得「{}」   ·   {}", Counters[id(f.player.held)].name,
                 input_ == Input::Gamepad ? "按西鍵還招" : input_ == Input::Touch ? "點選右下角還招" : "按 Q 或點選還招");
         else if (hintUntil_ > f.frame && f.player.held == Counter::Count) message = "以輕功穿過敵人或暗器，借來一招";
         else if (f.frame < ticks(4)) message = "自動出招   ·   拾取玉露升級";
-        else if (f.frame < ticks(8)) message = game_.owns(Artifact::Map) ? "循燈入門   ·   展開地圖追蹤奇遇" :
-            "循青色圖記取回山河圖   ·   永久開啟小地圖";
+        else if (f.frame < ticks(8)) message = artifactHint(game_);
         if (!message.empty())
         {
             const int w = displayTextAdvance(message, 17) + 44;

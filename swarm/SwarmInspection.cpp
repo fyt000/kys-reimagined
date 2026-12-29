@@ -43,9 +43,10 @@ SectionInfo sectionInfo(const Build& build, Section section)
     std::unreachable();
 }
 
-Art pairedArt(InnerSkill inner)
+std::string unlockHint(Requirement need)
 {
-    return Art(std::ranges::find(Arts, inner, &ArtInfo::pair) - Arts.begin());
+    if (need.hero != Hero::Count) return std::format("解鎖{}", Heroes[id(need.hero)].name);
+    return std::format("開啟{}", Stages[id(need.stage)].name);
 }
 
 void drawArtMetrics(const Build& current, const Build& projected, Art art, UiRect area)
@@ -195,17 +196,25 @@ void notes(ChessInspectorBody& body, UiRect frame, std::span<const Note> items, 
 class Recipe final : public InspectionPage
 {
 public:
-    Recipe(const Catalog& content, Art art, int mastery, bool hidden)
+    Recipe(const Catalog& content, Art art, int mastery, bool hidden, const Studies& studies)
     {
         const auto& spec = Arts[id(art)];
         const auto& move = content.move(art);
         const auto& inner = content.inner(spec.pair);
-        const std::array path{
+        std::vector<Note> path{
             Note{Icon::Sword, gold, move.Name, std::format("{} 重",mastery), spec.description, false, move.IconID},
             Note{Icon::Cultivation, context, inner.Name, "一重", InnerSkills[id(spec.pair)].description, false, inner.IconID},
             Note{Icon::Ultimate, positive, spec.ultimate, "絕學", spec.bonus}
         };
-        notes(*addChild<ChessInspectorBody>(), {198,272,402,274}, path, 42);
+        const auto& harmony = Harmonies[id(art)];
+        if (studies.allows(harmony.need))
+        {
+            const auto& other = content.inner(harmony.inner);
+            path.push_back({Icon::Link, exclusive, other.Name, "亦可悟絕學",
+                std::format("武學三重另得「{}」· {}", harmony.name, harmony.effect), false, other.IconID});
+        }
+        else path.push_back({Icon::Lock, muted, "第二門心法", "未解鎖", unlockHint(harmony.need)});
+        notes(*addChild<ChessInspectorBody>(), {198,272,402,274}, path, 32);
         std::vector<Note> branches;
         for (auto form : {Form::First, Form::Second, Form::Hidden})
         {
@@ -264,7 +273,7 @@ public:
         recipe_ = addChild<Button>("圖譜", UiRect{892,193,108,42}, 17, false, Icon::Catalog);
         recipe_->onClick([this](UiFlow ui) {
             const auto art = currentArt();
-            return inspectRecipe(ui, content_, art, build_.masteryRank(), fight_.knowsHiddenForm(art));
+            return inspectRecipe(ui, content_, art, build_.masteryRank(), fight_.knowsHiddenForm(art), build_.studies());
         });
         training_ = addChild<Button>("修習", UiRect{528,323,266,46}, 18, false, Icon::Cultivation);
         links_ = addChild<Button>("戰訣", UiRect{806,323,302,46}, 18, false, Icon::Link);
@@ -332,8 +341,9 @@ private:
     {
         for (const auto& link : fight_.techniques())
         {
+            const auto inner = InnerSkill(entries_[index_].selection.key);
             const bool related = section_ == Section::Arts ? link.art == art || link.partner == art :
-                link.inner == Arts[id(art)].pair || (link.art == art && link.mastery);
+                link.inner == inner || (link.mastery && build_.matches(link.art, inner));
             if (!related) continue;
             if (link.form == Form::Hidden && !fight_.knowsHiddenForm(link.art)) continue;
             const auto form = build_.form(link.art);
@@ -357,7 +367,7 @@ private:
     Art currentArt() const
     {
         const auto key = entries_[index_].selection.key;
-        return section_ == Section::Arts ? Art(key) : pairedArt(InnerSkill(key));
+        return section_ == Section::Arts ? Art(key) : build_.partner(InnerSkill(key));
     }
 
     void select(int i)
@@ -379,7 +389,7 @@ private:
         {
             const bool isArt = section_ == Section::Arts;
             const auto art = currentArt();
-            const auto& spec = Arts[id(art)];
+            recipe_->setVisible(art != Art::Count);
             if (isArt)
             {
                 const auto form = build_.form(art);
@@ -400,11 +410,27 @@ private:
                 }
             }
             else progress_.push_back({Icon::Cultivation, context, "內功心法", std::format("第 {} 重", entry.rank), entry.description});
-            const auto& inner = content_.inner(spec.pair).Name;
-            const bool evolved = build_.evolved(art);
-            const auto recipe = std::format("{} {} 重  ＋  {}", content_.move(art).Name, build_.masteryRank(), inner);
-            progress_.push_back({Icon::Ultimate, evolved ? positive : gold, spec.ultimate,
-                evolved ? fight_.build.evolved(art) ? "已領悟" : "新領悟" : "絕學", std::format("{}\n{}", recipe, spec.bonus)});
+            for (int j = 0; j < id(Art::Count); ++j)
+            {
+                const auto match = Art(j);
+                if (isArt ? match != art : !build_.matches(match, InnerSkill(key))) continue;
+                const auto& spec = Arts[j];
+                const auto& harmony = Harmonies[j];
+                const bool alternate = build_.studies().allows(harmony.need);
+                auto inner = content_.inner(spec.pair).Name;
+                if (alternate) inner += " 或 " + content_.inner(harmony.inner).Name;
+                const bool evolved = build_.evolved(match);
+                const auto recipe = std::format("{} {} 重  ＋  {}", content_.move(match).Name, build_.masteryRank(), inner);
+                progress_.push_back({Icon::Ultimate, evolved ? positive : gold, spec.ultimate,
+                    evolved ? fight_.build.evolved(match) ? "已領悟" : "新領悟" : "絕學", std::format("{}\n{}", recipe, spec.bonus)});
+                if (alternate && (isArt || harmony.inner == InnerSkill(key)))
+                {
+                    const bool active = build_.harmonious(match);
+                    progress_.push_back({Icon::Link, active ? positive : context, harmony.name,
+                        active ? fight_.build.harmonious(match) ? "已生效" : "新領悟" : "合招",
+                        std::format("{}三重 ＋ {}\n{}", content_.move(match).Name, content_.inner(harmony.inner).Name, harmony.effect)});
+                }
+            }
             addTechniques(art);
         }
         const bool hasLinks = !techniques_.empty();
@@ -477,7 +503,8 @@ private:
         }
         else
         {
-            const auto hint = section_ == Section::InnerSkills ? std::format("相合武學    {}", content_.move(currentArt()).Name) :
+            const auto hint = section_ == Section::InnerSkills ? currentArt() == Art::Count ? "修習即生效" :
+                std::format("相合武學    {}", content_.move(currentArt()).Name) :
                 std::format("隨身珍寶    {} / {}", info.count, info.limit);
             label(hint, 18, 614, 244, info.tint);
         }
@@ -485,9 +512,9 @@ private:
 };
 } // namespace
 
-UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden)
+UiTask<> inspectRecipe(UiFlow ui, const Catalog& content, Art art, int mastery, bool hidden, Studies studies)
 {
-    Recipe recipe(content, art, mastery, hidden);
+    Recipe recipe(content, art, mastery, hidden, studies);
     co_await ui.run(recipe);
 }
 

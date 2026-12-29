@@ -94,6 +94,8 @@ public:
     Climate climate(int frame, Pointf camera) const;
     const Landmark& scroll() const { return sites_[scroll_]; }
     const Landmark& map() const { return sites_[map_]; }
+    const Landmark& surveyTarget() const;
+    int springsVisited() const { return springsVisited_; }
     const Landmark& post() const { return sites_[post_]; }
     const Landmark& shrine() const { return sites_[shrine_]; }
     bool shrineOpen() const { return shrineOpen_; }
@@ -104,7 +106,7 @@ public:
     const Landmark* outpost(Pointf position, float radius) const;
     const Landmark* alert(Pointf position);
     Pointf muster(const Landmark& site, Pointf player) const;
-    std::optional<Source> visit(Pointf position, bool skipChallenges = false);
+    std::optional<Source> visit(Pointf position, bool skipChallenges = false, bool skipCourier = false);
     float trail(Pointf position) const;
     void resolve(Pointf& position, float radius, Pointf velocity) const;
     bool wallAt(Pointf position, float radius) const;
@@ -158,6 +160,9 @@ private:
     int scroll_{};
     bool scrollKnown_{};
     int map_{}, post_{}, shrine_{};
+    int springsVisited_{};
+    bool rubbing_{};
+    bool surveyReady() const { return rubbing_ && springsVisited_; }
     bool shrineOpen_{};
 };
 } // namespace KysChess::Swarm

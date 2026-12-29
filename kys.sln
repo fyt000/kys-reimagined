@@ -26,6 +26,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys_swarm_support", "swarm\
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys_swarm", "swarm\kys_swarm.vcxproj", "{8B20BFC0-295B-469B-B079-D1ECD4AB779E}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "kys_swarm_sim", "swarm\kys_swarm_sim.vcxproj", "{180A8086-0458-4F02-A6A8-1D83468E29F2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -39,6 +41,8 @@ Global
 		{70A2213D-DA15-449A-9F12-0E3126252709}.Release|x64.Build.0 = Release|x64
 		{8B20BFC0-295B-469B-B079-D1ECD4AB779E}.Debug|x64.ActiveCfg = Debug|x64
 		{8B20BFC0-295B-469B-B079-D1ECD4AB779E}.Release|x64.ActiveCfg = Release|x64
+		{180A8086-0458-4F02-A6A8-1D83468E29F2}.Debug|x64.ActiveCfg = Debug|x64
+		{180A8086-0458-4F02-A6A8-1D83468E29F2}.Release|x64.ActiveCfg = Release|x64
 		{44133787-FACA-4636-8C55-B941EF0259CD}.Debug|x64.ActiveCfg = Debug|x64
 		{44133787-FACA-4636-8C55-B941EF0259CD}.Debug|x64.Build.0 = Debug|x64
 		{44133787-FACA-4636-8C55-B941EF0259CD}.Release|x64.ActiveCfg = Release|x64
@@ -96,6 +100,8 @@ Global
 		{70A2213D-DA15-449A-9F12-0E3126252709}.Swarm|x64.Build.0 = Release|x64
 		{8B20BFC0-295B-469B-B079-D1ECD4AB779E}.Swarm|x64.ActiveCfg = Release|x64
 		{8B20BFC0-295B-469B-B079-D1ECD4AB779E}.Swarm|x64.Build.0 = Release|x64
+		{180A8086-0458-4F02-A6A8-1D83468E29F2}.Swarm|x64.ActiveCfg = Release|x64
+		{180A8086-0458-4F02-A6A8-1D83468E29F2}.Swarm|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

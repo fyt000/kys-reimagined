@@ -12,12 +12,13 @@
 #include <array>
 #include <cstdint>
 #include <cmath>
+#include <numbers>
 #include <optional>
 #include <vector>
 
 namespace KysChess::Swarm
 {
-enum class Visual { Impact, Ring, Chain, Dash, Flash };
+enum class Visual { Impact, Ring, Chain, Dash, Flash, Beam, Cleave };
 enum class Loot { Jade, Medicine, Magnet, Coin, Chest };
 
 struct Player
@@ -71,6 +72,7 @@ struct Enemy
     Sect sect = Sect::Count;
     Posting post;
     int pattern{};
+    bool pursuer{};
     bool diedPoisoned{};
     int lastCounter{};
     Pointf previous = position;
@@ -150,6 +152,7 @@ struct Field
     Battle::BattleContactCast cast;
     BattleStatusKind affliction = BattleStatusKind::Count;
     std::optional<EffectSourceBinding> emitter;
+    int absorbed{};
 };
 
 struct Effect
@@ -161,6 +164,7 @@ struct Effect
     float radius{};
     int duration{};
     int life{};
+    float slope{};
 };
 
 struct Pickup
@@ -189,9 +193,8 @@ struct FrameSample
 };
 
 // One travelling front, sampled at both ends of the physics step and again at display time.
-struct ReturnWave
+struct WaveFront
 {
-    Counter move;
     Pointf origin;
     Pointf forward;
     float range;
@@ -199,12 +202,30 @@ struct ReturnWave
     int power;
     int duration;
     int age{};
+    float radius(FrameSample sample = {}) const { return range * sample.tick(age) / duration; }
+};
 
+struct ReturnWave : WaveFront
+{
+    Counter move;
     Battle::BattleAttackForm form() const
     {
         return move == Counter::Edge ? Battle::BattleAttackForm::Fan : Battle::BattleAttackForm::Ring;
     }
-    float radius(FrameSample sample = {}) const { return range * sample.tick(age) / duration; }
+};
+
+struct PalmWave : WaveFront
+{
+    float push;
+    Battle::BattleContactCast cast;
+    std::vector<int> contacts;
+};
+
+struct BoardPattern
+{
+    float width;
+    int lines;
+    Pointf axis(int i) const { return polar(i * (std::numbers::pi_v<float> / lines)); }
 };
 
 class Crowd
@@ -261,6 +282,7 @@ public:
     int frame{};
     int returns{};
     std::optional<ReturnWave> wave;
+    std::vector<PalmWave> palms;
     std::vector<Missile> missiles;
     std::vector<Field> fields;
     std::vector<Effect> effects;
@@ -294,7 +316,9 @@ public:
     void drop(Pointf position, Loot kind, int value);
     int bellCount() const;
     Pointf bellPosition(int i, FrameSample sample = {}) const;
-    void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {});
+    BoardPattern boardPattern() const;
+    float sunCharge() const;
+    void show(Visual kind, Pointf from, Art art, float radius, int duration, Pointf to = {}, float slope = 0);
     void playerCue(BattleCommonVfx cue) { player.cues.trigger(cue, frame); }
 
 private:
@@ -309,13 +333,17 @@ private:
     void pageTechnique();
     void passiveTechniques();
     void burst(Art art, int count, int damage, const Battle::BattleContactCast& cast = {});
-    void deflect(Pointf center, float radius);
+    int deflect(Pointf center, float radius);
+    void drawIn(Pointf center, float radius, Art art);
     void freeze(Pointf center, float radius, int duration, int damage = 0);
     void advanceWave();
+    void advancePalms();
     bool reflect(Missile& shot);
     void updateMissiles();
     void retireMissiles();
     void updateFields();
+    void resolveBoard(const Field& field);
+    void advanceTaiji(Field& field);
     void strike(Enemy& enemy, Art art, int damage, float push = 0, Pointf incoming = {},
         Battle::BattleContactCast cast = {}, const std::optional<EffectSourceBinding>& emitter = {});
     void advanceBodies();
@@ -334,6 +362,8 @@ private:
     int numberDelay_{};
     int bodySequence_{};
     int still_{}, echoCasts_{}, twinCasts_{};
+    int punches_{}, reversalUntil_{};
+    Pointf takeoff_;
     int nextPill_{};
     const Battle::BattleAttackTagConfig& tags_;
     bool deflected_{};

@@ -22,7 +22,13 @@ GearComparison compareGear(const Build& current, const Build& projected, Slot sl
     const auto suit = suitOf(next.gear);
     const int previous = old ? current.pieces(suitOf(old.gear)) : 0;
     const bool brokeSet = previous >= 2 && old.gear != next.gear;
-    return {old, next, current.pieces(suit), projected.pieces(suit), brokeSet ? previous : 0};
+    GearComparison change{old, next, current.pieces(suit), projected.pieces(suit), brokeSet ? previous : 0};
+    if (current.pairing() != projected.pairing())
+    {
+        change.lostPair = current.pairing();
+        change.gainedPair = projected.pairing();
+    }
+    return change;
 }
 
 namespace
@@ -61,8 +67,7 @@ GiftText describe(const Combat& fight, const Build& projected, Choice choice, So
     case Gift::Inner:
     {
         const InnerSkill inner = InnerSkill(i);
-        const auto art = pairedArt(inner);
-        const bool evolve = projected.evolved(art) && !build.evolved(art);
+        const bool evolve = projected.evolvedCount() > build.evolvedCount();
         return {evolve ? "悟出絕學" : build.rank(inner) ? "精進內功" : "新內功",
             content.inner(inner).Name, skillImage(content.inner(inner)), InnerSkills[i].description, {}, evolve ? gold : positive};
     }
@@ -160,6 +165,20 @@ ChessInfoCardContent gearComparison(const Combat& fight, const RewardPreview& pr
     if (change.current) piece("目前", change.current, 0);
     else add("此欄尚未裝備", PanelTextTone::Inactive);
     piece(change.upgrade() ? "升級" : "換上", next, 10);
+    if (change.lostPair != Pairing::Count)
+    {
+        const auto& lost = Pairings[id(change.lostPair)];
+        add(std::format("失去混搭    {}", lost.name), PanelTextTone::Penalty, 10);
+        add(lost.effect, PanelTextTone::Inactive, 0, 2);
+    }
+    const auto pairing = pairingOf(next.gear);
+    const auto& pair = Pairings[id(pairing)];
+    if (pair.unlocked(fight.expedition.legacy.collected()))
+    {
+        const bool active = preview.result.pairing() == pairing;
+        add(pairingTitle(next.gear, active), active ? PanelTextTone::Effect : PanelTextTone::Context, 10);
+        add(pair.effect, active ? PanelTextTone::Body : PanelTextTone::Inactive, 0, 2);
+    }
     for (const auto& row : preview.changes)
         add(std::format("{}    {}  →  {}", row.name, row.before, row.after),
             row.improved ? PanelTextTone::Effect : PanelTextTone::Penalty, 0, 2);
@@ -175,8 +194,7 @@ ChessInfoCardContent gearComparison(const Combat& fight, const RewardPreview& pr
     {
         const bool active = change.piecesAfter >= n;
         const auto tone = active ? PanelTextTone::Effect : PanelTextTone::Inactive;
-        add(std::format("{} 件    {}", n, active ? "生效" : "未啟動"), tone, 3);
-        add(n == 2 ? suit.pair : suit.full, tone, 0, 2);
+        add(std::format("{} 件{}    {}", n, active ? "生效" : "未啟動", n == 2 ? suit.pair : suit.full), tone, 3);
     }
     const int key = id(next.gear);
     add(storedRank(fight, key) >= next.rank ? "已有同等或更高品級，無須再帶回。" :
@@ -221,6 +239,18 @@ void insetPanel(UiRect box, Color tint)
 
 constexpr int StatStep = 26;
 
+// The first lesson covers the seven opening choices. Mastery recipes stay available in details.
+constexpr std::array OpeningTips{
+    "沿著人群邊緣走，等第三拳震開背後的追兵。",
+    "把追兵引成一列，一劍就能穿過整隊。",
+    "等敵人從兩側靠近，再從人群邊緣擦身而過。",
+    "繞著毒霧走，讓追兵在霧裡多留一會兒。",
+    "與敵人拉開距離，讓指勁散開打中更多人。",
+    "側身繞過敵人，讓金鈴沿著人群掃過。",
+    "趁敵人慢下來，從包圍的缺口穿出去。"
+};
+static_assert(OpeningTips.size() == id(Art::Frost)+1);
+
 void drawChanges(const RewardPreview& preview, UiRect box)
 {
     int y = box.y;
@@ -245,6 +275,9 @@ public:
         setFocusNavigation(UiFocusDirection::Spatial);
         const auto& offer = *game.offer();
         const auto first = offer.cards[0].gift;
+        const auto& f = game.fight();
+        firstLesson_ = offer.source == Source::Level && first == Gift::Technique && f.player.level == 2
+            && f.expedition.hero <= Hero::Swordsman && !f.build.studies().heroes[id(Hero::Healer)] && f.build.opening();
         const auto options = std::span(offer.cards).first(offer.count);
         const bool hasDetails = std::ranges::any_of(options, [](Choice option) {
             return canStudy(option.gift) || option.gift == Gift::Gear || option.gift == Gift::Temper;
@@ -295,6 +328,7 @@ private:
     std::array<Button*, 3> eyes_{};
     int height_ = 354;
     int gridHeight_{}, offset_{};
+    bool firstLesson_{};
     std::vector<RewardPreview> previews_;
     bool showKeys_ = !GameUtil::isMobileDevice();
     UiRegion *reroll_{}, *pass_{};
@@ -351,15 +385,16 @@ private:
             cards_[i]->setFrame(box);
             if (!details) continue;
             const auto& learned = card.learned;
-            eye->action = !learned.empty();
+            eye->action = !firstLesson_ && !learned.empty();
             if (card.gear)
             {
+                eye->action = card.gear->gainedPair != Pairing::Count;
                 eye->text = card.gear->current ? "比較裝備" : "查看套裝";
                 eye->onClick(chessInfoPopoverAction(eye->bounds(), card.comparison));
             }
             else
             {
-                eye->text = learned.empty() ? "查看詳情" : learned.size() == 1 ?
+                eye->text = firstLesson_ || learned.empty() ? "查看詳情" : learned.size() == 1 ?
                     std::format("新戰訣    {}", learned.front()->name) : std::format("查看新戰訣    × {}", learned.size());
                 eye->onClick([this,i](UiFlow ui) {
                     return previewChoice(ui, game_.fight(), game_.offer()->cards[i]);
@@ -377,7 +412,7 @@ private:
             const auto& card = previews_[i];
             if (card.gear) return drawChessInfoPreview(card.comparison, eyes_[i]->bounds());
             const auto& learned = card.learned;
-            if (learned.empty())
+            if (firstLesson_ || learned.empty())
                 return preview(eyes_[i]->bounds(), "選取預覽", "查看取得後的效果，返回時仍可挑選其他獎勵。", context);
             const auto& first = *learned.front();
             return preview(eyes_[i]->bounds(), first.name, first.description, positive,
@@ -426,11 +461,26 @@ private:
             label(std::format("失去{} {} 件效果", lost.name, change.lostThreshold), 16, x+24, y+35, negative);
             if (change.lostThreshold == 3) alignRight("保留 2 件", 15, right, y+36, muted);
         }
+        if (change.lostPair != Pairing::Count)
+            alignRight(std::format("失去混搭  {}", Pairings[id(change.lostPair)].name), 16, right, y+35, negative);
 
         const int pieces = change.piecesAfter;
         const bool active = pieces >= 2;
         const auto tint = active ? positive : muted;
         const UiRect band{box.x+12, box.y+260, box.w-24, box.h-272};
+        const auto pairing = pairingOf(next.gear);
+        if (card.result.pairing() == pairing)
+        {
+            const auto& pair = Pairings[id(pairing)];
+            const bool gained = change.gainedPair == pairing;
+            insetPanel(band, positive);
+            if (gained) outline(band, {positive.r,positive.g,positive.b,108});
+            symbol(Icon::Link, {band.x+11,band.y+11,20,20}, positive);
+            label(std::format("{}混搭  {}", gained ? "啟動" : "保留", pair.name), 17, band.x+39, band.y+12, positive);
+            alignRight(std::format("{}  {} / 3", set.name, pieces), 16, band.x+band.w-12, band.y+13, tint);
+            label(pair.effect, 16, band.x+13, band.y+39, ink, band.w-24, 2, 4);
+            return;
+        }
         if (active) insetPanel(band, tint);
         else panel(band, panelFill);
         if (change.activates()) outline(band, {tint.r,tint.g,tint.b,108});
@@ -451,16 +501,38 @@ private:
 
     void partnership(const RewardPreview& card, Choice choice, UiRect band) const
     {
+        if (firstLesson_)
+        {
+            insetPanel(band, context);
+            symbol(Icon::Speed, {band.x+14,band.y+29,24,24}, context);
+            label(OpeningTips[choice.key], 17, band.x+50, band.y+18, ink, band.w-63, 2, 6);
+            return;
+        }
         const auto& next = card.result;
         const bool inner = choice.gift == Gift::Inner;
-        const auto art = inner ? pairedArt(InnerSkill(choice.key)) : Art(choice.key);
+        const auto art = inner ? next.partner(InnerSkill(choice.key)) : Art(choice.key);
+        if (art == Art::Count)
+        {
+            insetPanel(band, positive);
+            centered("修習即生效，無需搭配武學", 16, band, positive);
+            return;
+        }
         const auto& spec = Arts[id(art)];
-        const auto& partner = inner ? content_.move(art) : content_.inner(spec.pair);
-        const auto rank = inner ? next.rank(art) : next.rank(spec.pair);
+        const auto skill = inner ? InnerSkill(choice.key) : next.partner(art);
+        const auto& partner = inner ? content_.move(art) : content_.inner(skill);
+        const auto rank = inner ? next.rank(art) : next.rank(skill);
+        const auto& harmony = Harmonies[id(art)];
         const bool evolved = next.evolved(art);
         const auto tint = evolved ? gold : rank ? positive : context;
         insetPanel(band, tint);
         asset("chess-magic-icons", partner.IconID, {band.x+12,band.y+(band.h-42)/2,42,42});
+        if (next.harmonious(art) && !game_.fight().build.harmonious(art))
+        {
+            label(harmony.name, 17, band.x+66, band.y+10, exclusive);
+            alignRight("新合招", 15, band.x+band.w-12, band.y+11, exclusive);
+            label(harmony.effect, 16, band.x+66, band.y+35, ink, band.w-78, 2, 4);
+            return;
+        }
         if (evolved)
         {
             label(spec.ultimate, 17, band.x+66, band.y+10, gold);
@@ -468,9 +540,11 @@ private:
             label(spec.bonus, 16, band.x+66, band.y+35, ink, band.w-78, 2, 4);
             return;
         }
-        label(partner.Name, 17, band.x+66, band.y+14, ink);
+        const bool both = !inner && !rank && next.matches(art, harmony.inner);
+        label(both ? partner.Name + " 或 " + content_.inner(harmony.inner).Name : partner.Name,
+            17, band.x+66, band.y+14, ink, band.w-73);
         const auto state = rank ? std::format("{} 重", rank) : "未修習";
-        alignRight(state, 15, band.x+band.w-12, band.y+15, rank ? tint : muted);
+        if (!both) alignRight(state, 15, band.x+band.w-12, band.y+15, rank ? tint : muted);
         label(std::format("武學 {} 重可悟「{}」", next.masteryRank(), spec.ultimate),
             16, band.x+66, band.y+44, tint, band.w-74, 2, 3);
     }
@@ -598,6 +672,8 @@ private:
             }
             alignRight(x == 942 ? "尚未穿戴裝備" : "目前套裝", 16, x, 90+dy, muted);
         }
+        else if (firstLesson_)
+            alignRight("選一門自動出招，原有武學仍會保留", 18, 942, 90+dy, context);
         else
         {
             for (int i = 0; i < 3; ++i)
@@ -632,7 +708,7 @@ private:
             if (branch)
             {
                 const auto& art = Arts[first.key];
-                const auto& pair = content_.inner(art.pair);
+                const auto& pair = content_.inner(f.build.partner(Art(first.key)));
                 asset("chess-magic-icons", pair.IconID, {hint.x+35, hint.y+5,38,38});
                 label(std::format("本局擇一式，仍可配{}悟出「{}」", pair.Name, art.ultimate), 17,
                     hint.x+85, hint.y+15, muted);

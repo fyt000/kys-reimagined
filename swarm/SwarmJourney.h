@@ -3,6 +3,7 @@
 #include "SwarmContent.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace KysChess::Swarm
 {
@@ -61,19 +62,56 @@ inline constexpr Table<Suit, SuitInfo> Suits{{
     {"寒江", "會心使敵人緩速、無法療傷", "每四秒引發一次冰震，凍住近身小兵"}
 }};
 
+// Each piece has one partner from a different set. With three slots the
+// wearer can combine one such pair with a standard two-piece set bonus.
+enum class Pairing { Rain, Rime, Venom, Brawl, Blaze, Focus, Count };
+struct PairingInfo
+{
+    Gear first, second;
+    int required;
+    const char* name;
+    const char* effect;
+    constexpr Gear partner(Gear gear) const { return gear == first ? second : first; }
+    constexpr bool unlocked(int collected) const { return collected >= required; }
+};
+inline constexpr Table<Pairing, PairingInfo> Pairings{{
+    {Gear::Rainbow, Gear::Needles, 2, "驟雨", "飛彈、金鈴與連擊 +2，傷害 −18%"},
+    {Gear::Moon, Gear::Flute, 2, "霜笛", "輕功落地凍住近身小兵一秒，回氣多半秒"},
+    {Gear::Snake, Gear::Crocodile, 4, "蛇噬", "傷害 −10%，擊中中毒敵人時再增傷 40%"},
+    {Gear::Pestle, Gear::Fur, 4, "貼身", "招式範圍 −15%，擊中四丈內的敵人時增傷 35%"},
+    {Gear::Silk, Gear::Seal, 6, "踏火", "移速 −10%，施展輕功時在原地留下兩秒火海"},
+    {Gear::Mercy, Gear::Ring, 6, "化氣", "佛心甲不再回血，每點回復量改為出招速度 +5%"}
+}};
+constexpr Pairing pairingOf(Gear gear)
+{
+    for (int i = 0; i < id(Pairing::Count); ++i)
+        if (Pairings[i].first == gear || Pairings[i].second == gear) return Pairing(i);
+    std::unreachable();
+}
+inline Pairing activePairing(int collected, const auto& equipped)
+{
+    const auto wearing = [&](Gear gear) { return equipped(slotOf(gear)).gear == gear; };
+    for (int i = 0; i < id(Pairing::Count); ++i)
+    {
+        const auto& pair = Pairings[i];
+        if (pair.unlocked(collected) && wearing(pair.first) && wearing(pair.second)) return Pairing(i);
+    }
+    return Pairing::Count;
+}
+
 enum class Artifact { Map, Seal, Compass, Count };
 struct ArtifactInfo { const char* name; std::string_view icon; const char* clue; const char* effect; int variant = -1; };
 inline constexpr Table<Artifact, ArtifactInfo> Artifacts{{
-    {"山河圖", "闖王藏寶圖", "沿青色圖記，取回繪師遺下的圖卷", "開啟小地圖與尋路標記", 225},
-    {"歸雁令", "賞善罰惡令", "從起點往西北，尋訪綠色驛記的歸雁驛", "每局可從行裝寄回一件裝備，落敗仍能帶回"},
-    {"尋龍羅盤", "羅盤", "在鎮魂鐘前依序踏過三道鐘印", "顯示近處未探明的藏兵閣與歸雁驛"}
+    {"山河圖", "闖王藏寶圖", "同一卷中，在武學碑拓下山紋、到蓮池取水，再回繪師的書案。", "開啟小地圖與尋路標記", 225},
+    {"歸雁令", "賞善罰惡令", "帶山河圖出發，穿戴一件奇品或絕品，從起點往西北尋訪歸雁驛。", "每局可從行裝寄回一件裝備，落敗仍能帶回"},
+    {"尋龍羅盤", "羅盤", "帶歸雁令出發，在同一卷中通過破陣鼓與鎮魂鐘，先後不限。", "顯示近處未探明的藏兵閣與歸雁驛"}
 }};
 
 enum class Form { None, First, Second, Hidden };
 struct FormInfo { const char* name; const char* effect; };
 inline constexpr int FormRank = 3;
 inline constexpr Table<Art, std::array<FormInfo,3>> Forms{{
-    {{{"穿石", "拳勁多穿透四人，擊退加倍"}, {"伏虎", "拳風加寬五成，威力增加三成"}, {"百步", "首次命中時在敵人身後震出第二道拳浪"}}},
+    {{{"穿石", "拳路延長四成，擊退加倍"}, {"伏虎", "拳風加寬五成，威力增加三成"}, {"百步", "每拳在目標身後再震出一道拳浪"}}},
     {{{"連環", "多射兩劍，劍路收窄，每劍威力降低一成"}, {"雙燕", "身後另發三道劍氣，掩護退路"}, {"劍陣", "每次出劍另向八方散出劍氣"}}},
     {{{"斷水", "橫斬範圍加大三成，擊退加倍"}, {"疊浪", "首刀後再斬一次，追加六成傷害"}, {"影刀", "追至目標身旁的刀影再斬一圈"}}},
     {{{"蛇盤", "毒霧範圍增加四成，持續時間縮短一秒"}, {"纏身", "捨去遠處毒霧，毒瘴隨身，威力增加五成"}, {"百蠱", "向目標兩側再投兩團毒霧"}}},
@@ -84,9 +122,27 @@ inline constexpr Table<Art, std::array<FormInfo,3>> Forms{{
     {{{"回春", "每次吸取最多回復九點生命"}, {"逆流", "改為震退敵人，吸取威力增加六成"}, {"吞月", "每次吸取也會消去範圍內的敵方飛矢"}}},
     {{{"流火", "飛刀減速三成，穿透人數加倍"}, {"燒雲", "多出四刀，每刀威力降低一成"}, {"火蓮", "出刀時在腳下留下一片火海"}}},
     {{{"長風", "連擊可跳至更遠的敵人，多兩段連擊"}, {"點穴", "每擊使小兵定身半秒，逐段增傷翻倍"}, {"崩山", "每逢第四擊震傷落點附近的敵人"}}},
-    {{{"引雷", "落雷範圍增加四成"}, {"天罰", "對強敵威力加倍，落雷範圍縮小兩成"}, {"震澤", "遠雷落下時，身畔也響起一道護身雷"}}}
+    {{{"引雷", "落雷範圍增加四成"}, {"天罰", "對強敵威力加倍，落雷範圍縮小兩成"}, {"震澤", "遠雷落下時，身畔也響起一道護身雷"}}},
+    {{{"雲手", "拳圈隨身移動，收勢時在身旁反震"}, {"抱圓", "拳圈半徑增加四成"}, {"無極", "反震時令圈內小兵暈眩一秒"}}},
+    {{{"開陽", "指勁寬度加倍"}, {"凝神", "站定 0.3 秒即可蓄滿指勁"}, {"背日", "指勁同時貫穿身後的追兵"}}},
+    {{{"破軍", "刀鋒所及距離增加四成"}, {"斬絕", "敵人生命不足三成時，刀傷翻倍"}, {"回馬", "出刀時一併斬向身後"}}},
+    {{{"圍城", "十字棋路寬度加倍"}, {"快手", "布子後僅需四分之一秒便可截殺"}, {"八方", "縱橫之外，再沿兩道斜線截殺"}}}
 }};
-constexpr Stage secretFor(Art art) { return Stage(id(art) % id(Stage::Count)); }
+constexpr std::array<Art, 2> secretArts(Stage stage)
+{
+    constexpr Table<Stage, std::array<Art, 2>> pages{{
+        {Art::Fist, Art::Frost}, {Art::Swords, Art::Dragon}, {Art::Blade, Art::Stars},
+        {Art::Venom, Art::Flames}, {Art::Meridians, Art::Staff}, {Art::Bell, Art::Thunder},
+        {Art::Blood, Art::Board}, {Art::Taiji, Art::Sun}
+    }};
+    return pages[id(stage)];
+}
+constexpr Stage secretFor(Art art)
+{
+    for (int i = 0; i < id(Stage::Count); ++i)
+        if (std::ranges::contains(secretArts(Stage(i)), art)) return Stage(i);
+    std::unreachable();
+}
 constexpr const FormInfo& formInfo(Art art, Form form) { return Forms[id(art)][id(form)-1]; }
 struct SecretInfo { const char* name; const char* rumor; const char* answer; };
 inline constexpr Table<Stage, SecretInfo> Secrets{{
@@ -95,7 +151,9 @@ inline constexpr Table<Stage, SecretInfo> Secrets{{
     {"立地成劍", "三劍當前，莫借輕功。", "全程不用輕功完成試劍石試煉"},
     {"踏雪無痕", "雪中連踏三回，莫留血印。", "同一場雪中連用三次輕功，期間不受傷"},
     {"心火未熄", "氣血不足半數時，仍在鼓下聽三息。", "守鼓時在圈內以不足半數生命累計守住三秒"},
-    {"無字有書", "取回此卷，再讓兩門武學臻於化境。", "同局尋回殘卷並悟出兩門絕學"}
+    {"無字有書", "取回此卷，再讓兩門武學臻於化境。", "同局尋回殘卷並悟出兩門絕學"},
+    {"關山聞鐘", "關前還三招，關後鳴一鐘。", "還招三次後通過鎮魂鐘"},
+    {"三門歸一", "鼓息，劍折，鐘鳴。三門同開，方見本心。", "同一局通過三處門派試煉"}
 }};
 
 // Each column has three starting traits and two taught by completed stories.
@@ -180,6 +238,12 @@ struct Legacy
     Table<Quest, Chapter> stories{};
     int tracked{};
     bool owns(Artifact item) const { return artifacts & (1 << id(item)); }
+    Artifact nextArtifact() const
+    {
+        for (int i = 0; i < id(Artifact::Count); ++i)
+            if (!owns(Artifact(i))) return Artifact(i);
+        return Artifact::Count;
+    }
     bool knows(Stage stage) const { return secrets & (1 << id(stage)); }
     bool achieved(Deed deed) const { return deeds & (1 << id(deed)); }
     bool unlocked(Relic relic) const;
